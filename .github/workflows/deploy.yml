@@ -1,0 +1,34 @@
+name: Deploy to Hostinger
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT }}
+          script: |
+            cd /home/glulando-deploy/htdocs/glulando.de
+            
+            # Falls noch kein Git-Repo: Clone
+            if [ ! -d ".git" ]; then
+              git clone https://github.com/michaelg-pixel/glulando-community.git .
+            fi
+            
+            # Pull latest changes
+            git fetch origin main
+            git reset --hard origin/main
+            
+            echo "✅ Deploy erfolgreich: $(date)"
