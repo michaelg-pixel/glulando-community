@@ -1,0 +1,4 @@
+Deploy Test erfolgreich!
+Timestamp: 2026-02-26
+Getestet von: Claude via MCP Bridge
+Status: GitHub Actions → SSH → Hostinger ✅
