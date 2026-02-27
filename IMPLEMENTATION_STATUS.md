@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 27.02.2026, 19:45 Uhr
+> Letzte Aktualisierung: 27.02.2026, 20:30 Uhr
 > Dieses Dokument wird nach jedem Arbeitsblock aktualisiert.
 
 ---
@@ -23,30 +23,6 @@ git pull origin main
 # Fertig — kein Neustart nötig, PHP lädt bei jedem Request neu
 ```
 
-### Erstmalige Einrichtung (bereits erledigt am 27.02.2026)
-```bash
-# Git-Repo geklont mit Token-Auth (privates Repo)
-git config --global --add safe.directory /home/glulando/htdocs/glulando.de
-git init && git remote add origin https://TOKEN@github.com/michaelg-pixel/glulando-community.git
-git fetch origin && git checkout -f main
-
-# .env erstellt mit: DB_HOST, DB_USER, DB_PASS, DB_NAME, DB_PORT, JWT_SECRET, APP_ENV, APP_DEBUG
-# Nginx Root auf /public gesetzt
-# composer dump-autoload ausgeführt
-# php database/seed.php ausgeführt
-```
-
-### .env Variablen-Mapping (Bridge vs. PHP-App)
-```
-Bridge (.env)          PHP-App (.env)
-─────────────────      ────────────────
-DB_PASSWORD=...   →    DB_PASS=...        ← ACHTUNG: anderer Name!
-(nicht vorhanden) →    JWT_SECRET=...     ← MUSS gesetzt sein
-(nicht vorhanden) →    APP_ENV=production
-(nicht vorhanden) →    APP_DEBUG=true
-(nicht vorhanden) →    APP_URL=https://glulando.de
-```
-
 ---
 
 ## ✅ Verifizierte API-Endpunkte (live getestet auf glulando.de)
@@ -64,88 +40,69 @@ DB_PASSWORD=...   →    DB_PASS=...        ← ACHTUNG: anderer Name!
 
 ### Block 1: Auth & Multi-Tenancy ✅ FERTIG + DEPLOYED (27.02.2026)
 
+**18 Dateien, 21 API-Endpunkte.** Details siehe Git-History.
+
+---
+
+### Block 2: Onboarding-Flow ✅ CODE FERTIG (27.02.2026)
+
 **Was gebaut wurde:**
 
 | Datei | Beschreibung | Status |
 |-------|-------------|--------|
-| `composer.json` | PSR-4 Autoloading für alle Namespaces | ✅ |
-| `public/index.php` | Entry Point: .env, CORS, Tenant, Maintenance, Router, SPA | ✅ |
-| `public/views/app.php` | SPA-Shell mit Loading-State und Config-Injection | ✅ |
-| `src/core/Database.php` | PDO Singleton, query/execute/insert/transaction | ✅ |
-| `src/core/Router.php` | HTTP Router mit Gruppen, Middleware, Regex-Params | ✅ |
-| `src/core/Auth.php` | JWT (HS256), Argon2ID, Tenant Resolution (Subdomain+Custom+Hauptdomain), Refresh Tokens | ✅ |
-| `src/core/Response.php` | JSON Response Helper: success/error/paginated | ✅ |
-| `src/middleware/AuthMiddleware.php` | JWT Bearer Token Validation | ✅ |
-| `src/middleware/CorsMiddleware.php` | CORS für *.glulando.de + Custom Domains | ✅ |
-| `src/middleware/RoleMiddleware.php` | Role-Check: admin(), superadmin(), member() | ✅ |
-| `src/middleware/TenantMiddleware.php` | Auto-Tenant via Subdomain/Custom Domain/Hauptdomain | ✅ |
-| `src/controllers/AuthController.php` | register, login, logout, refresh, me(), updateMe() | ✅ |
-| `src/controllers/UserController.php` | index, show, update, delete (DSGVO), credits | ✅ |
-| `src/controllers/WebAppController.php` | current, update, stats (Dashboard) | ✅ |
-| `src/controllers/FeatureController.php` | Feature Flags API | ✅ |
-| `src/controllers/AdminController.php` | Tenant CRUD, Platform Stats, Audit Log | ✅ |
-| `src/routes/api.php` | Alle Routen mit Auth + Role Middleware | ✅ |
-| `database/seed.php` | SuperAdmin, Tenant, WebApp, 4 Agents, Settings, Credits, Flags | ✅ |
-| `.env.example` | Vollständige Vorlage aller Umgebungsvariablen | ✅ |
+| `src/services/AiService.php` | Universeller AI-Provider (Gemini + Claude), Chat History, Message Storage | ✅ |
+| `src/services/CreditService.php` | Credit Check, Deduct, Add, Balance, Cost Lookup | ✅ |
+| `src/controllers/OnboardingController.php` | 3-Fragen-Flow, 7-Tage-Plan, Quick Win Generator | ✅ |
+| `src/routes/api.php` | 5 neue Onboarding-Endpunkte hinzugefügt | ✅ |
 
-**Alle API-Endpunkte (Block 1):**
+**Neue API-Endpunkte (Block 2):**
 
 | Methode | Route | Auth | Beschreibung |
 |---------|-------|------|-------------|
-| POST | `/api/v1/auth/register` | — | Registrierung + 10 Gratis-Credits |
-| POST | `/api/v1/auth/login` | — | Login → JWT Access + Refresh Token |
-| POST | `/api/v1/auth/logout` | — | Logout, Refresh Token revoken |
-| POST | `/api/v1/auth/refresh` | Cookie | Token Rotation |
-| GET | `/api/v1/users/me` | JWT | Profil + Tenant + Credits + Intent + Features |
-| PATCH | `/api/v1/users/me` | JWT | Name, Avatar, Dark Mode, Passwort ändern |
-| GET | `/api/v1/users` | JWT | User-Liste (paginiert, Suche, Rolle-Filter) |
-| GET | `/api/v1/users/{id}` | JWT | User-Detail mit Credits + Intent |
-| PATCH | `/api/v1/users/{id}` | JWT+Admin | Rolle/Access-Level ändern + Audit |
-| DELETE | `/api/v1/users/{id}` | JWT+SuperAdmin | DSGVO-konformes Löschen |
-| GET | `/api/v1/users/{id}/credits` | JWT | Credit-History (paginiert) |
-| GET | `/api/v1/webapp` | JWT | WebApp-Config + Agents + Domains + Features |
-| PATCH | `/api/v1/webapp` | JWT+Admin | WebApp-Settings aktualisieren |
-| GET | `/api/v1/webapp/stats` | JWT+Admin | Dashboard-Statistiken |
-| GET | `/api/v1/features` | JWT | Feature Flags für Frontend |
-| GET | `/api/v1/admin/tenants` | JWT+SuperAdmin | Alle Tenants + Stats |
-| GET | `/api/v1/admin/tenants/{id}` | JWT+SuperAdmin | Tenant-Detail + Users + WebApps |
-| PATCH | `/api/v1/admin/tenants/{id}` | JWT+SuperAdmin | Tenant bearbeiten + Audit |
-| GET | `/api/v1/admin/stats` | JWT+Admin | Platform-weite Statistiken |
-| GET | `/api/health` | — | Health Check |
-| GET | `/api/v1/platform/info` | — | Version, Maintenance, Signup Credits |
+| GET | `/api/v1/onboarding/status` | JWT | Onboarding-Status + Chat-History + Profil |
+| POST | `/api/v1/onboarding/start` | JWT | KI begrüßt User + stellt erste Frage (1 Credit) |
+| POST | `/api/v1/onboarding/message` | JWT | User antwortet, KI stellt nächste Frage oder Plan (1 Credit) |
+| POST | `/api/v1/onboarding/complete` | JWT | Markiert Onboarding als abgeschlossen |
+| POST | `/api/v1/onboarding/quick-win` | JWT | Personalisierter Quick Win (2 Credits) |
 
-**Seed-Daten (live in DB):**
-- 1 Tenant: "glulando Platform" (ID: 1, enterprise, lifetime)
-- 1 WebApp: "glulando Community" (ID: 1, subdomain: app)
-- 1 SuperAdmin: Michael / admin@glulando.de (ID: 1, 1000 Credits)
-- 4 KI-Agents: coach, onboarding, support, sales (alle Gemini 2.0 Flash)
-- 7 Platform-Settings (signup_credits=10, default_model=gemini-2.0-flash, etc.)
-- 12 Credit-Kosten (chat=1, chat_pro=3, image=2, voice=3, business-tools=1-2)
-- 10 Feature Flags (community_feed=ON, ki_coach=ON, onboarding_flow=ON, rest=OFF)
+**Flow:**
+```
+1. POST /start          → KI: "Willkommen Michael! Was willst du erreichen?"
+2. POST /message        → User antwortet → KI: "Wie viel Zeit pro Tag?"
+3. POST /message        → User antwortet → KI: "Welche Erfahrung?"
+4. POST /message        → User antwortet → KI: "Hier ist dein 7-Tage-Plan!" (intent_profile wird befüllt)
+5. POST /quick-win      → KI liefert sofort konkreten Mehrwert (z.B. 5 Content-Ideen)
+6. POST /complete       → Onboarding abgeschlossen, Coach freigeschaltet
+```
 
-**Bugs die gefixed wurden:**
-- PHP 8.5 Pass-by-Reference: `$params` muss vor `handle()` deklariert sein
-- `resolveTenant()` kannte Hauptdomain `glulando.de` nicht → Platform-Tenant Fallback
-- `.env` Variablen-Namen: Bridge nutzt `DB_PASSWORD`, PHP-App nutzt `DB_PASS`
+**Features:**
+- Persönliche Begrüßung mit User-Name
+- 3 intelligente Fragen (Ziel, Zeit, Erfahrung)
+- Automatische Intent-Erkennung (explorer/business_builder)
+- Experience-Level-Erkennung (beginner/intermediate/advanced)
+- 7-Tage-Startplan mit täglichen konkreten Aufgaben
+- Quick Win: Personalisierter erster Mehrwert in 15 Minuten
+- Credit-Tracking pro Nachricht
+- Chat-History wird persistent gespeichert
+- Fortsetzbares Onboarding (Resume bei Unterbrechung)
+- Idempotente Endpunkte (doppelter Start/Complete gibt sinnvolle Fehler)
 
----
+**Wiederverwendbare Services (auch für Block 3+):**
+- `AiService` → Gemini 2.0 Flash + Claude Sonnet 4 API-Integration
+- `CreditService` → Credit-Check, Abzug, Gutschrift, Cost-Lookup
 
-### Block 2: Onboarding-Flow ⏳ NÄCHSTER SCHRITT
-
-**Geplant:**
-- `OnboardingController.php` — 3-Fragen-Flow per Chat
-- KI-Agent "onboarding" stellt max 3 Fragen
-- Personalisierter 7-Tage-Startplan
-- Quick Win in ersten 15 Minuten
-- `user_intent_profiles` wird befüllt (niche, level, goals)
-- Push-Erinnerung nach 24h
+**⚠️ Noch zu tun:**
+- `GEMINI_API_KEY` in .env auf Server eintragen (ohne Key → 500er Fehler)
+- Nach `git pull` auf Server: Endpunkte testen
+- Optional: Onboarding für Gratis-User credit-frei machen (aktuell kostet es Credits)
 
 ---
 
-### Block 3: KI-Coach Chat ⏳
+### Block 3: KI-Coach Chat ⏳ NÄCHSTER SCHRITT
 
 **Geplant:**
 - `ChatController.php` — Streaming-Chat mit Gemini/Claude
+- Nutzt bestehenden `AiService` + `CreditService`
 - Chat-History pro User + Agent
 - Credit-Abzug pro Nachricht
 - Coach Memory (`coach_memory` Tabelle)
@@ -168,11 +125,10 @@ DB_PASSWORD=...   →    DB_PASS=...        ← ACHTUNG: anderer Name!
 ### Block 5: Credits + Stripe ⏳
 
 **Geplant:**
-- `CreditController.php` — Balance, Purchase, Usage
 - Stripe Checkout Integration
 - Credit-Pakete (50/100/500 Credits)
-- Automatische Credit-Abrechnung bei jeder KI-Aktion
 - Webhook für Stripe-Events
+- `CreditService` ist bereits fertig (Block 2)
 
 ---
 
@@ -183,25 +139,12 @@ DB_PASSWORD=...   →    DB_PASS=...        ← ACHTUNG: anderer Name!
 - Willkommens-E-Mail bei Registrierung
 - 7-Tage Nurture-Sequenz
 - Credit-Warnung bei < 10 Credits
-- Re-Engagement nach 7 Tagen Inaktivität
 
 ---
 
 ## 🗄️ Datenbank-Status
 
-**36 Tabellen, Seed-Daten eingespielt:**
-
-```
-affiliate_assets, affiliate_clicks, affiliate_conversions, affiliates,
-ai_agents ✅, ai_provider_configs, audit_log, chat_messages, coach_memory,
-comments, contracts, course_progress, courses, credit_costs ✅,
-credit_packages, credit_transactions ✅, custom_domains, feature_flags ✅,
-likes, notifications, platform_settings ✅, posts, push_subscriptions,
-refresh_tokens ✅, sessions, support_messages, support_tickets, tenants ✅,
-user_credits ✅, user_intent_profiles ✅, users ✅, vsls, webapp_api_configs,
-webapp_credits, webapps ✅, webinars
-```
-(✅ = hat Seed-Daten)
+**36 Tabellen, Seed-Daten eingespielt.**
 
 **Wichtige Schema-Besonderheiten (für zukünftige Entwicklung):**
 - `platform_settings`: Spalten heißen `key` und `value` (nicht setting_key/setting_value)
@@ -209,10 +152,8 @@ webapp_credits, webapps ✅, webinars
 - `ai_agents`: Hat `persona` statt `description`, `active` statt `is_active`, kein `provider`-Feld
 - `credit_costs`: PK ist `feature_key`, hat `credits_required` + `category` + `api_providers`
 - `credit_transactions`: `type` ist enum mit `monthly_grant/launch_bonus/purchase/usage/refund/admin_adjustment`
-- `audit_log`: `admin_user_id` + `entity_type` + `entity_id` + `old_value`/`new_value` (JSON)
-- `user_intent_profiles`: `intent` (enum: buyer/business_builder/explorer), `niche`, `experience_level` (enum: beginner/intermediate/advanced), `onboarding_completed`, `onboarding_step`
-- `user_credits`: Composite PK `(user_id, webapp_id)`, kein `signup_bonus_granted`
-- `refresh_tokens`: hat `revoked` Spalte (BOOLEAN)
+- `user_intent_profiles`: `intent` (enum: buyer/business_builder/explorer), `niche`, `experience_level` (enum: beginner/intermediate/advanced), `onboarding_completed`, `onboarding_step`, `onboarding_answers` (JSON), `first_quick_win_at`, `first_quick_win_type`
+- `chat_messages`: `webapp_id` + `user_id` + `agent_key` + `role` (enum: user/assistant/system) + `content` + `tokens_used` + `model`
 
 ---
 
@@ -225,16 +166,16 @@ glulando/ (GitHub: michaelg-pixel/glulando-community)
 ├── composer.json
 ├── package.json
 ├── README.md
-├── IMPLEMENTATION_STATUS.md    ← DIESES DOKUMENT
+├── IMPLEMENTATION_STATUS.md
 │
 ├── database/
 │   └── seed.php
 │
 ├── public/
 │   ├── .htaccess
-│   ├── index.php              ← Entry Point
+│   ├── index.php
 │   └── views/
-│       └── app.php            ← SPA Shell
+│       └── app.php
 │
 ├── src/
 │   ├── config/
@@ -243,15 +184,16 @@ glulando/ (GitHub: michaelg-pixel/glulando-community)
 │   │   └── database.php
 │   │
 │   ├── core/
-│   │   ├── Auth.php           ← JWT + Tenant Resolution
-│   │   ├── Database.php       ← PDO Singleton
-│   │   ├── Response.php       ← JSON Helpers
-│   │   └── Router.php         ← HTTP Router
+│   │   ├── Auth.php
+│   │   ├── Database.php
+│   │   ├── Response.php
+│   │   └── Router.php
 │   │
 │   ├── controllers/
 │   │   ├── AdminController.php
 │   │   ├── AuthController.php
 │   │   ├── FeatureController.php
+│   │   ├── OnboardingController.php  ← NEU (Block 2)
 │   │   ├── UserController.php
 │   │   └── WebAppController.php
 │   │
@@ -261,12 +203,16 @@ glulando/ (GitHub: michaelg-pixel/glulando-community)
 │   │   ├── RoleMiddleware.php
 │   │   └── TenantMiddleware.php
 │   │
+│   ├── services/                      ← NEU (Block 2)
+│   │   ├── AiService.php
+│   │   └── CreditService.php
+│   │
 │   └── routes/
 │       └── api.php
 │
 ├── docs/
 ├── glulando-docs/
-└── storage/logs/              ← Error Logs (auf Server)
+└── storage/logs/
 ```
 
 ---
@@ -281,4 +227,5 @@ glulando/ (GitHub: michaelg-pixel/glulando-community)
 6. **CORS Custom Domains** — Aktuell nur *.glulando.de, Custom Domains nur via Nginx
 7. ~~Storage-Verzeichnis~~ → ✅ ERLEDIGT
 8. **APP_DEBUG=true** — Vor Launch auf `false` setzen!
-9. **API Keys in .env** — Nur Claude und OpenAI gesetzt; Gemini, ElevenLabs, Bunny fehlen noch
+9. **GEMINI_API_KEY fehlt in .env auf Server** — Muss vor Onboarding-Test gesetzt werden
+10. **Block 2 noch nicht deployed** — `git pull` auf Server nötig
