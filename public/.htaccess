@@ -1,0 +1,9 @@
+RewriteEngine On
+RewriteBase /
+
+# Statische Dateien direkt ausliefern
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule ^ - [L]
+
+# Alle anderen Requests → index.php
+RewriteRule ^ index.php [L]
