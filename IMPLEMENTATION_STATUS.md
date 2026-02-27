@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 27.02.2026, 20:30 Uhr
+> Letzte Aktualisierung: 27.02.2026, 20:50 Uhr
 > Dieses Dokument wird nach jedem Arbeitsblock aktualisiert.
 
 ---
@@ -20,7 +20,6 @@
 ```bash
 cd /home/glulando/htdocs/glulando.de
 git pull origin main
-# Fertig — kein Neustart nötig, PHP lädt bei jedem Request neu
 ```
 
 ---
@@ -40,78 +39,87 @@ git pull origin main
 
 ### Block 1: Auth & Multi-Tenancy ✅ FERTIG + DEPLOYED (27.02.2026)
 
-**18 Dateien, 21 API-Endpunkte.** Details siehe Git-History.
+18 Dateien, 21 API-Endpunkte. Details siehe Git-History.
 
 ---
 
 ### Block 2: Onboarding-Flow ✅ CODE FERTIG (27.02.2026)
 
+3 Dateien, 5 API-Endpunkte. 3-Fragen-Flow + 7-Tage-Plan + Quick Win.
+
+**Endpunkte:**
+
+| Methode | Route | Beschreibung |
+|---------|-------|-------------|
+| GET | `/api/v1/onboarding/status` | Status + History + Profil |
+| POST | `/api/v1/onboarding/start` | KI begrüßt + Frage 1 (1 Credit) |
+| POST | `/api/v1/onboarding/message` | Antwort → nächste Frage / Plan (1 Credit) |
+| POST | `/api/v1/onboarding/complete` | Abschluss markieren |
+| POST | `/api/v1/onboarding/quick-win` | Personalisierter Quick Win (2 Credits) |
+
+---
+
+### Block 3: KI-Coach Chat ✅ CODE FERTIG (27.02.2026)
+
 **Was gebaut wurde:**
 
 | Datei | Beschreibung | Status |
 |-------|-------------|--------|
-| `src/services/AiService.php` | Universeller AI-Provider (Gemini + Claude), Chat History, Message Storage | ✅ |
-| `src/services/CreditService.php` | Credit Check, Deduct, Add, Balance, Cost Lookup | ✅ |
-| `src/controllers/OnboardingController.php` | 3-Fragen-Flow, 7-Tage-Plan, Quick Win Generator | ✅ |
-| `src/routes/api.php` | 5 neue Onboarding-Endpunkte hinzugefügt | ✅ |
+| `src/services/CoachMemoryService.php` | Persistentes KI-Gedächtnis: Load, Save, Extract, Import, Cleanup | ✅ |
+| `src/controllers/ChatController.php` | Chat mit Agent-Switching, Memory, Pro-Model, Credits | ✅ |
+| `src/routes/api.php` | 7 neue Chat-Endpunkte hinzugefügt | ✅ |
 
-**Neue API-Endpunkte (Block 2):**
+**Neue API-Endpunkte (Block 3):**
 
 | Methode | Route | Auth | Beschreibung |
 |---------|-------|------|-------------|
-| GET | `/api/v1/onboarding/status` | JWT | Onboarding-Status + Chat-History + Profil |
-| POST | `/api/v1/onboarding/start` | JWT | KI begrüßt User + stellt erste Frage (1 Credit) |
-| POST | `/api/v1/onboarding/message` | JWT | User antwortet, KI stellt nächste Frage oder Plan (1 Credit) |
-| POST | `/api/v1/onboarding/complete` | JWT | Markiert Onboarding als abgeschlossen |
-| POST | `/api/v1/onboarding/quick-win` | JWT | Personalisierter Quick Win (2 Credits) |
+| POST | `/api/v1/chat/message` | JWT | Nachricht an Agent senden (1 oder 3 Credits) |
+| GET | `/api/v1/chat/history?agent=coach` | JWT | Chat-Verlauf laden (bis 100 Msgs) |
+| GET | `/api/v1/chat/agents` | JWT | Verfügbare Agents + letzte Nachricht |
+| DELETE | `/api/v1/chat/history?agent=coach` | JWT | Chat-Verlauf löschen |
+| GET | `/api/v1/chat/memory` | JWT | Coach-Gedächtnis anzeigen |
+| DELETE | `/api/v1/chat/memory` | JWT | Gesamtes Gedächtnis löschen |
+| DELETE | `/api/v1/chat/memory/{key}` | JWT | Einzelne Memory löschen |
 
-**Flow:**
-```
-1. POST /start          → KI: "Willkommen Michael! Was willst du erreichen?"
-2. POST /message        → User antwortet → KI: "Wie viel Zeit pro Tag?"
-3. POST /message        → User antwortet → KI: "Welche Erfahrung?"
-4. POST /message        → User antwortet → KI: "Hier ist dein 7-Tage-Plan!" (intent_profile wird befüllt)
-5. POST /quick-win      → KI liefert sofort konkreten Mehrwert (z.B. 5 Content-Ideen)
-6. POST /complete       → Onboarding abgeschlossen, Coach freigeschaltet
+**POST /chat/message Body:**
+```json
+{
+  "message": "Wie baue ich einen Funnel?",
+  "agent": "coach",
+  "use_pro": false
+}
 ```
 
 **Features:**
-- Persönliche Begrüßung mit User-Name
-- 3 intelligente Fragen (Ziel, Zeit, Erfahrung)
-- Automatische Intent-Erkennung (explorer/business_builder)
-- Experience-Level-Erkennung (beginner/intermediate/advanced)
-- 7-Tage-Startplan mit täglichen konkreten Aufgaben
-- Quick Win: Personalisierter erster Mehrwert in 15 Minuten
-- Credit-Tracking pro Nachricht
-- Chat-History wird persistent gespeichert
-- Fortsetzbares Onboarding (Resume bei Unterbrechung)
-- Idempotente Endpunkte (doppelter Start/Complete gibt sinnvolle Fehler)
+- **Agent-Switching:** coach (Business-Coach), support (technischer Support), sales (Conversion-Experte)
+- **Coach Memory:** KI merkt sich Fakten über den User persistent ([MEMORY:key:value] Tags)
+- **Onboarding-Import:** Beim ersten Coach-Chat werden Nische, Level, Ziele automatisch aus dem Onboarding importiert
+- **Pro-Model:** `use_pro: true` → Claude Sonnet 4 statt Gemini 2.0 Flash (3 statt 1 Credit)
+- **Credit-Tracking:** Automatischer Abzug pro Nachricht mit Transaction-Log
+- **Memory-Prompt-Injection:** Gespeicherte Fakten werden in jeden System Prompt injiziert
+- **Memory-Limit:** Max 50 Memories pro User, älteste/niedrigste Confidence wird rotiert
+- **Memory-Management:** User kann Memories ansehen und einzeln oder komplett löschen
+- **Agent-Übersicht:** Zeigt letzte Nachricht und Credit-Kosten pro Agent
 
-**Wiederverwendbare Services (auch für Block 3+):**
-- `AiService` → Gemini 2.0 Flash + Claude Sonnet 4 API-Integration
-- `CreditService` → Credit-Check, Abzug, Gutschrift, Cost-Lookup
+**Coach Memory System im Detail:**
+```
+1. User chattet mit Coach
+2. System Prompt enthält alle bisherigen Memories
+3. KI antwortet + markiert neue Fakten: [MEMORY:Budget:500€/Monat]
+4. Tags werden aus sichtbarer Antwort entfernt
+5. Fakten werden in coach_memory Tabelle gespeichert
+6. Beim nächsten Chat: Memories sind wieder im System Prompt
+→ Coach "erinnert sich" automatisch
+```
 
-**⚠️ Noch zu tun:**
-- `GEMINI_API_KEY` in .env auf Server eintragen (ohne Key → 500er Fehler)
-- Nach `git pull` auf Server: Endpunkte testen
-- Optional: Onboarding für Gratis-User credit-frei machen (aktuell kostet es Credits)
-
----
-
-### Block 3: KI-Coach Chat ⏳ NÄCHSTER SCHRITT
-
-**Geplant:**
-- `ChatController.php` — Streaming-Chat mit Gemini/Claude
-- Nutzt bestehenden `AiService` + `CreditService`
-- Chat-History pro User + Agent
-- Credit-Abzug pro Nachricht
-- Coach Memory (`coach_memory` Tabelle)
-- Custom Skills Integration (system_prompt + skills)
-- Agent-Switching (coach/support/sales)
+**Wiederverwendbare Services (Gesamtübersicht Block 2+3):**
+- `AiService` → Gemini 2.0 Flash + Claude Sonnet 4 API, Chat History, Message Storage
+- `CreditService` → Balance, Check, Deduct, Add, Cost Lookup
+- `CoachMemoryService` → Load, Save, Extract, Import, Cleanup, Prompt Block
 
 ---
 
-### Block 4: Community Feed ⏳
+### Block 4: Community Feed ⏳ NÄCHSTER SCHRITT
 
 **Geplant:**
 - `PostController.php` — CRUD für Posts
@@ -146,14 +154,11 @@ git pull origin main
 
 **36 Tabellen, Seed-Daten eingespielt.**
 
-**Wichtige Schema-Besonderheiten (für zukünftige Entwicklung):**
-- `platform_settings`: Spalten heißen `key` und `value` (nicht setting_key/setting_value)
-- `feature_flags`: Hat `webapp_id` + `feature` + `enabled` + `config` (JSON)
-- `ai_agents`: Hat `persona` statt `description`, `active` statt `is_active`, kein `provider`-Feld
-- `credit_costs`: PK ist `feature_key`, hat `credits_required` + `category` + `api_providers`
-- `credit_transactions`: `type` ist enum mit `monthly_grant/launch_bonus/purchase/usage/refund/admin_adjustment`
-- `user_intent_profiles`: `intent` (enum: buyer/business_builder/explorer), `niche`, `experience_level` (enum: beginner/intermediate/advanced), `onboarding_completed`, `onboarding_step`, `onboarding_answers` (JSON), `first_quick_win_at`, `first_quick_win_type`
+**Wichtige Schema-Besonderheiten:**
+- `coach_memory`: `user_id` + `webapp_id` + `memory_key` + `memory_value` + `source` (enum: user_stated/ai_detected/onboarding) + `confidence` (decimal)
 - `chat_messages`: `webapp_id` + `user_id` + `agent_key` + `role` (enum: user/assistant/system) + `content` + `tokens_used` + `model`
+- `credit_costs`: `chat_message` = 1 Credit (Gemini), `chat_message_pro` = 3 Credits (Claude)
+- `ai_agents`: 4 Agents seeded (coach, onboarding, support, sales)
 
 ---
 
@@ -162,10 +167,7 @@ git pull origin main
 ```
 glulando/ (GitHub: michaelg-pixel/glulando-community)
 ├── .env.example
-├── .github/workflows/deploy.yml
 ├── composer.json
-├── package.json
-├── README.md
 ├── IMPLEMENTATION_STATUS.md
 │
 ├── database/
@@ -174,8 +176,7 @@ glulando/ (GitHub: michaelg-pixel/glulando-community)
 ├── public/
 │   ├── .htaccess
 │   ├── index.php
-│   └── views/
-│       └── app.php
+│   └── views/app.php
 │
 ├── src/
 │   ├── config/
@@ -192,8 +193,9 @@ glulando/ (GitHub: michaelg-pixel/glulando-community)
 │   ├── controllers/
 │   │   ├── AdminController.php
 │   │   ├── AuthController.php
+│   │   ├── ChatController.php          ← NEU (Block 3)
 │   │   ├── FeatureController.php
-│   │   ├── OnboardingController.php  ← NEU (Block 2)
+│   │   ├── OnboardingController.php    ← Block 2
 │   │   ├── UserController.php
 │   │   └── WebAppController.php
 │   │
@@ -203,29 +205,38 @@ glulando/ (GitHub: michaelg-pixel/glulando-community)
 │   │   ├── RoleMiddleware.php
 │   │   └── TenantMiddleware.php
 │   │
-│   ├── services/                      ← NEU (Block 2)
-│   │   ├── AiService.php
-│   │   └── CreditService.php
+│   ├── services/
+│   │   ├── AiService.php               ← Block 2
+│   │   ├── CoachMemoryService.php      ← NEU (Block 3)
+│   │   └── CreditService.php           ← Block 2
 │   │
 │   └── routes/
 │       └── api.php
 │
 ├── docs/
-├── glulando-docs/
 └── storage/logs/
 ```
 
 ---
 
+## 📊 Gesamtübersicht API-Endpunkte
+
+| Block | Endpunkte | Status |
+|-------|-----------|--------|
+| Block 1: Auth & Multi-Tenancy | 21 | ✅ Deployed |
+| Block 2: Onboarding | 5 | ✅ Code fertig |
+| Block 3: KI-Coach Chat | 7 | ✅ Code fertig |
+| Block 4: Community Feed | — | ⏳ Nächster Schritt |
+| Block 5: Credits + Stripe | — | ⏳ |
+| Block 6: Mailjet + Nurture | — | ⏳ |
+| **GESAMT** | **33** | |
+
+---
+
 ## ⚠️ Bekannte offene Punkte
 
-1. ~~PHP-App noch nicht auf Server deployed~~ → ✅ ERLEDIGT
-2. ~~Composer Autoloader~~ → ✅ ERLEDIGT
-3. ~~Seed noch nicht ausgeführt~~ → ✅ ERLEDIGT
-4. **Kein Frontend** — SPA-Shell existiert, aber kein JavaScript-App-Code
-5. **Kein Rate Limiting** — In auth.php konfiguriert, aber Middleware fehlt
-6. **CORS Custom Domains** — Aktuell nur *.glulando.de, Custom Domains nur via Nginx
-7. ~~Storage-Verzeichnis~~ → ✅ ERLEDIGT
-8. **APP_DEBUG=true** — Vor Launch auf `false` setzen!
-9. **GEMINI_API_KEY fehlt in .env auf Server** — Muss vor Onboarding-Test gesetzt werden
-10. **Block 2 noch nicht deployed** — `git pull` auf Server nötig
+1. **GEMINI_API_KEY fehlt in .env auf Server** — Muss vor Chat-Test gesetzt werden
+2. **Block 2+3 noch nicht deployed** — `git pull` auf Server nötig
+3. **Kein Frontend** — SPA-Shell existiert, aber kein JavaScript-App-Code
+4. **Kein Rate Limiting** — Middleware fehlt noch
+5. **APP_DEBUG=true** — Vor Launch auf `false` setzen
