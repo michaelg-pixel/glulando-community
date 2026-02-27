@@ -21,20 +21,51 @@ if (file_exists(__DIR__ . '/../.env')) {
 // Timezone
 date_default_timezone_set('Europe/Berlin');
 
-// Error Reporting (production: nur Logging)
+// Error Reporting
 if (getenv('APP_DEBUG') === 'true') {
     error_reporting(E_ALL);
     ini_set('display_errors', '1');
 } else {
     error_reporting(0);
     ini_set('display_errors', '0');
+    ini_set('log_errors', '1');
+    ini_set('error_log', __DIR__ . '/../storage/logs/php-error.log');
 }
 
-// CORS Middleware global
+// ─── CORS (global, vor allem anderen) ───────────────────
 $cors = new \Glulando\Middleware\CorsMiddleware();
 $cors->handle($params = []);
 
-// Router initialisieren
+// ─── Tenant Resolution (global) ─────────────────────────
+$tenant = new \Glulando\Middleware\TenantMiddleware();
+$tenant->handle($params);
+
+// ─── Maintenance Mode Check ─────────────────────────────
+try {
+    $db = \Glulando\Core\Database::getInstance();
+    $maintenance = $db->queryOne(
+        "SELECT setting_value FROM platform_settings WHERE setting_key = 'maintenance_mode'"
+    );
+    
+    if ($maintenance && $maintenance->setting_value === 'true') {
+        $uri = $_SERVER['REQUEST_URI'] ?? '';
+        // Health-Check und Admin-Login immer erlauben
+        if (!str_starts_with($uri, '/api/health') && !str_starts_with($uri, '/api/v1/auth/login')) {
+            http_response_code(503);
+            header('Content-Type: application/json');
+            echo json_encode([
+                'success' => false,
+                'message' => 'glulando wird gerade gewartet. Bitte versuche es in wenigen Minuten erneut.',
+                'retry_after' => 300,
+            ]);
+            exit;
+        }
+    }
+} catch (\Exception $e) {
+    // DB nicht erreichbar → trotzdem weiter (Health-Check soll antworten)
+}
+
+// ─── Router ─────────────────────────────────────────────
 $router = new \Glulando\Core\Router();
 
 // Routes laden
@@ -51,15 +82,14 @@ if (str_starts_with($uri, '/api/')) {
     exit;
 }
 
-// Frontend: SPA Entry Point
-// Für alle nicht-API Requests wird die SPA geladen
+// ─── Frontend: SPA ──────────────────────────────────────
 $requestPath = parse_url($uri, PHP_URL_PATH);
 
 // Statische Assets direkt ausliefern
-$staticExtensions = ['css', 'js', 'png', 'jpg', 'svg', 'ico', 'woff2', 'woff'];
+$staticExtensions = ['css', 'js', 'png', 'jpg', 'jpeg', 'svg', 'ico', 'woff2', 'woff', 'ttf', 'map'];
 $ext = pathinfo($requestPath, PATHINFO_EXTENSION);
 if (in_array($ext, $staticExtensions)) {
-    return false; // Apache/Nginx handled die Datei direkt
+    return false;
 }
 
 // SPA HTML ausliefern
