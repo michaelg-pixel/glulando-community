@@ -30,14 +30,33 @@
 - OpenAI Whisper (Standard)
 - Groq Whisper (Schneller, günstiger)
 
-## AI APIs — Video & Media (via Replicate)
-- **Replicate** ← Unified Media API (ein API-Key, 600+ Modelle)
-  - Videos: Wan 2.2 480p (~$0.05), 720p (~$0.10)
-  - Avatar/LipSync: sync/lipsync-2-pro, bytedance/omni-human
-  - Video-Processing: Topaz Upscale, Background Removal
-  - API-Key-Format: `r8_...`
-  - Endpoint: `https://api.replicate.com/v1`
-  - Abrechnung: Pay-per-Use (kein Monatsabo)
+## AI APIs — Video, Bild & Media (Unified API)
+
+### 🥇 fal.ai — Primärer Unified Media Provider
+- **Ein API-Key für 600+ Modelle** (Bilder, Videos, Avatar, TTS, STT)
+- Endpoint: `https://fal.run` / `https://api.fal.ai`
+- API-Key-Format: `fal_...`
+- Abrechnung: Pay-per-Use (kein Monatsabo)
+- **Schneller als Replicate** (proprietärer Inference Engine, 2-3× schneller)
+- **Günstiger als Replicate** (besonders Video: Wan 2.5 bei $0,05/Sek vs $0,09 bei Replicate)
+- GPU-Hosting: H100 ab $1,89/Std (Replicate: $5,49/Std → 3× teurer)
+- Modelle:
+  - Bilder: FLUX Kontext Pro ($0,04), Seedream V4 ($0,03), Nano Banana ($0,04)
+  - Videos: Wan 2.5 ($0,05/Sek), Kling 2.5 Turbo ($0,07/Sek)
+  - Avatar/LipSync: lipsync-2-pro, omni-human
+  - TTS: Minimax Speech 2.8 HD
+  - STT: Whisper
+
+### 🥈 Kling AI — Direkt-API für Video
+- Günstigster Video-Provider für Standard-Qualität
+- 720p Clip (5 Sek): ~$0,13 direkt (günstiger als fal.ai Kling-Wrapper)
+- Empfehlung: Direkt-API wenn Kunden-Admin eigenen Key einträgt
+
+### 🥉 Replicate — Fallback
+- API-Key-Format: `r8_...`
+- Endpoint: `https://api.replicate.com/v1`
+- Fallback wenn fal.ai nicht verfügbar oder spezifisches Modell nur dort vorhanden
+- Bilder & Avatar bleiben ebenbürtig, Video teurer als fal.ai
 
 ## Video-Rendering
 - Remotion (Animierte Social-Media-Videos)
