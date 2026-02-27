@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1 (Auth) + Block 2 (Onboarding)
+ * REST API v1 — Block 1 (Auth) + Block 2 (Onboarding) + Block 3 (Chat)
  */
 
 use Glulando\Core\Router;
@@ -11,6 +11,7 @@ use Glulando\Controllers\WebAppController;
 use Glulando\Controllers\FeatureController;
 use Glulando\Controllers\AdminController;
 use Glulando\Controllers\OnboardingController;
+use Glulando\Controllers\ChatController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -48,6 +49,15 @@ return function (Router $router) {
         $r->post('/onboarding/message',   [OnboardingController::class, 'message']);
         $r->post('/onboarding/complete',  [OnboardingController::class, 'complete']);
         $r->post('/onboarding/quick-win', [OnboardingController::class, 'quickWin']);
+
+        // ─── Chat / KI-Coach (Block 3) ─────────────────────
+        $r->post('/chat/message',         [ChatController::class, 'message']);
+        $r->get('/chat/history',          [ChatController::class, 'history']);
+        $r->get('/chat/agents',           [ChatController::class, 'agents']);
+        $r->delete('/chat/history',       [ChatController::class, 'clearHistory']);
+        $r->get('/chat/memory',           [ChatController::class, 'getMemory']);
+        $r->delete('/chat/memory',        [ChatController::class, 'clearMemory']);
+        $r->delete('/chat/memory/{key}',  [ChatController::class, 'deleteMemoryKey']);
 
     }, [new AuthMiddleware()]);
 
