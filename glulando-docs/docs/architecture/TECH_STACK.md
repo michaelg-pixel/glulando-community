@@ -3,45 +3,70 @@
 ## Backend
 - PHP 8.x / MySQL
 - Node.js (MCP Bridge)
-- Redis (Caching)
+- Redis (Caching, Session, Rate Limiting)
 
-## AI APIs — Text / Chat
-- Claude Sonnet 4 (Hauptmodell)
-- Gemini 1.5 Flash (YouTube-Verarbeitung)
+## AI APIs — Text / Chat / Reasoning
+- Claude Sonnet 4 (Orchestrator, komplexe Aufgaben)
+- Gemini 2.0 Flash (Standard Coaching — günstig, schnell, YouTube-Verarbeitung)
+- OpenAI GPT-4o-mini (Fallback)
+- Groq Llama/Mixtral (Sehr schnell, günstig für Simple Tasks)
 
-## AI APIs — Media (via Replicate)
+## AI APIs — Embeddings & RAG
+- OpenAI Embeddings API (text-embedding-3-large)
+- Qdrant (selbstgehostet, eine Collection pro Tenant)
+- Cohere Reranker API
+
+## AI APIs — Bild-Generierung
+- Gemini Image API (Standard — Werbematerial, Thumbnails)
+- DALL-E 3 (Kreative Bilder)
+- Stable Diffusion (Illustrationen, optional)
+
+## AI APIs — Voice / TTS / Cloning
+- ElevenLabs (Premium, Voice Cloning — #1 für eigene Stimme)
+- Google TTS WaveNet (Günstig, mehrsprachig, Standard-Vertonung)
+- OpenAI TTS (Mittelklasse, Fallback)
+
+## AI APIs — Speech-to-Text
+- OpenAI Whisper (Standard)
+- Groq Whisper (Schneller, günstiger)
+
+## AI APIs — Video & Media (via Replicate)
 - **Replicate** ← Unified Media API (ein API-Key, 600+ Modelle)
-  - Bilder: FLUX 1.1 Pro (~$0.03/Bild)
   - Videos: Wan 2.2 480p (~$0.05), 720p (~$0.10)
   - Avatar/LipSync: sync/lipsync-2-pro, bytedance/omni-human
-  - Voice/TTS: Minimax Speech 2.8 HD (ElevenLabs-Alternative)
-  - STT: Whisper (identisch zu OpenAI Whisper)
   - Video-Processing: Topaz Upscale, Background Removal
   - API-Key-Format: `r8_...`
   - Endpoint: `https://api.replicate.com/v1`
   - Abrechnung: Pay-per-Use (kein Monatsabo)
 
-## AI APIs — Voice / Cloning
-- ElevenLabs (Voice Cloning — bleibt #1 für eigene Stimme)
-- Replicate → Minimax Speech 2.8 HD (Standard-TTS, günstiger)
-- Whisper (STT — über Replicate oder direkt)
+## Video-Rendering
+- Remotion (Animierte Social-Media-Videos)
+- FFmpeg (Render Slides + Voice → Video)
+- Bunny.net (CDN, Storage, Streaming)
 
-## Media & Integration
-- Bunny.net (Video CDN)
-- Google Slides API
-- FFmpeg
-- Digistore24
-- Mailgun
+## Präsentationen
+- Google Slides API (Automatische Präsentationen für Kurse)
+
+## E-Mail
+- Mailjet (Transaktional + Marketing)
+
+## Push-Notifications
+- Eigener VAPID-Key (Kein Drittanbieter, DSGVO-konform)
+
+## Payments
+- Stripe (Primärer Checkout — Credits, Upgrades)
+- Digistore24 (Affiliate-Tracking, DACH-Bekanntheit)
 
 ## Frontend
 - HTML/CSS/JavaScript
-- React (Complex Components)
+- jQuery
+- React (Komplexe Komponenten)
 - PWA Support
 
 ## Provider-System (dynamisch erweiterbar)
 - SuperAdmin kann beliebige externe APIs registrieren
 - KI analysiert API automatisch → Tool-Definition + Credit-Kalkulation
-- Kunden-Admin kann eigenen Replicate-Key hinterlegen (zahlt direkt bei Replicate)
+- Kunden-Admin kann eigene API-Keys hinterlegen
 - Alternativ: Plattform-Key von glulando (mit Credit-Aufschlag)
 
 Siehe [API_INTEGRATIONS.md](../api/API_INTEGRATIONS.md) für das vollständige Provider-System.
