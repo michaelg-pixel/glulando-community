@@ -1,0 +1,20 @@
+{
+    "name": "glulando/platform",
+    "description": "glulando.de — KI-Community-Platform",
+    "type": "project",
+    "require": {
+        "php": ">=8.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "Glulando\\Core\\": "src/core/",
+            "Glulando\\Controllers\\": "src/controllers/",
+            "Glulando\\Middleware\\": "src/middleware/",
+            "Glulando\\Services\\": "src/services/"
+        }
+    },
+    "scripts": {
+        "seed": "php database/seed.php",
+        "migrate": "php database/migrate.php"
+    }
+}
