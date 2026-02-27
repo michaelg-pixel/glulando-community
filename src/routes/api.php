@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1 (Auth) + Block 2 (Onboarding) + Block 3 (Chat) + Block 4 (Community)
+ * REST API v1 — Block 1-5 (Auth, Onboarding, Chat, Community, Credits)
  */
 
 use Glulando\Core\Router;
@@ -15,6 +15,7 @@ use Glulando\Controllers\ChatController;
 use Glulando\Controllers\PostController;
 use Glulando\Controllers\CommentController;
 use Glulando\Controllers\LikeController;
+use Glulando\Controllers\CreditController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -25,6 +26,9 @@ return function (Router $router) {
     $router->post('/api/v1/auth/login',    [AuthController::class, 'login']);
     $router->post('/api/v1/auth/logout',   [AuthController::class, 'logout']);
     $router->post('/api/v1/auth/refresh',  [AuthController::class, 'refresh']);
+
+    // ─── Webhooks (öffentlich, Signatur-verifiziert) ────────
+    $router->post('/api/webhooks/stripe',  [CreditController::class, 'stripeWebhook']);
 
     // ─── Geschützte Routes ──────────────────────────────────
     $router->group('/api/v1', function ($r) {
@@ -72,6 +76,13 @@ return function (Router $router) {
         $r->post('/posts/{id}/comments',      [CommentController::class, 'create']);
         $r->patch('/comments/{id}',           [CommentController::class, 'update']);
         $r->delete('/comments/{id}',          [CommentController::class, 'delete']);
+
+        // ─── Credits + Stripe (Block 5) ────────────────────
+        $r->get('/credits/balance',           [CreditController::class, 'balance']);
+        $r->get('/credits/history',           [CreditController::class, 'history']);
+        $r->get('/credits/packages',          [CreditController::class, 'packages']);
+        $r->post('/credits/purchase',         [CreditController::class, 'purchase']);
+        $r->get('/credits/verify/{session}',  [CreditController::class, 'verify']);
 
     }, [new AuthMiddleware()]);
 
