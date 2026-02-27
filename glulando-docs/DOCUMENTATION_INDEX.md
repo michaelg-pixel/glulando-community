@@ -12,17 +12,15 @@ Dieses Repository enthält die **komplette Dokumentation** für die glulando.de 
 - **TECH_STACK.md** - Kompletter technischer Stack
 - **DOMAIN_SETUP.md** - Multi-Tenancy & Subdomains
 - **MCP_INTEGRATION.md** - MCP Server Integration
-- **DATABASE_SCHEMA.md** - Datenbank-Design
 - **SECURITY.md** - Security & Compliance
 
 ### 🎨 Features (docs/features/)
-- **AI_AGENT.md** - KI-Agent mit RAG-System
-- **COURSES.md** - Video-Kurse mit KI-Erstellung
-- **WEBINARS.md** - Evergreen Webinar-System
+- **CUSTOM_SKILL_BUILDER.md** - Situative Coaching-Skills (Leitplanken, KI-Interview, Skill-Lücken-Erkennung)
+- **CREDITS.md** - Credit-System (Kauf, Verbrauch, Pakete)
+- **CREDITS_CHECKOUT.md** - Credit-Checkout-Flow (Stripe, Digistore24)
 - **REMOTION.md** - Programmatische Video-Erstellung
 
 ### 🛠️ Tools (docs/tools/)
-- **SMARTBOOKING.md** - Terminbuchung
 - **CONTENTFLOW.md** - Content-Kalender
 - **SMARTCRM.md** - CRM-System
 
@@ -41,14 +39,29 @@ Dieses Repository enthält die **komplette Dokumentation** für die glulando.de 
 - **BUDDY_SYSTEM.md** - KI-Matching
 
 ### 📡 API (docs/api/)
+- **API_INTEGRATIONS.md** - Dynamisches API-Integrations-System (Provider, Tools, Credits)
 - **REST_API.md** - API Endpoints
-- **WEBHOOKS.md** - Digistore24 & Mailgun Webhooks
+- **WEBHOOKS.md** - Digistore24, Stripe & Mailjet Webhooks
 
 ### 🗄️ Database (docs/database/)
 - **MIGRATIONS.md** - Database Migrations
 
 ### 🚀 Deployment (docs/deployment/)
 - **DEPLOY.md** - Deployment Guide
+
+---
+
+## 📑 Hauptdokumente (Projekt-Ebene / Claude-Projekt)
+
+Diese Dateien werden als Claude-Projektdateien geführt und enthalten die detaillierte Spezifikation:
+
+- **SKILL.md** - Projekt-Skill + Coach-Clone Software Spezifikation (RAG, Voice, Stil-Lernen)
+- **UMSETZUNG_GLULANDO_V3-1.md** - Komplette Umsetzungs-Anleitung (Phase 1-8)
+- **MASTER_UPDATE.md** - Ergänzungen (Behavioral Engine, Coach Memory, Notifications)
+- **API_INTEGRATIONS.md** - Provider-System, Tool-Generierung, Credit-Integration
+- **CUSTOM_SKILL_BUILDER.md** - Situative Coach-Skills für Kunden-Admins
+- **CREDITS.md** - Credit-System komplett
+- **CREDITS_CHECKOUT.md** - Checkout & Zahlungsabwicklung
 
 ---
 
@@ -80,9 +93,9 @@ Eine KI-gesteuerte Community-Platform, die aus deiner Idee automatisch fertige K
 ## 📈 Zahlen & Fakten
 
 - **Tech Stack:** PHP 8.x + Node.js + Redis + MySQL
-- **AI:** Claude Sonnet 4 + Gemini 1.5 Flash
+- **AI:** Claude Sonnet 4 + Gemini 2.0 Flash
 - **Features:** 40+ geplant
-- **Tools:** 6 Premium Add-Ons
+- **Tools:** 4 Premium Add-Ons
 - **Launch:** Lifetime-Deals €499-€1.999
 
 ---
