@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 27.02.2026, 22:15 Uhr
+> Letzte Aktualisierung: 27.02.2026, 23:45 Uhr
 
 ---
 
@@ -105,6 +105,48 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 
 ---
 
+### Block 10: Custom Domains ✅ CODE FERTIG (27.02.2026)
+
+| Datei | Beschreibung |
+|-------|-------------|
+| `src/controllers/CustomDomainController.php` | Custom Domains: CNAME-Verification, SSL via acme.sh, Nginx VHost |
+
+**Endpunkte:**
+
+| Methode | Route | Auth | Beschreibung |
+|---------|-------|------|-------------|
+| GET | `/api/v1/domains` | JWT | Meine Custom Domains auflisten |
+| POST | `/api/v1/admin/domains` | Admin | Domain hinzufügen (max 2 pro WebApp) |
+| PATCH | `/api/v1/admin/domains/{id}` | Admin | Domain bearbeiten (use_case, slot) |
+| DELETE | `/api/v1/admin/domains/{id}` | Admin | Domain entfernen + SSL cleanup |
+| POST | `/api/v1/admin/domains/{id}/verify` | Admin | DNS CNAME verifizieren + SSL ausstellen |
+| GET | `/api/v1/admin/domains/{id}/status` | Admin | Domain-Status (DNS + SSL) |
+| GET | `/api/v1/internal/domain-lookup` | Intern | Nginx Domain → WebApp-ID Lookup |
+| GET | `/api/v1/superadmin/domains` | SuperAdmin | Alle Domains mit Stats + Filter |
+| POST | `/api/v1/superadmin/domains/{id}/retry-ssl` | SuperAdmin | SSL erneut versuchen |
+
+**Features:**
+- 2 Domains pro WebApp (primary + secondary)
+- Automatische CNAME-Verification per `dns_get_record()`
+- SSL via acme.sh (Let's Encrypt) — Webroot-Modus
+- Dynamische Nginx VHost-Generierung + Reload
+- White-Label: Kein glulando-Branding in Headern
+- Interner Lookup-Endpoint für Nginx Proxy
+- SuperAdmin-Dashboard mit Filterung (active/pending/failed/unverified)
+- SSL Retry für fehlgeschlagene Ausstellungen
+- Domain-Validierung (Format, Duplikate, glulando.de-Schutz)
+
+**Server-Voraussetzung für Deployment:**
+```bash
+# acme.sh installieren (einmalig)
+curl https://get.acme.sh | sh
+# PHP-User braucht sudo-Rechte für acme.sh + nginx reload
+# /etc/sudoers.d/glulando:
+# www-data ALL=(ALL) NOPASSWD: /root/.acme.sh/acme.sh, /usr/sbin/nginx, /bin/systemctl reload nginx
+```
+
+---
+
 ## 📊 GESAMTÜBERSICHT
 
 | Block | Endpunkte | Status |
@@ -118,7 +160,8 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 | 7: Video-Kurse | 9 | ✅ Code fertig |
 | 8: Webinare | 7 | ✅ Code fertig |
 | 9: VSLs | 6 | ✅ Code fertig |
-| **GESAMT** | **78** | |
+| 10: Custom Domains | 9 | ✅ Code fertig |
+| **GESAMT** | **87** | |
 
 ---
 
@@ -132,6 +175,7 @@ src/controllers/
 ├── CommentController.php
 ├── CourseController.php         ← Block 7
 ├── CreditController.php
+├── CustomDomainController.php   ← Block 10
 ├── FeatureController.php
 ├── LikeController.php
 ├── NotificationController.php
@@ -155,11 +199,13 @@ src/services/
 ## ⚠️ Offene Punkte
 
 1. **API Keys in .env:** GEMINI_API_KEY, MAILJET_API_KEY/SECRET
-2. **Stripe Keys:** Machen wir später (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET)
-3. **`git pull` auf Server** — Block 2-9 deployen
+2. **Stripe Keys:** STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET
+3. **`git pull` auf Server** — Block 2-10 deployen
 4. **Cronjobs** für Nurture + Credit-Warning
-5. **Frontend (SPA)** — 78 API-Endpunkte stehen, JavaScript-App fehlt
+5. **Frontend (SPA)** — 87 API-Endpunkte stehen, JavaScript-App fehlt
 6. **APP_DEBUG=false** vor Launch
+7. **acme.sh** auf Server installieren (für Custom Domains)
+8. **sudoers** für www-data (acme.sh + nginx reload)
 
 ---
 
@@ -167,7 +213,7 @@ src/services/
 
 | Phase | Inhalt | Status |
 |-------|--------|--------|
-| Custom Domains (CNAME + SSL) | Phase 5b | ⏳ |
+| ~~Custom Domains (CNAME + SSL)~~ | ~~Phase 5b~~ | ✅ Block 10 |
 | Pro-WebApp-Billing + Digistore24 | Phase 6 | ⏳ |
 | Affiliate-Programm | Phase 6b | ⏳ |
 | SuperAdmin Dashboard | Phase 7A | ⏳ |
