@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 27.02.2026, 21:10 Uhr
+> Letzte Aktualisierung: 27.02.2026, 21:30 Uhr
 > Dieses Dokument wird nach jedem Arbeitsblock aktualisiert.
 
 ---
@@ -32,62 +32,75 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 ### Block 3: KI-Coach Chat ✅ CODE FERTIG
 2 Dateien, 7 API-Endpunkte. Agent-Switching + Coach Memory + Pro-Model.
 
-### Block 4: Community Feed ✅ CODE FERTIG (27.02.2026)
+### Block 4: Community Feed ✅ CODE FERTIG
+3 Dateien, 9 API-Endpunkte. Posts, Kommentare, Likes.
+
+### Block 5: Credits + Stripe ✅ CODE FERTIG (27.02.2026)
 
 **Was gebaut wurde:**
 
 | Datei | Beschreibung | Status |
 |-------|-------------|--------|
-| `src/controllers/PostController.php` | Feed (paginiert), Post CRUD, Admin-Löschung | ✅ |
-| `src/controllers/CommentController.php` | Verschachtelte Kommentare CRUD, Cascade-Delete | ✅ |
-| `src/controllers/LikeController.php` | Toggle Like/Unlike mit Counter-Sync | ✅ |
-| `src/routes/api.php` | 9 neue Community-Endpunkte | ✅ |
+| `src/services/StripeService.php` | Checkout Session + Webhook Signature Verification (pure API, kein SDK) | ✅ |
+| `src/controllers/CreditController.php` | Packages, Balance, History, Purchase, Verify, Webhook | ✅ |
+| `src/routes/api.php` | 5 geschützte + 1 öffentlicher Webhook-Endpunkt | ✅ |
 
-**Neue API-Endpunkte (Block 4):**
+**Neue API-Endpunkte (Block 5):**
 
 | Methode | Route | Auth | Beschreibung |
 |---------|-------|------|-------------|
-| GET | `/api/v1/feed?page=1&limit=20` | JWT | Paginierter Community Feed |
-| POST | `/api/v1/posts` | JWT | Neuen Post erstellen (Text + optional Media) |
-| GET | `/api/v1/posts/{id}` | JWT | Post-Detail mit allen Kommentaren |
-| PATCH | `/api/v1/posts/{id}` | JWT | Post bearbeiten (nur eigene) |
-| DELETE | `/api/v1/posts/{id}` | JWT | Post löschen (eigene oder Admin) |
-| POST | `/api/v1/posts/{id}/like` | JWT | Like/Unlike Toggle |
-| POST | `/api/v1/posts/{id}/comments` | JWT | Kommentar erstellen (optional verschachtelt) |
-| PATCH | `/api/v1/comments/{id}` | JWT | Kommentar bearbeiten (nur eigene) |
-| DELETE | `/api/v1/comments/{id}` | JWT | Kommentar löschen (eigene oder Admin) |
+| GET | `/api/v1/credits/balance` | JWT | Aktuelles Guthaben + letzte Transaktion |
+| GET | `/api/v1/credits/history?page=1&type=usage` | JWT | Transaktions-History (paginiert, filterbar) |
+| GET | `/api/v1/credits/packages` | JWT | Verfügbare Credit-Pakete mit Preisen |
+| POST | `/api/v1/credits/purchase` | JWT | Stripe Checkout starten → Redirect-URL |
+| GET | `/api/v1/credits/verify/{session}` | JWT | Zahlung manuell prüfen (Fallback) |
+| POST | `/api/webhooks/stripe` | Signature | Stripe Webhook (kein JWT, Signatur-verifiziert) |
+
+**Purchase Flow:**
+```
+1. GET  /credits/packages          → User sieht 4 Pakete (100-3000 Credits)
+2. POST /credits/purchase          → { package_id: 2 } → Stripe Checkout URL
+3. User bezahlt auf Stripe-Seite
+4. Stripe sendet Webhook           → POST /api/webhooks/stripe
+5. Credits werden gutgeschrieben   → credit_transactions + user_credits
+6. Oder: GET /credits/verify/{s}   → Fallback-Prüfung
+```
 
 **Features:**
-- **Paginierter Feed:** Chronologisch, 20 Posts/Seite, total_pages Berechnung
-- **Like-Status:** Jeder Post zeigt `liked_by_me` + `likes_count`
-- **Verschachtelte Kommentare:** `parent_id` für Antworten auf Kommentare
-- **Ownership:** `is_mine` Flag auf Posts + Kommentaren für Frontend-Logik
-- **Author-Info:** Name, Avatar, Rolle bei jedem Post/Kommentar
-- **Admin-Rechte:** Admins können fremde Posts/Kommentare löschen
-- **Cascade-Delete:** Post löschen → Kommentare + Likes werden mitgelöscht
-- **Counter-Sync:** `likes_count` und `comments_count` werden atomar aktualisiert
-- **Media-Support:** Posts können Bild-/Video-URLs enthalten
-- **Validierung:** Max 5.000 Zeichen (Posts), 2.000 Zeichen (Kommentare)
+- **Pure API:** Kein Stripe SDK nötig, nur cURL (leichtgewichtig)
+- **Webhook-Verifizierung:** HMAC-SHA256 Signatur + Timestamp-Tolerance (5 Min)
+- **Idempotenz:** Doppelte Webhooks werden erkannt und ignoriert (Session-ID Check)
+- **Flexible Preise:** Pakete aus DB, Admin kann Preise + Badges anpassen
+- **Stripe Price ID:** Optional vordefinierte Stripe-Preise oder dynamische price_data
+- **History-Filter:** Nach Typ filterbar (usage, purchase, launch_bonus, etc.)
+- **Verify-Fallback:** Falls Webhook fehlschlägt, kann User manuell prüfen
+
+**Credit-Pakete (aus DB):**
+
+| Paket | Credits | Preis | €/Credit | Badge |
+|-------|---------|-------|----------|-------|
+| Small | 100 | 12,00€ | 0,12€ | — |
+| Medium | 300 | 24,00€ | 0,08€ | Beliebteste Wahl |
+| Large | 1.000 | 69,00€ | 0,069€ | Bestes Preis-Leistung |
+| XL | 3.000 | 179,00€ | 0,06€ | — |
+
+**⚠️ Noch zu tun:**
+- `STRIPE_SECRET_KEY` in .env auf Server eintragen
+- `STRIPE_WEBHOOK_SECRET` in .env eintragen
+- Stripe Webhook-Endpunkt in Stripe Dashboard registrieren: `https://glulando.de/api/webhooks/stripe`
+- Optional: `stripe_price_id` in credit_packages Tabelle setzen (sonst dynamische Preise)
 
 ---
 
-### Block 5: Credits + Stripe ⏳ NÄCHSTER SCHRITT
-
-**Geplant:**
-- Stripe Checkout Integration
-- Credit-Pakete (50/100/500 Credits)
-- Webhook für Stripe-Events
-- `CreditService` ist bereits fertig (Block 2)
-
----
-
-### Block 6: Mailjet + Nurture ⏳
+### Block 6: Mailjet + Nurture ⏳ NÄCHSTER SCHRITT
 
 **Geplant:**
 - `MailService.php` — Mailjet API Integration
+- `MailController.php` — Willkommens-E-Mail, Nurture-Sequenz
 - Willkommens-E-Mail bei Registrierung
 - 7-Tage Nurture-Sequenz
 - Credit-Warnung bei < 10 Credits
+- Re-Engagement nach 7 Tagen Inaktivität
 
 ---
 
@@ -99,9 +112,9 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 | Block 2: Onboarding | 5 | ✅ Code fertig |
 | Block 3: KI-Coach Chat | 7 | ✅ Code fertig |
 | Block 4: Community Feed | 9 | ✅ Code fertig |
-| Block 5: Credits + Stripe | — | ⏳ |
+| Block 5: Credits + Stripe | 6 | ✅ Code fertig |
 | Block 6: Mailjet + Nurture | — | ⏳ |
-| **GESAMT** | **42** | |
+| **GESAMT** | **48** | |
 
 ---
 
@@ -116,6 +129,7 @@ src/
 │   ├── AuthController.php
 │   ├── ChatController.php          ← Block 3
 │   ├── CommentController.php       ← Block 4
+│   ├── CreditController.php        ← Block 5
 │   ├── FeatureController.php
 │   ├── LikeController.php          ← Block 4
 │   ├── OnboardingController.php    ← Block 2
@@ -126,7 +140,8 @@ src/
 ├── services/
 │   ├── AiService.php               ← Block 2
 │   ├── CoachMemoryService.php      ← Block 3
-│   └── CreditService.php           ← Block 2
+│   ├── CreditService.php           ← Block 2
+│   └── StripeService.php           ← Block 5
 └── routes/api.php
 ```
 
@@ -134,8 +149,9 @@ src/
 
 ## ⚠️ Offene Punkte
 
-1. **GEMINI_API_KEY fehlt in .env** — Muss vor Chat/Onboarding-Test gesetzt werden
-2. **Block 2-4 noch nicht deployed** — `git pull` auf Server nötig
-3. **Kein Frontend** — API steht, SPA fehlt noch
-4. **Kein Rate Limiting** — Middleware fehlt
-5. **APP_DEBUG=true** — Vor Launch auf `false` setzen
+1. **GEMINI_API_KEY** — In .env auf Server eintragen
+2. **STRIPE_SECRET_KEY + STRIPE_WEBHOOK_SECRET** — In .env eintragen
+3. **Stripe Webhook URL** — In Stripe Dashboard registrieren
+4. **Block 2-5 noch nicht deployed** — `git pull` auf Server nötig
+5. **Kein Frontend** — API steht (48 Endpunkte), SPA fehlt noch
+6. **APP_DEBUG=true** — Vor Launch auf `false` setzen
