@@ -1,8 +1,7 @@
 <?php
 /**
  * glulando.de — Auth Controller
- * POST /register, POST /login, POST /logout, POST /refresh
- * GET  /users/me, PATCH /users/me
+ * Angepasst an echte DB-Schemas.
  */
 
 namespace Glulando\Controllers;
@@ -29,7 +28,6 @@ class AuthController
     {
         $input = $this->getJsonInput();
 
-        // Validierung
         $errors = [];
         if (empty($input['email']))    $errors[] = 'E-Mail ist erforderlich';
         if (empty($input['password'])) $errors[] = 'Passwort ist erforderlich';
@@ -38,24 +36,21 @@ class AuthController
         if (!empty($input['email']) && !filter_var($input['email'], FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'Ungültige E-Mail-Adresse';
         }
-
         if (!empty($input['password']) && strlen($input['password']) < 8) {
             $errors[] = 'Passwort muss mindestens 8 Zeichen lang sein';
         }
-
         if ($errors) {
             Response::error('Validierungsfehler', 422, $errors);
         }
 
-        // Tenant ermitteln (über Host-Header)
+        // Tenant ermitteln
         $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
         $webapp = $this->auth->resolveTenant($host);
-
         if (!$webapp) {
             Response::error('WebApp nicht gefunden', 404);
         }
 
-        // Prüfe ob Email bereits existiert
+        // Duplikat-Check
         $existing = $this->auth->getUserByEmail($input['email'], $webapp->tenant_id);
         if ($existing) {
             Response::error('Diese E-Mail ist bereits registriert', 409);
@@ -73,33 +68,29 @@ class AuthController
             ]
         );
 
-        // User Intent Profil anlegen
+        // Intent-Profil
         $this->db->insert(
-            "INSERT INTO user_intent_profiles (user_id, detected_via) VALUES (?, 'registration')",
+            "INSERT INTO user_intent_profiles (user_id, intent, detected_via) VALUES (?, 'explorer', 'registration')",
             [$userId]
         );
 
-        // Signup Credits vergeben (10 Free Credits)
-        $this->db->execute(
-            "INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used, signup_bonus_granted)
-             VALUES (?, ?, 10, 0, 0, TRUE)
-             ON DUPLICATE KEY UPDATE balance = balance + 10, signup_bonus_granted = TRUE",
+        // Signup Credits (10 Gratis)
+        $this->db->insert(
+            "INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used)
+             VALUES (?, ?, 10, 0, 0)
+             ON DUPLICATE KEY UPDATE balance = balance + 10",
             [$userId, $webapp->id]
         );
 
-        // Credit-Transaktion loggen
         $this->db->insert(
-            "INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, created_at)
-             VALUES (?, ?, 10, 'bonus', 'Willkommens-Bonus: 10 Gratis-Credits', NOW())",
+            "INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at)
+             VALUES (?, ?, 10, 'launch_bonus', 'Willkommens-Bonus: 10 Gratis-Credits', 10, NOW())",
             [$userId, $webapp->id]
         );
 
         $user = $this->auth->getUserById($userId);
-
-        // Tokens generieren
         $accessToken = $this->auth->createAccessToken($user);
         $refreshToken = $this->auth->createRefreshToken($userId);
-
         $this->setRefreshCookie($refreshToken);
 
         Response::success([
@@ -120,33 +111,23 @@ class AuthController
             Response::error('E-Mail und Passwort sind erforderlich', 422);
         }
 
-        // Tenant ermitteln
         $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
         $webapp = $this->auth->resolveTenant($host);
-
         if (!$webapp) {
             Response::error('WebApp nicht gefunden', 404);
         }
 
         $user = $this->auth->getUserByEmail($input['email'], $webapp->tenant_id);
-
         if (!$user || !$this->auth->verifyPassword($input['password'], $user->password)) {
             Response::error('Ungültige Anmeldedaten', 401);
         }
 
-        // Last Login aktualisieren
-        $this->db->execute(
-            "UPDATE users SET last_login_at = NOW() WHERE id = ?",
-            [$user->id]
-        );
+        $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
 
-        // Tokens generieren
         $accessToken = $this->auth->createAccessToken($user);
         $refreshToken = $this->auth->createRefreshToken($user->id);
-
         $this->setRefreshCookie($refreshToken);
 
-        // Credits laden
         $credits = $this->db->queryOne(
             "SELECT balance FROM user_credits WHERE user_id = ? AND webapp_id = ?",
             [$user->id, $webapp->id]
@@ -155,7 +136,7 @@ class AuthController
         Response::success([
             'user'         => $this->sanitizeUser($user),
             'access_token' => $accessToken,
-            'credits'      => $credits->balance ?? 0,
+            'credits'      => (int) ($credits->balance ?? 0),
         ], 'Login erfolgreich');
     }
 
@@ -165,18 +146,13 @@ class AuthController
     public function logout(array $params): void
     {
         $refreshToken = $_COOKIE['gl_refresh'] ?? null;
-
         if ($refreshToken) {
             $this->auth->revokeRefreshToken($refreshToken);
         }
 
-        // Cookie löschen
         setcookie('gl_refresh', '', [
-            'expires'  => time() - 3600,
-            'path'     => '/api/v1/auth',
-            'httponly'  => true,
-            'secure'   => true,
-            'samesite' => 'Lax',
+            'expires' => time() - 3600, 'path' => '/api/v1/auth',
+            'httponly' => true, 'secure' => true, 'samesite' => 'Lax',
         ]);
 
         Response::success(null, 'Logout erfolgreich');
@@ -188,30 +164,23 @@ class AuthController
     public function refresh(array $params): void
     {
         $refreshToken = $_COOKIE['gl_refresh'] ?? null;
-
         if (!$refreshToken) {
             Response::error('Kein Refresh-Token vorhanden', 401);
         }
 
         $tokenRecord = $this->auth->validateRefreshToken($refreshToken);
-
         if (!$tokenRecord) {
             Response::error('Refresh-Token ungültig oder abgelaufen', 401);
         }
 
-        // Alten Token revoken (Rotation)
         $this->auth->revokeRefreshToken($refreshToken);
-
         $user = $this->auth->getUserById($tokenRecord->user_id);
-
         if (!$user) {
             Response::error('Benutzer nicht gefunden', 404);
         }
 
-        // Neue Tokens generieren
         $newAccessToken = $this->auth->createAccessToken($user);
         $newRefreshToken = $this->auth->createRefreshToken($user->id);
-
         $this->setRefreshCookie($newRefreshToken);
 
         Response::success([
@@ -222,50 +191,56 @@ class AuthController
 
     /**
      * GET /api/v1/users/me
-     * Gibt den aktuellen User mit Tenant- und Credit-Infos zurück
      */
     public function me(array $params): void
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
-
-        if (!$authUser) {
-            Response::error('Nicht autorisiert', 401);
-        }
+        if (!$authUser) Response::error('Nicht autorisiert', 401);
 
         $user = $this->auth->getUserById($authUser->sub);
+        if (!$user) Response::error('Benutzer nicht gefunden', 404);
 
-        if (!$user) {
-            Response::error('Benutzer nicht gefunden', 404);
-        }
-
-        // Tenant-Info laden
+        // Tenant
         $tenant = $this->db->queryOne(
             "SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default
              FROM tenants WHERE id = ?",
             [$user->tenant_id]
         );
 
-        // WebApp-Info laden
+        // WebApp
         $webapp = $this->db->queryOne(
             "SELECT id, name, subdomain, niche, logo_url, primary_color, status
              FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1",
             [$user->tenant_id]
         );
 
-        // Credits laden
+        // Credits
         $credits = $this->db->queryOne(
             "SELECT balance, total_purchased, total_used
              FROM user_credits WHERE user_id = ? AND webapp_id = ?",
             [$user->id, $webapp->id ?? 0]
         );
 
-        // Intent-Profil laden
+        // Intent
         $intent = $this->db->queryOne(
-            "SELECT business_idea, detected_niche, detected_level, onboarding_answers,
+            "SELECT intent, niche, experience_level, monthly_goal_eur,
+                    onboarding_completed, onboarding_step, onboarding_answers,
                     first_quick_win_at, first_quick_win_type
              FROM user_intent_profiles WHERE user_id = ?",
             [$user->id]
         );
+
+        // Feature Flags
+        $flags = [];
+        if ($webapp) {
+            $flagRows = $this->db->query(
+                "SELECT feature, enabled FROM feature_flags WHERE webapp_id = ?",
+                [$webapp->id]
+            );
+            foreach ($flagRows as $f) {
+                $flags[$f->feature] = (bool) $f->enabled;
+            }
+        }
 
         Response::success([
             'user'    => $this->sanitizeUser($user),
@@ -277,13 +252,13 @@ class AuthController
                 'status'         => $tenant->status,
                 'primary_color'  => $tenant->primary_color,
                 'logo_url'       => $tenant->logo_url,
-                'dark_mode'      => (bool) $tenant->dark_mode_default,
+                'dark_mode'      => (bool) ($tenant->dark_mode_default ?? false),
             ] : null,
             'webapp'  => $webapp ? [
-                'id'            => $webapp->id,
-                'name'          => $webapp->name,
-                'subdomain'     => $webapp->subdomain,
-                'niche'         => $webapp->niche,
+                'id'        => $webapp->id,
+                'name'      => $webapp->name,
+                'subdomain' => $webapp->subdomain,
+                'niche'     => $webapp->niche,
             ] : null,
             'credits' => [
                 'balance'         => (int) ($credits->balance ?? 0),
@@ -291,63 +266,55 @@ class AuthController
                 'total_used'      => (int) ($credits->total_used ?? 0),
             ],
             'intent'  => $intent ? [
-                'business_idea'     => $intent->business_idea,
-                'niche'             => $intent->detected_niche,
-                'level'             => $intent->detected_level,
-                'onboarding_done'   => !empty($intent->onboarding_answers),
+                'type'              => $intent->intent,
+                'niche'             => $intent->niche,
+                'level'             => $intent->experience_level,
+                'monthly_goal'      => $intent->monthly_goal_eur,
+                'onboarding_done'   => (bool) $intent->onboarding_completed,
+                'onboarding_step'   => (int) $intent->onboarding_step,
                 'first_quick_win'   => $intent->first_quick_win_at ? true : false,
             ] : null,
+            'features' => $flags,
         ]);
     }
 
     /**
      * PATCH /api/v1/users/me
-     * Profil aktualisieren (Name, Avatar, Dark Mode, Passwort)
      */
     public function updateMe(array $params): void
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
-
-        if (!$authUser) {
-            Response::error('Nicht autorisiert', 401);
-        }
+        if (!$authUser) Response::error('Nicht autorisiert', 401);
 
         $input = $this->getJsonInput();
         $updates = [];
         $values = [];
 
-        // Erlaubte Felder
         if (isset($input['name']) && !empty(trim($input['name']))) {
             $updates[] = 'name = ?';
             $values[] = trim($input['name']);
         }
-
         if (isset($input['avatar_url'])) {
             $updates[] = 'avatar_url = ?';
             $values[] = $input['avatar_url'];
         }
-
         if (isset($input['dark_mode'])) {
             $updates[] = 'dark_mode = ?';
             $values[] = $input['dark_mode'] ? 1 : 0;
         }
 
-        // Passwort-Änderung (benötigt altes Passwort)
+        // Passwort-Änderung
         if (!empty($input['new_password'])) {
             if (empty($input['current_password'])) {
                 Response::error('Aktuelles Passwort ist erforderlich', 422);
             }
-
             $user = $this->auth->getUserById($authUser->sub);
-
             if (!$this->auth->verifyPassword($input['current_password'], $user->password)) {
                 Response::error('Aktuelles Passwort ist falsch', 422);
             }
-
             if (strlen($input['new_password']) < 8) {
                 Response::error('Neues Passwort muss mindestens 8 Zeichen lang sein', 422);
             }
-
             $updates[] = 'password = ?';
             $values[] = $this->auth->hashPassword($input['new_password']);
         }
@@ -357,18 +324,13 @@ class AuthController
         }
 
         $values[] = $authUser->sub;
-
         $this->db->execute(
             "UPDATE users SET " . implode(', ', $updates) . " WHERE id = ?",
             $values
         );
 
-        // Aktualisiertes Profil zurückgeben
         $user = $this->auth->getUserById($authUser->sub);
-
-        Response::success([
-            'user' => $this->sanitizeUser($user),
-        ], 'Profil aktualisiert');
+        Response::success(['user' => $this->sanitizeUser($user)], 'Profil aktualisiert');
     }
 
     // ─── Helpers ────────────────────────────────────────────
@@ -382,7 +344,6 @@ class AuthController
     private function setRefreshCookie(string $token): void
     {
         $config = require __DIR__ . '/../config/auth.php';
-
         setcookie('gl_refresh', $token, [
             'expires'  => time() + $config['jwt']['refresh_ttl'],
             'path'     => $config['cookie']['path'],
@@ -400,8 +361,8 @@ class AuthController
             'email'        => $user->email,
             'role'         => $user->role,
             'access_level' => $user->access_level,
-            'avatar_url'   => $user->avatar_url,
-            'dark_mode'    => (bool) $user->dark_mode,
+            'avatar_url'   => $user->avatar_url ?? null,
+            'dark_mode'    => (bool) ($user->dark_mode ?? false),
             'created_at'   => $user->created_at,
         ];
     }
