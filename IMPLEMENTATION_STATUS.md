@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 27.02.2026, 23:45 Uhr
+> Letzte Aktualisierung: 27.02.2026, 23:55 Uhr
 
 ---
 
@@ -38,112 +38,78 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 ### Block 6: Mailjet + Notifications ✅ CODE FERTIG
 2 Dateien, 8 Endpunkte. Welcome, Nurture 7-Day, Credit-Warning, Re-Engage.
 
-### Block 7: Video-Kurse ✅ CODE FERTIG (27.02.2026)
+### Block 7: Video-Kurse ✅ CODE FERTIG
+1 Datei, 9 Endpunkte. Kurs-Katalog, Fortschritt, Admin CRUD + Publish.
 
-| Datei | Beschreibung |
-|-------|-------------|
-| `src/controllers/CourseController.php` | Kurs-Katalog, Detail, Fortschritt, Admin CRUD + Publish |
+### Block 8: Webinare ✅ CODE FERTIG
+1 Datei, 7 Endpunkte. EverWebinar-Style, Fake-Viewer, CTA, Registration.
 
-**Endpunkte:**
+### Block 9: VSLs ✅ CODE FERTIG
+1 Datei, 6 Endpunkte. Video Sales Letters, CTA-Delay, Countdown, Exit-Popup.
 
-| Methode | Route | Auth | Beschreibung |
-|---------|-------|------|-------------|
-| GET | `/api/v1/courses` | JWT | Kurs-Katalog (Admins sehen alle, Members nur published) |
-| GET | `/api/v1/courses/my/progress` | JWT | Eigene Kurs-Fortschritte |
-| GET | `/api/v1/courses/{id}` | JWT | Kurs-Detail mit Videos + Fortschritt pro Video |
-| POST | `/api/v1/courses/{id}/progress` | JWT | Video-Position speichern (Sekunden) |
-| POST | `/api/v1/courses/{id}/complete` | JWT | Video als abgeschlossen markieren |
-| POST | `/api/v1/admin/courses` | Admin | Kurs erstellen (als Draft) |
-| PATCH | `/api/v1/admin/courses/{id}` | Admin | Kurs bearbeiten |
-| DELETE | `/api/v1/admin/courses/{id}` | Admin | Kurs löschen (+ Fortschritte) |
-| PATCH | `/api/v1/admin/courses/{id}/publish` | Admin | Veröffentlichen/Zurückziehen |
-
-**Features:** Access-Level (free/member/premium), Video-Fortschritt in Sekunden, Prozent-Berechnung, Kurs-Completion-Tracking, Flexible Video-IDs (JSON).
+### Block 10: Custom Domains ✅ CODE FERTIG
+1 Datei, 9 Endpunkte. CNAME-Verification, SSL via acme.sh, Nginx VHost.
 
 ---
 
-### Block 8: Webinare ✅ CODE FERTIG (27.02.2026)
+### Block 11: Billing + Digistore24 ✅ CODE FERTIG (27.02.2026)
 
 | Datei | Beschreibung |
 |-------|-------------|
-| `src/controllers/WebinarController.php` | EverWebinar-Style: Video, Chat, CTA, Offer, Fake-Viewer |
+| `src/controllers/BillingController.php` | Digistore24 IPN, Plan-Management, Revenue Dashboard |
 
 **Endpunkte:**
 
 | Methode | Route | Auth | Beschreibung |
 |---------|-------|------|-------------|
-| GET | `/api/v1/webinars` | JWT | Anstehende + Live Webinare |
-| GET | `/api/v1/webinars/{id}` | JWT | Webinar-Raum (Video + CTA + Offer) |
-| POST | `/api/v1/webinars/{id}/register` | JWT | Anmelden (+ Notification) |
-| POST | `/api/v1/admin/webinars` | Admin | Webinar erstellen |
-| PATCH | `/api/v1/admin/webinars/{id}` | Admin | Webinar bearbeiten |
-| DELETE | `/api/v1/admin/webinars/{id}` | Admin | Webinar löschen |
-| PATCH | `/api/v1/admin/webinars/{id}/status` | Admin | Status: upcoming/live/ended |
-
-**Features:** Fake-Viewer-Count (dynamisch), CTA ab Timestamp, Angebots-Popup, Chat-Toggle, Registration mit Notification.
-
----
-
-### Block 9: VSLs ✅ CODE FERTIG (27.02.2026)
-
-| Datei | Beschreibung |
-|-------|-------------|
-| `src/controllers/VslController.php` | Video Sales Letters: Conversion-optimiert, minimalistisch |
-
-**Endpunkte:**
-
-| Methode | Route | Auth | Beschreibung |
-|---------|-------|------|-------------|
-| GET | `/api/v1/vsls/{id}` | JWT | VSL-Seite (Video + CTA + Countdown) |
-| GET | `/api/v1/admin/vsls` | Admin | Alle VSLs auflisten |
-| POST | `/api/v1/admin/vsls` | Admin | VSL erstellen |
-| PATCH | `/api/v1/admin/vsls/{id}` | Admin | VSL bearbeiten |
-| DELETE | `/api/v1/admin/vsls/{id}` | Admin | VSL löschen |
-| PATCH | `/api/v1/admin/vsls/{id}/publish` | Admin | Veröffentlichen/Zurückziehen |
-
-**Features:** CTA ab Timestamp, Countdown-Timer, Exit-Popup, Custom Colors (Background/Text), Draft/Published Status.
-
----
-
-### Block 10: Custom Domains ✅ CODE FERTIG (27.02.2026)
-
-| Datei | Beschreibung |
-|-------|-------------|
-| `src/controllers/CustomDomainController.php` | Custom Domains: CNAME-Verification, SSL via acme.sh, Nginx VHost |
-
-**Endpunkte:**
-
-| Methode | Route | Auth | Beschreibung |
-|---------|-------|------|-------------|
-| GET | `/api/v1/domains` | JWT | Meine Custom Domains auflisten |
-| POST | `/api/v1/admin/domains` | Admin | Domain hinzufügen (max 2 pro WebApp) |
-| PATCH | `/api/v1/admin/domains/{id}` | Admin | Domain bearbeiten (use_case, slot) |
-| DELETE | `/api/v1/admin/domains/{id}` | Admin | Domain entfernen + SSL cleanup |
-| POST | `/api/v1/admin/domains/{id}/verify` | Admin | DNS CNAME verifizieren + SSL ausstellen |
-| GET | `/api/v1/admin/domains/{id}/status` | Admin | Domain-Status (DNS + SSL) |
-| GET | `/api/v1/internal/domain-lookup` | Intern | Nginx Domain → WebApp-ID Lookup |
-| GET | `/api/v1/superadmin/domains` | SuperAdmin | Alle Domains mit Stats + Filter |
-| POST | `/api/v1/superadmin/domains/{id}/retry-ssl` | SuperAdmin | SSL erneut versuchen |
+| POST | `/api/webhooks/digistore24` | IPN-Sig | Digistore24 IPN Webhook |
+| GET | `/api/v1/admin/billing/plan` | Admin | Aktuellen Plan anzeigen |
+| GET | `/api/v1/admin/billing/plans` | Admin | Verfügbare Pläne + Preise |
+| POST | `/api/v1/admin/billing/checkout` | Admin | Checkout-Link generieren |
+| GET | `/api/v1/superadmin/billing/revenue` | SuperAdmin | Revenue Dashboard (MRR/ARR) |
+| POST | `/api/v1/superadmin/billing/activate` | SuperAdmin | Manuell Plan aktivieren |
 
 **Features:**
-- 2 Domains pro WebApp (primary + secondary)
-- Automatische CNAME-Verification per `dns_get_record()`
-- SSL via acme.sh (Let's Encrypt) — Webroot-Modus
-- Dynamische Nginx VHost-Generierung + Reload
-- White-Label: Kein glulando-Branding in Headern
-- Interner Lookup-Endpoint für Nginx Proxy
-- SuperAdmin-Dashboard mit Filterung (active/pending/failed/unverified)
-- SSL Retry für fehlgeschlagene Ausstellungen
-- Domain-Validierung (Format, Duplikate, glulando.de-Schutz)
+- Digistore24 IPN Webhook: payment, subscription_created, subscription_cancelled, refund, subscription_payment
+- Automatische Kunden-Erstellung bei Kauf (User + Tenant + WebApp + Credits + Feature-Flags)
+- Plan-basierte Feature-Flag-Synchronisierung (starter/professional/enterprise)
+- Idempotente IPN-Verarbeitung (Duplikat-Schutz via audit_log)
+- Preismodell: Lifetime Deals (€499/€999/€1.999) + Monatsabos (€49/€99/€199)
+- Revenue Dashboard: MRR, ARR, Lifetime Revenue, Plan-Breakdown, Churn-Rate
+- Affiliate-Conversion-Tracking bei Digistore24-Käufen
+- SuperAdmin: Manuelle Plan-Aktivierung für Support-Fälle
 
-**Server-Voraussetzung für Deployment:**
-```bash
-# acme.sh installieren (einmalig)
-curl https://get.acme.sh | sh
-# PHP-User braucht sudo-Rechte für acme.sh + nginx reload
-# /etc/sudoers.d/glulando:
-# www-data ALL=(ALL) NOPASSWD: /root/.acme.sh/acme.sh, /usr/sbin/nginx, /bin/systemctl reload nginx
-```
+---
+
+### Block 12: Affiliate-Programm ✅ CODE FERTIG (27.02.2026)
+
+| Datei | Beschreibung |
+|-------|-------------|
+| `src/controllers/AffiliateController.php` | Affiliate-Dashboard, Click-Tracking, Werbematerial |
+
+**Endpunkte:**
+
+| Methode | Route | Auth | Beschreibung |
+|---------|-------|------|-------------|
+| GET | `/ref/{code}` | Öffentlich | Affiliate-Click tracken + Redirect |
+| GET | `/api/v1/affiliate/dashboard` | JWT | Affiliate-Dashboard (Stats, Earnings) |
+| POST | `/api/v1/affiliate/register` | JWT | Als Affiliate registrieren |
+| PATCH | `/api/v1/affiliate/settings` | JWT | Einstellungen (Digistore Vendor-ID) |
+| GET | `/api/v1/affiliate/links` | JWT | Promo-Links generieren |
+| GET | `/api/v1/affiliate/assets` | JWT | Werbematerial zum Download |
+| GET | `/api/v1/superadmin/affiliates` | SuperAdmin | Alle Affiliates verwalten |
+| PATCH | `/api/v1/superadmin/affiliates/{id}` | SuperAdmin | Affiliate bearbeiten (Status, Provision) |
+| POST | `/api/v1/superadmin/affiliates/assets` | SuperAdmin | Werbematerial hochladen |
+| GET | `/api/v1/superadmin/affiliates/top` | SuperAdmin | Top-Affiliates Ranking |
+
+**Features:**
+- Automatische Affiliate-Registrierung (opt-in) mit Promo-Code-Generator
+- Click-Tracking mit 30-Tage-Cookie auf `.glulando.de`
+- Conversion-Tracking über Digistore24 IPN (Affiliate-Feld)
+- 30% Standard-Provision (pro Affiliate anpassbar)
+- Werbematerial-Download (Banner, Email-Texte, Social Posts, Videos)
+- SuperAdmin: Alle Affiliates mit Stats, Status-Management, Top-Ranking
+- Promo-Links für alle Digistore24-Produkte + direkter glulando-Link
 
 ---
 
@@ -161,7 +127,9 @@ curl https://get.acme.sh | sh
 | 8: Webinare | 7 | ✅ Code fertig |
 | 9: VSLs | 6 | ✅ Code fertig |
 | 10: Custom Domains | 9 | ✅ Code fertig |
-| **GESAMT** | **87** | |
+| 11: Billing + Digistore24 | 6 | ✅ Code fertig |
+| 12: Affiliate-Programm | 10 | ✅ Code fertig |
+| **GESAMT** | **103** | |
 
 ---
 
@@ -170,7 +138,9 @@ curl https://get.acme.sh | sh
 ```
 src/controllers/
 ├── AdminController.php
+├── AffiliateController.php      ← Block 12
 ├── AuthController.php
+├── BillingController.php        ← Block 11
 ├── ChatController.php
 ├── CommentController.php
 ├── CourseController.php         ← Block 7
@@ -200,12 +170,14 @@ src/services/
 
 1. **API Keys in .env:** GEMINI_API_KEY, MAILJET_API_KEY/SECRET
 2. **Stripe Keys:** STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET
-3. **`git pull` auf Server** — Block 2-10 deployen
-4. **Cronjobs** für Nurture + Credit-Warning
-5. **Frontend (SPA)** — 87 API-Endpunkte stehen, JavaScript-App fehlt
-6. **APP_DEBUG=false** vor Launch
-7. **acme.sh** auf Server installieren (für Custom Domains)
-8. **sudoers** für www-data (acme.sh + nginx reload)
+3. **Digistore24:** DIGISTORE_IPN_PASSWORD + Produkt-IDs in platform_settings
+4. **`git pull` auf Server** — Block 2-12 deployen
+5. **Cronjobs** für Nurture + Credit-Warning + Subscription-Prüfung
+6. **Frontend (SPA)** — 103 API-Endpunkte stehen, JavaScript-App fehlt
+7. **APP_DEBUG=false** vor Launch
+8. **acme.sh** auf Server installieren (für Custom Domains)
+9. **sudoers** für www-data (acme.sh + nginx reload)
+10. **Digistore24 IPN URL** registrieren: `https://glulando.de/api/webhooks/digistore24`
 
 ---
 
@@ -214,8 +186,8 @@ src/services/
 | Phase | Inhalt | Status |
 |-------|--------|--------|
 | ~~Custom Domains (CNAME + SSL)~~ | ~~Phase 5b~~ | ✅ Block 10 |
-| Pro-WebApp-Billing + Digistore24 | Phase 6 | ⏳ |
-| Affiliate-Programm | Phase 6b | ⏳ |
+| ~~Pro-WebApp-Billing + Digistore24~~ | ~~Phase 6~~ | ✅ Block 11 |
+| ~~Affiliate-Programm~~ | ~~Phase 6b~~ | ✅ Block 12 |
 | SuperAdmin Dashboard | Phase 7A | ⏳ |
 | KundenAdmin Dashboard | Phase 7B | ⏳ |
 | Support-System (KI-Tickets) | Phase 7C | ⏳ |
