@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1-6 (Auth, Onboarding, Chat, Community, Credits, Mail+Notifications)
+ * REST API v1 — Block 1-9 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs)
  */
 
 use Glulando\Core\Router;
@@ -17,6 +17,9 @@ use Glulando\Controllers\CommentController;
 use Glulando\Controllers\LikeController;
 use Glulando\Controllers\CreditController;
 use Glulando\Controllers\NotificationController;
+use Glulando\Controllers\CourseController;
+use Glulando\Controllers\WebinarController;
+use Glulando\Controllers\VslController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -91,20 +94,55 @@ return function (Router $router) {
         $r->post('/notifications/read-all',   [NotificationController::class, 'markAllRead']);
         $r->get('/notifications/unread-count',[NotificationController::class, 'unreadCount']);
 
+        // ─── Kurse (Block 7) ───────────────────────────────
+        $r->get('/courses',                   [CourseController::class, 'index']);
+        $r->get('/courses/my/progress',       [CourseController::class, 'myProgress']);
+        $r->get('/courses/{id}',              [CourseController::class, 'show']);
+        $r->post('/courses/{id}/progress',    [CourseController::class, 'saveProgress']);
+        $r->post('/courses/{id}/complete',    [CourseController::class, 'completeVideo']);
+
+        // ─── Webinare (Block 8) ────────────────────────────
+        $r->get('/webinars',                  [WebinarController::class, 'index']);
+        $r->get('/webinars/{id}',             [WebinarController::class, 'show']);
+        $r->post('/webinars/{id}/register',   [WebinarController::class, 'register']);
+
+        // ─── VSLs (Block 9) ────────────────────────────────
+        $r->get('/vsls/{id}',                 [VslController::class, 'show']);
+
     }, [new AuthMiddleware()]);
 
     // ─── Admin Routes ───────────────────────────────────────
     $router->group('/api/v1/admin', function ($r) {
-        $r->get('/tenants',            [AdminController::class, 'tenants']);
-        $r->get('/tenants/{id}',       [AdminController::class, 'tenant']);
-        $r->patch('/tenants/{id}',     [AdminController::class, 'updateTenant']);
-        $r->get('/stats',             [AdminController::class, 'platformStats']);
+        // Tenants
+        $r->get('/tenants',                    [AdminController::class, 'tenants']);
+        $r->get('/tenants/{id}',               [AdminController::class, 'tenant']);
+        $r->patch('/tenants/{id}',             [AdminController::class, 'updateTenant']);
+        $r->get('/stats',                      [AdminController::class, 'platformStats']);
 
-        // ─── E-Mail Trigger (Block 6, Admin/Cronjob) ───────
-        $r->post('/mail/welcome',         [NotificationController::class, 'sendWelcome']);
-        $r->post('/mail/nurture',         [NotificationController::class, 'triggerNurture']);
-        $r->post('/mail/credit-warning',  [NotificationController::class, 'triggerCreditWarning']);
-        $r->post('/mail/re-engage',       [NotificationController::class, 'triggerReEngage']);
+        // Mail Trigger (Block 6)
+        $r->post('/mail/welcome',              [NotificationController::class, 'sendWelcome']);
+        $r->post('/mail/nurture',              [NotificationController::class, 'triggerNurture']);
+        $r->post('/mail/credit-warning',       [NotificationController::class, 'triggerCreditWarning']);
+        $r->post('/mail/re-engage',            [NotificationController::class, 'triggerReEngage']);
+
+        // Kurse (Block 7)
+        $r->post('/courses',                   [CourseController::class, 'create']);
+        $r->patch('/courses/{id}',             [CourseController::class, 'update']);
+        $r->delete('/courses/{id}',            [CourseController::class, 'delete']);
+        $r->patch('/courses/{id}/publish',     [CourseController::class, 'togglePublish']);
+
+        // Webinare (Block 8)
+        $r->post('/webinars',                  [WebinarController::class, 'create']);
+        $r->patch('/webinars/{id}',            [WebinarController::class, 'update']);
+        $r->delete('/webinars/{id}',           [WebinarController::class, 'delete']);
+        $r->patch('/webinars/{id}/status',     [WebinarController::class, 'setStatus']);
+
+        // VSLs (Block 9)
+        $r->get('/vsls',                       [VslController::class, 'index']);
+        $r->post('/vsls',                      [VslController::class, 'create']);
+        $r->patch('/vsls/{id}',                [VslController::class, 'update']);
+        $r->delete('/vsls/{id}',               [VslController::class, 'delete']);
+        $r->patch('/vsls/{id}/publish',        [VslController::class, 'togglePublish']);
 
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
@@ -121,17 +159,12 @@ return function (Router $router) {
     // ─── Platform Info (öffentlich) ─────────────────────────
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
-
         $settings = $db->query(
-            "SELECT `key`, `value` FROM platform_settings 
+            "SELECT `key`, `value` FROM platform_settings
              WHERE `key` IN ('platform_version', 'maintenance_mode', 'signup_credits')"
         );
-
         $info = [];
-        foreach ($settings as $s) {
-            $info[$s->key] = $s->value;
-        }
-
+        foreach ($settings as $s) { $info[$s->key] = $s->value; }
         \Glulando\Core\Response::success([
             'platform'       => 'glulando',
             'version'        => $info['platform_version'] ?? '1.0.0',
