@@ -40,124 +40,79 @@ Credits verfallen nie.
 
 ---
 
-## 🖼️ Bild-Generierung (via Replicate)
+## 🖼️ Bild-Generierung (via fal.ai — primär)
 
-Replicate ist für Bilder **sehr wettbewerbsfähig** — günstiger als Runway oder Ideogram direkt.
+fal.ai ist für Bilder **günstiger oder gleichwertig** zu Replicate, aber schneller.
 
-| Modell                     | API-Kosten  | Credits | Marge     | Empfehlung          |
-|----------------------------|-------------|---------|-----------|---------------------|
-| FLUX Schnell (Replicate)   | ~€0,003     | 1 Cr    | +€0,087✅ | Schnell, günstig    |
-| FLUX Dev (Replicate)       | ~€0,023     | 1 Cr    | +€0,067✅ | Gutes Preis-Leistung|
-| FLUX 1.1 Pro (Replicate)   | ~€0,037     | 1 Cr    | +€0,053✅ | **Standard-Empfehlung** |
-| Ideogram v3 (Replicate)    | ~€0,083     | 2 Cr    | +€0,097✅ | Texte in Bildern    |
+| Modell                          | Provider  | API-Kosten  | Credits | Marge     | Empfehlung           |
+|---------------------------------|-----------|-------------|---------|-----------|----------------------|
+| Seedream V4 (ByteDance)         | fal.ai    | ~€0,028     | 1 Cr    | +€0,062✅ | Günstigster          |
+| FLUX Kontext Pro                | fal.ai    | ~€0,037     | 1 Cr    | +€0,053✅ | **Standard**         |
+| Nano Banana (fal.ai eigen)      | fal.ai    | ~€0,037     | 1 Cr    | +€0,053✅ | Schnell & günstig    |
+| FLUX 1.1 Pro                    | Replicate | ~€0,037     | 1 Cr    | +€0,053✅ | Fallback             |
+| Ideogram v3                     | Replicate | ~€0,083     | 2 Cr    | +€0,097✅ | Texte in Bildern     |
 
 ---
 
-## 🎬 Video-Generierung — Preisvergleich der Anbieter
+## 🎬 Video-Generierung — Vollständiger Preisvergleich
 
-> ⚠️ **Wichtig:** Replicate Wan-Modelle werden **pro Sekunde Output-Video** berechnet,
-> nicht pro Clip. Das macht sie für Video teurer als zunächst angenommen.
+> ⚠️ Video-APIs werden **pro Sekunde Output** berechnet — nicht pro Clip.
+> Ein 5-Sek-Clip = 5 × Sekundenpreis.
 
-### 5-Sekunden Clip — Was kostet es wirklich?
+### 5-Sekunden-Clip Preisvergleich
 
-| Anbieter / Modell              | Qualität | API-Kosten/5-Sek | Fazit               |
-|--------------------------------|----------|------------------|---------------------|
-| Kling Standard (direkt API)    | 720p     | ~€0,13           | ✅ **Günstigster**  |
-| Runway Gen-4 Turbo (API)       | 1080p    | ~€0,23           | ✅ Gut & schnell    |
-| Replicate — Wan 2.2 (480p)     | 480p     | ~€0,42           | ⚠️ Teuer für 480p  |
-| Kling Pro (direkt API)         | 1080p    | ~€0,45           | Hohe Qualität       |
-| Runway Gen-4 (API)             | 1080p    | ~€0,55           | Premium-Qualität    |
-| Replicate — Wan 2.2 (720p)     | 720p     | ~€1,15           | ❌ Zu teuer         |
+| Anbieter / Modell               | Provider  | Qualität | Kosten/5-Sek | Credits | Marge     |
+|---------------------------------|-----------|----------|--------------|---------|-----------|
+| Kling Standard (direkt API)     | Kling     | 720p     | ~€0,12       | 3 Cr    | +€0,15 ✅ |
+| **Wan 2.5**                     | **fal.ai**| 720p     | **~€0,23**   | 4 Cr    | +€0,13 ✅ |
+| Runway Gen-4 Turbo              | Runway    | 1080p    | ~€0,23       | 4 Cr    | +€0,13 ✅ |
+| **Kling 2.5 Turbo**             | **fal.ai**| 720p     | **~€0,32**   | 6 Cr    | +€0,22 ✅ |
+| Wan 2.2 480p                    | Replicate | 480p     | ~€0,42       | 7 Cr    | +€0,21 ✅ |
+| Kling Pro (direkt API)          | Kling     | 1080p    | ~€0,45       | 7 Cr    | +€0,18 ✅ |
+| Runway Gen-4 Standard           | Runway    | 1080p    | ~€0,55       | 9 Cr    | +€0,26 ✅ |
+| Wan 2.2 720p                    | Replicate | 720p     | ~€1,15       | 16 Cr   | +€0,29 ✅ |
 
-### Strategie-Empfehlung für glulando
+### Strategie-Empfehlung
 
 ```
-Bild-Generierung:    Replicate (FLUX) → günstig & top Qualität ✅
-Video-Generierung:   Kling API (direkt) → günstigster Pay-per-Use ✅
-Hochwertige Videos:  Runway Gen-4 Turbo API → wenn Qualität kritisch ✅
-Replicate für Video: NUR als Fallback wenn andere Anbieter nicht verfügbar
+Günstigste Option:   Kling direkt API (Standard 720p) → ~€0,12 / 5 Sek
+Beste Balance:       fal.ai Wan 2.5 → ~€0,23 / 5 Sek, neueres Modell
+Höchste Qualität:    Runway Gen-4 / Kling 2.5 Turbo via fal.ai
+Nicht empfohlen:     Replicate Wan 2.2 720p → zu teuer für die Qualität
 ```
 
 ---
 
-## 📊 Video-Credits (korrigiert & anbieterübergreifend)
+## 🧑‍💻 Avatar / LipSync
 
-### Kling AI (direkt API — Empfehlung für Video)
-
-| Clip-Länge | Qualität | API-Kosten | Credits | Marge     |
-|-----------|----------|------------|---------|-----------|
-| 5 Sek     | 720p     | ~€0,13     | 3 Cr    | +€0,14 ✅ |
-| 10 Sek    | 720p     | ~€0,26     | 5 Cr    | +€0,19 ✅ |
-| 5 Sek     | 1080p    | ~€0,45     | 7 Cr    | +€0,18 ✅ |
-| 10 Sek    | 1080p    | ~€0,90     | 13 Cr   | +€0,27 ✅ |
-
-### Runway Gen-4 Turbo (API — Empfehlung wenn höchste Qualität)
-
-| Clip-Länge | Qualität | API-Kosten | Credits | Marge     |
-|-----------|----------|------------|---------|-----------|
-| 5 Sek     | 1080p    | ~€0,23     | 5 Cr    | +€0,22 ✅ |
-| 10 Sek    | 1080p    | ~€0,46     | 8 Cr    | +€0,26 ✅ |
-
-### Replicate Wan 2.2 (nur als Fallback)
-
-| Clip-Länge | Qualität | API-Kosten | Credits | Marge     |
-|-----------|----------|------------|---------|-----------|
-| 5 Sek     | 480p     | ~€0,42     | 7 Cr    | +€0,21 ✅ |
-| 5 Sek     | 720p     | ~€1,15     | 16 Cr   | +€0,29 ✅ |
-
----
-
-## 🧑‍💻 Avatar / LipSync (via Replicate)
-
-| Modell               | API-Kosten/Clip | Credits | Marge     |
-|----------------------|-----------------|---------|-----------|
-| lipsync-2-pro        | ~€0,05          | 2 Cr    | +€0,13 ✅ |
-| omni-human           | ~€0,07          | 2 Cr    | +€0,11 ✅ |
+| Modell               | Provider  | API-Kosten/Clip | Credits | Marge     |
+|----------------------|-----------|-----------------|---------|-----------|
+| lipsync-2-pro        | fal.ai    | ~€0,046         | 2 Cr    | +€0,13 ✅ |
+| omni-human           | fal.ai    | ~€0,074         | 2 Cr    | +€0,11 ✅ |
 
 ---
 
 ## 🎙️ Voice / TTS
 
-| Anbieter                          | API-Kosten   | Credits/Min | Marge     | Empfehlung               |
-|-----------------------------------|--------------|-------------|-----------|--------------------------|
-| ElevenLabs (Voice Clone)          | ~€0,28/Min   | 5 Cr        | +€0,17 ✅ | #1 — eigene Stimme       |
-| Minimax Speech 2.8 HD (Replicate) | ~€0,018/Min  | 1 Cr        | +€0,07 ✅ | Standard-TTS, günstig    |
-| OpenAI TTS                        | ~€0,014/Min  | 1 Cr        | +€0,076✅ | Mittelklasse             |
-| Google TTS                        | ~€0,004/Min  | 1 Cr        | +€0,086✅ | Günstigster Fallback     |
+| Anbieter                                 | API-Kosten    | Credits/Min | Marge      | Empfehlung               |
+|------------------------------------------|---------------|-------------|------------|--------------------------|
+| ElevenLabs (Voice Clone)                 | ~€0,28/Min    | 5 Cr        | +€0,17 ✅  | #1 — eigene Stimme       |
+| Minimax Speech 2.8 HD (fal.ai/Replicate) | ~€0,018/Min   | 1 Cr        | +€0,072 ✅ | Standard-TTS, günstig    |
+| OpenAI TTS                               | ~€0,014/Min   | 1 Cr        | +€0,076 ✅ | Mittelklasse             |
+| Google TTS WaveNet                       | ~€0,004/Min   | 1 Cr        | +€0,086 ✅ | Günstigster Fallback     |
 
 ---
 
 ## 📦 Komplett-Pakete
 
-| Paket                          | Credits | Enthält                                     |
-|--------------------------------|---------|---------------------------------------------|
-| Salespage-Bild-Paket (5 Bilder)| 5 Cr    | 5× FLUX 1.1 Pro via Replicate               |
-| Erklär-Clip (10 Sek, 720p)     | 5 Cr    | Kling Standard-Video                         |
-| Avatar-Video (5 Sek + Voice)   | 7 Cr    | lipsync-2-pro + Minimax TTS                 |
-| VSL komplett (10 Min Voice)    | 14 Cr   | ElevenLabs Voice                            |
-| Content-Paket (Bild + Video)   | 8 Cr    | 3× FLUX Bild + 10-Sek Kling-Video           |
-
----
-
-## 🔑 Replicate — Stärken und Grenzen
-
-```
-✅ STÄRKEN:
-├── Bild-Generierung: günstig, top Qualität (FLUX-Familie)
-├── Avatar/LipSync: lipsync-2-pro, omni-human (pay-per-use, kein Abo)
-├── TTS: Minimax Speech 2.8 HD (ElevenLabs-Alternative, günstig)
-├── STT: Whisper (Transkription, sehr günstig)
-├── Unified API: ein Key (r8_...) für alle oben genannten Modelle
-└── Pay-per-Use: kein Monatsabo, kein Mindestverbrauch
-
-❌ GRENZEN:
-├── Video-Generierung: zu teuer vs. Kling/Runway (3-5x teurer)
-└── Wan-Modelle: Abrechnung per Sekunde macht kurze Clips unverhältnismäßig teuer
-
-💡 FAZIT:
-Replicate = perfekt für Bilder, Avatar, TTS, STT
-Kling API direkt = Empfehlung für Video-Generierung
-```
+| Paket                           | Credits | Enthält                                         |
+|---------------------------------|---------|-------------------------------------------------|
+| Salespage-Bild-Paket (5 Bilder) | 5 Cr    | 5× FLUX Kontext Pro via fal.ai                  |
+| Erklär-Clip (5 Sek, 720p)       | 4 Cr    | Wan 2.5 via fal.ai                              |
+| Erklär-Clip (5 Sek) günstig     | 3 Cr    | Kling Standard direkt API                       |
+| Avatar-Video (5 Sek + Voice)    | 5 Cr    | lipsync-2-pro (fal.ai) + Minimax TTS            |
+| VSL komplett (10 Min Voice)     | 14 Cr   | ElevenLabs Voice                                |
+| Content-Paket (Bild + Video)    | 7 Cr    | 3× FLUX Bild + 5-Sek Wan 2.5 (fal.ai)          |
 
 ---
 
@@ -165,13 +120,56 @@ Kling API direkt = Empfehlung für Video-Generierung
 
 ```
 +----------------------------------------------------------+
-|  Video erstellen — 10 Sekunden                           |
+|  Video erstellen — 5 Sekunden                           |
 |                                                          |
-|  *  Kling Standard   720p, günstig           5 Cr  ✅   |
-|  o  Runway Turbo     1080p, schnell          8 Cr        |
-|  o  Kling Pro        1080p, hochwertig      13 Cr        |
+|  *  Wan 2.5 (fal.ai)     720p, beste Balance   4 Cr ✅  |
+|  o  Kling Standard       720p, günstigster     3 Cr     |
+|  o  Kling 2.5 Turbo      720p, hochwertig      6 Cr     |
+|  o  Runway Gen-4 Turbo   1080p, Premium        8 Cr     |
 |                                                          |
 |  Dein Guthaben: 84 Credits                               |
 |  [Jetzt generieren]    [30-Sek Vorschau — kostenlos]    |
 +----------------------------------------------------------+
+```
+
+---
+
+## 🔑 fal.ai Key — Optionen für Kunden-Admin
+
+```
+Option A — Plattform-Key (glulando übernimmt):
+├── Kein eigener Key nötig
+├── Credits laufen über glulando fal.ai-Account
+└── Kunden-Admin zahlt Credits → glulando zahlt fal.ai
+
+Option B — Eigener fal.ai-Key (fal_...):
+├── Kunden-Admin trägt eigenen Key ein
+├── Zahlt direkt bei fal.ai (minimaler Aufschlag)
+├── Credit-Marge geht 100% an den Kunden-Admin
+└── Empfehlung für Admins mit hohem Media-Volumen
+```
+
+---
+
+## 📊 Provider-Übersicht (Priorität)
+
+```
+PRIORITÄT 1 — fal.ai (Unified API, primär):
+├── Bilder: FLUX Kontext Pro, Seedream V4, Nano Banana
+├── Videos: Wan 2.5, Kling 2.5 Turbo
+├── Avatar: lipsync-2-pro, omni-human
+├── TTS/STT: Minimax, Whisper
+└── Vorteil: Günstiger + 2-3× schneller als Replicate
+
+PRIORITÄT 2 — Kling direkt (Video, günstigst):
+├── Standard 720p: günstigstes Video überhaupt (~€0,12/5Sek)
+└── Empfehlung wenn Kunden-Admin eigenen Key einträgt
+
+PRIORITÄT 3 — Runway (Premium-Video):
+├── Gen-4 Turbo: beste Qualität für 1080p
+└── Empfehlung wenn höchste Ausgabequalität gefragt
+
+PRIORITÄT 4 — Replicate (Fallback):
+├── Fallback wenn fal.ai nicht verfügbar
+└── Modelle die nur auf Replicate existieren
 ```
