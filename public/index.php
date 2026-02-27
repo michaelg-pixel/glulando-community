@@ -1,27 +1,21 @@
 <?php
 /**
  * glulando.de — Application Entry Point
- * Alle Requests werden hierhin geleitet
  */
 
-// Autoloader
 require_once __DIR__ . '/../vendor/autoload.php';
 
-// Environment laden
+// .env laden
 if (file_exists(__DIR__ . '/../.env')) {
     $envLines = file(__DIR__ . '/../.env', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
     foreach ($envLines as $line) {
         if (str_starts_with(trim($line), '#')) continue;
-        if (str_contains($line, '=')) {
-            putenv(trim($line));
-        }
+        if (str_contains($line, '=')) putenv(trim($line));
     }
 }
 
-// Timezone
 date_default_timezone_set('Europe/Berlin');
 
-// Error Reporting
 if (getenv('APP_DEBUG') === 'true') {
     error_reporting(E_ALL);
     ini_set('display_errors', '1');
@@ -32,24 +26,23 @@ if (getenv('APP_DEBUG') === 'true') {
     ini_set('error_log', __DIR__ . '/../storage/logs/php-error.log');
 }
 
-// ─── CORS (global, vor allem anderen) ───────────────────
+// CORS
 $cors = new \Glulando\Middleware\CorsMiddleware();
 $cors->handle($params = []);
 
-// ─── Tenant Resolution (global) ─────────────────────────
+// Tenant Resolution
 $tenant = new \Glulando\Middleware\TenantMiddleware();
 $tenant->handle($params);
 
-// ─── Maintenance Mode Check ─────────────────────────────
+// Maintenance Mode
 try {
     $db = \Glulando\Core\Database::getInstance();
     $maintenance = $db->queryOne(
-        "SELECT setting_value FROM platform_settings WHERE setting_key = 'maintenance_mode'"
+        "SELECT `value` FROM platform_settings WHERE `key` = 'maintenance_mode'"
     );
     
-    if ($maintenance && $maintenance->setting_value === 'true') {
+    if ($maintenance && $maintenance->value === 'true') {
         $uri = $_SERVER['REQUEST_URI'] ?? '';
-        // Health-Check und Admin-Login immer erlauben
         if (!str_starts_with($uri, '/api/health') && !str_starts_with($uri, '/api/v1/auth/login')) {
             http_response_code(503);
             header('Content-Type: application/json');
@@ -62,35 +55,27 @@ try {
         }
     }
 } catch (\Exception $e) {
-    // DB nicht erreichbar → trotzdem weiter (Health-Check soll antworten)
+    // DB nicht erreichbar → weiter
 }
 
-// ─── Router ─────────────────────────────────────────────
+// Router
 $router = new \Glulando\Core\Router();
-
-// Routes laden
 $registerRoutes = require __DIR__ . '/../src/routes/api.php';
 $registerRoutes($router);
 
-// Request dispatchen
 $method = $_SERVER['REQUEST_METHOD'];
 $uri = $_SERVER['REQUEST_URI'];
 
-// API Request → Router
 if (str_starts_with($uri, '/api/')) {
     $router->dispatch($method, $uri);
     exit;
 }
 
-// ─── Frontend: SPA ──────────────────────────────────────
+// SPA
 $requestPath = parse_url($uri, PHP_URL_PATH);
-
-// Statische Assets direkt ausliefern
-$staticExtensions = ['css', 'js', 'png', 'jpg', 'jpeg', 'svg', 'ico', 'woff2', 'woff', 'ttf', 'map'];
 $ext = pathinfo($requestPath, PATHINFO_EXTENSION);
-if (in_array($ext, $staticExtensions)) {
+if (in_array($ext, ['css','js','png','jpg','jpeg','svg','ico','woff2','woff','ttf','map'])) {
     return false;
 }
 
-// SPA HTML ausliefern
 require __DIR__ . '/views/app.php';
