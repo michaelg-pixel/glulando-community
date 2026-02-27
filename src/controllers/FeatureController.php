@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Feature Controller
- * Feature Flags für das Frontend
+ * Feature Flags aus feature_flags Tabelle
  */
 
 namespace Glulando\Controllers;
@@ -20,17 +20,33 @@ class FeatureController
 
     /**
      * GET /api/v1/features
-     * Gibt alle aktiven Feature Flags zurück
      */
     public function index(array $params): void
     {
+        $authUser = $GLOBALS['auth_user'];
+
+        // WebApp des Users ermitteln
+        $webapp = $this->db->queryOne(
+            "SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1",
+            [$authUser->tid]
+        );
+
+        if (!$webapp) {
+            Response::success([]);
+            return;
+        }
+
         $flags = $this->db->query(
-            "SELECT flag_key, enabled FROM feature_flags"
+            "SELECT feature, enabled, config FROM feature_flags WHERE webapp_id = ?",
+            [$webapp->id]
         );
 
         $features = [];
         foreach ($flags as $flag) {
-            $features[$flag->flag_key] = (bool) $flag->enabled;
+            $features[$flag->feature] = [
+                'enabled' => (bool) $flag->enabled,
+                'config'  => $flag->config ? json_decode($flag->config, true) : null,
+            ];
         }
 
         Response::success($features);
