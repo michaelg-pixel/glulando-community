@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Alle Spalten an echte DB-Schemas angepasst
+ * REST API v1 — Block 1 (Auth) + Block 2 (Onboarding)
  */
 
 use Glulando\Core\Router;
@@ -10,6 +10,7 @@ use Glulando\Controllers\UserController;
 use Glulando\Controllers\WebAppController;
 use Glulando\Controllers\FeatureController;
 use Glulando\Controllers\AdminController;
+use Glulando\Controllers\OnboardingController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -23,6 +24,8 @@ return function (Router $router) {
 
     // ─── Geschützte Routes ──────────────────────────────────
     $router->group('/api/v1', function ($r) {
+
+        // User / Profile
         $r->get('/users/me',           [AuthController::class, 'me']);
         $r->patch('/users/me',         [AuthController::class, 'updateMe']);
         $r->get('/users',              [UserController::class, 'index']);
@@ -30,10 +33,22 @@ return function (Router $router) {
         $r->patch('/users/{id}',       [UserController::class, 'update']);
         $r->delete('/users/{id}',      [UserController::class, 'delete']);
         $r->get('/users/{id}/credits', [UserController::class, 'credits']);
+
+        // WebApp
         $r->get('/webapp',             [WebAppController::class, 'current']);
         $r->patch('/webapp',           [WebAppController::class, 'update']);
         $r->get('/webapp/stats',       [WebAppController::class, 'stats']);
+
+        // Features
         $r->get('/features',           [FeatureController::class, 'index']);
+
+        // ─── Onboarding (Block 2) ──────────────────────────
+        $r->get('/onboarding/status',     [OnboardingController::class, 'status']);
+        $r->post('/onboarding/start',     [OnboardingController::class, 'start']);
+        $r->post('/onboarding/message',   [OnboardingController::class, 'message']);
+        $r->post('/onboarding/complete',  [OnboardingController::class, 'complete']);
+        $r->post('/onboarding/quick-win', [OnboardingController::class, 'quickWin']);
+
     }, [new AuthMiddleware()]);
 
     // ─── Admin Routes ───────────────────────────────────────
