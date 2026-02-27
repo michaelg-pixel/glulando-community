@@ -17,8 +17,6 @@ class Auth
         $this->db = Database::getInstance();
     }
 
-    // ─── Password Hashing ───────────────────────────────────
-
     public function hashPassword(string $password): string
     {
         return password_hash($password, $this->config['password']['algorithm'], [
@@ -33,8 +31,6 @@ class Auth
         return password_verify($password, $hash);
     }
 
-    // ─── JWT Token Creation ─────────────────────────────────
-
     public function createAccessToken(object $user): string
     {
         $payload = [
@@ -45,7 +41,6 @@ class Auth
             'iat' => time(),
             'exp' => time() + $this->config['jwt']['access_ttl'],
         ];
-
         return $this->encodeJwt($payload);
     }
 
@@ -53,26 +48,18 @@ class Auth
     {
         $token = bin2hex(random_bytes(64));
         $expiresAt = date('Y-m-d H:i:s', time() + $this->config['jwt']['refresh_ttl']);
-
         $this->db->insert(
             "INSERT INTO refresh_tokens (user_id, token, expires_at) VALUES (?, ?, ?)",
             [$userId, hash('sha256', $token), $expiresAt]
         );
-
         return $token;
     }
-
-    // ─── JWT Validation ─────────────────────────────────────
 
     public function validateAccessToken(string $token): ?object
     {
         try {
             $payload = $this->decodeJwt($token);
-
-            if ($payload->exp < time()) {
-                return null;
-            }
-
+            if ($payload->exp < time()) return null;
             return $payload;
         } catch (\Exception $e) {
             return null;
@@ -82,10 +69,8 @@ class Auth
     public function validateRefreshToken(string $token): ?object
     {
         $hashed = hash('sha256', $token);
-
         return $this->db->queryOne(
-            "SELECT * FROM refresh_tokens 
-             WHERE token = ? AND revoked = FALSE AND expires_at > NOW()",
+            "SELECT * FROM refresh_tokens WHERE token = ? AND revoked = FALSE AND expires_at > NOW()",
             [$hashed]
         );
     }
@@ -93,21 +78,13 @@ class Auth
     public function revokeRefreshToken(string $token): void
     {
         $hashed = hash('sha256', $token);
-        $this->db->execute(
-            "UPDATE refresh_tokens SET revoked = TRUE WHERE token = ?",
-            [$hashed]
-        );
+        $this->db->execute("UPDATE refresh_tokens SET revoked = TRUE WHERE token = ?", [$hashed]);
     }
 
     public function revokeAllUserTokens(int $userId): void
     {
-        $this->db->execute(
-            "UPDATE refresh_tokens SET revoked = TRUE WHERE user_id = ?",
-            [$userId]
-        );
+        $this->db->execute("UPDATE refresh_tokens SET revoked = TRUE WHERE user_id = ?", [$userId]);
     }
-
-    // ─── User Lookup ────────────────────────────────────────
 
     public function getUserById(int $id): ?object
     {
@@ -122,24 +99,31 @@ class Auth
         );
     }
 
-    // ─── Tenant Resolution ──────────────────────────────────
-
+    /**
+     * Tenant Resolution:
+     * 1. {name}.glulando.de -> WebApp mit subdomain={name}
+     * 2. Custom Domain -> WebApp via custom_domains Tabelle
+     * 3. Hauptdomain (glulando.de, localhost) -> Platform-Tenant WebApp
+     */
     public function resolveTenant(string $host): ?object
     {
-        // Check subdomain: {name}.glulando.de
+        // 1. Subdomain: {name}.glulando.de
         if (preg_match('/^([a-z0-9-]+)\.glulando\.de$/', $host, $m)) {
-            return $this->db->queryOne(
-                "SELECT * FROM webapps WHERE subdomain = ? AND status = 'active'",
-                [$m[1]]
-            );
+            $sub = $m[1];
+            if (!in_array($sub, ['bridge', 'api', 'www', 'mail', 'admin'])) {
+                $webapp = $this->db->queryOne(
+                    "SELECT * FROM webapps WHERE subdomain = ? AND status = 'active'",
+                    [$sub]
+                );
+                if ($webapp) return $webapp;
+            }
         }
 
-        // Check custom domain
+        // 2. Custom Domain
         $domain = $this->db->queryOne(
             "SELECT * FROM custom_domains WHERE domain = ? AND verified = TRUE",
             [$host]
         );
-
         if ($domain) {
             return $this->db->queryOne(
                 "SELECT * FROM webapps WHERE id = ? AND status = 'active'",
@@ -147,43 +131,39 @@ class Auth
             );
         }
 
+        // 3. Hauptdomain Fallback (glulando.de, www.glulando.de, localhost)
+        $platformTenant = $this->db->queryOne(
+            "SELECT id FROM tenants WHERE subdomain = 'platform' AND status = 'active'"
+        );
+        if ($platformTenant) {
+            return $this->db->queryOne(
+                "SELECT * FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1",
+                [$platformTenant->id]
+            );
+        }
+
         return null;
     }
 
-    // ─── JWT Encoding/Decoding (HMAC-SHA256) ────────────────
-
     private function encodeJwt(array $payload): string
     {
-        $header = $this->base64UrlEncode(json_encode([
-            'alg' => 'HS256',
-            'typ' => 'JWT'
-        ]));
-
+        $header = $this->base64UrlEncode(json_encode(['alg' => 'HS256', 'typ' => 'JWT']));
         $body = $this->base64UrlEncode(json_encode($payload));
         $signature = $this->base64UrlEncode(
             hash_hmac('sha256', "$header.$body", $this->config['jwt']['secret'], true)
         );
-
         return "$header.$body.$signature";
     }
 
     private function decodeJwt(string $token): object
     {
         $parts = explode('.', $token);
-        if (count($parts) !== 3) {
-            throw new \Exception('Invalid JWT format');
-        }
-
+        if (count($parts) !== 3) throw new \Exception('Invalid JWT format');
         [$header, $body, $signature] = $parts;
-
         $expectedSig = $this->base64UrlEncode(
             hash_hmac('sha256', "$header.$body", $this->config['jwt']['secret'], true)
         );
-
-        if (!hash_equals($expectedSig, $signature)) {
-            throw new \Exception('Invalid JWT signature');
-        }
-
+        if (!hash_equals($expectedSig, $signature)) throw new \Exception('Invalid JWT signature');
         return json_decode($this->base64UrlDecode($body));
     }
 
