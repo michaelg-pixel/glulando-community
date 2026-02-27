@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1-10 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Custom Domains)
+ * REST API v1 — Block 1-12 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Domains, Billing, Affiliates)
  */
 
 use Glulando\Core\Router;
@@ -21,6 +21,8 @@ use Glulando\Controllers\CourseController;
 use Glulando\Controllers\WebinarController;
 use Glulando\Controllers\VslController;
 use Glulando\Controllers\CustomDomainController;
+use Glulando\Controllers\BillingController;
+use Glulando\Controllers\AffiliateController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -33,7 +35,11 @@ return function (Router $router) {
     $router->post('/api/v1/auth/refresh',  [AuthController::class, 'refresh']);
 
     // ─── Webhooks (öffentlich, Signatur-verifiziert) ────────
-    $router->post('/api/webhooks/stripe',  [CreditController::class, 'stripeWebhook']);
+    $router->post('/api/webhooks/stripe',      [CreditController::class, 'stripeWebhook']);
+    $router->post('/api/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
+
+    // ─── Affiliate Click-Tracking (öffentlich) ──────────────
+    $router->get('/ref/{code}',                [AffiliateController::class, 'trackClick']);
 
     // ─── Interner Domain-Lookup (kein Auth, nur intern) ─────
     $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
@@ -58,8 +64,15 @@ return function (Router $router) {
         // Features
         $r->get('/features',           [FeatureController::class, 'index']);
 
-        // ─── Custom Domains (Block 10 — Member-sichtbar) ───
+        // ─── Custom Domains (Block 10) ─────────────────────
         $r->get('/domains',            [CustomDomainController::class, 'index']);
+
+        // ─── Affiliate (Block 12) ──────────────────────────
+        $r->get('/affiliate/dashboard',    [AffiliateController::class, 'dashboard']);
+        $r->post('/affiliate/register',    [AffiliateController::class, 'register']);
+        $r->patch('/affiliate/settings',   [AffiliateController::class, 'updateSettings']);
+        $r->get('/affiliate/links',        [AffiliateController::class, 'generateLinks']);
+        $r->get('/affiliate/assets',       [AffiliateController::class, 'assets']);
 
         // ─── Onboarding (Block 2) ──────────────────────────
         $r->get('/onboarding/status',     [OnboardingController::class, 'status']);
@@ -139,6 +152,11 @@ return function (Router $router) {
         $r->post('/domains/{id}/verify',           [CustomDomainController::class, 'verify']);
         $r->get('/domains/{id}/status',            [CustomDomainController::class, 'status']);
 
+        // ─── Billing (Block 11) ────────────────────────────
+        $r->get('/billing/plan',               [BillingController::class, 'currentPlan']);
+        $r->get('/billing/plans',              [BillingController::class, 'availablePlans']);
+        $r->post('/billing/checkout',          [BillingController::class, 'createCheckout']);
+
         // Kurse (Block 7)
         $r->post('/courses',                   [CourseController::class, 'create']);
         $r->patch('/courses/{id}',             [CourseController::class, 'update']);
@@ -163,9 +181,19 @@ return function (Router $router) {
     // ─── SuperAdmin Routes ──────────────────────────────────
     $router->group('/api/v1/superadmin', function ($r) {
 
-        // Custom Domains (SuperAdmin-Übersicht)
-        $r->get('/domains',                    [CustomDomainController::class, 'superadminIndex']);
-        $r->post('/domains/{id}/retry-ssl',    [CustomDomainController::class, 'retrySsl']);
+        // Custom Domains
+        $r->get('/domains',                        [CustomDomainController::class, 'superadminIndex']);
+        $r->post('/domains/{id}/retry-ssl',        [CustomDomainController::class, 'retrySsl']);
+
+        // Revenue Dashboard (Block 11)
+        $r->get('/billing/revenue',                [BillingController::class, 'revenue']);
+        $r->post('/billing/activate',              [BillingController::class, 'manualActivate']);
+
+        // Affiliates (Block 12)
+        $r->get('/affiliates',                     [AffiliateController::class, 'superadminIndex']);
+        $r->patch('/affiliates/{id}',              [AffiliateController::class, 'superadminUpdate']);
+        $r->post('/affiliates/assets',             [AffiliateController::class, 'superadminCreateAsset']);
+        $r->get('/affiliates/top',                 [AffiliateController::class, 'superadminTopAffiliates']);
 
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 
