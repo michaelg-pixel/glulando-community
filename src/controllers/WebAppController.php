@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — WebApp Controller
- * Gibt Informationen zur aktuellen WebApp zurück
+ * Angepasst an echte DB-Schemas.
  */
 
 namespace Glulando\Controllers;
@@ -20,7 +20,6 @@ class WebAppController
 
     /**
      * GET /api/v1/webapp
-     * Gibt die aktuelle WebApp-Konfiguration zurück
      */
     public function current(array $params): void
     {
@@ -30,28 +29,30 @@ class WebAppController
             "SELECT w.*, t.name as tenant_name, t.plan, t.primary_color as tenant_color
              FROM webapps w
              JOIN tenants t ON w.tenant_id = t.id
-             WHERE w.tenant_id = ? AND w.status = 'active'
-             LIMIT 1",
+             WHERE w.tenant_id = ? AND w.status = 'active' LIMIT 1",
             [$authUser->tid]
         );
 
-        if (!$webapp) {
-            Response::error('WebApp nicht gefunden', 404);
-        }
+        if (!$webapp) Response::error('WebApp nicht gefunden', 404);
 
-        // Agents laden
         $agents = $this->db->query(
-            "SELECT agent_key, name, description, is_active
-             FROM ai_agents WHERE webapp_id = ? AND is_active = TRUE",
+            "SELECT agent_key, name, persona, active FROM ai_agents WHERE webapp_id = ? AND active = 1",
             [$webapp->id]
         );
 
-        // Custom Domains
         $domains = $this->db->query(
-            "SELECT domain, verified, ssl_active, purpose
-             FROM custom_domains WHERE webapp_id = ?",
+            "SELECT domain, verified, ssl_active, purpose FROM custom_domains WHERE webapp_id = ?",
             [$webapp->id]
         );
+
+        $features = $this->db->query(
+            "SELECT feature, enabled FROM feature_flags WHERE webapp_id = ?",
+            [$webapp->id]
+        );
+        $featureMap = [];
+        foreach ($features as $f) {
+            $featureMap[$f->feature] = (bool) $f->enabled;
+        }
 
         Response::success([
             'webapp' => [
@@ -67,17 +68,17 @@ class WebAppController
                 'billing_type'  => $webapp->billing_type,
             ],
             'tenant' => [
-                'name'  => $webapp->tenant_name,
-                'plan'  => $webapp->plan,
+                'name' => $webapp->tenant_name,
+                'plan' => $webapp->plan,
             ],
-            'agents'  => $agents,
-            'domains' => $domains,
+            'agents'   => $agents,
+            'domains'  => $domains,
+            'features' => $featureMap,
         ]);
     }
 
     /**
      * PATCH /api/v1/webapp
-     * WebApp-Einstellungen aktualisieren (nur Admin)
      */
     public function update(array $params): void
     {
@@ -91,32 +92,25 @@ class WebAppController
             "SELECT * FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1",
             [$authUser->tid]
         );
-
-        if (!$webapp) {
-            Response::error('WebApp nicht gefunden', 404);
-        }
+        if (!$webapp) Response::error('WebApp nicht gefunden', 404);
 
         $raw = file_get_contents('php://input');
         $input = json_decode($raw, true) ?: [];
 
         $updates = [];
         $values = [];
+        $allowed = ['name', 'description', 'niche', 'logo_url', 'primary_color'];
 
-        $allowedFields = ['name', 'description', 'niche', 'logo_url', 'primary_color'];
-
-        foreach ($allowedFields as $field) {
+        foreach ($allowed as $field) {
             if (isset($input[$field])) {
                 $updates[] = "$field = ?";
                 $values[] = $input[$field];
             }
         }
 
-        if (empty($updates)) {
-            Response::error('Keine Änderungen', 422);
-        }
+        if (empty($updates)) Response::error('Keine Änderungen', 422);
 
         $values[] = $webapp->id;
-
         $this->db->execute(
             "UPDATE webapps SET " . implode(', ', $updates) . " WHERE id = ?",
             $values
@@ -127,7 +121,6 @@ class WebAppController
 
     /**
      * GET /api/v1/webapp/stats
-     * Dashboard-Statistiken (Admin)
      */
     public function stats(array $params): void
     {
@@ -139,11 +132,10 @@ class WebAppController
 
         $tenantId = $authUser->tid;
 
-        // User-Statistiken
         $userStats = $this->db->queryOne(
             "SELECT 
                 COUNT(*) as total_users,
-                SUM(CASE WHEN role = 'member' OR role = 'admin' THEN 1 ELSE 0 END) as paying_users,
+                SUM(CASE WHEN role IN ('member','admin') THEN 1 ELSE 0 END) as paying_users,
                 SUM(CASE WHEN role = 'free' THEN 1 ELSE 0 END) as free_users,
                 SUM(CASE WHEN last_login_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) as active_7d,
                 SUM(CASE WHEN created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) THEN 1 ELSE 0 END) as new_30d
@@ -151,34 +143,25 @@ class WebAppController
             [$tenantId]
         );
 
-        // Chat-Statistiken
         $chatStats = $this->db->queryOne(
-            "SELECT COUNT(*) as total_messages,
-                    COUNT(DISTINCT user_id) as unique_chatters,
-                    SUM(tokens_used) as total_tokens
+            "SELECT COUNT(*) as total_messages, COUNT(DISTINCT cm.user_id) as unique_chatters
              FROM chat_messages cm
              JOIN users u ON cm.user_id = u.id
-             WHERE u.tenant_id = ?
-             AND cm.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)",
+             WHERE u.tenant_id = ? AND cm.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)",
             [$tenantId]
         );
 
-        // Credit-Statistiken
         $creditStats = $this->db->queryOne(
-            "SELECT SUM(uc.balance) as total_balance,
-                    SUM(uc.total_purchased) as total_purchased,
-                    SUM(uc.total_used) as total_used
+            "SELECT COALESCE(SUM(uc.balance), 0) as total_balance,
+                    COALESCE(SUM(uc.total_used), 0) as total_used
              FROM user_credits uc
              JOIN users u ON uc.user_id = u.id
              WHERE u.tenant_id = ?",
             [$tenantId]
         );
 
-        // Community-Statistiken
         $communityStats = $this->db->queryOne(
-            "SELECT COUNT(*) as total_posts,
-                    SUM(likes_count) as total_likes,
-                    SUM(comments_count) as total_comments
+            "SELECT COUNT(*) as total_posts, COALESCE(SUM(likes_count), 0) as total_likes
              FROM posts WHERE webapp_id IN (SELECT id FROM webapps WHERE tenant_id = ?)",
             [$tenantId]
         );
@@ -192,19 +175,16 @@ class WebAppController
                 'new_30d'   => (int) $userStats->new_30d,
             ],
             'chat' => [
-                'messages_30d'   => (int) $chatStats->total_messages,
-                'unique_users'   => (int) $chatStats->unique_chatters,
-                'tokens_used'    => (int) $chatStats->total_tokens,
+                'messages_30d' => (int) $chatStats->total_messages,
+                'unique_users' => (int) $chatStats->unique_chatters,
             ],
             'credits' => [
-                'total_balance'   => (int) ($creditStats->total_balance ?? 0),
-                'total_purchased' => (int) ($creditStats->total_purchased ?? 0),
-                'total_used'      => (int) ($creditStats->total_used ?? 0),
+                'total_balance' => (int) $creditStats->total_balance,
+                'total_used'    => (int) $creditStats->total_used,
             ],
             'community' => [
-                'posts'    => (int) ($communityStats->total_posts ?? 0),
-                'likes'    => (int) ($communityStats->total_likes ?? 0),
-                'comments' => (int) ($communityStats->total_comments ?? 0),
+                'posts' => (int) ($communityStats->total_posts ?? 0),
+                'likes' => (int) ($communityStats->total_likes ?? 0),
             ],
         ]);
     }
