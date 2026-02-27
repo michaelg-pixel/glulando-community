@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 27.02.2026, 20:50 Uhr
+> Letzte Aktualisierung: 27.02.2026, 21:10 Uhr
 > Dieses Dokument wird nach jedem Arbeitsblock aktualisiert.
 
 ---
@@ -13,124 +13,65 @@
 | PHP Platform | `/home/glulando/htdocs/glulando.de` | ✅ Deployed & getestet |
 | Database (MySQL) | srv1183920, DB: `glulandodb`, User: `bridgeglulando` | ✅ 36 Tabellen + Seed-Daten |
 | Domain | `glulando.de` → PHP-App, `bridge.glulando.de` → MCP | ✅ Aktiv |
-| Nginx | Document Root auf `/public`, SSL via CloudPanel | ✅ Konfiguriert |
-| PHP Version | 8.5 | ✅ |
 
-### Deployment-Workflow (für Updates)
+### Deployment
 ```bash
-cd /home/glulando/htdocs/glulando.de
-git pull origin main
+cd /home/glulando/htdocs/glulando.de && git pull origin main
 ```
-
----
-
-## ✅ Verifizierte API-Endpunkte (live getestet auf glulando.de)
-
-| Test | Ergebnis | Zeitpunkt |
-|------|----------|-----------|
-| `GET /api/health` | ✅ `{"status":"ok","version":"1.0.0","tenant":1}` | 27.02.2026 19:44 |
-| `GET /api/v1/platform/info` | ✅ Version, Maintenance=false, Credits=10 | 27.02.2026 19:44 |
-| `POST /api/v1/auth/login` | ✅ JWT Token + User + 1000 Credits | 27.02.2026 19:44 |
-| `GET /api/v1/users/me` | ✅ User + Tenant + WebApp + Credits + Intent + Features | 27.02.2026 19:45 |
 
 ---
 
 ## 📦 MVP Block-Status
 
-### Block 1: Auth & Multi-Tenancy ✅ FERTIG + DEPLOYED (27.02.2026)
+### Block 1: Auth & Multi-Tenancy ✅ FERTIG + DEPLOYED
+18 Dateien, 21 API-Endpunkte.
 
-18 Dateien, 21 API-Endpunkte. Details siehe Git-History.
-
----
-
-### Block 2: Onboarding-Flow ✅ CODE FERTIG (27.02.2026)
-
+### Block 2: Onboarding-Flow ✅ CODE FERTIG
 3 Dateien, 5 API-Endpunkte. 3-Fragen-Flow + 7-Tage-Plan + Quick Win.
 
-**Endpunkte:**
+### Block 3: KI-Coach Chat ✅ CODE FERTIG
+2 Dateien, 7 API-Endpunkte. Agent-Switching + Coach Memory + Pro-Model.
 
-| Methode | Route | Beschreibung |
-|---------|-------|-------------|
-| GET | `/api/v1/onboarding/status` | Status + History + Profil |
-| POST | `/api/v1/onboarding/start` | KI begrüßt + Frage 1 (1 Credit) |
-| POST | `/api/v1/onboarding/message` | Antwort → nächste Frage / Plan (1 Credit) |
-| POST | `/api/v1/onboarding/complete` | Abschluss markieren |
-| POST | `/api/v1/onboarding/quick-win` | Personalisierter Quick Win (2 Credits) |
-
----
-
-### Block 3: KI-Coach Chat ✅ CODE FERTIG (27.02.2026)
+### Block 4: Community Feed ✅ CODE FERTIG (27.02.2026)
 
 **Was gebaut wurde:**
 
 | Datei | Beschreibung | Status |
 |-------|-------------|--------|
-| `src/services/CoachMemoryService.php` | Persistentes KI-Gedächtnis: Load, Save, Extract, Import, Cleanup | ✅ |
-| `src/controllers/ChatController.php` | Chat mit Agent-Switching, Memory, Pro-Model, Credits | ✅ |
-| `src/routes/api.php` | 7 neue Chat-Endpunkte hinzugefügt | ✅ |
+| `src/controllers/PostController.php` | Feed (paginiert), Post CRUD, Admin-Löschung | ✅ |
+| `src/controllers/CommentController.php` | Verschachtelte Kommentare CRUD, Cascade-Delete | ✅ |
+| `src/controllers/LikeController.php` | Toggle Like/Unlike mit Counter-Sync | ✅ |
+| `src/routes/api.php` | 9 neue Community-Endpunkte | ✅ |
 
-**Neue API-Endpunkte (Block 3):**
+**Neue API-Endpunkte (Block 4):**
 
 | Methode | Route | Auth | Beschreibung |
 |---------|-------|------|-------------|
-| POST | `/api/v1/chat/message` | JWT | Nachricht an Agent senden (1 oder 3 Credits) |
-| GET | `/api/v1/chat/history?agent=coach` | JWT | Chat-Verlauf laden (bis 100 Msgs) |
-| GET | `/api/v1/chat/agents` | JWT | Verfügbare Agents + letzte Nachricht |
-| DELETE | `/api/v1/chat/history?agent=coach` | JWT | Chat-Verlauf löschen |
-| GET | `/api/v1/chat/memory` | JWT | Coach-Gedächtnis anzeigen |
-| DELETE | `/api/v1/chat/memory` | JWT | Gesamtes Gedächtnis löschen |
-| DELETE | `/api/v1/chat/memory/{key}` | JWT | Einzelne Memory löschen |
-
-**POST /chat/message Body:**
-```json
-{
-  "message": "Wie baue ich einen Funnel?",
-  "agent": "coach",
-  "use_pro": false
-}
-```
+| GET | `/api/v1/feed?page=1&limit=20` | JWT | Paginierter Community Feed |
+| POST | `/api/v1/posts` | JWT | Neuen Post erstellen (Text + optional Media) |
+| GET | `/api/v1/posts/{id}` | JWT | Post-Detail mit allen Kommentaren |
+| PATCH | `/api/v1/posts/{id}` | JWT | Post bearbeiten (nur eigene) |
+| DELETE | `/api/v1/posts/{id}` | JWT | Post löschen (eigene oder Admin) |
+| POST | `/api/v1/posts/{id}/like` | JWT | Like/Unlike Toggle |
+| POST | `/api/v1/posts/{id}/comments` | JWT | Kommentar erstellen (optional verschachtelt) |
+| PATCH | `/api/v1/comments/{id}` | JWT | Kommentar bearbeiten (nur eigene) |
+| DELETE | `/api/v1/comments/{id}` | JWT | Kommentar löschen (eigene oder Admin) |
 
 **Features:**
-- **Agent-Switching:** coach (Business-Coach), support (technischer Support), sales (Conversion-Experte)
-- **Coach Memory:** KI merkt sich Fakten über den User persistent ([MEMORY:key:value] Tags)
-- **Onboarding-Import:** Beim ersten Coach-Chat werden Nische, Level, Ziele automatisch aus dem Onboarding importiert
-- **Pro-Model:** `use_pro: true` → Claude Sonnet 4 statt Gemini 2.0 Flash (3 statt 1 Credit)
-- **Credit-Tracking:** Automatischer Abzug pro Nachricht mit Transaction-Log
-- **Memory-Prompt-Injection:** Gespeicherte Fakten werden in jeden System Prompt injiziert
-- **Memory-Limit:** Max 50 Memories pro User, älteste/niedrigste Confidence wird rotiert
-- **Memory-Management:** User kann Memories ansehen und einzeln oder komplett löschen
-- **Agent-Übersicht:** Zeigt letzte Nachricht und Credit-Kosten pro Agent
-
-**Coach Memory System im Detail:**
-```
-1. User chattet mit Coach
-2. System Prompt enthält alle bisherigen Memories
-3. KI antwortet + markiert neue Fakten: [MEMORY:Budget:500€/Monat]
-4. Tags werden aus sichtbarer Antwort entfernt
-5. Fakten werden in coach_memory Tabelle gespeichert
-6. Beim nächsten Chat: Memories sind wieder im System Prompt
-→ Coach "erinnert sich" automatisch
-```
-
-**Wiederverwendbare Services (Gesamtübersicht Block 2+3):**
-- `AiService` → Gemini 2.0 Flash + Claude Sonnet 4 API, Chat History, Message Storage
-- `CreditService` → Balance, Check, Deduct, Add, Cost Lookup
-- `CoachMemoryService` → Load, Save, Extract, Import, Cleanup, Prompt Block
+- **Paginierter Feed:** Chronologisch, 20 Posts/Seite, total_pages Berechnung
+- **Like-Status:** Jeder Post zeigt `liked_by_me` + `likes_count`
+- **Verschachtelte Kommentare:** `parent_id` für Antworten auf Kommentare
+- **Ownership:** `is_mine` Flag auf Posts + Kommentaren für Frontend-Logik
+- **Author-Info:** Name, Avatar, Rolle bei jedem Post/Kommentar
+- **Admin-Rechte:** Admins können fremde Posts/Kommentare löschen
+- **Cascade-Delete:** Post löschen → Kommentare + Likes werden mitgelöscht
+- **Counter-Sync:** `likes_count` und `comments_count` werden atomar aktualisiert
+- **Media-Support:** Posts können Bild-/Video-URLs enthalten
+- **Validierung:** Max 5.000 Zeichen (Posts), 2.000 Zeichen (Kommentare)
 
 ---
 
-### Block 4: Community Feed ⏳ NÄCHSTER SCHRITT
-
-**Geplant:**
-- `PostController.php` — CRUD für Posts
-- `CommentController.php` — Verschachtelte Kommentare
-- `LikeController.php` — Likes auf Posts + Kommentare
-- Media-Upload (Bilder)
-- Feed-Algorithmus (chronologisch + gepinnt)
-
----
-
-### Block 5: Credits + Stripe ⏳
+### Block 5: Credits + Stripe ⏳ NÄCHSTER SCHRITT
 
 **Geplant:**
 - Stripe Checkout Integration
@@ -150,75 +91,6 @@ git pull origin main
 
 ---
 
-## 🗄️ Datenbank-Status
-
-**36 Tabellen, Seed-Daten eingespielt.**
-
-**Wichtige Schema-Besonderheiten:**
-- `coach_memory`: `user_id` + `webapp_id` + `memory_key` + `memory_value` + `source` (enum: user_stated/ai_detected/onboarding) + `confidence` (decimal)
-- `chat_messages`: `webapp_id` + `user_id` + `agent_key` + `role` (enum: user/assistant/system) + `content` + `tokens_used` + `model`
-- `credit_costs`: `chat_message` = 1 Credit (Gemini), `chat_message_pro` = 3 Credits (Claude)
-- `ai_agents`: 4 Agents seeded (coach, onboarding, support, sales)
-
----
-
-## 📁 Repo-Struktur (aktuell)
-
-```
-glulando/ (GitHub: michaelg-pixel/glulando-community)
-├── .env.example
-├── composer.json
-├── IMPLEMENTATION_STATUS.md
-│
-├── database/
-│   └── seed.php
-│
-├── public/
-│   ├── .htaccess
-│   ├── index.php
-│   └── views/app.php
-│
-├── src/
-│   ├── config/
-│   │   ├── app.php
-│   │   ├── auth.php
-│   │   └── database.php
-│   │
-│   ├── core/
-│   │   ├── Auth.php
-│   │   ├── Database.php
-│   │   ├── Response.php
-│   │   └── Router.php
-│   │
-│   ├── controllers/
-│   │   ├── AdminController.php
-│   │   ├── AuthController.php
-│   │   ├── ChatController.php          ← NEU (Block 3)
-│   │   ├── FeatureController.php
-│   │   ├── OnboardingController.php    ← Block 2
-│   │   ├── UserController.php
-│   │   └── WebAppController.php
-│   │
-│   ├── middleware/
-│   │   ├── AuthMiddleware.php
-│   │   ├── CorsMiddleware.php
-│   │   ├── RoleMiddleware.php
-│   │   └── TenantMiddleware.php
-│   │
-│   ├── services/
-│   │   ├── AiService.php               ← Block 2
-│   │   ├── CoachMemoryService.php      ← NEU (Block 3)
-│   │   └── CreditService.php           ← Block 2
-│   │
-│   └── routes/
-│       └── api.php
-│
-├── docs/
-└── storage/logs/
-```
-
----
-
 ## 📊 Gesamtübersicht API-Endpunkte
 
 | Block | Endpunkte | Status |
@@ -226,17 +98,44 @@ glulando/ (GitHub: michaelg-pixel/glulando-community)
 | Block 1: Auth & Multi-Tenancy | 21 | ✅ Deployed |
 | Block 2: Onboarding | 5 | ✅ Code fertig |
 | Block 3: KI-Coach Chat | 7 | ✅ Code fertig |
-| Block 4: Community Feed | — | ⏳ Nächster Schritt |
+| Block 4: Community Feed | 9 | ✅ Code fertig |
 | Block 5: Credits + Stripe | — | ⏳ |
 | Block 6: Mailjet + Nurture | — | ⏳ |
-| **GESAMT** | **33** | |
+| **GESAMT** | **42** | |
 
 ---
 
-## ⚠️ Bekannte offene Punkte
+## 📁 Repo-Struktur (aktuell)
 
-1. **GEMINI_API_KEY fehlt in .env auf Server** — Muss vor Chat-Test gesetzt werden
-2. **Block 2+3 noch nicht deployed** — `git pull` auf Server nötig
-3. **Kein Frontend** — SPA-Shell existiert, aber kein JavaScript-App-Code
-4. **Kein Rate Limiting** — Middleware fehlt noch
+```
+src/
+├── config/          (app.php, auth.php, database.php)
+├── core/            (Auth, Database, Response, Router)
+├── controllers/
+│   ├── AdminController.php
+│   ├── AuthController.php
+│   ├── ChatController.php          ← Block 3
+│   ├── CommentController.php       ← Block 4
+│   ├── FeatureController.php
+│   ├── LikeController.php          ← Block 4
+│   ├── OnboardingController.php    ← Block 2
+│   ├── PostController.php          ← Block 4
+│   ├── UserController.php
+│   └── WebAppController.php
+├── middleware/      (Auth, CORS, Role, Tenant)
+├── services/
+│   ├── AiService.php               ← Block 2
+│   ├── CoachMemoryService.php      ← Block 3
+│   └── CreditService.php           ← Block 2
+└── routes/api.php
+```
+
+---
+
+## ⚠️ Offene Punkte
+
+1. **GEMINI_API_KEY fehlt in .env** — Muss vor Chat/Onboarding-Test gesetzt werden
+2. **Block 2-4 noch nicht deployed** — `git pull` auf Server nötig
+3. **Kein Frontend** — API steht, SPA fehlt noch
+4. **Kein Rate Limiting** — Middleware fehlt
 5. **APP_DEBUG=true** — Vor Launch auf `false` setzen
