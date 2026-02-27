@@ -41,7 +41,8 @@
 
 | Feature | Quelle | Aufwand |
 |---------|--------|---------|
-| Voice-Input für KI-Coach (Whisper → Sprach-Chat) | SKILL_VOICE_INPUT.md | 1-2 Tage |
+| Voice-Input für KI-Coach (Web Speech API + Whisper Fallback) | FEATURE_VOICE_AND_DEVICE_INTELLIGENCE.md | 2-3 Tage |
+| Device Intelligence (Mobile vs. Desktop Routing) | FEATURE_VOICE_AND_DEVICE_INTELLIGENCE.md | 1 Tag |
 | Nischen-Radar (wöchentlicher Trend-Report) | KI_ERWEITERUNGEN.md | 2-3 Tage |
 | Results-to-Proof Pipeline (Auto-Testimonials) | KI_ERWEITERUNGEN.md | 2-3 Tage |
 | Content Repurposing Engine (1 Webinar → 8 Formate) | SKILL_CONTENT_REPURPOSING.md | 3-4 Tage |
@@ -63,6 +64,20 @@
 | **KI-SEO-Autopilot (automatische Blog-Artikel)** | ZUKUNFT_RADIKAL_VOL2.md | 1 Woche |
 | **Dynamic Pricing Engine (KI-Preisempfehlungen)** | ZUKUNFT_RADIKAL_VOL2.md | 1 Woche |
 | **KI-Wettbewerbsanalyse (Wettbewerber-Tracking)** | ZUKUNFT_RADIKAL_VOL2.md | 3-4 Tage |
+
+### Emotionale Bindung & Retention (WOW-Features — Prio nach Launch)
+
+> Diese Features erzeugen Loyalität die kein Pricing-Modell brechen kann.
+> Vollständige Beschreibung: `docs/FUTURE_IDEAS_POOL.md`
+
+| Feature | Kernidee | Aufwand |
+|---------|----------|---------|
+| **"Dein Zukunfts-Ich" Projektion** | KI berechnet Echtzeit-Projektion basierend auf echtem Nutzertempo: "€800/M in 63 Tagen wenn du so weitermachst." | 3-4 Tage |
+| **"Zeitkapsel" — Brief an dich selbst** | Nutzer schreibt in Onboarding Brief an sich in 90 Tagen. KI schickt ihn zurück. Menschen kündigen nicht bevor sie ihren Brief gelesen haben. | 2-3 Tage |
+| **"Ghost Mode"** | Nach 7+ Tagen Inaktivität hört Coach auf zu schreiben. Beim nächsten Login nur: "Wo warst du?" — Wie ein Freund, nicht ein Tool. | 1-2 Tage |
+| **Predictive Churn** | KI erkennt 14 Tage vor Kündigung Warnsignale. Automatische Save Campaign. Das Problem das alle haben aber niemand löst. | 1 Woche |
+| **Content Karma Score** | Mitglieder die helfen, teilen, kommentieren bekommen mehr Features + günstigere Credits. Community wird selbst zum Kanal. | 3-4 Tage |
+| **"Nacht-Modus"** | Nach 22 Uhr + emotionale Marker → Coach wechselt in menschlichen Präsenz-Modus. Kein Upsell, kein Strategie-Push. | 1-2 Tage |
 
 ### Add-Ons (Umsatz)
 
@@ -99,6 +114,15 @@
 | **Glulando Academy (YouTube mit eigenen Tools)** | ZUKUNFT_VISION.md | Virales Meta-Marketing |
 | **EN-Markt: Infrastruktur vorbereiten** | ZUKUNFT_VISION.md | Multi-Language, Stripe global, Compliance |
 
+### Weitere Wow-Features Q3
+
+| Feature | Kernidee | Aufwand |
+|---------|----------|---------|
+| **"Erfolgs-DNA Reverse Engineering"** | Nutzer gibt Konkurrenten-URL ein → KI liefert persönlichen Angriffsplan: "Was du übernehmen kannst. Was dein Vorteil ist. Dein 30-Tage-Plan." | 1 Woche |
+| **"Mirror Moment" — 90-Tage Selbstbild** | Nach 90 Tagen: KI analysiert alle Gespräche und zeigt dem Nutzer seine eigenen Verhaltensmuster. Menschen teilen sowas. Wird viral. | 1 Woche |
+| **"Emotional Signature"** | Nach 4 Wochen kennt die KI die emotionale Uhr des Nutzers. Antwortet freitagabends anders als montagmorgens. Kann kein menschlicher Coach. | 1-2 Wochen |
+| **"Stiller Beobachter"** | Coach lädt echte 1:1-Call-Aufzeichnungen hoch (anonymisiert). KI lernt wie er Widerstand auflöst, confrontiert, Ausweichen erkennt. | 2 Wochen |
+
 ---
 
 ## 🌍 Q4 2026 — International Expansion (English Market)
@@ -113,8 +137,8 @@ Vollständige Dokumentation: **ZUKUNFT_VISION.md + ZUKUNFT_RADIKAL_VOL2.md**
 | Compliance | CCPA (Kalifornien), UK GDPR, CAN-SPAM |
 | Positioning EN | Gegen Kajabi, Teachable, Thinkific, Circle.so, Skool |
 | Launch-Strategie EN | Product Hunt, AppSumo, YouTube-Creator-Markt |
-| **WhatsApp KI-Coach (EN-Markt)** | ZUKUNFT_RADIKAL_VOL2.md | 95% Open-Rate vs. 20% Push |
-| **Automatischer Podcast-Kanal** | ZUKUNFT_RADIKAL_VOL2.md | Voice Clone → wöchentliche Episoden automatisch |
+| **WhatsApp KI-Coach (EN-Markt)** | ZUKUNFT_RADIKAL_VOL2.md — 95% Open-Rate vs. 20% Push |
+| **Automatischer Podcast-Kanal** | ZUKUNFT_RADIKAL_VOL2.md — Voice Clone → wöchentliche Episoden automatisch |
 
 ---
 
@@ -132,6 +156,9 @@ Vollständige Dokumentation: **ZUKUNFT_VISION.md + ZUKUNFT_RADIKAL_VOL2.md**
 | VIP-Coach: KI-zu-Mensch-Eskalation | ZUKUNFT_RADIKAL_VOL2.md |
 | Kollaborative Gruppen-KI (Mastermind) | ZUKUNFT_RADIKAL_VOL2.md |
 | Peer-to-Peer Wissenstransfer | ZUKUNFT_VISION.md |
+| B2B: HR-Abteilungen als Kunden | FUTURE_IDEAS_POOL.md |
+| "Done-With-You" Agency Co-Pilot Modus | FUTURE_IDEAS_POOL.md |
+| Memory Transfer beim Coach-Wechsel | FUTURE_IDEAS_POOL.md |
 
 ---
 
@@ -173,6 +200,7 @@ Vollständige Dokumentation: **ZUKUNFT_VISION.md + ZUKUNFT_RADIKAL_VOL2.md**
 | REMOTION.md | Remotion Video Studio |
 | CUSTOM_SKILL_BUILDER.md | Skill-Builder für Kunden-Admins |
 | API_INTEGRATIONS.md | Alle API-Integrationen |
+| FEATURE_VOICE_AND_DEVICE_INTELLIGENCE.md | Voice Input + Device Intelligence ✅ NEU |
 
 ### KI-Skills
 | Datei | Inhalt |
@@ -200,6 +228,7 @@ Vollständige Dokumentation: **ZUKUNFT_VISION.md + ZUKUNFT_RADIKAL_VOL2.md**
 | KI_ERWEITERUNGEN.md | KI-Wow-Features ✅ NEU |
 | ZUKUNFT_VISION.md | Vol. 1 — 10 Moonshots + EN-Markt ✅ NEU |
 | ZUKUNFT_RADIKAL_VOL2.md | Vol. 2 — 15 radikale neue Ideen ✅ NEU |
+| FUTURE_IDEAS_POOL.md | Brainstorming Pool — Wow-Faktor + Psychologie ✅ NEU |
 
 ### DSGVO & Rechtliches
 | Datei | Inhalt |
