@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1 (Auth) + Block 2 (Onboarding) + Block 3 (Chat)
+ * REST API v1 — Block 1 (Auth) + Block 2 (Onboarding) + Block 3 (Chat) + Block 4 (Community)
  */
 
 use Glulando\Core\Router;
@@ -12,6 +12,9 @@ use Glulando\Controllers\FeatureController;
 use Glulando\Controllers\AdminController;
 use Glulando\Controllers\OnboardingController;
 use Glulando\Controllers\ChatController;
+use Glulando\Controllers\PostController;
+use Glulando\Controllers\CommentController;
+use Glulando\Controllers\LikeController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -58,6 +61,17 @@ return function (Router $router) {
         $r->get('/chat/memory',           [ChatController::class, 'getMemory']);
         $r->delete('/chat/memory',        [ChatController::class, 'clearMemory']);
         $r->delete('/chat/memory/{key}',  [ChatController::class, 'deleteMemoryKey']);
+
+        // ─── Community Feed (Block 4) ──────────────────────
+        $r->get('/feed',                      [PostController::class, 'feed']);
+        $r->post('/posts',                    [PostController::class, 'create']);
+        $r->get('/posts/{id}',                [PostController::class, 'show']);
+        $r->patch('/posts/{id}',              [PostController::class, 'update']);
+        $r->delete('/posts/{id}',             [PostController::class, 'delete']);
+        $r->post('/posts/{id}/like',          [LikeController::class, 'toggle']);
+        $r->post('/posts/{id}/comments',      [CommentController::class, 'create']);
+        $r->patch('/comments/{id}',           [CommentController::class, 'update']);
+        $r->delete('/comments/{id}',          [CommentController::class, 'delete']);
 
     }, [new AuthMiddleware()]);
 
