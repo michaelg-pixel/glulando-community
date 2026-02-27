@@ -7,10 +7,22 @@ Das System gilt auf zwei Ebenen:
 
 ```
 EBENE 1 — WebApp-Credits (Kunden-Admin):
-  Plattform-Nutzung, Content-Erstellung, alle Generierungen
+  Der Kunden-Admin kauft Credits von glulando.
+  Diese Credits werden für alle Generierungen, KI-Aktionen und externe
+  APIs innerhalb seiner WebApp verbraucht.
+  → Das ist das Geschäft zwischen glulando und dem Kunden-Admin.
 
 EBENE 2 — Member-Credits (End-User innerhalb einer WebApp):
-  Optional — Admin kann eigenes Credit-System für seine Members aktivieren
+  Der Kunden-Admin (z.B. jemand der €199/M zahlt) kann seinen eigenen
+  Members ebenfalls Credits anbieten — das ist sein eigenes Geschäft
+  mit seinen Kunden.
+  → glulando ist daran NICHT beteiligt (kein Revenue-Share, keine
+    Abwicklung, keine Provision).
+  → glulando stellt nur die technische Infrastruktur bereit.
+  → Verkauf, Abrechnung und Support laufen ausschließlich zwischen
+    dem Kunden-Admin und seinen Members.
+  → Starkes Verkaufsargument für Kunden-Admins: eigene Einnahmequelle
+    zusätzlich zur Community.
 ```
 
 **Was KEINE Credits kostet (läuft über Abo):**
