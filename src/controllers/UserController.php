@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — User Controller
- * Admin-Verwaltung der User innerhalb eines Tenants
+ * Angepasst an echte DB-Schemas.
  */
 
 namespace Glulando\Controllers;
@@ -20,7 +20,6 @@ class UserController
 
     /**
      * GET /api/v1/users
-     * Liste aller User im aktuellen Tenant (paginiert)
      */
     public function index(array $params): void
     {
@@ -49,13 +48,11 @@ class UserController
 
         $whereClause = implode(' AND ', $where);
 
-        // Total Count
         $total = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM users u WHERE $whereClause",
             $values
         );
 
-        // Users laden mit Credits
         $users = $this->db->query(
             "SELECT u.id, u.name, u.email, u.role, u.access_level, u.avatar_url,
                     u.dark_mode, u.last_login_at, u.created_at,
@@ -98,8 +95,9 @@ class UserController
             "SELECT u.*, COALESCE(uc.balance, 0) as credit_balance,
                     COALESCE(uc.total_purchased, 0) as credits_purchased,
                     COALESCE(uc.total_used, 0) as credits_used,
-                    uip.business_idea, uip.detected_niche, uip.detected_level,
-                    uip.onboarding_answers, uip.first_quick_win_at
+                    uip.intent, uip.niche, uip.experience_level,
+                    uip.monthly_goal_eur, uip.onboarding_completed,
+                    uip.onboarding_step, uip.first_quick_win_at
              FROM users u
              LEFT JOIN user_credits uc ON u.id = uc.user_id
              LEFT JOIN user_intent_profiles uip ON u.id = uip.user_id
@@ -107,9 +105,7 @@ class UserController
             [$userId, $authUser->tid]
         );
 
-        if (!$user) {
-            Response::error('Benutzer nicht gefunden', 404);
-        }
+        if (!$user) Response::error('Benutzer nicht gefunden', 404);
 
         Response::success([
             'id'               => $user->id,
@@ -118,14 +114,14 @@ class UserController
             'role'             => $user->role,
             'access_level'     => $user->access_level,
             'avatar_url'       => $user->avatar_url,
-            'dark_mode'        => (bool) $user->dark_mode,
             'credit_balance'   => (int) $user->credit_balance,
             'credits_purchased'=> (int) $user->credits_purchased,
             'credits_used'     => (int) $user->credits_used,
-            'business_idea'    => $user->business_idea,
-            'niche'            => $user->detected_niche,
-            'level'            => $user->detected_level,
-            'onboarding_done'  => !empty($user->onboarding_answers),
+            'intent'           => $user->intent,
+            'niche'            => $user->niche,
+            'level'            => $user->experience_level,
+            'monthly_goal'     => $user->monthly_goal_eur,
+            'onboarding_done'  => (bool) ($user->onboarding_completed ?? false),
             'last_login_at'    => $user->last_login_at,
             'created_at'       => $user->created_at,
         ]);
@@ -133,14 +129,12 @@ class UserController
 
     /**
      * PATCH /api/v1/users/{id}
-     * Admin kann Rolle und Access-Level ändern
      */
     public function update(array $params): void
     {
         $authUser = $GLOBALS['auth_user'];
         $userId = (int) $params['id'];
 
-        // Nur Admins dürfen andere User bearbeiten
         if (!in_array($authUser->role, ['superadmin', 'admin'])) {
             Response::error('Zugriff verweigert', 403);
         }
@@ -149,12 +143,8 @@ class UserController
             "SELECT * FROM users WHERE id = ? AND tenant_id = ?",
             [$userId, $authUser->tid]
         );
+        if (!$user) Response::error('Benutzer nicht gefunden', 404);
 
-        if (!$user) {
-            Response::error('Benutzer nicht gefunden', 404);
-        }
-
-        // SuperAdmin kann nicht von Admin degradiert werden
         if ($user->role === 'superadmin' && $authUser->role !== 'superadmin') {
             Response::error('SuperAdmin kann nicht von Admin bearbeitet werden', 403);
         }
@@ -169,23 +159,18 @@ class UserController
             $updates[] = 'role = ?';
             $values[] = $input['role'];
         }
-
         if (isset($input['access_level']) && in_array($input['access_level'], ['free', 'member', 'premium'])) {
             $updates[] = 'access_level = ?';
             $values[] = $input['access_level'];
         }
-
         if (isset($input['name'])) {
             $updates[] = 'name = ?';
             $values[] = trim($input['name']);
         }
 
-        if (empty($updates)) {
-            Response::error('Keine Änderungen', 422);
-        }
+        if (empty($updates)) Response::error('Keine Änderungen', 422);
 
         $values[] = $userId;
-
         $this->db->execute(
             "UPDATE users SET " . implode(', ', $updates) . " WHERE id = ?",
             $values
@@ -193,9 +178,9 @@ class UserController
 
         // Audit Log
         $this->db->insert(
-            "INSERT INTO audit_log (user_id, action, target_type, target_id, details, created_at)
-             VALUES (?, 'user_update', 'user', ?, ?, NOW())",
-            [$authUser->sub, $userId, json_encode($input)]
+            "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
+             VALUES (?, 'user_update', 'user', ?, ?, ?, NOW())",
+            [$authUser->sub, $userId, json_encode($input), $_SERVER['REMOTE_ADDR'] ?? null]
         );
 
         Response::success(null, 'Benutzer aktualisiert');
@@ -203,7 +188,6 @@ class UserController
 
     /**
      * DELETE /api/v1/users/{id}
-     * Soft-Delete oder Hard-Delete je nach Konfiguration
      */
     public function delete(array $params): void
     {
@@ -213,7 +197,6 @@ class UserController
         if ($authUser->role !== 'superadmin') {
             Response::error('Nur SuperAdmin kann User löschen', 403);
         }
-
         if ($userId === $authUser->sub) {
             Response::error('Du kannst dich nicht selbst löschen', 422);
         }
@@ -222,12 +205,8 @@ class UserController
             "SELECT * FROM users WHERE id = ? AND tenant_id = ?",
             [$userId, $authUser->tid]
         );
+        if (!$user) Response::error('Benutzer nicht gefunden', 404);
 
-        if (!$user) {
-            Response::error('Benutzer nicht gefunden', 404);
-        }
-
-        // Hard Delete (DSGVO-konform)
         $this->db->beginTransaction();
         try {
             $this->db->execute("DELETE FROM user_credits WHERE user_id = ?", [$userId]);
@@ -239,17 +218,16 @@ class UserController
             $this->db->execute("DELETE FROM notifications WHERE user_id = ?", [$userId]);
             $this->db->execute("DELETE FROM users WHERE id = ?", [$userId]);
 
-            // Audit Log
             $this->db->insert(
-                "INSERT INTO audit_log (user_id, action, target_type, target_id, details, created_at)
-                 VALUES (?, 'user_delete', 'user', ?, ?, NOW())",
-                [$authUser->sub, $userId, json_encode(['email' => $user->email, 'name' => $user->name])]
+                "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, old_value, ip_address, created_at)
+                 VALUES (?, 'user_delete', 'user', ?, ?, ?, NOW())",
+                [$authUser->sub, $userId, json_encode(['email' => $user->email]), $_SERVER['REMOTE_ADDR'] ?? null]
             );
 
             $this->db->commit();
         } catch (\Exception $e) {
             $this->db->rollBack();
-            Response::error('Löschen fehlgeschlagen: ' . $e->getMessage(), 500);
+            Response::error('Löschen fehlgeschlagen', 500);
         }
 
         Response::success(null, 'Benutzer gelöscht (DSGVO-konform)');
@@ -257,14 +235,12 @@ class UserController
 
     /**
      * GET /api/v1/users/{id}/credits
-     * Credit-History eines Users
      */
     public function credits(array $params): void
     {
         $authUser = $GLOBALS['auth_user'];
         $userId = (int) $params['id'];
 
-        // User darf eigene Credits sehen, Admins alle
         if ($userId !== $authUser->sub && !in_array($authUser->role, ['superadmin', 'admin'])) {
             Response::error('Zugriff verweigert', 403);
         }
@@ -274,22 +250,18 @@ class UserController
         $offset  = ($page - 1) * $perPage;
 
         $total = $this->db->queryOne(
-            "SELECT COUNT(*) as cnt FROM credit_transactions WHERE user_id = ?",
-            [$userId]
+            "SELECT COUNT(*) as cnt FROM credit_transactions WHERE user_id = ?", [$userId]
         );
 
         $transactions = $this->db->query(
-            "SELECT id, amount, type, description, created_at
-             FROM credit_transactions
-             WHERE user_id = ?
-             ORDER BY created_at DESC
-             LIMIT ? OFFSET ?",
+            "SELECT id, amount, type, feature_key, description, balance_after, created_at
+             FROM credit_transactions WHERE user_id = ?
+             ORDER BY created_at DESC LIMIT ? OFFSET ?",
             [$userId, $perPage, $offset]
         );
 
         $balance = $this->db->queryOne(
-            "SELECT balance FROM user_credits WHERE user_id = ?",
-            [$userId]
+            "SELECT balance FROM user_credits WHERE user_id = ?", [$userId]
         );
 
         Response::success([
@@ -299,7 +271,7 @@ class UserController
                 'total'       => $total->cnt,
                 'page'        => $page,
                 'per_page'    => $perPage,
-                'total_pages' => ceil($total->cnt / $perPage),
+                'total_pages' => (int) ceil($total->cnt / $perPage),
             ],
         ]);
     }
