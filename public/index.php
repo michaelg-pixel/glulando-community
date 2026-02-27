@@ -27,8 +27,9 @@ if (getenv('APP_DEBUG') === 'true') {
 }
 
 // CORS
+$params = [];
 $cors = new \Glulando\Middleware\CorsMiddleware();
-$cors->handle($params = []);
+$cors->handle($params);
 
 // Tenant Resolution
 $tenant = new \Glulando\Middleware\TenantMiddleware();
