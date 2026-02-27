@@ -7,9 +7,11 @@
 use Glulando\Core\Router;
 use Glulando\Controllers\AuthController;
 use Glulando\Controllers\UserController;
+use Glulando\Controllers\WebAppController;
+use Glulando\Controllers\FeatureController;
+use Glulando\Controllers\AdminController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
-use Glulando\Middleware\CorsMiddleware;
 
 return function (Router $router) {
 
@@ -26,14 +28,14 @@ return function (Router $router) {
         $r->get('/users/me',           [AuthController::class, 'me']);
         $r->patch('/users/me',         [AuthController::class, 'updateMe']);
 
-        // User-Verwaltung (Admin)
+        // User-Verwaltung (Admin-Check im Controller)
         $r->get('/users',              [UserController::class, 'index']);
         $r->get('/users/{id}',         [UserController::class, 'show']);
         $r->patch('/users/{id}',       [UserController::class, 'update']);
         $r->delete('/users/{id}',      [UserController::class, 'delete']);
         $r->get('/users/{id}/credits', [UserController::class, 'credits']);
 
-        // WebApp-Info (öffentlich für eingeloggte User)
+        // WebApp-Info
         $r->get('/webapp',             [WebAppController::class, 'current']);
         $r->patch('/webapp',           [WebAppController::class, 'update']);
         $r->get('/webapp/stats',       [WebAppController::class, 'stats']);
@@ -81,9 +83,9 @@ return function (Router $router) {
         }
 
         \Glulando\Core\Response::success([
-            'platform'    => 'glulando',
-            'version'     => $info['platform_version'] ?? '1.0.0',
-            'maintenance' => ($info['maintenance_mode'] ?? 'false') === 'true',
+            'platform'       => 'glulando',
+            'version'        => $info['platform_version'] ?? '1.0.0',
+            'maintenance'    => ($info['maintenance_mode'] ?? 'false') === 'true',
             'signup_credits' => (int) ($info['signup_credits'] ?? 10),
         ]);
     });
