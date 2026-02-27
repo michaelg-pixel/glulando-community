@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1-5 (Auth, Onboarding, Chat, Community, Credits)
+ * REST API v1 — Block 1-6 (Auth, Onboarding, Chat, Community, Credits, Mail+Notifications)
  */
 
 use Glulando\Core\Router;
@@ -16,6 +16,7 @@ use Glulando\Controllers\PostController;
 use Glulando\Controllers\CommentController;
 use Glulando\Controllers\LikeController;
 use Glulando\Controllers\CreditController;
+use Glulando\Controllers\NotificationController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -84,6 +85,12 @@ return function (Router $router) {
         $r->post('/credits/purchase',         [CreditController::class, 'purchase']);
         $r->get('/credits/verify/{session}',  [CreditController::class, 'verify']);
 
+        // ─── Notifications (Block 6) ───────────────────────
+        $r->get('/notifications',             [NotificationController::class, 'index']);
+        $r->patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
+        $r->post('/notifications/read-all',   [NotificationController::class, 'markAllRead']);
+        $r->get('/notifications/unread-count',[NotificationController::class, 'unreadCount']);
+
     }, [new AuthMiddleware()]);
 
     // ─── Admin Routes ───────────────────────────────────────
@@ -92,6 +99,13 @@ return function (Router $router) {
         $r->get('/tenants/{id}',       [AdminController::class, 'tenant']);
         $r->patch('/tenants/{id}',     [AdminController::class, 'updateTenant']);
         $r->get('/stats',             [AdminController::class, 'platformStats']);
+
+        // ─── E-Mail Trigger (Block 6, Admin/Cronjob) ───────
+        $r->post('/mail/welcome',         [NotificationController::class, 'sendWelcome']);
+        $r->post('/mail/nurture',         [NotificationController::class, 'triggerNurture']);
+        $r->post('/mail/credit-warning',  [NotificationController::class, 'triggerCreditWarning']);
+        $r->post('/mail/re-engage',       [NotificationController::class, 'triggerReEngage']);
+
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
     // ─── Health Check ───────────────────────────────────────
