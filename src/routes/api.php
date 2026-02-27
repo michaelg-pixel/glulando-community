@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1-9 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs)
+ * REST API v1 — Block 1-10 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Custom Domains)
  */
 
 use Glulando\Core\Router;
@@ -20,6 +20,7 @@ use Glulando\Controllers\NotificationController;
 use Glulando\Controllers\CourseController;
 use Glulando\Controllers\WebinarController;
 use Glulando\Controllers\VslController;
+use Glulando\Controllers\CustomDomainController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -33,6 +34,9 @@ return function (Router $router) {
 
     // ─── Webhooks (öffentlich, Signatur-verifiziert) ────────
     $router->post('/api/webhooks/stripe',  [CreditController::class, 'stripeWebhook']);
+
+    // ─── Interner Domain-Lookup (kein Auth, nur intern) ─────
+    $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
 
     // ─── Geschützte Routes ──────────────────────────────────
     $router->group('/api/v1', function ($r) {
@@ -53,6 +57,9 @@ return function (Router $router) {
 
         // Features
         $r->get('/features',           [FeatureController::class, 'index']);
+
+        // ─── Custom Domains (Block 10 — Member-sichtbar) ───
+        $r->get('/domains',            [CustomDomainController::class, 'index']);
 
         // ─── Onboarding (Block 2) ──────────────────────────
         $r->get('/onboarding/status',     [OnboardingController::class, 'status']);
@@ -125,6 +132,13 @@ return function (Router $router) {
         $r->post('/mail/credit-warning',       [NotificationController::class, 'triggerCreditWarning']);
         $r->post('/mail/re-engage',            [NotificationController::class, 'triggerReEngage']);
 
+        // ─── Custom Domains (Block 10) ─────────────────────
+        $r->post('/domains',                       [CustomDomainController::class, 'create']);
+        $r->patch('/domains/{id}',                 [CustomDomainController::class, 'update']);
+        $r->delete('/domains/{id}',                [CustomDomainController::class, 'delete']);
+        $r->post('/domains/{id}/verify',           [CustomDomainController::class, 'verify']);
+        $r->get('/domains/{id}/status',            [CustomDomainController::class, 'status']);
+
         // Kurse (Block 7)
         $r->post('/courses',                   [CourseController::class, 'create']);
         $r->patch('/courses/{id}',             [CourseController::class, 'update']);
@@ -145,6 +159,15 @@ return function (Router $router) {
         $r->patch('/vsls/{id}/publish',        [VslController::class, 'togglePublish']);
 
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
+
+    // ─── SuperAdmin Routes ──────────────────────────────────
+    $router->group('/api/v1/superadmin', function ($r) {
+
+        // Custom Domains (SuperAdmin-Übersicht)
+        $r->get('/domains',                    [CustomDomainController::class, 'superadminIndex']);
+        $r->post('/domains/{id}/retry-ssl',    [CustomDomainController::class, 'retrySsl']);
+
+    }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 
     // ─── Health Check ───────────────────────────────────────
     $router->get('/api/health', function () {
