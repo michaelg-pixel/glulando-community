@@ -1,0 +1,199 @@
+<?php
+/**
+ * glulando.de — Auth Service
+ * JWT Token Management + Password Hashing (Argon2)
+ */
+
+namespace Glulando\Core;
+
+class Auth
+{
+    private array $config;
+    private Database $db;
+
+    public function __construct()
+    {
+        $this->config = require __DIR__ . '/../config/auth.php';
+        $this->db = Database::getInstance();
+    }
+
+    // ─── Password Hashing ───────────────────────────────────
+
+    public function hashPassword(string $password): string
+    {
+        return password_hash($password, $this->config['password']['algorithm'], [
+            'memory_cost' => $this->config['password']['memory_cost'],
+            'time_cost'   => $this->config['password']['time_cost'],
+            'threads'     => $this->config['password']['threads'],
+        ]);
+    }
+
+    public function verifyPassword(string $password, string $hash): bool
+    {
+        return password_verify($password, $hash);
+    }
+
+    // ─── JWT Token Creation ─────────────────────────────────
+
+    public function createAccessToken(object $user): string
+    {
+        $payload = [
+            'iss' => $this->config['jwt']['issuer'],
+            'sub' => $user->id,
+            'tid' => $user->tenant_id,
+            'role' => $user->role,
+            'iat' => time(),
+            'exp' => time() + $this->config['jwt']['access_ttl'],
+        ];
+
+        return $this->encodeJwt($payload);
+    }
+
+    public function createRefreshToken(int $userId): string
+    {
+        $token = bin2hex(random_bytes(64));
+        $expiresAt = date('Y-m-d H:i:s', time() + $this->config['jwt']['refresh_ttl']);
+
+        $this->db->insert(
+            "INSERT INTO refresh_tokens (user_id, token, expires_at) VALUES (?, ?, ?)",
+            [$userId, hash('sha256', $token), $expiresAt]
+        );
+
+        return $token;
+    }
+
+    // ─── JWT Validation ─────────────────────────────────────
+
+    public function validateAccessToken(string $token): ?object
+    {
+        try {
+            $payload = $this->decodeJwt($token);
+
+            if ($payload->exp < time()) {
+                return null;
+            }
+
+            return $payload;
+        } catch (\Exception $e) {
+            return null;
+        }
+    }
+
+    public function validateRefreshToken(string $token): ?object
+    {
+        $hashed = hash('sha256', $token);
+
+        return $this->db->queryOne(
+            "SELECT * FROM refresh_tokens 
+             WHERE token = ? AND revoked = FALSE AND expires_at > NOW()",
+            [$hashed]
+        );
+    }
+
+    public function revokeRefreshToken(string $token): void
+    {
+        $hashed = hash('sha256', $token);
+        $this->db->execute(
+            "UPDATE refresh_tokens SET revoked = TRUE WHERE token = ?",
+            [$hashed]
+        );
+    }
+
+    public function revokeAllUserTokens(int $userId): void
+    {
+        $this->db->execute(
+            "UPDATE refresh_tokens SET revoked = TRUE WHERE user_id = ?",
+            [$userId]
+        );
+    }
+
+    // ─── User Lookup ────────────────────────────────────────
+
+    public function getUserById(int $id): ?object
+    {
+        return $this->db->queryOne("SELECT * FROM users WHERE id = ?", [$id]);
+    }
+
+    public function getUserByEmail(string $email, int $tenantId): ?object
+    {
+        return $this->db->queryOne(
+            "SELECT * FROM users WHERE email = ? AND tenant_id = ?",
+            [$email, $tenantId]
+        );
+    }
+
+    // ─── Tenant Resolution ──────────────────────────────────
+
+    public function resolveTenant(string $host): ?object
+    {
+        // Check subdomain: {name}.glulando.de
+        if (preg_match('/^([a-z0-9-]+)\.glulando\.de$/', $host, $m)) {
+            return $this->db->queryOne(
+                "SELECT * FROM webapps WHERE subdomain = ? AND status = 'active'",
+                [$m[1]]
+            );
+        }
+
+        // Check custom domain
+        $domain = $this->db->queryOne(
+            "SELECT * FROM custom_domains WHERE domain = ? AND verified = TRUE",
+            [$host]
+        );
+
+        if ($domain) {
+            return $this->db->queryOne(
+                "SELECT * FROM webapps WHERE id = ? AND status = 'active'",
+                [$domain->webapp_id]
+            );
+        }
+
+        return null;
+    }
+
+    // ─── JWT Encoding/Decoding (HMAC-SHA256) ────────────────
+
+    private function encodeJwt(array $payload): string
+    {
+        $header = $this->base64UrlEncode(json_encode([
+            'alg' => 'HS256',
+            'typ' => 'JWT'
+        ]));
+
+        $body = $this->base64UrlEncode(json_encode($payload));
+        $signature = $this->base64UrlEncode(
+            hash_hmac('sha256', "$header.$body", $this->config['jwt']['secret'], true)
+        );
+
+        return "$header.$body.$signature";
+    }
+
+    private function decodeJwt(string $token): object
+    {
+        $parts = explode('.', $token);
+        if (count($parts) !== 3) {
+            throw new \Exception('Invalid JWT format');
+        }
+
+        [$header, $body, $signature] = $parts;
+
+        $expectedSig = $this->base64UrlEncode(
+            hash_hmac('sha256', "$header.$body", $this->config['jwt']['secret'], true)
+        );
+
+        if (!hash_equals($expectedSig, $signature)) {
+            throw new \Exception('Invalid JWT signature');
+        }
+
+        return json_decode($this->base64UrlDecode($body));
+    }
+
+    private function base64UrlEncode(string $data): string
+    {
+        return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+    }
+
+    private function base64UrlDecode(string $data): string
+    {
+        return base64_decode(strtr($data, '-_', '+/'));
+    }
+}
