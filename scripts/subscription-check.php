@@ -3,13 +3,19 @@
  * glulando.de — Subscription Check (Wöchentlicher Cronjob)
  * Prüft abgelaufene Monats-Abos und deaktiviert WebApps.
  *
- * Aufruf: php /var/www/glulando/scripts/subscription-check.php
- * Crontab: Wöchentlich Sonntag 03:00 via cron.sh weekly
+ * Aufruf: php scripts/subscription-check.php
+ * (aus dem Repo-Root /home/glulando/htdocs/glulando.de/)
  */
 
-require_once __DIR__ . '/../htdocs/glulando.de/vendor/autoload.php';
+$baseDir = dirname(__DIR__);
+$autoload = $baseDir . '/vendor/autoload.php';
+if (!file_exists($autoload)) {
+    echo "❌ vendor/autoload.php nicht gefunden in {$baseDir}\n";
+    exit(1);
+}
+require_once $autoload;
 
-$envFile = __DIR__ . '/../htdocs/glulando.de/.env';
+$envFile = $baseDir . '/.env';
 if (file_exists($envFile)) {
     $lines = file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
     foreach ($lines as $line) {
@@ -64,7 +70,6 @@ foreach ($expired as $w) {
         $suspended++;
         echo "  🔒 SUSPENDED: {$w->tenant_name} ({$w->name}) — {$daysPast} Tage überfällig\n";
     } else {
-        // Grace Period (1-7 Tage) → Warnung loggen
         $grace++;
         echo "  ⚠️  GRACE: {$w->tenant_name} ({$w->name}) — {$daysPast} Tage überfällig (Grace Period)\n";
     }
