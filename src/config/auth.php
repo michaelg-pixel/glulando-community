@@ -2,13 +2,15 @@
 /**
  * glulando.de — Auth Configuration
  * JWT + Security Settings
+ * UPDATE 28.02.2026: Remember-Me (60d) + Password Reset TTL
  */
 
 return [
     'jwt' => [
         'secret'          => getenv('JWT_SECRET') ?: 'CHANGE_ME_IN_PRODUCTION',
-        'access_ttl'      => 900,       // 15 Minuten
-        'refresh_ttl'     => 604800,    // 7 Tage
+        'access_ttl'      => 900,         // 15 Minuten
+        'refresh_ttl'     => 604800,      // 7 Tage (Standard)
+        'remember_me_ttl' => 5184000,     // 60 Tage (wenn "Angemeldet bleiben" aktiv)
         'algorithm'       => 'HS256',
         'issuer'          => 'glulando.de',
     ],
@@ -17,6 +19,11 @@ return [
         'memory_cost' => 65536,
         'time_cost'   => 4,
         'threads'     => 3,
+    ],
+    'password_reset' => [
+        'ttl'          => 3600,    // Token 1 Stunde gültig
+        'rate_limit'   => 3,       // Max 3 Anfragen pro Stunde
+        'rate_window'  => 3600,    // Zeitfenster in Sekunden
     ],
     'rate_limit' => [
         'login'    => ['max' => 5, 'window' => 300],   // 5 pro 5min
