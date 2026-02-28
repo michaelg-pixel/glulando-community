@@ -22,52 +22,53 @@ class BillingController
     private Database $db;
 
     // Digistore24 Produkt-IDs → Plan Mapping
-    // Wird in platform_settings konfiguriert, hier Fallback
     private array $productPlanMap = [
-        // Lifetime Deals (Launch)
         'starter_lifetime'      => ['plan' => 'starter',      'billing' => 'lifetime'],
         'professional_lifetime' => ['plan' => 'professional', 'billing' => 'lifetime'],
         'enterprise_lifetime'   => ['plan' => 'enterprise',   'billing' => 'lifetime'],
-        // Monatsabos (nach Launch)
         'starter_monthly'       => ['plan' => 'starter',      'billing' => 'monthly'],
         'professional_monthly'  => ['plan' => 'professional', 'billing' => 'monthly'],
         'enterprise_monthly'    => ['plan' => 'enterprise',   'billing' => 'monthly'],
     ];
 
     // Feature-Flags pro Plan
+    // ⚠️ Keys MÜSSEN exakt den Werten in feature_flags.feature entsprechen!
     private array $planFeatures = [
         'starter' => [
-            'community_feed' => true,
-            'courses'        => true,
-            'webinars'       => false,
-            'vsl'            => false,
-            'ai_agent'       => true,
-            'smart_booking'  => false,
-            'content_flow'   => false,
-            'smart_crm'      => false,
-            'auto_pilot'     => false,
+            'community_feed'   => true,
+            'video_courses'    => true,
+            'webinars'         => false,
+            'ki_coach'         => true,
+            'onboarding_flow'  => true,
+            'contentflow'      => false,
+            'smart_crm'        => false,
+            'voice_clone'      => false,
+            'gamification'     => false,
+            'buddy_system'     => false,
         ],
         'professional' => [
-            'community_feed' => true,
-            'courses'        => true,
-            'webinars'       => true,
-            'vsl'            => true,
-            'ai_agent'       => true,
-            'smart_booking'  => true,
-            'content_flow'   => true,
-            'smart_crm'      => false,
-            'auto_pilot'     => false,
+            'community_feed'   => true,
+            'video_courses'    => true,
+            'webinars'         => true,
+            'ki_coach'         => true,
+            'onboarding_flow'  => true,
+            'contentflow'      => true,
+            'smart_crm'        => false,
+            'voice_clone'      => false,
+            'gamification'     => true,
+            'buddy_system'     => false,
         ],
         'enterprise' => [
-            'community_feed' => true,
-            'courses'        => true,
-            'webinars'       => true,
-            'vsl'            => true,
-            'ai_agent'       => true,
-            'smart_booking'  => true,
-            'content_flow'   => true,
-            'smart_crm'      => true,
-            'auto_pilot'     => true,
+            'community_feed'   => true,
+            'video_courses'    => true,
+            'webinars'         => true,
+            'ki_coach'         => true,
+            'onboarding_flow'  => true,
+            'contentflow'      => true,
+            'smart_crm'        => true,
+            'voice_clone'      => true,
+            'gamification'     => true,
+            'buddy_system'     => true,
         ],
     ];
 
@@ -82,16 +83,12 @@ class BillingController
 
     /**
      * POST /api/webhooks/digistore24
-     * Digistore24 IPN (Instant Payment Notification).
-     * Öffentlich, aber IPN-Passwort-verifiziert.
      */
     public function digistore24Webhook(): void
     {
         $data = $_POST;
 
-        // IPN-Passwort validieren
         $ipnPassword = getenv('DIGISTORE_IPN_PASSWORD') ?: '';
-        $receivedHash = $data['sha_sign'] ?? '';
 
         if (!$this->verifyDigistoreSignature($data, $ipnPassword)) {
             error_log('[Billing] Digistore24 IPN: Ungültige Signatur');
@@ -100,12 +97,12 @@ class BillingController
         }
 
         $event = $data['event'] ?? '';
-
-        // Idempotenz: Order-ID prüfen
         $orderId = $data['order_id'] ?? '';
+
+        // Idempotenz
         if (!empty($orderId)) {
             $existing = $this->db->query(
-                "SELECT id FROM audit_log WHERE action = 'digistore24_ipn' AND entity_type = 'order' AND old_value = ?",
+                "SELECT id FROM audit_log WHERE action = 'digistore24_ipn' AND old_value = ?",
                 [json_encode(['order_id' => $orderId, 'event' => $event])]
             );
             if (!empty($existing)) {
@@ -114,7 +111,6 @@ class BillingController
             }
         }
 
-        // Event verarbeiten
         switch ($event) {
             case 'payment':
                 $this->handlePayment($data);
@@ -152,7 +148,7 @@ class BillingController
     }
 
     /**
-     * Digistore24 Event: Neue Zahlung (Lifetime oder erste Abo-Zahlung).
+     * Digistore24 Event: Neue Zahlung.
      */
     private function handlePayment(array $data): void
     {
@@ -169,21 +165,17 @@ class BillingController
             return;
         }
 
-        // Plan aus Produkt-ID ermitteln
         $planInfo = $this->resolveProductPlan($productId);
         if (!$planInfo) {
             error_log("[Billing] Payment: Unbekannte Product-ID '{$productId}'");
             return;
         }
 
-        // User anlegen oder finden
         $user = $this->db->query("SELECT * FROM users WHERE email = ?", [$email]);
 
         if (empty($user)) {
-            // Neuen User + Tenant + WebApp anlegen
             $this->createCustomerFromPurchase($email, $firstName, $lastName, $planInfo, $orderId, $productId);
         } else {
-            // Bestehenden Tenant upgraden
             $user = $user[0];
             $tenant = $this->db->query("SELECT * FROM tenants WHERE owner_user_id = ?", [$user->id]);
             if (!empty($tenant)) {
@@ -191,7 +183,6 @@ class BillingController
             }
         }
 
-        // Affiliate-Conversion tracken
         if (!empty($affiliateId)) {
             $this->trackAffiliateConversion($affiliateId, $orderId, $productId, $amount);
         }
@@ -199,81 +190,49 @@ class BillingController
         error_log("[Billing] Payment OK: {$email} → {$planInfo['plan']} ({$planInfo['billing']})");
     }
 
-    /**
-     * Digistore24 Event: Abo erstellt.
-     */
     private function handleSubscriptionCreated(array $data): void
     {
         $email = $data['email'] ?? '';
-        $subscriptionId = $data['subscription_id'] ?? '';
-
         $user = $this->db->query("SELECT * FROM users WHERE email = ?", [$email]);
         if (empty($user)) return;
 
         $tenant = $this->db->query("SELECT * FROM tenants WHERE owner_user_id = ?", [$user[0]->id]);
         if (empty($tenant)) return;
 
-        // Nächstes Billing-Datum setzen
         $nextBilling = date('Y-m-d', strtotime('+30 days'));
         $this->db->query(
             "UPDATE tenants SET next_billing_date = ?, status = 'active' WHERE id = ?",
             [$nextBilling, $tenant[0]->id]
         );
-
-        error_log("[Billing] Subscription created: {$email}, Sub-ID: {$subscriptionId}");
     }
 
-    /**
-     * Digistore24 Event: Abo gekündigt.
-     */
     private function handleSubscriptionCancelled(array $data): void
     {
         $email = $data['email'] ?? '';
-
         $user = $this->db->query("SELECT * FROM users WHERE email = ?", [$email]);
         if (empty($user)) return;
 
         $tenant = $this->db->query("SELECT * FROM tenants WHERE owner_user_id = ?", [$user[0]->id]);
         if (empty($tenant)) return;
 
-        // Status auf cancelled setzen — Zugang bleibt bis next_billing_date
-        $this->db->query(
-            "UPDATE tenants SET status = 'cancelled' WHERE id = ?",
-            [$tenant[0]->id]
-        );
-
-        error_log("[Billing] Subscription cancelled: {$email}");
+        $this->db->query("UPDATE tenants SET status = 'cancelled' WHERE id = ?", [$tenant[0]->id]);
     }
 
-    /**
-     * Digistore24 Event: Refund — sofort sperren.
-     */
     private function handleRefund(array $data): void
     {
         $email = $data['email'] ?? '';
-        $orderId = $data['order_id'] ?? '';
-
         $user = $this->db->query("SELECT * FROM users WHERE email = ?", [$email]);
         if (empty($user)) return;
 
         $tenant = $this->db->query("SELECT * FROM tenants WHERE owner_user_id = ?", [$user[0]->id]);
         if (empty($tenant)) return;
 
-        $this->db->query(
-            "UPDATE tenants SET status = 'suspended' WHERE id = ?",
-            [$tenant[0]->id]
-        );
-
-        error_log("[Billing] Refund → Suspended: {$email}, Order: {$orderId}");
+        $this->db->query("UPDATE tenants SET status = 'suspended' WHERE id = ?", [$tenant[0]->id]);
     }
 
-    /**
-     * Digistore24 Event: Wiederkehrende Abo-Zahlung.
-     */
     private function handleSubscriptionPayment(array $data): void
     {
         $email = $data['email'] ?? '';
-
         $user = $this->db->query("SELECT * FROM users WHERE email = ?", [$email]);
         if (empty($user)) return;
 
@@ -285,24 +244,18 @@ class BillingController
             "UPDATE tenants SET next_billing_date = ?, status = 'active' WHERE id = ?",
             [$nextBilling, $tenant[0]->id]
         );
-
-        error_log("[Billing] Subscription payment: {$email}, next billing: {$nextBilling}");
     }
 
     // ═══════════════════════════════════════════════════════════
     // ADMIN: PLAN MANAGEMENT
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * GET /api/v1/admin/billing/plan
-     * Aktuellen Plan der WebApp anzeigen.
-     */
     public function currentPlan(): void
     {
         $webappId = $GLOBALS['webapp_id'];
 
         $webapp = $this->db->query(
-            "SELECT w.*, t.plan, t.plan_billing, t.status, t.next_billing_date,
+            "SELECT w.*, t.plan, t.plan_billing, t.status AS tenant_status, t.next_billing_date,
                     t.digistore_order_id, t.digistore_product_id, t.contract_signed_at
              FROM webapps w
              JOIN tenants t ON t.id = w.tenant_id
@@ -317,7 +270,6 @@ class BillingController
 
         $webapp = $webapp[0];
 
-        // Feature-Flags laden
         $features = $this->db->query(
             "SELECT feature, enabled, config FROM feature_flags WHERE webapp_id = ?",
             [$webappId]
@@ -334,17 +286,13 @@ class BillingController
         Response::success([
             'plan'              => $webapp->plan,
             'billing'           => $webapp->plan_billing,
-            'status'            => $webapp->status,
+            'status'            => $webapp->tenant_status,
             'next_billing_date' => $webapp->next_billing_date,
             'contract_signed'   => !empty($webapp->contract_signed_at),
             'features'          => $featureMap,
         ]);
     }
 
-    /**
-     * GET /api/v1/admin/billing/plans
-     * Verfügbare Pläne mit Preisen anzeigen (für Upgrade-Seite).
-     */
     public function availablePlans(): void
     {
         $plans = [
@@ -382,12 +330,6 @@ class BillingController
         Response::success(['plans' => $plans]);
     }
 
-    /**
-     * POST /api/v1/admin/billing/checkout
-     * Checkout-Link generieren (Digistore24 oder Stripe).
-     *
-     * Body: { "plan": "professional", "billing": "lifetime" }
-     */
     public function createCheckout(): void
     {
         $data = json_decode(file_get_contents('php://input'), true);
@@ -404,7 +346,6 @@ class BillingController
             return;
         }
 
-        // Digistore24 Produkt-IDs aus platform_settings
         $setting = $this->db->query(
             "SELECT value FROM platform_settings WHERE `key` = ?",
             ["digistore_product_{$plan}_{$billing}"]
@@ -414,7 +355,6 @@ class BillingController
             $productId = $setting[0]->value;
             $checkoutUrl = "https://www.digistore24.com/product/{$productId}";
 
-            // Affiliate-Code anhängen falls vorhanden
             $affiliateCode = $_GET['ref'] ?? $data['ref'] ?? null;
             if ($affiliateCode) {
                 $checkoutUrl .= "?voucher={$affiliateCode}";
@@ -429,28 +369,21 @@ class BillingController
             return;
         }
 
-        // Fallback: Stripe Checkout
-        Response::error('Kein Checkout für diesen Plan konfiguriert. Bitte Digistore24-Produkt-IDs in den Einstellungen hinterlegen.', 422);
+        Response::error('Kein Checkout für diesen Plan konfiguriert.', 422);
     }
 
     // ═══════════════════════════════════════════════════════════
     // SUPERADMIN: REVENUE DASHBOARD
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * GET /api/v1/superadmin/billing/revenue
-     * Revenue-Übersicht für SuperAdmin Dashboard.
-     */
     public function revenue(): void
     {
-        // Aktive Tenants pro Plan
         $planStats = $this->db->query(
             "SELECT plan, plan_billing, COUNT(*) as count
              FROM tenants WHERE status = 'active'
              GROUP BY plan, plan_billing"
         );
 
-        // MRR berechnen
         $mrr = 0;
         foreach ($planStats as $ps) {
             $prices = ['starter' => 49, 'professional' => 99, 'enterprise' => 199];
@@ -459,33 +392,27 @@ class BillingController
             }
         }
 
-        // Lifetime Revenue (einmalig)
         $lifetimeRevenue = $this->db->query(
-            "SELECT
-                SUM(CASE WHEN plan = 'starter' THEN 499
-                         WHEN plan = 'professional' THEN 999
-                         WHEN plan = 'enterprise' THEN 1999 ELSE 0 END) as total
+            "SELECT SUM(CASE WHEN plan = 'starter' THEN 499
+                              WHEN plan = 'professional' THEN 999
+                              WHEN plan = 'enterprise' THEN 1999 ELSE 0 END) as total
              FROM tenants WHERE plan_billing = 'lifetime' AND status != 'suspended'"
         );
 
-        // Neue Tenants letzte 30 Tage
         $newTenants30d = $this->db->query(
             "SELECT COUNT(*) as cnt FROM tenants WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)"
         );
 
-        // Churn (cancelled letzte 30 Tage)
         $churn30d = $this->db->query(
             "SELECT COUNT(*) as cnt FROM tenants
              WHERE status = 'cancelled' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)"
         );
 
-        // Total stats
         $totals = $this->db->query(
-            "SELECT
-                COUNT(*) as total_tenants,
-                SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active,
-                SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END) as suspended,
-                SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) as cancelled
+            "SELECT COUNT(*) as total_tenants,
+                    SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active,
+                    SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END) as suspended,
+                    SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) as cancelled
              FROM tenants"
         );
 
@@ -500,12 +427,6 @@ class BillingController
         ]);
     }
 
-    /**
-     * POST /api/v1/superadmin/billing/activate
-     * Manuell einen Tenant aktivieren/upgraden (SuperAdmin).
-     *
-     * Body: { "tenant_id": 1, "plan": "enterprise", "billing": "lifetime" }
-     */
     public function manualActivate(): void
     {
         $data = json_decode(file_get_contents('php://input'), true);
@@ -529,34 +450,36 @@ class BillingController
 
     /**
      * Neuen Kunden aus Digistore24-Kauf anlegen.
+     * Spalten gemäß DB-Schema: users(password, name), webapps(subdomain)
      */
     private function createCustomerFromPurchase(string $email, string $firstName, string $lastName, array $planInfo, string $orderId, string $productId): void
     {
-        // Tenant anlegen
+        $fullName = trim("{$firstName} {$lastName}") ?: 'Neuer Kunde';
         $slug = strtolower(preg_replace('/[^a-z0-9]/', '', $firstName . $lastName)) ?: 'webapp' . time();
 
+        // Tenant anlegen
         $this->db->query(
             "INSERT INTO tenants (name, subdomain, plan, plan_billing, status, digistore_order_id, digistore_product_id)
              VALUES (?, ?, ?, ?, 'active', ?, ?)",
-            ["{$firstName} {$lastName}", $slug, $planInfo['plan'], $planInfo['billing'], $orderId, $productId]
+            [$fullName, $slug, $planInfo['plan'], $planInfo['billing'], $orderId, $productId]
         );
         $tenantId = $this->db->lastInsertId();
 
-        // User anlegen
+        // User anlegen — Schema: users(tenant_id, email, password, name, role)
         $tempPassword = bin2hex(random_bytes(8));
         $this->db->query(
-            "INSERT INTO users (tenant_id, email, password_hash, first_name, last_name, role, email_verified_at)
-             VALUES (?, ?, ?, ?, ?, 'admin', NOW())",
-            [$tenantId, $email, password_hash($tempPassword, PASSWORD_BCRYPT), $firstName, $lastName]
+            "INSERT INTO users (tenant_id, email, password, name, role)
+             VALUES (?, ?, ?, ?, 'admin')",
+            [$tenantId, $email, password_hash($tempPassword, PASSWORD_BCRYPT), $fullName]
         );
         $userId = $this->db->lastInsertId();
 
         // Tenant owner setzen
         $this->db->query("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
 
-        // WebApp anlegen
+        // WebApp anlegen — Schema: webapps(tenant_id, name, subdomain, status)
         $this->db->query(
-            "INSERT INTO webapps (tenant_id, name, slug, status) VALUES (?, ?, ?, 'active')",
+            "INSERT INTO webapps (tenant_id, name, subdomain, status) VALUES (?, ?, ?, 'active')",
             [$tenantId, "{$firstName}'s WebApp", $slug]
         );
         $webappId = $this->db->lastInsertId();
@@ -571,23 +494,20 @@ class BillingController
         $credits = (int) ($signupCredits[0]->value ?? 10);
 
         $this->db->query(
-            "INSERT INTO webapp_credits (webapp_id, balance) VALUES (?, ?)
+            "INSERT INTO user_credits (user_id, webapp_id, balance) VALUES (?, ?, ?)
              ON DUPLICATE KEY UPDATE balance = balance + ?",
-            [$webappId, $credits, $credits]
+            [$userId, $webappId, $credits, $credits]
         );
 
-        // WebApp API Config anlegen
-        $this->db->query(
-            "INSERT INTO webapp_api_configs (webapp_id) VALUES (?)",
-            [$webappId]
-        );
+        // WebApp AI Settings + API Config Defaults anlegen
+        $this->db->query("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)", [$webappId]);
+        $this->db->query("INSERT IGNORE INTO webapp_api_configs (webapp_id) VALUES (?)", [$webappId]);
+
+        // TODO: Password-Reset-Mail senden damit User Passwort setzen kann
 
         error_log("[Billing] New customer: {$email}, Tenant: {$tenantId}, WebApp: {$webappId}, Plan: {$planInfo['plan']}");
     }
 
-    /**
-     * Plan für bestehenden Tenant aktivieren.
-     */
     private function activatePlan(int $tenantId, array $planInfo, string $orderId = '', string $productId = ''): void
     {
         $updates = "plan = ?, plan_billing = ?, status = 'active'";
@@ -610,16 +530,12 @@ class BillingController
         $params[] = $tenantId;
         $this->db->query("UPDATE tenants SET {$updates} WHERE id = ?", $params);
 
-        // Feature-Flags für alle WebApps dieses Tenants aktualisieren
         $webapps = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ?", [$tenantId]);
         foreach ($webapps as $wa) {
             $this->syncFeatureFlags($wa->id, $planInfo['plan']);
         }
     }
 
-    /**
-     * Feature-Flags basierend auf Plan synchronisieren.
-     */
     private function syncFeatureFlags(int $webappId, string $plan): void
     {
         $features = $this->planFeatures[$plan] ?? $this->planFeatures['starter'];
@@ -634,19 +550,14 @@ class BillingController
         }
     }
 
-    /**
-     * Produkt-ID auf Plan mappen.
-     */
     private function resolveProductPlan(string $productId): ?array
     {
-        // Erst in platform_settings suchen (dynamisch konfiguriert)
         $settings = $this->db->query(
             "SELECT `key`, value FROM platform_settings WHERE `key` LIKE 'digistore_product_%'"
         );
 
         foreach ($settings as $s) {
             if ($s->value === $productId) {
-                // Key: digistore_product_professional_lifetime → plan=professional, billing=lifetime
                 $parts = explode('_', str_replace('digistore_product_', '', $s->key));
                 if (count($parts) >= 2) {
                     return ['plan' => $parts[0], 'billing' => $parts[1]];
@@ -654,13 +565,9 @@ class BillingController
             }
         }
 
-        // Fallback: statisches Mapping
         return $this->productPlanMap[$productId] ?? null;
     }
 
-    /**
-     * Affiliate-Conversion tracken.
-     */
     private function trackAffiliateConversion(string $affiliateVendorId, string $orderId, string $productId, float $amount): void
     {
         $affiliate = $this->db->query(
@@ -685,20 +592,16 @@ class BillingController
         );
     }
 
-    /**
-     * Digistore24 IPN Signatur verifizieren.
-     */
     private function verifyDigistoreSignature(array $data, string $ipnPassword): bool
     {
         if (empty($ipnPassword)) {
             error_log('[Billing] DIGISTORE_IPN_PASSWORD nicht konfiguriert — akzeptiere alle');
-            return true; // Dev-Modus: kein Passwort → alles akzeptieren
+            return true;
         }
 
         $shaSign = $data['sha_sign'] ?? '';
         unset($data['sha_sign']);
 
-        // Sortieren und Signatur berechnen
         ksort($data);
         $signString = '';
         foreach ($data as $key => $value) {
@@ -708,7 +611,6 @@ class BillingController
         }
 
         $expectedSign = strtoupper(sha1($signString));
-
         return hash_equals($expectedSign, strtoupper($shaSign));
     }
 }
