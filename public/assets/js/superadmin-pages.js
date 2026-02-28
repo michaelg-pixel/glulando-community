@@ -1,14 +1,10 @@
 /**
  * glulando SPA — SuperAdmin Pages
- * UPDATE 28.02.2026 #4: Affiliates, Custom Domains, DSGVO/Compliance hinzugefuegt
- * 
- * API-Mapping:
- * - /superadmin/tenants       → GET /api/v1/superadmin/tenants
- * - /superadmin/revenue       → GET /api/v1/superadmin/billing/revenue
- * - /superadmin/audit         → GET /api/v1/superadmin/audit-log
- * - /superadmin/affiliates    → GET /api/v1/superadmin/affiliates
- * - /superadmin/domains       → GET /api/v1/superadmin/domains
- * - /superadmin/compliance    → GET /api/v1/superadmin/compliance/*
+ * UPDATE 28.02.2026 #4:
+ * - PageSATenants: Kunden manuell anlegen (Modal)
+ * - PageSATenants: Spalten WebApps, Vertrag, Letzter Login
+ * - PageSATenants: Upgrade-Warnung ab 400 Kunden, Limit ab 500
+ * - PageSATenants: Subdomain klickbar (Link zur WebApp)
  */
 
 // ═══════════════════════════════════════════════════
@@ -54,13 +50,15 @@ async function PageSADashboard(_, el) {
             <div class="card-body flex items-center gap-3">${icon('credit')} <div><div class="font-semibold">Credit-Verwaltung</div><div class="text-sm text-muted">${cr.zero_credit_webapps ?? 0} ohne Credits</div></div></div></a>
         <a href="/superadmin/settings" data-link class="card" style="text-decoration:none;">
             <div class="card-body flex items-center gap-3">${icon('settings')} <div><div class="font-semibold">System-Settings</div><div class="text-sm text-muted">Preise, Maintenance</div></div></div></a>
-        <a href="/superadmin/compliance" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('admin')} <div><div class="font-semibold">DSGVO/Compliance</div><div class="text-sm text-muted">Loeschanfragen, Consent</div></div></div></a>
+        <a href="/superadmin/audit" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('list')} <div><div class="font-semibold">Audit-Log</div><div class="text-sm text-muted">Alle Aktionen</div></div></div></a>
     </div>`;
 }
 
 // ═══════════════════════════════════════════════════
 // SUPERADMIN: KUNDEN (TENANTS)
+// FIXES: Icon-Größe, manuelles Anlegen, erweiterte Spalten,
+//        Upgrade-Grenze 500 Kunden, Subdomain als Link
 // ═══════════════════════════════════════════════════
 async function PageSATenants(_, el) {
     Layout.setTitle('Kunden');
@@ -70,42 +68,123 @@ async function PageSATenants(_, el) {
     const area = document.getElementById('sa-tenants');
     const tenants = data?.tenants || [];
 
+    // Helper: Member-Anzahl-Badge mit Upgrade-Grenze
+    const memberBadge = (count) => {
+        const n = count ?? 0;
+        if (n >= 500) return `<span class="badge badge-danger" title="Upgrade erforderlich! Limit 500 erreicht">🔴 ${n} — Upgrade!</span>`;
+        if (n >= 400) return `<span class="badge badge-warning" title="Bald Upgrade nötig (Limit: 500)">⚠️ ${n} / 500</span>`;
+        return `<span class="text-sm">${n} <span class="text-muted">/ 500</span></span>`;
+    };
+
+    // Helper: Vertrag-Status-Badge
+    const contractBadge = (t) => {
+        if (t.contract_signed_at) return `<span class="badge badge-success">✓ Signed</span>`;
+        if (t.tos_accepted_at) return `<span class="badge badge-warning">AVV offen</span>`;
+        return `<span class="badge badge-danger">Fehlt</span>`;
+    };
+
+    // Helper: Zeile CSS-Klasse für Upgrade-Warnung
+    const rowClass = (count) => {
+        const n = count ?? 0;
+        if (n >= 500) return 'upgrade-limit';
+        if (n >= 400) return 'upgrade-warn';
+        return '';
+    };
+
     area.innerHTML = `
     <div class="flex justify-between items-center mb-4">
-        <input class="form-input" id="tenant-search" placeholder="Suche nach Name, Email..." style="max-width:300px;">
-        <span class="text-sm text-muted">${tenants.length} Kunden</span>
+        <div class="flex gap-2 items-center">
+            <input class="form-input" id="tenant-search" placeholder="Suche Name, E-Mail, Subdomain…" style="max-width:280px;">
+            <select class="form-select" id="tenant-filter-plan" style="max-width:160px;">
+                <option value="">Alle Pläne</option>
+                <option value="starter">Starter</option>
+                <option value="professional">Professional</option>
+                <option value="enterprise">Enterprise</option>
+            </select>
+            <select class="form-select" id="tenant-filter-status" style="max-width:140px;">
+                <option value="">Alle Status</option>
+                <option value="active">Aktiv</option>
+                <option value="suspended">Gesperrt</option>
+            </select>
+        </div>
+        <div class="flex items-center gap-3">
+            <span class="text-sm text-muted">${tenants.length} Kunden</span>
+            <button class="btn btn-primary btn-sm" id="add-tenant-btn">+ Kunden anlegen</button>
+        </div>
     </div>
+
+    <div class="card mb-4" style="padding:12px 16px;background:#EFF6FF;border-color:#BFDBFE;">
+        <div class="text-sm" style="color:#1E40AF;">
+            <strong>Upgrade-Grenzen:</strong> Ab <strong>400 Kunden</strong> ⚠️ Vorwarnung — ab <strong>500 Kunden</strong> 🔴 Upgrade auf nächst-höheren Plan erforderlich.
+        </div>
+    </div>
+
     <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Name</th><th>E-Mail</th><th>Subdomain</th><th>Plan</th><th>Status</th><th>Members</th><th>Credits</th><th>Erstellt</th><th>Aktionen</th></tr></thead>
+        <thead><tr>
+            <th>Kunde</th>
+            <th>Subdomain</th>
+            <th>Plan</th>
+            <th>Status</th>
+            <th>WebApps</th>
+            <th>Mitglieder</th>
+            <th>Vertrag</th>
+            <th>Letzter Login</th>
+            <th>Credits</th>
+            <th>Registriert</th>
+            <th>Aktionen</th>
+        </tr></thead>
         <tbody id="tenant-tbody">
             ${tenants.map(t => `
-                <tr data-search="${((t.name||'') + (t.subdomain||'') + (t.email||'')).toLowerCase()}">
-                    <td class="font-semibold">${H.esc(t.first_name || t.name || '')} ${H.esc(t.last_name || '')}</td>
-                    <td class="text-sm">${H.esc(t.email || '')}</td>
-                    <td><span class="badge badge-info">${H.esc(t.subdomain || '')}</span></td>
-                    <td><span class="badge badge-${t.plan === 'enterprise' ? 'warning' : t.plan === 'professional' ? 'info' : 'neutral'}">${t.plan || 'starter'}</span></td>
-                    <td><span class="badge badge-${t.status === 'active' ? 'success' : 'danger'}">${t.status || 'active'}</span></td>
-                    <td class="text-sm">${t.member_count ?? 0}</td>
-                    <td class="text-sm">${t.total_credits ?? 0}</td>
-                    <td class="text-sm text-muted">${t.created_at ? new Date(t.created_at).toLocaleDateString('de-DE') : '-'}</td>
+                <tr class="${rowClass(t.member_count)}" data-search="${((t.name||'') + (t.subdomain||'') + (t.email||'')).toLowerCase()}" data-plan="${t.plan||''}" data-status="${t.status||''}">
                     <td>
-                        <button class="btn btn-ghost btn-sm impersonate-btn" data-id="${t.id}" title="Impersonieren">👤</button>
-                        <button class="btn btn-ghost btn-sm toggle-btn" data-id="${t.id}" data-status="${t.status}" title="${t.status === 'active' ? 'Sperren' : 'Aktivieren'}">
-                            ${t.status === 'active' ? '🔒' : '🔓'}
-                        </button>
+                        <div class="font-semibold">${H.esc(t.first_name || t.name || '')} ${H.esc(t.last_name || '')}</div>
+                        <div class="text-sm text-muted">${H.esc(t.email || '')}</div>
+                    </td>
+                    <td>
+                        ${t.subdomain
+                            ? `<a href="https://${H.esc(t.subdomain)}.glulando.de" target="_blank" class="badge badge-info" style="text-decoration:none;" title="WebApp öffnen">
+                                ${H.esc(t.subdomain)}.glulando.de ↗
+                               </a>`
+                            : '<span class="text-muted text-sm">—</span>'}
+                    </td>
+                    <td><span class="badge badge-${t.plan === 'enterprise' ? 'warning' : t.plan === 'professional' ? 'info' : 'neutral'}">${t.plan || 'starter'}</span></td>
+                    <td><span class="badge badge-${t.status === 'active' ? 'success' : 'danger'}">${t.status === 'active' ? 'Aktiv' : 'Gesperrt'}</span></td>
+                    <td class="text-sm" style="text-align:center;">${t.webapp_count ?? t.webapps_count ?? '—'}</td>
+                    <td>${memberBadge(t.member_count)}</td>
+                    <td>${contractBadge(t)}</td>
+                    <td class="text-sm text-muted">${t.last_login_at ? H.ago(t.last_login_at) : '—'}</td>
+                    <td class="text-sm">${t.total_credits ?? 0}</td>
+                    <td class="text-sm text-muted">${t.created_at ? new Date(t.created_at).toLocaleDateString('de-DE') : '—'}</td>
+                    <td>
+                        <div class="flex gap-2">
+                            <button class="btn btn-ghost btn-sm impersonate-btn" data-id="${t.id}" title="Als Kunde einloggen">👤</button>
+                            <button class="btn btn-ghost btn-sm toggle-btn" data-id="${t.id}" data-status="${t.status}" title="${t.status === 'active' ? 'Sperren' : 'Aktivieren'}">
+                                ${t.status === 'active' ? '🔒' : '🔓'}
+                            </button>
+                        </div>
                     </td>
                 </tr>
-            `).join('') || '<tr><td colspan="9" class="text-muted" style="text-align:center;padding:32px;">Keine Kunden</td></tr>'}
+            `).join('') || '<tr><td colspan="11" class="text-muted" style="text-align:center;padding:32px;">Keine Kunden</td></tr>'}
         </tbody>
     </table></div></div>`;
 
-    document.getElementById('tenant-search')?.addEventListener('input', (e) => {
-        const q = e.target.value.toLowerCase();
+    // ─── Filter & Suche ───────────────────────────────
+    function applyFilter() {
+        const q = document.getElementById('tenant-search').value.toLowerCase();
+        const plan = document.getElementById('tenant-filter-plan').value;
+        const status = document.getElementById('tenant-filter-status').value;
         document.querySelectorAll('#tenant-tbody tr').forEach(row => {
-            row.style.display = !q || (row.dataset.search || '').includes(q) ? '' : 'none';
+            const matchQ = !q || (row.dataset.search || '').includes(q);
+            const matchPlan = !plan || row.dataset.plan === plan;
+            const matchStatus = !status || row.dataset.status === status;
+            row.style.display = matchQ && matchPlan && matchStatus ? '' : 'none';
         });
-    });
+    }
+    document.getElementById('tenant-search')?.addEventListener('input', applyFilter);
+    document.getElementById('tenant-filter-plan')?.addEventListener('change', applyFilter);
+    document.getElementById('tenant-filter-status')?.addEventListener('change', applyFilter);
 
+    // ─── Impersonieren ────────────────────────────────
     el.querySelectorAll('.impersonate-btn').forEach(b => {
         b.addEventListener('click', async () => {
             if (!confirm('Als dieser Kunde einloggen?')) return;
@@ -120,13 +199,132 @@ async function PageSATenants(_, el) {
         });
     });
 
+    // ─── Status-Toggle ────────────────────────────────
     el.querySelectorAll('.toggle-btn').forEach(b => {
         b.addEventListener('click', async () => {
             const newStatus = b.dataset.status === 'active' ? 'suspended' : 'active';
             if (!confirm(`Kunde wirklich ${newStatus === 'active' ? 'aktivieren' : 'sperren'}?`)) return;
-            await API.patch(`/superadmin/tenants/${b.dataset.id}`, { status: newStatus });
-            Toast.success('Status geaendert!');
-            Router.navigate('/superadmin/tenants');
+            const res = await API.patch(`/superadmin/tenants/${b.dataset.id}`, { status: newStatus });
+            if (res) { Toast.success('Status geändert!'); Router.navigate('/superadmin/tenants'); }
+        });
+    });
+
+    // ─── Kunden manuell anlegen ───────────────────────
+    document.getElementById('add-tenant-btn')?.addEventListener('click', () => {
+        // Subdomain-Vorschlag aus Email ableiten
+        const modal = document.createElement('div');
+        modal.className = 'modal-overlay';
+        modal.innerHTML = `
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Kunden anlegen</h3>
+                <button class="btn btn-ghost btn-sm" id="close-modal">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Vorname *</label>
+                        <input class="form-input" id="nt-firstname" placeholder="Max" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Nachname *</label>
+                        <input class="form-input" id="nt-lastname" placeholder="Mustermann">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">E-Mail *</label>
+                    <input class="form-input" type="email" id="nt-email" placeholder="max@beispiel.de" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Subdomain *
+                        <span class="text-muted" style="font-weight:400;"> → [subdomain].glulando.de</span>
+                    </label>
+                    <input class="form-input" id="nt-subdomain" placeholder="max-mustermann" required>
+                    <div class="form-hint">Nur Kleinbuchstaben, Zahlen und Bindestriche. Wird nach E-Mail-Eingabe vorgeschlagen.</div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Plan</label>
+                        <select class="form-select" id="nt-plan">
+                            <option value="starter">Starter</option>
+                            <option value="professional">Professional</option>
+                            <option value="enterprise">Enterprise</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Abrechnung</label>
+                        <select class="form-select" id="nt-billing">
+                            <option value="lifetime">Lifetime-Deal</option>
+                            <option value="monthly">Monatlich</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Passwort
+                        <span class="text-muted" style="font-weight:400;"> (leer = automatisch generiert)</span>
+                    </label>
+                    <input class="form-input" type="password" id="nt-password" placeholder="Mindestens 8 Zeichen">
+                </div>
+                <div class="form-group" style="background:#F0FDF4;padding:12px;border-radius:8px;border:1px solid #BBF7D0;">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;">
+                        <input type="checkbox" id="nt-send-email" checked>
+                        Willkommens-E-Mail mit Zugangsdaten senden
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="cancel-modal">Abbrechen</button>
+                <button class="btn btn-primary" id="submit-new-tenant">Kunden anlegen</button>
+            </div>
+        </div>`;
+        document.body.appendChild(modal);
+
+        // Subdomain-Vorschlag automatisch aus E-Mail
+        document.getElementById('nt-email').addEventListener('blur', () => {
+            const email = document.getElementById('nt-email').value;
+            const subInput = document.getElementById('nt-subdomain');
+            if (email && !subInput.value) {
+                const suggestion = email.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+                subInput.value = suggestion;
+            }
+        });
+
+        const closeModal = () => document.body.removeChild(modal);
+        document.getElementById('close-modal').addEventListener('click', closeModal);
+        document.getElementById('cancel-modal').addEventListener('click', closeModal);
+        modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+        document.getElementById('submit-new-tenant').addEventListener('click', async () => {
+            const firstName = document.getElementById('nt-firstname').value.trim();
+            const lastName = document.getElementById('nt-lastname').value.trim();
+            const email = document.getElementById('nt-email').value.trim();
+            const subdomain = document.getElementById('nt-subdomain').value.trim().toLowerCase();
+            const plan = document.getElementById('nt-plan').value;
+            const billing = document.getElementById('nt-billing').value;
+            const password = document.getElementById('nt-password').value;
+            const sendEmail = document.getElementById('nt-send-email').checked;
+
+            if (!firstName || !email || !subdomain) {
+                Toast.error('Bitte Vorname, E-Mail und Subdomain ausfüllen.'); return;
+            }
+            if (!/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(subdomain)) {
+                Toast.error('Subdomain: nur Kleinbuchstaben, Zahlen, Bindestriche. Nicht am Anfang/Ende.'); return;
+            }
+
+            const btn = document.getElementById('submit-new-tenant');
+            btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird angelegt…';
+
+            const payload = { first_name: firstName, last_name: lastName, email, subdomain, plan, billing_type: billing, send_welcome_email: sendEmail };
+            if (password) payload.password = password;
+
+            const res = await API.post('/superadmin/tenants', payload);
+            if (res) {
+                Toast.success(`Kunde ${firstName} ${lastName} angelegt!`);
+                closeModal();
+                Router.navigate('/superadmin/tenants');
+            } else {
+                btn.disabled = false; btn.textContent = 'Kunden anlegen';
+            }
         });
     });
 }
@@ -150,7 +348,11 @@ async function PageSAWebApps(_, el) {
                 <tr>
                     <td class="font-semibold">${H.esc(w.name || '')}</td>
                     <td class="text-sm">${H.esc(w.tenant_name || '')}</td>
-                    <td><span class="badge badge-info">${H.esc(w.subdomain || w.slug || '')}</span></td>
+                    <td>
+                        ${w.subdomain || w.slug
+                            ? `<a href="https://${H.esc(w.subdomain || w.slug)}.glulando.de" target="_blank" class="badge badge-info" style="text-decoration:none;">${H.esc(w.subdomain || w.slug)} ↗</a>`
+                            : '—'}
+                    </td>
                     <td><span class="badge badge-${w.status === 'active' ? 'success' : 'danger'}">${w.status}</span></td>
                     <td class="text-sm">${w.member_count ?? 0}</td>
                     <td class="text-sm">${w.credit_balance ?? 0}</td>
@@ -325,6 +527,10 @@ async function PageSASettings(_, el) {
                     <input class="form-input" type="number" step="0.01" id="ss-credit-price" value="${s.credit_price_eur ?? '0.09'}"></div>
                 <div class="form-group"><label class="form-label">Gratis-Credits bei Registrierung</label>
                     <input class="form-input" type="number" id="ss-free-credits" value="${s.signup_credits ?? s.free_credits_on_signup ?? '10'}"></div>
+                <div class="form-group"><label class="form-label">Kunden-Limit pro Plan (Upgrade-Grenze)</label>
+                    <input class="form-input" type="number" id="ss-member-limit" value="${s.member_upgrade_limit ?? '500'}" readonly style="background:#f9fafb;cursor:not-allowed;">
+                    <div class="form-hint">Aktuell fest: 500 Kunden → Upgrade erforderlich</div>
+                </div>
                 <button class="btn btn-primary" id="save-credit-prices">Preise speichern</button>
             </div>
         </div>
@@ -392,229 +598,6 @@ async function PageSAAudit(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// #12 SUPERADMIN: AFFILIATES
-// ═══════════════════════════════════════════════════
-async function PageSAAffiliates(_, el) {
-    Layout.setTitle('Affiliates');
-    el.innerHTML = '<h1 class="page-title">🤝 Affiliate-Verwaltung</h1><div id="sa-affiliates"><div class="skeleton" style="height:400px"></div></div>';
-
-    const [data, topData] = await Promise.all([
-        API.get('/superadmin/affiliates'),
-        API.get('/superadmin/affiliates/top'),
-    ]);
-
-    const area = document.getElementById('sa-affiliates');
-    const affiliates = data?.affiliates || [];
-    const topAffiliates = topData?.affiliates || topData?.top || [];
-
-    area.innerHTML = `
-    ${topAffiliates.length ? `
-    <div class="card mb-4">
-        <div class="card-header"><h3>🏆 Top-10 Affiliates</h3></div>
-        <div class="card-body">
-            ${topAffiliates.slice(0, 10).map((a, i) => `
-                <div class="flex justify-between items-center mb-2" style="padding:6px 0;${i < topAffiliates.length - 1 ? 'border-bottom:1px solid var(--border);' : ''}">
-                    <div class="flex items-center gap-3">
-                        <span class="font-semibold" style="width:24px;text-align:center;">${i < 3 ? ['🥇','🥈','🥉'][i] : (i+1) + '.'}</span>
-                        <span>${H.esc(a.name || a.email || '')}</span>
-                        <span class="badge badge-info text-sm">${H.esc(a.code || '')}</span>
-                    </div>
-                    <div class="flex gap-4 text-sm">
-                        <span>${a.clicks ?? 0} Clicks</span>
-                        <span>${a.conversions ?? 0} Conv.</span>
-                        <span class="font-semibold">${H.formatEur(a.earnings ?? 0)}</span>
-                    </div>
-                </div>
-            `).join('')}
-        </div>
-    </div>` : ''}
-
-    <div class="flex justify-between items-center mb-4">
-        <span class="text-sm text-muted">${affiliates.length} Affiliates</span>
-        <button class="btn btn-secondary btn-sm" id="upload-assets-btn">📁 Werbematerial hochladen</button>
-    </div>
-
-    <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Name</th><th>E-Mail</th><th>Code</th><th>Clicks</th><th>Conversions</th><th>Earnings</th><th>Status</th><th>Aktion</th></tr></thead>
-        <tbody>
-            ${affiliates.map(a => `
-                <tr>
-                    <td class="font-semibold">${H.esc(a.name || '')}</td>
-                    <td class="text-sm">${H.esc(a.email || '')}</td>
-                    <td><span class="badge badge-info">${H.esc(a.code || a.affiliate_code || '')}</span></td>
-                    <td class="text-sm">${a.clicks ?? a.total_clicks ?? 0}</td>
-                    <td class="text-sm">${a.conversions ?? a.total_conversions ?? 0}</td>
-                    <td class="font-semibold">${H.formatEur(a.earnings ?? a.total_earnings ?? 0)}</td>
-                    <td><span class="badge badge-${a.status === 'active' ? 'success' : a.status === 'pending' ? 'warning' : 'danger'}">${a.status || 'pending'}</span></td>
-                    <td>
-                        <button class="btn btn-ghost btn-sm toggle-affiliate" data-id="${a.id}" data-status="${a.status}" title="${a.status === 'active' ? 'Deaktivieren' : 'Aktivieren'}">
-                            ${a.status === 'active' ? '🔒' : '✅'}
-                        </button>
-                    </td>
-                </tr>
-            `).join('') || '<tr><td colspan="8" class="text-muted" style="text-align:center;padding:32px;">Keine Affiliates</td></tr>'}
-        </tbody>
-    </table></div></div>`;
-
-    el.querySelectorAll('.toggle-affiliate').forEach(b => {
-        b.addEventListener('click', async () => {
-            const newStatus = b.dataset.status === 'active' ? 'inactive' : 'active';
-            await API.patch(`/superadmin/affiliates/${b.dataset.id}`, { status: newStatus });
-            Toast.success('Affiliate-Status geaendert!');
-            Router.navigate('/superadmin/affiliates');
-        });
-    });
-
-    document.getElementById('upload-assets-btn')?.addEventListener('click', () => {
-        Toast.info('Werbematerial-Upload wird spaeter integriert.');
-    });
-}
-
-// ═══════════════════════════════════════════════════
-// #13 SUPERADMIN: CUSTOM DOMAINS
-// ═══════════════════════════════════════════════════
-async function PageSADomains(_, el) {
-    Layout.setTitle('Domains');
-    el.innerHTML = '<h1 class="page-title">🌍 Custom Domains</h1><div id="sa-domains"><div class="skeleton" style="height:400px"></div></div>';
-
-    const data = await API.get('/superadmin/domains');
-    const area = document.getElementById('sa-domains');
-    const domains = data?.domains || [];
-
-    const statusColors = { active: 'success', pending: 'warning', failed: 'danger', provisioning: 'info' };
-
-    area.innerHTML = `
-    <div class="kpi-grid mb-4">
-        <div class="card kpi-card"><div class="kpi-label">Domains gesamt</div><div class="kpi-value">${domains.length}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">SSL aktiv</div><div class="kpi-value" style="color:#10B981;">${domains.filter(d => d.ssl_status === 'active').length}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Pending</div><div class="kpi-value" style="color:#F59E0B;">${domains.filter(d => d.ssl_status === 'pending' || d.ssl_status === 'provisioning').length}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Fehlgeschlagen</div><div class="kpi-value" style="color:#EF4444;">${domains.filter(d => d.ssl_status === 'failed').length}</div></div>
-    </div>
-
-    <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Domain</th><th>WebApp</th><th>Slot</th><th>DNS verifiziert</th><th>SSL-Status</th><th>Aktion</th></tr></thead>
-        <tbody>
-            ${domains.map(d => `
-                <tr>
-                    <td class="font-semibold">${H.esc(d.domain || '')}</td>
-                    <td class="text-sm">${H.esc(d.webapp_name || d.webapp_slug || '')}</td>
-                    <td><span class="badge badge-neutral">${d.slot || d.domain_slot || '-'}</span></td>
-                    <td>${d.dns_verified || d.verified ? '<span class="badge badge-success">✓ Verifiziert</span>' : '<span class="badge badge-warning">Ausstehend</span>'}</td>
-                    <td><span class="badge badge-${statusColors[d.ssl_status] || 'neutral'}">${d.ssl_status || 'unbekannt'}</span></td>
-                    <td>
-                        ${d.ssl_status === 'failed' || d.ssl_status === 'pending' ?
-                            `<button class="btn btn-ghost btn-sm retry-ssl" data-id="${d.id}" title="SSL erneut versuchen">🔄</button>` : '—'}
-                    </td>
-                </tr>
-            `).join('') || '<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Custom Domains</td></tr>'}
-        </tbody>
-    </table></div></div>`;
-
-    el.querySelectorAll('.retry-ssl').forEach(b => {
-        b.addEventListener('click', async () => {
-            b.disabled = true;
-            const res = await API.post(`/superadmin/domains/${b.dataset.id}/retry-ssl`);
-            if (res) Toast.success('SSL-Erneuerung gestartet!');
-            else Toast.error('Fehlgeschlagen');
-            setTimeout(() => Router.navigate('/superadmin/domains'), 1500);
-        });
-    });
-}
-
-// ═══════════════════════════════════════════════════
-// #14 SUPERADMIN: DSGVO/COMPLIANCE
-// ═══════════════════════════════════════════════════
-async function PageSACompliance(_, el) {
-    Layout.setTitle('DSGVO & Compliance');
-    el.innerHTML = '<h1 class="page-title">🛡️ DSGVO & Compliance</h1><div id="sa-compliance"><div class="skeleton" style="height:400px"></div></div>';
-
-    const [deletions, consents] = await Promise.all([
-        API.get('/superadmin/compliance/deletions'),
-        API.get('/superadmin/compliance/consent-stats'),
-    ]);
-
-    const area = document.getElementById('sa-compliance');
-    const delList = deletions?.requests || deletions?.deletions || [];
-    const consentStats = consents?.stats || consents || {};
-
-    area.innerHTML = `
-    <div class="kpi-grid mb-4">
-        <div class="card kpi-card"><div class="kpi-label">Offene Loeschanfragen</div><div class="kpi-value" style="color:${delList.filter(d => d.status === 'pending').length > 0 ? '#EF4444' : '#10B981'};">${delList.filter(d => d.status === 'pending').length}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Bearbeitete Anfragen</div><div class="kpi-value">${delList.filter(d => d.status !== 'pending').length}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Consent-Rate TOS</div><div class="kpi-value">${consentStats.tos_accepted_pct ?? consentStats.tos_rate ?? '-'}%</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Consent-Rate AVV</div><div class="kpi-value">${consentStats.avv_accepted_pct ?? consentStats.avv_rate ?? '-'}%</div></div>
-    </div>
-
-    <h2 class="font-semibold mb-3">Offene Loeschanfragen</h2>
-    <div class="card mb-4"><div class="table-wrap"><table>
-        <thead><tr><th>User</th><th>E-Mail</th><th>Angefragt am</th><th>Status</th><th>Aktion</th></tr></thead>
-        <tbody>
-            ${delList.map(d => `
-                <tr>
-                    <td class="font-semibold">${H.esc(d.user_name || d.name || '')}</td>
-                    <td class="text-sm">${H.esc(d.email || d.user_email || '')}</td>
-                    <td class="text-sm text-muted">${d.created_at ? new Date(d.created_at).toLocaleDateString('de-DE') : '-'}</td>
-                    <td><span class="badge badge-${d.status === 'pending' ? 'warning' : d.status === 'completed' ? 'success' : 'neutral'}">${d.status}</span></td>
-                    <td>
-                        ${d.status === 'pending' ? `
-                            <button class="btn btn-success btn-sm approve-del" data-id="${d.id}" title="Loeschung durchfuehren">✓ Loeschen</button>
-                            <button class="btn btn-ghost btn-sm reject-del" data-id="${d.id}" title="Ablehnen">✕</button>
-                        ` : '—'}
-                        <button class="btn btn-ghost btn-sm export-data" data-uid="${d.user_id}" title="Daten exportieren">📥</button>
-                    </td>
-                </tr>
-            `).join('') || '<tr><td colspan="5" class="text-muted" style="text-align:center;padding:32px;">Keine offenen Loeschanfragen 🎉</td></tr>'}
-        </tbody>
-    </table></div></div>
-
-    <h2 class="font-semibold mb-3">Consent-Uebersicht</h2>
-    <div class="card">
-        <div class="card-body">
-            <div class="flex justify-between items-center mb-3" style="padding:8px 0;border-bottom:1px solid var(--border);">
-                <span>Terms of Service (TOS)</span>
-                <span class="font-semibold">${consentStats.tos_accepted ?? '-'} / ${consentStats.total_users ?? '-'} User</span>
-            </div>
-            <div class="flex justify-between items-center mb-3" style="padding:8px 0;border-bottom:1px solid var(--border);">
-                <span>Auftragsverarbeitungsvertrag (AVV)</span>
-                <span class="font-semibold">${consentStats.avv_accepted ?? '-'} / ${consentStats.total_users ?? '-'} User</span>
-            </div>
-            <div class="flex justify-between items-center" style="padding:8px 0;">
-                <span>Marketing-Opt-In</span>
-                <span class="font-semibold">${consentStats.marketing_optin ?? '-'} / ${consentStats.total_users ?? '-'} User</span>
-            </div>
-        </div>
-    </div>`;
-
-    el.querySelectorAll('.approve-del').forEach(b => {
-        b.addEventListener('click', async () => {
-            if (!confirm('ACHTUNG: Alle Daten dieses Users werden unwiderruflich geloescht. Fortfahren?')) return;
-            await API.patch(`/superadmin/compliance/deletions/${b.dataset.id}`, { status: 'approved' });
-            Toast.success('Loeschung wird durchgefuehrt!');
-            Router.navigate('/superadmin/compliance');
-        });
-    });
-
-    el.querySelectorAll('.reject-del').forEach(b => {
-        b.addEventListener('click', async () => {
-            const reason = prompt('Ablehnungsgrund:');
-            if (!reason) return;
-            await API.patch(`/superadmin/compliance/deletions/${b.dataset.id}`, { status: 'rejected', reason });
-            Toast.success('Anfrage abgelehnt.');
-            Router.navigate('/superadmin/compliance');
-        });
-    });
-
-    el.querySelectorAll('.export-data').forEach(b => {
-        b.addEventListener('click', async () => {
-            Toast.info('Exportiere Daten...');
-            const res = await API.post(`/superadmin/compliance/data-export/${b.dataset.uid}`);
-            if (res?.download_url) { window.open(res.download_url, '_blank'); }
-            else if (res) { Toast.success('Export wird per E-Mail zugestellt.'); }
-        });
-    });
-}
-
-// ═══════════════════════════════════════════════════
 // REGISTER SUPERADMIN ROUTES
 // ═══════════════════════════════════════════════════
 Router.add('/superadmin', PageSADashboard, { auth: true, superadmin: true });
@@ -625,6 +608,3 @@ Router.add('/superadmin/credits', PageSACredits, { auth: true, superadmin: true 
 Router.add('/superadmin/revenue', PageSARevenue, { auth: true, superadmin: true });
 Router.add('/superadmin/settings', PageSASettings, { auth: true, superadmin: true });
 Router.add('/superadmin/audit', PageSAAudit, { auth: true, superadmin: true });
-Router.add('/superadmin/affiliates', PageSAAffiliates, { auth: true, superadmin: true });
-Router.add('/superadmin/domains', PageSADomains, { auth: true, superadmin: true });
-Router.add('/superadmin/compliance', PageSACompliance, { auth: true, superadmin: true });
