@@ -2,7 +2,7 @@
 /**
  * glulando.de — Route Definitions
  * REST API v1 — Block 1-17
- * UPDATE 28.02.2026: SuperAdmin tenants + updateTenantStatus Routes
+ * UPDATE 28.02.2026 #2: POST /superadmin/tenants (createTenant) hinzugefügt
  */
 
 use Glulando\Core\Router;
@@ -291,8 +291,9 @@ return function (Router $router) {
         $r->get('/dashboard',                      [SuperAdminController::class, 'dashboard']);
         $r->get('/search',                         [SuperAdminController::class, 'globalSearch']);
 
-        // ─── NEU: Kunden-Liste + Status-Update ─────────────
+        // Kunden-Verwaltung (CRUD)
         $r->get('/tenants',                        [SuperAdminController::class, 'tenants']);
+        $r->post('/tenants',                       [SuperAdminController::class, 'createTenant']);  // NEU
         $r->patch('/tenants/{id}',                 [SuperAdminController::class, 'updateTenantStatus']);
         $r->get('/tenants/{id}/detail',            [SuperAdminController::class, 'tenantDetail']);
         $r->post('/tenants/{id}/suspend',          [SuperAdminController::class, 'suspendTenant']);
