@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260228-1500">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260228-1600">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -22,7 +22,6 @@
         body.dark #app-loading .spinner { border-color: #1E3A5F; border-top-color: #3B82F6; }
         body.dark #app-loading p { color: #94A3B8; }
     </style>
-    <!-- Dark Mode Flash Prevention -->
     <script>if(localStorage.getItem('gl_dark')==='1'){document.documentElement.classList.add('dark');document.addEventListener('DOMContentLoaded',function(){document.body.classList.add('dark')})}</script>
 </head>
 <body>
@@ -35,16 +34,16 @@
     <script>
         window.__GLULANDO__ = {
             apiBase: '/api/v1',
-            version: '1.3.0',
+            version: '1.3.1',
             env: 'production',
             debug: false,
             features: {},
             tenant: null,
         };
     </script>
-    <script src="/assets/js/app.js?v=20260228-1500"></script>
-    <script src="/assets/js/pages.js?v=20260228-1500"></script>
-    <script src="/assets/js/admin-pages.js?v=20260228-1500"></script>
-    <script src="/assets/js/superadmin-pages.js?v=20260228-1500"></script>
+    <script src="/assets/js/app.js?v=20260228-1600"></script>
+    <script src="/assets/js/pages.js?v=20260228-1600"></script>
+    <script src="/assets/js/admin-pages.js?v=20260228-1600"></script>
+    <script src="/assets/js/superadmin-pages.js?v=20260228-1600"></script>
 </body>
 </html>
