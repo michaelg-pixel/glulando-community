@@ -1,11 +1,10 @@
 /**
- * glulando SPA — Core Application v1.3
- * FIX 28.02.2026 #2:
- * - SuperAdmin → /superadmin redirect (nicht /dashboard)
- * - Admin → /admin redirect
- * - Member → /dashboard
- * - Name-Fix: first_name korrekt aus API lesen
- * - Sidebar: Rolle-basierte Navigation
+ * glulando SPA — Core Application v1.4
+ * UPDATE 28.02.2026 #3:
+ * - Sidebar komplett: SA +Affiliates/Domains/Compliance
+ * - Admin +Domains/Legal/Booking
+ * - Member +Affiliate/Booking/Onboarding
+ * - Version bump 1.4
  */
 
 // ═══════════════════════════════════════════════════
@@ -114,7 +113,6 @@ const Router = {
         }
     },
 
-    // Startseite pro Rolle
     homeForRole() {
         if (State.user?.role === 'superadmin') return '/superadmin';
         if (State.user?.role === 'admin') return '/admin';
@@ -277,11 +275,13 @@ const Icons = {
     list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
     link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>',
     eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+    share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>',
 };
 const icon = (name, cls = '') => `<span class="icon ${cls}">${Icons[name] || ''}</span>`;
 
 // ═══════════════════════════════════════════════════
-// LAYOUT — Rolle-basierte Sidebar
+// LAYOUT — Rolle-basierte Sidebar (KOMPLETT)
 // ═══════════════════════════════════════════════════
 const Layout = {
     shell() {
@@ -295,9 +295,6 @@ const Layout = {
             return `<a href="${href}" data-link class="${active ? 'active' : ''}">${icon(ico)} ${label}</a>`;
         };
 
-        // SuperAdmin sieht ZUERST seine Plattform-Tools
-        // Admin (Kunde) sieht zuerst sein Admin-Panel, dann Member-Bereich
-        // Member sieht nur Member-Bereich
         return `
         <div class="layout">
             <nav class="sidebar ${State.sidebarOpen ? 'open' : ''}" id="sidebar">
@@ -311,6 +308,9 @@ const Layout = {
                     ${nav('/superadmin/contracts','file','Vertraege')}
                     ${nav('/superadmin/credits','credit','Credits')}
                     ${nav('/superadmin/revenue','dollar','Revenue')}
+                    ${nav('/superadmin/affiliates','share','Affiliates')}
+                    ${nav('/superadmin/domains','globe','Domains')}
+                    ${nav('/superadmin/compliance','shield','DSGVO')}
                     ${nav('/superadmin/settings','settings','System')}
                     ${nav('/superadmin/audit','list','Audit-Log')}
                     ${nav('/superadmin/launch','zap','Launch-Check')}
@@ -329,6 +329,9 @@ const Layout = {
                     ${nav('/admin/vsls','video','VSLs')}
                     ${nav('/admin/analytics','chart','Analytics')}
                     ${nav('/admin/support','support','Support')}
+                    ${nav('/admin/domains','globe','Domains')}
+                    ${nav('/admin/legal','shield','Legal/DSGVO')}
+                    ${nav('/admin/booking','calendar','Booking')}
                     ${nav('/admin/settings','settings','Einstellungen')}
 
                     <div class="sidebar-section"><span>${icon('home')} COMMUNITY</span></div>
@@ -348,6 +351,8 @@ const Layout = {
                     ${nav('/webinars','video','Webinare')}
                     ${nav('/content','calendar','ContentFlow')}
                     ${nav('/crm','target','SmartCRM')}
+                    ${nav('/affiliate','share','Affiliate')}
+                    ${nav('/booking','calendar','Booking')}
                     ${nav('/credits','credit','Credits')}
                     ${nav('/support','support','Support')}
                     ` : ''}
@@ -464,7 +469,7 @@ async function PageRegister(_, el) {
     });
 }
 
-// ─── Member Dashboard (fuer Endkunden, NICHT fuer SuperAdmin)
+// ─── Member Dashboard
 async function PageDashboard(_, el) {
     Layout.setTitle('Dashboard');
     el.innerHTML = '<div class="kpi-grid">' + Array(4).fill('<div class="card kpi-card skeleton" style="height:100px"></div>').join('') + '</div>';
@@ -768,7 +773,7 @@ async function PageCRM(_, el) {
     });
 }
 
-// ─── Admin Dashboard (fuer Kunden-Admins)
+// ─── Admin Dashboard (korrektes KPI-Mapping an API)
 async function PageAdmin(_, el) {
     Layout.setTitle('Admin-Panel');
     el.innerHTML = '<h1 class="page-title">Admin Dashboard</h1><div id="admin-area"><div class="skeleton" style="height:300px"></div></div>';
@@ -798,8 +803,8 @@ async function PageAdmin(_, el) {
         <a href="/admin/settings#ai" data-link class="card" style="text-decoration:none;">
             <div class="card-body flex items-center gap-3">${icon('robot')} <div><div class="font-semibold">KI-Agent konfigurieren</div><div class="text-sm text-muted">Provider, Persona, Skills</div></div></div>
         </a>
-        <a href="/admin/settings" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('settings')} <div><div class="font-semibold">Einstellungen</div><div class="text-sm text-muted">API-Keys, Design, E-Mail</div></div></div>
+        <a href="/admin/domains" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('globe')} <div><div class="font-semibold">Custom Domains</div><div class="text-sm text-muted">White-Label Domains</div></div></div>
         </a>
         <a href="/admin/members" data-link class="card" style="text-decoration:none;">
             <div class="card-body flex items-center gap-3">${icon('users')} <div><div class="font-semibold">Mitglieder</div><div class="text-sm text-muted">Verwalten & Rollen</div></div></div>
@@ -870,7 +875,6 @@ Router.add('/404', Page404);
     const path = location.pathname;
 
     if (loggedIn) {
-        // Leere Pfade oder Auth-Seiten → zur Startseite der jeweiligen Rolle
         if (path === '/' || path === '/login' || path === '/register') {
             Router.navigate(Router.homeForRole(), true);
         } else {
@@ -884,7 +888,6 @@ Router.add('/404', Page404);
         }
     }
 
-    // Polling fuer Benachrichtigungen
     if (loggedIn) {
         setInterval(async () => {
             const data = await API.get('/notifications/unread-count');
