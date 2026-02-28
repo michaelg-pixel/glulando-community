@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1-15 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Domains, Billing, Affiliates, SuperAdmin, KundenAdmin, Support)
+ * REST API v1 — Block 1-16 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Domains, Billing, Affiliates, SuperAdmin, KundenAdmin, Support, Compliance)
  */
 
 use Glulando\Core\Router;
@@ -26,6 +26,7 @@ use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\SuperAdminController;
 use Glulando\Controllers\CustomerAdminController;
 use Glulando\Controllers\SupportController;
+use Glulando\Controllers\ComplianceController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -46,6 +47,12 @@ return function (Router $router) {
 
     // ─── Interner Domain-Lookup (kein Auth, nur intern) ─────
     $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
+
+    // ─── DSGVO & Legal (öffentlich, Block 16) ───────────────
+    $router->get('/api/v1/legal/{type}',       [ComplianceController::class, 'legalPage']);
+    $router->post('/api/v1/cookie-consent',    [ComplianceController::class, 'cookieConsent']);
+    $router->get('/api/v1/email/confirm/{token}', [ComplianceController::class, 'confirmOptIn']);
+    $router->get('/api/v1/launch/health',      [ComplianceController::class, 'healthCheck']);
 
     // ─── Geschützte Routes ──────────────────────────────────
     $router->group('/api/v1', function ($r) {
@@ -140,6 +147,13 @@ return function (Router $router) {
         $r->post('/support/tickets/{id}/rate',     [SupportController::class, 'rateTicket']);
         $r->post('/support/tickets/{id}/close',    [SupportController::class, 'closeTicket']);
 
+        // ─── DSGVO Privacy Member (Block 16) ───────────────
+        $r->get('/privacy/my-data',            [ComplianceController::class, 'exportMyData']);
+        $r->post('/privacy/delete-request',    [ComplianceController::class, 'requestDeletion']);
+        $r->get('/privacy/delete-status',      [ComplianceController::class, 'deletionStatus']);
+        $r->get('/privacy/consents',           [ComplianceController::class, 'myConsents']);
+        $r->post('/privacy/consents',          [ComplianceController::class, 'updateConsent']);
+
     }, [new AuthMiddleware()]);
 
     // ─── Admin Routes (Kunden-Admin) ────────────────────────
@@ -226,6 +240,13 @@ return function (Router $router) {
         $r->post('/support/canned-responses',               [SupportController::class, 'createCannedResponse']);
         $r->delete('/support/canned-responses/{id}',        [SupportController::class, 'deleteCannedResponse']);
 
+        // ─── Legal & Compliance Admin (Block 16) ───────────
+        $r->get('/legal',                          [ComplianceController::class, 'adminLegalPages']);
+        $r->post('/legal',                         [ComplianceController::class, 'adminSaveLegalPage']);
+        $r->patch('/legal/{id}/publish',           [ComplianceController::class, 'adminPublishLegalPage']);
+        $r->get('/compliance/consents',            [ComplianceController::class, 'adminConsentOverview']);
+        $r->get('/compliance/opt-ins',             [ComplianceController::class, 'adminOptInStatus']);
+
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
     // ─── SuperAdmin Routes ──────────────────────────────────
@@ -275,6 +296,14 @@ return function (Router $router) {
         $r->patch('/affiliates/{id}',              [AffiliateController::class, 'superadminUpdate']);
         $r->post('/affiliates/assets',             [AffiliateController::class, 'superadminCreateAsset']);
         $r->get('/affiliates/top',                 [AffiliateController::class, 'superadminTopAffiliates']);
+
+        // ─── DSGVO & Launch SuperAdmin (Block 16) ──────────
+        $r->get('/compliance/deletions',               [ComplianceController::class, 'superadminDeletions']);
+        $r->patch('/compliance/deletions/{id}',        [ComplianceController::class, 'superadminProcessDeletion']);
+        $r->post('/compliance/data-export/{uid}',      [ComplianceController::class, 'superadminDataExport']);
+        $r->get('/compliance/consent-stats',           [ComplianceController::class, 'superadminConsentStats']);
+        $r->get('/launch/checklist',                   [ComplianceController::class, 'launchChecklist']);
+        $r->get('/launch/readiness',                   [ComplianceController::class, 'launchReadiness']);
 
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 
