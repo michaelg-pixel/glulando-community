@@ -1,7 +1,8 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1-17 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Domains, Billing, Affiliates, SuperAdmin, KundenAdmin, Support, Compliance, Add-Ons)
+ * REST API v1 — Block 1-17
+ * UPDATE 28.02.2026: SuperAdmin tenants + updateTenantStatus Routes
  */
 
 use Glulando\Core\Router;
@@ -33,34 +34,36 @@ use Glulando\Middleware\RoleMiddleware;
 
 return function (Router $router) {
 
-    // ─── Auth (öffentlich) ──────────────────────────────────
+    // ─── Auth (oeffentlich) ─────────────────────────────────
     $router->post('/api/v1/auth/register', [AuthController::class, 'register']);
     $router->post('/api/v1/auth/login',    [AuthController::class, 'login']);
     $router->post('/api/v1/auth/logout',   [AuthController::class, 'logout']);
     $router->post('/api/v1/auth/refresh',  [AuthController::class, 'refresh']);
 
-    // ─── Webhooks (öffentlich, Signatur-verifiziert) ────────
+    // ─── Webhooks (oeffentlich, Signatur-verifiziert) ───────
     $router->post('/api/webhooks/stripe',      [CreditController::class, 'stripeWebhook']);
     $router->post('/api/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
 
-    // ─── Affiliate Click-Tracking (öffentlich) ──────────────
+    // ─── Affiliate Click-Tracking (oeffentlich) ─────────────
     $router->get('/ref/{code}',                [AffiliateController::class, 'trackClick']);
 
-    // ─── Interner Domain-Lookup (kein Auth, nur intern) ─────
+    // ─── Interner Domain-Lookup ─────────────────────────────
     $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
 
-    // ─── DSGVO & Legal (öffentlich, Block 16) ───────────────
+    // ─── DSGVO & Legal (oeffentlich) ────────────────────────
     $router->get('/api/v1/legal/{type}',       [ComplianceController::class, 'legalPage']);
     $router->post('/api/v1/cookie-consent',    [ComplianceController::class, 'cookieConsent']);
     $router->get('/api/v1/email/confirm/{token}', [ComplianceController::class, 'confirmOptIn']);
     $router->get('/api/v1/launch/health',      [ComplianceController::class, 'healthCheck']);
 
-    // ─── SmartBooking öffentlich (Block 17) ─────────────────
+    // ─── SmartBooking oeffentlich ───────────────────────────
     $router->get('/api/v1/booking/{slug}/available', [AddOnController::class, 'bookingAvailable']);
     $router->post('/api/v1/booking/{slug}/book',     [AddOnController::class, 'bookingBook']);
     $router->post('/api/v1/booking/{id}/cancel',     [AddOnController::class, 'bookingCancel']);
 
-    // ─── Geschützte Routes ──────────────────────────────────
+    // ═══════════════════════════════════════════════════════════
+    // GESCHUETZTE ROUTES (Auth required)
+    // ═══════════════════════════════════════════════════════════
     $router->group('/api/v1', function ($r) {
 
         // User / Profile
@@ -80,24 +83,24 @@ return function (Router $router) {
         // Features
         $r->get('/features',           [FeatureController::class, 'index']);
 
-        // ─── Custom Domains (Block 10) ─────────────────────
+        // Domains
         $r->get('/domains',            [CustomDomainController::class, 'index']);
 
-        // ─── Affiliate (Block 12) ──────────────────────────
+        // Affiliate
         $r->get('/affiliate/dashboard',    [AffiliateController::class, 'dashboard']);
         $r->post('/affiliate/register',    [AffiliateController::class, 'register']);
         $r->patch('/affiliate/settings',   [AffiliateController::class, 'updateSettings']);
         $r->get('/affiliate/links',        [AffiliateController::class, 'generateLinks']);
         $r->get('/affiliate/assets',       [AffiliateController::class, 'assets']);
 
-        // ─── Onboarding (Block 2) ──────────────────────────
+        // Onboarding
         $r->get('/onboarding/status',     [OnboardingController::class, 'status']);
         $r->post('/onboarding/start',     [OnboardingController::class, 'start']);
         $r->post('/onboarding/message',   [OnboardingController::class, 'message']);
         $r->post('/onboarding/complete',  [OnboardingController::class, 'complete']);
         $r->post('/onboarding/quick-win', [OnboardingController::class, 'quickWin']);
 
-        // ─── Chat / KI-Coach (Block 3) ─────────────────────
+        // Chat / KI-Coach
         $r->post('/chat/message',         [ChatController::class, 'message']);
         $r->get('/chat/history',          [ChatController::class, 'history']);
         $r->get('/chat/agents',           [ChatController::class, 'agents']);
@@ -106,7 +109,7 @@ return function (Router $router) {
         $r->delete('/chat/memory',        [ChatController::class, 'clearMemory']);
         $r->delete('/chat/memory/{key}',  [ChatController::class, 'deleteMemoryKey']);
 
-        // ─── Community Feed (Block 4) ──────────────────────
+        // Community Feed
         $r->get('/feed',                      [PostController::class, 'feed']);
         $r->post('/posts',                    [PostController::class, 'create']);
         $r->get('/posts/{id}',                [PostController::class, 'show']);
@@ -117,35 +120,35 @@ return function (Router $router) {
         $r->patch('/comments/{id}',           [CommentController::class, 'update']);
         $r->delete('/comments/{id}',          [CommentController::class, 'delete']);
 
-        // ─── Credits + Stripe (Block 5) ────────────────────
+        // Credits + Stripe
         $r->get('/credits/balance',           [CreditController::class, 'balance']);
         $r->get('/credits/history',           [CreditController::class, 'history']);
         $r->get('/credits/packages',          [CreditController::class, 'packages']);
         $r->post('/credits/purchase',         [CreditController::class, 'purchase']);
         $r->get('/credits/verify/{session}',  [CreditController::class, 'verify']);
 
-        // ─── Notifications (Block 6) ───────────────────────
+        // Notifications
         $r->get('/notifications',             [NotificationController::class, 'index']);
         $r->patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
         $r->post('/notifications/read-all',   [NotificationController::class, 'markAllRead']);
         $r->get('/notifications/unread-count',[NotificationController::class, 'unreadCount']);
 
-        // ─── Kurse (Block 7) ───────────────────────────────
+        // Kurse
         $r->get('/courses',                   [CourseController::class, 'index']);
         $r->get('/courses/my/progress',       [CourseController::class, 'myProgress']);
         $r->get('/courses/{id}',              [CourseController::class, 'show']);
         $r->post('/courses/{id}/progress',    [CourseController::class, 'saveProgress']);
         $r->post('/courses/{id}/complete',    [CourseController::class, 'completeVideo']);
 
-        // ─── Webinare (Block 8) ────────────────────────────
+        // Webinare
         $r->get('/webinars',                  [WebinarController::class, 'index']);
         $r->get('/webinars/{id}',             [WebinarController::class, 'show']);
         $r->post('/webinars/{id}/register',   [WebinarController::class, 'register']);
 
-        // ─── VSLs (Block 9) ────────────────────────────────
+        // VSLs
         $r->get('/vsls/{id}',                 [VslController::class, 'show']);
 
-        // ─── Support-Tickets Member (Block 15) ─────────────
+        // Support-Tickets Member
         $r->post('/support/tickets',               [SupportController::class, 'createTicket']);
         $r->get('/support/tickets',                [SupportController::class, 'myTickets']);
         $r->get('/support/tickets/{id}',           [SupportController::class, 'showTicket']);
@@ -153,14 +156,14 @@ return function (Router $router) {
         $r->post('/support/tickets/{id}/rate',     [SupportController::class, 'rateTicket']);
         $r->post('/support/tickets/{id}/close',    [SupportController::class, 'closeTicket']);
 
-        // ─── DSGVO Privacy Member (Block 16) ───────────────
+        // DSGVO Privacy Member
         $r->get('/privacy/my-data',            [ComplianceController::class, 'exportMyData']);
         $r->post('/privacy/delete-request',    [ComplianceController::class, 'requestDeletion']);
         $r->get('/privacy/delete-status',      [ComplianceController::class, 'deletionStatus']);
         $r->get('/privacy/consents',           [ComplianceController::class, 'myConsents']);
         $r->post('/privacy/consents',          [ComplianceController::class, 'updateConsent']);
 
-        // ─── ContentFlow Member (Block 17) ─────────────────
+        // ContentFlow Member
         $r->get('/content-calendar',                   [AddOnController::class, 'contentIndex']);
         $r->post('/content-calendar',                  [AddOnController::class, 'contentCreate']);
         $r->patch('/content-calendar/{id}',            [AddOnController::class, 'contentUpdate']);
@@ -171,7 +174,7 @@ return function (Router $router) {
         $r->patch('/content-calendar/{id}/schedule',   [AddOnController::class, 'contentSchedule']);
         $r->patch('/content-calendar/{id}/publish',    [AddOnController::class, 'contentPublish']);
 
-        // ─── SmartCRM Member (Block 17) ────────────────────
+        // SmartCRM Member
         $r->get('/crm/leads',                          [AddOnController::class, 'crmLeads']);
         $r->post('/crm/leads',                         [AddOnController::class, 'crmCreateLead']);
         $r->patch('/crm/leads/{id}',                   [AddOnController::class, 'crmUpdateLead']);
@@ -186,26 +189,24 @@ return function (Router $router) {
 
     }, [new AuthMiddleware()]);
 
-    // ─── Admin Routes (Kunden-Admin) ────────────────────────
+    // ═══════════════════════════════════════════════════════════
+    // ADMIN ROUTES (Kunden-Admin)
+    // ═══════════════════════════════════════════════════════════
     $router->group('/api/v1/admin', function ($r) {
-        // Legacy
         $r->get('/tenants',                    [AdminController::class, 'tenants']);
         $r->get('/tenants/{id}',               [AdminController::class, 'tenant']);
         $r->patch('/tenants/{id}',             [AdminController::class, 'updateTenant']);
         $r->get('/stats',                      [AdminController::class, 'platformStats']);
 
-        // ─── KundenAdmin Dashboard (Block 14) ──────────────
         $r->get('/dashboard',                      [CustomerAdminController::class, 'dashboard']);
         $r->get('/analytics',                      [CustomerAdminController::class, 'analytics']);
 
-        // ─── Mitglieder (Block 14) ─────────────────────────
         $r->get('/members',                        [CustomerAdminController::class, 'members']);
         $r->post('/members',                       [CustomerAdminController::class, 'addMember']);
         $r->patch('/members/{id}',                 [CustomerAdminController::class, 'updateMember']);
         $r->delete('/members/{id}',                [CustomerAdminController::class, 'deleteMember']);
         $r->get('/members/export',                 [CustomerAdminController::class, 'exportMembers']);
 
-        // ─── Einstellungen (Block 14) ──────────────────────
         $r->get('/settings/general',               [CustomerAdminController::class, 'getGeneralSettings']);
         $r->patch('/settings/general',             [CustomerAdminController::class, 'updateGeneralSettings']);
         $r->get('/settings/api-keys',              [CustomerAdminController::class, 'getApiKeys']);
@@ -218,44 +219,39 @@ return function (Router $router) {
         $r->get('/settings/email',                 [CustomerAdminController::class, 'getEmailSettings']);
         $r->patch('/settings/email/templates/{type}', [CustomerAdminController::class, 'updateEmailTemplate']);
 
-        // Mail Trigger (Block 6)
         $r->post('/mail/welcome',              [NotificationController::class, 'sendWelcome']);
         $r->post('/mail/nurture',              [NotificationController::class, 'triggerNurture']);
         $r->post('/mail/credit-warning',       [NotificationController::class, 'triggerCreditWarning']);
         $r->post('/mail/re-engage',            [NotificationController::class, 'triggerReEngage']);
 
-        // ─── Custom Domains (Block 10) ─────────────────────
         $r->post('/domains',                       [CustomDomainController::class, 'create']);
         $r->patch('/domains/{id}',                 [CustomDomainController::class, 'update']);
         $r->delete('/domains/{id}',                [CustomDomainController::class, 'delete']);
         $r->post('/domains/{id}/verify',           [CustomDomainController::class, 'verify']);
         $r->get('/domains/{id}/status',            [CustomDomainController::class, 'status']);
 
-        // ─── Billing (Block 11) ────────────────────────────
         $r->get('/billing/plan',               [BillingController::class, 'currentPlan']);
         $r->get('/billing/plans',              [BillingController::class, 'availablePlans']);
         $r->post('/billing/checkout',          [BillingController::class, 'createCheckout']);
 
-        // Kurse (Block 7)
+        $r->get('/courses',                    [CourseController::class, 'index']);
         $r->post('/courses',                   [CourseController::class, 'create']);
         $r->patch('/courses/{id}',             [CourseController::class, 'update']);
         $r->delete('/courses/{id}',            [CourseController::class, 'delete']);
         $r->patch('/courses/{id}/publish',     [CourseController::class, 'togglePublish']);
 
-        // Webinare (Block 8)
+        $r->get('/webinars',                   [WebinarController::class, 'index']);
         $r->post('/webinars',                  [WebinarController::class, 'create']);
         $r->patch('/webinars/{id}',            [WebinarController::class, 'update']);
         $r->delete('/webinars/{id}',           [WebinarController::class, 'delete']);
         $r->patch('/webinars/{id}/status',     [WebinarController::class, 'setStatus']);
 
-        // VSLs (Block 9)
         $r->get('/vsls',                       [VslController::class, 'index']);
         $r->post('/vsls',                      [VslController::class, 'create']);
         $r->patch('/vsls/{id}',                [VslController::class, 'update']);
         $r->delete('/vsls/{id}',               [VslController::class, 'delete']);
         $r->patch('/vsls/{id}/publish',        [VslController::class, 'togglePublish']);
 
-        // ─── Support Admin (Block 15) ──────────────────────
         $r->get('/support/tickets',                         [SupportController::class, 'adminTickets']);
         $r->get('/support/tickets/{id}',                    [SupportController::class, 'adminShowTicket']);
         $r->patch('/support/tickets/{id}',                  [SupportController::class, 'adminUpdateTicket']);
@@ -270,14 +266,12 @@ return function (Router $router) {
         $r->post('/support/canned-responses',               [SupportController::class, 'createCannedResponse']);
         $r->delete('/support/canned-responses/{id}',        [SupportController::class, 'deleteCannedResponse']);
 
-        // ─── Legal & Compliance Admin (Block 16) ───────────
         $r->get('/legal',                          [ComplianceController::class, 'adminLegalPages']);
         $r->post('/legal',                         [ComplianceController::class, 'adminSaveLegalPage']);
         $r->patch('/legal/{id}/publish',           [ComplianceController::class, 'adminPublishLegalPage']);
         $r->get('/compliance/consents',            [ComplianceController::class, 'adminConsentOverview']);
         $r->get('/compliance/opt-ins',             [ComplianceController::class, 'adminOptInStatus']);
 
-        // ─── SmartBooking Admin (Block 17) ─────────────────
         $r->get('/booking/slots',                      [AddOnController::class, 'bookingSlots']);
         $r->post('/booking/slots',                     [AddOnController::class, 'bookingCreateSlot']);
         $r->patch('/booking/slots/{id}',               [AddOnController::class, 'bookingUpdateSlot']);
@@ -288,55 +282,59 @@ return function (Router $router) {
 
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
-    // ─── SuperAdmin Routes ──────────────────────────────────
+    // ═══════════════════════════════════════════════════════════
+    // SUPERADMIN ROUTES
+    // ═══════════════════════════════════════════════════════════
     $router->group('/api/v1/superadmin', function ($r) {
 
-        // ─── Dashboard (Block 13) ──────────────────────────
+        // Dashboard
         $r->get('/dashboard',                      [SuperAdminController::class, 'dashboard']);
         $r->get('/search',                         [SuperAdminController::class, 'globalSearch']);
 
-        // ─── Kunden-Verwaltung (Block 13) ──────────────────
+        // ─── NEU: Kunden-Liste + Status-Update ─────────────
+        $r->get('/tenants',                        [SuperAdminController::class, 'tenants']);
+        $r->patch('/tenants/{id}',                 [SuperAdminController::class, 'updateTenantStatus']);
         $r->get('/tenants/{id}/detail',            [SuperAdminController::class, 'tenantDetail']);
         $r->post('/tenants/{id}/suspend',          [SuperAdminController::class, 'suspendTenant']);
         $r->post('/tenants/{id}/reactivate',       [SuperAdminController::class, 'reactivateTenant']);
         $r->post('/tenants/{id}/impersonate',      [SuperAdminController::class, 'impersonate']);
 
-        // ─── WebApp-Verwaltung (Block 13) ──────────────────
+        // WebApps
         $r->get('/webapps',                        [SuperAdminController::class, 'webapps']);
         $r->get('/webapps/{id}/features',          [SuperAdminController::class, 'webappFeatures']);
         $r->patch('/webapps/{id}/features',        [SuperAdminController::class, 'toggleFeature']);
 
-        // ─── Verträge & Compliance (Block 13) ──────────────
+        // Vertraege
         $r->get('/contracts',                      [SuperAdminController::class, 'contracts']);
         $r->post('/contracts/remind',              [SuperAdminController::class, 'remindContracts']);
 
-        // ─── Credit-Übersicht (Block 13) ───────────────────
+        // Credits
         $r->get('/credits',                        [SuperAdminController::class, 'creditsOverview']);
         $r->post('/credits/adjust',                [SuperAdminController::class, 'adjustCredits']);
 
-        // ─── System-Einstellungen (Block 13) ───────────────
+        // System-Einstellungen
         $r->get('/settings',                       [SuperAdminController::class, 'settings']);
         $r->patch('/settings',                     [SuperAdminController::class, 'updateSettings']);
         $r->post('/maintenance',                   [SuperAdminController::class, 'toggleMaintenance']);
 
-        // ─── Audit-Log (Block 13) ──────────────────────────
+        // Audit-Log
         $r->get('/audit-log',                      [SuperAdminController::class, 'auditLog']);
 
-        // ─── Custom Domains (Block 10) ─────────────────────
+        // Domains
         $r->get('/domains',                        [CustomDomainController::class, 'superadminIndex']);
         $r->post('/domains/{id}/retry-ssl',        [CustomDomainController::class, 'retrySsl']);
 
-        // ─── Revenue Dashboard (Block 11) ──────────────────
+        // Revenue
         $r->get('/billing/revenue',                [BillingController::class, 'revenue']);
         $r->post('/billing/activate',              [BillingController::class, 'manualActivate']);
 
-        // ─── Affiliates (Block 12) ─────────────────────────
+        // Affiliates
         $r->get('/affiliates',                     [AffiliateController::class, 'superadminIndex']);
         $r->patch('/affiliates/{id}',              [AffiliateController::class, 'superadminUpdate']);
         $r->post('/affiliates/assets',             [AffiliateController::class, 'superadminCreateAsset']);
         $r->get('/affiliates/top',                 [AffiliateController::class, 'superadminTopAffiliates']);
 
-        // ─── DSGVO & Launch SuperAdmin (Block 16) ──────────
+        // DSGVO & Launch
         $r->get('/compliance/deletions',               [ComplianceController::class, 'superadminDeletions']);
         $r->patch('/compliance/deletions/{id}',        [ComplianceController::class, 'superadminProcessDeletion']);
         $r->post('/compliance/data-export/{uid}',      [ComplianceController::class, 'superadminDataExport']);
@@ -348,27 +346,18 @@ return function (Router $router) {
 
     // ─── Health Check ───────────────────────────────────────
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success([
-            'status'  => 'ok',
-            'version' => '1.0.0',
-            'time'    => date('c'),
-            'tenant'  => $GLOBALS['tenant_id'] ?? null,
-        ]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '1.3.0', 'time' => date('c')]);
     });
 
-    // ─── Platform Info (öffentlich) ─────────────────────────
+    // ─── Platform Info (oeffentlich) ────────────────────────
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
-        $settings = $db->query(
-            "SELECT `key`, `value` FROM platform_settings
-             WHERE `key` IN ('platform_version', 'maintenance_mode', 'signup_credits')"
-        );
+        $settings = $db->query("SELECT `key`, `value` FROM platform_settings WHERE `key` IN ('platform_version', 'maintenance_mode', 'signup_credits')");
         $info = [];
         foreach ($settings as $s) { $info[$s->key] = $s->value; }
         \Glulando\Core\Response::success([
-            'platform'       => 'glulando',
-            'version'        => $info['platform_version'] ?? '1.0.0',
-            'maintenance'    => ($info['maintenance_mode'] ?? 'false') === 'true',
+            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '1.3.0',
+            'maintenance' => ($info['maintenance_mode'] ?? 'false') === 'true',
             'signup_credits' => (int) ($info['signup_credits'] ?? 10),
         ]);
     });
