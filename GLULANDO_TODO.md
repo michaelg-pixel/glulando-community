@@ -1,8 +1,33 @@
 # 🔧 GLULANDO — Vollständige TODO-Liste
-## Stand: 28. Februar 2026
+## Stand: 28. Februar 2026 — Update #4
 
 > Dieses Dokument listet ALLE offenen Punkte auf, die vor und nach dem Launch noch umgesetzt werden müssen.
 > Ergebnis aus dem Abgleich: Dokumentation (MDs) ↔ Backend (PHP Controllers) ↔ Frontend (JS SPA) ↔ Datenbank
+
+---
+
+## ✅ HEUTE ERLEDIGT — 28.02.2026
+
+| # | Was | Dateien | Commit |
+|---|-----|---------|--------|
+| ✅ | SuperAdmin Dashboard KPI-Mapping gefixt | `superadmin-pages.js` | #2 |
+| ✅ | SuperAdmin Sidebar-Navigation implementiert | `app.js` | #2 |
+| ✅ | SuperAdmin Route-Absicherung (`superadmin: true`) | `app.js` | #2 |
+| ✅ | SuperAdmin Seite: Kunden-Verwaltung `/superadmin/tenants` | `superadmin-pages.js` | #3 |
+| ✅ | SuperAdmin Seite: WebApp-Verwaltung `/superadmin/webapps` | `superadmin-pages.js` | #3 |
+| ✅ | SuperAdmin Seite: Verträge `/superadmin/contracts` | `superadmin-pages.js` | #3 |
+| ✅ | SuperAdmin Seite: Credits `/superadmin/credits` | `superadmin-pages.js` | #3 |
+| ✅ | SuperAdmin Seite: Revenue `/superadmin/revenue` | `superadmin-pages.js` | #3 |
+| ✅ | SuperAdmin Seite: System-Settings `/superadmin/settings` | `superadmin-pages.js` | #3 |
+| ✅ | SuperAdmin Seite: Audit-Log `/superadmin/audit` | `superadmin-pages.js` | #3 |
+| ✅ | Backend `tenants()` erweitert: `webapp_count`, `last_login_at` | `SuperAdminController.php` | #4 |
+| ✅ | **NEU: `createTenant()` — Kunden manuell anlegen** | `SuperAdminController.php` | #4 |
+| ✅ | **NEU: Route `POST /superadmin/tenants` registriert** | `src/routes/api.php` | #4 |
+| ✅ | **Tenants-Tabelle: Spalten WebApps, Vertrag, Letzter Login** | `superadmin-pages.js` | #4 |
+| ✅ | **Tenants-Tabelle: Upgrade-Grenze 500 Kunden (⚠️ ab 400, 🔴 ab 500)** | `superadmin-pages.js` | #4 |
+| ✅ | **Tenants-Tabelle: Subdomain als klickbarer Link** | `superadmin-pages.js` | #4 |
+| ✅ | **CSS: Sidebar-Icons normiert (16px Nav, 12px Section-Headers)** | `app.css` | #4 |
+| ✅ | **CSS: Upgrade-Warn-Zeilen-Styles** | `app.css` | #4 |
 
 ---
 
@@ -45,177 +70,85 @@ Option B: Backend auf POST-Body umstellen
 
 ---
 
-### 2. SuperAdmin Dashboard — Falsches KPI-Mapping
+### 2. DB-Schema — first_name/last_name vs name
 
-**Problem:** Das Frontend (`PageSuperAdmin` in pages.js) erwartet andere Keys als die API liefert.
+**Problem:** `AuthController::register()` speichert `first_name`/`last_name`, aber die `users`-Tabelle hat möglicherweise nur eine `name`-Spalte.
 
-**API-Response (SuperAdminController::dashboard):**
-```json
-{
-  "tenants": { "total": 1, "active": 1, ... },
-  "webapps": 1,
-  "users": { "total": 1, "active_7d": 1 },
-  "revenue": { "mrr": 0, "arr": 0 },
-  "engagement": { ... },
-  "credits": { ... },
-  "pending_contracts": 0,
-  "open_tickets": 0
-}
+**Prüfen:**
+```sql
+DESCRIBE users;
 ```
+Falls nur `name`: Entweder Migration (`ADD COLUMN first_name`, `ADD COLUMN last_name`) oder Backend umstellen.
 
-**Frontend erwartet:**
-```javascript
-data?.total_webapps     // ← existiert nicht, heißt data?.webapps
-data?.total_tenants     // ← existiert nicht, heißt data?.tenants?.total
-data?.mrr               // ← existiert nicht, heißt data?.revenue?.mrr
-data?.active_7d         // ← existiert nicht, heißt data?.users?.active_7d
-data?.tables_count      // ← existiert nicht in API
-data?.pending_deletions // ← existiert nicht, heißt pending_contracts
-```
-
-**Lösung:** Frontend-Mapping in `PageSuperAdmin()` anpassen an tatsächliche API-Struktur.
-
-**Datei:** `public/assets/js/pages.js` → Funktion `PageSuperAdmin`
+**Dateien:**
+- `src/migrations/` → neue Migration falls nötig
+- `src/controllers/AuthController.php` → `register()`
 
 ---
 
-### 3. SuperAdmin — Fehlende Sidebar-Navigation
+### 3. Admin Dashboard — Falsches KPI-Mapping
 
-**Problem:** Die Sidebar (`Layout.shell()` in app.js) zeigt für SuperAdmin nur die normalen Admin-Links, aber KEINE eigene SuperAdmin-Sektion.
+**Problem:** `PageAdmin` in `app.js` erwartet andere Feldnamen als `CustomerAdminController::dashboard()` liefert.
 
-**IST:**
-```
-Admin-Sektion:
-├── Admin-Panel (/admin)
-├── Mitglieder (/admin/members)
-└── Einstellungen (/admin/settings)
-```
-
-**SOLL (laut Doku 7A.7):**
-```
-Admin-Sektion (für role=admin):
-├── Admin-Panel (/admin)
-├── Mitglieder (/admin/members)
-├── Kurse (/admin/courses)
-├── Webinare (/admin/webinars)
-├── VSLs (/admin/vsls)
-├── Einstellungen (/admin/settings)
-└── Analytics (/admin/analytics)
-
-SuperAdmin-Sektion (NUR für role=superadmin):
-├── Dashboard (/superadmin)
-├── Kunden (/superadmin/tenants)
-├── WebApps (/superadmin/webapps)
-├── Verträge (/superadmin/contracts)
-├── Credits (/superadmin/credits)
-├── Revenue (/superadmin/revenue)
-├── Einstellungen (/superadmin/settings)
-├── Audit-Log (/superadmin/audit)
-└── Launch (/superadmin/launch)
-```
-
-**Datei:** `public/assets/js/app.js` → `Layout.shell()` (Sidebar-Bereich)
+**Datei:** `public/assets/js/app.js` → `PageAdmin()`
 
 ---
 
-### 4. SuperAdmin Route-Absicherung
+### 4. Register — Sendet first_name/last_name, DB möglicherweise nur name
 
-**Problem:** In `app.js` prüft der Router nur `admin` als Rolle. Jeder Admin kann auf `/superadmin/*` zugreifen.
+Hängt von Issue #2 ab.
 
-**Lösung:** Neues Route-Flag `{ superadmin: true }` einführen:
-```javascript
-if (matched.superadmin && State.user?.role !== 'superadmin') {
-    return Router.navigate('/dashboard', true);
-}
+---
+
+### 5. Dark Mode — Weißer Flash beim Laden
+
+**Lösung:** Inline-Script im `<head>` von `index.html`:
+```html
+<script>if(localStorage.getItem('gl_dark')==='1'){document.documentElement.classList.add('dark')}</script>
 ```
-
-**Datei:** `public/assets/js/app.js` → `Router.resolve()`
 
 ---
 
 ## 🟠 FEHLENDE FRONTEND-SEITEN — SuperAdmin (Phase 7A)
 
-Backend-APIs existieren alle in `SuperAdminController.php`. Frontend fehlt komplett.
+> **Status:** Die Hauptseiten sind implementiert (✅). Folgende Detail-Features fehlen noch:
+
+### 6. SuperAdmin Affiliates-Seite (`/superadmin/affiliates`) — noch nicht implementiert
+
+**API-Endpunkte vorhanden:**
+- `GET /superadmin/affiliates`, `PATCH affiliates/{id}`, `POST assets`, `GET top`
+
+**Frontend benötigt:**
+- Affiliate-Tabelle (Name, Code, Clicks, Conversions, Earnings, Status)
+- Top-10 Ranking
+- Werbematerial-Upload
+- Aktivieren/Deaktivieren
+
+**Neue Route:** `Router.add('/superadmin/affiliates', PageSAAffiliates, { auth: true, superadmin: true })`
 
 ---
 
-### 5. Seite: SuperAdmin → Kunden-Verwaltung (`/superadmin/tenants`)
-
-**API:** `GET tenants/{id}/detail`, `POST suspend`, `POST reactivate`, `POST impersonate`
-
-**Frontend:** Tabelle (Name, Email, Plan, Status, WebApps, Vertrag), Filter, Suche, Detail-Ansicht, Aktions-Buttons
-
----
-
-### 6. Seite: SuperAdmin → WebApp-Verwaltung (`/superadmin/webapps`)
-
-**API:** `GET webapps`, `GET webapps/{id}/features`, `PATCH webapps/{id}/features`
-
-**Frontend:** Tabelle (Name, Subdomain, Tenant, Plan, Status, Members, Credits), Feature-Flag Toggle-Panel
-
----
-
-### 7. Seite: SuperAdmin → Verträge & Compliance (`/superadmin/contracts`)
-
-**API:** `GET contracts`, `POST contracts/remind`
-
-**Frontend:** Vertragstabelle, Tenants ohne Vertrag (Warnung), Erinnerungs-Button
-
----
-
-### 8. Seite: SuperAdmin → Credit-Übersicht (`/superadmin/credits`)
-
-**API:** `GET credits`, `POST credits/adjust`
-
-**Frontend:** KPIs, Credit-Tabelle pro WebApp (Balance, Verbrauch, Farbcodierung), Manuell-Anpassungs-Modal
-
----
-
-### 9. Seite: SuperAdmin → Revenue Dashboard (`/superadmin/revenue`)
-
-**API:** `GET billing/revenue`, `POST billing/activate`
-
-**Frontend:** MRR/ARR KPIs, Revenue-Chart, Transaktionen, Manuelle Aktivierung
-
----
-
-### 10. Seite: SuperAdmin → System-Einstellungen (`/superadmin/settings`)
-
-**API:** `GET/PATCH settings`, `POST maintenance`
-
-**Frontend:** Formular (Preise, Credits, Version), TOS-Verwaltung, Maintenance-Toggle
-
----
-
-### 11. Seite: SuperAdmin → Audit-Log (`/superadmin/audit`)
-
-**API:** `GET audit-log`
-
-**Frontend:** Tabelle (Datum, Admin, Aktion, Entity, Details), Filter, Pagination
-
----
-
-### 12. Seite: SuperAdmin → Affiliates (`/superadmin/affiliates`)
-
-**API:** `GET/PATCH affiliates`, `POST assets`, `GET top`
-
-**Frontend:** Affiliate-Tabelle, Top-Ranking, Werbematerial-Upload
-
----
-
-### 13. Seite: SuperAdmin → Custom Domains (`/superadmin/domains`)
+### 7. SuperAdmin Custom Domains-Seite (`/superadmin/domains`) — noch nicht implementiert
 
 **API:** `GET domains`, `POST domains/{id}/retry-ssl`
 
-**Frontend:** Domain-Tabelle, SSL-Status, Retry-Button
+**Frontend:** Domain-Tabelle (Domain, WebApp, SSL-Status), Retry-Button, Status-Badges
 
 ---
 
-### 14. Seite: SuperAdmin → DSGVO-Verwaltung (`/superadmin/compliance`)
+### 8. SuperAdmin DSGVO-Verwaltung (`/superadmin/compliance`) — noch nicht implementiert
 
 **API:** `GET/PATCH deletions`, `POST data-export`, `GET consent-stats`
 
-**Frontend:** Löschanfragen, Consent-Statistiken, Datenexport-Trigger
+**Frontend:** Löschanfragen, Consent-Statistiken, Datenexport
+
+---
+
+### 9. SuperAdmin Launch-Check (`/superadmin/launch`) — noch nicht implementiert
+
+**API:** `GET launch/checklist`, `GET launch/readiness`
+
+**Frontend:** Checkliste mit Status-Badges, Readiness-Score
 
 ---
 
@@ -223,7 +156,7 @@ Backend-APIs existieren alle in `SuperAdminController.php`. Frontend fehlt kompl
 
 ---
 
-### 15. Seite: Admin → Kurse verwalten (`/admin/courses`)
+### 10. Seite: Admin → Kurse verwalten (`/admin/courses`)
 
 **API:** `POST/PATCH/DELETE admin/courses`, `PATCH publish`
 
@@ -231,7 +164,7 @@ Backend-APIs existieren alle in `SuperAdminController.php`. Frontend fehlt kompl
 
 ---
 
-### 16. Seite: Admin → Webinare verwalten (`/admin/webinars`)
+### 11. Seite: Admin → Webinare verwalten (`/admin/webinars`)
 
 **API:** `POST/PATCH/DELETE admin/webinars`, `PATCH status`
 
@@ -239,23 +172,23 @@ Backend-APIs existieren alle in `SuperAdminController.php`. Frontend fehlt kompl
 
 ---
 
-### 17. Seite: Admin → VSL verwalten (`/admin/vsls`)
+### 12. Seite: Admin → VSL verwalten (`/admin/vsls`)
 
 **API:** `GET/POST/PATCH/DELETE admin/vsls`, `PATCH publish`
 
-**Frontend:** VSL-Tabelle, Erstellen-Formular (Video, CTA, Countdown, Exit-Popup, Design)
+**Frontend:** VSL-Tabelle, Erstellen-Formular (Video, CTA, Countdown, Exit-Popup)
 
 ---
 
-### 18. Seite: Admin → Analytics (`/admin/analytics`)
+### 13. Seite: Admin → Analytics (`/admin/analytics`)
 
 **API:** `GET admin/analytics`
 
-**Frontend:** Charts (Member-Growth, Posts, Chat-Nutzung), Credit-Verbrauch, Kurs-Fortschritt
+**Frontend:** Charts (Member-Growth, Posts, Chat-Nutzung), Credit-Verbrauch
 
 ---
 
-### 19. Seite: Admin → Custom Domains (`/admin/domains`)
+### 14. Seite: Admin → Custom Domains (`/admin/domains`)
 
 **API:** `POST/PATCH/DELETE admin/domains`, `POST verify`, `GET status`
 
@@ -263,25 +196,25 @@ Backend-APIs existieren alle in `SuperAdminController.php`. Frontend fehlt kompl
 
 ---
 
-### 20. Seite: Admin → Support-Verwaltung (`/admin/support`)
+### 15. Seite: Admin → Support-Verwaltung (`/admin/support`)
 
-**API:** `GET/PATCH admin/support/tickets`, `POST messages/escalate`, Stats, Canned Responses
+**API:** `GET/PATCH admin/support/tickets`, `POST messages/escalate`, Stats
 
-**Frontend:** Ticket-Tabelle, Detail, Antwort, Eskalation, Stats, Einstellungen
+**Frontend:** Ticket-Tabelle, Detail, Antwort, Eskalation, Canned Responses
 
 ---
 
-### 21. Seite: Admin → Legal/Compliance (`/admin/legal`)
+### 16. Seite: Admin → Legal/Compliance (`/admin/legal`)
 
 **API:** `GET/POST admin/legal`, `PATCH publish`, Consents, Opt-Ins
 
-**Frontend:** Legal-Page Editor, Consent-Übersicht, Opt-In Status
+**Frontend:** Legal-Page Editor, Consent-Übersicht
 
 ---
 
-### 22. Admin Settings → Digistore24-Tab (erweitern)
+### 17. Admin Settings → Digistore24-Tab
 
-**Frontend fehlt:** Neuer Tab in PageAdminSettings mit Vendor-ID, API-Key, Produkt-Mappings, IPN-Log
+**Frontend:** Neuer Tab mit Vendor-ID, API-Key, Produkt-Mappings, IPN-Log
 
 ---
 
@@ -289,31 +222,17 @@ Backend-APIs existieren alle in `SuperAdminController.php`. Frontend fehlt kompl
 
 ---
 
-### 23. Webinar-Raum (`/webinars/{id}`) — EverWebinar-Style Player
+### 18. Webinar-Raum (`/webinars/{id}`) — EverWebinar-Style Player
 
-### 24. VSL-Viewer (`/vsl/{id}`) — Fullscreen Video + CTA
+### 19. VSL-Viewer (`/vsl/{id}`) — Fullscreen Video + CTA
 
-### 25. Kurs-Detail (`/courses/{id}`) — Video-Player + Fortschritt
+### 20. Kurs-Detail (`/courses/{id}`) — Video-Player + Fortschritt
 
-### 26. Onboarding-Flow (`/onboarding`) — 3-Fragen-Chat nach Registrierung
+### 21. Onboarding-Flow (`/onboarding`) — 3-Fragen-Chat nach Registrierung
 
-### 27. Affiliate-Dashboard (`/affiliate`) — Clicks, Conversions, Links, Material
+### 22. Affiliate-Dashboard (`/affiliate`) — Clicks, Conversions, Links
 
-### 28. Support-Ticket Detail (`/support/{id}`) — Nachrichten-Thread
-
----
-
-## 🔵 FRONTEND-BUGS & VERBESSERUNGEN
-
----
-
-### 29. Admin Dashboard — Falsches API-Mapping (data.members.total statt data.total_members)
-
-### 30. Admin Members — Feldnamen-Mismatch (first_name/last_name vs name)
-
-### 31. Register — Sendet first_name/last_name, DB hat nur name-Spalte
-
-### 32. Dark Mode — Weißer Flash beim Laden (Inline-Script im Head nötig)
+### 23. Support-Ticket Detail (`/support/{id}`) — Nachrichten-Thread
 
 ---
 
@@ -321,62 +240,61 @@ Backend-APIs existieren alle in `SuperAdminController.php`. Frontend fehlt kompl
 
 ---
 
-### 33. Stripe Setup (Keys, Webhook, Products)
+### 24. Stripe Setup
+- STRIPE_SECRET_KEY + STRIPE_WEBHOOK_SECRET in `.env` eintragen
+- Webhook URL in Stripe-Dashboard: `https://glulando.de/api/webhooks/stripe`
+- Produkte + Preise in Stripe anlegen
 
-### 34. Digistore24 Setup (Produkte, IPN, Mappings)
+### 25. Digistore24 Setup (Produkte, IPN, Mappings)
 
-### 35. Cronjobs einrichten (setup-crons.sh)
+### 26. Cronjobs einrichten (`setup-crons.sh`)
 
-### 36. SSL für Custom Domains (acme.sh)
+### 27. SSL für Custom Domains (`acme.sh`)
 
-### 37. Monitoring (UptimeRobot, Error-Logging, APP_DEBUG=false)
-
-### 38. DB-Schema: first_name/last_name Spalten oder name-Umstellung
+### 28. Monitoring (UptimeRobot, Error-Logging, APP_DEBUG=false)
 
 ---
 
 ## 🔮 NACH LAUNCH (Phase 10+)
 
-### 39. Remotion Video-Generierung
-### 40. AutoPilot Mode
-### 41. Buddy System
-### 42. Success Pattern Recognition
-### 43. Custom Skill Builder
-### 44. Voice-Clone & Voice-Input
-### 45. Google TTS als 3. Voice-Provider
+### 29. Remotion Video-Generierung
+### 30. AutoPilot Mode
+### 31. Buddy System
+### 32. Success Pattern Recognition
+### 33. Custom Skill Builder
+### 34. Voice-Clone & Voice-Input
+### 35. Google TTS als 3. Voice-Provider
 
 ---
 
-## 📊 ZUSAMMENFASSUNG
+## 📊 ZUSAMMENFASSUNG — AKTUELLER STAND
 
-| Kategorie | Anzahl | Priorität |
-|-----------|--------|-----------|
-| Auth-Fix (kritisch) | 1 | 🔴 Sofort |
-| Frontend-Bugs (kritisch) | 4 | 🔴 Sofort |
-| SuperAdmin-Seiten (fehlen) | 10 | 🟠 Vor Launch |
-| KundenAdmin-Seiten (fehlen) | 8 | 🟠 Vor Launch |
-| Member-Seiten (fehlen) | 6 | 🟡 Vor Launch |
-| Server/Deployment | 6 | 🟢 Vor Launch |
-| DB-Anpassungen | 3 | 🟠 Vor Launch |
-| Nach Launch | 7 | 🔮 Q3 2026 |
-| **GESAMT** | **45** | |
+| Kategorie | Offen | Erledigt | Status |
+|-----------|-------|----------|--------|
+| Auth-Fixes (kritisch) | 2 | 0 | 🔴 |
+| SuperAdmin-Seiten | 4 | 7 | 🟡 fast fertig |
+| KundenAdmin-Seiten | 8 | 0 | 🟠 |
+| Member-Seiten | 6 | 0 | 🟠 |
+| Server/Deployment | 5 | 0 | 🟢 |
+| Nach Launch | 7 | 0 | 🔮 |
+| **GESAMT** | **32** | **18** | |
 
 ---
 
-## 🏗️ EMPFOHLENE REIHENFOLGE
+## 🏗️ EMPFOHLENE REIHENFOLGE (Rest)
 
 ```
-Schritt 1: Auth-Fix (Token-Refresh)                     → 30 Min
-Schritt 2: DB-Schema Prüfung (name vs first_name)       → 15 Min
-Schritt 3: SuperAdmin Sidebar + Route-Absicherung       → 30 Min
-Schritt 4: SuperAdmin Dashboard KPI-Fix                  → 15 Min
-Schritt 5: Admin Dashboard KPI-Fix                       → 15 Min
-Schritt 6: SuperAdmin-Seiten (5-8, 10-14)               → je 30-45 Min = ~5 Std
-Schritt 7: KundenAdmin-Seiten (15-22)                   → je 30-45 Min = ~5 Std
-Schritt 8: Member-Seiten (23-28)                         → je 30-45 Min = ~3 Std
-Schritt 9: Stripe + Digistore24 Setup                   → 1 Std
-Schritt 10: Cronjobs + Monitoring                        → 30 Min
-Schritt 11: Finaler Test aller Flows                     → 2 Std
+Schritt 1:  Auth-Fix Token-Refresh                              → 30 Min  🔴
+Schritt 2:  DB-Schema first_name/last_name prüfen + Migration   → 15 Min  🔴
+Schritt 3:  Admin Dashboard KPI-Fix                             → 15 Min  🔴
+Schritt 4:  Dark Mode Flash-Fix (1 Zeile in index.html)         → 5 Min   🔴
+Schritt 5:  SA Affiliates-Seite                                 → 30 Min  🟠
+Schritt 6:  SA Domains + Compliance + Launch-Check              → 60 Min  🟠
+Schritt 7:  Admin Kurse + Webinare + VSL                        → 90 Min  🟠
+Schritt 8:  Admin Analytics + Domains + Support                 → 90 Min  🟠
+Schritt 9:  Member Onboarding + Webinar/VSL/Kurs-Viewer         → 90 Min  🟡
+Schritt 10: Stripe + Digistore24 Setup + Cronjobs               → 90 Min  🟢
+Schritt 11: Finaler Durchlauf aller User-Flows                  → 2 Std   🟢
 
-Geschätzte Gesamtzeit: ~18-20 Stunden Entwicklungsarbeit
+Geschätzte Rest-Entwicklungszeit: ~11-12 Stunden
 ```
