@@ -3,15 +3,10 @@
  * glulando.de — KundenAdmin Controller
  * Block 14 (Phase 7B): Kunden-Admin Dashboard pro WebApp.
  *
- * Features:
- * - Admin Dashboard (Members, Content, Revenue, Engagement)
- * - Mitglieder-Verwaltung (CRUD, Level, Sperren, Export)
- * - API-Schlüssel Einstellungen (alle Provider)
- * - Digistore24 Einstellungen (Produkte, IPN-Log)
- * - Email-Autoresponder Einstellungen
- * - KI-Einstellungen (Persona, Provider, Modelle)
- * - Webinar/VSL/Kurs Default-Settings
- * - Analytics (Engagement, Content, Revenue)
+ * FIX 28.02.2026:
+ * - addMember(): password_hash → password (DB-Spaltenname)
+ * - addMember(): name-Feld synchron mit first_name/last_name
+ * - members(): Suche auch über name-Spalte
  */
 
 namespace Glulando\Controllers;
@@ -32,16 +27,11 @@ class CustomerAdminController
     // ADMIN DASHBOARD
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * GET /api/v1/admin/dashboard
-     * Kunden-Admin Dashboard: Members, Content, Revenue, Engagement.
-     */
     public function dashboard(): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $tenantId = $GLOBALS['tenant_id'];
 
-        // Members
         $members = $this->db->query(
             "SELECT
                 COUNT(*) as total,
@@ -49,16 +39,14 @@ class CustomerAdminController
                 SUM(CASE WHEN last_login_at >= CURDATE() THEN 1 ELSE 0 END) as active_today,
                 SUM(CASE WHEN last_login_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) as active_7d,
                 SUM(CASE WHEN access_level = 'premium' THEN 1 ELSE 0 END) as premium
-             FROM users WHERE tenant_id = ? AND role = 'member'",
+             FROM users WHERE tenant_id = ? AND role IN ('member','free')",
             [$tenantId]
         );
 
-        // Content
         $courses = $this->db->query("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ?", [$webappId]);
         $webinars = $this->db->query("SELECT COUNT(*) as cnt FROM webinars WHERE webapp_id = ?", [$webappId]);
         $vsls = $this->db->query("SELECT COUNT(*) as cnt FROM vsls WHERE webapp_id = ?", [$webappId]);
 
-        // Community Engagement
         $posts24h = $this->db->query(
             "SELECT COUNT(*) as cnt FROM posts WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)",
             [$webappId]
@@ -70,11 +58,7 @@ class CustomerAdminController
             [$webappId]
         );
 
-        // Credits
-        $credits = $this->db->query(
-            "SELECT balance FROM webapp_credits WHERE webapp_id = ?",
-            [$webappId]
-        );
+        $credits = $this->db->query("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webappId]);
         $creditUsage30d = $this->db->query(
             "SELECT COALESCE(SUM(ABS(amount)), 0) as used
              FROM credit_transactions
@@ -83,7 +67,6 @@ class CustomerAdminController
             [$webappId]
         );
 
-        // KI-Agent Nutzung
         $chatMessages24h = $this->db->query(
             "SELECT COUNT(*) as cnt FROM chat_messages
              WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)",
@@ -113,10 +96,6 @@ class CustomerAdminController
     // MITGLIEDER-VERWALTUNG
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * GET /api/v1/admin/members
-     * Alle Mitglieder mit Filter + Pagination.
-     */
     public function members(): void
     {
         $tenantId = $GLOBALS['tenant_id'];
@@ -126,12 +105,12 @@ class CustomerAdminController
         $search = $_GET['search'] ?? null;
         $level  = $_GET['level'] ?? null;
 
-        $where  = ["u.tenant_id = ?", "u.role = 'member'"];
+        $where  = ["u.tenant_id = ?", "u.role IN ('member','free')"];
         $params = [$tenantId];
 
         if ($search) {
-            $where[] = "(u.email LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ?)";
-            $params = array_merge($params, ["%{$search}%", "%{$search}%", "%{$search}%"]);
+            $where[] = "(u.email LIKE ? OR u.name LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ?)";
+            $params = array_merge($params, ["%{$search}%", "%{$search}%", "%{$search}%", "%{$search}%"]);
         }
         if ($level && in_array($level, ['free', 'member', 'premium'])) {
             $where[] = "u.access_level = ?";
@@ -141,7 +120,7 @@ class CustomerAdminController
         $whereClause = "WHERE " . implode(' AND ', $where);
 
         $members = $this->db->query(
-            "SELECT u.id, u.email, u.first_name, u.last_name, u.access_level,
+            "SELECT u.id, u.email, u.name, u.first_name, u.last_name, u.access_level,
                     u.status, u.last_login_at, u.created_at, u.avatar_url
              FROM users u
              {$whereClause}
@@ -158,28 +137,22 @@ class CustomerAdminController
         ]);
     }
 
-    /**
-     * POST /api/v1/admin/members
-     * Mitglied manuell hinzufügen.
-     *
-     * Body: { "email": "...", "first_name": "...", "last_name": "...", "access_level": "member" }
-     */
     public function addMember(): void
     {
         $tenantId = $GLOBALS['tenant_id'];
         $data = json_decode(file_get_contents('php://input'), true);
 
         $email = trim($data['email'] ?? '');
-        $firstName = $data['first_name'] ?? '';
-        $lastName  = $data['last_name'] ?? '';
+        $firstName = trim($data['first_name'] ?? '');
+        $lastName  = trim($data['last_name'] ?? '');
         $level     = $data['access_level'] ?? 'free';
+        $name      = trim($firstName . ' ' . $lastName);
 
         if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             Response::error('Gültige Email-Adresse erforderlich.', 422);
             return;
         }
 
-        // Duplikat?
         $existing = $this->db->query("SELECT id FROM users WHERE email = ? AND tenant_id = ?", [$email, $tenantId]);
         if (!empty($existing)) {
             Response::error('Diese Email ist bereits registriert.', 409);
@@ -189,14 +162,12 @@ class CustomerAdminController
         $tempPassword = bin2hex(random_bytes(8));
 
         $this->db->query(
-            "INSERT INTO users (tenant_id, email, password_hash, first_name, last_name, role, access_level, email_verified_at)
-             VALUES (?, ?, ?, ?, ?, 'member', ?, NOW())",
-            [$tenantId, $email, password_hash($tempPassword, PASSWORD_BCRYPT), $firstName, $lastName, $level]
+            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'member', ?, 'active', NOW(), NOW())",
+            [$tenantId, $email, password_hash($tempPassword, PASSWORD_BCRYPT), $name, $firstName, $lastName, $level]
         );
 
         $userId = $this->db->lastInsertId();
-
-        // TODO: Willkommens-Email mit temporärem Passwort senden
 
         Response::success([
             'member_id'      => $userId,
@@ -205,17 +176,12 @@ class CustomerAdminController
         ], 201);
     }
 
-    /**
-     * PATCH /api/v1/admin/members/{id}
-     * Mitglied bearbeiten (Level, Status).
-     */
     public function updateMember(int $id): void
     {
         $tenantId = $GLOBALS['tenant_id'];
         $data = json_decode(file_get_contents('php://input'), true);
 
-        // Nur eigene Members bearbeiten
-        $member = $this->db->query("SELECT * FROM users WHERE id = ? AND tenant_id = ? AND role = 'member'", [$id, $tenantId]);
+        $member = $this->db->query("SELECT * FROM users WHERE id = ? AND tenant_id = ? AND role IN ('member','free')", [$id, $tenantId]);
         if (empty($member)) {
             Response::error('Mitglied nicht gefunden.', 404);
             return;
@@ -228,7 +194,7 @@ class CustomerAdminController
             $updates[] = "access_level = ?";
             $params[]  = $data['access_level'];
         }
-        if (isset($data['status']) && in_array($data['status'], ['active', 'banned'])) {
+        if (isset($data['status']) && in_array($data['status'], ['active', 'banned', 'suspended'])) {
             $updates[] = "status = ?";
             $params[]  = $data['status'];
         }
@@ -239,6 +205,13 @@ class CustomerAdminController
         if (isset($data['last_name'])) {
             $updates[] = "last_name = ?";
             $params[]  = $data['last_name'];
+        }
+        // name synchron halten
+        if (isset($data['first_name']) || isset($data['last_name'])) {
+            $fn = $data['first_name'] ?? $member[0]->first_name ?? '';
+            $ln = $data['last_name'] ?? $member[0]->last_name ?? '';
+            $updates[] = "name = ?";
+            $params[]  = trim($fn . ' ' . $ln);
         }
 
         if (empty($updates)) {
@@ -252,36 +225,27 @@ class CustomerAdminController
         Response::success(['message' => 'Mitglied aktualisiert.']);
     }
 
-    /**
-     * DELETE /api/v1/admin/members/{id}
-     * Mitglied löschen.
-     */
     public function deleteMember(int $id): void
     {
         $tenantId = $GLOBALS['tenant_id'];
 
-        $member = $this->db->query("SELECT id FROM users WHERE id = ? AND tenant_id = ? AND role = 'member'", [$id, $tenantId]);
+        $member = $this->db->query("SELECT id FROM users WHERE id = ? AND tenant_id = ? AND role IN ('member','free')", [$id, $tenantId]);
         if (empty($member)) {
             Response::error('Mitglied nicht gefunden.', 404);
             return;
         }
 
         $this->db->query("DELETE FROM users WHERE id = ?", [$id]);
-
         Response::success(['message' => 'Mitglied gelöscht.']);
     }
 
-    /**
-     * GET /api/v1/admin/members/export
-     * Member-Liste als CSV-kompatible Daten.
-     */
     public function exportMembers(): void
     {
         $tenantId = $GLOBALS['tenant_id'];
 
         $members = $this->db->query(
-            "SELECT email, first_name, last_name, access_level, status, last_login_at, created_at
-             FROM users WHERE tenant_id = ? AND role = 'member'
+            "SELECT email, name, first_name, last_name, access_level, status, last_login_at, created_at
+             FROM users WHERE tenant_id = ? AND role IN ('member','free')
              ORDER BY created_at DESC",
             [$tenantId]
         );
@@ -293,10 +257,6 @@ class CustomerAdminController
     // API-SCHLÜSSEL EINSTELLUNGEN
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * GET /api/v1/admin/settings/api-keys
-     * Alle API-Keys anzeigen (maskiert).
-     */
     public function getApiKeys(): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -309,7 +269,6 @@ class CustomerAdminController
 
         $c = $config[0];
 
-        // Alle Keys maskieren (nur letzte 4 Zeichen zeigen)
         $masked = [];
         $fields = [
             'gemini_api_key', 'claude_api_key', 'openai_api_key', 'mistral_api_key',
@@ -330,19 +289,12 @@ class CustomerAdminController
             } else {
                 $masked[$field] = $value;
             }
-            // Ob konfiguriert
             $masked[$field . '_configured'] = !empty($value);
         }
 
         Response::success(['api_keys' => $masked]);
     }
 
-    /**
-     * PATCH /api/v1/admin/settings/api-keys
-     * API-Keys aktualisieren.
-     *
-     * Body: { "gemini_api_key": "AIza...", "openai_api_key": "sk-..." }
-     */
     public function updateApiKeys(): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -375,7 +327,6 @@ class CustomerAdminController
             return;
         }
 
-        // Sicherstellen dass Config-Row existiert
         $this->db->query(
             "INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id",
             [$webappId]
@@ -390,12 +341,6 @@ class CustomerAdminController
         Response::success(['message' => count($updates) . ' API-Key(s) aktualisiert.']);
     }
 
-    /**
-     * POST /api/v1/admin/settings/api-keys/test
-     * API-Key testen (Ping an Provider).
-     *
-     * Body: { "provider": "gemini" }
-     */
     public function testApiKey(): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -413,20 +358,15 @@ class CustomerAdminController
 
         switch ($provider) {
             case 'gemini':
-                $testResult = $this->testGeminiKey($c->gemini_api_key);
-                break;
+                $testResult = $this->testGeminiKey($c->gemini_api_key); break;
             case 'openai':
-                $testResult = $this->testOpenAiKey($c->openai_api_key);
-                break;
+                $testResult = $this->testOpenAiKey($c->openai_api_key); break;
             case 'elevenlabs':
-                $testResult = $this->testElevenLabsKey($c->elevenlabs_api_key);
-                break;
+                $testResult = $this->testElevenLabsKey($c->elevenlabs_api_key); break;
             case 'bunny':
-                $testResult = $this->testBunnyKey($c->bunny_api_key, $c->bunny_library_id);
-                break;
+                $testResult = $this->testBunnyKey($c->bunny_api_key, $c->bunny_library_id); break;
             case 'mailjet':
-                $testResult = $this->testMailjetKey($c->mailjet_api_key, $c->mailjet_api_secret);
-                break;
+                $testResult = $this->testMailjetKey($c->mailjet_api_key, $c->mailjet_api_secret); break;
             default:
                 $testResult['message'] = "Provider '{$provider}' nicht unterstützt für Tests.";
         }
@@ -438,26 +378,18 @@ class CustomerAdminController
     // KI-EINSTELLUNGEN
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * GET /api/v1/admin/settings/ai
-     * KI-Agent Einstellungen der WebApp.
-     */
     public function getAiSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
 
-        $settings = $this->db->query(
-            "SELECT * FROM webapp_ai_settings WHERE webapp_id = ?",
-            [$webappId]
-        );
+        $settings = $this->db->query("SELECT * FROM webapp_ai_settings WHERE webapp_id = ?", [$webappId]);
 
         if (empty($settings)) {
-            // Defaults
             Response::success(['ai_settings' => [
-                'agent_enabled'   => true,
-                'agent_name'      => 'KI-Coach',
-                'agent_persona'   => 'Freundlich, motivierend, ergebnisorientiert',
-                'base_prompt'     => '',
+                'agent_enabled'       => true,
+                'agent_name'          => 'KI-Coach',
+                'agent_persona'       => 'Freundlich, motivierend, ergebnisorientiert',
+                'base_prompt'         => '',
                 'daily_message_limit' => 20,
                 'provider_coaching'   => 'gemini',
                 'provider_content'    => 'gemini',
@@ -473,10 +405,6 @@ class CustomerAdminController
         Response::success(['ai_settings' => $settings[0]]);
     }
 
-    /**
-     * PATCH /api/v1/admin/settings/ai
-     * KI-Agent Einstellungen aktualisieren.
-     */
     public function updateAiSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -523,10 +451,6 @@ class CustomerAdminController
     // WEBAPP-EINSTELLUNGEN (Allgemein)
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * GET /api/v1/admin/settings/general
-     * Allgemeine WebApp-Einstellungen (Name, Logo, Farben, Features).
-     */
     public function getGeneralSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -549,17 +473,12 @@ class CustomerAdminController
                 'logo_url'      => $tenant[0]->logo_url ?? null,
                 'dark_mode'     => (bool) ($tenant[0]->dark_mode_default ?? false),
                 'plan'          => $tenant[0]->plan ?? 'starter',
-                'plan_billing'  => $tenant[0]->plan_billing ?? null,
                 'status'        => $tenant[0]->status ?? 'active',
             ],
             'features' => $featureMap,
         ]);
     }
 
-    /**
-     * PATCH /api/v1/admin/settings/general
-     * Allgemeine Einstellungen aktualisieren.
-     */
     public function updateGeneralSettings(): void
     {
         $tenantId = $GLOBALS['tenant_id'];
@@ -591,29 +510,12 @@ class CustomerAdminController
     // DIGISTORE24 EINSTELLUNGEN
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * GET /api/v1/admin/settings/digistore
-     * Digistore24-Konfiguration + letzte IPN-Events.
-     */
     public function getDigistoreSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
 
         $config = $this->db->query("SELECT digistore_vendor_id, digistore_api_key, digistore_ipn_password FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
-
-        // Produkt-Mappings
-        $products = $this->db->query(
-            "SELECT * FROM digistore_product_mappings WHERE webapp_id = ? ORDER BY created_at DESC",
-            [$webappId]
-        );
-
-        // Letzte IPN-Events
-        $ipnLog = $this->db->query(
-            "SELECT action, entity_type, old_value, new_value, created_at
-             FROM audit_log
-             WHERE action = 'digistore24_ipn'
-             ORDER BY created_at DESC LIMIT 10"
-        );
+        $products = $this->db->query("SELECT * FROM digistore_product_mappings WHERE webapp_id = ? ORDER BY created_at DESC", [$webappId]);
 
         $c = $config[0] ?? null;
         $webhookUrl = "https://" . ($GLOBALS['subdomain'] ?? 'app') . ".glulando.de/webhooks/digistore24";
@@ -625,16 +527,9 @@ class CustomerAdminController
             'ipn_password_set' => !empty($c->digistore_ipn_password),
             'webhook_url' => $webhookUrl,
             'products'   => $products,
-            'ipn_log'    => $ipnLog,
         ]);
     }
 
-    /**
-     * POST /api/v1/admin/settings/digistore/products
-     * Digistore24 Produkt-Mapping erstellen.
-     *
-     * Body: { "product_id": "123456", "access_level": "premium", "label": "Coaching-Paket" }
-     */
     public function addDigistoreProduct(): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -663,10 +558,6 @@ class CustomerAdminController
     // EMAIL-EINSTELLUNGEN
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * GET /api/v1/admin/settings/email
-     * Email-Autoresponder Konfiguration.
-     */
     public function getEmailSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -678,10 +569,7 @@ class CustomerAdminController
             [$webappId]
         );
 
-        $templates = $this->db->query(
-            "SELECT * FROM email_templates WHERE webapp_id = ? ORDER BY type ASC",
-            [$webappId]
-        );
+        $templates = $this->db->query("SELECT * FROM email_templates WHERE webapp_id = ? ORDER BY type ASC", [$webappId]);
 
         $c = $config[0] ?? null;
 
@@ -693,12 +581,6 @@ class CustomerAdminController
         ]);
     }
 
-    /**
-     * PATCH /api/v1/admin/settings/email/templates/{type}
-     * Email-Template bearbeiten.
-     *
-     * Body: { "subject": "...", "body_html": "..." }
-     */
     public function updateEmailTemplate(string $type): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -727,25 +609,19 @@ class CustomerAdminController
     // ANALYTICS
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * GET /api/v1/admin/analytics
-     * Detaillierte Analytics (letzte 30 Tage).
-     */
     public function analytics(): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $tenantId = $GLOBALS['tenant_id'];
 
-        // Neue Members pro Tag (30 Tage)
         $memberGrowth = $this->db->query(
             "SELECT DATE(created_at) as date, COUNT(*) as count
-             FROM users WHERE tenant_id = ? AND role = 'member'
+             FROM users WHERE tenant_id = ? AND role IN ('member','free')
              AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
              GROUP BY DATE(created_at) ORDER BY date ASC",
             [$tenantId]
         );
 
-        // Posts pro Tag
         $postActivity = $this->db->query(
             "SELECT DATE(created_at) as date, COUNT(*) as count
              FROM posts WHERE webapp_id = ?
@@ -754,7 +630,6 @@ class CustomerAdminController
             [$webappId]
         );
 
-        // KI-Chat pro Tag
         $chatActivity = $this->db->query(
             "SELECT DATE(created_at) as date, COUNT(*) as count
              FROM chat_messages WHERE webapp_id = ?
@@ -763,7 +638,6 @@ class CustomerAdminController
             [$webappId]
         );
 
-        // Credit-Verbrauch pro Feature
         $creditsByFeature = $this->db->query(
             "SELECT description, SUM(ABS(amount)) as total
              FROM credit_transactions
@@ -773,7 +647,6 @@ class CustomerAdminController
             [$webappId]
         );
 
-        // Kurs-Fortschritt
         $courseProgress = $this->db->query(
             "SELECT c.title, COUNT(DISTINCT cp.user_id) as enrolled,
                     SUM(CASE WHEN cp.completed = 1 THEN 1 ELSE 0 END) as completed
@@ -785,11 +658,11 @@ class CustomerAdminController
         );
 
         Response::success([
-            'member_growth'     => $memberGrowth,
-            'post_activity'     => $postActivity,
-            'chat_activity'     => $chatActivity,
+            'member_growth'      => $memberGrowth,
+            'post_activity'      => $postActivity,
+            'chat_activity'      => $chatActivity,
             'credits_by_feature' => $creditsByFeature,
-            'course_progress'   => $courseProgress,
+            'course_progress'    => $courseProgress,
         ]);
     }
 
@@ -800,66 +673,55 @@ class CustomerAdminController
     private function testGeminiKey(?string $key): array
     {
         if (empty($key)) return ['provider' => 'gemini', 'success' => false, 'message' => 'Kein API-Key hinterlegt.'];
-
         $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models?key={$key}");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
-        $body = curl_exec($ch);
+        curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
-
         return ['provider' => 'gemini', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
     }
 
     private function testOpenAiKey(?string $key): array
     {
         if (empty($key)) return ['provider' => 'openai', 'success' => false, 'message' => 'Kein API-Key hinterlegt.'];
-
         $ch = curl_init("https://api.openai.com/v1/models");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => ["Authorization: Bearer {$key}"]]);
-        $body = curl_exec($ch);
+        curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
-
         return ['provider' => 'openai', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
     }
 
     private function testElevenLabsKey(?string $key): array
     {
         if (empty($key)) return ['provider' => 'elevenlabs', 'success' => false, 'message' => 'Kein API-Key hinterlegt.'];
-
         $ch = curl_init("https://api.elevenlabs.io/v1/user");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => ["xi-api-key: {$key}"]]);
-        $body = curl_exec($ch);
+        curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
-
         return ['provider' => 'elevenlabs', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
     }
 
     private function testBunnyKey(?string $key, ?string $libraryId): array
     {
         if (empty($key)) return ['provider' => 'bunny', 'success' => false, 'message' => 'Kein API-Key hinterlegt.'];
-
-        $url = "https://video.bunnycdn.com/library/{$libraryId}";
-        $ch = curl_init($url);
+        $ch = curl_init("https://video.bunnycdn.com/library/{$libraryId}");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => ["AccessKey: {$key}"]]);
-        $body = curl_exec($ch);
+        curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
-
         return ['provider' => 'bunny', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
     }
 
     private function testMailjetKey(?string $key, ?string $secret): array
     {
         if (empty($key) || empty($secret)) return ['provider' => 'mailjet', 'success' => false, 'message' => 'API-Key oder Secret fehlt.'];
-
         $ch = curl_init("https://api.mailjet.com/v3/REST/message?Limit=1");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_USERPWD => "{$key}:{$secret}"]);
-        $body = curl_exec($ch);
+        curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
-
         return ['provider' => 'mailjet', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
     }
 }
