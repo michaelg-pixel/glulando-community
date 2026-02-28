@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1-13 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Domains, Billing, Affiliates, SuperAdmin)
+ * REST API v1 — Block 1-14 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Domains, Billing, Affiliates, SuperAdmin, KundenAdmin)
  */
 
 use Glulando\Core\Router;
@@ -24,6 +24,7 @@ use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\BillingController;
 use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\SuperAdminController;
+use Glulando\Controllers\CustomerAdminController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -132,13 +133,37 @@ return function (Router $router) {
 
     }, [new AuthMiddleware()]);
 
-    // ─── Admin Routes ───────────────────────────────────────
+    // ─── Admin Routes (Kunden-Admin) ────────────────────────
     $router->group('/api/v1/admin', function ($r) {
-        // Tenants (Legacy)
+        // Legacy
         $r->get('/tenants',                    [AdminController::class, 'tenants']);
         $r->get('/tenants/{id}',               [AdminController::class, 'tenant']);
         $r->patch('/tenants/{id}',             [AdminController::class, 'updateTenant']);
         $r->get('/stats',                      [AdminController::class, 'platformStats']);
+
+        // ─── KundenAdmin Dashboard (Block 14) ──────────────
+        $r->get('/dashboard',                      [CustomerAdminController::class, 'dashboard']);
+        $r->get('/analytics',                      [CustomerAdminController::class, 'analytics']);
+
+        // ─── Mitglieder (Block 14) ─────────────────────────
+        $r->get('/members',                        [CustomerAdminController::class, 'members']);
+        $r->post('/members',                       [CustomerAdminController::class, 'addMember']);
+        $r->patch('/members/{id}',                 [CustomerAdminController::class, 'updateMember']);
+        $r->delete('/members/{id}',                [CustomerAdminController::class, 'deleteMember']);
+        $r->get('/members/export',                 [CustomerAdminController::class, 'exportMembers']);
+
+        // ─── Einstellungen (Block 14) ──────────────────────
+        $r->get('/settings/general',               [CustomerAdminController::class, 'getGeneralSettings']);
+        $r->patch('/settings/general',             [CustomerAdminController::class, 'updateGeneralSettings']);
+        $r->get('/settings/api-keys',              [CustomerAdminController::class, 'getApiKeys']);
+        $r->patch('/settings/api-keys',            [CustomerAdminController::class, 'updateApiKeys']);
+        $r->post('/settings/api-keys/test',        [CustomerAdminController::class, 'testApiKey']);
+        $r->get('/settings/ai',                    [CustomerAdminController::class, 'getAiSettings']);
+        $r->patch('/settings/ai',                  [CustomerAdminController::class, 'updateAiSettings']);
+        $r->get('/settings/digistore',             [CustomerAdminController::class, 'getDigistoreSettings']);
+        $r->post('/settings/digistore/products',   [CustomerAdminController::class, 'addDigistoreProduct']);
+        $r->get('/settings/email',                 [CustomerAdminController::class, 'getEmailSettings']);
+        $r->patch('/settings/email/templates/{type}', [CustomerAdminController::class, 'updateEmailTemplate']);
 
         // Mail Trigger (Block 6)
         $r->post('/mail/welcome',              [NotificationController::class, 'sendWelcome']);
