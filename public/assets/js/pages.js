@@ -1,15 +1,16 @@
 /**
- * glulando SPA — Extended Pages
- * Booking, Webinare, Admin Settings, SuperAdmin, Profile
+ * glulando SPA — Extended Pages v1.5
+ * Booking, Webinare, Admin Settings (+Digistore24), SuperAdmin, Profile
  * Wird nach app.js geladen
  * 
- * FIX 28.02.2026:
- * - SuperAdmin Dashboard: KPI-Mapping an SuperAdminController::dashboard() angepasst
- * - Route-Registrierung: superadmin-Flag statt admin-Flag
+ * UPDATE 28.02.2026 #4:
+ * - Digistore24-Tab in Admin Settings (#22)
+ * - Member-Booking-Page hinzugefügt
+ * - SuperAdmin Dashboard KPI-Mapping fix
  */
 
 // ═══════════════════════════════════════════════════
-// BOOKING PAGE (öffentlich)
+// BOOKING PAGE (öffentlich, für Besucher)
 // ═══════════════════════════════════════════════════
 async function PageBooking({ slug }, el) {
     Layout.setTitle('Termin buchen');
@@ -125,7 +126,60 @@ async function PageBooking({ slug }, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// WEBINARE
+// MEMBER BOOKING (eingeloggt — eigene Termine sehen)
+// ═══════════════════════════════════════════════════
+async function PageMemberBooking(_, el) {
+    Layout.setTitle('Meine Termine');
+    el.innerHTML = `
+    <div class="flex justify-between items-center mb-4">
+        <h1 class="page-title" style="margin:0">Meine Termine</h1>
+    </div>
+    <div id="my-bookings"><div class="skeleton" style="height:200px"></div></div>`;
+
+    const data = await API.get('/booking/my-appointments');
+    const list = document.getElementById('my-bookings');
+
+    if (!data?.appointments?.length) {
+        list.innerHTML = `
+        <div class="empty-state">
+            <div class="icon">📅</div>
+            <h3>Noch keine Termine</h3>
+            <p class="text-muted">Wenn dein Coach Buchungsseiten anbietet, findest du deine Termine hier.</p>
+        </div>`;
+        return;
+    }
+
+    list.innerHTML = data.appointments.map(a => `
+        <div class="card mb-3">
+            <div class="card-body flex justify-between items-center">
+                <div>
+                    <div class="font-semibold">${H.esc(a.slot_title || 'Termin')}</div>
+                    <div class="text-sm text-muted">
+                        ${a.booked_date ? new Date(a.booked_date).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) : ''}
+                        ${a.booked_time_start ? `um ${a.booked_time_start}` : ''}
+                    </div>
+                    ${a.notes ? `<div class="text-sm text-muted mt-1">${H.truncate(a.notes, 80)}</div>` : ''}
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="badge ${a.status === 'confirmed' ? 'badge-success' : a.status === 'completed' ? 'badge-info' : a.status === 'cancelled' ? 'badge-danger' : 'badge-warning'}">${a.status}</span>
+                    ${a.status === 'confirmed' ? `<button class="btn btn-danger btn-sm cancel-appt" data-id="${a.id}">Absagen</button>` : ''}
+                </div>
+            </div>
+        </div>
+    `).join('');
+
+    list.querySelectorAll('.cancel-appt').forEach(b => {
+        b.addEventListener('click', async () => {
+            if (!confirm('Termin wirklich absagen?')) return;
+            await API.patch(`/booking/appointments/${b.dataset.id}/cancel`);
+            Toast.success('Termin abgesagt');
+            Router.navigate('/booking');
+        });
+    });
+}
+
+// ═══════════════════════════════════════════════════
+// WEBINARE (Member-Liste)
 // ═══════════════════════════════════════════════════
 async function PageWebinars(_, el) {
     Layout.setTitle('Webinare');
@@ -151,7 +205,7 @@ async function PageWebinars(_, el) {
                     ${w.scheduled_at ? `<span class="text-sm text-muted">${new Date(w.scheduled_at).toLocaleDateString('de-DE')}</span>` : ''}
                 </div>
                 <button class="btn btn-primary btn-block mt-4 register-webinar" data-id="${w.id}">
-                    ${w.status === 'live' ? 'Jetzt teilnehmen' : 'Registrieren'}
+                    ${w.status === 'live' ? 'Jetzt teilnehmen' : w.status === 'replay' ? 'Replay ansehen' : 'Registrieren'}
                 </button>
             </div>
         </div>
@@ -159,6 +213,11 @@ async function PageWebinars(_, el) {
 
     list.querySelectorAll('.register-webinar').forEach(b => {
         b.addEventListener('click', async () => {
+            const w = data.webinars.find(x => x.id == b.dataset.id);
+            if (w?.status === 'live' || w?.status === 'replay') {
+                Router.navigate(`/webinars/${b.dataset.id}`);
+                return;
+            }
             b.disabled = true;
             const res = await API.post(`/webinars/${b.dataset.id}/register`);
             if (res) Toast.success('Erfolgreich registriert!');
@@ -168,11 +227,12 @@ async function PageWebinars(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// ADMIN SETTINGS
+// ADMIN SETTINGS (+Digistore24 Tab #22)
 // ═══════════════════════════════════════════════════
 async function PageAdminSettings(_, el) {
     Layout.setTitle('Einstellungen');
-    const defaultTab = location.hash === '#ai' ? 'ai' : 'general';
+    const hash = location.hash.replace('#', '');
+    const defaultTab = ['general','api','ai','email','booking','digistore'].includes(hash) ? hash : 'general';
 
     el.innerHTML = `
     <div class="flex items-center justify-between mb-4">
@@ -189,12 +249,13 @@ async function PageAdminSettings(_, el) {
     ]);
 
     document.getElementById('settings-area').innerHTML = `
-    <div class="tabs" id="settings-tabs">
+    <div class="tabs" id="settings-tabs" style="flex-wrap:wrap;">
         <button class="tab ${defaultTab === 'general' ? 'active' : ''}" data-tab="general">🏠 Allgemein</button>
         <button class="tab ${defaultTab === 'api' ? 'active' : ''}" data-tab="api">🔑 API-Keys</button>
         <button class="tab ${defaultTab === 'ai' ? 'active' : ''}" data-tab="ai">🤖 KI-Agent</button>
         <button class="tab ${defaultTab === 'email' ? 'active' : ''}" data-tab="email">✉️ E-Mail</button>
-        <button class="tab" data-tab="booking">📅 Booking</button>
+        <button class="tab ${defaultTab === 'booking' ? 'active' : ''}" data-tab="booking">📅 Booking</button>
+        <button class="tab ${defaultTab === 'digistore' ? 'active' : ''}" data-tab="digistore">🛒 Digistore24</button>
     </div>
     <div id="tab-content"></div>`;
 
@@ -207,14 +268,20 @@ async function PageAdminSettings(_, el) {
                 <div class="card"><div class="card-body">
                     <div class="form-group"><label class="form-label">WebApp Name</label>
                         <input class="form-input" id="s-name" value="${H.esc(g.name || '')}"></div>
+                    <div class="form-group"><label class="form-label">Beschreibung</label>
+                        <textarea class="form-textarea" id="s-desc" rows="3">${H.esc(g.description || '')}</textarea></div>
                     <div class="form-group"><label class="form-label">Primärfarbe</label>
                         <input class="form-input" type="color" id="s-color" value="${g.primary_color || '#1E40AF'}" style="height:44px;"></div>
+                    <div class="form-group"><label class="form-label">Willkommensnachricht</label>
+                        <textarea class="form-textarea" id="s-welcome" rows="2">${H.esc(g.welcome_message || '')}</textarea></div>
                     <button class="btn btn-primary" id="save-general">Speichern</button>
                 </div></div>`;
                 document.getElementById('save-general')?.addEventListener('click', async () => {
                     await API.patch('/admin/settings/general', {
                         name: document.getElementById('s-name').value,
+                        description: document.getElementById('s-desc').value,
                         primary_color: document.getElementById('s-color').value,
+                        welcome_message: document.getElementById('s-welcome').value,
                     });
                     Toast.success('Gespeichert!');
                 });
@@ -240,14 +307,11 @@ async function PageAdminSettings(_, el) {
                 </div></div>`;
                 document.getElementById('save-api')?.addEventListener('click', async () => {
                     const payload = {};
-                    const g = document.getElementById('s-gemini').value;
-                    const o = document.getElementById('s-openai').value;
-                    const c = document.getElementById('s-claude').value;
-                    const e = document.getElementById('s-eleven').value;
-                    if (g && !g.startsWith('•')) payload.gemini_api_key = g;
-                    if (o && !o.startsWith('•')) payload.openai_api_key = o;
-                    if (c && !c.startsWith('•')) payload.claude_api_key = c;
-                    if (e && !e.startsWith('•')) payload.elevenlabs_api_key = e;
+                    const fields = { 's-gemini': 'gemini_api_key', 's-openai': 'openai_api_key', 's-claude': 'claude_api_key', 's-eleven': 'elevenlabs_api_key' };
+                    Object.entries(fields).forEach(([id, key]) => {
+                        const v = document.getElementById(id).value;
+                        if (v && !v.startsWith('•')) payload[key] = v;
+                    });
                     await API.patch('/admin/settings/api-keys', payload);
                     Toast.success('API-Keys gespeichert!');
                 });
@@ -333,17 +397,40 @@ async function PageAdminSettings(_, el) {
                 break;
 
             case 'email':
+                const em = email?.email_settings || email || {};
                 tc.innerHTML = `
                 <div class="card"><div class="card-body">
                     <p class="text-sm text-muted mb-4">E-Mail-Einstellungen für automatische Benachrichtigungen (via Mailjet).</p>
                     <div class="form-group"><label class="form-label">Absender-Name</label>
-                        <input class="form-input" id="s-sender" value="${H.esc(email?.sender_name || '')}"></div>
+                        <input class="form-input" id="s-sender" value="${H.esc(em.sender_name || '')}"></div>
                     <div class="form-group"><label class="form-label">Absender-E-Mail</label>
-                        <input class="form-input" id="s-sender-email" value="${H.esc(email?.sender_email || '')}"></div>
-                    <button class="btn btn-primary" id="save-email">Speichern</button>
+                        <input class="form-input" id="s-sender-email" value="${H.esc(em.sender_email || '')}"></div>
+                    <div class="form-group"><label class="form-label">Mailjet API Key</label>
+                        <input class="form-input" id="s-mj-key" type="password" value="${em.mailjet_configured ? '••••••••' : ''}" placeholder="Mailjet API Key"></div>
+                    <div class="form-group"><label class="form-label">Mailjet Secret</label>
+                        <input class="form-input" id="s-mj-secret" type="password" value="${em.mailjet_configured ? '••••••••' : ''}" placeholder="Mailjet Secret Key"></div>
+                    <div class="flex gap-2">
+                        <button class="btn btn-primary" id="save-email">Speichern</button>
+                        <button class="btn btn-secondary" id="test-email">Test-Mail senden</button>
+                    </div>
                 </div></div>`;
                 document.getElementById('save-email')?.addEventListener('click', async () => {
+                    const payload = {
+                        sender_name: document.getElementById('s-sender').value,
+                        sender_email: document.getElementById('s-sender-email').value,
+                    };
+                    const mk = document.getElementById('s-mj-key').value;
+                    const ms = document.getElementById('s-mj-secret').value;
+                    if (mk && !mk.startsWith('•')) payload.mailjet_api_key = mk;
+                    if (ms && !ms.startsWith('•')) payload.mailjet_secret_key = ms;
+                    await API.patch('/admin/settings/email', payload);
                     Toast.success('E-Mail-Einstellungen gespeichert!');
+                });
+                document.getElementById('test-email')?.addEventListener('click', async () => {
+                    Toast.info('Sende Test-Mail...');
+                    const res = await API.post('/admin/settings/email/test');
+                    if (res?.success) Toast.success('Test-Mail gesendet!');
+                    else Toast.error('Test fehlgeschlagen');
                 });
                 break;
 
@@ -351,9 +438,16 @@ async function PageAdminSettings(_, el) {
                 tc.innerHTML = '<div id="booking-slots"><div class="skeleton" style="height:200px"></div></div>';
                 loadBookingSlots();
                 break;
+
+            // ─── DIGISTORE24 TAB (#22) ───────────────
+            case 'digistore':
+                tc.innerHTML = '<div id="digi-area"><div class="skeleton" style="height:200px"></div></div>';
+                loadDigistore();
+                break;
         }
     }
 
+    // ─── Booking Slots (Tab-Content) ───
     async function loadBookingSlots() {
         const data = await API.get('/admin/booking/slots');
         const area = document.getElementById('booking-slots');
@@ -369,7 +463,7 @@ async function PageAdminSettings(_, el) {
                     <div>
                         <div class="font-semibold">${H.esc(s.title)}</div>
                         <div class="text-sm text-muted">${s.duration_minutes} Min. | ${s.is_free ? 'Kostenlos' : H.formatEur(s.price_eur)} | Slug: ${H.esc(s.booking_page_slug)}</div>
-                        <div class="text-sm text-muted">${s.available_days} | ${s.available_hours_start}–${s.available_hours_end}</div>
+                        <div class="text-sm text-muted">${s.available_days || 'Mo-Fr'} | ${s.available_hours_start || '09:00'}–${s.available_hours_end || '17:00'}</div>
                     </div>
                     <div class="flex gap-2">
                         <span class="badge ${s.active ? 'badge-success' : 'badge-neutral'}">${s.active ? 'Aktiv' : 'Inaktiv'}</span>
@@ -396,6 +490,144 @@ async function PageAdminSettings(_, el) {
         });
     }
 
+    // ─── Digistore24 Integration (#22) ───
+    async function loadDigistore() {
+        const data = await API.get('/admin/settings/digistore');
+        const area = document.getElementById('digi-area');
+
+        const ds = data?.digistore || data || {};
+        const connected = ds.connected || false;
+        const products = ds.products || [];
+
+        area.innerHTML = `
+        <div class="card mb-4">
+            <div class="card-header" style="background:linear-gradient(135deg,#FF6B00,#FF9500);color:#fff;border-radius:12px 12px 0 0;">
+                <h3 style="color:#fff;">🛒 Digistore24 Integration</h3>
+                <p style="opacity:.8;font-size:13px;margin-top:4px;">Verbinde dein Digistore24-Konto für automatisches Payment-Tracking und Affiliate-Verwaltung</p>
+            </div>
+            <div class="card-body">
+                <div class="flex items-center gap-3 mb-4">
+                    <span class="badge ${connected ? 'badge-success' : 'badge-danger'}" style="font-size:13px;">
+                        ${connected ? '✅ Verbunden' : '❌ Nicht verbunden'}
+                    </span>
+                    ${ds.vendor_id ? `<span class="text-sm text-muted">Vendor-ID: ${H.esc(ds.vendor_id)}</span>` : ''}
+                </div>
+
+                <div class="form-group"><label class="form-label">Digistore24 API Key</label>
+                    <input class="form-input" id="ds-apikey" type="password" value="${ds.api_key_configured ? '••••••••' : ''}" placeholder="Dein Digistore24 API-Key">
+                    <div class="text-sm text-muted mt-1">Findest du in deinem Digistore24-Dashboard unter Konto → API</div></div>
+
+                <div class="form-group"><label class="form-label">IPN-Benachrichtigungs-URL (Webhook)</label>
+                    <div class="flex gap-2">
+                        <input class="form-input" id="ds-ipn" readonly value="${ds.ipn_url || (location.origin + '/api/v1/webhooks/digistore24')}" style="background:var(--bg-secondary);">
+                        <button class="btn btn-secondary btn-sm" id="copy-ipn" title="Kopieren">📋</button>
+                    </div>
+                    <div class="text-sm text-muted mt-1">Trage diese URL in deinem Digistore24-Dashboard unter IPN ein</div></div>
+
+                <div class="flex gap-2">
+                    <button class="btn btn-primary" id="save-digi">Speichern & Verbinden</button>
+                    ${connected ? '<button class="btn btn-secondary" id="sync-digi">🔄 Produkte synchronisieren</button>' : ''}
+                    ${connected ? '<button class="btn btn-danger btn-sm" id="disconnect-digi">Trennen</button>' : ''}
+                </div>
+            </div>
+        </div>
+
+        ${connected ? `
+        <div class="card mb-4">
+            <div class="card-header"><h3>Produkt-Zuordnung</h3></div>
+            <div class="card-body">
+                <p class="text-sm text-muted mb-4">Ordne deine Digistore24-Produkte den Zugangs-Leveln in deiner Community zu. Wenn jemand über Digistore24 kauft, wird automatisch das entsprechende Level freigeschaltet.</p>
+                <div id="product-mapping">
+                    ${products.length ? products.map(p => `
+                        <div class="flex items-center gap-3 mb-3" style="padding:12px;background:var(--bg-secondary);border-radius:8px;">
+                            <div style="flex:1;">
+                                <div class="font-semibold text-sm">${H.esc(p.name)}</div>
+                                <div class="text-sm text-muted">ID: ${p.product_id} | ${H.formatEur(p.price || 0)}</div>
+                            </div>
+                            <select class="form-select" style="width:200px;" data-product="${p.product_id}">
+                                <option value="">— Nicht zugeordnet —</option>
+                                <option value="free" ${p.mapped_level === 'free' ? 'selected' : ''}>Free</option>
+                                <option value="basic" ${p.mapped_level === 'basic' ? 'selected' : ''}>Basic</option>
+                                <option value="premium" ${p.mapped_level === 'premium' ? 'selected' : ''}>Premium</option>
+                                <option value="vip" ${p.mapped_level === 'vip' ? 'selected' : ''}>VIP</option>
+                            </select>
+                        </div>
+                    `).join('') : '<p class="text-muted">Keine Produkte gefunden. Klicke "Produkte synchronisieren" oben.</p>'}
+                </div>
+                ${products.length ? '<button class="btn btn-primary mt-3" id="save-mapping">Zuordnung speichern</button>' : ''}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><h3>Affiliate-Einstellungen</h3></div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label class="form-label">Affiliate-Provision (%)</label>
+                    <input class="form-input" type="number" id="ds-commission" value="${ds.affiliate_commission || 30}" min="0" max="100" style="width:120px;">
+                    <div class="text-sm text-muted mt-1">Standardprovision für Affiliates (wird über Digistore24 ausgezahlt)</div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">
+                        <input type="checkbox" id="ds-auto-affiliate" ${ds.auto_create_affiliate ? 'checked' : ''} style="margin-right:8px;">
+                        Automatisch Affiliate-Konto erstellen bei Kauf
+                    </label>
+                </div>
+                <button class="btn btn-secondary" id="save-affiliate-settings">Affiliate-Einstellungen speichern</button>
+            </div>
+        </div>
+        ` : `
+        <div class="card">
+            <div class="card-body" style="text-align:center;padding:32px;">
+                <div style="font-size:48px;margin-bottom:16px;">🔗</div>
+                <h3>Verbinde zuerst dein Digistore24-Konto</h3>
+                <p class="text-muted">Trage oben deinen API-Key ein und klicke "Speichern & Verbinden"</p>
+            </div>
+        </div>
+        `}`;
+
+        // Event Handlers
+        document.getElementById('copy-ipn')?.addEventListener('click', () => {
+            const url = document.getElementById('ds-ipn').value;
+            navigator.clipboard.writeText(url).then(() => Toast.success('IPN-URL kopiert!'));
+        });
+
+        document.getElementById('save-digi')?.addEventListener('click', async () => {
+            const apiKey = document.getElementById('ds-apikey').value;
+            if (!apiKey || apiKey.startsWith('•')) { Toast.error('Bitte API-Key eingeben'); return; }
+            const res = await API.patch('/admin/settings/digistore', { api_key: apiKey });
+            if (res) { Toast.success('Digistore24 verbunden!'); loadDigistore(); }
+        });
+
+        document.getElementById('sync-digi')?.addEventListener('click', async () => {
+            Toast.info('Synchronisiere Produkte...');
+            const res = await API.post('/admin/settings/digistore/sync');
+            if (res) { Toast.success(`${res.synced || 0} Produkte synchronisiert!`); loadDigistore(); }
+        });
+
+        document.getElementById('disconnect-digi')?.addEventListener('click', async () => {
+            if (!confirm('Digistore24-Verbindung wirklich trennen?')) return;
+            await API.del('/admin/settings/digistore');
+            Toast.success('Digistore24 getrennt'); loadDigistore();
+        });
+
+        document.getElementById('save-mapping')?.addEventListener('click', async () => {
+            const mappings = [];
+            document.querySelectorAll('#product-mapping select').forEach(s => {
+                if (s.value) mappings.push({ product_id: s.dataset.product, access_level: s.value });
+            });
+            await API.patch('/admin/settings/digistore/mappings', { mappings });
+            Toast.success('Zuordnung gespeichert!');
+        });
+
+        document.getElementById('save-affiliate-settings')?.addEventListener('click', async () => {
+            await API.patch('/admin/settings/digistore', {
+                affiliate_commission: parseInt(document.getElementById('ds-commission').value) || 30,
+                auto_create_affiliate: document.getElementById('ds-auto-affiliate').checked,
+            });
+            Toast.success('Affiliate-Einstellungen gespeichert!');
+        });
+    }
+
     document.getElementById('settings-tabs').addEventListener('click', (e) => {
         if (!e.target.classList.contains('tab')) return;
         document.querySelectorAll('#settings-tabs .tab').forEach(t => t.classList.remove('active'));
@@ -411,13 +643,20 @@ async function PageAdminSettings(_, el) {
 // ═══════════════════════════════════════════════════
 async function PageAdminBooking(_, el) {
     Layout.setTitle('Termine');
-    el.innerHTML = '<h1 class="page-title">Termine</h1><div id="appt-list"><div class="skeleton" style="height:300px"></div></div>';
+    el.innerHTML = `
+    <div class="flex justify-between items-center mb-4">
+        <h1 class="page-title" style="margin:0">Termine</h1>
+        <div class="flex gap-2">
+            <a href="/admin/settings#booking" data-link class="btn btn-secondary btn-sm">${icon('settings')} Slot-Typen</a>
+        </div>
+    </div>
+    <div id="appt-list"><div class="skeleton" style="height:300px"></div></div>`;
 
     const data = await API.get('/admin/booking/appointments');
     const list = document.getElementById('appt-list');
 
     if (!data?.appointments?.length) {
-        list.innerHTML = '<div class="empty-state"><div class="icon">📅</div><h3>Keine Termine</h3></div>';
+        list.innerHTML = '<div class="empty-state"><div class="icon">📅</div><h3>Keine Termine</h3><p class="text-muted">Erstelle zuerst Slot-Typen in den Einstellungen.</p></div>';
         return;
     }
 
@@ -434,9 +673,9 @@ async function PageAdminBooking(_, el) {
                     <td><span class="badge ${a.status === 'confirmed' ? 'badge-success' : a.status === 'completed' ? 'badge-info' : a.status === 'cancelled' ? 'badge-danger' : 'badge-warning'}">${a.status}</span></td>
                     <td>
                         ${a.status === 'confirmed' ? `
-                            <button class="btn btn-success btn-sm appt-action" data-id="${a.id}" data-status="completed">✓</button>
-                            <button class="btn btn-danger btn-sm appt-action" data-id="${a.id}" data-status="cancelled">✕</button>
-                            <button class="btn btn-secondary btn-sm appt-action" data-id="${a.id}" data-status="no_show">NS</button>
+                            <button class="btn btn-success btn-sm appt-action" data-id="${a.id}" data-status="completed" title="Abgeschlossen">✓</button>
+                            <button class="btn btn-danger btn-sm appt-action" data-id="${a.id}" data-status="cancelled" title="Absagen">✕</button>
+                            <button class="btn btn-secondary btn-sm appt-action" data-id="${a.id}" data-status="no_show" title="No-Show">NS</button>
                         ` : '—'}
                     </td>
                 </tr>
@@ -527,7 +766,7 @@ async function PageProfile(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// SUPERADMIN DASHBOARD — FIX: KPI-Mapping
+// SUPERADMIN DASHBOARD — KPI-Mapping an API
 // ═══════════════════════════════════════════════════
 async function PageSuperAdmin(_, el) {
     Layout.setTitle('SuperAdmin');
@@ -536,10 +775,6 @@ async function PageSuperAdmin(_, el) {
     const data = await API.get('/superadmin/dashboard');
     const area = document.getElementById('sa-area');
 
-    // KPI-Mapping an SuperAdminController::dashboard() Response:
-    // data.webapps = Zahl, data.tenants = { total, active, ... }
-    // data.revenue = { mrr, arr, ... }, data.users = { total, active_7d, ... }
-    // data.pending_contracts, data.open_tickets
     area.innerHTML = `
     <div class="kpi-grid">
         <div class="card kpi-card"><div class="kpi-label">WebApps</div><div class="kpi-value">${data?.webapps ?? 0}</div></div>
@@ -634,9 +869,9 @@ async function PageLaunchChecklist(_, el) {
 
 // ═══════════════════════════════════════════════════
 // REGISTER EXTENDED ROUTES
-// FIX: superadmin-Flag statt admin-Flag für /superadmin/* Routen
 // ═══════════════════════════════════════════════════
 Router.add('/booking/:slug', PageBooking, { auth: false });
+Router.add('/booking', PageMemberBooking, { auth: true });
 Router.add('/webinars', PageWebinars, { auth: true });
 Router.add('/admin/settings', PageAdminSettings, { auth: true, admin: true });
 Router.add('/admin/booking', PageAdminBooking, { auth: true, admin: true });
