@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 28.02.2026, 14:00 Uhr
+> Letzte Aktualisierung: 28.02.2026, 16:30 Uhr
 
 ---
 
@@ -86,35 +86,73 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 |-------|-------------|
 | `public/assets/css/app.css` | Design System — Layout, Sidebar, Cards, Forms, Tables, Chat, Pipeline, Modals, Dark Mode |
 | `public/assets/js/app.js` | Core SPA — Router, API Client, Auth, Toast, 12 Haupt-Pages |
-| `public/assets/js/pages.js` | Extended Pages — Booking, Webinare, Admin Settings, SuperAdmin, Profile |
+| `public/assets/js/pages.js` | Extended Pages — Booking, Webinare, Admin Settings, Profile |
+| `public/assets/js/superadmin-pages.js` | SuperAdmin Pages — 7 vollständige SA-Seiten |
 | `public/views/app.php` | SPA Shell — Config-Injection, Font-Loading, Critical CSS |
 | `public/assets/favicon.svg` | Favicon |
 
-**Pages (19 total):**
+**Pages (26 total):**
 
 | Route | Page | Auth | Beschreibung |
 |-------|------|------|-------------|
 | `/login` | Login | Nein | Email + Passwort |
-| `/register` | Register | Nein | Registrierung mit Vorname/Nachname/Email/PW |
+| `/register` | Register | Nein | Registrierung |
 | `/dashboard` | Dashboard | Ja | KPIs, Schnellstart, Letzte Aktivität |
 | `/chat` | KI-Coach | Ja | Chat-Interface, History, Agent-Switch |
 | `/feed` | Community | Ja | Posts erstellen, Liken, Kommentieren |
 | `/courses` | Kurse | Ja | Kurs-Katalog mit Badges |
 | `/webinars` | Webinare | Ja | Webinar-Liste, Registration |
 | `/credits` | Credits | Ja | Balance, Pakete kaufen, Verlauf |
-| `/content` | ContentFlow | Ja | Kalender mit Tabs, KI-Ideen, KI-Captions |
+| `/content` | ContentFlow | Ja | Kalender mit Tabs, KI-Ideen |
 | `/crm` | SmartCRM | Ja | Pipeline (Kanban), Lead-Erstellung |
 | `/support` | Support | Ja | Ticket-Liste, Neues Ticket |
-| `/notifications` | Benachrichtigungen | Ja | Alle Notifications, Auto Mark-Read |
-| `/profile` | Profil | Ja | Profil bearbeiten, DSGVO Export/Löschung |
+| `/notifications` | Benachrichtigungen | Ja | Alle Notifications |
+| `/profile` | Profil | Ja | Profil bearbeiten, DSGVO |
 | `/booking/:slug` | Booking | Nein | Öffentliche Buchungsseite |
 | `/admin` | Admin Dashboard | Admin | KPIs, Quick-Links |
 | `/admin/members` | Mitglieder | Admin | Member-Tabelle |
-| `/admin/settings` | Einstellungen | Admin | 5 Tabs: Allgemein, API, KI, Email, Booking |
-| `/admin/booking` | Termine | Admin | Termin-Tabelle mit Status-Actions |
-| `/superadmin` | SuperAdmin | SA | KPIs, Suche, Maintenance, Quick Actions |
-| `/superadmin/launch` | Launch-Checklist | SA | Readiness-Score, 10 Prüfpunkte |
+| `/admin/settings` | Einstellungen | Admin | 5 Tabs |
+| `/admin/booking` | Termine | Admin | Termin-Tabelle |
+| `/superadmin` | SA Dashboard | SA | KPIs, Suche, Maintenance |
+| `/superadmin/launch` | SA Launch-Check | SA | Readiness-Score, 10 Prüfpunkte |
+| `/superadmin/tenants` | SA Kunden | SA | Tabelle + Anlegen-Modal + Filter |
+| `/superadmin/webapps` | SA WebApps | SA | Tabelle + Feature-Flags |
+| `/superadmin/contracts` | SA Verträge | SA | Vertragsstatus + Erinnerung |
+| `/superadmin/credits` | SA Credits | SA | KPIs + Anpassungs-Modal |
+| `/superadmin/revenue` | SA Revenue | SA | MRR/ARR + Transaktionen |
+| `/superadmin/settings` | SA System | SA | Preise, TOS, Maintenance |
+| `/superadmin/audit` | SA Audit-Log | SA | Tabelle + Filter + Pagination |
 | `/404` | 404 | — | Seite nicht gefunden |
+
+---
+
+### Block 19: SuperAdmin UI + Backend Erweiterungen ✅ (28.02.2026)
+
+**Neue/geänderte Dateien:**
+
+| Datei | Änderungen |
+|-------|-----------|
+| `public/assets/css/app.css` | Icon-Sizing normiert (16px Nav / 12px Sections), Upgrade-Warn-Zeilen-Styles |
+| `public/assets/js/superadmin-pages.js` | Neu erstellt — 7 SA-Seiten, erweitertes Tenants-UI |
+| `public/assets/js/app.js` | SuperAdmin-Sidebar, Route-Absicherung (`superadmin: true`) |
+| `src/controllers/SuperAdminController.php` | `createTenant()` hinzugefügt, `tenants()` erweitert |
+| `src/routes/api.php` | Route `POST /superadmin/tenants` registriert |
+
+**Tenants-Seite Features:**
+- Kunden-Anlegen-Modal (Vorname, Nachname, Email, Subdomain, Plan, Billing, Passwort, Welcome-Mail)
+- Subdomain-Auto-Vorschlag aus Email
+- Erweiterte Tabellenspalten: WebApps, Mitglieder (mit Badges), Vertragsstatus, Letzter Login
+- Upgrade-Warnung: 🟡 ab 400 Mitglieder, 🔴 ab 500 Mitglieder
+- Subdomain als klickbarer Link → `https://{subdomain}.glulando.de`
+- Filter: Plan + Status + Suche (kombinierbar)
+
+**`createTenant()` Backend:**
+- Validierung: Email, Subdomain (Regex), Plan
+- Duplikat-Check: Email + Subdomain (409 Conflict)
+- Transaktion: tenant → admin user → webapp → credits (100/300/1000 je Plan)
+- Welcome-Email via EmailService
+- Audit-Log Eintrag
+- Response: 201 mit tenant_id, user_id, webapp_id, subdomain, login_url
 
 ---
 
@@ -134,13 +172,14 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 | 10: Custom Domains | 9 | — | ✅ Code fertig |
 | 11: Billing + Digistore24 | 6 | — | ✅ Code fertig |
 | 12: Affiliate-Programm | 10 | — | ✅ Code fertig |
-| 13: SuperAdmin Dashboard | 17 | SuperAdmin, Launch | ✅ Code fertig |
+| 13: SuperAdmin Dashboard | 17 | SA Dashboard, Launch | ✅ Code fertig |
 | 14: KundenAdmin Dashboard | 18 | Admin, Members, Settings | ✅ Code fertig |
 | 15: Support-System (7C) | 19 | Support | ✅ Code fertig |
 | 16: DSGVO & Launch (8) | 20 | Profile (DSGVO) | ✅ Code fertig |
 | 17: Add-Ons (9) | 30 | ContentFlow, CRM, Booking | ✅ Code fertig |
-| 18: Frontend SPA | — | 19 Pages | ✅ Code fertig |
-| **GESAMT** | **207** | **19 Pages** | |
+| 18: Frontend SPA | — | 19 Pages (Basis) | ✅ Code fertig |
+| 19: SA UI + Backend Erweiterungen | +1 Route | +7 SA-Pages | ✅ Code fertig |
+| **GESAMT** | **208** | **27 Pages** | |
 
 ---
 
@@ -148,31 +187,32 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 
 ```
 scripts/
-├── cron.sh                        ← Cronjob-Runner (daily/hourly/weekly)
-├── backup.sh                      ← MySQL-Backup + 14-Tage-Rotation
-├── setup-crons.sh                 ← Einmal-Setup: Crontab + Verzeichnisse
-├── generate-cron-token.php        ← JWT für Cronjob-API-Calls
-├── booking-reminder.php           ← Stündlich: Termin-Erinnerungen
-├── subscription-check.php         ← Wöchentlich: Abo-Prüfung + Grace Period
-└── stripe-setup.php               ← Einmalig: Stripe Products + Prices erstellen
+├── cron.sh
+├── backup.sh
+├── setup-crons.sh
+├── generate-cron-token.php
+├── booking-reminder.php
+├── subscription-check.php
+└── stripe-setup.php
 
 public/
-├── .htaccess                       ← SPA Routing
-├── index.php                       ← Entry Point (API + SPA)
-├── views/app.php                   ← SPA Shell
+├── .htaccess
+├── index.php
+├── views/app.php
 └── assets/
     ├── favicon.svg
-    ├── css/app.css                 ← Design System (~350 Zeilen)
+    ├── css/app.css                 ← Design System (inkl. Icon-Fixes + Upgrade-Styles)
     └── js/
-        ├── app.js                  ← Core SPA (~650 Zeilen)
-        └── pages.js                ← Extended Pages (~400 Zeilen)
+        ├── app.js                  ← Core SPA + SA-Sidebar + SA-Route-Guard
+        ├── pages.js                ← Extended Pages
+        └── superadmin-pages.js    ← 7 SuperAdmin-Seiten (NEU 28.02.2026)
 
 src/controllers/                    ← 23 Controller (Block 1-17)
 src/services/
 ├── AiService.php
 ├── CoachMemoryService.php
 ├── CreditService.php
-├── MailService.php                 ← v2: DB-Templates + Fallback
+├── MailService.php
 ├── StripeService.php
 └── SupportService.php
 ```
@@ -183,9 +223,9 @@ src/services/
 
 | Daten | Anzahl | Status |
 |-------|--------|--------|
-| Legal Pages | 5 (Impressum, Datenschutz, AGB, Widerruf, AVV) | ✅ |
-| Email Templates | 16 (Nurture, Credit, Booking, System) | ✅ |
-| Credit Packages | 4 (100/300/1000/3000 Credits) | ✅ |
+| Legal Pages | 5 | ✅ |
+| Email Templates | 16 | ✅ |
+| Credit Packages | 4 | ✅ |
 | Platform Settings | Seed-Daten | ✅ |
 
 ---
@@ -198,39 +238,45 @@ src/services/
 # 1. Code deployen
 cd /home/glulando/htdocs/glulando.de && git pull origin main
 
-# 2. .env vervollständigen (Vorlage: .env.example)
+# 2. .env vervollständigen
 #    Benötigt: GEMINI_API_KEY, MAILJET_API_KEY, MAILJET_API_SECRET,
 #              STRIPE_SECRET_KEY, STRIPE_PUBLIC_KEY, DIGISTORE_IPN_PASSWORD
-#    ⚠️ MAILJET_API_SECRET (nicht MAILJET_SECRET_KEY!)
-#    ⚠️ MAIL_FROM_EMAIL (nicht MAILJET_FROM_EMAIL!)
+#    ⚠️ STRIPE_WEBHOOK_SECRET nach Webhook-Registrierung eintragen
 
-# 3. Stripe-Produkte anlegen + DB aktualisieren
+# 3. Stripe-Produkte anlegen
 php scripts/stripe-setup.php
-# → Danach Webhook in Stripe Dashboard einrichten:
-#   URL: https://glulando.de/api/webhooks/stripe
-#   Event: checkout.session.completed
-#   → STRIPE_WEBHOOK_SECRET in .env eintragen
+# → Webhook URL: https://glulando.de/api/webhooks/stripe
+# → Event: checkout.session.completed
 
-# 4. Digistore24: 3 Produkte anlegen (Starter/Pro/Enterprise)
-#   IPN URL: https://glulando.de/api/webhooks/digistore24
+# 4. Digistore24: 3 Produkte anlegen
+#    IPN URL: https://glulando.de/api/webhooks/digistore24
 
-# 5. Cronjobs + Backup einrichten
+# 5. Cronjobs + Backup
 sudo bash scripts/setup-crons.sh
 
-# 6. APP_DEBUG=false prüfen
+# 6. APP_DEBUG=false
 
-# 7. acme.sh installieren (für Custom Domains)
+# 7. acme.sh installieren
 
-# 8. UptimeRobot einrichten (glulando.de + bridge.glulando.de)
+# 8. UptimeRobot einrichten
 ```
 
+### Bekannte Frontend-Bugs (noch offen):
+- Auth: Token-Refresh Mismatch (Cookie vs. localStorage)
+- DB-Schema: `first_name`/`last_name` vs. `name` Spalte prüfen
+- Admin Dashboard: KPI-Feldnamen-Mismatch
+- Dark Mode: Weißer Flash beim Laden
+
 ### ~~Erledigte Punkte:~~
-- ~~Legal Pages befüllen~~ ✅ 5 Texte in DB
-- ~~Email Templates~~ ✅ 16 Templates in DB
-- ~~MailService DB-Templates~~ ✅ v2 refactored
-- ~~Cronjob-Scripts~~ ✅ cron.sh + backup.sh + PHP-Scripts
-- ~~Stripe-Setup-Script~~ ✅ stripe-setup.php
-- ~~Frontend SPA~~ ✅ Block 18
+- ~~Legal Pages~~ ✅
+- ~~Email Templates~~ ✅
+- ~~MailService DB-Templates~~ ✅
+- ~~Cronjob-Scripts~~ ✅
+- ~~Stripe-Setup-Script~~ ✅
+- ~~Frontend SPA (Basis)~~ ✅
+- ~~SuperAdmin Sidebar + Route-Guard~~ ✅
+- ~~SuperAdmin 7 Seiten (Tenants, WebApps, Contracts, Credits, Revenue, Settings, Audit)~~ ✅
+- ~~`createTenant()` Backend~~ ✅
 
 ---
 
@@ -238,20 +284,8 @@ sudo bash scripts/setup-crons.sh
 
 | Phase | Inhalt | Status |
 |-------|--------|--------|
-| ~~1~~ | ~~DB + Auth + Design~~ | ✅ Block 1 |
-| ~~2~~ | ~~Community Feed~~ | ✅ Block 4 |
-| ~~3~~ | ~~KI-Agents~~ | ✅ Block 2+3 |
-| ~~4~~ | ~~Video-Kurse~~ | ✅ Block 7 |
-| ~~5~~ | ~~Webinare + VSL~~ | ✅ Block 8+9 |
-| ~~5b~~ | ~~Custom Domains~~ | ✅ Block 10 |
-| ~~6~~ | ~~Billing + Digistore24~~ | ✅ Block 11 |
-| ~~6b~~ | ~~Affiliate-Programm~~ | ✅ Block 12 |
-| ~~7A~~ | ~~SuperAdmin~~ | ✅ Block 13 |
-| ~~7B~~ | ~~KundenAdmin~~ | ✅ Block 14 |
-| ~~7C~~ | ~~Support-System~~ | ✅ Block 15 |
-| ~~8~~ | ~~DSGVO + Launch-Vorbereitung~~ | ✅ Block 16 |
-| ~~9~~ | ~~Add-Ons (ContentFlow, CRM, Booking)~~ | ✅ Block 17 |
-| ~~Frontend~~ | ~~SPA mit 19 Pages~~ | ✅ Block 18 |
-| ~~Ops~~ | ~~Legal, Templates, Cronjobs, Backup, Stripe-Script~~ | ✅ Ops |
-| **🚀** | **LAUNCH — Ziel 200 Käufer** | **🎯 BEREIT** |
+| ~~1-9~~ | ~~Backend Blocks 1-17~~ | ✅ Code fertig |
+| ~~Frontend~~ | ~~SPA 27 Pages~~ | ✅ Code fertig |
+| ~~Ops~~ | ~~Legal, Templates, Cronjobs, Stripe-Script~~ | ✅ |
+| **🚀** | **LAUNCH — Ziel 200 Käufer** | **🎯 fast bereit** |
 | 10 | Advanced (Remotion, AutoPilot, Buddy, Success Patterns) | ⏳ Q3 2026 |
