@@ -14,9 +14,9 @@
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     
-    <!-- App CSS (wird durch Build-Tool generiert) -->
+    <!-- App CSS -->
     <link rel="stylesheet" href="/assets/css/app.css">
     
     <style>
@@ -61,7 +61,8 @@
         };
     </script>
 
-    <!-- App JS (wird durch Build-Tool generiert) -->
-    <script type="module" src="/assets/js/app.js"></script>
+    <!-- App JS -->
+    <script src="/assets/js/app.js"></script>
+    <script src="/assets/js/pages.js"></script>
 </body>
 </html>
