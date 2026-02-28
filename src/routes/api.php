@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1-16 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Domains, Billing, Affiliates, SuperAdmin, KundenAdmin, Support, Compliance)
+ * REST API v1 — Block 1-17 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Domains, Billing, Affiliates, SuperAdmin, KundenAdmin, Support, Compliance, Add-Ons)
  */
 
 use Glulando\Core\Router;
@@ -27,6 +27,7 @@ use Glulando\Controllers\SuperAdminController;
 use Glulando\Controllers\CustomerAdminController;
 use Glulando\Controllers\SupportController;
 use Glulando\Controllers\ComplianceController;
+use Glulando\Controllers\AddOnController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -53,6 +54,11 @@ return function (Router $router) {
     $router->post('/api/v1/cookie-consent',    [ComplianceController::class, 'cookieConsent']);
     $router->get('/api/v1/email/confirm/{token}', [ComplianceController::class, 'confirmOptIn']);
     $router->get('/api/v1/launch/health',      [ComplianceController::class, 'healthCheck']);
+
+    // ─── SmartBooking öffentlich (Block 17) ─────────────────
+    $router->get('/api/v1/booking/{slug}/available', [AddOnController::class, 'bookingAvailable']);
+    $router->post('/api/v1/booking/{slug}/book',     [AddOnController::class, 'bookingBook']);
+    $router->post('/api/v1/booking/{id}/cancel',     [AddOnController::class, 'bookingCancel']);
 
     // ─── Geschützte Routes ──────────────────────────────────
     $router->group('/api/v1', function ($r) {
@@ -154,6 +160,30 @@ return function (Router $router) {
         $r->get('/privacy/consents',           [ComplianceController::class, 'myConsents']);
         $r->post('/privacy/consents',          [ComplianceController::class, 'updateConsent']);
 
+        // ─── ContentFlow Member (Block 17) ─────────────────
+        $r->get('/content-calendar',                   [AddOnController::class, 'contentIndex']);
+        $r->post('/content-calendar',                  [AddOnController::class, 'contentCreate']);
+        $r->patch('/content-calendar/{id}',            [AddOnController::class, 'contentUpdate']);
+        $r->delete('/content-calendar/{id}',           [AddOnController::class, 'contentDelete']);
+        $r->get('/content-calendar/stats',             [AddOnController::class, 'contentStats']);
+        $r->post('/content-calendar/ai-ideas',         [AddOnController::class, 'contentAiIdeas']);
+        $r->post('/content-calendar/ai-caption',       [AddOnController::class, 'contentAiCaption']);
+        $r->patch('/content-calendar/{id}/schedule',   [AddOnController::class, 'contentSchedule']);
+        $r->patch('/content-calendar/{id}/publish',    [AddOnController::class, 'contentPublish']);
+
+        // ─── SmartCRM Member (Block 17) ────────────────────
+        $r->get('/crm/leads',                          [AddOnController::class, 'crmLeads']);
+        $r->post('/crm/leads',                         [AddOnController::class, 'crmCreateLead']);
+        $r->patch('/crm/leads/{id}',                   [AddOnController::class, 'crmUpdateLead']);
+        $r->delete('/crm/leads/{id}',                  [AddOnController::class, 'crmDeleteLead']);
+        $r->get('/crm/leads/{id}/activities',          [AddOnController::class, 'crmActivities']);
+        $r->post('/crm/leads/{id}/activities',         [AddOnController::class, 'crmAddActivity']);
+        $r->post('/crm/leads/{id}/ai-score',           [AddOnController::class, 'crmAiScore']);
+        $r->post('/crm/leads/{id}/ai-email',           [AddOnController::class, 'crmAiEmail']);
+        $r->get('/crm/pipeline',                       [AddOnController::class, 'crmPipeline']);
+        $r->get('/crm/stats',                          [AddOnController::class, 'crmStats']);
+        $r->post('/crm/import',                        [AddOnController::class, 'crmImport']);
+
     }, [new AuthMiddleware()]);
 
     // ─── Admin Routes (Kunden-Admin) ────────────────────────
@@ -246,6 +276,15 @@ return function (Router $router) {
         $r->patch('/legal/{id}/publish',           [ComplianceController::class, 'adminPublishLegalPage']);
         $r->get('/compliance/consents',            [ComplianceController::class, 'adminConsentOverview']);
         $r->get('/compliance/opt-ins',             [ComplianceController::class, 'adminOptInStatus']);
+
+        // ─── SmartBooking Admin (Block 17) ─────────────────
+        $r->get('/booking/slots',                      [AddOnController::class, 'bookingSlots']);
+        $r->post('/booking/slots',                     [AddOnController::class, 'bookingCreateSlot']);
+        $r->patch('/booking/slots/{id}',               [AddOnController::class, 'bookingUpdateSlot']);
+        $r->delete('/booking/slots/{id}',              [AddOnController::class, 'bookingDeleteSlot']);
+        $r->get('/booking/appointments',               [AddOnController::class, 'bookingAppointments']);
+        $r->patch('/booking/appointments/{id}',        [AddOnController::class, 'bookingUpdateAppointment']);
+        $r->get('/booking/stats',                      [AddOnController::class, 'bookingStats']);
 
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
