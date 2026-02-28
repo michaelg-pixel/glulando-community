@@ -208,7 +208,7 @@ const H = {
     },
     initials(user) {
         if (!user) return '?';
-        const f = (user.first_name || user.email || '?')[0];
+        const f = (user.first_name || user.name || user.email || '?')[0];
         const l = (user.last_name || '')[0] || '';
         return (f + l).toUpperCase();
     },
@@ -239,6 +239,9 @@ const Icons = {
     heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 000-7.78z"/></svg>',
     comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg>',
     admin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+    robot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 11V3"/><circle cx="12" cy="3" r="1"/><path d="M7 15h.01M17 15h.01M7 19h10"/></svg>',
+    zap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+    globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>',
 };
 
 const icon = (name, cls = '') => `<span class="icon ${cls}">${Icons[name] || ''}</span>`;
@@ -250,6 +253,13 @@ const Layout = {
     shell() {
         const u = State.user;
         const isAdmin = u && (u.role === 'admin' || u.role === 'superadmin');
+        const isSuperAdmin = u && u.role === 'superadmin';
+        const cur = Router.current || '';
+
+        const navLink = (href, iconName, label) => {
+            const active = cur === href || (href !== '/dashboard' && cur.startsWith(href));
+            return `<a href="${href}" data-link class="${active ? 'active' : ''}">${icon(iconName)} ${label}</a>`;
+        };
 
         return `
         <div class="layout">
@@ -258,47 +268,44 @@ const Layout = {
                     <span>glu</span>lando
                 </div>
                 <div class="sidebar-nav">
-                    <a href="/dashboard" data-link class="${Router.current === '/dashboard' ? 'active' : ''}">
-                        ${icon('home')} Dashboard
-                    </a>
-                    <a href="/chat" data-link class="${Router.current === '/chat' ? 'active' : ''}">
-                        ${icon('chat')} KI-Coach
-                    </a>
-                    <a href="/feed" data-link class="${Router.current === '/feed' ? 'active' : ''}">
-                        ${icon('users')} Community
-                    </a>
-                    <a href="/courses" data-link class="${Router.current === '/courses' ? 'active' : ''}">
-                        ${icon('book')} Kurse
-                    </a>
-                    <a href="/content" data-link class="${Router.current === '/content' ? 'active' : ''}">
-                        ${icon('calendar')} ContentFlow
-                    </a>
-                    <a href="/crm" data-link class="${Router.current === '/crm' ? 'active' : ''}">
-                        ${icon('target')} CRM
-                    </a>
-                    <a href="/credits" data-link class="${Router.current === '/credits' ? 'active' : ''}">
-                        ${icon('credit')} Credits
-                    </a>
-                    <a href="/support" data-link class="${Router.current === '/support' ? 'active' : ''}">
-                        ${icon('support')} Support
-                    </a>
+                    ${navLink('/dashboard', 'home', 'Dashboard')}
+                    ${navLink('/chat', 'chat', 'KI-Coach')}
+                    ${navLink('/feed', 'users', 'Community')}
+                    ${navLink('/courses', 'book', 'Kurse')}
+                    ${navLink('/content', 'calendar', 'ContentFlow')}
+                    ${navLink('/crm', 'target', 'SmartCRM')}
+                    ${navLink('/credits', 'credit', 'Credits')}
+                    ${navLink('/webinars', 'video', 'Webinare')}
+                    ${navLink('/support', 'support', 'Support')}
+                    ${navLink('/profile', 'settings', 'Profil')}
+
                     ${isAdmin ? `
-                    <div class="sidebar-section">Admin</div>
-                    <a href="/admin" data-link class="${Router.current?.startsWith('/admin') ? 'active' : ''}">
-                        ${icon('admin')} Admin-Panel
-                    </a>
-                    <a href="/admin/members" data-link>${icon('users')} Mitglieder</a>
-                    <a href="/admin/settings" data-link>${icon('settings')} Einstellungen</a>
+                    <div class="sidebar-section">
+                        <span>${icon('admin')} Admin</span>
+                    </div>
+                    ${navLink('/admin', 'chart', 'Übersicht')}
+                    ${navLink('/admin/members', 'users', 'Mitglieder')}
+                    ${navLink('/admin/settings', 'settings', 'Einstellungen')}
+                    ${navLink('/admin/booking', 'calendar', 'Termine')}
+                    ` : ''}
+
+                    ${isSuperAdmin ? `
+                    <div class="sidebar-section" style="margin-top:8px;">
+                        <span>${icon('zap')} SuperAdmin</span>
+                    </div>
+                    ${navLink('/superadmin', 'globe', 'Plattform')}
+                    ${navLink('/superadmin/launch', 'zap', 'Launch-Check')}
                     ` : ''}
                 </div>
                 <div class="sidebar-footer">
                     <div class="flex items-center gap-3">
                         <div class="avatar" style="width:32px;height:32px;font-size:13px;">${H.initials(u)}</div>
                         <div class="truncate" style="flex:1;">
-                            <div class="text-sm font-semibold" style="color:#fff;">${H.esc(u?.first_name || '')} ${H.esc(u?.last_name || '')}</div>
+                            <div class="text-sm font-semibold" style="color:#fff;">${H.esc(u?.name || u?.first_name || '')} ${H.esc(u?.last_name || '')}</div>
                             <div class="text-sm" style="color:#64748B;">${H.esc(u?.email || '')}</div>
                         </div>
                     </div>
+                    <span class="badge badge-${u?.role === 'superadmin' ? 'warning' : u?.role === 'admin' ? 'info' : 'neutral'}" style="margin-top:8px;">${u?.role || 'member'}</span>
                 </div>
             </nav>
             <div class="main-content">
@@ -313,6 +320,7 @@ const Layout = {
                             ${icon('bell')}
                             ${State.unreadCount > 0 ? `<span class="notif-count">${State.unreadCount}</span>` : ''}
                         </a>
+                        ${isAdmin ? `<a href="/admin" data-link class="btn btn-ghost btn-sm" title="Admin">${icon('admin')}</a>` : ''}
                         <button class="btn btn-ghost btn-sm" id="logout-btn">${icon('logout')} Logout</button>
                     </div>
                 </header>
@@ -416,6 +424,7 @@ async function PageRegister(_, el) {
 // ─── Dashboard ──────────────────────────────────
 async function PageDashboard(_, el) {
     Layout.setTitle('Dashboard');
+    const isAdmin = State.user?.role === 'admin' || State.user?.role === 'superadmin';
     el.innerHTML = '<div class="kpi-grid"><div class="card kpi-card skeleton" style="height:100px"></div><div class="card kpi-card skeleton" style="height:100px"></div><div class="card kpi-card skeleton" style="height:100px"></div><div class="card kpi-card skeleton" style="height:100px"></div></div>';
 
     const [stats, credits, notifs] = await Promise.all([
@@ -427,7 +436,22 @@ async function PageDashboard(_, el) {
     State.unreadCount = notifs?.unread_count || 0;
 
     el.innerHTML = `
-    <h1 class="page-title">Willkommen, ${H.esc(State.user?.first_name || '')}! 👋</h1>
+    <h1 class="page-title">Willkommen, ${H.esc(State.user?.first_name || State.user?.name?.split(' ')[0] || '')}! 👋</h1>
+    ${isAdmin ? `
+    <div class="card mb-4" style="background:linear-gradient(135deg,#1E40AF,#3B82F6);color:#fff;border:none;">
+        <div class="card-body flex items-center gap-4">
+            <div style="font-size:32px;">🛡️</div>
+            <div>
+                <div class="font-semibold">Admin-Bereich verfügbar</div>
+                <div style="opacity:.8;font-size:14px;">Du hast Zugriff auf alle Admin-Funktionen. Konfiguriere deinen KI-Agent, verwalte Mitglieder und Einstellungen.</div>
+            </div>
+            <div class="flex gap-2" style="margin-left:auto;">
+                <a href="/admin/settings" data-link class="btn btn-sm" style="background:#fff;color:#1E40AF;font-weight:600;">⚙️ KI-Agent einrichten</a>
+                <a href="/admin" data-link class="btn btn-sm" style="background:rgba(255,255,255,.2);color:#fff;">Admin-Panel →</a>
+            </div>
+        </div>
+    </div>
+    ` : ''}
     <div class="kpi-grid">
         <div class="card kpi-card">
             <div class="kpi-label">Credits</div>
@@ -860,7 +884,7 @@ async function PageNotifications(_, el) {
 
 // ─── Admin Dashboard ────────────────────────────
 async function PageAdmin(_, el) {
-    Layout.setTitle('Admin');
+    Layout.setTitle('Admin-Panel');
     el.innerHTML = '<h1 class="page-title">Admin Dashboard</h1><div id="admin-area"><div class="skeleton" style="height:300px"></div></div>';
 
     const data = await API.get('/admin/dashboard');
@@ -873,12 +897,19 @@ async function PageAdmin(_, el) {
         <div class="card kpi-card"><div class="kpi-label">Beiträge</div><div class="kpi-value">${data?.total_posts ?? 0}</div></div>
         <div class="card kpi-card"><div class="kpi-label">Offene Tickets</div><div class="kpi-value">${data?.open_tickets ?? 0}</div></div>
     </div>
-    <div class="grid-2">
+    <h2 class="font-semibold mb-3">Schnellzugriff</h2>
+    <div class="kpi-grid">
+        <a href="/admin/settings#ai" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('robot')} <div><div class="font-semibold">KI-Agent</div><div class="text-sm text-muted">Provider, Persona, Skills</div></div></div>
+        </a>
         <a href="/admin/members" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('users')} <span class="font-semibold">Mitglieder verwalten</span></div>
+            <div class="card-body flex items-center gap-3">${icon('users')} <div><div class="font-semibold">Mitglieder</div><div class="text-sm text-muted">Verwalten & Rollen</div></div></div>
         </a>
         <a href="/admin/settings" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('settings')} <span class="font-semibold">Einstellungen</span></div>
+            <div class="card-body flex items-center gap-3">${icon('settings')} <div><div class="font-semibold">Einstellungen</div><div class="text-sm text-muted">API-Keys, Design, E-Mail</div></div></div>
+        </a>
+        <a href="/admin/booking" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('calendar')} <div><div class="font-semibold">Termine</div><div class="text-sm text-muted">Buchungen verwalten</div></div></div>
         </a>
     </div>`;
 }
@@ -896,7 +927,7 @@ async function PageAdminMembers(_, el) {
         <tbody>
             ${(data?.members || []).map(m => `
                 <tr>
-                    <td class="font-semibold">${H.esc(m.first_name || '')} ${H.esc(m.last_name || '')}</td>
+                    <td class="font-semibold">${H.esc(m.first_name || m.name || '')} ${H.esc(m.last_name || '')}</td>
                     <td>${H.esc(m.email)}</td>
                     <td><span class="badge badge-neutral">${m.role}</span></td>
                     <td><span class="badge ${m.status === 'active' ? 'badge-success' : 'badge-danger'}">${m.status || 'aktiv'}</span></td>
@@ -936,7 +967,6 @@ Router.add('/crm', PageCRM, { auth: true });
 Router.add('/notifications', PageNotifications, { auth: true });
 Router.add('/admin', PageAdmin, { auth: true, admin: true });
 Router.add('/admin/members', PageAdminMembers, { auth: true, admin: true });
-Router.add('/admin/settings', PageAdmin, { auth: true, admin: true });
 Router.add('/404', Page404);
 
 // ═══════════════════════════════════════════════════
