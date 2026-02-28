@@ -67,5 +67,7 @@
     <!-- App JS — Cache-Busting via Timestamp -->
     <script src="/assets/js/app.js?v=<?= time() ?>"></script>
     <script src="/assets/js/pages.js?v=<?= time() ?>"></script>
+    <script src="/assets/js/superadmin-pages.js?v=<?= time() ?>"></script>
+    <script src="/assets/js/admin-pages.js?v=<?= time() ?>"></script>
 </body>
 </html>
