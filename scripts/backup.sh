@@ -2,14 +2,15 @@
 # ─────────────────────────────────────────────────────
 # glulando.de — Täglicher Backup (mysqldump + Rotation)
 #
-# Crontab:
-#   0 3 * * * /var/www/glulando/scripts/backup.sh >> /var/log/glulando/backup.log 2>&1
-#
+# Crontab wird automatisch via setup-crons.sh eingerichtet.
 # Speichert: /var/backups/glulando/
 # Rotation:  Behält die letzten 14 Tage, löscht ältere.
 # ─────────────────────────────────────────────────────
 
 set -euo pipefail
+
+# ─── Dynamischer Base-Path ───────────────────────────
+BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 # ─── Konfiguration ───────────────────────────────────
 BACKUP_DIR="/var/backups/glulando"
@@ -18,7 +19,7 @@ DATE=$(date '+%Y-%m-%d_%H%M')
 LOG_PREFIX="[$(date '+%Y-%m-%d %H:%M:%S')] BACKUP"
 
 # DB-Credentials aus .env laden
-ENV_FILE="/var/www/glulando/htdocs/glulando.de/.env"
+ENV_FILE="${BASE_DIR}/.env"
 if [ -f "$ENV_FILE" ]; then
     DB_HOST=$(grep -E '^DB_HOST=' "$ENV_FILE" | cut -d= -f2 | tr -d '[:space:]"' || echo "localhost")
     DB_PORT=$(grep -E '^DB_PORT=' "$ENV_FILE" | cut -d= -f2 | tr -d '[:space:]"' || echo "3306")
