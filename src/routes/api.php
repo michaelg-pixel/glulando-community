@@ -2,7 +2,7 @@
 /**
  * glulando.de — Route Definitions
  * REST API v1 — Block 1-17
- * UPDATE 28.02.2026 #2: POST /superadmin/tenants (createTenant) hinzugefügt
+ * UPDATE 28.02.2026 #3: Passwort-vergessen + Reset-Password Routes
  */
 
 use Glulando\Core\Router;
@@ -35,10 +35,12 @@ use Glulando\Middleware\RoleMiddleware;
 return function (Router $router) {
 
     // ─── Auth (oeffentlich) ─────────────────────────────────
-    $router->post('/api/v1/auth/register', [AuthController::class, 'register']);
-    $router->post('/api/v1/auth/login',    [AuthController::class, 'login']);
-    $router->post('/api/v1/auth/logout',   [AuthController::class, 'logout']);
-    $router->post('/api/v1/auth/refresh',  [AuthController::class, 'refresh']);
+    $router->post('/api/v1/auth/register',         [AuthController::class, 'register']);
+    $router->post('/api/v1/auth/login',            [AuthController::class, 'login']);
+    $router->post('/api/v1/auth/logout',           [AuthController::class, 'logout']);
+    $router->post('/api/v1/auth/refresh',          [AuthController::class, 'refresh']);
+    $router->post('/api/v1/auth/forgot-password',  [AuthController::class, 'forgotPassword']);
+    $router->post('/api/v1/auth/reset-password',   [AuthController::class, 'resetPassword']);
 
     // ─── Webhooks (oeffentlich, Signatur-verifiziert) ───────
     $router->post('/api/webhooks/stripe',      [CreditController::class, 'stripeWebhook']);
@@ -187,6 +189,10 @@ return function (Router $router) {
         $r->get('/crm/stats',                          [AddOnController::class, 'crmStats']);
         $r->post('/crm/import',                        [AddOnController::class, 'crmImport']);
 
+        // SmartBooking Member (eingeloggt)
+        $r->get('/booking/my-appointments',            [AddOnController::class, 'bookingMyAppointments']);
+        $r->patch('/booking/appointments/{id}/cancel', [AddOnController::class, 'bookingCancelMember']);
+
     }, [new AuthMiddleware()]);
 
     // ═══════════════════════════════════════════════════════════
@@ -287,55 +293,44 @@ return function (Router $router) {
     // ═══════════════════════════════════════════════════════════
     $router->group('/api/v1/superadmin', function ($r) {
 
-        // Dashboard
         $r->get('/dashboard',                      [SuperAdminController::class, 'dashboard']);
         $r->get('/search',                         [SuperAdminController::class, 'globalSearch']);
 
-        // Kunden-Verwaltung (CRUD)
         $r->get('/tenants',                        [SuperAdminController::class, 'tenants']);
-        $r->post('/tenants',                       [SuperAdminController::class, 'createTenant']);  // NEU
+        $r->post('/tenants',                       [SuperAdminController::class, 'createTenant']);
         $r->patch('/tenants/{id}',                 [SuperAdminController::class, 'updateTenantStatus']);
         $r->get('/tenants/{id}/detail',            [SuperAdminController::class, 'tenantDetail']);
         $r->post('/tenants/{id}/suspend',          [SuperAdminController::class, 'suspendTenant']);
         $r->post('/tenants/{id}/reactivate',       [SuperAdminController::class, 'reactivateTenant']);
         $r->post('/tenants/{id}/impersonate',      [SuperAdminController::class, 'impersonate']);
 
-        // WebApps
         $r->get('/webapps',                        [SuperAdminController::class, 'webapps']);
         $r->get('/webapps/{id}/features',          [SuperAdminController::class, 'webappFeatures']);
         $r->patch('/webapps/{id}/features',        [SuperAdminController::class, 'toggleFeature']);
 
-        // Vertraege
         $r->get('/contracts',                      [SuperAdminController::class, 'contracts']);
         $r->post('/contracts/remind',              [SuperAdminController::class, 'remindContracts']);
 
-        // Credits
         $r->get('/credits',                        [SuperAdminController::class, 'creditsOverview']);
         $r->post('/credits/adjust',                [SuperAdminController::class, 'adjustCredits']);
 
-        // System-Einstellungen
         $r->get('/settings',                       [SuperAdminController::class, 'settings']);
         $r->patch('/settings',                     [SuperAdminController::class, 'updateSettings']);
         $r->post('/maintenance',                   [SuperAdminController::class, 'toggleMaintenance']);
 
-        // Audit-Log
         $r->get('/audit-log',                      [SuperAdminController::class, 'auditLog']);
 
-        // Domains
         $r->get('/domains',                        [CustomDomainController::class, 'superadminIndex']);
         $r->post('/domains/{id}/retry-ssl',        [CustomDomainController::class, 'retrySsl']);
 
-        // Revenue
         $r->get('/billing/revenue',                [BillingController::class, 'revenue']);
         $r->post('/billing/activate',              [BillingController::class, 'manualActivate']);
 
-        // Affiliates
         $r->get('/affiliates',                     [AffiliateController::class, 'superadminIndex']);
         $r->patch('/affiliates/{id}',              [AffiliateController::class, 'superadminUpdate']);
         $r->post('/affiliates/assets',             [AffiliateController::class, 'superadminCreateAsset']);
         $r->get('/affiliates/top',                 [AffiliateController::class, 'superadminTopAffiliates']);
 
-        // DSGVO & Launch
         $r->get('/compliance/deletions',               [ComplianceController::class, 'superadminDeletions']);
         $r->patch('/compliance/deletions/{id}',        [ComplianceController::class, 'superadminProcessDeletion']);
         $r->post('/compliance/data-export/{uid}',      [ComplianceController::class, 'superadminDataExport']);
@@ -347,7 +342,7 @@ return function (Router $router) {
 
     // ─── Health Check ───────────────────────────────────────
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '1.3.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '1.4.0', 'time' => date('c')]);
     });
 
     // ─── Platform Info (oeffentlich) ────────────────────────
@@ -357,7 +352,7 @@ return function (Router $router) {
         $info = [];
         foreach ($settings as $s) { $info[$s->key] = $s->value; }
         \Glulando\Core\Response::success([
-            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '1.3.0',
+            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '1.4.0',
             'maintenance' => ($info['maintenance_mode'] ?? 'false') === 'true',
             'signup_credits' => (int) ($info['signup_credits'] ?? 10),
         ]);
