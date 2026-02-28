@@ -1,14 +1,11 @@
 /**
- * glulando SPA — Core Application
- * Vanilla JS Single Page Application
- * Router + API Client + Auth + Core Pages
- * 
+ * glulando SPA — Core Application v1.2
  * FIX 28.02.2026:
- * - Auth: Refresh-Token via Cookie (credentials:include) + localStorage Fallback
- * - Sidebar: Vollständige SuperAdmin + Admin Navigation
- * - Router: superadmin-Route-Schutz
- * - Register: first_name/last_name → name-Kombination
+ * - Cache-Busting in app.php (PHP time())
  * - Admin Dashboard: KPI-Mapping an CustomerAdminController angepasst
+ * - AI Settings: Wrapper-Key ai_settings berücksichtigt
+ * - SuperAdmin: komplette Sidebar mit allen Routen
+ * - Login: credentials:include für Cookie-Support
  */
 
 // ═══════════════════════════════════════════════════
@@ -33,14 +30,11 @@ const API = {
     async request(method, path, body = null) {
         const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
         if (State.token) headers['Authorization'] = `Bearer ${State.token}`;
-
         const opts = { method, headers, credentials: 'include' };
         if (body && method !== 'GET') opts.body = JSON.stringify(body);
-
         try {
             const res = await fetch(this.base + path, opts);
             const data = await res.json();
-
             if (res.status === 401 && State.token) {
                 const refreshed = await this.refreshToken();
                 if (refreshed) return this.request(method, path, body);
@@ -58,11 +52,8 @@ const API = {
 
     async refreshToken() {
         try {
-            // Cookie wird automatisch via credentials:'include' mitgesendet
-            // + localStorage-Wert als Fallback im Body
             const res = await fetch(this.base + '/auth/refresh', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
                 credentials: 'include',
                 body: JSON.stringify({ refresh_token: localStorage.getItem('gl_refresh') }),
             });
@@ -70,7 +61,6 @@ const API = {
             const data = await res.json();
             State.token = data.data.access_token;
             localStorage.setItem('gl_token', State.token);
-            // Refresh-Token aus Response für localStorage-Sync
             if (data.data.refresh_token) localStorage.setItem('gl_refresh', data.data.refresh_token);
             return true;
         } catch { return false; }
@@ -104,13 +94,9 @@ const Router = {
 
         if (!matched) { matched = this.routes['/404'] || { handler: () => Page404() }; }
         if (matched.auth && !State.token) { return Router.navigate('/login', true); }
-
-        // SuperAdmin-Schutz: NUR superadmin darf auf /superadmin/* Routen
         if (matched.superadmin && State.user?.role !== 'superadmin') {
             return Router.navigate('/dashboard', true);
         }
-
-        // Admin-Schutz: admin ODER superadmin darf auf /admin/* Routen
         if (matched.admin && State.user?.role !== 'admin' && State.user?.role !== 'superadmin') {
             return Router.navigate('/dashboard', true);
         }
@@ -154,9 +140,8 @@ const Auth = {
 
     async login(email, password) {
         const res = await fetch(API.base + '/auth/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include', // Cookie empfangen
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
             body: JSON.stringify({ email, password }),
         });
         const data = await res.json();
@@ -164,23 +149,18 @@ const Auth = {
         State.token = data.data.access_token;
         State.user = data.data.user;
         localStorage.setItem('gl_token', State.token);
-        // Refresh-Token auch in localStorage als Fallback
         if (data.data.refresh_token) localStorage.setItem('gl_refresh', data.data.refresh_token);
         return true;
     },
 
     async register(formData) {
-        // first_name + last_name → name kombinieren
         const payload = { ...formData };
         if (payload.first_name && !payload.name) {
             payload.name = (payload.first_name + ' ' + (payload.last_name || '')).trim();
         }
-
         const res = await fetch(API.base + '/auth/register', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include', // Cookie empfangen
-            body: JSON.stringify(payload),
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            credentials: 'include', body: JSON.stringify(payload),
         });
         const data = await res.json();
         if (!res.ok) { Toast.error(data.message || 'Registrierung fehlgeschlagen'); return false; }
@@ -192,11 +172,9 @@ const Auth = {
     },
 
     logout() {
-        // Server-Logout (Cookie löschen)
         fetch(API.base + '/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
         State.token = null; State.user = null;
-        localStorage.removeItem('gl_token');
-        localStorage.removeItem('gl_refresh');
+        localStorage.removeItem('gl_token'); localStorage.removeItem('gl_refresh');
         Router.navigate('/login', true);
     },
 };
@@ -249,7 +227,7 @@ const H = {
 };
 
 // ═══════════════════════════════════════════════════
-// SVG ICONS (inline, kein External-Dependency)
+// SVG ICONS
 // ═══════════════════════════════════════════════════
 const Icons = {
     home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-9 9 9"/><path d="M9 21V9h6v12"/></svg>',
@@ -276,15 +254,13 @@ const Icons = {
     globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>',
     dollar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>',
     file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>',
-    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
-    link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>',
     list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
+    link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>',
 };
-
 const icon = (name, cls = '') => `<span class="icon ${cls}">${Icons[name] || ''}</span>`;
 
 // ═══════════════════════════════════════════════════
-// LAYOUT
+// LAYOUT — vollständige Sidebar inkl. SuperAdmin
 // ═══════════════════════════════════════════════════
 const Layout = {
     shell() {
@@ -292,57 +268,46 @@ const Layout = {
         const isAdmin = u && (u.role === 'admin' || u.role === 'superadmin');
         const isSuperAdmin = u && u.role === 'superadmin';
         const cur = Router.current || '';
-
-        const navLink = (href, iconName, label) => {
-            const active = cur === href || (href !== '/dashboard' && cur.startsWith(href));
-            return `<a href="${href}" data-link class="${active ? 'active' : ''}">${icon(iconName)} ${label}</a>`;
+        const nav = (href, ico, label) => {
+            const active = cur === href || (href.length > 1 && cur.startsWith(href));
+            return `<a href="${href}" data-link class="${active ? 'active' : ''}">${icon(ico)} ${label}</a>`;
         };
 
         return `
         <div class="layout">
             <nav class="sidebar ${State.sidebarOpen ? 'open' : ''}" id="sidebar">
-                <div class="sidebar-logo">
-                    <span>glu</span>lando
-                </div>
+                <div class="sidebar-logo"><span>glu</span>lando</div>
                 <div class="sidebar-nav">
-                    ${navLink('/dashboard', 'home', 'Dashboard')}
-                    ${navLink('/chat', 'chat', 'KI-Coach')}
-                    ${navLink('/feed', 'users', 'Community')}
-                    ${navLink('/courses', 'book', 'Kurse')}
-                    ${navLink('/webinars', 'video', 'Webinare')}
-                    ${navLink('/content', 'calendar', 'ContentFlow')}
-                    ${navLink('/crm', 'target', 'SmartCRM')}
-                    ${navLink('/credits', 'credit', 'Credits')}
-                    ${navLink('/support', 'support', 'Support')}
+                    ${nav('/dashboard','home','Dashboard')}
+                    ${nav('/chat','chat','KI-Coach')}
+                    ${nav('/feed','users','Community')}
+                    ${nav('/courses','book','Kurse')}
+                    ${nav('/webinars','video','Webinare')}
+                    ${nav('/content','calendar','ContentFlow')}
+                    ${nav('/crm','target','SmartCRM')}
+                    ${nav('/credits','credit','Credits')}
+                    ${nav('/support','support','Support')}
 
                     ${isAdmin ? `
-                    <div class="sidebar-section">
-                        <span>${icon('admin')} Admin</span>
-                    </div>
-                    ${navLink('/admin', 'chart', 'Übersicht')}
-                    ${navLink('/admin/members', 'users', 'Mitglieder')}
-                    ${navLink('/admin/courses', 'book', 'Kurse')}
-                    ${navLink('/admin/webinars', 'video', 'Webinare')}
-                    ${navLink('/admin/vsls', 'video', 'VSLs')}
-                    ${navLink('/admin/support', 'support', 'Support')}
-                    ${navLink('/admin/analytics', 'chart', 'Analytics')}
-                    ${navLink('/admin/settings', 'settings', 'Einstellungen')}
-                    ${navLink('/admin/booking', 'calendar', 'Termine')}
+                    <div class="sidebar-section"><span>${icon('admin')} Admin</span></div>
+                    ${nav('/admin','chart','Übersicht')}
+                    ${nav('/admin/members','users','Mitglieder')}
+                    ${nav('/admin/settings','settings','Einstellungen')}
+                    ${nav('/admin/analytics','chart','Analytics')}
+                    ${nav('/admin/booking','calendar','Termine')}
                     ` : ''}
 
                     ${isSuperAdmin ? `
-                    <div class="sidebar-section">
-                        <span>${icon('zap')} SuperAdmin</span>
-                    </div>
-                    ${navLink('/superadmin', 'globe', 'Dashboard')}
-                    ${navLink('/superadmin/tenants', 'users', 'Kunden')}
-                    ${navLink('/superadmin/webapps', 'link', 'WebApps')}
-                    ${navLink('/superadmin/contracts', 'file', 'Verträge')}
-                    ${navLink('/superadmin/credits', 'credit', 'Credits')}
-                    ${navLink('/superadmin/revenue', 'dollar', 'Revenue')}
-                    ${navLink('/superadmin/settings', 'settings', 'System')}
-                    ${navLink('/superadmin/audit', 'list', 'Audit-Log')}
-                    ${navLink('/superadmin/launch', 'zap', 'Launch-Check')}
+                    <div class="sidebar-section"><span>${icon('zap')} SuperAdmin</span></div>
+                    ${nav('/superadmin','globe','Dashboard')}
+                    ${nav('/superadmin/tenants','users','Kunden')}
+                    ${nav('/superadmin/webapps','link','WebApps')}
+                    ${nav('/superadmin/contracts','file','Verträge')}
+                    ${nav('/superadmin/credits','credit','Credits')}
+                    ${nav('/superadmin/revenue','dollar','Revenue')}
+                    ${nav('/superadmin/settings','settings','System')}
+                    ${nav('/superadmin/audit','list','Audit-Log')}
+                    ${nav('/superadmin/launch','zap','Launch-Check')}
                     ` : ''}
                 </div>
                 <div class="sidebar-footer">
@@ -399,29 +364,22 @@ const Layout = {
 // PAGES
 // ═══════════════════════════════════════════════════
 
-// ─── Login ──────────────────────────────────────
 async function PageLogin(_, el) {
     el.innerHTML = `
-    <div class="auth-page">
-        <div class="auth-card">
-            <div class="logo"><span>glu</span>lando</div>
-            <h1>Willkommen zurück</h1>
-            <p>Melde dich an, um fortzufahren</p>
-            <form id="login-form">
-                <div class="form-group">
-                    <label class="form-label">E-Mail</label>
-                    <input class="form-input" type="email" name="email" required placeholder="deine@email.de" autofocus>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">Passwort</label>
-                    <input class="form-input" type="password" name="password" required placeholder="••••••••">
-                </div>
-                <button class="btn btn-primary btn-block btn-lg" type="submit">Anmelden</button>
-            </form>
-            <div class="auth-divider">oder</div>
-            <p style="text-align:center;"><a href="/register" data-link>Noch kein Konto? Registrieren</a></p>
-        </div>
-    </div>`;
+    <div class="auth-page"><div class="auth-card">
+        <div class="logo"><span>glu</span>lando</div>
+        <h1>Willkommen zurück</h1>
+        <p>Melde dich an, um fortzufahren</p>
+        <form id="login-form">
+            <div class="form-group"><label class="form-label">E-Mail</label>
+                <input class="form-input" type="email" name="email" required placeholder="deine@email.de" autofocus></div>
+            <div class="form-group"><label class="form-label">Passwort</label>
+                <input class="form-input" type="password" name="password" required placeholder="••••••••"></div>
+            <button class="btn btn-primary btn-block btn-lg" type="submit">Anmelden</button>
+        </form>
+        <div class="auth-divider">oder</div>
+        <p style="text-align:center;"><a href="/register" data-link>Noch kein Konto? Registrieren</a></p>
+    </div></div>`;
 
     document.getElementById('login-form').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -434,31 +392,26 @@ async function PageLogin(_, el) {
     });
 }
 
-// ─── Register ───────────────────────────────────
 async function PageRegister(_, el) {
     el.innerHTML = `
-    <div class="auth-page">
-        <div class="auth-card">
-            <div class="logo"><span>glu</span>lando</div>
-            <h1>Konto erstellen</h1>
-            <p>Starte jetzt dein KI-Business</p>
-            <form id="register-form">
-                <div class="form-row">
-                    <div class="form-group"><label class="form-label">Vorname</label>
-                        <input class="form-input" name="first_name" required placeholder="Max"></div>
-                    <div class="form-group"><label class="form-label">Nachname</label>
-                        <input class="form-input" name="last_name" required placeholder="Mustermann"></div>
-                </div>
-                <div class="form-group"><label class="form-label">E-Mail</label>
-                    <input class="form-input" type="email" name="email" required placeholder="max@email.de"></div>
-                <div class="form-group"><label class="form-label">Passwort</label>
-                    <input class="form-input" type="password" name="password" required minlength="8" placeholder="Mind. 8 Zeichen"></div>
-                <button class="btn btn-primary btn-block btn-lg" type="submit">Registrieren</button>
-            </form>
-            <div class="auth-divider">oder</div>
-            <p style="text-align:center;"><a href="/login" data-link>Bereits ein Konto? Anmelden</a></p>
-        </div>
-    </div>`;
+    <div class="auth-page"><div class="auth-card">
+        <div class="logo"><span>glu</span>lando</div>
+        <h1>Konto erstellen</h1>
+        <form id="register-form">
+            <div class="form-row">
+                <div class="form-group"><label class="form-label">Vorname</label>
+                    <input class="form-input" name="first_name" required placeholder="Max"></div>
+                <div class="form-group"><label class="form-label">Nachname</label>
+                    <input class="form-input" name="last_name" required placeholder="Mustermann"></div>
+            </div>
+            <div class="form-group"><label class="form-label">E-Mail</label>
+                <input class="form-input" type="email" name="email" required></div>
+            <div class="form-group"><label class="form-label">Passwort</label>
+                <input class="form-input" type="password" name="password" required minlength="8"></div>
+            <button class="btn btn-primary btn-block btn-lg" type="submit">Registrieren</button>
+        </form>
+        <p style="text-align:center;margin-top:16px;"><a href="/login" data-link>Bereits ein Konto? Anmelden</a></p>
+    </div></div>`;
 
     document.getElementById('register-form').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -471,18 +424,16 @@ async function PageRegister(_, el) {
     });
 }
 
-// ─── Dashboard ──────────────────────────────────
 async function PageDashboard(_, el) {
     Layout.setTitle('Dashboard');
     const isAdmin = State.user?.role === 'admin' || State.user?.role === 'superadmin';
-    el.innerHTML = '<div class="kpi-grid"><div class="card kpi-card skeleton" style="height:100px"></div><div class="card kpi-card skeleton" style="height:100px"></div><div class="card kpi-card skeleton" style="height:100px"></div><div class="card kpi-card skeleton" style="height:100px"></div></div>';
+    el.innerHTML = '<div class="kpi-grid">' + Array(4).fill('<div class="card kpi-card skeleton" style="height:100px"></div>').join('') + '</div>';
 
     const [stats, credits, notifs] = await Promise.all([
         API.get('/webapp/stats'),
         API.get('/credits/balance'),
         API.get('/notifications/unread-count'),
     ]);
-
     State.unreadCount = notifs?.unread_count || 0;
 
     el.innerHTML = `
@@ -493,65 +444,39 @@ async function PageDashboard(_, el) {
             <div style="font-size:32px;">🛡️</div>
             <div>
                 <div class="font-semibold">Admin-Bereich verfügbar</div>
-                <div style="opacity:.8;font-size:14px;">Du hast Zugriff auf alle Admin-Funktionen. Konfiguriere deinen KI-Agent, verwalte Mitglieder und Einstellungen.</div>
+                <div style="opacity:.8;font-size:14px;">Konfiguriere deinen KI-Agent, verwalte Mitglieder und Einstellungen.</div>
             </div>
-            <div class="flex gap-2" style="margin-left:auto;">
-                <a href="/admin/settings#ai" data-link class="btn btn-sm" style="background:#fff;color:#1E40AF;font-weight:600;">⚙️ KI-Agent einrichten</a>
-                <a href="/admin" data-link class="btn btn-sm" style="background:rgba(255,255,255,.2);color:#fff;">Admin-Panel →</a>
+            <div class="flex gap-2" style="margin-left:auto;flex-shrink:0;">
+                <a href="/admin/settings#ai" data-link class="btn btn-sm" style="background:#fff;color:#1E40AF;font-weight:600;">⚙️ KI-Agent</a>
+                <a href="/admin" data-link class="btn btn-sm" style="background:rgba(255,255,255,.2);color:#fff;">Admin →</a>
             </div>
         </div>
     </div>
     ` : ''}
     <div class="kpi-grid">
-        <div class="card kpi-card">
-            <div class="kpi-label">Credits</div>
-            <div class="kpi-value">${credits?.balance ?? 0}</div>
-            <a href="/credits" data-link class="text-sm">Credits kaufen →</a>
-        </div>
-        <div class="card kpi-card">
-            <div class="kpi-label">Mitglieder</div>
-            <div class="kpi-value">${stats?.members_count ?? 0}</div>
-        </div>
-        <div class="card kpi-card">
-            <div class="kpi-label">Beiträge</div>
-            <div class="kpi-value">${stats?.posts_count ?? 0}</div>
-        </div>
-        <div class="card kpi-card">
-            <div class="kpi-label">Ungelesen</div>
-            <div class="kpi-value">${State.unreadCount}</div>
-            <a href="/notifications" data-link class="text-sm">Benachrichtigungen →</a>
-        </div>
+        <div class="card kpi-card"><div class="kpi-label">Credits</div><div class="kpi-value">${credits?.balance ?? 0}</div><a href="/credits" data-link class="text-sm">kaufen →</a></div>
+        <div class="card kpi-card"><div class="kpi-label">Mitglieder</div><div class="kpi-value">${stats?.members_count ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Beiträge</div><div class="kpi-value">${stats?.posts_count ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Ungelesen</div><div class="kpi-value">${State.unreadCount}</div><a href="/notifications" data-link class="text-sm">anzeigen →</a></div>
     </div>
     <div class="grid-2">
-        <div class="card">
-            <div class="card-header"><h3>Schnellstart</h3></div>
-            <div class="card-body">
-                <div class="flex flex-col gap-3">
-                    <a href="/chat" data-link class="btn btn-primary btn-block">${icon('chat')} KI-Coach starten</a>
-                    <a href="/feed" data-link class="btn btn-secondary btn-block">${icon('users')} Community Feed</a>
-                    <a href="/courses" data-link class="btn btn-secondary btn-block">${icon('book')} Kurse entdecken</a>
-                </div>
-            </div>
-        </div>
-        <div class="card">
-            <div class="card-header"><h3>Letzte Aktivität</h3></div>
-            <div class="card-body">
-                <p class="text-muted text-sm">Starte deinen ersten Chat mit dem KI-Coach, um personalisierte Empfehlungen zu erhalten.</p>
-            </div>
-        </div>
+        <div class="card"><div class="card-header"><h3>Schnellstart</h3></div><div class="card-body flex flex-col gap-3">
+            <a href="/chat" data-link class="btn btn-primary btn-block">${icon('chat')} KI-Coach starten</a>
+            <a href="/feed" data-link class="btn btn-secondary btn-block">${icon('users')} Community Feed</a>
+            <a href="/courses" data-link class="btn btn-secondary btn-block">${icon('book')} Kurse</a>
+        </div></div>
+        <div class="card"><div class="card-header"><h3>Letzte Aktivität</h3></div><div class="card-body">
+            <p class="text-muted text-sm">Starte deinen ersten Chat mit dem KI-Coach.</p>
+        </div></div>
     </div>`;
 }
 
-// ─── KI-Chat ────────────────────────────────────
 async function PageChat(_, el) {
     Layout.setTitle('KI-Coach');
     el.innerHTML = `
     <div class="chat-container">
         <div class="chat-messages" id="chat-messages">
-            <div class="chat-bubble ai">
-                <div class="agent-name">🤖 KI-Coach</div>
-                Hallo! Ich bin dein persönlicher Business-Coach. Wie kann ich dir helfen?
-            </div>
+            <div class="chat-bubble ai"><div class="agent-name">🤖 KI-Coach</div>Hallo! Ich bin dein persönlicher Business-Coach. Wie kann ich dir helfen?</div>
         </div>
         <div class="chat-typing hidden" id="chat-typing">KI-Coach schreibt...</div>
         <div class="chat-input-bar">
@@ -567,37 +492,30 @@ async function PageChat(_, el) {
         history.messages.forEach(m => {
             msgs.innerHTML += `<div class="chat-bubble ${m.role === 'user' ? 'user' : 'ai'}">
                 ${m.role !== 'user' ? '<div class="agent-name">🤖 ' + H.esc(m.agent_type || 'KI-Coach') + '</div>' : ''}
-                ${H.esc(m.content)}
-            </div>`;
+                ${H.esc(m.content)}</div>`;
         });
         msgs.scrollTop = msgs.scrollHeight;
     }
 
     const sendMsg = async () => {
         const input = document.getElementById('chat-input');
-        const msg = input.value.trim();
-        if (!msg) return;
+        const msg = input.value.trim(); if (!msg) return;
         input.value = '';
-
         const msgs = document.getElementById('chat-messages');
         msgs.innerHTML += `<div class="chat-bubble user">${H.esc(msg)}</div>`;
         msgs.scrollTop = msgs.scrollHeight;
-
         document.getElementById('chat-typing').classList.remove('hidden');
         const res = await API.post('/chat/message', { message: msg, agent_type: 'coach' });
         document.getElementById('chat-typing').classList.add('hidden');
-
         if (res?.response) {
             msgs.innerHTML += `<div class="chat-bubble ai"><div class="agent-name">🤖 KI-Coach</div>${H.esc(res.response)}</div>`;
             msgs.scrollTop = msgs.scrollHeight;
         }
     };
-
     document.getElementById('chat-send').addEventListener('click', sendMsg);
     document.getElementById('chat-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMsg(); });
 }
 
-// ─── Community Feed ─────────────────────────────
 async function PageFeed(_, el) {
     Layout.setTitle('Community');
     el.innerHTML = `
@@ -605,25 +523,21 @@ async function PageFeed(_, el) {
         <h1 class="page-title" style="margin:0">Community Feed</h1>
         <button class="btn btn-primary" id="new-post-btn">${icon('plus')} Neuer Beitrag</button>
     </div>
-    <div id="post-form" class="card mb-4 hidden">
-        <div class="card-body">
-            <textarea class="form-textarea" id="post-content" placeholder="Was beschäftigt dich gerade?"></textarea>
-            <div class="flex justify-between items-center mt-4">
-                <span class="text-sm text-muted">Teile deine Gedanken mit der Community</span>
-                <button class="btn btn-primary btn-sm" id="submit-post">Posten</button>
-            </div>
+    <div id="post-form" class="card mb-4 hidden"><div class="card-body">
+        <textarea class="form-textarea" id="post-content" placeholder="Was beschäftigt dich gerade?"></textarea>
+        <div class="flex justify-between items-center mt-4">
+            <span class="text-sm text-muted">Teile deine Gedanken mit der Community</span>
+            <button class="btn btn-primary btn-sm" id="submit-post">Posten</button>
         </div>
-    </div>
+    </div></div>
     <div id="feed-list"><div class="card"><div class="card-body skeleton" style="height:120px"></div></div></div>`;
 
     document.getElementById('new-post-btn').addEventListener('click', () => {
         document.getElementById('post-form').classList.toggle('hidden');
         document.getElementById('post-content').focus();
     });
-
     document.getElementById('submit-post').addEventListener('click', async () => {
-        const content = document.getElementById('post-content').value.trim();
-        if (!content) return;
+        const content = document.getElementById('post-content').value.trim(); if (!content) return;
         const res = await API.post('/posts', { content });
         if (res) { Toast.success('Beitrag veröffentlicht!'); loadFeed(); }
         document.getElementById('post-content').value = '';
@@ -634,79 +548,53 @@ async function PageFeed(_, el) {
         const data = await API.get('/feed?page=1&limit=20');
         const list = document.getElementById('feed-list');
         if (!data?.posts?.length) {
-            list.innerHTML = '<div class="empty-state"><div class="icon">📝</div><h3>Noch keine Beiträge</h3><p>Sei der Erste und teile etwas mit der Community!</p></div>';
-            return;
+            list.innerHTML = '<div class="empty-state"><div class="icon">📝</div><h3>Noch keine Beiträge</h3></div>'; return;
         }
         list.innerHTML = data.posts.map(p => `
-            <div class="card feed-post">
-                <div class="card-body">
-                    <div class="post-header">
-                        <div class="avatar">${H.initials(p)}</div>
-                        <div>
-                            <div class="font-semibold">${H.esc(p.first_name || p.name || '')} ${H.esc(p.last_name || '')}</div>
-                            <div class="post-meta">${H.ago(p.created_at)}</div>
-                        </div>
-                    </div>
-                    <div class="post-content">${H.esc(p.content)}</div>
-                    <div class="post-actions">
-                        <button class="btn btn-ghost btn-sm like-btn" data-id="${p.id}">${icon('heart')} ${p.likes_count || 0}</button>
-                        <button class="btn btn-ghost btn-sm">${icon('comment')} ${p.comments_count || 0}</button>
-                    </div>
+            <div class="card feed-post"><div class="card-body">
+                <div class="post-header">
+                    <div class="avatar">${H.initials(p)}</div>
+                    <div><div class="font-semibold">${H.esc(p.first_name || p.name || '')} ${H.esc(p.last_name || '')}</div>
+                    <div class="post-meta">${H.ago(p.created_at)}</div></div>
                 </div>
-            </div>
-        `).join('');
-
+                <div class="post-content">${H.esc(p.content)}</div>
+                <div class="post-actions">
+                    <button class="btn btn-ghost btn-sm like-btn" data-id="${p.id}">${icon('heart')} ${p.likes_count || 0}</button>
+                    <button class="btn btn-ghost btn-sm">${icon('comment')} ${p.comments_count || 0}</button>
+                </div>
+            </div></div>`).join('');
         list.querySelectorAll('.like-btn').forEach(b => {
-            b.addEventListener('click', async () => {
-                await API.post(`/posts/${b.dataset.id}/like`);
-                loadFeed();
-            });
+            b.addEventListener('click', async () => { await API.post(`/posts/${b.dataset.id}/like`); loadFeed(); });
         });
     }
     loadFeed();
 }
 
-// ─── Kurse ──────────────────────────────────────
 async function PageCourses(_, el) {
     Layout.setTitle('Kurse');
-    el.innerHTML = '<h1 class="page-title">Videokurse</h1><div id="course-list" class="skeleton" style="height:200px"></div>';
-
     const data = await API.get('/courses');
-    const list = document.getElementById('course-list');
-    list.className = '';
-
+    el.innerHTML = '<h1 class="page-title">Videokurse</h1>';
     if (!data?.courses?.length) {
-        list.innerHTML = '<div class="empty-state"><div class="icon">📚</div><h3>Noch keine Kurse</h3><p>Bald verfügbar — dein Admin arbeitet daran!</p></div>';
-        return;
+        el.innerHTML += '<div class="empty-state"><div class="icon">📚</div><h3>Noch keine Kurse</h3></div>'; return;
     }
-
-    list.innerHTML = '<div class="kpi-grid">' + data.courses.map(c => `
-        <div class="card" style="cursor:pointer;" onclick="Router.navigate('/courses/${c.id}')">
-            <div class="card-body">
-                <h3 style="margin-bottom:8px;">${H.esc(c.title)}</h3>
-                <p class="text-sm text-muted mb-3">${H.truncate(c.description, 120)}</p>
-                <div class="flex items-center gap-2">
-                    <span class="badge badge-info">${c.video_count || 0} Videos</span>
-                    ${c.access_level === 'premium' ? '<span class="badge badge-warning">Premium</span>' : '<span class="badge badge-success">Frei</span>'}
-                </div>
+    el.innerHTML += '<div class="kpi-grid">' + data.courses.map(c => `
+        <div class="card" style="cursor:pointer;" onclick="Router.navigate('/courses/${c.id}')"><div class="card-body">
+            <h3>${H.esc(c.title)}</h3>
+            <p class="text-sm text-muted mb-3">${H.truncate(c.description, 120)}</p>
+            <div class="flex gap-2"><span class="badge badge-info">${c.video_count || 0} Videos</span>
+            ${c.access_level === 'premium' ? '<span class="badge badge-warning">Premium</span>' : '<span class="badge badge-success">Frei</span>'}
             </div>
-        </div>
-    `).join('') + '</div>';
+        </div></div>`).join('') + '</div>';
 }
 
-// ─── Credits ────────────────────────────────────
 async function PageCredits(_, el) {
     Layout.setTitle('Credits');
-    el.innerHTML = '<h1 class="page-title">Credits</h1><div class="skeleton" style="height:300px" id="credits-area"></div>';
-
+    el.innerHTML = '<h1 class="page-title">Credits</h1><div class="skeleton" id="credits-area" style="height:300px"></div>';
     const [balance, packages, history] = await Promise.all([
-        API.get('/credits/balance'),
-        API.get('/credits/packages'),
-        API.get('/credits/history?limit=20'),
+        API.get('/credits/balance'), API.get('/credits/packages'), API.get('/credits/history?limit=20'),
     ]);
-
-    document.getElementById('credits-area').className = '';
-    document.getElementById('credits-area').innerHTML = `
+    document.getElementById('credits-area').outerHTML = `
+    <div id="credits-area">
     <div class="card kpi-card mb-6" style="text-align:center;padding:32px;">
         <div class="kpi-label">Dein Guthaben</div>
         <div class="kpi-value" style="font-size:48px;">${balance?.balance ?? 0} Credits</div>
@@ -714,30 +602,25 @@ async function PageCredits(_, el) {
     <h2 class="font-semibold mb-3">Pakete kaufen</h2>
     <div class="kpi-grid mb-6">
         ${(packages?.packages || []).map(p => `
-            <div class="card" style="text-align:center;padding:24px;">
-                ${p.badge_text ? `<span class="badge badge-warning mb-2">${H.esc(p.badge_text)}</span>` : ''}
-                <h3>${H.esc(p.name)}</h3>
-                <div style="font-size:32px;font-weight:700;margin:12px 0;">${p.credits} Credits</div>
-                <div class="text-muted mb-3">${H.formatEur(p.price_eur)}</div>
-                <button class="btn btn-primary btn-block buy-credits" data-id="${p.id}">Kaufen</button>
-            </div>
-        `).join('')}
+        <div class="card" style="text-align:center;padding:24px;">
+            ${p.badge_text ? `<span class="badge badge-warning mb-2">${H.esc(p.badge_text)}</span>` : ''}
+            <h3>${H.esc(p.name)}</h3>
+            <div style="font-size:32px;font-weight:700;margin:12px 0;">${p.credits}</div>
+            <div class="text-muted mb-3">${H.formatEur(p.price_eur)}</div>
+            <button class="btn btn-primary btn-block buy-credits" data-id="${p.id}">Kaufen</button>
+        </div>`).join('')}
     </div>
-    <h2 class="font-semibold mb-3">Verlauf</h2>
     <div class="card"><div class="table-wrap"><table>
         <thead><tr><th>Datum</th><th>Typ</th><th>Betrag</th><th>Beschreibung</th></tr></thead>
-        <tbody>
-            ${(history?.transactions || []).map(t => `
-                <tr>
-                    <td>${new Date(t.created_at).toLocaleDateString('de-DE')}</td>
-                    <td><span class="badge ${t.type === 'credit' ? 'badge-success' : 'badge-danger'}">${t.type}</span></td>
-                    <td class="font-semibold">${t.type === 'credit' ? '+' : ''}${t.amount}</td>
-                    <td class="text-muted">${H.esc(t.description || '')}</td>
-                </tr>
-            `).join('') || '<tr><td colspan="4" class="text-muted" style="text-align:center;padding:32px;">Noch keine Transaktionen</td></tr>'}
+        <tbody>${(history?.transactions || []).map(t => `
+            <tr><td>${new Date(t.created_at).toLocaleDateString('de-DE')}</td>
+            <td><span class="badge ${t.type === 'credit' ? 'badge-success' : 'badge-danger'}">${t.type}</span></td>
+            <td>${t.type === 'credit' ? '+' : ''}${t.amount}</td>
+            <td class="text-muted">${H.esc(t.description || '')}</td></tr>`).join('') ||
+            '<tr><td colspan="4" class="text-muted" style="text-align:center;padding:32px;">Keine Transaktionen</td></tr>'}
         </tbody>
-    </table></div></div>`;
-
+    </table></div></div>
+    </div>`;
     el.querySelectorAll('.buy-credits').forEach(b => {
         b.addEventListener('click', async () => {
             b.disabled = true; b.innerHTML = '<span class="spinner-sm"></span>';
@@ -748,7 +631,6 @@ async function PageCredits(_, el) {
     });
 }
 
-// ─── Support ────────────────────────────────────
 async function PageSupport(_, el) {
     Layout.setTitle('Support');
     el.innerHTML = `
@@ -757,38 +639,29 @@ async function PageSupport(_, el) {
         <button class="btn btn-primary" id="new-ticket-btn">${icon('plus')} Neues Ticket</button>
     </div>
     <div id="tickets-list"><div class="skeleton" style="height:200px"></div></div>`;
-
     const data = await API.get('/support/tickets');
     const list = document.getElementById('tickets-list');
-
     if (!data?.tickets?.length) {
-        list.innerHTML = '<div class="empty-state"><div class="icon">💬</div><h3>Keine Tickets</h3><p>Alles in Ordnung? Erstelle ein Ticket wenn du Hilfe brauchst.</p></div>';
+        list.innerHTML = '<div class="empty-state"><div class="icon">💬</div><h3>Keine Tickets</h3></div>';
     } else {
         list.innerHTML = data.tickets.map(t => `
             <div class="card mb-3" style="cursor:pointer;" onclick="Router.navigate('/support/${t.id}')">
                 <div class="card-body flex justify-between items-center">
-                    <div>
-                        <div class="font-semibold">${H.esc(t.subject)}</div>
-                        <div class="text-sm text-muted">${H.ago(t.created_at)}</div>
-                    </div>
+                    <div><div class="font-semibold">${H.esc(t.subject)}</div>
+                    <div class="text-sm text-muted">${H.ago(t.created_at)}</div></div>
                     <span class="badge ${t.status === 'resolved' ? 'badge-success' : t.status === 'open' ? 'badge-warning' : 'badge-neutral'}">${t.status}</span>
                 </div>
-            </div>
-        `).join('');
+            </div>`).join('');
     }
-
     document.getElementById('new-ticket-btn').addEventListener('click', () => {
-        const subject = prompt('Betreff:');
-        if (!subject) return;
-        const message = prompt('Deine Nachricht:');
-        if (!message) return;
+        const subject = prompt('Betreff:'); if (!subject) return;
+        const message = prompt('Nachricht:'); if (!message) return;
         API.post('/support/tickets', { subject, message }).then(res => {
             if (res) { Toast.success('Ticket erstellt!'); Router.navigate('/support'); }
         });
     });
 }
 
-// ─── ContentFlow ────────────────────────────────
 async function PageContent(_, el) {
     Layout.setTitle('ContentFlow');
     el.innerHTML = `
@@ -796,7 +669,7 @@ async function PageContent(_, el) {
         <h1 class="page-title" style="margin:0">Content-Kalender</h1>
         <div class="flex gap-2">
             <button class="btn btn-secondary btn-sm" id="ai-ideas-btn">🤖 KI-Ideen</button>
-            <button class="btn btn-primary" id="new-content-btn">${icon('plus')} Neuer Content</button>
+            <button class="btn btn-primary" id="new-content-btn">${icon('plus')} Neu</button>
         </div>
     </div>
     <div class="tabs" id="content-tabs">
@@ -804,63 +677,48 @@ async function PageContent(_, el) {
         <button class="tab" data-status="idea">💡 Ideen</button>
         <button class="tab" data-status="draft">📝 Entwürfe</button>
         <button class="tab" data-status="scheduled">📅 Geplant</button>
-        <button class="tab" data-status="published">✅ Veröffentlicht</button>
+        <button class="tab" data-status="published">✅ Live</button>
     </div>
     <div id="content-list"><div class="skeleton" style="height:200px"></div></div>`;
 
     let currentStatus = '';
-
     async function loadContent() {
         const data = await API.get(`/content-calendar?status=${currentStatus}`);
         const list = document.getElementById('content-list');
         if (!data?.items?.length) {
-            list.innerHTML = '<div class="empty-state"><div class="icon">📅</div><h3>Kein Content</h3><p>Erstelle deinen ersten Content oder lass die KI Ideen generieren!</p></div>';
-            return;
+            list.innerHTML = '<div class="empty-state"><div class="icon">📅</div><h3>Kein Content</h3></div>'; return;
         }
         list.innerHTML = data.items.map(i => `
-            <div class="card mb-3">
-                <div class="card-body flex justify-between items-center">
-                    <div>
-                        <div class="font-semibold">${H.esc(i.title)}</div>
-                        <div class="flex gap-2 mt-2">
-                            <span class="badge badge-info">${i.platform}</span>
-                            <span class="badge badge-neutral">${i.post_type}</span>
-                            <span class="badge ${i.status === 'published' ? 'badge-success' : i.status === 'scheduled' ? 'badge-warning' : 'badge-neutral'}">${i.status}</span>
-                        </div>
-                    </div>
-                    <div class="text-sm text-muted">${i.scheduled_at ? new Date(i.scheduled_at).toLocaleDateString('de-DE') : H.ago(i.created_at)}</div>
-                </div>
-            </div>
-        `).join('');
+            <div class="card mb-3"><div class="card-body flex justify-between items-center">
+                <div><div class="font-semibold">${H.esc(i.title)}</div>
+                <div class="flex gap-2 mt-2">
+                    <span class="badge badge-info">${i.platform}</span>
+                    <span class="badge ${i.status === 'published' ? 'badge-success' : i.status === 'scheduled' ? 'badge-warning' : 'badge-neutral'}">${i.status}</span>
+                </div></div>
+                <div class="text-sm text-muted">${i.scheduled_at ? new Date(i.scheduled_at).toLocaleDateString('de-DE') : H.ago(i.created_at)}</div>
+            </div></div>`).join('');
     }
-
     document.getElementById('content-tabs').addEventListener('click', (e) => {
-        if (e.target.classList.contains('tab')) {
-            document.querySelectorAll('#content-tabs .tab').forEach(t => t.classList.remove('active'));
-            e.target.classList.add('active');
-            currentStatus = e.target.dataset.status;
-            loadContent();
-        }
+        if (!e.target.classList.contains('tab')) return;
+        document.querySelectorAll('#content-tabs .tab').forEach(t => t.classList.remove('active'));
+        e.target.classList.add('active');
+        currentStatus = e.target.dataset.status;
+        loadContent();
     });
-
     document.getElementById('new-content-btn').addEventListener('click', () => {
-        const title = prompt('Titel:');
-        if (!title) return;
+        const title = prompt('Titel:'); if (!title) return;
         API.post('/content-calendar', { title, platform: 'instagram', status: 'idea' }).then(res => {
-            if (res) { Toast.success('Content erstellt!'); loadContent(); }
+            if (res) { Toast.success('Erstellt!'); loadContent(); }
         });
     });
-
     document.getElementById('ai-ideas-btn').addEventListener('click', async () => {
         Toast.info('KI generiert Ideen...');
         const res = await API.post('/content-calendar/ai-ideas', { niche: 'Online-Business', platform: 'instagram', count: 10 });
-        if (res?.ideas) { Toast.success('10 neue Ideen generiert!'); loadContent(); }
+        if (res?.ideas) { Toast.success('10 neue Ideen!'); loadContent(); }
     });
-
     loadContent();
 }
 
-// ─── CRM ────────────────────────────────────────
 async function PageCRM(_, el) {
     Layout.setTitle('SmartCRM');
     el.innerHTML = `
@@ -869,139 +727,110 @@ async function PageCRM(_, el) {
         <button class="btn btn-primary" id="new-lead-btn">${icon('plus')} Neuer Lead</button>
     </div>
     <div id="pipeline"><div class="skeleton" style="height:400px"></div></div>`;
-
     const data = await API.get('/crm/pipeline');
     const pipeline = document.getElementById('pipeline');
-
     if (!data?.pipeline) { pipeline.innerHTML = '<div class="empty-state"><div class="icon">🎯</div><h3>Noch keine Leads</h3></div>'; return; }
-
-    const stageNames = { new: 'Neu', contacted: 'Kontaktiert', qualified: 'Qualifiziert', proposal: 'Angebot', negotiation: 'Verhandlung', won: 'Gewonnen ✅', lost: 'Verloren ❌' };
-
+    const stageNames = { new: 'Neu', contacted: 'Kontaktiert', qualified: 'Qualifiziert', proposal: 'Angebot', won: 'Gewonnen ✅', lost: 'Verloren ❌' };
     pipeline.innerHTML = '<div class="pipeline">' + Object.entries(data.pipeline).map(([stage, d]) => `
-        <div class="pipeline-col">
-            <h4>${stageNames[stage] || stage} (${d.count}) ${d.total_value > 0 ? `— ${H.formatEur(d.total_value)}` : ''}</h4>
-            ${d.leads.map(l => `
-                <div class="pipeline-card">
-                    <div class="font-semibold text-sm">${H.esc(l.first_name || '')} ${H.esc(l.last_name || '')}</div>
-                    <div class="text-sm text-muted">${H.esc(l.company || l.email || '')}</div>
-                    ${l.score ? `<div class="text-sm mt-2">Score: <strong>${l.score}</strong>/100</div>` : ''}
-                    ${l.value_eur > 0 ? `<div class="text-sm">${H.formatEur(l.value_eur)}</div>` : ''}
-                </div>
-            `).join('')}
-        </div>
-    `).join('') + '</div>';
-
+        <div class="pipeline-col"><h4>${stageNames[stage] || stage} (${d.count})</h4>
+        ${d.leads.map(l => `<div class="pipeline-card">
+            <div class="font-semibold text-sm">${H.esc(l.first_name || '')} ${H.esc(l.last_name || '')}</div>
+            <div class="text-sm text-muted">${H.esc(l.email || '')}</div>
+        </div>`).join('')}</div>`).join('') + '</div>';
     document.getElementById('new-lead-btn').addEventListener('click', () => {
-        const email = prompt('Lead E-Mail:');
-        if (!email) return;
-        const name = prompt('Name:') || '';
-        API.post('/crm/leads', { email, first_name: name, source: 'manual' }).then(res => {
+        const email = prompt('Lead E-Mail:'); if (!email) return;
+        API.post('/crm/leads', { email, source: 'manual' }).then(res => {
             if (res) { Toast.success('Lead erstellt!'); Router.navigate('/crm'); }
         });
     });
 }
 
-// ─── Notifications ──────────────────────────────
 async function PageNotifications(_, el) {
     Layout.setTitle('Benachrichtigungen');
-    el.innerHTML = '<h1 class="page-title">Benachrichtigungen</h1><div id="notif-list"><div class="skeleton" style="height:200px"></div></div>';
-
     const data = await API.get('/notifications?limit=50');
-    const list = document.getElementById('notif-list');
-
+    el.innerHTML = '<h1 class="page-title">Benachrichtigungen</h1>';
     if (!data?.notifications?.length) {
-        list.innerHTML = '<div class="empty-state"><div class="icon">🔔</div><h3>Keine Benachrichtigungen</h3></div>';
-        return;
-    }
-
-    list.innerHTML = data.notifications.map(n => `
-        <div class="card mb-2" style="opacity:${n.is_read ? '.6' : '1'}">
-            <div class="card-body flex justify-between items-center">
-                <div>
-                    <div class="font-semibold text-sm">${H.esc(n.title)}</div>
-                    <div class="text-sm text-muted">${H.esc(n.body || '')}</div>
-                </div>
+        el.innerHTML += '<div class="empty-state"><div class="icon">🔔</div><h3>Keine Benachrichtigungen</h3></div>';
+    } else {
+        el.innerHTML += data.notifications.map(n => `
+            <div class="card mb-2" style="opacity:${n.is_read ? '.6' : '1'}"><div class="card-body flex justify-between">
+                <div><div class="font-semibold text-sm">${H.esc(n.title)}</div>
+                <div class="text-sm text-muted">${H.esc(n.body || '')}</div></div>
                 <div class="text-sm text-muted">${H.ago(n.created_at)}</div>
-            </div>
-        </div>
-    `).join('');
-
-    API.post('/notifications/read-all');
-    State.unreadCount = 0;
+            </div></div>`).join('');
+    }
+    API.post('/notifications/read-all'); State.unreadCount = 0;
 }
 
-// ─── Admin Dashboard ────────────────────────────
-// FIX: KPI-Mapping an CustomerAdminController::dashboard() angepasst
+// ─── Admin Dashboard — FIX: Korrekte KPI-Keys aus CustomerAdminController
 async function PageAdmin(_, el) {
     Layout.setTitle('Admin-Panel');
     el.innerHTML = '<h1 class="page-title">Admin Dashboard</h1><div id="admin-area"><div class="skeleton" style="height:300px"></div></div>';
-
     const data = await API.get('/admin/dashboard');
     const area = document.getElementById('admin-area');
 
+    // CustomerAdminController::dashboard() gibt members, content, engagement, credits zurück
+    const m = data?.members || {};
+    const c = data?.content || {};
+    const eng = data?.engagement || {};
+    const cr = data?.credits || {};
+
     area.innerHTML = `
     <div class="kpi-grid">
-        <div class="card kpi-card"><div class="kpi-label">Mitglieder</div><div class="kpi-value">${data?.members?.total ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Aktiv (7 Tage)</div><div class="kpi-value">${data?.members?.active_7d ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Beiträge (24h)</div><div class="kpi-value">${data?.engagement?.posts_24h ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Credit-Balance</div><div class="kpi-value">${data?.credits?.balance ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Mitglieder</div><div class="kpi-value">${m.total ?? 0}</div><div class="text-sm text-muted">${m.new_today ?? 0} heute neu</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Aktiv (7 Tage)</div><div class="kpi-value">${m.active_7d ?? 0}</div><div class="text-sm text-muted">${m.premium ?? 0} Premium</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Chats (24h)</div><div class="kpi-value">${eng.chats_24h ?? 0}</div><div class="text-sm text-muted">${eng.posts_24h ?? 0} Posts</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Credits</div><div class="kpi-value">${cr.balance ?? 0}</div><div class="text-sm text-muted">${cr.usage_30d ?? 0} verbraucht (30T)</div></div>
     </div>
-    <div class="grid-2 mb-4">
-        <div class="card kpi-card"><div class="kpi-label">Kurse</div><div class="kpi-value">${data?.content?.courses ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Webinare</div><div class="kpi-value">${data?.content?.webinars ?? 0}</div></div>
+    <div class="kpi-grid mb-6">
+        <div class="card kpi-card"><div class="kpi-label">Kurse</div><div class="kpi-value">${c.courses ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Webinare</div><div class="kpi-value">${c.webinars ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">VSLs</div><div class="kpi-value">${c.vsls ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Aktiv heute</div><div class="kpi-value">${m.active_today ?? 0}</div></div>
     </div>
     <h2 class="font-semibold mb-3">Schnellzugriff</h2>
     <div class="kpi-grid">
         <a href="/admin/settings#ai" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('robot')} <div><div class="font-semibold">KI-Agent</div><div class="text-sm text-muted">Provider, Persona, Skills</div></div></div>
-        </a>
-        <a href="/admin/members" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('users')} <div><div class="font-semibold">Mitglieder</div><div class="text-sm text-muted">Verwalten & Rollen</div></div></div>
-        </a>
-        <a href="/admin/courses" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('book')} <div><div class="font-semibold">Kurse</div><div class="text-sm text-muted">Erstellen & Bearbeiten</div></div></div>
+            <div class="card-body flex items-center gap-3">${icon('robot')} <div><div class="font-semibold">KI-Agent konfigurieren</div><div class="text-sm text-muted">Provider, Persona, Skills</div></div></div>
         </a>
         <a href="/admin/settings" data-link class="card" style="text-decoration:none;">
             <div class="card-body flex items-center gap-3">${icon('settings')} <div><div class="font-semibold">Einstellungen</div><div class="text-sm text-muted">API-Keys, Design, E-Mail</div></div></div>
         </a>
+        <a href="/admin/members" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('users')} <div><div class="font-semibold">Mitglieder</div><div class="text-sm text-muted">Verwalten & Rollen</div></div></div>
+        </a>
+        <a href="/admin/analytics" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('chart')} <div><div class="font-semibold">Analytics</div><div class="text-sm text-muted">30-Tage Übersicht</div></div></div>
+        </a>
     </div>`;
 }
 
-// ─── Admin Members ──────────────────────────────
+// ─── Admin Members
 async function PageAdminMembers(_, el) {
     Layout.setTitle('Mitglieder');
     el.innerHTML = '<h1 class="page-title">Mitglieder</h1><div id="members-list"><div class="skeleton" style="height:300px"></div></div>';
-
     const data = await API.get('/admin/members?limit=50');
     const list = document.getElementById('members-list');
-
     list.innerHTML = `<div class="card"><div class="table-wrap"><table>
         <thead><tr><th>Name</th><th>E-Mail</th><th>Level</th><th>Status</th><th>Registriert</th></tr></thead>
-        <tbody>
-            ${(data?.members || []).map(m => `
-                <tr>
-                    <td class="font-semibold">${H.esc(m.first_name || m.name || '')} ${H.esc(m.last_name || '')}</td>
-                    <td>${H.esc(m.email)}</td>
-                    <td><span class="badge badge-neutral">${m.access_level || 'free'}</span></td>
-                    <td><span class="badge ${m.status === 'active' ? 'badge-success' : m.status === 'banned' ? 'badge-danger' : 'badge-warning'}">${m.status || 'active'}</span></td>
-                    <td class="text-muted text-sm">${new Date(m.created_at).toLocaleDateString('de-DE')}</td>
-                </tr>
-            `).join('') || '<tr><td colspan="5" style="text-align:center;padding:32px;" class="text-muted">Keine Mitglieder</td></tr>'}
-        </tbody>
-    </table></div></div>`;
+        <tbody>${(data?.members || []).map(m => `
+            <tr>
+                <td class="font-semibold">${H.esc(m.first_name || m.name || '')} ${H.esc(m.last_name || '')}</td>
+                <td>${H.esc(m.email)}</td>
+                <td><span class="badge badge-neutral">${m.access_level || 'free'}</span></td>
+                <td><span class="badge ${m.status === 'active' ? 'badge-success' : 'badge-danger'}">${m.status || 'active'}</span></td>
+                <td class="text-muted text-sm">${new Date(m.created_at).toLocaleDateString('de-DE')}</td>
+            </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;padding:32px;" class="text-muted">Keine Mitglieder</td></tr>'}
+        </tbody></table></div></div>`;
 }
 
-// ─── 404 ────────────────────────────────────────
 function Page404(_, el) {
     (el || document.getElementById('app')).innerHTML = `
-    <div class="auth-page">
-        <div class="auth-card" style="text-align:center;">
-            <div style="font-size:64px;margin-bottom:16px;">🔍</div>
-            <h1>Seite nicht gefunden</h1>
-            <p>Die angeforderte Seite existiert nicht.</p>
-            <a href="/dashboard" data-link class="btn btn-primary mt-4">Zum Dashboard</a>
-        </div>
-    </div>`;
+    <div class="auth-page"><div class="auth-card" style="text-align:center;">
+        <div style="font-size:64px;">🔍</div>
+        <h1>Seite nicht gefunden</h1>
+        <a href="/dashboard" data-link class="btn btn-primary mt-4">Zum Dashboard</a>
+    </div></div>`;
 }
 
 // ═══════════════════════════════════════════════════
@@ -1026,9 +855,7 @@ Router.add('/404', Page404);
 // BOOT
 // ═══════════════════════════════════════════════════
 (async () => {
-    // Dark Mode (inline im Head wäre besser, aber hier als Fallback)
     if (State.darkMode) document.body.classList.add('dark');
-
     Toast.init();
     Router.init();
 
@@ -1049,7 +876,6 @@ Router.add('/404', Page404);
         }
     }
 
-    // Unread Count Polling (alle 60s)
     if (loggedIn) {
         setInterval(async () => {
             const data = await API.get('/notifications/unread-count');
