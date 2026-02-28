@@ -1,12 +1,12 @@
 <?php
 /**
  * glulando.de — Auth Controller
- * Angepasst an echte DB-Schemas.
  * 
- * FIX 28.02.2026:
+ * UPDATE 28.02.2026:
+ * - Login mit "remember_me" → 60 Tage Token
+ * - Passwort vergessen (forgot-password + reset-password)
  * - refresh() akzeptiert Cookie UND POST-Body
  * - register() akzeptiert first_name/last_name
- * - sanitizeUser() liefert first_name/last_name
  */
 
 namespace Glulando\Controllers;
@@ -14,6 +14,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Auth;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\MailService;
 
 class AuthController
 {
@@ -33,16 +34,13 @@ class AuthController
     {
         $input = $this->getJsonInput();
 
-        // Erlaube sowohl "name" als auch "first_name"/"last_name"
         $firstName = trim($input['first_name'] ?? '');
         $lastName = trim($input['last_name'] ?? '');
         $name = trim($input['name'] ?? '');
 
-        // Wenn first_name/last_name gegeben, daraus name bauen
         if ($firstName && !$name) {
             $name = trim($firstName . ' ' . $lastName);
         }
-        // Wenn nur name gegeben, daraus first/last splitten
         if ($name && !$firstName) {
             $parts = explode(' ', $name, 2);
             $firstName = $parts[0];
@@ -64,20 +62,17 @@ class AuthController
             Response::error('Validierungsfehler', 422, $errors);
         }
 
-        // Tenant ermitteln
         $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
         $webapp = $this->auth->resolveTenant($host);
         if (!$webapp) {
             Response::error('WebApp nicht gefunden', 404);
         }
 
-        // Duplikat-Check
         $existing = $this->auth->getUserByEmail($input['email'], $webapp->tenant_id);
         if ($existing) {
             Response::error('Diese E-Mail ist bereits registriert', 409);
         }
 
-        // User anlegen
         $userId = $this->db->insert(
             "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, created_at) 
              VALUES (?, ?, ?, ?, ?, ?, 'free', 'free', 'active', NOW(), NOW())",
@@ -91,13 +86,11 @@ class AuthController
             ]
         );
 
-        // Intent-Profil
         $this->db->insert(
             "INSERT INTO user_intent_profiles (user_id, intent, detected_via) VALUES (?, 'explorer', 'registration')",
             [$userId]
         );
 
-        // Signup Credits (10 Gratis)
         $this->db->insert(
             "INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used)
              VALUES (?, ?, 10, 0, 0)
@@ -125,6 +118,7 @@ class AuthController
 
     /**
      * POST /api/v1/auth/login
+     * Akzeptiert optional: { "remember_me": true } → Refresh-Token 60 Tage
      */
     public function login(array $params): void
     {
@@ -147,9 +141,14 @@ class AuthController
 
         $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
 
+        // Remember-Me: 60 Tage statt 7 Tage
+        $rememberMe = !empty($input['remember_me']);
+        $config = require __DIR__ . '/../config/auth.php';
+        $refreshTtl = $rememberMe ? $config['jwt']['remember_me_ttl'] : $config['jwt']['refresh_ttl'];
+
         $accessToken = $this->auth->createAccessToken($user);
-        $refreshToken = $this->auth->createRefreshToken($user->id);
-        $this->setRefreshCookie($refreshToken);
+        $refreshToken = $this->auth->createRefreshTokenWithTtl($user->id, $refreshTtl);
+        $this->setRefreshCookie($refreshToken, $refreshTtl);
 
         $credits = $this->db->queryOne(
             "SELECT balance FROM user_credits WHERE user_id = ? AND webapp_id = ?",
@@ -157,9 +156,11 @@ class AuthController
         );
 
         Response::success([
-            'user'         => $this->sanitizeUser($user),
-            'access_token' => $accessToken,
-            'credits'      => (int) ($credits->balance ?? 0),
+            'user'          => $this->sanitizeUser($user),
+            'access_token'  => $accessToken,
+            'refresh_token' => $refreshToken,
+            'remember_me'   => $rememberMe,
+            'credits'       => (int) ($credits->balance ?? 0),
         ], 'Login erfolgreich');
     }
 
@@ -183,17 +184,11 @@ class AuthController
 
     /**
      * POST /api/v1/auth/refresh
-     * 
-     * Akzeptiert Refresh-Token aus:
-     * 1. HttpOnly Cookie "gl_refresh" (bevorzugt)
-     * 2. POST-Body { "refresh_token": "..." } (Fallback)
      */
     public function refresh(array $params): void
     {
-        // 1. Cookie (bevorzugt, sicherer)
         $refreshToken = $_COOKIE['gl_refresh'] ?? null;
 
-        // 2. Fallback: POST-Body
         if (!$refreshToken) {
             $input = $this->getJsonInput();
             $refreshToken = $input['refresh_token'] ?? null;
@@ -214,15 +209,171 @@ class AuthController
             Response::error('Benutzer nicht gefunden', 404);
         }
 
+        // Behalte den gleichen TTL bei (berechne verbleibende Zeit)
+        $originalExpiry = strtotime($tokenRecord->expires_at);
+        $remainingTtl = max($originalExpiry - time(), 604800); // Mindestens 7 Tage
+
         $newAccessToken = $this->auth->createAccessToken($user);
-        $newRefreshToken = $this->auth->createRefreshToken($user->id);
-        $this->setRefreshCookie($newRefreshToken);
+        $newRefreshToken = $this->auth->createRefreshTokenWithTtl($user->id, $remainingTtl);
+        $this->setRefreshCookie($newRefreshToken, $remainingTtl);
 
         Response::success([
             'user'          => $this->sanitizeUser($user),
             'access_token'  => $newAccessToken,
-            'refresh_token' => $newRefreshToken, // Auch im Body zurückgeben für localStorage-Sync
+            'refresh_token' => $newRefreshToken,
         ], 'Token erneuert');
+    }
+
+    /**
+     * POST /api/v1/auth/forgot-password
+     * Sendet eine Passwort-Reset-E-Mail
+     */
+    public function forgotPassword(array $params): void
+    {
+        $input = $this->getJsonInput();
+
+        if (empty($input['email'])) {
+            Response::error('E-Mail ist erforderlich', 422);
+        }
+
+        $email = strtolower(trim($input['email']));
+
+        $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
+        $webapp = $this->auth->resolveTenant($host);
+        if (!$webapp) {
+            // Generische Antwort (kein Info-Leak)
+            Response::success(null, 'Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zurücksetzen gesendet.');
+        }
+
+        $user = $this->auth->getUserByEmail($email, $webapp->tenant_id);
+
+        // Immer gleiche Antwort (keine User-Enumeration)
+        if (!$user) {
+            Response::success(null, 'Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zurücksetzen gesendet.');
+        }
+
+        $config = require __DIR__ . '/../config/auth.php';
+        $resetConfig = $config['password_reset'] ?? ['ttl' => 3600, 'rate_limit' => 3, 'rate_window' => 3600];
+
+        // Rate Limiting: Max 3 Anfragen pro Stunde pro User
+        $recentRequests = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM password_resets 
+             WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL ? SECOND)",
+            [$user->id, $resetConfig['rate_window']]
+        );
+
+        if ($recentRequests && $recentRequests->cnt >= $resetConfig['rate_limit']) {
+            Response::error('Zu viele Anfragen. Bitte versuche es später erneut.', 429);
+        }
+
+        // Token generieren
+        $token = bin2hex(random_bytes(32));
+        $hashedToken = hash('sha256', $token);
+        $expiresAt = date('Y-m-d H:i:s', time() + $resetConfig['ttl']);
+
+        // Alte unbenutzte Tokens des Users invalidieren
+        $this->db->execute(
+            "UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL",
+            [$user->id]
+        );
+
+        // Neues Token speichern
+        $this->db->insert(
+            "INSERT INTO password_resets (user_id, tenant_id, token, expires_at) VALUES (?, ?, ?, ?)",
+            [$user->id, $webapp->tenant_id, $hashedToken, $expiresAt]
+        );
+
+        // Reset-URL bauen
+        $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $baseUrl = $protocol . '://' . $host;
+        $resetUrl = $baseUrl . '/reset-password?token=' . $token . '&email=' . urlencode($email);
+
+        // E-Mail senden
+        $mailService = new MailService();
+        $sent = $mailService->sendPasswordReset(
+            $email,
+            $user->first_name ?: $user->name ?: $email,
+            $resetUrl,
+            $webapp->id ?? null
+        );
+
+        // Fallback: Falls kein DB-Template existiert, hardcoded senden
+        if (!$sent && $mailService->isConfigured()) {
+            $userName = $user->first_name ?: $user->name ?: 'Nutzer';
+            $html = $this->buildResetEmailHtml($userName, $resetUrl);
+            $mailService->send(
+                $email,
+                $userName,
+                'Passwort zurücksetzen — glulando',
+                $html
+            );
+        }
+
+        // Log für Audit
+        error_log("Password reset requested for user {$user->id} ({$email})");
+
+        Response::success(null, 'Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zurücksetzen gesendet.');
+    }
+
+    /**
+     * POST /api/v1/auth/reset-password
+     * Setzt das Passwort mit gültigem Token zurück
+     */
+    public function resetPassword(array $params): void
+    {
+        $input = $this->getJsonInput();
+
+        $errors = [];
+        if (empty($input['token']))    $errors[] = 'Token ist erforderlich';
+        if (empty($input['email']))    $errors[] = 'E-Mail ist erforderlich';
+        if (empty($input['password'])) $errors[] = 'Neues Passwort ist erforderlich';
+        if (!empty($input['password']) && strlen($input['password']) < 8) {
+            $errors[] = 'Passwort muss mindestens 8 Zeichen lang sein';
+        }
+        if (!empty($input['password']) && !empty($input['password_confirmation']) 
+            && $input['password'] !== $input['password_confirmation']) {
+            $errors[] = 'Passwörter stimmen nicht überein';
+        }
+        if ($errors) {
+            Response::error('Validierungsfehler', 422, $errors);
+        }
+
+        $hashedToken = hash('sha256', $input['token']);
+        $email = strtolower(trim($input['email']));
+
+        // Token validieren
+        $resetRecord = $this->db->queryOne(
+            "SELECT pr.*, u.email as user_email 
+             FROM password_resets pr 
+             JOIN users u ON u.id = pr.user_id 
+             WHERE pr.token = ? AND u.email = ? AND pr.used_at IS NULL AND pr.expires_at > NOW()",
+            [$hashedToken, $email]
+        );
+
+        if (!$resetRecord) {
+            Response::error('Ungültiger oder abgelaufener Link. Bitte fordere einen neuen an.', 400);
+        }
+
+        // Passwort aktualisieren
+        $newPasswordHash = $this->auth->hashPassword($input['password']);
+        $this->db->execute(
+            "UPDATE users SET password = ? WHERE id = ?",
+            [$newPasswordHash, $resetRecord->user_id]
+        );
+
+        // Token als benutzt markieren
+        $this->db->execute(
+            "UPDATE password_resets SET used_at = NOW() WHERE id = ?",
+            [$resetRecord->id]
+        );
+
+        // Alle bestehenden Refresh-Tokens invalidieren (Sicherheit)
+        $this->auth->revokeAllUserTokens($resetRecord->user_id);
+
+        // Log für Audit
+        error_log("Password reset completed for user {$resetRecord->user_id}");
+
+        Response::success(null, 'Passwort erfolgreich zurückgesetzt. Du kannst dich jetzt anmelden.');
     }
 
     /**
@@ -236,28 +387,24 @@ class AuthController
         $user = $this->auth->getUserById($authUser->sub);
         if (!$user) Response::error('Benutzer nicht gefunden', 404);
 
-        // Tenant
         $tenant = $this->db->queryOne(
             "SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default
              FROM tenants WHERE id = ?",
             [$user->tenant_id]
         );
 
-        // WebApp
         $webapp = $this->db->queryOne(
             "SELECT id, name, subdomain, niche, logo_url, primary_color, status
              FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1",
             [$user->tenant_id]
         );
 
-        // Credits
         $credits = $this->db->queryOne(
             "SELECT balance, total_purchased, total_used
              FROM user_credits WHERE user_id = ? AND webapp_id = ?",
             [$user->id, $webapp->id ?? 0]
         );
 
-        // Intent
         $intent = $this->db->queryOne(
             "SELECT intent, niche, experience_level, monthly_goal_eur,
                     onboarding_completed, onboarding_step, onboarding_answers,
@@ -266,7 +413,6 @@ class AuthController
             [$user->id]
         );
 
-        // Feature Flags
         $flags = [];
         if ($webapp) {
             $flagRows = $this->db->query(
@@ -333,7 +479,6 @@ class AuthController
         if (isset($input['first_name'])) {
             $updates[] = 'first_name = ?';
             $values[] = trim($input['first_name']);
-            // Auch name synchron halten
             $lastName = $input['last_name'] ?? '';
             if (!isset($input['name'])) {
                 $updates[] = 'name = ?';
@@ -391,11 +536,16 @@ class AuthController
         return json_decode($raw, true) ?: [];
     }
 
-    private function setRefreshCookie(string $token): void
+    /**
+     * Refresh-Cookie setzen mit optionalem TTL
+     */
+    private function setRefreshCookie(string $token, ?int $ttl = null): void
     {
         $config = require __DIR__ . '/../config/auth.php';
+        $cookieTtl = $ttl ?? $config['jwt']['refresh_ttl'];
+
         setcookie('gl_refresh', $token, [
-            'expires'  => time() + $config['jwt']['refresh_ttl'],
+            'expires'  => time() + $cookieTtl,
             'path'     => $config['cookie']['path'],
             'httponly'  => $config['cookie']['httponly'],
             'secure'   => $config['cookie']['secure'],
@@ -418,5 +568,55 @@ class AuthController
             'dark_mode'    => (bool) ($user->dark_mode ?? false),
             'created_at'   => $user->created_at,
         ];
+    }
+
+    /**
+     * HTML für Passwort-Reset E-Mail (Fallback)
+     */
+    private function buildResetEmailHtml(string $userName, string $resetUrl): string
+    {
+        return "
+<!DOCTYPE html>
+<html>
+<head><meta charset='utf-8'></head>
+<body style='margin:0; padding:0; background-color:#f4f4f5; font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;'>
+<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background-color:#f4f4f5; padding: 32px 16px;'>
+<tr><td align='center'>
+    <table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background-color:#ffffff; border-radius:8px; overflow:hidden;'>
+        <tr>
+            <td style='background-color:#1E40AF; padding: 20px 24px;'>
+                <span style='color:#ffffff; font-size:20px; font-weight:700;'>glulando</span>
+            </td>
+        </tr>
+        <tr>
+            <td style='padding: 32px 24px;'>
+                <h1 style='margin:0 0 16px; font-size:22px; color:#1e293b;'>Passwort zurücksetzen</h1>
+                <div style='font-size:15px; line-height:1.6; color:#475569;'>
+                    <p>Hallo {$userName},</p>
+                    <p>du hast eine Anfrage zum Zurücksetzen deines Passworts gestellt. Klicke auf den Button unten, um ein neues Passwort zu wählen:</p>
+                </div>
+                <table role='presentation' cellspacing='0' cellpadding='0' style='margin: 24px auto;'>
+                    <tr>
+                        <td style='background-color: #1E40AF; border-radius: 6px; padding: 14px 28px;'>
+                            <a href='{$resetUrl}' style='color: #ffffff; text-decoration: none; font-weight: 600; font-size: 16px;'>Neues Passwort wählen</a>
+                        </td>
+                    </tr>
+                </table>
+                <div style='font-size:13px; line-height:1.5; color:#94a3b8;'>
+                    <p>Dieser Link ist <strong>1 Stunde</strong> gültig. Falls du diese Anfrage nicht gestellt hast, ignoriere diese E-Mail einfach.</p>
+                    <p style='word-break:break-all;'>Link funktioniert nicht? Kopiere diese URL:<br>{$resetUrl}</p>
+                </div>
+            </td>
+        </tr>
+        <tr>
+            <td style='padding: 16px 24px; background-color:#f8fafc; font-size:12px; color:#94a3b8; text-align:center;'>
+                glulando.de — Dein KI-gestütztes Business-Ecosystem
+            </td>
+        </tr>
+    </table>
+</td></tr>
+</table>
+</body>
+</html>";
     }
 }
