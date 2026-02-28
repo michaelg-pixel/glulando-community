@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 28.02.2026, 04:00 Uhr
+> Letzte Aktualisierung: 28.02.2026, 14:00 Uhr
 
 ---
 
@@ -12,6 +12,12 @@
 | MCP Bridge (`bridge.glulando.de`) | ✅ Läuft (pm2) |
 | MySQL (51 Tabellen) | ✅ Aktiv |
 | Frontend SPA | ✅ Code fertig |
+| Legal Pages (5 Texte) | ✅ In DB |
+| Email Templates (16 Stück) | ✅ In DB |
+| MailService v2 (DB-Templates) | ✅ Gepusht |
+| Cronjobs (daily/hourly/weekly) | ✅ Scripts fertig |
+| Backup-Script (mysqldump) | ✅ Script fertig |
+| Stripe-Setup-Script | ✅ Script fertig |
 
 ```bash
 cd /home/glulando/htdocs/glulando.de && git pull origin main
@@ -36,8 +42,8 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 ### Block 5: Credits + Stripe ✅ CODE FERTIG
 2 Dateien, 6 Endpunkte. Checkout, Webhook, Pakete, Balance, History.
 
-### Block 6: Mailjet + Notifications ✅ CODE FERTIG
-2 Dateien, 8 Endpunkte. Welcome, Nurture 7-Day, Credit-Warning, Re-Engage.
+### Block 6: Mailjet + Notifications ✅ CODE FERTIG (v2 Refactored)
+2 Dateien, 8 Endpunkte. DB-Templates mit {{Variablen}}, 16 Template-Typen, Fallback auf hardcodiert.
 
 ### Block 7: Video-Kurse ✅ CODE FERTIG
 1 Datei, 9 Endpunkte. Kurs-Katalog, Fortschritt, Admin CRUD + Publish.
@@ -84,13 +90,6 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 | `public/views/app.php` | SPA Shell — Config-Injection, Font-Loading, Critical CSS |
 | `public/assets/favicon.svg` | Favicon |
 
-**Architektur:**
-- Vanilla JS SPA (kein Framework, kein Build-Schritt nötig)
-- Client-Side Router mit History API + Auth Guards
-- API Client mit Auto-Refresh, Error Handling, Toast Notifications
-- Dark Mode Toggle (persistiert in localStorage)
-- Responsive Sidebar (Mobile: Hamburger-Menü)
-
 **Pages (19 total):**
 
 | Route | Page | Auth | Beschreibung |
@@ -116,12 +115,6 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 | `/superadmin` | SuperAdmin | SA | KPIs, Suche, Maintenance, Quick Actions |
 | `/superadmin/launch` | Launch-Checklist | SA | Readiness-Score, 10 Prüfpunkte |
 | `/404` | 404 | — | Seite nicht gefunden |
-
-**CSS Design System:**
-- CSS Variables für Farben, Shadows, Radii, Transitions
-- Dark Mode via `body.dark` Klasse
-- Responsive Grid (breakpoint 768px)
-- Komponenten: Sidebar, Topbar, Cards, KPI-Cards, Forms, Tables, Badges, Tabs, Modals, Chat Bubbles, Pipeline Columns, Toast Notifications, Empty States, Pagination, Skeleton Loading
 
 ---
 
@@ -154,6 +147,15 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 ## 📁 Repo-Struktur
 
 ```
+scripts/
+├── cron.sh                        ← Cronjob-Runner (daily/hourly/weekly)
+├── backup.sh                      ← MySQL-Backup + 14-Tage-Rotation
+├── setup-crons.sh                 ← Einmal-Setup: Crontab + Verzeichnisse
+├── generate-cron-token.php        ← JWT für Cronjob-API-Calls
+├── booking-reminder.php           ← Stündlich: Termin-Erinnerungen
+├── subscription-check.php         ← Wöchentlich: Abo-Prüfung + Grace Period
+└── stripe-setup.php               ← Einmalig: Stripe Products + Prices erstellen
+
 public/
 ├── .htaccess                       ← SPA Routing
 ├── index.php                       ← Entry Point (API + SPA)
@@ -165,66 +167,70 @@ public/
         ├── app.js                  ← Core SPA (~650 Zeilen)
         └── pages.js                ← Extended Pages (~400 Zeilen)
 
-src/controllers/
-├── AddOnController.php            ← Block 17
-├── AdminController.php            ← Block 1
-├── AffiliateController.php        ← Block 12
-├── AuthController.php             ← Block 1
-├── BillingController.php          ← Block 11
-├── ChatController.php             ← Block 3
-├── CommentController.php          ← Block 4
-├── ComplianceController.php       ← Block 16
-├── CourseController.php           ← Block 7
-├── CreditController.php          ← Block 5
-├── CustomerAdminController.php    ← Block 14
-├── CustomDomainController.php     ← Block 10
-├── FeatureController.php          ← Block 1
-├── LikeController.php             ← Block 4
-├── NotificationController.php     ← Block 6
-├── OnboardingController.php       ← Block 2
-├── PostController.php             ← Block 4
-├── SuperAdminController.php       ← Block 13
-├── SupportController.php          ← Block 15
-├── UserController.php             ← Block 1
-├── VslController.php              ← Block 9
-├── WebAppController.php           ← Block 1
-└── WebinarController.php          ← Block 8
-
+src/controllers/                    ← 23 Controller (Block 1-17)
 src/services/
 ├── AiService.php
 ├── CoachMemoryService.php
 ├── CreditService.php
-├── MailService.php
+├── MailService.php                 ← v2: DB-Templates + Fallback
 ├── StripeService.php
 └── SupportService.php
 ```
 
 ---
 
-## 🗄️ Datenbank (51 Tabellen)
+## 🗄️ Datenbank (51 Tabellen + Daten)
 
-Block 17 neue Tabellen:
-- `content_calendar` — ContentFlow Einträge
-- `crm_leads` — SmartCRM Leads
-- `crm_activities` — SmartCRM Aktivitäten
-- `booking_slots` — SmartBooking Slot-Typen
-- `bookings` — SmartBooking Buchungen
+| Daten | Anzahl | Status |
+|-------|--------|--------|
+| Legal Pages | 5 (Impressum, Datenschutz, AGB, Widerruf, AVV) | ✅ |
+| Email Templates | 16 (Nurture, Credit, Booking, System) | ✅ |
+| Credit Packages | 4 (100/300/1000/3000 Credits) | ✅ |
+| Platform Settings | Seed-Daten | ✅ |
 
 ---
 
 ## ⚠️ Offene Punkte (vor Deploy)
 
-1. **API Keys in .env:** GEMINI_API_KEY, MAILJET_API_KEY/SECRET
-2. **Stripe Keys:** STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET → in Stripe Dashboard registrieren
-3. **Digistore24:** DIGISTORE_IPN_PASSWORD + 3 Produkte anlegen (Starter/Pro/Enterprise)
-4. **`git pull` auf Server** — Block 2-18 deployen
-5. **Cronjobs** für Nurture + Credit-Warning + Subscription-Prüfung + Booking-Reminder
-6. ~~Frontend (SPA) — 207 API-Endpunkte stehen, JavaScript-App fehlt~~ ✅ Block 18
-7. **APP_DEBUG=false** vor Launch
-8. **acme.sh** auf Server installieren (für Custom Domains)
-9. **Legal Pages** befüllen (Impressum, Datenschutz, AGB) — Texte eintragen
-10. **UptimeRobot** einrichten (glulando.de + bridge.glulando.de)
-11. **Backup-Cronjob** (täglich mysqldump)
+### Auf dem Server ausführen:
+
+```bash
+# 1. Code deployen
+cd /home/glulando/htdocs/glulando.de && git pull origin main
+
+# 2. .env vervollständigen (Vorlage: .env.example)
+#    Benötigt: GEMINI_API_KEY, MAILJET_API_KEY, MAILJET_API_SECRET,
+#              STRIPE_SECRET_KEY, STRIPE_PUBLIC_KEY, DIGISTORE_IPN_PASSWORD
+#    ⚠️ MAILJET_API_SECRET (nicht MAILJET_SECRET_KEY!)
+#    ⚠️ MAIL_FROM_EMAIL (nicht MAILJET_FROM_EMAIL!)
+
+# 3. Stripe-Produkte anlegen + DB aktualisieren
+php scripts/stripe-setup.php
+# → Danach Webhook in Stripe Dashboard einrichten:
+#   URL: https://glulando.de/api/webhooks/stripe
+#   Event: checkout.session.completed
+#   → STRIPE_WEBHOOK_SECRET in .env eintragen
+
+# 4. Digistore24: 3 Produkte anlegen (Starter/Pro/Enterprise)
+#   IPN URL: https://glulando.de/api/webhooks/digistore24
+
+# 5. Cronjobs + Backup einrichten
+sudo bash scripts/setup-crons.sh
+
+# 6. APP_DEBUG=false prüfen
+
+# 7. acme.sh installieren (für Custom Domains)
+
+# 8. UptimeRobot einrichten (glulando.de + bridge.glulando.de)
+```
+
+### ~~Erledigte Punkte:~~
+- ~~Legal Pages befüllen~~ ✅ 5 Texte in DB
+- ~~Email Templates~~ ✅ 16 Templates in DB
+- ~~MailService DB-Templates~~ ✅ v2 refactored
+- ~~Cronjob-Scripts~~ ✅ cron.sh + backup.sh + PHP-Scripts
+- ~~Stripe-Setup-Script~~ ✅ stripe-setup.php
+- ~~Frontend SPA~~ ✅ Block 18
 
 ---
 
@@ -246,5 +252,6 @@ Block 17 neue Tabellen:
 | ~~8~~ | ~~DSGVO + Launch-Vorbereitung~~ | ✅ Block 16 |
 | ~~9~~ | ~~Add-Ons (ContentFlow, CRM, Booking)~~ | ✅ Block 17 |
 | ~~Frontend~~ | ~~SPA mit 19 Pages~~ | ✅ Block 18 |
+| ~~Ops~~ | ~~Legal, Templates, Cronjobs, Backup, Stripe-Script~~ | ✅ Ops |
 | **🚀** | **LAUNCH — Ziel 200 Käufer** | **🎯 BEREIT** |
 | 10 | Advanced (Remotion, AutoPilot, Buddy, Success Patterns) | ⏳ Q3 2026 |
