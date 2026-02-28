@@ -2,6 +2,7 @@
 /**
  * glulando.de — Auth Service
  * JWT Token Management + Password Hashing (Argon2)
+ * UPDATE 28.02.2026: createRefreshTokenWithTtl() für Remember-Me
  */
 
 namespace Glulando\Core;
@@ -44,10 +45,22 @@ class Auth
         return $this->encodeJwt($payload);
     }
 
+    /**
+     * Standard Refresh-Token (7 Tage)
+     */
     public function createRefreshToken(int $userId): string
     {
+        return $this->createRefreshTokenWithTtl($userId, $this->config['jwt']['refresh_ttl']);
+    }
+
+    /**
+     * Refresh-Token mit benutzerdefiniertem TTL
+     * Wird für "Angemeldet bleiben" (60 Tage) verwendet
+     */
+    public function createRefreshTokenWithTtl(int $userId, int $ttl): string
+    {
         $token = bin2hex(random_bytes(64));
-        $expiresAt = date('Y-m-d H:i:s', time() + $this->config['jwt']['refresh_ttl']);
+        $expiresAt = date('Y-m-d H:i:s', time() + $ttl);
         $this->db->insert(
             "INSERT INTO refresh_tokens (user_id, token, expires_at) VALUES (?, ?, ?)",
             [$userId, hash('sha256', $token), $expiresAt]
@@ -107,7 +120,6 @@ class Auth
      */
     public function resolveTenant(string $host): ?object
     {
-        // 1. Subdomain: {name}.glulando.de
         if (preg_match('/^([a-z0-9-]+)\.glulando\.de$/', $host, $m)) {
             $sub = $m[1];
             if (!in_array($sub, ['bridge', 'api', 'www', 'mail', 'admin'])) {
@@ -119,7 +131,6 @@ class Auth
             }
         }
 
-        // 2. Custom Domain
         $domain = $this->db->queryOne(
             "SELECT * FROM custom_domains WHERE domain = ? AND verified = TRUE",
             [$host]
@@ -131,7 +142,6 @@ class Auth
             );
         }
 
-        // 3. Hauptdomain Fallback (glulando.de, www.glulando.de, localhost)
         $platformTenant = $this->db->queryOne(
             "SELECT id FROM tenants WHERE subdomain = 'platform' AND status = 'active'"
         );
