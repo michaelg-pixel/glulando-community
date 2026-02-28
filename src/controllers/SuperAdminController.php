@@ -3,7 +3,7 @@
  * glulando.de — SuperAdmin Controller
  * Block 13 (Phase 7A): Vollständiges SuperAdmin Dashboard.
  *
- * UPDATE 28.02.2026: tenants() Methode hinzugefügt + updateTenantStatus()
+ * UPDATE 28.02.2026 #2: createTenant() hinzugefügt + tenants() mit webapp_count & last_login_at
  */
 
 namespace Glulando\Controllers;
@@ -82,7 +82,7 @@ class SuperAdminController
 
     /**
      * GET /api/v1/superadmin/tenants
-     * Liste aller Tenants (Kunden).
+     * Liste aller Tenants mit webapp_count, member_count, last_login_at, contract_status.
      */
     public function tenants(): void
     {
@@ -105,9 +105,9 @@ class SuperAdminController
 
         $tenants = $this->db->query(
             "SELECT t.id, t.name, t.subdomain, t.plan, t.plan_billing, t.status,
-                    t.created_at, t.contract_signed_at,
+                    t.created_at, t.contract_signed_at, t.tos_accepted_at,
                     u.email, u.first_name, u.last_name, u.last_login_at,
-                    (SELECT COUNT(*) FROM users WHERE tenant_id = t.id) as member_count,
+                    (SELECT COUNT(*) FROM users WHERE tenant_id = t.id AND role NOT IN ('admin','superadmin')) as member_count,
                     (SELECT COUNT(*) FROM webapps WHERE tenant_id = t.id) as webapp_count,
                     COALESCE((SELECT SUM(wc.balance) FROM webapp_credits wc
                               JOIN webapps w ON w.id = wc.webapp_id WHERE w.tenant_id = t.id), 0) as total_credits
@@ -120,6 +120,129 @@ class SuperAdminController
         );
 
         Response::success(['tenants' => $tenants]);
+    }
+
+    /**
+     * POST /api/v1/superadmin/tenants
+     * Kunden (Tenant + Admin-User) manuell anlegen.
+     */
+    public function createTenant(): void
+    {
+        $data = json_decode(file_get_contents('php://input'), true);
+
+        $firstName  = trim($data['first_name'] ?? '');
+        $lastName   = trim($data['last_name'] ?? '');
+        $email      = strtolower(trim($data['email'] ?? ''));
+        $subdomain  = strtolower(trim($data['subdomain'] ?? ''));
+        $plan       = $data['plan'] ?? 'starter';
+        $billing    = $data['billing_type'] ?? 'lifetime';
+        $password   = $data['password'] ?? null;
+        $sendEmail  = (bool) ($data['send_welcome_email'] ?? true);
+
+        // Validierung
+        if (empty($firstName) || empty($email) || empty($subdomain)) {
+            Response::error('Vorname, E-Mail und Subdomain sind Pflichtfelder.', 422);
+            return;
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Ungültige E-Mail-Adresse.', 422);
+            return;
+        }
+        if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain) || strlen($subdomain) < 3) {
+            Response::error('Ungültige Subdomain. Nur Kleinbuchstaben, Zahlen und Bindestriche (min. 3 Zeichen).', 422);
+            return;
+        }
+        if (!in_array($plan, ['starter', 'professional', 'enterprise'])) {
+            Response::error('Ungültiger Plan.', 422);
+            return;
+        }
+
+        // Duplikat-Check E-Mail
+        $existingEmail = $this->db->query("SELECT id FROM users WHERE email = ? LIMIT 1", [$email]);
+        if (!empty($existingEmail)) {
+            Response::error('Diese E-Mail-Adresse ist bereits registriert.', 409);
+            return;
+        }
+
+        // Duplikat-Check Subdomain
+        $existingSubdomain = $this->db->query("SELECT id FROM tenants WHERE subdomain = ? LIMIT 1", [$subdomain]);
+        if (!empty($existingSubdomain)) {
+            Response::error('Diese Subdomain ist bereits vergeben.', 409);
+            return;
+        }
+
+        // Passwort generieren falls nicht angegeben
+        if (empty($password)) {
+            $password = bin2hex(random_bytes(6)); // 12-stellig
+        }
+        $passwordHash = password_hash($password, PASSWORD_DEFAULT);
+
+        // Tenant anlegen
+        $tenantName = trim("{$firstName} {$lastName}") ?: $email;
+        $this->db->query(
+            "INSERT INTO tenants (name, subdomain, plan, plan_billing, status, created_at) VALUES (?, ?, ?, ?, 'active', NOW())",
+            [$tenantName, $subdomain, $plan, $billing]
+        );
+        $tenantId = $this->db->lastInsertId();
+
+        // Admin-User anlegen
+        $this->db->query(
+            "INSERT INTO users (tenant_id, email, password, first_name, last_name, role, access_level, created_at) VALUES (?, ?, ?, ?, ?, 'admin', 'premium', NOW())",
+            [$tenantId, $email, $passwordHash, $firstName, $lastName]
+        );
+        $userId = $this->db->lastInsertId();
+
+        // Owner-Verknüpfung
+        $this->db->query("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
+
+        // Standard-WebApp anlegen
+        $this->db->query(
+            "INSERT INTO webapps (tenant_id, name, subdomain, status, billing_plan, billing_type, created_at) VALUES (?, ?, ?, 'active', ?, ?, NOW())",
+            [$tenantId, $tenantName, $subdomain, $plan, $billing]
+        );
+        $webappId = $this->db->lastInsertId();
+
+        // Starter-Credits gutschreiben
+        $startCredits = ['starter' => 100, 'professional' => 300, 'enterprise' => 1000][$plan] ?? 100;
+        $this->db->query(
+            "INSERT INTO webapp_credits (webapp_id, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + ?",
+            [$webappId, $startCredits, $startCredits]
+        );
+        $this->db->query(
+            "INSERT INTO credit_transactions (webapp_id, type, amount, description, balance_after, created_at) VALUES (?, 'admin_grant', ?, 'Start-Credits (SuperAdmin)', ?, NOW())",
+            [$webappId, $startCredits, $startCredits]
+        );
+
+        // Welcome-Email senden
+        if ($sendEmail) {
+            // Mailjet / Email-Service aufrufen – nur loggen falls nicht verfügbar
+            try {
+                $emailService = new \Glulando\Core\EmailService();
+                $emailService->send(
+                    $email,
+                    "{$firstName} {$lastName}",
+                    'Willkommen bei glulando — Deine Zugangsdaten',
+                    "Hallo {$firstName},\n\ndein glulando-Account wurde eingerichtet.\n\nSubdomain: https://{$subdomain}.glulando.de\nE-Mail: {$email}\nPasswort: {$password}\n\nBitte ändere dein Passwort nach dem ersten Login.\n\nViel Erfolg!"
+                );
+            } catch (\Throwable $e) {
+                // Email-Fehler darf Anlegen nicht blockieren
+                error_log("Welcome-Email fehlgeschlagen: " . $e->getMessage());
+            }
+        }
+
+        $this->logAudit('tenant_created', 'tenant', $tenantId, [
+            'name' => $tenantName, 'email' => $email, 'subdomain' => $subdomain, 'plan' => $plan,
+            'webapp_id' => $webappId, 'email_sent' => $sendEmail,
+        ]);
+
+        Response::success([
+            'message'   => "Kunde {$tenantName} erfolgreich angelegt.",
+            'tenant_id' => $tenantId,
+            'user_id'   => $userId,
+            'webapp_id' => $webappId,
+            'subdomain' => $subdomain,
+            'login_url' => "https://{$subdomain}.glulando.de/login",
+        ], 201);
     }
 
     /**
