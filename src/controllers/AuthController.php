@@ -2,6 +2,11 @@
 /**
  * glulando.de — Auth Controller
  * Angepasst an echte DB-Schemas.
+ * 
+ * FIX 28.02.2026:
+ * - refresh() akzeptiert Cookie UND POST-Body
+ * - register() akzeptiert first_name/last_name
+ * - sanitizeUser() liefert first_name/last_name
  */
 
 namespace Glulando\Controllers;
@@ -28,10 +33,26 @@ class AuthController
     {
         $input = $this->getJsonInput();
 
+        // Erlaube sowohl "name" als auch "first_name"/"last_name"
+        $firstName = trim($input['first_name'] ?? '');
+        $lastName = trim($input['last_name'] ?? '');
+        $name = trim($input['name'] ?? '');
+
+        // Wenn first_name/last_name gegeben, daraus name bauen
+        if ($firstName && !$name) {
+            $name = trim($firstName . ' ' . $lastName);
+        }
+        // Wenn nur name gegeben, daraus first/last splitten
+        if ($name && !$firstName) {
+            $parts = explode(' ', $name, 2);
+            $firstName = $parts[0];
+            $lastName = $parts[1] ?? '';
+        }
+
         $errors = [];
         if (empty($input['email']))    $errors[] = 'E-Mail ist erforderlich';
         if (empty($input['password'])) $errors[] = 'Passwort ist erforderlich';
-        if (empty($input['name']))     $errors[] = 'Name ist erforderlich';
+        if (empty($name))              $errors[] = 'Name ist erforderlich';
 
         if (!empty($input['email']) && !filter_var($input['email'], FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'Ungültige E-Mail-Adresse';
@@ -58,13 +79,15 @@ class AuthController
 
         // User anlegen
         $userId = $this->db->insert(
-            "INSERT INTO users (tenant_id, email, password, name, role, access_level, created_at) 
-             VALUES (?, ?, ?, ?, 'free', 'free', NOW())",
+            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, created_at) 
+             VALUES (?, ?, ?, ?, ?, ?, 'free', 'free', 'active', NOW(), NOW())",
             [
                 $webapp->tenant_id,
                 strtolower(trim($input['email'])),
                 $this->auth->hashPassword($input['password']),
-                trim($input['name']),
+                $name,
+                $firstName,
+                $lastName,
             ]
         );
 
@@ -160,10 +183,22 @@ class AuthController
 
     /**
      * POST /api/v1/auth/refresh
+     * 
+     * Akzeptiert Refresh-Token aus:
+     * 1. HttpOnly Cookie "gl_refresh" (bevorzugt)
+     * 2. POST-Body { "refresh_token": "..." } (Fallback)
      */
     public function refresh(array $params): void
     {
+        // 1. Cookie (bevorzugt, sicherer)
         $refreshToken = $_COOKIE['gl_refresh'] ?? null;
+
+        // 2. Fallback: POST-Body
+        if (!$refreshToken) {
+            $input = $this->getJsonInput();
+            $refreshToken = $input['refresh_token'] ?? null;
+        }
+
         if (!$refreshToken) {
             Response::error('Kein Refresh-Token vorhanden', 401);
         }
@@ -184,8 +219,9 @@ class AuthController
         $this->setRefreshCookie($newRefreshToken);
 
         Response::success([
-            'user'         => $this->sanitizeUser($user),
-            'access_token' => $newAccessToken,
+            'user'          => $this->sanitizeUser($user),
+            'access_token'  => $newAccessToken,
+            'refresh_token' => $newRefreshToken, // Auch im Body zurückgeben für localStorage-Sync
         ], 'Token erneuert');
     }
 
@@ -294,6 +330,20 @@ class AuthController
             $updates[] = 'name = ?';
             $values[] = trim($input['name']);
         }
+        if (isset($input['first_name'])) {
+            $updates[] = 'first_name = ?';
+            $values[] = trim($input['first_name']);
+            // Auch name synchron halten
+            $lastName = $input['last_name'] ?? '';
+            if (!isset($input['name'])) {
+                $updates[] = 'name = ?';
+                $values[] = trim($input['first_name'] . ' ' . $lastName);
+            }
+        }
+        if (isset($input['last_name'])) {
+            $updates[] = 'last_name = ?';
+            $values[] = trim($input['last_name']);
+        }
         if (isset($input['avatar_url'])) {
             $updates[] = 'avatar_url = ?';
             $values[] = $input['avatar_url'];
@@ -358,9 +408,12 @@ class AuthController
         return [
             'id'           => $user->id,
             'name'         => $user->name,
+            'first_name'   => $user->first_name ?? null,
+            'last_name'    => $user->last_name ?? null,
             'email'        => $user->email,
             'role'         => $user->role,
             'access_level' => $user->access_level,
+            'status'       => $user->status ?? 'active',
             'avatar_url'   => $user->avatar_url ?? null,
             'dark_mode'    => (bool) ($user->dark_mode ?? false),
             'created_at'   => $user->created_at,
