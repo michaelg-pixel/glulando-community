@@ -2,6 +2,10 @@
  * glulando SPA — Extended Pages
  * Booking, Webinare, Admin Settings, SuperAdmin, Profile
  * Wird nach app.js geladen
+ * 
+ * FIX 28.02.2026:
+ * - SuperAdmin Dashboard: KPI-Mapping an SuperAdminController::dashboard() angepasst
+ * - Route-Registrierung: superadmin-Flag statt admin-Flag
  */
 
 // ═══════════════════════════════════════════════════
@@ -168,7 +172,6 @@ async function PageWebinars(_, el) {
 // ═══════════════════════════════════════════════════
 async function PageAdminSettings(_, el) {
     Layout.setTitle('Einstellungen');
-
     const defaultTab = location.hash === '#ai' ? 'ai' : 'general';
 
     el.innerHTML = `
@@ -190,7 +193,7 @@ async function PageAdminSettings(_, el) {
         <button class="tab ${defaultTab === 'general' ? 'active' : ''}" data-tab="general">🏠 Allgemein</button>
         <button class="tab ${defaultTab === 'api' ? 'active' : ''}" data-tab="api">🔑 API-Keys</button>
         <button class="tab ${defaultTab === 'ai' ? 'active' : ''}" data-tab="ai">🤖 KI-Agent</button>
-        <button class="tab" data-tab="email">✉️ E-Mail</button>
+        <button class="tab ${defaultTab === 'email' ? 'active' : ''}" data-tab="email">✉️ E-Mail</button>
         <button class="tab" data-tab="booking">📅 Booking</button>
     </div>
     <div id="tab-content"></div>`;
@@ -199,20 +202,18 @@ async function PageAdminSettings(_, el) {
         const tc = document.getElementById('tab-content');
         switch(tab) {
             case 'general':
+                const g = general?.general || general || {};
                 tc.innerHTML = `
                 <div class="card"><div class="card-body">
                     <div class="form-group"><label class="form-label">WebApp Name</label>
-                        <input class="form-input" id="s-name" value="${H.esc(general?.name || '')}"></div>
-                    <div class="form-group"><label class="form-label">Beschreibung</label>
-                        <textarea class="form-textarea" id="s-desc">${H.esc(general?.description || '')}</textarea></div>
+                        <input class="form-input" id="s-name" value="${H.esc(g.name || '')}"></div>
                     <div class="form-group"><label class="form-label">Primärfarbe</label>
-                        <input class="form-input" type="color" id="s-color" value="${general?.primary_color || '#1E40AF'}" style="height:44px;"></div>
+                        <input class="form-input" type="color" id="s-color" value="${g.primary_color || '#1E40AF'}" style="height:44px;"></div>
                     <button class="btn btn-primary" id="save-general">Speichern</button>
                 </div></div>`;
                 document.getElementById('save-general')?.addEventListener('click', async () => {
                     await API.patch('/admin/settings/general', {
                         name: document.getElementById('s-name').value,
-                        description: document.getElementById('s-desc').value,
                         primary_color: document.getElementById('s-color').value,
                     });
                     Toast.success('Gespeichert!');
@@ -220,17 +221,18 @@ async function PageAdminSettings(_, el) {
                 break;
 
             case 'api':
+                const ak = apiKeys?.api_keys || apiKeys || {};
                 tc.innerHTML = `
                 <div class="card"><div class="card-body">
                     <p class="text-sm text-muted mb-4">🔒 Deine API-Keys werden verschlüsselt gespeichert. Du brauchst mindestens einen KI-Provider (Gemini empfohlen).</p>
                     <div class="form-group"><label class="form-label">Gemini API Key <span class="badge badge-success">Empfohlen</span></label>
-                        <input class="form-input" id="s-gemini" type="password" value="${apiKeys?.gemini_api_key ? '••••••••' : ''}" placeholder="AIzaSy..."></div>
+                        <input class="form-input" id="s-gemini" type="password" value="${ak.gemini_api_key_configured ? '••••••••' : ''}" placeholder="AIzaSy..."></div>
                     <div class="form-group"><label class="form-label">OpenAI API Key</label>
-                        <input class="form-input" id="s-openai" type="password" value="${apiKeys?.openai_api_key ? '••••••••' : ''}" placeholder="sk-..."></div>
+                        <input class="form-input" id="s-openai" type="password" value="${ak.openai_api_key_configured ? '••••••••' : ''}" placeholder="sk-..."></div>
                     <div class="form-group"><label class="form-label">Anthropic (Claude) API Key</label>
-                        <input class="form-input" id="s-claude" type="password" value="${apiKeys?.anthropic_api_key ? '••••••••' : ''}" placeholder="sk-ant-..."></div>
+                        <input class="form-input" id="s-claude" type="password" value="${ak.claude_api_key_configured ? '••••••••' : ''}" placeholder="sk-ant-..."></div>
                     <div class="form-group"><label class="form-label">ElevenLabs API Key <span class="badge badge-info">Voice</span></label>
-                        <input class="form-input" id="s-eleven" type="password" value="${apiKeys?.elevenlabs_api_key ? '••••••••' : ''}" placeholder="Für Voice-Cloning"></div>
+                        <input class="form-input" id="s-eleven" type="password" value="${ak.elevenlabs_api_key_configured ? '••••••••' : ''}" placeholder="Für Voice-Cloning"></div>
                     <div class="flex gap-2">
                         <button class="btn btn-primary" id="save-api">Speichern</button>
                         <button class="btn btn-secondary" id="test-api">API testen</button>
@@ -244,7 +246,7 @@ async function PageAdminSettings(_, el) {
                     const e = document.getElementById('s-eleven').value;
                     if (g && !g.startsWith('•')) payload.gemini_api_key = g;
                     if (o && !o.startsWith('•')) payload.openai_api_key = o;
-                    if (c && !c.startsWith('•')) payload.anthropic_api_key = c;
+                    if (c && !c.startsWith('•')) payload.claude_api_key = c;
                     if (e && !e.startsWith('•')) payload.elevenlabs_api_key = e;
                     await API.patch('/admin/settings/api-keys', payload);
                     Toast.success('API-Keys gespeichert!');
@@ -258,6 +260,7 @@ async function PageAdminSettings(_, el) {
                 break;
 
             case 'ai':
+                const aiS = ai?.ai_settings || ai || {};
                 tc.innerHTML = `
                 <div class="card mb-4">
                     <div class="card-header" style="background:linear-gradient(135deg,#1E40AF,#3B82F6);color:#fff;border-radius:12px 12px 0 0;">
@@ -266,20 +269,20 @@ async function PageAdminSettings(_, el) {
                     </div>
                     <div class="card-body">
                         <div class="form-group"><label class="form-label">Agent-Name</label>
-                            <input class="form-input" id="s-agent-name" value="${H.esc(ai?.agent_name || 'KI Business Coach')}" placeholder="z.B. Max der Business-Coach"></div>
+                            <input class="form-input" id="s-agent-name" value="${H.esc(aiS.agent_name || 'KI Business Coach')}" placeholder="z.B. Max der Business-Coach"></div>
                         <div class="form-group"><label class="form-label">Standard KI-Provider</label>
                             <select class="form-select" id="s-provider">
-                                <option value="gemini" ${ai?.provider_coaching === 'gemini' ? 'selected' : ''}>⚡ Gemini Flash (günstig, empfohlen)</option>
-                                <option value="claude" ${ai?.provider_coaching === 'claude' ? 'selected' : ''}>🧠 Claude Sonnet (premium)</option>
-                                <option value="openai" ${ai?.provider_coaching === 'openai' ? 'selected' : ''}>GPT-4o (OpenAI)</option>
+                                <option value="gemini" ${aiS.provider_coaching === 'gemini' ? 'selected' : ''}>⚡ Gemini Flash (günstig, empfohlen)</option>
+                                <option value="claude" ${aiS.provider_coaching === 'claude' ? 'selected' : ''}>🧠 Claude Sonnet (premium)</option>
+                                <option value="openai" ${aiS.provider_coaching === 'openai' ? 'selected' : ''}>GPT-4o (OpenAI)</option>
                             </select></div>
                         <div class="form-group"><label class="form-label">Coach-Persönlichkeit / Persona</label>
-                            <textarea class="form-textarea" id="s-persona" rows="4" placeholder="Beschreibe wie dein KI-Coach kommunizieren soll...">${H.esc(ai?.agent_persona || '')}</textarea>
-                            <div class="text-sm text-muted mt-1">Tipp: "Du bist ein motivierender Business-Coach, der Online-Unternehmern hilft, ihr Geschäft aufzubauen. Du duzt den User und gibst konkrete, umsetzbare Ratschläge."</div></div>
+                            <textarea class="form-textarea" id="s-persona" rows="4" placeholder="Beschreibe wie dein KI-Coach kommunizieren soll...">${H.esc(aiS.agent_persona || '')}</textarea>
+                            <div class="text-sm text-muted mt-1">Tipp: "Du bist ein motivierender Business-Coach, der Online-Unternehmern hilft, ihr Geschäft aufzubauen."</div></div>
                         <div class="form-group"><label class="form-label">Basis-Prompt (System-Anweisungen)</label>
-                            <textarea class="form-textarea" id="s-baseprompt" rows="5">${H.esc(ai?.base_prompt || '')}</textarea></div>
+                            <textarea class="form-textarea" id="s-baseprompt" rows="5">${H.esc(aiS.base_prompt || '')}</textarea></div>
                         <div class="form-group"><label class="form-label">Tägliches Nachrichten-Limit pro User</label>
-                            <input class="form-input" type="number" id="s-limit" value="${ai?.daily_message_limit || 50}" min="1" max="1000"></div>
+                            <input class="form-input" type="number" id="s-limit" value="${aiS.daily_message_limit || 50}" min="1" max="1000"></div>
                         <button class="btn btn-primary" id="save-ai">🤖 KI-Agent speichern</button>
                     </div>
                 </div>
@@ -288,21 +291,21 @@ async function PageAdminSettings(_, el) {
                     <div class="card-body">
                         <div class="form-group"><label class="form-label">Coaching Provider</label>
                             <select class="form-select" id="s-p-coach">
-                                <option value="gemini" ${ai?.provider_coaching === 'gemini' ? 'selected' : ''}>Gemini Flash</option>
-                                <option value="claude" ${ai?.provider_coaching === 'claude' ? 'selected' : ''}>Claude Sonnet</option>
-                                <option value="openai" ${ai?.provider_coaching === 'openai' ? 'selected' : ''}>GPT-4o</option>
+                                <option value="gemini" ${aiS.provider_coaching === 'gemini' ? 'selected' : ''}>Gemini Flash</option>
+                                <option value="claude" ${aiS.provider_coaching === 'claude' ? 'selected' : ''}>Claude Sonnet</option>
+                                <option value="openai" ${aiS.provider_coaching === 'openai' ? 'selected' : ''}>GPT-4o</option>
                             </select></div>
                         <div class="form-group"><label class="form-label">Content-Erstellung Provider</label>
                             <select class="form-select" id="s-p-content">
-                                <option value="gemini" ${ai?.provider_content === 'gemini' ? 'selected' : ''}>Gemini Flash</option>
-                                <option value="claude" ${ai?.provider_content === 'claude' ? 'selected' : ''}>Claude Sonnet</option>
-                                <option value="openai" ${ai?.provider_content === 'openai' ? 'selected' : ''}>GPT-4o</option>
+                                <option value="gemini" ${aiS.provider_content === 'gemini' ? 'selected' : ''}>Gemini Flash</option>
+                                <option value="claude" ${aiS.provider_content === 'claude' ? 'selected' : ''}>Claude Sonnet</option>
+                                <option value="openai" ${aiS.provider_content === 'openai' ? 'selected' : ''}>GPT-4o</option>
                             </select></div>
                         <div class="form-group"><label class="form-label">Voice Provider</label>
                             <select class="form-select" id="s-p-voice">
-                                <option value="elevenlabs" ${ai?.provider_voice === 'elevenlabs' ? 'selected' : ''}>ElevenLabs (Voice-Cloning)</option>
-                                <option value="openai" ${ai?.provider_voice === 'openai' ? 'selected' : ''}>OpenAI TTS</option>
-                                <option value="google" ${ai?.provider_voice === 'google' ? 'selected' : ''}>Google TTS</option>
+                                <option value="elevenlabs" ${aiS.provider_voice === 'elevenlabs' ? 'selected' : ''}>ElevenLabs (Voice-Cloning)</option>
+                                <option value="openai" ${aiS.provider_voice === 'openai' ? 'selected' : ''}>OpenAI TTS</option>
+                                <option value="google" ${aiS.provider_voice === 'google' ? 'selected' : ''}>Google TTS</option>
                             </select></div>
                         <button class="btn btn-secondary" id="save-providers">Provider-Matrix speichern</button>
                     </div>
@@ -311,7 +314,7 @@ async function PageAdminSettings(_, el) {
                 document.getElementById('save-ai')?.addEventListener('click', async () => {
                     const res = await API.patch('/admin/settings/ai', {
                         agent_name: document.getElementById('s-agent-name').value,
-                        default_provider: document.getElementById('s-provider').value,
+                        provider_coaching: document.getElementById('s-provider').value,
                         agent_persona: document.getElementById('s-persona').value,
                         base_prompt: document.getElementById('s-baseprompt').value,
                         daily_message_limit: parseInt(document.getElementById('s-limit').value) || 50,
@@ -463,7 +466,7 @@ async function PageProfile(_, el) {
             <div class="flex items-center gap-4 mb-6">
                 <div class="avatar" style="width:64px;height:64px;font-size:24px;">${H.initials(u)}</div>
                 <div>
-                    <div style="font-size:20px;font-weight:700;">${H.esc(u?.name || (u?.first_name || '') + ' ' + (u?.last_name || ''))}</div>
+                    <div style="font-size:20px;font-weight:700;">${H.esc(u?.first_name || '')} ${H.esc(u?.last_name || u?.name || '')}</div>
                     <div class="text-muted">${H.esc(u?.email || '')}</div>
                     <span class="badge ${u?.role === 'superadmin' ? 'badge-warning' : u?.role === 'admin' ? 'badge-info' : 'badge-neutral'} mt-2">${u?.role || 'member'}</span>
                 </div>
@@ -497,9 +500,12 @@ async function PageProfile(_, el) {
             last_name: document.getElementById('p-last').value,
         };
         const pw = document.getElementById('p-pw').value;
-        if (pw) payload.password = pw;
+        if (pw) { payload.current_password = prompt('Aktuelles Passwort:'); payload.new_password = pw; }
         const res = await API.patch('/users/me', payload);
-        if (res) { State.user = { ...State.user, ...payload }; Toast.success('Profil aktualisiert!'); }
+        if (res) {
+            State.user = { ...State.user, first_name: payload.first_name, last_name: payload.last_name };
+            Toast.success('Profil aktualisiert!');
+        }
     });
 
     document.getElementById('export-data')?.addEventListener('click', async () => {
@@ -521,117 +527,48 @@ async function PageProfile(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// SUPERADMIN DASHBOARD — vollständig
+// SUPERADMIN DASHBOARD — FIX: KPI-Mapping
 // ═══════════════════════════════════════════════════
 async function PageSuperAdmin(_, el) {
     Layout.setTitle('SuperAdmin');
-    el.innerHTML = `
-    <h1 class="page-title">⚡ SuperAdmin Dashboard</h1>
-    <div id="sa-area"><div class="skeleton" style="height:400px"></div></div>`;
+    el.innerHTML = '<h1 class="page-title">⚡ SuperAdmin Dashboard</h1><div id="sa-area"><div class="skeleton" style="height:400px"></div></div>';
 
-    const raw = await API.get('/superadmin/dashboard');
+    const data = await API.get('/superadmin/dashboard');
     const area = document.getElementById('sa-area');
 
-    if (!raw) {
-        area.innerHTML = '<div class="empty-state"><div class="icon">⚠️</div><h3>Dashboard konnte nicht geladen werden</h3><p class="text-muted">Prüfe die Browser-Konsole für Details.</p></div>';
-        return;
-    }
-
-    // API gibt verschachtelte Struktur — normalisieren
-    const d = {
-        total_webapps:      raw.webapps ?? raw.total_webapps ?? 0,
-        total_tenants:      raw.tenants?.total ?? raw.total_tenants ?? 0,
-        active_tenants:     raw.tenants?.active ?? 0,
-        total_users:        raw.users?.total ?? raw.total_users ?? 0,
-        active_7d:          raw.users?.active_7d ?? raw.active_7d ?? 0,
-        mrr:                raw.revenue?.mrr ?? raw.mrr ?? 0,
-        arr:                raw.revenue?.arr ?? raw.arr ?? 0,
-        lifetime_total:     raw.revenue?.lifetime_total ?? 0,
-        messages_24h:       raw.engagement?.messages_24h ?? 0,
-        posts_24h:          raw.engagement?.posts_24h ?? 0,
-        total_credits:      raw.credits?.total_balance ?? 0,
-        low_credit_webapps: raw.credits?.low_credit_webapps ?? 0,
-        zero_credit_webapps:raw.credits?.zero_credit_webapps ?? 0,
-        pending_contracts:  raw.pending_contracts ?? 0,
-        open_tickets:       raw.open_tickets ?? 0,
-    };
-
+    // KPI-Mapping an SuperAdminController::dashboard() Response:
+    // data.webapps = Zahl, data.tenants = { total, active, ... }
+    // data.revenue = { mrr, arr, ... }, data.users = { total, active_7d, ... }
+    // data.pending_contracts, data.open_tickets
     area.innerHTML = `
-    <!-- KPI-Zeile 1: Business -->
+    <div class="kpi-grid">
+        <div class="card kpi-card"><div class="kpi-label">WebApps</div><div class="kpi-value">${data?.webapps ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Kunden</div><div class="kpi-value">${data?.tenants?.total ?? 0}</div><div class="text-sm text-muted">${data?.tenants?.active ?? 0} aktiv</div></div>
+        <div class="card kpi-card"><div class="kpi-label">MRR</div><div class="kpi-value">${H.formatEur(data?.revenue?.mrr ?? 0)}</div><div class="text-sm text-muted">ARR: ${H.formatEur(data?.revenue?.arr ?? 0)}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">User gesamt</div><div class="kpi-value">${data?.users?.total ?? 0}</div><div class="text-sm text-muted">${data?.users?.active_7d ?? 0} aktiv (7d)</div></div>
+    </div>
     <div class="kpi-grid mb-4">
-        <div class="card kpi-card">
-            <div class="kpi-label">WebApps</div>
-            <div class="kpi-value">${d.total_webapps}</div>
-            <div class="text-sm text-muted">${d.active_tenants} aktive Tenants</div>
-        </div>
-        <div class="card kpi-card">
-            <div class="kpi-label">User Gesamt</div>
-            <div class="kpi-value">${d.total_users}</div>
-            <div class="text-sm text-muted">${d.active_7d} aktiv (7 Tage)</div>
-        </div>
-        <div class="card kpi-card" style="border-top:3px solid #10B981;">
-            <div class="kpi-label">MRR</div>
-            <div class="kpi-value" style="color:#10B981;">${H.formatEur(d.mrr)}</div>
-            <div class="text-sm text-muted">ARR: ${H.formatEur(d.arr)}</div>
-        </div>
-        <div class="card kpi-card" style="border-top:3px solid #8B5CF6;">
-            <div class="kpi-label">Lifetime Revenue</div>
-            <div class="kpi-value" style="color:#8B5CF6;">${H.formatEur(d.lifetime_total)}</div>
-        </div>
+        <div class="card kpi-card"><div class="kpi-label">Offene Verträge</div><div class="kpi-value">${data?.pending_contracts ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Offene Tickets</div><div class="kpi-value">${data?.open_tickets ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Credits gesamt</div><div class="kpi-value">${data?.credits?.total_balance ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Chats (24h)</div><div class="kpi-value">${data?.engagement?.chats_24h ?? 0}</div></div>
     </div>
-
-    <!-- KPI-Zeile 2: Operations -->
-    <div class="kpi-grid mb-6" style="grid-template-columns:repeat(4,1fr);">
-        <div class="card kpi-card">
-            <div class="kpi-label">Nachrichten (24h)</div>
-            <div class="kpi-value">${d.messages_24h}</div>
-        </div>
-        <div class="card kpi-card">
-            <div class="kpi-label">Posts (24h)</div>
-            <div class="kpi-value">${d.posts_24h}</div>
-        </div>
-        <div class="card kpi-card ${d.open_tickets > 0 ? 'border-warning' : ''}">
-            <div class="kpi-label">Offene Tickets</div>
-            <div class="kpi-value ${d.open_tickets > 5 ? 'text-danger' : ''}">${d.open_tickets}</div>
-        </div>
-        <div class="card kpi-card ${d.pending_contracts > 0 ? 'border-warning' : ''}">
-            <div class="kpi-label">Unsigned Verträge</div>
-            <div class="kpi-value ${d.pending_contracts > 0 ? 'text-warning' : ''}">${d.pending_contracts}</div>
-        </div>
-    </div>
-
-    <!-- Credits Alert -->
-    ${d.zero_credit_webapps > 0 || d.low_credit_webapps > 0 ? `
-    <div class="card mb-4" style="border-left:4px solid #F59E0B;background:#FFFBEB;">
-        <div class="card-body flex items-center gap-3">
-            <span style="font-size:24px;">⚠️</span>
-            <div>
-                <div class="font-semibold">Credit-Warnung</div>
-                <div class="text-sm text-muted">
-                    ${d.zero_credit_webapps > 0 ? `<strong>${d.zero_credit_webapps} WebApps</strong> haben 0 Credits. ` : ''}
-                    ${d.low_credit_webapps > 0 ? `<strong>${d.low_credit_webapps} WebApps</strong> haben unter 50 Credits.` : ''}
-                </div>
-            </div>
-        </div>
-    </div>` : ''}
-
-    <!-- Actions + Search -->
     <div class="grid-2">
         <div class="card">
             <div class="card-header"><h3>Quick Actions</h3></div>
             <div class="card-body flex flex-col gap-3">
                 <a href="/superadmin/launch" data-link class="btn btn-primary btn-block">🚀 Launch-Checklist</a>
-                <a href="/admin/settings#ai" data-link class="btn btn-secondary btn-block">🤖 KI-Agent konfigurieren</a>
-                <a href="/admin/members" data-link class="btn btn-secondary btn-block">👥 Mitglieder verwalten</a>
-                <button class="btn btn-ghost btn-block" id="sa-credits-btn">💳 Credits Übersicht</button>
+                <a href="/superadmin/tenants" data-link class="btn btn-secondary btn-block">👥 Kunden verwalten</a>
+                <a href="/superadmin/webapps" data-link class="btn btn-secondary btn-block">🌐 WebApps verwalten</a>
+                <a href="/superadmin/credits" data-link class="btn btn-secondary btn-block">💰 Credits verwalten</a>
                 <button class="btn btn-danger btn-block" id="sa-maintenance">⚠️ Maintenance Toggle</button>
             </div>
         </div>
         <div class="card">
             <div class="card-header"><h3>Globale Suche</h3></div>
             <div class="card-body">
-                <input class="form-input mb-3" id="sa-search" placeholder="User, WebApp, Domain...">
-                <div id="sa-results"></div>
+                <input class="form-input" id="sa-search" placeholder="Kunde, Email, WebApp suchen...">
+                <div id="sa-results" class="mt-4"></div>
             </div>
         </div>
     </div>`;
@@ -642,92 +579,20 @@ async function PageSuperAdmin(_, el) {
         Toast.info('Maintenance-Mode umgeschaltet!');
     });
 
-    document.getElementById('sa-credits-btn')?.addEventListener('click', () => {
-        Router.navigate('/superadmin/credits');
-    });
-
     let searchTimeout;
     document.getElementById('sa-search')?.addEventListener('input', (e) => {
         clearTimeout(searchTimeout);
         searchTimeout = setTimeout(async () => {
             const q = e.target.value.trim();
-            const div = document.getElementById('sa-results');
-            if (q.length < 2) { div.innerHTML = ''; return; }
-
+            if (q.length < 2) { document.getElementById('sa-results').innerHTML = ''; return; }
             const res = await API.get(`/superadmin/search?q=${encodeURIComponent(q)}`);
-            if (!res) return;
-
-            // API gibt { results: { tenants: [], users: [], webapps: [], domains: [] } }
-            const all = [
-                ...(res.results?.tenants || res.tenants || []),
-                ...(res.results?.users || res.users || []),
-                ...(res.results?.webapps || res.webapps || []),
-                ...(res.results?.domains || res.domains || []),
-            ];
-
-            div.innerHTML = all.length ? all.map(r => `
-                <div class="card mb-2" style="cursor:pointer;">
-                    <div class="card-body flex items-center gap-2 text-sm" style="padding:10px 14px;">
-                        <span>${r.result_type === 'user' ? '👤' : r.result_type === 'tenant' ? '🏢' : r.result_type === 'domain' ? '🌐' : '📱'}</span>
-                        <span class="font-semibold">${H.esc(r.name || r.email || r.domain || '')}</span>
-                        <span class="badge badge-neutral">${r.result_type}</span>
-                        ${r.status ? `<span class="badge badge-${r.status === 'active' ? 'success' : 'neutral'}">${r.status}</span>` : ''}
-                    </div>
-                </div>
-            `).join('') : '<p class="text-muted text-sm">Keine Ergebnisse</p>';
+            document.getElementById('sa-results').innerHTML = (res?.results || []).map(r => `
+                <div class="card mb-2"><div class="card-body text-sm">
+                    <span class="font-semibold">${H.esc(r.name || r.email || '')}</span>
+                    <span class="badge badge-neutral ml-2">${r.type || ''}</span>
+                </div></div>
+            `).join('') || '<p class="text-muted text-sm">Keine Ergebnisse</p>';
         }, 400);
-    });
-}
-
-// ─── SuperAdmin Credits ─────────────────────────
-async function PageSuperAdminCredits(_, el) {
-    Layout.setTitle('Credits Übersicht');
-    el.innerHTML = '<h1 class="page-title">💳 Credits Übersicht</h1><div id="credits-area"><div class="skeleton" style="height:400px"></div></div>';
-
-    const data = await API.get('/superadmin/credits');
-    const area = document.getElementById('credits-area');
-
-    const s = data?.stats;
-    area.innerHTML = `
-    <div class="kpi-grid mb-4">
-        <div class="card kpi-card"><div class="kpi-label">Gesamt Credits</div><div class="kpi-value">${s?.total_balance ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">WebApps</div><div class="kpi-value">${s?.total_webapps ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Niedrig (&lt;50)</div><div class="kpi-value text-warning">${s?.low_count ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Leer (0)</div><div class="kpi-value text-danger">${s?.zero_count ?? 0}</div></div>
-    </div>
-    <div class="card">
-        <div class="card-header flex justify-between items-center">
-            <h3>Alle WebApps</h3>
-            <button class="btn btn-primary btn-sm" id="manual-credit-btn">➕ Credits manuell vergeben</button>
-        </div>
-        <div class="table-wrap"><table>
-            <thead><tr><th>WebApp</th><th>Tenant</th><th>Plan</th><th>Credits</th><th>Verbrauch (30T)</th><th>Gekauft (30T)</th></tr></thead>
-            <tbody>
-                ${(data?.credits || []).map(c => `
-                    <tr>
-                        <td class="font-semibold">${H.esc(c.webapp_name)}</td>
-                        <td class="text-muted">${H.esc(c.tenant_name)}</td>
-                        <td><span class="badge badge-neutral">${c.plan}</span></td>
-                        <td class="${c.balance === 0 ? 'text-danger font-semibold' : c.balance < 50 ? 'text-warning font-semibold' : 'text-success font-semibold'}">${c.balance}</td>
-                        <td class="text-muted">${c.usage_30d}</td>
-                        <td class="text-muted">+${c.purchased_30d}</td>
-                    </tr>
-                `).join('') || '<tr><td colspan="6" style="text-align:center;padding:24px;" class="text-muted">Keine Daten</td></tr>'}
-            </tbody>
-        </table></div>
-    </div>`;
-
-    document.getElementById('manual-credit-btn')?.addEventListener('click', async () => {
-        const webappId = prompt('WebApp ID:');
-        if (!webappId) return;
-        const amount = prompt('Betrag (positiv = gutschreiben, negativ = abziehen):');
-        if (!amount) return;
-        const reason = prompt('Begründung (Pflicht):');
-        if (!reason) return;
-        const res = await API.post('/superadmin/credits/adjust', {
-            webapp_id: parseInt(webappId), amount: parseInt(amount), reason,
-        });
-        if (res) { Toast.success(`Credits angepasst. Neues Guthaben: ${res.new_balance}`); Router.navigate('/superadmin/credits'); }
     });
 }
 
@@ -743,43 +608,38 @@ async function PageLaunchChecklist(_, el) {
 
     const area = document.getElementById('launch-area');
     const score = readiness?.score ?? 0;
-    const color = score >= 80 ? '#10B981' : score >= 50 ? '#F59E0B' : '#EF4444';
+    const color = score >= 80 ? 'var(--success)' : score >= 50 ? 'var(--warning)' : 'var(--danger)';
 
     area.innerHTML = `
     <div class="card mb-4" style="text-align:center;padding:32px;">
         <div class="kpi-label">Launch-Readiness</div>
-        <div style="font-size:80px;font-weight:800;color:${color};line-height:1;">${score}%</div>
-        <p class="text-muted mt-2">${readiness?.message || ''}</p>
-        <div class="flex justify-center gap-3 mt-4">
-            <a href="/admin/settings#ai" data-link class="btn btn-primary btn-sm">KI-Agent einrichten</a>
-            <a href="/admin/settings" data-link class="btn btn-secondary btn-sm">API-Keys konfigurieren</a>
-        </div>
+        <div class="kpi-value" style="font-size:64px;color:${color};">${score}%</div>
+        <p class="text-muted">${readiness?.message || ''}</p>
     </div>
     <div class="card">
         <div class="card-header"><h3>Prüfpunkte</h3></div>
         <div class="card-body">
             ${(checklist?.checks || []).map(c => `
-                <div class="flex items-center gap-3 mb-3" style="padding:10px 0;border-bottom:1px solid var(--border);">
-                    <span style="font-size:22px;min-width:28px;">${c.passed ? '✅' : '❌'}</span>
+                <div class="flex items-center gap-3 mb-3" style="padding:8px 0;border-bottom:1px solid var(--border);">
+                    <span style="font-size:20px;">${c.passed ? '✅' : '❌'}</span>
                     <div style="flex:1;">
                         <div class="font-semibold text-sm">${H.esc(c.label)}</div>
                         ${c.detail ? `<div class="text-sm text-muted">${H.esc(c.detail)}</div>` : ''}
                     </div>
-                    ${!c.passed && c.action_url ? `<a href="${c.action_url}" data-link class="btn btn-sm btn-primary">Beheben</a>` : ''}
                 </div>
-            `).join('') || '<p class="text-muted">Checklist wird geladen...</p>'}
+            `).join('')}
         </div>
     </div>`;
 }
 
 // ═══════════════════════════════════════════════════
 // REGISTER EXTENDED ROUTES
+// FIX: superadmin-Flag statt admin-Flag für /superadmin/* Routen
 // ═══════════════════════════════════════════════════
 Router.add('/booking/:slug', PageBooking, { auth: false });
 Router.add('/webinars', PageWebinars, { auth: true });
 Router.add('/admin/settings', PageAdminSettings, { auth: true, admin: true });
 Router.add('/admin/booking', PageAdminBooking, { auth: true, admin: true });
 Router.add('/profile', PageProfile, { auth: true });
-Router.add('/superadmin', PageSuperAdmin, { auth: true, admin: true });
-Router.add('/superadmin/credits', PageSuperAdminCredits, { auth: true, admin: true });
-Router.add('/superadmin/launch', PageLaunchChecklist, { auth: true, admin: true });
+Router.add('/superadmin', PageSuperAdmin, { auth: true, superadmin: true });
+Router.add('/superadmin/launch', PageLaunchChecklist, { auth: true, superadmin: true });
