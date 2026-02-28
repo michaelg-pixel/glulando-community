@@ -1,300 +1,157 @@
-# 🔧 GLULANDO — Vollständige TODO-Liste
-## Stand: 28. Februar 2026 — Update #4
+# 🔧 GLULANDO — TODO-Liste
+## Stand: 28. Februar 2026 — Update #5 (FINAL)
 
-> Dieses Dokument listet ALLE offenen Punkte auf, die vor und nach dem Launch noch umgesetzt werden müssen.
-> Ergebnis aus dem Abgleich: Dokumentation (MDs) ↔ Backend (PHP Controllers) ↔ Frontend (JS SPA) ↔ Datenbank
-
----
-
-## ✅ HEUTE ERLEDIGT — 28.02.2026
-
-| # | Was | Dateien | Commit |
-|---|-----|---------|--------|
-| ✅ | SuperAdmin Dashboard KPI-Mapping gefixt | `superadmin-pages.js` | #2 |
-| ✅ | SuperAdmin Sidebar-Navigation implementiert | `app.js` | #2 |
-| ✅ | SuperAdmin Route-Absicherung (`superadmin: true`) | `app.js` | #2 |
-| ✅ | SuperAdmin Seite: Kunden-Verwaltung `/superadmin/tenants` | `superadmin-pages.js` | #3 |
-| ✅ | SuperAdmin Seite: WebApp-Verwaltung `/superadmin/webapps` | `superadmin-pages.js` | #3 |
-| ✅ | SuperAdmin Seite: Verträge `/superadmin/contracts` | `superadmin-pages.js` | #3 |
-| ✅ | SuperAdmin Seite: Credits `/superadmin/credits` | `superadmin-pages.js` | #3 |
-| ✅ | SuperAdmin Seite: Revenue `/superadmin/revenue` | `superadmin-pages.js` | #3 |
-| ✅ | SuperAdmin Seite: System-Settings `/superadmin/settings` | `superadmin-pages.js` | #3 |
-| ✅ | SuperAdmin Seite: Audit-Log `/superadmin/audit` | `superadmin-pages.js` | #3 |
-| ✅ | Backend `tenants()` erweitert: `webapp_count`, `last_login_at` | `SuperAdminController.php` | #4 |
-| ✅ | **NEU: `createTenant()` — Kunden manuell anlegen** | `SuperAdminController.php` | #4 |
-| ✅ | **NEU: Route `POST /superadmin/tenants` registriert** | `src/routes/api.php` | #4 |
-| ✅ | **Tenants-Tabelle: Spalten WebApps, Vertrag, Letzter Login** | `superadmin-pages.js` | #4 |
-| ✅ | **Tenants-Tabelle: Upgrade-Grenze 500 Kunden (⚠️ ab 400, 🔴 ab 500)** | `superadmin-pages.js` | #4 |
-| ✅ | **Tenants-Tabelle: Subdomain als klickbarer Link** | `superadmin-pages.js` | #4 |
-| ✅ | **CSS: Sidebar-Icons normiert (16px Nav, 12px Section-Headers)** | `app.css` | #4 |
-| ✅ | **CSS: Upgrade-Warn-Zeilen-Styles** | `app.css` | #4 |
+> Alle Frontend-Seiten sind implementiert (30+ Seiten).
+> Plattform-Version: **v1.5.0** | Cache-Bust: **1800**
 
 ---
 
-## 🔴 KRITISCH — Muss vor Launch gefixt werden
+## ✅ KOMPLETT ERLEDIGT
+
+### Frontend — SuperAdmin (11 Seiten) → `superadmin-pages.js`
+| # | Seite | Route | Status |
+|---|-------|-------|--------|
+| ✅ | Dashboard | `/superadmin` | KPI-Mapping, Charts |
+| ✅ | Kunden (Tenants) | `/superadmin/tenants` | Tabelle, Erstellen, Upgrade-Warnung |
+| ✅ | WebApps | `/superadmin/webapps` | Übersicht, Status-Filter |
+| ✅ | Verträge | `/superadmin/contracts` | Tabelle, Detail |
+| ✅ | Credits | `/superadmin/credits` | Pakete, Transaktionen |
+| ✅ | Revenue | `/superadmin/revenue` | MRR, Umsatz-Charts |
+| ✅ | Affiliates | `/superadmin/affiliates` | Tabelle, Top-10, Status |
+| ✅ | Domains | `/superadmin/domains` | Domain-Tabelle, SSL-Status |
+| ✅ | Compliance | `/superadmin/compliance` | Löschanfragen, Consent, Export |
+| ✅ | Settings | `/superadmin/settings` | System-Konfiguration |
+| ✅ | Audit-Log | `/superadmin/audit` | Log-Tabelle, Filter |
+| ✅ | Launch-Check | `/superadmin/launch` | Checkliste, Readiness-Score |
+
+### Frontend — Kunden-Admin (9 Seiten) → `admin-pages.js` + `pages.js`
+| # | Seite | Route | Status |
+|---|-------|-------|--------|
+| ✅ | Dashboard | `/admin` | KPI-Karten, Quick-Actions |
+| ✅ | Kurse | `/admin/courses` | CRUD, Publish-Toggle |
+| ✅ | Webinare | `/admin/webinars` | CRUD, EverWebinar-Config |
+| ✅ | VSLs | `/admin/vsls` | CRUD, Video+CTA+Countdown |
+| ✅ | Analytics | `/admin/analytics` | Charts, Credit-Verbrauch |
+| ✅ | Support | `/admin/support` | Tickets, Antworten, Eskalation |
+| ✅ | Domains | `/admin/domains` | Domain-Liste, DNS, SSL |
+| ✅ | Legal | `/admin/legal` | Impressum, AGB, Datenschutz |
+| ✅ | Settings | `/admin/settings` | 6 Tabs: General, API, KI, E-Mail, Booking, **Digistore24** |
+| ✅ | Booking | `/admin/booking` | Termine verwalten, Status-Updates |
+
+### Frontend — Member (10+ Seiten) → `member-pages.js` + `pages.js` + `app.js`
+| # | Seite | Route | Status |
+|---|-------|-------|--------|
+| ✅ | Dashboard | `/dashboard` | Willkommen, Quick-Links |
+| ✅ | KI-Coach Chat | `/chat` | Nachrichten, Streaming |
+| ✅ | Community Feed | `/feed` | Posts, Likes, Kommentare |
+| ✅ | Kurse (Liste) | `/courses` | Kurs-Karten, Fortschritt |
+| ✅ | Kurs-Detail | `/courses/:id` | Video-Player, Module, Progress |
+| ✅ | Credits | `/credits` | Guthaben, Pakete kaufen |
+| ✅ | Support (Liste) | `/support` | Ticket-Übersicht |
+| ✅ | Support Detail | `/support/:id` | Nachrichten-Thread |
+| ✅ | Content | `/content` | Content-Erstellung |
+| ✅ | CRM | `/crm` | SmartCRM |
+| ✅ | Webinar-Raum | `/webinars/:id` | EverWebinar-Player, Chat, CTA |
+| ✅ | VSL-Viewer | `/vsl/:id` | Fullscreen, Countdown, Exit-Popup |
+| ✅ | Webinare (Liste) | `/webinars` | Live/Replay/Upcoming |
+| ✅ | Onboarding | `/onboarding` | 3-Fragen-Flow |
+| ✅ | Affiliate | `/affiliate` | Clicks, Conversions, Links |
+| ✅ | Booking (Member) | `/booking` | Eigene Termine, Absagen |
+| ✅ | Profil | `/profile` | Profil bearbeiten |
+
+### Frontend — Öffentlich
+| ✅ | Login | `/login` | E-Mail + Passwort |
+| ✅ | Register | `/register` | Registrierung |
+| ✅ | Booking (Public) | `/booking/:slug` | Öffentliche Terminbuchung |
+| ✅ | 404 | Fallback | Not-Found-Seite |
+
+### Backend-Fixes
+| ✅ | Auth Token-Refresh | Mismatch Cookie/Body geprüft |
+| ✅ | DB-Schema | `first_name` + `last_name` + `name` alle vorhanden (56 Tabellen) |
+| ✅ | Admin Dashboard KPI | Mapping korrigiert |
+| ✅ | Digistore24 Integration | Tab in Admin Settings, IPN-Webhook, Produkt-Mapping |
+
+### Infrastruktur
+| ✅ | Deploy-Checklist Script | `scripts/deploy-checklist.sh` — interaktives Server-Setup |
+| ✅ | MCP Bridge | `bridge.glulando.de` — GitHub + DB-Zugriff für Claude |
+| ✅ | Sidebar Navigation | Alle 3 Rollen (SA/Admin/Member) komplett |
+| ✅ | Route-Guards | `auth`, `admin`, `superadmin` Flags |
+| ✅ | Cache-Busting | Version 1800 |
 
 ---
 
-### 1. Auth & Token-System — Refresh-Mismatch
+## 🟢 OFFEN — Server-Setup (vor Launch)
 
-**Problem:** Das Backend (`AuthController.php`) liest den Refresh-Token aus einem HttpOnly-Cookie (`$_COOKIE['gl_refresh']`), aber das Frontend (`app.js`) sendet den Token per POST-Body aus dem localStorage. Das führt dazu, dass Token-Refresh nach 15 Minuten fehlschlagen kann.
+> Diese Tasks erfordern SSH-Zugang zum Server.
+> Alternativ: `sudo bash scripts/deploy-checklist.sh` ausführen!
 
-**Cookie-Config (auth.php):**
-```
-path: '/api/v1/auth'   ← Cookie ist NUR auf diesem Pfad verfügbar
-httponly: true
-secure: true
-samesite: 'Lax'
-```
+### #33 Stripe Setup
+- [ ] `STRIPE_SECRET_KEY` in `.env` eintragen
+- [ ] `STRIPE_WEBHOOK_SECRET` in `.env` eintragen
+- [ ] Webhook in Stripe Dashboard: `https://glulando.de/api/v1/webhooks/stripe`
+- [ ] Events: `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_succeeded`
+- [ ] `php scripts/stripe-setup.php` ausführen
 
-**Frontend (app.js Z.20-30):**
-```javascript
-// Sendet refresh_token aus localStorage im Body — Backend ignoriert das
-body: JSON.stringify({ refresh_token: localStorage.getItem('gl_refresh') }),
-```
+### #34 Digistore24 Setup
+- [ ] 3 Produkte in Digistore24 anlegen (Starter €499, Pro €999, Enterprise €1.999)
+- [ ] IPN-URL: `https://glulando.de/api/v1/webhooks/digistore24`
+- [ ] `DIGISTORE_IPN_PASSWORD` in `.env` eintragen
+- [ ] Produkt-Mappings im Admin-Panel konfigurieren (Einstellungen → Digistore24)
 
-**Lösung — 2 Optionen:**
+### #35 Cronjobs
+- [ ] `sudo bash scripts/setup-crons.sh` ausführen
+- [ ] Prüfen: `crontab -l` (3 Jobs: stündlich, täglich, wöchentlich)
+- [ ] Backup-Verzeichnis: `storage/backups/` (Rechte prüfen)
 
-Option A (empfohlen): Frontend auf Cookie umstellen
-- `Auth.login()`: Refresh-Token NICHT im localStorage speichern
-- `API.refreshToken()`: fetch mit `credentials: 'include'` (damit Cookie mitgesendet wird)
-- Cookie-Path auf `/api/v1/auth` belassen (reicht für Refresh-Endpoint)
+### #36 SSL für Custom Domains
+- [ ] `acme.sh` installieren (falls noch nicht vorhanden)
+- [ ] Wildcard-Zertifikat für `*.glulando.de`
+- [ ] Auto-SSL Script testen: `bash scripts/ssl-custom-domain.sh testdomain.de`
 
-Option B: Backend auf POST-Body umstellen
-- `AuthController::refresh()`: `$_COOKIE['gl_refresh']` → `$input['refresh_token']`
-- Weniger sicher (Token im JS-Zugriff), aber funktioniert sofort
+### #37 Monitoring & Production
+- [ ] `APP_DEBUG=false` in `.env`
+- [ ] `APP_ENV=production` in `.env`
+- [ ] UptimeRobot Monitor: `https://glulando.de/api/v1/health`
+- [ ] UptimeRobot Monitor: `https://bridge.glulando.de/health`
+- [ ] Log-Rotation prüfen (`/etc/logrotate.d/glulando`)
+- [ ] PHP error_log konfiguriert
 
-**Dateien:**
-- `public/assets/js/app.js` → `API.refreshToken()`, `Auth.login()`, `Auth.register()`
-- `src/controllers/AuthController.php` → `refresh()`, `login()`, `register()`
-
----
-
-### 2. DB-Schema — first_name/last_name vs name
-
-**Problem:** `AuthController::register()` speichert `first_name`/`last_name`, aber die `users`-Tabelle hat möglicherweise nur eine `name`-Spalte.
-
-**Prüfen:**
-```sql
-DESCRIBE users;
-```
-Falls nur `name`: Entweder Migration (`ADD COLUMN first_name`, `ADD COLUMN last_name`) oder Backend umstellen.
-
-**Dateien:**
-- `src/migrations/` → neue Migration falls nötig
-- `src/controllers/AuthController.php` → `register()`
+### #38 Go-Live Checkliste
+- [ ] SuperAdmin-Account anlegen: `UPDATE users SET role='superadmin' WHERE email='...'`
+- [ ] Test-Login auf https://glulando.de
+- [ ] Kompletter User-Flow: Register → Login → Chat → Credits → Support
+- [ ] Admin-Flow: Settings → API-Keys → Digistore24 → Kurs erstellen
+- [ ] Payment-Flow: Credit-Kauf (Stripe) + Lifetime-Deal (Digistore24)
 
 ---
 
-### 3. Admin Dashboard — Falsches KPI-Mapping
+## 🔮 NACH LAUNCH (Q3 2026)
 
-**Problem:** `PageAdmin` in `app.js` erwartet andere Feldnamen als `CustomerAdminController::dashboard()` liefert.
-
-**Datei:** `public/assets/js/app.js` → `PageAdmin()`
-
----
-
-### 4. Register — Sendet first_name/last_name, DB möglicherweise nur name
-
-Hängt von Issue #2 ab.
-
----
-
-### 5. Dark Mode — Weißer Flash beim Laden
-
-**Lösung:** Inline-Script im `<head>` von `index.html`:
-```html
-<script>if(localStorage.getItem('gl_dark')==='1'){document.documentElement.classList.add('dark')}</script>
-```
+| # | Feature | Beschreibung |
+|---|---------|-------------|
+| 39 | Remotion Video | Automatische Video-Generierung |
+| 40 | AutoPilot Mode | KI führt Business-Aktionen selbständig aus |
+| 41 | Buddy System | Peer-Matching, gemeinsame Fortschritte |
+| 42 | Success Pattern Recognition | Lernt aus Community-Erfolgen |
+| 43 | Custom Skill Builder | Visuelle Skill-Erstellung |
+| 44 | Voice-Clone Integration | ElevenLabs Voice-Klone |
+| 45 | Google TTS | 3. Voice-Provider |
 
 ---
 
-## 🟠 FEHLENDE FRONTEND-SEITEN — SuperAdmin (Phase 7A)
-
-> **Status:** Die Hauptseiten sind implementiert (✅). Folgende Detail-Features fehlen noch:
-
-### 6. SuperAdmin Affiliates-Seite (`/superadmin/affiliates`) — noch nicht implementiert
-
-**API-Endpunkte vorhanden:**
-- `GET /superadmin/affiliates`, `PATCH affiliates/{id}`, `POST assets`, `GET top`
-
-**Frontend benötigt:**
-- Affiliate-Tabelle (Name, Code, Clicks, Conversions, Earnings, Status)
-- Top-10 Ranking
-- Werbematerial-Upload
-- Aktivieren/Deaktivieren
-
-**Neue Route:** `Router.add('/superadmin/affiliates', PageSAAffiliates, { auth: true, superadmin: true })`
-
----
-
-### 7. SuperAdmin Custom Domains-Seite (`/superadmin/domains`) — noch nicht implementiert
-
-**API:** `GET domains`, `POST domains/{id}/retry-ssl`
-
-**Frontend:** Domain-Tabelle (Domain, WebApp, SSL-Status), Retry-Button, Status-Badges
-
----
-
-### 8. SuperAdmin DSGVO-Verwaltung (`/superadmin/compliance`) — noch nicht implementiert
-
-**API:** `GET/PATCH deletions`, `POST data-export`, `GET consent-stats`
-
-**Frontend:** Löschanfragen, Consent-Statistiken, Datenexport
-
----
-
-### 9. SuperAdmin Launch-Check (`/superadmin/launch`) — noch nicht implementiert
-
-**API:** `GET launch/checklist`, `GET launch/readiness`
-
-**Frontend:** Checkliste mit Status-Badges, Readiness-Score
-
----
-
-## 🟡 FEHLENDE FRONTEND-SEITEN — Kunden-Admin (Phase 7B)
-
----
-
-### 10. Seite: Admin → Kurse verwalten (`/admin/courses`)
-
-**API:** `POST/PATCH/DELETE admin/courses`, `PATCH publish`
-
-**Frontend:** Kurs-Tabelle, Erstellen/Bearbeiten-Formular, Publish-Toggle
-
----
-
-### 11. Seite: Admin → Webinare verwalten (`/admin/webinars`)
-
-**API:** `POST/PATCH/DELETE admin/webinars`, `PATCH status`
-
-**Frontend:** Webinar-Tabelle, EverWebinar-Formular (Chat, CTA, Angebot, Fake-Viewer)
-
----
-
-### 12. Seite: Admin → VSL verwalten (`/admin/vsls`)
-
-**API:** `GET/POST/PATCH/DELETE admin/vsls`, `PATCH publish`
-
-**Frontend:** VSL-Tabelle, Erstellen-Formular (Video, CTA, Countdown, Exit-Popup)
-
----
-
-### 13. Seite: Admin → Analytics (`/admin/analytics`)
-
-**API:** `GET admin/analytics`
-
-**Frontend:** Charts (Member-Growth, Posts, Chat-Nutzung), Credit-Verbrauch
-
----
-
-### 14. Seite: Admin → Custom Domains (`/admin/domains`)
-
-**API:** `POST/PATCH/DELETE admin/domains`, `POST verify`, `GET status`
-
-**Frontend:** Domain-Liste (max 2), CNAME-Anzeige, DNS-Prüfung, SSL-Status
-
----
-
-### 15. Seite: Admin → Support-Verwaltung (`/admin/support`)
-
-**API:** `GET/PATCH admin/support/tickets`, `POST messages/escalate`, Stats
-
-**Frontend:** Ticket-Tabelle, Detail, Antwort, Eskalation, Canned Responses
-
----
-
-### 16. Seite: Admin → Legal/Compliance (`/admin/legal`)
-
-**API:** `GET/POST admin/legal`, `PATCH publish`, Consents, Opt-Ins
-
-**Frontend:** Legal-Page Editor, Consent-Übersicht
-
----
-
-### 17. Admin Settings → Digistore24-Tab
-
-**Frontend:** Neuer Tab mit Vendor-ID, API-Key, Produkt-Mappings, IPN-Log
-
----
-
-## 🟡 FEHLENDE MEMBER-FRONTEND-SEITEN
-
----
-
-### 18. Webinar-Raum (`/webinars/{id}`) — EverWebinar-Style Player
-
-### 19. VSL-Viewer (`/vsl/{id}`) — Fullscreen Video + CTA
-
-### 20. Kurs-Detail (`/courses/{id}`) — Video-Player + Fortschritt
-
-### 21. Onboarding-Flow (`/onboarding`) — 3-Fragen-Chat nach Registrierung
-
-### 22. Affiliate-Dashboard (`/affiliate`) — Clicks, Conversions, Links
-
-### 23. Support-Ticket Detail (`/support/{id}`) — Nachrichten-Thread
-
----
-
-## 🟢 SERVER & DEPLOYMENT
-
----
-
-### 24. Stripe Setup
-- STRIPE_SECRET_KEY + STRIPE_WEBHOOK_SECRET in `.env` eintragen
-- Webhook URL in Stripe-Dashboard: `https://glulando.de/api/webhooks/stripe`
-- Produkte + Preise in Stripe anlegen
-
-### 25. Digistore24 Setup (Produkte, IPN, Mappings)
-
-### 26. Cronjobs einrichten (`setup-crons.sh`)
-
-### 27. SSL für Custom Domains (`acme.sh`)
-
-### 28. Monitoring (UptimeRobot, Error-Logging, APP_DEBUG=false)
-
----
-
-## 🔮 NACH LAUNCH (Phase 10+)
-
-### 29. Remotion Video-Generierung
-### 30. AutoPilot Mode
-### 31. Buddy System
-### 32. Success Pattern Recognition
-### 33. Custom Skill Builder
-### 34. Voice-Clone & Voice-Input
-### 35. Google TTS als 3. Voice-Provider
-
----
-
-## 📊 ZUSAMMENFASSUNG — AKTUELLER STAND
-
-| Kategorie | Offen | Erledigt | Status |
-|-----------|-------|----------|--------|
-| Auth-Fixes (kritisch) | 2 | 0 | 🔴 |
-| SuperAdmin-Seiten | 4 | 7 | 🟡 fast fertig |
-| KundenAdmin-Seiten | 8 | 0 | 🟠 |
-| Member-Seiten | 6 | 0 | 🟠 |
-| Server/Deployment | 5 | 0 | 🟢 |
-| Nach Launch | 7 | 0 | 🔮 |
-| **GESAMT** | **32** | **18** | |
-
----
-
-## 🏗️ EMPFOHLENE REIHENFOLGE (Rest)
-
-```
-Schritt 1:  Auth-Fix Token-Refresh                              → 30 Min  🔴
-Schritt 2:  DB-Schema first_name/last_name prüfen + Migration   → 15 Min  🔴
-Schritt 3:  Admin Dashboard KPI-Fix                             → 15 Min  🔴
-Schritt 4:  Dark Mode Flash-Fix (1 Zeile in index.html)         → 5 Min   🔴
-Schritt 5:  SA Affiliates-Seite                                 → 30 Min  🟠
-Schritt 6:  SA Domains + Compliance + Launch-Check              → 60 Min  🟠
-Schritt 7:  Admin Kurse + Webinare + VSL                        → 90 Min  🟠
-Schritt 8:  Admin Analytics + Domains + Support                 → 90 Min  🟠
-Schritt 9:  Member Onboarding + Webinar/VSL/Kurs-Viewer         → 90 Min  🟡
-Schritt 10: Stripe + Digistore24 Setup + Cronjobs               → 90 Min  🟢
-Schritt 11: Finaler Durchlauf aller User-Flows                  → 2 Std   🟢
-
-Geschätzte Rest-Entwicklungszeit: ~11-12 Stunden
-```
+## 📊 ZUSAMMENFASSUNG
+
+| Kategorie | Erledigt | Offen | Status |
+|-----------|----------|-------|--------|
+| SuperAdmin Frontend | 11/11 | 0 | ✅ Komplett |
+| Admin Frontend | 10/10 | 0 | ✅ Komplett |
+| Member Frontend | 17/17 | 0 | ✅ Komplett |
+| Öffentliche Seiten | 4/4 | 0 | ✅ Komplett |
+| Backend/DB-Fixes | 4/4 | 0 | ✅ Komplett |
+| Infrastruktur | 5/5 | 0 | ✅ Komplett |
+| Server-Setup | 0/6 | 6 | 🟢 SSH nötig |
+| Post-Launch | 0/7 | 7 | 🔮 Q3 2026 |
+| **GESAMT** | **51/58** | **13** | **88% fertig** |
+
+### 🚀 Nächster Schritt
+SSH auf den Server → `sudo bash scripts/deploy-checklist.sh` → Stripe + Digistore24 + Cronjobs einrichten → Go Live!
