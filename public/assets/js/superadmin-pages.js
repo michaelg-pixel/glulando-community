@@ -1,5 +1,8 @@
 /**
  * glulando SPA — SuperAdmin Pages
+ * UPDATE 28.02.2026 #6:
+ * - PageSALaunch: Launch-Readiness Checklist (#15)
+ * 
  * UPDATE 28.02.2026 #5:
  * - PageSAAffiliates: Affiliate-Verwaltung (#12)
  * - PageSADomains: Custom-Domain-Verwaltung (#13)
@@ -55,8 +58,8 @@ async function PageSADashboard(_, el) {
             <div class="card-body flex items-center gap-3">${icon('credit')} <div><div class="font-semibold">Credit-Verwaltung</div><div class="text-sm text-muted">${cr.zero_credit_webapps ?? 0} ohne Credits</div></div></div></a>
         <a href="/superadmin/settings" data-link class="card" style="text-decoration:none;">
             <div class="card-body flex items-center gap-3">${icon('settings')} <div><div class="font-semibold">System-Settings</div><div class="text-sm text-muted">Preise, Maintenance</div></div></div></a>
-        <a href="/superadmin/audit" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('list')} <div><div class="font-semibold">Audit-Log</div><div class="text-sm text-muted">Alle Aktionen</div></div></div></a>
+        <a href="/superadmin/launch" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('zap')} <div><div class="font-semibold">Launch-Check</div><div class="text-sm text-muted">Go-Live Readiness</div></div></div></a>
     </div>`;
 }
 
@@ -395,8 +398,6 @@ async function PageSAAudit(_, el) {
 
 // ═══════════════════════════════════════════════════
 // #12 SUPERADMIN: AFFILIATES
-// API: GET /superadmin/affiliates, PATCH /superadmin/affiliates/{id},
-//      POST /superadmin/affiliates/assets, GET /superadmin/affiliates/top
 // ═══════════════════════════════════════════════════
 async function PageSAAffiliates(_, el) {
     Layout.setTitle('Affiliates');
@@ -411,7 +412,6 @@ async function PageSAAffiliates(_, el) {
     const affiliates = data?.affiliates || [];
     const top = topData?.top || topData?.affiliates || [];
 
-    // KPI berechnen
     const totalClicks = affiliates.reduce((s, a) => s + (a.total_clicks || 0), 0);
     const totalConversions = affiliates.reduce((s, a) => s + (a.total_conversions || 0), 0);
     const totalEarnings = affiliates.reduce((s, a) => s + (a.total_earnings || 0), 0);
@@ -476,7 +476,6 @@ async function PageSAAffiliates(_, el) {
         </tbody>
     </table></div></div>`;
 
-    // Filter
     function filterAff() {
         const q = document.getElementById('aff-search').value.toLowerCase();
         const status = document.getElementById('aff-filter').value;
@@ -489,7 +488,6 @@ async function PageSAAffiliates(_, el) {
     document.getElementById('aff-search')?.addEventListener('input', filterAff);
     document.getElementById('aff-filter')?.addEventListener('change', filterAff);
 
-    // Werbematerial Upload (Hinweis)
     document.getElementById('upload-assets-btn')?.addEventListener('click', () => {
         Toast.info('Werbematerial-Upload kommt in der naechsten Version. Nutze vorerst den Datei-Upload im Admin-Panel.');
     });
@@ -497,7 +495,6 @@ async function PageSAAffiliates(_, el) {
 
 // ═══════════════════════════════════════════════════
 // #13 SUPERADMIN: CUSTOM DOMAINS
-// API: GET /superadmin/domains, POST /superadmin/domains/{id}/retry-ssl
 // ═══════════════════════════════════════════════════
 async function PageSADomains(_, el) {
     Layout.setTitle('Domains');
@@ -507,7 +504,6 @@ async function PageSADomains(_, el) {
     const area = document.getElementById('sa-domains');
     const domains = data?.domains || [];
 
-    // KPIs berechnen
     const activeSSL = domains.filter(d => d.ssl_status === 'active').length;
     const pendingSSL = domains.filter(d => d.ssl_status === 'pending' || d.ssl_status === 'provisioning').length;
     const failedSSL = domains.filter(d => d.ssl_status === 'failed').length;
@@ -563,8 +559,6 @@ async function PageSADomains(_, el) {
 
 // ═══════════════════════════════════════════════════
 // #14 SUPERADMIN: DSGVO/COMPLIANCE
-// API: GET /superadmin/compliance/deletions, PATCH /superadmin/compliance/deletions/{id},
-//      POST /superadmin/compliance/data-export/{uid}, GET /superadmin/compliance/consent-stats
 // ═══════════════════════════════════════════════════
 async function PageSACompliance(_, el) {
     Layout.setTitle('DSGVO');
@@ -601,9 +595,7 @@ async function PageSACompliance(_, el) {
         switch(tab) {
             case 'deletions':
                 tc.innerHTML = `
-                ${pendingCount > 0 ? `<div class="card mb-4" style="border-left:4px solid #EF4444;">
-                    <div class="card-body"><div class="text-sm" style="color:#EF4444;"><strong>⚠️ ${pendingCount} offene Loeschanfragen</strong> — Muessen laut DSGVO innerhalb von 30 Tagen bearbeitet werden.</div></div>
-                </div>` : ''}
+                ${pendingCount > 0 ? `<div class="card mb-4" style="border-left:4px solid #EF4444;"><div class="card-body"><div class="text-sm" style="color:#EF4444;"><strong>⚠️ ${pendingCount} offene Loeschanfragen</strong> — Muessen laut DSGVO innerhalb von 30 Tagen bearbeitet werden.</div></div></div>` : ''}
                 <div class="card"><div class="table-wrap"><table>
                     <thead><tr><th>User</th><th>E-Mail</th><th>Tenant</th><th>Angefragt am</th><th>Status</th><th>Aktion</th></tr></thead>
                     <tbody>
@@ -615,108 +607,41 @@ async function PageSACompliance(_, el) {
                                 <td class="text-sm">${r.created_at?new Date(r.created_at).toLocaleDateString('de-DE'):'-'}</td>
                                 <td><span class="badge badge-${r.status==='pending'?'warning':r.status==='completed'?'success':r.status==='rejected'?'danger':'neutral'}">${r.status==='pending'?'Offen':r.status==='completed'?'Geloescht':r.status==='rejected'?'Abgelehnt':r.status}</span></td>
                                 <td>
-                                    ${r.status === 'pending' ? `
-                                        <div class="flex gap-2">
-                                            <button class="btn btn-success btn-sm approve-del" data-id="${r.id}" title="Loeschung durchfuehren">✓ Loeschen</button>
-                                            <button class="btn btn-danger btn-sm reject-del" data-id="${r.id}" title="Ablehnen">✕</button>
-                                        </div>
-                                    ` : '<span class="text-muted text-sm">—</span>'}
+                                    ${r.status === 'pending' ? `<div class="flex gap-2"><button class="btn btn-success btn-sm approve-del" data-id="${r.id}" title="Loeschung durchfuehren">✓ Loeschen</button><button class="btn btn-danger btn-sm reject-del" data-id="${r.id}" title="Ablehnen">✕</button></div>` : '<span class="text-muted text-sm">—</span>'}
                                 </td>
                             </tr>
                         `).join('')||'<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Loeschanfragen</td></tr>'}
                     </tbody>
                 </table></div></div>`;
-
-                tc.querySelectorAll('.approve-del').forEach(b => {
-                    b.addEventListener('click', async () => {
-                        if (!confirm('ACHTUNG: Alle Daten dieses Users werden unwiderruflich geloescht. Fortfahren?')) return;
-                        b.disabled = true;
-                        await API.patch(`/superadmin/compliance/deletions/${b.dataset.id}`, { status: 'completed' });
-                        Toast.success('Daten geloescht.');
-                        Router.navigate('/superadmin/compliance');
-                    });
-                });
-                tc.querySelectorAll('.reject-del').forEach(b => {
-                    b.addEventListener('click', async () => {
-                        const reason = prompt('Grund fuer Ablehnung:');
-                        if (!reason) return;
-                        await API.patch(`/superadmin/compliance/deletions/${b.dataset.id}`, { status: 'rejected', reason });
-                        Toast.success('Anfrage abgelehnt.');
-                        Router.navigate('/superadmin/compliance');
-                    });
-                });
+                tc.querySelectorAll('.approve-del').forEach(b => { b.addEventListener('click', async () => { if (!confirm('ACHTUNG: Alle Daten dieses Users werden unwiderruflich geloescht. Fortfahren?')) return; b.disabled = true; await API.patch(`/superadmin/compliance/deletions/${b.dataset.id}`, { status: 'completed' }); Toast.success('Daten geloescht.'); Router.navigate('/superadmin/compliance'); }); });
+                tc.querySelectorAll('.reject-del').forEach(b => { b.addEventListener('click', async () => { const reason = prompt('Grund fuer Ablehnung:'); if (!reason) return; await API.patch(`/superadmin/compliance/deletions/${b.dataset.id}`, { status: 'rejected', reason }); Toast.success('Anfrage abgelehnt.'); Router.navigate('/superadmin/compliance'); }); });
                 break;
-
             case 'consents':
                 tc.innerHTML = `
                 <div class="grid-2 mb-4">
-                    <div class="card">
-                        <div class="card-header"><h3>Consent-Verteilung</h3></div>
-                        <div class="card-body">
-                            <div class="flex justify-between items-center mb-3">
-                                <span class="text-sm">Nutzungsbedingungen (TOS)</span>
-                                <span class="font-semibold">${stats.tos_accepted ?? 0} / ${stats.total_users ?? 0}</span>
-                            </div>
-                            <div style="background:var(--border);height:8px;border-radius:4px;overflow:hidden;margin-bottom:16px;">
-                                <div style="background:var(--success);height:100%;width:${stats.total_users ? Math.round(((stats.tos_accepted||0)/stats.total_users)*100) : 0}%;border-radius:4px;"></div>
-                            </div>
-                            <div class="flex justify-between items-center mb-3">
-                                <span class="text-sm">Datenschutzerklaerung</span>
-                                <span class="font-semibold">${stats.privacy_accepted ?? 0} / ${stats.total_users ?? 0}</span>
-                            </div>
-                            <div style="background:var(--border);height:8px;border-radius:4px;overflow:hidden;margin-bottom:16px;">
-                                <div style="background:var(--primary);height:100%;width:${stats.total_users ? Math.round(((stats.privacy_accepted||0)/stats.total_users)*100) : 0}%;border-radius:4px;"></div>
-                            </div>
-                            <div class="flex justify-between items-center mb-3">
-                                <span class="text-sm">Marketing-Einwilligung</span>
-                                <span class="font-semibold">${stats.marketing_optin ?? 0} / ${stats.total_users ?? 0}</span>
-                            </div>
-                            <div style="background:var(--border);height:8px;border-radius:4px;overflow:hidden;">
-                                <div style="background:var(--warning);height:100%;width:${stats.total_users ? Math.round(((stats.marketing_optin||0)/stats.total_users)*100) : 0}%;border-radius:4px;"></div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="card">
-                        <div class="card-header"><h3>DSGVO-Uebersicht</h3></div>
-                        <div class="card-body">
-                            <div class="flex justify-between items-center mb-3 pb-3" style="border-bottom:1px solid var(--border);">
-                                <span class="text-sm">Registrierte Nutzer</span>
-                                <span class="font-semibold">${stats.total_users ?? 0}</span>
-                            </div>
-                            <div class="flex justify-between items-center mb-3 pb-3" style="border-bottom:1px solid var(--border);">
-                                <span class="text-sm">AVV-Vertraege (Tenants)</span>
-                                <span class="font-semibold">${stats.avv_signed ?? '—'}</span>
-                            </div>
-                            <div class="flex justify-between items-center mb-3 pb-3" style="border-bottom:1px solid var(--border);">
-                                <span class="text-sm">Offene Loeschanfragen</span>
-                                <span class="font-semibold" style="color:${pendingCount > 0 ? 'var(--danger)' : 'inherit'};">${pendingCount}</span>
-                            </div>
-                            <div class="flex justify-between items-center">
-                                <span class="text-sm">Letzte Datenschutz-Aktualisierung</span>
-                                <span class="text-sm text-muted">${stats.last_privacy_update || '—'}</span>
-                            </div>
-                        </div>
-                    </div>
+                    <div class="card"><div class="card-header"><h3>Consent-Verteilung</h3></div><div class="card-body">
+                        <div class="flex justify-between items-center mb-3"><span class="text-sm">Nutzungsbedingungen (TOS)</span><span class="font-semibold">${stats.tos_accepted ?? 0} / ${stats.total_users ?? 0}</span></div>
+                        <div style="background:var(--border);height:8px;border-radius:4px;overflow:hidden;margin-bottom:16px;"><div style="background:var(--success);height:100%;width:${stats.total_users ? Math.round(((stats.tos_accepted||0)/stats.total_users)*100) : 0}%;border-radius:4px;"></div></div>
+                        <div class="flex justify-between items-center mb-3"><span class="text-sm">Datenschutzerklaerung</span><span class="font-semibold">${stats.privacy_accepted ?? 0} / ${stats.total_users ?? 0}</span></div>
+                        <div style="background:var(--border);height:8px;border-radius:4px;overflow:hidden;margin-bottom:16px;"><div style="background:var(--primary);height:100%;width:${stats.total_users ? Math.round(((stats.privacy_accepted||0)/stats.total_users)*100) : 0}%;border-radius:4px;"></div></div>
+                        <div class="flex justify-between items-center mb-3"><span class="text-sm">Marketing-Einwilligung</span><span class="font-semibold">${stats.marketing_optin ?? 0} / ${stats.total_users ?? 0}</span></div>
+                        <div style="background:var(--border);height:8px;border-radius:4px;overflow:hidden;"><div style="background:var(--warning);height:100%;width:${stats.total_users ? Math.round(((stats.marketing_optin||0)/stats.total_users)*100) : 0}%;border-radius:4px;"></div></div>
+                    </div></div>
+                    <div class="card"><div class="card-header"><h3>DSGVO-Uebersicht</h3></div><div class="card-body">
+                        <div class="flex justify-between items-center mb-3 pb-3" style="border-bottom:1px solid var(--border);"><span class="text-sm">Registrierte Nutzer</span><span class="font-semibold">${stats.total_users ?? 0}</span></div>
+                        <div class="flex justify-between items-center mb-3 pb-3" style="border-bottom:1px solid var(--border);"><span class="text-sm">AVV-Vertraege (Tenants)</span><span class="font-semibold">${stats.avv_signed ?? '—'}</span></div>
+                        <div class="flex justify-between items-center mb-3 pb-3" style="border-bottom:1px solid var(--border);"><span class="text-sm">Offene Loeschanfragen</span><span class="font-semibold" style="color:${pendingCount > 0 ? 'var(--danger)' : 'inherit'};">${pendingCount}</span></div>
+                        <div class="flex justify-between items-center"><span class="text-sm">Letzte Datenschutz-Aktualisierung</span><span class="text-sm text-muted">${stats.last_privacy_update || '—'}</span></div>
+                    </div></div>
                 </div>`;
                 break;
-
             case 'export':
                 tc.innerHTML = `
-                <div class="card">
-                    <div class="card-header"><h3>📥 Datenexport fuer einen User</h3></div>
-                    <div class="card-body">
-                        <p class="text-sm text-muted mb-4">Gemaess Art. 20 DSGVO hat jeder Nutzer das Recht auf Datenportabilitaet. Hier kannst du einen vollstaendigen Export der Nutzerdaten erstellen.</p>
-                        <div class="form-group">
-                            <label class="form-label">User-ID</label>
-                            <div class="flex gap-2">
-                                <input class="form-input" id="export-uid" type="number" placeholder="User-ID eingeben" style="max-width:200px;">
-                                <button class="btn btn-primary" id="trigger-export">📥 Export starten</button>
-                            </div>
-                        </div>
-                        <div id="export-result"></div>
-                    </div>
-                </div>`;
-
+                <div class="card"><div class="card-header"><h3>📥 Datenexport fuer einen User</h3></div><div class="card-body">
+                    <p class="text-sm text-muted mb-4">Gemaess Art. 20 DSGVO hat jeder Nutzer das Recht auf Datenportabilitaet.</p>
+                    <div class="form-group"><label class="form-label">User-ID</label><div class="flex gap-2"><input class="form-input" id="export-uid" type="number" placeholder="User-ID eingeben" style="max-width:200px;"><button class="btn btn-primary" id="trigger-export">📥 Export starten</button></div></div>
+                    <div id="export-result"></div>
+                </div></div>`;
                 document.getElementById('trigger-export')?.addEventListener('click', async () => {
                     const uid = document.getElementById('export-uid')?.value?.trim();
                     if (!uid) { Toast.error('Bitte User-ID eingeben'); return; }
@@ -730,9 +655,7 @@ async function PageSACompliance(_, el) {
                         const url = URL.createObjectURL(blob);
                         const a = document.createElement('a'); a.href = url; a.download = `user-${uid}-export.json`; a.click();
                         Toast.success('Daten exportiert!');
-                    } else if (res) {
-                        Toast.success('Export angefordert — wird per E-Mail zugestellt.');
-                    }
+                    } else if (res) { Toast.success('Export angefordert — wird per E-Mail zugestellt.'); }
                 });
                 break;
         }
@@ -749,6 +672,112 @@ async function PageSACompliance(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
+// #15 SUPERADMIN: LAUNCH-CHECK
+// API: GET /superadmin/launch/checklist, GET /superadmin/launch/readiness
+// ═══════════════════════════════════════════════════
+async function PageSALaunch(_, el) {
+    Layout.setTitle('Launch-Check');
+    el.innerHTML = '<h1 class="page-title">🚀 Launch-Readiness</h1><div id="sa-launch"><div class="skeleton" style="height:400px"></div></div>';
+
+    const [checklist, readiness] = await Promise.all([
+        API.get('/superadmin/launch/checklist'),
+        API.get('/superadmin/launch/readiness'),
+    ]);
+
+    const area = document.getElementById('sa-launch');
+    const items = checklist?.items || checklist?.checklist || [];
+    const score = readiness?.score ?? readiness?.readiness_score ?? null;
+    const issues = readiness?.issues || readiness?.warnings || [];
+
+    // Fallback: client-seitige Checkliste wenn API noch keine Daten liefert
+    const defaultChecklist = [
+        { category: 'Infrastruktur', label: 'Server laeuft (Health-Check OK)', check: 'health', key: 'server_health' },
+        { category: 'Infrastruktur', label: 'SSL-Zertifikat aktiv', check: 'ssl', key: 'ssl_active' },
+        { category: 'Infrastruktur', label: 'MCP Bridge erreichbar', check: 'mcp', key: 'mcp_bridge' },
+        { category: 'Infrastruktur', label: 'Cronjobs eingerichtet', check: 'cron', key: 'cronjobs' },
+        { category: 'Payment', label: 'Stripe-Keys konfiguriert', check: 'stripe', key: 'stripe_keys' },
+        { category: 'Payment', label: 'Stripe-Webhook registriert', check: 'stripe_wh', key: 'stripe_webhook' },
+        { category: 'Payment', label: 'Digistore24-Produkte angelegt', check: 'digi', key: 'digistore_products' },
+        { category: 'Payment', label: 'Digistore24-IPN konfiguriert', check: 'digi_ipn', key: 'digistore_ipn' },
+        { category: 'Content', label: 'Credit-Pakete vorhanden', check: 'credits', key: 'credit_packages' },
+        { category: 'Content', label: 'Credit-Kosten definiert', check: 'costs', key: 'credit_costs' },
+        { category: 'Content', label: 'Legal Pages vorhanden (Impressum, AGB, Datenschutz)', check: 'legal', key: 'legal_pages' },
+        { category: 'Sicherheit', label: 'APP_DEBUG=false', check: 'debug', key: 'debug_off' },
+        { category: 'Sicherheit', label: 'SuperAdmin-Account existiert', check: 'sa', key: 'superadmin_exists' },
+        { category: 'Monitoring', label: 'UptimeRobot konfiguriert', check: 'uptime', key: 'uptime_monitor' },
+        { category: 'Monitoring', label: 'Error-Logging aktiv', check: 'logging', key: 'error_logging' },
+    ];
+
+    const checkItems = items.length ? items : defaultChecklist;
+
+    // Score berechnen (Fallback: aus Readiness-Daten)
+    const passedItems = checkItems.filter(i => i.passed || i.status === 'ok' || i.status === true);
+    const displayScore = score !== null ? score : Math.round((passedItems.length / checkItems.length) * 100);
+    const scoreColor = displayScore >= 90 ? '#22C55E' : displayScore >= 70 ? '#F59E0B' : '#EF4444';
+    const scoreEmoji = displayScore >= 90 ? '🟢' : displayScore >= 70 ? '🟡' : '🔴';
+
+    // Nach Kategorie gruppieren
+    const categories = {};
+    checkItems.forEach(item => {
+        const cat = item.category || 'Allgemein';
+        if (!categories[cat]) categories[cat] = [];
+        categories[cat].push(item);
+    });
+
+    area.innerHTML = `
+    <div class="kpi-grid mb-4">
+        <div class="card kpi-card" style="text-align:center;">
+            <div class="kpi-label">Readiness-Score</div>
+            <div class="kpi-value" style="font-size:48px;color:${scoreColor};">${scoreEmoji} ${displayScore}%</div>
+            <div class="text-sm text-muted">${passedItems.length} / ${checkItems.length} Checks bestanden</div>
+        </div>
+        <div class="card kpi-card"><div class="kpi-label">Status</div>
+            <div class="kpi-value" style="font-size:24px;">${displayScore >= 90 ? '✅ Launch-Ready' : displayScore >= 70 ? '⚠️ Fast fertig' : '🚧 In Arbeit'}</div>
+            <div class="text-sm text-muted">${displayScore >= 90 ? 'Plattform ist bereit fuer Go-Live!' : 'Offene Punkte muessen noch erledigt werden.'}</div>
+        </div>
+    </div>
+
+    ${issues.length ? `
+    <div class="card mb-4" style="border-left:4px solid #F59E0B;">
+        <div class="card-header"><h3>⚠️ Offene Punkte</h3></div>
+        <div class="card-body">
+            ${issues.map(i => `<div class="flex items-center gap-2 mb-2"><span style="color:#F59E0B;">⚠️</span><span class="text-sm">${H.esc(typeof i === 'string' ? i : i.message || i.label || '')}</span></div>`).join('')}
+        </div>
+    </div>` : ''}
+
+    ${Object.entries(categories).map(([cat, catItems]) => `
+    <div class="card mb-4">
+        <div class="card-header"><h3>${cat}</h3></div>
+        <div class="card-body" style="padding:0;">
+            ${catItems.map(item => {
+                const passed = item.passed || item.status === 'ok' || item.status === true;
+                return `
+                <div class="flex items-center gap-3" style="padding:12px 16px;border-bottom:1px solid var(--border);">
+                    <span style="font-size:18px;">${passed ? '✅' : '❌'}</span>
+                    <span class="text-sm" style="flex:1;${passed ? '' : 'color:var(--danger);font-weight:500;'}">${H.esc(item.label || item.name || item.check || '')}</span>
+                    ${item.hint && !passed ? `<span class="text-sm text-muted">${H.esc(item.hint)}</span>` : ''}
+                </div>`;
+            }).join('')}
+        </div>
+    </div>`).join('')}
+
+    <div class="card" style="text-align:center;padding:32px;">
+        <h3 class="mb-3">Bereit fuer den Launch?</h3>
+        <p class="text-sm text-muted mb-4">Stelle sicher, dass alle Checks bestanden sind, bevor du live gehst.</p>
+        <div class="flex gap-3 justify-center">
+            <button class="btn btn-secondary" onclick="Router.navigate('/superadmin/launch');">🔄 Erneut pruefen</button>
+            ${displayScore >= 90 ? `<button class="btn btn-primary btn-lg" id="go-live-btn">🚀 Go Live!</button>` : ''}
+        </div>
+    </div>`;
+
+    document.getElementById('go-live-btn')?.addEventListener('click', async () => {
+        if (!confirm('Plattform wirklich live schalten? Maintenance Mode wird deaktiviert und die Plattform ist oeffentlich zugaenglich.')) return;
+        await API.patch('/superadmin/settings', { maintenance_mode: 'false' });
+        Toast.success('🎉 Plattform ist LIVE! Herzlichen Glueckwunsch!');
+    });
+}
+
+// ═══════════════════════════════════════════════════
 // REGISTER ALL SUPERADMIN ROUTES
 // ═══════════════════════════════════════════════════
 Router.add('/superadmin', PageSADashboard, { auth: true, superadmin: true });
@@ -762,3 +791,4 @@ Router.add('/superadmin/audit', PageSAAudit, { auth: true, superadmin: true });
 Router.add('/superadmin/affiliates', PageSAAffiliates, { auth: true, superadmin: true });
 Router.add('/superadmin/domains', PageSADomains, { auth: true, superadmin: true });
 Router.add('/superadmin/compliance', PageSACompliance, { auth: true, superadmin: true });
+Router.add('/superadmin/launch', PageSALaunch, { auth: true, superadmin: true });
