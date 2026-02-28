@@ -1,12 +1,60 @@
 /**
- * glulando SPA — SuperAdmin + Admin Extended Pages
- * Wird nach pages.js geladen
+ * glulando SPA — SuperAdmin Pages
+ * UPDATE 28.02.2026 #3: API-Pfade an Backend angepasst + Dashboard Page
  * 
- * SuperAdmin: Tenants, WebApps, Contracts, Credits, Revenue, Settings, Audit
- * Admin: Courses, Webinars, VSLs, Analytics, Support
- * 
- * UPDATE 28.02.2026: Komplett neu geschrieben mit korrektem KPI-Mapping
+ * API-Mapping:
+ * - /superadmin/tenants → GET /api/v1/superadmin/tenants ✅
+ * - /superadmin/revenue → GET /api/v1/superadmin/billing/revenue
+ * - /superadmin/audit   → GET /api/v1/superadmin/audit-log
  */
+
+// ═══════════════════════════════════════════════════
+// SUPERADMIN: DASHBOARD
+// ═══════════════════════════════════════════════════
+async function PageSADashboard(_, el) {
+    Layout.setTitle('Plattform-Dashboard');
+    el.innerHTML = '<h1 class="page-title">⚡ Plattform-Dashboard</h1><div id="sa-dash"><div class="skeleton" style="height:400px"></div></div>';
+
+    const data = await API.get('/superadmin/dashboard');
+    const area = document.getElementById('sa-dash');
+    if (!data) { area.innerHTML = '<div class="empty-state"><div class="icon">⚠️</div><h3>Daten konnten nicht geladen werden</h3></div>'; return; }
+
+    const t = data.tenants || {};
+    const u = data.users || {};
+    const r = data.revenue || {};
+    const eng = data.engagement || {};
+    const cr = data.credits || {};
+
+    area.innerHTML = `
+    <div class="kpi-grid mb-4">
+        <div class="card kpi-card"><div class="kpi-label">Kunden (Tenants)</div><div class="kpi-value">${t.total ?? 0}</div>
+            <div class="text-sm text-muted">${t.active ?? 0} aktiv / ${t.suspended ?? 0} gesperrt</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Nutzer gesamt</div><div class="kpi-value">${u.total ?? 0}</div>
+            <div class="text-sm text-muted">${u.active_7d ?? 0} aktiv (7d)</div></div>
+        <div class="card kpi-card"><div class="kpi-label">MRR</div><div class="kpi-value">${H.formatEur(r.mrr ?? 0)}</div>
+            <div class="text-sm text-muted">ARR: ${H.formatEur(r.arr ?? 0)}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Lifetime-Umsatz</div><div class="kpi-value">${H.formatEur(r.lifetime_total ?? 0)}</div></div>
+    </div>
+    <div class="kpi-grid mb-4">
+        <div class="card kpi-card"><div class="kpi-label">WebApps</div><div class="kpi-value">${data.webapps ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Chats (24h)</div><div class="kpi-value">${eng.messages_24h ?? 0}</div>
+            <div class="text-sm text-muted">${eng.posts_24h ?? 0} Posts / ${eng.comments_24h ?? 0} Kommentare</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Credits im Umlauf</div><div class="kpi-value">${cr.total_balance ?? 0}</div>
+            <div class="text-sm text-muted">${cr.low_credit_webapps ?? 0} WebApps unter 50</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Offene Tickets</div><div class="kpi-value">${data.open_tickets ?? 0}</div></div>
+    </div>
+    <h2 class="font-semibold mb-3">Schnellzugriff</h2>
+    <div class="kpi-grid">
+        <a href="/superadmin/tenants" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('users')} <div><div class="font-semibold">Kunden verwalten</div><div class="text-sm text-muted">${t.total ?? 0} Tenants</div></div></div></a>
+        <a href="/superadmin/credits" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('credit')} <div><div class="font-semibold">Credit-Verwaltung</div><div class="text-sm text-muted">${cr.zero_credit_webapps ?? 0} ohne Credits</div></div></div></a>
+        <a href="/superadmin/settings" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('settings')} <div><div class="font-semibold">System-Settings</div><div class="text-sm text-muted">Preise, Maintenance</div></div></div></a>
+        <a href="/superadmin/audit" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('list')} <div><div class="font-semibold">Audit-Log</div><div class="text-sm text-muted">Alle Aktionen</div></div></div></a>
+    </div>`;
+}
 
 // ═══════════════════════════════════════════════════
 // SUPERADMIN: KUNDEN (TENANTS)
@@ -17,21 +65,25 @@ async function PageSATenants(_, el) {
 
     const data = await API.get('/superadmin/tenants');
     const area = document.getElementById('sa-tenants');
+    const tenants = data?.tenants || [];
 
     area.innerHTML = `
     <div class="flex justify-between items-center mb-4">
         <input class="form-input" id="tenant-search" placeholder="Suche nach Name, Email..." style="max-width:300px;">
-        <span class="text-sm text-muted">${data?.tenants?.length ?? 0} Kunden</span>
+        <span class="text-sm text-muted">${tenants.length} Kunden</span>
     </div>
     <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Name</th><th>Subdomain</th><th>Plan</th><th>Status</th><th>Erstellt</th><th>Aktionen</th></tr></thead>
+        <thead><tr><th>Name</th><th>E-Mail</th><th>Subdomain</th><th>Plan</th><th>Status</th><th>Members</th><th>Credits</th><th>Erstellt</th><th>Aktionen</th></tr></thead>
         <tbody id="tenant-tbody">
-            ${(data?.tenants || []).map(t => `
+            ${tenants.map(t => `
                 <tr data-search="${((t.name||'') + (t.subdomain||'') + (t.email||'')).toLowerCase()}">
-                    <td><div class="font-semibold">${H.esc(t.name || '')}</div><div class="text-sm text-muted">${H.esc(t.email || '')}</div></td>
-                    <td><span class="badge badge-info">${H.esc(t.subdomain || '')}.glulando.de</span></td>
-                    <td><span class="badge badge-${t.plan === 'lifetime' ? 'warning' : t.plan === 'pro' ? 'info' : 'neutral'}">${t.plan || 'starter'}</span></td>
+                    <td class="font-semibold">${H.esc(t.first_name || t.name || '')} ${H.esc(t.last_name || '')}</td>
+                    <td class="text-sm">${H.esc(t.email || '')}</td>
+                    <td><span class="badge badge-info">${H.esc(t.subdomain || '')}</span></td>
+                    <td><span class="badge badge-${t.plan === 'enterprise' ? 'warning' : t.plan === 'professional' ? 'info' : 'neutral'}">${t.plan || 'starter'}</span></td>
                     <td><span class="badge badge-${t.status === 'active' ? 'success' : 'danger'}">${t.status || 'active'}</span></td>
+                    <td class="text-sm">${t.member_count ?? 0}</td>
+                    <td class="text-sm">${t.total_credits ?? 0}</td>
                     <td class="text-sm text-muted">${t.created_at ? new Date(t.created_at).toLocaleDateString('de-DE') : '-'}</td>
                     <td>
                         <button class="btn btn-ghost btn-sm impersonate-btn" data-id="${t.id}" title="Impersonieren">👤</button>
@@ -40,7 +92,7 @@ async function PageSATenants(_, el) {
                         </button>
                     </td>
                 </tr>
-            `).join('') || '<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Kunden</td></tr>'}
+            `).join('') || '<tr><td colspan="9" class="text-muted" style="text-align:center;padding:32px;">Keine Kunden</td></tr>'}
         </tbody>
     </table></div></div>`;
 
@@ -60,7 +112,7 @@ async function PageSATenants(_, el) {
                 State.token = res.token;
                 localStorage.setItem('gl_token', res.token);
                 Toast.success('Impersonierung aktiv!');
-                Router.navigate('/dashboard');
+                Router.navigate('/admin');
             }
         });
     });
@@ -85,21 +137,23 @@ async function PageSAWebApps(_, el) {
 
     const data = await API.get('/superadmin/webapps');
     const area = document.getElementById('sa-webapps');
+    const webapps = data?.webapps || [];
 
     area.innerHTML = `
     <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Name</th><th>Subdomain</th><th>Nische</th><th>Status</th><th>Features</th><th>Aktionen</th></tr></thead>
+        <thead><tr><th>Name</th><th>Tenant</th><th>Subdomain</th><th>Status</th><th>Members</th><th>Credits</th><th>Features</th></tr></thead>
         <tbody>
-            ${(data?.webapps || []).map(w => `
+            ${webapps.map(w => `
                 <tr>
                     <td class="font-semibold">${H.esc(w.name || '')}</td>
-                    <td><span class="badge badge-info">${H.esc(w.subdomain || '')}</span></td>
-                    <td>${H.esc(w.niche || '-')}</td>
+                    <td class="text-sm">${H.esc(w.tenant_name || '')}</td>
+                    <td><span class="badge badge-info">${H.esc(w.subdomain || w.slug || '')}</span></td>
                     <td><span class="badge badge-${w.status === 'active' ? 'success' : 'danger'}">${w.status}</span></td>
-                    <td class="text-sm text-muted">${w.feature_count ?? 0} Features</td>
-                    <td><button class="btn btn-ghost btn-sm edit-webapp" data-id="${w.id}">✏️</button></td>
+                    <td class="text-sm">${w.member_count ?? 0}</td>
+                    <td class="text-sm">${w.credit_balance ?? 0}</td>
+                    <td class="text-sm">${w.feature_count ?? 0}</td>
                 </tr>
-            `).join('') || '<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine WebApps</td></tr>'}
+            `).join('') || '<tr><td colspan="7" class="text-muted" style="text-align:center;padding:32px;">Keine WebApps</td></tr>'}
         </tbody>
     </table></div></div>`;
 }
@@ -113,27 +167,36 @@ async function PageSAContracts(_, el) {
 
     const data = await API.get('/superadmin/contracts');
     const area = document.getElementById('sa-contracts');
+    const contracts = data?.contracts || [];
+    const unsigned = data?.unsigned_tenants || [];
 
     area.innerHTML = `
     <div class="kpi-grid mb-4">
-        <div class="card kpi-card"><div class="kpi-label">Gesamt</div><div class="kpi-value">${data?.total ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Aktiv</div><div class="kpi-value">${data?.active ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Auslaufend (30d)</div><div class="kpi-value">${data?.expiring_30d ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Gekuendigt</div><div class="kpi-value">${data?.cancelled ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Vertraege</div><div class="kpi-value">${contracts.length}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Ohne Vertrag</div><div class="kpi-value" style="color:#EF4444;">${unsigned.length}</div></div>
     </div>
+    ${unsigned.length ? `
+    <div class="card mb-4" style="border-left:4px solid #F59E0B;">
+        <div class="card-header"><h3>⚠️ Kunden ohne Vertrag</h3></div>
+        <div class="card-body">
+            ${unsigned.map(u => `<div class="flex justify-between items-center mb-2">
+                <span>${H.esc(u.name)} — ${H.esc(u.owner_email || '')}</span>
+                <span class="badge badge-warning">${u.status}</span>
+            </div>`).join('')}
+        </div>
+    </div>` : ''}
     <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Kunde</th><th>Plan</th><th>Start</th><th>Ende</th><th>Status</th><th>Betrag</th></tr></thead>
+        <thead><tr><th>Kunde</th><th>Typ</th><th>Status</th><th>Unterschrieben von</th><th>Erstellt</th></tr></thead>
         <tbody>
-            ${(data?.contracts || []).map(c => `
+            ${contracts.map(c => `
                 <tr>
                     <td class="font-semibold">${H.esc(c.tenant_name || '')}</td>
-                    <td><span class="badge badge-info">${c.plan || '-'}</span></td>
-                    <td class="text-sm">${c.start_date ? new Date(c.start_date).toLocaleDateString('de-DE') : '-'}</td>
-                    <td class="text-sm">${c.end_date ? new Date(c.end_date).toLocaleDateString('de-DE') : 'Unbegrenzt'}</td>
-                    <td><span class="badge badge-${c.status === 'active' ? 'success' : c.status === 'cancelled' ? 'danger' : 'warning'}">${c.status}</span></td>
-                    <td>${H.formatEur(c.amount_eur ?? 0)}</td>
+                    <td><span class="badge badge-neutral">${c.type || '-'}</span></td>
+                    <td><span class="badge badge-${c.signed_at ? 'success' : 'warning'}">${c.signed_at ? 'Unterschrieben' : 'Offen'}</span></td>
+                    <td class="text-sm">${H.esc(c.first_name || c.signed_by_email || '-')}</td>
+                    <td class="text-sm text-muted">${c.created_at ? new Date(c.created_at).toLocaleDateString('de-DE') : '-'}</td>
                 </tr>
-            `).join('') || '<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Vertraege</td></tr>'}
+            `).join('') || '<tr><td colspan="5" class="text-muted" style="text-align:center;padding:32px;">Keine Vertraege</td></tr>'}
         </tbody>
     </table></div></div>`;
 }
@@ -147,27 +210,29 @@ async function PageSACredits(_, el) {
 
     const data = await API.get('/superadmin/credits');
     const area = document.getElementById('sa-credits');
+    const stats = data?.stats || {};
+    const credits = data?.credits || [];
 
     area.innerHTML = `
     <div class="kpi-grid mb-4">
-        <div class="card kpi-card"><div class="kpi-label">Credits im Umlauf</div><div class="kpi-value">${data?.total_balance ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Verbrauch (30d)</div><div class="kpi-value">${data?.usage_30d ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Umsatz (30d)</div><div class="kpi-value">${H.formatEur(data?.revenue_30d ?? 0)}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Durchschn./Tag</div><div class="kpi-value">${data?.avg_daily ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Credits gesamt</div><div class="kpi-value">${stats.total_balance ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">WebApps</div><div class="kpi-value">${stats.total_webapps ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Unter 50 Credits</div><div class="kpi-value" style="color:#F59E0B;">${stats.low_count ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Leer (0)</div><div class="kpi-value" style="color:#EF4444;">${stats.zero_count ?? 0}</div></div>
     </div>
-    <h2 class="font-semibold mb-3">Credit-Balances pro WebApp</h2>
     <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>WebApp</th><th>Balance</th><th>Gekauft</th><th>Verbraucht</th><th>Aktion</th></tr></thead>
+        <thead><tr><th>WebApp</th><th>Tenant</th><th>Balance</th><th>Verbrauch (30d)</th><th>Gekauft (30d)</th><th>Aktion</th></tr></thead>
         <tbody>
-            ${(data?.webapp_credits || []).map(w => `
+            ${credits.map(w => `
                 <tr>
-                    <td class="font-semibold">${H.esc(w.webapp_name || w.subdomain || '')}</td>
-                    <td><span class="badge badge-${w.balance > 100 ? 'success' : w.balance > 0 ? 'warning' : 'danger'}">${w.balance ?? 0}</span></td>
-                    <td class="text-muted">${w.total_purchased ?? 0}</td>
-                    <td class="text-muted">${w.total_used ?? 0}</td>
+                    <td class="font-semibold">${H.esc(w.webapp_name || w.slug || '')}</td>
+                    <td class="text-sm">${H.esc(w.tenant_name || '')}</td>
+                    <td><span class="badge badge-${(w.balance??0) > 100 ? 'success' : (w.balance??0) > 0 ? 'warning' : 'danger'}">${w.balance ?? 0}</span></td>
+                    <td class="text-muted">${w.usage_30d ?? 0}</td>
+                    <td class="text-muted">${w.purchased_30d ?? 0}</td>
                     <td><button class="btn btn-ghost btn-sm adjust-credits" data-id="${w.webapp_id}">+/-</button></td>
                 </tr>
-            `).join('') || '<tr><td colspan="5" class="text-muted" style="text-align:center;padding:32px;">Keine Daten</td></tr>'}
+            `).join('') || '<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Daten</td></tr>'}
         </tbody>
     </table></div></div>`;
 
@@ -176,9 +241,8 @@ async function PageSACredits(_, el) {
             const amount = prompt('Credits anpassen (positiv = hinzufuegen, negativ = abziehen):');
             if (!amount || isNaN(amount)) return;
             const reason = prompt('Grund:', 'Manuelle Anpassung');
-            await API.post('/superadmin/credits/adjust', {
-                webapp_id: parseInt(b.dataset.id), amount: parseInt(amount), reason
-            });
+            if (!reason) return;
+            await API.post('/superadmin/credits/adjust', { webapp_id: parseInt(b.dataset.id), amount: parseInt(amount), reason });
             Toast.success('Credits angepasst!');
             Router.navigate('/superadmin/credits');
         });
@@ -186,32 +250,37 @@ async function PageSACredits(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// SUPERADMIN: REVENUE
+// SUPERADMIN: REVENUE — API: /superadmin/billing/revenue
 // ═══════════════════════════════════════════════════
 async function PageSARevenue(_, el) {
     Layout.setTitle('Revenue');
     el.innerHTML = '<h1 class="page-title">💵 Revenue Dashboard</h1><div id="sa-revenue"><div class="skeleton" style="height:400px"></div></div>';
 
-    const data = await API.get('/superadmin/revenue');
+    const data = await API.get('/superadmin/billing/revenue');
     const area = document.getElementById('sa-revenue');
+
+    if (!data) {
+        area.innerHTML = '<div class="empty-state"><div class="icon">💵</div><h3>Revenue-Daten nicht verfuegbar</h3><p class="text-muted">Wird nach den ersten Zahlungen angezeigt.</p></div>';
+        return;
+    }
 
     area.innerHTML = `
     <div class="kpi-grid mb-4">
-        <div class="card kpi-card"><div class="kpi-label">MRR</div><div class="kpi-value">${H.formatEur(data?.mrr ?? 0)}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">ARR</div><div class="kpi-value">${H.formatEur(data?.arr ?? 0)}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Lifetime-Umsatz</div><div class="kpi-value">${H.formatEur(data?.lifetime_revenue ?? 0)}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Durchschn./Kunde</div><div class="kpi-value">${H.formatEur(data?.avg_revenue_per_tenant ?? 0)}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">MRR</div><div class="kpi-value">${H.formatEur(data.mrr ?? 0)}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">ARR</div><div class="kpi-value">${H.formatEur(data.arr ?? 0)}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Lifetime-Umsatz</div><div class="kpi-value">${H.formatEur(data.lifetime_revenue ?? data.lifetime_total ?? 0)}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Kunden</div><div class="kpi-value">${data.total_customers ?? data.paying_customers ?? 0}</div></div>
     </div>
     <h2 class="font-semibold mb-3">Letzte Transaktionen</h2>
     <div class="card"><div class="table-wrap"><table>
         <thead><tr><th>Datum</th><th>Kunde</th><th>Typ</th><th>Betrag</th><th>Status</th></tr></thead>
         <tbody>
-            ${(data?.transactions || []).map(t => `
+            ${(data.transactions || data.recent_transactions || []).map(t => `
                 <tr>
                     <td class="text-sm">${t.created_at ? new Date(t.created_at).toLocaleDateString('de-DE') : '-'}</td>
                     <td class="font-semibold">${H.esc(t.tenant_name || t.email || '')}</td>
                     <td><span class="badge badge-neutral">${t.type || '-'}</span></td>
-                    <td class="font-semibold">${H.formatEur(t.amount ?? 0)}</td>
+                    <td class="font-semibold">${H.formatEur(t.amount ?? t.amount_eur ?? 0)}</td>
                     <td><span class="badge badge-${t.status === 'completed' ? 'success' : t.status === 'pending' ? 'warning' : 'neutral'}">${t.status || '-'}</span></td>
                 </tr>
             `).join('') || '<tr><td colspan="5" class="text-muted" style="text-align:center;padding:32px;">Keine Transaktionen</td></tr>'}
@@ -228,7 +297,7 @@ async function PageSASettings(_, el) {
 
     const data = await API.get('/superadmin/settings');
     const area = document.getElementById('sa-settings');
-    const s = data?.settings || data || {};
+    const s = data?.settings || {};
 
     area.innerHTML = `
     <div class="grid-2 mb-4">
@@ -241,7 +310,7 @@ async function PageSASettings(_, el) {
                     <input class="form-input" type="email" id="ss-email" value="${H.esc(s.support_email || '')}"></div>
                 <div class="form-group"><label class="form-label">Maintenance Mode</label>
                     <label style="display:flex;align-items:center;gap:8px;">
-                        <input type="checkbox" id="ss-maint" ${s.maintenance_mode ? 'checked' : ''}> Aktiv
+                        <input type="checkbox" id="ss-maint" ${s.maintenance_mode === 'true' ? 'checked' : ''}> Aktiv
                     </label></div>
                 <button class="btn btn-primary" id="save-sa-settings">Speichern</button>
             </div>
@@ -250,21 +319,10 @@ async function PageSASettings(_, el) {
             <div class="card-header"><h3>Credit-Preise</h3></div>
             <div class="card-body">
                 <div class="form-group"><label class="form-label">Preis pro Credit (EUR)</label>
-                    <input class="form-input" type="number" step="0.01" id="ss-credit-price" value="${s.credit_price_eur ?? 0.09}"></div>
+                    <input class="form-input" type="number" step="0.01" id="ss-credit-price" value="${s.credit_price_eur ?? '0.09'}"></div>
                 <div class="form-group"><label class="form-label">Gratis-Credits bei Registrierung</label>
-                    <input class="form-input" type="number" id="ss-free-credits" value="${s.free_credits_on_signup ?? 10}"></div>
+                    <input class="form-input" type="number" id="ss-free-credits" value="${s.signup_credits ?? s.free_credits_on_signup ?? '10'}"></div>
                 <button class="btn btn-primary" id="save-credit-prices">Preise speichern</button>
-            </div>
-        </div>
-    </div>
-    <div class="card">
-        <div class="card-header"><h3>Systemstatus</h3></div>
-        <div class="card-body">
-            <div class="kpi-grid">
-                <div class="card kpi-card"><div class="kpi-label">PHP</div><div class="kpi-value text-sm">${H.esc(s.php_version || '-')}</div></div>
-                <div class="card kpi-card"><div class="kpi-label">DB-Tabellen</div><div class="kpi-value">${s.tables_count ?? 0}</div></div>
-                <div class="card kpi-card"><div class="kpi-label">Disk</div><div class="kpi-value text-sm">${H.esc(s.disk_usage || '-')}</div></div>
-                <div class="card kpi-card"><div class="kpi-label">Uptime</div><div class="kpi-value text-sm">${H.esc(s.uptime || '-')}</div></div>
             </div>
         </div>
     </div>`;
@@ -273,22 +331,22 @@ async function PageSASettings(_, el) {
         await API.patch('/superadmin/settings', {
             platform_name: document.getElementById('ss-name').value,
             support_email: document.getElementById('ss-email').value,
-            maintenance_mode: document.getElementById('ss-maint').checked,
+            maintenance_mode: document.getElementById('ss-maint').checked ? 'true' : 'false',
         });
         Toast.success('Einstellungen gespeichert!');
     });
 
     document.getElementById('save-credit-prices')?.addEventListener('click', async () => {
-        await API.patch('/superadmin/settings/credits', {
-            credit_price_eur: parseFloat(document.getElementById('ss-credit-price').value),
-            free_credits_on_signup: parseInt(document.getElementById('ss-free-credits').value),
+        await API.patch('/superadmin/settings', {
+            credit_price_eur: document.getElementById('ss-credit-price').value,
+            signup_credits: document.getElementById('ss-free-credits').value,
         });
         Toast.success('Credit-Preise gespeichert!');
     });
 }
 
 // ═══════════════════════════════════════════════════
-// SUPERADMIN: AUDIT-LOG
+// SUPERADMIN: AUDIT-LOG — API: /superadmin/audit-log
 // ═══════════════════════════════════════════════════
 async function PageSAAudit(_, el) {
     Layout.setTitle('Audit-Log');
@@ -296,27 +354,29 @@ async function PageSAAudit(_, el) {
 
     let page = 1;
     async function loadAudit() {
-        const data = await API.get(`/superadmin/audit?page=${page}&limit=50`);
+        const data = await API.get(`/superadmin/audit-log?page=${page}&limit=50`);
         const area = document.getElementById('sa-audit');
+        const logs = data?.logs || [];
+        const pagination = data?.pagination || {};
 
         area.innerHTML = `
         <div class="flex justify-between items-center mb-4">
-            <span class="text-sm text-muted">Seite ${page} | ${data?.pagination?.total ?? 0} Eintraege</span>
+            <span class="text-sm text-muted">Seite ${page} | ${pagination.total ?? logs.length} Eintraege</span>
             <div class="flex gap-2">
                 <button class="btn btn-secondary btn-sm" id="audit-prev" ${page <= 1 ? 'disabled' : ''}>← Zurueck</button>
-                <button class="btn btn-secondary btn-sm" id="audit-next" ${(data?.entries?.length ?? 0) < 50 ? 'disabled' : ''}>Weiter →</button>
+                <button class="btn btn-secondary btn-sm" id="audit-next" ${logs.length < 50 ? 'disabled' : ''}>Weiter →</button>
             </div>
         </div>
         <div class="card"><div class="table-wrap"><table>
-            <thead><tr><th>Datum</th><th>User</th><th>Aktion</th><th>Entity</th><th>Details</th></tr></thead>
+            <thead><tr><th>Datum</th><th>Admin</th><th>Aktion</th><th>Entity</th><th>Details</th></tr></thead>
             <tbody>
-                ${(data?.entries || []).map(e => `
+                ${logs.map(e => `
                     <tr>
                         <td class="text-sm">${e.created_at ? new Date(e.created_at).toLocaleString('de-DE') : '-'}</td>
-                        <td class="text-sm">${H.esc(e.user_email || e.user_name || 'System')}</td>
+                        <td class="text-sm">${H.esc(e.admin_email || e.admin_name || 'System')}</td>
                         <td><span class="badge badge-neutral">${H.esc(e.action || '')}</span></td>
                         <td class="text-sm">${H.esc(e.entity_type || '')} ${e.entity_id ? '#' + e.entity_id : ''}</td>
-                        <td class="text-sm text-muted">${H.truncate(e.details || e.new_value || '', 60)}</td>
+                        <td class="text-sm text-muted">${H.truncate(typeof e.new_value === 'string' ? e.new_value : JSON.stringify(e.new_value || ''), 60)}</td>
                     </tr>
                 `).join('') || '<tr><td colspan="5" class="text-muted" style="text-align:center;padding:32px;">Keine Log-Eintraege</td></tr>'}
             </tbody>
@@ -331,6 +391,7 @@ async function PageSAAudit(_, el) {
 // ═══════════════════════════════════════════════════
 // REGISTER SUPERADMIN ROUTES
 // ═══════════════════════════════════════════════════
+Router.add('/superadmin', PageSADashboard, { auth: true, superadmin: true });
 Router.add('/superadmin/tenants', PageSATenants, { auth: true, superadmin: true });
 Router.add('/superadmin/webapps', PageSAWebApps, { auth: true, superadmin: true });
 Router.add('/superadmin/contracts', PageSAContracts, { auth: true, superadmin: true });
