@@ -3,20 +3,24 @@
 # glulando.de — Crontab + Backup Setup
 # Einmalig auf dem Server ausführen.
 #
-# Aufruf: sudo bash /var/www/glulando/scripts/setup-crons.sh
+# Aufruf: sudo bash scripts/setup-crons.sh
+# (aus dem Repo-Root /home/glulando/htdocs/glulando.de/)
 # ─────────────────────────────────────────────────────
 
 set -euo pipefail
 
-SCRIPT_DIR="/var/www/glulando/scripts"
+# Dynamischer Base-Path: Eltern-Verzeichnis dieses Scripts
+BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+SCRIPT_DIR="${BASE_DIR}/scripts"
 LOG_DIR="/var/log/glulando"
 
 echo "═══ glulando Cronjob-Setup ═══"
+echo "Base: ${BASE_DIR}"
+echo ""
 
 # 1. Log-Verzeichnis erstellen
 echo "→ Log-Verzeichnis..."
 mkdir -p "${LOG_DIR}"
-chown www-data:www-data "${LOG_DIR}"
 chmod 755 "${LOG_DIR}"
 echo "  ✅ ${LOG_DIR}"
 
@@ -36,15 +40,15 @@ mkdir -p /var/backups/glulando
 chmod 700 /var/backups/glulando
 echo "  ✅ /var/backups/glulando"
 
-# 5. Crontab einrichten (für www-data User)
+# 5. Crontab einrichten (für root, da Hostinger-Setup)
 echo "→ Crontab konfigurieren..."
 
 CRON_MARKER="# === glulando cronjobs ==="
-EXISTING=$(crontab -u www-data -l 2>/dev/null || echo "")
+EXISTING=$(crontab -l 2>/dev/null || echo "")
 
 if echo "$EXISTING" | grep -q "$CRON_MARKER"; then
     echo "  ⚠️  glulando-Cronjobs bereits vorhanden — überspringe."
-    echo "  Manuell bearbeiten: crontab -u www-data -e"
+    echo "  Manuell bearbeiten: crontab -e"
 else
     (echo "$EXISTING"; cat <<EOF
 
@@ -65,15 +69,15 @@ ${CRON_MARKER}
 0 0 1 * * find ${LOG_DIR} -name "*.log" -size +50M -exec truncate -s 0 {} \;
 ${CRON_MARKER}
 EOF
-) | crontab -u www-data -
+) | crontab -
 
-    echo "  ✅ Crontab für www-data eingerichtet"
+    echo "  ✅ Crontab eingerichtet"
 fi
 
 # 6. Verifizieren
 echo ""
-echo "═══ Aktive Cronjobs (www-data) ═══"
-crontab -u www-data -l 2>/dev/null | grep -v "^#" | grep -v "^$" || echo "(keine)"
+echo "═══ Aktive Cronjobs ═══"
+crontab -l 2>/dev/null | grep -v "^#" | grep -v "^$" || echo "(keine)"
 
 echo ""
 echo "═══ SETUP DONE ═══"
