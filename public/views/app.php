@@ -39,6 +39,9 @@
         /* Dark Mode */
         body.dark { background: #0F172A; color: #E2E8F0; }
     </style>
+
+    <!-- Dark Mode Flash Prevention -->
+    <script>if(localStorage.getItem('gl_dark')==='1')document.documentElement.classList.add('dark'),document.addEventListener('DOMContentLoaded',function(){document.body.classList.add('dark')})</script>
 </head>
 <body>
     <!-- SPA Root -->
@@ -53,7 +56,7 @@
     <script>
         window.__GLULANDO__ = {
             apiBase: '/api/v1',
-            version: '1.2.0',
+            version: '1.3.0',
             env: '<?= getenv('APP_ENV') ?: 'production' ?>',
             debug: <?= getenv('APP_DEBUG') === 'true' ? 'true' : 'false' ?>,
             features: {},
