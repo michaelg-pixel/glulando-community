@@ -17,7 +17,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     
     <!-- App CSS -->
-    <link rel="stylesheet" href="/assets/css/app.css">
+    <link rel="stylesheet" href="/assets/css/app.css?v=<?= time() ?>">
     
     <style>
         /* Critical CSS — sofort laden */
@@ -53,7 +53,7 @@
     <script>
         window.__GLULANDO__ = {
             apiBase: '/api/v1',
-            version: '1.0.0',
+            version: '1.2.0',
             env: '<?= getenv('APP_ENV') ?: 'production' ?>',
             debug: <?= getenv('APP_DEBUG') === 'true' ? 'true' : 'false' ?>,
             features: {},
@@ -61,8 +61,8 @@
         };
     </script>
 
-    <!-- App JS -->
-    <script src="/assets/js/app.js"></script>
-    <script src="/assets/js/pages.js"></script>
+    <!-- App JS — Cache-Busting via Timestamp -->
+    <script src="/assets/js/app.js?v=<?= time() ?>"></script>
+    <script src="/assets/js/pages.js?v=<?= time() ?>"></script>
 </body>
 </html>
