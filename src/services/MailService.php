@@ -1,13 +1,19 @@
 <?php
 /**
- * glulando.de — Mail Service
+ * glulando.de — Mail Service (v2)
  * Block 6: Mailjet API Integration (Transactional Emails).
  *
  * Mailjet v3.1 Send API — kein SDK, pure cURL.
- * Unterstützt: Einzelmails, Template-basierte Mails, Bulk.
+ * Templates werden aus der DB geladen (email_templates Tabelle).
+ * Fallback auf hardcodierte Templates wenn kein DB-Eintrag existiert.
+ *
+ * Template-Variablen: {{user_name}}, {{app_name}}, {{app_url}}, {{credits}} etc.
+ * Kunden-Admins können Templates pro WebApp überschreiben.
  */
 
 namespace Glulando\Services;
+
+use Glulando\Core\Database;
 
 class MailService
 {
@@ -16,13 +22,18 @@ class MailService
     private string $fromEmail;
     private string $fromName;
     private string $baseUrl = 'https://api.mailjet.com/v3.1';
+    private Database $db;
+
+    /** Cache für geladene Templates (pro Request) */
+    private array $templateCache = [];
 
     public function __construct()
     {
-        $this->apiKey = getenv('MAILJET_API_KEY') ?: '';
+        $this->apiKey    = getenv('MAILJET_API_KEY') ?: '';
         $this->apiSecret = getenv('MAILJET_API_SECRET') ?: '';
         $this->fromEmail = getenv('MAIL_FROM_EMAIL') ?: 'noreply@glulando.de';
-        $this->fromName = getenv('MAIL_FROM_NAME') ?: 'glulando';
+        $this->fromName  = getenv('MAIL_FROM_NAME') ?: 'glulando';
+        $this->db        = Database::getInstance();
     }
 
     /**
@@ -33,15 +44,281 @@ class MailService
         return !empty($this->apiKey) && !empty($this->apiSecret);
     }
 
+    // ═══════════════════════════════════════════════════════════
+    //  TEMPLATE ENGINE
+    // ═══════════════════════════════════════════════════════════
+
     /**
-     * Einzelne E-Mail senden.
+     * Template aus DB laden.
+     * Priorisierung: webapp-spezifisch > plattformweit (webapp_id=1) > null
      *
-     * @param string $toEmail    Empfänger-E-Mail
-     * @param string $toName     Empfänger-Name
-     * @param string $subject    Betreff
-     * @param string $htmlBody   HTML-Inhalt
-     * @param string $textBody   Plaintext-Fallback (optional)
-     * @return bool Erfolgreich gesendet
+     * @param  string   $type      Template-Typ (z.B. 'welcome', 'nurture_day_1')
+     * @param  int|null $webappId  WebApp-ID (null = plattformweit)
+     * @return object|null         {subject, body_html} oder null
+     */
+    public function loadTemplate(string $type, ?int $webappId = null): ?object
+    {
+        $cacheKey = "{$type}_{$webappId}";
+        if (isset($this->templateCache[$cacheKey])) {
+            return $this->templateCache[$cacheKey];
+        }
+
+        $template = null;
+
+        // 1. WebApp-spezifisches Template suchen
+        if ($webappId && $webappId !== 1) {
+            $template = $this->db->queryOne(
+                "SELECT subject, body_html FROM email_templates WHERE type = ? AND webapp_id = ? LIMIT 1",
+                [$type, $webappId]
+            );
+        }
+
+        // 2. Fallback: Plattform-Default (webapp_id = 1)
+        if (!$template) {
+            $template = $this->db->queryOne(
+                "SELECT subject, body_html FROM email_templates WHERE type = ? AND webapp_id = 1 LIMIT 1",
+                [$type]
+            );
+        }
+
+        // 3. Fallback: webapp_id IS NULL (plattformweit)
+        if (!$template) {
+            $template = $this->db->queryOne(
+                "SELECT subject, body_html FROM email_templates WHERE type = ? AND webapp_id IS NULL LIMIT 1",
+                [$type]
+            );
+        }
+
+        $this->templateCache[$cacheKey] = $template;
+        return $template;
+    }
+
+    /**
+     * Template-Variablen ersetzen.
+     * Ersetzt {{variable_name}} durch den entsprechenden Wert.
+     *
+     * @param  string $text      Text mit {{...}} Platzhaltern
+     * @param  array  $variables Key-Value-Array ['user_name' => 'Max', ...]
+     * @return string            Text mit ersetzten Variablen
+     */
+    public function replaceVariables(string $text, array $variables): string
+    {
+        foreach ($variables as $key => $value) {
+            $text = str_replace('{{' . $key . '}}', (string) $value, $text);
+        }
+        return $text;
+    }
+
+    /**
+     * Standard-Variablen die bei jeder E-Mail verfügbar sind.
+     */
+    private function defaultVariables(): array
+    {
+        return [
+            'app_name' => $this->fromName ?: 'glulando',
+            'app_url'  => getenv('APP_URL') ?: 'https://glulando.de',
+            'year'     => date('Y'),
+        ];
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  GENERISCHE SEND-METHODE (DB-Template)
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * E-Mail über DB-Template senden.
+     * Zentrale Methode: lädt Template, ersetzt Variablen, sendet.
+     *
+     * @param  string   $type       Template-Typ (z.B. 'welcome')
+     * @param  string   $toEmail    Empfänger
+     * @param  string   $toName     Empfänger-Name
+     * @param  array    $variables  Template-Variablen
+     * @param  int|null $webappId   WebApp-ID für webapp-spezifische Templates
+     * @return bool                 Erfolgreich gesendet
+     */
+    public function sendByType(string $type, string $toEmail, string $toName, array $variables = [], ?int $webappId = null): bool
+    {
+        // Immer user_name setzen
+        $variables = array_merge($this->defaultVariables(), ['user_name' => $toName], $variables);
+
+        // Template aus DB laden
+        $template = $this->loadTemplate($type, $webappId);
+
+        if ($template) {
+            $subject = $this->replaceVariables($template->subject, $variables);
+            $html    = $this->replaceVariables($template->body_html, $variables);
+            return $this->send($toEmail, $toName, $subject, $html);
+        }
+
+        // Kein DB-Template → Fehler loggen
+        error_log("MailService: Kein Template gefunden für Typ '{$type}' (webapp_id: {$webappId})");
+        return false;
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  CONVENIENCE-METHODEN (nutzen sendByType + Fallback)
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * Willkommens-E-Mail senden.
+     */
+    public function sendWelcome(string $toEmail, string $toName, int $credits = 10, ?int $webappId = null): bool
+    {
+        $sent = $this->sendByType('welcome', $toEmail, $toName, [
+            'credits' => $credits,
+        ], $webappId);
+
+        // Fallback: hardcodiert
+        if (!$sent && $this->isConfigured()) {
+            return $this->sendWelcomeFallback($toEmail, $toName, $credits);
+        }
+        return $sent;
+    }
+
+    /**
+     * Credit-Warnung senden (< 10 Credits).
+     */
+    public function sendCreditWarning(string $toEmail, string $toName, int $balance, ?int $webappId = null): bool
+    {
+        $sent = $this->sendByType('credit_warning', $toEmail, $toName, [
+            'credits' => $balance,
+        ], $webappId);
+
+        if (!$sent && $this->isConfigured()) {
+            return $this->sendCreditWarningFallback($toEmail, $toName, $balance);
+        }
+        return $sent;
+    }
+
+    /**
+     * Re-Engagement E-Mail (7 Tage inaktiv).
+     */
+    public function sendReEngagement(string $toEmail, string $toName, string $lastActivity = '', ?int $webappId = null): bool
+    {
+        $sent = $this->sendByType('re_engage', $toEmail, $toName, [
+            'last_activity' => $lastActivity,
+        ], $webappId);
+
+        if (!$sent && $this->isConfigured()) {
+            return $this->sendReEngagementFallback($toEmail, $toName);
+        }
+        return $sent;
+    }
+
+    /**
+     * Nurture-E-Mail (Tag 1-7 Sequenz).
+     */
+    public function sendNurture(string $toEmail, string $toName, int $day, string $niche = '', ?int $webappId = null): bool
+    {
+        $type = "nurture_day_{$day}";
+
+        $sent = $this->sendByType($type, $toEmail, $toName, [
+            'day'   => $day,
+            'niche' => $niche,
+        ], $webappId);
+
+        // Fallback: hardcodiert
+        if (!$sent && $this->isConfigured()) {
+            return $this->sendNurtureFallback($toEmail, $toName, $day, $niche);
+        }
+        return $sent;
+    }
+
+    /**
+     * Kurs-Abschluss E-Mail.
+     */
+    public function sendCourseComplete(string $toEmail, string $toName, string $courseTitle, ?int $webappId = null): bool
+    {
+        return $this->sendByType('course_complete', $toEmail, $toName, [
+            'course_title' => $courseTitle,
+        ], $webappId);
+    }
+
+    /**
+     * Webinar-Erinnerung.
+     */
+    public function sendWebinarReminder(string $toEmail, string $toName, string $webinarTitle, string $webinarUrl, int $minutesUntil = 15, ?int $webappId = null): bool
+    {
+        return $this->sendByType('webinar_reminder', $toEmail, $toName, [
+            'webinar_title' => $webinarTitle,
+            'webinar_url'   => $webinarUrl,
+            'minutes_until' => $minutesUntil,
+        ], $webappId);
+    }
+
+    /**
+     * Buchungs-Bestätigung.
+     */
+    public function sendBookingConfirmation(string $toEmail, string $toName, array $booking, ?int $webappId = null): bool
+    {
+        return $this->sendByType('booking_confirmation', $toEmail, $toName, [
+            'slot_title'   => $booking['slot_title'] ?? '',
+            'booking_date' => $booking['date'] ?? '',
+            'booking_time' => $booking['time'] ?? '',
+            'duration'     => $booking['duration'] ?? 30,
+        ], $webappId);
+    }
+
+    /**
+     * Buchungs-Erinnerung.
+     */
+    public function sendBookingReminder(string $toEmail, string $toName, array $booking, int $hoursUntil = 24, ?int $webappId = null): bool
+    {
+        return $this->sendByType('booking_reminder', $toEmail, $toName, [
+            'slot_title'   => $booking['slot_title'] ?? '',
+            'booking_date' => $booking['date'] ?? '',
+            'booking_time' => $booking['time'] ?? '',
+            'hours_until'  => $hoursUntil,
+        ], $webappId);
+    }
+
+    /**
+     * Passwort-Reset E-Mail.
+     */
+    public function sendPasswordReset(string $toEmail, string $toName, string $resetUrl, ?int $webappId = null): bool
+    {
+        return $this->sendByType('password_reset', $toEmail, $toName, [
+            'reset_url' => $resetUrl,
+        ], $webappId);
+    }
+
+    /**
+     * Credit-Kauf Bestätigung.
+     */
+    public function sendCreditPurchase(string $toEmail, string $toName, int $credits, int $balance, ?int $webappId = null): bool
+    {
+        return $this->sendByType('credit_purchase', $toEmail, $toName, [
+            'credits' => $credits,
+            'balance' => $balance,
+        ], $webappId);
+    }
+
+    /**
+     * Account-Löschung Bestätigung.
+     */
+    public function sendAccountDeleted(string $toEmail, string $toName, ?int $webappId = null): bool
+    {
+        return $this->sendByType('account_deleted', $toEmail, $toName, [], $webappId);
+    }
+
+    /**
+     * Support-Ticket Antwort.
+     */
+    public function sendSupportReply(string $toEmail, string $toName, int $ticketId, string $ticketSubject, string $replyPreview, ?int $webappId = null): bool
+    {
+        return $this->sendByType('support_reply', $toEmail, $toName, [
+            'ticket_id'      => $ticketId,
+            'ticket_subject'  => $ticketSubject,
+            'reply_preview'   => $replyPreview,
+        ], $webappId);
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  RAW SEND (direkt, ohne Template)
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * Einzelne E-Mail senden (raw).
      */
     public function send(string $toEmail, string $toName, string $subject, string $htmlBody, string $textBody = ''): bool
     {
@@ -74,16 +351,9 @@ class MailService
     }
 
     /**
-     * E-Mail mit Mailjet-Template senden.
-     *
-     * @param string $toEmail       Empfänger
-     * @param string $toName        Name
-     * @param int    $templateId    Mailjet Template-ID
-     * @param array  $variables     Template-Variablen
-     * @param string $subject       Betreff (optional, überschreibt Template-Subject)
-     * @return bool
+     * E-Mail mit Mailjet-Template senden (Mailjet-eigene Templates).
      */
-    public function sendTemplate(string $toEmail, string $toName, int $templateId, array $variables = [], string $subject = ''): bool
+    public function sendMailjetTemplate(string $toEmail, string $toName, int $templateId, array $variables = [], string $subject = ''): bool
     {
         if (!$this->isConfigured()) {
             error_log('MailService: Mailjet nicht konfiguriert');
@@ -113,141 +383,76 @@ class MailService
         return $this->post('/send', ['Messages' => [$message]]);
     }
 
-    /**
-     * Willkommens-E-Mail senden.
-     */
-    public function sendWelcome(string $toEmail, string $toName, int $credits = 10): bool
+    // ═══════════════════════════════════════════════════════════
+    //  FALLBACK (hardcodiert, falls kein DB-Template)
+    // ═══════════════════════════════════════════════════════════
+
+    private function sendWelcomeFallback(string $toEmail, string $toName, int $credits): bool
     {
         $subject = "Willkommen bei glulando, {$toName}! 🚀";
-
         $html = $this->buildEmailHtml(
             "Willkommen bei glulando!",
             "<p>Hallo {$toName},</p>
             <p>schön, dass du dabei bist! Dein Konto ist eingerichtet und du hast <strong>{$credits} Gratis-Credits</strong> bekommen.</p>
             <p><strong>Dein erster Schritt:</strong><br>
-            Starte jetzt dein Onboarding — dein persönlicher KI-Coach wartet auf dich und erstellt dir in 3 Minuten einen maßgeschneiderten Startplan.</p>",
+            Starte jetzt dein Onboarding — dein persönlicher KI-Coach wartet auf dich.</p>",
             "Onboarding starten",
             "https://glulando.de/onboarding"
         );
-
         return $this->send($toEmail, $toName, $subject, $html);
     }
 
-    /**
-     * Credit-Warnung senden (< 10 Credits).
-     */
-    public function sendCreditWarning(string $toEmail, string $toName, int $balance): bool
+    private function sendCreditWarningFallback(string $toEmail, string $toName, int $balance): bool
     {
         $subject = "{$toName}, deine Credits gehen zur Neige ⚡";
-
         $html = $this->buildEmailHtml(
             "Nur noch {$balance} Credits übrig",
             "<p>Hallo {$toName},</p>
-            <p>dein KI-Coach hat noch <strong>{$balance} Credits</strong> zur Verfügung. Damit dein Fortschritt nicht stoppt, lade jetzt nach.</p>
-            <p>Das beliebteste Paket: <strong>300 Credits für 24€</strong> — reicht für ca. 300 Coach-Gespräche.</p>",
+            <p>dein KI-Coach hat noch <strong>{$balance} Credits</strong> zur Verfügung. Lade jetzt nach.</p>",
             "Credits aufladen",
             "https://glulando.de/credits"
         );
-
         return $this->send($toEmail, $toName, $subject, $html);
     }
 
-    /**
-     * Re-Engagement E-Mail (7 Tage inaktiv).
-     */
-    public function sendReEngagement(string $toEmail, string $toName, string $lastActivity = ''): bool
+    private function sendReEngagementFallback(string $toEmail, string $toName): bool
     {
         $subject = "{$toName}, dein KI-Coach wartet auf dich 🤖";
-
         $html = $this->buildEmailHtml(
             "Wir vermissen dich!",
             "<p>Hallo {$toName},</p>
-            <p>dein KI-Coach hat sich gemerkt wo du stehst — und wartet darauf, mit dir weiterzumachen.</p>
-            <p>Schon <strong>5 Minuten reichen</strong> um den nächsten Schritt in deinem Plan zu machen. Dein Fortschritt geht nicht verloren.</p>",
+            <p>dein KI-Coach wartet darauf, mit dir weiterzumachen. Schon 5 Minuten reichen!</p>",
             "Jetzt weitermachen",
             "https://glulando.de/chat"
         );
-
         return $this->send($toEmail, $toName, $subject, $html);
     }
 
-    /**
-     * Nurture-E-Mail (Tag 1-7 Sequenz).
-     */
-    public function sendNurture(string $toEmail, string $toName, int $day, string $niche = ''): bool
+    private function sendNurtureFallback(string $toEmail, string $toName, int $day, string $niche): bool
     {
-        $emails = $this->getNurtureContent($day, $toName, $niche);
-        if (!$emails) return false;
-
-        return $this->send($toEmail, $toName, $emails['subject'], $emails['html']);
-    }
-
-    // ─── Nurture-Sequenz Inhalte ────────────────────────────
-
-    private function getNurtureContent(int $day, string $name, string $niche): ?array
-    {
-        $sequences = [
-            1 => [
-                'subject' => "Tag 1: Dein 7-Tage-Startplan wartet, {$name} 📋",
-                'headline' => "Schritt 1: Dein Plan steht",
-                'body' => "<p>Hallo {$name},</p>
-                    <p>gestern hast du dich angemeldet und dein KI-Coach hat deinen personalisierten Startplan erstellt.</p>
-                    <p><strong>Heute ist Tag 1.</strong> Öffne deinen Plan und erledige die erste Aufgabe — das dauert max. 15 Minuten und bringt dich sofort voran.</p>",
-                'cta_text' => "Aufgabe 1 starten",
-                'cta_url' => "https://glulando.de/chat",
-            ],
-            2 => [
-                'subject' => "Tag 2: Dein Coach hat eine Idee für dich 💡",
-                'headline' => "Schritt 2: Momentum aufbauen",
-                'body' => "<p>Hallo {$name},</p>
-                    <p>Tag 2 — jetzt wird's konkret. Dein KI-Coach hat basierend auf deinen Zielen die nächste Aufgabe vorbereitet.</p>
-                    <p><strong>Tipp:</strong> Die erfolgreichsten Mitglieder auf glulando machen jeden Tag mindestens eine kleine Aufgabe. Konsistenz schlägt Perfektion.</p>",
-                'cta_text' => "Weiter mit Tag 2",
-                'cta_url' => "https://glulando.de/chat",
-            ],
-            3 => [
-                'subject' => "Tag 3: So nutzen andere glulando für {$niche} 🔥",
-                'headline' => "Schritt 3: Von anderen lernen",
-                'body' => "<p>Hallo {$name},</p>
-                    <p>wusstest du, dass unsere Community dir Inspiration und Feedback geben kann?</p>
-                    <p><strong>Schau mal in den Community-Feed</strong> — dort teilen andere ihre Fortschritte und Erfahrungen. Stell dich vor und erzähl woran du arbeitest!</p>",
-                'cta_text' => "Community entdecken",
-                'cta_url' => "https://glulando.de/feed",
-            ],
-            5 => [
-                'subject' => "Tag 5: Halbzeit! Dein Fortschritt 📊",
-                'headline' => "Halbzeit-Check",
-                'body' => "<p>Hallo {$name},</p>
-                    <p>5 Tage dabei — das ist schon mehr als die meisten schaffen. Dein KI-Coach kennt dich jetzt gut genug um dir wirklich gezielte Tipps zu geben.</p>
-                    <p><strong>Frag deinen Coach:</strong> \"Was sollte ich diese Woche noch erledigen?\" — du wirst überrascht sein wie präzise die Antwort ist.</p>",
-                'cta_text' => "Coach fragen",
-                'cta_url' => "https://glulando.de/chat",
-            ],
-            7 => [
-                'subject' => "Tag 7: Woche 1 geschafft! Wie geht's weiter? 🎉",
-                'headline' => "Woche 1 — geschafft!",
-                'body' => "<p>Hallo {$name},</p>
-                    <p><strong>Gratulation!</strong> Du hast deine erste Woche auf glulando abgeschlossen.</p>
-                    <p>Dein KI-Coach hat alles gespeichert — deine Ziele, deine Fortschritte, deine Fragen. Er wird mit jeder Woche besser darin, dir genau die richtigen nächsten Schritte zu zeigen.</p>
-                    <p>Die Frage ist: Was passiert in den nächsten 83 Tagen? 🚀</p>",
-                'cta_text' => "Woche 2 starten",
-                'cta_url' => "https://glulando.de/chat",
-            ],
+        $fallback = [
+            1 => ['subject' => "Tag 1: Dein Startplan wartet, {$toName} 📋", 'headline' => 'Schritt 1: Dein Plan steht', 'cta' => 'Aufgabe 1 starten'],
+            2 => ['subject' => "Tag 2: Dein Coach hat eine Idee 💡", 'headline' => 'Schritt 2: Momentum aufbauen', 'cta' => 'Weiter mit Tag 2'],
+            3 => ['subject' => "Tag 3: Community entdecken 🔥", 'headline' => 'Schritt 3: Von anderen lernen', 'cta' => 'Community entdecken'],
+            5 => ['subject' => "Tag 5: Halbzeit! 📊", 'headline' => 'Halbzeit-Check', 'cta' => 'Coach fragen'],
+            7 => ['subject' => "Tag 7: Woche 1 geschafft! 🎉", 'headline' => 'Woche 1 — geschafft!', 'cta' => 'Woche 2 starten'],
         ];
 
-        if (!isset($sequences[$day])) return null;
+        if (!isset($fallback[$day])) return false;
 
-        $s = $sequences[$day];
-
-        $html = $this->buildEmailHtml($s['headline'], $s['body'], $s['cta_text'], $s['cta_url']);
-
-        return [
-            'subject' => $s['subject'],
-            'html'    => $html,
-        ];
+        $f = $fallback[$day];
+        $html = $this->buildEmailHtml(
+            $f['headline'],
+            "<p>Hallo {$toName},</p><p>Tag {$day} deiner Reise — dein KI-Coach hat den nächsten Schritt vorbereitet.</p>",
+            $f['cta'],
+            "https://glulando.de/chat"
+        );
+        return $this->send($toEmail, $toName, $f['subject'], $html);
     }
 
-    // ─── HTML Builder ───────────────────────────────────────
+    // ═══════════════════════════════════════════════════════════
+    //  HTML BUILDER (Fallback-Layout)
+    // ═══════════════════════════════════════════════════════════
 
     private function buildEmailHtml(string $headline, string $body, string $ctaText = '', string $ctaUrl = ''): string
     {
@@ -298,7 +503,9 @@ class MailService
 </html>";
     }
 
-    // ─── HTTP ───────────────────────────────────────────────
+    // ═══════════════════════════════════════════════════════════
+    //  HTTP (Mailjet API)
+    // ═══════════════════════════════════════════════════════════
 
     private function post(string $endpoint, array $data): bool
     {
