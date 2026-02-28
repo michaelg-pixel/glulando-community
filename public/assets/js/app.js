@@ -1,13 +1,12 @@
 /**
- * glulando SPA — Core Application v2.0 MOBILE-OPTIMIZED
- * UPDATE 28.02.2026 #5:
- * - Mobile-optimierte Sidebar mit Backdrop + Close-on-outside
- * - Sidebar schließt bei Navigation
- * - Body scroll-lock wenn Sidebar offen
- * - Touch-optimierte Targets (min 44px)
- * - Swipe-to-open Sidebar (links)
- * - Safe area insets für Notch-Geräte
- * - Version bump 2.0
+ * glulando SPA — Core Application v2.1 TENANT-0
+ * UPDATE 28.02.2026 #7:
+ * - Tenant 0: SuperAdmin 3-Ebenen-Navigation
+ *   1. Plattform (SuperAdmin)
+ *   2. Community Admin (Block 7B)
+ *   3. Community Member (Kurse, Chat, Feed)
+ * - Router: SuperAdmin darf /admin/* Routen nutzen
+ * - Version bump 2.1
  */
 
 // ═══════════════════════════════════════════════════
@@ -84,7 +83,6 @@ const Router = {
     add(path, handler, opts = {}) { this.routes[path] = { handler, ...opts }; },
 
     async navigate(path, replace = false) {
-        // Sidebar bei Navigation auf Mobile schließen
         if (isMobile()) Layout.closeSidebar();
         if (replace) history.replaceState(null, '', path);
         else history.pushState(null, '', path);
@@ -106,6 +104,7 @@ const Router = {
         if (matched.superadmin && State.user?.role !== 'superadmin') {
             return Router.navigate(this.homeForRole(), true);
         }
+        // SuperAdmin darf ALLE admin-Routen nutzen (Tenant 0)
         if (matched.admin && State.user?.role !== 'admin' && State.user?.role !== 'superadmin') {
             return Router.navigate(this.homeForRole(), true);
         }
@@ -139,7 +138,7 @@ const Router = {
 };
 
 // ═══════════════════════════════════════════════════
-// AUTH — mit remember_me Support
+// AUTH
 // ═══════════════════════════════════════════════════
 const Auth = {
     async init() {
@@ -308,7 +307,7 @@ function setupPasswordToggle(inputId, toggleId) {
 }
 
 // ═══════════════════════════════════════════════════
-// LAYOUT — Mobile-optimiert
+// LAYOUT — Tenant 0: 3-Ebenen-Navigation
 // ═══════════════════════════════════════════════════
 const Layout = {
     shell() {
@@ -322,66 +321,100 @@ const Layout = {
             return `<a href="${href}" data-link class="${active ? 'active' : ''}">${icon(ico)} ${label}</a>`;
         };
 
+        // ═══════════════════════════════════════════
+        // SIDEBAR — SuperAdmin: 3 Ebenen
+        // 1. ⚡ PLATTFORM — SuperAdmin-Only
+        // 2. 🛡️ COMMUNITY ADMIN — Block 7B
+        // 3. 🏠 COMMUNITY — Member-Ansicht
+        // ═══════════════════════════════════════════
+        let sidebarNav = '';
+
+        if (isSuperAdmin) {
+            sidebarNav = `
+                <div class="sidebar-section"><span>${icon('zap')} PLATTFORM</span></div>
+                ${nav('/superadmin','globe','Dashboard')}
+                ${nav('/superadmin/tenants','users','Kunden')}
+                ${nav('/superadmin/webapps','link','WebApps')}
+                ${nav('/superadmin/contracts','file','Vertraege')}
+                ${nav('/superadmin/credits','credit','Credits')}
+                ${nav('/superadmin/revenue','dollar','Revenue')}
+                ${nav('/superadmin/affiliates','share','Affiliates')}
+                ${nav('/superadmin/domains','globe','Domains')}
+                ${nav('/superadmin/compliance','shield','DSGVO')}
+                ${nav('/superadmin/settings','settings','System')}
+                ${nav('/superadmin/audit','list','Audit-Log')}
+                ${nav('/superadmin/launch','zap','Launch-Check')}
+
+                <div class="sidebar-section"><span>${icon('admin')} COMMUNITY ADMIN</span></div>
+                ${nav('/admin','chart','Admin Dashboard')}
+                ${nav('/admin/members','users','Mitglieder')}
+                ${nav('/admin/courses','book','Kurse verwalten')}
+                ${nav('/admin/webinars','video','Webinare verwalten')}
+                ${nav('/admin/vsls','video','VSLs verwalten')}
+                ${nav('/admin/analytics','chart','Analytics')}
+                ${nav('/admin/support','support','Support-Tickets')}
+                ${nav('/admin/domains','globe','Custom Domains')}
+                ${nav('/admin/legal','shield','Legal / DSGVO')}
+                ${nav('/admin/booking','calendar','Booking')}
+                ${nav('/admin/settings','settings','Einstellungen')}
+
+                <div class="sidebar-section"><span>${icon('home')} COMMUNITY</span></div>
+                ${nav('/dashboard','home','Dashboard')}
+                ${nav('/chat','chat','KI-Coach')}
+                ${nav('/feed','users','Community Feed')}
+                ${nav('/courses','book','Kurse')}
+                ${nav('/webinars','video','Webinare')}
+                ${nav('/content','calendar','ContentFlow')}
+                ${nav('/crm','target','SmartCRM')}
+                ${nav('/affiliate','share','Affiliate')}
+                ${nav('/credits','credit','Credits')}
+                ${nav('/support','support','Support')}
+            `;
+        } else if (isAdmin) {
+            sidebarNav = `
+                <div class="sidebar-section"><span>${icon('admin')} ADMIN</span></div>
+                ${nav('/admin','chart','Dashboard')}
+                ${nav('/admin/members','users','Mitglieder')}
+                ${nav('/admin/courses','book','Kurse')}
+                ${nav('/admin/webinars','video','Webinare')}
+                ${nav('/admin/vsls','video','VSLs')}
+                ${nav('/admin/analytics','chart','Analytics')}
+                ${nav('/admin/support','support','Support')}
+                ${nav('/admin/domains','globe','Domains')}
+                ${nav('/admin/legal','shield','Legal/DSGVO')}
+                ${nav('/admin/booking','calendar','Booking')}
+                ${nav('/admin/settings','settings','Einstellungen')}
+                <div class="sidebar-section"><span>${icon('home')} COMMUNITY</span></div>
+                ${nav('/dashboard','home','Dashboard')}
+                ${nav('/chat','chat','KI-Coach')}
+                ${nav('/feed','users','Community')}
+                ${nav('/courses','book','Kurse')}
+                ${nav('/credits','credit','Credits')}
+                ${nav('/support','support','Support')}
+            `;
+        } else {
+            sidebarNav = `
+                ${nav('/dashboard','home','Dashboard')}
+                ${nav('/chat','chat','KI-Coach')}
+                ${nav('/feed','users','Community')}
+                ${nav('/courses','book','Kurse')}
+                ${nav('/webinars','video','Webinare')}
+                ${nav('/content','calendar','ContentFlow')}
+                ${nav('/crm','target','SmartCRM')}
+                ${nav('/affiliate','share','Affiliate')}
+                ${nav('/booking','calendar','Booking')}
+                ${nav('/credits','credit','Credits')}
+                ${nav('/support','support','Support')}
+            `;
+        }
+
         return `
         <div class="layout">
             <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
             <nav class="sidebar ${State.sidebarOpen ? 'open' : ''}" id="sidebar">
                 <button class="sidebar-close" id="sidebar-close" aria-label="Menue schliessen">${icon('close')}</button>
                 <div class="sidebar-logo"><span>glu</span>lando</div>
-                <div class="sidebar-nav">
-                    ${isSuperAdmin ? `
-                    <div class="sidebar-section"><span>${icon('zap')} PLATTFORM</span></div>
-                    ${nav('/superadmin','globe','Dashboard')}
-                    ${nav('/superadmin/tenants','users','Kunden')}
-                    ${nav('/superadmin/webapps','link','WebApps')}
-                    ${nav('/superadmin/contracts','file','Vertraege')}
-                    ${nav('/superadmin/credits','credit','Credits')}
-                    ${nav('/superadmin/revenue','dollar','Revenue')}
-                    ${nav('/superadmin/affiliates','share','Affiliates')}
-                    ${nav('/superadmin/domains','globe','Domains')}
-                    ${nav('/superadmin/compliance','shield','DSGVO')}
-                    ${nav('/superadmin/settings','settings','System')}
-                    ${nav('/superadmin/audit','list','Audit-Log')}
-                    ${nav('/superadmin/launch','zap','Launch-Check')}
-                    <div class="sidebar-section"><span>${icon('eye')} KUNDEN-ANSICHT</span></div>
-                    ${nav('/dashboard','home','Member-Ansicht')}
-                    ${nav('/admin','admin','Admin-Ansicht')}
-                    ` : ''}
-                    ${!isSuperAdmin && isAdmin ? `
-                    <div class="sidebar-section"><span>${icon('admin')} ADMIN</span></div>
-                    ${nav('/admin','chart','Dashboard')}
-                    ${nav('/admin/members','users','Mitglieder')}
-                    ${nav('/admin/courses','book','Kurse')}
-                    ${nav('/admin/webinars','video','Webinare')}
-                    ${nav('/admin/vsls','video','VSLs')}
-                    ${nav('/admin/analytics','chart','Analytics')}
-                    ${nav('/admin/support','support','Support')}
-                    ${nav('/admin/domains','globe','Domains')}
-                    ${nav('/admin/legal','shield','Legal/DSGVO')}
-                    ${nav('/admin/booking','calendar','Booking')}
-                    ${nav('/admin/settings','settings','Einstellungen')}
-                    <div class="sidebar-section"><span>${icon('home')} COMMUNITY</span></div>
-                    ${nav('/dashboard','home','Dashboard')}
-                    ${nav('/chat','chat','KI-Coach')}
-                    ${nav('/feed','users','Community')}
-                    ${nav('/courses','book','Kurse')}
-                    ${nav('/credits','credit','Credits')}
-                    ${nav('/support','support','Support')}
-                    ` : ''}
-                    ${!isAdmin ? `
-                    ${nav('/dashboard','home','Dashboard')}
-                    ${nav('/chat','chat','KI-Coach')}
-                    ${nav('/feed','users','Community')}
-                    ${nav('/courses','book','Kurse')}
-                    ${nav('/webinars','video','Webinare')}
-                    ${nav('/content','calendar','ContentFlow')}
-                    ${nav('/crm','target','SmartCRM')}
-                    ${nav('/affiliate','share','Affiliate')}
-                    ${nav('/booking','calendar','Booking')}
-                    ${nav('/credits','credit','Credits')}
-                    ${nav('/support','support','Support')}
-                    ` : ''}
-                </div>
+                <div class="sidebar-nav">${sidebarNav}</div>
                 <div class="sidebar-footer">
                     <a href="/profile" data-link style="text-decoration:none;color:inherit;">
                         <div class="flex items-center gap-3">
@@ -439,38 +472,25 @@ const Layout = {
     },
 
     bindEvents() {
-        // Hamburger Menu Toggle
         document.getElementById('menu-toggle')?.addEventListener('click', () => this.toggleSidebar());
-
-        // Sidebar Close Button (Mobile)
         document.getElementById('sidebar-close')?.addEventListener('click', () => this.closeSidebar());
-
-        // Backdrop Click → Close
         document.getElementById('sidebar-backdrop')?.addEventListener('click', () => this.closeSidebar());
-
-        // ESC → Close Sidebar
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && State.sidebarOpen) this.closeSidebar();
         });
-
-        // Dark Mode Toggle
         document.getElementById('dark-toggle')?.addEventListener('click', () => {
             State.darkMode = !State.darkMode;
             document.body.classList.toggle('dark', State.darkMode);
             document.documentElement.classList.toggle('dark', State.darkMode);
             localStorage.setItem('gl_dark', State.darkMode ? '1' : '0');
         });
-
-        // Logout
         document.getElementById('logout-btn')?.addEventListener('click', () => Auth.logout());
 
-        // Swipe-to-open Sidebar (Touch-Geste vom linken Rand)
         let touchStartX = 0, touchStartY = 0, swiping = false;
         document.addEventListener('touchstart', (e) => {
             if (!isMobile()) return;
             touchStartX = e.touches[0].clientX;
             touchStartY = e.touches[0].clientY;
-            // Nur vom linken Rand (20px) starten
             swiping = touchStartX < 20 && !State.sidebarOpen;
         }, { passive: true });
         document.addEventListener('touchmove', (e) => {
@@ -480,8 +500,6 @@ const Layout = {
             if (dx > 50 && dy < 30) { this.openSidebar(); swiping = false; }
         }, { passive: true });
         document.addEventListener('touchend', () => { swiping = false; }, { passive: true });
-
-        // Resize: Sidebar schließen wenn von Mobile auf Desktop gewechselt wird
         window.addEventListener('resize', () => {
             if (!isMobile() && State.sidebarOpen) this.closeSidebar();
         });
@@ -491,7 +509,7 @@ const Layout = {
 };
 
 // ═══════════════════════════════════════════════════
-// PAGES — AUTH (Login, Register, Forgot, Reset)
+// PAGES — AUTH
 // ═══════════════════════════════════════════════════
 
 async function PageLogin(_, el) {
@@ -521,9 +539,7 @@ async function PageLogin(_, el) {
         <div class="auth-divider">oder</div>
         <p style="text-align:center;"><a href="/register" data-link>Noch kein Konto? Registrieren</a></p>
     </div></div>`;
-
     setupPasswordToggle('login-password', 'toggle-login-pw');
-
     document.getElementById('login-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -531,10 +547,8 @@ async function PageLogin(_, el) {
         const btn = e.target.querySelector('button[type=submit]');
         btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird angemeldet...';
         const ok = await Auth.login(fd.get('email'), fd.get('password'), rememberMe);
-        if (ok) {
-            Toast.success('Willkommen!');
-            Router.navigate(Router.homeForRole());
-        } else { btn.disabled = false; btn.textContent = 'Anmelden'; }
+        if (ok) { Toast.success('Willkommen!'); Router.navigate(Router.homeForRole()); }
+        else { btn.disabled = false; btn.textContent = 'Anmelden'; }
     });
 }
 
@@ -545,13 +559,10 @@ async function PageRegister(_, el) {
         <h1>Konto erstellen</h1>
         <form id="register-form">
             <div class="form-row">
-                <div class="form-group"><label class="form-label">Vorname</label>
-                    <input class="form-input" name="first_name" required placeholder="Max"></div>
-                <div class="form-group"><label class="form-label">Nachname</label>
-                    <input class="form-input" name="last_name" required placeholder="Mustermann"></div>
+                <div class="form-group"><label class="form-label">Vorname</label><input class="form-input" name="first_name" required placeholder="Max"></div>
+                <div class="form-group"><label class="form-label">Nachname</label><input class="form-input" name="last_name" required placeholder="Mustermann"></div>
             </div>
-            <div class="form-group"><label class="form-label">E-Mail</label>
-                <input class="form-input" type="email" name="email" required placeholder="deine@email.de"></div>
+            <div class="form-group"><label class="form-label">E-Mail</label><input class="form-input" type="email" name="email" required placeholder="deine@email.de"></div>
             <div class="form-group"><label class="form-label">Passwort</label>
                 <div style="position:relative;">
                     <input class="form-input" type="password" name="password" id="register-password" required minlength="8" placeholder="Mind. 8 Zeichen" style="padding-right:44px;">
@@ -562,9 +573,7 @@ async function PageRegister(_, el) {
         </form>
         <p style="text-align:center;margin-top:16px;"><a href="/login" data-link>Bereits ein Konto? Anmelden</a></p>
     </div></div>`;
-
     setupPasswordToggle('register-password', 'toggle-register-pw');
-
     document.getElementById('register-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -577,140 +586,19 @@ async function PageRegister(_, el) {
 }
 
 async function PageForgotPassword(_, el) {
-    el.innerHTML = `
-    <div class="auth-page"><div class="auth-card">
-        <div class="logo"><span>glu</span>lando</div>
-        <h1>Passwort vergessen?</h1>
-        <p style="margin-bottom:24px;">Kein Problem. Gib deine E-Mail-Adresse ein und wir senden dir einen Link zum Zuruecksetzen.</p>
-        <form id="forgot-form">
-            <div class="form-group"><label class="form-label">E-Mail</label>
-                <input class="form-input" type="email" name="email" id="forgot-email" required placeholder="deine@email.de" autofocus></div>
-            <button class="btn btn-primary btn-block btn-lg" type="submit">Link senden</button>
-        </form>
-        <div id="forgot-success" class="hidden" style="text-align:center;padding:24px 0;">
-            <div style="font-size:48px;margin-bottom:16px;">📧</div>
-            <h2 style="font-size:20px;margin-bottom:8px;">E-Mail gesendet!</h2>
-            <p class="text-muted">Falls ein Konto mit dieser E-Mail existiert, erhaeltst du in Kuerze einen Link zum Zuruecksetzen.</p>
-            <p class="text-sm text-muted" style="margin-top:12px;">Nicht erhalten? Pruefe deinen Spam-Ordner oder <a href="#" id="retry-forgot" style="color:var(--primary);">versuche es erneut</a>.</p>
-        </div>
-        <p style="text-align:center;margin-top:16px;"><a href="/login" data-link>Zurueck zum Login</a></p>
-    </div></div>`;
-
+    el.innerHTML = `<div class="auth-page"><div class="auth-card"><div class="logo"><span>glu</span>lando</div><h1>Passwort vergessen?</h1><p style="margin-bottom:24px;">Kein Problem. Gib deine E-Mail-Adresse ein und wir senden dir einen Link zum Zuruecksetzen.</p><form id="forgot-form"><div class="form-group"><label class="form-label">E-Mail</label><input class="form-input" type="email" name="email" id="forgot-email" required placeholder="deine@email.de" autofocus></div><button class="btn btn-primary btn-block btn-lg" type="submit">Link senden</button></form><div id="forgot-success" class="hidden" style="text-align:center;padding:24px 0;"><div style="font-size:48px;margin-bottom:16px;">📧</div><h2 style="font-size:20px;margin-bottom:8px;">E-Mail gesendet!</h2><p class="text-muted">Falls ein Konto mit dieser E-Mail existiert, erhaeltst du in Kuerze einen Link zum Zuruecksetzen.</p><p class="text-sm text-muted" style="margin-top:12px;">Nicht erhalten? Pruefe deinen Spam-Ordner oder <a href="#" id="retry-forgot" style="color:var(--primary);">versuche es erneut</a>.</p></div><p style="text-align:center;margin-top:16px;"><a href="/login" data-link>Zurueck zum Login</a></p></div></div>`;
     const form = document.getElementById('forgot-form');
     const success = document.getElementById('forgot-success');
-
-    form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const btn = form.querySelector('button[type=submit]');
-        const email = document.getElementById('forgot-email').value.trim();
-        if (!email) return;
-
-        btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird gesendet...';
-
-        try {
-            const res = await fetch(API.base + '/auth/forgot-password', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email }),
-            });
-            const data = await res.json();
-            if (res.status === 429) {
-                Toast.error(data.message || 'Zu viele Anfragen. Bitte warte einen Moment.');
-                btn.disabled = false; btn.textContent = 'Link senden';
-                return;
-            }
-        } catch (e) { /* ignorieren, generische Antwort */ }
-
-        form.classList.add('hidden');
-        success.classList.remove('hidden');
-    });
-
-    document.getElementById('retry-forgot')?.addEventListener('click', (e) => {
-        e.preventDefault();
-        form.classList.remove('hidden');
-        success.classList.add('hidden');
-        form.querySelector('button[type=submit]').disabled = false;
-        form.querySelector('button[type=submit]').textContent = 'Link senden';
-    });
+    form.addEventListener('submit', async (e) => { e.preventDefault(); const btn = form.querySelector('button[type=submit]'); const email = document.getElementById('forgot-email').value.trim(); if (!email) return; btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird gesendet...'; try { const res = await fetch(API.base + '/auth/forgot-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }); const data = await res.json(); if (res.status === 429) { Toast.error(data.message || 'Zu viele Anfragen.'); btn.disabled = false; btn.textContent = 'Link senden'; return; } } catch (e) {} form.classList.add('hidden'); success.classList.remove('hidden'); });
+    document.getElementById('retry-forgot')?.addEventListener('click', (e) => { e.preventDefault(); form.classList.remove('hidden'); success.classList.add('hidden'); form.querySelector('button[type=submit]').disabled = false; form.querySelector('button[type=submit]').textContent = 'Link senden'; });
 }
 
 async function PageResetPassword(_, el) {
-    const params = new URLSearchParams(location.search);
-    const token = params.get('token');
-    const email = params.get('email');
-
-    if (!token || !email) {
-        el.innerHTML = `
-        <div class="auth-page"><div class="auth-card" style="text-align:center;">
-            <div style="font-size:48px;margin-bottom:16px;">⚠️</div>
-            <h1>Ungueltiger Link</h1>
-            <p class="text-muted">Dieser Link ist ungueltig oder abgelaufen.</p>
-            <a href="/forgot-password" data-link class="btn btn-primary mt-4">Neuen Link anfordern</a>
-        </div></div>`;
-        return;
-    }
-
-    el.innerHTML = `
-    <div class="auth-page"><div class="auth-card">
-        <div class="logo"><span>glu</span>lando</div>
-        <h1>Neues Passwort waehlen</h1>
-        <p style="margin-bottom:24px;">Gib dein neues Passwort fuer <strong>${H.esc(email)}</strong> ein.</p>
-        <form id="reset-form">
-            <div class="form-group"><label class="form-label">Neues Passwort</label>
-                <div style="position:relative;">
-                    <input class="form-input" type="password" id="reset-pw" name="password" required minlength="8" placeholder="Mind. 8 Zeichen" style="padding-right:44px;">
-                    <button type="button" id="toggle-reset-pw" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button>
-                </div>
-            </div>
-            <div class="form-group"><label class="form-label">Passwort bestaetigen</label>
-                <div style="position:relative;">
-                    <input class="form-input" type="password" id="reset-pw2" name="password_confirmation" required minlength="8" placeholder="Nochmal eingeben" style="padding-right:44px;">
-                    <button type="button" id="toggle-reset-pw2" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button>
-                </div>
-            </div>
-            <button class="btn btn-primary btn-block btn-lg" type="submit">Passwort speichern</button>
-        </form>
-        <div id="reset-success" class="hidden" style="text-align:center;padding:24px 0;">
-            <div style="font-size:48px;margin-bottom:16px;">✅</div>
-            <h2 style="font-size:20px;margin-bottom:8px;">Passwort geaendert!</h2>
-            <p class="text-muted">Dein Passwort wurde erfolgreich zurueckgesetzt.</p>
-            <a href="/login" data-link class="btn btn-primary btn-block mt-4">Jetzt anmelden</a>
-        </div>
-    </div></div>`;
-
-    setupPasswordToggle('reset-pw', 'toggle-reset-pw');
-    setupPasswordToggle('reset-pw2', 'toggle-reset-pw2');
-
-    document.getElementById('reset-form').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const pw = document.getElementById('reset-pw').value;
-        const pw2 = document.getElementById('reset-pw2').value;
-        const btn = e.target.querySelector('button[type=submit]');
-
-        if (pw !== pw2) { Toast.error('Passwoerter stimmen nicht ueberein'); return; }
-        if (pw.length < 8) { Toast.error('Passwort muss mindestens 8 Zeichen lang sein'); return; }
-
-        btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird gespeichert...';
-
-        try {
-            const res = await fetch(API.base + '/auth/reset-password', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ token, email, password: pw, password_confirmation: pw2 }),
-            });
-            const data = await res.json();
-
-            if (!res.ok) {
-                Toast.error(data.message || 'Fehler beim Zuruecksetzen');
-                btn.disabled = false; btn.textContent = 'Passwort speichern';
-                return;
-            }
-
-            document.getElementById('reset-form').classList.add('hidden');
-            document.getElementById('reset-success').classList.remove('hidden');
-        } catch (err) {
-            Toast.error('Netzwerkfehler');
-            btn.disabled = false; btn.textContent = 'Passwort speichern';
-        }
-    });
+    const params = new URLSearchParams(location.search); const token = params.get('token'); const email = params.get('email');
+    if (!token || !email) { el.innerHTML = `<div class="auth-page"><div class="auth-card" style="text-align:center;"><div style="font-size:48px;margin-bottom:16px;">⚠️</div><h1>Ungueltiger Link</h1><p class="text-muted">Dieser Link ist ungueltig oder abgelaufen.</p><a href="/forgot-password" data-link class="btn btn-primary mt-4">Neuen Link anfordern</a></div></div>`; return; }
+    el.innerHTML = `<div class="auth-page"><div class="auth-card"><div class="logo"><span>glu</span>lando</div><h1>Neues Passwort waehlen</h1><p style="margin-bottom:24px;">Gib dein neues Passwort fuer <strong>${H.esc(email)}</strong> ein.</p><form id="reset-form"><div class="form-group"><label class="form-label">Neues Passwort</label><div style="position:relative;"><input class="form-input" type="password" id="reset-pw" name="password" required minlength="8" placeholder="Mind. 8 Zeichen" style="padding-right:44px;"><button type="button" id="toggle-reset-pw" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button></div></div><div class="form-group"><label class="form-label">Passwort bestaetigen</label><div style="position:relative;"><input class="form-input" type="password" id="reset-pw2" name="password_confirmation" required minlength="8" placeholder="Nochmal eingeben" style="padding-right:44px;"><button type="button" id="toggle-reset-pw2" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button></div></div><button class="btn btn-primary btn-block btn-lg" type="submit">Passwort speichern</button></form><div id="reset-success" class="hidden" style="text-align:center;padding:24px 0;"><div style="font-size:48px;margin-bottom:16px;">✅</div><h2 style="font-size:20px;margin-bottom:8px;">Passwort geaendert!</h2><p class="text-muted">Dein Passwort wurde erfolgreich zurueckgesetzt.</p><a href="/login" data-link class="btn btn-primary btn-block mt-4">Jetzt anmelden</a></div></div></div>`;
+    setupPasswordToggle('reset-pw', 'toggle-reset-pw'); setupPasswordToggle('reset-pw2', 'toggle-reset-pw2');
+    document.getElementById('reset-form').addEventListener('submit', async (e) => { e.preventDefault(); const pw = document.getElementById('reset-pw').value; const pw2 = document.getElementById('reset-pw2').value; const btn = e.target.querySelector('button[type=submit]'); if (pw !== pw2) { Toast.error('Passwoerter stimmen nicht ueberein'); return; } if (pw.length < 8) { Toast.error('Passwort muss mindestens 8 Zeichen lang sein'); return; } btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird gespeichert...'; try { const res = await fetch(API.base + '/auth/reset-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, email, password: pw, password_confirmation: pw2 }) }); const data = await res.json(); if (!res.ok) { Toast.error(data.message || 'Fehler'); btn.disabled = false; btn.textContent = 'Passwort speichern'; return; } document.getElementById('reset-form').classList.add('hidden'); document.getElementById('reset-success').classList.remove('hidden'); } catch (err) { Toast.error('Netzwerkfehler'); btn.disabled = false; btn.textContent = 'Passwort speichern'; } });
 }
 
 // ═══════════════════════════════════════════════════
