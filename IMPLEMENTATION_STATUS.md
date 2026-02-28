@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 28.02.2026, 03:00 Uhr
+> Letzte Aktualisierung: 28.02.2026, 03:30 Uhr
 
 ---
 
@@ -10,7 +10,7 @@
 |------------|--------|
 | PHP Platform (`glulando.de`) | ✅ Deployed |
 | MCP Bridge (`bridge.glulando.de`) | ✅ Läuft (pm2) |
-| MySQL (46 Tabellen) | ✅ Aktiv |
+| MySQL (51 Tabellen) | ✅ Aktiv |
 
 ```bash
 cd /home/glulando/htdocs/glulando.de && git pull origin main
@@ -65,75 +65,80 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 ### Block 15: Support-System (Phase 7C) ✅ CODE FERTIG
 2 Dateien, 19 Endpunkte. KI-Tickets, Eskalation, Voice, Canned Responses, Stats.
 
+### Block 16: DSGVO & Launch (Phase 8) ✅ CODE FERTIG
+1 Datei, 20 Endpunkte. Legal Pages, Cookie-Consent, Daten-Export/-Löschung, Launch-Checklist.
+
 ---
 
-### Block 16: DSGVO & Launch-Vorbereitung (Phase 8) ✅ CODE FERTIG (28.02.2026)
+### Block 17: Add-Ons — ContentFlow + SmartCRM + SmartBooking (Phase 9) ✅ CODE FERTIG (28.02.2026)
 
 | Datei | Beschreibung |
 |-------|-------------|
-| `src/controllers/ComplianceController.php` | DSGVO-Compliance, Legal Pages, Cookie-Consent, Launch-Checklist |
+| `src/controllers/AddOnController.php` | ContentFlow, SmartCRM, SmartBooking — 3 Add-Ons in einem Controller |
 
 **Neue DB-Tabellen (5):**
-- `legal_pages` — Impressum, Datenschutz, AGB, AVV, Widerrufsbelehrung (pro WebApp + Plattform-Fallback, versioniert)
-- `cookie_consents` — Cookie-Einwilligung (essential/analytics/marketing) mit IP + User-Agent
-- `data_deletion_requests` — DSGVO Art.17 Löschanfragen mit Status-Workflow
-- `email_opt_ins` — Double-Opt-In Tracking mit Token-Bestätigung
-- `consent_log` — Lückenlose Einwilligungshistorie (TOS, Datenschutz, AVV, Marketing, Cookies)
+- `content_calendar` — Content-Einträge mit Plattform, Status, Scheduling, KI-Generierung
+- `crm_leads` — Lead-Management mit Stage-Pipeline, KI-Score, Wert-Tracking
+- `crm_activities` — Lead-Aktivitäten (Notizen, Emails, Calls, Meetings, KI-Analyse)
+- `booking_slots` — Buchungstypen mit Verfügbarkeit, Dauer, Preis, Timezone
+- `bookings` — Einzelne Buchungen mit Status-Workflow, Erinnerungen, Google Calendar Sync
 
-**Endpunkte (20):**
+**Endpunkte (30):**
 
-*Öffentlich (4):*
-
-| Methode | Route | Beschreibung |
-|---------|-------|-------------|
-| GET | `/api/v1/legal/{type}` | Legal-Page anzeigen (Impressum/Datenschutz/AGB/AVV) |
-| POST | `/api/v1/cookie-consent` | Cookie-Einwilligung speichern |
-| GET | `/api/v1/email/confirm/{token}` | Double-Opt-In bestätigen |
-| GET | `/api/v1/launch/health` | System-Health-Check |
-
-*Member — DSGVO (5):*
+*ContentFlow — Member (9):*
 
 | Methode | Route | Beschreibung |
 |---------|-------|-------------|
-| GET | `/api/v1/privacy/my-data` | Eigene Daten exportieren (Art. 20 DSGVO) |
-| POST | `/api/v1/privacy/delete-request` | Datenlöschung beantragen (Art. 17 DSGVO) |
-| GET | `/api/v1/privacy/delete-status` | Status der Löschanfrage |
-| GET | `/api/v1/privacy/consents` | Eigene Einwilligungen einsehen |
-| POST | `/api/v1/privacy/consents` | Einwilligung erteilen/widerrufen |
+| GET | `/api/v1/content-calendar` | Content-Einträge (Filter: Status, Plattform, Monat) |
+| POST | `/api/v1/content-calendar` | Neuen Content erstellen |
+| PATCH | `/api/v1/content-calendar/{id}` | Content aktualisieren |
+| DELETE | `/api/v1/content-calendar/{id}` | Content löschen |
+| GET | `/api/v1/content-calendar/stats` | Statistiken (nach Status/Plattform/Monat) |
+| POST | `/api/v1/content-calendar/ai-ideas` | KI: 10-30 Content-Ideen generieren |
+| POST | `/api/v1/content-calendar/ai-caption` | KI: Caption + Hashtags schreiben |
+| PATCH | `/api/v1/content-calendar/{id}/schedule` | Content planen (Datum setzen) |
+| PATCH | `/api/v1/content-calendar/{id}/publish` | Als veröffentlicht markieren |
 
-*Admin (5):*
-
-| Methode | Route | Beschreibung |
-|---------|-------|-------------|
-| GET | `/api/v1/admin/legal` | Alle Legal Pages |
-| POST | `/api/v1/admin/legal` | Legal Page erstellen/aktualisieren |
-| PATCH | `/api/v1/admin/legal/{id}/publish` | Legal Page veröffentlichen |
-| GET | `/api/v1/admin/compliance/consents` | Einwilligungsübersicht Members |
-| GET | `/api/v1/admin/compliance/opt-ins` | Double-Opt-In Status |
-
-*SuperAdmin (6):*
+*SmartCRM — Member (11):*
 
 | Methode | Route | Beschreibung |
 |---------|-------|-------------|
-| GET | `/api/v1/superadmin/compliance/deletions` | Alle Löschanfragen |
-| PATCH | `/api/v1/superadmin/compliance/deletions/{id}` | Löschanfrage bearbeiten + Daten löschen |
-| POST | `/api/v1/superadmin/compliance/data-export/{uid}` | Daten-Export für beliebigen User |
-| GET | `/api/v1/superadmin/compliance/consent-stats` | Plattform-weite Consent-Statistiken |
-| GET | `/api/v1/superadmin/launch/checklist` | Launch-Checklist (10 Prüfpunkte) |
-| GET | `/api/v1/superadmin/launch/readiness` | Launch-Readiness-Score (0-100%) |
+| GET | `/api/v1/crm/leads` | Leads auflisten (Filter: Stage, Suche, Sortierung) |
+| POST | `/api/v1/crm/leads` | Neuen Lead erstellen |
+| PATCH | `/api/v1/crm/leads/{id}` | Lead aktualisieren (inkl. Stage-Wechsel) |
+| DELETE | `/api/v1/crm/leads/{id}` | Lead + Aktivitäten löschen |
+| GET | `/api/v1/crm/leads/{id}/activities` | Aktivitäten eines Leads |
+| POST | `/api/v1/crm/leads/{id}/activities` | Aktivität hinzufügen (Note/Email/Call/Meeting) |
+| POST | `/api/v1/crm/leads/{id}/ai-score` | KI Lead-Scoring (0-100 + Reasoning) |
+| POST | `/api/v1/crm/leads/{id}/ai-email` | KI Follow-up Email generieren |
+| GET | `/api/v1/crm/pipeline` | Pipeline-Übersicht (Kanban-Daten) |
+| GET | `/api/v1/crm/stats` | CRM-Statistiken (Won/Lost, Quellen, Monatlich) |
+| POST | `/api/v1/crm/import` | CSV-Import (Duplikat-Erkennung per Email) |
 
-**DSGVO-Features:**
-- **Daten-Export (Art. 20):** Vollständiger JSON-Export aller personenbezogenen Daten (Profil, Posts, Chats, Memory, Credits, Tickets, Consents)
-- **Recht auf Löschung (Art. 17):** Anfrage-Workflow (pending → processing → completed), tatsächliche Löschung + Anonymisierung aller Daten, Audit-Trail
-- **Cookie-Consent:** 3-Stufen (Essential/Analytics/Marketing), Session-Tracking, IP + User-Agent Protokollierung
-- **Double-Opt-In:** Token-basierte Email-Bestätigung, Tracking in DB
-- **Consent-Log:** Lückenlose Historie aller Einwilligungen mit Timestamp + IP (DSGVO-Nachweis)
-- **Legal Pages:** Versioniert, WebApp-spezifisch mit Plattform-Fallback, Publish-Workflow
+*SmartBooking — Öffentlich (3):*
 
-**Launch-Features:**
-- **Health-Check:** DB-Status, Tabellen-Count, Platform-Settings, Maintenance-Mode
-- **Launch-Checklist:** 10 automatische Prüfpunkte (Legal Pages, Stripe, Digistore, Email, Debug, Demo-WebApp...)
-- **Readiness-Score:** 0-100% Score mit Blocker-Liste
+| Methode | Route | Beschreibung |
+|---------|-------|-------------|
+| GET | `/api/v1/booking/{slug}/available` | Verfügbare Zeiten (14 Tage voraus) |
+| POST | `/api/v1/booking/{slug}/book` | Termin buchen |
+| POST | `/api/v1/booking/{id}/cancel` | Termin stornieren (per Email-Verifikation) |
+
+*SmartBooking — Admin (7):*
+
+| Methode | Route | Beschreibung |
+|---------|-------|-------------|
+| GET | `/api/v1/admin/booking/slots` | Alle Slot-Typen |
+| POST | `/api/v1/admin/booking/slots` | Slot-Typ erstellen |
+| PATCH | `/api/v1/admin/booking/slots/{id}` | Slot-Typ aktualisieren |
+| DELETE | `/api/v1/admin/booking/slots/{id}` | Slot-Typ löschen |
+| GET | `/api/v1/admin/booking/appointments` | Alle Termine (Filter: Status, Datum) |
+| PATCH | `/api/v1/admin/booking/appointments/{id}` | Status ändern (confirmed/cancelled/completed/no_show) |
+| GET | `/api/v1/admin/booking/stats` | Buchungs-Statistiken |
+
+**Features:**
+- **ContentFlow:** Drag-Drop Kalender-Daten, Multi-Plattform (Instagram, YouTube, LinkedIn, TikTok, Facebook, Twitter, Blog), KI-Ideen + KI-Captions, Status-Workflow (Idee → Entwurf → Geplant → Veröffentlicht → Archiv)
+- **SmartCRM:** 7-Stufen Pipeline (New → Contacted → Qualified → Proposal → Negotiation → Won/Lost), KI Lead-Scoring mit Reasoning, KI Follow-up Emails, Aktivitäten-Timeline, CSV-Import mit Duplikat-Check
+- **SmartBooking:** Öffentliche Buchungsseite per Slug, automatische Slot-Berechnung (Verfügbarkeit + Buffer + Max/Tag), Timezone-Support, Google Calendar Sync (vorbereitet), Email-Reminder, Stornierung per Email-Verifikation
 
 ---
 
@@ -157,7 +162,8 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 | 14: KundenAdmin Dashboard | 18 | ✅ Code fertig |
 | 15: Support-System (7C) | 19 | ✅ Code fertig |
 | 16: DSGVO & Launch (8) | 20 | ✅ Code fertig |
-| **GESAMT** | **177** | |
+| 17: Add-Ons (9) | 30 | ✅ Code fertig |
+| **GESAMT** | **207** | |
 
 ---
 
@@ -165,6 +171,7 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 
 ```
 src/controllers/
+├── AddOnController.php            ← Block 17
 ├── AdminController.php            ← Block 1 (Legacy)
 ├── AffiliateController.php        ← Block 12
 ├── AuthController.php             ← Block 1
@@ -199,14 +206,14 @@ src/services/
 
 ---
 
-## 🗄️ Datenbank (46 Tabellen)
+## 🗄️ Datenbank (51 Tabellen)
 
-Neue Tabellen Block 16:
-- `legal_pages` — Rechtliche Seiten (versioniert, pro WebApp)
-- `cookie_consents` — Cookie-Einwilligung
-- `data_deletion_requests` — DSGVO-Löschanfragen
-- `email_opt_ins` — Double-Opt-In
-- `consent_log` — Einwilligungshistorie
+Block 17 neue Tabellen:
+- `content_calendar` — ContentFlow Einträge
+- `crm_leads` — SmartCRM Leads
+- `crm_activities` — SmartCRM Aktivitäten
+- `booking_slots` — SmartBooking Slot-Typen
+- `bookings` — SmartBooking Buchungen
 
 ---
 
@@ -215,9 +222,9 @@ Neue Tabellen Block 16:
 1. **API Keys in .env:** GEMINI_API_KEY, MAILJET_API_KEY/SECRET
 2. **Stripe Keys:** STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET → in Stripe Dashboard registrieren
 3. **Digistore24:** DIGISTORE_IPN_PASSWORD + 3 Produkte anlegen (Starter/Pro/Enterprise)
-4. **`git pull` auf Server** — Block 2-16 deployen
-5. **Cronjobs** für Nurture + Credit-Warning + Subscription-Prüfung
-6. **Frontend (SPA)** — 177 API-Endpunkte stehen, JavaScript-App fehlt
+4. **`git pull` auf Server** — Block 2-17 deployen
+5. **Cronjobs** für Nurture + Credit-Warning + Subscription-Prüfung + Booking-Reminder
+6. **Frontend (SPA)** — 207 API-Endpunkte stehen, JavaScript-App fehlt
 7. **APP_DEBUG=false** vor Launch
 8. **acme.sh** auf Server installieren (für Custom Domains)
 9. **Legal Pages** befüllen (Impressum, Datenschutz, AGB) — Texte eintragen
@@ -242,6 +249,6 @@ Neue Tabellen Block 16:
 | ~~7B~~ | ~~KundenAdmin~~ | ✅ Block 14 |
 | ~~7C~~ | ~~Support-System~~ | ✅ Block 15 |
 | ~~8~~ | ~~DSGVO + Launch-Vorbereitung~~ | ✅ Block 16 |
+| ~~9~~ | ~~Add-Ons (ContentFlow, CRM, Booking)~~ | ✅ Block 17 |
 | **🚀** | **LAUNCH — Ziel 200 Käufer** | **🎯 BEREIT** |
-| 9 | Add-Ons (ContentFlow, CRM, Booking) | ⏳ Nach Launch |
-| 10 | Advanced (Remotion, AutoPilot, Buddy) | ⏳ Q3 2026 |
+| 10 | Advanced (Remotion, AutoPilot, Buddy, Success Patterns) | ⏳ Q3 2026 |
