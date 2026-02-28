@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 28.02.2026, 00:45 Uhr
+> Letzte Aktualisierung: 28.02.2026, 02:15 Uhr
 
 ---
 
@@ -10,7 +10,7 @@
 |------------|--------|
 | PHP Platform (`glulando.de`) | ✅ Deployed |
 | MCP Bridge (`bridge.glulando.de`) | ✅ Läuft (pm2) |
-| MySQL (39 Tabellen) | ✅ Aktiv |
+| MySQL (41 Tabellen) | ✅ Aktiv |
 
 ```bash
 cd /home/glulando/htdocs/glulando.de && git pull origin main
@@ -59,50 +59,66 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 ### Block 13: SuperAdmin Dashboard ✅ CODE FERTIG
 1 Datei, 17 Endpunkte. KPIs, Kunden, WebApps, Verträge, Credits, Settings, Audit, Suche.
 
+### Block 14: KundenAdmin Dashboard ✅ CODE FERTIG
+1 Datei, 18 Endpunkte. Members, API-Keys, KI-Settings, Digistore, Email, Analytics.
+
 ---
 
-### Block 14: KundenAdmin Dashboard ✅ CODE FERTIG (28.02.2026)
+### Block 15: Support-System (Phase 7C) ✅ CODE FERTIG (28.02.2026)
 
 | Datei | Beschreibung |
 |-------|-------------|
-| `src/controllers/CustomerAdminController.php` | Kunden-Admin Dashboard pro WebApp |
+| `src/controllers/SupportController.php` | Support-Tickets — Member + Admin Endpunkte |
+| `src/services/SupportService.php` | KI-Agent-Antworten, Eskalationslogik, Voice/TTS |
 
-**Neue DB-Tabellen (3):**
-- `webapp_ai_settings` — KI-Agent Konfiguration pro WebApp
-- `digistore_product_mappings` — Produkt-ID → Access-Level Mapping
-- `email_templates` — Custom Email-Templates pro WebApp
+**Neue DB-Tabellen (2):**
+- `support_escalation_rules` — Eskalationsregeln pro WebApp (Keyword, Max-AI-Replies, Premium, Zufriedenheit)
+- `support_canned_responses` — Antwort-Vorlagen für Admin
 
-**Endpunkte (18):**
+**Erweiterte DB-Tabellen (2):**
+- `support_tickets` — +10 Spalten: category, escalation_reason, escalated_at, resolved_at, closed_at, satisfaction_rating, satisfaction_comment, ai_confidence, message_count, last_message_at, is_read_by_admin, is_read_by_user + 3 Indices
+- `support_messages` — +1 Spalte: is_internal + 2 Indices
+
+**Endpunkte (19):**
+
+*Member (6):*
 
 | Methode | Route | Beschreibung |
 |---------|-------|-------------|
-| GET | `/api/v1/admin/dashboard` | Admin-Dashboard (Members, Content, Credits, Engagement) |
-| GET | `/api/v1/admin/analytics` | Detaillierte Analytics (30-Tage Charts) |
-| GET | `/api/v1/admin/members` | Mitglieder-Liste (Search, Filter, Pagination) |
-| POST | `/api/v1/admin/members` | Mitglied manuell hinzufügen |
-| PATCH | `/api/v1/admin/members/{id}` | Mitglied bearbeiten (Level, Status) |
-| DELETE | `/api/v1/admin/members/{id}` | Mitglied löschen |
-| GET | `/api/v1/admin/members/export` | Member-Export (CSV-ready) |
-| GET | `/api/v1/admin/settings/general` | Allgemeine Einstellungen (Name, Logo, Farben) |
-| PATCH | `/api/v1/admin/settings/general` | Allgemeine Einstellungen aktualisieren |
-| GET | `/api/v1/admin/settings/api-keys` | API-Keys anzeigen (maskiert) |
-| PATCH | `/api/v1/admin/settings/api-keys` | API-Keys aktualisieren |
-| POST | `/api/v1/admin/settings/api-keys/test` | API-Key testen (Gemini, OpenAI, ElevenLabs, Bunny, Mailjet) |
-| GET | `/api/v1/admin/settings/ai` | KI-Agent Einstellungen |
-| PATCH | `/api/v1/admin/settings/ai` | KI-Agent Einstellungen aktualisieren |
-| GET | `/api/v1/admin/settings/digistore` | Digistore24 Konfig + IPN-Log |
-| POST | `/api/v1/admin/settings/digistore/products` | Produkt-Mapping erstellen |
-| GET | `/api/v1/admin/settings/email` | Email-Provider + Templates |
-| PATCH | `/api/v1/admin/settings/email/templates/{type}` | Email-Template bearbeiten |
+| POST | `/api/v1/support/tickets` | Neues Ticket + KI-Antwort |
+| GET | `/api/v1/support/tickets` | Eigene Tickets auflisten |
+| GET | `/api/v1/support/tickets/{id}` | Ticket-Detail mit Nachrichten |
+| POST | `/api/v1/support/tickets/{id}/messages` | Nachricht senden + KI-Antwort |
+| POST | `/api/v1/support/tickets/{id}/rate` | Zufriedenheitsbewertung (1-5) |
+| POST | `/api/v1/support/tickets/{id}/close` | Ticket schließen |
+
+*Admin (13):*
+
+| Methode | Route | Beschreibung |
+|---------|-------|-------------|
+| GET | `/api/v1/admin/support/tickets` | Alle Tickets (Filter, Suche, Pagination) |
+| GET | `/api/v1/admin/support/tickets/{id}` | Ticket-Detail inkl. interne Notizen |
+| PATCH | `/api/v1/admin/support/tickets/{id}` | Status/Priority/Assignment ändern |
+| POST | `/api/v1/admin/support/tickets/{id}/messages` | Admin-Nachricht (Text/Voice/Intern) |
+| POST | `/api/v1/admin/support/tickets/{id}/escalate` | Manuell eskalieren |
+| POST | `/api/v1/admin/support/tickets/{id}/voice-url` | Bunny.net Voice-Upload-URL |
+| POST | `/api/v1/admin/support/tickets/{id}/tts` | Text-zu-Sprache Fallback (OpenAI TTS) |
+| GET | `/api/v1/admin/support/stats` | Support-Statistiken (Übersicht, Täglich, Kategorien, Eskalationsrate) |
+| GET | `/api/v1/admin/support/escalation-rules` | Eskalationsregeln anzeigen |
+| PATCH | `/api/v1/admin/support/escalation-rules` | Eskalationsregeln aktualisieren |
+| GET | `/api/v1/admin/support/canned-responses` | Antwort-Vorlagen auflisten |
+| POST | `/api/v1/admin/support/canned-responses` | Vorlage erstellen |
+| DELETE | `/api/v1/admin/support/canned-responses/{id}` | Vorlage löschen |
 
 **Features:**
-- **Dashboard:** Members (gesamt/neu/aktiv/premium), Content (Kurse/Webinare/VSLs), Community-Engagement 24h, Credit-Balance + 30-Tage-Verbrauch
-- **Mitglieder:** Vollständige CRUD, Suche/Filter nach Level, Export, manuelle Hinzufügung mit Temp-Passwort
-- **API-Keys:** Alle 28 Provider-Keys, maskierte Anzeige (●●●●●●●●xxxx), Live-Test für Gemini/OpenAI/ElevenLabs/Bunny/Mailjet
-- **KI-Einstellungen:** Agent Name/Persona/Base-Prompt, Provider-Auswahl pro Funktion (Coaching/Content/Image/Voice/Support), Modell-Auswahl
-- **Digistore24:** Vendor-ID/API-Key, Produkt→Access-Level Mapping, Webhook-URL-Anzeige, IPN-Event-Log
-- **Email:** Provider-Status, Custom Templates (welcome/course_complete/webinar_reminder/inactivity/credit_warning)
-- **Analytics:** Member-Growth 30d, Post/Chat Activity Charts, Credit-Verbrauch nach Feature, Kurs-Fortschritt
+- **KI-Agent:** Automatische Antworten via Gemini/OpenAI/Claude (Provider wählbar), kontextbezogen mit Gesprächsverlauf
+- **Eskalation (automatisch):** Keyword-Erkennung (refund, kündigen, Bug...), max KI-Antworten ohne Lösung, niedrige Confidence, Premium-User Priorität
+- **Eskalation (manuell):** Admin kann jederzeit eskalieren mit Begründung
+- **Voice-Support:** Admin kann Sprachnachrichten aufnehmen (Mikrofon → Bunny.net), Audioplayer im Chat, TTS-Fallback (OpenAI) wenn kein Mikrofon
+- **Ticket-Management:** Status-Flow (open → in_progress → waiting → resolved → closed), Priority (low/normal/high/urgent), Unread-Tracking, Sortierung nach Dringlichkeit
+- **Canned Responses:** Wiederverwendbare Antwort-Vorlagen mit Nutzungszähler
+- **Statistics:** Offene/Eskalierte Tickets, Avg Resolution Time, Satisfaction Rating, Tägliche Trends, Top-Kategorien
+- **Interne Notizen:** Admin kann is_internal Nachrichten senden die Member nicht sehen
 
 ---
 
@@ -124,7 +140,8 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 | 12: Affiliate-Programm | 10 | ✅ Code fertig |
 | 13: SuperAdmin Dashboard | 17 | ✅ Code fertig |
 | 14: KundenAdmin Dashboard | 18 | ✅ Code fertig |
-| **GESAMT** | **138** | |
+| 15: Support-System (7C) | 19 | ✅ Code fertig |
+| **GESAMT** | **157** | |
 
 ---
 
@@ -148,6 +165,7 @@ src/controllers/
 ├── OnboardingController.php       ← Block 2
 ├── PostController.php             ← Block 4
 ├── SuperAdminController.php       ← Block 13
+├── SupportController.php          ← Block 15
 ├── UserController.php             ← Block 1
 ├── VslController.php              ← Block 9
 ├── WebAppController.php           ← Block 1
@@ -158,17 +176,21 @@ src/services/
 ├── CoachMemoryService.php
 ├── CreditService.php
 ├── MailService.php
-└── StripeService.php
+├── StripeService.php
+└── SupportService.php             ← Block 15
 ```
 
 ---
 
-## 🗄️ Datenbank (39 Tabellen)
+## 🗄️ Datenbank (41 Tabellen)
 
-Neue Tabellen Block 14:
-- `webapp_ai_settings` — KI-Konfiguration pro WebApp
-- `digistore_product_mappings` — Produkt→Level Mapping
-- `email_templates` — Custom Email-Templates
+Neue Tabellen Block 15:
+- `support_escalation_rules` — Eskalationsregeln pro WebApp
+- `support_canned_responses` — Antwort-Vorlagen
+
+Erweitert Block 15:
+- `support_tickets` — +12 Spalten (category, escalation, satisfaction, tracking)
+- `support_messages` — +1 Spalte (is_internal)
 
 ---
 
@@ -177,9 +199,9 @@ Neue Tabellen Block 14:
 1. **API Keys in .env:** GEMINI_API_KEY, MAILJET_API_KEY/SECRET
 2. **Stripe Keys:** STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET
 3. **Digistore24:** DIGISTORE_IPN_PASSWORD + Produkt-IDs in platform_settings
-4. **`git pull` auf Server** — Block 2-14 deployen
+4. **`git pull` auf Server** — Block 2-15 deployen
 5. **Cronjobs** für Nurture + Credit-Warning + Subscription-Prüfung
-6. **Frontend (SPA)** — 138 API-Endpunkte stehen, JavaScript-App fehlt
+6. **Frontend (SPA)** — 157 API-Endpunkte stehen, JavaScript-App fehlt
 7. **APP_DEBUG=false** vor Launch
 8. **acme.sh** auf Server installieren (für Custom Domains)
 
@@ -194,6 +216,6 @@ Neue Tabellen Block 14:
 | ~~Affiliate-Programm~~ | ~~Phase 6b~~ | ✅ Block 12 |
 | ~~SuperAdmin Dashboard~~ | ~~Phase 7A~~ | ✅ Block 13 |
 | ~~KundenAdmin Dashboard~~ | ~~Phase 7B~~ | ✅ Block 14 |
-| Support-System (KI-Tickets) | Phase 7C | ⏳ |
-| Launch-Vorbereitung + DSGVO | Phase 8 | ⏳ |
+| ~~Support-System (KI-Tickets)~~ | ~~Phase 7C~~ | ✅ Block 15 |
+| Launch-Vorbereitung + DSGVO | Phase 8 | ⏳ Nächster Block |
 | **🚀 LAUNCH** | **Phase 9** | 🎯 |
