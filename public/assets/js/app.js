@@ -1,10 +1,10 @@
 /**
- * glulando SPA — Core Application v1.4
- * UPDATE 28.02.2026 #3:
- * - Sidebar komplett: SA +Affiliates/Domains/Compliance
- * - Admin +Domains/Legal/Booking
- * - Member +Affiliate/Booking/Onboarding
- * - Version bump 1.4
+ * glulando SPA — Core Application v1.5
+ * UPDATE 28.02.2026 #4:
+ * - Password-Toggle (Auge) auf Login + Register
+ * - "Angemeldet bleiben" Checkbox (60 Tage)
+ * - "Passwort vergessen?" Flow (forgot + reset)
+ * - Version bump 1.5
  */
 
 // ═══════════════════════════════════════════════════
@@ -129,7 +129,7 @@ const Router = {
 };
 
 // ═══════════════════════════════════════════════════
-// AUTH
+// AUTH — mit remember_me Support
 // ═══════════════════════════════════════════════════
 const Auth = {
     async init() {
@@ -143,11 +143,11 @@ const Auth = {
         return true;
     },
 
-    async login(email, password) {
+    async login(email, password, rememberMe = false) {
         const res = await fetch(API.base + '/auth/login', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
-            body: JSON.stringify({ email, password }),
+            body: JSON.stringify({ email, password, remember_me: rememberMe }),
         });
         const data = await res.json();
         if (!res.ok) { Toast.error(data.message || 'Login fehlgeschlagen'); return false; }
@@ -275,13 +275,29 @@ const Icons = {
     list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
     link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>',
     eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+    eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
     share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
     shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>',
 };
 const icon = (name, cls = '') => `<span class="icon ${cls}">${Icons[name] || ''}</span>`;
 
 // ═══════════════════════════════════════════════════
-// LAYOUT — Rolle-basierte Sidebar (KOMPLETT)
+// PASSWORD TOGGLE HELPER
+// ═══════════════════════════════════════════════════
+function setupPasswordToggle(inputId, toggleId) {
+    const toggle = document.getElementById(toggleId);
+    const input = document.getElementById(inputId);
+    if (!toggle || !input) return;
+    toggle.addEventListener('click', () => {
+        const isPassword = input.type === 'password';
+        input.type = isPassword ? 'text' : 'password';
+        toggle.innerHTML = isPassword ? icon('eyeOff') : icon('eye');
+        toggle.title = isPassword ? 'Passwort verbergen' : 'Passwort anzeigen';
+    });
+}
+
+// ═══════════════════════════════════════════════════
+// LAYOUT
 // ═══════════════════════════════════════════════════
 const Layout = {
     shell() {
@@ -314,12 +330,10 @@ const Layout = {
                     ${nav('/superadmin/settings','settings','System')}
                     ${nav('/superadmin/audit','list','Audit-Log')}
                     ${nav('/superadmin/launch','zap','Launch-Check')}
-
                     <div class="sidebar-section"><span>${icon('eye')} KUNDEN-ANSICHT</span></div>
                     ${nav('/dashboard','home','Member-Ansicht')}
                     ${nav('/admin','admin','Admin-Ansicht')}
                     ` : ''}
-
                     ${!isSuperAdmin && isAdmin ? `
                     <div class="sidebar-section"><span>${icon('admin')} ADMIN</span></div>
                     ${nav('/admin','chart','Dashboard')}
@@ -333,7 +347,6 @@ const Layout = {
                     ${nav('/admin/legal','shield','Legal/DSGVO')}
                     ${nav('/admin/booking','calendar','Booking')}
                     ${nav('/admin/settings','settings','Einstellungen')}
-
                     <div class="sidebar-section"><span>${icon('home')} COMMUNITY</span></div>
                     ${nav('/dashboard','home','Dashboard')}
                     ${nav('/chat','chat','KI-Coach')}
@@ -342,7 +355,6 @@ const Layout = {
                     ${nav('/credits','credit','Credits')}
                     ${nav('/support','support','Support')}
                     ` : ''}
-
                     ${!isAdmin ? `
                     ${nav('/dashboard','home','Dashboard')}
                     ${nav('/chat','chat','KI-Coach')}
@@ -404,7 +416,7 @@ const Layout = {
 };
 
 // ═══════════════════════════════════════════════════
-// PAGES
+// PAGES — AUTH (Login, Register, Forgot, Reset)
 // ═══════════════════════════════════════════════════
 
 async function PageLogin(_, el) {
@@ -415,21 +427,35 @@ async function PageLogin(_, el) {
         <p>Melde dich an, um fortzufahren</p>
         <form id="login-form">
             <div class="form-group"><label class="form-label">E-Mail</label>
-                <input class="form-input" type="email" name="email" required placeholder="deine@email.de" autofocus></div>
+                <input class="form-input" type="email" name="email" id="login-email" required placeholder="deine@email.de" autofocus></div>
             <div class="form-group"><label class="form-label">Passwort</label>
-                <input class="form-input" type="password" name="password" required placeholder="••••••••"></div>
+                <div style="position:relative;">
+                    <input class="form-input" type="password" name="password" id="login-password" required placeholder="Dein Passwort" style="padding-right:44px;">
+                    <button type="button" id="toggle-login-pw" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button>
+                </div>
+            </div>
+            <div class="flex justify-between items-center" style="margin:-4px 0 16px;">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;color:var(--text-secondary);">
+                    <input type="checkbox" name="remember_me" id="login-remember" style="width:16px;height:16px;accent-color:#1E40AF;">
+                    Angemeldet bleiben
+                </label>
+                <a href="/forgot-password" data-link style="font-size:14px;">Passwort vergessen?</a>
+            </div>
             <button class="btn btn-primary btn-block btn-lg" type="submit">Anmelden</button>
         </form>
         <div class="auth-divider">oder</div>
         <p style="text-align:center;"><a href="/register" data-link>Noch kein Konto? Registrieren</a></p>
     </div></div>`;
 
+    setupPasswordToggle('login-password', 'toggle-login-pw');
+
     document.getElementById('login-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
+        const rememberMe = document.getElementById('login-remember').checked;
         const btn = e.target.querySelector('button[type=submit]');
         btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird angemeldet...';
-        const ok = await Auth.login(fd.get('email'), fd.get('password'));
+        const ok = await Auth.login(fd.get('email'), fd.get('password'), rememberMe);
         if (ok) {
             Toast.success('Willkommen!');
             Router.navigate(Router.homeForRole());
@@ -450,13 +476,19 @@ async function PageRegister(_, el) {
                     <input class="form-input" name="last_name" required placeholder="Mustermann"></div>
             </div>
             <div class="form-group"><label class="form-label">E-Mail</label>
-                <input class="form-input" type="email" name="email" required></div>
+                <input class="form-input" type="email" name="email" required placeholder="deine@email.de"></div>
             <div class="form-group"><label class="form-label">Passwort</label>
-                <input class="form-input" type="password" name="password" required minlength="8"></div>
+                <div style="position:relative;">
+                    <input class="form-input" type="password" name="password" id="register-password" required minlength="8" placeholder="Mind. 8 Zeichen" style="padding-right:44px;">
+                    <button type="button" id="toggle-register-pw" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button>
+                </div>
+            </div>
             <button class="btn btn-primary btn-block btn-lg" type="submit">Registrieren</button>
         </form>
         <p style="text-align:center;margin-top:16px;"><a href="/login" data-link>Bereits ein Konto? Anmelden</a></p>
     </div></div>`;
+
+    setupPasswordToggle('register-password', 'toggle-register-pw');
 
     document.getElementById('register-form').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -469,16 +501,151 @@ async function PageRegister(_, el) {
     });
 }
 
-// ─── Member Dashboard
+async function PageForgotPassword(_, el) {
+    el.innerHTML = `
+    <div class="auth-page"><div class="auth-card">
+        <div class="logo"><span>glu</span>lando</div>
+        <h1>Passwort vergessen?</h1>
+        <p style="margin-bottom:24px;">Kein Problem. Gib deine E-Mail-Adresse ein und wir senden dir einen Link zum Zuruecksetzen.</p>
+        <form id="forgot-form">
+            <div class="form-group"><label class="form-label">E-Mail</label>
+                <input class="form-input" type="email" name="email" id="forgot-email" required placeholder="deine@email.de" autofocus></div>
+            <button class="btn btn-primary btn-block btn-lg" type="submit">Link senden</button>
+        </form>
+        <div id="forgot-success" class="hidden" style="text-align:center;padding:24px 0;">
+            <div style="font-size:48px;margin-bottom:16px;">📧</div>
+            <h2 style="font-size:20px;margin-bottom:8px;">E-Mail gesendet!</h2>
+            <p class="text-muted">Falls ein Konto mit dieser E-Mail existiert, erhaeltst du in Kuerze einen Link zum Zuruecksetzen.</p>
+            <p class="text-sm text-muted" style="margin-top:12px;">Nicht erhalten? Pruefe deinen Spam-Ordner oder <a href="#" id="retry-forgot" style="color:var(--primary);">versuche es erneut</a>.</p>
+        </div>
+        <p style="text-align:center;margin-top:16px;"><a href="/login" data-link>Zurueck zum Login</a></p>
+    </div></div>`;
+
+    const form = document.getElementById('forgot-form');
+    const success = document.getElementById('forgot-success');
+
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = form.querySelector('button[type=submit]');
+        const email = document.getElementById('forgot-email').value.trim();
+        if (!email) return;
+
+        btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird gesendet...';
+
+        try {
+            const res = await fetch(API.base + '/auth/forgot-password', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email }),
+            });
+            const data = await res.json();
+            if (res.status === 429) {
+                Toast.error(data.message || 'Zu viele Anfragen. Bitte warte einen Moment.');
+                btn.disabled = false; btn.textContent = 'Link senden';
+                return;
+            }
+        } catch (e) { /* ignorieren, generische Antwort */ }
+
+        form.classList.add('hidden');
+        success.classList.remove('hidden');
+    });
+
+    document.getElementById('retry-forgot')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        form.classList.remove('hidden');
+        success.classList.add('hidden');
+        form.querySelector('button[type=submit]').disabled = false;
+        form.querySelector('button[type=submit]').textContent = 'Link senden';
+    });
+}
+
+async function PageResetPassword(_, el) {
+    const params = new URLSearchParams(location.search);
+    const token = params.get('token');
+    const email = params.get('email');
+
+    if (!token || !email) {
+        el.innerHTML = `
+        <div class="auth-page"><div class="auth-card" style="text-align:center;">
+            <div style="font-size:48px;margin-bottom:16px;">⚠️</div>
+            <h1>Ungueltiger Link</h1>
+            <p class="text-muted">Dieser Link ist ungueltig oder abgelaufen.</p>
+            <a href="/forgot-password" data-link class="btn btn-primary mt-4">Neuen Link anfordern</a>
+        </div></div>`;
+        return;
+    }
+
+    el.innerHTML = `
+    <div class="auth-page"><div class="auth-card">
+        <div class="logo"><span>glu</span>lando</div>
+        <h1>Neues Passwort waehlen</h1>
+        <p style="margin-bottom:24px;">Gib dein neues Passwort fuer <strong>${H.esc(email)}</strong> ein.</p>
+        <form id="reset-form">
+            <div class="form-group"><label class="form-label">Neues Passwort</label>
+                <div style="position:relative;">
+                    <input class="form-input" type="password" id="reset-pw" name="password" required minlength="8" placeholder="Mind. 8 Zeichen" style="padding-right:44px;">
+                    <button type="button" id="toggle-reset-pw" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button>
+                </div>
+            </div>
+            <div class="form-group"><label class="form-label">Passwort bestaetigen</label>
+                <div style="position:relative;">
+                    <input class="form-input" type="password" id="reset-pw2" name="password_confirmation" required minlength="8" placeholder="Nochmal eingeben" style="padding-right:44px;">
+                    <button type="button" id="toggle-reset-pw2" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button>
+                </div>
+            </div>
+            <button class="btn btn-primary btn-block btn-lg" type="submit">Passwort speichern</button>
+        </form>
+        <div id="reset-success" class="hidden" style="text-align:center;padding:24px 0;">
+            <div style="font-size:48px;margin-bottom:16px;">✅</div>
+            <h2 style="font-size:20px;margin-bottom:8px;">Passwort geaendert!</h2>
+            <p class="text-muted">Dein Passwort wurde erfolgreich zurueckgesetzt.</p>
+            <a href="/login" data-link class="btn btn-primary btn-block mt-4">Jetzt anmelden</a>
+        </div>
+    </div></div>`;
+
+    setupPasswordToggle('reset-pw', 'toggle-reset-pw');
+    setupPasswordToggle('reset-pw2', 'toggle-reset-pw2');
+
+    document.getElementById('reset-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const pw = document.getElementById('reset-pw').value;
+        const pw2 = document.getElementById('reset-pw2').value;
+        const btn = e.target.querySelector('button[type=submit]');
+
+        if (pw !== pw2) { Toast.error('Passwoerter stimmen nicht ueberein'); return; }
+        if (pw.length < 8) { Toast.error('Passwort muss mindestens 8 Zeichen lang sein'); return; }
+
+        btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird gespeichert...';
+
+        try {
+            const res = await fetch(API.base + '/auth/reset-password', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token, email, password: pw, password_confirmation: pw2 }),
+            });
+            const data = await res.json();
+
+            if (!res.ok) {
+                Toast.error(data.message || 'Fehler beim Zuruecksetzen');
+                btn.disabled = false; btn.textContent = 'Passwort speichern';
+                return;
+            }
+
+            document.getElementById('reset-form').classList.add('hidden');
+            document.getElementById('reset-success').classList.remove('hidden');
+        } catch (err) {
+            Toast.error('Netzwerkfehler');
+            btn.disabled = false; btn.textContent = 'Passwort speichern';
+        }
+    });
+}
+
+// ═══════════════════════════════════════════════════
+// PAGES — MEMBER
+// ═══════════════════════════════════════════════════
+
 async function PageDashboard(_, el) {
     Layout.setTitle('Dashboard');
     el.innerHTML = '<div class="kpi-grid">' + Array(4).fill('<div class="card kpi-card skeleton" style="height:100px"></div>').join('') + '</div>';
-
-    const [stats, credits] = await Promise.all([
-        API.get('/webapp/stats'),
-        API.get('/credits/balance'),
-    ]);
-
+    const [stats, credits] = await Promise.all([API.get('/webapp/stats'), API.get('/credits/balance')]);
     el.innerHTML = `
     <h1 class="page-title">Willkommen, ${H.esc(H.userName(State.user))}! 👋</h1>
     <div class="kpi-grid">
@@ -501,353 +668,43 @@ async function PageDashboard(_, el) {
 
 async function PageChat(_, el) {
     Layout.setTitle('KI-Coach');
-    el.innerHTML = `
-    <div class="chat-container">
-        <div class="chat-messages" id="chat-messages">
-            <div class="chat-bubble ai"><div class="agent-name">🤖 KI-Coach</div>Hallo! Ich bin dein persoenlicher Business-Coach. Wie kann ich dir helfen?</div>
-        </div>
-        <div class="chat-typing hidden" id="chat-typing">KI-Coach schreibt...</div>
-        <div class="chat-input-bar">
-            <input class="form-input" id="chat-input" placeholder="Nachricht eingeben..." autocomplete="off">
-            <button class="btn btn-primary" id="chat-send">${icon('send')}</button>
-        </div>
-    </div>`;
-
+    el.innerHTML = `<div class="chat-container"><div class="chat-messages" id="chat-messages"><div class="chat-bubble ai"><div class="agent-name">🤖 KI-Coach</div>Hallo! Ich bin dein persoenlicher Business-Coach. Wie kann ich dir helfen?</div></div><div class="chat-typing hidden" id="chat-typing">KI-Coach schreibt...</div><div class="chat-input-bar"><input class="form-input" id="chat-input" placeholder="Nachricht eingeben..." autocomplete="off"><button class="btn btn-primary" id="chat-send">${icon('send')}</button></div></div>`;
     const history = await API.get('/chat/history');
-    if (history?.messages?.length) {
-        const msgs = document.getElementById('chat-messages');
-        msgs.innerHTML = '';
-        history.messages.forEach(m => {
-            msgs.innerHTML += `<div class="chat-bubble ${m.role === 'user' ? 'user' : 'ai'}">
-                ${m.role !== 'user' ? '<div class="agent-name">🤖 ' + H.esc(m.agent_type || 'KI-Coach') + '</div>' : ''}
-                ${H.esc(m.content)}</div>`;
-        });
-        msgs.scrollTop = msgs.scrollHeight;
-    }
-
-    const sendMsg = async () => {
-        const input = document.getElementById('chat-input');
-        const msg = input.value.trim(); if (!msg) return;
-        input.value = '';
-        const msgs = document.getElementById('chat-messages');
-        msgs.innerHTML += `<div class="chat-bubble user">${H.esc(msg)}</div>`;
-        msgs.scrollTop = msgs.scrollHeight;
-        document.getElementById('chat-typing').classList.remove('hidden');
-        const res = await API.post('/chat/message', { message: msg, agent_type: 'coach' });
-        document.getElementById('chat-typing').classList.add('hidden');
-        if (res?.response) {
-            msgs.innerHTML += `<div class="chat-bubble ai"><div class="agent-name">🤖 KI-Coach</div>${H.esc(res.response)}</div>`;
-            msgs.scrollTop = msgs.scrollHeight;
-        }
-    };
+    if (history?.messages?.length) { const msgs = document.getElementById('chat-messages'); msgs.innerHTML = ''; history.messages.forEach(m => { msgs.innerHTML += `<div class="chat-bubble ${m.role === 'user' ? 'user' : 'ai'}">${m.role !== 'user' ? '<div class="agent-name">🤖 ' + H.esc(m.agent_type || 'KI-Coach') + '</div>' : ''}${H.esc(m.content)}</div>`; }); msgs.scrollTop = msgs.scrollHeight; }
+    const sendMsg = async () => { const input = document.getElementById('chat-input'); const msg = input.value.trim(); if (!msg) return; input.value = ''; const msgs = document.getElementById('chat-messages'); msgs.innerHTML += `<div class="chat-bubble user">${H.esc(msg)}</div>`; msgs.scrollTop = msgs.scrollHeight; document.getElementById('chat-typing').classList.remove('hidden'); const res = await API.post('/chat/message', { message: msg, agent_type: 'coach' }); document.getElementById('chat-typing').classList.add('hidden'); if (res?.response) { msgs.innerHTML += `<div class="chat-bubble ai"><div class="agent-name">🤖 KI-Coach</div>${H.esc(res.response)}</div>`; msgs.scrollTop = msgs.scrollHeight; } };
     document.getElementById('chat-send').addEventListener('click', sendMsg);
     document.getElementById('chat-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMsg(); });
 }
 
-async function PageFeed(_, el) {
-    Layout.setTitle('Community');
-    el.innerHTML = `
-    <div class="flex justify-between items-center mb-4">
-        <h1 class="page-title" style="margin:0">Community Feed</h1>
-        <button class="btn btn-primary" id="new-post-btn">${icon('plus')} Neuer Beitrag</button>
-    </div>
-    <div id="post-form" class="card mb-4 hidden"><div class="card-body">
-        <textarea class="form-textarea" id="post-content" placeholder="Was beschaeftigt dich gerade?"></textarea>
-        <div class="flex justify-between items-center mt-4">
-            <span class="text-sm text-muted">Teile deine Gedanken mit der Community</span>
-            <button class="btn btn-primary btn-sm" id="submit-post">Posten</button>
-        </div>
-    </div></div>
-    <div id="feed-list"><div class="card"><div class="card-body skeleton" style="height:120px"></div></div></div>`;
+async function PageFeed(_, el) { Layout.setTitle('Community'); el.innerHTML = `<div class="flex justify-between items-center mb-4"><h1 class="page-title" style="margin:0">Community Feed</h1><button class="btn btn-primary" id="new-post-btn">${icon('plus')} Neuer Beitrag</button></div><div id="post-form" class="card mb-4 hidden"><div class="card-body"><textarea class="form-textarea" id="post-content" placeholder="Was beschaeftigt dich gerade?"></textarea><div class="flex justify-between items-center mt-4"><span class="text-sm text-muted">Teile deine Gedanken mit der Community</span><button class="btn btn-primary btn-sm" id="submit-post">Posten</button></div></div></div><div id="feed-list"><div class="card"><div class="card-body skeleton" style="height:120px"></div></div></div>`; document.getElementById('new-post-btn').addEventListener('click', () => { document.getElementById('post-form').classList.toggle('hidden'); document.getElementById('post-content').focus(); }); document.getElementById('submit-post').addEventListener('click', async () => { const content = document.getElementById('post-content').value.trim(); if (!content) return; const res = await API.post('/posts', { content }); if (res) { Toast.success('Beitrag veroeffentlicht!'); loadFeed(); } document.getElementById('post-content').value = ''; document.getElementById('post-form').classList.add('hidden'); }); async function loadFeed() { const data = await API.get('/feed?page=1&limit=20'); const list = document.getElementById('feed-list'); if (!data?.posts?.length) { list.innerHTML = '<div class="empty-state"><div class="icon">📝</div><h3>Noch keine Beitraege</h3></div>'; return; } list.innerHTML = data.posts.map(p => `<div class="card feed-post"><div class="card-body"><div class="post-header"><div class="avatar">${H.initials(p)}</div><div><div class="font-semibold">${H.esc(H.fullName(p))}</div><div class="post-meta">${H.ago(p.created_at)}</div></div></div><div class="post-content">${H.esc(p.content)}</div><div class="post-actions"><button class="btn btn-ghost btn-sm like-btn" data-id="${p.id}">${icon('heart')} ${p.likes_count || 0}</button><button class="btn btn-ghost btn-sm">${icon('comment')} ${p.comments_count || 0}</button></div></div></div>`).join(''); list.querySelectorAll('.like-btn').forEach(b => { b.addEventListener('click', async () => { await API.post(`/posts/${b.dataset.id}/like`); loadFeed(); }); }); } loadFeed(); }
 
-    document.getElementById('new-post-btn').addEventListener('click', () => {
-        document.getElementById('post-form').classList.toggle('hidden');
-        document.getElementById('post-content').focus();
-    });
-    document.getElementById('submit-post').addEventListener('click', async () => {
-        const content = document.getElementById('post-content').value.trim(); if (!content) return;
-        const res = await API.post('/posts', { content });
-        if (res) { Toast.success('Beitrag veroeffentlicht!'); loadFeed(); }
-        document.getElementById('post-content').value = '';
-        document.getElementById('post-form').classList.add('hidden');
-    });
+async function PageCourses(_, el) { Layout.setTitle('Kurse'); const data = await API.get('/courses'); el.innerHTML = '<h1 class="page-title">Videokurse</h1>'; if (!data?.courses?.length) { el.innerHTML += '<div class="empty-state"><div class="icon">📚</div><h3>Noch keine Kurse</h3></div>'; return; } el.innerHTML += '<div class="kpi-grid">' + data.courses.map(c => `<div class="card" style="cursor:pointer;" onclick="Router.navigate('/courses/${c.id}')"><div class="card-body"><h3>${H.esc(c.title)}</h3><p class="text-sm text-muted mb-3">${H.truncate(c.description, 120)}</p><div class="flex gap-2"><span class="badge badge-info">${c.video_count || 0} Videos</span>${c.access_level === 'premium' ? '<span class="badge badge-warning">Premium</span>' : '<span class="badge badge-success">Frei</span>'}</div></div></div>`).join('') + '</div>'; }
 
-    async function loadFeed() {
-        const data = await API.get('/feed?page=1&limit=20');
-        const list = document.getElementById('feed-list');
-        if (!data?.posts?.length) {
-            list.innerHTML = '<div class="empty-state"><div class="icon">📝</div><h3>Noch keine Beitraege</h3></div>'; return;
-        }
-        list.innerHTML = data.posts.map(p => `
-            <div class="card feed-post"><div class="card-body">
-                <div class="post-header">
-                    <div class="avatar">${H.initials(p)}</div>
-                    <div><div class="font-semibold">${H.esc(H.fullName(p))}</div>
-                    <div class="post-meta">${H.ago(p.created_at)}</div></div>
-                </div>
-                <div class="post-content">${H.esc(p.content)}</div>
-                <div class="post-actions">
-                    <button class="btn btn-ghost btn-sm like-btn" data-id="${p.id}">${icon('heart')} ${p.likes_count || 0}</button>
-                    <button class="btn btn-ghost btn-sm">${icon('comment')} ${p.comments_count || 0}</button>
-                </div>
-            </div></div>`).join('');
-        list.querySelectorAll('.like-btn').forEach(b => {
-            b.addEventListener('click', async () => { await API.post(`/posts/${b.dataset.id}/like`); loadFeed(); });
-        });
-    }
-    loadFeed();
-}
+async function PageCredits(_, el) { Layout.setTitle('Credits'); el.innerHTML = '<h1 class="page-title">Credits</h1><div class="skeleton" id="credits-area" style="height:300px"></div>'; const [balance, packages, history] = await Promise.all([API.get('/credits/balance'), API.get('/credits/packages'), API.get('/credits/history?limit=20')]); document.getElementById('credits-area').outerHTML = `<div id="credits-area"><div class="card kpi-card mb-6" style="text-align:center;padding:32px;"><div class="kpi-label">Dein Guthaben</div><div class="kpi-value" style="font-size:48px;">${balance?.balance ?? 0} Credits</div></div><h2 class="font-semibold mb-3">Pakete kaufen</h2><div class="kpi-grid mb-6">${(packages?.packages || []).map(p => `<div class="card" style="text-align:center;padding:24px;">${p.badge_text ? `<span class="badge badge-warning mb-2">${H.esc(p.badge_text)}</span>` : ''}<h3>${H.esc(p.name)}</h3><div style="font-size:32px;font-weight:700;margin:12px 0;">${p.credits}</div><div class="text-muted mb-3">${H.formatEur(p.price_eur)}</div><button class="btn btn-primary btn-block buy-credits" data-id="${p.id}">Kaufen</button></div>`).join('')}</div><div class="card"><div class="table-wrap"><table><thead><tr><th>Datum</th><th>Typ</th><th>Betrag</th><th>Beschreibung</th></tr></thead><tbody>${(history?.transactions || []).map(t => `<tr><td>${new Date(t.created_at).toLocaleDateString('de-DE')}</td><td><span class="badge ${t.type === 'credit' ? 'badge-success' : 'badge-danger'}">${t.type}</span></td><td>${t.type === 'credit' ? '+' : ''}${t.amount}</td><td class="text-muted">${H.esc(t.description || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="text-muted" style="text-align:center;padding:32px;">Keine Transaktionen</td></tr>'}</tbody></table></div></div></div>`; el.querySelectorAll('.buy-credits').forEach(b => { b.addEventListener('click', async () => { b.disabled = true; b.innerHTML = '<span class="spinner-sm"></span>'; const res = await API.post('/credits/purchase', { package_id: parseInt(b.dataset.id) }); if (res?.checkout_url) window.location.href = res.checkout_url; else { b.disabled = false; b.textContent = 'Kaufen'; } }); }); }
 
-async function PageCourses(_, el) {
-    Layout.setTitle('Kurse');
-    const data = await API.get('/courses');
-    el.innerHTML = '<h1 class="page-title">Videokurse</h1>';
-    if (!data?.courses?.length) {
-        el.innerHTML += '<div class="empty-state"><div class="icon">📚</div><h3>Noch keine Kurse</h3></div>'; return;
-    }
-    el.innerHTML += '<div class="kpi-grid">' + data.courses.map(c => `
-        <div class="card" style="cursor:pointer;" onclick="Router.navigate('/courses/${c.id}')"><div class="card-body">
-            <h3>${H.esc(c.title)}</h3>
-            <p class="text-sm text-muted mb-3">${H.truncate(c.description, 120)}</p>
-            <div class="flex gap-2"><span class="badge badge-info">${c.video_count || 0} Videos</span>
-            ${c.access_level === 'premium' ? '<span class="badge badge-warning">Premium</span>' : '<span class="badge badge-success">Frei</span>'}
-            </div>
-        </div></div>`).join('') + '</div>';
-}
+async function PageSupport(_, el) { Layout.setTitle('Support'); el.innerHTML = `<div class="flex justify-between items-center mb-4"><h1 class="page-title" style="margin:0">Support</h1><button class="btn btn-primary" id="new-ticket-btn">${icon('plus')} Neues Ticket</button></div><div id="tickets-list"><div class="skeleton" style="height:200px"></div></div>`; const data = await API.get('/support/tickets'); const list = document.getElementById('tickets-list'); if (!data?.tickets?.length) { list.innerHTML = '<div class="empty-state"><div class="icon">💬</div><h3>Keine Tickets</h3></div>'; } else { list.innerHTML = data.tickets.map(t => `<div class="card mb-3" style="cursor:pointer;" onclick="Router.navigate('/support/${t.id}')"><div class="card-body flex justify-between items-center"><div><div class="font-semibold">${H.esc(t.subject)}</div><div class="text-sm text-muted">${H.ago(t.created_at)}</div></div><span class="badge ${t.status === 'resolved' ? 'badge-success' : t.status === 'open' ? 'badge-warning' : 'badge-neutral'}">${t.status}</span></div></div>`).join(''); } document.getElementById('new-ticket-btn').addEventListener('click', () => { const subject = prompt('Betreff:'); if (!subject) return; const message = prompt('Nachricht:'); if (!message) return; API.post('/support/tickets', { subject, message }).then(res => { if (res) { Toast.success('Ticket erstellt!'); Router.navigate('/support'); } }); }); }
 
-async function PageCredits(_, el) {
-    Layout.setTitle('Credits');
-    el.innerHTML = '<h1 class="page-title">Credits</h1><div class="skeleton" id="credits-area" style="height:300px"></div>';
-    const [balance, packages, history] = await Promise.all([
-        API.get('/credits/balance'), API.get('/credits/packages'), API.get('/credits/history?limit=20'),
-    ]);
-    document.getElementById('credits-area').outerHTML = `
-    <div id="credits-area">
-    <div class="card kpi-card mb-6" style="text-align:center;padding:32px;">
-        <div class="kpi-label">Dein Guthaben</div>
-        <div class="kpi-value" style="font-size:48px;">${balance?.balance ?? 0} Credits</div>
-    </div>
-    <h2 class="font-semibold mb-3">Pakete kaufen</h2>
-    <div class="kpi-grid mb-6">
-        ${(packages?.packages || []).map(p => `
-        <div class="card" style="text-align:center;padding:24px;">
-            ${p.badge_text ? `<span class="badge badge-warning mb-2">${H.esc(p.badge_text)}</span>` : ''}
-            <h3>${H.esc(p.name)}</h3>
-            <div style="font-size:32px;font-weight:700;margin:12px 0;">${p.credits}</div>
-            <div class="text-muted mb-3">${H.formatEur(p.price_eur)}</div>
-            <button class="btn btn-primary btn-block buy-credits" data-id="${p.id}">Kaufen</button>
-        </div>`).join('')}
-    </div>
-    <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Datum</th><th>Typ</th><th>Betrag</th><th>Beschreibung</th></tr></thead>
-        <tbody>${(history?.transactions || []).map(t => `
-            <tr><td>${new Date(t.created_at).toLocaleDateString('de-DE')}</td>
-            <td><span class="badge ${t.type === 'credit' ? 'badge-success' : 'badge-danger'}">${t.type}</span></td>
-            <td>${t.type === 'credit' ? '+' : ''}${t.amount}</td>
-            <td class="text-muted">${H.esc(t.description || '')}</td></tr>`).join('') ||
-            '<tr><td colspan="4" class="text-muted" style="text-align:center;padding:32px;">Keine Transaktionen</td></tr>'}
-        </tbody>
-    </table></div></div>
-    </div>`;
-    el.querySelectorAll('.buy-credits').forEach(b => {
-        b.addEventListener('click', async () => {
-            b.disabled = true; b.innerHTML = '<span class="spinner-sm"></span>';
-            const res = await API.post('/credits/purchase', { package_id: parseInt(b.dataset.id) });
-            if (res?.checkout_url) window.location.href = res.checkout_url;
-            else { b.disabled = false; b.textContent = 'Kaufen'; }
-        });
-    });
-}
+async function PageContent(_, el) { Layout.setTitle('ContentFlow'); el.innerHTML = `<div class="flex justify-between items-center mb-4"><h1 class="page-title" style="margin:0">Content-Kalender</h1><div class="flex gap-2"><button class="btn btn-secondary btn-sm" id="ai-ideas-btn">🤖 KI-Ideen</button><button class="btn btn-primary" id="new-content-btn">${icon('plus')} Neu</button></div></div><div class="tabs" id="content-tabs"><button class="tab active" data-status="">Alle</button><button class="tab" data-status="idea">💡 Ideen</button><button class="tab" data-status="draft">📝 Entwuerfe</button><button class="tab" data-status="scheduled">📅 Geplant</button><button class="tab" data-status="published">✅ Live</button></div><div id="content-list"><div class="skeleton" style="height:200px"></div></div>`; let currentStatus = ''; async function loadContent() { const data = await API.get(`/content-calendar?status=${currentStatus}`); const list = document.getElementById('content-list'); if (!data?.items?.length) { list.innerHTML = '<div class="empty-state"><div class="icon">📅</div><h3>Kein Content</h3></div>'; return; } list.innerHTML = data.items.map(i => `<div class="card mb-3"><div class="card-body flex justify-between items-center"><div><div class="font-semibold">${H.esc(i.title)}</div><div class="flex gap-2 mt-2"><span class="badge badge-info">${i.platform}</span><span class="badge ${i.status === 'published' ? 'badge-success' : i.status === 'scheduled' ? 'badge-warning' : 'badge-neutral'}">${i.status}</span></div></div><div class="text-sm text-muted">${i.scheduled_at ? new Date(i.scheduled_at).toLocaleDateString('de-DE') : H.ago(i.created_at)}</div></div></div>`).join(''); } document.getElementById('content-tabs').addEventListener('click', (e) => { if (!e.target.classList.contains('tab')) return; document.querySelectorAll('#content-tabs .tab').forEach(t => t.classList.remove('active')); e.target.classList.add('active'); currentStatus = e.target.dataset.status; loadContent(); }); document.getElementById('new-content-btn').addEventListener('click', () => { const title = prompt('Titel:'); if (!title) return; API.post('/content-calendar', { title, platform: 'instagram', status: 'idea' }).then(res => { if (res) { Toast.success('Erstellt!'); loadContent(); } }); }); document.getElementById('ai-ideas-btn').addEventListener('click', async () => { Toast.info('KI generiert Ideen...'); const res = await API.post('/content-calendar/ai-ideas', { niche: 'Online-Business', platform: 'instagram', count: 10 }); if (res?.ideas) { Toast.success('10 neue Ideen!'); loadContent(); } }); loadContent(); }
 
-async function PageSupport(_, el) {
-    Layout.setTitle('Support');
-    el.innerHTML = `
-    <div class="flex justify-between items-center mb-4">
-        <h1 class="page-title" style="margin:0">Support</h1>
-        <button class="btn btn-primary" id="new-ticket-btn">${icon('plus')} Neues Ticket</button>
-    </div>
-    <div id="tickets-list"><div class="skeleton" style="height:200px"></div></div>`;
-    const data = await API.get('/support/tickets');
-    const list = document.getElementById('tickets-list');
-    if (!data?.tickets?.length) {
-        list.innerHTML = '<div class="empty-state"><div class="icon">💬</div><h3>Keine Tickets</h3></div>';
-    } else {
-        list.innerHTML = data.tickets.map(t => `
-            <div class="card mb-3" style="cursor:pointer;" onclick="Router.navigate('/support/${t.id}')">
-                <div class="card-body flex justify-between items-center">
-                    <div><div class="font-semibold">${H.esc(t.subject)}</div>
-                    <div class="text-sm text-muted">${H.ago(t.created_at)}</div></div>
-                    <span class="badge ${t.status === 'resolved' ? 'badge-success' : t.status === 'open' ? 'badge-warning' : 'badge-neutral'}">${t.status}</span>
-                </div>
-            </div>`).join('');
-    }
-    document.getElementById('new-ticket-btn').addEventListener('click', () => {
-        const subject = prompt('Betreff:'); if (!subject) return;
-        const message = prompt('Nachricht:'); if (!message) return;
-        API.post('/support/tickets', { subject, message }).then(res => {
-            if (res) { Toast.success('Ticket erstellt!'); Router.navigate('/support'); }
-        });
-    });
-}
+async function PageCRM(_, el) { Layout.setTitle('SmartCRM'); el.innerHTML = `<div class="flex justify-between items-center mb-4"><h1 class="page-title" style="margin:0">Pipeline</h1><button class="btn btn-primary" id="new-lead-btn">${icon('plus')} Neuer Lead</button></div><div id="pipeline"><div class="skeleton" style="height:400px"></div></div>`; const data = await API.get('/crm/pipeline'); const pipeline = document.getElementById('pipeline'); if (!data?.pipeline) { pipeline.innerHTML = '<div class="empty-state"><div class="icon">🎯</div><h3>Noch keine Leads</h3></div>'; return; } const stageNames = { new: 'Neu', contacted: 'Kontaktiert', qualified: 'Qualifiziert', proposal: 'Angebot', won: 'Gewonnen ✅', lost: 'Verloren ❌' }; pipeline.innerHTML = '<div class="pipeline">' + Object.entries(data.pipeline).map(([stage, d]) => `<div class="pipeline-col"><h4>${stageNames[stage] || stage} (${d.count})</h4>${d.leads.map(l => `<div class="pipeline-card"><div class="font-semibold text-sm">${H.esc(H.fullName(l))}</div><div class="text-sm text-muted">${H.esc(l.email || '')}</div></div>`).join('')}</div>`).join('') + '</div>'; document.getElementById('new-lead-btn').addEventListener('click', () => { const email = prompt('Lead E-Mail:'); if (!email) return; API.post('/crm/leads', { email, source: 'manual' }).then(res => { if (res) { Toast.success('Lead erstellt!'); Router.navigate('/crm'); } }); }); }
 
-async function PageContent(_, el) {
-    Layout.setTitle('ContentFlow');
-    el.innerHTML = `
-    <div class="flex justify-between items-center mb-4">
-        <h1 class="page-title" style="margin:0">Content-Kalender</h1>
-        <div class="flex gap-2">
-            <button class="btn btn-secondary btn-sm" id="ai-ideas-btn">🤖 KI-Ideen</button>
-            <button class="btn btn-primary" id="new-content-btn">${icon('plus')} Neu</button>
-        </div>
-    </div>
-    <div class="tabs" id="content-tabs">
-        <button class="tab active" data-status="">Alle</button>
-        <button class="tab" data-status="idea">💡 Ideen</button>
-        <button class="tab" data-status="draft">📝 Entwuerfe</button>
-        <button class="tab" data-status="scheduled">📅 Geplant</button>
-        <button class="tab" data-status="published">✅ Live</button>
-    </div>
-    <div id="content-list"><div class="skeleton" style="height:200px"></div></div>`;
+// ═══════════════════════════════════════════════════
+// PAGES — ADMIN
+// ═══════════════════════════════════════════════════
 
-    let currentStatus = '';
-    async function loadContent() {
-        const data = await API.get(`/content-calendar?status=${currentStatus}`);
-        const list = document.getElementById('content-list');
-        if (!data?.items?.length) {
-            list.innerHTML = '<div class="empty-state"><div class="icon">📅</div><h3>Kein Content</h3></div>'; return;
-        }
-        list.innerHTML = data.items.map(i => `
-            <div class="card mb-3"><div class="card-body flex justify-between items-center">
-                <div><div class="font-semibold">${H.esc(i.title)}</div>
-                <div class="flex gap-2 mt-2">
-                    <span class="badge badge-info">${i.platform}</span>
-                    <span class="badge ${i.status === 'published' ? 'badge-success' : i.status === 'scheduled' ? 'badge-warning' : 'badge-neutral'}">${i.status}</span>
-                </div></div>
-                <div class="text-sm text-muted">${i.scheduled_at ? new Date(i.scheduled_at).toLocaleDateString('de-DE') : H.ago(i.created_at)}</div>
-            </div></div>`).join('');
-    }
-    document.getElementById('content-tabs').addEventListener('click', (e) => {
-        if (!e.target.classList.contains('tab')) return;
-        document.querySelectorAll('#content-tabs .tab').forEach(t => t.classList.remove('active'));
-        e.target.classList.add('active');
-        currentStatus = e.target.dataset.status;
-        loadContent();
-    });
-    document.getElementById('new-content-btn').addEventListener('click', () => {
-        const title = prompt('Titel:'); if (!title) return;
-        API.post('/content-calendar', { title, platform: 'instagram', status: 'idea' }).then(res => {
-            if (res) { Toast.success('Erstellt!'); loadContent(); }
-        });
-    });
-    document.getElementById('ai-ideas-btn').addEventListener('click', async () => {
-        Toast.info('KI generiert Ideen...');
-        const res = await API.post('/content-calendar/ai-ideas', { niche: 'Online-Business', platform: 'instagram', count: 10 });
-        if (res?.ideas) { Toast.success('10 neue Ideen!'); loadContent(); }
-    });
-    loadContent();
-}
+async function PageAdmin(_, el) { Layout.setTitle('Admin-Panel'); el.innerHTML = '<h1 class="page-title">Admin Dashboard</h1><div id="admin-area"><div class="skeleton" style="height:300px"></div></div>'; const data = await API.get('/admin/dashboard'); const area = document.getElementById('admin-area'); const m = data?.members || {}; const c = data?.content || {}; const eng = data?.engagement || {}; const cr = data?.credits || {}; area.innerHTML = `<div class="kpi-grid"><div class="card kpi-card"><div class="kpi-label">Mitglieder</div><div class="kpi-value">${m.total ?? 0}</div><div class="text-sm text-muted">${m.new_today ?? 0} heute neu</div></div><div class="card kpi-card"><div class="kpi-label">Aktiv (7 Tage)</div><div class="kpi-value">${m.active_7d ?? 0}</div><div class="text-sm text-muted">${m.premium ?? 0} Premium</div></div><div class="card kpi-card"><div class="kpi-label">Chats (24h)</div><div class="kpi-value">${eng.chats_24h ?? 0}</div><div class="text-sm text-muted">${eng.posts_24h ?? 0} Posts</div></div><div class="card kpi-card"><div class="kpi-label">Credits</div><div class="kpi-value">${cr.balance ?? 0}</div><div class="text-sm text-muted">${cr.usage_30d ?? 0} verbraucht (30T)</div></div></div><div class="kpi-grid mb-6"><div class="card kpi-card"><div class="kpi-label">Kurse</div><div class="kpi-value">${c.courses ?? 0}</div></div><div class="card kpi-card"><div class="kpi-label">Webinare</div><div class="kpi-value">${c.webinars ?? 0}</div></div><div class="card kpi-card"><div class="kpi-label">VSLs</div><div class="kpi-value">${c.vsls ?? 0}</div></div><div class="card kpi-card"><div class="kpi-label">Aktiv heute</div><div class="kpi-value">${m.active_today ?? 0}</div></div></div><h2 class="font-semibold mb-3">Schnellzugriff</h2><div class="kpi-grid"><a href="/admin/settings#ai" data-link class="card" style="text-decoration:none;"><div class="card-body flex items-center gap-3">${icon('robot')} <div><div class="font-semibold">KI-Agent konfigurieren</div><div class="text-sm text-muted">Provider, Persona, Skills</div></div></div></a><a href="/admin/domains" data-link class="card" style="text-decoration:none;"><div class="card-body flex items-center gap-3">${icon('globe')} <div><div class="font-semibold">Custom Domains</div><div class="text-sm text-muted">White-Label Domains</div></div></div></a><a href="/admin/members" data-link class="card" style="text-decoration:none;"><div class="card-body flex items-center gap-3">${icon('users')} <div><div class="font-semibold">Mitglieder</div><div class="text-sm text-muted">Verwalten & Rollen</div></div></div></a><a href="/admin/analytics" data-link class="card" style="text-decoration:none;"><div class="card-body flex items-center gap-3">${icon('chart')} <div><div class="font-semibold">Analytics</div><div class="text-sm text-muted">30-Tage Uebersicht</div></div></div></a></div>`; }
 
-async function PageCRM(_, el) {
-    Layout.setTitle('SmartCRM');
-    el.innerHTML = `
-    <div class="flex justify-between items-center mb-4">
-        <h1 class="page-title" style="margin:0">Pipeline</h1>
-        <button class="btn btn-primary" id="new-lead-btn">${icon('plus')} Neuer Lead</button>
-    </div>
-    <div id="pipeline"><div class="skeleton" style="height:400px"></div></div>`;
-    const data = await API.get('/crm/pipeline');
-    const pipeline = document.getElementById('pipeline');
-    if (!data?.pipeline) { pipeline.innerHTML = '<div class="empty-state"><div class="icon">🎯</div><h3>Noch keine Leads</h3></div>'; return; }
-    const stageNames = { new: 'Neu', contacted: 'Kontaktiert', qualified: 'Qualifiziert', proposal: 'Angebot', won: 'Gewonnen ✅', lost: 'Verloren ❌' };
-    pipeline.innerHTML = '<div class="pipeline">' + Object.entries(data.pipeline).map(([stage, d]) => `
-        <div class="pipeline-col"><h4>${stageNames[stage] || stage} (${d.count})</h4>
-        ${d.leads.map(l => `<div class="pipeline-card">
-            <div class="font-semibold text-sm">${H.esc(H.fullName(l))}</div>
-            <div class="text-sm text-muted">${H.esc(l.email || '')}</div>
-        </div>`).join('')}</div>`).join('') + '</div>';
-    document.getElementById('new-lead-btn').addEventListener('click', () => {
-        const email = prompt('Lead E-Mail:'); if (!email) return;
-        API.post('/crm/leads', { email, source: 'manual' }).then(res => {
-            if (res) { Toast.success('Lead erstellt!'); Router.navigate('/crm'); }
-        });
-    });
-}
+async function PageAdminMembers(_, el) { Layout.setTitle('Mitglieder'); el.innerHTML = '<h1 class="page-title">Mitglieder</h1><div id="members-list"><div class="skeleton" style="height:300px"></div></div>'; const data = await API.get('/admin/members?limit=50'); const list = document.getElementById('members-list'); list.innerHTML = `<div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>E-Mail</th><th>Level</th><th>Status</th><th>Registriert</th></tr></thead><tbody>${(data?.members || []).map(m => `<tr><td class="font-semibold">${H.esc(H.fullName(m))}</td><td>${H.esc(m.email)}</td><td><span class="badge badge-neutral">${m.access_level || 'free'}</span></td><td><span class="badge ${m.status === 'active' ? 'badge-success' : 'badge-danger'}">${m.status || 'active'}</span></td><td class="text-muted text-sm">${m.created_at ? new Date(m.created_at).toLocaleDateString('de-DE') : '-'}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;padding:32px;" class="text-muted">Keine Mitglieder</td></tr>'}</tbody></table></div></div>`; }
 
-// ─── Admin Dashboard (korrektes KPI-Mapping an API)
-async function PageAdmin(_, el) {
-    Layout.setTitle('Admin-Panel');
-    el.innerHTML = '<h1 class="page-title">Admin Dashboard</h1><div id="admin-area"><div class="skeleton" style="height:300px"></div></div>';
-    const data = await API.get('/admin/dashboard');
-    const area = document.getElementById('admin-area');
-
-    const m = data?.members || {};
-    const c = data?.content || {};
-    const eng = data?.engagement || {};
-    const cr = data?.credits || {};
-
-    area.innerHTML = `
-    <div class="kpi-grid">
-        <div class="card kpi-card"><div class="kpi-label">Mitglieder</div><div class="kpi-value">${m.total ?? 0}</div><div class="text-sm text-muted">${m.new_today ?? 0} heute neu</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Aktiv (7 Tage)</div><div class="kpi-value">${m.active_7d ?? 0}</div><div class="text-sm text-muted">${m.premium ?? 0} Premium</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Chats (24h)</div><div class="kpi-value">${eng.chats_24h ?? 0}</div><div class="text-sm text-muted">${eng.posts_24h ?? 0} Posts</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Credits</div><div class="kpi-value">${cr.balance ?? 0}</div><div class="text-sm text-muted">${cr.usage_30d ?? 0} verbraucht (30T)</div></div>
-    </div>
-    <div class="kpi-grid mb-6">
-        <div class="card kpi-card"><div class="kpi-label">Kurse</div><div class="kpi-value">${c.courses ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Webinare</div><div class="kpi-value">${c.webinars ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">VSLs</div><div class="kpi-value">${c.vsls ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Aktiv heute</div><div class="kpi-value">${m.active_today ?? 0}</div></div>
-    </div>
-    <h2 class="font-semibold mb-3">Schnellzugriff</h2>
-    <div class="kpi-grid">
-        <a href="/admin/settings#ai" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('robot')} <div><div class="font-semibold">KI-Agent konfigurieren</div><div class="text-sm text-muted">Provider, Persona, Skills</div></div></div>
-        </a>
-        <a href="/admin/domains" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('globe')} <div><div class="font-semibold">Custom Domains</div><div class="text-sm text-muted">White-Label Domains</div></div></div>
-        </a>
-        <a href="/admin/members" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('users')} <div><div class="font-semibold">Mitglieder</div><div class="text-sm text-muted">Verwalten & Rollen</div></div></div>
-        </a>
-        <a href="/admin/analytics" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('chart')} <div><div class="font-semibold">Analytics</div><div class="text-sm text-muted">30-Tage Uebersicht</div></div></div>
-        </a>
-    </div>`;
-}
-
-// ─── Admin Members
-async function PageAdminMembers(_, el) {
-    Layout.setTitle('Mitglieder');
-    el.innerHTML = '<h1 class="page-title">Mitglieder</h1><div id="members-list"><div class="skeleton" style="height:300px"></div></div>';
-    const data = await API.get('/admin/members?limit=50');
-    const list = document.getElementById('members-list');
-    list.innerHTML = `<div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Name</th><th>E-Mail</th><th>Level</th><th>Status</th><th>Registriert</th></tr></thead>
-        <tbody>${(data?.members || []).map(m => `
-            <tr>
-                <td class="font-semibold">${H.esc(H.fullName(m))}</td>
-                <td>${H.esc(m.email)}</td>
-                <td><span class="badge badge-neutral">${m.access_level || 'free'}</span></td>
-                <td><span class="badge ${m.status === 'active' ? 'badge-success' : 'badge-danger'}">${m.status || 'active'}</span></td>
-                <td class="text-muted text-sm">${m.created_at ? new Date(m.created_at).toLocaleDateString('de-DE') : '-'}</td>
-            </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;padding:32px;" class="text-muted">Keine Mitglieder</td></tr>'}
-        </tbody></table></div></div>`;
-}
-
-function Page404(_, el) {
-    (el || document.getElementById('app')).innerHTML = `
-    <div class="auth-page"><div class="auth-card" style="text-align:center;">
-        <div style="font-size:64px;">🔍</div>
-        <h1>Seite nicht gefunden</h1>
-        <a href="${Router.homeForRole()}" data-link class="btn btn-primary mt-4">Zum Dashboard</a>
-    </div></div>`;
-}
+function Page404(_, el) { (el || document.getElementById('app')).innerHTML = `<div class="auth-page"><div class="auth-card" style="text-align:center;"><div style="font-size:64px;">🔍</div><h1>Seite nicht gefunden</h1><a href="${Router.homeForRole()}" data-link class="btn btn-primary mt-4">Zum Dashboard</a></div></div>`; }
 
 // ═══════════════════════════════════════════════════
 // ROUTES
 // ═══════════════════════════════════════════════════
 Router.add('/login', PageLogin, { auth: false });
 Router.add('/register', PageRegister, { auth: false });
+Router.add('/forgot-password', PageForgotPassword, { auth: false });
+Router.add('/reset-password', PageResetPassword, { auth: false });
 Router.add('/dashboard', PageDashboard, { auth: true });
 Router.add('/chat', PageChat, { auth: true });
 Router.add('/feed', PageFeed, { auth: true });
@@ -861,7 +718,7 @@ Router.add('/admin/members', PageAdminMembers, { auth: true, admin: true });
 Router.add('/404', Page404);
 
 // ═══════════════════════════════════════════════════
-// BOOT — Rolle-basierter Redirect
+// BOOT
 // ═══════════════════════════════════════════════════
 (async () => {
     if (State.darkMode) {
@@ -873,15 +730,16 @@ Router.add('/404', Page404);
 
     const loggedIn = await Auth.init();
     const path = location.pathname;
+    const publicPaths = ['/login', '/register', '/forgot-password', '/reset-password'];
 
     if (loggedIn) {
-        if (path === '/' || path === '/login' || path === '/register') {
+        if (path === '/' || publicPaths.includes(path)) {
             Router.navigate(Router.homeForRole(), true);
         } else {
             Router.resolve();
         }
     } else {
-        if (path !== '/login' && path !== '/register' && !path.startsWith('/booking/')) {
+        if (!publicPaths.includes(path) && !path.startsWith('/booking/')) {
             Router.navigate('/login', true);
         } else {
             Router.resolve();
