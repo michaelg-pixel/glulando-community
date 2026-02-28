@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1-14 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Domains, Billing, Affiliates, SuperAdmin, KundenAdmin)
+ * REST API v1 — Block 1-15 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Domains, Billing, Affiliates, SuperAdmin, KundenAdmin, Support)
  */
 
 use Glulando\Core\Router;
@@ -25,6 +25,7 @@ use Glulando\Controllers\BillingController;
 use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\SuperAdminController;
 use Glulando\Controllers\CustomerAdminController;
+use Glulando\Controllers\SupportController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -131,6 +132,14 @@ return function (Router $router) {
         // ─── VSLs (Block 9) ────────────────────────────────
         $r->get('/vsls/{id}',                 [VslController::class, 'show']);
 
+        // ─── Support-Tickets Member (Block 15) ─────────────
+        $r->post('/support/tickets',               [SupportController::class, 'createTicket']);
+        $r->get('/support/tickets',                [SupportController::class, 'myTickets']);
+        $r->get('/support/tickets/{id}',           [SupportController::class, 'showTicket']);
+        $r->post('/support/tickets/{id}/messages', [SupportController::class, 'sendMessage']);
+        $r->post('/support/tickets/{id}/rate',     [SupportController::class, 'rateTicket']);
+        $r->post('/support/tickets/{id}/close',    [SupportController::class, 'closeTicket']);
+
     }, [new AuthMiddleware()]);
 
     // ─── Admin Routes (Kunden-Admin) ────────────────────────
@@ -201,6 +210,21 @@ return function (Router $router) {
         $r->patch('/vsls/{id}',                [VslController::class, 'update']);
         $r->delete('/vsls/{id}',               [VslController::class, 'delete']);
         $r->patch('/vsls/{id}/publish',        [VslController::class, 'togglePublish']);
+
+        // ─── Support Admin (Block 15) ──────────────────────
+        $r->get('/support/tickets',                         [SupportController::class, 'adminTickets']);
+        $r->get('/support/tickets/{id}',                    [SupportController::class, 'adminShowTicket']);
+        $r->patch('/support/tickets/{id}',                  [SupportController::class, 'adminUpdateTicket']);
+        $r->post('/support/tickets/{id}/messages',          [SupportController::class, 'adminSendMessage']);
+        $r->post('/support/tickets/{id}/escalate',          [SupportController::class, 'adminEscalate']);
+        $r->post('/support/tickets/{id}/voice-url',         [SupportController::class, 'adminVoiceUrl']);
+        $r->post('/support/tickets/{id}/tts',               [SupportController::class, 'adminTts']);
+        $r->get('/support/stats',                           [SupportController::class, 'adminStats']);
+        $r->get('/support/escalation-rules',                [SupportController::class, 'getEscalationRules']);
+        $r->patch('/support/escalation-rules',              [SupportController::class, 'updateEscalationRules']);
+        $r->get('/support/canned-responses',                [SupportController::class, 'getCannedResponses']);
+        $r->post('/support/canned-responses',               [SupportController::class, 'createCannedResponse']);
+        $r->delete('/support/canned-responses/{id}',        [SupportController::class, 'deleteCannedResponse']);
 
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
