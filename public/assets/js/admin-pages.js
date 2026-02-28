@@ -1,10 +1,8 @@
 /**
  * glulando SPA — Admin Extended Pages
- * Wird nach pages.js geladen
+ * UPDATE 28.02.2026 #4: Custom Domains, Legal/Compliance hinzugefuegt
  * 
- * Courses, Webinars, VSLs, Analytics, Support Management
- * 
- * UPDATE 28.02.2026: Komplett neu geschrieben
+ * Courses, Webinars, VSLs, Analytics, Support, Domains, Legal
  */
 
 // ═══════════════════════════════════════════════════
@@ -22,12 +20,10 @@ async function PageAdminCourses(_, el) {
     async function loadCourses() {
         const data = await API.get('/admin/courses');
         const area = document.getElementById('admin-courses');
-
         if (!data?.courses?.length) {
             area.innerHTML = '<div class="empty-state"><div class="icon">📚</div><h3>Noch keine Kurse</h3><p>Erstelle deinen ersten Kurs!</p></div>';
             return;
         }
-
         area.innerHTML = '<div class="card"><div class="table-wrap"><table>' +
             '<thead><tr><th>Titel</th><th>Videos</th><th>Zugang</th><th>Status</th><th>Erstellt</th><th>Aktionen</th></tr></thead><tbody>' +
             data.courses.map(c => `
@@ -44,7 +40,6 @@ async function PageAdminCourses(_, el) {
                 </tr>
             `).join('') +
             '</tbody></table></div></div>';
-
         area.querySelectorAll('.toggle-publish').forEach(b => {
             b.addEventListener('click', async () => {
                 await API.patch(`/courses/${b.dataset.id}`, { published: b.dataset.pub === '1' ? false : true });
@@ -59,14 +54,12 @@ async function PageAdminCourses(_, el) {
             });
         });
     }
-
     document.getElementById('add-course-btn').addEventListener('click', async () => {
         const title = prompt('Kurs-Titel:');
         if (!title) return;
         const res = await API.post('/courses', { title, description: '', access_level: 'free' });
         if (res) { Toast.success('Kurs erstellt!'); loadCourses(); }
     });
-
     loadCourses();
 }
 
@@ -85,12 +78,10 @@ async function PageAdminWebinars(_, el) {
     async function loadWebinars() {
         const data = await API.get('/admin/webinars');
         const area = document.getElementById('admin-webinars');
-
         if (!data?.webinars?.length) {
             area.innerHTML = '<div class="empty-state"><div class="icon">🎥</div><h3>Noch keine Webinare</h3></div>';
             return;
         }
-
         area.innerHTML = '<div class="card"><div class="table-wrap"><table>' +
             '<thead><tr><th>Titel</th><th>Typ</th><th>Status</th><th>Geplant</th><th>Registrierungen</th><th>Aktionen</th></tr></thead><tbody>' +
             data.webinars.map(w => `
@@ -104,7 +95,6 @@ async function PageAdminWebinars(_, el) {
                 </tr>
             `).join('') +
             '</tbody></table></div></div>';
-
         area.querySelectorAll('.del-webinar').forEach(b => {
             b.addEventListener('click', async () => {
                 if (!confirm('Webinar loeschen?')) return;
@@ -113,14 +103,12 @@ async function PageAdminWebinars(_, el) {
             });
         });
     }
-
     document.getElementById('add-webinar-btn').addEventListener('click', async () => {
         const title = prompt('Webinar-Titel:');
         if (!title) return;
         const res = await API.post('/webinars', { title, type: 'evergreen', status: 'draft' });
         if (res) { Toast.success('Webinar erstellt!'); loadWebinars(); }
     });
-
     loadWebinars();
 }
 
@@ -139,12 +127,10 @@ async function PageAdminVSLs(_, el) {
     async function loadVSLs() {
         const data = await API.get('/admin/vsls');
         const area = document.getElementById('admin-vsls');
-
         if (!data?.vsls?.length) {
             area.innerHTML = '<div class="empty-state"><div class="icon">🎬</div><h3>Noch keine VSLs</h3><p>Video Sales Letters fuer mehr Conversions!</p></div>';
             return;
         }
-
         area.innerHTML = '<div class="card"><div class="table-wrap"><table>' +
             '<thead><tr><th>Titel</th><th>CTA-Delay</th><th>Status</th><th>Views</th><th>Aktionen</th></tr></thead><tbody>' +
             data.vsls.map(v => `
@@ -157,7 +143,6 @@ async function PageAdminVSLs(_, el) {
                 </tr>
             `).join('') +
             '</tbody></table></div></div>';
-
         area.querySelectorAll('.del-vsl').forEach(b => {
             b.addEventListener('click', async () => {
                 if (!confirm('VSL loeschen?')) return;
@@ -166,14 +151,12 @@ async function PageAdminVSLs(_, el) {
             });
         });
     }
-
     document.getElementById('add-vsl-btn').addEventListener('click', async () => {
         const title = prompt('VSL-Titel:');
         if (!title) return;
         const res = await API.post('/vsls', { title, cta_delay_seconds: 300 });
         if (res) { Toast.success('VSL erstellt!'); loadVSLs(); }
     });
-
     loadVSLs();
 }
 
@@ -243,7 +226,6 @@ async function PageAdminSupport(_, el) {
 
     const data = await API.get('/admin/support/tickets');
     const area = document.getElementById('admin-support');
-
     const sc = {};
     (data?.tickets || []).forEach(t => { sc[t.status] = (sc[t.status] || 0) + 1; });
 
@@ -279,6 +261,206 @@ async function PageAdminSupport(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
+// #19 ADMIN: CUSTOM DOMAINS
+// ═══════════════════════════════════════════════════
+async function PageAdminDomains(_, el) {
+    Layout.setTitle('Custom Domains');
+    el.innerHTML = `
+    <div class="flex justify-between items-center mb-4">
+        <h1 class="page-title" style="margin:0">🌍 Custom Domains</h1>
+        <button class="btn btn-primary" id="add-domain-btn">${icon('plus')} Domain hinzufuegen</button>
+    </div>
+    <div id="admin-domains"><div class="skeleton" style="height:300px"></div></div>`;
+
+    async function loadDomains() {
+        const data = await API.get('/domains');
+        const area = document.getElementById('admin-domains');
+        const domains = data?.domains || [];
+        const maxDomains = 2;
+
+        area.innerHTML = `
+        <div class="card mb-4" style="border-left:4px solid #3B82F6;">
+            <div class="card-body">
+                <p class="text-sm"><strong>CNAME-Eintrag:</strong> Trage bei deinem Domain-Anbieter einen CNAME-Record ein, der auf <code>cname.glulando.de</code> zeigt.</p>
+                <p class="text-sm text-muted mt-2">${domains.length} / ${maxDomains} Domains verwendet</p>
+            </div>
+        </div>
+        ${domains.length ? domains.map(d => `
+            <div class="card mb-3">
+                <div class="card-body">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <div class="font-semibold" style="font-size:16px;">${H.esc(d.domain)}</div>
+                            <div class="flex gap-2 mt-2">
+                                <span class="badge badge-neutral">${d.slot || d.domain_slot || 'Slot 1'}</span>
+                                <span class="badge badge-${d.dns_verified || d.verified ? 'success' : 'warning'}">${d.dns_verified || d.verified ? '✓ DNS verifiziert' : '⏳ DNS ausstehend'}</span>
+                                <span class="badge badge-${d.ssl_status === 'active' ? 'success' : d.ssl_status === 'failed' ? 'danger' : 'info'}">${d.ssl_status === 'active' ? '🔒 SSL aktiv' : d.ssl_status === 'failed' ? '⚠️ SSL fehlgeschlagen' : '⏳ SSL ' + (d.ssl_status || 'ausstehend')}</span>
+                            </div>
+                        </div>
+                        <div class="flex gap-2">
+                            <button class="btn btn-secondary btn-sm verify-dns" data-id="${d.id}">🔍 DNS pruefen</button>
+                            <button class="btn btn-danger btn-sm del-domain" data-id="${d.id}">✕</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `).join('') : '<div class="empty-state"><div class="icon">🌍</div><h3>Noch keine Custom Domains</h3><p>Fuege deine eigene Domain hinzu!</p></div>'}`;
+
+        area.querySelectorAll('.verify-dns').forEach(b => {
+            b.addEventListener('click', async () => {
+                b.disabled = true; b.textContent = '⏳ Pruefe...';
+                const res = await API.post(`/admin/domains/${b.dataset.id}/verify`);
+                if (res?.verified) Toast.success('DNS erfolgreich verifiziert!');
+                else Toast.info('DNS noch nicht korrekt konfiguriert.');
+                setTimeout(() => loadDomains(), 1000);
+            });
+        });
+
+        area.querySelectorAll('.del-domain').forEach(b => {
+            b.addEventListener('click', async () => {
+                if (!confirm('Domain wirklich entfernen?')) return;
+                await API.del(`/admin/domains/${b.dataset.id}`);
+                Toast.success('Domain entfernt!'); loadDomains();
+            });
+        });
+    }
+
+    document.getElementById('add-domain-btn').addEventListener('click', async () => {
+        const domain = prompt('Deine Domain (z.B. community.deinebrand.de):');
+        if (!domain) return;
+        const slot = prompt('Slot (primary oder secondary):', 'primary');
+        const res = await API.post('/admin/domains', { domain, slot: slot || 'primary' });
+        if (res) { Toast.success('Domain hinzugefuegt! Bitte CNAME konfigurieren.'); loadDomains(); }
+    });
+
+    loadDomains();
+}
+
+// ═══════════════════════════════════════════════════
+// #21 ADMIN: LEGAL/COMPLIANCE
+// ═══════════════════════════════════════════════════
+async function PageAdminLegal(_, el) {
+    Layout.setTitle('Rechtliches');
+    el.innerHTML = '<h1 class="page-title">⚖️ Rechtliches & Compliance</h1><div id="admin-legal"><div class="skeleton" style="height:400px"></div></div>';
+
+    const [legalData, consentData, optInData] = await Promise.all([
+        API.get('/admin/legal'),
+        API.get('/admin/compliance/consents'),
+        API.get('/admin/compliance/opt-ins'),
+    ]);
+
+    const area = document.getElementById('admin-legal');
+    const pages = legalData?.pages || legalData?.legal_pages || [];
+    const consents = consentData?.consents || [];
+    const optIns = optInData?.opt_ins || optInData?.users || [];
+
+    area.innerHTML = `
+    <div class="tabs mb-4" id="legal-tabs">
+        <button class="tab active" data-tab="pages">📄 Legal Pages</button>
+        <button class="tab" data-tab="consents">✅ Consent-Uebersicht</button>
+        <button class="tab" data-tab="optins">📧 Opt-In Status</button>
+    </div>
+    <div id="legal-content"></div>`;
+
+    function renderLegalTab(tab) {
+        const tc = document.getElementById('legal-content');
+        switch(tab) {
+            case 'pages':
+                tc.innerHTML = `
+                <div class="flex justify-end mb-4">
+                    <button class="btn btn-primary btn-sm" id="add-legal-btn">${icon('plus')} Neue Seite</button>
+                </div>
+                ${pages.length ? pages.map(p => `
+                    <div class="card mb-3">
+                        <div class="card-body flex justify-between items-center">
+                            <div>
+                                <div class="font-semibold">${H.esc(p.title || p.type || '')}</div>
+                                <div class="text-sm text-muted">Typ: ${H.esc(p.type || '-')} | Version: ${p.version || '1.0'}</div>
+                            </div>
+                            <div class="flex gap-2">
+                                <span class="badge badge-${p.published ? 'success' : 'neutral'}">${p.published ? 'Live' : 'Entwurf'}</span>
+                                <button class="btn btn-ghost btn-sm edit-legal" data-id="${p.id}">✏️</button>
+                                <button class="btn btn-ghost btn-sm publish-legal" data-id="${p.id}" data-pub="${p.published ? 1 : 0}">${p.published ? '📴' : '📡'}</button>
+                            </div>
+                        </div>
+                    </div>
+                `).join('') : '<div class="empty-state"><div class="icon">📄</div><h3>Noch keine Legal Pages</h3><p>Erstelle Impressum, Datenschutz, AGB etc.</p></div>'}`;
+
+                tc.querySelectorAll('.edit-legal').forEach(b => {
+                    b.addEventListener('click', async () => {
+                        const page = pages.find(p => p.id == b.dataset.id);
+                        const content = prompt('Inhalt bearbeiten:', page?.content || '');
+                        if (content === null) return;
+                        await API.patch(`/admin/legal/${b.dataset.id}`, { content });
+                        Toast.success('Gespeichert!');
+                    });
+                });
+                tc.querySelectorAll('.publish-legal').forEach(b => {
+                    b.addEventListener('click', async () => {
+                        await API.patch(`/admin/legal/${b.dataset.id}/publish`);
+                        Toast.success('Status geaendert!');
+                        Router.navigate('/admin/legal');
+                    });
+                });
+                document.getElementById('add-legal-btn')?.addEventListener('click', async () => {
+                    const type = prompt('Typ (impressum, datenschutz, agb, widerruf):');
+                    if (!type) return;
+                    const title = prompt('Titel:', type.charAt(0).toUpperCase() + type.slice(1));
+                    const res = await API.post('/admin/legal', { type, title, content: '' });
+                    if (res) { Toast.success('Legal Page erstellt!'); Router.navigate('/admin/legal'); }
+                });
+                break;
+
+            case 'consents':
+                tc.innerHTML = `
+                <div class="card"><div class="table-wrap"><table>
+                    <thead><tr><th>Mitglied</th><th>E-Mail</th><th>TOS</th><th>Datenschutz</th><th>Marketing</th><th>Datum</th></tr></thead>
+                    <tbody>
+                        ${consents.map(c => `
+                            <tr>
+                                <td class="font-semibold">${H.esc(c.name || '')}</td>
+                                <td class="text-sm">${H.esc(c.email || '')}</td>
+                                <td>${c.tos_accepted ? '<span class="badge badge-success">✓</span>' : '<span class="badge badge-danger">✕</span>'}</td>
+                                <td>${c.privacy_accepted ? '<span class="badge badge-success">✓</span>' : '<span class="badge badge-danger">✕</span>'}</td>
+                                <td>${c.marketing_accepted ? '<span class="badge badge-success">✓</span>' : '<span class="badge badge-neutral">—</span>'}</td>
+                                <td class="text-sm text-muted">${c.accepted_at ? new Date(c.accepted_at).toLocaleDateString('de-DE') : '-'}</td>
+                            </tr>
+                        `).join('') || '<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Consent-Daten</td></tr>'}
+                    </tbody>
+                </table></div></div>`;
+                break;
+
+            case 'optins':
+                tc.innerHTML = `
+                <div class="card"><div class="table-wrap"><table>
+                    <thead><tr><th>Mitglied</th><th>E-Mail</th><th>Newsletter</th><th>Benachrichtigungen</th><th>Geaendert</th></tr></thead>
+                    <tbody>
+                        ${optIns.map(o => `
+                            <tr>
+                                <td class="font-semibold">${H.esc(o.name || '')}</td>
+                                <td class="text-sm">${H.esc(o.email || '')}</td>
+                                <td>${o.newsletter_optin ? '<span class="badge badge-success">✓ Ja</span>' : '<span class="badge badge-neutral">Nein</span>'}</td>
+                                <td>${o.notification_optin ? '<span class="badge badge-success">✓ Ja</span>' : '<span class="badge badge-neutral">Nein</span>'}</td>
+                                <td class="text-sm text-muted">${o.updated_at ? new Date(o.updated_at).toLocaleDateString('de-DE') : '-'}</td>
+                            </tr>
+                        `).join('') || '<tr><td colspan="5" class="text-muted" style="text-align:center;padding:32px;">Keine Opt-In Daten</td></tr>'}
+                    </tbody>
+                </table></div></div>`;
+                break;
+        }
+    }
+
+    document.getElementById('legal-tabs').addEventListener('click', (e) => {
+        if (!e.target.classList.contains('tab')) return;
+        document.querySelectorAll('#legal-tabs .tab').forEach(t => t.classList.remove('active'));
+        e.target.classList.add('active');
+        renderLegalTab(e.target.dataset.tab);
+    });
+
+    renderLegalTab('pages');
+}
+
+// ═══════════════════════════════════════════════════
 // REGISTER ADMIN ROUTES
 // ═══════════════════════════════════════════════════
 Router.add('/admin/courses', PageAdminCourses, { auth: true, admin: true });
@@ -286,3 +468,5 @@ Router.add('/admin/webinars', PageAdminWebinars, { auth: true, admin: true });
 Router.add('/admin/vsls', PageAdminVSLs, { auth: true, admin: true });
 Router.add('/admin/analytics', PageAdminAnalytics, { auth: true, admin: true });
 Router.add('/admin/support', PageAdminSupport, { auth: true, admin: true });
+Router.add('/admin/domains', PageAdminDomains, { auth: true, admin: true });
+Router.add('/admin/legal', PageAdminLegal, { auth: true, admin: true });
