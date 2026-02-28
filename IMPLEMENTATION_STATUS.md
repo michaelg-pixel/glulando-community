@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 28.02.2026, 03:30 Uhr
+> Letzte Aktualisierung: 28.02.2026, 04:00 Uhr
 
 ---
 
@@ -11,6 +11,7 @@
 | PHP Platform (`glulando.de`) | ✅ Deployed |
 | MCP Bridge (`bridge.glulando.de`) | ✅ Läuft (pm2) |
 | MySQL (51 Tabellen) | ✅ Aktiv |
+| Frontend SPA | ✅ Code fertig |
 
 ```bash
 cd /home/glulando/htdocs/glulando.de && git pull origin main
@@ -68,111 +69,105 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 ### Block 16: DSGVO & Launch (Phase 8) ✅ CODE FERTIG
 1 Datei, 20 Endpunkte. Legal Pages, Cookie-Consent, Daten-Export/-Löschung, Launch-Checklist.
 
+### Block 17: Add-Ons (Phase 9) ✅ CODE FERTIG
+1 Datei, 30 Endpunkte. ContentFlow, SmartCRM, SmartBooking.
+
 ---
 
-### Block 17: Add-Ons — ContentFlow + SmartCRM + SmartBooking (Phase 9) ✅ CODE FERTIG (28.02.2026)
+### Block 18: Frontend SPA ✅ CODE FERTIG (28.02.2026)
 
 | Datei | Beschreibung |
 |-------|-------------|
-| `src/controllers/AddOnController.php` | ContentFlow, SmartCRM, SmartBooking — 3 Add-Ons in einem Controller |
+| `public/assets/css/app.css` | Design System — Layout, Sidebar, Cards, Forms, Tables, Chat, Pipeline, Modals, Dark Mode |
+| `public/assets/js/app.js` | Core SPA — Router, API Client, Auth, Toast, 12 Haupt-Pages |
+| `public/assets/js/pages.js` | Extended Pages — Booking, Webinare, Admin Settings, SuperAdmin, Profile |
+| `public/views/app.php` | SPA Shell — Config-Injection, Font-Loading, Critical CSS |
+| `public/assets/favicon.svg` | Favicon |
 
-**Neue DB-Tabellen (5):**
-- `content_calendar` — Content-Einträge mit Plattform, Status, Scheduling, KI-Generierung
-- `crm_leads` — Lead-Management mit Stage-Pipeline, KI-Score, Wert-Tracking
-- `crm_activities` — Lead-Aktivitäten (Notizen, Emails, Calls, Meetings, KI-Analyse)
-- `booking_slots` — Buchungstypen mit Verfügbarkeit, Dauer, Preis, Timezone
-- `bookings` — Einzelne Buchungen mit Status-Workflow, Erinnerungen, Google Calendar Sync
+**Architektur:**
+- Vanilla JS SPA (kein Framework, kein Build-Schritt nötig)
+- Client-Side Router mit History API + Auth Guards
+- API Client mit Auto-Refresh, Error Handling, Toast Notifications
+- Dark Mode Toggle (persistiert in localStorage)
+- Responsive Sidebar (Mobile: Hamburger-Menü)
 
-**Endpunkte (30):**
+**Pages (19 total):**
 
-*ContentFlow — Member (9):*
+| Route | Page | Auth | Beschreibung |
+|-------|------|------|-------------|
+| `/login` | Login | Nein | Email + Passwort |
+| `/register` | Register | Nein | Registrierung mit Vorname/Nachname/Email/PW |
+| `/dashboard` | Dashboard | Ja | KPIs, Schnellstart, Letzte Aktivität |
+| `/chat` | KI-Coach | Ja | Chat-Interface, History, Agent-Switch |
+| `/feed` | Community | Ja | Posts erstellen, Liken, Kommentieren |
+| `/courses` | Kurse | Ja | Kurs-Katalog mit Badges |
+| `/webinars` | Webinare | Ja | Webinar-Liste, Registration |
+| `/credits` | Credits | Ja | Balance, Pakete kaufen, Verlauf |
+| `/content` | ContentFlow | Ja | Kalender mit Tabs, KI-Ideen, KI-Captions |
+| `/crm` | SmartCRM | Ja | Pipeline (Kanban), Lead-Erstellung |
+| `/support` | Support | Ja | Ticket-Liste, Neues Ticket |
+| `/notifications` | Benachrichtigungen | Ja | Alle Notifications, Auto Mark-Read |
+| `/profile` | Profil | Ja | Profil bearbeiten, DSGVO Export/Löschung |
+| `/booking/:slug` | Booking | Nein | Öffentliche Buchungsseite |
+| `/admin` | Admin Dashboard | Admin | KPIs, Quick-Links |
+| `/admin/members` | Mitglieder | Admin | Member-Tabelle |
+| `/admin/settings` | Einstellungen | Admin | 5 Tabs: Allgemein, API, KI, Email, Booking |
+| `/admin/booking` | Termine | Admin | Termin-Tabelle mit Status-Actions |
+| `/superadmin` | SuperAdmin | SA | KPIs, Suche, Maintenance, Quick Actions |
+| `/superadmin/launch` | Launch-Checklist | SA | Readiness-Score, 10 Prüfpunkte |
+| `/404` | 404 | — | Seite nicht gefunden |
 
-| Methode | Route | Beschreibung |
-|---------|-------|-------------|
-| GET | `/api/v1/content-calendar` | Content-Einträge (Filter: Status, Plattform, Monat) |
-| POST | `/api/v1/content-calendar` | Neuen Content erstellen |
-| PATCH | `/api/v1/content-calendar/{id}` | Content aktualisieren |
-| DELETE | `/api/v1/content-calendar/{id}` | Content löschen |
-| GET | `/api/v1/content-calendar/stats` | Statistiken (nach Status/Plattform/Monat) |
-| POST | `/api/v1/content-calendar/ai-ideas` | KI: 10-30 Content-Ideen generieren |
-| POST | `/api/v1/content-calendar/ai-caption` | KI: Caption + Hashtags schreiben |
-| PATCH | `/api/v1/content-calendar/{id}/schedule` | Content planen (Datum setzen) |
-| PATCH | `/api/v1/content-calendar/{id}/publish` | Als veröffentlicht markieren |
-
-*SmartCRM — Member (11):*
-
-| Methode | Route | Beschreibung |
-|---------|-------|-------------|
-| GET | `/api/v1/crm/leads` | Leads auflisten (Filter: Stage, Suche, Sortierung) |
-| POST | `/api/v1/crm/leads` | Neuen Lead erstellen |
-| PATCH | `/api/v1/crm/leads/{id}` | Lead aktualisieren (inkl. Stage-Wechsel) |
-| DELETE | `/api/v1/crm/leads/{id}` | Lead + Aktivitäten löschen |
-| GET | `/api/v1/crm/leads/{id}/activities` | Aktivitäten eines Leads |
-| POST | `/api/v1/crm/leads/{id}/activities` | Aktivität hinzufügen (Note/Email/Call/Meeting) |
-| POST | `/api/v1/crm/leads/{id}/ai-score` | KI Lead-Scoring (0-100 + Reasoning) |
-| POST | `/api/v1/crm/leads/{id}/ai-email` | KI Follow-up Email generieren |
-| GET | `/api/v1/crm/pipeline` | Pipeline-Übersicht (Kanban-Daten) |
-| GET | `/api/v1/crm/stats` | CRM-Statistiken (Won/Lost, Quellen, Monatlich) |
-| POST | `/api/v1/crm/import` | CSV-Import (Duplikat-Erkennung per Email) |
-
-*SmartBooking — Öffentlich (3):*
-
-| Methode | Route | Beschreibung |
-|---------|-------|-------------|
-| GET | `/api/v1/booking/{slug}/available` | Verfügbare Zeiten (14 Tage voraus) |
-| POST | `/api/v1/booking/{slug}/book` | Termin buchen |
-| POST | `/api/v1/booking/{id}/cancel` | Termin stornieren (per Email-Verifikation) |
-
-*SmartBooking — Admin (7):*
-
-| Methode | Route | Beschreibung |
-|---------|-------|-------------|
-| GET | `/api/v1/admin/booking/slots` | Alle Slot-Typen |
-| POST | `/api/v1/admin/booking/slots` | Slot-Typ erstellen |
-| PATCH | `/api/v1/admin/booking/slots/{id}` | Slot-Typ aktualisieren |
-| DELETE | `/api/v1/admin/booking/slots/{id}` | Slot-Typ löschen |
-| GET | `/api/v1/admin/booking/appointments` | Alle Termine (Filter: Status, Datum) |
-| PATCH | `/api/v1/admin/booking/appointments/{id}` | Status ändern (confirmed/cancelled/completed/no_show) |
-| GET | `/api/v1/admin/booking/stats` | Buchungs-Statistiken |
-
-**Features:**
-- **ContentFlow:** Drag-Drop Kalender-Daten, Multi-Plattform (Instagram, YouTube, LinkedIn, TikTok, Facebook, Twitter, Blog), KI-Ideen + KI-Captions, Status-Workflow (Idee → Entwurf → Geplant → Veröffentlicht → Archiv)
-- **SmartCRM:** 7-Stufen Pipeline (New → Contacted → Qualified → Proposal → Negotiation → Won/Lost), KI Lead-Scoring mit Reasoning, KI Follow-up Emails, Aktivitäten-Timeline, CSV-Import mit Duplikat-Check
-- **SmartBooking:** Öffentliche Buchungsseite per Slug, automatische Slot-Berechnung (Verfügbarkeit + Buffer + Max/Tag), Timezone-Support, Google Calendar Sync (vorbereitet), Email-Reminder, Stornierung per Email-Verifikation
+**CSS Design System:**
+- CSS Variables für Farben, Shadows, Radii, Transitions
+- Dark Mode via `body.dark` Klasse
+- Responsive Grid (breakpoint 768px)
+- Komponenten: Sidebar, Topbar, Cards, KPI-Cards, Forms, Tables, Badges, Tabs, Modals, Chat Bubbles, Pipeline Columns, Toast Notifications, Empty States, Pagination, Skeleton Loading
 
 ---
 
 ## 📊 GESAMTÜBERSICHT
 
-| Block | Endpunkte | Status |
-|-------|-----------|--------|
-| 1: Auth & Multi-Tenancy | 21 | ✅ Deployed |
-| 2: Onboarding | 5 | ✅ Code fertig |
-| 3: KI-Coach Chat | 7 | ✅ Code fertig |
-| 4: Community Feed | 9 | ✅ Code fertig |
-| 5: Credits + Stripe | 6 | ✅ Code fertig |
-| 6: Mail + Notifications | 8 | ✅ Code fertig |
-| 7: Video-Kurse | 9 | ✅ Code fertig |
-| 8: Webinare | 7 | ✅ Code fertig |
-| 9: VSLs | 6 | ✅ Code fertig |
-| 10: Custom Domains | 9 | ✅ Code fertig |
-| 11: Billing + Digistore24 | 6 | ✅ Code fertig |
-| 12: Affiliate-Programm | 10 | ✅ Code fertig |
-| 13: SuperAdmin Dashboard | 17 | ✅ Code fertig |
-| 14: KundenAdmin Dashboard | 18 | ✅ Code fertig |
-| 15: Support-System (7C) | 19 | ✅ Code fertig |
-| 16: DSGVO & Launch (8) | 20 | ✅ Code fertig |
-| 17: Add-Ons (9) | 30 | ✅ Code fertig |
-| **GESAMT** | **207** | |
+| Block | Endpunkte | Frontend Pages | Status |
+|-------|-----------|---------------|--------|
+| 1: Auth & Multi-Tenancy | 21 | Login, Register | ✅ Deployed |
+| 2: Onboarding | 5 | — | ✅ Code fertig |
+| 3: KI-Coach Chat | 7 | Chat | ✅ Code fertig |
+| 4: Community Feed | 9 | Feed | ✅ Code fertig |
+| 5: Credits + Stripe | 6 | Credits | ✅ Code fertig |
+| 6: Mail + Notifications | 8 | Notifications | ✅ Code fertig |
+| 7: Video-Kurse | 9 | Courses | ✅ Code fertig |
+| 8: Webinare | 7 | Webinars | ✅ Code fertig |
+| 9: VSLs | 6 | — | ✅ Code fertig |
+| 10: Custom Domains | 9 | — | ✅ Code fertig |
+| 11: Billing + Digistore24 | 6 | — | ✅ Code fertig |
+| 12: Affiliate-Programm | 10 | — | ✅ Code fertig |
+| 13: SuperAdmin Dashboard | 17 | SuperAdmin, Launch | ✅ Code fertig |
+| 14: KundenAdmin Dashboard | 18 | Admin, Members, Settings | ✅ Code fertig |
+| 15: Support-System (7C) | 19 | Support | ✅ Code fertig |
+| 16: DSGVO & Launch (8) | 20 | Profile (DSGVO) | ✅ Code fertig |
+| 17: Add-Ons (9) | 30 | ContentFlow, CRM, Booking | ✅ Code fertig |
+| 18: Frontend SPA | — | 19 Pages | ✅ Code fertig |
+| **GESAMT** | **207** | **19 Pages** | |
 
 ---
 
 ## 📁 Repo-Struktur
 
 ```
+public/
+├── .htaccess                       ← SPA Routing
+├── index.php                       ← Entry Point (API + SPA)
+├── views/app.php                   ← SPA Shell
+└── assets/
+    ├── favicon.svg
+    ├── css/app.css                 ← Design System (~350 Zeilen)
+    └── js/
+        ├── app.js                  ← Core SPA (~650 Zeilen)
+        └── pages.js                ← Extended Pages (~400 Zeilen)
+
 src/controllers/
 ├── AddOnController.php            ← Block 17
-├── AdminController.php            ← Block 1 (Legacy)
+├── AdminController.php            ← Block 1
 ├── AffiliateController.php        ← Block 12
 ├── AuthController.php             ← Block 1
 ├── BillingController.php          ← Block 11
@@ -201,7 +196,7 @@ src/services/
 ├── CreditService.php
 ├── MailService.php
 ├── StripeService.php
-└── SupportService.php             ← Block 15
+└── SupportService.php
 ```
 
 ---
@@ -222,9 +217,9 @@ Block 17 neue Tabellen:
 1. **API Keys in .env:** GEMINI_API_KEY, MAILJET_API_KEY/SECRET
 2. **Stripe Keys:** STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET → in Stripe Dashboard registrieren
 3. **Digistore24:** DIGISTORE_IPN_PASSWORD + 3 Produkte anlegen (Starter/Pro/Enterprise)
-4. **`git pull` auf Server** — Block 2-17 deployen
+4. **`git pull` auf Server** — Block 2-18 deployen
 5. **Cronjobs** für Nurture + Credit-Warning + Subscription-Prüfung + Booking-Reminder
-6. **Frontend (SPA)** — 207 API-Endpunkte stehen, JavaScript-App fehlt
+6. ~~Frontend (SPA) — 207 API-Endpunkte stehen, JavaScript-App fehlt~~ ✅ Block 18
 7. **APP_DEBUG=false** vor Launch
 8. **acme.sh** auf Server installieren (für Custom Domains)
 9. **Legal Pages** befüllen (Impressum, Datenschutz, AGB) — Texte eintragen
@@ -250,5 +245,6 @@ Block 17 neue Tabellen:
 | ~~7C~~ | ~~Support-System~~ | ✅ Block 15 |
 | ~~8~~ | ~~DSGVO + Launch-Vorbereitung~~ | ✅ Block 16 |
 | ~~9~~ | ~~Add-Ons (ContentFlow, CRM, Booking)~~ | ✅ Block 17 |
+| ~~Frontend~~ | ~~SPA mit 19 Pages~~ | ✅ Block 18 |
 | **🚀** | **LAUNCH — Ziel 200 Käufer** | **🎯 BEREIT** |
 | 10 | Advanced (Remotion, AutoPilot, Buddy, Success Patterns) | ⏳ Q3 2026 |
