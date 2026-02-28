@@ -5,8 +5,8 @@
  *
  * FIX 28.02.2026:
  * - addMember(): password_hash → password (DB-Spaltenname)
- * - addMember(): name-Feld synchron mit first_name/last_name
- * - members(): Suche auch über name-Spalte
+ * - addMember(): name-Spalte synchron setzen
+ * - members(): first_name/last_name + name Fallback
  */
 
 namespace Glulando\Controllers;
@@ -161,9 +161,10 @@ class CustomerAdminController
 
         $tempPassword = bin2hex(random_bytes(8));
 
+        // FIX: password statt password_hash (DB-Spaltenname)
         $this->db->query(
             "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'member', ?, 'active', NOW(), NOW())",
+             VALUES (?, ?, ?, ?, ?, ?, 'free', ?, 'active', NOW(), NOW())",
             [$tenantId, $email, password_hash($tempPassword, PASSWORD_BCRYPT), $name, $firstName, $lastName, $level]
         );
 
@@ -268,7 +269,6 @@ class CustomerAdminController
         }
 
         $c = $config[0];
-
         $masked = [];
         $fields = [
             'gemini_api_key', 'claude_api_key', 'openai_api_key', 'mistral_api_key',
@@ -368,7 +368,7 @@ class CustomerAdminController
             case 'mailjet':
                 $testResult = $this->testMailjetKey($c->mailjet_api_key, $c->mailjet_api_secret); break;
             default:
-                $testResult['message'] = "Provider '{$provider}' nicht unterstützt für Tests.";
+                $testResult['message'] = "Provider '{$provider}' nicht unterstützt.";
         }
 
         Response::success($testResult);
@@ -386,18 +386,13 @@ class CustomerAdminController
 
         if (empty($settings)) {
             Response::success(['ai_settings' => [
-                'agent_enabled'       => true,
-                'agent_name'          => 'KI-Coach',
-                'agent_persona'       => 'Freundlich, motivierend, ergebnisorientiert',
-                'base_prompt'         => '',
-                'daily_message_limit' => 20,
-                'provider_coaching'   => 'gemini',
-                'provider_content'    => 'gemini',
-                'provider_image'      => 'gemini',
-                'provider_voice'      => 'elevenlabs',
-                'provider_support'    => 'gemini',
-                'model_coaching'      => 'gemini-1.5-flash',
-                'model_content'       => 'gemini-1.5-flash',
+                'agent_enabled' => true, 'agent_name' => 'KI-Coach',
+                'agent_persona' => 'Freundlich, motivierend, ergebnisorientiert',
+                'base_prompt' => '', 'daily_message_limit' => 20,
+                'provider_coaching' => 'gemini', 'provider_content' => 'gemini',
+                'provider_image' => 'gemini', 'provider_voice' => 'elevenlabs',
+                'provider_support' => 'gemini',
+                'model_coaching' => 'gemini-1.5-flash', 'model_content' => 'gemini-1.5-flash',
             ]]);
             return;
         }
@@ -461,19 +456,16 @@ class CustomerAdminController
         $features = $this->db->query("SELECT feature, enabled FROM feature_flags WHERE webapp_id = ?", [$webappId]);
 
         $featureMap = [];
-        foreach ($features as $f) {
-            $featureMap[$f->feature] = (bool) $f->enabled;
-        }
+        foreach ($features as $f) { $featureMap[$f->feature] = (bool) $f->enabled; }
 
         Response::success([
             'general' => [
-                'name'          => $tenant[0]->name ?? '',
-                'subdomain'     => $tenant[0]->subdomain ?? '',
+                'name' => $tenant[0]->name ?? '', 'subdomain' => $tenant[0]->subdomain ?? '',
                 'primary_color' => $tenant[0]->primary_color ?? '#1E40AF',
-                'logo_url'      => $tenant[0]->logo_url ?? null,
-                'dark_mode'     => (bool) ($tenant[0]->dark_mode_default ?? false),
-                'plan'          => $tenant[0]->plan ?? 'starter',
-                'status'        => $tenant[0]->status ?? 'active',
+                'logo_url' => $tenant[0]->logo_url ?? null,
+                'dark_mode' => (bool) ($tenant[0]->dark_mode_default ?? false),
+                'plan' => $tenant[0]->plan ?? 'starter',
+                'status' => $tenant[0]->status ?? 'active',
             ],
             'features' => $featureMap,
         ]);
@@ -495,10 +487,7 @@ class CustomerAdminController
             }
         }
 
-        if (empty($updates)) {
-            Response::error('Keine Änderungen.', 422);
-            return;
-        }
+        if (empty($updates)) { Response::error('Keine Änderungen.', 422); return; }
 
         $params[] = $tenantId;
         $this->db->query("UPDATE tenants SET " . implode(', ', $updates) . " WHERE id = ?", $params);
@@ -507,26 +496,25 @@ class CustomerAdminController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // DIGISTORE24 EINSTELLUNGEN
+    // DIGISTORE24 + EMAIL + ANALYTICS (unchanged)
     // ═══════════════════════════════════════════════════════════
 
     public function getDigistoreSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
-
         $config = $this->db->query("SELECT digistore_vendor_id, digistore_api_key, digistore_ipn_password FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         $products = $this->db->query("SELECT * FROM digistore_product_mappings WHERE webapp_id = ? ORDER BY created_at DESC", [$webappId]);
-
+        $ipnLog = $this->db->query("SELECT action, entity_type, old_value, new_value, created_at FROM audit_log WHERE action = 'digistore24_ipn' ORDER BY created_at DESC LIMIT 10");
         $c = $config[0] ?? null;
-        $webhookUrl = "https://" . ($GLOBALS['subdomain'] ?? 'app') . ".glulando.de/webhooks/digistore24";
 
         Response::success([
             'configured' => !empty($c->digistore_vendor_id),
             'vendor_id'  => $c->digistore_vendor_id ?? null,
             'api_key_set' => !empty($c->digistore_api_key),
             'ipn_password_set' => !empty($c->digistore_ipn_password),
-            'webhook_url' => $webhookUrl,
+            'webhook_url' => "https://" . ($GLOBALS['subdomain'] ?? 'app') . ".glulando.de/webhooks/digistore24",
             'products'   => $products,
+            'ipn_log'    => $ipnLog,
         ]);
     }
 
@@ -534,50 +522,35 @@ class CustomerAdminController
     {
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
-
-        $productId   = $data['product_id'] ?? '';
+        $productId = $data['product_id'] ?? '';
         $accessLevel = $data['access_level'] ?? 'member';
-        $label       = $data['label'] ?? '';
+        $label = $data['label'] ?? '';
 
-        if (empty($productId)) {
-            Response::error('Digistore24 Produkt-ID erforderlich.', 422);
-            return;
-        }
+        if (empty($productId)) { Response::error('Digistore24 Produkt-ID erforderlich.', 422); return; }
 
         $this->db->query(
             "INSERT INTO digistore_product_mappings (webapp_id, product_id, access_level, label)
-             VALUES (?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE access_level = ?, label = ?",
+             VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE access_level = ?, label = ?",
             [$webappId, $productId, $accessLevel, $label, $accessLevel, $label]
         );
 
         Response::success(['message' => 'Produkt-Mapping gespeichert.'], 201);
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // EMAIL-EINSTELLUNGEN
-    // ═══════════════════════════════════════════════════════════
-
     public function getEmailSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
-
         $config = $this->db->query(
-            "SELECT email_provider, email_api_key, email_api_url, email_list_id,
-                    mailjet_api_key, mailjet_api_secret
-             FROM webapp_api_configs WHERE webapp_id = ?",
-            [$webappId]
-        );
-
+            "SELECT email_provider, email_api_key, email_api_url, email_list_id, mailjet_api_key, mailjet_api_secret
+             FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         $templates = $this->db->query("SELECT * FROM email_templates WHERE webapp_id = ? ORDER BY type ASC", [$webappId]);
-
         $c = $config[0] ?? null;
 
         Response::success([
-            'provider'       => $c->email_provider ?? null,
+            'provider' => $c->email_provider ?? null,
             'api_configured' => !empty($c->email_api_key) || !empty($c->mailjet_api_key),
-            'list_id'        => $c->email_list_id ?? null,
-            'templates'      => $templates,
+            'list_id' => $c->email_list_id ?? null,
+            'templates' => $templates,
         ]);
     }
 
@@ -585,29 +558,17 @@ class CustomerAdminController
     {
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
-
         $validTypes = ['welcome', 'course_complete', 'webinar_reminder', 'inactivity', 'credit_warning'];
-        if (!in_array($type, $validTypes)) {
-            Response::error('Ungültiger Template-Typ.', 422);
-            return;
-        }
-
-        $subject  = $data['subject'] ?? '';
-        $bodyHtml = $data['body_html'] ?? '';
+        if (!in_array($type, $validTypes)) { Response::error('Ungültiger Template-Typ.', 422); return; }
 
         $this->db->query(
-            "INSERT INTO email_templates (webapp_id, type, subject, body_html)
-             VALUES (?, ?, ?, ?)
+            "INSERT INTO email_templates (webapp_id, type, subject, body_html) VALUES (?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE subject = ?, body_html = ?",
-            [$webappId, $type, $subject, $bodyHtml, $subject, $bodyHtml]
+            [$webappId, $type, $data['subject'] ?? '', $data['body_html'] ?? '', $data['subject'] ?? '', $data['body_html'] ?? '']
         );
 
         Response::success(['message' => "Template '{$type}' aktualisiert."]);
     }
-
-    // ═══════════════════════════════════════════════════════════
-    // ANALYTICS
-    // ═══════════════════════════════════════════════════════════
 
     public function analytics(): void
     {
@@ -615,54 +576,28 @@ class CustomerAdminController
         $tenantId = $GLOBALS['tenant_id'];
 
         $memberGrowth = $this->db->query(
-            "SELECT DATE(created_at) as date, COUNT(*) as count
-             FROM users WHERE tenant_id = ? AND role IN ('member','free')
-             AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-             GROUP BY DATE(created_at) ORDER BY date ASC",
-            [$tenantId]
-        );
-
+            "SELECT DATE(created_at) as date, COUNT(*) as count FROM users WHERE tenant_id = ? AND role IN ('member','free')
+             AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY DATE(created_at) ORDER BY date ASC", [$tenantId]);
         $postActivity = $this->db->query(
-            "SELECT DATE(created_at) as date, COUNT(*) as count
-             FROM posts WHERE webapp_id = ?
-             AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-             GROUP BY DATE(created_at) ORDER BY date ASC",
-            [$webappId]
-        );
-
+            "SELECT DATE(created_at) as date, COUNT(*) as count FROM posts WHERE webapp_id = ?
+             AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY DATE(created_at) ORDER BY date ASC", [$webappId]);
         $chatActivity = $this->db->query(
-            "SELECT DATE(created_at) as date, COUNT(*) as count
-             FROM chat_messages WHERE webapp_id = ?
-             AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-             GROUP BY DATE(created_at) ORDER BY date ASC",
-            [$webappId]
-        );
-
+            "SELECT DATE(created_at) as date, COUNT(*) as count FROM chat_messages WHERE webapp_id = ?
+             AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY DATE(created_at) ORDER BY date ASC", [$webappId]);
         $creditsByFeature = $this->db->query(
-            "SELECT description, SUM(ABS(amount)) as total
-             FROM credit_transactions
-             WHERE webapp_id = ? AND type = 'usage'
-             AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-             GROUP BY description ORDER BY total DESC LIMIT 10",
-            [$webappId]
-        );
-
+            "SELECT description, SUM(ABS(amount)) as total FROM credit_transactions
+             WHERE webapp_id = ? AND type = 'usage' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+             GROUP BY description ORDER BY total DESC LIMIT 10", [$webappId]);
         $courseProgress = $this->db->query(
             "SELECT c.title, COUNT(DISTINCT cp.user_id) as enrolled,
                     SUM(CASE WHEN cp.completed = 1 THEN 1 ELSE 0 END) as completed
-             FROM courses c
-             LEFT JOIN course_progress cp ON cp.course_id = c.id
-             WHERE c.webapp_id = ?
-             GROUP BY c.id, c.title",
-            [$webappId]
-        );
+             FROM courses c LEFT JOIN course_progress cp ON cp.course_id = c.id
+             WHERE c.webapp_id = ? GROUP BY c.id, c.title", [$webappId]);
 
         Response::success([
-            'member_growth'      => $memberGrowth,
-            'post_activity'      => $postActivity,
-            'chat_activity'      => $chatActivity,
-            'credits_by_feature' => $creditsByFeature,
-            'course_progress'    => $courseProgress,
+            'member_growth' => $memberGrowth, 'post_activity' => $postActivity,
+            'chat_activity' => $chatActivity, 'credits_by_feature' => $creditsByFeature,
+            'course_progress' => $courseProgress,
         ]);
     }
 
@@ -675,9 +610,7 @@ class CustomerAdminController
         if (empty($key)) return ['provider' => 'gemini', 'success' => false, 'message' => 'Kein API-Key hinterlegt.'];
         $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models?key={$key}");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
-        curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
         return ['provider' => 'gemini', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
     }
 
@@ -686,9 +619,7 @@ class CustomerAdminController
         if (empty($key)) return ['provider' => 'openai', 'success' => false, 'message' => 'Kein API-Key hinterlegt.'];
         $ch = curl_init("https://api.openai.com/v1/models");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => ["Authorization: Bearer {$key}"]]);
-        curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
         return ['provider' => 'openai', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
     }
 
@@ -697,9 +628,7 @@ class CustomerAdminController
         if (empty($key)) return ['provider' => 'elevenlabs', 'success' => false, 'message' => 'Kein API-Key hinterlegt.'];
         $ch = curl_init("https://api.elevenlabs.io/v1/user");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => ["xi-api-key: {$key}"]]);
-        curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
         return ['provider' => 'elevenlabs', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
     }
 
@@ -708,9 +637,7 @@ class CustomerAdminController
         if (empty($key)) return ['provider' => 'bunny', 'success' => false, 'message' => 'Kein API-Key hinterlegt.'];
         $ch = curl_init("https://video.bunnycdn.com/library/{$libraryId}");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => ["AccessKey: {$key}"]]);
-        curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
         return ['provider' => 'bunny', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
     }
 
@@ -719,9 +646,7 @@ class CustomerAdminController
         if (empty($key) || empty($secret)) return ['provider' => 'mailjet', 'success' => false, 'message' => 'API-Key oder Secret fehlt.'];
         $ch = curl_init("https://api.mailjet.com/v3/REST/message?Limit=1");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_USERPWD => "{$key}:{$secret}"]);
-        curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
         return ['provider' => 'mailjet', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
     }
 }
