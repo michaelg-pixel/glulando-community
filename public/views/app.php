@@ -2,26 +2,27 @@
 <html lang="de">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="description" content="glulando — Deine KI-Business-Community">
     <meta name="theme-color" content="#1E40AF">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>glulando — KI Business Navigator</title>
     <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260228-2200">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260228-v2">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
-        #app-loading { display: flex; align-items: center; justify-content: center; min-height: 100vh; flex-direction: column; gap: 16px; }
+        #app-loading { display: flex; align-items: center; justify-content: center; min-height: 100vh; min-height: 100dvh; flex-direction: column; gap: 16px; }
         #app-loading .spinner { width: 40px; height: 40px; border: 3px solid #DBEAFE; border-top-color: #1E40AF; border-radius: 50%; animation: spin 0.8s linear infinite; }
         #app-loading p { color: #6B7280; font-size: 14px; }
         @keyframes spin { to { transform: rotate(360deg); } }
         body.dark { background: #0F172A; color: #E2E8F0; }
         body.dark #app-loading .spinner { border-color: #1E3A5F; border-top-color: #3B82F6; }
         body.dark #app-loading p { color: #94A3B8; }
-        @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.85; } }
     </style>
     <script>if(localStorage.getItem('gl_dark')==='1'){document.documentElement.classList.add('dark');document.addEventListener('DOMContentLoaded',function(){document.body.classList.add('dark')})}</script>
 </head>
@@ -35,17 +36,17 @@
     <script>
         window.__GLULANDO__ = {
             apiBase: '/api/v1',
-            version: '1.5.0',
+            version: '2.0.0',
             env: 'production',
             debug: false,
             features: {},
             tenant: null,
         };
     </script>
-    <script src="/assets/js/app.js?v=20260228-2200"></script>
-    <script src="/assets/js/pages.js?v=20260228-2200"></script>
-    <script src="/assets/js/member-pages.js?v=20260228-2200"></script>
-    <script src="/assets/js/admin-pages.js?v=20260228-2200"></script>
-    <script src="/assets/js/superadmin-pages.js?v=20260228-2200"></script>
+    <script src="/assets/js/app.js?v=20260228-v2"></script>
+    <script src="/assets/js/pages.js?v=20260228-v2"></script>
+    <script src="/assets/js/member-pages.js?v=20260228-v2"></script>
+    <script src="/assets/js/admin-pages.js?v=20260228-v2"></script>
+    <script src="/assets/js/superadmin-pages.js?v=20260228-v2"></script>
 </body>
 </html>
