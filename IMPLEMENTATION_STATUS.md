@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 28.02.2026, 00:15 Uhr
+> Letzte Aktualisierung: 28.02.2026, 00:45 Uhr
 
 ---
 
@@ -10,7 +10,7 @@
 |------------|--------|
 | PHP Platform (`glulando.de`) | ✅ Deployed |
 | MCP Bridge (`bridge.glulando.de`) | ✅ Läuft (pm2) |
-| MySQL (36 Tabellen) | ✅ Aktiv |
+| MySQL (39 Tabellen) | ✅ Aktiv |
 
 ```bash
 cd /home/glulando/htdocs/glulando.de && git pull origin main
@@ -56,46 +56,53 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 ### Block 12: Affiliate-Programm ✅ CODE FERTIG
 1 Datei, 10 Endpunkte. Click-Tracking, Conversion, Werbematerial, Top-Ranking.
 
+### Block 13: SuperAdmin Dashboard ✅ CODE FERTIG
+1 Datei, 17 Endpunkte. KPIs, Kunden, WebApps, Verträge, Credits, Settings, Audit, Suche.
+
 ---
 
-### Block 13: SuperAdmin Dashboard ✅ CODE FERTIG (28.02.2026)
+### Block 14: KundenAdmin Dashboard ✅ CODE FERTIG (28.02.2026)
 
 | Datei | Beschreibung |
 |-------|-------------|
-| `src/controllers/SuperAdminController.php` | Vollständiges SuperAdmin-Dashboard |
+| `src/controllers/CustomerAdminController.php` | Kunden-Admin Dashboard pro WebApp |
 
-**Endpunkte:**
+**Neue DB-Tabellen (3):**
+- `webapp_ai_settings` — KI-Agent Konfiguration pro WebApp
+- `digistore_product_mappings` — Produkt-ID → Access-Level Mapping
+- `email_templates` — Custom Email-Templates pro WebApp
+
+**Endpunkte (18):**
 
 | Methode | Route | Beschreibung |
 |---------|-------|-------------|
-| GET | `/api/v1/superadmin/dashboard` | KPI-Dashboard (Tenants, Revenue, Engagement, Credits, Tickets) |
-| GET | `/api/v1/superadmin/search?q=` | Globale Suche (Tenants, Users, WebApps, Domains) |
-| GET | `/api/v1/superadmin/tenants/{id}/detail` | Kunden-Detail (WebApps, Verträge, Tickets, Audit) |
-| POST | `/api/v1/superadmin/tenants/{id}/suspend` | Tenant sperren |
-| POST | `/api/v1/superadmin/tenants/{id}/reactivate` | Tenant reaktivieren |
-| POST | `/api/v1/superadmin/tenants/{id}/impersonate` | Als Tenant einloggen (1h JWT) |
-| GET | `/api/v1/superadmin/webapps` | Alle WebApps (Suche, Filter, Pagination) |
-| GET | `/api/v1/superadmin/webapps/{id}/features` | Feature-Flags anzeigen |
-| PATCH | `/api/v1/superadmin/webapps/{id}/features` | Feature-Flag togglen |
-| GET | `/api/v1/superadmin/contracts` | Verträge + unsigned Tenants |
-| POST | `/api/v1/superadmin/contracts/remind` | Vertragserinnerung senden |
-| GET | `/api/v1/superadmin/credits` | Credit-Übersicht (Sort, Filter: low/zero) |
-| POST | `/api/v1/superadmin/credits/adjust` | Credits manuell anpassen (mit Begründung) |
-| GET | `/api/v1/superadmin/settings` | Plattform-Einstellungen lesen |
-| PATCH | `/api/v1/superadmin/settings` | Einstellungen aktualisieren |
-| POST | `/api/v1/superadmin/maintenance` | Maintenance-Mode togglen |
-| GET | `/api/v1/superadmin/audit-log` | Audit-Log (Filter: action, entity) |
+| GET | `/api/v1/admin/dashboard` | Admin-Dashboard (Members, Content, Credits, Engagement) |
+| GET | `/api/v1/admin/analytics` | Detaillierte Analytics (30-Tage Charts) |
+| GET | `/api/v1/admin/members` | Mitglieder-Liste (Search, Filter, Pagination) |
+| POST | `/api/v1/admin/members` | Mitglied manuell hinzufügen |
+| PATCH | `/api/v1/admin/members/{id}` | Mitglied bearbeiten (Level, Status) |
+| DELETE | `/api/v1/admin/members/{id}` | Mitglied löschen |
+| GET | `/api/v1/admin/members/export` | Member-Export (CSV-ready) |
+| GET | `/api/v1/admin/settings/general` | Allgemeine Einstellungen (Name, Logo, Farben) |
+| PATCH | `/api/v1/admin/settings/general` | Allgemeine Einstellungen aktualisieren |
+| GET | `/api/v1/admin/settings/api-keys` | API-Keys anzeigen (maskiert) |
+| PATCH | `/api/v1/admin/settings/api-keys` | API-Keys aktualisieren |
+| POST | `/api/v1/admin/settings/api-keys/test` | API-Key testen (Gemini, OpenAI, ElevenLabs, Bunny, Mailjet) |
+| GET | `/api/v1/admin/settings/ai` | KI-Agent Einstellungen |
+| PATCH | `/api/v1/admin/settings/ai` | KI-Agent Einstellungen aktualisieren |
+| GET | `/api/v1/admin/settings/digistore` | Digistore24 Konfig + IPN-Log |
+| POST | `/api/v1/admin/settings/digistore/products` | Produkt-Mapping erstellen |
+| GET | `/api/v1/admin/settings/email` | Email-Provider + Templates |
+| PATCH | `/api/v1/admin/settings/email/templates/{type}` | Email-Template bearbeiten |
 
 **Features:**
-- **Dashboard:** Alle KPIs auf einen Blick — Tenants (aktiv/suspended/cancelled/neu heute), MRR/ARR, Lifetime Revenue, Engagement (Messages/Posts/Comments 24h), Credit-Warnung (low/zero), offene Verträge, Support-Tickets
-- **Kunden-Detail:** Vollständige Ansicht mit allen WebApps + Credit-Balance, Verträge, Support-Tickets, Audit-Trail — alles in einem API-Call
-- **Impersonation:** Temporärer JWT (1h) mit Impersonation-Flag im Token, vollständig im Audit-Log protokolliert
-- **WebApp-Verwaltung:** Suche + Filter + Pagination über alle WebApps, Feature-Flag Toggle mit Audit-Logging
-- **Verträge:** Übersicht aller unterschriebenen + nicht-unterschriebenen Verträge, Massen-Erinnerung per Email
-- **Credit-Übersicht:** Sortierung nach Balance/Usage, Filter (low < 50, zero = 0), manuelle Anpassung mit Pflicht-Begründung → Audit-Log
-- **System-Einstellungen:** Alle platform_settings lesen/schreiben, Maintenance-Mode mit Custom-Message
-- **Audit-Log:** Filterbarer Viewer mit Admin-Email, Pagination
-- **Globale Suche:** Gleichzeitig über Tenants, Users, WebApps und Custom Domains
+- **Dashboard:** Members (gesamt/neu/aktiv/premium), Content (Kurse/Webinare/VSLs), Community-Engagement 24h, Credit-Balance + 30-Tage-Verbrauch
+- **Mitglieder:** Vollständige CRUD, Suche/Filter nach Level, Export, manuelle Hinzufügung mit Temp-Passwort
+- **API-Keys:** Alle 28 Provider-Keys, maskierte Anzeige (●●●●●●●●xxxx), Live-Test für Gemini/OpenAI/ElevenLabs/Bunny/Mailjet
+- **KI-Einstellungen:** Agent Name/Persona/Base-Prompt, Provider-Auswahl pro Funktion (Coaching/Content/Image/Voice/Support), Modell-Auswahl
+- **Digistore24:** Vendor-ID/API-Key, Produkt→Access-Level Mapping, Webhook-URL-Anzeige, IPN-Event-Log
+- **Email:** Provider-Status, Custom Templates (welcome/course_complete/webinar_reminder/inactivity/credit_warning)
+- **Analytics:** Member-Growth 30d, Post/Chat Activity Charts, Credit-Verbrauch nach Feature, Kurs-Fortschritt
 
 ---
 
@@ -116,7 +123,8 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 | 11: Billing + Digistore24 | 6 | ✅ Code fertig |
 | 12: Affiliate-Programm | 10 | ✅ Code fertig |
 | 13: SuperAdmin Dashboard | 17 | ✅ Code fertig |
-| **GESAMT** | **120** | |
+| 14: KundenAdmin Dashboard | 18 | ✅ Code fertig |
+| **GESAMT** | **138** | |
 
 ---
 
@@ -124,25 +132,26 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 
 ```
 src/controllers/
-├── AdminController.php          ← Block 1 (Legacy)
-├── AffiliateController.php      ← Block 12
-├── AuthController.php           ← Block 1
-├── BillingController.php        ← Block 11
-├── ChatController.php           ← Block 3
-├── CommentController.php        ← Block 4
-├── CourseController.php         ← Block 7
-├── CreditController.php         ← Block 5
-├── CustomDomainController.php   ← Block 10
-├── FeatureController.php        ← Block 1
-├── LikeController.php           ← Block 4
-├── NotificationController.php   ← Block 6
-├── OnboardingController.php     ← Block 2
-├── PostController.php           ← Block 4
-├── SuperAdminController.php     ← Block 13
-├── UserController.php           ← Block 1
-├── VslController.php            ← Block 9
-├── WebAppController.php         ← Block 1
-└── WebinarController.php        ← Block 8
+├── AdminController.php            ← Block 1 (Legacy)
+├── AffiliateController.php        ← Block 12
+├── AuthController.php             ← Block 1
+├── BillingController.php          ← Block 11
+├── ChatController.php             ← Block 3
+├── CommentController.php          ← Block 4
+├── CourseController.php           ← Block 7
+├── CreditController.php          ← Block 5
+├── CustomerAdminController.php    ← Block 14
+├── CustomDomainController.php     ← Block 10
+├── FeatureController.php          ← Block 1
+├── LikeController.php             ← Block 4
+├── NotificationController.php     ← Block 6
+├── OnboardingController.php       ← Block 2
+├── PostController.php             ← Block 4
+├── SuperAdminController.php       ← Block 13
+├── UserController.php             ← Block 1
+├── VslController.php              ← Block 9
+├── WebAppController.php           ← Block 1
+└── WebinarController.php          ← Block 8
 
 src/services/
 ├── AiService.php
@@ -154,18 +163,25 @@ src/services/
 
 ---
 
+## 🗄️ Datenbank (39 Tabellen)
+
+Neue Tabellen Block 14:
+- `webapp_ai_settings` — KI-Konfiguration pro WebApp
+- `digistore_product_mappings` — Produkt→Level Mapping
+- `email_templates` — Custom Email-Templates
+
+---
+
 ## ⚠️ Offene Punkte
 
 1. **API Keys in .env:** GEMINI_API_KEY, MAILJET_API_KEY/SECRET
 2. **Stripe Keys:** STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET
 3. **Digistore24:** DIGISTORE_IPN_PASSWORD + Produkt-IDs in platform_settings
-4. **`git pull` auf Server** — Block 2-13 deployen
+4. **`git pull` auf Server** — Block 2-14 deployen
 5. **Cronjobs** für Nurture + Credit-Warning + Subscription-Prüfung
-6. **Frontend (SPA)** — 120 API-Endpunkte stehen, JavaScript-App fehlt
+6. **Frontend (SPA)** — 138 API-Endpunkte stehen, JavaScript-App fehlt
 7. **APP_DEBUG=false** vor Launch
 8. **acme.sh** auf Server installieren (für Custom Domains)
-9. **sudoers** für www-data (acme.sh + nginx reload)
-10. **Digistore24 IPN URL** registrieren: `https://glulando.de/api/webhooks/digistore24`
 
 ---
 
@@ -177,7 +193,7 @@ src/services/
 | ~~Pro-WebApp-Billing + Digistore24~~ | ~~Phase 6~~ | ✅ Block 11 |
 | ~~Affiliate-Programm~~ | ~~Phase 6b~~ | ✅ Block 12 |
 | ~~SuperAdmin Dashboard~~ | ~~Phase 7A~~ | ✅ Block 13 |
-| KundenAdmin Dashboard | Phase 7B | ⏳ |
+| ~~KundenAdmin Dashboard~~ | ~~Phase 7B~~ | ✅ Block 14 |
 | Support-System (KI-Tickets) | Phase 7C | ⏳ |
 | Launch-Vorbereitung + DSGVO | Phase 8 | ⏳ |
 | **🚀 LAUNCH** | **Phase 9** | 🎯 |
