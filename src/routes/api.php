@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1-12 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Domains, Billing, Affiliates)
+ * REST API v1 — Block 1-13 (Auth, Onboarding, Chat, Community, Credits, Mail, Courses, Webinars, VSLs, Domains, Billing, Affiliates, SuperAdmin)
  */
 
 use Glulando\Core\Router;
@@ -23,6 +23,7 @@ use Glulando\Controllers\VslController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\BillingController;
 use Glulando\Controllers\AffiliateController;
+use Glulando\Controllers\SuperAdminController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -133,7 +134,7 @@ return function (Router $router) {
 
     // ─── Admin Routes ───────────────────────────────────────
     $router->group('/api/v1/admin', function ($r) {
-        // Tenants
+        // Tenants (Legacy)
         $r->get('/tenants',                    [AdminController::class, 'tenants']);
         $r->get('/tenants/{id}',               [AdminController::class, 'tenant']);
         $r->patch('/tenants/{id}',             [AdminController::class, 'updateTenant']);
@@ -181,15 +182,46 @@ return function (Router $router) {
     // ─── SuperAdmin Routes ──────────────────────────────────
     $router->group('/api/v1/superadmin', function ($r) {
 
-        // Custom Domains
+        // ─── Dashboard (Block 13) ──────────────────────────
+        $r->get('/dashboard',                      [SuperAdminController::class, 'dashboard']);
+        $r->get('/search',                         [SuperAdminController::class, 'globalSearch']);
+
+        // ─── Kunden-Verwaltung (Block 13) ──────────────────
+        $r->get('/tenants/{id}/detail',            [SuperAdminController::class, 'tenantDetail']);
+        $r->post('/tenants/{id}/suspend',          [SuperAdminController::class, 'suspendTenant']);
+        $r->post('/tenants/{id}/reactivate',       [SuperAdminController::class, 'reactivateTenant']);
+        $r->post('/tenants/{id}/impersonate',      [SuperAdminController::class, 'impersonate']);
+
+        // ─── WebApp-Verwaltung (Block 13) ──────────────────
+        $r->get('/webapps',                        [SuperAdminController::class, 'webapps']);
+        $r->get('/webapps/{id}/features',          [SuperAdminController::class, 'webappFeatures']);
+        $r->patch('/webapps/{id}/features',        [SuperAdminController::class, 'toggleFeature']);
+
+        // ─── Verträge & Compliance (Block 13) ──────────────
+        $r->get('/contracts',                      [SuperAdminController::class, 'contracts']);
+        $r->post('/contracts/remind',              [SuperAdminController::class, 'remindContracts']);
+
+        // ─── Credit-Übersicht (Block 13) ───────────────────
+        $r->get('/credits',                        [SuperAdminController::class, 'creditsOverview']);
+        $r->post('/credits/adjust',                [SuperAdminController::class, 'adjustCredits']);
+
+        // ─── System-Einstellungen (Block 13) ───────────────
+        $r->get('/settings',                       [SuperAdminController::class, 'settings']);
+        $r->patch('/settings',                     [SuperAdminController::class, 'updateSettings']);
+        $r->post('/maintenance',                   [SuperAdminController::class, 'toggleMaintenance']);
+
+        // ─── Audit-Log (Block 13) ──────────────────────────
+        $r->get('/audit-log',                      [SuperAdminController::class, 'auditLog']);
+
+        // ─── Custom Domains (Block 10) ─────────────────────
         $r->get('/domains',                        [CustomDomainController::class, 'superadminIndex']);
         $r->post('/domains/{id}/retry-ssl',        [CustomDomainController::class, 'retrySsl']);
 
-        // Revenue Dashboard (Block 11)
+        // ─── Revenue Dashboard (Block 11) ──────────────────
         $r->get('/billing/revenue',                [BillingController::class, 'revenue']);
         $r->post('/billing/activate',              [BillingController::class, 'manualActivate']);
 
-        // Affiliates (Block 12)
+        // ─── Affiliates (Block 12) ─────────────────────────
         $r->get('/affiliates',                     [AffiliateController::class, 'superadminIndex']);
         $r->patch('/affiliates/{id}',              [AffiliateController::class, 'superadminUpdate']);
         $r->post('/affiliates/assets',             [AffiliateController::class, 'superadminCreateAsset']);
