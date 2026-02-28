@@ -1,6 +1,6 @@
 # 📊 IMPLEMENTATION STATUS — glulando Platform
 
-> Letzte Aktualisierung: 28.02.2026, 02:15 Uhr
+> Letzte Aktualisierung: 28.02.2026, 03:00 Uhr
 
 ---
 
@@ -10,7 +10,7 @@
 |------------|--------|
 | PHP Platform (`glulando.de`) | ✅ Deployed |
 | MCP Bridge (`bridge.glulando.de`) | ✅ Läuft (pm2) |
-| MySQL (41 Tabellen) | ✅ Aktiv |
+| MySQL (46 Tabellen) | ✅ Aktiv |
 
 ```bash
 cd /home/glulando/htdocs/glulando.de && git pull origin main
@@ -62,63 +62,78 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 ### Block 14: KundenAdmin Dashboard ✅ CODE FERTIG
 1 Datei, 18 Endpunkte. Members, API-Keys, KI-Settings, Digistore, Email, Analytics.
 
+### Block 15: Support-System (Phase 7C) ✅ CODE FERTIG
+2 Dateien, 19 Endpunkte. KI-Tickets, Eskalation, Voice, Canned Responses, Stats.
+
 ---
 
-### Block 15: Support-System (Phase 7C) ✅ CODE FERTIG (28.02.2026)
+### Block 16: DSGVO & Launch-Vorbereitung (Phase 8) ✅ CODE FERTIG (28.02.2026)
 
 | Datei | Beschreibung |
 |-------|-------------|
-| `src/controllers/SupportController.php` | Support-Tickets — Member + Admin Endpunkte |
-| `src/services/SupportService.php` | KI-Agent-Antworten, Eskalationslogik, Voice/TTS |
+| `src/controllers/ComplianceController.php` | DSGVO-Compliance, Legal Pages, Cookie-Consent, Launch-Checklist |
 
-**Neue DB-Tabellen (2):**
-- `support_escalation_rules` — Eskalationsregeln pro WebApp (Keyword, Max-AI-Replies, Premium, Zufriedenheit)
-- `support_canned_responses` — Antwort-Vorlagen für Admin
+**Neue DB-Tabellen (5):**
+- `legal_pages` — Impressum, Datenschutz, AGB, AVV, Widerrufsbelehrung (pro WebApp + Plattform-Fallback, versioniert)
+- `cookie_consents` — Cookie-Einwilligung (essential/analytics/marketing) mit IP + User-Agent
+- `data_deletion_requests` — DSGVO Art.17 Löschanfragen mit Status-Workflow
+- `email_opt_ins` — Double-Opt-In Tracking mit Token-Bestätigung
+- `consent_log` — Lückenlose Einwilligungshistorie (TOS, Datenschutz, AVV, Marketing, Cookies)
 
-**Erweiterte DB-Tabellen (2):**
-- `support_tickets` — +10 Spalten: category, escalation_reason, escalated_at, resolved_at, closed_at, satisfaction_rating, satisfaction_comment, ai_confidence, message_count, last_message_at, is_read_by_admin, is_read_by_user + 3 Indices
-- `support_messages` — +1 Spalte: is_internal + 2 Indices
+**Endpunkte (20):**
 
-**Endpunkte (19):**
-
-*Member (6):*
+*Öffentlich (4):*
 
 | Methode | Route | Beschreibung |
 |---------|-------|-------------|
-| POST | `/api/v1/support/tickets` | Neues Ticket + KI-Antwort |
-| GET | `/api/v1/support/tickets` | Eigene Tickets auflisten |
-| GET | `/api/v1/support/tickets/{id}` | Ticket-Detail mit Nachrichten |
-| POST | `/api/v1/support/tickets/{id}/messages` | Nachricht senden + KI-Antwort |
-| POST | `/api/v1/support/tickets/{id}/rate` | Zufriedenheitsbewertung (1-5) |
-| POST | `/api/v1/support/tickets/{id}/close` | Ticket schließen |
+| GET | `/api/v1/legal/{type}` | Legal-Page anzeigen (Impressum/Datenschutz/AGB/AVV) |
+| POST | `/api/v1/cookie-consent` | Cookie-Einwilligung speichern |
+| GET | `/api/v1/email/confirm/{token}` | Double-Opt-In bestätigen |
+| GET | `/api/v1/launch/health` | System-Health-Check |
 
-*Admin (13):*
+*Member — DSGVO (5):*
 
 | Methode | Route | Beschreibung |
 |---------|-------|-------------|
-| GET | `/api/v1/admin/support/tickets` | Alle Tickets (Filter, Suche, Pagination) |
-| GET | `/api/v1/admin/support/tickets/{id}` | Ticket-Detail inkl. interne Notizen |
-| PATCH | `/api/v1/admin/support/tickets/{id}` | Status/Priority/Assignment ändern |
-| POST | `/api/v1/admin/support/tickets/{id}/messages` | Admin-Nachricht (Text/Voice/Intern) |
-| POST | `/api/v1/admin/support/tickets/{id}/escalate` | Manuell eskalieren |
-| POST | `/api/v1/admin/support/tickets/{id}/voice-url` | Bunny.net Voice-Upload-URL |
-| POST | `/api/v1/admin/support/tickets/{id}/tts` | Text-zu-Sprache Fallback (OpenAI TTS) |
-| GET | `/api/v1/admin/support/stats` | Support-Statistiken (Übersicht, Täglich, Kategorien, Eskalationsrate) |
-| GET | `/api/v1/admin/support/escalation-rules` | Eskalationsregeln anzeigen |
-| PATCH | `/api/v1/admin/support/escalation-rules` | Eskalationsregeln aktualisieren |
-| GET | `/api/v1/admin/support/canned-responses` | Antwort-Vorlagen auflisten |
-| POST | `/api/v1/admin/support/canned-responses` | Vorlage erstellen |
-| DELETE | `/api/v1/admin/support/canned-responses/{id}` | Vorlage löschen |
+| GET | `/api/v1/privacy/my-data` | Eigene Daten exportieren (Art. 20 DSGVO) |
+| POST | `/api/v1/privacy/delete-request` | Datenlöschung beantragen (Art. 17 DSGVO) |
+| GET | `/api/v1/privacy/delete-status` | Status der Löschanfrage |
+| GET | `/api/v1/privacy/consents` | Eigene Einwilligungen einsehen |
+| POST | `/api/v1/privacy/consents` | Einwilligung erteilen/widerrufen |
 
-**Features:**
-- **KI-Agent:** Automatische Antworten via Gemini/OpenAI/Claude (Provider wählbar), kontextbezogen mit Gesprächsverlauf
-- **Eskalation (automatisch):** Keyword-Erkennung (refund, kündigen, Bug...), max KI-Antworten ohne Lösung, niedrige Confidence, Premium-User Priorität
-- **Eskalation (manuell):** Admin kann jederzeit eskalieren mit Begründung
-- **Voice-Support:** Admin kann Sprachnachrichten aufnehmen (Mikrofon → Bunny.net), Audioplayer im Chat, TTS-Fallback (OpenAI) wenn kein Mikrofon
-- **Ticket-Management:** Status-Flow (open → in_progress → waiting → resolved → closed), Priority (low/normal/high/urgent), Unread-Tracking, Sortierung nach Dringlichkeit
-- **Canned Responses:** Wiederverwendbare Antwort-Vorlagen mit Nutzungszähler
-- **Statistics:** Offene/Eskalierte Tickets, Avg Resolution Time, Satisfaction Rating, Tägliche Trends, Top-Kategorien
-- **Interne Notizen:** Admin kann is_internal Nachrichten senden die Member nicht sehen
+*Admin (5):*
+
+| Methode | Route | Beschreibung |
+|---------|-------|-------------|
+| GET | `/api/v1/admin/legal` | Alle Legal Pages |
+| POST | `/api/v1/admin/legal` | Legal Page erstellen/aktualisieren |
+| PATCH | `/api/v1/admin/legal/{id}/publish` | Legal Page veröffentlichen |
+| GET | `/api/v1/admin/compliance/consents` | Einwilligungsübersicht Members |
+| GET | `/api/v1/admin/compliance/opt-ins` | Double-Opt-In Status |
+
+*SuperAdmin (6):*
+
+| Methode | Route | Beschreibung |
+|---------|-------|-------------|
+| GET | `/api/v1/superadmin/compliance/deletions` | Alle Löschanfragen |
+| PATCH | `/api/v1/superadmin/compliance/deletions/{id}` | Löschanfrage bearbeiten + Daten löschen |
+| POST | `/api/v1/superadmin/compliance/data-export/{uid}` | Daten-Export für beliebigen User |
+| GET | `/api/v1/superadmin/compliance/consent-stats` | Plattform-weite Consent-Statistiken |
+| GET | `/api/v1/superadmin/launch/checklist` | Launch-Checklist (10 Prüfpunkte) |
+| GET | `/api/v1/superadmin/launch/readiness` | Launch-Readiness-Score (0-100%) |
+
+**DSGVO-Features:**
+- **Daten-Export (Art. 20):** Vollständiger JSON-Export aller personenbezogenen Daten (Profil, Posts, Chats, Memory, Credits, Tickets, Consents)
+- **Recht auf Löschung (Art. 17):** Anfrage-Workflow (pending → processing → completed), tatsächliche Löschung + Anonymisierung aller Daten, Audit-Trail
+- **Cookie-Consent:** 3-Stufen (Essential/Analytics/Marketing), Session-Tracking, IP + User-Agent Protokollierung
+- **Double-Opt-In:** Token-basierte Email-Bestätigung, Tracking in DB
+- **Consent-Log:** Lückenlose Historie aller Einwilligungen mit Timestamp + IP (DSGVO-Nachweis)
+- **Legal Pages:** Versioniert, WebApp-spezifisch mit Plattform-Fallback, Publish-Workflow
+
+**Launch-Features:**
+- **Health-Check:** DB-Status, Tabellen-Count, Platform-Settings, Maintenance-Mode
+- **Launch-Checklist:** 10 automatische Prüfpunkte (Legal Pages, Stripe, Digistore, Email, Debug, Demo-WebApp...)
+- **Readiness-Score:** 0-100% Score mit Blocker-Liste
 
 ---
 
@@ -141,7 +156,8 @@ cd /home/glulando/htdocs/glulando.de && git pull origin main
 | 13: SuperAdmin Dashboard | 17 | ✅ Code fertig |
 | 14: KundenAdmin Dashboard | 18 | ✅ Code fertig |
 | 15: Support-System (7C) | 19 | ✅ Code fertig |
-| **GESAMT** | **157** | |
+| 16: DSGVO & Launch (8) | 20 | ✅ Code fertig |
+| **GESAMT** | **177** | |
 
 ---
 
@@ -155,6 +171,7 @@ src/controllers/
 ├── BillingController.php          ← Block 11
 ├── ChatController.php             ← Block 3
 ├── CommentController.php          ← Block 4
+├── ComplianceController.php       ← Block 16
 ├── CourseController.php           ← Block 7
 ├── CreditController.php          ← Block 5
 ├── CustomerAdminController.php    ← Block 14
@@ -182,40 +199,49 @@ src/services/
 
 ---
 
-## 🗄️ Datenbank (41 Tabellen)
+## 🗄️ Datenbank (46 Tabellen)
 
-Neue Tabellen Block 15:
-- `support_escalation_rules` — Eskalationsregeln pro WebApp
-- `support_canned_responses` — Antwort-Vorlagen
-
-Erweitert Block 15:
-- `support_tickets` — +12 Spalten (category, escalation, satisfaction, tracking)
-- `support_messages` — +1 Spalte (is_internal)
+Neue Tabellen Block 16:
+- `legal_pages` — Rechtliche Seiten (versioniert, pro WebApp)
+- `cookie_consents` — Cookie-Einwilligung
+- `data_deletion_requests` — DSGVO-Löschanfragen
+- `email_opt_ins` — Double-Opt-In
+- `consent_log` — Einwilligungshistorie
 
 ---
 
-## ⚠️ Offene Punkte
+## ⚠️ Offene Punkte (vor Deploy)
 
 1. **API Keys in .env:** GEMINI_API_KEY, MAILJET_API_KEY/SECRET
-2. **Stripe Keys:** STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET
-3. **Digistore24:** DIGISTORE_IPN_PASSWORD + Produkt-IDs in platform_settings
-4. **`git pull` auf Server** — Block 2-15 deployen
+2. **Stripe Keys:** STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET → in Stripe Dashboard registrieren
+3. **Digistore24:** DIGISTORE_IPN_PASSWORD + 3 Produkte anlegen (Starter/Pro/Enterprise)
+4. **`git pull` auf Server** — Block 2-16 deployen
 5. **Cronjobs** für Nurture + Credit-Warning + Subscription-Prüfung
-6. **Frontend (SPA)** — 157 API-Endpunkte stehen, JavaScript-App fehlt
+6. **Frontend (SPA)** — 177 API-Endpunkte stehen, JavaScript-App fehlt
 7. **APP_DEBUG=false** vor Launch
 8. **acme.sh** auf Server installieren (für Custom Domains)
+9. **Legal Pages** befüllen (Impressum, Datenschutz, AGB) — Texte eintragen
+10. **UptimeRobot** einrichten (glulando.de + bridge.glulando.de)
+11. **Backup-Cronjob** (täglich mysqldump)
 
 ---
 
-## 🗺️ Nächste Phasen laut Roadmap
+## 🗺️ Roadmap-Status
 
 | Phase | Inhalt | Status |
 |-------|--------|--------|
-| ~~Custom Domains~~ | ~~Phase 5b~~ | ✅ Block 10 |
-| ~~Pro-WebApp-Billing + Digistore24~~ | ~~Phase 6~~ | ✅ Block 11 |
-| ~~Affiliate-Programm~~ | ~~Phase 6b~~ | ✅ Block 12 |
-| ~~SuperAdmin Dashboard~~ | ~~Phase 7A~~ | ✅ Block 13 |
-| ~~KundenAdmin Dashboard~~ | ~~Phase 7B~~ | ✅ Block 14 |
-| ~~Support-System (KI-Tickets)~~ | ~~Phase 7C~~ | ✅ Block 15 |
-| Launch-Vorbereitung + DSGVO | Phase 8 | ⏳ Nächster Block |
-| **🚀 LAUNCH** | **Phase 9** | 🎯 |
+| ~~1~~ | ~~DB + Auth + Design~~ | ✅ Block 1 |
+| ~~2~~ | ~~Community Feed~~ | ✅ Block 4 |
+| ~~3~~ | ~~KI-Agents~~ | ✅ Block 2+3 |
+| ~~4~~ | ~~Video-Kurse~~ | ✅ Block 7 |
+| ~~5~~ | ~~Webinare + VSL~~ | ✅ Block 8+9 |
+| ~~5b~~ | ~~Custom Domains~~ | ✅ Block 10 |
+| ~~6~~ | ~~Billing + Digistore24~~ | ✅ Block 11 |
+| ~~6b~~ | ~~Affiliate-Programm~~ | ✅ Block 12 |
+| ~~7A~~ | ~~SuperAdmin~~ | ✅ Block 13 |
+| ~~7B~~ | ~~KundenAdmin~~ | ✅ Block 14 |
+| ~~7C~~ | ~~Support-System~~ | ✅ Block 15 |
+| ~~8~~ | ~~DSGVO + Launch-Vorbereitung~~ | ✅ Block 16 |
+| **🚀** | **LAUNCH — Ziel 200 Käufer** | **🎯 BEREIT** |
+| 9 | Add-Ons (ContentFlow, CRM, Booking) | ⏳ Nach Launch |
+| 10 | Advanced (Remotion, AutoPilot, Buddy) | ⏳ Q3 2026 |
