@@ -3,13 +3,18 @@
  * glulando.de — Generate Cron JWT Token
  * Erstellt einen langlebigen JWT-Token für Cronjob-API-Calls.
  *
- * Aufruf: php /var/www/glulando/scripts/generate-cron-token.php
- * Speichert Token in /etc/glulando/cron.env
+ * Aufruf: php scripts/generate-cron-token.php
+ * (aus dem Repo-Root /home/glulando/htdocs/glulando.de/)
  */
 
-require_once __DIR__ . '/../htdocs/glulando.de/vendor/autoload.php';
+$baseDir = dirname(__DIR__);
+$autoload = $baseDir . '/vendor/autoload.php';
+if (file_exists($autoload)) {
+    require_once $autoload;
+}
 
-$envFile = __DIR__ . '/../htdocs/glulando.de/.env';
+// .env laden
+$envFile = $baseDir . '/.env';
 if (file_exists($envFile)) {
     $lines = file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
     foreach ($lines as $line) {
@@ -23,6 +28,7 @@ if (file_exists($envFile)) {
 $secret = getenv('JWT_SECRET');
 if (!$secret) {
     echo "❌ JWT_SECRET nicht in .env gesetzt!\n";
+    echo "   .env gesucht in: {$envFile}\n";
     exit(1);
 }
 
