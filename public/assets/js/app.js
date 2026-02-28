@@ -2,6 +2,13 @@
  * glulando SPA — Core Application
  * Vanilla JS Single Page Application
  * Router + API Client + Auth + Core Pages
+ * 
+ * FIX 28.02.2026:
+ * - Auth: Refresh-Token via Cookie (credentials:include) + localStorage Fallback
+ * - Sidebar: Vollständige SuperAdmin + Admin Navigation
+ * - Router: superadmin-Route-Schutz
+ * - Register: first_name/last_name → name-Kombination
+ * - Admin Dashboard: KPI-Mapping an CustomerAdminController angepasst
  */
 
 // ═══════════════════════════════════════════════════
@@ -27,7 +34,7 @@ const API = {
         const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
         if (State.token) headers['Authorization'] = `Bearer ${State.token}`;
 
-        const opts = { method, headers };
+        const opts = { method, headers, credentials: 'include' };
         if (body && method !== 'GET') opts.body = JSON.stringify(body);
 
         try {
@@ -51,14 +58,19 @@ const API = {
 
     async refreshToken() {
         try {
+            // Cookie wird automatisch via credentials:'include' mitgesendet
+            // + localStorage-Wert als Fallback im Body
             const res = await fetch(this.base + '/auth/refresh', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
                 body: JSON.stringify({ refresh_token: localStorage.getItem('gl_refresh') }),
             });
             if (!res.ok) return false;
             const data = await res.json();
             State.token = data.data.access_token;
             localStorage.setItem('gl_token', State.token);
+            // Refresh-Token aus Response für localStorage-Sync
             if (data.data.refresh_token) localStorage.setItem('gl_refresh', data.data.refresh_token);
             return true;
         } catch { return false; }
@@ -92,6 +104,13 @@ const Router = {
 
         if (!matched) { matched = this.routes['/404'] || { handler: () => Page404() }; }
         if (matched.auth && !State.token) { return Router.navigate('/login', true); }
+
+        // SuperAdmin-Schutz: NUR superadmin darf auf /superadmin/* Routen
+        if (matched.superadmin && State.user?.role !== 'superadmin') {
+            return Router.navigate('/dashboard', true);
+        }
+
+        // Admin-Schutz: admin ODER superadmin darf auf /admin/* Routen
         if (matched.admin && State.user?.role !== 'admin' && State.user?.role !== 'superadmin') {
             return Router.navigate('/dashboard', true);
         }
@@ -128,6 +147,8 @@ const Auth = {
         const data = await API.get('/users/me');
         if (!data) { this.logout(); return false; }
         State.user = data.user || data;
+        State.webapp = data.webapp || null;
+        State.features = data.features || {};
         return true;
     },
 
@@ -135,6 +156,7 @@ const Auth = {
         const res = await fetch(API.base + '/auth/login', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            credentials: 'include', // Cookie empfangen
             body: JSON.stringify({ email, password }),
         });
         const data = await res.json();
@@ -142,15 +164,23 @@ const Auth = {
         State.token = data.data.access_token;
         State.user = data.data.user;
         localStorage.setItem('gl_token', State.token);
+        // Refresh-Token auch in localStorage als Fallback
         if (data.data.refresh_token) localStorage.setItem('gl_refresh', data.data.refresh_token);
         return true;
     },
 
     async register(formData) {
+        // first_name + last_name → name kombinieren
+        const payload = { ...formData };
+        if (payload.first_name && !payload.name) {
+            payload.name = (payload.first_name + ' ' + (payload.last_name || '')).trim();
+        }
+
         const res = await fetch(API.base + '/auth/register', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(formData),
+            credentials: 'include', // Cookie empfangen
+            body: JSON.stringify(payload),
         });
         const data = await res.json();
         if (!res.ok) { Toast.error(data.message || 'Registrierung fehlgeschlagen'); return false; }
@@ -162,6 +192,8 @@ const Auth = {
     },
 
     logout() {
+        // Server-Logout (Cookie löschen)
+        fetch(API.base + '/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
         State.token = null; State.user = null;
         localStorage.removeItem('gl_token');
         localStorage.removeItem('gl_refresh');
@@ -242,6 +274,11 @@ const Icons = {
     robot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 11V3"/><circle cx="12" cy="3" r="1"/><path d="M7 15h.01M17 15h.01M7 19h10"/></svg>',
     zap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
     globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>',
+    dollar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>',
+    file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+    link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>',
+    list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
 };
 
 const icon = (name, cls = '') => `<span class="icon ${cls}">${Icons[name] || ''}</span>`;
@@ -272,12 +309,11 @@ const Layout = {
                     ${navLink('/chat', 'chat', 'KI-Coach')}
                     ${navLink('/feed', 'users', 'Community')}
                     ${navLink('/courses', 'book', 'Kurse')}
+                    ${navLink('/webinars', 'video', 'Webinare')}
                     ${navLink('/content', 'calendar', 'ContentFlow')}
                     ${navLink('/crm', 'target', 'SmartCRM')}
                     ${navLink('/credits', 'credit', 'Credits')}
-                    ${navLink('/webinars', 'video', 'Webinare')}
                     ${navLink('/support', 'support', 'Support')}
-                    ${navLink('/profile', 'settings', 'Profil')}
 
                     ${isAdmin ? `
                     <div class="sidebar-section">
@@ -285,26 +321,40 @@ const Layout = {
                     </div>
                     ${navLink('/admin', 'chart', 'Übersicht')}
                     ${navLink('/admin/members', 'users', 'Mitglieder')}
+                    ${navLink('/admin/courses', 'book', 'Kurse')}
+                    ${navLink('/admin/webinars', 'video', 'Webinare')}
+                    ${navLink('/admin/vsls', 'video', 'VSLs')}
+                    ${navLink('/admin/support', 'support', 'Support')}
+                    ${navLink('/admin/analytics', 'chart', 'Analytics')}
                     ${navLink('/admin/settings', 'settings', 'Einstellungen')}
                     ${navLink('/admin/booking', 'calendar', 'Termine')}
                     ` : ''}
 
                     ${isSuperAdmin ? `
-                    <div class="sidebar-section" style="margin-top:8px;">
+                    <div class="sidebar-section">
                         <span>${icon('zap')} SuperAdmin</span>
                     </div>
-                    ${navLink('/superadmin', 'globe', 'Plattform')}
+                    ${navLink('/superadmin', 'globe', 'Dashboard')}
+                    ${navLink('/superadmin/tenants', 'users', 'Kunden')}
+                    ${navLink('/superadmin/webapps', 'link', 'WebApps')}
+                    ${navLink('/superadmin/contracts', 'file', 'Verträge')}
+                    ${navLink('/superadmin/credits', 'credit', 'Credits')}
+                    ${navLink('/superadmin/revenue', 'dollar', 'Revenue')}
+                    ${navLink('/superadmin/settings', 'settings', 'System')}
+                    ${navLink('/superadmin/audit', 'list', 'Audit-Log')}
                     ${navLink('/superadmin/launch', 'zap', 'Launch-Check')}
                     ` : ''}
                 </div>
                 <div class="sidebar-footer">
-                    <div class="flex items-center gap-3">
-                        <div class="avatar" style="width:32px;height:32px;font-size:13px;">${H.initials(u)}</div>
-                        <div class="truncate" style="flex:1;">
-                            <div class="text-sm font-semibold" style="color:#fff;">${H.esc(u?.name || u?.first_name || '')} ${H.esc(u?.last_name || '')}</div>
-                            <div class="text-sm" style="color:#64748B;">${H.esc(u?.email || '')}</div>
+                    <a href="/profile" data-link style="text-decoration:none;color:inherit;">
+                        <div class="flex items-center gap-3">
+                            <div class="avatar" style="width:32px;height:32px;font-size:13px;">${H.initials(u)}</div>
+                            <div class="truncate" style="flex:1;">
+                                <div class="text-sm font-semibold" style="color:#fff;">${H.esc(u?.first_name || u?.name?.split(' ')[0] || '')} ${H.esc(u?.last_name || '')}</div>
+                                <div class="text-sm" style="color:#64748B;">${H.esc(u?.email || '')}</div>
+                            </div>
                         </div>
-                    </div>
+                    </a>
                     <span class="badge badge-${u?.role === 'superadmin' ? 'warning' : u?.role === 'admin' ? 'info' : 'neutral'}" style="margin-top:8px;">${u?.role || 'member'}</span>
                 </div>
             </nav>
@@ -446,7 +496,7 @@ async function PageDashboard(_, el) {
                 <div style="opacity:.8;font-size:14px;">Du hast Zugriff auf alle Admin-Funktionen. Konfiguriere deinen KI-Agent, verwalte Mitglieder und Einstellungen.</div>
             </div>
             <div class="flex gap-2" style="margin-left:auto;">
-                <a href="/admin/settings" data-link class="btn btn-sm" style="background:#fff;color:#1E40AF;font-weight:600;">⚙️ KI-Agent einrichten</a>
+                <a href="/admin/settings#ai" data-link class="btn btn-sm" style="background:#fff;color:#1E40AF;font-weight:600;">⚙️ KI-Agent einrichten</a>
                 <a href="/admin" data-link class="btn btn-sm" style="background:rgba(255,255,255,.2);color:#fff;">Admin-Panel →</a>
             </div>
         </div>
@@ -510,7 +560,6 @@ async function PageChat(_, el) {
         </div>
     </div>`;
 
-    // Chat-History laden
     const history = await API.get('/chat/history');
     if (history?.messages?.length) {
         const msgs = document.getElementById('chat-messages');
@@ -594,7 +643,7 @@ async function PageFeed(_, el) {
                     <div class="post-header">
                         <div class="avatar">${H.initials(p)}</div>
                         <div>
-                            <div class="font-semibold">${H.esc(p.first_name || '')} ${H.esc(p.last_name || '')}</div>
+                            <div class="font-semibold">${H.esc(p.first_name || p.name || '')} ${H.esc(p.last_name || '')}</div>
                             <div class="post-meta">${H.ago(p.created_at)}</div>
                         </div>
                     </div>
@@ -877,12 +926,12 @@ async function PageNotifications(_, el) {
         </div>
     `).join('');
 
-    // Alle als gelesen markieren
     API.post('/notifications/read-all');
     State.unreadCount = 0;
 }
 
 // ─── Admin Dashboard ────────────────────────────
+// FIX: KPI-Mapping an CustomerAdminController::dashboard() angepasst
 async function PageAdmin(_, el) {
     Layout.setTitle('Admin-Panel');
     el.innerHTML = '<h1 class="page-title">Admin Dashboard</h1><div id="admin-area"><div class="skeleton" style="height:300px"></div></div>';
@@ -892,10 +941,14 @@ async function PageAdmin(_, el) {
 
     area.innerHTML = `
     <div class="kpi-grid">
-        <div class="card kpi-card"><div class="kpi-label">Mitglieder</div><div class="kpi-value">${data?.total_members ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Aktiv (7 Tage)</div><div class="kpi-value">${data?.active_7d ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Beiträge</div><div class="kpi-value">${data?.total_posts ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Offene Tickets</div><div class="kpi-value">${data?.open_tickets ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Mitglieder</div><div class="kpi-value">${data?.members?.total ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Aktiv (7 Tage)</div><div class="kpi-value">${data?.members?.active_7d ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Beiträge (24h)</div><div class="kpi-value">${data?.engagement?.posts_24h ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Credit-Balance</div><div class="kpi-value">${data?.credits?.balance ?? 0}</div></div>
+    </div>
+    <div class="grid-2 mb-4">
+        <div class="card kpi-card"><div class="kpi-label">Kurse</div><div class="kpi-value">${data?.content?.courses ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Webinare</div><div class="kpi-value">${data?.content?.webinars ?? 0}</div></div>
     </div>
     <h2 class="font-semibold mb-3">Schnellzugriff</h2>
     <div class="kpi-grid">
@@ -905,11 +958,11 @@ async function PageAdmin(_, el) {
         <a href="/admin/members" data-link class="card" style="text-decoration:none;">
             <div class="card-body flex items-center gap-3">${icon('users')} <div><div class="font-semibold">Mitglieder</div><div class="text-sm text-muted">Verwalten & Rollen</div></div></div>
         </a>
+        <a href="/admin/courses" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('book')} <div><div class="font-semibold">Kurse</div><div class="text-sm text-muted">Erstellen & Bearbeiten</div></div></div>
+        </a>
         <a href="/admin/settings" data-link class="card" style="text-decoration:none;">
             <div class="card-body flex items-center gap-3">${icon('settings')} <div><div class="font-semibold">Einstellungen</div><div class="text-sm text-muted">API-Keys, Design, E-Mail</div></div></div>
-        </a>
-        <a href="/admin/booking" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('calendar')} <div><div class="font-semibold">Termine</div><div class="text-sm text-muted">Buchungen verwalten</div></div></div>
         </a>
     </div>`;
 }
@@ -923,14 +976,14 @@ async function PageAdminMembers(_, el) {
     const list = document.getElementById('members-list');
 
     list.innerHTML = `<div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Name</th><th>E-Mail</th><th>Rolle</th><th>Status</th><th>Registriert</th></tr></thead>
+        <thead><tr><th>Name</th><th>E-Mail</th><th>Level</th><th>Status</th><th>Registriert</th></tr></thead>
         <tbody>
             ${(data?.members || []).map(m => `
                 <tr>
                     <td class="font-semibold">${H.esc(m.first_name || m.name || '')} ${H.esc(m.last_name || '')}</td>
                     <td>${H.esc(m.email)}</td>
-                    <td><span class="badge badge-neutral">${m.role}</span></td>
-                    <td><span class="badge ${m.status === 'active' ? 'badge-success' : 'badge-danger'}">${m.status || 'aktiv'}</span></td>
+                    <td><span class="badge badge-neutral">${m.access_level || 'free'}</span></td>
+                    <td><span class="badge ${m.status === 'active' ? 'badge-success' : m.status === 'banned' ? 'badge-danger' : 'badge-warning'}">${m.status || 'active'}</span></td>
                     <td class="text-muted text-sm">${new Date(m.created_at).toLocaleDateString('de-DE')}</td>
                 </tr>
             `).join('') || '<tr><td colspan="5" style="text-align:center;padding:32px;" class="text-muted">Keine Mitglieder</td></tr>'}
@@ -973,16 +1026,12 @@ Router.add('/404', Page404);
 // BOOT
 // ═══════════════════════════════════════════════════
 (async () => {
-    // Dark Mode
+    // Dark Mode (inline im Head wäre besser, aber hier als Fallback)
     if (State.darkMode) document.body.classList.add('dark');
 
-    // Toast System
     Toast.init();
-
-    // Router
     Router.init();
 
-    // Auth Check
     const loggedIn = await Auth.init();
     const path = location.pathname;
 
@@ -993,7 +1042,7 @@ Router.add('/404', Page404);
             Router.resolve();
         }
     } else {
-        if (path !== '/login' && path !== '/register') {
+        if (path !== '/login' && path !== '/register' && !path.startsWith('/booking/')) {
             Router.navigate('/login', true);
         } else {
             Router.resolve();
