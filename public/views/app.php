@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260301-v40">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260301-v41">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -35,6 +35,60 @@
         body.dark .modal-content { background:#1E293B; }
         /* Coaching-Room Chat Styles */
         .flex-row-reverse { flex-direction: row-reverse; }
+        /* Gruppen-Coaching Styles */
+        .gc-room { display:flex;flex-direction:column;height:calc(100vh - 120px); }
+        .gc-room__header { display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border,#E5E7EB);flex-shrink:0; }
+        .gc-room__header-left { display:flex;align-items:center;gap:12px; }
+        .gc-room__title { display:flex;align-items:center;gap:8px; }
+        .gc-room__title h2 { margin:0;font-size:18px; }
+        .gc-room__body { display:flex;flex:1;overflow:hidden; }
+        .gc-room__chat { display:flex;flex-direction:column;flex:1;min-width:0; }
+        .gc-room__sidebar { width:240px;flex-shrink:0;border-left:1px solid var(--border,#E5E7EB);padding:16px;overflow-y:auto; }
+        .gc-room__sidebar h3 { margin:0 0 12px;font-size:14px; }
+        .gc-messages { flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px; }
+        .gc-messages__empty { text-align:center;padding:40px;color:var(--text-muted,#6B7280); }
+        .gc-room__input { padding:12px 16px;border-top:1px solid var(--border,#E5E7EB);flex-shrink:0; }
+        .gc-input__form { display:flex;gap:8px;align-items:flex-end; }
+        .gc-input__textarea { flex:1;resize:none;border:1px solid var(--border,#E5E7EB);border-radius:8px;padding:10px 12px;font-size:14px;font-family:inherit;background:var(--bg-primary,#fff);color:inherit; }
+        body.dark .gc-input__textarea { background:#1E293B;border-color:#334155; }
+        .gc-input__send { height:42px;width:42px;display:flex;align-items:center;justify-content:center;font-size:18px; }
+        .gc-input__hint { font-size:12px;color:var(--text-muted,#6B7280);margin-top:8px; }
+        .gc-msg { display:flex;gap:8px;animation:gcFadeIn 0.2s ease; }
+        .gc-msg--system { justify-content:center;padding:4px 0; }
+        .gc-msg--system span { font-size:12px;color:var(--text-muted,#6B7280);font-style:italic; }
+        .gc-msg__avatar { width:32px;height:32px;border-radius:50%;background:var(--primary,#1E40AF);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex-shrink:0; }
+        .gc-msg--ai .gc-msg__avatar { background:#059669; }
+        .gc-msg__body { max-width:75%;padding:10px 14px;border-radius:12px;background:var(--bg-secondary,#F3F4F6);border-bottom-left-radius:4px; }
+        body.dark .gc-msg__body { background:#1E293B; }
+        .gc-msg--own .gc-msg__body { background:var(--primary,#1E40AF);color:#fff;border-radius:12px;border-bottom-right-radius:4px;margin-left:auto; }
+        .gc-msg--own { flex-direction:row-reverse; }
+        .gc-msg--ai .gc-msg__body { background:#ECFDF5;border-left:3px solid #059669; }
+        body.dark .gc-msg--ai .gc-msg__body { background:#064E3B; }
+        .gc-msg--pending { opacity:0.6; }
+        .gc-msg__name { font-size:12px;font-weight:600;margin-bottom:4px;color:var(--text-muted,#6B7280); }
+        .gc-msg--own .gc-msg__name { color:rgba(255,255,255,0.7); }
+        .gc-msg__text { font-size:14px;line-height:1.5; }
+        .gc-msg__meta { font-size:11px;color:var(--text-muted,#6B7280);margin-top:6px; }
+        .gc-voice-player { margin-top:8px; }
+        .gc-badge { display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600; }
+        .gc-badge--live { background:#DC2626;color:#fff;animation:gcPulse 2s infinite; }
+        .gc-badge--mode { background:var(--bg-secondary,#F3F4F6);color:var(--text-muted,#6B7280); }
+        .gc-badge--voice { background:#7C3AED;color:#fff; }
+        .gc-participant { display:flex;align-items:center;gap:6px;padding:4px 0;font-size:13px; }
+        .gc-participant--me { font-weight:600; }
+        .gc-participant__status { font-size:10px; }
+        .gc-hand-queue { margin-top:16px;padding-top:12px;border-top:1px solid var(--border,#E5E7EB); }
+        .gc-hand-queue h4 { margin:0 0 8px;font-size:13px; }
+        .gc-hand-queue__empty { font-size:12px;color:var(--text-muted,#6B7280); }
+        .admin-gc__grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px; }
+        @keyframes gcFadeIn { from { opacity:0;transform:translateY(4px); } to { opacity:1;transform:none; } }
+        @keyframes gcPulse { 0%,100% { opacity:1; } 50% { opacity:0.7; } }
+        @media (max-width:768px) {
+            .gc-room__sidebar { display:none; }
+            .gc-room__body { flex-direction:column; }
+            .gc-msg__body { max-width:90%; }
+            .admin-gc__grid { grid-template-columns:1fr; }
+        }
     </style>
     <script>if(localStorage.getItem('gl_dark')==='1'){document.documentElement.classList.add('dark');document.addEventListener('DOMContentLoaded',function(){document.body.classList.add('dark')})}</script>
 </head>
@@ -45,38 +99,40 @@
             <p>glulando wird geladen...</p>
         </div>
     </div>
-    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.0.0', env: 'production', debug: false };</script>
+    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.1.0', env: 'production', debug: false };</script>
     <!-- 1. Core SPA (v2.4 Auth-Fix) -->
-    <script src="/assets/js/app.js?v=20260301-v40"></script>
-    <script src="/assets/js/pages.js?v=20260301-v40"></script>
+    <script src="/assets/js/app.js?v=20260301-v41"></script>
+    <script src="/assets/js/pages.js?v=20260301-v41"></script>
     <!-- 2. Member Pages -->
-    <script src="/assets/js/member-pages.js?v=20260301-v40"></script>
-    <!-- 3. Feature-Upgrades: Community v2, Chat v2, 1:1 Coaching -->
-    <script src="/assets/js/community-v2.js?v=20260301-v40"></script>
-    <script src="/assets/js/chat-v2.js?v=20260301-v40"></script>
-    <script src="/assets/js/coaching-room.js?v=20260301-v40"></script>
+    <script src="/assets/js/member-pages.js?v=20260301-v41"></script>
+    <!-- 3. Feature-Upgrades: Community v2, Chat v2, 1:1 Coaching, Gruppen-Coaching -->
+    <script src="/assets/js/community-v2.js?v=20260301-v41"></script>
+    <script src="/assets/js/chat-v2.js?v=20260301-v41"></script>
+    <script src="/assets/js/coaching-room.js?v=20260301-v41"></script>
+    <script src="/assets/js/group-coaching-room.js?v=20260301-v41"></script>
     <!-- 4. Admin: Editors + KI-Generator -->
-    <script src="/assets/js/admin-editors.js?v=20260301-v40"></script>
-    <script src="/assets/js/admin-ai-generator.js?v=20260301-v40"></script>
-    <script src="/assets/js/admin-ai-integration.js?v=20260301-v40"></script>
-    <!-- 5. Admin: Pages + Skills + Credits + Integrationen + Agent-Tools -->
-    <script src="/assets/js/admin-pages.js?v=20260301-v40"></script>
-    <script src="/assets/js/admin-contentflow.js?v=20260301-v40"></script>
-    <script src="/assets/js/admin-skills.js?v=20260301-v40"></script>
-    <script src="/assets/js/admin-credits.js?v=20260301-v40"></script>
-    <script src="/assets/js/admin-integrations.js?v=20260301-v40"></script>
-    <script src="/assets/js/admin-agent-tools.js?v=20260301-v40"></script>
+    <script src="/assets/js/admin-editors.js?v=20260301-v41"></script>
+    <script src="/assets/js/admin-ai-generator.js?v=20260301-v41"></script>
+    <script src="/assets/js/admin-ai-integration.js?v=20260301-v41"></script>
+    <!-- 5. Admin: Pages + Skills + Credits + Integrationen + Agent-Tools + Gruppen-Coaching -->
+    <script src="/assets/js/admin-pages.js?v=20260301-v41"></script>
+    <script src="/assets/js/admin-contentflow.js?v=20260301-v41"></script>
+    <script src="/assets/js/admin-skills.js?v=20260301-v41"></script>
+    <script src="/assets/js/admin-credits.js?v=20260301-v41"></script>
+    <script src="/assets/js/admin-integrations.js?v=20260301-v41"></script>
+    <script src="/assets/js/admin-agent-tools.js?v=20260301-v41"></script>
+    <script src="/assets/js/admin-group-coaching.js?v=20260301-v41"></script>
     <!-- 6. Admin: Patches -->
-    <script src="/assets/js/admin-patches.js?v=20260301-v40"></script>
-    <script src="/assets/js/settings-patches.js?v=20260301-v40"></script>
-    <script src="/assets/js/sidebar-patches.js?v=20260301-v40"></script>
+    <script src="/assets/js/admin-patches.js?v=20260301-v41"></script>
+    <script src="/assets/js/settings-patches.js?v=20260301-v41"></script>
+    <script src="/assets/js/sidebar-patches.js?v=20260301-v41"></script>
     <!-- 7. SuperAdmin (modular v3.0) -->
-    <script src="/assets/js/superadmin-core.js?v=20260301-v40"></script>
-    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260301-v40"></script>
-    <script src="/assets/js/superadmin-tenants.js?v=20260301-v40"></script>
-    <script src="/assets/js/superadmin-finance.js?v=20260301-v40"></script>
-    <script src="/assets/js/superadmin-support.js?v=20260301-v40"></script>
-    <script src="/assets/js/superadmin-settings.js?v=20260301-v40"></script>
-    <script src="/assets/js/superadmin-providers.js?v=20260301-v40"></script>
+    <script src="/assets/js/superadmin-core.js?v=20260301-v41"></script>
+    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260301-v41"></script>
+    <script src="/assets/js/superadmin-tenants.js?v=20260301-v41"></script>
+    <script src="/assets/js/superadmin-finance.js?v=20260301-v41"></script>
+    <script src="/assets/js/superadmin-support.js?v=20260301-v41"></script>
+    <script src="/assets/js/superadmin-settings.js?v=20260301-v41"></script>
+    <script src="/assets/js/superadmin-providers.js?v=20260301-v41"></script>
 </body>
 </html>
