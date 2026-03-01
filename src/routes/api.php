@@ -1,7 +1,8 @@
 <?php
 /**
  * glulando.de — Route Definitions v2.2
- * UPDATE 01.03.2026 #12: fal.ai Bild-Generierung + Bunny Video-Upload Routes
+ * UPDATE 01.03.2026 #12: SuperAdmin Support Routes (cross-tenant)
+ * UPDATE 01.03.2026 #11: KI-Content-Generator Routes
  */
 
 use Glulando\Core\Router;
@@ -175,7 +176,6 @@ return function (Router $router) {
         $r->patch('/members/{id}', [CustomerAdminController::class, 'updateMember']);
         $r->delete('/members/{id}', [CustomerAdminController::class, 'deleteMember']);
         $r->get('/members/export', [CustomerAdminController::class, 'exportMembers']);
-        // Settings
         $r->get('/settings/general', [CustomerAdminController::class, 'getGeneralSettings']);
         $r->patch('/settings/general', [CustomerAdminController::class, 'updateGeneralSettings']);
         $r->get('/settings/api-keys', [CustomerAdminController::class, 'getApiKeys']);
@@ -191,24 +191,15 @@ return function (Router $router) {
         $r->patch('/settings/credits', [AdminSettingsExtraController::class, 'updateCreditSettings']);
         $r->get('/settings/notifications', [AdminSettingsExtraController::class, 'getNotificationSettings']);
         $r->patch('/settings/notifications', [AdminSettingsExtraController::class, 'updateNotificationSettings']);
-        // Upload
         $r->post('/upload/image', [UploadController::class, 'uploadImage']);
         $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
-        // KI-Content-Generator (Text)
         $r->post('/generate/webinar', [ContentGeneratorController::class, 'generateWebinar']);
         $r->post('/generate/course', [ContentGeneratorController::class, 'generateCourse']);
         $r->post('/generate/vsl', [ContentGeneratorController::class, 'generateVsl']);
         $r->post('/generate/landing', [ContentGeneratorController::class, 'generateLanding']);
         $r->post('/generate/emails', [ContentGeneratorController::class, 'generateEmails']);
-        // KI-Bild-Generierung (fal.ai)
-        $r->post('/generate/image', [ContentGeneratorController::class, 'generateImage']);
-        // Bunny.net Video-Upload + Status
-        $r->post('/generate/upload-video', [ContentGeneratorController::class, 'uploadVideo']);
-        $r->get('/generate/video-status/{id}', [ContentGeneratorController::class, 'videoStatus']);
-        // Generator History
         $r->get('/generate/jobs', [ContentGeneratorController::class, 'jobs']);
         $r->get('/generate/jobs/{id}', [ContentGeneratorController::class, 'jobDetail']);
-        // Skills
         $r->get('/skills', [SkillController::class, 'index']);
         $r->post('/skills', [SkillController::class, 'create']);
         $r->patch('/skills/{id}', [SkillController::class, 'update']);
@@ -219,28 +210,23 @@ return function (Router $router) {
         $r->post('/skills/interview', [SkillController::class, 'processInterview']);
         $r->get('/skills/analytics', [SkillController::class, 'analytics']);
         $r->get('/skills/gaps', [SkillController::class, 'gaps']);
-        // Credits
         $r->get('/credits/packages', [CreditSettingsController::class, 'packages']);
         $r->post('/credits/packages', [CreditSettingsController::class, 'createPackage']);
         $r->patch('/credits/packages/{id}', [CreditSettingsController::class, 'updatePackage']);
         $r->delete('/credits/packages/{id}', [CreditSettingsController::class, 'deletePackage']);
         $r->get('/credits/stats', [CreditSettingsController::class, 'stats']);
-        // Mail
         $r->post('/mail/welcome', [NotificationController::class, 'sendWelcome']);
         $r->post('/mail/nurture', [NotificationController::class, 'triggerNurture']);
         $r->post('/mail/credit-warning', [NotificationController::class, 'triggerCreditWarning']);
         $r->post('/mail/re-engage', [NotificationController::class, 'triggerReEngage']);
-        // Domains
         $r->post('/domains', [CustomDomainController::class, 'create']);
         $r->patch('/domains/{id}', [CustomDomainController::class, 'update']);
         $r->delete('/domains/{id}', [CustomDomainController::class, 'delete']);
         $r->post('/domains/{id}/verify', [CustomDomainController::class, 'verify']);
         $r->get('/domains/{id}/status', [CustomDomainController::class, 'status']);
-        // Billing
         $r->get('/billing/plan', [BillingController::class, 'currentPlan']);
         $r->get('/billing/plans', [BillingController::class, 'availablePlans']);
         $r->post('/billing/checkout', [BillingController::class, 'createCheckout']);
-        // Content CRUD
         $r->get('/courses', [CourseController::class, 'index']);
         $r->post('/courses', [CourseController::class, 'create']);
         $r->patch('/courses/{id}', [CourseController::class, 'update']);
@@ -261,7 +247,6 @@ return function (Router $router) {
         $r->get('/landing-pages/{id}', [LandingPageController::class, 'show']);
         $r->patch('/landing-pages/{id}', [LandingPageController::class, 'update']);
         $r->delete('/landing-pages/{id}', [LandingPageController::class, 'delete']);
-        // Support
         $r->get('/support/tickets', [SupportController::class, 'adminTickets']);
         $r->get('/support/tickets/{id}', [SupportController::class, 'adminShowTicket']);
         $r->patch('/support/tickets/{id}', [SupportController::class, 'adminUpdateTicket']);
@@ -275,13 +260,11 @@ return function (Router $router) {
         $r->get('/support/canned-responses', [SupportController::class, 'getCannedResponses']);
         $r->post('/support/canned-responses', [SupportController::class, 'createCannedResponse']);
         $r->delete('/support/canned-responses/{id}', [SupportController::class, 'deleteCannedResponse']);
-        // Legal
         $r->get('/legal', [ComplianceController::class, 'adminLegalPages']);
         $r->post('/legal', [ComplianceController::class, 'adminSaveLegalPage']);
         $r->patch('/legal/{id}/publish', [ComplianceController::class, 'adminPublishLegalPage']);
         $r->get('/compliance/consents', [ComplianceController::class, 'adminConsentOverview']);
         $r->get('/compliance/opt-ins', [ComplianceController::class, 'adminOptInStatus']);
-        // Booking
         $r->get('/booking/slots', [AddOnController::class, 'bookingSlots']);
         $r->post('/booking/slots', [AddOnController::class, 'bookingCreateSlot']);
         $r->patch('/booking/slots/{id}', [AddOnController::class, 'bookingUpdateSlot']);
@@ -327,6 +310,13 @@ return function (Router $router) {
         $r->get('/compliance/consent-stats', [ComplianceController::class, 'superadminConsentStats']);
         $r->get('/launch/checklist', [ComplianceController::class, 'launchChecklist']);
         $r->get('/launch/readiness', [ComplianceController::class, 'launchReadiness']);
+        // Support (cross-tenant)
+        $r->get('/support/tickets', [SupportController::class, 'saTickets']);
+        $r->post('/support/tickets', [SupportController::class, 'saCreateTicket']);
+        $r->get('/support/tickets/{id}', [SupportController::class, 'saShowTicket']);
+        $r->patch('/support/tickets/{id}', [SupportController::class, 'saUpdateTicket']);
+        $r->post('/support/tickets/{id}/messages', [SupportController::class, 'saSendMessage']);
+        $r->get('/support/stats', [SupportController::class, 'saStats']);
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 
     // Health
