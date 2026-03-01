@@ -1,9 +1,12 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller
- * Block 13 (Phase 7A): Vollständiges SuperAdmin Dashboard.
- *
- * UPDATE 28.02.2026 #2: createTenant() hinzugefügt + tenants() mit webapp_count & last_login_at
+ * glulando.de — SuperAdmin Controller v2
+ * 
+ * UPDATE 01.03.2026: Pricing-Modell auf Monatsabos umgestellt
+ * - Plans: starter(€199), pro(€299), business(€399), enterprise(individuell)
+ * - Kein Lifetime mehr
+ * - Dashboard MRR aus monthly_price_eur berechnet
+ * - createTenant: neue Plan-Validierung + member_limit
  */
 
 namespace Glulando\Controllers;
@@ -15,6 +18,13 @@ use Glulando\Core\Auth;
 class SuperAdminController
 {
     private Database $db;
+
+    private array $planConfig = [
+        'starter'    => ['price' => 199, 'limit' => 250,  'credits' => 500],
+        'pro'        => ['price' => 299, 'limit' => 500,  'credits' => 1500],
+        'business'   => ['price' => 399, 'limit' => 750,  'credits' => 3000],
+        'enterprise' => ['price' => 0,   'limit' => 9999, 'credits' => 10000],
+    ];
 
     public function __construct()
     {
@@ -40,14 +50,17 @@ class SuperAdminController
         $userCount = $this->db->query("SELECT COUNT(*) as cnt FROM users");
         $activeUsers = $this->db->query("SELECT COUNT(*) as cnt FROM users WHERE last_login_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)");
 
-        $mrrData = $this->db->query("SELECT plan, COUNT(*) as cnt FROM tenants WHERE plan_billing = 'monthly' AND status = 'active' GROUP BY plan");
-        $prices = ['starter' => 49, 'professional' => 99, 'enterprise' => 199];
-        $mrr = 0;
-        foreach ($mrrData as $m) { $mrr += ($prices[$m->plan] ?? 0) * $m->cnt; }
+        // MRR direkt aus monthly_price_eur (statt hardcoded Preise)
+        $mrrData = $this->db->query(
+            "SELECT COALESCE(SUM(monthly_price_eur), 0) as mrr
+             FROM tenants WHERE subscription_status = 'active' AND status = 'active'"
+        );
+        $mrr = (float) ($mrrData[0]->mrr ?? 0);
 
-        $lifetimeRev = $this->db->query(
-            "SELECT SUM(CASE WHEN plan = 'starter' THEN 499 WHEN plan = 'professional' THEN 999 WHEN plan = 'enterprise' THEN 1999 ELSE 0 END) as total
-             FROM tenants WHERE plan_billing = 'lifetime' AND status != 'suspended'"
+        // Gesamtumsatz (kumuliert)
+        $totalRevenue = $this->db->query(
+            "SELECT COALESCE(SUM(monthly_price_eur), 0) as total
+             FROM tenants WHERE status != 'suspended'"
         );
 
         $engagement = $this->db->query(
@@ -69,7 +82,7 @@ class SuperAdminController
             'tenants'      => $tenantStats[0] ?? null,
             'webapps'      => (int) ($webappCount[0]->cnt ?? 0),
             'users'        => ['total' => (int) ($userCount[0]->cnt ?? 0), 'active_7d' => (int) ($activeUsers[0]->cnt ?? 0)],
-            'revenue'      => ['mrr' => $mrr, 'arr' => $mrr * 12, 'lifetime_total' => (float) ($lifetimeRev[0]->total ?? 0)],
+            'revenue'      => ['mrr' => $mrr, 'arr' => $mrr * 12, 'lifetime_total' => (float) ($totalRevenue[0]->total ?? 0)],
             'engagement'   => $engagement[0] ?? null,
             'credits'      => $creditStats[0] ?? null,
             'open_tickets' => (int) ($openTickets[0]->cnt ?? 0),
@@ -80,10 +93,6 @@ class SuperAdminController
     // KUNDEN-VERWALTUNG
     // ═══════════════════════════════════════════════════
 
-    /**
-     * GET /api/v1/superadmin/tenants
-     * Liste aller Tenants mit webapp_count, member_count, last_login_at, contract_status.
-     */
     public function tenants(): void
     {
         $search = $_GET['search'] ?? null;
@@ -104,7 +113,8 @@ class SuperAdminController
         $whereClause = !empty($where) ? "WHERE " . implode(' AND ', $where) : '';
 
         $tenants = $this->db->query(
-            "SELECT t.id, t.name, t.subdomain, t.plan, t.plan_billing, t.status,
+            "SELECT t.id, t.name, t.subdomain, t.plan, t.plan_billing, t.member_limit,
+                    t.monthly_price_eur, t.subscription_status, t.status,
                     t.created_at, t.contract_signed_at, t.tos_accepted_at,
                     u.email, u.first_name, u.last_name, u.last_login_at,
                     (SELECT COUNT(*) FROM users WHERE tenant_id = t.id AND role NOT IN ('admin','superadmin')) as member_count,
@@ -124,7 +134,7 @@ class SuperAdminController
 
     /**
      * POST /api/v1/superadmin/tenants
-     * Kunden (Tenant + Admin-User) manuell anlegen.
+     * Kunden (Tenant + Admin-User + WebApp) manuell anlegen.
      */
     public function createTenant(): void
     {
@@ -135,7 +145,7 @@ class SuperAdminController
         $email      = strtolower(trim($data['email'] ?? ''));
         $subdomain  = strtolower(trim($data['subdomain'] ?? ''));
         $plan       = $data['plan'] ?? 'starter';
-        $billing    = $data['billing_type'] ?? 'lifetime';
+        $billing    = $data['billing_type'] ?? 'monthly';
         $password   = $data['password'] ?? null;
         $sendEmail  = (bool) ($data['send_welcome_email'] ?? true);
 
@@ -152,87 +162,101 @@ class SuperAdminController
             Response::error('Ungültige Subdomain. Nur Kleinbuchstaben, Zahlen und Bindestriche (min. 3 Zeichen).', 422);
             return;
         }
-        if (!in_array($plan, ['starter', 'professional', 'enterprise'])) {
-            Response::error('Ungültiger Plan.', 422);
+        if (!isset($this->planConfig[$plan])) {
+            Response::error('Ungültiger Plan. Erlaubt: starter, pro, business, enterprise', 422);
             return;
         }
+        if (!in_array($billing, ['monthly', 'yearly'])) {
+            $billing = 'monthly';
+        }
 
-        // Duplikat-Check E-Mail
+        // Duplikat-Checks
         $existingEmail = $this->db->query("SELECT id FROM users WHERE email = ? LIMIT 1", [$email]);
         if (!empty($existingEmail)) {
             Response::error('Diese E-Mail-Adresse ist bereits registriert.', 409);
             return;
         }
-
-        // Duplikat-Check Subdomain
         $existingSubdomain = $this->db->query("SELECT id FROM tenants WHERE subdomain = ? LIMIT 1", [$subdomain]);
         if (!empty($existingSubdomain)) {
             Response::error('Diese Subdomain ist bereits vergeben.', 409);
             return;
         }
 
-        // Passwort generieren falls nicht angegeben
+        // Passwort
         if (empty($password)) {
-            $password = bin2hex(random_bytes(6)); // 12-stellig
+            $password = bin2hex(random_bytes(6));
         }
-        $passwordHash = password_hash($password, PASSWORD_DEFAULT);
+        $passwordHash = password_hash($password, PASSWORD_ARGON2ID);
+
+        $config = $this->planConfig[$plan];
+        $tenantName = trim("{$firstName} {$lastName}") ?: $email;
 
         // Tenant anlegen
-        $tenantName = trim("{$firstName} {$lastName}") ?: $email;
         $this->db->query(
-            "INSERT INTO tenants (name, subdomain, plan, plan_billing, status, created_at) VALUES (?, ?, ?, ?, 'active', NOW())",
-            [$tenantName, $subdomain, $plan, $billing]
+            "INSERT INTO tenants (name, subdomain, plan, plan_billing, member_limit, monthly_price_eur,
+                    subscription_status, status, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'active', 'active', NOW())",
+            [$tenantName, $subdomain, $plan, $billing, $config['limit'], $config['price']]
         );
         $tenantId = $this->db->lastInsertId();
 
-        // Admin-User anlegen
+        // Admin-User
         $this->db->query(
-            "INSERT INTO users (tenant_id, email, password, first_name, last_name, role, access_level, created_at) VALUES (?, ?, ?, ?, ?, 'admin', 'premium', NOW())",
+            "INSERT INTO users (tenant_id, email, password, first_name, last_name, role, status, created_at)
+             VALUES (?, ?, ?, ?, ?, 'admin', 'active', NOW())",
             [$tenantId, $email, $passwordHash, $firstName, $lastName]
         );
         $userId = $this->db->lastInsertId();
 
-        // Owner-Verknüpfung
+        // Owner setzen
         $this->db->query("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
 
-        // Standard-WebApp anlegen
+        // WebApp anlegen
         $this->db->query(
-            "INSERT INTO webapps (tenant_id, name, subdomain, status, billing_plan, billing_type, created_at) VALUES (?, ?, ?, 'active', ?, ?, NOW())",
-            [$tenantId, $tenantName, $subdomain, $plan, $billing]
+            "INSERT INTO webapps (tenant_id, name, subdomain, status, billing_plan, billing_type, billing_price, created_at)
+             VALUES (?, ?, ?, 'active', ?, ?, ?, NOW())",
+            [$tenantId, "{$firstName}'s Community", $subdomain, $plan, $billing, $config['price']]
         );
         $webappId = $this->db->lastInsertId();
 
-        // Starter-Credits gutschreiben
-        $startCredits = ['starter' => 100, 'professional' => 300, 'enterprise' => 1000][$plan] ?? 100;
+        // Plan-Credits gutschreiben
+        $startCredits = $config['credits'];
         $this->db->query(
             "INSERT INTO webapp_credits (webapp_id, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + ?",
             [$webappId, $startCredits, $startCredits]
         );
         $this->db->query(
-            "INSERT INTO credit_transactions (webapp_id, type, amount, description, balance_after, created_at) VALUES (?, 'admin_grant', ?, 'Start-Credits (SuperAdmin)', ?, NOW())",
+            "INSERT INTO credit_transactions (webapp_id, type, amount, description, balance_after, created_at)
+             VALUES (?, 'admin_grant', ?, 'Start-Credits (Plan: {$plan})', ?, NOW())",
             [$webappId, $startCredits, $startCredits]
         );
 
-        // Welcome-Email senden
+        // AI Settings + Feature Flags
+        $this->db->query("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)", [$webappId]);
+
+        // Welcome-Email
         if ($sendEmail) {
-            // Mailjet / Email-Service aufrufen – nur loggen falls nicht verfügbar
             try {
                 $emailService = new \Glulando\Core\EmailService();
                 $emailService->send(
                     $email,
                     "{$firstName} {$lastName}",
                     'Willkommen bei glulando — Deine Zugangsdaten',
-                    "Hallo {$firstName},\n\ndein glulando-Account wurde eingerichtet.\n\nSubdomain: https://{$subdomain}.glulando.de\nE-Mail: {$email}\nPasswort: {$password}\n\nBitte ändere dein Passwort nach dem ersten Login.\n\nViel Erfolg!"
+                    "Hallo {$firstName},\n\ndein glulando-Account wurde eingerichtet.\n\n"
+                    . "Subdomain: https://{$subdomain}.glulando.de\n"
+                    . "E-Mail: {$email}\nPasswort: {$password}\n\n"
+                    . "Plan: " . ucfirst($plan) . " (€{$config['price']}/Mo, bis zu {$config['limit']} Mitglieder)\n"
+                    . "Credits: {$startCredits}\n\n"
+                    . "Bitte ändere dein Passwort nach dem ersten Login.\n\nViel Erfolg!"
                 );
             } catch (\Throwable $e) {
-                // Email-Fehler darf Anlegen nicht blockieren
                 error_log("Welcome-Email fehlgeschlagen: " . $e->getMessage());
             }
         }
 
         $this->logAudit('tenant_created', 'tenant', $tenantId, [
-            'name' => $tenantName, 'email' => $email, 'subdomain' => $subdomain, 'plan' => $plan,
-            'webapp_id' => $webappId, 'email_sent' => $sendEmail,
+            'name' => $tenantName, 'email' => $email, 'subdomain' => $subdomain,
+            'plan' => $plan, 'billing' => $billing, 'credits' => $startCredits,
         ]);
 
         Response::success([
@@ -241,34 +265,28 @@ class SuperAdminController
             'user_id'   => $userId,
             'webapp_id' => $webappId,
             'subdomain' => $subdomain,
+            'plan'      => $plan,
             'login_url' => "https://{$subdomain}.glulando.de/login",
         ], 201);
     }
 
-    /**
-     * PATCH /api/v1/superadmin/tenants/{id}
-     * Tenant-Status aendern (active, suspended, cancelled).
-     */
     public function updateTenantStatus(int $id): void
     {
         $data = json_decode(file_get_contents('php://input'), true);
         $status = $data['status'] ?? null;
 
         if (!$status || !in_array($status, ['active', 'suspended', 'cancelled'])) {
-            Response::error('Ungueltiger Status. Erlaubt: active, suspended, cancelled', 422);
+            Response::error('Ungültiger Status. Erlaubt: active, suspended, cancelled', 422);
             return;
         }
 
         $tenant = $this->db->query("SELECT * FROM tenants WHERE id = ?", [$id]);
-        if (empty($tenant)) {
-            Response::error('Tenant nicht gefunden.', 404);
-            return;
-        }
+        if (empty($tenant)) { Response::error('Tenant nicht gefunden.', 404); return; }
 
         $this->db->query("UPDATE tenants SET status = ? WHERE id = ?", [$status, $id]);
         $this->logAudit("tenant_{$status}", 'tenant', $id, ['old_status' => $tenant[0]->status, 'new_status' => $status]);
 
-        Response::success(['message' => "Tenant-Status auf '{$status}' geaendert."]);
+        Response::success(['message' => "Tenant-Status auf '{$status}' geändert."]);
     }
 
     public function tenantDetail(int $id): void
@@ -280,7 +298,8 @@ class SuperAdminController
         if (empty($tenant)) { Response::error('Tenant nicht gefunden.', 404); return; }
 
         $webapps = $this->db->query(
-            "SELECT w.*, wc.balance as credit_balance, (SELECT COUNT(*) FROM users WHERE tenant_id = w.tenant_id) as member_count
+            "SELECT w.*, wc.balance as credit_balance,
+                    (SELECT COUNT(*) FROM users WHERE tenant_id = w.tenant_id) as member_count
              FROM webapps w LEFT JOIN webapp_credits wc ON wc.webapp_id = w.id WHERE w.tenant_id = ?", [$id]
         );
         $contracts = $this->db->query("SELECT * FROM contracts WHERE tenant_id = ? ORDER BY created_at DESC", [$id]);
@@ -318,10 +337,7 @@ class SuperAdminController
         $token = $auth->createAccessToken($owner[0]);
         $this->logAudit('impersonation', 'tenant', $id, ['target_user' => $owner[0]->id]);
 
-        Response::success([
-            'token' => $token,
-            'message' => "Eingeloggt als {$owner[0]->email} (1h gueltig).",
-        ]);
+        Response::success(['token' => $token, 'message' => "Eingeloggt als {$owner[0]->email} (1h gültig)."]);
     }
 
     // ═══════════════════════════════════════════════════
@@ -334,7 +350,7 @@ class SuperAdminController
         $where = [];
         $params = [];
         if ($search) {
-            $where[] = "(w.name LIKE ? OR w.slug LIKE ? OR t.name LIKE ?)";
+            $where[] = "(w.name LIKE ? OR w.subdomain LIKE ? OR t.name LIKE ?)";
             $params = array_merge($params, ["%{$search}%", "%{$search}%", "%{$search}%"]);
         }
         $whereClause = !empty($where) ? "WHERE " . implode(' AND ', $where) : '';
@@ -342,8 +358,7 @@ class SuperAdminController
         $webapps = $this->db->query(
             "SELECT w.*, t.name as tenant_name, t.plan, t.status as tenant_status,
                     COALESCE(wc.balance, 0) as credit_balance,
-                    (SELECT COUNT(*) FROM users WHERE tenant_id = w.tenant_id) as member_count,
-                    (SELECT COUNT(*) FROM feature_flags WHERE webapp_id = w.id AND enabled = 1) as feature_count
+                    (SELECT COUNT(*) FROM users WHERE tenant_id = w.tenant_id) as member_count
              FROM webapps w
              JOIN tenants t ON t.id = w.tenant_id
              LEFT JOIN webapp_credits wc ON wc.webapp_id = w.id
@@ -399,16 +414,15 @@ class SuperAdminController
     {
         $data = json_decode(file_get_contents('php://input'), true);
         $tenantIds = $data['tenant_ids'] ?? [];
-        if (empty($tenantIds)) { Response::error('Keine Tenant-IDs angegeben.', 422); return; }
+        if (empty($tenantIds)) { Response::error('Keine Tenant-IDs.', 422); return; }
 
         $placeholders = implode(',', array_fill(0, count($tenantIds), '?'));
         $tenants = $this->db->query(
             "SELECT t.id, t.name, u.email FROM tenants t JOIN users u ON u.id = t.owner_user_id
              WHERE t.id IN ({$placeholders}) AND t.contract_signed_at IS NULL", $tenantIds
         );
-        $sent = count($tenants);
         foreach ($tenants as $t) { $this->logAudit('contract_reminder_sent', 'tenant', $t->id); }
-        Response::success(['message' => "{$sent} Erinnerungen versendet."]);
+        Response::success(['message' => count($tenants) . " Erinnerungen versendet."]);
     }
 
     // ═══════════════════════════════════════════════════
@@ -418,7 +432,7 @@ class SuperAdminController
     public function creditsOverview(): void
     {
         $credits = $this->db->query(
-            "SELECT w.id as webapp_id, w.name as webapp_name, w.slug, t.plan, t.name as tenant_name,
+            "SELECT w.id as webapp_id, w.name as webapp_name, w.subdomain as slug, t.plan, t.name as tenant_name,
                     COALESCE(wc.balance, 0) as balance,
                     COALESCE((SELECT SUM(ABS(amount)) FROM credit_transactions WHERE webapp_id = w.id AND type = 'usage' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)), 0) as usage_30d,
                     COALESCE((SELECT SUM(amount) FROM credit_transactions WHERE webapp_id = w.id AND type = 'purchase' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)), 0) as purchased_30d
@@ -441,7 +455,7 @@ class SuperAdminController
         $reason = $data['reason'] ?? '';
 
         if (!$webappId || !$amount) { Response::error('webapp_id und amount erforderlich.', 422); return; }
-        if (empty($reason)) { Response::error('Begruendung ist Pflicht.', 422); return; }
+        if (empty($reason)) { Response::error('Begründung ist Pflicht.', 422); return; }
 
         if ($amount > 0) {
             $this->db->query("INSERT INTO webapp_credits (webapp_id, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + ?", [$webappId, $amount, $amount]);
@@ -486,7 +500,6 @@ class SuperAdminController
     {
         $data = json_decode(file_get_contents('php://input'), true);
         $enabled = (bool) ($data['enabled'] ?? false);
-        $message = $data['message'] ?? 'Wartungsarbeiten.';
         $this->db->query("INSERT INTO platform_settings (`key`, `value`) VALUES ('maintenance_mode', ?) ON DUPLICATE KEY UPDATE `value` = ?",
             [$enabled ? 'true' : 'false', $enabled ? 'true' : 'false']);
         $this->logAudit('maintenance_toggle', 'platform', 0, ['enabled' => $enabled]);
@@ -525,7 +538,7 @@ class SuperAdminController
 
         $tenants = $this->db->query("SELECT id, name, subdomain, plan, status, 'tenant' as result_type FROM tenants WHERE name LIKE ? OR subdomain LIKE ? LIMIT 10", [$like, $like]);
         $users = $this->db->query("SELECT id, email, first_name, last_name, role, 'user' as result_type FROM users WHERE email LIKE ? OR first_name LIKE ? LIMIT 10", [$like, $like]);
-        $webapps = $this->db->query("SELECT id, name, slug, status, 'webapp' as result_type FROM webapps WHERE name LIKE ? OR slug LIKE ? LIMIT 10", [$like, $like]);
+        $webapps = $this->db->query("SELECT id, name, subdomain, status, 'webapp' as result_type FROM webapps WHERE name LIKE ? OR subdomain LIKE ? LIMIT 10", [$like, $like]);
 
         Response::success(['query' => $q, 'results' => ['tenants' => $tenants, 'users' => $users, 'webapps' => $webapps], 'total' => count($tenants) + count($users) + count($webapps)]);
     }
@@ -538,7 +551,8 @@ class SuperAdminController
     {
         $adminId = $GLOBALS['auth_user']->sub ?? 0;
         $this->db->query(
-            "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())",
+            "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, NOW())",
             [$adminId, $action, $entityType, $entityId, json_encode($newValue), $_SERVER['REMOTE_ADDR'] ?? '']
         );
     }
