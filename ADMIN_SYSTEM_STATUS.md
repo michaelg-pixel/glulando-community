@@ -1,194 +1,179 @@
-# 🔍 ADMIN SYSTEM — Status & Roadmap
+# 🔍 ADMIN SYSTEM — Vollständiger Status
 
-> Stand: 01.03.2026 | Aktualisiert nach kritischen Fixes
+> Stand: 01.03.2026 22:00 | Nach Content-Editors + Upload + Settings-Erweiterung
 
 ---
 
 ## Architektur-Überblick
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                    GLULANDO PLATTFORM                        │
-├─────────────────────────────────────────────────────────────┤
-│                                                              │
-│  SuperAdmin (Michael)          Kunden-Admins (Lars, Sabine…)│
-│  ┌──────────────┐              ┌──────────────┐             │
-│  │ /superadmin/* │              │ /admin/*      │             │
-│  │ Plattform-    │              │ Eigene WebApp │             │
-│  │ verwaltung    │              │ KI-Agent      │             │
-│  │ Revenue       │              │ Kurse, Webinare│            │
-│  │ Kunden        │              │ Mitglieder    │             │
-│  └──────┬───────┘              └──────┬───────┘             │
-│         │ hat auch /admin/*           │                      │
-│         │ für app.glulando.de         │                      │
-│         ▼                             ▼                      │
-│  ┌──────────────────────────────────────────────────────────┐│
-│  │              Members (End-User)                           ││
-│  │  Community Feed │ KI-Chat │ Kurse │ Webinare              ││
-│  └──────────────────────────────────────────────────────────┘│
-└─────────────────────────────────────────────────────────────┘
+Admin-Kunde (Coach/Trainer)
+│
+├─ /admin/settings#ai        → KI-Agent: Name, Persona, Provider, Modell, Limit
+├─ /admin/settings#keys      → API-Keys: Gemini, Claude, OpenAI, ElevenLabs, Bunny,
+│                               Stripe, Digistore24, Mailjet + Voice-ID
+├─ /admin/settings#branding  → Logo (Upload+URL), Name, Farbe
+├─ /admin/settings#notif     → E-Mail Benachrichtigungen (TODO: Backend)
+├─ /admin/settings#credits   → Credit-Preise (TODO: Backend)
+│
+├─ /admin/courses             → Kurs-Tabelle + Editor-Modal (Videos sortieren)
+├─ /admin/webinars            → Webinar-Tabelle + Editor-Modal (Video-URL, CTA)
+├─ /admin/vsls                → VSL-Tabelle + Editor-Modal (Headline, CTA, Countdown)
+├─ /admin/members             → Mitglieder CRUD, Filter, Export
+├─ /admin/analytics           → Sparklines: Members, Posts, Chat, Credits
+├─ /admin/support             → Tickets verwalten
+├─ /admin/domains             → Custom Domains + DNS-Check
+├─ /admin/legal               → Impressum, Datenschutz, AGB
+└─ /admin/booking             → Termin-Typen + Buchungen
 ```
 
-### End-to-End Flow (jetzt funktionsfähig ✅)
+### End-to-End Flows (funktionsfähig ✅)
+
+**Flow 1: KI-Chat**
+Admin Settings → webapp_ai_settings → ChatController v2 → AiService v2 → Provider API
+
+**Flow 2: Kurs erstellen**
+Admin → Kurs-Editor Modal → Titel + Beschreibung + Thumbnail Upload + Videos sortieren → POST /admin/courses → DB
+
+**Flow 3: File Upload**
+Admin → Upload-Button → UploadController → Bunny CDN (wenn Key da) ODER lokal /uploads/{webapp_id}/
+
+---
+
+## Datei-Architektur (Frontend JS)
 
 ```
-Admin konfiguriert KI           Member chattet
-┌─────────────────────┐        ┌──────────────────┐
-│ /admin/settings#ai  │        │ /chat             │
-│                     │        │                    │
-│ Name: "Coach Max"   │───────▶│ ChatController v2  │
-│ Persona: "freundl." │        │ ├─ lädt webapp_ai_ │
-│ Provider: Gemini    │        │ │  settings         │
-│ Model: gemini-2.0   │        │ ├─ baut System-    │
-│ Base Prompt: "..."  │        │ │  Prompt mit Admin │
-│                     │        │ │  Settings          │
-│ API-Key: AIza...    │───────▶│ ├─ AiService v2    │
-│ (webapp_api_configs)│        │ │  resolveApiKey()  │
-│                     │        │ │  WebApp→.env→Error│
-│ Daily Limit: 20     │───────▶│ └─ prüft Limit    │
-└─────────────────────┘        └──────────────────┘
+public/assets/js/
+├── app.js                      ← Core: Router, API, Auth, Layout, Toast, H
+├── pages.js                    ← Login, Register, 404
+├── member-pages.js             ← Dashboard, Chat, Community, Kurse, Webinare
+├── admin-editors.js    (200Z)  ← Upload-Helper, Kurs/Webinar/VSL Modals
+├── admin-pages.js      (300Z)  ← Admin-Seiten (Tabellen, Settings 5 Tabs)
+├── admin-patches.js    (110Z)  ← Button-Overrides, /admin/ Prefix Fix
+├── settings-patches.js (160Z)  ← Logo Upload, ElevenLabs Voice-ID, Digistore, Mailjet
+├── superadmin-pages.js         ← SA-Seiten
+└── superadmin-dashboard-v2.js  ← SA-Dashboard
+```
+
+**Lade-Reihenfolge (app.php):** app → pages → member → editors → admin-pages → patches → settings-patches → superadmin
+
+**Regel:** Keine JS-Datei > 300 Zeilen, keine PHP-Datei > 400 Zeilen.
+
+---
+
+## ✅ ERLEDIGT — Alle Fixes & Features
+
+### Phase D.1: Kritische Integration (Commits 2245a05 — 1ef9f91)
+
+| Fix | Datei | Was |
+|-----|-------|-----|
+| AiService v2 | AiService.php | Per-WebApp API-Keys, OpenAI, resolveModel(), resolveApiKey() |
+| ChatController v2 | ChatController.php | Admin-Prompt, Provider-Routing, Daily Limit |
+| Settings Endpoints | admin-pages.js | /settings/ai, /settings/api-keys, /settings/general |
+| Route /chat/models | api.php | Verfügbare Modelle pro WebApp |
+
+### Phase D.2: Content Editors (Commits 1945550 — b5dfc44)
+
+| Feature | Dateien | Was |
+|---------|---------|-----|
+| UploadController | UploadController.php, api.php | POST /admin/upload/image + /media, Lokal + Bunny CDN |
+| Kurs-Editor Modal | admin-editors.js | Titel, Beschreibung, Thumbnail Upload, Videos hinzufügen/sortieren/löschen, Access-Level |
+| Webinar-Editor Modal | admin-editors.js | Titel, Beschreibung, Video-URL, Thumbnail, Typ, Dauer, CTA |
+| VSL-Editor Modal | admin-editors.js | Titel, Headline, Video-URL, CTA, Countdown, Exit-Popup, Farben |
+| Button-Patches | admin-patches.js | Modals statt prompt(), /admin/ Prefix für CRUD, Edit-Buttons |
+| Settings: Logo Upload | settings-patches.js | Upload-Button + Vorschau im Branding-Tab |
+| Settings: Keys komplett | settings-patches.js | ElevenLabs Voice-ID, Bunny Library+CDN, Stripe komplett, Digistore24, Mailjet |
+| Code-Regeln | CODE_RULES.md | Max-Zeilen, Datei-Architektur, Bunny-Hinweis |
+
+### Commits (chronologisch)
+
+```
+b5dfc44 fix: Admin Patches v2 — /admin/ Prefix für toggle/delete/create
+3507d84 fix: Admin Editors v2 — /admin/ Prefix für alle CRUD-Calls
+5b767d9 feat: Settings Patches v2 — ElevenLabs, Digistore24, Mailjet, Stripe
+cea8635 docs: Code-Längen-Regeln
+3d02f23 chore: Cache-Bust v2.5.0
+12d01ea feat: Settings Patches v1 — Logo Upload, Bunny, Stripe Webhook
+cb701cf chore: admin-patches.js eingebunden
+4b2e045 feat: Admin Button Patches
+77ca3fe chore: Cache-Bust v2.4.0 + admin-editors.js + Modal CSS
+b797e31 feat: Admin Content Editors (Kurs/Webinar/VSL Modals + Upload-Helper)
+ca94b3b feat: Upload Routes + API v1.7.0
+1945550 feat: UploadController (Lokal + Bunny CDN)
+fa5df56 docs: ADMIN_SYSTEM_STATUS
+5eaea87 fix: Admin Settings v2.2 — korrekte Endpoints
+b31a50c fix: ChatController v2
+2245a05 fix: AiService v2
 ```
 
 ---
 
-## ✅ KRITISCHE FIXES — Erledigt 01.03.2026
+## Komplette API-Key Übersicht (webapp_api_configs)
 
-### Fix 1: AiService v2 — Per-WebApp API-Keys ✅
-**Commit:** 2245a05
-**Datei:** `src/services/AiService.php`
+Was der Admin-Kunde unter /admin/settings#keys konfigurieren kann:
 
-Was geändert wurde:
-- `resolveApiKey()`: Prüft erst `webapp_api_configs` (Admin-Key), dann `.env` (Plattform-Key)
-- OpenAI Provider hinzugefügt (gpt-4o, gpt-4o-mini)
-- Claude Haiku hinzugefügt
-- Gemini 1.5 Pro hinzugefügt
-- `resolveModel()`: Liest Provider/Modell aus `webapp_ai_settings`
-- `getAvailableModels()`: Prüft welche Keys verfügbar sind
-- API-Config wird pro Request gecacht (kein doppeltes DB-Query)
-
-### Fix 2: ChatController v2 — Admin-Settings für Prompt ✅
-**Commit:** b31a50c
-**Datei:** `src/controllers/ChatController.php`
-
-Was geändert wurde:
-- System-Prompt merged `webapp_ai_settings` (Admin) mit `ai_agents` (Default)
-- Priorität: `base_prompt` > `system_prompt`, `agent_name` > `name`
-- Modell-Auswahl aus `webapp_ai_settings.model_coaching`
-- Provider-Routing: `provider_coaching`, `provider_support`, `provider_content`
-- Daily Message Limit aus `daily_message_limit`
-- Agent-Aktivierung prüfen (`agent_enabled`)
-- Fallback: Wenn Admin-Key fehlschlägt → Gemini (.env)
-- Neuer Endpoint: `GET /chat/models` (verfügbare Modelle)
-- Agent-Liste zeigt Admin-konfigurierte Namen/Persona
-
-### Fix 3: Frontend — Korrekte API-Endpoints ✅
-**Commit:** 5eaea87
-**Datei:** `public/assets/js/admin-pages.js`
-
-Was geändert wurde:
-- KI-Tab: `PATCH /admin/settings/ai` (statt `/admin/ai-config`)
-- API-Keys Tab: `PATCH /admin/settings/api-keys` (statt `/admin/api-keys`)
-- Branding Tab: `PATCH /admin/settings/general` (statt `/admin/settings`)
-- KI-Felder matchen DB: `agent_name`, `agent_persona`, `base_prompt`, `provider_coaching`, `model_coaching`
-- Provider-Wechsel aktualisiert Modell-Dropdown dynamisch
-- API-Key Test-Button (`POST /admin/settings/api-keys/test`)
-- Booking: Korrekter Endpoint `/admin/booking/appointments`
-
-### Fix 4: Route + Version ✅
-**Commit:** 1ef9f91 + fb268ae
-- Neue Route: `GET /chat/models`
-- API Version 1.6.0
-- Cache-Bust v2.3.0
+| Key | UI vorhanden | Backend speichert | Zweck |
+|-----|:---:|:---:|-------|
+| gemini_api_key | ✅ | ✅ | KI-Chat (Standard) |
+| claude_api_key | ✅ | ✅ | KI-Chat (Premium) |
+| openai_api_key | ✅ | ✅ | KI-Chat (Alternativ) |
+| elevenlabs_api_key | ✅ | ✅ | Voice Clone + TTS |
+| elevenlabs_voice_id | ✅ | ✅ | Geclonte Stimme auswählen |
+| bunny_api_key | ✅ | ✅ | Video-Hosting |
+| bunny_library_id | ✅ | ✅ | Bunny Stream Library |
+| bunny_cdn_url | ✅ | ✅ | CDN Pull Zone |
+| stripe_secret_key | ✅ | ✅ | Credit-Verkauf |
+| stripe_publishable_key | ✅ | ✅ | Checkout-Frontend |
+| stripe_webhook_secret | ✅ | ✅ | Webhook-Verifizierung |
+| digistore_vendor_id | ✅ | ✅ | Digistore24 Account |
+| digistore_api_key | ✅ | ✅ | API-Automatisierung |
+| digistore_ipn_password | ✅ | ✅ | Webhook (IPN) |
+| mailjet_api_key | ✅ | ✅ | E-Mail Versand |
+| mailjet_api_secret | ✅ | ✅ | E-Mail Versand |
+| mistral_api_key | ❌ | ✅ | Zukunft |
+| groq_api_key | ❌ | ✅ | Zukunft |
+| stability_api_key | ❌ | ✅ | Bild-Generierung |
+| ideogram_api_key | ❌ | ✅ | Bild-Generierung |
+| youtube_api_key | ❌ | ✅ | YouTube Integration |
+| google_analytics_id | ❌ | ✅ | Analytics |
 
 ---
 
-## ✅ ERLEDIGT — Alle Frontend-Seiten
+## ❌ WAS NOCH FEHLT — Priorisiert
 
-### SuperAdmin (/superadmin/*) — 12 Seiten
+### Prio 1: Launch-Blocker
 
-| Route | Status |
-|-------|--------|
-| `/superadmin` Dashboard v2 | ✅ |
-| `/superadmin/tenants` | ✅ |
-| `/superadmin/webapps` | ✅ |
-| `/superadmin/contracts` | ✅ |
-| `/superadmin/credits` | ✅ |
-| `/superadmin/revenue` | ✅ |
-| `/superadmin/settings` | ✅ |
-| `/superadmin/audit` | ✅ |
-| `/superadmin/affiliates` | ✅ |
-| `/superadmin/domains` | ✅ |
-| `/superadmin/compliance` | ✅ |
-| `/superadmin/launch` | ✅ |
-
-### Admin (/admin/*) — 11 Seiten
-
-| Route | Status |
-|-------|--------|
-| `/admin` Dashboard | ✅ |
-| `/admin/members` | ✅ |
-| `/admin/courses` | ✅ |
-| `/admin/webinars` | ✅ |
-| `/admin/vsls` | ✅ |
-| `/admin/analytics` | ✅ |
-| `/admin/support` | ✅ |
-| `/admin/domains` | ✅ |
-| `/admin/legal` | ✅ |
-| `/admin/settings` (5 Tabs) | ✅ |
-| `/admin/booking` (2 Tabs) | ✅ |
-
-### Member — 7 Seiten
-
-| Route | Status |
-|-------|--------|
-| `/dashboard` | ✅ |
-| `/community` | ✅ |
-| `/chat` | ✅ |
-| `/courses` | ✅ |
-| `/webinars` | ✅ |
-| `/profile` | ✅ |
-| `/settings` | ✅ |
-
----
-
-## 🟡 MITTELFRISTIG — Noch zu bauen
-
-### Phase 2: Custom Skill Builder (CUSTOM_SKILL_BUILDER.md)
-- Geführtes KI-Interview für Coaches
-- Automatische Skill-Erstellung (10-15 Skills)
-- Skill-Editor in natürlicher Sprache
-- Proaktive Skill-Vorschläge
-- **Abhängigkeit:** Kritische Fixes ✅ erledigt
-
-### Phase 3: Erweiterte KI-Features
-
-| Feature | Aufwand | Priorität |
+| Feature | Aufwand | Was fehlt |
 |---------|---------|-----------|
-| Behavioral Engine | Groß | Mittel |
-| Style-Aware RAG | Mittel | Hoch |
-| Auto-Pilot Mode | Groß | Niedrig |
-| ContentFlow v1 | Groß | Hoch |
-| Smart CRM | Mittel | Mittel |
-| Success Pattern Recognition | Mittel | Niedrig |
-| Voice Clone | Mittel | Mittel |
-| Business Navigator | Groß | Niedrig |
+| **Stripe Webhook registrieren** | Klein | .env Keys + Stripe Dashboard URL |
+| **Credit-Preise Backend** | Klein | Endpoint für /admin/settings#credits Tab |
+| **Benachrichtigungen Backend** | Klein | Endpoint für /admin/settings#notif Tab |
+| **Upload-Ordner auf Server** | Klein | /public/uploads/ Verzeichnis + Nginx-Config |
 
----
+### Prio 2: Differenzierung
 
-## Unterstützte AI-Provider (nach Fixes)
+| Feature | Aufwand | Beschrieben in |
+|---------|---------|----------------|
+| **ElevenLabs Voice Clone Flow** | Mittel | Noch kein Doc — Stimme aufnehmen → Clone → TTS im Chat |
+| **1:1 Coaching-Räume** | Groß | Noch kein Doc — Video/Voice Chat Room |
+| **Custom Skill Builder** | Groß | CUSTOM_SKILL_BUILDER.md |
+| **ContentFlow Admin-UI** | Mittel | CONTENTFLOW.md — Backend da, Frontend fehlt |
 
-| Provider | Modelle | Status |
-|----------|---------|--------|
-| Google Gemini | gemini-2.0-flash, gemini-1.5-flash, gemini-1.5-pro | ✅ |
-| Anthropic Claude | claude-sonnet-4, claude-haiku | ✅ |
-| OpenAI | gpt-4o, gpt-4o-mini | ✅ NEU |
+### Prio 3: Erweiterung
+
+| Feature | Aufwand | Beschrieben in |
+|---------|---------|----------------|
+| Auto-Pilot Mode | Groß | AUTO_PILOT_MODE.md |
+| Smart CRM Admin-UI | Mittel | SMARTCRM.md |
+| Success Pattern Recognition | Mittel | SUCCESS_PATTERN_RECOGNITION.md |
+| Buddy System | Mittel | BUDDY_SYSTEM.md |
+| Remotion Video-Generierung | Groß | REMOTION.md |
 
 ---
 
 ## Nächste Schritte
 
-1. **git pull auf Server** → Alle Fixes deployen
-2. **Testen:** Admin → Settings → KI konfigurieren → Als Member chatten → Prüfen ob Admin-Settings greifen
-3. **Gemini API-Key** in Admin-Settings eintragen (oder in .env)
-4. **Ersten Kurs + Webinar** anlegen
-5. **Custom Skill Builder** als nächstes großes Feature
+1. `git pull` auf Server
+2. Upload-Ordner anlegen: `mkdir -p /public/uploads && chmod 755 /public/uploads`
+3. Testen: Admin → Kurs mit Videos → Webinar mit URL → VSL → Settings Keys
+4. Weiter mit Prio 1 Launch-Blocker
