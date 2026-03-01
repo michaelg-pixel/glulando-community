@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260301-v23">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260301-v24">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -23,6 +23,12 @@
         body.dark { background: #0F172A; color: #E2E8F0; }
         body.dark #app-loading .spinner { border-color: #1E3A5F; border-top-color: #3B82F6; }
         body.dark #app-loading p { color: #94A3B8; }
+        /* Modal Styles */
+        .modal-overlay { position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px; }
+        .modal { background:var(--bg-primary,#fff);border-radius:16px;width:100%;box-shadow:0 25px 50px rgba(0,0,0,0.25); }
+        .modal-header { padding:16px 20px;border-bottom:1px solid var(--border,#E5E7EB); }
+        .modal-body { padding:16px 20px; }
+        body.dark .modal { background:#1E293B; }
     </style>
     <script>if(localStorage.getItem('gl_dark')==='1'){document.documentElement.classList.add('dark');document.addEventListener('DOMContentLoaded',function(){document.body.classList.add('dark')})}</script>
 </head>
@@ -36,18 +42,19 @@
     <script>
         window.__GLULANDO__ = {
             apiBase: '/api/v1',
-            version: '2.3.0',
+            version: '2.4.0',
             env: 'production',
             debug: false,
             features: {},
             tenant: null,
         };
     </script>
-    <script src="/assets/js/app.js?v=20260301-v23"></script>
-    <script src="/assets/js/pages.js?v=20260301-v23"></script>
-    <script src="/assets/js/member-pages.js?v=20260301-v23"></script>
-    <script src="/assets/js/admin-pages.js?v=20260301-v23"></script>
-    <script src="/assets/js/superadmin-pages.js?v=20260301-v23"></script>
-    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260301-v23"></script>
+    <script src="/assets/js/app.js?v=20260301-v24"></script>
+    <script src="/assets/js/pages.js?v=20260301-v24"></script>
+    <script src="/assets/js/member-pages.js?v=20260301-v24"></script>
+    <script src="/assets/js/admin-editors.js?v=20260301-v24"></script>
+    <script src="/assets/js/admin-pages.js?v=20260301-v24"></script>
+    <script src="/assets/js/superadmin-pages.js?v=20260301-v24"></script>
+    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260301-v24"></script>
 </body>
 </html>
