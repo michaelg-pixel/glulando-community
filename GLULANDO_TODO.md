@@ -1,83 +1,56 @@
 # 🔧 GLULANDO — TODO-Liste
-## Stand: 01. März 2026 — Update #7
+## Stand: 01. März 2026 — Update #8
 
-> Plattform-Version: **v2.5.0** | API: **v1.7.0** | Cache-Bust: **v25**
-> Alle Frontend-Seiten implementiert (30+ Seiten)
-> Content-Editors, Upload-System, Settings komplett erweitert
-> Admin-CRUD Bugfix: Alle Endpoints nutzen /admin/ Prefix
+> Plattform: **v2.8.0** | API: **v1.9.0** | Cache-Bust: **v28**
+> Alle 5 Settings-Tabs funktional | 19 Controller | 215+ Endpoints | 54 DB-Tabellen
 
 ---
 
 ## ✅ KOMPLETT ERLEDIGT
 
 ### Phase D.1 — Kritische Integration
-
-| # | Was | Commits | Dateien |
-|---|-----|---------|---------|
-| ✅ | AiService v2: Per-WebApp API-Keys, OpenAI, resolveModel() | 2245a05 | AiService.php |
-| ✅ | ChatController v2: Admin-Prompt, Provider-Routing, Daily Limit | b31a50c | ChatController.php |
-| ✅ | Admin Settings: Korrekte Endpoints (/settings/ai, /api-keys, /general) | 5eaea87 | admin-pages.js |
-| ✅ | Route /chat/models + API v1.6.0 | 1ef9f91 | api.php |
+| ✅ | AiService v2, ChatController v2, Admin Settings Endpoints, /chat/models |
 
 ### Phase D.2 — Content-Editors + Upload
+| ✅ | UploadController (Lokal+Bunny), Kurs/Webinar/VSL Modals, /admin/ Prefix Fix |
 
-| # | Was | Commits | Dateien |
-|---|-----|---------|---------|
-| ✅ | UploadController: Bild + Video, Lokal + Bunny CDN | 1945550 | UploadController.php |
-| ✅ | Upload Routes: POST /admin/upload/image + /media | ca94b3b | api.php (v1.7.0) |
-| ✅ | Kurs-Editor Modal: Videos sortieren, Thumbnail Upload | 3507d84 | admin-editors.js v2 |
-| ✅ | Webinar-Editor Modal: Video-URL, CTA, Typ, Dauer | 3507d84 | admin-editors.js v2 |
-| ✅ | VSL-Editor Modal: Headline, Video, CTA, Countdown, Farben | 3507d84 | admin-editors.js v2 |
-| ✅ | **Bugfix:** Alle CRUD-Calls mit /admin/ Prefix | 3507d84 | admin-editors.js v2 |
-| ✅ | **Bugfix:** Toggle/Delete Buttons /admin/ Prefix | b5dfc44 | admin-patches.js v2 |
-| ✅ | Edit-Buttons für Kurs-Tabelle | b5dfc44 | admin-patches.js v2 |
+### Phase D.3 — Settings komplett (alle 5 Tabs)
+| ✅ | KI-Agent Tab: Provider, Modell, Persona, Prompt, Limit |
+| ✅ | API-Keys Tab: 16 Felder inkl. Bunny, Stripe, Digistore, Mailjet, ElevenLabs |
+| ✅ | Branding Tab: Name, Farbe, Logo-Upload |
+| ✅ | Notifications Tab: 4 Toggle-Schalter → /admin/settings/notifications |
+| ✅ | Credits Tab: Preis/Credit + Gratis-Credits → /admin/settings/credits |
 
-### Phase D.3 — Settings komplett
+### Phase D.4 — Launch-Blocker Backend
+| ✅ | #50 Credit-Preise Backend: AdminSettingsExtraController → webapps Tabelle |
+| ✅ | #51 Notifications Backend: AdminSettingsExtraController → webapps Tabelle |
+| ⬜ | #52 Upload-Ordner auf Server (SSH) |
+| ⬜ | #53 Stripe Webhook registrieren (SSH) |
 
-| # | Was | Commits | Dateien |
-|---|-----|---------|---------|
-| ✅ | Logo Upload: Button + Vorschau im Branding-Tab | 5b767d9 | settings-patches.js v2 |
-| ✅ | ElevenLabs Voice-ID Feld | 5b767d9 | settings-patches.js v2 |
-| ✅ | Bunny Library-ID + CDN-URL Felder | 5b767d9 | settings-patches.js v2 |
-| ✅ | Stripe: Publishable Key + Webhook Secret | 5b767d9 | settings-patches.js v2 |
-| ✅ | Digistore24: Vendor-ID, API-Key, IPN-Password | 5b767d9 | settings-patches.js v2 |
-| ✅ | Mailjet: API-Key + Secret | 5b767d9 | settings-patches.js v2 |
-| ✅ | Save-Handler: Sammelt ALLE key-* Felder automatisch | 5b767d9 | settings-patches.js v2 |
-| ✅ | Section Breaks: Digistore24 + E-Mail visuell getrennt | 5b767d9 | settings-patches.js v2 |
+### DB-Migration (01.03.2026)
+```sql
+ALTER TABLE webapps ADD COLUMN credit_price_per_unit DECIMAL(10,4) DEFAULT 0.1500;
+ALTER TABLE webapps ADD COLUMN free_credits_on_signup INT DEFAULT 10;
+ALTER TABLE webapps ADD COLUMN notify_new_member TINYINT(1) DEFAULT 1;
+ALTER TABLE webapps ADD COLUMN notify_new_ticket TINYINT(1) DEFAULT 1;
+ALTER TABLE webapps ADD COLUMN notify_low_credits TINYINT(1) DEFAULT 1;
+ALTER TABLE webapps ADD COLUMN notify_weekly_report TINYINT(1) DEFAULT 0;
+```
 
-### Frontend — 30+ Seiten (alle Sessions)
-
-**SuperAdmin (12):** Dashboard v2, Tenants, WebApps, Contracts, Credits, Revenue, Settings, Audit, Affiliates, Domains, Compliance, Launch
-
-**Admin (11):** Dashboard, Members, Courses, Webinars, VSLs, Analytics, Support, Domains, Legal, Settings (5 Tabs), Booking (2 Tabs)
-
-**Member (17):** Dashboard, Chat, Feed, Courses, Course-Detail, Credits, Support, Support-Detail, Content, CRM, Webinar-Raum, VSL-Viewer, Webinare, Onboarding, Affiliate, Booking, Profil
-
-**Öffentlich (4):** Login, Register, Booking Public, 404
-
-### Backend — 18 Controller, 207+ Endpoints, 54 DB-Tabellen
+### Frontend — 30+ Seiten | Backend — 19 Controller, 215+ Endpoints
 
 ---
 
 ## 🟡 OFFEN — Nächste Umsetzung
 
-### Prio 1: Launch-Blocker
-
-| # | Task | Aufwand | Status |
-|---|------|---------|--------|
-| 50 | Credit-Preise Settings Tab Backend | 1h | ⬜ |
-| 51 | Benachrichtigungs-Settings Tab Backend | 1h | ⬜ |
-| 52 | Upload-Ordner auf Server erstellen | 5min | ⬜ SSH |
-| 53 | Stripe Webhook registrieren | 15min | ⬜ SSH |
-
 ### Prio 2: Kernfeatures
 
-| # | Feature | Aufwand | Beschrieben in | Status |
-|---|---------|---------|----------------|--------|
-| 54 | **ContentFlow Admin-UI** | 4h | CONTENTFLOW.md | Backend ✅, Frontend ❌ |
-| 55 | **Custom Skill Builder** | 8h | CUSTOM_SKILL_BUILDER.md | Konzept ✅, Code ❌ |
-| 56 | **ElevenLabs Voice Clone Flow** | 4h | — | Key speicherbar ✅, Flow ❌ |
-| 57 | **1:1 Coaching Video-Räume** | 8h | — | Booking ✅, Video-Room ❌ |
+| # | Feature | Aufwand | Status |
+|---|---------|---------|--------|
+| 54 | **ContentFlow Admin-UI** | 4h | Backend ✅, Frontend → JETZT |
+| 55 | **Custom Skill Builder** | 8h | Konzept ✅, SkillController ✅, Frontend ❌ |
+| 56 | **ElevenLabs Voice Clone Flow** | 4h | Key speicherbar ✅, Flow ❌ |
+| 57 | **1:1 Coaching Video-Räume** | 8h | Booking ✅, Video-Room ❌ |
 
 ### Prio 3: Post-Launch
 
@@ -102,42 +75,47 @@
 | 36 | SSL für Custom Domains (acme.sh) | ⬜ |
 | 37 | Production Mode (APP_DEBUG=false) | ⬜ |
 | 38 | Go-Live Checkliste (User-Flow Test) | ⬜ |
-
----
-
-## 📊 ZUSAMMENFASSUNG
-
-| Kategorie | Erledigt | Offen |
-|-----------|----------|-------|
-| Frontend Seiten | 30/30 | 0 |
-| Backend Controller | 18/18 | 0 |
-| DB-Tabellen | 54 | 0 |
-| Integration Fixes | 4/4 | 0 |
-| Content Editors + Bugfix | 8/8 | 0 |
-| Upload System | 1/1 | 0 |
-| Settings komplett | 16/16 Keys | 0 |
-| Launch-Blocker | 0/4 | 4 |
-| Kernfeatures | 0/4 | 4 |
-| Server-Setup | 0/6 | 6 |
-| Post-Launch | 0/6 | 6 |
-| **GESAMT** | **~135 Tasks** | **~20 offen** |
+| 52 | Upload-Ordner (mkdir + Nginx) | ⬜ |
+| 53 | Stripe Webhook URL eintragen | ⬜ |
 
 ---
 
 ## 📁 Datei-Architektur
 
 ```
-public/assets/js/
+src/controllers/ (19 Dateien)
+├── AdminSettingsExtraController.php  (NEU — Credits + Notifications)
+├── ChatController.php, AiService.php (KI-Chat)
+├── CustomerAdminController.php       (Settings: General, AI, API-Keys)
+├── UploadController.php              (Bild + Video Upload)
+├── SkillController.php               (Custom Skills CRUD)
+├── CreditSettingsController.php      (Credit Packages CRUD)
+└── ... 13 weitere Controller
+
+public/assets/js/ (11 Dateien)
 ├── app.js              (~300)  Core: Router, API, Auth, Layout
 ├── pages.js            (~250)  Public + Member pages
-├── member-pages.js     (~300)  Member-spezifisch (Chat, Feed, Kurse)
-├── admin-editors.js    (~200)  Modals: Kurs/Webinar/VSL Editor + Upload-Helper
-├── admin-pages.js      (~300)  Admin Tabellen + Dashboards + Settings
-├── admin-patches.js    (~110)  Button-Overrides, Edit-Buttons, /admin/ Fix
-├── settings-patches.js (~160)  Erweiterte Settings: Logo, Bunny, Stripe, Digistore
-├── superadmin-pages.js (~250)  SuperAdmin 12 Seiten
-└── superadmin-extras.js(~200)  SuperAdmin Contracts, Compliance, Launch
+├── member-pages.js     (~300)  Member-spezifisch
+├── admin-editors.js    (~200)  Modals: Kurs/Webinar/VSL
+├── admin-pages.js      (~480)  Admin Tabellen + Settings
+├── admin-contentflow.js(~250)  ContentFlow Admin
+├── admin-patches.js    (~110)  Button-Overrides
+├── settings-patches.js (~250)  Erweiterte Settings (5 Tabs)
+├── sidebar-patches.js  (~150)  Sidebar-Navigation
+├── superadmin-pages.js (~250)  SuperAdmin
+└── superadmin-dashboard-v2.js (~200)
 ```
 
-### Lade-Reihenfolge (app.php)
-1. app.js → 2. pages.js → 3. member-pages.js → 4. admin-editors.js → 5. admin-pages.js → 6. admin-patches.js → 7. settings-patches.js → 8. superadmin-pages.js → 9. superadmin-extras.js
+## 📊 ZUSAMMENFASSUNG
+
+| Kategorie | Status |
+|-----------|--------|
+| Frontend Seiten | 30/30 ✅ |
+| Backend Controller | 19/19 ✅ |
+| DB-Tabellen | 54 ✅ |
+| Settings Tabs | 5/5 ✅ |
+| Content Editors | 3/3 ✅ |
+| Launch-Blocker (Code) | 2/2 ✅ |
+| Server-Setup (SSH) | 0/8 ⬜ |
+| Kernfeatures | 0/4 🟡 |
+| Post-Launch | 0/6 🔮 |
