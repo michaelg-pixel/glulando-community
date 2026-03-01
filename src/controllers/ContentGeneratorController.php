@@ -1,22 +1,37 @@
 <?php
 /**
- * glulando.de — Content Generator Controller
- * KI-Content-Generator: Generiert strukturierte Inhalte für Webinare, Kurse, VSLs, Landing Pages
+ * glulando.de — Content Generator Controller v2
+ * KI-Content-Generator: fal.ai (primaer) + Gemini + Claude + OpenAI
  * 
- * Endpunkte:
+ * TEXT-Generierung:
  * POST /api/v1/admin/generate/webinar     → Webinar-Skript + Struktur
  * POST /api/v1/admin/generate/course      → Kurs-Outline + Kapitel-Skripte
  * POST /api/v1/admin/generate/vsl         → VSL-Skript + Headline + CTA
- * POST /api/v1/admin/generate/landing     → Landing Page Texte (Headline, Body, CTA)
- * POST /api/v1/admin/generate/emails      → Email-Sequenz (5-10 Emails)
+ * POST /api/v1/admin/generate/landing     → Landing Page Texte
+ * POST /api/v1/admin/generate/emails      → Email-Sequenz
+ * 
+ * BILD-Generierung (fal.ai):
+ * POST /api/v1/admin/generate/image       → Thumbnail, Hero-Bild
+ * 
+ * VIDEO-Upload (Bunny.net):
+ * POST /api/v1/admin/generate/upload-video → Video zu Bunny hochladen
+ * GET  /api/v1/admin/generate/video-status/{id} → Bunny Video-Status
+ * 
+ * HISTORY:
  * GET  /api/v1/admin/generate/jobs        → Generierungs-History
  * GET  /api/v1/admin/generate/jobs/{id}   → Job-Detail
+ * 
+ * Provider-Reihenfolge Text: fal.ai → Gemini → Claude → OpenAI
+ * Provider Bild: fal.ai (Flux)
+ * Provider Video-Hosting: Bunny.net Stream
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\FalAiService;
+use Glulando\Services\BunnyService;
 
 class ContentGeneratorController
 {
@@ -41,12 +56,12 @@ class ContentGeneratorController
         if (empty($topic)) { Response::error('Thema ist erforderlich.', 422); }
 
         $duration = (int) ($input['duration_minutes'] ?? 30);
-        $style = $input['style'] ?? 'educational'; // educational, sales, hybrid
+        $style = $input['style'] ?? 'educational';
         $niche = $input['niche'] ?? '';
         $language = $input['language'] ?? 'de';
 
         $systemPrompt = $this->buildSystemPrompt('webinar', $language);
-        $userPrompt = "Erstelle ein vollständiges Webinar zum Thema: \"{$topic}\"
+        $userPrompt = "Erstelle ein vollstaendiges Webinar zum Thema: \"{$topic}\"
 
 Dauer: ca. {$duration} Minuten
 Stil: {$style}
@@ -55,11 +70,11 @@ Stil: {$style}
 Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks) mit folgender Struktur:
 {
   \"title\": \"Webinar-Titel (catchy, neugierig machend)\",
-  \"description\": \"Kurze Beschreibung (2-3 Sätze, macht Lust auf mehr)\",
+  \"description\": \"Kurze Beschreibung (2-3 Saetze, macht Lust auf mehr)\",
   \"type\": \"evergreen\",
   \"duration_minutes\": {$duration},
   \"structure\": [
-    {\"minute\": 0, \"section\": \"Begrüßung\", \"content\": \"Was hier passiert...\", \"notes\": \"Tipp für Präsentator\"},
+    {\"minute\": 0, \"section\": \"Begruessung\", \"content\": \"Was hier passiert...\", \"notes\": \"Tipp\"},
     {\"minute\": 5, \"section\": \"Problem\", \"content\": \"...\", \"notes\": \"...\"}
   ],
   \"cta_text\": \"Handlungsaufforderung\",
@@ -91,6 +106,7 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks) mit folgender Struk
             'job_id' => $jobId,
             'content' => $parsed,
             'credits_used' => $credits,
+            'provider' => $result['provider'],
         ], 'Webinar-Inhalt generiert.');
     }
 
@@ -108,12 +124,12 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks) mit folgender Struk
         if (empty($topic)) { Response::error('Thema ist erforderlich.', 422); }
 
         $chapters = max(3, min(15, (int) ($input['chapters'] ?? 5)));
-        $level = $input['level'] ?? 'beginner'; // beginner, intermediate, advanced
+        $level = $input['level'] ?? 'beginner';
         $niche = $input['niche'] ?? '';
         $language = $input['language'] ?? 'de';
 
         $systemPrompt = $this->buildSystemPrompt('course', $language);
-        $userPrompt = "Erstelle einen vollständigen Videokurs zum Thema: \"{$topic}\"
+        $userPrompt = "Erstelle einen vollstaendigen Videokurs zum Thema: \"{$topic}\"
 
 Anzahl Kapitel: {$chapters}
 Level: {$level}
@@ -122,20 +138,14 @@ Level: {$level}
 Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
 {
   \"title\": \"Kurs-Titel\",
-  \"description\": \"Kursbeschreibung (3-4 Sätze)\",
-  \"category\": \"Kategorie (z.B. Marketing, Fitness, Business)\",
+  \"description\": \"Kursbeschreibung (3-4 Saetze)\",
+  \"category\": \"Kategorie\",
   \"access_level\": \"member\",
   \"chapters\": [
-    {
-      \"title\": \"Kapitel 1: Einführung\",
-      \"description\": \"Was der Zuschauer lernt\",
-      \"duration_minutes\": 10,
-      \"script_outline\": \"Stichpunkte für das Skript\",
-      \"is_free_preview\": true
-    }
+    {\"title\": \"Kapitel 1: Einfuehrung\", \"description\": \"Was der Zuschauer lernt\", \"duration_minutes\": 10, \"script_outline\": \"Stichpunkte\", \"is_free_preview\": true}
   ],
   \"learning_outcomes\": [\"Outcome 1\", \"Outcome 2\"],
-  \"target_audience\": \"Für wen ist der Kurs\"
+  \"target_audience\": \"Fuer wen ist der Kurs\"
 }";
 
         $result = $this->callAI($webapp, $systemPrompt, $userPrompt);
@@ -148,14 +158,9 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
         $parsed = $this->parseJsonResponse($result['content']);
         $credits = 1;
         $this->deductCredits($webapp->id, $credits, 'course_structure');
-
         $jobId = $this->logJob($webapp->id, $user->sub, 'course', $input, $parsed, 'completed', null, $credits, $result['provider'], $result['model']);
 
-        Response::success([
-            'job_id' => $jobId,
-            'content' => $parsed,
-            'credits_used' => $credits,
-        ], 'Kurs-Inhalt generiert.');
+        Response::success(['job_id' => $jobId, 'content' => $parsed, 'credits_used' => $credits, 'provider' => $result['provider']], 'Kurs-Inhalt generiert.');
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -177,30 +182,20 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
         $language = $input['language'] ?? 'de';
 
         $systemPrompt = $this->buildSystemPrompt('vsl', $language);
-        $userPrompt = "Erstelle einen conversion-optimierten VSL (Video Sales Letter) für: \"{$topic}\"
-
+        $userPrompt = "Erstelle einen conversion-optimierten VSL fuer: \"{$topic}\"
 " . ($product !== $topic ? "Produkt: {$product}\n" : "") .
 ($price ? "Preis: {$price}\n" : "") .
 ($niche ? "Nische/Zielgruppe: {$niche}\n" : "") . "
-
 Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
 {
   \"title\": \"Interner Titel\",
-  \"headline\": \"Headline über dem Video (Aufmerksamkeit!)\",
-  \"subheadline\": \"Sub-Headline (Neugier wecken)\",
-  \"script\": {
-    \"hook\": \"Erste 30 Sekunden — Aufmerksamkeit\",
-    \"problem\": \"Problem beschreiben (1-2 Minuten)\",
-    \"agitate\": \"Problem verstärken (30 Sekunden)\",
-    \"solution\": \"Lösung präsentieren (2-3 Minuten)\",
-    \"proof\": \"Beweise, Testimonials, Ergebnisse (1-2 Minuten)\",
-    \"offer\": \"Angebot präsentieren (1 Minute)\",
-    \"close\": \"Abschluss + Dringlichkeit (30 Sekunden)\"
-  },
+  \"headline\": \"Headline ueber dem Video\",
+  \"subheadline\": \"Sub-Headline\",
+  \"script\": {\"hook\": \"...\", \"problem\": \"...\", \"agitate\": \"...\", \"solution\": \"...\", \"proof\": \"...\", \"offer\": \"...\", \"close\": \"...\"},
   \"cta_text\": \"Jetzt sichern\",
   \"cta_timestamp_seconds\": 300,
   \"countdown_minutes\": 15,
-  \"exit_popup_text\": \"Warte! Sonder-Angebot nur noch heute...\",
+  \"exit_popup_text\": \"Warte! Sonder-Angebot...\",
   \"background_color\": \"#0a0a0a\",
   \"text_color\": \"#ffffff\"
 }";
@@ -215,14 +210,9 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
         $parsed = $this->parseJsonResponse($result['content']);
         $credits = 1;
         $this->deductCredits($webapp->id, $credits, 'vsl_script');
-
         $jobId = $this->logJob($webapp->id, $user->sub, 'vsl', $input, $parsed, 'completed', null, $credits, $result['provider'], $result['model']);
 
-        Response::success([
-            'job_id' => $jobId,
-            'content' => $parsed,
-            'credits_used' => $credits,
-        ], 'VSL-Inhalt generiert.');
+        Response::success(['job_id' => $jobId, 'content' => $parsed, 'credits_used' => $credits, 'provider' => $result['provider']], 'VSL-Inhalt generiert.');
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -239,45 +229,18 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
         if (empty($topic)) { Response::error('Thema ist erforderlich.', 422); }
 
         $pageType = $input['page_type'] ?? 'salespage';
-        $product = $input['product'] ?? $topic;
         $price = $input['price'] ?? '';
         $niche = $input['niche'] ?? '';
         $language = $input['language'] ?? 'de';
 
-        $typeLabels = [
-            'salespage' => 'Verkaufsseite (Salespage)',
-            'optin' => 'Opt-in / Lead Magnet Seite',
-            'thankyou' => 'Danke-Seite',
-            'vsl_page' => 'VSL Landing Page',
-            'funnel' => 'Funnel-Seite',
-        ];
-        $typeLabel = $typeLabels[$pageType] ?? 'Landing Page';
+        $typeLabels = ['salespage' => 'Verkaufsseite', 'optin' => 'Opt-in Seite', 'thankyou' => 'Danke-Seite', 'vsl_page' => 'VSL Landing Page', 'funnel' => 'Funnel-Seite'];
 
         $systemPrompt = $this->buildSystemPrompt('landing', $language);
-        $userPrompt = "Erstelle eine professionelle {$typeLabel} für: \"{$topic}\"
-
+        $userPrompt = "Erstelle eine professionelle " . ($typeLabels[$pageType] ?? 'Landing Page') . " fuer: \"{$topic}\"
 Seitentyp: {$pageType}
-" . ($product !== $topic ? "Produkt: {$product}\n" : "") .
-($price ? "Preis: {$price}\n" : "") .
-($niche ? "Nische/Zielgruppe: {$niche}\n" : "") . "
-
-Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
-{
-  \"title\": \"Interner Seitentitel\",
-  \"page_type\": \"{$pageType}\",
-  \"headline\": \"Power-Headline (max 10 Worte)\",
-  \"subheadline\": \"Ergänzende Sub-Headline\",
-  \"body_html\": \"<p>Seiteninhalt als HTML...</p>\",
-  \"cta_text\": \"Button-Text\",
-  \"cta_color\": \"#FF6B00\",
-  \"meta_title\": \"SEO Titel (max 60 Zeichen)\",
-  \"meta_description\": \"SEO Beschreibung (max 160 Zeichen)\",
-  \"template\": \"modern\",
-  \"primary_color\": \"#2563eb\",
-  \"optin_enabled\": " . ($pageType === 'optin' ? 'true' : 'false') . ",
-  \"optin_headline\": \"Jetzt kostenlos sichern\",
-  \"optin_button_text\": \"Ja, ich will das!\"
-}";
+" . ($price ? "Preis: {$price}\n" : "") . ($niche ? "Nische: {$niche}\n" : "") . "
+Antworte NUR mit JSON:
+{\"title\":\"...\",\"page_type\":\"{$pageType}\",\"headline\":\"...\",\"subheadline\":\"...\",\"body_html\":\"<p>...</p>\",\"cta_text\":\"...\",\"cta_color\":\"#FF6B00\",\"meta_title\":\"...\",\"meta_description\":\"...\",\"template\":\"modern\",\"primary_color\":\"#2563eb\",\"optin_enabled\":" . ($pageType === 'optin' ? 'true' : 'false') . ",\"optin_headline\":\"...\",\"optin_button_text\":\"...\"}";
 
         $result = $this->callAI($webapp, $systemPrompt, $userPrompt);
 
@@ -287,17 +250,11 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
         }
 
         $parsed = $this->parseJsonResponse($result['content']);
-        $creditKey = $pageType === 'salespage' ? 'web_salespage' : 'web_optin';
         $credits = $pageType === 'salespage' || $pageType === 'funnel' ? 2 : 1;
-        $this->deductCredits($webapp->id, $credits, $creditKey);
-
+        $this->deductCredits($webapp->id, $credits, $pageType === 'salespage' ? 'web_salespage' : 'web_optin');
         $jobId = $this->logJob($webapp->id, $user->sub, 'landing_page', $input, $parsed, 'completed', null, $credits, $result['provider'], $result['model']);
 
-        Response::success([
-            'job_id' => $jobId,
-            'content' => $parsed,
-            'credits_used' => $credits,
-        ], 'Landing Page generiert.');
+        Response::success(['job_id' => $jobId, 'content' => $parsed, 'credits_used' => $credits, 'provider' => $result['provider']], 'Landing Page generiert.');
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -314,33 +271,15 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
         if (empty($topic)) { Response::error('Thema ist erforderlich.', 422); }
 
         $count = max(3, min(10, (int) ($input['email_count'] ?? 7)));
-        $purpose = $input['purpose'] ?? 'nurture'; // nurture, launch, onboarding, re-engage
+        $purpose = $input['purpose'] ?? 'nurture';
         $product = $input['product'] ?? '';
         $language = $input['language'] ?? 'de';
 
         $systemPrompt = $this->buildSystemPrompt('email', $language);
         $userPrompt = "Erstelle eine Email-Sequenz ({$count} Emails) zum Thema: \"{$topic}\"
-
-Zweck: {$purpose}
-" . ($product ? "Produkt: {$product}\n" : "") . "
-
-Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
-{
-  \"sequence_name\": \"Name der Sequenz\",
-  \"purpose\": \"{$purpose}\",
-  \"emails\": [
-    {
-      \"day\": 0,
-      \"subject\": \"Betreffzeile\",
-      \"preview_text\": \"Vorschau-Text\",
-      \"body_html\": \"<p>Email-Inhalt als HTML...</p>\",
-      \"cta_text\": \"Button-Text\",
-      \"cta_url_placeholder\": \"{{link}}\",
-      \"goal\": \"Was diese Email erreichen soll\"
-    }
-  ],
-  \"tips\": \"Zusätzliche Tipps für die Sequenz\"
-}";
+Zweck: {$purpose}" . ($product ? "\nProdukt: {$product}" : "") . "
+Antworte NUR mit JSON:
+{\"sequence_name\":\"...\",\"purpose\":\"{$purpose}\",\"emails\":[{\"day\":0,\"subject\":\"...\",\"preview_text\":\"...\",\"body_html\":\"<p>...</p>\",\"cta_text\":\"...\",\"goal\":\"...\"}],\"tips\":\"...\"}";
 
         $result = $this->callAI($webapp, $systemPrompt, $userPrompt);
 
@@ -352,14 +291,135 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
         $parsed = $this->parseJsonResponse($result['content']);
         $credits = max(1, (int) ceil($count / 3));
         $this->deductCredits($webapp->id, $credits, 'email_sequence');
-
         $jobId = $this->logJob($webapp->id, $user->sub, 'email_sequence', $input, $parsed, 'completed', null, $credits, $result['provider'], $result['model']);
+
+        Response::success(['job_id' => $jobId, 'content' => $parsed, 'credits_used' => $credits, 'provider' => $result['provider']], 'Email-Sequenz generiert.');
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // BILD-GENERIERUNG (fal.ai Flux)
+    // ═══════════════════════════════════════════════════════════
+
+    public function generateImage(array $params): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+        $input = $this->getJsonInput();
+
+        $prompt = trim($input['prompt'] ?? '');
+        $purpose = $input['purpose'] ?? 'thumbnail'; // thumbnail, hero, social, custom
+        $title = $input['title'] ?? '';
+
+        if (empty($prompt) && empty($title)) {
+            Response::error('Prompt oder Titel ist erforderlich.', 422);
+        }
+
+        $fal = $this->getFalService($webapp->id);
+        if (!$fal) {
+            Response::error('fal.ai API-Key nicht konfiguriert. Bitte unter Einstellungen > API-Keys eintragen.', 422);
+        }
+
+        // Auto-Prompt wenn nur Titel gegeben
+        if (empty($prompt) && $title) {
+            switch ($purpose) {
+                case 'thumbnail':
+                    $result = $fal->generateThumbnail($title);
+                    break;
+                case 'hero':
+                    $result = $fal->generateHeroImage($title);
+                    break;
+                default:
+                    $result = $fal->generateImage("Professional image for: {$title}", [
+                        'size' => $input['size'] ?? 'landscape_16_9',
+                    ]);
+            }
+        } else {
+            $result = $fal->generateImage($prompt, [
+                'model' => $input['model'] ?? 'fal-ai/flux/schnell',
+                'size' => $input['size'] ?? 'landscape_16_9',
+                'count' => min(4, (int) ($input['count'] ?? 1)),
+            ]);
+        }
+
+        if (!$result['success']) {
+            $this->logJob($webapp->id, $user->sub, 'image', $input, null, 'failed', $result['error']);
+            Response::error('Bild-Generierung fehlgeschlagen: ' . $result['error'], 500);
+        }
+
+        // Bild-URLs extrahieren
+        $images = $result['data']['images'] ?? [];
+        $imageUrls = array_map(fn($img) => $img['url'] ?? $img, $images);
+
+        $credits = 1;
+        $this->deductCredits($webapp->id, $credits, 'image_generation');
+
+        $jobId = $this->logJob($webapp->id, $user->sub, 'image', $input, ['images' => $imageUrls, 'purpose' => $purpose], 'completed', null, $credits, 'fal.ai', $input['model'] ?? 'flux/schnell');
 
         Response::success([
             'job_id' => $jobId,
-            'content' => $parsed,
+            'images' => $imageUrls,
+            'purpose' => $purpose,
             'credits_used' => $credits,
-        ], 'Email-Sequenz generiert.');
+            'provider' => 'fal.ai',
+        ], 'Bild generiert.');
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // VIDEO UPLOAD (Bunny.net)
+    // ═══════════════════════════════════════════════════════════
+
+    public function uploadVideo(array $params): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+        $input = $this->getJsonInput();
+
+        $videoUrl = trim($input['video_url'] ?? '');
+        $title = trim($input['title'] ?? 'Untitled Video');
+        $collection = $input['collection'] ?? '';
+
+        if (empty($videoUrl)) {
+            Response::error('Video-URL ist erforderlich.', 422);
+        }
+
+        $bunny = BunnyService::fromWebApp($webapp->id);
+        if (!$bunny) {
+            Response::error('Bunny.net nicht konfiguriert. Bitte API-Key und Library-ID unter Einstellungen eintragen.', 422);
+        }
+
+        $result = $bunny->uploadFromUrl($videoUrl, $title, $collection);
+
+        if (!$result['success']) {
+            Response::error('Video-Upload fehlgeschlagen: ' . ($result['error'] ?? 'Unbekannter Fehler'), 500);
+        }
+
+        Response::success([
+            'video_id' => $result['video_id'],
+            'title' => $result['title'],
+            'status' => $result['status'],
+            'embed_url' => $result['embed_url'],
+            'stream_url' => $result['stream_url'],
+            'thumbnail_url' => $result['thumbnail_url'],
+        ], 'Video wird verarbeitet.');
+    }
+
+    public function videoStatus(array $params): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+        $videoId = $params['id'] ?? '';
+
+        if (empty($videoId)) { Response::error('Video-ID erforderlich.', 422); }
+
+        $bunny = BunnyService::fromWebApp($webapp->id);
+        if (!$bunny) { Response::error('Bunny.net nicht konfiguriert.', 422); }
+
+        $result = $bunny->getVideoStatus($videoId);
+        if (!$result['success']) {
+            Response::error('Status-Abfrage fehlgeschlagen: ' . ($result['error'] ?? ''), 500);
+        }
+
+        Response::success($result);
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -399,44 +459,23 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
 
         Response::success([
             'job' => [
-                'id' => $job->id,
-                'content_type' => $job->content_type,
-                'prompt' => $job->prompt,
-                'parameters' => json_decode($job->parameters, true),
-                'result' => json_decode($job->result, true),
-                'status' => $job->status,
-                'credits_used' => (int) $job->credits_used,
-                'ai_provider' => $job->ai_provider,
-                'ai_model' => $job->ai_model,
-                'error_message' => $job->error_message,
-                'created_at' => $job->created_at,
-                'completed_at' => $job->completed_at,
+                'id' => $job->id, 'content_type' => $job->content_type,
+                'prompt' => $job->prompt, 'parameters' => json_decode($job->parameters, true),
+                'result' => json_decode($job->result, true), 'status' => $job->status,
+                'credits_used' => (int) $job->credits_used, 'ai_provider' => $job->ai_provider,
+                'ai_model' => $job->ai_model, 'error_message' => $job->error_message,
+                'created_at' => $job->created_at, 'completed_at' => $job->completed_at,
             ],
         ]);
     }
 
     // ═══════════════════════════════════════════════════════════
-    // AI CALL ENGINE
+    // AI CALL ENGINE — fal.ai FIRST
     // ═══════════════════════════════════════════════════════════
 
     private function callAI(object $webapp, string $systemPrompt, string $userPrompt): array
     {
-        // API-Keys der WebApp laden
-        $keys = $this->db->queryOne(
-            "SELECT gemini_api_key, claude_api_key, openai_api_key,
-                    default_ai_provider, default_ai_model
-             FROM webapp_settings WHERE webapp_id = ?",
-            [$webapp->id]
-        );
-
-        if (!$keys) {
-            // Fallback: Platform-Keys
-            $keys = $this->db->queryOne(
-                "SELECT `value` as gemini_api_key FROM platform_settings WHERE `key` = 'gemini_api_key'"
-            );
-        }
-
-        // Provider-Reihenfolge: Gemini (günstig) → Claude → OpenAI
+        $keys = $this->loadApiKeys($webapp->id);
         $providers = $this->resolveProviders($keys);
 
         foreach ($providers as $provider) {
@@ -446,14 +485,50 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
             }
         }
 
-        return ['success' => false, 'error' => 'Kein KI-Provider verfügbar. Bitte API-Keys konfigurieren.'];
+        return ['success' => false, 'error' => 'Kein KI-Provider verfuegbar. Bitte API-Keys konfigurieren (fal.ai, Gemini, Claude oder OpenAI).'];
+    }
+
+    private function loadApiKeys(int $webappId): ?object
+    {
+        // Primaer: webapp_api_configs
+        $keys = $this->db->queryOne(
+            "SELECT fal_api_key, gemini_api_key, claude_api_key, openai_api_key,
+                    bunny_api_key, bunny_library_id, bunny_cdn_url
+             FROM webapp_api_configs WHERE webapp_id = ?",
+            [$webappId]
+        );
+
+        if ($keys) return $keys;
+
+        // Fallback: webapp_settings (alte Tabelle)
+        $keys = $this->db->queryOne(
+            "SELECT gemini_api_key, claude_api_key, openai_api_key
+             FROM webapp_settings WHERE webapp_id = ?",
+            [$webappId]
+        );
+
+        if ($keys) return $keys;
+
+        // Fallback: Platform-Level Keys zusammenbauen
+        $platform = $this->db->query(
+            "SELECT `key`, `value` FROM platform_settings WHERE `key` IN ('fal_api_key', 'gemini_api_key', 'claude_api_key', 'openai_api_key')"
+        );
+        $obj = new \stdClass();
+        foreach ($platform as $p) { $obj->{$p->key} = $p->value; }
+        return $obj;
     }
 
     private function resolveProviders(?object $keys): array
     {
         $providers = [];
 
-        // Gemini (Kostengünstig, Standard)
+        // ★ fal.ai FIRST (AnyLLM Endpoint — guenstig, schnell)
+        $falKey = $keys->fal_api_key ?? null;
+        if ($falKey && strlen($falKey) > 10) {
+            $providers[] = ['name' => 'fal', 'key' => $falKey, 'model' => 'fal-ai/any-llm'];
+        }
+
+        // Gemini (direkt, guenstig)
         $geminiKey = $keys->gemini_api_key ?? null;
         if ($geminiKey && strlen($geminiKey) > 10) {
             $providers[] = ['name' => 'gemini', 'key' => $geminiKey, 'model' => 'gemini-2.0-flash'];
@@ -476,17 +551,43 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
 
     private function callProvider(string $name, string $key, string $model, string $system, string $user): array
     {
-        switch ($name) {
-            case 'gemini':
-                return $this->callGemini($key, $model, $system, $user);
-            case 'claude':
-                return $this->callClaude($key, $model, $system, $user);
-            case 'openai':
-                return $this->callOpenAI($key, $model, $system, $user);
-            default:
-                return ['success' => false, 'error' => "Unbekannter Provider: {$name}"];
-        }
+        return match ($name) {
+            'fal' => $this->callFal($key, $system, $user),
+            'gemini' => $this->callGemini($key, $model, $system, $user),
+            'claude' => $this->callClaude($key, $model, $system, $user),
+            'openai' => $this->callOpenAI($key, $model, $system, $user),
+            default => ['success' => false, 'error' => "Unbekannter Provider: {$name}"],
+        };
     }
+
+    // ─── fal.ai AnyLLM ─────────────────────────────────────
+
+    private function callFal(string $key, string $system, string $userMsg): array
+    {
+        $url = 'https://fal.run/fal-ai/any-llm';
+
+        $payload = [
+            'model' => 'google/gemini-flash-2.0',
+            'prompt' => $userMsg,
+            'system_prompt' => $system,
+        ];
+
+        $headers = [
+            'Authorization: Key ' . $key,
+            'Content-Type: application/json',
+        ];
+
+        $response = $this->httpPost($url, $payload, $headers);
+        if (!$response['success']) return $response;
+
+        $data = json_decode($response['body'], true);
+        $text = $data['output'] ?? null;
+
+        if (!$text) return ['success' => false, 'error' => 'Keine Antwort von fal.ai'];
+        return ['success' => true, 'content' => $text];
+    }
+
+    // ─── Gemini ─────────────────────────────────────────────
 
     private function callGemini(string $key, string $model, string $system, string $userMsg): array
     {
@@ -495,11 +596,7 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
         $payload = [
             'system_instruction' => ['parts' => [['text' => $system]]],
             'contents' => [['role' => 'user', 'parts' => [['text' => $userMsg]]]],
-            'generationConfig' => [
-                'temperature' => 0.7,
-                'maxOutputTokens' => 4096,
-                'responseMimeType' => 'application/json',
-            ],
+            'generationConfig' => ['temperature' => 0.7, 'maxOutputTokens' => 4096, 'responseMimeType' => 'application/json'],
         ];
 
         $response = $this->httpPost($url, $payload);
@@ -512,22 +609,14 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
         return ['success' => true, 'content' => $text];
     }
 
+    // ─── Claude ─────────────────────────────────────────────
+
     private function callClaude(string $key, string $model, string $system, string $userMsg): array
     {
         $url = 'https://api.anthropic.com/v1/messages';
 
-        $payload = [
-            'model' => $model,
-            'max_tokens' => 4096,
-            'system' => $system,
-            'messages' => [['role' => 'user', 'content' => $userMsg]],
-        ];
-
-        $headers = [
-            'x-api-key: ' . $key,
-            'anthropic-version: 2023-06-01',
-            'Content-Type: application/json',
-        ];
+        $payload = ['model' => $model, 'max_tokens' => 4096, 'system' => $system, 'messages' => [['role' => 'user', 'content' => $userMsg]]];
+        $headers = ['x-api-key: ' . $key, 'anthropic-version: 2023-06-01', 'Content-Type: application/json'];
 
         $response = $this->httpPost($url, $payload, $headers);
         if (!$response['success']) return $response;
@@ -539,24 +628,14 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
         return ['success' => true, 'content' => $text];
     }
 
+    // ─── OpenAI ─────────────────────────────────────────────
+
     private function callOpenAI(string $key, string $model, string $system, string $userMsg): array
     {
         $url = 'https://api.openai.com/v1/chat/completions';
 
-        $payload = [
-            'model' => $model,
-            'max_tokens' => 4096,
-            'messages' => [
-                ['role' => 'system', 'content' => $system],
-                ['role' => 'user', 'content' => $userMsg],
-            ],
-            'response_format' => ['type' => 'json_object'],
-        ];
-
-        $headers = [
-            'Authorization: Bearer ' . $key,
-            'Content-Type: application/json',
-        ];
+        $payload = ['model' => $model, 'max_tokens' => 4096, 'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $userMsg]], 'response_format' => ['type' => 'json_object']];
+        $headers = ['Authorization: Bearer ' . $key, 'Content-Type: application/json'];
 
         $response = $this->httpPost($url, $payload, $headers);
         if (!$response['success']) return $response;
@@ -575,23 +654,43 @@ Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
     private function buildSystemPrompt(string $type, string $lang = 'de'): string
     {
         $langNote = $lang === 'de'
-            ? 'Antworte auf Deutsch. Verwende professionelle aber verständliche Sprache.'
+            ? 'Antworte auf Deutsch. Verwende professionelle aber verstaendliche Sprache.'
             : 'Respond in English. Use professional but accessible language.';
 
         $base = "Du bist ein erfahrener Online-Marketing-Experte und Content-Ersteller. {$langNote}
 Deine Aufgabe: Erstelle hochwertige, conversion-optimierte Inhalte.
-WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein zusätzlicher Text.";
+WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein zusaetzlicher Text.";
 
         $specific = match ($type) {
             'webinar' => "\nDu erstellst Webinar-Inhalte im EverWebinar-Stil. Fokus auf Engagement, Storytelling und klare CTAs. Chat-Nachrichten sollen realistisch wirken (deutsche Vornamen + Nachnamen-Initial).",
             'course' => "\nDu erstellst strukturierte Video-Kurse. Jedes Kapitel hat klare Lernziele. Erste Lektion ist immer als Gratis-Vorschau markiert. Praxisnahe Beispiele sind Pflicht.",
-            'vsl' => "\nDu erstellst Video Sales Letters nach dem bewährten AIDA/PAS-Framework. Starker Hook, emotionale Problemdarstellung, klare Lösung, Social Proof, urgenter Abschluss.",
-            'landing' => "\nDu erstellst Landing Pages die konvertieren. Starke Headlines (max 10 Worte), benefit-orientiert, emotionale Trigger. Body als sauberes HTML mit Absätzen, Bullet Points, Testimonials.",
-            'email' => "\nDu erstellst Email-Sequenzen die öffnen und konvertieren. Betreffzeilen: kurz, neugierig, persönlich. Emails: Story-basiert, eine CTA pro Email, P.S.-Zeile in jeder Email.",
+            'vsl' => "\nDu erstellst Video Sales Letters nach dem bewaehrten AIDA/PAS-Framework. Starker Hook, emotionale Problemdarstellung, klare Loesung, Social Proof, urgenter Abschluss.",
+            'landing' => "\nDu erstellst Landing Pages die konvertieren. Starke Headlines (max 10 Worte), benefit-orientiert, emotionale Trigger. Body als sauberes HTML.",
+            'email' => "\nDu erstellst Email-Sequenzen die oeffnen und konvertieren. Betreffzeilen: kurz, neugierig, persoenlich. Emails: Story-basiert, eine CTA pro Email, P.S.-Zeile.",
             default => '',
         };
 
         return $base . $specific;
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // SERVICE FACTORIES
+    // ═══════════════════════════════════════════════════════════
+
+    private function getFalService(int $webappId): ?FalAiService
+    {
+        $keys = $this->loadApiKeys($webappId);
+        $falKey = $keys->fal_api_key ?? null;
+
+        if (!$falKey || strlen($falKey) < 10) {
+            // Fallback: Platform-Key
+            $platform = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'fal_api_key'");
+            $falKey = $platform->value ?? null;
+        }
+
+        if (!$falKey || strlen($falKey) < 10) return null;
+
+        return new FalAiService($falKey);
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -600,19 +699,16 @@ WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein 
 
     private function parseJsonResponse(string $content): ?array
     {
-        // Markdown-Backticks entfernen falls vorhanden
         $clean = preg_replace('/^```(?:json)?\s*/m', '', $content);
         $clean = preg_replace('/\s*```$/m', '', $clean);
         $clean = trim($clean);
 
         $parsed = json_decode($clean, true);
         if (json_last_error() !== JSON_ERROR_NONE) {
-            // Zweiter Versuch: nur den JSON-Block extrahieren
             if (preg_match('/\{[\s\S]*\}/m', $clean, $matches)) {
                 $parsed = json_decode($matches[0], true);
             }
         }
-
         return $parsed;
     }
 
@@ -626,7 +722,7 @@ WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein 
             CURLOPT_POSTFIELDS => json_encode($payload),
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 60,
+            CURLOPT_TIMEOUT => 90,
             CURLOPT_SSL_VERIFYPEER => true,
         ]);
 
@@ -635,13 +731,11 @@ WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein 
         $error = curl_error($ch);
         curl_close($ch);
 
-        if ($error) {
-            return ['success' => false, 'error' => "cURL Fehler: {$error}"];
-        }
+        if ($error) return ['success' => false, 'error' => "cURL: {$error}"];
         if ($httpCode >= 400) {
             $errData = json_decode($body, true);
-            $errMsg = $errData['error']['message'] ?? $errData['error'] ?? "HTTP {$httpCode}";
-            return ['success' => false, 'error' => "API Fehler ({$httpCode}): {$errMsg}"];
+            $errMsg = $errData['detail'] ?? $errData['error']['message'] ?? $errData['error'] ?? $errData['message'] ?? "HTTP {$httpCode}";
+            return ['success' => false, 'error' => "API ({$httpCode}): {$errMsg}"];
         }
 
         return ['success' => true, 'body' => $body];
@@ -649,65 +743,25 @@ WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein 
 
     private function deductCredits(int $webappId, int $amount, string $featureKey): void
     {
-        // Credits abziehen (soft — fehler ignorieren wenn kein Credit-System aktiv)
         try {
-            $balance = $this->db->queryOne(
-                "SELECT balance FROM webapp_credits WHERE webapp_id = ?",
-                [$webappId]
-            );
-
+            $balance = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webappId]);
             if ($balance && (int) $balance->balance >= $amount) {
-                $this->db->execute(
-                    "UPDATE webapp_credits SET balance = balance - ? WHERE webapp_id = ?",
-                    [$amount, $webappId]
-                );
-                $this->db->insert(
-                    "INSERT INTO credit_transactions (webapp_id, amount, type, feature_key, balance_after, created_at)
-                     VALUES (?, ?, 'debit', ?, ?, NOW())",
-                    [$webappId, -$amount, $featureKey,
-                     (int) $balance->balance - $amount]
-                );
+                $this->db->execute("UPDATE webapp_credits SET balance = balance - ? WHERE webapp_id = ?", [$amount, $webappId]);
+                $this->db->insert("INSERT INTO credit_transactions (webapp_id, amount, type, feature_key, balance_after, created_at) VALUES (?, ?, 'debit', ?, ?, NOW())",
+                    [$webappId, -$amount, $featureKey, (int) $balance->balance - $amount]);
             }
-        } catch (\Exception $e) {
-            // Credits-System noch nicht voll aktiv — ignorieren
-        }
+        } catch (\Exception $e) { /* Credit-System noch nicht aktiv */ }
     }
 
     private function logJob(int $webappId, int $userId, string $type, array $input, ?array $result, string $status, ?string $error = null, int $credits = 0, ?string $provider = null, ?string $model = null): int
     {
         return $this->db->insert(
-            "INSERT INTO content_generation_jobs
-             (webapp_id, user_id, content_type, prompt, parameters, result, status, credits_used, ai_provider, ai_model, error_message, started_at, completed_at, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), " . ($status === 'completed' ? "NOW()" : "NULL") . ", NOW())",
-            [
-                $webappId, $userId, $type,
-                $input['topic'] ?? json_encode($input),
-                json_encode($input),
-                $result ? json_encode($result) : null,
-                $status, $credits, $provider, $model, $error,
-            ]
+            "INSERT INTO content_generation_jobs (webapp_id, user_id, content_type, prompt, parameters, result, status, credits_used, ai_provider, ai_model, error_message, started_at, completed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), " . ($status === 'completed' ? "NOW()" : "NULL") . ", NOW())",
+            [$webappId, $userId, $type, $input['topic'] ?? $input['prompt'] ?? json_encode($input), json_encode($input), $result ? json_encode($result) : null, $status, $credits, $provider, $model, $error]
         );
     }
 
-    private function getAuthUser(): object
-    {
-        $authUser = $GLOBALS['auth_user'] ?? null;
-        if (!$authUser) { Response::error('Nicht autorisiert', 401); exit; }
-        return $authUser;
-    }
-
-    private function getWebApp(object $user): object
-    {
-        $webapp = $this->db->queryOne(
-            "SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1",
-            [$user->sub]
-        );
-        if (!$webapp) { Response::error('Keine aktive WebApp gefunden.', 404); exit; }
-        return $webapp;
-    }
-
-    private function getJsonInput(): array
-    {
-        return json_decode(file_get_contents('php://input'), true) ?: [];
-    }
+    private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
+    private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp gefunden.', 404); exit; } return $w; }
+    private function getJsonInput(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
 }
