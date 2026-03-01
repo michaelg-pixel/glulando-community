@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — Simple Router
+ * glulando.de — Simple Router v2.1
  * Maps HTTP methods + paths to controller actions
+ * FIX: Route-Parameter werden einzeln übergeben statt als Array,
+ *      damit Controller-Methoden mit (int $id) korrekt funktionieren.
  */
 
 namespace Glulando\Core;
@@ -85,22 +87,50 @@ class Router
 
             $pattern = $this->buildPattern($route['path']);
             if (preg_match($pattern, $uri, $matches)) {
+                // Alle benannten Matches (Route-Parameter + später Middleware-Daten)
                 $params = array_filter($matches, 'is_string', ARRAY_FILTER_USE_KEY);
+
+                // Route-Parameter separat merken (vor Middleware-Injection)
+                $routeParams = $params;
+
+                // Inject user context globals from auth payload
+                if (isset($GLOBALS['auth_user'])) {
+                    $GLOBALS['user_id'] = $GLOBALS['auth_user']->sub ?? null;
+                }
 
                 // Run middleware
                 foreach ($route['middleware'] as $mw) {
                     $middlewareInstance = is_string($mw) ? new $mw() : $mw;
                     $result = $middlewareInstance->handle($params);
                     if ($result === false) return;
+
+                    // Nach AuthMiddleware: user_id aus JWT-Payload setzen
+                    if (isset($GLOBALS['auth_user']) && !isset($GLOBALS['user_id'])) {
+                        $GLOBALS['user_id'] = $GLOBALS['auth_user']->sub ?? null;
+                    }
                 }
 
-                // Run handler
+                // user_id global setzen (falls noch nicht gesetzt)
+                if (isset($GLOBALS['auth_user']) && $GLOBALS['auth_user']->sub) {
+                    $GLOBALS['user_id'] = (int) $GLOBALS['auth_user']->sub;
+                }
+
+                // Route-Parameter als individuelle Argumente extrahieren
+                // Nur die benannten Regex-Gruppen, keine Middleware-Keys (die mit _ beginnen)
+                $args = [];
+                foreach ($routeParams as $key => $value) {
+                    if (!str_starts_with($key, '_')) {
+                        $args[] = $value;
+                    }
+                }
+
+                // Run handler mit einzelnen Route-Parametern
                 if (is_array($route['handler'])) {
-                    [$class, $method] = $route['handler'];
+                    [$class, $handlerMethod] = $route['handler'];
                     $controller = new $class();
-                    $controller->$method($params);
+                    $controller->$handlerMethod(...$args);
                 } else {
-                    ($route['handler'])($params);
+                    ($route['handler'])(...$args);
                 }
                 return;
             }
