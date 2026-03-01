@@ -3,10 +3,10 @@
  * glulando.de — KundenAdmin Controller
  * Block 14 (Phase 7B): Kunden-Admin Dashboard pro WebApp.
  *
- * FIX 28.02.2026:
- * - addMember(): password_hash → password (DB-Spaltenname)
- * - addMember(): name-Spalte synchron setzen
- * - members(): first_name/last_name + name Fallback
+ * UPDATE 01.03.2026 #13:
+ * - updateEmailSettings(): PATCH /admin/settings/email
+ * - testEmailSettings(): POST /admin/settings/email/test
+ * - updateDigistoreSettings(): PATCH /admin/settings/digistore
  */
 
 namespace Glulando\Controllers;
@@ -161,7 +161,6 @@ class CustomerAdminController
 
         $tempPassword = bin2hex(random_bytes(8));
 
-        // FIX: password statt password_hash (DB-Spaltenname)
         $this->db->query(
             "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, created_at)
              VALUES (?, ?, ?, ?, ?, ?, 'free', ?, 'active', NOW(), NOW())",
@@ -207,7 +206,6 @@ class CustomerAdminController
             $updates[] = "last_name = ?";
             $params[]  = $data['last_name'];
         }
-        // name synchron halten
         if (isset($data['first_name']) || isset($data['last_name'])) {
             $fn = $data['first_name'] ?? $member[0]->first_name ?? '';
             $ln = $data['last_name'] ?? $member[0]->last_name ?? '';
@@ -496,7 +494,7 @@ class CustomerAdminController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // DIGISTORE24 + EMAIL + ANALYTICS (unchanged)
+    // DIGISTORE24 EINSTELLUNGEN
     // ═══════════════════════════════════════════════════════════
 
     public function getDigistoreSettings(): void
@@ -508,14 +506,60 @@ class CustomerAdminController
         $c = $config[0] ?? null;
 
         Response::success([
-            'configured' => !empty($c->digistore_vendor_id),
-            'vendor_id'  => $c->digistore_vendor_id ?? null,
-            'api_key_set' => !empty($c->digistore_api_key),
-            'ipn_password_set' => !empty($c->digistore_ipn_password),
-            'webhook_url' => "https://" . ($GLOBALS['subdomain'] ?? 'app') . ".glulando.de/webhooks/digistore24",
-            'products'   => $products,
-            'ipn_log'    => $ipnLog,
+            'digistore' => [
+                'connected'        => !empty($c->digistore_vendor_id) && !empty($c->digistore_api_key),
+                'vendor_id'        => $c->digistore_vendor_id ?? null,
+                'api_key_configured' => !empty($c->digistore_api_key),
+                'ipn_password_set' => !empty($c->digistore_ipn_password),
+                'ipn_url'          => "https://" . ($_SERVER['HTTP_HOST'] ?? 'glulando.de') . "/api/webhooks/digistore24",
+                'products'         => $products,
+                'ipn_log'          => $ipnLog,
+            ],
         ]);
+    }
+
+    /**
+     * PATCH /admin/settings/digistore
+     * Speichert Digistore24-Zugangsdaten
+     */
+    public function updateDigistoreSettings(): void
+    {
+        $webappId = $GLOBALS['webapp_id'];
+        $data = json_decode(file_get_contents('php://input'), true);
+
+        $this->db->query(
+            "INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id",
+            [$webappId]
+        );
+
+        $updates = [];
+        $params  = [];
+
+        if (!empty($data['api_key'])) {
+            $updates[] = "digistore_api_key = ?";
+            $params[]  = $data['api_key'];
+        }
+        if (!empty($data['vendor_id'])) {
+            $updates[] = "digistore_vendor_id = ?";
+            $params[]  = $data['vendor_id'];
+        }
+        if (!empty($data['ipn_password'])) {
+            $updates[] = "digistore_ipn_password = ?";
+            $params[]  = $data['ipn_password'];
+        }
+
+        if (empty($updates)) {
+            Response::error('Keine Zugangsdaten angegeben.', 422);
+            return;
+        }
+
+        $params[] = $webappId;
+        $this->db->query(
+            "UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?",
+            $params
+        );
+
+        Response::success(['message' => 'Digistore24-Einstellungen gespeichert.']);
     }
 
     public function addDigistoreProduct(): void
@@ -537,6 +581,10 @@ class CustomerAdminController
         Response::success(['message' => 'Produkt-Mapping gespeichert.'], 201);
     }
 
+    // ═══════════════════════════════════════════════════════════
+    // E-MAIL EINSTELLUNGEN
+    // ═══════════════════════════════════════════════════════════
+
     public function getEmailSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -544,14 +592,127 @@ class CustomerAdminController
             "SELECT email_provider, email_api_key, email_api_url, email_list_id, mailjet_api_key, mailjet_api_secret
              FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         $templates = $this->db->query("SELECT * FROM email_templates WHERE webapp_id = ? ORDER BY type ASC", [$webappId]);
+
+        $tenant = $this->db->query("SELECT name FROM tenants WHERE id = ?", [$GLOBALS['tenant_id']]);
         $c = $config[0] ?? null;
 
         Response::success([
-            'provider' => $c->email_provider ?? null,
-            'api_configured' => !empty($c->email_api_key) || !empty($c->mailjet_api_key),
-            'list_id' => $c->email_list_id ?? null,
+            'email_settings' => [
+                'sender_name'        => $tenant[0]->name ?? '',
+                'sender_email'       => '', // Aus Mailjet-Konfiguration
+                'mailjet_configured' => !empty($c->mailjet_api_key),
+                'provider'           => $c->email_provider ?? 'mailjet',
+            ],
             'templates' => $templates,
         ]);
+    }
+
+    /**
+     * PATCH /admin/settings/email
+     * Speichert E-Mail-Einstellungen (Absender, Mailjet-Keys)
+     */
+    public function updateEmailSettings(): void
+    {
+        $webappId = $GLOBALS['webapp_id'];
+        $data = json_decode(file_get_contents('php://input'), true);
+
+        // Absender-Name in Tenant-Tabelle
+        if (!empty($data['sender_name'])) {
+            $this->db->query(
+                "UPDATE tenants SET name = ? WHERE id = ?",
+                [$data['sender_name'], $GLOBALS['tenant_id']]
+            );
+        }
+
+        // Mailjet-Keys in webapp_api_configs
+        $this->db->query(
+            "INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id",
+            [$webappId]
+        );
+
+        $updates = [];
+        $params  = [];
+
+        if (!empty($data['mailjet_api_key'])) {
+            $updates[] = "mailjet_api_key = ?";
+            $params[]  = $data['mailjet_api_key'];
+            $updates[] = "email_provider = 'mailjet'";
+        }
+        if (!empty($data['mailjet_secret_key'])) {
+            $updates[] = "mailjet_api_secret = ?";
+            $params[]  = $data['mailjet_secret_key'];
+        }
+
+        if (!empty($updates)) {
+            $params[] = $webappId;
+            $this->db->query(
+                "UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?",
+                $params
+            );
+        }
+
+        Response::success(['message' => 'E-Mail-Einstellungen gespeichert.']);
+    }
+
+    /**
+     * POST /admin/settings/email/test
+     * Sendet eine Test-E-Mail an den Admin
+     */
+    public function testEmailSettings(): void
+    {
+        $webappId = $GLOBALS['webapp_id'];
+        $authUser = $GLOBALS['auth_user'] ?? null;
+
+        $config = $this->db->query(
+            "SELECT mailjet_api_key, mailjet_api_secret FROM webapp_api_configs WHERE webapp_id = ?",
+            [$webappId]
+        );
+
+        if (empty($config) || empty($config[0]->mailjet_api_key)) {
+            Response::error('Mailjet ist nicht konfiguriert. Bitte zuerst API-Keys eintragen.', 422);
+            return;
+        }
+
+        $c = $config[0];
+        $user = $this->db->query("SELECT email, first_name, name FROM users WHERE id = ?", [$authUser->sub ?? 0]);
+        $toEmail = $user[0]->email ?? '';
+        $toName  = $user[0]->first_name ?? $user[0]->name ?? 'Admin';
+
+        if (empty($toEmail)) {
+            Response::error('Keine E-Mail-Adresse gefunden.', 422);
+            return;
+        }
+
+        $payload = json_encode([
+            'Messages' => [[
+                'From'     => ['Email' => 'noreply@glulando.de', 'Name' => 'glulando'],
+                'To'       => [['Email' => $toEmail, 'Name' => $toName]],
+                'Subject'  => 'Test-Mail von glulando',
+                'HTMLPart' => '<h3>E-Mail-Zustellung funktioniert!</h3><p>Diese Test-Mail wurde erfolgreich über Mailjet versendet.</p><p style="color:#6B7280;font-size:13px;">glulando.de — ' . date('d.m.Y H:i') . '</p>',
+            ]],
+        ]);
+
+        $ch = curl_init('https://api.mailjet.com/v3.1/send');
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => $payload,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 15,
+            CURLOPT_USERPWD        => "{$c->mailjet_api_key}:{$c->mailjet_api_secret}",
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+        ]);
+
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($httpCode >= 200 && $httpCode < 300) {
+            Response::success(['success' => true, 'message' => "Test-Mail an {$toEmail} gesendet!"]);
+        } else {
+            $result = json_decode($response, true);
+            $errorMsg = $result['Messages'][0]['Errors'][0]['ErrorMessage'] ?? "HTTP {$httpCode}";
+            Response::error("E-Mail-Versand fehlgeschlagen: {$errorMsg}", 500);
+        }
     }
 
     public function updateEmailTemplate(string $type): void
@@ -569,6 +730,10 @@ class CustomerAdminController
 
         Response::success(['message' => "Template '{$type}' aktualisiert."]);
     }
+
+    // ═══════════════════════════════════════════════════════════
+    // ANALYTICS
+    // ═══════════════════════════════════════════════════════════
 
     public function analytics(): void
     {
