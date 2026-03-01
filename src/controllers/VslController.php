@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — VSL Controller v2
- * UPDATE 01.03.2026 #10: Admin-Index mit allen Feldern + status in update erlaubt
+ * UPDATE 01.03.2026 #10: Admin index gibt ALLE Felder zurück
  */
 
 namespace Glulando\Controllers;
@@ -30,27 +30,42 @@ class VslController
             "SELECT * FROM vsls WHERE id = ? AND webapp_id = ? AND status = 'published'",
             [$vslId, $webapp->id]
         );
-        if (!$v) { Response::error('VSL nicht gefunden oder nicht veröffentlicht.', 404); }
+
+        if (!$v) {
+            Response::error('VSL nicht gefunden oder nicht veröffentlicht.', 404);
+        }
 
         Response::success([
             'vsl' => [
-                'id' => $v->id, 'title' => $v->title, 'video_url' => $v->video_url,
-                'headline' => $v->headline, 'subheadline' => $v->subheadline,
-                'background_color' => $v->background_color, 'text_color' => $v->text_color,
+                'id'          => $v->id,
+                'title'       => $v->title,
+                'video_url'   => $v->video_url,
+                'headline'    => $v->headline,
+                'subheadline' => $v->subheadline,
+                'background_color' => $v->background_color,
+                'text_color'       => $v->text_color,
             ],
             'cta' => [
-                'enabled' => (bool) $v->cta_enabled, 'timestamp' => (int) $v->cta_timestamp,
-                'text' => $v->cta_text, 'url' => $v->cta_url,
+                'enabled'   => (bool) $v->cta_enabled,
+                'timestamp' => (int) $v->cta_timestamp,
+                'text'      => $v->cta_text,
+                'url'       => $v->cta_url,
             ],
-            'countdown' => ['enabled' => (bool) $v->countdown_enabled, 'minutes' => (int) $v->countdown_minutes],
-            'exit_popup' => ['enabled' => (bool) $v->exit_popup_enabled, 'text' => $v->exit_popup_text],
+            'countdown' => [
+                'enabled' => (bool) $v->countdown_enabled,
+                'minutes' => (int) $v->countdown_minutes,
+            ],
+            'exit_popup' => [
+                'enabled' => (bool) $v->exit_popup_enabled,
+                'text'    => $v->exit_popup_text,
+            ],
         ]);
     }
 
-    // ─── Admin ──────────────────────────────────────────────
+    // ─── Admin-Endpunkte ────────────────────────────────────
 
     /**
-     * GET /api/v1/admin/vsls — ALLE Felder für Editor
+     * GET /api/v1/admin/vsls — ALLE Felder für Admin-Editor
      */
     public function index(array $params): void
     {
@@ -92,7 +107,9 @@ class VslController
         $input = $this->getJsonInput();
 
         $title = trim($input['title'] ?? '');
-        if (empty($title)) { Response::error('Titel ist erforderlich.', 422); }
+        if (empty($title)) {
+            Response::error('Titel ist erforderlich.', 422);
+        }
 
         $id = $this->db->insert(
             "INSERT INTO vsls (webapp_id, title, video_url, headline, subheadline,
@@ -104,14 +121,15 @@ class VslController
             [
                 $webapp->id, $title,
                 $input['video_url'] ?? null, $input['headline'] ?? null, $input['subheadline'] ?? null,
-                $input['cta_enabled'] ?? 1, $input['cta_timestamp'] ?? 0, $input['cta_text'] ?? null, $input['cta_url'] ?? null,
+                $input['cta_enabled'] ?? 1, $input['cta_timestamp'] ?? 0,
+                $input['cta_text'] ?? null, $input['cta_url'] ?? null,
                 $input['countdown_enabled'] ?? 0, $input['countdown_minutes'] ?? 0,
                 $input['exit_popup_enabled'] ?? 0, $input['exit_popup_text'] ?? null,
                 $input['background_color'] ?? '#000000', $input['text_color'] ?? '#FFFFFF',
             ]
         );
 
-        Response::success(['id' => $id, 'title' => $title], 'VSL erstellt.', 201);
+        Response::success(['id' => $id, 'title' => $title], 'VSL erstellt (als Entwurf).', 201);
     }
 
     public function update(array $params): void
