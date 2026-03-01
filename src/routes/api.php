@@ -2,7 +2,7 @@
 /**
  * glulando.de — Route Definitions
  * REST API v1 — Block 1-20
- * UPDATE 01.03.2026 #3: Skills + Credit Settings + Version 1.8.0
+ * UPDATE 01.03.2026 #4: Settings Extra (Credits + Notifications) + Version 1.9.0
  */
 
 use Glulando\Core\Router;
@@ -26,6 +26,7 @@ use Glulando\Controllers\BillingController;
 use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\SuperAdminController;
 use Glulando\Controllers\CustomerAdminController;
+use Glulando\Controllers\AdminSettingsExtraController;
 use Glulando\Controllers\SupportController;
 use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\AddOnController;
@@ -173,6 +174,8 @@ return function (Router $router) {
         $r->patch('/members/{id}', [CustomerAdminController::class, 'updateMember']);
         $r->delete('/members/{id}', [CustomerAdminController::class, 'deleteMember']);
         $r->get('/members/export', [CustomerAdminController::class, 'exportMembers']);
+
+        // Settings: General, AI, API-Keys (bestehend)
         $r->get('/settings/general', [CustomerAdminController::class, 'getGeneralSettings']);
         $r->patch('/settings/general', [CustomerAdminController::class, 'updateGeneralSettings']);
         $r->get('/settings/api-keys', [CustomerAdminController::class, 'getApiKeys']);
@@ -184,10 +187,18 @@ return function (Router $router) {
         $r->post('/settings/digistore/products', [CustomerAdminController::class, 'addDigistoreProduct']);
         $r->get('/settings/email', [CustomerAdminController::class, 'getEmailSettings']);
         $r->patch('/settings/email/templates/{type}', [CustomerAdminController::class, 'updateEmailTemplate']);
+
+        // Settings: Credits + Notifications (NEU)
+        $r->get('/settings/credits', [AdminSettingsExtraController::class, 'getCreditSettings']);
+        $r->patch('/settings/credits', [AdminSettingsExtraController::class, 'updateCreditSettings']);
+        $r->get('/settings/notifications', [AdminSettingsExtraController::class, 'getNotificationSettings']);
+        $r->patch('/settings/notifications', [AdminSettingsExtraController::class, 'updateNotificationSettings']);
+
+        // Upload
         $r->post('/upload/image', [UploadController::class, 'uploadImage']);
         $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
 
-        // Custom Skills (NEU)
+        // Custom Skills
         $r->get('/skills', [SkillController::class, 'index']);
         $r->post('/skills', [SkillController::class, 'create']);
         $r->patch('/skills/{id}', [SkillController::class, 'update']);
@@ -199,25 +210,32 @@ return function (Router $router) {
         $r->get('/skills/analytics', [SkillController::class, 'analytics']);
         $r->get('/skills/gaps', [SkillController::class, 'gaps']);
 
-        // Credit Settings (NEU)
+        // Credit Packages (Admin CRUD)
         $r->get('/credits/packages', [CreditSettingsController::class, 'packages']);
         $r->post('/credits/packages', [CreditSettingsController::class, 'createPackage']);
         $r->patch('/credits/packages/{id}', [CreditSettingsController::class, 'updatePackage']);
         $r->delete('/credits/packages/{id}', [CreditSettingsController::class, 'deletePackage']);
         $r->get('/credits/stats', [CreditSettingsController::class, 'stats']);
 
+        // Mail
         $r->post('/mail/welcome', [NotificationController::class, 'sendWelcome']);
         $r->post('/mail/nurture', [NotificationController::class, 'triggerNurture']);
         $r->post('/mail/credit-warning', [NotificationController::class, 'triggerCreditWarning']);
         $r->post('/mail/re-engage', [NotificationController::class, 'triggerReEngage']);
+
+        // Domains
         $r->post('/domains', [CustomDomainController::class, 'create']);
         $r->patch('/domains/{id}', [CustomDomainController::class, 'update']);
         $r->delete('/domains/{id}', [CustomDomainController::class, 'delete']);
         $r->post('/domains/{id}/verify', [CustomDomainController::class, 'verify']);
         $r->get('/domains/{id}/status', [CustomDomainController::class, 'status']);
+
+        // Billing
         $r->get('/billing/plan', [BillingController::class, 'currentPlan']);
         $r->get('/billing/plans', [BillingController::class, 'availablePlans']);
         $r->post('/billing/checkout', [BillingController::class, 'createCheckout']);
+
+        // Content: Courses, Webinars, VSLs
         $r->get('/courses', [CourseController::class, 'index']);
         $r->post('/courses', [CourseController::class, 'create']);
         $r->patch('/courses/{id}', [CourseController::class, 'update']);
@@ -233,6 +251,8 @@ return function (Router $router) {
         $r->patch('/vsls/{id}', [VslController::class, 'update']);
         $r->delete('/vsls/{id}', [VslController::class, 'delete']);
         $r->patch('/vsls/{id}/publish', [VslController::class, 'togglePublish']);
+
+        // Support
         $r->get('/support/tickets', [SupportController::class, 'adminTickets']);
         $r->get('/support/tickets/{id}', [SupportController::class, 'adminShowTicket']);
         $r->patch('/support/tickets/{id}', [SupportController::class, 'adminUpdateTicket']);
@@ -246,11 +266,15 @@ return function (Router $router) {
         $r->get('/support/canned-responses', [SupportController::class, 'getCannedResponses']);
         $r->post('/support/canned-responses', [SupportController::class, 'createCannedResponse']);
         $r->delete('/support/canned-responses/{id}', [SupportController::class, 'deleteCannedResponse']);
+
+        // Legal & Compliance
         $r->get('/legal', [ComplianceController::class, 'adminLegalPages']);
         $r->post('/legal', [ComplianceController::class, 'adminSaveLegalPage']);
         $r->patch('/legal/{id}/publish', [ComplianceController::class, 'adminPublishLegalPage']);
         $r->get('/compliance/consents', [ComplianceController::class, 'adminConsentOverview']);
         $r->get('/compliance/opt-ins', [ComplianceController::class, 'adminOptInStatus']);
+
+        // SmartBooking Admin
         $r->get('/booking/slots', [AddOnController::class, 'bookingSlots']);
         $r->post('/booking/slots', [AddOnController::class, 'bookingCreateSlot']);
         $r->patch('/booking/slots/{id}', [AddOnController::class, 'bookingUpdateSlot']);
@@ -300,8 +324,9 @@ return function (Router $router) {
         $r->get('/launch/readiness', [ComplianceController::class, 'launchReadiness']);
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 
+    // ─── Health & Platform Info ─────────────────────────────
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '1.8.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '1.9.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
@@ -309,7 +334,7 @@ return function (Router $router) {
         $info = [];
         foreach ($settings as $s) { $info[$s->key] = $s->value; }
         \Glulando\Core\Response::success([
-            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '1.8.0',
+            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '1.9.0',
             'maintenance' => ($info['maintenance_mode'] ?? 'false') === 'true',
             'signup_credits' => (int) ($info['signup_credits'] ?? 10),
         ]);
