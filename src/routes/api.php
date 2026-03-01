@@ -2,7 +2,7 @@
 /**
  * glulando.de — Route Definitions
  * REST API v1 — Block 1-20
- * UPDATE 01.03.2026 #10: Landing Pages + Webinar-Erweiterungen + Version 2.0.0
+ * UPDATE 01.03.2026 #11: KI-Content-Generator Routes + Version 2.1.0
  */
 
 use Glulando\Core\Router;
@@ -22,6 +22,7 @@ use Glulando\Controllers\CourseController;
 use Glulando\Controllers\WebinarController;
 use Glulando\Controllers\VslController;
 use Glulando\Controllers\LandingPageController;
+use Glulando\Controllers\ContentGeneratorController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\BillingController;
 use Glulando\Controllers\AffiliateController;
@@ -201,6 +202,15 @@ return function (Router $router) {
         $r->post('/upload/image', [UploadController::class, 'uploadImage']);
         $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
 
+        // ★ KI-Content-Generator
+        $r->post('/generate/webinar', [ContentGeneratorController::class, 'generateWebinar']);
+        $r->post('/generate/course', [ContentGeneratorController::class, 'generateCourse']);
+        $r->post('/generate/vsl', [ContentGeneratorController::class, 'generateVsl']);
+        $r->post('/generate/landing', [ContentGeneratorController::class, 'generateLanding']);
+        $r->post('/generate/emails', [ContentGeneratorController::class, 'generateEmails']);
+        $r->get('/generate/jobs', [ContentGeneratorController::class, 'jobs']);
+        $r->get('/generate/jobs/{id}', [ContentGeneratorController::class, 'jobDetail']);
+
         // Custom Skills
         $r->get('/skills', [SkillController::class, 'index']);
         $r->post('/skills', [SkillController::class, 'create']);
@@ -255,7 +265,7 @@ return function (Router $router) {
         $r->delete('/vsls/{id}', [VslController::class, 'delete']);
         $r->patch('/vsls/{id}/publish', [VslController::class, 'togglePublish']);
 
-        // ★ NEU: Landing Pages
+        // Landing Pages
         $r->get('/landing-pages', [LandingPageController::class, 'index']);
         $r->post('/landing-pages', [LandingPageController::class, 'create']);
         $r->get('/landing-pages/{id}', [LandingPageController::class, 'show']);
@@ -336,7 +346,7 @@ return function (Router $router) {
 
     // ─── Health & Platform Info ─────────────────────────────
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.0.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.1.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
@@ -344,7 +354,7 @@ return function (Router $router) {
         $info = [];
         foreach ($settings as $s) { $info[$s->key] = $s->value; }
         \Glulando\Core\Response::success([
-            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '2.0.0',
+            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '2.1.0',
             'maintenance' => ($info['maintenance_mode'] ?? 'false') === 'true',
             'signup_credits' => (int) ($info['signup_credits'] ?? 10),
         ]);
