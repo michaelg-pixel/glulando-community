@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Chat Controller v3.1
+ * glulando.de — Chat Controller v3.2 — SYSTEMOFFENER KI-AGENT
  * PRIO 5 — 01.03.2026:
  * - Dynamischer System-Prompt mit Custom Skills (aus custom_skills Tabelle)
- * - Dynamischer System-Prompt mit API-Integrationen (aus webapp_api_integrations)
+ * - Systemoffene API-Integrationen: vordefinierte + beliebige Custom-APIs
  * - Smart-Pricing: günstigste Option zuerst, Alternativen nur auf Nachfrage
  * - Token-Budget für Skills (max 4.000 Tokens ≈ 16.000 Zeichen)
  * - Agent-Typ-Filterung für Skills und API-Tools
@@ -72,7 +72,6 @@ class ChatController
             Response::error('Unbekannter Agent. Erlaubt: ' . implode(', ', self::ALLOWED_AGENTS), 422);
         }
 
-        // Admin-Settings laden
         $adminSettings = $this->ai->getWebappAiSettings($webapp->id);
 
         if ($adminSettings && !(bool) $adminSettings->agent_enabled) {
@@ -127,7 +126,7 @@ class ChatController
             Response::error("Agent '{$agentKey}' nicht verfügbar.", 404);
         }
 
-        // ★ System Prompt dynamisch aufbauen (v3.1 mit Skills + Smart-Pricing API-Tools)
+        // ★ System Prompt dynamisch aufbauen (v3.2 systemoffene API-Integrationen)
         $systemPrompt = $this->buildSystemPrompt($agent, $user, $webapp, $adminSettings);
 
         // Chat-History
@@ -285,7 +284,7 @@ class ChatController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // DELETE /api/v1/chat/history?agent=coach
+    // DELETE + Memory Endpoints (unverändert)
     // ═══════════════════════════════════════════════════════════
 
     public function clearHistory(array $params): void
@@ -298,56 +297,44 @@ class ChatController
             "DELETE FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND agent_key = ?",
             [$webapp->id, $user->sub, $agentKey]
         );
-
         Response::success(['agent' => $agentKey, 'deleted' => $deleted], "Chat-Verlauf für '{$agentKey}' gelöscht.");
     }
-
-    // ═══════════════════════════════════════════════════════════
-    // Memory Endpoints
-    // ═══════════════════════════════════════════════════════════
 
     public function getMemory(array $params): void
     {
         $user    = $this->getAuthUser();
         $webapp  = $this->getWebApp($user);
-        $memories = $this->memory->getMemories($user->sub, $webapp->id);
-
-        Response::success(['memories' => $memories, 'count' => count($memories)]);
+        Response::success(['memories' => $this->memory->getMemories($user->sub, $webapp->id),
+                           'count'    => count($this->memory->getMemories($user->sub, $webapp->id))]);
     }
 
     public function clearMemory(array $params): void
     {
         $user   = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
-
         Response::success(['deleted' => $this->memory->clearAll($user->sub, $webapp->id)], 'Coach-Gedächtnis gelöscht.');
     }
 
     public function deleteMemoryKey(array $params): void
     {
-        $user   = $this->getAuthUser();
+        $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
-        $key    = urldecode($params['key'] ?? '');
-
-        if (empty($key)) {
-            Response::error('Memory-Key ist erforderlich.', 422);
-        }
-
+        $key = urldecode($params['key'] ?? '');
+        if (empty($key)) { Response::error('Memory-Key ist erforderlich.', 422); }
         $this->memory->deleteMemory($user->sub, $webapp->id, $key);
         Response::success(null, "Memory '{$key}' gelöscht.");
     }
 
     // ═══════════════════════════════════════════════════════════
-    // SYSTEM PROMPT BUILDER v3.1
-    // Dynamisch mit Skills + Smart-Pricing API-Tools
+    // SYSTEM PROMPT BUILDER v3.2 — SYSTEMOFFEN
     // ═══════════════════════════════════════════════════════════
 
     /**
      * Prompt-Reihenfolge:
      *   1. Agent-Identität (Name + Persona)
      *   2. Basis-Prompt (Admin oder Default)
-     *   3. ★ Custom Skills (Coaching-Leitplanken, nach Priorität)
-     *   4. ★ API-Integrationen (günstigste zuerst, Alternativen gelistet)
+     *   3. Custom Skills (Coaching-Leitplanken)
+     *   4. ★ Systemoffene API-Integrationen (predefined + custom)
      *   5. Coach Memory
      *   6. User-Kontext + Intent-Profil
      *   7. Memory-Anweisung (nur Coach)
@@ -362,7 +349,6 @@ class ChatController
             ? $adminSettings->agent_name : $agent->name;
         $persona = ($adminSettings && !empty($adminSettings->agent_persona))
             ? $adminSettings->agent_persona : ($agent->persona ?? '');
-
         $parts[] = "Du bist {$agentName}. {$persona}";
 
         // 2. Basis-Prompt
@@ -372,25 +358,19 @@ class ChatController
             $parts[] = $agent->system_prompt;
         }
 
-        // 3. ★ Custom Skills
+        // 3. Custom Skills
         $skillsBlock = $this->getCustomSkillsBlock($webapp->id, $agent->agent_key);
-        if ($skillsBlock) {
-            $parts[] = $skillsBlock;
-        }
+        if ($skillsBlock) { $parts[] = $skillsBlock; }
 
-        // 4. ★ API-Integrationen (Smart-Pricing)
+        // 4. ★ Systemoffene API-Integrationen
         $apiBlock = $this->getApiIntegrationsBlock($webapp->id, $agent->agent_key);
-        if ($apiBlock) {
-            $parts[] = $apiBlock;
-        }
+        if ($apiBlock) { $parts[] = $apiBlock; }
 
         // 5. Coach Memory
         if ($agent->agent_key === 'coach') {
             $this->memory->importFromOnboarding($user->sub, $webapp->id);
             $memoryBlock = $this->memory->getMemoryPromptBlock($user->sub, $webapp->id);
-            if ($memoryBlock) {
-                $parts[] = $memoryBlock;
-            }
+            if ($memoryBlock) { $parts[] = $memoryBlock; }
         }
 
         // 6. User-Kontext
@@ -398,25 +378,19 @@ class ChatController
         $displayName = $userName->first_name ?: $userName->name ?: 'User';
         $parts[]     = "USER-INFO:\n- Name: {$displayName}\n- Sprich den User immer mit Namen an.\n- Benutze du/dein (nicht Sie).";
 
-        // Intent-Profil
         $intent = $this->db->queryOne(
             "SELECT intent, niche, experience_level, monthly_goal_eur
-             FROM user_intent_profiles WHERE user_id = ?",
-            [$user->sub]
+             FROM user_intent_profiles WHERE user_id = ?", [$user->sub]
         );
         if ($intent && $intent->niche) {
-            $profileParts = ["USER-PROFIL:", "- Ziel/Nische: {$intent->niche}",
-                             "- Level: {$intent->experience_level}", "- Intention: {$intent->intent}"];
-            if ($intent->monthly_goal_eur) {
-                $profileParts[] = "- Monatliches Ziel: {$intent->monthly_goal_eur}€";
-            }
-            $parts[] = implode("\n", $profileParts);
+            $p = ["USER-PROFIL:", "- Ziel/Nische: {$intent->niche}",
+                  "- Level: {$intent->experience_level}", "- Intention: {$intent->intent}"];
+            if ($intent->monthly_goal_eur) { $p[] = "- Monatliches Ziel: {$intent->monthly_goal_eur}€"; }
+            $parts[] = implode("\n", $p);
         }
 
         // 7. Memory-Anweisung (nur Coach)
-        if ($agent->agent_key === 'coach') {
-            $parts[] = $this->getMemoryInstructions();
-        }
+        if ($agent->agent_key === 'coach') { $parts[] = $this->getMemoryInstructions(); }
 
         // 8. Verhaltensregeln
         $parts[] = $this->getBehaviorRules();
@@ -425,50 +399,34 @@ class ChatController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // ★ Custom Skills Block
+    // Custom Skills Block (unverändert)
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * Lädt aktive Custom Skills für diese WebApp und diesen Agent-Typ.
-     * Sortiert nach Priorität (höchste zuerst).
-     * Respektiert Token-Budget (max ~4.000 Tokens ≈ 16.000 Zeichen).
-     */
     private function getCustomSkillsBlock(int $webappId, string $agentKey): ?string
     {
         $agentJson = json_encode($agentKey);
-
         $skills = $this->db->query(
             "SELECT name, category, instruction, situation_hint, priority
              FROM custom_skills
-             WHERE webapp_id = ? AND active = 1
-               AND JSON_CONTAINS(agent_types, ?)
+             WHERE webapp_id = ? AND active = 1 AND JSON_CONTAINS(agent_types, ?)
              ORDER BY priority DESC, id ASC",
             [$webappId, $agentJson]
         );
 
-        if (empty($skills)) {
-            return null;
-        }
+        if (empty($skills)) { return null; }
 
         $categoryLabels = [
-            'boundaries'      => '🚫 Grenzen & Werte',
-            'orientation'     => '🧭 Orientierung',
-            'execution'       => '⚡ Umsetzung',
-            'motivation'      => '💪 Motivation',
-            'recommendation'  => '💡 Empfehlung',
-            'knowledge_rules' => '📚 Wissens-Regeln',
+            'boundaries' => '🚫 Grenzen & Werte', 'orientation' => '🧭 Orientierung',
+            'execution' => '⚡ Umsetzung', 'motivation' => '💪 Motivation',
+            'recommendation' => '💡 Empfehlung', 'knowledge_rules' => '📚 Wissens-Regeln',
         ];
 
-        $lines      = ["COACHING-LEITPLANKEN (vom Coach definiert):"];
+        $lines = ["COACHING-LEITPLANKEN (vom Coach definiert):"];
         $charBudget = self::SKILL_TOKEN_BUDGET;
 
         foreach ($skills as $skill) {
             $entry = "\n[{$categoryLabels[$skill->category] ?? $skill->category}] {$skill->name}";
-
-            if (!empty($skill->situation_hint)) {
-                $entry .= "\nSituation: {$skill->situation_hint}";
-            }
-
+            if (!empty($skill->situation_hint)) { $entry .= "\nSituation: {$skill->situation_hint}"; }
             $entry .= "\nAnweisung: {$skill->instruction}";
 
             $entryLen = mb_strlen($entry);
@@ -476,35 +434,63 @@ class ChatController
                 $lines[] = "\n(Weitere Skills aus Budget-Gründen ausgeblendet.)";
                 break;
             }
-
             $charBudget -= $entryLen;
             $lines[] = $entry;
         }
 
         $lines[] = "\nWende diese Leitplanken situativ an — nicht mechanisch auflisten.";
         $lines[] = "Kombiniere passende Skills intelligent miteinander.";
-
         return implode("\n", $lines);
     }
 
     // ═══════════════════════════════════════════════════════════
-    // ★ API-Integrationen Block (Smart-Pricing)
+    // ★ SYSTEMOFFENE API-INTEGRATIONEN (v3.2)
+    //
+    // Zwei Quellen werden zu einem einheitlichen Prompt gemerged:
+    //   A) Vordefinierte Provider (api_providers + api_provider_functions)
+    //   B) Custom-APIs (provider_id IS NULL, Funktionen aus config_json)
+    //
+    // config_json Format für Custom-APIs:
+    // {
+    //   "capabilities": "Beschreibung was dieser Dienst kann",
+    //   "functions": [
+    //     { "name": "Video erstellen", "description": "...",
+    //       "credits": 15, "trigger": "Wenn User ein Video braucht" }
+    //   ]
+    // }
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * Lädt aktive API-Integrationen für diese WebApp.
-     * Filtert per provider_agent_mapping auf den aktuellen Agent-Typ.
-     * Gruppiert nach Kategorie → Funktionstyp.
-     * Günstigste Credits-Option zuerst, Alternativen nur als Zusatz.
-     * Wenn keine Integrationen aktiv → null (Agent schweigt).
-     */
     private function getApiIntegrationsBlock(int $webappId, string $agentKey): ?string
     {
-        $mappedType = $this->mapAgentKeyToMappingType($agentKey);
+        $capabilities = [];
 
-        $integrations = $this->db->query(
+        // ── A) Vordefinierte Provider laden ──────────────────
+        $capabilities = array_merge($capabilities, $this->loadPredefinedIntegrations($webappId, $agentKey));
+
+        // ── B) Custom-APIs laden (provider_id IS NULL) ──────
+        $capabilities = array_merge($capabilities, $this->loadCustomIntegrations($webappId));
+
+        if (empty($capabilities)) {
+            return null;
+        }
+
+        // ── Einheitlichen Prompt bauen ──────────────────────
+        return $this->buildCapabilitiesPrompt($capabilities);
+    }
+
+    /**
+     * Lädt vordefinierte Provider-Funktionen via JOIN-Kette.
+     * Rückgabe: Array von einheitlichen Capability-Objekten.
+     */
+    private function loadPredefinedIntegrations(int $webappId, string $agentKey): array
+    {
+        $mappedType = match ($agentKey) {
+            'support' => 'support', 'sales' => 'sales', 'content' => 'content',
+            default   => 'coach',
+        };
+
+        $rows = $this->db->query(
             "SELECT DISTINCT
-                ap.id           AS provider_id,
                 ap.name         AS provider_name,
                 ap.category     AS provider_category,
                 apf.name        AS function_name,
@@ -515,86 +501,156 @@ class ChatController
              JOIN api_providers ap ON ap.id = wai.provider_id
              JOIN api_provider_functions apf ON apf.provider_id = ap.id AND apf.active = 1
              JOIN provider_agent_mapping pam ON pam.provider_id = ap.id AND pam.agent_type = ?
-             WHERE wai.webapp_id = ? AND wai.active = 1
+             WHERE wai.webapp_id = ? AND wai.active = 1 AND wai.provider_id IS NOT NULL
              ORDER BY ap.category, apf.credits_suggested ASC, ap.name",
             [$mappedType, $webappId]
         );
 
-        if (empty($integrations)) {
-            return null;
+        $capabilities = [];
+        foreach ($rows as $r) {
+            $capabilities[] = [
+                'category'    => $r->provider_category,
+                'provider'    => $r->provider_name,
+                'function'    => $r->function_name,
+                'description' => $r->function_desc ?: '',
+                'credits'     => (int) $r->credits_suggested,
+                'function_key'=> $r->function_key,
+                'source'      => 'predefined',
+            ];
         }
+        return $capabilities;
+    }
 
+    /**
+     * Lädt Custom-API-Integrationen (provider_id IS NULL).
+     * Funktionen kommen aus config_json.functions[].
+     * Rückgabe: Array von einheitlichen Capability-Objekten.
+     */
+    private function loadCustomIntegrations(int $webappId): array
+    {
+        $rows = $this->db->query(
+            "SELECT custom_name, custom_category, config_json
+             FROM webapp_api_integrations
+             WHERE webapp_id = ? AND active = 1 AND provider_id IS NULL
+               AND config_json IS NOT NULL",
+            [$webappId]
+        );
+
+        $capabilities = [];
+        foreach ($rows as $r) {
+            $config = json_decode($r->config_json, true);
+            if (!$config) { continue; }
+
+            $providerName = $r->custom_name ?: 'Unbekannter Dienst';
+            $category     = $r->custom_category ?: 'other';
+
+            // Gesamtbeschreibung als eine Fähigkeit (Fallback wenn keine functions definiert)
+            if (!empty($config['capabilities']) && empty($config['functions'])) {
+                $capabilities[] = [
+                    'category'    => $category,
+                    'provider'    => $providerName,
+                    'function'    => $providerName,
+                    'description' => $config['capabilities'],
+                    'credits'     => (int) ($config['credits'] ?? 0),
+                    'function_key'=> 'custom_' . strtolower(preg_replace('/[^a-z0-9]/i', '_', $providerName)),
+                    'source'      => 'custom',
+                ];
+            }
+
+            // Einzelne Funktionen aus config_json.functions[]
+            if (!empty($config['functions']) && is_array($config['functions'])) {
+                foreach ($config['functions'] as $fn) {
+                    $capabilities[] = [
+                        'category'    => $category,
+                        'provider'    => $providerName,
+                        'function'    => $fn['name'] ?? $providerName,
+                        'description' => $fn['description'] ?? ($fn['trigger'] ?? ''),
+                        'credits'     => (int) ($fn['credits'] ?? 0),
+                        'function_key'=> $fn['key'] ?? 'custom_fn',
+                        'source'      => 'custom',
+                    ];
+                }
+            }
+        }
+        return $capabilities;
+    }
+
+    /**
+     * Baut aus einem einheitlichen Array von Capabilities
+     * den Prompt-Block mit Smart-Pricing.
+     *
+     * Gruppierung: Kategorie → Funktion → günstigste zuerst.
+     */
+    private function buildCapabilitiesPrompt(array $capabilities): string
+    {
         $catIcons = [
             'text' => '💬', 'image' => '🎨', 'video' => '🎬',
             'voice' => '🎙️', 'audio' => '🎵', 'other' => '🔧',
+            'analytics' => '📊', 'email' => '📧', 'seo' => '🔍',
+            'social' => '📱', 'automation' => '⚙️', 'translation' => '🌐',
         ];
         $catLabels = [
             'text' => 'Text/Chat', 'image' => 'Bild-Generierung', 'video' => 'Video-Erstellung',
             'voice' => 'Sprache/TTS', 'audio' => 'Audio/Musik', 'other' => 'Sonstiges',
+            'analytics' => 'Analyse', 'email' => 'E-Mail', 'seo' => 'SEO',
+            'social' => 'Social Media', 'automation' => 'Automatisierung', 'translation' => 'Übersetzung',
         ];
 
         // Nach Kategorie gruppieren
         $byCategory = [];
-        foreach ($integrations as $row) {
-            $byCategory[$row->provider_category][] = $row;
+        foreach ($capabilities as $cap) {
+            $byCategory[$cap['category']][] = $cap;
         }
 
-        $lines = ["VERFÜGBARE FÄHIGKEITEN (aktive API-Integrationen):"];
+        $lines = ["VERFÜGBARE FÄHIGKEITEN (aktive Integrationen):"];
+        $lines[] = "Der Admin hat folgende Dienste freigeschaltet. Du kannst diese nutzen.";
 
-        foreach ($byCategory as $cat => $functions) {
+        foreach ($byCategory as $cat => $caps) {
             $icon  = $catIcons[$cat] ?? '🔧';
-            $label = $catLabels[$cat] ?? $cat;
+            $label = $catLabels[$cat] ?? ucfirst($cat);
             $lines[] = "\n{$icon} {$label}:";
 
-            // Nach function_key gruppieren → gleiche Funktion mehrerer Provider vergleichen
-            $byFunctionKey = [];
-            foreach ($functions as $fn) {
-                $byFunctionKey[$fn->function_key][] = $fn;
+            // Innerhalb Kategorie: nach function_key gruppieren für Smart-Pricing
+            $byFnKey = [];
+            foreach ($caps as $cap) {
+                $byFnKey[$cap['function_key']][] = $cap;
             }
 
-            foreach ($byFunctionKey as $fKey => $variants) {
-                // Erstes = günstigstes (SQL sortiert ASC)
-                $cheapest   = $variants[0];
-                $creditInfo = $cheapest->credits_suggested ? " ({$cheapest->credits_suggested} Credits)" : '';
-                $tag        = count($variants) > 1 ? ' ⭐ günstigste Option' : '';
+            foreach ($byFnKey as $fnKey => $variants) {
+                // Nach Credits sortieren (günstigste zuerst)
+                usort($variants, fn($a, $b) => $a['credits'] - $b['credits']);
 
-                $lines[] = "  - {$cheapest->function_name} via {$cheapest->provider_name}{$creditInfo}{$tag}";
+                $best       = $variants[0];
+                $creditInfo = $best['credits'] > 0 ? " ({$best['credits']} Credits)" : '';
+                $starTag    = count($variants) > 1 ? ' ⭐' : '';
 
-                if (!empty($cheapest->function_desc)) {
-                    $lines[] = "    " . mb_substr($cheapest->function_desc, 0, 120);
+                $lines[] = "  - {$best['function']} via {$best['provider']}{$creditInfo}{$starTag}";
+
+                if (!empty($best['description'])) {
+                    $lines[] = "    " . mb_substr($best['description'], 0, 150);
                 }
 
-                // Alternativen auflisten
+                // Alternativen
                 for ($i = 1, $c = count($variants); $i < $c; $i++) {
-                    $alt        = $variants[$i];
-                    $altCredits = $alt->credits_suggested ? " ({$alt->credits_suggested} Credits)" : '';
-                    $lines[] = "    Alternative: {$alt->function_name} via {$alt->provider_name}{$altCredits}";
+                    $alt = $variants[$i];
+                    $altCredits = $alt['credits'] > 0 ? " ({$alt['credits']} Credits)" : '';
+                    $lines[] = "    Alternative: {$alt['function']} via {$alt['provider']}{$altCredits}";
                 }
             }
         }
 
         $lines[] = "\nNUTZUNGS-REGELN:";
         $lines[] = "1. Erkenne proaktiv wenn der User eine dieser Fähigkeiten brauchen könnte.";
-        $lines[] = "2. Empfehle IMMER die günstigste Option zuerst (mit ⭐ markiert).";
-        $lines[] = "3. Erwähne Alternativen nur wenn der User explizit fragt oder die günstigste nicht passt.";
+        $lines[] = "2. Empfehle die günstigste Option zuerst (⭐ = günstigste bei Alternativen).";
+        $lines[] = "3. Erwähne Alternativen nur wenn der User fragt oder die günstigste nicht passt.";
         $lines[] = "4. Nenne die Credit-Kosten VOR der Ausführung und warte auf Bestätigung.";
-        $lines[] = "5. Sprich nur über Fähigkeiten die hier gelistet sind — nichts erfinden.";
+        $lines[] = "5. Sprich NUR über Fähigkeiten die hier gelistet sind — erfinde keine.";
+        $lines[] = "6. Passe deine Strategie an die verfügbaren Tools an:";
+        $lines[] = "   Wenn Video verfügbar → schlage Video-Content vor wenn es zum Kontext passt.";
+        $lines[] = "   Wenn Voice verfügbar → biete Sprachausgabe an wo sinnvoll.";
+        $lines[] = "   Kombiniere mehrere Fähigkeiten wenn das dem User-Ziel dient.";
 
         return implode("\n", $lines);
-    }
-
-    /**
-     * Mappt den internen agent_key auf den ENUM-Wert in provider_agent_mapping.
-     */
-    private function mapAgentKeyToMappingType(string $agentKey): string
-    {
-        return match ($agentKey) {
-            'coach'   => 'coach',
-            'support' => 'support',
-            'sales'   => 'sales',
-            'content' => 'content',
-            default   => 'coach',
-        };
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -641,10 +697,7 @@ RULES;
     private function getAuthUser(): object
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
-        if (!$authUser) {
-            Response::error('Nicht autorisiert', 401);
-            exit;
-        }
+        if (!$authUser) { Response::error('Nicht autorisiert', 401); exit; }
         return $authUser;
     }
 
@@ -656,10 +709,7 @@ RULES;
              WHERE u.id = ? AND w.status = 'active' LIMIT 1",
             [$user->sub]
         );
-        if (!$webapp) {
-            Response::error('Keine aktive WebApp gefunden.', 404);
-            exit;
-        }
+        if (!$webapp) { Response::error('Keine aktive WebApp gefunden.', 404); exit; }
         return $webapp;
     }
 
