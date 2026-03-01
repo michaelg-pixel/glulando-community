@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260228-t0">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260301-v22">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -36,17 +36,18 @@
     <script>
         window.__GLULANDO__ = {
             apiBase: '/api/v1',
-            version: '2.1.0',
+            version: '2.2.0',
             env: 'production',
             debug: false,
             features: {},
             tenant: null,
         };
     </script>
-    <script src="/assets/js/app.js?v=20260228-t0"></script>
-    <script src="/assets/js/pages.js?v=20260228-t0"></script>
-    <script src="/assets/js/member-pages.js?v=20260228-t0"></script>
-    <script src="/assets/js/admin-pages.js?v=20260228-t0"></script>
-    <script src="/assets/js/superadmin-pages.js?v=20260228-t0"></script>
+    <script src="/assets/js/app.js?v=20260301-v22"></script>
+    <script src="/assets/js/pages.js?v=20260301-v22"></script>
+    <script src="/assets/js/member-pages.js?v=20260301-v22"></script>
+    <script src="/assets/js/admin-pages.js?v=20260301-v22"></script>
+    <script src="/assets/js/superadmin-pages.js?v=20260301-v22"></script>
+    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260301-v22"></script>
 </body>
 </html>
