@@ -1,11 +1,16 @@
 /**
- * glulando SPA — Sidebar Patches v3
- * UPDATE 01.03.2026 #10: Landing Pages Link hinzugefuegt
+ * glulando SPA — Sidebar Patches v4
+ * UPDATE 01.03.2026 #11: SuperAdmin-Check — Patches nur fuer Admin/Member
+ * Landing Pages, ContentFlow, Skill Builder, SmartCRM nur fuer Nicht-SuperAdmin
  */
 
 const _sidebarPatchInterval = setInterval(() => {
     const sidebar = document.querySelector('.sidebar-nav');
     if (!sidebar) return;
+
+    // SuperAdmin bekommt KEINE Community-Patches
+    const isSuperAdmin = typeof State !== 'undefined' && State.user?.role === 'superadmin';
+    if (isSuperAdmin) return;
 
     // Landing Pages (nach VSLs oder nach Webinaren)
     if (!sidebar.querySelector('a[href="/admin/landing-pages"]')) {
