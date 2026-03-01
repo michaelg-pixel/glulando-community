@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Route Definitions v2.3
- * UPDATE 01.03.2026 #13: Missing admin settings routes
- * UPDATE 01.03.2026 #12: SuperAdmin Support Routes (cross-tenant)
- * UPDATE 01.03.2026 #11: KI-Content-Generator Routes
+ * glulando.de — Route Definitions v2.4
+ * UPDATE 01.03.2026 #14: Billing v2 Routes
+ *   - Stripe Webhook → BillingController (Subscriptions)
+ *   - Customer Portal Route
+ *   - Webhook URL: /api/v1/webhooks/stripe (+ legacy /api/webhooks/stripe)
  */
 
 use Glulando\Core\Router;
@@ -49,9 +50,11 @@ return function (Router $router) {
     $router->post('/api/v1/auth/forgot-password', [AuthController::class, 'forgotPassword']);
     $router->post('/api/v1/auth/reset-password', [AuthController::class, 'resetPassword']);
 
-    // Webhooks
-    $router->post('/api/webhooks/stripe', [CreditController::class, 'stripeWebhook']);
-    $router->post('/api/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
+    // Webhooks (unauthenticated — verified by signatures)
+    $router->post('/api/v1/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
+    $router->post('/api/webhooks/stripe', [BillingController::class, 'stripeWebhook']); // legacy URL
+    $router->post('/api/v1/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
+    $router->post('/api/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']); // legacy
     $router->get('/ref/{code}', [AffiliateController::class, 'trackClick']);
     $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
 
@@ -196,7 +199,7 @@ return function (Router $router) {
         $r->patch('/settings/email', [CustomerAdminController::class, 'updateEmailSettings']);
         $r->post('/settings/email/test', [CustomerAdminController::class, 'testEmailSettings']);
         $r->patch('/settings/email/templates/{type}', [CustomerAdminController::class, 'updateEmailTemplate']);
-        // Settings: Credits + Notifications (Extra Controller)
+        // Settings: Credits + Notifications
         $r->get('/settings/credits', [AdminSettingsExtraController::class, 'getCreditSettings']);
         $r->patch('/settings/credits', [AdminSettingsExtraController::class, 'updateCreditSettings']);
         $r->get('/settings/notifications', [AdminSettingsExtraController::class, 'getNotificationSettings']);
@@ -240,10 +243,11 @@ return function (Router $router) {
         $r->delete('/domains/{id}', [CustomDomainController::class, 'delete']);
         $r->post('/domains/{id}/verify', [CustomDomainController::class, 'verify']);
         $r->get('/domains/{id}/status', [CustomDomainController::class, 'status']);
-        // Billing
+        // Billing & Subscription
         $r->get('/billing/plan', [BillingController::class, 'currentPlan']);
         $r->get('/billing/plans', [BillingController::class, 'availablePlans']);
         $r->post('/billing/checkout', [BillingController::class, 'createCheckout']);
+        $r->post('/billing/portal', [BillingController::class, 'customerPortal']);
         // Content: Courses, Webinars, VSLs, Landing Pages
         $r->get('/courses', [CourseController::class, 'index']);
         $r->post('/courses', [CourseController::class, 'create']);
@@ -319,12 +323,16 @@ return function (Router $router) {
         $r->get('/audit-log', [SuperAdminController::class, 'auditLog']);
         $r->get('/domains', [CustomDomainController::class, 'superadminIndex']);
         $r->post('/domains/{id}/retry-ssl', [CustomDomainController::class, 'retrySsl']);
+        // Billing & Revenue
         $r->get('/billing/revenue', [BillingController::class, 'revenue']);
         $r->post('/billing/activate', [BillingController::class, 'manualActivate']);
+        $r->get('/billing/plans', [BillingController::class, 'availablePlans']);
+        // Affiliates
         $r->get('/affiliates', [AffiliateController::class, 'superadminIndex']);
         $r->patch('/affiliates/{id}', [AffiliateController::class, 'superadminUpdate']);
         $r->post('/affiliates/assets', [AffiliateController::class, 'superadminCreateAsset']);
         $r->get('/affiliates/top', [AffiliateController::class, 'superadminTopAffiliates']);
+        // Compliance
         $r->get('/compliance/deletions', [ComplianceController::class, 'superadminDeletions']);
         $r->patch('/compliance/deletions/{id}', [ComplianceController::class, 'superadminProcessDeletion']);
         $r->post('/compliance/data-export/{uid}', [ComplianceController::class, 'superadminDataExport']);
@@ -342,12 +350,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.3.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.4.0', 'time' => date('c')]);
+    });
+    $router->get('/api/v1/health', function () {
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.4.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'2.3.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'2.4.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
