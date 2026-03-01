@@ -2,7 +2,8 @@
 /**
  * glulando.de — Auth Controller
  * 
- * UPDATE 28.02.2026:
+ * UPDATE 01.03.2026:
+ * - register() gibt refresh_token im Body zurück (localStorage-Backup)
  * - Login mit "remember_me" → 60 Tage Token
  * - Passwort vergessen (forgot-password + reset-password)
  * - refresh() akzeptiert Cookie UND POST-Body
@@ -110,9 +111,10 @@ class AuthController
         $this->setRefreshCookie($refreshToken);
 
         Response::success([
-            'user'         => $this->sanitizeUser($user),
-            'access_token' => $accessToken,
-            'credits'      => 10,
+            'user'          => $this->sanitizeUser($user),
+            'access_token'  => $accessToken,
+            'refresh_token' => $refreshToken,
+            'credits'       => 10,
         ], 'Registrierung erfolgreich', 201);
     }
 
@@ -226,7 +228,6 @@ class AuthController
 
     /**
      * POST /api/v1/auth/forgot-password
-     * Sendet eine Passwort-Reset-E-Mail
      */
     public function forgotPassword(array $params): void
     {
@@ -241,13 +242,11 @@ class AuthController
         $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
         $webapp = $this->auth->resolveTenant($host);
         if (!$webapp) {
-            // Generische Antwort (kein Info-Leak)
             Response::success(null, 'Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zurücksetzen gesendet.');
         }
 
         $user = $this->auth->getUserByEmail($email, $webapp->tenant_id);
 
-        // Immer gleiche Antwort (keine User-Enumeration)
         if (!$user) {
             Response::success(null, 'Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zurücksetzen gesendet.');
         }
@@ -255,7 +254,6 @@ class AuthController
         $config = require __DIR__ . '/../config/auth.php';
         $resetConfig = $config['password_reset'] ?? ['ttl' => 3600, 'rate_limit' => 3, 'rate_window' => 3600];
 
-        // Rate Limiting: Max 3 Anfragen pro Stunde pro User
         $recentRequests = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM password_resets 
              WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL ? SECOND)",
@@ -266,29 +264,24 @@ class AuthController
             Response::error('Zu viele Anfragen. Bitte versuche es später erneut.', 429);
         }
 
-        // Token generieren
         $token = bin2hex(random_bytes(32));
         $hashedToken = hash('sha256', $token);
         $expiresAt = date('Y-m-d H:i:s', time() + $resetConfig['ttl']);
 
-        // Alte unbenutzte Tokens des Users invalidieren
         $this->db->execute(
             "UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL",
             [$user->id]
         );
 
-        // Neues Token speichern
         $this->db->insert(
             "INSERT INTO password_resets (user_id, tenant_id, token, expires_at) VALUES (?, ?, ?, ?)",
             [$user->id, $webapp->tenant_id, $hashedToken, $expiresAt]
         );
 
-        // Reset-URL bauen
         $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
         $baseUrl = $protocol . '://' . $host;
         $resetUrl = $baseUrl . '/reset-password?token=' . $token . '&email=' . urlencode($email);
 
-        // E-Mail senden
         $mailService = new MailService();
         $sent = $mailService->sendPasswordReset(
             $email,
@@ -297,7 +290,6 @@ class AuthController
             $webapp->id ?? null
         );
 
-        // Fallback: Falls kein DB-Template existiert, hardcoded senden
         if (!$sent && $mailService->isConfigured()) {
             $userName = $user->first_name ?: $user->name ?: 'Nutzer';
             $html = $this->buildResetEmailHtml($userName, $resetUrl);
@@ -309,7 +301,6 @@ class AuthController
             );
         }
 
-        // Log für Audit
         error_log("Password reset requested for user {$user->id} ({$email})");
 
         Response::success(null, 'Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zurücksetzen gesendet.');
@@ -317,7 +308,6 @@ class AuthController
 
     /**
      * POST /api/v1/auth/reset-password
-     * Setzt das Passwort mit gültigem Token zurück
      */
     public function resetPassword(array $params): void
     {
@@ -341,7 +331,6 @@ class AuthController
         $hashedToken = hash('sha256', $input['token']);
         $email = strtolower(trim($input['email']));
 
-        // Token validieren
         $resetRecord = $this->db->queryOne(
             "SELECT pr.*, u.email as user_email 
              FROM password_resets pr 
@@ -354,23 +343,19 @@ class AuthController
             Response::error('Ungültiger oder abgelaufener Link. Bitte fordere einen neuen an.', 400);
         }
 
-        // Passwort aktualisieren
         $newPasswordHash = $this->auth->hashPassword($input['password']);
         $this->db->execute(
             "UPDATE users SET password = ? WHERE id = ?",
             [$newPasswordHash, $resetRecord->user_id]
         );
 
-        // Token als benutzt markieren
         $this->db->execute(
             "UPDATE password_resets SET used_at = NOW() WHERE id = ?",
             [$resetRecord->id]
         );
 
-        // Alle bestehenden Refresh-Tokens invalidieren (Sicherheit)
         $this->auth->revokeAllUserTokens($resetRecord->user_id);
 
-        // Log für Audit
         error_log("Password reset completed for user {$resetRecord->user_id}");
 
         Response::success(null, 'Passwort erfolgreich zurückgesetzt. Du kannst dich jetzt anmelden.');
@@ -498,7 +483,6 @@ class AuthController
             $values[] = $input['dark_mode'] ? 1 : 0;
         }
 
-        // Passwort-Änderung
         if (!empty($input['new_password'])) {
             if (empty($input['current_password'])) {
                 Response::error('Aktuelles Passwort ist erforderlich', 422);
@@ -536,9 +520,6 @@ class AuthController
         return json_decode($raw, true) ?: [];
     }
 
-    /**
-     * Refresh-Cookie setzen mit optionalem TTL
-     */
     private function setRefreshCookie(string $token, ?int $ttl = null): void
     {
         $config = require __DIR__ . '/../config/auth.php';
@@ -570,9 +551,6 @@ class AuthController
         ];
     }
 
-    /**
-     * HTML für Passwort-Reset E-Mail (Fallback)
-     */
     private function buildResetEmailHtml(string $userName, string $resetUrl): string
     {
         return "
