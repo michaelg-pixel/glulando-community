@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v3.1
- * UPDATE 01.03.2026: Gruppen-Coaching Live-Sessions
+ * glulando.de — Route Definitions v3.2
+ * UPDATE 01.03.2026: Quiz-System für Videokurse
  */
 
 use Glulando\Core\Router;
@@ -39,6 +39,7 @@ use Glulando\Controllers\ApiIntegrationController;
 use Glulando\Controllers\AgentToolController;
 use Glulando\Controllers\CoachingController;
 use Glulando\Controllers\GroupCoachingController;
+use Glulando\Controllers\QuizController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -151,6 +152,13 @@ return function (Router $router) {
         $r->get('/courses/{id}', [CourseController::class, 'show']);
         $r->post('/courses/{id}/progress', [CourseController::class, 'saveProgress']);
         $r->post('/courses/{id}/complete', [CourseController::class, 'completeVideo']);
+        // Quizzes (Member)
+        $r->get('/quizzes/course/{courseId}', [QuizController::class, 'byCourse']);
+        $r->get('/quizzes/{id}', [QuizController::class, 'memberShow']);
+        $r->post('/quizzes/{id}/start', [QuizController::class, 'start']);
+        $r->post('/quizzes/{id}/submit', [QuizController::class, 'submit']);
+        $r->get('/quizzes/{id}/attempts', [QuizController::class, 'myAttempts']);
+        $r->get('/quizzes/{id}/gate-status', [QuizController::class, 'gateStatus']);
         // Webinars
         $r->get('/webinars', [WebinarController::class, 'index']);
         $r->get('/webinars/{id}', [WebinarController::class, 'show']);
@@ -295,6 +303,20 @@ return function (Router $router) {
         $r->patch('/group-coaching/{id}/participants/{userId}/status', [GroupCoachingController::class, 'adminUpdateParticipant']);
         $r->patch('/group-coaching/{id}/hand-raises/{raiseId}', [GroupCoachingController::class, 'adminHandleHandRaise']);
         $r->patch('/group-coaching/{id}/moderation/{messageId}', [GroupCoachingController::class, 'adminModerateMessage']);
+        // Quizzes (Admin)
+        $r->get('/quizzes', [QuizController::class, 'index']);
+        $r->get('/quizzes/{id}', [QuizController::class, 'show']);
+        $r->post('/quizzes', [QuizController::class, 'store']);
+        $r->patch('/quizzes/{id}', [QuizController::class, 'update']);
+        $r->delete('/quizzes/{id}', [QuizController::class, 'destroy']);
+        $r->patch('/quizzes/{id}/publish', [QuizController::class, 'togglePublish']);
+        $r->post('/quizzes/{id}/questions', [QuizController::class, 'addQuestion']);
+        $r->patch('/questions/{id}', [QuizController::class, 'updateQuestion']);
+        $r->delete('/questions/{id}', [QuizController::class, 'deleteQuestion']);
+        $r->patch('/quizzes/{id}/questions/reorder', [QuizController::class, 'reorderQuestions']);
+        $r->post('/quizzes/{id}/generate', [QuizController::class, 'generate']);
+        $r->post('/quizzes/{id}/import', [QuizController::class, 'importGenerated']);
+        $r->get('/quizzes/{id}/stats', [QuizController::class, 'stats']);
         // Mail
         $r->post('/mail/welcome', [NotificationController::class, 'sendWelcome']);
         $r->post('/mail/nurture', [NotificationController::class, 'triggerNurture']);
@@ -409,15 +431,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.1.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.2.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.1.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.2.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.1.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.2.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
