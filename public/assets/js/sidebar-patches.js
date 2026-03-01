@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v8
- * UPDATE 01.03.2026: + 1:1 Coaching Links fuer Admin + Member
+ * glulando SPA — Sidebar Patches v9
+ * UPDATE 01.03.2026: + Gruppen-Coaching Links fuer Admin + Member
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -40,6 +40,12 @@ const _sidebarPatchInterval = setInterval(() => {
         if (ref) insertLink(ref, '/admin/coaching', headsetIcon(), '1:1 Coaching', true);
     }
 
+    // Admin: Gruppen-Coaching
+    if (isAdmin && !sidebar.querySelector('a[href="/admin/group-coaching"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/coaching"]') || sidebar.querySelector('a[href="/admin/booking"]') || sidebar.querySelector('a[href="/admin/support"]');
+        if (ref) insertLink(ref, '/admin/group-coaching', groupIcon(), 'Gruppen-Coaching', true);
+    }
+
     // Admin: Skill Builder
     if (!sidebar.querySelector('a[href="/admin/skills"]')) {
         const ref = sidebar.querySelector('a[href="/admin/content"]') || sidebar.querySelector('a[href="/admin/analytics"]');
@@ -68,6 +74,12 @@ const _sidebarPatchInterval = setInterval(() => {
     if (!isAdmin && !sidebar.querySelector('a[href="/coaching"]')) {
         const ref = sidebar.querySelector('a[href="/support"]') || sidebar.querySelector('a[href="/credits"]');
         if (ref) insertLink(ref, '/coaching', headsetIcon(), '1:1 Coaching');
+    }
+
+    // Member: Gruppen-Coaching
+    if (!isAdmin && !sidebar.querySelector('a[href="/group-coaching"]')) {
+        const ref = sidebar.querySelector('a[href="/coaching"]') || sidebar.querySelector('a[href="/support"]') || sidebar.querySelector('a[href="/credits"]');
+        if (ref) insertLink(ref, '/group-coaching', groupIcon(), 'Gruppen-Coaching', true);
     }
 
     // SmartCRM
@@ -100,6 +112,7 @@ function creditIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="cur
 function plugIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>'; }
 function robotIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 11V3"/><circle cx="12" cy="3" r="1"/><path d="M7 15h.01M17 15h.01M7 19h10"/></svg>'; }
 function headsetIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3zM3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3z"/></svg>'; }
+function groupIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>'; }
 
 // Route: Admin CRM
 if (typeof Router !== 'undefined') {
