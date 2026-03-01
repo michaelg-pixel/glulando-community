@@ -1,57 +1,57 @@
 /**
- * glulando SPA — Sidebar Patches
+ * glulando SPA — Sidebar Patches v2
  * Fuegt fehlende Navigation-Links dynamisch hinzu.
- * Laedt NACH app.js.
  * 
- * REGEL: < 80 Zeilen!
+ * REGEL: < 100 Zeilen!
  */
 
-// Nach jedem Navigation-Event: Sidebar pruefen und Links einfuegen
 const _sidebarPatchInterval = setInterval(() => {
     const sidebar = document.querySelector('.sidebar-nav');
     if (!sidebar) return;
 
-    // ContentFlow Link fuer Admin + SuperAdmin
+    // ContentFlow
     if (!sidebar.querySelector('a[href="/admin/content"]')) {
-        // Suche den Analytics-Link und fuege ContentFlow davor ein
-        const analyticsLink = sidebar.querySelector('a[href="/admin/analytics"]');
-        if (analyticsLink) {
-            const cfLink = document.createElement('a');
-            cfLink.href = '/admin/content';
-            cfLink.setAttribute('data-link', '');
-            cfLink.innerHTML = `<span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span> ContentFlow`;
-            analyticsLink.parentNode.insertBefore(cfLink, analyticsLink);
-        }
+        const ref = sidebar.querySelector('a[href="/admin/analytics"]');
+        if (ref) insertLink(ref, '/admin/content', calendarIcon(), 'ContentFlow');
     }
 
-    // SmartCRM Link fuer Admin (falls nicht da)
-    if (!sidebar.querySelector('a[href="/admin/crm"]')) {
-        const bookingLink = sidebar.querySelector('a[href="/admin/booking"]');
-        if (bookingLink) {
-            const crmLink = document.createElement('a');
-            crmLink.href = '/crm';
-            crmLink.setAttribute('data-link', '');
-            crmLink.innerHTML = `<span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span> SmartCRM`;
-            bookingLink.parentNode.insertBefore(crmLink, bookingLink);
-        }
+    // Skill Builder
+    if (!sidebar.querySelector('a[href="/admin/skills"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/content"]') || sidebar.querySelector('a[href="/admin/analytics"]');
+        if (ref) insertLink(ref, '/admin/skills', brainIcon(), 'Skill Builder', true);
     }
 
-    // Active-State aktualisieren
+    // SmartCRM
+    if (!sidebar.querySelector('a[href="/crm"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/booking"]');
+        if (ref) insertLink(ref, '/crm', targetIcon(), 'SmartCRM');
+    }
+
+    // Active-State
     const cur = location.pathname;
     sidebar.querySelectorAll('a[data-link]').forEach(a => {
         const href = a.getAttribute('href');
-        if (href === cur || (href.length > 1 && cur.startsWith(href))) {
-            a.classList.add('active');
-        }
+        if (href === cur || (href.length > 1 && cur.startsWith(href))) a.classList.add('active');
     });
 }, 500);
 
-// Route: Admin CRM (nutzt gleiche Member-Seite)
+function insertLink(beforeEl, href, iconSvg, label, after = false) {
+    const a = document.createElement('a');
+    a.href = href; a.setAttribute('data-link', '');
+    a.innerHTML = `<span class="icon">${iconSvg}</span> ${label}`;
+    if (after) beforeEl.parentNode.insertBefore(a, beforeEl.nextSibling);
+    else beforeEl.parentNode.insertBefore(a, beforeEl);
+}
+
+function calendarIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>'; }
+function brainIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a7 7 0 0 0-7 7c0 3 2 5 4 6v3h6v-3c2-1 4-3 4-6a7 7 0 0 0-7-7z"/><line x1="9" y1="21" x2="15" y2="21"/></svg>'; }
+function targetIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>'; }
+
+// Route: Admin CRM
 if (typeof Router !== 'undefined') {
     Router.add('/admin/crm', async (p, el) => {
         Layout.setTitle('SmartCRM');
-        // Lade die Member CRM-Seite
         if (typeof PageCRM === 'function') await PageCRM(p, el);
-        else el.innerHTML = '<div class="empty-state"><div class="icon">🎯</div><h3>SmartCRM</h3><p>CRM-Seite wird geladen...</p></div>';
+        else el.innerHTML = '<div class="empty-state"><div class="icon">🎯</div><h3>SmartCRM</h3><p>CRM wird geladen...</p></div>';
     }, { auth: true, admin: true });
 }
