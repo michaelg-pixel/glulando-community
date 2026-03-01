@@ -1,0 +1,428 @@
+<?php
+/**
+ * glulando.de — API Integration Controller
+ * Flexibles System: Kunden-Admin kann beliebige API-Provider aktivieren.
+ *
+ * Endpoints:
+ *   GET    /admin/integrations              → Liste aller Provider + Status
+ *   GET    /admin/integrations/catalog      → Verfügbare Provider (Katalog)
+ *   POST   /admin/integrations              → Provider aktivieren + Key speichern
+ *   PATCH  /admin/integrations/:id          → Integration aktualisieren
+ *   DELETE /admin/integrations/:id          → Integration deaktivieren
+ *   POST   /admin/integrations/:id/test     → API-Key testen
+ *   GET    /admin/integrations/:id/functions → Provider-Funktionen
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Database;
+use Glulando\Core\Response;
+use Glulando\Services\EncryptionService;
+
+class ApiIntegrationController
+{
+    private Database $db;
+
+    public function __construct()
+    {
+        $this->db = Database::getInstance();
+    }
+
+    /**
+     * Meine aktiven Integrationen.
+     * GET /admin/integrations
+     */
+    public function index(): void
+    {
+        $webappId = $GLOBALS['webapp_id'];
+
+        $integrations = $this->db->query(
+            "SELECT wi.*, ap.slug, ap.name as provider_name, ap.category,
+                    ap.logo_emoji, ap.website_url, ap.docs_url
+             FROM webapp_api_integrations wi
+             LEFT JOIN api_providers ap ON ap.id = wi.provider_id
+             WHERE wi.webapp_id = ?
+             ORDER BY ap.sort_order, wi.added_at",
+            [$webappId]
+        );
+
+        $result = array_map(function ($i) {
+            return [
+                'id'            => (int)$i->id,
+                'provider_id'   => $i->provider_id ? (int)$i->provider_id : null,
+                'slug'          => $i->slug ?? $i->custom_name,
+                'name'          => $i->provider_name ?? $i->custom_name,
+                'category'      => $i->category ?? $i->custom_category ?? 'other',
+                'logo'          => $i->logo_emoji ?? '🔌',
+                'has_key'       => !empty($i->api_key_enc),
+                'active'        => (bool)$i->active,
+                'test_status'   => $i->test_status,
+                'tested_at'     => $i->tested_at,
+                'website_url'   => $i->website_url,
+                'docs_url'      => $i->docs_url,
+                'endpoint'      => $i->api_endpoint,
+                'added_at'      => $i->added_at,
+            ];
+        }, $integrations);
+
+        Response::success(['integrations' => $result]);
+    }
+
+    /**
+     * Verfügbare Provider (noch nicht aktiviert).
+     * GET /admin/integrations/catalog
+     */
+    public function catalog(): void
+    {
+        $webappId = $GLOBALS['webapp_id'];
+
+        $providers = $this->db->query(
+            "SELECT ap.*, 
+                    wi.id as integration_id, wi.active as is_active
+             FROM api_providers ap
+             LEFT JOIN webapp_api_integrations wi 
+                ON wi.provider_id = ap.id AND wi.webapp_id = ?
+             WHERE ap.active = 1
+             ORDER BY ap.sort_order",
+            [$webappId]
+        );
+
+        $catalog = array_map(function ($p) {
+            $funcs = $this->db->query(
+                "SELECT function_key, name, description, cost_eur, cost_unit, credits_suggested
+                 FROM api_provider_functions WHERE provider_id = ? AND active = 1",
+                [$p->id]
+            );
+
+            $agents = $this->db->query(
+                "SELECT agent_type FROM provider_agent_mapping WHERE provider_id = ?",
+                [$p->id]
+            );
+
+            return [
+                'id'            => (int)$p->id,
+                'slug'          => $p->slug,
+                'name'          => $p->name,
+                'category'      => $p->category,
+                'description'   => $p->description,
+                'logo'          => $p->logo_emoji,
+                'website'       => $p->website_url,
+                'docs'          => $p->docs_url,
+                'auth_type'     => $p->auth_type,
+                'is_platform'   => (bool)$p->is_platform,
+                'is_activated'  => $p->integration_id !== null,
+                'is_active'     => (bool)($p->is_active ?? false),
+                'functions'     => $funcs,
+                'agents'        => array_map(fn($a) => $a->agent_type, $agents),
+            ];
+        }, $providers);
+
+        Response::success([
+            'catalog'    => $catalog,
+            'categories' => ['text', 'image', 'video', 'voice', 'audio', 'transcription', 'other'],
+        ]);
+    }
+
+    /**
+     * Provider aktivieren mit verschlüsseltem API-Key.
+     * POST /admin/integrations {provider_id: 6, api_key: "sk-..."}
+     */
+    public function create(): void
+    {
+        $webappId = $GLOBALS['webapp_id'];
+        $data = json_decode(file_get_contents('php://input'), true);
+
+        $providerId = $data['provider_id'] ?? null;
+        $apiKey = trim($data['api_key'] ?? '');
+        $customName = trim($data['custom_name'] ?? '');
+        $customCategory = $data['custom_category'] ?? 'other';
+        $endpoint = trim($data['api_endpoint'] ?? '');
+
+        if (!$providerId && !$customName) {
+            Response::error('Provider oder Custom-Name erforderlich.', 422);
+            return;
+        }
+
+        // Duplikat prüfen
+        if ($providerId) {
+            $exists = $this->db->queryOne(
+                "SELECT id FROM webapp_api_integrations WHERE webapp_id = ? AND provider_id = ?",
+                [$webappId, $providerId]
+            );
+            if ($exists) {
+                Response::error('Dieser Provider ist bereits aktiviert.', 409);
+                return;
+            }
+        }
+
+        // API-Key verschlüsseln
+        $encKey = null;
+        if ($apiKey) {
+            $enc = EncryptionService::getInstance();
+            $encKey = $enc->encrypt($apiKey);
+        }
+
+        // Provider-Defaults laden
+        $authType = 'bearer';
+        $authHeader = 'Authorization';
+        $authPrefix = 'Bearer';
+        if ($providerId) {
+            $prov = $this->db->queryOne("SELECT * FROM api_providers WHERE id = ?", [$providerId]);
+            if ($prov) {
+                $authType = $prov->auth_type;
+                $authHeader = $prov->auth_header;
+                $authPrefix = $prov->auth_prefix;
+                if (!$endpoint) $endpoint = $prov->base_url;
+            }
+        }
+
+        $this->db->insert(
+            "INSERT INTO webapp_api_integrations 
+             (webapp_id, provider_id, custom_name, custom_category, api_key_enc, 
+              api_endpoint, auth_type, auth_header, auth_prefix, active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+            [$webappId, $providerId, $customName ?: null, $customCategory,
+             $encKey, $endpoint, $authType, $authHeader, $authPrefix]
+        );
+
+        $id = $this->db->lastInsertId();
+
+        Response::success([
+            'id'      => $id,
+            'message' => 'Integration aktiviert' . ($apiKey ? ' — Key verschlüsselt gespeichert.' : '.'),
+        ], 201);
+    }
+
+    /**
+     * Integration aktualisieren.
+     * PATCH /admin/integrations/:id {api_key: "...", active: true}
+     */
+    public function update(int $id): void
+    {
+        $webappId = $GLOBALS['webapp_id'];
+        $data = json_decode(file_get_contents('php://input'), true);
+
+        $integration = $this->db->queryOne(
+            "SELECT * FROM webapp_api_integrations WHERE id = ? AND webapp_id = ?",
+            [$id, $webappId]
+        );
+        if (!$integration) {
+            Response::error('Integration nicht gefunden.', 404);
+            return;
+        }
+
+        $sets = [];
+        $params = [];
+
+        // API-Key aktualisieren (nur wenn nicht maskiert)
+        if (isset($data['api_key']) && !str_contains($data['api_key'], '●')) {
+            $enc = EncryptionService::getInstance();
+            $sets[] = 'api_key_enc = ?';
+            $params[] = $enc->encrypt(trim($data['api_key']));
+            $sets[] = 'test_status = ?';
+            $params[] = 'untested';
+        }
+
+        if (isset($data['api_endpoint'])) {
+            $sets[] = 'api_endpoint = ?'; $params[] = trim($data['api_endpoint']);
+        }
+        if (isset($data['active'])) {
+            $sets[] = 'active = ?'; $params[] = (int)$data['active'];
+        }
+        if (isset($data['config_json'])) {
+            $sets[] = 'config_json = ?'; $params[] = json_encode($data['config_json']);
+        }
+
+        if (empty($sets)) {
+            Response::error('Keine Änderungen.', 422);
+            return;
+        }
+
+        $params[] = $id;
+        $params[] = $webappId;
+        $this->db->execute(
+            "UPDATE webapp_api_integrations SET " . implode(', ', $sets) . " WHERE id = ? AND webapp_id = ?",
+            $params
+        );
+
+        Response::success(['message' => 'Integration aktualisiert.']);
+    }
+
+    /**
+     * Integration entfernen.
+     * DELETE /admin/integrations/:id
+     */
+    public function delete(int $id): void
+    {
+        $webappId = $GLOBALS['webapp_id'];
+        $this->db->execute(
+            "DELETE FROM webapp_api_integrations WHERE id = ? AND webapp_id = ?",
+            [$id, $webappId]
+        );
+        Response::success(['message' => 'Integration entfernt.']);
+    }
+
+    /**
+     * API-Key testen — einfacher Connectivity-Check.
+     * POST /admin/integrations/:id/test
+     */
+    public function test(int $id): void
+    {
+        $webappId = $GLOBALS['webapp_id'];
+
+        $integration = $this->db->queryOne(
+            "SELECT wi.*, ap.slug, ap.base_url 
+             FROM webapp_api_integrations wi
+             LEFT JOIN api_providers ap ON ap.id = wi.provider_id
+             WHERE wi.id = ? AND wi.webapp_id = ?",
+            [$id, $webappId]
+        );
+
+        if (!$integration || !$integration->api_key_enc) {
+            Response::error('Integration oder Key nicht gefunden.', 404);
+            return;
+        }
+
+        $enc = EncryptionService::getInstance();
+        $apiKey = $enc->decryptSafe($integration->api_key_enc);
+        if (!$apiKey) {
+            $this->updateTestStatus($id, 'failed');
+            Response::error('Key konnte nicht entschlüsselt werden.', 500);
+            return;
+        }
+
+        $slug = $integration->slug ?? '';
+        $testResult = $this->runProviderTest($slug, $apiKey, $integration);
+
+        $status = $testResult['success'] ? 'success' : 'failed';
+        $this->updateTestStatus($id, $status);
+
+        if ($testResult['success']) {
+            Response::success([
+                'status'  => 'success',
+                'message' => $testResult['message'] ?? 'Verbindung erfolgreich!',
+                'details' => $testResult['details'] ?? null,
+            ]);
+        } else {
+            Response::error($testResult['message'] ?? 'Verbindung fehlgeschlagen.', 422);
+        }
+    }
+
+    /**
+     * Provider-Funktionen abrufen.
+     * GET /admin/integrations/:id/functions
+     */
+    public function functions(int $id): void
+    {
+        $webappId = $GLOBALS['webapp_id'];
+
+        $integration = $this->db->queryOne(
+            "SELECT provider_id FROM webapp_api_integrations WHERE id = ? AND webapp_id = ?",
+            [$id, $webappId]
+        );
+
+        if (!$integration || !$integration->provider_id) {
+            Response::success(['functions' => [], 'message' => 'Kein Katalog-Provider.']);
+            return;
+        }
+
+        $functions = $this->db->query(
+            "SELECT * FROM api_provider_functions WHERE provider_id = ? AND active = 1",
+            [$integration->provider_id]
+        );
+
+        Response::success(['functions' => $functions]);
+    }
+
+    // ═══════════════════════════════════════════════════
+    // PRIVATE HELPERS
+    // ═══════════════════════════════════════════════════
+
+    private function updateTestStatus(int $id, string $status): void
+    {
+        $this->db->execute(
+            "UPDATE webapp_api_integrations SET test_status = ?, tested_at = NOW() WHERE id = ?",
+            [$status, $id]
+        );
+    }
+
+    private function runProviderTest(string $slug, string $apiKey, object $integration): array
+    {
+        $ch = null;
+        try {
+            switch ($slug) {
+                case 'gemini':
+                    $url = "https://generativelanguage.googleapis.com/v1beta/models?key={$apiKey}";
+                    $ch = curl_init($url);
+                    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
+                    $response = curl_exec($ch);
+                    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    curl_close($ch);
+                    if ($code === 200) {
+                        $data = json_decode($response, true);
+                        $models = count($data['models'] ?? []);
+                        return ['success' => true, 'message' => "Verbunden! {$models} Modelle verfügbar."];
+                    }
+                    return ['success' => false, 'message' => "HTTP {$code} — Key ungültig."];
+
+                case 'openai':
+                    return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI');
+
+                case 'anthropic':
+                    $ch = curl_init('https://api.anthropic.com/v1/messages');
+                    curl_setopt_array($ch, [
+                        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_POST => true,
+                        CURLOPT_HTTPHEADER => ["x-api-key: {$apiKey}", "anthropic-version: 2023-06-01", "Content-Type: application/json"],
+                        CURLOPT_POSTFIELDS => json_encode(['model' => 'claude-haiku-4-5-20251001', 'max_tokens' => 5, 'messages' => [['role' => 'user', 'content' => 'hi']]]),
+                    ]);
+                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+                    return $code >= 200 && $code < 300
+                        ? ['success' => true, 'message' => 'Claude verbunden!']
+                        : ['success' => false, 'message' => "HTTP {$code} — " . ($this->extractError($response))];
+
+                case 'elevenlabs':
+                    return $this->testBearer('https://api.elevenlabs.io/v1/user', $apiKey, 'ElevenLabs', 'xi-api-key');
+
+                case 'fal':
+                    return $this->testBearer('https://queue.fal.run/fal-ai/flux/schnell', $apiKey, 'Fal.ai');
+
+                default:
+                    // Generic test: try GET on base_url
+                    $url = $integration->api_endpoint ?: ($integration->base_url ?? '');
+                    if (!$url) return ['success' => false, 'message' => 'Kein Endpunkt konfiguriert.'];
+                    $ch = curl_init($url);
+                    curl_setopt_array($ch, [
+                        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
+                        CURLOPT_HTTPHEADER => ["{$integration->auth_header}: {$integration->auth_prefix} {$apiKey}"],
+                    ]);
+                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+                    return $code >= 200 && $code < 400
+                        ? ['success' => true, 'message' => "HTTP {$code} — Verbindung OK."]
+                        : ['success' => false, 'message' => "HTTP {$code} — Antwort: " . substr($response, 0, 200)];
+            }
+        } catch (\Throwable $e) {
+            if ($ch) curl_close($ch);
+            return ['success' => false, 'message' => 'Fehler: ' . $e->getMessage()];
+        }
+    }
+
+    private function testBearer(string $url, string $key, string $label, string $header = 'Authorization'): array
+    {
+        $ch = curl_init($url);
+        $headerVal = $header === 'Authorization' ? "Bearer {$key}" : $key;
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
+            CURLOPT_HTTPHEADER => ["{$header}: {$headerVal}"],
+        ]);
+        $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        return $code >= 200 && $code < 300
+            ? ['success' => true, 'message' => "{$label} verbunden!"]
+            : ['success' => false, 'message' => "HTTP {$code} — " . $this->extractError($response)];
+    }
+
+    private function extractError(string $response): string
+    {
+        $data = json_decode($response, true);
+        return $data['error']['message'] ?? $data['detail'] ?? substr($response, 0, 150);
+    }
+}
