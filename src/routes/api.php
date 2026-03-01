@@ -2,7 +2,7 @@
 /**
  * glulando.de — Route Definitions
  * REST API v1 — Block 1-20
- * UPDATE 01.03.2026 #4: Settings Extra (Credits + Notifications) + Version 1.9.0
+ * UPDATE 01.03.2026 #10: Landing Pages + Version 2.0.0
  */
 
 use Glulando\Core\Router;
@@ -21,6 +21,7 @@ use Glulando\Controllers\NotificationController;
 use Glulando\Controllers\CourseController;
 use Glulando\Controllers\WebinarController;
 use Glulando\Controllers\VslController;
+use Glulando\Controllers\LandingPageController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\BillingController;
 use Glulando\Controllers\AffiliateController;
@@ -62,6 +63,10 @@ return function (Router $router) {
     $router->get('/api/v1/booking/{slug}/available', [AddOnController::class, 'bookingAvailable']);
     $router->post('/api/v1/booking/{slug}/book',     [AddOnController::class, 'bookingBook']);
     $router->post('/api/v1/booking/{id}/cancel',     [AddOnController::class, 'bookingCancel']);
+
+    // ─── Landing Pages (oeffentlich) ────────────────────────
+    $router->get('/api/v1/p/{slug}',           [LandingPageController::class, 'showPublic']);
+    $router->post('/api/v1/p/{slug}/optin',    [LandingPageController::class, 'optinSubmit']);
 
     // ═══════════════════════════════════════════════════════════
     // GESCHUETZTE ROUTES (Auth required)
@@ -252,6 +257,13 @@ return function (Router $router) {
         $r->delete('/vsls/{id}', [VslController::class, 'delete']);
         $r->patch('/vsls/{id}/publish', [VslController::class, 'togglePublish']);
 
+        // Landing Pages
+        $r->get('/landing-pages', [LandingPageController::class, 'index']);
+        $r->post('/landing-pages', [LandingPageController::class, 'create']);
+        $r->get('/landing-pages/{id}', [LandingPageController::class, 'show']);
+        $r->patch('/landing-pages/{id}', [LandingPageController::class, 'update']);
+        $r->delete('/landing-pages/{id}', [LandingPageController::class, 'delete']);
+
         // Support
         $r->get('/support/tickets', [SupportController::class, 'adminTickets']);
         $r->get('/support/tickets/{id}', [SupportController::class, 'adminShowTicket']);
@@ -326,7 +338,7 @@ return function (Router $router) {
 
     // ─── Health & Platform Info ─────────────────────────────
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '1.9.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.0.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
@@ -334,7 +346,7 @@ return function (Router $router) {
         $info = [];
         foreach ($settings as $s) { $info[$s->key] = $s->value; }
         \Glulando\Core\Response::success([
-            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '1.9.0',
+            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '2.0.0',
             'maintenance' => ($info['maintenance_mode'] ?? 'false') === 'true',
             'signup_credits' => (int) ($info['signup_credits'] ?? 10),
         ]);
