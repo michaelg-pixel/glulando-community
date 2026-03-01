@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v2.8
- * UPDATE 01.03.2026 #20: API-Integrations-Routen (flexibles Provider-System)
+ * glulando.de — Route Definitions v2.9
+ * UPDATE 01.03.2026 #22: Agent Tool Routes (KI-Analyse, Tool-CRUD, Prompt-Preview)
  */
 
 use Glulando\Core\Router;
@@ -36,6 +36,7 @@ use Glulando\Controllers\SkillController;
 use Glulando\Controllers\CreditSettingsController;
 use Glulando\Controllers\CreditCalcController;
 use Glulando\Controllers\ApiIntegrationController;
+use Glulando\Controllers\AgentToolController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -233,7 +234,7 @@ return function (Router $router) {
         $r->get('/credits/calculator', [CreditCalcController::class, 'calculator']);
         $r->get('/credits/overview', [CreditCalcController::class, 'overview']);
         $r->get('/credits/providers', [CreditCalcController::class, 'providers']);
-        // API Integrations (NEU — flexibles Provider-System)
+        // API Integrations (flexibles Provider-System)
         $r->get('/integrations', [ApiIntegrationController::class, 'index']);
         $r->get('/integrations/catalog', [ApiIntegrationController::class, 'catalog']);
         $r->post('/integrations', [ApiIntegrationController::class, 'create']);
@@ -241,6 +242,13 @@ return function (Router $router) {
         $r->delete('/integrations/{id}', [ApiIntegrationController::class, 'delete']);
         $r->post('/integrations/{id}/test', [ApiIntegrationController::class, 'test']);
         $r->get('/integrations/{id}/functions', [ApiIntegrationController::class, 'functions']);
+        // Agent Tools (KI-Analyse + Tool-Management)
+        $r->post('/integrations/{id}/analyze', [AgentToolController::class, 'analyze']);
+        $r->get('/integrations/{id}/tools', [AgentToolController::class, 'tools']);
+        $r->patch('/tools/{id}', [AgentToolController::class, 'updateTool']);
+        $r->delete('/tools/{id}', [AgentToolController::class, 'deleteTool']);
+        $r->get('/tools/overview', [AgentToolController::class, 'overview']);
+        $r->get('/agent-prompt-preview/{agentType}', [AgentToolController::class, 'promptPreview']);
         // Mail
         $r->post('/mail/welcome', [NotificationController::class, 'sendWelcome']);
         $r->post('/mail/nurture', [NotificationController::class, 'triggerNurture']);
@@ -355,15 +363,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.8.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.9.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.8.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.9.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'2.8.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'2.9.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
