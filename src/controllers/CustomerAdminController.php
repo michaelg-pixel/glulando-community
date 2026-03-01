@@ -3,18 +3,43 @@
  * glulando.de — KundenAdmin Controller
  * Block 14 (Phase 7B): Kunden-Admin Dashboard pro WebApp.
  *
- * UPDATE 01.03.2026 #14:
- * - deleteDigistoreProduct(): DELETE /admin/settings/digistore/products/{id}
+ * UPDATE 01.03.2026 #15:
+ * - AES-256-GCM Verschlüsselung für ALLE API-Keys
+ * - EncryptionService Integration
+ * - Sensitive Felder werden beim Speichern verschlüsselt
+ * - Beim Lesen: entschlüsseln → maskieren → Frontend
+ * - Klartext-Fallback für Migrationszeitraum
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\EncryptionService;
 
 class CustomerAdminController
 {
     private Database $db;
+
+    // Felder die verschlüsselt werden müssen
+    private const ENCRYPTED_FIELDS = [
+        'gemini_api_key', 'claude_api_key', 'openai_api_key', 'mistral_api_key',
+        'groq_api_key', 'fal_api_key', 'stability_api_key', 'ideogram_api_key',
+        'elevenlabs_api_key', 'azure_speech_key',
+        'bunny_api_key',
+        'digistore_api_key', 'digistore_ipn_password',
+        'email_api_key', 'mailjet_api_key', 'mailjet_api_secret',
+        'google_tts_key',
+        'stripe_publishable_key', 'stripe_secret_key', 'stripe_webhook_secret',
+        'google_slides_credentials', 'youtube_api_key',
+    ];
+
+    // Felder die NICHT verschlüsselt werden (Klartext OK)
+    private const PLAIN_FIELDS = [
+        'elevenlabs_voice_id', 'bunny_library_id', 'bunny_cdn_url',
+        'digistore_vendor_id', 'email_provider', 'email_api_url',
+        'email_list_id', 'google_analytics_id',
+    ];
 
     public function __construct()
     {
@@ -251,12 +276,13 @@ class CustomerAdminController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // API-SCHLUESSEL EINSTELLUNGEN
+    // API-SCHLUESSEL EINSTELLUNGEN (MIT AES-256-GCM VERSCHLÜSSELUNG)
     // ═══════════════════════════════════════════════════════════
 
     public function getApiKeys(): void
     {
         $webappId = $GLOBALS['webapp_id'];
+        $enc = EncryptionService::getInstance();
 
         $config = $this->db->query("SELECT * FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         if (empty($config)) {
@@ -266,26 +292,27 @@ class CustomerAdminController
 
         $c = $config[0];
         $masked = [];
-        $fields = [
-            'gemini_api_key', 'claude_api_key', 'openai_api_key', 'mistral_api_key',
-            'groq_api_key', 'stability_api_key', 'ideogram_api_key',
-            'elevenlabs_api_key', 'elevenlabs_voice_id', 'azure_speech_key',
-            'bunny_library_id', 'bunny_api_key', 'bunny_cdn_url',
-            'digistore_vendor_id', 'digistore_api_key', 'digistore_ipn_password',
-            'email_provider', 'email_api_key', 'email_api_url', 'email_list_id',
-            'mailjet_api_key', 'mailjet_api_secret', 'google_tts_key',
-            'stripe_publishable_key', 'stripe_secret_key', 'stripe_webhook_secret',
-            'google_slides_credentials', 'google_analytics_id', 'youtube_api_key',
-        ];
+        $allFields = array_merge(self::ENCRYPTED_FIELDS, self::PLAIN_FIELDS);
 
-        foreach ($fields as $field) {
-            $value = $c->$field ?? null;
-            if ($value && strlen($value) > 8 && !in_array($field, ['email_provider', 'bunny_cdn_url', 'google_analytics_id', 'elevenlabs_voice_id'])) {
-                $masked[$field] = substr($value, 0, 4) . str_repeat('*', 8);
-            } else {
-                $masked[$field] = $value;
+        foreach ($allFields as $field) {
+            $rawValue = $c->$field ?? null;
+
+            if (empty($rawValue)) {
+                $masked[$field] = null;
+                $masked[$field . '_configured'] = false;
+                continue;
             }
-            $masked[$field . '_configured'] = !empty($value);
+
+            // Verschlüsselte Felder: entschlüsseln → maskieren
+            if (in_array($field, self::ENCRYPTED_FIELDS)) {
+                $decrypted = $enc->decryptSafe($rawValue);
+                $masked[$field] = EncryptionService::mask($decrypted);
+                $masked[$field . '_configured'] = !empty($decrypted);
+            } else {
+                // Klartext-Felder: direkt anzeigen (nicht sensitiv)
+                $masked[$field] = $rawValue;
+                $masked[$field . '_configured'] = true;
+            }
         }
 
         Response::success(['api_keys' => $masked]);
@@ -295,27 +322,29 @@ class CustomerAdminController
     {
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
+        $enc = EncryptionService::getInstance();
 
-        $allowed = [
-            'gemini_api_key', 'claude_api_key', 'openai_api_key', 'mistral_api_key',
-            'groq_api_key', 'stability_api_key', 'ideogram_api_key',
-            'elevenlabs_api_key', 'elevenlabs_voice_id', 'azure_speech_key',
-            'bunny_library_id', 'bunny_api_key', 'bunny_cdn_url',
-            'digistore_vendor_id', 'digistore_api_key', 'digistore_ipn_password',
-            'email_provider', 'email_api_key', 'email_api_url', 'email_list_id',
-            'mailjet_api_key', 'mailjet_api_secret', 'google_tts_key',
-            'stripe_publishable_key', 'stripe_secret_key', 'stripe_webhook_secret',
-            'google_slides_credentials', 'google_analytics_id', 'youtube_api_key',
-        ];
+        $allAllowed = array_merge(self::ENCRYPTED_FIELDS, self::PLAIN_FIELDS);
 
         $updates = [];
         $params  = [];
 
         foreach ($data as $key => $value) {
-            if (in_array($key, $allowed)) {
-                $updates[] = "`{$key}` = ?";
-                $params[]  = $value;
+            if (!in_array($key, $allAllowed)) continue;
+
+            // Masken-Werte ignorieren (Frontend sendet ●●●● wenn nicht geändert)
+            if (str_contains($value, '•') || str_contains($value, '*')) continue;
+
+            $value = trim($value);
+            if (empty($value)) continue;
+
+            // Sensitive Felder verschlüsseln
+            if (in_array($key, self::ENCRYPTED_FIELDS)) {
+                $value = $enc->encrypt($value);
             }
+
+            $updates[] = "`{$key}` = ?";
+            $params[]  = $value;
         }
 
         if (empty($updates)) {
@@ -323,6 +352,7 @@ class CustomerAdminController
             return;
         }
 
+        // UPSERT: Config-Zeile anlegen falls nicht vorhanden
         $this->db->query(
             "INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id",
             [$webappId]
@@ -334,7 +364,13 @@ class CustomerAdminController
             $params
         );
 
-        Response::success(['message' => count($updates) . ' API-Key(s) aktualisiert.']);
+        // Audit-Log
+        $this->logAudit('api_keys_updated', 'webapp_api_configs', null, json_encode(array_keys($data)));
+
+        Response::success([
+            'message'   => count($updates) . ' API-Key(s) verschluesselt gespeichert.',
+            'encrypted' => true,
+        ]);
     }
 
     public function testApiKey(): void
@@ -342,6 +378,7 @@ class CustomerAdminController
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
         $provider = $data['provider'] ?? '';
+        $enc = EncryptionService::getInstance();
 
         $config = $this->db->query("SELECT * FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         if (empty($config)) {
@@ -350,19 +387,37 @@ class CustomerAdminController
         }
 
         $c = $config[0];
+
+        // Keys für Test entschlüsseln
+        $decryptField = function(string $field) use ($c, $enc): ?string {
+            $val = $c->$field ?? null;
+            return $val ? $enc->decryptSafe($val) : null;
+        };
+
         $testResult = ['provider' => $provider, 'success' => false, 'message' => ''];
 
         switch ($provider) {
             case 'gemini':
-                $testResult = $this->testGeminiKey($c->gemini_api_key); break;
+                $testResult = $this->testGeminiKey($decryptField('gemini_api_key'));
+                break;
             case 'openai':
-                $testResult = $this->testOpenAiKey($c->openai_api_key); break;
+                $testResult = $this->testOpenAiKey($decryptField('openai_api_key'));
+                break;
+            case 'claude':
+                $testResult = $this->testClaudeKey($decryptField('claude_api_key'));
+                break;
             case 'elevenlabs':
-                $testResult = $this->testElevenLabsKey($c->elevenlabs_api_key); break;
+                $testResult = $this->testElevenLabsKey($decryptField('elevenlabs_api_key'));
+                break;
             case 'bunny':
-                $testResult = $this->testBunnyKey($c->bunny_api_key, $c->bunny_library_id); break;
+                $testResult = $this->testBunnyKey($decryptField('bunny_api_key'), $c->bunny_library_id ?? null);
+                break;
             case 'mailjet':
-                $testResult = $this->testMailjetKey($c->mailjet_api_key, $c->mailjet_api_secret); break;
+                $testResult = $this->testMailjetKey($decryptField('mailjet_api_key'), $decryptField('mailjet_api_secret'));
+                break;
+            case 'stripe':
+                $testResult = $this->testStripeKey($decryptField('stripe_secret_key'));
+                break;
             default:
                 $testResult['message'] = "Provider '{$provider}' nicht unterstuetzt.";
         }
@@ -492,26 +547,32 @@ class CustomerAdminController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // DIGISTORE24 EINSTELLUNGEN
+    // DIGISTORE24 EINSTELLUNGEN (MIT VERSCHLÜSSELUNG)
     // ═══════════════════════════════════════════════════════════
 
     public function getDigistoreSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
+        $enc = EncryptionService::getInstance();
+
         $config = $this->db->query("SELECT digistore_vendor_id, digistore_api_key, digistore_ipn_password FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         $products = $this->db->query("SELECT * FROM digistore_product_mappings WHERE webapp_id = ? ORDER BY created_at DESC", [$webappId]);
         $ipnLog = $this->db->query("SELECT action, entity_type, old_value, new_value, created_at FROM audit_log WHERE action = 'digistore24_ipn' ORDER BY created_at DESC LIMIT 10");
         $c = $config[0] ?? null;
 
+        // Entschlüsseln um zu prüfen ob konfiguriert
+        $vendorId = $c->digistore_vendor_id ?? null;
+        $apiKeyDecrypted = $c ? $enc->decryptSafe($c->digistore_api_key ?? '') : null;
+
         Response::success([
             'digistore' => [
-                'connected'        => !empty($c->digistore_vendor_id) && !empty($c->digistore_api_key),
-                'vendor_id'        => $c->digistore_vendor_id ?? null,
-                'api_key_configured' => !empty($c->digistore_api_key),
-                'ipn_password_set' => !empty($c->digistore_ipn_password),
-                'ipn_url'          => "https://" . ($_SERVER['HTTP_HOST'] ?? 'glulando.de') . "/api/webhooks/digistore24",
-                'products'         => $products,
-                'ipn_log'          => $ipnLog,
+                'connected'          => !empty($vendorId) && !empty($apiKeyDecrypted),
+                'vendor_id'          => $vendorId,
+                'api_key_configured' => !empty($apiKeyDecrypted),
+                'ipn_password_set'   => !empty($c->digistore_ipn_password ?? null),
+                'ipn_url'            => "https://" . ($_SERVER['HTTP_HOST'] ?? 'glulando.de') . "/api/webhooks/digistore24",
+                'products'           => $products,
+                'ipn_log'            => $ipnLog,
             ],
         ]);
     }
@@ -520,6 +581,7 @@ class CustomerAdminController
     {
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
+        $enc = EncryptionService::getInstance();
 
         $this->db->query(
             "INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id",
@@ -529,17 +591,20 @@ class CustomerAdminController
         $updates = [];
         $params  = [];
 
-        if (!empty($data['api_key'])) {
+        // API-Key verschlüsseln
+        if (!empty($data['api_key']) && !str_contains($data['api_key'], '•')) {
             $updates[] = "digistore_api_key = ?";
-            $params[]  = $data['api_key'];
+            $params[]  = $enc->encrypt($data['api_key']);
         }
+        // Vendor-ID ist kein Geheimnis → Klartext
         if (!empty($data['vendor_id'])) {
             $updates[] = "digistore_vendor_id = ?";
             $params[]  = $data['vendor_id'];
         }
-        if (!empty($data['ipn_password'])) {
+        // IPN-Passwort verschlüsseln
+        if (!empty($data['ipn_password']) && !str_contains($data['ipn_password'], '•')) {
             $updates[] = "digistore_ipn_password = ?";
-            $params[]  = $data['ipn_password'];
+            $params[]  = $enc->encrypt($data['ipn_password']);
         }
 
         if (empty($updates)) {
@@ -553,7 +618,7 @@ class CustomerAdminController
             $params
         );
 
-        Response::success(['message' => 'Digistore24-Einstellungen gespeichert.']);
+        Response::success(['message' => 'Digistore24-Einstellungen verschluesselt gespeichert.']);
     }
 
     public function addDigistoreProduct(): void
@@ -575,10 +640,6 @@ class CustomerAdminController
         Response::success(['message' => 'Produkt-Mapping gespeichert.'], 201);
     }
 
-    /**
-     * DELETE /admin/settings/digistore/products/{id}
-     * Entfernt ein Digistore24 Produkt-Mapping
-     */
     public function deleteDigistoreProduct(string $productId): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -602,12 +663,14 @@ class CustomerAdminController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // E-MAIL EINSTELLUNGEN
+    // E-MAIL EINSTELLUNGEN (MIT VERSCHLÜSSELUNG)
     // ═══════════════════════════════════════════════════════════
 
     public function getEmailSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
+        $enc = EncryptionService::getInstance();
+
         $config = $this->db->query(
             "SELECT email_provider, email_api_key, email_api_url, email_list_id, mailjet_api_key, mailjet_api_secret
              FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
@@ -616,11 +679,14 @@ class CustomerAdminController
         $tenant = $this->db->query("SELECT name FROM tenants WHERE id = ?", [$GLOBALS['tenant_id']]);
         $c = $config[0] ?? null;
 
+        // Prüfen ob Mailjet konfiguriert ist (entschlüsseln)
+        $mjKeyDecrypted = $c ? $enc->decryptSafe($c->mailjet_api_key ?? '') : null;
+
         Response::success([
             'email_settings' => [
                 'sender_name'        => $tenant[0]->name ?? '',
                 'sender_email'       => '',
-                'mailjet_configured' => !empty($c->mailjet_api_key),
+                'mailjet_configured' => !empty($mjKeyDecrypted),
                 'provider'           => $c->email_provider ?? 'mailjet',
             ],
             'templates' => $templates,
@@ -631,6 +697,7 @@ class CustomerAdminController
     {
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
+        $enc = EncryptionService::getInstance();
 
         if (!empty($data['sender_name'])) {
             $this->db->query(
@@ -647,14 +714,14 @@ class CustomerAdminController
         $updates = [];
         $params  = [];
 
-        if (!empty($data['mailjet_api_key'])) {
+        if (!empty($data['mailjet_api_key']) && !str_contains($data['mailjet_api_key'], '•')) {
             $updates[] = "mailjet_api_key = ?";
-            $params[]  = $data['mailjet_api_key'];
+            $params[]  = $enc->encrypt($data['mailjet_api_key']);
             $updates[] = "email_provider = 'mailjet'";
         }
-        if (!empty($data['mailjet_secret_key'])) {
+        if (!empty($data['mailjet_secret_key']) && !str_contains($data['mailjet_secret_key'], '•')) {
             $updates[] = "mailjet_api_secret = ?";
-            $params[]  = $data['mailjet_secret_key'];
+            $params[]  = $enc->encrypt($data['mailjet_secret_key']);
         }
 
         if (!empty($updates)) {
@@ -672,18 +739,29 @@ class CustomerAdminController
     {
         $webappId = $GLOBALS['webapp_id'];
         $authUser = $GLOBALS['auth_user'] ?? null;
+        $enc = EncryptionService::getInstance();
 
         $config = $this->db->query(
             "SELECT mailjet_api_key, mailjet_api_secret FROM webapp_api_configs WHERE webapp_id = ?",
             [$webappId]
         );
 
-        if (empty($config) || empty($config[0]->mailjet_api_key)) {
+        if (empty($config)) {
             Response::error('Mailjet ist nicht konfiguriert.', 422);
             return;
         }
 
         $c = $config[0];
+
+        // Entschlüsseln für API-Call
+        $mjKey = $enc->decryptSafe($c->mailjet_api_key ?? '');
+        $mjSecret = $enc->decryptSafe($c->mailjet_api_secret ?? '');
+
+        if (empty($mjKey) || empty($mjSecret)) {
+            Response::error('Mailjet API-Key oder Secret fehlt.', 422);
+            return;
+        }
+
         $user = $this->db->query("SELECT email, first_name, name FROM users WHERE id = ?", [$authUser->sub ?? 0]);
         $toEmail = $user[0]->email ?? '';
         $toName  = $user[0]->first_name ?? $user[0]->name ?? 'Admin';
@@ -708,7 +786,7 @@ class CustomerAdminController
             CURLOPT_POSTFIELDS     => $payload,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 15,
-            CURLOPT_USERPWD        => "{$c->mailjet_api_key}:{$c->mailjet_api_secret}",
+            CURLOPT_USERPWD        => "{$mjKey}:{$mjSecret}",
             CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
         ]);
 
@@ -798,6 +876,15 @@ class CustomerAdminController
         return ['provider' => 'openai', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
     }
 
+    private function testClaudeKey(?string $key): array
+    {
+        if (empty($key)) return ['provider' => 'claude', 'success' => false, 'message' => 'Kein API-Key hinterlegt.'];
+        $ch = curl_init("https://api.anthropic.com/v1/models");
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => ["x-api-key: {$key}", "anthropic-version: 2023-06-01"]]);
+        curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        return ['provider' => 'claude', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
+    }
+
     private function testElevenLabsKey(?string $key): array
     {
         if (empty($key)) return ['provider' => 'elevenlabs', 'success' => false, 'message' => 'Kein API-Key hinterlegt.'];
@@ -823,5 +910,32 @@ class CustomerAdminController
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_USERPWD => "{$key}:{$secret}"]);
         curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
         return ['provider' => 'mailjet', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
+    }
+
+    private function testStripeKey(?string $key): array
+    {
+        if (empty($key)) return ['provider' => 'stripe', 'success' => false, 'message' => 'Kein Secret Key hinterlegt.'];
+        $ch = curl_init("https://api.stripe.com/v1/balance");
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_USERPWD => "{$key}:"]);
+        curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        return ['provider' => 'stripe', 'success' => $code === 200, 'message' => $code === 200 ? 'Verbindung OK' : "HTTP {$code}"];
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // AUDIT-LOG HELPER
+    // ═══════════════════════════════════════════════════════════
+
+    private function logAudit(string $action, string $entityType, ?string $oldValue = null, ?string $newValue = null): void
+    {
+        try {
+            $userId = $GLOBALS['auth_user']->sub ?? 0;
+            $this->db->query(
+                "INSERT INTO audit_log (user_id, action, entity_type, old_value, new_value, ip_address, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, NOW())",
+                [$userId, $action, $entityType, $oldValue, $newValue, $_SERVER['REMOTE_ADDR'] ?? '']
+            );
+        } catch (\Exception $e) {
+            error_log("Audit-Log Fehler: " . $e->getMessage());
+        }
     }
 }
