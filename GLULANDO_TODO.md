@@ -1,15 +1,16 @@
 # 🔧 GLULANDO — TODO-Liste
-## Stand: 01. März 2026 — Update #6
+## Stand: 01. März 2026 — Update #7
 
 > Plattform-Version: **v2.5.0** | API: **v1.7.0** | Cache-Bust: **v25**
 > Alle Frontend-Seiten implementiert (30+ Seiten)
 > Content-Editors, Upload-System, Settings komplett erweitert
+> Admin-CRUD Bugfix: Alle Endpoints nutzen /admin/ Prefix
 
 ---
 
-## ✅ KOMPLETT ERLEDIGT (Session 01.03.2026)
+## ✅ KOMPLETT ERLEDIGT
 
-### Kritische Integration — Phase D.1
+### Phase D.1 — Kritische Integration
 
 | # | Was | Commits | Dateien |
 |---|-----|---------|---------|
@@ -18,30 +19,33 @@
 | ✅ | Admin Settings: Korrekte Endpoints (/settings/ai, /api-keys, /general) | 5eaea87 | admin-pages.js |
 | ✅ | Route /chat/models + API v1.6.0 | 1ef9f91 | api.php |
 
-### Content-Editors + Upload — Phase D.2
+### Phase D.2 — Content-Editors + Upload
 
 | # | Was | Commits | Dateien |
 |---|-----|---------|---------|
 | ✅ | UploadController: Bild + Video, Lokal + Bunny CDN | 1945550 | UploadController.php |
 | ✅ | Upload Routes: POST /admin/upload/image + /media | ca94b3b | api.php (v1.7.0) |
-| ✅ | Kurs-Editor Modal: Videos sortieren, Thumbnail Upload | b797e31 | admin-editors.js |
-| ✅ | Webinar-Editor Modal: Video-URL, CTA, Typ, Dauer | b797e31 | admin-editors.js |
-| ✅ | VSL-Editor Modal: Headline, Video, CTA, Countdown, Farben | b797e31 | admin-editors.js |
-| ✅ | Button-Patches: Modals statt prompt(), /admin/ Prefix | b5dfc44 | admin-patches.js |
-| ✅ | Logo Upload: Button + Vorschau im Branding-Tab | 5b767d9 | settings-patches.js |
-| ✅ | ElevenLabs Voice-ID Feld | 5b767d9 | settings-patches.js |
-| ✅ | Bunny Library-ID + CDN-URL Felder | 5b767d9 | settings-patches.js |
-| ✅ | Stripe: Publishable Key + Webhook Secret | 5b767d9 | settings-patches.js |
-| ✅ | Digistore24: Vendor-ID + API-Key + IPN-Password | 5b767d9 | settings-patches.js |
-| ✅ | Mailjet: API-Key + Secret | 5b767d9 | settings-patches.js |
-| ✅ | Code-Regeln dokumentiert (JS <300, PHP <400 Zeilen) | cea8635 | CODE_RULES.md |
-| ✅ | ADMIN_SYSTEM_STATUS.md v3 — Vollständiger Status | d7f2a54 | ADMIN_SYSTEM_STATUS.md |
+| ✅ | Kurs-Editor Modal: Videos sortieren, Thumbnail Upload | 3507d84 | admin-editors.js v2 |
+| ✅ | Webinar-Editor Modal: Video-URL, CTA, Typ, Dauer | 3507d84 | admin-editors.js v2 |
+| ✅ | VSL-Editor Modal: Headline, Video, CTA, Countdown, Farben | 3507d84 | admin-editors.js v2 |
+| ✅ | **Bugfix:** Alle CRUD-Calls mit /admin/ Prefix | 3507d84 | admin-editors.js v2 |
+| ✅ | **Bugfix:** Toggle/Delete Buttons /admin/ Prefix | b5dfc44 | admin-patches.js v2 |
+| ✅ | Edit-Buttons für Kurs-Tabelle | b5dfc44 | admin-patches.js v2 |
 
----
+### Phase D.3 — Settings komplett
 
-## ✅ ERLEDIGT — Vorherige Sessions
+| # | Was | Commits | Dateien |
+|---|-----|---------|---------|
+| ✅ | Logo Upload: Button + Vorschau im Branding-Tab | 5b767d9 | settings-patches.js v2 |
+| ✅ | ElevenLabs Voice-ID Feld | 5b767d9 | settings-patches.js v2 |
+| ✅ | Bunny Library-ID + CDN-URL Felder | 5b767d9 | settings-patches.js v2 |
+| ✅ | Stripe: Publishable Key + Webhook Secret | 5b767d9 | settings-patches.js v2 |
+| ✅ | Digistore24: Vendor-ID, API-Key, IPN-Password | 5b767d9 | settings-patches.js v2 |
+| ✅ | Mailjet: API-Key + Secret | 5b767d9 | settings-patches.js v2 |
+| ✅ | Save-Handler: Sammelt ALLE key-* Felder automatisch | 5b767d9 | settings-patches.js v2 |
+| ✅ | Section Breaks: Digistore24 + E-Mail visuell getrennt | 5b767d9 | settings-patches.js v2 |
 
-### Frontend — 30+ Seiten alle implementiert
+### Frontend — 30+ Seiten (alle Sessions)
 
 **SuperAdmin (12):** Dashboard v2, Tenants, WebApps, Contracts, Credits, Revenue, Settings, Audit, Affiliates, Domains, Compliance, Launch
 
@@ -53,40 +57,38 @@
 
 ### Backend — 18 Controller, 207+ Endpoints, 54 DB-Tabellen
 
-### Infrastruktur — MCP Bridge, Deploy-Script, Route-Guards, Auth
-
 ---
 
 ## 🟡 OFFEN — Nächste Umsetzung
 
-### Prio 1: Launch-Blocker (kleine Tasks)
+### Prio 1: Launch-Blocker
 
-| # | Task | Aufwand | Was fehlt |
-|---|------|---------|-----------|
-| 50 | Credit-Preise Backend | 1h | Endpoint für /admin/settings#credits Tab → webapp_credit_pricing Tabelle |
-| 51 | Benachrichtigungen Backend | 1h | Endpoint für /admin/settings#notif Tab → webapp_notification_settings |
-| 52 | Upload-Ordner auf Server | 5min | mkdir + Nginx-Config für /uploads/ |
-| 53 | Stripe Webhook registrieren | 15min | .env Keys + Dashboard URL |
+| # | Task | Aufwand | Status |
+|---|------|---------|--------|
+| 50 | Credit-Preise Settings Tab Backend | 1h | ⬜ |
+| 51 | Benachrichtigungs-Settings Tab Backend | 1h | ⬜ |
+| 52 | Upload-Ordner auf Server erstellen | 5min | ⬜ SSH |
+| 53 | Stripe Webhook registrieren | 15min | ⬜ SSH |
 
-### Prio 2: Kernfeatures für Differenzierung
+### Prio 2: Kernfeatures
 
 | # | Feature | Aufwand | Beschrieben in | Status |
 |---|---------|---------|----------------|--------|
 | 54 | **ContentFlow Admin-UI** | 4h | CONTENTFLOW.md | Backend ✅, Frontend ❌ |
 | 55 | **Custom Skill Builder** | 8h | CUSTOM_SKILL_BUILDER.md | Konzept ✅, Code ❌ |
-| 56 | **ElevenLabs Voice Clone** | 4h | — | Key speicherbar ✅, Flow ❌ |
-| 57 | **1:1 Coaching-Räume** | 8h | — | Booking ✅, Video-Room ❌ |
+| 56 | **ElevenLabs Voice Clone Flow** | 4h | — | Key speicherbar ✅, Flow ❌ |
+| 57 | **1:1 Coaching Video-Räume** | 8h | — | Booking ✅, Video-Room ❌ |
 
-### Prio 3: Erweiterte Features (Post-Launch)
+### Prio 3: Post-Launch
 
-| # | Feature | Aufwand | Beschrieben in |
-|---|---------|---------|----------------|
-| 58 | Auto-Pilot Mode | Groß | AUTO_PILOT_MODE.md |
-| 59 | Smart CRM Admin-UI | Mittel | SMARTCRM.md |
-| 60 | Success Pattern Recognition | Mittel | SUCCESS_PATTERN_RECOGNITION.md |
-| 61 | Buddy System | Mittel | BUDDY_SYSTEM.md |
-| 62 | Remotion Video | Groß | REMOTION.md |
-| 63 | Competitive Domination | Groß | COMPETITIVE_DOMINATION.md |
+| # | Feature | Beschrieben in |
+|---|---------|----------------|
+| 58 | Auto-Pilot Mode | AUTO_PILOT_MODE.md |
+| 59 | Smart CRM Admin-UI | SMARTCRM.md |
+| 60 | Success Pattern Recognition | SUCCESS_PATTERN_RECOGNITION.md |
+| 61 | Buddy System | BUDDY_SYSTEM.md |
+| 62 | Remotion Video | REMOTION.md |
+| 63 | Competitive Domination | COMPETITIVE_DOMINATION.md |
 
 ---
 
@@ -111,14 +113,31 @@
 | Backend Controller | 18/18 | 0 |
 | DB-Tabellen | 54 | 0 |
 | Integration Fixes | 4/4 | 0 |
-| Content Editors | 3/3 | 0 |
+| Content Editors + Bugfix | 8/8 | 0 |
 | Upload System | 1/1 | 0 |
 | Settings komplett | 16/16 Keys | 0 |
 | Launch-Blocker | 0/4 | 4 |
 | Kernfeatures | 0/4 | 4 |
 | Server-Setup | 0/6 | 6 |
 | Post-Launch | 0/6 | 6 |
-| **GESAMT** | **~130 Tasks** | **~20 offen** |
+| **GESAMT** | **~135 Tasks** | **~20 offen** |
 
-### 🚀 Nächster Schritt
-→ git pull → Launch-Blocker (#50-53) → ContentFlow Admin-UI (#54) → Custom Skill Builder (#55)
+---
+
+## 📁 Datei-Architektur
+
+```
+public/assets/js/
+├── app.js              (~300)  Core: Router, API, Auth, Layout
+├── pages.js            (~250)  Public + Member pages
+├── member-pages.js     (~300)  Member-spezifisch (Chat, Feed, Kurse)
+├── admin-editors.js    (~200)  Modals: Kurs/Webinar/VSL Editor + Upload-Helper
+├── admin-pages.js      (~300)  Admin Tabellen + Dashboards + Settings
+├── admin-patches.js    (~110)  Button-Overrides, Edit-Buttons, /admin/ Fix
+├── settings-patches.js (~160)  Erweiterte Settings: Logo, Bunny, Stripe, Digistore
+├── superadmin-pages.js (~250)  SuperAdmin 12 Seiten
+└── superadmin-extras.js(~200)  SuperAdmin Contracts, Compliance, Launch
+```
+
+### Lade-Reihenfolge (app.php)
+1. app.js → 2. pages.js → 3. member-pages.js → 4. admin-editors.js → 5. admin-pages.js → 6. admin-patches.js → 7. settings-patches.js → 8. superadmin-pages.js → 9. superadmin-extras.js
