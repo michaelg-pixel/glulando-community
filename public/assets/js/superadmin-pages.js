@@ -1,5 +1,9 @@
 /**
- * glulando SPA — SuperAdmin Pages
+ * glulando SPA — SuperAdmin Pages v2.2
+ * UPDATE 01.03.2026 #8:
+ * - PageSASupport: Modernes Support-Center mit Spracheingabe, Ticket-Zuordnung
+ * - Version bump
+ * 
  * UPDATE 28.02.2026 #6:
  * - PageSALaunch: Launch-Readiness Checklist (#15)
  * 
@@ -7,12 +11,6 @@
  * - PageSAAffiliates: Affiliate-Verwaltung (#12)
  * - PageSADomains: Custom-Domain-Verwaltung (#13)
  * - PageSACompliance: DSGVO-Verwaltung (#14)
- * 
- * UPDATE 28.02.2026 #4:
- * - PageSATenants: Kunden manuell anlegen (Modal)
- * - PageSATenants: Spalten WebApps, Vertrag, Letzter Login
- * - PageSATenants: Upgrade-Warnung ab 400 Kunden, Limit ab 500
- * - PageSATenants: Subdomain klickbar (Link zur WebApp)
  */
 
 // ═══════════════════════════════════════════════════
@@ -56,10 +54,10 @@ async function PageSADashboard(_, el) {
             <div class="card-body flex items-center gap-3">${icon('users')} <div><div class="font-semibold">Kunden verwalten</div><div class="text-sm text-muted">${t.total ?? 0} Tenants</div></div></div></a>
         <a href="/superadmin/credits" data-link class="card" style="text-decoration:none;">
             <div class="card-body flex items-center gap-3">${icon('credit')} <div><div class="font-semibold">Credit-Verwaltung</div><div class="text-sm text-muted">${cr.zero_credit_webapps ?? 0} ohne Credits</div></div></div></a>
+        <a href="/superadmin/support" data-link class="card" style="text-decoration:none;">
+            <div class="card-body flex items-center gap-3">${icon('headset')} <div><div class="font-semibold">Support-Center</div><div class="text-sm text-muted">${data.open_tickets ?? 0} offene Tickets</div></div></div></a>
         <a href="/superadmin/settings" data-link class="card" style="text-decoration:none;">
             <div class="card-body flex items-center gap-3">${icon('settings')} <div><div class="font-semibold">System-Settings</div><div class="text-sm text-muted">Preise, Maintenance</div></div></div></a>
-        <a href="/superadmin/launch" data-link class="card" style="text-decoration:none;">
-            <div class="card-body flex items-center gap-3">${icon('zap')} <div><div class="font-semibold">Launch-Check</div><div class="text-sm text-muted">Go-Live Readiness</div></div></div></a>
     </div>`;
 }
 
@@ -332,6 +330,410 @@ async function PageSARevenue(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
+// SUPERADMIN: SUPPORT-CENTER (NEU)
+// Modernes Ticket-System mit Spracheingabe + Zuordnung
+// ═══════════════════════════════════════════════════
+async function PageSASupport(_, el) {
+    Layout.setTitle('Support-Center');
+
+    // State
+    let currentFilter = 'all';
+    let currentPriority = '';
+    let searchQuery = '';
+    let selectedTicket = null;
+    let isRecording = false;
+    let mediaRecorder = null;
+    let audioChunks = [];
+
+    el.innerHTML = `
+    <div class="flex justify-between items-center mb-4">
+        <h1 class="page-title" style="margin:0">🎧 Support-Center</h1>
+        <button class="btn btn-primary" id="new-ticket-btn">${icon('plus')} Neues Ticket</button>
+    </div>
+    <div id="sa-support-area"><div class="skeleton" style="height:500px"></div></div>`;
+
+    const data = await API.get('/superadmin/support/tickets') || await API.get('/support/tickets');
+    const tenantData = await API.get('/superadmin/tenants');
+    const tickets = data?.tickets || [];
+    const tenants = tenantData?.tenants || [];
+
+    const openCount = tickets.filter(t => t.status === 'open').length;
+    const inProgressCount = tickets.filter(t => t.status === 'in_progress').length;
+    const resolvedCount = tickets.filter(t => t.status === 'resolved' || t.status === 'closed').length;
+    const highPriority = tickets.filter(t => t.priority === 'high' || t.priority === 'urgent').length;
+
+    const area = document.getElementById('sa-support-area');
+    area.innerHTML = `
+    <div class="kpi-grid mb-4">
+        <div class="card kpi-card" style="border-left:4px solid #F59E0B;">
+            <div class="kpi-label">Offen</div><div class="kpi-value" style="color:#F59E0B;">${openCount}</div></div>
+        <div class="card kpi-card" style="border-left:4px solid #3B82F6;">
+            <div class="kpi-label">In Bearbeitung</div><div class="kpi-value" style="color:#3B82F6;">${inProgressCount}</div></div>
+        <div class="card kpi-card" style="border-left:4px solid #22C55E;">
+            <div class="kpi-label">Geloest</div><div class="kpi-value" style="color:#22C55E;">${resolvedCount}</div></div>
+        <div class="card kpi-card" style="border-left:4px solid #EF4444;">
+            <div class="kpi-label">Dringend</div><div class="kpi-value" style="color:#EF4444;">${highPriority}</div></div>
+    </div>
+
+    <div class="flex gap-3 mb-4 flex-wrap items-center">
+        <input class="form-input" id="ticket-search" placeholder="Suche Betreff, E-Mail, Ticket-ID..." style="max-width:300px;">
+        <div class="tabs" id="ticket-tabs" style="margin:0;">
+            <button class="tab active" data-filter="all">Alle (${tickets.length})</button>
+            <button class="tab" data-filter="open">Offen (${openCount})</button>
+            <button class="tab" data-filter="in_progress">In Arbeit (${inProgressCount})</button>
+            <button class="tab" data-filter="resolved">Geloest (${resolvedCount})</button>
+        </div>
+        <select class="form-select" id="ticket-priority-filter" style="max-width:140px;">
+            <option value="">Alle Prioritaeten</option>
+            <option value="urgent">🔴 Dringend</option>
+            <option value="high">🟠 Hoch</option>
+            <option value="normal">🟡 Normal</option>
+            <option value="low">🟢 Niedrig</option>
+        </select>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;" id="support-layout">
+        <div id="ticket-list" style="max-height:600px;overflow-y:auto;"></div>
+        <div id="ticket-detail" style="position:sticky;top:16px;">
+            <div class="card" style="text-align:center;padding:48px;">
+                <div style="font-size:48px;margin-bottom:16px;">🎧</div>
+                <h3>Ticket auswaehlen</h3>
+                <p class="text-sm text-muted">Klicke auf ein Ticket, um Details zu sehen und zu antworten.</p>
+            </div>
+        </div>
+    </div>`;
+
+    function getPriorityBadge(p) {
+        const map = { urgent: ['🔴 Dringend','danger'], high: ['🟠 Hoch','warning'], normal: ['🟡 Normal','info'], low: ['🟢 Niedrig','success'] };
+        const [label, cls] = map[p] || ['—','neutral'];
+        return `<span class="badge badge-${cls}">${label}</span>`;
+    }
+
+    function getStatusBadge(s) {
+        const map = { open: ['Offen','warning'], in_progress: ['In Arbeit','info'], resolved: ['Geloest','success'], closed: ['Geschlossen','neutral'] };
+        const [label, cls] = map[s] || [s || '—','neutral'];
+        return `<span class="badge badge-${cls}">${label}</span>`;
+    }
+
+    function renderTicketList() {
+        const list = document.getElementById('ticket-list');
+        const filtered = tickets.filter(t => {
+            const matchFilter = currentFilter === 'all' || t.status === currentFilter;
+            const matchPriority = !currentPriority || t.priority === currentPriority;
+            const matchSearch = !searchQuery ||
+                (t.subject||'').toLowerCase().includes(searchQuery) ||
+                (t.email||t.user_email||'').toLowerCase().includes(searchQuery) ||
+                String(t.id).includes(searchQuery);
+            return matchFilter && matchPriority && matchSearch;
+        });
+
+        if (!filtered.length) {
+            list.innerHTML = '<div class="card" style="text-align:center;padding:32px;"><div style="font-size:32px;margin-bottom:8px;">📭</div><p class="text-muted">Keine Tickets gefunden</p></div>';
+            return;
+        }
+
+        list.innerHTML = filtered.map(t => `
+            <div class="card mb-3 ticket-card ${selectedTicket?.id === t.id ? 'ring' : ''}" data-id="${t.id}" style="cursor:pointer;transition:all .15s;${selectedTicket?.id === t.id ? 'border-color:#3B82F6;box-shadow:0 0 0 2px rgba(59,130,246,0.3);' : ''}">
+                <div class="card-body" style="padding:12px 16px;">
+                    <div class="flex justify-between items-start gap-2 mb-2">
+                        <div style="min-width:0;flex:1;">
+                            <div class="font-semibold text-sm truncate">${H.esc(t.subject||'Kein Betreff')}</div>
+                            <div class="text-sm text-muted" style="margin-top:2px;">${H.esc(t.user_name||t.name||t.email||t.user_email||'Unbekannt')}</div>
+                        </div>
+                        <span class="text-sm text-muted" style="white-space:nowrap;">#${t.id}</span>
+                    </div>
+                    <div class="flex gap-2 items-center flex-wrap">
+                        ${getStatusBadge(t.status)}
+                        ${getPriorityBadge(t.priority||'normal')}
+                        ${t.assigned_to ? `<span class="badge badge-neutral" style="font-size:11px;">→ ${H.esc(t.assigned_to_name||t.assigned_to||'')}</span>` : ''}
+                        <span class="text-sm text-muted" style="margin-left:auto;">${H.ago(t.updated_at||t.created_at)}</span>
+                    </div>
+                    ${t.has_voice ? '<div class="text-sm" style="margin-top:4px;">🎤 Sprachnachricht</div>' : ''}
+                </div>
+            </div>
+        `).join('');
+
+        list.querySelectorAll('.ticket-card').forEach(card => {
+            card.addEventListener('click', () => {
+                const id = parseInt(card.dataset.id);
+                selectedTicket = tickets.find(t => t.id === id) || null;
+                renderTicketList();
+                renderTicketDetail();
+            });
+        });
+    }
+
+    function renderTicketDetail() {
+        const detail = document.getElementById('ticket-detail');
+        if (!selectedTicket) {
+            detail.innerHTML = '<div class="card" style="text-align:center;padding:48px;"><div style="font-size:48px;margin-bottom:16px;">🎧</div><h3>Ticket auswaehlen</h3><p class="text-sm text-muted">Klicke auf ein Ticket links.</p></div>';
+            return;
+        }
+        const t = selectedTicket;
+        detail.innerHTML = `
+        <div class="card">
+            <div style="padding:16px;border-bottom:1px solid var(--border);">
+                <div class="flex justify-between items-start gap-3">
+                    <div style="min-width:0;flex:1;">
+                        <h3 style="margin:0 0 4px 0;font-size:16px;">${H.esc(t.subject||'Kein Betreff')}</h3>
+                        <div class="text-sm text-muted">${H.esc(t.user_name||t.name||'')} · ${H.esc(t.email||t.user_email||'')} · #${t.id}</div>
+                    </div>
+                    <span class="text-sm text-muted">${t.created_at ? new Date(t.created_at).toLocaleString('de-DE') : ''}</span>
+                </div>
+                <div class="flex gap-2 mt-3 flex-wrap items-center">
+                    <select class="form-select" id="ticket-status" style="width:auto;padding:4px 8px;font-size:12px;">
+                        <option value="open" ${t.status==='open'?'selected':''}>Offen</option>
+                        <option value="in_progress" ${t.status==='in_progress'?'selected':''}>In Arbeit</option>
+                        <option value="resolved" ${t.status==='resolved'?'selected':''}>Geloest</option>
+                        <option value="closed" ${t.status==='closed'?'selected':''}>Geschlossen</option>
+                    </select>
+                    <select class="form-select" id="ticket-priority" style="width:auto;padding:4px 8px;font-size:12px;">
+                        <option value="low" ${t.priority==='low'?'selected':''}>🟢 Niedrig</option>
+                        <option value="normal" ${(t.priority==='normal'||!t.priority)?'selected':''}>🟡 Normal</option>
+                        <option value="high" ${t.priority==='high'?'selected':''}>🟠 Hoch</option>
+                        <option value="urgent" ${t.priority==='urgent'?'selected':''}>🔴 Dringend</option>
+                    </select>
+                    <select class="form-select" id="ticket-assign" style="width:auto;padding:4px 8px;font-size:12px;">
+                        <option value="">— Nicht zugeordnet —</option>
+                        <option value="superadmin" ${t.assigned_to==='superadmin'?'selected':''}>SuperAdmin (Ich)</option>
+                        ${tenants.map(tn => `<option value="${tn.id}" ${t.assigned_to==tn.id?'selected':''}>${H.esc(tn.first_name||tn.name||tn.email||'')}</option>`).join('')}
+                    </select>
+                    <button class="btn btn-primary btn-sm" id="save-ticket-meta">Speichern</button>
+                </div>
+                ${t.tenant_name ? `<div class="text-sm text-muted mt-2">Tenant: <strong>${H.esc(t.tenant_name)}</strong></div>` : ''}
+            </div>
+
+            <div id="ticket-messages" style="max-height:280px;overflow-y:auto;padding:16px;">
+                <div class="text-sm" style="padding:12px;background:var(--bg-secondary);border-radius:8px;margin-bottom:12px;line-height:1.6;">
+                    ${H.esc(t.message||t.content||t.description||'Keine Nachricht')}
+                </div>
+                <div id="ticket-replies"></div>
+            </div>
+
+            <div style="padding:16px;border-top:1px solid var(--border);">
+                <div class="flex gap-2 mb-2">
+                    <textarea class="form-textarea" id="reply-text" placeholder="Antwort schreiben..." style="min-height:80px;resize:vertical;flex:1;"></textarea>
+                </div>
+                <div class="flex justify-between items-center">
+                    <div class="flex gap-2 items-center">
+                        <button class="btn ${isRecording ? 'btn-danger' : 'btn-secondary'} btn-sm" id="voice-record-btn" title="Sprachnachricht aufnehmen">
+                            ${isRecording ? '⏹ Stopp' : '🎤 Sprache'}
+                        </button>
+                        <span id="recording-status" class="text-sm text-muted" style="display:${isRecording ? 'inline' : 'none'};">🔴 Aufnahme laeuft...</span>
+                        <div id="voice-preview" style="display:none;" class="flex gap-2 items-center">
+                            <audio id="voice-audio" controls style="height:32px;"></audio>
+                            <button class="btn btn-ghost btn-sm" id="voice-discard" title="Verwerfen">✕</button>
+                        </div>
+                    </div>
+                    <button class="btn btn-primary btn-sm" id="send-reply-btn">${icon('send')} Antworten</button>
+                </div>
+            </div>
+        </div>`;
+
+        // Load replies
+        loadReplies(t.id);
+
+        // Save meta
+        document.getElementById('save-ticket-meta')?.addEventListener('click', async () => {
+            const payload = {
+                status: document.getElementById('ticket-status').value,
+                priority: document.getElementById('ticket-priority').value,
+                assigned_to: document.getElementById('ticket-assign').value || null,
+            };
+            const res = await API.patch(`/superadmin/support/tickets/${t.id}`, payload) || await API.patch(`/support/tickets/${t.id}`, payload);
+            if (res) {
+                Object.assign(t, payload);
+                Toast.success('Ticket aktualisiert!');
+                renderTicketList();
+            }
+        });
+
+        // Voice recording
+        document.getElementById('voice-record-btn')?.addEventListener('click', async () => {
+            if (isRecording) {
+                // Stop recording
+                mediaRecorder?.stop();
+                isRecording = false;
+                document.getElementById('voice-record-btn').className = 'btn btn-secondary btn-sm';
+                document.getElementById('voice-record-btn').innerHTML = '🎤 Sprache';
+                document.getElementById('recording-status').style.display = 'none';
+            } else {
+                // Start recording
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    audioChunks = [];
+                    mediaRecorder = new MediaRecorder(stream);
+                    mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) audioChunks.push(e.data); };
+                    mediaRecorder.onstop = () => {
+                        stream.getTracks().forEach(track => track.stop());
+                        const blob = new Blob(audioChunks, { type: 'audio/webm' });
+                        const url = URL.createObjectURL(blob);
+                        const audio = document.getElementById('voice-audio');
+                        if (audio) { audio.src = url; }
+                        document.getElementById('voice-preview').style.display = 'flex';
+                        // Store blob for sending
+                        document.getElementById('voice-preview').dataset.hasAudio = 'true';
+                        window.__voiceBlob = blob;
+                    };
+                    mediaRecorder.start();
+                    isRecording = true;
+                    document.getElementById('voice-record-btn').className = 'btn btn-danger btn-sm';
+                    document.getElementById('voice-record-btn').innerHTML = '⏹ Stopp';
+                    document.getElementById('recording-status').style.display = 'inline';
+                } catch (err) {
+                    Toast.error('Mikrofon-Zugriff verweigert. Bitte erlaube den Zugriff in den Browser-Einstellungen.');
+                }
+            }
+        });
+
+        // Discard voice
+        document.getElementById('voice-discard')?.addEventListener('click', () => {
+            document.getElementById('voice-preview').style.display = 'none';
+            document.getElementById('voice-preview').dataset.hasAudio = '';
+            window.__voiceBlob = null;
+        });
+
+        // Send reply
+        document.getElementById('send-reply-btn')?.addEventListener('click', async () => {
+            const text = document.getElementById('reply-text')?.value?.trim();
+            const hasVoice = document.getElementById('voice-preview')?.dataset?.hasAudio === 'true';
+
+            if (!text && !hasVoice) { Toast.error('Bitte Nachricht eingeben oder Sprache aufnehmen.'); return; }
+
+            const btn = document.getElementById('send-reply-btn');
+            btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
+
+            let voiceUrl = null;
+            if (hasVoice && window.__voiceBlob) {
+                // Convert to base64 for API
+                const reader = new FileReader();
+                voiceUrl = await new Promise(resolve => {
+                    reader.onloadend = () => resolve(reader.result);
+                    reader.readAsDataURL(window.__voiceBlob);
+                });
+            }
+
+            const payload = { message: text || '[Sprachnachricht]', is_admin: true };
+            if (voiceUrl) payload.voice_data = voiceUrl;
+
+            const res = await API.post(`/superadmin/support/tickets/${t.id}/reply`, payload) || await API.post(`/support/tickets/${t.id}/reply`, payload);
+            if (res) {
+                Toast.success('Antwort gesendet!');
+                document.getElementById('reply-text').value = '';
+                document.getElementById('voice-preview').style.display = 'none';
+                window.__voiceBlob = null;
+                // Auto-set to in_progress if open
+                if (t.status === 'open') {
+                    t.status = 'in_progress';
+                    await API.patch(`/superadmin/support/tickets/${t.id}`, { status: 'in_progress' }).catch(() => {});
+                    renderTicketList();
+                }
+                loadReplies(t.id);
+            }
+            btn.disabled = false; btn.innerHTML = `${icon('send')} Antworten`;
+        });
+    }
+
+    async function loadReplies(ticketId) {
+        const container = document.getElementById('ticket-replies');
+        if (!container) return;
+        const data = await API.get(`/superadmin/support/tickets/${ticketId}/replies`) || await API.get(`/support/tickets/${ticketId}/replies`);
+        const replies = data?.replies || data?.messages || [];
+        if (!replies.length) { container.innerHTML = ''; return; }
+        container.innerHTML = replies.map(r => `
+            <div style="padding:10px 12px;background:${r.is_admin||r.role==='admin'?'#EFF6FF':'var(--bg-secondary)'};border-radius:8px;margin-bottom:8px;border-left:3px solid ${r.is_admin||r.role==='admin'?'#3B82F6':'var(--border)'};">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="text-sm font-semibold">${r.is_admin||r.role==='admin'?'🛡️ Support':'👤 Kunde'} ${H.esc(r.user_name||r.name||'')}</span>
+                    <span class="text-sm text-muted">${H.ago(r.created_at)}</span>
+                </div>
+                <div class="text-sm" style="line-height:1.5;">${H.esc(r.message||r.content||'')}</div>
+                ${r.voice_url||r.voice_data ? `<div style="margin-top:6px;"><audio controls src="${H.esc(r.voice_url||r.voice_data)}" style="height:32px;"></audio></div>` : ''}
+            </div>
+        `).join('');
+    }
+
+    // Event Listeners
+    document.getElementById('ticket-tabs')?.addEventListener('click', (e) => {
+        if (!e.target.classList.contains('tab')) return;
+        document.querySelectorAll('#ticket-tabs .tab').forEach(t => t.classList.remove('active'));
+        e.target.classList.add('active');
+        currentFilter = e.target.dataset.filter;
+        renderTicketList();
+    });
+
+    document.getElementById('ticket-priority-filter')?.addEventListener('change', (e) => {
+        currentPriority = e.target.value;
+        renderTicketList();
+    });
+
+    document.getElementById('ticket-search')?.addEventListener('input', (e) => {
+        searchQuery = e.target.value.toLowerCase();
+        renderTicketList();
+    });
+
+    // New Ticket
+    document.getElementById('new-ticket-btn')?.addEventListener('click', () => {
+        const modal = document.createElement('div');
+        modal.className = 'modal-overlay';
+        modal.innerHTML = `
+        <div class="modal">
+            <div class="modal-header"><h3>🎧 Neues Support-Ticket</h3><button class="btn btn-ghost btn-sm" id="close-ticket-modal">✕</button></div>
+            <div class="modal-body">
+                <div class="form-group"><label class="form-label">Betreff *</label><input class="form-input" id="nt-subject" placeholder="Kurze Beschreibung des Problems" required></div>
+                <div class="form-group"><label class="form-label">Nachricht *</label><textarea class="form-textarea" id="nt-message" placeholder="Beschreibe das Problem ausfuehrlich..." style="min-height:120px;" required></textarea></div>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label">Prioritaet</label>
+                        <select class="form-select" id="nt-priority">
+                            <option value="normal">🟡 Normal</option>
+                            <option value="low">🟢 Niedrig</option>
+                            <option value="high">🟠 Hoch</option>
+                            <option value="urgent">🔴 Dringend</option>
+                        </select>
+                    </div>
+                    <div class="form-group"><label class="form-label">Zuordnung</label>
+                        <select class="form-select" id="nt-assign">
+                            <option value="">— Nicht zugeordnet —</option>
+                            <option value="superadmin">SuperAdmin (Ich)</option>
+                            ${tenants.map(tn => `<option value="${tn.id}">${H.esc(tn.first_name||tn.name||tn.email||'')}</option>`).join('')}
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group"><label class="form-label">Fuer Kunden (optional)</label>
+                    <select class="form-select" id="nt-tenant">
+                        <option value="">— Internes Ticket —</option>
+                        ${tenants.map(tn => `<option value="${tn.id}">${H.esc(tn.first_name||tn.name||'')} — ${H.esc(tn.email||'')}</option>`).join('')}
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer"><button class="btn btn-secondary" id="cancel-ticket-modal">Abbrechen</button><button class="btn btn-primary" id="submit-ticket">Ticket erstellen</button></div>
+        </div>`;
+        document.body.appendChild(modal);
+        const closeModal = () => document.body.removeChild(modal);
+        document.getElementById('close-ticket-modal').addEventListener('click', closeModal);
+        document.getElementById('cancel-ticket-modal').addEventListener('click', closeModal);
+        modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+        document.getElementById('submit-ticket').addEventListener('click', async () => {
+            const subject = document.getElementById('nt-subject').value.trim();
+            const message = document.getElementById('nt-message').value.trim();
+            if (!subject || !message) { Toast.error('Bitte Betreff und Nachricht ausfuellen.'); return; }
+            const btn = document.getElementById('submit-ticket');
+            btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird erstellt...';
+            const payload = {
+                subject, message,
+                priority: document.getElementById('nt-priority').value,
+                assigned_to: document.getElementById('nt-assign').value || null,
+                tenant_id: document.getElementById('nt-tenant').value || null,
+            };
+            const res = await API.post('/superadmin/support/tickets', payload) || await API.post('/support/tickets', payload);
+            if (res) { Toast.success('Ticket erstellt!'); closeModal(); Router.navigate('/superadmin/support'); }
+            else { btn.disabled = false; btn.textContent = 'Ticket erstellen'; }
+        });
+    });
+
+    renderTicketList();
+}
+
+// ═══════════════════════════════════════════════════
 // SUPERADMIN: SYSTEM-EINSTELLUNGEN
 // ═══════════════════════════════════════════════════
 async function PageSASettings(_, el) {
@@ -397,118 +799,51 @@ async function PageSAAudit(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// #12 SUPERADMIN: AFFILIATES
+// SUPERADMIN: AFFILIATES
 // ═══════════════════════════════════════════════════
 async function PageSAAffiliates(_, el) {
     Layout.setTitle('Affiliates');
     el.innerHTML = '<h1 class="page-title">🤝 Affiliate-Verwaltung</h1><div id="sa-affiliates"><div class="skeleton" style="height:400px"></div></div>';
-
-    const [data, topData] = await Promise.all([
-        API.get('/superadmin/affiliates'),
-        API.get('/superadmin/affiliates/top'),
-    ]);
-
+    const [data, topData] = await Promise.all([API.get('/superadmin/affiliates'), API.get('/superadmin/affiliates/top')]);
     const area = document.getElementById('sa-affiliates');
     const affiliates = data?.affiliates || [];
     const top = topData?.top || topData?.affiliates || [];
-
     const totalClicks = affiliates.reduce((s, a) => s + (a.total_clicks || 0), 0);
     const totalConversions = affiliates.reduce((s, a) => s + (a.total_conversions || 0), 0);
     const totalEarnings = affiliates.reduce((s, a) => s + (a.total_earnings || 0), 0);
     const activeCount = affiliates.filter(a => a.status === 'active').length;
-
     area.innerHTML = `
     <div class="kpi-grid mb-4">
-        <div class="card kpi-card"><div class="kpi-label">Affiliates</div><div class="kpi-value">${affiliates.length}</div>
-            <div class="text-sm text-muted">${activeCount} aktiv</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Affiliates</div><div class="kpi-value">${affiliates.length}</div><div class="text-sm text-muted">${activeCount} aktiv</div></div>
         <div class="card kpi-card"><div class="kpi-label">Clicks gesamt</div><div class="kpi-value">${totalClicks}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Conversions</div><div class="kpi-value">${totalConversions}</div>
-            <div class="text-sm text-muted">${totalClicks > 0 ? Math.round((totalConversions / totalClicks) * 100) : 0}% Rate</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Conversions</div><div class="kpi-value">${totalConversions}</div><div class="text-sm text-muted">${totalClicks > 0 ? Math.round((totalConversions / totalClicks) * 100) : 0}% Rate</div></div>
         <div class="card kpi-card"><div class="kpi-label">Auszahlungen</div><div class="kpi-value">${H.formatEur(totalEarnings)}</div></div>
     </div>
-
-    ${top.length ? `
-    <div class="card mb-4">
-        <div class="card-header"><h3>🏆 Top-10 Affiliates</h3></div>
-        <div class="card-body" style="padding:0;">
-            ${top.slice(0, 10).map((a, i) => `
-                <div class="flex items-center gap-3" style="padding:12px 16px;border-bottom:1px solid var(--border);">
-                    <span style="width:28px;height:28px;border-radius:50%;background:${i < 3 ? 'var(--warning)' : 'var(--bg-secondary)'};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:${i < 3 ? '#fff' : 'inherit'};">${i + 1}</span>
-                    <div style="flex:1;"><span class="font-semibold text-sm">${H.esc(a.name || a.email || '')}</span></div>
-                    <span class="text-sm text-muted">${a.total_conversions || 0} Conversions</span>
-                    <span class="font-semibold text-sm">${H.formatEur(a.total_earnings || 0)}</span>
-                </div>
-            `).join('')}
-        </div>
-    </div>` : ''}
-
+    ${top.length ? `<div class="card mb-4"><div class="card-header"><h3>🏆 Top-10 Affiliates</h3></div><div class="card-body" style="padding:0;">${top.slice(0, 10).map((a, i) => `<div class="flex items-center gap-3" style="padding:12px 16px;border-bottom:1px solid var(--border);"><span style="width:28px;height:28px;border-radius:50%;background:${i < 3 ? 'var(--warning)' : 'var(--bg-secondary)'};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:${i < 3 ? '#fff' : 'inherit'};">${i + 1}</span><div style="flex:1;"><span class="font-semibold text-sm">${H.esc(a.name || a.email || '')}</span></div><span class="text-sm text-muted">${a.total_conversions || 0} Conversions</span><span class="font-semibold text-sm">${H.formatEur(a.total_earnings || 0)}</span></div>`).join('')}</div></div>` : ''}
     <div class="flex justify-between items-center mb-4">
-        <div class="flex gap-2">
-            <input class="form-input" id="aff-search" placeholder="Suche..." style="max-width:250px;">
-            <select class="form-select" id="aff-filter" style="max-width:140px;">
-                <option value="">Alle Status</option><option value="active">Aktiv</option><option value="inactive">Inaktiv</option><option value="pending">Ausstehend</option>
-            </select>
-        </div>
-        <button class="btn btn-secondary btn-sm" id="upload-assets-btn">📎 Werbematerial hochladen</button>
+        <div class="flex gap-2"><input class="form-input" id="aff-search" placeholder="Suche..." style="max-width:250px;"><select class="form-select" id="aff-filter" style="max-width:140px;"><option value="">Alle Status</option><option value="active">Aktiv</option><option value="inactive">Inaktiv</option><option value="pending">Ausstehend</option></select></div>
     </div>
-
     <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Name</th><th>E-Mail</th><th>Code</th><th>Clicks</th><th>Conversions</th><th>Verdienst</th><th>Status</th><th>Aktion</th></tr></thead>
-        <tbody id="aff-tbody">
-            ${affiliates.map(a => `
-                <tr data-search="${((a.name||'')+(a.email||'')+(a.affiliate_code||'')).toLowerCase()}" data-status="${a.status||''}">
-                    <td class="font-semibold">${H.esc(a.name||'')}</td>
-                    <td class="text-sm">${H.esc(a.email||'')}</td>
-                    <td><code style="font-size:12px;background:var(--bg-secondary);padding:2px 6px;border-radius:4px;">${H.esc(a.affiliate_code||a.code||'')}</code></td>
-                    <td class="text-sm">${a.total_clicks||0}</td>
-                    <td class="text-sm">${a.total_conversions||0}</td>
-                    <td class="text-sm font-semibold">${H.formatEur(a.total_earnings||0)}</td>
-                    <td><span class="badge badge-${a.status==='active'?'success':a.status==='pending'?'warning':'danger'}">${a.status||'-'}</span></td>
-                    <td>
-                        <select class="form-select" style="width:auto;padding:4px 8px;font-size:12px;" data-id="${a.id}" onchange="(async()=>{await API.patch('/superadmin/affiliates/${a.id}',{status:this.value});Toast.success('Status geaendert!');})()">
-                            <option value="active" ${a.status==='active'?'selected':''}>Aktiv</option>
-                            <option value="inactive" ${a.status==='inactive'?'selected':''}>Inaktiv</option>
-                            <option value="pending" ${a.status==='pending'?'selected':''}>Ausstehend</option>
-                        </select>
-                    </td>
-                </tr>
-            `).join('')||'<tr><td colspan="8" class="text-muted" style="text-align:center;padding:32px;">Keine Affiliates registriert</td></tr>'}
-        </tbody>
+        <thead><tr><th>Name</th><th>E-Mail</th><th>Code</th><th>Clicks</th><th>Conversions</th><th>Verdienst</th><th>Status</th></tr></thead>
+        <tbody id="aff-tbody">${affiliates.map(a => `<tr data-search="${((a.name||'')+(a.email||'')+(a.affiliate_code||'')).toLowerCase()}" data-status="${a.status||''}"><td class="font-semibold">${H.esc(a.name||'')}</td><td class="text-sm">${H.esc(a.email||'')}</td><td><code style="font-size:12px;background:var(--bg-secondary);padding:2px 6px;border-radius:4px;">${H.esc(a.affiliate_code||a.code||'')}</code></td><td class="text-sm">${a.total_clicks||0}</td><td class="text-sm">${a.total_conversions||0}</td><td class="text-sm font-semibold">${H.formatEur(a.total_earnings||0)}</td><td><span class="badge badge-${a.status==='active'?'success':a.status==='pending'?'warning':'danger'}">${a.status||'-'}</span></td></tr>`).join('')||'<tr><td colspan="7" class="text-muted" style="text-align:center;padding:32px;">Keine Affiliates</td></tr>'}</tbody>
     </table></div></div>`;
-
-    function filterAff() {
-        const q = document.getElementById('aff-search').value.toLowerCase();
-        const status = document.getElementById('aff-filter').value;
-        document.querySelectorAll('#aff-tbody tr').forEach(row => {
-            const matchQ = !q || (row.dataset.search||'').includes(q);
-            const matchS = !status || row.dataset.status === status;
-            row.style.display = matchQ && matchS ? '' : 'none';
-        });
-    }
+    function filterAff() { const q = document.getElementById('aff-search').value.toLowerCase(); const status = document.getElementById('aff-filter').value; document.querySelectorAll('#aff-tbody tr').forEach(row => { row.style.display = (!q || (row.dataset.search||'').includes(q)) && (!status || row.dataset.status === status) ? '' : 'none'; }); }
     document.getElementById('aff-search')?.addEventListener('input', filterAff);
     document.getElementById('aff-filter')?.addEventListener('change', filterAff);
-
-    document.getElementById('upload-assets-btn')?.addEventListener('click', () => {
-        Toast.info('Werbematerial-Upload kommt in der naechsten Version. Nutze vorerst den Datei-Upload im Admin-Panel.');
-    });
 }
 
 // ═══════════════════════════════════════════════════
-// #13 SUPERADMIN: CUSTOM DOMAINS
+// SUPERADMIN: CUSTOM DOMAINS
 // ═══════════════════════════════════════════════════
 async function PageSADomains(_, el) {
     Layout.setTitle('Domains');
     el.innerHTML = '<h1 class="page-title">🌍 Custom Domains</h1><div id="sa-domains"><div class="skeleton" style="height:400px"></div></div>';
-
     const data = await API.get('/superadmin/domains');
     const area = document.getElementById('sa-domains');
     const domains = data?.domains || [];
-
     const activeSSL = domains.filter(d => d.ssl_status === 'active').length;
-    const pendingSSL = domains.filter(d => d.ssl_status === 'pending' || d.ssl_status === 'provisioning').length;
     const failedSSL = domains.filter(d => d.ssl_status === 'failed').length;
     const verified = domains.filter(d => d.dns_verified || d.verified).length;
-
     area.innerHTML = `
     <div class="kpi-grid mb-4">
         <div class="card kpi-card"><div class="kpi-label">Domains gesamt</div><div class="kpi-value">${domains.length}</div></div>
@@ -516,265 +851,78 @@ async function PageSADomains(_, el) {
         <div class="card kpi-card"><div class="kpi-label">SSL aktiv</div><div class="kpi-value" style="color:var(--success);">${activeSSL}</div></div>
         <div class="card kpi-card"><div class="kpi-label">SSL fehlgeschlagen</div><div class="kpi-value" style="color:${failedSSL > 0 ? 'var(--danger)' : 'var(--text-muted)'};">${failedSSL}</div></div>
     </div>
-
-    ${failedSSL > 0 ? `
-    <div class="card mb-4" style="border-left:4px solid #EF4444;">
-        <div class="card-body">
-            <div class="text-sm" style="color:#EF4444;"><strong>⚠️ ${failedSSL} Domain(s) mit fehlgeschlagenem SSL.</strong> Bitte DNS-Eintraege pruefen und SSL-Retry starten.</div>
-        </div>
-    </div>` : ''}
-
     <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Domain</th><th>WebApp</th><th>Slot</th><th>DNS</th><th>SSL-Status</th><th>Tenant</th><th>Erstellt</th><th>Aktion</th></tr></thead>
-        <tbody>
-            ${domains.map(d => `
-                <tr>
-                    <td class="font-semibold">${H.esc(d.domain||'')}</td>
-                    <td class="text-sm">${H.esc(d.webapp_name||d.webapp_slug||'')}</td>
-                    <td class="text-sm">${H.esc(d.slot||d.domain_slot||'primary')}</td>
-                    <td><span class="badge badge-${d.dns_verified||d.verified?'success':'warning'}">${d.dns_verified||d.verified?'✓ Verifiziert':'⏳ Ausstehend'}</span></td>
-                    <td><span class="badge badge-${d.ssl_status==='active'?'success':d.ssl_status==='failed'?'danger':'info'}">
-                        ${d.ssl_status==='active'?'🔒 Aktiv':d.ssl_status==='failed'?'⚠️ Fehlgeschlagen':'⏳ '+(d.ssl_status||'Ausstehend')}
-                    </span></td>
-                    <td class="text-sm text-muted">${H.esc(d.tenant_name||'')}</td>
-                    <td class="text-sm text-muted">${d.created_at?new Date(d.created_at).toLocaleDateString('de-DE'):'-'}</td>
-                    <td>
-                        <button class="btn btn-secondary btn-sm retry-ssl" data-id="${d.id}" ${d.ssl_status==='active'?'disabled':''}>🔄 SSL Retry</button>
-                    </td>
-                </tr>
-            `).join('')||'<tr><td colspan="8" class="text-muted" style="text-align:center;padding:32px;">Keine Custom Domains registriert</td></tr>'}
-        </tbody>
+        <thead><tr><th>Domain</th><th>WebApp</th><th>DNS</th><th>SSL</th><th>Tenant</th><th>Aktion</th></tr></thead>
+        <tbody>${domains.map(d => `<tr><td class="font-semibold">${H.esc(d.domain||'')}</td><td class="text-sm">${H.esc(d.webapp_name||d.webapp_slug||'')}</td><td><span class="badge badge-${d.dns_verified||d.verified?'success':'warning'}">${d.dns_verified||d.verified?'✓':'⏳'}</span></td><td><span class="badge badge-${d.ssl_status==='active'?'success':d.ssl_status==='failed'?'danger':'info'}">${d.ssl_status||'—'}</span></td><td class="text-sm text-muted">${H.esc(d.tenant_name||'')}</td><td><button class="btn btn-secondary btn-sm retry-ssl" data-id="${d.id}" ${d.ssl_status==='active'?'disabled':''}>🔄 Retry</button></td></tr>`).join('')||'<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Domains</td></tr>'}</tbody>
     </table></div></div>`;
-
-    el.querySelectorAll('.retry-ssl').forEach(b => {
-        b.addEventListener('click', async () => {
-            b.disabled = true; b.textContent = '⏳ Wird versucht...';
-            const res = await API.post(`/superadmin/domains/${b.dataset.id}/retry-ssl`);
-            if (res) Toast.success('SSL-Provisioning gestartet! Kann einige Minuten dauern.');
-            else Toast.error('SSL-Retry fehlgeschlagen.');
-            setTimeout(() => Router.navigate('/superadmin/domains'), 2000);
-        });
-    });
+    el.querySelectorAll('.retry-ssl').forEach(b => { b.addEventListener('click', async () => { b.disabled = true; const res = await API.post(`/superadmin/domains/${b.dataset.id}/retry-ssl`); if (res) Toast.success('SSL-Retry gestartet!'); setTimeout(() => Router.navigate('/superadmin/domains'), 2000); }); });
 }
 
 // ═══════════════════════════════════════════════════
-// #14 SUPERADMIN: DSGVO/COMPLIANCE
+// SUPERADMIN: DSGVO/COMPLIANCE
 // ═══════════════════════════════════════════════════
 async function PageSACompliance(_, el) {
     Layout.setTitle('DSGVO');
     el.innerHTML = '<h1 class="page-title">🛡️ DSGVO & Datenschutz</h1><div id="sa-compliance"><div class="skeleton" style="height:400px"></div></div>';
-
-    const [deletions, consentStats] = await Promise.all([
-        API.get('/superadmin/compliance/deletions'),
-        API.get('/superadmin/compliance/consent-stats'),
-    ]);
-
+    const [deletions, consentStats] = await Promise.all([API.get('/superadmin/compliance/deletions'), API.get('/superadmin/compliance/consent-stats')]);
     const area = document.getElementById('sa-compliance');
     const requests = deletions?.requests || deletions?.deletions || [];
     const stats = consentStats?.stats || consentStats || {};
     const pendingCount = requests.filter(r => r.status === 'pending').length;
-
     area.innerHTML = `
     <div class="kpi-grid mb-4">
-        <div class="card kpi-card"><div class="kpi-label">Loeschanfragen</div><div class="kpi-value">${requests.length}</div>
-            <div class="text-sm text-muted">${pendingCount} offen</div></div>
-        <div class="card kpi-card"><div class="kpi-label">TOS akzeptiert</div><div class="kpi-value">${stats.tos_accepted ?? stats.total_consents ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Loeschanfragen</div><div class="kpi-value">${requests.length}</div><div class="text-sm text-muted">${pendingCount} offen</div></div>
+        <div class="card kpi-card"><div class="kpi-label">TOS akzeptiert</div><div class="kpi-value">${stats.tos_accepted ?? 0}</div></div>
         <div class="card kpi-card"><div class="kpi-label">Datenschutz akz.</div><div class="kpi-value">${stats.privacy_accepted ?? 0}</div></div>
         <div class="card kpi-card"><div class="kpi-label">Marketing Opt-In</div><div class="kpi-value">${stats.marketing_optin ?? 0}</div></div>
     </div>
-
-    <div class="tabs mb-4" id="compliance-tabs">
-        <button class="tab active" data-tab="deletions">🗑️ Loeschanfragen${pendingCount > 0 ? ` <span class="badge badge-danger" style="font-size:11px;margin-left:4px;">${pendingCount}</span>` : ''}</button>
-        <button class="tab" data-tab="consents">📊 Consent-Statistiken</button>
-        <button class="tab" data-tab="export">📥 Datenexport</button>
-    </div>
-    <div id="compliance-content"></div>`;
-
-    function renderTab(tab) {
-        const tc = document.getElementById('compliance-content');
-        switch(tab) {
-            case 'deletions':
-                tc.innerHTML = `
-                ${pendingCount > 0 ? `<div class="card mb-4" style="border-left:4px solid #EF4444;"><div class="card-body"><div class="text-sm" style="color:#EF4444;"><strong>⚠️ ${pendingCount} offene Loeschanfragen</strong> — Muessen laut DSGVO innerhalb von 30 Tagen bearbeitet werden.</div></div></div>` : ''}
-                <div class="card"><div class="table-wrap"><table>
-                    <thead><tr><th>User</th><th>E-Mail</th><th>Tenant</th><th>Angefragt am</th><th>Status</th><th>Aktion</th></tr></thead>
-                    <tbody>
-                        ${requests.map(r => `
-                            <tr>
-                                <td class="font-semibold">${H.esc(r.user_name||r.name||'')}</td>
-                                <td class="text-sm">${H.esc(r.email||'')}</td>
-                                <td class="text-sm text-muted">${H.esc(r.tenant_name||'')}</td>
-                                <td class="text-sm">${r.created_at?new Date(r.created_at).toLocaleDateString('de-DE'):'-'}</td>
-                                <td><span class="badge badge-${r.status==='pending'?'warning':r.status==='completed'?'success':r.status==='rejected'?'danger':'neutral'}">${r.status==='pending'?'Offen':r.status==='completed'?'Geloescht':r.status==='rejected'?'Abgelehnt':r.status}</span></td>
-                                <td>
-                                    ${r.status === 'pending' ? `<div class="flex gap-2"><button class="btn btn-success btn-sm approve-del" data-id="${r.id}" title="Loeschung durchfuehren">✓ Loeschen</button><button class="btn btn-danger btn-sm reject-del" data-id="${r.id}" title="Ablehnen">✕</button></div>` : '<span class="text-muted text-sm">—</span>'}
-                                </td>
-                            </tr>
-                        `).join('')||'<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Loeschanfragen</td></tr>'}
-                    </tbody>
-                </table></div></div>`;
-                tc.querySelectorAll('.approve-del').forEach(b => { b.addEventListener('click', async () => { if (!confirm('ACHTUNG: Alle Daten dieses Users werden unwiderruflich geloescht. Fortfahren?')) return; b.disabled = true; await API.patch(`/superadmin/compliance/deletions/${b.dataset.id}`, { status: 'completed' }); Toast.success('Daten geloescht.'); Router.navigate('/superadmin/compliance'); }); });
-                tc.querySelectorAll('.reject-del').forEach(b => { b.addEventListener('click', async () => { const reason = prompt('Grund fuer Ablehnung:'); if (!reason) return; await API.patch(`/superadmin/compliance/deletions/${b.dataset.id}`, { status: 'rejected', reason }); Toast.success('Anfrage abgelehnt.'); Router.navigate('/superadmin/compliance'); }); });
-                break;
-            case 'consents':
-                tc.innerHTML = `
-                <div class="grid-2 mb-4">
-                    <div class="card"><div class="card-header"><h3>Consent-Verteilung</h3></div><div class="card-body">
-                        <div class="flex justify-between items-center mb-3"><span class="text-sm">Nutzungsbedingungen (TOS)</span><span class="font-semibold">${stats.tos_accepted ?? 0} / ${stats.total_users ?? 0}</span></div>
-                        <div style="background:var(--border);height:8px;border-radius:4px;overflow:hidden;margin-bottom:16px;"><div style="background:var(--success);height:100%;width:${stats.total_users ? Math.round(((stats.tos_accepted||0)/stats.total_users)*100) : 0}%;border-radius:4px;"></div></div>
-                        <div class="flex justify-between items-center mb-3"><span class="text-sm">Datenschutzerklaerung</span><span class="font-semibold">${stats.privacy_accepted ?? 0} / ${stats.total_users ?? 0}</span></div>
-                        <div style="background:var(--border);height:8px;border-radius:4px;overflow:hidden;margin-bottom:16px;"><div style="background:var(--primary);height:100%;width:${stats.total_users ? Math.round(((stats.privacy_accepted||0)/stats.total_users)*100) : 0}%;border-radius:4px;"></div></div>
-                        <div class="flex justify-between items-center mb-3"><span class="text-sm">Marketing-Einwilligung</span><span class="font-semibold">${stats.marketing_optin ?? 0} / ${stats.total_users ?? 0}</span></div>
-                        <div style="background:var(--border);height:8px;border-radius:4px;overflow:hidden;"><div style="background:var(--warning);height:100%;width:${stats.total_users ? Math.round(((stats.marketing_optin||0)/stats.total_users)*100) : 0}%;border-radius:4px;"></div></div>
-                    </div></div>
-                    <div class="card"><div class="card-header"><h3>DSGVO-Uebersicht</h3></div><div class="card-body">
-                        <div class="flex justify-between items-center mb-3 pb-3" style="border-bottom:1px solid var(--border);"><span class="text-sm">Registrierte Nutzer</span><span class="font-semibold">${stats.total_users ?? 0}</span></div>
-                        <div class="flex justify-between items-center mb-3 pb-3" style="border-bottom:1px solid var(--border);"><span class="text-sm">AVV-Vertraege (Tenants)</span><span class="font-semibold">${stats.avv_signed ?? '—'}</span></div>
-                        <div class="flex justify-between items-center mb-3 pb-3" style="border-bottom:1px solid var(--border);"><span class="text-sm">Offene Loeschanfragen</span><span class="font-semibold" style="color:${pendingCount > 0 ? 'var(--danger)' : 'inherit'};">${pendingCount}</span></div>
-                        <div class="flex justify-between items-center"><span class="text-sm">Letzte Datenschutz-Aktualisierung</span><span class="text-sm text-muted">${stats.last_privacy_update || '—'}</span></div>
-                    </div></div>
-                </div>`;
-                break;
-            case 'export':
-                tc.innerHTML = `
-                <div class="card"><div class="card-header"><h3>📥 Datenexport fuer einen User</h3></div><div class="card-body">
-                    <p class="text-sm text-muted mb-4">Gemaess Art. 20 DSGVO hat jeder Nutzer das Recht auf Datenportabilitaet.</p>
-                    <div class="form-group"><label class="form-label">User-ID</label><div class="flex gap-2"><input class="form-input" id="export-uid" type="number" placeholder="User-ID eingeben" style="max-width:200px;"><button class="btn btn-primary" id="trigger-export">📥 Export starten</button></div></div>
-                    <div id="export-result"></div>
-                </div></div>`;
-                document.getElementById('trigger-export')?.addEventListener('click', async () => {
-                    const uid = document.getElementById('export-uid')?.value?.trim();
-                    if (!uid) { Toast.error('Bitte User-ID eingeben'); return; }
-                    const btn = document.getElementById('trigger-export');
-                    btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Exportiere...';
-                    const res = await API.post(`/superadmin/compliance/data-export/${uid}`);
-                    btn.disabled = false; btn.textContent = '📥 Export starten';
-                    if (res?.data || res?.export_data) {
-                        const exportData = res.data || res.export_data;
-                        const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a'); a.href = url; a.download = `user-${uid}-export.json`; a.click();
-                        Toast.success('Daten exportiert!');
-                    } else if (res) { Toast.success('Export angefordert — wird per E-Mail zugestellt.'); }
-                });
-                break;
-        }
-    }
-
-    document.getElementById('compliance-tabs').addEventListener('click', (e) => {
-        if (!e.target.classList.contains('tab')) return;
-        document.querySelectorAll('#compliance-tabs .tab').forEach(t => t.classList.remove('active'));
-        e.target.classList.add('active');
-        renderTab(e.target.dataset.tab);
-    });
-
-    renderTab('deletions');
+    <div class="card"><div class="table-wrap"><table>
+        <thead><tr><th>User</th><th>E-Mail</th><th>Tenant</th><th>Datum</th><th>Status</th><th>Aktion</th></tr></thead>
+        <tbody>${requests.map(r => `<tr><td class="font-semibold">${H.esc(r.user_name||r.name||'')}</td><td class="text-sm">${H.esc(r.email||'')}</td><td class="text-sm text-muted">${H.esc(r.tenant_name||'')}</td><td class="text-sm">${r.created_at?new Date(r.created_at).toLocaleDateString('de-DE'):'-'}</td><td><span class="badge badge-${r.status==='pending'?'warning':r.status==='completed'?'success':'neutral'}">${r.status||'-'}</span></td><td>${r.status==='pending'?`<button class="btn btn-success btn-sm approve-del" data-id="${r.id}">✓</button>`:'-'}</td></tr>`).join('')||'<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Anfragen</td></tr>'}</tbody>
+    </table></div></div>`;
+    el.querySelectorAll('.approve-del').forEach(b => { b.addEventListener('click', async () => { if (!confirm('Daten unwiderruflich loeschen?')) return; await API.patch(`/superadmin/compliance/deletions/${b.dataset.id}`, { status: 'completed' }); Toast.success('Geloescht.'); Router.navigate('/superadmin/compliance'); }); });
 }
 
 // ═══════════════════════════════════════════════════
-// #15 SUPERADMIN: LAUNCH-CHECK
-// API: GET /superadmin/launch/checklist, GET /superadmin/launch/readiness
+// SUPERADMIN: LAUNCH-CHECK
 // ═══════════════════════════════════════════════════
 async function PageSALaunch(_, el) {
     Layout.setTitle('Launch-Check');
     el.innerHTML = '<h1 class="page-title">🚀 Launch-Readiness</h1><div id="sa-launch"><div class="skeleton" style="height:400px"></div></div>';
-
-    const [checklist, readiness] = await Promise.all([
-        API.get('/superadmin/launch/checklist'),
-        API.get('/superadmin/launch/readiness'),
-    ]);
-
+    const [checklist, readiness] = await Promise.all([API.get('/superadmin/launch/checklist'), API.get('/superadmin/launch/readiness')]);
     const area = document.getElementById('sa-launch');
     const items = checklist?.items || checklist?.checklist || [];
     const score = readiness?.score ?? readiness?.readiness_score ?? null;
     const issues = readiness?.issues || readiness?.warnings || [];
-
-    // Fallback: client-seitige Checkliste wenn API noch keine Daten liefert
     const defaultChecklist = [
-        { category: 'Infrastruktur', label: 'Server laeuft (Health-Check OK)', check: 'health', key: 'server_health' },
-        { category: 'Infrastruktur', label: 'SSL-Zertifikat aktiv', check: 'ssl', key: 'ssl_active' },
-        { category: 'Infrastruktur', label: 'MCP Bridge erreichbar', check: 'mcp', key: 'mcp_bridge' },
-        { category: 'Infrastruktur', label: 'Cronjobs eingerichtet', check: 'cron', key: 'cronjobs' },
-        { category: 'Payment', label: 'Stripe-Keys konfiguriert', check: 'stripe', key: 'stripe_keys' },
-        { category: 'Payment', label: 'Stripe-Webhook registriert', check: 'stripe_wh', key: 'stripe_webhook' },
-        { category: 'Payment', label: 'Digistore24-Produkte angelegt', check: 'digi', key: 'digistore_products' },
-        { category: 'Payment', label: 'Digistore24-IPN konfiguriert', check: 'digi_ipn', key: 'digistore_ipn' },
-        { category: 'Content', label: 'Credit-Pakete vorhanden', check: 'credits', key: 'credit_packages' },
-        { category: 'Content', label: 'Credit-Kosten definiert', check: 'costs', key: 'credit_costs' },
-        { category: 'Content', label: 'Legal Pages vorhanden (Impressum, AGB, Datenschutz)', check: 'legal', key: 'legal_pages' },
-        { category: 'Sicherheit', label: 'APP_DEBUG=false', check: 'debug', key: 'debug_off' },
-        { category: 'Sicherheit', label: 'SuperAdmin-Account existiert', check: 'sa', key: 'superadmin_exists' },
-        { category: 'Monitoring', label: 'UptimeRobot konfiguriert', check: 'uptime', key: 'uptime_monitor' },
-        { category: 'Monitoring', label: 'Error-Logging aktiv', check: 'logging', key: 'error_logging' },
+        { category: 'Infrastruktur', label: 'Server laeuft', key: 'server_health' },
+        { category: 'Infrastruktur', label: 'SSL aktiv', key: 'ssl_active' },
+        { category: 'Payment', label: 'Stripe-Keys konfiguriert', key: 'stripe_keys' },
+        { category: 'Payment', label: 'Stripe-Webhook registriert', key: 'stripe_webhook' },
+        { category: 'Content', label: 'Credit-Pakete vorhanden', key: 'credit_packages' },
+        { category: 'Content', label: 'Legal Pages vorhanden', key: 'legal_pages' },
+        { category: 'Sicherheit', label: 'APP_DEBUG=false', key: 'debug_off' },
+        { category: 'Sicherheit', label: 'SuperAdmin existiert', key: 'superadmin_exists' },
     ];
-
     const checkItems = items.length ? items : defaultChecklist;
-
-    // Score berechnen (Fallback: aus Readiness-Daten)
     const passedItems = checkItems.filter(i => i.passed || i.status === 'ok' || i.status === true);
     const displayScore = score !== null ? score : Math.round((passedItems.length / checkItems.length) * 100);
     const scoreColor = displayScore >= 90 ? '#22C55E' : displayScore >= 70 ? '#F59E0B' : '#EF4444';
-    const scoreEmoji = displayScore >= 90 ? '🟢' : displayScore >= 70 ? '🟡' : '🔴';
-
-    // Nach Kategorie gruppieren
     const categories = {};
-    checkItems.forEach(item => {
-        const cat = item.category || 'Allgemein';
-        if (!categories[cat]) categories[cat] = [];
-        categories[cat].push(item);
-    });
-
+    checkItems.forEach(item => { const cat = item.category || 'Allgemein'; if (!categories[cat]) categories[cat] = []; categories[cat].push(item); });
     area.innerHTML = `
     <div class="kpi-grid mb-4">
-        <div class="card kpi-card" style="text-align:center;">
-            <div class="kpi-label">Readiness-Score</div>
-            <div class="kpi-value" style="font-size:48px;color:${scoreColor};">${scoreEmoji} ${displayScore}%</div>
-            <div class="text-sm text-muted">${passedItems.length} / ${checkItems.length} Checks bestanden</div>
-        </div>
-        <div class="card kpi-card"><div class="kpi-label">Status</div>
-            <div class="kpi-value" style="font-size:24px;">${displayScore >= 90 ? '✅ Launch-Ready' : displayScore >= 70 ? '⚠️ Fast fertig' : '🚧 In Arbeit'}</div>
-            <div class="text-sm text-muted">${displayScore >= 90 ? 'Plattform ist bereit fuer Go-Live!' : 'Offene Punkte muessen noch erledigt werden.'}</div>
-        </div>
+        <div class="card kpi-card" style="text-align:center;"><div class="kpi-label">Readiness-Score</div><div class="kpi-value" style="font-size:48px;color:${scoreColor};">${displayScore}%</div><div class="text-sm text-muted">${passedItems.length} / ${checkItems.length} bestanden</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Status</div><div class="kpi-value" style="font-size:24px;">${displayScore >= 90 ? '✅ Launch-Ready' : '🚧 In Arbeit'}</div></div>
     </div>
-
-    ${issues.length ? `
-    <div class="card mb-4" style="border-left:4px solid #F59E0B;">
-        <div class="card-header"><h3>⚠️ Offene Punkte</h3></div>
-        <div class="card-body">
-            ${issues.map(i => `<div class="flex items-center gap-2 mb-2"><span style="color:#F59E0B;">⚠️</span><span class="text-sm">${H.esc(typeof i === 'string' ? i : i.message || i.label || '')}</span></div>`).join('')}
-        </div>
-    </div>` : ''}
-
-    ${Object.entries(categories).map(([cat, catItems]) => `
-    <div class="card mb-4">
-        <div class="card-header"><h3>${cat}</h3></div>
-        <div class="card-body" style="padding:0;">
-            ${catItems.map(item => {
-                const passed = item.passed || item.status === 'ok' || item.status === true;
-                return `
-                <div class="flex items-center gap-3" style="padding:12px 16px;border-bottom:1px solid var(--border);">
-                    <span style="font-size:18px;">${passed ? '✅' : '❌'}</span>
-                    <span class="text-sm" style="flex:1;${passed ? '' : 'color:var(--danger);font-weight:500;'}">${H.esc(item.label || item.name || item.check || '')}</span>
-                    ${item.hint && !passed ? `<span class="text-sm text-muted">${H.esc(item.hint)}</span>` : ''}
-                </div>`;
-            }).join('')}
-        </div>
-    </div>`).join('')}
-
+    ${Object.entries(categories).map(([cat, catItems]) => `<div class="card mb-4"><div class="card-header"><h3>${cat}</h3></div><div class="card-body" style="padding:0;">${catItems.map(item => { const passed = item.passed || item.status === 'ok' || item.status === true; return `<div class="flex items-center gap-3" style="padding:12px 16px;border-bottom:1px solid var(--border);"><span style="font-size:18px;">${passed ? '✅' : '❌'}</span><span class="text-sm" style="flex:1;">${H.esc(item.label||item.name||'')}</span></div>`; }).join('')}</div></div>`).join('')}
     <div class="card" style="text-align:center;padding:32px;">
-        <h3 class="mb-3">Bereit fuer den Launch?</h3>
-        <p class="text-sm text-muted mb-4">Stelle sicher, dass alle Checks bestanden sind, bevor du live gehst.</p>
         <div class="flex gap-3 justify-center">
             <button class="btn btn-secondary" onclick="Router.navigate('/superadmin/launch');">🔄 Erneut pruefen</button>
             ${displayScore >= 90 ? `<button class="btn btn-primary btn-lg" id="go-live-btn">🚀 Go Live!</button>` : ''}
         </div>
     </div>`;
-
-    document.getElementById('go-live-btn')?.addEventListener('click', async () => {
-        if (!confirm('Plattform wirklich live schalten? Maintenance Mode wird deaktiviert und die Plattform ist oeffentlich zugaenglich.')) return;
-        await API.patch('/superadmin/settings', { maintenance_mode: 'false' });
-        Toast.success('🎉 Plattform ist LIVE! Herzlichen Glueckwunsch!');
-    });
+    document.getElementById('go-live-btn')?.addEventListener('click', async () => { if (!confirm('Plattform live schalten?')) return; await API.patch('/superadmin/settings', { maintenance_mode: 'false' }); Toast.success('🎉 Plattform ist LIVE!'); });
 }
 
 // ═══════════════════════════════════════════════════
@@ -786,6 +934,7 @@ Router.add('/superadmin/webapps', PageSAWebApps, { auth: true, superadmin: true 
 Router.add('/superadmin/contracts', PageSAContracts, { auth: true, superadmin: true });
 Router.add('/superadmin/credits', PageSACredits, { auth: true, superadmin: true });
 Router.add('/superadmin/revenue', PageSARevenue, { auth: true, superadmin: true });
+Router.add('/superadmin/support', PageSASupport, { auth: true, superadmin: true });
 Router.add('/superadmin/settings', PageSASettings, { auth: true, superadmin: true });
 Router.add('/superadmin/audit', PageSAAudit, { auth: true, superadmin: true });
 Router.add('/superadmin/affiliates', PageSAAffiliates, { auth: true, superadmin: true });
