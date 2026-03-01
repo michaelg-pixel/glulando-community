@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v2.5
- * UPDATE 01.03.2026 #15: Digistore24 Product Delete Route
+ * glulando.de — Route Definitions v2.6
+ * UPDATE 01.03.2026 #18: Credit-Kalkulations-Routen hinzugefügt
  */
 
 use Glulando\Core\Router;
@@ -34,6 +34,7 @@ use Glulando\Controllers\AddOnController;
 use Glulando\Controllers\UploadController;
 use Glulando\Controllers\SkillController;
 use Glulando\Controllers\CreditSettingsController;
+use Glulando\Controllers\CreditCalcController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -224,12 +225,20 @@ return function (Router $router) {
         $r->post('/skills/interview', [SkillController::class, 'processInterview']);
         $r->get('/skills/analytics', [SkillController::class, 'analytics']);
         $r->get('/skills/gaps', [SkillController::class, 'gaps']);
-        // Credits
+        // Credits: Packages
         $r->get('/credits/packages', [CreditSettingsController::class, 'packages']);
         $r->post('/credits/packages', [CreditSettingsController::class, 'createPackage']);
         $r->patch('/credits/packages/{id}', [CreditSettingsController::class, 'updatePackage']);
         $r->delete('/credits/packages/{id}', [CreditSettingsController::class, 'deletePackage']);
         $r->get('/credits/stats', [CreditSettingsController::class, 'stats']);
+        // Credits: Kalkulation & Marge-Schutz (NEU)
+        $r->get('/credits/costs', [CreditCalcController::class, 'listCosts']);
+        $r->get('/credits/costs/{key}', [CreditCalcController::class, 'getCost']);
+        $r->post('/credits/costs/{key}', [CreditCalcController::class, 'setCost']);
+        $r->delete('/credits/costs/{key}', [CreditCalcController::class, 'removeCost']);
+        $r->get('/credits/calculator', [CreditCalcController::class, 'calculator']);
+        $r->get('/credits/overview', [CreditCalcController::class, 'overview']);
+        $r->get('/credits/providers', [CreditCalcController::class, 'providers']);
         // Mail
         $r->post('/mail/welcome', [NotificationController::class, 'sendWelcome']);
         $r->post('/mail/nurture', [NotificationController::class, 'triggerNurture']);
@@ -348,15 +357,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.5.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.6.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.5.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.6.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'2.5.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'2.6.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
