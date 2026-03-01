@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v7
- * UPDATE 01.03.2026 #22: Agent-Tools + Prompt-Preview Links
+ * glulando SPA — Sidebar Patches v8
+ * UPDATE 01.03.2026: + 1:1 Coaching Links fuer Admin + Member
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -8,6 +8,7 @@ const _sidebarPatchInterval = setInterval(() => {
     if (!sidebar) return;
 
     const isSuperAdmin = typeof State !== 'undefined' && State.user?.role === 'superadmin';
+    const isAdmin = typeof State !== 'undefined' && (State.user?.role === 'admin' || State.user?.role === 'superadmin');
 
     // SuperAdmin: Agent-Tools + Prompt-Preview
     if (isSuperAdmin) {
@@ -21,40 +22,52 @@ const _sidebarPatchInterval = setInterval(() => {
         return;
     }
 
-    // Landing Pages
+    // Admin: Landing Pages
     if (!sidebar.querySelector('a[href="/admin/landing-pages"]')) {
         const ref = sidebar.querySelector('a[href="/admin/vsls"]') || sidebar.querySelector('a[href="/admin/webinars"]') || sidebar.querySelector('a[href="/admin/courses"]');
         if (ref) insertLink(ref, '/admin/landing-pages', pageIcon(), 'Landing Pages', true);
     }
 
-    // ContentFlow
+    // Admin: ContentFlow
     if (!sidebar.querySelector('a[href="/admin/content"]')) {
         const ref = sidebar.querySelector('a[href="/admin/analytics"]');
         if (ref) insertLink(ref, '/admin/content', calendarIcon(), 'ContentFlow');
     }
 
-    // Skill Builder
+    // Admin: 1:1 Coaching
+    if (isAdmin && !sidebar.querySelector('a[href="/admin/coaching"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/booking"]') || sidebar.querySelector('a[href="/admin/support"]');
+        if (ref) insertLink(ref, '/admin/coaching', headsetIcon(), '1:1 Coaching', true);
+    }
+
+    // Admin: Skill Builder
     if (!sidebar.querySelector('a[href="/admin/skills"]')) {
         const ref = sidebar.querySelector('a[href="/admin/content"]') || sidebar.querySelector('a[href="/admin/analytics"]');
         if (ref) insertLink(ref, '/admin/skills', brainIcon(), 'Skill Builder', true);
     }
 
-    // Credit-Kalkulator
+    // Admin: Credit-Kalkulator
     if (!sidebar.querySelector('a[href="/admin/credits"]')) {
         const ref = sidebar.querySelector('a[href="/admin/skills"]') || sidebar.querySelector('a[href="/admin/analytics"]');
         if (ref) insertLink(ref, '/admin/credits', creditIcon(), 'Credits & Marge', true);
     }
 
-    // API-Integrationen
+    // Admin: API-Integrationen
     if (!sidebar.querySelector('a[href="/admin/integrations"]')) {
         const ref = sidebar.querySelector('a[href="/admin/credits"]') || sidebar.querySelector('a[href="/admin/skills"]');
         if (ref) insertLink(ref, '/admin/integrations', plugIcon(), 'API-Integrationen', true);
     }
 
-    // Agent-Tools
+    // Admin: Agent-Tools
     if (!sidebar.querySelector('a[href="/admin/agent-tools"]')) {
         const ref = sidebar.querySelector('a[href="/admin/integrations"]') || sidebar.querySelector('a[href="/admin/credits"]');
         if (ref) insertLink(ref, '/admin/agent-tools', robotIcon(), 'Agent-Tools', true);
+    }
+
+    // Member: 1:1 Coaching
+    if (!isAdmin && !sidebar.querySelector('a[href="/coaching"]')) {
+        const ref = sidebar.querySelector('a[href="/support"]') || sidebar.querySelector('a[href="/credits"]');
+        if (ref) insertLink(ref, '/coaching', headsetIcon(), '1:1 Coaching');
     }
 
     // SmartCRM
@@ -86,6 +99,7 @@ function pageIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="curre
 function creditIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><line x1="12" y1="6" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="18"/></svg>'; }
 function plugIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>'; }
 function robotIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 11V3"/><circle cx="12" cy="3" r="1"/><path d="M7 15h.01M17 15h.01M7 19h10"/></svg>'; }
+function headsetIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3zM3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3z"/></svg>'; }
 
 // Route: Admin CRM
 if (typeof Router !== 'undefined') {
