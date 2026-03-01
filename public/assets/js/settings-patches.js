@@ -1,12 +1,11 @@
 /**
- * glulando SPA — Settings Patches v3
+ * glulando SPA — Settings Patches v4
  * Erweitert Settings OHNE admin-pages.js zu veraendern.
  * 
- * Patches:
- * 1. Branding-Tab: Logo-Upload Button
- * 2. API-Keys Tab: Bunny, Stripe, Digistore, Mailjet, ElevenLabs
- * 3. Notifications Tab: Speichern via /admin/settings/notifications
- * 4. Credits Tab: Preise laden + speichern via /admin/settings/credits
+ * UPDATE 01.03.2026 #17:
+ * - Verschlüsselungs-Badge im API-Tab
+ * - Provider-spezifische Test-Buttons
+ * - Stripe Test-Button
  *
  * REGEL: Dateien unter 300 Zeilen!
  */
@@ -18,10 +17,25 @@ setInterval(() => {
     if (location.pathname === '/admin/settings') {
         patchBrandingTab();
         patchApiKeysTab();
+        patchEncryptionBadge();
         patchNotificationsTab();
         patchCreditsTab();
     }
 }, 500);
+
+// ═══════════════════════════════════════════════════
+// PATCH: Encryption Badge im API-Tab
+// ═══════════════════════════════════════════════════
+function patchEncryptionBadge() {
+    const apiHint = document.querySelector('#tab-content .text-muted.mb-4');
+    if (!apiHint || apiHint.dataset.encPatched) return;
+    apiHint.dataset.encPatched = '1';
+    apiHint.innerHTML = `<div class="flex items-center gap-2 mb-2">
+        <span class="badge badge-success" style="font-size:12px;">🔒 AES-256-GCM</span>
+        <span class="text-sm">Alle API-Keys werden verschluesselt in der Datenbank gespeichert.</span>
+    </div>
+    <div class="text-sm text-muted">Du brauchst mindestens einen KI-Provider (Gemini empfohlen). Keys werden niemals im Klartext angezeigt.</div>`;
+}
 
 // ═══════════════════════════════════════════════════
 // PATCH 1: Branding-Tab — Logo Upload Button
@@ -62,7 +76,7 @@ function patchBrandingTab() {
 }
 
 // ═══════════════════════════════════════════════════
-// PATCH 2: API-Keys Tab — Fehlende Felder
+// PATCH 2: API-Keys Tab — Fehlende Felder + Test-Buttons
 // ═══════════════════════════════════════════════════
 function patchApiKeysTab() {
     const saveBtn = document.getElementById('save-api-keys');
@@ -82,20 +96,52 @@ function patchApiKeysTab() {
     addFieldAfter('key-digistore_ipn_password', 'key-mailjet_api_key', { label: 'Mailjet API Key', type: 'password', placeholder: 'Public Key', hint: 'Fuer automatische E-Mails', sectionBreak: true });
     addFieldAfter('key-mailjet_api_key', 'key-mailjet_api_secret', { label: 'Mailjet Secret Key', type: 'password', placeholder: 'Secret', hint: 'Unter app.mailjet.com → API Keys' });
 
-    // Save: Alle key-* Felder mitsenden
+    // Provider-Test Buttons erweitern
+    patchTestButtons();
+
+    // Save: verschlüsselt speichern
     const newBtn = saveBtn.cloneNode(true);
     saveBtn.parentNode.replaceChild(newBtn, saveBtn);
     newBtn.addEventListener('click', async () => {
         const payload = {};
         document.querySelectorAll('[id^="key-"]').forEach(inp => {
             const val = inp.value?.trim();
-            if (val) payload[inp.id.replace('key-', '')] = val;
+            if (val && !val.startsWith('•') && !val.startsWith('*')) {
+                payload[inp.id.replace('key-', '')] = val;
+            }
         });
-        if (Object.keys(payload).length === 0) { Toast.info('Keine Keys eingegeben.'); return; }
-        newBtn.disabled = true; newBtn.innerHTML = '<span class="spinner-sm"></span> Speichern...';
+        if (Object.keys(payload).length === 0) { Toast.info('Keine neuen Keys eingegeben.'); return; }
+        newBtn.disabled = true; newBtn.innerHTML = '<span class="spinner-sm"></span> Verschluesseln & speichern...';
         const res = await API.patch('/admin/settings/api-keys', payload);
-        newBtn.disabled = false; newBtn.textContent = '🔑 API-Keys speichern';
-        if (res) Toast.success(`${Object.keys(payload).length} Key(s) gespeichert!`);
+        newBtn.disabled = false; newBtn.textContent = '🔒 API-Keys verschluesselt speichern';
+        if (res) Toast.success(`${Object.keys(payload).length} Key(s) verschluesselt gespeichert!`);
+    });
+}
+
+function patchTestButtons() {
+    const testBtn = document.getElementById('test-api');
+    if (!testBtn || testBtn.dataset.patched) return;
+    testBtn.dataset.patched = '1';
+    // Erweitere um Provider-Auswahl
+    const wrapper = testBtn.parentElement;
+    if (!wrapper) return;
+    const selectHtml = `<select class="form-select" id="test-provider" style="width:auto;padding:4px 8px;font-size:13px;">
+        <option value="gemini">Gemini</option><option value="openai">OpenAI</option>
+        <option value="claude">Claude</option><option value="elevenlabs">ElevenLabs</option>
+        <option value="bunny">Bunny</option><option value="mailjet">Mailjet</option>
+        <option value="stripe">Stripe</option>
+    </select>`;
+    testBtn.insertAdjacentHTML('beforebegin', selectHtml);
+    const newTest = testBtn.cloneNode(true);
+    testBtn.parentNode.replaceChild(newTest, testBtn);
+    newTest.addEventListener('click', async () => {
+        const provider = document.getElementById('test-provider')?.value || 'gemini';
+        newTest.disabled = true; newTest.innerHTML = '<span class="spinner-sm"></span>';
+        Toast.info(`Teste ${provider}...`);
+        const res = await API.post('/admin/settings/api-keys/test', { provider });
+        newTest.disabled = false; newTest.textContent = 'API testen';
+        if (res?.success) Toast.success(`${provider}: Verbindung OK!`);
+        else Toast.error(`${provider}: ${res?.message || 'Test fehlgeschlagen'}`);
     });
 }
 
@@ -106,8 +152,6 @@ function patchNotificationsTab() {
     const saveBtn = document.getElementById('save-notif');
     if (!saveBtn || saveBtn.dataset.patched) return;
     saveBtn.dataset.patched = '1';
-
-    // Daten laden und Checkboxen vorbelegen
     API.get('/admin/settings/notifications').then(data => {
         const n = data?.notifications || {};
         const setCheck = (id, val) => { const el = document.getElementById(id); if (el) el.checked = val; };
@@ -116,8 +160,6 @@ function patchNotificationsTab() {
         setCheck('notif-low-credits', n.notify_low_credits !== false);
         setCheck('notif-weekly', n.notify_weekly_report === true);
     });
-
-    // Save-Handler ersetzen
     const newBtn = saveBtn.cloneNode(true);
     saveBtn.parentNode.replaceChild(newBtn, saveBtn);
     newBtn.addEventListener('click', async () => {
@@ -141,8 +183,6 @@ function patchCreditsTab() {
     const saveBtn = document.getElementById('save-credit-pricing');
     if (!saveBtn || saveBtn.dataset.patched) return;
     saveBtn.dataset.patched = '1';
-
-    // Daten laden und Felder vorbelegen
     API.get('/admin/settings/credits').then(data => {
         const p = data?.pricing || {};
         const priceEl = document.getElementById('credit-price');
@@ -150,8 +190,6 @@ function patchCreditsTab() {
         if (priceEl) priceEl.value = p.credit_price_per_unit ?? 0.15;
         if (freeEl) freeEl.value = p.free_credits_on_signup ?? 10;
     });
-
-    // Save-Handler ersetzen
     const newBtn = saveBtn.cloneNode(true);
     saveBtn.parentNode.replaceChild(newBtn, saveBtn);
     newBtn.addEventListener('click', async () => {
