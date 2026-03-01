@@ -1,12 +1,11 @@
 /**
- * glulando SPA — Core Application v2.1 TENANT-0
- * UPDATE 28.02.2026 #7:
- * - Tenant 0: SuperAdmin 3-Ebenen-Navigation
- *   1. Plattform (SuperAdmin)
- *   2. Community Admin (Block 7B)
- *   3. Community Member (Kurse, Chat, Feed)
- * - Router: SuperAdmin darf /admin/* Routen nutzen
- * - Version bump 2.1
+ * glulando SPA — Core Application v2.2 TENANT-0
+ * UPDATE 01.03.2026 #8:
+ * - SuperAdmin Sidebar radikal verschlankt
+ *   Nur noch: Dashboard, Kunden, Vertraege, Revenue, Credits, Support-Center, System
+ *   Community Admin + Community Sektionen komplett entfernt
+ * - Neues Support-Center Icon (Headset)
+ * - Version bump 2.2
  */
 
 // ═══════════════════════════════════════════════════
@@ -266,6 +265,7 @@ const Icons = {
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>',
     bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>',
     support: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+    headset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3zM3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3z"/></svg>',
     calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
     chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
     target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
@@ -307,7 +307,7 @@ function setupPasswordToggle(inputId, toggleId) {
 }
 
 // ═══════════════════════════════════════════════════
-// LAYOUT — Tenant 0: 3-Ebenen-Navigation
+// LAYOUT
 // ═══════════════════════════════════════════════════
 const Layout = {
     shell() {
@@ -321,54 +321,28 @@ const Layout = {
             return `<a href="${href}" data-link class="${active ? 'active' : ''}">${icon(ico)} ${label}</a>`;
         };
 
-        // ═══════════════════════════════════════════
-        // SIDEBAR — SuperAdmin: 3 Ebenen
-        // 1. ⚡ PLATTFORM — SuperAdmin-Only
-        // 2. 🛡️ COMMUNITY ADMIN — Block 7B
-        // 3. 🏠 COMMUNITY — Member-Ansicht
-        // ═══════════════════════════════════════════
         let sidebarNav = '';
 
+        // ═══════════════════════════════════════════
+        // SuperAdmin: Nur Plattform-Verwaltung
+        // Kunden, Abos/Vertraege, Revenue, Credits
+        // Support-Center, System-Einstellungen
+        // ═══════════════════════════════════════════
         if (isSuperAdmin) {
             sidebarNav = `
                 <div class="sidebar-section"><span>${icon('zap')} PLATTFORM</span></div>
-                ${nav('/superadmin','globe','Dashboard')}
+                ${nav('/superadmin','chart','Dashboard')}
                 ${nav('/superadmin/tenants','users','Kunden')}
-                ${nav('/superadmin/webapps','link','WebApps')}
                 ${nav('/superadmin/contracts','file','Vertraege')}
-                ${nav('/superadmin/credits','credit','Credits')}
                 ${nav('/superadmin/revenue','dollar','Revenue')}
-                ${nav('/superadmin/affiliates','share','Affiliates')}
-                ${nav('/superadmin/domains','globe','Domains')}
-                ${nav('/superadmin/compliance','shield','DSGVO')}
-                ${nav('/superadmin/settings','settings','System')}
+                ${nav('/superadmin/credits','credit','Credits')}
+
+                <div class="sidebar-section"><span>${icon('headset')} SUPPORT</span></div>
+                ${nav('/superadmin/support','headset','Support-Center')}
+
+                <div class="sidebar-section"><span>${icon('settings')} SYSTEM</span></div>
+                ${nav('/superadmin/settings','settings','Einstellungen')}
                 ${nav('/superadmin/audit','list','Audit-Log')}
-                ${nav('/superadmin/launch','zap','Launch-Check')}
-
-                <div class="sidebar-section"><span>${icon('admin')} COMMUNITY ADMIN</span></div>
-                ${nav('/admin','chart','Admin Dashboard')}
-                ${nav('/admin/members','users','Mitglieder')}
-                ${nav('/admin/courses','book','Kurse verwalten')}
-                ${nav('/admin/webinars','video','Webinare verwalten')}
-                ${nav('/admin/vsls','video','VSLs verwalten')}
-                ${nav('/admin/analytics','chart','Analytics')}
-                ${nav('/admin/support','support','Support-Tickets')}
-                ${nav('/admin/domains','globe','Custom Domains')}
-                ${nav('/admin/legal','shield','Legal / DSGVO')}
-                ${nav('/admin/booking','calendar','Booking')}
-                ${nav('/admin/settings','settings','Einstellungen')}
-
-                <div class="sidebar-section"><span>${icon('home')} COMMUNITY</span></div>
-                ${nav('/dashboard','home','Dashboard')}
-                ${nav('/chat','chat','KI-Coach')}
-                ${nav('/feed','users','Community Feed')}
-                ${nav('/courses','book','Kurse')}
-                ${nav('/webinars','video','Webinare')}
-                ${nav('/content','calendar','ContentFlow')}
-                ${nav('/crm','target','SmartCRM')}
-                ${nav('/affiliate','share','Affiliate')}
-                ${nav('/credits','credit','Credits')}
-                ${nav('/support','support','Support')}
             `;
         } else if (isAdmin) {
             sidebarNav = `
