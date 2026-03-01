@@ -1,114 +1,126 @@
 /**
- * glulando SPA — Admin Button Patches
- * Ersetzt die simplen prompt()-Aufrufe durch vollstaendige Editor-Modals.
- * Muss NACH admin-pages.js und admin-editors.js geladen werden.
+ * glulando SPA — Admin Button Patches v2
+ * FIX: Alle Admin-CRUD-Calls verwenden /admin/ Prefix
+ * Ersetzt prompt()-Aufrufe durch Editor-Modals
+ * Fixt toggle/delete Buttons mit korrekten Endpoints
  *
- * KURZ HALTEN! Nur Event-Handler-Overrides, keine neuen Pages.
+ * Laedt NACH admin-pages.js und admin-editors.js
+ * REGEL: < 200 Zeilen!
  */
 
-// Warte bis DOM ready, dann Buttons patchen
-document.addEventListener('DOMContentLoaded', () => {
-    // Nichts zu tun beim Laden — die Patches greifen wenn die Seiten gerendert werden
-});
-
 // ═══════════════════════════════════════════════════
-// PATCH: PageAdminCourses — "Neuer Kurs" Button
+// HELPER: Buttons in Tabellen fixen (nach Seiten-Render)
 // ═══════════════════════════════════════════════════
-const _origPageAdminCourses = window.PageAdminCourses || null;
-
-window.PageAdminCourses = async function(params, el) {
-    // Original rendern
-    if (_origPageAdminCourses) await _origPageAdminCourses(params, el);
-
-    // Button-Handler ueberschreiben
+function fixAdminButtons(selector, fixFn) {
     setTimeout(() => {
-        const addBtn = document.getElementById('add-course-btn');
-        if (addBtn) {
-            // Alten Handler entfernen (durch Clone ersetzen)
-            const newBtn = addBtn.cloneNode(true);
-            addBtn.parentNode.replaceChild(newBtn, addBtn);
+        document.querySelectorAll(selector).forEach(btn => {
+            if (btn.dataset.fixed) return;
+            btn.dataset.fixed = '1';
+            const newBtn = btn.cloneNode(true);
+            newBtn.dataset.fixed = '1';
+            btn.parentNode.replaceChild(newBtn, btn);
+            fixFn(newBtn);
+        });
+    }, 150);
+}
 
-            newBtn.addEventListener('click', () => {
-                openCourseEditor(null, {}, () => {
-                    // Seite neu laden nach Speichern
-                    Router.navigate('/admin/courses');
-                });
-            });
+// ═══════════════════════════════════════════════════
+// PATCH: PageAdminCourses
+// ═══════════════════════════════════════════════════
+const _origCourses = window.PageAdminCourses;
+window.PageAdminCourses = async function(p, el) {
+    if (_origCourses) await _origCourses(p, el);
+    setTimeout(() => {
+        // "Neuer Kurs" → Editor Modal
+        const addBtn = document.getElementById('add-course-btn');
+        if (addBtn && !addBtn.dataset.fixed) {
+            addBtn.dataset.fixed = '1';
+            const nb = addBtn.cloneNode(true); nb.dataset.fixed = '1';
+            addBtn.parentNode.replaceChild(nb, addBtn);
+            nb.addEventListener('click', () => openCourseEditor(null, {}, () => Router.navigate('/admin/courses')));
         }
 
-        // Edit-Buttons zu bestehenden Kursen hinzufuegen
+        // Toggle Publish → /admin/courses/{id}/publish
+        fixAdminButtons('.toggle-publish', (btn) => {
+            btn.addEventListener('click', async () => {
+                const newStatus = btn.dataset.pub === '1' ? 'draft' : 'published';
+                await API.patch(`/admin/courses/${btn.dataset.id}/publish`, { status: newStatus });
+                Toast.success('Status geaendert!'); Router.navigate('/admin/courses');
+            });
+        });
+
+        // Delete → /admin/courses/{id}
+        fixAdminButtons('.del-course', (btn) => {
+            btn.addEventListener('click', async () => {
+                if (!confirm('Kurs wirklich loeschen?')) return;
+                await API.del(`/admin/courses/${btn.dataset.id}`);
+                Toast.success('Geloescht!'); Router.navigate('/admin/courses');
+            });
+        });
+
+        // Edit-Buttons hinzufuegen
         document.querySelectorAll('.toggle-publish').forEach(btn => {
             const row = btn.closest('tr');
             if (!row || row.querySelector('.edit-course')) return;
-
             const editBtn = document.createElement('button');
             editBtn.className = 'btn btn-ghost btn-sm edit-course';
-            editBtn.textContent = '✏️';
-            editBtn.title = 'Bearbeiten';
+            editBtn.textContent = '✏️'; editBtn.title = 'Bearbeiten';
             editBtn.addEventListener('click', async () => {
-                const courseId = btn.dataset.id;
-                const data = await API.get(`/courses/${courseId}`);
-                if (data?.course) {
-                    openCourseEditor(courseId, {
-                        ...data.course,
-                        video_ids: data.videos || [],
-                    }, () => Router.navigate('/admin/courses'));
-                }
+                const data = await API.get(`/courses/${btn.dataset.id}`);
+                if (data?.course) openCourseEditor(btn.dataset.id, { ...data.course, video_ids: data.videos || [] }, () => Router.navigate('/admin/courses'));
             });
             btn.parentNode.insertBefore(editBtn, btn);
         });
-    }, 100);
+    }, 150);
 };
-
-// Route neu registrieren
-if (typeof Router !== 'undefined' && Router.add) {
-    Router.add('/admin/courses', window.PageAdminCourses, { auth: true, admin: true });
-}
+if (typeof Router !== 'undefined') Router.add('/admin/courses', window.PageAdminCourses, { auth: true, admin: true });
 
 // ═══════════════════════════════════════════════════
-// PATCH: PageAdminWebinars — "Neues Webinar" Button
+// PATCH: PageAdminWebinars
 // ═══════════════════════════════════════════════════
-const _origPageAdminWebinars = window.PageAdminWebinars || null;
-
-window.PageAdminWebinars = async function(params, el) {
-    if (_origPageAdminWebinars) await _origPageAdminWebinars(params, el);
-
+const _origWebinars = window.PageAdminWebinars;
+window.PageAdminWebinars = async function(p, el) {
+    if (_origWebinars) await _origWebinars(p, el);
     setTimeout(() => {
         const addBtn = document.getElementById('add-webinar-btn');
-        if (addBtn) {
-            const newBtn = addBtn.cloneNode(true);
-            addBtn.parentNode.replaceChild(newBtn, addBtn);
-            newBtn.addEventListener('click', () => {
-                openWebinarEditor(null, {}, () => Router.navigate('/admin/webinars'));
-            });
+        if (addBtn && !addBtn.dataset.fixed) {
+            addBtn.dataset.fixed = '1';
+            const nb = addBtn.cloneNode(true); nb.dataset.fixed = '1';
+            addBtn.parentNode.replaceChild(nb, addBtn);
+            nb.addEventListener('click', () => openWebinarEditor(null, {}, () => Router.navigate('/admin/webinars')));
         }
-    }, 100);
+        fixAdminButtons('.del-webinar', (btn) => {
+            btn.addEventListener('click', async () => {
+                if (!confirm('Webinar loeschen?')) return;
+                await API.del(`/admin/webinars/${btn.dataset.id}`);
+                Toast.success('Geloescht!'); Router.navigate('/admin/webinars');
+            });
+        });
+    }, 150);
 };
-
-if (typeof Router !== 'undefined' && Router.add) {
-    Router.add('/admin/webinars', window.PageAdminWebinars, { auth: true, admin: true });
-}
+if (typeof Router !== 'undefined') Router.add('/admin/webinars', window.PageAdminWebinars, { auth: true, admin: true });
 
 // ═══════════════════════════════════════════════════
-// PATCH: PageAdminVSLs — "Neue VSL" Button
+// PATCH: PageAdminVSLs
 // ═══════════════════════════════════════════════════
-const _origPageAdminVSLs = window.PageAdminVSLs || null;
-
-window.PageAdminVSLs = async function(params, el) {
-    if (_origPageAdminVSLs) await _origPageAdminVSLs(params, el);
-
+const _origVSLs = window.PageAdminVSLs;
+window.PageAdminVSLs = async function(p, el) {
+    if (_origVSLs) await _origVSLs(p, el);
     setTimeout(() => {
         const addBtn = document.getElementById('add-vsl-btn');
-        if (addBtn) {
-            const newBtn = addBtn.cloneNode(true);
-            addBtn.parentNode.replaceChild(newBtn, addBtn);
-            newBtn.addEventListener('click', () => {
-                openVslEditor(null, {}, () => Router.navigate('/admin/vsls'));
-            });
+        if (addBtn && !addBtn.dataset.fixed) {
+            addBtn.dataset.fixed = '1';
+            const nb = addBtn.cloneNode(true); nb.dataset.fixed = '1';
+            addBtn.parentNode.replaceChild(nb, addBtn);
+            nb.addEventListener('click', () => openVslEditor(null, {}, () => Router.navigate('/admin/vsls')));
         }
-    }, 100);
+        fixAdminButtons('.del-vsl', (btn) => {
+            btn.addEventListener('click', async () => {
+                if (!confirm('VSL loeschen?')) return;
+                await API.del(`/admin/vsls/${btn.dataset.id}`);
+                Toast.success('Geloescht!'); Router.navigate('/admin/vsls');
+            });
+        });
+    }, 150);
 };
-
-if (typeof Router !== 'undefined' && Router.add) {
-    Router.add('/admin/vsls', window.PageAdminVSLs, { auth: true, admin: true });
-}
+if (typeof Router !== 'undefined') Router.add('/admin/vsls', window.PageAdminVSLs, { auth: true, admin: true });
