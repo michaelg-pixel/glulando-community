@@ -1,22 +1,22 @@
 <?php
 /**
- * glulando.de — Chat Controller v2
- * FIX 01.03.2026:
- * - System-Prompt nutzt webapp_ai_settings (agent_name, agent_persona, base_prompt)
- * - Modell-Auswahl aus webapp_ai_settings (provider_coaching, model_coaching)
- * - Per-WebApp API-Keys über AiService.resolveApiKey()
- * - Daily Message Limit aus Admin-Settings
- * - Agent-Agent-Switching berücksichtigt provider_support
+ * glulando.de — Chat Controller v3
+ * PRIO 5 — 01.03.2026:
+ * - Dynamischer System-Prompt mit Custom Skills (aus custom_skills Tabelle)
+ * - Dynamischer System-Prompt mit API-Integrationen (aus webapp_api_integrations)
+ * - Token-Budget für Skills (max 4.000 Tokens ≈ 16.000 Zeichen)
+ * - Agent-Typ-Filterung für Skills und API-Tools
+ * - Prompt-Reihenfolge: Identität → Basis → Skills → API-Tools → Memory → User → Regeln
  *
  * Endpunkte:
- * - POST   /chat/message     → Nachricht an KI-Agent senden
- * - GET    /chat/history      → Chat-Verlauf laden
- * - GET    /chat/agents       → Verfügbare Agents auflisten
- * - DELETE /chat/history      → Chat-Verlauf löschen
- * - GET    /chat/memory       → Coach-Memory anzeigen
- * - DELETE /chat/memory       → Coach-Memory löschen
- * - DELETE /chat/memory/{key} → Einzelne Memory löschen
- * - GET    /chat/models       → Verfügbare Modelle für WebApp (NEU)
+ * - POST   /chat/message       → Nachricht an KI-Agent senden
+ * - GET    /chat/history        → Chat-Verlauf laden
+ * - GET    /chat/agents         → Verfügbare Agents auflisten
+ * - DELETE /chat/history        → Chat-Verlauf löschen
+ * - GET    /chat/memory         → Coach-Memory anzeigen
+ * - DELETE /chat/memory         → Coach-Memory löschen
+ * - DELETE /chat/memory/{key}   → Einzelne Memory löschen
+ * - GET    /chat/models         → Verfügbare Modelle für WebApp
  */
 
 namespace Glulando\Controllers;
@@ -34,34 +34,29 @@ class ChatController
     private CreditService $credits;
     private CoachMemoryService $memory;
 
-    private const DEFAULT_AGENT = 'coach';
+    private const DEFAULT_AGENT  = 'coach';
     private const ALLOWED_AGENTS = ['coach', 'support', 'sales'];
-    private const HISTORY_LIMIT = 30;
+    private const HISTORY_LIMIT  = 30;
+    private const SKILL_TOKEN_BUDGET = 16000;  // ~4.000 Tokens ≈ 16.000 Zeichen
 
     public function __construct()
     {
-        $this->db = Database::getInstance();
-        $this->ai = new AiService();
+        $this->db      = Database::getInstance();
+        $this->ai      = new AiService();
         $this->credits = new CreditService();
-        $this->memory = new CoachMemoryService();
+        $this->memory  = new CoachMemoryService();
     }
 
-    /**
-     * POST /api/v1/chat/message
-     *
-     * Body: {
-     *   "message": "Wie baue ich einen Funnel?",
-     *   "agent": "coach",         // optional, default: coach
-     *   "use_pro": false          // optional, true = Claude (3 Credits)
-     * }
-     */
+    // ═══════════════════════════════════════════════════════════
+    // POST /api/v1/chat/message
+    // ═══════════════════════════════════════════════════════════
+
     public function message(array $params): void
     {
-        $user = $this->getAuthUser();
+        $user   = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
-        $input = $this->getJsonInput();
+        $input  = $this->getJsonInput();
 
-        // Validierung
         if (empty($input['message'])) {
             Response::error('Nachricht ist erforderlich.', 422);
         }
@@ -71,21 +66,19 @@ class ChatController
             Response::error('Nachricht darf maximal 5.000 Zeichen lang sein.', 422);
         }
 
-        // Agent bestimmen
         $agentKey = $input['agent'] ?? self::DEFAULT_AGENT;
         if (!in_array($agentKey, self::ALLOWED_AGENTS)) {
             Response::error('Unbekannter Agent. Erlaubt: ' . implode(', ', self::ALLOWED_AGENTS), 422);
         }
 
-        // ─── Admin-Settings laden (NEU) ────────────────────
+        // Admin-Settings laden
         $adminSettings = $this->ai->getWebappAiSettings($webapp->id);
 
-        // Agent aktiviert?
         if ($adminSettings && !(bool) $adminSettings->agent_enabled) {
             Response::error('Der KI-Agent ist aktuell deaktiviert.', 403);
         }
 
-        // Daily Message Limit prüfen (NEU)
+        // Daily Message Limit
         $dailyLimit = $adminSettings->daily_message_limit ?? 20;
         $todayCount = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM chat_messages
@@ -95,71 +88,60 @@ class ChatController
         );
         if ($todayCount && (int) $todayCount->cnt >= $dailyLimit) {
             Response::error("Tageslimit erreicht ({$dailyLimit} Nachrichten pro Tag).", 429, [
-                'limit'   => $dailyLimit,
-                'used'    => (int) $todayCount->cnt,
-                'reset'   => 'Mitternacht',
+                'limit' => $dailyLimit, 'used' => (int) $todayCount->cnt, 'reset' => 'Mitternacht',
             ]);
         }
 
-        // ─── Modell bestimmen (NEU: aus Admin-Settings) ────
-        $usePro = !empty($input['use_pro']);
+        // Modell bestimmen
+        $usePro     = !empty($input['use_pro']);
         $featureKey = $usePro ? 'chat_message_pro' : 'chat_message';
 
         if ($usePro) {
-            // Pro = immer Claude
             $model = 'claude-sonnet-4';
         } else {
-            // Standard: Admin-konfiguriertes Modell je nach Agent-Typ
             $purpose = ($agentKey === 'support') ? 'support' : 'coaching';
-
-            // Für Support: eigenen Provider prüfen
             if ($purpose === 'support' && $adminSettings && !empty($adminSettings->provider_support)) {
-                $model = $this->ai->resolveModel($webapp->id, 'coaching');
-                // provider_support als Modell auflösen
-                $supportProvider = strtolower($adminSettings->provider_support);
-                $providerDefaults = ['gemini' => 'gemini-2.0-flash', 'anthropic' => 'claude-sonnet-4', 'claude' => 'claude-sonnet-4', 'openai' => 'gpt-4o'];
-                $model = $providerDefaults[$supportProvider] ?? $this->ai->resolveModel($webapp->id, 'coaching');
+                $sp    = strtolower($adminSettings->provider_support);
+                $defaults = ['gemini' => 'gemini-2.0-flash', 'anthropic' => 'claude-sonnet-4',
+                             'claude' => 'claude-sonnet-4', 'openai' => 'gpt-4o'];
+                $model = $defaults[$sp] ?? $this->ai->resolveModel($webapp->id, 'coaching');
             } else {
                 $model = $this->ai->resolveModel($webapp->id, 'coaching');
             }
         }
 
-        // ─── Credits prüfen ─────────────────────────────────
+        // Credits prüfen
         $cost = $this->credits->getCost($featureKey);
         if (!$this->credits->hasCredits($user->sub, $webapp->id, $cost)) {
             Response::error("Nicht genug Credits. Benötigt: {$cost}.", 402, [
-                'required'  => $cost,
-                'balance'   => $this->credits->getBalance($user->sub, $webapp->id),
-                'upgrade'   => 'POST /api/v1/credits/purchase',
+                'required' => $cost,
+                'balance'  => $this->credits->getBalance($user->sub, $webapp->id),
+                'upgrade'  => 'POST /api/v1/credits/purchase',
             ]);
         }
 
-        // ─── Agent laden ────────────────────────────────────
+        // Agent laden
         $agent = $this->ai->getAgent($agentKey, $webapp->id);
         if (!$agent) {
             Response::error("Agent '{$agentKey}' nicht verfügbar.", 404);
         }
 
-        // ─── System Prompt aufbauen (NEU: mit Admin-Settings) ─
+        // ★ System Prompt dynamisch aufbauen (v3 mit Skills + API-Tools)
         $systemPrompt = $this->buildSystemPrompt($agent, $user, $webapp, $adminSettings);
 
-        // ─── Chat-History laden ─────────────────────────────
-        $history = $this->ai->getChatHistory(
-            $webapp->id, $user->sub, $agentKey, self::HISTORY_LIMIT
-        );
-
+        // Chat-History
+        $history = $this->ai->getChatHistory($webapp->id, $user->sub, $agentKey, self::HISTORY_LIMIT);
         $messagesForAi = array_merge($history, [
             ['role' => 'user', 'content' => $userMessage],
         ]);
 
-        // ─── KI aufrufen (NEU: webappId für API-Key-Routing) ─
+        // KI aufrufen
         try {
-            $temperature = 0.7; // TODO: aus Admin-Settings wenn Feld existiert
-            $aiResponse = $this->ai->chat($systemPrompt, $messagesForAi, $model, $webapp->id, $temperature);
+            $temperature = 0.7;
+            $aiResponse  = $this->ai->chat($systemPrompt, $messagesForAi, $model, $webapp->id, $temperature);
         } catch (\RuntimeException $e) {
             error_log("ChatController AI Error [{$model}]: " . $e->getMessage());
 
-            // Fallback: wenn Admin-Key fehlschlägt, .env Key versuchen
             if (str_contains($e->getMessage(), 'API-Key') || str_contains($e->getMessage(), 'Verbindungsfehler')) {
                 try {
                     $aiResponse = $this->ai->chat($systemPrompt, $messagesForAi, 'gemini-2.0-flash', null, $temperature);
@@ -174,23 +156,18 @@ class ChatController
             }
         }
 
-        // ─── Credits abziehen ───────────────────────────────
+        // Credits abziehen
         $newBalance = $this->credits->deduct(
             $user->sub, $webapp->id, $featureKey,
             "Chat ({$agentKey}): " . mb_substr($userMessage, 0, 50)
         );
 
-        // ─── Nachrichten speichern ──────────────────────────
-        $this->ai->saveMessage(
-            $webapp->id, $user->sub, $agentKey, 'user', $userMessage
-        );
+        // Nachrichten speichern
+        $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'user', $userMessage);
 
-        // Memory aus Antwort extrahieren (nur beim Coach)
         $responseText = $aiResponse['content'];
         if ($agentKey === 'coach') {
-            $responseText = $this->memory->extractAndSaveFromResponse(
-                $user->sub, $webapp->id, $responseText
-            );
+            $responseText = $this->memory->extractAndSaveFromResponse($user->sub, $webapp->id, $responseText);
         }
 
         $this->ai->saveMessage(
@@ -198,64 +175,53 @@ class ChatController
             $responseText, $aiResponse['tokens_used'], $aiResponse['model']
         );
 
-        // ─── Response ───────────────────────────────────────
         Response::success([
             'message' => $responseText,
             'agent'   => $agentKey,
             'model'   => $aiResponse['model'],
             'tokens'  => $aiResponse['tokens_used'],
-            'credits' => [
-                'used'    => $cost,
-                'balance' => $newBalance,
-            ],
+            'credits' => ['used' => $cost, 'balance' => $newBalance],
         ]);
     }
 
-    /**
-     * GET /api/v1/chat/history?agent=coach&limit=30
-     */
+    // ═══════════════════════════════════════════════════════════
+    // GET /api/v1/chat/history?agent=coach&limit=30
+    // ═══════════════════════════════════════════════════════════
+
     public function history(array $params): void
     {
-        $user = $this->getAuthUser();
+        $user   = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
 
         $agentKey = $_GET['agent'] ?? self::DEFAULT_AGENT;
-        $limit = min((int) ($_GET['limit'] ?? self::HISTORY_LIMIT), 100);
+        $limit    = min((int) ($_GET['limit'] ?? self::HISTORY_LIMIT), 100);
 
         $rows = $this->db->query(
             "SELECT id, agent_key, role, content, model, tokens_used, created_at
              FROM chat_messages
              WHERE webapp_id = ? AND user_id = ? AND agent_key = ?
-             ORDER BY created_at ASC
-             LIMIT ?",
+             ORDER BY created_at ASC LIMIT ?",
             [$webapp->id, $user->sub, $agentKey, $limit]
         );
 
         $messages = array_map(fn($r) => [
-            'id'         => $r->id,
-            'role'       => $r->role,
-            'content'    => $r->content,
-            'model'      => $r->model,
-            'tokens'     => (int) $r->tokens_used,
+            'id' => $r->id, 'role' => $r->role, 'content' => $r->content,
+            'model' => $r->model, 'tokens' => (int) $r->tokens_used,
             'created_at' => $r->created_at,
         ], $rows);
 
-        Response::success([
-            'agent'    => $agentKey,
-            'messages' => $messages,
-            'count'    => count($messages),
-        ]);
+        Response::success(['agent' => $agentKey, 'messages' => $messages, 'count' => count($messages)]);
     }
 
-    /**
-     * GET /api/v1/chat/agents
-     */
+    // ═══════════════════════════════════════════════════════════
+    // GET /api/v1/chat/agents
+    // ═══════════════════════════════════════════════════════════
+
     public function agents(array $params): void
     {
-        $user = $this->getAuthUser();
+        $user   = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
 
-        // Admin-Settings für Agent-Name laden (NEU)
         $adminSettings = $this->ai->getWebappAiSettings($webapp->id);
 
         $rows = $this->db->query(
@@ -269,7 +235,6 @@ class ChatController
         foreach ($rows as $r) {
             if ($r->agent_key === 'onboarding') continue;
 
-            // NEU: Admin-Name für Coach-Agent überschreiben
             $agentName = $r->name;
             if ($r->agent_key === 'coach' && $adminSettings && !empty($adminSettings->agent_name)) {
                 $agentName = $adminSettings->agent_name;
@@ -286,8 +251,7 @@ class ChatController
                 'key'          => $r->agent_key,
                 'name'         => $agentName,
                 'persona'      => ($r->agent_key === 'coach' && $adminSettings && !empty($adminSettings->agent_persona))
-                                  ? $adminSettings->agent_persona
-                                  : $r->persona,
+                                  ? $adminSettings->agent_persona : $r->persona,
                 'model'        => $this->ai->resolveModel($webapp->id, $r->agent_key === 'support' ? 'support' : 'coaching'),
                 'last_message' => $lastMsg ? mb_substr($lastMsg->content, 0, 100) . '...' : null,
                 'last_active'  => $lastMsg->created_at ?? null,
@@ -295,39 +259,38 @@ class ChatController
         }
 
         Response::success([
-            'agents'   => $agents,
-            'default'  => self::DEFAULT_AGENT,
-            'credits'  => [
+            'agents'  => $agents,
+            'default' => self::DEFAULT_AGENT,
+            'credits' => [
                 'standard' => $this->credits->getCost('chat_message'),
                 'pro'      => $this->credits->getCost('chat_message_pro'),
             ],
         ]);
     }
 
-    /**
-     * GET /api/v1/chat/models — Verfügbare Modelle für diese WebApp (NEU)
-     */
+    // ═══════════════════════════════════════════════════════════
+    // GET /api/v1/chat/models
+    // ═══════════════════════════════════════════════════════════
+
     public function availableModels(array $params): void
     {
-        $user = $this->getAuthUser();
+        $user   = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
 
-        $models = $this->ai->getAvailableModels($webapp->id);
-        $currentModel = $this->ai->resolveModel($webapp->id, 'coaching');
-
         Response::success([
-            'models'        => $models,
-            'current_model' => $currentModel,
+            'models'        => $this->ai->getAvailableModels($webapp->id),
+            'current_model' => $this->ai->resolveModel($webapp->id, 'coaching'),
         ]);
     }
 
-    /**
-     * DELETE /api/v1/chat/history?agent=coach
-     */
+    // ═══════════════════════════════════════════════════════════
+    // DELETE /api/v1/chat/history?agent=coach
+    // ═══════════════════════════════════════════════════════════
+
     public function clearHistory(array $params): void
     {
-        $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
+        $user     = $this->getAuthUser();
+        $webapp   = $this->getWebApp($user);
         $agentKey = $_GET['agent'] ?? self::DEFAULT_AGENT;
 
         $deleted = $this->db->execute(
@@ -335,131 +298,297 @@ class ChatController
             [$webapp->id, $user->sub, $agentKey]
         );
 
-        Response::success([
-            'agent'   => $agentKey,
-            'deleted' => $deleted,
-        ], "Chat-Verlauf für '{$agentKey}' gelöscht.");
+        Response::success(['agent' => $agentKey, 'deleted' => $deleted], "Chat-Verlauf für '{$agentKey}' gelöscht.");
     }
 
-    /**
-     * GET /api/v1/chat/memory
-     */
+    // ═══════════════════════════════════════════════════════════
+    // Memory Endpoints
+    // ═══════════════════════════════════════════════════════════
+
     public function getMemory(array $params): void
     {
-        $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
-
+        $user    = $this->getAuthUser();
+        $webapp  = $this->getWebApp($user);
         $memories = $this->memory->getMemories($user->sub, $webapp->id);
 
-        Response::success([
-            'memories' => $memories,
-            'count'    => count($memories),
-        ]);
+        Response::success(['memories' => $memories, 'count' => count($memories)]);
     }
 
-    /**
-     * DELETE /api/v1/chat/memory
-     */
     public function clearMemory(array $params): void
     {
-        $user = $this->getAuthUser();
+        $user   = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
 
-        $deleted = $this->memory->clearAll($user->sub, $webapp->id);
-
-        Response::success([
-            'deleted' => $deleted,
-        ], 'Coach-Gedächtnis gelöscht.');
+        Response::success(['deleted' => $this->memory->clearAll($user->sub, $webapp->id)], 'Coach-Gedächtnis gelöscht.');
     }
 
-    /**
-     * DELETE /api/v1/chat/memory/{key}
-     */
     public function deleteMemoryKey(array $params): void
     {
-        $user = $this->getAuthUser();
+        $user   = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
+        $key    = urldecode($params['key'] ?? '');
 
-        $key = urldecode($params['key'] ?? '');
         if (empty($key)) {
             Response::error('Memory-Key ist erforderlich.', 422);
         }
 
         $this->memory->deleteMemory($user->sub, $webapp->id, $key);
-
         Response::success(null, "Memory '{$key}' gelöscht.");
     }
 
     // ═══════════════════════════════════════════════════════════
-    // SYSTEM PROMPT BUILDER v2
+    // SYSTEM PROMPT BUILDER v3 — Dynamisch mit Skills + API-Tools
     // ═══════════════════════════════════════════════════════════
 
     /**
-     * Vollständigen System Prompt aufbauen.
-     * NEU: Merged webapp_ai_settings (Admin) mit ai_agents (Default).
-     *
-     * Priorität:
-     *   1. webapp_ai_settings.base_prompt (wenn vorhanden)
-     *   2. ai_agents.system_prompt (Fallback)
-     *   + agent_name, agent_persona aus Admin-Settings
-     *   + Coach Memory, User-Kontext, Intent-Profil
+     * Prompt-Reihenfolge:
+     *   1. Agent-Identität (Name + Persona)
+     *   2. Basis-Prompt (Admin oder Default)
+     *   3. ★ Custom Skills (Coaching-Leitplanken, nach Priorität)
+     *   4. ★ API-Integrationen (verfügbare Fähigkeiten)
+     *   5. Coach Memory
+     *   6. User-Kontext + Intent-Profil
+     *   7. Memory-Anweisung (nur Coach)
+     *   8. Verhaltensregeln
      */
     private function buildSystemPrompt(object $agent, object $user, object $webapp, ?object $adminSettings): string
     {
         $parts = [];
 
-        // 1. Agent-Identität (NEU: aus Admin-Settings)
+        // 1. Agent-Identität
         $agentName = ($adminSettings && !empty($adminSettings->agent_name))
-            ? $adminSettings->agent_name
-            : $agent->name;
-
+            ? $adminSettings->agent_name : $agent->name;
         $persona = ($adminSettings && !empty($adminSettings->agent_persona))
-            ? $adminSettings->agent_persona
-            : ($agent->persona ?? '');
+            ? $adminSettings->agent_persona : ($agent->persona ?? '');
 
         $parts[] = "Du bist {$agentName}. {$persona}";
 
-        // 2. Basis-Prompt: Admin-Settings haben Vorrang
+        // 2. Basis-Prompt
         if ($adminSettings && !empty($adminSettings->base_prompt)) {
             $parts[] = $adminSettings->base_prompt;
         } elseif (!empty($agent->system_prompt)) {
             $parts[] = $agent->system_prompt;
         }
 
-        // 3. Coach Memory (nur beim Coach-Agent)
+        // 3. ★ Custom Skills (NEU — Prio 5)
+        $skillsBlock = $this->getCustomSkillsBlock($webapp->id, $agent->agent_key);
+        if ($skillsBlock) {
+            $parts[] = $skillsBlock;
+        }
+
+        // 4. ★ API-Integrationen (NEU — Prio 5)
+        $apiBlock = $this->getApiIntegrationsBlock($webapp->id, $agent->agent_key);
+        if ($apiBlock) {
+            $parts[] = $apiBlock;
+        }
+
+        // 5. Coach Memory
         if ($agent->agent_key === 'coach') {
             $this->memory->importFromOnboarding($user->sub, $webapp->id);
-
             $memoryBlock = $this->memory->getMemoryPromptBlock($user->sub, $webapp->id);
             if ($memoryBlock) {
                 $parts[] = $memoryBlock;
             }
         }
 
-        // 4. User-Kontext
-        $userName = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$user->sub]);
+        // 6. User-Kontext
+        $userName    = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$user->sub]);
         $displayName = $userName->first_name ?: $userName->name ?: 'User';
-        $parts[] = "USER-INFO:\n- Name: {$displayName}\n- Sprich den User immer mit Namen an.\n- Benutze du/dein (nicht Sie).";
+        $parts[]     = "USER-INFO:\n- Name: {$displayName}\n- Sprich den User immer mit Namen an.\n- Benutze du/dein (nicht Sie).";
 
-        // 5. Intent-Profil (für alle Agents)
+        // Intent-Profil
         $intent = $this->db->queryOne(
             "SELECT intent, niche, experience_level, monthly_goal_eur
              FROM user_intent_profiles WHERE user_id = ?",
             [$user->sub]
         );
-
         if ($intent && $intent->niche) {
-            $parts[] = "USER-PROFIL:\n- Ziel/Nische: {$intent->niche}\n- Level: {$intent->experience_level}\n- Intention: {$intent->intent}";
+            $profileParts = ["USER-PROFIL:", "- Ziel/Nische: {$intent->niche}",
+                             "- Level: {$intent->experience_level}", "- Intention: {$intent->intent}"];
             if ($intent->monthly_goal_eur) {
-                $parts[] = "- Monatliches Ziel: {$intent->monthly_goal_eur}€";
+                $profileParts[] = "- Monatliches Ziel: {$intent->monthly_goal_eur}€";
+            }
+            $parts[] = implode("\n", $profileParts);
+        }
+
+        // 7. Memory-Anweisung (nur Coach)
+        if ($agent->agent_key === 'coach') {
+            $parts[] = $this->getMemoryInstructions();
+        }
+
+        // 8. Verhaltensregeln
+        $parts[] = $this->getBehaviorRules();
+
+        return implode("\n\n---\n\n", $parts);
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // ★ Custom Skills Block (NEU — Prio 5)
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * Lädt aktive Custom Skills für diese WebApp und diesen Agent-Typ.
+     * Sortiert nach Priorität (höchste zuerst).
+     * Respektiert Token-Budget (max ~4.000 Tokens ≈ 16.000 Zeichen).
+     *
+     * Kategorien:
+     *   boundaries (90)       → Grenzen & Werte
+     *   orientation (70)      → Orientierung & Kennenlernen
+     *   execution (60)        → Umsetzungsbegleitung
+     *   motivation (60)       → Motivation & Durchhalten
+     *   recommendation (40)   → Empfehlung & Weiterführung
+     *   knowledge_rules (50)  → Wissens-Regeln
+     */
+    private function getCustomSkillsBlock(int $webappId, string $agentKey): ?string
+    {
+        $agentJson = json_encode($agentKey);
+
+        $skills = $this->db->query(
+            "SELECT name, category, instruction, situation_hint, priority
+             FROM custom_skills
+             WHERE webapp_id = ? AND active = 1
+               AND JSON_CONTAINS(agent_types, ?)
+             ORDER BY priority DESC, id ASC",
+            [$webappId, $agentJson]
+        );
+
+        if (empty($skills)) {
+            return null;
+        }
+
+        $categoryLabels = [
+            'boundaries'      => '🚫 Grenzen & Werte',
+            'orientation'     => '🧭 Orientierung',
+            'execution'       => '⚡ Umsetzung',
+            'motivation'      => '💪 Motivation',
+            'recommendation'  => '💡 Empfehlung',
+            'knowledge_rules' => '📚 Wissens-Regeln',
+        ];
+
+        $lines      = ["COACHING-LEITPLANKEN (vom Coach definiert):"];
+        $charBudget = self::SKILL_TOKEN_BUDGET;
+
+        foreach ($skills as $skill) {
+            $entry = "\n[{$categoryLabels[$skill->category] ?? $skill->category}] {$skill->name}";
+
+            if (!empty($skill->situation_hint)) {
+                $entry .= "\nSituation: {$skill->situation_hint}";
+            }
+
+            $entry .= "\nAnweisung: {$skill->instruction}";
+
+            // Token-Budget prüfen
+            $entryLen = mb_strlen($entry);
+            if ($charBudget - $entryLen < 0) {
+                $lines[] = "\n(Weitere Skills aus Budget-Gründen ausgeblendet.)";
+                break;
+            }
+
+            $charBudget -= $entryLen;
+            $lines[] = $entry;
+        }
+
+        $lines[] = "\nWende diese Leitplanken situativ an — nicht mechanisch auflisten.";
+        $lines[] = "Kombiniere passende Skills intelligent miteinander.";
+
+        return implode("\n", $lines);
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // ★ API-Integrationen Block (NEU — Prio 5)
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * Lädt aktive API-Integrationen für diese WebApp.
+     * Filtert per provider_agent_mapping auf den aktuellen Agent-Typ.
+     * Zeigt dem Agent welche externen Fähigkeiten er hat.
+     */
+    private function getApiIntegrationsBlock(int $webappId, string $agentKey): ?string
+    {
+        // Agent-Typ auf die erlaubten Mapping-Werte normalisieren
+        $mappedType = $this->mapAgentKeyToMappingType($agentKey);
+
+        $integrations = $this->db->query(
+            "SELECT DISTINCT
+                ap.name       AS provider_name,
+                ap.category   AS provider_category,
+                apf.name      AS function_name,
+                apf.description AS function_desc,
+                apf.function_key,
+                apf.credits_suggested
+             FROM webapp_api_integrations wai
+             JOIN api_providers ap ON ap.id = wai.provider_id
+             JOIN api_provider_functions apf ON apf.provider_id = ap.id AND apf.active = 1
+             JOIN provider_agent_mapping pam ON pam.provider_id = ap.id AND pam.agent_type = ?
+             WHERE wai.webapp_id = ? AND wai.active = 1
+             ORDER BY ap.category, ap.name, apf.credits_suggested ASC",
+            [$mappedType, $webappId]
+        );
+
+        if (empty($integrations)) {
+            return null;
+        }
+
+        $lines    = ["VERFÜGBARE FÄHIGKEITEN (aktive API-Integrationen):"];
+        $catIcons = [
+            'text' => '💬', 'image' => '🎨', 'video' => '🎬',
+            'voice' => '🎙️', 'audio' => '🎵', 'other' => '🔧',
+        ];
+
+        $grouped = [];
+        foreach ($integrations as $row) {
+            $grouped[$row->provider_name][] = $row;
+        }
+
+        foreach ($grouped as $providerName => $functions) {
+            $cat  = $functions[0]->provider_category;
+            $icon = $catIcons[$cat] ?? '🔧';
+
+            $lines[] = "\n{$icon} {$providerName}:";
+
+            foreach ($functions as $fn) {
+                $creditInfo = $fn->credits_suggested ? " ({$fn->credits_suggested} Credits)" : '';
+                $lines[] = "  - {$fn->function_name}{$creditInfo}";
+
+                if (!empty($fn->function_desc)) {
+                    $desc = mb_substr($fn->function_desc, 0, 120);
+                    $lines[] = "    {$desc}";
+                }
             }
         }
 
-        // 6. Memory-Anweisung (nur Coach)
-        if ($agent->agent_key === 'coach') {
-            $parts[] = <<<'MEMORY_INSTRUCTIONS'
+        $lines[] = "\nWenn der User eine Aufgabe beschreibt die zu diesen Fähigkeiten passt:";
+        $lines[] = "1. Erkenne den Bedarf und biete die Funktion proaktiv an.";
+        $lines[] = "2. Nenne die Credit-Kosten bevor du startest.";
+        $lines[] = "3. Warte auf Bestätigung des Users.";
+        $lines[] = "4. Führe dann die Aktion aus.";
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Mappt den internen agent_key auf den ENUM-Wert in provider_agent_mapping.
+     */
+    private function mapAgentKeyToMappingType(string $agentKey): string
+    {
+        $map = [
+            'coach'   => 'coach',
+            'support' => 'support',
+            'sales'   => 'sales',
+            'content' => 'content',
+        ];
+        return $map[$agentKey] ?? 'coach';
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // Prompt-Bausteine (ausgelagert für Übersichtlichkeit)
+    // ═══════════════════════════════════════════════════════════
+
+    private function getMemoryInstructions(): string
+    {
+        return <<<'MEM'
 GEDÄCHTNIS-SYSTEM:
-Wenn du im Gespräch wichtige neue Fakten über den User lernst (z.B. Nische geändert, neues Ziel, Blocker, Erfolg, Budget, Tools die er nutzt), markiere sie so:
+Wenn du im Gespräch wichtige neue Fakten über den User lernst (z.B. Nische geändert, neues Ziel, Blocker, Erfolg, Budget, Tools), markiere sie so:
 [MEMORY:Schlüssel:Wert]
 
 Beispiele:
@@ -473,11 +602,12 @@ Regeln:
 - Nur echte neue Fakten, keine Vermutungen.
 - Der User sieht die [MEMORY:...] Tags nicht.
 - Im Zweifel: Nicht taggen.
-MEMORY_INSTRUCTIONS;
-        }
+MEM;
+    }
 
-        // 7. Allgemeine Verhaltensregeln
-        $parts[] = <<<'RULES'
+    private function getBehaviorRules(): string
+    {
+        return <<<'RULES'
 VERHALTEN:
 - Antworte immer auf Deutsch.
 - Sei konkret und liefere umsetzbare Tipps.
@@ -485,8 +615,6 @@ VERHALTEN:
 - Halte deine Antworten fokussiert (max 300-400 Wörter, außer der User fragt explizit nach mehr).
 - Nutze Markdown für Übersichtlichkeit wenn sinnvoll.
 RULES;
-
-        return implode("\n\n---\n\n", $parts);
     }
 
     // ═══════════════════════════════════════════════════════════
