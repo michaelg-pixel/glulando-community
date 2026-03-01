@@ -1,12 +1,12 @@
 /**
  * glulando SPA — Admin Extended Pages v2.2
  * UPDATE 01.03.2026 #9:
- * - FIX: PageAdminSettings → korrekte API-Endpoints (/admin/settings/ai, /admin/settings/api-keys, /admin/settings/general)
- * - FIX: Feld-Mapping: persona→agent_persona, provider→provider_coaching, model→model_coaching, context→base_prompt
- * - FIX: API-Keys Stripe-Feld: stripe_api_key→stripe_secret_key
- * - FIX: Branding community_name→name
- * - PageAdminBooking: Smart Booking Verwaltung
+ * - FIX: Settings verwendet korrekte API-Endpoints (/admin/settings/ai, /admin/settings/api-keys)
+ * - FIX: KI-Settings Feldnamen matchen webapp_ai_settings Tabelle
+ * - FIX: API-Keys Feldnamen matchen webapp_api_configs Tabelle
+ * - NEU: Branding + General Settings nutzen /admin/settings/general
  * 
+ * UPDATE 01.03.2026 #8: PageAdminSettings + PageAdminBooking
  * UPDATE 28.02.2026 #4: Courses, Webinars, VSLs, Analytics, Support, Domains, Legal
  */
 
@@ -262,30 +262,26 @@ async function PageAdminLegal(_, el) {
     renderTab('pages');
 }
 
-// ═══════════════════════════════════════════════════════════════
-// ★ ADMIN: EINSTELLUNGEN — KI-Agent, API-Keys, Branding
-// FIX 01.03.2026: Korrekte API-Endpoints + Feld-Mapping
-//
-// Backend-Endpoints:
-//   GET/PATCH /admin/settings/ai       → webapp_ai_settings
+// ═══════════════════════════════════════════════════
+// ★ ADMIN: EINSTELLUNGEN v2 — Korrekte Endpoints
+// Endpoints:
+//   GET/PATCH /admin/settings/ai      → webapp_ai_settings
 //   GET/PATCH /admin/settings/api-keys → webapp_api_configs
 //   GET/PATCH /admin/settings/general  → tenants + webapps
-// ═══════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════
 async function PageAdminSettings(_, el) {
     Layout.setTitle('Einstellungen');
     el.innerHTML = '<h1 class="page-title">⚙️ Einstellungen</h1><div id="admin-settings"><div class="skeleton" style="height:500px"></div></div>';
 
-    // ─── KORRIGIERTE API-ENDPOINTS ───────────────────────
-    const [settingsData, aiData, keysData] = await Promise.all([
-        API.get('/admin/settings/general'),       // FIX: war /admin/settings
-        API.get('/admin/settings/ai'),             // FIX: war /admin/ai-config
-        API.get('/admin/settings/api-keys'),       // FIX: war /admin/api-keys
+    // Alle drei Endpoints parallel laden
+    const [generalData, aiData, keysData] = await Promise.all([
+        API.get('/admin/settings/general'),
+        API.get('/admin/settings/ai'),
+        API.get('/admin/settings/api-keys'),
     ]);
 
     const area = document.getElementById('admin-settings');
-
-    // ─── KORRIGIERTE RESPONSE-FELDER ─────────────────────
-    const s = settingsData?.general || settingsData?.settings || settingsData || {};
+    const gen = generalData?.general || generalData?.settings || generalData || {};
     const ai = aiData?.ai_settings || aiData?.config || aiData || {};
     const keys = keysData?.api_keys || keysData?.keys || keysData || {};
 
@@ -301,40 +297,39 @@ async function PageAdminSettings(_, el) {
     </div>
     <div id="settings-content"></div>`;
 
+    // Provider → Modell-Mapping fuer automatische Auswahl
+    const providerModels = {
+        gemini:  ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-pro'],
+        claude:  ['claude-sonnet-4', 'claude-haiku'],
+        openai:  ['gpt-4o', 'gpt-4o-mini'],
+    };
+    const modelLabels = {
+        'gemini-2.0-flash': 'Gemini 2.0 Flash (schnell & guenstig)',
+        'gemini-1.5-flash': 'Gemini 1.5 Flash',
+        'gemini-1.5-pro':   'Gemini 1.5 Pro (beste Qualitaet)',
+        'claude-sonnet-4':  'Claude Sonnet 4 (Premium)',
+        'claude-haiku':     'Claude Haiku (schnell)',
+        'gpt-4o':           'GPT-4o (Premium)',
+        'gpt-4o-mini':      'GPT-4o Mini (guenstig)',
+    };
+
     function renderSettingsTab(tab) {
         const tc = document.getElementById('settings-content');
 
         switch(tab) {
             // ─────────────────────────────────────
             // TAB: KI-AGENT KONFIGURATION
-            // DB: webapp_ai_settings
+            // Felder: webapp_ai_settings Tabelle
             // ─────────────────────────────────────
             case 'ai':
-                // FIX: Korrekte Feld-Zuordnung aus webapp_ai_settings
-                const aiName = ai.agent_name || 'KI-Coach';
-                const aiPersona = ai.agent_persona || '';
-                const aiBasePrompt = ai.base_prompt || '';
-                const aiProvider = ai.provider_coaching || 'gemini';
-                const aiModel = ai.model_coaching || 'gemini-2.0-flash';
-                const aiLimit = ai.daily_message_limit || 20;
-                const aiEnabled = ai.agent_enabled !== 0 && ai.agent_enabled !== false;
+                // Aktuellen Provider aus model_coaching ableiten
+                let currentProvider = ai.provider_coaching || 'gemini';
+                const currentModel = ai.model_coaching || 'gemini-2.0-flash';
 
                 tc.innerHTML = `
                 <div class="card mb-4" style="border-left:4px solid #8B5CF6;">
                     <div class="card-body">
-                        <div class="text-sm" style="color:#7C3AED;"><strong>🤖 Dein KI-Agent</strong> — Hier konfigurierst du, wie sich die KI in deiner Community verhaelt. Alles was du hier aenderst, wirkt sich direkt auf den Chat deiner Members aus.</div>
-                    </div>
-                </div>
-
-                <div class="card mb-4">
-                    <div class="card-body">
-                        <label style="display:flex;align-items:center;gap:12px;cursor:pointer;">
-                            <input type="checkbox" id="ai-enabled" ${aiEnabled ? 'checked' : ''} style="width:20px;height:20px;">
-                            <div>
-                                <div class="font-semibold">KI-Agent aktiviert</div>
-                                <div class="text-sm text-muted">Wenn deaktiviert, koennen Members nicht chatten</div>
-                            </div>
-                        </label>
+                        <div class="text-sm" style="color:#7C3AED;"><strong>🤖 Dein KI-Agent</strong> — So verhaelt sich die KI in deiner Community gegenueber deinen Members. Name, Persoenlichkeit, Wissen und Provider.</div>
                     </div>
                 </div>
 
@@ -344,23 +339,23 @@ async function PageAdminSettings(_, el) {
                         <div class="card-body">
                             <div class="form-group">
                                 <label class="form-label">Agent-Name</label>
-                                <input class="form-input" id="ai-name" value="${H.esc(aiName)}" placeholder="z.B. Coach Max, Business-Buddy">
+                                <input class="form-input" id="ai-name" value="${H.esc(ai.agent_name || 'KI-Coach')}" placeholder="z.B. Coach Max, Business-Buddy">
                                 <div class="form-hint">Der Name, mit dem sich die KI vorstellt</div>
                             </div>
                             <div class="form-group">
-                                <label class="form-label">Persona (Kurzbeschreibung)</label>
-                                <textarea class="form-textarea" id="ai-persona" rows="3" placeholder="Erfahrener Business-Coach, motivierend, konkret...">${H.esc(aiPersona)}</textarea>
+                                <label class="form-label">Persona</label>
+                                <textarea class="form-textarea" id="ai-persona" rows="4" placeholder="Erfahrener Business-Coach, motivierend, konkret...">${H.esc(ai.agent_persona || '')}</textarea>
                                 <div class="form-hint">Kurze Beschreibung der Persoenlichkeit (1-2 Saetze)</div>
                             </div>
                             <div class="form-group">
-                                <label class="form-label">System-Prompt / Anweisungen</label>
-                                <textarea class="form-textarea" id="ai-base-prompt" rows="8" placeholder="Du bist ein erfahrener Business-Coach auf meiner Plattform. Du hilfst meinen Kunden beim Aufbau ihres Online-Business...">${H.esc(aiBasePrompt)}</textarea>
-                                <div class="form-hint">Die vollstaendigen Anweisungen fuer die KI. Hier kannst du Verhalten, Wissen, Grenzen und Begruessung definieren. Je detaillierter, desto besser.</div>
+                                <label class="form-label">System-Prompt / Basis-Anweisung</label>
+                                <textarea class="form-textarea" id="ai-base-prompt" rows="8" placeholder="Du bist ein erfahrener Business-Coach...">${H.esc(ai.base_prompt || '')}</textarea>
+                                <div class="form-hint">Detaillierte Anweisung fuer die KI. Je genauer, desto besser reagiert sie auf deine Members.</div>
                             </div>
                             <div class="form-group">
-                                <label class="form-label">Nachrichten-Limit pro Tag</label>
-                                <input class="form-input" id="ai-limit" type="number" value="${aiLimit}" min="1" max="200" style="max-width:120px;">
-                                <div class="form-hint">Maximal-Nachrichten pro User pro Tag</div>
+                                <label class="form-label">Tageslimit (Nachrichten pro User)</label>
+                                <input class="form-input" id="ai-daily-limit" type="number" value="${ai.daily_message_limit || 20}" min="5" max="200">
+                                <div class="form-hint">Max. Nachrichten pro Member pro Tag</div>
                             </div>
                         </div>
                     </div>
@@ -369,49 +364,48 @@ async function PageAdminSettings(_, el) {
                         <div class="card-header"><h3>KI-Provider & Modell</h3></div>
                         <div class="card-body">
                             <div class="form-group">
-                                <label class="form-label">Standard-Provider (Coaching)</label>
+                                <label class="form-label">Coaching-Provider</label>
                                 <select class="form-select" id="ai-provider">
-                                    <option value="gemini" ${aiProvider === 'gemini' ? 'selected' : ''}>Google Gemini (kostenguenstig, ~0.5 Credits)</option>
-                                    <option value="claude" ${aiProvider === 'claude' || aiProvider === 'anthropic' ? 'selected' : ''}>Anthropic Claude (premium, ~2 Credits)</option>
-                                    <option value="openai" ${aiProvider === 'openai' || aiProvider === 'gpt' ? 'selected' : ''}>OpenAI GPT (alternativ, ~1.5 Credits)</option>
+                                    <option value="gemini" ${currentProvider === 'gemini' ? 'selected' : ''}>Google Gemini (kostenguenstig, ~0.5 Credits)</option>
+                                    <option value="claude" ${currentProvider === 'claude' || currentProvider === 'anthropic' ? 'selected' : ''}>Anthropic Claude (premium, ~2 Credits)</option>
+                                    <option value="openai" ${currentProvider === 'openai' ? 'selected' : ''}>OpenAI GPT (alternativ, ~1.5 Credits)</option>
                                 </select>
-                                <div class="form-hint">Der Provider den deine Members standardmaessig nutzen. Eigener API-Key erforderlich (siehe API-Keys Tab).</div>
+                                <div class="form-hint">Deine Members nutzen diesen Provider im KI-Chat</div>
                             </div>
                             <div class="form-group">
                                 <label class="form-label">Modell</label>
                                 <select class="form-select" id="ai-model">
-                                    <optgroup label="Google Gemini">
-                                        <option value="gemini-2.0-flash" ${aiModel === 'gemini-2.0-flash' ? 'selected' : ''}>Gemini 2.0 Flash (schnell & guenstig)</option>
-                                        <option value="gemini-1.5-flash" ${aiModel === 'gemini-1.5-flash' ? 'selected' : ''}>Gemini 1.5 Flash</option>
-                                        <option value="gemini-1.5-pro" ${aiModel === 'gemini-1.5-pro' ? 'selected' : ''}>Gemini 1.5 Pro (beste Qualitaet)</option>
-                                    </optgroup>
-                                    <optgroup label="Anthropic Claude">
-                                        <option value="claude-sonnet-4" ${aiModel === 'claude-sonnet-4' ? 'selected' : ''}>Claude Sonnet 4 (Premium)</option>
-                                        <option value="claude-haiku" ${aiModel === 'claude-haiku' ? 'selected' : ''}>Claude Haiku (schnell)</option>
-                                    </optgroup>
-                                    <optgroup label="OpenAI">
-                                        <option value="gpt-4o" ${aiModel === 'gpt-4o' ? 'selected' : ''}>GPT-4o (Premium)</option>
-                                        <option value="gpt-4o-mini" ${aiModel === 'gpt-4o-mini' ? 'selected' : ''}>GPT-4o Mini (guenstig)</option>
-                                    </optgroup>
+                                    ${(providerModels[currentProvider] || providerModels.gemini).map(m =>
+                                        `<option value="${m}" ${m === currentModel ? 'selected' : ''}>${modelLabels[m] || m}</option>`
+                                    ).join('')}
                                 </select>
                             </div>
+
+                            <hr style="margin:16px 0;border-color:var(--border);">
+
                             <div class="form-group">
                                 <label class="form-label">Support-Provider</label>
                                 <select class="form-select" id="ai-provider-support">
-                                    <option value="gemini" ${(ai.provider_support || 'gemini') === 'gemini' ? 'selected' : ''}>Gemini (gleich wie Coaching)</option>
+                                    <option value="gemini" ${(ai.provider_support || 'gemini') === 'gemini' ? 'selected' : ''}>Gemini (guenstig)</option>
                                     <option value="claude" ${ai.provider_support === 'claude' ? 'selected' : ''}>Claude</option>
                                     <option value="openai" ${ai.provider_support === 'openai' ? 'selected' : ''}>OpenAI</option>
                                 </select>
-                                <div class="form-hint">Separater Provider fuer den Support-Agent</div>
+                                <div class="form-hint">Fuer den Support-Agent (kann anders sein als Coaching)</div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Content-Provider</label>
+                                <select class="form-select" id="ai-provider-content">
+                                    <option value="gemini" ${(ai.provider_content || 'gemini') === 'gemini' ? 'selected' : ''}>Gemini</option>
+                                    <option value="claude" ${ai.provider_content === 'claude' ? 'selected' : ''}>Claude</option>
+                                    <option value="openai" ${ai.provider_content === 'openai' ? 'selected' : ''}>OpenAI</option>
+                                </select>
+                                <div class="form-hint">Fuer Content-Generierung (Social Media, Texte)</div>
                             </div>
 
                             <div class="card mt-4" style="background:var(--bg-secondary);">
                                 <div class="card-body">
-                                    <div class="text-sm font-semibold mb-2">📊 Kosten-Schaetzung</div>
-                                    <div class="text-sm text-muted">Bei 100 Nachrichten/Tag:</div>
-                                    <div class="flex justify-between mt-2"><span class="text-sm">Gemini 2.0 Flash</span><span class="text-sm font-semibold">~50 Credits (~4.50€)</span></div>
-                                    <div class="flex justify-between"><span class="text-sm">Claude Sonnet 4</span><span class="text-sm font-semibold">~200 Credits (~18€)</span></div>
-                                    <div class="flex justify-between"><span class="text-sm">GPT-4o</span><span class="text-sm font-semibold">~150 Credits (~13.50€)</span></div>
+                                    <div class="text-sm font-semibold mb-2">💡 API-Key erforderlich</div>
+                                    <div class="text-sm text-muted">Damit dein gewaehlter Provider funktioniert, muss der passende API-Key unter <a href="#" onclick="event.preventDefault();document.querySelector('[data-tab=keys]').click();" style="color:var(--primary);">🔑 API-Keys</a> eingetragen sein.</div>
                                 </div>
                             </div>
                         </div>
@@ -422,57 +416,61 @@ async function PageAdminSettings(_, el) {
                     <button class="btn btn-primary btn-lg" id="save-ai-config">🤖 KI-Konfiguration speichern</button>
                 </div>`;
 
-                // Auto-switch model when provider changes
+                // Provider-Wechsel → Modell-Dropdown aktualisieren
                 document.getElementById('ai-provider')?.addEventListener('change', (e) => {
+                    const prov = e.target.value;
                     const modelSelect = document.getElementById('ai-model');
-                    const defaults = { gemini: 'gemini-2.0-flash', claude: 'claude-sonnet-4', openai: 'gpt-4o' };
-                    modelSelect.value = defaults[e.target.value] || 'gemini-2.0-flash';
+                    const models = providerModels[prov] || providerModels.gemini;
+                    modelSelect.innerHTML = models.map(m =>
+                        `<option value="${m}">${modelLabels[m] || m}</option>`
+                    ).join('');
                 });
 
-                // Save AI Config → PATCH /admin/settings/ai
+                // Save → PATCH /admin/settings/ai
                 document.getElementById('save-ai-config')?.addEventListener('click', async () => {
-                    // FIX: Korrekte Feld-Namen fuer webapp_ai_settings
+                    const provider = document.getElementById('ai-provider').value;
                     const payload = {
-                        agent_enabled: document.getElementById('ai-enabled').checked ? 1 : 0,
-                        agent_name: document.getElementById('ai-name').value,
-                        agent_persona: document.getElementById('ai-persona').value,           // FIX: war 'persona'
-                        base_prompt: document.getElementById('ai-base-prompt').value,          // FIX: war 'context'
-                        daily_message_limit: parseInt(document.getElementById('ai-limit').value) || 20,
-                        provider_coaching: document.getElementById('ai-provider').value,       // FIX: war 'provider'
-                        model_coaching: document.getElementById('ai-model').value,             // FIX: war 'model'
-                        provider_support: document.getElementById('ai-provider-support').value,
+                        agent_name:          document.getElementById('ai-name').value,
+                        agent_persona:       document.getElementById('ai-persona').value,
+                        base_prompt:         document.getElementById('ai-base-prompt').value,
+                        daily_message_limit: parseInt(document.getElementById('ai-daily-limit').value) || 20,
+                        provider_coaching:   provider,
+                        model_coaching:      document.getElementById('ai-model').value,
+                        provider_support:    document.getElementById('ai-provider-support').value,
+                        provider_content:    document.getElementById('ai-provider-content').value,
+                        agent_enabled:       true,
                     };
                     const btn = document.getElementById('save-ai-config');
                     btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Speichern...';
-                    const res = await API.patch('/admin/settings/ai', payload);  // FIX: war /admin/ai-config
+                    const res = await API.patch('/admin/settings/ai', payload);
                     btn.disabled = false; btn.innerHTML = '🤖 KI-Konfiguration speichern';
-                    if (res) Toast.success('KI-Agent konfiguriert! Aenderungen wirken sofort.');
+                    if (res) Toast.success('KI-Agent konfiguriert! Aenderungen sind sofort aktiv.');
                 });
                 break;
 
             // ─────────────────────────────────────
             // TAB: API-KEYS
-            // DB: webapp_api_configs
+            // Felder: webapp_api_configs Tabelle
             // ─────────────────────────────────────
             case 'keys':
                 const keyFields = [
-                    { key: 'gemini_api_key', label: 'Google Gemini API Key', hint: 'Fuer KI-Coach (Standard). Kostenlos auf aistudio.google.com' },
-                    { key: 'claude_api_key', label: 'Anthropic Claude API Key', hint: 'Premium KI-Coach. console.anthropic.com' },
-                    { key: 'openai_api_key', label: 'OpenAI API Key', hint: 'GPT-Modelle. platform.openai.com' },
-                    { key: 'elevenlabs_api_key', label: 'ElevenLabs API Key', hint: 'Voice-Clone & Text-to-Speech' },
-                    { key: 'bunny_api_key', label: 'Bunny.net API Key', hint: 'Video-Hosting fuer Kurse & Webinare' },
-                    { key: 'stripe_secret_key', label: 'Stripe Secret Key', hint: 'Fuer Credit-Verkauf an deine Members' },  // FIX: war stripe_api_key
+                    { key: 'gemini_api_key', label: 'Google Gemini API Key', hint: 'Fuer KI-Coach (Standard). Kostenlos auf aistudio.google.com', provider: 'gemini' },
+                    { key: 'claude_api_key', label: 'Anthropic Claude API Key', hint: 'Premium KI-Coach. console.anthropic.com', provider: 'claude' },
+                    { key: 'openai_api_key', label: 'OpenAI API Key', hint: 'GPT-Modelle. platform.openai.com', provider: 'openai' },
+                    { key: 'elevenlabs_api_key', label: 'ElevenLabs API Key', hint: 'Voice-Clone & Text-to-Speech', provider: 'elevenlabs' },
+                    { key: 'bunny_api_key', label: 'Bunny.net API Key', hint: 'Video-Hosting fuer Kurse & Webinare', provider: 'bunny' },
+                    { key: 'stripe_secret_key', label: 'Stripe Secret Key', hint: 'Fuer Credit-Verkauf an deine Members', provider: 'stripe' },
                 ];
                 tc.innerHTML = `
                 <div class="card mb-4" style="border-left:4px solid #F59E0B;">
                     <div class="card-body">
-                        <div class="text-sm" style="color:#D97706;"><strong>🔑 Eigene API-Keys</strong> — Du traegst deine eigenen API-Keys ein. Deine Kosten, deine Kontrolle. Wenn du keinen eigenen Key eintraegst, wird (falls vorhanden) der Plattform-Key verwendet.</div>
+                        <div class="text-sm" style="color:#D97706;"><strong>🔑 Eigene API-Keys</strong> — Du traegst deine eigenen API-Keys ein. Deine Kosten, deine Kontrolle. Ohne Key fuer einen Provider faellt der Chat auf den Plattform-Key zurueck (falls vorhanden).</div>
                     </div>
                 </div>
                 <div class="card">
                     <div class="card-body">
                         ${keyFields.map(f => {
-                            const isConfigured = keys[f.key + '_configured'];
+                            const configured = keys[f.key + '_configured'];
                             const maskedVal = keys[f.key] || '';
                             return `
                             <div class="form-group">
@@ -480,9 +478,10 @@ async function PageAdminSettings(_, el) {
                                 <div class="flex gap-2">
                                     <input class="form-input" id="key-${f.key}" type="password" value="" placeholder="${maskedVal || 'Noch nicht konfiguriert'}">
                                     <button class="btn btn-ghost btn-sm toggle-key" data-input="key-${f.key}" title="Anzeigen">${icon('eye')}</button>
+                                    <button class="btn btn-secondary btn-sm test-key" data-provider="${f.provider}" title="Testen">🧪</button>
                                 </div>
                                 <div class="form-hint">${f.hint}</div>
-                                ${isConfigured ? '<span class="badge badge-success" style="margin-top:4px;">✓ Konfiguriert</span>' : '<span class="badge badge-neutral" style="margin-top:4px;">Nicht gesetzt</span>'}
+                                ${configured ? '<span class="badge badge-success" style="margin-top:4px;">✓ Konfiguriert</span>' : '<span class="badge badge-neutral" style="margin-top:4px;">Nicht gesetzt</span>'}
                             </div>`;
                         }).join('')}
                         <div class="flex justify-end mt-4">
@@ -491,6 +490,7 @@ async function PageAdminSettings(_, el) {
                     </div>
                 </div>`;
 
+                // Toggle visibility
                 tc.querySelectorAll('.toggle-key').forEach(b => {
                     b.addEventListener('click', () => {
                         const input = document.getElementById(b.dataset.input);
@@ -498,28 +498,39 @@ async function PageAdminSettings(_, el) {
                     });
                 });
 
-                // Save keys → PATCH /admin/settings/api-keys
+                // Test key
+                tc.querySelectorAll('.test-key').forEach(b => {
+                    b.addEventListener('click', async () => {
+                        b.disabled = true; b.textContent = '...';
+                        const res = await API.post('/admin/settings/api-keys/test', { provider: b.dataset.provider });
+                        b.disabled = false; b.textContent = '🧪';
+                        if (res?.success) Toast.success(`${b.dataset.provider}: Verbindung OK!`);
+                        else Toast.error(`${b.dataset.provider}: ${res?.message || 'Fehler'}`);
+                    });
+                });
+
+                // Save → PATCH /admin/settings/api-keys
                 document.getElementById('save-api-keys')?.addEventListener('click', async () => {
                     const payload = {};
                     keyFields.forEach(f => {
                         const val = document.getElementById('key-' + f.key)?.value?.trim();
-                        if (val) payload[f.key] = val;  // Nur nicht-leere Keys senden
+                        if (val) payload[f.key] = val;
                     });
                     if (Object.keys(payload).length === 0) {
-                        Toast.info('Keine Keys eingegeben.');
+                        Toast.info('Keine neuen Keys eingegeben.');
                         return;
                     }
                     const btn = document.getElementById('save-api-keys');
                     btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Speichern...';
-                    const res = await API.patch('/admin/settings/api-keys', payload);  // FIX: war /admin/api-keys
+                    const res = await API.patch('/admin/settings/api-keys', payload);
                     btn.disabled = false; btn.textContent = '🔑 API-Keys speichern';
-                    if (res) Toast.success(Object.keys(payload).length + ' API-Key(s) gespeichert!');
+                    if (res) Toast.success('API-Keys gespeichert!');
                 });
                 break;
 
             // ─────────────────────────────────────
             // TAB: BRANDING
-            // DB: tenants + webapps
+            // Endpoint: /admin/settings/general
             // ─────────────────────────────────────
             case 'branding':
                 tc.innerHTML = `
@@ -529,18 +540,18 @@ async function PageAdminSettings(_, el) {
                         <div class="card-body">
                             <div class="form-group">
                                 <label class="form-label">Community-Name</label>
-                                <input class="form-input" id="brand-name" value="${H.esc(s.name || '')}" placeholder="Deine Community">
+                                <input class="form-input" id="brand-name" value="${H.esc(gen.name || '')}" placeholder="Deine Community">
                             </div>
                             <div class="form-group">
                                 <label class="form-label">Primaerfarbe</label>
                                 <div class="flex items-center gap-3">
-                                    <input type="color" id="brand-color" value="${s.primary_color || '#1E40AF'}" style="width:48px;height:36px;border:none;cursor:pointer;">
-                                    <input class="form-input" id="brand-color-hex" value="${s.primary_color || '#1E40AF'}" style="max-width:120px;">
+                                    <input type="color" id="brand-color" value="${gen.primary_color || '#1E40AF'}" style="width:48px;height:36px;border:none;cursor:pointer;">
+                                    <input class="form-input" id="brand-color-hex" value="${gen.primary_color || '#1E40AF'}" style="max-width:120px;">
                                 </div>
                             </div>
                             <div class="form-group">
                                 <label class="form-label">Logo-URL</label>
-                                <input class="form-input" id="brand-logo" value="${H.esc(s.logo_url || '')}" placeholder="https://...">
+                                <input class="form-input" id="brand-logo" value="${H.esc(gen.logo_url || '')}" placeholder="https://...">
                             </div>
                         </div>
                     </div>
@@ -548,9 +559,9 @@ async function PageAdminSettings(_, el) {
                         <div class="card-header"><h3>📱 Vorschau</h3></div>
                         <div class="card-body" style="text-align:center;">
                             <div style="background:var(--bg-secondary);border-radius:12px;padding:24px;margin-bottom:16px;">
-                                ${s.logo_url ? `<img src="${H.esc(s.logo_url)}" style="max-height:60px;margin-bottom:12px;" alt="Logo">` : '<div style="font-size:32px;font-weight:800;margin-bottom:8px;">🚀</div>'}
-                                <div class="font-semibold" style="font-size:18px;" id="preview-name">${H.esc(s.name || 'Deine Community')}</div>
-                                <div class="text-sm text-muted">Plan: ${H.esc(s.plan || 'starter')} | Status: ${H.esc(s.status || 'active')}</div>
+                                ${gen.logo_url ? `<img src="${H.esc(gen.logo_url)}" style="max-height:60px;margin-bottom:12px;" alt="Logo">` : '<div style="font-size:32px;font-weight:800;margin-bottom:8px;">🚀</div>'}
+                                <div class="font-semibold" style="font-size:18px;" id="preview-name">${H.esc(gen.name || 'Deine Community')}</div>
+                                <div class="text-sm text-muted mt-2">Plan: <span class="badge badge-info">${gen.plan || 'starter'}</span></div>
                             </div>
                             <p class="text-sm text-muted">So sehen deine Members die Community</p>
                         </div>
@@ -571,12 +582,12 @@ async function PageAdminSettings(_, el) {
                     document.getElementById('brand-color').value = e.target.value;
                 });
 
-                // Save Branding → PATCH /admin/settings/general
+                // Save → PATCH /admin/settings/general
                 document.getElementById('save-branding')?.addEventListener('click', async () => {
-                    const res = await API.patch('/admin/settings/general', {   // FIX: war /admin/settings
-                        name: document.getElementById('brand-name').value,     // FIX: war community_name
+                    const res = await API.patch('/admin/settings/general', {
+                        name:          document.getElementById('brand-name').value,
                         primary_color: document.getElementById('brand-color-hex').value,
-                        logo_url: document.getElementById('brand-logo').value,
+                        logo_url:      document.getElementById('brand-logo').value,
                     });
                     if (res) Toast.success('Branding gespeichert!');
                 });
@@ -592,25 +603,25 @@ async function PageAdminSettings(_, el) {
                     <div class="card-body">
                         <div class="form-group">
                             <label style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);cursor:pointer;">
-                                <input type="checkbox" id="notif-new-member" checked style="width:18px;height:18px;">
+                                <input type="checkbox" id="notif-new-member" ${gen.notify_new_member !== 'false' && gen.notify_new_member !== false ? 'checked' : ''} style="width:18px;height:18px;">
                                 <div><div class="font-semibold text-sm">Neues Mitglied</div><div class="text-sm text-muted">E-Mail wenn sich jemand registriert</div></div>
                             </label>
                         </div>
                         <div class="form-group">
                             <label style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);cursor:pointer;">
-                                <input type="checkbox" id="notif-new-ticket" checked style="width:18px;height:18px;">
+                                <input type="checkbox" id="notif-new-ticket" ${gen.notify_new_ticket !== 'false' && gen.notify_new_ticket !== false ? 'checked' : ''} style="width:18px;height:18px;">
                                 <div><div class="font-semibold text-sm">Neues Support-Ticket</div><div class="text-sm text-muted">Sofort informiert ueber Kundenanfragen</div></div>
                             </label>
                         </div>
                         <div class="form-group">
                             <label style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);cursor:pointer;">
-                                <input type="checkbox" id="notif-low-credits" checked style="width:18px;height:18px;">
+                                <input type="checkbox" id="notif-low-credits" ${gen.notify_low_credits !== 'false' && gen.notify_low_credits !== false ? 'checked' : ''} style="width:18px;height:18px;">
                                 <div><div class="font-semibold text-sm">Credits niedrig</div><div class="text-sm text-muted">Warnung wenn weniger als 50 Credits</div></div>
                             </label>
                         </div>
                         <div class="form-group">
                             <label style="display:flex;align-items:center;gap:12px;padding:12px 0;cursor:pointer;">
-                                <input type="checkbox" id="notif-weekly" style="width:18px;height:18px;">
+                                <input type="checkbox" id="notif-weekly" ${gen.notify_weekly_report === 'true' || gen.notify_weekly_report === true ? 'checked' : ''} style="width:18px;height:18px;">
                                 <div><div class="font-semibold text-sm">Woechentlicher Report</div><div class="text-sm text-muted">Zusammenfassung per E-Mail jeden Montag</div></div>
                             </label>
                         </div>
@@ -618,10 +629,12 @@ async function PageAdminSettings(_, el) {
                             <button class="btn btn-primary" id="save-notif">🔔 Benachrichtigungen speichern</button>
                         </div>
                     </div>
-                </div>
-                <div class="card mt-4" style="border-left:4px solid var(--border);">
-                    <div class="card-body"><div class="text-sm text-muted">Benachrichtigungs-Einstellungen werden in einer zukuenftigen Version voll angebunden. Die Checkboxen sind aktuell UI-Vorschau.</div></div>
                 </div>`;
+
+                document.getElementById('save-notif')?.addEventListener('click', async () => {
+                    // TODO: Eigener Notifications-Endpoint oder in general settings
+                    Toast.info('Benachrichtigungen werden in einem spaeteren Update gespeichert.');
+                });
                 break;
 
             // ─────────────────────────────────────
@@ -650,7 +663,7 @@ async function PageAdminSettings(_, el) {
                         </div>
                     </div>
                     <div class="card">
-                        <div class="card-header"><h3>Kosten pro Aktion (ca.)</h3></div>
+                        <div class="card-header"><h3>Kosten pro Aktion (Richtwerte)</h3></div>
                         <div class="card-body">
                             <div class="flex justify-between items-center mb-3 pb-3" style="border-bottom:1px solid var(--border);"><span class="text-sm">🤖 KI-Chat (Gemini)</span><span class="font-semibold">~0.5 Credits</span></div>
                             <div class="flex justify-between items-center mb-3 pb-3" style="border-bottom:1px solid var(--border);"><span class="text-sm">🤖 KI-Chat (Claude)</span><span class="font-semibold">~2.0 Credits</span></div>
@@ -661,9 +674,14 @@ async function PageAdminSettings(_, el) {
                         </div>
                     </div>
                 </div>
-                <div class="card mt-4" style="border-left:4px solid var(--border);">
-                    <div class="card-body"><div class="text-sm text-muted">Credit-Pricing wird in einer zukuenftigen Version als eigene Tabelle angebunden. Die Werte werden aktuell ueber platform_settings gesteuert.</div></div>
+                <div class="flex justify-end mt-4">
+                    <button class="btn btn-primary" id="save-credit-pricing">💰 Preise speichern</button>
                 </div>`;
+
+                document.getElementById('save-credit-pricing')?.addEventListener('click', async () => {
+                    // TODO: Credit-Pricing Endpoint
+                    Toast.info('Credit-Preise werden in einem spaeteren Update gespeichert.');
+                });
                 break;
         }
     }
@@ -694,7 +712,7 @@ async function PageAdminBooking(_, el) {
 
     const [slotsData, bookingsData] = await Promise.all([
         API.get('/admin/booking/slots'),
-        API.get('/admin/booking/appointments'),  // FIX: war /admin/booking/upcoming
+        API.get('/admin/booking/appointments'),
     ]);
 
     const area = document.getElementById('admin-booking');
@@ -724,6 +742,7 @@ async function PageAdminBooking(_, el) {
                         <div class="flex gap-2 flex-wrap mb-3">
                             <span class="badge badge-neutral">⏱ ${s.duration_minutes || 30} Min</span>
                             <span class="badge badge-neutral">💰 ${s.credits_cost || 0} Credits</span>
+                            ${s.price_eur ? `<span class="badge badge-warning">${s.price_eur} EUR</span>` : ''}
                         </div>
                         <div class="flex gap-2">
                             <button class="btn btn-secondary btn-sm copy-link" data-slug="${s.slug || s.id}" style="flex:1;">🔗 Link kopieren</button>
@@ -767,7 +786,7 @@ async function PageAdminBooking(_, el) {
             bc.querySelectorAll('.cancel-booking').forEach(b => {
                 b.addEventListener('click', async () => {
                     if (!confirm('Termin wirklich absagen?')) return;
-                    await API.patch(`/admin/booking/appointments/${b.dataset.id}`, { status: 'cancelled' });  // FIX: korrekter Endpoint
+                    await API.patch(`/admin/booking/appointments/${b.dataset.id}`, { status: 'cancelled' });
                     Toast.success('Termin abgesagt!'); Router.navigate('/admin/booking');
                 });
             });
