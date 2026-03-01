@@ -1,9 +1,8 @@
 <?php
 /**
  * glulando.de — Route Definitions
- * REST API v1 — Block 1-17
- * UPDATE 01.03.2026: ChatController v2 Route (/chat/models)
- * UPDATE 28.02.2026 #4: Version bump 1.5.0 + Launch-Check Routes
+ * REST API v1 — Block 1-18
+ * UPDATE 01.03.2026 #2: Upload Routes + Version 1.7.0
  */
 
 use Glulando\Core\Router;
@@ -30,6 +29,7 @@ use Glulando\Controllers\CustomerAdminController;
 use Glulando\Controllers\SupportController;
 use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\AddOnController;
+use Glulando\Controllers\UploadController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -68,8 +68,6 @@ return function (Router $router) {
     // GESCHUETZTE ROUTES (Auth required)
     // ═══════════════════════════════════════════════════════════
     $router->group('/api/v1', function ($r) {
-
-        // User / Profile
         $r->get('/users/me',           [AuthController::class, 'me']);
         $r->patch('/users/me',         [AuthController::class, 'updateMe']);
         $r->get('/users',              [UserController::class, 'index']);
@@ -77,16 +75,10 @@ return function (Router $router) {
         $r->patch('/users/{id}',       [UserController::class, 'update']);
         $r->delete('/users/{id}',      [UserController::class, 'delete']);
         $r->get('/users/{id}/credits', [UserController::class, 'credits']);
-
-        // WebApp
         $r->get('/webapp',             [WebAppController::class, 'current']);
         $r->patch('/webapp',           [WebAppController::class, 'update']);
         $r->get('/webapp/stats',       [WebAppController::class, 'stats']);
-
-        // Features
         $r->get('/features',           [FeatureController::class, 'index']);
-
-        // Domains
         $r->get('/domains',            [CustomDomainController::class, 'index']);
 
         // Affiliate
@@ -144,12 +136,10 @@ return function (Router $router) {
         $r->post('/courses/{id}/progress',    [CourseController::class, 'saveProgress']);
         $r->post('/courses/{id}/complete',    [CourseController::class, 'completeVideo']);
 
-        // Webinare
+        // Webinare + VSLs
         $r->get('/webinars',                  [WebinarController::class, 'index']);
         $r->get('/webinars/{id}',             [WebinarController::class, 'show']);
         $r->post('/webinars/{id}/register',   [WebinarController::class, 'register']);
-
-        // VSLs
         $r->get('/vsls/{id}',                 [VslController::class, 'show']);
 
         // Support-Tickets Member
@@ -191,7 +181,7 @@ return function (Router $router) {
         $r->get('/crm/stats',                          [AddOnController::class, 'crmStats']);
         $r->post('/crm/import',                        [AddOnController::class, 'crmImport']);
 
-        // SmartBooking Member (eingeloggt)
+        // SmartBooking Member
         $r->get('/booking/my-appointments',            [AddOnController::class, 'bookingMyAppointments']);
         $r->patch('/booking/appointments/{id}/cancel', [AddOnController::class, 'bookingCancelMember']);
 
@@ -205,16 +195,17 @@ return function (Router $router) {
         $r->get('/tenants/{id}',               [AdminController::class, 'tenant']);
         $r->patch('/tenants/{id}',             [AdminController::class, 'updateTenant']);
         $r->get('/stats',                      [AdminController::class, 'platformStats']);
-
         $r->get('/dashboard',                      [CustomerAdminController::class, 'dashboard']);
         $r->get('/analytics',                      [CustomerAdminController::class, 'analytics']);
 
+        // Members
         $r->get('/members',                        [CustomerAdminController::class, 'members']);
         $r->post('/members',                       [CustomerAdminController::class, 'addMember']);
         $r->patch('/members/{id}',                 [CustomerAdminController::class, 'updateMember']);
         $r->delete('/members/{id}',                [CustomerAdminController::class, 'deleteMember']);
         $r->get('/members/export',                 [CustomerAdminController::class, 'exportMembers']);
 
+        // Settings
         $r->get('/settings/general',               [CustomerAdminController::class, 'getGeneralSettings']);
         $r->patch('/settings/general',             [CustomerAdminController::class, 'updateGeneralSettings']);
         $r->get('/settings/api-keys',              [CustomerAdminController::class, 'getApiKeys']);
@@ -227,39 +218,50 @@ return function (Router $router) {
         $r->get('/settings/email',                 [CustomerAdminController::class, 'getEmailSettings']);
         $r->patch('/settings/email/templates/{type}', [CustomerAdminController::class, 'updateEmailTemplate']);
 
+        // Upload (NEU)
+        $r->post('/upload/image',              [UploadController::class, 'uploadImage']);
+        $r->post('/upload/media',              [UploadController::class, 'uploadMedia']);
+
+        // Mail
         $r->post('/mail/welcome',              [NotificationController::class, 'sendWelcome']);
         $r->post('/mail/nurture',              [NotificationController::class, 'triggerNurture']);
         $r->post('/mail/credit-warning',       [NotificationController::class, 'triggerCreditWarning']);
         $r->post('/mail/re-engage',            [NotificationController::class, 'triggerReEngage']);
 
+        // Domains
         $r->post('/domains',                       [CustomDomainController::class, 'create']);
         $r->patch('/domains/{id}',                 [CustomDomainController::class, 'update']);
         $r->delete('/domains/{id}',                [CustomDomainController::class, 'delete']);
         $r->post('/domains/{id}/verify',           [CustomDomainController::class, 'verify']);
         $r->get('/domains/{id}/status',            [CustomDomainController::class, 'status']);
 
+        // Billing
         $r->get('/billing/plan',               [BillingController::class, 'currentPlan']);
         $r->get('/billing/plans',              [BillingController::class, 'availablePlans']);
         $r->post('/billing/checkout',          [BillingController::class, 'createCheckout']);
 
+        // Courses
         $r->get('/courses',                    [CourseController::class, 'index']);
         $r->post('/courses',                   [CourseController::class, 'create']);
         $r->patch('/courses/{id}',             [CourseController::class, 'update']);
         $r->delete('/courses/{id}',            [CourseController::class, 'delete']);
         $r->patch('/courses/{id}/publish',     [CourseController::class, 'togglePublish']);
 
+        // Webinars
         $r->get('/webinars',                   [WebinarController::class, 'index']);
         $r->post('/webinars',                  [WebinarController::class, 'create']);
         $r->patch('/webinars/{id}',            [WebinarController::class, 'update']);
         $r->delete('/webinars/{id}',           [WebinarController::class, 'delete']);
         $r->patch('/webinars/{id}/status',     [WebinarController::class, 'setStatus']);
 
+        // VSLs
         $r->get('/vsls',                       [VslController::class, 'index']);
         $r->post('/vsls',                      [VslController::class, 'create']);
         $r->patch('/vsls/{id}',                [VslController::class, 'update']);
         $r->delete('/vsls/{id}',               [VslController::class, 'delete']);
         $r->patch('/vsls/{id}/publish',        [VslController::class, 'togglePublish']);
 
+        // Support
         $r->get('/support/tickets',                         [SupportController::class, 'adminTickets']);
         $r->get('/support/tickets/{id}',                    [SupportController::class, 'adminShowTicket']);
         $r->patch('/support/tickets/{id}',                  [SupportController::class, 'adminUpdateTicket']);
@@ -274,12 +276,14 @@ return function (Router $router) {
         $r->post('/support/canned-responses',               [SupportController::class, 'createCannedResponse']);
         $r->delete('/support/canned-responses/{id}',        [SupportController::class, 'deleteCannedResponse']);
 
+        // Legal
         $r->get('/legal',                          [ComplianceController::class, 'adminLegalPages']);
         $r->post('/legal',                         [ComplianceController::class, 'adminSaveLegalPage']);
         $r->patch('/legal/{id}/publish',           [ComplianceController::class, 'adminPublishLegalPage']);
         $r->get('/compliance/consents',            [ComplianceController::class, 'adminConsentOverview']);
         $r->get('/compliance/opt-ins',             [ComplianceController::class, 'adminOptInStatus']);
 
+        // Booking
         $r->get('/booking/slots',                      [AddOnController::class, 'bookingSlots']);
         $r->post('/booking/slots',                     [AddOnController::class, 'bookingCreateSlot']);
         $r->patch('/booking/slots/{id}',               [AddOnController::class, 'bookingUpdateSlot']);
@@ -294,10 +298,8 @@ return function (Router $router) {
     // SUPERADMIN ROUTES
     // ═══════════════════════════════════════════════════════════
     $router->group('/api/v1/superadmin', function ($r) {
-
         $r->get('/dashboard',                      [SuperAdminController::class, 'dashboard']);
         $r->get('/search',                         [SuperAdminController::class, 'globalSearch']);
-
         $r->get('/tenants',                        [SuperAdminController::class, 'tenants']);
         $r->post('/tenants',                       [SuperAdminController::class, 'createTenant']);
         $r->patch('/tenants/{id}',                 [SuperAdminController::class, 'updateTenantStatus']);
@@ -305,46 +307,36 @@ return function (Router $router) {
         $r->post('/tenants/{id}/suspend',          [SuperAdminController::class, 'suspendTenant']);
         $r->post('/tenants/{id}/reactivate',       [SuperAdminController::class, 'reactivateTenant']);
         $r->post('/tenants/{id}/impersonate',      [SuperAdminController::class, 'impersonate']);
-
         $r->get('/webapps',                        [SuperAdminController::class, 'webapps']);
         $r->get('/webapps/{id}/features',          [SuperAdminController::class, 'webappFeatures']);
         $r->patch('/webapps/{id}/features',        [SuperAdminController::class, 'toggleFeature']);
-
         $r->get('/contracts',                      [SuperAdminController::class, 'contracts']);
         $r->post('/contracts/remind',              [SuperAdminController::class, 'remindContracts']);
-
         $r->get('/credits',                        [SuperAdminController::class, 'creditsOverview']);
         $r->post('/credits/adjust',                [SuperAdminController::class, 'adjustCredits']);
-
         $r->get('/settings',                       [SuperAdminController::class, 'settings']);
         $r->patch('/settings',                     [SuperAdminController::class, 'updateSettings']);
         $r->post('/maintenance',                   [SuperAdminController::class, 'toggleMaintenance']);
-
         $r->get('/audit-log',                      [SuperAdminController::class, 'auditLog']);
-
         $r->get('/domains',                        [CustomDomainController::class, 'superadminIndex']);
         $r->post('/domains/{id}/retry-ssl',        [CustomDomainController::class, 'retrySsl']);
-
         $r->get('/billing/revenue',                [BillingController::class, 'revenue']);
         $r->post('/billing/activate',              [BillingController::class, 'manualActivate']);
-
         $r->get('/affiliates',                     [AffiliateController::class, 'superadminIndex']);
         $r->patch('/affiliates/{id}',              [AffiliateController::class, 'superadminUpdate']);
         $r->post('/affiliates/assets',             [AffiliateController::class, 'superadminCreateAsset']);
         $r->get('/affiliates/top',                 [AffiliateController::class, 'superadminTopAffiliates']);
-
         $r->get('/compliance/deletions',               [ComplianceController::class, 'superadminDeletions']);
         $r->patch('/compliance/deletions/{id}',        [ComplianceController::class, 'superadminProcessDeletion']);
         $r->post('/compliance/data-export/{uid}',      [ComplianceController::class, 'superadminDataExport']);
         $r->get('/compliance/consent-stats',           [ComplianceController::class, 'superadminConsentStats']);
         $r->get('/launch/checklist',                   [ComplianceController::class, 'launchChecklist']);
         $r->get('/launch/readiness',                   [ComplianceController::class, 'launchReadiness']);
-
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 
     // ─── Health Check ───────────────────────────────────────
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '1.6.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '1.7.0', 'time' => date('c')]);
     });
 
     // ─── Platform Info (oeffentlich) ────────────────────────
@@ -354,7 +346,7 @@ return function (Router $router) {
         $info = [];
         foreach ($settings as $s) { $info[$s->key] = $s->value; }
         \Glulando\Core\Response::success([
-            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '1.6.0',
+            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '1.7.0',
             'maintenance' => ($info['maintenance_mode'] ?? 'false') === 'true',
             'signup_credits' => (int) ($info['signup_credits'] ?? 10),
         ]);
