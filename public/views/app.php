@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260301-v38">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260301-v40">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -29,11 +29,12 @@
         .modal-body { padding:16px 20px; }
         .modal-footer { padding:12px 20px;border-top:1px solid var(--border,#E5E7EB);display:flex;justify-content:flex-end;gap:8px; }
         body.dark .modal { background:#1E293B; }
-        /* Modal-Backdrop für Admin-Seiten */
         .modal-backdrop { position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px; }
         .modal-backdrop.hidden { display:none; }
         .modal-content { background:var(--bg-primary,#fff);border-radius:16px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto;box-shadow:0 25px 50px rgba(0,0,0,0.25); }
         body.dark .modal-content { background:#1E293B; }
+        /* Coaching-Room Chat Styles */
+        .flex-row-reverse { flex-direction: row-reverse; }
     </style>
     <script>if(localStorage.getItem('gl_dark')==='1'){document.documentElement.classList.add('dark');document.addEventListener('DOMContentLoaded',function(){document.body.classList.add('dark')})}</script>
 </head>
@@ -44,34 +45,38 @@
             <p>glulando wird geladen...</p>
         </div>
     </div>
-    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '2.18.0', env: 'production', debug: false };</script>
+    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.0.0', env: 'production', debug: false };</script>
     <!-- 1. Core SPA (v2.4 Auth-Fix) -->
-    <script src="/assets/js/app.js?v=20260301-v38"></script>
-    <script src="/assets/js/pages.js?v=20260301-v38"></script>
+    <script src="/assets/js/app.js?v=20260301-v40"></script>
+    <script src="/assets/js/pages.js?v=20260301-v40"></script>
     <!-- 2. Member Pages -->
-    <script src="/assets/js/member-pages.js?v=20260301-v38"></script>
-    <!-- 3. Admin: Editors + KI-Generator -->
-    <script src="/assets/js/admin-editors.js?v=20260301-v38"></script>
-    <script src="/assets/js/admin-ai-generator.js?v=20260301-v38"></script>
-    <script src="/assets/js/admin-ai-integration.js?v=20260301-v38"></script>
-    <!-- 4. Admin: Pages (#15-#22) + Skills + Credits + Integrationen + Agent-Tools -->
-    <script src="/assets/js/admin-pages.js?v=20260301-v38"></script>
-    <script src="/assets/js/admin-contentflow.js?v=20260301-v38"></script>
-    <script src="/assets/js/admin-skills.js?v=20260301-v38"></script>
-    <script src="/assets/js/admin-credits.js?v=20260301-v38"></script>
-    <script src="/assets/js/admin-integrations.js?v=20260301-v38"></script>
-    <script src="/assets/js/admin-agent-tools.js?v=20260301-v38"></script>
-    <!-- 5. Admin: Patches -->
-    <script src="/assets/js/admin-patches.js?v=20260301-v38"></script>
-    <script src="/assets/js/settings-patches.js?v=20260301-v38"></script>
-    <script src="/assets/js/sidebar-patches.js?v=20260301-v38"></script>
-    <!-- 6. SuperAdmin (modular v3.0) -->
-    <script src="/assets/js/superadmin-core.js?v=20260301-v38"></script>
-    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260301-v38"></script>
-    <script src="/assets/js/superadmin-tenants.js?v=20260301-v38"></script>
-    <script src="/assets/js/superadmin-finance.js?v=20260301-v38"></script>
-    <script src="/assets/js/superadmin-support.js?v=20260301-v38"></script>
-    <script src="/assets/js/superadmin-settings.js?v=20260301-v38"></script>
-    <script src="/assets/js/superadmin-providers.js?v=20260301-v38"></script>
+    <script src="/assets/js/member-pages.js?v=20260301-v40"></script>
+    <!-- 3. Feature-Upgrades: Community v2, Chat v2, 1:1 Coaching -->
+    <script src="/assets/js/community-v2.js?v=20260301-v40"></script>
+    <script src="/assets/js/chat-v2.js?v=20260301-v40"></script>
+    <script src="/assets/js/coaching-room.js?v=20260301-v40"></script>
+    <!-- 4. Admin: Editors + KI-Generator -->
+    <script src="/assets/js/admin-editors.js?v=20260301-v40"></script>
+    <script src="/assets/js/admin-ai-generator.js?v=20260301-v40"></script>
+    <script src="/assets/js/admin-ai-integration.js?v=20260301-v40"></script>
+    <!-- 5. Admin: Pages + Skills + Credits + Integrationen + Agent-Tools -->
+    <script src="/assets/js/admin-pages.js?v=20260301-v40"></script>
+    <script src="/assets/js/admin-contentflow.js?v=20260301-v40"></script>
+    <script src="/assets/js/admin-skills.js?v=20260301-v40"></script>
+    <script src="/assets/js/admin-credits.js?v=20260301-v40"></script>
+    <script src="/assets/js/admin-integrations.js?v=20260301-v40"></script>
+    <script src="/assets/js/admin-agent-tools.js?v=20260301-v40"></script>
+    <!-- 6. Admin: Patches -->
+    <script src="/assets/js/admin-patches.js?v=20260301-v40"></script>
+    <script src="/assets/js/settings-patches.js?v=20260301-v40"></script>
+    <script src="/assets/js/sidebar-patches.js?v=20260301-v40"></script>
+    <!-- 7. SuperAdmin (modular v3.0) -->
+    <script src="/assets/js/superadmin-core.js?v=20260301-v40"></script>
+    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260301-v40"></script>
+    <script src="/assets/js/superadmin-tenants.js?v=20260301-v40"></script>
+    <script src="/assets/js/superadmin-finance.js?v=20260301-v40"></script>
+    <script src="/assets/js/superadmin-support.js?v=20260301-v40"></script>
+    <script src="/assets/js/superadmin-settings.js?v=20260301-v40"></script>
+    <script src="/assets/js/superadmin-providers.js?v=20260301-v40"></script>
 </body>
 </html>
