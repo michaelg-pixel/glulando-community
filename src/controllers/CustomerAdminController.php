@@ -3,10 +3,8 @@
  * glulando.de — KundenAdmin Controller
  * Block 14 (Phase 7B): Kunden-Admin Dashboard pro WebApp.
  *
- * UPDATE 01.03.2026 #13:
- * - updateEmailSettings(): PATCH /admin/settings/email
- * - testEmailSettings(): POST /admin/settings/email/test
- * - updateDigistoreSettings(): PATCH /admin/settings/digistore
+ * UPDATE 01.03.2026 #14:
+ * - deleteDigistoreProduct(): DELETE /admin/settings/digistore/products/{id}
  */
 
 namespace Glulando\Controllers;
@@ -149,7 +147,7 @@ class CustomerAdminController
         $name      = trim($firstName . ' ' . $lastName);
 
         if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            Response::error('Gültige Email-Adresse erforderlich.', 422);
+            Response::error('Gueltige Email-Adresse erforderlich.', 422);
             return;
         }
 
@@ -172,7 +170,7 @@ class CustomerAdminController
         Response::success([
             'member_id'      => $userId,
             'temp_password'  => $tempPassword,
-            'message'        => 'Mitglied hinzugefügt.',
+            'message'        => 'Mitglied hinzugefuegt.',
         ], 201);
     }
 
@@ -214,7 +212,7 @@ class CustomerAdminController
         }
 
         if (empty($updates)) {
-            Response::error('Keine Änderungen angegeben.', 422);
+            Response::error('Keine Aenderungen angegeben.', 422);
             return;
         }
 
@@ -235,7 +233,7 @@ class CustomerAdminController
         }
 
         $this->db->query("DELETE FROM users WHERE id = ?", [$id]);
-        Response::success(['message' => 'Mitglied gelöscht.']);
+        Response::success(['message' => 'Mitglied geloescht.']);
     }
 
     public function exportMembers(): void
@@ -253,7 +251,7 @@ class CustomerAdminController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // API-SCHLÜSSEL EINSTELLUNGEN
+    // API-SCHLUESSEL EINSTELLUNGEN
     // ═══════════════════════════════════════════════════════════
 
     public function getApiKeys(): void
@@ -283,7 +281,7 @@ class CustomerAdminController
         foreach ($fields as $field) {
             $value = $c->$field ?? null;
             if ($value && strlen($value) > 8 && !in_array($field, ['email_provider', 'bunny_cdn_url', 'google_analytics_id', 'elevenlabs_voice_id'])) {
-                $masked[$field] = '●●●●●●●●' . substr($value, -4);
+                $masked[$field] = substr($value, 0, 4) . str_repeat('*', 8);
             } else {
                 $masked[$field] = $value;
             }
@@ -321,7 +319,7 @@ class CustomerAdminController
         }
 
         if (empty($updates)) {
-            Response::error('Keine gültigen API-Keys angegeben.', 422);
+            Response::error('Keine gueltigen API-Keys angegeben.', 422);
             return;
         }
 
@@ -366,7 +364,7 @@ class CustomerAdminController
             case 'mailjet':
                 $testResult = $this->testMailjetKey($c->mailjet_api_key, $c->mailjet_api_secret); break;
             default:
-                $testResult['message'] = "Provider '{$provider}' nicht unterstützt.";
+                $testResult['message'] = "Provider '{$provider}' nicht unterstuetzt.";
         }
 
         Response::success($testResult);
@@ -424,7 +422,7 @@ class CustomerAdminController
         }
 
         if (empty($updateParts)) {
-            Response::error('Keine gültigen Einstellungen.', 422);
+            Response::error('Keine gueltigen Einstellungen.', 422);
             return;
         }
 
@@ -485,7 +483,7 @@ class CustomerAdminController
             }
         }
 
-        if (empty($updates)) { Response::error('Keine Änderungen.', 422); return; }
+        if (empty($updates)) { Response::error('Keine Aenderungen.', 422); return; }
 
         $params[] = $tenantId;
         $this->db->query("UPDATE tenants SET " . implode(', ', $updates) . " WHERE id = ?", $params);
@@ -518,10 +516,6 @@ class CustomerAdminController
         ]);
     }
 
-    /**
-     * PATCH /admin/settings/digistore
-     * Speichert Digistore24-Zugangsdaten
-     */
     public function updateDigistoreSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -581,6 +575,32 @@ class CustomerAdminController
         Response::success(['message' => 'Produkt-Mapping gespeichert.'], 201);
     }
 
+    /**
+     * DELETE /admin/settings/digistore/products/{id}
+     * Entfernt ein Digistore24 Produkt-Mapping
+     */
+    public function deleteDigistoreProduct(string $productId): void
+    {
+        $webappId = $GLOBALS['webapp_id'];
+
+        $existing = $this->db->query(
+            "SELECT id FROM digistore_product_mappings WHERE webapp_id = ? AND product_id = ?",
+            [$webappId, $productId]
+        );
+
+        if (empty($existing)) {
+            Response::error('Produkt-Mapping nicht gefunden.', 404);
+            return;
+        }
+
+        $this->db->query(
+            "DELETE FROM digistore_product_mappings WHERE webapp_id = ? AND product_id = ?",
+            [$webappId, $productId]
+        );
+
+        Response::success(['message' => 'Produkt-Mapping entfernt.']);
+    }
+
     // ═══════════════════════════════════════════════════════════
     // E-MAIL EINSTELLUNGEN
     // ═══════════════════════════════════════════════════════════
@@ -599,7 +619,7 @@ class CustomerAdminController
         Response::success([
             'email_settings' => [
                 'sender_name'        => $tenant[0]->name ?? '',
-                'sender_email'       => '', // Aus Mailjet-Konfiguration
+                'sender_email'       => '',
                 'mailjet_configured' => !empty($c->mailjet_api_key),
                 'provider'           => $c->email_provider ?? 'mailjet',
             ],
@@ -607,16 +627,11 @@ class CustomerAdminController
         ]);
     }
 
-    /**
-     * PATCH /admin/settings/email
-     * Speichert E-Mail-Einstellungen (Absender, Mailjet-Keys)
-     */
     public function updateEmailSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
 
-        // Absender-Name in Tenant-Tabelle
         if (!empty($data['sender_name'])) {
             $this->db->query(
                 "UPDATE tenants SET name = ? WHERE id = ?",
@@ -624,7 +639,6 @@ class CustomerAdminController
             );
         }
 
-        // Mailjet-Keys in webapp_api_configs
         $this->db->query(
             "INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id",
             [$webappId]
@@ -654,10 +668,6 @@ class CustomerAdminController
         Response::success(['message' => 'E-Mail-Einstellungen gespeichert.']);
     }
 
-    /**
-     * POST /admin/settings/email/test
-     * Sendet eine Test-E-Mail an den Admin
-     */
     public function testEmailSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -669,7 +679,7 @@ class CustomerAdminController
         );
 
         if (empty($config) || empty($config[0]->mailjet_api_key)) {
-            Response::error('Mailjet ist nicht konfiguriert. Bitte zuerst API-Keys eintragen.', 422);
+            Response::error('Mailjet ist nicht konfiguriert.', 422);
             return;
         }
 
@@ -688,7 +698,7 @@ class CustomerAdminController
                 'From'     => ['Email' => 'noreply@glulando.de', 'Name' => 'glulando'],
                 'To'       => [['Email' => $toEmail, 'Name' => $toName]],
                 'Subject'  => 'Test-Mail von glulando',
-                'HTMLPart' => '<h3>E-Mail-Zustellung funktioniert!</h3><p>Diese Test-Mail wurde erfolgreich über Mailjet versendet.</p><p style="color:#6B7280;font-size:13px;">glulando.de — ' . date('d.m.Y H:i') . '</p>',
+                'HTMLPart' => '<h3>E-Mail-Zustellung funktioniert!</h3><p>Diese Test-Mail wurde erfolgreich ueber Mailjet versendet.</p><p style="color:#6B7280;font-size:13px;">glulando.de - ' . date('d.m.Y H:i') . '</p>',
             ]],
         ]);
 
@@ -720,7 +730,7 @@ class CustomerAdminController
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
         $validTypes = ['welcome', 'course_complete', 'webinar_reminder', 'inactivity', 'credit_warning'];
-        if (!in_array($type, $validTypes)) { Response::error('Ungültiger Template-Typ.', 422); return; }
+        if (!in_array($type, $validTypes)) { Response::error('Ungueltiger Template-Typ.', 422); return; }
 
         $this->db->query(
             "INSERT INTO email_templates (webapp_id, type, subject, body_html) VALUES (?, ?, ?, ?)
