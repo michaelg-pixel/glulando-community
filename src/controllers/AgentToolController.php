@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Agent Tool Controller
- * Endpoints für KI-Analyse, Tool-Management und Prompt-Preview.
+ * glulando.de — Agent Tool Controller v2
+ * KI-Analyse, Tool-CRUD, Prompt-Preview + Overview.
  */
 
 namespace Glulando\Controllers;
@@ -22,7 +22,6 @@ class AgentToolController
 
     /**
      * POST /admin/integrations/{id}/analyze
-     * KI analysiert Provider und generiert Tool-Definitionen.
      */
     public function analyze(array $params): void
     {
@@ -57,7 +56,6 @@ class AgentToolController
 
     /**
      * GET /admin/integrations/{id}/tools
-     * Alle generierten Tools für eine Integration.
      */
     public function tools(array $params): void
     {
@@ -78,16 +76,17 @@ class AgentToolController
     }
 
     /**
-     * GET /admin/agent-tools
-     * Alle aktiven Tools für diese WebApp.
+     * GET /admin/tools/overview
+     * Alle Tools für diese WebApp — Frontend-Format.
      */
-    public function allTools(): void
+    public function overview(): void
     {
         $user = $GLOBALS['auth_user'];
         $webappId = $user->webapp_id;
 
-        $tools = $this->db->query(
-            "SELECT at.*, wi.provider_id,
+        $rows = $this->db->query(
+            "SELECT at.id, at.tool_name, at.tool_description, at.trigger_condition,
+                    at.credits_per_use, at.agent_types, at.active, at.provider_name,
                     COALESCE(ap.name, wi.custom_name, at.provider_name) as display_name,
                     COALESCE(ap.logo_emoji, '🔌') as logo
              FROM agent_tools at
@@ -98,17 +97,44 @@ class AgentToolController
             [$webappId]
         );
 
-        $stats = [
-            'total'     => count($tools),
-            'active'    => count(array_filter($tools, fn($t) => $t->active)),
-            'providers' => count(array_unique(array_map(fn($t) => $t->provider_name, $tools))),
-        ];
+        // Frontend-Format
+        $tools = [];
+        $agentStats = [];
+        $total = count($rows);
+        $active = 0;
 
-        Response::success(['tools' => $tools, 'stats' => $stats]);
+        foreach ($rows as $r) {
+            $types = array_filter(explode(',', $r->agent_types ?: ''));
+            if ($r->active) {
+                $active++;
+                foreach ($types as $t) {
+                    $agentStats[$t] = ($agentStats[$t] ?? 0) + 1;
+                }
+            }
+
+            $tools[] = [
+                'id'              => (int)$r->id,
+                'tool_name'       => $r->tool_name,
+                'description'     => $r->tool_description,
+                'trigger'         => $r->trigger_condition,
+                'credits_per_use' => (int)$r->credits_per_use,
+                'agent_types'     => $types,
+                'active'          => (bool)$r->active,
+                'provider'        => $r->display_name,
+                'logo'            => $r->logo,
+            ];
+        }
+
+        Response::success([
+            'tools'       => $tools,
+            'total'       => $total,
+            'active'      => $active,
+            'agent_stats' => $agentStats,
+        ]);
     }
 
     /**
-     * PATCH /admin/agent-tools/{id}
+     * PATCH /admin/tools/{id}
      */
     public function updateTool(array $params): void
     {
@@ -157,7 +183,7 @@ class AgentToolController
     }
 
     /**
-     * DELETE /admin/agent-tools/{id}
+     * DELETE /admin/tools/{id}
      */
     public function deleteTool(array $params): void
     {
@@ -175,7 +201,6 @@ class AgentToolController
 
     /**
      * GET /admin/agent-prompt-preview/{agentType}
-     * System-Prompt Preview mit allen Tools.
      */
     public function promptPreview(array $params): void
     {
