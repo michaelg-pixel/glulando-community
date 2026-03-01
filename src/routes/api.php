@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v2.9
- * UPDATE 01.03.2026 #22: Agent Tool Routes (KI-Analyse, Tool-CRUD, Prompt-Preview)
+ * glulando.de — Route Definitions v3.0
+ * UPDATE 01.03.2026: Chat-Upload, Post-Pin, 1:1 Coaching-Room
  */
 
 use Glulando\Core\Router;
@@ -37,6 +37,7 @@ use Glulando\Controllers\CreditSettingsController;
 use Glulando\Controllers\CreditCalcController;
 use Glulando\Controllers\ApiIntegrationController;
 use Glulando\Controllers\AgentToolController;
+use Glulando\Controllers\CoachingController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -98,7 +99,9 @@ return function (Router $router) {
         $r->post('/onboarding/message', [OnboardingController::class, 'message']);
         $r->post('/onboarding/complete', [OnboardingController::class, 'complete']);
         $r->post('/onboarding/quick-win', [OnboardingController::class, 'quickWin']);
+        // Chat (v3.3 mit Bild-Upload)
         $r->post('/chat/message', [ChatController::class, 'message']);
+        $r->post('/chat/upload-image', [ChatController::class, 'uploadImage']);
         $r->get('/chat/history', [ChatController::class, 'history']);
         $r->get('/chat/agents', [ChatController::class, 'agents']);
         $r->get('/chat/models', [ChatController::class, 'availableModels']);
@@ -106,44 +109,58 @@ return function (Router $router) {
         $r->get('/chat/memory', [ChatController::class, 'getMemory']);
         $r->delete('/chat/memory', [ChatController::class, 'clearMemory']);
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
+        // Community Feed
         $r->get('/feed', [PostController::class, 'feed']);
         $r->post('/posts', [PostController::class, 'create']);
         $r->get('/posts/{id}', [PostController::class, 'show']);
         $r->patch('/posts/{id}', [PostController::class, 'update']);
         $r->delete('/posts/{id}', [PostController::class, 'delete']);
         $r->post('/posts/{id}/like', [LikeController::class, 'toggle']);
+        $r->post('/posts/{id}/pin', [PostController::class, 'pin']);
         $r->post('/posts/{id}/comments', [CommentController::class, 'create']);
         $r->patch('/comments/{id}', [CommentController::class, 'update']);
         $r->delete('/comments/{id}', [CommentController::class, 'delete']);
+        // 1:1 Coaching (Member)
+        $r->get('/coaching/sessions', [CoachingController::class, 'memberSessions']);
+        $r->get('/coaching/sessions/{id}', [CoachingController::class, 'memberShowSession']);
+        $r->post('/coaching/sessions/{id}/messages', [CoachingController::class, 'memberSendMessage']);
+        $r->post('/coaching/sessions/{id}/read', [CoachingController::class, 'memberMarkRead']);
+        // Credits
         $r->get('/credits/balance', [CreditController::class, 'balance']);
         $r->get('/credits/history', [CreditController::class, 'history']);
         $r->get('/credits/packages', [CreditController::class, 'packages']);
         $r->post('/credits/purchase', [CreditController::class, 'purchase']);
         $r->get('/credits/verify/{session}', [CreditController::class, 'verify']);
+        // Notifications
         $r->get('/notifications', [NotificationController::class, 'index']);
         $r->patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
         $r->post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
         $r->get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
+        // Courses
         $r->get('/courses', [CourseController::class, 'index']);
         $r->get('/courses/my/progress', [CourseController::class, 'myProgress']);
         $r->get('/courses/{id}', [CourseController::class, 'show']);
         $r->post('/courses/{id}/progress', [CourseController::class, 'saveProgress']);
         $r->post('/courses/{id}/complete', [CourseController::class, 'completeVideo']);
+        // Webinars
         $r->get('/webinars', [WebinarController::class, 'index']);
         $r->get('/webinars/{id}', [WebinarController::class, 'show']);
         $r->post('/webinars/{id}/register', [WebinarController::class, 'register']);
         $r->get('/vsls/{id}', [VslController::class, 'show']);
+        // Support
         $r->post('/support/tickets', [SupportController::class, 'createTicket']);
         $r->get('/support/tickets', [SupportController::class, 'myTickets']);
         $r->get('/support/tickets/{id}', [SupportController::class, 'showTicket']);
         $r->post('/support/tickets/{id}/messages', [SupportController::class, 'sendMessage']);
         $r->post('/support/tickets/{id}/rate', [SupportController::class, 'rateTicket']);
         $r->post('/support/tickets/{id}/close', [SupportController::class, 'closeTicket']);
+        // Privacy
         $r->get('/privacy/my-data', [ComplianceController::class, 'exportMyData']);
         $r->post('/privacy/delete-request', [ComplianceController::class, 'requestDeletion']);
         $r->get('/privacy/delete-status', [ComplianceController::class, 'deletionStatus']);
         $r->get('/privacy/consents', [ComplianceController::class, 'myConsents']);
         $r->post('/privacy/consents', [ComplianceController::class, 'updateConsent']);
+        // Content Calendar
         $r->get('/content-calendar', [AddOnController::class, 'contentIndex']);
         $r->post('/content-calendar', [AddOnController::class, 'contentCreate']);
         $r->patch('/content-calendar/{id}', [AddOnController::class, 'contentUpdate']);
@@ -153,6 +170,7 @@ return function (Router $router) {
         $r->post('/content-calendar/ai-caption', [AddOnController::class, 'contentAiCaption']);
         $r->patch('/content-calendar/{id}/schedule', [AddOnController::class, 'contentSchedule']);
         $r->patch('/content-calendar/{id}/publish', [AddOnController::class, 'contentPublish']);
+        // CRM
         $r->get('/crm/leads', [AddOnController::class, 'crmLeads']);
         $r->post('/crm/leads', [AddOnController::class, 'crmCreateLead']);
         $r->patch('/crm/leads/{id}', [AddOnController::class, 'crmUpdateLead']);
@@ -164,6 +182,7 @@ return function (Router $router) {
         $r->get('/crm/pipeline', [AddOnController::class, 'crmPipeline']);
         $r->get('/crm/stats', [AddOnController::class, 'crmStats']);
         $r->post('/crm/import', [AddOnController::class, 'crmImport']);
+        // Booking
         $r->get('/booking/my-appointments', [AddOnController::class, 'bookingMyAppointments']);
         $r->patch('/booking/appointments/{id}/cancel', [AddOnController::class, 'bookingCancelMember']);
     }, [new AuthMiddleware()]);
@@ -181,6 +200,7 @@ return function (Router $router) {
         $r->patch('/members/{id}', [CustomerAdminController::class, 'updateMember']);
         $r->delete('/members/{id}', [CustomerAdminController::class, 'deleteMember']);
         $r->get('/members/export', [CustomerAdminController::class, 'exportMembers']);
+        // Settings
         $r->get('/settings/general', [CustomerAdminController::class, 'getGeneralSettings']);
         $r->patch('/settings/general', [CustomerAdminController::class, 'updateGeneralSettings']);
         $r->get('/settings/api-keys', [CustomerAdminController::class, 'getApiKeys']);
@@ -200,6 +220,7 @@ return function (Router $router) {
         $r->patch('/settings/credits', [AdminSettingsExtraController::class, 'updateCreditSettings']);
         $r->get('/settings/notifications', [AdminSettingsExtraController::class, 'getNotificationSettings']);
         $r->patch('/settings/notifications', [AdminSettingsExtraController::class, 'updateNotificationSettings']);
+        // Upload
         $r->post('/upload/image', [UploadController::class, 'uploadImage']);
         $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
         // Content Generator
@@ -234,7 +255,7 @@ return function (Router $router) {
         $r->get('/credits/calculator', [CreditCalcController::class, 'calculator']);
         $r->get('/credits/overview', [CreditCalcController::class, 'overview']);
         $r->get('/credits/providers', [CreditCalcController::class, 'providers']);
-        // API Integrations (flexibles Provider-System)
+        // API Integrations
         $r->get('/integrations', [ApiIntegrationController::class, 'index']);
         $r->get('/integrations/catalog', [ApiIntegrationController::class, 'catalog']);
         $r->post('/integrations', [ApiIntegrationController::class, 'create']);
@@ -242,13 +263,20 @@ return function (Router $router) {
         $r->delete('/integrations/{id}', [ApiIntegrationController::class, 'delete']);
         $r->post('/integrations/{id}/test', [ApiIntegrationController::class, 'test']);
         $r->get('/integrations/{id}/functions', [ApiIntegrationController::class, 'functions']);
-        // Agent Tools (KI-Analyse + Tool-Management)
+        // Agent Tools
         $r->post('/integrations/{id}/analyze', [AgentToolController::class, 'analyze']);
         $r->get('/integrations/{id}/tools', [AgentToolController::class, 'tools']);
         $r->patch('/tools/{id}', [AgentToolController::class, 'updateTool']);
         $r->delete('/tools/{id}', [AgentToolController::class, 'deleteTool']);
         $r->get('/tools/overview', [AgentToolController::class, 'overview']);
         $r->get('/agent-prompt-preview/{agentType}', [AgentToolController::class, 'promptPreview']);
+        // 1:1 Coaching (Admin)
+        $r->get('/coaching/sessions', [CoachingController::class, 'adminSessions']);
+        $r->post('/coaching/sessions', [CoachingController::class, 'adminCreateSession']);
+        $r->get('/coaching/sessions/{id}', [CoachingController::class, 'adminShowSession']);
+        $r->patch('/coaching/sessions/{id}', [CoachingController::class, 'adminUpdateSession']);
+        $r->post('/coaching/sessions/{id}/messages', [CoachingController::class, 'adminSendMessage']);
+        $r->post('/coaching/sessions/{id}/end', [CoachingController::class, 'adminEndSession']);
         // Mail
         $r->post('/mail/welcome', [NotificationController::class, 'sendWelcome']);
         $r->post('/mail/nurture', [NotificationController::class, 'triggerNurture']);
@@ -363,15 +391,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.9.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.0.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.9.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.0.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'2.9.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.0.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
