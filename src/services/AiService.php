@@ -1,14 +1,18 @@
 <?php
 /**
- * glulando.de — AI Service v2
+ * glulando.de — AI Service v3
  * FIX 01.03.2026:
  * - Per-WebApp API-Keys: webapp_api_configs → Fallback .env
  * - OpenAI Provider hinzugefügt (gpt-4o, gpt-4o-mini)
  * - Temperatur + MaxTokens aus webapp_ai_settings
  * - Provider-agnostisch: Admin wählt Provider, Service routet
  *
+ * UPDATE 01.03.2026 #16:
+ * - AES-256-GCM Entschlüsselung: API-Keys werden aus DB entschlüsselt
+ * - EncryptionService Integration mit Klartext-Fallback
+ *
  * Priorität API-Keys:
- *   1. webapp_api_configs (Admin hat eigenen Key eingetragen)
+ *   1. webapp_api_configs (Admin hat eigenen Key eingetragen) → entschlüsseln
  *   2. .env (Plattform-Key als Fallback)
  *   3. Exception wenn beides fehlt
  */
@@ -72,18 +76,6 @@ class AiService
     // HAUPT-METHODE: Chat mit Provider-Routing
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * Chat-Completion mit beliebigem Provider.
-     * NEU: webappId wird durchgereicht für Per-WebApp API-Keys.
-     *
-     * @param string   $systemPrompt  System-Anweisung
-     * @param array    $messages      Chat-History [{role, content}, ...]
-     * @param string   $model         Model-Key (default: gemini-2.0-flash)
-     * @param int|null $webappId      WebApp-ID für API-Key Lookup (null = nur .env)
-     * @param float    $temperature   Temperatur (0.0-1.0)
-     * @param int      $maxTokens     Max Output Tokens
-     * @return array{content: string, tokens_used: int, model: string}
-     */
     public function chat(
         string $systemPrompt,
         array $messages,
@@ -94,7 +86,6 @@ class AiService
     ): array {
         $model = $model ?: $this->defaultModel;
 
-        // Model-Key normalisieren: "gemini" → "gemini-2.0-flash"
         if (isset($this->providerDefaults[$model])) {
             $model = $this->providerDefaults[$model];
         }
@@ -106,7 +97,6 @@ class AiService
         $config = $this->models[$model];
         $provider = $config['provider'];
 
-        // API-Key auflösen: WebApp → .env → Exception
         $apiKey = $this->resolveApiKey($provider, $webappId);
 
         return match ($provider) {
@@ -118,18 +108,12 @@ class AiService
     }
 
     // ═══════════════════════════════════════════════════════════
-    // API-KEY AUFLÖSUNG: WebApp → .env → Exception
+    // API-KEY AUFLÖSUNG: WebApp (entschlüsselt) → .env → Exception
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * API-Key auflösen mit Priorität:
-     * 1. webapp_api_configs (Admin-Key)
-     * 2. .env (Plattform-Key)
-     * 3. Exception
-     */
     private function resolveApiKey(string $provider, ?int $webappId): string
     {
-        // 1. Per-WebApp Key versuchen
+        // 1. Per-WebApp Key versuchen (mit Entschlüsselung)
         if ($webappId) {
             $webappKey = $this->getWebappApiKey($webappId, $provider);
             if ($webappKey) {
@@ -153,11 +137,10 @@ class AiService
     }
 
     /**
-     * API-Key aus webapp_api_configs laden (mit Cache).
+     * API-Key aus webapp_api_configs laden, ENTSCHLÜSSELN und cachen.
      */
     private function getWebappApiKey(int $webappId, string $provider): ?string
     {
-        // Cache prüfen
         if (!isset($this->apiConfigCache[$webappId])) {
             $config = $this->db->queryOne(
                 "SELECT * FROM webapp_api_configs WHERE webapp_id = ?",
@@ -172,34 +155,35 @@ class AiService
         $field = $this->providerKeyField[$provider] ?? null;
         if (!$field) return null;
 
-        $value = $config->$field ?? null;
-        return (!empty($value)) ? $value : null;
+        $encryptedValue = $config->$field ?? null;
+        if (empty($encryptedValue)) return null;
+
+        // AES-256-GCM Entschlüsselung (mit Klartext-Fallback)
+        try {
+            $enc = EncryptionService::getInstance();
+            $decrypted = $enc->decryptSafe($encryptedValue);
+            return !empty($decrypted) ? $decrypted : null;
+        } catch (\RuntimeException $e) {
+            // ENCRYPTION_KEY nicht gesetzt → Klartext-Fallback
+            error_log("AiService: Encryption nicht verfügbar, nutze Klartext-Fallback: " . $e->getMessage());
+            return $encryptedValue;
+        }
     }
 
     // ═══════════════════════════════════════════════════════════
     // MODELL-AUFLÖSUNG: Admin-Settings → Modell-Key
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * Modell bestimmen basierend auf webapp_ai_settings.
-     * Wird vom ChatController aufgerufen.
-     *
-     * @param int    $webappId  WebApp-ID
-     * @param string $purpose   'coaching', 'content', 'support'
-     * @return string Model-Key (z.B. 'gemini-2.0-flash', 'gpt-4o')
-     */
     public function resolveModel(int $webappId, string $purpose = 'coaching'): string
     {
         $settings = $this->getWebappAiSettings($webappId);
 
         if ($settings) {
-            // Erst spezifisches Modell prüfen (model_coaching, model_content)
             $modelField = "model_{$purpose}";
             if (!empty($settings->$modelField) && isset($this->models[$settings->$modelField])) {
                 return $settings->$modelField;
             }
 
-            // Dann Provider prüfen (provider_coaching → Default-Modell)
             $providerField = "provider_{$purpose}";
             if (!empty($settings->$providerField)) {
                 $providerName = strtolower($settings->$providerField);
@@ -212,9 +196,6 @@ class AiService
         return $this->defaultModel;
     }
 
-    /**
-     * WebApp AI-Settings laden (mit Cache).
-     */
     public function getWebappAiSettings(int $webappId): ?object
     {
         static $cache = [];
@@ -282,7 +263,6 @@ class AiService
             $anthropicMessages[] = ['role' => $msg['role'], 'content' => $msg['content']];
         }
 
-        // Tatsächliche Model-ID für Anthropic API
         $modelId = $config['model_id'] ?? 'claude-sonnet-4-20250514';
 
         $payload = [
@@ -315,7 +295,7 @@ class AiService
     }
 
     // ═══════════════════════════════════════════════════════════
-    // PROVIDER: OPENAI (GPT-4o, GPT-4o-mini) — NEU
+    // PROVIDER: OPENAI (GPT-4o, GPT-4o-mini)
     // ═══════════════════════════════════════════════════════════
 
     private function callOpenAI(string $systemPrompt, array $messages, array $config, string $apiKey, float $temperature, int $maxTokens): array
@@ -362,12 +342,9 @@ class AiService
     }
 
     // ═══════════════════════════════════════════════════════════
-    // AGENT & CHAT HELPERS (unverändert)
+    // AGENT & CHAT HELPERS
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * Agent aus DB laden (inkl. System Prompt)
-     */
     public function getAgent(string $agentKey, int $webappId): ?object
     {
         return $this->db->queryOne(
@@ -376,9 +353,6 @@ class AiService
         );
     }
 
-    /**
-     * Chat-Nachricht in DB speichern
-     */
     public function saveMessage(int $webappId, int $userId, string $agentKey, string $role, string $content, int $tokensUsed = 0, string $model = ''): int
     {
         return $this->db->insert(
@@ -388,9 +362,6 @@ class AiService
         );
     }
 
-    /**
-     * Chat-History laden (letzte N Nachrichten)
-     */
     public function getChatHistory(int $webappId, int $userId, string $agentKey, int $limit = 20): array
     {
         $rows = $this->db->query(
@@ -404,10 +375,6 @@ class AiService
         return array_map(fn($r) => ['role' => $r->role, 'content' => $r->content], $rows);
     }
 
-    /**
-     * Verfügbare Modelle für eine WebApp zurückgeben.
-     * Prüft welche Keys konfiguriert sind.
-     */
     public function getAvailableModels(int $webappId): array
     {
         $available = [];
@@ -422,7 +389,7 @@ class AiService
                     'label'    => $this->getModelLabel($modelKey),
                 ];
             } catch (\RuntimeException $e) {
-                // Key nicht verfügbar → Modell nicht anzeigen
+                // Key nicht verfügbar
             }
         }
 
