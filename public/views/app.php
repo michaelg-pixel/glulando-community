@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260301-v29">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260301-v30">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -38,24 +38,25 @@
             <p>glulando wird geladen...</p>
         </div>
     </div>
-    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '2.9.0', env: 'production', debug: false };</script>
+    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '2.10.0', env: 'production', debug: false };</script>
     <!-- 1. Core SPA -->
-    <script src="/assets/js/app.js?v=20260301-v29"></script>
-    <script src="/assets/js/pages.js?v=20260301-v29"></script>
+    <script src="/assets/js/app.js?v=20260301-v30"></script>
+    <script src="/assets/js/pages.js?v=20260301-v30"></script>
     <!-- 2. Member Pages -->
-    <script src="/assets/js/member-pages.js?v=20260301-v29"></script>
-    <!-- 3. Admin: Editors + AI Generator -->
-    <script src="/assets/js/admin-editors.js?v=20260301-v29"></script>
-    <script src="/assets/js/admin-ai-generator.js?v=20260301-v29"></script>
+    <script src="/assets/js/member-pages.js?v=20260301-v30"></script>
+    <!-- 3. Admin: Editors + KI-Generator -->
+    <script src="/assets/js/admin-editors.js?v=20260301-v30"></script>
+    <script src="/assets/js/admin-ai-generator.js?v=20260301-v30"></script>
+    <script src="/assets/js/admin-ai-integration.js?v=20260301-v30"></script>
     <!-- 4. Admin: Pages -->
-    <script src="/assets/js/admin-pages.js?v=20260301-v29"></script>
-    <script src="/assets/js/admin-contentflow.js?v=20260301-v29"></script>
+    <script src="/assets/js/admin-pages.js?v=20260301-v30"></script>
+    <script src="/assets/js/admin-contentflow.js?v=20260301-v30"></script>
     <!-- 5. Admin: Patches -->
-    <script src="/assets/js/admin-patches.js?v=20260301-v29"></script>
-    <script src="/assets/js/settings-patches.js?v=20260301-v29"></script>
-    <script src="/assets/js/sidebar-patches.js?v=20260301-v29"></script>
+    <script src="/assets/js/admin-patches.js?v=20260301-v30"></script>
+    <script src="/assets/js/settings-patches.js?v=20260301-v30"></script>
+    <script src="/assets/js/sidebar-patches.js?v=20260301-v30"></script>
     <!-- 6. SuperAdmin -->
-    <script src="/assets/js/superadmin-pages.js?v=20260301-v29"></script>
-    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260301-v29"></script>
+    <script src="/assets/js/superadmin-pages.js?v=20260301-v30"></script>
+    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260301-v30"></script>
 </body>
 </html>
