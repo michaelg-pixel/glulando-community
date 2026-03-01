@@ -1,7 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v4
- * UPDATE 01.03.2026 #11: SuperAdmin-Check — Patches nur fuer Admin/Member
- * Landing Pages, ContentFlow, Skill Builder, SmartCRM nur fuer Nicht-SuperAdmin
+ * glulando SPA — Sidebar Patches v5
+ * UPDATE 01.03.2026 #18: Credit-Kalkulator Link im Admin-Menü
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -30,6 +29,12 @@ const _sidebarPatchInterval = setInterval(() => {
         if (ref) insertLink(ref, '/admin/skills', brainIcon(), 'Skill Builder', true);
     }
 
+    // Credit-Kalkulator (nach Analytics oder nach Skills)
+    if (!sidebar.querySelector('a[href="/admin/credits"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/skills"]') || sidebar.querySelector('a[href="/admin/analytics"]');
+        if (ref) insertLink(ref, '/admin/credits', creditIcon(), 'Credits & Marge', true);
+    }
+
     // SmartCRM
     if (!sidebar.querySelector('a[href="/crm"]')) {
         const ref = sidebar.querySelector('a[href="/admin/booking"]');
@@ -56,6 +61,7 @@ function calendarIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="c
 function brainIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a7 7 0 0 0-7 7c0 3 2 5 4 6v3h6v-3c2-1 4-3 4-6a7 7 0 0 0-7-7z"/><line x1="9" y1="21" x2="15" y2="21"/></svg>'; }
 function targetIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>'; }
 function pageIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>'; }
+function creditIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><line x1="12" y1="6" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="18"/></svg>'; }
 
 // Route: Admin CRM
 if (typeof Router !== 'undefined') {
