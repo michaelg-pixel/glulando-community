@@ -2,7 +2,7 @@
 /**
  * glulando.de — Route Definitions
  * REST API v1 — Block 1-20
- * UPDATE 01.03.2026 #10: Landing Pages + Version 2.0.0
+ * UPDATE 01.03.2026 #10: Landing Pages + Webinar-Erweiterungen + Version 2.0.0
  */
 
 use Glulando\Core\Router;
@@ -59,14 +59,14 @@ return function (Router $router) {
     $router->get('/api/v1/email/confirm/{token}', [ComplianceController::class, 'confirmOptIn']);
     $router->get('/api/v1/launch/health',      [ComplianceController::class, 'healthCheck']);
 
+    // ─── Landing Pages (oeffentlich) ────────────────────────
+    $router->get('/api/v1/p/{slug}',           [LandingPageController::class, 'showPublic']);
+    $router->post('/api/v1/p/{slug}/optin',    [LandingPageController::class, 'optinSubmit']);
+
     // ─── SmartBooking oeffentlich ───────────────────────────
     $router->get('/api/v1/booking/{slug}/available', [AddOnController::class, 'bookingAvailable']);
     $router->post('/api/v1/booking/{slug}/book',     [AddOnController::class, 'bookingBook']);
     $router->post('/api/v1/booking/{id}/cancel',     [AddOnController::class, 'bookingCancel']);
-
-    // ─── Landing Pages (oeffentlich) ────────────────────────
-    $router->get('/api/v1/p/{slug}',           [LandingPageController::class, 'showPublic']);
-    $router->post('/api/v1/p/{slug}/optin',    [LandingPageController::class, 'optinSubmit']);
 
     // ═══════════════════════════════════════════════════════════
     // GESCHUETZTE ROUTES (Auth required)
@@ -180,7 +180,7 @@ return function (Router $router) {
         $r->delete('/members/{id}', [CustomerAdminController::class, 'deleteMember']);
         $r->get('/members/export', [CustomerAdminController::class, 'exportMembers']);
 
-        // Settings: General, AI, API-Keys (bestehend)
+        // Settings
         $r->get('/settings/general', [CustomerAdminController::class, 'getGeneralSettings']);
         $r->patch('/settings/general', [CustomerAdminController::class, 'updateGeneralSettings']);
         $r->get('/settings/api-keys', [CustomerAdminController::class, 'getApiKeys']);
@@ -192,8 +192,6 @@ return function (Router $router) {
         $r->post('/settings/digistore/products', [CustomerAdminController::class, 'addDigistoreProduct']);
         $r->get('/settings/email', [CustomerAdminController::class, 'getEmailSettings']);
         $r->patch('/settings/email/templates/{type}', [CustomerAdminController::class, 'updateEmailTemplate']);
-
-        // Settings: Credits + Notifications (NEU)
         $r->get('/settings/credits', [AdminSettingsExtraController::class, 'getCreditSettings']);
         $r->patch('/settings/credits', [AdminSettingsExtraController::class, 'updateCreditSettings']);
         $r->get('/settings/notifications', [AdminSettingsExtraController::class, 'getNotificationSettings']);
@@ -215,7 +213,7 @@ return function (Router $router) {
         $r->get('/skills/analytics', [SkillController::class, 'analytics']);
         $r->get('/skills/gaps', [SkillController::class, 'gaps']);
 
-        // Credit Packages (Admin CRUD)
+        // Credit Packages
         $r->get('/credits/packages', [CreditSettingsController::class, 'packages']);
         $r->post('/credits/packages', [CreditSettingsController::class, 'createPackage']);
         $r->patch('/credits/packages/{id}', [CreditSettingsController::class, 'updatePackage']);
@@ -257,7 +255,7 @@ return function (Router $router) {
         $r->delete('/vsls/{id}', [VslController::class, 'delete']);
         $r->patch('/vsls/{id}/publish', [VslController::class, 'togglePublish']);
 
-        // Landing Pages
+        // ★ NEU: Landing Pages
         $r->get('/landing-pages', [LandingPageController::class, 'index']);
         $r->post('/landing-pages', [LandingPageController::class, 'create']);
         $r->get('/landing-pages/{id}', [LandingPageController::class, 'show']);
