@@ -2,6 +2,7 @@
 /**
  * glulando.de — Route Definitions
  * REST API v1 — Block 1-17
+ * UPDATE 01.03.2026: ChatController v2 Route (/chat/models)
  * UPDATE 28.02.2026 #4: Version bump 1.5.0 + Launch-Check Routes
  */
 
@@ -106,6 +107,7 @@ return function (Router $router) {
         $r->post('/chat/message',         [ChatController::class, 'message']);
         $r->get('/chat/history',          [ChatController::class, 'history']);
         $r->get('/chat/agents',           [ChatController::class, 'agents']);
+        $r->get('/chat/models',           [ChatController::class, 'availableModels']);
         $r->delete('/chat/history',       [ChatController::class, 'clearHistory']);
         $r->get('/chat/memory',           [ChatController::class, 'getMemory']);
         $r->delete('/chat/memory',        [ChatController::class, 'clearMemory']);
@@ -342,7 +344,7 @@ return function (Router $router) {
 
     // ─── Health Check ───────────────────────────────────────
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '1.5.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '1.6.0', 'time' => date('c')]);
     });
 
     // ─── Platform Info (oeffentlich) ────────────────────────
@@ -352,7 +354,7 @@ return function (Router $router) {
         $info = [];
         foreach ($settings as $s) { $info[$s->key] = $s->value; }
         \Glulando\Core\Response::success([
-            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '1.5.0',
+            'platform' => 'glulando', 'version' => $info['platform_version'] ?? '1.6.0',
             'maintenance' => ($info['maintenance_mode'] ?? 'false') === 'true',
             'signup_credits' => (int) ($info['signup_credits'] ?? 10),
         ]);
