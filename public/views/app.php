@@ -23,7 +23,6 @@
         body.dark { background: #0F172A; color: #E2E8F0; }
         body.dark #app-loading .spinner { border-color: #1E3A5F; border-top-color: #3B82F6; }
         body.dark #app-loading p { color: #94A3B8; }
-        /* Modal Styles */
         .modal-overlay { position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px; }
         .modal { background:var(--bg-primary,#fff);border-radius:16px;width:100%;box-shadow:0 25px 50px rgba(0,0,0,0.25); }
         .modal-header { padding:16px 20px;border-bottom:1px solid var(--border,#E5E7EB); }
@@ -45,15 +44,20 @@
             version: '2.4.0',
             env: 'production',
             debug: false,
-            features: {},
-            tenant: null,
         };
     </script>
+    <!-- Core -->
     <script src="/assets/js/app.js?v=20260301-v24"></script>
     <script src="/assets/js/pages.js?v=20260301-v24"></script>
+    <!-- Member -->
     <script src="/assets/js/member-pages.js?v=20260301-v24"></script>
+    <!-- Admin: Editors (Modals) MUSS vor admin-pages/patches laden -->
     <script src="/assets/js/admin-editors.js?v=20260301-v24"></script>
+    <!-- Admin: Pages (Tabellen, Dashboards) -->
     <script src="/assets/js/admin-pages.js?v=20260301-v24"></script>
+    <!-- Admin: Patches (Modals an Buttons binden) MUSS nach admin-pages laden -->
+    <script src="/assets/js/admin-patches.js?v=20260301-v24"></script>
+    <!-- SuperAdmin -->
     <script src="/assets/js/superadmin-pages.js?v=20260301-v24"></script>
     <script src="/assets/js/superadmin-dashboard-v2.js?v=20260301-v24"></script>
 </body>
