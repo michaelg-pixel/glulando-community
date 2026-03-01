@@ -1,18 +1,16 @@
 <?php
 /**
- * glulando.de — File Upload Controller
- * Lokaler Upload für Logos, Thumbnails, Medien.
- * 
- * Ohne Bunny CDN: Dateien landen in /public/uploads/{webapp_id}/
- * Mit Bunny CDN: Admin trägt Bunny-Keys ein → Upload geht zu Bunny.
+ * glulando.de — File Upload Controller v2.1
+ * Lokaler Upload für Logos, Thumbnails, Medien, Sprachnachrichten.
  * 
  * Endpunkte:
  * - POST /admin/upload/image   → Bild hochladen (Logo, Thumbnail)
  * - POST /admin/upload/media   → Video/Audio (größere Dateien)
+ * - POST /upload/voice          → Sprachnachricht (Base64 → Datei)
  * - GET  /uploads/{webapp_id}/{filename} → Datei ausliefern
  *
- * Max Upload: Images 5MB, Media 500MB
- * Erlaubte Formate: jpg, png, gif, webp, svg | mp4, webm, mp3
+ * Max Upload: Images 5MB, Media 500MB, Voice 10MB
+ * Erlaubte Formate: jpg, png, gif, webp, svg | mp4, webm, mp3 | webm, ogg, wav
  */
 
 namespace Glulando\Controllers;
@@ -28,10 +26,110 @@ class UploadController
     private const MEDIA_TYPES = ['video/mp4', 'video/webm', 'audio/mpeg', 'audio/mp3'];
     private const MAX_IMAGE_SIZE = 5 * 1024 * 1024;    // 5 MB
     private const MAX_MEDIA_SIZE = 500 * 1024 * 1024;  // 500 MB
+    private const MAX_VOICE_SIZE = 10 * 1024 * 1024;   // 10 MB
 
     public function __construct()
     {
         $this->db = Database::getInstance();
+    }
+
+    /**
+     * POST /api/v1/upload/voice
+     * JSON Body: { audio_base64: "data:audio/webm;base64,...", ticket_id?: 123 }
+     * Speichert Sprachnachricht auf dem Server-Dateisystem.
+     * Gibt die URL zurück die in media_url gespeichert werden kann.
+     */
+    public function uploadVoice(): void
+    {
+        $userId = $GLOBALS['user_id'] ?? null;
+        if (!$userId) {
+            Response::error('Nicht autorisiert.', 401);
+            return;
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true);
+        $audioBase64 = $data['audio_base64'] ?? '';
+        $ticketId    = (int) ($data['ticket_id'] ?? 0);
+        $purpose     = $data['purpose'] ?? 'support';
+
+        if (empty($audioBase64)) {
+            Response::error('Keine Audio-Daten gesendet.', 422);
+            return;
+        }
+
+        // Base64 Data-URL parsen: "data:audio/webm;base64,GkXfo59..."
+        $parts = explode(',', $audioBase64, 2);
+        if (count($parts) !== 2) {
+            Response::error('Ungültiges Audio-Format. Erwartet: data:audio/...;base64,...', 422);
+            return;
+        }
+
+        $rawData = base64_decode($parts[1], true);
+        if ($rawData === false) {
+            Response::error('Base64-Dekodierung fehlgeschlagen.', 422);
+            return;
+        }
+
+        // Größe prüfen
+        $size = strlen($rawData);
+        if ($size > self::MAX_VOICE_SIZE) {
+            Response::error('Sprachnachricht zu groß. Max 10 MB.', 422);
+            return;
+        }
+        if ($size < 100) {
+            Response::error('Sprachnachricht zu kurz.', 422);
+            return;
+        }
+
+        // MIME-Type aus Header extrahieren
+        $mimeMatch = [];
+        preg_match('/data:(audio\/[a-z0-9]+);/', $parts[0], $mimeMatch);
+        $mimeType = $mimeMatch[1] ?? 'audio/webm';
+
+        // Extension bestimmen
+        $extMap = [
+            'audio/webm' => 'webm',
+            'audio/ogg'  => 'ogg',
+            'audio/wav'  => 'wav',
+            'audio/mpeg' => 'mp3',
+            'audio/mp3'  => 'mp3',
+            'audio/mp4'  => 'm4a',
+        ];
+        $ext = $extMap[$mimeType] ?? 'webm';
+
+        // Upload-Verzeichnis erstellen
+        $uploadDir = $_SERVER['DOCUMENT_ROOT'] . '/uploads/voice';
+        if (!is_dir($uploadDir)) {
+            mkdir($uploadDir, 0755, true);
+        }
+
+        // Sicherer Dateiname
+        $filename = sprintf(
+            'voice_%s_%d_%s.%s',
+            $purpose,
+            $ticketId ?: $userId,
+            time() . '_' . bin2hex(random_bytes(4)),
+            $ext
+        );
+
+        $targetPath = "{$uploadDir}/{$filename}";
+
+        // Datei schreiben
+        $written = file_put_contents($targetPath, $rawData);
+        if ($written === false) {
+            Response::error('Datei konnte nicht gespeichert werden.', 500);
+            return;
+        }
+
+        $url = "/uploads/voice/{$filename}";
+
+        Response::success([
+            'url'      => $url,
+            'filename' => $filename,
+            'size'     => $size,
+            'type'     => $mimeType,
+            'duration_estimate' => max(1, (int) round($size / 16000)),
+        ]);
     }
 
     /**
@@ -50,7 +148,6 @@ class UploadController
         $file = $_FILES['file'];
         $purpose = $_POST['purpose'] ?? 'general';
 
-        // Validierung
         if ($file['error'] !== UPLOAD_ERR_OK) {
             Response::error('Upload-Fehler: ' . $this->uploadErrorMsg($file['error']), 422);
         }
@@ -97,19 +194,14 @@ class UploadController
         Response::success($result, 'Datei hochgeladen.');
     }
 
-    /**
-     * Datei speichern — lokal oder Bunny CDN.
-     */
     private function storeFile(array $file, int $webappId, string $purpose): array
     {
-        // Bunny CDN verfügbar?
         $bunnyKey = $this->getBunnyKey($webappId);
 
         if ($bunnyKey) {
             return $this->uploadToBunny($file, $webappId, $purpose, $bunnyKey);
         }
 
-        // Lokaler Upload
         return $this->uploadLocal($file, $webappId, $purpose);
     }
 
@@ -120,7 +212,6 @@ class UploadController
             mkdir($uploadDir, 0755, true);
         }
 
-        // Sicherer Dateiname
         $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
         $ext = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $ext));
         $filename = $purpose . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
@@ -167,7 +258,6 @@ class UploadController
         curl_close($ch);
 
         if ($httpCode >= 400) {
-            // Fallback: lokal speichern
             error_log("Bunny Upload failed (HTTP {$httpCode}), falling back to local");
             return $this->uploadLocal($file, $webappId, $purpose);
         }
