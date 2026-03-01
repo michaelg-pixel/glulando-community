@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v2.1
- * UPDATE 01.03.2026 #11: KI-Content-Generator Routes
+ * glulando.de — Route Definitions v2.2
+ * UPDATE 01.03.2026 #12: fal.ai Bild-Generierung + Bunny Video-Upload Routes
  */
 
 use Glulando\Core\Router;
@@ -194,12 +194,18 @@ return function (Router $router) {
         // Upload
         $r->post('/upload/image', [UploadController::class, 'uploadImage']);
         $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
-        // KI-Content-Generator
+        // KI-Content-Generator (Text)
         $r->post('/generate/webinar', [ContentGeneratorController::class, 'generateWebinar']);
         $r->post('/generate/course', [ContentGeneratorController::class, 'generateCourse']);
         $r->post('/generate/vsl', [ContentGeneratorController::class, 'generateVsl']);
         $r->post('/generate/landing', [ContentGeneratorController::class, 'generateLanding']);
         $r->post('/generate/emails', [ContentGeneratorController::class, 'generateEmails']);
+        // KI-Bild-Generierung (fal.ai)
+        $r->post('/generate/image', [ContentGeneratorController::class, 'generateImage']);
+        // Bunny.net Video-Upload + Status
+        $r->post('/generate/upload-video', [ContentGeneratorController::class, 'uploadVideo']);
+        $r->get('/generate/video-status/{id}', [ContentGeneratorController::class, 'videoStatus']);
+        // Generator History
         $r->get('/generate/jobs', [ContentGeneratorController::class, 'jobs']);
         $r->get('/generate/jobs/{id}', [ContentGeneratorController::class, 'jobDetail']);
         // Skills
@@ -325,12 +331,12 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.1.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.2.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'2.1.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'2.2.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
