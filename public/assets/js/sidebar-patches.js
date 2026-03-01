@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v6
- * UPDATE 01.03.2026 #21: API-Integrationen Link im Admin-Menü
+ * glulando SPA — Sidebar Patches v7
+ * UPDATE 01.03.2026 #22: Agent-Tools + Prompt-Preview Links
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -8,7 +8,18 @@ const _sidebarPatchInterval = setInterval(() => {
     if (!sidebar) return;
 
     const isSuperAdmin = typeof State !== 'undefined' && State.user?.role === 'superadmin';
-    if (isSuperAdmin) return;
+
+    // SuperAdmin: Agent-Tools + Prompt-Preview
+    if (isSuperAdmin) {
+        if (!sidebar.querySelector('a[href="/admin/agent-tools"]')) {
+            const ref = sidebar.querySelector('a[href="/superadmin/providers"]');
+            if (ref) {
+                insertLink(ref, '/admin/agent-tools', robotIcon(), 'Agent-Tools', true);
+                insertLink(ref.nextSibling?.nextSibling || ref.nextSibling, '/admin/prompt-preview', brainIcon(), 'Prompt-Preview', true);
+            }
+        }
+        return;
+    }
 
     // Landing Pages
     if (!sidebar.querySelector('a[href="/admin/landing-pages"]')) {
@@ -40,6 +51,12 @@ const _sidebarPatchInterval = setInterval(() => {
         if (ref) insertLink(ref, '/admin/integrations', plugIcon(), 'API-Integrationen', true);
     }
 
+    // Agent-Tools
+    if (!sidebar.querySelector('a[href="/admin/agent-tools"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/integrations"]') || sidebar.querySelector('a[href="/admin/credits"]');
+        if (ref) insertLink(ref, '/admin/agent-tools', robotIcon(), 'Agent-Tools', true);
+    }
+
     // SmartCRM
     if (!sidebar.querySelector('a[href="/crm"]')) {
         const ref = sidebar.querySelector('a[href="/admin/booking"]');
@@ -58,8 +75,8 @@ function insertLink(beforeEl, href, iconSvg, label, after = false) {
     const a = document.createElement('a');
     a.href = href; a.setAttribute('data-link', '');
     a.innerHTML = `<span class="icon">${iconSvg}</span> ${label}`;
-    if (after) beforeEl.parentNode.insertBefore(a, beforeEl.nextSibling);
-    else beforeEl.parentNode.insertBefore(a, beforeEl);
+    if (after && beforeEl) beforeEl.parentNode.insertBefore(a, beforeEl.nextSibling);
+    else if (beforeEl) beforeEl.parentNode.insertBefore(a, beforeEl);
 }
 
 function calendarIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>'; }
@@ -68,12 +85,13 @@ function targetIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="cur
 function pageIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>'; }
 function creditIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><line x1="12" y1="6" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="18"/></svg>'; }
 function plugIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>'; }
+function robotIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 11V3"/><circle cx="12" cy="3" r="1"/><path d="M7 15h.01M17 15h.01M7 19h10"/></svg>'; }
 
 // Route: Admin CRM
 if (typeof Router !== 'undefined') {
     Router.add('/admin/crm', async (p, el) => {
         Layout.setTitle('SmartCRM');
         if (typeof PageCRM === 'function') await PageCRM(p, el);
-        else el.innerHTML = '<div class="empty-state"><div class="icon">🎯</div><h3>SmartCRM</h3><p>CRM wird geladen...</p></div>';
+        else el.innerHTML = '<div class="empty-state"><div class="icon">🎯</div><h3>SmartCRM</h3></div>';
     }, { auth: true, admin: true });
 }
