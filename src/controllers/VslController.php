@@ -1,17 +1,7 @@
 <?php
 /**
- * glulando.de — VSL Controller
- * Block 9: Video Sales Letters — Conversion-optimierte Verkaufsseiten.
- *
- * Endpunkte (User):
- * - GET    /vsls/{id}                  → VSL-Seite laden (Video + CTA + Countdown)
- *
- * Endpunkte (Admin):
- * - GET    /admin/vsls                 → Alle VSLs auflisten
- * - POST   /admin/vsls                → VSL erstellen
- * - PATCH  /admin/vsls/{id}           → VSL bearbeiten
- * - DELETE /admin/vsls/{id}           → VSL löschen
- * - PATCH  /admin/vsls/{id}/publish   → Veröffentlichen/Zurückziehen
+ * glulando.de — VSL Controller v2
+ * UPDATE 01.03.2026 #10: Admin-Index mit allen Feldern + status in update erlaubt
  */
 
 namespace Glulando\Controllers;
@@ -30,10 +20,6 @@ class VslController
 
     // ─── User/Public ────────────────────────────────────────
 
-    /**
-     * GET /api/v1/vsls/{id}
-     * VSL-Seite: Minimalistisch, Video, CTA ab Timestamp, Countdown, Exit-Popup.
-     */
     public function show(array $params): void
     {
         $user = $this->getAuthUser();
@@ -44,42 +30,27 @@ class VslController
             "SELECT * FROM vsls WHERE id = ? AND webapp_id = ? AND status = 'published'",
             [$vslId, $webapp->id]
         );
-
-        if (!$v) {
-            Response::error('VSL nicht gefunden oder nicht veröffentlicht.', 404);
-        }
+        if (!$v) { Response::error('VSL nicht gefunden oder nicht veröffentlicht.', 404); }
 
         Response::success([
             'vsl' => [
-                'id'          => $v->id,
-                'title'       => $v->title,
-                'video_url'   => $v->video_url,
-                'headline'    => $v->headline,
-                'subheadline' => $v->subheadline,
-                'background_color' => $v->background_color,
-                'text_color'       => $v->text_color,
+                'id' => $v->id, 'title' => $v->title, 'video_url' => $v->video_url,
+                'headline' => $v->headline, 'subheadline' => $v->subheadline,
+                'background_color' => $v->background_color, 'text_color' => $v->text_color,
             ],
             'cta' => [
-                'enabled'   => (bool) $v->cta_enabled,
-                'timestamp' => (int) $v->cta_timestamp,
-                'text'      => $v->cta_text,
-                'url'       => $v->cta_url,
+                'enabled' => (bool) $v->cta_enabled, 'timestamp' => (int) $v->cta_timestamp,
+                'text' => $v->cta_text, 'url' => $v->cta_url,
             ],
-            'countdown' => [
-                'enabled' => (bool) $v->countdown_enabled,
-                'minutes' => (int) $v->countdown_minutes,
-            ],
-            'exit_popup' => [
-                'enabled' => (bool) $v->exit_popup_enabled,
-                'text'    => $v->exit_popup_text,
-            ],
+            'countdown' => ['enabled' => (bool) $v->countdown_enabled, 'minutes' => (int) $v->countdown_minutes],
+            'exit_popup' => ['enabled' => (bool) $v->exit_popup_enabled, 'text' => $v->exit_popup_text],
         ]);
     }
 
-    // ─── Admin-Endpunkte ────────────────────────────────────
+    // ─── Admin ──────────────────────────────────────────────
 
     /**
-     * GET /api/v1/admin/vsls
+     * GET /api/v1/admin/vsls — ALLE Felder für Editor
      */
     public function index(array $params): void
     {
@@ -87,24 +58,33 @@ class VslController
         $webapp = $this->getWebApp($user);
 
         $vsls = $this->db->query(
-            "SELECT id, title, headline, status, created_at FROM vsls WHERE webapp_id = ? ORDER BY created_at DESC",
+            "SELECT * FROM vsls WHERE webapp_id = ? ORDER BY created_at DESC",
             [$webapp->id]
         );
 
         $items = array_map(fn($v) => [
-            'id'         => $v->id,
-            'title'      => $v->title,
-            'headline'   => $v->headline,
-            'status'     => $v->status,
-            'created_at' => $v->created_at,
+            'id'                => $v->id,
+            'title'             => $v->title,
+            'video_url'         => $v->video_url,
+            'headline'          => $v->headline,
+            'subheadline'       => $v->subheadline,
+            'cta_enabled'       => (bool) ($v->cta_enabled ?? true),
+            'cta_timestamp'     => (int) ($v->cta_timestamp ?? 0),
+            'cta_text'          => $v->cta_text,
+            'cta_url'           => $v->cta_url,
+            'countdown_enabled' => (bool) ($v->countdown_enabled ?? false),
+            'countdown_minutes' => (int) ($v->countdown_minutes ?? 0),
+            'exit_popup_enabled'=> (bool) ($v->exit_popup_enabled ?? false),
+            'exit_popup_text'   => $v->exit_popup_text,
+            'background_color'  => $v->background_color ?? '#000000',
+            'text_color'        => $v->text_color ?? '#FFFFFF',
+            'status'            => $v->status,
+            'created_at'        => $v->created_at,
         ], $vsls);
 
         Response::success(['vsls' => $items, 'count' => count($items)]);
     }
 
-    /**
-     * POST /api/v1/admin/vsls
-     */
     public function create(array $params): void
     {
         $user = $this->getAuthUser();
@@ -112,9 +92,7 @@ class VslController
         $input = $this->getJsonInput();
 
         $title = trim($input['title'] ?? '');
-        if (empty($title)) {
-            Response::error('Titel ist erforderlich.', 422);
-        }
+        if (empty($title)) { Response::error('Titel ist erforderlich.', 422); }
 
         $id = $this->db->insert(
             "INSERT INTO vsls (webapp_id, title, video_url, headline, subheadline,
@@ -124,30 +102,18 @@ class VslController
              background_color, text_color, status, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', NOW())",
             [
-                $webapp->id,
-                $title,
-                $input['video_url'] ?? null,
-                $input['headline'] ?? null,
-                $input['subheadline'] ?? null,
-                $input['cta_enabled'] ?? 1,
-                $input['cta_timestamp'] ?? 0,
-                $input['cta_text'] ?? null,
-                $input['cta_url'] ?? null,
-                $input['countdown_enabled'] ?? 0,
-                $input['countdown_minutes'] ?? 0,
-                $input['exit_popup_enabled'] ?? 0,
-                $input['exit_popup_text'] ?? null,
-                $input['background_color'] ?? '#000000',
-                $input['text_color'] ?? '#FFFFFF',
+                $webapp->id, $title,
+                $input['video_url'] ?? null, $input['headline'] ?? null, $input['subheadline'] ?? null,
+                $input['cta_enabled'] ?? 1, $input['cta_timestamp'] ?? 0, $input['cta_text'] ?? null, $input['cta_url'] ?? null,
+                $input['countdown_enabled'] ?? 0, $input['countdown_minutes'] ?? 0,
+                $input['exit_popup_enabled'] ?? 0, $input['exit_popup_text'] ?? null,
+                $input['background_color'] ?? '#000000', $input['text_color'] ?? '#FFFFFF',
             ]
         );
 
-        Response::success(['id' => $id, 'title' => $title], 'VSL erstellt (als Entwurf).', 201);
+        Response::success(['id' => $id, 'title' => $title], 'VSL erstellt.', 201);
     }
 
-    /**
-     * PATCH /api/v1/admin/vsls/{id}
-     */
     public function update(array $params): void
     {
         $user = $this->getAuthUser();
@@ -155,67 +121,42 @@ class VslController
         $input = $this->getJsonInput();
         $vslId = (int) ($params['id'] ?? 0);
 
-        $v = $this->db->queryOne(
-            "SELECT id FROM vsls WHERE id = ? AND webapp_id = ?",
-            [$vslId, $webapp->id]
-        );
-        if (!$v) {
-            Response::error('VSL nicht gefunden.', 404);
-        }
+        $v = $this->db->queryOne("SELECT id FROM vsls WHERE id = ? AND webapp_id = ?", [$vslId, $webapp->id]);
+        if (!$v) { Response::error('VSL nicht gefunden.', 404); }
 
         $allowed = ['title', 'video_url', 'headline', 'subheadline',
                      'cta_enabled', 'cta_timestamp', 'cta_text', 'cta_url',
                      'countdown_enabled', 'countdown_minutes',
                      'exit_popup_enabled', 'exit_popup_text',
-                     'background_color', 'text_color'];
+                     'background_color', 'text_color', 'status'];
 
-        $fields = [];
-        $values = [];
+        $fields = []; $values = [];
         foreach ($allowed as $f) {
-            if (isset($input[$f])) {
+            if (array_key_exists($f, $input)) {
                 $fields[] = "{$f} = ?";
                 $values[] = $input[$f];
             }
         }
-
-        if (empty($fields)) {
-            Response::error('Keine Änderungen.', 422);
-        }
+        if (empty($fields)) { Response::error('Keine Änderungen.', 422); }
 
         $values[] = $vslId;
-        $this->db->execute(
-            "UPDATE vsls SET " . implode(', ', $fields) . " WHERE id = ?",
-            $values
-        );
-
+        $this->db->execute("UPDATE vsls SET " . implode(', ', $fields) . " WHERE id = ?", $values);
         Response::success(null, 'VSL aktualisiert.');
     }
 
-    /**
-     * DELETE /api/v1/admin/vsls/{id}
-     */
     public function delete(array $params): void
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
         $vslId = (int) ($params['id'] ?? 0);
 
-        $v = $this->db->queryOne(
-            "SELECT id FROM vsls WHERE id = ? AND webapp_id = ?",
-            [$vslId, $webapp->id]
-        );
-        if (!$v) {
-            Response::error('VSL nicht gefunden.', 404);
-        }
+        $v = $this->db->queryOne("SELECT id FROM vsls WHERE id = ? AND webapp_id = ?", [$vslId, $webapp->id]);
+        if (!$v) { Response::error('VSL nicht gefunden.', 404); }
 
         $this->db->execute("DELETE FROM vsls WHERE id = ?", [$vslId]);
         Response::success(null, 'VSL gelöscht.');
     }
 
-    /**
-     * PATCH /api/v1/admin/vsls/{id}/publish
-     * Body: { "status": "published" }
-     */
     public function togglePublish(array $params): void
     {
         $user = $this->getAuthUser();
@@ -223,17 +164,11 @@ class VslController
         $input = $this->getJsonInput();
         $vslId = (int) ($params['id'] ?? 0);
 
-        $v = $this->db->queryOne(
-            "SELECT id FROM vsls WHERE id = ? AND webapp_id = ?",
-            [$vslId, $webapp->id]
-        );
-        if (!$v) {
-            Response::error('VSL nicht gefunden.', 404);
-        }
+        $v = $this->db->queryOne("SELECT id FROM vsls WHERE id = ? AND webapp_id = ?", [$vslId, $webapp->id]);
+        if (!$v) { Response::error('VSL nicht gefunden.', 404); }
 
         $newStatus = ($input['status'] ?? '') === 'published' ? 'published' : 'draft';
         $this->db->execute("UPDATE vsls SET status = ? WHERE id = ?", [$newStatus, $vslId]);
-
         Response::success(['status' => $newStatus], $newStatus === 'published' ? 'VSL veröffentlicht.' : 'VSL zurückgezogen.');
     }
 
