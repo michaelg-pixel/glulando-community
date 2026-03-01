@@ -1,14 +1,14 @@
 <?php
 /**
- * glulando.de — Post Controller
- * Block 4: Community Feed — Posts CRUD + Feed-Algorithmus.
+ * glulando.de — Post Controller v2.0
+ * UPDATE 01.03.2026: is_pinned Feld + Pin-Endpoint + Feed-Sortierung
  *
  * Endpunkte:
  * - GET    /feed              → Community Feed (paginiert, gepinnte zuerst)
  * - POST   /posts             → Neuen Post erstellen
  * - GET    /posts/{id}        → Einzelnen Post mit Kommentaren laden
  * - PATCH  /posts/{id}        → Post bearbeiten (nur eigene)
- * - DELETE /posts/{id}        → Post löschen (eigene oder Admin)
+ * - DELETE /posts/{id}        → Post loeschen (eigene oder Admin)
  * - POST   /posts/{id}/pin    → Post pinnen/unpinnen (Admin only)
  */
 
@@ -31,7 +31,6 @@ class PostController
 
     /**
      * GET /api/v1/feed?page=1&limit=20
-     * Community Feed: Chronologisch, gepinnte Posts zuerst.
      */
     public function feed(array $params): void
     {
@@ -42,28 +41,24 @@ class PostController
         $limit = min((int) ($_GET['limit'] ?? self::FEED_LIMIT), 50);
         $offset = ($page - 1) * $limit;
 
-        // Gesamtzahl
         $total = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM posts WHERE webapp_id = ?",
             [$webapp->id]
         );
 
-        // Posts laden: gepinnte zuerst, dann chronologisch
-        // Wir nutzen media_type = 'pinned' als Hack solange kein is_pinned Feld existiert
-        // Besser: ORDER BY created_at DESC mit separater Pin-Logik
+        // Gepinnte zuerst, dann chronologisch
         $posts = $this->db->query(
             "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type,
-                    p.likes_count, p.comments_count, p.created_at,
+                    p.likes_count, p.comments_count, p.is_pinned, p.created_at,
                     u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
              FROM posts p
              JOIN users u ON u.id = p.user_id
              WHERE p.webapp_id = ?
-             ORDER BY p.created_at DESC
+             ORDER BY p.is_pinned DESC, p.created_at DESC
              LIMIT ? OFFSET ?",
             [$webapp->id, $limit, $offset]
         );
 
-        // Hat der aktuelle User diese Posts geliked?
         $postIds = array_column($posts, 'id');
         $likedSet = [];
         if (!empty($postIds)) {
@@ -72,10 +67,11 @@ class PostController
                 "SELECT post_id FROM likes WHERE user_id = ? AND post_id IN ({$placeholders})",
                 array_merge([$user->sub], $postIds)
             );
-            foreach ($likes as $l) {
-                $likedSet[$l->post_id] = true;
-            }
+            foreach ($likes as $l) { $likedSet[$l->post_id] = true; }
         }
+
+        $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
+        $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
 
         $items = array_map(fn($p) => [
             'id'             => $p->id,
@@ -84,8 +80,10 @@ class PostController
             'media_type'     => $p->media_type,
             'likes_count'    => (int) $p->likes_count,
             'comments_count' => (int) $p->comments_count,
+            'is_pinned'      => (bool) ($p->is_pinned ?? 0),
             'liked_by_me'    => isset($likedSet[$p->id]),
             'is_mine'        => (int) $p->user_id === (int) $user->sub,
+            'is_admin'       => $isAdmin,
             'author'         => [
                 'id'     => $p->user_id,
                 'name'   => $p->author_name,
@@ -97,10 +95,11 @@ class PostController
 
         Response::success([
             'posts'      => $items,
+            'is_admin'   => $isAdmin,
             'pagination' => [
-                'page'       => $page,
-                'limit'      => $limit,
-                'total'      => (int) $total->cnt,
+                'page'        => $page,
+                'limit'       => $limit,
+                'total'       => (int) $total->cnt,
                 'total_pages' => ceil((int) $total->cnt / $limit),
             ],
         ]);
@@ -108,7 +107,6 @@ class PostController
 
     /**
      * POST /api/v1/posts
-     * Body: { "content": "...", "media_url": "...", "media_type": "image" }
      */
     public function create(array $params): void
     {
@@ -116,7 +114,6 @@ class PostController
         $webapp = $this->getWebApp($user);
         $input = $this->getJsonInput();
 
-        // Validierung
         $content = trim($input['content'] ?? '');
         $mediaUrl = $input['media_url'] ?? null;
         $mediaType = $input['media_type'] ?? 'none';
@@ -124,22 +121,15 @@ class PostController
         if (empty($content) && empty($mediaUrl)) {
             Response::error('Post braucht entweder Text oder ein Bild.', 422);
         }
-
         if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) {
             Response::error('Post darf maximal ' . self::MAX_CONTENT_LENGTH . ' Zeichen lang sein.', 422);
         }
-
-        if (!in_array($mediaType, ['image', 'video', 'none'])) {
-            $mediaType = 'none';
-        }
-
-        if ($mediaType !== 'none' && empty($mediaUrl)) {
-            $mediaType = 'none';
-        }
+        if (!in_array($mediaType, ['image', 'video', 'none'])) { $mediaType = 'none'; }
+        if ($mediaType !== 'none' && empty($mediaUrl)) { $mediaType = 'none'; }
 
         $postId = $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, created_at)
-             VALUES (?, ?, ?, ?, ?, 0, 0, NOW())",
+            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, created_at)
+             VALUES (?, ?, ?, ?, ?, 0, 0, 0, NOW())",
             [$webapp->id, $user->sub, $content, $mediaUrl, $mediaType]
         );
 
@@ -149,20 +139,16 @@ class PostController
             [$postId]
         );
 
-        Response::success([
-            'post' => $this->formatPost($post, $user->sub, false),
-        ], 'Post erstellt', 201);
+        Response::success(['post' => $this->formatPost($post, $user->sub, false)], 'Post erstellt', 201);
     }
 
     /**
      * GET /api/v1/posts/{id}
-     * Einzelner Post mit Kommentaren.
      */
     public function show(array $params): void
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
-
         $postId = (int) ($params['id'] ?? 0);
 
         $post = $this->db->queryOne(
@@ -171,25 +157,18 @@ class PostController
              WHERE p.id = ? AND p.webapp_id = ?",
             [$postId, $webapp->id]
         );
+        if (!$post) { Response::error('Post nicht gefunden.', 404); }
 
-        if (!$post) {
-            Response::error('Post nicht gefunden.', 404);
-        }
-
-        // Like-Status
         $liked = $this->db->queryOne(
             "SELECT id FROM likes WHERE post_id = ? AND user_id = ?",
             [$postId, $user->sub]
         );
 
-        // Kommentare laden (flach, mit parent_id für Frontend-Nesting)
         $comments = $this->db->query(
             "SELECT c.id, c.user_id, c.parent_id, c.content, c.created_at,
                     u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
-             FROM comments c
-             JOIN users u ON u.id = c.user_id
-             WHERE c.post_id = ?
-             ORDER BY c.created_at ASC",
+             FROM comments c JOIN users u ON u.id = c.user_id
+             WHERE c.post_id = ? ORDER BY c.created_at ASC",
             [$postId]
         );
 
@@ -199,10 +178,8 @@ class PostController
             'content'    => $c->content,
             'is_mine'    => (int) $c->user_id === (int) $user->sub,
             'author'     => [
-                'id'     => $c->user_id,
-                'name'   => $c->author_name,
-                'avatar' => $c->author_avatar,
-                'role'   => $c->author_role,
+                'id' => $c->user_id, 'name' => $c->author_name,
+                'avatar' => $c->author_avatar, 'role' => $c->author_role,
             ],
             'created_at' => $c->created_at,
         ], $comments);
@@ -215,43 +192,30 @@ class PostController
 
     /**
      * PATCH /api/v1/posts/{id}
-     * Body: { "content": "..." }
      */
     public function update(array $params): void
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
         $input = $this->getJsonInput();
-
         $postId = (int) ($params['id'] ?? 0);
 
         $post = $this->db->queryOne(
             "SELECT id, user_id FROM posts WHERE id = ? AND webapp_id = ?",
             [$postId, $webapp->id]
         );
-
-        if (!$post) {
-            Response::error('Post nicht gefunden.', 404);
-        }
-
+        if (!$post) { Response::error('Post nicht gefunden.', 404); }
         if ((int) $post->user_id !== (int) $user->sub) {
             Response::error('Du kannst nur eigene Posts bearbeiten.', 403);
         }
 
         $content = trim($input['content'] ?? '');
-        if (empty($content)) {
-            Response::error('Content darf nicht leer sein.', 422);
-        }
-
+        if (empty($content)) { Response::error('Content darf nicht leer sein.', 422); }
         if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) {
             Response::error('Post darf maximal ' . self::MAX_CONTENT_LENGTH . ' Zeichen lang sein.', 422);
         }
 
-        $this->db->execute(
-            "UPDATE posts SET content = ? WHERE id = ?",
-            [$content, $postId]
-        );
-
+        $this->db->execute("UPDATE posts SET content = ? WHERE id = ?", [$content, $postId]);
         Response::success(null, 'Post aktualisiert.');
     }
 
@@ -262,32 +226,54 @@ class PostController
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
-
         $postId = (int) ($params['id'] ?? 0);
 
         $post = $this->db->queryOne(
             "SELECT id, user_id FROM posts WHERE id = ? AND webapp_id = ?",
             [$postId, $webapp->id]
         );
+        if (!$post) { Response::error('Post nicht gefunden.', 404); }
 
-        if (!$post) {
-            Response::error('Post nicht gefunden.', 404);
-        }
-
-        // Eigener Post ODER Admin
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
 
         if ((int) $post->user_id !== (int) $user->sub && !$isAdmin) {
-            Response::error('Keine Berechtigung zum Löschen.', 403);
+            Response::error('Keine Berechtigung zum Loeschen.', 403);
         }
 
-        // Cascade: Kommentare + Likes löschen
         $this->db->execute("DELETE FROM comments WHERE post_id = ?", [$postId]);
         $this->db->execute("DELETE FROM likes WHERE post_id = ?", [$postId]);
         $this->db->execute("DELETE FROM posts WHERE id = ?", [$postId]);
 
-        Response::success(null, 'Post gelöscht.');
+        Response::success(null, 'Post geloescht.');
+    }
+
+    /**
+     * POST /api/v1/posts/{id}/pin — Toggle Pin (Admin only)
+     */
+    public function pin(array $params): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+
+        $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
+        if (!in_array($userRecord->role ?? '', ['admin', 'superadmin'])) {
+            Response::error('Nur Admins koennen Posts pinnen.', 403);
+        }
+
+        $postId = (int) ($params['id'] ?? 0);
+        $post = $this->db->queryOne(
+            "SELECT id, is_pinned FROM posts WHERE id = ? AND webapp_id = ?",
+            [$postId, $webapp->id]
+        );
+        if (!$post) { Response::error('Post nicht gefunden.', 404); }
+
+        $newPinned = $post->is_pinned ? 0 : 1;
+        $this->db->execute("UPDATE posts SET is_pinned = ? WHERE id = ?", [$newPinned, $postId]);
+
+        Response::success([
+            'is_pinned' => (bool) $newPinned,
+        ], $newPinned ? 'Post angepinnt.' : 'Post losgeloedt.');
     }
 
     // ─── Helpers ────────────────────────────────────────────
@@ -301,6 +287,7 @@ class PostController
             'media_type'     => $post->media_type,
             'likes_count'    => (int) $post->likes_count,
             'comments_count' => (int) $post->comments_count,
+            'is_pinned'      => (bool) ($post->is_pinned ?? 0),
             'liked_by_me'    => $liked,
             'is_mine'        => (int) $post->user_id === $currentUserId,
             'author'         => [
