@@ -1,5 +1,5 @@
 # 🔄 MASTER UPDATE — glulando.de
-*Stand: Februar 2026 — Ergänzungen & Korrekturen*
+*Stand: 01. Maerz 2026 — Ergaenzungen & Korrekturen*
 
 ---
 
@@ -14,7 +14,7 @@ Bei Konflikten gilt: **MASTER_UPDATE.md hat Vorrang.**
 ---
 
 ## KORREKTUR 1 — E-Mail Provider
-**Falsch überall:** Mailgun → **Korrekt:** Mailjet
+**Falsch ueberall:** Mailgun → **Korrekt:** Mailjet
 
 ```
 - Transaktionale Emails:  Mailjet SMTP / API
@@ -34,128 +34,26 @@ Bei Konflikten gilt: **MASTER_UPDATE.md hat Vorrang.**
 | Large  | 1000    | €75    | €0,075     |
 | XL     | 3000    | €189   | €0,063     |
 
-**Credits sind immer ganzzahlig. Stripe nimmt 1,4% + €0,25 — Small €9 wäre defizitär.**
+**Credits sind immer ganzzahlig. Stripe nimmt 1,4% + €0,25 — Small €9 waere defizitaer.**
 
 ---
 
-## KORREKTUR 3 — tenant_id vs. webapp_id — VOLLSTÄNDIGE MIGRATION
+## KORREKTUR 3 — tenant_id vs. webapp_id — VOLLSTAENDIGE MIGRATION
 
-> ⚠️ **BLOCKER: Muss als ERSTES gelöst werden bevor weitere Features gebaut werden.**
-> Alles andere baut auf dieser Grundlage auf.
+> ⚠️ **BLOCKER: Muss als ERSTES geloest werden bevor weitere Features gebaut werden.**
 
-### Klärung
+### Klaerung
 
 ```
 tenant_id  = der KUNDE (Person die glulando gekauft hat)
-             → Login, Rechnungen, Verträge, API-Keys
+             → Login, Rechnungen, Vertraege, API-Keys
              → 1 Kunde kann mehrere WebApps haben
 
 webapp_id  = die WEBAPP (das Produkt/Community des Kunden)
              → Alle Inhalte, Members, Credits, Settings
 
-Tabellen mit tenant_id die auf webapp_id umgestellt werden müssen:
-→ posts, courses, webinars, members, credits, sessions,
-  ai_provider_configs, gamification, behavior_events — ALLE
-  
 Tabellen die tenant_id BEHALTEN:
-→ tenants (= Kunden-Account)
-→ users (user gehört zu tenant)
-→ webapp_api_configs (API-Keys des Kunden)
-```
-
-### Migrations-SQL (einmalig ausführen)
-
-```sql
--- SCHRITT 1: Sicherstellen dass webapp_id Spalte existiert wo sie fehlt
--- (bereits korrekte Tabellen überspringen)
-
--- SCHRITT 2: Bestehende tenant_id-Werte auf webapp_id mappen
--- (nur wenn Spalte noch tenant_id heißt)
--- Beispiel für 'posts' Tabelle:
-
-ALTER TABLE posts
-  ADD COLUMN webapp_id BIGINT NULL AFTER tenant_id,
-  ADD INDEX idx_webapp (webapp_id);
-
--- Mapping: tenant → ihre erste webapp
-UPDATE posts p
-JOIN webapps w ON w.tenant_id = p.tenant_id
-SET p.webapp_id = w.id
-WHERE p.webapp_id IS NULL;
-
--- Nach Verifikation: NOT NULL setzen und alten Key droppen
-ALTER TABLE posts
-  MODIFY COLUMN webapp_id BIGINT NOT NULL,
-  DROP INDEX IF EXISTS idx_tenant,
-  DROP COLUMN tenant_id;
-
--- SCHRITT 3: Foreign Key setzen
-ALTER TABLE posts
-  ADD CONSTRAINT fk_posts_webapp
-  FOREIGN KEY (webapp_id) REFERENCES webapps(id) ON DELETE CASCADE;
-```
-
-### Migrations-Checkliste
-
-```
-Für JEDE der folgenden Tabellen: Schritte 1-3 oben ausführen
-
-[ ] posts
-[ ] courses
-[ ] course_lessons
-[ ] course_enrollments
-[ ] webinars
-[ ] webinar_registrations
-[ ] members / webapp_users
-[ ] credit_ledger
-[ ] credit_packages
-[ ] ai_provider_configs
-[ ] user_gamification
-[ ] user_behavior_events
-[ ] ai_reaction_rules
-[ ] coach_memory
-[ ] push_subscriptions
-[ ] conversion_events
-[ ] free_user_nurture
-[ ] custom_domains
-
-Tabellen die tenant_id BEHALTEN (nicht anfassen):
-[x] tenants           ← das IST die Kunden-Tabelle
-[x] users             ← user.tenant_id = welchem Kunden gehört der User
-[x] webapp_api_configs ← API-Keys gehören zum Tenant, nicht zur WebApp
-```
-
-### PHP-Code-Änderung (überall im Backend)
-
-```php
-// FALSCH — wird überall gesucht und ersetzt:
-WHERE tenant_id = ?
-
-// RICHTIG:
-WHERE webapp_id = ?
-
-// Suche im Backend nach:
-// grep -r "tenant_id" /var/www/glulando/app/ --include="*.php"
-// → Jede Fundstelle einzeln prüfen:
-//   - Feature-Tabelle → webapp_id
-//   - User/Billing-Tabelle → tenant_id behalten
-```
-
-### Verifikation nach Migration
-
-```sql
--- Check: Keine Feature-Tabelle hat noch tenant_id als Haupt-Key
-SELECT TABLE_NAME, COLUMN_NAME
-FROM information_schema.COLUMNS
-WHERE TABLE_SCHEMA = 'glulando'
-  AND COLUMN_NAME = 'tenant_id'
-  AND TABLE_NAME NOT IN ('tenants', 'users', 'webapp_api_configs');
--- Ergebnis sollte leer sein.
-
--- Check: Alle webapp_ids sind gültig (kein NULL, kein orphan)
-SELECT COUNT(*) as orphans FROM posts
-WHERE webapp_id NOT IN (SELECT id FROM webapps);
--- Ergebnis sollte 0 sein.
+→ tenants, users, webapp_api_configs
 ```
 
 ---
@@ -163,11 +61,7 @@ WHERE webapp_id NOT IN (SELECT id FROM webapps);
 ## KORREKTUR 4 — Custom Domain SSL
 
 ```
-Kunden-eigene Domains brauchen Einzel-Zertifikate:
-- acme.sh getriggert für spezifische Domain
-- Let's Encrypt Einzel-Zertifikat (~60 Sekunden)
-- Nginx-Config dynamisch generiert
-- Cronjob für Renewal alle 60 Tage
+acme.sh → Let's Encrypt Einzel-Zertifikat → Nginx-Config dynamisch → Cronjob Renewal
 ```
 
 ---
@@ -175,108 +69,165 @@ Kunden-eigene Domains brauchen Einzel-Zertifikate:
 ## KORREKTUR 5 — Webinar-Modi (Rechtssicherheit DACH)
 
 ```
-MODUS 1: Aufzeichnung (ehrlich, kein Risiko)
-MODUS 2: Just-in-Time Session (Standard — startet alle X Stunden neu)
-MODUS 3: Live-ähnliches Erlebnis (Pflicht-Disclaimer im Footer)
+MODUS 1: Aufzeichnung (ehrlich)
+MODUS 2: Just-in-Time Session (Standard)
+MODUS 3: Live-aehnliches Erlebnis (Pflicht-Disclaimer)
 ```
 
 ---
 
-# 🟡 TEIL 2 — ERGÄNZUNGEN
+# 🟡 TEIL 2 — ERGAENZUNGEN
 
 ---
 
-## ERGÄNZUNG 1 — Kernphilosophie
+## ERGAENZUNG 1 — Kernphilosophie
 Glulando ist KEIN Kurs-Tool — universeller Online-Business-Builder.
-KI analysiert jede Idee und setzt sie mit verfügbaren APIs um.
 
-## ERGÄNZUNG 2 — Google TTS (dritte Voice-Option)
+## ERGAENZUNG 2 — Google TTS (dritte Voice-Option)
 
 | Feature       | ElevenLabs | OpenAI TTS | Google TTS |
 |---------------|------------|------------|------------|
 | 10 Min Voice  | 6 Credits  | 3 Credits  | 1 Credit   |
 | 30 Min Voice  | 28 Credits | 8 Credits  | 4 Credits  |
 
-## ERGÄNZUNG 3 — Behavioral AI Engine
-KI reagiert automatisch auf Verhalten (Video abgebrochen, inaktiv, etc.)
-Benötigt kritische Datenmasse → Phase 3b nach Launch.
+## ERGAENZUNG 3 — Behavioral AI Engine
+Benoetigt kritische Datenmasse → Phase 3b nach Launch.
 
-## ERGÄNZUNG 4 — Coach Memory
-Persistentes Gedächtnis über Sessions:
-```sql
-CREATE TABLE coach_memory (
-    id BIGINT PRIMARY KEY AUTO_INCREMENT,
-    user_id BIGINT NOT NULL,
-    webapp_id BIGINT NOT NULL,         -- webapp_id, NICHT tenant_id
-    memory_key VARCHAR(100) NOT NULL,
-    memory_value TEXT,
-    created_at TIMESTAMP DEFAULT NOW(),
-    updated_at TIMESTAMP DEFAULT NOW() ON UPDATE NOW(),
-    INDEX idx_user_webapp (user_id, webapp_id)
-);
-```
+## ERGAENZUNG 4 — Coach Memory
+Persistentes Gedaechtnis ueber Sessions — implementiert in `coach_memory` Tabelle.
 
-## ERGÄNZUNG 5 — Web Push (eigener VAPID-Key)
+## ERGAENZUNG 5 — Web Push (eigener VAPID-Key)
 Kein Drittanbieter, DSGVO-konform, kostenlos.
 
-## ERGÄNZUNG 6 — Onboarding-Flow
-KI-geführt, max. 3 Fragen, Quick Win in 15 Minuten.
+## ERGAENZUNG 6 — Onboarding-Flow
+KI-gefuehrt, max. 3 Fragen, Quick Win in 15 Minuten.
 
-## ERGÄNZUNG 8 — Gamification (Post-Launch)
-XP, Streaks, Badges, Leaderboard — nach Launch als Feature-Release.
+## ERGAENZUNG 8 — Gamification (Post-Launch)
 
-## ERGÄNZUNG 9 — Nachbar-Erfolge Benachrichtigung (Post-Launch)
-"Sarah aus deiner Nische hat heute ihren ersten Kurs verkauft."
-Psychologisch extrem wirksam. Kein Wettbewerber hat das.
+## ERGAENZUNG 9 — Nachbar-Erfolge Benachrichtigung (Post-Launch)
 
-## ERGÄNZUNG 10 — Free Credits als Acquisition-Tool
-10 Gratis-Credits bei Registrierung (Midjourney-Modell).
+## ERGAENZUNG 10 — Free Credits als Acquisition-Tool
+10 Gratis-Credits bei Registrierung.
 
-## ERGÄNZUNG 11 — Eigene Video-Uploads
-Ohne Upload-Option keine Wettbewerbsfähigkeit vs. Kajabi.
-Flow: Upload → Bunny.net → Whisper Untertitel → Gemini Analyse.
+## ERGAENZUNG 11 — Eigene Video-Uploads
+Upload → Bunny.net → Whisper Untertitel → Gemini Analyse.
 
 ---
 
-# 🟢 TEIL 3 — NEUE DB-TABELLEN (Zusammenfassung)
+# 🟢 TEIL 3 — NEUE FEATURES (Implementiert)
 
-```sql
-CREATE TABLE user_behavior_events (...);   -- Behavioral AI Engine
-CREATE TABLE ai_reaction_rules (...);      -- Automatische KI-Reaktionen
-CREATE TABLE coach_memory (...);           -- Persistentes Gedächtnis
-CREATE TABLE push_subscriptions (...);     -- Web Push VAPID
-CREATE TABLE user_gamification (...);      -- Gamification
+---
 
-ALTER TABLE webapp_api_configs
-  ADD COLUMN mailjet_api_key VARCHAR(255) NULL,
-  ADD COLUMN mailjet_api_secret VARCHAR(255) NULL,
-  ADD COLUMN google_tts_key VARCHAR(255) NULL,
-  ADD COLUMN stripe_publishable_key VARCHAR(255) NULL,
-  ADD COLUMN stripe_secret_key VARCHAR(255) NULL,
-  ADD COLUMN stripe_webhook_secret VARCHAR(255) NULL;
+## FEATURE: Gruppen-Coaching Live-Sessions (01.03.2026)
+
+**Status:** ✅ Vollstaendig implementiert und ins Repo integriert.
+
+### Was wurde gebaut
+
+Multi-User Live-Coaching-Sessions mit 4 Kern-Features:
+
+1. **KI-Agent mit Multi-Provider** — Gemini (Default), Claude, OpenAI pro Raum konfigurierbar. System-Prompt mit Session-Kontext, Teilnehmerliste und User-spezifischem Wissen. Max 200 Woerter, adressiert fragenden User direkt.
+
+2. **Voice Clone Ausgabe** — ElevenLabs (Clone), OpenAI TTS, Google TTS. Audio-Dateien in /uploads/voice/, Voice Queue mit Status-Tracking. Auto-Play optional.
+
+3. **User-Kontext Loading** — Laedt coach_memory pro fragendem Teilnehmer. Top-N Memories nach importance_score. Fallback auf user_intent_profiles. Snapshot wird pro Nachricht gespeichert.
+
+4. **Admin-Steuerung** — Drei Modi: Open, Hand-Raise, Moderated. Teilnehmer Mute/Kick. Hand-Raise Queue mit Position + Frage-Vorschau. Message Approval/Reject. Auto-Summary bei Session-Ende.
+
+### Neue DB-Tabellen (Migration 008)
+
+```
+group_coaching_rooms          — Raum-Config (AI, Voice, Moderation, Limits)
+group_coaching_participants   — Aktive Teilnehmer + Status
+group_coaching_messages       — Chat-History (User + AI + System)
+group_coaching_voice_queue    — TTS Job-Queue
+group_coaching_hand_raises    — Wortmelde-Queue
+group_coaching_summaries      — Auto-Zusammenfassungen
 ```
 
+### API-Endpoints (15 neue)
+
+**Member (7):**
+```
+GET    /group-coaching
+POST   /group-coaching/{id}/join
+POST   /group-coaching/{id}/leave
+POST   /group-coaching/{id}/messages
+GET    /group-coaching/{id}/messages
+POST   /group-coaching/{id}/hand-raise
+DELETE /group-coaching/{id}/hand-raise
+```
+
+**Admin (8):**
+```
+GET    /admin/group-coaching
+POST   /admin/group-coaching
+PATCH  /admin/group-coaching/{id}
+PATCH  /admin/group-coaching/{id}/status
+GET    /admin/group-coaching/{id}/participants
+PATCH  /admin/group-coaching/{id}/participants/{userId}/status
+PATCH  /admin/group-coaching/{id}/hand-raises/{raiseId}
+PATCH  /admin/group-coaching/{id}/moderation/{messageId}
+```
+
+### Dateien
+
+```
+migrations/008_group_coaching.sql
+src/controllers/GroupCoachingController.php
+src/routes/api.php (v3.1 — Routes integriert)
+public/assets/js/group-coaching-room.js (Member: Liste + Live-Raum)
+public/assets/js/admin-group-coaching.js (Admin: Verwaltung + Moderation)
+public/assets/js/sidebar-patches.js (v9 — Sidebar-Eintraege)
+public/views/app.php (v41 — Scripts + CSS)
+docs/GROUP_COACHING.md
+```
+
+### Frontend-Routen
+
+```
+/group-coaching          → Raumliste (Member)
+/group-coaching/:id      → Live-Raum (Member)
+/admin/group-coaching    → Verwaltung + Moderation (Admin)
+```
+
+### Technische Details
+
+- Polling statt WebSocket (3s Member, 5s Admin-Moderation)
+- Voice Queue verhindert Blocking bei TTS-Generierung
+- Status-Uebergaenge: draft → scheduled/live → ended → archived
+- Session-Summary: KI generiert JSON mit key_topics + action_items
+- Gesamt-DB: 58 Tabellen, 222+ API-Endpoints
+
 ---
 
-# 🎯 TEIL 4 — PRIORITÄTEN
+# 🎯 TEIL 4 — PRIORITAETEN
 
 ```
 REIHENFOLGE (Blocker zuerst):
 
 🔴 BLOCKER (vor allem anderen):
-1. Mailjet einbauen (ersetzt Mailgun — sonst gehen keine Emails)
-2. tenant_id → webapp_id Migration ausführen (Anleitung oben)
+1. Mailjet einbauen (ersetzt Mailgun)
+2. tenant_id → webapp_id Migration
+
+✅ ERLEDIGT:
+- 1:1 Coaching (Chat, Sessions, Admin)
+- Gruppen-Coaching (Live, KI-Agent, Voice Clone, Moderation)
+- Skill Builder + Agent-Tools
+- Credit-System + Kalkulator
+- API-Integrationen
+- Support-Tickets
+- DSGVO-Compliance
 
 🟡 PHASE 1 MVP (vor Launch):
 3. Onboarding-Flow
-4. Coach Memory Tabelle + Integration
-5. Stripe + Credit-Checkout live
-6. Web Push VAPID einrichten
+4. Stripe + Credit-Checkout live
+5. Web Push VAPID einrichten
 
 🟢 POST-LAUNCH (Feature-Releases):
-7. Behavioral AI Engine
-8. Google TTS dritte Option
-9. Gamification XP + Streaks
-10. Nachbar-Erfolge Benachrichtigung
-11. Eigene Video-Uploads
+6. Behavioral AI Engine
+7. Gamification XP + Streaks
+8. Nachbar-Erfolge Benachrichtigung
+9. Eigene Video-Uploads
+10. Remotion Video Studio
 ```
