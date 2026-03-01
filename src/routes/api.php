@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v3.0
- * UPDATE 01.03.2026: Chat-Upload, Post-Pin, 1:1 Coaching-Room
+ * glulando.de — Route Definitions v3.1
+ * UPDATE 01.03.2026: Gruppen-Coaching Live-Sessions
  */
 
 use Glulando\Core\Router;
@@ -38,6 +38,7 @@ use Glulando\Controllers\CreditCalcController;
 use Glulando\Controllers\ApiIntegrationController;
 use Glulando\Controllers\AgentToolController;
 use Glulando\Controllers\CoachingController;
+use Glulando\Controllers\GroupCoachingController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -125,6 +126,14 @@ return function (Router $router) {
         $r->get('/coaching/sessions/{id}', [CoachingController::class, 'memberShowSession']);
         $r->post('/coaching/sessions/{id}/messages', [CoachingController::class, 'memberSendMessage']);
         $r->post('/coaching/sessions/{id}/read', [CoachingController::class, 'memberMarkRead']);
+        // Gruppen-Coaching (Member)
+        $r->get('/group-coaching', [GroupCoachingController::class, 'listAvailableRooms']);
+        $r->post('/group-coaching/{id}/join', [GroupCoachingController::class, 'joinRoom']);
+        $r->post('/group-coaching/{id}/leave', [GroupCoachingController::class, 'leaveRoom']);
+        $r->post('/group-coaching/{id}/messages', [GroupCoachingController::class, 'sendMessage']);
+        $r->get('/group-coaching/{id}/messages', [GroupCoachingController::class, 'getMessages']);
+        $r->post('/group-coaching/{id}/hand-raise', [GroupCoachingController::class, 'raiseHand']);
+        $r->delete('/group-coaching/{id}/hand-raise', [GroupCoachingController::class, 'lowerHand']);
         // Credits
         $r->get('/credits/balance', [CreditController::class, 'balance']);
         $r->get('/credits/history', [CreditController::class, 'history']);
@@ -277,6 +286,15 @@ return function (Router $router) {
         $r->patch('/coaching/sessions/{id}', [CoachingController::class, 'adminUpdateSession']);
         $r->post('/coaching/sessions/{id}/messages', [CoachingController::class, 'adminSendMessage']);
         $r->post('/coaching/sessions/{id}/end', [CoachingController::class, 'adminEndSession']);
+        // Gruppen-Coaching (Admin)
+        $r->get('/group-coaching', [GroupCoachingController::class, 'adminListRooms']);
+        $r->post('/group-coaching', [GroupCoachingController::class, 'adminCreateRoom']);
+        $r->patch('/group-coaching/{id}', [GroupCoachingController::class, 'adminUpdateRoom']);
+        $r->patch('/group-coaching/{id}/status', [GroupCoachingController::class, 'adminUpdateRoomStatus']);
+        $r->get('/group-coaching/{id}/participants', [GroupCoachingController::class, 'adminParticipants']);
+        $r->patch('/group-coaching/{id}/participants/{userId}/status', [GroupCoachingController::class, 'adminUpdateParticipant']);
+        $r->patch('/group-coaching/{id}/hand-raises/{raiseId}', [GroupCoachingController::class, 'adminHandleHandRaise']);
+        $r->patch('/group-coaching/{id}/moderation/{messageId}', [GroupCoachingController::class, 'adminModerateMessage']);
         // Mail
         $r->post('/mail/welcome', [NotificationController::class, 'sendWelcome']);
         $r->post('/mail/nurture', [NotificationController::class, 'triggerNurture']);
@@ -391,15 +409,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.0.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.1.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.0.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.1.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.0.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.1.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
