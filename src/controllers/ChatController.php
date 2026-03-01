@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Chat Controller v3
+ * glulando.de — Chat Controller v3.1
  * PRIO 5 — 01.03.2026:
  * - Dynamischer System-Prompt mit Custom Skills (aus custom_skills Tabelle)
  * - Dynamischer System-Prompt mit API-Integrationen (aus webapp_api_integrations)
+ * - Smart-Pricing: günstigste Option zuerst, Alternativen nur auf Nachfrage
  * - Token-Budget für Skills (max 4.000 Tokens ≈ 16.000 Zeichen)
  * - Agent-Typ-Filterung für Skills und API-Tools
  * - Prompt-Reihenfolge: Identität → Basis → Skills → API-Tools → Memory → User → Regeln
@@ -34,9 +35,9 @@ class ChatController
     private CreditService $credits;
     private CoachMemoryService $memory;
 
-    private const DEFAULT_AGENT  = 'coach';
-    private const ALLOWED_AGENTS = ['coach', 'support', 'sales'];
-    private const HISTORY_LIMIT  = 30;
+    private const DEFAULT_AGENT      = 'coach';
+    private const ALLOWED_AGENTS     = ['coach', 'support', 'sales'];
+    private const HISTORY_LIMIT      = 30;
     private const SKILL_TOKEN_BUDGET = 16000;  // ~4.000 Tokens ≈ 16.000 Zeichen
 
     public function __construct()
@@ -101,7 +102,7 @@ class ChatController
         } else {
             $purpose = ($agentKey === 'support') ? 'support' : 'coaching';
             if ($purpose === 'support' && $adminSettings && !empty($adminSettings->provider_support)) {
-                $sp    = strtolower($adminSettings->provider_support);
+                $sp      = strtolower($adminSettings->provider_support);
                 $defaults = ['gemini' => 'gemini-2.0-flash', 'anthropic' => 'claude-sonnet-4',
                              'claude' => 'claude-sonnet-4', 'openai' => 'gpt-4o'];
                 $model = $defaults[$sp] ?? $this->ai->resolveModel($webapp->id, 'coaching');
@@ -126,7 +127,7 @@ class ChatController
             Response::error("Agent '{$agentKey}' nicht verfügbar.", 404);
         }
 
-        // ★ System Prompt dynamisch aufbauen (v3 mit Skills + API-Tools)
+        // ★ System Prompt dynamisch aufbauen (v3.1 mit Skills + Smart-Pricing API-Tools)
         $systemPrompt = $this->buildSystemPrompt($agent, $user, $webapp, $adminSettings);
 
         // Chat-History
@@ -337,7 +338,8 @@ class ChatController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // SYSTEM PROMPT BUILDER v3 — Dynamisch mit Skills + API-Tools
+    // SYSTEM PROMPT BUILDER v3.1
+    // Dynamisch mit Skills + Smart-Pricing API-Tools
     // ═══════════════════════════════════════════════════════════
 
     /**
@@ -345,7 +347,7 @@ class ChatController
      *   1. Agent-Identität (Name + Persona)
      *   2. Basis-Prompt (Admin oder Default)
      *   3. ★ Custom Skills (Coaching-Leitplanken, nach Priorität)
-     *   4. ★ API-Integrationen (verfügbare Fähigkeiten)
+     *   4. ★ API-Integrationen (günstigste zuerst, Alternativen gelistet)
      *   5. Coach Memory
      *   6. User-Kontext + Intent-Profil
      *   7. Memory-Anweisung (nur Coach)
@@ -370,13 +372,13 @@ class ChatController
             $parts[] = $agent->system_prompt;
         }
 
-        // 3. ★ Custom Skills (NEU — Prio 5)
+        // 3. ★ Custom Skills
         $skillsBlock = $this->getCustomSkillsBlock($webapp->id, $agent->agent_key);
         if ($skillsBlock) {
             $parts[] = $skillsBlock;
         }
 
-        // 4. ★ API-Integrationen (NEU — Prio 5)
+        // 4. ★ API-Integrationen (Smart-Pricing)
         $apiBlock = $this->getApiIntegrationsBlock($webapp->id, $agent->agent_key);
         if ($apiBlock) {
             $parts[] = $apiBlock;
@@ -423,21 +425,13 @@ class ChatController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // ★ Custom Skills Block (NEU — Prio 5)
+    // ★ Custom Skills Block
     // ═══════════════════════════════════════════════════════════
 
     /**
      * Lädt aktive Custom Skills für diese WebApp und diesen Agent-Typ.
      * Sortiert nach Priorität (höchste zuerst).
      * Respektiert Token-Budget (max ~4.000 Tokens ≈ 16.000 Zeichen).
-     *
-     * Kategorien:
-     *   boundaries (90)       → Grenzen & Werte
-     *   orientation (70)      → Orientierung & Kennenlernen
-     *   execution (60)        → Umsetzungsbegleitung
-     *   motivation (60)       → Motivation & Durchhalten
-     *   recommendation (40)   → Empfehlung & Weiterführung
-     *   knowledge_rules (50)  → Wissens-Regeln
      */
     private function getCustomSkillsBlock(int $webappId, string $agentKey): ?string
     {
@@ -477,7 +471,6 @@ class ChatController
 
             $entry .= "\nAnweisung: {$skill->instruction}";
 
-            // Token-Budget prüfen
             $entryLen = mb_strlen($entry);
             if ($charBudget - $entryLen < 0) {
                 $lines[] = "\n(Weitere Skills aus Budget-Gründen ausgeblendet.)";
@@ -495,24 +488,26 @@ class ChatController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // ★ API-Integrationen Block (NEU — Prio 5)
+    // ★ API-Integrationen Block (Smart-Pricing)
     // ═══════════════════════════════════════════════════════════
 
     /**
      * Lädt aktive API-Integrationen für diese WebApp.
      * Filtert per provider_agent_mapping auf den aktuellen Agent-Typ.
-     * Zeigt dem Agent welche externen Fähigkeiten er hat.
+     * Gruppiert nach Kategorie → Funktionstyp.
+     * Günstigste Credits-Option zuerst, Alternativen nur als Zusatz.
+     * Wenn keine Integrationen aktiv → null (Agent schweigt).
      */
     private function getApiIntegrationsBlock(int $webappId, string $agentKey): ?string
     {
-        // Agent-Typ auf die erlaubten Mapping-Werte normalisieren
         $mappedType = $this->mapAgentKeyToMappingType($agentKey);
 
         $integrations = $this->db->query(
             "SELECT DISTINCT
-                ap.name       AS provider_name,
-                ap.category   AS provider_category,
-                apf.name      AS function_name,
+                ap.id           AS provider_id,
+                ap.name         AS provider_name,
+                ap.category     AS provider_category,
+                apf.name        AS function_name,
                 apf.description AS function_desc,
                 apf.function_key,
                 apf.credits_suggested
@@ -521,7 +516,7 @@ class ChatController
              JOIN api_provider_functions apf ON apf.provider_id = ap.id AND apf.active = 1
              JOIN provider_agent_mapping pam ON pam.provider_id = ap.id AND pam.agent_type = ?
              WHERE wai.webapp_id = ? AND wai.active = 1
-             ORDER BY ap.category, ap.name, apf.credits_suggested ASC",
+             ORDER BY ap.category, apf.credits_suggested ASC, ap.name",
             [$mappedType, $webappId]
         );
 
@@ -529,39 +524,61 @@ class ChatController
             return null;
         }
 
-        $lines    = ["VERFÜGBARE FÄHIGKEITEN (aktive API-Integrationen):"];
         $catIcons = [
             'text' => '💬', 'image' => '🎨', 'video' => '🎬',
             'voice' => '🎙️', 'audio' => '🎵', 'other' => '🔧',
         ];
+        $catLabels = [
+            'text' => 'Text/Chat', 'image' => 'Bild-Generierung', 'video' => 'Video-Erstellung',
+            'voice' => 'Sprache/TTS', 'audio' => 'Audio/Musik', 'other' => 'Sonstiges',
+        ];
 
-        $grouped = [];
+        // Nach Kategorie gruppieren
+        $byCategory = [];
         foreach ($integrations as $row) {
-            $grouped[$row->provider_name][] = $row;
+            $byCategory[$row->provider_category][] = $row;
         }
 
-        foreach ($grouped as $providerName => $functions) {
-            $cat  = $functions[0]->provider_category;
-            $icon = $catIcons[$cat] ?? '🔧';
+        $lines = ["VERFÜGBARE FÄHIGKEITEN (aktive API-Integrationen):"];
 
-            $lines[] = "\n{$icon} {$providerName}:";
+        foreach ($byCategory as $cat => $functions) {
+            $icon  = $catIcons[$cat] ?? '🔧';
+            $label = $catLabels[$cat] ?? $cat;
+            $lines[] = "\n{$icon} {$label}:";
 
+            // Nach function_key gruppieren → gleiche Funktion mehrerer Provider vergleichen
+            $byFunctionKey = [];
             foreach ($functions as $fn) {
-                $creditInfo = $fn->credits_suggested ? " ({$fn->credits_suggested} Credits)" : '';
-                $lines[] = "  - {$fn->function_name}{$creditInfo}";
+                $byFunctionKey[$fn->function_key][] = $fn;
+            }
 
-                if (!empty($fn->function_desc)) {
-                    $desc = mb_substr($fn->function_desc, 0, 120);
-                    $lines[] = "    {$desc}";
+            foreach ($byFunctionKey as $fKey => $variants) {
+                // Erstes = günstigstes (SQL sortiert ASC)
+                $cheapest   = $variants[0];
+                $creditInfo = $cheapest->credits_suggested ? " ({$cheapest->credits_suggested} Credits)" : '';
+                $tag        = count($variants) > 1 ? ' ⭐ günstigste Option' : '';
+
+                $lines[] = "  - {$cheapest->function_name} via {$cheapest->provider_name}{$creditInfo}{$tag}";
+
+                if (!empty($cheapest->function_desc)) {
+                    $lines[] = "    " . mb_substr($cheapest->function_desc, 0, 120);
+                }
+
+                // Alternativen auflisten
+                for ($i = 1, $c = count($variants); $i < $c; $i++) {
+                    $alt        = $variants[$i];
+                    $altCredits = $alt->credits_suggested ? " ({$alt->credits_suggested} Credits)" : '';
+                    $lines[] = "    Alternative: {$alt->function_name} via {$alt->provider_name}{$altCredits}";
                 }
             }
         }
 
-        $lines[] = "\nWenn der User eine Aufgabe beschreibt die zu diesen Fähigkeiten passt:";
-        $lines[] = "1. Erkenne den Bedarf und biete die Funktion proaktiv an.";
-        $lines[] = "2. Nenne die Credit-Kosten bevor du startest.";
-        $lines[] = "3. Warte auf Bestätigung des Users.";
-        $lines[] = "4. Führe dann die Aktion aus.";
+        $lines[] = "\nNUTZUNGS-REGELN:";
+        $lines[] = "1. Erkenne proaktiv wenn der User eine dieser Fähigkeiten brauchen könnte.";
+        $lines[] = "2. Empfehle IMMER die günstigste Option zuerst (mit ⭐ markiert).";
+        $lines[] = "3. Erwähne Alternativen nur wenn der User explizit fragt oder die günstigste nicht passt.";
+        $lines[] = "4. Nenne die Credit-Kosten VOR der Ausführung und warte auf Bestätigung.";
+        $lines[] = "5. Sprich nur über Fähigkeiten die hier gelistet sind — nichts erfinden.";
 
         return implode("\n", $lines);
     }
@@ -571,17 +588,17 @@ class ChatController
      */
     private function mapAgentKeyToMappingType(string $agentKey): string
     {
-        $map = [
+        return match ($agentKey) {
             'coach'   => 'coach',
             'support' => 'support',
             'sales'   => 'sales',
             'content' => 'content',
-        ];
-        return $map[$agentKey] ?? 'coach';
+            default   => 'coach',
+        };
     }
 
     // ═══════════════════════════════════════════════════════════
-    // Prompt-Bausteine (ausgelagert für Übersichtlichkeit)
+    // Prompt-Bausteine
     // ═══════════════════════════════════════════════════════════
 
     private function getMemoryInstructions(): string
