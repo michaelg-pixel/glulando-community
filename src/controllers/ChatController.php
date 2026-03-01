@@ -1,7 +1,12 @@
 <?php
 /**
- * glulando.de — Chat Controller
- * Block 3: KI-Coach Chat mit Memory, Agent-Switching, Credits.
+ * glulando.de — Chat Controller v2
+ * FIX 01.03.2026:
+ * - System-Prompt nutzt webapp_ai_settings (agent_name, agent_persona, base_prompt)
+ * - Modell-Auswahl aus webapp_ai_settings (provider_coaching, model_coaching)
+ * - Per-WebApp API-Keys über AiService.resolveApiKey()
+ * - Daily Message Limit aus Admin-Settings
+ * - Agent-Agent-Switching berücksichtigt provider_support
  *
  * Endpunkte:
  * - POST   /chat/message     → Nachricht an KI-Agent senden
@@ -11,13 +16,7 @@
  * - GET    /chat/memory       → Coach-Memory anzeigen
  * - DELETE /chat/memory       → Coach-Memory löschen
  * - DELETE /chat/memory/{key} → Einzelne Memory löschen
- *
- * Features:
- * - Agent-Switching (coach, support, sales)
- * - Coach Memory (KI merkt sich Fakten über den User)
- * - Intent-Profil aus Onboarding wird beim ersten Chat importiert
- * - Credit-Abzug: 1 Credit (Gemini) / 3 Credits (Claude)
- * - Pro-Model Upgrade: User kann Claude statt Gemini wählen
+ * - GET    /chat/models       → Verfügbare Modelle für WebApp (NEU)
  */
 
 namespace Glulando\Controllers;
@@ -78,11 +77,54 @@ class ChatController
             Response::error('Unbekannter Agent. Erlaubt: ' . implode(', ', self::ALLOWED_AGENTS), 422);
         }
 
-        // Pro-Model?
+        // ─── Admin-Settings laden (NEU) ────────────────────
+        $adminSettings = $this->ai->getWebappAiSettings($webapp->id);
+
+        // Agent aktiviert?
+        if ($adminSettings && !(bool) $adminSettings->agent_enabled) {
+            Response::error('Der KI-Agent ist aktuell deaktiviert.', 403);
+        }
+
+        // Daily Message Limit prüfen (NEU)
+        $dailyLimit = $adminSettings->daily_message_limit ?? 20;
+        $todayCount = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM chat_messages
+             WHERE webapp_id = ? AND user_id = ? AND role = 'user'
+             AND created_at >= CURDATE()",
+            [$webapp->id, $user->sub]
+        );
+        if ($todayCount && (int) $todayCount->cnt >= $dailyLimit) {
+            Response::error("Tageslimit erreicht ({$dailyLimit} Nachrichten pro Tag).", 429, [
+                'limit'   => $dailyLimit,
+                'used'    => (int) $todayCount->cnt,
+                'reset'   => 'Mitternacht',
+            ]);
+        }
+
+        // ─── Modell bestimmen (NEU: aus Admin-Settings) ────
         $usePro = !empty($input['use_pro']);
         $featureKey = $usePro ? 'chat_message_pro' : 'chat_message';
 
-        // Credits prüfen
+        if ($usePro) {
+            // Pro = immer Claude
+            $model = 'claude-sonnet-4';
+        } else {
+            // Standard: Admin-konfiguriertes Modell je nach Agent-Typ
+            $purpose = ($agentKey === 'support') ? 'support' : 'coaching';
+
+            // Für Support: eigenen Provider prüfen
+            if ($purpose === 'support' && $adminSettings && !empty($adminSettings->provider_support)) {
+                $model = $this->ai->resolveModel($webapp->id, 'coaching');
+                // provider_support als Modell auflösen
+                $supportProvider = strtolower($adminSettings->provider_support);
+                $providerDefaults = ['gemini' => 'gemini-2.0-flash', 'anthropic' => 'claude-sonnet-4', 'claude' => 'claude-sonnet-4', 'openai' => 'gpt-4o'];
+                $model = $providerDefaults[$supportProvider] ?? $this->ai->resolveModel($webapp->id, 'coaching');
+            } else {
+                $model = $this->ai->resolveModel($webapp->id, 'coaching');
+            }
+        }
+
+        // ─── Credits prüfen ─────────────────────────────────
         $cost = $this->credits->getCost($featureKey);
         if (!$this->credits->hasCredits($user->sub, $webapp->id, $cost)) {
             Response::error("Nicht genug Credits. Benötigt: {$cost}.", 402, [
@@ -92,35 +134,44 @@ class ChatController
             ]);
         }
 
-        // Agent laden
+        // ─── Agent laden ────────────────────────────────────
         $agent = $this->ai->getAgent($agentKey, $webapp->id);
         if (!$agent) {
             Response::error("Agent '{$agentKey}' nicht verfügbar.", 404);
         }
 
-        // Model bestimmen
-        $model = $usePro ? 'claude-sonnet-4' : ($agent->model ?? 'gemini-2.0-flash');
-
-        // ─── System Prompt aufbauen ─────────────────────────
-        $systemPrompt = $this->buildSystemPrompt($agent, $user, $webapp);
+        // ─── System Prompt aufbauen (NEU: mit Admin-Settings) ─
+        $systemPrompt = $this->buildSystemPrompt($agent, $user, $webapp, $adminSettings);
 
         // ─── Chat-History laden ─────────────────────────────
         $history = $this->ai->getChatHistory(
             $webapp->id, $user->sub, $agentKey, self::HISTORY_LIMIT
         );
 
-        // User-Nachricht zur History hinzufügen
         $messagesForAi = array_merge($history, [
             ['role' => 'user', 'content' => $userMessage],
         ]);
 
-        // ─── KI aufrufen ────────────────────────────────────
+        // ─── KI aufrufen (NEU: webappId für API-Key-Routing) ─
         try {
-            $aiResponse = $this->ai->chat($systemPrompt, $messagesForAi, $model);
+            $temperature = 0.7; // TODO: aus Admin-Settings wenn Feld existiert
+            $aiResponse = $this->ai->chat($systemPrompt, $messagesForAi, $model, $webapp->id, $temperature);
         } catch (\RuntimeException $e) {
-            error_log("ChatController AI Error: " . $e->getMessage());
-            Response::error('KI-Fehler: ' . $e->getMessage(), 502);
-            return;
+            error_log("ChatController AI Error [{$model}]: " . $e->getMessage());
+
+            // Fallback: wenn Admin-Key fehlschlägt, .env Key versuchen
+            if (str_contains($e->getMessage(), 'API-Key') || str_contains($e->getMessage(), 'Verbindungsfehler')) {
+                try {
+                    $aiResponse = $this->ai->chat($systemPrompt, $messagesForAi, 'gemini-2.0-flash', null, $temperature);
+                    error_log("ChatController: Fallback zu Gemini (.env) erfolgreich.");
+                } catch (\RuntimeException $e2) {
+                    Response::error('KI-Fehler: ' . $e2->getMessage(), 502);
+                    return;
+                }
+            } else {
+                Response::error('KI-Fehler: ' . $e->getMessage(), 502);
+                return;
+            }
         }
 
         // ─── Credits abziehen ───────────────────────────────
@@ -204,6 +255,9 @@ class ChatController
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
 
+        // Admin-Settings für Agent-Name laden (NEU)
+        $adminSettings = $this->ai->getWebappAiSettings($webapp->id);
+
         $rows = $this->db->query(
             "SELECT agent_key, name, persona, model FROM ai_agents
              WHERE (webapp_id = ? OR webapp_id IS NULL) AND active = 1
@@ -213,10 +267,14 @@ class ChatController
 
         $agents = [];
         foreach ($rows as $r) {
-            // Onboarding-Agent nicht im Chat-Switcher anzeigen
             if ($r->agent_key === 'onboarding') continue;
 
-            // Letzte Nachricht pro Agent laden
+            // NEU: Admin-Name für Coach-Agent überschreiben
+            $agentName = $r->name;
+            if ($r->agent_key === 'coach' && $adminSettings && !empty($adminSettings->agent_name)) {
+                $agentName = $adminSettings->agent_name;
+            }
+
             $lastMsg = $this->db->queryOne(
                 "SELECT content, created_at FROM chat_messages
                  WHERE webapp_id = ? AND user_id = ? AND agent_key = ? AND role = 'assistant'
@@ -226,9 +284,11 @@ class ChatController
 
             $agents[] = [
                 'key'          => $r->agent_key,
-                'name'         => $r->name,
-                'persona'      => $r->persona,
-                'model'        => $r->model,
+                'name'         => $agentName,
+                'persona'      => ($r->agent_key === 'coach' && $adminSettings && !empty($adminSettings->agent_persona))
+                                  ? $adminSettings->agent_persona
+                                  : $r->persona,
+                'model'        => $this->ai->resolveModel($webapp->id, $r->agent_key === 'support' ? 'support' : 'coaching'),
                 'last_message' => $lastMsg ? mb_substr($lastMsg->content, 0, 100) . '...' : null,
                 'last_active'  => $lastMsg->created_at ?? null,
             ];
@@ -241,6 +301,23 @@ class ChatController
                 'standard' => $this->credits->getCost('chat_message'),
                 'pro'      => $this->credits->getCost('chat_message_pro'),
             ],
+        ]);
+    }
+
+    /**
+     * GET /api/v1/chat/models — Verfügbare Modelle für diese WebApp (NEU)
+     */
+    public function availableModels(array $params): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+
+        $models = $this->ai->getAvailableModels($webapp->id);
+        $currentModel = $this->ai->resolveModel($webapp->id, 'coaching');
+
+        Response::success([
+            'models'        => $models,
+            'current_model' => $currentModel,
         ]);
     }
 
@@ -313,22 +390,44 @@ class ChatController
         Response::success(null, "Memory '{$key}' gelöscht.");
     }
 
-    // ─── System Prompt Builder ──────────────────────────────
+    // ═══════════════════════════════════════════════════════════
+    // SYSTEM PROMPT BUILDER v2
+    // ═══════════════════════════════════════════════════════════
 
     /**
-     * Vollständigen System Prompt für den Agent aufbauen.
-     * Inkl. Memory, Intent-Profil, Verhaltensregeln.
+     * Vollständigen System Prompt aufbauen.
+     * NEU: Merged webapp_ai_settings (Admin) mit ai_agents (Default).
+     *
+     * Priorität:
+     *   1. webapp_ai_settings.base_prompt (wenn vorhanden)
+     *   2. ai_agents.system_prompt (Fallback)
+     *   + agent_name, agent_persona aus Admin-Settings
+     *   + Coach Memory, User-Kontext, Intent-Profil
      */
-    private function buildSystemPrompt(object $agent, object $user, object $webapp): string
+    private function buildSystemPrompt(object $agent, object $user, object $webapp, ?object $adminSettings): string
     {
         $parts = [];
 
-        // 1. Basis-Prompt des Agents
-        $parts[] = $agent->system_prompt;
+        // 1. Agent-Identität (NEU: aus Admin-Settings)
+        $agentName = ($adminSettings && !empty($adminSettings->agent_name))
+            ? $adminSettings->agent_name
+            : $agent->name;
 
-        // 2. Coach Memory (nur beim Coach-Agent)
+        $persona = ($adminSettings && !empty($adminSettings->agent_persona))
+            ? $adminSettings->agent_persona
+            : ($agent->persona ?? '');
+
+        $parts[] = "Du bist {$agentName}. {$persona}";
+
+        // 2. Basis-Prompt: Admin-Settings haben Vorrang
+        if ($adminSettings && !empty($adminSettings->base_prompt)) {
+            $parts[] = $adminSettings->base_prompt;
+        } elseif (!empty($agent->system_prompt)) {
+            $parts[] = $agent->system_prompt;
+        }
+
+        // 3. Coach Memory (nur beim Coach-Agent)
         if ($agent->agent_key === 'coach') {
-            // Beim ersten Chat: Onboarding-Daten importieren
             $this->memory->importFromOnboarding($user->sub, $webapp->id);
 
             $memoryBlock = $this->memory->getMemoryPromptBlock($user->sub, $webapp->id);
@@ -337,11 +436,12 @@ class ChatController
             }
         }
 
-        // 3. User-Kontext
-        $userName = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$user->sub]);
-        $parts[] = "USER-INFO:\n- Name: {$userName->name}\n- Sprich den User immer mit Namen an.\n- Benutze du/dein (nicht Sie).";
+        // 4. User-Kontext
+        $userName = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$user->sub]);
+        $displayName = $userName->first_name ?: $userName->name ?: 'User';
+        $parts[] = "USER-INFO:\n- Name: {$displayName}\n- Sprich den User immer mit Namen an.\n- Benutze du/dein (nicht Sie).";
 
-        // 4. Intent-Profil (für alle Agents)
+        // 5. Intent-Profil (für alle Agents)
         $intent = $this->db->queryOne(
             "SELECT intent, niche, experience_level, monthly_goal_eur
              FROM user_intent_profiles WHERE user_id = ?",
@@ -350,9 +450,12 @@ class ChatController
 
         if ($intent && $intent->niche) {
             $parts[] = "USER-PROFIL:\n- Ziel/Nische: {$intent->niche}\n- Level: {$intent->experience_level}\n- Intention: {$intent->intent}";
+            if ($intent->monthly_goal_eur) {
+                $parts[] = "- Monatliches Ziel: {$intent->monthly_goal_eur}€";
+            }
         }
 
-        // 5. Memory-Anweisung (nur Coach)
+        // 6. Memory-Anweisung (nur Coach)
         if ($agent->agent_key === 'coach') {
             $parts[] = <<<'MEMORY_INSTRUCTIONS'
 GEDÄCHTNIS-SYSTEM:
@@ -373,7 +476,7 @@ Regeln:
 MEMORY_INSTRUCTIONS;
         }
 
-        // 6. Allgemeine Verhaltensregeln
+        // 7. Allgemeine Verhaltensregeln
         $parts[] = <<<'RULES'
 VERHALTEN:
 - Antworte immer auf Deutsch.
@@ -386,7 +489,9 @@ RULES;
         return implode("\n\n---\n\n", $parts);
     }
 
-    // ─── Helpers ────────────────────────────────────────────
+    // ═══════════════════════════════════════════════════════════
+    // HELPERS
+    // ═══════════════════════════════════════════════════════════
 
     private function getAuthUser(): object
     {
