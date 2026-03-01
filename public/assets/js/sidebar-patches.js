@@ -1,17 +1,16 @@
 /**
- * glulando SPA — Sidebar Patches v5
- * UPDATE 01.03.2026 #18: Credit-Kalkulator Link im Admin-Menü
+ * glulando SPA — Sidebar Patches v6
+ * UPDATE 01.03.2026 #21: API-Integrationen Link im Admin-Menü
  */
 
 const _sidebarPatchInterval = setInterval(() => {
     const sidebar = document.querySelector('.sidebar-nav');
     if (!sidebar) return;
 
-    // SuperAdmin bekommt KEINE Community-Patches
     const isSuperAdmin = typeof State !== 'undefined' && State.user?.role === 'superadmin';
     if (isSuperAdmin) return;
 
-    // Landing Pages (nach VSLs oder nach Webinaren)
+    // Landing Pages
     if (!sidebar.querySelector('a[href="/admin/landing-pages"]')) {
         const ref = sidebar.querySelector('a[href="/admin/vsls"]') || sidebar.querySelector('a[href="/admin/webinars"]') || sidebar.querySelector('a[href="/admin/courses"]');
         if (ref) insertLink(ref, '/admin/landing-pages', pageIcon(), 'Landing Pages', true);
@@ -29,10 +28,16 @@ const _sidebarPatchInterval = setInterval(() => {
         if (ref) insertLink(ref, '/admin/skills', brainIcon(), 'Skill Builder', true);
     }
 
-    // Credit-Kalkulator (nach Analytics oder nach Skills)
+    // Credit-Kalkulator
     if (!sidebar.querySelector('a[href="/admin/credits"]')) {
         const ref = sidebar.querySelector('a[href="/admin/skills"]') || sidebar.querySelector('a[href="/admin/analytics"]');
         if (ref) insertLink(ref, '/admin/credits', creditIcon(), 'Credits & Marge', true);
+    }
+
+    // API-Integrationen
+    if (!sidebar.querySelector('a[href="/admin/integrations"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/credits"]') || sidebar.querySelector('a[href="/admin/skills"]');
+        if (ref) insertLink(ref, '/admin/integrations', plugIcon(), 'API-Integrationen', true);
     }
 
     // SmartCRM
@@ -62,6 +67,7 @@ function brainIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
 function targetIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>'; }
 function pageIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>'; }
 function creditIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><line x1="12" y1="6" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="18"/></svg>'; }
+function plugIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>'; }
 
 // Route: Admin CRM
 if (typeof Router !== 'undefined') {
