@@ -54,24 +54,18 @@
     <script src="/assets/js/admin-editors.js?v=20260301-v38"></script>
     <script src="/assets/js/admin-ai-generator.js?v=20260301-v38"></script>
     <script src="/assets/js/admin-ai-integration.js?v=20260301-v38"></script>
-    <!-- 4. Admin: Pages + Skills + Credits + Integrationen + Agent-Tools -->
+    <!-- 4. Admin: Pages (#15-#22) + Skills + Credits + Integrationen + Agent-Tools -->
     <script src="/assets/js/admin-pages.js?v=20260301-v38"></script>
     <script src="/assets/js/admin-contentflow.js?v=20260301-v38"></script>
     <script src="/assets/js/admin-skills.js?v=20260301-v38"></script>
     <script src="/assets/js/admin-credits.js?v=20260301-v38"></script>
     <script src="/assets/js/admin-integrations.js?v=20260301-v38"></script>
     <script src="/assets/js/admin-agent-tools.js?v=20260301-v38"></script>
-    <!-- 5. Admin: KundenAdmin-Seiten (#15-#22) -->
-    <script src="/assets/js/admin-courses.js?v=20260301-v38"></script>
-    <script src="/assets/js/admin-webinars.js?v=20260301-v38"></script>
-    <script src="/assets/js/admin-vsls.js?v=20260301-v38"></script>
-    <script src="/assets/js/admin-analytics.js?v=20260301-v38"></script>
-    <script src="/assets/js/admin-extras.js?v=20260301-v38"></script>
-    <!-- 6. Admin: Patches -->
+    <!-- 5. Admin: Patches -->
     <script src="/assets/js/admin-patches.js?v=20260301-v38"></script>
     <script src="/assets/js/settings-patches.js?v=20260301-v38"></script>
     <script src="/assets/js/sidebar-patches.js?v=20260301-v38"></script>
-    <!-- 7. SuperAdmin (modular v3.0) -->
+    <!-- 6. SuperAdmin (modular v3.0) -->
     <script src="/assets/js/superadmin-core.js?v=20260301-v38"></script>
     <script src="/assets/js/superadmin-dashboard-v2.js?v=20260301-v38"></script>
     <script src="/assets/js/superadmin-tenants.js?v=20260301-v38"></script>
