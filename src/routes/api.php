@@ -1,10 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v2.4
- * UPDATE 01.03.2026 #14: Billing v2 Routes
- *   - Stripe Webhook → BillingController (Subscriptions)
- *   - Customer Portal Route
- *   - Webhook URL: /api/v1/webhooks/stripe (+ legacy /api/webhooks/stripe)
+ * glulando.de — Route Definitions v2.5
+ * UPDATE 01.03.2026 #15: Digistore24 Product Delete Route
  */
 
 use Glulando\Core\Router;
@@ -194,6 +191,7 @@ return function (Router $router) {
         $r->get('/settings/digistore', [CustomerAdminController::class, 'getDigistoreSettings']);
         $r->patch('/settings/digistore', [CustomerAdminController::class, 'updateDigistoreSettings']);
         $r->post('/settings/digistore/products', [CustomerAdminController::class, 'addDigistoreProduct']);
+        $r->delete('/settings/digistore/products/{id}', [CustomerAdminController::class, 'deleteDigistoreProduct']);
         // Settings: E-Mail
         $r->get('/settings/email', [CustomerAdminController::class, 'getEmailSettings']);
         $r->patch('/settings/email', [CustomerAdminController::class, 'updateEmailSettings']);
@@ -350,15 +348,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.4.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.5.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.4.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '2.5.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'2.4.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'2.5.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
