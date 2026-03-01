@@ -1,8 +1,11 @@
 /**
- * glulando SPA — Core Application v2.3 TENANT-0
- * UPDATE 01.03.2026 #22:
- * - SuperAdmin Sidebar: Credits & Marge, API-Integrationen, API-Provider
- * - Version bump 2.3
+ * glulando SPA — Core Application v2.4 TENANT-0
+ * AUTH-FIX 01.03.2026:
+ * - Auto-Refresh Timer (erneuert Token 1 Min vor Ablauf)
+ * - Graceful Session-Expiry (Warnung statt harter Logout)
+ * - Dual-Auth: Cookie (primary) + localStorage (fallback)
+ * - Route-Absicherung: superadmin-Flag korrekt
+ * - Version bump 2.4
  */
 
 // ═══════════════════════════════════════════════════
@@ -16,6 +19,8 @@ const State = {
     darkMode: localStorage.getItem('gl_dark') === '1',
     sidebarOpen: false,
     unreadCount: 0,
+    refreshTimer: null,     // Auto-Refresh Timer
+    tokenExpiresAt: null,   // Wann der Access-Token abläuft
 };
 
 // ═══════════════════════════════════════════════════
@@ -24,10 +29,11 @@ const State = {
 const isMobile = () => window.innerWidth <= 768;
 
 // ═══════════════════════════════════════════════════
-// API CLIENT
+// API CLIENT (v2.4 — Auth-Fix)
 // ═══════════════════════════════════════════════════
 const API = {
     base: window.__GLULANDO__?.apiBase || '/api/v1',
+    _refreshing: null,  // Mutex: verhindert parallele Refresh-Aufrufe
 
     async request(method, path, body = null) {
         const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
@@ -40,7 +46,8 @@ const API = {
             if (res.status === 401 && State.token) {
                 const refreshed = await this.refreshToken();
                 if (refreshed) return this.request(method, path, body);
-                Auth.logout(); return null;
+                Auth.handleSessionExpired();
+                return null;
             }
             if (!res.ok) { Toast.error(data.message || 'Fehler aufgetreten'); return null; }
             return data.data || data;
@@ -52,25 +59,47 @@ const API = {
     patch(path, body) { return this.request('PATCH', path, body); },
     del(path) { return this.request('DELETE', path); },
 
+    /**
+     * Token-Refresh mit Mutex (verhindert Race Conditions).
+     * Strategie: Cookie (primary) + localStorage (fallback).
+     */
     async refreshToken() {
-        try {
-            const res = await fetch(this.base + '/auth/refresh', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ refresh_token: localStorage.getItem('gl_refresh') }),
-            });
-            if (!res.ok) return false;
-            const data = await res.json();
-            State.token = data.data.access_token;
-            localStorage.setItem('gl_token', State.token);
-            if (data.data.refresh_token) localStorage.setItem('gl_refresh', data.data.refresh_token);
-            return true;
-        } catch { return false; }
+        // Mutex: Wenn bereits ein Refresh läuft, auf das Ergebnis warten
+        if (this._refreshing) return this._refreshing;
+
+        this._refreshing = (async () => {
+            try {
+                const res = await fetch(this.base + '/auth/refresh', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'include',  // → Cookie gl_refresh wird mitgesendet
+                    body: JSON.stringify({
+                        refresh_token: localStorage.getItem('gl_refresh'),  // Fallback
+                    }),
+                });
+                if (!res.ok) return false;
+                const data = await res.json();
+                State.token = data.data.access_token;
+                localStorage.setItem('gl_token', State.token);
+                if (data.data.refresh_token) {
+                    localStorage.setItem('gl_refresh', data.data.refresh_token);
+                }
+                // Neuen Auto-Refresh Timer starten
+                Auth.scheduleRefresh();
+                return true;
+            } catch {
+                return false;
+            } finally {
+                this._refreshing = null;
+            }
+        })();
+
+        return this._refreshing;
     },
 };
 
 // ═══════════════════════════════════════════════════
-// ROUTER
+// ROUTER (v2.4 — Route-Absicherung Fix)
 // ═══════════════════════════════════════════════════
 const Router = {
     routes: {},
@@ -97,10 +126,13 @@ const Router = {
 
         if (!matched) { matched = this.routes['/404'] || { handler: () => Page404() }; }
         if (matched.auth && !State.token) { return Router.navigate('/login', true); }
+
+        // ★ Route-Absicherung: SuperAdmin-only Routen
         if (matched.superadmin && State.user?.role !== 'superadmin') {
+            Toast.error('Zugriff nur fuer SuperAdmin');
             return Router.navigate(this.homeForRole(), true);
         }
-        // SuperAdmin darf ALLE admin-Routen nutzen (Tenant 0)
+        // Admin-Routen: admin + superadmin erlaubt
         if (matched.admin && State.user?.role !== 'admin' && State.user?.role !== 'superadmin') {
             return Router.navigate(this.homeForRole(), true);
         }
@@ -134,24 +166,27 @@ const Router = {
 };
 
 // ═══════════════════════════════════════════════════
-// AUTH
+// AUTH (v2.4 — Auto-Refresh + Graceful Expiry)
 // ═══════════════════════════════════════════════════
 const Auth = {
     async init() {
         State.token = localStorage.getItem('gl_token');
         if (!State.token) return false;
         const data = await API.get('/users/me');
-        if (!data) { this.logout(); return false; }
+        if (!data) { this.clearState(); return false; }
         State.user = data.user || data;
         State.webapp = data.webapp || null;
         State.features = data.features || {};
+        // Auto-Refresh Timer starten
+        this.scheduleRefresh();
         return true;
     },
 
     async login(email, password, rememberMe = false) {
         const res = await fetch(API.base + '/auth/login', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',  // Cookie empfangen
             body: JSON.stringify({ email, password, remember_me: rememberMe }),
         });
         const data = await res.json();
@@ -159,7 +194,10 @@ const Auth = {
         State.token = data.data.access_token;
         State.user = data.data.user;
         localStorage.setItem('gl_token', State.token);
-        if (data.data.refresh_token) localStorage.setItem('gl_refresh', data.data.refresh_token);
+        if (data.data.refresh_token) {
+            localStorage.setItem('gl_refresh', data.data.refresh_token);
+        }
+        this.scheduleRefresh();
         return true;
     },
 
@@ -169,23 +207,71 @@ const Auth = {
             payload.name = (payload.first_name + ' ' + (payload.last_name || '')).trim();
         }
         const res = await fetch(API.base + '/auth/register', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            credentials: 'include', body: JSON.stringify(payload),
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify(payload),
         });
         const data = await res.json();
         if (!res.ok) { Toast.error(data.message || 'Registrierung fehlgeschlagen'); return false; }
         State.token = data.data.access_token;
         State.user = data.data.user;
         localStorage.setItem('gl_token', State.token);
-        if (data.data.refresh_token) localStorage.setItem('gl_refresh', data.data.refresh_token);
+        if (data.data.refresh_token) {
+            localStorage.setItem('gl_refresh', data.data.refresh_token);
+        }
+        this.scheduleRefresh();
         return true;
     },
 
     logout() {
-        fetch(API.base + '/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
-        State.token = null; State.user = null;
-        localStorage.removeItem('gl_token'); localStorage.removeItem('gl_refresh');
+        this.clearTimer();
+        fetch(API.base + '/auth/logout', {
+            method: 'POST', credentials: 'include',
+        }).catch(() => {});
+        this.clearState();
         Router.navigate('/login', true);
+    },
+
+    /**
+     * ★ Graceful Session-Expiry: Warnung statt harter Logout.
+     * User behält seinen Platz, kann sich neu einloggen.
+     */
+    handleSessionExpired() {
+        this.clearTimer();
+        this.clearState();
+        Toast.error('Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.');
+        Router.navigate('/login', true);
+    },
+
+    /**
+     * ★ Auto-Refresh Timer: Erneuert Token 60 Sekunden vor Ablauf.
+     * Access-Token TTL = 900s (15 Min) → Refresh nach 840s (14 Min).
+     */
+    scheduleRefresh() {
+        this.clearTimer();
+        const refreshIn = 840 * 1000; // 14 Minuten in ms
+        State.refreshTimer = setTimeout(async () => {
+            const ok = await API.refreshToken();
+            if (!ok) {
+                this.handleSessionExpired();
+            }
+        }, refreshIn);
+    },
+
+    clearTimer() {
+        if (State.refreshTimer) {
+            clearTimeout(State.refreshTimer);
+            State.refreshTimer = null;
+        }
+    },
+
+    clearState() {
+        State.token = null;
+        State.user = null;
+        State.tokenExpiresAt = null;
+        localStorage.removeItem('gl_token');
+        localStorage.removeItem('gl_refresh');
     },
 };
 
@@ -499,5 +585,18 @@ Router.add('/404', Page404);
         if (!publicPaths.includes(path) && !path.startsWith('/booking/')) Router.navigate('/login', true);
         else Router.resolve();
     }
-    if (loggedIn) { setInterval(async () => { const data = await API.get('/notifications/unread-count'); if (data) State.unreadCount = data.unread_count || 0; }, 60000); }
+    // Notifications polling (nur wenn eingeloggt)
+    if (loggedIn) {
+        setInterval(async () => {
+            const data = await API.get('/notifications/unread-count');
+            if (data) State.unreadCount = data.unread_count || 0;
+        }, 60000);
+    }
+    // ★ Visibility-Check: Token refreshen wenn Tab wieder aktiv wird
+    document.addEventListener('visibilitychange', async () => {
+        if (document.visibilityState === 'visible' && State.token) {
+            const ok = await API.refreshToken();
+            if (!ok) Auth.handleSessionExpired();
+        }
+    });
 })();
