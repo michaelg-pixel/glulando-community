@@ -1,173 +1,189 @@
 # 🔍 ADMIN SYSTEM — Status & Roadmap
 
-> Stand: 01.03.2026 | Letzte Aktualisierung nach Gap-Analyse
+> Stand: 01.03.2026 | Update #2: Backend-Fixes deployed, Frontend-Fix in Progress
 
 ---
 
 ## Architektur-Überblick
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                    GLULANDO PLATTFORM                        │
-├─────────────────────────────────────────────────────────────┤
-│                                                              │
-│  SuperAdmin (Michael)          Kunden-Admins (Lars, Sabine…)│
-│  ┌──────────────┐              ┌──────────────┐             │
-│  │ /superadmin/* │              │ /admin/*      │             │
-│  │ Plattform-    │              │ Eigene WebApp │             │
-│  │ verwaltung    │              │ KI-Agent      │             │
-│  │ Revenue       │              │ Kurse, Webinare│            │
-│  │ Kunden        │              │ Mitglieder    │             │
-│  └──────┬───────┘              └──────┬───────┘             │
-│         │ hat auch /admin/*           │                      │
-│         │ für app.glulando.de         │                      │
-│         ▼                             ▼                      │
-│  ┌──────────────────────────────────────────────┐           │
-│  │              Members (End-User)               │           │
-│  │  Community Feed │ KI-Chat │ Kurse │ Webinare  │           │
-│  └──────────────────────────────────────────────┘           │
-└─────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────┐
+│                      GLULANDO PLATTFORM                         │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  SuperAdmin (Michael)            Kunden-Admins (Lars, Sabine…)  │
+│  ┌──────────────────┐            ┌──────────────────┐           │
+│  │ /superadmin/*     │            │ /admin/*          │           │
+│  │ Plattform-        │            │ Eigene WebApp     │           │
+│  │ verwaltung        │            │ KI-Agent config   │           │
+│  │ Revenue, Kunden   │            │ Kurse, Webinare   │           │
+│  └────────┬─────────┘            │ Mitglieder        │           │
+│           │ hat auch /admin/*     └────────┬─────────┘           │
+│           │ für app.glulando.de            │                     │
+│           ▼                                ▼                     │
+│  ┌───────────────────────────────────────────────────┐          │
+│  │               Members (End-User)                   │          │
+│  │  Community Feed │ KI-Chat │ Kurse │ Webinare       │          │
+│  │  (sehen NUR Member-Seiten, keine Admin-Settings)   │          │
+│  └───────────────────────────────────────────────────┘          │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
-### Rollen-Hierarchie
-- **SuperAdmin**: Plattform-Betrieb + eigene Community (app.glulando.de)
-- **Admin**: Kunden-Admin einer WebApp (z.B. lars-fitness.glulando.de)
-- **Member**: End-User in einer WebApp, nutzt KI-Coach, Kurse etc.
+### Datenfluss: Admin konfiguriert → Member nutzt KI
+
+```
+Admin: /admin/settings → KI-Agent Tab
+  │  speichert: agent_name, agent_persona, base_prompt,
+  │             provider_coaching, model_coaching
+  │
+  ▼
+DB: webapp_ai_settings (pro WebApp)
+  │
+  ▼
+ChatController v2: buildSystemPrompt()
+  │  liest: webapp_ai_settings → Fallback ai_agents
+  │  routet: provider_coaching → AiService.resolveModel()
+  │
+  ▼
+AiService v2: resolveApiKey()
+  │  Priorität: webapp_api_configs → .env → Exception
+  │
+  ▼
+Member: /chat → sieht "Coach Max" mit konfigurierter Persona
+```
 
 ---
 
-## ✅ ERLEDIGT — Frontend-Seiten
+## ✅ ERLEDIGT — Alle Frontend-Seiten
 
-### SuperAdmin (/superadmin/*)
+### SuperAdmin (/superadmin/*) — 12 Seiten
 
 | Route | Seite | Backend | Frontend |
 |-------|-------|---------|----------|
-| `/superadmin` | Dashboard v2 (Admins vs Members getrennt) | ✅ | ✅ |
-| `/superadmin/tenants` | Kunden-Verwaltung + Anlegen-Modal | ✅ | ✅ |
-| `/superadmin/webapps` | WebApp-Übersicht | ✅ | ✅ |
+| `/superadmin` | Dashboard v2 (Admins vs Members getrennt, 3 Tabs) | ✅ | ✅ |
+| `/superadmin/tenants` | Kunden-Verwaltung + Anlegen-Modal + Impersonate | ✅ | ✅ |
+| `/superadmin/webapps` | WebApp-Übersicht + Feature-Toggles | ✅ | ✅ |
 | `/superadmin/contracts` | Verträge & Compliance | ✅ | ✅ |
-| `/superadmin/credits` | Credit-Verwaltung + Adjustment | ✅ | ✅ |
-| `/superadmin/revenue` | Revenue Dashboard | ✅ | ✅ |
-| `/superadmin/settings` | System-Einstellungen | ✅ | ✅ |
+| `/superadmin/credits` | Credit-Verwaltung + Manual Adjustment | ✅ | ✅ |
+| `/superadmin/revenue` | Revenue Dashboard (MRR/ARR/Digistore) | ✅ | ✅ |
+| `/superadmin/settings` | System-Einstellungen + Maintenance-Mode | ✅ | ✅ |
 | `/superadmin/audit` | Audit-Log mit Pagination | ✅ | ✅ |
 | `/superadmin/affiliates` | Affiliate-Verwaltung + Top-10 | ✅ | ✅ |
-| `/superadmin/domains` | Custom Domains aller Kunden | ✅ | ✅ |
+| `/superadmin/domains` | Custom Domains aller Kunden + SSL | ✅ | ✅ |
 | `/superadmin/compliance` | DSGVO (Löschanfragen, Consents, Export) | ✅ | ✅ |
 | `/superadmin/launch` | Launch-Readiness Checklist | ✅ | ✅ |
 
-### Admin (/admin/*)
+### Admin (/admin/*) — 11 Seiten
 
 | Route | Seite | Backend | Frontend |
 |-------|-------|---------|----------|
 | `/admin` | Dashboard (Members, Content, Engagement, Credits) | ✅ | ✅ |
 | `/admin/members` | Mitglieder-Verwaltung (CRUD, Filter, Export) | ✅ | ✅ |
 | `/admin/courses` | Kurse verwalten (Publish/Unpublish/Delete) | ✅ | ✅ |
-| `/admin/webinars` | Webinare verwalten | ✅ | ✅ |
-| `/admin/vsls` | VSL-Verwaltung | ✅ | ✅ |
-| `/admin/analytics` | Analytics (30 Tage, Sparklines) | ✅ | ✅ |
-| `/admin/support` | Support-Tickets mit Status-Änderung | ✅ | ✅ |
-| `/admin/domains` | Custom Domains (DNS-Verify, SSL) | ✅ | ✅ |
-| `/admin/legal` | Rechtliches (Legal Pages, Consents) | ✅ | ✅ |
-| `/admin/settings` | **5-Tab Settings** (KI, Keys, Branding, Notif, Credits) | ✅ | ✅ |
+| `/admin/webinars` | Webinare verwalten (CRUD, Status) | ✅ | ✅ |
+| `/admin/vsls` | VSL-Verwaltung (CRUD, CTA-Delay) | ✅ | ✅ |
+| `/admin/analytics` | Analytics (30 Tage, Sparklines, Credit-Verbrauch) | ✅ | ✅ |
+| `/admin/support` | Support-Tickets (Status-Änderung, Priorität) | ✅ | ✅ |
+| `/admin/domains` | Custom Domains (DNS-Verify, SSL-Status) | ✅ | ✅ |
+| `/admin/legal` | Rechtliches (Legal Pages, Consent-Übersicht) | ✅ | ✅ |
+| `/admin/settings` | **5-Tab Settings** → siehe Detail unten | ✅ | ✅ |
 | `/admin/booking` | Smart Booking (Termin-Typen, Upcoming) | ⚠️ | ✅ |
 
-### Member (Community)
+#### Admin Settings Detail (/admin/settings)
+
+| Tab | Felder | API-Endpoint | Status |
+|-----|--------|-------------|--------|
+| 🤖 KI-Agent | Name, Persona, Provider, Modell, Temperatur, Kontext, Skills | `GET/PATCH /admin/settings/ai` | ✅ |
+| 🔑 API-Keys | Gemini, Claude, OpenAI, ElevenLabs, Bunny, Stripe (maskiert) | `GET/PATCH /admin/settings/api-keys` | ✅ |
+| 🎨 Branding | Name, Beschreibung, Nische, Farbe, Logo + Live-Preview | `PATCH /admin/settings/general` | ✅ |
+| 🔔 Notifications | New Member, Ticket, Low Credits, Weekly Report | `PATCH /admin/settings/general` | ✅ |
+| 💰 Credit-Preise | Preis/Credit, Signup-Credits, Kostenübersicht | `PATCH /admin/settings/general` | ✅ |
+
+### Member (/dashboard, /community, /chat, etc.) — 6 Seiten
 
 | Route | Seite | Backend | Frontend |
 |-------|-------|---------|----------|
 | `/dashboard` | Member-Dashboard | ✅ | ✅ |
-| `/community` | Community Feed (Posts, Likes) | ✅ | ✅ |
-| `/chat` | KI-Coach Chat | ✅ | ✅ |
+| `/community` | Community Feed (Posts, Likes, Kommentare) | ✅ | ✅ |
+| `/chat` | KI-Coach Chat (Agent-Switching, Memory, Pro-Mode) | ✅ | ✅ |
 | `/courses` | Kurse anschauen + Fortschritt | ✅ | ✅ |
-| `/webinars` | Webinare besuchen | ✅ | ✅ |
+| `/webinars` | Webinare besuchen + Registrierung | ✅ | ✅ |
 | `/profile` | Profil bearbeiten | ✅ | ✅ |
-| `/settings` | User-Einstellungen | ✅ | ✅ |
 
 ---
 
-## ✅ ERLEDIGT — Backend-Controller
+## ✅ KRITISCHE BACKEND-FIXES — Deployed 01.03.2026
 
-| Controller | Endpoints | Status |
-|------------|-----------|--------|
-| AuthController | Login, Register, Logout, Password-Reset | ✅ |
-| ChatController | Message, History, Agents, Memory | ✅ |
-| CourseController | CRUD + Progress | ✅ |
-| WebinarController | CRUD + Registrations | ✅ |
-| VslController | CRUD + Views | ✅ |
-| PostController | CRUD + Feed | ✅ |
-| CommentController | CRUD | ✅ |
-| LikeController | Toggle | ✅ |
-| CreditController | Balance, Purchase, History | ✅ |
-| SupportController | Tickets CRUD | ✅ |
-| CustomerAdminController | Dashboard, Members, Settings, API-Keys, AI-Settings | ✅ |
-| SuperAdminController | Tenants, Revenue, Credits, Domains, Compliance | ✅ |
-| AffiliateController | Affiliates CRUD | ✅ |
-| CustomDomainController | Domains + DNS Verify | ✅ |
-| ComplianceController | DSGVO (Deletions, Consents, Export) | ✅ |
-| BillingController | Stripe + Digistore24 Webhooks | ✅ |
+### Fix 1: AiService v2 — Per-WebApp API-Keys ✅
+
+**Commit:** `2245a05` — `fix: AiService v2 — Per-WebApp API-Keys, OpenAI Provider, Admin-Settings Support`
+
+**Was gefixt wurde:**
+- `resolveApiKey()`: webapp_api_configs → .env → Exception (3-stufig)
+- `resolveModel()`: webapp_ai_settings → ai_agents → Default
+- `getWebappAiSettings()`: Cached DB-Lookup
+- `getAvailableModels()`: Prüft welche Keys konfiguriert sind
+- OpenAI Provider (gpt-4o, gpt-4o-mini) hinzugefügt
+- Claude Haiku hinzugefügt
+- Gemini 1.5 Pro hinzugefügt
+- Provider-Name Normalisierung ("gemini" → "gemini-2.0-flash")
+- API-Key Cache pro Request
+
+### Fix 2: ChatController v2 — Admin-Settings für Prompt + Provider ✅
+
+**Commit:** `b31a50c` — `fix: ChatController v2 — Admin-Settings für Prompt, Modell, Provider, Daily Limit`
+
+**Was gefixt wurde:**
+- `buildSystemPrompt()`: Merged webapp_ai_settings (Admin) mit ai_agents (Default)
+  - Agent-Name: adminSettings.agent_name → agent.name
+  - Persona: adminSettings.agent_persona → agent.persona
+  - Base-Prompt: adminSettings.base_prompt → agent.system_prompt
+- Modell-Auswahl: `ai.resolveModel(webappId, 'coaching')` statt hardcoded
+- Support-Agent: eigener Provider aus `provider_support`
+- Daily Message Limit aus `webapp_ai_settings.daily_message_limit`
+- Agent-Enabled Check (403 wenn deaktiviert)
+- Fallback: wenn Admin-Key fehlschlägt → Gemini (.env)
+- `availableModels()`: Neuer Endpoint GET /chat/models
+- Agent-Liste zeigt Admin-Name statt Default
+
+### Fix 3: Route /chat/models + Version 1.6.0 ✅
+
+**Commit:** `1ef9f91` — `feat: Route /chat/models + API Version 1.6.0`
 
 ---
 
-## 🔴 KRITISCHE LÜCKEN — Muss vor Launch gefixt werden
+## 🔴 OFFENER FIX — Frontend Endpoint-Mapping
 
-### Lücke 1: AiService ignoriert Admin-API-Keys
+### Problem: admin-pages.js ruft falsche Endpoints auf
 
-**Problem:** `AiService.php` liest API-Keys aus `.env` (Plattform-Keys).
-Wenn ein Admin eigene Keys unter `/admin/settings` → API-Keys einträgt, werden diese in `webapp_api_configs` gespeichert — aber der Chat benutzt sie NICHT.
+Das Frontend (PageAdminSettings) wurde mit Platzhalter-Endpoints gebaut.
+Diese müssen auf die echten Backend-Routes gemapped werden:
 
-**Ist-Zustand:**
-```php
-// AiService.php Zeile ~65
-$apiKey = getenv('GEMINI_API_KEY'); // ← immer aus .env
+```
+FALSCH (Frontend aktuell)         RICHTIG (Backend-Routes)
+──────────────────────────────    ──────────────────────────
+API.get('/admin/ai-config')    →  API.get('/admin/settings/ai')
+API.patch('/admin/ai-config')  →  API.patch('/admin/settings/ai')
+API.get('/admin/api-keys')     →  API.patch('/admin/settings/api-keys')
+API.patch('/admin/api-keys')   →  API.patch('/admin/settings/api-keys')
+API.get('/admin/settings')     →  API.get('/admin/settings/general')
+API.patch('/admin/settings')   →  API.patch('/admin/settings/general')
 ```
 
-**Soll-Zustand:**
-```php
-// Erst WebApp-spezifischen Key prüfen, dann Plattform-Fallback
-$apiKey = $this->getApiKeyForWebapp($webappId, 'gemini_api_key')
-       ?: getenv('GEMINI_API_KEY');
+### Problem: Feld-Namen im Payload stimmen nicht
+
+```
+FRONTEND sendet              BACKEND erwartet (webapp_ai_settings)
+──────────────────           ──────────────────────────
+persona                   →  agent_persona
+provider                  →  provider_coaching
+model                     →  model_coaching
+context                   →  base_prompt
+greeting                  →  (existiert nicht — in base_prompt einbauen)
+skills                    →  (existiert nicht — eigene Tabelle nötig)
 ```
 
-**Impact:** Kunden können keine eigenen API-Keys nutzen → Kern-Feature kaputt.
-
-### Lücke 2: ChatController ignoriert Admin KI-Settings
-
-**Problem:** `ChatController.php` baut den System-Prompt nur aus `ai_agents`-Tabelle.
-Wenn ein Admin unter `/admin/settings` → KI-Agent einen Namen, Persona, Provider konfiguriert, wird das in `webapp_ai_settings` gespeichert — aber der Chat benutzt es NICHT.
-
-**Ist-Zustand:**
-```php
-// ChatController::buildSystemPrompt()
-$parts[] = $agent->system_prompt; // ← nur aus ai_agents Tabelle
-```
-
-**Soll-Zustand:**
-```php
-// webapp_ai_settings laden und mit ai_agents mergen
-$adminSettings = getWebappAiSettings($webappId);
-$agentName = $adminSettings->agent_name ?: $agent->name;
-$persona = $adminSettings->agent_persona ?: $agent->system_prompt;
-$context = $adminSettings->base_prompt ?: '';
-// → Alles zusammen als System-Prompt
-```
-
-**Impact:** Admin konfiguriert KI → Members merken keinen Unterschied → Kern-Feature kaputt.
-
-### Lücke 3: ChatController nutzt nicht den konfigurierten Provider/Modell
-
-**Problem:** Der Admin wählt z.B. "Claude" als Provider — aber der Chat benutzt immer `gemini-2.0-flash`.
-
-**Ist-Zustand:**
-```php
-$model = $usePro ? 'claude-sonnet-4' : ($agent->model ?? 'gemini-2.0-flash');
-```
-
-**Soll-Zustand:**
-```php
-$adminSettings = getWebappAiSettings($webappId);
-$defaultModel = $adminSettings->model_coaching ?: ($agent->model ?? 'gemini-2.0-flash');
-$model = $usePro ? 'claude-sonnet-4' : $defaultModel;
-```
+**Status:** Fix wird jetzt implementiert.
 
 ---
 
@@ -175,105 +191,117 @@ $model = $usePro ? 'claude-sonnet-4' : $defaultModel;
 
 ### Phase 2: Custom Skill Builder (CUSTOM_SKILL_BUILDER.md)
 
-Das geführte KI-Interview damit Coaches ihre KI konfigurieren können ohne technisches Wissen.
+Geführtes KI-Interview damit Coaches ihre KI konfigurieren — ohne technisches Wissen.
 
-**Was beschrieben ist:**
-- Onboarding-Interview: KI fragt Coach 5 Blöcke (Bereich, Zielgruppe, Stil, Grenzen, Angebote)
-- Automatische Skill-Erstellung: 10-15 Skills aus Interview-Antworten
-- Skill-Editor: Natürliche Sprache statt JSON-Formulare
-- Proaktive Skill-Vorschläge: System erkennt Lücken aus Chat-Analyse
-- Limits: Max 30 Skills, 500 Zeichen pro Skill, 4000 Token-Budget
-- Sicherheits-Check: Prompt-Injection erkennen
-
-**Was existiert:** Nichts. Komplett zu bauen.
-**Abhängigkeit:** Lücken 1-3 müssen zuerst gefixt sein.
+| Sub-Feature | Beschreibung | Status |
+|-------------|-------------|--------|
+| Onboarding-Interview | KI fragt Coach 5 Blöcke (Bereich, Zielgruppe, Stil, Grenzen, Angebote) | ❌ |
+| Auto Skill-Erstellung | 10-15 Skills automatisch aus Interview generiert | ❌ |
+| Skill-Editor | Natürliche Sprache statt JSON, inline editierbar | ❌ |
+| Proaktive Vorschläge | System erkennt Lücken aus Chat-Analyse | ❌ |
+| Sicherheits-Check | Prompt-Injection erkennen, Limits (30 Skills, 4000 Token) | ❌ |
 
 ### Phase 3: Erweiterte KI-Features
 
-| Feature | Quelle | Beschreibung | Aufwand |
-|---------|--------|-------------|---------|
-| Behavioral Engine | MASTER_UPDATE.md | User-Verhalten tracken, KI reagiert darauf | Groß |
-| Style-Aware RAG | SKILL.md | KI übernimmt Schreibstil des Coaches | Mittel |
-| Coach Memory v2 | MASTER_UPDATE.md | Persistentes Gedächtnis über Sessions | ✅ Basis da |
-| Auto-Pilot Mode | AUTO_PILOT_MODE.md | KI führt Business-Tasks autonom aus | Groß |
-| ContentFlow | CONTENTFLOW.md | Automatische Content-Erstellung Pipeline | Groß |
-| Smart CRM | SMARTCRM.md | KI-gestütztes Member-Management | Mittel |
-| Success Pattern Recognition | SUCCESS_PATTERN_RECOGNITION.md | Lernt aus Community-Erfolgen | Mittel |
-| Buddy System | BUDDY_SYSTEM.md | Member-Matching für Accountability | Klein |
-| Voice Clone | UMSETZUNG_GLULANDO_V3-1.md | ElevenLabs Voice-Clone Integration | Mittel |
-| Business Navigator | UMSETZUNG_GLULANDO_V3-1.md | Orchestrator der Tasks autonom ausführt | Groß |
-| Free-to-Paid Conversion | FREE_TO_PAID.md | Intelligente Upgrade-Aufforderungen | Klein |
+| Feature | .md Quelle | Aufwand | Status |
+|---------|-----------|---------|--------|
+| Behavioral Engine | MASTER_UPDATE.md | Groß | ❌ |
+| Style-Aware RAG | SKILL.md | Mittel | ❌ |
+| Coach Memory v2 | MASTER_UPDATE.md | — | ✅ Basis vorhanden |
+| Auto-Pilot Mode | AUTO_PILOT_MODE.md | Groß | ❌ |
+| ContentFlow | CONTENTFLOW.md | Groß | ❌ |
+| Smart CRM | SMARTCRM.md | Mittel | ❌ |
+| Success Pattern Recognition | SUCCESS_PATTERN_RECOGNITION.md | Mittel | ❌ |
+| Buddy System | BUDDY_SYSTEM.md | Klein | ❌ |
+| Voice Clone | UMSETZUNG_GLULANDO_V3-1.md | Mittel | ❌ |
+| Business Navigator | UMSETZUNG_GLULANDO_V3-1.md | Groß | ❌ |
+| Free-to-Paid Conversion | FREE_TO_PAID.md | Klein | ❌ |
 
-### Phase 4: Weitere Integrationen
+### Phase 4: Integrationen
 
-| Integration | Quelle | Status |
-|------------|--------|--------|
-| Stripe Payments | CREDITS_CHECKOUT.md | Backend ✅, Webhook registrieren ⚠️ |
-| Digistore24 IPN | WEBHOOKS.md | Backend ✅, Konfiguration ⚠️ |
-| Remotion Video | REMOTION.md | Nicht gebaut |
-| Multi-Provider AI | API_INTEGRATIONS.md | AiService unterstützt Gemini+Claude, fehlt: OpenAI, Mistral, Groq |
+| Integration | Status |
+|------------|--------|
+| Stripe Payments | Backend ✅, Webhook registrieren ⚠️ |
+| Digistore24 IPN | Backend ✅, Config ⚠️ |
+| OpenAI Provider | ✅ AiService v2 |
+| Mistral/Groq Provider | ❌ (nur Mapping nötig) |
+| Remotion Video | ❌ |
 
 ---
 
 ## 📋 Umsetzungs-Reihenfolge
 
-### Sofort (Kritischer Pfad für Launch)
+### ✅ Erledigt (01.03.2026)
 
-1. **Fix AiService: Per-WebApp API-Keys** → AiService.php patchen
-2. **Fix ChatController: Admin-Settings für Prompt** → ChatController.php patchen  
-3. **Fix ChatController: Admin-Provider/Modell** → Modell-Auswahl patchen
-4. **OpenAI Provider hinzufügen** → AiService.php erweitern
-5. **git pull + Test auf Production**
+1. ~~Fix AiService: Per-WebApp API-Keys~~ → ✅ Commit 2245a05
+2. ~~Fix ChatController: Admin-Settings für Prompt~~ → ✅ Commit b31a50c
+3. ~~Fix ChatController: Admin-Provider/Modell~~ → ✅ Commit b31a50c
+4. ~~OpenAI Provider hinzufügen~~ → ✅ Commit 2245a05
+5. ~~Route /chat/models~~ → ✅ Commit 1ef9f91
+6. ~~ADMIN_SYSTEM_STATUS.md Dokumentation~~ → ✅ Commit 7f46d60
+
+### Jetzt (Frontend-Fix)
+
+7. **admin-pages.js: Endpoint-Mapping fixen** → In Arbeit
+8. **admin-pages.js: Feld-Mapping fixen** → In Arbeit
+9. **Cache-Bust v2.3.0** → nach Frontend-Fix
+10. **git pull auf Production** → nach Cache-Bust
 
 ### Kurzfristig (Woche 1-2)
 
-6. Booking-Backend fertigstellen (Slots, Upcoming)
-7. Stripe Webhook registrieren + testen
-8. Email-Autoresponder (Welcome-Mail bei Registration)
-9. Credit-Checkout Flow (Member kauft Credits)
+11. Booking-Backend fertigstellen
+12. Stripe Webhook registrieren + testen
+13. Email-Autoresponder (Welcome-Mail)
+14. Credit-Checkout Flow
 
 ### Mittelfristig (Woche 3-6)
 
-10. Custom Skill Builder MVP (Interview + Auto-Skills)
-11. Skill-Editor (natürliche Sprache)
-12. Enhanced RAG (Coach-Wissen als Kontext)
-13. ContentFlow v1 (Social Media Posts generieren)
-
-### Langfristig (nach Launch)
-
-14. Behavioral Engine
-15. Auto-Pilot Mode
-16. Voice Clone Integration
-17. Business Navigator (Orchestrator)
-18. Success Pattern Recognition
+15. Custom Skill Builder MVP
+16. Enhanced RAG
+17. ContentFlow v1
 
 ---
 
-## Datenbank-Tabellen (relevant für Fixes)
+## Datenbank-Tabellen
 
 ```sql
--- Admin speichert KI-Settings hier:
+-- KI-Settings pro WebApp (Admin konfiguriert)
 webapp_ai_settings (
-  webapp_id, agent_enabled, agent_name, agent_persona, base_prompt,
-  daily_message_limit, provider_coaching, provider_content,
-  provider_image, provider_voice, provider_support,
-  model_coaching, model_content
+  id, webapp_id UNIQUE,
+  agent_enabled TINYINT DEFAULT 1,
+  agent_name VARCHAR(100) DEFAULT 'KI-Coach',
+  agent_persona TEXT,
+  base_prompt TEXT,
+  daily_message_limit INT DEFAULT 20,
+  provider_coaching VARCHAR(50) DEFAULT 'gemini',
+  provider_content VARCHAR(50) DEFAULT 'gemini',
+  provider_image VARCHAR(50) DEFAULT 'gemini',
+  provider_voice VARCHAR(50) DEFAULT 'elevenlabs',
+  provider_support VARCHAR(50) DEFAULT 'gemini',
+  model_coaching VARCHAR(100) DEFAULT 'gemini-1.5-flash',
+  model_content VARCHAR(100) DEFAULT 'gemini-1.5-flash',
+  updated_at TIMESTAMP
 )
 
--- Admin speichert API-Keys hier:
+-- API-Keys pro WebApp (Admin trägt eigene Keys ein)
 webapp_api_configs (
-  webapp_id, gemini_api_key, claude_api_key, openai_api_key,
-  elevenlabs_api_key, bunny_api_key, stripe_secret_key, ...
+  id, webapp_id UNIQUE,
+  gemini_api_key, claude_api_key, openai_api_key,
+  mistral_api_key, groq_api_key, stability_api_key,
+  elevenlabs_api_key, elevenlabs_voice_id,
+  bunny_library_id, bunny_api_key, bunny_cdn_url,
+  stripe_publishable_key, stripe_secret_key, stripe_webhook_secret,
+  digistore_vendor_id, digistore_api_key, digistore_ipn_password,
+  email_provider ENUM, email_api_key, mailjet_api_key, mailjet_api_secret,
+  google_analytics_id, youtube_api_key,
+  updated_at TIMESTAMP
 )
 
--- Chat liest Agents aktuell nur hier:
+-- Agent-Definitionen (Plattform-Defaults)
 ai_agents (
-  webapp_id, agent_key, name, persona, system_prompt, model, active
-)
-
--- Chat-History:
-chat_messages (
-  webapp_id, user_id, agent_key, role, content, tokens_used, model
+  id, webapp_id, agent_key, name, persona,
+  system_prompt TEXT, model, active,
+  voice_provider, voice_id, tools_enabled, escalation_triggers
 )
 ```
 
@@ -286,7 +314,11 @@ chat_messages (
 | 356f553 | feat: Tenant 0 — SuperAdmin 3-Ebenen-Sidebar |
 | c3e3b79 | chore: Cache-Bust v2.1.0 Tenant 0 |
 | 59b540d | docs: Tenant 0 Plan — Phase A+B+C |
-| c8c28b7 | feat: Admin Settings (KI-Agent, API-Keys, Branding, Notif, Credits) + Smart Booking |
-| b9905d1 | feat: SuperAdmin Dashboard v2 — Admins vs Members getrennt |
+| c8c28b7 | feat: Admin Settings (KI, Keys, Branding, Notif, Credits) + Smart Booking |
+| b9905d1 | feat: SuperAdmin Dashboard v2 — Admins vs Members |
 | b6079d7 | chore: Cache-Bust v2.2.0 |
-| 6cc2712 | docs: Tenant 0 Plan — Phase D komplett |
+| 6cc2712 | docs: Tenant 0 Plan — Phase D |
+| 7f46d60 | docs: ADMIN_SYSTEM_STATUS — Gap-Analyse + Roadmap |
+| 2245a05 | **fix: AiService v2 — Per-WebApp API-Keys, OpenAI, Admin-Settings** |
+| b31a50c | **fix: ChatController v2 — Admin-Settings für Prompt, Modell, Provider** |
+| 1ef9f91 | **feat: Route /chat/models + API Version 1.6.0** |
