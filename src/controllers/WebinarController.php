@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Webinar Controller v2
- * UPDATE 01.03.2026 #10: Alle EverWebinar-Felder (type, cta_button_text, exit_popup, replay, registration)
+ * glulando.de — Webinar Controller v3
+ * UPDATE 01.03.2026 #10: index() erkennt Admin-Kontext automatisch
  */
 
 namespace Glulando\Controllers;
@@ -18,12 +18,22 @@ class WebinarController
         $this->db = Database::getInstance();
     }
 
-    // ─── User-Endpunkte ─────────────────────────────────────
+    // ─── User/Admin Endpunkte ───────────────────────────────
 
+    /**
+     * GET /api/v1/webinars  oder  /api/v1/admin/webinars
+     * Erkennt automatisch ob Admin → alle Felder, oder Member → limitierte Felder
+     */
     public function index(array $params): void
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
+        $isAdmin = in_array($user->role ?? '', ['admin', 'superadmin', 'customer_admin']);
+
+        if ($isAdmin) {
+            $this->adminIndex($params);
+            return;
+        }
 
         $webinars = $this->db->query(
             "SELECT id, title, description, thumbnail_url, scheduled_at,
@@ -47,6 +57,24 @@ class WebinarController
             'registration_required' => (bool) ($w->registration_required ?? false),
         ], $webinars);
 
+        Response::success(['webinars' => $items, 'count' => count($items)]);
+    }
+
+    /**
+     * Admin-spezifisch: Gibt ALLE Felder + Registrierungen zurück
+     */
+    public function adminIndex(array $params): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+
+        $webinars = $this->db->query(
+            "SELECT w.*, (SELECT COUNT(*) FROM webinar_registrations wr WHERE wr.webinar_id = w.id) AS registrations_count
+             FROM webinars w WHERE w.webapp_id = ? ORDER BY w.created_at DESC",
+            [$webapp->id]
+        );
+
+        $items = array_map(fn($w) => $this->formatWebinar($w), $webinars);
         Response::success(['webinars' => $items, 'count' => count($items)]);
     }
 
@@ -111,7 +139,6 @@ class WebinarController
         );
         if (!$w) { Response::error('Webinar nicht gefunden.', 404); }
 
-        // webinar_registrations nutzen
         $this->db->insert(
             "INSERT IGNORE INTO webinar_registrations (webinar_id, user_id, registered_at) VALUES (?, ?, NOW())",
             [$webinarId, $user->sub]
@@ -128,24 +155,6 @@ class WebinarController
     }
 
     // ─── Admin-Endpunkte ────────────────────────────────────
-
-    /**
-     * GET /api/v1/admin/webinars — ALLE Felder für Editor
-     */
-    public function adminIndex(array $params): void
-    {
-        $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
-
-        $webinars = $this->db->query(
-            "SELECT w.*, (SELECT COUNT(*) FROM webinar_registrations wr WHERE wr.webinar_id = w.id) AS registrations_count
-             FROM webinars w WHERE w.webapp_id = ? ORDER BY w.created_at DESC",
-            [$webapp->id]
-        );
-
-        $items = array_map(fn($w) => $this->formatWebinar($w), $webinars);
-        Response::success(['webinars' => $items, 'count' => count($items)]);
-    }
 
     public function create(array $params): void
     {
