@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v3.4
+ * glulando.de — Route Definitions v3.5
+ * UPDATE 02.03.2026: Tutorial Videos für Admin-Seiten (SuperAdmin verwaltet)
  * UPDATE 02.03.2026: RAG Wissensdatenbank Endpoints
  */
 
@@ -42,6 +43,7 @@ use Glulando\Controllers\GroupCoachingController;
 use Glulando\Controllers\QuizController;
 use Glulando\Controllers\AssetController;
 use Glulando\Controllers\RagController;
+use Glulando\Controllers\TutorialVideoController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -211,6 +213,8 @@ return function (Router $router) {
         // Booking
         $r->get('/booking/my-appointments', [AddOnController::class, 'bookingMyAppointments']);
         $r->patch('/booking/appointments/{id}/cancel', [AddOnController::class, 'bookingCancelMember']);
+        // Tutorial Videos (Admin+SuperAdmin lesend)
+        $r->get('/tutorial-videos/page', [TutorialVideoController::class, 'getForPage']);
         // Agent Tool Endpoints (intern — für KI-Agent Tool Calling)
         $r->post('/agent/assets/create-package', [AssetController::class, 'agentCreatePackage']);
         $r->post('/agent/assets/{id}/add-item', [AssetController::class, 'agentAddItem']);
@@ -457,19 +461,24 @@ return function (Router $router) {
         $r->patch('/support/tickets/{id}', [SupportController::class, 'saUpdateTicket']);
         $r->post('/support/tickets/{id}/messages', [SupportController::class, 'saSendMessage']);
         $r->get('/support/stats', [SupportController::class, 'saStats']);
+        // Tutorial Videos (SuperAdmin verwaltet)
+        $r->get('/tutorial-videos', [TutorialVideoController::class, 'index']);
+        $r->post('/tutorial-videos', [TutorialVideoController::class, 'upsert']);
+        $r->delete('/tutorial-videos/{page_key}', [TutorialVideoController::class, 'delete']);
+        $r->patch('/tutorial-videos/{id}/toggle', [TutorialVideoController::class, 'toggle']);
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.4.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.5.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.4.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.5.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.4.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.5.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
