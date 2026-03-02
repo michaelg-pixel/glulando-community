@@ -8,6 +8,10 @@
  * - Passwort vergessen (forgot-password + reset-password)
  * - refresh() akzeptiert Cookie UND POST-Body
  * - register() akzeptiert first_name/last_name
+ *
+ * UPDATE 02.03.2026:
+ * - register() sendet Welcome-E-Mail via Mailjet
+ * - register() synct Member zu Admin-Autoresponder
  */
 
 namespace Glulando\Controllers;
@@ -16,6 +20,7 @@ use Glulando\Core\Auth;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MailService;
+use Glulando\Services\AutoresponderService;
 
 class AuthController
 {
@@ -104,6 +109,27 @@ class AuthController
              VALUES (?, ?, 10, 'launch_bonus', 'Willkommens-Bonus: 10 Gratis-Credits', 10, NOW())",
             [$userId, $webapp->id]
         );
+
+        // ── Welcome E-Mail via Mailjet (zentral, plattformseitig) ──────────
+        try {
+            $mailService = new MailService();
+            $mailService->sendWelcome(
+                strtolower(trim($input['email'])),
+                $firstName ?: $name,
+                10,
+                $webapp->id
+            );
+        } catch (\Exception $e) {
+            error_log("Welcome email failed for user {$userId}: " . $e->getMessage());
+        }
+
+        // ── Autoresponder-Sync (Admin's eigener Anbieter: Klick-Tipp etc.) ──
+        try {
+            $autoresponder = new AutoresponderService();
+            $autoresponder->subscribe($webapp->id, strtolower(trim($input['email'])), $firstName ?: $name);
+        } catch (\Exception $e) {
+            error_log("Autoresponder sync failed for user {$userId}: " . $e->getMessage());
+        }
 
         $user = $this->auth->getUserById($userId);
         $accessToken = $this->auth->createAccessToken($user);
