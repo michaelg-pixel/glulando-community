@@ -1,8 +1,9 @@
 /**
- * superadmin-tutorial-videos.js — v1.0
+ * superadmin-tutorial-videos.js — v1.1
  * SuperAdmin kann pro Admin-Seite ein Tutorial-Video (Vimeo/Bunny) hinterlegen.
  * Admins sehen es als ausklappbares Banner oben auf der jeweiligen Seite.
  * Members sehen es NIE.
+ * v1.1: Banner standardmäßig zugeklappt mit Erklärvideo-Hinweis
  */
 
 // ── SuperAdmin: Tutorial-Videos Verwaltungs-Seite ───────────────────────────
@@ -79,13 +80,11 @@ async function PageSuperAdminTutorialVideos(_, el) {
 
     let allPages = [];
 
-    // ── Lade alle Seiten vom Server ──────────────────────────────────────────
     async function loadVideos() {
         const data = await API.get('/superadmin/tutorial-videos');
         if (!data?.pages) return;
         allPages = data.pages;
 
-        // Dropdown befüllen
         const sel = document.getElementById('tv-page-key');
         if (sel) {
             sel.innerHTML = '<option value="">Seite auswählen...</option>' +
@@ -94,7 +93,6 @@ async function PageSuperAdminTutorialVideos(_, el) {
                 ).join('');
         }
 
-        // Liste rendern
         const withVideos = allPages.filter(p => p.has_video);
         const withoutVideos = allPages.filter(p => !p.has_video);
         const list = document.getElementById('tv-list');
@@ -128,7 +126,6 @@ async function PageSuperAdminTutorialVideos(_, el) {
             </div>
         `;
 
-        // Bind Events auf Karten
         list.querySelectorAll('.tv-delete').forEach(btn => {
             btn.addEventListener('click', () => deleteVideo(btn.dataset.key, btn.dataset.label));
         });
@@ -155,11 +152,9 @@ async function PageSuperAdminTutorialVideos(_, el) {
         return `
         <div class="card" style="border-left:4px solid ${v.is_active ? '#10B981' : '#D1D5DB'};">
             <div class="card-body" style="display:flex;align-items:flex-start;gap:16px;">
-                <!-- Vorschau-Thumbnail -->
                 <div style="width:120px;height:68px;flex-shrink:0;border-radius:8px;overflow:hidden;background:#111;display:flex;align-items:center;justify-content:center;">
                     ${getThumbnail(v)}
                 </div>
-                <!-- Info -->
                 <div style="flex:1;min-width:0;">
                     <div class="flex items-center gap-2 flex-wrap mb-1">
                         <span class="font-semibold">${H.esc(p.page_label)}</span>
@@ -170,7 +165,6 @@ async function PageSuperAdminTutorialVideos(_, el) {
                     ${v.description ? `<div class="text-sm text-muted truncate">${H.esc(v.description)}</div>` : ''}
                     <div class="text-sm text-muted mt-1" style="font-size:11px;">Video-ID: ${H.esc(v.video_id)}</div>
                 </div>
-                <!-- Actions -->
                 <div class="flex gap-2" style="flex-shrink:0;">
                     <button class="btn btn-secondary btn-sm tv-toggle" data-id="${v.id}" title="${v.is_active ? 'Deaktivieren' : 'Aktivieren'}">
                         ${v.is_active ? icon('eyeOff') : icon('eye')}
@@ -190,22 +184,18 @@ async function PageSuperAdminTutorialVideos(_, el) {
         if (v.video_type === 'vimeo') {
             return `<img src="https://vumbnail.com/${v.video_id}.jpg" alt="" style="width:100%;height:100%;object-fit:cover;" onerror="this.style.display='none';this.parentNode.innerHTML='<span style=color:#fff;font-size:20px>▶</span>'">`;
         }
-        // Bunny: kein öffentliches Thumbnail-Endpoint ohne API-Key
         return `<div style="color:#fff;font-size:24px;text-align:center;">▶</div>`;
     }
 
-    // ── Modal öffnen ─────────────────────────────────────────────────────────
     function openModal(prefillPageKey = '') {
         const modal = document.getElementById('tv-modal');
         const sel = document.getElementById('tv-page-key');
-        // Felder leeren
         document.getElementById('tv-title').value = '';
         document.getElementById('tv-description').value = '';
         document.getElementById('tv-url').value = '';
         document.getElementById('tv-active').checked = true;
         document.getElementById('tv-type-vimeo').checked = true;
 
-        // Prefill wenn bereits ein Video existiert
         if (prefillPageKey) {
             sel.value = prefillPageKey;
             const page = allPages.find(p => p.page_key === prefillPageKey);
@@ -215,9 +205,7 @@ async function PageSuperAdminTutorialVideos(_, el) {
                 document.getElementById('tv-description').value = v.description || '';
                 document.getElementById('tv-url').value = v.video_url || '';
                 document.getElementById('tv-active').checked = v.is_active;
-                if (v.video_type === 'bunny') {
-                    document.getElementById('tv-type-bunny').checked = true;
-                }
+                if (v.video_type === 'bunny') document.getElementById('tv-type-bunny').checked = true;
                 document.getElementById('tv-modal-title').textContent = 'Tutorial-Video bearbeiten';
             } else {
                 document.getElementById('tv-modal-title').textContent = 'Tutorial-Video hinzufügen';
@@ -233,7 +221,6 @@ async function PageSuperAdminTutorialVideos(_, el) {
         document.getElementById('tv-modal').classList.add('hidden');
     }
 
-    // ── Video speichern ──────────────────────────────────────────────────────
     async function saveVideo() {
         const pageKey = document.getElementById('tv-page-key').value;
         const videoType = document.querySelector('input[name="tv-type"]:checked')?.value || 'vimeo';
@@ -264,21 +251,17 @@ async function PageSuperAdminTutorialVideos(_, el) {
         }
     }
 
-    // ── Video löschen ────────────────────────────────────────────────────────
     async function deleteVideo(pageKey, label) {
         if (!confirm(`Tutorial-Video für "${label}" wirklich löschen?`)) return;
-        const encodedKey = encodeURIComponent(pageKey);
-        const res = await API.del(`/superadmin/tutorial-videos/${encodedKey}`);
+        const res = await API.del(`/superadmin/tutorial-videos/${encodeURIComponent(pageKey)}`);
         if (res) { Toast.success('Video gelöscht'); loadVideos(); }
     }
 
-    // ── Aktivierung umschalten ───────────────────────────────────────────────
     async function toggleVideo(id) {
         const res = await API.patch(`/superadmin/tutorial-videos/${id}/toggle`);
         if (res) loadVideos();
     }
 
-    // ── Event Bindings ────────────────────────────────────────────────────────
     document.getElementById('tv-add-btn').addEventListener('click', () => openModal());
     document.getElementById('tv-modal-close').addEventListener('click', closeModal);
     document.getElementById('tv-modal-cancel').addEventListener('click', closeModal);
@@ -287,7 +270,6 @@ async function PageSuperAdminTutorialVideos(_, el) {
         if (e.target === document.getElementById('tv-modal')) closeModal();
     });
 
-    // Radio-Button-Styling
     document.querySelectorAll('input[name="tv-type"]').forEach(radio => {
         radio.addEventListener('change', () => {
             document.getElementById('tv-type-vimeo-label').style.borderColor =
@@ -301,8 +283,7 @@ async function PageSuperAdminTutorialVideos(_, el) {
 }
 
 // ── Admin-Seiten: Tutorial-Video-Banner ──────────────────────────────────────
-// Wird auf jeder Admin-Seite aufgerufen, injiziert das Banner falls vorhanden.
-// container = el (page-content Element)
+// Standardmäßig ZUGEKLAPPT. localStorage merkt sich, wenn der Admin es öffnet.
 async function initAdminTutorialBanner(container) {
     const role = State.user?.role;
     if (!role || !['admin', 'superadmin'].includes(role)) return;
@@ -315,7 +296,10 @@ async function initAdminTutorialBanner(container) {
     const embedUrl = buildEmbedUrl(v);
     if (!embedUrl) return;
 
-    // Banner-Element erstellen und VOR dem page-content einfügen
+    // localStorage-Key: "0" = vom User explizit geöffnet; Standard = zugeklappt
+    const storageKey = `tv_open_${pageKey.replace(/\//g, '_')}`;
+    const isOpen = localStorage.getItem(storageKey) === '1';
+
     const banner = document.createElement('div');
     banner.id = 'tutorial-video-banner';
     banner.style.cssText = `
@@ -323,44 +307,59 @@ async function initAdminTutorialBanner(container) {
         border-radius: 12px;
         margin-bottom: 20px;
         overflow: hidden;
-        box-shadow: 0 4px 20px rgba(30,64,175,0.25);
+        box-shadow: 0 4px 20px rgba(30,64,175,0.2);
     `;
 
-    // Collapsed-State aus localStorage
-    const storageKey = `tv_collapsed_${pageKey.replace(/\//g, '_')}`;
-    const isCollapsed = localStorage.getItem(storageKey) === '1';
+    const videoTitle = v.title ? H.esc(v.title) : 'Erklärvideo ansehen';
+    const videoDesc  = v.description ? H.esc(v.description) : 'Hier findest du eine Schritt-für-Schritt-Erklärung zu dieser Seite.';
 
     banner.innerHTML = `
         <div class="tv-banner-header" style="
             display:flex;align-items:center;justify-content:space-between;
-            padding:12px 16px;cursor:pointer;user-select:none;
+            padding:13px 16px;cursor:pointer;user-select:none;
         ">
-            <div style="display:flex;align-items:center;gap:10px;">
-                <span style="font-size:20px;">🎬</span>
-                <div>
-                    <div style="font-weight:600;color:#fff;font-size:14px;">
-                        ${v.title ? H.esc(v.title) : 'Tutorial-Video'}
-                    </div>
-                    ${v.description ? `<div style="color:rgba(255,255,255,0.7);font-size:12px;margin-top:2px;">${H.esc(v.description)}</div>` : ''}
+            <div style="display:flex;align-items:center;gap:12px;">
+                <!-- Play-Icon Kreis -->
+                <div style="
+                    width:36px;height:36px;border-radius:50%;
+                    background:rgba(255,255,255,0.2);
+                    display:flex;align-items:center;justify-content:center;
+                    flex-shrink:0;
+                ">
+                    <span style="font-size:16px;line-height:1;" id="tv-play-icon">${isOpen ? '⏸' : '▶'}</span>
                 </div>
-                <span style="
-                    background:rgba(255,255,255,0.15);color:#fff;
-                    font-size:11px;padding:2px 8px;border-radius:20px;
-                    font-weight:600;
-                ">Nur für Admins</span>
+                <div>
+                    <div style="font-weight:700;color:#fff;font-size:14px;line-height:1.3;">
+                        ${videoTitle}
+                    </div>
+                    <div style="color:rgba(255,255,255,0.65);font-size:12px;margin-top:2px;">
+                        ${videoDesc}
+                    </div>
+                </div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;">
-                <span style="color:rgba(255,255,255,0.7);font-size:12px;" id="tv-toggle-hint">
-                    ${isCollapsed ? '▶ Video anzeigen' : '▼ Video ausblenden'}
+            <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+                <span style="
+                    background:rgba(255,255,255,0.15);color:rgba(255,255,255,0.9);
+                    font-size:11px;padding:3px 10px;border-radius:20px;font-weight:600;
+                    white-space:nowrap;
+                ">🔒 Nur für Admins</span>
+                <span style="
+                    color:#fff;font-size:13px;font-weight:600;
+                    background:rgba(255,255,255,0.12);
+                    padding:5px 12px;border-radius:8px;
+                    transition:background 0.15s;
+                    white-space:nowrap;
+                " id="tv-toggle-btn">
+                    ${isOpen ? '▲ Schließen' : '▼ Erklärvideo ansehen'}
                 </span>
             </div>
         </div>
-        <div class="tv-banner-video" style="
-            height: ${isCollapsed ? '0' : 'auto'};
-            overflow: hidden;
-            transition: height 0.35s cubic-bezier(0.4,0,0.2,1);
-            ${isCollapsed ? '' : ''}
-        " id="tv-banner-video-wrap">
+        <!-- Video-Bereich: initial zugeklappt wenn nicht vom User geöffnet -->
+        <div id="tv-banner-video-wrap" style="
+            height:${isOpen ? 'auto' : '0'};
+            overflow:hidden;
+            transition:height 0.35s cubic-bezier(0.4,0,0.2,1);
+        ">
             <div style="padding:0 16px 16px;">
                 <div style="
                     position:relative;padding-bottom:56.25%;height:0;
@@ -378,37 +377,37 @@ async function initAdminTutorialBanner(container) {
         </div>
     `;
 
-    // Am Anfang des containers einfügen
     container.insertBefore(banner, container.firstChild);
 
-    // Toggle-Logik
+    // Toggle
     banner.querySelector('.tv-banner-header').addEventListener('click', () => {
-        const wrap = document.getElementById('tv-banner-video-wrap');
-        const hint = document.getElementById('tv-toggle-hint');
-        const collapsed = wrap.style.height === '0px' || wrap.style.height === '0';
+        const wrap    = document.getElementById('tv-banner-video-wrap');
+        const btn     = document.getElementById('tv-toggle-btn');
+        const playIco = document.getElementById('tv-play-icon');
+        const open    = wrap.style.height === '0px' || wrap.style.height === '0' || wrap.style.height === '';
 
-        if (collapsed) {
+        if (open) {
             // Aufklappen
             wrap.style.height = wrap.scrollHeight + 'px';
-            setTimeout(() => { wrap.style.height = 'auto'; }, 350);
-            hint.textContent = '▼ Video ausblenden';
-            localStorage.removeItem(storageKey);
+            setTimeout(() => { wrap.style.height = 'auto'; }, 360);
+            btn.textContent     = '▲ Schließen';
+            playIco.textContent = '⏸';
+            localStorage.setItem(storageKey, '1');
         } else {
-            // Zusammenklappen
+            // Zuklappen
             wrap.style.height = wrap.scrollHeight + 'px';
             requestAnimationFrame(() => { wrap.style.height = '0'; });
-            hint.textContent = '▶ Video anzeigen';
-            localStorage.setItem(storageKey, '1');
+            btn.textContent     = '▼ Erklärvideo ansehen';
+            playIco.textContent = '▶';
+            localStorage.removeItem(storageKey);
         }
     });
 }
 
 function buildEmbedUrl(v) {
     if (v.video_type === 'vimeo') {
-        // video_id = reine Zahl
         return `https://player.vimeo.com/video/${v.video_id}?autoplay=0&title=0&byline=0&portrait=0`;
     } else if (v.video_type === 'bunny') {
-        // video_id = "LIBRARY_ID/VIDEO_GUID"
         const parts = v.video_id.split('/');
         if (parts.length >= 2) {
             return `https://iframe.mediadelivery.net/embed/${parts[0]}/${parts[1]}?autoplay=false`;
