@@ -1,5 +1,6 @@
 /**
  * glulando SPA — Member Extended Pages
+ * 02.03.2026: + Quiz-Integration in Kurs-Detail
  * 28.02.2026: Webinar-Raum, VSL-Viewer, Kurs-Detail, Onboarding, Affiliate, Support-Detail
  */
 
@@ -230,7 +231,7 @@ async function PageVslViewer({ id }, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// #25 KURS-DETAIL (/courses/:id)
+// #25 KURS-DETAIL (/courses/:id) — mit Quiz-Integration
 // ═══════════════════════════════════════════════════
 async function PageCourseDetail({ id }, el) {
     Layout.setTitle('Kurs');
@@ -286,6 +287,9 @@ async function PageCourseDetail({ id }, el) {
                     `).join('') || '<div style="padding:32px;text-align:center;" class="text-muted">Keine Videos</div>'}
                 </div>
             </div>
+
+            <!-- Quiz-Widget wird hier eingefuegt -->
+            <div id="course-quiz-area"></div>
         </div>
 
         <div>
@@ -337,6 +341,12 @@ async function PageCourseDetail({ id }, el) {
         const res = await API.post(`/courses/${id}/complete`, { video_id: videoId });
         if (res) { Toast.success('Video abgeschlossen! 🎉'); Router.navigate(`/courses/${id}`); }
     });
+
+    // ★ Quiz-Widget laden (aus member-quiz.js)
+    const quizArea = document.getElementById('course-quiz-area');
+    if (quizArea && typeof loadCourseQuizzes === 'function') {
+        loadCourseQuizzes(id, quizArea);
+    }
 }
 
 // ═══════════════════════════════════════════════════
