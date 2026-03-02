@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v3.3
- * UPDATE 02.03.2026: Asset-Delivery-Center (Mediathek)
+ * glulando.de — Route Definitions v3.4
+ * UPDATE 02.03.2026: RAG Wissensdatenbank Endpoints
  */
 
 use Glulando\Core\Router;
@@ -41,6 +41,7 @@ use Glulando\Controllers\CoachingController;
 use Glulando\Controllers\GroupCoachingController;
 use Glulando\Controllers\QuizController;
 use Glulando\Controllers\AssetController;
+use Glulando\Controllers\RagController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -273,6 +274,17 @@ return function (Router $router) {
         $r->post('/skills/interview', [SkillController::class, 'processInterview']);
         $r->get('/skills/analytics', [SkillController::class, 'analytics']);
         $r->get('/skills/gaps', [SkillController::class, 'gaps']);
+        // RAG Wissensdatenbank
+        $r->get('/rag/stats', [RagController::class, 'stats']);
+        $r->get('/rag/sources', [RagController::class, 'listSources']);
+        $r->post('/rag/sources/text', [RagController::class, 'importText']);
+        $r->post('/rag/sources/pdf', [RagController::class, 'importPdf']);
+        $r->post('/rag/sources/youtube', [RagController::class, 'importYouTube']);
+        $r->post('/rag/sources/url', [RagController::class, 'importUrl']);
+        $r->delete('/rag/sources/{id}', [RagController::class, 'deleteSource']);
+        $r->post('/rag/sources/{id}/reindex', [RagController::class, 'reindexSource']);
+        $r->get('/rag/settings', [RagController::class, 'getSettings']);
+        $r->patch('/rag/settings', [RagController::class, 'updateSettings']);
         // Credits
         $r->get('/credits/packages', [CreditSettingsController::class, 'packages']);
         $r->post('/credits/packages', [CreditSettingsController::class, 'createPackage']);
@@ -449,15 +461,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.3.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.4.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.3.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.4.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.3.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.4.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
