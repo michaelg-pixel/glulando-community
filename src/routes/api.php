@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v3.5
+ * glulando.de — Route Definitions v3.6
+ * UPDATE 02.03.2026: PlanController — Feature-Gating Endpoints
  * UPDATE 02.03.2026: Tutorial Videos für Admin-Seiten (SuperAdmin verwaltet)
  * UPDATE 02.03.2026: RAG Wissensdatenbank Endpoints
  */
@@ -44,6 +45,7 @@ use Glulando\Controllers\QuizController;
 use Glulando\Controllers\AssetController;
 use Glulando\Controllers\RagController;
 use Glulando\Controllers\TutorialVideoController;
+use Glulando\Controllers\PlanController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -256,6 +258,15 @@ return function (Router $router) {
         $r->patch('/settings/credits', [AdminSettingsExtraController::class, 'updateCreditSettings']);
         $r->get('/settings/notifications', [AdminSettingsExtraController::class, 'getNotificationSettings']);
         $r->patch('/settings/notifications', [AdminSettingsExtraController::class, 'updateNotificationSettings']);
+        // Autoresponder
+        $r->get('/settings/autoresponder', [CustomerAdminController::class, 'getAutoresponderSettings']);
+        $r->patch('/settings/autoresponder', [CustomerAdminController::class, 'updateAutoresponderSettings']);
+        $r->post('/settings/autoresponder/test', [CustomerAdminController::class, 'testAutoresponder']);
+        // Plan & Feature Gating
+        $r->get('/plan/current', [PlanController::class, 'current']);
+        $r->get('/plan/features', [PlanController::class, 'features']);
+        $r->post('/plan/check', [PlanController::class, 'check']);
+        $r->get('/plan/usage', [PlanController::class, 'usage']);
         // Upload
         $r->post('/upload/image', [UploadController::class, 'uploadImage']);
         $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
@@ -356,6 +367,7 @@ return function (Router $router) {
         $r->post('/mail/nurture', [NotificationController::class, 'triggerNurture']);
         $r->post('/mail/credit-warning', [NotificationController::class, 'triggerCreditWarning']);
         $r->post('/mail/re-engage', [NotificationController::class, 'triggerReEngage']);
+        $r->post('/mail/ki-notification', [CustomerAdminController::class, 'sendKiNotification']);
         // Domains
         $r->post('/domains', [CustomDomainController::class, 'create']);
         $r->patch('/domains/{id}', [CustomDomainController::class, 'update']);
@@ -470,15 +482,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.5.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.6.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.5.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.6.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.5.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.6.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
