@@ -1,12 +1,12 @@
 /**
- * glulando SPA — Admin Credit-Kalkulator v1
- * Marge-Schutz Dashboard für Kunden-Admins.
+ * glulando SPA — Admin Credit-Kalkulator v2
+ * Marge-Schutz Dashboard + Pakete-Verwaltung für Kunden-Admins.
  *
  * Features:
  * - Übersicht: Guthaben, Verbrauch, Marge-Warnungen
+ * - Pakete: Credit-Pakete verwalten (CRUD) + Gebühren Stripe/DS24
  * - Feature-Kosten nach Kategorie mit Marge-Anzeige
  * - Inline-Editor: Credits pro Feature anpassen
- * - Marge-Schutz: unter Minimum nicht möglich
  * - API-Provider Kosten-Übersicht
  *
  * REGEL: Dateien unter 300 Zeilen!
@@ -25,11 +25,12 @@ const MARGIN_COLOR = pct => pct >= 30 ? 'var(--success)' : pct >= 15 ? 'var(--wa
 // ADMIN: CREDIT-KALKULATOR HAUPTSEITE
 // ═══════════════════════════════════════════════════
 async function PageAdminCredits(_, el) {
-    Layout.setTitle('Credit-Kalkulator');
+    Layout.setTitle('Credits & Pakete');
     el.innerHTML = `
-    <h1 class="page-title">💎 Credit-Kalkulator & Marge-Schutz</h1>
+    <h1 class="page-title">💎 Credits & Pakete</h1>
     <div class="tabs mb-4" id="credit-tabs">
         <button class="tab active" data-tab="overview">Uebersicht</button>
+        <button class="tab" data-tab="packages">Pakete</button>
         <button class="tab" data-tab="costs">Feature-Preise</button>
         <button class="tab" data-tab="providers">API-Kosten</button>
     </div>
@@ -50,6 +51,7 @@ async function PageAdminCredits(_, el) {
         const area = document.getElementById('credit-tab-content');
         area.innerHTML = '<div class="skeleton" style="height:300px"></div>';
         if (tab === 'overview') await renderOverview(area);
+        else if (tab === 'packages') await renderPackages(area);
         else if (tab === 'costs') await renderCosts(area);
         else if (tab === 'providers') await renderProviders(area);
     }
@@ -117,7 +119,12 @@ async function renderOverview(area) {
 }
 
 // ═══════════════════════════════════════════════════
-// TAB 2: FEATURE-PREISE MIT INLINE-EDITOR
+// TAB 2: PAKETE → in admin-credit-packages.js
+// ═══════════════════════════════════════════════════
+// renderPackages() ist in admin-credit-packages.js definiert
+
+// ═══════════════════════════════════════════════════
+// TAB 3: FEATURE-PREISE MIT INLINE-EDITOR
 // ═══════════════════════════════════════════════════
 async function renderCosts(area) {
     const data = await API.get('/admin/credits/costs');
@@ -198,30 +205,23 @@ async function renderCosts(area) {
     }
 
     function attachCostHandlers() {
-        // Input change → enable save + live margin preview
         document.querySelectorAll('.credit-input').forEach(inp => {
             inp.addEventListener('input', () => {
                 const row = inp.closest('tr');
                 const saveBtn = row.querySelector('.save-credit');
                 const min = parseInt(inp.dataset.min);
                 const val = parseInt(inp.value) || 0;
-                // Marge live berechnen
                 const apiCost = parseFloat(row.querySelector('td:nth-child(4)').textContent.replace('€',''));
                 const revenue = val * 0.09;
                 const margin = revenue > 0 ? Math.round((revenue - apiCost) / revenue * 100) : 0;
                 const marginBadge = row.querySelector('td:nth-child(6) .badge');
-                if (marginBadge) {
-                    marginBadge.textContent = margin + '%';
-                    marginBadge.style.background = MARGIN_COLOR(margin);
-                }
+                if (marginBadge) { marginBadge.textContent = margin + '%'; marginBadge.style.background = MARGIN_COLOR(margin); }
                 row.querySelector('td:nth-child(5)').textContent = '€' + revenue.toFixed(2);
-                // Unter Minimum? Rot markieren
                 if (val < min) { inp.style.borderColor = 'var(--danger)'; saveBtn.disabled = true; }
                 else { inp.style.borderColor = 'var(--border)'; saveBtn.disabled = false; }
             });
         });
 
-        // Save
         document.querySelectorAll('.save-credit').forEach(btn => {
             btn.addEventListener('click', async () => {
                 const key = btn.dataset.key;
@@ -239,7 +239,6 @@ async function renderCosts(area) {
             });
         });
 
-        // Reset
         document.querySelectorAll('.reset-credit').forEach(btn => {
             btn.addEventListener('click', async () => {
                 const key = btn.dataset.key;
@@ -251,15 +250,12 @@ async function renderCosts(area) {
         });
     }
 
-    document.getElementById('cost-category-filter').addEventListener('change', (e) => {
-        renderAll(e.target.value);
-    });
-
+    document.getElementById('cost-category-filter').addEventListener('change', (e) => renderAll(e.target.value));
     renderAll('');
 }
 
 // ═══════════════════════════════════════════════════
-// TAB 3: API-PROVIDER KOSTEN
+// TAB 4: API-PROVIDER KOSTEN
 // ═══════════════════════════════════════════════════
 async function renderProviders(area) {
     const data = await API.get('/admin/credits/providers');
