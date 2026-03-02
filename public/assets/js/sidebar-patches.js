@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v13
- * UPDATE 02.03.2026: + RAG Wissensdatenbank fuer Admin
+ * glulando SPA — Sidebar Patches v14
+ * UPDATE 02.03.2026: SuperAdmin sieht jetzt auch RAG-Link
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -10,7 +10,7 @@ const _sidebarPatchInterval = setInterval(() => {
     const isSuperAdmin = typeof State !== 'undefined' && State.user?.role === 'superadmin';
     const isAdmin = typeof State !== 'undefined' && (State.user?.role === 'admin' || State.user?.role === 'superadmin');
 
-    // SuperAdmin: Agent-Tools + Prompt-Preview
+    // SuperAdmin: Agent-Tools + Prompt-Preview + RAG
     if (isSuperAdmin) {
         if (!sidebar.querySelector('a[href="/admin/agent-tools"]')) {
             const ref = sidebar.querySelector('a[href="/superadmin/providers"]');
@@ -19,6 +19,16 @@ const _sidebarPatchInterval = setInterval(() => {
                 insertLink(ref.nextSibling?.nextSibling || ref.nextSibling, '/admin/prompt-preview', brainIcon(), 'Prompt-Preview', true);
             }
         }
+        if (!sidebar.querySelector('a[href="/admin/rag"]')) {
+            const ref = sidebar.querySelector('a[href="/admin/prompt-preview"]') || sidebar.querySelector('a[href="/admin/agent-tools"]') || sidebar.querySelector('a[href="/superadmin/providers"]');
+            if (ref) insertLink(ref, '/admin/rag', dbIcon(), 'Wissensdatenbank', true);
+        }
+        // Active-State auch für SuperAdmin
+        const cur = location.pathname;
+        sidebar.querySelectorAll('a[data-link]').forEach(a => {
+            const href = a.getAttribute('href');
+            if (href === cur || (href.length > 1 && cur.startsWith(href))) a.classList.add('active');
+        });
         return;
     }
 
