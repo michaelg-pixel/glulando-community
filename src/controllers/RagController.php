@@ -339,7 +339,8 @@ class RagController
 
     private function getWebappId(array $params): int
     {
-        $webappId = (int)($params['webapp_id'] ?? $params['webappId'] ?? 0);
+        // Konsistent mit allen anderen Admin-Controllern: $GLOBALS['webapp_id'] nutzen
+        $webappId = (int)($GLOBALS['webapp_id'] ?? $params['webapp_id'] ?? $params['webappId'] ?? 0);
         if (!$webappId) {
             throw new \RuntimeException('webapp_id fehlt');
         }
