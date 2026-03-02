@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v9
- * UPDATE 01.03.2026: + Gruppen-Coaching Links fuer Admin + Member
+ * glulando SPA — Sidebar Patches v10
+ * UPDATE 02.03.2026: + Quiz-Verwaltung Link fuer Admin
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -26,6 +26,12 @@ const _sidebarPatchInterval = setInterval(() => {
     if (!sidebar.querySelector('a[href="/admin/landing-pages"]')) {
         const ref = sidebar.querySelector('a[href="/admin/vsls"]') || sidebar.querySelector('a[href="/admin/webinars"]') || sidebar.querySelector('a[href="/admin/courses"]');
         if (ref) insertLink(ref, '/admin/landing-pages', pageIcon(), 'Landing Pages', true);
+    }
+
+    // Admin: Quiz-Verwaltung (nach Kurse)
+    if (isAdmin && !sidebar.querySelector('a[href="/admin/quizzes"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/courses"]');
+        if (ref) insertLink(ref, '/admin/quizzes', quizIcon(), 'Quizze', true);
     }
 
     // Admin: ContentFlow
@@ -113,6 +119,7 @@ function plugIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="curre
 function robotIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 11V3"/><circle cx="12" cy="3" r="1"/><path d="M7 15h.01M17 15h.01M7 19h10"/></svg>'; }
 function headsetIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3zM3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3z"/></svg>'; }
 function groupIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>'; }
+function quizIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><circle cx="12" cy="17" r=".5"/></svg>'; }
 
 // Route: Admin CRM
 if (typeof Router !== 'undefined') {
