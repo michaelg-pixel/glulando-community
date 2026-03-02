@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v10
- * UPDATE 02.03.2026: + Quiz-Verwaltung Link fuer Admin
+ * glulando SPA — Sidebar Patches v11
+ * UPDATE 02.03.2026: + Meine Assets (Mediathek) fuer Member + Admin
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -76,6 +76,18 @@ const _sidebarPatchInterval = setInterval(() => {
         if (ref) insertLink(ref, '/admin/agent-tools', robotIcon(), 'Agent-Tools', true);
     }
 
+    // Admin: Asset-Übersicht
+    if (isAdmin && !sidebar.querySelector('a[href="/admin/assets"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/agent-tools"]') || sidebar.querySelector('a[href="/admin/integrations"]');
+        if (ref) insertLink(ref, '/admin/assets', packageIcon(), 'Asset-Center', true);
+    }
+
+    // Member: Meine Assets (nach Kurse oder Credits)
+    if (!isAdmin && !sidebar.querySelector('a[href="/assets"]')) {
+        const ref = sidebar.querySelector('a[href="/courses"]') || sidebar.querySelector('a[href="/credits"]');
+        if (ref) insertLink(ref, '/assets', packageIcon(), 'Meine Assets', true);
+    }
+
     // Member: 1:1 Coaching
     if (!isAdmin && !sidebar.querySelector('a[href="/coaching"]')) {
         const ref = sidebar.querySelector('a[href="/support"]') || sidebar.querySelector('a[href="/credits"]');
@@ -120,6 +132,7 @@ function robotIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
 function headsetIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3zM3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3z"/></svg>'; }
 function groupIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>'; }
 function quizIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><circle cx="12" cy="17" r=".5"/></svg>'; }
+function packageIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>'; }
 
 // Route: Admin CRM
 if (typeof Router !== 'undefined') {
@@ -127,5 +140,12 @@ if (typeof Router !== 'undefined') {
         Layout.setTitle('SmartCRM');
         if (typeof PageCRM === 'function') await PageCRM(p, el);
         else el.innerHTML = '<div class="empty-state"><div class="icon">🎯</div><h3>SmartCRM</h3></div>';
+    }, { auth: true, admin: true });
+
+    // Route: Admin Asset-Center
+    Router.add('/admin/assets', async (p, el) => {
+        Layout.setTitle('Asset-Center');
+        if (typeof PageAdminAssets === 'function') await PageAdminAssets(p, el);
+        else el.innerHTML = '<div class="empty-state"><div class="icon">📦</div><h3>Asset-Center</h3><p class="text-muted">Uebersicht aller Member-Assets</p></div>';
     }, { auth: true, admin: true });
 }
