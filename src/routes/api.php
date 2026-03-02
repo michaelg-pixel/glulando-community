@@ -1,7 +1,6 @@
-        $r->get('/settings/email', [CustomerAdminController::class, 'getEmailSettings']);
-        $r->patch('/settings/email', [CustomerAdminController::class, 'updateEmailSettings']);
-        $r->post('/settings/email/test', [CustomerAdminController::class, 'testEmailSettings']);
-        $r->patch('/settings/email/templates/{type}', [CustomerAdminController::class, 'updateEmailTemplate']);
-        $r->get('/settings/autoresponder', [CustomerAdminController::class, 'getAutoresponderSettings']);
-        $r->patch('/settings/autoresponder', [CustomerAdminController::class, 'updateAutoresponderSettings']);
-        $r->post('/settings/autoresponder/test', [CustomerAdminController::class, 'testAutoresponder']);
+        // Mail
+        $r->post('/mail/welcome', [NotificationController::class, 'sendWelcome']);
+        $r->post('/mail/nurture', [NotificationController::class, 'triggerNurture']);
+        $r->post('/mail/credit-warning', [NotificationController::class, 'triggerCreditWarning']);
+        $r->post('/mail/re-engage', [NotificationController::class, 'triggerReEngage']);
+        $r->post('/mail/ki-notification', [CustomerAdminController::class, 'sendKiNotification']);
