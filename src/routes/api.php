@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v3.2
- * UPDATE 01.03.2026: Quiz-System für Videokurse
+ * glulando.de — Route Definitions v3.3
+ * UPDATE 02.03.2026: Asset-Delivery-Center (Mediathek)
  */
 
 use Glulando\Core\Router;
@@ -40,6 +40,7 @@ use Glulando\Controllers\AgentToolController;
 use Glulando\Controllers\CoachingController;
 use Glulando\Controllers\GroupCoachingController;
 use Glulando\Controllers\QuizController;
+use Glulando\Controllers\AssetController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -159,6 +160,13 @@ return function (Router $router) {
         $r->post('/quizzes/{id}/submit', [QuizController::class, 'submit']);
         $r->get('/quizzes/{id}/attempts', [QuizController::class, 'myAttempts']);
         $r->get('/quizzes/{id}/gate-status', [QuizController::class, 'gateStatus']);
+        // Asset-Delivery-Center (Member)
+        $r->get('/assets', [AssetController::class, 'index']);
+        $r->get('/assets/stats', [AssetController::class, 'stats']);
+        $r->get('/assets/{id}', [AssetController::class, 'show']);
+        $r->get('/assets/{id}/download', [AssetController::class, 'download']);
+        $r->get('/assets/{id}/items/{itemId}', [AssetController::class, 'downloadItem']);
+        $r->delete('/assets/{id}', [AssetController::class, 'delete']);
         // Webinars
         $r->get('/webinars', [WebinarController::class, 'index']);
         $r->get('/webinars/{id}', [WebinarController::class, 'show']);
@@ -202,6 +210,12 @@ return function (Router $router) {
         // Booking
         $r->get('/booking/my-appointments', [AddOnController::class, 'bookingMyAppointments']);
         $r->patch('/booking/appointments/{id}/cancel', [AddOnController::class, 'bookingCancelMember']);
+        // Agent Tool Endpoints (intern — für KI-Agent Tool Calling)
+        $r->post('/agent/assets/create-package', [AssetController::class, 'agentCreatePackage']);
+        $r->post('/agent/assets/{id}/add-item', [AssetController::class, 'agentAddItem']);
+        $r->post('/agent/assets/{id}/add-instruction', [AssetController::class, 'agentAddInstruction']);
+        $r->post('/agent/assets/{id}/finalize', [AssetController::class, 'agentFinalize']);
+        $r->get('/agent/assets/user/{userId}', [AssetController::class, 'agentUserPackages']);
     }, [new AuthMiddleware()]);
 
     // === ADMIN ===
@@ -317,6 +331,10 @@ return function (Router $router) {
         $r->post('/quizzes/{id}/generate', [QuizController::class, 'generate']);
         $r->post('/quizzes/{id}/import', [QuizController::class, 'importGenerated']);
         $r->get('/quizzes/{id}/stats', [QuizController::class, 'stats']);
+        // Asset-Delivery-Center (Admin)
+        $r->get('/assets', [AssetController::class, 'adminIndex']);
+        $r->get('/assets/stats', [AssetController::class, 'adminStats']);
+        $r->delete('/assets/{id}', [AssetController::class, 'adminDelete']);
         // Mail
         $r->post('/mail/welcome', [NotificationController::class, 'sendWelcome']);
         $r->post('/mail/nurture', [NotificationController::class, 'triggerNurture']);
@@ -431,15 +449,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.2.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.3.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.2.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.3.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.2.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.3.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
