@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Simple Router v2.1
+ * glulando.de — Simple Router v2.2
  * Maps HTTP methods + paths to controller actions
- * FIX: Route-Parameter werden einzeln übergeben statt als Array,
- *      damit Controller-Methoden mit (int $id) korrekt funktionieren.
+ * FIX v2.2: Parameterlose Routen erhalten $params Array (statt leere Spread)
+ * FIX v2.1: Route-Parameter werden einzeln übergeben statt als Array,
+ *           damit Controller-Methoden mit (int $id) korrekt funktionieren.
  */
 
 namespace Glulando\Core;
@@ -87,7 +88,7 @@ class Router
 
             $pattern = $this->buildPattern($route['path']);
             if (preg_match($pattern, $uri, $matches)) {
-                // Alle benannten Matches (Route-Parameter + später Middleware-Daten)
+                // Alle benannten Matches (Route-Parameter)
                 $params = array_filter($matches, 'is_string', ARRAY_FILTER_USE_KEY);
 
                 // Route-Parameter separat merken (vor Middleware-Injection)
@@ -124,13 +125,24 @@ class Router
                     }
                 }
 
-                // Run handler mit einzelnen Route-Parametern
+                // Run handler
                 if (is_array($route['handler'])) {
                     [$class, $handlerMethod] = $route['handler'];
                     $controller = new $class();
-                    $controller->$handlerMethod(...$args);
+
+                    // FIX v2.2: Wenn keine Route-Parameter vorhanden,
+                    // übergebe $params-Array als Fallback (für parameterlose Controller-Methoden)
+                    if (empty($args)) {
+                        $controller->$handlerMethod($params);
+                    } else {
+                        $controller->$handlerMethod(...$args);
+                    }
                 } else {
-                    ($route['handler'])(...$args);
+                    if (empty($args)) {
+                        ($route['handler'])($params);
+                    } else {
+                        ($route['handler'])(...$args);
+                    }
                 }
                 return;
             }
