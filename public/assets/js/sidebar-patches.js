@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v14
- * UPDATE 02.03.2026: SuperAdmin sieht jetzt auch RAG-Link
+ * glulando SPA — Sidebar Patches v15
+ * UPDATE 02.03.2026: Plan & Upgrade Link + Feature Lock-Icons
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -23,13 +23,19 @@ const _sidebarPatchInterval = setInterval(() => {
             const ref = sidebar.querySelector('a[href="/admin/prompt-preview"]') || sidebar.querySelector('a[href="/admin/agent-tools"]') || sidebar.querySelector('a[href="/superadmin/providers"]');
             if (ref) insertLink(ref, '/admin/rag', dbIcon(), 'Wissensdatenbank', true);
         }
-        // Active-State auch für SuperAdmin
+        // Active-State auch fuer SuperAdmin
         const cur = location.pathname;
         sidebar.querySelectorAll('a[data-link]').forEach(a => {
             const href = a.getAttribute('href');
             if (href === cur || (href.length > 1 && cur.startsWith(href))) a.classList.add('active');
         });
         return;
+    }
+
+    // ──────── Admin: Plan & Upgrade (ganz oben unter Dashboard) ────────
+    if (isAdmin && !sidebar.querySelector('a[href="/admin/upgrade"]')) {
+        const dashRef = sidebar.querySelector('a[href="/admin"]') || sidebar.querySelector('a[href="/admin/dashboard"]');
+        if (dashRef) insertLink(dashRef, '/admin/upgrade', upgradeIcon(), 'Plan & Features', true);
     }
 
     // Admin: Landing Pages
@@ -92,7 +98,7 @@ const _sidebarPatchInterval = setInterval(() => {
         if (ref) insertLink(ref, '/admin/agent-tools', robotIcon(), 'Agent-Tools', true);
     }
 
-    // Admin: Asset-Übersicht
+    // Admin: Asset-Uebersicht
     if (isAdmin && !sidebar.querySelector('a[href="/admin/assets"]')) {
         const ref = sidebar.querySelector('a[href="/admin/agent-tools"]') || sidebar.querySelector('a[href="/admin/integrations"]');
         if (ref) insertLink(ref, '/admin/assets', packageIcon(), 'Asset-Center', true);
@@ -122,6 +128,12 @@ const _sidebarPatchInterval = setInterval(() => {
         if (ref) insertLink(ref, '/crm', targetIcon(), 'SmartCRM');
     }
 
+    // ──────── Feature Lock-Icons (async, einmalig) ────────
+    if (isAdmin && !sidebar.dataset.lockChecked) {
+        sidebar.dataset.lockChecked = '1';
+        applyFeatureLocks(sidebar);
+    }
+
     // Active-State
     const cur = location.pathname;
     sidebar.querySelectorAll('a[data-link]').forEach(a => {
@@ -129,6 +141,57 @@ const _sidebarPatchInterval = setInterval(() => {
         if (href === cur || (href.length > 1 && cur.startsWith(href))) a.classList.add('active');
     });
 }, 500);
+
+// Feature Lock-Icons auf Sidebar-Links anwenden
+async function applyFeatureLocks(sidebar) {
+    if (typeof PlanCheck === 'undefined') return;
+    const data = await PlanCheck.loadFeatures();
+    if (!data?.groups) return;
+
+    // Route → Feature Mapping
+    const routeFeatureMap = {
+        '/admin/content': 'contentflow',
+        '/admin/domains': 'custom_domain',
+        '/admin/rag': 'rag_knowledge',
+        '/crm': 'smart_crm',
+        '/admin/booking': 'smart_booking',
+    };
+
+    const allFeatures = {};
+    for (const g of data.groups) {
+        for (const f of g.features) {
+            allFeatures[f.feature] = f;
+        }
+    }
+
+    for (const [route, feature] of Object.entries(routeFeatureMap)) {
+        const f = allFeatures[feature];
+        if (!f || f.enabled) continue; // Feature enabled oder nicht gefunden = kein Lock
+
+        const link = sidebar.querySelector(`a[href="${route}"]`);
+        if (!link) continue;
+
+        // Lock-Badge hinzufuegen
+        if (!link.querySelector('.lock-badge')) {
+            const badge = document.createElement('span');
+            badge.className = 'lock-badge';
+            badge.textContent = '🔒';
+            badge.style.cssText = 'margin-left:auto;font-size:12px;opacity:0.5;';
+            link.style.display = 'flex';
+            link.style.alignItems = 'center';
+            link.appendChild(badge);
+
+            // Klick abfangen → Upgrade-Modal
+            link.addEventListener('click', async (e) => {
+                const allowed = await PlanCheck.requireFeature(feature);
+                if (!allowed) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            });
+        }
+    }
+}
 
 function insertLink(beforeEl, href, iconSvg, label, after = false) {
     const a = document.createElement('a');
@@ -150,8 +213,9 @@ function groupIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
 function quizIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><circle cx="12" cy="17" r=".5"/></svg>'; }
 function packageIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>'; }
 function dbIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>'; }
+function upgradeIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>'; }
 
-// Fallback-Routes für Seiten ohne eigene JS-Datei
+// Fallback-Routes
 if (typeof Router !== 'undefined') {
     Router.add('/admin/crm', async (p, el) => {
         Layout.setTitle('SmartCRM');
