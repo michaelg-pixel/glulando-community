@@ -1,6 +1,6 @@
 /**
- * glulando — SuperAdmin Settings & Tools v3.0
- * System-Einstellungen, Audit-Log, Affiliates, Domains, DSGVO, Launch-Check.
+ * glulando — SuperAdmin Settings & Tools v3.1
+ * System-Einstellungen, Stripe-Keys, Audit-Log, Affiliates, Domains, DSGVO, Launch-Check.
  * Abhängig von: superadmin-core.js (PLANS)
  */
 
@@ -13,6 +13,9 @@ async function PageSASettings(_, el) {
     const data = await API.get('/superadmin/settings');
     const area = document.getElementById('sa-settings');
     const s = data?.settings || {};
+
+    // Stripe-Keys maskieren (nur letzte 4 Zeichen zeigen)
+    const maskKey = (v) => v && v.length > 4 ? '●'.repeat(v.length - 4) + v.slice(-4) : v || '';
 
     area.innerHTML = `
     <div class="grid-2 mb-4">
@@ -27,6 +30,19 @@ async function PageSASettings(_, el) {
             <div class="form-group"><label class="form-label">Mitglieder-Abo (B2C) ab</label><input class="form-input" type="number" step="1" id="ss-member-price" value="${s.member_monthly_price??'49'}"><div class="form-hint">Mindestpreis pro Monat</div></div>
             <button class="btn btn-primary" id="save-credit-prices">Preise speichern</button></div></div>
     </div>
+
+    <div class="card mb-4"><div class="card-header"><h3>💳 Stripe — Plattform-Keys</h3><span class="badge badge-${s.stripe_secret_key?'success':'warning'}" style="margin-left:auto;">${s.stripe_secret_key?'Konfiguriert':'Nicht konfiguriert'}</span></div><div class="card-body">
+        <p class="text-sm text-muted mb-4">Diese Keys werden für Credit-Käufe der Admins verwendet. Admins können zusätzlich eigene Stripe-Keys für ihre Member hinterlegen.</p>
+        <div class="grid-2">
+            <div class="form-group"><label class="form-label">Publishable Key</label><input class="form-input" id="ss-stripe-pk" placeholder="pk_live_..." value="${H.esc(maskKey(s.stripe_publishable_key))}"></div>
+            <div class="form-group"><label class="form-label">Secret Key</label><input class="form-input" id="ss-stripe-sk" type="password" placeholder="sk_live_..." value="${H.esc(maskKey(s.stripe_secret_key))}"></div>
+        </div>
+        <div class="form-group"><label class="form-label">Webhook Secret</label><input class="form-input" id="ss-stripe-wh" type="password" placeholder="whsec_..." value="${H.esc(maskKey(s.stripe_webhook_secret))}">
+            <div class="form-hint">Webhook-URL: <code style="font-size:12px;">https://glulando.de/api/webhooks/stripe</code></div></div>
+        <div class="flex gap-2 mt-2"><button class="btn btn-primary" id="save-stripe-keys">💾 Keys speichern</button><button class="btn btn-secondary" id="test-stripe">🔍 Verbindung testen</button></div>
+        <div id="stripe-test-result" class="mt-2"></div>
+    </div></div>
+
     <div class="card mb-4"><div class="card-header"><h3>💰 Abo-Pläne (B2B)</h3></div><div class="card-body" style="padding:0;"><table style="width:100%;">
         <thead><tr><th style="padding:12px 16px;">Plan</th><th>Preis/Mo</th><th>Preis/Jahr</th><th>Member-Limit</th><th>Credits/Mo</th><th>Features</th></tr></thead>
         <tbody>
@@ -37,8 +53,46 @@ async function PageSASettings(_, el) {
         </tbody>
     </table></div></div>`;
 
-    document.getElementById('save-sa-settings')?.addEventListener('click', async () => { await API.patch('/superadmin/settings', { platform_name: document.getElementById('ss-name').value, support_email: document.getElementById('ss-email').value, maintenance_mode: document.getElementById('ss-maint').checked?'true':'false' }); Toast.success('Gespeichert!'); });
-    document.getElementById('save-credit-prices')?.addEventListener('click', async () => { await API.patch('/superadmin/settings', { credit_price_eur: document.getElementById('ss-credit-price').value, signup_credits: document.getElementById('ss-free-credits').value, member_monthly_price: document.getElementById('ss-member-price').value }); Toast.success('Preise gespeichert!'); });
+    // Event: Plattform speichern
+    document.getElementById('save-sa-settings')?.addEventListener('click', async () => {
+        await API.patch('/superadmin/settings', { platform_name: document.getElementById('ss-name').value, support_email: document.getElementById('ss-email').value, maintenance_mode: document.getElementById('ss-maint').checked?'true':'false' });
+        Toast.success('Gespeichert!');
+    });
+
+    // Event: Credit-Preise speichern
+    document.getElementById('save-credit-prices')?.addEventListener('click', async () => {
+        await API.patch('/superadmin/settings', { credit_price_eur: document.getElementById('ss-credit-price').value, signup_credits: document.getElementById('ss-free-credits').value, member_monthly_price: document.getElementById('ss-member-price').value });
+        Toast.success('Preise gespeichert!');
+    });
+
+    // Event: Stripe-Keys speichern (nur nicht-maskierte Werte)
+    document.getElementById('save-stripe-keys')?.addEventListener('click', async () => {
+        const pk = document.getElementById('ss-stripe-pk').value;
+        const sk = document.getElementById('ss-stripe-sk').value;
+        const wh = document.getElementById('ss-stripe-wh').value;
+        const payload = {};
+        if (pk && !pk.includes('●')) payload.stripe_publishable_key = pk;
+        if (sk && !sk.includes('●')) payload.stripe_secret_key = sk;
+        if (wh && !wh.includes('●')) payload.stripe_webhook_secret = wh;
+        if (!Object.keys(payload).length) { Toast.info('Keine Änderungen (maskierte Werte werden nicht überschrieben).'); return; }
+        await API.patch('/superadmin/settings', payload);
+        Toast.success('Stripe-Keys gespeichert!');
+        setTimeout(() => Router.navigate('/superadmin/settings'), 800);
+    });
+
+    // Event: Stripe testen
+    document.getElementById('test-stripe')?.addEventListener('click', async () => {
+        const result = document.getElementById('stripe-test-result');
+        result.innerHTML = '<span class="text-muted text-sm">Teste Verbindung...</span>';
+        try {
+            const res = await API.get('/credits/packages');
+            if (res?.stripe_enabled) {
+                result.innerHTML = `<span class="badge badge-success">✅ Stripe aktiv</span> <span class="text-sm text-muted ml-2">Quelle: ${res.stripe_source||'unbekannt'}</span>`;
+            } else {
+                result.innerHTML = '<span class="badge badge-danger">❌ Stripe nicht konfiguriert</span>';
+            }
+        } catch (e) { result.innerHTML = '<span class="badge badge-danger">❌ Fehler beim Testen</span>'; }
+    });
 }
 
 // ═══════════════════════════════════════════════════
@@ -73,7 +127,6 @@ async function PageSAAffiliates(_, el) {
     const totalClicks = affiliates.reduce((s,a)=>s+(a.total_clicks||0),0);
     const totalConversions = affiliates.reduce((s,a)=>s+(a.total_conversions||0),0);
     const totalEarnings = affiliates.reduce((s,a)=>s+(a.total_earnings||0),0);
-
     area.innerHTML = `<div class="kpi-grid mb-4"><div class="card kpi-card"><div class="kpi-label">Affiliates</div><div class="kpi-value">${affiliates.length}</div></div><div class="card kpi-card"><div class="kpi-label">Clicks</div><div class="kpi-value">${totalClicks}</div></div><div class="card kpi-card"><div class="kpi-label">Conversions</div><div class="kpi-value">${totalConversions}</div></div><div class="card kpi-card"><div class="kpi-label">Auszahlungen</div><div class="kpi-value">${H.formatEur(totalEarnings)}</div></div></div>
     <div class="card"><div class="table-wrap"><table><thead><tr><th>Name</th><th>E-Mail</th><th>Code</th><th>Clicks</th><th>Conv.</th><th>Verdienst</th><th>Status</th></tr></thead><tbody>${affiliates.map(a=>`<tr><td class="font-semibold">${H.esc(a.name||'')}</td><td class="text-sm">${H.esc(a.email||'')}</td><td><code style="font-size:12px;background:var(--bg-secondary);padding:2px 6px;border-radius:4px;">${H.esc(a.affiliate_code||a.code||'')}</code></td><td class="text-sm">${a.total_clicks||0}</td><td class="text-sm">${a.total_conversions||0}</td><td class="text-sm font-semibold">${H.formatEur(a.total_earnings||0)}</td><td><span class="badge badge-${a.status==='active'?'success':'danger'}">${a.status||'-'}</span></td></tr>`).join('')||'<tr><td colspan="7" class="text-muted" style="text-align:center;padding:32px;">Keine Affiliates</td></tr>'}</tbody></table></div></div>`;
 }
@@ -101,7 +154,6 @@ async function PageSACompliance(_, el) {
     const area = document.getElementById('sa-compliance');
     const requests = deletions?.requests || deletions?.deletions || [];
     const stats = consentStats?.stats || consentStats || {};
-
     area.innerHTML = `<div class="kpi-grid mb-4"><div class="card kpi-card"><div class="kpi-label">Loeschanfragen</div><div class="kpi-value">${requests.length}</div></div><div class="card kpi-card"><div class="kpi-label">TOS</div><div class="kpi-value">${stats.tos_accepted??0}</div></div><div class="card kpi-card"><div class="kpi-label">Datenschutz</div><div class="kpi-value">${stats.privacy_accepted??0}</div></div><div class="card kpi-card"><div class="kpi-label">Marketing</div><div class="kpi-value">${stats.marketing_optin??0}</div></div></div>
     <div class="card"><div class="table-wrap"><table><thead><tr><th>User</th><th>E-Mail</th><th>Tenant</th><th>Datum</th><th>Status</th><th>Aktion</th></tr></thead><tbody>${requests.map(r=>`<tr><td class="font-semibold">${H.esc(r.user_name||r.name||'')}</td><td class="text-sm">${H.esc(r.email||'')}</td><td class="text-sm text-muted">${H.esc(r.tenant_name||'')}</td><td class="text-sm">${r.created_at?new Date(r.created_at).toLocaleDateString('de-DE'):'-'}</td><td><span class="badge badge-${r.status==='pending'?'warning':r.status==='completed'?'success':'neutral'}">${r.status||'-'}</span></td><td>${r.status==='pending'?`<button class="btn btn-success btn-sm approve-del" data-id="${r.id}">✓</button>`:'-'}</td></tr>`).join('')||'<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Anfragen</td></tr>'}</tbody></table></div></div>`;
     el.querySelectorAll('.approve-del').forEach(b => { b.addEventListener('click', async () => { if(!confirm('Unwiderruflich loeschen?'))return; await API.patch(`/superadmin/compliance/deletions/${b.dataset.id}`,{status:'completed'}); Toast.success('Geloescht.'); Router.navigate('/superadmin/compliance'); }); });
@@ -123,7 +175,6 @@ async function PageSALaunch(_, el) {
     const displayScore = score!==null?score:Math.round((passedItems.length/checkItems.length)*100);
     const scoreColor = displayScore>=90?'#22C55E':displayScore>=70?'#F59E0B':'#EF4444';
     const categories = {}; checkItems.forEach(item => { const cat=item.category||'Allgemein'; if(!categories[cat]) categories[cat]=[]; categories[cat].push(item); });
-
     area.innerHTML = `
     <div class="kpi-grid mb-4">
         <div class="card kpi-card" style="text-align:center;"><div class="kpi-label">Score</div><div class="kpi-value" style="font-size:48px;color:${scoreColor};">${displayScore}%</div><div class="text-sm text-muted">${passedItems.length}/${checkItems.length}</div></div>
