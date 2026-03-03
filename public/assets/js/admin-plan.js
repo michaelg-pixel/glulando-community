@@ -1,6 +1,6 @@
 /**
- * glulando.de — admin-plan.js v2.2
- * FIX: CSS-Variablen für Light/Dark Mode Support
+ * glulando.de — admin-plan.js v2.3
+ * FIX: Tab-State via URL-Hash persistieren
  */
 
 window.PlanCheck = {
@@ -41,11 +41,15 @@ function _planAuthHeaders() {
     return { 'Authorization': 'Bearer ' + localStorage.getItem('gl_token'), 'Content-Type': 'application/json' };
 }
 
+const _validPlanTabs = ['overview','access','features','upgrade'];
+
 async function PageAdminPlanSettings(_, el) {
     Layout.setTitle('Plan & Einstellungen');
     el.innerHTML = '<div style="padding:24px;color:var(--text-secondary);text-align:center;">Laden...</div>';
 
-    let activeTab = 'overview';
+    // Tab aus Hash lesen (z.B. #features)
+    const hashTab = location.hash.replace('#','');
+    let activeTab = _validPlanTabs.includes(hashTab) ? hashTab : 'overview';
     let planData = null, accessData = null, featuresData = null;
 
     try {
@@ -62,6 +66,16 @@ async function PageAdminPlanSettings(_, el) {
 
     const plan = planData?.plan || {};
 
+    function setActiveTab(tab) {
+        activeTab = tab;
+        history.replaceState(null, '', '/admin/upgrade#' + tab);
+        el.querySelectorAll('#plan-tabs button').forEach(b => {
+            b.style.background = b.dataset.tab === activeTab ? 'var(--primary)' : 'transparent';
+            b.style.color = b.dataset.tab === activeTab ? '#fff' : 'var(--text-secondary)';
+        });
+        renderTab();
+    }
+
     function renderPage() {
         el.innerHTML = `
         <div style="max-width:960px;margin:0 auto;padding:24px 16px;">
@@ -70,7 +84,7 @@ async function PageAdminPlanSettings(_, el) {
                 <p style="color:var(--text-secondary);margin:0;">Aktueller Plan: <span style="display:inline-block;padding:2px 10px;border-radius:12px;background:${plan.badge_color || '#6B7280'};color:#fff;font-size:13px;font-weight:600;">${plan.name || 'Free'}</span></p>
             </div>
             <div id="plan-tabs" style="display:flex;gap:4px;margin-bottom:24px;background:var(--bg-input);border-radius:12px;padding:4px;">
-                ${['overview','access','features','upgrade'].map(t => `
+                ${_validPlanTabs.map(t => `
                     <button data-tab="${t}" class="plan-tab-btn" style="flex:1;padding:10px 16px;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:500;transition:all .2s;
                         ${activeTab === t ? 'background:var(--primary);color:#fff;' : 'background:transparent;color:var(--text-secondary);'}">
                         ${{overview:'📊 Übersicht',access:'🔐 Zugang',features:'⚡ Features',upgrade:'🚀 Upgrade'}[t]}
@@ -81,14 +95,7 @@ async function PageAdminPlanSettings(_, el) {
         </div>`;
 
         el.querySelectorAll('#plan-tabs button').forEach(btn => {
-            btn.addEventListener('click', () => {
-                activeTab = btn.dataset.tab;
-                el.querySelectorAll('#plan-tabs button').forEach(b => {
-                    b.style.background = b.dataset.tab === activeTab ? 'var(--primary)' : 'transparent';
-                    b.style.color = b.dataset.tab === activeTab ? '#fff' : 'var(--text-secondary)';
-                });
-                renderTab();
-            });
+            btn.addEventListener('click', () => setActiveTab(btn.dataset.tab));
         });
         renderTab();
     }
@@ -238,7 +245,7 @@ async function PageAdminPlanSettings(_, el) {
                             <span style="font-size:14px;">${f.name}</span>
                             ${f.overridden?'<span style="font-size:10px;padding:2px 6px;border-radius:4px;background:rgba(245,158,11,.2);color:#f59e0b;">Override</span>':''}
                             ${f.limit!==null?`<span style="font-size:11px;color:var(--text-muted);">(Limit: ${f.limit})</span>`:''}
-                            ${f.sidebar_route?`<a href="${f.sidebar_route}" data-link style="font-size:11px;color:var(--primary-light);text-decoration:none;margin-left:4px;">→ öffnen</a>`:''}
+                            ${f.sidebar_route?`<a href="${f.sidebar_route}" data-link data-plan-back="features" style="font-size:11px;color:var(--primary-light);text-decoration:none;margin-left:4px;">→ öffnen</a>`:''}
                         </div>
                         <label style="position:relative;display:inline-block;width:44px;height:24px;cursor:pointer;flex-shrink:0;">
                             <input type="checkbox" data-feature="${f.feature}" ${f.enabled?'checked':''} style="opacity:0;width:0;height:0;">
