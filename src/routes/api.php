@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v3.7
- * UPDATE 02.03.2026: PlanController v2 — Access-Settings CRUD + Feature-Toggles
+ * glulando.de — Route Definitions v3.8
+ * UPDATE 03.03.2026: GamificationController — Punkte + Rewards + Einlösungen
  */
 
 use Glulando\Core\Router;
@@ -44,6 +44,7 @@ use Glulando\Controllers\AssetController;
 use Glulando\Controllers\RagController;
 use Glulando\Controllers\TutorialVideoController;
 use Glulando\Controllers\PlanController;
+use Glulando\Controllers\GamificationController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -204,6 +205,12 @@ return function (Router $router) {
         $r->post('/agent/assets/{id}/add-instruction', [AssetController::class, 'agentAddInstruction']);
         $r->post('/agent/assets/{id}/finalize', [AssetController::class, 'agentFinalize']);
         $r->get('/agent/assets/user/{userId}', [AssetController::class, 'agentUserPackages']);
+        // Gamification — Member
+        $r->get('/gamification/balance', [GamificationController::class, 'balance']);
+        $r->get('/gamification/history', [GamificationController::class, 'history']);
+        $r->get('/gamification/rewards', [GamificationController::class, 'rewards']);
+        $r->post('/gamification/redeem/{id}', [GamificationController::class, 'redeem']);
+        $r->get('/gamification/my-redemptions', [GamificationController::class, 'myRedemptions']);
     }, [new AuthMiddleware()]);
 
     // === ADMIN ===
@@ -241,7 +248,6 @@ return function (Router $router) {
         $r->get('/settings/autoresponder', [CustomerAdminController::class, 'getAutoresponderSettings']);
         $r->patch('/settings/autoresponder', [CustomerAdminController::class, 'updateAutoresponderSettings']);
         $r->post('/settings/autoresponder/test', [CustomerAdminController::class, 'testAutoresponder']);
-        // Plan & Feature Gating + Access-Settings
         $r->get('/plan/current', [PlanController::class, 'current']);
         $r->get('/plan/features', [PlanController::class, 'features']);
         $r->post('/plan/check', [PlanController::class, 'check']);
@@ -249,7 +255,6 @@ return function (Router $router) {
         $r->get('/plan/access', [PlanController::class, 'getAccess']);
         $r->patch('/plan/access', [PlanController::class, 'updateAccess']);
         $r->patch('/plan/features/{feature}', [PlanController::class, 'toggleFeature']);
-        // Upload
         $r->post('/upload/image', [UploadController::class, 'uploadImage']);
         $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
         $r->post('/generate/webinar', [ContentGeneratorController::class, 'generateWebinar']);
@@ -393,6 +398,14 @@ return function (Router $router) {
         $r->get('/booking/appointments', [AddOnController::class, 'bookingAppointments']);
         $r->patch('/booking/appointments/{id}', [AddOnController::class, 'bookingUpdateAppointment']);
         $r->get('/booking/stats', [AddOnController::class, 'bookingStats']);
+        // Gamification — Admin
+        $r->get('/gamification/rewards', [GamificationController::class, 'adminRewards']);
+        $r->post('/gamification/rewards', [GamificationController::class, 'adminCreateReward']);
+        $r->patch('/gamification/rewards/{id}', [GamificationController::class, 'adminUpdateReward']);
+        $r->delete('/gamification/rewards/{id}', [GamificationController::class, 'adminDeleteReward']);
+        $r->post('/gamification/award-points', [GamificationController::class, 'adminAwardPoints']);
+        $r->get('/gamification/leaderboard', [GamificationController::class, 'adminLeaderboard']);
+        $r->get('/gamification/stats', [GamificationController::class, 'adminStats']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
     // === SUPERADMIN ===
@@ -446,15 +459,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.7.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.8.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.7.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.8.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.7.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.8.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
