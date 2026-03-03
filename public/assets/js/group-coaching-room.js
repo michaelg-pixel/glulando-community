@@ -20,7 +20,7 @@ async function PageGroupCoachingList(_, el) {
 
     try {
         var data = await API.get('/group-coaching');
-        var rooms = data.rooms || [];
+        var rooms = (data && data.rooms) ? data.rooms : [];
 
         if (!rooms.length) {
             el.innerHTML = '<div class="empty-state"><div class="icon">👥</div>' +
@@ -93,6 +93,7 @@ function PageGroupCoachingRoom(params) {
     async function joinRoom() {
         try {
             const res = await API.post('/group-coaching/' + roomId + '/join');
+            if (!res || !res.room) throw new Error('Raum nicht verfuegbar');
             room = res.room;
             messages = res.messages || [];
             participants = res.participants || [];
@@ -206,8 +207,8 @@ function PageGroupCoachingRoom(params) {
 
         try {
             var res = await API.post('/group-coaching/' + roomId + '/messages', { content: content });
-            if (res.message) addMessage(res.message);
-            if (res.ai_response) {
+            if (res && res.message) addMessage(res.message);
+            if (res && res.ai_response) {
                 addMessage(res.ai_response);
                 if (room.voice_auto_play && res.ai_response.voice_url) {
                     var a = document.getElementById('gc-audio-' + res.ai_response.id);
@@ -263,7 +264,7 @@ function PageGroupCoachingRoom(params) {
         pollingInterval = setInterval(async function() {
             try {
                 var res = await API.get('/group-coaching/' + roomId + '/messages?after_id=' + lastMessageId);
-                if (res.messages && res.messages.length > 0) {
+                if (res && res.messages && res.messages.length > 0) {
                     res.messages.forEach(function(msg) {
                         if (!messages.find(function(m) { return m.id === msg.id; })) addMessage(msg);
                     });
