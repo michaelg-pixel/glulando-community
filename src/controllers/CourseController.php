@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Course Controller v2
- * UPDATE 01.03.2026 #10: Neue Felder (category, sort_order, status) + Video-Count
+ * glulando.de — Course Controller v3
+ * UPDATE 03.03.2026: Gamification-Unlock — Premium-Kurse via Punkte freischalten
  */
 
 namespace Glulando\Controllers;
@@ -34,12 +34,42 @@ class CourseController
                 [$webapp->id]
             );
         } else {
+            // Alle published Kurse laden (inkl. premium) — Zugang wird per Reward geprüft
             $courses = $this->db->query(
                 "SELECT * FROM courses WHERE webapp_id = ? AND status = 'published'
-                 AND access_level IN ('free', 'member')
                  ORDER BY sort_order ASC, created_at DESC",
                 [$webapp->id]
             );
+        }
+
+        // Gamification: Alle freigeschalteten Kurs-IDs für diesen User laden
+        $unlockedCourseIds = [];
+        if (!$isAdmin) {
+            $redeemed = $this->db->query(
+                "SELECT gr.reward_reference_id FROM gamification_redemptions grd
+                 JOIN gamification_rewards gr ON gr.id = grd.reward_id
+                 WHERE grd.user_id = ? AND grd.webapp_id = ? AND gr.reward_type = 'course'
+                 AND gr.reward_reference_id IS NOT NULL",
+                [$user->sub, $webapp->id]
+            );
+            foreach ($redeemed as $r) {
+                $unlockedCourseIds[] = (int) $r->reward_reference_id;
+            }
+        }
+
+        // Gamification: Reward-Info für gesperrte Kurse laden
+        $courseRewards = [];
+        if (!$isAdmin) {
+            $rewards = $this->db->query(
+                "SELECT reward_reference_id, points_cost, title as reward_title
+                 FROM gamification_rewards
+                 WHERE webapp_id = ? AND reward_type = 'course' AND status = 'active'
+                 AND reward_reference_id IS NOT NULL",
+                [$webapp->id]
+            );
+            foreach ($rewards as $rw) {
+                $courseRewards[(int) $rw->reward_reference_id] = $rw;
+            }
         }
 
         $items = [];
@@ -57,6 +87,12 @@ class CourseController
                 $completedCount = (int) $completed->cnt;
             }
 
+            // Zugangs-Logik: free/member = offen, premium = nur wenn unlocked oder admin
+            $hasAccess = $isAdmin || in_array($c->access_level, ['free', 'member']);
+            if (!$hasAccess && in_array((int) $c->id, $unlockedCourseIds)) {
+                $hasAccess = true;
+            }
+
             $item = [
                 'id'             => $c->id,
                 'title'          => $c->title,
@@ -72,7 +108,14 @@ class CourseController
                 'progress_pct'   => $totalVideos > 0 ? round(($completedCount / $totalVideos) * 100) : 0,
                 'sort_order'     => (int) ($c->sort_order ?? 0),
                 'created_at'     => $c->created_at,
+                'has_access'     => $hasAccess,
+                'unlocked_via_reward' => in_array((int) $c->id, $unlockedCourseIds),
             ];
+
+            // Reward-Info anhängen wenn Kurs gesperrt
+            if (!$hasAccess && isset($courseRewards[(int) $c->id])) {
+                $item['reward_points_cost'] = (int) $courseRewards[(int) $c->id]->points_cost;
+            }
 
             $items[] = $item;
         }
@@ -100,6 +143,38 @@ class CourseController
 
         if (!$isAdmin && $course->status !== 'published') {
             Response::error('Kurs nicht verfügbar.', 403);
+        }
+
+        // Premium-Zugangs-Check: Gamification-Unlock prüfen
+        $hasAccess = $isAdmin || in_array($course->access_level, ['free', 'member']);
+        if (!$hasAccess) {
+            $unlocked = $this->db->queryOne(
+                "SELECT grd.id FROM gamification_redemptions grd
+                 JOIN gamification_rewards gr ON gr.id = grd.reward_id
+                 WHERE grd.user_id = ? AND grd.webapp_id = ?
+                 AND gr.reward_type = 'course' AND gr.reward_reference_id = ?",
+                [$user->sub, $webapp->id, $courseId]
+            );
+            if ($unlocked) {
+                $hasAccess = true;
+            }
+        }
+
+        if (!$hasAccess) {
+            // Reward-Info zurückgeben statt 403
+            $reward = $this->db->queryOne(
+                "SELECT id, title, points_cost FROM gamification_rewards
+                 WHERE webapp_id = ? AND reward_type = 'course' AND reward_reference_id = ? AND status = 'active'",
+                [$webapp->id, $courseId]
+            );
+            Response::error('Dieser Kurs ist gesperrt. Löse ihn mit Punkten frei!', 403, [
+                'locked' => true,
+                'reward' => $reward ? [
+                    'id' => $reward->id,
+                    'title' => $reward->title,
+                    'points_cost' => (int) $reward->points_cost,
+                ] : null,
+            ]);
         }
 
         $videoIds = json_decode($course->video_ids ?? '[]', true) ?: [];
@@ -151,6 +226,7 @@ class CourseController
                 'category'      => $course->category ?? null,
                 'status'        => $course->status,
                 'created_at'    => $course->created_at,
+                'unlocked_via_reward' => !in_array($course->access_level, ['free', 'member']),
             ],
             'videos'       => $videos,
             'total_videos' => count($videos),
