@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260303-v55">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260303-v56">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -54,7 +54,6 @@
         .gc-msg { display:flex;gap:8px;animation:gcFadeIn 0.2s ease; }
         .gc-msg--system { justify-content:center;padding:4px 0; }
         .gc-msg--system span { font-size:12px;color:var(--text-muted,#6B7280);font-style:italic; }
-        .gc-msg__avatar { width:32px;height:32px;border-radius:50%;background:var(--primary,#1E40AF);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex-shrink:0; }
         .gc-msg--ai .gc-msg__avatar { background:#059669; }
         .gc-msg__body { max-width:75%;padding:10px 14px;border-radius:12px;background:var(--bg-secondary,#F3F4F6);border-bottom-left-radius:4px; }
         body.dark .gc-msg__body { background:#1E293B; }
@@ -78,6 +77,7 @@
         .gc-hand-queue { margin-top:16px;padding-top:12px;border-top:1px solid var(--border,#E5E7EB); }
         .gc-hand-queue h4 { margin:0 0 8px;font-size:13px; }
         .gc-hand-queue__empty { font-size:12px;color:var(--text-muted,#6B7280); }
+        .gc-msg__avatar { width:32px;height:32px;border-radius:50%;background:var(--primary,#1E40AF);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex-shrink:0; }
         .admin-gc__grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px; }
         @keyframes gcFadeIn { from { opacity:0;transform:translateY(4px); } to { opacity:1;transform:none; } }
         @keyframes gcPulse { 0%,100% { opacity:1; } 50% { opacity:0.7; } }
@@ -97,55 +97,56 @@
             <p>glulando wird geladen...</p>
         </div>
     </div>
-    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.9.0', env: 'production', debug: false };</script>
+    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.9.1', env: 'production', debug: false };</script>
     <!-- 1. Core SPA -->
-    <script src="/assets/js/app.js?v=20260303-v55"></script>
-    <script src="/assets/js/pages.js?v=20260303-v55"></script>
+    <script src="/assets/js/app.js?v=20260303-v56"></script>
+    <script src="/assets/js/pages.js?v=20260303-v56"></script>
     <!-- 1.5 Registration Pages (Admin-Signup + Member-Register Override) -->
-    <script src="/assets/js/registration-pages.js?v=20260303-v55"></script>
-    <!-- 2. Member Pages + Quiz + Assets -->
-    <script src="/assets/js/member-pages.js?v=20260303-v55"></script>
-    <script src="/assets/js/member-quiz.js?v=20260303-v55"></script>
-    <script src="/assets/js/member-assets.js?v=20260303-v55"></script>
+    <script src="/assets/js/registration-pages.js?v=20260303-v56"></script>
+    <!-- 2. Member Pages + Quiz + Assets + Support -->
+    <script src="/assets/js/member-pages.js?v=20260303-v56"></script>
+    <script src="/assets/js/member-quiz.js?v=20260303-v56"></script>
+    <script src="/assets/js/member-assets.js?v=20260303-v56"></script>
+    <script src="/assets/js/member-support.js?v=20260303-v56"></script>
     <!-- 3. Feature-Upgrades -->
-    <script src="/assets/js/community-v2.js?v=20260303-v55"></script>
-    <script src="/assets/js/chat-v2.js?v=20260303-v55"></script>
-    <script src="/assets/js/coaching-room.js?v=20260303-v55"></script>
-    <script src="/assets/js/group-coaching-room.js?v=20260303-v55"></script>
+    <script src="/assets/js/community-v2.js?v=20260303-v56"></script>
+    <script src="/assets/js/chat-v2.js?v=20260303-v56"></script>
+    <script src="/assets/js/coaching-room.js?v=20260303-v56"></script>
+    <script src="/assets/js/group-coaching-room.js?v=20260303-v56"></script>
     <!-- 4. Admin: Editors + KI-Generator -->
-    <script src="/assets/js/admin-editors.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-ai-generator.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-ai-integration.js?v=20260303-v55"></script>
+    <script src="/assets/js/admin-editors.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-ai-generator.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-ai-integration.js?v=20260303-v56"></script>
     <!-- 5. Admin: All Modules -->
-    <script src="/assets/js/admin-pages.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-quizzes.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-contentflow.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-skills.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-credit-packages.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-credits.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-integrations.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-agent-tools.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-assets.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-group-coaching.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-rag.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-plan.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-feature-pages.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-gamification.js?v=20260303-v55"></script>
+    <script src="/assets/js/admin-pages.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-quizzes.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-contentflow.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-skills.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-credit-packages.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-credits.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-integrations.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-agent-tools.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-assets.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-group-coaching.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-rag.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-plan.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-feature-pages.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-gamification.js?v=20260303-v56"></script>
     <!-- 6. Admin: Patches + Members v2 -->
-    <script src="/assets/js/admin-patches.js?v=20260303-v55"></script>
-    <script src="/assets/js/admin-members-v2.js?v=20260303-v55"></script>
-    <script src="/assets/js/settings-patches.js?v=20260303-v55"></script>
-    <script src="/assets/js/sidebar-patches.js?v=20260303-v55"></script>
+    <script src="/assets/js/admin-patches.js?v=20260303-v56"></script>
+    <script src="/assets/js/admin-members-v2.js?v=20260303-v56"></script>
+    <script src="/assets/js/settings-patches.js?v=20260303-v56"></script>
+    <script src="/assets/js/sidebar-patches.js?v=20260303-v56"></script>
     <!-- 7. SuperAdmin -->
-    <script src="/assets/js/superadmin-core.js?v=20260303-v55"></script>
-    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260303-v55"></script>
-    <script src="/assets/js/superadmin-tenants.js?v=20260303-v55"></script>
-    <script src="/assets/js/superadmin-finance.js?v=20260303-v55"></script>
-    <script src="/assets/js/superadmin-support.js?v=20260303-v55"></script>
-    <script src="/assets/js/superadmin-settings.js?v=20260303-v55"></script>
-    <script src="/assets/js/superadmin-providers.js?v=20260303-v55"></script>
-    <script src="/assets/js/superadmin-tutorial-videos.js?v=20260303-v55"></script>
+    <script src="/assets/js/superadmin-core.js?v=20260303-v56"></script>
+    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260303-v56"></script>
+    <script src="/assets/js/superadmin-tenants.js?v=20260303-v56"></script>
+    <script src="/assets/js/superadmin-finance.js?v=20260303-v56"></script>
+    <script src="/assets/js/superadmin-support.js?v=20260303-v56"></script>
+    <script src="/assets/js/superadmin-settings.js?v=20260303-v56"></script>
+    <script src="/assets/js/superadmin-providers.js?v=20260303-v56"></script>
+    <script src="/assets/js/superadmin-tutorial-videos.js?v=20260303-v56"></script>
     <!-- 8. Admin Support (nach superadmin-core.js wegen uploadVoiceBlob) -->
-    <script src="/assets/js/admin-support.js?v=20260303-v55"></script>
+    <script src="/assets/js/admin-support.js?v=20260303-v56"></script>
 </body>
 </html>
