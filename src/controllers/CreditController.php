@@ -31,7 +31,8 @@ class CreditController
     {
         $this->db = Database::getInstance();
         $this->credits = new CreditService();
-        $this->stripe = new StripeService();
+        // Keys aus DB: Admin webapp_api_configs → SuperAdmin platform_settings → .env
+        $this->stripe = new StripeService($GLOBALS['webapp_id'] ?? null);
     }
 
     /**
@@ -44,7 +45,6 @@ class CreditController
 
         $balance = $this->credits->getBalance($user->sub, $webapp->id);
 
-        // Letzte Transaktion
         $lastTx = $this->db->queryOne(
             "SELECT type, amount, description, created_at FROM credit_transactions
              WHERE user_id = ? AND webapp_id = ? ORDER BY created_at DESC LIMIT 1",
@@ -75,28 +75,15 @@ class CreditController
         $offset = ($page - 1) * $limit;
         $typeFilter = $_GET['type'] ?? null;
 
-        // Gesamtzahl
         $countSql = "SELECT COUNT(*) as cnt FROM credit_transactions WHERE user_id = ? AND webapp_id = ?";
         $countParams = [$user->sub, $webapp->id];
-
-        if ($typeFilter) {
-            $countSql .= " AND type = ?";
-            $countParams[] = $typeFilter;
-        }
-
+        if ($typeFilter) { $countSql .= " AND type = ?"; $countParams[] = $typeFilter; }
         $total = $this->db->queryOne($countSql, $countParams);
 
-        // Transaktionen laden
         $sql = "SELECT id, type, amount, feature_key, description, balance_after, created_at
-                FROM credit_transactions
-                WHERE user_id = ? AND webapp_id = ?";
+                FROM credit_transactions WHERE user_id = ? AND webapp_id = ?";
         $queryParams = [$user->sub, $webapp->id];
-
-        if ($typeFilter) {
-            $sql .= " AND type = ?";
-            $queryParams[] = $typeFilter;
-        }
-
+        if ($typeFilter) { $sql .= " AND type = ?"; $queryParams[] = $typeFilter; }
         $sql .= " ORDER BY created_at DESC LIMIT ? OFFSET ?";
         $queryParams[] = $limit;
         $queryParams[] = $offset;
@@ -116,9 +103,8 @@ class CreditController
         Response::success([
             'transactions' => $transactions,
             'pagination'   => [
-                'page'        => $page,
-                'limit'       => $limit,
-                'total'       => (int) $total->cnt,
+                'page'  => $page, 'limit' => $limit,
+                'total' => (int) $total->cnt,
                 'total_pages' => ceil((int) $total->cnt / $limit),
             ],
         ]);
@@ -144,16 +130,14 @@ class CreditController
         ], $packages);
 
         Response::success([
-            'packages'        => $items,
-            'stripe_enabled'  => $this->stripe->isConfigured(),
+            'packages'       => $items,
+            'stripe_enabled' => $this->stripe->isConfigured(),
+            'stripe_source'  => $this->stripe->getKeySource(),
         ]);
     }
 
     /**
-     * POST /api/v1/credits/purchase
-     * Body: { "package_id": 2 }
-     *
-     * Erstellt eine Stripe Checkout Session und gibt die URL zurück.
+     * POST /api/v1/credits/purchase  {package_id: 2}
      */
     public function purchase(array $params): void
     {
@@ -162,24 +146,18 @@ class CreditController
         $input = $this->getJsonInput();
 
         if (!$this->stripe->isConfigured()) {
-            Response::error('Stripe ist noch nicht konfiguriert. Bitte STRIPE_SECRET_KEY in .env setzen.', 503);
+            Response::error('Stripe ist nicht konfiguriert. Bitte Keys im SuperAdmin-Bereich hinterlegen.', 503);
         }
 
         $packageId = (int) ($input['package_id'] ?? 0);
-        if (!$packageId) {
-            Response::error('package_id ist erforderlich.', 422);
-        }
+        if (!$packageId) { Response::error('package_id ist erforderlich.', 422); }
 
         $package = $this->db->queryOne(
             "SELECT id, name, credits, price_eur, stripe_price_id FROM credit_packages WHERE id = ? AND active = 1",
             [$packageId]
         );
+        if (!$package) { Response::error('Credit-Paket nicht gefunden.', 404); }
 
-        if (!$package) {
-            Response::error('Credit-Paket nicht gefunden oder inaktiv.', 404);
-        }
-
-        // URLs für Redirect
         $baseUrl = getenv('APP_URL') ?: 'https://glulando.de';
         $successUrl = $input['success_url'] ?? "{$baseUrl}/credits/success?session_id={CHECKOUT_SESSION_ID}";
         $cancelUrl = $input['cancel_url'] ?? "{$baseUrl}/credits";
@@ -193,10 +171,7 @@ class CreditController
                     'price_eur'       => (float) $package->price_eur,
                     'stripe_price_id' => $package->stripe_price_id,
                 ],
-                $user->sub,
-                $webapp->id,
-                $successUrl,
-                $cancelUrl
+                $user->sub, $webapp->id, $successUrl, $cancelUrl
             );
         } catch (\RuntimeException $e) {
             Response::error('Stripe Fehler: ' . $e->getMessage(), 502);
@@ -211,55 +186,41 @@ class CreditController
                 'credits' => (int) $package->credits,
                 'price'   => (float) $package->price_eur,
             ],
-        ], 'Checkout-Session erstellt. Leite zum Bezahlen weiter.');
+        ], 'Checkout-Session erstellt.');
     }
 
     /**
      * GET /api/v1/credits/verify/{session}
-     * Fallback: Manuell prüfen ob eine Zahlung durchgegangen ist.
      */
     public function verify(array $params): void
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
-
         $sessionId = $params['session'] ?? '';
-        if (empty($sessionId)) {
-            Response::error('Session-ID ist erforderlich.', 422);
-        }
 
-        if (!$this->stripe->isConfigured()) {
-            Response::error('Stripe nicht konfiguriert.', 503);
-        }
+        if (empty($sessionId)) { Response::error('Session-ID erforderlich.', 422); }
+        if (!$this->stripe->isConfigured()) { Response::error('Stripe nicht konfiguriert.', 503); }
 
         $session = $this->stripe->getSession($sessionId);
+        if (!$session) { Response::error('Session nicht gefunden.', 404); }
 
-        if (!$session) {
-            Response::error('Stripe Session nicht gefunden.', 404);
-        }
-
-        // Prüfen ob diese Session zum aktuellen User gehört
         $metadata = $session['metadata'] ?? [];
         if ((int) ($metadata['user_id'] ?? 0) !== (int) $user->sub) {
-            Response::error('Diese Session gehört nicht zu dir.', 403);
+            Response::error('Session gehört nicht zu dir.', 403);
         }
 
         $isPaid = ($session['payment_status'] ?? '') === 'paid';
 
         if ($isPaid) {
-            // Credits gutschreiben (idempotent — prüfen ob schon gebucht)
             $alreadyBooked = $this->db->queryOne(
                 "SELECT id FROM credit_transactions WHERE description LIKE ? AND user_id = ?",
                 ["%{$sessionId}%", $user->sub]
             );
-
             if (!$alreadyBooked) {
                 $creditsToAdd = (int) ($metadata['credits'] ?? 0);
                 if ($creditsToAdd > 0) {
-                    $this->credits->add(
-                        $user->sub, $webapp->id, $creditsToAdd, 'purchase',
-                        "Stripe Checkout: {$creditsToAdd} Credits (Session: {$sessionId})"
-                    );
+                    $this->credits->add($user->sub, $webapp->id, $creditsToAdd, 'purchase',
+                        "Stripe Checkout: {$creditsToAdd} Credits (Session: {$sessionId})");
                 }
             }
         }
@@ -276,8 +237,7 @@ class CreditController
     }
 
     /**
-     * POST /api/webhooks/stripe
-     * Stripe Webhook — KEIN JWT, verifiziert über Webhook-Signature.
+     * POST /api/webhooks/stripe — Kein JWT, Signature-Verifizierung.
      */
     public function stripeWebhook(array $params): void
     {
@@ -286,59 +246,50 @@ class CreditController
 
         if (empty($sigHeader)) {
             http_response_code(400);
-            echo json_encode(['error' => 'Missing Stripe-Signature header']);
+            echo json_encode(['error' => 'Missing Stripe-Signature']);
             exit;
         }
 
-        $event = $this->stripe->verifyWebhook($payload, $sigHeader);
+        // Webhook muss Platform-Keys nutzen (kein webapp_id im Context)
+        $platformStripe = new StripeService(null);
+        $event = $platformStripe->verifyWebhook($payload, $sigHeader);
 
         if (!$event) {
             http_response_code(400);
-            echo json_encode(['error' => 'Invalid webhook signature']);
+            echo json_encode(['error' => 'Invalid signature']);
             exit;
         }
 
-        $type = $event['type'] ?? '';
-
-        // Nur checkout.session.completed verarbeiten
-        if ($type === 'checkout.session.completed') {
+        if (($event['type'] ?? '') === 'checkout.session.completed') {
             $session = $event['data']['object'] ?? [];
             $metadata = $session['metadata'] ?? [];
-            $paymentStatus = $session['payment_status'] ?? '';
 
-            if ($paymentStatus === 'paid') {
+            if (($session['payment_status'] ?? '') === 'paid') {
                 $userId = (int) ($metadata['user_id'] ?? 0);
                 $webappId = (int) ($metadata['webapp_id'] ?? 0);
                 $creditsToAdd = (int) ($metadata['credits'] ?? 0);
                 $sessionId = $session['id'] ?? '';
 
                 if ($userId > 0 && $webappId > 0 && $creditsToAdd > 0) {
-                    // Idempotenz-Check
                     $alreadyBooked = $this->db->queryOne(
                         "SELECT id FROM credit_transactions WHERE description LIKE ? AND user_id = ?",
                         ["%{$sessionId}%", $userId]
                     );
-
                     if (!$alreadyBooked) {
-                        $this->credits->add(
-                            $userId, $webappId, $creditsToAdd, 'purchase',
-                            "Stripe Checkout: {$creditsToAdd} Credits (Session: {$sessionId})"
-                        );
-                        error_log("Stripe Webhook: {$creditsToAdd} Credits gutgeschrieben für User {$userId}");
-                    } else {
-                        error_log("Stripe Webhook: Session {$sessionId} bereits gebucht, übersprungen.");
+                        $this->credits->add($userId, $webappId, $creditsToAdd, 'purchase',
+                            "Stripe Checkout: {$creditsToAdd} Credits (Session: {$sessionId})");
+                        error_log("Stripe Webhook: {$creditsToAdd} Credits für User {$userId}");
                     }
                 }
             }
         }
 
-        // Stripe erwartet 200 OK
         http_response_code(200);
         echo json_encode(['received' => true]);
         exit;
     }
 
-    // ─── Helpers ────────────────────────────────────────────
+    // ─── Helpers ────────────────────────────────────────
 
     private function getAuthUser(): object
     {
@@ -350,10 +301,11 @@ class CreditController
     private function getWebApp(object $user): object
     {
         $webapp = $this->db->queryOne(
-            "SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1",
+            "SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id
+             WHERE u.id = ? AND w.status = 'active' LIMIT 1",
             [$user->sub]
         );
-        if (!$webapp) { Response::error('Keine aktive WebApp gefunden.', 404); exit; }
+        if (!$webapp) { Response::error('Keine aktive WebApp.', 404); exit; }
         return $webapp;
     }
 
