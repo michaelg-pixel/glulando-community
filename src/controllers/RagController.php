@@ -3,7 +3,7 @@
  * glulando.de — RAG Controller
  * Admin-Endpoints für Wissensdatenbank-Verwaltung.
  * 
- * UPDATE 03.03.2026: webapp_id Fix — aus auth_user ableiten statt $GLOBALS
+ * UPDATE 03.03.2026: Router-Kompatibilität — $params kann Array oder String sein
  */
 
 namespace Glulando\Controllers;
@@ -20,7 +20,7 @@ class RagController
         $this->db = Database::getInstance();
     }
 
-    public function stats(array $params): void
+    public function stats(mixed $params = []): void
     {
         try {
             $webappId = $this->getWebappId();
@@ -31,7 +31,7 @@ class RagController
         }
     }
 
-    public function listSources(array $params): void
+    public function listSources(mixed $params = []): void
     {
         try {
             $webappId = $this->getWebappId();
@@ -42,7 +42,7 @@ class RagController
         }
     }
 
-    public function importText(array $params): void
+    public function importText(mixed $params = []): void
     {
         try {
             $webappId = $this->getWebappId();
@@ -62,7 +62,7 @@ class RagController
         }
     }
 
-    public function importPdf(array $params): void
+    public function importPdf(mixed $params = []): void
     {
         try {
             $webappId = $this->getWebappId();
@@ -91,7 +91,7 @@ class RagController
         }
     }
 
-    public function importYouTube(array $params): void
+    public function importYouTube(mixed $params = []): void
     {
         try {
             $webappId = $this->getWebappId();
@@ -112,7 +112,7 @@ class RagController
         }
     }
 
-    public function importUrl(array $params): void
+    public function importUrl(mixed $params = []): void
     {
         try {
             $webappId = $this->getWebappId();
@@ -131,11 +131,11 @@ class RagController
         }
     }
 
-    public function deleteSource(array $params): void
+    public function deleteSource(mixed $params = []): void
     {
         try {
             $webappId = $this->getWebappId();
-            $sourceId = (int)($params['id'] ?? 0);
+            $sourceId = $this->extractId($params);
             if (!$sourceId) { $this->error('Source-ID fehlt', 422); return; }
 
             $rag = new RagService();
@@ -149,11 +149,11 @@ class RagController
         }
     }
 
-    public function reindexSource(array $params): void
+    public function reindexSource(mixed $params = []): void
     {
         try {
             $webappId = $this->getWebappId();
-            $sourceId = (int)($params['id'] ?? 0);
+            $sourceId = $this->extractId($params);
             if (!$sourceId) { $this->error('Source-ID fehlt', 422); return; }
 
             $rag = new RagService();
@@ -164,7 +164,7 @@ class RagController
         }
     }
 
-    public function getSettings(array $params): void
+    public function getSettings(mixed $params = []): void
     {
         try {
             $webappId = $this->getWebappId();
@@ -179,7 +179,7 @@ class RagController
         }
     }
 
-    public function updateSettings(array $params): void
+    public function updateSettings(mixed $params = []): void
     {
         try {
             $webappId = $this->getWebappId();
@@ -192,8 +192,18 @@ class RagController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // HELPER — webapp_id aus auth_user ableiten
+    // HELPER
     // ═══════════════════════════════════════════════════════════
+
+    /**
+     * Extrahiert ID aus $params — kompatibel mit Router-Varianten:
+     * Array (['id' => '7']) oder String ('7') via ...spread
+     */
+    private function extractId(mixed $params): int
+    {
+        if (is_array($params)) return (int)($params['id'] ?? 0);
+        return (int)$params;
+    }
 
     private function getWebappId(): int
     {
