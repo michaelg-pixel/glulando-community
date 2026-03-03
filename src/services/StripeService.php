@@ -1,43 +1,102 @@
 <?php
 /**
  * glulando.de — Stripe Service
- * Block 5: Stripe Checkout Integration (ohne SDK, pure API).
- *
- * Stripe SDK brauchen wir nicht — die API ist simpel genug.
- * Nur 2 Funktionen: Checkout Session erstellen + Webhook verifizieren.
+ * Keys werden aus DB geladen (nicht .env):
+ *   1. webapp_api_configs (Admin-eigene Keys)
+ *   2. platform_settings  (SuperAdmin Plattform-Keys)
+ *   3. .env               (Legacy Fallback)
  */
 
 namespace Glulando\Services;
+
+use Glulando\Core\Database;
 
 class StripeService
 {
     private string $secretKey;
     private string $webhookSecret;
+    private string $publishableKey;
     private string $baseUrl = 'https://api.stripe.com/v1';
+    private string $keySource = 'none';
 
-    public function __construct()
+    /**
+     * @param int|null $webappId  Wenn gesetzt, Admin-Keys prüfen
+     */
+    public function __construct(?int $webappId = null)
     {
-        $this->secretKey = getenv('STRIPE_SECRET_KEY') ?: '';
-        $this->webhookSecret = getenv('STRIPE_WEBHOOK_SECRET') ?: '';
+        $this->loadKeys($webappId);
     }
 
     /**
-     * Ist Stripe konfiguriert?
+     * Key-Hierarchie: Admin DB → SuperAdmin DB → .env
      */
+    private function loadKeys(?int $webappId): void
+    {
+        // 1. Admin-eigene Keys (pro WebApp)
+        if ($webappId) {
+            $db = Database::getInstance();
+            $config = $db->queryOne(
+                "SELECT stripe_secret_key, stripe_publishable_key, stripe_webhook_secret
+                 FROM webapp_api_configs WHERE webapp_id = ?",
+                [$webappId]
+            );
+            if ($config && !empty($config->stripe_secret_key)) {
+                $enc = EncryptionService::getInstance();
+                $this->secretKey = $enc->decryptSafe($config->stripe_secret_key) ?: '';
+                $this->publishableKey = $enc->decryptSafe($config->stripe_publishable_key) ?: '';
+                $this->webhookSecret = $enc->decryptSafe($config->stripe_webhook_secret) ?: '';
+                if (!empty($this->secretKey)) {
+                    $this->keySource = 'admin';
+                    return;
+                }
+            }
+        }
+
+        // 2. Plattform-Keys (SuperAdmin)
+        $db = Database::getInstance();
+        $rows = $db->query(
+            "SELECT `key`, `value` FROM platform_settings WHERE `key` IN (
+                'stripe_secret_key','stripe_publishable_key','stripe_webhook_secret'
+            )"
+        );
+        $ps = [];
+        foreach ($rows as $r) {
+            $ps[$r->key] = $r->value;
+        }
+        if (!empty($ps['stripe_secret_key'])) {
+            $this->secretKey = $ps['stripe_secret_key'];
+            $this->publishableKey = $ps['stripe_publishable_key'] ?? '';
+            $this->webhookSecret = $ps['stripe_webhook_secret'] ?? '';
+            $this->keySource = 'platform';
+            return;
+        }
+
+        // 3. Legacy .env Fallback
+        $this->secretKey = getenv('STRIPE_SECRET_KEY') ?: '';
+        $this->webhookSecret = getenv('STRIPE_WEBHOOK_SECRET') ?: '';
+        $this->publishableKey = getenv('STRIPE_PUBLISHABLE_KEY') ?: '';
+        if (!empty($this->secretKey)) {
+            $this->keySource = 'env';
+        }
+    }
+
     public function isConfigured(): bool
     {
         return !empty($this->secretKey);
     }
 
+    public function getKeySource(): string
+    {
+        return $this->keySource;
+    }
+
+    public function getPublishableKey(): string
+    {
+        return $this->publishableKey;
+    }
+
     /**
      * Stripe Checkout Session erstellen.
-     *
-     * @param array $package  Credit-Paket aus DB
-     * @param int   $userId   User-ID für Metadata
-     * @param int   $webappId WebApp-ID für Metadata
-     * @param string $successUrl Redirect nach Zahlung
-     * @param string $cancelUrl  Redirect bei Abbruch
-     * @return array{session_id: string, checkout_url: string}
      */
     public function createCheckoutSession(array $package, int $userId, int $webappId, string $successUrl, string $cancelUrl): array
     {
@@ -49,7 +108,7 @@ class StripeService
             'customer_creation'   => 'always',
             'line_items[0][quantity]'            => 1,
             'line_items[0][price_data][currency]' => 'eur',
-            'line_items[0][price_data][unit_amount]' => (int) ($package['price_eur'] * 100), // Cent
+            'line_items[0][price_data][unit_amount]' => (int) ($package['price_eur'] * 100),
             'line_items[0][price_data][product_data][name]' => "{$package['credits']} Credits — {$package['name']}",
             'line_items[0][price_data][product_data][description]' => "{$package['credits']} Credits für dein glulando-Konto",
             'metadata[user_id]'   => $userId,
@@ -58,7 +117,6 @@ class StripeService
             'metadata[credits]'   => $package['credits'],
         ];
 
-        // Falls Stripe Price ID hinterlegt, diese nutzen statt price_data
         if (!empty($package['stripe_price_id'])) {
             $data = [
                 'mode'                     => 'payment',
@@ -89,19 +147,14 @@ class StripeService
 
     /**
      * Stripe Webhook Signature verifizieren.
-     *
-     * @param string $payload    Raw Request Body
-     * @param string $sigHeader  Stripe-Signature Header
-     * @return array|null        Parsed Event oder null bei ungültiger Signatur
      */
     public function verifyWebhook(string $payload, string $sigHeader): ?array
     {
         if (empty($this->webhookSecret)) {
-            error_log('StripeService: STRIPE_WEBHOOK_SECRET nicht konfiguriert');
+            error_log('StripeService: Webhook Secret nicht konfiguriert');
             return null;
         }
 
-        // Signature parsen: t=timestamp,v1=signature
         $parts = [];
         foreach (explode(',', $sigHeader) as $part) {
             [$key, $value] = explode('=', $part, 2);
@@ -109,25 +162,20 @@ class StripeService
         }
 
         if (!isset($parts['t']) || !isset($parts['v1'])) {
-            error_log('StripeService: Ungültiger Signature Header');
             return null;
         }
 
         $timestamp = $parts['t'];
         $signature = $parts['v1'];
 
-        // Tolerance: max 5 Minuten
         if (abs(time() - (int) $timestamp) > 300) {
-            error_log('StripeService: Webhook Timestamp zu alt');
             return null;
         }
 
-        // Expected Signature berechnen
         $signedPayload = "{$timestamp}.{$payload}";
-        $expectedSignature = hash_hmac('sha256', $signedPayload, $this->webhookSecret);
+        $expected = hash_hmac('sha256', $signedPayload, $this->webhookSecret);
 
-        if (!hash_equals($expectedSignature, $signature)) {
-            error_log('StripeService: Webhook Signature ungültig');
+        if (!hash_equals($expected, $signature)) {
             return null;
         }
 
@@ -135,44 +183,33 @@ class StripeService
     }
 
     /**
-     * Checkout Session Details abrufen (für Verifizierung).
+     * Checkout Session Details abrufen.
      */
     public function getSession(string $sessionId): ?array
     {
         $response = $this->get("/checkout/sessions/{$sessionId}");
-        return $response['id'] ? $response : null;
+        return isset($response['id']) ? $response : null;
     }
 
-    /**
-     * Stripe API POST Request.
-     */
+    // ─── HTTP Helpers ───────────────────────────────────
+
     private function post(string $endpoint, array $data): array
     {
         return $this->request('POST', $endpoint, $data);
     }
 
-    /**
-     * Stripe API GET Request.
-     */
     private function get(string $endpoint): array
     {
         return $this->request('GET', $endpoint);
     }
 
-    /**
-     * HTTP Request an Stripe API.
-     */
     private function request(string $method, string $endpoint, array $data = []): array
     {
         $ch = curl_init($this->baseUrl . $endpoint);
 
-        $headers = [
-            "Authorization: Bearer {$this->secretKey}",
-        ];
-
         $opts = [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER     => $headers,
+            CURLOPT_HTTPHEADER     => ["Authorization: Bearer {$this->secretKey}"],
             CURLOPT_TIMEOUT        => 30,
             CURLOPT_CONNECTTIMEOUT => 10,
         ];
@@ -183,7 +220,6 @@ class StripeService
         }
 
         curl_setopt_array($ch, $opts);
-
         $body = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $error = curl_error($ch);
