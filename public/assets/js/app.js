@@ -621,7 +621,7 @@ Router.add('/404', Page404);
     Toast.init(); Router.init();
     const loggedIn = await Auth.init();
     const path = location.pathname;
-    const publicPaths = ['/login', '/register', '/forgot-password', '/reset-password'];
+    const publicPaths = ['/login', '/register', '/forgot-password', '/reset-password', '/signup'];
     if (loggedIn) {
         if (path === '/' || publicPaths.includes(path)) Router.navigate(Router.homeForRole(), true);
         else Router.resolve();
