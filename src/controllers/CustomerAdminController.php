@@ -5,6 +5,7 @@
  *
  * UPDATE 01.03.2026 #15: AES-256-GCM Verschlüsselung für ALLE API-Keys
  * UPDATE 02.03.2026 #16: Autoresponder-Settings + KI-Notification E-Mail
+ * UPDATE 03.03.2026 #17: addMember vergibt Start-Credits + subdomain in Response
  */
 
 namespace Glulando\Controllers;
@@ -109,6 +110,20 @@ class CustomerAdminController
         Response::success(['members' => $members, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int)($total[0]->cnt??0)]]);
     }
 
+    /**
+     * GET /api/v1/admin/members/add-info
+     * Liefert Subdomain + Standard-Credits fuer das Add-Member-Modal
+     */
+    public function addMemberInfo(): void
+    {
+        $webappId = $GLOBALS['webapp_id'];
+        $webapp = $this->db->queryOne("SELECT subdomain, free_credits_on_signup FROM webapps WHERE id = ?", [$webappId]);
+        Response::success([
+            'subdomain' => $webapp->subdomain ?? '',
+            'default_credits' => (int) ($webapp->free_credits_on_signup ?? 10),
+        ]);
+    }
+
     public function addMember(): void
     {
         $tenantId  = $GLOBALS['tenant_id'];
@@ -128,12 +143,22 @@ class CustomerAdminController
         $this->db->query("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'free', ?, 'active', NOW(), NOW())", [$tenantId, $email, password_hash($tempPassword, PASSWORD_BCRYPT), $name, $firstName, $lastName, $level]);
         $userId = $this->db->lastInsertId();
 
+        // Start-Credits vergeben
+        $webapp = $this->db->queryOne("SELECT free_credits_on_signup, subdomain FROM webapps WHERE id = ?", [$webappId]);
+        $defaultCredits = (int) ($webapp->free_credits_on_signup ?? 10);
+        $initialCredits = isset($data['initial_credits']) ? max(0, (int) $data['initial_credits']) : $defaultCredits;
+        if ($initialCredits > 0) {
+            $this->db->query("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, ?, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + ?", [$userId, $webappId, $initialCredits, $initialCredits]);
+            $this->db->query("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, created_at) VALUES (?, ?, ?, 'bonus', 'Start-Credits bei Registrierung', NOW())", [$userId, $webappId, $initialCredits]);
+        }
+
         // Zugangsdaten per E-Mail senden
+        $loginUrl = 'https://' . ($webapp->subdomain ? $webapp->subdomain . '.glulando.de' : ($_SERVER['HTTP_HOST'] ?? 'glulando.de')) . '/login';
         try {
             $mailService = new MailService();
             $mailService->sendByType('member_credentials', $email, $firstName ?: $name, [
                 'temp_password' => $tempPassword,
-                'login_url'     => 'https://' . ($_SERVER['HTTP_HOST'] ?? 'glulando.de') . '/login',
+                'login_url'     => $loginUrl,
             ], $webappId);
         } catch (\Exception $e) { error_log("Member credentials email failed: " . $e->getMessage()); }
 
@@ -142,7 +167,7 @@ class CustomerAdminController
             (new AutoresponderService())->subscribe($webappId, $email, $firstName ?: $name);
         } catch (\Exception $e) { error_log("Autoresponder sync failed: " . $e->getMessage()); }
 
-        Response::success(['member_id' => $userId, 'temp_password' => $tempPassword, 'message' => 'Mitglied hinzugefuegt.'], 201);
+        Response::success(['member_id' => $userId, 'temp_password' => $tempPassword, 'credits_granted' => $initialCredits, 'message' => 'Mitglied hinzugefuegt.'], 201);
     }
 
     public function updateMember(int $id): void
@@ -434,22 +459,12 @@ class CustomerAdminController
     // AUTORESPONDER EINSTELLUNGEN (externer Anbieter des Admins)
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * GET /api/v1/admin/settings/autoresponder
-     * Liefert aktuell konfiguriertem externen Autoresponder.
-     */
     public function getAutoresponderSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $enc = EncryptionService::getInstance();
-
-        $config = $this->db->queryOne(
-            "SELECT email_provider, email_api_key, email_api_url, email_list_id FROM webapp_api_configs WHERE webapp_id = ?",
-            [$webappId]
-        );
-
+        $config = $this->db->queryOne("SELECT email_provider, email_api_key, email_api_url, email_list_id FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         $apiKeyDecrypted = $config ? $enc->decryptSafe($config->email_api_key ?? '') : null;
-
         Response::success([
             'autoresponder' => [
                 'provider'        => $config->email_provider ?? null,
@@ -462,49 +477,25 @@ class CustomerAdminController
         ]);
     }
 
-    /**
-     * PATCH /api/v1/admin/settings/autoresponder
-     * Speichert externen Autoresponder-Anbieter.
-     */
     public function updateAutoresponderSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
         $enc = EncryptionService::getInstance();
-
         $validProviders = ['mailjet', 'klicktipp', 'activecampaign', 'getresponse', 'mailchimp', 'sendinblue', 'custom'];
         $provider = $data['provider'] ?? '';
         if (!in_array($provider, $validProviders)) { Response::error('Unbekannter Provider.', 422); return; }
-
         $this->db->query("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
-
         $updates = ["email_provider = ?"]; $params = [$provider];
-
-        if (!empty($data['api_key']) && !str_contains($data['api_key'], '•')) {
-            $updates[] = "email_api_key = ?";
-            $params[] = $enc->encrypt($data['api_key']);
-        }
-        if (isset($data['api_url'])) {
-            $updates[] = "email_api_url = ?";
-            $params[] = trim($data['api_url']);
-        }
-        if (isset($data['list_id'])) {
-            $updates[] = "email_list_id = ?";
-            $params[] = trim($data['list_id']);
-        }
-
+        if (!empty($data['api_key']) && !str_contains($data['api_key'], '•')) { $updates[] = "email_api_key = ?"; $params[] = $enc->encrypt($data['api_key']); }
+        if (isset($data['api_url'])) { $updates[] = "email_api_url = ?"; $params[] = trim($data['api_url']); }
+        if (isset($data['list_id'])) { $updates[] = "email_list_id = ?"; $params[] = trim($data['list_id']); }
         $params[] = $webappId;
         $this->db->query("UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?", $params);
-
         $this->logAudit('autoresponder_updated', 'webapp_api_configs', null, $provider);
-
         Response::success(['message' => "Autoresponder '{$provider}' gespeichert."]);
     }
 
-    /**
-     * POST /api/v1/admin/settings/autoresponder/test
-     * Testet Verbindung zum konfigurierten Autoresponder.
-     */
     public function testAutoresponder(): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -517,74 +508,32 @@ class CustomerAdminController
     // KI-BENACHRICHTIGUNGS-E-MAIL (Push-Alternative)
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * POST /api/v1/admin/mail/ki-notification
-     * KI-Agent schickt personalisierte E-Mail an einen Member als Push-Alternative.
-     * Body: { "user_id": 5, "subject": "...", "message": "...", "cta_text": "...", "cta_url": "..." }
-     */
     public function sendKiNotification(): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
-
         $userId  = (int) ($data['user_id'] ?? 0);
         $subject = trim($data['subject'] ?? '');
         $message = trim($data['message'] ?? '');
         $ctaText = trim($data['cta_text'] ?? '');
         $ctaUrl  = trim($data['cta_url'] ?? '');
-
-        if (!$userId || !$subject || !$message) {
-            Response::error('user_id, subject und message sind erforderlich.', 422);
-            return;
-        }
-
-        $user = $this->db->queryOne(
-            "SELECT id, email, first_name, name FROM users WHERE id = ? AND role != 'superadmin'",
-            [$userId]
-        );
-
+        if (!$userId || !$subject || !$message) { Response::error('user_id, subject und message sind erforderlich.', 422); return; }
+        $user = $this->db->queryOne("SELECT id, email, first_name, name FROM users WHERE id = ? AND role != 'superadmin'", [$userId]);
         if (!$user) { Response::error('User nicht gefunden.', 404); return; }
-
         $webapp = $this->db->queryOne("SELECT name, primary_color FROM webapps WHERE id = ?", [$webappId]);
-        $appName    = $webapp->name ?? 'Dein KI-Coach';
+        $appName = $webapp->name ?? 'Dein KI-Coach';
         $accentColor = $webapp->primary_color ?? '#1E40AF';
-        $firstName  = $user->first_name ?: $user->name;
-
-        // HTML-E-Mail aufbauen
+        $firstName = $user->first_name ?: $user->name;
         $ctaBlock = '';
         if ($ctaText && $ctaUrl) {
             $ctaBlock = "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background:{$accentColor};border-radius:6px;padding:14px 28px;'><a href='{$ctaUrl}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>{$ctaText}</a></td></tr></table>";
         }
-
-        $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;'>
-<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'>
-<tr><td align='center'>
-<table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'>
-<tr><td style='background:{$accentColor};padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>{$appName}</span></td></tr>
-<tr><td style='padding:32px 24px;'>
-<div style='font-size:15px;line-height:1.6;color:#475569;'>
-<p>Hallo {$firstName},</p>
-<div>" . nl2br(htmlspecialchars($message)) . "</div>
-</div>
-{$ctaBlock}
-</td></tr>
-<tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>
-{$appName} — Powered by glulando.de<br>
-<a href='https://" . ($_SERVER['HTTP_HOST'] ?? 'glulando.de') . "/settings/notifications' style='color:#64748b;'>E-Mail-Einstellungen</a>
-</td></tr>
-</table></td></tr></table></body></html>";
-
+        $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;'><table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'><table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'><tr><td style='background:{$accentColor};padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>{$appName}</span></td></tr><tr><td style='padding:32px 24px;'><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$firstName},</p><div>" . nl2br(htmlspecialchars($message)) . "</div></div>{$ctaBlock}</td></tr><tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>{$appName} — Powered by glulando.de<br><a href='https://" . ($_SERVER['HTTP_HOST'] ?? 'glulando.de') . "/settings/notifications' style='color:#64748b;'>E-Mail-Einstellungen</a></td></tr></table></td></tr></table></body></html>";
         $mailService = new MailService();
         $sent = $mailService->send($user->email, $firstName, $subject, $html);
-
-        // In-App Benachrichtigung anlegen
         if ($sent) {
-            $this->db->query(
-                "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'ki_notification', ?, ?, ?, 0, NOW())",
-                [$userId, $webappId, $subject, mb_substr(strip_tags($message), 0, 120), $ctaUrl ?: '/chat']
-            );
+            $this->db->query("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'ki_notification', ?, ?, ?, 0, NOW())", [$userId, $webappId, $subject, mb_substr(strip_tags($message), 0, 120), $ctaUrl ?: '/chat']);
         }
-
         Response::success(['sent' => $sent, 'email' => $user->email], $sent ? 'KI-Benachrichtigung gesendet.' : 'E-Mail konnte nicht gesendet werden (Mailjet nicht konfiguriert?).');
     }
 
