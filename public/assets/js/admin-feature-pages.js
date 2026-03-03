@@ -1,30 +1,32 @@
 /**
- * glulando SPA — admin-feature-pages.js v1.0
+ * glulando SPA — admin-feature-pages.js v1.1
  * 03.03.2026: Fehlende Feature-Admin-Seiten
  * Gamification, Buddy-System, Auto-Pilot, Affiliate, Onboarding, White-Label
- * REGEL: < 300 Zeilen!
+ * FIX v1.1: Affiliate = Admin-Konfiguration via Digistore24 (kein Member-Endpoint)
  */
+
+const _fpTog = (id, lbl, chk) => `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;"><span>${lbl}</span><label style="position:relative;width:44px;height:24px;cursor:pointer;display:inline-block;"><input type="checkbox" id="${id}" ${chk?'checked':''} style="opacity:0;width:0;height:0;"><span style="position:absolute;inset:0;background:${chk?'#8B5CF6':'var(--border)'};border-radius:12px;transition:.3s;"><span style="position:absolute;top:2px;left:${chk?'22px':'2px'};width:20px;height:20px;background:#fff;border-radius:50%;transition:.3s;"></span></span></label></div>`;
+function _fpBindToggles(el) { el.querySelectorAll('input[type=checkbox]').forEach(inp => { if(!inp.id) return; inp.addEventListener('change', () => { const tr=inp.nextElementSibling,kn=tr?.querySelector('span'); if(tr) tr.style.background=inp.checked?'#8B5CF6':'var(--border)'; if(kn) kn.style.left=inp.checked?'22px':'2px'; }); }); }
 
 // ═══════════════════════════════════════════════
 // GAMIFICATION — /admin/gamification
 // ═══════════════════════════════════════════════
 async function PageAdminGamification(_, el) {
     Layout.setTitle('Gamification');
-    const tog = (id, lbl, chk) => `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;"><span>${lbl}</span><label style="position:relative;width:44px;height:24px;cursor:pointer;display:inline-block;"><input type="checkbox" id="${id}" ${chk?'checked':''} style="opacity:0;width:0;height:0;"><span style="position:absolute;inset:0;background:${chk?'#8B5CF6':'var(--border)'};border-radius:12px;transition:.3s;"><span style="position:absolute;top:2px;left:${chk?'22px':'2px'};width:20px;height:20px;background:#fff;border-radius:50%;transition:.3s;"></span></span></label></div>`;
     el.innerHTML = `<div style="max-width:720px;margin:0 auto;padding:24px 16px;">
         <h1 style="font-size:22px;margin:0 0 8px;">🏆 Gamification</h1>
         <p style="color:var(--text-secondary);margin:0 0 24px;font-size:14px;">Steigere Engagement durch XP-Punkte, Levels und Streaks.</p>
         <div class="card" style="padding:20px;margin-bottom:16px;">
             <h3 style="font-size:16px;margin:0 0 16px;">Grundeinstellungen</h3>
-            ${tog('gam-enabled','Gamification aktiviert',true)}
-            ${tog('gam-leaderboard','Leaderboard anzeigen',true)}
-            ${tog('gam-streaks','Streak-Belohnungen',true)}
-            ${tog('gam-badges','Badges & Achievements',true)}
+            ${_fpTog('gam-enabled','Gamification aktiviert',true)}
+            ${_fpTog('gam-leaderboard','Leaderboard anzeigen',true)}
+            ${_fpTog('gam-streaks','Streak-Belohnungen',true)}
+            ${_fpTog('gam-badges','Badges & Achievements',true)}
         </div>
         <div class="card" style="padding:20px;margin-bottom:16px;">
             <h3 style="font-size:16px;margin:0 0 16px;">XP-Punkte pro Aktion</h3>
             <div style="display:grid;gap:12px;grid-template-columns:1fr 1fr;">
-                ${['Login (täglich):5','Post erstellen:15','Video abgeschlossen:20','Kurs komplett:100','7-Tage-Streak:50','Erster Verkauf:500'].map(x => { const [l,v] = x.split(':'); return `<div><label style="font-size:13px;color:var(--text-secondary);display:block;margin-bottom:4px;">${l}</label><input class="form-input" type="number" value="${v}" min="0" max="1000" style="width:100%;"></div>`; }).join('')}
+                ${['Login (täglich):5','Post erstellen:15','Video abgeschlossen:20','Kurs komplett:100','7-Tage-Streak:50','Erster Verkauf:500'].map(x => { const [l,v]=x.split(':'); return `<div><label style="font-size:13px;color:var(--text-secondary);display:block;margin-bottom:4px;">${l}</label><input class="form-input" type="number" value="${v}" min="0" max="1000" style="width:100%;"></div>`; }).join('')}
             </div>
         </div>
         <div class="card" style="padding:20px;margin-bottom:16px;">
@@ -35,7 +37,7 @@ async function PageAdminGamification(_, el) {
         </div>
         <div style="display:flex;justify-content:flex-end;"><button class="btn btn-primary" onclick="Toast.success('Gamification gespeichert!')">💾 Speichern</button></div>
     </div>`;
-    el.querySelectorAll('input[type=checkbox]').forEach(inp => { inp.addEventListener('change', () => { const tr=inp.nextElementSibling,kn=tr?.querySelector('span'); tr.style.background=inp.checked?'#8B5CF6':'var(--border)'; if(kn) kn.style.left=inp.checked?'22px':'2px'; }); });
+    _fpBindToggles(el);
 }
 
 // ═══════════════════════════════════════════════
@@ -43,16 +45,15 @@ async function PageAdminGamification(_, el) {
 // ═══════════════════════════════════════════════
 async function PageAdminBuddySystem(_, el) {
     Layout.setTitle('Buddy-System');
-    const tog = (id, lbl, chk) => `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;"><span>${lbl}</span><label style="position:relative;width:44px;height:24px;cursor:pointer;display:inline-block;"><input type="checkbox" id="${id}" ${chk?'checked':''} style="opacity:0;width:0;height:0;"><span style="position:absolute;inset:0;background:${chk?'#8B5CF6':'var(--border)'};border-radius:12px;transition:.3s;"><span style="position:absolute;top:2px;left:${chk?'22px':'2px'};width:20px;height:20px;background:#fff;border-radius:50%;transition:.3s;"></span></span></label></div>`;
     el.innerHTML = `<div style="max-width:720px;margin:0 auto;padding:24px 16px;">
         <h1 style="font-size:22px;margin:0 0 8px;">🤝 Buddy-System</h1>
         <p style="color:var(--text-secondary);margin:0 0 24px;font-size:14px;">KI matcht Mitglieder nach Nische, Level und Zielen für gegenseitige Accountability.</p>
         <div class="card" style="padding:20px;margin-bottom:16px;">
             <h3 style="font-size:16px;margin:0 0 16px;">Matching-Einstellungen</h3>
-            ${tog('bud-enabled','Buddy-System aktiviert',true)}
-            ${tog('bud-auto','Automatisches KI-Matching',true)}
-            ${tog('bud-notify','Benachrichtigungen bei Match',true)}
-            ${tog('bud-group','Gruppen-Buddies (3-5 Personen)',false)}
+            ${_fpTog('bud-enabled','Buddy-System aktiviert',true)}
+            ${_fpTog('bud-auto','Automatisches KI-Matching',true)}
+            ${_fpTog('bud-notify','Benachrichtigungen bei Match',true)}
+            ${_fpTog('bud-group','Gruppen-Buddies (3-5 Personen)',false)}
         </div>
         <div class="card" style="padding:20px;margin-bottom:16px;">
             <h3 style="font-size:16px;margin:0 0 16px;">Matching-Kriterien</h3>
@@ -66,8 +67,7 @@ async function PageAdminBuddySystem(_, el) {
         </div>
         <div style="display:flex;justify-content:flex-end;"><button class="btn btn-primary" onclick="Toast.success('Buddy-System gespeichert!')">💾 Speichern</button></div>
     </div>`;
-    el.querySelectorAll('input[type=checkbox]:not([checked])').forEach(inp => inp.closest('label')?.style); // noop
-    el.querySelectorAll('.card input[type=checkbox]').forEach(inp => { if(inp.id) inp.addEventListener('change', () => { const tr=inp.nextElementSibling,kn=tr?.querySelector('span'); tr.style.background=inp.checked?'#8B5CF6':'var(--border)'; if(kn) kn.style.left=inp.checked?'22px':'2px'; }); });
+    _fpBindToggles(el);
 }
 
 // ═══════════════════════════════════════════════
@@ -102,48 +102,57 @@ async function PageAdminAutoPilot(_, el) {
 
 // ═══════════════════════════════════════════════
 // AFFILIATE-SYSTEM — /admin/affiliates
+// Admin-Konfiguration: Digistore24-Anbindung, Provision, Programm-Status
 // ═══════════════════════════════════════════════
 async function PageAdminAffiliates(_, el) {
     Layout.setTitle('Affiliate-System');
-    el.innerHTML = `<div style="max-width:960px;margin:0 auto;padding:24px 16px;">
-        <h1 style="font-size:22px;margin:0 0 24px;">🤝 Affiliate-System</h1>
-        <div id="aff-area"><div class="skeleton" style="height:300px"></div></div>
-    </div>`;
-    const data = await API.get('/affiliate/dashboard');
-    const area = document.getElementById('aff-area');
-    if (!data?.enrolled) {
-        area.innerHTML = `<div class="card" style="text-align:center;padding:40px;">
-            <div style="font-size:48px;margin-bottom:16px;">🤝</div>
-            <h3 style="margin:0 0 12px;">Affiliate-Programm aktivieren</h3>
-            <p style="color:var(--text-secondary);margin:0 0 24px;">Lass deine Mitglieder für dich werben. 30% Provision auf jeden Verkauf.</p>
-            <button class="btn btn-primary" id="aff-register">Jetzt aktivieren</button>
-        </div>`;
-        document.getElementById('aff-register')?.addEventListener('click', async () => {
-            const r = await API.post('/affiliate/register', {}); if(r) { Toast.success('Affiliate aktiviert!'); Router.navigate('/admin/affiliates'); }
-        });
-        return;
-    }
-    const d = data;
-    area.innerHTML = `
-        <div style="display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin-bottom:24px;">
-            <div class="card" style="padding:16px;"><div style="font-size:13px;color:var(--text-secondary);margin-bottom:4px;">Klicks</div><div style="font-size:24px;font-weight:700;">${d.total_clicks||0}</div></div>
-            <div class="card" style="padding:16px;"><div style="font-size:13px;color:var(--text-secondary);margin-bottom:4px;">Verkäufe</div><div style="font-size:24px;font-weight:700;">${d.total_sales||0}</div></div>
-            <div class="card" style="padding:16px;"><div style="font-size:13px;color:var(--text-secondary);margin-bottom:4px;">Provision gesamt</div><div style="font-size:24px;font-weight:700;">${H.formatEur(d.total_earnings||0)}</div></div>
-            <div class="card" style="padding:16px;"><div style="font-size:13px;color:var(--text-secondary);margin-bottom:4px;">Rate</div><div style="font-size:24px;font-weight:700;">${d.commission_rate||30}%</div></div>
+    let ds = null;
+    try { ds = await API.get('/admin/settings/digistore'); } catch(e) {}
+    const s = ds?.settings || ds || {};
+    el.innerHTML = `<div style="max-width:720px;margin:0 auto;padding:24px 16px;">
+        <h1 style="font-size:22px;margin:0 0 8px;">🤝 Affiliate-Programm</h1>
+        <p style="color:var(--text-secondary);margin:0 0 24px;font-size:14px;">Lass deine Mitglieder für dich werben — Tracking und Auszahlung läuft über Digistore24.</p>
+        <div class="card" style="padding:20px;margin-bottom:16px;">
+            <h3 style="font-size:16px;margin:0 0 16px;">Programm-Einstellungen</h3>
+            ${_fpTog('aff-enabled','Affiliate-Programm aktiviert',!!s.digistore_api_key)}
+            <div style="margin-top:8px;">
+                <label style="font-size:13px;color:var(--text-secondary);display:block;margin-bottom:4px;">Standard-Provision (%)</label>
+                <input class="form-input" id="aff-rate" type="number" value="30" min="1" max="70" step="1" style="width:100%;">
+            </div>
         </div>
         <div class="card" style="padding:20px;margin-bottom:16px;">
-            <h3 style="font-size:16px;margin:0 0 12px;">🔗 Dein Affiliate-Link</h3>
-            <div style="display:flex;gap:8px;"><input class="form-input" id="aff-link" value="${d.links?.direct||''}" readonly style="flex:1;font-family:monospace;font-size:13px;"><button class="btn btn-secondary" onclick="navigator.clipboard?.writeText(document.getElementById('aff-link').value);Toast.success('Kopiert!')">📋</button></div>
-            <p style="color:var(--text-muted);font-size:12px;margin:8px 0 0;">Promo-Code: <strong>${d.promo_code||'-'}</strong></p>
-        </div>
-        <div class="card" style="padding:20px;">
-            <h3 style="font-size:16px;margin:0 0 12px;">Letzte 30 Tage</h3>
-            <div style="display:grid;gap:8px;grid-template-columns:1fr 1fr 1fr;">
-                <div style="text-align:center;padding:12px;background:var(--bg-input);border-radius:8px;"><div style="font-size:20px;font-weight:600;">${d.stats_30d?.clicks||0}</div><div style="font-size:12px;color:var(--text-muted);">Klicks</div></div>
-                <div style="text-align:center;padding:12px;background:var(--bg-input);border-radius:8px;"><div style="font-size:20px;font-weight:600;">${d.stats_30d?.conversions||0}</div><div style="font-size:12px;color:var(--text-muted);">Conversions</div></div>
-                <div style="text-align:center;padding:12px;background:var(--bg-input);border-radius:8px;"><div style="font-size:20px;font-weight:600;">${H.formatEur(d.stats_30d?.earnings||0)}</div><div style="font-size:12px;color:var(--text-muted);">Einnahmen</div></div>
+            <h3 style="font-size:16px;margin:0 0 16px;">Digistore24-Anbindung</h3>
+            <p style="font-size:13px;color:var(--text-secondary);margin:0 0 16px;">Die Provision und das Tracking laufen komplett über Digistore24. Trage hier deine API-Daten ein.</p>
+            <div style="display:grid;gap:12px;">
+                <div><label style="font-size:13px;color:var(--text-secondary);display:block;margin-bottom:4px;">Digistore24 API-Key</label><input class="form-input" id="aff-ds-key" type="password" value="${H.esc(s.digistore_api_key||'')}" placeholder="Dein Digistore24 API-Key" style="width:100%;"></div>
+                <div><label style="font-size:13px;color:var(--text-secondary);display:block;margin-bottom:4px;">Digistore24 Vendor-Name</label><input class="form-input" id="aff-ds-vendor" value="${H.esc(s.digistore_vendor||'')}" placeholder="z.B. dein-vendor-name" style="width:100%;"></div>
             </div>
-        </div>`;
+        </div>
+        <div class="card" style="padding:20px;margin-bottom:16px;">
+            <h3 style="font-size:16px;margin:0 0 16px;">Produkte für Affiliate-Links</h3>
+            <p style="font-size:13px;color:var(--text-secondary);margin:0 0 12px;">Füge die Digistore24 Produkt-IDs hinzu, für die Affiliates werben können.</p>
+            <div id="aff-products" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+                ${(s.products||[]).length ? s.products.map(p => `<div style="display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--bg-input);border-radius:8px;"><span style="flex:1;font-size:13px;font-family:monospace;">${H.esc(p.product_id||p.id||'')}</span><span style="font-size:12px;color:var(--text-muted);">${H.esc(p.name||p.plan||'')}</span></div>`).join('') : '<p style="font-size:13px;color:var(--text-muted);padding:8px 0;">Noch keine Produkte konfiguriert. Richte zuerst deine Digistore24-Produkte unter <a href="/admin/settings" data-link style="color:var(--primary);">Einstellungen → Digistore24</a> ein.</p>'}
+            </div>
+            <a href="/admin/settings" data-link class="btn btn-secondary" style="font-size:13px;">⚙️ Digistore24-Produkte verwalten</a>
+        </div>
+        <div class="card" style="padding:20px;margin-bottom:16px;">
+            <h3 style="font-size:16px;margin:0 0 12px;">So funktioniert's</h3>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+                ${[['1','Mitglied registriert sich als Affiliate','Automatischer opt-in im Member-Bereich'],['2','Erhält persönlichen Tracking-Link','Über Digistore24 Vendor-ID'],['3','Bewirbt deine Community','Mit Werbematerial und Links'],['4','Provision bei jedem Verkauf','Tracking + Auszahlung über Digistore24']].map(([n,t,d]) => `<div style="display:flex;align-items:flex-start;gap:12px;padding:10px 12px;background:var(--bg-input);border-radius:8px;"><span style="width:28px;height:28px;border-radius:50%;background:#10B981;color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0;">${n}</span><div><div style="font-size:14px;font-weight:500;">${t}</div><div style="font-size:12px;color:var(--text-muted);">${d}</div></div></div>`).join('')}
+            </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;"><button class="btn btn-primary" id="aff-save">💾 Speichern</button></div>
+    </div>`;
+    _fpBindToggles(el);
+    document.getElementById('aff-save')?.addEventListener('click', async () => {
+        const btn = document.getElementById('aff-save');
+        btn.disabled=true; btn.textContent='⏳ Speichern...';
+        const body = { digistore_api_key: document.getElementById('aff-ds-key').value, digistore_vendor: document.getElementById('aff-ds-vendor').value };
+        const r = await API.patch('/admin/settings/digistore', body);
+        btn.disabled=false; btn.textContent='💾 Speichern';
+        if(r) Toast.success('Affiliate-Einstellungen gespeichert!'); else Toast.error('Fehler beim Speichern');
+    });
 }
 
 // ═══════════════════════════════════════════════
@@ -151,16 +160,15 @@ async function PageAdminAffiliates(_, el) {
 // ═══════════════════════════════════════════════
 async function PageAdminOnboarding(_, el) {
     Layout.setTitle('Onboarding');
-    const tog = (id, lbl, chk) => `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;"><span>${lbl}</span><label style="position:relative;width:44px;height:24px;cursor:pointer;display:inline-block;"><input type="checkbox" id="${id}" ${chk?'checked':''} style="opacity:0;width:0;height:0;"><span style="position:absolute;inset:0;background:${chk?'#8B5CF6':'var(--border)'};border-radius:12px;transition:.3s;"><span style="position:absolute;top:2px;left:${chk?'22px':'2px'};width:20px;height:20px;background:#fff;border-radius:50%;transition:.3s;"></span></span></label></div>`;
     el.innerHTML = `<div style="max-width:720px;margin:0 auto;padding:24px 16px;">
         <h1 style="font-size:22px;margin:0 0 8px;">🚀 Onboarding-Flow</h1>
         <p style="color:var(--text-secondary);margin:0 0 24px;font-size:14px;">KI-gestützter Onboarding-Prozess für neue Mitglieder.</p>
         <div class="card" style="padding:20px;margin-bottom:16px;">
             <h3 style="font-size:16px;margin:0 0 16px;">Einstellungen</h3>
-            ${tog('onb-enabled','Onboarding aktiviert',true)}
-            ${tog('onb-ki','KI-Chat-Onboarding',true)}
-            ${tog('onb-quickwin','Quick-Win Auswahl anzeigen',true)}
-            ${tog('onb-redirect','Nach Abschluss zum Dashboard',true)}
+            ${_fpTog('onb-enabled','Onboarding aktiviert',true)}
+            ${_fpTog('onb-ki','KI-Chat-Onboarding',true)}
+            ${_fpTog('onb-quickwin','Quick-Win Auswahl anzeigen',true)}
+            ${_fpTog('onb-redirect','Nach Abschluss zum Dashboard',true)}
         </div>
         <div class="card" style="padding:20px;margin-bottom:16px;">
             <h3 style="font-size:16px;margin:0 0 16px;">Onboarding-Schritte</h3>
@@ -174,7 +182,7 @@ async function PageAdminOnboarding(_, el) {
         </div>
         <div style="display:flex;justify-content:flex-end;"><button class="btn btn-primary" onclick="Toast.success('Onboarding gespeichert!')">💾 Speichern</button></div>
     </div>`;
-    el.querySelectorAll('input[type=checkbox]').forEach(inp => { if(inp.id) inp.addEventListener('change', () => { const tr=inp.nextElementSibling,kn=tr?.querySelector('span'); tr.style.background=inp.checked?'#8B5CF6':'var(--border)'; if(kn) kn.style.left=inp.checked?'22px':'2px'; }); });
+    _fpBindToggles(el);
 }
 
 // ═══════════════════════════════════════════════
@@ -182,8 +190,9 @@ async function PageAdminOnboarding(_, el) {
 // ═══════════════════════════════════════════════
 async function PageAdminWhiteLabel(_, el) {
     Layout.setTitle('White-Label');
-    const settings = await API.get('/admin/settings/general') || {};
-    const s = settings.settings || settings;
+    let settings = null;
+    try { settings = await API.get('/admin/settings/general'); } catch(e) {}
+    const s = settings?.settings || settings || {};
     el.innerHTML = `<div style="max-width:720px;margin:0 auto;padding:24px 16px;">
         <h1 style="font-size:22px;margin:0 0 8px;">🏷️ White-Label</h1>
         <p style="color:var(--text-secondary);margin:0 0 24px;font-size:14px;">Entferne das glulando-Branding und nutze deine eigene Marke.</p>
@@ -219,7 +228,7 @@ async function PageAdminWhiteLabel(_, el) {
         const body = { app_name: document.getElementById('wl-name').value, logo_url: document.getElementById('wl-logo').value, favicon_url: document.getElementById('wl-favicon').value, primary_color: document.getElementById('wl-color').value, accent_color: document.getElementById('wl-accent').value, email_sender_name: document.getElementById('wl-sender').value, email_reply_to: document.getElementById('wl-reply').value };
         const r = await API.patch('/admin/settings/general', body);
         btn.disabled=false; btn.textContent='💾 Speichern';
-        if(r) Toast.success('White-Label gespeichert!');
+        if(r) Toast.success('White-Label gespeichert!'); else Toast.error('Fehler beim Speichern');
     });
 }
 
