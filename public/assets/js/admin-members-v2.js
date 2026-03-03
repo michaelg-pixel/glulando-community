@@ -8,6 +8,7 @@
  * - Delete mit Bestaetigung
  * - Temp-Passwort-Anzeige nach Erstellung
  * - Subdomain-Anzeige + Start-Credits im Modal
+ * - Member Detail Modal (Signup-Source, Consents, Credits, Activity)
  */
 
 (function() {
@@ -24,6 +25,160 @@ async function loadMembers() {
     membersData = data?.members || [];
     return data;
 }
+
+// ═══════════════════════════════════════════
+// MEMBER DETAIL MODAL
+// ═══════════════════════════════════════════
+
+const sourceLabels = { webinar: 'Webinar', vsl: 'VSL', landing_page: 'Landing Page', direct: 'Direkt', admin: 'Admin' };
+const consentLabels = { tos: 'AGB', datenschutz: 'Datenschutz', avv: 'AVV', marketing_email: 'Marketing E-Mail', cookie_analytics: 'Analytics Cookies', cookie_marketing: 'Marketing Cookies' };
+
+function fmtDate(d) { return d ? new Date(d).toLocaleString('de-DE', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '–'; }
+
+async function showMemberDetail(id) {
+    document.getElementById('member-detail-modal')?.remove();
+    const data = await API.get(`/admin/members/${id}/detail`);
+    if (!data?.member) { Toast.error('Mitglied nicht gefunden'); return; }
+    const m = data.member, src = data.signup_source, cr = data.credits, act = data.activity;
+
+    const modal = document.createElement('div');
+    modal.id = 'member-detail-modal';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);padding:16px;';
+    modal.innerHTML = `
+    <div style="background:var(--card-bg,#fff);border-radius:12px;width:100%;max-width:600px;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.3);">
+        <div style="padding:20px 24px;border-bottom:1px solid var(--border-color,#e2e8f0);display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:var(--card-bg,#fff);z-index:1;border-radius:12px 12px 0 0;">
+            <div>
+                <h2 style="margin:0;font-size:18px;">${H.esc(m.first_name||'')} ${H.esc(m.last_name||'')}</h2>
+                <p class="text-sm text-muted" style="margin:2px 0 0;">${H.esc(m.email)}</p>
+            </div>
+            <button class="btn btn-ghost btn-sm close-detail" style="font-size:20px;">✕</button>
+        </div>
+        <div style="padding:20px 24px;">
+
+            <!-- Basis-Info -->
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px;">
+                <div class="card" style="padding:12px;margin:0;">
+                    <p class="text-xs text-muted" style="margin:0 0 2px;">Status</p>
+                    <span class="badge ${m.status==='active'?'badge-success':m.status==='banned'?'badge-danger':'badge-warning'}">${m.status||'active'}</span>
+                </div>
+                <div class="card" style="padding:12px;margin:0;">
+                    <p class="text-xs text-muted" style="margin:0 0 2px;">Access-Level</p>
+                    <strong>${m.access_level||'free'}</strong>
+                </div>
+                <div class="card" style="padding:12px;margin:0;">
+                    <p class="text-xs text-muted" style="margin:0 0 2px;">Registriert</p>
+                    <span class="text-sm">${fmtDate(m.created_at)}</span>
+                </div>
+                <div class="card" style="padding:12px;margin:0;">
+                    <p class="text-xs text-muted" style="margin:0 0 2px;">Letzter Login</p>
+                    <span class="text-sm">${fmtDate(m.last_login_at)}</span>
+                </div>
+            </div>
+
+            <!-- Signup Source -->
+            <div class="card" style="padding:14px;margin:0 0 16px;">
+                <h4 style="margin:0 0 8px;font-size:14px;">📍 Herkunft / Signup-Source</h4>
+                <div style="display:flex;flex-wrap:wrap;gap:8px 16px;">
+                    <div><span class="text-xs text-muted">Quelle:</span> <strong>${sourceLabels[src?.type]||src?.type||'Direkt'}</strong></div>
+                    ${src?.name ? `<div><span class="text-xs text-muted">Name:</span> ${H.esc(src.name)}</div>` : ''}
+                    ${src?.utm?.source ? `<div><span class="text-xs text-muted">UTM Source:</span> ${H.esc(src.utm.source)}</div>` : ''}
+                    ${src?.utm?.medium ? `<div><span class="text-xs text-muted">UTM Medium:</span> ${H.esc(src.utm.medium)}</div>` : ''}
+                    ${src?.utm?.campaign ? `<div><span class="text-xs text-muted">UTM Campaign:</span> ${H.esc(src.utm.campaign)}</div>` : ''}
+                </div>
+            </div>
+
+            <!-- Credits -->
+            <div class="card" style="padding:14px;margin:0 0 16px;">
+                <h4 style="margin:0 0 8px;font-size:14px;">💰 Credits</h4>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center;">
+                    <div><p class="text-xs text-muted" style="margin:0;">Guthaben</p><strong style="font-size:18px;color:var(--primary,#1E40AF);">${cr?.balance??0}</strong></div>
+                    <div><p class="text-xs text-muted" style="margin:0;">Gekauft</p><strong style="font-size:18px;">${cr?.total_purchased??0}</strong></div>
+                    <div><p class="text-xs text-muted" style="margin:0;">Verbraucht</p><strong style="font-size:18px;">${cr?.total_used??0}</strong></div>
+                </div>
+            </div>
+
+            <!-- Aktivitaet -->
+            <div class="card" style="padding:14px;margin:0 0 16px;">
+                <h4 style="margin:0 0 8px;font-size:14px;">📊 Aktivitaet</h4>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:8px;text-align:center;">
+                    <div><p class="text-xs text-muted" style="margin:0;">Posts</p><strong>${act?.posts_count??0}</strong></div>
+                    <div><p class="text-xs text-muted" style="margin:0;">Kommentare</p><strong>${act?.comments_count??0}</strong></div>
+                    <div><p class="text-xs text-muted" style="margin:0;">Chats</p><strong>${act?.chat_messages??0}</strong></div>
+                    <div><p class="text-xs text-muted" style="margin:0;">Kurse</p><strong>${act?.courses_enrolled??0}</strong></div>
+                    <div><p class="text-xs text-muted" style="margin:0;">Abgeschl.</p><strong>${act?.courses_completed??0}</strong></div>
+                </div>
+            </div>
+
+            <!-- Webinare -->
+            ${(data.webinars?.length) ? `
+            <div class="card" style="padding:14px;margin:0 0 16px;">
+                <h4 style="margin:0 0 8px;font-size:14px;">🎥 Webinar-Registrierungen</h4>
+                ${data.webinars.map(w => `
+                    <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border-color,#e2e8f0);">
+                        <span class="text-sm">${H.esc(w.title)}</span>
+                        <div class="text-sm">
+                            <span class="text-muted">${fmtDate(w.registered_at)}</span>
+                            ${w.attended ? '<span class="badge badge-success" style="margin-left:6px;">Teilgenommen</span>' : '<span class="badge badge-warning" style="margin-left:6px;">Nicht teilgenommen</span>'}
+                        </div>
+                    </div>
+                `).join('')}
+            </div>` : ''}
+
+            <!-- Rechtliche Nachweise / Consents -->
+            <div class="card" style="padding:14px;margin:0 0 16px;">
+                <h4 style="margin:0 0 8px;font-size:14px;">📜 Rechtliche Nachweise (Consents)</h4>
+                ${(data.consents?.length) ? `
+                <div style="overflow-x:auto;">
+                    <table style="width:100%;font-size:13px;">
+                        <thead><tr>
+                            <th style="padding:6px 8px;text-align:left;">Typ</th>
+                            <th style="padding:6px 8px;">Aktion</th>
+                            <th style="padding:6px 8px;">Version</th>
+                            <th style="padding:6px 8px;">IP</th>
+                            <th style="padding:6px 8px;">Datum</th>
+                        </tr></thead>
+                        <tbody>
+                        ${data.consents.map(c => `
+                            <tr>
+                                <td style="padding:6px 8px;"><strong>${consentLabels[c.consent_type]||c.consent_type}</strong></td>
+                                <td style="padding:6px 8px;text-align:center;">
+                                    <span class="badge ${c.action==='accepted'?'badge-success':'badge-danger'}">${c.action==='accepted'?'Akzeptiert':'Widerrufen'}</span>
+                                </td>
+                                <td style="padding:6px 8px;text-align:center;" class="text-muted">${H.esc(c.version||'–')}</td>
+                                <td style="padding:6px 8px;" class="text-muted text-xs">${H.esc(c.ip_address||'–')}</td>
+                                <td style="padding:6px 8px;" class="text-muted">${fmtDate(c.created_at)}</td>
+                            </tr>
+                        `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+                ` : '<p class="text-sm text-muted" style="margin:4px 0 0;">Keine Consent-Eintraege vorhanden.</p>'}
+            </div>
+
+            <!-- Email Opt-Ins -->
+            ${(data.opt_ins?.length) ? `
+            <div class="card" style="padding:14px;margin:0;">
+                <h4 style="margin:0 0 8px;font-size:14px;">📧 E-Mail Opt-Ins</h4>
+                ${data.opt_ins.map(o => `
+                    <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border-color,#e2e8f0);">
+                        <span class="text-sm">${H.esc(o.opt_in_type)}</span>
+                        <div class="text-sm">
+                            ${o.confirmed ? `<span class="badge badge-success">Bestaetigt ${fmtDate(o.confirmed_at)}</span>` : '<span class="badge badge-warning">Unbestaetigt</span>'}
+                        </div>
+                    </div>
+                `).join('')}
+            </div>` : ''}
+
+        </div>
+    </div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('.close-detail').addEventListener('click', () => modal.remove());
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+}
+
+// ═══════════════════════════════════════════
+// TABLE RENDER
+// ═══════════════════════════════════════════
 
 function renderTable(data) {
     const members = data?.members || [];
@@ -63,7 +218,7 @@ function renderTable(data) {
                 <tbody>
                     ${members.map(m => `
                     <tr>
-                        <td class="font-semibold">${H.esc(H.fullName(m))}</td>
+                        <td><a href="#" class="member-detail-link font-semibold" data-id="${m.id}" style="color:var(--primary,#1E40AF);text-decoration:none;">${H.esc(H.fullName(m))}</a></td>
                         <td>${H.esc(m.email)}</td>
                         <td>
                             <select class="form-input member-level-select" data-id="${m.id}" style="padding:4px 8px;font-size:13px;width:auto;">
@@ -78,6 +233,7 @@ function renderTable(data) {
                         <td class="text-muted text-sm">${m.created_at ? new Date(m.created_at).toLocaleDateString('de-DE') : '-'}</td>
                         <td>
                             <div class="flex gap-1">
+                                <button class="btn btn-ghost btn-sm member-detail-btn" data-id="${m.id}" title="Details">👁️</button>
                                 <button class="btn btn-ghost btn-sm member-ban" data-id="${m.id}" data-status="${m.status||'active'}" title="${m.status==='banned'?'Entsperren':'Sperren'}">
                                     ${m.status==='banned'?'🔓':'🔒'}
                                 </button>
@@ -106,6 +262,11 @@ function renderTable(data) {
         renderTable(d);
     });
 
+    // Detail links + buttons
+    document.querySelectorAll('.member-detail-link, .member-detail-btn').forEach(el => {
+        el.addEventListener('click', (e) => { e.preventDefault(); showMemberDetail(el.dataset.id); });
+    });
+
     document.querySelectorAll('.member-level-select').forEach(sel => {
         sel.addEventListener('change', async (e) => {
             const res = await API.patch(`/admin/members/${e.target.dataset.id}`, { access_level: e.target.value });
@@ -130,10 +291,12 @@ function renderTable(data) {
     });
 }
 
+// ═══════════════════════════════════════════
+// ADD MEMBER MODAL
+// ═══════════════════════════════════════════
+
 async function showAddMemberModal() {
     document.getElementById('add-member-modal')?.remove();
-
-    // Subdomain + Default-Credits laden
     const info = await API.get('/admin/members/add-info') || {};
     const subdomain = info.subdomain || location.hostname.split('.')[0];
     const defaultCredits = info.default_credits ?? 10;
@@ -202,9 +365,7 @@ async function showAddMemberModal() {
     const closeModal = () => modal.remove();
     document.getElementById('close-add-modal').addEventListener('click', closeModal);
     document.getElementById('close-success-modal')?.addEventListener('click', async () => {
-        closeModal();
-        const d = await loadMembers();
-        renderTable(d);
+        closeModal(); const d = await loadMembers(); renderTable(d);
     });
     modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
 
@@ -214,22 +375,12 @@ async function showAddMemberModal() {
         const email = document.getElementById('add-email').value.trim();
         const level = document.getElementById('add-level').value;
         const credits = parseInt(document.getElementById('add-credits').value) || 0;
-
         if (!firstName) { Toast.error('Vorname ist erforderlich'); return; }
         if (!email) { Toast.error('E-Mail ist erforderlich'); return; }
-
         const btn = document.getElementById('submit-add-member');
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-sm"></span> Wird angelegt...';
-
-        const res = await API.post('/admin/members', {
-            first_name: firstName,
-            last_name: lastName,
-            email: email,
-            access_level: level,
-            initial_credits: credits,
-        });
-
+        const res = await API.post('/admin/members', { first_name: firstName, last_name: lastName, email, access_level: level, initial_credits: credits });
         if (res) {
             document.getElementById('add-member-form-area').classList.add('hidden');
             document.getElementById('add-member-success').classList.remove('hidden');
@@ -237,10 +388,7 @@ async function showAddMemberModal() {
             document.getElementById('temp-pw-display').textContent = res.temp_password || '(siehe E-Mail)';
             const granted = res.credits_granted ?? credits;
             document.getElementById('success-credits-info').textContent = granted > 0 ? granted + ' Credits wurden gutgeschrieben.' : 'Keine Start-Credits vergeben.';
-        } else {
-            btn.disabled = false;
-            btn.textContent = 'Mitglied anlegen & E-Mail senden';
-        }
+        } else { btn.disabled = false; btn.textContent = 'Mitglied anlegen & E-Mail senden'; }
     });
 
     ['add-first-name', 'add-last-name', 'add-email'].forEach(id => {
@@ -250,11 +398,13 @@ async function showAddMemberModal() {
     });
 }
 
+// ═══════════════════════════════════════════
+// PAGE INIT
+// ═══════════════════════════════════════════
+
 window.PageAdminMembers = async function(_, el) {
     Layout.setTitle('Mitglieder');
-    searchTerm = '';
-    levelFilter = '';
-
+    searchTerm = ''; levelFilter = '';
     el.innerHTML = `
         <div class="flex justify-between items-center mb-4">
             <h1 class="page-title" style="margin:0">Mitglieder</h1>
@@ -264,14 +414,10 @@ window.PageAdminMembers = async function(_, el) {
             </div>
         </div>
         <div id="members-list"><div class="skeleton" style="height:300px"></div></div>`;
-
     if (typeof initAdminTutorialBanner === 'function') await initAdminTutorialBanner(el);
-
     const data = await loadMembers();
     renderTable(data);
-
     document.getElementById('add-member-btn')?.addEventListener('click', showAddMemberModal);
-
     document.getElementById('export-members-btn')?.addEventListener('click', async () => {
         const res = await API.get('/admin/members/export');
         if (!res?.members) return;
