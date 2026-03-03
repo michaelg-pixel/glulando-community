@@ -2,6 +2,7 @@
  * glulando SPA — Admin RAG Wissensdatenbank
  * Wissensquellen hochladen, verwalten, Statistiken einsehen.
  * 
+ * UPDATE 03.03.2026: Fix API response handling (API.request gibt data.data zurueck)
  * Tabs: Quellen | Import | Einstellungen
  * REGEL: < 300 Zeilen!
  */
@@ -27,10 +28,9 @@ window.PageAdminRag = async function(params, el) {
     const statusBadge = { active:'success', processing:'warning', pending:'info', error:'danger', deleted:'neutral' };
     const statusLabel = { active:'✅ Aktiv', processing:'⏳ Wird verarbeitet', pending:'🕐 Ausstehend', error:'❌ Fehler', deleted:'🗑️ Geloescht' };
 
-    // Stats laden
+    // Stats laden — API.get gibt bereits data.data zurueck
     async function loadStats() {
-        const data = await API.get('/admin/rag/stats');
-        const s = data?.data || {};
+        const s = await API.get('/admin/rag/stats') || {};
         document.getElementById('rag-stats').innerHTML = `
         <div class="kpi-grid">
             <div class="card kpi-card"><div class="kpi-label">Quellen</div><div class="kpi-value">${s.total_sources || 0}</div></div>
@@ -51,9 +51,8 @@ window.PageAdminRag = async function(params, el) {
 
     // ─── TAB: Quellen ─────────────────────────────────
     async function renderSources(tc) {
-        const data = await API.get('/admin/rag/sources');
-        const sources = data?.data || [];
-        if (!sources.length) {
+        const sources = await API.get('/admin/rag/sources') || [];
+        if (!Array.isArray(sources) || !sources.length) {
             tc.innerHTML = `<div class="empty-state"><div class="icon">🧠</div><h3>Noch kein Wissen hinterlegt</h3><p>Importiere YouTube-Videos, PDFs, URLs oder eigene Texte, damit dein KI-Coach auf dein Expertenwissen zugreifen kann.</p><button class="btn btn-primary mt-3" onclick="document.querySelector('#rag-tabs .tab[data-tab=import]').click()">📥 Jetzt importieren</button></div>`;
             return;
         }
@@ -86,8 +85,8 @@ window.PageAdminRag = async function(params, el) {
 
         tc.querySelectorAll('.rag-reindex').forEach(b => b.addEventListener('click', async () => {
             b.disabled = true; b.textContent = '⏳';
-            const res = await API.post(`/admin/rag/sources/${b.dataset.id}/reindex`);
-            Toast.success(res?.message || 'Neu indexiert!');
+            await API.post(`/admin/rag/sources/${b.dataset.id}/reindex`);
+            Toast.success('Neu indexiert!');
             loadStats(); renderSources(tc);
         }));
         tc.querySelectorAll('.rag-del').forEach(b => b.addEventListener('click', async () => {
@@ -102,25 +101,25 @@ window.PageAdminRag = async function(params, el) {
     function renderImport(tc) {
         tc.innerHTML = `
         <div class="grid-2" style="gap:16px;">
-            <div class="card" id="rag-yt-card"><div class="card-header"><h3>📹 YouTube-Video</h3></div><div class="card-body">
+            <div class="card"><div class="card-header"><h3>📹 YouTube-Video</h3></div><div class="card-body">
                 <p class="text-sm text-muted mb-3">Gemini analysiert das Video und extrahiert automatisch den kompletten Inhalt.</p>
                 <input class="form-input mb-2" id="rag-yt-url" placeholder="https://youtube.com/watch?v=...">
                 <input class="form-input mb-3" id="rag-yt-title" placeholder="Titel (optional, wird automatisch erkannt)">
                 <button class="btn btn-primary btn-sm" id="rag-yt-btn">📹 Video importieren</button>
             </div></div>
-            <div class="card" id="rag-url-card"><div class="card-header"><h3>🌐 Website-URL</h3></div><div class="card-body">
+            <div class="card"><div class="card-header"><h3>🌐 Website-URL</h3></div><div class="card-body">
                 <p class="text-sm text-muted mb-3">Text wird automatisch von der Seite extrahiert und indexiert.</p>
                 <input class="form-input mb-2" id="rag-url-input" placeholder="https://meine-seite.de/blog/artikel">
                 <input class="form-input mb-3" id="rag-url-title" placeholder="Titel (optional)">
                 <button class="btn btn-primary btn-sm" id="rag-url-btn">🌐 URL importieren</button>
             </div></div>
-            <div class="card" id="rag-pdf-card"><div class="card-header"><h3>📄 PDF hochladen</h3></div><div class="card-body">
+            <div class="card"><div class="card-header"><h3>📄 PDF hochladen</h3></div><div class="card-body">
                 <p class="text-sm text-muted mb-3">E-Books, Skripte, Anleitungen — Text wird automatisch extrahiert.</p>
                 <input class="form-input mb-2" id="rag-pdf-title" placeholder="Titel (optional, Dateiname als Fallback)">
                 <input type="file" accept=".pdf" class="form-input mb-3" id="rag-pdf-file">
                 <button class="btn btn-primary btn-sm" id="rag-pdf-btn">📄 PDF importieren</button>
             </div></div>
-            <div class="card" id="rag-text-card"><div class="card-header"><h3>✏️ Text eingeben</h3></div><div class="card-body">
+            <div class="card"><div class="card-header"><h3>✏️ Text eingeben</h3></div><div class="card-body">
                 <p class="text-sm text-muted mb-3">Eigene Methoden, FAQs, Erfahrungen — direkt eintippen.</p>
                 <input class="form-input mb-2" id="rag-text-title" placeholder="Titel (z.B. Meine Coaching-Methodik)">
                 <textarea class="form-textarea mb-3" id="rag-text-content" rows="5" placeholder="Dein Expertenwissen hier eingeben..."></textarea>
@@ -135,8 +134,7 @@ window.PageAdminRag = async function(params, el) {
             const btn = document.getElementById('rag-yt-btn');
             btn.disabled = true; btn.textContent = '⏳ Wird verarbeitet...';
             const res = await API.post('/admin/rag/sources/youtube', { url, title: document.getElementById('rag-yt-title').value.trim() });
-            if (res?.success) { Toast.success(res.message || 'YouTube importiert!'); document.getElementById('rag-yt-url').value = ''; document.getElementById('rag-yt-title').value = ''; loadStats(); }
-            else Toast.error(res?.message || 'Import fehlgeschlagen');
+            if (res) { Toast.success('YouTube importiert!'); document.getElementById('rag-yt-url').value = ''; document.getElementById('rag-yt-title').value = ''; loadStats(); }
             btn.disabled = false; btn.textContent = '📹 Video importieren';
         });
 
@@ -147,12 +145,11 @@ window.PageAdminRag = async function(params, el) {
             const btn = document.getElementById('rag-url-btn');
             btn.disabled = true; btn.textContent = '⏳ Wird verarbeitet...';
             const res = await API.post('/admin/rag/sources/url', { url, title: document.getElementById('rag-url-title').value.trim() });
-            if (res?.success) { Toast.success(res.message || 'URL importiert!'); document.getElementById('rag-url-input').value = ''; document.getElementById('rag-url-title').value = ''; loadStats(); }
-            else Toast.error(res?.message || 'Import fehlgeschlagen');
+            if (res) { Toast.success('URL importiert!'); document.getElementById('rag-url-input').value = ''; document.getElementById('rag-url-title').value = ''; loadStats(); }
             btn.disabled = false; btn.textContent = '🌐 URL importieren';
         });
 
-        // PDF Upload
+        // PDF Upload — nutzt fetch direkt wegen FormData
         document.getElementById('rag-pdf-btn').addEventListener('click', async () => {
             const fileInput = document.getElementById('rag-pdf-file');
             if (!fileInput.files.length) { Toast.error('PDF-Datei auswaehlen!'); return; }
@@ -179,16 +176,14 @@ window.PageAdminRag = async function(params, el) {
             const btn = document.getElementById('rag-text-btn');
             btn.disabled = true; btn.textContent = '⏳ Wird verarbeitet...';
             const res = await API.post('/admin/rag/sources/text', { title, text });
-            if (res?.success) { Toast.success(res.message || 'Text importiert!'); document.getElementById('rag-text-title').value = ''; document.getElementById('rag-text-content').value = ''; loadStats(); }
-            else Toast.error(res?.message || 'Import fehlgeschlagen');
+            if (res) { Toast.success('Text importiert!'); document.getElementById('rag-text-title').value = ''; document.getElementById('rag-text-content').value = ''; loadStats(); }
             btn.disabled = false; btn.textContent = '✏️ Text importieren';
         });
     }
 
     // ─── TAB: Einstellungen ───────────────────────────
     async function renderSettings(tc) {
-        const data = await API.get('/admin/rag/settings');
-        const s = data?.data || {};
+        const s = await API.get('/admin/rag/settings') || {};
         tc.innerHTML = `
         <div class="card"><div class="card-header"><h3>⚙️ RAG-Einstellungen</h3></div><div class="card-body">
             <div class="form-group"><label class="form-label">RAG aktiviert</label>
@@ -223,8 +218,7 @@ window.PageAdminRag = async function(params, el) {
                 chunk_overlap: parseInt(document.getElementById('rag-s-overlap').value),
             };
             const res = await API.patch('/admin/rag/settings', payload);
-            if (res?.success) Toast.success('Einstellungen gespeichert!');
-            else Toast.error(res?.message || 'Fehler beim Speichern');
+            if (res) Toast.success('Einstellungen gespeichert!');
         });
     }
 
