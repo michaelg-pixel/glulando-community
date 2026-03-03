@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Chat Controller v3.3 — BILD-SUPPORT + SYSTEMOFFENER KI-AGENT
- * UPDATE 01.03.2026:
+ * glulando.de — Chat Controller v3.4 — RAG-INTEGRATION
+ * UPDATE 03.03.2026:
+ * - v3.4: RAG-Wissensdatenbank in KI-Chat integriert
  * - v3.3: Bild-Upload im Chat (image_url Feld)
  * - v3.2: Systemoffene API-Integrationen
  * - Smart-Pricing, Token-Budget, Agent-Typ-Filterung
@@ -25,6 +26,7 @@ use Glulando\Core\Response;
 use Glulando\Services\AiService;
 use Glulando\Services\CreditService;
 use Glulando\Services\CoachMemoryService;
+use Glulando\Services\RagService;
 
 class ChatController
 {
@@ -48,7 +50,7 @@ class ChatController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // POST /api/v1/chat/message — v3.3 mit Bild-Support
+    // POST /api/v1/chat/message — v3.4 mit RAG
     // Body: { message, agent?, use_pro?, image_url? }
     // ═══════════════════════════════════════════════════════════
 
@@ -131,6 +133,22 @@ class ChatController
         // System Prompt
         $systemPrompt = $this->buildSystemPrompt($agent, $user, $webapp, $adminSettings);
 
+        // ── RAG: Wissensdatenbank-Kontext anreichern ──
+        $ragUsed = false;
+        if (!empty($userMessage)) {
+            try {
+                $rag = new RagService();
+                $chunks = $rag->retrieve($webapp->id, $userMessage);
+                if (!empty($chunks)) {
+                    $systemPrompt .= "\n\n---\n\n" . $rag->buildContextBlock($chunks);
+                    $ragUsed = true;
+                }
+            } catch (\Exception $e) {
+                // RAG-Fehler ist nicht kritisch — Chat funktioniert ohne
+                error_log("ChatController RAG Error: " . $e->getMessage());
+            }
+        }
+
         // Chat-History
         $history = $this->ai->getChatHistory($webapp->id, $user->sub, $agentKey, self::HISTORY_LIMIT);
 
@@ -173,7 +191,6 @@ class ChatController
         // User-Nachricht speichern (mit image_url)
         $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'user', $userMessage ?: '[Bild]');
         if ($imageUrl) {
-            // image_url im letzten Insert nachtraeglich setzen
             $this->db->execute(
                 "UPDATE chat_messages SET image_url = ?
                  WHERE webapp_id = ? AND user_id = ? AND agent_key = ? AND role = 'user'
@@ -193,17 +210,17 @@ class ChatController
         );
 
         Response::success([
-            'message' => $responseText,
-            'agent'   => $agentKey,
-            'model'   => $aiResponse['model'],
-            'tokens'  => $aiResponse['tokens_used'],
-            'credits' => ['used' => $cost, 'balance' => $newBalance],
+            'message'  => $responseText,
+            'agent'    => $agentKey,
+            'model'    => $aiResponse['model'],
+            'tokens'   => $aiResponse['tokens_used'],
+            'rag_used' => $ragUsed,
+            'credits'  => ['used' => $cost, 'balance' => $newBalance],
         ]);
     }
 
     // ═══════════════════════════════════════════════════════════
     // POST /api/v1/chat/upload-image — Bild fuer Chat hochladen
-    // Multipart: file (required)
     // ═══════════════════════════════════════════════════════════
 
     public function uploadImage(array $params): void
@@ -252,7 +269,7 @@ class ChatController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // GET /api/v1/chat/history?agent=coach&limit=30 — v3.3 mit image_url
+    // GET /api/v1/chat/history?agent=coach&limit=30
     // ═══════════════════════════════════════════════════════════
 
     public function history(array $params): void
@@ -286,7 +303,7 @@ class ChatController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // Alle weiteren Methoden (unveraendert von v3.2)
+    // Weitere Methoden
     // ═══════════════════════════════════════════════════════════
 
     public function agents(array $params): void
@@ -382,7 +399,7 @@ class ChatController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // SYSTEM PROMPT BUILDER v3.2
+    // SYSTEM PROMPT BUILDER v3.4
     // ═══════════════════════════════════════════════════════════
 
     private function buildSystemPrompt(object $agent, object $user, object $webapp, ?object $adminSettings): string
