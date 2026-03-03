@@ -4,7 +4,7 @@
  * Verwaltet Collections + Punkte in Qdrant Cloud.
  * 
  * Keys: webapp_api_integrations (qdrant) → .env Fallback
- * UPDATE 03.03.2026: Keys aus DB via IntegrationKeyHelper
+ * UPDATE 03.03.2026: healthCheck Fix — /healthz gibt Plaintext, kein JSON
  */
 
 namespace Glulando\Services;
@@ -70,9 +70,28 @@ class QdrantService
         return $response['result'] ?? null;
     }
 
+    /**
+     * Health-Check — /healthz gibt Plaintext zurück, kein JSON.
+     * Deshalb eigene cURL-Logik statt request().
+     */
     public function healthCheck(int $webappId): bool
     {
-        return $this->request($webappId, 'GET', '/healthz') !== null;
+        $baseUrl = IntegrationKeyHelper::getEndpoint('qdrant', $webappId);
+        $apiKey = IntegrationKeyHelper::getKey('qdrant', $webappId);
+        if (!$baseUrl) return false;
+
+        $ch = curl_init($baseUrl . '/healthz');
+        curl_setopt_array($ch, [
+            CURLOPT_HTTPHEADER     => ["api-key: {$apiKey}"],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 10,
+            CURLOPT_CONNECTTIMEOUT => 5,
+        ]);
+        $result = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        return $httpCode === 200;
     }
 
     private function request(int $webappId, string $method, string $path, ?array $body = null): ?array
