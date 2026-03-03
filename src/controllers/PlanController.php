@@ -1,11 +1,10 @@
 <?php
 /**
- * glulando.de — PlanController v2.1
+ * glulando.de — PlanController v2.2
  * Feature-Gating + Access-Settings + Feature-Toggles
  *
- * FIX v2.1 03.03.2026:
- * - SIDEBAR_MAP korrigiert: KI-Features → /admin/settings#ai
- * - Features ohne eigene Seite → null (kein "→ öffnen" Link)
+ * FIX v2.1 03.03.2026: SIDEBAR_MAP korrigiert
+ * FIX v2.2 03.03.2026: Alle 6 fehlenden Seiten erstellt → null durch echte Routen ersetzt
  */
 
 namespace Glulando\Controllers;
@@ -34,12 +33,11 @@ class PlanController
         'advanced'  => ['label' => 'Erweitert',              'icon' => 'settings',   'features' => ['custom_domain', 'rag_knowledge', 'advanced_analytics', 'support_system', 'onboarding_flow', 'white_label']],
     ];
 
-    // Korrekte Routen für "→ öffnen" Links auf der Features-Seite
-    // null = kein Link (Feature hat noch keine eigene Admin-Seite)
+    // v2.2: Alle Features haben jetzt eine eigene Admin-Seite
     private const SIDEBAR_MAP = [
         'community_feed'     => '/feed',
-        'gamification'       => null,
-        'buddy_system'       => null,
+        'gamification'       => '/admin/gamification',
+        'buddy_system'       => '/admin/buddy-system',
         'video_courses'      => '/admin/courses',
         'webinars'           => '/admin/webinars',
         'vsl'                => '/admin/vsls',
@@ -47,18 +45,18 @@ class PlanController
         'ki_coach'           => '/admin/settings#ai',
         'ai_agent'           => '/admin/settings#ai',
         'voice_clone'        => '/admin/settings#ai',
-        'auto_pilot'         => null,
+        'auto_pilot'         => '/admin/auto-pilot',
         'contentflow'        => '/admin/content',
         'smart_crm'          => '/crm',
         'smart_booking'      => '/admin/booking',
         'email_automation'   => '/admin/settings#notifications',
-        'affiliate_system'   => null,
+        'affiliate_system'   => '/admin/affiliates',
         'custom_domain'      => '/admin/domains',
         'rag_knowledge'      => '/admin/rag',
         'advanced_analytics' => '/admin/analytics',
         'support_system'     => '/admin/support',
-        'onboarding_flow'    => null,
-        'white_label'        => null,
+        'onboarding_flow'    => '/admin/onboarding',
+        'white_label'        => '/admin/white-label',
     ];
 
     public function __construct()
