@@ -2,12 +2,9 @@
 /**
  * glulando.de — Auth Controller
  * 
- * UPDATE 01.03.2026:
- * - register() gibt refresh_token im Body zurück (localStorage-Backup)
- * - Login mit "remember_me" → 60 Tage Token
- * - Passwort vergessen (forgot-password + reset-password)
- * - refresh() akzeptiert Cookie UND POST-Body
- * - register() akzeptiert first_name/last_name
+ * UPDATE 03.03.2026:
+ * - signupAdmin() erstellt Tenant + WebApp + Admin-User in einem Schritt
+ * - checkSubdomain() prüft Verfügbarkeit live
  *
  * UPDATE 02.03.2026:
  * - register() sendet Welcome-E-Mail via Mailjet
@@ -110,7 +107,6 @@ class AuthController
             [$userId, $webapp->id]
         );
 
-        // ── Welcome E-Mail via Mailjet (zentral, plattformseitig) ──────────
         try {
             $mailService = new MailService();
             $mailService->sendWelcome(
@@ -123,7 +119,6 @@ class AuthController
             error_log("Welcome email failed for user {$userId}: " . $e->getMessage());
         }
 
-        // ── Autoresponder-Sync (Admin's eigener Anbieter: Klick-Tipp etc.) ──
         try {
             $autoresponder = new AutoresponderService();
             $autoresponder->subscribe($webapp->id, strtolower(trim($input['email'])), $firstName ?: $name);
@@ -146,7 +141,6 @@ class AuthController
 
     /**
      * POST /api/v1/auth/login
-     * Akzeptiert optional: { "remember_me": true } → Refresh-Token 60 Tage
      */
     public function login(array $params): void
     {
@@ -169,7 +163,6 @@ class AuthController
 
         $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
 
-        // Remember-Me: 60 Tage statt 7 Tage
         $rememberMe = !empty($input['remember_me']);
         $config = require __DIR__ . '/../config/auth.php';
         $refreshTtl = $rememberMe ? $config['jwt']['remember_me_ttl'] : $config['jwt']['refresh_ttl'];
@@ -237,9 +230,8 @@ class AuthController
             Response::error('Benutzer nicht gefunden', 404);
         }
 
-        // Behalte den gleichen TTL bei (berechne verbleibende Zeit)
         $originalExpiry = strtotime($tokenRecord->expires_at);
-        $remainingTtl = max($originalExpiry - time(), 604800); // Mindestens 7 Tage
+        $remainingTtl = max($originalExpiry - time(), 604800);
 
         $newAccessToken = $this->auth->createAccessToken($user);
         $newRefreshToken = $this->auth->createRefreshTokenWithTtl($user->id, $remainingTtl);
@@ -319,12 +311,7 @@ class AuthController
         if (!$sent && $mailService->isConfigured()) {
             $userName = $user->first_name ?: $user->name ?: 'Nutzer';
             $html = $this->buildResetEmailHtml($userName, $resetUrl);
-            $mailService->send(
-                $email,
-                $userName,
-                'Passwort zurücksetzen — glulando',
-                $html
-            );
+            $mailService->send($email, $userName, 'Passwort zurücksetzen — glulando', $html);
         }
 
         error_log("Password reset requested for user {$user->id} ({$email})");
@@ -370,21 +357,184 @@ class AuthController
         }
 
         $newPasswordHash = $this->auth->hashPassword($input['password']);
-        $this->db->execute(
-            "UPDATE users SET password = ? WHERE id = ?",
-            [$newPasswordHash, $resetRecord->user_id]
-        );
-
-        $this->db->execute(
-            "UPDATE password_resets SET used_at = NOW() WHERE id = ?",
-            [$resetRecord->id]
-        );
-
+        $this->db->execute("UPDATE users SET password = ? WHERE id = ?", [$newPasswordHash, $resetRecord->user_id]);
+        $this->db->execute("UPDATE password_resets SET used_at = NOW() WHERE id = ?", [$resetRecord->id]);
         $this->auth->revokeAllUserTokens($resetRecord->user_id);
 
         error_log("Password reset completed for user {$resetRecord->user_id}");
 
         Response::success(null, 'Passwort erfolgreich zurückgesetzt. Du kannst dich jetzt anmelden.');
+    }
+
+    /**
+     * GET /api/v1/auth/check-subdomain?subdomain=xyz
+     * Prüft ob eine Subdomain verfügbar ist
+     */
+    public function checkSubdomain(array $params): void
+    {
+        $subdomain = strtolower(trim($_GET['subdomain'] ?? ''));
+
+        if (strlen($subdomain) < 3 || strlen($subdomain) > 30) {
+            Response::success(['available' => false, 'reason' => 'Länge: 3-30 Zeichen']);
+            return;
+        }
+
+        if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain)) {
+            Response::success(['available' => false, 'reason' => 'Nur Kleinbuchstaben, Zahlen und Bindestriche']);
+            return;
+        }
+
+        $reserved = ['www','api','app','admin','mail','ftp','bridge','community','platform','test','demo','staging','blog','docs','help','support','status'];
+        if (in_array($subdomain, $reserved)) {
+            Response::success(['available' => false, 'reason' => 'Reserviert']);
+            return;
+        }
+
+        $existsTenant = $this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]);
+        $existsWebapp = $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain]);
+
+        if ($existsTenant || $existsWebapp) {
+            Response::success(['available' => false, 'reason' => 'Bereits vergeben']);
+            return;
+        }
+
+        Response::success(['available' => true, 'subdomain' => $subdomain]);
+    }
+
+    /**
+     * POST /api/v1/auth/signup-admin
+     * Erstellt Tenant + WebApp + Admin-User in einem Schritt
+     */
+    public function signupAdmin(array $params): void
+    {
+        $input = $this->getJsonInput();
+
+        $firstName = trim($input['first_name'] ?? '');
+        $lastName = trim($input['last_name'] ?? '');
+        $name = trim($firstName . ' ' . $lastName);
+        $email = strtolower(trim($input['email'] ?? ''));
+        $password = $input['password'] ?? '';
+        $communityName = trim($input['community_name'] ?? '');
+        $subdomain = strtolower(trim($input['subdomain'] ?? ''));
+        $niche = trim($input['niche'] ?? '');
+        $plan = $input['plan'] ?? 'starter';
+
+        // Validierung
+        $errors = [];
+        if (empty($firstName))      $errors[] = 'Vorname ist erforderlich';
+        if (empty($email))          $errors[] = 'E-Mail ist erforderlich';
+        if (empty($password))       $errors[] = 'Passwort ist erforderlich';
+        if (empty($communityName))  $errors[] = 'Community-Name ist erforderlich';
+        if (empty($subdomain))      $errors[] = 'Subdomain ist erforderlich';
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $errors[] = 'Ungültige E-Mail';
+        if (strlen($password) < 8)  $errors[] = 'Passwort: mind. 8 Zeichen';
+        if (strlen($subdomain) < 3 || strlen($subdomain) > 30) $errors[] = 'Subdomain: 3-30 Zeichen';
+        if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain)) $errors[] = 'Subdomain: nur a-z, 0-9, Bindestriche';
+        if (!in_array($plan, ['starter', 'professional', 'enterprise'])) $errors[] = 'Ungültiger Plan';
+        if (empty($input['tos_accepted'])) $errors[] = 'AGB müssen akzeptiert werden';
+        if ($errors) {
+            Response::error('Validierungsfehler', 422, $errors);
+        }
+
+        // Subdomain + E-Mail Verfügbarkeit
+        $existsSub = $this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]);
+        $existsSub2 = $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain]);
+        if ($existsSub || $existsSub2) {
+            Response::error('Diese Subdomain ist bereits vergeben', 409);
+        }
+
+        // E-Mail global prüfen (Admin darf nicht doppelt)
+        $existsEmail = $this->db->queryOne(
+            "SELECT id FROM users WHERE email = ? AND role = 'admin'",
+            [$email]
+        );
+        if ($existsEmail) {
+            Response::error('Diese E-Mail ist bereits als Admin registriert', 409);
+        }
+
+        // 1. Tenant erstellen
+        $tenantId = $this->db->insert(
+            "INSERT INTO tenants (name, subdomain, plan, plan_billing, status, primary_color, tos_accepted_at, tos_version, created_at)
+             VALUES (?, ?, ?, 'monthly', 'active', '#1E40AF', NOW(), '1.0', NOW())",
+            [$communityName, $subdomain, $plan]
+        );
+
+        // 2. WebApp erstellen
+        $webappId = $this->db->insert(
+            "INSERT INTO webapps (tenant_id, name, subdomain, description, niche, primary_color, status, billing_plan, billing_type, created_at)
+             VALUES (?, ?, ?, ?, ?, '#1E40AF', 'active', ?, 'monthly', NOW())",
+            [$tenantId, $communityName, $subdomain, 'Community von ' . $name, $niche, $plan]
+        );
+
+        // 3. Tenant owner_user_id wird nach User-Erstellung gesetzt
+        $userId = $this->db->insert(
+            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', NOW(), NOW())",
+            [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName]
+        );
+
+        // 4. Tenant owner setzen
+        $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
+
+        // 5. Intent-Profil
+        $this->db->insert(
+            "INSERT INTO user_intent_profiles (user_id, intent, niche, detected_via) VALUES (?, 'business_builder', ?, 'registration')",
+            [$userId, $niche]
+        );
+
+        // 6. Signup-Credits
+        $signupCredits = 50;
+        $setting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'signup_credits'");
+        if ($setting) $signupCredits = (int) $setting->value;
+
+        $this->db->insert(
+            "INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, ?, 0, 0)",
+            [$userId, $webappId, $signupCredits]
+        );
+        $this->db->insert(
+            "INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at)
+             VALUES (?, ?, ?, 'signup_bonus', 'Admin Signup-Bonus', ?, NOW())",
+            [$userId, $webappId, $signupCredits, $signupCredits]
+        );
+
+        // 7. Standard Feature-Flags
+        $defaultFeatures = ['community','courses','ai_coach','support','credits','webinars','vsls','booking','contentflow','crm'];
+        foreach ($defaultFeatures as $feature) {
+            $this->db->insert(
+                "INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled) VALUES (?, ?, 1)",
+                [$webappId, $feature]
+            );
+        }
+
+        // 8. Audit-Log
+        $this->db->insert(
+            "INSERT INTO audit_log (user_id, action, entity_type, entity_id, new_value, created_at)
+             VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())",
+            [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan])]
+        );
+
+        // 9. Welcome-Mail
+        try {
+            $mailService = new MailService();
+            $mailService->sendWelcome($email, $firstName ?: $name, $signupCredits, $webappId);
+        } catch (\Exception $e) {
+            error_log("Admin welcome email failed: " . $e->getMessage());
+        }
+
+        // 10. Token generieren
+        $user = $this->auth->getUserById($userId);
+        $accessToken = $this->auth->createAccessToken($user);
+        $refreshToken = $this->auth->createRefreshToken($userId);
+        $this->setRefreshCookie($refreshToken);
+
+        Response::success([
+            'user'          => $this->sanitizeUser($user),
+            'access_token'  => $accessToken,
+            'refresh_token' => $refreshToken,
+            'subdomain'     => $subdomain,
+            'webapp_id'     => $webappId,
+            'credits'       => $signupCredits,
+        ], 'Community erfolgreich erstellt', 201);
     }
 
     /**
@@ -587,36 +737,24 @@ class AuthController
 <table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background-color:#f4f4f5; padding: 32px 16px;'>
 <tr><td align='center'>
     <table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background-color:#ffffff; border-radius:8px; overflow:hidden;'>
-        <tr>
-            <td style='background-color:#1E40AF; padding: 20px 24px;'>
-                <span style='color:#ffffff; font-size:20px; font-weight:700;'>glulando</span>
-            </td>
-        </tr>
-        <tr>
-            <td style='padding: 32px 24px;'>
-                <h1 style='margin:0 0 16px; font-size:22px; color:#1e293b;'>Passwort zurücksetzen</h1>
-                <div style='font-size:15px; line-height:1.6; color:#475569;'>
-                    <p>Hallo {$userName},</p>
-                    <p>du hast eine Anfrage zum Zurücksetzen deines Passworts gestellt. Klicke auf den Button unten, um ein neues Passwort zu wählen:</p>
-                </div>
-                <table role='presentation' cellspacing='0' cellpadding='0' style='margin: 24px auto;'>
-                    <tr>
-                        <td style='background-color: #1E40AF; border-radius: 6px; padding: 14px 28px;'>
-                            <a href='{$resetUrl}' style='color: #ffffff; text-decoration: none; font-weight: 600; font-size: 16px;'>Neues Passwort wählen</a>
-                        </td>
-                    </tr>
-                </table>
-                <div style='font-size:13px; line-height:1.5; color:#94a3b8;'>
-                    <p>Dieser Link ist <strong>1 Stunde</strong> gültig. Falls du diese Anfrage nicht gestellt hast, ignoriere diese E-Mail einfach.</p>
-                    <p style='word-break:break-all;'>Link funktioniert nicht? Kopiere diese URL:<br>{$resetUrl}</p>
-                </div>
-            </td>
-        </tr>
-        <tr>
-            <td style='padding: 16px 24px; background-color:#f8fafc; font-size:12px; color:#94a3b8; text-align:center;'>
-                glulando.de — Dein KI-gestütztes Business-Ecosystem
-            </td>
-        </tr>
+        <tr><td style='background-color:#1E40AF; padding: 20px 24px;'><span style='color:#ffffff; font-size:20px; font-weight:700;'>glulando</span></td></tr>
+        <tr><td style='padding: 32px 24px;'>
+            <h1 style='margin:0 0 16px; font-size:22px; color:#1e293b;'>Passwort zurücksetzen</h1>
+            <div style='font-size:15px; line-height:1.6; color:#475569;'>
+                <p>Hallo {$userName},</p>
+                <p>du hast eine Anfrage zum Zurücksetzen deines Passworts gestellt.</p>
+            </div>
+            <table role='presentation' cellspacing='0' cellpadding='0' style='margin: 24px auto;'>
+                <tr><td style='background-color: #1E40AF; border-radius: 6px; padding: 14px 28px;'>
+                    <a href='{$resetUrl}' style='color: #ffffff; text-decoration: none; font-weight: 600; font-size: 16px;'>Neues Passwort wählen</a>
+                </td></tr>
+            </table>
+            <div style='font-size:13px; line-height:1.5; color:#94a3b8;'>
+                <p>Dieser Link ist <strong>1 Stunde</strong> gültig.</p>
+                <p style='word-break:break-all;'>URL: {$resetUrl}</p>
+            </div>
+        </td></tr>
+        <tr><td style='padding: 16px 24px; background-color:#f8fafc; font-size:12px; color:#94a3b8; text-align:center;'>glulando.de</td></tr>
     </table>
 </td></tr>
 </table>
