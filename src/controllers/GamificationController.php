@@ -1,0 +1,274 @@
+<?php
+/**
+ * glulando.de — Gamification Controller
+ * Punkte sammeln, Rewards verwalten, Einlösungen
+ */
+namespace Glulando\Controllers;
+
+use Glulando\Core\Database;
+use Glulando\Core\Response;
+
+class GamificationController
+{
+    private Database $db;
+
+    public function __construct()
+    {
+        $this->db = Database::getInstance();
+    }
+
+    // ─── MEMBER: Punktestand ────────────────────────────────
+    public function balance(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $row = $this->db->queryOne(
+            "SELECT COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) as total
+             FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
+            [$user->sub, $webapp->id]
+        );
+        Response::success(['points' => (int)$row->total]);
+    }
+
+    // ─── MEMBER: Punkte-Historie ────────────────────────────
+    public function history(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $rows = $this->db->query(
+            "SELECT id, points, type, reason, reference_type, reference_id, created_at
+             FROM gamification_points WHERE user_id = ? AND webapp_id = ?
+             ORDER BY created_at DESC LIMIT 50",
+            [$user->sub, $webapp->id]
+        );
+        Response::success(['history' => $rows]);
+    }
+
+    // ─── MEMBER: Verfügbare Rewards ─────────────────────────
+    public function rewards(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $rewards = $this->db->query(
+            "SELECT r.*, (SELECT COUNT(*) FROM gamification_redemptions WHERE user_id = ? AND reward_id = r.id) as already_redeemed
+             FROM gamification_rewards r
+             WHERE r.webapp_id = ? AND r.status = 'active'
+             ORDER BY r.sort_order ASC, r.points_cost ASC",
+            [$user->sub, $webapp->id]
+        );
+        $bal = $this->db->queryOne(
+            "SELECT COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) as total
+             FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
+            [$user->sub, $webapp->id]
+        );
+        Response::success(['rewards' => $rewards, 'balance' => (int)$bal->total]);
+    }
+
+    // ─── MEMBER: Reward einlösen ────────────────────────────
+    public function redeem(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $rewardId = (int)($params['id'] ?? 0);
+
+        $reward = $this->db->queryOne(
+            "SELECT * FROM gamification_rewards WHERE id = ? AND webapp_id = ? AND status = 'active'",
+            [$rewardId, $webapp->id]
+        );
+        if (!$reward) Response::error('Reward nicht gefunden.', 404);
+
+        // Bereits eingelöst?
+        $exists = $this->db->queryOne(
+            "SELECT id FROM gamification_redemptions WHERE user_id = ? AND reward_id = ?",
+            [$user->sub, $rewardId]
+        );
+        if ($exists) Response::error('Bereits eingelöst.', 409);
+
+        // Max erreicht?
+        if ($reward->max_redemptions && $reward->current_redemptions >= $reward->max_redemptions) {
+            Response::error('Maximale Einlösungen erreicht.', 409);
+        }
+
+        // Genug Punkte?
+        $bal = $this->db->queryOne(
+            "SELECT COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) as total
+             FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
+            [$user->sub, $webapp->id]
+        );
+        if ((int)$bal->total < $reward->points_cost) {
+            Response::error('Nicht genug Punkte. Du brauchst ' . $reward->points_cost . ', hast aber nur ' . (int)$bal->total . '.', 422);
+        }
+
+        // Punkte abziehen
+        $this->db->insert(
+            "INSERT INTO gamification_points (webapp_id, user_id, points, type, reason, reference_type, reference_id)
+             VALUES (?, ?, ?, 'spend', ?, 'reward', ?)",
+            [$webapp->id, $user->sub, $reward->points_cost, 'Eingelöst: ' . $reward->title, $rewardId]
+        );
+
+        // Einlösung speichern
+        $this->db->insert(
+            "INSERT INTO gamification_redemptions (webapp_id, user_id, reward_id, points_spent) VALUES (?, ?, ?, ?)",
+            [$webapp->id, $user->sub, $rewardId, $reward->points_cost]
+        );
+
+        // Counter erhöhen
+        $this->db->execute("UPDATE gamification_rewards SET current_redemptions = current_redemptions + 1 WHERE id = ?", [$rewardId]);
+
+        // Falls course: access_level auf 'free' für diesen User ist nicht direkt möglich,
+        // stattdessen prüfen wir bei Kursanzeige ob redeemed
+        Response::success(['reward' => $reward->title, 'points_spent' => $reward->points_cost], '🎉 Erfolgreich eingelöst!');
+    }
+
+    // ─── MEMBER: Meine Einlösungen ──────────────────────────
+    public function myRedemptions(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $rows = $this->db->query(
+            "SELECT r.id, rw.title, rw.reward_type, rw.reward_reference_id, rw.image_url, r.points_spent, r.redeemed_at
+             FROM gamification_redemptions r
+             JOIN gamification_rewards rw ON rw.id = r.reward_id
+             WHERE r.user_id = ? AND r.webapp_id = ?
+             ORDER BY r.redeemed_at DESC",
+            [$user->sub, $webapp->id]
+        );
+        Response::success(['redemptions' => $rows]);
+    }
+
+    // ─── ADMIN: Rewards CRUD ────────────────────────────────
+    public function adminRewards(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $rewards = $this->db->query(
+            "SELECT * FROM gamification_rewards WHERE webapp_id = ? ORDER BY sort_order ASC, created_at DESC",
+            [$webapp->id]
+        );
+        Response::success(['rewards' => $rewards]);
+    }
+
+    public function adminCreateReward(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $input = $this->json();
+        $title = trim($input['title'] ?? '');
+        if (!$title) Response::error('Titel erforderlich.', 422);
+
+        $id = $this->db->insert(
+            "INSERT INTO gamification_rewards (webapp_id, title, description, points_cost, reward_type, reward_reference_id, image_url, max_redemptions, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                $webapp->id, $title, $input['description'] ?? '',
+                (int)($input['points_cost'] ?? 100),
+                $input['reward_type'] ?? 'custom',
+                $input['reward_reference_id'] ?? null,
+                $input['image_url'] ?? null,
+                $input['max_redemptions'] ?? null,
+                (int)($input['sort_order'] ?? 0)
+            ]
+        );
+        Response::success(['id' => $id], 'Reward erstellt.', 201);
+    }
+
+    public function adminUpdateReward(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $id = (int)($params['id'] ?? 0);
+        $input = $this->json();
+
+        $reward = $this->db->queryOne("SELECT id FROM gamification_rewards WHERE id = ? AND webapp_id = ?", [$id, $webapp->id]);
+        if (!$reward) Response::error('Nicht gefunden.', 404);
+
+        $fields = []; $vals = [];
+        foreach (['title','description','image_url','reward_type'] as $f) {
+            if (array_key_exists($f, $input)) { $fields[] = "$f = ?"; $vals[] = $input[$f]; }
+        }
+        foreach (['points_cost','max_redemptions','sort_order'] as $f) {
+            if (array_key_exists($f, $input)) { $fields[] = "$f = ?"; $vals[] = $input[$f] !== null ? (int)$input[$f] : null; }
+        }
+        if (array_key_exists('reward_reference_id', $input)) { $fields[] = "reward_reference_id = ?"; $vals[] = $input['reward_reference_id']; }
+        if (array_key_exists('status', $input)) { $fields[] = "status = ?"; $vals[] = $input['status']; }
+
+        if (empty($fields)) Response::error('Keine Änderungen.', 422);
+        $vals[] = $id;
+        $this->db->execute("UPDATE gamification_rewards SET " . implode(', ', $fields) . " WHERE id = ?", $vals);
+        Response::success(null, 'Reward aktualisiert.');
+    }
+
+    public function adminDeleteReward(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $id = (int)($params['id'] ?? 0);
+        $reward = $this->db->queryOne("SELECT id FROM gamification_rewards WHERE id = ? AND webapp_id = ?", [$id, $webapp->id]);
+        if (!$reward) Response::error('Nicht gefunden.', 404);
+
+        $this->db->execute("DELETE FROM gamification_redemptions WHERE reward_id = ?", [$id]);
+        $this->db->execute("DELETE FROM gamification_rewards WHERE id = ?", [$id]);
+        Response::success(null, 'Reward gelöscht.');
+    }
+
+    // ─── ADMIN: Punkte vergeben ─────────────────────────────
+    public function adminAwardPoints(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $input = $this->json();
+        $userId = (int)($input['user_id'] ?? 0);
+        $points = (int)($input['points'] ?? 0);
+        $reason = trim($input['reason'] ?? 'Admin-Vergabe');
+
+        if (!$userId || !$points) Response::error('user_id und points erforderlich.', 422);
+
+        $this->db->insert(
+            "INSERT INTO gamification_points (webapp_id, user_id, points, type, reason) VALUES (?, ?, ?, 'admin', ?)",
+            [$webapp->id, $userId, abs($points), $reason]
+        );
+        Response::success(null, $points . ' Punkte vergeben.');
+    }
+
+    // ─── ADMIN: Leaderboard ─────────────────────────────────
+    public function adminLeaderboard(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $rows = $this->db->query(
+            "SELECT gp.user_id, u.name, u.email, u.avatar_url,
+                    COALESCE(SUM(CASE WHEN gp.type IN ('earn','admin','refund') THEN gp.points ELSE -gp.points END), 0) as total_points
+             FROM gamification_points gp
+             JOIN users u ON u.id = gp.user_id
+             WHERE gp.webapp_id = ?
+             GROUP BY gp.user_id
+             ORDER BY total_points DESC LIMIT 50",
+            [$webapp->id]
+        );
+        Response::success(['leaderboard' => $rows]);
+    }
+
+    // ─── ADMIN: Stats ───────────────────────────────────────
+    public function adminStats(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $totalRewards = $this->db->queryOne("SELECT COUNT(*) as c FROM gamification_rewards WHERE webapp_id = ?", [$webapp->id]);
+        $totalRedemptions = $this->db->queryOne("SELECT COUNT(*) as c FROM gamification_redemptions WHERE webapp_id = ?", [$webapp->id]);
+        $totalPointsGiven = $this->db->queryOne("SELECT COALESCE(SUM(points),0) as s FROM gamification_points WHERE webapp_id = ? AND type IN ('earn','admin')", [$webapp->id]);
+        $activeMembers = $this->db->queryOne("SELECT COUNT(DISTINCT user_id) as c FROM gamification_points WHERE webapp_id = ?", [$webapp->id]);
+
+        Response::success([
+            'total_rewards' => (int)$totalRewards->c,
+            'total_redemptions' => (int)$totalRedemptions->c,
+            'total_points_given' => (int)$totalPointsGiven->s,
+            'active_members' => (int)$activeMembers->c,
+        ]);
+    }
+
+    // ─── Helpers ────────────────────────────────────────────
+    private function auth(): array
+    {
+        $user = $GLOBALS['auth_user'] ?? null;
+        if (!$user) { Response::error('Nicht autorisiert', 401); exit; }
+        $webapp = $this->db->queryOne(
+            "SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1",
+            [$user->sub]
+        );
+        if (!$webapp) { Response::error('Keine WebApp.', 404); exit; }
+        return [$user, $webapp];
+    }
+
+    private function json(): array
+    {
+        return json_decode(file_get_contents('php://input'), true) ?: [];
+    }
+}
