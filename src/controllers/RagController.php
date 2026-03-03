@@ -4,6 +4,7 @@
  * Admin-Endpoints für Wissensdatenbank-Verwaltung.
  * 
  * UPDATE 03.03.2026: Plan-basierte RAG-Limits (max_sources pro Plan)
+ * FIX 03.03.2026: getRagLimits nutzt webapps.billing_plan statt tenant_subscriptions
  */
 
 namespace Glulando\Controllers;
@@ -202,14 +203,9 @@ class RagController
     // PLAN-BASIERTE RAG-LIMITS
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * Prüft ob der Tenant RAG nutzen darf und ob Limits erreicht sind.
-     * Wirft RuntimeException wenn blockiert.
-     */
     private function checkRagLimits(int $webappId): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
-        // SuperAdmin hat keine Limits
         if ($user && ($user->role ?? '') === 'superadmin') return;
 
         $limits = $this->getRagLimits($webappId);
@@ -223,26 +219,29 @@ class RagController
         }
     }
 
-    /**
-     * Gibt RAG-Limits für eine WebApp zurück, basierend auf dem aktiven Plan.
-     */
     private function getRagLimits(int $webappId): array
     {
-        // Aktuellen Plan laden
+        // Plan-Mapping: webapps.billing_plan → subscription_plans.plan_key
+        $planMap = [
+            'starter' => 'b2b_starter',
+            'pro' => 'b2b_pro',
+            'business' => 'b2b_business',
+            'enterprise' => 'b2b_enterprise',
+        ];
+
+        $webapp = $this->db->queryOne("SELECT billing_plan FROM webapps WHERE id = ?", [$webappId]);
+        $billingPlan = $webapp->billing_plan ?? 'starter';
+        $planKey = $planMap[$billingPlan] ?? 'b2b_starter';
+
         $plan = $this->db->queryOne(
-            "SELECT sp.features, sp.plan_key FROM subscription_plans sp
-             JOIN tenant_subscriptions ts ON ts.plan_id = sp.id
-             JOIN webapps w ON w.tenant_id = ts.tenant_id
-             WHERE w.id = ? AND ts.status = 'active'
-             ORDER BY ts.created_at DESC LIMIT 1",
-            [$webappId]
+            "SELECT features, plan_key FROM subscription_plans WHERE plan_key = ? LIMIT 1",
+            [$planKey]
         );
 
         $features = $plan ? json_decode($plan->features, true) : [];
-        $ragEnabled = $features['rag_knowledge'] ?? true; // Default: aktiviert
-        $maxSources = $features['rag_max_sources'] ?? 100; // Default: 100
+        $ragEnabled = $features['rag_knowledge'] ?? true;
+        $maxSources = $features['rag_max_sources'] ?? 100;
 
-        // Aktuelle Nutzung
         $usage = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM knowledge_sources WHERE webapp_id = ? AND status IN ('active','processing','pending')",
             [$webappId]
@@ -252,7 +251,7 @@ class RagController
             'rag_enabled' => (bool)$ragEnabled,
             'max_sources' => (int)$maxSources,
             'current_sources' => (int)($usage->cnt ?? 0),
-            'plan' => $plan->plan_key ?? 'unknown',
+            'plan' => $plan->plan_key ?? $billingPlan,
         ];
     }
 
@@ -270,6 +269,11 @@ class RagController
     {
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) throw new \RuntimeException('Nicht autorisiert');
+
+        // SuperAdmin: webapp_id aus GLOBALS (gesetzt von TenantMiddleware) oder Fallback
+        if (isset($GLOBALS['webapp_id'])) {
+            return (int)$GLOBALS['webapp_id'];
+        }
 
         $webapp = $this->db->queryOne(
             "SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1",
