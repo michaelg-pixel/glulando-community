@@ -1,13 +1,11 @@
 <?php
 /**
- * glulando.de — PlanController v2
+ * glulando.de — PlanController v2.1
  * Feature-Gating + Access-Settings + Feature-Toggles
  *
- * FUNKTIONAL: Admin kann hier alles konfigurieren:
- * - Free-Zugang ein/aus, Chat-Limit, Credits
- * - Registrierungsmodus, öffentliche Seiten
- * - Features ein-/ausschalten (Override)
- * - Mitglieder-Abo Preise
+ * FIX v2.1 03.03.2026:
+ * - SIDEBAR_MAP korrigiert: KI-Features → /admin/settings#ai
+ * - Features ohne eigene Seite → null (kein "→ öffnen" Link)
  */
 
 namespace Glulando\Controllers;
@@ -36,16 +34,31 @@ class PlanController
         'advanced'  => ['label' => 'Erweitert',              'icon' => 'settings',   'features' => ['custom_domain', 'rag_knowledge', 'advanced_analytics', 'support_system', 'onboarding_flow', 'white_label']],
     ];
 
+    // Korrekte Routen für "→ öffnen" Links auf der Features-Seite
+    // null = kein Link (Feature hat noch keine eigene Admin-Seite)
     private const SIDEBAR_MAP = [
-        'community_feed' => '/feed', 'video_courses' => '/admin/courses', 'webinars' => '/admin/webinars',
-        'vsl' => '/admin/vsls', 'landing_pages' => '/admin/landing-pages', 'ki_coach' => '/admin/settings',
-        'ai_agent' => '/admin/settings', 'voice_clone' => '/admin/settings', 'contentflow' => '/admin/content',
-        'smart_crm' => '/crm', 'smart_booking' => '/admin/booking', 'email_automation' => '/admin/settings',
-        'affiliate_system' => '/admin/settings', 'custom_domain' => '/admin/domains',
-        'rag_knowledge' => '/admin/rag', 'advanced_analytics' => '/admin/analytics',
-        'support_system' => '/admin/support', 'auto_pilot' => '/admin/settings',
-        'buddy_system' => '/admin/settings', 'gamification' => '/admin/settings',
-        'onboarding_flow' => '/admin/settings', 'white_label' => '/admin/settings',
+        'community_feed'     => '/feed',
+        'gamification'       => null,
+        'buddy_system'       => null,
+        'video_courses'      => '/admin/courses',
+        'webinars'           => '/admin/webinars',
+        'vsl'                => '/admin/vsls',
+        'landing_pages'      => '/admin/landing-pages',
+        'ki_coach'           => '/admin/settings#ai',
+        'ai_agent'           => '/admin/settings#ai',
+        'voice_clone'        => '/admin/settings#ai',
+        'auto_pilot'         => null,
+        'contentflow'        => '/admin/content',
+        'smart_crm'          => '/crm',
+        'smart_booking'      => '/admin/booking',
+        'email_automation'   => '/admin/settings#notifications',
+        'affiliate_system'   => null,
+        'custom_domain'      => '/admin/domains',
+        'rag_knowledge'      => '/admin/rag',
+        'advanced_analytics' => '/admin/analytics',
+        'support_system'     => '/admin/support',
+        'onboarding_flow'    => null,
+        'white_label'        => null,
     ];
 
     public function __construct()
@@ -140,11 +153,9 @@ class PlanController
 
         if ($enabled === null) { Response::error('enabled (true/false) erforderlich.', 422); return; }
 
-        // Prüfe ob Feature existiert
         $exists = $this->db->queryOne("SELECT id FROM plan_feature_defaults WHERE feature = ? LIMIT 1", [$feature]);
         if (!$exists) { Response::error("Feature '{$feature}' nicht gefunden.", 404); return; }
 
-        // Upsert in feature_flags
         $this->db->query(
             "INSERT INTO feature_flags (webapp_id, feature, enabled) VALUES (?, ?, ?)
              ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)",
@@ -164,7 +175,6 @@ class PlanController
         $settings = $this->db->queryOne("SELECT * FROM webapp_access_settings WHERE webapp_id = ?", [$webappId]);
 
         if (!$settings) {
-            // Defaults erstellen
             $this->db->query(
                 "INSERT INTO webapp_access_settings (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id",
                 [$webappId]
@@ -199,7 +209,6 @@ class PlanController
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
 
-        // Sicherstellen dass Eintrag existiert
         $this->db->query(
             "INSERT INTO webapp_access_settings (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id",
             [$webappId]
@@ -216,21 +225,14 @@ class PlanController
         $updates = []; $params = [];
         foreach ($data as $key => $value) {
             if (!in_array($key, $allowed)) continue;
-
-            // Validierung
             if ($key === 'registration_mode' && !in_array($value, ['open', 'invite_only', 'funnel_only', 'closed'])) continue;
             if ($key === 'member_payment_provider' && $value !== null && !in_array($value, ['stripe', 'digistore24'])) continue;
-
-            // Boolean-Felder
             if (in_array($key, ['free_member_enabled', 'public_webinar_pages', 'public_vsl_pages', 'public_landing_pages', 'public_register_page', 'member_paid_enabled', 'double_opt_in_required'])) {
                 $value = (int)(bool)$value;
             }
-
-            // Int-Felder
             if (in_array($key, ['free_member_chat_limit', 'free_member_credits'])) {
                 $value = max(0, (int)$value);
             }
-
             $updates[] = "`{$key}` = ?";
             $params[] = $value;
         }
