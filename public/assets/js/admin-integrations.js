@@ -1,8 +1,7 @@
 /**
- * glulando SPA — Admin API-Integrationen v2
- * Flexibles Provider-System + KI-Analyse Button.
- *
- * REGEL: Dateien unter 300 Zeilen!
+ * glulando SPA — Admin API-Integrationen v3
+ * Inline-Formulare statt Popups fuer bessere Fehleranzeige.
+ * REGEL: < 300 Zeilen!
  */
 
 const CAT_LABELS = {
@@ -45,7 +44,7 @@ async function renderActiveIntegrations(area) {
         return;
     }
     area.innerHTML = items.map(i => `
-        <div class="card mb-3" style="border-left:3px solid ${i.active ? 'var(--success)' : 'var(--border)'};">
+        <div class="card mb-3" id="int-card-${i.id}" style="border-left:3px solid ${i.active ? 'var(--success)' : 'var(--border)'};">
             <div class="card-body">
                 <div class="flex justify-between items-center">
                     <div style="flex:1;min-width:0;">
@@ -69,6 +68,7 @@ async function renderActiveIntegrations(area) {
                         <button class="btn btn-danger btn-sm del-int" data-id="${i.id}">✕</button>
                     </div>
                 </div>
+                <div class="int-inline-form" id="int-edit-${i.id}" style="display:none;"></div>
             </div>
         </div>`).join('');
 
@@ -80,14 +80,43 @@ async function renderActiveIntegrations(area) {
                 ? await runAiAnalysis(btn.dataset.id)
                 : await API.post(`/admin/integrations/${btn.dataset.id}/analyze`);
             btn.disabled = false; btn.innerHTML = '🤖 KI';
-            if (res?.success || res?.tools_count) {
-                showAnalysisResult(res, btn.dataset.name);
-            }
+            if (res?.success || res?.tools_count) showAnalysisResult(res, btn.dataset.name);
         });
     });
-    // Edit Key
+    // Edit Key — inline
     area.querySelectorAll('.edit-int').forEach(btn => {
-        btn.addEventListener('click', () => openKeyModal(btn.dataset.id, btn.dataset.name));
+        btn.addEventListener('click', () => {
+            const id = btn.dataset.id;
+            const formEl = document.getElementById('int-edit-' + id);
+            if (formEl.style.display !== 'none') { formEl.style.display = 'none'; return; }
+            // Alle anderen schliessen
+            area.querySelectorAll('.int-inline-form').forEach(f => f.style.display = 'none');
+            formEl.style.display = 'block';
+            formEl.innerHTML = `
+                <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+                    <div class="form-group mb-2"><label class="form-label text-sm">Neuer API-Key</label>
+                        <input type="password" class="form-input" id="upd-key-${id}" placeholder="Neuen Key eingeben...">
+                    </div>
+                    <div class="int-error" id="upd-err-${id}" style="display:none;color:var(--danger);font-size:13px;margin-bottom:8px;padding:8px 12px;background:rgba(239,68,68,0.08);border-radius:6px;"></div>
+                    <div class="flex gap-2">
+                        <button class="btn btn-primary btn-sm" id="upd-save-${id}">🔒 Speichern</button>
+                        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('int-edit-${id}').style.display='none'">Abbrechen</button>
+                    </div>
+                </div>`;
+            document.getElementById('upd-save-' + id).addEventListener('click', async () => {
+                const key = document.getElementById('upd-key-' + id).value.trim();
+                if (!key) { formEl.style.display = 'none'; return; }
+                const saveBtn = document.getElementById('upd-save-' + id);
+                const errEl = document.getElementById('upd-err-' + id);
+                errEl.style.display = 'none';
+                saveBtn.disabled = true; saveBtn.textContent = '⏳...';
+                try {
+                    const res = await API.patch('/admin/integrations/' + id, { api_key: key });
+                    if (res?.success === false) { errEl.textContent = '❌ ' + (res.message || 'Fehler'); errEl.style.display = 'block'; saveBtn.disabled = false; saveBtn.textContent = '🔒 Speichern'; return; }
+                    Toast.success('Key gespeichert!'); loadIntTab('active');
+                } catch (e) { errEl.textContent = '❌ ' + e.message; errEl.style.display = 'block'; saveBtn.disabled = false; saveBtn.textContent = '🔒 Speichern'; }
+            });
+        });
     });
     // Test
     area.querySelectorAll('.test-int').forEach(btn => {
@@ -124,9 +153,7 @@ function showAnalysisResult(res, name) {
                     <span style="color:var(--success);">✅</span>
                     <span class="font-semibold text-sm">${H.esc(t.name)}</span>
                     <span class="badge badge-neutral" style="font-size:10px;">${t.action}</span>
-                </div>
-            `).join('')}
-            ${res.prompt_preview ? `<div class="mt-3"><div class="text-xs text-muted mb-1">Prompt-Erweiterung:</div><pre style="font-size:11px;background:var(--bg-secondary);padding:10px;border-radius:6px;white-space:pre-wrap;max-height:200px;overflow:auto;">${H.esc(res.prompt_preview)}</pre></div>` : ''}
+                </div>`).join('')}
         </div>
         <div class="modal-footer">
             <a href="/admin/agent-tools" data-link class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">→ Tools verwalten</a>
@@ -145,68 +172,72 @@ async function renderCatalog(area) {
     area.innerHTML = `<div class="text-sm text-muted mb-3">${catalog.length} Provider | ${catalog.filter(p => p.is_activated).length} aktiviert</div>
     ${Object.entries(grouped).map(([cat, providers]) => `
         <div class="mb-4"><h3 style="font-size:15px;margin-bottom:8px;">${CAT_LABELS[cat] || cat}</h3><div class="grid-2">
-        ${providers.map(p => `<div class="card" style="border-left:3px solid ${p.is_activated ? 'var(--success)' : 'var(--border)'};">
+        ${providers.map(p => `<div class="card" id="cat-card-${p.id}" style="border-left:3px solid ${p.is_activated ? 'var(--success)' : 'var(--border)'};">
             <div class="card-body" style="padding:12px 16px;">
                 <div class="flex items-center gap-3 mb-2">
                     <span style="font-size:24px;">${p.logo}</span>
                     <div style="flex:1;min-width:0;"><div class="font-semibold">${H.esc(p.name)}</div><div class="text-xs text-muted">${H.esc(p.description || '')}</div></div>
                     ${p.is_platform ? '<span class="badge badge-info" style="font-size:10px;">Core</span>' : ''}
                 </div>
-                ${p.functions?.length ? `<div class="text-xs text-muted mb-2">${p.functions.length} Funktionen | Agents: ${(p.agents || []).join(', ')}</div>` : ''}
-                <div class="flex gap-2">
+                <div class="flex gap-2 mb-0">
                     ${p.is_activated ? '<span class="badge badge-success">✅ Aktiviert</span>'
                         : `<button class="btn btn-primary btn-sm activate-provider" data-id="${p.id}" data-name="${H.esc(p.name)}">${icon('plus')} Aktivieren</button>`}
                     ${p.website ? `<a href="${p.website}" target="_blank" class="btn btn-ghost btn-sm" style="font-size:11px;">🌐</a>` : ''}
                     ${p.docs ? `<a href="${p.docs}" target="_blank" class="btn btn-ghost btn-sm" style="font-size:11px;">📖</a>` : ''}
                 </div>
+                <div class="cat-inline-form" id="cat-form-${p.id}" style="display:none;"></div>
             </div></div>`).join('')}
         </div></div>`).join('')}`;
+
     area.querySelectorAll('.activate-provider').forEach(btn => {
-        btn.addEventListener('click', () => openActivateModal(btn.dataset.id, btn.dataset.name));
+        btn.addEventListener('click', () => toggleActivateForm(btn.dataset.id, btn.dataset.name, area));
     });
 }
 
-function openActivateModal(providerId, providerName) {
-    const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay';
-    overlay.innerHTML = `<div class="modal" style="max-width:480px;">
-        <div class="modal-header"><h3>🔌 ${H.esc(providerName)} aktivieren</h3><button class="btn btn-ghost" onclick="this.closest('.modal-overlay').remove()">✕</button></div>
-        <div class="modal-body">
-            <div class="form-group mb-3"><label class="form-label">API-Key</label><input type="password" class="form-input" id="activate-key" placeholder="sk-..."><div class="text-xs text-muted mt-1">🔒 AES-256-GCM verschluesselt.</div></div>
-            <div class="form-group mb-3"><label class="form-label">Endpunkt (optional)</label><input type="text" class="form-input" id="activate-endpoint" placeholder="https://api.example.com/v1"></div>
-        </div>
-        <div class="modal-footer"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Abbrechen</button><button class="btn btn-primary" id="activate-save-btn">🔒 Aktivieren</button></div>
-    </div>`;
-    document.body.appendChild(overlay);
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
-    document.getElementById('activate-save-btn').addEventListener('click', async () => {
-        const key = document.getElementById('activate-key').value.trim();
-        const endpoint = document.getElementById('activate-endpoint').value.trim();
-        const btn = document.getElementById('activate-save-btn');
-        btn.disabled = true; btn.textContent = '⏳...';
-        const res = await API.post('/admin/integrations', { provider_id: parseInt(providerId), api_key: key, api_endpoint: endpoint });
-        if (res) { Toast.success('Aktiviert!'); overlay.remove(); document.querySelector('#int-tabs .tab[data-tab="active"]')?.click(); }
-        else { btn.disabled = false; btn.textContent = '🔒 Aktivieren'; }
-    });
-}
+function toggleActivateForm(providerId, providerName, area) {
+    const formEl = document.getElementById('cat-form-' + providerId);
+    if (formEl.style.display !== 'none') { formEl.style.display = 'none'; return; }
+    // Alle anderen schliessen
+    area.querySelectorAll('.cat-inline-form').forEach(f => f.style.display = 'none');
+    formEl.style.display = 'block';
+    formEl.innerHTML = `
+        <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+            <div class="form-group mb-2"><label class="form-label text-sm">API-Key</label>
+                <input type="password" class="form-input" id="act-key-${providerId}" placeholder="sk-...">
+                <div class="text-xs text-muted mt-1">🔒 AES-256-GCM verschluesselt</div>
+            </div>
+            <div class="form-group mb-2"><label class="form-label text-sm">Endpunkt (optional)</label>
+                <input type="text" class="form-input" id="act-ep-${providerId}" placeholder="https://api.example.com/v1">
+            </div>
+            <div class="act-error" id="act-err-${providerId}" style="display:none;color:var(--danger);font-size:13px;margin-bottom:8px;padding:8px 12px;background:rgba(239,68,68,0.08);border-radius:6px;"></div>
+            <div class="flex gap-2">
+                <button class="btn btn-primary btn-sm" id="act-save-${providerId}">🔒 Aktivieren</button>
+                <button class="btn btn-ghost btn-sm" onclick="document.getElementById('cat-form-${providerId}').style.display='none'">Abbrechen</button>
+            </div>
+        </div>`;
 
-function openKeyModal(integrationId, name) {
-    const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay';
-    overlay.innerHTML = `<div class="modal" style="max-width:440px;">
-        <div class="modal-header"><h3>🔑 Key: ${H.esc(name)}</h3><button class="btn btn-ghost" onclick="this.closest('.modal-overlay').remove()">✕</button></div>
-        <div class="modal-body"><div class="form-group"><label class="form-label">Neuer API-Key</label><input type="password" class="form-input" id="update-key" placeholder="Neuen Key eingeben..."><div class="text-xs text-muted mt-1">Leer = bleibt unverändert.</div></div></div>
-        <div class="modal-footer"><button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">Abbrechen</button><button class="btn btn-primary" id="update-key-btn">🔒 Speichern</button></div>
-    </div>`;
-    document.body.appendChild(overlay);
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
-    document.getElementById('update-key-btn').addEventListener('click', async () => {
-        const key = document.getElementById('update-key').value.trim();
-        if (!key) { overlay.remove(); return; }
-        const btn = document.getElementById('update-key-btn');
-        btn.disabled = true; btn.textContent = '⏳...';
-        await API.patch(`/admin/integrations/${integrationId}`, { api_key: key });
-        Toast.success('Key gespeichert!'); overlay.remove(); loadIntTab('active');
+    document.getElementById('act-save-' + providerId).addEventListener('click', async () => {
+        const key = document.getElementById('act-key-' + providerId).value.trim();
+        const endpoint = document.getElementById('act-ep-' + providerId).value.trim();
+        const saveBtn = document.getElementById('act-save-' + providerId);
+        const errEl = document.getElementById('act-err-' + providerId);
+        errEl.style.display = 'none';
+        saveBtn.disabled = true; saveBtn.textContent = '⏳...';
+        try {
+            const res = await API.post('/admin/integrations', { provider_id: parseInt(providerId), api_key: key, api_endpoint: endpoint });
+            if (res?.success === false) {
+                errEl.textContent = '❌ ' + (res.message || 'Aktivierung fehlgeschlagen');
+                errEl.style.display = 'block';
+                saveBtn.disabled = false; saveBtn.textContent = '🔒 Aktivieren';
+                return;
+            }
+            Toast.success(providerName + ' aktiviert!');
+            document.querySelector('#int-tabs .tab[data-tab="active"]')?.click();
+        } catch (e) {
+            errEl.textContent = '❌ ' + (e.message || 'Netzwerk-Fehler');
+            errEl.style.display = 'block';
+            saveBtn.disabled = false; saveBtn.textContent = '🔒 Aktivieren';
+        }
     });
 }
 
