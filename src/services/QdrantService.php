@@ -3,29 +3,21 @@
  * glulando.de — Qdrant Cloud Service
  * Verwaltet Collections + Punkte in Qdrant Cloud.
  * 
- * Benötigt in .env:
- *   QDRANT_URL=https://xxx.cloud.qdrant.io
- *   QDRANT_API_KEY=...
- *   QDRANT_COLLECTION_PREFIX=glulando_
+ * Keys: webapp_api_integrations (qdrant) → .env Fallback
+ * UPDATE 03.03.2026: Keys aus DB via IntegrationKeyHelper
  */
 
 namespace Glulando\Services;
 
+use Glulando\Helpers\IntegrationKeyHelper;
+
 class QdrantService
 {
-    private string $baseUrl;
-    private string $apiKey;
     private string $collectionPrefix;
 
     public function __construct()
     {
-        $this->baseUrl = rtrim(getenv('QDRANT_URL') ?: '', '/');
-        $this->apiKey = getenv('QDRANT_API_KEY') ?: '';
         $this->collectionPrefix = getenv('QDRANT_COLLECTION_PREFIX') ?: 'glulando_';
-
-        if (!$this->baseUrl || !$this->apiKey) {
-            throw new \RuntimeException('QDRANT_URL und QDRANT_API_KEY müssen in .env gesetzt sein.');
-        }
     }
 
     /**
@@ -42,14 +34,9 @@ class QdrantService
     public function createCollection(int $webappId, int $dimensions = 1536): bool
     {
         $collection = $this->getCollectionName($webappId);
-
-        $response = $this->request('PUT', "/collections/{$collection}", [
-            'vectors' => [
-                'size'     => $dimensions,
-                'distance' => 'Cosine',
-            ],
+        $response = $this->request($webappId, 'PUT', "/collections/{$collection}", [
+            'vectors' => ['size' => $dimensions, 'distance' => 'Cosine'],
         ]);
-
         return $response !== null;
     }
 
@@ -59,8 +46,7 @@ class QdrantService
     public function deleteCollection(int $webappId): bool
     {
         $collection = $this->getCollectionName($webappId);
-        $response = $this->request('DELETE', "/collections/{$collection}");
-        return $response !== null;
+        return $this->request($webappId, 'DELETE', "/collections/{$collection}") !== null;
     }
 
     /**
@@ -68,49 +54,33 @@ class QdrantService
      */
     public function collectionExists(int $webappId): bool
     {
-        $info = $this->getCollectionInfo($webappId);
-        return $info !== null;
+        return $this->getCollectionInfo($webappId) !== null;
     }
 
     /**
-     * Punkte (Vektoren + Payload) einfügen/aktualisieren
+     * Punkte einfügen/aktualisieren
      */
     public function upsertPoints(int $webappId, array $points): bool
     {
         $collection = $this->getCollectionName($webappId);
-
-        $response = $this->request('PUT', "/collections/{$collection}/points", [
+        return $this->request($webappId, 'PUT', "/collections/{$collection}/points", [
             'points' => $points,
-        ]);
-
-        return $response !== null;
+        ]) !== null;
     }
 
     /**
      * Ähnlichkeitssuche — Kernfunktion für RAG-Retrieval
      */
-    public function search(
-        int $webappId,
-        array $queryVector,
-        int $limit = 5,
-        float $scoreThreshold = 0.70,
-        ?array $filter = null
-    ): array {
+    public function search(int $webappId, array $queryVector, int $limit = 5, float $scoreThreshold = 0.70, ?array $filter = null): array
+    {
         $collection = $this->getCollectionName($webappId);
-
         $body = [
-            'vector'          => $queryVector,
-            'limit'           => $limit,
-            'score_threshold' => $scoreThreshold,
-            'with_payload'    => true,
+            'vector' => $queryVector, 'limit' => $limit,
+            'score_threshold' => $scoreThreshold, 'with_payload' => true,
         ];
+        if ($filter) $body['filter'] = $filter;
 
-        if ($filter) {
-            $body['filter'] = $filter;
-        }
-
-        $response = $this->request('POST', "/collections/{$collection}/points/search", $body);
-
+        $response = $this->request($webappId, 'POST', "/collections/{$collection}/points/search", $body);
         return $response['result'] ?? [];
     }
 
@@ -120,59 +90,49 @@ class QdrantService
     public function deletePoints(int $webappId, array $pointIds): bool
     {
         $collection = $this->getCollectionName($webappId);
-
-        $response = $this->request('POST', "/collections/{$collection}/points/delete", [
+        return $this->request($webappId, 'POST', "/collections/{$collection}/points/delete", [
             'points' => $pointIds,
-        ]);
-
-        return $response !== null;
+        ]) !== null;
     }
 
     /**
-     * Collection-Info (Anzahl Punkte, Status etc.)
+     * Collection-Info (Anzahl Punkte, Status)
      */
     public function getCollectionInfo(int $webappId): ?array
     {
         $collection = $this->getCollectionName($webappId);
-        $response = $this->request('GET', "/collections/{$collection}");
+        $response = $this->request($webappId, 'GET', "/collections/{$collection}");
         return $response['result'] ?? null;
     }
 
     /**
-     * Alle Collections auflisten
+     * Health-Check
      */
-    public function listCollections(): array
+    public function healthCheck(int $webappId): bool
     {
-        $response = $this->request('GET', '/collections');
-        return $response['result']['collections'] ?? [];
-    }
-
-    /**
-     * Health-Check: Ist Qdrant Cloud erreichbar?
-     */
-    public function healthCheck(): bool
-    {
-        $response = $this->request('GET', '/healthz');
-        return $response !== null;
+        return $this->request($webappId, 'GET', '/healthz') !== null;
     }
 
     // ═══════════════════════════════════════════════════════════
-    // HTTP CLIENT
+    // HTTP CLIENT — Keys aus DB via IntegrationKeyHelper
     // ═══════════════════════════════════════════════════════════
 
-    private function request(string $method, string $path, ?array $body = null): ?array
+    private function request(int $webappId, string $method, string $path, ?array $body = null): ?array
     {
-        $url = $this->baseUrl . $path;
+        $baseUrl = IntegrationKeyHelper::getEndpoint('qdrant', $webappId);
+        $apiKey = IntegrationKeyHelper::getKey('qdrant', $webappId);
+
+        if (!$baseUrl) {
+            error_log("QdrantService: Kein Endpoint konfiguriert (webapp_id={$webappId})");
+            return null;
+        }
+
+        $url = $baseUrl . $path;
         $ch = curl_init($url);
-
-        $headers = [
-            'Content-Type: application/json',
-            "api-key: {$this->apiKey}",
-        ];
 
         curl_setopt_array($ch, [
             CURLOPT_CUSTOMREQUEST  => $method,
-            CURLOPT_HTTPHEADER     => $headers,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json', "api-key: {$apiKey}"],
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 30,
             CURLOPT_CONNECTTIMEOUT => 10,
