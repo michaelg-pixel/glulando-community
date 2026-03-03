@@ -4,66 +4,62 @@
  * Erzeugt Vektoren via OpenAI Embeddings API.
  * 
  * Model: text-embedding-3-small (1536 Dims, $0.02/1M Tokens)
- * Benötigt: OPENAI_API_KEY in .env
+ * Keys: webapp_api_integrations (OpenAI) → .env Fallback
+ *
+ * UPDATE 03.03.2026: Keys aus DB via IntegrationKeyHelper
  */
 
 namespace Glulando\Services;
 
+use Glulando\Helpers\IntegrationKeyHelper;
+
 class EmbeddingService
 {
-    private string $apiKey;
     private string $model;
     private int $dimensions;
 
     public function __construct()
     {
-        $this->apiKey = getenv('OPENAI_API_KEY') ?: '';
         $this->model = 'text-embedding-3-small';
         $this->dimensions = 1536;
-
-        if (!$this->apiKey) {
-            throw new \RuntimeException('OPENAI_API_KEY in .env fehlt (wird für Embeddings benötigt).');
-        }
     }
 
     /**
      * Embedding für einen einzelnen Text
      */
-    public function embed(string $text): array
+    public function embed(string $text, int $webappId = 1): array
     {
         $text = $this->prepareText($text);
         if (empty($text)) return [];
 
-        $result = $this->embedBatch([$text]);
+        $result = $this->embedBatch([$text], $webappId);
         return $result[0] ?? [];
     }
 
     /**
-     * Batch-Embedding (automatisches Chunking bei >100 Inputs)
-     * OpenAI Limit: 2048 Inputs pro Request, wir nutzen 100 für Stabilität
+     * Batch-Embedding (max 100 pro Request)
      */
-    public function embedBatch(array $texts): array
+    public function embedBatch(array $texts, int $webappId = 1): array
     {
         if (empty($texts)) return [];
 
         $texts = array_map([$this, 'prepareText'], $texts);
         $texts = array_filter($texts, fn($t) => !empty($t));
-
         if (empty($texts)) return [];
+
+        $apiKey = IntegrationKeyHelper::getKey('openai', $webappId);
 
         $batches = array_chunk(array_values($texts), 100);
         $allEmbeddings = [];
 
         foreach ($batches as $batch) {
-            $response = $this->callApi($batch);
+            $response = $this->callApi($batch, $apiKey);
             if ($response && isset($response['data'])) {
-                // Sortieren nach Index (OpenAI gibt sie sortiert zurück, sicherheitshalber)
                 usort($response['data'], fn($a, $b) => $a['index'] <=> $b['index']);
                 foreach ($response['data'] as $item) {
                     $allEmbeddings[] = $item['embedding'];
                 }
             } else {
-                // Fehler: leere Vektoren als Platzhalter
                 foreach ($batch as $_) {
                     $allEmbeddings[] = [];
                 }
@@ -76,7 +72,6 @@ class EmbeddingService
 
     /**
      * Kosten schätzen (für Credit-Berechnung)
-     * text-embedding-3-small: $0.02 / 1M Tokens ≈ €0.018 / 1M Tokens
      */
     public function estimateCostEur(int $totalTokens): float
     {
@@ -84,8 +79,7 @@ class EmbeddingService
     }
 
     /**
-     * Token-Anzahl grob schätzen
-     * Deutsch: ~1 Token pro 3.5 Zeichen
+     * Token-Anzahl grob schätzen (Deutsch: ~1 Token pro 3.5 Zeichen)
      */
     public function estimateTokens(string $text): int
     {
@@ -106,24 +100,16 @@ class EmbeddingService
     // PRIVATE
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * Text für Embedding vorbereiten
-     */
     private function prepareText(string $text): string
     {
-        // Whitespace normalisieren
         $text = preg_replace('/\s+/', ' ', trim($text));
-        // Max 8191 Tokens (OpenAI Limit) → ~28.000 Zeichen
         if (mb_strlen($text) > 28000) {
             $text = mb_substr($text, 0, 28000);
         }
         return $text;
     }
 
-    /**
-     * OpenAI Embeddings API Call
-     */
-    private function callApi(array $texts): ?array
+    private function callApi(array $texts, string $apiKey): ?array
     {
         $ch = curl_init('https://api.openai.com/v1/embeddings');
 
@@ -137,7 +123,7 @@ class EmbeddingService
             CURLOPT_POSTFIELDS     => $payload,
             CURLOPT_HTTPHEADER     => [
                 'Content-Type: application/json',
-                "Authorization: Bearer {$this->apiKey}",
+                "Authorization: Bearer {$apiKey}",
             ],
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 60,
