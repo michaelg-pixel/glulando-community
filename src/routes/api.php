@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v3.9.1
- * UPDATE 03.03.2026: addMemberInfo Route + Admin-Signup + Subdomain-Check
+ * glulando.de — Route Definitions v3.9.2
+ * UPDATE 03.03.2026: MemberDetail Route fuer Mitglied-Detailansicht
  */
 
 use Glulando\Core\Router;
@@ -45,6 +45,7 @@ use Glulando\Controllers\RagController;
 use Glulando\Controllers\TutorialVideoController;
 use Glulando\Controllers\PlanController;
 use Glulando\Controllers\GamificationController;
+use Glulando\Controllers\MemberDetailController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -224,6 +225,7 @@ return function (Router $router) {
         $r->get('/analytics', [CustomerAdminController::class, 'analytics']);
         $r->get('/members', [CustomerAdminController::class, 'members']);
         $r->get('/members/add-info', [CustomerAdminController::class, 'addMemberInfo']);
+        $r->get('/members/{id}/detail', [MemberDetailController::class, 'detail']);
         $r->post('/members', [CustomerAdminController::class, 'addMember']);
         $r->patch('/members/{id}', [CustomerAdminController::class, 'updateMember']);
         $r->delete('/members/{id}', [CustomerAdminController::class, 'deleteMember']);
@@ -460,15 +462,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.1', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.2', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.1', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.2', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.9.1','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.9.2','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
