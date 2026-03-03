@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v3.8
- * UPDATE 03.03.2026: GamificationController — Punkte + Rewards + Einlösungen
+ * glulando.de — Route Definitions v3.9
+ * UPDATE 03.03.2026: Admin-Signup + Subdomain-Check Routen
  */
 
 use Glulando\Core\Router;
@@ -57,6 +57,8 @@ return function (Router $router) {
     $router->post('/api/v1/auth/refresh', [AuthController::class, 'refresh']);
     $router->post('/api/v1/auth/forgot-password', [AuthController::class, 'forgotPassword']);
     $router->post('/api/v1/auth/reset-password', [AuthController::class, 'resetPassword']);
+    $router->post('/api/v1/auth/signup-admin', [AuthController::class, 'signupAdmin']);
+    $router->get('/api/v1/auth/check-subdomain', [AuthController::class, 'checkSubdomain']);
 
     // Webhooks
     $router->post('/api/v1/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
@@ -205,7 +207,6 @@ return function (Router $router) {
         $r->post('/agent/assets/{id}/add-instruction', [AssetController::class, 'agentAddInstruction']);
         $r->post('/agent/assets/{id}/finalize', [AssetController::class, 'agentFinalize']);
         $r->get('/agent/assets/user/{userId}', [AssetController::class, 'agentUserPackages']);
-        // Gamification — Member
         $r->get('/gamification/balance', [GamificationController::class, 'balance']);
         $r->get('/gamification/history', [GamificationController::class, 'history']);
         $r->get('/gamification/rewards', [GamificationController::class, 'rewards']);
@@ -398,7 +399,6 @@ return function (Router $router) {
         $r->get('/booking/appointments', [AddOnController::class, 'bookingAppointments']);
         $r->patch('/booking/appointments/{id}', [AddOnController::class, 'bookingUpdateAppointment']);
         $r->get('/booking/stats', [AddOnController::class, 'bookingStats']);
-        // Gamification — Admin
         $r->get('/gamification/rewards', [GamificationController::class, 'adminRewards']);
         $r->post('/gamification/rewards', [GamificationController::class, 'adminCreateReward']);
         $r->patch('/gamification/rewards/{id}', [GamificationController::class, 'adminUpdateReward']);
@@ -459,15 +459,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.8.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.8.0', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.0', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.8.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.9.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
