@@ -3,7 +3,7 @@
  * glulando.de — RAG Controller
  * Admin-Endpoints für Wissensdatenbank-Verwaltung.
  * 
- * UPDATE 03.03.2026: Router-Kompatibilität — $params kann Array oder String sein
+ * UPDATE 03.03.2026: Plan-basierte RAG-Limits (max_sources pro Plan)
  */
 
 namespace Glulando\Controllers;
@@ -25,7 +25,10 @@ class RagController
         try {
             $webappId = $this->getWebappId();
             $rag = new RagService();
-            $this->json(['success' => true, 'data' => $rag->getStats($webappId)]);
+            $stats = $rag->getStats($webappId);
+            $limits = $this->getRagLimits($webappId);
+            $stats['limits'] = $limits;
+            $this->json(['success' => true, 'data' => $stats]);
         } catch (\Exception $e) {
             $this->error($e->getMessage());
         }
@@ -46,6 +49,7 @@ class RagController
     {
         try {
             $webappId = $this->getWebappId();
+            $this->checkRagLimits($webappId);
             $input = $this->getJsonInput();
             if (empty($input['title'])) { $this->error('Titel ist erforderlich', 422); return; }
             if (empty($input['text'])) { $this->error('Text ist erforderlich', 422); return; }
@@ -66,6 +70,7 @@ class RagController
     {
         try {
             $webappId = $this->getWebappId();
+            $this->checkRagLimits($webappId);
             if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) { $this->error('Keine PDF-Datei hochgeladen', 422); return; }
 
             $file = $_FILES['file'];
@@ -95,6 +100,7 @@ class RagController
     {
         try {
             $webappId = $this->getWebappId();
+            $this->checkRagLimits($webappId);
             $input = $this->getJsonInput();
             if (empty($input['url'])) { $this->error('YouTube-URL ist erforderlich', 422); return; }
             if (!preg_match('/^https?:\/\/(www\.)?(youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/)/', $input['url'])) {
@@ -116,6 +122,7 @@ class RagController
     {
         try {
             $webappId = $this->getWebappId();
+            $this->checkRagLimits($webappId);
             $input = $this->getJsonInput();
             if (empty($input['url'])) { $this->error('URL ist erforderlich', 422); return; }
             if (!filter_var($input['url'], FILTER_VALIDATE_URL)) { $this->error('Ungültige URL', 422); return; }
@@ -192,13 +199,67 @@ class RagController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // HELPER
+    // PLAN-BASIERTE RAG-LIMITS
     // ═══════════════════════════════════════════════════════════
 
     /**
-     * Extrahiert ID aus $params — kompatibel mit Router-Varianten:
-     * Array (['id' => '7']) oder String ('7') via ...spread
+     * Prüft ob der Tenant RAG nutzen darf und ob Limits erreicht sind.
+     * Wirft RuntimeException wenn blockiert.
      */
+    private function checkRagLimits(int $webappId): void
+    {
+        $user = $GLOBALS['auth_user'] ?? null;
+        // SuperAdmin hat keine Limits
+        if ($user && ($user->role ?? '') === 'superadmin') return;
+
+        $limits = $this->getRagLimits($webappId);
+
+        if (!$limits['rag_enabled']) {
+            throw new \RuntimeException('Wissensdatenbank ist in deinem Plan nicht enthalten. Upgrade auf Pro oder höher.');
+        }
+
+        if ($limits['current_sources'] >= $limits['max_sources']) {
+            throw new \RuntimeException("Quellen-Limit erreicht ({$limits['current_sources']}/{$limits['max_sources']}). Lösche bestehende Quellen oder upgrade deinen Plan.");
+        }
+    }
+
+    /**
+     * Gibt RAG-Limits für eine WebApp zurück, basierend auf dem aktiven Plan.
+     */
+    private function getRagLimits(int $webappId): array
+    {
+        // Aktuellen Plan laden
+        $plan = $this->db->queryOne(
+            "SELECT sp.features, sp.plan_key FROM subscription_plans sp
+             JOIN tenant_subscriptions ts ON ts.plan_id = sp.id
+             JOIN webapps w ON w.tenant_id = ts.tenant_id
+             WHERE w.id = ? AND ts.status = 'active'
+             ORDER BY ts.created_at DESC LIMIT 1",
+            [$webappId]
+        );
+
+        $features = $plan ? json_decode($plan->features, true) : [];
+        $ragEnabled = $features['rag_knowledge'] ?? true; // Default: aktiviert
+        $maxSources = $features['rag_max_sources'] ?? 100; // Default: 100
+
+        // Aktuelle Nutzung
+        $usage = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM knowledge_sources WHERE webapp_id = ? AND status IN ('active','processing','pending')",
+            [$webappId]
+        );
+
+        return [
+            'rag_enabled' => (bool)$ragEnabled,
+            'max_sources' => (int)$maxSources,
+            'current_sources' => (int)($usage->cnt ?? 0),
+            'plan' => $plan->plan_key ?? 'unknown',
+        ];
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // HELPER
+    // ═══════════════════════════════════════════════════════════
+
     private function extractId(mixed $params): int
     {
         if (is_array($params)) return (int)($params['id'] ?? 0);
