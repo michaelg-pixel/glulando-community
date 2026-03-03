@@ -7,6 +7,7 @@
  * - Inline Edit (Level, Status)
  * - Delete mit Bestaetigung
  * - Temp-Passwort-Anzeige nach Erstellung
+ * - Subdomain-Anzeige + Start-Credits im Modal
  */
 
 (function() {
@@ -89,7 +90,6 @@ function renderTable(data) {
         </div>
     </div>`;
 
-    // Bind events
     let searchTimer;
     document.getElementById('member-search')?.addEventListener('input', (e) => {
         clearTimeout(searchTimer);
@@ -106,7 +106,6 @@ function renderTable(data) {
         renderTable(d);
     });
 
-    // Level change
     document.querySelectorAll('.member-level-select').forEach(sel => {
         sel.addEventListener('change', async (e) => {
             const res = await API.patch(`/admin/members/${e.target.dataset.id}`, { access_level: e.target.value });
@@ -114,7 +113,6 @@ function renderTable(data) {
         });
     });
 
-    // Ban/Unban
     document.querySelectorAll('.member-ban').forEach(btn => {
         btn.addEventListener('click', async () => {
             const newStatus = btn.dataset.status === 'banned' ? 'active' : 'banned';
@@ -123,7 +121,6 @@ function renderTable(data) {
         });
     });
 
-    // Delete
     document.querySelectorAll('.member-delete').forEach(btn => {
         btn.addEventListener('click', async () => {
             if (!confirm(`"${btn.dataset.name}" wirklich loeschen? Diese Aktion kann nicht rueckgaengig gemacht werden.`)) return;
@@ -133,18 +130,26 @@ function renderTable(data) {
     });
 }
 
-function showAddMemberModal() {
-    // Remove existing modal
+async function showAddMemberModal() {
     document.getElementById('add-member-modal')?.remove();
+
+    // Subdomain + Default-Credits laden
+    const info = await API.get('/admin/members/add-info') || {};
+    const subdomain = info.subdomain || location.hostname.split('.')[0];
+    const defaultCredits = info.default_credits ?? 10;
+    const loginDomain = subdomain + '.glulando.de';
 
     const modal = document.createElement('div');
     modal.id = 'add-member-modal';
-    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);padding:16px;';
     modal.innerHTML = `
-    <div style="background:var(--card-bg,#fff);border-radius:12px;padding:32px;width:90%;max-width:480px;box-shadow:0 20px 60px rgba(0,0,0,0.3);">
-        <div class="flex justify-between items-center mb-4">
+    <div style="background:var(--card-bg,#fff);border-radius:12px;padding:24px;width:100%;max-width:480px;box-shadow:0 20px 60px rgba(0,0,0,0.3);max-height:90vh;overflow-y:auto;">
+        <div class="flex justify-between items-center mb-3">
             <h2 style="margin:0;font-size:20px;">Mitglied hinzufuegen</h2>
             <button class="btn btn-ghost btn-sm" id="close-add-modal" style="font-size:20px;">✕</button>
+        </div>
+        <div style="background:var(--bg-secondary,#f1f5f9);border-radius:8px;padding:10px 14px;margin-bottom:16px;">
+            <p class="text-sm text-muted" style="margin:0;">Community: <strong>${H.esc(loginDomain)}</strong></p>
         </div>
         <div id="add-member-form-area">
             <div class="form-group">
@@ -159,16 +164,22 @@ function showAddMemberModal() {
                 <label class="form-label">E-Mail *</label>
                 <input class="form-input" type="email" id="add-email" placeholder="max@beispiel.de">
             </div>
-            <div class="form-group">
-                <label class="form-label">Access-Level</label>
-                <select class="form-input" id="add-level">
-                    <option value="free">Free</option>
-                    <option value="member">Member</option>
-                    <option value="premium">Premium</option>
-                </select>
+            <div style="display:flex;gap:12px;">
+                <div class="form-group" style="flex:1;">
+                    <label class="form-label">Access-Level</label>
+                    <select class="form-input" id="add-level">
+                        <option value="free">Free</option>
+                        <option value="member">Member</option>
+                        <option value="premium">Premium</option>
+                    </select>
+                </div>
+                <div class="form-group" style="flex:1;">
+                    <label class="form-label">Start-Credits</label>
+                    <input class="form-input" type="number" id="add-credits" min="0" max="99999" value="${defaultCredits}">
+                </div>
             </div>
-            <p class="text-sm text-muted" style="margin:12px 0;">
-                Ein temporaeres Passwort wird automatisch generiert und per E-Mail an das neue Mitglied gesendet.
+            <p class="text-sm text-muted" style="margin:8px 0 16px;">
+                Zugangsdaten werden per E-Mail an <strong>${H.esc(loginDomain)}/login</strong> gesendet.
             </p>
             <button class="btn btn-primary btn-block btn-lg" id="submit-add-member">
                 Mitglied anlegen & E-Mail senden
@@ -182,13 +193,12 @@ function showAddMemberModal() {
                 <p class="text-sm text-muted" style="margin:0 0 4px;">Temporaeres Passwort (Backup):</p>
                 <code id="temp-pw-display" style="font-size:18px;letter-spacing:2px;color:var(--primary,#1E40AF);"></code>
             </div>
-            <p class="text-sm text-muted">Das Passwort wurde per E-Mail an das Mitglied gesendet.</p>
+            <p class="text-sm text-muted" id="success-credits-info"></p>
             <button class="btn btn-primary btn-block mt-4" id="close-success-modal">Fertig</button>
         </div>
     </div>`;
     document.body.appendChild(modal);
 
-    // Close handlers
     const closeModal = () => modal.remove();
     document.getElementById('close-add-modal').addEventListener('click', closeModal);
     document.getElementById('close-success-modal')?.addEventListener('click', async () => {
@@ -198,12 +208,12 @@ function showAddMemberModal() {
     });
     modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
 
-    // Submit
     document.getElementById('submit-add-member').addEventListener('click', async () => {
         const firstName = document.getElementById('add-first-name').value.trim();
         const lastName = document.getElementById('add-last-name').value.trim();
         const email = document.getElementById('add-email').value.trim();
         const level = document.getElementById('add-level').value;
+        const credits = parseInt(document.getElementById('add-credits').value) || 0;
 
         if (!firstName) { Toast.error('Vorname ist erforderlich'); return; }
         if (!email) { Toast.error('E-Mail ist erforderlich'); return; }
@@ -217,6 +227,7 @@ function showAddMemberModal() {
             last_name: lastName,
             email: email,
             access_level: level,
+            initial_credits: credits,
         });
 
         if (res) {
@@ -224,13 +235,14 @@ function showAddMemberModal() {
             document.getElementById('add-member-success').classList.remove('hidden');
             document.getElementById('success-email-info').textContent = 'Zugangsdaten wurden an ' + email + ' gesendet.';
             document.getElementById('temp-pw-display').textContent = res.temp_password || '(siehe E-Mail)';
+            const granted = res.credits_granted ?? credits;
+            document.getElementById('success-credits-info').textContent = granted > 0 ? granted + ' Credits wurden gutgeschrieben.' : 'Keine Start-Credits vergeben.';
         } else {
             btn.disabled = false;
             btn.textContent = 'Mitglied anlegen & E-Mail senden';
         }
     });
 
-    // Enter to submit
     ['add-first-name', 'add-last-name', 'add-email'].forEach(id => {
         document.getElementById(id)?.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') document.getElementById('submit-add-member')?.click();
@@ -238,7 +250,6 @@ function showAddMemberModal() {
     });
 }
 
-// Override PageAdminMembers
 window.PageAdminMembers = async function(_, el) {
     Layout.setTitle('Mitglieder');
     searchTerm = '';
@@ -275,7 +286,6 @@ window.PageAdminMembers = async function(_, el) {
     });
 };
 
-// Re-register route
 if (typeof Router !== 'undefined') {
     Router.add('/admin/members', window.PageAdminMembers, { auth: true, admin: true });
 }
