@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v15
- * UPDATE 02.03.2026: Plan & Upgrade Link + Feature Lock-Icons
+ * glulando SPA — Sidebar Patches v16
+ * UPDATE 03.03.2026: Gamification Sidebar-Links (Admin + Member)
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -23,7 +23,6 @@ const _sidebarPatchInterval = setInterval(() => {
             const ref = sidebar.querySelector('a[href="/admin/prompt-preview"]') || sidebar.querySelector('a[href="/admin/agent-tools"]') || sidebar.querySelector('a[href="/superadmin/providers"]');
             if (ref) insertLink(ref, '/admin/rag', dbIcon(), 'Wissensdatenbank', true);
         }
-        // Active-State auch fuer SuperAdmin
         const cur = location.pathname;
         sidebar.querySelectorAll('a[data-link]').forEach(a => {
             const href = a.getAttribute('href');
@@ -32,103 +31,101 @@ const _sidebarPatchInterval = setInterval(() => {
         return;
     }
 
-    // ──────── Admin: Plan & Upgrade (ganz oben unter Dashboard) ────────
+    // ──────── Admin: Plan & Upgrade ────────
     if (isAdmin && !sidebar.querySelector('a[href="/admin/upgrade"]')) {
         const dashRef = sidebar.querySelector('a[href="/admin"]') || sidebar.querySelector('a[href="/admin/dashboard"]');
         if (dashRef) insertLink(dashRef, '/admin/upgrade', upgradeIcon(), 'Plan & Features', true);
     }
 
-    // Admin: Landing Pages
     if (!sidebar.querySelector('a[href="/admin/landing-pages"]')) {
         const ref = sidebar.querySelector('a[href="/admin/vsls"]') || sidebar.querySelector('a[href="/admin/webinars"]') || sidebar.querySelector('a[href="/admin/courses"]');
         if (ref) insertLink(ref, '/admin/landing-pages', pageIcon(), 'Landing Pages', true);
     }
 
-    // Admin: Quiz-Verwaltung (nach Kurse)
     if (isAdmin && !sidebar.querySelector('a[href="/admin/quizzes"]')) {
         const ref = sidebar.querySelector('a[href="/admin/courses"]');
         if (ref) insertLink(ref, '/admin/quizzes', quizIcon(), 'Quizze', true);
     }
 
-    // Admin: ContentFlow
-    if (!sidebar.querySelector('a[href="/admin/content"]')) {
-        const ref = sidebar.querySelector('a[href="/admin/analytics"]');
-        if (ref) insertLink(ref, '/admin/content', calendarIcon(), 'ContentFlow');
+    // Admin: Gamification (nach Analytics)
+    if (isAdmin && !sidebar.querySelector('a[href="/admin/gamification"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/analytics"]') || sidebar.querySelector('a[href="/admin/support"]');
+        if (ref) insertLink(ref, '/admin/gamification', trophyIcon(), 'Gamification', true);
     }
 
-    // Admin: 1:1 Coaching
+    if (!sidebar.querySelector('a[href="/admin/content"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/gamification"]') || sidebar.querySelector('a[href="/admin/analytics"]');
+        if (ref) insertLink(ref, '/admin/content', calendarIcon(), 'ContentFlow', true);
+    }
+
     if (isAdmin && !sidebar.querySelector('a[href="/admin/coaching"]')) {
         const ref = sidebar.querySelector('a[href="/admin/booking"]') || sidebar.querySelector('a[href="/admin/support"]');
         if (ref) insertLink(ref, '/admin/coaching', headsetIcon(), '1:1 Coaching', true);
     }
 
-    // Admin: Gruppen-Coaching
     if (isAdmin && !sidebar.querySelector('a[href="/admin/group-coaching"]')) {
         const ref = sidebar.querySelector('a[href="/admin/coaching"]') || sidebar.querySelector('a[href="/admin/booking"]') || sidebar.querySelector('a[href="/admin/support"]');
         if (ref) insertLink(ref, '/admin/group-coaching', groupIcon(), 'Gruppen-Coaching', true);
     }
 
-    // Admin: Skill Builder
     if (!sidebar.querySelector('a[href="/admin/skills"]')) {
         const ref = sidebar.querySelector('a[href="/admin/content"]') || sidebar.querySelector('a[href="/admin/analytics"]');
         if (ref) insertLink(ref, '/admin/skills', brainIcon(), 'Skill Builder', true);
     }
 
-    // Admin: RAG Wissensdatenbank (nach Skill Builder)
     if (isAdmin && !sidebar.querySelector('a[href="/admin/rag"]')) {
         const ref = sidebar.querySelector('a[href="/admin/skills"]') || sidebar.querySelector('a[href="/admin/content"]');
         if (ref) insertLink(ref, '/admin/rag', dbIcon(), 'Wissensdatenbank', true);
     }
 
-    // Admin: Credit-Kalkulator
     if (!sidebar.querySelector('a[href="/admin/credits"]')) {
         const ref = sidebar.querySelector('a[href="/admin/rag"]') || sidebar.querySelector('a[href="/admin/skills"]') || sidebar.querySelector('a[href="/admin/analytics"]');
         if (ref) insertLink(ref, '/admin/credits', creditIcon(), 'Credits & Marge', true);
     }
 
-    // Admin: API-Integrationen
     if (!sidebar.querySelector('a[href="/admin/integrations"]')) {
         const ref = sidebar.querySelector('a[href="/admin/credits"]') || sidebar.querySelector('a[href="/admin/skills"]');
         if (ref) insertLink(ref, '/admin/integrations', plugIcon(), 'API-Integrationen', true);
     }
 
-    // Admin: Agent-Tools
     if (!sidebar.querySelector('a[href="/admin/agent-tools"]')) {
         const ref = sidebar.querySelector('a[href="/admin/integrations"]') || sidebar.querySelector('a[href="/admin/credits"]');
         if (ref) insertLink(ref, '/admin/agent-tools', robotIcon(), 'Agent-Tools', true);
     }
 
-    // Admin: Asset-Uebersicht
     if (isAdmin && !sidebar.querySelector('a[href="/admin/assets"]')) {
         const ref = sidebar.querySelector('a[href="/admin/agent-tools"]') || sidebar.querySelector('a[href="/admin/integrations"]');
         if (ref) insertLink(ref, '/admin/assets', packageIcon(), 'Asset-Center', true);
     }
 
-    // Member: Meine Assets (nach Kurse oder Credits)
+    // Member: Meine Assets
     if (!isAdmin && !sidebar.querySelector('a[href="/assets"]')) {
         const ref = sidebar.querySelector('a[href="/courses"]') || sidebar.querySelector('a[href="/credits"]');
         if (ref) insertLink(ref, '/assets', packageIcon(), 'Meine Assets', true);
     }
 
-    // Member: 1:1 Coaching
+    // Member: Rewards (nach Credits)
+    if (!isAdmin && !sidebar.querySelector('a[href="/rewards"]')) {
+        const ref = sidebar.querySelector('a[href="/credits"]') || sidebar.querySelector('a[href="/assets"]');
+        if (ref) insertLink(ref, '/rewards', trophyIcon(), 'Rewards', true);
+    }
+
     if (!isAdmin && !sidebar.querySelector('a[href="/coaching"]')) {
         const ref = sidebar.querySelector('a[href="/support"]') || sidebar.querySelector('a[href="/credits"]');
         if (ref) insertLink(ref, '/coaching', headsetIcon(), '1:1 Coaching');
     }
 
-    // Member: Gruppen-Coaching
     if (!isAdmin && !sidebar.querySelector('a[href="/group-coaching"]')) {
         const ref = sidebar.querySelector('a[href="/coaching"]') || sidebar.querySelector('a[href="/support"]') || sidebar.querySelector('a[href="/credits"]');
         if (ref) insertLink(ref, '/group-coaching', groupIcon(), 'Gruppen-Coaching', true);
     }
 
-    // SmartCRM
     if (!sidebar.querySelector('a[href="/crm"]')) {
         const ref = sidebar.querySelector('a[href="/admin/booking"]');
         if (ref) insertLink(ref, '/crm', targetIcon(), 'SmartCRM');
     }
 
-    // ──────── Feature Lock-Icons (async, einmalig) ────────
+    // Feature Lock-Icons
     if (isAdmin && !sidebar.dataset.lockChecked) {
         sidebar.dataset.lockChecked = '1';
         applyFeatureLocks(sidebar);
@@ -142,13 +139,10 @@ const _sidebarPatchInterval = setInterval(() => {
     });
 }, 500);
 
-// Feature Lock-Icons auf Sidebar-Links anwenden
 async function applyFeatureLocks(sidebar) {
     if (typeof PlanCheck === 'undefined') return;
     const data = await PlanCheck.loadFeatures();
     if (!data?.groups) return;
-
-    // Route → Feature Mapping
     const routeFeatureMap = {
         '/admin/content': 'contentflow',
         '/admin/domains': 'custom_domain',
@@ -156,40 +150,24 @@ async function applyFeatureLocks(sidebar) {
         '/crm': 'smart_crm',
         '/admin/booking': 'smart_booking',
     };
-
     const allFeatures = {};
-    for (const g of data.groups) {
-        for (const f of g.features) {
-            allFeatures[f.feature] = f;
-        }
-    }
-
+    for (const g of data.groups) { for (const f of g.features) { allFeatures[f.feature] = f; } }
     for (const [route, feature] of Object.entries(routeFeatureMap)) {
         const f = allFeatures[feature];
-        if (!f || f.enabled) continue; // Feature enabled oder nicht gefunden = kein Lock
-
+        if (!f || f.enabled) continue;
         const link = sidebar.querySelector(`a[href="${route}"]`);
-        if (!link) continue;
-
-        // Lock-Badge hinzufuegen
-        if (!link.querySelector('.lock-badge')) {
-            const badge = document.createElement('span');
-            badge.className = 'lock-badge';
-            badge.textContent = '🔒';
-            badge.style.cssText = 'margin-left:auto;font-size:12px;opacity:0.5;';
-            link.style.display = 'flex';
-            link.style.alignItems = 'center';
-            link.appendChild(badge);
-
-            // Klick abfangen → Upgrade-Modal
-            link.addEventListener('click', async (e) => {
-                const allowed = await PlanCheck.requireFeature(feature);
-                if (!allowed) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                }
-            });
-        }
+        if (!link || link.querySelector('.lock-badge')) continue;
+        const badge = document.createElement('span');
+        badge.className = 'lock-badge';
+        badge.textContent = '🔒';
+        badge.style.cssText = 'margin-left:auto;font-size:12px;opacity:0.5;';
+        link.style.display = 'flex';
+        link.style.alignItems = 'center';
+        link.appendChild(badge);
+        link.addEventListener('click', async (e) => {
+            const allowed = await PlanCheck.requireFeature(feature);
+            if (!allowed) { e.preventDefault(); e.stopPropagation(); }
+        });
     }
 }
 
@@ -214,6 +192,7 @@ function quizIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="curre
 function packageIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>'; }
 function dbIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>'; }
 function upgradeIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>'; }
+function trophyIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>'; }
 
 // Fallback-Routes
 if (typeof Router !== 'undefined') {
