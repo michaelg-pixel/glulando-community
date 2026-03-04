@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Quiz Controller v1.2
+ * glulando.de — Quiz Controller v1.3
+ * FIX v1.3 04.03.2026: callGeminiForQuiz gibt Fehlermeldung zurück statt nur null
  * FIX v1.2 04.03.2026: KI-Generierung nutzt IntegrationKeyHelper statt webapp_api_configs
  * FIX v1.1 04.03.2026: getWebApp nutzt $GLOBALS['webapp_id']
  */
@@ -241,7 +242,7 @@ class QuizController
     }
 
     // ═══════════════════════════════════════════════════════════
-    //  ADMIN — KI-Generierung (v1.2: IntegrationKeyHelper)
+    //  ADMIN — KI-Generierung (v1.3: bessere Fehlerausgabe)
     // ═══════════════════════════════════════════════════════════
 
     public function generate(array $params): void
@@ -263,16 +264,16 @@ class QuizController
         $balance = (int)($creditRow->balance ?? 0);
         if ($balance < $cost) { Response::error('Nicht genug Credits. Benötigt: ' . $cost . ', Verfügbar: ' . $balance, 402); }
 
-        // v1.2: API-Key über IntegrationKeyHelper (liest aus webapp_api_integrations + .env Fallback)
+        // v1.2: API-Key über IntegrationKeyHelper
         $apiKey = null;
         try {
             $apiKey = IntegrationKeyHelper::getKey('gemini', (int)$webapp->id);
         } catch (\RuntimeException $e) {
-            // Gemini nicht verfügbar, OpenAI als Fallback versuchen
             try {
                 $apiKey = IntegrationKeyHelper::getKey('openai', (int)$webapp->id);
             } catch (\RuntimeException $e2) {
                 Response::error('Kein KI-API-Key konfiguriert. Bitte unter Integrationen einen Gemini- oder OpenAI-Key hinterlegen.', 422);
+                return;
             }
         }
 
@@ -283,8 +284,20 @@ class QuizController
 
         $prompt = "Du bist ein Quiz-Ersteller für Online-Kurse im deutschsprachigen Raum.\n\nErstelle {$count} Quiz-Fragen basierend auf folgendem Kurs-Inhalt:\n\nKURS: {$quiz->course_title}\nKAPITEL/VIDEO-ID: {$videoId}\nQUIZ-TITEL: {$quiz->title}\n\nKONTEXT:\n{$videoContext}\n\nREGELN:\n- Schwierigkeit: {$difficulty}\n- Fragetypen: ca. 50% single_choice, 25% true_false, 25% multiple_choice\n- single_choice/multiple_choice: genau 4 Antwortoptionen\n- true_false: genau 2 Antworten (Wahr, Falsch)\n- Multiple Choice: 2-3 richtige Antworten\n- Fragen auf Deutsch\n- Jede Frage hat eine kurze Erklärung (explanation)\n\nAntworte NUR mit validem JSON Array:\n[{\"type\":\"single_choice\",\"question_text\":\"...\",\"explanation\":\"...\",\"video_timestamp\":null,\"answers\":[{\"text\":\"...\",\"is_correct\":false},{\"text\":\"...\",\"is_correct\":true},{\"text\":\"...\",\"is_correct\":false},{\"text\":\"...\",\"is_correct\":false}]}]";
 
-        $generated = $this->callGeminiForQuiz($apiKey, $prompt);
-        if (!$generated || !is_array($generated)) { Response::error('KI konnte keine Fragen generieren. Bitte erneut versuchen.', 500); }
+        // v1.3: callGeminiForQuiz gibt jetzt ['data'=>..., 'error'=>...] zurück
+        $result = $this->callGeminiForQuiz($apiKey, $prompt);
+
+        if (!empty($result['error'])) {
+            error_log("QuizController::generate Gemini-Fehler: " . $result['error']);
+            Response::error('KI-Fehler: ' . $result['error'], 500);
+            return;
+        }
+
+        $generated = $result['data'] ?? null;
+        if (!$generated || !is_array($generated)) {
+            Response::error('KI konnte keine Fragen generieren. Bitte erneut versuchen.', 500);
+            return;
+        }
 
         // Credits abbuchen
         $this->db->execute("UPDATE webapp_credits SET balance = balance - ?, total_used = total_used + ? WHERE webapp_id = ?", [$cost, $cost, $webapp->id]);
@@ -529,7 +542,10 @@ class QuizController
         return $context . "\nBitte generiere Fragen die das Verständnis des Kurs-Inhalts testen.";
     }
 
-    private function callGeminiForQuiz(string $apiKey, string $prompt): ?array
+    /**
+     * v1.3: Gibt Array zurück mit 'data' und 'error' statt nur null
+     */
+    private function callGeminiForQuiz(string $apiKey, string $prompt): array
     {
         $url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' . $apiKey;
         $payload = json_encode([
@@ -537,18 +553,50 @@ class QuizController
             'generationConfig' => ['temperature' => 0.7, 'maxOutputTokens' => 4096, 'responseMimeType' => 'application/json']
         ]);
         $ch = curl_init($url);
-        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $payload, CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30]);
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $payload, CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60]);
         $response = curl_exec($ch);
+        $curlError = curl_error($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
-        if ($httpCode !== 200 || !$response) return null;
+
+        // cURL-Fehler
+        if ($curlError) {
+            return ['data' => null, 'error' => "cURL-Fehler: {$curlError}"];
+        }
+
+        // HTTP-Fehler
+        if ($httpCode !== 200) {
+            $body = json_decode($response, true);
+            $msg = $body['error']['message'] ?? $response ?? 'Unbekannter Fehler';
+            error_log("QuizController Gemini HTTP {$httpCode}: {$msg}");
+            return ['data' => null, 'error' => "Gemini API HTTP {$httpCode}: {$msg}"];
+        }
+
+        if (!$response) {
+            return ['data' => null, 'error' => 'Leere Antwort von Gemini API'];
+        }
+
         $data = json_decode($response, true);
+        if (!$data) {
+            return ['data' => null, 'error' => 'Gemini Antwort kein gültiges JSON'];
+        }
+
         $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? null;
-        if (!$text) return null;
+        if (!$text) {
+            $blockReason = $data['candidates'][0]['finishReason'] ?? $data['promptFeedback']['blockReason'] ?? 'unbekannt';
+            return ['data' => null, 'error' => "Gemini hat keinen Text zurückgegeben (Grund: {$blockReason})"];
+        }
+
         $text = preg_replace('/^```json\s*/', '', trim($text));
         $text = preg_replace('/\s*```$/', '', $text);
         $parsed = json_decode($text, true);
-        return is_array($parsed) ? $parsed : null;
+
+        if (!is_array($parsed)) {
+            error_log("QuizController Gemini JSON-Parse-Fehler. Text: " . substr($text, 0, 200));
+            return ['data' => null, 'error' => 'Gemini-Antwort konnte nicht als JSON geparst werden'];
+        }
+
+        return ['data' => $parsed, 'error' => null];
     }
 
     private function getAuthUser(): object
