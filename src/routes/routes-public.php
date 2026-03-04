@@ -11,6 +11,7 @@ use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\LandingPageController;
 use Glulando\Controllers\BookingController;
+use Glulando\Controllers\BookingCheckoutController;
 
 return function ($router) {
 
@@ -45,6 +46,7 @@ return function ($router) {
     // SmartBooking public
     $router->get('/api/v1/booking/{slug}/available', [BookingController::class, 'bookingAvailable']);
     $router->post('/api/v1/booking/{slug}/book', [BookingController::class, 'bookingBook']);
+    $router->post('/api/v1/booking/{slug}/checkout', [BookingCheckoutController::class, 'createCheckout']);
     $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
 
     // Health
