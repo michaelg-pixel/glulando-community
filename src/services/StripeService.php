@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Stripe Service
+ * glulando.de — Stripe Service v1.1
+ * UPDATE 04.03.2026: createProduct, createPrice, rawPost für Produktverwaltung
+ *
  * Keys werden aus DB geladen (nicht .env):
  *   1. webapp_api_configs (Admin-eigene Keys)
  *   2. platform_settings  (SuperAdmin Plattform-Keys)
@@ -19,50 +21,32 @@ class StripeService
     private string $baseUrl = 'https://api.stripe.com/v1';
     private string $keySource = 'none';
 
-    /**
-     * @param int|null $webappId  Wenn gesetzt, Admin-Keys prüfen
-     */
     public function __construct(?int $webappId = null)
     {
         $this->loadKeys($webappId);
     }
 
-    /**
-     * Key-Hierarchie: Admin DB → SuperAdmin DB → .env
-     */
     private function loadKeys(?int $webappId): void
     {
-        // 1. Admin-eigene Keys (pro WebApp)
         if ($webappId) {
             $db = Database::getInstance();
             $config = $db->queryOne(
                 "SELECT stripe_secret_key, stripe_publishable_key, stripe_webhook_secret
-                 FROM webapp_api_configs WHERE webapp_id = ?",
-                [$webappId]
+                 FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]
             );
             if ($config && !empty($config->stripe_secret_key)) {
                 $enc = EncryptionService::getInstance();
                 $this->secretKey = $enc->decryptSafe($config->stripe_secret_key) ?: '';
                 $this->publishableKey = $enc->decryptSafe($config->stripe_publishable_key) ?: '';
                 $this->webhookSecret = $enc->decryptSafe($config->stripe_webhook_secret) ?: '';
-                if (!empty($this->secretKey)) {
-                    $this->keySource = 'admin';
-                    return;
-                }
+                if (!empty($this->secretKey)) { $this->keySource = 'admin'; return; }
             }
         }
 
-        // 2. Plattform-Keys (SuperAdmin)
         $db = Database::getInstance();
-        $rows = $db->query(
-            "SELECT `key`, `value` FROM platform_settings WHERE `key` IN (
-                'stripe_secret_key','stripe_publishable_key','stripe_webhook_secret'
-            )"
-        );
+        $rows = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('stripe_secret_key','stripe_publishable_key','stripe_webhook_secret')");
         $ps = [];
-        foreach ($rows as $r) {
-            $ps[$r->key] = $r->value;
-        }
+        foreach ($rows as $r) { $ps[$r->key] = $r->value; }
         if (!empty($ps['stripe_secret_key'])) {
             $this->secretKey = $ps['stripe_secret_key'];
             $this->publishableKey = $ps['stripe_publishable_key'] ?? '';
@@ -71,171 +55,105 @@ class StripeService
             return;
         }
 
-        // 3. Legacy .env Fallback
         $this->secretKey = getenv('STRIPE_SECRET_KEY') ?: '';
         $this->webhookSecret = getenv('STRIPE_WEBHOOK_SECRET') ?: '';
         $this->publishableKey = getenv('STRIPE_PUBLISHABLE_KEY') ?: '';
-        if (!empty($this->secretKey)) {
-            $this->keySource = 'env';
-        }
+        if (!empty($this->secretKey)) { $this->keySource = 'env'; }
     }
 
-    public function isConfigured(): bool
+    public function isConfigured(): bool { return !empty($this->secretKey); }
+    public function getKeySource(): string { return $this->keySource; }
+    public function getPublishableKey(): string { return $this->publishableKey; }
+
+    /** Stripe Produkt erstellen */
+    public function createProduct(string $name, string $description = ''): array
     {
-        return !empty($this->secretKey);
+        $data = ['name' => $name];
+        if ($description) $data['description'] = $description;
+        return $this->post('/products', $data);
     }
 
-    public function getKeySource(): string
+    /** Stripe Preis erstellen */
+    public function createPrice(array $data): array
     {
-        return $this->keySource;
+        return $this->post('/prices', $data);
     }
 
-    public function getPublishableKey(): string
+    /** Generischer POST für beliebige Stripe-Endpoints */
+    public function rawPost(string $endpoint, array $data): array
     {
-        return $this->publishableKey;
+        return $this->post($endpoint, $data);
     }
 
-    /**
-     * Stripe Checkout Session erstellen.
-     */
+    /** Checkout Session erstellen */
     public function createCheckoutSession(array $package, int $userId, int $webappId, string $successUrl, string $cancelUrl): array
     {
         $data = [
-            'mode'                => 'payment',
-            'success_url'         => $successUrl,
-            'cancel_url'          => $cancelUrl,
-            'currency'            => 'eur',
-            'customer_creation'   => 'always',
-            'line_items[0][quantity]'            => 1,
+            'mode' => 'payment', 'success_url' => $successUrl, 'cancel_url' => $cancelUrl,
+            'currency' => 'eur', 'customer_creation' => 'always',
+            'line_items[0][quantity]' => 1,
             'line_items[0][price_data][currency]' => 'eur',
-            'line_items[0][price_data][unit_amount]' => (int) ($package['price_eur'] * 100),
+            'line_items[0][price_data][unit_amount]' => (int)($package['price_eur'] * 100),
             'line_items[0][price_data][product_data][name]' => "{$package['credits']} Credits — {$package['name']}",
             'line_items[0][price_data][product_data][description]' => "{$package['credits']} Credits für dein glulando-Konto",
-            'metadata[user_id]'   => $userId,
-            'metadata[webapp_id]' => $webappId,
-            'metadata[package_id]' => $package['id'],
-            'metadata[credits]'   => $package['credits'],
+            'metadata[user_id]' => $userId, 'metadata[webapp_id]' => $webappId,
+            'metadata[package_id]' => $package['id'], 'metadata[credits]' => $package['credits'],
         ];
 
         if (!empty($package['stripe_price_id'])) {
             $data = [
-                'mode'                     => 'payment',
-                'success_url'              => $successUrl,
-                'cancel_url'               => $cancelUrl,
-                'customer_creation'        => 'always',
-                'line_items[0][price]'     => $package['stripe_price_id'],
-                'line_items[0][quantity]'   => 1,
-                'metadata[user_id]'        => $userId,
-                'metadata[webapp_id]'      => $webappId,
-                'metadata[package_id]'     => $package['id'],
-                'metadata[credits]'        => $package['credits'],
+                'mode' => 'payment', 'success_url' => $successUrl, 'cancel_url' => $cancelUrl,
+                'customer_creation' => 'always',
+                'line_items[0][price]' => $package['stripe_price_id'], 'line_items[0][quantity]' => 1,
+                'metadata[user_id]' => $userId, 'metadata[webapp_id]' => $webappId,
+                'metadata[package_id]' => $package['id'], 'metadata[credits]' => $package['credits'],
             ];
         }
 
         $response = $this->post('/checkout/sessions', $data);
-
         if (!isset($response['id'])) {
-            $error = $response['error']['message'] ?? 'Unbekannter Stripe-Fehler';
-            throw new \RuntimeException("Stripe Checkout Fehler: {$error}");
+            throw new \RuntimeException("Stripe Checkout Fehler: " . ($response['error']['message'] ?? 'Unbekannt'));
         }
-
-        return [
-            'session_id'   => $response['id'],
-            'checkout_url' => $response['url'],
-        ];
+        return ['session_id' => $response['id'], 'checkout_url' => $response['url']];
     }
 
-    /**
-     * Stripe Webhook Signature verifizieren.
-     */
+    /** Webhook Signature verifizieren */
     public function verifyWebhook(string $payload, string $sigHeader): ?array
     {
-        if (empty($this->webhookSecret)) {
-            error_log('StripeService: Webhook Secret nicht konfiguriert');
-            return null;
-        }
-
+        if (empty($this->webhookSecret)) return null;
         $parts = [];
         foreach (explode(',', $sigHeader) as $part) {
             [$key, $value] = explode('=', $part, 2);
             $parts[trim($key)] = trim($value);
         }
-
-        if (!isset($parts['t']) || !isset($parts['v1'])) {
-            return null;
-        }
-
-        $timestamp = $parts['t'];
-        $signature = $parts['v1'];
-
-        if (abs(time() - (int) $timestamp) > 300) {
-            return null;
-        }
-
-        $signedPayload = "{$timestamp}.{$payload}";
-        $expected = hash_hmac('sha256', $signedPayload, $this->webhookSecret);
-
-        if (!hash_equals($expected, $signature)) {
-            return null;
-        }
-
-        return json_decode($payload, true);
+        if (!isset($parts['t']) || !isset($parts['v1'])) return null;
+        if (abs(time() - (int)$parts['t']) > 300) return null;
+        $expected = hash_hmac('sha256', "{$parts['t']}.{$payload}", $this->webhookSecret);
+        return hash_equals($expected, $parts['v1']) ? json_decode($payload, true) : null;
     }
 
-    /**
-     * Checkout Session Details abrufen.
-     */
+    /** Checkout Session abrufen */
     public function getSession(string $sessionId): ?array
     {
-        $response = $this->get("/checkout/sessions/{$sessionId}");
-        return isset($response['id']) ? $response : null;
+        $r = $this->get("/checkout/sessions/{$sessionId}");
+        return isset($r['id']) ? $r : null;
     }
 
-    // ─── HTTP Helpers ───────────────────────────────────
+    // ─── HTTP ───
+    private function post(string $ep, array $data): array { return $this->request('POST', $ep, $data); }
+    private function get(string $ep): array { return $this->request('GET', $ep); }
 
-    private function post(string $endpoint, array $data): array
+    private function request(string $method, string $ep, array $data = []): array
     {
-        return $this->request('POST', $endpoint, $data);
-    }
-
-    private function get(string $endpoint): array
-    {
-        return $this->request('GET', $endpoint);
-    }
-
-    private function request(string $method, string $endpoint, array $data = []): array
-    {
-        $ch = curl_init($this->baseUrl . $endpoint);
-
-        $opts = [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER     => ["Authorization: Bearer {$this->secretKey}"],
-            CURLOPT_TIMEOUT        => 30,
-            CURLOPT_CONNECTTIMEOUT => 10,
-        ];
-
-        if ($method === 'POST') {
-            $opts[CURLOPT_POST] = true;
-            $opts[CURLOPT_POSTFIELDS] = http_build_query($data);
-        }
-
+        $ch = curl_init($this->baseUrl . $ep);
+        $opts = [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["Authorization: Bearer {$this->secretKey}"], CURLOPT_TIMEOUT => 30, CURLOPT_CONNECTTIMEOUT => 10];
+        if ($method === 'POST') { $opts[CURLOPT_POST] = true; $opts[CURLOPT_POSTFIELDS] = http_build_query($data); }
         curl_setopt_array($ch, $opts);
-        $body = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $error = curl_error($ch);
+        $body = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch);
         curl_close($ch);
-
-        if ($error) {
-            throw new \RuntimeException("Stripe Verbindungsfehler: {$error}");
-        }
-
-        $decoded = json_decode($body, true) ?? [];
-
-        if ($httpCode >= 400) {
-            $msg = $decoded['error']['message'] ?? "HTTP {$httpCode}";
-            error_log("StripeService HTTP {$httpCode}: {$msg}");
-        }
-
-        return $decoded;
+        if ($err) throw new \RuntimeException("Stripe Fehler: {$err}");
+        $d = json_decode($body, true) ?? [];
+        if ($code >= 400) error_log("StripeService HTTP {$code}: " . ($d['error']['message'] ?? ''));
+        return $d;
     }
 }
