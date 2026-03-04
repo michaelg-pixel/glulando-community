@@ -1,16 +1,9 @@
 /**
- * glulando SPA — Admin Button Patches v2
+ * glulando SPA — Admin Button Patches v3
  * FIX: Alle Admin-CRUD-Calls verwenden /admin/ Prefix
- * Ersetzt prompt()-Aufrufe durch Editor-Modals
- * Fixt toggle/delete Buttons mit korrekten Endpoints
- *
- * Laedt NACH admin-pages.js und admin-editors.js
- * REGEL: < 200 Zeilen!
+ * NEU: 🎬 Videokurs mit KI Button auf Kursseite
  */
 
-// ═══════════════════════════════════════════════════
-// HELPER: Buttons in Tabellen fixen (nach Seiten-Render)
-// ═══════════════════════════════════════════════════
 function fixAdminButtons(selector, fixFn) {
     setTimeout(() => {
         document.querySelectorAll(selector).forEach(btn => {
@@ -25,22 +18,40 @@ function fixAdminButtons(selector, fixFn) {
 }
 
 // ═══════════════════════════════════════════════════
-// PATCH: PageAdminCourses
+// PATCH: PageAdminCourses — + KI-Videokurs Button
 // ═══════════════════════════════════════════════════
 const _origCourses = window.PageAdminCourses;
 window.PageAdminCourses = async function(p, el) {
     if (_origCourses) await _origCourses(p, el);
     setTimeout(() => {
-        // "Neuer Kurs" → Editor Modal
         const addBtn = document.getElementById('add-course-btn');
         if (addBtn && !addBtn.dataset.fixed) {
             addBtn.dataset.fixed = '1';
             const nb = addBtn.cloneNode(true); nb.dataset.fixed = '1';
             addBtn.parentNode.replaceChild(nb, addBtn);
             nb.addEventListener('click', () => openCourseEditor(null, {}, () => Router.navigate('/admin/courses')));
+
+            // 🎬 KI-Videokurs Button daneben einfuegen
+            if (!document.getElementById('ki-videokurs-btn')) {
+                const kiBtn = document.createElement('button');
+                kiBtn.id = 'ki-videokurs-btn';
+                kiBtn.className = 'btn btn-sm';
+                kiBtn.style.cssText = 'background:linear-gradient(135deg,#10b981,#3b82f6);color:#fff;margin-right:8px;';
+                kiBtn.innerHTML = '🎬 Videokurs mit KI';
+                kiBtn.addEventListener('click', () => {
+                    if (window.AdminVideoKurs) {
+                        window.AdminVideoKurs.generate((result) => {
+                            Toast.success('Videokurs erstellt! Seite wird neu geladen...');
+                            setTimeout(() => Router.navigate('/admin/courses'), 1500);
+                        });
+                    } else {
+                        Toast.error('Video-Kurs-Generator nicht geladen.');
+                    }
+                });
+                nb.parentNode.insertBefore(kiBtn, nb);
+            }
         }
 
-        // Toggle Publish → /admin/courses/{id}/publish
         fixAdminButtons('.toggle-publish', (btn) => {
             btn.addEventListener('click', async () => {
                 const newStatus = btn.dataset.pub === '1' ? 'draft' : 'published';
@@ -49,7 +60,6 @@ window.PageAdminCourses = async function(p, el) {
             });
         });
 
-        // Delete → /admin/courses/{id}
         fixAdminButtons('.del-course', (btn) => {
             btn.addEventListener('click', async () => {
                 if (!confirm('Kurs wirklich loeschen?')) return;
@@ -58,7 +68,6 @@ window.PageAdminCourses = async function(p, el) {
             });
         });
 
-        // Edit-Buttons hinzufuegen
         document.querySelectorAll('.toggle-publish').forEach(btn => {
             const row = btn.closest('tr');
             if (!row || row.querySelector('.edit-course')) return;
