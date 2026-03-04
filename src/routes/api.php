@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v3.9.2
- * UPDATE 03.03.2026: MemberDetail Route fuer Mitglied-Detailansicht
+ * glulando.de — Route Definitions v3.9.3
+ * UPDATE 04.03.2026: BookingController statt AddOnController für Booking-Routen
  */
 
 use Glulando\Core\Router;
@@ -46,6 +46,7 @@ use Glulando\Controllers\TutorialVideoController;
 use Glulando\Controllers\PlanController;
 use Glulando\Controllers\GamificationController;
 use Glulando\Controllers\MemberDetailController;
+use Glulando\Controllers\BookingController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -80,9 +81,9 @@ return function (Router $router) {
     $router->post('/api/v1/p/{slug}/optin', [LandingPageController::class, 'optinSubmit']);
 
     // SmartBooking public
-    $router->get('/api/v1/booking/{slug}/available', [AddOnController::class, 'bookingAvailable']);
-    $router->post('/api/v1/booking/{slug}/book', [AddOnController::class, 'bookingBook']);
-    $router->post('/api/v1/booking/{id}/cancel', [AddOnController::class, 'bookingCancel']);
+    $router->get('/api/v1/booking/{slug}/available', [BookingController::class, 'bookingAvailable']);
+    $router->post('/api/v1/booking/{slug}/book', [BookingController::class, 'bookingBook']);
+    $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
 
     // === AUTH REQUIRED ===
     $router->group('/api/v1', function ($r) {
@@ -200,8 +201,8 @@ return function (Router $router) {
         $r->get('/crm/pipeline', [AddOnController::class, 'crmPipeline']);
         $r->get('/crm/stats', [AddOnController::class, 'crmStats']);
         $r->post('/crm/import', [AddOnController::class, 'crmImport']);
-        $r->get('/booking/my-appointments', [AddOnController::class, 'bookingMyAppointments']);
-        $r->patch('/booking/appointments/{id}/cancel', [AddOnController::class, 'bookingCancelMember']);
+        $r->get('/booking/my-appointments', [BookingController::class, 'bookingMyAppointments']);
+        $r->patch('/booking/appointments/{id}/cancel', [BookingController::class, 'bookingCancelMember']);
         $r->get('/tutorial-videos/page', [TutorialVideoController::class, 'getForPage']);
         $r->post('/agent/assets/create-package', [AssetController::class, 'agentCreatePackage']);
         $r->post('/agent/assets/{id}/add-item', [AssetController::class, 'agentAddItem']);
@@ -395,13 +396,13 @@ return function (Router $router) {
         $r->patch('/legal/{id}/publish', [ComplianceController::class, 'adminPublishLegalPage']);
         $r->get('/compliance/consents', [ComplianceController::class, 'adminConsentOverview']);
         $r->get('/compliance/opt-ins', [ComplianceController::class, 'adminOptInStatus']);
-        $r->get('/booking/slots', [AddOnController::class, 'bookingSlots']);
-        $r->post('/booking/slots', [AddOnController::class, 'bookingCreateSlot']);
-        $r->patch('/booking/slots/{id}', [AddOnController::class, 'bookingUpdateSlot']);
-        $r->delete('/booking/slots/{id}', [AddOnController::class, 'bookingDeleteSlot']);
-        $r->get('/booking/appointments', [AddOnController::class, 'bookingAppointments']);
-        $r->patch('/booking/appointments/{id}', [AddOnController::class, 'bookingUpdateAppointment']);
-        $r->get('/booking/stats', [AddOnController::class, 'bookingStats']);
+        $r->get('/booking/slots', [BookingController::class, 'bookingSlots']);
+        $r->post('/booking/slots', [BookingController::class, 'bookingCreateSlot']);
+        $r->patch('/booking/slots/{id}', [BookingController::class, 'bookingUpdateSlot']);
+        $r->delete('/booking/slots/{id}', [BookingController::class, 'bookingDeleteSlot']);
+        $r->get('/booking/appointments', [BookingController::class, 'bookingAppointments']);
+        $r->patch('/booking/appointments/{id}', [BookingController::class, 'bookingUpdateAppointment']);
+        $r->get('/booking/stats', [BookingController::class, 'bookingStats']);
         $r->get('/gamification/rewards', [GamificationController::class, 'adminRewards']);
         $r->post('/gamification/rewards', [GamificationController::class, 'adminCreateReward']);
         $r->patch('/gamification/rewards/{id}', [GamificationController::class, 'adminUpdateReward']);
@@ -462,15 +463,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.2', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.3', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.2', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.3', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.9.2','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.9.3','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
