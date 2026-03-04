@@ -1,0 +1,88 @@
+<?php
+/**
+ * glulando — SuperAdmin Routes (SuperAdmin-Rolle erforderlich)
+ * Dashboard, Tenants, Billing, Compliance, Support, Tutorial Videos
+ */
+
+use Glulando\Controllers\SuperAdminController;
+use Glulando\Controllers\CustomDomainController;
+use Glulando\Controllers\BillingController;
+use Glulando\Controllers\AffiliateController;
+use Glulando\Controllers\ComplianceController;
+use Glulando\Controllers\SupportController;
+use Glulando\Controllers\TutorialVideoController;
+use Glulando\Middleware\AuthMiddleware;
+use Glulando\Middleware\RoleMiddleware;
+
+return function ($router) {
+
+    $router->group('/api/v1/superadmin', function ($r) {
+        // Dashboard
+        $r->get('/dashboard', [SuperAdminController::class, 'dashboard']);
+        $r->get('/search', [SuperAdminController::class, 'globalSearch']);
+
+        // Tenants
+        $r->get('/tenants', [SuperAdminController::class, 'tenants']);
+        $r->post('/tenants', [SuperAdminController::class, 'createTenant']);
+        $r->patch('/tenants/{id}', [SuperAdminController::class, 'updateTenantStatus']);
+        $r->get('/tenants/{id}/detail', [SuperAdminController::class, 'tenantDetail']);
+        $r->post('/tenants/{id}/suspend', [SuperAdminController::class, 'suspendTenant']);
+        $r->post('/tenants/{id}/reactivate', [SuperAdminController::class, 'reactivateTenant']);
+        $r->post('/tenants/{id}/impersonate', [SuperAdminController::class, 'impersonate']);
+
+        // WebApps
+        $r->get('/webapps', [SuperAdminController::class, 'webapps']);
+        $r->get('/webapps/{id}/features', [SuperAdminController::class, 'webappFeatures']);
+        $r->patch('/webapps/{id}/features', [SuperAdminController::class, 'toggleFeature']);
+
+        // Contracts & Credits
+        $r->get('/contracts', [SuperAdminController::class, 'contracts']);
+        $r->post('/contracts/remind', [SuperAdminController::class, 'remindContracts']);
+        $r->get('/credits', [SuperAdminController::class, 'creditsOverview']);
+        $r->post('/credits/adjust', [SuperAdminController::class, 'adjustCredits']);
+
+        // Settings
+        $r->get('/settings', [SuperAdminController::class, 'settings']);
+        $r->patch('/settings', [SuperAdminController::class, 'updateSettings']);
+        $r->post('/maintenance', [SuperAdminController::class, 'toggleMaintenance']);
+        $r->get('/audit-log', [SuperAdminController::class, 'auditLog']);
+
+        // Domains
+        $r->get('/domains', [CustomDomainController::class, 'superadminIndex']);
+        $r->post('/domains/{id}/retry-ssl', [CustomDomainController::class, 'retrySsl']);
+
+        // Billing
+        $r->get('/billing/revenue', [BillingController::class, 'revenue']);
+        $r->post('/billing/activate', [BillingController::class, 'manualActivate']);
+        $r->get('/billing/plans', [BillingController::class, 'availablePlans']);
+
+        // Affiliates
+        $r->get('/affiliates', [AffiliateController::class, 'superadminIndex']);
+        $r->patch('/affiliates/{id}', [AffiliateController::class, 'superadminUpdate']);
+        $r->post('/affiliates/assets', [AffiliateController::class, 'superadminCreateAsset']);
+        $r->get('/affiliates/top', [AffiliateController::class, 'superadminTopAffiliates']);
+
+        // Compliance
+        $r->get('/compliance/deletions', [ComplianceController::class, 'superadminDeletions']);
+        $r->patch('/compliance/deletions/{id}', [ComplianceController::class, 'superadminProcessDeletion']);
+        $r->post('/compliance/data-export/{uid}', [ComplianceController::class, 'superadminDataExport']);
+        $r->get('/compliance/consent-stats', [ComplianceController::class, 'superadminConsentStats']);
+        $r->get('/launch/checklist', [ComplianceController::class, 'launchChecklist']);
+        $r->get('/launch/readiness', [ComplianceController::class, 'launchReadiness']);
+
+        // Support
+        $r->get('/support/tickets', [SupportController::class, 'saTickets']);
+        $r->post('/support/tickets', [SupportController::class, 'saCreateTicket']);
+        $r->get('/support/tickets/{id}', [SupportController::class, 'saShowTicket']);
+        $r->patch('/support/tickets/{id}', [SupportController::class, 'saUpdateTicket']);
+        $r->post('/support/tickets/{id}/messages', [SupportController::class, 'saSendMessage']);
+        $r->get('/support/stats', [SupportController::class, 'saStats']);
+
+        // Tutorial Videos
+        $r->get('/tutorial-videos', [TutorialVideoController::class, 'index']);
+        $r->post('/tutorial-videos', [TutorialVideoController::class, 'upsert']);
+        $r->delete('/tutorial-videos/{page_key}', [TutorialVideoController::class, 'delete']);
+        $r->patch('/tutorial-videos/{id}/toggle', [TutorialVideoController::class, 'toggle']);
+
+    }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
+};
