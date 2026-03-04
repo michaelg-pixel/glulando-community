@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Quiz Controller v1.0
+ * glulando.de — Quiz Controller v1.1
+ * FIX v1.1 04.03.2026: getWebApp nutzt jetzt $GLOBALS['webapp_id'] (gesetzt von TenantMiddleware)
  * Quizze für Videokurse: Admin CRUD + KI-Generierung + Member-Flow
  */
 
@@ -116,10 +117,10 @@ class QuizController
                 (int)($input['pass_percentage'] ?? 70),
                 (int)($input['max_attempts'] ?? 0),
                 (int)($input['time_limit_minutes'] ?? 0),
-                (bool)($input['shuffle_questions'] ?? false),
-                (bool)($input['shuffle_answers'] ?? false),
-                (bool)($input['show_correct_answers'] ?? true),
-                (bool)($input['is_gate'] ?? false),
+                (bool)($input['shuffle_questions'] ?? false) ? 1 : 0,
+                (bool)($input['shuffle_answers'] ?? false) ? 1 : 0,
+                (bool)($input['show_correct_answers'] ?? true) ? 1 : 0,
+                (bool)($input['is_gate'] ?? false) ? 1 : 0,
                 $user->sub
             ]
         );
@@ -183,7 +184,6 @@ class QuizController
         );
         if (!$quiz) { Response::error('Quiz nicht gefunden.', 404); }
 
-        // Cascade delete
         $questions = $this->db->query("SELECT id FROM quiz_questions WHERE quiz_id = ?", [$quizId]);
         foreach ($questions as $q) {
             $this->db->execute("DELETE FROM quiz_answers WHERE question_id = ?", [$q->id]);
@@ -203,7 +203,7 @@ class QuizController
         $quizId = (int)($params['id'] ?? 0);
 
         $quiz = $this->db->queryOne(
-            "SELECT id, question_count FROM quizzes WHERE id = ? AND webapp_id = ?",
+            "SELECT id FROM quizzes WHERE id = ? AND webapp_id = ?",
             [$quizId, $webapp->id]
         );
         if (!$quiz) { Response::error('Quiz nicht gefunden.', 404); }
@@ -264,7 +264,6 @@ class QuizController
             ]
         );
 
-        // Antworten hinzufügen
         $answers = $input['answers'] ?? [];
         foreach ($answers as $i => $a) {
             $this->db->insert(
@@ -274,7 +273,6 @@ class QuizController
         }
 
         $this->updateQuestionCount($quizId);
-
         Response::success(['id' => $questionId], 'Frage hinzugefügt.', 201);
     }
 
@@ -317,7 +315,6 @@ class QuizController
             $this->db->execute("UPDATE quiz_questions SET " . implode(', ', $fields) . " WHERE id = ?", $values);
         }
 
-        // Antworten komplett ersetzen wenn mitgegeben
         if (isset($input['answers']) && is_array($input['answers'])) {
             $this->db->execute("DELETE FROM quiz_answers WHERE question_id = ?", [$questionId]);
             foreach ($input['answers'] as $i => $a) {
@@ -415,7 +412,6 @@ class QuizController
         $difficulty = $input['difficulty'] ?? 'medium';
         $videoId = $input['video_id'] ?? $quiz->video_id;
 
-        // Video-Kontext aufbauen
         $videoContext = $this->buildVideoContext($quiz, $videoId);
 
         $prompt = "Du bist ein Quiz-Ersteller für Online-Kurse im deutschsprachigen Raum.
@@ -455,7 +451,6 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
   }
 ]";
 
-        // KI aufrufen (Gemini bevorzugt)
         $aiConfig = $this->db->queryOne(
             "SELECT gemini_api_key, openai_api_key FROM webapp_api_configs WHERE webapp_id = ?",
             [$webapp->id]
@@ -466,14 +461,12 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
             Response::error('Kein KI-API-Key konfiguriert. Bitte unter Einstellungen > API-Keys hinterlegen.', 422);
         }
 
-        // Gemini API Call
         $generated = $this->callGeminiForQuiz($apiKey, $prompt);
 
         if (!$generated || !is_array($generated)) {
             Response::error('KI konnte keine Fragen generieren. Bitte erneut versuchen.', 500);
         }
 
-        // Credits abbuchen
         $this->db->execute(
             "UPDATE webapp_credits SET balance = balance - ?, total_used = total_used + ? WHERE webapp_id = ?",
             [$cost, $cost, $webapp->id]
@@ -485,11 +478,9 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
             [$webapp->id, $user->sub, -$cost, (int)$newBalance->balance]
         );
 
-        // generated_by aktualisieren
         $currentType = $quiz->generated_by;
-        $newType = $currentType === 'manual' ? 'ai' : 'mixed';
         $existingQuestions = $this->db->queryOne("SELECT COUNT(*) as cnt FROM quiz_questions WHERE quiz_id = ?", [$quizId]);
-        if ((int)$existingQuestions->cnt > 0) { $newType = 'mixed'; }
+        $newType = (int)$existingQuestions->cnt > 0 ? 'mixed' : 'ai';
         $this->db->execute("UPDATE quizzes SET generated_by = ? WHERE id = ?", [$newType, $quizId]);
 
         Response::success([
@@ -497,7 +488,7 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
             'count' => count($generated),
             'credits_used' => $cost,
             'balance' => (int)$newBalance->balance
-        ], count($generated) . ' Fragen generiert. Prüfe und übernimm die passenden.');
+        ], count($generated) . ' Fragen generiert.');
     }
 
     public function importGenerated(array $params): void
@@ -572,13 +563,12 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
         $overview = $this->db->queryOne(
             "SELECT COUNT(*) as total_attempts,
                     ROUND(AVG(percentage), 1) as avg_score,
-                    ROUND(SUM(CASE WHEN passed = 1 THEN 1 ELSE 0 END) / COUNT(*) * 100, 1) as pass_rate,
+                    ROUND(SUM(CASE WHEN passed = 1 THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0) * 100, 1) as pass_rate,
                     ROUND(AVG(time_spent_seconds), 0) as avg_time_seconds
              FROM quiz_attempts WHERE quiz_id = ? AND completed_at IS NOT NULL",
             [$quizId]
         );
 
-        // Häufig falsche Fragen
         $attempts = $this->db->query(
             "SELECT answers_json FROM quiz_attempts WHERE quiz_id = ? AND completed_at IS NOT NULL",
             [$quizId]
@@ -588,6 +578,7 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
         $totalAnswered = [];
         foreach ($attempts as $a) {
             $answers = json_decode($a->answers_json ?? '{}', true);
+            if (!is_array($answers)) continue;
             foreach ($answers as $qId => $detail) {
                 $totalAnswered[$qId] = ($totalAnswered[$qId] ?? 0) + 1;
                 if (!($detail['is_correct'] ?? true)) {
@@ -601,12 +592,11 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
             $total = $totalAnswered[$qId] ?? 1;
             $rate = round(($errors / $total) * 100, 1);
             $q = $this->db->queryOne("SELECT question_text FROM quiz_questions WHERE id = ?", [(int)$qId]);
+            if (!$q) continue;
             $hardQuestions[] = [
                 'question_id' => (int)$qId,
                 'question_text' => $q->question_text ?? '',
                 'error_rate' => $rate,
-                'wrong_count' => $errors,
-                'total_count' => $total
             ];
         }
         usort($hardQuestions, fn($a, $b) => $b['error_rate'] <=> $a['error_rate']);
@@ -658,7 +648,7 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
              FROM quizzes WHERE id = ? AND webapp_id = ? AND status = 'published'",
             [$quizId, $webapp->id]
         );
-        if (!$quiz) { Response::error('Quiz nicht gefunden.', 404); }
+        if (!$quiz) { Response::error('Quiz nicht verfügbar.', 404); }
 
         $questions = $this->db->query(
             "SELECT id, type, question_text, image_url, video_timestamp, points
@@ -674,17 +664,13 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
                  WHERE question_id = ? ORDER BY sort_order ASC",
                 [$q->id]
             );
-            // NICHT is_correct mitsenden an Member!
             $q->answers = $answers;
             $items[] = $q;
         }
 
-        // Optional mischen
         if ($quiz->shuffle_questions) { shuffle($items); }
         if ($quiz->shuffle_answers) {
-            foreach ($items as &$q) {
-                shuffle($q->answers);
-            }
+            foreach ($items as &$q) { shuffle($q->answers); }
         }
 
         Response::success(['quiz' => $quiz, 'questions' => $items]);
@@ -728,7 +714,6 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
         );
         if (!$quiz) { Response::error('Quiz nicht verfügbar.', 404); }
 
-        // Max-Versuche prüfen
         if ($quiz->max_attempts > 0) {
             $count = $this->db->queryOne(
                 "SELECT COUNT(*) as cnt FROM quiz_attempts WHERE quiz_id = ? AND user_id = ?",
@@ -743,7 +728,6 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
         $startedAt = $input['started_at'] ?? null;
         $timeSpent = $input['time_spent_seconds'] ?? 0;
 
-        // Fragen + korrekte Antworten laden
         $questions = $this->db->query(
             "SELECT id, type, points, explanation FROM quiz_questions 
              WHERE quiz_id = ? AND is_active = 1",
@@ -762,10 +746,9 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
             );
 
             $correctIds = array_map(fn($a) => (string)$a->id, array_filter($correctAnswers, fn($a) => $a->is_correct));
-            $selectedIds = array_map('strval', $submitted[$q->id] ?? []);
-
-            // Single array wrapping
+            $selectedIds = $submitted[$q->id] ?? [];
             if (!is_array($selectedIds)) { $selectedIds = [$selectedIds]; }
+            $selectedIds = array_map('strval', $selectedIds);
 
             $isCorrect = $this->evaluateAnswer($q->type, $correctIds, $selectedIds);
             if ($isCorrect) { $score += (int)$q->points; }
@@ -800,7 +783,6 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
             ]
         );
 
-        // course_progress.quiz_passed aktualisieren
         if ($passed && $quiz->video_id) {
             $this->db->execute(
                 "UPDATE course_progress SET quiz_passed = 1 
@@ -817,7 +799,7 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
             'pass_percentage' => (int)$quiz->pass_percentage,
             'attempt_number' => (int)$attemptNum->next,
             'details' => $quiz->show_correct_answers ? $details : null
-        ], $passed ? '🎉 Bestanden!' : 'Leider nicht bestanden. Versuch es erneut!');
+        ], $passed ? '🎉 Bestanden!' : 'Leider nicht bestanden.');
     }
 
     public function myAttempts(array $params): void
@@ -874,15 +856,11 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
     private function evaluateAnswer(string $type, array $correctIds, array $selectedIds): bool
     {
         if (empty($correctIds) || empty($selectedIds)) { return false; }
-
         sort($correctIds);
         sort($selectedIds);
-
         if ($type === 'single_choice' || $type === 'true_false') {
             return count($selectedIds) === 1 && in_array($selectedIds[0], $correctIds);
         }
-
-        // multiple_choice: exakt gleiche Auswahl
         return $correctIds === $selectedIds;
     }
 
@@ -901,7 +879,6 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
     private function buildVideoContext(object $quiz, ?string $videoId): string
     {
         $context = "Kurstitel: {$quiz->course_title}\n";
-
         if ($videoId) {
             $videoIds = json_decode($quiz->video_ids ?? '[]', true) ?: [];
             foreach ($videoIds as $v) {
@@ -917,7 +894,6 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
                 }
             }
         }
-
         $context .= "\nBitte generiere Fragen die das Verständnis des Kurs-Inhalts testen.";
         return $context;
     }
@@ -925,7 +901,6 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
     private function callGeminiForQuiz(string $apiKey, string $prompt): ?array
     {
         $url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' . $apiKey;
-
         $payload = json_encode([
             'contents' => [['parts' => [['text' => $prompt]]]],
             'generationConfig' => [
@@ -934,7 +909,6 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
                 'responseMimeType' => 'application/json'
             ]
         ]);
-
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
@@ -943,22 +917,16 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 30
         ]);
-
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
-
         if ($httpCode !== 200 || !$response) { return null; }
-
         $data = json_decode($response, true);
         $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? null;
         if (!$text) { return null; }
-
-        // JSON parsen (ggf. Markdown-Fence entfernen)
         $text = trim($text);
         $text = preg_replace('/^```json\s*/', '', $text);
         $text = preg_replace('/\s*```$/', '', $text);
-
         $parsed = json_decode($text, true);
         return is_array($parsed) ? $parsed : null;
     }
@@ -972,6 +940,16 @@ Antworte NUR mit validem JSON Array, kein Markdown, kein Preamble:
 
     private function getWebApp(object $user): object
     {
+        // v1.1: Nutze $GLOBALS['webapp_id'] (gesetzt von TenantMiddleware) wie alle anderen Controller
+        $webappId = $GLOBALS['webapp_id'] ?? null;
+        if ($webappId) {
+            $webapp = $this->db->queryOne(
+                "SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active'",
+                [$webappId]
+            );
+            if ($webapp) return $webapp;
+        }
+        // Fallback: über User → Tenant → Webapp
         $webapp = $this->db->queryOne(
             "SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1",
             [$user->sub]
