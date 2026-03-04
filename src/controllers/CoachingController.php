@@ -1,18 +1,13 @@
 <?php
 /**
- * glulando.de — Coaching Controller v1.1
- * UPDATE 04.03.2026: KI-Agent Auto-Reply via CoachingAiService
- *
- * 1:1 Coaching-Room: Chat zwischen Coach (Admin/KI) und Member.
- * Wenn coaching_agent_config.agent_enabled = 1, antwortet die KI
- * automatisch auf Member-Nachrichten.
+ * glulando.de — Coaching Controller v1.2
+ * UPDATE 04.03.2026: KI-Agent Auto-Reply (lazy-loaded, crash-safe)
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
-use Glulando\Services\CoachingAiService;
 
 class CoachingController
 {
@@ -96,14 +91,17 @@ class CoachingController
         $this->db->insert("INSERT INTO coaching_messages (session_id, sender_id, content, message_type, created_at) VALUES (?, ?, ?, 'system', NOW())",
             [$sessionId, $user->sub, "Coaching-Session gestartet"]);
 
-        // KI-Begrüßung senden wenn Agent aktiv
-        $aiService = new CoachingAiService();
-        $agentConfig = $aiService->getAgentConfig((int)$webapp->id);
-        if ($agentConfig && !empty($agentConfig->greeting_message)) {
-            $this->db->insert(
-                "INSERT INTO coaching_messages (session_id, sender_id, content, message_type, is_ai_generated, created_at) VALUES (?, ?, ?, 'text', 1, NOW())",
-                [$sessionId, $user->sub, $agentConfig->greeting_message]
-            );
+        // KI-Begrüßung senden wenn Agent aktiv (crash-safe)
+        try {
+            $agentCfg = $this->db->queryOne("SELECT greeting_message FROM coaching_agent_config WHERE webapp_id = ? AND agent_enabled = 1", [$webapp->id]);
+            if ($agentCfg && !empty($agentCfg->greeting_message)) {
+                $this->db->insert(
+                    "INSERT INTO coaching_messages (session_id, sender_id, content, message_type, is_ai_generated, created_at) VALUES (?, ?, ?, 'text', 1, NOW())",
+                    [$sessionId, $user->sub, $agentCfg->greeting_message]
+                );
+            }
+        } catch (\Throwable $e) {
+            error_log("CoachingController: Greeting-Fehler: " . $e->getMessage());
         }
 
         Response::success(['session_id' => $sessionId, 'title' => $title], 'Coaching-Session erstellt.', 201);
@@ -277,22 +275,15 @@ class CoachingController
 
         $responseData = ['message' => $this->formatMessage($msg, $user->sub)];
 
-        // ── KI-Auto-Reply wenn Member schreibt und Agent aktiv ──
+        // KI-Auto-Reply wenn Member schreibt und Agent aktiv (lazy-load, crash-safe)
         if ($role === 'member' && $messageType === 'text' && !empty($content)) {
             try {
-                $aiService = new CoachingAiService();
+                $aiService = new \Glulando\Services\CoachingAiService();
                 $agentConfig = $aiService->getAgentConfig((int)$session->webapp_id);
 
                 if ($agentConfig) {
-                    $aiResult = $aiService->generateReply(
-                        $sessionId,
-                        (int)$session->webapp_id,
-                        (int)$session->coach_id,
-                        $content,
-                        $agentConfig
-                    );
+                    $aiResult = $aiService->generateReply($sessionId, (int)$session->webapp_id, (int)$session->coach_id, $content, $agentConfig);
 
-                    // KI-Antwort laden und mitliefern
                     $aiMsg = $this->db->queryOne(
                         "SELECT cm.*, u.name as sender_name, u.avatar_url as sender_avatar, u.role as sender_role
                          FROM coaching_messages cm JOIN users u ON u.id = cm.sender_id WHERE cm.id = ?",
@@ -340,9 +331,9 @@ class CoachingController
     {
         return [
             'id' => $m->id, 'content' => $m->content, 'message_type' => $m->message_type,
-            'media_url' => $m->media_url, 'is_mine' => (int) $m->sender_id === $currentUserId,
-            'is_read' => (bool) $m->is_read, 'is_ai' => (bool) ($m->is_ai_generated ?? false),
-            'sender' => ['id' => $m->sender_id, 'name' => $m->sender_name, 'avatar' => $m->sender_avatar, 'role' => $m->sender_role],
+            'media_url' => $m->media_url ?? null, 'is_mine' => (int) $m->sender_id === $currentUserId,
+            'is_read' => (bool) ($m->is_read ?? false), 'is_ai' => (bool) ($m->is_ai_generated ?? false),
+            'sender' => ['id' => $m->sender_id, 'name' => $m->sender_name ?? '', 'avatar' => $m->sender_avatar ?? null, 'role' => $m->sender_role ?? ''],
             'created_at' => $m->created_at,
         ];
     }
@@ -350,8 +341,8 @@ class CoachingController
     private function formatSession(object $s): array
     {
         return [
-            'id' => $s->id, 'title' => $s->title, 'status' => $s->status, 'notes' => $s->notes,
-            'member' => ['id' => $s->member_id, 'name' => $s->member_name, 'email' => $s->member_email, 'avatar' => $s->member_avatar],
+            'id' => $s->id, 'title' => $s->title, 'status' => $s->status, 'notes' => $s->notes ?? null,
+            'member' => ['id' => $s->member_id, 'name' => $s->member_name ?? '', 'email' => $s->member_email ?? '', 'avatar' => $s->member_avatar ?? null],
             'started_at' => $s->started_at, 'ended_at' => $s->ended_at, 'created_at' => $s->created_at, 'updated_at' => $s->updated_at,
         ];
     }
