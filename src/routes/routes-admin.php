@@ -33,6 +33,7 @@ use Glulando\Controllers\SupportController;
 use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\BookingController;
 use Glulando\Controllers\GamificationController;
+use Glulando\Controllers\StripeProductController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -216,6 +217,13 @@ return function ($router) {
         $r->get('/billing/plans', [BillingController::class, 'availablePlans']);
         $r->post('/billing/checkout', [BillingController::class, 'createCheckout']);
         $r->post('/billing/portal', [BillingController::class, 'customerPortal']);
+
+        // Stripe Products (Admin-Produkte mit Aktionen)
+        $r->get('/stripe/products', [StripeProductController::class, 'index']);
+        $r->post('/stripe/products', [StripeProductController::class, 'create']);
+        $r->patch('/stripe/products/{id}', [StripeProductController::class, 'update']);
+        $r->delete('/stripe/products/{id}', [StripeProductController::class, 'delete']);
+        $r->post('/stripe/products/{id}/checkout-link', [StripeProductController::class, 'checkoutLink']);
 
         // Courses
         $r->get('/courses', [CourseController::class, 'index']);
