@@ -11,6 +11,7 @@ Admin pflegt seinen Produkt-Katalog (eigene Produkte + Affiliate-Empfehlungen)
 KI-Agent analysiert Member-Gespräch laufend auf Purchase-Intent-Signale
 Ab Score >= 3 → Agent empfiehlt das passende Produkt kontextuell
 Cooldown verhindert wiederholte Empfehlungen desselben Produkts
+Bereits gekaufte Produkte werden NIE wieder empfohlen (Kauf-Blacklist)
 ```
 
 ---
@@ -57,11 +58,14 @@ CREATE TABLE member_purchase_intent (
     last_signal_at  TIMESTAMP NULL,
     recommended_at  TIMESTAMP NULL,     -- wann zuletzt empfohlen
     clicked_at      TIMESTAMP NULL,     -- hat Member auf Link geklickt?
-    converted_at    TIMESTAMP NULL,     -- hat Member gekauft? (Webhook)
+    converted_at    TIMESTAMP NULL,     -- Kaufzeitpunkt (gesetzt via Webhook)
+    converted_source VARCHAR(50) NULL,  -- 'stripe','digistore24','manual'
+    -- converted_at gesetzt = Produkt wird NIE mehr empfohlen
     created_at      TIMESTAMP DEFAULT NOW(),
     updated_at      TIMESTAMP DEFAULT NOW() ON UPDATE NOW(),
     UNIQUE KEY uq_intent (user_id, product_id),
-    INDEX idx_webapp_user (webapp_id, user_id)
+    INDEX idx_webapp_user (webapp_id, user_id),
+    INDEX idx_converted   (converted_at)
 );
 ```
 
@@ -82,8 +86,74 @@ Der KI-Agent erhöht den Score wenn der Member diese Signale zeigt:
 
 Empfehlung wird ausgelöst wenn:
   intent_score >= 3
+  UND converted_at IS NULL           ← Pflicht: noch nicht gekauft
   UND recommended_at > cooldown_days Tage alt (oder NULL)
   UND Produkt-Tags matchen mit Kontext der letzten 5 Nachrichten
+```
+
+---
+
+## 🚫 KAUF-BLACKLIST (Pflichtfeature)
+
+```
+Wenn Member ein Produkt kauft → converted_at wird gesetzt → Empfehlungen stoppen.
+
+Drei Wege wie converted_at gesetzt wird:
+
+1. STRIPE WEBHOOK (eigene Produkte):
+   checkout.session.completed → metadata.product_id vorhanden
+   → UPDATE member_purchase_intent SET converted_at = NOW(), converted_source = 'stripe'
+     WHERE user_id = ? AND product_id = ?
+
+2. DIGISTORE24 IPN WEBHOOK (eigene Produkte + Affiliates):
+   event = 'order_completed' → buyer_email matchen → user_id ermitteln
+   → UPDATE member_purchase_intent SET converted_at = NOW(), converted_source = 'digistore24'
+
+3. MANUELLE MARKIERUNG (Admin):
+   Admin kann im Intent-Analytics Tab einen Member manuell als "Käufer" markieren
+   (z.B. wenn Kauf außerhalb der Plattform erfolgte)
+   → UPDATE ... SET converted_at = NOW(), converted_source = 'manual'
+```
+
+### Logik im AgentController
+
+```php
+// Vor jeder Empfehlung prüfen ob bereits gekauft
+private function isAlreadyPurchased(int $userId, int $productId): bool
+{
+    $row = $this->db->queryOne(
+        'SELECT converted_at FROM member_purchase_intent
+         WHERE user_id = ? AND product_id = ? AND converted_at IS NOT NULL',
+        [$userId, $productId]
+    );
+    return $row !== null;
+}
+
+// Nur empfehlen wenn NICHT bereits gekauft
+if (!$this->isAlreadyPurchased($userId, $product['id'])) {
+    // Empfehlung generieren
+}
+```
+
+### Webhook-Handler Erweiterung
+
+```php
+// WebhookController::handleStripe() — Erweiterung
+case 'checkout.session.completed':
+    $productId = $session->metadata->admin_product_id ?? null;
+    $userId    = $session->metadata->user_id ?? null;
+
+    if ($productId && $userId) {
+        $this->db->execute(
+            'INSERT INTO member_purchase_intent
+             (user_id, webapp_id, product_id, converted_at, converted_source)
+             VALUES (?, ?, ?, NOW(), "stripe")
+             ON DUPLICATE KEY UPDATE
+             converted_at = NOW(), converted_source = "stripe"',
+            [$userId, $webappId, $productId]
+        );
+    }
+    break;
 ```
 
 ---
@@ -98,6 +168,7 @@ des Admins als Kontext — formatiert und komprimiert.
 
 API-Endpunkt: GET /api/v1/agent/products-context
 → gibt komprimiertes JSON zurück: id, name, description, tags, pitch_mode, buy_url
+→ bereits gekaufte Produkte (converted_at IS NOT NULL) werden HERAUSGEFILTERT
 → wird in den Agent-System-Prompt als Sektion "VERFÜGBARE PRODUKTE" eingefügt
 → max. 2000 Tokens — bei vielen Produkten: nur aktive + nach sort_order
 ```
@@ -105,8 +176,6 @@ API-Endpunkt: GET /api/v1/agent/products-context
 ### Intent-Detection im AgentController
 
 ```php
-// AgentController::detectPurchaseIntent()
-
 private function detectPurchaseIntent(int $userId, int $webappId, string $message): void
 {
     $signals = [
@@ -175,7 +244,7 @@ HARD PITCH (pitch_mode = 'hard'):
 +----------------------------------------------------+
 ```
 
-### Produkt-Formular (Modal — max. 2 Spalten auf Desktop, 1 auf Mobile)
+### Produkt-Formular (Modal — 2 Spalten Desktop, 1 Spalte Mobile)
 
 ```
 Name:                 [_______________________________]
@@ -195,11 +264,13 @@ Aktiv:                [✓]
 ### Tab 3 — Intent Analytics
 
 ```
-Produkt           Empfohlen  Geklickt  Konversionen
--------------------------------------------------
-Kurs: E-Mail      47x        23x       8  (17%)
-Coaching 1:1      12x         7x       2  (17%)
-Builderall        31x        14x       5  (16%)
+Produkt           Empfohlen  Geklickt  Käufer   Conv.%
+------------------------------------------------------
+Kurs: E-Mail      47x        23x       8        17%
+Coaching 1:1      12x         7x       2        17%
+Builderall        31x        14x       5        16%
+
+[Member als Käufer markieren] ← manuelle Blacklist-Markierung
 ```
 
 ---
@@ -208,18 +279,19 @@ Builderall        31x        14x       5  (16%)
 
 ```
 Admin — CRUD:
-GET    /api/v1/admin/products              → Alle Produkte der WebApp
-POST   /api/v1/admin/products              → Produkt anlegen
-PATCH  /api/v1/admin/products/{id}         → Produkt bearbeiten
-DELETE /api/v1/admin/products/{id}         → Produkt löschen
+GET    /api/v1/admin/products                      → Alle Produkte der WebApp
+POST   /api/v1/admin/products                      → Produkt anlegen
+PATCH  /api/v1/admin/products/{id}                 → Produkt bearbeiten
+DELETE /api/v1/admin/products/{id}                 → Produkt löschen
 
-Admin — Analytics:
-GET    /api/v1/admin/products/analytics    → Intent-Statistiken (30 Tage)
+Admin — Analytics + Blacklist:
+GET    /api/v1/admin/products/analytics            → Intent-Statistiken (30 Tage)
+POST   /api/v1/admin/products/{id}/mark-purchased  → Member manuell als Käufer markieren
 
 Agent — Intern:
-GET    /api/v1/agent/products-context      → Komprimierter Kontext für System-Prompt
-POST   /api/v1/agent/intent/signal         → Intent-Signal melden + Score erhöhen
-POST   /api/v1/agent/intent/click          → Click auf Empfehlung tracken
+GET    /api/v1/agent/products-context              → Kontext für System-Prompt (ohne gekaufte)
+POST   /api/v1/agent/intent/signal                 → Intent-Signal melden + Score erhöhen
+POST   /api/v1/agent/intent/click                  → Click auf Empfehlung tracken
 ```
 
 ---
@@ -238,11 +310,13 @@ Tags-Input:       Chip-Input mit Autocomplete
 
 ```
 1. DB:          admin_products + member_purchase_intent anlegen
-2. Service:     ProductService — CRUD + intentScore-Logik
-3. Controller:  ProductController (7 Endpunkte) + AgentController-Erweiterung
-4. Routes:      api.php — neue Endpunkte registrieren
-5. Frontend:    admin-products.js (Tab-Layout, Modal, Analytics)
-6. app.php:     Route /admin/products + Script-Tag mit Cache-Bust
+2. Service:     ProductService — CRUD + intentScore + isAlreadyPurchased-Logik
+3. Webhooks:    StripeWebhookController + Digistore24Controller erweitern
+                → converted_at setzen bei Kauf
+4. Controller:  ProductController (8 Endpunkte) + AgentController-Erweiterung
+5. Routes:      api.php — neue Endpunkte registrieren
+6. Frontend:    admin-products.js (Tab-Layout, Modal, Analytics + manuelle Markierung)
+7. app.php:     Route /admin/products + Script-Tag mit Cache-Bust
 ```
 
 ---
@@ -257,14 +331,11 @@ B) Saison-Steuerung:
    Produkt nur zwischen Start- und Enddatum aktiv
    (z.B. Black-Friday-Angebot 24.11–26.11)
 
-C) Member-Blacklist pro Produkt:
-   Wenn Member bereits gekauft (via Webhook-Flag) → nie wieder empfehlen
-
-D) Empfehlungs-Sequenz:
+C) Empfehlungs-Sequenz:
    Admin definiert Reihenfolge: erst Produkt A, dann B, dann C
    Agent folgt Sequenz pro Member-Journey
 
-E) A/B-Test für Pitches:
+D) A/B-Test für Pitches:
    Zwei Beschreibungsvarianten → Agent wechselt ab
    Analytics zeigen welche Variante besser konvertiert
 ```
