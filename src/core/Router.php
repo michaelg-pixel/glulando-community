@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando.de — Simple Router v2.2
+ * glulando.de — Simple Router v2.3
  * Maps HTTP methods + paths to controller actions
+ * FIX v2.3: IMMER $params als Array übergeben — alle Controller nutzen array $params
+ *           v2.1/v2.2 hatte ...$args genutzt was TypeError verursachte
  * FIX v2.2: Parameterlose Routen erhalten $params Array (statt leere Spread)
- * FIX v2.1: Route-Parameter werden einzeln übergeben statt als Array,
- *           damit Controller-Methoden mit (int $id) korrekt funktionieren.
  */
 
 namespace Glulando\Core;
@@ -91,9 +91,6 @@ class Router
                 // Alle benannten Matches (Route-Parameter)
                 $params = array_filter($matches, 'is_string', ARRAY_FILTER_USE_KEY);
 
-                // Route-Parameter separat merken (vor Middleware-Injection)
-                $routeParams = $params;
-
                 // Inject user context globals from auth payload
                 if (isset($GLOBALS['auth_user'])) {
                     $GLOBALS['user_id'] = $GLOBALS['auth_user']->sub ?? null;
@@ -105,44 +102,25 @@ class Router
                     $result = $middlewareInstance->handle($params);
                     if ($result === false) return;
 
-                    // Nach AuthMiddleware: user_id aus JWT-Payload setzen
                     if (isset($GLOBALS['auth_user']) && !isset($GLOBALS['user_id'])) {
                         $GLOBALS['user_id'] = $GLOBALS['auth_user']->sub ?? null;
                     }
                 }
 
-                // user_id global setzen (falls noch nicht gesetzt)
+                // user_id global setzen
                 if (isset($GLOBALS['auth_user']) && $GLOBALS['auth_user']->sub) {
                     $GLOBALS['user_id'] = (int) $GLOBALS['auth_user']->sub;
                 }
 
-                // Route-Parameter als individuelle Argumente extrahieren
-                // Nur die benannten Regex-Gruppen, keine Middleware-Keys (die mit _ beginnen)
-                $args = [];
-                foreach ($routeParams as $key => $value) {
-                    if (!str_starts_with($key, '_')) {
-                        $args[] = $value;
-                    }
-                }
-
-                // Run handler
+                // v2.3: IMMER $params als Array übergeben
+                // Alle Controller nutzen function xyz(array $params)
+                // und greifen auf $params['id'] etc. zu
                 if (is_array($route['handler'])) {
                     [$class, $handlerMethod] = $route['handler'];
                     $controller = new $class();
-
-                    // FIX v2.2: Wenn keine Route-Parameter vorhanden,
-                    // übergebe $params-Array als Fallback (für parameterlose Controller-Methoden)
-                    if (empty($args)) {
-                        $controller->$handlerMethod($params);
-                    } else {
-                        $controller->$handlerMethod(...$args);
-                    }
+                    $controller->$handlerMethod($params);
                 } else {
-                    if (empty($args)) {
-                        ($route['handler'])($params);
-                    } else {
-                        ($route['handler'])(...$args);
-                    }
+                    ($route['handler'])($params);
                 }
                 return;
             }
