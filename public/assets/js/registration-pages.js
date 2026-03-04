@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Registration Pages v1.0
+ * glulando SPA — Registration Pages v1.1
+ * v1.1: URL-Parameter email/name/redirect für Landing-Page-Flow
  * Admin-Signup (Subdomain + Plan + TOS) + Member-Register (Community-Branding)
  */
 
@@ -22,15 +23,11 @@ async function PageAdminSignup(_, el) {
             <div class="logo"><span>glu</span>lando</div>
             <h1 style="font-size:24px;margin-bottom:4px;">Erstelle deine Community</h1>
             <p class="text-muted" style="margin-bottom:28px;">Starte in unter 2 Minuten dein eigenes KI-Business-Ecosystem</p>
-
-            <!-- STEP INDICATOR -->
             <div class="signup-steps" style="display:flex;gap:4px;margin-bottom:28px;">
                 <div class="step-dot active" style="flex:1;height:4px;border-radius:2px;background:var(--primary);"></div>
                 <div class="step-dot" id="step2-dot" style="flex:1;height:4px;border-radius:2px;background:var(--border);"></div>
                 <div class="step-dot" id="step3-dot" style="flex:1;height:4px;border-radius:2px;background:var(--border);"></div>
             </div>
-
-            <!-- STEP 1: Persoenliche Daten -->
             <div id="signup-step1">
                 <h2 style="font-size:18px;margin-bottom:16px;">1. Deine Daten</h2>
                 <div class="form-row">
@@ -45,8 +42,6 @@ async function PageAdminSignup(_, el) {
                     <input class="form-input" type="password" id="su-pw" required minlength="8" placeholder="Mind. 8 Zeichen" autocomplete="new-password"></div>
                 <button class="btn btn-primary btn-block btn-lg" id="step1-next">Weiter →</button>
             </div>
-
-            <!-- STEP 2: Subdomain + Nische -->
             <div id="signup-step2" class="hidden">
                 <h2 style="font-size:18px;margin-bottom:16px;">2. Deine Community</h2>
                 <div class="form-group"><label class="form-label">Community-Name *</label>
@@ -75,8 +70,6 @@ async function PageAdminSignup(_, el) {
                     <button class="btn btn-primary" id="step2-next" style="flex:2;">Weiter →</button>
                 </div>
             </div>
-
-            <!-- STEP 3: Plan + TOS -->
             <div id="signup-step3" class="hidden">
                 <h2 style="font-size:18px;margin-bottom:16px;">3. Plan waehlen</h2>
                 <div id="plan-cards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:20px;">
@@ -110,12 +103,10 @@ async function PageAdminSignup(_, el) {
                     <button class="btn btn-primary btn-lg" id="submit-signup" style="flex:2;">🚀 Community erstellen</button>
                 </div>
             </div>
-
             <p style="text-align:center;margin-top:20px;"><a href="/login" data-link>Bereits ein Konto? Anmelden</a></p>
         </div>
     </div>`;
 
-    // Subdomain auto-slug + live-check
     const subInput = document.getElementById('su-subdomain');
     const nameInput = document.getElementById('su-name');
     const feedback = document.getElementById('subdomain-feedback');
@@ -146,18 +137,12 @@ async function PageAdminSignup(_, el) {
             try {
                 const res = await fetch(API.base + '/auth/check-subdomain?subdomain=' + encodeURIComponent(val));
                 const data = await res.json();
-                if (data?.data?.available) {
-                    feedback.innerHTML = '<span style="color:#22C55E;">✓ ' + H.esc(val) + '.glulando.de ist verfuegbar!</span>';
-                    subdomainValid = true;
-                } else {
-                    feedback.innerHTML = '<span style="color:#EF4444;">❌ Bereits vergeben</span>';
-                    subdomainValid = false;
-                }
+                if (data?.data?.available) { feedback.innerHTML = '<span style="color:#22C55E;">✓ ' + H.esc(val) + '.glulando.de ist verfuegbar!</span>'; subdomainValid = true; }
+                else { feedback.innerHTML = '<span style="color:#EF4444;">❌ Bereits vergeben</span>'; subdomainValid = false; }
             } catch { feedback.innerHTML = '<span style="color:var(--text-muted);">Offline-Check nicht moeglich</span>'; subdomainValid = true; }
         }, 400);
     }
 
-    // Plan selection
     document.getElementById('plan-cards').addEventListener('click', (e) => {
         const card = e.target.closest('.plan-card');
         if (!card) return;
@@ -169,7 +154,6 @@ async function PageAdminSignup(_, el) {
         });
     });
 
-    // Step navigation
     const show = (step) => {
         document.getElementById('signup-step1').classList.toggle('hidden', step !== 1);
         document.getElementById('signup-step2').classList.toggle('hidden', step !== 2);
@@ -195,7 +179,6 @@ async function PageAdminSignup(_, el) {
     });
     document.getElementById('step3-back').addEventListener('click', () => show(2));
 
-    // Submit
     document.getElementById('submit-signup').addEventListener('click', async () => {
         if (!document.getElementById('su-tos').checked) { Toast.error('Bitte AGB akzeptieren'); return; }
         const btn = document.getElementById('submit-signup');
@@ -216,37 +199,36 @@ async function PageAdminSignup(_, el) {
 
         try {
             const res = await fetch(API.base + '/auth/signup-admin', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify(payload),
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                credentials: 'include', body: JSON.stringify(payload),
             });
             const data = await res.json();
-            if (!res.ok) { Toast.error(data.message || 'Fehler bei der Registrierung'); btn.disabled = false; btn.innerHTML = '🚀 Community erstellen'; return; }
+            if (!res.ok) { Toast.error(data.message || 'Fehler'); btn.disabled = false; btn.innerHTML = '🚀 Community erstellen'; return; }
 
             State.token = data.data.access_token;
             State.user = data.data.user;
             localStorage.setItem('gl_token', State.token);
             if (data.data.refresh_token) localStorage.setItem('gl_refresh', data.data.refresh_token);
-
-            // Chrome PW Save
-            try { if (window.PasswordCredential) { await navigator.credentials.store(new PasswordCredential({ id: payload.email, password: payload.password })); } } catch {}
+            try { if (window.PasswordCredential) await navigator.credentials.store(new PasswordCredential({ id: payload.email, password: payload.password })); } catch {}
 
             Toast.success('Community erstellt! Willkommen 🎉');
-            // Redirect zur neuen Subdomain
             const subdomain = data.data.subdomain || payload.subdomain;
             setTimeout(() => { window.location.href = 'https://' + subdomain + '.glulando.de/admin'; }, 1500);
-        } catch (e) {
-            Toast.error('Netzwerkfehler'); btn.disabled = false; btn.innerHTML = '🚀 Community erstellen';
-        }
+        } catch { Toast.error('Netzwerkfehler'); btn.disabled = false; btn.innerHTML = '🚀 Community erstellen'; }
     });
 }
 
 // ═══════════════════════════════════════════════════
-// MEMBER REGISTER — /register (Override, bessere UX)
+// MEMBER REGISTER v1.1 — /register
+// Neu: URL-Parameter email/name/redirect für Landing-Page → Webinar/Kurs Flow
 // ═══════════════════════════════════════════════════
 async function PageRegisterV2(_, el) {
-    // Subdomain-basiertes Branding laden
+    // URL-Parameter auslesen (vom Landing-Page Opt-in mitgegeben)
+    const urlParams  = new URLSearchParams(location.search);
+    const prefillEmail   = urlParams.get('email') || '';
+    const prefillName    = urlParams.get('name')  || '';
+    const redirectAfter  = urlParams.get('redirect') || ''; // z.B. /webinars/5
+
     const host = location.hostname;
     const subdomain = host.split('.')[0];
     const isSubdomain = host.includes('.glulando.de') && subdomain !== 'www' && subdomain !== 'app';
@@ -261,42 +243,57 @@ async function PageRegisterV2(_, el) {
         } catch {}
     }
 
+    // Kontext-Banner wenn von Landing Page kommend
+    const contextBanner = redirectAfter ? `
+    <div style="background:${brandColor}15;border:1px solid ${brandColor}33;border-radius:8px;padding:12px 16px;margin-bottom:20px;display:flex;align-items:center;gap:10px;">
+        <span style="font-size:20px;">${redirectAfter.includes('webinars') ? '🎥' : redirectAfter.includes('courses') ? '📚' : '🚀'}</span>
+        <div>
+            <div style="font-size:13px;font-weight:600;color:${brandColor};">Fast geschafft!</div>
+            <div style="font-size:12px;color:var(--text-muted);">Erstelle jetzt kostenlos ein Konto um ${redirectAfter.includes('webinars') ? 'am Webinar teilzunehmen' : redirectAfter.includes('courses') ? 'den Kurs zu starten' : 'loszulegen'}.</div>
+        </div>
+    </div>` : '';
+
     el.innerHTML = `
     <div class="auth-page">
         <div class="auth-card">
             <div class="logo"><span>glu</span>lando</div>
             ${isSubdomain ? `<div style="text-align:center;margin-bottom:16px;"><span class="badge badge-info" style="font-size:13px;">Community: ${H.esc(brandName)}</span></div>` : ''}
             <h1 style="font-size:22px;">Konto erstellen</h1>
-            <p class="text-muted" style="margin-bottom:24px;">Werde Teil der Community und starte sofort.</p>
-
+            <p class="text-muted" style="margin-bottom:${redirectAfter ? '16px' : '24px'};">Werde Teil der Community und starte sofort.</p>
+            ${contextBanner}
             <form id="register-form-v2" action="/register" method="post">
                 <div class="form-row">
                     <div class="form-group"><label class="form-label">Vorname *</label>
-                        <input class="form-input" name="first_name" id="reg-first" required placeholder="Max" autocomplete="given-name"></div>
+                        <input class="form-input" name="first_name" id="reg-first" required placeholder="Max" autocomplete="given-name" value="${H.esc(prefillName.split(' ')[0] || '')}"></div>
                     <div class="form-group"><label class="form-label">Nachname *</label>
-                        <input class="form-input" name="last_name" id="reg-last" required placeholder="Mustermann" autocomplete="family-name"></div>
+                        <input class="form-input" name="last_name" id="reg-last" required placeholder="Mustermann" autocomplete="family-name" value="${H.esc(prefillName.split(' ').slice(1).join(' ') || '')}"></div>
                 </div>
                 <div class="form-group"><label class="form-label">E-Mail *</label>
-                    <input class="form-input" type="email" name="email" id="reg-email" required placeholder="deine@email.de" autocomplete="email"></div>
+                    <input class="form-input" type="email" name="email" id="reg-email" required placeholder="deine@email.de" autocomplete="email" value="${H.esc(prefillEmail)}"></div>
                 <div class="form-group"><label class="form-label">Passwort *</label>
                     <div style="position:relative;">
                         <input class="form-input" type="password" name="password" id="register-password" required minlength="8" placeholder="Mind. 8 Zeichen" style="padding-right:44px;" autocomplete="new-password">
                         <button type="button" id="toggle-register-pw" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button>
                     </div>
                 </div>
-
                 <div style="background:var(--bg-secondary);border-radius:8px;padding:14px;margin-bottom:16px;">
                     <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:14px;">
                         <input type="checkbox" name="tos" id="reg-tos" required style="width:18px;height:18px;margin-top:2px;accent-color:${brandColor};">
                         <span>Ich akzeptiere die <a href="/legal/tos" target="_blank" style="color:var(--primary);">AGB</a> und <a href="/legal/privacy" target="_blank" style="color:var(--primary);">Datenschutzerklaerung</a>. *</span>
                     </label>
                 </div>
-
-                <button class="btn btn-primary btn-block btn-lg" type="submit">Kostenlos registrieren</button>
+                <button class="btn btn-primary btn-block btn-lg" type="submit" style="background:${brandColor};">
+                    ${redirectAfter.includes('webinars') ? '🎥 Registrieren & Webinar starten' : redirectAfter.includes('courses') ? '📚 Registrieren & Kurs starten' : 'Kostenlos registrieren'}
+                </button>
             </form>
-            <p style="text-align:center;margin-top:16px;"><a href="/login" data-link>Bereits ein Konto? Anmelden</a></p>
+            <p style="text-align:center;margin-top:16px;"><a href="/login${redirectAfter ? '?redirect='+encodeURIComponent(redirectAfter) : ''}" data-link>Bereits ein Konto? Anmelden</a></p>
         </div>
     </div>`;
+
+    if (prefillEmail) {
+        // E-Mail ist vorausgefüllt → direkt Passwort-Feld fokussieren
+        setTimeout(() => document.getElementById('register-password')?.focus(), 100);
+    }
 
     setupPasswordToggle('register-password', 'toggle-register-pw');
 
@@ -307,13 +304,23 @@ async function PageRegisterV2(_, el) {
         const btn = e.target.querySelector('button[type=submit]');
         btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird erstellt...';
         const ok = await Auth.register(Object.fromEntries(fd));
-        if (ok) { Toast.success('Willkommen! 🎉'); Router.navigate(Router.homeForRole()); }
-        else { btn.disabled = false; btn.textContent = 'Kostenlos registrieren'; }
+        if (ok) {
+            Toast.success('Willkommen! 🎉');
+            // Nach Registrierung: zum Ziel navigieren oder Standard-Home
+            if (redirectAfter) {
+                Router.navigate(redirectAfter);
+            } else {
+                Router.navigate(Router.homeForRole());
+            }
+        } else {
+            btn.disabled = false;
+            btn.textContent = redirectAfter.includes('webinars') ? '🎥 Registrieren & Webinar starten' : 'Kostenlos registrieren';
+        }
     });
 }
 
 // ═══════════════════════════════════════════════════
-// ROUTES (override /register, add /signup)
+// ROUTES
 // ═══════════════════════════════════════════════════
 Router.add('/signup', PageAdminSignup, { auth: false });
 Router.add('/register', PageRegisterV2, { auth: false });
