@@ -13,6 +13,8 @@ class BookingController
         $this->db = Database::getInstance();
     }
 
+    // ── Parameterlose Admin-Methoden (Router übergibt leeres Array) ──
+
     public function bookingStats(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
@@ -68,10 +70,30 @@ class BookingController
         Response::success(['id' => $id, 'slug' => $slug]);
     }
 
-    public function bookingUpdateSlot(array $params = []): void
+    public function bookingAppointments(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
-        $id = $params['id'] ?? $params[0] ?? 0;
+        $appts = $this->db->query("SELECT b.*, s.title as slot_title, s.meeting_type
+            FROM bookings b JOIN booking_slots s ON b.slot_id = s.id
+            WHERE b.webapp_id = ? ORDER BY b.booked_date DESC, b.booked_time_start DESC", [$wid]);
+        Response::success(['appointments' => $appts]);
+    }
+
+    public function bookingMyAppointments(array $params = []): void
+    {
+        $uid = $GLOBALS['user_id'] ?? 0;
+        $wid = $GLOBALS['webapp_id'];
+        $appts = $this->db->query("SELECT b.*, s.title as slot_title FROM bookings b
+            JOIN booking_slots s ON b.slot_id = s.id
+            WHERE b.webapp_id = ? AND b.booker_user_id = ? ORDER BY b.booked_date DESC", [$wid, $uid]);
+        Response::success(['appointments' => $appts]);
+    }
+
+    // ── Methoden mit {id} — Router spreizt als einzelnen String-Arg ──
+
+    public function bookingUpdateSlot(string $id = ''): void
+    {
+        $wid = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
         $fields = []; $vals = [];
         $allowed = ['title','description','duration_minutes','buffer_minutes','available_hours_start',
@@ -86,27 +108,16 @@ class BookingController
         Response::success(['updated' => true]);
     }
 
-    public function bookingDeleteSlot(array $params = []): void
+    public function bookingDeleteSlot(string $id = ''): void
     {
         $wid = $GLOBALS['webapp_id'];
-        $id = $params['id'] ?? $params[0] ?? 0;
         $this->db->execute("DELETE FROM booking_slots WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         Response::success(['deleted' => true]);
     }
 
-    public function bookingAppointments(array $params = []): void
+    public function bookingUpdateAppointment(string $id = ''): void
     {
         $wid = $GLOBALS['webapp_id'];
-        $appts = $this->db->query("SELECT b.*, s.title as slot_title, s.meeting_type
-            FROM bookings b JOIN booking_slots s ON b.slot_id = s.id
-            WHERE b.webapp_id = ? ORDER BY b.booked_date DESC, b.booked_time_start DESC", [$wid]);
-        Response::success(['appointments' => $appts]);
-    }
-
-    public function bookingUpdateAppointment(array $params = []): void
-    {
-        $wid = $GLOBALS['webapp_id'];
-        $id = $params['id'] ?? $params[0] ?? 0;
         $data = json_decode(file_get_contents('php://input'), true);
         $status = $data['status'] ?? '';
         if (!in_array($status, ['confirmed','completed','cancelled','no_show'])) {
@@ -118,9 +129,19 @@ class BookingController
         Response::success(['updated' => true]);
     }
 
-    public function bookingAvailable(array $params = []): void
+    public function bookingCancelMember(string $id = ''): void
     {
-        $slug = $params['slug'] ?? $params[0] ?? '';
+        $uid = $GLOBALS['user_id'] ?? 0;
+        $wid = $GLOBALS['webapp_id'];
+        $this->db->execute("UPDATE bookings SET status = 'cancelled', cancelled_at = NOW() WHERE id = ? AND webapp_id = ? AND booker_user_id = ?",
+            [$id, $wid, $uid]);
+        Response::success(['cancelled' => true]);
+    }
+
+    // ── Public: {slug} — Router spreizt als einzelnen String-Arg ──
+
+    public function bookingAvailable(string $slug = ''): void
+    {
         $slot = $this->db->queryOne("SELECT * FROM booking_slots WHERE booking_page_slug = ? AND active = 1", [$slug]);
         if (!$slot) { Response::error('Slot nicht gefunden', 404); return; }
 
@@ -180,9 +201,8 @@ class BookingController
         ]);
     }
 
-    public function bookingBook(array $params = []): void
+    public function bookingBook(string $slug = ''): void
     {
-        $slug = $params['slug'] ?? $params[0] ?? '';
         $slot = $this->db->queryOne("SELECT * FROM booking_slots WHERE booking_page_slug = ? AND active = 1", [$slug]);
         if (!$slot) { Response::error('Slot nicht gefunden', 404); return; }
 
@@ -211,32 +231,11 @@ class BookingController
             'meeting_link' => $slot->meeting_url, 'meeting_type' => $slot->meeting_type]);
     }
 
-    public function bookingCancel(array $params = []): void
+    public function bookingCancel(string $id = ''): void
     {
-        $id = $params['id'] ?? $params[0] ?? 0;
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $this->db->execute("UPDATE bookings SET status = 'cancelled', cancelled_at = NOW(), cancel_reason = ? WHERE id = ?",
             [$data['reason'] ?? null, $id]);
-        Response::success(['cancelled' => true]);
-    }
-
-    public function bookingMyAppointments(array $params = []): void
-    {
-        $uid = $GLOBALS['user_id'] ?? 0;
-        $wid = $GLOBALS['webapp_id'];
-        $appts = $this->db->query("SELECT b.*, s.title as slot_title FROM bookings b
-            JOIN booking_slots s ON b.slot_id = s.id
-            WHERE b.webapp_id = ? AND b.booker_user_id = ? ORDER BY b.booked_date DESC", [$wid, $uid]);
-        Response::success(['appointments' => $appts]);
-    }
-
-    public function bookingCancelMember(array $params = []): void
-    {
-        $uid = $GLOBALS['user_id'] ?? 0;
-        $wid = $GLOBALS['webapp_id'];
-        $id = $params['id'] ?? $params[0] ?? 0;
-        $this->db->execute("UPDATE bookings SET status = 'cancelled', cancelled_at = NOW() WHERE id = ? AND webapp_id = ? AND booker_user_id = ?",
-            [$id, $wid, $uid]);
         Response::success(['cancelled' => true]);
     }
 }
