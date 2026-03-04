@@ -11,6 +11,7 @@ use Glulando\Controllers\MemberDetailController;
 use Glulando\Controllers\PlanController;
 use Glulando\Controllers\UploadController;
 use Glulando\Controllers\ContentGeneratorController;
+use Glulando\Controllers\CourseGeneratorController;
 use Glulando\Controllers\SkillController;
 use Glulando\Controllers\RagController;
 use Glulando\Controllers\CreditSettingsController;
@@ -94,14 +95,20 @@ return function ($router) {
         $r->post('/upload/image', [UploadController::class, 'uploadImage']);
         $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
 
-        // Content Generator
+        // Content Generator (Textbasiert)
         $r->post('/generate/webinar', [ContentGeneratorController::class, 'generateWebinar']);
         $r->post('/generate/course', [ContentGeneratorController::class, 'generateCourse']);
         $r->post('/generate/vsl', [ContentGeneratorController::class, 'generateVsl']);
         $r->post('/generate/landing', [ContentGeneratorController::class, 'generateLanding']);
         $r->post('/generate/emails', [ContentGeneratorController::class, 'generateEmails']);
+        $r->post('/generate/image', [ContentGeneratorController::class, 'generateImage']);
         $r->get('/generate/jobs', [ContentGeneratorController::class, 'jobs']);
         $r->get('/generate/jobs/{id}', [ContentGeneratorController::class, 'jobDetail']);
+
+        // Video-Kurs-Pipeline (komplett: LLM → TTS → FFmpeg → Bunny → DB)
+        $r->post('/generate/course-complete', [CourseGeneratorController::class, 'generateComplete']);
+        $r->get('/generate/course-progress/{id}', [CourseGeneratorController::class, 'getProgress']);
+        $r->get('/generate/tts-providers', [CourseGeneratorController::class, 'ttsProviders']);
 
         // Skills
         $r->get('/skills', [SkillController::class, 'index']);
@@ -218,7 +225,7 @@ return function ($router) {
         $r->post('/billing/checkout', [BillingController::class, 'createCheckout']);
         $r->post('/billing/portal', [BillingController::class, 'customerPortal']);
 
-        // Stripe Products (Admin-Produkte mit Aktionen)
+        // Stripe Products
         $r->get('/stripe/products', [StripeProductController::class, 'index']);
         $r->post('/stripe/products', [StripeProductController::class, 'create']);
         $r->patch('/stripe/products/{id}', [StripeProductController::class, 'update']);
