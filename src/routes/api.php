@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Route Definitions v3.9.3
- * UPDATE 04.03.2026: BookingController statt AddOnController für Booking-Routen
+ * glulando.de — Route Definitions v3.9.4
+ * UPDATE 04.03.2026: CoachingAgentController für KI-Coach-Setup
  */
 
 use Glulando\Core\Router;
@@ -38,6 +38,7 @@ use Glulando\Controllers\CreditCalcController;
 use Glulando\Controllers\ApiIntegrationController;
 use Glulando\Controllers\AgentToolController;
 use Glulando\Controllers\CoachingController;
+use Glulando\Controllers\CoachingAgentController;
 use Glulando\Controllers\GroupCoachingController;
 use Glulando\Controllers\QuizController;
 use Glulando\Controllers\AssetController;
@@ -314,6 +315,8 @@ return function (Router $router) {
         $r->delete('/tools/{id}', [AgentToolController::class, 'deleteTool']);
         $r->get('/tools/overview', [AgentToolController::class, 'overview']);
         $r->get('/agent-prompt-preview/{agentType}', [AgentToolController::class, 'promptPreview']);
+        $r->get('/coaching/agent-config', [CoachingAgentController::class, 'getConfig']);
+        $r->post('/coaching/agent-config', [CoachingAgentController::class, 'saveConfig']);
         $r->get('/coaching/sessions', [CoachingController::class, 'adminSessions']);
         $r->post('/coaching/sessions', [CoachingController::class, 'adminCreateSession']);
         $r->get('/coaching/sessions/{id}', [CoachingController::class, 'adminShowSession']);
@@ -463,15 +466,15 @@ return function (Router $router) {
 
     // Health
     $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.3', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.4', 'time' => date('c')]);
     });
     $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.3', 'time' => date('c')]);
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '3.9.4', 'time' => date('c')]);
     });
     $router->get('/api/v1/platform/info', function () {
         $db = \Glulando\Core\Database::getInstance();
         $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.9.3','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'3.9.4','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
