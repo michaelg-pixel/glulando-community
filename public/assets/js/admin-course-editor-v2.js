@@ -1,14 +1,10 @@
 /**
- * glulando — admin-course-editor-v2.js v1.1
- * 04.03.2026: Erweiterter Kurs-Editor
- * - Gamification-Punkte (XP für Kursabschluss)
- * - Module als Ebene zwischen Kurs und Lektionen
- * - KI-Strukturvorschau vor Video-Generierung
- * - KI-Button kommt aus admin-ai-integration.js (Header)
- * Überschreibt openCourseEditor aus admin-editors.js
+ * glulando — admin-course-editor-v2.js v1.2
+ * - Gamification-Punkte, Module/Lektionen
+ * - NEU: Zahlungsanbieter (Stripe/Digistore) + Preis
+ * - Fix: Thumbnail-Upload + Vorschau
  */
 
-// Globaler State für KI-Integration
 window._ce2State = null;
 window._ce2ShowPreview = null;
 
@@ -22,6 +18,8 @@ function openCourseEditor(courseId, courseData, onSave) {
         title: d.title || '', description: d.description || '', thumbnail_url: d.thumbnail_url || '',
         access_level: d.access_level || 'member', category: d.category || '', status: d.status || 'draft',
         gamification_points: d.gamification_points || 0,
+        price: d.price || '', payment_provider: d.payment_provider || 'none',
+        stripe_price_id: d.stripe_price_id || '', digistore_product_id: d.digistore_product_id || '',
         modules: modules.length ? modules.map(m => ({
             id: m.id, title: m.title, description: m.description || '', sort_order: m.sort_order || 0,
             lessons: (m.lessons || []).map(l => ({ id: l.id, title: l.title, video_url: l.video_url || '', is_free_preview: !!l.is_free_preview }))
@@ -31,16 +29,15 @@ function openCourseEditor(courseId, courseData, onSave) {
         }]
     };
 
-    // Expose für admin-ai-integration.js
     window._ce2State = state;
     window._ce2ShowPreview = showAiStructurePreview;
 
     const { overlay, close } = createModal(
-        `📚 ${isEdit ? 'Kurs bearbeiten' : 'Neuen Kurs erstellen'}`,
-        '850px',
+        `📚 ${isEdit ? 'Kurs bearbeiten' : 'Neuen Kurs erstellen'}`, '850px',
         `<div class="tabs" id="ce2-tabs" style="margin-bottom:16px;">
             <button class="tab active" data-tab="info">📝 Kurs-Info</button>
             <button class="tab" data-tab="modules">📦 Module & Lektionen</button>
+            <button class="tab" data-tab="payment">💳 Zahlung</button>
         </div>
         <div id="ce2-tab-content"></div>
         <div class="flex justify-between items-center mt-4 pt-4" style="border-top:1px solid var(--border);">
@@ -54,38 +51,131 @@ function openCourseEditor(courseId, courseData, onSave) {
 
     function renderTab(tab) {
         const tc = document.getElementById('ce2-tab-content');
-        if (tab === 'info') {
-            tc.innerHTML = `
-                <div class="form-group"><label class="form-label">Kurs-Titel *</label>
-                    <input class="form-input" id="ce2-title" value="${H.esc(state.title)}" placeholder="z.B. KI-Business Masterclass"></div>
-                <div class="form-group"><label class="form-label">Beschreibung</label>
-                    <textarea class="form-textarea" id="ce2-desc" rows="3" placeholder="Was lernt man?">${H.esc(state.description)}</textarea></div>
-                ${AdminUpload.createUploadField('ce2-thumb', '🖼️ Kurs-Thumbnail', 'image/*', 'Wird in der Kurs-Übersicht angezeigt')}
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                    <div class="form-group"><label class="form-label">Zugangslevel</label>
-                        <select class="form-select" id="ce2-access">
-                            <option value="free" ${state.access_level==='free'?'selected':''}>🆓 Kostenlos</option>
-                            <option value="member" ${state.access_level==='member'?'selected':''}>👤 Member</option>
-                            <option value="premium" ${state.access_level==='premium'?'selected':''}>⭐ Premium</option>
-                        </select></div>
-                    <div class="form-group"><label class="form-label">Kategorie</label>
-                        <input class="form-input" id="ce2-category" value="${H.esc(state.category)}" placeholder="z.B. Marketing, KI"></div>
+        if (tab === 'info') renderInfoTab(tc);
+        else if (tab === 'modules') renderModules(tc);
+        else if (tab === 'payment') renderPaymentTab(tc);
+    }
+
+    function renderInfoTab(tc) {
+        tc.innerHTML = `
+            <div class="form-group"><label class="form-label">Kurs-Titel *</label>
+                <input class="form-input" id="ce2-title" value="${H.esc(state.title)}" placeholder="z.B. KI-Business Masterclass"></div>
+            <div class="form-group"><label class="form-label">Beschreibung</label>
+                <textarea class="form-textarea" id="ce2-desc" rows="3" placeholder="Was lernt man?">${H.esc(state.description)}</textarea></div>
+            <div class="form-group"><label class="form-label">🖼️ Kurs-Thumbnail</label>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <input class="form-input" id="ce2-thumb-url" value="${H.esc(state.thumbnail_url)}" placeholder="URL oder Datei hochladen" style="flex:1;">
+                    <label class="btn btn-secondary btn-sm" style="cursor:pointer;white-space:nowrap;">📁 Datei
+                        <input type="file" id="ce2-thumb-file" accept="image/*" style="display:none;">
+                    </label>
                 </div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                    <div class="form-group"><label class="form-label">🏆 Gamification-Punkte (XP)</label>
-                        <input class="form-input" type="number" id="ce2-points" value="${state.gamification_points}" min="0" max="10000" step="5">
-                        <div class="form-hint">XP bei Kursabschluss. 0 = keine Punkte.</div></div>
-                    <div class="form-group"><label class="form-label">Status</label>
-                        <select class="form-select" id="ce2-status">
-                            <option value="draft" ${state.status==='draft'?'selected':''}>📝 Entwurf</option>
-                            <option value="published" ${state.status==='published'?'selected':''}>✅ Veröffentlicht</option>
-                        </select></div>
-                </div>`;
-            if (state.thumbnail_url) { const el = document.getElementById('ce2-thumb-url'); if(el) el.value = state.thumbnail_url; }
-            AdminUpload.bindUpload('ce2-thumb', 'course_thumbnail');
-        } else {
-            renderModules(tc);
+                <div id="ce2-thumb-preview" style="margin-top:8px;">
+                    ${state.thumbnail_url ? `<img src="${H.esc(state.thumbnail_url)}" style="max-height:80px;border-radius:8px;">` : ''}
+                </div>
+                <div class="form-hint">Wird in der Kurs-Übersicht angezeigt (empfohlen: 16:9, mind. 640px breit)</div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                <div class="form-group"><label class="form-label">Zugangslevel</label>
+                    <select class="form-select" id="ce2-access">
+                        <option value="free" ${state.access_level==='free'?'selected':''}>🆓 Kostenlos</option>
+                        <option value="member" ${state.access_level==='member'?'selected':''}>👤 Member</option>
+                        <option value="premium" ${state.access_level==='premium'?'selected':''}>⭐ Premium</option>
+                    </select></div>
+                <div class="form-group"><label class="form-label">Kategorie</label>
+                    <input class="form-input" id="ce2-category" value="${H.esc(state.category)}" placeholder="z.B. Marketing, KI"></div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                <div class="form-group"><label class="form-label">🏆 Gamification-Punkte (XP)</label>
+                    <input class="form-input" type="number" id="ce2-points" value="${state.gamification_points}" min="0" max="10000" step="5">
+                    <div class="form-hint">XP bei Kursabschluss. 0 = keine.</div></div>
+                <div class="form-group"><label class="form-label">Status</label>
+                    <select class="form-select" id="ce2-status">
+                        <option value="draft" ${state.status==='draft'?'selected':''}>📝 Entwurf</option>
+                        <option value="published" ${state.status==='published'?'selected':''}>✅ Veröffentlicht</option>
+                    </select></div>
+            </div>`;
+        // Thumbnail upload binding
+        const fileInput = document.getElementById('ce2-thumb-file');
+        const urlInput = document.getElementById('ce2-thumb-url');
+        const preview = document.getElementById('ce2-thumb-preview');
+        if (fileInput) {
+            fileInput.addEventListener('change', async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                preview.innerHTML = '<span class="text-sm text-muted">⏳ Hochladen...</span>';
+                try {
+                    const result = await AdminUpload.image(file, 'course_thumbnail');
+                    urlInput.value = result.url;
+                    state.thumbnail_url = result.url;
+                    preview.innerHTML = `<img src="${result.url}" style="max-height:80px;border-radius:8px;">`;
+                    Toast.success('Thumbnail hochgeladen!');
+                } catch (err) {
+                    preview.innerHTML = `<span class="text-sm" style="color:var(--danger);">❌ ${err.message}</span>`;
+                }
+            });
         }
+        // URL manual change → update preview
+        if (urlInput) {
+            urlInput.addEventListener('input', () => {
+                state.thumbnail_url = urlInput.value;
+                if (urlInput.value) preview.innerHTML = `<img src="${H.esc(urlInput.value)}" style="max-height:80px;border-radius:8px;" onerror="this.style.display='none'">`;
+                else preview.innerHTML = '';
+            });
+        }
+    }
+
+    function renderPaymentTab(tc) {
+        tc.innerHTML = `
+            <div style="background:linear-gradient(135deg,#3b82f622,#8b5cf622);border-radius:12px;padding:16px;border:1px solid #3b82f644;margin-bottom:16px;">
+                <div style="font-size:14px;font-weight:600;color:#3b82f6;margin-bottom:4px;">💳 Zahlungsanbieter zuordnen</div>
+                <div style="font-size:13px;color:var(--text-secondary);">Verknüpfe diesen Kurs mit einem Stripe-Produkt oder Digistore24-Produkt für automatische Freischaltung nach Zahlung.</div>
+            </div>
+            <div class="form-group"><label class="form-label">Preis (EUR)</label>
+                <input class="form-input" type="number" id="ce2-price" value="${state.price}" step="0.01" min="0" placeholder="0.00 = kostenlos">
+                <div class="form-hint">Leer oder 0 = kein Bezahlkurs</div></div>
+            <div class="form-group"><label class="form-label">Zahlungsanbieter</label>
+                <select class="form-select" id="ce2-provider" style="font-size:15px;">
+                    <option value="none" ${state.payment_provider==='none'?'selected':''}>— Kein Zahlungsanbieter —</option>
+                    <option value="stripe" ${state.payment_provider==='stripe'?'selected':''}>💳 Stripe</option>
+                    <option value="digistore" ${state.payment_provider==='digistore'?'selected':''}>🛒 Digistore24</option>
+                </select></div>
+            <div id="ce2-provider-fields"></div>`;
+
+        const renderProviderFields = () => {
+            const provider = document.getElementById('ce2-provider').value;
+            const container = document.getElementById('ce2-provider-fields');
+            if (provider === 'stripe') {
+                container.innerHTML = `
+                    <div class="card" style="border-left:3px solid #635bff;margin-top:12px;">
+                        <div class="card-body">
+                            <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+                                <span style="font-size:20px;">💳</span>
+                                <span style="font-weight:600;">Stripe-Konfiguration</span>
+                            </div>
+                            <div class="form-group"><label class="form-label">Stripe Price-ID</label>
+                                <input class="form-input" id="ce2-stripe-id" value="${H.esc(state.stripe_price_id)}" placeholder="price_1Abc123...">
+                                <div class="form-hint">Findest du im <a href="https://dashboard.stripe.com/products" target="_blank" style="color:#635bff;">Stripe Dashboard</a> → Produkt → Price-ID kopieren</div></div>
+                        </div>
+                    </div>`;
+            } else if (provider === 'digistore') {
+                container.innerHTML = `
+                    <div class="card" style="border-left:3px solid #e67e22;margin-top:12px;">
+                        <div class="card-body">
+                            <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+                                <span style="font-size:20px;">🛒</span>
+                                <span style="font-weight:600;">Digistore24-Konfiguration</span>
+                            </div>
+                            <div class="form-group"><label class="form-label">Digistore Produkt-ID</label>
+                                <input class="form-input" id="ce2-digi-id" value="${H.esc(state.digistore_product_id)}" placeholder="123456">
+                                <div class="form-hint">Findest du im Digistore24 Dashboard → Produkt → Produkt-ID</div></div>
+                        </div>
+                    </div>`;
+            } else {
+                container.innerHTML = `<div class="text-sm text-muted" style="padding:12px 0;">Kein Zahlungsanbieter — Kurs wird über Zugangslevel (Member/Premium) gesteuert.</div>`;
+            }
+        };
+        document.getElementById('ce2-provider').addEventListener('change', renderProviderFields);
+        renderProviderFields();
     }
 
     function renderModules(tc) {
@@ -153,14 +243,13 @@ function openCourseEditor(courseId, courseData, onSave) {
         tc.innerHTML = `
             <div style="background:linear-gradient(135deg,#10b98122,#059e6922);border-radius:12px;padding:16px;border:1px solid #10b98144;margin-bottom:16px;">
                 <div style="font-size:14px;font-weight:600;color:#10b981;margin-bottom:4px;">✅ KI-Kursstruktur generiert!</div>
-                <div style="font-size:13px;color:var(--text-secondary);">Bearbeite Module und Lektionen frei, bevor du speicherst.</div>
+                <div style="font-size:13px;color:var(--text-secondary);">Bearbeite Module und Lektionen frei.</div>
             </div>`;
-        const modContainer = document.createElement('div');
-        tc.appendChild(modContainer);
-        renderModules(modContainer);
+        const mc = document.createElement('div');
+        tc.appendChild(mc);
+        renderModules(mc);
     }
 
-    // Tab-Navigation
     overlay.querySelector('#ce2-tabs').addEventListener('click', (e) => {
         if (!e.target.classList.contains('tab')) return;
         syncInfo();
@@ -178,6 +267,10 @@ function openCourseEditor(courseId, courseData, onSave) {
         if (g('ce2-category')) state.category = g('ce2-category').value;
         if (g('ce2-points')) state.gamification_points = parseInt(g('ce2-points').value) || 0;
         if (g('ce2-status')) state.status = g('ce2-status').value;
+        if (g('ce2-price')) state.price = parseFloat(g('ce2-price').value) || '';
+        if (g('ce2-provider')) state.payment_provider = g('ce2-provider').value;
+        if (g('ce2-stripe-id')) state.stripe_price_id = g('ce2-stripe-id').value;
+        if (g('ce2-digi-id')) state.digistore_product_id = g('ce2-digi-id').value;
     }
 
     document.getElementById('ce2-save').addEventListener('click', async () => {
@@ -188,8 +281,10 @@ function openCourseEditor(courseId, courseData, onSave) {
         const payload = {
             title: state.title, description: state.description, thumbnail_url: state.thumbnail_url,
             access_level: state.access_level, category: state.category, status: state.status,
-            gamification_points: state.gamification_points,
-            modules: state.modules, video_ids: allVideos
+            gamification_points: state.gamification_points, modules: state.modules, video_ids: allVideos,
+            price: state.price || null, payment_provider: state.payment_provider,
+            stripe_price_id: state.stripe_price_id || null,
+            digistore_product_id: state.digistore_product_id || null,
         };
         const btn = document.getElementById('ce2-save');
         btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Speichern...';
