@@ -9,7 +9,7 @@ class BookingController
     private function db() { return Database::getInstance(); }
 
     // ── Admin: Stats ──
-    public function bookingStats(): void
+    public function bookingStats(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $db = $this->db();
@@ -21,7 +21,7 @@ class BookingController
     }
 
     // ── Admin: List slots ──
-    public function bookingSlots(): void
+    public function bookingSlots(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $slots = $this->db()->query("SELECT * FROM booking_slots WHERE webapp_id = ? ORDER BY created_at DESC", [$wid]);
@@ -29,7 +29,7 @@ class BookingController
     }
 
     // ── Admin: Create slot ──
-    public function bookingCreateSlot(): void
+    public function bookingCreateSlot(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $uid = $GLOBALS['user_id'] ?? 0;
@@ -69,7 +69,7 @@ class BookingController
     }
 
     // ── Admin: Update slot ──
-    public function bookingUpdateSlot(array $params): void
+    public function bookingUpdateSlot(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $id = $params['id'] ?? 0;
@@ -88,7 +88,7 @@ class BookingController
     }
 
     // ── Admin: Delete slot ──
-    public function bookingDeleteSlot(array $params): void
+    public function bookingDeleteSlot(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $this->db()->execute("DELETE FROM booking_slots WHERE id = ? AND webapp_id = ?", [$params['id'], $wid]);
@@ -96,7 +96,7 @@ class BookingController
     }
 
     // ── Admin: List appointments ──
-    public function bookingAppointments(): void
+    public function bookingAppointments(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $appts = $this->db()->query("SELECT b.*, s.title as slot_title, s.meeting_type
@@ -106,7 +106,7 @@ class BookingController
     }
 
     // ── Admin: Update appointment status ──
-    public function bookingUpdateAppointment(array $params): void
+    public function bookingUpdateAppointment(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
@@ -121,7 +121,7 @@ class BookingController
     }
 
     // ── Public: Available slots ──
-    public function bookingAvailable(array $params): void
+    public function bookingAvailable(array $params = []): void
     {
         $slug = $params['slug'] ?? '';
         $db = $this->db();
@@ -185,7 +185,7 @@ class BookingController
     }
 
     // ── Public: Book ──
-    public function bookingBook(array $params): void
+    public function bookingBook(array $params = []): void
     {
         $slug = $params['slug'] ?? '';
         $db = $this->db();
@@ -218,7 +218,7 @@ class BookingController
     }
 
     // ── Public: Cancel ──
-    public function bookingCancel(array $params): void
+    public function bookingCancel(array $params = []): void
     {
         $id = $params['id'] ?? 0;
         $data = json_decode(file_get_contents('php://input'), true);
@@ -228,7 +228,7 @@ class BookingController
     }
 
     // ── Member: My appointments ──
-    public function bookingMyAppointments(): void
+    public function bookingMyAppointments(array $params = []): void
     {
         $uid = $GLOBALS['user_id'] ?? 0;
         $wid = $GLOBALS['webapp_id'];
@@ -239,7 +239,7 @@ class BookingController
     }
 
     // ── Member: Cancel ──
-    public function bookingCancelMember(array $params): void
+    public function bookingCancelMember(array $params = []): void
     {
         $uid = $GLOBALS['user_id'] ?? 0;
         $wid = $GLOBALS['webapp_id'];
