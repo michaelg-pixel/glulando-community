@@ -1,0 +1,18 @@
+#!/bin/bash
+# glulando.de — Unified Cron Runner
+# Usage:
+#   cron.sh hourly   — Stündliche Aufgaben
+#   cron.sh daily    — Tägliche Aufgaben
+#
+# Crontab-Eintrag:
+#   0 * * * * /home/glulando/htdocs/glulando.de/cron.sh hourly >> /var/log/glulando-cron.log 2>&1
+#   0 6 * * * /home/glulando/htdocs/glulando.de/cron.sh daily >> /var/log/glulando-cron.log 2>&1
+
+cd "$(dirname "$0")"
+MODE="${1:-hourly}"
+PHP="/usr/bin/php8.5"
+SCRIPT="src/cron/run.php"
+
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Cron: $MODE"
+$PHP $SCRIPT "$MODE"
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] Cron: $MODE fertig"
