@@ -1,0 +1,63 @@
+<?php
+/**
+ * glulando — Public Routes (kein Login nötig)
+ * Auth, Webhooks, Legal, Landing Pages, SmartBooking, Health
+ */
+
+use Glulando\Controllers\AuthController;
+use Glulando\Controllers\BillingController;
+use Glulando\Controllers\AffiliateController;
+use Glulando\Controllers\CustomDomainController;
+use Glulando\Controllers\ComplianceController;
+use Glulando\Controllers\LandingPageController;
+use Glulando\Controllers\BookingController;
+
+return function ($router) {
+
+    // Auth
+    $router->post('/api/v1/auth/register', [AuthController::class, 'register']);
+    $router->post('/api/v1/auth/login', [AuthController::class, 'login']);
+    $router->post('/api/v1/auth/logout', [AuthController::class, 'logout']);
+    $router->post('/api/v1/auth/refresh', [AuthController::class, 'refresh']);
+    $router->post('/api/v1/auth/forgot-password', [AuthController::class, 'forgotPassword']);
+    $router->post('/api/v1/auth/reset-password', [AuthController::class, 'resetPassword']);
+    $router->post('/api/v1/auth/signup-admin', [AuthController::class, 'signupAdmin']);
+    $router->get('/api/v1/auth/check-subdomain', [AuthController::class, 'checkSubdomain']);
+
+    // Webhooks
+    $router->post('/api/v1/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
+    $router->post('/api/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
+    $router->post('/api/v1/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
+    $router->post('/api/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
+    $router->get('/ref/{code}', [AffiliateController::class, 'trackClick']);
+    $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
+
+    // Legal
+    $router->get('/api/v1/legal/{type}', [ComplianceController::class, 'legalPage']);
+    $router->post('/api/v1/cookie-consent', [ComplianceController::class, 'cookieConsent']);
+    $router->get('/api/v1/email/confirm/{token}', [ComplianceController::class, 'confirmOptIn']);
+    $router->get('/api/v1/launch/health', [ComplianceController::class, 'healthCheck']);
+
+    // Landing Pages public
+    $router->get('/api/v1/p/{slug}', [LandingPageController::class, 'showPublic']);
+    $router->post('/api/v1/p/{slug}/optin', [LandingPageController::class, 'optinSubmit']);
+
+    // SmartBooking public
+    $router->get('/api/v1/booking/{slug}/available', [BookingController::class, 'bookingAvailable']);
+    $router->post('/api/v1/booking/{slug}/book', [BookingController::class, 'bookingBook']);
+    $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
+
+    // Health
+    $router->get('/api/health', function () {
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '4.0.0', 'time' => date('c')]);
+    });
+    $router->get('/api/v1/health', function () {
+        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '4.0.0', 'time' => date('c')]);
+    });
+    $router->get('/api/v1/platform/info', function () {
+        $db = \Glulando\Core\Database::getInstance();
+        $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
+        $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'4.0.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+    });
+};
