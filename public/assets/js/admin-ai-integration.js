@@ -1,7 +1,7 @@
 /**
- * glulando.de — Admin AI Integration Patch v2
+ * glulando.de — Admin AI Integration Patch v3
  * Integriert KI-Generator-Buttons in die bestehenden Editoren.
- * v2: Unterstützt admin-course-editor-v2.js Module/Lektionen
+ * v3: Kurs-Button = "Nur Struktur" (klar unterschieden vom Videokurs-Button)
  */
 
 (function() {
@@ -53,18 +53,19 @@
         if (!header || header.querySelector('.ai-gen-btn')) return;
 
         const colors = {
-            webinar: { bg: 'linear-gradient(135deg,#667eea,#764ba2)', label: 'Webinar mit KI generieren' },
-            course: { bg: 'linear-gradient(135deg,#10b981,#059e69)', label: 'Kurs mit KI generieren' },
-            vsl: { bg: 'linear-gradient(135deg,#f59e0b,#ef4444)', label: 'VSL mit KI generieren' },
-            landing: { bg: 'linear-gradient(135deg,#8b5cf6,#6366f1)', label: 'Seite mit KI generieren' }
+            webinar: { bg: 'linear-gradient(135deg,#667eea,#764ba2)', icon: '⚡', label: 'Webinar mit KI generieren' },
+            course:  { bg: 'linear-gradient(135deg,#f59e0b,#d97706)', icon: '📝', label: 'Nur Struktur generieren' },
+            vsl:     { bg: 'linear-gradient(135deg,#f59e0b,#ef4444)', icon: '⚡', label: 'VSL mit KI generieren' },
+            landing: { bg: 'linear-gradient(135deg,#8b5cf6,#6366f1)', icon: '⚡', label: 'Seite mit KI generieren' }
         };
         const cfg = colors[type];
 
         const btn = document.createElement('button');
         btn.className = 'ai-gen-btn';
         btn.type = 'button';
-        btn.innerHTML = `<span style="font-size:15px">&#9889;</span> ${cfg.label}`;
+        btn.innerHTML = `<span style="font-size:15px">${cfg.icon}</span> ${cfg.label}`;
         btn.style.cssText = `padding:8px 16px;background:${cfg.bg};border:none;border-radius:8px;color:#fff;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;margin-left:auto;white-space:nowrap`;
+        btn.title = type === 'course' ? 'Erstellt nur Titel, Module und Lektionen (ohne Videos/Voice)' : '';
 
         btn.onclick = () => {
             if (!window.AdminAI) return;
@@ -110,14 +111,12 @@
 
     function fillCourseFields(content) {
         if (!content) return;
-        // Nutze den neuen v2-Editor mit Modulen
         const state = window._ce2State;
         if (state) {
             if (content.title) state.title = content.title;
             if (content.description) state.description = content.description;
             if (content.category) state.category = content.category;
             if (content.gamification_points) state.gamification_points = content.gamification_points;
-            // Module aus chapters oder modules aufbauen
             const src = content.modules || content.chapters || [];
             if (src.length) {
                 state.modules = src.map((ch, i) => ({
@@ -130,11 +129,9 @@
                     }))
                 }));
             }
-            // Strukturvorschau anzeigen
             if (window._ce2ShowPreview) window._ce2ShowPreview();
-            showFillSuccess('Kursstruktur generiert! Module & Lektionen bearbeiten.');
+            showFillSuccess('Kursstruktur generiert! Videos muessen manuell hinzugefuegt werden.');
         } else {
-            // Fallback: alte IDs
             setVal('ce-title', content.title);
             setVal('ce-desc', content.description);
             setVal('ce-category', content.category);
