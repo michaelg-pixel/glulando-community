@@ -1,5 +1,32 @@
 # 💎 Credit-System — Vollständige Dokumentation
 
+## 🏗️ Credit-Fluss — Das Modell
+
+```
+SuperAdmin (Michael)
+  └── Stellt API-Infrastruktur bereit (OpenAI, fal.ai, ElevenLabs, etc.)
+  └── Verwaltet ALLE API-Keys zentral
+
+Kunden-Admin
+  └── Wählt: Managed (Michael's Keys) ODER Eigene Keys
+  └── Konfiguriert Credit-Pakete + Preise für seine Members
+  └── Erhält Monats-Credits inkl. im Abo (z.B. 200 Cr bei €299/Monat)
+  └── Kauft KEINE Credits für seine Members — er stellt nur die Pakete bereit
+
+Member (End-User)
+  └── Kauft Credits DIREKT auf der Plattform des Admins
+  └── Zahlt via Stripe direkt an glulando
+  └── Verbraucht Credits für KI-Generierungen
+```
+
+**Abo-Credits (Admin):** Im Monats-Abo enthaltene Credits für eigene Admin-Nutzung
+(Content erstellen, Features testen, eigene Generierungen).
+
+**Member-Credits:** Member kaufen selbst nach — Admin legt nur Paket-Größen und
+Credit-Preise fest. Kein Durchreichen, kein Vorfinanzieren.
+
+---
+
 ## Grundprinzip
 
 Credits decken die echten API-Kosten aller KI-intensiven Aktionen.
@@ -7,10 +34,14 @@ Das System gilt auf zwei Ebenen:
 
 ```
 EBENE 1 — WebApp-Credits (Kunden-Admin):
-  Plattform-Nutzung, Content-Erstellung, alle Generierungen
+  Plattform-Nutzung, Content-Erstellung, alle eigenen Generierungen
+  → Im Abo enthalten (z.B. 200 Cr/Monat bei Professional)
+  → Bei Bedarf: Zukauf direkt bei glulando
 
 EBENE 2 — Member-Credits (End-User innerhalb einer WebApp):
-  Optional — Admin kann eigenes Credit-System für seine Members aktivieren
+  Aktivierbar durch Admin — Member kauft Credits selbst
+  → Admin definiert Pakete (z.B. 100 Cr für €12)
+  → Member kauft direkt, Credits werden sofort gutgeschrieben
 ```
 
 **Was KEINE Credits kostet (läuft über Abo):**
@@ -140,7 +171,7 @@ Nicht empfohlen:     Replicate Wan 2.2 720p → zu teuer für die Qualität
 Option A — Plattform-Key (glulando übernimmt):
 ├── Kein eigener Key nötig
 ├── Credits laufen über glulando fal.ai-Account
-└── Kunden-Admin zahlt Credits → glulando zahlt fal.ai
+└── Member kauft Credits → glulando zahlt fal.ai
 
 Option B — Eigener fal.ai-Key (fal_...):
 ├── Kunden-Admin trägt eigenen Key ein
