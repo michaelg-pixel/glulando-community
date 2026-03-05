@@ -15,16 +15,14 @@ Ein langes Video (Webinar, Podcast, Kurs-Lektion, YouTube-Video) wird hochgelade
 
 ## 🔑 Benötigte API-Integrationen (Admin muss selbst registrieren)
 
-Der Admin muss folgende Provider unter `/admin/integrations` aktivieren:
+| Provider | Wozu | Pflicht | Registrierung |
+|---|---|---|---|
+| **OpenAI** | Whisper Transkription | ✅ Pflicht | platform.openai.com |
+| **Replicate** 🔁 | Smart-Crop + Speaker Detection | ⚪ Optional | replicate.com — normale Selbstregistrierung |
 
-| Provider | Wozu | Registrierung |
-|---|---|---|
-| **OpenAI** | Whisper Transkription | platform.openai.com |
-| **Sieve** ✂️ | Smart-Crop + Speaker Detection | sievedata.com |
-
-> Sieve ist bereits im Provider-Katalog unter `/admin/integrations` → Katalog → 🎬 Video eingetragen.  
-> Ohne Sieve-Key: Feature fällt auf einfachen Center-Crop zurück (FFmpeg only).  
-> Ohne OpenAI-Key: Feature nicht verfügbar (Transkription zwingend erforderlich).
+> **Ohne Replicate-Key:** Feature fällt automatisch auf FFmpeg Center-Crop zurück — funktioniert problemlos für Talking-Head-Videos (Webinare, Podcasts).  
+> **Ohne OpenAI-Key:** Feature nicht verfügbar (Transkription ist Pflicht).  
+> Replicate ist im Provider-Katalog unter `/admin/integrations` → 🎬 Video eingetragen.
 
 ---
 
@@ -60,8 +58,11 @@ Der Admin muss folgende Provider unter `/admin/integrations` aktivieren:
    └── Schriftgröße: S / M / L
 
 6. Rendering
-   └── Smart-Crop: Sieve Autocrop API (Speaker-tracked 9:16)
-   └── Fallback (kein Sieve-Key): FFmpeg Center-Crop
+   └── Smart-Crop (wenn Replicate-Key vorhanden):
+       → Replicate TalkNet-ASD: erkennt aktiven Sprecher
+       → FFmpeg crop folgt dem Sprecher (9:16)
+   └── Standard-Crop (kein Replicate-Key):
+       → FFmpeg Center-Crop crop=ih*9/16:ih
    └── Untertitel via FFmpeg drawtext einbrennen
    └── Output: MP4 H.264, 1080x1920, AAC Audio
 
@@ -108,8 +109,8 @@ Claude analysiert jeden Clip und gibt strukturiertes JSON zurück:
 | YouTube-URL Input | `yt-dlp` | ✅ `/usr/local/bin/yt-dlp` bestätigt |
 | Transkription | OpenAI Whisper API | Admin hinterlegt Key in /admin/integrations |
 | KI-Analyse | Claude (primär) / Gemini | Admin hinterlegt Key in /admin/integrations |
-| Smart-Crop | Sieve Autocrop API | Admin hinterlegt Key in /admin/integrations |
-| Fallback-Crop | FFmpeg `crop=ih*9/16:ih` | ✅ `/usr/bin/ffmpeg` bestätigt |
+| Smart-Crop (optional) | Replicate TalkNet-ASD | Admin hinterlegt Key in /admin/integrations |
+| Standard-Crop (immer) | FFmpeg `crop=ih*9/16:ih` | ✅ `/usr/bin/ffmpeg` bestätigt |
 | Untertitel-Overlay | FFmpeg `drawtext` Filter | `.srt` → FFmpeg subtitles |
 | Packaging | PHP `ZipArchive` | ✅ in PHP 8.5 eingebaut |
 | Job-Queue | Async via DB-Status-Polling | `clip_jobs` Tabelle |
@@ -192,12 +193,12 @@ CREATE TABLE clip_results (
 
 ## ⚙️ Implementierungs-Phasen
 
-### Phase A — Backend (Voraussetzung)
+### Phase A — Backend
 - [ ] `ClipExtractorController.php` (max. 300 Zeilen → ggf. aufteilen)
 - [ ] `clip_jobs` + `clip_results` DB-Tabellen anlegen
 - [ ] Whisper-Integration (OpenAI API via `webapp_api_integrations`)
-- [ ] Sieve-Integration (Autocrop via `webapp_api_integrations`)
-- [ ] FFmpeg-Service für Schnitt + Overlay (Fallback: Center-Crop)
+- [ ] Replicate TalkNet-ASD Integration (optional, via `webapp_api_integrations`)
+- [ ] FFmpeg-Service: Standard Center-Crop + Untertitel-Overlay
 - [ ] Job-Status-Polling Endpoint (`GET /api/v1/clips/jobs/{id}/status`)
 
 ### Phase B — KI-Analyse
@@ -211,11 +212,11 @@ CREATE TABLE clip_results (
 - [ ] Schrift-Konfigurator mit Live-Vorschau
 - [ ] Fortschrittsanzeige (Polling alle 3 Sek auf Job-Status)
 - [ ] Download-Bereich mit Ablaufdatum
-- [ ] Hinweis wenn Sieve-Key fehlt: "Smart-Crop nicht verfügbar — bitte Sieve in /admin/integrations aktivieren"
+- [ ] Info-Badge wenn kein Replicate-Key: "Standard-Crop aktiv — Replicate für Speaker-Tracking optional"
 
 ### Phase D — Optimierung
 - [ ] Batch-Rendering (alle Clips gleichzeitig)
-- [ ] Multi-Speaker Erkennung (Sieve)
+- [ ] Multi-Speaker Erkennung (Replicate TalkNet)
 
 ---
 
@@ -225,22 +226,20 @@ CREATE TABLE clip_results (
 |---|---|
 | FFmpeg | ✅ `/usr/bin/ffmpeg` |
 | yt-dlp | ✅ `/usr/local/bin/yt-dlp` |
-| Sieve als Provider in DB | ✅ id=17 eingetragen, Katalog sichtbar |
-| Sieve Test-Case im Controller | ✅ `ApiIntegrationController.php` |
+| Replicate als Provider in DB | ✅ id=17, Katalog sichtbar |
+| Replicate Test-Case im Controller | ✅ `ApiIntegrationController.php` |
 | Nginx Upload-Limit (500M) | ⚠️ Bei Implementierung setzen |
 | PHP Upload-Limit (500M) | ⚠️ Bei Implementierung setzen |
 | Speicher-Cronjob (48h TTL) | ⚠️ Implementieren |
 
-### Nginx Upload-Limit setzen (wenn Feature gebaut wird)
+### Nginx Upload-Limit (bei Implementierung)
 ```nginx
-# /etc/nginx/sites-available/glulando.de → server { } Block
 client_max_body_size 500M;
 ```
 `sudo nginx -t && sudo systemctl reload nginx`
 
-### PHP Upload-Limit setzen
+### PHP Upload-Limit (bei Implementierung)
 ```ini
-; /etc/php/8.5/fpm/php.ini
 upload_max_filesize = 500M
 post_max_size = 512M
 ```
