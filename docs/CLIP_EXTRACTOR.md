@@ -1,7 +1,7 @@
 # ✂️ Clip Extractor — Long-to-Short Video AI
 > Feature Spec · Status: Roadmap · Noch nicht implementiert  
 > Ähnlich: Opus Pro (opus.pro)  
-> Voraussetzung: FFmpeg ✅ (`/usr/bin/ffmpeg` auf srv1183920 bestätigt)
+> FFmpeg ✅ `/usr/bin/ffmpeg` · yt-dlp ✅ `/usr/local/bin/yt-dlp` — beide auf srv1183920 bestätigt
 
 ---
 
@@ -86,16 +86,16 @@ Claude analysiert jeden Clip und gibt strukturiertes JSON zurück:
 
 ## 🛠️ Technischer Stack
 
-| Komponente | Tool | Anmerkung |
+| Komponente | Tool | Status |
 |---|---|---|
-| Video-Upload | PHP `move_uploaded_file` | `/uploads/video_jobs/{uuid}/` |
-| YouTube-URL Input | `yt-dlp` CLI (apt install yt-dlp) | Prüfen ob erlaubt/installierbar |
-| Transkription | OpenAI Whisper API | `audio/transcriptions` Endpoint |
-| KI-Analyse | Claude (primär) / Gemini | Transkript → Hook-Scores |
-| Video-Schnitt | FFmpeg `-ss -to -c:v` | Schnell via Stream-Copy |
+| Video-Upload | PHP `move_uploaded_file` | Implementieren |
+| YouTube-URL Input | `yt-dlp` | ✅ `/usr/local/bin/yt-dlp` bestätigt |
+| Transkription | OpenAI Whisper API | OpenAI Key via `webapp_api_integrations` |
+| KI-Analyse | Claude (primär) / Gemini | ✅ verfügbar |
+| Video-Schnitt | FFmpeg `-ss -to -c:v` | ✅ `/usr/bin/ffmpeg` bestätigt |
 | Untertitel-Overlay | FFmpeg `drawtext` Filter | `.srt` → FFmpeg subtitles |
 | 9:16 Crop | FFmpeg `crop=ih*9/16:ih` | Center-Crop |
-| Packaging | PHP `ZipArchive` | Bereits in PHP 8.5 |
+| Packaging | PHP `ZipArchive` | ✅ in PHP 8.5 eingebaut |
 | Job-Queue | Async via DB-Status-Polling | `clip_jobs` Tabelle |
 
 ---
@@ -192,23 +192,40 @@ CREATE TABLE clip_results (
 - [ ] Upload-Wizard (3 Schritte: Upload → Analyse → Konfiguration)
 - [ ] Clip-Auswahl mit Hook-Score Cards
 - [ ] Schrift-Konfigurator mit Live-Vorschau
-- [ ] Fortschrittsanzeige (Server-Sent Events oder Polling)
+- [ ] Fortschrittsanzeige (Polling alle 3 Sek auf Job-Status)
 - [ ] Download-Bereich mit Ablaufdatum
 
 ### Phase D — Optimierung
 - [ ] Smart-Crop (Gesichtserkennung für optimalen Bildausschnitt)
 - [ ] Batch-Rendering (alle Clips gleichzeitig)
-- [ ] YouTube-URL Input via `yt-dlp`
 
 ---
 
-## 📌 Offene Fragen
+## 📌 Offene Aufgaben vor Implementierung
 
-1. **yt-dlp** auf Server prüfen: `sudo which yt-dlp` — für YouTube-Input
-2. **Max. Upload-Größe** in Nginx anpassen: `client_max_body_size 500M`
-3. **Render-Zeit** schätzen: ~2–3x Echtzeit bei FFmpeg → 10 Min Video = ~20 Sek
-4. **Speicher-TTL**: Clips nach 48h automatisch löschen (Cronjob)
-5. **Parallelisierung**: mehrere FFmpeg-Jobs gleichzeitig → Server-Last prüfen
+| Aufgabe | Befehl / Ort | Status |
+|---|---|---|
+| FFmpeg prüfen | `sudo which ffmpeg` | ✅ `/usr/bin/ffmpeg` |
+| yt-dlp prüfen | `sudo which yt-dlp` | ✅ `/usr/local/bin/yt-dlp` |
+| Nginx Upload-Limit erhöhen | In Nginx-Config: `client_max_body_size 500M;` in `server {}`-Block | ⚠️ Noch ausstehend |
+| PHP Upload-Limit prüfen | `upload_max_filesize` + `post_max_size` in `php.ini` auf ≥ 500M setzen | ⚠️ Noch ausstehend |
+| Speicher-Cronjob | Clips nach 48h löschen | ⚠️ Implementieren |
+| Server-Last testen | Max. parallele FFmpeg-Jobs definieren | ⚠️ Beim Launch testen |
+
+### Nginx Upload-Limit setzen (wenn Feature gebaut wird)
+```nginx
+# In /etc/nginx/sites-available/glulando.de → server { } Block
+client_max_body_size 500M;
+```
+Danach: `sudo nginx -t && sudo systemctl reload nginx`
+
+### PHP Upload-Limit setzen
+```ini
+; /etc/php/8.5/fpm/php.ini
+upload_max_filesize = 500M
+post_max_size = 512M
+```
+Danach: `sudo systemctl restart php8.5-fpm`
 
 ---
 
