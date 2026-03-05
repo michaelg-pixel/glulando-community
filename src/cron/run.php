@@ -13,9 +13,20 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 
 use Glulando\Core\Database;
 
-// Dotenv laden
-$dotenv = \Dotenv\Dotenv::createImmutable(__DIR__ . '/../../');
-$dotenv->safeLoad();
+// .env manuell laden (kein vlucas/phpdotenv benötigt)
+$envFile = __DIR__ . '/../../.env';
+if (file_exists($envFile)) {
+    foreach (file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+        if (str_starts_with(trim($line), '#') || !str_contains($line, '=')) continue;
+        [$key, $val] = explode('=', $line, 2);
+        $key = trim($key);
+        $val = trim($val, " \t\n\r\0\x0B\"'");
+        if (!isset($_ENV[$key])) {
+            $_ENV[$key] = $val;
+            putenv("{$key}={$val}");
+        }
+    }
+}
 
 $mode = $argv[1] ?? 'hourly';
 $db = Database::getInstance();
@@ -57,7 +68,7 @@ if ($mode === 'hourly') {
             $dateFmt = date('d.m.Y', strtotime($r->booked_date));
             $hours = (int)($r->reminder_hours_before ?? 24);
 
-            $sent = $mail->sendBookingReminder($r->booker_email, $r->booker_name, [
+            $mail->sendBookingReminder($r->booker_email, $r->booker_name, [
                 'slot_title' => $r->slot_title,
                 'date' => $dateFmt,
                 'time' => $r->booked_time_start . ' – ' . $r->booked_time_end . ' Uhr',
@@ -78,7 +89,7 @@ if ($mode === 'hourly') {
 // ═══════════════════════════════════════════════════
 if ($mode === 'daily') {
 
-    // 1. Abgelaufene Sessions beenden (Termin war gestern oder früher)
+    // 1. Abgelaufene Sessions beenden
     $ended = $db->execute(
         "UPDATE coaching_sessions cs
          JOIN bookings b ON b.id = cs.booking_id
@@ -101,9 +112,7 @@ if ($mode === 'daily') {
     $activeSessions = $db->queryOne("SELECT COUNT(*) as c FROM coaching_sessions WHERE status = 'active'")->c ?? 0;
     echo "  Sessions gesamt: {$totalSessions}, aktiv: {$activeSessions}\n";
 
-    // ─────────────────────────────────────────────
     // 4. fal.ai Guthaben-Monitoring
-    // ─────────────────────────────────────────────
     checkFalAiBalance($db);
 }
 
@@ -117,11 +126,10 @@ function checkFalAiBalance(Database $db): void
 {
     $apiKey = $_ENV['FAL_API_KEY'] ?? '';
     if (empty($apiKey)) {
-        echo "  fal.ai: kein API-Key in .env (FAL_API_KEY)\n";
+        echo "  fal.ai: kein FAL_API_KEY in .env — übersprungen\n";
         return;
     }
 
-    // Guthaben abrufen
     $ch = curl_init('https://fal.run/fal-ai/billing/balance');
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
@@ -137,25 +145,27 @@ function checkFalAiBalance(Database $db): void
         return;
     }
 
-    $data    = json_decode($response, true);
-    $balance = (float)($data['balance'] ?? 0);
+    $data      = json_decode($response, true);
+    $balance   = (float)($data['balance'] ?? 0);
     $threshold = (float)($_ENV['FAL_BALANCE_THRESHOLD'] ?? 50);
 
     echo "  fal.ai Guthaben: \${$balance}\n";
 
-    // Unter Schwellenwert? → Alert-Email an SuperAdmin
     if ($balance < $threshold) {
         $adminEmail = $_ENV['SUPERADMIN_EMAIL'] ?? 'michael@glulando.de';
-        $mail = new \Glulando\Services\MailService();
-        $mail->sendRaw($adminEmail, 'SuperAdmin', '⚠️ fal.ai Guthaben niedrig', "
-            <h2>⚠️ fal.ai Guthaben-Warnung</h2>
-            <p>Aktuelles Guthaben: <strong>\${$balance}</strong></p>
-            <p>Schwellenwert: \${$threshold}</p>
-            <p>Bitte sofort aufladen: <a href='https://fal.ai/dashboard/billing'>fal.ai Billing</a></p>
-        ");
-        echo "  fal.ai: Warn-Email gesendet an {$adminEmail}\n";
+        try {
+            $mail = new \Glulando\Services\MailService();
+            $mail->sendRaw($adminEmail, 'SuperAdmin', '⚠️ fal.ai Guthaben niedrig', "
+                <h2>⚠️ fal.ai Guthaben-Warnung</h2>
+                <p>Aktuelles Guthaben: <strong>\${$balance}</strong></p>
+                <p>Schwellenwert: \${$threshold}</p>
+                <p><a href='https://fal.ai/dashboard/billing'>➜ Jetzt bei fal.ai aufladen</a></p>
+            ");
+            echo "  fal.ai: Warn-Email gesendet an {$adminEmail}\n";
+        } catch (\Throwable $e) {
+            echo "  fal.ai: Email-Fehler: " . $e->getMessage() . "\n";
+        }
 
-        // Warnung in DB loggen
         $db->execute(
             "INSERT INTO platform_settings (setting_key, setting_value, updated_at)
              VALUES ('fal_balance_last_warning', ?, NOW())
