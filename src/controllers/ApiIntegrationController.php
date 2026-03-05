@@ -386,6 +386,19 @@ class ApiIntegrationController
                 case 'fal':
                     return $this->testBearer('https://queue.fal.run/fal-ai/flux/schnell', $apiKey, 'Fal.ai');
 
+                case 'sieve':
+                    // Sieve: GET /v2/organizations — liefert 200 bei gültigem Key
+                    $ch = curl_init('https://mango.sievedata.com/v2/organizations');
+                    curl_setopt_array($ch, [
+                        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
+                        CURLOPT_HTTPHEADER => ["X-API-Key: {$apiKey}"],
+                    ]);
+                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+                    if ($code === 200) {
+                        return ['success' => true, 'message' => 'Sieve verbunden! Clip Extractor bereit.'];
+                    }
+                    return ['success' => false, 'message' => "HTTP {$code} — Key ungültig oder kein Account."];
+
                 default:
                     // Generic test: try GET on base_url
                     $url = $integration->api_endpoint ?: ($integration->base_url ?? '');
