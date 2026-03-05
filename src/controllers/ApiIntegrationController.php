@@ -214,7 +214,6 @@ class ApiIntegrationController
         $sets = [];
         $params = [];
 
-        // API-Key aktualisieren (nur wenn nicht maskiert)
         if (isset($data['api_key']) && !str_contains($data['api_key'], '●')) {
             $enc = EncryptionService::getInstance();
             $sets[] = 'api_key_enc = ?';
@@ -263,7 +262,7 @@ class ApiIntegrationController
     }
 
     /**
-     * API-Key testen — einfacher Connectivity-Check.
+     * API-Key testen.
      * POST /admin/integrations/:id/test
      */
     public function test(int $id): void
@@ -386,21 +385,11 @@ class ApiIntegrationController
                 case 'fal':
                     return $this->testBearer('https://queue.fal.run/fal-ai/flux/schnell', $apiKey, 'Fal.ai');
 
-                case 'sieve':
-                    // Sieve: GET /v2/organizations — liefert 200 bei gültigem Key
-                    $ch = curl_init('https://mango.sievedata.com/v2/organizations');
-                    curl_setopt_array($ch, [
-                        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
-                        CURLOPT_HTTPHEADER => ["X-API-Key: {$apiKey}"],
-                    ]);
-                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-                    if ($code === 200) {
-                        return ['success' => true, 'message' => 'Sieve verbunden! Clip Extractor bereit.'];
-                    }
-                    return ['success' => false, 'message' => "HTTP {$code} — Key ungültig oder kein Account."];
+                case 'replicate':
+                    // GET /v1/models — liefert 200 bei gültigem Token
+                    return $this->testBearer('https://api.replicate.com/v1/models', $apiKey, 'Replicate');
 
                 default:
-                    // Generic test: try GET on base_url
                     $url = $integration->api_endpoint ?: ($integration->base_url ?? '');
                     if (!$url) return ['success' => false, 'message' => 'Kein Endpunkt konfiguriert.'];
                     $ch = curl_init($url);
