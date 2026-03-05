@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — Cron Runner v1.0
+ * glulando.de — Cron Runner v1.1
  * Stündliche und tägliche Aufgaben.
  *
  * Aufgaben:
  * - hourly: Coaching-Sessions aktivieren wenn Termin erreicht
- * - daily:  Booking-Erinnerungen, abgelaufene Sessions beenden
+ * - daily:  Booking-Erinnerungen, abgelaufene Sessions beenden,
+ *           fal.ai Guthaben-Monitoring
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -99,6 +100,67 @@ if ($mode === 'daily') {
     $totalSessions = $db->queryOne("SELECT COUNT(*) as c FROM coaching_sessions")->c ?? 0;
     $activeSessions = $db->queryOne("SELECT COUNT(*) as c FROM coaching_sessions WHERE status = 'active'")->c ?? 0;
     echo "  Sessions gesamt: {$totalSessions}, aktiv: {$activeSessions}\n";
+
+    // ─────────────────────────────────────────────
+    // 4. fal.ai Guthaben-Monitoring
+    // ─────────────────────────────────────────────
+    checkFalAiBalance($db);
 }
 
 echo "  Fertig.\n";
+
+
+// ═══════════════════════════════════════════════════
+// fal.ai BALANCE CHECK
+// ═══════════════════════════════════════════════════
+function checkFalAiBalance(Database $db): void
+{
+    $apiKey = $_ENV['FAL_API_KEY'] ?? '';
+    if (empty($apiKey)) {
+        echo "  fal.ai: kein API-Key in .env (FAL_API_KEY)\n";
+        return;
+    }
+
+    // Guthaben abrufen
+    $ch = curl_init('https://fal.run/fal-ai/billing/balance');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER     => ["Authorization: Key {$apiKey}"],
+        CURLOPT_TIMEOUT        => 10,
+    ]);
+    $response = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($httpCode !== 200 || !$response) {
+        echo "  fal.ai: Balance-Abruf fehlgeschlagen (HTTP {$httpCode})\n";
+        return;
+    }
+
+    $data    = json_decode($response, true);
+    $balance = (float)($data['balance'] ?? 0);
+    $threshold = (float)($_ENV['FAL_BALANCE_THRESHOLD'] ?? 50);
+
+    echo "  fal.ai Guthaben: \${$balance}\n";
+
+    // Unter Schwellenwert? → Alert-Email an SuperAdmin
+    if ($balance < $threshold) {
+        $adminEmail = $_ENV['SUPERADMIN_EMAIL'] ?? 'michael@glulando.de';
+        $mail = new \Glulando\Services\MailService();
+        $mail->sendRaw($adminEmail, 'SuperAdmin', '⚠️ fal.ai Guthaben niedrig', "
+            <h2>⚠️ fal.ai Guthaben-Warnung</h2>
+            <p>Aktuelles Guthaben: <strong>\${$balance}</strong></p>
+            <p>Schwellenwert: \${$threshold}</p>
+            <p>Bitte sofort aufladen: <a href='https://fal.ai/dashboard/billing'>fal.ai Billing</a></p>
+        ");
+        echo "  fal.ai: Warn-Email gesendet an {$adminEmail}\n";
+
+        // Warnung in DB loggen
+        $db->execute(
+            "INSERT INTO platform_settings (setting_key, setting_value, updated_at)
+             VALUES ('fal_balance_last_warning', ?, NOW())
+             ON DUPLICATE KEY UPDATE setting_value = ?, updated_at = NOW()",
+            [(string)$balance, (string)$balance]
+        );
+    }
+}
