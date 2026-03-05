@@ -2,7 +2,7 @@
 
 > Gesammelte Ideen aus Brainstorming-Sessions.  
 > Noch nicht in Roadmap eingetragen. Zur Priorisierung offen.  
-> Zuletzt aktualisiert: Februar 2026
+> Zuletzt aktualisiert: März 2026
 
 ---
 
@@ -89,3 +89,5 @@ Nutzer kann Lernhistorie anonymisiert zu neuem Coach mitnehmen. Neuer Coach-KI w
 ## ✅ Bereits als Feature Spec ausgearbeitet
 
 - Voice Input & Device Intelligence → `docs/FEATURE_VOICE_AND_DEVICE_INTELLIGENCE.md`
+- ✂️ Clip Extractor (Long-to-Short Video AI, Opus Pro Style) → `docs/CLIP_EXTRACTOR.md`  
+  FFmpeg ✅ bestätigt · Whisper + Claude Hook-Score · Schrift-Customization · 9:16 Output
