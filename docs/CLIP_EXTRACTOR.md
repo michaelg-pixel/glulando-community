@@ -13,6 +13,21 @@ Ein langes Video (Webinar, Podcast, Kurs-Lektion, YouTube-Video) wird hochgelade
 
 ---
 
+## 🔑 Benötigte API-Integrationen (Admin muss selbst registrieren)
+
+Der Admin muss folgende Provider unter `/admin/integrations` aktivieren:
+
+| Provider | Wozu | Registrierung |
+|---|---|---|
+| **OpenAI** | Whisper Transkription | platform.openai.com |
+| **Sieve** ✂️ | Smart-Crop + Speaker Detection | sievedata.com |
+
+> Sieve ist bereits im Provider-Katalog unter `/admin/integrations` → Katalog → 🎬 Video eingetragen.  
+> Ohne Sieve-Key: Feature fällt auf einfachen Center-Crop zurück (FFmpeg only).  
+> Ohne OpenAI-Key: Feature nicht verfügbar (Transkription zwingend erforderlich).
+
+---
+
 ## 🔄 Workflow
 
 ```
@@ -21,7 +36,7 @@ Ein langes Video (Webinar, Podcast, Kurs-Lektion, YouTube-Video) wird hochgelade
        └── Max. Länge: 60 Min · Max. Dateigröße: 500 MB
 
 2. Transkription
-   └── Whisper via OpenAI API (oder fal.ai Whisper-Endpoint)
+   └── Whisper via OpenAI API (audio/transcriptions)
    └── Output: vollständiges Transkript mit Zeitstempeln (SRT-Format)
 
 3. KI-Analyse (Claude / Gemini)
@@ -44,9 +59,10 @@ Ein langes Video (Webinar, Podcast, Kurs-Lektion, YouTube-Video) wird hochgelade
    └── Style: statisch / Karaoke (Wort für Wort) / Satz für Satz
    └── Schriftgröße: S / M / L
 
-6. Rendering via FFmpeg
-   └── Video auf 9:16 croppen (center-crop oder smart-crop)
-   └── Untertitel via drawtext-Filter einbrennen
+6. Rendering
+   └── Smart-Crop: Sieve Autocrop API (Speaker-tracked 9:16)
+   └── Fallback (kein Sieve-Key): FFmpeg Center-Crop
+   └── Untertitel via FFmpeg drawtext einbrennen
    └── Output: MP4 H.264, 1080x1920, AAC Audio
 
 7. Download / Bibliothek
@@ -90,11 +106,11 @@ Claude analysiert jeden Clip und gibt strukturiertes JSON zurück:
 |---|---|---|
 | Video-Upload | PHP `move_uploaded_file` | Implementieren |
 | YouTube-URL Input | `yt-dlp` | ✅ `/usr/local/bin/yt-dlp` bestätigt |
-| Transkription | OpenAI Whisper API | OpenAI Key via `webapp_api_integrations` |
-| KI-Analyse | Claude (primär) / Gemini | ✅ verfügbar |
-| Video-Schnitt | FFmpeg `-ss -to -c:v` | ✅ `/usr/bin/ffmpeg` bestätigt |
+| Transkription | OpenAI Whisper API | Admin hinterlegt Key in /admin/integrations |
+| KI-Analyse | Claude (primär) / Gemini | Admin hinterlegt Key in /admin/integrations |
+| Smart-Crop | Sieve Autocrop API | Admin hinterlegt Key in /admin/integrations |
+| Fallback-Crop | FFmpeg `crop=ih*9/16:ih` | ✅ `/usr/bin/ffmpeg` bestätigt |
 | Untertitel-Overlay | FFmpeg `drawtext` Filter | `.srt` → FFmpeg subtitles |
-| 9:16 Crop | FFmpeg `crop=ih*9/16:ih` | Center-Crop |
 | Packaging | PHP `ZipArchive` | ✅ in PHP 8.5 eingebaut |
 | Job-Queue | Async via DB-Status-Polling | `clip_jobs` Tabelle |
 
@@ -179,8 +195,9 @@ CREATE TABLE clip_results (
 ### Phase A — Backend (Voraussetzung)
 - [ ] `ClipExtractorController.php` (max. 300 Zeilen → ggf. aufteilen)
 - [ ] `clip_jobs` + `clip_results` DB-Tabellen anlegen
-- [ ] Whisper-Integration (OpenAI API) für Transkription
-- [ ] FFmpeg-Service für Schnitt + Overlay
+- [ ] Whisper-Integration (OpenAI API via `webapp_api_integrations`)
+- [ ] Sieve-Integration (Autocrop via `webapp_api_integrations`)
+- [ ] FFmpeg-Service für Schnitt + Overlay (Fallback: Center-Crop)
 - [ ] Job-Status-Polling Endpoint (`GET /api/v1/clips/jobs/{id}/status`)
 
 ### Phase B — KI-Analyse
@@ -194,30 +211,32 @@ CREATE TABLE clip_results (
 - [ ] Schrift-Konfigurator mit Live-Vorschau
 - [ ] Fortschrittsanzeige (Polling alle 3 Sek auf Job-Status)
 - [ ] Download-Bereich mit Ablaufdatum
+- [ ] Hinweis wenn Sieve-Key fehlt: "Smart-Crop nicht verfügbar — bitte Sieve in /admin/integrations aktivieren"
 
 ### Phase D — Optimierung
-- [ ] Smart-Crop (Gesichtserkennung für optimalen Bildausschnitt)
 - [ ] Batch-Rendering (alle Clips gleichzeitig)
+- [ ] Multi-Speaker Erkennung (Sieve)
 
 ---
 
 ## 📌 Offene Aufgaben vor Implementierung
 
-| Aufgabe | Befehl / Ort | Status |
-|---|---|---|
-| FFmpeg prüfen | `sudo which ffmpeg` | ✅ `/usr/bin/ffmpeg` |
-| yt-dlp prüfen | `sudo which yt-dlp` | ✅ `/usr/local/bin/yt-dlp` |
-| Nginx Upload-Limit erhöhen | In Nginx-Config: `client_max_body_size 500M;` in `server {}`-Block | ⚠️ Noch ausstehend |
-| PHP Upload-Limit prüfen | `upload_max_filesize` + `post_max_size` in `php.ini` auf ≥ 500M setzen | ⚠️ Noch ausstehend |
-| Speicher-Cronjob | Clips nach 48h löschen | ⚠️ Implementieren |
-| Server-Last testen | Max. parallele FFmpeg-Jobs definieren | ⚠️ Beim Launch testen |
+| Aufgabe | Status |
+|---|---|
+| FFmpeg | ✅ `/usr/bin/ffmpeg` |
+| yt-dlp | ✅ `/usr/local/bin/yt-dlp` |
+| Sieve als Provider in DB | ✅ id=17 eingetragen, Katalog sichtbar |
+| Sieve Test-Case im Controller | ✅ `ApiIntegrationController.php` |
+| Nginx Upload-Limit (500M) | ⚠️ Bei Implementierung setzen |
+| PHP Upload-Limit (500M) | ⚠️ Bei Implementierung setzen |
+| Speicher-Cronjob (48h TTL) | ⚠️ Implementieren |
 
 ### Nginx Upload-Limit setzen (wenn Feature gebaut wird)
 ```nginx
-# In /etc/nginx/sites-available/glulando.de → server { } Block
+# /etc/nginx/sites-available/glulando.de → server { } Block
 client_max_body_size 500M;
 ```
-Danach: `sudo nginx -t && sudo systemctl reload nginx`
+`sudo nginx -t && sudo systemctl reload nginx`
 
 ### PHP Upload-Limit setzen
 ```ini
@@ -225,18 +244,16 @@ Danach: `sudo nginx -t && sudo systemctl reload nginx`
 upload_max_filesize = 500M
 post_max_size = 512M
 ```
-Danach: `sudo systemctl restart php8.5-fpm`
+`sudo systemctl restart php8.5-fpm`
 
 ---
 
 ## 🔗 Einordnung in den Agent-Plan
 
-Dieses Feature ist eine **Erweiterung von Phase 2.3** (Reels/Shorts Creator) aus `glulando_agent_plan-1.md`.
-
 - Phase 2.3 = KI erstellt *neue* Shorts aus generierten Assets
 - Clip Extractor = KI extrahiert *beste Momente* aus *bestehendem* Video
 
-Beide Features nutzen FFmpeg als gemeinsame Engine und können denselben `FfmpegService.php` teilen.
+Beide Features nutzen FFmpeg als gemeinsame Engine → `FfmpegService.php` teilen.
 
 **Empfohlene Implementierungsreihenfolge:**  
 Phase 1 → Phase 2.3 → **Clip Extractor** → Phase 5
