@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin Quiz-Management v1.1
- * v1.1: Action-Cards (KI/manuell) im Header
+ * glulando SPA — Admin Quiz-Management v1.2
+ * v1.2: KI-Button oeffnet Quiz Wizard statt alten Dialog
  */
 
 // ═══════════════════════════════════════════════════
@@ -71,9 +71,10 @@ async function PageAdminQuizzes(_, el) {
 
     filterSel.addEventListener('change', loadQuizzes);
 
-    // KI-Button: Quiz erstellen + direkt KI-Tab oeffnen
+    // KI-Button: Quiz Wizard oeffnen
     document.getElementById('qz-btn-ki').addEventListener('click', () => {
-        openQuizCreateDialog(courses, loadQuizzes, true);
+        if (typeof QuizWizard !== 'undefined') { QuizWizard.open(); }
+        else { Toast.error('Quiz-Wizard nicht geladen. Bitte Seite neu laden.'); }
     });
     // Manueller Button: normales Quiz erstellen
     document.getElementById('qz-btn-manual').addEventListener('click', () => {
@@ -84,14 +85,14 @@ async function PageAdminQuizzes(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// QUIZ ERSTELLEN — Dialog (aiMode flag)
+// QUIZ ERSTELLEN — Dialog (manuell)
 // ═══════════════════════════════════════════════════
 function openQuizCreateDialog(courses, onDone, aiMode) {
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
     overlay.innerHTML = `
     <div class="modal" style="max-width:480px;">
-        <div class="modal-header"><h3>🧩 Neues Quiz ${aiMode ? '(KI-generiert)' : ''}</h3><button class="btn btn-ghost btn-sm modal-close">✕</button></div>
+        <div class="modal-header"><h3>🧩 Neues Quiz</h3><button class="btn btn-ghost btn-sm modal-close">✕</button></div>
         <div class="modal-body">
             <div class="form-group">
                 <label class="form-label">Kurs *</label>
@@ -126,7 +127,7 @@ function openQuizCreateDialog(courses, onDone, aiMode) {
         </div>
         <div class="modal-footer">
             <button class="btn btn-secondary modal-close">Abbrechen</button>
-            <button class="btn btn-primary" id="nq-save">${aiMode ? '🤖 Erstellen & KI-Fragen generieren' : 'Erstellen'}</button>
+            <button class="btn btn-primary" id="nq-save">Erstellen</button>
         </div>
     </div>`;
     document.body.appendChild(overlay);
@@ -160,7 +161,6 @@ function openQuizCreateDialog(courses, onDone, aiMode) {
         if (res?.id) {
             Toast.success('Quiz erstellt!');
             overlay.remove();
-            // Editor oeffnen — bei aiMode direkt KI-Tab
             openQuizEditor(res.id, onDone, aiMode);
         }
     });
@@ -195,7 +195,7 @@ async function openQuizEditor(quizId, onDone, autoAi) {
             <div id="qe-tab-ai" class="${autoAi ? '' : 'hidden'}">
                 <div class="card" style="border:2px dashed var(--primary);"><div class="card-body">
                     <h3 class="mb-3">🤖 Fragen per KI generieren</h3>
-                    <p class="text-sm text-muted mb-4">Gemini analysiert den Kurs-Inhalt und erstellt Fragen. Kosten: <strong>1 Credit</strong>.</p>
+                    <p class="text-sm text-muted mb-4">Die KI analysiert den Kurs-Inhalt und erstellt Fragen. Kosten: <strong>1 Credit</strong>.</p>
                     <div class="flex gap-4 mb-4">
                         <div class="form-group" style="flex:1;"><label class="form-label">Anzahl Fragen</label><select class="form-select" id="qe-ai-count"><option value="5">5</option><option value="8" selected>8</option><option value="10">10</option><option value="15">15</option></select></div>
                         <div class="form-group" style="flex:1;"><label class="form-label">Schwierigkeit</label><select class="form-select" id="qe-ai-difficulty"><option value="easy">Leicht</option><option value="medium" selected>Mittel</option><option value="hard">Schwer</option></select></div>
