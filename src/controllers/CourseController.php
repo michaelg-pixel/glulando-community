@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Course Controller v5
+ * glulando.de — Course Controller v5.1
+ * v5.1: Auto-Transkription auch bei show() (Kurs oeffnen)
  * v5: Auto-Transkription im Hintergrund nach Speichern
- * v4: gamification_points, price, payment_provider
  */
 
 namespace Glulando\Controllers;
@@ -128,6 +128,16 @@ class CourseController
         }
 
         $videoIds = json_decode($course->video_ids ?? '[]', true) ?: [];
+
+        // Pruefen ob Transkripte fehlen — fuer Background-Transkription
+        $needsTranscribe = false;
+        foreach ($videoIds as $v) {
+            if (is_array($v) && !empty($v['video_url']) && empty($v['transcript'])) {
+                $needsTranscribe = true;
+                break;
+            }
+        }
+
         $progressRows = $this->db->query("SELECT video_id, progress_seconds, completed, completed_at FROM course_progress WHERE user_id = ? AND course_id = ?", [$user->sub, $courseId]);
         $progressMap = [];
         foreach ($progressRows as $p) $progressMap[$p->video_id] = ['seconds' => (int) $p->progress_seconds, 'completed' => (bool) $p->completed, 'completed_at' => $p->completed_at];
@@ -160,6 +170,11 @@ class CourseController
             'completed' => $completedCount,
             'progress_pct' => count($videos) > 0 ? round(($completedCount / count($videos)) * 100) : 0,
         ]);
+
+        // Background: Auto-Transkription wenn Transkripte fehlen
+        if ($needsTranscribe) {
+            $this->backgroundTranscribe($courseId, $webapp->id);
+        }
     }
 
     public function saveProgress(array $params): void
@@ -256,8 +271,6 @@ class CourseController
         );
 
         Response::success(['id' => $courseId, 'title' => $title], 'Kurs erstellt.', 201);
-
-        // Background: Auto-Transkription
         $this->backgroundTranscribe((int) $courseId, $webapp->id);
     }
 
@@ -290,8 +303,6 @@ class CourseController
         $values[] = $courseId;
         $this->db->execute("UPDATE courses SET " . implode(', ', $fields) . " WHERE id = ?", $values);
         Response::success(null, 'Kurs aktualisiert.');
-
-        // Background: Auto-Transkription
         $this->backgroundTranscribe($courseId, $webapp->id);
     }
 
@@ -299,12 +310,9 @@ class CourseController
 
     private function backgroundTranscribe(int $courseId, int $webappId): void
     {
-        // Response sofort senden, dann im Hintergrund transkribieren
         if (function_exists('fastcgi_finish_request')) {
             fastcgi_finish_request();
         }
-
-        // Zeitlimit erhoehen fuer Transkription
         set_time_limit(600);
 
         $course = $this->db->queryOne("SELECT video_ids FROM courses WHERE id = ?", [$courseId]);
@@ -316,10 +324,7 @@ class CourseController
         foreach ($videos as &$v) {
             if (!is_array($v)) continue;
             $url = $v['video_url'] ?? '';
-            $hasTranscript = !empty($v['transcript']);
-
-            // Nur transkribieren wenn URL vorhanden und kein Transkript
-            if ($url && !$hasTranscript && $this->isValidVideoUrl($url)) {
+            if ($url && empty($v['transcript']) && $this->isValidVideoUrl($url)) {
                 try {
                     $transcript = $this->whisperTranscribe($url, $webappId);
                     if ($transcript) {
@@ -343,76 +348,47 @@ class CourseController
     private function whisperTranscribe(string $videoUrl, int $webappId): ?string
     {
         $apiKey = $this->getOpenAiKey($webappId);
-        if (!$apiKey) {
-            error_log("AutoTranscribe: Kein OpenAI API-Key fuer webapp $webappId");
-            return null;
-        }
+        if (!$apiKey) { error_log("AutoTranscribe: Kein OpenAI Key"); return null; }
 
-        // Audio extrahieren via yt-dlp
         $tmpFile = sys_get_temp_dir() . '/gl_auto_' . uniqid() . '.mp3';
         $ytdlp = '/usr/local/bin/yt-dlp';
-        $cmd = escapeshellcmd($ytdlp) . ' --no-warnings -q '
-             . '-x --audio-format mp3 --audio-quality 5 '
-             . '--max-filesize 25M '
-             . '-o ' . escapeshellarg($tmpFile) . ' '
-             . escapeshellarg($videoUrl) . ' 2>&1';
-
+        $cmd = escapeshellcmd($ytdlp) . ' --no-warnings -q -x --audio-format mp3 --audio-quality 5 --max-filesize 25M -o ' . escapeshellarg($tmpFile) . ' ' . escapeshellarg($videoUrl) . ' 2>&1';
         shell_exec($cmd);
 
-        if (!file_exists($tmpFile) && file_exists($tmpFile . '.mp3')) {
-            rename($tmpFile . '.mp3', $tmpFile);
-        }
-
+        if (!file_exists($tmpFile) && file_exists($tmpFile . '.mp3')) rename($tmpFile . '.mp3', $tmpFile);
         if (!file_exists($tmpFile) || filesize($tmpFile) > 25 * 1024 * 1024) {
             if (file_exists($tmpFile)) unlink($tmpFile);
             return null;
         }
 
-        // Whisper API
         $ch = curl_init('https://api.openai.com/v1/audio/transcriptions');
         curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => [
-                'file'            => new \CURLFile($tmpFile, 'audio/mpeg', 'audio.mp3'),
-                'model'           => 'whisper-1',
-                'language'        => 'de',
-                'response_format' => 'text',
-            ],
-            CURLOPT_HTTPHEADER     => ["Authorization: Bearer $apiKey"],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 120,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => ['file' => new \CURLFile($tmpFile, 'audio/mpeg', 'audio.mp3'), 'model' => 'whisper-1', 'language' => 'de', 'response_format' => 'text'],
+            CURLOPT_HTTPHEADER => ["Authorization: Bearer $apiKey"],
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 120,
         ]);
-
         $body = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
         unlink($tmpFile);
 
-        if ($code >= 400 || empty($body)) return null;
-        return trim($body);
+        return ($code < 400 && !empty($body)) ? trim($body) : null;
     }
 
     private function isValidVideoUrl(string $url): bool
     {
-        return strlen($url) > 10 && (
-            str_contains($url, 'vimeo.com') || str_contains($url, 'youtube.com') ||
-            str_contains($url, 'youtu.be') || str_contains($url, 'bunny.net') ||
-            str_contains($url, 'wistia.com') || str_starts_with($url, 'https://')
-        );
+        return strlen($url) > 10 && (str_contains($url, 'vimeo.com') || str_contains($url, 'youtube.com') || str_contains($url, 'youtu.be') || str_contains($url, 'bunny.net') || str_starts_with($url, 'https://'));
     }
 
     private function getOpenAiKey(int $webappId): ?string
     {
         $row = $this->db->queryOne(
-            "SELECT wai.api_key_enc FROM webapp_api_integrations wai
-             JOIN api_providers ap ON ap.id = wai.provider_id
-             WHERE wai.webapp_id = ? AND ap.slug = 'openai' AND wai.active = 1 LIMIT 1",
+            "SELECT wai.api_key_enc FROM webapp_api_integrations wai JOIN api_providers ap ON ap.id = wai.provider_id WHERE wai.webapp_id = ? AND ap.slug = 'openai' AND wai.active = 1 LIMIT 1",
             [$webappId]
         );
         if ($row && !empty($row->api_key_enc)) {
-            try {
-                return EncryptionService::getInstance()->decryptSafe($row->api_key_enc);
-            } catch (\Exception $e) {}
+            try { return EncryptionService::getInstance()->decryptSafe($row->api_key_enc); } catch (\Exception $e) {}
         }
         return getenv('OPENAI_API_KEY') ?: null;
     }
@@ -422,10 +398,8 @@ class CourseController
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
         $courseId = (int) ($params['id'] ?? 0);
-
         $course = $this->db->queryOne("SELECT id FROM courses WHERE id = ? AND webapp_id = ?", [$courseId, $webapp->id]);
         if (!$course) Response::error('Kurs nicht gefunden.', 404);
-
         $this->db->execute("DELETE FROM course_progress WHERE course_id = ?", [$courseId]);
         $this->db->execute("DELETE FROM courses WHERE id = ?", [$courseId]);
         Response::success(null, 'Kurs gelöscht.');
@@ -437,10 +411,8 @@ class CourseController
         $webapp = $this->getWebApp($user);
         $input = $this->getJsonInput();
         $courseId = (int) ($params['id'] ?? 0);
-
         $course = $this->db->queryOne("SELECT id FROM courses WHERE id = ? AND webapp_id = ?", [$courseId, $webapp->id]);
         if (!$course) Response::error('Kurs nicht gefunden.', 404);
-
         $newStatus = ($input['status'] ?? '') === 'published' ? 'published' : 'draft';
         $this->db->execute("UPDATE courses SET status = ? WHERE id = ?", [$newStatus, $courseId]);
         Response::success(['status' => $newStatus], $newStatus === 'published' ? 'Kurs veröffentlicht.' : 'Kurs zurückgezogen.');
@@ -460,10 +432,7 @@ class CourseController
             $webapp = $this->db->queryOne("SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$webappId]);
             if ($webapp) return $webapp;
         }
-        $webapp = $this->db->queryOne(
-            "SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1",
-            [$user->sub]
-        );
+        $webapp = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]);
         if (!$webapp) { Response::error('Keine aktive WebApp.', 404); exit; }
         return $webapp;
     }
