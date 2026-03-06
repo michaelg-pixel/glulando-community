@@ -1,7 +1,6 @@
 /**
- * glulando.de — Admin Course Wizard v1.0
+ * glulando.de — Admin Course Wizard v1.1
  * Interaktiver KI-Chat-Wizard fuer Kurs-Erstellung
- * Ersetzt das statische Modal mit einem Chat-Flow
  */
 
 window.CourseWizard = {
@@ -78,7 +77,6 @@ window.CourseWizard = {
         const wrap = document.getElementById('cw-buttons');
         if (!wrap) return;
         wrap.innerHTML = '';
-
         if (data.buttons?.length) {
             data.buttons.forEach(b => {
                 const btn = document.createElement('button');
@@ -88,7 +86,6 @@ window.CourseWizard = {
                 wrap.appendChild(btn);
             });
         }
-
         if (data.options?.length) {
             data.options.forEach(opt => {
                 const btn = document.createElement('button');
@@ -127,7 +124,6 @@ window.CourseWizard = {
         const msg = input?.value?.trim();
         if (!msg || this.isLoading) return;
         input.value = '';
-
         const editIdx = input.dataset.editIdx;
         if (editIdx !== undefined) {
             this._addMessage('user', msg);
@@ -136,7 +132,6 @@ window.CourseWizard = {
             this._sendToBackend(msg, 'edit_chapter:' + editIdx);
             return;
         }
-
         this._addMessage('user', msg);
         this._sendToBackend(msg, null);
     },
@@ -147,7 +142,6 @@ window.CourseWizard = {
         this._addTyping();
         const sendBtn = document.getElementById('cw-send');
         if (sendBtn) sendBtn.disabled = true;
-
         try {
             const token = localStorage.getItem('gl_token');
             const resp = await fetch('/api/v1/admin/course-wizard/chat', {
@@ -157,28 +151,16 @@ window.CourseWizard = {
             });
             const json = await resp.json();
             if (!json.success) throw new Error(json.message || 'Fehler');
-
             const d = json.data;
             this.phase = d.phase || this.phase;
             this.state = d.state || this.state;
-
             this._removeTyping();
-
             let replyHtml = (d.reply || '').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
             if (d.outline) replyHtml += this._renderOutline(d.outline);
             this._addMessage('ai', replyHtml);
             this._renderButtons(d);
-
-            if (d.auto_action) {
-                setTimeout(() => this._sendToBackend('', d.auto_action), 500);
-                return;
-            }
-
-            if (d.trigger_pipeline) {
-                this._startPipeline();
-                return;
-            }
-
+            if (d.auto_action) { setTimeout(() => this._sendToBackend('', d.auto_action), 500); return; }
+            if (d.trigger_pipeline) { this._startPipeline(); return; }
         } catch (e) {
             this._removeTyping();
             this._addMessage('ai', '❌ ' + e.message);
@@ -192,13 +174,11 @@ window.CourseWizard = {
     async _startPipeline() {
         const token = localStorage.getItem('gl_token');
         document.getElementById('cw-input-area').style.display = 'none';
-
         this._addMessage('ai', `
             <div class="cw-progress">
                 <div class="cw-progress-bar"><div id="cw-prog-fill" class="cw-progress-fill"></div></div>
                 <div id="cw-prog-text" class="cw-progress-text">Starte Pipeline...</div>
             </div>`);
-
         try {
             const resp = await fetch('/api/v1/admin/course-wizard/start', {
                 method: 'POST',
@@ -206,15 +186,9 @@ window.CourseWizard = {
                 body: JSON.stringify({ state: this.state })
             });
             const json = await resp.json();
-
-            if (json.success && json.data?.job_id) {
-                this._pollProgress(json.data.job_id);
-            } else if (json.success) {
-                this._onPipelineDone(json.data);
-            } else {
-                this._addMessage('ai', '❌ ' + (json.message || 'Pipeline-Fehler'));
-                document.getElementById('cw-input-area').style.display = '';
-            }
+            if (json.success && json.data?.job_id) { this._pollProgress(json.data.job_id); }
+            else if (json.success) { this._onPipelineDone(json.data); }
+            else { this._addMessage('ai', '❌ ' + (json.message || 'Pipeline-Fehler')); document.getElementById('cw-input-area').style.display = ''; }
         } catch (e) {
             this._addMessage('ai', '❌ Netzwerkfehler: ' + e.message);
             document.getElementById('cw-input-area').style.display = '';
@@ -225,9 +199,7 @@ window.CourseWizard = {
         const token = localStorage.getItem('gl_token');
         this.progressInterval = setInterval(async () => {
             try {
-                const r = await fetch(`/api/v1/admin/generate/course-progress/${jobId}`, {
-                    headers: { 'Authorization': 'Bearer ' + token }
-                });
+                const r = await fetch(`/api/v1/admin/generate/course-progress/${jobId}`, { headers: { 'Authorization': 'Bearer ' + token } });
                 const j = await r.json();
                 if (!j.success) return;
                 const d = j.data;
@@ -243,12 +215,12 @@ window.CourseWizard = {
 
     _stepLabel(step) {
         if (!step) return 'Verarbeite...';
-        if (step.startsWith('structure')) return '📝 Erstelle Kursstruktur & Skripte...';
-        if (step.startsWith('tts_')) return '🎤 Generiere Voice-Over...';
-        if (step.startsWith('image_')) return '🖼️ Erstelle Bilder...';
-        if (step.startsWith('render_')) return '🎬 Rendere Video...';
-        if (step.startsWith('upload_')) return '☁️ Upload zu Bunny.net...';
-        if (step === 'db_save') return '💾 Speichere Kurs...';
+        if (step.startsWith('structure')) return '📝 Kursstruktur & Skripte...';
+        if (step.startsWith('tts_')) return '🎤 Voice-Over...';
+        if (step.startsWith('image_')) return '🖼️ Bilder...';
+        if (step.startsWith('render_')) return '🎬 Video rendern...';
+        if (step.startsWith('upload_')) return '☁️ Upload...';
+        if (step === 'db_save') return '💾 Speichern...';
         if (step === 'done') return '✅ Fertig!';
         return step;
     },
@@ -260,7 +232,6 @@ window.CourseWizard = {
                 <strong>Dein Videokurs ist fertig!</strong><br>
                 <span style="opacity:.7">${data?.chapters_created || '?'} Kapitel erstellt</span>
             </div>`);
-
         const wrap = document.getElementById('cw-buttons');
         if (wrap) {
             wrap.innerHTML = '';
@@ -274,21 +245,44 @@ window.CourseWizard = {
     }
 };
 
-/* ── Button-Patch: KI-Wizard-Button auf Kurs-Seite ── */
+/* ── Patch: Kurs-Seite Header mit zwei quadratischen Buttons ── */
 (function() {
     const orig = window.PageAdminCourses;
     if (!orig) return;
+
     window.PageAdminCourses = async function(p, el) {
         await orig(p, el);
-        const addBtn = document.getElementById('add-course-btn');
-        if (!addBtn || document.getElementById('ai-course-wizard-btn')) return;
-        const wb = document.createElement('button');
-        wb.id = 'ai-course-wizard-btn';
-        wb.className = 'btn';
-        wb.style.cssText = 'background:linear-gradient(135deg,#10b981,#3b82f6);color:#fff;border:none;font-weight:600;margin-right:8px;';
-        wb.innerHTML = '🎬 KI-Kurs erstellen';
-        wb.onclick = () => CourseWizard.open();
-        addBtn.parentNode.insertBefore(wb, addBtn);
+
+        // Alten Header ersetzen
+        const header = el.querySelector('.flex.justify-between');
+        if (!header || document.getElementById('course-action-cards')) return;
+
+        // Alten "Neuer Kurs"-Button + evtl. gepatchte Buttons entfernen
+        const oldBtn = document.getElementById('add-course-btn');
+        const oldKi = document.getElementById('ki-videokurs-btn');
+        const oldWiz = document.getElementById('ai-course-wizard-btn');
+        if (oldKi) oldKi.remove();
+        if (oldWiz) oldWiz.remove();
+
+        // Neuen Header bauen
+        header.innerHTML = `
+            <h1 class="page-title" style="margin:0">📚 Kurse verwalten</h1>
+            <div id="course-action-cards" style="display:flex;gap:12px;">
+                <button id="cw-btn-ki" class="course-create-card course-create-card--green">
+                    <span class="course-create-card__icon">🤖</span>
+                    <span class="course-create-card__label">Videokurs erstellen<br><strong>mit KI</strong></span>
+                </button>
+                <button id="cw-btn-manual" class="course-create-card course-create-card--blue">
+                    <span class="course-create-card__icon">✏️</span>
+                    <span class="course-create-card__label">Videokurs erstellen<br><strong>ohne KI</strong></span>
+                </button>
+            </div>`;
+
+        document.getElementById('cw-btn-ki').addEventListener('click', () => CourseWizard.open());
+        document.getElementById('cw-btn-manual').addEventListener('click', () => {
+            openCourseEditor(null, null, () => Router.navigate('/admin/courses'));
+        });
     };
+
     if (window.Router?.add) Router.add('/admin/courses', window.PageAdminCourses, { auth: true, admin: true });
 })();
