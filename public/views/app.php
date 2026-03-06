@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260305-v73">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260306-v74">
     <link rel="stylesheet" href="/assets/css/member.css?v=20260306-v6">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -98,16 +98,16 @@
             <p>glulando wird geladen...</p>
         </div>
     </div>
-    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.10.2', env: 'production', debug: false };</script>
-    <script src="/assets/js/app.js?v=20260305-v73"></script>
-    <script src="/assets/js/pages.js?v=20260305-v73"></script>
+    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.10.1', env: 'production', debug: false };</script>
+    <script src="/assets/js/app.js?v=20260306-v74"></script>
+    <script src="/assets/js/pages.js?v=20260306-v74"></script>
     <script src="/assets/js/registration-pages.js?v=20260305-v73"></script>
     <script src="/assets/js/public-landing.js?v=20260305-v73"></script>
     <script src="/assets/js/member-pages.js?v=20260306-v3"></script>
     <script src="/assets/js/member-quiz.js?v=20260305-v73"></script>
     <script src="/assets/js/member-assets.js?v=20260305-v73"></script>
     <script src="/assets/js/member-support.js?v=20260305-v73"></script>
-    <script src="/assets/js/member-video-player.js?v=20260306-v2"></script>
+    <script src="/assets/js/member-video-player.js?v=20260306-v3"></script>
     <script src="/assets/js/member-webinar-player.js?v=20260306-v1"></script>
     <script src="/assets/js/missing-routes-patch.js?v=20260305-v73"></script>
     <script src="/assets/js/community-v2.js?v=20260305-v73"></script>
@@ -122,7 +122,6 @@
     <script src="/assets/js/admin-ai-integration.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-email-settings.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-pages.js?v=20260305-v73"></script>
-    <script src="/assets/js/admin-webinar-schedule.js?v=20260306-v1"></script>
     <script src="/assets/js/admin-quizzes.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-contentflow.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-skills.js?v=20260305-v73"></script>
