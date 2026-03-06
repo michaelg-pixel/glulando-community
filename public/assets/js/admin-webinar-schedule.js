@@ -1,8 +1,8 @@
 /**
  * admin-webinar-schedule.js — Evergreen Zeitplan-Verwaltung
  * Überschreibt openWebinarEditor aus admin-editors.js
- * Nur Evergreen: Wochentage + Uhrzeiten + Spontan-Starten (15/30 Min)
- * v1.0 — 2026-03-06
+ * FIX: --bg-secondary → --bg-input (Light Mode kompatibel)
+ * v1.1 — 2026-03-06
  */
 
 const ALL_DAYS = ['mon','tue','wed','thu','fri','sat','sun'];
@@ -64,13 +64,35 @@ function openWebinarEditor(webinarId, data, onSave) {
         registration_required: !!d.registration_required,
     };
 
+    // Hilfsfunktion: Section Card mit korrekten CSS-Variablen
+    function _card(title, emoji, body) {
+        return `<div class="card mb-4">
+            <div class="card-header" style="background:var(--bg-input);">
+                <h3 style="margin:0;color:var(--text);">${emoji} ${title}</h3>
+            </div>
+            <div class="card-body">${body}</div>
+        </div>`;
+    }
+
+    function _toggle(id, label, checked, hint) {
+        return `<div class="form-group">
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:8px 0;">
+                <input type="checkbox" id="${id}" ${checked ? 'checked' : ''} style="width:18px;height:18px;flex-shrink:0;">
+                <div>
+                    <div class="text-sm font-semibold" style="color:var(--text);">${label}</div>
+                    ${hint ? `<div class="text-sm" style="color:var(--text-secondary);">${hint}</div>` : ''}
+                </div>
+            </label>
+        </div>`;
+    }
+
     function renderTimeChips() {
         const c = document.getElementById('we-times-chips');
         if (!c) return;
         c.innerHTML = schedule.times.map(t => `
             <span style="display:inline-flex;align-items:center;gap:6px;background:var(--primary);color:#fff;padding:5px 14px;border-radius:20px;font-size:14px;font-weight:600;">
                 🕐 ${t}
-                <button type="button" data-time="${t}" class="we-rm-time" style="background:none;border:none;color:#fff;cursor:pointer;font-size:18px;line-height:1;padding:0;margin-left:2px;">×</button>
+                <button type="button" data-time="${t}" class="we-rm-time" style="background:none;border:none;color:#fff;cursor:pointer;font-size:18px;line-height:1;padding:0;margin-left:2px;opacity:0.8;">×</button>
             </span>`).join('');
         c.querySelectorAll('.we-rm-time').forEach(b => {
             b.addEventListener('click', () => {
@@ -127,14 +149,14 @@ function openWebinarEditor(webinarId, data, onSave) {
 
             case 'schedule':
                 tc.innerHTML = `
-                    <div class="card mb-4" style="border-left:4px solid #8B5CF6;background:var(--bg-secondary);">
+                    <div class="card mb-4" style="border-left:4px solid #8B5CF6;background:var(--bg-input);">
                         <div class="card-body">
-                            <p class="text-sm"><strong>💡 Evergreen-Zeitplan:</strong> Das Webinar startet automatisch zu den gewählten Zeiten — Member sehen stets die nächste verfügbare Session.</p>
+                            <p class="text-sm" style="color:var(--text);"><strong>💡 Evergreen-Zeitplan:</strong> Das Webinar startet automatisch zu den gewählten Zeiten — Member sehen stets die nächste verfügbare Session.</p>
                         </div>
                     </div>
-                    ${sectionCard('Wochentage', '📆', `
+                    ${_card('Wochentage', '📆', `
                         <div class="flex gap-2 flex-wrap mb-3" id="we-days">
-                            ${ALL_DAYS.map(d => `<button type="button" class="btn we-day-btn ${schedule.days.includes(d) ? 'btn-primary' : 'btn-secondary'}" data-day="${d}" style="min-width:48px;">${DAY_LABELS[d]}</button>`).join('')}
+                            ${ALL_DAYS.map(day => `<button type="button" class="btn we-day-btn ${schedule.days.includes(day) ? 'btn-primary' : 'btn-secondary'}" data-day="${day}" style="min-width:48px;">${DAY_LABELS[day]}</button>`).join('')}
                         </div>
                         <div class="flex gap-2">
                             <button type="button" class="btn btn-ghost btn-sm" id="we-days-all">Alle</button>
@@ -142,7 +164,7 @@ function openWebinarEditor(webinarId, data, onSave) {
                             <button type="button" class="btn btn-ghost btn-sm" id="we-days-none">Keine</button>
                         </div>
                     `)}
-                    ${sectionCard('Startzeiten', '🕐', `
+                    ${_card('Startzeiten', '🕐', `
                         <div id="we-times-chips" class="flex flex-wrap gap-2 mb-4" style="min-height:36px;"></div>
                         <div class="flex gap-2 items-center flex-wrap">
                             <input type="time" class="form-input" id="we-new-time" value="10:00" style="max-width:130px;">
@@ -150,16 +172,17 @@ function openWebinarEditor(webinarId, data, onSave) {
                         </div>
                         <div class="form-hint mt-2">Tipp: 3–4 Zeiten täglich für maximale Erreichbarkeit (z.B. 10:00, 13:00, 18:00, 21:00)</div>
                     `)}
-                    ${isEdit ? sectionCard('Spontan starten', '⚡', `
-                        <p class="text-sm text-muted mb-3">Starte sofort eine Session — ohne Zeitplan, ideal für kurzfristige Aktionen.</p>
+                    ${isEdit ? _card('Spontan starten', '⚡', `
+                        <p class="text-sm mb-3" style="color:var(--text-secondary);">Starte sofort eine Session — ideal für kurzfristige Aktionen ohne Zeitplan.</p>
                         <div class="flex gap-3 flex-wrap">
                             <button type="button" class="btn btn-primary" id="we-instant-15" style="flex:1;min-width:140px;">⚡ In 15 Min starten</button>
                             <button type="button" class="btn btn-primary" id="we-instant-30" style="flex:1;min-width:140px;">⚡ In 30 Min starten</button>
                         </div>
                         <div class="form-hint mt-2">Setzt den nächsten Start auf jetzt + X Minuten. Der Zeitplan bleibt erhalten.</div>
-                    `) : '<div class="card" style="background:var(--bg-secondary);"><div class="card-body text-sm text-muted">⚡ Spontan-Starten verfügbar nach dem Erstellen des Webinars.</div></div>'}
+                    `) : `<div class="card" style="background:var(--bg-input);"><div class="card-body"><p class="text-sm" style="color:var(--text-secondary);">⚡ Spontan-Starten ist nach dem Erstellen des Webinars verfügbar.</p></div></div>`}
                 `;
                 renderTimeChips();
+
                 document.getElementById('we-days').querySelectorAll('.we-day-btn').forEach(b => {
                     b.addEventListener('click', () => {
                         const idx = schedule.days.indexOf(b.dataset.day);
@@ -169,18 +192,18 @@ function openWebinarEditor(webinarId, data, onSave) {
                 });
                 document.getElementById('we-days-all')?.addEventListener('click', () => {
                     schedule.days = [...ALL_DAYS];
-                    document.getElementById('we-days').querySelectorAll('.we-day-btn').forEach(b => { b.className = 'btn we-day-btn btn-primary'; b.style.minWidth = '48px'; });
+                    document.getElementById('we-days').querySelectorAll('.we-day-btn').forEach(b => { b.className = 'btn we-day-btn btn-primary'; b.style.minWidth='48px'; });
                 });
                 document.getElementById('we-days-work')?.addEventListener('click', () => {
                     schedule.days = ['mon','tue','wed','thu','fri'];
                     document.getElementById('we-days').querySelectorAll('.we-day-btn').forEach(b => {
                         b.className = 'btn we-day-btn ' + (['mon','tue','wed','thu','fri'].includes(b.dataset.day) ? 'btn-primary' : 'btn-secondary');
-                        b.style.minWidth = '48px';
+                        b.style.minWidth='48px';
                     });
                 });
                 document.getElementById('we-days-none')?.addEventListener('click', () => {
                     schedule.days = [];
-                    document.getElementById('we-days').querySelectorAll('.we-day-btn').forEach(b => { b.className = 'btn we-day-btn btn-secondary'; b.style.minWidth = '48px'; });
+                    document.getElementById('we-days').querySelectorAll('.we-day-btn').forEach(b => { b.className = 'btn we-day-btn btn-secondary'; b.style.minWidth='48px'; });
                 });
                 document.getElementById('we-add-time')?.addEventListener('click', () => {
                     const t = document.getElementById('we-new-time').value;
@@ -196,7 +219,7 @@ function openWebinarEditor(webinarId, data, onSave) {
 
             case 'cta':
                 tc.innerHTML = `
-                    ${sectionCard('Call-to-Action', '🎯', `
+                    ${_card('Call-to-Action', '🎯', `
                         <div class="form-group"><label class="form-label">CTA-Text</label>
                             <input class="form-input" id="we-cta-text" value="${H.esc(state.cta_text)}"></div>
                         <div class="form-group"><label class="form-label">Button-Text</label>
@@ -207,7 +230,7 @@ function openWebinarEditor(webinarId, data, onSave) {
                             <input class="form-input" type="number" id="we-cta-ts" value="${state.cta_timestamp}" min="0">
                             <div class="form-hint">0 = sofort. 120 = nach 2 Minuten.</div></div>
                     `)}
-                    ${sectionCard('Angebots-Box (optional)', '💰', `
+                    ${_card('Angebots-Box (optional)', '💰', `
                         <div class="form-group"><label class="form-label">Angebots-Titel</label>
                             <input class="form-input" id="we-offer-title" value="${H.esc(state.offer_title)}"></div>
                         <div class="grid-2">
@@ -223,16 +246,16 @@ function openWebinarEditor(webinarId, data, onSave) {
 
             case 'chat':
                 tc.innerHTML = `
-                    ${sectionCard('Live-Chat', '💬', toggleField('we-chat','Chat aktivieren',state.chat_enabled,'Simulierter Live-Chat erhöht Engagement & Conversion'))}
-                    ${sectionCard('Zuschauer-Zähler', '👥', `
+                    ${_card('Live-Chat', '💬', _toggle('we-chat','Chat aktivieren',state.chat_enabled,'Simulierter Live-Chat erhöht Engagement & Conversion'))}
+                    ${_card('Zuschauer-Zähler', '👥', `
                         <div class="form-group"><label class="form-label">Basis-Zuschauerzahl</label>
                             <input class="form-input" type="number" id="we-viewers" value="${state.fake_viewer_count}" min="0" max="5000">
                             <div class="form-hint">0 = ausblenden. Schwankt automatisch ±5 für Realismus.</div></div>
                     `)}
-                    ${sectionCard('Erweitert', '⚙️', `
-                        ${toggleField('we-exit','Exit-Popup aktivieren',state.exit_popup_enabled,'Warnt User beim Verlassen der Seite')}
-                        ${toggleField('we-registration','Registrierung erforderlich',state.registration_required,'')}
-                        ${toggleField('we-replay','Replay verfügbar',state.replay_available,'')}
+                    ${_card('Erweitert', '⚙️', `
+                        ${_toggle('we-exit','Exit-Popup aktivieren',state.exit_popup_enabled,'Warnt User beim Verlassen der Seite')}
+                        ${_toggle('we-registration','Registrierung erforderlich',state.registration_required,'')}
+                        ${_toggle('we-replay','Replay verfügbar',state.replay_available,'')}
                     `)}`;
                 break;
         }
@@ -240,25 +263,25 @@ function openWebinarEditor(webinarId, data, onSave) {
 
     function syncState() {
         const g = id => document.getElementById(id);
-        if (g('we-title')) state.title = g('we-title').value;
-        if (g('we-desc')) state.description = g('we-desc').value;
-        if (g('we-video')) state.video_url = g('we-video').value;
-        if (g('we-thumb-url')) state.thumbnail_url = g('we-thumb-url').value;
-        if (g('we-duration')) state.duration_minutes = parseInt(g('we-duration').value) || 60;
-        if (g('we-status')) state.status = g('we-status').value;
-        if (g('we-cta-text')) state.cta_text = g('we-cta-text').value;
-        if (g('we-cta-btn')) state.cta_button_text = g('we-cta-btn').value;
-        if (g('we-cta-url')) state.cta_url = g('we-cta-url').value;
-        if (g('we-cta-ts')) state.cta_timestamp = parseInt(g('we-cta-ts').value) || 0;
-        if (g('we-offer-title')) state.offer_title = g('we-offer-title').value;
-        if (g('we-offer-price')) state.offer_price = parseFloat(g('we-offer-price').value) || null;
-        if (g('we-offer-ts')) state.offer_timestamp = parseInt(g('we-offer-ts').value) || 0;
-        if (g('we-offer-url')) state.offer_url = g('we-offer-url').value;
-        if (g('we-chat')) state.chat_enabled = g('we-chat').checked;
-        if (g('we-viewers')) state.fake_viewer_count = parseInt(g('we-viewers').value) || 0;
-        if (g('we-exit')) state.exit_popup_enabled = g('we-exit').checked;
+        if (g('we-title'))        state.title = g('we-title').value;
+        if (g('we-desc'))         state.description = g('we-desc').value;
+        if (g('we-video'))        state.video_url = g('we-video').value;
+        if (g('we-thumb-url'))    state.thumbnail_url = g('we-thumb-url').value;
+        if (g('we-duration'))     state.duration_minutes = parseInt(g('we-duration').value) || 60;
+        if (g('we-status'))       state.status = g('we-status').value;
+        if (g('we-cta-text'))     state.cta_text = g('we-cta-text').value;
+        if (g('we-cta-btn'))      state.cta_button_text = g('we-cta-btn').value;
+        if (g('we-cta-url'))      state.cta_url = g('we-cta-url').value;
+        if (g('we-cta-ts'))       state.cta_timestamp = parseInt(g('we-cta-ts').value) || 0;
+        if (g('we-offer-title'))  state.offer_title = g('we-offer-title').value;
+        if (g('we-offer-price'))  state.offer_price = parseFloat(g('we-offer-price').value) || null;
+        if (g('we-offer-ts'))     state.offer_timestamp = parseInt(g('we-offer-ts').value) || 0;
+        if (g('we-offer-url'))    state.offer_url = g('we-offer-url').value;
+        if (g('we-chat'))         state.chat_enabled = g('we-chat').checked;
+        if (g('we-viewers'))      state.fake_viewer_count = parseInt(g('we-viewers').value) || 0;
+        if (g('we-exit'))         state.exit_popup_enabled = g('we-exit').checked;
         if (g('we-registration')) state.registration_required = g('we-registration').checked;
-        if (g('we-replay')) state.replay_available = g('we-replay').checked;
+        if (g('we-replay'))       state.replay_available = g('we-replay').checked;
     }
 
     overlay.querySelector('#we-tabs').addEventListener('click', e => {
