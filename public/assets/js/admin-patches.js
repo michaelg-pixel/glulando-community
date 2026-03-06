@@ -1,7 +1,6 @@
 /**
- * glulando SPA — Admin Button Patches v4
- * FIX: Alle Admin-CRUD-Calls verwenden /admin/ Prefix
- * v4: Alter "Videokurs mit KI" Button entfernt — ersetzt durch CourseWizard
+ * glulando SPA — Admin Button Patches v5
+ * v5: Courses-Patch entfernt — wird jetzt von admin-course-wizard.js gehandelt
  */
 
 function fixAdminButtons(selector, fixFn) {
@@ -16,53 +15,6 @@ function fixAdminButtons(selector, fixFn) {
         });
     }, 150);
 }
-
-// ═══════════════════════════════════════════════════
-// PATCH: PageAdminCourses
-// ═══════════════════════════════════════════════════
-const _origCourses = window.PageAdminCourses;
-window.PageAdminCourses = async function(p, el) {
-    if (_origCourses) await _origCourses(p, el);
-    setTimeout(() => {
-        const addBtn = document.getElementById('add-course-btn');
-        if (addBtn && !addBtn.dataset.fixed) {
-            addBtn.dataset.fixed = '1';
-            const nb = addBtn.cloneNode(true); nb.dataset.fixed = '1';
-            addBtn.parentNode.replaceChild(nb, addBtn);
-            nb.addEventListener('click', () => openCourseEditor(null, {}, () => Router.navigate('/admin/courses')));
-        }
-
-        fixAdminButtons('.toggle-publish', (btn) => {
-            btn.addEventListener('click', async () => {
-                const newStatus = btn.dataset.pub === '1' ? 'draft' : 'published';
-                await API.patch(`/admin/courses/${btn.dataset.id}/publish`, { status: newStatus });
-                Toast.success('Status geaendert!'); Router.navigate('/admin/courses');
-            });
-        });
-
-        fixAdminButtons('.del-course', (btn) => {
-            btn.addEventListener('click', async () => {
-                if (!confirm('Kurs wirklich loeschen?')) return;
-                await API.del(`/admin/courses/${btn.dataset.id}`);
-                Toast.success('Geloescht!'); Router.navigate('/admin/courses');
-            });
-        });
-
-        document.querySelectorAll('.toggle-publish').forEach(btn => {
-            const row = btn.closest('tr');
-            if (!row || row.querySelector('.edit-course')) return;
-            const editBtn = document.createElement('button');
-            editBtn.className = 'btn btn-ghost btn-sm edit-course';
-            editBtn.textContent = '✏️'; editBtn.title = 'Bearbeiten';
-            editBtn.addEventListener('click', async () => {
-                const data = await API.get(`/courses/${btn.dataset.id}`);
-                if (data?.course) openCourseEditor(btn.dataset.id, { ...data.course, video_ids: data.videos || [] }, () => Router.navigate('/admin/courses'));
-            });
-            btn.parentNode.insertBefore(editBtn, btn);
-        });
-    }, 150);
-};
-if (typeof Router !== 'undefined') Router.add('/admin/courses', window.PageAdminCourses, { auth: true, admin: true });
 
 // ═══════════════════════════════════════════════════
 // PATCH: PageAdminWebinars
