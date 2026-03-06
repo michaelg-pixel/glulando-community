@@ -1,7 +1,6 @@
 /**
  * admin-webinar-ai-btn.js — Injiziert "Mit KI erstellen" Button auf /admin/webinars
- * Mappt KI-generierte Daten direkt in openWebinarEditor
- * v1.0 — 2026-03-06
+ * v2.0 — Mappt ALLE KI-Felder (CTA, Scarcity, Viewer, Seats) + speichert Fake-Chats
  */
 (function() {
     const _orig = window.PageAdminWebinars;
@@ -16,7 +15,6 @@
         const addBtn = document.getElementById('add-webinar-btn');
         if (!addBtn || document.getElementById('ai-webinar-btn')) return;
 
-        // Wrap bestehenden Button + neuen KI-Button in flex-Container
         const parent = addBtn.parentNode;
         const wrapper = document.createElement('div');
         wrapper.className = 'flex gap-2 flex-wrap';
@@ -39,6 +37,8 @@
             }
             AdminAI.generateWebinar((aiData) => {
                 if (!aiData) return;
+
+                // Alle KI-Felder mappen — Webinar ist sofort komplett
                 const mapped = {
                     title:              aiData.title || '',
                     description:        aiData.description || '',
@@ -53,11 +53,18 @@
                     // Angebot
                     offer_title:        aiData.offer_title || '',
                     offer_price:        aiData.offer_price || '',
-                    offer_timestamp:    aiData.offer_timestamp || 300,
+                    offer_timestamp:    aiData.offer_timestamp || aiData.cta_timestamp || 300,
                     offer_url:          aiData.offer_url || '',
                     // Chat & Viewer
                     chat_enabled:       true,
-                    fake_viewer_count:  aiData.fake_viewer_count || 87,
+                    fake_viewer_count:  aiData.fake_viewer_count || 120,
+                    fake_viewer_growth: aiData.fake_viewer_growth || 0.15,
+                    // Scarcity
+                    scarcity_text:      aiData.scarcity_text || '',
+                    scarcity_at_second: aiData.scarcity_at_second || null,
+                    // Seats
+                    seats_total:        aiData.seats_total || null,
+                    seats_display:      aiData.seats_display || null,
                     // Exit Popup
                     exit_popup_enabled: !!aiData.exit_popup_text,
                     exit_popup_text:    aiData.exit_popup_text || '',
@@ -65,15 +72,49 @@
                     replay_available:   true,
                     registration_required: false,
                 };
-                // Editor oeffnen mit vorausgefuellten KI-Daten
-                openWebinarEditor(null, mapped, () => {
+
+                // Chat-Nachrichten fuer spaeteres Speichern merken
+                const fakeChats = (aiData.chat_messages || []).map(c => ({
+                    name: c.name || '',
+                    message: c.message || '',
+                    show_at_second: c.show_at_second || (c.minute ? c.minute * 60 : 0),
+                })).filter(c => c.name && c.message);
+
+                // Editor oeffnen — nach Save die Fake-Chats speichern
+                openWebinarEditor(null, mapped, async () => {
+                    // Webinar wurde gespeichert — jetzt Fake-Chats nachschieben
+                    if (fakeChats.length > 0) {
+                        await _saveFakeChats(fakeChats);
+                    }
                     Router.navigate('/admin/webinars');
                 });
-                Toast.success('KI-Daten in Editor geladen — bitte pruefen & speichern!');
+
+                const chatInfo = fakeChats.length
+                    ? ` + ${fakeChats.length} Chat-Nachrichten`
+                    : '';
+                Toast.success(`KI-Daten geladen${chatInfo} — bitte pruefen & speichern!`);
             });
         });
     }
 
-    // Route neu registrieren damit Patch greift
+    /**
+     * Fake-Chats nach Webinar-Erstellung speichern.
+     * Holt die neueste Webinar-ID und POSTet die Chats.
+     */
+    async function _saveFakeChats(chats) {
+        try {
+            // Neuestes Webinar holen (gerade erstellt)
+            const res = await API.get('/admin/webinars');
+            if (!res?.data?.webinars?.length) return;
+
+            const newest = res.data.webinars[0];
+            if (!newest?.id) return;
+
+            await API.post(`/admin/webinars/${newest.id}/fake-chats`, { chats });
+        } catch (e) {
+            console.warn('Fake-Chats konnten nicht gespeichert werden:', e);
+        }
+    }
+
     Router.add('/admin/webinars', window.PageAdminWebinars, { auth: true, admin: true });
 })();
