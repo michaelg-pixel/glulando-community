@@ -12,6 +12,7 @@ use Glulando\Controllers\PlanController;
 use Glulando\Controllers\UploadController;
 use Glulando\Controllers\ContentGeneratorController;
 use Glulando\Controllers\CourseGeneratorController;
+use Glulando\Controllers\WebinarLandingGeneratorController;
 use Glulando\Controllers\SkillController;
 use Glulando\Controllers\RagController;
 use Glulando\Controllers\CreditSettingsController;
@@ -97,6 +98,7 @@ return function ($router) {
 
         // Content Generator (Textbasiert)
         $r->post('/generate/webinar', [ContentGeneratorController::class, 'generateWebinar']);
+        $r->post('/generate/webinar-landing', [WebinarLandingGeneratorController::class, 'generate']);
         $r->post('/generate/course', [ContentGeneratorController::class, 'generateCourse']);
         $r->post('/generate/vsl', [ContentGeneratorController::class, 'generateVsl']);
         $r->post('/generate/landing', [ContentGeneratorController::class, 'generateLanding']);
