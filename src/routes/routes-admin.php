@@ -1,7 +1,6 @@
 <?php
 /**
  * glulando — Admin Routes (Admin-Rolle erforderlich)
- * Dashboard, Members, Settings, Kurse, Coaching, Support, etc.
  */
 
 use Glulando\Controllers\AdminController;
@@ -36,6 +35,7 @@ use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\BookingController;
 use Glulando\Controllers\GamificationController;
 use Glulando\Controllers\StripeProductController;
+use Glulando\Controllers\TranscribeController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -96,7 +96,7 @@ return function ($router) {
         $r->post('/upload/image', [UploadController::class, 'uploadImage']);
         $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
 
-        // Content Generator (Textbasiert)
+        // Content Generator
         $r->post('/generate/webinar', [ContentGeneratorController::class, 'generateWebinar']);
         $r->post('/generate/webinar-landing', [WebinarLandingGeneratorController::class, 'generate']);
         $r->post('/generate/course', [ContentGeneratorController::class, 'generateCourse']);
@@ -107,10 +107,13 @@ return function ($router) {
         $r->get('/generate/jobs', [ContentGeneratorController::class, 'jobs']);
         $r->get('/generate/jobs/{id}', [ContentGeneratorController::class, 'jobDetail']);
 
-        // Video-Kurs-Pipeline (komplett: LLM → TTS → FFmpeg → Bunny → DB)
+        // Video-Kurs-Pipeline
         $r->post('/generate/course-complete', [CourseGeneratorController::class, 'generateComplete']);
         $r->get('/generate/course-progress/{id}', [CourseGeneratorController::class, 'getProgress']);
         $r->get('/generate/tts-providers', [CourseGeneratorController::class, 'ttsProviders']);
+
+        // Transcribe (Video → Text via Whisper)
+        $r->post('/courses/transcribe', [TranscribeController::class, 'transcribe']);
 
         // Skills
         $r->get('/skills', [SkillController::class, 'index']);
