@@ -31,6 +31,7 @@ use Glulando\Controllers\UploadController;
 use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\TutorialVideoController;
 use Glulando\Controllers\GamificationController;
+use Glulando\Controllers\VideoPlayerController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -144,6 +145,14 @@ return function ($router) {
         $r->get('/webinars/{id}', [WebinarController::class, 'show']);
         $r->post('/webinars/{id}/register', [WebinarController::class, 'register']);
         $r->get('/vsls/{id}', [VslController::class, 'show']);
+
+        // ── Video Player (Kurs + Webinar) ─────────────────────────
+        $r->get('/member/watch-progress/{video_id}', [VideoPlayerController::class, 'getProgress']);
+        $r->post('/member/watch-progress', [VideoPlayerController::class, 'saveProgress']);
+        $r->post('/agent/video-complete', [VideoPlayerController::class, 'videoComplete']);
+        $r->get('/member/webinar/{id}/config', [VideoPlayerController::class, 'webinarConfig']);
+        $r->post('/member/webinar/{id}/progress', [VideoPlayerController::class, 'saveWebinarProgress']);
+        $r->post('/member/webinar-expired', [VideoPlayerController::class, 'webinarExpired']);
 
         // Support
         $r->post('/support/tickets', [SupportController::class, 'createTicket']);
