@@ -1,6 +1,7 @@
 /**
- * glulando.de — Admin Course Wizard v1.1
+ * glulando.de — Admin Course Wizard v1.2
  * Interaktiver KI-Chat-Wizard fuer Kurs-Erstellung
+ * Buttons sind jetzt direkt in admin-pages.js — kein Patch noetig
  */
 
 window.CourseWizard = {
@@ -238,51 +239,9 @@ window.CourseWizard = {
             const btn = document.createElement('button');
             btn.className = 'cw-btn cw-btn-primary';
             btn.textContent = '📚 Zu meinen Kursen';
-            btn.onclick = () => { this.close(); if (typeof loadPage === 'function') loadPage('courses'); };
+            btn.onclick = () => { this.close(); Router.navigate('/admin/courses'); };
             wrap.appendChild(btn);
         }
         document.getElementById('cw-input-area').style.display = '';
     }
 };
-
-/* ── Patch: Kurs-Seite Header mit zwei quadratischen Buttons ── */
-(function() {
-    const orig = window.PageAdminCourses;
-    if (!orig) return;
-
-    window.PageAdminCourses = async function(p, el) {
-        await orig(p, el);
-
-        // Alten Header ersetzen
-        const header = el.querySelector('.flex.justify-between');
-        if (!header || document.getElementById('course-action-cards')) return;
-
-        // Alten "Neuer Kurs"-Button + evtl. gepatchte Buttons entfernen
-        const oldBtn = document.getElementById('add-course-btn');
-        const oldKi = document.getElementById('ki-videokurs-btn');
-        const oldWiz = document.getElementById('ai-course-wizard-btn');
-        if (oldKi) oldKi.remove();
-        if (oldWiz) oldWiz.remove();
-
-        // Neuen Header bauen
-        header.innerHTML = `
-            <h1 class="page-title" style="margin:0">📚 Kurse verwalten</h1>
-            <div id="course-action-cards" style="display:flex;gap:12px;">
-                <button id="cw-btn-ki" class="course-create-card course-create-card--green">
-                    <span class="course-create-card__icon">🤖</span>
-                    <span class="course-create-card__label">Videokurs erstellen<br><strong>mit KI</strong></span>
-                </button>
-                <button id="cw-btn-manual" class="course-create-card course-create-card--blue">
-                    <span class="course-create-card__icon">✏️</span>
-                    <span class="course-create-card__label">Videokurs erstellen<br><strong>ohne KI</strong></span>
-                </button>
-            </div>`;
-
-        document.getElementById('cw-btn-ki').addEventListener('click', () => CourseWizard.open());
-        document.getElementById('cw-btn-manual').addEventListener('click', () => {
-            openCourseEditor(null, null, () => Router.navigate('/admin/courses'));
-        });
-    };
-
-    if (window.Router?.add) Router.add('/admin/courses', window.PageAdminCourses, { auth: true, admin: true });
-})();
