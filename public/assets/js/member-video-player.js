@@ -1,7 +1,7 @@
 /**
  * glulando — Kurs Video Player
  * Smart Resume, Progress, Konfetti, Agent-Hook, Spracheingabe (Web Speech API)
- * v2.0 März 2026 — iframe-safe (Vimeo/YouTube)
+ * v2.1 März 2026 — neue recog-Instanz pro Klick (fix "already started"), Auto-Send
  */
 
 (function () {
@@ -14,26 +14,20 @@
   let   VIDEO_ID  = parseInt(root.dataset.videoId  || 0);
   let   TITLE     = root.dataset.title || '';
 
-  // Player: entweder <video> oder <iframe> (Vimeo/YouTube)
   let player = document.getElementById('glVideoPlayer');
   const isNativeVideo = player && player.tagName === 'VIDEO';
 
-  const msgBox   = document.getElementById('glMessages');
-  const input    = document.getElementById('glAgentInput');
-  const sendBtn  = document.getElementById('glSendBtn');
-  const micBtn   = document.getElementById('glMicBtn');
-  const titleEl  = document.getElementById('glLessonTitle');
+  const msgBox  = document.getElementById('glMessages');
+  const input   = document.getElementById('glAgentInput');
+  const sendBtn = document.getElementById('glSendBtn');
+  const micBtn  = document.getElementById('glMicBtn');
+  const titleEl = document.getElementById('glLessonTitle');
 
   if (titleEl) titleEl.textContent = TITLE;
   window.__GL_AGENT_CONTEXT__ = { mode: 'course', courseId: COURSE_ID, lessonId: VIDEO_ID, lessonTitle: TITLE };
 
-  // Smart Resume nur für native <video>
-  if (isNativeVideo) {
-    initSmartResume();
-    initProgress();
-  } else {
-    agentSay('Bereit? Stell mir gerne Fragen zum Video! 🚀');
-  }
+  if (isNativeVideo) { initSmartResume(); initProgress(); }
+  else { agentSay('Bereit? Stell mir gerne Fragen zum Video! 🚀'); }
 
   // ─── Smart Resume ────────────────────────────────────────
   async function initSmartResume() {
@@ -45,13 +39,11 @@
           { label: '▶ Weiter', fn: () => { player.currentTime = res.data.last_second; player.play(); } },
           { label: 'Von vorn', fn: () => player.play() },
         ]);
-      } else {
-        agentSay('Bereit? Ich bin hier wenn du Fragen hast! 🚀');
-      }
+      } else { agentSay('Bereit? Ich bin hier wenn du Fragen hast! 🚀'); }
     } catch (_) { agentSay('Bereit? Stell mir gerne Fragen zum Video!'); }
   }
 
-  // ─── Progress (nur native video) ────────────────────────
+  // ─── Progress ────────────────────────────────────────────
   function initProgress() {
     let lastSaved = 0;
     player.addEventListener('timeupdate', () => {
@@ -71,7 +63,7 @@
     });
   }
 
-  // ─── Agent senden ────────────────────────────────────────
+  // ─── Agent senden ─────────────────────────────────────────
   function sendMessage() {
     const msg = input?.value?.trim();
     if (!msg) return;
@@ -108,61 +100,88 @@
     await askAgent(`Fasse das Video "${TITLE}" in 3 Sätzen zusammen und stelle 2 Lernfragen.`);
   }
 
-  // ─── Spracheingabe (Web Speech API) ─────────────────────
+  // ─── Spracheingabe ────────────────────────────────────────
+  // WICHTIG: Neue Instanz pro Klick — verhindert "already started" Fehler
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (SpeechRecognition && micBtn) {
-    const recog = new SpeechRecognition();
-    recog.lang = 'de-DE';
-    recog.continuous = false;
-    recog.interimResults = false;
 
+  if (!SpeechRecognition) {
+    if (micBtn) {
+      micBtn.style.opacity = '0.3';
+      micBtn.title = 'Spracheingabe nicht unterstützt (Chrome/Edge empfohlen)';
+      micBtn.addEventListener('click', () =>
+        agentSay('ℹ️ Dein Browser unterstützt keine Spracheingabe. Bitte Chrome oder Edge verwenden.')
+      );
+    }
+  } else if (micBtn) {
     let isRecording = false;
+    let currentRecog = null;
 
-    micBtn.addEventListener('click', () => {
-      if (isRecording) {
-        recog.stop();
-        return;
-      }
-      try {
-        recog.start();
-      } catch (e) { /* already started */ }
-    });
-
-    recog.onstart = () => {
-      isRecording = true;
-      micBtn.classList.add('recording');
-      micBtn.title = 'Aufnahme läuft — klicken zum Stoppen';
-      if (input) input.placeholder = '🎤 Spreche jetzt…';
-    };
-
-    recog.onresult = (e) => {
-      const transcript = e.results[0][0].transcript;
-      if (input) { input.value = transcript; input.focus(); }
-    };
-
-    recog.onend = () => {
+    function stopRecording() {
       isRecording = false;
       micBtn.classList.remove('recording');
       micBtn.title = 'Spracheingabe';
+      micBtn.textContent = '🎤';
       if (input) input.placeholder = 'Frag zum Video…';
-    };
+      try { currentRecog?.stop(); } catch (_) {}
+      currentRecog = null;
+    }
 
-    recog.onerror = (e) => {
-      isRecording = false;
-      micBtn.classList.remove('recording');
-      if (input) input.placeholder = 'Frag zum Video…';
-      if (e.error === 'not-allowed') {
-        agentSay('⚠️ Mikrofon-Zugriff verweigert. Bitte Berechtigung in den Browser-Einstellungen erteilen.');
+    function startRecording() {
+      // Neue Instanz jedes Mal — sauberster Fix für "already started"
+      const recog = new SpeechRecognition();
+      recog.lang = 'de-DE';
+      recog.continuous = false;
+      recog.interimResults = false;
+      currentRecog = recog;
+
+      recog.onstart = () => {
+        isRecording = true;
+        micBtn.classList.add('recording');
+        micBtn.title = 'Aufnahme läuft — klicken zum Stoppen';
+        micBtn.textContent = '⏹';
+        if (input) input.placeholder = '🎤 Spreche jetzt…';
+      };
+
+      recog.onresult = (e) => {
+        const transcript = e.results[0][0].transcript.trim();
+        if (!transcript) return;
+        if (input) {
+          input.value = transcript;
+          input.focus();
+        }
+        // Auto-Send nach kurzer Pause damit UI updated
+        setTimeout(() => sendMessage(), 200);
+      };
+
+      recog.onerror = (e) => {
+        stopRecording();
+        const msgs = {
+          'not-allowed': '⚠️ Mikrofon-Zugriff verweigert. Bitte in den Browser-Einstellungen erlauben.',
+          'no-speech':   '🔇 Kein Ton erkannt. Bitte nochmal versuchen.',
+          'network':     '🌐 Netzwerkfehler bei der Spracherkennung.',
+          'aborted':     null, // absichtlich gestoppt — kein Fehler zeigen
+        };
+        const msg = msgs[e.error];
+        if (msg) agentSay(msg);
+      };
+
+      recog.onend = () => { stopRecording(); };
+
+      try {
+        recog.start();
+      } catch (err) {
+        stopRecording();
+        agentSay('⚠️ Spracheingabe konnte nicht gestartet werden. Bitte Seite neu laden.');
       }
-    };
-  } else if (micBtn) {
-    // Browser unterstützt kein Speech-API → Button deaktivieren
-    micBtn.style.opacity = '0.35';
-    micBtn.title = 'Spracheingabe wird von diesem Browser nicht unterstützt';
-    micBtn.addEventListener('click', () => agentSay('ℹ️ Dein Browser unterstützt keine Spracheingabe. Bitte Chrome oder Edge verwenden.'));
+    }
+
+    micBtn.addEventListener('click', () => {
+      if (isRecording) { stopRecording(); }
+      else { startRecording(); }
+    });
   }
 
-  // ─── UI Helpers ──────────────────────────────────────────
+  // ─── UI Helpers ───────────────────────────────────────────
   function appendMsg(role, html, isTyping = false) {
     const el = document.createElement('div');
     el.className = `gl-msg gl-msg-${role}${isTyping ? ' gl-typing' : ''}`;
