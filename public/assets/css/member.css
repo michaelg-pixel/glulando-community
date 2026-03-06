@@ -1,43 +1,33 @@
 /**
- * glulando — Member Video Player CSS v2
- * 06.03.2026: Layout-Fix — iframe support, Proportionen wie Prototype, kein Scrollbar
+ * glulando — Member Video Player CSS v4
+ * 06.03.2026: Video größer (56vh), Agent-Box direkt unter Video, kein Gap
  */
 
-/* ── Scrollbars ────────────────────────────────────────── */
 * { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.1) transparent; }
 ::-webkit-scrollbar        { width: 4px; }
 ::-webkit-scrollbar-track  { background: transparent; }
 ::-webkit-scrollbar-thumb  { background: rgba(255,255,255,.12); border-radius: 4px; }
 
-/* ── Verhindere Body-Scrollbalken auf Player-Seiten ─────── */
 body.gl-immersive { overflow: hidden; }
 
 /* ── KURS-PLAYER LAYOUT ─────────────────────────────────── */
 .gl-player-layout {
-  display: flex;
-  height: 100dvh;
-  overflow: hidden;
-  background: #0f0f0f;
-  font-family: inherit;
+  display: flex; height: 100dvh; overflow: hidden; background: #0f0f0f;
 }
 
 .gl-player-sidebar {
   width: 220px; min-width: 220px;
   background: #141414;
   border-right: 1px solid rgba(255,255,255,.07);
-  overflow-y: auto;
-  display: flex; flex-direction: column;
+  overflow-y: auto; display: flex; flex-direction: column;
 }
 .gl-player-sidebar .sidebar-logo {
-  padding: 16px;
-  font-weight: 700; font-size: 14px;
+  padding: 16px; font-weight: 700; font-size: 14px;
   color: var(--accent, #e85d44);
-  border-bottom: 1px solid rgba(255,255,255,.07);
-  line-height: 1.4;
+  border-bottom: 1px solid rgba(255,255,255,.07); line-height: 1.4;
 }
 .gl-sidebar-item {
-  padding: 9px 16px;
-  cursor: pointer; font-size: 13px;
+  padding: 9px 16px; cursor: pointer; font-size: 13px;
   color: rgba(255,255,255,.5);
   display: flex; align-items: center; gap: 6px;
   transition: background .12s, color .12s;
@@ -45,52 +35,39 @@ body.gl-immersive { overflow: hidden; }
 }
 .gl-sidebar-item:hover { background: rgba(255,255,255,.04); color: rgba(255,255,255,.8); }
 .gl-sidebar-item.active {
-  color: var(--accent, #e85d44);
-  font-weight: 600;
+  color: var(--accent, #e85d44); font-weight: 600;
   border-left-color: var(--accent, #e85d44);
   background: rgba(232,93,68,.07);
 }
 .gl-sidebar-item .dot {
-  width: 6px; height: 6px;
-  background: var(--accent, #e85d44);
+  width: 6px; height: 6px; background: var(--accent, #e85d44);
   border-radius: 50%; flex-shrink: 0;
 }
-
-/* Fortschritt am unteren Rand */
 .gl-sidebar-footer {
-  padding: 12px 16px;
-  margin-top: auto;
+  padding: 12px 16px; margin-top: auto;
   border-top: 1px solid rgba(255,255,255,.07);
   font-size: 11px; color: rgba(255,255,255,.35);
 }
 .gl-progress-bar {
-  background: rgba(255,255,255,.08);
-  height: 4px; border-radius: 2px; overflow: hidden; margin: 4px 0;
+  background: rgba(255,255,255,.08); height: 4px; border-radius: 2px;
+  overflow: hidden; margin: 4px 0;
 }
 .gl-progress-fill {
   height: 100%; border-radius: 2px;
-  background: var(--accent, #e85d44);
-  transition: width .4s ease;
+  background: var(--accent, #e85d44); transition: width .4s ease;
 }
 
 /* ── MAIN COLUMN ────────────────────────────────────────── */
 .gl-player-main {
   flex: 1; display: flex; flex-direction: column;
-  overflow: hidden; min-width: 0;
-  background: #0f0f0f;
+  overflow: hidden; min-width: 0; background: #0f0f0f;
 }
 
-/* ── VIDEO WRAP ─────────────────────────────────────────── */
-.gl-video-wrap {
-  position: relative; background: #000;
-  flex-shrink: 0;
-}
-/* Sowohl <video> als auch <iframe> */
+/* ── VIDEO — größer: 58vh ───────────────────────────────── */
+.gl-video-wrap { position: relative; background: #000; flex-shrink: 0; }
 .gl-video-wrap video,
 .gl-video-wrap iframe {
-  width: 100%; height: 46vh;
-  display: block; border: none;
-  background: #000;
+  width: 100%; height: 58vh; display: block; border: none; background: #000;
 }
 .gl-video-topbar {
   position: absolute; top: 0; left: 0; right: 0;
@@ -108,23 +85,23 @@ body.gl-immersive { overflow: hidden; }
 }
 .gl-next-btn:hover { background: rgba(255,255,255,.28); }
 
-/* ── SUBTITLE BAR ───────────────────────────────────────── */
+/* Subtitle-Bar — ausblenden wenn leer */
 .gl-subtitle-bar {
-  background: rgba(0,0,0,.82);
-  padding: 7px 16px; text-align: center;
-  font-size: 13px; font-style: italic; color: rgba(255,255,255,.9);
-  min-height: 32px; line-height: 1.4; flex-shrink: 0;
-  border-bottom: 1px solid rgba(255,255,255,.06);
+  background: rgba(0,0,0,.82); padding: 6px 16px; text-align: center;
+  font-size: 13px; font-style: italic; color: rgba(255,255,255,.85);
+  border-bottom: 1px solid rgba(255,255,255,.05); flex-shrink: 0;
+  display: none; /* wird per JS eingeblendet wenn Inhalt vorhanden */
 }
+.gl-subtitle-bar:not(:empty) { display: block; }
 
-/* ── AGENT BOX ──────────────────────────────────────────── */
+/* ── AGENT BOX — direkt unter Video, kein Gap ───────────── */
 .gl-agent-box {
   flex: 1; display: flex; flex-direction: column;
   overflow: hidden; background: #141414;
 }
 .gl-messages {
   flex: 1; overflow-y: auto;
-  padding: 14px 16px;
+  padding: 12px 16px;
   display: flex; flex-direction: column; gap: 10px;
 }
 .gl-msg {
@@ -132,13 +109,11 @@ body.gl-immersive { overflow: hidden; }
   font-size: 14px; line-height: 1.55; max-width: 88%;
 }
 .gl-msg-user {
-  align-self: flex-end;
-  background: var(--accent, #e85d44); color: #fff;
+  align-self: flex-end; background: var(--accent, #e85d44); color: #fff;
   border-radius: 12px 12px 4px 12px;
 }
 .gl-msg-agent {
-  align-self: flex-start;
-  background: rgba(255,255,255,.07); color: #e8e8e8;
+  align-self: flex-start; background: rgba(255,255,255,.07); color: #e8e8e8;
   border-radius: 4px 12px 12px 12px;
 }
 .gl-action-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -149,7 +124,6 @@ body.gl-immersive { overflow: hidden; }
 }
 .gl-action-btn:hover { background: rgba(255,255,255,.18); }
 
-/* Input-Zeile */
 .gl-input-row {
   display: flex; gap: 8px; padding: 10px 12px;
   border-top: 1px solid rgba(255,255,255,.07);
@@ -165,8 +139,7 @@ body.gl-immersive { overflow: hidden; }
 .gl-send-btn {
   background: var(--accent, #e85d44); border: none; color: #fff;
   padding: 9px 18px; border-radius: 8px; cursor: pointer;
-  font-size: 14px; font-weight: 600; font-family: inherit;
-  transition: opacity .15s;
+  font-size: 14px; font-weight: 600; font-family: inherit; transition: opacity .15s;
 }
 .gl-send-btn:hover { opacity: .85; }
 .gl-mic-btn {
@@ -175,110 +148,62 @@ body.gl-immersive { overflow: hidden; }
   transition: background .15s;
 }
 .gl-mic-btn:hover { background: rgba(255,255,255,.14); }
+.gl-mic-btn.recording { background: rgba(239,68,68,.25); color: #ef4444; animation: micPulse 1s infinite; }
+@keyframes micPulse { 0%,100%{opacity:1} 50%{opacity:.5} }
 
 /* ── WEBINAR LAYOUT ─────────────────────────────────────── */
-.gl-webinar-layout {
-  display: flex; flex-direction: column;
-  height: 100dvh; overflow: hidden;
-  background: #0f0f0f;
-}
+.gl-webinar-layout { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; background: #0f0f0f; }
 .gl-webinar-header {
-  display: flex; align-items: center; gap: 12px;
-  padding: 9px 16px; background: #141414;
-  border-bottom: 1px solid rgba(255,255,255,.07); flex-shrink: 0;
+  display: flex; align-items: center; gap: 12px; padding: 9px 16px;
+  background: #141414; border-bottom: 1px solid rgba(255,255,255,.07); flex-shrink: 0;
 }
 .gl-live-badge {
-  background: #ef4444; color: #fff; font-size: 11px;
-  font-weight: 700; padding: 3px 8px; border-radius: 4px;
-  animation: livePulse 2s infinite; letter-spacing: .5px;
+  background: #ef4444; color: #fff; font-size: 11px; font-weight: 700;
+  padding: 3px 8px; border-radius: 4px; animation: livePulse 2s infinite;
 }
 @keyframes livePulse { 0%,100%{opacity:1} 50%{opacity:.65} }
 .gl-viewer-count { font-size: 13px; color: rgba(255,255,255,.6); }
-
 .gl-webinar-body { flex: 1; display: flex; overflow: hidden; min-height: 0; }
 .gl-webinar-video-col { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-
-/* Webinar: gleiche Video-Höhe */
 .gl-webinar-video-col .gl-video-wrap video,
-.gl-webinar-video-col .gl-video-wrap iframe {
-  height: 42vh;
-}
-
+.gl-webinar-video-col .gl-video-wrap iframe { height: 48vh; }
 .gl-viewers-sidebar {
-  width: 130px; min-width: 130px;
-  background: #141414;
+  width: 130px; min-width: 130px; background: #141414;
   border-left: 1px solid rgba(255,255,255,.07); overflow: hidden;
 }
-.gl-viewers-sidebar .viewers-title {
-  padding: 10px 10px 6px; font-size: 11px;
-  color: rgba(255,255,255,.4); text-transform: uppercase; letter-spacing: .6px;
-  border-bottom: 1px solid rgba(255,255,255,.06);
-}
-.gl-viewers-sidebar .viewers-list {
-  opacity: 0.35; filter: blur(0.6px);
-  pointer-events: none; font-size: 11px;
-  padding: 8px 8px 0; display: flex; flex-direction: column; gap: 8px;
-}
+.gl-viewers-sidebar .viewers-title { padding: 10px 10px 6px; font-size: 11px; color: rgba(255,255,255,.4); text-transform: uppercase; letter-spacing: .6px; }
+.gl-viewers-sidebar .viewers-list { opacity: .35; filter: blur(.6px); pointer-events: none; font-size: 11px; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 8px; }
 .viewer-msg { color: rgba(255,255,255,.85); line-height: 1.4; }
 .viewer-name { color: #f2cc8f; font-weight: 600; }
 
 /* ── CTA ZONE ───────────────────────────────────────────── */
-.gl-cta-zone {
-  display: none; padding: 12px 16px;
-  background: #141414;
-  border-top: 1px solid rgba(255,255,255,.07);
-  align-items: center; gap: 16px; flex-wrap: wrap; flex-shrink: 0;
-}
+.gl-cta-zone { display: none; padding: 12px 16px; background: #141414; border-top: 1px solid rgba(255,255,255,.07); align-items: center; gap: 16px; flex-wrap: wrap; flex-shrink: 0; }
 .gl-cta-zone.visible { display: flex; animation: glSlideUp .4s ease; }
 @keyframes glSlideUp { from{transform:translateY(14px);opacity:0} to{transform:translateY(0);opacity:1} }
-
-.gl-cta-btn {
-  display: inline-block; text-decoration: none;
-  background: linear-gradient(135deg, #e85d44, #c1553d);
-  color: #fff; border: none; cursor: pointer;
-  padding: 11px 26px; border-radius: 10px;
-  font-size: 15px; font-weight: 600;
-  transition: opacity .15s, transform .1s;
-}
-.gl-cta-btn:hover { opacity: .88; transform: translateY(-1px); }
+.gl-cta-btn { display: inline-block; text-decoration: none; background: linear-gradient(135deg,#e85d44,#c1553d); color: #fff; border: none; cursor: pointer; padding: 11px 26px; border-radius: 10px; font-size: 15px; font-weight: 600; transition: opacity .15s; }
+.gl-cta-btn:hover { opacity: .88; }
 .gl-countdown-wrap { display: flex; flex-direction: column; gap: 2px; }
 .gl-countdown-label { font-size: 11px; color: rgba(255,255,255,.45); }
-.gl-countdown-timer { font-family: 'DM Mono', monospace; font-size: 18px; color: #f97316; font-weight: 700; }
-.gl-scarcity {
-  font-size: 12px; color: #fca5a5;
-  background: rgba(239,68,68,.12);
-  border: 1px solid rgba(239,68,68,.3);
-  padding: 5px 10px; border-radius: 6px; display: none;
-}
+.gl-countdown-timer { font-family: monospace; font-size: 18px; color: #f97316; font-weight: 700; }
+.gl-scarcity { font-size: 12px; color: #fca5a5; background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.3); padding: 5px 10px; border-radius: 6px; display: none; }
 .gl-scarcity.visible { display: block; }
-
-/* Seat-counter */
 .gl-seats { display: flex; align-items: center; }
 .seat-bar-wrap { width: 72px; height: 5px; background: rgba(255,255,255,.1); border-radius: 3px; overflow: hidden; }
 .seat-bar { height: 100%; background: linear-gradient(90deg,#ef4444,#f97316); border-radius: 3px; transition: width .8s ease; }
 .seat-number { font-size: 13px; color: rgba(255,255,255,.7); font-weight: 600; margin-left: 6px; }
 .seat-urgent .seat-number { color: #ef4444; animation: seatPulse 1s infinite; }
-.seat-urgent .seat-bar    { background: #ef4444; }
 @keyframes seatPulse { 0%,100%{opacity:1} 50%{opacity:.5} }
-
-/* ── EXPIRED OVERLAY ────────────────────────────────────── */
-.gl-expired-overlay {
-  position: fixed; inset: 0; z-index: 200;
-  background: rgba(0,0,0,.88); backdrop-filter: blur(10px);
-  display: none; flex-direction: column;
-  align-items: center; justify-content: center;
-  gap: 16px; text-align: center; padding: 24px; color: #fff;
-}
+.gl-expired-overlay { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,.88); backdrop-filter: blur(10px); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 24px; color: #fff; }
 .gl-expired-overlay.visible { display: flex; }
 .gl-expired-overlay h2 { font-size: 22px; margin: 0; }
 .gl-expired-overlay p  { font-size: 14px; color: rgba(255,255,255,.6); margin: 0; }
 
 /* ── MOBILE ─────────────────────────────────────────────── */
 @media (max-width: 640px) {
-  .gl-player-sidebar  { display: none; }
-  .gl-video-wrap video,
-  .gl-video-wrap iframe { height: 52vw; }
-  .gl-viewers-sidebar { width: 80px; min-width: 80px; }
-  .gl-cta-zone        { flex-direction: column; align-items: stretch; }
-  .gl-webinar-body .gl-viewers-sidebar { display: none; }
+  .gl-player-sidebar { display: none; }
+  .gl-video-wrap video, .gl-video-wrap iframe { height: 52vw; }
+  .gl-webinar-video-col .gl-video-wrap video,
+  .gl-webinar-video-col .gl-video-wrap iframe { height: 52vw; }
+  .gl-viewers-sidebar { display: none; }
+  .gl-cta-zone { flex-direction: column; align-items: stretch; }
 }
