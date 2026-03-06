@@ -1,15 +1,13 @@
 <?php
 /**
- * glulando.de — Course Controller v5.1
- * v5.1: Auto-Transkription auch bei show() (Kurs oeffnen)
- * v5: Auto-Transkription im Hintergrund nach Speichern
+ * glulando.de — Course Controller v5.2
+ * v5.2: Background-Transkription via CLI exec (zuverlaessig)
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
-use Glulando\Services\EncryptionService;
 
 class CourseController
 {
@@ -39,11 +37,9 @@ class CourseController
                 "SELECT gr.reward_reference_id FROM gamification_redemptions grd
                  JOIN gamification_rewards gr ON gr.id = grd.reward_id
                  WHERE grd.user_id = ? AND grd.webapp_id = ? AND gr.reward_type = 'course'
-                 AND gr.reward_reference_id IS NOT NULL",
-                [$user->sub, $webapp->id]
+                 AND gr.reward_reference_id IS NOT NULL", [$user->sub, $webapp->id]
             );
             foreach ($redeemed as $r) $unlockedCourseIds[] = (int) $r->reward_reference_id;
-
             $rewards = $this->db->query(
                 "SELECT reward_reference_id, points_cost, title as reward_title
                  FROM gamification_rewards WHERE webapp_id = ? AND reward_type = 'course' AND status = 'active'
@@ -58,13 +54,9 @@ class CourseController
             $totalVideos = count($videoIds);
             $completedCount = 0;
             if ($totalVideos > 0) {
-                $completed = $this->db->queryOne(
-                    "SELECT COUNT(*) as cnt FROM course_progress WHERE user_id = ? AND course_id = ? AND completed = 1",
-                    [$user->sub, $c->id]
-                );
+                $completed = $this->db->queryOne("SELECT COUNT(*) as cnt FROM course_progress WHERE user_id = ? AND course_id = ? AND completed = 1", [$user->sub, $c->id]);
                 $completedCount = (int) $completed->cnt;
             }
-
             $hasAccess = $isAdmin || in_array($c->access_level, ['free', 'member']);
             if (!$hasAccess && in_array((int) $c->id, $unlockedCourseIds)) $hasAccess = true;
 
@@ -84,13 +76,10 @@ class CourseController
                 'stripe_price_id' => $c->stripe_price_id ?? null,
                 'digistore_product_id' => $c->digistore_product_id ?? null,
             ];
-
             if (!$hasAccess && isset($courseRewards[(int) $c->id]))
                 $item['reward_points_cost'] = (int) $courseRewards[(int) $c->id]->points_cost;
-
             $items[] = $item;
         }
-
         Response::success(['courses' => $items, 'count' => count($items)]);
     }
 
@@ -105,7 +94,6 @@ class CourseController
 
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin', 'customer_admin']);
-
         if (!$isAdmin && $course->status !== 'published') Response::error('Kurs nicht verfügbar.', 403);
 
         $hasAccess = $isAdmin || in_array($course->access_level, ['free', 'member']);
@@ -117,25 +105,20 @@ class CourseController
             );
             if ($unlocked) $hasAccess = true;
         }
-
         if (!$hasAccess) {
-            $reward = $this->db->queryOne(
-                "SELECT id, title, points_cost FROM gamification_rewards
-                 WHERE webapp_id = ? AND reward_type = 'course' AND reward_reference_id = ? AND status = 'active'",
-                [$webapp->id, $courseId]
-            );
+            $reward = $this->db->queryOne("SELECT id, title, points_cost FROM gamification_rewards WHERE webapp_id = ? AND reward_type = 'course' AND reward_reference_id = ? AND status = 'active'", [$webapp->id, $courseId]);
             Response::error('Kurs gesperrt.', 403, ['locked' => true, 'reward' => $reward ? ['id' => $reward->id, 'title' => $reward->title, 'points_cost' => (int) $reward->points_cost] : null]);
         }
 
         $videoIds = json_decode($course->video_ids ?? '[]', true) ?: [];
 
-        // Pruefen ob Transkripte fehlen — fuer Background-Transkription
+        // Auto-Transkription im Hintergrund via CLI
         $needsTranscribe = false;
         foreach ($videoIds as $v) {
-            if (is_array($v) && !empty($v['video_url']) && empty($v['transcript'])) {
-                $needsTranscribe = true;
-                break;
-            }
+            if (is_array($v) && !empty($v['video_url']) && empty($v['transcript'])) { $needsTranscribe = true; break; }
+        }
+        if ($needsTranscribe) {
+            $this->triggerBackgroundTranscribe($courseId);
         }
 
         $progressRows = $this->db->query("SELECT video_id, progress_seconds, completed, completed_at FROM course_progress WHERE user_id = ? AND course_id = ?", [$user->sub, $courseId]);
@@ -153,7 +136,6 @@ class CourseController
         }
 
         $completedCount = count(array_filter($videos, fn($v) => $v['progress']['completed']));
-
         Response::success([
             'course' => [
                 'id' => $course->id, 'title' => $course->title, 'description' => $course->description,
@@ -170,11 +152,6 @@ class CourseController
             'completed' => $completedCount,
             'progress_pct' => count($videos) > 0 ? round(($completedCount / count($videos)) * 100) : 0,
         ]);
-
-        // Background: Auto-Transkription wenn Transkripte fehlen
-        if ($needsTranscribe) {
-            $this->backgroundTranscribe($courseId, $webapp->id);
-        }
     }
 
     public function saveProgress(array $params): void
@@ -185,11 +162,9 @@ class CourseController
         $videoId = $input['video_id'] ?? '';
         $seconds = max(0, (int) ($input['seconds'] ?? 0));
         if (empty($videoId)) Response::error('video_id ist erforderlich.', 422);
-
         $existing = $this->db->queryOne("SELECT id FROM course_progress WHERE user_id = ? AND course_id = ? AND video_id = ?", [$user->sub, $courseId, $videoId]);
         if ($existing) $this->db->execute("UPDATE course_progress SET progress_seconds = ? WHERE id = ?", [$seconds, $existing->id]);
         else $this->db->insert("INSERT INTO course_progress (user_id, course_id, video_id, progress_seconds, completed) VALUES (?, ?, ?, ?, 0)", [$user->sub, $courseId, $videoId, $seconds]);
-
         Response::success(['video_id' => $videoId, 'seconds' => $seconds], 'Fortschritt gespeichert.');
     }
 
@@ -200,17 +175,14 @@ class CourseController
         $courseId = (int) ($params['id'] ?? 0);
         $videoId = $input['video_id'] ?? '';
         if (empty($videoId)) Response::error('video_id ist erforderlich.', 422);
-
         $existing = $this->db->queryOne("SELECT id FROM course_progress WHERE user_id = ? AND course_id = ? AND video_id = ?", [$user->sub, $courseId, $videoId]);
         if ($existing) $this->db->execute("UPDATE course_progress SET completed = 1, completed_at = NOW() WHERE id = ?", [$existing->id]);
         else $this->db->insert("INSERT INTO course_progress (user_id, course_id, video_id, progress_seconds, completed, completed_at) VALUES (?, ?, ?, 0, 1, NOW())", [$user->sub, $courseId, $videoId]);
-
         $course = $this->db->queryOne("SELECT video_ids FROM courses WHERE id = ?", [$courseId]);
         $totalVideos = count(json_decode($course->video_ids ?? '[]', true) ?: []);
         $completedCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM course_progress WHERE user_id = ? AND course_id = ? AND completed = 1", [$user->sub, $courseId]);
         $pct = $totalVideos > 0 ? round(((int) $completedCount->cnt / $totalVideos) * 100) : 0;
         $allDone = (int) $completedCount->cnt >= $totalVideos;
-
         Response::success(['video_id' => $videoId, 'completed' => true, 'progress_pct' => $pct, 'course_done' => $allDone], $allDone ? '🎉 Kurs abgeschlossen!' : 'Video abgeschlossen.');
     }
 
@@ -218,7 +190,6 @@ class CourseController
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
-
         $courses = $this->db->query(
             "SELECT c.id, c.title, c.thumbnail_url, c.video_ids,
                     COUNT(cp.id) as started_videos, SUM(CASE WHEN cp.completed = 1 THEN 1 ELSE 0 END) as completed_videos
@@ -226,7 +197,6 @@ class CourseController
              WHERE c.webapp_id = ? AND c.status = 'published' GROUP BY c.id HAVING started_videos > 0
              ORDER BY MAX(cp.completed_at) DESC", [$user->sub, $webapp->id]
         );
-
         $items = array_map(function ($c) {
             $totalVideos = count(json_decode($c->video_ids ?? '[]', true) ?: []);
             $completed = (int) $c->completed_videos;
@@ -234,7 +204,6 @@ class CourseController
                 'total_videos' => $totalVideos, 'completed' => $completed,
                 'progress_pct' => $totalVideos > 0 ? round(($completed / $totalVideos) * 100) : 0];
         }, $courses);
-
         Response::success(['courses' => $items, 'count' => count($items)]);
     }
 
@@ -245,33 +214,17 @@ class CourseController
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
         $input = $this->getJsonInput();
-
         $title = trim($input['title'] ?? '');
         if (empty($title)) Response::error('Titel ist erforderlich.', 422);
-
         $videoIds = $input['video_ids'] ?? [];
         if (!is_array($videoIds)) $videoIds = [];
-
         $courseId = $this->db->insert(
             "INSERT INTO courses (webapp_id, title, description, thumbnail_url, video_ids, access_level, category, sort_order, status, gamification_points, price, payment_provider, stripe_price_id, digistore_product_id, created_by, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
-            [
-                $webapp->id, $title,
-                $input['description'] ?? '', $input['thumbnail_url'] ?? null,
-                json_encode($videoIds), $input['access_level'] ?? 'member',
-                $input['category'] ?? null, $input['sort_order'] ?? 0,
-                $input['status'] ?? 'draft',
-                (int) ($input['gamification_points'] ?? 0),
-                !empty($input['price']) ? (float) $input['price'] : null,
-                $input['payment_provider'] ?? 'none',
-                $input['stripe_price_id'] ?? null,
-                $input['digistore_product_id'] ?? null,
-                $user->sub,
-            ]
+            [$webapp->id, $title, $input['description'] ?? '', $input['thumbnail_url'] ?? null, json_encode($videoIds), $input['access_level'] ?? 'member', $input['category'] ?? null, $input['sort_order'] ?? 0, $input['status'] ?? 'draft', (int) ($input['gamification_points'] ?? 0), !empty($input['price']) ? (float) $input['price'] : null, $input['payment_provider'] ?? 'none', $input['stripe_price_id'] ?? null, $input['digistore_product_id'] ?? null, $user->sub]
         );
-
         Response::success(['id' => $courseId, 'title' => $title], 'Kurs erstellt.', 201);
-        $this->backgroundTranscribe((int) $courseId, $webapp->id);
+        $this->triggerBackgroundTranscribe((int) $courseId);
     }
 
     public function update(array $params): void
@@ -280,117 +233,43 @@ class CourseController
         $webapp = $this->getWebApp($user);
         $input = $this->getJsonInput();
         $courseId = (int) ($params['id'] ?? 0);
-
         $course = $this->db->queryOne("SELECT id FROM courses WHERE id = ? AND webapp_id = ?", [$courseId, $webapp->id]);
         if (!$course) Response::error('Kurs nicht gefunden.', 404);
-
         $fields = []; $values = [];
-
         foreach (['title', 'description', 'thumbnail_url', 'access_level', 'category', 'status', 'payment_provider', 'stripe_price_id', 'digistore_product_id'] as $field) {
-            if (array_key_exists($field, $input)) {
-                $fields[] = "{$field} = ?";
-                $values[] = $input[$field];
-            }
+            if (array_key_exists($field, $input)) { $fields[] = "{$field} = ?"; $values[] = $input[$field]; }
         }
-
         if (isset($input['sort_order'])) { $fields[] = "sort_order = ?"; $values[] = (int) $input['sort_order']; }
         if (isset($input['gamification_points'])) { $fields[] = "gamification_points = ?"; $values[] = (int) $input['gamification_points']; }
         if (array_key_exists('price', $input)) { $fields[] = "price = ?"; $values[] = !empty($input['price']) ? (float) $input['price'] : null; }
         if (isset($input['video_ids']) && is_array($input['video_ids'])) { $fields[] = "video_ids = ?"; $values[] = json_encode($input['video_ids']); }
-
         if (empty($fields)) Response::error('Keine Änderungen.', 422);
-
         $values[] = $courseId;
         $this->db->execute("UPDATE courses SET " . implode(', ', $fields) . " WHERE id = ?", $values);
         Response::success(null, 'Kurs aktualisiert.');
-        $this->backgroundTranscribe($courseId, $webapp->id);
+        $this->triggerBackgroundTranscribe($courseId);
     }
 
-    // ─── Background Auto-Transkription ───────────────────────
+    // ─── Background-Transkription via CLI ─────────────────────
 
-    private function backgroundTranscribe(int $courseId, int $webappId): void
+    private function triggerBackgroundTranscribe(int $courseId): void
     {
-        if (function_exists('fastcgi_finish_request')) {
-            fastcgi_finish_request();
+        $scriptPath = dirname(__DIR__, 2) . '/scripts/auto-transcribe.php';
+        if (!file_exists($scriptPath)) {
+            error_log("AutoTranscribe: Script nicht gefunden: $scriptPath");
+            return;
         }
-        set_time_limit(600);
-
-        $course = $this->db->queryOne("SELECT video_ids FROM courses WHERE id = ?", [$courseId]);
-        if (!$course) return;
-
-        $videos = json_decode($course->video_ids ?? '[]', true) ?: [];
-        $changed = false;
-
-        foreach ($videos as &$v) {
-            if (!is_array($v)) continue;
-            $url = $v['video_url'] ?? '';
-            if ($url && empty($v['transcript']) && $this->isValidVideoUrl($url)) {
-                try {
-                    $transcript = $this->whisperTranscribe($url, $webappId);
-                    if ($transcript) {
-                        $v['transcript'] = $transcript;
-                        $changed = true;
-                        error_log("AutoTranscribe: Kurs $courseId — '{$v['title']}' transkribiert (" . mb_strlen($transcript) . " Zeichen)");
-                    }
-                } catch (\Exception $e) {
-                    error_log("AutoTranscribe ERROR: Kurs $courseId — '{$v['title']}': " . $e->getMessage());
-                }
-            }
+        // Lock-Datei um Doppel-Ausfuehrung zu verhindern
+        $lockFile = sys_get_temp_dir() . "/gl_transcribe_{$courseId}.lock";
+        if (file_exists($lockFile) && (time() - filemtime($lockFile)) < 300) {
+            return; // Laeuft bereits oder erst kuerzlich gelaufen
         }
-        unset($v);
+        touch($lockFile);
 
-        if ($changed) {
-            $this->db->execute("UPDATE courses SET video_ids = ? WHERE id = ?", [json_encode($videos), $courseId]);
-            error_log("AutoTranscribe: Kurs $courseId — video_ids aktualisiert");
-        }
-    }
-
-    private function whisperTranscribe(string $videoUrl, int $webappId): ?string
-    {
-        $apiKey = $this->getOpenAiKey($webappId);
-        if (!$apiKey) { error_log("AutoTranscribe: Kein OpenAI Key"); return null; }
-
-        $tmpFile = sys_get_temp_dir() . '/gl_auto_' . uniqid() . '.mp3';
-        $ytdlp = '/usr/local/bin/yt-dlp';
-        $cmd = escapeshellcmd($ytdlp) . ' --no-warnings -q -x --audio-format mp3 --audio-quality 5 --max-filesize 25M -o ' . escapeshellarg($tmpFile) . ' ' . escapeshellarg($videoUrl) . ' 2>&1';
-        shell_exec($cmd);
-
-        if (!file_exists($tmpFile) && file_exists($tmpFile . '.mp3')) rename($tmpFile . '.mp3', $tmpFile);
-        if (!file_exists($tmpFile) || filesize($tmpFile) > 25 * 1024 * 1024) {
-            if (file_exists($tmpFile)) unlink($tmpFile);
-            return null;
-        }
-
-        $ch = curl_init('https://api.openai.com/v1/audio/transcriptions');
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => ['file' => new \CURLFile($tmpFile, 'audio/mpeg', 'audio.mp3'), 'model' => 'whisper-1', 'language' => 'de', 'response_format' => 'text'],
-            CURLOPT_HTTPHEADER => ["Authorization: Bearer $apiKey"],
-            CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 120,
-        ]);
-        $body = curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        unlink($tmpFile);
-
-        return ($code < 400 && !empty($body)) ? trim($body) : null;
-    }
-
-    private function isValidVideoUrl(string $url): bool
-    {
-        return strlen($url) > 10 && (str_contains($url, 'vimeo.com') || str_contains($url, 'youtube.com') || str_contains($url, 'youtu.be') || str_contains($url, 'bunny.net') || str_starts_with($url, 'https://'));
-    }
-
-    private function getOpenAiKey(int $webappId): ?string
-    {
-        $row = $this->db->queryOne(
-            "SELECT wai.api_key_enc FROM webapp_api_integrations wai JOIN api_providers ap ON ap.id = wai.provider_id WHERE wai.webapp_id = ? AND ap.slug = 'openai' AND wai.active = 1 LIMIT 1",
-            [$webappId]
-        );
-        if ($row && !empty($row->api_key_enc)) {
-            try { return EncryptionService::getInstance()->decryptSafe($row->api_key_enc); } catch (\Exception $e) {}
-        }
-        return getenv('OPENAI_API_KEY') ?: null;
+        $php = PHP_BINARY ?: '/usr/bin/php8.5';
+        $cmd = sprintf('%s %s %d >> /var/log/php8.5-fpm-errors.log 2>&1 &',
+            escapeshellarg($php), escapeshellarg($scriptPath), $courseId);
+        exec($cmd);
     }
 
     public function delete(array $params): void
