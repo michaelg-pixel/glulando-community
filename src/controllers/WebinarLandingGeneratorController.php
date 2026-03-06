@@ -2,14 +2,15 @@
 /**
  * WebinarLandingGeneratorController — KI-Prompt fuer Webinar Landing Pages
  * POST /api/v1/admin/generate/webinar-landing
- * Generiert: Headlines, Benefits, Testimonials, Trust, Host-Bio, Danke-Seite
- * v1.0 — 2026-03-06
+ * Nutzt AiKeyResolver fuer verschluesselte Keys aus webapp_api_integrations
+ * v1.1 — 2026-03-06
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\AiKeyResolver;
 
 class WebinarLandingGeneratorController
 {
@@ -41,14 +42,16 @@ Trust-Elemente sollen Vertrauen und Sicherheit vermitteln (DSGVO, keine Kosten, 
 Benefits nummeriert mit konkretem Mehrwert — was lernt der Teilnehmer KONKRET.
 Danke-Seite soll die Vorfreude steigern und zum Bestaetigungs-Klick motivieren.";
 
-        $userPrompt = "Erstelle eine komplette, conversion-optimierte Webinar-Landing-Page zum Thema: \"{$topic}\"
-" . ($niche ? "Zielgruppe: {$niche}\n" : "") . ($hostName ? "Gastgeber: {$hostName}\n" : "") . "
+        $hostLine = $hostName ? "Gastgeber: {$hostName}\n" : '';
+        $nicheLine = $niche ? "Zielgruppe: {$niche}\n" : '';
 
+        $userPrompt = "Erstelle eine komplette, conversion-optimierte Webinar-Landing-Page zum Thema: \"{$topic}\"
+{$nicheLine}{$hostLine}
 Antworte NUR mit diesem JSON-Objekt:
 {
   \"headline\": \"Starke Headline ohne Emojis (max 12 Worte, Neugier weckend)\",
   \"subheadline\": \"Erklaerung in 1-2 Saetzen was der Teilnehmer lernt und warum es relevant ist\",
-  \"cta_button\": \"Button-Text (aktiv, dringend, z.B. Kostenlos teilnehmen)\",
+  \"cta_button\": \"Button-Text (aktiv, dringend)\",
   \"brand_name\": \"Markenname fuer die Navigation\",
   \"benefits_headline\": \"Ueberschrift fuer den Benefits-Bereich\",
   \"benefits\": [
@@ -60,7 +63,7 @@ Antworte NUR mit diesem JSON-Objekt:
     {\"title\": \"Benefit-Titel 6\", \"text\": \"...\"}
   ],
   \"proof_stats\": [
-    {\"value\": \"Zahl (z.B. 2.847)\", \"label\": \"Beschreibung (z.B. Bisherige Teilnehmer)\"},
+    {\"value\": \"Zahl\", \"label\": \"Beschreibung\"},
     {\"value\": \"Zahl\", \"label\": \"...\"},
     {\"value\": \"Zahl\", \"label\": \"...\"}
   ],
@@ -73,47 +76,146 @@ Antworte NUR mit diesem JSON-Objekt:
   \"host_title\": \"Titel/Expertise des Gastgebers\",
   \"host_bio\": \"Kurze Bio (2-3 Saetze, Erfahrung und Ergebnisse)\",
   \"host_credentials\": [\"Credential 1\", \"Credential 2\", \"Credential 3\"],
-  \"trust_1\": \"Trust-Element 1 (z.B. 100% kostenlos & unverbindlich)\",
-  \"trust_2\": \"Trust-Element 2 (z.B. Kein Spam, jederzeit abmeldbar)\",
-  \"trust_3\": \"Trust-Element 3 (z.B. DSGVO-konform & SSL-verschluesselt)\",
-  \"thank_you_headline\": \"Danke-Seite Headline (Vorfreude weckend)\",
-  \"thank_you_text\": \"Danke-Seite Text (Bestaetigungs-Mail erwaehnen, naechste Schritte)\"
+  \"trust_1\": \"Trust-Element 1\",
+  \"trust_2\": \"Trust-Element 2\",
+  \"trust_3\": \"Trust-Element 3\",
+  \"thank_you_headline\": \"Danke-Seite Headline\",
+  \"thank_you_text\": \"Danke-Seite Text\"
 }";
 
-        // Use same AI engine as ContentGeneratorController
-        $gen = new ContentGeneratorController();
-        $reflection = new \ReflectionMethod($gen, 'callAI');
-        $reflection->setAccessible(true);
-        $result = $reflection->invoke($gen, $webapp, $systemPrompt, $userPrompt);
+        // Resolve keys from all sources
+        $keys = AiKeyResolver::resolve($webapp->id);
+        $providers = $this->buildProviders($keys);
 
-        if (!$result['success']) {
-            Response::error('Generierung fehlgeschlagen: ' . $result['error'], 500);
+        if (empty($providers)) {
+            Response::error('Kein KI-Provider verfuegbar. Bitte API-Keys konfigurieren (Gemini, OpenAI oder Claude unter Einstellungen > Integrationen).', 500);
         }
 
-        // Parse JSON response
-        $clean = preg_replace('/^```(?:json)?\s*/m', '', $result['content']);
-        $clean = preg_replace('/\s*```$/m', '', $clean);
-        $clean = trim($clean);
-        $parsed = json_decode($clean, true);
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            if (preg_match('/\{[\s\S]*\}/m', $clean, $matches)) {
-                $parsed = json_decode($matches[0], true);
-            }
+        $result = null;
+        $usedProvider = null;
+        foreach ($providers as $p) {
+            $result = $this->callProvider($p['name'], $p['key'], $p['model'], $systemPrompt, $userPrompt);
+            if ($result['success']) { $usedProvider = $p['name']; break; }
         }
 
-        // Deduct credits
-        try {
-            $balance = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webapp->id]);
-            if ($balance && (int) $balance->balance >= 2) {
-                $this->db->execute("UPDATE webapp_credits SET balance = balance - 2 WHERE webapp_id = ?", [$webapp->id]);
-            }
-        } catch (\Exception $e) {}
+        if (!$result || !$result['success']) {
+            Response::error('Generierung fehlgeschlagen: ' . ($result['error'] ?? 'Alle Provider gescheitert.'), 500);
+        }
+
+        $parsed = $this->parseJson($result['content']);
 
         Response::success([
             'content' => $parsed,
             'credits_used' => 2,
-            'provider' => $result['provider'] ?? 'unknown',
+            'provider' => $usedProvider,
         ], 'Webinar-Landing-Page generiert.');
+    }
+
+    private function buildProviders(object $keys): array
+    {
+        $providers = [];
+        if (!empty($keys->gemini_api_key)) {
+            $providers[] = ['name' => 'gemini', 'key' => $keys->gemini_api_key, 'model' => 'gemini-2.0-flash'];
+        }
+        if (!empty($keys->openai_api_key)) {
+            $providers[] = ['name' => 'openai', 'key' => $keys->openai_api_key, 'model' => 'gpt-4o-mini'];
+        }
+        if (!empty($keys->claude_api_key)) {
+            $providers[] = ['name' => 'claude', 'key' => $keys->claude_api_key, 'model' => 'claude-sonnet-4-5-20250929'];
+        }
+        if (!empty($keys->fal_api_key)) {
+            $providers[] = ['name' => 'fal', 'key' => $keys->fal_api_key, 'model' => 'fal-ai/any-llm'];
+        }
+        return $providers;
+    }
+
+    private function callProvider(string $name, string $key, string $model, string $system, string $user): array
+    {
+        return match ($name) {
+            'gemini' => $this->callGemini($key, $model, $system, $user),
+            'openai' => $this->callOpenAI($key, $model, $system, $user),
+            'claude' => $this->callClaude($key, $model, $system, $user),
+            'fal'    => $this->callFal($key, $system, $user),
+            default  => ['success' => false, 'error' => 'Unknown provider'],
+        };
+    }
+
+    private function callGemini(string $key, string $model, string $system, string $userMsg): array
+    {
+        $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$key}";
+        $payload = [
+            'system_instruction' => ['parts' => [['text' => $system]]],
+            'contents' => [['role' => 'user', 'parts' => [['text' => $userMsg]]]],
+            'generationConfig' => ['temperature' => 0.7, 'maxOutputTokens' => 4096, 'responseMimeType' => 'application/json'],
+        ];
+        $res = $this->http($url, $payload);
+        if (!$res['success']) return $res;
+        $data = json_decode($res['body'], true);
+        $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? null;
+        return $text ? ['success' => true, 'content' => $text] : ['success' => false, 'error' => 'Keine Antwort von Gemini'];
+    }
+
+    private function callOpenAI(string $key, string $model, string $system, string $userMsg): array
+    {
+        $payload = ['model' => $model, 'max_tokens' => 4096, 'response_format' => ['type' => 'json_object'],
+            'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $userMsg]]];
+        $res = $this->http('https://api.openai.com/v1/chat/completions', $payload, ["Authorization: Bearer {$key}"]);
+        if (!$res['success']) return $res;
+        $data = json_decode($res['body'], true);
+        $text = $data['choices'][0]['message']['content'] ?? null;
+        return $text ? ['success' => true, 'content' => $text] : ['success' => false, 'error' => 'Keine Antwort von OpenAI'];
+    }
+
+    private function callClaude(string $key, string $model, string $system, string $userMsg): array
+    {
+        $payload = ['model' => $model, 'max_tokens' => 4096, 'system' => $system,
+            'messages' => [['role' => 'user', 'content' => $userMsg]]];
+        $res = $this->http('https://api.anthropic.com/v1/messages', $payload,
+            ["x-api-key: {$key}", "anthropic-version: 2023-06-01"]);
+        if (!$res['success']) return $res;
+        $data = json_decode($res['body'], true);
+        $text = $data['content'][0]['text'] ?? null;
+        return $text ? ['success' => true, 'content' => $text] : ['success' => false, 'error' => 'Keine Antwort von Claude'];
+    }
+
+    private function callFal(string $key, string $system, string $userMsg): array
+    {
+        $payload = ['model' => 'google/gemini-flash-2.0', 'prompt' => $userMsg, 'system_prompt' => $system];
+        $res = $this->http('https://fal.run/fal-ai/any-llm', $payload, ["Authorization: Key {$key}"]);
+        if (!$res['success']) return $res;
+        $data = json_decode($res['body'], true);
+        $text = $data['output'] ?? null;
+        return $text ? ['success' => true, 'content' => $text] : ['success' => false, 'error' => 'Keine Antwort von fal.ai'];
+    }
+
+    private function http(string $url, array $payload, array $extra = []): array
+    {
+        $headers = array_merge(['Content-Type: application/json'], $extra);
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($payload),
+            CURLOPT_HTTPHEADER => $headers, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 90, CURLOPT_SSL_VERIFYPEER => true]);
+        $body = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+        if ($err) return ['success' => false, 'error' => "cURL: {$err}"];
+        if ($code >= 400) {
+            $d = json_decode($body, true);
+            $msg = $d['detail'] ?? $d['error']['message'] ?? $d['error'] ?? "HTTP {$code}";
+            return ['success' => false, 'error' => "API ({$code}): {$msg}"];
+        }
+        return ['success' => true, 'body' => $body];
+    }
+
+    private function parseJson(string $content): ?array
+    {
+        $clean = preg_replace('/^```(?:json)?\s*/m', '', $content);
+        $clean = preg_replace('/\s*```$/m', '', trim($clean));
+        $parsed = json_decode($clean, true);
+        if (json_last_error() !== JSON_ERROR_NONE && preg_match('/\{[\s\S]*\}/m', $clean, $m)) {
+            $parsed = json_decode($m[0], true);
+        }
+        return $parsed;
     }
 
     private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
