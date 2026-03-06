@@ -99,38 +99,28 @@
         </div>
     </div>
     <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.10.1', env: 'production', debug: false };</script>
-    <!-- 1. Core SPA -->
     <script src="/assets/js/app.js?v=20260305-v73"></script>
     <script src="/assets/js/pages.js?v=20260305-v73"></script>
-    <!-- 1.5 Registration Pages -->
     <script src="/assets/js/registration-pages.js?v=20260305-v73"></script>
-    <!-- 1.6 Public Landing Pages -->
     <script src="/assets/js/public-landing.js?v=20260305-v73"></script>
-    <!-- 2. Member Pages -->
     <script src="/assets/js/member-pages.js?v=20260306-v3"></script>
     <script src="/assets/js/member-quiz.js?v=20260305-v73"></script>
     <script src="/assets/js/member-assets.js?v=20260305-v73"></script>
     <script src="/assets/js/member-support.js?v=20260305-v73"></script>
-    <!-- 2.6 Video Player — Kurs + Webinar -->
     <script src="/assets/js/member-video-player.js?v=20260306-v2"></script>
     <script src="/assets/js/member-webinar-player.js?v=20260306-v1"></script>
-    <!-- 2.5 Missing Routes Patch -->
     <script src="/assets/js/missing-routes-patch.js?v=20260305-v73"></script>
-    <!-- 3. Feature-Upgrades -->
     <script src="/assets/js/community-v2.js?v=20260305-v73"></script>
     <script src="/assets/js/chat-v2.js?v=20260305-v73"></script>
     <script src="/assets/js/coaching-room.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-coaching-setup.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-coaching-agent.js?v=20260305-v73"></script>
     <script src="/assets/js/group-coaching-room.js?v=20260305-v73"></script>
-    <!-- 4. Admin: Editors + KI-Generator + Kurs-Editor v2 -->
     <script src="/assets/js/admin-editors.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-ai-generator.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-course-editor-v2.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-ai-integration.js?v=20260305-v73"></script>
-    <!-- 4.5 Admin: E-Mail-Einstellungen -->
     <script src="/assets/js/admin-email-settings.js?v=20260305-v73"></script>
-    <!-- 5. Admin: All Modules -->
     <script src="/assets/js/admin-pages.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-quizzes.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-contentflow.js?v=20260305-v73"></script>
@@ -147,14 +137,11 @@
     <script src="/assets/js/admin-gamification.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-booking.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-stripe-products.js?v=20260305-v73"></script>
-    <!-- 5.5 Admin: Video-Kurs-Pipeline -->
     <script src="/assets/js/admin-video-kurs.js?v=20260305-v73"></script>
-    <!-- 6. Admin: Patches + Members v2 -->
     <script src="/assets/js/admin-patches.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-members-v2.js?v=20260305-v73"></script>
     <script src="/assets/js/settings-patches.js?v=20260305-v73"></script>
-    <script src="/assets/js/sidebar-patches.js?v=20260306-v2"></script>
-    <!-- 7. SuperAdmin -->
+    <script src="/assets/js/sidebar-patches.js?v=20260306-v3"></script>
     <script src="/assets/js/superadmin-core.js?v=20260305-v73"></script>
     <script src="/assets/js/superadmin-dashboard-v2.js?v=20260305-v73"></script>
     <script src="/assets/js/superadmin-tenants.js?v=20260305-v73"></script>
@@ -163,7 +150,6 @@
     <script src="/assets/js/superadmin-settings.js?v=20260305-v73"></script>
     <script src="/assets/js/superadmin-providers.js?v=20260305-v73"></script>
     <script src="/assets/js/superadmin-tutorial-videos.js?v=20260305-v73"></script>
-    <!-- 8. Admin Support -->
     <script src="/assets/js/admin-support.js?v=20260305-v73"></script>
 </body>
 </html>
