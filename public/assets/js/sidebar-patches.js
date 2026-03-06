@@ -1,7 +1,7 @@
 /**
- * glulando SPA — Sidebar Patches v17
- * UPDATE 06.03.2026: Layout.hideShell / showShell für Immersive Video UX
- * UPDATE 03.03.2026: Gamification Sidebar-Links (Admin + Member)
+ * glulando SPA — Sidebar Patches v18
+ * 06.03.2026: hideShell fix — height:100dvh + overflow:hidden auf main-content
+ * 03.03.2026: Gamification Sidebar-Links (Admin + Member)
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -11,7 +11,6 @@ const _sidebarPatchInterval = setInterval(() => {
     const isSuperAdmin = typeof State !== 'undefined' && State.user?.role === 'superadmin';
     const isAdmin = typeof State !== 'undefined' && (State.user?.role === 'admin' || State.user?.role === 'superadmin');
 
-    // SuperAdmin: Agent-Tools + Prompt-Preview + RAG
     if (isSuperAdmin) {
         if (!sidebar.querySelector('a[href="/admin/agent-tools"]')) {
             const ref = sidebar.querySelector('a[href="/superadmin/providers"]');
@@ -32,102 +31,82 @@ const _sidebarPatchInterval = setInterval(() => {
         return;
     }
 
-    // ──────── Admin: Plan & Upgrade ────────
     if (isAdmin && !sidebar.querySelector('a[href="/admin/upgrade"]')) {
         const dashRef = sidebar.querySelector('a[href="/admin"]') || sidebar.querySelector('a[href="/admin/dashboard"]');
         if (dashRef) insertLink(dashRef, '/admin/upgrade', upgradeIcon(), 'Plan & Features', true);
     }
-
     if (!sidebar.querySelector('a[href="/admin/landing-pages"]')) {
         const ref = sidebar.querySelector('a[href="/admin/vsls"]') || sidebar.querySelector('a[href="/admin/webinars"]') || sidebar.querySelector('a[href="/admin/courses"]');
         if (ref) insertLink(ref, '/admin/landing-pages', pageIcon(), 'Landing Pages', true);
     }
-
     if (isAdmin && !sidebar.querySelector('a[href="/admin/quizzes"]')) {
         const ref = sidebar.querySelector('a[href="/admin/courses"]');
         if (ref) insertLink(ref, '/admin/quizzes', quizIcon(), 'Quizze', true);
     }
-
     if (isAdmin && !sidebar.querySelector('a[href="/admin/gamification"]')) {
         const ref = sidebar.querySelector('a[href="/admin/analytics"]') || sidebar.querySelector('a[href="/admin/support"]');
         if (ref) insertLink(ref, '/admin/gamification', trophyIcon(), 'Gamification', true);
     }
-
     if (!sidebar.querySelector('a[href="/admin/content"]')) {
         const ref = sidebar.querySelector('a[href="/admin/gamification"]') || sidebar.querySelector('a[href="/admin/analytics"]');
         if (ref) insertLink(ref, '/admin/content', calendarIcon(), 'ContentFlow', true);
     }
-
     if (isAdmin && !sidebar.querySelector('a[href="/admin/coaching"]')) {
         const ref = sidebar.querySelector('a[href="/admin/booking"]') || sidebar.querySelector('a[href="/admin/support"]');
         if (ref) insertLink(ref, '/admin/coaching', headsetIcon(), '1:1 Coaching', true);
     }
-
     if (isAdmin && !sidebar.querySelector('a[href="/admin/group-coaching"]')) {
         const ref = sidebar.querySelector('a[href="/admin/coaching"]') || sidebar.querySelector('a[href="/admin/booking"]') || sidebar.querySelector('a[href="/admin/support"]');
         if (ref) insertLink(ref, '/admin/group-coaching', groupIcon(), 'Gruppen-Coaching', true);
     }
-
     if (!sidebar.querySelector('a[href="/admin/skills"]')) {
         const ref = sidebar.querySelector('a[href="/admin/content"]') || sidebar.querySelector('a[href="/admin/analytics"]');
         if (ref) insertLink(ref, '/admin/skills', brainIcon(), 'Skill Builder', true);
     }
-
     if (isAdmin && !sidebar.querySelector('a[href="/admin/rag"]')) {
         const ref = sidebar.querySelector('a[href="/admin/skills"]') || sidebar.querySelector('a[href="/admin/content"]');
         if (ref) insertLink(ref, '/admin/rag', dbIcon(), 'Wissensdatenbank', true);
     }
-
     if (!sidebar.querySelector('a[href="/admin/credits"]')) {
         const ref = sidebar.querySelector('a[href="/admin/rag"]') || sidebar.querySelector('a[href="/admin/skills"]') || sidebar.querySelector('a[href="/admin/analytics"]');
         if (ref) insertLink(ref, '/admin/credits', creditIcon(), 'Credits & Marge', true);
     }
-
     if (!sidebar.querySelector('a[href="/admin/integrations"]')) {
         const ref = sidebar.querySelector('a[href="/admin/credits"]') || sidebar.querySelector('a[href="/admin/skills"]');
         if (ref) insertLink(ref, '/admin/integrations', plugIcon(), 'API-Integrationen', true);
     }
-
     if (!sidebar.querySelector('a[href="/admin/agent-tools"]')) {
         const ref = sidebar.querySelector('a[href="/admin/integrations"]') || sidebar.querySelector('a[href="/admin/credits"]');
         if (ref) insertLink(ref, '/admin/agent-tools', robotIcon(), 'Agent-Tools', true);
     }
-
     if (isAdmin && !sidebar.querySelector('a[href="/admin/assets"]')) {
         const ref = sidebar.querySelector('a[href="/admin/agent-tools"]') || sidebar.querySelector('a[href="/admin/integrations"]');
         if (ref) insertLink(ref, '/admin/assets', packageIcon(), 'Asset-Center', true);
     }
-
     if (!isAdmin && !sidebar.querySelector('a[href="/assets"]')) {
         const ref = sidebar.querySelector('a[href="/courses"]') || sidebar.querySelector('a[href="/credits"]');
         if (ref) insertLink(ref, '/assets', packageIcon(), 'Meine Assets', true);
     }
-
     if (!isAdmin && !sidebar.querySelector('a[href="/rewards"]')) {
         const ref = sidebar.querySelector('a[href="/credits"]') || sidebar.querySelector('a[href="/assets"]');
         if (ref) insertLink(ref, '/rewards', trophyIcon(), 'Rewards', true);
     }
-
     if (!isAdmin && !sidebar.querySelector('a[href="/coaching"]')) {
         const ref = sidebar.querySelector('a[href="/support"]') || sidebar.querySelector('a[href="/credits"]');
         if (ref) insertLink(ref, '/coaching', headsetIcon(), '1:1 Coaching');
     }
-
     if (!isAdmin && !sidebar.querySelector('a[href="/group-coaching"]')) {
         const ref = sidebar.querySelector('a[href="/coaching"]') || sidebar.querySelector('a[href="/support"]') || sidebar.querySelector('a[href="/credits"]');
         if (ref) insertLink(ref, '/group-coaching', groupIcon(), 'Gruppen-Coaching', true);
     }
-
     if (!sidebar.querySelector('a[href="/crm"]')) {
         const ref = sidebar.querySelector('a[href="/admin/booking"]');
         if (ref) insertLink(ref, '/crm', targetIcon(), 'SmartCRM');
     }
-
     if (isAdmin && !sidebar.dataset.lockChecked) {
         sidebar.dataset.lockChecked = '1';
         applyFeatureLocks(sidebar);
     }
-
     const cur = location.pathname;
     sidebar.querySelectorAll('a[data-link]').forEach(a => {
         const href = a.getAttribute('href');
@@ -140,11 +119,8 @@ async function applyFeatureLocks(sidebar) {
     const data = await PlanCheck.loadFeatures();
     if (!data?.groups) return;
     const routeFeatureMap = {
-        '/admin/content': 'contentflow',
-        '/admin/domains': 'custom_domain',
-        '/admin/rag': 'rag_knowledge',
-        '/crm': 'smart_crm',
-        '/admin/booking': 'smart_booking',
+        '/admin/content': 'contentflow', '/admin/domains': 'custom_domain',
+        '/admin/rag': 'rag_knowledge', '/crm': 'smart_crm', '/admin/booking': 'smart_booking',
     };
     const allFeatures = {};
     for (const g of data.groups) { for (const f of g.features) { allFeatures[f.feature] = f; } }
@@ -154,11 +130,9 @@ async function applyFeatureLocks(sidebar) {
         const link = sidebar.querySelector(`a[href="${route}"]`);
         if (!link || link.querySelector('.lock-badge')) continue;
         const badge = document.createElement('span');
-        badge.className = 'lock-badge';
-        badge.textContent = '🔒';
+        badge.className = 'lock-badge'; badge.textContent = '🔒';
         badge.style.cssText = 'margin-left:auto;font-size:12px;opacity:0.5;';
-        link.style.display = 'flex';
-        link.style.alignItems = 'center';
+        link.style.cssText += ';display:flex;align-items:center;';
         link.appendChild(badge);
         link.addEventListener('click', async (e) => {
             const allowed = await PlanCheck.requireFeature(feature);
@@ -190,9 +164,7 @@ function dbIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="current
 function upgradeIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>'; }
 function trophyIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>'; }
 
-// ── Layout.hideShell / showShell — Immersive Video UX ───────────────────────
-// Wird aufgerufen von PageCourseDetail + PageWebinarRoom
-// Blendet Sidebar + Topbar aus für maximalen Video-Fokus
+// ── Layout.hideShell / showShell — Immersive Video UX ───────
 if (typeof Layout !== 'undefined') {
     Layout.hideShell = function () {
         const sidebar = document.querySelector('.sidebar');
@@ -200,7 +172,18 @@ if (typeof Layout !== 'undefined') {
         const main    = document.querySelector('.main-content');
         if (sidebar) sidebar.style.display = 'none';
         if (topbar)  topbar.style.display  = 'none';
-        if (main) { main.style.padding = '0'; main.style.marginLeft = '0'; }
+        if (main) {
+            // Entferne alle Abstände UND erzwinge volle Viewport-Höhe
+            main.style.padding      = '0';
+            main.style.margin       = '0';
+            main.style.marginLeft   = '0';
+            main.style.paddingTop   = '0';
+            main.style.height       = '100dvh';
+            main.style.maxHeight    = '100dvh';
+            main.style.overflow     = 'hidden';
+            main.style.position     = 'fixed';
+            main.style.inset        = '0';
+        }
     };
     Layout.showShell = function () {
         const sidebar = document.querySelector('.sidebar');
@@ -208,11 +191,21 @@ if (typeof Layout !== 'undefined') {
         const main    = document.querySelector('.main-content');
         if (sidebar) sidebar.style.display = '';
         if (topbar)  topbar.style.display  = '';
-        if (main) { main.style.padding = ''; main.style.marginLeft = ''; }
+        if (main) {
+            main.style.padding    = '';
+            main.style.margin     = '';
+            main.style.marginLeft = '';
+            main.style.paddingTop = '';
+            main.style.height     = '';
+            main.style.maxHeight  = '';
+            main.style.overflow   = '';
+            main.style.position   = '';
+            main.style.inset      = '';
+        }
     };
 }
 
-// ── Fallback-Routes ─────────────────────────────────────────────────────────
+// ── Fallback-Routes ─────────────────────────────────────────
 if (typeof Router !== 'undefined') {
     Router.add('/admin/crm', async (p, el) => {
         Layout.setTitle('SmartCRM');
