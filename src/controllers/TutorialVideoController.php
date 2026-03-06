@@ -8,7 +8,6 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
-use Glulando\Core\Auth;
 
 class TutorialVideoController
 {
@@ -177,8 +176,8 @@ class TutorialVideoController
         }
 
         // Nur admin + superadmin dürfen sehen
-        $user = Auth::getUser();
-        if (!$user || !in_array($user->role, ['admin', 'superadmin'], true)) {
+        $authUser = $GLOBALS['auth_user'] ?? null;
+        if (!$authUser || !in_array($authUser->role, ['admin', 'superadmin'], true)) {
             Response::success(['video' => null]);
             return;
         }
@@ -211,21 +210,16 @@ class TutorialVideoController
     private function extractVideoId(string $type, string $url): ?string
     {
         if ($type === 'vimeo') {
-            // https://vimeo.com/123456789 oder https://player.vimeo.com/video/123456789
             if (preg_match('#(?:vimeo\.com/(?:video/)?|player\.vimeo\.com/video/)(\d+)#', $url, $m)) {
                 return $m[1];
             }
-            // Fallback: reine Zahl
             if (preg_match('/^\d+$/', $url)) {
                 return $url;
             }
         } elseif ($type === 'bunny') {
-            // https://iframe.mediadelivery.net/embed/LIBRARY_ID/VIDEO_GUID
-            // https://video.bunnycdn.com/play/LIBRARY_ID/VIDEO_GUID
             if (preg_match('#(?:embed|play)/(\d+)/([a-f0-9\-]+)#i', $url, $m)) {
                 return $m[1] . '/' . $m[2];
             }
-            // Fallback: als-is
             if (strlen($url) < 200) {
                 return $url;
             }
