@@ -1,7 +1,6 @@
 /**
- * glulando — Member Certificate Widget v1.0
- * Zeigt Zertifikat-Status + Claim-Button im Kurs-Player
- * Wird automatisch in die Sidebar eingefügt wenn Zertifikat verfügbar
+ * glulando — Member Certificate Widget v2.0
+ * Zertifikat im Kurs-Player: Status, Claim, Anzeige mit Template-Design, Download
  */
 (function() {
     'use strict';
@@ -35,24 +34,20 @@
             sec.style.cssText = 'border-top:1px solid rgba(255,255,255,.08);padding:12px 16px;';
 
             if (data.issued) {
-                // Bereits ausgestellt
                 sec.innerHTML = `
                     <div style="text-align:center;padding:16px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.15);border-radius:12px;">
                         <div style="font-size:32px;margin-bottom:8px;">🎓</div>
                         <div style="font-size:13px;font-weight:600;color:#22c55e;margin-bottom:4px;">Zertifikat erhalten!</div>
                         <div style="font-size:11px;color:rgba(255,255,255,.4);margin-bottom:8px;">${esc(data.issued.certificate_number)}</div>
-                        <button class="gl-cert-view" style="padding:6px 16px;border-radius:8px;border:none;background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;font-size:12px;font-weight:600;cursor:pointer;">📄 Anzeigen</button>
+                        <button class="gl-cert-view" style="padding:6px 16px;border-radius:8px;border:none;background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;font-size:12px;font-weight:600;cursor:pointer;">📄 Anzeigen & Download</button>
                     </div>`;
-                sec.querySelector('.gl-cert-view')?.addEventListener('click', () => {
-                    showCertificate(data.issued, tk);
-                });
+                sec.querySelector('.gl-cert-view')?.addEventListener('click', () => loadAndShowCert(data.issued.certificate_number, tk));
             } else if (data.eligible) {
-                // Berechtigt — Claim-Button
                 sec.innerHTML = `
                     <div style="text-align:center;padding:16px;background:rgba(99,102,241,.08);border:1px solid rgba(99,102,241,.15);border-radius:12px;">
                         <div style="font-size:32px;margin-bottom:8px;">🎓</div>
                         <div style="font-size:13px;font-weight:600;color:#818cf8;margin-bottom:4px;">${esc(data.certificate_title)}</div>
-                        <div style="font-size:11px;color:rgba(255,255,255,.4);margin-bottom:8px;">Alle Quizze bestanden!</div>
+                        <div style="font-size:11px;color:rgba(255,255,255,.4);margin-bottom:8px;">Alle Anforderungen erfüllt!</div>
                         <button class="gl-cert-claim" style="padding:8px 20px;border-radius:8px;border:none;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-size:13px;font-weight:600;cursor:pointer;">🎓 Zertifikat abholen</button>
                     </div>`;
                 sec.querySelector('.gl-cert-claim')?.addEventListener('click', async () => {
@@ -63,15 +58,13 @@
                     });
                     const cd = await cr.json();
                     const issued = cd?.data?.certificate || cd?.certificate;
+                    const tpl = cd?.data?.template || cd?.template;
                     if (issued) {
-                        showCertificate(issued, tk);
-                        certLoaded = false; certCourseId = null; // Reload
-                    } else {
-                        btn.disabled = false; btn.textContent = '🎓 Zertifikat abholen';
-                    }
+                        showCertificate(issued, tpl);
+                        certLoaded = false; certCourseId = null;
+                    } else { btn.disabled = false; btn.textContent = '🎓 Zertifikat abholen'; }
                 });
             } else {
-                // Noch nicht berechtigt — Fortschritt zeigen
                 const qp = data.quiz_progress || {};
                 const pct = qp.total_count > 0 ? Math.round((qp.passed_count / qp.total_count) * 100) : 0;
                 sec.innerHTML = `
@@ -86,44 +79,72 @@
                         <div style="font-size:11px;color:rgba(255,255,255,.35);">${qp.passed_count || 0} / ${qp.total_count || 0} Quizze bestanden</div>
                     </div>`;
             }
-
             sidebar.insertBefore(sec, footer);
-        } catch (e) { console.warn('Cert status:', e); }
+        } catch (e) { console.warn('Cert:', e); }
     }
 
-    function showCertificate(issued, tk) {
+    async function loadAndShowCert(certNumber, tk) {
+        const r = await fetch('/api/v1/certificates/' + certNumber, { headers: { Authorization: 'Bearer ' + tk } });
+        const d = await r.json();
+        const cert = d?.data?.certificate || d?.certificate;
+        if (cert) showCertificate(cert, cert);
+    }
+
+    function showCertificate(issued, tpl) {
+        tpl = tpl || issued;
+        const bg = tpl.bg_color || '#ffffff';
+        const ac = tpl.accent_color || '#6366f1';
+        const tc = tpl.text_color || '#1e293b';
+        const bgImg = tpl.bg_image_url;
+        const logo = tpl.logo_url;
+        const sig = tpl.signature_url;
+        const title = tpl.cert_title || tpl.title || 'Teilnahmezertifikat';
+        const subtitle = tpl.subtitle;
+        const desc = tpl.description || 'hat den Kurs erfolgreich abgeschlossen.';
+        const issuer = tpl.issuer_name;
+        const issuerTitle = tpl.issuer_title;
+        const date = new Date(issued.issued_at).toLocaleDateString('de-DE');
+
         const overlay = document.createElement('div');
-        overlay.className = 'modal-overlay';
+        overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;';
         overlay.innerHTML = `
-        <div class="modal" style="max-width:700px;max-height:90vh;overflow-y:auto;background:#fff;">
-            <div style="text-align:right;padding:8px 16px;">
-                <button class="cert-close" style="background:none;border:none;font-size:20px;cursor:pointer;color:#64748b;">✕</button>
-            </div>
-            <div style="padding:40px;text-align:center;border:3px solid #6366f1;margin:0 24px 24px;border-radius:16px;">
-                <div style="font-size:32px;font-weight:800;color:#6366f1;margin-bottom:4px;">${esc(issued.course_title ? 'Teilnahmezertifikat' : 'Zertifikat')}</div>
-                <div style="font-size:14px;color:#94a3b8;margin-bottom:24px;">Kursabschluss</div>
-                <div style="font-size:28px;font-weight:700;color:#1e293b;margin-bottom:8px;">${esc(issued.member_name)}</div>
-                <div style="font-size:14px;color:#64748b;max-width:450px;margin:0 auto 24px;">hat den Kurs <strong>${esc(issued.course_title)}</strong> erfolgreich abgeschlossen und alle Wissenstests mit einem Durchschnitt von <strong>${issued.quiz_avg_score}%</strong> bestanden.</div>
-                <div style="display:flex;justify-content:center;gap:40px;margin-bottom:20px;">
-                    <div style="text-align:center;"><div style="font-size:10px;color:#94a3b8;text-transform:uppercase;">Datum</div><div style="font-size:13px;color:#1e293b;">${new Date(issued.issued_at).toLocaleDateString('de-DE')}</div></div>
-                    <div style="text-align:center;"><div style="font-size:10px;color:#94a3b8;text-transform:uppercase;">Zertifikat-Nr.</div><div style="font-size:13px;color:#1e293b;">${esc(issued.certificate_number)}</div></div>
-                    <div style="text-align:center;"><div style="font-size:10px;color:#94a3b8;text-transform:uppercase;">Quizze</div><div style="font-size:13px;color:#1e293b;">${issued.quizzes_passed}/${issued.quizzes_total}</div></div>
+        <div style="max-width:750px;width:100%;max-height:90vh;overflow-y:auto;border-radius:16px;box-shadow:0 25px 60px rgba(0,0,0,.4);">
+            <div id="cert-print-area" style="padding:48px 40px;text-align:center;background:${bg};${bgImg ? `background-image:url(${esc(bgImg)});background-size:cover;background-position:center;` : ''}">
+                <div style="border:3px solid ${ac};border-radius:16px;padding:40px 32px;${bgImg ? 'background:rgba(255,255,255,.88);backdrop-filter:blur(4px);' : ''}">
+                    ${logo ? `<img src="${esc(logo)}" style="max-height:56px;margin-bottom:20px;" onerror="this.style.display='none'">` : ''}
+                    <div style="font-size:28px;font-weight:800;color:${ac};margin-bottom:4px;letter-spacing:1px;">${esc(title)}</div>
+                    ${subtitle ? `<div style="font-size:14px;color:${tc};opacity:.5;margin-bottom:24px;">${esc(subtitle)}</div>` : '<div style="margin-bottom:24px;"></div>'}
+                    <div style="font-size:26px;font-weight:700;color:${tc};margin-bottom:8px;">${esc(issued.member_name)}</div>
+                    <div style="font-size:14px;color:${tc};opacity:.65;max-width:480px;margin:0 auto 28px;line-height:1.6;">${esc(desc).replace('{kurs_name}', '<strong>' + esc(issued.course_title) + '</strong>')}</div>
+                    <div style="display:flex;justify-content:center;gap:48px;margin-bottom:24px;flex-wrap:wrap;">
+                        <div><div style="font-size:10px;color:${tc};opacity:.35;text-transform:uppercase;letter-spacing:1px;">Datum</div><div style="font-size:14px;color:${tc};margin-top:4px;">${date}</div></div>
+                        <div><div style="font-size:10px;color:${tc};opacity:.35;text-transform:uppercase;letter-spacing:1px;">Zertifikat-Nr.</div><div style="font-size:14px;color:${tc};margin-top:4px;">${esc(issued.certificate_number)}</div></div>
+                        <div><div style="font-size:10px;color:${tc};opacity:.35;text-transform:uppercase;letter-spacing:1px;">Ergebnis</div><div style="font-size:14px;color:${tc};margin-top:4px;">${issued.quiz_avg_score}%</div></div>
+                    </div>
+                    ${sig || issuer ? `<div style="margin-top:20px;border-top:1px solid ${ac}30;padding-top:16px;">
+                        ${sig ? `<img src="${esc(sig)}" style="max-height:48px;margin-bottom:6px;" onerror="this.style.display='none'">` : ''}
+                        ${issuer ? `<div style="font-size:14px;font-weight:600;color:${tc};">${esc(issuer)}</div>` : ''}
+                        ${issuerTitle ? `<div style="font-size:12px;color:${tc};opacity:.45;">${esc(issuerTitle)}</div>` : ''}
+                    </div>` : ''}
                 </div>
             </div>
-            <div style="text-align:center;padding:0 24px 24px;">
-                <button class="cert-print" style="padding:8px 20px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;color:#1e293b;cursor:pointer;font-size:13px;">🖨️ Drucken</button>
+            <div style="display:flex;justify-content:center;gap:12px;padding:16px;background:#1e293b;border-radius:0 0 16px 16px;">
+                <button id="cert-close" style="padding:8px 20px;border-radius:8px;border:1px solid #475569;background:transparent;color:#e2e8f0;cursor:pointer;font-size:13px;">✕ Schließen</button>
+                <button id="cert-print" style="padding:8px 20px;border-radius:8px;border:none;background:#6366f1;color:#fff;cursor:pointer;font-size:13px;font-weight:600;">🖨️ Drucken / PDF</button>
             </div>
         </div>`;
 
         document.body.appendChild(overlay);
-        overlay.querySelector('.cert-close')?.addEventListener('click', () => overlay.remove());
+        overlay.querySelector('#cert-close')?.addEventListener('click', () => overlay.remove());
         overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
-        overlay.querySelector('.cert-print')?.addEventListener('click', () => {
+        overlay.querySelector('#cert-print')?.addEventListener('click', () => {
+            const area = overlay.querySelector('#cert-print-area');
             const w = window.open('', '_blank');
-            const content = overlay.querySelector('.modal').innerHTML;
-            w.document.write('<html><head><title>Zertifikat</title><style>body{font-family:system-ui,sans-serif;}</style></head><body>' + content + '</body></html>');
+            w.document.write(`<html><head><title>Zertifikat - ${esc(issued.certificate_number)}</title>
+                <style>*{margin:0;padding:0;box-sizing:border-box;}body{font-family:'Inter',system-ui,sans-serif;}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact;}}</style>
+            </head><body>${area.outerHTML}</body></html>`);
             w.document.close();
-            w.print();
+            setTimeout(() => w.print(), 300);
         });
     }
 
