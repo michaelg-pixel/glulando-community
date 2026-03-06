@@ -1,5 +1,6 @@
 /**
- * glulando — Course Inline Quiz v3.0
+ * glulando — Course Inline Quiz v3.1
+ * FIX v3.1: "Weiter im Kurs" Button funktioniert jetzt korrekt
  * Quiz im Kurs-Player: Sidebar-Integration + Inline-Durchführung
  * video_id = null → am Kursende, video_id = Index → nach dem Video
  */
@@ -30,7 +31,6 @@
             const quizzes = (d?.data?.quizzes || d?.quizzes || []).filter(q => (q.question_count || 0) > 0);
             if (!quizzes.length) return;
 
-            // Alle Sidebar-Items (Videos)
             const items = sidebar.querySelectorAll('.gl-sidebar-item');
             const endQuizzes = [];
             const afterVideoQuizzes = {};
@@ -45,16 +45,12 @@
                 } else { endQuizzes.push(q); }
             });
 
-            // Nach spezifischen Videos einfügen
             items.forEach((item, i) => {
                 if (afterVideoQuizzes[i]) {
-                    afterVideoQuizzes[i].forEach(q => {
-                        item.after(buildQuizItem(q));
-                    });
+                    afterVideoQuizzes[i].forEach(q => item.after(buildQuizItem(q)));
                 }
             });
 
-            // Kursende-Quizze vor Footer
             if (endQuizzes.length) {
                 const sec = document.createElement('div');
                 sec.className = 'gl-quiz-section';
@@ -79,11 +75,7 @@
             ${q.best_passed ? '<span style="font-size:10px;color:#22c55e;">✓</span>' : ''}
         `;
         el.addEventListener('click', () => {
-            // Sidebar aktiv-Status
-            document.querySelectorAll('.gl-sidebar-item').forEach(s => {
-                s.classList.remove('active');
-                s.querySelector('.dot')?.remove();
-            });
+            document.querySelectorAll('.gl-sidebar-item').forEach(s => s.classList.remove('active'));
             el.classList.add('active');
             startInlineQuiz(q.id);
         });
@@ -91,12 +83,11 @@
     }
 
     // ═══════════════════════════════════════════════════════════
-    //  INLINE QUIZ — im Video-Bereich
+    //  INLINE QUIZ
     // ═══════════════════════════════════════════════════════════
     async function startInlineQuiz(quizId) {
         const main = document.querySelector('.gl-player-main');
         if (!main) return;
-
         main.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:60vh;color:#aaa;"><div class="spinner"></div></div>';
 
         const tk = localStorage.getItem('gl_token');
@@ -110,7 +101,6 @@
             return;
         }
 
-        // Quiz Start-Screen
         main.innerHTML = `
         <div style="max-width:600px;margin:40px auto;padding:20px;">
             <div style="text-align:center;padding:40px 20px;background:rgba(168,85,247,.08);border:1px solid rgba(168,85,247,.2);border-radius:16px;">
@@ -120,14 +110,12 @@
                 <div style="display:flex;justify-content:center;gap:24px;margin-bottom:24px;">
                     <div style="text-align:center;"><div style="font-size:24px;font-weight:700;color:#c084fc;">${questions.length}</div><div style="font-size:12px;color:#64748b;">Fragen</div></div>
                     <div style="text-align:center;"><div style="font-size:24px;font-weight:700;color:#c084fc;">${quiz.pass_percentage || 70}%</div><div style="font-size:12px;color:#64748b;">zum Bestehen</div></div>
-                    ${quiz.time_limit_minutes ? '<div style="text-align:center;"><div style="font-size:24px;font-weight:700;color:#c084fc;">' + quiz.time_limit_minutes + '</div><div style="font-size:12px;color:#64748b;">Minuten</div></div>' : ''}
                 </div>
                 <button id="iq-start" style="padding:12px 32px;border-radius:12px;border:none;background:linear-gradient(135deg,#a855f7,#6366f1);color:#fff;font-size:16px;font-weight:600;cursor:pointer;">🚀 Quiz starten</button>
             </div>
         </div>`;
 
         document.getElementById('iq-start')?.addEventListener('click', () => {
-            // Start-API aufrufen
             fetch('/api/v1/quizzes/' + quizId + '/start', { method: 'POST', headers: { Authorization: 'Bearer ' + tk } });
             runQuiz(main, quiz, questions, tk);
         });
@@ -169,7 +157,6 @@
                 </div>
             </div>`;
 
-            // Option-Styling
             main.querySelectorAll('#iq-opts label').forEach(lbl => {
                 const inp = lbl.querySelector('input');
                 const update = () => {
@@ -190,10 +177,8 @@
                 update();
             });
 
-            // Navigation
             main.querySelectorAll('.iq-nav').forEach(btn => {
                 btn.addEventListener('click', () => {
-                    // Speichern
                     const checked = main.querySelectorAll('#iq-opts input:checked');
                     answers[q.id] = [...checked].map(c => String(c.value));
                     if (btn.dataset.dir === 'prev') { idx--; render(); }
@@ -226,14 +211,13 @@
                 <h2 style="font-size:24px;margin-bottom:8px;color:#e2e8f0;">${passed ? 'Bestanden!' : 'Nicht bestanden'}</h2>
                 <p style="color:#94a3b8;margin-bottom:24px;">${passed ? 'Großartig, weiter gehts!' : 'Versuch es nochmal!'}</p>
                 <div style="font-size:48px;font-weight:800;color:${passed ? '#22c55e' : '#ef4444'};margin-bottom:24px;">${pct}%</div>
-                <div style="display:flex;justify-content:center;gap:12px;">
+                <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
                     <button id="iq-back" style="padding:10px 24px;border-radius:10px;border:1px solid #475569;background:transparent;color:#e2e8f0;cursor:pointer;">← Weiter im Kurs</button>
                     ${!passed ? '<button id="iq-retry" style="padding:10px 24px;border-radius:10px;border:none;background:linear-gradient(135deg,#a855f7,#6366f1);color:#fff;font-weight:600;cursor:pointer;">🔄 Nochmal</button>' : ''}
                 </div>
             </div>
         </div>`;
 
-        // Sidebar-Status aktualisieren
         if (passed) {
             const link = document.querySelector('.gl-quiz-link[data-quiz-id="' + quiz.id + '"]');
             if (link && !link.querySelector('.gl-quiz-pass')) {
@@ -242,11 +226,42 @@
         }
 
         document.getElementById('iq-back')?.addEventListener('click', () => {
-            // Nächstes Video nach dem Quiz laden oder erstes Video
-            const next = document.querySelector('.gl-sidebar-item:not(.gl-quiz-link)');
-            if (next) next.click();
+            goBackToCourse();
         });
         document.getElementById('iq-retry')?.addEventListener('click', () => startInlineQuiz(quiz.id));
+    }
+
+    function goBackToCourse() {
+        // Strategie 1: Aktive Lektion in Sidebar finden (nicht Quiz-Link)
+        const sidebar = document.querySelector('.gl-player-sidebar');
+        if (!sidebar) return;
+
+        // Alle Sidebar-Items die KEINE Quiz-Links sind = Lektionen
+        const lessons = sidebar.querySelectorAll('.gl-sidebar-item:not(.gl-quiz-link)');
+        if (!lessons.length) return;
+
+        // Aktive Lektion deselektieren, erste Lektion auswählen
+        document.querySelectorAll('.gl-sidebar-item').forEach(s => s.classList.remove('active'));
+
+        // Erste Lektion anklicken — simuliere echten MouseEvent
+        const target = lessons[0];
+        target.classList.add('active');
+
+        // Echten Click dispatchen (für Event-Listener der App)
+        const clickEvent = new MouseEvent('click', {
+            bubbles: true, cancelable: true, view: window
+        });
+        target.dispatchEvent(clickEvent);
+
+        // Fallback: Wenn click nicht funktioniert hat, Seite neu laden
+        setTimeout(() => {
+            const main = document.querySelector('.gl-player-main');
+            // Prüfe ob noch das Quiz-Ergebnis angezeigt wird
+            if (main && main.querySelector('#iq-back')) {
+                // Click hat nicht funktioniert — Seite neu laden
+                window.location.reload();
+            }
+        }, 500);
     }
 
     function esc(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
