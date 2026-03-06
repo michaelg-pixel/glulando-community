@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260305-v73">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260306-v74">
     <link rel="stylesheet" href="/assets/css/member.css?v=20260306-v6">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -99,8 +99,8 @@
         </div>
     </div>
     <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.10.1', env: 'production', debug: false };</script>
-    <script src="/assets/js/app.js?v=20260305-v73"></script>
-    <script src="/assets/js/pages.js?v=20260305-v73"></script>
+    <script src="/assets/js/app.js?v=20260306-v74"></script>
+    <script src="/assets/js/pages.js?v=20260306-v74"></script>
     <script src="/assets/js/registration-pages.js?v=20260305-v73"></script>
     <script src="/assets/js/public-landing.js?v=20260305-v73"></script>
     <script src="/assets/js/member-pages.js?v=20260306-v3"></script>
