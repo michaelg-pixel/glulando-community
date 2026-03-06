@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Content Generator Controller v2.1
- * FIX: loadApiKeys nutzt jetzt AiKeyResolver fuer verschluesselte Keys
+ * glulando.de — Content Generator Controller v2.2
+ * UPDATE: Webinar-Prompt generiert jetzt ALLE Felder (CTA, Scarcity, Viewer, Fake-Chats)
  */
 
 namespace Glulando\Controllers;
@@ -38,35 +38,59 @@ class ContentGeneratorController
         $style = $input['style'] ?? 'educational';
         $niche = $input['niche'] ?? '';
         $language = $input['language'] ?? 'de';
+        $durationSec = $duration * 60;
+        $ctaAt = (int) round($durationSec * 0.7);
+        $scarcityAt = (int) round($durationSec * 0.75);
 
         $systemPrompt = $this->buildSystemPrompt('webinar', $language);
-        $userPrompt = "Erstelle ein vollstaendiges Webinar zum Thema: \"{$topic}\"
+        $userPrompt = "Erstelle ein VOLLSTAENDIGES Webinar zum Thema: \"{$topic}\"
 
-Dauer: ca. {$duration} Minuten
+Dauer: ca. {$duration} Minuten ({$durationSec} Sekunden)
 Stil: {$style}
 " . ($niche ? "Nische/Zielgruppe: {$niche}\n" : "") . "
 
-Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks) mit folgender Struktur:
+Generiere ALLE Felder komplett — das Webinar soll sofort einsatzbereit sein.
+Der CTA sollte bei ca. 70% der Laufzeit erscheinen (ca. Sekunde {$ctaAt}).
+Erstelle mindestens 10 realistische Chat-Nachrichten mit show_at_second (in Sekunden!).
+Chat-Nachrichten muessen ueber die gesamte Laufzeit verteilt sein.
+
+Antworte NUR mit einem JSON-Objekt (ohne Markdown-Backticks):
 {
   \"title\": \"Webinar-Titel (catchy, neugierig machend)\",
   \"description\": \"Kurze Beschreibung (2-3 Saetze, macht Lust auf mehr)\",
   \"type\": \"evergreen\",
   \"duration_minutes\": {$duration},
   \"structure\": [
-    {\"minute\": 0, \"section\": \"Begruessung\", \"content\": \"Was hier passiert...\", \"notes\": \"Tipp\"},
-    {\"minute\": 5, \"section\": \"Problem\", \"content\": \"...\", \"notes\": \"...\"}
+    {\"minute\": 0, \"section\": \"Begruessung\", \"content\": \"Was hier passiert\", \"notes\": \"Tipp\"}
   ],
-  \"cta_text\": \"Handlungsaufforderung\",
-  \"cta_button_text\": \"Button-Text\",
-  \"cta_timestamp\": Sekunde_wann_CTA_erscheint,
-  \"offer_title\": \"Angebots-Titel\",
+  \"cta_text\": \"Handlungsaufforderung (Text ueber dem Button)\",
+  \"cta_button_text\": \"Button-Text (z.B. Jetzt sichern)\",
+  \"cta_timestamp\": {$ctaAt},
+  \"offer_title\": \"Angebots-Titel (z.B. Exklusives Webinar-Angebot)\",
   \"offer_price\": \"z.B. 297\",
+  \"offer_timestamp\": {$ctaAt},
+  \"fake_viewer_count\": 120,
+  \"fake_viewer_growth\": 0.15,
+  \"scarcity_text\": \"Nur noch X Plaetze zum Sonderpreis verfuegbar!\",
+  \"scarcity_at_second\": {$scarcityAt},
+  \"seats_total\": 50,
+  \"seats_display\": 47,
   \"chat_messages\": [
-    {\"minute\": 2, \"name\": \"Lisa M.\", \"message\": \"Genau mein Thema!\"},
-    {\"minute\": 5, \"name\": \"Thomas K.\", \"message\": \"Mega spannend\"}
+    {\"show_at_second\": 15, \"name\": \"Lisa M.\", \"message\": \"Bin gespannt!\"},
+    {\"show_at_second\": 45, \"name\": \"Thomas K.\", \"message\": \"Genau mein Thema!\"},
+    {\"show_at_second\": 90, \"name\": \"Sandra B.\", \"message\": \"Super erklaert\"},
+    {\"show_at_second\": 180, \"name\": \"Markus W.\", \"message\": \"Das kannte ich noch nicht\"},
+    {\"show_at_second\": 300, \"name\": \"Julia H.\", \"message\": \"Wow, mega Mehrwert!\"}
   ],
-  \"exit_popup_text\": \"Warte! Bevor du gehst...\"
-}";
+  \"exit_popup_text\": \"Warte! Bevor du gehst — du verpasst ein exklusives Angebot...\"
+}
+
+WICHTIG:
+- fake_viewer_count: Startzahl Zuschauer (realistisch, 50-300 je nach Nische)
+- fake_viewer_growth: Wachstumsrate pro Minute (0.05-0.3)
+- chat_messages: Mindestens 10-15 Nachrichten, deutsche Vornamen + Nachnamen-Initial, ueber die gesamte Dauer verteilt
+- Scarcity erscheint NACH dem CTA (5-10% spaeter)
+- seats_total und seats_display: realistisch fuer die Nische";
 
         $result = $this->callAI($webapp, $systemPrompt, $userPrompt);
 
@@ -460,7 +484,7 @@ Deine Aufgabe: Erstelle hochwertige, conversion-optimierte Inhalte.
 WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein zusaetzlicher Text.";
 
         $specific = match ($type) {
-            'webinar' => "\nDu erstellst Webinar-Inhalte im EverWebinar-Stil. Fokus auf Engagement, Storytelling und klare CTAs. Chat-Nachrichten sollen realistisch wirken (deutsche Vornamen + Nachnamen-Initial).",
+            'webinar' => "\nDu erstellst Webinar-Inhalte im EverWebinar-Stil. Fokus auf Engagement, Storytelling und klare CTAs. Chat-Nachrichten sollen realistisch wirken (deutsche Vornamen + Nachnamen-Initial). Generiere ALLE Conversion-Elemente: CTA-Timestamps, Scarcity, Fake-Zuschauer, Chat-Nachrichten ueber die gesamte Laufzeit verteilt.",
             'course' => "\nDu erstellst strukturierte Video-Kurse. Jedes Kapitel hat klare Lernziele. Erste Lektion ist immer als Gratis-Vorschau markiert. Praxisnahe Beispiele sind Pflicht.",
             'vsl' => "\nDu erstellst Video Sales Letters nach dem bewaehrten AIDA/PAS-Framework. Starker Hook, emotionale Problemdarstellung, klare Loesung, Social Proof, urgenter Abschluss.",
             'landing' => "\nDu erstellst Landing Pages die konvertieren. Starke Headlines (max 10 Worte), benefit-orientiert, emotionale Trigger. Body als sauberes HTML.",
