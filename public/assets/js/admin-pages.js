@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin Extended Pages v5
- * v5: Action-Cards (KI/manuell) auf Kurse, Webinare, VSLs
+ * glulando SPA — Admin Extended Pages v5.1
+ * v5.1: + Zertifikat-Button in Kurs-Liste
  */
 
 // ═══════════════════════════════════════════════════
@@ -43,16 +43,18 @@ async function PageAdminCourses(_, el) {
                             <span class="badge badge-neutral">${c.video_count || 0} Videos</span>
                         </div>
                     </div>
-                    <div class="flex gap-2" style="flex-shrink:0;">
-                        <button class="btn btn-secondary btn-sm edit-course" data-id="${c.id}">✏️</button>
+                    <div class="flex gap-2 flex-wrap" style="flex-shrink:0;">
+                        <button class="btn btn-secondary btn-sm edit-course" data-id="${c.id}" title="Bearbeiten">✏️</button>
+                        <button class="btn btn-ghost btn-sm cert-course" data-id="${c.id}" title="Zertifikat">🎓</button>
                         <button class="btn btn-ghost btn-sm toggle-course" data-id="${c.id}" data-status="${c.status}">${c.status === 'published' ? '📴' : '📡'}</button>
-                        <a href="/courses/${c.id}" target="_blank" class="btn btn-ghost btn-sm">👁</a>
+                        <a href="/courses/${c.id}" target="_blank" class="btn btn-ghost btn-sm" title="Vorschau">👁</a>
                         <button class="btn btn-danger btn-sm del-course" data-id="${c.id}">✕</button>
                     </div>
                 </div></div>
             </div>`).join('');
 
         area.querySelectorAll('.edit-course').forEach(b => { b.addEventListener('click', () => { const course = courses.find(c => c.id == b.dataset.id); openCourseEditor(b.dataset.id, course, loadCourses); }); });
+        area.querySelectorAll('.cert-course').forEach(b => { b.addEventListener('click', () => { if (typeof openCertificateEditor === 'function') openCertificateEditor(b.dataset.id); else Toast.error('Zertifikat-Editor nicht geladen'); }); });
         area.querySelectorAll('.toggle-course').forEach(b => { b.addEventListener('click', async () => { const ns = b.dataset.status === 'published' ? 'draft' : 'published'; await API.patch(`/admin/courses/${b.dataset.id}`, { status: ns }); Toast.success(ns === 'published' ? 'Kurs veroeffentlicht!' : 'Kurs deaktiviert'); loadCourses(); }); });
         area.querySelectorAll('.del-course').forEach(b => { b.addEventListener('click', async () => { if (!confirm('Kurs wirklich loeschen?')) return; await API.del(`/admin/courses/${b.dataset.id}`); Toast.success('Geloescht!'); loadCourses(); }); });
     }
