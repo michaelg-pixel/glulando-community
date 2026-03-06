@@ -120,7 +120,7 @@ async function PageAdminWebinars(_, el) {
         area.querySelectorAll('.del-webinar').forEach(b => { b.addEventListener('click', async () => { if (!confirm('Webinar loeschen?')) return; await API.del(`/admin/webinars/${b.dataset.id}`); Toast.success('Geloescht!'); loadWebinars(); }); });
     }
 
-    document.getElementById('wb-btn-ki').addEventListener('click', () => { Toast.info('KI-Webinar-Wizard kommt bald!'); });
+    document.getElementById('wb-btn-ki').addEventListener('click', () => { if (window.WebinarWizard) WebinarWizard.open(); else Toast.error('Webinar-Wizard nicht geladen. Bitte Seite neu laden.'); });
     document.getElementById('wb-btn-manual').addEventListener('click', () => { openWebinarEditor(null, null, loadWebinars); });
     loadWebinars();
 }
