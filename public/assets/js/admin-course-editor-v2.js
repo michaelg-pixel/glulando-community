@@ -1,8 +1,8 @@
 /**
- * glulando — admin-course-editor-v2.js v1.2
+ * glulando — admin-course-editor-v2.js v1.3
  * - Gamification-Punkte, Module/Lektionen
- * - NEU: Zahlungsanbieter (Stripe/Digistore) + Preis
- * - Fix: Thumbnail-Upload + Vorschau
+ * - Zahlungsanbieter (Stripe/Digistore) + Preis
+ * - NEU v1.3: Zusammenfassung + Transkript pro Lektion (fuer KI-Agent)
  */
 
 window._ce2State = null;
@@ -22,10 +22,10 @@ function openCourseEditor(courseId, courseData, onSave) {
         stripe_price_id: d.stripe_price_id || '', digistore_product_id: d.digistore_product_id || '',
         modules: modules.length ? modules.map(m => ({
             id: m.id, title: m.title, description: m.description || '', sort_order: m.sort_order || 0,
-            lessons: (m.lessons || []).map(l => ({ id: l.id, title: l.title, video_url: l.video_url || '', is_free_preview: !!l.is_free_preview }))
+            lessons: (m.lessons || []).map(l => ({ id: l.id, title: l.title, video_url: l.video_url || '', is_free_preview: !!l.is_free_preview, summary: l.summary || '', transcript: l.transcript || '' }))
         })) : [{
             title: 'Modul 1', description: '', sort_order: 0,
-            lessons: videos.map((v, i) => ({ title: typeof v === 'string' ? `Lektion ${i+1}` : (v.title || `Lektion ${i+1}`), video_url: typeof v === 'string' ? v : (v.video_url || ''), is_free_preview: typeof v === 'object' ? !!v.is_free_preview : false }))
+            lessons: videos.map((v, i) => ({ title: typeof v === 'string' ? `Lektion ${i+1}` : (v.title || `Lektion ${i+1}`), video_url: typeof v === 'string' ? v : (v.video_url || ''), is_free_preview: typeof v === 'object' ? !!v.is_free_preview : false, summary: typeof v === 'object' ? (v.summary || '') : '', transcript: typeof v === 'object' ? (v.transcript || '') : '' }))
         }]
     };
 
@@ -72,7 +72,6 @@ function openCourseEditor(courseId, courseData, onSave) {
                 <div id="ce2-thumb-preview" style="margin-top:8px;">
                     ${state.thumbnail_url ? `<img src="${H.esc(state.thumbnail_url)}" style="max-height:80px;border-radius:8px;">` : ''}
                 </div>
-                <div class="form-hint">Wird in der Kurs-Übersicht angezeigt (empfohlen: 16:9, mind. 640px breit)</div>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                 <div class="form-group"><label class="form-label">Zugangslevel</label>
@@ -85,105 +84,57 @@ function openCourseEditor(courseId, courseData, onSave) {
                     <input class="form-input" id="ce2-category" value="${H.esc(state.category)}" placeholder="z.B. Marketing, KI"></div>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                <div class="form-group"><label class="form-label">🏆 Gamification-Punkte (XP)</label>
-                    <input class="form-input" type="number" id="ce2-points" value="${state.gamification_points}" min="0" max="10000" step="5">
-                    <div class="form-hint">XP bei Kursabschluss. 0 = keine.</div></div>
+                <div class="form-group"><label class="form-label">🏆 Gamification-Punkte</label>
+                    <input class="form-input" type="number" id="ce2-points" value="${state.gamification_points}" min="0" max="10000" step="5"></div>
                 <div class="form-group"><label class="form-label">Status</label>
                     <select class="form-select" id="ce2-status">
                         <option value="draft" ${state.status==='draft'?'selected':''}>📝 Entwurf</option>
                         <option value="published" ${state.status==='published'?'selected':''}>✅ Veröffentlicht</option>
                     </select></div>
             </div>`;
-        // Thumbnail upload binding
         const fileInput = document.getElementById('ce2-thumb-file');
         const urlInput = document.getElementById('ce2-thumb-url');
         const preview = document.getElementById('ce2-thumb-preview');
-        if (fileInput) {
-            fileInput.addEventListener('change', async (e) => {
-                const file = e.target.files[0];
-                if (!file) return;
-                preview.innerHTML = '<span class="text-sm text-muted">⏳ Hochladen...</span>';
-                try {
-                    const result = await AdminUpload.image(file, 'course_thumbnail');
-                    urlInput.value = result.url;
-                    state.thumbnail_url = result.url;
-                    preview.innerHTML = `<img src="${result.url}" style="max-height:80px;border-radius:8px;">`;
-                    Toast.success('Thumbnail hochgeladen!');
-                } catch (err) {
-                    preview.innerHTML = `<span class="text-sm" style="color:var(--danger);">❌ ${err.message}</span>`;
-                }
-            });
-        }
-        // URL manual change → update preview
-        if (urlInput) {
-            urlInput.addEventListener('input', () => {
-                state.thumbnail_url = urlInput.value;
-                if (urlInput.value) preview.innerHTML = `<img src="${H.esc(urlInput.value)}" style="max-height:80px;border-radius:8px;" onerror="this.style.display='none'">`;
-                else preview.innerHTML = '';
-            });
-        }
+        if (fileInput) fileInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0]; if (!file) return;
+            preview.innerHTML = '<span class="text-sm text-muted">⏳ Hochladen...</span>';
+            try { const r = await AdminUpload.image(file, 'course_thumbnail'); urlInput.value = r.url; state.thumbnail_url = r.url; preview.innerHTML = `<img src="${r.url}" style="max-height:80px;border-radius:8px;">`; Toast.success('Thumbnail hochgeladen!'); }
+            catch (err) { preview.innerHTML = `<span style="color:var(--danger);">❌ ${err.message}</span>`; }
+        });
+        if (urlInput) urlInput.addEventListener('input', () => { state.thumbnail_url = urlInput.value; preview.innerHTML = urlInput.value ? `<img src="${H.esc(urlInput.value)}" style="max-height:80px;border-radius:8px;" onerror="this.style.display='none'">` : ''; });
     }
 
     function renderPaymentTab(tc) {
         tc.innerHTML = `
             <div style="background:linear-gradient(135deg,#3b82f622,#8b5cf622);border-radius:12px;padding:16px;border:1px solid #3b82f644;margin-bottom:16px;">
-                <div style="font-size:14px;font-weight:600;color:#3b82f6;margin-bottom:4px;">💳 Zahlungsanbieter zuordnen</div>
-                <div style="font-size:13px;color:var(--text-secondary);">Verknüpfe diesen Kurs mit einem Stripe-Produkt oder Digistore24-Produkt für automatische Freischaltung nach Zahlung.</div>
+                <div style="font-size:14px;font-weight:600;color:#3b82f6;">💳 Zahlungsanbieter</div>
+                <div style="font-size:13px;color:var(--text-secondary);">Verknüpfe diesen Kurs mit Stripe oder Digistore24.</div>
             </div>
             <div class="form-group"><label class="form-label">Preis (EUR)</label>
-                <input class="form-input" type="number" id="ce2-price" value="${state.price}" step="0.01" min="0" placeholder="0.00 = kostenlos">
-                <div class="form-hint">Leer oder 0 = kein Bezahlkurs</div></div>
+                <input class="form-input" type="number" id="ce2-price" value="${state.price}" step="0.01" min="0" placeholder="0.00 = kostenlos"></div>
             <div class="form-group"><label class="form-label">Zahlungsanbieter</label>
-                <select class="form-select" id="ce2-provider" style="font-size:15px;">
-                    <option value="none" ${state.payment_provider==='none'?'selected':''}>— Kein Zahlungsanbieter —</option>
+                <select class="form-select" id="ce2-provider">
+                    <option value="none" ${state.payment_provider==='none'?'selected':''}>— Keiner —</option>
                     <option value="stripe" ${state.payment_provider==='stripe'?'selected':''}>💳 Stripe</option>
                     <option value="digistore" ${state.payment_provider==='digistore'?'selected':''}>🛒 Digistore24</option>
                 </select></div>
             <div id="ce2-provider-fields"></div>`;
-
-        const renderProviderFields = () => {
-            const provider = document.getElementById('ce2-provider').value;
-            const container = document.getElementById('ce2-provider-fields');
-            if (provider === 'stripe') {
-                container.innerHTML = `
-                    <div class="card" style="border-left:3px solid #635bff;margin-top:12px;">
-                        <div class="card-body">
-                            <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
-                                <span style="font-size:20px;">💳</span>
-                                <span style="font-weight:600;">Stripe-Konfiguration</span>
-                            </div>
-                            <div class="form-group"><label class="form-label">Stripe Price-ID</label>
-                                <input class="form-input" id="ce2-stripe-id" value="${H.esc(state.stripe_price_id)}" placeholder="price_1Abc123...">
-                                <div class="form-hint">Findest du im <a href="https://dashboard.stripe.com/products" target="_blank" style="color:#635bff;">Stripe Dashboard</a> → Produkt → Price-ID kopieren</div></div>
-                        </div>
-                    </div>`;
-            } else if (provider === 'digistore') {
-                container.innerHTML = `
-                    <div class="card" style="border-left:3px solid #e67e22;margin-top:12px;">
-                        <div class="card-body">
-                            <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
-                                <span style="font-size:20px;">🛒</span>
-                                <span style="font-weight:600;">Digistore24-Konfiguration</span>
-                            </div>
-                            <div class="form-group"><label class="form-label">Digistore Produkt-ID</label>
-                                <input class="form-input" id="ce2-digi-id" value="${H.esc(state.digistore_product_id)}" placeholder="123456">
-                                <div class="form-hint">Findest du im Digistore24 Dashboard → Produkt → Produkt-ID</div></div>
-                        </div>
-                    </div>`;
-            } else {
-                container.innerHTML = `<div class="text-sm text-muted" style="padding:12px 0;">Kein Zahlungsanbieter — Kurs wird über Zugangslevel (Member/Premium) gesteuert.</div>`;
-            }
+        const renderPF = () => {
+            const p = document.getElementById('ce2-provider').value, c = document.getElementById('ce2-provider-fields');
+            if (p === 'stripe') c.innerHTML = `<div class="form-group" style="margin-top:12px;"><label class="form-label">Stripe Price-ID</label><input class="form-input" id="ce2-stripe-id" value="${H.esc(state.stripe_price_id)}" placeholder="price_1Abc123..."></div>`;
+            else if (p === 'digistore') c.innerHTML = `<div class="form-group" style="margin-top:12px;"><label class="form-label">Digistore Produkt-ID</label><input class="form-input" id="ce2-digi-id" value="${H.esc(state.digistore_product_id)}" placeholder="123456"></div>`;
+            else c.innerHTML = '';
         };
-        document.getElementById('ce2-provider').addEventListener('change', renderProviderFields);
-        renderProviderFields();
+        document.getElementById('ce2-provider').addEventListener('change', renderPF);
+        renderPF();
     }
 
     function renderModules(tc) {
-        const totalLessons = state.modules.reduce((s, m) => s + m.lessons.length, 0);
+        const total = state.modules.reduce((s, m) => s + m.lessons.length, 0);
         tc.innerHTML = `
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-                <span class="text-sm text-muted">${state.modules.length} Modul${state.modules.length!==1?'e':''} · ${totalLessons} Lektion${totalLessons!==1?'en':''}</span>
-                <button class="btn btn-primary btn-sm" id="ce2-add-mod">${icon('plus')} Modul hinzufügen</button>
+                <span class="text-sm text-muted">${state.modules.length} Modul${state.modules.length!==1?'e':''} · ${total} Lektion${total!==1?'en':''}</span>
+                <button class="btn btn-primary btn-sm" id="ce2-add-mod">${icon('plus')} Modul</button>
             </div>
             <div id="ce2-mod-list">${state.modules.map((m, mi) => renderModule(m, mi)).join('')}</div>`;
         document.getElementById('ce2-add-mod')?.addEventListener('click', () => {
@@ -204,21 +155,35 @@ function openCourseEditor(courseId, courseData, onSave) {
             </div>
             <div style="padding:12px 16px;">
                 ${m.lessons.map((l, li) => renderLesson(l, mi, li)).join('')}
-                <button class="btn btn-secondary btn-sm add-lesson" data-mi="${mi}" style="width:100%;margin-top:8px;">${icon('plus')} Lektion hinzufügen</button>
+                <button class="btn btn-secondary btn-sm add-lesson" data-mi="${mi}" style="width:100%;margin-top:8px;">${icon('plus')} Lektion</button>
             </div>
         </div>`;
     }
 
     function renderLesson(l, mi, li) {
-        return `<div style="display:flex;align-items:center;gap:6px;padding:8px;margin-bottom:6px;background:var(--bg-input);border-radius:8px;border-left:3px solid ${l.is_free_preview?'var(--success)':'var(--primary)'};">
-            <span class="badge badge-neutral" style="min-width:22px;text-align:center;font-size:11px;">${li+1}</span>
-            <input class="form-input" value="${H.esc(l.title)}" data-mi="${mi}" data-li="${li}" data-field="les-title" placeholder="Titel" style="flex:1;font-size:13px;">
-            <input class="form-input" value="${H.esc(l.video_url)}" data-mi="${mi}" data-li="${li}" data-field="les-url" placeholder="Video-URL" style="flex:1;font-size:13px;">
-            <label style="display:flex;align-items:center;gap:3px;font-size:11px;white-space:nowrap;cursor:pointer;">
-                <input type="checkbox" data-mi="${mi}" data-li="${li}" data-field="les-free" ${l.is_free_preview?'checked':''}>Gratis</label>
-            <button class="btn btn-ghost btn-sm les-up" data-mi="${mi}" data-li="${li}" ${li===0?'disabled style="opacity:.3"':''}>⬆</button>
-            <button class="btn btn-ghost btn-sm les-down" data-mi="${mi}" data-li="${li}" ${li===state.modules[mi].lessons.length-1?'disabled style="opacity:.3"':''}>⬇</button>
-            <button class="btn btn-danger btn-sm les-del" data-mi="${mi}" data-li="${li}">✕</button>
+        const hasSummary = !!(l.summary || l.transcript);
+        return `<div style="margin-bottom:8px;background:var(--bg-input);border-radius:8px;border-left:3px solid ${l.is_free_preview?'var(--success)':'var(--primary)'};">
+            <div style="display:flex;align-items:center;gap:6px;padding:8px;">
+                <span class="badge badge-neutral" style="min-width:22px;text-align:center;font-size:11px;">${li+1}</span>
+                <input class="form-input" value="${H.esc(l.title)}" data-mi="${mi}" data-li="${li}" data-field="les-title" placeholder="Titel" style="flex:1;font-size:13px;">
+                <input class="form-input" value="${H.esc(l.video_url)}" data-mi="${mi}" data-li="${li}" data-field="les-url" placeholder="Video-URL" style="flex:1;font-size:13px;">
+                <label style="display:flex;align-items:center;gap:3px;font-size:11px;white-space:nowrap;cursor:pointer;">
+                    <input type="checkbox" data-mi="${mi}" data-li="${li}" data-field="les-free" ${l.is_free_preview?'checked':''}>Gratis</label>
+                <button class="btn btn-ghost btn-sm les-toggle-detail" data-mi="${mi}" data-li="${li}" title="Zusammenfassung/Transkript" style="font-size:14px;${hasSummary?'color:var(--success);':'color:var(--text-secondary);'}">${hasSummary?'📝':'📄'}</button>
+                <button class="btn btn-ghost btn-sm les-up" data-mi="${mi}" data-li="${li}" ${li===0?'disabled style="opacity:.3"':''}>⬆</button>
+                <button class="btn btn-ghost btn-sm les-down" data-mi="${mi}" data-li="${li}" ${li===state.modules[mi].lessons.length-1?'disabled style="opacity:.3"':''}>⬇</button>
+                <button class="btn btn-danger btn-sm les-del" data-mi="${mi}" data-li="${li}">✕</button>
+            </div>
+            <div class="les-detail" data-mi="${mi}" data-li="${li}" style="display:none;padding:4px 8px 10px 8px;">
+                <div style="margin-bottom:6px;">
+                    <label class="form-label" style="font-size:11px;">📋 Zusammenfassung <span style="color:var(--text-secondary);font-weight:400;">(Was wird in dieser Lektion behandelt?)</span></label>
+                    <textarea class="form-textarea" data-mi="${mi}" data-li="${li}" data-field="les-summary" rows="2" placeholder="z.B. In dieser Lektion lernst du, wie du LinkedIn fuer B2B nutzt..." style="font-size:12px;">${H.esc(l.summary || '')}</textarea>
+                </div>
+                <div>
+                    <label class="form-label" style="font-size:11px;">🎙️ Transkript <span style="color:var(--text-secondary);font-weight:400;">(Gesprochener Text — fuer KI-Agent-Antworten)</span></label>
+                    <textarea class="form-textarea" data-mi="${mi}" data-li="${li}" data-field="les-transcript" rows="4" placeholder="Komplettes Transkript des Videos einfuegen..." style="font-size:12px;">${H.esc(l.transcript || '')}</textarea>
+                </div>
+            </div>
         </div>`;
     }
 
@@ -227,10 +192,18 @@ function openCourseEditor(courseId, courseData, onSave) {
         tc.querySelectorAll('[data-field="les-title"]').forEach(inp => inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].title = inp.value; }));
         tc.querySelectorAll('[data-field="les-url"]').forEach(inp => inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].video_url = inp.value; }));
         tc.querySelectorAll('[data-field="les-free"]').forEach(inp => inp.addEventListener('change', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].is_free_preview = inp.checked; }));
+        tc.querySelectorAll('[data-field="les-summary"]').forEach(inp => inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].summary = inp.value; }));
+        tc.querySelectorAll('[data-field="les-transcript"]').forEach(inp => inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].transcript = inp.value; }));
+        // Toggle detail panel
+        tc.querySelectorAll('.les-toggle-detail').forEach(btn => btn.addEventListener('click', () => {
+            const mi = btn.dataset.mi, li = btn.dataset.li;
+            const panel = tc.querySelector(`.les-detail[data-mi="${mi}"][data-li="${li}"]`);
+            if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+        }));
         tc.querySelectorAll('.mod-up').forEach(b => b.addEventListener('click', () => { const i=parseInt(b.dataset.mi); [state.modules[i-1],state.modules[i]]=[state.modules[i],state.modules[i-1]]; renderModules(tc); }));
         tc.querySelectorAll('.mod-down').forEach(b => b.addEventListener('click', () => { const i=parseInt(b.dataset.mi); [state.modules[i],state.modules[i+1]]=[state.modules[i+1],state.modules[i]]; renderModules(tc); }));
-        tc.querySelectorAll('.mod-del').forEach(b => b.addEventListener('click', () => { if(!confirm('Modul mit Lektionen löschen?')) return; state.modules.splice(parseInt(b.dataset.mi),1); renderModules(tc); }));
-        tc.querySelectorAll('.add-lesson').forEach(b => b.addEventListener('click', () => { const mi=parseInt(b.dataset.mi); state.modules[mi].lessons.push({title:`Lektion ${state.modules[mi].lessons.length+1}`,video_url:'',is_free_preview:false}); renderModules(tc); }));
+        tc.querySelectorAll('.mod-del').forEach(b => b.addEventListener('click', () => { if(!confirm('Modul löschen?')) return; state.modules.splice(parseInt(b.dataset.mi),1); renderModules(tc); }));
+        tc.querySelectorAll('.add-lesson').forEach(b => b.addEventListener('click', () => { const mi=parseInt(b.dataset.mi); state.modules[mi].lessons.push({title:`Lektion ${state.modules[mi].lessons.length+1}`,video_url:'',is_free_preview:false,summary:'',transcript:''}); renderModules(tc); }));
         tc.querySelectorAll('.les-up').forEach(b => b.addEventListener('click', () => { const mi=parseInt(b.dataset.mi),li=parseInt(b.dataset.li); const ls=state.modules[mi].lessons; [ls[li-1],ls[li]]=[ls[li],ls[li-1]]; renderModules(tc); }));
         tc.querySelectorAll('.les-down').forEach(b => b.addEventListener('click', () => { const mi=parseInt(b.dataset.mi),li=parseInt(b.dataset.li); const ls=state.modules[mi].lessons; [ls[li],ls[li+1]]=[ls[li+1],ls[li]]; renderModules(tc); }));
         tc.querySelectorAll('.les-del').forEach(b => b.addEventListener('click', () => { state.modules[parseInt(b.dataset.mi)].lessons.splice(parseInt(b.dataset.li),1); renderModules(tc); }));
@@ -240,14 +213,9 @@ function openCourseEditor(courseId, courseData, onSave) {
         overlay.querySelectorAll('#ce2-tabs .tab').forEach(t => t.classList.remove('active'));
         overlay.querySelectorAll('#ce2-tabs .tab')[1].classList.add('active');
         const tc = document.getElementById('ce2-tab-content');
-        tc.innerHTML = `
-            <div style="background:linear-gradient(135deg,#10b98122,#059e6922);border-radius:12px;padding:16px;border:1px solid #10b98144;margin-bottom:16px;">
-                <div style="font-size:14px;font-weight:600;color:#10b981;margin-bottom:4px;">✅ KI-Kursstruktur generiert!</div>
-                <div style="font-size:13px;color:var(--text-secondary);">Bearbeite Module und Lektionen frei.</div>
-            </div>`;
-        const mc = document.createElement('div');
-        tc.appendChild(mc);
-        renderModules(mc);
+        tc.innerHTML = `<div style="background:linear-gradient(135deg,#10b98122,#059e6922);border-radius:12px;padding:16px;border:1px solid #10b98144;margin-bottom:16px;">
+            <div style="font-size:14px;font-weight:600;color:#10b981;">✅ KI-Kursstruktur generiert!</div></div>`;
+        const mc = document.createElement('div'); tc.appendChild(mc); renderModules(mc);
     }
 
     overlay.querySelector('#ce2-tabs').addEventListener('click', (e) => {
@@ -277,14 +245,18 @@ function openCourseEditor(courseId, courseData, onSave) {
         syncInfo();
         if (!state.title) { Toast.error('Bitte Titel eingeben!'); return; }
         const allVideos = [];
-        state.modules.forEach(m => m.lessons.forEach(l => allVideos.push({ title: l.title, video_url: l.video_url, is_free_preview: l.is_free_preview, module_title: m.title })));
+        state.modules.forEach(m => m.lessons.forEach(l => {
+            const entry = { title: l.title, video_url: l.video_url, is_free_preview: l.is_free_preview, module_title: m.title };
+            if (l.summary) entry.summary = l.summary;
+            if (l.transcript) entry.transcript = l.transcript;
+            allVideos.push(entry);
+        }));
         const payload = {
             title: state.title, description: state.description, thumbnail_url: state.thumbnail_url,
             access_level: state.access_level, category: state.category, status: state.status,
             gamification_points: state.gamification_points, modules: state.modules, video_ids: allVideos,
             price: state.price || null, payment_provider: state.payment_provider,
-            stripe_price_id: state.stripe_price_id || null,
-            digistore_product_id: state.digistore_product_id || null,
+            stripe_price_id: state.stripe_price_id || null, digistore_product_id: state.digistore_product_id || null,
         };
         const btn = document.getElementById('ce2-save');
         btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Speichern...';
