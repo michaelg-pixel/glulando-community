@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Chat Controller v3.5 — RAG-INTEGRATION
- * UPDATE 06.03.2026: Fix ?? in string interpolation
+ * glulando.de — Chat Controller v3.6 — KURS-KONTEXT
+ * UPDATE 06.03.2026: Video-Kontext (Titel, Beschreibung, Transkript) in Chat
  */
 
 namespace Glulando\Controllers;
@@ -102,6 +102,15 @@ class ChatController
 
         $systemPrompt = $this->buildSystemPrompt($agent, $user, $webapp, $adminSettings);
 
+        // ── Kurs-Kontext injizieren ──
+        $context = $input['context'] ?? null;
+        if ($context && ($context['type'] ?? '') === 'course') {
+            $courseBlock = $this->buildCourseContext($context, $webapp->id);
+            if ($courseBlock) {
+                $systemPrompt .= "\n\n---\n\n" . $courseBlock;
+            }
+        }
+
         $ragUsed = false;
         if (!empty($userMessage)) {
             try {
@@ -159,6 +168,62 @@ class ChatController
             'rag_used' => $ragUsed,
             'credits'  => ['used' => $cost, 'balance' => $newBalance],
         ]);
+    }
+
+    // ─── Kurs-Kontext fuer System-Prompt ─────────────────────
+
+    private function buildCourseContext(array $context, int $webappId): ?string
+    {
+        $courseId = (int) ($context['course_id'] ?? 0);
+        if (!$courseId) return null;
+
+        $course = $this->db->queryOne(
+            "SELECT title, description, video_ids FROM courses WHERE id = ? AND webapp_id = ?",
+            [$courseId, $webappId]
+        );
+        if (!$course) return null;
+
+        $lines = ["KURS-KONTEXT — Der User schaut gerade diesen Kurs:"];
+        $lines[] = "Kurs: " . $course->title;
+        if (!empty($course->description)) {
+            $lines[] = "Beschreibung: " . mb_substr($course->description, 0, 500);
+        }
+
+        $videos = json_decode($course->video_ids ?? '[]', true) ?: [];
+        if (empty($videos)) return implode("\n", $lines);
+
+        $currentLessonId = $context['lesson_id'] ?? null;
+        $currentLessonTitle = $context['lesson_title'] ?? null;
+
+        $lines[] = "\nLektionen im Kurs:";
+        foreach ($videos as $i => $v) {
+            $vTitle = is_array($v) ? ($v['title'] ?? 'Lektion ' . ($i + 1)) : 'Lektion ' . ($i + 1);
+            $vId = is_array($v) ? ($v['id'] ?? "v$i") : "v$i";
+            $isActive = ($vId === $currentLessonId) || ($vTitle === $currentLessonTitle);
+            $marker = $isActive ? ' ← AKTIV' : '';
+            $lines[] = ($i + 1) . ". " . $vTitle . $marker;
+
+            // Beschreibung der Lektion
+            if (is_array($v) && !empty($v['description'])) {
+                $lines[] = "   Inhalt: " . mb_substr($v['description'], 0, 300);
+            }
+
+            // Transkript (falls vorhanden) — nur fuer aktive Lektion (Token-Budget)
+            if ($isActive && is_array($v) && !empty($v['transcript'])) {
+                $transcript = mb_substr($v['transcript'], 0, 8000);
+                $lines[] = "\nTRANSKRIPT DER AKTUELLEN LEKTION:\n" . $transcript;
+            }
+
+            // Zusammenfassung (leichtgewichtigere Alternative)
+            if (is_array($v) && !empty($v['summary'])) {
+                $lines[] = "   Zusammenfassung: " . mb_substr($v['summary'], 0, 500);
+            }
+        }
+
+        $lines[] = "\nWICHTIG: Beantworte Fragen zum Kursinhalt basierend auf den obigen Informationen.";
+        $lines[] = "Wenn du keine Infos zur Frage hast, sag ehrlich dass du den genauen Videoinhalt nicht kennst und bitte den User, dir den Inhalt zu beschreiben.";
+
+        return implode("\n", $lines);
     }
 
     public function uploadImage(array $params): void
