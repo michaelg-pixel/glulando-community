@@ -11,6 +11,7 @@ use Glulando\Controllers\PlanController;
 use Glulando\Controllers\UploadController;
 use Glulando\Controllers\ContentGeneratorController;
 use Glulando\Controllers\CourseGeneratorController;
+use Glulando\Controllers\CourseWizardController;
 use Glulando\Controllers\WebinarLandingGeneratorController;
 use Glulando\Controllers\SkillController;
 use Glulando\Controllers\RagController;
@@ -111,6 +112,10 @@ return function ($router) {
         $r->post('/generate/course-complete', [CourseGeneratorController::class, 'generateComplete']);
         $r->get('/generate/course-progress/{id}', [CourseGeneratorController::class, 'getProgress']);
         $r->get('/generate/tts-providers', [CourseGeneratorController::class, 'ttsProviders']);
+
+        // Course Wizard (KI-Chat-Wizard)
+        $r->post('/course-wizard/chat', [CourseWizardController::class, 'chat']);
+        $r->post('/course-wizard/start', [CourseWizardController::class, 'startPipeline']);
 
         // Transcribe (Video → Text via Whisper)
         $r->post('/courses/transcribe', [TranscribeController::class, 'transcribe']);
