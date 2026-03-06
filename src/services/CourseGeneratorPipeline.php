@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v1.0
+ * glulando.de — Course Generator Pipeline v1.1
  * Orchestriert die komplette Video-Kurs-Erstellung:
  * 
  * 1. LLM → Kursstruktur + Skripte
@@ -9,6 +9,8 @@
  * 4. FFmpeg → Video rendern
  * 5. Bunny.net → Upload + Streaming
  * 6. DB → Kurs + Videos anlegen
+ * 
+ * v1.1: Alle Keys via IntegrationKeyHelper
  */
 
 namespace Glulando\Services;
@@ -33,15 +35,11 @@ class CourseGeneratorPipeline
         $this->voiceConfig = $voiceConfig;
     }
 
-    /**
-     * Komplette Pipeline ausfuehren
-     */
     public function execute(array $input): array
     {
         $chapters = max(3, min(15, (int)($input['chapters'] ?? 5)));
-        $totalSteps = 1 + $chapters * 4; // structure + (script+tts+render+upload) per chapter
+        $totalSteps = 1 + $chapters * 4;
 
-        // Job anlegen
         $this->jobId = $this->db->insert(
             "INSERT INTO content_generation_jobs (webapp_id, user_id, content_type, prompt, parameters, status, pipeline_step, pipeline_progress, pipeline_total, voice_provider, created_at, started_at)
              VALUES (?, ?, 'course_complete', ?, ?, 'processing', 'structure', 0, ?, ?, NOW(), NOW())",
@@ -49,13 +47,13 @@ class CourseGeneratorPipeline
         );
 
         try {
-            // ── SCHRITT 1: Kursstruktur + Skripte generieren ──
+            // SCHRITT 1: Kursstruktur + Skripte
             $this->updateStep('structure', 0);
             $structure = $this->generateStructureAndScripts($input);
             if (!$structure) return $this->fail('Kursstruktur konnte nicht generiert werden.');
             $this->updateStep('structure_done', 1);
 
-            // ── SCHRITT 2-5: Pro Kapitel: TTS → Bild → Video → Upload ──
+            // SCHRITT 2-5: Pro Kapitel: TTS → Bild → Video → Upload
             $chapterResults = [];
             $courseTitle = $structure['title'] ?? $input['topic'];
             $chaptersData = $structure['chapters'] ?? [];
@@ -63,26 +61,25 @@ class CourseGeneratorPipeline
             foreach ($chaptersData as $i => $chapter) {
                 $chapNum = $i + 1;
                 $chapTitle = $chapter['title'] ?? "Kapitel {$chapNum}";
-                $script = $chapter['script'] ?? $chapter['script_outline'] ?? '';
+                $script = $chapter['script'] ?? '';
 
                 if (empty($script)) {
-                    $chapterResults[] = ['chapter' => $chapNum, 'error' => 'Kein Skript vorhanden'];
+                    $chapterResults[] = ['chapter' => $chapNum, 'error' => 'Kein Skript'];
                     continue;
                 }
 
-                // 2a) TTS — Voice-Over generieren
+                // TTS
                 $this->updateStep("tts_chapter_{$chapNum}", 1 + ($i * 4) + 1);
                 $tts = TtsService::create($this->webappId, $this->voiceProvider);
                 if (!$tts) return $this->fail("TTS-Provider '{$this->voiceProvider}' nicht verfuegbar.");
-
                 $audioResult = $tts->synthesize($script);
                 if (!$audioResult['success']) return $this->fail("TTS Kapitel {$chapNum}: " . $audioResult['error']);
 
-                // 2b) Bild — Hintergrundbild fuer Kapitel
+                // Bild
                 $this->updateStep("image_chapter_{$chapNum}", 1 + ($i * 4) + 2);
                 $imagePath = $this->generateChapterImage($chapTitle, $courseTitle, $chapNum, count($chaptersData));
 
-                // 2c) Video — FFmpeg rendern
+                // Video rendern
                 $this->updateStep("render_chapter_{$chapNum}", 1 + ($i * 4) + 3);
                 $renderer = new VideoRenderService();
                 $videoResult = $renderer->render($imagePath, $audioResult['file'], [
@@ -92,11 +89,10 @@ class CourseGeneratorPipeline
                 ]);
                 if (!$videoResult['success']) return $this->fail("Render Kapitel {$chapNum}: " . $videoResult['error']);
 
-                // 2d) Bunny.net — Upload
+                // Bunny Upload
                 $this->updateStep("upload_chapter_{$chapNum}", 1 + ($i * 4) + 4);
                 $bunny = BunnyService::fromWebApp($this->webappId);
                 $uploadResult = null;
-
                 if ($bunny) {
                     $uploadResult = $bunny->uploadFile($videoResult['file'], "{$courseTitle} — {$chapTitle}");
                 }
@@ -105,6 +101,7 @@ class CourseGeneratorPipeline
                     'chapter' => $chapNum,
                     'title' => $chapTitle,
                     'description' => $chapter['description'] ?? '',
+                    'script' => $script,
                     'duration_seconds' => $videoResult['duration_seconds'],
                     'video_file' => $videoResult['file'],
                     'video_url' => $uploadResult['success'] ?? false ? $uploadResult['stream_url'] : null,
@@ -113,22 +110,18 @@ class CourseGeneratorPipeline
                     'is_free_preview' => $i === 0,
                 ];
 
-                // Audio-Datei aufraeumen
                 @unlink($audioResult['file']);
             }
 
-            // ── SCHRITT 6: Kurs + Videos in DB anlegen ──
+            // SCHRITT 6: DB speichern
             $this->updateStep('db_save', $totalSteps);
             $courseId = $this->saveCourseToDb($structure, $chapterResults, $input);
 
-            // Thumbnail fuer Kurs generieren
             $thumbUrl = $this->generateCourseThumbnail($courseTitle);
-
             if ($thumbUrl) {
                 $this->db->execute("UPDATE courses SET thumbnail_url = ? WHERE id = ?", [$thumbUrl, $courseId]);
             }
 
-            // Job abschliessen
             $this->db->execute(
                 "UPDATE content_generation_jobs SET status = 'completed', pipeline_step = 'done',
                  pipeline_progress = pipeline_total, result = ?, chapter_results = ?, completed_at = NOW()
@@ -136,7 +129,6 @@ class CourseGeneratorPipeline
                 [json_encode($structure), json_encode($chapterResults), $this->jobId]
             );
 
-            // Video-Dateien aufraeumen (Bunny hat sie jetzt)
             foreach ($chapterResults as $cr) {
                 if (!empty($cr['video_file']) && file_exists($cr['video_file'])) @unlink($cr['video_file']);
             }
@@ -148,14 +140,13 @@ class CourseGeneratorPipeline
                 'chapters_created' => count($chapterResults),
                 'voice_provider' => $this->voiceProvider,
             ];
-
         } catch (\Throwable $e) {
             return $this->fail($e->getMessage());
         }
     }
 
     // ═══════════════════════════════════════════════════════════
-    // SCHRITT 1: LLM — Struktur + Skripte
+    // LLM — Struktur + Skripte (via IntegrationKeyHelper)
     // ═══════════════════════════════════════════════════════════
 
     private function generateStructureAndScripts(array $input): ?array
@@ -164,7 +155,6 @@ class CourseGeneratorPipeline
         $chapters = (int)($input['chapters'] ?? 5);
         $level = $input['level'] ?? 'beginner';
         $niche = $input['niche'] ?? '';
-        $lessonsPerModule = (int)($input['lessons_per_module'] ?? 3);
 
         $system = "Du bist ein Experte fuer Online-Kurse. Erstelle einen Videokurs mit ausfuehrlichen Skripten.
 WICHTIG: Antworte NUR mit validem JSON. Kein Markdown, keine Backticks.
@@ -183,21 +173,16 @@ JSON-Format:
     {
       \"title\": \"Kapitel 1: ...\",
       \"description\": \"Was der Zuschauer lernt\",
-      \"script\": \"VOLLSTAENDIGES Sprecherskript fuer das Video. Mindestens 800 Woerter. Beginne mit einer Begruessung, erklaere das Thema ausfuehrlich mit Beispielen, und schliesse mit einer Zusammenfassung ab.\"
+      \"script\": \"VOLLSTAENDIGES Sprecherskript. Mindestens 800 Woerter.\"
     }
   ],
   \"learning_outcomes\": [\"...\"]
 }";
 
-        // callAI aus ContentGeneratorController-Logik
-        $keys = $this->loadApiKeys();
-        $providers = $this->resolveProviders($keys);
-
+        $providers = $this->resolveProviders();
         foreach ($providers as $p) {
             $result = $this->callProvider($p['name'], $p['key'], $p['model'], $system, $user);
-            if ($result['success']) {
-                return $this->parseJson($result['content']);
-            }
+            if ($result['success']) return $this->parseJson($result['content']);
         }
         return null;
     }
@@ -208,38 +193,32 @@ JSON-Format:
 
     private function generateChapterImage(string $chapTitle, string $courseTitle, int $num, int $total): string
     {
-        // Versuche fal.ai
-        $keys = $this->loadApiKeys();
-        $falKey = $keys->fal_api_key ?? null;
+        $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
 
-        if ($falKey && strlen($falKey) > 10) {
+        if (!empty($falKey)) {
             $fal = new FalAiService($falKey);
             $result = $fal->generateImage(
-                "Professional course slide background for chapter '{$chapTitle}' of online course '{$courseTitle}'. "
-                . "Abstract, modern, dark blue gradient, no text, cinematic, 16:9 aspect ratio.",
+                "Professional course slide background for '{$chapTitle}' of '{$courseTitle}'. "
+                . "Abstract, modern, dark blue gradient, no text, cinematic, 16:9.",
                 ['size' => 'landscape_16_9']
             );
-
             if ($result['success'] && !empty($result['data']['images'][0]['url'])) {
                 $imgUrl = $result['data']['images'][0]['url'];
                 $localFile = '/home/glulando/htdocs/glulando.de/storage/videos/' . uniqid('bg_') . '.jpg';
-                $imgData = file_get_contents($imgUrl);
+                $imgData = @file_get_contents($imgUrl);
                 if ($imgData) { file_put_contents($localFile, $imgData); return $localFile; }
             }
         }
 
         // Fallback: FFmpeg-generiertes Slide
         $renderer = new VideoRenderService();
-        $slide = $renderer->generateSlideImage($chapTitle, "Kapitel {$num} von {$total}");
-        return $slide ?: '';
+        return $renderer->generateSlideImage($chapTitle, "Kapitel {$num} von {$total}") ?: '';
     }
 
     private function generateCourseThumbnail(string $title): ?string
     {
-        $keys = $this->loadApiKeys();
-        $falKey = $keys->fal_api_key ?? null;
-        if (!$falKey || strlen($falKey) < 10) return null;
-
+        $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
+        if (empty($falKey)) return null;
         $fal = new FalAiService($falKey);
         $result = $fal->generateThumbnail($title);
         return $result['success'] ? ($result['data']['images'][0]['url'] ?? null) : null;
@@ -252,9 +231,9 @@ JSON-Format:
     private function saveCourseToDb(array $structure, array $chapters, array $input): int
     {
         $courseId = $this->db->insert(
-            "INSERT INTO courses (webapp_id, title, description, category, access_level, status, created_by, created_at)
-             VALUES (?, ?, ?, ?, 'member', 'draft', ?, NOW())",
-            [$this->webappId, $structure['title'] ?? $input['topic'], $structure['description'] ?? '', $structure['category'] ?? '', $this->userId]
+            "INSERT INTO courses (webapp_id, title, description, access_level, status, created_by, created_at)
+             VALUES (?, ?, ?, 'member', 'draft', ?, NOW())",
+            [$this->webappId, $structure['title'] ?? $input['topic'], $structure['description'] ?? '', $this->userId]
         );
 
         $videoIds = [];
@@ -269,13 +248,30 @@ JSON-Format:
         }
 
         $this->db->execute("UPDATE courses SET video_ids = ? WHERE id = ?", [json_encode($videoIds), $courseId]);
-
         return $courseId;
     }
 
     // ═══════════════════════════════════════════════════════════
-    // HELPERS (AI-Calls — gleiche Logik wie ContentGeneratorController)
+    // HELPERS — AI Provider Resolution via IntegrationKeyHelper
     // ═══════════════════════════════════════════════════════════
+
+    private function resolveProviders(): array
+    {
+        $providers = [];
+        $slugs = [
+            'gemini'    => ['model' => 'gemini-2.0-flash'],
+            'anthropic' => ['model' => 'claude-sonnet-4-5-20250929'],
+            'openai'    => ['model' => 'gpt-4o-mini'],
+        ];
+
+        foreach ($slugs as $slug => $meta) {
+            $key = IntegrationKeyHelper::getKeySafe($slug, $this->webappId);
+            if (!empty($key)) {
+                $providers[] = ['name' => $slug, 'key' => $key, 'model' => $meta['model']];
+            }
+        }
+        return $providers;
+    }
 
     private function updateStep(string $step, int $progress): void
     {
@@ -294,56 +290,41 @@ JSON-Format:
         return ['success' => false, 'error' => $error, 'job_id' => $this->jobId];
     }
 
-    private function loadApiKeys(): object
-    {
-        $keys = $this->db->queryOne("SELECT * FROM webapp_api_configs WHERE webapp_id = ?", [$this->webappId]);
-        if ($keys) return $keys;
-        $platform = $this->db->query("SELECT `key`, `value` FROM platform_settings WHERE `key` IN ('fal_api_key','gemini_api_key','claude_api_key','openai_api_key')");
-        $obj = new \stdClass();
-        foreach ($platform as $p) $obj->{$p->key} = $p->value;
-        return $obj;
-    }
-
-    private function resolveProviders(object $keys): array
-    {
-        $providers = [];
-        if (($k = $keys->fal_api_key ?? null) && strlen($k) > 10) $providers[] = ['name' => 'fal', 'key' => $k, 'model' => 'fal-ai/any-llm'];
-        if (($k = $keys->gemini_api_key ?? null) && strlen($k) > 10) $providers[] = ['name' => 'gemini', 'key' => $k, 'model' => 'gemini-2.0-flash'];
-        if (($k = $keys->claude_api_key ?? null) && strlen($k) > 10) $providers[] = ['name' => 'claude', 'key' => $k, 'model' => 'claude-sonnet-4-5-20250929'];
-        if (($k = $keys->openai_api_key ?? null) && strlen($k) > 10) $providers[] = ['name' => 'openai', 'key' => $k, 'model' => 'gpt-4o-mini'];
-        return $providers;
-    }
-
     private function callProvider(string $name, string $key, string $model, string $sys, string $usr): array
     {
         $payload = match ($name) {
-            'fal' => ['model' => 'google/gemini-flash-2.0', 'prompt' => $usr, 'system_prompt' => $sys],
             'gemini' => ['system_instruction' => ['parts' => [['text' => $sys]]], 'contents' => [['role' => 'user', 'parts' => [['text' => $usr]]]], 'generationConfig' => ['temperature' => 0.7, 'maxOutputTokens' => 8192, 'responseMimeType' => 'application/json']],
-            'claude' => ['model' => $model, 'max_tokens' => 8192, 'system' => $sys, 'messages' => [['role' => 'user', 'content' => $usr]]],
+            'anthropic' => ['model' => $model, 'max_tokens' => 8192, 'system' => $sys, 'messages' => [['role' => 'user', 'content' => $usr]]],
             'openai' => ['model' => $model, 'max_tokens' => 8192, 'messages' => [['role' => 'system', 'content' => $sys], ['role' => 'user', 'content' => $usr]], 'response_format' => ['type' => 'json_object']],
+            default => [],
         };
         $url = match ($name) {
-            'fal' => 'https://fal.run/fal-ai/any-llm',
             'gemini' => "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$key}",
-            'claude' => 'https://api.anthropic.com/v1/messages',
+            'anthropic' => 'https://api.anthropic.com/v1/messages',
             'openai' => 'https://api.openai.com/v1/chat/completions',
+            default => '',
         };
         $headers = match ($name) {
-            'fal' => ['Authorization: Key ' . $key, 'Content-Type: application/json'],
             'gemini' => ['Content-Type: application/json'],
-            'claude' => ['x-api-key: ' . $key, 'anthropic-version: 2023-06-01', 'Content-Type: application/json'],
+            'anthropic' => ['x-api-key: ' . $key, 'anthropic-version: 2023-06-01', 'Content-Type: application/json'],
             'openai' => ['Authorization: Bearer ' . $key, 'Content-Type: application/json'],
+            default => [],
         };
+
+        if (empty($url)) return ['success' => false, 'error' => 'Unbekannter Provider'];
+
         $ch = curl_init($url);
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($payload), CURLOPT_HTTPHEADER => $headers, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 120]);
-        $body = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        $body = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
         if ($code >= 400) return ['success' => false, 'error' => "HTTP {$code}"];
         $data = json_decode($body, true);
         $text = match ($name) {
-            'fal' => $data['output'] ?? null,
             'gemini' => $data['candidates'][0]['content']['parts'][0]['text'] ?? null,
-            'claude' => $data['content'][0]['text'] ?? null,
+            'anthropic' => $data['content'][0]['text'] ?? null,
             'openai' => $data['choices'][0]['message']['content'] ?? null,
+            default => null,
         };
         return $text ? ['success' => true, 'content' => $text] : ['success' => false, 'error' => 'Keine Antwort'];
     }
@@ -357,9 +338,6 @@ JSON-Format:
         return $parsed;
     }
 
-    /**
-     * Fortschritt abfragen (fuer Polling)
-     */
     public static function getProgress(int $jobId): ?array
     {
         $db = Database::getInstance();
