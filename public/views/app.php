@@ -13,7 +13,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/assets/css/app.css?v=20260305-v73">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260306-v3">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260306-v4">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -112,7 +112,7 @@
     <script src="/assets/js/member-assets.js?v=20260305-v73"></script>
     <script src="/assets/js/member-support.js?v=20260305-v73"></script>
     <!-- 2.6 Video Player — Kurs + Webinar -->
-    <script src="/assets/js/member-video-player.js?v=20260306-v1"></script>
+    <script src="/assets/js/member-video-player.js?v=20260306-v2"></script>
     <script src="/assets/js/member-webinar-player.js?v=20260306-v1"></script>
     <!-- 2.5 Missing Routes Patch -->
     <script src="/assets/js/missing-routes-patch.js?v=20260305-v73"></script>
