@@ -1,11 +1,13 @@
 /**
- * glulando — admin-course-editor-v2.js v1.4
- * - NEU v1.4: KI-Transkription per Button (yt-dlp + Whisper)
+ * glulando — admin-course-editor-v2.js v1.5
+ * - NEU v1.5: Auto-Transkription bei Video-URL-Eingabe
+ * - v1.4: KI-Transkription per Button (yt-dlp + Whisper)
  * - v1.3: Zusammenfassung + Transkript pro Lektion
  */
 
 window._ce2State = null;
 window._ce2ShowPreview = null;
+const _ce2Transcribing = new Set(); // Track laufende Transkriptionen
 
 function openCourseEditor(courseId, courseData, onSave) {
     const d = courseData || {};
@@ -21,10 +23,10 @@ function openCourseEditor(courseId, courseData, onSave) {
         stripe_price_id: d.stripe_price_id || '', digistore_product_id: d.digistore_product_id || '',
         modules: modules.length ? modules.map(m => ({
             id: m.id, title: m.title, description: m.description || '', sort_order: m.sort_order || 0,
-            lessons: (m.lessons || []).map(l => ({ id: l.id, title: l.title, video_url: l.video_url || '', is_free_preview: !!l.is_free_preview, summary: l.summary || '', transcript: l.transcript || '' }))
+            lessons: (m.lessons || []).map(l => ({ id: l.id, title: l.title, video_url: l.video_url || '', _prevUrl: l.video_url || '', is_free_preview: !!l.is_free_preview, summary: l.summary || '', transcript: l.transcript || '' }))
         })) : [{
             title: 'Modul 1', description: '', sort_order: 0,
-            lessons: videos.map((v, i) => ({ title: typeof v === 'string' ? `Lektion ${i+1}` : (v.title || `Lektion ${i+1}`), video_url: typeof v === 'string' ? v : (v.video_url || ''), is_free_preview: typeof v === 'object' ? !!v.is_free_preview : false, summary: typeof v === 'object' ? (v.summary || '') : '', transcript: typeof v === 'object' ? (v.transcript || '') : '' }))
+            lessons: videos.map((v, i) => ({ title: typeof v === 'string' ? `Lektion ${i+1}` : (v.title || `Lektion ${i+1}`), video_url: typeof v === 'string' ? v : (v.video_url || ''), _prevUrl: typeof v === 'string' ? v : (v.video_url || ''), is_free_preview: typeof v === 'object' ? !!v.is_free_preview : false, summary: typeof v === 'object' ? (v.summary || '') : '', transcript: typeof v === 'object' ? (v.transcript || '') : '' }))
         }]
     };
 
@@ -161,6 +163,7 @@ function openCourseEditor(courseId, courseData, onSave) {
 
     function renderLesson(l, mi, li) {
         const hasSummary = !!(l.summary || l.transcript);
+        const isRunning = _ce2Transcribing.has(`${mi}-${li}`);
         return `<div style="margin-bottom:8px;background:var(--bg-input);border-radius:8px;border-left:3px solid ${l.is_free_preview?'var(--success)':'var(--primary)'};">
             <div style="display:flex;align-items:center;gap:6px;padding:8px;flex-wrap:wrap;">
                 <span class="badge badge-neutral" style="min-width:22px;text-align:center;font-size:11px;">${li+1}</span>
@@ -173,6 +176,7 @@ function openCourseEditor(courseId, courseData, onSave) {
                 <button class="btn btn-ghost btn-sm les-down" data-mi="${mi}" data-li="${li}" ${li===state.modules[mi].lessons.length-1?'disabled style="opacity:.3"':''}>⬇</button>
                 <button class="btn btn-danger btn-sm les-del" data-mi="${mi}" data-li="${li}">✕</button>
             </div>
+            ${isRunning ? `<div style="padding:2px 8px 6px;font-size:11px;color:var(--primary);">⏳ Auto-Transkription laeuft...</div>` : ''}
             <div class="les-detail" data-mi="${mi}" data-li="${li}" style="display:none;padding:4px 8px 10px 8px;">
                 <div style="margin-bottom:6px;">
                     <label class="form-label" style="font-size:11px;">📋 Zusammenfassung</label>
@@ -185,27 +189,31 @@ function openCourseEditor(courseId, courseData, onSave) {
                             🎙️ KI-Transkribieren
                         </button>
                     </div>
-                    <textarea class="form-textarea les-transcript-field" data-mi="${mi}" data-li="${li}" data-field="les-transcript" rows="4" placeholder="Transkript wird automatisch per KI erstellt oder manuell eingefuegt..." style="font-size:12px;">${H.esc(l.transcript || '')}</textarea>
+                    <textarea class="form-textarea les-transcript-field" data-mi="${mi}" data-li="${li}" data-field="les-transcript" rows="4" placeholder="Transkript wird automatisch erstellt wenn eine Video-URL hinterlegt wird..." style="font-size:12px;">${H.esc(l.transcript || '')}</textarea>
                     <div class="les-transcribe-status" data-mi="${mi}" data-li="${li}" style="display:none;font-size:11px;color:var(--text-secondary);margin-top:4px;"></div>
                 </div>
             </div>
         </div>`;
     }
 
-    // ─── KI-Transkription ────────────────────────────────────
+    // ─── KI-Transkription (manuell + auto) ───────────────────
 
-    async function transcribeLesson(mi, li) {
+    async function transcribeLesson(mi, li, isAuto = false) {
         const lesson = state.modules[mi]?.lessons[li];
-        if (!lesson?.video_url) { Toast.error('Bitte zuerst eine Video-URL eintragen.'); return; }
+        if (!lesson?.video_url) { if (!isAuto) Toast.error('Bitte zuerst eine Video-URL eintragen.'); return; }
+
+        const key = `${mi}-${li}`;
+        if (_ce2Transcribing.has(key)) return; // schon am laufen
+        _ce2Transcribing.add(key);
 
         const btn = overlay.querySelector(`.les-transcribe[data-mi="${mi}"][data-li="${li}"]`);
         const status = overlay.querySelector(`.les-transcribe-status[data-mi="${mi}"][data-li="${li}"]`);
         const textarea = overlay.querySelector(`.les-transcript-field[data-mi="${mi}"][data-li="${li}"]`);
 
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-sm"></span> Transkribiere...';
-        status.style.display = 'block';
-        status.innerHTML = '⏳ Audio wird extrahiert und per Whisper transkribiert... (kann bis zu 2 Min dauern)';
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Transkribiere...'; }
+        if (status) { status.style.display = 'block'; status.style.color = 'var(--text-secondary)'; status.innerHTML = '⏳ Audio wird extrahiert und transkribiert... (bis zu 2 Min)'; }
+
+        if (isAuto) Toast.info('🎙️ Auto-Transkription gestartet fuer: ' + (lesson.title || `Lektion ${li+1}`));
 
         try {
             const token = localStorage.getItem('gl_token');
@@ -218,33 +226,49 @@ function openCourseEditor(courseId, courseData, onSave) {
 
             if (json.success) {
                 lesson.transcript = json.data.transcript;
-                textarea.value = json.data.transcript;
+                lesson._prevUrl = lesson.video_url;
+                if (textarea) textarea.value = json.data.transcript;
                 const chars = json.data.length;
-                status.innerHTML = `✅ Transkript erstellt (${chars.toLocaleString()} Zeichen)`;
-                status.style.color = 'var(--success)';
-                Toast.success('Transkript erstellt!');
-                // Update toggle icon
+                if (status) { status.innerHTML = `✅ Transkript erstellt (${chars.toLocaleString()} Zeichen)`; status.style.color = 'var(--success)'; }
+                Toast.success('Transkript erstellt fuer: ' + (lesson.title || `Lektion ${li+1}`));
                 const toggleBtn = overlay.querySelector(`.les-toggle-detail[data-mi="${mi}"][data-li="${li}"]`);
                 if (toggleBtn) { toggleBtn.textContent = '📝'; toggleBtn.style.color = 'var(--success)'; }
             } else {
-                status.innerHTML = '❌ ' + (json.message || 'Fehler');
-                status.style.color = 'var(--danger)';
-                Toast.error(json.message || 'Transkription fehlgeschlagen');
+                if (status) { status.innerHTML = '❌ ' + (json.message || 'Fehler'); status.style.color = 'var(--danger)'; }
+                if (!isAuto) Toast.error(json.message || 'Transkription fehlgeschlagen');
             }
         } catch (e) {
-            status.innerHTML = '❌ Netzwerkfehler: ' + e.message;
-            status.style.color = 'var(--danger)';
-            Toast.error('Netzwerkfehler: ' + e.message);
+            if (status) { status.innerHTML = '❌ Netzwerkfehler'; status.style.color = 'var(--danger)'; }
+            if (!isAuto) Toast.error('Netzwerkfehler: ' + e.message);
         }
 
-        btn.disabled = false;
-        btn.innerHTML = '🎙️ KI-Transkribieren';
+        _ce2Transcribing.delete(key);
+        if (btn) { btn.disabled = false; btn.innerHTML = '🎙️ KI-Transkribieren'; }
+    }
+
+    function isValidVideoUrl(url) {
+        if (!url || url.length < 10) return false;
+        return url.includes('vimeo.com') || url.includes('youtube.com') || url.includes('youtu.be') || url.includes('bunny.net') || url.includes('wistia.com') || url.startsWith('https://');
     }
 
     function bindModuleEvents(tc) {
         tc.querySelectorAll('[data-field="mod-title"]').forEach(inp => inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].title = inp.value; }));
         tc.querySelectorAll('[data-field="les-title"]').forEach(inp => inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].title = inp.value; }));
-        tc.querySelectorAll('[data-field="les-url"]').forEach(inp => inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].video_url = inp.value; }));
+        // Video-URL: update state + auto-transcribe on blur
+        tc.querySelectorAll('[data-field="les-url"]').forEach(inp => {
+            inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].video_url = inp.value; });
+            inp.addEventListener('blur', () => {
+                const mi = parseInt(inp.dataset.mi), li = parseInt(inp.dataset.li);
+                const lesson = state.modules[mi]?.lessons[li];
+                if (!lesson) return;
+                const url = inp.value.trim();
+                // Auto-Transkribieren wenn: neue URL, gueltige URL, kein Transkript vorhanden, URL hat sich geaendert
+                if (url && isValidVideoUrl(url) && !lesson.transcript && url !== lesson._prevUrl) {
+                    lesson._prevUrl = url;
+                    transcribeLesson(mi, li, true);
+                }
+            });
+        });
         tc.querySelectorAll('[data-field="les-free"]').forEach(inp => inp.addEventListener('change', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].is_free_preview = inp.checked; }));
         tc.querySelectorAll('[data-field="les-summary"]').forEach(inp => inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].summary = inp.value; }));
         tc.querySelectorAll('[data-field="les-transcript"]').forEach(inp => inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].transcript = inp.value; }));
@@ -253,15 +277,15 @@ function openCourseEditor(courseId, courseData, onSave) {
             const panel = tc.querySelector(`.les-detail[data-mi="${btn.dataset.mi}"][data-li="${btn.dataset.li}"]`);
             if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
         }));
-        // Transcribe button
+        // Manual transcribe button
         tc.querySelectorAll('.les-transcribe').forEach(btn => btn.addEventListener('click', () => {
-            transcribeLesson(parseInt(btn.dataset.mi), parseInt(btn.dataset.li));
+            transcribeLesson(parseInt(btn.dataset.mi), parseInt(btn.dataset.li), false);
         }));
         // Module/Lesson reorder & delete
         tc.querySelectorAll('.mod-up').forEach(b => b.addEventListener('click', () => { const i=parseInt(b.dataset.mi); [state.modules[i-1],state.modules[i]]=[state.modules[i],state.modules[i-1]]; renderModules(tc); }));
         tc.querySelectorAll('.mod-down').forEach(b => b.addEventListener('click', () => { const i=parseInt(b.dataset.mi); [state.modules[i],state.modules[i+1]]=[state.modules[i+1],state.modules[i]]; renderModules(tc); }));
         tc.querySelectorAll('.mod-del').forEach(b => b.addEventListener('click', () => { if(!confirm('Modul löschen?')) return; state.modules.splice(parseInt(b.dataset.mi),1); renderModules(tc); }));
-        tc.querySelectorAll('.add-lesson').forEach(b => b.addEventListener('click', () => { const mi=parseInt(b.dataset.mi); state.modules[mi].lessons.push({title:`Lektion ${state.modules[mi].lessons.length+1}`,video_url:'',is_free_preview:false,summary:'',transcript:''}); renderModules(tc); }));
+        tc.querySelectorAll('.add-lesson').forEach(b => b.addEventListener('click', () => { const mi=parseInt(b.dataset.mi); state.modules[mi].lessons.push({title:`Lektion ${state.modules[mi].lessons.length+1}`,video_url:'',_prevUrl:'',is_free_preview:false,summary:'',transcript:''}); renderModules(tc); }));
         tc.querySelectorAll('.les-up').forEach(b => b.addEventListener('click', () => { const mi=parseInt(b.dataset.mi),li=parseInt(b.dataset.li); const ls=state.modules[mi].lessons; [ls[li-1],ls[li]]=[ls[li],ls[li-1]]; renderModules(tc); }));
         tc.querySelectorAll('.les-down').forEach(b => b.addEventListener('click', () => { const mi=parseInt(b.dataset.mi),li=parseInt(b.dataset.li); const ls=state.modules[mi].lessons; [ls[li],ls[li+1]]=[ls[li+1],ls[li]]; renderModules(tc); }));
         tc.querySelectorAll('.les-del').forEach(b => b.addEventListener('click', () => { state.modules[parseInt(b.dataset.mi)].lessons.splice(parseInt(b.dataset.li),1); renderModules(tc); }));
