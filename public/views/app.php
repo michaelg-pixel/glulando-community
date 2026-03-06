@@ -124,6 +124,7 @@
     <script src="/assets/js/admin-pages.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-webinar-schedule.js?v=20260306-v2"></script>
     <script src="/assets/js/admin-webinar-landing.js?v=20260306-v1"></script>
+    <script src="/assets/js/admin-webinar-ai-btn.js?v=20260306-v1"></script>
     <script src="/assets/js/admin-quizzes.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-contentflow.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-skills.js?v=20260305-v73"></script>
