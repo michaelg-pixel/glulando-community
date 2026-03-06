@@ -1,0 +1,83 @@
+/**
+ * glulando.de — Course Wizard CSS v1.0
+ * Dark/Light-Mode via CSS-Variablen (--bg, --text, --border, --primary, etc.)
+ */
+
+/* Overlay */
+#cw-overlay{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.5);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .3s}
+#cw-overlay.cw-visible{opacity:1}
+
+/* Panel */
+.cw-panel{width:100%;max-width:580px;height:85vh;max-height:720px;background:var(--bg-card,#fff);border-radius:20px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25);transform:translateY(20px);transition:transform .3s}
+.cw-visible .cw-panel{transform:translateY(0)}
+
+/* Header */
+.cw-header{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border,#e5e7eb);flex-shrink:0}
+.cw-header-left{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;color:var(--text,#111)}
+.cw-icon{font-size:22px}
+.cw-close{background:none;border:none;font-size:24px;color:var(--text-secondary,#6b7280);cursor:pointer;padding:4px 8px;border-radius:8px;transition:background .2s}
+.cw-close:hover{background:var(--bg-hover,#f3f4f6)}
+
+/* Chat Area */
+.cw-chat{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:12px;scroll-behavior:smooth}
+
+/* Messages */
+.cw-msg{display:flex;opacity:0;transform:translateY(8px);transition:all .3s}
+.cw-msg-visible{opacity:1;transform:none}
+.cw-msg-ai{justify-content:flex-start}
+.cw-msg-user{justify-content:flex-end}
+.cw-bubble{max-width:88%;padding:12px 16px;border-radius:16px;font-size:14px;line-height:1.6;word-wrap:break-word}
+.cw-bubble-ai{background:var(--bg-input,#f3f4f6);color:var(--text,#111);border-bottom-left-radius:4px}
+.cw-bubble-user{background:var(--primary,#3b82f6);color:#fff;border-bottom-right-radius:4px}
+
+/* Typing Dots */
+.cw-dots{display:inline-flex;gap:4px;padding:4px 0}
+.cw-dots i{width:8px;height:8px;border-radius:50%;background:var(--text-secondary,#9ca3af);animation:cw-bounce .6s infinite alternate}
+.cw-dots i:nth-child(2){animation-delay:.15s}
+.cw-dots i:nth-child(3){animation-delay:.3s}
+@keyframes cw-bounce{to{opacity:.3;transform:translateY(-4px)}}
+
+/* Buttons & Options */
+.cw-input-area{border-top:1px solid var(--border,#e5e7eb);padding:12px 16px;flex-shrink:0}
+.cw-buttons{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.cw-buttons:empty{margin:0}
+.cw-btn{padding:8px 16px;border-radius:12px;border:1px solid var(--border,#e5e7eb);background:var(--bg-card,#fff);color:var(--text,#111);font-size:13px;font-weight:500;cursor:pointer;transition:all .2s;white-space:nowrap}
+.cw-btn:hover{border-color:var(--primary,#3b82f6);background:rgba(59,130,246,.08)}
+.cw-btn-primary{background:linear-gradient(135deg,#10b981,#3b82f6);color:#fff;border:none;font-weight:600}
+.cw-btn-primary:hover{opacity:.9;transform:translateY(-1px)}
+.cw-btn-option{background:var(--bg-input,#f3f4f6);border:1px solid var(--border,#e5e7eb)}
+.cw-btn-option:hover{border-color:var(--primary,#3b82f6);background:rgba(59,130,246,.1)}
+
+/* Input Row */
+.cw-input-row{display:flex;gap:8px;align-items:center}
+#cw-input{flex:1;padding:10px 16px;border-radius:12px;border:1px solid var(--border,#e5e7eb);background:var(--bg-input,#f9fafb);color:var(--text,#111);font-size:14px;outline:none;transition:border-color .2s}
+#cw-input:focus{border-color:var(--primary,#3b82f6)}
+#cw-input::placeholder{color:var(--text-secondary,#9ca3af)}
+#cw-send{width:40px;height:40px;border-radius:12px;border:none;background:var(--primary,#3b82f6);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:opacity .2s;flex-shrink:0}
+#cw-send:hover{opacity:.85}
+#cw-send:disabled{opacity:.4;cursor:not-allowed}
+
+/* Outline */
+.cw-outline{margin-top:12px;display:flex;flex-direction:column;gap:6px}
+.cw-outline-item{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:10px;background:var(--bg-card,#fff);border:1px solid var(--border,#e5e7eb);cursor:pointer;transition:all .2s}
+.cw-outline-item:hover{border-color:var(--primary,#3b82f6);box-shadow:0 2px 8px rgba(59,130,246,.12)}
+.cw-outline-num{width:26px;height:26px;border-radius:50%;background:var(--primary,#3b82f6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0}
+.cw-outline-content{flex:1;min-width:0}
+.cw-outline-title{font-size:13px;font-weight:600;color:var(--text,#111)}
+.cw-outline-desc{font-size:12px;color:var(--text-secondary,#6b7280);margin-top:2px}
+.cw-outline-edit{font-size:14px;opacity:.4;transition:opacity .2s}
+.cw-outline-item:hover .cw-outline-edit{opacity:1}
+
+/* Progress */
+.cw-progress{width:100%;padding:8px 0}
+.cw-progress-bar{width:100%;height:20px;background:var(--bg-input,#f3f4f6);border-radius:10px;overflow:hidden}
+.cw-progress-fill{height:100%;width:0;background:linear-gradient(90deg,#10b981,#3b82f6);border-radius:10px;transition:width .5s ease}
+.cw-progress-text{font-size:12px;color:var(--text-secondary,#6b7280);margin-top:8px;text-align:center}
+
+/* Mobile */
+@media(max-width:640px){
+    .cw-panel{height:100vh;max-height:100vh;border-radius:0;max-width:100%}
+    .cw-bubble{max-width:92%}
+    .cw-buttons{gap:6px}
+    .cw-btn{padding:7px 12px;font-size:12px}
+}
