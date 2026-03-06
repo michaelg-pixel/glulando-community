@@ -1,7 +1,7 @@
 /**
- * glulando SPA — Admin Button Patches v3
+ * glulando SPA — Admin Button Patches v4
  * FIX: Alle Admin-CRUD-Calls verwenden /admin/ Prefix
- * NEU: 🎬 Videokurs mit KI Button auf Kursseite
+ * v4: Alter "Videokurs mit KI" Button entfernt — ersetzt durch CourseWizard
  */
 
 function fixAdminButtons(selector, fixFn) {
@@ -18,7 +18,7 @@ function fixAdminButtons(selector, fixFn) {
 }
 
 // ═══════════════════════════════════════════════════
-// PATCH: PageAdminCourses — + KI-Videokurs Button
+// PATCH: PageAdminCourses
 // ═══════════════════════════════════════════════════
 const _origCourses = window.PageAdminCourses;
 window.PageAdminCourses = async function(p, el) {
@@ -30,26 +30,6 @@ window.PageAdminCourses = async function(p, el) {
             const nb = addBtn.cloneNode(true); nb.dataset.fixed = '1';
             addBtn.parentNode.replaceChild(nb, addBtn);
             nb.addEventListener('click', () => openCourseEditor(null, {}, () => Router.navigate('/admin/courses')));
-
-            // 🎬 KI-Videokurs Button daneben einfuegen
-            if (!document.getElementById('ki-videokurs-btn')) {
-                const kiBtn = document.createElement('button');
-                kiBtn.id = 'ki-videokurs-btn';
-                kiBtn.className = 'btn btn-sm';
-                kiBtn.style.cssText = 'background:linear-gradient(135deg,#10b981,#3b82f6);color:#fff;margin-right:8px;';
-                kiBtn.innerHTML = '🎬 Videokurs mit KI';
-                kiBtn.addEventListener('click', () => {
-                    if (window.AdminVideoKurs) {
-                        window.AdminVideoKurs.generate((result) => {
-                            Toast.success('Videokurs erstellt! Seite wird neu geladen...');
-                            setTimeout(() => Router.navigate('/admin/courses'), 1500);
-                        });
-                    } else {
-                        Toast.error('Video-Kurs-Generator nicht geladen.');
-                    }
-                });
-                nb.parentNode.insertBefore(kiBtn, nb);
-            }
         }
 
         fixAdminButtons('.toggle-publish', (btn) => {
