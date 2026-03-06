@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — AI Service v3.1
+ * glulando.de — AI Service v3.2
+ * UPDATE 06.03.2026: Auto-Fallback über alle verfügbaren Provider
+ *   Gemini 429? → OpenAI → Claude → Fehler
  * UPDATE 06.03.2026: 3-Stufen Key-Auflösung
  *   1. webapp_api_configs → 2. webapp_api_integrations → 3. .env
- * UPDATE 01.03.2026: AES-256-GCM Entschlüsselung, OpenAI Provider
  */
 
 namespace Glulando\Services;
@@ -24,6 +25,9 @@ class AiService
         'gpt-4o'           => ['provider' => 'openai', 'url' => 'https://api.openai.com/v1/chat/completions', 'model_id' => 'gpt-4o'],
         'gpt-4o-mini'      => ['provider' => 'openai', 'url' => 'https://api.openai.com/v1/chat/completions', 'model_id' => 'gpt-4o-mini'],
     ];
+
+    /** Fallback-Reihenfolge: günstig → teuer */
+    private array $fallbackOrder = ['gemini-2.0-flash', 'gpt-4o-mini', 'claude-haiku', 'gpt-4o', 'claude-sonnet-4'];
 
     private array $providerDefaults = [
         'gemini'    => 'gemini-2.0-flash',
@@ -53,7 +57,7 @@ class AiService
         $this->defaultModel = 'gemini-2.0-flash';
     }
 
-    // ─── Chat ────────────────────────────────────────────────
+    // ─── Chat mit Auto-Fallback ──────────────────────────────
     public function chat(
         string $systemPrompt,
         array $messages,
@@ -66,42 +70,70 @@ class AiService
         if (isset($this->providerDefaults[$model])) {
             $model = $this->providerDefaults[$model];
         }
-        if (!isset($this->models[$model])) {
-            throw new \RuntimeException("Unbekanntes AI-Model: {$model}");
-        }
-        $config   = $this->models[$model];
-        $provider = $config['provider'];
-        $apiKey   = $this->resolveApiKey($provider, $webappId);
 
-        return match ($provider) {
-            'gemini'    => $this->callGemini($config['url'], $systemPrompt, $messages, $apiKey, $temperature, $maxTokens),
-            'anthropic' => $this->callAnthropic($systemPrompt, $messages, $model, $config, $apiKey, $temperature, $maxTokens),
-            'openai'    => $this->callOpenAI($systemPrompt, $messages, $config, $apiKey, $temperature, $maxTokens),
-            default     => throw new \RuntimeException("Provider nicht implementiert: {$provider}"),
-        };
+        // Fallback-Kette bauen: angefragtes Modell zuerst, dann Rest
+        $tryModels = [$model];
+        foreach ($this->fallbackOrder as $fb) {
+            if ($fb !== $model && !in_array($fb, $tryModels)) {
+                $tryModels[] = $fb;
+            }
+        }
+
+        $lastError = null;
+        foreach ($tryModels as $tryModel) {
+            if (!isset($this->models[$tryModel])) continue;
+
+            $config   = $this->models[$tryModel];
+            $provider = $config['provider'];
+
+            // Key verfügbar?
+            try {
+                $apiKey = $this->resolveApiKey($provider, $webappId);
+            } catch (\RuntimeException $e) {
+                $lastError = $e;
+                continue; // kein Key → nächsten Provider
+            }
+
+            // API aufrufen
+            try {
+                $result = match ($provider) {
+                    'gemini'    => $this->callGemini($config['url'], $systemPrompt, $messages, $apiKey, $temperature, $maxTokens),
+                    'anthropic' => $this->callAnthropic($systemPrompt, $messages, $tryModel, $config, $apiKey, $temperature, $maxTokens),
+                    'openai'    => $this->callOpenAI($systemPrompt, $messages, $config, $apiKey, $temperature, $maxTokens),
+                    default     => throw new \RuntimeException("Provider nicht implementiert: {$provider}"),
+                };
+
+                if ($tryModel !== $model) {
+                    error_log("AiService Fallback: {$model} → {$tryModel} (Erfolg)");
+                }
+                return $result;
+
+            } catch (\RuntimeException $e) {
+                error_log("AiService {$tryModel} fehlgeschlagen: " . $e->getMessage());
+                $lastError = $e;
+                continue; // nächsten Provider versuchen
+            }
+        }
+
+        // Alle Provider fehlgeschlagen
+        throw $lastError ?? new \RuntimeException('Kein AI-Provider verfügbar. Bitte API-Keys prüfen.');
     }
 
     // ─── API-Key Auflösung: 3 Stufen ────────────────────────
     private function resolveApiKey(string $provider, ?int $webappId): string
     {
         if ($webappId) {
-            // Stufe 1: webapp_api_configs (Legacy direkte Felder)
             $key = $this->getWebappApiKey($webappId, $provider);
             if ($key) return $key;
 
-            // Stufe 2: webapp_api_integrations (verschlüsselt via Integrations-UI)
             $key = $this->getIntegrationApiKey($webappId, $provider);
             if ($key) return $key;
         }
 
-        // Stufe 3: .env Plattform-Fallback
         $envVar = $this->providerEnvKey[$provider] ?? null;
         if ($envVar && $envKey = getenv($envVar)) return $envKey;
 
-        throw new \RuntimeException(
-            "Kein API-Key für Provider '{$provider}' konfiguriert. " .
-            ($webappId ? "Bitte unter Admin → Einstellungen → API-Keys eintragen." : "Bitte .env prüfen.")
-        );
+        throw new \RuntimeException("Kein API-Key für Provider '{$provider}'.");
     }
 
     private function getWebappApiKey(int $webappId, string $provider): ?string
