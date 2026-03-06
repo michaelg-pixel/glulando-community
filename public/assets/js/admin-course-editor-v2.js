@@ -1,8 +1,7 @@
 /**
- * glulando — admin-course-editor-v2.js v1.3
- * - Gamification-Punkte, Module/Lektionen
- * - Zahlungsanbieter (Stripe/Digistore) + Preis
- * - NEU v1.3: Zusammenfassung + Transkript pro Lektion (fuer KI-Agent)
+ * glulando — admin-course-editor-v2.js v1.4
+ * - NEU v1.4: KI-Transkription per Button (yt-dlp + Whisper)
+ * - v1.3: Zusammenfassung + Transkript pro Lektion
  */
 
 window._ce2State = null;
@@ -163,10 +162,10 @@ function openCourseEditor(courseId, courseData, onSave) {
     function renderLesson(l, mi, li) {
         const hasSummary = !!(l.summary || l.transcript);
         return `<div style="margin-bottom:8px;background:var(--bg-input);border-radius:8px;border-left:3px solid ${l.is_free_preview?'var(--success)':'var(--primary)'};">
-            <div style="display:flex;align-items:center;gap:6px;padding:8px;">
+            <div style="display:flex;align-items:center;gap:6px;padding:8px;flex-wrap:wrap;">
                 <span class="badge badge-neutral" style="min-width:22px;text-align:center;font-size:11px;">${li+1}</span>
-                <input class="form-input" value="${H.esc(l.title)}" data-mi="${mi}" data-li="${li}" data-field="les-title" placeholder="Titel" style="flex:1;font-size:13px;">
-                <input class="form-input" value="${H.esc(l.video_url)}" data-mi="${mi}" data-li="${li}" data-field="les-url" placeholder="Video-URL" style="flex:1;font-size:13px;">
+                <input class="form-input" value="${H.esc(l.title)}" data-mi="${mi}" data-li="${li}" data-field="les-title" placeholder="Titel" style="flex:1;min-width:100px;font-size:13px;">
+                <input class="form-input" value="${H.esc(l.video_url)}" data-mi="${mi}" data-li="${li}" data-field="les-url" placeholder="Video-URL" style="flex:1;min-width:100px;font-size:13px;">
                 <label style="display:flex;align-items:center;gap:3px;font-size:11px;white-space:nowrap;cursor:pointer;">
                     <input type="checkbox" data-mi="${mi}" data-li="${li}" data-field="les-free" ${l.is_free_preview?'checked':''}>Gratis</label>
                 <button class="btn btn-ghost btn-sm les-toggle-detail" data-mi="${mi}" data-li="${li}" title="Zusammenfassung/Transkript" style="font-size:14px;${hasSummary?'color:var(--success);':'color:var(--text-secondary);'}">${hasSummary?'📝':'📄'}</button>
@@ -176,15 +175,70 @@ function openCourseEditor(courseId, courseData, onSave) {
             </div>
             <div class="les-detail" data-mi="${mi}" data-li="${li}" style="display:none;padding:4px 8px 10px 8px;">
                 <div style="margin-bottom:6px;">
-                    <label class="form-label" style="font-size:11px;">📋 Zusammenfassung <span style="color:var(--text-secondary);font-weight:400;">(Was wird in dieser Lektion behandelt?)</span></label>
-                    <textarea class="form-textarea" data-mi="${mi}" data-li="${li}" data-field="les-summary" rows="2" placeholder="z.B. In dieser Lektion lernst du, wie du LinkedIn fuer B2B nutzt..." style="font-size:12px;">${H.esc(l.summary || '')}</textarea>
+                    <label class="form-label" style="font-size:11px;">📋 Zusammenfassung</label>
+                    <textarea class="form-textarea" data-mi="${mi}" data-li="${li}" data-field="les-summary" rows="2" placeholder="Was wird in dieser Lektion behandelt?" style="font-size:12px;">${H.esc(l.summary || '')}</textarea>
                 </div>
                 <div>
-                    <label class="form-label" style="font-size:11px;">🎙️ Transkript <span style="color:var(--text-secondary);font-weight:400;">(Gesprochener Text — fuer KI-Agent-Antworten)</span></label>
-                    <textarea class="form-textarea" data-mi="${mi}" data-li="${li}" data-field="les-transcript" rows="4" placeholder="Komplettes Transkript des Videos einfuegen..." style="font-size:12px;">${H.esc(l.transcript || '')}</textarea>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                        <label class="form-label" style="font-size:11px;margin:0;">🎙️ Transkript</label>
+                        <button class="btn btn-sm les-transcribe" data-mi="${mi}" data-li="${li}" style="font-size:11px;padding:3px 10px;background:linear-gradient(135deg,#8b5cf6,#3b82f6);color:#fff;border:none;border-radius:6px;">
+                            🎙️ KI-Transkribieren
+                        </button>
+                    </div>
+                    <textarea class="form-textarea les-transcript-field" data-mi="${mi}" data-li="${li}" data-field="les-transcript" rows="4" placeholder="Transkript wird automatisch per KI erstellt oder manuell eingefuegt..." style="font-size:12px;">${H.esc(l.transcript || '')}</textarea>
+                    <div class="les-transcribe-status" data-mi="${mi}" data-li="${li}" style="display:none;font-size:11px;color:var(--text-secondary);margin-top:4px;"></div>
                 </div>
             </div>
         </div>`;
+    }
+
+    // ─── KI-Transkription ────────────────────────────────────
+
+    async function transcribeLesson(mi, li) {
+        const lesson = state.modules[mi]?.lessons[li];
+        if (!lesson?.video_url) { Toast.error('Bitte zuerst eine Video-URL eintragen.'); return; }
+
+        const btn = overlay.querySelector(`.les-transcribe[data-mi="${mi}"][data-li="${li}"]`);
+        const status = overlay.querySelector(`.les-transcribe-status[data-mi="${mi}"][data-li="${li}"]`);
+        const textarea = overlay.querySelector(`.les-transcript-field[data-mi="${mi}"][data-li="${li}"]`);
+
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-sm"></span> Transkribiere...';
+        status.style.display = 'block';
+        status.innerHTML = '⏳ Audio wird extrahiert und per Whisper transkribiert... (kann bis zu 2 Min dauern)';
+
+        try {
+            const token = localStorage.getItem('gl_token');
+            const resp = await fetch('/api/v1/admin/courses/transcribe', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                body: JSON.stringify({ video_url: lesson.video_url })
+            });
+            const json = await resp.json();
+
+            if (json.success) {
+                lesson.transcript = json.data.transcript;
+                textarea.value = json.data.transcript;
+                const chars = json.data.length;
+                status.innerHTML = `✅ Transkript erstellt (${chars.toLocaleString()} Zeichen)`;
+                status.style.color = 'var(--success)';
+                Toast.success('Transkript erstellt!');
+                // Update toggle icon
+                const toggleBtn = overlay.querySelector(`.les-toggle-detail[data-mi="${mi}"][data-li="${li}"]`);
+                if (toggleBtn) { toggleBtn.textContent = '📝'; toggleBtn.style.color = 'var(--success)'; }
+            } else {
+                status.innerHTML = '❌ ' + (json.message || 'Fehler');
+                status.style.color = 'var(--danger)';
+                Toast.error(json.message || 'Transkription fehlgeschlagen');
+            }
+        } catch (e) {
+            status.innerHTML = '❌ Netzwerkfehler: ' + e.message;
+            status.style.color = 'var(--danger)';
+            Toast.error('Netzwerkfehler: ' + e.message);
+        }
+
+        btn.disabled = false;
+        btn.innerHTML = '🎙️ KI-Transkribieren';
     }
 
     function bindModuleEvents(tc) {
@@ -194,12 +248,16 @@ function openCourseEditor(courseId, courseData, onSave) {
         tc.querySelectorAll('[data-field="les-free"]').forEach(inp => inp.addEventListener('change', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].is_free_preview = inp.checked; }));
         tc.querySelectorAll('[data-field="les-summary"]').forEach(inp => inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].summary = inp.value; }));
         tc.querySelectorAll('[data-field="les-transcript"]').forEach(inp => inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].transcript = inp.value; }));
-        // Toggle detail panel
+        // Toggle detail
         tc.querySelectorAll('.les-toggle-detail').forEach(btn => btn.addEventListener('click', () => {
-            const mi = btn.dataset.mi, li = btn.dataset.li;
-            const panel = tc.querySelector(`.les-detail[data-mi="${mi}"][data-li="${li}"]`);
+            const panel = tc.querySelector(`.les-detail[data-mi="${btn.dataset.mi}"][data-li="${btn.dataset.li}"]`);
             if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
         }));
+        // Transcribe button
+        tc.querySelectorAll('.les-transcribe').forEach(btn => btn.addEventListener('click', () => {
+            transcribeLesson(parseInt(btn.dataset.mi), parseInt(btn.dataset.li));
+        }));
+        // Module/Lesson reorder & delete
         tc.querySelectorAll('.mod-up').forEach(b => b.addEventListener('click', () => { const i=parseInt(b.dataset.mi); [state.modules[i-1],state.modules[i]]=[state.modules[i],state.modules[i-1]]; renderModules(tc); }));
         tc.querySelectorAll('.mod-down').forEach(b => b.addEventListener('click', () => { const i=parseInt(b.dataset.mi); [state.modules[i],state.modules[i+1]]=[state.modules[i+1],state.modules[i]]; renderModules(tc); }));
         tc.querySelectorAll('.mod-del').forEach(b => b.addEventListener('click', () => { if(!confirm('Modul löschen?')) return; state.modules.splice(parseInt(b.dataset.mi),1); renderModules(tc); }));
