@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Integration Key Helper
+ * glulando.de — Integration Key Helper v1.1
  * Liest API-Keys aus webapp_api_integrations (verschlüsselt) mit .env Fallback.
  *
  * Verwendung:
@@ -22,10 +22,15 @@ class IntegrationKeyHelper
         'qdrant'     => ['key' => 'QDRANT_API_KEY', 'endpoint' => 'QDRANT_URL'],
         'fal'        => ['key' => 'FAL_API_KEY'],
         'google_tts' => ['key' => 'GOOGLE_TTS_API_KEY'],
+        'bunny'      => ['key' => 'BUNNY_API_KEY', 'endpoint' => 'BUNNY_LIBRARY_ID'],
     ];
 
     private static array $cache = [];
 
+    /**
+     * API-Key holen: webapp_api_integrations → .env Fallback
+     * Wirft RuntimeException wenn kein Key gefunden
+     */
     public static function getKey(string $providerSlug, int $webappId): string
     {
         $integration = self::getIntegration($providerSlug, $webappId);
@@ -53,6 +58,21 @@ class IntegrationKeyHelper
         );
     }
 
+    /**
+     * API-Key holen ohne Exception — gibt leeren String zurück wenn nicht gefunden
+     */
+    public static function getKeySafe(string $providerSlug, int $webappId): string
+    {
+        try {
+            return self::getKey($providerSlug, $webappId);
+        } catch (\RuntimeException $e) {
+            return '';
+        }
+    }
+
+    /**
+     * Endpoint holen (z.B. Qdrant URL, Bunny Library ID)
+     */
     public static function getEndpoint(string $providerSlug, int $webappId): ?string
     {
         $integration = self::getIntegration($providerSlug, $webappId);
