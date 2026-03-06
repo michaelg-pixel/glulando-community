@@ -247,6 +247,7 @@ return function ($router) {
         // Webinars
         $r->get('/webinars', [WebinarController::class, 'index']);
         $r->post('/webinars', [WebinarController::class, 'create']);
+        $r->post('/webinars/{id}/fake-chats', [WebinarController::class, 'saveFakeChats']);
         $r->patch('/webinars/{id}', [WebinarController::class, 'update']);
         $r->delete('/webinars/{id}', [WebinarController::class, 'delete']);
         $r->patch('/webinars/{id}/status', [WebinarController::class, 'setStatus']);
