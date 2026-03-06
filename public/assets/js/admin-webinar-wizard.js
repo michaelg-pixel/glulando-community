@@ -1,19 +1,80 @@
 /**
- * glulando.de — Admin Webinar Wizard v1.1
- * Interaktiver KI-Chat-Wizard fuer Webinar-Erstellung
- * Nutzt gleiche CSS-Klassen wie CourseWizard (cw-*), eigene IDs (ww-*)
+ * glulando.de — Admin Webinar Wizard v1.2
+ * v1.2: Spracheingabe via Web Speech API (Mikrofon-Button)
  */
 
 window.WebinarWizard = {
     state: {},
     phase: 'topic',
     isLoading: false,
+    _recognition: null,
+    _isListening: false,
 
     open() {
         this.state = {};
         this.phase = 'topic';
         this._renderOverlay();
+        this._initSpeech();
         this._send('', null);
+    },
+
+    _initSpeech() {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) { document.getElementById('ww-mic')?.remove(); return; }
+        const rec = new SR();
+        rec.lang = 'de-DE';
+        rec.continuous = false;
+        rec.interimResults = true;
+        this._recognition = rec;
+
+        rec.onresult = (e) => {
+            const input = document.getElementById('ww-input');
+            if (!input) return;
+            let final = '', interim = '';
+            for (let i = e.resultIndex; i < e.results.length; i++) {
+                if (e.results[i].isFinal) final += e.results[i][0].transcript;
+                else interim += e.results[i][0].transcript;
+            }
+            if (final) { input.value = (input.value + ' ' + final).trim(); }
+            else if (interim) { input.placeholder = interim; }
+        };
+        rec.onend = () => {
+            this._isListening = false;
+            this._updateMicUI();
+            const input = document.getElementById('ww-input');
+            if (input) input.placeholder = 'Schreib oder sprich deine Antwort...';
+            // Auto-senden wenn Text vorhanden
+            if (input?.value?.trim()) this._onSend();
+        };
+        rec.onerror = (e) => {
+            this._isListening = false;
+            this._updateMicUI();
+            if (e.error === 'not-allowed') Toast.error('Mikrofon-Zugriff verweigert. Bitte in den Browser-Einstellungen erlauben.');
+        };
+    },
+
+    _toggleMic() {
+        if (!this._recognition) return;
+        if (this._isListening) {
+            this._recognition.stop();
+        } else {
+            this._isListening = true;
+            this._updateMicUI();
+            document.getElementById('ww-input').placeholder = '🎤 Ich hoere zu...';
+            this._recognition.start();
+        }
+    },
+
+    _updateMicUI() {
+        const btn = document.getElementById('ww-mic');
+        if (!btn) return;
+        if (this._isListening) {
+            btn.classList.add('ww-mic-active');
+            btn.innerHTML = '<svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="19" x2="12" y2="23" stroke="currentColor" stroke-width="2"/></svg>';
+        } else {
+            btn.classList.remove('ww-mic-active');
+            btn.innerHTML = '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0"/><line x1="12" y1="19" x2="12" y2="23"/></svg>';
+        }
     },
 
     _renderOverlay() {
@@ -30,7 +91,10 @@ window.WebinarWizard = {
             <div class="cw-input-area" id="ww-input-area">
                 <div class="cw-buttons" id="ww-buttons"></div>
                 <div class="cw-input-row">
-                    <input type="text" id="ww-input" placeholder="Schreib deine Antwort..." autocomplete="off">
+                    <input type="text" id="ww-input" placeholder="Schreib oder sprich deine Antwort..." autocomplete="off">
+                    <button id="ww-mic" class="ww-mic-btn" onclick="WebinarWizard._toggleMic()" title="Spracheingabe">
+                        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+                    </button>
                     <button id="ww-send" onclick="WebinarWizard._onSend()">
                         <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
                     </button>
@@ -45,6 +109,7 @@ window.WebinarWizard = {
     },
 
     close() {
+        if (this._recognition && this._isListening) this._recognition.stop();
         const o = document.getElementById('ww-overlay');
         if (o) { o.classList.remove('cw-visible'); setTimeout(() => o.remove(), 300); }
     },
@@ -127,7 +192,7 @@ window.WebinarWizard = {
         if (editIdx !== undefined) {
             this._msg('user', msg);
             delete input.dataset.editIdx;
-            input.placeholder = 'Schreib deine Antwort...';
+            input.placeholder = 'Schreib oder sprich deine Antwort...';
             this._send(msg, 'edit_chapter:' + editIdx);
             return;
         }
