@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v16
+ * glulando SPA — Sidebar Patches v17
+ * UPDATE 06.03.2026: Layout.hideShell / showShell für Immersive Video UX
  * UPDATE 03.03.2026: Gamification Sidebar-Links (Admin + Member)
  */
 
@@ -47,7 +48,6 @@ const _sidebarPatchInterval = setInterval(() => {
         if (ref) insertLink(ref, '/admin/quizzes', quizIcon(), 'Quizze', true);
     }
 
-    // Admin: Gamification (nach Analytics)
     if (isAdmin && !sidebar.querySelector('a[href="/admin/gamification"]')) {
         const ref = sidebar.querySelector('a[href="/admin/analytics"]') || sidebar.querySelector('a[href="/admin/support"]');
         if (ref) insertLink(ref, '/admin/gamification', trophyIcon(), 'Gamification', true);
@@ -98,13 +98,11 @@ const _sidebarPatchInterval = setInterval(() => {
         if (ref) insertLink(ref, '/admin/assets', packageIcon(), 'Asset-Center', true);
     }
 
-    // Member: Meine Assets
     if (!isAdmin && !sidebar.querySelector('a[href="/assets"]')) {
         const ref = sidebar.querySelector('a[href="/courses"]') || sidebar.querySelector('a[href="/credits"]');
         if (ref) insertLink(ref, '/assets', packageIcon(), 'Meine Assets', true);
     }
 
-    // Member: Rewards (nach Credits)
     if (!isAdmin && !sidebar.querySelector('a[href="/rewards"]')) {
         const ref = sidebar.querySelector('a[href="/credits"]') || sidebar.querySelector('a[href="/assets"]');
         if (ref) insertLink(ref, '/rewards', trophyIcon(), 'Rewards', true);
@@ -125,13 +123,11 @@ const _sidebarPatchInterval = setInterval(() => {
         if (ref) insertLink(ref, '/crm', targetIcon(), 'SmartCRM');
     }
 
-    // Feature Lock-Icons
     if (isAdmin && !sidebar.dataset.lockChecked) {
         sidebar.dataset.lockChecked = '1';
         applyFeatureLocks(sidebar);
     }
 
-    // Active-State
     const cur = location.pathname;
     sidebar.querySelectorAll('a[data-link]').forEach(a => {
         const href = a.getAttribute('href');
@@ -194,7 +190,29 @@ function dbIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="current
 function upgradeIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>'; }
 function trophyIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>'; }
 
-// Fallback-Routes
+// ── Layout.hideShell / showShell — Immersive Video UX ───────────────────────
+// Wird aufgerufen von PageCourseDetail + PageWebinarRoom
+// Blendet Sidebar + Topbar aus für maximalen Video-Fokus
+if (typeof Layout !== 'undefined') {
+    Layout.hideShell = function () {
+        const sidebar = document.querySelector('.sidebar');
+        const topbar  = document.querySelector('.topbar');
+        const main    = document.querySelector('.main-content');
+        if (sidebar) sidebar.style.display = 'none';
+        if (topbar)  topbar.style.display  = 'none';
+        if (main) { main.style.padding = '0'; main.style.marginLeft = '0'; }
+    };
+    Layout.showShell = function () {
+        const sidebar = document.querySelector('.sidebar');
+        const topbar  = document.querySelector('.topbar');
+        const main    = document.querySelector('.main-content');
+        if (sidebar) sidebar.style.display = '';
+        if (topbar)  topbar.style.display  = '';
+        if (main) { main.style.padding = ''; main.style.marginLeft = ''; }
+    };
+}
+
+// ── Fallback-Routes ─────────────────────────────────────────────────────────
 if (typeof Router !== 'undefined') {
     Router.add('/admin/crm', async (p, el) => {
         Layout.setTitle('SmartCRM');
