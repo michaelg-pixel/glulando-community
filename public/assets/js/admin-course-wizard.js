@@ -16,7 +16,7 @@ window.CourseWizard = {
         this.phase = 'topic';
         this.messages = [];
         this._renderOverlay();
-        this._sendToBackend('', null); // Begruessung holen
+        this._sendToBackend('', null);
     },
 
     _renderOverlay() {
@@ -169,13 +169,11 @@ window.CourseWizard = {
             this._addMessage('ai', replyHtml);
             this._renderButtons(d);
 
-            // Auto-Action (z.B. Outline generieren)
             if (d.auto_action) {
                 setTimeout(() => this._sendToBackend('', d.auto_action), 500);
                 return;
             }
 
-            // Pipeline triggern
             if (d.trigger_pipeline) {
                 this._startPipeline();
                 return;
@@ -275,3 +273,22 @@ window.CourseWizard = {
         document.getElementById('cw-input-area').style.display = '';
     }
 };
+
+/* ── Button-Patch: KI-Wizard-Button auf Kurs-Seite ── */
+(function() {
+    const orig = window.PageAdminCourses;
+    if (!orig) return;
+    window.PageAdminCourses = async function(p, el) {
+        await orig(p, el);
+        const addBtn = document.getElementById('add-course-btn');
+        if (!addBtn || document.getElementById('ai-course-wizard-btn')) return;
+        const wb = document.createElement('button');
+        wb.id = 'ai-course-wizard-btn';
+        wb.className = 'btn';
+        wb.style.cssText = 'background:linear-gradient(135deg,#10b981,#3b82f6);color:#fff;border:none;font-weight:600;margin-right:8px;';
+        wb.innerHTML = '🎬 KI-Kurs erstellen';
+        wb.onclick = () => CourseWizard.open();
+        addBtn.parentNode.insertBefore(wb, addBtn);
+    };
+    if (window.Router?.add) Router.add('/admin/courses', window.PageAdminCourses, { auth: true, admin: true });
+})();
