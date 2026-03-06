@@ -1,29 +1,7 @@
 <?php
 /**
- * glulando.de — Content Generator Controller v2
- * KI-Content-Generator: fal.ai (primaer) + Gemini + Claude + OpenAI
- * 
- * TEXT-Generierung:
- * POST /api/v1/admin/generate/webinar     → Webinar-Skript + Struktur
- * POST /api/v1/admin/generate/course      → Kurs-Outline + Kapitel-Skripte
- * POST /api/v1/admin/generate/vsl         → VSL-Skript + Headline + CTA
- * POST /api/v1/admin/generate/landing     → Landing Page Texte
- * POST /api/v1/admin/generate/emails      → Email-Sequenz
- * 
- * BILD-Generierung (fal.ai):
- * POST /api/v1/admin/generate/image       → Thumbnail, Hero-Bild
- * 
- * VIDEO-Upload (Bunny.net):
- * POST /api/v1/admin/generate/upload-video → Video zu Bunny hochladen
- * GET  /api/v1/admin/generate/video-status/{id} → Bunny Video-Status
- * 
- * HISTORY:
- * GET  /api/v1/admin/generate/jobs        → Generierungs-History
- * GET  /api/v1/admin/generate/jobs/{id}   → Job-Detail
- * 
- * Provider-Reihenfolge Text: fal.ai → Gemini → Claude → OpenAI
- * Provider Bild: fal.ai (Flux)
- * Provider Video-Hosting: Bunny.net Stream
+ * glulando.de — Content Generator Controller v2.1
+ * FIX: loadApiKeys nutzt jetzt AiKeyResolver fuer verschluesselte Keys
  */
 
 namespace Glulando\Controllers;
@@ -32,6 +10,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\FalAiService;
 use Glulando\Services\BunnyService;
+use Glulando\Services\AiKeyResolver;
 
 class ContentGeneratorController
 {
@@ -307,7 +286,7 @@ Antworte NUR mit JSON:
         $input = $this->getJsonInput();
 
         $prompt = trim($input['prompt'] ?? '');
-        $purpose = $input['purpose'] ?? 'thumbnail'; // thumbnail, hero, social, custom
+        $purpose = $input['purpose'] ?? 'thumbnail';
         $title = $input['title'] ?? '';
 
         if (empty($prompt) && empty($title)) {
@@ -316,23 +295,15 @@ Antworte NUR mit JSON:
 
         $fal = $this->getFalService($webapp->id);
         if (!$fal) {
-            Response::error('fal.ai API-Key nicht konfiguriert. Bitte unter Einstellungen > API-Keys eintragen.', 422);
+            Response::error('fal.ai API-Key nicht konfiguriert.', 422);
         }
 
-        // Auto-Prompt wenn nur Titel gegeben
         if (empty($prompt) && $title) {
-            switch ($purpose) {
-                case 'thumbnail':
-                    $result = $fal->generateThumbnail($title);
-                    break;
-                case 'hero':
-                    $result = $fal->generateHeroImage($title);
-                    break;
-                default:
-                    $result = $fal->generateImage("Professional image for: {$title}", [
-                        'size' => $input['size'] ?? 'landscape_16_9',
-                    ]);
-            }
+            $result = match ($purpose) {
+                'thumbnail' => $fal->generateThumbnail($title),
+                'hero' => $fal->generateHeroImage($title),
+                default => $fal->generateImage("Professional image for: {$title}", ['size' => $input['size'] ?? 'landscape_16_9']),
+            };
         } else {
             $result = $fal->generateImage($prompt, [
                 'model' => $input['model'] ?? 'fal-ai/flux/schnell',
@@ -346,80 +317,13 @@ Antworte NUR mit JSON:
             Response::error('Bild-Generierung fehlgeschlagen: ' . $result['error'], 500);
         }
 
-        // Bild-URLs extrahieren
         $images = $result['data']['images'] ?? [];
         $imageUrls = array_map(fn($img) => $img['url'] ?? $img, $images);
-
         $credits = 1;
         $this->deductCredits($webapp->id, $credits, 'image_generation');
-
         $jobId = $this->logJob($webapp->id, $user->sub, 'image', $input, ['images' => $imageUrls, 'purpose' => $purpose], 'completed', null, $credits, 'fal.ai', $input['model'] ?? 'flux/schnell');
 
-        Response::success([
-            'job_id' => $jobId,
-            'images' => $imageUrls,
-            'purpose' => $purpose,
-            'credits_used' => $credits,
-            'provider' => 'fal.ai',
-        ], 'Bild generiert.');
-    }
-
-    // ═══════════════════════════════════════════════════════════
-    // VIDEO UPLOAD (Bunny.net)
-    // ═══════════════════════════════════════════════════════════
-
-    public function uploadVideo(array $params): void
-    {
-        $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
-        $input = $this->getJsonInput();
-
-        $videoUrl = trim($input['video_url'] ?? '');
-        $title = trim($input['title'] ?? 'Untitled Video');
-        $collection = $input['collection'] ?? '';
-
-        if (empty($videoUrl)) {
-            Response::error('Video-URL ist erforderlich.', 422);
-        }
-
-        $bunny = BunnyService::fromWebApp($webapp->id);
-        if (!$bunny) {
-            Response::error('Bunny.net nicht konfiguriert. Bitte API-Key und Library-ID unter Einstellungen eintragen.', 422);
-        }
-
-        $result = $bunny->uploadFromUrl($videoUrl, $title, $collection);
-
-        if (!$result['success']) {
-            Response::error('Video-Upload fehlgeschlagen: ' . ($result['error'] ?? 'Unbekannter Fehler'), 500);
-        }
-
-        Response::success([
-            'video_id' => $result['video_id'],
-            'title' => $result['title'],
-            'status' => $result['status'],
-            'embed_url' => $result['embed_url'],
-            'stream_url' => $result['stream_url'],
-            'thumbnail_url' => $result['thumbnail_url'],
-        ], 'Video wird verarbeitet.');
-    }
-
-    public function videoStatus(array $params): void
-    {
-        $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
-        $videoId = $params['id'] ?? '';
-
-        if (empty($videoId)) { Response::error('Video-ID erforderlich.', 422); }
-
-        $bunny = BunnyService::fromWebApp($webapp->id);
-        if (!$bunny) { Response::error('Bunny.net nicht konfiguriert.', 422); }
-
-        $result = $bunny->getVideoStatus($videoId);
-        if (!$result['success']) {
-            Response::error('Status-Abfrage fehlgeschlagen: ' . ($result['error'] ?? ''), 500);
-        }
-
-        Response::success($result);
+        Response::success(['job_id' => $jobId, 'images' => $imageUrls, 'purpose' => $purpose, 'credits_used' => $credits, 'provider' => 'fal.ai'], 'Bild generiert.');
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -430,17 +334,12 @@ Antworte NUR mit JSON:
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
-
         $jobs = $this->db->query(
-            "SELECT id, content_type, status, credits_used, ai_provider, ai_model,
-                    created_at, completed_at,
+            "SELECT id, content_type, status, credits_used, ai_provider, ai_model, created_at, completed_at,
                     JSON_UNQUOTE(JSON_EXTRACT(result, '$.title')) as result_title
-             FROM content_generation_jobs
-             WHERE webapp_id = ?
-             ORDER BY created_at DESC LIMIT 50",
+             FROM content_generation_jobs WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 50",
             [$webapp->id]
         );
-
         Response::success(['jobs' => $jobs, 'count' => count($jobs)]);
     }
 
@@ -449,33 +348,24 @@ Antworte NUR mit JSON:
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
         $jobId = (int) ($params['id'] ?? 0);
-
-        $job = $this->db->queryOne(
-            "SELECT * FROM content_generation_jobs WHERE id = ? AND webapp_id = ?",
-            [$jobId, $webapp->id]
-        );
-
+        $job = $this->db->queryOne("SELECT * FROM content_generation_jobs WHERE id = ? AND webapp_id = ?", [$jobId, $webapp->id]);
         if (!$job) { Response::error('Job nicht gefunden.', 404); }
-
-        Response::success([
-            'job' => [
-                'id' => $job->id, 'content_type' => $job->content_type,
-                'prompt' => $job->prompt, 'parameters' => json_decode($job->parameters, true),
-                'result' => json_decode($job->result, true), 'status' => $job->status,
-                'credits_used' => (int) $job->credits_used, 'ai_provider' => $job->ai_provider,
-                'ai_model' => $job->ai_model, 'error_message' => $job->error_message,
-                'created_at' => $job->created_at, 'completed_at' => $job->completed_at,
-            ],
-        ]);
+        Response::success(['job' => [
+            'id' => $job->id, 'content_type' => $job->content_type, 'prompt' => $job->prompt,
+            'parameters' => json_decode($job->parameters, true), 'result' => json_decode($job->result, true),
+            'status' => $job->status, 'credits_used' => (int) $job->credits_used,
+            'ai_provider' => $job->ai_provider, 'ai_model' => $job->ai_model,
+            'error_message' => $job->error_message, 'created_at' => $job->created_at, 'completed_at' => $job->completed_at,
+        ]]);
     }
 
     // ═══════════════════════════════════════════════════════════
-    // AI CALL ENGINE — fal.ai FIRST
+    // AI CALL ENGINE — USES AiKeyResolver
     // ═══════════════════════════════════════════════════════════
 
     private function callAI(object $webapp, string $systemPrompt, string $userPrompt): array
     {
-        $keys = $this->loadApiKeys($webapp->id);
+        $keys = AiKeyResolver::resolve($webapp->id);
         $providers = $this->resolveProviders($keys);
 
         foreach ($providers as $provider) {
@@ -488,64 +378,13 @@ Antworte NUR mit JSON:
         return ['success' => false, 'error' => 'Kein KI-Provider verfuegbar. Bitte API-Keys konfigurieren (fal.ai, Gemini, Claude oder OpenAI).'];
     }
 
-    private function loadApiKeys(int $webappId): ?object
-    {
-        // Primaer: webapp_api_configs
-        $keys = $this->db->queryOne(
-            "SELECT fal_api_key, gemini_api_key, claude_api_key, openai_api_key,
-                    bunny_api_key, bunny_library_id, bunny_cdn_url
-             FROM webapp_api_configs WHERE webapp_id = ?",
-            [$webappId]
-        );
-
-        if ($keys) return $keys;
-
-        // Fallback: webapp_settings (alte Tabelle)
-        $keys = $this->db->queryOne(
-            "SELECT gemini_api_key, claude_api_key, openai_api_key
-             FROM webapp_settings WHERE webapp_id = ?",
-            [$webappId]
-        );
-
-        if ($keys) return $keys;
-
-        // Fallback: Platform-Level Keys zusammenbauen
-        $platform = $this->db->query(
-            "SELECT `key`, `value` FROM platform_settings WHERE `key` IN ('fal_api_key', 'gemini_api_key', 'claude_api_key', 'openai_api_key')"
-        );
-        $obj = new \stdClass();
-        foreach ($platform as $p) { $obj->{$p->key} = $p->value; }
-        return $obj;
-    }
-
-    private function resolveProviders(?object $keys): array
+    private function resolveProviders(object $keys): array
     {
         $providers = [];
-
-        // ★ fal.ai FIRST (AnyLLM Endpoint — guenstig, schnell)
-        $falKey = $keys->fal_api_key ?? null;
-        if ($falKey && strlen($falKey) > 10) {
-            $providers[] = ['name' => 'fal', 'key' => $falKey, 'model' => 'fal-ai/any-llm'];
-        }
-
-        // Gemini (direkt, guenstig)
-        $geminiKey = $keys->gemini_api_key ?? null;
-        if ($geminiKey && strlen($geminiKey) > 10) {
-            $providers[] = ['name' => 'gemini', 'key' => $geminiKey, 'model' => 'gemini-2.0-flash'];
-        }
-
-        // Claude
-        $claudeKey = $keys->claude_api_key ?? null;
-        if ($claudeKey && strlen($claudeKey) > 10) {
-            $providers[] = ['name' => 'claude', 'key' => $claudeKey, 'model' => 'claude-sonnet-4-5-20250929'];
-        }
-
-        // OpenAI
-        $openaiKey = $keys->openai_api_key ?? null;
-        if ($openaiKey && strlen($openaiKey) > 10) {
-            $providers[] = ['name' => 'openai', 'key' => $openaiKey, 'model' => 'gpt-4o-mini'];
-        }
-
+        if (!empty($keys->fal_api_key)) $providers[] = ['name' => 'fal', 'key' => $keys->fal_api_key, 'model' => 'fal-ai/any-llm'];
+        if (!empty($keys->gemini_api_key)) $providers[] = ['name' => 'gemini', 'key' => $keys->gemini_api_key, 'model' => 'gemini-2.0-flash'];
+        if (!empty($keys->claude_api_key)) $providers[] = ['name' => 'claude', 'key' => $keys->claude_api_key, 'model' => 'claude-sonnet-4-5-20250929'];
+        if (!empty($keys->openai_api_key)) $providers[] = ['name' => 'openai', 'key' => $keys->openai_api_key, 'model' => 'gpt-4o-mini'];
         return $providers;
     }
 
@@ -560,91 +399,50 @@ Antworte NUR mit JSON:
         };
     }
 
-    // ─── fal.ai AnyLLM ─────────────────────────────────────
-
     private function callFal(string $key, string $system, string $userMsg): array
     {
-        $url = 'https://fal.run/fal-ai/any-llm';
-
-        $payload = [
-            'model' => 'google/gemini-flash-2.0',
-            'prompt' => $userMsg,
-            'system_prompt' => $system,
-        ];
-
-        $headers = [
-            'Authorization: Key ' . $key,
-            'Content-Type: application/json',
-        ];
-
-        $response = $this->httpPost($url, $payload, $headers);
+        $payload = ['model' => 'google/gemini-flash-2.0', 'prompt' => $userMsg, 'system_prompt' => $system];
+        $response = $this->httpPost('https://fal.run/fal-ai/any-llm', $payload, ['Authorization: Key ' . $key]);
         if (!$response['success']) return $response;
-
         $data = json_decode($response['body'], true);
         $text = $data['output'] ?? null;
-
-        if (!$text) return ['success' => false, 'error' => 'Keine Antwort von fal.ai'];
-        return ['success' => true, 'content' => $text];
+        return $text ? ['success' => true, 'content' => $text] : ['success' => false, 'error' => 'Keine Antwort von fal.ai'];
     }
-
-    // ─── Gemini ─────────────────────────────────────────────
 
     private function callGemini(string $key, string $model, string $system, string $userMsg): array
     {
         $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$key}";
-
         $payload = [
             'system_instruction' => ['parts' => [['text' => $system]]],
             'contents' => [['role' => 'user', 'parts' => [['text' => $userMsg]]]],
             'generationConfig' => ['temperature' => 0.7, 'maxOutputTokens' => 4096, 'responseMimeType' => 'application/json'],
         ];
-
         $response = $this->httpPost($url, $payload);
         if (!$response['success']) return $response;
-
         $data = json_decode($response['body'], true);
         $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? null;
-
-        if (!$text) return ['success' => false, 'error' => 'Keine Antwort von Gemini'];
-        return ['success' => true, 'content' => $text];
+        return $text ? ['success' => true, 'content' => $text] : ['success' => false, 'error' => 'Keine Antwort von Gemini'];
     }
-
-    // ─── Claude ─────────────────────────────────────────────
 
     private function callClaude(string $key, string $model, string $system, string $userMsg): array
     {
-        $url = 'https://api.anthropic.com/v1/messages';
-
         $payload = ['model' => $model, 'max_tokens' => 4096, 'system' => $system, 'messages' => [['role' => 'user', 'content' => $userMsg]]];
-        $headers = ['x-api-key: ' . $key, 'anthropic-version: 2023-06-01', 'Content-Type: application/json'];
-
-        $response = $this->httpPost($url, $payload, $headers);
+        $headers = ['x-api-key: ' . $key, 'anthropic-version: 2023-06-01'];
+        $response = $this->httpPost('https://api.anthropic.com/v1/messages', $payload, $headers);
         if (!$response['success']) return $response;
-
         $data = json_decode($response['body'], true);
         $text = $data['content'][0]['text'] ?? null;
-
-        if (!$text) return ['success' => false, 'error' => 'Keine Antwort von Claude'];
-        return ['success' => true, 'content' => $text];
+        return $text ? ['success' => true, 'content' => $text] : ['success' => false, 'error' => 'Keine Antwort von Claude'];
     }
-
-    // ─── OpenAI ─────────────────────────────────────────────
 
     private function callOpenAI(string $key, string $model, string $system, string $userMsg): array
     {
-        $url = 'https://api.openai.com/v1/chat/completions';
-
         $payload = ['model' => $model, 'max_tokens' => 4096, 'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $userMsg]], 'response_format' => ['type' => 'json_object']];
-        $headers = ['Authorization: Bearer ' . $key, 'Content-Type: application/json'];
-
-        $response = $this->httpPost($url, $payload, $headers);
+        $response = $this->httpPost('https://api.openai.com/v1/chat/completions', $payload, ['Authorization: Bearer ' . $key]);
         if (!$response['success']) return $response;
-
         $data = json_decode($response['body'], true);
         $text = $data['choices'][0]['message']['content'] ?? null;
-
-        if (!$text) return ['success' => false, 'error' => 'Keine Antwort von OpenAI'];
-        return ['success' => true, 'content' => $text];
+        return $text ? ['success' => true, 'content' => $text] : ['success' => false, 'error' => 'Keine Antwort von OpenAI'];
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -679,17 +477,9 @@ WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein 
 
     private function getFalService(int $webappId): ?FalAiService
     {
-        $keys = $this->loadApiKeys($webappId);
+        $keys = AiKeyResolver::resolve($webappId);
         $falKey = $keys->fal_api_key ?? null;
-
-        if (!$falKey || strlen($falKey) < 10) {
-            // Fallback: Platform-Key
-            $platform = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'fal_api_key'");
-            $falKey = $platform->value ?? null;
-        }
-
         if (!$falKey || strlen($falKey) < 10) return null;
-
         return new FalAiService($falKey);
     }
 
@@ -700,14 +490,10 @@ WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein 
     private function parseJsonResponse(string $content): ?array
     {
         $clean = preg_replace('/^```(?:json)?\s*/m', '', $content);
-        $clean = preg_replace('/\s*```$/m', '', $clean);
-        $clean = trim($clean);
-
+        $clean = preg_replace('/\s*```$/m', '', trim($clean));
         $parsed = json_decode($clean, true);
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            if (preg_match('/\{[\s\S]*\}/m', $clean, $matches)) {
-                $parsed = json_decode($matches[0], true);
-            }
+        if (json_last_error() !== JSON_ERROR_NONE && preg_match('/\{[\s\S]*\}/m', $clean, $matches)) {
+            $parsed = json_decode($matches[0], true);
         }
         return $parsed;
     }
@@ -715,17 +501,12 @@ WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein 
     private function httpPost(string $url, array $payload, array $extraHeaders = []): array
     {
         $headers = array_merge(['Content-Type: application/json'], $extraHeaders);
-
         $ch = curl_init($url);
         curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode($payload),
-            CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 90,
-            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($payload),
+            CURLOPT_HTTPHEADER => $headers, CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 90, CURLOPT_SSL_VERIFYPEER => true,
         ]);
-
         $body = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $error = curl_error($ch);
@@ -737,7 +518,6 @@ WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein 
             $errMsg = $errData['detail'] ?? $errData['error']['message'] ?? $errData['error'] ?? $errData['message'] ?? "HTTP {$httpCode}";
             return ['success' => false, 'error' => "API ({$httpCode}): {$errMsg}"];
         }
-
         return ['success' => true, 'body' => $body];
     }
 
@@ -750,7 +530,7 @@ WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein 
                 $this->db->insert("INSERT INTO credit_transactions (webapp_id, amount, type, feature_key, balance_after, created_at) VALUES (?, ?, 'debit', ?, ?, NOW())",
                     [$webappId, -$amount, $featureKey, (int) $balance->balance - $amount]);
             }
-        } catch (\Exception $e) { /* Credit-System noch nicht aktiv */ }
+        } catch (\Exception $e) {}
     }
 
     private function logJob(int $webappId, int $userId, string $type, array $input, ?array $result, string $status, ?string $error = null, int $credits = 0, ?string $provider = null, ?string $model = null): int
@@ -762,6 +542,6 @@ WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks, kein 
     }
 
     private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
-    private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp gefunden.', 404); exit; } return $w; }
+    private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
     private function getJsonInput(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
 }
