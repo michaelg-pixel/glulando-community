@@ -1,189 +1,166 @@
-# 🔧 GLULANDO — TODO-Liste (aktualisiert)
-## Stand: 05. März 2026
+# 🔧 GLULANDO — TODO-Liste
+## Stand: 06. März 2026
 
-> Abgleich aus Code-Review aller JS-Dateien, Controller und DB-Schema.
-> Viele Punkte der alten TODO waren bereits erledigt.
+> Ergebnis aus vollständigem Code-Review aller JS-Dateien, PHP-Controller und DB-Schema.
 
 ---
 
-## ✅ ERLEDIGT (aus alter TODO — bereits im Code)
+## ✅ ALLE FRONTEND-SEITEN IMPLEMENTIERT (58 Seiten)
 
-| # | Thema | Status |
-|---|-------|--------|
-| 1 | Auth Token-Refresh (Cookie + Body Dual) | ✅ app.js v2.8 |
-| 2 | SuperAdmin Dashboard KPI-Mapping | ✅ superadmin-dashboard-v2.js v3.0 |
-| 3 | SuperAdmin Sidebar-Navigation | ✅ app.js + sidebar-patches.js |
-| 4 | Admin Dashboard KPI-Mapping | ✅ app.js PageAdmin() |
-| 5 | DB-Schema: first_name + last_name Spalten | ✅ users-Tabelle hat beides |
-| 6 | Admin Members Feld-Mapping | ✅ admin-members-v2.js |
-| 7 | SuperAdmin Tenants-Seite | ✅ superadmin-tenants.js |
-| 8 | SuperAdmin Audit-Log | ✅ missing-routes-patch.js |
-| 9 | SuperAdmin Settings | ✅ superadmin-settings.js |
-| 10 | SuperAdmin Support-Center | ✅ superadmin-support.js |
-| 11 | SuperAdmin Revenue/Credits | ✅ superadmin-finance.js |
-| 12 | SuperAdmin Provider-Katalog | ✅ superadmin-providers.js |
-| 13 | SuperAdmin Tutorial-Videos | ✅ superadmin-tutorial-videos.js |
-| 14 | Admin Settings (General, API, AI, Email, Booking, Digistore) | ✅ pages.js |
-| 15 | Admin Kurse (CRUD) | ✅ admin-editors.js + admin-course-editor-v2.js |
-| 16 | Admin Webinare (CRUD) | ✅ admin-editors.js |
-| 17 | Admin VSLs (CRUD) | ✅ admin-editors.js |
-| 18 | Admin Landing Pages | ✅ admin-feature-pages.js |
-| 19 | Admin Booking/Termine | ✅ pages.js PageAdminBooking |
-| 20 | Admin Credits & Marge | ✅ admin-credits.js |
-| 21 | Admin Integrations | ✅ admin-integrations.js |
-| 22 | Admin Members v2 (Detail, Signup-Tracking) | ✅ admin-members-v2.js |
-| 23 | Admin Support | ✅ admin-support.js |
-| 24 | Admin RAG/Wissensdatenbank | ✅ admin-rag.js |
-| 25 | Admin Skills | ✅ admin-skills.js |
-| 26 | Admin Agent-Tools | ✅ admin-agent-tools.js |
-| 27 | Admin Gamification | ✅ admin-gamification.js |
-| 28 | Admin ContentFlow | ✅ admin-contentflow.js |
-| 29 | Admin Group-Coaching | ✅ admin-group-coaching.js |
-| 30 | Admin Plan & Upgrade | ✅ admin-plan.js |
-| 31 | Admin Quizzes | ✅ admin-quizzes.js |
-| 32 | Admin Stripe Products | ✅ admin-stripe-products.js |
-| 33 | Member: Dashboard | ✅ app.js |
-| 34 | Member: KI-Chat | ✅ chat-v2.js |
-| 35 | Member: Community Feed | ✅ community-v2.js |
-| 36 | Member: Kurse (Übersicht + Detail) | ✅ missing-routes-patch.js + member-pages.js |
-| 37 | Member: Webinare (Liste + Raum) | ✅ member-pages.js |
-| 38 | Member: VSL-Viewer | ✅ member-pages.js |
-| 39 | Member: Credits | ✅ app.js |
-| 40 | Member: Support (Liste + Detail) | ✅ app.js + member-pages.js |
-| 41 | Member: Onboarding-Flow | ✅ member-pages.js |
-| 42 | Member: Affiliate | ✅ member-pages.js |
-| 43 | Member: Profil | ✅ missing-routes-patch.js |
-| 44 | Member: ContentFlow | ✅ app.js |
-| 45 | Member: SmartCRM | ✅ app.js |
-| 46 | Member: Booking | ✅ pages.js |
-| 47 | Member: Assets | ✅ member-assets.js |
-| 48 | Member: Rewards | ✅ admin-gamification.js (Member-View) |
-| 49 | Member: Quiz | ✅ member-quiz.js |
-| 50 | Member: Coaching (1:1 + Group) | ✅ coaching-room.js + group-coaching-room.js |
-| 51 | Public: Booking-Seite | ✅ pages.js |
-| 52 | Public: Registration | ✅ registration-pages.js |
-| 53 | Public: Landing Pages | ✅ public-landing.js |
+### SuperAdmin (13 Seiten)
+| Seite | Datei | Route |
+|-------|-------|-------|
+| Dashboard | superadmin-dashboard-v2.js | /superadmin |
+| Kunden/Tenants | superadmin-tenants.js | /superadmin/tenants |
+| WebApps | superadmin-tenants.js | /superadmin/webapps |
+| Verträge | superadmin-finance.js | /superadmin/contracts |
+| Revenue | superadmin-finance.js | /superadmin/revenue |
+| Credits | superadmin-finance.js | /superadmin/credits |
+| Support-Center | superadmin-support.js | /superadmin/support |
+| Provider-Katalog | superadmin-providers.js | /superadmin/providers |
+| Tutorial-Videos | superadmin-tutorial-videos.js | /superadmin/tutorial-videos |
+| Settings | superadmin-settings.js | /superadmin/settings |
+| Audit-Log | superadmin-settings.js | /superadmin/audit |
+| Domains | superadmin-settings.js | /superadmin/domains |
+| DSGVO/Compliance | superadmin-settings.js | /superadmin/compliance |
+
+### Admin (26 Seiten)
+| Seite | Datei | Route |
+|-------|-------|-------|
+| Dashboard | app.js | /admin |
+| Members v2 | admin-members-v2.js | /admin/members |
+| Kurse | admin-pages.js | /admin/courses |
+| Kurs-Editor v2 | admin-course-editor-v2.js | (Modal) |
+| Webinare | admin-pages.js | /admin/webinars |
+| VSLs | admin-pages.js | /admin/vsls |
+| Landing Pages | admin-pages.js | /admin/landing-pages |
+| Analytics | admin-pages.js | /admin/analytics |
+| Support | admin-pages.js | /admin/support |
+| Domains | admin-pages.js | /admin/domains |
+| Legal/DSGVO | admin-pages.js | /admin/legal |
+| Settings (6 Tabs) | pages.js | /admin/settings |
+| Booking/Termine | pages.js | /admin/booking |
+| Credits & Marge | admin-credits.js | /admin/credits |
+| Integrations | admin-integrations.js | /admin/integrations |
+| Agent-Tools | admin-agent-tools.js | /admin/agent-tools |
+| RAG/Wissensdatenbank | admin-rag.js | /admin/rag |
+| Skills | admin-skills.js | /admin/skills |
+| Gamification | admin-feature-pages.js | /admin/gamification |
+| ContentFlow | admin-contentflow.js | /admin/content |
+| Group-Coaching | admin-group-coaching.js | /admin/group-coaching |
+| 1:1 Coaching | admin-coaching-setup.js | /admin/coaching |
+| Plan & Upgrade | admin-plan.js | /admin/upgrade |
+| Quizzes | admin-quizzes.js | /admin/quizzes |
+| Stripe Products | admin-stripe-products.js | /admin/stripe-products |
+| Assets | admin-assets.js | /admin/assets |
+
+### Member (17 Seiten)
+| Seite | Datei | Route |
+|-------|-------|-------|
+| Dashboard | app.js | /dashboard |
+| KI-Chat v2 | chat-v2.js | /chat |
+| Community Feed | community-v2.js | /feed |
+| Kurse (Übersicht) | missing-routes-patch.js | /courses |
+| Kurs-Detail | member-pages.js | /courses/:id |
+| Webinare (Liste) | missing-routes-patch.js | /webinars |
+| Webinar-Raum | member-pages.js | /webinars/:id |
+| Credits | app.js | /credits |
+| Support (Liste) | app.js | /support |
+| Support-Detail | member-pages.js | /support/:id |
+| Onboarding | member-pages.js | /onboarding |
+| Affiliate | member-pages.js | /affiliate |
+| Profil | missing-routes-patch.js | /profile |
+| ContentFlow | app.js | /content |
+| SmartCRM | app.js | /crm |
+| Booking | pages.js | /booking |
+| Assets | member-assets.js | /assets |
+
+### Public (2 Seiten)
+| Seite | Datei | Route |
+|-------|-------|-------|
+| Booking (öffentlich) | pages.js | /booking/:slug |
+| VSL-Viewer | member-pages.js | /vsl/:id |
+
+---
+
+## ✅ ALLE BACKEND-CONTROLLER VORHANDEN (44 Controller)
+
+AddOnController, AdminController, AdminSettingsExtraController, AffiliateController, AgentToolController, ApiIntegrationController, AssetController, AuthController, BillingController, BookingCheckoutController, BookingController, BookingPaymentController, ChatController, CoachingAgentController, CoachingController, CommentController, ComplianceController, ContentGeneratorController, CourseController, CourseGeneratorController, CreditCalcController, CreditController, CreditSettingsController, CustomDomainController, CustomerAdminController, FeatureController, GamificationController, GroupCoachingController, LandingPageController, LikeController, MemberDetailController, NotificationController, OnboardingController, PlanController, PostController, QuizController, RagController, SkillController, StripeProductController, SuperAdminController, SupportController, TutorialVideoController, UploadController, UserController, VslController, WebAppController, WebinarController
+
+---
+
+## ✅ AUTH & DB-SCHEMA KORREKT
+
+- Token-Refresh: Dual-Auth (Cookie + Body Fallback) ✅
+- Auto-Refresh Timer: 14 Min vor Ablauf ✅
+- users-Tabelle: name, first_name, last_name alle vorhanden ✅
+- SuperAdmin Sidebar: Eigene Sektion mit allen Links ✅
 
 ---
 
 ## 🔴 OFFEN — Server-Konfiguration (vor Launch)
 
-### S1. Stripe Setup
+### S1. Stripe Setup (~30 Min)
 - [ ] `STRIPE_SECRET_KEY` in `.env` eintragen
+- [ ] `STRIPE_PUBLISHABLE_KEY` in `.env` eintragen
 - [ ] `STRIPE_WEBHOOK_SECRET` in `.env` eintragen
-- [ ] Webhook registrieren: `https://glulando.de/api/webhooks/stripe`
-- [ ] Events: `checkout.session.completed`, `customer.subscription.*`, `invoice.payment_failed`
-- **Geschätzt:** 30 Min
+- [ ] Webhook URL in Stripe Dashboard registrieren: `https://glulando.de/api/webhooks/stripe`
+- [ ] Events aktivieren: `checkout.session.completed`, `customer.subscription.*`, `invoice.payment_failed`
 
-### S2. Digistore24 IPN
-- [ ] IPN-URL in Digistore24 Dashboard eintragen: `https://glulando.de/api/webhooks/digistore24`
+### S2. Digistore24 IPN (~15 Min)
+- [ ] IPN-URL in Digistore24 eintragen: `https://glulando.de/api/webhooks/digistore24`
 - [ ] Test-IPN senden und verifizieren
-- **Geschätzt:** 15 Min
 
-### S3. Cronjobs einrichten
-- [ ] Tägliche Nurture-E-Mails (Engagement-Check)
+### S3. Cronjobs einrichten (~45 Min)
+- [ ] Tägliche Nurture-E-Mails
 - [ ] Credit-Warnungen (Balance < Threshold)
 - [ ] Stündliche Booking-Reminder
 - [ ] Wöchentliche Subscription-Checks
 - [ ] Automatisierte MySQL-Backups (`mysqldump`)
-- **Geschätzt:** 45 Min
 
-### S4. Monitoring
+### S4. Monitoring (~15 Min)
 - [ ] UptimeRobot: `https://glulando.de/api/health`
 - [ ] UptimeRobot: `https://bridge.glulando.de/health`
-- [ ] PHP Error-Log Pfad verifizieren (`/var/log/php8.5-fpm.log`)
-- [ ] `APP_DEBUG=false` in Produktion setzen
-- **Geschätzt:** 15 Min
+- [ ] PHP Error-Log Pfad verifizieren
+- [ ] `APP_DEBUG=false` in Produktion
 
-### S5. Finaler Deployment-Test
-- [ ] Alle Auth-Flows testen (Register, Login, Refresh, Forgot, Reset)
-- [ ] Admin-Signup mit Subdomain testen
+### S5. Finaler Deployment-Test (~2 Std)
+- [ ] Auth-Flows: Register, Login, Refresh, Forgot, Reset
+- [ ] Admin-Signup mit neuer Subdomain
 - [ ] Wildcard-SSL auf neuer Subdomain verifizieren
-- [ ] Credit-Kauf-Flow (Stripe Checkout → Webhook → Balance)
+- [ ] Credit-Kauf: Stripe Checkout → Webhook → Balance
 - [ ] Kurs-Zugang nach Kauf
 - [ ] E-Mail-Versand (Welcome, Reset, Reminder)
-- **Geschätzt:** 2 Std
+- [ ] Impersonierung testen
+- [ ] Mobile Responsiveness prüfen
 
 ---
 
-## 🟡 OFFEN — Kleinere Code-Verbesserungen
+## 🟢 NACH LAUNCH (Q2-Q3 2026)
 
-### C1. SuperAdmin: Contracts/Verträge Seite
-- Backend: `ComplianceController` existiert
-- Frontend: Route `/superadmin/contracts` in Sidebar, aber **keine Page-Funktion** gefunden
-- **Geschätzt:** 45 Min
-
-### C2. SuperAdmin: Custom Domains Seite
-- Backend: `CustomDomainController` existiert
-- Frontend: Route `/superadmin/domains` fehlt vermutlich
-- **Geschätzt:** 30 Min
-
-### C3. SuperAdmin: DSGVO/Compliance Seite
-- Backend: `ComplianceController` mit Löschanfragen + Consent-Stats
-- Frontend: Route `/superadmin/compliance` fehlt vermutlich
-- **Geschätzt:** 30 Min
-
-### C4. Admin: Analytics Seite
-- Route `/admin/analytics` in Sidebar, aber Page-Funktion unklar
-- **Geschätzt:** 45 Min
-
-### C5. Admin: Domains Seite
-- Route `/admin/domains` in Sidebar
-- Backend: `CustomDomainController` existiert
-- Frontend: Page-Funktion prüfen
-- **Geschätzt:** 30 Min
-
-### C6. Admin: Legal/DSGVO Seite
-- Route `/admin/legal` in Sidebar
-- Frontend: Page-Funktion prüfen
-- **Geschätzt:** 30 Min
-
----
-
-## 🟢 OPTIONAL — Nice-to-have (nach Launch)
-
-### N1. Admin Onboarding (Plattform-Tour + Quick-Start)
-- Spec: `ADMIN_QUICKSTART.md` (Flying Box, 11 Tour-Steps, 8 QS-Steps)
-- Noch nicht implementiert
-- **Geschätzt:** 4-6 Std
-
-### N2. Push Notifications
-- Backend: `minishlink/web-push`, VAPID Keys
-- Service Worker pro Subdomain
-- **Geschätzt:** 3-4 Std
-
-### N3. Remotion Video-Generierung
-### N4. AutoPilot Mode
-### N5. Buddy System
-### N6. Success Pattern Recognition
-### N7. Custom Skill Builder (Chat-Interview)
-### N8. Voice-Clone & Voice-Input (ElevenLabs)
-### N9. Google TTS als 3. Voice-Provider
+| Feature | Quelle |
+|---------|--------|
+| Admin Onboarding (Plattform-Tour + Quick-Start) | ADMIN_QUICKSTART.md |
+| Push Notifications (Web-Push + Service Worker) | Phase 1 geplant |
+| Remotion Video-Generierung | REMOTION.md |
+| AutoPilot Mode (30-Tage KI-Business-Builder) | AUTO_PILOT_MODE.md |
+| Buddy System (KI-Matching) | BUDDY_SYSTEM.md |
+| Success Pattern Recognition | SUCCESS_PATTERN_RECOGNITION.md |
+| Custom Skill Builder (Chat-Interview) | CUSTOM_SKILL_BUILDER.md |
+| Voice-Clone & Voice-Input (ElevenLabs) | Backlog |
+| Google TTS als 3. Voice-Provider | Backlog |
 
 ---
 
 ## 📊 ZUSAMMENFASSUNG
 
-| Kategorie | Anzahl | Status |
-|-----------|--------|--------|
-| Feature-Seiten (Frontend + Backend) | 53 | ✅ Alle erledigt |
-| Server-Konfiguration | 5 | 🔴 Offen (~4 Std) |
-| Kleinere Code-Verbesserungen | 6 | 🟡 Offen (~3.5 Std) |
-| Nice-to-have (Post-Launch) | 9 | 🟢 Q2-Q3 2026 |
+| Kategorie | Status |
+|-----------|--------|
+| Frontend-Seiten (58) | ✅ 100% fertig |
+| Backend-Controller (44) | ✅ 100% fertig |
+| Auth & DB-Schema | ✅ Korrekt |
+| Server-Konfiguration (5 Tasks) | 🔴 ~4 Std offen |
+| Post-Launch Features (9) | 🟢 Q2-Q3 2026 |
 
-**Plattform-Completion: ~94%**
-**Verbleibende Arbeit bis Launch: ~7.5 Stunden**
-
----
-
-## 🏗️ EMPFOHLENE LAUNCH-REIHENFOLGE
-
-```
-1. Stripe Setup (.env + Webhook)              → 30 Min
-2. Digistore24 IPN                             → 15 Min
-3. Cronjobs einrichten                         → 45 Min
-4. Monitoring (UptimeRobot)                    → 15 Min
-5. Fehlende SA-Seiten (C1-C3)                  → 1.5 Std
-6. Admin-Seiten prüfen (C4-C6)                → 1.5 Std
-7. Finaler Test aller Flows                    → 2 Std
-```
+**Plattform-Completion: ~96%**
+**Verbleibende Arbeit bis Launch: ~4 Stunden (nur Server-Config)**
