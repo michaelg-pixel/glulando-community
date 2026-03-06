@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Webinar Controller v3.2
- * UPDATE 06.03.2026: + slug, landing_config, thank_you_config, autoresponder_config
+ * glulando.de — Webinar Controller v3.3
+ * UPDATE: create/update akzeptiert jetzt scarcity, seats, viewer_growth, countdown + Fake-Chats Batch-API
  */
 
 namespace Glulando\Controllers;
@@ -122,23 +122,28 @@ class WebinarController
         $id = $this->db->insert(
             "INSERT INTO webinars (webapp_id, title, description, thumbnail_url, video_url,
              scheduled_at, duration_minutes, status, type,
-             chat_enabled, fake_viewer_count,
+             chat_enabled, fake_viewer_count, fake_viewer_growth,
              cta_timestamp, cta_text, cta_button_text, cta_url,
              offer_timestamp, offer_title, offer_price, offer_url,
              exit_popup_enabled, exit_popup_text, replay_available, registration_required,
+             scarcity_text, scarcity_at_second, seats_total, seats_display, countdown_expires_at,
              evergreen_schedule, slug, landing_template, landing_config, autoresponder_config, thank_you_config,
              created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
             [
                 $webapp->id, $title,
                 $input['description'] ?? '', $input['thumbnail_url'] ?? null, $input['video_url'] ?? null,
                 $input['scheduled_at'] ?? null, $input['duration_minutes'] ?? 60,
                 $input['status'] ?? 'upcoming', 'evergreen',
                 $input['chat_enabled'] ?? 1, $input['fake_viewer_count'] ?? 0,
+                $input['fake_viewer_growth'] ?? 0.1,
                 $input['cta_timestamp'] ?? 0, $input['cta_text'] ?? null, $input['cta_button_text'] ?? 'Jetzt kaufen', $input['cta_url'] ?? null,
                 $input['offer_timestamp'] ?? 0, $input['offer_title'] ?? null, $input['offer_price'] ?? null, $input['offer_url'] ?? null,
                 $input['exit_popup_enabled'] ?? 0, $input['exit_popup_text'] ?? null,
                 $input['replay_available'] ?? 1, $input['registration_required'] ?? 0,
+                $input['scarcity_text'] ?? null, $input['scarcity_at_second'] ?? null,
+                $input['seats_total'] ?? null, $input['seats_display'] ?? null,
+                $input['countdown_expires_at'] ?? null,
                 $scheduleJson,
                 $input['slug'] ?? null,
                 $input['landing_template'] ?? 'classic',
@@ -162,10 +167,11 @@ class WebinarController
 
         $allowed = ['title', 'description', 'thumbnail_url', 'video_url', 'scheduled_at',
                      'duration_minutes', 'status', 'type',
-                     'chat_enabled', 'fake_viewer_count',
+                     'chat_enabled', 'fake_viewer_count', 'fake_viewer_growth',
                      'cta_timestamp', 'cta_text', 'cta_button_text', 'cta_url',
                      'offer_timestamp', 'offer_title', 'offer_price', 'offer_url',
                      'exit_popup_enabled', 'exit_popup_text', 'replay_available', 'registration_required',
+                     'scarcity_text', 'scarcity_at_second', 'seats_total', 'seats_display', 'countdown_expires_at',
                      'evergreen_schedule',
                      'slug', 'landing_template', 'landing_config', 'autoresponder_config', 'thank_you_config'];
 
@@ -174,7 +180,6 @@ class WebinarController
             if (array_key_exists($f, $input)) {
                 $fields[] = "{$f} = ?";
                 $val = $input[$f];
-                // JSON-Felder normalisieren
                 if (in_array($f, ['evergreen_schedule', 'landing_config', 'autoresponder_config', 'thank_you_config']) && !is_string($val) && $val !== null) {
                     $val = json_encode($val);
                 }
@@ -188,6 +193,43 @@ class WebinarController
         Response::success(null, 'Webinar aktualisiert.');
     }
 
+    // ═══════════════════════════════════════════════════════════
+    // FAKE CHATS — Batch-Insert (fuer KI-generierte Webinare)
+    // ═══════════════════════════════════════════════════════════
+
+    public function saveFakeChats(array $params): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+        $input = $this->getJsonInput();
+        $webinarId = (int) ($params['id'] ?? 0);
+
+        $w = $this->db->queryOne("SELECT id FROM webinars WHERE id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
+        if (!$w) { Response::error('Webinar nicht gefunden.', 404); }
+
+        $chats = $input['chats'] ?? [];
+        if (empty($chats)) { Response::success(null, 'Keine Chat-Nachrichten.'); return; }
+
+        // Bestehende loeschen und neu einfuegen
+        $this->db->execute("DELETE FROM webinar_fake_chats WHERE webinar_id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
+
+        $count = 0;
+        foreach ($chats as $chat) {
+            $name = trim($chat['name'] ?? '');
+            $message = trim($chat['message'] ?? '');
+            $showAt = (int) ($chat['show_at_second'] ?? 0);
+            if (empty($name) || empty($message)) continue;
+
+            $this->db->insert(
+                "INSERT INTO webinar_fake_chats (webinar_id, webapp_id, name, message, show_at_second) VALUES (?, ?, ?, ?, ?)",
+                [$webinarId, $webapp->id, $name, $message, $showAt]
+            );
+            $count++;
+        }
+
+        Response::success(['count' => $count, 'webinar_id' => $webinarId], "{$count} Chat-Nachrichten gespeichert.");
+    }
+
     public function delete(array $params): void
     {
         $user = $this->getAuthUser();
@@ -195,6 +237,7 @@ class WebinarController
         $webinarId = (int) ($params['id'] ?? 0);
         $w = $this->db->queryOne("SELECT id FROM webinars WHERE id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
         if (!$w) { Response::error('Webinar nicht gefunden.', 404); }
+        $this->db->execute("DELETE FROM webinar_fake_chats WHERE webinar_id = ?", [$webinarId]);
         $this->db->execute("DELETE FROM webinar_registrations WHERE webinar_id = ?", [$webinarId]);
         $this->db->execute("DELETE FROM webinars WHERE id = ?", [$webinarId]);
         Response::success(null, 'Webinar geloescht.');
@@ -228,6 +271,7 @@ class WebinarController
             'status' => $w->status, 'type' => $w->type ?? 'evergreen',
             'chat_enabled' => (bool) ($w->chat_enabled ?? true),
             'fake_viewer_count' => (int) ($w->fake_viewer_count ?? 0),
+            'fake_viewer_growth' => (float) ($w->fake_viewer_growth ?? 0.1),
             'cta_timestamp' => (int) ($w->cta_timestamp ?? 0), 'cta_text' => $w->cta_text,
             'cta_button_text' => $w->cta_button_text ?? 'Jetzt kaufen', 'cta_url' => $w->cta_url,
             'offer_timestamp' => (int) ($w->offer_timestamp ?? 0), 'offer_title' => $w->offer_title,
@@ -237,6 +281,11 @@ class WebinarController
             'replay_available' => (bool) ($w->replay_available ?? true),
             'registration_required' => (bool) ($w->registration_required ?? false),
             'registrations_count' => (int) ($w->registrations_count ?? 0),
+            'scarcity_text' => $w->scarcity_text ?? null,
+            'scarcity_at_second' => $w->scarcity_at_second ? (int) $w->scarcity_at_second : null,
+            'seats_total' => $w->seats_total ? (int) $w->seats_total : null,
+            'seats_display' => $w->seats_display ? (int) $w->seats_display : null,
+            'countdown_expires_at' => $w->countdown_expires_at ?? null,
             'evergreen_schedule' => $schedule,
             'slug' => $w->slug ?? null,
             'landing_template' => $w->landing_template ?? 'classic',
