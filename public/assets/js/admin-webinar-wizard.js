@@ -1,7 +1,7 @@
 /**
- * glulando.de — Admin Webinar Wizard v1.0
+ * glulando.de — Admin Webinar Wizard v1.1
  * Interaktiver KI-Chat-Wizard fuer Webinar-Erstellung
- * Nutzt gleiche CSS-Klassen wie CourseWizard (cw-*)
+ * Nutzt gleiche CSS-Klassen wie CourseWizard (cw-*), eigene IDs (ww-*)
  */
 
 window.WebinarWizard = {
@@ -20,7 +20,6 @@ window.WebinarWizard = {
         document.getElementById('ww-overlay')?.remove();
         const o = document.createElement('div');
         o.id = 'ww-overlay';
-        o.className = 'cw-overlay-wrap';
         o.innerHTML = `
         <div class="cw-panel">
             <div class="cw-header">
@@ -180,7 +179,7 @@ window.WebinarWizard = {
         document.getElementById('ww-input-area').style.display = 'none';
         this._msg('ai', `
             <div class="cw-progress">
-                <div class="cw-progress-bar"><div class="cw-progress-fill" style="width:30%"></div></div>
+                <div class="cw-progress-bar"><div class="cw-progress-fill" style="width:50%"></div></div>
                 <div class="cw-progress-text">Webinar wird erstellt...</div>
             </div>`);
 
