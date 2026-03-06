@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando — Public Routes (kein Login nötig)
- * Auth, Webhooks, Legal, Landing Pages, SmartBooking, Health
+ * Auth, Webhooks, Legal, Landing Pages, SmartBooking, Webinar-Landing, Health
  */
 
 use Glulando\Controllers\AuthController;
@@ -13,6 +13,7 @@ use Glulando\Controllers\LandingPageController;
 use Glulando\Controllers\BookingController;
 use Glulando\Controllers\BookingCheckoutController;
 use Glulando\Controllers\BookingPaymentController;
+use Glulando\Controllers\WebinarLandingController;
 
 return function ($router) {
 
@@ -43,6 +44,11 @@ return function ($router) {
     // Landing Pages public
     $router->get('/api/v1/p/{slug}', [LandingPageController::class, 'showPublic']);
     $router->post('/api/v1/p/{slug}/optin', [LandingPageController::class, 'optinSubmit']);
+
+    // Webinar Landing Pages (öffentlich, kein Login)
+    $router->get('/w/{slug}', [WebinarLandingController::class, 'page']);
+    $router->post('/api/v1/webinar-reg/{id}/submit', [WebinarLandingController::class, 'submit']);
+    $router->get('/api/v1/webinar-reg/confirm/{token}', [WebinarLandingController::class, 'confirm']);
 
     // SmartBooking public
     $router->get('/api/v1/booking/{slug}/available', [BookingController::class, 'bookingAvailable']);
