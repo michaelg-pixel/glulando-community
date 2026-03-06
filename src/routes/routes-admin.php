@@ -39,6 +39,7 @@ use Glulando\Controllers\BookingController;
 use Glulando\Controllers\GamificationController;
 use Glulando\Controllers\StripeProductController;
 use Glulando\Controllers\TranscribeController;
+use Glulando\Controllers\CertificateController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -219,6 +220,11 @@ return function ($router) {
         $r->post('/quizzes/{id}/generate', [QuizController::class, 'generate']);
         $r->post('/quizzes/{id}/import', [QuizController::class, 'importGenerated']);
         $r->get('/quizzes/{id}/stats', [QuizController::class, 'stats']);
+
+        // Certificates
+        $r->get('/courses/{courseId}/certificate', [CertificateController::class, 'getTemplate']);
+        $r->post('/courses/{courseId}/certificate', [CertificateController::class, 'saveTemplate']);
+        $r->get('/courses/{courseId}/certificate/issued', [CertificateController::class, 'listIssued']);
 
         // Assets
         $r->get('/assets', [AssetController::class, 'adminIndex']);
