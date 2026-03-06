@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando.de — Certificate Controller v2.0
- * + bg_image_url, send_email
- * + renderHtml liefert alle Template-Felder
+ * glulando.de — Certificate Controller v2.1
+ * + memberStatus liefert video_progress + require_all_videos Flag
  */
 
 namespace Glulando\Controllers;
@@ -19,25 +18,13 @@ class CertificateController
         $this->db = Database::getInstance();
     }
 
-    // ═══════════════════════════════════════════════════════════
-    //  ADMIN
-    // ═══════════════════════════════════════════════════════════
-
     public function getTemplate(array $params): void
     {
         $user = $this->auth();
         $webapp = $this->webapp($user);
         $courseId = (int)($params['courseId'] ?? 0);
-
-        $cert = $this->db->queryOne(
-            "SELECT * FROM course_certificates WHERE webapp_id = ? AND course_id = ?",
-            [$webapp->id, $courseId]
-        );
-        $quizCount = $this->db->queryOne(
-            "SELECT COUNT(*) as cnt FROM quizzes WHERE webapp_id = ? AND course_id = ? AND status = 'published'",
-            [$webapp->id, $courseId]
-        );
-
+        $cert = $this->db->queryOne("SELECT * FROM course_certificates WHERE webapp_id = ? AND course_id = ?", [$webapp->id, $courseId]);
+        $quizCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM quizzes WHERE webapp_id = ? AND course_id = ? AND status = 'published'", [$webapp->id, $courseId]);
         Response::success(['certificate' => $cert, 'quiz_count' => (int)($quizCount->cnt ?? 0)]);
     }
 
@@ -93,17 +80,9 @@ class CertificateController
         $user = $this->auth();
         $webapp = $this->webapp($user);
         $courseId = (int)($params['courseId'] ?? 0);
-
-        $certs = $this->db->query(
-            "SELECT ic.*, u.display_name, u.email FROM issued_certificates ic LEFT JOIN users u ON u.id = ic.user_id WHERE ic.webapp_id = ? AND ic.course_id = ? ORDER BY ic.issued_at DESC",
-            [$webapp->id, $courseId]
-        );
+        $certs = $this->db->query("SELECT ic.*, u.display_name, u.email FROM issued_certificates ic LEFT JOIN users u ON u.id = ic.user_id WHERE ic.webapp_id = ? AND ic.course_id = ? ORDER BY ic.issued_at DESC", [$webapp->id, $courseId]);
         Response::success(['certificates' => $certs]);
     }
-
-    // ═══════════════════════════════════════════════════════════
-    //  MEMBER
-    // ═══════════════════════════════════════════════════════════
 
     public function memberStatus(array $params): void
     {
@@ -118,14 +97,20 @@ class CertificateController
         $quizProgress = $this->getQuizProgress($webapp->id, $courseId, $user->sub, $cert->min_quiz_score);
 
         $eligible = $quizProgress['all_passed'];
+        $videoProgress = null;
         if ($cert->require_all_videos) {
-            $vp = $this->getVideoProgress($webapp->id, $courseId, $user->sub);
-            $eligible = $eligible && $vp['all_completed'];
+            $videoProgress = $this->getVideoProgress($webapp->id, $courseId, $user->sub);
+            $eligible = $eligible && $videoProgress['all_completed'];
         }
 
         Response::success([
-            'available' => true, 'eligible' => $eligible, 'issued' => $issued,
-            'quiz_progress' => $quizProgress, 'certificate_title' => $cert->title,
+            'available' => true,
+            'eligible' => $eligible,
+            'issued' => $issued,
+            'quiz_progress' => $quizProgress,
+            'video_progress' => $videoProgress,
+            'require_all_videos' => (bool)$cert->require_all_videos,
+            'certificate_title' => $cert->title,
         ]);
     }
 
@@ -170,10 +155,7 @@ class CertificateController
         $certNumber = $params['number'] ?? '';
 
         $issued = $this->db->queryOne(
-            "SELECT ic.*, cc.title as cert_title, cc.subtitle, cc.description, cc.issuer_name, cc.issuer_title, 
-                    cc.signature_url, cc.logo_url, cc.bg_image_url, cc.bg_color, cc.accent_color, cc.text_color
-             FROM issued_certificates ic JOIN course_certificates cc ON cc.id = ic.certificate_id
-             WHERE ic.certificate_number = ? AND ic.webapp_id = ?",
+            "SELECT ic.*, cc.title as cert_title, cc.subtitle, cc.description, cc.issuer_name, cc.issuer_title, cc.signature_url, cc.logo_url, cc.bg_image_url, cc.bg_color, cc.accent_color, cc.text_color FROM issued_certificates ic JOIN course_certificates cc ON cc.id = ic.certificate_id WHERE ic.certificate_number = ? AND ic.webapp_id = ?",
             [$certNumber, $webapp->id]
         );
         if (!$issued) { Response::error('Nicht gefunden.', 404); return; }
@@ -182,20 +164,12 @@ class CertificateController
             $isAdmin = $this->db->queryOne("SELECT 1 FROM users WHERE id = ? AND role IN ('admin','superadmin')", [$user->sub]);
             if (!$isAdmin) { Response::error('Nicht berechtigt.', 403); return; }
         }
-
         Response::success(['certificate' => $issued]);
     }
 
-    // ═══════════════════════════════════════════════════════════
-    //  HELPERS
-    // ═══════════════════════════════════════════════════════════
-
     private function getQuizProgress(int $wid, int $cid, int $uid, int $min): array
     {
-        $quizzes = $this->db->query(
-            "SELECT q.id, q.title, (SELECT MAX(qa.passed) FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.user_id = ?) as best_passed, (SELECT MAX(qa2.percentage) FROM quiz_attempts qa2 WHERE qa2.quiz_id = q.id AND qa2.user_id = ?) as best_score FROM quizzes q WHERE q.webapp_id = ? AND q.course_id = ? AND q.status = 'published'",
-            [$uid, $uid, $wid, $cid]
-        );
+        $quizzes = $this->db->query("SELECT q.id, q.title, (SELECT MAX(qa.passed) FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.user_id = ?) as best_passed, (SELECT MAX(qa2.percentage) FROM quiz_attempts qa2 WHERE qa2.quiz_id = q.id AND qa2.user_id = ?) as best_score FROM quizzes q WHERE q.webapp_id = ? AND q.course_id = ? AND q.status = 'published'", [$uid, $uid, $wid, $cid]);
         $total = count($quizzes); $passed = 0; $sum = 0;
         foreach ($quizzes as $q) { $s = (float)($q->best_score ?? 0); $sum += $s; if ($q->best_passed && $s >= $min) $passed++; }
         return ['total_count' => $total, 'passed_count' => $passed, 'all_passed' => $total > 0 && $passed >= $total, 'avg_score' => $total > 0 ? round($sum / $total, 1) : 0, 'quizzes' => $quizzes];
