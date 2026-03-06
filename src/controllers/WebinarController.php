@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Webinar Controller v3
- * UPDATE 01.03.2026 #10: index() erkennt Admin-Kontext automatisch
+ * glulando.de — Webinar Controller v3.1
+ * UPDATE 06.03.2026: evergreen_schedule JSON support
  */
 
 namespace Glulando\Controllers;
@@ -20,10 +20,6 @@ class WebinarController
 
     // ─── User/Admin Endpunkte ───────────────────────────────
 
-    /**
-     * GET /api/v1/webinars  oder  /api/v1/admin/webinars
-     * Erkennt automatisch ob Admin → alle Felder, oder Member → limitierte Felder
-     */
     public function index(array $params): void
     {
         $user = $this->getAuthUser();
@@ -60,9 +56,6 @@ class WebinarController
         Response::success(['webinars' => $items, 'count' => count($items)]);
     }
 
-    /**
-     * Admin-spezifisch: Gibt ALLE Felder + Registrierungen zurück
-     */
     public function adminIndex(array $params): void
     {
         $user = $this->getAuthUser();
@@ -89,9 +82,7 @@ class WebinarController
             [$webinarId, $webapp->id]
         );
 
-        if (!$w) {
-            Response::error('Webinar nicht gefunden.', 404);
-        }
+        if (!$w) { Response::error('Webinar nicht gefunden.', 404); }
 
         Response::success([
             'webinar' => [
@@ -107,6 +98,7 @@ class WebinarController
                 'chat_enabled'     => (bool) $w->chat_enabled,
                 'viewer_count'     => (int) ($w->fake_viewer_count ?? 0) + rand(5, 20),
                 'replay_available' => (bool) ($w->replay_available ?? true),
+                'evergreen_schedule' => $w->evergreen_schedule ? json_decode($w->evergreen_schedule) : null,
             ],
             'cta' => [
                 'timestamp'    => (int) $w->cta_timestamp,
@@ -165,6 +157,14 @@ class WebinarController
         $title = trim($input['title'] ?? '');
         if (empty($title)) { Response::error('Titel ist erforderlich.', 422); }
 
+        // Normalize evergreen_schedule to JSON string
+        $scheduleJson = null;
+        if (!empty($input['evergreen_schedule'])) {
+            $scheduleJson = is_string($input['evergreen_schedule'])
+                ? $input['evergreen_schedule']
+                : json_encode($input['evergreen_schedule']);
+        }
+
         $id = $this->db->insert(
             "INSERT INTO webinars (webapp_id, title, description, thumbnail_url, video_url,
              scheduled_at, duration_minutes, status, type,
@@ -172,18 +172,19 @@ class WebinarController
              cta_timestamp, cta_text, cta_button_text, cta_url,
              offer_timestamp, offer_title, offer_price, offer_url,
              exit_popup_enabled, exit_popup_text, replay_available, registration_required,
-             created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+             evergreen_schedule, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
             [
                 $webapp->id, $title,
                 $input['description'] ?? '', $input['thumbnail_url'] ?? null, $input['video_url'] ?? null,
                 $input['scheduled_at'] ?? null, $input['duration_minutes'] ?? 60,
-                $input['status'] ?? 'upcoming', $input['type'] ?? 'evergreen',
+                $input['status'] ?? 'upcoming', 'evergreen',
                 $input['chat_enabled'] ?? 1, $input['fake_viewer_count'] ?? 0,
                 $input['cta_timestamp'] ?? 0, $input['cta_text'] ?? null, $input['cta_button_text'] ?? 'Jetzt kaufen', $input['cta_url'] ?? null,
                 $input['offer_timestamp'] ?? 0, $input['offer_title'] ?? null, $input['offer_price'] ?? null, $input['offer_url'] ?? null,
                 $input['exit_popup_enabled'] ?? 0, $input['exit_popup_text'] ?? null,
                 $input['replay_available'] ?? 1, $input['registration_required'] ?? 0,
+                $scheduleJson,
             ]
         );
 
@@ -205,13 +206,19 @@ class WebinarController
                      'chat_enabled', 'fake_viewer_count',
                      'cta_timestamp', 'cta_text', 'cta_button_text', 'cta_url',
                      'offer_timestamp', 'offer_title', 'offer_price', 'offer_url',
-                     'exit_popup_enabled', 'exit_popup_text', 'replay_available', 'registration_required'];
+                     'exit_popup_enabled', 'exit_popup_text', 'replay_available', 'registration_required',
+                     'evergreen_schedule'];
 
         $fields = []; $values = [];
         foreach ($allowed as $f) {
             if (array_key_exists($f, $input)) {
                 $fields[] = "{$f} = ?";
-                $values[] = $input[$f];
+                // Normalize schedule to JSON string
+                if ($f === 'evergreen_schedule' && !is_string($input[$f])) {
+                    $values[] = json_encode($input[$f]);
+                } else {
+                    $values[] = $input[$f];
+                }
             }
         }
         if (empty($fields)) { Response::error('Keine Änderungen.', 422); }
@@ -258,6 +265,12 @@ class WebinarController
 
     private function formatWebinar(object $w): array
     {
+        $schedule = null;
+        if (!empty($w->evergreen_schedule)) {
+            $decoded = json_decode($w->evergreen_schedule, true);
+            $schedule = $decoded ?: null;
+        }
+
         return [
             'id'                   => $w->id,
             'title'                => $w->title,
@@ -283,6 +296,7 @@ class WebinarController
             'replay_available'     => (bool) ($w->replay_available ?? true),
             'registration_required'=> (bool) ($w->registration_required ?? false),
             'registrations_count'  => (int) ($w->registrations_count ?? 0),
+            'evergreen_schedule'   => $schedule,
             'created_at'           => $w->created_at,
         ];
     }
