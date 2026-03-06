@@ -3,6 +3,22 @@
  * glulando.de — Application Entry Point
  */
 
+// GLOBALER ERROR HANDLER — fängt ALLES
+set_error_handler(function($errno, $errstr, $errfile, $errline) {
+    $msg = date('Y-m-d H:i:s') . " ERROR [{$errno}]: {$errstr} in {$errfile}:{$errline}\n";
+    file_put_contents(__DIR__ . '/../storage/logs/php-error.log', $msg, FILE_APPEND);
+});
+
+set_exception_handler(function($e) {
+    $msg = date('Y-m-d H:i:s') . " EXCEPTION: " . $e->getMessage() . " in " . $e->getFile() . ":" . $e->getLine() . "\n" . $e->getTraceAsString() . "\n";
+    file_put_contents(__DIR__ . '/../storage/logs/php-error.log', $msg, FILE_APPEND);
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json');
+    }
+    echo json_encode(['success' => false, 'message' => 'Serverfehler: ' . $e->getMessage()]);
+});
+
 require_once __DIR__ . '/../vendor/autoload.php';
 
 // .env laden
@@ -20,7 +36,7 @@ if (getenv('APP_DEBUG') === 'true') {
     error_reporting(E_ALL);
     ini_set('display_errors', '1');
 } else {
-    error_reporting(0);
+    error_reporting(E_ALL);
     ini_set('display_errors', '0');
     ini_set('log_errors', '1');
     ini_set('error_log', __DIR__ . '/../storage/logs/php-error.log');
