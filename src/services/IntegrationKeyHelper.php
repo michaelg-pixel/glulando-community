@@ -15,12 +15,13 @@ use Glulando\Core\Database;
 class IntegrationKeyHelper
 {
     private static array $envFallbacks = [
-        'openai'    => ['key' => 'OPENAI_API_KEY'],
-        'gemini'    => ['key' => 'GEMINI_API_KEY'],
-        'anthropic' => ['key' => 'CLAUDE_API_KEY'],
-        'elevenlabs'=> ['key' => 'ELEVENLABS_API_KEY'],
-        'qdrant'    => ['key' => 'QDRANT_API_KEY', 'endpoint' => 'QDRANT_URL'],
-        'fal'       => ['key' => 'FAL_API_KEY'],
+        'openai'     => ['key' => 'OPENAI_API_KEY'],
+        'gemini'     => ['key' => 'GEMINI_API_KEY'],
+        'anthropic'  => ['key' => 'CLAUDE_API_KEY'],
+        'elevenlabs' => ['key' => 'ELEVENLABS_API_KEY'],
+        'qdrant'     => ['key' => 'QDRANT_API_KEY', 'endpoint' => 'QDRANT_URL'],
+        'fal'        => ['key' => 'FAL_API_KEY'],
+        'google_tts' => ['key' => 'GOOGLE_TTS_API_KEY'],
     ];
 
     private static array $cache = [];
