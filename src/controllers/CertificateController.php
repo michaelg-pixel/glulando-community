@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Certificate Controller v2.1
- * + memberStatus liefert video_progress + require_all_videos Flag
+ * glulando.de — Certificate Controller v2.2
+ * FIX: display_name → name (users table)
  */
 
 namespace Glulando\Controllers;
@@ -80,7 +80,7 @@ class CertificateController
         $user = $this->auth();
         $webapp = $this->webapp($user);
         $courseId = (int)($params['courseId'] ?? 0);
-        $certs = $this->db->query("SELECT ic.*, u.display_name, u.email FROM issued_certificates ic LEFT JOIN users u ON u.id = ic.user_id WHERE ic.webapp_id = ? AND ic.course_id = ? ORDER BY ic.issued_at DESC", [$webapp->id, $courseId]);
+        $certs = $this->db->query("SELECT ic.*, u.name, u.email FROM issued_certificates ic LEFT JOIN users u ON u.id = ic.user_id WHERE ic.webapp_id = ? AND ic.course_id = ? ORDER BY ic.issued_at DESC", [$webapp->id, $courseId]);
         Response::success(['certificates' => $certs]);
     }
 
@@ -104,13 +104,9 @@ class CertificateController
         }
 
         Response::success([
-            'available' => true,
-            'eligible' => $eligible,
-            'issued' => $issued,
-            'quiz_progress' => $quizProgress,
-            'video_progress' => $videoProgress,
-            'require_all_videos' => (bool)$cert->require_all_videos,
-            'certificate_title' => $cert->title,
+            'available' => true, 'eligible' => $eligible, 'issued' => $issued,
+            'quiz_progress' => $quizProgress, 'video_progress' => $videoProgress,
+            'require_all_videos' => (bool)$cert->require_all_videos, 'certificate_title' => $cert->title,
         ]);
     }
 
@@ -134,8 +130,8 @@ class CertificateController
             if (!$vp['all_completed']) { Response::error('Noch nicht alle Videos abgeschlossen.', 403); return; }
         }
 
-        $userRow = $this->db->queryOne("SELECT display_name, email FROM users WHERE id = ?", [$user->sub]);
-        $memberName = $userRow->display_name ?: explode('@', $userRow->email ?? '')[0];
+        $userRow = $this->db->queryOne("SELECT name, first_name, last_name, email FROM users WHERE id = ?", [$user->sub]);
+        $memberName = $userRow->name ?: trim(($userRow->first_name ?? '') . ' ' . ($userRow->last_name ?? '')) ?: explode('@', $userRow->email ?? '')[0];
         $course = $this->db->queryOne("SELECT title FROM courses WHERE id = ?", [$courseId]);
         $certNumber = 'GL-' . strtoupper(substr(md5($webapp->id . $courseId . $user->sub . time()), 0, 8));
 
