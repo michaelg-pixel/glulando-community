@@ -1,7 +1,7 @@
 /**
- * glulando.de — Admin AI Integration Patch v3
+ * glulando.de — Admin AI Integration Patch v4
  * Integriert KI-Generator-Buttons in die bestehenden Editoren.
- * v3: Kurs-Button = "Nur Struktur" (klar unterschieden vom Videokurs-Button)
+ * v4: Webinar-Button entfernt — Webinar nutzt jetzt den separaten WebinarWizard
  */
 
 (function() {
@@ -16,13 +16,6 @@
     function init() { patchEditors(); }
 
     function patchEditors() {
-        const origWebinar = window.openWebinarEditor;
-        if (origWebinar) {
-            window.openWebinarEditor = function(a, b, c) {
-                origWebinar(a, b, c);
-                setTimeout(() => injectAIButton('webinar'), 200);
-            };
-        }
         const origCourse = window.openCourseEditor;
         if (origCourse) {
             window.openCourseEditor = function(a, b, c) {
@@ -53,12 +46,12 @@
         if (!header || header.querySelector('.ai-gen-btn')) return;
 
         const colors = {
-            webinar: { bg: 'linear-gradient(135deg,#667eea,#764ba2)', icon: '⚡', label: 'Webinar mit KI generieren' },
             course:  { bg: 'linear-gradient(135deg,#f59e0b,#d97706)', icon: '📝', label: 'Nur Struktur generieren' },
             vsl:     { bg: 'linear-gradient(135deg,#f59e0b,#ef4444)', icon: '⚡', label: 'VSL mit KI generieren' },
             landing: { bg: 'linear-gradient(135deg,#8b5cf6,#6366f1)', icon: '⚡', label: 'Seite mit KI generieren' }
         };
         const cfg = colors[type];
+        if (!cfg) return;
 
         const btn = document.createElement('button');
         btn.className = 'ai-gen-btn';
@@ -71,7 +64,6 @@
             if (!window.AdminAI) return;
             const fillFn = getFillFunction(type);
             switch (type) {
-                case 'webinar': AdminAI.generateWebinar(fillFn); break;
                 case 'course': AdminAI.generateCourse(fillFn); break;
                 case 'vsl': AdminAI.generateVsl(fillFn); break;
                 case 'landing': AdminAI.generateLanding(fillFn); break;
@@ -86,27 +78,11 @@
 
     function getFillFunction(type) {
         switch (type) {
-            case 'webinar': return fillWebinarFields;
             case 'course': return fillCourseFields;
             case 'vsl': return fillVslFields;
             case 'landing': return fillLandingFields;
             default: return () => {};
         }
-    }
-
-    function fillWebinarFields(content) {
-        if (!content) return;
-        setVal('we-title', content.title);
-        setVal('we-desc', content.description);
-        setVal('we-type', content.type || 'evergreen');
-        setVal('we-duration', content.duration_minutes);
-        setVal('we-cta-text', content.cta_text);
-        setVal('we-cta-btn', content.cta_button_text);
-        setVal('we-cta-ts', content.cta_timestamp);
-        setVal('we-offer-title', content.offer_title);
-        setVal('we-offer-price', content.offer_price);
-        setVal('we-exit-text', content.exit_popup_text);
-        showFillSuccess('Webinar-Felder gefuellt!');
     }
 
     function fillCourseFields(content) {
