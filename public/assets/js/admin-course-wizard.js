@@ -1,22 +1,79 @@
 /**
- * glulando.de — Admin Course Wizard v1.2
- * Interaktiver KI-Chat-Wizard fuer Kurs-Erstellung
- * Buttons sind jetzt direkt in admin-pages.js — kein Patch noetig
+ * glulando.de — Admin Course Wizard v2.0
+ * v2.0: Spracheingabe via Web Speech API (wie Webinar Wizard)
  */
 
 window.CourseWizard = {
     state: {},
     phase: 'topic',
-    messages: [],
     isLoading: false,
-    progressInterval: null,
+    _recognition: null,
+    _isListening: false,
 
     open() {
         this.state = {};
         this.phase = 'topic';
-        this.messages = [];
         this._renderOverlay();
+        this._initSpeech();
         this._sendToBackend('', null);
+    },
+
+    _initSpeech() {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) { document.getElementById('cw-mic')?.remove(); return; }
+        const rec = new SR();
+        rec.lang = 'de-DE';
+        rec.continuous = false;
+        rec.interimResults = true;
+        this._recognition = rec;
+
+        rec.onresult = (e) => {
+            const input = document.getElementById('cw-input');
+            if (!input) return;
+            let final = '', interim = '';
+            for (let i = e.resultIndex; i < e.results.length; i++) {
+                if (e.results[i].isFinal) final += e.results[i][0].transcript;
+                else interim += e.results[i][0].transcript;
+            }
+            if (final) { input.value = (input.value + ' ' + final).trim(); }
+            else if (interim) { input.placeholder = interim; }
+        };
+        rec.onend = () => {
+            this._isListening = false;
+            this._updateMicUI();
+            const input = document.getElementById('cw-input');
+            if (input) input.placeholder = 'Schreib oder sprich deine Antwort...';
+            if (input?.value?.trim()) this._onSend();
+        };
+        rec.onerror = (e) => {
+            this._isListening = false;
+            this._updateMicUI();
+            if (e.error === 'not-allowed') Toast.error('Mikrofon-Zugriff verweigert.');
+        };
+    },
+
+    _toggleMic() {
+        if (!this._recognition) return;
+        if (this._isListening) {
+            this._recognition.stop();
+        } else {
+            this._isListening = true;
+            this._updateMicUI();
+            document.getElementById('cw-input').placeholder = '🎤 Ich hoere zu...';
+            this._recognition.start();
+        }
+    },
+
+    _updateMicUI() {
+        const btn = document.getElementById('cw-mic');
+        if (!btn) return;
+        if (this._isListening) {
+            btn.classList.add('ww-mic-active');
+            btn.innerHTML = '<svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="19" x2="12" y2="23" stroke="currentColor" stroke-width="2"/></svg>';
+        } else {
+            btn.classList.remove('ww-mic-active');
+            btn.innerHTML = '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0"/><line x1="12" y1="19" x2="12" y2="23"/></svg>';
+        }
     },
 
     _renderOverlay() {
@@ -33,7 +90,10 @@ window.CourseWizard = {
             <div class="cw-input-area" id="cw-input-area">
                 <div class="cw-buttons" id="cw-buttons"></div>
                 <div class="cw-input-row">
-                    <input type="text" id="cw-input" placeholder="Schreib deine Antwort..." autocomplete="off">
+                    <input type="text" id="cw-input" placeholder="Schreib oder sprich deine Antwort..." autocomplete="off">
+                    <button id="cw-mic" class="ww-mic-btn" onclick="CourseWizard._toggleMic()" title="Spracheingabe">
+                        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+                    </button>
                     <button id="cw-send" onclick="CourseWizard._onSend()">
                         <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
                     </button>
@@ -42,13 +102,15 @@ window.CourseWizard = {
         </div>`;
         document.body.appendChild(o);
         requestAnimationFrame(() => o.classList.add('cw-visible'));
-        document.getElementById('cw-input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this._onSend(); }});
+        document.getElementById('cw-input').addEventListener('keydown', e => {
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this._onSend(); }
+        });
     },
 
     close() {
+        if (this._recognition && this._isListening) this._recognition.stop();
         const o = document.getElementById('cw-overlay');
         if (o) { o.classList.remove('cw-visible'); setTimeout(() => o.remove(), 300); }
-        if (this.progressInterval) clearInterval(this.progressInterval);
     },
 
     _addMessage(role, html) {
@@ -129,7 +191,7 @@ window.CourseWizard = {
         if (editIdx !== undefined) {
             this._addMessage('user', msg);
             delete input.dataset.editIdx;
-            input.placeholder = 'Schreib deine Antwort...';
+            input.placeholder = 'Schreib oder sprich deine Antwort...';
             this._sendToBackend(msg, 'edit_chapter:' + editIdx);
             return;
         }
@@ -210,7 +272,7 @@ window.CourseWizard = {
                 if (text) text.textContent = this._stepLabel(d.step) + ` (${d.percent}%)`;
                 if (d.status === 'completed') { clearInterval(this.progressInterval); this._onPipelineDone(d); }
                 if (d.status === 'failed') { clearInterval(this.progressInterval); this._addMessage('ai', '❌ ' + (d.error || 'Fehler')); }
-            } catch(e) { /* retry */ }
+            } catch(e) {}
         }, 3000);
     },
 
