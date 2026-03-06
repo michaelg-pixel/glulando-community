@@ -1,7 +1,7 @@
 <?php
 /**
- * WebinarLandingController — Öffentliche Webinar-Registrierungsseite + Double Opt-in
- * v1.0 — 2026-03-06
+ * WebinarLandingController — Oeffentliche Webinar-Registrierungsseite + Double Opt-in
+ * v2.0 — 2026-03-06: + selected_time/date, thank_you_config
  */
 
 namespace Glulando\Controllers;
@@ -32,10 +32,7 @@ class WebinarLandingController
         $cfg = $w->landing_config ? json_decode($w->landing_config, true) : [];
         $ar  = $w->autoresponder_config ? json_decode($w->autoresponder_config, true) : [];
 
-        // Legal links from platform_settings or webapp
-        $legal = $this->db->queryOne(
-            "SELECT value FROM platform_settings WHERE `key` = 'legal_links' LIMIT 1"
-        );
+        $legal = $this->db->queryOne("SELECT value FROM platform_settings WHERE `key` = 'legal_links' LIMIT 1");
         $legalLinks = $legal ? json_decode($legal->value, true) : [];
 
         $data = [
@@ -61,22 +58,22 @@ class WebinarLandingController
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $email = trim(strtolower($input['email'] ?? ''));
         $name  = trim($input['name'] ?? '');
+        $selectedTime = $input['selected_time'] ?? null;
+        $selectedDate = $input['selected_date'] ?? null;
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            Response::error('Bitte eine gültige E-Mail-Adresse eingeben.', 422);
+            Response::error('Bitte eine gueltige E-Mail-Adresse eingeben.', 422);
         }
 
         $w = $this->db->queryOne(
-            "SELECT id, title, webapp_id, autoresponder_config FROM webinars WHERE id = ?",
+            "SELECT id, title, webapp_id, autoresponder_config, thank_you_config FROM webinars WHERE id = ?",
             [(int)$webinarId]
         );
         if (!$w) { Response::error('Webinar nicht gefunden.', 404); }
 
-        // Token generieren
         $token = bin2hex(random_bytes(20));
         $expires = date('Y-m-d H:i:s', strtotime('+48 hours'));
 
-        // Prüfen ob schon pending/confirmed
         $existing = $this->db->queryOne(
             "SELECT id, confirmed FROM webinar_registrations WHERE webinar_id = ? AND email = ?",
             [(int)$webinarId, $email]
@@ -87,37 +84,37 @@ class WebinarLandingController
         }
 
         if ($existing) {
-            // Update token
             $this->db->execute(
-                "UPDATE webinar_registrations SET optin_token = ?, token_expires_at = ?, name = ?, updated_at = NOW() WHERE id = ?",
-                [$token, $expires, $name, $existing->id]
+                "UPDATE webinar_registrations SET optin_token = ?, token_expires_at = ?, name = ?, selected_time = ?, selected_date = ?, updated_at = NOW() WHERE id = ?",
+                [$token, $expires, $name, $selectedTime, $selectedDate, $existing->id]
             );
         } else {
             $this->db->insert(
-                "INSERT INTO webinar_registrations (webinar_id, webapp_id, email, name, optin_token, token_expires_at, confirmed, registered_at)
-                 VALUES (?, ?, ?, ?, ?, ?, 0, NOW())",
-                [(int)$webinarId, $w->webapp_id, $email, $name, $token, $expires]
+                "INSERT INTO webinar_registrations (webinar_id, webapp_id, email, name, optin_token, token_expires_at, confirmed, selected_time, selected_date, registered_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, NOW())",
+                [(int)$webinarId, $w->webapp_id, $email, $name, $token, $expires, $selectedTime, $selectedDate]
             );
         }
 
-        // Autoresponder-Webhook (falls konfiguriert)
+        // Autoresponder-Webhook
         $ar = $w->autoresponder_config ? json_decode($w->autoresponder_config, true) : [];
         if (!empty($ar['webhook_url'])) {
             $this->pingWebhook($ar['webhook_url'], $email, $name, $ar);
         }
 
-        // Double-Opt-in E-Mail senden
+        // Double-Opt-in Mail
         $confirmUrl = "https://" . ($_SERVER['HTTP_HOST'] ?? 'glulando.de') . "/api/v1/webinar-reg/confirm/{$token}";
-        $this->sendOptinMail($email, $name, $w->title, $confirmUrl);
+        $timeInfo = $selectedDate && $selectedTime ? " am {$selectedDate} um {$selectedTime} Uhr" : '';
+        $this->sendOptinMail($email, $name, $w->title, $confirmUrl, $timeInfo);
 
-        Response::success(['status' => 'pending'], 'Bitte bestätige deine E-Mail-Adresse!');
+        Response::success(['status' => 'pending'], 'Bitte bestaetige deine E-Mail-Adresse!');
     }
 
-    /** GET /api/v1/webinar-reg/confirm/{token} — Bestätigt Opt-in */
+    /** GET /api/v1/webinar-reg/confirm/{token} — Bestaetigt Opt-in */
     public function confirm(string $token = ''): void
     {
         $reg = $this->db->queryOne(
-            "SELECT r.*, w.slug FROM webinar_registrations r
+            "SELECT r.*, w.slug, w.thank_you_config FROM webinar_registrations r
              JOIN webinars w ON w.id = r.webinar_id
              WHERE r.optin_token = ? AND r.token_expires_at > NOW() AND r.confirmed = 0",
             [$token]
@@ -133,19 +130,30 @@ class WebinarLandingController
             [$reg->id]
         );
 
-        // Redirect zur Webinar-Seite oder Danke-Page
-        $redirect = $reg->slug ? "/w/{$reg->slug}?confirmed=1" : "/?confirmed=1";
-        header("Location: {$redirect}");
+        // Redirect: thank_you_config redirect_url → slug → home
+        $tyConfig = $reg->thank_you_config ? json_decode($reg->thank_you_config, true) : [];
+        $redirect = $tyConfig['redirect_url'] ?? '';
+
+        if ($redirect) {
+            header("Location: {$redirect}");
+        } elseif ($reg->slug) {
+            header("Location: /w/{$reg->slug}?confirmed=1");
+        } else {
+            header("Location: /?confirmed=1");
+        }
         exit;
     }
 
-    private function sendOptinMail(string $email, string $name, string $webinarTitle, string $confirmUrl): void
+    private function sendOptinMail(string $email, string $name, string $webinarTitle, string $confirmUrl, string $timeInfo = ''): void
     {
-        $subject = "Bitte bestätige deine Anmeldung: {$webinarTitle}";
-        $html = "<h2>Hallo {$name}!</h2>
-                 <p>Klicke auf den Button um deine Anmeldung für <strong>{$webinarTitle}</strong> zu bestätigen:</p>
-                 <p><a href='{$confirmUrl}' style='background:#1E40AF;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;'>✅ Anmeldung bestätigen</a></p>
-                 <p style='font-size:13px;color:#6B7280;'>Link gültig für 48 Stunden.</p>";
+        $greeting = $name ? "Hallo {$name}!" : 'Hallo!';
+        $subject = "Bitte bestaetige deine Anmeldung: {$webinarTitle}";
+        $html = "<div style='font-family:sans-serif;max-width:560px;margin:0 auto;'>
+            <h2 style='color:#1e293b;'>{$greeting}</h2>
+            <p style='color:#475569;font-size:16px;line-height:1.6;'>Klicke auf den Button, um deine Anmeldung fuer <strong>{$webinarTitle}</strong>{$timeInfo} zu bestätigen:</p>
+            <p style='margin:28px 0;'><a href='{$confirmUrl}' style='background:#818cf8;color:#fff;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:16px;display:inline-block;'>Anmeldung bestätigen</a></p>
+            <p style='font-size:13px;color:#94a3b8;'>Link gueltig fuer 48 Stunden. Falls du dich nicht angemeldet hast, ignoriere diese E-Mail.</p>
+        </div>";
 
         $headers = "From: noreply@glulando.de\r\nContent-Type: text/html; charset=UTF-8\r\nMIME-Version: 1.0";
         @mail($email, $subject, $html, $headers);
@@ -155,10 +163,8 @@ class WebinarLandingController
     {
         $payload = json_encode(['email' => $email, 'name' => $name, 'list_id' => $ar['list_id'] ?? '']);
         $ctx = stream_context_create(['http' => [
-            'method'  => 'POST',
-            'header'  => "Content-Type: application/json\r\nContent-Length: " . strlen($payload),
-            'content' => $payload,
-            'timeout' => 5,
+            'method' => 'POST', 'header' => "Content-Type: application/json\r\nContent-Length: " . strlen($payload),
+            'content' => $payload, 'timeout' => 5,
         ]]);
         @file_get_contents($url, false, $ctx);
     }
