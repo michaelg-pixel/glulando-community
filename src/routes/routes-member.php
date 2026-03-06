@@ -32,6 +32,7 @@ use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\TutorialVideoController;
 use Glulando\Controllers\GamificationController;
 use Glulando\Controllers\VideoPlayerController;
+use Glulando\Controllers\CertificateController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -131,6 +132,11 @@ return function ($router) {
         $r->post('/quizzes/{id}/submit', [QuizController::class, 'submit']);
         $r->get('/quizzes/{id}/attempts', [QuizController::class, 'myAttempts']);
         $r->get('/quizzes/{id}/gate-status', [QuizController::class, 'gateStatus']);
+
+        // Certificates
+        $r->get('/courses/{courseId}/certificate/status', [CertificateController::class, 'memberStatus']);
+        $r->post('/courses/{courseId}/certificate/claim', [CertificateController::class, 'claim']);
+        $r->get('/certificates/{number}', [CertificateController::class, 'renderHtml']);
 
         // Assets
         $r->get('/assets', [AssetController::class, 'index']);
