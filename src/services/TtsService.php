@@ -1,10 +1,12 @@
 <?php
 /**
- * glulando.de — TTS Service v1.0
+ * glulando.de — TTS Service v1.1
  * Text-to-Speech: ElevenLabs + OpenAI TTS + Google TTS
  * 
  * Jeder Provider gibt MP3-Datei zurueck (Pfad auf Server).
  * Factory-Methode: TtsService::create($webappId, $provider)
+ * 
+ * v1.1: Keys via IntegrationKeyHelper (webapp_api_integrations + .env Fallback)
  */
 
 namespace Glulando\Services;
@@ -53,7 +55,6 @@ class TtsService
         $voiceId = $this->config['voice_id'] ?? 'EXAVITQu4vr4xnSDxMaL'; // Default: Bella
         $model = $this->config['model'] ?? 'eleven_multilingual_v2';
 
-        // Lange Texte in Chunks splitten (max 5000 Zeichen pro Call)
         $chunks = $this->splitText($text, 4800);
         $tempFiles = [];
 
@@ -81,7 +82,6 @@ class TtsService
             $tempFiles[] = $chunkFile;
         }
 
-        // Chunks zusammenfuegen
         if (count($tempFiles) === 1) {
             rename($tempFiles[0], $outFile);
         } else {
@@ -99,10 +99,9 @@ class TtsService
 
     private function openAiTts(string $text, string $outFile): array
     {
-        $voice = $this->config['voice'] ?? 'nova'; // alloy, echo, fable, onyx, nova, shimmer
-        $model = $this->config['model'] ?? 'tts-1'; // tts-1 (schnell) oder tts-1-hd
+        $voice = $this->config['voice'] ?? 'nova';
+        $model = $this->config['model'] ?? 'tts-1';
 
-        // OpenAI TTS max 4096 Zeichen pro Call
         $chunks = $this->splitText($text, 4000);
         $tempFiles = [];
 
@@ -145,10 +144,9 @@ class TtsService
 
     private function googleTts(string $text, string $outFile): array
     {
-        $voice = $this->config['voice'] ?? 'de-DE-Studio-B'; // Studio = WaveNet-Qualitaet
+        $voice = $this->config['voice'] ?? 'de-DE-Studio-B';
         $lang = $this->config['language'] ?? 'de-DE';
 
-        // Google TTS max 5000 Bytes pro Call
         $chunks = $this->splitText($text, 4500);
         $tempFiles = [];
 
@@ -266,41 +264,48 @@ class TtsService
     }
 
     // ═══════════════════════════════════════════════════════════
-    // FACTORY
+    // FACTORY — nutzt IntegrationKeyHelper
     // ═══════════════════════════════════════════════════════════
 
     /**
-     * TtsService aus webapp_api_configs erstellen
+     * TtsService erstellen via IntegrationKeyHelper
+     * Sucht Keys in webapp_api_integrations → .env Fallback
      */
     public static function create(int $webappId, string $provider): ?self
     {
-        $db = Database::getInstance();
-        $cfg = $db->queryOne("SELECT * FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
-
-        $key = match ($provider) {
-            'elevenlabs' => $cfg->elevenlabs_api_key ?? null,
-            'openai'     => $cfg->openai_api_key ?? null,
-            'google'     => $cfg->google_tts_key ?? null,
+        // Provider-Name → IntegrationKeyHelper Slug mappen
+        $slug = match ($provider) {
+            'elevenlabs' => 'elevenlabs',
+            'openai'     => 'openai',
+            'google'     => 'google_tts',
             default      => null,
         };
 
-        // Fallback: Platform-Level
-        if (!$key || strlen($key) < 10) {
-            $keyName = match ($provider) {
-                'elevenlabs' => 'elevenlabs_api_key',
-                'openai'     => 'openai_api_key',
-                'google'     => 'google_tts_key',
-                default      => '',
-            };
-            $p = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = ?", [$keyName]);
-            $key = $p->value ?? null;
+        if (!$slug) return null;
+
+        try {
+            $key = IntegrationKeyHelper::getKey($slug, $webappId);
+        } catch (\RuntimeException $e) {
+            // Kein Key konfiguriert
+            return null;
         }
 
-        if (!$key || strlen($key) < 10) return null;
+        if (empty($key) || strlen($key) < 10) return null;
 
+        // ElevenLabs Voice-ID aus Integration-Config laden
         $config = [];
-        if ($provider === 'elevenlabs' && !empty($cfg->elevenlabs_voice_id)) {
-            $config['voice_id'] = $cfg->elevenlabs_voice_id;
+        if ($provider === 'elevenlabs') {
+            $db = Database::getInstance();
+            $row = $db->queryOne(
+                "SELECT wai.api_endpoint FROM webapp_api_integrations wai
+                 JOIN api_providers ap ON ap.id = wai.provider_id
+                 WHERE wai.webapp_id = ? AND ap.slug = 'elevenlabs' AND wai.active = 1",
+                [$webappId]
+            );
+            // Voice-ID kann im Endpoint-Feld gespeichert sein
+            if ($row && !empty($row->api_endpoint)) {
+                $config['voice_id'] = $row->api_endpoint;
+            }
         }
 
         return new self($provider, $key, $config);
