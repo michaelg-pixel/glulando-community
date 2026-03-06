@@ -98,7 +98,7 @@
             <p>glulando wird geladen...</p>
         </div>
     </div>
-    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.10.2', env: 'production', debug: false };</script>
+    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.10.3', env: 'production', debug: false };</script>
     <script src="/assets/js/app.js?v=20260306-v74"></script>
     <script src="/assets/js/pages.js?v=20260306-v74"></script>
     <script src="/assets/js/registration-pages.js?v=20260305-v73"></script>
@@ -123,6 +123,7 @@
     <script src="/assets/js/admin-email-settings.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-pages.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-webinar-schedule.js?v=20260306-v2"></script>
+    <script src="/assets/js/admin-webinar-landing.js?v=20260306-v1"></script>
     <script src="/assets/js/admin-quizzes.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-contentflow.js?v=20260305-v73"></script>
     <script src="/assets/js/admin-skills.js?v=20260305-v73"></script>
