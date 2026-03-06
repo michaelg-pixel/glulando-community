@@ -1,19 +1,34 @@
 /**
  * glulando SPA — Member Extended Pages
- * 06.03.2026: fix data.videos statt c.videos in PageCourseDetail
- * 06.03.2026: Kurs + Webinar → Immersive Video UX (IMMERSIVE_VIDEO_UX.md)
- * 02.03.2026: + Quiz-Integration in Kurs-Detail
+ * 06.03.2026: iframe-Support (Vimeo/YouTube), body.gl-immersive, Layout-Fix
+ * 06.03.2026: data.videos fix + Immersive Video UX
  */
 
+// Helper: Video-URL → embed HTML (Vimeo/YouTube = iframe, sonst video-Tag)
+function glVideoEmbed(url, id = 'glVideoPlayer') {
+    if (!url) return `<div style="width:100%;height:46vh;background:#111;display:flex;align-items:center;justify-content:center;color:#555;font-size:14px;">📺 Kein Video verfügbar</div>`;
+    const vimeoMatch = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+    if (vimeoMatch) {
+        return `<iframe id="${id}" src="https://player.vimeo.com/video/${vimeoMatch[1]}?autoplay=0&title=0&byline=0&portrait=0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+    }
+    const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]+)/);
+    if (ytMatch) {
+        return `<iframe id="${id}" src="https://www.youtube-nocookie.com/embed/${ytMatch[1]}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+    }
+    return `<video id="${id}" playsinline controls src="${H.esc(url)}" style="width:100%;height:46vh;display:block;background:#000;"></video>`;
+}
+
 // ═══════════════════════════════════════════════════
-// #23 WEBINAR-RAUM (/webinars/:id) — Immersive UX
+// #23 WEBINAR-RAUM (/webinars/:id)
 // ═══════════════════════════════════════════════════
 async function PageWebinarRoom({ id }, el) {
     Layout.setTitle('Webinar');
     Layout.hideShell();
+    document.body.classList.add('gl-immersive');
 
     const data = await API.get(`/webinars/${id}`);
     if (!data?.webinar) {
+        document.body.classList.remove('gl-immersive');
         el.innerHTML = '<div class="empty-state"><div class="icon">🎥</div><h3>Webinar nicht gefunden</h3><a href="/webinars" data-link class="btn btn-secondary mt-4">Zurück zu Webinaren</a></div>';
         Layout.showShell();
         return;
@@ -25,12 +40,12 @@ async function PageWebinarRoom({ id }, el) {
       <header class="gl-webinar-header">
         <span class="gl-live-badge">● LIVE</span>
         <span class="gl-viewer-count">👁 <span id="glViewerNum">${(w.viewer_count || 0).toLocaleString('de-DE')}</span></span>
-        <span style="margin-left:auto;font-size:13px;opacity:.65;">${H.esc(w.title)}</span>
+        <span style="margin-left:auto;font-size:13px;opacity:.55;">${H.esc(w.title)}</span>
       </header>
       <div class="gl-webinar-body">
         <div class="gl-webinar-video-col">
           <div class="gl-video-wrap">
-            ${w.video_url ? `<video id="glWebinarVideo" playsinline src="${H.esc(w.video_url)}" style="width:100%;max-height:44vh;display:block;object-fit:cover;"></video>` : `<div style="width:100%;height:240px;background:#111;display:flex;align-items:center;justify-content:center;color:#888;font-size:14px;">🎬 Video wird geladen…</div>`}
+            ${glVideoEmbed(w.video_url, 'glWebinarVideo')}
           </div>
           <div class="gl-subtitle-bar" id="glWebinarSubtitle"></div>
           <div class="gl-agent-box">
@@ -56,12 +71,10 @@ async function PageWebinarRoom({ id }, el) {
           <span class="gl-countdown-timer" id="glCountdown">--:--:--</span>
         </div>
         <div class="gl-seats" id="glSeats" style="display:none">
-          <div>
-            <div style="font-size:11px;color:rgba(255,255,255,.55);margin-bottom:3px;">🔥 Verfügbare Plätze</div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <div class="seat-bar-wrap"><div class="seat-bar" id="glSeatBar" style="width:100%"></div></div>
-              <span class="seat-number" id="glSeatNum">--</span>
-            </div>
+          <div style="font-size:11px;color:rgba(255,255,255,.45);margin-bottom:3px;">🔥 Plätze</div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <div class="seat-bar-wrap"><div class="seat-bar" id="glSeatBar" style="width:100%"></div></div>
+            <span class="seat-number" id="glSeatNum">--</span>
           </div>
         </div>
         <div class="gl-scarcity" id="glScarcity"></div>
@@ -72,6 +85,10 @@ async function PageWebinarRoom({ id }, el) {
         <p>Du erhältst in Kürze eine Nachricht vom Admin.</p>
       </div>
     </div>`;
+
+    document.addEventListener('click', function navHandler(e) {
+        if (e.target.closest('a[data-link]')) { document.body.classList.remove('gl-immersive'); document.removeEventListener('click', navHandler); }
+    });
 }
 
 // ═══════════════════════════════════════════════════
@@ -89,10 +106,8 @@ async function PageVslViewer({ id }, el) {
     area.innerHTML = `
     <div style="background:${bg};min-height:80vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px 20px;border-radius:12px;">
         ${v.headline ? `<h1 style="color:${fg};font-size:32px;font-weight:800;text-align:center;max-width:800px;margin-bottom:8px;">${H.esc(v.headline)}</h1>` : ''}
-        ${v.subheadline ? `<p style="color:${fg};opacity:0.8;font-size:18px;text-align:center;max-width:600px;margin-bottom:32px;">${H.esc(v.subheadline)}</p>` : ''}
-        <div style="width:100%;max-width:800px;margin-bottom:24px;">
-            ${v.video_url ? `<video style="width:100%;border-radius:8px;" controls autoplay><source src="${H.esc(v.video_url)}" type="video/mp4"></video>` : `<div style="width:100%;height:400px;background:#111;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;">🎬 Video wird geladen...</div>`}
-        </div>
+        ${v.subheadline ? `<p style="color:${fg};opacity:.8;font-size:18px;text-align:center;max-width:600px;margin-bottom:32px;">${H.esc(v.subheadline)}</p>` : ''}
+        <div style="width:100%;max-width:800px;margin-bottom:24px;">${glVideoEmbed(v.video_url, 'vslVideo')}</div>
         <div id="vsl-cta" class="hidden" style="text-align:center;margin-top:16px;">
             <a href="${H.esc(v.cta_url || '#')}" target="_blank" class="btn btn-lg" style="background:${fg};color:${bg};font-size:18px;padding:16px 48px;font-weight:700;">${H.esc(v.cta_text || 'Jetzt starten')}</a>
         </div>
@@ -108,16 +123,17 @@ async function PageVslViewer({ id }, el) {
 async function PageCourseDetail({ id }, el) {
     Layout.setTitle('Kurs');
     Layout.hideShell();
+    document.body.classList.add('gl-immersive');
 
     const data = await API.get(`/courses/${id}`);
     if (!data?.course) {
+        document.body.classList.remove('gl-immersive');
         el.innerHTML = '<div class="empty-state"><div class="icon">📚</div><h3>Kurs nicht gefunden</h3><a href="/courses" data-link class="btn btn-secondary mt-4">Zurück zu Kursen</a></div>';
         Layout.showShell();
         return;
     }
 
     const c = data.course;
-    // FIX: API gibt data.videos zurück, nicht data.course.videos
     const videos = data.videos || c.videos || [];
     const firstVideo = videos[0] || null;
     const completedCount = videos.filter(v => v.progress?.completed).length;
@@ -129,10 +145,10 @@ async function PageCourseDetail({ id }, el) {
              data-id="${v.id || ''}"
              data-title="${H.esc(v.title || 'Video ' + (i + 1))}">
             ${i === 0 ? '<span class="dot"></span>' : ''}
-            <span>${H.esc(v.title || 'Video ' + (i + 1))}</span>
-            ${v.progress?.completed ? '<span style="margin-left:auto;font-size:10px;color:#22c55e">✓</span>' : ''}
+            <span style="flex:1">${H.esc(v.title || 'Video ' + (i + 1))}</span>
+            ${v.progress?.completed ? '<span style="font-size:10px;color:#22c55e">✓</span>' : ''}
         </div>
-    `).join('') || '<div style="padding:12px 16px;font-size:12px;opacity:.5">Keine Videos</div>';
+    `).join('') || '<div style="padding:12px 16px;font-size:12px;opacity:.4">Keine Videos</div>';
 
     el.innerHTML = `
     <div class="gl-player-layout" id="gl-course-player"
@@ -143,38 +159,30 @@ async function PageCourseDetail({ id }, el) {
 
       <aside class="gl-player-sidebar">
         <div class="sidebar-logo">
-          <a href="/courses" data-link style="font-size:11px;opacity:.5;display:block;margin-bottom:4px;">← Kurse</a>
+          <a href="/courses" data-link style="font-size:11px;opacity:.4;display:block;margin-bottom:5px;font-weight:400;">← Kurse</a>
           ${H.esc(c.title)}
         </div>
-        <div style="padding:8px 16px 4px;font-size:10px;opacity:.4;text-transform:uppercase;letter-spacing:.8px;">Lektionen</div>
+        <div style="padding:8px 16px 4px;font-size:10px;color:rgba(255,255,255,.28);text-transform:uppercase;letter-spacing:.9px;">Lektionen</div>
         ${sidebarItems}
-        <div style="padding:12px 16px;margin-top:auto;border-top:1px solid rgba(255,255,255,.08);">
-          <div style="font-size:11px;opacity:.5;margin-bottom:4px;">Fortschritt</div>
-          <div style="background:rgba(255,255,255,.08);height:4px;border-radius:2px;overflow:hidden;">
-            <div style="background:#e85d44;height:100%;width:${progressPct}%;border-radius:2px;transition:width .3s;"></div>
-          </div>
-          <div style="font-size:11px;opacity:.4;margin-top:4px;">${completedCount} / ${videos.length} abgeschlossen</div>
+        <div class="gl-sidebar-footer">
+          <div>Fortschritt</div>
+          <div class="gl-progress-bar"><div class="gl-progress-fill" style="width:${progressPct}%"></div></div>
+          <div>${completedCount} / ${videos.length} abgeschlossen</div>
         </div>
       </aside>
 
       <main class="gl-player-main">
         <div class="gl-video-wrap">
-          ${firstVideo?.video_url
-            ? `<video id="glVideoPlayer" playsinline src="${H.esc(firstVideo.video_url)}" controls style="width:100%;max-height:52vh;display:block;background:#000;"></video>`
-            : `<div style="width:100%;min-height:200px;background:#111;display:flex;align-items:center;justify-content:center;color:#666;font-size:14px;">📺 Kein Video verfügbar</div>`}
+          ${glVideoEmbed(firstVideo?.video_url || firstVideo?.url || '')}
           <div class="gl-video-topbar">
             <span id="glLessonTitle">${H.esc(firstVideo?.title || '')}</span>
             <button class="gl-next-btn" id="glNextBtn">Weiter ›</button>
           </div>
         </div>
-
         <div class="gl-subtitle-bar" id="glSubtitle"></div>
-
         <div class="gl-agent-box">
           <div class="gl-messages" id="glMessages">
-            <div class="gl-msg gl-msg-agent">
-              Starte das Video — ich kenne den gesamten Kursinhalt und beantworte deine Fragen! 🎯
-            </div>
+            <div class="gl-msg gl-msg-agent">Starte das Video — ich kenne den gesamten Kursinhalt und beantworte deine Fragen! 🎯</div>
           </div>
           <div class="gl-input-row">
             <button class="gl-mic-btn" id="glMicBtn" title="Spracheingabe">🎤</button>
@@ -185,24 +193,31 @@ async function PageCourseDetail({ id }, el) {
       </main>
     </div>`;
 
+    // Cleanup on navigate
+    document.addEventListener('click', function navHandler(e) {
+        if (e.target.closest('a[data-link]')) { document.body.classList.remove('gl-immersive'); document.removeEventListener('click', navHandler); }
+    });
+
     // Sidebar-Klick: Video wechseln
     el.querySelectorAll('.gl-sidebar-item').forEach(item => {
         item.addEventListener('click', () => {
-            el.querySelectorAll('.gl-sidebar-item').forEach(s => {
-                s.classList.remove('active');
-                s.querySelector('.dot')?.remove();
-            });
+            el.querySelectorAll('.gl-sidebar-item').forEach(s => { s.classList.remove('active'); s.querySelector('.dot')?.remove(); });
             item.classList.add('active');
             item.insertAdjacentHTML('afterbegin', '<span class="dot"></span>');
 
             const url   = item.dataset.url;
             const vId   = item.dataset.id;
             const title = item.dataset.title;
-            const videoEl = document.getElementById('glVideoPlayer');
+
+            const wrap    = el.querySelector('.gl-video-wrap');
+            const current = wrap?.querySelector('video, iframe');
+            if (current) {
+                const tmp = document.createElement('div');
+                tmp.innerHTML = glVideoEmbed(url);
+                current.replaceWith(tmp.firstElementChild);
+            }
             const titleEl = document.getElementById('glLessonTitle');
             const root    = document.getElementById('gl-course-player');
-
-            if (videoEl && url) { videoEl.src = url; videoEl.load(); }
             if (titleEl) titleEl.textContent = title;
             if (root) { root.dataset.videoId = vId; root.dataset.videoUrl = url; root.dataset.title = title; }
             if (window.__GL_AGENT_CONTEXT__) {
@@ -212,7 +227,6 @@ async function PageCourseDetail({ id }, el) {
         });
     });
 
-    // Weiter-Button
     document.getElementById('glNextBtn')?.addEventListener('click', () => {
         const active = el.querySelector('.gl-sidebar-item.active');
         const next   = active?.nextElementSibling;
@@ -221,7 +235,7 @@ async function PageCourseDetail({ id }, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// #26 ONBOARDING-FLOW (/onboarding)
+// #26 ONBOARDING (/onboarding)
 // ═══════════════════════════════════════════════════
 async function PageOnboarding(_, el) {
     Layout.setTitle('Willkommen!');
@@ -229,15 +243,13 @@ async function PageOnboarding(_, el) {
     if (status?.completed) { Router.navigate('/dashboard', true); return; }
     el.innerHTML = `
     <div style="max-width:600px;margin:0 auto;padding:40px 20px;">
-        <div style="text-align:center;margin-bottom:32px;">
-            <div style="font-size:48px;margin-bottom:16px;">🚀</div>
+        <div style="text-align:center;margin-bottom:32px;"><div style="font-size:48px;margin-bottom:16px;">🚀</div>
             <h1 style="font-size:28px;font-weight:800;">Willkommen bei glulando!</h1>
-            <p class="text-muted">Lass uns in 3 kurzen Schritten dein Business einrichten.</p>
-        </div>
+            <p class="text-muted">Lass uns in 3 kurzen Schritten dein Business einrichten.</p></div>
         <div id="onboarding-steps">
             <div class="card" id="step-1"><div class="card-body" style="padding:24px;">
                 <div class="flex items-center gap-3 mb-4"><span style="background:var(--primary);color:#fff;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;">1</span><h3 style="margin:0;">Was ist dein Business?</h3></div>
-                <textarea class="form-textarea" id="ob-business" rows="3" placeholder="Beschreibe kurz dein Online-Business oder deine Idee..."></textarea>
+                <textarea class="form-textarea" id="ob-business" rows="3" placeholder="Beschreibe kurz dein Online-Business…"></textarea>
                 <button class="btn btn-primary btn-block mt-4" id="ob-next-1">Weiter →</button>
             </div></div>
             <div class="card hidden" id="step-2"><div class="card-body" style="padding:24px;">
@@ -251,10 +263,10 @@ async function PageOnboarding(_, el) {
             <div class="card hidden" id="step-3"><div class="card-body" style="padding:24px;">
                 <div class="flex items-center gap-3 mb-4"><span style="background:var(--primary);color:#fff;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;">3</span><h3 style="margin:0;">Dein Quick-Win</h3></div>
                 <div class="flex flex-col gap-3">
-                    <button class="btn btn-secondary btn-block ob-qw" data-qw="content" style="text-align:left;padding:16px;">📝 Content-Plan erstellen</button>
-                    <button class="btn btn-secondary btn-block ob-qw" data-qw="funnel" style="text-align:left;padding:16px;">🎯 Ersten Funnel planen</button>
-                    <button class="btn btn-secondary btn-block ob-qw" data-qw="audience" style="text-align:left;padding:16px;">👥 Zielgruppe definieren</button>
-                    <button class="btn btn-secondary btn-block ob-qw" data-qw="offer" style="text-align:left;padding:16px;">💰 Angebot strukturieren</button>
+                    <button class="btn btn-secondary btn-block ob-qw" data-qw="content" style="text-align:left;padding:16px;">📝 Content-Plan</button>
+                    <button class="btn btn-secondary btn-block ob-qw" data-qw="funnel" style="text-align:left;padding:16px;">🎯 Funnel planen</button>
+                    <button class="btn btn-secondary btn-block ob-qw" data-qw="audience" style="text-align:left;padding:16px;">👥 Zielgruppe</button>
+                    <button class="btn btn-secondary btn-block ob-qw" data-qw="offer" style="text-align:left;padding:16px;">💰 Angebot</button>
                 </div>
             </div></div>
         </div>
@@ -287,8 +299,7 @@ async function PageOnboarding(_, el) {
     });
     el.querySelectorAll('.ob-qw').forEach(b => {
         b.addEventListener('click', async () => {
-            obData.quickWin = b.dataset.qw;
-            b.disabled = true;
+            obData.quickWin = b.dataset.qw; b.disabled = true;
             b.innerHTML = '<span class="spinner-sm"></span> Wird eingerichtet...';
             await API.post('/onboarding/quick-win', { type: b.dataset.qw });
             await API.post('/onboarding/complete', obData);
@@ -299,7 +310,7 @@ async function PageOnboarding(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// #27 AFFILIATE-DASHBOARD (/affiliate)
+// #27 AFFILIATE (/affiliate)
 // ═══════════════════════════════════════════════════
 async function PageAffiliate(_, el) {
     Layout.setTitle('Affiliate-Programm');
