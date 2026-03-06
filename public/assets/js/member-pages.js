@@ -2,6 +2,7 @@
  * glulando SPA — Member Extended Pages
  * 06.03.2026: iframe-Support (Vimeo/YouTube), body.gl-immersive, Layout-Fix
  * 06.03.2026: data.videos fix + Immersive Video UX
+ * 06.03.2026: Agent-Chat + Spracheingabe für Kurs-Detail
  */
 
 // Helper: Video-URL → embed HTML (Vimeo/YouTube = iframe, sonst video-Tag)
@@ -220,10 +221,6 @@ async function PageCourseDetail({ id }, el) {
             const root    = document.getElementById('gl-course-player');
             if (titleEl) titleEl.textContent = title;
             if (root) { root.dataset.videoId = vId; root.dataset.videoUrl = url; root.dataset.title = title; }
-            if (window.__GL_AGENT_CONTEXT__) {
-                window.__GL_AGENT_CONTEXT__.lessonId    = parseInt(vId) || 0;
-                window.__GL_AGENT_CONTEXT__.lessonTitle = title;
-            }
         });
     });
 
@@ -232,6 +229,110 @@ async function PageCourseDetail({ id }, el) {
         const next   = active?.nextElementSibling;
         if (next?.classList.contains('gl-sidebar-item')) next.click();
     });
+
+    // ═══════════════════════════════════════════════
+    // AGENT CHAT — Text senden
+    // ═══════════════════════════════════════════════
+    const glMsgs = document.getElementById('glMessages');
+    const glInput = document.getElementById('glAgentInput');
+    const glSend = document.getElementById('glSendBtn');
+
+    const sendCourseMsg = async () => {
+        const msg = glInput.value.trim();
+        if (!msg) return;
+        glInput.value = '';
+        glInput.disabled = true;
+        glSend.disabled = true;
+
+        // User-Nachricht anzeigen
+        glMsgs.innerHTML += `<div class="gl-msg gl-msg-user">${H.esc(msg)}</div>`;
+        glMsgs.scrollTop = glMsgs.scrollHeight;
+
+        // Typing-Indikator
+        const typingEl = document.createElement('div');
+        typingEl.className = 'gl-msg gl-msg-agent';
+        typingEl.id = 'gl-typing';
+        typingEl.textContent = '●●● schreibt...';
+        typingEl.style.opacity = '0.5';
+        glMsgs.appendChild(typingEl);
+        glMsgs.scrollTop = glMsgs.scrollHeight;
+
+        const root = document.getElementById('gl-course-player');
+        const body = {
+            message: msg,
+            agent: 'coach',
+            context: {
+                type: 'course',
+                course_id: parseInt(root?.dataset.courseId) || parseInt(id),
+                lesson_id: parseInt(root?.dataset.videoId) || 0,
+                lesson_title: root?.dataset.title || ''
+            }
+        };
+
+        const res = await API.post('/chat/message', body);
+        document.getElementById('gl-typing')?.remove();
+
+        if (res?.message) {
+            const html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
+            glMsgs.innerHTML += `<div class="gl-msg gl-msg-agent">${html}</div>`;
+        } else {
+            glMsgs.innerHTML += `<div class="gl-msg gl-msg-agent" style="opacity:.6">Keine Antwort erhalten.</div>`;
+        }
+        glMsgs.scrollTop = glMsgs.scrollHeight;
+        glInput.disabled = false;
+        glSend.disabled = false;
+        glInput.focus();
+    };
+
+    glSend?.addEventListener('click', sendCourseMsg);
+    glInput?.addEventListener('keydown', e => { if (e.key === 'Enter') sendCourseMsg(); });
+
+    // ═══════════════════════════════════════════════
+    // SPRACHEINGABE — Web Speech API
+    // ═══════════════════════════════════════════════
+    const micBtn = document.getElementById('glMicBtn');
+    if (micBtn && ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
+        let recognition = null;
+        let isRecording = false;
+
+        micBtn.addEventListener('click', () => {
+            if (isRecording) {
+                recognition?.stop();
+                return;
+            }
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            recognition = new SpeechRecognition();
+            recognition.lang = 'de-DE';
+            recognition.interimResults = false;
+            recognition.maxAlternatives = 1;
+
+            recognition.onstart = () => {
+                isRecording = true;
+                micBtn.style.background = '#ef4444';
+                micBtn.style.color = '#fff';
+                micBtn.textContent = '⏹';
+            };
+            recognition.onresult = (e) => {
+                const transcript = e.results[0][0].transcript;
+                glInput.value = transcript;
+                sendCourseMsg();
+            };
+            recognition.onerror = (e) => {
+                console.warn('Speech error:', e.error);
+                if (e.error === 'not-allowed') Toast.error('Mikrofon-Zugriff verweigert');
+            };
+            recognition.onend = () => {
+                isRecording = false;
+                micBtn.style.background = '';
+                micBtn.style.color = '';
+                micBtn.textContent = '🎤';
+            };
+            recognition.start();
+        });
+    } else if (micBtn) {
+        micBtn.style.opacity = '0.3';
+        micBtn.title = 'Spracheingabe nicht unterstützt';
+    }
 }
 
 // ═══════════════════════════════════════════════════
