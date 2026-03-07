@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — LexofficeService v1.0
- * Erstellt Belege in lexoffice bei Stripe-Auszahlungen.
+ * glulando.de — LexofficeService v2.0
+ * Zwei Belege pro Stripe-Payout:
+ *   1. Gutschrift (Provisionseinnahmen)
+ *   2. Eingangsbeleg (Stripe-Gebühren als sonstige Ausgabe)
  * API-Docs: https://developers.lexoffice.io/docs/
  */
 
@@ -27,66 +29,146 @@ class LexofficeService
     }
 
     /**
-     * Eigenbeleg für Stripe-Auszahlung erstellen
+     * Beide Belege für einen Stripe-Payout erstellen:
+     * 1. Gutschrift über Provisionen (Einnahme)
+     * 2. Eingangsbeleg über Stripe-Gebühren (Ausgabe)
+     *
+     * @return array|null ['credit_note_id' => ..., 'expense_id' => ..., 'status' => ...]
      */
-    public function createPayoutVoucher(array $payout): ?array
+    public function createPayoutVouchers(array $payout): ?array
     {
-        $amountNet = round($payout['net_cents'] / 100, 2);
-        $amountGross = round($payout['amount_cents'] / 100, 2);
-        $fees = round($payout['fee_cents'] / 100, 2);
         $arrivalDate = $payout['arrival_date'] ?? date('Y-m-d');
+        $dateFormatted = $arrivalDate . 'T00:00:00.000+01:00';
+        $payoutId = $payout['stripe_payout_id'];
+        $netEur = round($payout['net_cents'] / 100, 2);
+        $feeEur = round($payout['fee_cents'] / 100, 2);
+        $grossEur = round($payout['amount_cents'] / 100, 2);
 
-        // Eigenbeleg (voucher) mit Kategorie "Erlöse"
-        $voucherData = [
-            'type' => 'salesinvoice',
-            'voucherDate' => $arrivalDate . 'T00:00:00.000+01:00',
-            'address' => [
-                'name' => 'Stripe Technology Europe Ltd.',
-                'street' => 'The One Building, 1 Grand Canal Street Lower',
-                'city' => 'Dublin 2',
-                'zip' => 'D02 H210',
-                'countryCode' => 'IE',
-            ],
-            'lineItems' => [
-                [
-                    'type' => 'custom',
-                    'name' => 'Stripe Payout — Credit-Verkäufe',
-                    'description' => "Auszahlung {$payout['stripe_payout_id']} | Brutto: €" . number_format($amountGross, 2, ',', '.') . " | Gebühren: €" . number_format($fees, 2, ',', '.'),
-                    'quantity' => 1,
-                    'unitName' => 'Stück',
-                    'unitPrice' => [
-                        'currency' => 'EUR',
-                        'netAmount' => $amountNet,
-                        'taxRatePercentage' => 19,
-                    ],
-                ],
-            ],
-            'totalPrice' => [
-                'currency' => 'EUR',
-            ],
-            'taxConditions' => [
-                'taxType' => 'net',
-            ],
-            'remark' => "Automatisch erstellt — Stripe Payout {$payout['stripe_payout_id']}",
-        ];
+        $result = ['status' => 'partial'];
 
-        $result = $this->post('/vouchers', $voucherData);
-
-        if (isset($result['id'])) {
-            return ['voucher_id' => $result['id'], 'status' => 'created'];
+        // ── 1. Gutschrift: Provisionseinnahmen ──
+        if ($grossEur > 0) {
+            $creditNote = $this->createCreditNote($dateFormatted, $payoutId, $grossEur);
+            if ($creditNote) {
+                $result['credit_note_id'] = $creditNote;
+            } else {
+                $result['credit_note_error'] = true;
+            }
         }
 
-        error_log("LexofficeService: Beleg-Fehler — " . json_encode($result));
+        // ── 2. Eingangsbeleg: Stripe-Gebühren (sonstige Ausgabe) ──
+        if ($feeEur > 0) {
+            $expense = $this->createFeeExpense($dateFormatted, $payoutId, $feeEur);
+            if ($expense) {
+                $result['expense_id'] = $expense;
+            } else {
+                $result['expense_error'] = true;
+            }
+        }
+
+        // Status bestimmen
+        $hasCredit = isset($result['credit_note_id']);
+        $hasExpense = isset($result['expense_id']);
+        $needsCredit = $grossEur > 0;
+        $needsExpense = $feeEur > 0;
+
+        if (($hasCredit || !$needsCredit) && ($hasExpense || !$needsExpense)) {
+            $result['status'] = 'created';
+        }
+
+        if (!$hasCredit && !$hasExpense) {
+            error_log("LexofficeService: Beide Belege fehlgeschlagen für {$payoutId}");
+            return null;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Gutschrift über Provisionseinnahmen
+     */
+    private function createCreditNote(string $date, string $payoutId, float $amount): ?string
+    {
+        $data = [
+            'voucherDate' => $date,
+            'address' => $this->stripeAddress(),
+            'lineItems' => [[
+                'type' => 'custom',
+                'name' => 'Provisionseinnahmen — Credit-Verkäufe',
+                'description' => "Stripe Payout {$payoutId}",
+                'quantity' => 1,
+                'unitName' => 'Pauschal',
+                'unitPrice' => [
+                    'currency' => 'EUR',
+                    'netAmount' => $amount,
+                    'taxRatePercentage' => 0,
+                ],
+            ]],
+            'totalPrice' => ['currency' => 'EUR'],
+            'taxConditions' => ['taxType' => 'net'],
+            'remark' => "Stripe Payout {$payoutId} — Provisionseinnahmen",
+        ];
+
+        $response = $this->post('/credit-notes', $data);
+
+        if (isset($response['id'])) {
+            return $response['id'];
+        }
+
+        error_log("LexofficeService: Gutschrift fehlgeschlagen — " . json_encode($response));
         return null;
     }
 
     /**
-     * Beleg-PDF abrufen (Render-URL)
+     * Eingangsbeleg über Stripe-Gebühren (sonstige Ausgabe)
      */
-    public function getVoucherPdf(string $voucherId): ?string
+    private function createFeeExpense(string $date, string $payoutId, float $feeAmount): ?string
     {
-        $result = $this->get("/vouchers/{$voucherId}/document");
-        return $result['documentFileId'] ?? null;
+        $data = [
+            'voucherDate' => $date,
+            'address' => $this->stripeAddress(),
+            'lineItems' => [[
+                'type' => 'custom',
+                'name' => 'Stripe Transaktionsgebühren',
+                'description' => "Gebühren für Payout {$payoutId}",
+                'quantity' => 1,
+                'unitName' => 'Pauschal',
+                'unitPrice' => [
+                    'currency' => 'EUR',
+                    'netAmount' => $feeAmount,
+                    'taxRatePercentage' => 0,
+                ],
+            ]],
+            'totalPrice' => ['currency' => 'EUR'],
+            'taxConditions' => [
+                'taxType' => 'vatfree',
+                'taxSubType' => 'reverseCharge',
+            ],
+            'remark' => "Stripe Gebühren {$payoutId} — sonstige Ausgabe",
+        ];
+
+        $response = $this->post('/vouchers', $data);
+
+        if (isset($response['id'])) {
+            return $response['id'];
+        }
+
+        error_log("LexofficeService: Gebühren-Beleg fehlgeschlagen — " . json_encode($response));
+        return null;
+    }
+
+    /**
+     * Stripe-Adresse (Irland, EU Reverse Charge)
+     */
+    private function stripeAddress(): array
+    {
+        return [
+            'name' => 'Stripe Technology Europe Ltd.',
+            'street' => 'The One Building, 1 Grand Canal Street Lower',
+            'city' => 'Dublin 2',
+            'zip' => 'D02 H210',
+            'countryCode' => 'IE',
+        ];
     }
 
     /**
