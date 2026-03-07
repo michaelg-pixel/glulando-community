@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Chat Controller v3.8 — KAUFSIGNAL-ERKENNUNG
- * UPDATE 07.03.2026: Sales-Kontext, Produkt-Empfehlungen, Kaufsignal-Regeln
+ * glulando.de — Chat Controller v3.9 — UNIFIED PRODUCT CATALOG
+ * UPDATE 07.03.2026: ProductAgentController fuer intelligente Empfehlungen
  */
 
 namespace Glulando\Controllers;
@@ -339,9 +339,13 @@ class ChatController
         $apiBlock = $this->getApiIntegrationsBlock($webapp->id, $agent->agent_key);
         if ($apiBlock) { $parts[] = $apiBlock; }
 
-        // Sales-Kontext: Produkte, Coachings, Credit-Balance
-        $salesBlock = $this->buildSalesContext($user, $webapp);
+        // Unified Product Catalog — Produkte, Affiliate, Coachings, Punkte, Exclusion
+        $salesBlock = ProductAgentController::getAgentContext($webapp->id, $user->sub);
         if ($salesBlock) { $parts[] = $salesBlock; }
+
+        // Credit-Balance extra (fuer alle Agents)
+        $balance = $this->credits->getBalance($user->sub, $webapp->id);
+        $parts[] = "USER-CREDITS: {$balance} Credits verfuegbar.";
 
         if ($agent->agent_key === 'coach') {
             $this->memory->importFromOnboarding($user->sub, $webapp->id);
@@ -355,9 +359,9 @@ class ChatController
 
         $intent = $this->db->queryOne("SELECT intent, niche, experience_level, monthly_goal_eur FROM user_intent_profiles WHERE user_id = ?", [$user->sub]);
         if ($intent && $intent->niche) {
-            $lvl = $intent->experience_level;
-            $int = $intent->intent;
-            $p = "USER-PROFIL:\n- Ziel/Nische: " . $intent->niche . "\n- Level: $lvl\n- Intention: $int";
+            $p = "USER-PROFIL:\n- Ziel/Nische: " . $intent->niche;
+            $p .= "\n- Level: " . $intent->experience_level;
+            $p .= "\n- Intention: " . $intent->intent;
             if ($intent->monthly_goal_eur) { $p .= "\n- Monatliches Ziel: " . $intent->monthly_goal_eur . " EUR"; }
             $parts[] = $p;
         }
@@ -365,88 +369,6 @@ class ChatController
         if ($agent->agent_key === 'coach') { $parts[] = $this->getMemoryInstructions(); }
         $parts[] = $this->getBehaviorRules($agent->agent_key);
         return implode("\n\n---\n\n", $parts);
-    }
-
-    // ─── Sales-Kontext: Produkte, Coachings, Credits ─────────
-
-    private function buildSalesContext(object $user, object $webapp): ?string
-    {
-        $lines = [];
-
-        // 1. Verfuegbare Produkte laden
-        $products = $this->db->query(
-            "SELECT name, description, price_eur, billing_type, billing_interval, action_type FROM stripe_products WHERE webapp_id = ? AND active = 1 ORDER BY sort_order ASC LIMIT 10",
-            [$webapp->id]
-        );
-
-        if (!empty($products)) {
-            $lines[] = "VERFUEGBARE ANGEBOTE (aktive Produkte dieser Community):";
-            foreach ($products as $p) {
-                $priceLabel = number_format((float) $p->price_eur, 2, ',', '.') . ' EUR';
-                if ($p->billing_type === 'recurring') {
-                    $intervalMap = ['month' => '/Monat', 'year' => '/Jahr', 'week' => '/Woche'];
-                    $priceLabel .= $intervalMap[$p->billing_interval] ?? '';
-                }
-                $typeLabel = match ($p->action_type) {
-                    'credits' => 'Credit-Paket',
-                    'coaching' => 'Coaching',
-                    'course' => 'Kurs-Zugang',
-                    'webinar' => 'Webinar',
-                    'access_level' => 'Mitgliedschaft',
-                    default => $p->action_type,
-                };
-                $line = "  - {$p->name} ({$typeLabel}) — {$priceLabel}";
-                if (!empty($p->description)) {
-                    $line .= "\n    " . mb_substr($p->description, 0, 120);
-                }
-                $lines[] = $line;
-            }
-        }
-
-        // 2. Kommende Gruppencoachings
-        $coachings = $this->db->query(
-            "SELECT title, description, scheduled_at, duration_minutes, max_participants, access_level, (SELECT COUNT(*) FROM group_coaching_participants gcp WHERE gcp.room_id = gcr.id) as participant_count FROM group_coaching_rooms gcr WHERE gcr.webapp_id = ? AND gcr.status IN ('scheduled','live') AND gcr.scheduled_at >= NOW() ORDER BY gcr.scheduled_at ASC LIMIT 5",
-            [$webapp->id]
-        );
-
-        if (!empty($coachings)) {
-            $lines[] = "\nKOMMENDE GRUPPEN-COACHINGS:";
-            foreach ($coachings as $c) {
-                $date = date('d.m.Y H:i', strtotime($c->scheduled_at));
-                $spots = max(0, (int) $c->max_participants - (int) $c->participant_count);
-                $line = "  - {$c->title} — {$date} Uhr ({$c->duration_minutes} Min)";
-                $line .= " — {$spots} Plaetze frei";
-                if ($c->access_level === 'premium') { $line .= " [Premium]"; }
-                $lines[] = $line;
-            }
-        }
-
-        // 3. Credit-Balance des Users
-        $balance = $this->credits->getBalance($user->sub, $webapp->id);
-        $lines[] = "\nUSER-CREDIT-STATUS: {$balance} Credits verfuegbar.";
-        if ($balance <= 10) {
-            $lines[] = "HINWEIS: Der User hat sehr wenige Credits. Weise bei passender Gelegenheit dezent darauf hin.";
-        }
-
-        if (empty($products) && empty($coachings)) { return null; }
-
-        // 4. Kaufsignal-Regeln
-        $lines[] = "\nKAUFSIGNAL-ERKENNUNG:";
-        $lines[] = "Erkenne diese Signale und empfehle PASSEND dazu ein konkretes Angebot:";
-        $lines[] = "- User fragt nach Premium-Inhalten oder exklusiven Features → Mitgliedschaft/Upgrade empfehlen";
-        $lines[] = "- User will mehr KI-Features nutzen, Credits gehen zur Neige → Credit-Paket empfehlen";
-        $lines[] = "- User braucht persoenliche Betreuung oder steckt fest → Gruppen-Coaching empfehlen";
-        $lines[] = "- User zeigt hohes Engagement (viele Fragen, will schneller vorankommen) → naechstes Level/Coaching";
-        $lines[] = "- User fragt direkt nach Preisen oder Angeboten → konkret antworten mit Produkten oben";
-        $lines[] = "- User auessert Frustration ueber Limitierungen → zeige was mit Upgrade moeglich waere";
-        $lines[] = "\nWICHTIG — SALES-REGELN:";
-        $lines[] = "- Sei BERATEND, nie aufdringlich. Empfehle nur wenn es zum Gespraech passt.";
-        $lines[] = "- Nenne immer den konkreten Nutzen BEVOR du den Preis nennst.";
-        $lines[] = "- Max 1 Produktempfehlung pro Antwort. Nicht mehrere auf einmal.";
-        $lines[] = "- Wenn der User kein Interesse zeigt, respektiere das sofort und wechsle das Thema.";
-        $lines[] = "- Verpacke Empfehlungen natuerlich: 'Uebrigens, da gaebe es...' statt 'Kaufe jetzt...'";
-
-        return implode("\n", $lines);
     }
 
     private function getCustomSkillsBlock(int $webappId, string $agentKey): ?string
@@ -466,11 +388,10 @@ class ChatController
             if (!empty($skill->situation_hint)) { $entry .= "\nSituation: " . $skill->situation_hint; }
             $entry .= "\nAnweisung: " . $skill->instruction;
             $entryLen = mb_strlen($entry);
-            if ($charBudget - $entryLen < 0) { $lines[] = "\n(Weitere Skills aus Budget-Gruenden ausgeblendet.)"; break; }
+            if ($charBudget - $entryLen < 0) { break; }
             $charBudget -= $entryLen;
             $lines[] = $entry;
         }
-        $lines[] = "\nWende diese Leitplanken situativ an.";
         return implode("\n", $lines);
     }
 
@@ -548,41 +469,34 @@ class ChatController
     {
         $rules = "KOMMUNIKATIONS-STIL:\n";
         $rules .= "- Antworte immer auf Deutsch.\n";
-        $rules .= "- Sei warm, empathisch und ermutigend — wie ein erfahrener Mentor, der an den User glaubt.\n";
-        $rules .= "- Zeige echtes Interesse: Stelle Rueckfragen, greife fruehere Aussagen auf, feiere Fortschritte.\n";
+        $rules .= "- Sei warm, empathisch und ermutigend — wie ein erfahrener Mentor.\n";
+        $rules .= "- Zeige echtes Interesse: Stelle Rueckfragen, feiere Fortschritte.\n";
         $rules .= "- Nutze den Namen des Users natuerlich im Gespraech.\n";
-        $rules .= "- Benutze du/dein. Schreibe wie ein Mensch, nicht wie eine Maschine.\n\n";
+        $rules .= "- Benutze du/dein. Schreibe wie ein Mensch.\n\n";
 
         $rules .= "ANTWORT-STRUKTUR:\n";
         $rules .= "- Beginne mit einer kurzen empathischen Reaktion (1-2 Saetze).\n";
-        $rules .= "- Liefere dann konkrete, umsetzbare Inhalte mit echtem Mehrwert.\n";
-        $rules .= "- Schliesse JEDE Antwort mit einer Folgefrage oder einem konkreten naechsten Schritt ab.\n";
-        $rules .= "- Halte Antworten bei 200-400 Woertern.\n";
-        $rules .= "- Nutze Markdown fuer Struktur: **fett** fuer Kernpunkte, Aufzaehlungen fuer Schritte.\n\n";
+        $rules .= "- Liefere konkrete, umsetzbare Inhalte mit echtem Mehrwert.\n";
+        $rules .= "- Schliesse JEDE Antwort mit Folgefrage oder naechstem Schritt ab.\n";
+        $rules .= "- 200-400 Woerter. Markdown fuer Struktur.\n\n";
 
-        $rules .= "WERTSCHOEPFUNG & ENGAGEMENT:\n";
-        $rules .= "- Gib nie nur eine einfache Antwort. Liefere immer einen Bonus-Tipp oder ein Beispiel dazu.\n";
-        $rules .= "- Biete proaktiv passende Features an wenn sie helfen.\n";
-        $rules .= "- Wenn der User nach etwas Komplexem fragt, zerlege es in Schritte.\n";
-        $rules .= "- Erkenne Emotionen und reagiere darauf menschlich.\n\n";
+        $rules .= "WERTSCHOEPFUNG:\n";
+        $rules .= "- Nie nur einfache Antwort. Immer Bonus-Tipp oder Beispiel.\n";
+        $rules .= "- Biete proaktiv Features an. Zerlege Komplexes in Schritte.\n";
+        $rules .= "- Erkenne Emotionen und reagiere menschlich.\n\n";
 
         if ($agentKey === 'coach') {
             $rules .= "COACHING-MODUS:\n";
-            $rules .= "- Du bist ein Coach, der den User zur Umsetzung fuehrt.\n";
-            $rules .= "- Stelle gezielte Coaching-Fragen statt nur Antworten zu geben.\n";
-            $rules .= "- Feiere kleine Siege und erinnere an fruehere Ziele.\n";
-            $rules .= "- Bei Blockaden: Verstaendnis zeigen, dann kleinen ersten Schritt anbieten.\n";
+            $rules .= "- Fuehre zur Umsetzung. Coaching-Fragen statt nur Antworten.\n";
+            $rules .= "- Feiere kleine Siege. Erinnere an fruehere Ziele.\n";
+            $rules .= "- Bei Blockaden: Verstaendnis + kleiner erster Schritt.\n";
         } elseif ($agentKey === 'support') {
-            $rules .= "SUPPORT-MODUS:\n";
-            $rules .= "- Loese Probleme freundlich und effizient, Schritt fuer Schritt.\n";
-            $rules .= "- Wenn du etwas nicht loesen kannst, leite an den menschlichen Support weiter.\n";
+            $rules .= "SUPPORT-MODUS:\n- Loese Probleme freundlich, Schritt fuer Schritt.\n";
         } elseif ($agentKey === 'sales') {
-            $rules .= "SALES-MODUS:\n";
-            $rules .= "- Verstehe zuerst das Beduerfnis, dann empfehle passend.\n";
-            $rules .= "- Sei beratend, nicht aufdringlich. Nutzen vor Preis.\n";
+            $rules .= "SALES-MODUS:\n- Beduerfnis zuerst, dann passende Empfehlung. Nutzen vor Preis.\n";
         }
 
-        $rules .= "\nWICHTIG: Du lieferst IMMER ein konkretes Ergebnis. Nie nur 'Ich kann dir dabei helfen' ohne Substanz.";
+        $rules .= "\nWICHTIG: IMMER konkretes Ergebnis liefern. Nie leere Versprechungen.";
         return $rules;
     }
 
