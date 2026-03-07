@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v18
+ * glulando SPA — Sidebar Patches v19
+ * 07.03.2026: Tool Generator Sidebar-Link (Admin)
  * 06.03.2026: hideShell fix — height:100dvh + overflow:hidden auf main-content
  * 03.03.2026: Gamification Sidebar-Links (Admin + Member)
  */
@@ -22,6 +23,10 @@ const _sidebarPatchInterval = setInterval(() => {
         if (!sidebar.querySelector('a[href="/admin/rag"]')) {
             const ref = sidebar.querySelector('a[href="/admin/prompt-preview"]') || sidebar.querySelector('a[href="/admin/agent-tools"]') || sidebar.querySelector('a[href="/superadmin/providers"]');
             if (ref) insertLink(ref, '/admin/rag', dbIcon(), 'Wissensdatenbank', true);
+        }
+        if (!sidebar.querySelector('a[href="/admin/tools"]')) {
+            const ref = sidebar.querySelector('a[href="/admin/rag"]') || sidebar.querySelector('a[href="/admin/agent-tools"]');
+            if (ref) insertLink(ref, '/admin/tools', wrenchIcon(), 'Tool Generator', true);
         }
         const cur = location.pathname;
         sidebar.querySelectorAll('a[data-link]').forEach(a => {
@@ -82,6 +87,10 @@ const _sidebarPatchInterval = setInterval(() => {
     if (isAdmin && !sidebar.querySelector('a[href="/admin/assets"]')) {
         const ref = sidebar.querySelector('a[href="/admin/agent-tools"]') || sidebar.querySelector('a[href="/admin/integrations"]');
         if (ref) insertLink(ref, '/admin/assets', packageIcon(), 'Asset-Center', true);
+    }
+    if (isAdmin && !sidebar.querySelector('a[href="/admin/tools"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/assets"]') || sidebar.querySelector('a[href="/admin/agent-tools"]');
+        if (ref) insertLink(ref, '/admin/tools', wrenchIcon(), 'Tool Generator', true);
     }
     if (!isAdmin && !sidebar.querySelector('a[href="/assets"]')) {
         const ref = sidebar.querySelector('a[href="/courses"]') || sidebar.querySelector('a[href="/credits"]');
@@ -163,6 +172,7 @@ function packageIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="cu
 function dbIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>'; }
 function upgradeIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>'; }
 function trophyIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>'; }
+function wrenchIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>'; }
 
 // ── Layout.hideShell / showShell — Immersive Video UX ───────
 if (typeof Layout !== 'undefined') {
@@ -173,7 +183,6 @@ if (typeof Layout !== 'undefined') {
         if (sidebar) sidebar.style.display = 'none';
         if (topbar)  topbar.style.display  = 'none';
         if (main) {
-            // Entferne alle Abstände UND erzwinge volle Viewport-Höhe
             main.style.padding      = '0';
             main.style.margin       = '0';
             main.style.marginLeft   = '0';
