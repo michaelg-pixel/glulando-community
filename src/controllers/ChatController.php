@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Chat Controller v4.0 — TOOL GENERATOR INTEGRATION
+ * glulando.de — Chat Controller v4.1 — TOOL GENERATOR INTEGRATION
+ * FIX 07.03.2026: Heredoc entfernt (PHP parse error fix)
  * UPDATE 07.03.2026: Tool Generator im Chat + ProductAgentController
  */
 
@@ -175,7 +176,7 @@ class ChatController
         if (!$courseId) return null;
         $course = $this->db->queryOne("SELECT title, description, video_ids FROM courses WHERE id = ? AND webapp_id = ?", [$courseId, $webappId]);
         if (!$course) return null;
-        $lines = ["KURS-KONTEXT — Der User schaut gerade diesen Kurs:"];
+        $lines = ["KURS-KONTEXT - Der User schaut gerade diesen Kurs:"];
         $lines[] = "Kurs: " . $course->title;
         if (!empty($course->description)) { $lines[] = "Beschreibung: " . mb_substr($course->description, 0, 500); }
         $videos = json_decode($course->video_ids ?? '[]', true) ?: [];
@@ -187,7 +188,7 @@ class ChatController
             $vTitle = is_array($v) ? ($v['title'] ?? 'Lektion ' . ($i + 1)) : 'Lektion ' . ($i + 1);
             $vId = is_array($v) ? ($v['id'] ?? "v$i") : "v$i";
             $isActive = ($vId === $currentLessonId) || ($vTitle === $currentLessonTitle);
-            $marker = $isActive ? ' ← AKTIV' : '';
+            $marker = $isActive ? ' <-- AKTIV' : '';
             $lines[] = ($i + 1) . ". " . $vTitle . $marker;
             if (is_array($v) && !empty($v['description'])) { $lines[] = "   Inhalt: " . mb_substr($v['description'], 0, 300); }
             if ($isActive && is_array($v) && !empty($v['transcript'])) { $lines[] = "\nTRANSKRIPT DER AKTUELLEN LEKTION:\n" . mb_substr($v['transcript'], 0, 8000); }
@@ -271,7 +272,7 @@ class ChatController
         $webapp = $this->getWebApp($user);
         $agentKey = $_GET['agent'] ?? self::DEFAULT_AGENT;
         $deleted = $this->db->execute("DELETE FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND agent_key = ?", [$webapp->id, $user->sub, $agentKey]);
-        Response::success(['agent' => $agentKey, 'deleted' => $deleted], "Chat-Verlauf fuer '$agentKey' geloescht.");
+        Response::success(['agent' => $agentKey, 'deleted' => $deleted], "Chat-Verlauf geloescht.");
     }
 
     public function getMemory(array $params): void
@@ -296,10 +297,8 @@ class ChatController
         $key = urldecode($key);
         if (empty($key)) { Response::error('Memory-Key ist erforderlich.', 422); }
         $this->memory->deleteMemory($user->sub, $webapp->id, $key);
-        Response::success(null, "Memory '$key' geloescht.");
+        Response::success(null, "Memory geloescht.");
     }
-
-    // ─── System Prompt Builder ───────────────────────────────
 
     private function buildSystemPrompt(object $agent, object $user, object $webapp, ?object $adminSettings): string
     {
@@ -450,51 +449,42 @@ class ChatController
 
     private function getToolGeneratorInstructions(): string
     {
-        return <<<'TOOL'
-TOOL-GENERATOR (Web-Tools fuer den User erstellen):
-
-Du kannst interaktive Web-Tools (Rechner, Quizzes, Tracker, Planer) direkt im Chat erstellen.
-Die Tools laufen komplett im Browser — kein Backend, reine HTML/CSS/JS Dateien.
-Der User kann sie herunterladen und auf seiner Website einbetten.
-
-WANN TOOL VORSCHLAGEN:
-- User spricht ueber Lead-Magneten, Freebies oder Website-Widgets
-- User braucht einen Rechner, Kalkulator, Quiz oder Tracker fuer seine Nische
-- User will Besucher auf seiner Website interaktiv einbinden
-- User plant eine Landing Page und braucht ein Conversion-Element
-- User fragt direkt nach einem Tool oder Widget
-
-WANN NICHT:
-- User will nur Texte, Bilder oder Videos
-- User redet ueber andere Themen ohne Tool-Bezug
-- Nicht ungefragt bei jedem Gespraech vorschlagen
-
-WIE VORSCHLAGEN:
-1. Erklaere kurz warum ein Tool hier sinnvoll waere
-2. Beschreibe was das Tool tun wuerde
-3. Nenne die Kosten (5 Credits)
-4. Frage ob du es erstellen sollst
-
-WENN DER USER ZUSTIMMT:
-Setze am Ende deiner Antwort genau diesen Tag (der User sieht ihn nicht, das Frontend verarbeitet ihn):
-
-[TOOL_GENERATE]{"prompt":"HIER die detaillierte Tool-Beschreibung mit allen Feldern und Funktionen","category":"KATEGORIE"}[/TOOL_GENERATE]
-
-Kategorien: fitness, business, coaching, marketing, bildung, allgemein
-
-WICHTIG:
-- Nur EIN Tool pro Nachricht
-- Prompt im JSON muss ausfuehrlich sein (50-200 Woerter) damit ein gutes Tool entsteht
-- Schreibe den TOOL_GENERATE Tag NUR wenn der User ausdruecklich zugestimmt hat
-- Vor dem Tag schreibe eine kurze Bestaetigung wie "Perfekt, ich erstelle das Tool jetzt fuer dich!"
-TOOL;
+        $t = "TOOL-GENERATOR (Web-Tools erstellen):\n\n";
+        $t .= "Du kannst interaktive Web-Tools (Rechner, Quizzes, Tracker, Planer) direkt im Chat erstellen.\n";
+        $t .= "Die Tools laufen komplett im Browser, reine HTML/CSS/JS Dateien.\n";
+        $t .= "Der User kann sie herunterladen und auf seiner Website einbetten.\n\n";
+        $t .= "WANN TOOL VORSCHLAGEN:\n";
+        $t .= "- User spricht ueber Lead-Magneten, Freebies oder Website-Widgets\n";
+        $t .= "- User braucht einen Rechner, Kalkulator, Quiz oder Tracker\n";
+        $t .= "- User will Besucher auf seiner Website interaktiv einbinden\n";
+        $t .= "- User plant eine Landing Page und braucht ein Conversion-Element\n";
+        $t .= "- User fragt direkt nach einem Tool oder Widget\n\n";
+        $t .= "WANN NICHT:\n";
+        $t .= "- User will nur Texte, Bilder oder Videos\n";
+        $t .= "- User redet ueber andere Themen ohne Tool-Bezug\n";
+        $t .= "- Nicht ungefragt bei jedem Gespraech vorschlagen\n\n";
+        $t .= "WIE VORSCHLAGEN:\n";
+        $t .= "1. Erklaere kurz warum ein Tool hier sinnvoll waere\n";
+        $t .= "2. Beschreibe was das Tool tun wuerde\n";
+        $t .= "3. Nenne die Kosten (5 Credits)\n";
+        $t .= "4. Frage ob du es erstellen sollst\n\n";
+        $t .= "WENN DER USER ZUSTIMMT:\n";
+        $t .= 'Setze am Ende deiner Antwort genau diesen Tag:' . "\n\n";
+        $t .= '[TOOL_GENERATE]{"prompt":"HIER die detaillierte Tool-Beschreibung","category":"KATEGORIE"}[/TOOL_GENERATE]' . "\n\n";
+        $t .= "Kategorien: fitness, business, coaching, marketing, bildung, allgemein\n\n";
+        $t .= "WICHTIG:\n";
+        $t .= "- Nur EIN Tool pro Nachricht\n";
+        $t .= "- Prompt im JSON muss ausfuehrlich sein (50-200 Woerter)\n";
+        $t .= "- Schreibe den TOOL_GENERATE Tag NUR wenn der User zugestimmt hat\n";
+        $t .= '- Vor dem Tag schreibe eine Bestaetigung wie "Perfekt, ich erstelle das Tool jetzt!"';
+        return $t;
     }
 
     private function getBehaviorRules(string $agentKey = 'coach'): string
     {
         $rules = "KOMMUNIKATIONS-STIL:\n";
         $rules .= "- Antworte immer auf Deutsch.\n";
-        $rules .= "- Sei warm, empathisch und ermutigend — wie ein erfahrener Mentor.\n";
+        $rules .= "- Sei warm, empathisch und ermutigend.\n";
         $rules .= "- Zeige echtes Interesse: Stelle Rueckfragen, feiere Fortschritte.\n";
         $rules .= "- Nutze den Namen des Users natuerlich im Gespraech.\n";
         $rules .= "- Benutze du/dein. Schreibe wie ein Mensch.\n\n";
@@ -512,7 +502,7 @@ TOOL;
 
         if ($agentKey === 'coach') {
             $rules .= "COACHING-MODUS:\n";
-            $rules .= "- Fuehre zur Umsetzung. Coaching-Fragen statt nur Antworten.\n";
+            $rules .= "- Coaching-Fragen statt nur Antworten.\n";
             $rules .= "- Feiere kleine Siege. Erinnere an fruehere Ziele.\n";
             $rules .= "- Bei Blockaden: Verstaendnis + kleiner erster Schritt.\n";
         } elseif ($agentKey === 'support') {
