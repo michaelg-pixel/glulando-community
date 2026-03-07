@@ -1,38 +1,8 @@
 <?php
 /**
- * glulando.de — Support Controller v2.0
+ * glulando.de — Support Controller v2.1
  * Block 15: Support-System mit KI-Tickets, Sprachnachricht, Eskalation.
- *
- * Member-Endpunkte (6):
- * - POST   /support/tickets              → Neues Ticket erstellen
- * - GET    /support/tickets              → Eigene Tickets auflisten
- * - GET    /support/tickets/{id}         → Ticket-Detail mit Nachrichten
- * - POST   /support/tickets/{id}/messages → Nachricht senden (+ KI-Antwort)
- * - POST   /support/tickets/{id}/rate    → Zufriedenheitsbewertung
- * - POST   /support/tickets/{id}/close   → Ticket schließen
- *
- * Admin-Endpunkte (12):
- * - GET    /admin/support/tickets                  → Alle Tickets (Filter)
- * - GET    /admin/support/tickets/{id}             → Ticket-Detail (Admin-Sicht)
- * - PATCH  /admin/support/tickets/{id}             → Status/Priority/Assignment
- * - POST   /admin/support/tickets/{id}/messages    → Admin-Nachricht (text/voice)
- * - POST   /admin/support/tickets/{id}/escalate    → Manuell eskalieren
- * - POST   /admin/support/tickets/{id}/voice-url   → Voice-Upload-URL
- * - POST   /admin/support/tickets/{id}/tts         → Text-zu-Sprache Fallback
- * - GET    /admin/support/stats                    → Support-Statistiken
- * - GET    /admin/support/escalation-rules         → Eskalationsregeln
- * - PATCH  /admin/support/escalation-rules         → Regeln aktualisieren
- * - GET    /admin/support/canned-responses         → Vorlagen
- * - POST   /admin/support/canned-responses         → Vorlage erstellen
- * - DELETE /admin/support/canned-responses/{id}    → Vorlage löschen
- *
- * SuperAdmin-Endpunkte (6) — Cross-Tenant:
- * - GET    /superadmin/support/tickets             → Alle Tickets aller WebApps
- * - GET    /superadmin/support/tickets/{id}        → Ticket-Detail + Nachrichten
- * - PATCH  /superadmin/support/tickets/{id}        → Status/Priority/Assignment ändern
- * - POST   /superadmin/support/tickets/{id}/messages → Nachricht senden
- * - POST   /superadmin/support/tickets             → Neues Ticket erstellen
- * - GET    /superadmin/support/stats               → Globale Statistiken
+ * FIX v2.1: Alle Methoden nutzen array $params = [] (Router v2.3 Kompatibilität)
  */
 
 namespace Glulando\Controllers;
@@ -52,11 +22,11 @@ class SupportController
         $this->supportService = new SupportService();
     }
 
-    // ╔═══════════════════════════════════════════════════════════╗
-    // ║  MEMBER-ENDPUNKTE (6)                                    ║
-    // ╚═══════════════════════════════════════════════════════════╝
+    // ══════════════════════════════════════════════════════
+    //  MEMBER-ENDPUNKTE
+    // ══════════════════════════════════════════════════════
 
-    public function createTicket(): void
+    public function createTicket(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $userId   = $GLOBALS['user_id'];
@@ -66,10 +36,7 @@ class SupportController
         $message  = trim($data['message'] ?? '');
         $category = $data['category'] ?? 'general';
 
-        if (empty($message)) {
-            Response::error('Nachricht erforderlich.', 422);
-            return;
-        }
+        if (empty($message)) { Response::error('Nachricht erforderlich.', 422); return; }
 
         $validCategories = ['technical', 'billing', 'content', 'account', 'general'];
         if (!in_array($category, $validCategories)) $category = 'general';
@@ -93,7 +60,6 @@ class SupportController
             "INSERT INTO support_messages (ticket_id, sender_type, message, media_type, ai_agent_id) VALUES (?, 'ai', ?, 'text', 'support')",
             [$ticketId, $aiResult['response']]
         );
-
         $this->db->query(
             "UPDATE support_tickets SET message_count = 2, ai_confidence = ?, last_message_at = NOW(), is_read_by_user = FALSE WHERE id = ?",
             [$aiResult['confidence'], $ticketId]
@@ -106,50 +72,44 @@ class SupportController
         Response::success(['ticket_id' => $ticketId, 'ai_response' => $aiResult['response'], 'escalated' => $aiResult['should_escalate']], 201);
     }
 
-    public function myTickets(): void
+    public function myTickets(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $userId   = $GLOBALS['user_id'];
         $status   = $_GET['status'] ?? null;
 
         $where  = ['webapp_id = ?', 'user_id = ?'];
-        $params = [$webappId, $userId];
+        $p = [$webappId, $userId];
 
         if ($status && in_array($status, ['open', 'in_progress', 'waiting', 'resolved', 'closed'])) {
-            $where[] = 'status = ?';
-            $params[] = $status;
+            $where[] = 'status = ?'; $p[] = $status;
         }
 
         $tickets = $this->db->query(
             "SELECT id, subject, category, status, priority, assigned_to, message_count, is_read_by_user, created_at, updated_at, last_message_at
-             FROM support_tickets WHERE " . implode(' AND ', $where) . " ORDER BY last_message_at DESC",
-            $params
+             FROM support_tickets WHERE " . implode(' AND ', $where) . " ORDER BY last_message_at DESC", $p
         );
-
         Response::success(['tickets' => $tickets]);
     }
 
-    public function showTicket(string $id = ''): void
+    public function showTicket(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $userId = $GLOBALS['user_id'];
         $ticket = $this->db->query("SELECT * FROM support_tickets WHERE id = ? AND user_id = ?", [$id, $userId]);
-
         if (empty($ticket)) { Response::error('Ticket nicht gefunden.', 404); return; }
 
         $messages = $this->db->query(
             "SELECT id, sender_type, message, media_url, media_type, voice_duration_seconds, created_at
-             FROM support_messages WHERE ticket_id = ? AND is_internal = FALSE ORDER BY created_at ASC",
-            [$id]
+             FROM support_messages WHERE ticket_id = ? AND is_internal = FALSE ORDER BY created_at ASC", [$id]
         );
-
         $this->db->query("UPDATE support_tickets SET is_read_by_user = TRUE WHERE id = ?", [$id]);
         Response::success(['ticket' => $ticket[0], 'messages' => $messages]);
     }
 
-    public function sendMessage(string $id = ''): void
+    public function sendMessage(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $userId   = $GLOBALS['user_id'];
         $webappId = $GLOBALS['webapp_id'];
         $data     = json_decode(file_get_contents('php://input'), true);
@@ -158,8 +118,7 @@ class SupportController
         if (empty($message)) { Response::error('Nachricht erforderlich.', 422); return; }
 
         $ticket = $this->db->query(
-            "SELECT * FROM support_tickets WHERE id = ? AND user_id = ? AND status NOT IN ('closed')",
-            [$id, $userId]
+            "SELECT * FROM support_tickets WHERE id = ? AND user_id = ? AND status NOT IN ('closed')", [$id, $userId]
         );
         if (empty($ticket)) { Response::error('Ticket nicht gefunden oder geschlossen.', 404); return; }
 
@@ -189,13 +148,12 @@ class SupportController
                 status = CASE WHEN status = 'resolved' THEN 'open' ELSE status END WHERE id = ?",
             [$newCount, $id]
         );
-
         Response::success($responseData);
     }
 
-    public function rateTicket(string $id = ''): void
+    public function rateTicket(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $userId = $GLOBALS['user_id'];
         $data   = json_decode(file_get_contents('php://input'), true);
         $rating = (int) ($data['rating'] ?? 0);
@@ -210,9 +168,9 @@ class SupportController
         Response::success(['message' => 'Bewertung gespeichert. Danke!']);
     }
 
-    public function closeTicket(string $id = ''): void
+    public function closeTicket(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $userId = $GLOBALS['user_id'];
         $ticket = $this->db->query("SELECT id FROM support_tickets WHERE id = ? AND user_id = ?", [$id, $userId]);
         if (empty($ticket)) { Response::error('Ticket nicht gefunden.', 404); return; }
@@ -221,11 +179,11 @@ class SupportController
         Response::success(['message' => 'Ticket geschlossen.']);
     }
 
-    // ╔═══════════════════════════════════════════════════════════╗
-    // ║  ADMIN-ENDPUNKTE (12)                                    ║
-    // ╚═══════════════════════════════════════════════════════════╝
+    // ══════════════════════════════════════════════════════
+    //  ADMIN-ENDPUNKTE
+    // ══════════════════════════════════════════════════════
 
-    public function adminTickets(): void
+    public function adminTickets(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $page     = max(1, (int) ($_GET['page'] ?? 1));
@@ -233,8 +191,8 @@ class SupportController
         $offset   = ($page - 1) * $limit;
 
         $where  = ['st.webapp_id = ?'];
-        $params = [$webappId];
-        $this->applyTicketFilters($where, $params);
+        $p = [$webappId];
+        $this->applyTicketFilters($where, $p);
 
         $whereClause = implode(' AND ', $where);
         $tickets = $this->db->query(
@@ -242,11 +200,10 @@ class SupportController
              FROM support_tickets st LEFT JOIN users u ON u.id = st.user_id
              WHERE {$whereClause}
              ORDER BY CASE st.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, st.last_message_at DESC
-             LIMIT {$limit} OFFSET {$offset}",
-            $params
+             LIMIT {$limit} OFFSET {$offset}", $p
         );
 
-        $total = $this->db->query("SELECT COUNT(*) as cnt FROM support_tickets st LEFT JOIN users u ON u.id = st.user_id WHERE {$whereClause}", $params);
+        $total = $this->db->query("SELECT COUNT(*) as cnt FROM support_tickets st LEFT JOIN users u ON u.id = st.user_id WHERE {$whereClause}", $p);
         $unread = $this->db->query("SELECT COUNT(*) as cnt FROM support_tickets WHERE webapp_id = ? AND is_read_by_admin = FALSE AND status != 'closed'", [$webappId]);
 
         Response::success([
@@ -256,9 +213,9 @@ class SupportController
         ]);
     }
 
-    public function adminShowTicket(string $id = ''): void
+    public function adminShowTicket(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $webappId = $GLOBALS['webapp_id'];
         $ticket = $this->db->query(
             "SELECT st.*, u.email, u.first_name, u.last_name, u.access_level as user_level, u.last_login_at
@@ -272,34 +229,32 @@ class SupportController
         Response::success(['ticket' => $ticket[0], 'messages' => $messages]);
     }
 
-    public function adminUpdateTicket(string $id = ''): void
+    public function adminUpdateTicket(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $webappId = $GLOBALS['webapp_id'];
         $data     = json_decode(file_get_contents('php://input'), true);
 
         $ticket = $this->db->query("SELECT id FROM support_tickets WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (empty($ticket)) { Response::error('Ticket nicht gefunden.', 404); return; }
-
         $this->performTicketUpdate($id, $data);
     }
 
-    public function adminSendMessage(string $id = ''): void
+    public function adminSendMessage(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $webappId = $GLOBALS['webapp_id'];
         $adminId  = $GLOBALS['user_id'];
         $data     = json_decode(file_get_contents('php://input'), true);
 
         $ticket = $this->db->query("SELECT * FROM support_tickets WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (empty($ticket)) { Response::error('Ticket nicht gefunden.', 404); return; }
-
         $this->performSendMessage($id, $adminId, $data, $ticket[0]);
     }
 
-    public function adminEscalate(string $id = ''): void
+    public function adminEscalate(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $webappId = $GLOBALS['webapp_id'];
         $data     = json_decode(file_get_contents('php://input'), true);
         $reason   = $data['reason'] ?? 'Manuelle Eskalation durch Admin';
@@ -311,9 +266,9 @@ class SupportController
         Response::success(['message' => 'Ticket eskaliert.']);
     }
 
-    public function adminVoiceUrl(string $id = ''): void
+    public function adminVoiceUrl(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $webappId = $GLOBALS['webapp_id'];
         $ticket = $this->db->query("SELECT id FROM support_tickets WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (empty($ticket)) { Response::error('Ticket nicht gefunden.', 404); return; }
@@ -324,9 +279,9 @@ class SupportController
         Response::success($uploadData);
     }
 
-    public function adminTts(string $id = ''): void
+    public function adminTts(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $webappId = $GLOBALS['webapp_id'];
         $data     = json_decode(file_get_contents('php://input'), true);
         $text     = trim($data['text'] ?? '');
@@ -337,7 +292,7 @@ class SupportController
         Response::success(['audio_base64' => $audioData]);
     }
 
-    public function adminStats(): void
+    public function adminStats(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $overview = $this->db->query(
@@ -351,7 +306,7 @@ class SupportController
         Response::success(['overview' => $overview[0] ?? null]);
     }
 
-    public function getEscalationRules(): void
+    public function getEscalationRules(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $rules = $this->db->query("SELECT * FROM support_escalation_rules WHERE webapp_id = ? ORDER BY rule_type", [$webappId]);
@@ -368,11 +323,10 @@ class SupportController
             }
             $rules = $this->db->query("SELECT * FROM support_escalation_rules WHERE webapp_id = ? ORDER BY rule_type", [$webappId]);
         }
-
         Response::success(['rules' => $rules]);
     }
 
-    public function updateEscalationRules(): void
+    public function updateEscalationRules(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
@@ -395,14 +349,14 @@ class SupportController
         Response::success(['message' => 'Eskalationsregeln aktualisiert.']);
     }
 
-    public function getCannedResponses(): void
+    public function getCannedResponses(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $responses = $this->db->query("SELECT * FROM support_canned_responses WHERE webapp_id = ? ORDER BY usage_count DESC", [$webappId]);
         Response::success(['canned_responses' => $responses]);
     }
 
-    public function createCannedResponse(): void
+    public function createCannedResponse(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
@@ -416,9 +370,9 @@ class SupportController
         Response::success(['message' => 'Vorlage erstellt.', 'id' => $this->db->lastInsertId()], 201);
     }
 
-    public function deleteCannedResponse(string $id = ''): void
+    public function deleteCannedResponse(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $webappId = $GLOBALS['webapp_id'];
         $resp = $this->db->query("SELECT id FROM support_canned_responses WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (empty($resp)) { Response::error('Vorlage nicht gefunden.', 404); return; }
@@ -426,18 +380,18 @@ class SupportController
         Response::success(['message' => 'Vorlage gelöscht.']);
     }
 
-    // ╔═══════════════════════════════════════════════════════════╗
-    // ║  SUPERADMIN-ENDPUNKTE (6) — Cross-Tenant                 ║
-    // ╚═══════════════════════════════════════════════════════════╝
+    // ══════════════════════════════════════════════════════
+    //  SUPERADMIN-ENDPUNKTE — Cross-Tenant
+    // ══════════════════════════════════════════════════════
 
-    public function saTickets(): void
+    public function saTickets(array $params = []): void
     {
         $page   = max(1, (int) ($_GET['page'] ?? 1));
         $limit  = 50;
         $offset = ($page - 1) * $limit;
 
         $where  = ['1=1'];
-        $params = [];
+        $p = [];
 
         $status   = $_GET['status'] ?? null;
         $priority = $_GET['priority'] ?? null;
@@ -445,52 +399,33 @@ class SupportController
         $search   = $_GET['search'] ?? null;
         $category = $_GET['category'] ?? null;
 
-        if ($status && in_array($status, ['open', 'in_progress', 'waiting', 'resolved', 'closed'])) {
-            $where[] = 'st.status = ?';
-            $params[] = $status;
-        }
-        if ($priority && in_array($priority, ['low', 'normal', 'high', 'urgent'])) {
-            $where[] = 'st.priority = ?';
-            $params[] = $priority;
-        }
-        if ($assigned && in_array($assigned, ['ai', 'human'])) {
-            $where[] = 'st.assigned_to = ?';
-            $params[] = $assigned;
-        }
-        if ($category && in_array($category, ['technical', 'billing', 'content', 'account', 'general'])) {
-            $where[] = 'st.category = ?';
-            $params[] = $category;
-        }
+        if ($status && in_array($status, ['open', 'in_progress', 'waiting', 'resolved', 'closed'])) { $where[] = 'st.status = ?'; $p[] = $status; }
+        if ($priority && in_array($priority, ['low', 'normal', 'high', 'urgent'])) { $where[] = 'st.priority = ?'; $p[] = $priority; }
+        if ($assigned && in_array($assigned, ['ai', 'human'])) { $where[] = 'st.assigned_to = ?'; $p[] = $assigned; }
+        if ($category && in_array($category, ['technical', 'billing', 'content', 'account', 'general'])) { $where[] = 'st.category = ?'; $p[] = $category; }
         if ($search) {
             $where[] = "(st.subject LIKE ? OR u.email LIKE ? OR u.first_name LIKE ? OR CAST(st.id AS CHAR) LIKE ? OR t.name LIKE ?)";
             $s = "%{$search}%";
-            $params = array_merge($params, [$s, $s, $s, $s, $s]);
+            $p = array_merge($p, [$s, $s, $s, $s, $s]);
         }
 
         $whereClause = implode(' AND ', $where);
 
         $tickets = $this->db->query(
-            "SELECT st.*,
-                    u.email as user_email, u.first_name as user_first_name, u.last_name as user_last_name,
+            "SELECT st.*, u.email as user_email, u.first_name as user_first_name, u.last_name as user_last_name,
                     t.name as tenant_name, w.name as webapp_name
-             FROM support_tickets st
-             LEFT JOIN users u ON u.id = st.user_id
-             LEFT JOIN webapps w ON w.id = st.webapp_id
-             LEFT JOIN tenants t ON t.id = w.tenant_id
+             FROM support_tickets st LEFT JOIN users u ON u.id = st.user_id
+             LEFT JOIN webapps w ON w.id = st.webapp_id LEFT JOIN tenants t ON t.id = w.tenant_id
              WHERE {$whereClause}
-             ORDER BY
-                CASE st.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'waiting' THEN 2 ELSE 3 END,
+             ORDER BY CASE st.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'waiting' THEN 2 ELSE 3 END,
                 CASE st.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
                 st.last_message_at DESC
-             LIMIT {$limit} OFFSET {$offset}",
-            $params
+             LIMIT {$limit} OFFSET {$offset}", $p
         );
 
         $total = $this->db->query(
-            "SELECT COUNT(*) as cnt FROM support_tickets st LEFT JOIN users u ON u.id = st.user_id LEFT JOIN webapps w ON w.id = st.webapp_id LEFT JOIN tenants t ON t.id = w.tenant_id WHERE {$whereClause}",
-            $params
+            "SELECT COUNT(*) as cnt FROM support_tickets st LEFT JOIN users u ON u.id = st.user_id LEFT JOIN webapps w ON w.id = st.webapp_id LEFT JOIN tenants t ON t.id = w.tenant_id WHERE {$whereClause}", $p
         );
-
         $unread = $this->db->query("SELECT COUNT(*) as cnt FROM support_tickets WHERE is_read_by_admin = FALSE AND status NOT IN ('closed','resolved')");
 
         Response::success([
@@ -500,61 +435,47 @@ class SupportController
         ]);
     }
 
-    public function saShowTicket(string $id = ''): void
+    public function saShowTicket(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $ticket = $this->db->query(
-            "SELECT st.*,
-                    u.email as user_email, u.first_name as user_first_name, u.last_name as user_last_name,
-                    u.access_level as user_level, u.last_login_at,
-                    t.name as tenant_name, w.name as webapp_name
-             FROM support_tickets st
-             LEFT JOIN users u ON u.id = st.user_id
-             LEFT JOIN webapps w ON w.id = st.webapp_id
-             LEFT JOIN tenants t ON t.id = w.tenant_id
-             WHERE st.id = ?",
-            [$id]
+            "SELECT st.*, u.email as user_email, u.first_name as user_first_name, u.last_name as user_last_name,
+                    u.access_level as user_level, u.last_login_at, t.name as tenant_name, w.name as webapp_name
+             FROM support_tickets st LEFT JOIN users u ON u.id = st.user_id
+             LEFT JOIN webapps w ON w.id = st.webapp_id LEFT JOIN tenants t ON t.id = w.tenant_id
+             WHERE st.id = ?", [$id]
         );
-
         if (empty($ticket)) { Response::error('Ticket nicht gefunden.', 404); return; }
 
         $messages = $this->db->query(
             "SELECT sm.*, u.first_name as sender_name, u.email as sender_email
-             FROM support_messages sm
-             LEFT JOIN users u ON u.id = sm.sender_id
-             WHERE sm.ticket_id = ? ORDER BY sm.created_at ASC",
-            [$id]
+             FROM support_messages sm LEFT JOIN users u ON u.id = sm.sender_id
+             WHERE sm.ticket_id = ? ORDER BY sm.created_at ASC", [$id]
         );
-
         $this->db->query("UPDATE support_tickets SET is_read_by_admin = TRUE WHERE id = ?", [$id]);
-
         Response::success(['ticket' => $ticket[0], 'messages' => $messages]);
     }
 
-    public function saUpdateTicket(string $id = ''): void
+    public function saUpdateTicket(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $data = json_decode(file_get_contents('php://input'), true);
-
         $ticket = $this->db->query("SELECT id FROM support_tickets WHERE id = ?", [$id]);
         if (empty($ticket)) { Response::error('Ticket nicht gefunden.', 404); return; }
-
         $this->performTicketUpdate($id, $data);
     }
 
-    public function saSendMessage(string $id = ''): void
+    public function saSendMessage(array $params = []): void
     {
-        $id = (int) $id;
+        $id = (int) ($params['id'] ?? 0);
         $adminId = $GLOBALS['user_id'];
         $data    = json_decode(file_get_contents('php://input'), true);
-
         $ticket = $this->db->query("SELECT * FROM support_tickets WHERE id = ?", [$id]);
         if (empty($ticket)) { Response::error('Ticket nicht gefunden.', 404); return; }
-
         $this->performSendMessage($id, $adminId, $data, $ticket[0]);
     }
 
-    public function saCreateTicket(): void
+    public function saCreateTicket(array $params = []): void
     {
         $adminId = $GLOBALS['user_id'];
         $data    = json_decode(file_get_contents('php://input'), true);
@@ -564,10 +485,7 @@ class SupportController
         $priority = $data['priority'] ?? 'normal';
         $category = $data['category'] ?? 'general';
 
-        if (empty($subject) || empty($message)) {
-            Response::error('Betreff und Nachricht erforderlich.', 422);
-            return;
-        }
+        if (empty($subject) || empty($message)) { Response::error('Betreff und Nachricht erforderlich.', 422); return; }
 
         $validPriorities = ['low', 'normal', 'high', 'urgent'];
         if (!in_array($priority, $validPriorities)) $priority = 'normal';
@@ -588,58 +506,39 @@ class SupportController
             "INSERT INTO support_messages (ticket_id, sender_type, sender_id, message, media_type) VALUES (?, 'human_agent', ?, ?, 'text')",
             [$ticketId, $adminId, $message]
         );
-
         Response::success(['ticket_id' => $ticketId, 'message' => 'Ticket erstellt.'], 201);
     }
 
-    public function saStats(): void
+    public function saStats(array $params = []): void
     {
         $overview = $this->db->query(
-            "SELECT
-                COUNT(*) as total,
-                SUM(status = 'open') as open_count,
-                SUM(status = 'in_progress') as in_progress,
-                SUM(status = 'waiting') as waiting,
-                SUM(status = 'resolved') as resolved,
-                SUM(status = 'closed') as closed_count,
-                SUM(assigned_to = 'human' AND status NOT IN ('resolved','closed')) as needs_human,
-                SUM(is_read_by_admin = FALSE AND status != 'closed') as unread,
-                AVG(satisfaction_rating) as avg_satisfaction,
-                AVG(TIMESTAMPDIFF(MINUTE, created_at, COALESCE(resolved_at, NOW()))) as avg_resolution_minutes
+            "SELECT COUNT(*) as total, SUM(status = 'open') as open_count, SUM(status = 'in_progress') as in_progress,
+                    SUM(status = 'waiting') as waiting, SUM(status = 'resolved') as resolved, SUM(status = 'closed') as closed_count,
+                    SUM(assigned_to = 'human' AND status NOT IN ('resolved','closed')) as needs_human,
+                    SUM(is_read_by_admin = FALSE AND status != 'closed') as unread,
+                    AVG(satisfaction_rating) as avg_satisfaction,
+                    AVG(TIMESTAMPDIFF(MINUTE, created_at, COALESCE(resolved_at, NOW()))) as avg_resolution_minutes
              FROM support_tickets"
         );
 
         $daily = $this->db->query(
-            "SELECT DATE(created_at) as date, COUNT(*) as count
-             FROM support_tickets WHERE created_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)
-             GROUP BY DATE(created_at) ORDER BY date ASC"
+            "SELECT DATE(created_at) as date, COUNT(*) as count FROM support_tickets WHERE created_at >= DATE_SUB(NOW(), INTERVAL 14 DAY) GROUP BY DATE(created_at) ORDER BY date ASC"
         );
-
         $categories = $this->db->query(
-            "SELECT category, COUNT(*) as count FROM support_tickets
-             WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY category ORDER BY count DESC"
+            "SELECT category, COUNT(*) as count FROM support_tickets WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY category ORDER BY count DESC"
         );
-
         $byWebApp = $this->db->query(
-            "SELECT w.name as webapp_name, COUNT(st.id) as ticket_count,
-                    SUM(st.status = 'open') as open_count
-             FROM support_tickets st
-             LEFT JOIN webapps w ON w.id = st.webapp_id
-             WHERE st.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-             GROUP BY st.webapp_id ORDER BY ticket_count DESC LIMIT 10"
+            "SELECT w.name as webapp_name, COUNT(st.id) as ticket_count, SUM(st.status = 'open') as open_count
+             FROM support_tickets st LEFT JOIN webapps w ON w.id = st.webapp_id
+             WHERE st.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY st.webapp_id ORDER BY ticket_count DESC LIMIT 10"
         );
 
-        Response::success([
-            'overview'       => $overview[0] ?? null,
-            'daily_tickets'  => $daily,
-            'top_categories' => $categories,
-            'by_webapp'      => $byWebApp,
-        ]);
+        Response::success(['overview' => $overview[0] ?? null, 'daily_tickets' => $daily, 'top_categories' => $categories, 'by_webapp' => $byWebApp]);
     }
 
-    // ╔═══════════════════════════════════════════════════════════╗
-    // ║  PRIVATE HELPERS                                         ║
-    // ╚═══════════════════════════════════════════════════════════╝
+    // ══════════════════════════════════════════════════════
+    //  PRIVATE HELPERS
+    // ══════════════════════════════════════════════════════
 
     private function applyTicketFilters(array &$where, array &$params): void
     {
@@ -648,15 +547,9 @@ class SupportController
         $assigned = $_GET['assigned_to'] ?? null;
         $search   = $_GET['search'] ?? null;
 
-        if ($status && in_array($status, ['open', 'in_progress', 'waiting', 'resolved', 'closed'])) {
-            $where[] = 'st.status = ?'; $params[] = $status;
-        }
-        if ($priority && in_array($priority, ['low', 'normal', 'high', 'urgent'])) {
-            $where[] = 'st.priority = ?'; $params[] = $priority;
-        }
-        if ($assigned && in_array($assigned, ['ai', 'human'])) {
-            $where[] = 'st.assigned_to = ?'; $params[] = $assigned;
-        }
+        if ($status && in_array($status, ['open', 'in_progress', 'waiting', 'resolved', 'closed'])) { $where[] = 'st.status = ?'; $params[] = $status; }
+        if ($priority && in_array($priority, ['low', 'normal', 'high', 'urgent'])) { $where[] = 'st.priority = ?'; $params[] = $priority; }
+        if ($assigned && in_array($assigned, ['ai', 'human'])) { $where[] = 'st.assigned_to = ?'; $params[] = $assigned; }
         if ($search) {
             $where[] = "(st.subject LIKE ? OR u.email LIKE ? OR u.first_name LIKE ?)";
             $params = array_merge($params, ["%{$search}%", "%{$search}%", "%{$search}%"]);
@@ -665,26 +558,19 @@ class SupportController
 
     private function performTicketUpdate(int $id, array $data): void
     {
-        $updates = [];
-        $params  = [];
+        $updates = []; $params = [];
 
         if (isset($data['status']) && in_array($data['status'], ['open', 'in_progress', 'waiting', 'resolved', 'closed'])) {
             $updates[] = 'status = ?'; $params[] = $data['status'];
             if ($data['status'] === 'resolved') $updates[] = 'resolved_at = NOW()';
             if ($data['status'] === 'closed') $updates[] = 'closed_at = NOW()';
         }
-        if (isset($data['priority']) && in_array($data['priority'], ['low', 'normal', 'high', 'urgent'])) {
-            $updates[] = 'priority = ?'; $params[] = $data['priority'];
-        }
-        if (isset($data['assigned_to']) && in_array($data['assigned_to'], ['ai', 'human'])) {
-            $updates[] = 'assigned_to = ?'; $params[] = $data['assigned_to'];
-        }
-
+        if (isset($data['priority']) && in_array($data['priority'], ['low', 'normal', 'high', 'urgent'])) { $updates[] = 'priority = ?'; $params[] = $data['priority']; }
+        if (isset($data['assigned_to']) && in_array($data['assigned_to'], ['ai', 'human'])) { $updates[] = 'assigned_to = ?'; $params[] = $data['assigned_to']; }
         if (empty($updates)) { Response::error('Keine Änderungen.', 422); return; }
 
         $updates[] = 'is_read_by_user = FALSE';
         $params[] = $id;
-
         $this->db->query("UPDATE support_tickets SET " . implode(', ', $updates) . " WHERE id = ?", $params);
         Response::success(['message' => 'Ticket aktualisiert.']);
     }
@@ -697,10 +583,7 @@ class SupportController
         $isInternal = (bool) ($data['is_internal'] ?? false);
         $voiceDuration = $data['voice_duration_seconds'] ?? null;
 
-        if (empty($message) && empty($mediaUrl)) {
-            Response::error('Nachricht oder Medien-URL erforderlich.', 422);
-            return;
-        }
+        if (empty($message) && empty($mediaUrl)) { Response::error('Nachricht oder Medien-URL erforderlich.', 422); return; }
 
         $validMediaTypes = ['text', 'voice', 'image'];
         if (!in_array($mediaType, $validMediaTypes)) $mediaType = 'text';
@@ -716,11 +599,9 @@ class SupportController
 
         $this->db->query(
             "UPDATE support_tickets SET assigned_to = 'human', status = ?, message_count = ?, last_message_at = NOW(),
-                is_read_by_user = CASE WHEN ? = FALSE THEN FALSE ELSE is_read_by_user END
-             WHERE id = ?",
+                is_read_by_user = CASE WHEN ? = FALSE THEN FALSE ELSE is_read_by_user END WHERE id = ?",
             [$newStatus, $newCount, (int) $isInternal, $id]
         );
-
         Response::success(['message' => 'Nachricht gesendet.']);
     }
 }
