@@ -1,6 +1,6 @@
 /**
- * admin-product-catalog.js v1.1 — Produktkatalog
- * FIX: createModal statt Modal.open, Auto-Sync bei Seitenaufruf
+ * admin-product-catalog.js v2.0 — Produktkatalog
+ * Vereinfacht: 4 Kategorien, dynamischer Editor, 1 Link-Feld
  */
 
 // ═══ SIDEBAR-LINK ═══
@@ -19,21 +19,16 @@ const _pcSI = setInterval(() => {
 }, 500);
 
 const PC_CATS = {
-    own_product: { label: 'Eigenes Produkt', icon: '🏷️', color: '#3B82F6' },
-    affiliate: { label: 'Affiliate', icon: '🤝', color: '#F59E0B' },
-    credit_pack: { label: 'Credit-Paket', icon: '💎', color: '#8B5CF6' },
-    course: { label: 'Kurs', icon: '📚', color: '#10B981' },
-    coaching: { label: 'Coaching', icon: '🎯', color: '#EC4899' },
-    webinar: { label: 'Webinar', icon: '🎥', color: '#EF4444' },
-    digital_product: { label: 'Digitales Produkt', icon: '📦', color: '#6366F1' },
+    product:     { label: 'Produkt',      icon: '🏷️', color: '#3B82F6', hint: 'Kurse, eBooks, Templates, Memberships...' },
+    coaching:    { label: 'Coaching',      icon: '🎯', color: '#EC4899', hint: '1:1 oder Gruppen-Coaching' },
+    credit_pack: { label: 'Credit-Paket', icon: '💎', color: '#8B5CF6', hint: 'Credits für KI-Features' },
+    affiliate:   { label: 'Affiliate',    icon: '🤝', color: '#F59E0B', hint: 'Fremdes Produkt, du verdienst Provision' },
 };
-const PC_SRC = { stripe: '💳 Stripe', digistore24: '🛒 Digistore24', manual: '✏️ Manuell', ai_generated: '🤖 KI' };
 
 // ═══ HAUPTSEITE ═══
 async function PageAdminProductCatalog(_, el) {
     Layout.setTitle('Produktkatalog');
-
-    // Auto-Sync: Stripe + Kurse importieren (nur neue)
+    // Auto-Sync
     await Promise.all([
         API.post('/admin/product-catalog/import', { source: 'stripe' }),
         API.post('/admin/product-catalog/import', { source: 'courses' }),
@@ -43,7 +38,6 @@ async function PageAdminProductCatalog(_, el) {
     <div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:12px;">
         <h1 class="page-title" style="margin:0">📦 Produktkatalog</h1>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-secondary btn-sm" id="pc-import-btn">📥 Import</button>
             <button class="btn btn-secondary btn-sm" id="pc-report-btn">📊 Report</button>
             <button class="btn btn-primary" id="pc-add-btn">＋ Produkt</button>
         </div>
@@ -64,7 +58,7 @@ async function PageAdminProductCatalog(_, el) {
 
         if (!products.length) {
             area.innerHTML = `<div class="empty-state"><div class="icon">📦</div><h3>Keine Produkte</h3>
-                <p class="text-muted">Klicke "＋ Produkt" oder "📥 Import".</p></div>`;
+                <p class="text-muted">Erstelle dein erstes Produkt.</p></div>`;
             return;
         }
 
@@ -73,29 +67,26 @@ async function PageAdminProductCatalog(_, el) {
             const price = parseFloat(p.price_eur) > 0
                 ? `${parseFloat(p.price_eur).toFixed(2).replace('.',',')} €${p.billing_type === 'recurring' ? `/${p.billing_interval === 'month' ? 'Mo' : 'J'}` : ''}`
                 : 'Kostenlos';
-            const isExpired = p.valid_until && new Date(p.valid_until) < new Date();
 
-            return `<div class="card mb-3" style="border-left:3px solid ${p.active == 1 && !isExpired ? cat.color : '#666'};${p.active != 1 || isExpired ? 'opacity:0.6;' : ''}">
-                <div class="card-body">
+            return `<div class="card mb-3" style="border-left:3px solid ${p.active == 1 ? cat.color : '#666'};${p.active != 1 ? 'opacity:0.6;' : ''}">
+                <div class="card-body" style="padding:12px 16px;">
                     <div class="flex justify-between items-center" style="gap:12px;">
                         <div style="flex:1;min-width:0;">
                             <div class="flex items-center gap-2 mb-1" style="flex-wrap:wrap;">
-                                <span style="font-size:18px;">${cat.icon}</span>
-                                <span class="font-semibold" style="font-size:15px;">${H.esc(p.name)}</span>
+                                <span style="font-size:16px;">${cat.icon}</span>
+                                <span class="font-semibold">${H.esc(p.name)}</span>
                                 <span class="badge badge-neutral" style="font-size:11px;">${price}</span>
                             </div>
-                            <div class="flex gap-2 flex-wrap">
-                                <span class="badge" style="background:${cat.color}20;color:${cat.color};font-size:11px;">${cat.label}</span>
-                                <span class="badge badge-neutral" style="font-size:11px;">${PC_SRC[p.source] || p.source}</span>
+                            <div class="flex gap-2 flex-wrap" style="margin-top:4px;">
                                 ${p.points_redeemable == 1 ? `<span class="badge badge-warning" style="font-size:11px;">🏆 ${p.points_cost} Pkt</span>` : ''}
-                                ${p.upsell_product_id ? '<span class="badge badge-info" style="font-size:11px;">⬆ Upsell</span>' : ''}
-                                ${p.total_conversions > 0 ? `<span class="badge badge-success" style="font-size:11px;">✅ ${p.total_conversions}</span>` : ''}
+                                ${p.total_conversions > 0 ? `<span class="badge badge-success" style="font-size:11px;">✅ ${p.total_conversions} Sales</span>` : ''}
+                                ${p.ai_pitch_hint ? '<span class="badge badge-info" style="font-size:11px;">🤖 KI-Kontext</span>' : ''}
                             </div>
                         </div>
-                        <div class="flex gap-2" style="flex-shrink:0;">
+                        <div class="flex gap-1" style="flex-shrink:0;">
                             <button class="btn btn-secondary btn-sm pc-edit" data-id="${p.id}">✏️</button>
-                            <button class="btn btn-ghost btn-sm pc-toggle" data-id="${p.id}" data-active="${p.active}">${p.active == 1 ? '📴' : '📡'}</button>
-                            <button class="btn btn-danger btn-sm pc-del" data-id="${p.id}">✕</button>
+                            <button class="btn btn-ghost btn-sm pc-toggle" data-id="${p.id}" data-active="${p.active}" title="${p.active == 1 ? 'Deaktivieren' : 'Aktivieren'}">${p.active == 1 ? '📴' : '📡'}</button>
+                            <button class="btn btn-danger btn-sm pc-del" data-id="${p.id}" title="Löschen">✕</button>
                         </div>
                     </div>
                 </div>
@@ -118,104 +109,193 @@ async function PageAdminProductCatalog(_, el) {
         document.querySelectorAll('.pc-filter').forEach(b => b.classList.remove('active'));
         btn.classList.add('active'); curFilter = btn.dataset.cat; load();
     });
-    document.getElementById('pc-import-btn').addEventListener('click', () => pcOpenImport(load));
     document.getElementById('pc-report-btn').addEventListener('click', pcOpenReport);
     document.getElementById('pc-add-btn').addEventListener('click', () => pcOpenEditor(null, load));
     load();
 }
 
-// ═══ EDITOR ═══
+// ═══ DYNAMISCHER EDITOR ═══
 async function pcOpenEditor(id, onSave) {
-    let product = {};
-    if (id) { const d = await API.get(`/admin/product-catalog/${id}`); product = d?.product || {}; }
+    let p = {};
+    if (id) { const d = await API.get(`/admin/product-catalog/${id}`); p = d?.product || {}; }
 
-    const allData = await API.get('/admin/product-catalog');
-    const others = (allData?.products || []).filter(p => p.id != id);
-    let rewards = [];
-    try { const r = await API.get('/admin/gamification/rewards'); rewards = r?.rewards || []; } catch(e) {}
+    // Kurse + Coachings laden für Verknüpfung
+    let courses = [], coachings = [];
+    try { const c = await API.get('/admin/courses'); courses = c?.courses || []; } catch(e) {}
+    try { const g = await API.get('/admin/group-coaching'); coachings = g?.rooms || []; } catch(e) {}
 
-    const v = (f, def = '') => product[f] ?? def;
+    const v = (f, def = '') => p[f] ?? def;
+    const cat = v('category', 'product');
 
     const { overlay, close } = createModal(
-        `${id ? '✏️ Produkt bearbeiten' : '📦 Neues Produkt'}`, '600px',
-        `<div style="max-height:65vh;overflow-y:auto;padding-right:8px;">
-            <label class="form-label">Name *</label>
-            <input class="form-input mb-3" id="pc-name" value="${H.esc(v('name'))}" placeholder="z.B. Premium Coaching Paket">
-            <div class="grid-2 gap-3 mb-3">
-                <div><label class="form-label">Kategorie</label>
-                    <select class="form-select" id="pc-category">${Object.entries(PC_CATS).map(([k,c]) => `<option value="${k}" ${v('category') === k ? 'selected' : ''}>${c.icon} ${c.label}</option>`).join('')}</select></div>
-                <div><label class="form-label">Quelle</label>
-                    <select class="form-select" id="pc-source">${Object.entries(PC_SRC).map(([k,l]) => `<option value="${k}" ${v('source') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-            </div>
-            <label class="form-label">Beschreibung</label>
-            <textarea class="form-input mb-3" id="pc-desc" rows="2">${H.esc(v('description'))}</textarea>
-            <div class="grid-3 gap-3 mb-3">
-                <div><label class="form-label">Preis €</label><input class="form-input" id="pc-price" type="number" step="0.01" value="${v('price_eur',0)}"></div>
-                <div><label class="form-label">Typ</label><select class="form-select" id="pc-billing">
-                    <option value="one_time" ${v('billing_type')==='one_time'?'selected':''}>Einmalig</option>
-                    <option value="recurring" ${v('billing_type')==='recurring'?'selected':''}>Abo</option>
-                    <option value="free" ${v('billing_type')==='free'?'selected':''}>Kostenlos</option></select></div>
-                <div><label class="form-label">Intervall</label><select class="form-select" id="pc-interval">
-                    <option value="">—</option><option value="month" ${v('billing_interval')==='month'?'selected':''}>Monat</option>
-                    <option value="year" ${v('billing_interval')==='year'?'selected':''}>Jahr</option></select></div>
-            </div>
-            <div class="grid-2 gap-3 mb-3">
-                <div><label class="form-label">Kauf-URL</label><input class="form-input" id="pc-url" value="${H.esc(v('purchase_url'))}"></div>
-                <div><label class="form-label">Affiliate-Link</label><input class="form-input" id="pc-affiliate" value="${H.esc(v('affiliate_promo_url'))}"></div>
-            </div>
-            <details class="mb-3"><summary class="form-label" style="cursor:pointer;">🤖 KI-Agent Kontext</summary><div style="padding-top:8px;">
-                <label class="form-label">Zielgruppe</label><input class="form-input mb-2" id="pc-audience" value="${H.esc(v('target_audience'))}">
-                <label class="form-label">Pain Points</label><textarea class="form-input mb-2" id="pc-pain" rows="2">${H.esc(v('pain_points'))}</textarea>
-                <label class="form-label">Benefits</label><textarea class="form-input mb-2" id="pc-benefits" rows="2">${H.esc(v('benefits'))}</textarea>
-                <label class="form-label">Empfehlungs-Hinweis</label><textarea class="form-input mb-2" id="pc-hint" rows="2">${H.esc(v('ai_pitch_hint'))}</textarea>
-                <label class="form-label">Priorität (1-10)</label><input class="form-input" id="pc-priority" type="number" min="1" max="10" value="${v('priority',5)}">
-            </div></details>
-            <details class="mb-3"><summary class="form-label" style="cursor:pointer;">🏆 Gamification</summary><div style="padding-top:8px;">
-                <label class="flex items-center gap-2 mb-2"><input type="checkbox" id="pc-redeemable" ${v('points_redeemable')==1?'checked':''}> Mit Punkten einlösbar</label>
-                <label class="form-label">Punktekosten</label><input class="form-input mb-2" id="pc-points" type="number" value="${v('points_cost','')}">
-                <label class="form-label">Reward</label><select class="form-select" id="pc-reward">
-                    <option value="">—</option>${rewards.map(r => `<option value="${r.id}" ${v('ref_reward_id')==r.id?'selected':''}>${H.esc(r.title)}</option>`).join('')}</select>
-            </div></details>
-            <details class="mb-3"><summary class="form-label" style="cursor:pointer;">⬆ Upsell & Saisonal</summary><div style="padding-top:8px;">
-                <label class="form-label">Upsell-Produkt</label><select class="form-select mb-2" id="pc-upsell">
-                    <option value="">—</option>${others.map(p => `<option value="${p.id}" ${v('upsell_product_id')==p.id?'selected':''}>${H.esc(p.name)}</option>`).join('')}</select>
-                <div class="grid-2 gap-3">
-                    <div><label class="form-label">Gültig ab</label><input class="form-input" id="pc-from" type="datetime-local" value="${v('valid_from','').replace(' ','T').slice(0,16)}"></div>
-                    <div><label class="form-label">Gültig bis</label><input class="form-input" id="pc-until" type="datetime-local" value="${v('valid_until','').replace(' ','T').slice(0,16)}"></div>
-                </div>
-            </div></details>
-        </div>
+        `${id ? '✏️ Produkt bearbeiten' : '📦 Neues Produkt'}`, '560px',
+        `<div id="pc-editor-body"></div>
         <div class="flex justify-end gap-2 mt-4 pt-3" style="border-top:1px solid var(--border);">
             <button class="btn btn-ghost pc-cancel-btn">Abbrechen</button>
             <button class="btn btn-primary" id="pc-save-btn">💾 ${id ? 'Speichern' : 'Erstellen'}</button>
         </div>`
     );
 
+    function renderEditor(category) {
+        const c = PC_CATS[category] || PC_CATS.product;
+        const body = document.getElementById('pc-editor-body');
+        body.innerHTML = `
+        <div style="max-height:62vh;overflow-y:auto;padding-right:4px;">
+            <!-- Kategorie-Auswahl -->
+            <div class="flex gap-2 mb-4 flex-wrap">
+                ${Object.entries(PC_CATS).map(([k,v]) => `
+                    <button class="btn btn-sm pc-cat-btn ${k === category ? 'btn-primary' : 'btn-ghost'}" data-cat="${k}" 
+                        style="${k === category ? `background:${v.color};border-color:${v.color};` : ''}">
+                        ${v.icon} ${v.label}
+                    </button>`).join('')}
+            </div>
+            <div class="text-sm text-muted mb-4" style="padding:8px 12px;background:var(--bg-secondary);border-radius:8px;">
+                ${c.icon} <strong>${c.label}</strong> — ${c.hint}
+            </div>
+
+            <!-- Basis -->
+            <label class="form-label">Name *</label>
+            <input class="form-input mb-3" id="pc-name" value="${H.esc(v('name'))}" placeholder="${category === 'affiliate' ? 'z.B. ClickFunnels Empfehlung' : category === 'credit_pack' ? 'z.B. 500 Credits Paket' : 'z.B. Premium Coaching Paket'}">
+
+            <label class="form-label">Beschreibung</label>
+            <textarea class="form-input mb-3" id="pc-desc" rows="2" placeholder="Kurze Beschreibung für den KI-Agent">${H.esc(v('description'))}</textarea>
+
+            <!-- Preis — je nach Kategorie -->
+            ${category === 'credit_pack' ? `
+                <div class="grid-2 gap-3 mb-3">
+                    <div><label class="form-label">Preis €</label>
+                        <input class="form-input" id="pc-price" type="number" step="0.01" value="${v('price_eur',0)}"></div>
+                    <div><label class="form-label">Credits (Anzahl)</label>
+                        <input class="form-input" id="pc-credits-amount" type="number" value="${v('credits_amount','')}" placeholder="z.B. 500"></div>
+                </div>
+            ` : category === 'affiliate' ? `
+                <div class="grid-2 gap-3 mb-3">
+                    <div><label class="form-label">Preis € (ca.)</label>
+                        <input class="form-input" id="pc-price" type="number" step="0.01" value="${v('price_eur',0)}" placeholder="Ungefährer Preis"></div>
+                    <div><label class="form-label">Provision %</label>
+                        <input class="form-input" id="pc-commission" type="number" step="0.1" value="${v('commission_percent','')}" placeholder="z.B. 30"></div>
+                </div>
+            ` : `
+                <div class="grid-3 gap-3 mb-3" style="grid-template-columns:1fr auto auto;">
+                    <div><label class="form-label">Preis €</label>
+                        <input class="form-input" id="pc-price" type="number" step="0.01" value="${v('price_eur',0)}"></div>
+                    <div><label class="form-label">Typ</label>
+                        <select class="form-select" id="pc-billing">
+                            <option value="one_time" ${v('billing_type')==='one_time'?'selected':''}>Einmalig</option>
+                            <option value="recurring" ${v('billing_type')==='recurring'?'selected':''}>Abo</option>
+                            <option value="free" ${v('billing_type')==='free'?'selected':''}>Kostenlos</option></select></div>
+                    <div><label class="form-label">Intervall</label>
+                        <select class="form-select" id="pc-interval">
+                            <option value="">—</option>
+                            <option value="month" ${v('billing_interval')==='month'?'selected':''}>Monat</option>
+                            <option value="year" ${v('billing_interval')==='year'?'selected':''}>Jahr</option></select></div>
+                </div>
+            `}
+
+            <!-- Link (ein Feld!) -->
+            <label class="form-label">${category === 'affiliate' ? '🔗 Affiliate-Link *' : '🔗 Produkt-Link'}</label>
+            <input class="form-input mb-3" id="pc-link" value="${H.esc(v('purchase_url') || v('affiliate_promo_url'))}" 
+                placeholder="${category === 'affiliate' ? 'https://www.digistore24.com/redir/...' : 'Stripe Checkout / Digistore24 Link (optional)'}">
+            ${category !== 'affiliate' ? '<div class="form-hint mb-3">Leer = wird über Stripe/Digistore abgewickelt</div>' : ''}
+
+            <!-- Verknüpfung — nur bei Produkt/Coaching -->
+            ${category === 'product' && courses.length ? `
+                <label class="form-label">📚 Mit Kurs verknüpfen (optional)</label>
+                <select class="form-select mb-3" id="pc-course">
+                    <option value="">— Kein Kurs —</option>
+                    ${courses.map(c => `<option value="${c.id}" ${v('ref_course_id')==c.id?'selected':''}>${H.esc(c.title)}</option>`).join('')}
+                </select>` : ''}
+
+            ${category === 'coaching' && coachings.length ? `
+                <label class="form-label">🎯 Mit Coaching-Raum verknüpfen (optional)</label>
+                <select class="form-select mb-3" id="pc-coaching-room">
+                    <option value="">— Kein Raum —</option>
+                    ${coachings.map(c => `<option value="${c.id}">${H.esc(c.title)}</option>`).join('')}
+                </select>` : ''}
+
+            <!-- KI-Agent Kontext -->
+            <div class="card mb-3" style="border:1px solid var(--border);border-radius:10px;">
+                <div class="card-body" style="padding:12px 16px;">
+                    <div class="font-semibold mb-2" style="font-size:14px;">🤖 KI-Agent Kontext</div>
+                    <div class="text-sm text-muted mb-3">So erkennt der KI-Agent, wann er dieses Produkt empfehlen soll.</div>
+
+                    <label class="form-label">Für wen ist das? (Zielgruppe)</label>
+                    <input class="form-input mb-2" id="pc-audience" value="${H.esc(v('target_audience'))}" 
+                        placeholder="${category === 'affiliate' ? 'z.B. Online-Marketer die Funnels bauen wollen' : 'z.B. Anfänger die ihr erstes Business starten'}">
+
+                    <label class="form-label">Welches Problem löst es? (Pain Points)</label>
+                    <textarea class="form-input mb-2" id="pc-pain" rows="2" 
+                        placeholder="z.B. Keine Struktur, überfordert mit Technik, braucht Anleitung">${H.esc(v('pain_points'))}</textarea>
+
+                    <label class="form-label">Was bekommt der Kunde? (Benefits)</label>
+                    <textarea class="form-input mb-2" id="pc-benefits" rows="2" 
+                        placeholder="z.B. Schritt-für-Schritt Plan, persönliche Betreuung, sofortiger Zugang">${H.esc(v('benefits'))}</textarea>
+
+                    <label class="form-label">Empfehlungs-Hinweis für den Agent</label>
+                    <textarea class="form-input mb-2" id="pc-hint" rows="2" 
+                        placeholder="z.B. Empfehle wenn User sagt er kommt nicht voran. Betone die persönliche Betreuung.">${H.esc(v('ai_pitch_hint'))}</textarea>
+
+                    <div class="grid-2 gap-3">
+                        <div><label class="form-label">Priorität (1-10)</label>
+                            <input class="form-input" id="pc-priority" type="number" min="1" max="10" value="${v('priority',5)}">
+                            <div class="form-hint">10 = wird bevorzugt empfohlen</div></div>
+                        <div style="display:flex;align-items:end;padding-bottom:22px;">
+                            <label class="flex items-center gap-2" style="cursor:pointer;">
+                                <input type="checkbox" id="pc-redeemable" ${v('points_redeemable')==1?'checked':''} style="width:18px;height:18px;">
+                                <span class="text-sm">Mit Punkten einlösbar</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div id="pc-points-row" class="${v('points_redeemable')==1?'':'hidden'}" style="margin-top:8px;">
+                        <label class="form-label">Punktekosten</label>
+                        <input class="form-input" id="pc-points" type="number" value="${v('points_cost','')}">
+                    </div>
+                </div>
+            </div>
+        </div>`;
+
+        // Kategorie-Buttons
+        body.querySelectorAll('.pc-cat-btn').forEach(b => {
+            b.addEventListener('click', () => renderEditor(b.dataset.cat));
+        });
+
+        // Punkte toggle
+        document.getElementById('pc-redeemable')?.addEventListener('change', e => {
+            document.getElementById('pc-points-row').classList.toggle('hidden', !e.target.checked);
+        });
+    }
+
+    renderEditor(cat);
+
     overlay.querySelector('.pc-cancel-btn').addEventListener('click', close);
     overlay.querySelector('#pc-save-btn').addEventListener('click', async () => {
-        const name = document.getElementById('pc-name').value.trim();
+        const name = document.getElementById('pc-name')?.value.trim();
         if (!name) { Toast.error('Name ist erforderlich'); return; }
+
+        const activeCat = overlay.querySelector('.pc-cat-btn.btn-primary')?.dataset.cat || 'product';
+        const link = document.getElementById('pc-link')?.value.trim() || null;
+
         const payload = {
-            name, category: document.getElementById('pc-category').value,
-            source: document.getElementById('pc-source').value,
-            description: document.getElementById('pc-desc').value.trim(),
-            price_eur: parseFloat(document.getElementById('pc-price').value) || 0,
-            billing_type: document.getElementById('pc-billing').value,
-            billing_interval: document.getElementById('pc-interval').value || null,
-            purchase_url: document.getElementById('pc-url').value.trim() || null,
-            affiliate_promo_url: document.getElementById('pc-affiliate').value.trim() || null,
-            target_audience: document.getElementById('pc-audience').value.trim() || null,
-            pain_points: document.getElementById('pc-pain').value.trim() || null,
-            benefits: document.getElementById('pc-benefits').value.trim() || null,
-            ai_pitch_hint: document.getElementById('pc-hint').value.trim() || null,
-            priority: parseInt(document.getElementById('pc-priority').value) || 5,
-            points_redeemable: document.getElementById('pc-redeemable').checked ? 1 : 0,
-            points_cost: parseInt(document.getElementById('pc-points').value) || null,
-            ref_reward_id: document.getElementById('pc-reward').value || null,
-            upsell_product_id: document.getElementById('pc-upsell').value || null,
-            valid_from: document.getElementById('pc-from').value ? document.getElementById('pc-from').value.replace('T',' ')+':00' : null,
-            valid_until: document.getElementById('pc-until').value ? document.getElementById('pc-until').value.replace('T',' ')+':00' : null,
+            name,
+            category: activeCat,
+            source: v('source', 'manual'),
+            description: document.getElementById('pc-desc')?.value.trim() || null,
+            price_eur: parseFloat(document.getElementById('pc-price')?.value) || 0,
+            billing_type: document.getElementById('pc-billing')?.value || 'one_time',
+            billing_interval: document.getElementById('pc-interval')?.value || null,
+            purchase_url: activeCat !== 'affiliate' ? link : null,
+            affiliate_promo_url: activeCat === 'affiliate' ? link : null,
+            commission_percent: document.getElementById('pc-commission')?.value || null,
+            target_audience: document.getElementById('pc-audience')?.value.trim() || null,
+            pain_points: document.getElementById('pc-pain')?.value.trim() || null,
+            benefits: document.getElementById('pc-benefits')?.value.trim() || null,
+            ai_pitch_hint: document.getElementById('pc-hint')?.value.trim() || null,
+            priority: parseInt(document.getElementById('pc-priority')?.value) || 5,
+            points_redeemable: document.getElementById('pc-redeemable')?.checked ? 1 : 0,
+            points_cost: parseInt(document.getElementById('pc-points')?.value) || null,
+            ref_course_id: document.getElementById('pc-course')?.value || null,
         };
+
         const btn = document.getElementById('pc-save-btn');
         btn.disabled = true; btn.textContent = '⏳...';
         if (id) await API.patch(`/admin/product-catalog/${id}`, payload);
@@ -223,23 +303,6 @@ async function pcOpenEditor(id, onSave) {
         Toast.success(id ? 'Aktualisiert!' : 'Erstellt!');
         close(); if (onSave) onSave();
     });
-}
-
-// ═══ IMPORT ═══
-function pcOpenImport(onDone) {
-    const { overlay, close } = createModal('📥 Produkte importieren', '400px',
-        `<p class="text-sm text-muted mb-3">Importiere bestehende Produkte in den Katalog.</p>
-        <div style="display:flex;flex-direction:column;gap:8px;">
-            <button class="btn btn-secondary imp-btn" data-src="stripe">💳 Stripe-Produkte</button>
-            <button class="btn btn-secondary imp-btn" data-src="digistore24">🛒 Digistore24</button>
-            <button class="btn btn-secondary imp-btn" data-src="courses">📚 Kurse</button>
-        </div>`);
-    overlay.querySelectorAll('.imp-btn').forEach(b => b.addEventListener('click', async () => {
-        b.disabled = true; b.textContent = '⏳...';
-        const res = await API.post('/admin/product-catalog/import', { source: b.dataset.src });
-        Toast.success(`${res?.imported || 0} importiert`);
-        close(); if (onDone) onDone();
-    }));
 }
 
 // ═══ REPORT ═══
