@@ -33,6 +33,7 @@ use Glulando\Controllers\TutorialVideoController;
 use Glulando\Controllers\GamificationController;
 use Glulando\Controllers\VideoPlayerController;
 use Glulando\Controllers\CertificateController;
+use Glulando\Controllers\ProductAgentController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -219,6 +220,11 @@ return function ($router) {
         $r->get('/gamification/rewards', [GamificationController::class, 'rewards']);
         $r->post('/gamification/redeem/{id}', [GamificationController::class, 'redeem']);
         $r->get('/gamification/my-redemptions', [GamificationController::class, 'myRedemptions']);
+
+        // ─── Produktkatalog (Member-Ansicht + Punkte-Einlösung) ───
+        $r->get('/products', [ProductAgentController::class, 'memberProducts']);
+        $r->post('/products/{id}/redeem', [ProductAgentController::class, 'redeemWithPoints']);
+        $r->post('/products/track/{id}/click', [ProductAgentController::class, 'memberTrackClick']);
 
     }, [new AuthMiddleware()]);
 };
