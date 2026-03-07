@@ -1,7 +1,7 @@
 /**
- * glulando — Public Landing Page v1.1
+ * glulando — Public Landing Page v1.2
  * Route: /p/:slug  (kein Login erforderlich)
- * v1.1: redirect-Parameter nach Registrierung zu Webinar/Kurs
+ * v1.2: Fix data.data.page Zugriff + KI-generierte Fullpage-HTML Unterstützung
  */
 
 async function PagePublicLanding({ slug }, el) {
@@ -13,16 +13,22 @@ async function PagePublicLanding({ slug }, el) {
     el.style.cssText = 'min-height:100vh;padding:0;margin:0;max-width:100%;';
     el.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;min-height:60vh;"><div class="spinner"></div></div>`;
 
-    const data = await _lpFetch(slug);
-    if (!data?.page) { el.innerHTML = _lpNotFound(); return; }
+    const resp = await _lpFetch(slug);
+    const p = resp?.data?.page || resp?.page || null;
+    if (!p) { el.innerHTML = _lpNotFound(); return; }
 
-    const p = data.page;
     document.title = p.meta_title || p.title || 'Willkommen';
     if (p.meta_description) { const m = document.createElement('meta'); m.name='description'; m.content=p.meta_description; document.head.appendChild(m); }
     if (p.og_image_url) { const m = document.createElement('meta'); m.setAttribute('property','og:image'); m.content=p.og_image_url; document.head.appendChild(m); }
     if (p.custom_css) { const s = document.createElement('style'); s.textContent = p.custom_css; document.head.appendChild(s); }
 
-    el.innerHTML = _lpRender(p);
+    // KI-generierte Seiten haben komplettes HTML in body_html
+    const isFullPage = p.body_html && (p.body_html.includes('<style') || p.body_html.includes('<!DOCTYPE') || p.body_html.includes('<html'));
+    if (isFullPage) {
+        el.innerHTML = _lpRenderFull(p);
+    } else {
+        el.innerHTML = _lpRender(p);
+    }
     _lpBindEvents(el, p, slug);
 }
 
@@ -32,6 +38,20 @@ async function _lpFetch(slug) {
         if (!res.ok) return null;
         return await res.json();
     } catch { return null; }
+}
+
+function _lpRenderFull(p) {
+    // KI-generierte Seite: body_html ist das komplette Design
+    // Wir extrahieren body-Inhalt + styles und rendern direkt
+    let html = p.body_html;
+    // Falls komplettes HTML-Dokument: body extrahieren
+    if (html.includes('<body')) {
+        const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+        const styleMatch = html.match(/<style[\s\S]*?<\/style>/gi);
+        const scriptMatch = html.match(/<script[\s\S]*?<\/script>/gi);
+        html = (styleMatch ? styleMatch.join('\n') : '') + (bodyMatch ? bodyMatch[1] : html) + (scriptMatch ? scriptMatch.join('\n') : '');
+    }
+    return `<div id="lp-wrap" style="min-height:100vh;">${html}</div>`;
 }
 
 function _lpRender(p) {
@@ -88,7 +108,7 @@ function _lpRender(p) {
 }
 
 function _lpBindEvents(el, p, slug) {
-    const submitBtn = document.getElementById('lp-submit');
+    const submitBtn = el.querySelector('#lp-submit');
     if (!submitBtn) return;
 
     submitBtn.addEventListener('click', async () => {
@@ -97,34 +117,23 @@ function _lpBindEvents(el, p, slug) {
         if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { _lpShake('lp-email'); return; }
 
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="spinner-sm" style="border-color:#fff3;border-top-color:#fff;display:inline-block;width:18px;height:18px;border-radius:50%;border-width:2px;animation:spin .8s linear infinite;"></span>';
+        submitBtn.innerHTML = '<span style="border:2px solid #fff3;border-top-color:#fff;display:inline-block;width:18px;height:18px;border-radius:50%;animation:spin .8s linear infinite;"></span>';
 
         try {
             const res  = await fetch(`/api/v1/p/${slug}/optin`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ email, name }) });
             const json = await res.json();
+            const formEl = document.getElementById('optin-form');
+            const succEl = document.getElementById('optin-success');
+            if (formEl) formEl.style.display = 'none';
+            if (succEl) succEl.style.display = 'block';
 
-            document.getElementById('optin-form').style.display = 'none';
-            document.getElementById('optin-success').style.display = 'block';
-
-            // Ziel: custom URL > cta_url (Webinar/Kurs-Link) > Registrierung mit redirect
             const customRedirect = json?.data?.redirect_url || p.optin_redirect_url;
-
             setTimeout(() => {
                 if (customRedirect && (customRedirect.startsWith('http') || customRedirect.startsWith('/'))) {
-                    // Externe URL oder Community-interner Pfad (z.B. /webinars/5)
-                    if (customRedirect.startsWith('http')) {
-                        window.location.href = customRedirect;
-                    } else {
-                        // Internen Pfad → mit Login/Register-Guard
-                        const params = new URLSearchParams({ email, name, redirect: customRedirect });
-                        Router.navigate('/register?' + params.toString());
-                    }
-                } else if (p.cta_url && p.cta_url.match(/^\/(webinars|courses|vsl)\//)) {
-                    // cta_url zeigt direkt auf Content → nach Registrierung dorthin
-                    const params = new URLSearchParams({ email, name, redirect: p.cta_url });
-                    Router.navigate('/register?' + params.toString());
+                    if (customRedirect.startsWith('http')) window.location.href = customRedirect;
+                    else Router.navigate('/register?' + new URLSearchParams({ email, name, redirect: customRedirect }));
                 } else {
-                    Router.navigate('/register?' + new URLSearchParams({ email, name }).toString());
+                    Router.navigate('/register?' + new URLSearchParams({ email, name }));
                 }
             }, 1500);
         } catch {
