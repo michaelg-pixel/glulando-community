@@ -1,12 +1,12 @@
 /**
- * glulando.de — Page Builder Logic v3.0
- * HTML5 Drag & Drop, Section CRUD, Build, Save
+ * glulando.de — Page Builder Logic v3.1
+ * FIX: secs-Referenz im map(), Parsing-Crash
  */
 
 const _lpeTypes = {
     hero:    {icon:'🏠',label:'Hero',    html:'<div style="text-align:center;padding:48px 20px"><h1 style="font-size:2.2em;margin-bottom:12px">Deine Headline hier</h1><p style="font-size:1.1em;opacity:.7">Beschreibe dein Angebot in einem Satz</p></div>'},
     benefits:{icon:'✅',label:'Vorteile',html:'<div style="padding:32px 20px"><h2>Deine Vorteile</h2><ul><li>Vorteil 1 — Beschreibung</li><li>Vorteil 2 — Beschreibung</li><li>Vorteil 3 — Beschreibung</li></ul></div>'},
-    testimonials:{icon:'⭐',label:'Testimonials',html:'<div style="padding:32px 20px;background:#F8FAFC"><h2>Kundenstimmen</h2><blockquote>"Absolut empfehlenswert!" — Anna M.</blockquote></div>'},
+    testimonials:{icon:'⭐',label:'Testimonials',html:'<div style="padding:32px 20px;background:#F8FAFC"><h2>Kundenstimmen</h2><blockquote style="border-left:4px solid #3B82F6;padding:16px;margin:12px 0;background:#fff;border-radius:8px">"Absolut empfehlenswert!" — Anna M.</blockquote></div>'},
     faq:     {icon:'❓',label:'FAQ',     html:'<div style="padding:32px 20px"><h2>Haeufig gestellte Fragen</h2><details style="margin:8px 0"><summary style="cursor:pointer;font-weight:600">Frage 1?</summary><p style="padding:8px 0">Antwort.</p></details><details style="margin:8px 0"><summary style="cursor:pointer;font-weight:600">Frage 2?</summary><p style="padding:8px 0">Antwort.</p></details></div>'},
     cta:     {icon:'🎯',label:'CTA',     html:'<div style="text-align:center;padding:48px 20px"><h2>Jetzt starten!</h2><p>Sichere dir dein Angebot.</p><br><a href="#" style="display:inline-block;background:#1E40AF;color:#fff;padding:14px 36px;border-radius:8px;text-decoration:none;font-weight:700;font-size:16px">Jetzt sichern →</a></div>'},
     text:    {icon:'📝',label:'Text',    html:'<div style="padding:24px 20px"><p>Dein Text hier...</p></div>'},
@@ -19,37 +19,49 @@ let _lpeDragIdx = null;
 
 function _lpeParseHtml(html) {
     if (!html?.trim()) return [{type:'hero',html:_lpeTypes.hero.html,id:_lpeId()}];
-    const styles = (html.match(/<style[\s\S]*?<\/style>/gi)||[]).join('\n');
-    const scripts = (html.match(/<script[\s\S]*?<\/script>/gi)||[]).join('\n');
-    let body = html;
-    const bm = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-    if (bm) body = bm[1];
-    body = body.replace(/<style[\s\S]*?<\/style>/gi,'').replace(/<script[\s\S]*?<\/script>/gi,'').trim();
+    try {
+        const styles = (html.match(/<style[\s\S]*?<\/style>/gi)||[]).join('\n');
+        const scripts = (html.match(/<script[\s\S]*?<\/script>/gi)||[]).join('\n');
+        let body = html;
+        const bm = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+        if (bm) body = bm[1];
+        body = body.replace(/<style[\s\S]*?<\/style>/gi,'').replace(/<script[\s\S]*?<\/script>/gi,'').trim();
+        if (!body) return [{type:'hero',html:_lpeTypes.hero.html,id:_lpeId()}];
 
-    const wrap = document.createElement('div'); wrap.innerHTML = body;
-    let root = wrap;
-    // Drill into single container div
-    while (root.children.length === 1 && root.children[0].tagName === 'DIV') root = root.children[0];
+        const wrap = document.createElement('div'); wrap.innerHTML = body;
+        let root = wrap;
+        // Drill into single wrapper divs
+        let safety = 5;
+        while (root.children.length === 1 && root.children[0].tagName === 'DIV' && safety-- > 0) root = root.children[0];
 
-    const kids = Array.from(root.children);
-    if (!kids.length) return [{type:'text',html:body,id:_lpeId()}];
+        const kids = Array.from(root.children);
+        if (!kids.length) return [{type:'text',html:body,id:_lpeId()}];
 
-    const secs = kids.map(kid => {
-        const tag = kid.tagName?.toLowerCase()||'';
-        const txt = (kid.textContent||'').toLowerCase();
-        let type = 'text';
-        if (tag==='header'||kid.querySelector('h1')&&secs?.length===0) type='hero';
-        else if (tag==='footer') type='cta';
-        else if (txt.includes('faq')||txt.includes('fragen')||kid.querySelector('details')) type='faq';
-        else if (txt.includes('testimonial')||txt.includes('sagen')||kid.querySelector('blockquote,.testimonial')) type='testimonials';
-        else if (txt.includes('vorteil')||txt.includes('benefit')) type='benefits';
-        else if (kid.querySelector('form,input[type="email"]')) type='optin';
-        else if (txt.includes('jetzt')||txt.includes('starten')||txt.includes('herunterladen')) type='cta';
-        else if (txt.includes('herausforderung')||txt.includes('problem')) type='benefits';
-        return {type,html:kid.outerHTML,id:_lpeId()};
-    });
-    secs._meta = {styles,scripts};
-    return secs;
+        const secs = [];
+        for (let i = 0; i < kids.length; i++) {
+            const kid = kids[i];
+            const tag = kid.tagName?.toLowerCase()||'';
+            const txt = (kid.textContent||'').toLowerCase();
+            let type = 'text';
+
+            if (tag === 'header' || (secs.length === 0 && kid.querySelector('h1'))) type = 'hero';
+            else if (tag === 'footer') type = 'cta';
+            else if (txt.includes('faq') || txt.includes('fragen') || kid.querySelector('details')) type = 'faq';
+            else if (txt.includes('testimonial') || txt.includes('sagen') || kid.querySelector('blockquote,.testimonial')) type = 'testimonials';
+            else if (txt.includes('vorteil') || txt.includes('benefit')) type = 'benefits';
+            else if (kid.querySelector('form,input[type="email"]')) type = 'optin';
+            else if (txt.includes('jetzt') || txt.includes('starten') || txt.includes('herunterladen')) type = 'cta';
+            else if (txt.includes('herausforderung') || txt.includes('problem')) type = 'benefits';
+            else if (kid.querySelector('img') && !kid.querySelector('h1,h2,h3,p')) type = 'image';
+
+            secs.push({type, html: kid.outerHTML, id: _lpeId()});
+        }
+        secs._meta = {styles, scripts};
+        return secs.length ? secs : [{type:'text',html:body,id:_lpeId()}];
+    } catch(e) {
+        console.error('_lpeParseHtml error:', e);
+        return [{type:'text',html:html,id:_lpeId()}];
+    }
 }
 
 function _lpeRenderCanvas(sections) {
@@ -80,25 +92,23 @@ function _lpeRenderCanvas(sections) {
         <div class="lpe-sec-body" contenteditable="true">${sec.html}</div>
         <div class="lpe-sec-ft"><button data-a="addel">+ Element</button></div>`;
 
-        // Inline editing
         const body = el.querySelector('.lpe-sec-body');
         body.addEventListener('focus', () => el.classList.add('active'));
         body.addEventListener('blur', () => { el.classList.remove('active'); sections[i].html = body.innerHTML; });
 
-        // Bar actions
         el.querySelectorAll('[data-a]').forEach(btn => btn.addEventListener('click', () => {
             const a = btn.dataset.a;
-            if (a==='dupe') { sections.splice(i+1,0,{...sec,id:_lpeId()}); _lpeRenderCanvas(sections); }
+            if (a==='dupe') { sections.splice(i+1,0,{type:sec.type,html:sec.html,id:_lpeId()}); _lpeRenderCanvas(sections); }
             else if (a==='del') { if(sections.length<=1){Toast.error('Min. 1 Sektion');return;} if(!confirm('Loeschen?'))return; sections.splice(i,1); _lpeRenderCanvas(sections); }
             else if (a==='addel') { body.innerHTML+='<p><br></p>'; body.focus(); }
         }));
 
-        // Drag events
+        // Drag & Drop
         el.addEventListener('dragstart', e => {
             _lpeDragIdx = i;
             el.classList.add('dragging');
             e.dataTransfer.effectAllowed = 'move';
-            e.dataTransfer.setData('text/plain', i);
+            e.dataTransfer.setData('text/plain', String(i));
         });
         el.addEventListener('dragend', () => {
             el.classList.remove('dragging');
@@ -117,10 +127,10 @@ function _lpeRenderCanvas(sections) {
     add.onclick = () => _lpeShowPicker(sections.length, sections);
     cv.appendChild(add);
 
-    // Footer buttons
+    // Footer
     const ft = document.createElement('div');
     ft.style.cssText = 'max-width:780px;margin:20px auto;display:flex;gap:12px;justify-content:center;';
-    ft.innerHTML = `<button onclick="document.getElementById('lpe-close').click()" style="background:#334155;color:#E2E8F0;border:none;border-radius:8px;padding:10px 24px;cursor:pointer;font-size:13px">← Zurueck zur Seitenuebersicht</button>
+    ft.innerHTML = `<button onclick="document.getElementById('lpe-close').click()" style="background:#334155;color:#E2E8F0;border:none;border-radius:8px;padding:10px 24px;cursor:pointer;font-size:13px">← Zurueck</button>
         <button onclick="document.getElementById('lpe-save').click()" class="lpe-btn-red" style="padding:10px 24px;font-size:13px">💾 Speichern & Zurueck</button>`;
     cv.appendChild(ft);
 }
@@ -132,18 +142,17 @@ function _addDrop(cv, targetIdx, sections) {
     dz.addEventListener('dragleave', () => dz.classList.remove('over'));
     dz.addEventListener('drop', e => {
         e.preventDefault(); dz.classList.remove('over');
-        if (_lpeDragIdx===null) return;
+        if (_lpeDragIdx === null) return;
         const from = _lpeDragIdx;
         let to = targetIdx;
-        if (from===to||from+1===to) return; // no-op
+        if (from === to || from + 1 === to) return;
         // Sync content before move
-        cv.querySelectorAll('.lpe-sec-body').forEach((b,i) => { if(sections[i]) sections[i].html=b.innerHTML; });
+        cv.querySelectorAll('.lpe-sec-body').forEach((b, i) => { if(sections[i]) sections[i].html = b.innerHTML; });
         const [moved] = sections.splice(from, 1);
         if (to > from) to--;
         sections.splice(to, 0, moved);
         _lpeRenderCanvas(sections);
     });
-    // Also allow adding new section via clicking between
     dz.addEventListener('dblclick', () => _lpeShowPicker(targetIdx, sections));
     cv.appendChild(dz);
 }
@@ -170,8 +179,11 @@ function _lpeShowPicker(insertIdx, sections) {
 
 function _lpeBuildHtml(sections, ov) {
     ov.querySelectorAll('.lpe-sec-body').forEach((c,i)=>{if(sections[i])sections[i].html=c.innerHTML;});
-    const bg=ov.querySelector('#lpe-c2')?.value||'#fff', fg=ov.querySelector('#lpe-c3')?.value||'#111', pri=ov.querySelector('#lpe-c1')?.value||'#1E40AF';
+    const bg=ov.querySelector('#lpe-c2')?.value||'#fff';
+    const fg=ov.querySelector('#lpe-c3')?.value||'#111';
+    const pri=ov.querySelector('#lpe-c1')?.value||'#1E40AF';
     const meta = sections._meta||{};
+
     let h='<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">';
     h+=`<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">`;
     h+=meta.styles||`<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:'Inter',sans-serif;background:${bg};color:${fg};line-height:1.6}a{color:${pri}}img{max-width:100%}h1,h2,h3{color:${fg}}</style>`;
