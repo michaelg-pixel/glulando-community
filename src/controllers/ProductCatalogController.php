@@ -1,7 +1,7 @@
 <?php
 /**
- * ProductCatalogController.php v2.3
- * + chartData endpoint for daily revenue by category
+ * ProductCatalogController.php v2.4
+ * + chartData: UNION product_recommendations + product_user_purchases
  */
 
 namespace Glulando\Controllers;
@@ -52,7 +52,8 @@ class ProductCatalogController
                 w.thumbnail_url as webinar_thumb,
                 (SELECT COUNT(*) FROM `product_recommendations` pr WHERE pr.product_id = pc.id) as total_recommendations,
                 (SELECT COUNT(*) FROM `product_recommendations` pr WHERE pr.product_id = pc.id AND pr.clicked_at IS NOT NULL) as total_clicks,
-                (SELECT COUNT(*) FROM `product_recommendations` pr WHERE pr.product_id = pc.id AND pr.purchased_at IS NOT NULL) as total_conversions
+                (SELECT COUNT(*) FROM `product_recommendations` pr WHERE pr.product_id = pc.id AND pr.purchased_at IS NOT NULL)
+                + (SELECT COUNT(*) FROM `product_user_purchases` pup WHERE pup.product_id = pc.id) as total_conversions
                 FROM `product_catalog` pc
                 LEFT JOIN `courses` c ON c.id = pc.ref_course_id
                 LEFT JOIN `webinars` w ON w.id = pc.ref_webinar_id
@@ -88,12 +89,14 @@ class ProductCatalogController
         }
 
         $stats = $this->db->queryOne(
-            "SELECT COUNT(*) as recommendations,
-             SUM(CASE WHEN clicked_at IS NOT NULL THEN 1 ELSE 0 END) as clicks,
-             SUM(CASE WHEN purchased_at IS NOT NULL THEN 1 ELSE 0 END) as conversions,
-             SUM(COALESCE(purchase_value_eur, 0)) as revenue
-             FROM `product_recommendations` WHERE product_id = ?",
-            [$id]
+            "SELECT
+             (SELECT COUNT(*) FROM `product_recommendations` WHERE product_id = ?) as recommendations,
+             (SELECT SUM(CASE WHEN clicked_at IS NOT NULL THEN 1 ELSE 0 END) FROM `product_recommendations` WHERE product_id = ?) as clicks,
+             (SELECT COUNT(*) FROM `product_recommendations` WHERE product_id = ? AND purchased_at IS NOT NULL)
+              + (SELECT COUNT(*) FROM `product_user_purchases` WHERE product_id = ?) as conversions,
+             (SELECT SUM(COALESCE(purchase_value_eur, 0)) FROM `product_recommendations` WHERE product_id = ? AND purchased_at IS NOT NULL)
+              + (SELECT COUNT(*) FROM `product_user_purchases` WHERE product_id = ?) * COALESCE(?, 0) as revenue",
+            [$id, $id, $id, $id, $id, $id, $product->price_eur ?? 0]
         );
 
         Response::success(['product' => $product, 'stats' => $stats]);
@@ -208,35 +211,53 @@ class ProductCatalogController
     }
 
     /**
-     * Daily revenue data grouped by category for chart rendering
+     * Daily revenue data grouped by category — combines ALL sources:
+     * 1. product_recommendations (agent-tracked, has purchase_value_eur)
+     * 2. product_user_purchases (direct Stripe/Digistore, uses product_catalog.price_eur)
      */
     public function chartData(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $days = (int) ($_GET['days'] ?? 30);
 
+        // UNION: agent conversions + direct purchases
         $rows = $this->db->query(
-            "SELECT DATE(pr.purchased_at) as day, pc.category,
-             SUM(COALESCE(pr.purchase_value_eur, 0)) as revenue,
-             COUNT(*) as sales
-             FROM `product_recommendations` pr
-             JOIN `product_catalog` pc ON pc.id = pr.product_id
-             WHERE pc.webapp_id = ? AND pr.purchased_at IS NOT NULL
-               AND pr.purchased_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
-             GROUP BY DATE(pr.purchased_at), pc.category
+            "SELECT day, category, SUM(revenue) as revenue, SUM(sales) as sales
+             FROM (
+                SELECT DATE(pr.purchased_at) as day, pc.category,
+                       COALESCE(pr.purchase_value_eur, 0) as revenue, 1 as sales
+                FROM `product_recommendations` pr
+                JOIN `product_catalog` pc ON pc.id = pr.product_id
+                WHERE pc.webapp_id = ? AND pr.purchased_at IS NOT NULL
+                  AND pr.purchased_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+                UNION ALL
+                SELECT DATE(pup.purchased_at) as day, pc.category,
+                       COALESCE(pc.price_eur, 0) as revenue, 1 as sales
+                FROM `product_user_purchases` pup
+                JOIN `product_catalog` pc ON pc.id = pup.product_id
+                WHERE pc.webapp_id = ? AND pup.purchased_at IS NOT NULL
+                  AND pup.purchased_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+             ) combined
+             GROUP BY day, category
              ORDER BY day ASC",
-            [$wid, $days]
+            [$wid, $days, $wid, $days]
         );
 
         $totals = $this->db->queryOne(
-            "SELECT SUM(COALESCE(pr.purchase_value_eur, 0)) as revenue,
-             COUNT(*) as sales,
-             COUNT(DISTINCT DATE(pr.purchased_at)) as active_days
-             FROM `product_recommendations` pr
-             JOIN `product_catalog` pc ON pc.id = pr.product_id
-             WHERE pc.webapp_id = ? AND pr.purchased_at IS NOT NULL
-               AND pr.purchased_at >= DATE_SUB(NOW(), INTERVAL ? DAY)",
-            [$wid, $days]
+            "SELECT SUM(revenue) as revenue, SUM(sales) as sales FROM (
+                SELECT COALESCE(pr.purchase_value_eur, 0) as revenue, 1 as sales
+                FROM `product_recommendations` pr
+                JOIN `product_catalog` pc ON pc.id = pr.product_id
+                WHERE pc.webapp_id = ? AND pr.purchased_at IS NOT NULL
+                  AND pr.purchased_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+                UNION ALL
+                SELECT COALESCE(pc.price_eur, 0) as revenue, 1 as sales
+                FROM `product_user_purchases` pup
+                JOIN `product_catalog` pc ON pc.id = pup.product_id
+                WHERE pc.webapp_id = ? AND pup.purchased_at IS NOT NULL
+                  AND pup.purchased_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+             ) combined",
+            [$wid, $days, $wid, $days]
         );
 
         Response::success([
