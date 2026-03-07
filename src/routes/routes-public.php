@@ -1,10 +1,11 @@
 <?php
 /**
  * glulando — Public Routes (kein Login nötig)
- * Auth, Webhooks, Legal, Landing Pages, SmartBooking, Webinar-Landing, Health
+ * Auth, Guest, Webhooks, Legal, Landing Pages, SmartBooking, Webinar-Landing, Health
  */
 
 use Glulando\Controllers\AuthController;
+use Glulando\Controllers\GuestController;
 use Glulando\Controllers\BillingController;
 use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\CustomDomainController;
@@ -26,6 +27,9 @@ return function ($router) {
     $router->post('/api/v1/auth/reset-password', [AuthController::class, 'resetPassword']);
     $router->post('/api/v1/auth/signup-admin', [AuthController::class, 'signupAdmin']);
     $router->get('/api/v1/auth/check-subdomain', [AuthController::class, 'checkSubdomain']);
+
+    // Guest Access (kein Login nötig)
+    $router->post('/api/v1/auth/guest', [GuestController::class, 'enter']);
 
     // Webhooks
     $router->post('/api/v1/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
