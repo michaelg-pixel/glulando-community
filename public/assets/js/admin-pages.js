@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin Extended Pages v5.2
- * v5.2: Support-Seite mit assigned_to KI/Mensch Toggle
+ * glulando SPA — Admin Extended Pages v5.3
+ * v5.3: Landing Pages mit KI/ohne KI Buttons
  */
 
 // ═══════════════════════════════════════════════════
@@ -91,7 +91,7 @@ async function PageAdminWebinars(_, el) {
         const webinars = data?.webinars || [];
         if (!webinars.length) { area.innerHTML = `<div class="empty-state"><div class="icon">🎥</div><h3>Noch keine Webinare</h3><p class="text-muted">Erstelle dein erstes EverWebinar-Style Webinar.</p></div>`; return; }
         area.innerHTML = webinars.map(w => `
-            <div class="card mb-3" style="border-left:3px solid ${w.status === 'live' ? 'var(--danger)' : w.status === 'ended' ? 'var(--success)' : 'var(--warning)'};">
+            <div class="card mb-3" style="border-left:3px solid ${w.status === 'live' ? 'var(--danger)' : w.status === 'ended' ? 'var(--success)' : .status === 'upcoming' ? 'var(--warning)' : 'var(--border)'};">
                 <div class="card-body"><div class="flex justify-between items-center">
                     <div style="flex:1;">
                         <div class="flex items-center gap-3 mb-2">
@@ -192,9 +192,18 @@ async function PageAdminVSLs(_, el) {
 async function PageAdminLandingPages(_, el) {
     Layout.setTitle('Landing Pages');
     el.innerHTML = `
-    <div class="flex justify-between items-center mb-4">
+    <div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:12px;">
         <h1 class="page-title" style="margin:0">📄 Landing Pages</h1>
-        <button class="btn btn-primary" id="add-lp-btn">${icon('plus')} Neue Seite</button>
+        <div style="display:flex;gap:12px;">
+            <button id="lp-btn-ki" class="course-create-card course-create-card--green">
+                <span class="course-create-card__icon">🤖</span>
+                <span class="course-create-card__label">Landing Page<br><strong>mit KI</strong></span>
+            </button>
+            <button id="lp-btn-manual" class="course-create-card course-create-card--blue">
+                <span class="course-create-card__icon">✏️</span>
+                <span class="course-create-card__label">Landing Page<br><strong>ohne KI</strong></span>
+            </button>
+        </div>
     </div>
     <div id="admin-lp"><div class="skeleton" style="height:300px"></div></div>`;
 
@@ -204,7 +213,7 @@ async function PageAdminLandingPages(_, el) {
         const data = await API.get('/admin/landing-pages');
         const area = document.getElementById('admin-lp');
         const pages = data?.pages || data?.landing_pages || [];
-        if (!pages.length) { area.innerHTML = `<div class="empty-state"><div class="icon">📄</div><h3>Noch keine Landing Pages</h3></div>`; return; }
+        if (!pages.length) { area.innerHTML = `<div class="empty-state"><div class="icon">📄</div><h3>Noch keine Landing Pages</h3><p class="text-muted">Erstelle deine erste Landing Page mit den Buttons oben.</p></div>`; return; }
         area.innerHTML = pages.map(p => `
             <div class="card mb-3" style="border-left:3px solid ${p.status === 'published' ? 'var(--success)' : 'var(--border)'};">
                 <div class="card-body"><div class="flex justify-between items-center">
@@ -230,7 +239,8 @@ async function PageAdminLandingPages(_, el) {
         area.querySelectorAll('.del-lp').forEach(b => { b.addEventListener('click', async () => { if (!confirm('Seite loeschen?')) return; await API.del(`/admin/landing-pages/${b.dataset.id}`); Toast.success('Geloescht!'); loadPages(); }); });
     }
 
-    document.getElementById('add-lp-btn').addEventListener('click', () => { openLandingPageEditor(null, null, loadPages); });
+    document.getElementById('lp-btn-ki').addEventListener('click', () => { if (window.LandingPageWizard) LandingPageWizard.open(); else Toast.info('KI-Landing-Page-Wizard kommt bald!'); });
+    document.getElementById('lp-btn-manual').addEventListener('click', () => { openLandingPageEditor(null, null, loadPages); });
     loadPages();
 }
 
