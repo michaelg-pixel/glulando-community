@@ -129,8 +129,9 @@ class SupportController
         Response::success(['tickets' => $tickets]);
     }
 
-    public function showTicket(int $id): void
+    public function showTicket(string $id = ''): void
     {
+        $id = (int) $id;
         $userId = $GLOBALS['user_id'];
         $ticket = $this->db->query("SELECT * FROM support_tickets WHERE id = ? AND user_id = ?", [$id, $userId]);
 
@@ -146,8 +147,9 @@ class SupportController
         Response::success(['ticket' => $ticket[0], 'messages' => $messages]);
     }
 
-    public function sendMessage(int $id): void
+    public function sendMessage(string $id = ''): void
     {
+        $id = (int) $id;
         $userId   = $GLOBALS['user_id'];
         $webappId = $GLOBALS['webapp_id'];
         $data     = json_decode(file_get_contents('php://input'), true);
@@ -191,8 +193,9 @@ class SupportController
         Response::success($responseData);
     }
 
-    public function rateTicket(int $id): void
+    public function rateTicket(string $id = ''): void
     {
+        $id = (int) $id;
         $userId = $GLOBALS['user_id'];
         $data   = json_decode(file_get_contents('php://input'), true);
         $rating = (int) ($data['rating'] ?? 0);
@@ -207,8 +210,9 @@ class SupportController
         Response::success(['message' => 'Bewertung gespeichert. Danke!']);
     }
 
-    public function closeTicket(int $id): void
+    public function closeTicket(string $id = ''): void
     {
+        $id = (int) $id;
         $userId = $GLOBALS['user_id'];
         $ticket = $this->db->query("SELECT id FROM support_tickets WHERE id = ? AND user_id = ?", [$id, $userId]);
         if (empty($ticket)) { Response::error('Ticket nicht gefunden.', 404); return; }
@@ -252,8 +256,9 @@ class SupportController
         ]);
     }
 
-    public function adminShowTicket(int $id): void
+    public function adminShowTicket(string $id = ''): void
     {
+        $id = (int) $id;
         $webappId = $GLOBALS['webapp_id'];
         $ticket = $this->db->query(
             "SELECT st.*, u.email, u.first_name, u.last_name, u.access_level as user_level, u.last_login_at
@@ -267,8 +272,9 @@ class SupportController
         Response::success(['ticket' => $ticket[0], 'messages' => $messages]);
     }
 
-    public function adminUpdateTicket(int $id): void
+    public function adminUpdateTicket(string $id = ''): void
     {
+        $id = (int) $id;
         $webappId = $GLOBALS['webapp_id'];
         $data     = json_decode(file_get_contents('php://input'), true);
 
@@ -278,8 +284,9 @@ class SupportController
         $this->performTicketUpdate($id, $data);
     }
 
-    public function adminSendMessage(int $id): void
+    public function adminSendMessage(string $id = ''): void
     {
+        $id = (int) $id;
         $webappId = $GLOBALS['webapp_id'];
         $adminId  = $GLOBALS['user_id'];
         $data     = json_decode(file_get_contents('php://input'), true);
@@ -290,8 +297,9 @@ class SupportController
         $this->performSendMessage($id, $adminId, $data, $ticket[0]);
     }
 
-    public function adminEscalate(int $id): void
+    public function adminEscalate(string $id = ''): void
     {
+        $id = (int) $id;
         $webappId = $GLOBALS['webapp_id'];
         $data     = json_decode(file_get_contents('php://input'), true);
         $reason   = $data['reason'] ?? 'Manuelle Eskalation durch Admin';
@@ -303,8 +311,9 @@ class SupportController
         Response::success(['message' => 'Ticket eskaliert.']);
     }
 
-    public function adminVoiceUrl(int $id): void
+    public function adminVoiceUrl(string $id = ''): void
     {
+        $id = (int) $id;
         $webappId = $GLOBALS['webapp_id'];
         $ticket = $this->db->query("SELECT id FROM support_tickets WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (empty($ticket)) { Response::error('Ticket nicht gefunden.', 404); return; }
@@ -315,8 +324,9 @@ class SupportController
         Response::success($uploadData);
     }
 
-    public function adminTts(int $id): void
+    public function adminTts(string $id = ''): void
     {
+        $id = (int) $id;
         $webappId = $GLOBALS['webapp_id'];
         $data     = json_decode(file_get_contents('php://input'), true);
         $text     = trim($data['text'] ?? '');
@@ -406,8 +416,9 @@ class SupportController
         Response::success(['message' => 'Vorlage erstellt.', 'id' => $this->db->lastInsertId()], 201);
     }
 
-    public function deleteCannedResponse(int $id): void
+    public function deleteCannedResponse(string $id = ''): void
     {
+        $id = (int) $id;
         $webappId = $GLOBALS['webapp_id'];
         $resp = $this->db->query("SELECT id FROM support_canned_responses WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (empty($resp)) { Response::error('Vorlage nicht gefunden.', 404); return; }
@@ -419,10 +430,6 @@ class SupportController
     // ║  SUPERADMIN-ENDPUNKTE (6) — Cross-Tenant                 ║
     // ╚═══════════════════════════════════════════════════════════╝
 
-    /**
-     * GET /api/v1/superadmin/support/tickets
-     * Alle Tickets aller WebApps mit Tenant/WebApp-Info.
-     */
     public function saTickets(): void
     {
         $page   = max(1, (int) ($_GET['page'] ?? 1));
@@ -432,7 +439,6 @@ class SupportController
         $where  = ['1=1'];
         $params = [];
 
-        // Filter
         $status   = $_GET['status'] ?? null;
         $priority = $_GET['priority'] ?? null;
         $assigned = $_GET['assigned_to'] ?? null;
@@ -494,12 +500,9 @@ class SupportController
         ]);
     }
 
-    /**
-     * GET /api/v1/superadmin/support/tickets/{id}
-     * Ticket-Detail mit allen Nachrichten (cross-tenant).
-     */
-    public function saShowTicket(int $id): void
+    public function saShowTicket(string $id = ''): void
     {
+        $id = (int) $id;
         $ticket = $this->db->query(
             "SELECT st.*,
                     u.email as user_email, u.first_name as user_first_name, u.last_name as user_last_name,
@@ -528,12 +531,9 @@ class SupportController
         Response::success(['ticket' => $ticket[0], 'messages' => $messages]);
     }
 
-    /**
-     * PATCH /api/v1/superadmin/support/tickets/{id}
-     * Status, Priority, Assignment ändern (cross-tenant).
-     */
-    public function saUpdateTicket(int $id): void
+    public function saUpdateTicket(string $id = ''): void
     {
+        $id = (int) $id;
         $data = json_decode(file_get_contents('php://input'), true);
 
         $ticket = $this->db->query("SELECT id FROM support_tickets WHERE id = ?", [$id]);
@@ -542,12 +542,9 @@ class SupportController
         $this->performTicketUpdate($id, $data);
     }
 
-    /**
-     * POST /api/v1/superadmin/support/tickets/{id}/messages
-     * SuperAdmin-Nachricht senden (Text oder Voice).
-     */
-    public function saSendMessage(int $id): void
+    public function saSendMessage(string $id = ''): void
     {
+        $id = (int) $id;
         $adminId = $GLOBALS['user_id'];
         $data    = json_decode(file_get_contents('php://input'), true);
 
@@ -557,10 +554,6 @@ class SupportController
         $this->performSendMessage($id, $adminId, $data, $ticket[0]);
     }
 
-    /**
-     * POST /api/v1/superadmin/support/tickets
-     * Neues Ticket erstellen (SuperAdmin, cross-tenant).
-     */
     public function saCreateTicket(): void
     {
         $adminId = $GLOBALS['user_id'];
@@ -581,7 +574,6 @@ class SupportController
         $validCategories = ['technical', 'billing', 'content', 'account', 'general'];
         if (!in_array($category, $validCategories)) $category = 'general';
 
-        // WebApp ermitteln: entweder explizit oder Fallback auf webapp_id 1
         $webappId = (int) ($data['webapp_id'] ?? $GLOBALS['webapp_id'] ?? 1);
         $userId   = (int) ($data['user_id'] ?? $adminId);
 
@@ -600,10 +592,6 @@ class SupportController
         Response::success(['ticket_id' => $ticketId, 'message' => 'Ticket erstellt.'], 201);
     }
 
-    /**
-     * GET /api/v1/superadmin/support/stats
-     * Globale Support-Statistiken (alle WebApps).
-     */
     public function saStats(): void
     {
         $overview = $this->db->query(
