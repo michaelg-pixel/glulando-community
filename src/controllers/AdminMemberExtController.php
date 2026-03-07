@@ -21,7 +21,7 @@ class AdminMemberExtController
     /**
      * GET /api/v1/admin/members/extended
      */
-    public function extendedList(): void
+    public function extendedList(array $params = []): void
     {
         $tenantId = $GLOBALS['tenant_id'];
         $webappId = $GLOBALS['webapp_id'];
@@ -32,16 +32,16 @@ class AdminMemberExtController
         $offset = ($page - 1) * $limit;
 
         $where  = ["u.tenant_id = ?", "u.role IN ('member','free')"];
-        $params = [$tenantId];
+        $qParams = [$tenantId];
 
         if ($search) {
             $where[] = "(u.email LIKE ? OR u.name LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ?)";
             $s = "%{$search}%";
-            $params = array_merge($params, [$s, $s, $s, $s]);
+            $qParams = array_merge($qParams, [$s, $s, $s, $s]);
         }
         if ($level && in_array($level, ['free', 'member', 'premium'])) {
             $where[] = "u.access_level = ?";
-            $params[] = $level;
+            $qParams[] = $level;
         }
 
         $wc = "WHERE " . implode(' AND ', $where);
@@ -58,9 +58,9 @@ class AdminMemberExtController
                 ORDER BY u.created_at DESC
                 LIMIT {$limit} OFFSET {$offset}";
 
-        $queryParams = array_merge([$webappId], $params);
+        $queryParams = array_merge([$webappId], $qParams);
         $members = $this->db->query($sql, $queryParams);
-        $total = $this->db->query("SELECT COUNT(*) as cnt FROM users u {$wc}", $params);
+        $total = $this->db->query("SELECT COUNT(*) as cnt FROM users u {$wc}", $qParams);
 
         Response::success([
             'members' => $members,
@@ -71,10 +71,10 @@ class AdminMemberExtController
     /**
      * POST /api/v1/admin/members/{id}/login-as
      */
-    public function loginAsMember(string $id = ''): void
+    public function loginAsMember(array $params = []): void
     {
         $tenantId = $GLOBALS['tenant_id'];
-        $memberId = (int) $id;
+        $memberId = (int) ($params['id'] ?? 0);
 
         $member = $this->db->queryOne(
             "SELECT id, email, first_name, last_name, name, role, access_level, tenant_id
@@ -114,13 +114,12 @@ class AdminMemberExtController
 
     /**
      * GET /api/v1/admin/members/{id}/avv-download
-     * Liefert ein druckfertiges HTML-Dokument mit AVV-Text + Consent-Nachweis
      */
-    public function avvDownload(string $id = ''): void
+    public function avvDownload(array $params = []): void
     {
         $tenantId = $GLOBALS['tenant_id'];
         $webappId = $GLOBALS['webapp_id'];
-        $memberId = (int) $id;
+        $memberId = (int) ($params['id'] ?? 0);
 
         $member = $this->db->queryOne(
             "SELECT id, email, first_name, last_name, name, created_at
@@ -129,7 +128,6 @@ class AdminMemberExtController
         );
         if (!$member) { Response::error('Mitglied nicht gefunden.', 404); return; }
 
-        // AVV Consent-Eintrag
         $consent = $this->db->queryOne(
             "SELECT * FROM consent_log
              WHERE user_id = ? AND consent_type = 'avv' AND action = 'accepted'
@@ -137,7 +135,6 @@ class AdminMemberExtController
             [$memberId]
         );
 
-        // AVV-Text aus legal_pages
         $avvPage = $this->db->queryOne(
             "SELECT title, content, version FROM legal_pages
              WHERE webapp_id = ? AND page_type = 'avv' AND published = 1
@@ -145,7 +142,6 @@ class AdminMemberExtController
             [$webappId]
         );
 
-        // Tenant/Webapp Info
         $tenant = $this->db->queryOne("SELECT name, subdomain FROM tenants WHERE id = ?", [$tenantId]);
 
         $memberName = trim(($member->first_name ?? '') . ' ' . ($member->last_name ?? '')) ?: ($member->name ?? 'Unbekannt');
@@ -154,7 +150,7 @@ class AdminMemberExtController
         $consentIp = $consent->ip_address ?? '–';
         $consentVersion = $consent->version ?? $avvPage->version ?? '1.0';
         $avvTitle = $avvPage->title ?? 'Auftragsverarbeitungsvertrag (AVV)';
-        $avvContent = $avvPage->content ?? '<p><em>Kein AVV-Text hinterlegt. Bitte unter Einstellungen → Rechtliches den AVV-Text erstellen.</em></p>';
+        $avvContent = $avvPage->content ?? '<p><em>Kein AVV-Text hinterlegt.</em></p>';
 
         Response::success([
             'member_name'     => $memberName,
