@@ -2,6 +2,7 @@
 /**
  * glulando.de — Member Detail Controller
  * UPDATE 03.03.2026: Mitglied-Detailansicht mit Signup-Source, Consents, Credits, Activity
+ * FIX 07.03.2026: Router-kompatible Signatur (array $params)
  */
 
 namespace Glulando\Controllers;
@@ -20,14 +21,13 @@ class MemberDetailController
 
     /**
      * GET /api/v1/admin/members/{id}/detail
-     * Vollstaendige Mitglied-Detailansicht fuer den Admin
      */
-    public function detail(int $id): void
+    public function detail(array $params = []): void
     {
         $tenantId = $GLOBALS['tenant_id'];
         $webappId = $GLOBALS['webapp_id'];
+        $id = (int) ($params['id'] ?? 0);
 
-        // User-Basisdaten inkl. Signup-Source
         $user = $this->db->queryOne(
             "SELECT id, email, name, first_name, last_name, access_level, status,
                     signup_source_type, signup_source_id, signup_utm_source, signup_utm_medium, signup_utm_campaign,
@@ -37,7 +37,6 @@ class MemberDetailController
         );
         if (!$user) { Response::error('Mitglied nicht gefunden.', 404); return; }
 
-        // Signup-Source Name aufloesen
         $sourceName = null;
         if ($user->signup_source_id) {
             switch ($user->signup_source_type) {
@@ -56,27 +55,23 @@ class MemberDetailController
             }
         }
 
-        // Credits
         $credits = $this->db->queryOne(
             "SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?",
             [$id, $webappId]
         );
 
-        // Consent-Log (rechtliche Nachweise)
         $consents = $this->db->query(
             "SELECT consent_type, version, action, ip_address, user_agent, created_at
              FROM consent_log WHERE user_id = ? ORDER BY created_at DESC",
             [$id]
         );
 
-        // Email Opt-Ins
         $optIns = $this->db->query(
             "SELECT opt_in_type, confirmed, confirmed_at, ip_address, created_at
              FROM email_opt_ins WHERE email = ? AND webapp_id = ?",
             [$user->email, $webappId]
         );
 
-        // Webinar-Registrierungen
         $webinarRegs = $this->db->query(
             "SELECT w.title, wr.registered_at, wr.attended
              FROM webinar_registrations wr
@@ -86,7 +81,6 @@ class MemberDetailController
             [$id, $webappId]
         );
 
-        // Aktivitaets-Statistik
         $activity = $this->db->queryOne(
             "SELECT
                 (SELECT COUNT(*) FROM posts WHERE user_id = ? AND webapp_id = ?) as posts_count,
