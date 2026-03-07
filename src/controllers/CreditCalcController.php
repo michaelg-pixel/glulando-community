@@ -34,20 +34,18 @@ class CreditCalcController
      * Alle Feature-Kosten mit Marge-Info.
      * GET /admin/credits/costs?category=webinar
      */
-    public function listCosts(): void
+    public function listCosts(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $category = $_GET['category'] ?? null;
 
         $costs = $this->credits->getAllCosts($webappId, $category);
 
-        // Kategorien gruppieren
         $grouped = [];
         foreach ($costs as $cost) {
             $grouped[$cost['category']][] = $cost;
         }
 
-        // Zusammenfassung
         $totalFeatures = count($costs);
         $overrides = count(array_filter($costs, fn($c) => $c['has_override']));
         $warnings = count(array_filter($costs, fn($c) => $c['margin_pct'] < 15));
@@ -66,10 +64,11 @@ class CreditCalcController
 
     /**
      * Einzelne Feature-Kalkulation.
-     * GET /admin/credits/costs/webinar_complete_30
+     * GET /admin/credits/costs/{key}
      */
-    public function getCost(string $featureKey): void
+    public function getCost(array $params = []): void
     {
+        $featureKey = $params['key'] ?? '';
         $webappId = $GLOBALS['webapp_id'];
         $proposed = (int)($_GET['proposed'] ?? 0);
 
@@ -79,7 +78,6 @@ class CreditCalcController
             return;
         }
 
-        // WebApp-Override-Status
         $override = $this->db->queryOne(
             "SELECT * FROM webapp_credit_costs WHERE webapp_id = ? AND feature_key = ?",
             [$webappId, $featureKey]
@@ -93,16 +91,22 @@ class CreditCalcController
 
     /**
      * Credit-Preis setzen mit Marge-Schutz.
-     * POST /admin/credits/costs/webinar_complete_30 {credits: 40}
+     * POST /admin/credits/costs/{key} {credits: 40}
      */
-    public function setCost(string $featureKey): void
+    public function setCost(array $params = []): void
     {
+        $featureKey = $params['key'] ?? '';
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
         $credits = (int)($data['credits'] ?? 0);
 
         if ($credits <= 0) {
             Response::error('Credits müssen > 0 sein.', 422);
+            return;
+        }
+
+        if (empty($featureKey)) {
+            Response::error('Feature-Key erforderlich.', 422);
             return;
         }
 
@@ -116,10 +120,11 @@ class CreditCalcController
 
     /**
      * Override entfernen → zurück zum Plattform-Default.
-     * DELETE /admin/credits/costs/webinar_complete_30
+     * DELETE /admin/credits/costs/{key}
      */
-    public function removeCost(string $featureKey): void
+    public function removeCost(array $params = []): void
     {
+        $featureKey = $params['key'] ?? '';
         $webappId = $GLOBALS['webapp_id'];
         $this->credits->removeWebappCreditCost($webappId, $featureKey);
         Response::success(['message' => 'Zurückgesetzt auf Plattform-Default.']);
@@ -129,7 +134,7 @@ class CreditCalcController
      * Kalkulator: Was-wäre-wenn für vorgeschlagenen Preis.
      * GET /admin/credits/calculator?feature=webinar_complete_30&credits=40
      */
-    public function calculator(): void
+    public function calculator(array $params = []): void
     {
         $featureKey = $_GET['feature'] ?? '';
         $proposed = (int)($_GET['credits'] ?? 0);
@@ -145,7 +150,6 @@ class CreditCalcController
             return;
         }
 
-        // Vergleichsszenarien
         $scenarios = [];
         $base = $result['min_credits'];
         foreach ([0, 10, 20, 30, 50] as $extraPct) {
@@ -167,16 +171,14 @@ class CreditCalcController
      * Dashboard-Übersicht: Credits, Verbrauch, Warnungen.
      * GET /admin/credits/overview
      */
-    public function overview(): void
+    public function overview(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
 
-        // WebApp-Credits (Ebene 1)
         $webappCredits = $this->db->queryOne(
             "SELECT * FROM webapp_credits WHERE webapp_id = ?", [$webappId]
         );
 
-        // Verbrauch letzte 30 Tage
         $usage30d = $this->db->query(
             "SELECT feature_key, description, SUM(ABS(amount)) as total_credits,
                     COUNT(*) as call_count
@@ -188,7 +190,6 @@ class CreditCalcController
             [$webappId]
         );
 
-        // API-Kosten hochrechnen
         $totalUsed30d = 0;
         $estimatedCost30d = 0;
         foreach ($usage30d as $u) {
@@ -200,11 +201,9 @@ class CreditCalcController
             $estimatedCost30d += ($cost ? (float)$cost->api_cost_eur : 0) * (int)$u->call_count;
         }
 
-        // Marge-Warnungen
         $allCosts = $this->credits->getAllCosts($webappId);
         $warnings = array_filter($allCosts, fn($c) => $c['margin_pct'] < 15 && $c['api_cost_eur'] > 0);
 
-        // Overrides
         $overrides = $this->db->query(
             "SELECT wcc.*, cc.description, cc.credits_required as default_credits
              FROM webapp_credit_costs wcc
@@ -236,7 +235,7 @@ class CreditCalcController
      * API-Provider Kosten-Übersicht.
      * GET /admin/credits/providers
      */
-    public function providers(): void
+    public function providers(array $params = []): void
     {
         $providers = $this->db->query(
             "SELECT * FROM api_provider_costs ORDER BY provider, action_key"
