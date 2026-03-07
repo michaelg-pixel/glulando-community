@@ -1,6 +1,6 @@
 /**
- * admin-product-catalog.js v2.0 — Produktkatalog
- * Vereinfacht: 4 Kategorien, dynamischer Editor, 1 Link-Feld
+ * admin-product-catalog.js v2.1 — Produktkatalog
+ * + Thumbnails in Liste, Sidebar-Link
  */
 
 // ═══ SIDEBAR-LINK ═══
@@ -28,7 +28,6 @@ const PC_CATS = {
 // ═══ HAUPTSEITE ═══
 async function PageAdminProductCatalog(_, el) {
     Layout.setTitle('Produktkatalog');
-    // Auto-Sync
     await Promise.all([
         API.post('/admin/product-catalog/import', { source: 'stripe' }),
         API.post('/admin/product-catalog/import', { source: 'courses' }),
@@ -67,26 +66,30 @@ async function PageAdminProductCatalog(_, el) {
             const price = parseFloat(p.price_eur) > 0
                 ? `${parseFloat(p.price_eur).toFixed(2).replace('.',',')} €${p.billing_type === 'recurring' ? `/${p.billing_interval === 'month' ? 'Mo' : 'J'}` : ''}`
                 : 'Kostenlos';
+            const thumb = p.image_url
+                ? `<img src="${H.esc(p.image_url)}" style="width:48px;height:48px;border-radius:8px;object-fit:cover;flex-shrink:0;">`
+                : `<div style="width:48px;height:48px;border-radius:8px;background:var(--bg-secondary);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;">${cat.icon}</div>`;
 
             return `<div class="card mb-3" style="border-left:3px solid ${p.active == 1 ? cat.color : '#666'};${p.active != 1 ? 'opacity:0.6;' : ''}">
                 <div class="card-body" style="padding:12px 16px;">
-                    <div class="flex justify-between items-center" style="gap:12px;">
+                    <div class="flex items-center" style="gap:12px;">
+                        ${thumb}
                         <div style="flex:1;min-width:0;">
                             <div class="flex items-center gap-2 mb-1" style="flex-wrap:wrap;">
-                                <span style="font-size:16px;">${cat.icon}</span>
                                 <span class="font-semibold">${H.esc(p.name)}</span>
                                 <span class="badge badge-neutral" style="font-size:11px;">${price}</span>
                             </div>
                             <div class="flex gap-2 flex-wrap" style="margin-top:4px;">
+                                <span class="badge" style="font-size:11px;background:${cat.color}22;color:${cat.color};">${cat.label}</span>
                                 ${p.points_redeemable == 1 ? `<span class="badge badge-warning" style="font-size:11px;">🏆 ${p.points_cost} Pkt</span>` : ''}
                                 ${p.total_conversions > 0 ? `<span class="badge badge-success" style="font-size:11px;">✅ ${p.total_conversions} Sales</span>` : ''}
-                                ${p.ai_pitch_hint ? '<span class="badge badge-info" style="font-size:11px;">🤖 KI-Kontext</span>' : ''}
+                                ${p.ai_pitch_hint ? '<span class="badge badge-info" style="font-size:11px;">🤖 KI</span>' : ''}
                             </div>
                         </div>
                         <div class="flex gap-1" style="flex-shrink:0;">
                             <button class="btn btn-secondary btn-sm pc-edit" data-id="${p.id}">✏️</button>
-                            <button class="btn btn-ghost btn-sm pc-toggle" data-id="${p.id}" data-active="${p.active}" title="${p.active == 1 ? 'Deaktivieren' : 'Aktivieren'}">${p.active == 1 ? '📴' : '📡'}</button>
-                            <button class="btn btn-danger btn-sm pc-del" data-id="${p.id}" title="Löschen">✕</button>
+                            <button class="btn btn-ghost btn-sm pc-toggle" data-id="${p.id}" data-active="${p.active}">${p.active == 1 ? '📴' : '📡'}</button>
+                            <button class="btn btn-danger btn-sm pc-del" data-id="${p.id}">✕</button>
                         </div>
                     </div>
                 </div>
@@ -119,7 +122,6 @@ async function pcOpenEditor(id, onSave) {
     let p = {};
     if (id) { const d = await API.get(`/admin/product-catalog/${id}`); p = d?.product || {}; }
 
-    // Kurse + Coachings laden für Verknüpfung
     let courses = [], coachings = [];
     try { const c = await API.get('/admin/courses'); courses = c?.courses || []; } catch(e) {}
     try { const g = await API.get('/admin/group-coaching'); coachings = g?.rooms || []; } catch(e) {}
@@ -141,7 +143,6 @@ async function pcOpenEditor(id, onSave) {
         const body = document.getElementById('pc-editor-body');
         body.innerHTML = `
         <div style="max-height:62vh;overflow-y:auto;padding-right:4px;">
-            <!-- Kategorie-Auswahl -->
             <div class="flex gap-2 mb-4 flex-wrap">
                 ${Object.entries(PC_CATS).map(([k,v]) => `
                     <button class="btn btn-sm pc-cat-btn ${k === category ? 'btn-primary' : 'btn-ghost'}" data-cat="${k}" 
@@ -153,27 +154,25 @@ async function pcOpenEditor(id, onSave) {
                 ${c.icon} <strong>${c.label}</strong> — ${c.hint}
             </div>
 
-            <!-- Basis -->
             <label class="form-label">Name *</label>
-            <input class="form-input mb-3" id="pc-name" value="${H.esc(v('name'))}" placeholder="${category === 'affiliate' ? 'z.B. ClickFunnels Empfehlung' : category === 'credit_pack' ? 'z.B. 500 Credits Paket' : 'z.B. Premium Coaching Paket'}">
+            <input class="form-input mb-3" id="pc-name" value="${H.esc(v('name'))}" placeholder="Produktname">
 
             <label class="form-label">Beschreibung</label>
-            <textarea class="form-input mb-3" id="pc-desc" rows="2" placeholder="Kurze Beschreibung für den KI-Agent">${H.esc(v('description'))}</textarea>
+            <textarea class="form-input mb-3" id="pc-desc" rows="2">${H.esc(v('description'))}</textarea>
 
-            <!-- Preis — je nach Kategorie -->
             ${category === 'credit_pack' ? `
                 <div class="grid-2 gap-3 mb-3">
                     <div><label class="form-label">Preis €</label>
                         <input class="form-input" id="pc-price" type="number" step="0.01" value="${v('price_eur',0)}"></div>
-                    <div><label class="form-label">Credits (Anzahl)</label>
-                        <input class="form-input" id="pc-credits-amount" type="number" value="${v('credits_amount','')}" placeholder="z.B. 500"></div>
+                    <div><label class="form-label">Credits</label>
+                        <input class="form-input" id="pc-credits-amount" type="number" value="${v('credits_amount','')}" placeholder="500"></div>
                 </div>
             ` : category === 'affiliate' ? `
                 <div class="grid-2 gap-3 mb-3">
                     <div><label class="form-label">Preis € (ca.)</label>
-                        <input class="form-input" id="pc-price" type="number" step="0.01" value="${v('price_eur',0)}" placeholder="Ungefährer Preis"></div>
+                        <input class="form-input" id="pc-price" type="number" step="0.01" value="${v('price_eur',0)}"></div>
                     <div><label class="form-label">Provision %</label>
-                        <input class="form-input" id="pc-commission" type="number" step="0.1" value="${v('commission_percent','')}" placeholder="z.B. 30"></div>
+                        <input class="form-input" id="pc-commission" type="number" step="0.1" value="${v('commission_percent','')}"></div>
                 </div>
             ` : `
                 <div class="grid-3 gap-3 mb-3" style="grid-template-columns:1fr auto auto;">
@@ -192,54 +191,44 @@ async function pcOpenEditor(id, onSave) {
                 </div>
             `}
 
-            <!-- Link (ein Feld!) -->
             <label class="form-label">${category === 'affiliate' ? '🔗 Affiliate-Link *' : '🔗 Produkt-Link'}</label>
             <input class="form-input mb-3" id="pc-link" value="${H.esc(v('purchase_url') || v('affiliate_promo_url'))}" 
-                placeholder="${category === 'affiliate' ? 'https://www.digistore24.com/redir/...' : 'Stripe Checkout / Digistore24 Link (optional)'}">
-            ${category !== 'affiliate' ? '<div class="form-hint mb-3">Leer = wird über Stripe/Digistore abgewickelt</div>' : ''}
+                placeholder="${category === 'affiliate' ? 'https://digistore24.com/redir/...' : 'Checkout-Link (optional)'}">
 
-            <!-- Verknüpfung — nur bei Produkt/Coaching -->
             ${category === 'product' && courses.length ? `
-                <label class="form-label">📚 Mit Kurs verknüpfen (optional)</label>
+                <label class="form-label">📚 Mit Kurs verknüpfen</label>
                 <select class="form-select mb-3" id="pc-course">
                     <option value="">— Kein Kurs —</option>
                     ${courses.map(c => `<option value="${c.id}" ${v('ref_course_id')==c.id?'selected':''}>${H.esc(c.title)}</option>`).join('')}
                 </select>` : ''}
 
             ${category === 'coaching' && coachings.length ? `
-                <label class="form-label">🎯 Mit Coaching-Raum verknüpfen (optional)</label>
+                <label class="form-label">🎯 Mit Coaching-Raum verknüpfen</label>
                 <select class="form-select mb-3" id="pc-coaching-room">
                     <option value="">— Kein Raum —</option>
                     ${coachings.map(c => `<option value="${c.id}">${H.esc(c.title)}</option>`).join('')}
                 </select>` : ''}
 
-            <!-- KI-Agent Kontext -->
             <div class="card mb-3" style="border:1px solid var(--border);border-radius:10px;">
                 <div class="card-body" style="padding:12px 16px;">
                     <div class="font-semibold mb-2" style="font-size:14px;">🤖 KI-Agent Kontext</div>
-                    <div class="text-sm text-muted mb-3">So erkennt der KI-Agent, wann er dieses Produkt empfehlen soll.</div>
 
-                    <label class="form-label">Für wen ist das? (Zielgruppe)</label>
-                    <input class="form-input mb-2" id="pc-audience" value="${H.esc(v('target_audience'))}" 
-                        placeholder="${category === 'affiliate' ? 'z.B. Online-Marketer die Funnels bauen wollen' : 'z.B. Anfänger die ihr erstes Business starten'}">
+                    <label class="form-label">Zielgruppe</label>
+                    <input class="form-input mb-2" id="pc-audience" value="${H.esc(v('target_audience'))}" placeholder="Für wen?">
 
-                    <label class="form-label">Welches Problem löst es? (Pain Points)</label>
-                    <textarea class="form-input mb-2" id="pc-pain" rows="2" 
-                        placeholder="z.B. Keine Struktur, überfordert mit Technik, braucht Anleitung">${H.esc(v('pain_points'))}</textarea>
+                    <label class="form-label">Pain Points</label>
+                    <textarea class="form-input mb-2" id="pc-pain" rows="2" placeholder="Welches Problem?">${H.esc(v('pain_points'))}</textarea>
 
-                    <label class="form-label">Was bekommt der Kunde? (Benefits)</label>
-                    <textarea class="form-input mb-2" id="pc-benefits" rows="2" 
-                        placeholder="z.B. Schritt-für-Schritt Plan, persönliche Betreuung, sofortiger Zugang">${H.esc(v('benefits'))}</textarea>
+                    <label class="form-label">Benefits</label>
+                    <textarea class="form-input mb-2" id="pc-benefits" rows="2" placeholder="Was bekommt der Kunde?">${H.esc(v('benefits'))}</textarea>
 
-                    <label class="form-label">Empfehlungs-Hinweis für den Agent</label>
-                    <textarea class="form-input mb-2" id="pc-hint" rows="2" 
-                        placeholder="z.B. Empfehle wenn User sagt er kommt nicht voran. Betone die persönliche Betreuung.">${H.esc(v('ai_pitch_hint'))}</textarea>
+                    <label class="form-label">Empfehlungs-Hinweis</label>
+                    <textarea class="form-input mb-2" id="pc-hint" rows="2" placeholder="Wann soll der Agent empfehlen?">${H.esc(v('ai_pitch_hint'))}</textarea>
 
                     <div class="grid-2 gap-3">
                         <div><label class="form-label">Priorität (1-10)</label>
-                            <input class="form-input" id="pc-priority" type="number" min="1" max="10" value="${v('priority',5)}">
-                            <div class="form-hint">10 = wird bevorzugt empfohlen</div></div>
-                        <div style="display:flex;align-items:end;padding-bottom:22px;">
+                            <input class="form-input" id="pc-priority" type="number" min="1" max="10" value="${v('priority',5)}"></div>
+                        <div style="display:flex;align-items:end;padding-bottom:4px;">
                             <label class="flex items-center gap-2" style="cursor:pointer;">
                                 <input type="checkbox" id="pc-redeemable" ${v('points_redeemable')==1?'checked':''} style="width:18px;height:18px;">
                                 <span class="text-sm">Mit Punkten einlösbar</span>
@@ -254,12 +243,7 @@ async function pcOpenEditor(id, onSave) {
             </div>
         </div>`;
 
-        // Kategorie-Buttons
-        body.querySelectorAll('.pc-cat-btn').forEach(b => {
-            b.addEventListener('click', () => renderEditor(b.dataset.cat));
-        });
-
-        // Punkte toggle
+        body.querySelectorAll('.pc-cat-btn').forEach(b => b.addEventListener('click', () => renderEditor(b.dataset.cat)));
         document.getElementById('pc-redeemable')?.addEventListener('change', e => {
             document.getElementById('pc-points-row').classList.toggle('hidden', !e.target.checked);
         });
@@ -276,9 +260,7 @@ async function pcOpenEditor(id, onSave) {
         const link = document.getElementById('pc-link')?.value.trim() || null;
 
         const payload = {
-            name,
-            category: activeCat,
-            source: v('source', 'manual'),
+            name, category: activeCat, source: v('source', 'manual'),
             description: document.getElementById('pc-desc')?.value.trim() || null,
             price_eur: parseFloat(document.getElementById('pc-price')?.value) || 0,
             billing_type: document.getElementById('pc-billing')?.value || 'one_time',
