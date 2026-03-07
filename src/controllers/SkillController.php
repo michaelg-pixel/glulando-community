@@ -2,20 +2,7 @@
 /**
  * glulando.de — Custom Skill Controller
  * Admin erstellt Coaching-Skills fuer seinen KI-Agent.
- *
- * Endpunkte:
- * - GET    /admin/skills           → Alle Skills der WebApp
- * - POST   /admin/skills           → Skill manuell erstellen
- * - PATCH  /admin/skills/{id}      → Skill bearbeiten
- * - DELETE /admin/skills/{id}      → Skill loeschen
- * - PATCH  /admin/skills/{id}/toggle → Aktivieren/Deaktivieren
- * - GET    /admin/skills/templates → Vorlagen-Bibliothek
- * - POST   /admin/skills/import    → Vorlage importieren
- * - POST   /admin/skills/interview → Interview-Antworten verarbeiten
- * - GET    /admin/skills/analytics → Skill-Nutzungsstatistiken
- * - GET    /admin/skills/gaps      → Skill-Luecken Vorschlaege
- *
- * REGEL: < 400 Zeilen!
+ * FIX 07.03.2026: Router v2.3 compat (array $params)
  */
 
 namespace Glulando\Controllers;
@@ -33,7 +20,7 @@ class SkillController
     }
 
     /** GET /admin/skills */
-    public function index(): void
+    public function index(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $skills = $this->db->query(
@@ -54,7 +41,7 @@ class SkillController
     }
 
     /** POST /admin/skills */
-    public function create(): void
+    public function create(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $d = json_decode(file_get_contents('php://input'), true);
@@ -82,8 +69,9 @@ class SkillController
     }
 
     /** PATCH /admin/skills/{id} */
-    public function update(int $id): void
+    public function update(array $params = []): void
     {
+        $id = (int)($params['id'] ?? 0);
         $wid = $GLOBALS['webapp_id'];
         $d = json_decode(file_get_contents('php://input'), true);
 
@@ -91,22 +79,23 @@ class SkillController
         if (!$skill) { Response::error('Skill nicht gefunden.', 404); return; }
 
         $allowed = ['name','description','category','instruction','situation_hint','keywords','priority','active'];
-        $updates = []; $params = [];
+        $updates = []; $vals = [];
         foreach ($d as $k => $v) {
             if (in_array($k, $allowed)) {
                 $updates[] = "`{$k}` = ?";
-                $params[] = $k === 'keywords' ? json_encode($v) : $v;
+                $vals[] = $k === 'keywords' ? json_encode($v) : $v;
             }
         }
         if (empty($updates)) { Response::error('Keine Aenderungen.', 422); return; }
-        $params[] = $id;
-        $this->db->execute("UPDATE custom_skills SET " . implode(', ', $updates) . " WHERE id = ?", $params);
+        $vals[] = $id;
+        $this->db->execute("UPDATE custom_skills SET " . implode(', ', $updates) . " WHERE id = ?", $vals);
         Response::success(null, 'Skill aktualisiert.');
     }
 
     /** DELETE /admin/skills/{id} */
-    public function delete(int $id): void
+    public function delete(array $params = []): void
     {
+        $id = (int)($params['id'] ?? 0);
         $wid = $GLOBALS['webapp_id'];
         $skill = $this->db->queryOne("SELECT id FROM custom_skills WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         if (!$skill) { Response::error('Skill nicht gefunden.', 404); return; }
@@ -115,8 +104,9 @@ class SkillController
     }
 
     /** PATCH /admin/skills/{id}/toggle */
-    public function toggle(int $id): void
+    public function toggle(array $params = []): void
     {
+        $id = (int)($params['id'] ?? 0);
         $wid = $GLOBALS['webapp_id'];
         $skill = $this->db->queryOne("SELECT id, active FROM custom_skills WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         if (!$skill) { Response::error('Skill nicht gefunden.', 404); return; }
@@ -126,7 +116,7 @@ class SkillController
     }
 
     /** GET /admin/skills/templates */
-    public function templates(): void
+    public function templates(array $params = []): void
     {
         $niche = $_GET['niche'] ?? null;
         if ($niche) {
@@ -142,8 +132,8 @@ class SkillController
         Response::success(['templates' => $templates, 'niches' => array_column($niches, 'niche')]);
     }
 
-    /** POST /admin/skills/import — Vorlage importieren und anpassen */
-    public function importTemplate(): void
+    /** POST /admin/skills/import */
+    public function importTemplate(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $d = json_decode(file_get_contents('php://input'), true);
@@ -163,8 +153,8 @@ class SkillController
         Response::success(['id' => $id], 'Vorlage importiert.');
     }
 
-    /** POST /admin/skills/interview — KI-Interview verarbeiten */
-    public function processInterview(): void
+    /** POST /admin/skills/interview */
+    public function processInterview(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $d = json_decode(file_get_contents('php://input'), true);
@@ -173,10 +163,8 @@ class SkillController
 
         if (empty($answers)) { Response::error('Keine Interview-Antworten.', 422); return; }
 
-        // Skills generieren basierend auf Interview-Antworten
         $skills = $this->generateSkillsFromInterview($answers, $niche);
 
-        // In DB speichern
         $created = [];
         foreach ($skills as $s) {
             $id = $this->db->insert(
@@ -194,7 +182,7 @@ class SkillController
     }
 
     /** GET /admin/skills/analytics */
-    public function analytics(): void
+    public function analytics(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $topSkills = $this->db->query(
@@ -214,7 +202,7 @@ class SkillController
     }
 
     /** GET /admin/skills/gaps */
-    public function gaps(): void
+    public function gaps(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $gaps = $this->db->query(
@@ -225,12 +213,10 @@ class SkillController
         Response::success(['gaps' => $gaps]);
     }
 
-    /** Interview → Skills (ohne externe KI, regelbasiert als Fallback) */
     private function generateSkillsFromInterview(array $answers, string $niche): array
     {
         $skills = [];
 
-        // Boundaries (immer dabei)
         $skills[] = [
             'name' => 'Ehrlichkeit bei Grenzen',
             'category' => 'boundaries', 'priority' => 90,
@@ -239,7 +225,6 @@ class SkillController
             'keywords' => ['unsicher','weiss nicht','grenze'],
         ];
 
-        // Niche-spezifische Vorlagen laden
         $templates = $this->db->query(
             "SELECT * FROM skill_templates WHERE niche = ? AND active = 1", [$niche]);
         foreach ($templates as $t) {
@@ -252,7 +237,6 @@ class SkillController
             ];
         }
 
-        // Aus Interview-Antworten zusaetzliche Skills ableiten
         foreach ($answers as $a) {
             $q = $a['question'] ?? '';
             $ans = $a['answer'] ?? '';
