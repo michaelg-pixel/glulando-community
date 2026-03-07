@@ -1,5 +1,8 @@
 /**
- * glulando SPA — Core Application v2.8 CHROME-PW-SAVE
+ * glulando SPA — Core Application v2.9 GUEST-MODE
+ * FIX v2.9 07.03.2026:
+ * - State.isGuest Flag für Gastmodus
+ * - /guest als publicPath registriert
  * FIX v2.8 02.03.2026:
  * - Login: Credential Management API für Chrome PW-Speicherung
  * - Login: Hidden-iframe Fallback für ältere Browser
@@ -30,6 +33,7 @@ const State = {
     unreadCount: 0,
     refreshTimer: null,
     tokenExpiresAt: null,
+    isGuest: false,
 };
 
 // ═══════════════════════════════════════════════════
@@ -197,7 +201,6 @@ const Auth = {
                 localStorage.setItem('gl_refresh', data.data.refresh_token);
             }
             this.scheduleRefresh();
-            // Trigger Chrome Password Manager via Credential Management API
             try {
                 if (window.PasswordCredential) {
                     const cred = new PasswordCredential({ id: email, password: password });
@@ -235,7 +238,6 @@ const Auth = {
                 localStorage.setItem('gl_refresh', data.data.refresh_token);
             }
             this.scheduleRefresh();
-            // Trigger Chrome Password Manager for new registrations
             try {
                 if (window.PasswordCredential) {
                     const cred = new PasswordCredential({ id: payload.email, password: payload.password });
@@ -258,7 +260,6 @@ const Auth = {
             method: 'POST', credentials: 'include',
         }).catch(() => {});
         this.clearState();
-        // Clear stored credentials on logout
         if (navigator.credentials && navigator.credentials.preventSilentAccess) {
             navigator.credentials.preventSilentAccess();
         }
@@ -294,8 +295,10 @@ const Auth = {
         State.token = null;
         State.user = null;
         State.tokenExpiresAt = null;
+        State.isGuest = false;
         localStorage.removeItem('gl_token');
         localStorage.removeItem('gl_refresh');
+        localStorage.removeItem('gl_guest');
     },
 };
 
@@ -510,7 +513,7 @@ const Layout = {
                             </div>
                         </div>
                     </a>
-                    <span class="badge badge-${isSuperAdmin ? 'warning' : isAdmin ? 'info' : 'neutral'}" style="margin-top:8px;font-size:11px;">${role}</span>
+                    <span class="badge badge-${isSuperAdmin ? 'warning' : isAdmin ? 'info' : 'neutral'}" style="margin-top:8px;font-size:11px;">${State.isGuest ? '👀 Gast' : role}</span>
                 </div>
             </nav>
             <div class="main-content">
@@ -521,7 +524,7 @@ const Layout = {
                     </div>
                     <div class="topbar-right">
                         <div class="dark-toggle" id="dark-toggle" title="Dark Mode" role="switch" aria-label="Dark Mode umschalten"></div>
-                        <button class="btn btn-ghost btn-sm" id="logout-btn">${icon('logout')} <span>Logout</span></button>
+                        <button class="btn btn-ghost btn-sm" id="logout-btn">${icon('logout')} <span>${State.isGuest ? 'Registrieren' : 'Logout'}</span></button>
                     </div>
                 </header>
                 <div class="page-content" id="page-content"></div>
@@ -539,7 +542,17 @@ const Layout = {
         document.getElementById('sidebar-backdrop')?.addEventListener('click', () => this.closeSidebar());
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && State.sidebarOpen) this.closeSidebar(); });
         document.getElementById('dark-toggle')?.addEventListener('click', () => { State.darkMode = !State.darkMode; document.body.classList.toggle('dark', State.darkMode); document.documentElement.classList.toggle('dark', State.darkMode); localStorage.setItem('gl_dark', State.darkMode ? '1' : '0'); });
-        document.getElementById('logout-btn')?.addEventListener('click', () => Auth.logout());
+        const logoutBtn = document.getElementById('logout-btn');
+        if (logoutBtn) {
+            if (State.isGuest) {
+                logoutBtn.addEventListener('click', () => {
+                    Auth.clearState();
+                    Router.navigate('/register', true);
+                });
+            } else {
+                logoutBtn.addEventListener('click', () => Auth.logout());
+            }
+        }
         let touchStartX = 0, touchStartY = 0, swiping = false;
         document.addEventListener('touchstart', (e) => { if (!isMobile()) return; touchStartX = e.touches[0].clientX; touchStartY = e.touches[0].clientY; swiping = touchStartX < 20 && !State.sidebarOpen; }, { passive: true });
         document.addEventListener('touchmove', (e) => { if (!swiping) return; const dx = e.touches[0].clientX - touchStartX; const dy = Math.abs(e.touches[0].clientY - touchStartY); if (dx > 50 && dy < 30) { this.openSidebar(); swiping = false; } }, { passive: true });
@@ -553,7 +566,7 @@ const Layout = {
 // ═══════════════════════════════════════════════════
 // PAGES — AUTH (v2.8 — Chrome PW-Manager Credential API)
 // ═══════════════════════════════════════════════════
-async function PageLogin(_, el) { el.innerHTML = `<div class="auth-page"><div class="auth-card"><div class="logo"><span>glu</span>lando</div><h1>Willkommen zurueck</h1><p>Melde dich an, um fortzufahren</p><form id="login-form" action="/login" method="post"><div class="form-group"><label class="form-label" for="login-email">E-Mail</label><input class="form-input" type="email" name="email" id="login-email" required placeholder="deine@email.de" autofocus autocomplete="username"></div><div class="form-group"><label class="form-label" for="login-password">Passwort</label><div style="position:relative;"><input class="form-input" type="password" name="password" id="login-password" required placeholder="Dein Passwort" style="padding-right:44px;" autocomplete="current-password"><button type="button" id="toggle-login-pw" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button></div></div><div class="flex justify-between items-center" style="margin:-4px 0 16px;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;color:var(--text-secondary);"><input type="checkbox" name="remember_me" id="login-remember" style="width:16px;height:16px;accent-color:#1E40AF;">Angemeldet bleiben</label><a href="/forgot-password" data-link style="font-size:14px;">Passwort vergessen?</a></div><button class="btn btn-primary btn-block btn-lg" type="submit">Anmelden</button></form><div class="auth-divider">oder</div><p style="text-align:center;"><a href="/register" data-link>Noch kein Konto? Registrieren</a></p></div></div>`; setupPasswordToggle('login-password', 'toggle-login-pw'); document.getElementById('login-form').addEventListener('submit', async (e) => { e.preventDefault(); const fd = new FormData(e.target); const email = fd.get('email'); const password = fd.get('password'); const rememberMe = document.getElementById('login-remember').checked; const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird angemeldet...'; const ok = await Auth.login(email, password, rememberMe); if (ok) { Toast.success('Willkommen!'); Router.navigate(Router.homeForRole()); } else { btn.disabled = false; btn.textContent = 'Anmelden'; } }); }
+async function PageLogin(_, el) { el.innerHTML = `<div class="auth-page"><div class="auth-card"><div class="logo"><span>glu</span>lando</div><h1>Willkommen zurueck</h1><p>Melde dich an, um fortzufahren</p><form id="login-form" action="/login" method="post"><div class="form-group"><label class="form-label" for="login-email">E-Mail</label><input class="form-input" type="email" name="email" id="login-email" required placeholder="deine@email.de" autofocus autocomplete="username"></div><div class="form-group"><label class="form-label" for="login-password">Passwort</label><div style="position:relative;"><input class="form-input" type="password" name="password" id="login-password" required placeholder="Dein Passwort" style="padding-right:44px;" autocomplete="current-password"><button type="button" id="toggle-login-pw" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button></div></div><div class="flex justify-between items-center" style="margin:-4px 0 16px;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;color:var(--text-secondary);"><input type="checkbox" name="remember_me" id="login-remember" style="width:16px;height:16px;accent-color:#1E40AF;">Angemeldet bleiben</label><a href="/forgot-password" data-link style="font-size:14px;">Passwort vergessen?</a></div><button class="btn btn-primary btn-block btn-lg" type="submit">Anmelden</button></form><div class="auth-divider">oder</div><p style="text-align:center;margin-bottom:8px;"><a href="/register" data-link>Noch kein Konto? Registrieren</a></p><p style="text-align:center;"><a href="/guest" data-link style="color:var(--text-secondary);font-size:14px;">👀 Erstmal nur umschauen</a></p></div></div>`; setupPasswordToggle('login-password', 'toggle-login-pw'); document.getElementById('login-form').addEventListener('submit', async (e) => { e.preventDefault(); const fd = new FormData(e.target); const email = fd.get('email'); const password = fd.get('password'); const rememberMe = document.getElementById('login-remember').checked; const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird angemeldet...'; const ok = await Auth.login(email, password, rememberMe); if (ok) { Toast.success('Willkommen!'); Router.navigate(Router.homeForRole()); } else { btn.disabled = false; btn.textContent = 'Anmelden'; } }); }
 async function PageRegister(_, el) { el.innerHTML = `<div class="auth-page"><div class="auth-card"><div class="logo"><span>glu</span>lando</div><h1>Konto erstellen</h1><form id="register-form" action="/register" method="post"><div class="form-row"><div class="form-group"><label class="form-label" for="reg-first">Vorname</label><input class="form-input" name="first_name" id="reg-first" required placeholder="Max" autocomplete="given-name"></div><div class="form-group"><label class="form-label" for="reg-last">Nachname</label><input class="form-input" name="last_name" id="reg-last" required placeholder="Mustermann" autocomplete="family-name"></div></div><div class="form-group"><label class="form-label" for="reg-email">E-Mail</label><input class="form-input" type="email" name="email" id="reg-email" required placeholder="deine@email.de" autocomplete="email"></div><div class="form-group"><label class="form-label" for="register-password">Passwort</label><div style="position:relative;"><input class="form-input" type="password" name="password" id="register-password" required minlength="8" placeholder="Mind. 8 Zeichen" style="padding-right:44px;" autocomplete="new-password"><button type="button" id="toggle-register-pw" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button></div></div><button class="btn btn-primary btn-block btn-lg" type="submit">Registrieren</button></form><p style="text-align:center;margin-top:16px;"><a href="/login" data-link>Bereits ein Konto? Anmelden</a></p></div></div>`; setupPasswordToggle('register-password', 'toggle-register-pw'); document.getElementById('register-form').addEventListener('submit', async (e) => { e.preventDefault(); const fd = new FormData(e.target); const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; const ok = await Auth.register(Object.fromEntries(fd)); if (ok) { Toast.success('Konto erstellt!'); Router.navigate(Router.homeForRole()); } else { btn.disabled = false; btn.textContent = 'Registrieren'; } }); }
 async function PageForgotPassword(_, el) { el.innerHTML = `<div class="auth-page"><div class="auth-card"><div class="logo"><span>glu</span>lando</div><h1>Passwort vergessen?</h1><p style="margin-bottom:24px;">Kein Problem. Gib deine E-Mail-Adresse ein und wir senden dir einen Link zum Zuruecksetzen.</p><form id="forgot-form"><div class="form-group"><label class="form-label">E-Mail</label><input class="form-input" type="email" name="email" id="forgot-email" required placeholder="deine@email.de" autofocus autocomplete="username"></div><button class="btn btn-primary btn-block btn-lg" type="submit">Link senden</button></form><div id="forgot-success" class="hidden" style="text-align:center;padding:24px 0;"><div style="font-size:48px;margin-bottom:16px;">📧</div><h2 style="font-size:20px;margin-bottom:8px;">E-Mail gesendet!</h2><p class="text-muted">Falls ein Konto mit dieser E-Mail existiert, erhaeltst du in Kuerze einen Link zum Zuruecksetzen.</p><p class="text-sm text-muted" style="margin-top:12px;">Nicht erhalten? Pruefe deinen Spam-Ordner oder <a href="#" id="retry-forgot" style="color:var(--primary);">versuche es erneut</a>.</p></div><p style="text-align:center;margin-top:16px;"><a href="/login" data-link>Zurueck zum Login</a></p></div></div>`; const form = document.getElementById('forgot-form'); const success = document.getElementById('forgot-success'); form.addEventListener('submit', async (e) => { e.preventDefault(); const btn = form.querySelector('button[type=submit]'); const email = document.getElementById('forgot-email').value.trim(); if (!email) return; btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird gesendet...'; try { const res = await fetch(API.base + '/auth/forgot-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }); const data = await res.json(); if (res.status === 429) { Toast.error(data.message || 'Zu viele Anfragen.'); btn.disabled = false; btn.textContent = 'Link senden'; return; } } catch (e) {} form.classList.add('hidden'); success.classList.remove('hidden'); }); document.getElementById('retry-forgot')?.addEventListener('click', (e) => { e.preventDefault(); form.classList.remove('hidden'); success.classList.add('hidden'); form.querySelector('button[type=submit]').disabled = false; form.querySelector('button[type=submit]').textContent = 'Link senden'; }); }
 async function PageResetPassword(_, el) { const params = new URLSearchParams(location.search); const token = params.get('token'); const email = params.get('email'); if (!token || !email) { el.innerHTML = `<div class="auth-page"><div class="auth-card" style="text-align:center;"><div style="font-size:48px;margin-bottom:16px;">⚠️</div><h1>Ungueltiger Link</h1><p class="text-muted">Dieser Link ist ungueltig oder abgelaufen.</p><a href="/forgot-password" data-link class="btn btn-primary mt-4">Neuen Link anfordern</a></div></div>`; return; } el.innerHTML = `<div class="auth-page"><div class="auth-card"><div class="logo"><span>glu</span>lando</div><h1>Neues Passwort waehlen</h1><p style="margin-bottom:24px;">Gib dein neues Passwort fuer <strong>${H.esc(email)}</strong> ein.</p><form id="reset-form"><div class="form-group"><label class="form-label">Neues Passwort</label><div style="position:relative;"><input class="form-input" type="password" id="reset-pw" name="password" required minlength="8" placeholder="Mind. 8 Zeichen" style="padding-right:44px;" autocomplete="new-password"><button type="button" id="toggle-reset-pw" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button></div></div><div class="form-group"><label class="form-label">Passwort bestaetigen</label><div style="position:relative;"><input class="form-input" type="password" id="reset-pw2" name="password_confirmation" required minlength="8" placeholder="Nochmal eingeben" style="padding-right:44px;" autocomplete="new-password"><button type="button" id="toggle-reset-pw2" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">${icon('eye')}</button></div></div><button class="btn btn-primary btn-block btn-lg" type="submit">Passwort speichern</button></form><div id="reset-success" class="hidden" style="text-align:center;padding:24px 0;"><div style="font-size:48px;margin-bottom:16px;">✅</div><h2 style="font-size:20px;margin-bottom:8px;">Passwort geaendert!</h2><p class="text-muted">Dein Passwort wurde erfolgreich zurueckgesetzt.</p><a href="/login" data-link class="btn btn-primary btn-block mt-4">Jetzt anmelden</a></div></div></div>`; setupPasswordToggle('reset-pw', 'toggle-reset-pw'); setupPasswordToggle('reset-pw2', 'toggle-reset-pw2'); document.getElementById('reset-form').addEventListener('submit', async (e) => { e.preventDefault(); const pw = document.getElementById('reset-pw').value; const pw2 = document.getElementById('reset-pw2').value; const btn = e.target.querySelector('button[type=submit]'); if (pw !== pw2) { Toast.error('Passwoerter stimmen nicht ueberein'); return; } if (pw.length < 8) { Toast.error('Passwort muss mindestens 8 Zeichen lang sein'); return; } btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird gespeichert...'; try { const res = await fetch(API.base + '/auth/reset-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, email, password: pw, password_confirmation: pw2 }) }); const data = await res.json(); if (!res.ok) { Toast.error(data.message || 'Fehler'); btn.disabled = false; btn.textContent = 'Passwort speichern'; return; } document.getElementById('reset-form').classList.add('hidden'); document.getElementById('reset-success').classList.remove('hidden'); } catch (err) { Toast.error('Netzwerkfehler'); btn.disabled = false; btn.textContent = 'Passwort speichern'; } }); }
@@ -621,7 +634,7 @@ Router.add('/404', Page404);
     Toast.init(); Router.init();
     const loggedIn = await Auth.init();
     const path = location.pathname;
-    const publicPaths = ['/login', '/register', '/forgot-password', '/reset-password', '/signup'];
+    const publicPaths = ['/login', '/register', '/forgot-password', '/reset-password', '/signup', '/guest'];
     if (loggedIn) {
         if (path === '/' || publicPaths.includes(path)) Router.navigate(Router.homeForRole(), true);
         else Router.resolve();
