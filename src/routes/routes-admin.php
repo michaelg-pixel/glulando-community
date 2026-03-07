@@ -62,6 +62,7 @@ return function ($router) {
         $r->get('/members/export', [CustomerAdminController::class, 'exportMembers']);
         $r->get('/members', [CustomerAdminController::class, 'members']);
         $r->get('/members/{id}/detail', [MemberDetailController::class, 'detail']);
+        $r->get('/members/{id}/avv-download', [AdminMemberExtController::class, 'avvDownload']);
         $r->post('/members/{id}/login-as', [AdminMemberExtController::class, 'loginAsMember']);
         $r->post('/members', [CustomerAdminController::class, 'addMember']);
         $r->patch('/members/{id}', [CustomerAdminController::class, 'updateMember']);
