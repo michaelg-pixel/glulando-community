@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando.de — Landing Page Wizard Controller v2.0
- * Empathischer KI-Coach-Wizard mit allen Features
- * Phasen: type → topic → audience → style → video → content → trust → conversion → optin_extras → preview → confirm
+ * glulando.de — Landing Page Wizard Controller v3.0
+ * Professioneller KI-Coach mit Farbvorschlag, Cover, Bilder, Autoresponder-Typ, Credits
+ * Phasen: type→topic→audience→colors→style→video→images→content→trust→conversion→optin_extras→preview
  */
-
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
@@ -15,43 +14,37 @@ class LandingPageWizardController
 {
     private Database $db;
     private AiService $ai;
+    private const CREDIT_COST = 5;
 
-    public function __construct()
-    {
-        $this->db = Database::getInstance();
-        $this->ai = new AiService();
-    }
+    public function __construct() { $this->db = Database::getInstance(); $this->ai = new AiService(); }
 
     public function chat(array $params): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) { Response::error('Nicht autorisiert', 401); return; }
         $wid = $GLOBALS['webapp_id'] ?? 0;
-        $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $msg    = trim($input['message'] ?? '');
-        $phase  = $input['phase'] ?? 'type';
-        $state  = $input['state'] ?? [];
-        $action = $input['action'] ?? null;
+        $in = json_decode(file_get_contents('php://input'), true) ?: [];
+        $msg = trim($in['message'] ?? ''); $phase = $in['phase'] ?? 'type';
+        $s = $in['state'] ?? []; $a = $in['action'] ?? null;
 
-        if ($phase === 'type' && empty($msg) && !$action) {
-            Response::success($this->greet());
-            return;
-        }
+        if ($phase === 'type' && !$msg && !$a) { Response::success($this->greet()); return; }
 
-        $result = match ($phase) {
-            'type'         => $this->phaseType($msg, $action, $state),
-            'topic'        => $this->phaseTopic($msg, $action, $state, $wid),
-            'audience'     => $this->phaseAudience($msg, $action, $state, $wid),
-            'style'        => $this->phaseStyle($msg, $action, $state),
-            'video'        => $this->phaseVideo($msg, $action, $state),
-            'content'      => $this->phaseContent($msg, $action, $state, $wid),
-            'trust'        => $this->phaseTrust($msg, $action, $state, $wid),
-            'conversion'   => $this->phaseConversion($msg, $action, $state, $wid),
-            'optin_extras' => $this->phaseOptinExtras($msg, $action, $state),
-            'preview'      => $this->phasePreview($action, $state),
-            default        => ['reply' => 'Phase unbekannt.', 'phase' => 'type', 'state' => $state],
+        $r = match($phase) {
+            'type'         => $this->phType($a, $s),
+            'topic'        => $this->phTopic($msg, $a, $s, $wid),
+            'audience'     => $this->phAudience($msg, $a, $s, $wid),
+            'colors'       => $this->phColors($msg, $a, $s),
+            'style'        => $this->phStyle($a, $s),
+            'video'        => $this->phVideo($msg, $a, $s),
+            'images'       => $this->phImages($msg, $a, $s),
+            'content'      => $this->phContent($msg, $a, $s, $wid),
+            'trust'        => $this->phTrust($msg, $a, $s),
+            'conversion'   => $this->phConversion($msg, $a, $s),
+            'optin_extras' => $this->phOptin($msg, $a, $s),
+            'preview'      => $this->phPreview($a, $s),
+            default        => ['reply'=>'Phase unbekannt.','phase'=>'type','state'=>$s],
         };
-        Response::success($result);
+        Response::success($r);
     }
 
     public function create(array $params): void
@@ -59,338 +52,243 @@ class LandingPageWizardController
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) { Response::error('Nicht autorisiert', 401); return; }
         $wid = $GLOBALS['webapp_id'] ?? 0;
-        $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $s = $input['state'] ?? [];
+        $s = (json_decode(file_get_contents('php://input'), true) ?: [])['state'] ?? [];
         if (empty($s['topic'])) { Response::error('Thema fehlt.', 422); return; }
 
-        $isOptin = ($s['page_type'] ?? 'salespage') === 'optin';
-        $bodyHtml = $this->generatePageHtml($s, $wid);
-        $slug = $this->makeSlug($s['topic']);
+        $isOptin = ($s['page_type'] ?? '') === 'optin';
+        $html = $this->genHtml($s, $wid);
+        $slug = $this->slug($s['topic']);
+        $uid = $user->id ?? $user->sub ?? null;
 
-        $pageId = $this->dbInsert('landing_pages', [
-            'webapp_id' => $wid, 'title' => $s['topic'], 'slug' => $slug,
-            'page_type' => $s['page_type'] ?? 'salespage',
-            'headline' => $s['headline'] ?? $s['topic'],
-            'subheadline' => $s['subheadline'] ?? '',
-            'body_html' => $bodyHtml,
-            'cta_text' => $s['cta_text'] ?? ($isOptin ? 'Jetzt eintragen' : 'Jetzt sichern'),
-            'cta_url' => $s['cta_url'] ?? '', 'cta_color' => $s['primary_color'] ?? '#1E40AF',
-            'optin_enabled' => $isOptin ? 1 : 0,
-            'optin_headline' => $isOptin ? ($s['optin_headline'] ?? '') : null,
-            'optin_button_text' => $isOptin ? ($s['optin_button'] ?? 'Kostenlos eintragen') : null,
-            'template' => $s['template'] ?? 'modern',
-            'primary_color' => $s['primary_color'] ?? '#1E40AF',
-            'background_color' => $s['bg_color'] ?? '#FFFFFF',
-            'text_color' => $s['text_color'] ?? '#111111',
-            'font_family' => $s['font'] ?? 'Inter',
-            'custom_css' => $s['autoresponder_code'] ?? null,
-            'status' => 'published', 'is_public' => 1,
-            'created_by' => $user->id ?? $user->sub ?? null,
+        $pid = $this->ins('landing_pages', [
+            'webapp_id'=>$wid, 'title'=>$s['topic'], 'slug'=>$slug,
+            'page_type'=>$s['page_type']??'salespage', 'headline'=>$s['headline']??$s['topic'],
+            'subheadline'=>$s['subheadline']??'', 'body_html'=>$html,
+            'cta_text'=>$s['cta_text']??($isOptin?'Jetzt eintragen':'Jetzt sichern'),
+            'cta_url'=>$s['cta_url']??'', 'cta_color'=>$s['primary_color']??'#1E40AF',
+            'optin_enabled'=>$isOptin?1:0, 'optin_headline'=>$s['optin_headline']??null,
+            'optin_button_text'=>$s['optin_button']??'Kostenlos eintragen',
+            'template'=>$s['template']??'modern', 'primary_color'=>$s['primary_color']??'#1E40AF',
+            'background_color'=>$s['bg_color']??'#FFFFFF', 'text_color'=>$s['text_color']??'#111',
+            'font_family'=>$s['font']??'Inter', 'custom_css'=>$s['autoresponder_code']??null,
+            'status'=>'published', 'is_public'=>1, 'created_by'=>$uid,
         ]);
-
-        $result = ['page_id' => $pageId, 'slug' => $slug];
+        $res = ['page_id'=>$pid, 'slug'=>$slug, 'credits_used'=>self::CREDIT_COST];
 
         if ($isOptin && !empty($s['create_thankyou'])) {
-            $tyHtml = $this->generateThankYouHtml($s, $wid);
-            $tySlug = $slug . '-danke';
-            $tyId = $this->dbInsert('landing_pages', [
-                'webapp_id' => $wid, 'title' => $s['topic'] . ' — Danke', 'slug' => $tySlug,
-                'page_type' => 'thankyou', 'headline' => $s['ty_headline'] ?? 'Vielen Dank!',
-                'subheadline' => $s['ty_subheadline'] ?? 'Deine Anmeldung war erfolgreich.',
-                'body_html' => $tyHtml, 'template' => $s['template'] ?? 'modern',
-                'primary_color' => $s['primary_color'] ?? '#1E40AF',
-                'background_color' => $s['bg_color'] ?? '#FFFFFF',
-                'text_color' => $s['text_color'] ?? '#111111',
-                'font_family' => $s['font'] ?? 'Inter',
-                'status' => 'published', 'is_public' => 1,
-                'created_by' => $user->id ?? $user->sub ?? null,
+            $tyH = $this->genTy($s, $wid); $tyS = $slug.'-danke';
+            $tyId = $this->ins('landing_pages', [
+                'webapp_id'=>$wid, 'title'=>$s['topic'].' — Danke', 'slug'=>$tyS,
+                'page_type'=>'thankyou', 'headline'=>'Vielen Dank!',
+                'subheadline'=>'Deine Anmeldung war erfolgreich.', 'body_html'=>$tyH,
+                'template'=>$s['template']??'modern', 'primary_color'=>$s['primary_color']??'#1E40AF',
+                'background_color'=>$s['bg_color']??'#FFF', 'text_color'=>$s['text_color']??'#111',
+                'font_family'=>$s['font']??'Inter', 'status'=>'published', 'is_public'=>1, 'created_by'=>$uid,
             ]);
-            $this->db->execute("UPDATE landing_pages SET optin_redirect_url = ? WHERE id = ?", ["/p/{$tySlug}", $pageId]);
-            $result['thankyou_id'] = $tyId;
-            $result['thankyou_slug'] = $tySlug;
+            $this->db->execute("UPDATE landing_pages SET optin_redirect_url=? WHERE id=?", ["/p/{$tyS}", $pid]);
+            $res['thankyou_id'] = $tyId; $res['thankyou_slug'] = $tyS;
+            $res['credits_used'] += 2;
         }
-        Response::success($result);
+        Response::success($res);
     }
 
-    // ═══════════════════════════════════════════════
-    // PHASEN
-    // ═══════════════════════════════════════════════
+    // ═══ PHASEN ═══
 
-    private function greet(): array
-    {
-        return ['reply' => "Hey, schoen dass du da bist! 🎨\n\nIch bin dein persoenlicher Landing Page Coach und begleite dich Schritt fuer Schritt zu einer professionellen, conversion-optimierten Seite.\n\nWas moechtest du erstellen?", 'phase' => 'type', 'state' => [],
-            'buttons' => [
-                ['label' => '📧 Opt-in Seite (E-Mails sammeln)', 'action' => 'type:optin'],
-                ['label' => '💰 Verkaufsseite (Salespage)', 'action' => 'type:salespage'],
-        ]];
-    }
+    private function greet(): array { return ['reply'=>"Hey! 🎨 Ich bin dein Landing Page Coach.\n\nIch begleite dich Schritt fuer Schritt zu einer professionellen, conversion-optimierten Seite — mit KI-generierten Texten, Designs, Bildern und allem was dazugehoert.\n\nWas moechtest du erstellen?",'phase'=>'type','state'=>[],
+        'buttons'=>[['label'=>'📧 Opt-in (E-Mails sammeln)','action'=>'type:optin'],['label'=>'💰 Salespage (Verkaufen)','action'=>'type:salespage']]]; }
 
-    private function phaseType(string $msg, ?string $a, array $s): array
-    {
-        if ($a && str_starts_with($a, 'type:')) $s['page_type'] = substr($a, 5);
-        else return $this->greet();
-        $label = $s['page_type'] === 'optin' ? 'Opt-in Seite' : 'Salespage';
-        return ['reply' => "**{$label}** — super Wahl! ✅\n\nErzaehl mir: Was genau bietest du an? Beschreib dein Produkt, deinen Lead Magnet oder dein Angebot so, wie du es einem Freund erklaeren wuerdest.", 'phase' => 'topic', 'state' => $s];
-    }
+    private function phType(?string $a, array $s): array {
+        if (!$a || !str_starts_with($a,'type:')) return $this->greet();
+        $s['page_type'] = substr($a,5);
+        return ['reply'=>"Super Wahl! ✅\n\nErzaehl mir jetzt: **Was genau bietest du an?**\n\nBeschreib dein Produkt, deinen Lead Magnet oder dein Angebot so, wie du es einem Freund erklaeren wuerdest. Je mehr Details, desto besser!",'phase'=>'topic','state'=>$s]; }
 
-    private function phaseTopic(string $msg, ?string $a, array $s, int $wid): array
-    {
-        if ($a && str_starts_with($a, 'select:')) $msg = substr($a, 7);
-        if (empty($msg)) return ['reply' => 'Beschreib mir dein Angebot — ganz locker, wie du es einem Freund erzaehlen wuerdest.', 'phase' => 'topic', 'state' => $s];
-        $s['topic'] = $msg;
-        $audiences = $this->aiSuggest($wid, "Fuer \"{$msg}\": 4 passende Zielgruppen. NUR JSON-Array mit Strings.");
-        return ['reply' => "**{$msg}** — das klingt spannend! 🎯\n\nJetzt eine wichtige Frage: Fuer wen ist das? Wer ist dein idealer Kunde oder Leser? Je genauer, desto besser kann ich die Seite auf diese Person zuschneiden.", 'phase' => 'audience', 'state' => $s, 'options' => $audiences];
-    }
+    private function phTopic(string $m, ?string $a, array $s, int $w): array {
+        if ($a && str_starts_with($a,'select:')) $m = substr($a,7);
+        if (!$m) return ['reply'=>'Beschreib dein Angebot — ganz locker!','phase'=>'topic','state'=>$s];
+        $s['topic'] = $m;
+        $aud = $this->suggest($w, "4 Zielgruppen fuer \"{$m}\". NUR JSON-Array.");
+        return ['reply'=>"**{$m}** — klingt spannend! 🎯\n\nFuer wen ist das? Je genauer die Zielgruppe, desto besser kann die KI die Texte zuschneiden.",'phase'=>'audience','state'=>$s,'options'=>$aud]; }
 
-    private function phaseAudience(string $msg, ?string $a, array $s, int $wid): array
-    {
-        if ($a && str_starts_with($a, 'select:')) $msg = substr($a, 7);
-        if (empty($msg)) return ['reply' => 'Beschreib deine Zielgruppe — wer soll die Seite sehen?', 'phase' => 'audience', 'state' => $s];
-        $s['audience'] = $msg;
-        return ['reply' => "Perfekt — **{$msg}** als Zielgruppe! 👥\n\nJetzt zum Design. Wie soll deine Seite wirken? Waehle einen Stil:", 'phase' => 'style', 'state' => $s,
-            'buttons' => [
-                ['label' => '🌙 Dark & Modern', 'action' => 'style:dark'],
-                ['label' => '☀️ Hell & Clean', 'action' => 'style:light'],
-                ['label' => '🔥 Bold & Energetic', 'action' => 'style:bold'],
-                ['label' => '🍃 Soft & Vertrauensvoll', 'action' => 'style:soft'],
-        ]];
-    }
+    private function phAudience(string $m, ?string $a, array $s, int $w): array {
+        if ($a && str_starts_with($a,'select:')) $m = substr($a,7);
+        if (!$m) return ['reply'=>'Wer ist deine Zielgruppe?','phase'=>'audience','state'=>$s];
+        $s['audience'] = $m;
+        // KI schlaegt Farbschema vor
+        $colors = $this->suggestColors($w, $s);
+        $s['suggested_colors'] = $colors;
+        return ['reply'=>"**{$m}** — perfekt! 👥\n\nJetzt zum Design. Die KI hat ein **Farbschema passend zu deinem Thema** vorgeschlagen:\n\n🎨 Primary: **{$colors['primary']}**\n🖼 Hintergrund: **{$colors['bg']}**\n✏️ Text: **{$colors['text']}**\n📐 Font: **{$colors['font']}**\n\nMoechtest du diesen Vorschlag nehmen oder selbst waehlen?",'phase'=>'colors','state'=>$s,
+            'buttons'=>[['label'=>'✅ KI-Vorschlag nehmen','action'=>'colors:accept','primary'=>true],['label'=>'🎨 Selbst waehlen','action'=>'colors:custom']]]; }
 
-    private function phaseStyle(string $msg, ?string $a, array $s): array
-    {
-        $styles = [
-            'dark' => ['primary_color'=>'#6366F1','bg_color'=>'#0F172A','text_color'=>'#F1F5F9','font'=>'Inter','template'=>'modern'],
-            'light'=> ['primary_color'=>'#2563EB','bg_color'=>'#FFFFFF','text_color'=>'#1E293B','font'=>'Inter','template'=>'clean'],
-            'bold' => ['primary_color'=>'#EF4444','bg_color'=>'#18181B','text_color'=>'#FAFAFA','font'=>'Poppins','template'=>'bold'],
-            'soft' => ['primary_color'=>'#059669','bg_color'=>'#F0FDF4','text_color'=>'#1E293B','font'=>'DM Sans','template'=>'soft'],
-        ];
-        $key = ($a && str_starts_with($a, 'style:')) ? substr($a, 6) : 'light';
-        $s = array_merge($s, $styles[$key] ?? $styles['light']);
-        if ($a === 'anim_yes') { $s['animations'] = true; return $this->askVideo($s); }
-        if ($a === 'anim_no') { $s['animations'] = false; return $this->askVideo($s); }
-        return ['reply' => "Design steht! 🎨\n\nMoechtest du **Scroll-Animationen**? Elemente faden ein beim Scrollen — wirkt sehr professionell.", 'phase' => 'style', 'state' => $s,
-            'buttons' => [['label' => '✨ Ja, mit Animationen', 'action' => 'anim_yes'], ['label' => '➡️ Ohne Animationen', 'action' => 'anim_no']]];
-    }
-
-    private function askVideo(array $s): array
-    {
-        return ['reply' => "Soll ein **Hero-Video** oben auf der Seite sein? Videos erhoehen die Conversion um bis zu 80%!", 'phase' => 'video', 'state' => $s,
-            'buttons' => [
-                ['label' => '🎬 Ja, ich habe einen Video-Link', 'action' => 'video:link'],
-                ['label' => '🤖 Video spaeter per KI generieren', 'action' => 'video:later'],
-                ['label' => '➡️ Ohne Video', 'action' => 'video:none'],
-        ]];
-    }
-
-    private function phaseVideo(string $msg, ?string $a, array $s): array
-    {
-        if ($a === 'video:link') return ['reply' => 'Perfekt! Gib mir den Link zum Video (YouTube, Vimeo oder Bunny.net):', 'phase' => 'video', 'state' => $s];
-        if ($a === 'video:later') { $s['video'] = 'generate_later'; return $this->askContent($s); }
-        if ($a === 'video:none') { $s['video'] = ''; return $this->askContent($s); }
-        if (!empty($msg)) { $s['video'] = $msg; return $this->askContent($s); }
-        return $this->askVideo($s);
-    }
-
-    private function askContent(array $s): array
-    {
-        return ['reply' => "Jetzt zum Herzstück! 💎\n\nErzaehl mir alles über dein Angebot:\n\n• Was sind die **3-5 groessten Vorteile**?\n• Welches **Problem** loest du fuer deine Zielgruppe?\n• Was ist die **Transformation** — vorher vs. nachher?\n\nSchreib einfach drauflos — ich strukturiere alles fuer dich!", 'phase' => 'content', 'state' => $s,
-            'buttons' => [['label' => '⏩ KI soll alles generieren', 'action' => 'auto']]];
-    }
-
-    private function phaseContent(string $msg, ?string $a, array $s, int $wid): array
-    {
-        if ($a === 'auto') $msg = "Generiere passende Benefits, Pain Points und Transformation fuer: {$s['topic']} — Zielgruppe: {$s['audience']}";
-        if (empty($msg)) return $this->askContent($s);
-        $s['content_input'] = $msg;
-        $structure = $this->aiGenStructure($s, $wid);
-        if ($structure) $s = array_merge($s, $structure);
-        return ['reply' => "Content steht! ✅\n\nJetzt zu **Vertrauen & Social Proof** — das ist entscheidend fuer die Conversion.\n\n• Hast du **Testimonials**? (z.B. \"Super Ergebnis! — Anna M.\")\n• **Bekannt aus...** Logos oder Medien?\n• Zahlen? (z.B. \"Ueber 5.000 zufriedene Kunden\")\n\nAlles was Vertrauen schafft!", 'phase' => 'trust', 'state' => $s,
-            'buttons' => [['label' => '⏩ KI generiert Testimonials', 'action' => 'auto'], ['label' => '➡️ Ueberspringen', 'action' => 'skip']]];
-    }
-
-    private function phaseTrust(string $msg, ?string $a, array $s, int $wid): array
-    {
-        if ($a === 'skip') { $s['trust_input'] = ''; return $this->askConversion($s); }
-        if ($a === 'auto') $msg = "Generiere 3 realistische Testimonials fuer: {$s['topic']}";
-        if (empty($msg)) return ['reply' => 'Gib mir deine Trust-Elemente — Testimonials, Zahlen, Logos...', 'phase' => 'trust', 'state' => $s];
-        $s['trust_input'] = $msg;
-        return $this->askConversion($s);
-    }
-
-    private function askConversion(array $s): array
-    {
-        return ['reply' => "Jetzt wird's spannend — **Conversion-Elemente**! 🔥\n\nDiese Elemente machen den Unterschied zwischen einer guten und einer grossartigen Seite:", 'phase' => 'conversion', 'state' => $s,
-            'buttons' => [
-                ['label' => '⏰ Countdown-Timer', 'action' => 'conv:countdown'],
-                ['label' => '🔒 Limitierte Plaetze', 'action' => 'conv:scarcity'],
-                ['label' => '🚪 Exit-Popup', 'action' => 'conv:exit'],
-                ['label' => '🎁 Alles aktivieren', 'action' => 'conv:all'],
-        ]];
-    }
-
-    private function phaseConversion(string $msg, ?string $a, array $s, int $wid): array
-    {
-        if ($a === 'conv:all') { $s['countdown'] = true; $s['scarcity'] = true; $s['exit_popup'] = true; }
-        elseif ($a === 'conv:countdown') { $s['countdown'] = true; }
-        elseif ($a === 'conv:scarcity') { $s['scarcity'] = true; }
-        elseif ($a === 'conv:exit') { $s['exit_popup'] = true; }
-        elseif ($a === 'conv:done') { /* weiter */ }
-        else {
-            if (!empty($msg)) $s['conversion_input'] = $msg;
-            if (!$a) return $this->askConversion($s);
+    private function phColors(string $m, ?string $a, array $s): array {
+        if ($a === 'colors:accept' && !empty($s['suggested_colors'])) {
+            $c = $s['suggested_colors'];
+            $s['primary_color'] = $c['primary']; $s['bg_color'] = $c['bg'];
+            $s['text_color'] = $c['text']; $s['font'] = $c['font']; $s['template'] = $c['template'] ?? 'modern';
+            return $this->askStyle($s);
         }
+        if ($a === 'colors:custom') return ['reply'=>"Waehle deinen Stil:",'phase'=>'style','state'=>$s,
+            'buttons'=>[['label'=>'🌙 Dark & Modern','action'=>'style:dark'],['label'=>'☀️ Hell & Clean','action'=>'style:light'],
+                ['label'=>'🔥 Bold & Energetic','action'=>'style:bold'],['label'=>'🍃 Soft & Natuerlich','action'=>'style:soft']]];
+        if (!empty($m)) { $s['custom_color_wish'] = $m; return $this->askStyle($s); }
+        return ['reply'=>'Farben nehmen oder selbst waehlen?','phase'=>'colors','state'=>$s,
+            'buttons'=>[['label'=>'✅ KI-Vorschlag','action'=>'colors:accept'],['label'=>'🎨 Selbst','action'=>'colors:custom']]]; }
 
-        if ($a && $a !== 'conv:done' && $a !== 'conv:all') {
-            return ['reply' => "Notiert! ✅ Noch weitere Conversion-Elemente?", 'phase' => 'conversion', 'state' => $s,
-                'buttons' => [
-                    ['label' => '⏰ Countdown', 'action' => 'conv:countdown'],
-                    ['label' => '🔒 Scarcity', 'action' => 'conv:scarcity'],
-                    ['label' => '🚪 Exit-Popup', 'action' => 'conv:exit'],
-                    ['label' => '✅ Fertig, weiter!', 'action' => 'conv:done'],
-            ]];
+    private function askStyle(array $s): array {
+        return ['reply'=>"Farben stehen! 🎨\n\nMoechtest du **Scroll-Animationen**? Elemente faden elegant ein beim Scrollen.",'phase'=>'style','state'=>$s,
+            'buttons'=>[['label'=>'✨ Mit Animationen','action'=>'anim:yes'],['label'=>'➡️ Ohne','action'=>'anim:no']]]; }
+
+    private function phStyle(?string $a, array $s): array {
+        $styles = ['dark'=>['#6366F1','#0F172A','#F1F5F9','Inter','modern'],'light'=>['#2563EB','#FFF','#1E293B','Inter','clean'],
+            'bold'=>['#EF4444','#18181B','#FAFAFA','Poppins','bold'],'soft'=>['#059669','#F0FDF4','#1E293B','DM Sans','soft']];
+        if ($a && str_starts_with($a,'style:')) {
+            $k = substr($a,6); $v = $styles[$k] ?? $styles['light'];
+            $s['primary_color']=$v[0]; $s['bg_color']=$v[1]; $s['text_color']=$v[2]; $s['font']=$v[3]; $s['template']=$v[4];
+            return $this->askStyle($s);
         }
+        if ($a === 'anim:yes') $s['animations'] = true;
+        if ($a === 'anim:no') $s['animations'] = false;
+        if (isset($s['animations'])) return $this->askVideo($s);
+        return $this->askStyle($s); }
 
-        $isOptin = ($s['page_type'] ?? '') === 'optin';
-        if ($isOptin) {
-            return ['reply' => "Da du eine **Opt-in Seite** baust, brauche ich noch ein paar Details:\n\n• Hast du einen **Autoresponder**? Wenn ja, paste den HTML/Embed-Code hier rein\n• Was bekommt man nach der Eintragung? (PDF, Video, Zugang...)\n• Soll ich eine **Dankeseite** miterstellen?", 'phase' => 'optin_extras', 'state' => $s,
-                'buttons' => [['label' => '🙏 Dankeseite erstellen', 'action' => 'thankyou_yes'], ['label' => '➡️ Ohne Dankeseite', 'action' => 'thankyou_no']]];
-        }
+    private function askVideo(array $s): array {
+        return ['reply'=>"Soll ein **Hero-Video** auf der Seite sein? Videos erhoehen die Conversion um bis zu 80%!",'phase'=>'video','state'=>$s,
+            'buttons'=>[['label'=>'🎬 Video-Link einfuegen','action'=>'vid:link'],['label'=>'🤖 Spaeter per KI','action'=>'vid:later'],['label'=>'➡️ Ohne Video','action'=>'vid:none']]]; }
 
-        return $this->showPreview($s, $wid);
-    }
+    private function phVideo(string $m, ?string $a, array $s): array {
+        if ($a === 'vid:link') return ['reply'=>'Gib den Video-Link ein (YouTube, Vimeo, Bunny.net):','phase'=>'video','state'=>$s];
+        if ($a === 'vid:later') { $s['video'] = 'generate_later'; return $this->askImages($s); }
+        if ($a === 'vid:none') { $s['video'] = ''; return $this->askImages($s); }
+        if ($m) { $s['video'] = $m; return $this->askImages($s); }
+        return $this->askVideo($s); }
 
-    private function phaseOptinExtras(string $msg, ?string $a, array $s): array
-    {
-        if ($a === 'thankyou_yes') { $s['create_thankyou'] = true; }
-        if ($a === 'thankyou_no') { $s['create_thankyou'] = false; }
-        if (!empty($msg)) {
-            if (str_contains($msg, '<') && str_contains($msg, '>')) $s['autoresponder_code'] = $msg;
-            else $s['lead_magnet'] = $msg;
-        }
-        if ($a === 'optin_done') return $this->showPreview($s, $GLOBALS['webapp_id'] ?? 0);
-        if (isset($s['create_thankyou'])) {
-            return ['reply' => "Notiert! " . ($s['create_thankyou'] ? "Dankeseite wird mit erstellt 🙏" : "") . "\n\nHast du noch einen **Autoresponder Embed-Code** (z.B. von KlickTipp, ActiveCampaign, Mailchimp)? Einfach hier reinpasten.\n\nOder drueck weiter wenn du keinen hast.", 'phase' => 'optin_extras', 'state' => $s,
-                'buttons' => [['label' => '✅ Weiter zur Vorschau', 'action' => 'optin_done']]];
-        }
-        return ['reply' => 'Noch Autoresponder-Code oder Details zum Lead Magnet?', 'phase' => 'optin_extras', 'state' => $s,
-            'buttons' => [['label' => '✅ Weiter', 'action' => 'optin_done']]];
-    }
+    private function askImages(array $s): array {
+        return ['reply'=>"Moechtest du **Bilder oder ein Produktcover** auf der Seite?\n\nDie KI kann passende Bilder beschreiben, die spaeter generiert werden — oder du verlinkst eigene.",'phase'=>'images','state'=>$s,
+            'buttons'=>[['label'=>'📦 3D Produktbox / Cover','action'=>'img:cover'],['label'=>'🖼 KI-Bilder generieren','action'=>'img:ai'],
+                ['label'=>'🔗 Eigene Bilder verlinken','action'=>'img:own'],['label'=>'➡️ Ohne Bilder','action'=>'img:none']]]; }
 
-    private function showPreview(array $s, int $wid): array
-    {
-        $type = ($s['page_type'] ?? 'salespage') === 'optin' ? 'Opt-in' : 'Salespage';
-        $features = [];
-        if (!empty($s['countdown'])) $features[] = '⏰ Countdown';
-        if (!empty($s['scarcity'])) $features[] = '🔒 Scarcity';
-        if (!empty($s['exit_popup'])) $features[] = '🚪 Exit-Popup';
-        if (!empty($s['animations'])) $features[] = '✨ Animationen';
-        if (!empty($s['video'])) $features[] = '🎬 Video';
-        if (!empty($s['create_thankyou'])) $features[] = '🙏 Dankeseite';
-        $featureStr = !empty($features) ? implode(' • ', $features) : 'Keine Extras';
+    private function phImages(string $m, ?string $a, array $s): array {
+        if ($a === 'img:cover') { $s['want_cover'] = '3d_box'; return $this->askContent($s); }
+        if ($a === 'img:ai') { $s['want_cover'] = 'ai_images'; return $this->askContent($s); }
+        if ($a === 'img:own') return ['reply'=>'Gib die URL(s) deiner Bilder ein (kommagetrennt):','phase'=>'images','state'=>$s];
+        if ($a === 'img:none') { $s['want_cover'] = ''; return $this->askContent($s); }
+        if ($m) { $s['custom_images'] = $m; return $this->askContent($s); }
+        return $this->askImages($s); }
 
-        $reply = "Hier ist deine Zusammenfassung:\n\n"
-            . "📌 **Typ:** {$type}\n"
-            . "💡 **Thema:** {$s['topic']}\n"
-            . "👥 **Zielgruppe:** {$s['audience']}\n"
-            . "🎨 **Design:** {$s['template']} ({$s['font']})\n"
-            . "🔧 **Features:** {$featureStr}\n"
-            . (!empty($s['headline']) ? "📝 **Headline:** {$s['headline']}\n" : "")
-            . "\nBereit? Die KI erstellt jetzt deine komplette, responsive Landing Page! 🚀";
+    private function askContent(array $s): array {
+        return ['reply'=>"Jetzt zum Herzstück! 💎\n\n• **3-5 Vorteile** deines Angebots?\n• Welches **Problem** loest du?\n• **Vorher vs. Nachher** — die Transformation?\n\nSchreib alles rein — die KI macht den Rest!",'phase'=>'content','state'=>$s,
+            'buttons'=>[['label'=>'⏩ KI generiert alles','action'=>'auto']]]; }
 
-        return ['reply' => $reply, 'phase' => 'preview', 'state' => $s,
-            'buttons' => [
-                ['label' => '🚀 Seite erstellen!', 'action' => 'confirm_create', 'primary' => true],
-                ['label' => '✏️ Nochmal aendern', 'action' => 'edit'],
-        ]];
-    }
+    private function phContent(string $m, ?string $a, array $s, int $w): array {
+        if ($a === 'auto') $m = "Generiere Benefits, Pain Points, Transformation fuer: {$s['topic']} — Zielgruppe: {$s['audience']}";
+        if (!$m) return $this->askContent($s);
+        $s['content_input'] = $m;
+        $st = $this->genStructure($s, $w); if ($st) $s = array_merge($s, $st);
+        return ['reply'=>"Content steht! ✅\n\nJetzt **Social Proof** — das macht den Unterschied:\n\n• **Testimonials**? (\"Super! — Anna M.\")\n• **Bekannt aus...** Logos?\n• **Zahlen**? (\"5.000+ Kunden\")",'phase'=>'trust','state'=>$s,
+            'buttons'=>[['label'=>'⏩ KI generiert','action'=>'auto'],['label'=>'➡️ Skip','action'=>'skip']]]; }
 
-    private function phasePreview(?string $a, array $s): array
-    {
-        if ($a === 'confirm_create') return ['reply' => 'Deine Landing Page wird jetzt erstellt... 🚀', 'phase' => 'creating', 'state' => $s, 'trigger_create' => true];
+    private function phTrust(string $m, ?string $a, array $s): array {
+        if ($a === 'skip') { $s['trust'] = ''; return $this->askConv($s); }
+        if ($a === 'auto') $s['trust'] = 'KI generiert passende Testimonials';
+        elseif ($m) $s['trust'] = $m;
+        else return ['reply'=>'Trust-Elemente?','phase'=>'trust','state'=>$s];
+        return $this->askConv($s); }
+
+    private function askConv(array $s): array {
+        return ['reply'=>"**Conversion-Booster** — was soll drauf? 🔥",'phase'=>'conversion','state'=>$s,
+            'buttons'=>[['label'=>'🎁 Alles aktivieren','action'=>'conv:all','primary'=>true],['label'=>'⏰ Countdown','action'=>'conv:countdown'],
+                ['label'=>'🔒 Scarcity','action'=>'conv:scarcity'],['label'=>'🚪 Exit-Popup','action'=>'conv:exit'],['label'=>'➡️ Keine','action'=>'conv:done']]]; }
+
+    private function phConversion(string $m, ?string $a, array $s): array {
+        if ($a === 'conv:all') { $s['countdown']=$s['scarcity']=$s['exit_popup']=true; }
+        elseif ($a === 'conv:countdown') $s['countdown'] = true;
+        elseif ($a === 'conv:scarcity') $s['scarcity'] = true;
+        elseif ($a === 'conv:exit') $s['exit_popup'] = true;
+        if ($a && $a !== 'conv:done' && $a !== 'conv:all') return ['reply'=>"✅ Notiert! Noch mehr?",'phase'=>'conversion','state'=>$s,
+            'buttons'=>[['label'=>'⏰ Countdown','action'=>'conv:countdown'],['label'=>'🔒 Scarcity','action'=>'conv:scarcity'],
+                ['label'=>'🚪 Exit-Popup','action'=>'conv:exit'],['label'=>'✅ Weiter','action'=>'conv:done']]];
+        $isO = ($s['page_type']??'') === 'optin';
+        if ($isO) return ['reply'=>"Da es eine Opt-in Seite ist:\n\n**Wie soll das Formular eingebunden werden?**\n\n• Als **Inline-Feld** direkt auf der Seite\n• Als **Popup** das bei Scroll oder Exit erscheint\n\nHast du einen **Autoresponder Embed-Code** (KlickTipp, ActiveCampaign, Mailchimp)?",
+            'phase'=>'optin_extras','state'=>$s, 'buttons'=>[['label'=>'📋 Inline-Formular','action'=>'ar:inline'],['label'=>'💬 Als Popup','action'=>'ar:popup'],['label'=>'➡️ Standard ohne Autoresponder','action'=>'ar:none']]];
+        return $this->preview($s); }
+
+    private function phOptin(string $m, ?string $a, array $s): array {
+        if ($a === 'ar:inline') { $s['ar_type'] = 'inline'; return ['reply'=>'Paste jetzt deinen Autoresponder Embed-Code hier rein.\n\nOder drueck weiter fuer das Standard-Formular.','phase'=>'optin_extras','state'=>$s,
+            'buttons'=>[['label'=>'✅ Standard-Formular','action'=>'ar:standard'],['label'=>'🙏 + Dankeseite','action'=>'ty:yes']]]; }
+        if ($a === 'ar:popup') { $s['ar_type'] = 'popup'; return ['reply'=>'Paste den Popup Embed-Code:','phase'=>'optin_extras','state'=>$s,
+            'buttons'=>[['label'=>'✅ Standard','action'=>'ar:standard'],['label'=>'🙏 + Dankeseite','action'=>'ty:yes']]]; }
+        if ($a === 'ar:none') { $s['ar_type'] = 'inline'; }
+        if ($a === 'ar:standard') { /* weiter */ }
+        if ($a === 'ty:yes') { $s['create_thankyou'] = true; return $this->preview($s); }
+        if ($a === 'ty:no') { $s['create_thankyou'] = false; return $this->preview($s); }
+        if (!empty($m) && str_contains($m,'<')) { $s['autoresponder_code'] = $m;
+            return ['reply'=>"Autoresponder-Code gespeichert! ✅\n\nSoll ich eine **Dankeseite** miterstellen?",'phase'=>'optin_extras','state'=>$s,
+                'buttons'=>[['label'=>'🙏 Ja, Dankeseite','action'=>'ty:yes'],['label'=>'➡️ Ohne','action'=>'ty:no']]]; }
+        if (!isset($s['create_thankyou'])) return ['reply'=>'Dankeseite erstellen?','phase'=>'optin_extras','state'=>$s,
+            'buttons'=>[['label'=>'🙏 Ja','action'=>'ty:yes'],['label'=>'➡️ Nein','action'=>'ty:no']]];
+        return $this->preview($s); }
+
+    private function preview(array $s): array {
+        $t = ($s['page_type']??'') === 'optin' ? 'Opt-in' : 'Salespage';
+        $f = array_filter([!empty($s['countdown'])?'⏰ Countdown':null, !empty($s['scarcity'])?'🔒 Scarcity':null,
+            !empty($s['exit_popup'])?'🚪 Exit-Popup':null, !empty($s['animations'])?'✨ Animationen':null,
+            !empty($s['video'])?'🎬 Video':null, !empty($s['want_cover'])?'📦 Cover':null,
+            !empty($s['create_thankyou'])?'🙏 Dankeseite':null]);
+        $credits = self::CREDIT_COST + (!empty($s['create_thankyou']) ? 2 : 0);
+        return ['reply'=>"📋 **Zusammenfassung:**\n\n📌 Typ: {$t}\n💡 Thema: {$s['topic']}\n👥 Zielgruppe: {$s['audience']}\n🎨 Primary: {$s['primary_color']}\n📐 Font: {$s['font']}\n🔧 Features: ".(implode(' • ',$f)?:'Keine')."\n"
+            .(!empty($s['headline'])?"📝 Headline: {$s['headline']}\n":"")
+            ."\n**Alles korrekt? Dann erstelle ich jetzt deine Seite!**",
+            'phase'=>'preview','state'=>$s,'credits'=>$credits,
+            'buttons'=>[['label'=>"🚀 Erstellen ({$credits} Credits)",'action'=>'go','primary'=>true],['label'=>'✏️ Aendern','action'=>'edit']]]; }
+
+    private function phPreview(?string $a, array $s): array {
+        if ($a === 'go') return ['reply'=>'Deine Landing Page wird jetzt erstellt... 🚀','phase'=>'creating','state'=>$s,'trigger_create'=>true];
         if ($a === 'edit') return $this->askContent($s);
-        return $this->showPreview($s, $GLOBALS['webapp_id'] ?? 0);
-    }
+        return $this->preview($s); }
 
-    // ═══════════════════════════════════════════════
-    // KI + DB HELPERS
-    // ═══════════════════════════════════════════════
+    // ═══ GENERATORS ═══
 
-    private function dbInsert(string $table, array $data): int
-    {
-        $cols = array_keys($data);
-        $ph = implode(',', array_fill(0, count($cols), '?'));
-        $sql = "INSERT INTO {$table} (" . implode(',', $cols) . ") VALUES ({$ph})";
-        return $this->db->insert($sql, array_values($data));
-    }
+    private function suggestColors(int $w, array $s): array {
+        try { $r = $this->ai->chat('Antworte NUR JSON: {"primary":"#hex","bg":"#hex","text":"#hex","font":"FontName","template":"modern"}. Waehle Farben die zum Thema passen.', [['role'=>'user','content'=>"Thema: \"{$s['topic']}\", Zielgruppe: {$s['audience']}, Typ: {$s['page_type']}. Welche Farben passen perfekt?"]], '', $w, 0.8, 200);
+            $p = $this->pj($r['content']??'');
+            if ($p && !empty($p['primary'])) return $p;
+        } catch (\Throwable $e) {}
+        return ['primary'=>'#2563EB','bg'=>'#FFFFFF','text'=>'#1E293B','font'=>'Inter','template'=>'modern']; }
 
-    private function aiSuggest(int $wid, string $prompt): array
-    {
-        try {
-            $r = $this->ai->chat('Antworte NUR mit JSON-Array von Strings. Kein Markdown.', [['role'=>'user','content'=>$prompt]], '', $wid, 0.9, 512);
-            $p = $this->parseJson($r['content'] ?? '');
-            return is_array($p) && count($p) > 0 ? array_slice($p, 0, 4) : ['Selbststaendige','Coaches & Berater','Online-Unternehmer','Einsteiger'];
-        } catch (\Throwable $e) { return ['Selbststaendige','Coaches','Online-Unternehmer','Einsteiger']; }
-    }
+    private function genStructure(array $s, int $w): ?array {
+        $p = "Textstruktur fuer {$s['page_type']}. Thema: \"{$s['topic']}\", Zielgruppe: {$s['audience']}, Input: {$s['content_input']}.\nJSON: {\"headline\":\"...\",\"subheadline\":\"...\",\"benefits\":[],\"pain_points\":[],\"transformation\":\"...\",\"cta_text\":\"...\",\"optin_headline\":\"...\",\"optin_button\":\"...\"}";
+        try { $r = $this->ai->chat('Conversion-Copywriter. NUR JSON. Deutsch.', [['role'=>'user','content'=>$p]], '', $w, 0.8, 800);
+            return $this->pj($r['content']??'');
+        } catch (\Throwable $e) { return ['headline'=>$s['topic'],'subheadline'=>'','benefits'=>['Schnell','Einfach','Effektiv'],'cta_text'=>'Jetzt starten']; } }
 
-    private function aiGenStructure(array $s, int $wid): ?array
-    {
-        $prompt = "Erstelle Textstruktur fuer {$s['page_type']} Landing Page.\nThema: \"{$s['topic']}\"\nZielgruppe: {$s['audience']}\nUser-Input: {$s['content_input']}\n\nJSON: {\"headline\":\"...\",\"subheadline\":\"...\",\"benefits\":[\"...\"],\"pain_points\":[\"...\"],\"transformation\":\"...\",\"cta_text\":\"...\",\"optin_headline\":\"...\",\"optin_button\":\"...\"}";
-        try {
-            $r = $this->ai->chat('Conversion-Copywriter. NUR JSON. Deutsch.', [['role'=>'user','content'=>$prompt]], '', $wid, 0.8, 800);
-            return $this->parseJson($r['content'] ?? '');
-        } catch (\Throwable $e) { return ['headline'=>$s['topic'],'subheadline'=>'Fuer '.$s['audience'],'benefits'=>['Schnell','Einfach','Effektiv'],'cta_text'=>'Jetzt starten']; }
-    }
+    private function genHtml(array $s, int $w): string {
+        $j = json_encode($s, JSON_UNESCAPED_UNICODE);
+        $extras = '';
+        if (!empty($s['animations'])) $extras .= "- Scroll-Animationen (fadeInUp via IntersectionObserver)\n";
+        if (!empty($s['video']) && $s['video'] !== 'generate_later') $extras .= "- Hero-Video: {$s['video']} (responsive 16:9 iframe)\n";
+        if (!empty($s['countdown'])) $extras .= "- Countdown-Timer (24h, JavaScript)\n";
+        if (!empty($s['scarcity'])) $extras .= "- Scarcity-Badge 'Nur noch X Plaetze'\n";
+        if (!empty($s['exit_popup'])) $extras .= "- Exit-Intent Popup (mouseleave, einmalig per sessionStorage)\n";
+        if (!empty($s['want_cover']) && $s['want_cover']==='3d_box') $extras .= "- 3D Produktbox CSS (perspective, rotateY, box-shadow)\n";
+        if (!empty($s['ar_type']) && $s['ar_type']==='popup') $extras .= "- Opt-in als Popup-Modal statt inline\n";
+        if (!empty($s['autoresponder_code'])) $extras .= "- Autoresponder einbinden: {$s['autoresponder_code']}\n";
+        if (!empty($s['custom_images'])) $extras .= "- Bilder einbinden: {$s['custom_images']}\n";
+        $isO = ($s['page_type']??'') === 'optin';
+        $form = $isO ? "- Opt-in Formular (Name+E-Mail+Button, action=\"/api/v1/public/optin\" method=\"POST\")\n" : "- Grosser CTA-Button\n";
 
-    private function generatePageHtml(array $s, int $wid): string
-    {
-        $json = json_encode($s, JSON_UNESCAPED_UNICODE);
-        $anim = !empty($s['animations']) ? "- CSS Scroll-Animationen: Elemente faden von unten ein (@keyframes fadeInUp, IntersectionObserver via <script>)\n" : "- Keine Animationen\n";
-        $video = !empty($s['video']) && $s['video'] !== 'generate_later' ? "- Hero-Video einbetten: {$s['video']} (responsive iframe 16:9)\n" : "";
-        $countdown = !empty($s['countdown']) ? "- Countdown-Timer oben: 'Angebot endet in: HH:MM:SS' (JavaScript countdown, 24h ab Seitenaufruf)\n" : "";
-        $scarcity = !empty($s['scarcity']) ? "- Scarcity-Badge: 'Nur noch X Plaetze frei' (animiert)\n" : "";
-        $exitPopup = !empty($s['exit_popup']) ? "- Exit-Intent Popup via mouseleave auf document (CSS Modal mit Overlay, einmalig per sessionStorage)\n" : "";
-        $autoresponder = !empty($s['autoresponder_code']) ? "- Autoresponder Embed-Code im Formular-Bereich einbinden: {$s['autoresponder_code']}\n" : "";
-        $isOptin = ($s['page_type'] ?? 'salespage') === 'optin';
-        $formHint = $isOptin ? "- E-Mail Opt-in Formular (Name + E-Mail + Button, action=\"/api/v1/public/optin\" method=\"POST\")\n" : "- Grosser CTA-Button\n";
+        $p = "KOMPLETTE responsive Landing Page als HTML+inline <style>+<script>.\nDaten:{$j}\n\nREGELN:\n- Mobile-first, max-width:960px\n- Google Fonts @import: {$s['font']}\n- Farben: Primary={$s['primary_color']}, BG={$s['bg_color']}, Text={$s['text_color']}\n{$extras}{$form}"
+            ."- Sections: Hero→Pain Points→Benefits(Icons)→Transformation→Testimonials→FAQ(3)→CTA→Footer(/p/impressum,/p/datenschutz)\n- Agentur-Qualitaet, professionell\n- NUR HTML";
+        try { $r = $this->ai->chat('Elite-Webdesigner. NUR HTML.', [['role'=>'user','content'=>$p]], '', $w, 0.7, 4000);
+            $h = $r['content']??''; $h = preg_replace('/^```(?:html)?\s*/m','',$h); return preg_replace('/\s*```$/m','',trim($h));
+        } catch (\Throwable $e) { return '<div style="max-width:960px;margin:0 auto;padding:60px 20px;text-align:center;font-family:Inter"><h1>'.htmlspecialchars($s['topic']).'</h1></div>'; } }
 
-        $prompt = "Erstelle eine KOMPLETTE, professionelle, responsive Landing Page als reines HTML mit inline <style>.\n\nDaten: {$json}\n\nREGELN:\n- Nur HTML + <style> + minimales <script> fuer Interaktivitaet\n- Mobile-first, voll responsive\n- Max-width: 960px zentriert\n- Google Fonts via @import: {$s['font']}\n- Farben: Primary={$s['primary_color']}, BG={$s['bg_color']}, Text={$s['text_color']}\n{$anim}{$video}{$countdown}{$scarcity}{$exitPopup}{$formHint}{$autoresponder}"
-        . "- Sections: Hero → Pain Points → Benefits (mit Icons/Emojis) → Transformation → Social Proof/Testimonials → CTA → FAQ (3 Fragen) → Footer\n"
-        . "- Footer: Links zu /p/impressum, /p/datenschutz\n"
-        . "- Professionell, kein Template-Look, hochwertig wie eine 2000 Euro Agentur-Seite\n"
-        . "- Antworte NUR mit HTML, kein Markdown";
+    private function genTy(array $s, int $w): string {
+        try { $r = $this->ai->chat('HTML only.', [['role'=>'user','content'=>"Danke-Seite. Thema:{$s['topic']}, Colors:P={$s['primary_color']},BG={$s['bg_color']},T={$s['text_color']},F={$s['font']}. Checkmark, Danke, E-Mail-Hinweis. max640px. Footer /p/impressum /p/datenschutz. NUR HTML."]], '', $w, 0.7, 2000);
+            $h = $r['content']??''; $h = preg_replace('/^```(?:html)?\s*/m','',$h); return preg_replace('/\s*```$/m','',trim($h));
+        } catch (\Throwable $e) { return '<div style="text-align:center;padding:80px 20px"><h1>✅ Vielen Dank!</h1><p>Check deine E-Mails.</p></div>'; } }
 
-        try {
-            $r = $this->ai->chat('Du bist ein Elite-Webdesigner. NUR HTML-Code.', [['role'=>'user','content'=>$prompt]], '', $wid, 0.7, 4000);
-            $html = $r['content'] ?? '';
-            $html = preg_replace('/^```(?:html)?\s*/m', '', $html);
-            return preg_replace('/\s*```$/m', '', trim($html));
-        } catch (\Throwable $e) {
-            return '<div style="max-width:960px;margin:0 auto;padding:60px 20px;text-align:center;font-family:Inter,sans-serif;"><h1>' . htmlspecialchars($s['headline'] ?? $s['topic']) . '</h1><p>' . htmlspecialchars($s['subheadline'] ?? '') . '</p></div>';
-        }
-    }
-
-    private function generateThankYouHtml(array $s, int $wid): string
-    {
-        try {
-            $r = $this->ai->chat('Erstelle HTML. NUR HTML-Code.', [['role'=>'user','content'=>"Danke-Seite. Thema: {$s['topic']}, Farben: Primary={$s['primary_color']}, BG={$s['bg_color']}, Text={$s['text_color']}, Font={$s['font']}. Grosses Checkmark, Danke-Text, E-Mail checken Hinweis. Responsive, max-width 640px. Footer mit /p/impressum, /p/datenschutz. NUR HTML."]], '', $wid, 0.7, 2000);
-            $html = $r['content'] ?? '';
-            $html = preg_replace('/^```(?:html)?\s*/m', '', $html);
-            return preg_replace('/\s*```$/m', '', trim($html));
-        } catch (\Throwable $e) { return '<div style="text-align:center;padding:80px 20px;font-family:Inter"><h1>✅ Vielen Dank!</h1><p>Bitte check deine E-Mails.</p></div>'; }
-    }
-
-    private function makeSlug(string $t): string
-    {
-        $s = preg_replace('/[^a-z0-9\-]/', '-', strtolower(trim($t)));
-        return substr(preg_replace('/-+/', '-', trim($s, '-')), 0, 100) . '-' . substr(uniqid(), -5);
-    }
-
-    private function parseJson(string $c): ?array
-    {
-        $c = preg_replace('/^```(?:json)?\s*/m', '', trim($c));
-        $c = preg_replace('/\s*```$/m', '', $c);
-        $p = json_decode($c, true);
-        if (!$p && preg_match('/[\[\{][\s\S]*[\]\}]/m', $c, $m)) $p = json_decode($m[0], true);
-        return $p;
-    }
+    // ═══ HELPERS ═══
+    private function ins(string $t, array $d): int { $c=array_keys($d); $sql="INSERT INTO {$t} (".implode(',',$c).") VALUES (".implode(',',array_fill(0,count($c),'?')).")"; return $this->db->insert($sql, array_values($d)); }
+    private function suggest(int $w, string $p): array { try { $r=$this->ai->chat('NUR JSON-Array.',  [['role'=>'user','content'=>$p]],'',$w,0.9,512); $x=$this->pj($r['content']??''); return is_array($x)&&count($x)>0?array_slice($x,0,4):['Coaches','Selbststaendige','Unternehmer','Einsteiger']; } catch(\Throwable $e) { return ['Coaches','Selbststaendige','Unternehmer','Einsteiger']; } }
+    private function slug(string $t): string { $s=preg_replace('/[^a-z0-9\-]/','-',strtolower(trim($t))); return substr(preg_replace('/-+/','-',trim($s,'-')),0,100).'-'.substr(uniqid(),-5); }
+    private function pj(string $c): ?array { $c=preg_replace('/^```(?:json)?\s*/m','',trim($c)); $c=preg_replace('/\s*```$/m','',$c); $p=json_decode($c,true); if(!$p&&preg_match('/[\[\{][\s\S]*[\]\}]/m',$c,$m)) $p=json_decode($m[0],true); return $p; }
 }
