@@ -1,7 +1,7 @@
 <?php
 /**
- * ProductCatalogController.php v2.2
- * FIX: Router-Signaturen array $params, Thumbnail-JOIN, Cleanup
+ * ProductCatalogController.php v2.3
+ * + chartData endpoint for daily revenue by category
  */
 
 namespace Glulando\Controllers;
@@ -34,7 +34,6 @@ class ProductCatalogController
         $wid = $GLOBALS['webapp_id'];
         $category = $_GET['category'] ?? null;
 
-        // Cleanup: Produkte entfernen deren Kurs/Webinar gelöscht wurde
         $this->db->execute(
             "DELETE pc FROM `product_catalog` pc
              LEFT JOIN `courses` c ON c.id = pc.ref_course_id
@@ -206,6 +205,45 @@ class ProductCatalogController
             [$days, $wid]
         );
         Response::success(['report' => $rows, 'period_days' => $days]);
+    }
+
+    /**
+     * Daily revenue data grouped by category for chart rendering
+     */
+    public function chartData(array $params = []): void
+    {
+        $wid = $GLOBALS['webapp_id'];
+        $days = (int) ($_GET['days'] ?? 30);
+
+        $rows = $this->db->query(
+            "SELECT DATE(pr.purchased_at) as day, pc.category,
+             SUM(COALESCE(pr.purchase_value_eur, 0)) as revenue,
+             COUNT(*) as sales
+             FROM `product_recommendations` pr
+             JOIN `product_catalog` pc ON pc.id = pr.product_id
+             WHERE pc.webapp_id = ? AND pr.purchased_at IS NOT NULL
+               AND pr.purchased_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+             GROUP BY DATE(pr.purchased_at), pc.category
+             ORDER BY day ASC",
+            [$wid, $days]
+        );
+
+        $totals = $this->db->queryOne(
+            "SELECT SUM(COALESCE(pr.purchase_value_eur, 0)) as revenue,
+             COUNT(*) as sales,
+             COUNT(DISTINCT DATE(pr.purchased_at)) as active_days
+             FROM `product_recommendations` pr
+             JOIN `product_catalog` pc ON pc.id = pr.product_id
+             WHERE pc.webapp_id = ? AND pr.purchased_at IS NOT NULL
+               AND pr.purchased_at >= DATE_SUB(NOW(), INTERVAL ? DAY)",
+            [$wid, $days]
+        );
+
+        Response::success([
+            'daily' => $rows,
+            'totals' => $totals,
+            'period_days' => $days
+        ]);
     }
 
     public function importExisting(array $params = []): void
