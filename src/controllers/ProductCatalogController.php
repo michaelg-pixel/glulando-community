@@ -1,7 +1,7 @@
 <?php
 /**
- * ProductCatalogController.php v1.1 — Unified Product Catalog
- * FIX: insert() mit SQL-Syntax statt ORM-Array
+ * ProductCatalogController.php v2.0 — Unified Product Catalog
+ * 4 Kategorien: product, coaching, credit_pack, affiliate
  */
 
 namespace Glulando\Controllers;
@@ -29,12 +29,10 @@ class ProductCatalogController
         );
     }
 
-    // ═══ ADMIN: Alle Produkte auflisten ═══
     public function index(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $category = $_GET['category'] ?? null;
-        $source = $_GET['source'] ?? null;
 
         $sql = "SELECT pc.*, 
                 (SELECT COUNT(*) FROM `product_recommendations` pr WHERE pr.product_id = pc.id) as total_recommendations,
@@ -42,26 +40,15 @@ class ProductCatalogController
                 (SELECT COUNT(*) FROM `product_recommendations` pr WHERE pr.product_id = pc.id AND pr.purchased_at IS NOT NULL) as total_conversions
                 FROM `product_catalog` pc WHERE pc.webapp_id = ?";
         $p = [$wid];
-
         if ($category) { $sql .= " AND pc.category = ?"; $p[] = $category; }
-        if ($source) { $sql .= " AND pc.source = ?"; $p[] = $source; }
-
         $sql .= " ORDER BY pc.sort_order ASC, pc.priority DESC, pc.created_at DESC";
-        $rows = $this->db->query($sql, $p);
-
-        $cats = $this->db->query(
-            "SELECT category, COUNT(*) as cnt FROM `product_catalog` WHERE webapp_id = ? AND active = 1 GROUP BY category",
-            [$wid]
-        );
 
         Response::success([
-            'products' => $rows,
-            'categories' => $cats,
-            'total' => count($rows),
+            'products' => $this->db->query($sql, $p),
+            'total' => count($this->db->query($sql, $p)),
         ]);
     }
 
-    // ═══ ADMIN: Einzelnes Produkt ═══
     public function show(string $id = ''): void
     {
         $wid = $GLOBALS['webapp_id'];
@@ -70,14 +57,6 @@ class ProductCatalogController
             [(int) $id, $wid]
         );
         if (!$product) { Response::error('Produkt nicht gefunden.', 404); return; }
-
-        $upsell = null;
-        if ($product->upsell_product_id) {
-            $upsell = $this->db->queryOne(
-                "SELECT id, name, price_eur, category FROM `product_catalog` WHERE id = ? AND webapp_id = ?",
-                [$product->upsell_product_id, $wid]
-            );
-        }
 
         $stats = $this->db->queryOne(
             "SELECT COUNT(*) as recommendations,
@@ -88,15 +67,13 @@ class ProductCatalogController
             [(int) $id]
         );
 
-        Response::success(['product' => $product, 'upsell' => $upsell, 'stats' => $stats]);
+        Response::success(['product' => $product, 'stats' => $stats]);
     }
 
-    // ═══ ADMIN: Produkt erstellen ═══
     public function store(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-
         if (empty($input['name'])) { Response::error('Name ist erforderlich.', 422); return; }
 
         $id = $this->insertProduct([
@@ -107,7 +84,7 @@ class ProductCatalogController
             'price_eur'           => (float) ($input['price_eur'] ?? 0),
             'billing_type'        => $input['billing_type'] ?? 'one_time',
             'billing_interval'    => $input['billing_interval'] ?? null,
-            'category'            => $input['category'] ?? 'own_product',
+            'category'            => $input['category'] ?? 'product',
             'source'              => $input['source'] ?? 'manual',
             'purchase_url'        => $input['purchase_url'] ?? null,
             'affiliate_promo_url' => $input['affiliate_promo_url'] ?? null,
@@ -133,7 +110,6 @@ class ProductCatalogController
         Response::success(['id' => $id], 'Produkt erstellt.', 201);
     }
 
-    // ═══ ADMIN: Produkt aktualisieren ═══
     public function update(string $id = ''): void
     {
         $wid = $GLOBALS['webapp_id'];
@@ -161,29 +137,23 @@ class ProductCatalogController
                 $vals[] = $input[$field];
             }
         }
-        if (empty($sets)) { Response::error('Keine Felder zum Aktualisieren.', 422); return; }
+        if (empty($sets)) { Response::error('Keine Felder.', 422); return; }
 
         $vals[] = (int) $id; $vals[] = $wid;
         $this->db->execute(
             "UPDATE `product_catalog` SET " . implode(', ', $sets) . " WHERE id = ? AND webapp_id = ?",
             $vals
         );
-
         Response::success(null, 'Produkt aktualisiert.');
     }
 
-    // ═══ ADMIN: Produkt loeschen ═══
     public function destroy(string $id = ''): void
     {
         $wid = $GLOBALS['webapp_id'];
-        $this->db->execute(
-            "DELETE FROM `product_catalog` WHERE id = ? AND webapp_id = ?",
-            [(int) $id, $wid]
-        );
+        $this->db->execute("DELETE FROM `product_catalog` WHERE id = ? AND webapp_id = ?", [(int) $id, $wid]);
         Response::success(null, 'Produkt geloescht.');
     }
 
-    // ═══ ADMIN: Konversions-Report ═══
     public function conversionReport(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
@@ -200,14 +170,12 @@ class ProductCatalogController
              FROM `product_catalog` pc
              LEFT JOIN `product_recommendations` pr ON pr.product_id = pc.id AND pr.recommended_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
              WHERE pc.webapp_id = ?
-             GROUP BY pc.id ORDER BY conversions DESC, recommendations DESC",
+             GROUP BY pc.id ORDER BY conversions DESC",
             [$days, $wid]
         );
-
         Response::success(['report' => $rows, 'period_days' => $days]);
     }
 
-    // ═══ ADMIN: Bestehende Produkte importieren ═══
     public function importExisting(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
@@ -225,8 +193,7 @@ class ProductCatalogController
             foreach ($rows as $r) {
                 $cat = match ($r->action_type ?? 'membership') {
                     'credits' => 'credit_pack', 'coaching' => 'coaching',
-                    'course' => 'course', 'webinar' => 'webinar',
-                    default => 'own_product',
+                    default => 'product',
                 };
                 $this->insertProduct([
                     'webapp_id' => $wid, 'name' => $r->name, 'description' => $r->description ?? null,
@@ -251,7 +218,7 @@ class ProductCatalogController
                     'name' => $r->label ?: 'Digistore Produkt ' . $r->digistore_product_id,
                     'price_eur' => 0,
                     'billing_type' => ($r->billing_type ?? '') === 'lifetime' ? 'one_time' : 'recurring',
-                    'category' => 'own_product', 'source' => 'digistore24',
+                    'category' => 'product', 'source' => 'digistore24',
                     'ref_digistore_product_id' => $r->digistore_product_id, 'priority' => 5,
                 ]);
                 $imported++;
@@ -267,7 +234,7 @@ class ProductCatalogController
                 $this->insertProduct([
                     'webapp_id' => $wid, 'name' => $r->title,
                     'description' => mb_substr($r->description ?? '', 0, 500),
-                    'price_eur' => 0, 'billing_type' => 'free', 'category' => 'course',
+                    'price_eur' => 0, 'billing_type' => 'free', 'category' => 'product',
                     'source' => 'ai_generated', 'ref_course_id' => $r->id, 'priority' => 3,
                 ]);
                 $imported++;
@@ -277,7 +244,6 @@ class ProductCatalogController
         Response::success(['imported' => $imported, 'source' => $source], "$imported Produkte importiert.");
     }
 
-    // ═══ Tracking ═══
     public function trackClick(string $id = ''): void
     {
         $this->db->execute(
