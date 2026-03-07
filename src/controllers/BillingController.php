@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Billing Controller v2
+ * glulando.de — Billing Controller v2.1
  * 
+ * UPDATE 07.03.2026: payout.paid Webhook → PayoutController (lexoffice)
  * UPDATE 01.03.2026:
  * - Pricing: Lifetime → Monatsabos
  *   B2B: starter(€199/250), pro(€299/500), business(€399/750), enterprise(individuell)
@@ -87,7 +88,6 @@ class BillingController
 
         $stripeKey = getenv('STRIPE_SECRET_KEY');
         if (empty($stripeKey)) {
-            // Fallback: Digistore24
             $this->createDigistoreCheckout($plan, $billing, $data);
             return;
         }
@@ -101,7 +101,6 @@ class BillingController
         $user = $this->db->queryOne("SELECT * FROM users WHERE id = ?", [$authUser->sub]);
         $tenant = $this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id = ?", [$user->id]);
 
-        // Stripe Price ID aus subscription_plans laden
         $priceColumn = $billing === 'yearly' ? 'stripe_price_id_yearly' : 'stripe_price_id_monthly';
         $subPlan = $this->db->queryOne(
             "SELECT * FROM subscription_plans WHERE plan_key = ? AND active = 1",
@@ -113,7 +112,6 @@ class BillingController
             return;
         }
 
-        // Stripe Customer holen oder erstellen
         $customerId = $tenant->stripe_customer_id ?? null;
         if (!$customerId) {
             $customer = $this->stripePost('/customers', [
@@ -135,7 +133,6 @@ class BillingController
             );
         }
 
-        // Checkout Session erstellen (Subscription)
         $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
         $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
         $baseUrl = "{$protocol}://{$host}";
@@ -218,7 +215,6 @@ class BillingController
         $sigHeader = $_SERVER['HTTP_STRIPE_SIGNATURE'] ?? '';
         $webhookSecret = getenv('STRIPE_WEBHOOK_SECRET');
 
-        // Signatur verifizieren
         if (!empty($webhookSecret) && !$this->verifyStripeSignature($payload, $sigHeader, $webhookSecret)) {
             error_log('[Billing] Stripe Webhook: Ungültige Signatur');
             Response::error('Ungültige Signatur.', 400);
@@ -250,6 +246,12 @@ class BillingController
 
             case 'invoice.payment_failed':
                 $this->handleStripeInvoiceFailed($object);
+                break;
+
+            // Stripe Payout → lexoffice Beleg
+            case 'payout.paid':
+            case 'payout.failed':
+                PayoutController::handlePayoutWebhook($event);
                 break;
 
             default:
@@ -298,21 +300,16 @@ class BillingController
             ]
         );
 
-        // Feature-Flags synchronisieren
         $webapps = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ?", [$tenantId]);
         foreach ($webapps as $wa) {
             $this->syncFeatureFlags($wa->id, $plan);
-
-            // WebApp billing sync
             $this->db->execute(
                 "UPDATE webapps SET billing_plan = ?, billing_type = ?, billing_price = ? WHERE id = ?",
                 [$plan, $billing, $planConfig['price'], $wa->id]
             );
         }
 
-        // Monatliche Credits gutschreiben
         $this->creditMonthlyAllowance($tenantId, $planConfig['credits']);
-
         error_log("[Billing] Stripe Checkout OK: Tenant {$tenantId} → {$plan}/{$billing}");
     }
 
@@ -336,7 +333,6 @@ class BillingController
             [$glStatus, $sub['id'], $tenantId]
         );
 
-        // Bei cancelled → Tenant am Ende der Periode sperren
         if ($status === 'canceled') {
             $periodEnd = $sub['current_period_end'] ?? null;
             if ($periodEnd) {
@@ -381,9 +377,7 @@ class BillingController
             [$tenant->id]
         );
 
-        // Monatliche Credits gutschreiben
         $this->creditMonthlyAllowance($tenant->id, $planConfig['credits']);
-
         error_log("[Billing] Invoice bezahlt: Tenant {$tenant->id}, +{$planConfig['credits']} Credits");
     }
 
@@ -406,14 +400,10 @@ class BillingController
         error_log("[Billing] Invoice fehlgeschlagen: Tenant {$tenant->id}");
     }
 
-    /**
-     * Credits monatlich gutschreiben (pro Plan inkludiert)
-     */
     private function creditMonthlyAllowance(int $tenantId, int $credits): void
     {
         $webapps = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ?", [$tenantId]);
         foreach ($webapps as $wa) {
-            // Admin-User des Tenants finden
             $admin = $this->db->queryOne(
                 "SELECT id FROM users WHERE tenant_id = ? AND role = 'admin' ORDER BY id LIMIT 1",
                 [$tenantId]
@@ -448,9 +438,6 @@ class BillingController
     // DIGISTORE24 IPN WEBHOOK (Fallback)
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * POST /api/webhooks/digistore24
-     */
     public function digistore24Webhook(): void
     {
         $data = $_POST;
@@ -465,7 +452,6 @@ class BillingController
         $event = $data['event'] ?? '';
         $orderId = $data['order_id'] ?? '';
 
-        // Idempotenz
         if (!empty($orderId)) {
             $existing = $this->db->query(
                 "SELECT id FROM audit_log WHERE action = 'digistore24_ipn' AND old_value = ?",
@@ -660,11 +646,7 @@ class BillingController
         $mrr = 0;
         foreach ($planStats as $ps) {
             if ($ps->subscription_status === 'active') {
-                if ($ps->plan_billing === 'yearly') {
-                    $mrr += ($ps->plan_mrr ?? 0); // yearly wird als monatlich angezeigt
-                } else {
-                    $mrr += ($ps->plan_mrr ?? 0);
-                }
+                $mrr += ($ps->plan_mrr ?? 0);
             }
         }
 
@@ -683,7 +665,6 @@ class BillingController
             "SELECT COUNT(*) as cnt FROM tenants WHERE subscription_status = 'active' AND monthly_price_eur > 0"
         );
 
-        // Letzte Transaktionen (aus Audit-Log)
         $transactions = $this->db->query(
             "SELECT a.created_at, a.new_value, t.name as tenant_name, t.plan
              FROM audit_log a
@@ -889,8 +870,6 @@ class BillingController
         }
 
         if (!$timestamp || empty($signatures)) return false;
-
-        // Toleranz: 5 Minuten
         if (abs(time() - (int) $timestamp) > 300) return false;
 
         $signedPayload = "{$timestamp}.{$payload}";
