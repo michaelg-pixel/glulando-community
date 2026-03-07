@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Admin Members v2
+ * glulando SPA — Admin Members v2.1
+ * v2.1: Subdomain/Community-Spalte + Filter für SuperAdmin
  * Features: Extended table, Credits, AVV + Download, Login-As, Detail Modal
  */
 
@@ -8,13 +9,18 @@
 let membersData = [];
 let searchTerm = '';
 let levelFilter = '';
+let subdomainFilter = '';
+let availableSubdomains = [];
+const isSA = () => State.user?.role === 'superadmin';
 
 async function loadMembers() {
     let url = '/admin/members/extended?limit=50';
     if (searchTerm) url += '&search=' + encodeURIComponent(searchTerm);
     if (levelFilter) url += '&level=' + encodeURIComponent(levelFilter);
+    if (subdomainFilter && isSA()) url += '&subdomain=' + encodeURIComponent(subdomainFilter);
     const data = await API.get(url);
     membersData = data?.members || [];
+    if (data?.subdomains) availableSubdomains = data.subdomains;
     return data;
 }
 
@@ -22,53 +28,23 @@ const sourceLabels = { webinar: 'Webinar', vsl: 'VSL', landing_page: 'Landing Pa
 const consentLabels = { tos: 'AGB', datenschutz: 'Datenschutz', avv: 'AVV', marketing_email: 'Marketing E-Mail', cookie_analytics: 'Analytics Cookies', cookie_marketing: 'Marketing Cookies' };
 function fmtDate(d) { return d ? new Date(d).toLocaleString('de-DE', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '–'; }
 
-// Dark-Mode-aware box style für Modal-Sections
 const boxStyle = 'padding:12px 14px;margin:0;border-radius:8px;border:1px solid var(--border-color,#e2e8f0);background:var(--bg-secondary,#f8fafc);';
 const sectionStyle = 'padding:14px 16px;margin:0 0 16px;border-radius:10px;border:1px solid var(--border-color,#e2e8f0);background:var(--bg-secondary,#f8fafc);';
 
 // ═══════════════════════════════════════════
-// AVV DOWNLOAD (Print-to-PDF)
+// AVV DOWNLOAD
 // ═══════════════════════════════════════════
 
 async function downloadAvv(memberId) {
     const res = await API.get(`/admin/members/${memberId}/avv-download`);
     if (!res) { Toast.error('AVV-Daten nicht gefunden'); return; }
     if (!res.consent_exists) { Toast.error('Dieser Member hat den AVV noch nicht akzeptiert.'); return; }
-    const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
-<title>AVV – ${res.member_name}</title>
-<style>
-    @media print { body{margin:0} .no-print{display:none!important} }
-    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:800px;margin:0 auto;padding:40px 32px;color:#1e293b;line-height:1.6;font-size:14px}
-    .header{border-bottom:3px solid #1E40AF;padding-bottom:20px;margin-bottom:30px}
-    .header h1{margin:0;font-size:22px;color:#1E40AF} .header p{margin:4px 0 0;color:#64748b;font-size:13px}
-    .meta-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px 20px;margin-bottom:24px}
-    .meta-row{display:flex;justify-content:space-between;padding:4px 0} .meta-label{color:#64748b;font-size:13px} .meta-value{font-weight:600}
-    .avv-content{margin:24px 0} .consent-proof{margin-top:40px;border-top:2px solid #e2e8f0;padding-top:20px}
-    .consent-proof h3{color:#1E40AF;margin:0 0 12px}
-    .stamp{display:inline-block;border:2px solid #22c55e;color:#22c55e;padding:8px 20px;border-radius:6px;font-weight:700;font-size:16px;text-transform:uppercase;margin-top:16px}
-    .btn-print{position:fixed;bottom:24px;right:24px;background:#1E40AF;color:#fff;border:none;padding:12px 24px;border-radius:8px;font-size:15px;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.2)}
-</style></head><body>
-<div class="header"><h1>${res.avv_title}</h1><p>${res.company_name} – ${new Date().toLocaleDateString('de-DE')}</p></div>
-<div class="meta-box">
-    <div class="meta-row"><span class="meta-label">Member:</span><span class="meta-value">${res.member_name}</span></div>
-    <div class="meta-row"><span class="meta-label">E-Mail:</span><span class="meta-value">${res.member_email}</span></div>
-    <div class="meta-row"><span class="meta-label">Mitglied seit:</span><span class="meta-value">${res.member_since}</span></div>
-    <div class="meta-row"><span class="meta-label">AVV Version:</span><span class="meta-value">${res.avv_version}</span></div>
-</div>
-<div class="avv-content">${res.avv_content}</div>
-<div class="consent-proof"><h3>Nachweis der elektronischen Zustimmung</h3>
-<div class="meta-box">
-    <div class="meta-row"><span class="meta-label">Akzeptiert am:</span><span class="meta-value">${res.consent_date||'–'}</span></div>
-    <div class="meta-row"><span class="meta-label">IP-Adresse:</span><span class="meta-value">${res.consent_ip}</span></div>
-    <div class="meta-row"><span class="meta-label">Version:</span><span class="meta-value">${res.avv_version}</span></div>
-</div><div class="stamp">✓ Elektronisch akzeptiert</div></div>
-<button class="btn-print no-print" onclick="window.print()">📄 Als PDF drucken</button>
-</body></html>`;
+    const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>AVV – ${res.member_name}</title><style>@media print{body{margin:0}.no-print{display:none!important}}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:800px;margin:0 auto;padding:40px 32px;color:#1e293b;line-height:1.6;font-size:14px}.header{border-bottom:3px solid #1E40AF;padding-bottom:20px;margin-bottom:30px}.header h1{margin:0;font-size:22px;color:#1E40AF}.header p{margin:4px 0 0;color:#64748b;font-size:13px}.meta-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px 20px;margin-bottom:24px}.meta-row{display:flex;justify-content:space-between;padding:4px 0}.meta-label{color:#64748b;font-size:13px}.meta-value{font-weight:600}.stamp{display:inline-block;border:2px solid #22c55e;color:#22c55e;padding:8px 20px;border-radius:6px;font-weight:700;font-size:16px;text-transform:uppercase;margin-top:16px}.btn-print{position:fixed;bottom:24px;right:24px;background:#1E40AF;color:#fff;border:none;padding:12px 24px;border-radius:8px;font-size:15px;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.2)}</style></head><body><div class="header"><h1>${res.avv_title}</h1><p>${res.company_name} – ${new Date().toLocaleDateString('de-DE')}</p></div><div class="meta-box"><div class="meta-row"><span class="meta-label">Member:</span><span class="meta-value">${res.member_name}</span></div><div class="meta-row"><span class="meta-label">E-Mail:</span><span class="meta-value">${res.member_email}</span></div><div class="meta-row"><span class="meta-label">Mitglied seit:</span><span class="meta-value">${res.member_since}</span></div><div class="meta-row"><span class="meta-label">AVV Version:</span><span class="meta-value">${res.avv_version}</span></div></div><div class="avv-content">${res.avv_content}</div><div class="consent-proof"><h3>Nachweis der elektronischen Zustimmung</h3><div class="meta-box"><div class="meta-row"><span class="meta-label">Akzeptiert am:</span><span class="meta-value">${res.consent_date||'–'}</span></div><div class="meta-row"><span class="meta-label">IP-Adresse:</span><span class="meta-value">${res.consent_ip}</span></div><div class="meta-row"><span class="meta-label">Version:</span><span class="meta-value">${res.avv_version}</span></div></div><div class="stamp">✓ Elektronisch akzeptiert</div></div><button class="btn-print no-print" onclick="window.print()">📄 Als PDF drucken</button></body></html>`;
     const w = window.open('', '_blank'); w.document.write(html); w.document.close();
 }
 
 // ═══════════════════════════════════════════
-// MEMBER DETAIL MODAL (Dark-Mode optimiert)
+// MEMBER DETAIL MODAL
 // ═══════════════════════════════════════════
 
 async function showMemberDetail(id) {
@@ -84,7 +60,7 @@ async function showMemberDetail(id) {
     <div style="background:var(--card-bg,#fff);border-radius:12px;width:100%;max-width:600px;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.4);color:var(--text-color,#1e293b);">
         <div style="padding:20px 24px;border-bottom:1px solid var(--border-color,#e2e8f0);display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:var(--card-bg,#fff);z-index:1;border-radius:12px 12px 0 0;">
             <div>
-                <h2 style="margin:0;font-size:18px;color:var(--text-color,#1e293b);">${H.esc(m.first_name||'')} ${H.esc(m.last_name||'')}</h2>
+                <h2 style="margin:0;font-size:18px;">${H.esc(m.first_name||'')} ${H.esc(m.last_name||'')}</h2>
                 <p style="margin:2px 0 0;font-size:13px;color:var(--text-muted,#94a3b8);">${H.esc(m.email)}</p>
             </div>
             <button class="btn btn-ghost btn-sm close-detail" style="font-size:20px;">✕</button>
@@ -92,57 +68,14 @@ async function showMemberDetail(id) {
         <div style="padding:20px 24px;">
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
                 <div style="${boxStyle}"><p style="margin:0 0 4px;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;letter-spacing:0.5px;">Status</p><span class="badge ${m.status==='active'?'badge-success':m.status==='banned'?'badge-danger':'badge-warning'}">${m.status||'active'}</span></div>
-                <div style="${boxStyle}"><p style="margin:0 0 4px;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;letter-spacing:0.5px;">Level</p><strong style="color:var(--text-color,#1e293b);">${m.access_level||'free'}</strong></div>
-                <div style="${boxStyle}"><p style="margin:0 0 4px;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;letter-spacing:0.5px;">Registriert</p><span style="font-size:13px;color:var(--text-color,#1e293b);">${fmtDate(m.created_at)}</span></div>
-                <div style="${boxStyle}"><p style="margin:0 0 4px;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;letter-spacing:0.5px;">Letzter Login</p><span style="font-size:13px;color:var(--text-color,#1e293b);">${fmtDate(m.last_login_at)}</span></div>
+                <div style="${boxStyle}"><p style="margin:0 0 4px;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;letter-spacing:0.5px;">Level</p><strong>${m.access_level||'free'}</strong></div>
+                <div style="${boxStyle}"><p style="margin:0 0 4px;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;letter-spacing:0.5px;">Registriert</p><span style="font-size:13px;">${fmtDate(m.created_at)}</span></div>
+                <div style="${boxStyle}"><p style="margin:0 0 4px;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;letter-spacing:0.5px;">Letzter Login</p><span style="font-size:13px;">${fmtDate(m.last_login_at)}</span></div>
             </div>
-
-            <div style="${sectionStyle}">
-                <h4 style="margin:0 0 8px;font-size:14px;color:var(--text-color,#1e293b);">📍 Herkunft</h4>
-                <div style="display:flex;flex-wrap:wrap;gap:8px 16px;">
-                    <div><span style="font-size:12px;color:var(--text-muted,#94a3b8);">Quelle:</span> <strong style="color:var(--text-color,#1e293b);">${sourceLabels[src?.type]||src?.type||'Direkt'}</strong></div>
-                    ${src?.utm?.source?`<div><span style="font-size:12px;color:var(--text-muted,#94a3b8);">UTM:</span> <span style="color:var(--text-color,#1e293b);">${H.esc(src.utm.source)}</span></div>`:''}
-                </div>
-            </div>
-
-            <div style="${sectionStyle}">
-                <h4 style="margin:0 0 10px;font-size:14px;color:var(--text-color,#1e293b);">💰 Credits</h4>
-                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center;">
-                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;">Guthaben</p><strong style="font-size:20px;color:var(--primary,#3b82f6);">${cr?.balance??0}</strong></div>
-                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;">Gekauft</p><strong style="font-size:20px;color:var(--text-color,#1e293b);">${cr?.total_purchased??0}</strong></div>
-                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;">Verbraucht</p><strong style="font-size:20px;color:var(--text-color,#1e293b);">${cr?.total_used??0}</strong></div>
-                </div>
-            </div>
-
-            <div style="${sectionStyle}">
-                <h4 style="margin:0 0 10px;font-size:14px;color:var(--text-color,#1e293b);">📊 Aktivität</h4>
-                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;">
-                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);">Posts</p><strong style="font-size:18px;color:var(--text-color,#1e293b);">${act?.posts_count??0}</strong></div>
-                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);">Kommentare</p><strong style="font-size:18px;color:var(--text-color,#1e293b);">${act?.comments_count??0}</strong></div>
-                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);">Chats</p><strong style="font-size:18px;color:var(--text-color,#1e293b);">${act?.chat_messages??0}</strong></div>
-                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);">Kurse</p><strong style="font-size:18px;color:var(--text-color,#1e293b);">${act?.courses_enrolled??0}</strong></div>
-                </div>
-            </div>
-
-            ${(data.consents?.length)?`
-            <div style="${sectionStyle}">
-                <h4 style="margin:0 0 8px;font-size:14px;color:var(--text-color,#1e293b);">📜 Consents</h4>
-                <div style="overflow-x:auto;">
-                    <table style="width:100%;font-size:13px;border-collapse:collapse;">
-                        <thead><tr>
-                            <th style="padding:6px 8px;text-align:left;color:var(--text-muted,#94a3b8);font-weight:500;border-bottom:1px solid var(--border-color,#e2e8f0);">Typ</th>
-                            <th style="padding:6px 8px;text-align:center;color:var(--text-muted,#94a3b8);font-weight:500;border-bottom:1px solid var(--border-color,#e2e8f0);">Status</th>
-                            <th style="padding:6px 8px;text-align:right;color:var(--text-muted,#94a3b8);font-weight:500;border-bottom:1px solid var(--border-color,#e2e8f0);">Datum</th>
-                        </tr></thead>
-                        <tbody>${data.consents.map(c=>`<tr>
-                            <td style="padding:6px 8px;color:var(--text-color,#1e293b);"><strong>${consentLabels[c.consent_type]||c.consent_type}</strong></td>
-                            <td style="padding:6px 8px;text-align:center;"><span class="badge ${c.action==='accepted'?'badge-success':'badge-danger'}">${c.action==='accepted'?'✓':'✗'}</span></td>
-                            <td style="padding:6px 8px;text-align:right;color:var(--text-muted,#94a3b8);">${fmtDate(c.created_at)}</td>
-                        </tr>`).join('')}</tbody>
-                    </table>
-                </div>
-            </div>`:''}
-
+            <div style="${sectionStyle}"><h4 style="margin:0 0 8px;font-size:14px;">📍 Herkunft</h4><div style="display:flex;flex-wrap:wrap;gap:8px 16px;"><div><span style="font-size:12px;color:var(--text-muted,#94a3b8);">Quelle:</span> <strong>${sourceLabels[src?.type]||src?.type||'Direkt'}</strong></div>${src?.utm?.source?`<div><span style="font-size:12px;color:var(--text-muted,#94a3b8);">UTM:</span> ${H.esc(src.utm.source)}</div>`:''}</div></div>
+            <div style="${sectionStyle}"><h4 style="margin:0 0 10px;font-size:14px;">💰 Credits</h4><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center;"><div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;">Guthaben</p><strong style="font-size:20px;color:var(--primary,#3b82f6);">${cr?.balance??0}</strong></div><div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;">Gekauft</p><strong style="font-size:20px;">${cr?.total_purchased??0}</strong></div><div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;">Verbraucht</p><strong style="font-size:20px;">${cr?.total_used??0}</strong></div></div></div>
+            <div style="${sectionStyle}"><h4 style="margin:0 0 10px;font-size:14px;">📊 Aktivität</h4><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;"><div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);">Posts</p><strong style="font-size:18px;">${act?.posts_count??0}</strong></div><div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);">Kommentare</p><strong style="font-size:18px;">${act?.comments_count??0}</strong></div><div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);">Chats</p><strong style="font-size:18px;">${act?.chat_messages??0}</strong></div><div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);">Kurse</p><strong style="font-size:18px;">${act?.courses_enrolled??0}</strong></div></div></div>
+            ${(data.consents?.length)?`<div style="${sectionStyle}"><h4 style="margin:0 0 8px;font-size:14px;">📜 Consents</h4><div style="overflow-x:auto;"><table style="width:100%;font-size:13px;border-collapse:collapse;"><thead><tr><th style="padding:6px 8px;text-align:left;color:var(--text-muted,#94a3b8);font-weight:500;border-bottom:1px solid var(--border-color,#e2e8f0);">Typ</th><th style="padding:6px 8px;text-align:center;color:var(--text-muted,#94a3b8);font-weight:500;border-bottom:1px solid var(--border-color,#e2e8f0);">Status</th><th style="padding:6px 8px;text-align:right;color:var(--text-muted,#94a3b8);font-weight:500;border-bottom:1px solid var(--border-color,#e2e8f0);">Datum</th></tr></thead><tbody>${data.consents.map(c=>`<tr><td style="padding:6px 8px;"><strong>${consentLabels[c.consent_type]||c.consent_type}</strong></td><td style="padding:6px 8px;text-align:center;"><span class="badge ${c.action==='accepted'?'badge-success':'badge-danger'}">${c.action==='accepted'?'✓':'✗'}</span></td><td style="padding:6px 8px;text-align:right;color:var(--text-muted,#94a3b8);">${fmtDate(c.created_at)}</td></tr>`).join('')}</tbody></table></div></div>`:''}
             <button class="btn btn-secondary btn-sm btn-block avv-dl-modal" data-id="${m.id}" style="margin-top:4px;">📄 AVV herunterladen</button>
         </div>
     </div>`;
@@ -172,43 +105,55 @@ function renderTable(data) {
     const total = data?.pagination?.total || members.length;
     const list = document.getElementById('members-list');
     if (!list) return;
+    const sa = isSA();
+
+    // Subdomain-Filter Dropdown (nur SuperAdmin)
+    const subdomainSelect = sa ? `
+        <select class="form-input" id="member-sub-filter" style="width:auto;min-width:140px;">
+            <option value="">Alle Communities</option>
+            ${availableSubdomains.map(s => `<option value="${H.esc(s.subdomain)}" ${subdomainFilter===s.subdomain?'selected':''}>${H.esc(s.subdomain)} — ${H.esc(s.community_name)}</option>`).join('')}
+        </select>` : '';
 
     list.innerHTML = `
     <div class="card">
         <div class="card-body" style="padding:12px 16px;">
             <div class="flex gap-3 items-center" style="flex-wrap:wrap;">
-                <input class="form-input" id="member-search" type="search" placeholder="Name oder Email suchen..." value="${H.esc(searchTerm)}" style="flex:1;min-width:200px;">
-                <select class="form-input" id="member-level-filter" style="width:auto;min-width:120px;">
+                <input class="form-input" id="member-search" type="search" placeholder="Name oder Email suchen..." value="${H.esc(searchTerm)}" style="flex:1;min-width:180px;">
+                <select class="form-input" id="member-level-filter" style="width:auto;min-width:100px;">
                     <option value="">Alle Level</option>
                     <option value="free" ${levelFilter==='free'?'selected':''}>Free</option>
                     <option value="member" ${levelFilter==='member'?'selected':''}>Member</option>
                     <option value="premium" ${levelFilter==='premium'?'selected':''}>Premium</option>
                 </select>
+                ${subdomainSelect}
                 <span class="text-sm text-muted">${total} Mitglieder</span>
             </div>
         </div>
         <div class="table-wrap">
             <table>
                 <thead><tr>
-                    <th>Name</th><th class="hide-mobile">E-Mail</th><th>Level</th><th>Status</th>
+                    <th>Name</th>
+                    ${sa ? '<th>Community</th>' : ''}
+                    <th class="hide-mobile">E-Mail</th><th>Level</th><th>Status</th>
                     <th class="hide-mobile">AVV</th><th class="hide-mobile">Credits</th>
                     <th class="hide-mobile">Registriert</th><th style="width:150px;">Aktionen</th>
                 </tr></thead>
                 <tbody>
                     ${members.map(m => {
                         const avvOk = parseInt(m.avv_accepted) > 0;
+                        const subLabel = m.subdomain || '–';
                         return `<tr>
                         <td>
                             <a href="#" class="member-detail-link font-semibold" data-id="${m.id}" style="color:inherit;text-decoration:none;">${H.esc(H.fullName(m))}</a>
                             <div class="text-xs text-muted show-mobile">${H.esc(m.email)}</div>
+                            ${sa ? `<div class="text-xs show-mobile" style="color:var(--primary,#3b82f6);">${H.esc(subLabel)}</div>` : ''}
                         </td>
+                        ${sa ? `<td><a href="https://${H.esc(subLabel)}.glulando.de" target="_blank" style="color:var(--primary,#3b82f6);text-decoration:none;font-size:13px;" title="${H.esc(m.community_name||'')}">${H.esc(subLabel)}</a></td>` : ''}
                         <td class="hide-mobile text-sm">${H.esc(m.email)}</td>
                         <td><select class="form-input member-level-select" data-id="${m.id}" style="padding:4px 8px;font-size:13px;width:auto;"><option value="free" ${m.access_level==='free'?'selected':''}>Free</option><option value="member" ${m.access_level==='member'?'selected':''}>Member</option><option value="premium" ${m.access_level==='premium'?'selected':''}>Premium</option></select></td>
                         <td><span class="badge ${m.status==='active'?'badge-success':m.status==='banned'?'badge-danger':'badge-warning'}">${m.status||'active'}</span></td>
                         <td class="hide-mobile" style="text-align:center;">
-                            ${avvOk
-                                ? `<button class="btn btn-ghost btn-sm member-avv-dl" data-id="${m.id}" title="AVV herunterladen" style="color:#22c55e;">📄✓</button>`
-                                : '<span title="AVV ausstehend" style="color:#ef4444;">✗</span>'}
+                            ${avvOk ? `<button class="btn btn-ghost btn-sm member-avv-dl" data-id="${m.id}" title="AVV herunterladen" style="color:#22c55e;">📄✓</button>` : '<span title="AVV ausstehend" style="color:#ef4444;">✗</span>'}
                         </td>
                         <td class="hide-mobile" style="text-align:center;"><span class="badge" style="font-variant-numeric:tabular-nums;">${parseInt(m.credit_balance)||0}</span></td>
                         <td class="hide-mobile text-muted text-sm">${m.created_at ? new Date(m.created_at).toLocaleDateString('de-DE') : '-'}</td>
@@ -220,19 +165,21 @@ function renderTable(data) {
                                 <button class="btn btn-ghost btn-sm member-delete" data-id="${m.id}" data-name="${H.esc(H.fullName(m))}" title="Loeschen">🗑️</button>
                             </div>
                         </td>
-                    </tr>`;}).join('') || '<tr><td colspan="8" style="text-align:center;padding:32px;" class="text-muted">Keine Mitglieder gefunden</td></tr>'}
+                    </tr>`;}).join('') || `<tr><td colspan="${sa?9:8}" style="text-align:center;padding:32px;" class="text-muted">Keine Mitglieder gefunden</td></tr>`}
                 </tbody>
             </table>
         </div>
     </div>
     <style>@media(max-width:768px){.hide-mobile{display:none!important}.show-mobile{display:block!important}}@media(min-width:769px){.show-mobile{display:none!important}}</style>`;
 
+    // Events
     let searchTimer;
     document.getElementById('member-search')?.addEventListener('input', (e) => {
         clearTimeout(searchTimer);
         searchTimer = setTimeout(async () => { searchTerm = e.target.value.trim(); renderTable(await loadMembers()); }, 400);
     });
     document.getElementById('member-level-filter')?.addEventListener('change', async (e) => { levelFilter = e.target.value; renderTable(await loadMembers()); });
+    document.getElementById('member-sub-filter')?.addEventListener('change', async (e) => { subdomainFilter = e.target.value; renderTable(await loadMembers()); });
     document.querySelectorAll('.member-detail-link, .member-detail-btn').forEach(el => {
         el.addEventListener('click', (e) => { e.preventDefault(); showMemberDetail(el.dataset.id); });
     });
@@ -271,11 +218,11 @@ async function showAddMemberModal() {
     modal.innerHTML = `
     <div style="background:var(--card-bg,#fff);border-radius:12px;padding:24px;width:100%;max-width:480px;box-shadow:0 20px 60px rgba(0,0,0,0.4);max-height:90vh;overflow-y:auto;color:var(--text-color,#1e293b);">
         <div class="flex justify-between items-center mb-3">
-            <h2 style="margin:0;font-size:20px;color:var(--text-color,#1e293b);">Mitglied hinzufügen</h2>
+            <h2 style="margin:0;font-size:20px;">Mitglied hinzufügen</h2>
             <button class="btn btn-ghost btn-sm" id="close-add-modal" style="font-size:20px;">✕</button>
         </div>
         <div style="background:var(--bg-secondary,#f1f5f9);border-radius:8px;padding:10px 14px;margin-bottom:16px;border:1px solid var(--border-color,#e2e8f0);">
-            <p style="margin:0;font-size:13px;color:var(--text-muted,#94a3b8);">Community: <strong style="color:var(--text-color,#1e293b);">${H.esc(dom)}</strong></p>
+            <p style="margin:0;font-size:13px;color:var(--text-muted,#94a3b8);">Community: <strong>${H.esc(dom)}</strong></p>
         </div>
         <div id="add-member-form-area">
             <div class="form-group"><label class="form-label">Vorname *</label><input class="form-input" id="add-first-name" placeholder="Max" autofocus></div>
@@ -290,7 +237,7 @@ async function showAddMemberModal() {
         </div>
         <div id="add-member-success" class="hidden" style="text-align:center;padding:16px 0;">
             <div style="font-size:48px;margin-bottom:12px;">✅</div>
-            <h3 style="margin:0 0 8px;color:var(--text-color,#1e293b);">Angelegt!</h3>
+            <h3 style="margin:0 0 8px;">Angelegt!</h3>
             <p style="color:var(--text-muted,#94a3b8);" id="success-email-info"></p>
             <div style="background:var(--bg-secondary,#f1f5f9);border:1px solid var(--border-color,#e2e8f0);border-radius:8px;padding:16px;margin:16px 0;">
                 <p style="margin:0 0 4px;font-size:13px;color:var(--text-muted,#94a3b8);">Temp. Passwort:</p>
@@ -332,7 +279,7 @@ async function showAddMemberModal() {
 
 window.PageAdminMembers = async function(_, el) {
     Layout.setTitle('Mitglieder');
-    searchTerm = ''; levelFilter = '';
+    searchTerm = ''; levelFilter = ''; subdomainFilter = '';
     el.innerHTML = `
         <div class="flex justify-between items-center mb-4">
             <h1 class="page-title" style="margin:0">Mitglieder</h1>
@@ -348,8 +295,8 @@ window.PageAdminMembers = async function(_, el) {
     document.getElementById('export-members-btn')?.addEventListener('click', async () => {
         const res = await API.get('/admin/members/export');
         if (!res?.members) return;
-        const rows = [['Email','Name','Level','Status','Letzter Login','Registriert']];
-        res.members.forEach(m => rows.push([m.email, m.name, m.access_level, m.status, m.last_login_at||'', m.created_at]));
+        const rows = [['Email','Name','Level','Status','Community','Letzter Login','Registriert']];
+        res.members.forEach(m => rows.push([m.email, m.name, m.access_level, m.status, m.subdomain||'', m.last_login_at||'', m.created_at]));
         const csv = rows.map(r => r.map(c => '"'+String(c||'').replace(/"/g,'""')+'"').join(',')).join('\n');
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8;'}));
         a.download = 'mitglieder_'+new Date().toISOString().slice(0,10)+'.csv'; a.click();
