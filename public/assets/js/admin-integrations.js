@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin API-Integrationen v4
- * + Payment-Tab für Stripe & Digistore24
+ * glulando SPA — Admin API-Integrationen v5
+ * v5: Payment-Tab mit Produkt-Mappings + IPN-Log (aus Settings übernommen)
  */
 
 const CAT_LABELS = {
@@ -26,7 +26,6 @@ async function PageAdminIntegrations(_, el) {
         e.target.classList.add('active');
         loadIntTab(e.target.dataset.tab);
     });
-    // Check hash for direct tab
     if (location.hash === '#payment') {
         document.querySelectorAll('#int-tabs .tab').forEach(t => t.classList.remove('active'));
         document.querySelector('#int-tabs .tab[data-tab="payment"]')?.classList.add('active');
@@ -44,7 +43,7 @@ async function loadIntTab(tab) {
     else if (tab === 'payment') await renderPaymentTab(area);
 }
 
-// ═══ PAYMENT TAB ═══
+// ═══ PAYMENT TAB (mit Produkt-Mappings + IPN-Log) ═══
 async function renderPaymentTab(area) {
     const [stripeData, dsData] = await Promise.all([
         API.get('/admin/settings/api-keys'),
@@ -52,10 +51,12 @@ async function renderPaymentTab(area) {
     ]);
     const sk = stripeData?.keys || stripeData || {};
     const ds = dsData?.digistore || dsData || {};
-
+    const products = ds.products || [];
+    const ipnLog = ds.ipn_log || [];
     const mask = (val) => val ? '••••••' + String(val).slice(-4) : '';
     const webhookUrl = `${location.origin}/api/webhooks/stripe`;
     const ipnUrl = `${location.origin}/api/webhooks/digistore24`;
+    const levelLabels = { free: '🆓 Free', member: '👤 Member', premium: '⭐ Premium' };
 
     area.innerHTML = `
     <div class="grid-2" style="gap:20px;">
@@ -69,36 +70,27 @@ async function renderPaymentTab(area) {
                     <span class="badge badge-${sk.stripe_secret_key ? 'success' : 'warning'}" style="margin-left:auto;">
                         ${sk.stripe_secret_key ? '✅ Konfiguriert' : '⚠️ Nicht eingerichtet'}</span>
                 </div>
-
                 <label class="form-label">Secret Key</label>
-                <input class="form-input mb-2" id="pay-stripe-sk" type="password" 
-                    value="${H.esc(mask(sk.stripe_secret_key))}" placeholder="sk_live_...">
-
+                <input class="form-input mb-2" id="pay-stripe-sk" type="password" value="${H.esc(mask(sk.stripe_secret_key))}" placeholder="sk_live_...">
                 <label class="form-label">Publishable Key</label>
-                <input class="form-input mb-2" id="pay-stripe-pk" type="password" 
-                    value="${H.esc(mask(sk.stripe_publishable_key))}" placeholder="pk_live_...">
-
+                <input class="form-input mb-2" id="pay-stripe-pk" type="password" value="${H.esc(mask(sk.stripe_publishable_key))}" placeholder="pk_live_...">
                 <label class="form-label">Webhook Secret</label>
-                <input class="form-input mb-2" id="pay-stripe-wh" type="password" 
-                    value="${H.esc(mask(sk.stripe_webhook_secret))}" placeholder="whsec_...">
-
+                <input class="form-input mb-2" id="pay-stripe-wh" type="password" value="${H.esc(mask(sk.stripe_webhook_secret))}" placeholder="whsec_...">
                 <div class="card mt-3" style="background:var(--bg-secondary);border-radius:8px;">
                     <div class="card-body" style="padding:10px 14px;">
-                        <div class="text-sm font-semibold mb-1">📋 Webhook-URL (in Stripe Dashboard eintragen)</div>
+                        <div class="text-sm font-semibold mb-1">📋 Webhook-URL</div>
                         <div class="flex items-center gap-2">
                             <code class="text-sm" style="flex:1;word-break:break-all;">${webhookUrl}</code>
-                            <button class="btn btn-ghost btn-sm" onclick="navigator.clipboard.writeText('${webhookUrl}');Toast.success('Kopiert!')">📋</button>
+                            <button class="btn btn-ghost btn-sm copy-url" data-url="${webhookUrl}">📋</button>
                         </div>
                     </div>
                 </div>
-
                 <div class="flex gap-2 mt-3">
                     <button class="btn btn-primary btn-sm" id="pay-stripe-save">💾 Speichern</button>
-                    <a href="https://dashboard.stripe.com/webhooks" target="_blank" class="btn btn-ghost btn-sm">↗ Stripe Dashboard</a>
+                    <a href="https://dashboard.stripe.com/webhooks" target="_blank" class="btn btn-ghost btn-sm">↗ Stripe</a>
                 </div>
             </div>
         </div>
-
         <!-- DIGISTORE24 -->
         <div class="card" style="border-left:3px solid #00B67A;">
             <div class="card-body">
@@ -109,29 +101,21 @@ async function renderPaymentTab(area) {
                     <span class="badge badge-${ds.vendor_id ? 'success' : 'warning'}" style="margin-left:auto;">
                         ${ds.vendor_id ? '✅ Konfiguriert' : '⚠️ Nicht eingerichtet'}</span>
                 </div>
-
                 <label class="form-label">Vendor ID</label>
-                <input class="form-input mb-2" id="pay-ds-vendor" 
-                    value="${H.esc(ds.vendor_id || '')}" placeholder="Deine Digistore24 Vendor-ID">
-
+                <input class="form-input mb-2" id="pay-ds-vendor" value="${H.esc(ds.vendor_id || '')}" placeholder="Deine Vendor-ID">
                 <label class="form-label">API-Key</label>
-                <input class="form-input mb-2" id="pay-ds-key" type="password" 
-                    value="${ds.api_key_configured ? '••••••••••' : ''}" placeholder="Dein API-Key">
-
+                <input class="form-input mb-2" id="pay-ds-key" type="password" value="${ds.api_key_configured ? '••••••••••' : ''}" placeholder="API-Key">
                 <label class="form-label">IPN-Passwort</label>
-                <input class="form-input mb-2" id="pay-ds-ipn" type="password" 
-                    value="${ds.ipn_password_set ? '••••••••••' : ''}" placeholder="IPN-Benachrichtigungs-Passwort">
-
+                <input class="form-input mb-2" id="pay-ds-ipn" type="password" value="${ds.ipn_password_set ? '••••••••••' : ''}" placeholder="Optional, empfohlen">
                 <div class="card mt-3" style="background:var(--bg-secondary);border-radius:8px;">
                     <div class="card-body" style="padding:10px 14px;">
-                        <div class="text-sm font-semibold mb-1">📋 IPN-URL (in Digistore24 eintragen)</div>
+                        <div class="text-sm font-semibold mb-1">📋 IPN-URL</div>
                         <div class="flex items-center gap-2">
                             <code class="text-sm" style="flex:1;word-break:break-all;">${ipnUrl}</code>
-                            <button class="btn btn-ghost btn-sm" onclick="navigator.clipboard.writeText('${ipnUrl}');Toast.success('Kopiert!')">📋</button>
+                            <button class="btn btn-ghost btn-sm copy-url" data-url="${ipnUrl}">📋</button>
                         </div>
                     </div>
                 </div>
-
                 <div class="flex gap-2 mt-3">
                     <button class="btn btn-primary btn-sm" id="pay-ds-save">💾 Speichern</button>
                     <a href="https://www.digistore24.com/vendor/settings/api" target="_blank" class="btn btn-ghost btn-sm">↗ Digistore24</a>
@@ -140,11 +124,52 @@ async function renderPaymentTab(area) {
         </div>
     </div>
 
+    <!-- PRODUKT-MAPPINGS (Digistore24) -->
+    <div class="card mt-4">
+        <div class="card-header flex justify-between items-center">
+            <h3 style="margin:0;">📦 Produkt-Mappings (Digistore24)</h3>
+            <button class="btn btn-primary btn-sm" id="add-product-btn">+ Produkt</button>
+        </div>
+        <div class="card-body" style="padding:0;">
+            <p class="text-sm text-muted" style="padding:12px 16px 0;">Verknüpfe Digistore24-Produkte mit Zugangsleveln. Kauft jemand ein Produkt, wird automatisch das Level freigeschaltet.</p>
+            ${products.length ? `<div class="table-wrap" style="margin-top:12px;"><table>
+                <thead><tr><th>Produkt-ID</th><th>Label</th><th>Zugangslevel</th><th>Erstellt</th><th></th></tr></thead>
+                <tbody>${products.map(p => `<tr>
+                    <td><code style="background:var(--bg-secondary);padding:2px 8px;border-radius:4px;font-size:13px;">${H.esc(p.product_id || '')}</code></td>
+                    <td class="font-semibold">${H.esc(p.label || '—')}</td>
+                    <td>${levelLabels[p.access_level] || p.access_level || '—'}</td>
+                    <td class="text-sm text-muted">${p.created_at ? new Date(p.created_at).toLocaleDateString('de-DE') : '—'}</td>
+                    <td><button class="btn btn-danger btn-sm del-product" data-id="${p.product_id}">✕</button></td>
+                </tr>`).join('')}</tbody></table></div>`
+            : '<div style="text-align:center;padding:32px;"><div style="font-size:32px;margin-bottom:8px;opacity:.4;">📦</div><p class="text-sm text-muted">Noch keine Produkte verknüpft.</p></div>'}
+        </div>
+    </div>
+
+    <!-- IPN-LOG -->
+    <div class="card mt-4">
+        <div class="card-header"><h3>📋 IPN-Log (letzte 10 Events)</h3></div>
+        <div class="card-body" style="padding:0;">
+            ${ipnLog.length ? `<div class="table-wrap"><table>
+                <thead><tr><th>Zeitpunkt</th><th>Event</th><th>Details</th></tr></thead>
+                <tbody>${ipnLog.map(l => {
+                    let details = '';
+                    try { const v = typeof l.new_value === 'string' ? JSON.parse(l.new_value) : l.new_value; details = v?.product_id ? 'Produkt: ' + v.product_id + (v.email ? ' | ' + v.email : '') : H.truncate(JSON.stringify(v), 60); } catch(e) { details = H.truncate(l.new_value || l.old_value || '—', 60); }
+                    return `<tr><td class="text-sm">${l.created_at ? new Date(l.created_at).toLocaleString('de-DE') : '—'}</td><td><span class="badge badge-info" style="font-size:11px;">${H.esc(l.entity_type || 'ipn')}</span></td><td class="text-sm text-muted">${H.esc(details)}</td></tr>`;
+                }).join('')}</tbody></table></div>`
+            : '<div style="text-align:center;padding:32px;"><div style="font-size:32px;margin-bottom:8px;opacity:.4;">📋</div><p class="text-sm text-muted">Noch keine IPN-Events empfangen.</p></div>'}
+        </div>
+    </div>
+
     <div class="card mt-4" style="border-left:3px solid var(--primary);">
         <div class="card-body" style="padding:12px 16px;">
-            <div class="text-sm">💡 <strong>So funktioniert's:</strong> Stripe und Digistore24 senden bei jedem Kauf automatisch eine Benachrichtigung an deine Webhook-URL. Damit wird der Kauf im Produktkatalog getrackt und der Member bekommt automatisch Zugang.</div>
+            <div class="text-sm">💡 <strong>So funktioniert's:</strong> Stripe und Digistore24 senden bei jedem Kauf eine Benachrichtigung an deine Webhook-URL. Der Kauf wird getrackt und der Member bekommt automatisch Zugang.</div>
         </div>
     </div>`;
+
+    // Copy URL buttons
+    area.querySelectorAll('.copy-url').forEach(b => {
+        b.addEventListener('click', () => { navigator.clipboard?.writeText(b.dataset.url); Toast.success('URL kopiert!'); });
+    });
 
     // Stripe Save
     document.getElementById('pay-stripe-save').addEventListener('click', async () => {
@@ -178,6 +203,55 @@ async function renderPaymentTab(area) {
         await API.patch('/admin/settings/digistore', payload);
         Toast.success('Digistore24 gespeichert!');
         btn.disabled = false; btn.textContent = '💾 Speichern';
+    });
+
+    // Add Product Mapping
+    document.getElementById('add-product-btn').addEventListener('click', () => {
+        const modal = document.createElement('div'); modal.className = 'modal-overlay';
+        modal.innerHTML = `<div class="modal" style="max-width:480px;">
+            <div class="modal-header"><h3>📦 Produkt-Mapping</h3><button class="btn btn-ghost btn-sm" id="close-pm">✕</button></div>
+            <div class="modal-body">
+                <div class="form-group"><label class="form-label">Digistore24 Produkt-ID *</label>
+                    <input class="form-input" id="pm-pid" placeholder="z.B. 123456"></div>
+                <div class="form-group"><label class="form-label">Bezeichnung</label>
+                    <input class="form-input" id="pm-label" placeholder="z.B. Pro Monatsabo"></div>
+                <div class="form-group"><label class="form-label">Zugangslevel nach Kauf</label>
+                    <select class="form-select" id="pm-level">
+                        <option value="free">🆓 Free</option>
+                        <option value="member" selected>👤 Member</option>
+                        <option value="premium">⭐ Premium</option>
+                    </select></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="cancel-pm">Abbrechen</button>
+                <button class="btn btn-primary" id="submit-pm">Mapping speichern</button>
+            </div>
+        </div>`;
+        document.body.appendChild(modal);
+        const closeModal = () => document.body.removeChild(modal);
+        document.getElementById('close-pm').addEventListener('click', closeModal);
+        document.getElementById('cancel-pm').addEventListener('click', closeModal);
+        modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+        document.getElementById('submit-pm').addEventListener('click', async () => {
+            const pid = document.getElementById('pm-pid').value.trim();
+            if (!pid) { Toast.error('Produkt-ID erforderlich.'); return; }
+            const btn = document.getElementById('submit-pm');
+            btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
+            const res = await API.post('/admin/settings/digistore/products', {
+                product_id: pid, label: document.getElementById('pm-label').value.trim(), access_level: document.getElementById('pm-level').value,
+            });
+            if (res) { Toast.success('Mapping gespeichert!'); closeModal(); loadIntTab('payment'); }
+            else { btn.disabled = false; btn.textContent = 'Mapping speichern'; }
+        });
+    });
+
+    // Delete Product Mapping
+    area.querySelectorAll('.del-product').forEach(b => {
+        b.addEventListener('click', async () => {
+            if (!confirm('Produkt-Mapping entfernen?')) return;
+            await API.del(`/admin/settings/digistore/products/${b.dataset.id}`);
+            Toast.success('Mapping entfernt!'); loadIntTab('payment');
+        });
     });
 }
 
@@ -236,7 +310,6 @@ async function renderActiveIntegrations(area) {
             formEl.innerHTML = `<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
                 <div class="form-group mb-2"><label class="form-label text-sm">Neuer API-Key</label>
                     <input type="password" class="form-input" id="upd-key-${id}" placeholder="Neuen Key eingeben..."></div>
-                <div id="upd-err-${id}" style="display:none;color:var(--danger);font-size:13px;margin-bottom:8px;padding:8px;background:rgba(239,68,68,0.08);border-radius:6px;"></div>
                 <div class="flex gap-2">
                     <button class="btn btn-primary btn-sm" id="upd-save-${id}">🔒 Speichern</button>
                     <button class="btn btn-ghost btn-sm" onclick="document.getElementById('int-edit-${id}').style.display='none'">Abbrechen</button>
@@ -316,7 +389,7 @@ function toggleActivateForm(providerId, providerName, area) {
     formEl.innerHTML = `<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
         <div class="form-group mb-2"><label class="form-label text-sm">API-Key</label>
             <input type="password" class="form-input" id="act-key-${providerId}" placeholder="sk-...">
-            <div class="text-xs text-muted mt-1">🔒 AES-256 verschluesselt</div></div>
+            <div class="text-xs text-muted mt-1">🔒 AES-256 verschlüsselt</div></div>
         <div class="form-group mb-2"><label class="form-label text-sm">Endpunkt (optional)</label>
             <input class="form-input" id="act-ep-${providerId}" placeholder="https://api..."></div>
         <div class="flex gap-2">
