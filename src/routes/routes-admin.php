@@ -20,6 +20,7 @@ use Glulando\Controllers\WebinarLandingGeneratorController;
 use Glulando\Controllers\SkillController;
 use Glulando\Controllers\RagController;
 use Glulando\Controllers\RagImageController;
+use Glulando\Controllers\LegalGeneratorController;
 use Glulando\Controllers\CreditSettingsController;
 use Glulando\Controllers\CreditCalcController;
 use Glulando\Controllers\ApiIntegrationController;
@@ -168,6 +169,15 @@ return function ($router) {
         $r->get('/rag/settings', [RagController::class, 'getSettings']);
         $r->patch('/rag/settings', [RagController::class, 'updateSettings']);
 
+        // Legal / Compliance
+        $r->post('/legal/generate', [LegalGeneratorController::class, 'generate']);
+        $r->post('/legal/disclaimer', [LegalGeneratorController::class, 'logDisclaimer']);
+        $r->get('/legal', [ComplianceController::class, 'adminLegalPages']);
+        $r->post('/legal', [ComplianceController::class, 'adminSaveLegalPage']);
+        $r->patch('/legal/{id}/publish', [ComplianceController::class, 'adminPublishLegalPage']);
+        $r->get('/compliance/consents', [ComplianceController::class, 'adminConsentOverview']);
+        $r->get('/compliance/opt-ins', [ComplianceController::class, 'adminOptInStatus']);
+
         // Credits
         $r->get('/credits/packages', [CreditSettingsController::class, 'packages']);
         $r->post('/credits/packages', [CreditSettingsController::class, 'createPackage']);
@@ -315,13 +325,6 @@ return function ($router) {
         $r->post('/support/canned-responses', [SupportController::class, 'createCannedResponse']);
         $r->delete('/support/canned-responses/{id}', [SupportController::class, 'deleteCannedResponse']);
 
-        // Legal / Compliance
-        $r->get('/legal', [ComplianceController::class, 'adminLegalPages']);
-        $r->post('/legal', [ComplianceController::class, 'adminSaveLegalPage']);
-        $r->patch('/legal/{id}/publish', [ComplianceController::class, 'adminPublishLegalPage']);
-        $r->get('/compliance/consents', [ComplianceController::class, 'adminConsentOverview']);
-        $r->get('/compliance/opt-ins', [ComplianceController::class, 'adminOptInStatus']);
-
         // Booking
         $r->get('/booking/slots', [BookingController::class, 'bookingSlots']);
         $r->post('/booking/slots', [BookingController::class, 'bookingCreateSlot']);
@@ -352,7 +355,7 @@ return function ($router) {
         $r->post('/product-catalog/track/{id}/click', [ProductCatalogController::class, 'trackClick']);
         $r->post('/product-catalog/track/{id}/purchase', [ProductCatalogController::class, 'trackPurchase']);
 
-        // Telephony — KI-Telefon-Agent (Multi-Provider: Retell, Vapi, Bland)
+        // Telephony
         $r->get('/telephony/providers', [TelephonyController::class, 'providers']);
         $r->get('/telephony/agents', [TelephonyController::class, 'agents']);
         $r->get('/telephony/config', [TelephonyController::class, 'getConfig']);
