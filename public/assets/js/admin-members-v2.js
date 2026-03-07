@@ -22,6 +22,10 @@ const sourceLabels = { webinar: 'Webinar', vsl: 'VSL', landing_page: 'Landing Pa
 const consentLabels = { tos: 'AGB', datenschutz: 'Datenschutz', avv: 'AVV', marketing_email: 'Marketing E-Mail', cookie_analytics: 'Analytics Cookies', cookie_marketing: 'Marketing Cookies' };
 function fmtDate(d) { return d ? new Date(d).toLocaleString('de-DE', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '–'; }
 
+// Dark-Mode-aware box style für Modal-Sections
+const boxStyle = 'padding:12px 14px;margin:0;border-radius:8px;border:1px solid var(--border-color,#e2e8f0);background:var(--bg-secondary,#f8fafc);';
+const sectionStyle = 'padding:14px 16px;margin:0 0 16px;border-radius:10px;border:1px solid var(--border-color,#e2e8f0);background:var(--bg-secondary,#f8fafc);';
+
 // ═══════════════════════════════════════════
 // AVV DOWNLOAD (Print-to-PDF)
 // ═══════════════════════════════════════════
@@ -30,57 +34,41 @@ async function downloadAvv(memberId) {
     const res = await API.get(`/admin/members/${memberId}/avv-download`);
     if (!res) { Toast.error('AVV-Daten nicht gefunden'); return; }
     if (!res.consent_exists) { Toast.error('Dieser Member hat den AVV noch nicht akzeptiert.'); return; }
-
     const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
 <title>AVV – ${res.member_name}</title>
 <style>
-    @media print { body { margin: 0; } .no-print { display: none !important; } }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 800px; margin: 0 auto; padding: 40px 32px; color: #1e293b; line-height: 1.6; font-size: 14px; }
-    .header { border-bottom: 3px solid #1E40AF; padding-bottom: 20px; margin-bottom: 30px; }
-    .header h1 { margin: 0; font-size: 22px; color: #1E40AF; }
-    .header p { margin: 4px 0 0; color: #64748b; font-size: 13px; }
-    .meta-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px 20px; margin-bottom: 24px; }
-    .meta-row { display: flex; justify-content: space-between; padding: 4px 0; }
-    .meta-label { color: #64748b; font-size: 13px; }
-    .meta-value { font-weight: 600; }
-    .avv-content { margin: 24px 0; }
-    .avv-content h2, .avv-content h3 { color: #1e293b; }
-    .consent-proof { margin-top: 40px; border-top: 2px solid #e2e8f0; padding-top: 20px; }
-    .consent-proof h3 { color: #1E40AF; margin: 0 0 12px; }
-    .stamp { display: inline-block; border: 2px solid #22c55e; color: #22c55e; padding: 8px 20px; border-radius: 6px; font-weight: 700; font-size: 16px; text-transform: uppercase; margin-top: 16px; }
-    .btn-print { position: fixed; bottom: 24px; right: 24px; background: #1E40AF; color: #fff; border: none; padding: 12px 24px; border-radius: 8px; font-size: 15px; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
-    .btn-print:hover { background: #1e3a8a; }
+    @media print { body{margin:0} .no-print{display:none!important} }
+    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:800px;margin:0 auto;padding:40px 32px;color:#1e293b;line-height:1.6;font-size:14px}
+    .header{border-bottom:3px solid #1E40AF;padding-bottom:20px;margin-bottom:30px}
+    .header h1{margin:0;font-size:22px;color:#1E40AF} .header p{margin:4px 0 0;color:#64748b;font-size:13px}
+    .meta-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px 20px;margin-bottom:24px}
+    .meta-row{display:flex;justify-content:space-between;padding:4px 0} .meta-label{color:#64748b;font-size:13px} .meta-value{font-weight:600}
+    .avv-content{margin:24px 0} .consent-proof{margin-top:40px;border-top:2px solid #e2e8f0;padding-top:20px}
+    .consent-proof h3{color:#1E40AF;margin:0 0 12px}
+    .stamp{display:inline-block;border:2px solid #22c55e;color:#22c55e;padding:8px 20px;border-radius:6px;font-weight:700;font-size:16px;text-transform:uppercase;margin-top:16px}
+    .btn-print{position:fixed;bottom:24px;right:24px;background:#1E40AF;color:#fff;border:none;padding:12px 24px;border-radius:8px;font-size:15px;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.2)}
 </style></head><body>
-<div class="header">
-    <h1>${res.avv_title}</h1>
-    <p>${res.company_name} – Generiert am ${new Date().toLocaleDateString('de-DE')}</p>
-</div>
+<div class="header"><h1>${res.avv_title}</h1><p>${res.company_name} – ${new Date().toLocaleDateString('de-DE')}</p></div>
 <div class="meta-box">
-    <div class="meta-row"><span class="meta-label">Auftragnehmer / Member:</span><span class="meta-value">${res.member_name}</span></div>
+    <div class="meta-row"><span class="meta-label">Member:</span><span class="meta-value">${res.member_name}</span></div>
     <div class="meta-row"><span class="meta-label">E-Mail:</span><span class="meta-value">${res.member_email}</span></div>
     <div class="meta-row"><span class="meta-label">Mitglied seit:</span><span class="meta-value">${res.member_since}</span></div>
     <div class="meta-row"><span class="meta-label">AVV Version:</span><span class="meta-value">${res.avv_version}</span></div>
 </div>
 <div class="avv-content">${res.avv_content}</div>
-<div class="consent-proof">
-    <h3>Nachweis der elektronischen Zustimmung</h3>
-    <div class="meta-box">
-        <div class="meta-row"><span class="meta-label">Akzeptiert am:</span><span class="meta-value">${res.consent_date || '–'}</span></div>
-        <div class="meta-row"><span class="meta-label">IP-Adresse:</span><span class="meta-value">${res.consent_ip}</span></div>
-        <div class="meta-row"><span class="meta-label">Version:</span><span class="meta-value">${res.avv_version}</span></div>
-    </div>
-    <div class="stamp">✓ Elektronisch akzeptiert</div>
-</div>
+<div class="consent-proof"><h3>Nachweis der elektronischen Zustimmung</h3>
+<div class="meta-box">
+    <div class="meta-row"><span class="meta-label">Akzeptiert am:</span><span class="meta-value">${res.consent_date||'–'}</span></div>
+    <div class="meta-row"><span class="meta-label">IP-Adresse:</span><span class="meta-value">${res.consent_ip}</span></div>
+    <div class="meta-row"><span class="meta-label">Version:</span><span class="meta-value">${res.avv_version}</span></div>
+</div><div class="stamp">✓ Elektronisch akzeptiert</div></div>
 <button class="btn-print no-print" onclick="window.print()">📄 Als PDF drucken</button>
 </body></html>`;
-
-    const w = window.open('', '_blank');
-    w.document.write(html);
-    w.document.close();
+    const w = window.open('', '_blank'); w.document.write(html); w.document.close();
 }
 
 // ═══════════════════════════════════════════
-// MEMBER DETAIL MODAL
+// MEMBER DETAIL MODAL (Dark-Mode optimiert)
 // ═══════════════════════════════════════════
 
 async function showMemberDetail(id) {
@@ -91,28 +79,71 @@ async function showMemberDetail(id) {
 
     const modal = document.createElement('div');
     modal.id = 'member-detail-modal';
-    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);padding:16px;';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);padding:16px;';
     modal.innerHTML = `
-    <div style="background:var(--card-bg,#fff);border-radius:12px;width:100%;max-width:600px;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.3);">
+    <div style="background:var(--card-bg,#fff);border-radius:12px;width:100%;max-width:600px;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.4);color:var(--text-color,#1e293b);">
         <div style="padding:20px 24px;border-bottom:1px solid var(--border-color,#e2e8f0);display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:var(--card-bg,#fff);z-index:1;border-radius:12px 12px 0 0;">
             <div>
-                <h2 style="margin:0;font-size:18px;">${H.esc(m.first_name||'')} ${H.esc(m.last_name||'')}</h2>
-                <p class="text-sm text-muted" style="margin:2px 0 0;">${H.esc(m.email)}</p>
+                <h2 style="margin:0;font-size:18px;color:var(--text-color,#1e293b);">${H.esc(m.first_name||'')} ${H.esc(m.last_name||'')}</h2>
+                <p style="margin:2px 0 0;font-size:13px;color:var(--text-muted,#94a3b8);">${H.esc(m.email)}</p>
             </div>
             <button class="btn btn-ghost btn-sm close-detail" style="font-size:20px;">✕</button>
         </div>
         <div style="padding:20px 24px;">
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px;">
-                <div class="card" style="padding:12px;margin:0;"><p class="text-xs text-muted" style="margin:0 0 2px;">Status</p><span class="badge ${m.status==='active'?'badge-success':m.status==='banned'?'badge-danger':'badge-warning'}">${m.status||'active'}</span></div>
-                <div class="card" style="padding:12px;margin:0;"><p class="text-xs text-muted" style="margin:0 0 2px;">Level</p><strong>${m.access_level||'free'}</strong></div>
-                <div class="card" style="padding:12px;margin:0;"><p class="text-xs text-muted" style="margin:0 0 2px;">Registriert</p><span class="text-sm">${fmtDate(m.created_at)}</span></div>
-                <div class="card" style="padding:12px;margin:0;"><p class="text-xs text-muted" style="margin:0 0 2px;">Letzter Login</p><span class="text-sm">${fmtDate(m.last_login_at)}</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
+                <div style="${boxStyle}"><p style="margin:0 0 4px;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;letter-spacing:0.5px;">Status</p><span class="badge ${m.status==='active'?'badge-success':m.status==='banned'?'badge-danger':'badge-warning'}">${m.status||'active'}</span></div>
+                <div style="${boxStyle}"><p style="margin:0 0 4px;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;letter-spacing:0.5px;">Level</p><strong style="color:var(--text-color,#1e293b);">${m.access_level||'free'}</strong></div>
+                <div style="${boxStyle}"><p style="margin:0 0 4px;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;letter-spacing:0.5px;">Registriert</p><span style="font-size:13px;color:var(--text-color,#1e293b);">${fmtDate(m.created_at)}</span></div>
+                <div style="${boxStyle}"><p style="margin:0 0 4px;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;letter-spacing:0.5px;">Letzter Login</p><span style="font-size:13px;color:var(--text-color,#1e293b);">${fmtDate(m.last_login_at)}</span></div>
             </div>
-            <div class="card" style="padding:14px;margin:0 0 16px;"><h4 style="margin:0 0 8px;font-size:14px;">📍 Herkunft</h4><div style="display:flex;flex-wrap:wrap;gap:8px 16px;"><div><span class="text-xs text-muted">Quelle:</span> <strong>${sourceLabels[src?.type]||src?.type||'Direkt'}</strong></div>${src?.utm?.source?`<div><span class="text-xs text-muted">UTM:</span> ${H.esc(src.utm.source)}</div>`:''}</div></div>
-            <div class="card" style="padding:14px;margin:0 0 16px;"><h4 style="margin:0 0 8px;font-size:14px;">💰 Credits</h4><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center;"><div><p class="text-xs text-muted" style="margin:0;">Guthaben</p><strong style="font-size:18px;color:var(--primary,#1E40AF);">${cr?.balance??0}</strong></div><div><p class="text-xs text-muted" style="margin:0;">Gekauft</p><strong style="font-size:18px;">${cr?.total_purchased??0}</strong></div><div><p class="text-xs text-muted" style="margin:0;">Verbraucht</p><strong style="font-size:18px;">${cr?.total_used??0}</strong></div></div></div>
-            <div class="card" style="padding:14px;margin:0 0 16px;"><h4 style="margin:0 0 8px;font-size:14px;">📊 Aktivitaet</h4><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:8px;text-align:center;"><div><p class="text-xs text-muted" style="margin:0;">Posts</p><strong>${act?.posts_count??0}</strong></div><div><p class="text-xs text-muted" style="margin:0;">Kommentare</p><strong>${act?.comments_count??0}</strong></div><div><p class="text-xs text-muted" style="margin:0;">Chats</p><strong>${act?.chat_messages??0}</strong></div><div><p class="text-xs text-muted" style="margin:0;">Kurse</p><strong>${act?.courses_enrolled??0}</strong></div></div></div>
-            ${(data.consents?.length)?`<div class="card" style="padding:14px;margin:0 0 16px;"><h4 style="margin:0 0 8px;font-size:14px;">📜 Consents</h4><div style="overflow-x:auto;"><table style="width:100%;font-size:13px;"><thead><tr><th style="padding:6px 8px;text-align:left;">Typ</th><th style="padding:6px 8px;">Status</th><th style="padding:6px 8px;">Datum</th></tr></thead><tbody>${data.consents.map(c=>`<tr><td style="padding:6px 8px;"><strong>${consentLabels[c.consent_type]||c.consent_type}</strong></td><td style="padding:6px 8px;text-align:center;"><span class="badge ${c.action==='accepted'?'badge-success':'badge-danger'}">${c.action==='accepted'?'✓':'✗'}</span></td><td style="padding:6px 8px;" class="text-muted">${fmtDate(c.created_at)}</td></tr>`).join('')}</tbody></table></div></div>`:''}
-            <button class="btn btn-secondary btn-sm btn-block avv-dl-modal" data-id="${m.id}" style="margin-top:8px;">📄 AVV herunterladen</button>
+
+            <div style="${sectionStyle}">
+                <h4 style="margin:0 0 8px;font-size:14px;color:var(--text-color,#1e293b);">📍 Herkunft</h4>
+                <div style="display:flex;flex-wrap:wrap;gap:8px 16px;">
+                    <div><span style="font-size:12px;color:var(--text-muted,#94a3b8);">Quelle:</span> <strong style="color:var(--text-color,#1e293b);">${sourceLabels[src?.type]||src?.type||'Direkt'}</strong></div>
+                    ${src?.utm?.source?`<div><span style="font-size:12px;color:var(--text-muted,#94a3b8);">UTM:</span> <span style="color:var(--text-color,#1e293b);">${H.esc(src.utm.source)}</span></div>`:''}
+                </div>
+            </div>
+
+            <div style="${sectionStyle}">
+                <h4 style="margin:0 0 10px;font-size:14px;color:var(--text-color,#1e293b);">💰 Credits</h4>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center;">
+                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;">Guthaben</p><strong style="font-size:20px;color:var(--primary,#3b82f6);">${cr?.balance??0}</strong></div>
+                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;">Gekauft</p><strong style="font-size:20px;color:var(--text-color,#1e293b);">${cr?.total_purchased??0}</strong></div>
+                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);text-transform:uppercase;">Verbraucht</p><strong style="font-size:20px;color:var(--text-color,#1e293b);">${cr?.total_used??0}</strong></div>
+                </div>
+            </div>
+
+            <div style="${sectionStyle}">
+                <h4 style="margin:0 0 10px;font-size:14px;color:var(--text-color,#1e293b);">📊 Aktivität</h4>
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;">
+                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);">Posts</p><strong style="font-size:18px;color:var(--text-color,#1e293b);">${act?.posts_count??0}</strong></div>
+                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);">Kommentare</p><strong style="font-size:18px;color:var(--text-color,#1e293b);">${act?.comments_count??0}</strong></div>
+                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);">Chats</p><strong style="font-size:18px;color:var(--text-color,#1e293b);">${act?.chat_messages??0}</strong></div>
+                    <div><p style="margin:0;font-size:11px;color:var(--text-muted,#94a3b8);">Kurse</p><strong style="font-size:18px;color:var(--text-color,#1e293b);">${act?.courses_enrolled??0}</strong></div>
+                </div>
+            </div>
+
+            ${(data.consents?.length)?`
+            <div style="${sectionStyle}">
+                <h4 style="margin:0 0 8px;font-size:14px;color:var(--text-color,#1e293b);">📜 Consents</h4>
+                <div style="overflow-x:auto;">
+                    <table style="width:100%;font-size:13px;border-collapse:collapse;">
+                        <thead><tr>
+                            <th style="padding:6px 8px;text-align:left;color:var(--text-muted,#94a3b8);font-weight:500;border-bottom:1px solid var(--border-color,#e2e8f0);">Typ</th>
+                            <th style="padding:6px 8px;text-align:center;color:var(--text-muted,#94a3b8);font-weight:500;border-bottom:1px solid var(--border-color,#e2e8f0);">Status</th>
+                            <th style="padding:6px 8px;text-align:right;color:var(--text-muted,#94a3b8);font-weight:500;border-bottom:1px solid var(--border-color,#e2e8f0);">Datum</th>
+                        </tr></thead>
+                        <tbody>${data.consents.map(c=>`<tr>
+                            <td style="padding:6px 8px;color:var(--text-color,#1e293b);"><strong>${consentLabels[c.consent_type]||c.consent_type}</strong></td>
+                            <td style="padding:6px 8px;text-align:center;"><span class="badge ${c.action==='accepted'?'badge-success':'badge-danger'}">${c.action==='accepted'?'✓':'✗'}</span></td>
+                            <td style="padding:6px 8px;text-align:right;color:var(--text-muted,#94a3b8);">${fmtDate(c.created_at)}</td>
+                        </tr>`).join('')}</tbody>
+                    </table>
+                </div>
+            </div>`:''}
+
+            <button class="btn btn-secondary btn-sm btn-block avv-dl-modal" data-id="${m.id}" style="margin-top:4px;">📄 AVV herunterladen</button>
         </div>
     </div>`;
     document.body.appendChild(modal);
@@ -122,7 +153,7 @@ async function showMemberDetail(id) {
 }
 
 // ═══════════════════════════════════════════
-// LOGIN AS MEMBER (kein confirm-Dialog)
+// LOGIN AS MEMBER
 // ═══════════════════════════════════════════
 
 async function loginAsMember(id, name) {
@@ -202,27 +233,18 @@ function renderTable(data) {
         searchTimer = setTimeout(async () => { searchTerm = e.target.value.trim(); renderTable(await loadMembers()); }, 400);
     });
     document.getElementById('member-level-filter')?.addEventListener('change', async (e) => { levelFilter = e.target.value; renderTable(await loadMembers()); });
-
     document.querySelectorAll('.member-detail-link, .member-detail-btn').forEach(el => {
         el.addEventListener('click', (e) => { e.preventDefault(); showMemberDetail(el.dataset.id); });
     });
-    document.querySelectorAll('.member-avv-dl').forEach(btn => {
-        btn.addEventListener('click', () => downloadAvv(btn.dataset.id));
-    });
-    document.querySelectorAll('.member-login-as').forEach(btn => {
-        btn.addEventListener('click', () => loginAsMember(btn.dataset.id, btn.dataset.name));
-    });
+    document.querySelectorAll('.member-avv-dl').forEach(btn => { btn.addEventListener('click', () => downloadAvv(btn.dataset.id)); });
+    document.querySelectorAll('.member-login-as').forEach(btn => { btn.addEventListener('click', () => loginAsMember(btn.dataset.id, btn.dataset.name)); });
     document.querySelectorAll('.member-level-select').forEach(sel => {
-        sel.addEventListener('change', async (e) => {
-            const res = await API.patch(`/admin/members/${e.target.dataset.id}`, { access_level: e.target.value });
-            if (res) Toast.success('Level aktualisiert');
-        });
+        sel.addEventListener('change', async (e) => { if (await API.patch(`/admin/members/${e.target.dataset.id}`, { access_level: e.target.value })) Toast.success('Level aktualisiert'); });
     });
     document.querySelectorAll('.member-ban').forEach(btn => {
         btn.addEventListener('click', async () => {
             const s = btn.dataset.status === 'banned' ? 'active' : 'banned';
-            const res = await API.patch(`/admin/members/${btn.dataset.id}`, { status: s });
-            if (res) { Toast.success(s === 'banned' ? 'Gesperrt' : 'Entsperrt'); renderTable(await loadMembers()); }
+            if (await API.patch(`/admin/members/${btn.dataset.id}`, { status: s })) { Toast.success(s === 'banned' ? 'Gesperrt' : 'Entsperrt'); renderTable(await loadMembers()); }
         });
     });
     document.querySelectorAll('.member-delete').forEach(btn => {
@@ -240,21 +262,20 @@ function renderTable(data) {
 async function showAddMemberModal() {
     document.getElementById('add-member-modal')?.remove();
     const info = await API.get('/admin/members/add-info') || {};
-    const subdomain = info.subdomain || location.hostname.split('.')[0];
-    const defaultCredits = info.default_credits ?? 10;
-    const loginDomain = subdomain + '.glulando.de';
-
+    const sub = info.subdomain || location.hostname.split('.')[0];
+    const defCr = info.default_credits ?? 10;
+    const dom = sub + '.glulando.de';
     const modal = document.createElement('div');
     modal.id = 'add-member-modal';
-    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);padding:16px;';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);padding:16px;';
     modal.innerHTML = `
-    <div style="background:var(--card-bg,#fff);border-radius:12px;padding:24px;width:100%;max-width:480px;box-shadow:0 20px 60px rgba(0,0,0,0.3);max-height:90vh;overflow-y:auto;">
+    <div style="background:var(--card-bg,#fff);border-radius:12px;padding:24px;width:100%;max-width:480px;box-shadow:0 20px 60px rgba(0,0,0,0.4);max-height:90vh;overflow-y:auto;color:var(--text-color,#1e293b);">
         <div class="flex justify-between items-center mb-3">
-            <h2 style="margin:0;font-size:20px;">Mitglied hinzufuegen</h2>
+            <h2 style="margin:0;font-size:20px;color:var(--text-color,#1e293b);">Mitglied hinzufügen</h2>
             <button class="btn btn-ghost btn-sm" id="close-add-modal" style="font-size:20px;">✕</button>
         </div>
-        <div style="background:var(--bg-secondary,#f1f5f9);border-radius:8px;padding:10px 14px;margin-bottom:16px;">
-            <p class="text-sm text-muted" style="margin:0;">Community: <strong>${H.esc(loginDomain)}</strong></p>
+        <div style="background:var(--bg-secondary,#f1f5f9);border-radius:8px;padding:10px 14px;margin-bottom:16px;border:1px solid var(--border-color,#e2e8f0);">
+            <p style="margin:0;font-size:13px;color:var(--text-muted,#94a3b8);">Community: <strong style="color:var(--text-color,#1e293b);">${H.esc(dom)}</strong></p>
         </div>
         <div id="add-member-form-area">
             <div class="form-group"><label class="form-label">Vorname *</label><input class="form-input" id="add-first-name" placeholder="Max" autofocus></div>
@@ -262,20 +283,20 @@ async function showAddMemberModal() {
             <div class="form-group"><label class="form-label">E-Mail *</label><input class="form-input" type="email" id="add-email" placeholder="max@beispiel.de"></div>
             <div style="display:flex;gap:12px;">
                 <div class="form-group" style="flex:1;"><label class="form-label">Level</label><select class="form-input" id="add-level"><option value="free">Free</option><option value="member">Member</option><option value="premium">Premium</option></select></div>
-                <div class="form-group" style="flex:1;"><label class="form-label">Credits</label><input class="form-input" type="number" id="add-credits" min="0" max="99999" value="${defaultCredits}"></div>
+                <div class="form-group" style="flex:1;"><label class="form-label">Credits</label><input class="form-input" type="number" id="add-credits" min="0" max="99999" value="${defCr}"></div>
             </div>
-            <p class="text-sm text-muted" style="margin:8px 0 16px;">Zugangsdaten per E-Mail.</p>
+            <p style="margin:8px 0 16px;font-size:13px;color:var(--text-muted,#94a3b8);">Zugangsdaten per E-Mail.</p>
             <button class="btn btn-primary btn-block btn-lg" id="submit-add-member">Anlegen & E-Mail senden</button>
         </div>
         <div id="add-member-success" class="hidden" style="text-align:center;padding:16px 0;">
             <div style="font-size:48px;margin-bottom:12px;">✅</div>
-            <h3 style="margin:0 0 8px;">Angelegt!</h3>
-            <p class="text-muted" id="success-email-info"></p>
-            <div style="background:var(--bg-secondary,#f1f5f9);border-radius:8px;padding:16px;margin:16px 0;">
-                <p class="text-sm text-muted" style="margin:0 0 4px;">Temp. Passwort:</p>
-                <code id="temp-pw-display" style="font-size:18px;letter-spacing:2px;color:var(--primary,#1E40AF);"></code>
+            <h3 style="margin:0 0 8px;color:var(--text-color,#1e293b);">Angelegt!</h3>
+            <p style="color:var(--text-muted,#94a3b8);" id="success-email-info"></p>
+            <div style="background:var(--bg-secondary,#f1f5f9);border:1px solid var(--border-color,#e2e8f0);border-radius:8px;padding:16px;margin:16px 0;">
+                <p style="margin:0 0 4px;font-size:13px;color:var(--text-muted,#94a3b8);">Temp. Passwort:</p>
+                <code id="temp-pw-display" style="font-size:18px;letter-spacing:2px;color:var(--primary,#3b82f6);"></code>
             </div>
-            <p class="text-sm text-muted" id="success-credits-info"></p>
+            <p style="font-size:13px;color:var(--text-muted,#94a3b8);" id="success-credits-info"></p>
             <button class="btn btn-primary btn-block mt-4" id="close-success-modal">Fertig</button>
         </div>
     </div>`;
@@ -284,7 +305,6 @@ async function showAddMemberModal() {
     document.getElementById('close-add-modal').addEventListener('click', closeModal);
     document.getElementById('close-success-modal')?.addEventListener('click', async () => { closeModal(); renderTable(await loadMembers()); });
     modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
-
     document.getElementById('submit-add-member').addEventListener('click', async () => {
         const fn = document.getElementById('add-first-name').value.trim();
         const em = document.getElementById('add-email').value.trim();
@@ -318,7 +338,7 @@ window.PageAdminMembers = async function(_, el) {
             <h1 class="page-title" style="margin:0">Mitglieder</h1>
             <div class="flex gap-2">
                 <button class="btn btn-secondary btn-sm" id="export-members-btn">📥 Export</button>
-                <button class="btn btn-primary" id="add-member-btn">${icon('plus')} Hinzufuegen</button>
+                <button class="btn btn-primary" id="add-member-btn">${icon('plus')} Hinzufügen</button>
             </div>
         </div>
         <div id="members-list"><div class="skeleton" style="height:300px"></div></div>`;
