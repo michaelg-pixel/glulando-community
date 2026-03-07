@@ -2,14 +2,6 @@
 /**
  * glulando.de — Admin Credit Settings Controller v2
  * Admin-Kunde verwaltet Credit-Pakete fuer seine Members.
- * SuperAdmin kann auch globale Default-Pakete bearbeiten.
- *
- * Endpunkte:
- * - GET    /admin/credits/packages     → Pakete der WebApp (oder Global-Defaults)
- * - POST   /admin/credits/packages     → Eigenes Paket erstellen
- * - PATCH  /admin/credits/packages/{id}→ Paket bearbeiten
- * - DELETE /admin/credits/packages/{id}→ Paket loeschen
- * - GET    /admin/credits/stats        → Credit-Statistiken
  *
  * REGEL: < 200 Zeilen!
  */
@@ -29,11 +21,10 @@ class CreditSettingsController
     }
 
     /** GET /admin/credits/packages */
-    public function packages(): void
+    public function packages(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
 
-        // WebApp-eigene Pakete laden
         $packages = $this->db->query(
             "SELECT * FROM credit_packages WHERE webapp_id = ? AND active = 1 ORDER BY sort_order", [$wid]);
 
@@ -42,11 +33,9 @@ class CreditSettingsController
             return;
         }
 
-        // Fallback: globale Defaults
         $packages = $this->db->query(
             "SELECT * FROM credit_packages WHERE webapp_id IS NULL AND active = 1 ORDER BY sort_order");
 
-        // SuperAdmin darf globale Pakete direkt bearbeiten
         $isSuperAdmin = ($GLOBALS['auth_user']->role ?? '') === 'superadmin';
         Response::success([
             'packages'   => $packages,
@@ -59,7 +48,7 @@ class CreditSettingsController
     }
 
     /** POST /admin/credits/packages */
-    public function createPackage(): void
+    public function createPackage(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $d = json_decode(file_get_contents('php://input'), true);
@@ -87,13 +76,13 @@ class CreditSettingsController
     }
 
     /** PATCH /admin/credits/packages/{id} */
-    public function updatePackage(int $id): void
+    public function updatePackage(array $params = []): void
     {
+        $id = (int)($params['id'] ?? 0);
         $wid = $GLOBALS['webapp_id'];
         $isSuperAdmin = ($GLOBALS['auth_user']->role ?? '') === 'superadmin';
         $d = json_decode(file_get_contents('php://input'), true);
 
-        // WebApp-eigenes Paket ODER globales Default (nur SuperAdmin)
         $pkg = $this->db->queryOne(
             "SELECT id, webapp_id FROM credit_packages WHERE id = ?", [$id]);
 
@@ -101,7 +90,6 @@ class CreditSettingsController
             Response::error('Paket nicht gefunden.', 404); return;
         }
 
-        // Berechtigung pruefen
         $isOwnPackage = $pkg->webapp_id !== null && (int)$pkg->webapp_id === (int)$wid;
         $isGlobalPackage = $pkg->webapp_id === null;
 
@@ -110,19 +98,20 @@ class CreditSettingsController
         }
 
         $allowed = ['name','credits','price_eur','badge_text','stripe_price_id','digistore_product_id','active','sort_order'];
-        $updates = []; $params = [];
+        $updates = []; $vals = [];
         foreach ($d as $k => $v) {
-            if (in_array($k, $allowed)) { $updates[] = "`{$k}` = ?"; $params[] = $v; }
+            if (in_array($k, $allowed)) { $updates[] = "`{$k}` = ?"; $vals[] = $v; }
         }
         if (empty($updates)) { Response::error('Keine Aenderungen.', 422); return; }
-        $params[] = $id;
-        $this->db->execute("UPDATE credit_packages SET " . implode(', ', $updates) . " WHERE id = ?", $params);
+        $vals[] = $id;
+        $this->db->execute("UPDATE credit_packages SET " . implode(', ', $updates) . " WHERE id = ?", $vals);
         Response::success(null, 'Paket aktualisiert.');
     }
 
     /** DELETE /admin/credits/packages/{id} */
-    public function deletePackage(int $id): void
+    public function deletePackage(array $params = []): void
     {
+        $id = (int)($params['id'] ?? 0);
         $wid = $GLOBALS['webapp_id'];
         $isSuperAdmin = ($GLOBALS['auth_user']->role ?? '') === 'superadmin';
 
@@ -141,7 +130,7 @@ class CreditSettingsController
     }
 
     /** GET /admin/credits/stats */
-    public function stats(): void
+    public function stats(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
         $balance = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$wid]);
