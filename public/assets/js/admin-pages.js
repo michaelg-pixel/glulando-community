@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin Extended Pages v5.1
- * v5.1: + Zertifikat-Button in Kurs-Liste
+ * glulando SPA — Admin Extended Pages v5.2
+ * v5.2: Support-Seite mit assigned_to KI/Mensch Toggle
  */
 
 // ═══════════════════════════════════════════════════
@@ -252,16 +252,65 @@ async function PageAdminAnalytics(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// SUPPORT
+// SUPPORT v2 — mit KI/Mensch Zuweisung
 // ═══════════════════════════════════════════════════
 async function PageAdminSupport(_, el) {
     Layout.setTitle('Support');
     el.innerHTML = '<h1 class="page-title">🎧 Support-Verwaltung</h1><div id="admin-support"><div class="skeleton" style="height:400px"></div></div>';
-    const data = await API.get('/admin/support/tickets');
-    const area = document.getElementById('admin-support');
-    const sc = {}; (data?.tickets || []).forEach(t => { sc[t.status] = (sc[t.status] || 0) + 1; });
-    area.innerHTML = `<div class="kpi-grid mb-4"><div class="card kpi-card"><div class="kpi-label">Gesamt</div><div class="kpi-value">${data?.tickets?.length ?? 0}</div></div><div class="card kpi-card"><div class="kpi-label">Offen</div><div class="kpi-value" style="color:var(--warning);">${sc.open ?? 0}</div></div><div class="card kpi-card"><div class="kpi-label">In Bearbeitung</div><div class="kpi-value">${sc.in_progress ?? 0}</div></div><div class="card kpi-card"><div class="kpi-label">Geloest</div><div class="kpi-value" style="color:var(--success);">${sc.resolved ?? 0}</div></div></div>
-    <div class="card"><div class="table-wrap"><table><thead><tr><th>Betreff</th><th>Von</th><th>Status</th><th>Prioritaet</th><th>Erstellt</th><th>Aktion</th></tr></thead><tbody>${(data?.tickets || []).map(t => `<tr><td class="font-semibold">${H.esc(t.subject)}</td><td class="text-sm">${H.esc(t.user_name || t.user_email || '')}</td><td><span class="badge badge-${t.status === 'open' ? 'warning' : t.status === 'resolved' ? 'success' : 'info'}">${t.status}</span></td><td><span class="badge badge-${t.priority === 'high' ? 'danger' : t.priority === 'medium' ? 'warning' : 'neutral'}">${t.priority || 'normal'}</span></td><td class="text-sm text-muted">${t.created_at ? new Date(t.created_at).toLocaleDateString('de-DE') : '-'}</td><td><select class="form-select" style="width:auto;padding:4px 8px;font-size:12px;" onchange="API.patch('/admin/support/tickets/${t.id}', {status: this.value}).then(()=>Toast.success('Aktualisiert!'))"><option value="open" ${t.status === 'open' ? 'selected' : ''}>Offen</option><option value="in_progress" ${t.status === 'in_progress' ? 'selected' : ''}>In Bearbeitung</option><option value="resolved" ${t.status === 'resolved' ? 'selected' : ''}>Geloest</option><option value="closed" ${t.status === 'closed' ? 'selected' : ''}>Geschlossen</option></select></td></tr>`).join('') || '<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Tickets</td></tr>'}</tbody></table></div></div>`;
+
+    async function loadTickets() {
+        const data = await API.get('/admin/support/tickets');
+        const area = document.getElementById('admin-support');
+        const tickets = data?.tickets || [];
+        const sc = {}; const ac = { ai: 0, human: 0 };
+        tickets.forEach(t => { sc[t.status] = (sc[t.status] || 0) + 1; ac[t.assigned_to] = (ac[t.assigned_to] || 0) + 1; });
+
+        area.innerHTML = `
+        <div class="kpi-grid mb-4">
+            <div class="card kpi-card"><div class="kpi-label">Gesamt</div><div class="kpi-value">${tickets.length}</div></div>
+            <div class="card kpi-card"><div class="kpi-label">Offen</div><div class="kpi-value" style="color:var(--warning);">${sc.open ?? 0}</div></div>
+            <div class="card kpi-card"><div class="kpi-label">In Bearbeitung</div><div class="kpi-value">${sc.in_progress ?? 0}</div></div>
+            <div class="card kpi-card"><div class="kpi-label">🤖 KI-Agent</div><div class="kpi-value" style="color:#8B5CF6;">${ac.ai ?? 0}</div></div>
+            <div class="card kpi-card"><div class="kpi-label">Geloest</div><div class="kpi-value" style="color:var(--success);">${sc.resolved ?? 0}</div></div>
+        </div>
+        <div class="card"><div class="table-wrap"><table><thead><tr>
+            <th>Betreff</th><th>Von</th><th>Status</th><th>Zugewiesen</th><th>Prioritaet</th><th>Erstellt</th>
+        </tr></thead><tbody id="support-tbody"></tbody></table></div></div>`;
+
+        const tbody = document.getElementById('support-tbody');
+        if (!tickets.length) { tbody.innerHTML = '<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Tickets</td></tr>'; return; }
+
+        tbody.innerHTML = tickets.map(t => `<tr>
+            <td class="font-semibold">${H.esc(t.subject)}</td>
+            <td class="text-sm">${H.esc(t.first_name || t.user_name || t.email || t.user_email || '')}</td>
+            <td><select class="form-select st-status" data-id="${t.id}" style="width:auto;padding:4px 8px;font-size:12px;">
+                <option value="open" ${t.status === 'open' ? 'selected' : ''}>Offen</option>
+                <option value="in_progress" ${t.status === 'in_progress' ? 'selected' : ''}>In Bearbeitung</option>
+                <option value="resolved" ${t.status === 'resolved' ? 'selected' : ''}>Geloest</option>
+                <option value="closed" ${t.status === 'closed' ? 'selected' : ''}>Geschlossen</option>
+            </select></td>
+            <td><select class="form-select st-assign" data-id="${t.id}" style="width:auto;padding:4px 8px;font-size:12px;">
+                <option value="ai" ${t.assigned_to === 'ai' ? 'selected' : ''}>🤖 KI-Agent</option>
+                <option value="human" ${t.assigned_to === 'human' ? 'selected' : ''}>👤 Mensch</option>
+            </select></td>
+            <td><span class="badge badge-${t.priority === 'high' || t.priority === 'urgent' ? 'danger' : t.priority === 'medium' ? 'warning' : 'neutral'}">${t.priority || 'normal'}</span></td>
+            <td class="text-sm text-muted">${t.created_at ? new Date(t.created_at).toLocaleDateString('de-DE') : '-'}</td>
+        </tr>`).join('');
+
+        tbody.querySelectorAll('.st-status').forEach(sel => {
+            sel.addEventListener('change', async () => {
+                await API.patch(`/admin/support/tickets/${sel.dataset.id}`, { status: sel.value });
+                Toast.success('Status aktualisiert!'); loadTickets();
+            });
+        });
+        tbody.querySelectorAll('.st-assign').forEach(sel => {
+            sel.addEventListener('change', async () => {
+                await API.patch(`/admin/support/tickets/${sel.dataset.id}`, { assigned_to: sel.value });
+                Toast.success(sel.value === 'ai' ? 'KI-Agent uebernimmt!' : 'Mensch uebernimmt!'); loadTickets();
+            });
+        });
+    }
+    loadTickets();
 }
 
 // ═══════════════════════════════════════════════════
