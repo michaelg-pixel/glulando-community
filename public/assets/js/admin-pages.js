@@ -91,7 +91,7 @@ async function PageAdminWebinars(_, el) {
         const webinars = data?.webinars || [];
         if (!webinars.length) { area.innerHTML = `<div class="empty-state"><div class="icon">🎥</div><h3>Noch keine Webinare</h3><p class="text-muted">Erstelle dein erstes EverWebinar-Style Webinar.</p></div>`; return; }
         area.innerHTML = webinars.map(w => `
-            <div class="card mb-3" style="border-left:3px solid ${w.status === 'live' ? 'var(--danger)' : w.status === 'ended' ? 'var(--success)' : .status === 'upcoming' ? 'var(--warning)' : 'var(--border)'};">
+            <div class="card mb-3" style="border-left:3px solid ${w.status === 'live' ? 'var(--danger)' : w.status === 'ended' ? 'var(--success)' : 'var(--warning)'};">
                 <div class="card-body"><div class="flex justify-between items-center">
                     <div style="flex:1;">
                         <div class="flex items-center gap-3 mb-2">
