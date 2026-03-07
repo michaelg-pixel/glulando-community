@@ -77,7 +77,6 @@ async function downloadAvv(memberId) {
     const w = window.open('', '_blank');
     w.document.write(html);
     w.document.close();
-    Toast.success('AVV-Dokument geoeffnet');
 }
 
 // ═══════════════════════════════════════════
@@ -123,11 +122,10 @@ async function showMemberDetail(id) {
 }
 
 // ═══════════════════════════════════════════
-// LOGIN AS MEMBER
+// LOGIN AS MEMBER (kein confirm-Dialog)
 // ═══════════════════════════════════════════
 
 async function loginAsMember(id, name) {
-    if (!confirm(`Als "${name}" einloggen? (30 Min, Member sieht nichts)`)) return;
     const res = await API.post(`/admin/members/${id}/login-as`);
     if (!res?.token) { Toast.error('Login fehlgeschlagen'); return; }
     window.open(res.url + '?imp_token=' + encodeURIComponent(res.token), '_blank');
