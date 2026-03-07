@@ -1,5 +1,6 @@
 /**
- * glulando — Guest Preview v3.2 (Conversion-Optimized)
+ * glulando — Guest Preview v3.3 (Conversion-Optimized)
+ * v3.3: Re-resolve fix für 404-Flash (Route wird nach Boot registriert)
  * - Subdomain vs Hauptdomain Erkennung
  * - Interaktiver KI-Chat (3 Nachrichten, localStorage-Schutz)
  * - Ausführliche Benefit-Texte
@@ -86,18 +87,13 @@ Router.add('/guest', async (_, el) => {
       .gp-logo{font-size:20px;font-weight:800;margin-bottom:10px}
       .gp-logo span{opacity:.6}
       .gp-trust{display:flex;gap:18px;justify-content:center;flex-wrap:wrap;margin-top:14px;font-size:12px;opacity:.8}
-
       .gp-main{max-width:820px;margin:0 auto;padding:0 16px}
-
-      /* PULSE CTA */
       @keyframes gpGlow{0%,100%{box-shadow:0 4px 14px rgba(30,64,175,.2)}50%{box-shadow:0 4px 24px rgba(30,64,175,.45)}}
       .gp-cta-pulse{animation:gpGlow 2.5s ease-in-out infinite}
       .gp-rbtn{background:var(--gp);color:#fff;padding:13px 28px;border-radius:10px;font-weight:700;font-size:15px;border:none;cursor:pointer;text-decoration:none;display:inline-block;transition:transform .15s}
       .gp-rbtn:hover{transform:translateY(-2px)}
       .gp-rbtn-w{background:rgba(255,255,255,.15);color:#fff;border:2px solid rgba(255,255,255,.3)}
       .gp-dual{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:18px}
-
-      /* CHAT */
       .gp-chat-section{margin:-18px 0 0;position:relative;z-index:2}
       .gp-cc{background:#fff;border-radius:16px;box-shadow:0 8px 32px rgba(0,0,0,.1);overflow:hidden;position:relative}
       .gp-ch{padding:12px 16px;background:linear-gradient(90deg,#059669,#10B981);color:#fff;display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px}
@@ -125,8 +121,6 @@ Router.add('/guest', async (_, el) => {
       .gp-ov.show{display:flex}
       .gp-ov h3{font-size:20px;font-weight:800;margin:0 0 6px}
       .gp-ov p{color:#6B7280;font-size:14px;margin:0 0 18px;max-width:340px}
-
-      /* BENEFITS */
       .gp-sec{margin:36px 0}
       .gp-sec h2{font-size:20px;font-weight:800;margin:0 0 4px}
       .gp-sec>p{font-size:13px;color:#6B7280;margin:0 0 18px}
@@ -136,21 +130,17 @@ Router.add('/guest', async (_, el) => {
       .gp-ben-ico{font-size:28px;flex-shrink:0;width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:#F0F9FF;border-radius:12px}
       .gp-ben-item h3{font-size:15px;font-weight:700;margin:0 0 4px;color:#111827}
       .gp-ben-item p{font-size:13px;color:#6B7280;margin:0;line-height:1.55}
-
       .gp-social{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:24px 0}
       .gp-sc{text-align:center;padding:14px 8px;background:#fff;border:1px solid #E5E7EB;border-radius:12px}
       .gp-sc-n{font-size:22px;font-weight:800;color:var(--gp)}
       .gp-sc-l{font-size:11px;color:#9CA3AF;margin-top:2px}
-
       .gp-bottom{background:linear-gradient(135deg,var(--gp),#3B82F6);border-radius:16px;padding:32px 24px;text-align:center;color:#fff;margin:32px 0}
       .gp-bottom h2{font-size:20px;font-weight:800;margin:0 0 6px}
       .gp-bottom p{opacity:.85;margin:0 0 18px;font-size:14px}
-
       .gp-footer{text-align:center;padding:20px 16px;font-size:13px;color:#9CA3AF;border-top:1px solid #E5E7EB}
       .gp-footer a{color:#6B7280;text-decoration:none;margin:0 6px}
       .gp-footer a:hover{color:var(--gp);text-decoration:underline}
       .gp-footer-copy{margin-top:6px;font-size:11px}
-
       @keyframes gpS{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
       @keyframes gpP{0%,100%{opacity:1}50%{opacity:.5}}
       @media(max-width:640px){.gp-dual{flex-direction:column;gap:8px}.gp-dual a{width:100%;text-align:center}.gp-ms{max-height:280px}}
@@ -235,14 +225,12 @@ Router.add('/guest', async (_, el) => {
         <div class="gp-sc"><div class="gp-sc-n">98%</div><div class="gp-sc-l">Zufriedenheit</div></div>
       </div>
 
-      <!-- BENEFITS -->
       <div class="gp-sec">
         <h2>${isSub ? 'Was dich nach der Anmeldung erwartet' : 'Was deine Community alles kann'}</h2>
         <p>${isSub ? 'Alles was du für dein Business brauchst — an einem Ort.' : 'White-Label. Dein Branding. Deine Kunden. Maximale Zeitersparnis durch KI.'}</p>
         ${isSub ? memberBenefits : adminBenefits}
       </div>
 
-      <!-- BOTTOM CTA -->
       <div class="gp-bottom">
         <h2>${isSub ? 'Bereit loszulegen?' : 'Starte jetzt — in 2 Minuten live'}</h2>
         <p>${isSub ? 'Registriere dich kostenlos und erhalte sofort Zugang zu allen Features.' : 'Eigene Community, KI-Coach, Kurse, Webinare — alles inklusive. Keine Programmierkenntnisse nötig.'}</p>
@@ -270,7 +258,7 @@ Router.add('/guest', async (_, el) => {
 
     </div>`;
 
-    if (used >= MAX) return; // Chat bereits verbraucht
+    if (used >= MAX) return;
 
     const msgs = document.getElementById('gp-ms');
     const input = document.getElementById('gp-in');
@@ -327,5 +315,12 @@ Router.add('/guest', async (_, el) => {
     if (sugs) sugs.addEventListener('click', e => { const b = e.target.closest('.gp-s'); if (b) send(b.dataset.q); });
 
 }, { auth: false });
+
+// ═══ FIX: Re-resolve wenn Boot bereits vor Route-Registrierung lief ═══
+// app.js Boot-IIFE resolvet /guest bevor dieses Script geladen ist → 404 Flash
+// Dieser Re-Resolve korrigiert das sofort nach Registrierung
+if (location.pathname === '/guest' && !State.token) {
+    Router.resolve();
+}
 
 })();
