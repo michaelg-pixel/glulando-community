@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Support v2.0
+ * glulando — Admin Support v2.1
  * Redesign: Ticket-Liste (Tabelle) + Ticket-Detail (eigene Ansicht mit Sidebar)
- * Referenz: empfehlungen.cloud Ticket-System
+ * FIX v2.1: Filter horizontal nebeneinander (4-spaltig + Button)
  */
 
 async function PageAdminSupport(_, el) {
@@ -14,7 +14,6 @@ async function PageAdminSupport(_, el) {
 
     const root = () => document.getElementById('support-root');
 
-    // ── HELPERS ──
     const stsBadge = (s) => {
         const m = { open:['Offen','#F59E0B'], in_progress:['In Arbeit','#3B82F6'], waiting:['Warte auf Kunde','#F97316'], resolved:['Gelöst','#22C55E'], closed:['Geschlossen','#6B7280'] };
         const [l,c] = m[s] || [s||'—','#6B7280'];
@@ -23,7 +22,7 @@ async function PageAdminSupport(_, el) {
     const priDot = (p) => {
         const c = { urgent:'#EF4444', high:'#F97316', normal:'#3B82F6', low:'#22C55E' };
         const l = { urgent:'Dringend', high:'Hoch', normal:'Normal', low:'Niedrig' };
-        return `<span style="display:flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:50%;background:${c[p]||c.normal};display:inline-block;"></span> ${l[p]||'Normal'}</span>`;
+        return `<span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:50%;background:${c[p]||c.normal};display:inline-block;"></span> ${l[p]||'Normal'}</span>`;
     };
 
     // ══════════════════════════════════════════════
@@ -39,7 +38,7 @@ async function PageAdminSupport(_, el) {
 
         r.innerHTML = `
         <p class="text-muted mb-4">Kundenanfragen verwalten</p>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;" class="mb-4">
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;" class="mb-4" id="stats-grid">
             <div class="card" style="padding:16px;display:flex;align-items:center;gap:14px;">
                 <div style="width:44px;height:44px;border-radius:10px;background:rgba(239,68,68,.15);display:flex;align-items:center;justify-content:center;font-size:20px;">💬</div>
                 <div><div style="font-size:24px;font-weight:700;">${s.open_count||0}</div><div class="text-sm text-muted">Offene Tickets</div></div>
@@ -58,12 +57,12 @@ async function PageAdminSupport(_, el) {
             </div>
         </div>
         <div class="card mb-4" style="padding:16px;">
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr)) auto;gap:12px;align-items:end;">
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr auto;gap:12px;align-items:end;" id="filter-grid">
                 <div><label class="form-label" style="font-size:12px;">Status</label><select class="form-select" id="f-status"><option value="">Alle Status</option><option value="open">Offen</option><option value="in_progress">In Arbeit</option><option value="waiting">Warte auf Kunde</option><option value="resolved">Gelöst</option><option value="closed">Geschlossen</option></select></div>
                 <div><label class="form-label" style="font-size:12px;">Priorität</label><select class="form-select" id="f-priority"><option value="">Alle</option><option value="urgent">Dringend</option><option value="high">Hoch</option><option value="normal">Normal</option><option value="low">Niedrig</option></select></div>
                 <div><label class="form-label" style="font-size:12px;">Kategorie</label><select class="form-select" id="f-category"><option value="">Alle</option><option value="technical">Technisch</option><option value="billing">Abrechnung</option><option value="content">Inhalte</option><option value="account">Account</option><option value="general">Allgemein</option></select></div>
                 <div><label class="form-label" style="font-size:12px;">Suche</label><input class="form-input" id="f-search" placeholder="Ticket-Nr., Betreff, Kunde..."></div>
-                <button class="btn btn-primary" id="filter-btn" style="height:40px;">🔍 Filtern</button>
+                <button class="btn btn-primary" id="filter-btn" style="height:40px;white-space:nowrap;">🔍 Filtern</button>
             </div>
         </div>
         <div class="card" style="overflow-x:auto;">
@@ -90,15 +89,20 @@ async function PageAdminSupport(_, el) {
             </table>
         </div>`;
 
+        // Responsive: auf Mobil stacken
+        if (window.innerWidth <= 768) {
+            const sg = document.getElementById('stats-grid'); if (sg) sg.style.gridTemplateColumns = 'repeat(2,1fr)';
+            const fg = document.getElementById('filter-grid'); if (fg) fg.style.gridTemplateColumns = '1fr 1fr';
+        }
+
         r.querySelectorAll('.ticket-link').forEach(a => a.addEventListener('click', e => { e.preventDefault(); renderDetail(parseInt(a.dataset.id)); }));
         document.getElementById('filter-btn')?.addEventListener('click', async () => {
             const qs = new URLSearchParams();
             const sv = document.getElementById('f-status').value; if (sv) qs.set('status', sv);
             const pv = document.getElementById('f-priority').value; if (pv) qs.set('priority', pv);
-            const cv = document.getElementById('f-category').value; if (cv) qs.set('category', cv);  
+            const cv = document.getElementById('f-category').value; if (cv) qs.set('category', cv);
             const sq = document.getElementById('f-search').value.trim(); if (sq) qs.set('search', sq);
             const fd = await API.get('/admin/support/tickets?' + qs.toString());
-            // Re-render with filtered data — simplified: just reload
             renderList();
         });
     }
@@ -123,7 +127,6 @@ async function PageAdminSupport(_, el) {
                 <div class="card mb-3" style="padding:16px;">
                     <div class="flex justify-between items-start flex-wrap gap-2 mb-1">
                         <div><span style="color:#3B82F6;font-weight:700;font-family:monospace;">TKT-${String(t.id).padStart(5,'0')}</span> ${stsBadge(t.status)}</div>
-                        <div class="text-sm text-muted">⋮</div>
                     </div>
                     <h2 style="margin:4px 0 8px;font-size:18px;">${H.esc(t.subject||'Kein Betreff')}</h2>
                     <div class="text-sm text-muted">👤 ${H.esc(name)} · 🏷 ${catLabel} · ${priDot(t.priority)} · 📅 ${t.created_at?new Date(t.created_at).toLocaleString('de-DE'):''}</div>
@@ -143,54 +146,26 @@ async function PageAdminSupport(_, el) {
                 </div>
             </div>
             <div id="detail-sidebar">
-                <div class="card mb-3" style="padding:14px;">
-                    <h4 style="margin:0 0 8px;font-size:13px;">✏ Status ändern</h4>
-                    <select class="form-select" id="td-status">${['open','in_progress','waiting','resolved','closed'].map(s=>`<option value="${s}" ${t.status===s?'selected':''}>${{open:'Offen',in_progress:'In Arbeit',waiting:'Warte auf Kunde',resolved:'Gelöst',closed:'Geschlossen'}[s]}</option>`).join('')}</select>
-                </div>
-                <div class="card mb-3" style="padding:14px;">
-                    <h4 style="margin:0 0 8px;font-size:13px;">🎯 Priorität</h4>
-                    <select class="form-select" id="td-priority">${['low','normal','high','urgent'].map(p=>`<option value="${p}" ${t.priority===p?'selected':''}>${{low:'🟢 Niedrig',normal:'🔵 Normal',high:'🟠 Hoch',urgent:'🔴 Dringend'}[p]}</option>`).join('')}</select>
-                </div>
-                <div class="card mb-3" style="padding:14px;">
-                    <h4 style="margin:0 0 8px;font-size:13px;">👤 Zuweisen</h4>
-                    <select class="form-select" id="td-assigned"><option value="ai" ${t.assigned_to==='ai'?'selected':''}>🤖 KI-Agent</option><option value="human" ${t.assigned_to==='human'?'selected':''}>🛡️ Mensch</option></select>
-                </div>
+                <div class="card mb-3" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">✏ Status ändern</h4><select class="form-select" id="td-status">${['open','in_progress','waiting','resolved','closed'].map(s=>`<option value="${s}" ${t.status===s?'selected':''}>${{open:'Offen',in_progress:'In Arbeit',waiting:'Warte auf Kunde',resolved:'Gelöst',closed:'Geschlossen'}[s]}</option>`).join('')}</select></div>
+                <div class="card mb-3" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">🎯 Priorität</h4><select class="form-select" id="td-priority">${['low','normal','high','urgent'].map(p=>`<option value="${p}" ${t.priority===p?'selected':''}>${{low:'🟢 Niedrig',normal:'🔵 Normal',high:'🟠 Hoch',urgent:'🔴 Dringend'}[p]}</option>`).join('')}</select></div>
+                <div class="card mb-3" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">👤 Zuweisen</h4><select class="form-select" id="td-assigned"><option value="ai" ${t.assigned_to==='ai'?'selected':''}>🤖 KI-Agent</option><option value="human" ${t.assigned_to==='human'?'selected':''}>🛡️ Mensch</option></select></div>
                 <button class="btn btn-primary btn-block mb-3" id="save-meta-btn">💾 Änderungen speichern</button>
-                <div class="card mb-3" style="padding:14px;">
-                    <h4 style="margin:0 0 8px;font-size:13px;">📋 Details</h4>
-                    <table style="width:100%;font-size:12px;"><tbody>
-                        <tr><td class="text-muted" style="padding:3px 0;">Erstellt:</td><td style="text-align:right;padding:3px 0;">${t.created_at?new Date(t.created_at).toLocaleString('de-DE'):''}</td></tr>
-                        <tr><td class="text-muted" style="padding:3px 0;">Aktualisiert:</td><td style="text-align:right;padding:3px 0;">${t.updated_at?new Date(t.updated_at).toLocaleString('de-DE'):''}</td></tr>
-                        <tr><td class="text-muted" style="padding:3px 0;">Antworten:</td><td style="text-align:right;padding:3px 0;font-weight:700;">${t.message_count||0}</td></tr>
-                    </tbody></table>
-                </div>
-                <div class="card" style="padding:14px;">
-                    <h4 style="margin:0 0 8px;font-size:13px;">👤 Kunde</h4>
-                    <table style="width:100%;font-size:12px;"><tbody>
-                        <tr><td class="text-muted" style="padding:3px 0;">Name:</td><td style="text-align:right;padding:3px 0;">${H.esc(name)}</td></tr>
-                        <tr><td class="text-muted" style="padding:3px 0;">E-Mail:</td><td style="text-align:right;padding:3px 0;word-break:break-all;">${H.esc(t.email||'')}</td></tr>
-                    </tbody></table>
-                </div>
+                <div class="card mb-3" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">📋 Details</h4><table style="width:100%;font-size:12px;"><tbody><tr><td class="text-muted" style="padding:3px 0;">Erstellt:</td><td style="text-align:right;padding:3px 0;">${t.created_at?new Date(t.created_at).toLocaleString('de-DE'):''}</td></tr><tr><td class="text-muted" style="padding:3px 0;">Aktualisiert:</td><td style="text-align:right;padding:3px 0;">${t.updated_at?new Date(t.updated_at).toLocaleString('de-DE'):''}</td></tr><tr><td class="text-muted" style="padding:3px 0;">Antworten:</td><td style="text-align:right;padding:3px 0;font-weight:700;">${t.message_count||0}</td></tr></tbody></table></div>
+                <div class="card" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">👤 Kunde</h4><table style="width:100%;font-size:12px;"><tbody><tr><td class="text-muted" style="padding:3px 0;">Name:</td><td style="text-align:right;padding:3px 0;">${H.esc(name)}</td></tr><tr><td class="text-muted" style="padding:3px 0;">E-Mail:</td><td style="text-align:right;padding:3px 0;word-break:break-all;">${H.esc(t.email||'')}</td></tr></tbody></table></div>
             </div>
         </div>`;
 
-        // Responsive
         if (window.innerWidth <= 768) document.getElementById('detail-layout').style.gridTemplateColumns = '1fr';
-
         const msgArea = document.getElementById('msg-area');
         if (msgArea) msgArea.scrollTop = msgArea.scrollHeight;
 
-        // Back
         document.getElementById('back-to-list').addEventListener('click', e => { e.preventDefault(); renderList(); });
-
-        // Save Meta
         document.getElementById('save-meta-btn').addEventListener('click', async () => {
             const payload = { status: document.getElementById('td-status').value, priority: document.getElementById('td-priority').value, assigned_to: document.getElementById('td-assigned').value };
             const rs = await API.patch(`/admin/support/tickets/${ticketId}`, payload);
             if (rs) Toast.success('Ticket aktualisiert!');
         });
 
-        // Voice
         let isRecording = false, mediaRecorder = null, audioChunks = [];
         document.getElementById('voice-btn').addEventListener('click', async () => {
             if (isRecording) {
@@ -216,7 +191,6 @@ async function PageAdminSupport(_, el) {
         });
         document.getElementById('voice-del')?.addEventListener('click', () => { document.getElementById('voice-prev').style.display = 'none'; window.__voiceBlob = null; });
 
-        // Send
         document.getElementById('send-btn').addEventListener('click', async () => {
             const text = document.getElementById('reply-text')?.value?.trim();
             const hasVoice = !!window.__voiceBlob;
@@ -225,13 +199,11 @@ async function PageAdminSupport(_, el) {
 
             const btn = document.getElementById('send-btn');
             btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
-
             const payload = { message: text || '[Sprachnachricht]', media_type: hasVoice ? 'voice' : 'text', is_internal: isInternal };
             if (hasVoice && typeof uploadVoiceBlob === 'function') {
                 const up = await uploadVoiceBlob(window.__voiceBlob, ticketId);
                 if (up?.url) payload.media_url = up.url;
             }
-
             const result = await API.post(`/admin/support/tickets/${ticketId}/messages`, payload);
             if (result) { Toast.success('Nachricht gesendet!'); window.__voiceBlob = null; renderDetail(ticketId); }
             else { btn.disabled = false; btn.innerHTML = '✈ Antwort senden'; }
@@ -243,16 +215,11 @@ async function PageAdminSupport(_, el) {
         const isAI = m.sender_type === 'ai';
         const senderName = isAgent ? 'Admin' : isAI ? 'KI-Support' : customerName;
         const senderIcon = isAgent ? '🛡️' : isAI ? '🤖' : '👤';
-        const align = isAgent || isAI ? 'right' : 'left';
         const bg = isAgent ? 'rgba(59,130,246,.1)' : isAI ? 'rgba(34,197,94,.1)' : 'var(--bg-secondary)';
         const border = isAgent ? '#3B82F6' : isAI ? '#22C55E' : 'var(--border)';
         const time = m.created_at ? new Date(m.created_at).toLocaleString('de-DE') : '';
-
         return `<div class="card mb-2" style="padding:12px 16px;border-left:3px solid ${border};background:${bg};">
-            <div class="flex justify-between items-center mb-1">
-                <span class="font-semibold text-sm">${senderIcon} ${H.esc(senderName)}</span>
-                <span class="text-sm text-muted">${time}</span>
-            </div>
+            <div class="flex justify-between items-center mb-1"><span class="font-semibold text-sm">${senderIcon} ${H.esc(senderName)}</span><span class="text-sm text-muted">${time}</span></div>
             ${m.media_type === 'voice' && m.media_url ? `<div class="text-sm text-muted mb-1">🔊 Sprachnachricht</div><audio controls src="${H.esc(m.media_url)}" style="width:100%;height:36px;"></audio>` : `<div class="text-sm" style="line-height:1.7;white-space:pre-wrap;">${H.esc(m.message||'')}</div>`}
             ${m.is_internal ? '<div class="text-sm" style="color:#F59E0B;margin-top:4px;">🔒 Interne Notiz</div>' : ''}
         </div>`;
