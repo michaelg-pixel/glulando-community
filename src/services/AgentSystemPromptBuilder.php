@@ -3,6 +3,8 @@
  * glulando.de — Agent System Prompt Builder
  * Baut dynamische System-Prompts pro Agent + WebApp.
  * Integriert automatisch alle aktiven Tools aus agent_tools.
+ *
+ * FIX 07.03.2026: Skills aus custom_skills laden (vorher: nicht-existierende 'skills' Tabelle)
  */
 
 namespace Glulando\Services;
@@ -96,25 +98,49 @@ class AgentSystemPromptBuilder
      */
     private function getBasePrompt(string $agentType, int $webappId): string
     {
-        // WebApp-Name + Skill-Kontext laden
         $webapp = $this->db->queryOne(
             "SELECT name, description FROM webapps WHERE id = ?",
             [$webappId]
         );
         $appName = $webapp->name ?? 'glulando';
 
-        // Skills laden
+        // Custom Skills aus custom_skills laden (vom Admin im Skill Builder erstellt)
         $skills = $this->db->query(
-            "SELECT name, description, system_prompt FROM skills
-             WHERE webapp_id = ? AND active = 1 ORDER BY sort_order LIMIT 20",
+            "SELECT name, description, instruction, category, situation_hint, keywords
+             FROM custom_skills
+             WHERE webapp_id = ? AND active = 1
+             ORDER BY priority DESC LIMIT 30",
             [$webappId]
         );
+
         $skillBlock = '';
         if (!empty($skills)) {
-            $skillBlock = "\n\n## Dein Expertenwissen:\n";
+            $skillBlock = "\n\n## Deine Coaching-Skills & Verhaltensregeln:\n";
+            $skillBlock .= "Befolge die folgenden Skills — sie definieren dein Verhalten, deine Methoden und deine Grenzen.\n";
+
+            $byCategory = [];
             foreach ($skills as $s) {
-                if ($s->system_prompt) {
-                    $skillBlock .= "\n### {$s->name}\n{$s->system_prompt}\n";
+                $byCategory[$s->category ?? 'execution'][] = $s;
+            }
+
+            $catLabels = [
+                'boundaries' => '🚫 Grenzen & Regeln',
+                'orientation' => '🧭 Orientierung & Einstieg',
+                'execution' => '⚡ Methoden & Umsetzung',
+                'motivation' => '💪 Motivation & Mindset',
+                'recommendation' => '🎯 Empfehlungen',
+                'knowledge_rules' => '📚 Wissensregeln',
+            ];
+
+            foreach ($byCategory as $cat => $catSkills) {
+                $label = $catLabels[$cat] ?? ucfirst($cat);
+                $skillBlock .= "\n### {$label}\n";
+                foreach ($catSkills as $s) {
+                    $skillBlock .= "\n**{$s->name}**";
+                    if ($s->situation_hint) {
+                        $skillBlock .= " _(Wann: {$s->situation_hint})_";
+                    }
+                    $skillBlock .= "\n{$s->instruction}\n";
                 }
             }
         }
