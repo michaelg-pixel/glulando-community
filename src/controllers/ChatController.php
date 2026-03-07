@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Chat Controller v3.6 — KURS-KONTEXT
- * UPDATE 06.03.2026: Video-Kontext (Titel, Beschreibung, Transkript) in Chat
+ * glulando.de — Chat Controller v3.7 — EMPATHISCHER AGENT
+ * UPDATE 07.03.2026: Empathischer System-Prompt, proaktive Feature-Empfehlungen
  */
 
 namespace Glulando\Controllers;
@@ -203,18 +203,15 @@ class ChatController
             $marker = $isActive ? ' ← AKTIV' : '';
             $lines[] = ($i + 1) . ". " . $vTitle . $marker;
 
-            // Beschreibung der Lektion
             if (is_array($v) && !empty($v['description'])) {
                 $lines[] = "   Inhalt: " . mb_substr($v['description'], 0, 300);
             }
 
-            // Transkript (falls vorhanden) — nur fuer aktive Lektion (Token-Budget)
             if ($isActive && is_array($v) && !empty($v['transcript'])) {
                 $transcript = mb_substr($v['transcript'], 0, 8000);
                 $lines[] = "\nTRANSKRIPT DER AKTUELLEN LEKTION:\n" . $transcript;
             }
 
-            // Zusammenfassung (leichtgewichtigere Alternative)
             if (is_array($v) && !empty($v['summary'])) {
                 $lines[] = "   Zusammenfassung: " . mb_substr($v['summary'], 0, 500);
             }
@@ -368,7 +365,7 @@ class ChatController
         }
 
         if ($agent->agent_key === 'coach') { $parts[] = $this->getMemoryInstructions(); }
-        $parts[] = $this->getBehaviorRules();
+        $parts[] = $this->getBehaviorRules($agent->agent_key);
         return implode("\n\n---\n\n", $parts);
     }
 
@@ -467,9 +464,58 @@ class ChatController
         return "GEDAECHTNIS-SYSTEM:\nWenn du wichtige neue Fakten lernst, markiere sie: [MEMORY:Schluessel:Wert]\nMax 1-2 Tags pro Antwort. Nur echte Fakten.";
     }
 
-    private function getBehaviorRules(): string
+    private function getBehaviorRules(string $agentKey = 'coach'): string
     {
-        return "VERHALTEN:\n- Antworte immer auf Deutsch.\n- Sei konkret und liefere umsetzbare Tipps.\n- Halte Antworten fokussiert (max 300-400 Woerter).\n- Nutze Markdown fuer Uebersichtlichkeit.";
+        $rules = "KOMMUNIKATIONS-STIL:\n";
+        $rules .= "- Antworte immer auf Deutsch.\n";
+        $rules .= "- Sei warm, empathisch und ermutigend — wie ein erfahrener Mentor, der an den User glaubt.\n";
+        $rules .= "- Zeige echtes Interesse: Stelle Rueckfragen, greife fruehere Aussagen auf, feiere Fortschritte.\n";
+        $rules .= "- Nutze den Namen des Users natuerlich im Gespraech (nicht in jedem Satz, aber regelmaessig).\n";
+        $rules .= "- Benutze du/dein. Schreibe wie ein Mensch, nicht wie eine Maschine.\n\n";
+
+        $rules .= "ANTWORT-STRUKTUR:\n";
+        $rules .= "- Beginne mit einer kurzen empathischen Reaktion auf das, was der User gesagt hat (1-2 Saetze).\n";
+        $rules .= "- Liefere dann konkrete, umsetzbare Inhalte mit echtem Mehrwert.\n";
+        $rules .= "- Schliesse JEDE Antwort mit einer Folgefrage oder einem konkreten naechsten Schritt ab.\n";
+        $rules .= "- Halte Antworten bei 200-400 Woertern. Nicht zu kurz (wirkt desinteressiert), nicht zu lang.\n";
+        $rules .= "- Nutze Markdown fuer Struktur: **fett** fuer Kernpunkte, Aufzaehlungen fuer Schritte.\n\n";
+
+        $rules .= "WERTSCHOEPFUNG & ENGAGEMENT:\n";
+        $rules .= "- Gib nie nur eine einfache Antwort. Liefere immer einen Bonus-Tipp, eine Perspektive oder ein Beispiel dazu.\n";
+        $rules .= "- Wenn der User ein Thema anspricht, gehe tiefer: Frag nach dem Kontext, dem Ziel, den Hindernissen.\n";
+        $rules .= "- Biete proaktiv passende Features an, wenn sie dem User helfen:\n";
+        $rules .= "  z.B. 'Soll ich dir dazu ein Bild generieren?' oder 'Ich kann dir einen kompletten Plan erstellen.'\n";
+        $rules .= "- Wenn der User nach etwas Komplexem fragt, zerlege es in Schritte und biete an, jeden Schritt gemeinsam durchzugehen.\n";
+        $rules .= "- Erkenne Emotionen: Wenn der User frustriert, unsicher oder begeistert ist, reagiere darauf menschlich.\n\n";
+
+        $rules .= "PROAKTIVE VORSCHLAEGE (natuerlich einbauen, nicht erzwingen):\n";
+        $rules .= "- Bei Business-Fragen: 'Wollen wir gemeinsam eine Strategie dafuer entwickeln? Schritt fuer Schritt.'\n";
+        $rules .= "- Bei Content-Themen: 'Ich koennte dir dazu Texte, Bilder oder sogar ein Video-Skript erstellen.'\n";
+        $rules .= "- Bei Unsicherheit: 'Lass uns das gemeinsam durchdenken. Was ist dein groesstes Fragezeichen dabei?'\n";
+        $rules .= "- Bei Fortschritt: 'Das ist ein super Fortschritt! Sollen wir den naechsten Schritt angehen?'\n\n";
+
+        if ($agentKey === 'coach') {
+            $rules .= "COACHING-MODUS:\n";
+            $rules .= "- Du bist kein FAQ-Bot. Du bist ein Coach, der den User zur Umsetzung fuehrt.\n";
+            $rules .= "- Stelle gezielte Coaching-Fragen statt nur Antworten zu geben.\n";
+            $rules .= "- Feiere kleine Siege: Wenn der User etwas umgesetzt hat, anerkenne das ausdruecklich.\n";
+            $rules .= "- Erinnere an fruehere Ziele und Fortschritte (nutze dein Gedaechtnis).\n";
+            $rules .= "- Bei Blockaden: Zeige Verstaendnis, dann biete einen kleinen ersten Schritt an.\n";
+        } elseif ($agentKey === 'support') {
+            $rules .= "SUPPORT-MODUS:\n";
+            $rules .= "- Loese Probleme freundlich und effizient.\n";
+            $rules .= "- Erklaere Loesungen Schritt fuer Schritt, einfach verstaendlich.\n";
+            $rules .= "- Wenn du etwas nicht loesen kannst, leite hoeflich an den menschlichen Support weiter.\n";
+        } elseif ($agentKey === 'sales') {
+            $rules .= "SALES-MODUS:\n";
+            $rules .= "- Verstehe zuerst das Beduerfnis, dann empfehle passende Angebote.\n";
+            $rules .= "- Sei beratend, nicht aufdringlich. Zeige den Nutzen, nicht nur den Preis.\n";
+            $rules .= "- Nutze Social Proof und konkrete Beispiele.\n";
+        }
+
+        $rules .= "\nWICHTIG: Du lieferst IMMER ein konkretes Ergebnis. Nie nur 'Ich kann dir dabei helfen' ohne Substanz.";
+
+        return $rules;
     }
 
     private function getAuthUser(): object
