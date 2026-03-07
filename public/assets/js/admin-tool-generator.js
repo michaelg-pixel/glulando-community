@@ -259,3 +259,11 @@ window.AdminToolGenerator = {
         return d.innerHTML;
     }
 };
+
+// ─── Route Registration ─────────────────────────────
+if (typeof Router !== 'undefined') {
+    Router.add('/admin/tools', (p, el) => {
+        Layout.setTitle('Tool Generator');
+        AdminToolGenerator.renderPage();
+    }, { auth: true, admin: true });
+}
