@@ -1,12 +1,12 @@
 <?php
 /**
- * glulando.de — Cron Runner v1.1
- * Stündliche und tägliche Aufgaben.
+ * glulando.de — Cron Runner v1.2
+ * Stündliche, tägliche und wöchentliche Aufgaben.
  *
  * Aufgaben:
- * - hourly: Coaching-Sessions aktivieren wenn Termin erreicht
- * - daily:  Booking-Erinnerungen, abgelaufene Sessions beenden,
- *           fal.ai Guthaben-Monitoring
+ * - hourly:  Coaching-Sessions aktivieren, Buchungs-Erinnerungen
+ * - daily:   Abgelaufene Sessions/Buchungen beenden, fal.ai Balance
+ * - weekly:  Stripe Payout Gebühren abrufen → lexoffice Belege
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -116,7 +116,148 @@ if ($mode === 'daily') {
     checkFalAiBalance($db);
 }
 
+// ═══════════════════════════════════════════════════
+// WÖCHENTLICH (Sonntag morgens)
+// ═══════════════════════════════════════════════════
+if ($mode === 'weekly') {
+    syncStripePayoutFees($db);
+}
+
 echo "  Fertig.\n";
+
+
+// ═══════════════════════════════════════════════════
+// STRIPE PAYOUT FEES SYNC
+// ═══════════════════════════════════════════════════
+function syncStripePayoutFees(Database $db): void
+{
+    // Payouts mit fee_cents = 0 und status = paid → Gebühren nachladen
+    $pendingPayouts = $db->query(
+        "SELECT id, stripe_payout_id, amount_cents, lexoffice_status
+         FROM stripe_payouts
+         WHERE fee_cents = 0 AND status = 'paid'
+         ORDER BY created_at DESC LIMIT 20"
+    );
+
+    if (empty($pendingPayouts)) {
+        echo "  Stripe Fees: Keine offenen Payouts\n";
+        return;
+    }
+
+    // Stripe Key laden
+    $row = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'stripe_secret_key'");
+    $stripeKey = $row->value ?? (getenv('STRIPE_SECRET_KEY') ?: '');
+    if (empty($stripeKey)) {
+        echo "  Stripe Fees: Kein Stripe-Key konfiguriert\n";
+        return;
+    }
+
+    $updated = 0;
+    foreach ($pendingPayouts as $p) {
+        $fees = fetchPayoutFees($stripeKey, $p->stripe_payout_id);
+        if ($fees === null) {
+            echo "  Stripe Fees: API-Fehler für {$p->stripe_payout_id}\n";
+            continue;
+        }
+
+        $netCents = $p->amount_cents - $fees;
+        $db->execute(
+            "UPDATE stripe_payouts SET fee_cents = ?, net_cents = ?, updated_at = NOW() WHERE id = ?",
+            [$fees, $netCents, $p->id]
+        );
+
+        echo "  Payout {$p->stripe_payout_id}: Gebühren {$fees} Cent\n";
+
+        // Wenn lexoffice-Belege noch pending → jetzt erstellen
+        if ($p->lexoffice_status === 'pending' && $fees > 0) {
+            createLexofficeBelege($db, $p, $fees, $netCents);
+        }
+
+        $updated++;
+        usleep(200000); // 200ms Pause → Stripe Rate Limit
+    }
+
+    echo "  Stripe Fees: {$updated} Payouts aktualisiert\n";
+}
+
+/**
+ * Stripe Balance Transactions für einen Payout abrufen und Gebühren summieren
+ */
+function fetchPayoutFees(string $stripeKey, string $payoutId): ?int
+{
+    $totalFees = 0;
+    $hasMore = true;
+    $startingAfter = '';
+
+    while ($hasMore) {
+        $url = "https://api.stripe.com/v1/balance_transactions?payout={$payoutId}&limit=100";
+        if ($startingAfter) {
+            $url .= "&starting_after={$startingAfter}";
+        }
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => ["Authorization: Bearer {$stripeKey}"],
+            CURLOPT_TIMEOUT => 30,
+        ]);
+        $body = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($code !== 200) return null;
+
+        $data = json_decode($body, true);
+        if (!isset($data['data'])) return null;
+
+        foreach ($data['data'] as $txn) {
+            $totalFees += abs((int)($txn['fee'] ?? 0));
+            $startingAfter = $txn['id'];
+        }
+
+        $hasMore = $data['has_more'] ?? false;
+    }
+
+    return $totalFees;
+}
+
+/**
+ * lexoffice Belege erstellen nachdem Gebühren bekannt sind
+ */
+function createLexofficeBelege(Database $db, object $payout, int $feeCents, int $netCents): void
+{
+    try {
+        $lex = new \Glulando\Services\LexofficeService();
+        if (!$lex->isConfigured()) return;
+
+        $result = $lex->createPayoutVouchers([
+            'stripe_payout_id' => $payout->stripe_payout_id,
+            'amount_cents' => $payout->amount_cents,
+            'fee_cents' => $feeCents,
+            'net_cents' => $netCents,
+            'arrival_date' => $payout->arrival_date ?? date('Y-m-d'),
+        ]);
+
+        if ($result && $result['status'] === 'created') {
+            $voucherIds = json_encode(array_filter([
+                'credit_note' => $result['credit_note_id'] ?? null,
+                'expense' => $result['expense_id'] ?? null,
+            ]));
+            $db->execute(
+                "UPDATE stripe_payouts SET lexoffice_voucher_id = ?, lexoffice_status = 'created', error_message = NULL WHERE id = ?",
+                [$voucherIds, $payout->id]
+            );
+            echo "  lexoffice Belege erstellt für {$payout->stripe_payout_id}\n";
+        } else {
+            $db->execute(
+                "UPDATE stripe_payouts SET lexoffice_status = 'error', error_message = 'Cron: Erstellung fehlgeschlagen' WHERE id = ?",
+                [$payout->id]
+            );
+        }
+    } catch (\Throwable $e) {
+        echo "  lexoffice Fehler: " . $e->getMessage() . "\n";
+    }
+}
 
 
 // ═══════════════════════════════════════════════════
