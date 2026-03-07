@@ -96,11 +96,12 @@ class AdminMemberExtController
         $sig    = hash_hmac('sha256', "{$header}.{$body}", $secret, true);
         $token  = "{$header}.{$body}." . base64_encode($sig);
 
+        // Audit-Log mit korrektem Spaltennamen
         $adminId = $GLOBALS['auth_user']->sub ?? 0;
         $this->db->query(
-            "INSERT INTO audit_log (user_id, action, entity_type, new_value, ip_address, created_at)
-             VALUES (?, 'login_as_member', 'users', ?, ?, NOW())",
-            [$adminId, "member_id={$memberId}", $_SERVER['REMOTE_ADDR'] ?? '']
+            "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
+             VALUES (?, 'login_as_member', 'users', ?, ?, ?, NOW())",
+            [$adminId, $memberId, json_encode(['member_id' => $memberId]), $_SERVER['REMOTE_ADDR'] ?? '']
         );
 
         $webapp = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$GLOBALS['webapp_id']]);
