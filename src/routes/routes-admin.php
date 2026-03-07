@@ -42,6 +42,7 @@ use Glulando\Controllers\StripeProductController;
 use Glulando\Controllers\TranscribeController;
 use Glulando\Controllers\CertificateController;
 use Glulando\Controllers\ProductCatalogController;
+use Glulando\Controllers\TelephonyController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -332,7 +333,7 @@ return function ($router) {
         $r->get('/gamification/leaderboard', [GamificationController::class, 'adminLeaderboard']);
         $r->get('/gamification/stats', [GamificationController::class, 'adminStats']);
 
-        // ─── Produktkatalog (Unified Product Catalog) ───
+        // Produktkatalog
         $r->get('/product-catalog', [ProductCatalogController::class, 'index']);
         $r->get('/product-catalog/conversions', [ProductCatalogController::class, 'conversionReport']);
         $r->get('/product-catalog/chart-data', [ProductCatalogController::class, 'chartData']);
@@ -343,6 +344,15 @@ return function ($router) {
         $r->delete('/product-catalog/{id}', [ProductCatalogController::class, 'destroy']);
         $r->post('/product-catalog/track/{id}/click', [ProductCatalogController::class, 'trackClick']);
         $r->post('/product-catalog/track/{id}/purchase', [ProductCatalogController::class, 'trackPurchase']);
+
+        // Telephony — KI-Telefon-Agent (Retell AI)
+        $r->get('/telephony/config', [TelephonyController::class, 'getConfig']);
+        $r->post('/telephony/config', [TelephonyController::class, 'saveConfig']);
+        $r->post('/telephony/test', [TelephonyController::class, 'test']);
+        $r->post('/telephony/call', [TelephonyController::class, 'call']);
+        $r->get('/telephony/calls', [TelephonyController::class, 'calls']);
+        $r->post('/telephony/batch', [TelephonyController::class, 'batch']);
+        $r->get('/telephony/costs', [TelephonyController::class, 'costs']);
 
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
