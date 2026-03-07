@@ -335,6 +335,7 @@ return function ($router) {
         // ─── Produktkatalog (Unified Product Catalog) ───
         $r->get('/product-catalog', [ProductCatalogController::class, 'index']);
         $r->get('/product-catalog/conversions', [ProductCatalogController::class, 'conversionReport']);
+        $r->get('/product-catalog/chart-data', [ProductCatalogController::class, 'chartData']);
         $r->post('/product-catalog/import', [ProductCatalogController::class, 'importExisting']);
         $r->get('/product-catalog/{id}', [ProductCatalogController::class, 'show']);
         $r->post('/product-catalog', [ProductCatalogController::class, 'store']);
