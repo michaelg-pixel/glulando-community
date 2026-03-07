@@ -1,5 +1,5 @@
 /**
- * admin-product-catalog.js v2.2 — Produktkatalog + Inline Revenue Chart
+ * admin-product-catalog.js v2.3 — Produktkatalog + Canvas Line Chart
  */
 
 // ═══ SIDEBAR-LINK ═══
@@ -24,52 +24,118 @@ const PC_CATS = {
     affiliate:   { label: 'Affiliate',    icon: '🤝', color: '#F59E0B', hint: 'Fremdes Produkt, du verdienst Provision' },
 };
 
-// ═══ REVENUE CHART ═══
-function pcRenderChart(container, rows) {
-    if (!rows.length) {
-        container.innerHTML = `<div style="text-align:center;padding:24px 16px;color:var(--text-muted);font-size:13px;">Noch keine Conversion-Daten</div>`;
-        return;
-    }
-    const sorted = [...rows].filter(r => parseFloat(r.revenue||0) > 0 || parseInt(r.conversions||0) > 0)
-        .sort((a,b) => parseFloat(b.revenue||0) - parseFloat(a.revenue||0)).slice(0, 8);
-    if (!sorted.length) {
-        container.innerHTML = `<div style="text-align:center;padding:24px 16px;color:var(--text-muted);font-size:13px;">Noch keine Umsätze</div>`;
-        return;
-    }
-    const maxRev = Math.max(...sorted.map(r => parseFloat(r.revenue||0)), 1);
-    const totalRev = sorted.reduce((s,r) => s + parseFloat(r.revenue||0), 0);
-    const totalSales = sorted.reduce((s,r) => s + parseInt(r.conversions||0), 0);
-    const totalRecs = sorted.reduce((s,r) => s + parseInt(r.recommendations||0), 0);
+// ═══ CANVAS LINE CHART ═══
+function pcDrawChart(canvas, dailyData) {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const W = rect.width; const H = 220;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
 
-    container.innerHTML = `
-    <div style="display:flex;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
-        <div style="flex:1;min-width:90px;padding:10px 14px;background:var(--bg-secondary);border-radius:10px;text-align:center;">
-            <div style="font-size:20px;font-weight:700;color:var(--success);">${totalRev.toFixed(2).replace('.',',')} €</div>
-            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Umsatz</div>
-        </div>
-        <div style="flex:1;min-width:90px;padding:10px 14px;background:var(--bg-secondary);border-radius:10px;text-align:center;">
-            <div style="font-size:20px;font-weight:700;">${totalSales}</div>
-            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Sales</div>
-        </div>
-        <div style="flex:1;min-width:90px;padding:10px 14px;background:var(--bg-secondary);border-radius:10px;text-align:center;">
-            <div style="font-size:20px;font-weight:700;">${totalRecs}</div>
-            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Empfehlungen</div>
-        </div>
-    </div>
-    <div id="pc-bars">${sorted.map(r => {
-        const rev = parseFloat(r.revenue||0);
-        const pct = (rev / maxRev * 100).toFixed(1);
-        const name = (r.name||'').length > 22 ? r.name.substring(0,20) + '…' : r.name;
-        return `<div style="margin-bottom:8px;">
-            <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;">
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%;">${H.esc(name)}</span>
-                <span style="font-weight:600;white-space:nowrap;">${rev.toFixed(2).replace('.',',')} € · ${r.conversions} Sales</span>
-            </div>
-            <div style="height:10px;background:var(--bg-secondary);border-radius:5px;overflow:hidden;">
-                <div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#3B82F6,#8B5CF6);border-radius:5px;transition:width .4s;"></div>
-            </div>
-        </div>`;
-    }).join('')}</div>`;
+    const pad = { top: 20, right: 16, bottom: 36, left: 50 };
+    const cW = W - pad.left - pad.right;
+    const cH = H - pad.top - pad.bottom;
+
+    // Build date range (last 30 days)
+    const dates = [];
+    const now = new Date();
+    for (let i = 29; i >= 0; i--) {
+        const d = new Date(now); d.setDate(d.getDate() - i);
+        dates.push(d.toISOString().split('T')[0]);
+    }
+
+    // Group data by category per day
+    const series = {};
+    Object.keys(PC_CATS).forEach(cat => { series[cat] = dates.map(() => 0); });
+    (dailyData || []).forEach(r => {
+        const idx = dates.indexOf(r.day);
+        if (idx >= 0 && series[r.category]) {
+            series[r.category][idx] += parseFloat(r.revenue || 0);
+        }
+    });
+
+    // Find max value
+    let maxVal = 0;
+    dates.forEach((_, i) => {
+        Object.keys(series).forEach(cat => { maxVal = Math.max(maxVal, series[cat][i]); });
+    });
+    if (maxVal === 0) maxVal = 10;
+    maxVal = Math.ceil(maxVal * 1.15);
+
+    // Determine text color from CSS
+    const style = getComputedStyle(document.documentElement);
+    const textMuted = style.getPropertyValue('--text-muted').trim() || '#888';
+    const borderColor = style.getPropertyValue('--border').trim() || '#333';
+
+    // Grid lines
+    ctx.strokeStyle = borderColor; ctx.lineWidth = 0.5;
+    const gridSteps = 5;
+    for (let i = 0; i <= gridSteps; i++) {
+        const y = pad.top + (cH / gridSteps) * i;
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+        const val = maxVal - (maxVal / gridSteps) * i;
+        ctx.fillStyle = textMuted; ctx.font = '11px system-ui';
+        ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+        ctx.fillText(val % 1 === 0 ? val.toString() : val.toFixed(1), pad.left - 8, y);
+    }
+
+    // X-axis labels (every ~5 days)
+    ctx.fillStyle = textMuted; ctx.font = '11px system-ui'; ctx.textAlign = 'center';
+    const labelEvery = Math.max(1, Math.floor(dates.length / 6));
+    dates.forEach((d, i) => {
+        if (i % labelEvery === 0 || i === dates.length - 1) {
+            const x = pad.left + (cW / (dates.length - 1)) * i;
+            const parts = d.split('-');
+            ctx.fillText(`${parts[2]}.${parts[1]}.`, x, H - pad.bottom + 16);
+        }
+    });
+
+    // Draw lines per category (smooth curves)
+    const activeCats = Object.keys(series).filter(cat => series[cat].some(v => v > 0));
+    activeCats.forEach(cat => {
+        const points = series[cat].map((val, i) => ({
+            x: pad.left + (cW / (dates.length - 1)) * i,
+            y: pad.top + cH - (val / maxVal) * cH
+        }));
+
+        ctx.beginPath(); ctx.strokeStyle = PC_CATS[cat].color; ctx.lineWidth = 2.5;
+        ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+
+        // Smooth bezier curve
+        points.forEach((p, i) => {
+            if (i === 0) { ctx.moveTo(p.x, p.y); return; }
+            const prev = points[i - 1];
+            const cpx = (prev.x + p.x) / 2;
+            ctx.bezierCurveTo(cpx, prev.y, cpx, p.y, p.x, p.y);
+        });
+        ctx.stroke();
+
+        // Fill area under curve with gradient
+        const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + cH);
+        grad.addColorStop(0, PC_CATS[cat].color + '30');
+        grad.addColorStop(1, PC_CATS[cat].color + '05');
+        ctx.lineTo(points[points.length - 1].x, pad.top + cH);
+        ctx.lineTo(points[0].x, pad.top + cH);
+        ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
+    });
+
+    // Legend
+    const allCats = Object.keys(PC_CATS);
+    let legendX = pad.left;
+    ctx.font = '11px system-ui'; ctx.textBaseline = 'middle';
+    allCats.forEach(cat => {
+        const c = PC_CATS[cat];
+        const hasData = activeCats.includes(cat);
+        ctx.globalAlpha = hasData ? 1 : 0.35;
+        ctx.fillStyle = c.color;
+        ctx.beginPath(); ctx.arc(legendX + 5, 10, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = textMuted; ctx.textAlign = 'left';
+        ctx.fillText(c.label, legendX + 13, 10);
+        legendX += ctx.measureText(c.label).width + 28;
+    });
+    ctx.globalAlpha = 1;
 }
 
 // ═══ HAUPTSEITE ═══
@@ -87,10 +153,13 @@ async function PageAdminProductCatalog(_, el) {
     </div>
     <div class="card mb-4" style="border-radius:12px;">
         <div class="card-body" style="padding:16px;">
-            <div class="flex justify-between items-center mb-3" style="flex-wrap:wrap;gap:8px;">
-                <span class="font-semibold" style="font-size:14px;">📊 Umsatz & Conversions (30 Tage)</span>
+            <div class="flex justify-between items-center mb-2" style="flex-wrap:wrap;gap:8px;">
+                <span class="font-semibold" style="font-size:14px;">📊 Umsatz (30 Tage)</span>
+                <div id="pc-chart-totals" style="font-size:12px;color:var(--text-muted);"></div>
             </div>
-            <div id="pc-chart"><div class="skeleton" style="height:120px;border-radius:8px;"></div></div>
+            <div id="pc-chart-wrap" style="width:100%;position:relative;">
+                <canvas id="pc-chart-canvas" style="width:100%;"></canvas>
+            </div>
         </div>
     </div>
     <div class="flex gap-2 mb-4 flex-wrap" id="pc-filters">
@@ -102,8 +171,25 @@ async function PageAdminProductCatalog(_, el) {
     let curFilter = '';
 
     // Load chart
-    API.get('/admin/product-catalog/conversions?days=30').then(d => {
-        pcRenderChart(document.getElementById('pc-chart'), d?.report || []);
+    API.get('/admin/product-catalog/chart-data?days=30').then(d => {
+        const canvas = document.getElementById('pc-chart-canvas');
+        if (!canvas) return;
+        pcDrawChart(canvas, d?.daily || []);
+        const t = d?.totals || {};
+        const totalsEl = document.getElementById('pc-chart-totals');
+        if (totalsEl) {
+            const rev = parseFloat(t.revenue || 0);
+            totalsEl.innerHTML = `<strong style="color:var(--success);">${rev.toFixed(2).replace('.',',')} €</strong> · ${t.sales || 0} Sales`;
+        }
+        // Redraw on resize
+        let resizeTimer;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                const c = document.getElementById('pc-chart-canvas');
+                if (c) pcDrawChart(c, d?.daily || []);
+            }, 200);
+        });
     }).catch(() => {});
 
     async function load() {
@@ -268,19 +354,14 @@ async function pcOpenEditor(id, onSave) {
             <div class="card mb-3" style="border:1px solid var(--border);border-radius:10px;">
                 <div class="card-body" style="padding:12px 16px;">
                     <div class="font-semibold mb-2" style="font-size:14px;">🤖 KI-Agent Kontext</div>
-
                     <label class="form-label">Zielgruppe</label>
                     <input class="form-input mb-2" id="pc-audience" value="${H.esc(v('target_audience'))}" placeholder="Für wen?">
-
                     <label class="form-label">Pain Points</label>
                     <textarea class="form-input mb-2" id="pc-pain" rows="2" placeholder="Welches Problem?">${H.esc(v('pain_points'))}</textarea>
-
                     <label class="form-label">Benefits</label>
                     <textarea class="form-input mb-2" id="pc-benefits" rows="2" placeholder="Was bekommt der Kunde?">${H.esc(v('benefits'))}</textarea>
-
                     <label class="form-label">Empfehlungs-Hinweis</label>
                     <textarea class="form-input mb-2" id="pc-hint" rows="2" placeholder="Wann soll der Agent empfehlen?">${H.esc(v('ai_pitch_hint'))}</textarea>
-
                     <div class="grid-2 gap-3">
                         <div><label class="form-label">Priorität (1-10)</label>
                             <input class="form-input" id="pc-priority" type="number" min="1" max="10" value="${v('priority',5)}"></div>
