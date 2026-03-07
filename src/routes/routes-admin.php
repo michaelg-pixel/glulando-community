@@ -19,6 +19,7 @@ use Glulando\Controllers\LandingPageWizardController;
 use Glulando\Controllers\WebinarLandingGeneratorController;
 use Glulando\Controllers\SkillController;
 use Glulando\Controllers\RagController;
+use Glulando\Controllers\RagImageController;
 use Glulando\Controllers\CreditSettingsController;
 use Glulando\Controllers\CreditCalcController;
 use Glulando\Controllers\ApiIntegrationController;
@@ -161,6 +162,7 @@ return function ($router) {
         $r->post('/rag/sources/pdf', [RagController::class, 'importPdf']);
         $r->post('/rag/sources/youtube', [RagController::class, 'importYouTube']);
         $r->post('/rag/sources/url', [RagController::class, 'importUrl']);
+        $r->post('/rag/sources/image', [RagImageController::class, 'importImage']);
         $r->delete('/rag/sources/{id}', [RagController::class, 'deleteSource']);
         $r->post('/rag/sources/{id}/reindex', [RagController::class, 'reindexSource']);
         $r->get('/rag/settings', [RagController::class, 'getSettings']);
