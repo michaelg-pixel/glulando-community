@@ -2,7 +2,7 @@
  * glulando SPA — Admin RAG Wissensdatenbank
  * Wissensquellen hochladen, verwalten, Statistiken einsehen.
  * 
- * UPDATE 03.03.2026: Fix API response handling (API.request gibt data.data zurueck)
+ * UPDATE 07.03.2026: Bild-Upload als Wissensquelle (Vision-API Beschreibung)
  * Tabs: Quellen | Import | Einstellungen
  * REGEL: < 300 Zeilen!
  */
@@ -23,12 +23,11 @@ window.PageAdminRag = async function(params, el) {
     </div>
     <div id="rag-content"><div class="skeleton" style="height:300px"></div></div>`;
 
-    const typeIcons = { youtube_video:'📹', youtube_channel:'📺', pdf:'📄', text:'✏️', audio:'🎙️', video:'🎥', url:'🌐' };
-    const typeLabels = { youtube_video:'YouTube', youtube_channel:'YT-Kanal', pdf:'PDF', text:'Text', audio:'Audio', video:'Video', url:'URL' };
+    const typeIcons = { youtube_video:'📹', youtube_channel:'📺', pdf:'📄', text:'✏️', audio:'🎙️', video:'🎥', url:'🌐', image:'🖼️' };
+    const typeLabels = { youtube_video:'YouTube', youtube_channel:'YT-Kanal', pdf:'PDF', text:'Text', audio:'Audio', video:'Video', url:'URL', image:'Bild' };
     const statusBadge = { active:'success', processing:'warning', pending:'info', error:'danger', deleted:'neutral' };
     const statusLabel = { active:'✅ Aktiv', processing:'⏳ Wird verarbeitet', pending:'🕐 Ausstehend', error:'❌ Fehler', deleted:'🗑️ Geloescht' };
 
-    // Stats laden — API.get gibt bereits data.data zurueck
     async function loadStats() {
         const s = await API.get('/admin/rag/stats') || {};
         document.getElementById('rag-stats').innerHTML = `
@@ -53,7 +52,7 @@ window.PageAdminRag = async function(params, el) {
     async function renderSources(tc) {
         const sources = await API.get('/admin/rag/sources') || [];
         if (!Array.isArray(sources) || !sources.length) {
-            tc.innerHTML = `<div class="empty-state"><div class="icon">🧠</div><h3>Noch kein Wissen hinterlegt</h3><p>Importiere YouTube-Videos, PDFs, URLs oder eigene Texte, damit dein KI-Coach auf dein Expertenwissen zugreifen kann.</p><button class="btn btn-primary mt-3" onclick="document.querySelector('#rag-tabs .tab[data-tab=import]').click()">📥 Jetzt importieren</button></div>`;
+            tc.innerHTML = `<div class="empty-state"><div class="icon">🧠</div><h3>Noch kein Wissen hinterlegt</h3><p>Importiere YouTube-Videos, PDFs, Bilder, URLs oder eigene Texte, damit dein KI-Coach auf dein Expertenwissen zugreifen kann.</p><button class="btn btn-primary mt-3" onclick="document.querySelector('#rag-tabs .tab[data-tab=import]').click()">📥 Jetzt importieren</button></div>`;
             return;
         }
         tc.innerHTML = sources.map(s => `
@@ -104,7 +103,7 @@ window.PageAdminRag = async function(params, el) {
             <div class="card"><div class="card-header"><h3>📹 YouTube-Video</h3></div><div class="card-body">
                 <p class="text-sm text-muted mb-3">Gemini analysiert das Video und extrahiert automatisch den kompletten Inhalt.</p>
                 <input class="form-input mb-2" id="rag-yt-url" placeholder="https://youtube.com/watch?v=...">
-                <input class="form-input mb-3" id="rag-yt-title" placeholder="Titel (optional, wird automatisch erkannt)">
+                <input class="form-input mb-3" id="rag-yt-title" placeholder="Titel (optional)">
                 <button class="btn btn-primary btn-sm" id="rag-yt-btn">📹 Video importieren</button>
             </div></div>
             <div class="card"><div class="card-header"><h3>🌐 Website-URL</h3></div><div class="card-body">
@@ -115,9 +114,16 @@ window.PageAdminRag = async function(params, el) {
             </div></div>
             <div class="card"><div class="card-header"><h3>📄 PDF hochladen</h3></div><div class="card-body">
                 <p class="text-sm text-muted mb-3">E-Books, Skripte, Anleitungen — Text wird automatisch extrahiert.</p>
-                <input class="form-input mb-2" id="rag-pdf-title" placeholder="Titel (optional, Dateiname als Fallback)">
+                <input class="form-input mb-2" id="rag-pdf-title" placeholder="Titel (optional)">
                 <input type="file" accept=".pdf" class="form-input mb-3" id="rag-pdf-file">
                 <button class="btn btn-primary btn-sm" id="rag-pdf-btn">📄 PDF importieren</button>
+            </div></div>
+            <div class="card"><div class="card-header"><h3>🖼️ Bild hochladen</h3></div><div class="card-body">
+                <p class="text-sm text-muted mb-3">Screenshots, Produktbilder, Webseiten — KI beschreibt das Bild automatisch als Wissensquelle.</p>
+                <input class="form-input mb-2" id="rag-img-title" placeholder="Titel (z.B. Screenshot Startseite)">
+                <input type="file" accept=".jpg,.jpeg,.png,.webp,.gif" class="form-input mb-3" id="rag-img-file">
+                <div id="rag-img-preview" class="mb-3" style="display:none;"><img id="rag-img-thumb" style="max-height:120px;border-radius:8px;border:1px solid var(--border);"></div>
+                <button class="btn btn-primary btn-sm" id="rag-img-btn">🖼️ Bild importieren</button>
             </div></div>
             <div class="card"><div class="card-header"><h3>✏️ Text eingeben</h3></div><div class="card-body">
                 <p class="text-sm text-muted mb-3">Eigene Methoden, FAQs, Erfahrungen — direkt eintippen.</p>
@@ -126,6 +132,18 @@ window.PageAdminRag = async function(params, el) {
                 <button class="btn btn-primary btn-sm" id="rag-text-btn">✏️ Text importieren</button>
             </div></div>
         </div>`;
+
+        // Bild-Preview
+        document.getElementById('rag-img-file').addEventListener('change', (e) => {
+            const f = e.target.files[0];
+            if (f) {
+                const url = URL.createObjectURL(f);
+                document.getElementById('rag-img-thumb').src = url;
+                document.getElementById('rag-img-preview').style.display = 'block';
+            } else {
+                document.getElementById('rag-img-preview').style.display = 'none';
+            }
+        });
 
         // YouTube Import
         document.getElementById('rag-yt-btn').addEventListener('click', async () => {
@@ -149,7 +167,7 @@ window.PageAdminRag = async function(params, el) {
             btn.disabled = false; btn.textContent = '🌐 URL importieren';
         });
 
-        // PDF Upload — nutzt fetch direkt wegen FormData
+        // PDF Upload
         document.getElementById('rag-pdf-btn').addEventListener('click', async () => {
             const fileInput = document.getElementById('rag-pdf-file');
             if (!fileInput.files.length) { Toast.error('PDF-Datei auswaehlen!'); return; }
@@ -165,6 +183,24 @@ window.PageAdminRag = async function(params, el) {
                 else Toast.error(res?.message || 'PDF-Import fehlgeschlagen');
             } catch (e) { Toast.error('Upload-Fehler: ' + e.message); }
             btn.disabled = false; btn.textContent = '📄 PDF importieren';
+        });
+
+        // Bild Upload
+        document.getElementById('rag-img-btn').addEventListener('click', async () => {
+            const fileInput = document.getElementById('rag-img-file');
+            if (!fileInput.files.length) { Toast.error('Bilddatei auswaehlen!'); return; }
+            const btn = document.getElementById('rag-img-btn');
+            btn.disabled = true; btn.textContent = '⏳ KI analysiert Bild...';
+            const fd = new FormData();
+            fd.append('file', fileInput.files[0]);
+            fd.append('title', document.getElementById('rag-img-title').value.trim());
+            try {
+                const resp = await fetch('/api/v1/admin/rag/sources/image', { method: 'POST', headers: { 'Authorization': 'Bearer ' + State.token }, body: fd });
+                const res = await resp.json();
+                if (res?.success) { Toast.success(res.message || 'Bild importiert!'); fileInput.value = ''; document.getElementById('rag-img-title').value = ''; document.getElementById('rag-img-preview').style.display = 'none'; loadStats(); }
+                else Toast.error(res?.message || 'Bild-Import fehlgeschlagen');
+            } catch (e) { Toast.error('Upload-Fehler: ' + e.message); }
+            btn.disabled = false; btn.textContent = '🖼️ Bild importieren';
         });
 
         // Text Import
@@ -240,5 +276,4 @@ window.PageAdminRag = async function(params, el) {
     loadTab('sources');
 };
 
-// Route registrieren
 Router.add('/admin/rag', window.PageAdminRag, { auth: true, admin: true });
