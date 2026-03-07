@@ -55,7 +55,7 @@ async function renderPaymentTab(area) {
 
     const mask = (val) => val ? '••••••' + String(val).slice(-4) : '';
     const webhookUrl = `${location.origin}/api/webhooks/stripe`;
-    const ipnUrl = `${location.origin}/api/webhooks/digistore`;
+    const ipnUrl = `${location.origin}/api/webhooks/digistore24`;
 
     area.innerHTML = `
     <div class="grid-2" style="gap:20px;">
@@ -106,21 +106,21 @@ async function renderPaymentTab(area) {
                     <span style="font-size:28px;">🛒</span>
                     <div><div class="font-semibold" style="font-size:16px;">Digistore24</div>
                         <div class="text-sm text-muted">Verkauf & Affiliate-Tracking</div></div>
-                    <span class="badge badge-${ds.digistore_vendor_id ? 'success' : 'warning'}" style="margin-left:auto;">
-                        ${ds.digistore_vendor_id ? '✅ Konfiguriert' : '⚠️ Nicht eingerichtet'}</span>
+                    <span class="badge badge-${ds.vendor_id ? 'success' : 'warning'}" style="margin-left:auto;">
+                        ${ds.vendor_id ? '✅ Konfiguriert' : '⚠️ Nicht eingerichtet'}</span>
                 </div>
 
                 <label class="form-label">Vendor ID</label>
                 <input class="form-input mb-2" id="pay-ds-vendor" 
-                    value="${H.esc(ds.digistore_vendor_id || '')}" placeholder="Deine Digistore24 Vendor-ID">
+                    value="${H.esc(ds.vendor_id || '')}" placeholder="Deine Digistore24 Vendor-ID">
 
                 <label class="form-label">API-Key</label>
                 <input class="form-input mb-2" id="pay-ds-key" type="password" 
-                    value="${H.esc(mask(ds.digistore_api_key))}" placeholder="Dein API-Key">
+                    value="${ds.api_key_configured ? '••••••••••' : ''}" placeholder="Dein API-Key">
 
                 <label class="form-label">IPN-Passwort</label>
                 <input class="form-input mb-2" id="pay-ds-ipn" type="password" 
-                    value="${H.esc(mask(ds.digistore_ipn_password))}" placeholder="IPN-Benachrichtigungs-Passwort">
+                    value="${ds.ipn_password_set ? '••••••••••' : ''}" placeholder="IPN-Benachrichtigungs-Passwort">
 
                 <div class="card mt-3" style="background:var(--bg-secondary);border-radius:8px;">
                     <div class="card-body" style="padding:10px 14px;">
@@ -169,9 +169,9 @@ async function renderPaymentTab(area) {
         const vendor = document.getElementById('pay-ds-vendor').value.trim();
         const key = document.getElementById('pay-ds-key').value;
         const ipn = document.getElementById('pay-ds-ipn').value;
-        if (vendor) payload.digistore_vendor_id = vendor;
-        if (key && !key.startsWith('••')) payload.digistore_api_key = key;
-        if (ipn && !ipn.startsWith('••')) payload.digistore_ipn_password = ipn;
+        if (vendor) payload.vendor_id = vendor;
+        if (key && !key.startsWith('••')) payload.api_key = key;
+        if (ipn && !ipn.startsWith('••')) payload.ipn_password = ipn;
         if (!Object.keys(payload).length) { Toast.info('Keine Änderungen'); return; }
         const btn = document.getElementById('pay-ds-save');
         btn.disabled = true; btn.textContent = '⏳...';
