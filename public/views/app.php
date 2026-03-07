@@ -131,6 +131,7 @@
     <script src="/assets/js/admin-webinar-landing.js?v=20260307-v87"></script>
     <script src="/assets/js/admin-webinar-wizard.js?v=20260307-v87"></script>
     <script src="/assets/js/admin-webinar-ai-btn.js?v=20260307-v87"></script>
+	<script src="/assets/js/admin-landing-wizard.js?v=20260307-v88"></script>
     <script src="/assets/js/admin-quizzes.js?v=20260307-v87"></script>
     <script src="/assets/js/admin-quiz-wizard.js?v=20260307-v87"></script>
     <script src="/assets/js/admin-certificate.js?v=20260307-v87"></script>
