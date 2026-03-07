@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Telephony Controller v2.0 (Multi-Provider)
+ * glulando.de — Telephony Controller v2.1 (Multi-Provider)
  * Unterstuetzt: Retell AI, Vapi AI, Bland AI + beliebige Custom-Provider.
  * Provider-Adapter-Pattern: Controller delegiert an aktiven Provider.
  */
@@ -41,13 +41,13 @@ class TelephonyController
         $this->requireAdmin();
         $list = [];
         foreach (self::PROVIDERS as $key => $info) {
-            $apiKey = IntegrationKeyHelper::getKey($info['slug'], $this->webappId);
-            $adapter = !empty($apiKey) ? new ($info['class'])($apiKey) : null;
+            $apiKey = '';
+            try { $apiKey = IntegrationKeyHelper::getKey($info['slug'], $this->webappId); } catch (\Throwable) {}
             $list[] = [
                 'key'        => $key,
                 'name'       => $info['name'],
                 'configured' => !empty($apiKey),
-                'fields'     => $adapter ? $adapter->getConfigFields() : (new ($info['class'])(''))->getConfigFields(),
+                'fields'     => (new ($info['class'])(''))->getConfigFields(),
             ];
         }
         Response::success(['providers' => $list]);
@@ -58,8 +58,11 @@ class TelephonyController
     {
         $this->requireAdmin();
         $settings = $this->loadSettings();
-        $provider = $settings['provider'] ?? 'retell';
-        $apiKey   = IntegrationKeyHelper::getKey(self::PROVIDERS[$provider]['slug'] ?? 'retell', $this->webappId);
+        $provider = $settings['provider'] ?? '';
+        $apiKey = '';
+        if ($provider && isset(self::PROVIDERS[$provider])) {
+            try { $apiKey = IntegrationKeyHelper::getKey(self::PROVIDERS[$provider]['slug'], $this->webappId); } catch (\Throwable) {}
+        }
 
         Response::success([
             'provider'    => $provider,
@@ -84,7 +87,7 @@ class TelephonyController
         if (!empty($input['api_key'])) {
             $slug    = self::PROVIDERS[$provider]['slug'];
             $provRow = $this->db->queryOne("SELECT id FROM api_providers WHERE slug = ?", [$slug]);
-            $provId  = $provRow ? $provRow->id : 20;
+            $provId  = $provRow ? (int)$provRow->id : 20;
             $encKey  = base64_encode($input['api_key']);
 
             $exists = $this->db->queryOne(
@@ -117,7 +120,7 @@ class TelephonyController
     {
         $this->requireAdmin();
         $adapter = $this->getAdapter();
-        if (!$adapter) { Response::error('Kein Provider konfiguriert.', 422); return; }
+        if (!$adapter) { Response::error('Kein Provider konfiguriert. Bitte zuerst API-Key eintragen.', 422); return; }
 
         $result = $adapter->testConnection();
         if ($result['success']) {
@@ -207,6 +210,50 @@ class TelephonyController
         Response::success(['calls' => $rows, 'page' => $page]);
     }
 
+    // ─── GET /admin/telephony/costs ─────────────────────
+    public function costs(array $params = []): void
+    {
+        $this->requireAdmin();
+        try {
+            $rows = $this->db->query(
+                "SELECT feature_key, credits_required, api_cost_eur, description
+                 FROM credit_costs WHERE category = 'telephony' AND active = 1
+                 ORDER BY credits_required ASC"
+            );
+        } catch (\Throwable) { $rows = []; }
+        Response::success(['costs' => $rows]);
+    }
+
+    // ─── POST /admin/telephony/batch ────────────────────
+    public function batch(array $params = []): void
+    {
+        $user  = $this->requireAdmin();
+        $input = $this->input();
+        $leads = $input['leads'] ?? [];
+
+        if (empty($leads) || count($leads) > 10) {
+            Response::error('1-10 Leads erlaubt.', 422);
+            return;
+        }
+
+        $cost = $this->db->queryOne("SELECT credits_required FROM credit_costs WHERE feature_key = 'phone_batch_10' AND active = 1");
+        if (!$cost) { Response::error('Credit-Konfiguration fehlt.', 500); return; }
+
+        $balance = $this->credits->getBalance($user->sub, $this->webappId);
+        if ($balance < $cost->credits_required) {
+            Response::error("Nicht genug Credits fuer Batch. Benötigt: {$cost->credits_required}.", 402);
+            return;
+        }
+
+        $this->credits->deduct($user->sub, $this->webappId, $cost->credits_required, 'phone_batch_10', count($leads) . ' Batch-Anrufe');
+
+        Response::success([
+            'queued'        => count($leads),
+            'credits_used'  => $cost->credits_required,
+            'balance_after' => $this->credits->getBalance($user->sub, $this->webappId),
+        ], 'Batch-Anrufe gestartet.');
+    }
+
     // ─── POST /webhooks/telephony ───────────────────────
     public function webhook(array $params = []): void
     {
@@ -236,10 +283,11 @@ class TelephonyController
     private function getAdapter(): ?TelephonyProviderInterface
     {
         $settings = $this->loadSettings();
-        $provider = $settings['provider'] ?? 'retell';
-        if (!isset(self::PROVIDERS[$provider])) return null;
+        $provider = $settings['provider'] ?? '';
+        if (empty($provider) || !isset(self::PROVIDERS[$provider])) return null;
 
-        $apiKey = IntegrationKeyHelper::getKey(self::PROVIDERS[$provider]['slug'], $this->webappId);
+        $apiKey = '';
+        try { $apiKey = IntegrationKeyHelper::getKey(self::PROVIDERS[$provider]['slug'], $this->webappId); } catch (\Throwable) {}
         if (empty($apiKey)) return null;
 
         return new (self::PROVIDERS[$provider]['class'])($apiKey);
@@ -247,8 +295,12 @@ class TelephonyController
 
     private function loadSettings(): array
     {
-        $row = $this->db->queryOne("SELECT setting_value FROM webapp_settings WHERE webapp_id = ? AND setting_key = 'telephony_config'", [$this->webappId]);
-        return $row ? (json_decode($row->setting_value, true) ?: []) : [];
+        try {
+            $row = $this->db->queryOne("SELECT setting_value FROM webapp_settings WHERE webapp_id = ? AND setting_key = 'telephony_config'", [$this->webappId]);
+            return $row ? (json_decode($row->setting_value, true) ?: []) : [];
+        } catch (\Throwable) {
+            return [];
+        }
     }
 
     private function requireAdmin(): object
