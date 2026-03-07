@@ -1,6 +1,5 @@
 /**
- * admin-product-catalog.js v2.1 — Produktkatalog
- * + Thumbnails in Liste, Sidebar-Link
+ * admin-product-catalog.js v2.2 — Produktkatalog + Inline Revenue Chart
  */
 
 // ═══ SIDEBAR-LINK ═══
@@ -25,6 +24,54 @@ const PC_CATS = {
     affiliate:   { label: 'Affiliate',    icon: '🤝', color: '#F59E0B', hint: 'Fremdes Produkt, du verdienst Provision' },
 };
 
+// ═══ REVENUE CHART ═══
+function pcRenderChart(container, rows) {
+    if (!rows.length) {
+        container.innerHTML = `<div style="text-align:center;padding:24px 16px;color:var(--text-muted);font-size:13px;">Noch keine Conversion-Daten</div>`;
+        return;
+    }
+    const sorted = [...rows].filter(r => parseFloat(r.revenue||0) > 0 || parseInt(r.conversions||0) > 0)
+        .sort((a,b) => parseFloat(b.revenue||0) - parseFloat(a.revenue||0)).slice(0, 8);
+    if (!sorted.length) {
+        container.innerHTML = `<div style="text-align:center;padding:24px 16px;color:var(--text-muted);font-size:13px;">Noch keine Umsätze</div>`;
+        return;
+    }
+    const maxRev = Math.max(...sorted.map(r => parseFloat(r.revenue||0)), 1);
+    const totalRev = sorted.reduce((s,r) => s + parseFloat(r.revenue||0), 0);
+    const totalSales = sorted.reduce((s,r) => s + parseInt(r.conversions||0), 0);
+    const totalRecs = sorted.reduce((s,r) => s + parseInt(r.recommendations||0), 0);
+
+    container.innerHTML = `
+    <div style="display:flex;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+        <div style="flex:1;min-width:90px;padding:10px 14px;background:var(--bg-secondary);border-radius:10px;text-align:center;">
+            <div style="font-size:20px;font-weight:700;color:var(--success);">${totalRev.toFixed(2).replace('.',',')} €</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Umsatz</div>
+        </div>
+        <div style="flex:1;min-width:90px;padding:10px 14px;background:var(--bg-secondary);border-radius:10px;text-align:center;">
+            <div style="font-size:20px;font-weight:700;">${totalSales}</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Sales</div>
+        </div>
+        <div style="flex:1;min-width:90px;padding:10px 14px;background:var(--bg-secondary);border-radius:10px;text-align:center;">
+            <div style="font-size:20px;font-weight:700;">${totalRecs}</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">Empfehlungen</div>
+        </div>
+    </div>
+    <div id="pc-bars">${sorted.map(r => {
+        const rev = parseFloat(r.revenue||0);
+        const pct = (rev / maxRev * 100).toFixed(1);
+        const name = (r.name||'').length > 22 ? r.name.substring(0,20) + '…' : r.name;
+        return `<div style="margin-bottom:8px;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%;">${H.esc(name)}</span>
+                <span style="font-weight:600;white-space:nowrap;">${rev.toFixed(2).replace('.',',')} € · ${r.conversions} Sales</span>
+            </div>
+            <div style="height:10px;background:var(--bg-secondary);border-radius:5px;overflow:hidden;">
+                <div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#3B82F6,#8B5CF6);border-radius:5px;transition:width .4s;"></div>
+            </div>
+        </div>`;
+    }).join('')}</div>`;
+}
+
 // ═══ HAUPTSEITE ═══
 async function PageAdminProductCatalog(_, el) {
     Layout.setTitle('Produktkatalog');
@@ -36,9 +83,14 @@ async function PageAdminProductCatalog(_, el) {
     el.innerHTML = `
     <div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:12px;">
         <h1 class="page-title" style="margin:0">📦 Produktkatalog</h1>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-secondary btn-sm" id="pc-report-btn">📊 Report</button>
-            <button class="btn btn-primary" id="pc-add-btn">＋ Produkt</button>
+        <button class="btn btn-primary" id="pc-add-btn">＋ Produkt</button>
+    </div>
+    <div class="card mb-4" style="border-radius:12px;">
+        <div class="card-body" style="padding:16px;">
+            <div class="flex justify-between items-center mb-3" style="flex-wrap:wrap;gap:8px;">
+                <span class="font-semibold" style="font-size:14px;">📊 Umsatz & Conversions (30 Tage)</span>
+            </div>
+            <div id="pc-chart"><div class="skeleton" style="height:120px;border-radius:8px;"></div></div>
         </div>
     </div>
     <div class="flex gap-2 mb-4 flex-wrap" id="pc-filters">
@@ -48,6 +100,11 @@ async function PageAdminProductCatalog(_, el) {
     <div id="pc-list"><div class="skeleton" style="height:300px"></div></div>`;
 
     let curFilter = '';
+
+    // Load chart
+    API.get('/admin/product-catalog/conversions?days=30').then(d => {
+        pcRenderChart(document.getElementById('pc-chart'), d?.report || []);
+    }).catch(() => {});
 
     async function load() {
         const url = '/admin/product-catalog' + (curFilter ? `?category=${curFilter}` : '');
@@ -112,7 +169,6 @@ async function PageAdminProductCatalog(_, el) {
         document.querySelectorAll('.pc-filter').forEach(b => b.classList.remove('active'));
         btn.classList.add('active'); curFilter = btn.dataset.cat; load();
     });
-    document.getElementById('pc-report-btn').addEventListener('click', pcOpenReport);
     document.getElementById('pc-add-btn').addEventListener('click', () => pcOpenEditor(null, load));
     load();
 }
@@ -285,20 +341,6 @@ async function pcOpenEditor(id, onSave) {
         Toast.success(id ? 'Aktualisiert!' : 'Erstellt!');
         close(); if (onSave) onSave();
     });
-}
-
-// ═══ REPORT ═══
-async function pcOpenReport() {
-    const data = await API.get('/admin/product-catalog/conversions?days=30');
-    const rows = data?.report || [];
-    createModal('📊 Conversion Report (30 Tage)', '700px',
-        rows.length ? `<div style="max-height:60vh;overflow-y:auto;"><table style="width:100%;font-size:13px;">
-            <thead><tr><th style="text-align:left;">Produkt</th><th>Empf.</th><th>Klicks</th><th>Sales</th><th>CTR</th><th>Conv.</th><th style="text-align:right;">Umsatz</th></tr></thead>
-            <tbody>${rows.map(r => `<tr><td>${H.esc(r.name)}</td><td style="text-align:center;">${r.recommendations}</td>
-                <td style="text-align:center;">${r.clicks}</td><td style="text-align:center;color:var(--success);font-weight:600;">${r.conversions}</td>
-                <td style="text-align:center;">${r.click_rate||0}%</td><td style="text-align:center;">${r.conv_rate||0}%</td>
-                <td style="text-align:right;font-weight:600;">${parseFloat(r.revenue||0).toFixed(2)} €</td></tr>`).join('')}</tbody></table></div>`
-            : '<p class="text-muted" style="text-align:center;padding:32px;">Noch keine Daten</p>');
 }
 
 Router.add('/admin/product-catalog', PageAdminProductCatalog, { auth: true, admin: true });
