@@ -217,7 +217,7 @@ return function ($router) {
         $r->get('/quizzes/{id}', [QuizController::class, 'show']);
         $r->post('/quizzes', [QuizController::class, 'store']);
         $r->patch('/quizzes/{id}', [QuizController::class, 'update']);
-        $r->delete('/quizzes/{id}', [QuizController::class, 'destroy']);
+        $r->delete('/quizzes/{id}', [QuizController::class, 'delete']);
         $r->patch('/quizzes/{id}/publish', [QuizController::class, 'togglePublish']);
         $r->post('/quizzes/{id}/questions', [QuizController::class, 'addQuestion']);
         $r->patch('/questions/{id}', [QuizController::class, 'updateQuestion']);
@@ -345,7 +345,9 @@ return function ($router) {
         $r->post('/product-catalog/track/{id}/click', [ProductCatalogController::class, 'trackClick']);
         $r->post('/product-catalog/track/{id}/purchase', [ProductCatalogController::class, 'trackPurchase']);
 
-        // Telephony — KI-Telefon-Agent (Retell AI)
+        // Telephony — KI-Telefon-Agent (Multi-Provider: Retell, Vapi, Bland)
+        $r->get('/telephony/providers', [TelephonyController::class, 'providers']);
+        $r->get('/telephony/agents', [TelephonyController::class, 'agents']);
         $r->get('/telephony/config', [TelephonyController::class, 'getConfig']);
         $r->post('/telephony/config', [TelephonyController::class, 'saveConfig']);
         $r->post('/telephony/test', [TelephonyController::class, 'test']);
