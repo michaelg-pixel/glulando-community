@@ -1,7 +1,7 @@
 <?php
 /**
- * ProductCatalogController.php v2.0 — Unified Product Catalog
- * 4 Kategorien: product, coaching, credit_pack, affiliate
+ * ProductCatalogController.php v2.1
+ * FIX: Router-Signaturen (array $params), Thumbnail aus Kursen, Cleanup
  */
 
 namespace Glulando\Controllers;
@@ -34,29 +34,60 @@ class ProductCatalogController
         $wid = $GLOBALS['webapp_id'];
         $category = $_GET['category'] ?? null;
 
-        $sql = "SELECT pc.*, 
+        // Cleanup: Produkte entfernen deren Kurs/Webinar gelöscht wurde
+        $this->db->execute(
+            "DELETE pc FROM `product_catalog` pc
+             LEFT JOIN `courses` c ON c.id = pc.ref_course_id
+             WHERE pc.webapp_id = ? AND pc.ref_course_id IS NOT NULL AND c.id IS NULL",
+            [$wid]
+        );
+        $this->db->execute(
+            "DELETE pc FROM `product_catalog` pc
+             LEFT JOIN `webinars` w ON w.id = pc.ref_webinar_id
+             WHERE pc.webapp_id = ? AND pc.ref_webinar_id IS NOT NULL AND w.id IS NULL",
+            [$wid]
+        );
+
+        $sql = "SELECT pc.*,
+                c.thumbnail_url as course_thumb,
+                w.thumbnail_url as webinar_thumb,
                 (SELECT COUNT(*) FROM `product_recommendations` pr WHERE pr.product_id = pc.id) as total_recommendations,
                 (SELECT COUNT(*) FROM `product_recommendations` pr WHERE pr.product_id = pc.id AND pr.clicked_at IS NOT NULL) as total_clicks,
                 (SELECT COUNT(*) FROM `product_recommendations` pr WHERE pr.product_id = pc.id AND pr.purchased_at IS NOT NULL) as total_conversions
-                FROM `product_catalog` pc WHERE pc.webapp_id = ?";
+                FROM `product_catalog` pc
+                LEFT JOIN `courses` c ON c.id = pc.ref_course_id
+                LEFT JOIN `webinars` w ON w.id = pc.ref_webinar_id
+                WHERE pc.webapp_id = ?";
         $p = [$wid];
         if ($category) { $sql .= " AND pc.category = ?"; $p[] = $category; }
         $sql .= " ORDER BY pc.sort_order ASC, pc.priority DESC, pc.created_at DESC";
 
-        Response::success([
-            'products' => $this->db->query($sql, $p),
-            'total' => count($this->db->query($sql, $p)),
-        ]);
+        $rows = $this->db->query($sql, $p);
+
+        // Thumbnail: eigenes > Kurs > Webinar
+        foreach ($rows as &$r) {
+            if (empty($r->image_url)) {
+                $r->image_url = $r->course_thumb ?? $r->webinar_thumb ?? null;
+            }
+        }
+
+        Response::success(['products' => $rows, 'total' => count($rows)]);
     }
 
     public function show(string $id = ''): void
     {
         $wid = $GLOBALS['webapp_id'];
         $product = $this->db->queryOne(
-            "SELECT * FROM `product_catalog` WHERE id = ? AND webapp_id = ?",
+            "SELECT pc.*, c.thumbnail_url as course_thumb
+             FROM `product_catalog` pc
+             LEFT JOIN `courses` c ON c.id = pc.ref_course_id
+             WHERE pc.id = ? AND pc.webapp_id = ?",
             [(int) $id, $wid]
         );
         if (!$product) { Response::error('Produkt nicht gefunden.', 404); return; }
+        if (empty($product->image_url) && !empty($product->course_thumb)) {
+            $product->image_url = $product->course_thumb;
+        }
 
         $stats = $this->db->queryOne(
             "SELECT COUNT(*) as recommendations,
@@ -225,7 +256,7 @@ class ProductCatalogController
             }
         } elseif ($source === 'courses') {
             $rows = $this->db->query(
-                "SELECT c.id, c.title, c.description FROM `courses` c
+                "SELECT c.id, c.title, c.description, c.thumbnail_url FROM `courses` c
                  LEFT JOIN `product_catalog` pc ON pc.ref_course_id = c.id AND pc.webapp_id = c.webapp_id
                  WHERE c.webapp_id = ? AND pc.id IS NULL",
                 [$wid]
@@ -234,6 +265,7 @@ class ProductCatalogController
                 $this->insertProduct([
                     'webapp_id' => $wid, 'name' => $r->title,
                     'description' => mb_substr($r->description ?? '', 0, 500),
+                    'image_url' => $r->thumbnail_url ?? null,
                     'price_eur' => 0, 'billing_type' => 'free', 'category' => 'product',
                     'source' => 'ai_generated', 'ref_course_id' => $r->id, 'priority' => 3,
                 ]);
