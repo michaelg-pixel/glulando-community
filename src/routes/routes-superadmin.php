@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando — SuperAdmin Routes (SuperAdmin-Rolle erforderlich)
- * Dashboard, Tenants, Billing, Compliance, Support, Tutorial Videos
+ * Dashboard, Tenants, Billing, Compliance, Support, Tutorial Videos, Payouts
  */
 
 use Glulando\Controllers\SuperAdminController;
@@ -11,6 +11,7 @@ use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\SupportController;
 use Glulando\Controllers\TutorialVideoController;
+use Glulando\Controllers\PayoutController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -55,6 +56,11 @@ return function ($router) {
         $r->get('/billing/revenue', [BillingController::class, 'revenue']);
         $r->post('/billing/activate', [BillingController::class, 'manualActivate']);
         $r->get('/billing/plans', [BillingController::class, 'availablePlans']);
+
+        // Payouts & Buchhaltung (lexoffice)
+        $r->get('/payouts', [PayoutController::class, 'index']);
+        $r->get('/payouts/stats', [PayoutController::class, 'stats']);
+        $r->post('/payouts/{id}/retry-lexoffice', [PayoutController::class, 'retryLexoffice']);
 
         // Affiliates
         $r->get('/affiliates', [AffiliateController::class, 'superadminIndex']);
