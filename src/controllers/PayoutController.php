@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — PayoutController v1.0
+ * glulando.de — PayoutController v2.0
  * Verwaltet Stripe-Auszahlungen + lexoffice Beleggenerierung
+ * Zwei Belege: Gutschrift (Provisionen) + Eingangsbeleg (Stripe-Gebühren)
  * SuperAdmin-only
  */
 
@@ -9,7 +10,6 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
-use Glulando\Services\StripeService;
 use Glulando\Services\LexofficeService;
 
 class PayoutController
@@ -39,7 +39,7 @@ class PayoutController
     }
 
     /**
-     * POST /api/v1/superadmin/payouts/{id}/retry-lexoffice — Beleg erneut erstellen
+     * POST /api/v1/superadmin/payouts/{id}/retry-lexoffice — Belege erneut erstellen
      */
     public function retryLexoffice(string $id = ''): void
     {
@@ -53,7 +53,7 @@ class PayoutController
             return;
         }
 
-        $result = $lex->createPayoutVoucher([
+        $result = $lex->createPayoutVouchers([
             'stripe_payout_id' => $payout->stripe_payout_id,
             'amount_cents' => $payout->amount_cents,
             'fee_cents' => $payout->fee_cents,
@@ -61,12 +61,16 @@ class PayoutController
             'arrival_date' => $payout->arrival_date,
         ]);
 
-        if ($result && isset($result['voucher_id'])) {
+        if ($result && $result['status'] === 'created') {
+            $voucherIds = json_encode(array_filter([
+                'credit_note' => $result['credit_note_id'] ?? null,
+                'expense' => $result['expense_id'] ?? null,
+            ]));
             $db->execute(
                 "UPDATE stripe_payouts SET lexoffice_voucher_id = ?, lexoffice_status = 'created', error_message = NULL, updated_at = NOW() WHERE id = ?",
-                [$result['voucher_id'], (int)$id]
+                [$voucherIds, (int)$id]
             );
-            Response::success(['voucher_id' => $result['voucher_id']]);
+            Response::success($result);
         } else {
             $errMsg = 'lexoffice Fehler — siehe Logs';
             $db->execute(
@@ -107,7 +111,7 @@ class PayoutController
     }
 
     /**
-     * Stripe Webhook: payout.paid → Beleg erstellen
+     * Stripe Webhook: payout.paid → Belege erstellen
      */
     public static function handlePayoutWebhook(array $event): void
     {
@@ -128,7 +132,10 @@ class PayoutController
             ? date('Y-m-d', $payout['arrival_date'])
             : date('Y-m-d');
 
-        // Gebühren aus Stripe Balance Transaction holen (falls verfügbar)
+        // Stripe Payout enthält keine Gebühren direkt — 
+        // Gebühren werden separat über Balance Transactions berechnet.
+        // Hier erstmal Brutto = Netto, Gebühren können manuell
+        // oder per Cronjob nachträglich aus Stripe geholt werden.
         $feeCents = 0;
         $netCents = $amountCents;
 
@@ -144,14 +151,14 @@ class PayoutController
             'lexoffice_status' => 'pending',
         ]);
 
-        // lexoffice Beleg erstellen
+        // lexoffice Belege erstellen
         $lex = new LexofficeService();
         if (!$lex->isConfigured()) {
-            error_log("PayoutController: lexoffice nicht konfiguriert, Beleg übersprungen");
+            error_log("PayoutController: lexoffice nicht konfiguriert");
             return;
         }
 
-        $result = $lex->createPayoutVoucher([
+        $result = $lex->createPayoutVouchers([
             'stripe_payout_id' => $payout['id'],
             'amount_cents' => $amountCents,
             'fee_cents' => $feeCents,
@@ -159,12 +166,16 @@ class PayoutController
             'arrival_date' => $arrivalDate,
         ]);
 
-        if ($result && isset($result['voucher_id'])) {
+        if ($result && $result['status'] === 'created') {
+            $voucherIds = json_encode(array_filter([
+                'credit_note' => $result['credit_note_id'] ?? null,
+                'expense' => $result['expense_id'] ?? null,
+            ]));
             $db->execute(
                 "UPDATE stripe_payouts SET lexoffice_voucher_id = ?, lexoffice_status = 'created' WHERE stripe_payout_id = ?",
-                [$result['voucher_id'], $payout['id']]
+                [$voucherIds, $payout['id']]
             );
-            error_log("PayoutController: lexoffice Beleg erstellt — {$result['voucher_id']}");
+            error_log("PayoutController: lexoffice Belege erstellt für {$payout['id']}");
         } else {
             $db->execute(
                 "UPDATE stripe_payouts SET lexoffice_status = 'error', error_message = 'Automatische Erstellung fehlgeschlagen' WHERE stripe_payout_id = ?",
