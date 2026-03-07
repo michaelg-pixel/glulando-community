@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — RAG Image Controller v1.1
+ * glulando.de — RAG Image Controller v1.2
  * Bilder als Wissensquelle hochladen.
  * Vision-API (Gemini Flash → OpenAI Fallback) beschreibt das Bild → Text wird in Qdrant indexiert.
- * v1.1: Retry mit Backoff bei 429 + OpenAI Vision Fallback
+ * v1.2: Fix PHP string interpolation syntax error
  */
 
 namespace Glulando\Controllers;
@@ -57,7 +57,6 @@ class RagImageController
 
             $title = trim($_POST['title'] ?? '') ?: pathinfo($file['name'], PATHINFO_FILENAME);
 
-            // Vision-API: Gemini zuerst, bei 429 → OpenAI Fallback
             $description = $this->describeImage($filePath, $ext, $webappId);
 
             if (empty(trim($description))) {
@@ -89,19 +88,17 @@ class RagImageController
 
     private function describeImage(string $filePath, string $ext, int $webappId): string
     {
-        // 1. Gemini mit Retry
         try {
             return $this->describeWithGemini($filePath, $ext, $webappId);
         } catch (\RuntimeException $e) {
             error_log("Gemini Vision failed: " . $e->getMessage() . " — trying OpenAI fallback");
         }
 
-        // 2. OpenAI Vision Fallback
         try {
             return $this->describeWithOpenAI($filePath, $ext, $webappId);
         } catch (\RuntimeException $e) {
             error_log("OpenAI Vision fallback also failed: " . $e->getMessage());
-            throw new \RuntimeException('Bildbeschreibung fehlgeschlagen (Gemini + OpenAI). Bitte später erneut versuchen.');
+            throw new \RuntimeException('Bildbeschreibung fehlgeschlagen (Gemini + OpenAI). Bitte spaeter erneut versuchen.');
         }
     }
 
@@ -114,7 +111,7 @@ class RagImageController
         $mimeMap = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'gif' => 'image/gif'];
         $mime = $mimeMap[$ext] ?? 'image/jpeg';
 
-        $apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$geminiKey}";
+        $apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" . $geminiKey;
         $payload = json_encode([
             'contents' => [['parts' => [
                 ['inline_data' => ['mime_type' => $mime, 'data' => $imageData]],
@@ -123,7 +120,6 @@ class RagImageController
             'generationConfig' => ['temperature' => 0.2, 'maxOutputTokens' => 4096],
         ]);
 
-        // Retry mit Backoff: 3 Versuche (2s, 5s Pause)
         $delays = [0, 2, 5];
         $lastCode = 0;
         foreach ($delays as $i => $delay) {
@@ -142,21 +138,20 @@ class RagImageController
             $error = curl_error($ch);
             curl_close($ch);
 
-            if ($error) throw new \RuntimeException("Vision API cURL: {$error}");
+            if ($error) throw new \RuntimeException("Vision API cURL: " . $error);
 
-            // Erfolg
             if ($lastCode >= 200 && $lastCode < 300) {
                 $data = json_decode($result, true);
                 $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
                 if (!empty(trim($text))) return $text;
             }
 
-            // Nur bei 429 retry, andere Fehler sofort werfen
             if ($lastCode !== 429) {
-                throw new \RuntimeException("Gemini Vision HTTP {$lastCode}");
+                throw new \RuntimeException("Gemini Vision HTTP " . $lastCode);
             }
 
-            error_log("Gemini 429 — Retry " . ($i + 1) . "/3 nach {$delays[$i + 1] ?? '?'}s");
+            $nextDelay = isset($delays[$i + 1]) ? $delays[$i + 1] : 0;
+            error_log("Gemini 429 — Retry " . ($i + 1) . "/3 nach " . $nextDelay . "s");
         }
 
         throw new \RuntimeException("Gemini Vision Rate Limit (429) nach 3 Versuchen");
@@ -165,18 +160,19 @@ class RagImageController
     private function describeWithOpenAI(string $filePath, string $ext, int $webappId): string
     {
         $openaiKey = IntegrationKeyHelper::getKey('openai', $webappId);
-        if (!$openaiKey) throw new \RuntimeException('OpenAI API-Key nicht verfügbar für Fallback');
+        if (!$openaiKey) throw new \RuntimeException('OpenAI API-Key nicht verfuegbar fuer Fallback');
 
         $imageData = base64_encode(file_get_contents($filePath));
         $mimeMap = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'gif' => 'image/gif'];
         $mime = $mimeMap[$ext] ?? 'image/jpeg';
 
+        $dataUrl = "data:" . $mime . ";base64," . $imageData;
         $payload = json_encode([
             'model' => 'gpt-4o-mini',
             'messages' => [[
                 'role' => 'user',
                 'content' => [
-                    ['type' => 'image_url', 'image_url' => ['url' => "data:{$mime};base64,{$imageData}", 'detail' => 'high']],
+                    ['type' => 'image_url', 'image_url' => ['url' => $dataUrl, 'detail' => 'high']],
                     ['type' => 'text', 'text' => $this->getVisionPrompt()],
                 ],
             ]],
@@ -196,7 +192,7 @@ class RagImageController
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
 
-        if ($httpCode >= 400) throw new \RuntimeException("OpenAI Vision HTTP {$httpCode}");
+        if ($httpCode >= 400) throw new \RuntimeException("OpenAI Vision HTTP " . $httpCode);
 
         $data = json_decode($result, true);
         return $data['choices'][0]['message']['content'] ?? '';
@@ -208,9 +204,9 @@ class RagImageController
             . "1. Was genau ist auf dem Bild zu sehen? (Layout, Elemente, Farben, Text)\n"
             . "2. Wenn es ein Screenshot einer Webseite/App ist: Beschreibe die UI-Elemente, Navigation, Inhalte\n"
             . "3. Wenn es ein Produktbild/Cover ist: Beschreibe das Produkt, Design, Branding\n"
-            . "4. Extrahiere sichtbaren Text wörtlich\n"
+            . "4. Extrahiere sichtbaren Text woertlich\n"
             . "5. Fasse die Kernaussage / den Zweck des Bildes zusammen\n\n"
-            . "Sei sehr detailliert und präzise. Die Beschreibung wird als Wissensquelle für einen KI-Coaching-Agenten genutzt.";
+            . "Sei sehr detailliert und praezise. Die Beschreibung wird als Wissensquelle fuer einen KI-Coaching-Agenten genutzt.";
     }
 
     private function getWebappId(): int
