@@ -6,6 +6,7 @@
 use Glulando\Controllers\AdminController;
 use Glulando\Controllers\CustomerAdminController;
 use Glulando\Controllers\AdminSettingsExtraController;
+use Glulando\Controllers\AdminMemberExtController;
 use Glulando\Controllers\MemberDetailController;
 use Glulando\Controllers\PlanController;
 use Glulando\Controllers\UploadController;
@@ -55,14 +56,16 @@ return function ($router) {
         $r->get('/dashboard', [CustomerAdminController::class, 'dashboard']);
         $r->get('/analytics', [CustomerAdminController::class, 'analytics']);
 
-        // Members
-        $r->get('/members', [CustomerAdminController::class, 'members']);
+        // Members (static paths FIRST)
+        $r->get('/members/extended', [AdminMemberExtController::class, 'extendedList']);
         $r->get('/members/add-info', [CustomerAdminController::class, 'addMemberInfo']);
+        $r->get('/members/export', [CustomerAdminController::class, 'exportMembers']);
+        $r->get('/members', [CustomerAdminController::class, 'members']);
         $r->get('/members/{id}/detail', [MemberDetailController::class, 'detail']);
+        $r->post('/members/{id}/login-as', [AdminMemberExtController::class, 'loginAsMember']);
         $r->post('/members', [CustomerAdminController::class, 'addMember']);
         $r->patch('/members/{id}', [CustomerAdminController::class, 'updateMember']);
         $r->delete('/members/{id}', [CustomerAdminController::class, 'deleteMember']);
-        $r->get('/members/export', [CustomerAdminController::class, 'exportMembers']);
 
         // Settings
         $r->get('/settings/general', [CustomerAdminController::class, 'getGeneralSettings']);
