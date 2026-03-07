@@ -40,6 +40,7 @@ use Glulando\Controllers\GamificationController;
 use Glulando\Controllers\StripeProductController;
 use Glulando\Controllers\TranscribeController;
 use Glulando\Controllers\CertificateController;
+use Glulando\Controllers\ProductCatalogController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -326,6 +327,17 @@ return function ($router) {
         $r->post('/gamification/award-points', [GamificationController::class, 'adminAwardPoints']);
         $r->get('/gamification/leaderboard', [GamificationController::class, 'adminLeaderboard']);
         $r->get('/gamification/stats', [GamificationController::class, 'adminStats']);
+
+        // ─── Produktkatalog (Unified Product Catalog) ───
+        $r->get('/product-catalog', [ProductCatalogController::class, 'index']);
+        $r->get('/product-catalog/conversions', [ProductCatalogController::class, 'conversionReport']);
+        $r->post('/product-catalog/import', [ProductCatalogController::class, 'importExisting']);
+        $r->get('/product-catalog/{id}', [ProductCatalogController::class, 'show']);
+        $r->post('/product-catalog', [ProductCatalogController::class, 'store']);
+        $r->patch('/product-catalog/{id}', [ProductCatalogController::class, 'update']);
+        $r->delete('/product-catalog/{id}', [ProductCatalogController::class, 'destroy']);
+        $r->post('/product-catalog/track/{id}/click', [ProductCatalogController::class, 'trackClick']);
+        $r->post('/product-catalog/track/{id}/purchase', [ProductCatalogController::class, 'trackPurchase']);
 
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
