@@ -1,7 +1,7 @@
 <?php
 /**
- * ProductCatalogController.php v2.1
- * FIX: Router-Signaturen (array $params), Thumbnail aus Kursen, Cleanup
+ * ProductCatalogController.php v2.2
+ * FIX: Router-Signaturen array $params, Thumbnail-JOIN, Cleanup
  */
 
 namespace Glulando\Controllers;
@@ -63,8 +63,6 @@ class ProductCatalogController
         $sql .= " ORDER BY pc.sort_order ASC, pc.priority DESC, pc.created_at DESC";
 
         $rows = $this->db->query($sql, $p);
-
-        // Thumbnail: eigenes > Kurs > Webinar
         foreach ($rows as &$r) {
             if (empty($r->image_url)) {
                 $r->image_url = $r->course_thumb ?? $r->webinar_thumb ?? null;
@@ -74,15 +72,16 @@ class ProductCatalogController
         Response::success(['products' => $rows, 'total' => count($rows)]);
     }
 
-    public function show(string $id = ''): void
+    public function show(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
+        $id = (int) ($params['id'] ?? 0);
         $product = $this->db->queryOne(
             "SELECT pc.*, c.thumbnail_url as course_thumb
              FROM `product_catalog` pc
              LEFT JOIN `courses` c ON c.id = pc.ref_course_id
              WHERE pc.id = ? AND pc.webapp_id = ?",
-            [(int) $id, $wid]
+            [$id, $wid]
         );
         if (!$product) { Response::error('Produkt nicht gefunden.', 404); return; }
         if (empty($product->image_url) && !empty($product->course_thumb)) {
@@ -95,7 +94,7 @@ class ProductCatalogController
              SUM(CASE WHEN purchased_at IS NOT NULL THEN 1 ELSE 0 END) as conversions,
              SUM(COALESCE(purchase_value_eur, 0)) as revenue
              FROM `product_recommendations` WHERE product_id = ?",
-            [(int) $id]
+            [$id]
         );
 
         Response::success(['product' => $product, 'stats' => $stats]);
@@ -141,14 +140,15 @@ class ProductCatalogController
         Response::success(['id' => $id], 'Produkt erstellt.', 201);
     }
 
-    public function update(string $id = ''): void
+    public function update(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
+        $id = (int) ($params['id'] ?? 0);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $exists = $this->db->queryOne(
             "SELECT id FROM `product_catalog` WHERE id = ? AND webapp_id = ?",
-            [(int) $id, $wid]
+            [$id, $wid]
         );
         if (!$exists) { Response::error('Produkt nicht gefunden.', 404); return; }
 
@@ -170,7 +170,7 @@ class ProductCatalogController
         }
         if (empty($sets)) { Response::error('Keine Felder.', 422); return; }
 
-        $vals[] = (int) $id; $vals[] = $wid;
+        $vals[] = $id; $vals[] = $wid;
         $this->db->execute(
             "UPDATE `product_catalog` SET " . implode(', ', $sets) . " WHERE id = ? AND webapp_id = ?",
             $vals
@@ -178,10 +178,11 @@ class ProductCatalogController
         Response::success(null, 'Produkt aktualisiert.');
     }
 
-    public function destroy(string $id = ''): void
+    public function destroy(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
-        $this->db->execute("DELETE FROM `product_catalog` WHERE id = ? AND webapp_id = ?", [(int) $id, $wid]);
+        $id = (int) ($params['id'] ?? 0);
+        $this->db->execute("DELETE FROM `product_catalog` WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         Response::success(null, 'Produkt geloescht.');
     }
 
@@ -276,21 +277,23 @@ class ProductCatalogController
         Response::success(['imported' => $imported, 'source' => $source], "$imported Produkte importiert.");
     }
 
-    public function trackClick(string $id = ''): void
+    public function trackClick(array $params = []): void
     {
+        $id = (int) ($params['id'] ?? 0);
         $this->db->execute(
             "UPDATE `product_recommendations` SET clicked_at = NOW() WHERE id = ? AND clicked_at IS NULL",
-            [(int) $id]
+            [$id]
         );
         Response::success(null, 'Click getrackt.');
     }
 
-    public function trackPurchase(string $id = ''): void
+    public function trackPurchase(array $params = []): void
     {
+        $id = (int) ($params['id'] ?? 0);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $this->db->execute(
             "UPDATE `product_recommendations` SET purchased_at = NOW(), purchase_value_eur = ? WHERE id = ?",
-            [(float) ($input['value'] ?? 0), (int) $id]
+            [(float) ($input['value'] ?? 0), $id]
         );
         Response::success(null, 'Kauf getrackt.');
     }
