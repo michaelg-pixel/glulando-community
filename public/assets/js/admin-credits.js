@@ -8,6 +8,7 @@
  * - Feature-Kosten nach Kategorie mit Marge-Anzeige
  * - Inline-Editor: Credits pro Feature anpassen
  * - API-Provider Kosten-Übersicht
+ * - Telefonie: Retell AI KI-Telefon-Agent
  *
  * REGEL: Dateien unter 300 Zeilen!
  */
@@ -17,6 +18,7 @@ const CATEGORY_LABELS = {
     vsl: '🎬 VSL', voice: '🎧 Voice & Audio', image: '🖼️ Bild',
     content: '📝 Content', analysis: '📊 Analyse', affiliate: '🤝 Affiliate',
     chat: '💬 Chat', business: '💼 Business', media: '🎨 Media',
+    telephony: '📞 Telefonie',
 };
 
 const MARGIN_COLOR = pct => pct >= 30 ? 'var(--success)' : pct >= 15 ? 'var(--warning)' : 'var(--danger)';
@@ -33,6 +35,7 @@ async function PageAdminCredits(_, el) {
         <button class="tab" data-tab="packages">Pakete</button>
         <button class="tab" data-tab="costs">Feature-Preise</button>
         <button class="tab" data-tab="providers">API-Kosten</button>
+        <button class="tab" data-tab="telephony">📞 Telefonie</button>
     </div>
     <div id="credit-tab-content"><div class="skeleton" style="height:400px"></div></div>`;
 
@@ -54,6 +57,7 @@ async function PageAdminCredits(_, el) {
         else if (tab === 'packages') await renderPackages(area);
         else if (tab === 'costs') await renderCosts(area);
         else if (tab === 'providers') await renderProviders(area);
+        else if (tab === 'telephony') await renderTelephony(area);
     }
 
     loadTab('overview');
@@ -294,6 +298,11 @@ async function renderProviders(area) {
         </div>
     `).join('')}`;
 }
+
+// ═══════════════════════════════════════════════════
+// TAB 5: TELEFONIE → in admin-telephony.js
+// ═══════════════════════════════════════════════════
+// renderTelephony() ist in admin-telephony.js definiert
 
 // ═══════════════════════════════════════════════════
 // ROUTE REGISTRIEREN
