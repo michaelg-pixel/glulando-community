@@ -1,11 +1,8 @@
 /**
- * glulando SPA — Extended Pages v1.6
- * Booking, Webinare, Admin Settings (+Digistore24 vollständig), Profile
+ * glulando SPA — Extended Pages v1.7
+ * Booking, Webinare, Admin Settings (bereinigt), Profile
  * 
- * UPDATE 01.03.2026 #6: Digistore24-Tab komplett
- *   - Vendor-ID, API-Key, IPN-Passwort Felder
- *   - Produkt-Mappings (CRUD mit Modal)
- *   - IPN-Log (letzte 10 Events)
+ * v1.7: API-Keys + Digistore24 Tabs entfernt (→ /admin/integrations)
  */
 
 // ═══════════════════════════════════════════════════
@@ -139,12 +136,7 @@ async function PageMemberBooking(_, el) {
     const list = document.getElementById('my-bookings');
 
     if (!data?.appointments?.length) {
-        list.innerHTML = `
-        <div class="empty-state">
-            <div class="icon">📅</div>
-            <h3>Noch keine Termine</h3>
-            <p class="text-muted">Wenn dein Coach Buchungsseiten anbietet, findest du deine Termine hier.</p>
-        </div>`;
+        list.innerHTML = `<div class="empty-state"><div class="icon">📅</div><h3>Noch keine Termine</h3><p class="text-muted">Wenn dein Coach Buchungsseiten anbietet, findest du deine Termine hier.</p></div>`;
         return;
     }
 
@@ -226,12 +218,12 @@ async function PageWebinars(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// ADMIN SETTINGS (+Digistore24 Tab #22 — VOLLSTÄNDIG)
+// ADMIN SETTINGS (bereinigt — API-Keys + Digistore → Integrationen)
 // ═══════════════════════════════════════════════════
 async function PageAdminSettings(_, el) {
     Layout.setTitle('Einstellungen');
     const hash = location.hash.replace('#', '');
-    const defaultTab = ['general','api','ai','email','booking','digistore'].includes(hash) ? hash : 'general';
+    const defaultTab = ['general','ai','email','booking'].includes(hash) ? hash : 'general';
 
     el.innerHTML = `
     <div class="flex items-center justify-between mb-4">
@@ -240,21 +232,25 @@ async function PageAdminSettings(_, el) {
     </div>
     <div id="settings-area"><div class="skeleton" style="height:400px"></div></div>`;
 
-    const [general, apiKeys, ai, email] = await Promise.all([
+    const [general, ai, email] = await Promise.all([
         API.get('/admin/settings/general'),
-        API.get('/admin/settings/api-keys'),
         API.get('/admin/settings/ai'),
         API.get('/admin/settings/email'),
     ]);
 
     document.getElementById('settings-area').innerHTML = `
+    <div class="card mb-4" style="border-left:3px solid var(--primary);background:var(--bg-secondary);border-radius:8px;">
+        <div class="card-body" style="padding:12px 16px;">
+            <div class="text-sm">🔑 <strong>API-Keys & Zahlungsanbieter</strong> findest du jetzt unter
+                <a href="/admin/integrations" data-link style="font-weight:600;">Integrationen</a>
+                — dort mit Katalog, Test-Funktion und Produkt-Mappings.</div>
+        </div>
+    </div>
     <div class="tabs" id="settings-tabs" style="flex-wrap:wrap;">
         <button class="tab ${defaultTab === 'general' ? 'active' : ''}" data-tab="general">🏠 Allgemein</button>
-        <button class="tab ${defaultTab === 'api' ? 'active' : ''}" data-tab="api">🔑 API-Keys</button>
         <button class="tab ${defaultTab === 'ai' ? 'active' : ''}" data-tab="ai">🤖 KI-Agent</button>
         <button class="tab ${defaultTab === 'email' ? 'active' : ''}" data-tab="email">✉️ E-Mail</button>
         <button class="tab ${defaultTab === 'booking' ? 'active' : ''}" data-tab="booking">📅 Booking</button>
-        <button class="tab ${defaultTab === 'digistore' ? 'active' : ''}" data-tab="digistore">🛒 Digistore24</button>
     </div>
     <div id="tab-content"></div>`;
 
@@ -283,42 +279,6 @@ async function PageAdminSettings(_, el) {
                         welcome_message: document.getElementById('s-welcome').value,
                     });
                     Toast.success('Gespeichert!');
-                });
-                break;
-
-            case 'api':
-                const ak = apiKeys?.api_keys || apiKeys || {};
-                tc.innerHTML = `
-                <div class="card"><div class="card-body">
-                    <p class="text-sm text-muted mb-4">🔒 Deine API-Keys werden verschlüsselt gespeichert. Du brauchst mindestens einen KI-Provider (Gemini empfohlen).</p>
-                    <div class="form-group"><label class="form-label">Gemini API Key <span class="badge badge-success">Empfohlen</span></label>
-                        <input class="form-input" id="s-gemini" type="password" value="${ak.gemini_api_key_configured ? '••••••••' : ''}" placeholder="AIzaSy..."></div>
-                    <div class="form-group"><label class="form-label">OpenAI API Key</label>
-                        <input class="form-input" id="s-openai" type="password" value="${ak.openai_api_key_configured ? '••••••••' : ''}" placeholder="sk-..."></div>
-                    <div class="form-group"><label class="form-label">Anthropic (Claude) API Key</label>
-                        <input class="form-input" id="s-claude" type="password" value="${ak.claude_api_key_configured ? '••••••••' : ''}" placeholder="sk-ant-..."></div>
-                    <div class="form-group"><label class="form-label">ElevenLabs API Key <span class="badge badge-info">Voice</span></label>
-                        <input class="form-input" id="s-eleven" type="password" value="${ak.elevenlabs_api_key_configured ? '••••••••' : ''}" placeholder="Für Voice-Cloning"></div>
-                    <div class="flex gap-2">
-                        <button class="btn btn-primary" id="save-api">Speichern</button>
-                        <button class="btn btn-secondary" id="test-api">API testen</button>
-                    </div>
-                </div></div>`;
-                document.getElementById('save-api')?.addEventListener('click', async () => {
-                    const payload = {};
-                    const fields = { 's-gemini': 'gemini_api_key', 's-openai': 'openai_api_key', 's-claude': 'claude_api_key', 's-eleven': 'elevenlabs_api_key' };
-                    Object.entries(fields).forEach(([id, key]) => {
-                        const v = document.getElementById(id).value;
-                        if (v && !v.startsWith('•')) payload[key] = v;
-                    });
-                    await API.patch('/admin/settings/api-keys', payload);
-                    Toast.success('API-Keys gespeichert!');
-                });
-                document.getElementById('test-api')?.addEventListener('click', async () => {
-                    Toast.info('Teste Verbindung...');
-                    const res = await API.post('/admin/settings/api-keys/test', { provider: 'gemini' });
-                    if (res?.success) Toast.success('API-Verbindung erfolgreich!');
-                    else Toast.error('Test fehlgeschlagen');
                 });
                 break;
 
@@ -397,11 +357,6 @@ async function PageAdminSettings(_, el) {
                 tc.innerHTML = '<div id="booking-slots"><div class="skeleton" style="height:200px"></div></div>';
                 loadBookingSlots();
                 break;
-
-            case 'digistore':
-                tc.innerHTML = '<div id="digi-area"><div class="skeleton" style="height:200px"></div></div>';
-                loadDigistore();
-                break;
         }
     }
 
@@ -437,180 +392,6 @@ async function PageAdminSettings(_, el) {
                 if (!confirm('Slot-Typ wirklich löschen?')) return;
                 await API.del(`/admin/booking/slots/${b.dataset.id}`);
                 Toast.success('Gelöscht!'); loadBookingSlots();
-            });
-        });
-    }
-
-    // ═══════════════════════════════════════════════════
-    // DIGISTORE24 TAB — VOLLSTÄNDIG (TODO #22)
-    // Vendor-ID, API-Key, IPN-Passwort, Produkt-Mappings, IPN-Log
-    // ═══════════════════════════════════════════════════
-    async function loadDigistore() {
-        const data = await API.get('/admin/settings/digistore');
-        const area = document.getElementById('digi-area');
-        const ds = data?.digistore || data || {};
-        const connected = ds.connected || false;
-        const products = ds.products || [];
-        const ipnLog = ds.ipn_log || [];
-        const levelLabels = { free: '🆓 Free', member: '👤 Member', premium: '⭐ Premium' };
-
-        area.innerHTML = `
-        <div class="card mb-4">
-            <div class="card-header" style="background:linear-gradient(135deg,#FF6B00,#FF9500);color:#fff;border-radius:12px 12px 0 0;">
-                <h3 style="color:#fff;">🛒 Digistore24 Integration</h3>
-            </div>
-            <div class="card-body">
-                <div class="flex items-center gap-3 mb-4">
-                    <span class="badge ${connected ? 'badge-success' : 'badge-danger'}" style="font-size:13px;">${connected ? '✅ Verbunden' : '❌ Nicht verbunden'}</span>
-                    ${connected ? '<span class="text-sm text-muted">Produkte werden automatisch per IPN freigeschaltet.</span>' : '<span class="text-sm text-muted">Trage deine Zugangsdaten ein, um loszulegen.</span>'}
-                </div>
-                <div class="form-row">
-                    <div class="form-group"><label class="form-label">Vendor-ID *</label>
-                        <input class="form-input" id="ds-vendor" value="${H.esc(ds.vendor_id || '')}" placeholder="Deine Digistore24 Verkaeufer-ID">
-                        <div class="form-hint">Digistore24 → Konto → Vendor-ID</div></div>
-                    <div class="form-group"><label class="form-label">API Key *</label>
-                        <input class="form-input" id="ds-apikey" type="password" value="${ds.api_key_configured ? '••••••••' : ''}" placeholder="API-Key">
-                        <div class="form-hint">Digistore24 → Einstellungen → API</div></div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group"><label class="form-label">IPN-Passwort</label>
-                        <input class="form-input" id="ds-ipnpw" type="password" value="${ds.ipn_password_set ? '••••••••' : ''}" placeholder="Optional, aber empfohlen">
-                        <div class="form-hint">Verifiziert eingehende Webhooks</div></div>
-                    <div class="form-group"><label class="form-label">IPN-URL (Webhook)</label>
-                        <div class="flex gap-2">
-                            <input class="form-input" id="ds-ipn" readonly value="${ds.ipn_url || (location.origin + '/api/webhooks/digistore24')}" style="background:var(--bg-secondary);font-family:monospace;font-size:12px;">
-                            <button class="btn btn-secondary btn-sm" id="copy-ipn" title="Kopieren">📋</button>
-                        </div>
-                        <div class="form-hint">Diese URL in Digistore24 → Einstellungen → IPN eintragen</div></div>
-                </div>
-                <button class="btn btn-primary" id="save-digi">💾 Zugangsdaten speichern</button>
-            </div>
-        </div>
-
-        <div class="card mb-4">
-            <div class="card-header flex justify-between items-center">
-                <h3 style="margin:0;">📦 Produkt-Mappings</h3>
-                <button class="btn btn-primary btn-sm" id="add-product-btn">+ Produkt hinzufuegen</button>
-            </div>
-            <div class="card-body" style="padding:0;">
-                <p class="text-sm text-muted" style="padding:12px 16px 0;">Verknuepfe Digistore24-Produkte mit Zugangsleveln. Kauft jemand ein Produkt, wird automatisch das passende Level freigeschaltet.</p>
-                ${products.length ? `
-                <div class="table-wrap" style="margin-top:12px;">
-                    <table>
-                        <thead><tr><th>Produkt-ID</th><th>Label</th><th>Zugangslevel</th><th>Erstellt</th><th>Aktion</th></tr></thead>
-                        <tbody>${products.map(p => `
-                            <tr>
-                                <td><code style="background:var(--bg-secondary);padding:2px 8px;border-radius:4px;font-size:13px;">${H.esc(p.product_id || '')}</code></td>
-                                <td class="font-semibold">${H.esc(p.label || '—')}</td>
-                                <td>${levelLabels[p.access_level] || p.access_level || '—'}</td>
-                                <td class="text-sm text-muted">${p.created_at ? new Date(p.created_at).toLocaleDateString('de-DE') : '—'}</td>
-                                <td><button class="btn btn-danger btn-sm del-product" data-id="${p.product_id}">✕</button></td>
-                            </tr>
-                        `).join('')}</tbody>
-                    </table>
-                </div>` : `
-                <div style="text-align:center;padding:32px;">
-                    <div style="font-size:32px;margin-bottom:8px;opacity:.4;">📦</div>
-                    <p class="text-sm text-muted">Noch keine Produkte verknuepft.</p>
-                </div>`}
-            </div>
-        </div>
-
-        <div class="card">
-            <div class="card-header"><h3>📋 IPN-Log (letzte 10 Events)</h3></div>
-            <div class="card-body" style="padding:0;">
-                ${ipnLog.length ? `
-                <div class="table-wrap">
-                    <table>
-                        <thead><tr><th>Zeitpunkt</th><th>Event</th><th>Details</th></tr></thead>
-                        <tbody>${ipnLog.map(l => {
-                            let details = '';
-                            try { const v = typeof l.new_value === 'string' ? JSON.parse(l.new_value) : l.new_value; details = v?.product_id ? 'Produkt: ' + v.product_id + (v.email ? ' | ' + v.email : '') : H.truncate(JSON.stringify(v), 60); } catch(e) { details = H.truncate(l.new_value || l.old_value || '—', 60); }
-                            return `<tr>
-                                <td class="text-sm">${l.created_at ? new Date(l.created_at).toLocaleString('de-DE') : '—'}</td>
-                                <td><span class="badge badge-info" style="font-size:11px;">${H.esc(l.entity_type || 'ipn')}</span></td>
-                                <td class="text-sm text-muted">${H.esc(details)}</td>
-                            </tr>`;
-                        }).join('')}</tbody>
-                    </table>
-                </div>` : `
-                <div style="text-align:center;padding:32px;">
-                    <div style="font-size:32px;margin-bottom:8px;opacity:.4;">📋</div>
-                    <p class="text-sm text-muted">Noch keine IPN-Events empfangen. Events erscheinen hier sobald Digistore24 Webhooks sendet.</p>
-                </div>`}
-            </div>
-        </div>`;
-
-        // === Event Handlers ===
-        document.getElementById('copy-ipn')?.addEventListener('click', () => {
-            navigator.clipboard?.writeText(document.getElementById('ds-ipn').value);
-            Toast.success('IPN-URL kopiert!');
-        });
-
-        document.getElementById('save-digi')?.addEventListener('click', async () => {
-            const vendor = document.getElementById('ds-vendor').value.trim();
-            const apiKey = document.getElementById('ds-apikey').value.trim();
-            const ipnPw  = document.getElementById('ds-ipnpw').value.trim();
-            if (!vendor) { Toast.error('Vendor-ID ist erforderlich.'); return; }
-            const payload = { vendor_id: vendor };
-            if (apiKey && !apiKey.startsWith('•')) payload.api_key = apiKey;
-            if (ipnPw && !ipnPw.startsWith('•')) payload.ipn_password = ipnPw;
-            const btn = document.getElementById('save-digi');
-            btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Speichern...';
-            const res = await API.patch('/admin/settings/digistore', payload);
-            if (res) { Toast.success('Digistore24-Einstellungen gespeichert!'); loadDigistore(); }
-            else { btn.disabled = false; btn.textContent = '💾 Zugangsdaten speichern'; }
-        });
-
-        document.getElementById('add-product-btn')?.addEventListener('click', () => {
-            const modal = document.createElement('div'); modal.className = 'modal-overlay';
-            modal.innerHTML = `<div class="modal" style="max-width:480px;">
-                <div class="modal-header"><h3>📦 Produkt-Mapping</h3><button class="btn btn-ghost btn-sm" id="close-pm">✕</button></div>
-                <div class="modal-body">
-                    <div class="form-group"><label class="form-label">Digistore24 Produkt-ID *</label>
-                        <input class="form-input" id="pm-pid" placeholder="z.B. 123456">
-                        <div class="form-hint">Unter Digistore24 → Produkte → Produkt-ID</div></div>
-                    <div class="form-group"><label class="form-label">Bezeichnung</label>
-                        <input class="form-input" id="pm-label" placeholder="z.B. Pro Monatsabo"></div>
-                    <div class="form-group"><label class="form-label">Zugangslevel nach Kauf</label>
-                        <select class="form-select" id="pm-level">
-                            <option value="free">🆓 Free — Basis-Zugang</option>
-                            <option value="member" selected>👤 Member — Standard</option>
-                            <option value="premium">⭐ Premium — Vollzugang</option>
-                        </select>
-                        <div class="form-hint">Wird automatisch gesetzt wenn der Kauf per IPN bestaetigt wird.</div></div>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn btn-secondary" id="cancel-pm">Abbrechen</button>
-                    <button class="btn btn-primary" id="submit-pm">Mapping speichern</button>
-                </div>
-            </div>`;
-            document.body.appendChild(modal);
-            const closeModal = () => document.body.removeChild(modal);
-            document.getElementById('close-pm').addEventListener('click', closeModal);
-            document.getElementById('cancel-pm').addEventListener('click', closeModal);
-            modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
-            document.getElementById('submit-pm').addEventListener('click', async () => {
-                const pid = document.getElementById('pm-pid').value.trim();
-                if (!pid) { Toast.error('Produkt-ID ist erforderlich.'); return; }
-                const btn = document.getElementById('submit-pm');
-                btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
-                const res = await API.post('/admin/settings/digistore/products', {
-                    product_id: pid,
-                    label: document.getElementById('pm-label').value.trim(),
-                    access_level: document.getElementById('pm-level').value,
-                });
-                if (res) { Toast.success('Produkt-Mapping gespeichert!'); closeModal(); loadDigistore(); }
-                else { btn.disabled = false; btn.textContent = 'Mapping speichern'; }
-            });
-        });
-
-        area.querySelectorAll('.del-product').forEach(b => {
-            b.addEventListener('click', async () => {
-                if (!confirm('Produkt-Mapping entfernen?')) return;
-                await API.del(`/admin/settings/digistore/products/${b.dataset.id}`);
-                Toast.success('Mapping entfernt!');
-                loadDigistore();
             });
         });
     }
@@ -734,7 +515,7 @@ async function PageProfile(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// REGISTER ROUTES (ohne SuperAdmin — die sind in superadmin-pages.js)
+// REGISTER ROUTES
 // ═══════════════════════════════════════════════════
 Router.add('/booking/:slug', PageBooking, { auth: false });
 Router.add('/booking', PageMemberBooking, { auth: true });
