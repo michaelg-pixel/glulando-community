@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Chat Controller v3.9 — UNIFIED PRODUCT CATALOG
- * UPDATE 07.03.2026: ProductAgentController fuer intelligente Empfehlungen
+ * glulando.de — Chat Controller v4.0 — TOOL GENERATOR INTEGRATION
+ * UPDATE 07.03.2026: Tool Generator im Chat + ProductAgentController
  */
 
 namespace Glulando\Controllers;
@@ -173,25 +173,15 @@ class ChatController
     {
         $courseId = (int) ($context['course_id'] ?? 0);
         if (!$courseId) return null;
-
-        $course = $this->db->queryOne(
-            "SELECT title, description, video_ids FROM courses WHERE id = ? AND webapp_id = ?",
-            [$courseId, $webappId]
-        );
+        $course = $this->db->queryOne("SELECT title, description, video_ids FROM courses WHERE id = ? AND webapp_id = ?", [$courseId, $webappId]);
         if (!$course) return null;
-
         $lines = ["KURS-KONTEXT — Der User schaut gerade diesen Kurs:"];
         $lines[] = "Kurs: " . $course->title;
-        if (!empty($course->description)) {
-            $lines[] = "Beschreibung: " . mb_substr($course->description, 0, 500);
-        }
-
+        if (!empty($course->description)) { $lines[] = "Beschreibung: " . mb_substr($course->description, 0, 500); }
         $videos = json_decode($course->video_ids ?? '[]', true) ?: [];
         if (empty($videos)) return implode("\n", $lines);
-
         $currentLessonId = $context['lesson_id'] ?? null;
         $currentLessonTitle = $context['lesson_title'] ?? null;
-
         $lines[] = "\nLektionen im Kurs:";
         foreach ($videos as $i => $v) {
             $vTitle = is_array($v) ? ($v['title'] ?? 'Lektion ' . ($i + 1)) : 'Lektion ' . ($i + 1);
@@ -199,21 +189,12 @@ class ChatController
             $isActive = ($vId === $currentLessonId) || ($vTitle === $currentLessonTitle);
             $marker = $isActive ? ' ← AKTIV' : '';
             $lines[] = ($i + 1) . ". " . $vTitle . $marker;
-
-            if (is_array($v) && !empty($v['description'])) {
-                $lines[] = "   Inhalt: " . mb_substr($v['description'], 0, 300);
-            }
-            if ($isActive && is_array($v) && !empty($v['transcript'])) {
-                $lines[] = "\nTRANSKRIPT DER AKTUELLEN LEKTION:\n" . mb_substr($v['transcript'], 0, 8000);
-            }
-            if (is_array($v) && !empty($v['summary'])) {
-                $lines[] = "   Zusammenfassung: " . mb_substr($v['summary'], 0, 500);
-            }
+            if (is_array($v) && !empty($v['description'])) { $lines[] = "   Inhalt: " . mb_substr($v['description'], 0, 300); }
+            if ($isActive && is_array($v) && !empty($v['transcript'])) { $lines[] = "\nTRANSKRIPT DER AKTUELLEN LEKTION:\n" . mb_substr($v['transcript'], 0, 8000); }
+            if (is_array($v) && !empty($v['summary'])) { $lines[] = "   Zusammenfassung: " . mb_substr($v['summary'], 0, 500); }
         }
-
         $lines[] = "\nWICHTIG: Beantworte Fragen zum Kursinhalt basierend auf den obigen Informationen.";
         $lines[] = "Wenn du keine Infos zur Frage hast, sag ehrlich dass du den genauen Videoinhalt nicht kennst.";
-
         return implode("\n", $lines);
     }
 
@@ -339,11 +320,9 @@ class ChatController
         $apiBlock = $this->getApiIntegrationsBlock($webapp->id, $agent->agent_key);
         if ($apiBlock) { $parts[] = $apiBlock; }
 
-        // Unified Product Catalog — Produkte, Affiliate, Coachings, Punkte, Exclusion
         $salesBlock = ProductAgentController::getAgentContext($webapp->id, $user->sub);
         if ($salesBlock) { $parts[] = $salesBlock; }
 
-        // Credit-Balance extra (fuer alle Agents)
         $balance = $this->credits->getBalance($user->sub, $webapp->id);
         $parts[] = "USER-CREDITS: {$balance} Credits verfuegbar.";
 
@@ -366,7 +345,11 @@ class ChatController
             $parts[] = $p;
         }
 
-        if ($agent->agent_key === 'coach') { $parts[] = $this->getMemoryInstructions(); }
+        if ($agent->agent_key === 'coach') {
+            $parts[] = $this->getMemoryInstructions();
+            $parts[] = $this->getToolGeneratorInstructions();
+        }
+
         $parts[] = $this->getBehaviorRules($agent->agent_key);
         return implode("\n\n---\n\n", $parts);
     }
@@ -463,6 +446,48 @@ class ChatController
     private function getMemoryInstructions(): string
     {
         return "GEDAECHTNIS-SYSTEM:\nWenn du wichtige neue Fakten lernst, markiere sie: [MEMORY:Schluessel:Wert]\nMax 1-2 Tags pro Antwort. Nur echte Fakten.";
+    }
+
+    private function getToolGeneratorInstructions(): string
+    {
+        return <<<'TOOL'
+TOOL-GENERATOR (Web-Tools fuer den User erstellen):
+
+Du kannst interaktive Web-Tools (Rechner, Quizzes, Tracker, Planer) direkt im Chat erstellen.
+Die Tools laufen komplett im Browser — kein Backend, reine HTML/CSS/JS Dateien.
+Der User kann sie herunterladen und auf seiner Website einbetten.
+
+WANN TOOL VORSCHLAGEN:
+- User spricht ueber Lead-Magneten, Freebies oder Website-Widgets
+- User braucht einen Rechner, Kalkulator, Quiz oder Tracker fuer seine Nische
+- User will Besucher auf seiner Website interaktiv einbinden
+- User plant eine Landing Page und braucht ein Conversion-Element
+- User fragt direkt nach einem Tool oder Widget
+
+WANN NICHT:
+- User will nur Texte, Bilder oder Videos
+- User redet ueber andere Themen ohne Tool-Bezug
+- Nicht ungefragt bei jedem Gespraech vorschlagen
+
+WIE VORSCHLAGEN:
+1. Erklaere kurz warum ein Tool hier sinnvoll waere
+2. Beschreibe was das Tool tun wuerde
+3. Nenne die Kosten (5 Credits)
+4. Frage ob du es erstellen sollst
+
+WENN DER USER ZUSTIMMT:
+Setze am Ende deiner Antwort genau diesen Tag (der User sieht ihn nicht, das Frontend verarbeitet ihn):
+
+[TOOL_GENERATE]{"prompt":"HIER die detaillierte Tool-Beschreibung mit allen Feldern und Funktionen","category":"KATEGORIE"}[/TOOL_GENERATE]
+
+Kategorien: fitness, business, coaching, marketing, bildung, allgemein
+
+WICHTIG:
+- Nur EIN Tool pro Nachricht
+- Prompt im JSON muss ausfuehrlich sein (50-200 Woerter) damit ein gutes Tool entsteht
+- Schreibe den TOOL_GENERATE Tag NUR wenn der User ausdruecklich zugestimmt hat
+- Vor dem Tag schreibe eine kurze Bestaetigung wie "Perfekt, ich erstelle das Tool jetzt fuer dich!"
+TOOL;
     }
 
     private function getBehaviorRules(string $agentKey = 'coach'): string
