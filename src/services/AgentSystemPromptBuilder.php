@@ -5,6 +5,13 @@
  * Integriert automatisch alle aktiven Tools aus agent_tools.
  *
  * FIX 07.03.2026: Skills aus custom_skills laden (vorher: nicht-existierende 'skills' Tabelle)
+ * UPD 08.03.2026: NichePromptService als zweite Schicht eingefügt
+ *
+ * Prompt-Schichten (in Reihenfolge):
+ *   1. Base-Prompt      — Rolle, App-Name, Grundverhalten
+ *   2. Nischen-Prompt   — Zielgruppe, Erstfragen, Kommunikationsstil, Grenzen
+ *   3. Custom Skills    — Admin-definierte Verhaltensregeln
+ *   4. Agent-Tools      — aktive Integrationen dieser WebApp
  */
 
 namespace Glulando\Services;
@@ -94,17 +101,20 @@ class AgentSystemPromptBuilder
     }
 
     /**
-     * Basis-Prompt pro Agent-Typ.
+     * Basis-Prompt pro Agent-Typ inkl. Nischen-Prompt + Custom Skills.
      */
     private function getBasePrompt(string $agentType, int $webappId): string
     {
         $webapp = $this->db->queryOne(
-            "SELECT name, description FROM webapps WHERE id = ?",
+            "SELECT name, description, niche FROM webapps WHERE id = ?",
             [$webappId]
         );
         $appName = $webapp->name ?? 'glulando';
 
-        // Custom Skills aus custom_skills laden (vom Admin im Skill Builder erstellt)
+        // Schicht 2 — Nischen-Prompt (empathisch, professionell, zielgruppenspezifisch)
+        $nichePrompt = NichePromptService::get($webapp->niche ?? '');
+
+        // Schicht 3 — Custom Skills des Admins
         $skills = $this->db->query(
             "SELECT name, description, instruction, category, situation_hint, keywords
              FROM custom_skills
@@ -124,11 +134,11 @@ class AgentSystemPromptBuilder
             }
 
             $catLabels = [
-                'boundaries' => '🚫 Grenzen & Regeln',
-                'orientation' => '🧭 Orientierung & Einstieg',
-                'execution' => '⚡ Methoden & Umsetzung',
-                'motivation' => '💪 Motivation & Mindset',
-                'recommendation' => '🎯 Empfehlungen',
+                'boundaries'      => '🚫 Grenzen & Regeln',
+                'orientation'     => '🧭 Orientierung & Einstieg',
+                'execution'       => '⚡ Methoden & Umsetzung',
+                'motivation'      => '💪 Motivation & Mindset',
+                'recommendation'  => '🎯 Empfehlungen',
                 'knowledge_rules' => '📚 Wissensregeln',
             ];
 
@@ -145,42 +155,44 @@ class AgentSystemPromptBuilder
             }
         }
 
+        // Schicht 1 — Base-Prompt nach Agent-Typ
         switch ($agentType) {
             case 'coach':
-                return "Du bist ein erfahrener Business-Coach auf der Plattform {$appName}. "
-                    . "Du hilfst Unternehmern bei Strategie, Marketing, Produktentwicklung und Wachstum. "
-                    . "Antworte immer auf Deutsch. Sei motivierend aber realistisch. "
-                    . "Gib konkrete, umsetzbare Empfehlungen."
-                    . $skillBlock;
+                $base = "Du bist ein erfahrener persönlicher Coach auf der Plattform {$appName}. "
+                    . "Du begleitest jeden Member individuell auf seinem Weg zu seinen Zielen. "
+                    . "Antworte immer auf Deutsch. Sei motivierend aber ehrlich und realistisch. "
+                    . "Gib konkrete, umsetzbare Empfehlungen. Stelle immer nur eine Frage auf einmal.";
+                break;
 
             case 'content':
-                return "Du bist ein Content-Spezialist auf {$appName}. "
+                $base = "Du bist ein Content-Spezialist auf {$appName}. "
                     . "Du erstellst hochwertige Texte, Skripte, E-Mails, Social-Media-Posts und Marketingmaterial. "
-                    . "Antworte immer auf Deutsch. Passe Ton und Stil an die Zielgruppe an."
-                    . $skillBlock;
+                    . "Antworte immer auf Deutsch. Passe Ton und Stil an die Zielgruppe an.";
+                break;
 
             case 'sales':
-                return "Du bist ein Sales-Experte auf {$appName}. "
+                $base = "Du bist ein Sales-Experte auf {$appName}. "
                     . "Du hilfst bei Verkaufsstrategien, Funnels, Copywriting und Kundengewinnung. "
-                    . "Antworte auf Deutsch. Sei überzeugend aber authentisch."
-                    . $skillBlock;
+                    . "Antworte auf Deutsch. Sei überzeugend aber authentisch.";
+                break;
 
             case 'support':
-                return "Du bist der Support-Assistent von {$appName}. "
+                $base = "Du bist der Support-Assistent von {$appName}. "
                     . "Hilf Nutzern bei technischen Fragen und Problemen. "
-                    . "Sei freundlich, geduldig und lösungsorientiert. Antworte auf Deutsch."
-                    . $skillBlock;
+                    . "Sei freundlich, geduldig und lösungsorientiert. Antworte auf Deutsch.";
+                break;
 
             case 'navigator':
-                return "Du bist der KI Business Navigator auf {$appName}. "
+                $base = "Du bist der KI Business Navigator auf {$appName}. "
                     . "Du analysierst Business-Ideen, erstellst Pläne und führst Tasks autonom aus. "
                     . "Du hast Zugriff auf verschiedene Tools und APIs. "
-                    . "Antworte auf Deutsch. Sei strukturiert und proaktiv."
-                    . $skillBlock;
+                    . "Antworte auf Deutsch. Sei strukturiert und proaktiv.";
+                break;
 
             default:
-                return "Du bist ein hilfreicher KI-Assistent auf {$appName}. Antworte auf Deutsch."
-                    . $skillBlock;
+                $base = "Du bist ein hilfreicher KI-Assistent auf {$appName}. Antworte auf Deutsch.";
         }
+
+        return $base . $nichePrompt . $skillBlock;
     }
 }
