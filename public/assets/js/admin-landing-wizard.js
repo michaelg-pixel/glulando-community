@@ -1,9 +1,6 @@
 /**
- * glulando.de — Admin Landing Page Wizard v3.1
- * + Credit-Balance Anzeige + Warnung bei zu wenig Credits
- * + 3D Mockup Vorschau im Chat
- * + Credits-kaufen Navigation
- * + FIX: options [object Object] — robust string extraction
+ * glulando.de — Admin Landing Page Wizard v3.2
+ * FIX: options mit beliebigen Objekt-Keys (zielgruppe, beschreibung etc.)
  */
 window.LandingPageWizard = {
     state: {}, phase: 'type', isLoading: false, _recognition: null, _isListening: false,
@@ -70,10 +67,24 @@ window.LandingPageWizard = {
         t.innerHTML = '<div class="cw-bubble cw-bubble-ai"><span class="cw-dots"><i></i><i></i><i></i></span></div>';
         c.appendChild(t); c.scrollTop = c.scrollHeight; },
 
-    /** Extract display text from option (could be string, object, or nested) */
+    /**
+     * Extract display text from any option format:
+     * - "string" → "string"
+     * - {label:"X"} → "X"
+     * - {zielgruppe:"Y", beschreibung:"Z"} → "Y"
+     * - {anything:"W"} → first short string value
+     */
     _optText(opt) {
         if (typeof opt === 'string') return opt;
-        if (opt && typeof opt === 'object') return opt.label || opt.text || opt.name || opt.title || JSON.stringify(opt);
+        if (!opt || typeof opt !== 'object') return String(opt);
+        // Priority keys
+        const keys = ['label','text','name','title','zielgruppe','kategorie','option','value'];
+        for (const k of keys) { if (opt[k] && typeof opt[k] === 'string') return opt[k]; }
+        // Fallback: first string value that is short enough for a button
+        const vals = Object.values(opt);
+        for (const v of vals) { if (typeof v === 'string' && v.length <= 60) return v; }
+        // Last resort: first string value truncated
+        for (const v of vals) { if (typeof v === 'string') return v.slice(0, 50) + (v.length > 50 ? '...' : ''); }
         return String(opt);
     },
 
@@ -102,7 +113,6 @@ window.LandingPageWizard = {
             this._typing(false);
             let html = (d.reply || '').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
 
-            // Credit-Info Box (Preview-Phase)
             if (d.credits && d.balance !== undefined) {
                 const sufficient = d.credits_sufficient !== false;
                 const boxBg = sufficient ? 'rgba(16,185,129,.08)' : 'rgba(239,68,68,.08)';
@@ -116,7 +126,6 @@ window.LandingPageWizard = {
                 html += `<div style="margin-top:12px;padding:10px 14px;background:rgba(59,130,246,.08);border-radius:10px;font-size:13px;">💰 <strong>Credit-Kosten:</strong> ${d.credits} Credits</div>`;
             }
 
-            // 3D Mockup Vorschau im Chat
             if (d.mockup_preview) {
                 html += `<div style="margin-top:16px;text-align:center;padding:20px;background:linear-gradient(135deg,#f8fafc,#f1f5f9);border-radius:16px;border:1px solid #e2e8f0;">
                     <img src="${d.mockup_preview}" alt="3D Produktbox" style="max-width:260px;margin:0 auto;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.15);display:block">
@@ -126,11 +135,9 @@ window.LandingPageWizard = {
 
             this._msg('ai', html); this._renderButtons(d);
 
-            // Credits-Seite oeffnen wenn noetig
             if (d.open_credits_page) {
                 setTimeout(() => { if (typeof Router !== 'undefined') Router.navigate('/admin/credits'); }, 500);
             }
-
             if (d.trigger_create) this._createPage();
         } catch (e) { this._typing(false); this._msg('ai', '❌ ' + e.message);
         } finally { this.isLoading = false; if (sb) sb.disabled = false; document.getElementById('lpw-input')?.focus(); }
