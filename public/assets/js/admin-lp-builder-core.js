@@ -1,9 +1,10 @@
 /**
- * glulando.de — Visual Page Builder Core v1.2
- * FIX: _exit Funktion, API.get/post, Toast
+ * glulando.de — Visual Page Builder Core v1.3
+ * FIX: id=new handling, Vorschau-Link, kein AutoSave bei neuen Seiten
  */
 window.LPBuilder = (function() {
     var pageId = 0;
+    var pageSlug = '';
     var data = { sections: [], globalStyles: {} };
     var hist = [];
     var histIdx = -1;
@@ -25,34 +26,75 @@ window.LPBuilder = (function() {
         Router.navigate('/admin/landing-pages');
     }
 
+    function getSlug() { return pageSlug; }
+    function getPageId() { return pageId; }
+
     async function load() {
         try {
             var r = await API.get('/admin/lp-builder/' + pageId);
             if (r && r.success !== false) {
                 data = r.pageData || { sections: [], globalStyles: {} };
+                if (r.page && r.page.slug) pageSlug = r.page.slug;
                 pushHistory();
                 render();
+                updatePreviewBtn();
             } else { render(); }
         } catch (e) { Toast.error('Laden fehlgeschlagen'); render(); }
     }
 
     async function save(silent) {
+        if (!data.sections.length && pageId === 'new') {
+            if (!silent) Toast.info('Fuege zuerst Inhalte hinzu');
+            return;
+        }
         try {
             var r = await API.post('/admin/lp-builder/' + pageId + '/save', { pageData: data });
-            if (r && r.saved) { dirty = false; if (!silent) Toast.success('Gespeichert'); updateStatus('Gespeichert'); }
+            if (r && r.saved) {
+                dirty = false;
+                if (!silent) Toast.success('Gespeichert');
+                updateStatus('Gespeichert');
+                // Neue Seite: ID+URL aktualisieren
+                if (r.isNew && r.id) {
+                    pageId = r.id;
+                    if (r.slug) pageSlug = r.slug;
+                    window.history.replaceState(null, '', '/admin/page-builder/' + r.id);
+                    updatePreviewBtn();
+                }
+            }
         } catch (e) { Toast.error('Speichern fehlgeschlagen'); }
     }
 
     async function publish() {
-        await save(true);
+        if (pageId === 'new') {
+            await save(true);
+            if (pageId === 'new') { Toast.error('Erst speichern'); return; }
+        } else {
+            await save(true);
+        }
         try {
             var r = await API.post('/admin/lp-builder/' + pageId + '/publish');
-            if (r && r.published) Toast.success('Veroeffentlicht!');
-            else Toast.error(r && r.message || 'Fehler');
+            if (r && r.published) {
+                Toast.success('Veroeffentlicht!');
+                if (r.slug) pageSlug = r.slug;
+                updatePreviewBtn();
+            } else { Toast.error(r && r.message || 'Fehler'); }
         } catch (e) { Toast.error('Publish fehlgeschlagen'); }
     }
 
+    function updatePreviewBtn() {
+        var btn = document.getElementById('b-preview-link');
+        if (!btn) return;
+        if (pageSlug && pageId !== 'new') {
+            btn.href = '/p/' + pageSlug;
+            btn.style.display = 'flex';
+        } else {
+            btn.style.display = 'none';
+        }
+    }
+
     function autoSave() {
+        // Kein AutoSave bei neuen Seiten — nur manuell speichern
+        if (pageId === 'new') { updateStatus('Nicht gespeichert'); return; }
         if (autoSaveTimer) clearTimeout(autoSaveTimer);
         autoSaveTimer = setTimeout(function() { save(true); }, 3000);
         updateStatus('Ungespeichert...');
@@ -224,7 +266,6 @@ window.LPBuilder = (function() {
         changed(); render();
     }
 
-    // DnD Elements
     function onElDragStart(e) {
         var w = e.target.closest('.b-element'); if (!w) return;
         dragData = { type: 'move', sec: +w.dataset.sec, col: +w.dataset.col, el: +w.dataset.el };
@@ -248,7 +289,6 @@ window.LPBuilder = (function() {
         dragData = null;
     }
 
-    // DnD Sections
     function initSectionDnD() {
         document.querySelectorAll('.b-section').forEach(function(sec) {
             var handle = sec.querySelector('.b-sec-drag'); if (!handle) return;
@@ -269,7 +309,6 @@ window.LPBuilder = (function() {
         });
     }
 
-    // History
     function pushHistory() {
         hist = hist.slice(0, histIdx + 1);
         hist.push(JSON.stringify(data));
@@ -305,6 +344,7 @@ window.LPBuilder = (function() {
         changeLayout: changeLayout, setLayout: setLayout,
         addElement: addElement, removeEl: removeEl, moveEl: moveEl, duplicateEl: duplicateEl,
         selectElement: selectElement, updateElement: updateElement,
-        setPreview: setPreview, undo: undo, redo: redo, _exit: _exit
+        setPreview: setPreview, undo: undo, redo: redo, _exit: _exit,
+        getSlug: getSlug, getPageId: getPageId
     };
 })();
