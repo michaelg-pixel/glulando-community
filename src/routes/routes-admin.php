@@ -16,6 +16,7 @@ use Glulando\Controllers\CourseWizardController;
 use Glulando\Controllers\WebinarWizardController;
 use Glulando\Controllers\QuizWizardController;
 use Glulando\Controllers\LandingPageWizardController;
+use Glulando\Controllers\LandingPageBuilderController;
 use Glulando\Controllers\WebinarLandingGeneratorController;
 use Glulando\Controllers\SkillController;
 use Glulando\Controllers\RagController;
@@ -137,6 +138,12 @@ return function ($router) {
         $r->post('/landing-wizard/chat', [LandingPageWizardController::class, 'chat']);
         $r->post('/landing-wizard/preview', [LandingPageWizardController::class, 'generatePreview']);
         $r->post('/landing-wizard/create', [LandingPageWizardController::class, 'create']);
+
+        // Visual Page Builder (Drag & Drop)
+        $r->get('/lp-builder/{id}', [LandingPageBuilderController::class, 'load']);
+        $r->post('/lp-builder/{id}/save', [LandingPageBuilderController::class, 'save']);
+        $r->post('/lp-builder/{id}/publish', [LandingPageBuilderController::class, 'publish']);
+        $r->post('/lp-builder/upload', [LandingPageBuilderController::class, 'upload']);
 
         // Quiz Wizard (KI-Chat-Wizard)
         $r->post('/quiz-wizard/chat', [QuizWizardController::class, 'chat']);
