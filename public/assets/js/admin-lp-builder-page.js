@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Entry Page v1.3
- * FIX: Vorschau-Link, Fullscreen
+ * glulando.de — Visual Page Builder Entry Page v1.4
+ * Vorschau immer sichtbar: Overlay-Preview fuer alle Seiten
  */
 (function() {
     if (typeof Router === 'undefined') return;
@@ -18,7 +18,7 @@
         if (!document.querySelector('link[href*="lp-builder"]')) {
             var css = document.createElement('link');
             css.rel = 'stylesheet';
-            css.href = '/assets/css/lp-builder.css?v=20260309-v99';
+            css.href = '/assets/css/lp-builder.css?v=20260309-v100';
             document.head.appendChild(css);
         }
 
@@ -41,22 +41,14 @@
         if (Router._builderCleanup) Router._builderCleanup();
         Router._builderCleanup = cleanup;
         window.addEventListener('popstate', function onPop() {
-            cleanup();
-            window.removeEventListener('popstate', onPop);
-            Router._builderCleanup = null;
+            cleanup(); window.removeEventListener('popstate', onPop); Router._builderCleanup = null;
         }, { once: true });
 
         var pageName = 'Neue Seite';
-        var pageSlug = '';
         try {
             var info = await API.get('/admin/lp-builder/' + id);
-            if (info && info.page) {
-                if (info.page.title) pageName = info.page.title;
-                if (info.page.slug) pageSlug = info.page.slug;
-            }
+            if (info && info.page && info.page.title) pageName = info.page.title;
         } catch(e) {}
-
-        var showPreview = (pageSlug && id !== 'new');
 
         el.innerHTML = '<div class="builder-toolbar">'
             + '<button onclick="LPBuilder._exit()" title="Zurueck"><i class="fas fa-arrow-left"></i> <span>Zurueck</span></button>'
@@ -69,7 +61,7 @@
             + '</div>'
             + '<button onclick="LPBuilder.undo()" title="Rueckgaengig"><i class="fas fa-undo"></i></button>'
             + '<button onclick="LPBuilder.redo()" title="Wiederholen"><i class="fas fa-redo"></i></button>'
-            + '<a id="b-preview-link" href="/p/' + H.esc(pageSlug) + '" target="_blank" style="display:' + (showPreview ? 'flex' : 'none') + ';align-items:center;gap:4px;padding:5px 10px;border:1px solid #d1d5db;border-radius:6px;background:#fff;font-size:13px;text-decoration:none;color:#374151" title="Vorschau"><i class="fas fa-external-link-alt"></i> <span>Vorschau</span></a>'
+            + '<button id="b-preview-btn" onclick="LPBuilder.openPreview()" title="Vorschau" style="background:#f0f9ff;border-color:#93c5fd;color:#1d4ed8"><i class="fas fa-eye"></i> <span>Vorschau</span></button>'
             + '<button onclick="LPBuilder.save()" title="Speichern"><i class="fas fa-save"></i> <span>Speichern</span></button>'
             + '<button onclick="LPBuilder.publish()" style="background:#10b981;color:#fff;border-color:#10b981"><i class="fas fa-rocket"></i> <span>Live</span></button>'
             + '</div>'
@@ -79,7 +71,13 @@
             + '<div id="builder-settings"><div class="b-set-header">Einstellungen <button onclick="document.getElementById(\'builder-settings\').classList.remove(\'open\')"><i class="fas fa-times"></i></button></div><div class="b-set-body"><p style="color:#9ca3af;font-size:13px;">Waehle ein Element aus.</p></div></div>'
             + '</div>'
             + '<div id="builder-layout-modal" class="hidden"><div class="b-modal-body"><h3 style="margin-bottom:12px;font-size:16px;">Layout waehlen</h3></div></div>'
-            + '<div id="builder-mobile-sheet"><div class="b-sheet-handle"></div><div class="b-sheet-body"></div></div>';
+            + '<div id="builder-mobile-sheet"><div class="b-sheet-handle"></div><div class="b-sheet-body"></div></div>'
+            + '<div id="builder-preview-overlay" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.7)">'
+            + '<div style="position:absolute;top:12px;right:12px;z-index:201;display:flex;gap:8px">'
+            + '<button onclick="document.getElementById(\'builder-preview-overlay\').style.display=\'none\'" style="background:#fff;border:none;border-radius:8px;padding:8px 16px;cursor:pointer;font-size:14px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.2)"><i class="fas fa-times"></i> Schliessen</button>'
+            + '</div>'
+            + '<iframe id="builder-preview-frame" style="width:100%;height:100%;border:none;background:#fff"></iframe>'
+            + '</div>';
 
         if (window.LPBuilderSidebar) LPBuilderSidebar.init();
         if (window.LPBuilderSettings && LPBuilderSettings.init) LPBuilderSettings.init();
