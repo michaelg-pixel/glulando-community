@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Core v1.3
- * FIX: id=new handling, Vorschau-Link, kein AutoSave bei neuen Seiten
+ * glulando.de — Visual Page Builder Core v1.4
+ * Vorschau-Overlay rendert aktuellen Stand als HTML
  */
 window.LPBuilder = (function() {
     var pageId = 0;
@@ -13,12 +13,7 @@ window.LPBuilder = (function() {
     var selectedEl = null;
     var dragData = null;
 
-    function init(id) {
-        pageId = id;
-        load();
-        initKeyboard();
-        window.addEventListener('beforeunload', function(e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
-    }
+    function init(id) { pageId = id; load(); initKeyboard(); window.addEventListener('beforeunload', function(e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } }); }
 
     function _exit() {
         if (dirty && !confirm('Ungespeicherte Aenderungen verwerfen?')) return;
@@ -26,325 +21,229 @@ window.LPBuilder = (function() {
         Router.navigate('/admin/landing-pages');
     }
 
-    function getSlug() { return pageSlug; }
-    function getPageId() { return pageId; }
+    // ─── Vorschau ───
+    function openPreview() {
+        if (!data.sections.length) { Toast.info('Fuege zuerst Inhalte hinzu'); return; }
+        var html = renderPreviewHtml();
+        var overlay = document.getElementById('builder-preview-overlay');
+        var frame = document.getElementById('builder-preview-frame');
+        if (!overlay || !frame) return;
+        overlay.style.display = 'block';
+        var doc = frame.contentDocument || frame.contentWindow.document;
+        doc.open(); doc.write(html); doc.close();
+        // ESC zum Schliessen
+        var onKey = function(e) { if (e.key === 'Escape') { overlay.style.display = 'none'; document.removeEventListener('keydown', onKey); } };
+        document.addEventListener('keydown', onKey);
+    }
 
+    function renderPreviewHtml() {
+        var gs = data.globalStyles || {};
+        var font = gs.fontFamily || 'Inter';
+        var primary = gs.primaryColor || '#8b5cf6';
+        var bg = gs.bgColor || '#ffffff';
+        var text = gs.textColor || '#1f2937';
+
+        var h = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            + '<link href="https://fonts.googleapis.com/css2?family=' + encodeURIComponent(font) + ':wght@400;600;700;800&display=swap" rel="stylesheet">'
+            + '<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:"' + font + '",system-ui,sans-serif;color:' + text + ';background:' + bg + ';line-height:1.6}'
+            + 'img{max-width:100%;height:auto}a{color:inherit}details summary{cursor:pointer}</style></head><body>';
+
+        data.sections.forEach(function(sec) {
+            var sBg = sec.bg || bg;
+            var sPad = sec.padding || '60px 0';
+            var bgImg = sec.bgImage ? 'background-image:url(\'' + sec.bgImage + '\');background-size:cover;background-position:center;' : '';
+            h += '<section style="background:' + sBg + ';padding:' + sPad + ';' + bgImg + '">';
+            h += '<div style="max-width:1200px;margin:0 auto;padding:0 24px">';
+            var cols = sec.columns || [];
+            if (cols.length > 1) {
+                h += '<div style="display:grid;grid-template-columns:' + cols.map(function(c) { return widthToFr(c.width); }).join(' ') + ';gap:24px;align-items:start">';
+                cols.forEach(function(col) { h += '<div>'; (col.elements || []).forEach(function(el) { h += renderElHtml(el, primary); }); h += '</div>'; });
+                h += '</div>';
+            } else {
+                cols.forEach(function(col) { (col.elements || []).forEach(function(el) { h += renderElHtml(el, primary); }); });
+            }
+            h += '</div></section>';
+        });
+        h += '</body></html>';
+        return h;
+    }
+
+    function renderElHtml(el, primary) {
+        var t = el.type || ''; var c = el.content || {}; var s = el.styles || {};
+        var st = stylesToCss(s);
+        switch(t) {
+            case 'headline': return '<' + (c.tag||'h2') + ' style="' + st + '">' + (c.html || esc(c.text||'Ueberschrift')) + '</' + (c.tag||'h2') + '>';
+            case 'text': return '<div style="' + st + '">' + (c.html || esc(c.text||'')) + '</div>';
+            case 'image': var src = c.src||c.url||''; return src ? '<img src="' + esc(src) + '" alt="' + esc(c.alt||'') + '" style="border-radius:' + (c.borderRadius||'8px') + ';' + st + '" loading="lazy">' : '';
+            case 'button': return '<a href="' + esc(c.url||'#') + '" style="display:inline-block;background:' + (s.bgColor||primary) + ';color:' + (s.color||'#fff') + ';padding:' + (s.padding||'14px 32px') + ';border-radius:' + (s.borderRadius||'12px') + ';font-size:' + (s.fontSize||'18px') + ';font-weight:700;text-decoration:none;text-align:center">' + esc(c.text||'Button') + '</a>';
+            case 'video': var url = c.embedUrl||''; return url ? '<div style="position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden;' + st + '"><iframe src="' + esc(url) + '" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" allowfullscreen></iframe></div>' : '';
+            case 'divider': return '<hr style="border:none;border-top:' + (s.thickness||'1') + 'px solid ' + (s.color||'#e2e8f0') + ';margin:' + (s.margin||'24px 0') + '">';
+            case 'spacer': return '<div style="height:' + (c.height||'40px') + '"></div>';
+            case 'list': var items = c.items||[]; var icon = c.icon||'✓'; var li = ''; items.forEach(function(i) { var txt = typeof i === 'string' ? i : (i.text||''); li += '<li style="display:flex;gap:8px;margin-bottom:8px"><span style="color:' + primary + ';font-weight:700">' + icon + '</span><span>' + esc(txt) + '</span></li>'; }); return '<ul style="list-style:none;padding:0;' + st + '">' + li + '</ul>';
+            case 'testimonial': var stars = ''; for(var i=0;i<(c.rating||5);i++) stars+='★'; return '<div style="background:#f8fafc;border-radius:16px;padding:24px;' + st + '"><div style="color:#f59e0b;margin-bottom:8px">' + stars + '</div><p style="font-style:italic;margin-bottom:12px">"' + esc(c.quote||c.text||'') + '"</p><div style="font-weight:600">' + esc(c.author||'') + '</div></div>';
+            case 'faq': var fh = ''; (c.items||[]).forEach(function(f) { fh += '<details style="background:#f8fafc;border-radius:12px;padding:16px;margin-bottom:8px"><summary style="font-weight:600">' + esc(f.question||f.q||'') + '</summary><p style="margin-top:12px;opacity:.8">' + esc(f.answer||f.a||'') + '</p></details>'; }); return fh;
+            case 'price_box': var ph = '<div style="background:#fff;border:2px solid #e2e8f0;border-radius:16px;padding:32px;text-align:center"><h3>' + esc(c.title||'') + '</h3><div style="font-size:36px;font-weight:800;color:' + primary + ';margin:8px 0 16px">' + esc(c.price||'') + '</div><ul style="list-style:none;padding:0;margin-bottom:24px">'; (c.features||[]).forEach(function(f) { ph += '<li style="padding:6px 0;border-bottom:1px solid #f3f4f6">✓ ' + esc(typeof f==='string'?f:(f.text||'')) + '</li>'; }); return ph + '</ul><a href="' + esc(c.buttonUrl||'#') + '" style="display:inline-block;background:' + primary + ';color:#fff;padding:12px 28px;border-radius:10px;font-weight:700;text-decoration:none">' + esc(c.buttonText||'Kaufen') + '</a></div>';
+            case 'icon': return '<div style="text-align:center;font-size:' + (s.fontSize||'48px') + ';' + st + '">' + (c.icon||'⭐') + '</div>';
+            case 'html': return c.html || '';
+            case 'countdown': return '<div style="text-align:center;padding:20px;background:#f3f4f6;border-radius:12px;font-size:24px;font-weight:700">[Countdown]</div>';
+            default: return '';
+        }
+    }
+
+    function stylesToCss(s) {
+        var map = {fontSize:'font-size',color:'color',textAlign:'text-align',fontWeight:'font-weight',lineHeight:'line-height',margin:'margin',padding:'padding',borderRadius:'border-radius',bgColor:'background',maxWidth:'max-width'};
+        var css = ''; for (var k in s) { if (map[k] && s[k] !== '') css += map[k] + ':' + s[k] + ';'; } return css;
+    }
+    function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+    // ─── API ───
     async function load() {
         try {
             var r = await API.get('/admin/lp-builder/' + pageId);
             if (r && r.success !== false) {
                 data = r.pageData || { sections: [], globalStyles: {} };
                 if (r.page && r.page.slug) pageSlug = r.page.slug;
-                pushHistory();
-                render();
-                updatePreviewBtn();
+                pushHistory(); render();
             } else { render(); }
         } catch (e) { Toast.error('Laden fehlgeschlagen'); render(); }
     }
 
     async function save(silent) {
-        if (!data.sections.length && pageId === 'new') {
-            if (!silent) Toast.info('Fuege zuerst Inhalte hinzu');
-            return;
-        }
+        if (!data.sections.length && pageId === 'new') { if (!silent) Toast.info('Fuege zuerst Inhalte hinzu'); return; }
         try {
             var r = await API.post('/admin/lp-builder/' + pageId + '/save', { pageData: data });
             if (r && r.saved) {
-                dirty = false;
-                if (!silent) Toast.success('Gespeichert');
-                updateStatus('Gespeichert');
-                // Neue Seite: ID+URL aktualisieren
-                if (r.isNew && r.id) {
-                    pageId = r.id;
-                    if (r.slug) pageSlug = r.slug;
-                    window.history.replaceState(null, '', '/admin/page-builder/' + r.id);
-                    updatePreviewBtn();
-                }
+                dirty = false; if (!silent) Toast.success('Gespeichert'); updateStatus('Gespeichert');
+                if (r.isNew && r.id) { pageId = r.id; if (r.slug) pageSlug = r.slug; window.history.replaceState(null, '', '/admin/page-builder/' + r.id); }
             }
         } catch (e) { Toast.error('Speichern fehlgeschlagen'); }
     }
 
     async function publish() {
-        if (pageId === 'new') {
-            await save(true);
-            if (pageId === 'new') { Toast.error('Erst speichern'); return; }
-        } else {
-            await save(true);
-        }
+        if (pageId === 'new') { await save(true); if (pageId === 'new') { Toast.error('Erst speichern'); return; } } else { await save(true); }
         try {
             var r = await API.post('/admin/lp-builder/' + pageId + '/publish');
-            if (r && r.published) {
-                Toast.success('Veroeffentlicht!');
-                if (r.slug) pageSlug = r.slug;
-                updatePreviewBtn();
-            } else { Toast.error(r && r.message || 'Fehler'); }
+            if (r && r.published) { Toast.success('Veroeffentlicht!'); if (r.slug) pageSlug = r.slug; }
+            else { Toast.error(r && r.message || 'Fehler'); }
         } catch (e) { Toast.error('Publish fehlgeschlagen'); }
     }
 
-    function updatePreviewBtn() {
-        var btn = document.getElementById('b-preview-link');
-        if (!btn) return;
-        if (pageSlug && pageId !== 'new') {
-            btn.href = '/p/' + pageSlug;
-            btn.style.display = 'flex';
-        } else {
-            btn.style.display = 'none';
-        }
-    }
-
     function autoSave() {
-        // Kein AutoSave bei neuen Seiten — nur manuell speichern
         if (pageId === 'new') { updateStatus('Nicht gespeichert'); return; }
         if (autoSaveTimer) clearTimeout(autoSaveTimer);
         autoSaveTimer = setTimeout(function() { save(true); }, 3000);
         updateStatus('Ungespeichert...');
     }
-
     function updateStatus(t) { var el = document.getElementById('b-save-status'); if (el) el.textContent = t; }
 
+    // ─── Render Canvas ───
     function render() {
         var canvas = document.getElementById('builder-canvas');
         if (!canvas) return;
         canvas.innerHTML = '';
-
         if (!data.sections.length) {
-            canvas.innerHTML = '<div class="builder-empty" onclick="LPBuilder.addSection()">'
-                + '<i class="fas fa-plus-circle"></i><p>Klicke hier um eine Section hinzuzufuegen</p></div>';
+            canvas.innerHTML = '<div class="builder-empty" onclick="LPBuilder.addSection()"><i class="fas fa-plus-circle"></i><p>Klicke hier um eine Section hinzuzufuegen</p></div>';
             return;
         }
-
         data.sections.forEach(function(sec, si) {
-            var secEl = document.createElement('div');
-            secEl.className = 'b-section';
-            secEl.dataset.idx = si;
-            if (sec.bg) secEl.style.background = sec.bg;
-            if (sec.padding) secEl.style.padding = sec.padding;
-
-            secEl.innerHTML = '<div class="b-sec-bar">'
-                + '<span class="b-sec-drag" title="Verschieben"><i class="fas fa-grip-vertical"></i></span>'
-                + '<span class="b-sec-label">Section ' + (si+1) + '</span>'
-                + '<div class="b-sec-actions">'
-                + '<button onclick="LPBuilder.editSection(' + si + ')" title="Einstellungen"><i class="fas fa-cog"></i></button>'
-                + '<button onclick="LPBuilder.changeLayout(' + si + ')" title="Layout aendern"><i class="fas fa-columns"></i></button>'
-                + '<button onclick="LPBuilder.addSection(' + (si+1) + ')" title="Section danach"><i class="fas fa-plus"></i></button>'
-                + '<button onclick="LPBuilder.removeSection(' + si + ')" title="Loeschen"><i class="fas fa-trash"></i></button>'
-                + '</div></div>';
-
-            var grid = document.createElement('div');
-            grid.className = 'b-columns';
-            var cols = sec.columns || [];
-            if (cols.length > 1) {
-                grid.style.gridTemplateColumns = cols.map(function(c) { return widthToFr(c.width); }).join(' ');
-            }
-
+            var secEl = document.createElement('div'); secEl.className = 'b-section'; secEl.dataset.idx = si;
+            if (sec.bg) secEl.style.background = sec.bg; if (sec.padding) secEl.style.padding = sec.padding;
+            secEl.innerHTML = '<div class="b-sec-bar"><span class="b-sec-drag" title="Verschieben"><i class="fas fa-grip-vertical"></i></span><span class="b-sec-label">Section ' + (si+1) + '</span><div class="b-sec-actions"><button onclick="LPBuilder.editSection(' + si + ')" title="Einstellungen"><i class="fas fa-cog"></i></button><button onclick="LPBuilder.changeLayout(' + si + ')" title="Layout"><i class="fas fa-columns"></i></button><button onclick="LPBuilder.addSection(' + (si+1) + ')" title="Section danach"><i class="fas fa-plus"></i></button><button onclick="LPBuilder.removeSection(' + si + ')" title="Loeschen"><i class="fas fa-trash"></i></button></div></div>';
+            var grid = document.createElement('div'); grid.className = 'b-columns'; var cols = sec.columns || [];
+            if (cols.length > 1) { grid.style.gridTemplateColumns = cols.map(function(c) { return widthToFr(c.width); }).join(' '); }
             cols.forEach(function(col, ci) {
-                var colEl = document.createElement('div');
-                colEl.className = 'b-column';
-                colEl.dataset.sec = si;
-                colEl.dataset.col = ci;
-
+                var colEl = document.createElement('div'); colEl.className = 'b-column'; colEl.dataset.sec = si; colEl.dataset.col = ci;
                 (col.elements || []).forEach(function(el, ei) {
-                    var elWrap = document.createElement('div');
-                    elWrap.className = 'b-element' + (selectedEl === el.id ? ' b-el-selected' : '');
-                    elWrap.dataset.sec = si;
-                    elWrap.dataset.col = ci;
-                    elWrap.dataset.el = ei;
-                    elWrap.dataset.elId = el.id;
-                    elWrap.draggable = true;
-                    elWrap.addEventListener('dragstart', onElDragStart);
-                    elWrap.addEventListener('click', function(e) { e.stopPropagation(); selectElement(si, ci, ei); });
-
-                    var content = document.createElement('div');
-                    content.className = 'b-el-content';
-                    content.innerHTML = window.LPBuilderElements ? LPBuilderElements.render(el) : '<div>' + el.type + '</div>';
-                    elWrap.appendChild(content);
-
-                    var bar = document.createElement('div');
-                    bar.className = 'b-el-bar';
-                    bar.innerHTML = '<span class="b-el-drag"><i class="fas fa-grip-vertical"></i></span>'
-                        + '<span class="b-el-type">' + el.type + '</span>'
-                        + '<button onclick="event.stopPropagation();LPBuilder.moveEl(' + si + ',' + ci + ',' + ei + ',-1)"><i class="fas fa-arrow-up"></i></button>'
-                        + '<button onclick="event.stopPropagation();LPBuilder.moveEl(' + si + ',' + ci + ',' + ei + ',1)"><i class="fas fa-arrow-down"></i></button>'
-                        + '<button onclick="event.stopPropagation();LPBuilder.duplicateEl(' + si + ',' + ci + ',' + ei + ')"><i class="fas fa-copy"></i></button>'
-                        + '<button onclick="event.stopPropagation();LPBuilder.removeEl(' + si + ',' + ci + ',' + ei + ')"><i class="fas fa-trash"></i></button>';
-                    elWrap.appendChild(bar);
-                    colEl.appendChild(elWrap);
+                    var w = document.createElement('div'); w.className = 'b-element' + (selectedEl === el.id ? ' b-el-selected' : '');
+                    w.dataset.sec = si; w.dataset.col = ci; w.dataset.el = ei; w.dataset.elId = el.id; w.draggable = true;
+                    w.addEventListener('dragstart', onElDragStart);
+                    w.addEventListener('click', function(e) { e.stopPropagation(); selectElement(si, ci, ei); });
+                    var ct = document.createElement('div'); ct.className = 'b-el-content';
+                    ct.innerHTML = window.LPBuilderElements ? LPBuilderElements.render(el) : '<div>' + el.type + '</div>'; w.appendChild(ct);
+                    var bar = document.createElement('div'); bar.className = 'b-el-bar';
+                    bar.innerHTML = '<span class="b-el-drag"><i class="fas fa-grip-vertical"></i></span><span class="b-el-type">' + el.type + '</span><button onclick="event.stopPropagation();LPBuilder.moveEl('+si+','+ci+','+ei+',-1)"><i class="fas fa-arrow-up"></i></button><button onclick="event.stopPropagation();LPBuilder.moveEl('+si+','+ci+','+ei+',1)"><i class="fas fa-arrow-down"></i></button><button onclick="event.stopPropagation();LPBuilder.duplicateEl('+si+','+ci+','+ei+')"><i class="fas fa-copy"></i></button><button onclick="event.stopPropagation();LPBuilder.removeEl('+si+','+ci+','+ei+')"><i class="fas fa-trash"></i></button>';
+                    w.appendChild(bar); colEl.appendChild(w);
                 });
-
-                colEl.addEventListener('dragover', onColDragOver);
-                colEl.addEventListener('dragleave', onColDragLeave);
-                colEl.addEventListener('drop', onColDrop);
-
-                var addBtn = document.createElement('div');
-                addBtn.className = 'b-add-el';
-                addBtn.innerHTML = '<i class="fas fa-plus"></i> Element';
-                addBtn.onclick = function() { if (window.LPBuilderSidebar) LPBuilderSidebar.showFor(si, ci); };
-                colEl.appendChild(addBtn);
-                grid.appendChild(colEl);
+                colEl.addEventListener('dragover', onColDragOver); colEl.addEventListener('dragleave', onColDragLeave); colEl.addEventListener('drop', onColDrop);
+                var ab = document.createElement('div'); ab.className = 'b-add-el'; ab.innerHTML = '<i class="fas fa-plus"></i> Element';
+                ab.onclick = function() { if (window.LPBuilderSidebar) LPBuilderSidebar.showFor(si, ci); }; colEl.appendChild(ab); grid.appendChild(colEl);
             });
-
-            secEl.appendChild(grid);
-            canvas.appendChild(secEl);
+            secEl.appendChild(grid); canvas.appendChild(secEl);
         });
-
-        var addSec = document.createElement('div');
-        addSec.className = 'b-add-section';
-        addSec.innerHTML = '<i class="fas fa-plus-circle"></i> Section hinzufuegen';
-        addSec.onclick = function() { addSection(); };
-        canvas.appendChild(addSec);
-        initSectionDnD();
+        var as = document.createElement('div'); as.className = 'b-add-section'; as.innerHTML = '<i class="fas fa-plus-circle"></i> Section hinzufuegen';
+        as.onclick = function() { addSection(); }; canvas.appendChild(as); initSectionDnD();
     }
 
+    // ─── Section/Element Ops ───
     function addSection(afterIdx) {
         var idx = (afterIdx !== undefined) ? afterIdx : data.sections.length;
-        data.sections.splice(idx, 0, {
-            id: 's_' + rnd(), bg: '#ffffff', padding: '60px 0', bgImage: '',
-            columns: [{ id: 'c_' + rnd(), width: '1', elements: [] }]
-        });
-        changed(); render();
-        if (window.LPBuilderSidebar) LPBuilderSidebar.showLayoutPicker(idx);
+        data.sections.splice(idx, 0, { id: 's_' + rnd(), bg: '#ffffff', padding: '60px 0', bgImage: '', columns: [{ id: 'c_' + rnd(), width: '1', elements: [] }] });
+        changed(); render(); if (window.LPBuilderSidebar) LPBuilderSidebar.showLayoutPicker(idx);
     }
-
-    function removeSection(idx) { if (!confirm('Section loeschen?')) return; data.sections.splice(idx, 1); changed(); render(); }
-    function editSection(idx) { selectedEl = null; if (window.LPBuilderSettings && LPBuilderSettings.showSection) LPBuilderSettings.showSection(data.sections[idx], idx); }
-    function changeLayout(si) { if (window.LPBuilderSidebar) LPBuilderSidebar.showLayoutPicker(si); }
-
+    function removeSection(i) { if (!confirm('Section loeschen?')) return; data.sections.splice(i, 1); changed(); render(); }
+    function editSection(i) { selectedEl = null; if (window.LPBuilderSettings && LPBuilderSettings.showSection) LPBuilderSettings.showSection(data.sections[i], i); }
+    function changeLayout(i) { if (window.LPBuilderSidebar) LPBuilderSidebar.showLayoutPicker(i); }
     function setLayout(si, layout) {
-        var sec = data.sections[si]; if (!sec) return;
-        var widths = layout.split(' ');
-        var oldCols = sec.columns || [];
-        sec.columns = widths.map(function(w, i) {
-            return oldCols[i] ? Object.assign({}, oldCols[i], { width: w }) : { id: 'c_' + rnd(), width: w, elements: [] };
-        });
-        if (oldCols.length > widths.length) {
-            var last = sec.columns[sec.columns.length - 1];
-            for (var i = widths.length; i < oldCols.length; i++) {
-                last.elements = last.elements.concat(oldCols[i].elements || []);
-            }
-        }
+        var sec = data.sections[si]; if (!sec) return; var w = layout.split(' '); var old = sec.columns || [];
+        sec.columns = w.map(function(v, i) { return old[i] ? Object.assign({}, old[i], { width: v }) : { id: 'c_' + rnd(), width: v, elements: [] }; });
+        if (old.length > w.length) { var last = sec.columns[sec.columns.length-1]; for (var i=w.length;i<old.length;i++) last.elements = last.elements.concat(old[i].elements||[]); }
         changed(); render();
     }
-
     function addElement(si, ci, type) {
         var el = window.LPBuilderElements ? LPBuilderElements.create(type) : { id: 'e_' + rnd(), type: type, content: {}, styles: {} };
-        data.sections[si].columns[ci].elements.push(el);
-        changed(); render();
-        selectElement(si, ci, data.sections[si].columns[ci].elements.length - 1);
+        data.sections[si].columns[ci].elements.push(el); changed(); render(); selectElement(si, ci, data.sections[si].columns[ci].elements.length - 1);
     }
-
     function removeEl(si, ci, ei) { data.sections[si].columns[ci].elements.splice(ei, 1); selectedEl = null; changed(); render(); }
-
-    function moveEl(si, ci, ei, dir) {
-        var els = data.sections[si].columns[ci].elements;
-        var ni = ei + dir;
-        if (ni < 0 || ni >= els.length) return;
-        var tmp = els[ei]; els[ei] = els[ni]; els[ni] = tmp;
-        changed(); render();
-    }
-
-    function duplicateEl(si, ci, ei) {
-        var copy = JSON.parse(JSON.stringify(data.sections[si].columns[ci].elements[ei]));
-        copy.id = 'e_' + rnd();
-        data.sections[si].columns[ci].elements.splice(ei + 1, 0, copy);
-        changed(); render();
-    }
-
+    function moveEl(si, ci, ei, dir) { var els = data.sections[si].columns[ci].elements; var ni = ei + dir; if (ni < 0 || ni >= els.length) return; var tmp = els[ei]; els[ei] = els[ni]; els[ni] = tmp; changed(); render(); }
+    function duplicateEl(si, ci, ei) { var cp = JSON.parse(JSON.stringify(data.sections[si].columns[ci].elements[ei])); cp.id = 'e_' + rnd(); data.sections[si].columns[ci].elements.splice(ei + 1, 0, cp); changed(); render(); }
     function selectElement(si, ci, ei) {
-        var el = data.sections[si] && data.sections[si].columns[ci] && data.sections[si].columns[ci].elements[ei];
-        if (!el) return;
-        selectedEl = el.id;
-        render();
-        if (window.LPBuilderSettings && LPBuilderSettings.showElement) LPBuilderSettings.showElement(el, si, ci, ei);
+        var el = data.sections[si] && data.sections[si].columns[ci] && data.sections[si].columns[ci].elements[ei]; if (!el) return;
+        selectedEl = el.id; render(); if (window.LPBuilderSettings && LPBuilderSettings.showElement) LPBuilderSettings.showElement(el, si, ci, ei);
         if (window.innerWidth < 768) { var s = document.getElementById('builder-settings'); if (s) s.classList.add('open'); }
     }
-
-    function updateElement(si, ci, ei, updates) {
-        var el = data.sections[si] && data.sections[si].columns[ci] && data.sections[si].columns[ci].elements[ei];
-        if (!el) return;
-        if (updates.content) el.content = Object.assign({}, el.content, updates.content);
-        if (updates.styles) el.styles = Object.assign({}, el.styles, updates.styles);
-        changed(); render();
+    function updateElement(si, ci, ei, u) {
+        var el = data.sections[si] && data.sections[si].columns[ci] && data.sections[si].columns[ci].elements[ei]; if (!el) return;
+        if (u.content) el.content = Object.assign({}, el.content, u.content); if (u.styles) el.styles = Object.assign({}, el.styles, u.styles); changed(); render();
     }
 
-    function onElDragStart(e) {
-        var w = e.target.closest('.b-element'); if (!w) return;
-        dragData = { type: 'move', sec: +w.dataset.sec, col: +w.dataset.col, el: +w.dataset.el };
-        e.dataTransfer.effectAllowed = 'move';
-        w.classList.add('b-dragging');
-    }
+    // ─── DnD ───
+    function onElDragStart(e) { var w = e.target.closest('.b-element'); if (!w) return; dragData = { type: 'move', sec: +w.dataset.sec, col: +w.dataset.col, el: +w.dataset.el }; e.dataTransfer.effectAllowed = 'move'; w.classList.add('b-dragging'); }
     function onColDragOver(e) { e.preventDefault(); e.currentTarget.classList.add('b-col-over'); }
     function onColDragLeave(e) { e.currentTarget.classList.remove('b-col-over'); }
     function onColDrop(e) {
-        e.preventDefault();
-        var col = e.currentTarget; col.classList.remove('b-col-over');
-        var tSec = +col.dataset.sec, tCol = +col.dataset.col;
-        var newType = e.dataTransfer.getData('element-type');
-        if (newType) { addElement(tSec, tCol, newType); dragData = null; return; }
-        if (dragData && dragData.type === 'move') {
-            var els = data.sections[dragData.sec].columns[dragData.col].elements;
-            var moved = els.splice(dragData.el, 1)[0];
-            data.sections[tSec].columns[tCol].elements.push(moved);
-            changed(); render();
-        }
+        e.preventDefault(); var col = e.currentTarget; col.classList.remove('b-col-over');
+        var tS = +col.dataset.sec, tC = +col.dataset.col; var nt = e.dataTransfer.getData('element-type');
+        if (nt) { addElement(tS, tC, nt); dragData = null; return; }
+        if (dragData && dragData.type === 'move') { var els = data.sections[dragData.sec].columns[dragData.col].elements; var mv = els.splice(dragData.el, 1)[0]; data.sections[tS].columns[tC].elements.push(mv); changed(); render(); }
         dragData = null;
     }
-
     function initSectionDnD() {
         document.querySelectorAll('.b-section').forEach(function(sec) {
-            var handle = sec.querySelector('.b-sec-drag'); if (!handle) return;
-            handle.addEventListener('mousedown', function() { sec.draggable = true; });
+            var h = sec.querySelector('.b-sec-drag'); if (!h) return;
+            h.addEventListener('mousedown', function() { sec.draggable = true; });
             sec.addEventListener('dragend', function() { sec.draggable = false; sec.classList.remove('b-dragging'); });
             sec.addEventListener('dragstart', function() { dragData = { type: 'section', idx: +sec.dataset.idx }; sec.classList.add('b-dragging'); });
             sec.addEventListener('dragover', function(e) { if (dragData && dragData.type === 'section') { e.preventDefault(); sec.classList.add('b-sec-over'); } });
             sec.addEventListener('dragleave', function() { sec.classList.remove('b-sec-over'); });
-            sec.addEventListener('drop', function() {
-                sec.classList.remove('b-sec-over');
-                if (!dragData || dragData.type !== 'section') return;
-                var from = dragData.idx, to = +sec.dataset.idx;
-                if (from === to) return;
-                var m = data.sections.splice(from, 1)[0];
-                data.sections.splice(to, 0, m);
-                changed(); render(); dragData = null;
-            });
+            sec.addEventListener('drop', function() { sec.classList.remove('b-sec-over'); if (!dragData || dragData.type !== 'section') return; var f = dragData.idx, t = +sec.dataset.idx; if (f === t) return; var m = data.sections.splice(f, 1)[0]; data.sections.splice(t, 0, m); changed(); render(); dragData = null; });
         });
     }
 
-    function pushHistory() {
-        hist = hist.slice(0, histIdx + 1);
-        hist.push(JSON.stringify(data));
-        if (hist.length > 50) hist.shift();
-        histIdx = hist.length - 1;
-    }
+    // ─── History ───
+    function pushHistory() { hist = hist.slice(0, histIdx + 1); hist.push(JSON.stringify(data)); if (hist.length > 50) hist.shift(); histIdx = hist.length - 1; }
     function undo() { if (histIdx > 0) { histIdx--; data = JSON.parse(hist[histIdx]); dirty = true; render(); } }
     function redo() { if (histIdx < hist.length - 1) { histIdx++; data = JSON.parse(hist[histIdx]); dirty = true; render(); } }
     function changed() { dirty = true; pushHistory(); autoSave(); }
-
-    function initKeyboard() {
-        document.addEventListener('keydown', function(e) {
-            if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
-            if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
-            if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }
-        });
-    }
-
-    function setPreview(mode) {
-        var c = document.getElementById('builder-canvas'); if (!c) return;
-        c.style.maxWidth = mode === 'mobile' ? '375px' : mode === 'tablet' ? '768px' : '100%';
-        c.style.margin = mode === 'desktop' ? '0' : '0 auto';
-        document.querySelectorAll('.b-preview-btn').forEach(function(b) { b.classList.toggle('active', b.dataset.mode === mode); });
-    }
-
+    function initKeyboard() { document.addEventListener('keydown', function(e) { if ((e.ctrlKey||e.metaKey)&&e.key==='z'&&!e.shiftKey){e.preventDefault();undo();} if ((e.ctrlKey||e.metaKey)&&(e.key==='y'||(e.key==='z'&&e.shiftKey))){e.preventDefault();redo();} if ((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();save();} }); }
+    function setPreview(mode) { var c = document.getElementById('builder-canvas'); if (!c) return; c.style.maxWidth = mode==='mobile'?'375px':mode==='tablet'?'768px':'100%'; c.style.margin = mode==='desktop'?'0':'0 auto'; document.querySelectorAll('.b-preview-btn').forEach(function(b) { b.classList.toggle('active', b.dataset.mode === mode); }); }
     function rnd() { return Math.random().toString(36).substr(2, 6); }
-    function widthToFr(w) { return ({ '1/4': '1fr', '1/3': '1fr', '1/2': '1fr', '2/3': '2fr', '3/4': '3fr', '2/4': '2fr', '1': '1fr' })[w] || '1fr'; }
+    function widthToFr(w) { return ({ '1/4':'1fr','1/3':'1fr','1/2':'1fr','2/3':'2fr','3/4':'3fr','2/4':'2fr','1':'1fr' })[w] || '1fr'; }
 
     return {
-        init: init, save: save, publish: publish, render: render, load: load,
-        getData: function() { return data; }, setData: function(d) { data = d; changed(); render(); },
-        addSection: addSection, removeSection: removeSection, editSection: editSection,
-        changeLayout: changeLayout, setLayout: setLayout,
-        addElement: addElement, removeEl: removeEl, moveEl: moveEl, duplicateEl: duplicateEl,
-        selectElement: selectElement, updateElement: updateElement,
-        setPreview: setPreview, undo: undo, redo: redo, _exit: _exit,
-        getSlug: getSlug, getPageId: getPageId
+        init:init, save:save, publish:publish, render:render, load:load, openPreview:openPreview,
+        getData:function(){return data;}, setData:function(d){data=d;changed();render();},
+        addSection:addSection, removeSection:removeSection, editSection:editSection, changeLayout:changeLayout, setLayout:setLayout,
+        addElement:addElement, removeEl:removeEl, moveEl:moveEl, duplicateEl:duplicateEl, selectElement:selectElement, updateElement:updateElement,
+        setPreview:setPreview, undo:undo, redo:redo, _exit:_exit, getSlug:function(){return pageSlug;}, getPageId:function(){return pageId;}
     };
 })();
