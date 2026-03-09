@@ -1,0 +1,204 @@
+/**
+ * glulando.de — Page Builder Settings V2 v1.0
+ * Settings-Panels fuer 18 neue Element-Typen
+ * Erweitert LPBuilderSettings.showElement
+ */
+(function() {
+    var S = window.LPBuilderSettings;
+    if (!S) return;
+    var _show = S.showElement;
+
+    S.showElement = function(el, si, ci, ei) {
+        if (!PANELS[el.type]) return _show(el, si, ci, ei);
+        S._cur = { si:si, ci:ci, ei:ei, el:el };
+        var panel = document.querySelector('#builder-settings .b-set-body');
+        var h = document.querySelector('#builder-settings .b-set-header');
+        if (h) h.innerHTML = '<i class="fas fa-edit"></i> '+el.type.replace(/_/g,' ')+' <button onclick="document.getElementById(\'builder-settings\').classList.remove(\'open\')"><i class="fas fa-times"></i></button>';
+        if (panel) panel.innerHTML = PANELS[el.type](el.content||{}, el.styles||{});
+    };
+
+    function u(t,k,v) { S.updateEl(t,k,v); }
+    function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function tf(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><input type="text" value="'+esc(v)+'" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)"></div>'; }
+    function cf(l,v,k,t) { t=t||'styles'; return '<div class="b-set-group"><label>'+l+'</label><div style="display:flex;gap:6px"><input type="color" value="'+(v||'#8b5cf6')+'" style="width:44px;height:36px" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)"><input type="text" value="'+esc(v)+'" style="flex:1" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)"></div></div>'; }
+    function sf(l,v,opts,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><select onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)">'+opts.map(function(o){return '<option value="'+o[0]+'"'+(o[0]===v?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></div>'; }
+    function cb(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" '+(v?'checked':'')+' onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.checked)"> '+l+'</label></div>'; }
+    function ta(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><textarea rows="3" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)">'+esc(v)+'</textarea></div>'; }
+
+    var PANELS = {
+        email_optin: function(c) {
+            return tf('Headline',c.headline||'','headline') + tf('Subline',c.subline||'','subline')
+                + tf('Placeholder',c.placeholder||'','placeholder') + tf('Button-Text',c.btn_text||'','btn_text')
+                + cf('Button-Farbe',c.btn_color||'#8b5cf6','btn_color','content')
+                + cb('Name-Feld anzeigen',c.name_field,'name_field');
+        },
+        order_bump: function(c) {
+            return tf('Titel',c.title||'','title') + ta('Beschreibung',c.desc||'','desc')
+                + tf('Preis',c.price||'','price') + tf('Originalpreis',c.original_price||'','original_price')
+                + cb('Vorausgewaehlt',c.checked,'checked');
+        },
+        pricing_table: function(c) {
+            var plans = c.plans||[];
+            var h = '<div class="b-set-group"><label>Preis-Pakete ('+plans.length+')</label>';
+            plans.forEach(function(p,i) {
+                h += '<div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-bottom:8px">'
+                    + '<input type="text" value="'+esc(p.name||'')+'" placeholder="Name" style="margin-bottom:4px" onchange="LPBuilderSettingsV2.updatePlan('+i+',\'name\',this.value)">'
+                    + '<div style="display:flex;gap:4px"><input type="text" value="'+esc(p.price||'')+'" placeholder="Preis" style="width:60px" onchange="LPBuilderSettingsV2.updatePlan('+i+',\'price\',this.value)">'
+                    + '<input type="text" value="'+esc(p.period||'')+'" placeholder="/Mo" style="width:50px" onchange="LPBuilderSettingsV2.updatePlan('+i+',\'period\',this.value)"></div>'
+                    + '<label style="font-size:12px;display:flex;gap:4px;margin-top:4px"><input type="checkbox" '+(p.highlight?'checked':'')+' onchange="LPBuilderSettingsV2.updatePlan('+i+',\'highlight\',this.checked)"> Hervorgehoben</label>'
+                    + '<button class="b-set-btn-sm" style="margin-top:4px;color:#ef4444" onclick="LPBuilderSettingsV2.removePlan('+i+')"><i class="fas fa-trash"></i></button>'
+                    + '</div>';
+            });
+            h += '<button class="b-set-btn-sm" onclick="LPBuilderSettingsV2.addPlan()"><i class="fas fa-plus"></i> Paket</button></div>';
+            return h;
+        },
+        popup_button: function(c,s) {
+            return tf('Button-Text',c.text||'','text')
+                + sf('Popup-Typ',c.popup_type||'video',[['video','Video'],['form','Formular'],['text','Text'],['checkout','Checkout']],'popup_type')
+                + tf('Popup-Inhalt/URL',c.popup_content||'','popup_content')
+                + cf('Button-Farbe',s.bgColor||'#8b5cf6','bgColor','styles')
+                + cf('Textfarbe',s.color||'#fff','color','styles');
+        },
+        sticky_cta: function(c) {
+            return tf('Button-Text',c.text||'','text') + tf('URL',c.url||'#','url')
+                + cf('Hintergrund',c.bg||'#1e293b','bg','content') + tf('Subtext',c.subtext||'','subtext');
+        },
+        trust_badges: function(c) {
+            var badges = c.badges||[];
+            var h = '<div class="b-set-group"><label>Badges ('+badges.length+')</label>';
+            badges.forEach(function(b,i) {
+                h += '<div style="display:flex;gap:4px;margin-bottom:4px">'
+                    + '<input type="text" value="'+esc(b.icon||'')+'" placeholder="fa-icon" style="width:100px" onchange="LPBuilderSettingsV2.updateBadge('+i+',\'icon\',this.value)">'
+                    + '<input type="text" value="'+esc(b.label||'')+'" placeholder="Label" style="flex:1" onchange="LPBuilderSettingsV2.updateBadge('+i+',\'label\',this.value)">'
+                    + '<button onclick="LPBuilderSettingsV2.removeBadge('+i+')" style="color:#ef4444"><i class="fas fa-times"></i></button></div>';
+            });
+            h += '<button class="b-set-btn-sm" onclick="LPBuilderSettingsV2.addBadge()"><i class="fas fa-plus"></i> Badge</button></div>';
+            return h;
+        },
+        star_rating: function(c) {
+            return '<div class="b-set-group"><label>Rating: <strong id="rv-rating">'+(c.rating||4.9)+'</strong></label>'
+                + '<input type="range" min="1" max="5" step="0.1" value="'+(c.rating||4.9)+'" oninput="document.getElementById(\'rv-rating\').textContent=this.value;LPBuilderSettings.updateEl(\'content\',\'rating\',+this.value)"></div>'
+                + tf('Anzahl',''+(c.count||847),'count') + tf('Label',c.label||'','label');
+        },
+        logo_bar: function(c) {
+            return tf('Headline',c.headline||'','headline')
+                + '<div class="b-set-group"><label>Logos</label><p class="b-set-hint">Komma-getrennte Namen oder Bild-URLs</p>'
+                + '<textarea rows="3" onchange="LPBuilderSettings.updateEl(\'content\',\'logos\',this.value.split(\',\').map(function(s){return s.trim()}))">'+(c.logos||[]).join(', ')+'</textarea></div>';
+        },
+        counter: function(c) {
+            var items = c.items||[];
+            var h = '<div class="b-set-group"><label>Zaehler</label>';
+            items.forEach(function(it,i) {
+                h += '<div style="display:flex;gap:4px;margin-bottom:4px">'
+                    + '<input type="text" value="'+esc(it.number||'')+'" placeholder="Zahl" style="width:70px" onchange="LPBuilderSettingsV2.updateCounter('+i+',\'number\',this.value)">'
+                    + '<input type="text" value="'+esc(it.suffix||'')+'" placeholder="+" style="width:36px" onchange="LPBuilderSettingsV2.updateCounter('+i+',\'suffix\',this.value)">'
+                    + '<input type="text" value="'+esc(it.label||'')+'" placeholder="Label" style="flex:1" onchange="LPBuilderSettingsV2.updateCounter('+i+',\'label\',this.value)">'
+                    + '<button onclick="LPBuilderSettingsV2.removeCounter('+i+')" style="color:#ef4444"><i class="fas fa-times"></i></button></div>';
+            });
+            h += '<button class="b-set-btn-sm" onclick="LPBuilderSettingsV2.addCounter()"><i class="fas fa-plus"></i> Zaehler</button></div>';
+            return h;
+        },
+        evergreen_timer: function(c) {
+            return tf('Stunden',''+(c.duration_hours||2),'duration_hours') + tf('Minuten',''+(c.duration_min||0),'duration_min')
+                + tf('Label',c.label||'','label') + tf('Abgelaufen-Text',c.expired_text||'','expired_text')
+                + sf('Nach Ablauf',c.expired_action||'hide',[['hide','Ausblenden'],['redirect','Weiterleiten'],['show','Text anzeigen']],'expired_action');
+        },
+        seats_counter: function(c) {
+            return tf('Gesamt',''+(c.total||20),'total') + tf('Vergeben',''+(c.taken||13),'taken')
+                + tf('Label (mit {remaining})',c.label||'','label');
+        },
+        progress_bar: function(c) {
+            return '<div class="b-set-group"><label>Prozent: <strong id="rv-pct">'+(c.percent||83)+'</strong>%</label>'
+                + '<input type="range" min="0" max="100" value="'+(c.percent||83)+'" oninput="document.getElementById(\'rv-pct\').textContent=this.value;LPBuilderSettings.updateEl(\'content\',\'percent\',+this.value)"></div>'
+                + tf('Label (mit {percent})',c.label||'','label')
+                + cf('Farbe',c.color||'#ef4444','color','content')
+                + cb('Label anzeigen',c.show_label!==false,'show_label');
+        },
+        tabs: function(c) {
+            var tabs = c.tabs||[];
+            var h = '<div class="b-set-group"><label>Tabs ('+tabs.length+')</label>';
+            tabs.forEach(function(t,i) {
+                h += '<div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px;margin-bottom:6px">'
+                    + '<input type="text" value="'+esc(t.title||'')+'" placeholder="Tab-Titel" style="margin-bottom:4px" onchange="LPBuilderSettingsV2.updateTab('+i+',\'title\',this.value)">'
+                    + '<textarea rows="2" placeholder="HTML-Inhalt" onchange="LPBuilderSettingsV2.updateTab('+i+',\'html\',this.value)">'+esc(t.html||'')+'</textarea>'
+                    + '<button class="b-set-btn-sm" style="color:#ef4444" onclick="LPBuilderSettingsV2.removeTab('+i+')"><i class="fas fa-trash"></i></button></div>';
+            });
+            h += '<button class="b-set-btn-sm" onclick="LPBuilderSettingsV2.addTab()"><i class="fas fa-plus"></i> Tab</button></div>';
+            return h;
+        },
+        accordion: function(c) {
+            var items = c.items||[];
+            var h = '<div class="b-set-group"><label>Abschnitte</label>';
+            items.forEach(function(it,i) {
+                h += '<div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px;margin-bottom:6px">'
+                    + '<input type="text" value="'+esc(it.title||'')+'" placeholder="Titel" style="margin-bottom:4px" onchange="LPBuilderSettingsV2.updateAccordion('+i+',\'title\',this.value)">'
+                    + '<textarea rows="2" placeholder="Inhalt" onchange="LPBuilderSettingsV2.updateAccordion('+i+',\'html\',this.value)">'+esc(it.html||'')+'</textarea>'
+                    + '<button class="b-set-btn-sm" style="color:#ef4444" onclick="LPBuilderSettingsV2.removeAccordion('+i+')"><i class="fas fa-trash"></i></button></div>';
+            });
+            h += '<button class="b-set-btn-sm" onclick="LPBuilderSettingsV2.addAccordion()"><i class="fas fa-plus"></i> Abschnitt</button></div>';
+            return h;
+        },
+        before_after: function(c) {
+            return tf('Vorher-Bild URL',c.before_src||'','before_src') + tf('Nachher-Bild URL',c.after_src||'','after_src')
+                + tf('Vorher-Label',c.before_label||'Vorher','before_label') + tf('Nachher-Label',c.after_label||'Nachher','after_label');
+        },
+        carousel: function(c) {
+            var items = c.items||[];
+            var h = '<div class="b-set-group"><label>Slides ('+items.length+')</label>';
+            items.forEach(function(it,i) {
+                h += '<div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px;margin-bottom:6px">'
+                    + '<textarea rows="2" placeholder="Zitat" onchange="LPBuilderSettingsV2.updateSlide('+i+',\'quote\',this.value)">'+esc(it.quote||'')+'</textarea>'
+                    + '<input type="text" value="'+esc(it.author||'')+'" placeholder="Name" onchange="LPBuilderSettingsV2.updateSlide('+i+',\'author\',this.value)">'
+                    + '<button class="b-set-btn-sm" style="color:#ef4444" onclick="LPBuilderSettingsV2.removeSlide('+i+')"><i class="fas fa-trash"></i></button></div>';
+            });
+            h += '<button class="b-set-btn-sm" onclick="LPBuilderSettingsV2.addSlide()"><i class="fas fa-plus"></i> Slide</button></div>'
+                + cb('Auto-Rotation',c.auto!==false,'auto') + tf('Geschwindigkeit (Sek)',''+(c.speed||4),'speed');
+            return h;
+        },
+        alert_box: function(c) {
+            return sf('Typ',c.type||'info',[['info','Info'],['warning','Warnung'],['success','Erfolg'],['error','Fehler']],'type')
+                + ta('Text',c.text||'','text') + cb('Schliessbar',c.dismissible,'dismissible');
+        },
+        cookie_banner: function(c) {
+            return ta('Text',c.text||'','text') + tf('Akzeptieren-Button',c.btn_accept||'','btn_accept')
+                + tf('Ablehnen-Button',c.btn_decline||'','btn_decline') + tf('Datenschutz-URL',c.link_url||'','link_url')
+                + tf('Datenschutz-Text',c.link_text||'','link_text')
+                + sf('Position',c.position||'bottom',[['bottom','Unten'],['top','Oben'],['center','Mitte/Overlay']],'position');
+        }
+    };
+
+    // ─── Array-Helfer fuer komplexe Elemente ───
+    function getEl() {
+        var c = S._cur; if (!c) return null;
+        var d = LPBuilder.getData();
+        return d.sections[c.si] && d.sections[c.si].columns[c.ci] && d.sections[c.si].columns[c.ci].elements[c.ei];
+    }
+    function refresh() { var c=S._cur; if(c) S.showElement(c.el,c.si,c.ci,c.ei); LPBuilder.render(); }
+
+    window.LPBuilderSettingsV2 = {
+        // Pricing Table
+        updatePlan: function(i,k,v) { var el=getEl(); if(el) { el.content.plans[i][k]=v; refresh(); } },
+        addPlan: function() { var el=getEl(); if(el) { el.content.plans.push({name:'Neu',price:'0',currency:'€',period:'/Mo',features:[],btn_text:'Waehlen',highlight:false}); refresh(); } },
+        removePlan: function(i) { var el=getEl(); if(el) { el.content.plans.splice(i,1); refresh(); } },
+        // Trust Badges
+        updateBadge: function(i,k,v) { var el=getEl(); if(el) { el.content.badges[i][k]=v; refresh(); } },
+        addBadge: function() { var el=getEl(); if(el) { el.content.badges.push({icon:'fa-check',label:'Neu'}); refresh(); } },
+        removeBadge: function(i) { var el=getEl(); if(el) { el.content.badges.splice(i,1); refresh(); } },
+        // Counter
+        updateCounter: function(i,k,v) { var el=getEl(); if(el) { el.content.items[i][k]=v; refresh(); } },
+        addCounter: function() { var el=getEl(); if(el) { el.content.items.push({number:'0',suffix:'',label:'Neu'}); refresh(); } },
+        removeCounter: function(i) { var el=getEl(); if(el) { el.content.items.splice(i,1); refresh(); } },
+        // Tabs
+        updateTab: function(i,k,v) { var el=getEl(); if(el) { el.content.tabs[i][k]=v; refresh(); } },
+        addTab: function() { var el=getEl(); if(el) { el.content.tabs.push({title:'Neuer Tab',html:'<p>Inhalt</p>'}); refresh(); } },
+        removeTab: function(i) { var el=getEl(); if(el) { el.content.tabs.splice(i,1); refresh(); } },
+        // Accordion
+        updateAccordion: function(i,k,v) { var el=getEl(); if(el) { el.content.items[i][k]=v; refresh(); } },
+        addAccordion: function() { var el=getEl(); if(el) { el.content.items.push({title:'Neu',html:'<p>Inhalt</p>',open:false}); refresh(); } },
+        removeAccordion: function(i) { var el=getEl(); if(el) { el.content.items.splice(i,1); refresh(); } },
+        // Carousel
+        updateSlide: function(i,k,v) { var el=getEl(); if(el) { el.content.items[i][k]=v; refresh(); } },
+        addSlide: function() { var el=getEl(); if(el) { el.content.items.push({quote:'Neues Zitat',author:'Name',rating:5}); refresh(); } },
+        removeSlide: function(i) { var el=getEl(); if(el) { el.content.items.splice(i,1); refresh(); } }
+    };
+})();
