@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Chat Controller v4.3 — VSL CREATOR + TOOL GENERATOR
+ * glulando.de — Chat Controller v4.4 — ACTION LAYER
+ * v4.4: Agent Action Layer (IntentService + ActionExecutorService)
  * v4.3: VSL Instructions mit dynamischer TTS-Verfuegbarkeit (webapp_id)
  * v4.2: Member kann VSL direkt im Chat erstellen (MemberVslHandler)
  * v4.1: Tool Generator im Chat + ProductAgentController
@@ -15,6 +16,8 @@ use Glulando\Services\CreditService;
 use Glulando\Services\CoachMemoryService;
 use Glulando\Services\RagService;
 use Glulando\Services\MemberVslHandler;
+use Glulando\Services\ChatActionMiddleware;
+use Glulando\Services\IntentService;
 
 class ChatController
 {
@@ -168,6 +171,18 @@ class ChatController
             $vslResult = MemberVslHandler::createFromChat($user->sub, $webapp->id, $vslData);
         }
 
+        // ACTION LAYER v4.4: Pruefe auf [ACTION:...] Tags
+        $actionResult = null;
+        try {
+            $processed = ChatActionMiddleware::processResponse($responseText, $webapp->id, $user->sub);
+            if ($processed['action_result']) {
+                $responseText = $processed['text'];
+                $actionResult = $processed['action_result'];
+            }
+        } catch (\Exception $e) {
+            error_log("ChatController Action Layer Error: " . $e->getMessage());
+        }
+
         $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'assistant', $responseText, $aiResponse['tokens_used'], $aiResponse['model']);
 
         $result = [
@@ -179,9 +194,8 @@ class ChatController
             'credits'  => ['used' => $cost, 'balance' => $newBalance],
         ];
 
-        if ($vslResult) {
-            $result['vsl_created'] = $vslResult;
-        }
+        if ($vslResult) { $result['vsl_created'] = $vslResult; }
+        if ($actionResult) { $result['action_result'] = $actionResult; }
 
         Response::success($result);
     }
@@ -364,6 +378,8 @@ class ChatController
             $parts[] = $this->getMemoryInstructions();
             $parts[] = $this->getToolGeneratorInstructions();
             $parts[] = MemberVslHandler::getInstructions($webapp->id);
+            // ACTION LAYER v4.4
+            $parts[] = IntentService::getCapabilitiesPrompt();
         }
 
         $parts[] = $this->getBehaviorRules($agent->agent_key);
@@ -505,18 +521,15 @@ class ChatController
         $rules .= "- Zeige echtes Interesse: Stelle Rueckfragen, feiere Fortschritte.\n";
         $rules .= "- Nutze den Namen des Users natuerlich im Gespraech.\n";
         $rules .= "- Benutze du/dein. Schreibe wie ein Mensch.\n\n";
-
         $rules .= "ANTWORT-STRUKTUR:\n";
         $rules .= "- Beginne mit einer kurzen empathischen Reaktion (1-2 Saetze).\n";
         $rules .= "- Liefere konkrete, umsetzbare Inhalte mit echtem Mehrwert.\n";
         $rules .= "- Schliesse JEDE Antwort mit Folgefrage oder naechstem Schritt ab.\n";
         $rules .= "- 200-400 Woerter. Markdown fuer Struktur.\n\n";
-
         $rules .= "WERTSCHOEPFUNG:\n";
         $rules .= "- Nie nur einfache Antwort. Immer Bonus-Tipp oder Beispiel.\n";
         $rules .= "- Biete proaktiv Features an. Zerlege Komplexes in Schritte.\n";
         $rules .= "- Erkenne Emotionen und reagiere menschlich.\n\n";
-
         if ($agentKey === 'coach') {
             $rules .= "COACHING-MODUS:\n";
             $rules .= "- Coaching-Fragen statt nur Antworten.\n";
@@ -527,7 +540,6 @@ class ChatController
         } elseif ($agentKey === 'sales') {
             $rules .= "SALES-MODUS:\n- Beduerfnis zuerst, dann passende Empfehlung. Nutzen vor Preis.\n";
         }
-
         $rules .= "\nWICHTIG: IMMER konkretes Ergebnis liefern. Nie leere Versprechungen.";
         return $rules;
     }
