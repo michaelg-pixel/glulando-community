@@ -1,9 +1,9 @@
 /**
- * glulando.de — Admin Landing Page Wizard v3.2
- * FIX: options mit beliebigen Objekt-Keys (zielgruppe, beschreibung etc.)
+ * glulando.de — Admin Landing Page Wizard v3.3
+ * FIX: Spracheingabe — 3s Stille-Toleranz statt sofortigem Abbruch
  */
 window.LandingPageWizard = {
-    state: {}, phase: 'type', isLoading: false, _recognition: null, _isListening: false,
+    state: {}, phase: 'type', isLoading: false, _recognition: null, _isListening: false, _silenceTimer: null,
 
     open() {
         this.state = {}; this.phase = 'type';
@@ -13,18 +13,59 @@ window.LandingPageWizard = {
     _initSpeech() {
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) { document.getElementById('lpw-mic')?.remove(); return; }
-        const r = new SR(); r.lang = 'de-DE'; r.continuous = false; r.interimResults = true;
+        const r = new SR(); r.lang = 'de-DE'; r.continuous = true; r.interimResults = true;
         this._recognition = r;
-        r.onresult = (e) => { const i = document.getElementById('lpw-input'); if (!i) return;
-            for (let x = e.resultIndex; x < e.results.length; x++) if (e.results[x].isFinal) i.value = (i.value + ' ' + e.results[x][0].transcript).trim(); };
-        r.onend = () => { this._isListening = false; this._micUI();
-            const i = document.getElementById('lpw-input'); if (i) i.placeholder = 'Schreib oder sprich...'; if (i?.value?.trim()) this._onSend(); };
-        r.onerror = () => { this._isListening = false; this._micUI(); };
+        r.onresult = (e) => {
+            const i = document.getElementById('lpw-input'); if (!i) return;
+            // Build full transcript from all results
+            let final = '', interim = '';
+            for (let x = 0; x < e.results.length; x++) {
+                if (e.results[x].isFinal) final += e.results[x][0].transcript + ' ';
+                else interim += e.results[x][0].transcript;
+            }
+            i.value = (final + interim).trim();
+            // Reset silence timer on every speech activity — 3s tolerance
+            this._resetSilenceTimer();
+        };
+        r.onend = () => {
+            // Browser may stop continuous mode on its own — restart if still listening
+            if (this._isListening) {
+                try { r.start(); } catch(e) { this._stopListening(); }
+                return;
+            }
+            this._stopListening();
+        };
+        r.onerror = (e) => {
+            if (e.error === 'no-speech' || e.error === 'aborted') return; // ignore transient
+            this._stopListening();
+        };
+    },
+
+    _resetSilenceTimer() {
+        clearTimeout(this._silenceTimer);
+        this._silenceTimer = setTimeout(() => { this._stopListening(); }, 3000);
+    },
+
+    _stopListening() {
+        clearTimeout(this._silenceTimer);
+        this._isListening = false;
+        try { this._recognition?.stop(); } catch(e) {}
+        this._micUI();
+        const i = document.getElementById('lpw-input');
+        if (i) i.placeholder = 'Schreib oder sprich...';
+        if (i?.value?.trim()) this._onSend();
     },
 
     _toggleMic() { if (!this._recognition) return;
-        if (this._isListening) this._recognition.stop();
-        else { this._isListening = true; this._micUI(); document.getElementById('lpw-input').placeholder = '🎤 Ich hoere zu...'; this._recognition.start(); }
+        if (this._isListening) { this._stopListening(); }
+        else {
+            this._isListening = true; this._micUI();
+            document.getElementById('lpw-input').placeholder = '🎤 Ich hoere zu...';
+            document.getElementById('lpw-input').value = '';
+            try { this._recognition.start(); } catch(e) {}
+            // Start initial silence timer — if no speech at all for 5s, stop
+            this._silenceTimer = setTimeout(() => { this._stopListening(); }, 5000);
+        }
     },
 
     _micUI() { const b = document.getElementById('lpw-mic'); if (!b) return;
@@ -53,7 +94,7 @@ window.LandingPageWizard = {
         document.getElementById('lpw-input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this._onSend(); } });
     },
 
-    close() { if (this._recognition && this._isListening) this._recognition.stop();
+    close() { clearTimeout(this._silenceTimer); if (this._recognition && this._isListening) { this._isListening = false; this._recognition.stop(); }
         const o = document.getElementById('lpw-overlay'); if (o) { o.classList.remove('cw-visible'); setTimeout(() => o.remove(), 300); } },
 
     _msg(role, html) { const c = document.getElementById('lpw-chat'); if (!c) return;
@@ -67,23 +108,13 @@ window.LandingPageWizard = {
         t.innerHTML = '<div class="cw-bubble cw-bubble-ai"><span class="cw-dots"><i></i><i></i><i></i></span></div>';
         c.appendChild(t); c.scrollTop = c.scrollHeight; },
 
-    /**
-     * Extract display text from any option format:
-     * - "string" → "string"
-     * - {label:"X"} → "X"
-     * - {zielgruppe:"Y", beschreibung:"Z"} → "Y"
-     * - {anything:"W"} → first short string value
-     */
     _optText(opt) {
         if (typeof opt === 'string') return opt;
         if (!opt || typeof opt !== 'object') return String(opt);
-        // Priority keys
         const keys = ['label','text','name','title','zielgruppe','kategorie','option','value'];
         for (const k of keys) { if (opt[k] && typeof opt[k] === 'string') return opt[k]; }
-        // Fallback: first string value that is short enough for a button
         const vals = Object.values(opt);
         for (const v of vals) { if (typeof v === 'string' && v.length <= 60) return v; }
-        // Last resort: first string value truncated
         for (const v of vals) { if (typeof v === 'string') return v.slice(0, 50) + (v.length > 50 ? '...' : ''); }
         return String(opt);
     },
