@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Chat Controller v4.1 — TOOL GENERATOR INTEGRATION
- * FIX 07.03.2026: Heredoc entfernt (PHP parse error fix)
- * UPDATE 07.03.2026: Tool Generator im Chat + ProductAgentController
+ * glulando.de — Chat Controller v4.2 — VSL CREATOR + TOOL GENERATOR
+ * v4.2: Member kann VSL direkt im Chat erstellen (MemberVslHandler)
+ * v4.1: Tool Generator im Chat + ProductAgentController
  */
 
 namespace Glulando\Controllers;
@@ -13,6 +13,7 @@ use Glulando\Services\AiService;
 use Glulando\Services\CreditService;
 use Glulando\Services\CoachMemoryService;
 use Glulando\Services\RagService;
+use Glulando\Services\MemberVslHandler;
 
 class ChatController
 {
@@ -158,16 +159,30 @@ class ChatController
             $responseText = $this->memory->extractAndSaveFromResponse($user->sub, $webapp->id, $responseText);
         }
 
+        // VSL_CREATE Tag erkennen und verarbeiten
+        $vslResult = null;
+        $vslData = MemberVslHandler::extractTag($responseText);
+        if ($vslData) {
+            $responseText = MemberVslHandler::stripTag($responseText);
+            $vslResult = MemberVslHandler::createFromChat($user->sub, $webapp->id, $vslData);
+        }
+
         $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'assistant', $responseText, $aiResponse['tokens_used'], $aiResponse['model']);
 
-        Response::success([
+        $result = [
             'message'  => $responseText,
             'agent'    => $agentKey,
             'model'    => $aiResponse['model'],
             'tokens'   => $aiResponse['tokens_used'],
             'rag_used' => $ragUsed,
             'credits'  => ['used' => $cost, 'balance' => $newBalance],
-        ]);
+        ];
+
+        if ($vslResult) {
+            $result['vsl_created'] = $vslResult;
+        }
+
+        Response::success($result);
     }
 
     private function buildCourseContext(array $context, int $webappId): ?string
@@ -347,6 +362,7 @@ class ChatController
         if ($agent->agent_key === 'coach') {
             $parts[] = $this->getMemoryInstructions();
             $parts[] = $this->getToolGeneratorInstructions();
+            $parts[] = MemberVslHandler::getInstructions();
         }
 
         $parts[] = $this->getBehaviorRules($agent->agent_key);
