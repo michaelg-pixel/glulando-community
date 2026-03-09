@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v1.1
- * FIX: Router-kompatible Methoden-Signaturen (array $params)
+ * glulando.de — Visual Page Builder Controller v1.2
+ * FIX: Router v2.3 übergibt IMMER array $params als erstes Argument
  */
 namespace Glulando\Controllers;
 
@@ -18,10 +18,10 @@ class LandingPageBuilderController
     }
 
     /** GET /api/admin/lp-builder/{id} */
-    public function load(string $id = '', array $params = []): void
+    public function load(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
-        if (!$id) $id = $params['id'] ?? '';
+        $id = $params['id'] ?? '';
         if (!$id) { Response::error('ID fehlt', 400); return; }
 
         $page = $this->db->queryOne(
@@ -85,10 +85,10 @@ class LandingPageBuilderController
     }
 
     /** POST /api/admin/lp-builder/{id}/save */
-    public function save(string $id = '', array $params = []): void
+    public function save(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
-        if (!$id) $id = $params['id'] ?? '';
+        $id = $params['id'] ?? '';
         if (!$id) { Response::error('ID fehlt', 400); return; }
 
         $in = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -103,22 +103,22 @@ class LandingPageBuilderController
         $json = json_encode($pageData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
         $sql = "UPDATE landing_pages SET page_data=?, updated_at=NOW() WHERE id=? AND webapp_id=?";
-        $params = [$json, (int)$id, $wid];
+        $p = [$json, (int)$id, $wid];
 
         if ($title) {
             $sql = "UPDATE landing_pages SET page_data=?, title=?, updated_at=NOW() WHERE id=? AND webapp_id=?";
-            $params = [$json, $title, (int)$id, $wid];
+            $p = [$json, $title, (int)$id, $wid];
         }
 
-        $this->db->execute($sql, $params);
+        $this->db->execute($sql, $p);
         Response::success(['saved' => true]);
     }
 
     /** POST /api/admin/lp-builder/{id}/publish */
-    public function publish(string $id = '', array $params = []): void
+    public function publish(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
-        if (!$id) $id = $params['id'] ?? '';
+        $id = $params['id'] ?? '';
         if (!$id) { Response::error('ID fehlt', 400); return; }
 
         $page = $this->db->queryOne(
