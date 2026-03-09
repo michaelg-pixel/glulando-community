@@ -1,12 +1,20 @@
 /**
- * glulando — Admin Landing Pages v1.2
- * v1.2: Visual Builder Button + Quadratische Create-Cards
+ * glulando — Admin Landing Pages v2.0
+ * v2.0: Visual Builder als einziger Editor, alter Editor entfernt
  */
 const LP_TYPES = { salespage:'💰 Salespage', optin:'📧 Opt-in', thankyou:'🙏 Danke', vsl_page:'🎬 VSL', funnel:'🎯 Funnel', custom:'✏️ Custom' };
 const LP_COLORS = { salespage:'#8B5CF6', optin:'#3B82F6', thankyou:'#10B981', vsl_page:'#EF4444', funnel:'#F59E0B', custom:'#6B7280' };
 
 function _lpKi() { window.LandingPageWizard ? LandingPageWizard.open() : Toast.error('KI-Wizard wird geladen... Bitte Seite neu laden.'); }
-function _lpManual(loadFn) { if (typeof openLandingPageEditor === 'function') openLandingPageEditor(null, null, loadFn); else Toast.error('Editor nicht geladen'); }
+
+async function _lpNewBlank() {
+    try {
+        const r = await API.post('/admin/landing-pages', { title: 'Neue Seite', page_type: 'salespage', status: 'draft' });
+        const id = r?.page?.id || r?.id;
+        if (id) { openPageBuilder(id); }
+        else { Toast.error('Seite konnte nicht erstellt werden'); }
+    } catch(e) { Toast.error(e.message || 'Fehler'); }
+}
 
 function _lpCard(p) {
     const c = LP_COLORS[p.page_type] || '#6B7280', cr = p.view_count > 0 ? ((p.conversion_count||0)/p.view_count*100).toFixed(1) : null;
@@ -26,8 +34,7 @@ function _lpCard(p) {
             </div>
         </div>
         <div class="flex gap-2" style="flex-shrink:0;flex-wrap:wrap">
-            <button class="btn btn-primary btn-sm lp-builder" data-id="${p.id}" title="Visual Builder">🎨</button>
-            <button class="btn btn-secondary btn-sm lp-edit" data-id="${p.id}" title="Editor">✏️</button>
+            <button class="btn btn-primary btn-sm lp-builder" data-id="${p.id}" title="Im Builder bearbeiten">🎨 Bearbeiten</button>
             <button class="btn btn-ghost btn-sm lp-toggle" data-id="${p.id}" data-s="${p.status}">${p.status==='published'?'📴':'📡'}</button>
             ${p.slug?`<a href="/p/${H.esc(p.slug)}" target="_blank" class="btn btn-ghost btn-sm">👁</a>`:''}
             <button class="btn btn-danger btn-sm lp-del" data-id="${p.id}">✕</button>
@@ -52,7 +59,7 @@ async function PageAdminLandingPages(_, el) {
                 <span class="course-create-card__label">Landing Page<br><strong>mit KI</strong></span>
             </button>
             <button id="lp-btn-manual" class="course-create-card course-create-card--blue">
-                <span class="course-create-card__icon">✏️</span>
+                <span class="course-create-card__icon">🎨</span>
                 <span class="course-create-card__label">Landing Page<br><strong>ohne KI</strong></span>
             </button>
         </div>
@@ -77,13 +84,12 @@ async function PageAdminLandingPages(_, el) {
         area.innerHTML = _lpKpi(pages) + '<div id="lp-list">' + pages.map(_lpCard).join('') + '</div>';
         const list = document.getElementById('lp-list');
         list.querySelectorAll('.lp-builder').forEach(b => b.onclick = () => openPageBuilder(b.dataset.id));
-        list.querySelectorAll('.lp-edit').forEach(b => b.onclick = () => { openLandingPageEditor(b.dataset.id, pages.find(p=>p.id==b.dataset.id), load); });
         list.querySelectorAll('.lp-toggle').forEach(b => b.onclick = async () => { const ns = b.dataset.s==='published'?'draft':'published'; await API.patch(`/admin/landing-pages/${b.dataset.id}`,{status:ns}); Toast.success(ns==='published'?'Seite live!':'Deaktiviert'); load(); });
         list.querySelectorAll('.lp-del').forEach(b => b.onclick = async () => { if(!confirm('Landing Page wirklich loeschen?')) return; await API.del(`/admin/landing-pages/${b.dataset.id}`); Toast.success('Geloescht!'); load(); });
     }
 
     document.getElementById('lp-btn-ki').addEventListener('click', _lpKi);
-    document.getElementById('lp-btn-manual').addEventListener('click', () => _lpManual(load));
+    document.getElementById('lp-btn-manual').addEventListener('click', _lpNewBlank);
     load();
 }
 
