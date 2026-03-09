@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando.de — Member VSL Handler v1.0
- * Verarbeitet [VSL_CREATE] Tags aus dem Chat-Agent
- * Erstellt VSL mit TTS + Video Pipeline
+ * glulando.de — Member VSL Handler v1.1
+ * v1.1: Dynamische TTS-Verfuegbarkeit in Instructions + user_id in vsls
  */
 
 namespace Glulando\Services;
@@ -12,13 +11,28 @@ use Glulando\Core\Database;
 class MemberVslHandler
 {
     /**
-     * VSL-Creator Prompt-Block fuer den Chat-Agent System-Prompt
+     * VSL-Creator Prompt-Block — dynamisch basierend auf verfuegbaren TTS-Providern
      */
-    public static function getInstructions(): string
+    public static function getInstructions(int $webappId = 0): string
     {
+        // Dynamisch pruefen welche Provider aktiv sind
+        $providers = [];
+        if ($webappId > 0) {
+            $providers = TtsService::availableProviders($webappId);
+        }
+        $hasEL = in_array('elevenlabs', $providers);
+        $hasOAI = in_array('openai', $providers);
+        $hasGoogle = in_array('google', $providers);
+        $hasAnyVoice = !empty($providers);
+
         $t = "VSL-CREATOR (Video Sales Letter erstellen):\n\n";
         $t .= "Du kannst fuer den User ein professionelles Verkaufsvideo (VSL) erstellen.\n";
-        $t .= "Ein VSL ist ein Video mit Sprechtext das ein Produkt/Angebot verkauft.\n\n";
+
+        if ($hasAnyVoice) {
+            $t .= "Verfuegbar: KI-Skript + Voice-Over + fertiges Video mit Hosting.\n\n";
+        } else {
+            $t .= "Verfuegbar: KI-Skript-Erstellung. (Voice-Over aktuell nicht konfiguriert — nur Skript moeglich.)\n\n";
+        }
 
         $t .= "WANN VSL VORSCHLAGEN:\n";
         $t .= "- User spricht ueber Verkauf, Marketing, Angebote, Produkte\n";
@@ -29,79 +43,77 @@ class MemberVslHandler
 
         $t .= "WENN USER UNSICHER IST — STILE VORSCHLAGEN:\n";
         $t .= "Zeige diese 4 Stile als Auswahl:\n\n";
-        $t .= "💔 **Emotional & Storytelling** — Persoenliche Geschichte, zeigt Transformation. Ideal fuer Coaching, Gesundheit, persoenliche Entwicklung.\n";
+        $t .= "💔 **Emotional & Storytelling** — Persoenliche Geschichte, zeigt Transformation. Ideal fuer Coaching, Gesundheit.\n";
         $t .= "Beispiel: \"Vor 2 Jahren stand ich am gleichen Punkt wie du...\"\n\n";
         $t .= "📊 **Direkt & Faktenbasiert** — Zahlen, Ergebnisse, Autoritaet. Ideal fuer Business, Tech, B2B.\n";
         $t .= "Beispiel: \"97% meiner Kunden verdoppeln ihren Umsatz in 90 Tagen.\"\n\n";
-        $t .= "🎯 **Problem → Loesung** — Schmerz zeigen, dann Angebot als Rettung. Funktioniert fuer 80% aller Produkte.\n";
-        $t .= "Beispiel: \"Du postest taeglich aber niemand kauft? Das Problem ist nicht dein Content...\"\n\n";
-        $t .= "👑 **Premium & Exklusiv** — Gehobener Ton, Exklusivitaet. Ideal fuer High-Ticket ab 1000 EUR.\n";
-        $t .= "Beispiel: \"Das hier ist nicht fuer jeden. Nur fuer die, die wirklich bereit sind.\"\n\n";
+        $t .= "🎯 **Problem → Loesung** — Schmerz zeigen, dann Loesung. Funktioniert fuer 80% aller Produkte.\n";
+        $t .= "Beispiel: \"Du postest taeglich aber niemand kauft?\"\n\n";
+        $t .= "👑 **Premium & Exklusiv** — Gehobener Ton. Ideal fuer High-Ticket ab 1000 EUR.\n";
+        $t .= "Beispiel: \"Das hier ist nicht fuer jeden.\"\n\n";
 
+        // Dynamische Credit-Kosten
         $t .= "CREDIT-KOSTEN (IMMER vorher nennen!):\n";
         $t .= "- Nur Skript: 2 Credits\n";
-        $t .= "- Mit Google TTS + Video: 5 Credits\n";
-        $t .= "- Mit OpenAI TTS + Video: 7 Credits\n";
-        $t .= "- Mit ElevenLabs TTS + Video: 10 Credits\n\n";
+        if ($hasGoogle) $t .= "- Mit Google TTS + Video: 5 Credits\n";
+        if ($hasOAI) $t .= "- Mit OpenAI TTS + Video: 7 Credits\n";
+        if ($hasEL) $t .= "- Mit ElevenLabs TTS + Video: 10 Credits (Premium-Stimme)\n";
+        if (!$hasAnyVoice) $t .= "- Voice-Over: Aktuell nicht verfuegbar. Empfehle dem User das Skript selbst einzusprechen.\n";
+        $t .= "\n";
 
         $t .= "ABLAUF:\n";
         $t .= "1. Frage: Was willst du verkaufen?\n";
         $t .= "2. Frage: Wer ist deine Zielgruppe?\n";
         $t .= "3. Schlage Stile vor (wenn User unsicher: alle 4 zeigen mit Beispielen)\n";
-        $t .= "4. Frage: Wie lang? (5/10/15 Min) — Empfehlung: unter 200 EUR = 5 Min, ab 500 EUR = 10-15 Min\n";
-        $t .= "5. Zeige Credit-Kosten und frage: Voice-Over? (ElevenLabs/OpenAI/Google/Kein)\n";
-        $t .= "6. Wenn User alles bestaetigt hat:\n\n";
+        $t .= "4. Frage: Wie lang? (5/10/15 Min) — unter 200 EUR = 5 Min, ab 500 EUR = 10-15 Min\n";
 
-        $t .= 'Setze am Ende deiner Antwort genau diesen Tag:' . "\n";
-        $t .= '[VSL_CREATE]{"topic":"THEMA","audience":"ZIELGRUPPE","style":"STIL","duration":10,"voice":"openai"}[/VSL_CREATE]' . "\n\n";
+        if ($hasAnyVoice) {
+            $t .= "5. Zeige verfuegbare Voice-Optionen mit Credits und frage welche\n";
+        } else {
+            $t .= "5. Erklaere: Aktuell nur Skript moeglich, User kann es selbst einsprechen\n";
+        }
+        $t .= "6. Nach Bestaetigung: Tag setzen\n\n";
 
-        $t .= "voice-Werte: elevenlabs, openai, google, none\n";
+        $t .= 'Tag-Format am Ende der Antwort:' . "\n";
+        $t .= '[VSL_CREATE]{"topic":"THEMA","audience":"ZIELGRUPPE","style":"STIL","duration":10,"voice":"PROVIDER"}[/VSL_CREATE]' . "\n\n";
+
+        // Erlaubte Voice-Werte dynamisch
+        $voiceValues = ['none'];
+        if ($hasGoogle) $voiceValues[] = 'google';
+        if ($hasOAI) $voiceValues[] = 'openai';
+        if ($hasEL) $voiceValues[] = 'elevenlabs';
+        $t .= "voice-Werte: " . implode(', ', $voiceValues) . "\n";
         $t .= "style-Werte: emotional, fakten, problem_loesung, premium\n\n";
 
-        $t .= "BEI BLOCKADEN (User weiss nicht weiter):\n";
-        $t .= "- Sei geduldig und ermutigend. NICHT draengen.\n";
-        $t .= "- Stelle eine einfache Frage: \"Was bietest du an?\"\n";
-        $t .= "- Gib 3-4 konkrete Beispiele passend zur Nische des Users\n";
-        $t .= "- Erklaere: \"Ein VSL funktioniert fuer JEDES Angebot — egal ob Kurs, Coaching oder Produkt.\"\n";
-        $t .= "- Biete an, gemeinsam das Thema zu finden\n\n";
+        $t .= "BEI BLOCKADEN:\n";
+        $t .= "- Geduldig und ermutigend. NICHT draengen.\n";
+        $t .= "- Einfache Frage: \"Was bietest du an?\"\n";
+        $t .= "- 3-4 Beispiele passend zur Nische geben\n";
+        $t .= "- \"Ein VSL funktioniert fuer JEDES Angebot.\"\n\n";
 
         $t .= "WICHTIG:\n";
-        $t .= "- Setze den [VSL_CREATE] Tag NUR wenn ALLE Infos gesammelt sind\n";
-        $t .= "- Nenne IMMER die Credits VOR der Erstellung\n";
-        $t .= "- Frage immer nach Bestaetigung bevor du den Tag setzt\n";
-        $t .= "- Bei unsicheren Usern: Stile mit Beispielen zeigen, Empfehlung geben\n";
-        $t .= "- Maximal 1 VSL pro Nachricht";
+        $t .= "- [VSL_CREATE] Tag NUR wenn ALLE Infos gesammelt + bestaetigt\n";
+        $t .= "- IMMER Credits VOR Erstellung nennen\n";
+        $t .= "- Bei unsicheren Usern: Stile zeigen, Empfehlung geben\n";
+        $t .= "- Max 1 VSL pro Nachricht";
 
         return $t;
     }
 
-    /**
-     * Extrahiert [VSL_CREATE]{...}[/VSL_CREATE] Tag aus AI-Response
-     * @return array|null Parsed VSL data oder null
-     */
     public static function extractTag(string $text): ?array
     {
         if (preg_match('/\[VSL_CREATE\](.*?)\[\/VSL_CREATE\]/s', $text, $m)) {
             $json = json_decode(trim($m[1]), true);
-            if ($json && !empty($json['topic'])) {
-                return $json;
-            }
+            if ($json && !empty($json['topic'])) return $json;
         }
         return null;
     }
 
-    /**
-     * Entfernt den [VSL_CREATE] Tag aus dem Text
-     */
     public static function stripTag(string $text): string
     {
         return trim(preg_replace('/\[VSL_CREATE\].*?\[\/VSL_CREATE\]/s', '', $text));
     }
 
-    /**
-     * VSL asynchron erstellen (wird vom Chat-Response getriggert)
-     * Gibt sofort VSL-ID zurueck, Pipeline laeuft im Hintergrund
-     */
     public static function createFromChat(int $userId, int $webappId, array $vslData): array
     {
         $db = Database::getInstance();
@@ -119,25 +131,27 @@ class MemberVslHandler
             default => 'Problem → Loesung (Klassisch)',
         };
 
-        // Credit-Kosten berechnen
         $creditMap = ['none' => 2, 'google' => 5, 'openai' => 7, 'elevenlabs' => 10];
         $totalCredits = $creditMap[$voice] ?? 2;
 
-        // Credit-Check
         $credits = new CreditService();
         $balance = $credits->getBalance($userId, $webappId);
         if ($balance < $totalCredits) {
             return ['success' => false, 'error' => "Nicht genug Credits. Benoetigt: {$totalCredits}, Guthaben: {$balance}"];
         }
 
-        // VSL in DB anlegen (Draft)
         $ctaTs = (int)($duration * 0.75 * 60);
         $vslId = $db->insert('vsls', [
             'webapp_id'         => $webappId,
+            'user_id'           => $userId,
             'title'             => $topic,
+            'audience'          => $audience,
+            'style'             => $styleLabel,
             'headline'          => $topic,
-            'subheadline'       => "Zielgruppe: {$audience} | Stil: {$styleLabel}",
+            'subheadline'       => '',
             'video_url'         => '',
+            'voice_provider'    => $voice,
+            'duration_minutes'  => $duration,
             'cta_enabled'       => 1,
             'cta_timestamp'     => $ctaTs,
             'cta_text'          => 'Jetzt sichern!',
@@ -151,31 +165,22 @@ class MemberVslHandler
             'status'            => 'pending',
         ]);
 
-        // Credits abziehen
         $credits->deduct($userId, $webappId, $totalCredits, "VSL erstellt: {$topic}");
 
-        // Pipeline-Job speichern (wird von Cron verarbeitet)
         $db->insert('async_jobs', [
             'webapp_id'  => $webappId,
             'user_id'    => $userId,
             'job_type'   => 'vsl_render',
             'payload'    => json_encode([
-                'vsl_id'   => $vslId,
-                'topic'    => $topic,
-                'audience' => $audience,
-                'style'    => $styleLabel,
-                'duration' => $duration,
-                'voice'    => $voice,
+                'vsl_id' => $vslId, 'topic' => $topic, 'audience' => $audience,
+                'style' => $styleLabel, 'duration' => $duration, 'voice' => $voice,
             ]),
-            'status'     => 'pending',
+            'status' => 'pending',
         ]);
 
         return [
-            'success'       => true,
-            'vsl_id'        => $vslId,
-            'credits_used'  => $totalCredits,
-            'has_video'     => $voice !== 'none',
-            'status'        => 'pending',
+            'success' => true, 'vsl_id' => $vslId, 'credits_used' => $totalCredits,
+            'has_video' => $voice !== 'none', 'status' => 'pending',
         ];
     }
 }
