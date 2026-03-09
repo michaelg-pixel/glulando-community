@@ -1,8 +1,9 @@
 /**
- * glulando.de — Admin Landing Page Wizard v3.0
+ * glulando.de — Admin Landing Page Wizard v3.1
  * + Credit-Balance Anzeige + Warnung bei zu wenig Credits
  * + 3D Mockup Vorschau im Chat
  * + Credits-kaufen Navigation
+ * + FIX: options [object Object] — robust string extraction
  */
 window.LandingPageWizard = {
     state: {}, phase: 'type', isLoading: false, _recognition: null, _isListening: false,
@@ -69,13 +70,22 @@ window.LandingPageWizard = {
         t.innerHTML = '<div class="cw-bubble cw-bubble-ai"><span class="cw-dots"><i></i><i></i><i></i></span></div>';
         c.appendChild(t); c.scrollTop = c.scrollHeight; },
 
+    /** Extract display text from option (could be string, object, or nested) */
+    _optText(opt) {
+        if (typeof opt === 'string') return opt;
+        if (opt && typeof opt === 'object') return opt.label || opt.text || opt.name || opt.title || JSON.stringify(opt);
+        return String(opt);
+    },
+
     _renderButtons(d) { const w = document.getElementById('lpw-buttons'); if (!w) return; w.innerHTML = '';
         (d.buttons || []).forEach(b => { const btn = document.createElement('button');
-            btn.className = 'cw-btn' + (b.primary ? ' cw-btn-primary' : ''); btn.textContent = b.label;
-            btn.onclick = () => this._send('', b.action); w.appendChild(btn); });
-        (d.options || []).forEach(opt => { const btn = document.createElement('button');
-            btn.className = 'cw-btn cw-btn-option'; btn.textContent = opt;
-            btn.onclick = () => { this._msg('user', opt); this._send('', 'select:' + opt); }; w.appendChild(btn); }); },
+            btn.className = 'cw-btn' + (b.primary ? ' cw-btn-primary' : ''); btn.textContent = this._optText(b.label || b);
+            btn.onclick = () => this._send('', b.action || ('select:' + this._optText(b))); w.appendChild(btn); });
+        (d.options || []).forEach(opt => {
+            const text = this._optText(opt);
+            const btn = document.createElement('button');
+            btn.className = 'cw-btn cw-btn-option'; btn.textContent = text;
+            btn.onclick = () => { this._msg('user', text); this._send('', 'select:' + text); }; w.appendChild(btn); }); },
 
     _onSend() { const i = document.getElementById('lpw-input'); const msg = i?.value?.trim();
         if (!msg || this.isLoading) return; i.value = ''; this._msg('user', msg); this._send(msg, null); },
@@ -164,7 +174,6 @@ window.LandingPageWizard = {
             if (f) f.style.width = '100%'; if (t) t.textContent = '✅ Fertig!';
 
             if (!json.success) {
-                // Credit-Fehler speziell behandeln
                 if (json.message && json.message.includes('Credits')) {
                     this._msg('ai', `<div style="padding:16px;background:rgba(239,68,68,.08);border:1px solid #ef4444;border-radius:12px;">
                         ⚠️ <strong>${json.message}</strong><br><br>
@@ -183,7 +192,6 @@ window.LandingPageWizard = {
                     <strong>Deine Landing Page ist live!</strong><br>
                     <a href="${host}/p/${d.slug}" target="_blank" style="color:var(--primary);word-break:break-all;">${host}/p/${d.slug}</a></div>`;
                 if (d.thankyou_slug) html += `<div style="text-align:center;margin-top:8px;opacity:.7;">Dankeseite: <a href="${host}/p/${d.thankyou_slug}" target="_blank" style="color:var(--primary);">/p/${d.thankyou_slug}</a></div>`;
-                // Credits + neues Guthaben
                 html += `<div style="text-align:center;margin-top:12px;padding:10px 14px;background:rgba(16,185,129,.08);border-radius:10px;font-size:13px;">
                     💰 ${d.credits_used} Credits verbraucht`;
                 if (d.balance_after !== undefined) html += ` · 💳 Guthaben: ${d.balance_after} Credits`;
