@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Settings v1.1
- * FIX: getPanel → .b-set-body, Upload API-Pfad, Toast
+ * glulando.de — Visual Page Builder Settings v1.2
+ * FIX: Upload nutzt /upload/image (bewaehrter Endpoint), korrekte Response
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -67,7 +67,7 @@ window.LPBuilderSettings = (function() {
                 break;
             case 'video':
                 html += textField('Embed URL', el.content.embedUrl || '', 'embedUrl');
-                html += '<div class="b-set-group"><label class="b-set-hint">YouTube: youtube.com/embed/VIDEO_ID</label></div>';
+                html += '<div class="b-set-group"><p class="b-set-hint">YouTube: youtube.com/embed/VIDEO_ID</p></div>';
                 break;
             case 'spacer':
                 html += textField('Hoehe', el.content.height || '40px', 'height');
@@ -101,7 +101,7 @@ window.LPBuilderSettings = (function() {
                 html += textField('Dauer (Min)', el.content.duration || '15', 'duration');
                 break;
             case 'icon':
-                html += textField('Emoji/Icon', el.content.icon || '⭐', 'icon');
+                html += textField('Emoji/Icon', el.content.icon || '', 'icon');
                 html += sizeField('Groesse', el.styles.fontSize || '48px', 'fontSize');
                 html += colorField('Farbe', el.styles.color || '', 'color');
                 break;
@@ -112,7 +112,6 @@ window.LPBuilderSettings = (function() {
         panel.innerHTML = html;
     }
 
-    // ─── Field Helpers ───
     function textField(label, value, key, target) {
         if (!target) target = (['fontSize','color','textAlign','fontWeight','padding','borderRadius','bgColor','thickness','margin'].indexOf(key) >= 0) ? 'styles' : 'content';
         return '<div class="b-set-group"><label>' + label + '</label>'
@@ -140,10 +139,10 @@ window.LPBuilderSettings = (function() {
             + '<select onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)">' + opts + '</select></div>';
     }
 
-    function alignField(current) {
+    function alignField(cur) {
         var aligns = [['left','fa-align-left'],['center','fa-align-center'],['right','fa-align-right']];
         var btns = aligns.map(function(a) {
-            return '<button class="' + (a[0] === current ? 'active' : '') + '" onclick="LPBuilderSettings.updateEl(\'styles\',\'textAlign\',\'' + a[0] + '\')"><i class="fas ' + a[1] + '"></i></button>';
+            return '<button class="' + (a[0] === cur ? 'active' : '') + '" onclick="LPBuilderSettings.updateEl(\'styles\',\'textAlign\',\'' + a[0] + '\')"><i class="fas ' + a[1] + '"></i></button>';
         }).join('');
         return '<div class="b-set-group"><label>Ausrichtung</label><div class="b-set-align">' + btns + '</div></div>';
     }
@@ -173,7 +172,6 @@ window.LPBuilderSettings = (function() {
             + '<button class="b-set-btn-sm" onclick="LPBuilderSettings.addFaqItem()"><i class="fas fa-plus"></i> FAQ hinzufuegen</button></div>';
     }
 
-    // ─── Update Handlers ───
     function updateEl(target, key, value) {
         if (current.type !== 'element') return;
         var updates = {}; updates[target] = {}; updates[target][key] = value;
@@ -245,14 +243,29 @@ window.LPBuilderSettings = (function() {
     async function uploadImage(input) {
         var file = input.files[0];
         if (!file) return;
+        // Nutze den bewaehrten UploadController Endpoint
         var fd = new FormData();
-        fd.append('image', file);
+        fd.append('file', file);
+        fd.append('purpose', 'landing_page');
         try {
-            var r = await fetch('/api/v1/admin/lp-builder/upload', { method: 'POST', body: fd, credentials: 'same-origin' });
-            var data = await r.json();
-            if (data.url) { updateEl('content', 'src', data.url); Toast.success('Bild hochgeladen'); }
-            else { Toast.error(data.error || 'Upload fehlgeschlagen'); }
-        } catch (e) { Toast.error('Upload-Fehler'); }
+            var r = await fetch('/api/v1/admin/upload/image', {
+                method: 'POST',
+                body: fd,
+                credentials: 'same-origin'
+            });
+            var resp = await r.json();
+            // Response::success() gibt {success:true, data:{url:...}}
+            var url = (resp.data && resp.data.url) || resp.url || null;
+            if (url) {
+                updateEl('content', 'src', url);
+                Toast.success('Bild hochgeladen');
+            } else {
+                Toast.error(resp.message || resp.error || 'Upload fehlgeschlagen');
+            }
+        } catch (e) {
+            console.error('Upload error:', e);
+            Toast.error('Upload-Fehler');
+        }
     }
 
     function getPanel() {
