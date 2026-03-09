@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Landing Page Wizard Controller v8.0
- * NEU: KI-Konversation (nicht starr), Vorschau ohne Credits, Regenerierung (UPDATE statt INSERT)
+ * glulando.de — Landing Page Wizard Controller v8.1
+ * v8.1: type-Phase im Konversations-Layer, Multi-Intent (Typ+Thema in einem Satz)
+ * v8.0: KI-Konversation, Vorschau ohne Credits, Regenerierung (UPDATE statt INSERT)
  */
 namespace Glulando\Controllers;
 
@@ -51,14 +52,54 @@ class LandingPageWizardController
         $msg = trim($in['message'] ?? ''); $phase = $in['phase'] ?? 'type'; $s = $in['state'] ?? []; $a = $in['action'] ?? null;
         if ($phase === 'type' && !$msg && !$a) { Response::success($this->greet()); return; }
 
-        // KI-Konversationsschicht: interpretiert freien Text bevor Phase-Handler greift
-        if ($msg && !$a && in_array($phase, ['topic','audience','content','trust','reference'])) {
+        // ═══ KI-Konversationsschicht v2: ALLE Freitext-Phasen inkl. type ═══
+        if ($msg && !$a && in_array($phase, ['type','topic','audience','content','trust','reference'])) {
             $intent = $this->convo->interpret($phase, $msg, $s, $wid);
-            if ($intent['intent'] === 'uncertain') { Response::success(['reply' => $intent['reply'] ?: $this->convo->brainstorm($phase, $s, $wid), 'phase' => $phase, 'state' => $s]); return; }
-            if ($intent['intent'] === 'question') { Response::success(['reply' => $intent['reply'] ?? 'Gute Frage! 💡', 'phase' => $phase, 'state' => $s]); return; }
-            if ($intent['intent'] === 'back') { Response::success(['reply' => '↩️ Kein Problem!', 'phase' => $this->prevPhase($phase), 'state' => $s]); return; }
-            if ($intent['intent'] === 'skip') { $a = 'skip'; $msg = ''; }
-            elseif ($intent['intent'] === 'answer' && !empty($intent['value'])) { $msg = $intent['value']; }
+
+            if ($intent['intent'] === 'uncertain') {
+                $reply = $intent['reply'] ?: $this->convo->brainstorm($phase, $s, $wid);
+                $resp = ['reply' => $reply, 'phase' => $phase, 'state' => $s];
+                if ($phase === 'type') $resp['buttons'] = [['label'=>'📧 Opt-in','action'=>'type:optin'],['label'=>'💰 Salespage','action'=>'type:salespage']];
+                Response::success($resp); return;
+            }
+            if ($intent['intent'] === 'question') {
+                $resp = ['reply' => $intent['reply'] ?? 'Gute Frage! 💡', 'phase' => $phase, 'state' => $s];
+                if ($phase === 'type') $resp['buttons'] = [['label'=>'📧 Opt-in','action'=>'type:optin'],['label'=>'💰 Salespage','action'=>'type:salespage']];
+                Response::success($resp); return;
+            }
+            if ($intent['intent'] === 'back') {
+                Response::success(['reply' => '↩️ Kein Problem!', 'phase' => $this->prevPhase($phase), 'state' => $s]); return;
+            }
+
+            // ═══ Multi-Intent: type-Phase kann Typ UND Thema extrahieren ═══
+            if ($phase === 'type' && $intent['intent'] === 'answer') {
+                $pt = $intent['page_type'] ?? '';
+                $topic = $intent['topic'] ?? '';
+                if ($pt) $s['page_type'] = $pt;
+                else $s['page_type'] = 'salespage'; // Default
+
+                // KI-Antwort als Kontext mitgeben
+                $aiReply = $intent['reply'] ?? '';
+
+                if ($topic) {
+                    // Multi-Intent: Typ + Thema erkannt → direkt zu Audience
+                    $s['topic'] = $topic;
+                    $aud = $this->prompt->suggestAudiences($wid, $topic);
+                    $typeLabel = $s['page_type'] === 'optin' ? '📧 Opt-in' : '💰 Salespage';
+                    $reply = ($aiReply ? "{$aiReply}\n\n" : "")
+                        . "Perfekt! ✅ {$typeLabel} fuer **{$topic}**\n\n"
+                        . "Fuer wen ist das? Waehle oder beschreib es frei:";
+                    Response::success(['reply' => $reply, 'phase' => 'audience', 'state' => $s, 'options' => $aud]);
+                    return;
+                }
+                // Nur Typ erkannt → weiter zu Topic
+                $a = 'type:' . $s['page_type'];
+                // Fall through to phType
+            } elseif ($intent['intent'] === 'skip') {
+                $a = 'skip'; $msg = '';
+            } elseif ($intent['intent'] === 'answer' && !empty($intent['value'])) {
+                $msg = $intent['value'];
+            }
         }
 
         $r = match($phase) {
@@ -89,7 +130,6 @@ class LandingPageWizardController
             $m = $this->gen3dMockup($s, $wid);
             if ($m) { $s['mockup_url'] = $m; $this->credits->deductWebapp($wid, 'landing_wizard_3d_mockup', "3D: {$s['topic']}"); }
         }
-        // Vorschau-Seite vorhanden? → direkt publishen (kein neuer AI-Call)
         $prev = $this->db->queryOne("SELECT id, slug FROM landing_pages WHERE webapp_id=? AND status='preview' ORDER BY id DESC LIMIT 1", [$wid]);
         if ($prev) { $this->db->execute("UPDATE landing_pages SET status='published', is_public=1 WHERE id=?", [$prev->id]); $pid = $prev->id; $slug = $prev->slug; }
         else { $html = $this->prompt->genHtml($s, $wid); $r = $this->upsertPage($s, $wid, $html, 'published', $user); $pid = $r['id']; $slug = $r['slug']; }
@@ -112,7 +152,7 @@ class LandingPageWizardController
     }
 
     // ═══ PHASEN ═══
-    private function greet(): array { return ['reply'=>"Hey! 🎨 Ich bin dein Landing Page Coach.\n\nFrag mich alles — ich helfe dir Schritt fuer Schritt!\n\nWas moechtest du erstellen?",'phase'=>'type','state'=>[],'buttons'=>[['label'=>'📧 Opt-in','action'=>'type:optin'],['label'=>'💰 Salespage','action'=>'type:salespage']]]; }
+    private function greet(): array { return ['reply'=>"Hey! 🎨 Ich bin dein Landing Page Coach.\n\nBeschreib einfach was du brauchst — z.B. 'Ich will eine Salespage fuer mein Coaching' oder 'Ich brauche eine Opt-in Seite fuer mein E-Book'.\n\nOder waehle direkt:",'phase'=>'type','state'=>[],'buttons'=>[['label'=>'📧 Opt-in','action'=>'type:optin'],['label'=>'💰 Salespage','action'=>'type:salespage']]]; }
 
     private function phType(?string $a, array $s): array {
         if (!$a || !str_starts_with($a,'type:')) return $this->greet();
