@@ -135,6 +135,7 @@ return function ($router) {
 
         // Landing Page Wizard (KI-Chat-Wizard)
         $r->post('/landing-wizard/chat', [LandingPageWizardController::class, 'chat']);
+        $r->post('/landing-wizard/preview', [LandingPageWizardController::class, 'generatePreview']);
         $r->post('/landing-wizard/create', [LandingPageWizardController::class, 'create']);
 
         // Quiz Wizard (KI-Chat-Wizard)
