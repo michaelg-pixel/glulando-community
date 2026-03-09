@@ -1,6 +1,8 @@
 /**
- * glulando.de — Admin Landing Page Wizard v2.0
- * Professioneller KI-Coach mit Progress, Credits, Spracheingabe
+ * glulando.de — Admin Landing Page Wizard v3.0
+ * + Credit-Balance Anzeige + Warnung bei zu wenig Credits
+ * + 3D Mockup Vorschau im Chat
+ * + Credits-kaufen Navigation
  */
 window.LandingPageWizard = {
     state: {}, phase: 'type', isLoading: false, _recognition: null, _isListening: false,
@@ -89,9 +91,36 @@ window.LandingPageWizard = {
             const d = j.data; this.phase = d.phase || this.phase; this.state = d.state || this.state;
             this._typing(false);
             let html = (d.reply || '').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
-            // Credit-Info anzeigen
-            if (d.credits) html += `<div style="margin-top:12px;padding:10px 14px;background:rgba(59,130,246,.08);border-radius:10px;font-size:13px;">💰 <strong>Credit-Kosten:</strong> ${d.credits} Credits</div>`;
+
+            // Credit-Info Box (Preview-Phase)
+            if (d.credits && d.balance !== undefined) {
+                const sufficient = d.credits_sufficient !== false;
+                const boxBg = sufficient ? 'rgba(16,185,129,.08)' : 'rgba(239,68,68,.08)';
+                const boxBorder = sufficient ? '#10b981' : '#ef4444';
+                const icon = sufficient ? '✅' : '⚠️';
+                html += `<div style="margin-top:12px;padding:12px 14px;background:${boxBg};border:1px solid ${boxBorder};border-radius:12px;font-size:13px;">
+                    ${icon} <strong>Credits:</strong> ${d.credits} benötigt · ${d.balance} vorhanden
+                    ${!sufficient ? '<br><span style="color:#ef4444;font-weight:600">Nicht genug Credits — bitte aufladen!</span>' : ''}
+                </div>`;
+            } else if (d.credits) {
+                html += `<div style="margin-top:12px;padding:10px 14px;background:rgba(59,130,246,.08);border-radius:10px;font-size:13px;">💰 <strong>Credit-Kosten:</strong> ${d.credits} Credits</div>`;
+            }
+
+            // 3D Mockup Vorschau im Chat
+            if (d.mockup_preview) {
+                html += `<div style="margin-top:16px;text-align:center;padding:20px;background:linear-gradient(135deg,#f8fafc,#f1f5f9);border-radius:16px;border:1px solid #e2e8f0;">
+                    <img src="${d.mockup_preview}" alt="3D Produktbox" style="max-width:260px;margin:0 auto;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.15);display:block">
+                    <div style="margin-top:8px;font-size:12px;color:#64748b">📦 KI-generiertes 3D Mockup</div>
+                </div>`;
+            }
+
             this._msg('ai', html); this._renderButtons(d);
+
+            // Credits-Seite oeffnen wenn noetig
+            if (d.open_credits_page) {
+                setTimeout(() => { if (typeof Router !== 'undefined') Router.navigate('/admin/credits'); }, 500);
+            }
+
             if (d.trigger_create) this._createPage();
         } catch (e) { this._typing(false); this._msg('ai', '❌ ' + e.message);
         } finally { this.isLoading = false; if (sb) sb.disabled = false; document.getElementById('lpw-input')?.focus(); }
@@ -101,7 +130,6 @@ window.LandingPageWizard = {
         const token = localStorage.getItem('gl_token');
         document.getElementById('lpw-input-area').style.display = 'none';
 
-        // Progress-Element mit ID fuer zuverlaessiges Update
         const progId = 'lpw-prog-' + Date.now();
         this._msg('ai', `<div class="cw-progress" id="${progId}">
             <div class="cw-progress-bar"><div class="cw-progress-fill" id="${progId}-fill" style="width:10%"></div></div>
@@ -131,12 +159,23 @@ window.LandingPageWizard = {
                 headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
                 body: JSON.stringify({ state: this.state }) });
             const json = await resp.json(); clearInterval(iv);
-            // 100%
             const f = document.getElementById(progId + '-fill');
             const t = document.getElementById(progId + '-text');
             if (f) f.style.width = '100%'; if (t) t.textContent = '✅ Fertig!';
 
-            if (!json.success) throw new Error(json.message || 'Fehler');
+            if (!json.success) {
+                // Credit-Fehler speziell behandeln
+                if (json.message && json.message.includes('Credits')) {
+                    this._msg('ai', `<div style="padding:16px;background:rgba(239,68,68,.08);border:1px solid #ef4444;border-radius:12px;">
+                        ⚠️ <strong>${json.message}</strong><br><br>
+                        <span style="font-size:13px">Bitte lade Credits auf und versuche es erneut.</span></div>`);
+                    const w = document.getElementById('lpw-buttons'); if (w) { w.innerHTML = '';
+                        const b = document.createElement('button'); b.className = 'cw-btn cw-btn-primary'; b.textContent = '💳 Credits aufladen';
+                        b.onclick = () => { if (typeof Router !== 'undefined') Router.navigate('/admin/credits'); }; w.appendChild(b); }
+                    document.getElementById('lpw-input-area').style.display = ''; return;
+                }
+                throw new Error(json.message || 'Fehler');
+            }
             const d = json.data; const host = window.location.origin;
 
             setTimeout(() => {
@@ -144,7 +183,11 @@ window.LandingPageWizard = {
                     <strong>Deine Landing Page ist live!</strong><br>
                     <a href="${host}/p/${d.slug}" target="_blank" style="color:var(--primary);word-break:break-all;">${host}/p/${d.slug}</a></div>`;
                 if (d.thankyou_slug) html += `<div style="text-align:center;margin-top:8px;opacity:.7;">Dankeseite: <a href="${host}/p/${d.thankyou_slug}" target="_blank" style="color:var(--primary);">/p/${d.thankyou_slug}</a></div>`;
-                if (d.credits_used) html += `<div style="text-align:center;margin-top:8px;font-size:13px;">💰 ${d.credits_used} Credits verbraucht</div>`;
+                // Credits + neues Guthaben
+                html += `<div style="text-align:center;margin-top:12px;padding:10px 14px;background:rgba(16,185,129,.08);border-radius:10px;font-size:13px;">
+                    💰 ${d.credits_used} Credits verbraucht`;
+                if (d.balance_after !== undefined) html += ` · 💳 Guthaben: ${d.balance_after} Credits`;
+                html += `</div>`;
                 this._msg('ai', html);
 
                 const w = document.getElementById('lpw-buttons'); if (w) { w.innerHTML = '';
