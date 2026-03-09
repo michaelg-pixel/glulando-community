@@ -1,7 +1,7 @@
 /**
- * glulando.de — Visual Page Builder Core v1.0
+ * glulando.de — Visual Page Builder Core v1.1
+ * FIX: API-Pfade /api/v1/, Toast-Integration, Canvas Empty-State
  * Canvas, Drag & Drop Engine, Save/Load, Undo/Redo
- * Max 300 Zeilen. Mobil-optimiert.
  */
 window.LPBuilder = (function() {
     let pageId = 0;
@@ -12,7 +12,6 @@ window.LPBuilder = (function() {
     let autoSaveTimer = null;
     let selectedEl = null;
 
-    // ─── Init ───
     function init(id) {
         pageId = id;
         load();
@@ -23,35 +22,43 @@ window.LPBuilder = (function() {
     // ─── API ───
     async function load() {
         try {
-            const r = await api('GET', `/api/admin/lp-builder/${pageId}`);
-            if (r.success) {
+            const r = await API.get(`/admin/lp-builder/${pageId}`);
+            if (r && r.success !== false) {
                 data = r.pageData || { sections: [], globalStyles: {} };
                 pushHistory();
                 render();
-                LPBuilderSettings?.loadGlobal(data.globalStyles);
+                LPBuilderSettings?.loadGlobal?.(data.globalStyles);
+            } else {
+                render(); // show empty state
             }
-        } catch (e) { showToast('Laden fehlgeschlagen', 'error'); }
+        } catch (e) { Toast.error('Laden fehlgeschlagen'); render(); }
     }
 
     async function save(silent) {
         try {
-            const r = await api('POST', `/api/admin/lp-builder/${pageId}/save`, { pageData: data });
-            if (r.success) { dirty = false; if (!silent) showToast('Gespeichert ✓', 'success'); }
-        } catch (e) { showToast('Speichern fehlgeschlagen', 'error'); }
+            const r = await API.post(`/admin/lp-builder/${pageId}/save`, { pageData: data });
+            if (r?.saved) { dirty = false; if (!silent) Toast.success('Gespeichert ✓'); updateStatus('Gespeichert'); }
+        } catch (e) { Toast.error('Speichern fehlgeschlagen'); }
     }
 
     async function publish() {
         await save(true);
         try {
-            const r = await api('POST', `/api/admin/lp-builder/${pageId}/publish`);
-            if (r.success) showToast('🚀 Veröffentlicht!', 'success');
-            else showToast(r.error || 'Fehler', 'error');
-        } catch (e) { showToast('Publish fehlgeschlagen', 'error'); }
+            const r = await API.post(`/admin/lp-builder/${pageId}/publish`);
+            if (r?.published) Toast.success('🚀 Veröffentlicht!');
+            else Toast.error(r?.message || 'Fehler');
+        } catch (e) { Toast.error('Publish fehlgeschlagen'); }
     }
 
     function autoSave() {
         if (autoSaveTimer) clearTimeout(autoSaveTimer);
-        autoSaveTimer = setTimeout(() => save(true), 3000);
+        autoSaveTimer = setTimeout(() => { save(true); }, 3000);
+        updateStatus('Ungespeichert...');
+    }
+
+    function updateStatus(text) {
+        const el = document.getElementById('b-save-status');
+        if (el) el.textContent = text;
     }
 
     // ─── Render Canvas ───
@@ -74,18 +81,18 @@ window.LPBuilder = (function() {
             secEl.style.padding = sec.padding || '40px 0';
             if (sec.bgImage) secEl.style.backgroundImage = `url('${sec.bgImage}')`;
 
-            // Section Header
             secEl.innerHTML = `<div class="b-sec-bar">
                 <span class="b-sec-drag" title="Verschieben"><i class="fas fa-grip-vertical"></i></span>
                 <span class="b-sec-label">Section ${si+1}</span>
                 <div class="b-sec-actions">
                     <button onclick="LPBuilder.editSection(${si})" title="Einstellungen"><i class="fas fa-cog"></i></button>
+                    <button onclick="LPBuilder.changeLayout(${si})" title="Layout"><i class="fas fa-columns"></i></button>
                     <button onclick="LPBuilder.addSection(${si+1})" title="Section danach"><i class="fas fa-plus"></i></button>
                     <button onclick="LPBuilder.removeSection(${si})" title="Löschen"><i class="fas fa-trash"></i></button>
                 </div>
             </div>`;
 
-            // Columns
+            // Columns grid
             const grid = document.createElement('div');
             grid.className = 'b-columns';
             const cols = sec.columns || [];
@@ -99,7 +106,7 @@ window.LPBuilder = (function() {
                 colEl.dataset.sec = si;
                 colEl.dataset.col = ci;
 
-                // Elements
+                // Render elements in this column
                 (col.elements || []).forEach((el, ei) => {
                     const elWrap = document.createElement('div');
                     elWrap.className = 'b-element' + (selectedEl === el.id ? ' b-el-selected' : '');
@@ -111,29 +118,31 @@ window.LPBuilder = (function() {
                     elWrap.addEventListener('dragstart', onElDragStart);
                     elWrap.addEventListener('click', e => { e.stopPropagation(); selectElement(si, ci, ei); });
 
-                    // Element content
                     const content = document.createElement('div');
                     content.className = 'b-el-content';
                     content.innerHTML = LPBuilderElements ? LPBuilderElements.render(el) : `<div>${el.type}</div>`;
                     elWrap.appendChild(content);
 
-                    // Hover toolbar
                     elWrap.innerHTML += `<div class="b-el-bar">
                         <span class="b-el-drag"><i class="fas fa-grip-vertical"></i></span>
                         <span class="b-el-type">${el.type}</span>
-                        <button onclick="LPBuilder.moveEl(${si},${ci},${ei},-1)" title="Hoch"><i class="fas fa-arrow-up"></i></button>
-                        <button onclick="LPBuilder.moveEl(${si},${ci},${ei},1)" title="Runter"><i class="fas fa-arrow-down"></i></button>
-                        <button onclick="LPBuilder.duplicateEl(${si},${ci},${ei})" title="Duplizieren"><i class="fas fa-copy"></i></button>
-                        <button onclick="LPBuilder.removeEl(${si},${ci},${ei})" title="Löschen"><i class="fas fa-trash"></i></button>
+                        <button onclick="event.stopPropagation();LPBuilder.moveEl(${si},${ci},${ei},-1)"><i class="fas fa-arrow-up"></i></button>
+                        <button onclick="event.stopPropagation();LPBuilder.moveEl(${si},${ci},${ei},1)"><i class="fas fa-arrow-down"></i></button>
+                        <button onclick="event.stopPropagation();LPBuilder.duplicateEl(${si},${ci},${ei})"><i class="fas fa-copy"></i></button>
+                        <button onclick="event.stopPropagation();LPBuilder.removeEl(${si},${ci},${ei})"><i class="fas fa-trash"></i></button>
                     </div>`;
                     colEl.appendChild(elWrap);
                 });
 
-                // Drop zone
+                // Drop zone + add button
                 colEl.addEventListener('dragover', onColDragOver);
                 colEl.addEventListener('dragleave', onColDragLeave);
                 colEl.addEventListener('drop', onColDrop);
-                colEl.innerHTML += `<div class="b-add-el" onclick="LPBuilderSidebar?.showFor(${si},${ci})"><i class="fas fa-plus"></i></div>`;
+                const addBtn = document.createElement('div');
+                addBtn.className = 'b-add-el';
+                addBtn.innerHTML = '<i class="fas fa-plus"></i> Element';
+                addBtn.onclick = () => LPBuilderSidebar?.showFor(si, ci);
+                colEl.appendChild(addBtn);
                 grid.appendChild(colEl);
             });
 
@@ -141,8 +150,13 @@ window.LPBuilder = (function() {
             canvas.appendChild(secEl);
         });
 
-        // Add section button at end
-        canvas.innerHTML += `<div class="b-add-section" onclick="LPBuilder.addSection()"><i class="fas fa-plus-circle"></i> Section hinzufügen</div>`;
+        // Add section at end
+        const addSec = document.createElement('div');
+        addSec.className = 'b-add-section';
+        addSec.innerHTML = '<i class="fas fa-plus-circle"></i> Section hinzufügen';
+        addSec.onclick = () => addSection();
+        canvas.appendChild(addSec);
+
         initSectionDnD();
     }
 
@@ -155,7 +169,6 @@ window.LPBuilder = (function() {
         };
         data.sections.splice(idx, 0, sec);
         changed(); render();
-        // Show layout picker
         LPBuilderSidebar?.showLayoutPicker(idx);
     }
 
@@ -167,7 +180,11 @@ window.LPBuilder = (function() {
 
     function editSection(idx) {
         selectedEl = null;
-        LPBuilderSettings?.showSection(data.sections[idx], idx);
+        LPBuilderSettings?.showSection?.(data.sections[idx], idx);
+    }
+
+    function changeLayout(secIdx) {
+        LPBuilderSidebar?.showLayoutPicker(secIdx);
     }
 
     function setLayout(secIdx, layout) {
@@ -176,6 +193,13 @@ window.LPBuilder = (function() {
         const widths = layout.split(' ');
         const oldCols = sec.columns || [];
         sec.columns = widths.map((w, i) => oldCols[i] ? { ...oldCols[i], width: w } : { id: 'c_' + rnd(), width: w, elements: [] });
+        // Remove extra old columns (move elements to last)
+        if (oldCols.length > widths.length) {
+            const lastCol = sec.columns[sec.columns.length - 1];
+            for (let i = widths.length; i < oldCols.length; i++) {
+                lastCol.elements.push(...(oldCols[i].elements || []));
+            }
+        }
         changed(); render();
     }
 
@@ -184,7 +208,8 @@ window.LPBuilder = (function() {
         const el = LPBuilderElements ? LPBuilderElements.create(type) : { id: 'e_' + rnd(), type, content: {}, styles: {} };
         data.sections[secIdx].columns[colIdx].elements.push(el);
         changed(); render();
-        selectElement(secIdx, colIdx, data.sections[secIdx].columns[colIdx].elements.length - 1);
+        const ei = data.sections[secIdx].columns[colIdx].elements.length - 1;
+        selectElement(secIdx, colIdx, ei);
     }
 
     function removeEl(si, ci, ei) {
@@ -214,7 +239,11 @@ window.LPBuilder = (function() {
         if (!el) return;
         selectedEl = el.id;
         render();
-        LPBuilderSettings?.showElement(el, si, ci, ei);
+        LPBuilderSettings?.showElement?.(el, si, ci, ei);
+        // Mobile: open settings panel
+        if (window.innerWidth < 768) {
+            document.getElementById('builder-settings')?.classList.add('open');
+        }
     }
 
     function updateElement(si, ci, ei, updates) {
@@ -222,7 +251,7 @@ window.LPBuilder = (function() {
         if (!el) return;
         if (updates.content) el.content = { ...el.content, ...updates.content };
         if (updates.styles) el.styles = { ...el.styles, ...updates.styles };
-        changed();
+        changed(); render();
     }
 
     // ─── DnD: Elements ───
@@ -230,6 +259,7 @@ window.LPBuilder = (function() {
 
     function onElDragStart(e) {
         const w = e.target.closest('.b-element');
+        if (!w) return;
         dragData = { type: 'move', sec: +w.dataset.sec, col: +w.dataset.col, el: +w.dataset.el };
         e.dataTransfer.effectAllowed = 'move';
         w.classList.add('b-dragging');
@@ -263,15 +293,15 @@ window.LPBuilder = (function() {
 
     // ─── DnD: Sections ───
     function initSectionDnD() {
-        document.querySelectorAll('.b-sec-drag').forEach(handle => {
-            const sec = handle.closest('.b-section');
-            sec.draggable = true;
+        document.querySelectorAll('.b-section').forEach(sec => {
+            const handle = sec.querySelector('.b-sec-drag');
+            if (!handle) return;
+            handle.addEventListener('mousedown', () => sec.draggable = true);
+            sec.addEventListener('dragend', () => { sec.draggable = false; sec.classList.remove('b-dragging'); });
             sec.addEventListener('dragstart', e => {
-                if (!e.target.classList.contains('b-section')) return;
                 dragData = { type: 'section', idx: +sec.dataset.idx };
                 sec.classList.add('b-dragging');
             });
-            sec.addEventListener('dragend', () => sec.classList.remove('b-dragging'));
             sec.addEventListener('dragover', e => { if (dragData?.type === 'section') { e.preventDefault(); sec.classList.add('b-sec-over'); } });
             sec.addEventListener('dragleave', () => sec.classList.remove('b-sec-over'));
             sec.addEventListener('drop', e => {
@@ -309,6 +339,7 @@ window.LPBuilder = (function() {
     // ─── Preview ───
     function setPreview(mode) {
         const c = document.getElementById('builder-canvas');
+        if (!c) return;
         c.style.maxWidth = mode === 'mobile' ? '375px' : mode === 'tablet' ? '768px' : '100%';
         c.style.margin = mode === 'desktop' ? '0' : '0 auto';
         document.querySelectorAll('.b-preview-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
@@ -317,20 +348,12 @@ window.LPBuilder = (function() {
     // ─── Helpers ───
     function rnd() { return Math.random().toString(36).substr(2, 6); }
     function widthToFr(w) { return ({ '1/4': '1fr', '1/3': '1fr', '1/2': '1fr', '2/3': '2fr', '3/4': '3fr', '2/4': '2fr', '1': '1fr' })[w] || '1fr'; }
-
-    async function api(method, url, body) {
-        const opts = { method, headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' };
-        if (body) opts.body = JSON.stringify(body);
-        const r = await fetch(url, opts);
-        return r.json();
-    }
-
     function getData() { return data; }
     function setData(d) { data = d; changed(); render(); }
 
     return {
         init, save, publish, render, load, getData, setData,
-        addSection, removeSection, editSection, setLayout,
+        addSection, removeSection, editSection, changeLayout, setLayout,
         addElement, removeEl, moveEl, duplicateEl, selectElement, updateElement,
         setPreview, undo, redo,
     };
