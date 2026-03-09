@@ -1,12 +1,7 @@
 <?php
 /**
- * glulando.de — Landing Page Wizard Controller v5.0
- * 
- * v5.0 CHANGES:
- * - Credit-Check vor Erstellung (CreditService::deductWebapp)
- * - Credit-Balance in Preview-Phase anzeigen + Warnung wenn zu wenig
- * - 3D Produktbox via fal.ai generieren + Vorschau im Chat
- * - Feature-Keys: landing_wizard, landing_wizard_thankyou, landing_wizard_3d_mockup
+ * glulando.de — Landing Page Wizard Controller v5.1
+ * FIX: suggest() — Objekte zu Strings flatten + besserer Prompt
  * 
  * Phasen: type→topic→audience→reference→colors→style→video→images→content→trust→conversion→optin_extras→preview
  */
@@ -35,7 +30,6 @@ class LandingPageWizardController
         try { $this->rag = new RagService(); } catch (\Throwable $e) {}
     }
 
-    /** Berechnet Gesamtkosten basierend auf State */
     private function calcTotalCredits(array $s, int $wid): int
     {
         $total = $this->credits->getCost('landing_wizard', $wid);
@@ -43,7 +37,6 @@ class LandingPageWizardController
             $total += $this->credits->getCost('landing_wizard_thankyou', $wid);
         }
         if (!empty($s['mockup_url']) && !empty($s['mockup_generated'])) {
-            // Mockup schon generiert und bezahlt — nicht nochmal
         } elseif (!empty($s['want_cover']) && $s['want_cover'] === '3d_box' && empty($s['mockup_url'])) {
             $total += $this->credits->getCost('landing_wizard_3d_mockup', $wid);
         }
@@ -88,7 +81,6 @@ class LandingPageWizardController
         $s = (json_decode(file_get_contents('php://input'), true) ?: [])['state'] ?? [];
         if (empty($s['topic'])) { Response::error('Thema fehlt.', 422); return; }
 
-        // ═══ CREDIT-CHECK VOR ERSTELLUNG ═══
         $totalCredits = $this->calcTotalCredits($s, $wid);
         $balance = $this->credits->getWebappBalance($wid);
         if ($balance < $totalCredits) {
@@ -98,7 +90,6 @@ class LandingPageWizardController
 
         $isOptin = ($s['page_type'] ?? '') === 'optin';
 
-        // 3D Mockup generieren falls gewuenscht und noch nicht generiert
         if (!empty($s['want_cover']) && $s['want_cover'] === '3d_box' && empty($s['mockup_url'])) {
             $mockup = $this->generate3dMockup($s, $wid);
             if ($mockup) {
@@ -126,7 +117,6 @@ class LandingPageWizardController
             'status'=>'published', 'is_public'=>1, 'created_by'=>$uid,
         ]);
 
-        // ═══ CREDITS ABZIEHEN ═══
         $wizardCost = $this->credits->getCost('landing_wizard', $wid);
         $this->credits->deductWebapp($wid, 'landing_wizard', "Landing Page: {$s['topic']}");
         $creditsUsed = $wizardCost;
@@ -152,7 +142,6 @@ class LandingPageWizardController
             $creditsUsed += $tyCost;
         }
 
-        // Mockup-Credits wurden schon oben abgezogen
         if (!empty($s['mockup_url']) && !empty($s['mockup_generated'])) {
             $creditsUsed += $this->credits->getCost('landing_wizard_3d_mockup', $wid);
         }
@@ -176,7 +165,7 @@ class LandingPageWizardController
         if ($a && str_starts_with($a,'select:')) $m = substr($a,7);
         if (!$m) return ['reply'=>'Beschreib dein Angebot — ganz locker!','phase'=>'topic','state'=>$s];
         $s['topic'] = $m;
-        $aud = $this->suggest($w, "4 Zielgruppen fuer \"{$m}\". NUR JSON-Array.");
+        $aud = $this->suggest($w, $m);
         return ['reply'=>"**{$m}** — klingt spannend! 🎯\n\nFuer wen ist das? Je genauer, desto besser.",'phase'=>'audience','state'=>$s,'options'=>$aud]; }
 
     private function phAudience(string $m, ?string $a, array $s, int $w): array {
@@ -262,34 +251,26 @@ class LandingPageWizardController
             'buttons'=>[['label'=>'📦 3D Produktbox (2 Credits)','action'=>'img:cover'],['label'=>'🖼 KI-Bilder','action'=>'img:ai'],
                 ['label'=>'🔗 Eigene Bilder','action'=>'img:own'],['label'=>'➡️ Ohne','action'=>'img:none']]]; }
 
-    // ═══════════════════════════════════════════════════════════
-    // IMAGES PHASE — mit 3D Mockup-Generierung + Vorschau
-    // ═══════════════════════════════════════════════════════════
     private function phImages(string $m, ?string $a, array $s, int $wid): array {
-        // 3D Produktbox: Generieren + Vorschau im Chat
         if ($a === 'img:cover') {
             $mockupCost = $this->credits->getCost('landing_wizard_3d_mockup', $wid);
             $balance = $this->credits->getWebappBalance($wid);
             if ($balance < $mockupCost) {
-                return ['reply'=>"⚠️ **Nicht genug Credits** fuer die 3D Produktbox.\n\nBenoetigt: **{$mockupCost} Credits**, vorhanden: **{$balance} Credits**.\n\nBitte lade Credits auf oder waehle eine andere Option.",'phase'=>'images','state'=>$s,
+                return ['reply'=>"⚠️ **Nicht genug Credits** fuer die 3D Produktbox.\n\nBenoetigt: **{$mockupCost} Credits**, vorhanden: **{$balance} Credits**.",'phase'=>'images','state'=>$s,
                     'buttons'=>[['label'=>'🖼 KI-Bilder statt 3D','action'=>'img:ai'],['label'=>'➡️ Ohne Bilder','action'=>'img:none']]];
             }
-            // Generiere 3D Mockup via fal.ai
             $mockupUrl = $this->generate3dMockup($s, $wid);
             if ($mockupUrl) {
                 $this->credits->deductWebapp($wid, 'landing_wizard_3d_mockup', "3D Mockup: {$s['topic']}");
-                $s['mockup_url'] = $mockupUrl;
-                $s['mockup_generated'] = true;
-                $s['want_cover'] = '3d_box';
+                $s['mockup_url'] = $mockupUrl; $s['mockup_generated'] = true; $s['want_cover'] = '3d_box';
                 $newBalance = $this->credits->getWebappBalance($wid);
                 return ['reply'=>"📦 **3D Produktbox generiert!** ({$mockupCost} Credits)\n\nGuthaben: {$newBalance} Credits\n\nGefaellt dir das Ergebnis?",'phase'=>'images','state'=>$s,
                     'mockup_preview'=>$mockupUrl,
                     'buttons'=>[['label'=>'✅ Passt perfekt!','action'=>'img:mockup_ok','primary'=>true],['label'=>'🔄 Nochmal generieren','action'=>'img:cover'],['label'=>'➡️ Ohne Mockup','action'=>'img:none']]];
             }
-            // Fallback: fal.ai Fehler
             $s['want_cover'] = '3d_box';
-            return ['reply'=>"⚠️ Mockup-Generierung fehlgeschlagen. Ich erstelle stattdessen eine **CSS 3D-Box** auf der Seite.\n\nWeiter zum Content?",'phase'=>'images','state'=>$s,
-                'buttons'=>[['label'=>'✅ Weiter','action'=>'img:mockup_ok'],['label'=>'🔄 Nochmal versuchen','action'=>'img:cover']]];
+            return ['reply'=>"⚠️ Mockup-Generierung fehlgeschlagen. Ich erstelle eine **CSS 3D-Box**.",'phase'=>'images','state'=>$s,
+                'buttons'=>[['label'=>'✅ Weiter','action'=>'img:mockup_ok'],['label'=>'🔄 Nochmal','action'=>'img:cover']]];
         }
         if ($a === 'img:mockup_ok') { return $this->askContent($s); }
         if ($a === 'img:ai') { $s['want_cover'] = 'ai_images'; return $this->askContent($s); }
@@ -350,9 +331,6 @@ class LandingPageWizardController
             'buttons'=>[['label'=>'🙏 Ja','action'=>'ty:yes'],['label'=>'➡️ Nein','action'=>'ty:no']]];
         return $this->preview($s); }
 
-    // ═══════════════════════════════════════════════════════════
-    // PREVIEW — mit Credit-Balance + Warnung
-    // ═══════════════════════════════════════════════════════════
     private function preview(array $s): array
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
@@ -371,12 +349,11 @@ class LandingPageWizardController
         if (!empty($s['mockup_url'])) $msg .= "📦 3D Mockup: ✅ generiert\n";
         if (!empty($s['rag_context'])) $msg .= "\n📚 **Wissensdatenbank wird fuer Texte & Stil genutzt**\n";
 
-        // Credit-Info
         $msg .= "\n💰 **Kosten: {$totalCredits} Credits**\n💳 Guthaben: {$balance} Credits";
 
         if (!$hasEnough) {
             $deficit = $totalCredits - $balance;
-            $msg .= "\n\n⚠️ **Nicht genug Credits!** Dir fehlen noch **{$deficit} Credits**.\nBitte lade Credits auf, bevor du die Seite erstellst.";
+            $msg .= "\n\n⚠️ **Nicht genug Credits!** Dir fehlen noch **{$deficit} Credits**.";
             return ['reply'=>$msg,'phase'=>'preview','state'=>$s,'credits'=>$totalCredits,'balance'=>$balance,'credits_sufficient'=>false,
                 'buttons'=>[['label'=>'💳 Credits aufladen','action'=>'buy_credits'],['label'=>'✏️ Aendern','action'=>'edit']]];
         }
@@ -388,7 +365,6 @@ class LandingPageWizardController
 
     private function phPreview(?string $a, array $s, int $wid): array {
         if ($a === 'go') {
-            // Nochmal Credit-Check (Doppelsicherung)
             $totalCredits = $this->calcTotalCredits($s, $wid);
             $balance = $this->credits->getWebappBalance($wid);
             if ($balance < $totalCredits) {
@@ -398,7 +374,7 @@ class LandingPageWizardController
             return ['reply'=>'Deine Landing Page wird erstellt... 🚀','phase'=>'creating','state'=>$s,'trigger_create'=>true];
         }
         if ($a === 'buy_credits') {
-            return ['reply'=>"💳 Gehe zu **Credits kaufen** in deinem Dashboard, lade auf und komm zurueck.\n\nDein Fortschritt bleibt gespeichert! ✅",'phase'=>'preview','state'=>$s,
+            return ['reply'=>"💳 Gehe zu **Credits kaufen**, lade auf und komm zurueck.\n\nDein Fortschritt bleibt gespeichert! ✅",'phase'=>'preview','state'=>$s,
                 'buttons'=>[['label'=>'🔄 Credits pruefen','action'=>'refresh_preview'],['label'=>'✏️ Aendern','action'=>'edit']],
                 'open_credits_page'=>true];
         }
@@ -407,57 +383,35 @@ class LandingPageWizardController
         return $this->preview($s);
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // 3D MOCKUP VIA FAL.AI
-    // ═══════════════════════════════════════════════════════════
     private function generate3dMockup(array $s, int $wid): ?string
     {
         try {
             $apiKey = IntegrationKeyHelper::getKey('fal_ai', $wid);
-            if (!$apiKey) {
-                error_log("LandingWizard: fal.ai API key not found for webapp {$wid}");
-                return null;
-            }
+            if (!$apiKey) { error_log("LandingWizard: fal.ai key missing for webapp {$wid}"); return null; }
             $fal = new FalAiService($apiKey);
             $topic = $s['topic'] ?? 'Digital Product';
             $color = $s['primary_color'] ?? '#2563EB';
-
             $prompt = "Professional 3D product box mockup for digital product: \"{$topic}\". "
                 . "Modern software box / ebook mockup, floating at slight angle with soft shadow. "
                 . "Primary color: {$color}, clean gradient background, premium look. "
-                . "Photorealistic 3D rendering, studio lighting, no text on box, glossy finish. "
-                . "High quality product visualization for sales page.";
-
-            $result = $fal->generateImage($prompt, [
-                'model' => 'fal-ai/flux/dev',
-                'size' => 'square',
-                'count' => 1,
-            ]);
-
-            if ($result['success'] && !empty($result['data']['images'][0]['url'])) {
-                return $result['data']['images'][0]['url'];
-            }
-            error_log("LandingWizard 3D Mockup: " . ($result['error'] ?? 'no image returned'));
-            return null;
-        } catch (\Throwable $e) {
-            error_log("LandingWizard 3D Mockup error: " . $e->getMessage());
-            return null;
-        }
+                . "Photorealistic 3D rendering, studio lighting, no text on box, glossy finish.";
+            $result = $fal->generateImage($prompt, ['model'=>'fal-ai/flux/dev','size'=>'square','count'=>1]);
+            if ($result['success'] && !empty($result['data']['images'][0]['url'])) return $result['data']['images'][0]['url'];
+            error_log("LandingWizard 3D Mockup: " . ($result['error'] ?? 'no image')); return null;
+        } catch (\Throwable $e) { error_log("LandingWizard 3D Mockup error: " . $e->getMessage()); return null; }
     }
 
-    // ═══ RAG INTEGRATION ═══
+    // ═══ RAG ═══
 
     private function hasRagContent(int $wid): bool {
         if (!$this->rag) return false;
         try { $stats = $this->rag->getStats($wid); return ($stats['total_sources'] ?? 0) > 0; }
-        catch (\Throwable $e) { return false; }
-    }
+        catch (\Throwable $e) { return false; } }
 
     private function getRagContext(int $wid, string $query): string {
         if (!$this->rag) return '';
         try { $chunks = $this->rag->retrieve($wid, $query); if (empty($chunks)) return ''; return $this->rag->buildContextBlock($chunks); }
-        catch (\Throwable $e) { return ''; }
-    }
+        catch (\Throwable $e) { return ''; } }
 
     private function extractStyleFromUrl(string $url, int $wid): string {
         try {
@@ -469,23 +423,18 @@ class LandingPageWizardController
             $r = $this->ai->chat('Analysiere diese Webseite. NUR JSON: {"colors":["#hex"],"fonts":["name"],"tone":"beschreibung","layout":"beschreibung"}',
                 [['role'=>'user','content'=>"HTML-Auszug:\n{$excerpt}"]], '', $wid, 0.5, 300);
             return $r['content'] ?? '';
-        } catch (\Throwable $e) { return ''; }
-    }
+        } catch (\Throwable $e) { return ''; } }
 
     private function learnStyle(int $wid, array $s): void {
         if (!$this->rag) return;
         try {
-            $prefs = "Stil-Praeferenzen (auto):\nFarben: P={$s['primary_color']}, BG={$s['bg_color']}, T={$s['text_color']}\n"
-                . "Font: {$s['font']}\nTemplate: {$s['template']}\n"
-                . "Animationen: " . (!empty($s['animations']) ? 'ja' : 'nein') . "\n"
-                . "Thema: {$s['topic']}\nZielgruppe: {$s['audience']}";
+            $prefs = "Stil-Praeferenzen (auto):\nFarben: P={$s['primary_color']}, BG={$s['bg_color']}, T={$s['text_color']}\nFont: {$s['font']}\nTemplate: {$s['template']}\nAnimationen: " . (!empty($s['animations']) ? 'ja' : 'nein') . "\nThema: {$s['topic']}\nZielgruppe: {$s['audience']}";
             $existing = $this->db->queryOne("SELECT id FROM knowledge_sources WHERE webapp_id = ? AND source_type = 'style_pref' AND status = 'active' LIMIT 1", [$wid]);
             if ($existing) $this->rag->deleteSource($wid, $existing->id);
             $this->rag->ingestText($wid, 'Landing Page Stil-Praeferenzen (auto)', $prefs);
-        } catch (\Throwable $e) { error_log("learnStyle error: " . $e->getMessage()); }
-    }
+        } catch (\Throwable $e) { error_log("learnStyle error: " . $e->getMessage()); } }
 
-    // ═══ GENERATORS (mit RAG) ═══
+    // ═══ GENERATORS ═══
 
     private function suggestColors(int $w, array $s): array {
         $ragHint = '';
@@ -536,7 +485,41 @@ class LandingPageWizardController
 
     // ═══ HELPERS ═══
     private function ins(string $t, array $d): int { $c=array_keys($d); return $this->db->insert("INSERT INTO {$t} (".implode(',',$c).") VALUES (".implode(',',array_fill(0,count($c),'?')).")", array_values($d)); }
-    private function suggest(int $w, string $p): array { try { $r=$this->ai->chat('NUR JSON-Array.',[['role'=>'user','content'=>$p]],'',$w,0.9,512); $x=$this->pj($r['content']??''); return is_array($x)&&count($x)>0?array_slice($x,0,4):['Coaches','Selbststaendige','Unternehmer','Einsteiger']; } catch(\Throwable $e) { return ['Coaches','Selbststaendige','Unternehmer','Einsteiger']; } }
+
+    /**
+     * Suggest options via AI — ALWAYS returns flat string array
+     * Handles AI returning objects like {"zielgruppe":"X","beschreibung":"Y"} by extracting first short value
+     */
+    private function suggest(int $w, string $topic): array {
+        try {
+            $prompt = "Nenne 4 Zielgruppen fuer das Angebot: \"{$topic}\".\n\nAntworte NUR mit einem JSON-Array aus 4 kurzen Strings.\nBeispiel: [\"Coaches\",\"Freelancer\",\"Studenten\",\"Unternehmer\"]\nKEINE Objekte, KEINE Beschreibungen, NUR kurze Labels.";
+            $r = $this->ai->chat('Antworte NUR mit einem JSON-Array aus kurzen Strings. Keine Objekte.',
+                [['role'=>'user','content'=>$prompt]], '', $w, 0.9, 200);
+            $x = $this->pj($r['content'] ?? '');
+            if (!is_array($x) || count($x) === 0) return ['Coaches','Selbststaendige','Unternehmer','Einsteiger'];
+            // Flatten: if AI returned objects instead of strings, extract first short string value
+            $flat = [];
+            foreach (array_slice($x, 0, 4) as $item) {
+                if (is_string($item)) { $flat[] = $item; continue; }
+                if (is_array($item)) {
+                    // Try common keys first
+                    foreach (['label','name','text','title','zielgruppe','kategorie','option'] as $k) {
+                        if (!empty($item[$k]) && is_string($item[$k])) { $flat[] = $item[$k]; continue 2; }
+                    }
+                    // Fallback: first short string value
+                    foreach ($item as $v) {
+                        if (is_string($v) && mb_strlen($v) <= 40) { $flat[] = $v; continue 2; }
+                    }
+                    // Last resort: first string value truncated
+                    foreach ($item as $v) {
+                        if (is_string($v)) { $flat[] = mb_substr($v, 0, 35) . '...'; continue 2; }
+                    }
+                }
+            }
+            return count($flat) > 0 ? $flat : ['Coaches','Selbststaendige','Unternehmer','Einsteiger'];
+        } catch (\Throwable $e) { return ['Coaches','Selbststaendige','Unternehmer','Einsteiger']; }
+    }
+
     private function slug(string $t): string { $s=preg_replace('/[^a-z0-9\-]/','-',strtolower(trim($t))); return substr(preg_replace('/-+/','-',trim($s,'-')),0,100).'-'.substr(uniqid(),-5); }
     private function pj(string $c): ?array { $c=preg_replace('/^```(?:json)?\s*/m','',trim($c)); $c=preg_replace('/\s*```$/m','',$c); $p=json_decode($c,true); if(!$p&&preg_match('/[\[\{][\s\S]*[\]\}]/m',$c,$m)) $p=json_decode($m[0],true); return $p; }
 }
