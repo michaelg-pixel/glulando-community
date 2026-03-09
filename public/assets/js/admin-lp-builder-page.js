@@ -1,34 +1,65 @@
 /**
- * glulando.de — Visual Page Builder Entry Page v1.1
- * FIX: API-Pfade via API.get
+ * glulando.de — Visual Page Builder Entry Page v1.2
+ * Fullscreen-Modus: versteckt SPA Sidebar+Topbar, nutzt volle Breite
  */
 (function() {
     if (typeof Router === 'undefined') return;
 
-    Router.add('/admin/page-builder/:id', async ({ id }, el) => {
+    Router.add('/admin/page-builder/:id', async function(params, el) {
+        var id = params.id;
         Layout.setTitle('Page Builder');
 
+        // FontAwesome
         if (!document.querySelector('link[href*="font-awesome"]')) {
-            const fa = document.createElement('link');
+            var fa = document.createElement('link');
             fa.rel = 'stylesheet';
             fa.href = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css';
             document.head.appendChild(fa);
         }
+        // Builder CSS
         if (!document.querySelector('link[href*="lp-builder"]')) {
-            const css = document.createElement('link');
+            var css = document.createElement('link');
             css.rel = 'stylesheet';
-            css.href = '/assets/css/lp-builder.css?v=20260309-v98';
+            css.href = '/assets/css/lp-builder.css?v=20260309-v99';
             document.head.appendChild(css);
         }
 
-        let pageName = 'Neue Seite';
+        // Fullscreen: SPA-Chrome verstecken
+        var sidebar = document.querySelector('.sidebar');
+        var topbar = document.querySelector('.topbar');
+        var mainContent = document.querySelector('.main-content');
+        var pageContent = document.querySelector('.page-content');
+        if (sidebar) sidebar.style.display = 'none';
+        if (topbar) topbar.style.display = 'none';
+        if (mainContent) { mainContent.style.marginLeft = '0'; mainContent.style.width = '100%'; }
+        if (pageContent) { pageContent.style.padding = '0'; pageContent.style.maxWidth = 'none'; }
+
+        // Cleanup bei Navigation weg
+        var cleanup = function() {
+            if (sidebar) sidebar.style.display = '';
+            if (topbar) topbar.style.display = '';
+            if (mainContent) { mainContent.style.marginLeft = ''; mainContent.style.width = ''; }
+            if (pageContent) { pageContent.style.padding = ''; pageContent.style.maxWidth = ''; }
+        };
+        // Einmalig bei naechster Navigation aufraeumen
+        var origNav = Router._builderCleanup;
+        if (origNav) origNav();
+        Router._builderCleanup = cleanup;
+        window.addEventListener('popstate', function onPop() {
+            cleanup();
+            window.removeEventListener('popstate', onPop);
+            Router._builderCleanup = null;
+        }, { once: true });
+
+        // Page-Info laden
+        var pageName = 'Neue Seite';
         try {
-            const info = await API.get('/admin/lp-builder/' + id);
+            var info = await API.get('/admin/lp-builder/' + id);
             if (info && info.page && info.page.title) pageName = info.page.title;
         } catch(e) {}
 
         el.innerHTML = '<div class="builder-toolbar">'
-            + '<button onclick="history.back()" title="Zurueck"><i class="fas fa-arrow-left"></i> <span>Zurueck</span></button>'
+            + '<button onclick="LPBuilder._exit()" title="Zurueck"><i class="fas fa-arrow-left"></i> <span>Zurueck</span></button>'
             + '<span class="b-title">' + H.esc(pageName) + '</span>'
             + '<span class="b-status" id="b-save-status"></span>'
             + '<div class="btn-group">'
@@ -43,22 +74,24 @@
             + '</div>'
             + '<div class="builder-wrap">'
             + '<div id="builder-sidebar"></div>'
-            + '<div id="builder-canvas"><div style="display:flex;align-items:center;justify-content:center;height:100%;color:#9ca3af"><p>Wird geladen...</p></div></div>'
-            + '<div id="builder-settings"><div class="b-set-header">Einstellungen <button onclick="document.getElementById(\'builder-settings\').classList.remove(\'open\')"><i class="fas fa-times"></i></button></div><div class="b-set-body"><p style="color:#9ca3af;font-size:13px;">Waehle ein Element aus, um es zu bearbeiten.</p></div></div>'
+            + '<div id="builder-canvas"><div style="display:flex;align-items:center;justify-content:center;height:300px;color:#9ca3af"><p>Wird geladen...</p></div></div>'
+            + '<div id="builder-settings"><div class="b-set-header">Einstellungen <button onclick="document.getElementById(\'builder-settings\').classList.remove(\'open\')"><i class="fas fa-times"></i></button></div><div class="b-set-body"><p style="color:#9ca3af;font-size:13px;">Waehle ein Element aus.</p></div></div>'
             + '</div>'
             + '<div id="builder-layout-modal" class="hidden"><div class="b-modal-body"><h3 style="margin-bottom:12px;font-size:16px;">Layout waehlen</h3></div></div>'
             + '<div id="builder-mobile-sheet"><div class="b-sheet-handle"></div><div class="b-sheet-body"></div></div>';
 
-        LPBuilderSidebar && LPBuilderSidebar.init();
-        LPBuilderSettings && LPBuilderSettings.init && LPBuilderSettings.init();
+        // Init
+        if (window.LPBuilderSidebar) LPBuilderSidebar.init();
+        if (window.LPBuilderSettings && LPBuilderSettings.init) LPBuilderSettings.init();
         LPBuilder.init(id);
 
+        // Mobile FAB
         if (window.innerWidth < 768) {
             var fab = document.createElement('button');
             fab.className = 'btn btn-primary';
             fab.style.cssText = 'position:fixed;bottom:16px;right:16px;z-index:30;width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.2)';
             fab.innerHTML = '<i class="fas fa-plus" style="font-size:20px"></i>';
-            fab.onclick = function() { LPBuilderSidebar && LPBuilderSidebar.showMobileSheet(); };
+            fab.onclick = function() { if (window.LPBuilderSidebar) LPBuilderSidebar.showMobileSheet(); };
             el.appendChild(fab);
         }
     }, { auth: true, role: 'admin' });
