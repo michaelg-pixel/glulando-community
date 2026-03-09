@@ -1,6 +1,6 @@
 /**
- * glulando — Admin Landing Pages v1.1
- * v1.1: Quadratische Create-Cards wie Webinars
+ * glulando — Admin Landing Pages v1.2
+ * v1.2: Visual Builder Button + Quadratische Create-Cards
  */
 const LP_TYPES = { salespage:'💰 Salespage', optin:'📧 Opt-in', thankyou:'🙏 Danke', vsl_page:'🎬 VSL', funnel:'🎯 Funnel', custom:'✏️ Custom' };
 const LP_COLORS = { salespage:'#8B5CF6', optin:'#3B82F6', thankyou:'#10B981', vsl_page:'#EF4444', funnel:'#F59E0B', custom:'#6B7280' };
@@ -26,7 +26,8 @@ function _lpCard(p) {
             </div>
         </div>
         <div class="flex gap-2" style="flex-shrink:0;flex-wrap:wrap">
-            <button class="btn btn-secondary btn-sm lp-edit" data-id="${p.id}">✏️</button>
+            <button class="btn btn-primary btn-sm lp-builder" data-id="${p.id}" title="Visual Builder">🎨</button>
+            <button class="btn btn-secondary btn-sm lp-edit" data-id="${p.id}" title="Editor">✏️</button>
             <button class="btn btn-ghost btn-sm lp-toggle" data-id="${p.id}" data-s="${p.status}">${p.status==='published'?'📴':'📡'}</button>
             ${p.slug?`<a href="/p/${H.esc(p.slug)}" target="_blank" class="btn btn-ghost btn-sm">👁</a>`:''}
             <button class="btn btn-danger btn-sm lp-del" data-id="${p.id}">✕</button>
@@ -75,6 +76,7 @@ async function PageAdminLandingPages(_, el) {
         }
         area.innerHTML = _lpKpi(pages) + '<div id="lp-list">' + pages.map(_lpCard).join('') + '</div>';
         const list = document.getElementById('lp-list');
+        list.querySelectorAll('.lp-builder').forEach(b => b.onclick = () => openPageBuilder(b.dataset.id));
         list.querySelectorAll('.lp-edit').forEach(b => b.onclick = () => { openLandingPageEditor(b.dataset.id, pages.find(p=>p.id==b.dataset.id), load); });
         list.querySelectorAll('.lp-toggle').forEach(b => b.onclick = async () => { const ns = b.dataset.s==='published'?'draft':'published'; await API.patch(`/admin/landing-pages/${b.dataset.id}`,{status:ns}); Toast.success(ns==='published'?'Seite live!':'Deaktiviert'); load(); });
         list.querySelectorAll('.lp-del').forEach(b => b.onclick = async () => { if(!confirm('Landing Page wirklich loeschen?')) return; await API.del(`/admin/landing-pages/${b.dataset.id}`); Toast.success('Geloescht!'); load(); });
