@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Entry Page v1.2
- * Fullscreen-Modus: versteckt SPA Sidebar+Topbar, nutzt volle Breite
+ * glulando.de — Visual Page Builder Entry Page v1.3
+ * FIX: Vorschau-Link, Fullscreen
  */
 (function() {
     if (typeof Router === 'undefined') return;
@@ -9,14 +9,12 @@
         var id = params.id;
         Layout.setTitle('Page Builder');
 
-        // FontAwesome
         if (!document.querySelector('link[href*="font-awesome"]')) {
             var fa = document.createElement('link');
             fa.rel = 'stylesheet';
             fa.href = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css';
             document.head.appendChild(fa);
         }
-        // Builder CSS
         if (!document.querySelector('link[href*="lp-builder"]')) {
             var css = document.createElement('link');
             css.rel = 'stylesheet';
@@ -24,7 +22,7 @@
             document.head.appendChild(css);
         }
 
-        // Fullscreen: SPA-Chrome verstecken
+        // Fullscreen
         var sidebar = document.querySelector('.sidebar');
         var topbar = document.querySelector('.topbar');
         var mainContent = document.querySelector('.main-content');
@@ -34,16 +32,13 @@
         if (mainContent) { mainContent.style.marginLeft = '0'; mainContent.style.width = '100%'; }
         if (pageContent) { pageContent.style.padding = '0'; pageContent.style.maxWidth = 'none'; }
 
-        // Cleanup bei Navigation weg
         var cleanup = function() {
             if (sidebar) sidebar.style.display = '';
             if (topbar) topbar.style.display = '';
             if (mainContent) { mainContent.style.marginLeft = ''; mainContent.style.width = ''; }
             if (pageContent) { pageContent.style.padding = ''; pageContent.style.maxWidth = ''; }
         };
-        // Einmalig bei naechster Navigation aufraeumen
-        var origNav = Router._builderCleanup;
-        if (origNav) origNav();
+        if (Router._builderCleanup) Router._builderCleanup();
         Router._builderCleanup = cleanup;
         window.addEventListener('popstate', function onPop() {
             cleanup();
@@ -51,12 +46,17 @@
             Router._builderCleanup = null;
         }, { once: true });
 
-        // Page-Info laden
         var pageName = 'Neue Seite';
+        var pageSlug = '';
         try {
             var info = await API.get('/admin/lp-builder/' + id);
-            if (info && info.page && info.page.title) pageName = info.page.title;
+            if (info && info.page) {
+                if (info.page.title) pageName = info.page.title;
+                if (info.page.slug) pageSlug = info.page.slug;
+            }
         } catch(e) {}
+
+        var showPreview = (pageSlug && id !== 'new');
 
         el.innerHTML = '<div class="builder-toolbar">'
             + '<button onclick="LPBuilder._exit()" title="Zurueck"><i class="fas fa-arrow-left"></i> <span>Zurueck</span></button>'
@@ -69,6 +69,7 @@
             + '</div>'
             + '<button onclick="LPBuilder.undo()" title="Rueckgaengig"><i class="fas fa-undo"></i></button>'
             + '<button onclick="LPBuilder.redo()" title="Wiederholen"><i class="fas fa-redo"></i></button>'
+            + '<a id="b-preview-link" href="/p/' + H.esc(pageSlug) + '" target="_blank" style="display:' + (showPreview ? 'flex' : 'none') + ';align-items:center;gap:4px;padding:5px 10px;border:1px solid #d1d5db;border-radius:6px;background:#fff;font-size:13px;text-decoration:none;color:#374151" title="Vorschau"><i class="fas fa-external-link-alt"></i> <span>Vorschau</span></a>'
             + '<button onclick="LPBuilder.save()" title="Speichern"><i class="fas fa-save"></i> <span>Speichern</span></button>'
             + '<button onclick="LPBuilder.publish()" style="background:#10b981;color:#fff;border-color:#10b981"><i class="fas fa-rocket"></i> <span>Live</span></button>'
             + '</div>'
@@ -80,12 +81,10 @@
             + '<div id="builder-layout-modal" class="hidden"><div class="b-modal-body"><h3 style="margin-bottom:12px;font-size:16px;">Layout waehlen</h3></div></div>'
             + '<div id="builder-mobile-sheet"><div class="b-sheet-handle"></div><div class="b-sheet-body"></div></div>';
 
-        // Init
         if (window.LPBuilderSidebar) LPBuilderSidebar.init();
         if (window.LPBuilderSettings && LPBuilderSettings.init) LPBuilderSettings.init();
         LPBuilder.init(id);
 
-        // Mobile FAB
         if (window.innerWidth < 768) {
             var fab = document.createElement('button');
             fab.className = 'btn btn-primary';
