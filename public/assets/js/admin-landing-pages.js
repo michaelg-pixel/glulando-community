@@ -1,11 +1,12 @@
 /**
- * glulando — Admin Landing Pages v1.0
- * Nur KI-Wizard, kein manuelles Anlegen
+ * glulando — Admin Landing Pages v1.1
+ * v1.1: Quadratische Create-Cards wie Webinars
  */
 const LP_TYPES = { salespage:'💰 Salespage', optin:'📧 Opt-in', thankyou:'🙏 Danke', vsl_page:'🎬 VSL', funnel:'🎯 Funnel', custom:'✏️ Custom' };
 const LP_COLORS = { salespage:'#8B5CF6', optin:'#3B82F6', thankyou:'#10B981', vsl_page:'#EF4444', funnel:'#F59E0B', custom:'#6B7280' };
 
 function _lpKi() { window.LandingPageWizard ? LandingPageWizard.open() : Toast.error('KI-Wizard wird geladen... Bitte Seite neu laden.'); }
+function _lpManual(loadFn) { if (typeof openLandingPageEditor === 'function') openLandingPageEditor(null, null, loadFn); else Toast.error('Editor nicht geladen'); }
 
 function _lpCard(p) {
     const c = LP_COLORS[p.page_type] || '#6B7280', cr = p.view_count > 0 ? ((p.conversion_count||0)/p.view_count*100).toFixed(1) : null;
@@ -40,13 +41,22 @@ function _lpKpi(pages) {
         `<div class="card" style="text-align:center;padding:14px 10px"><div class="text-sm text-muted">${k}</div><div class="font-semibold" style="font-size:22px${cl?';color:'+cl:''}">${n}</div></div>`).join('')}</div>`;
 }
 
-const KI_BTN = `<button id="lp-btn-ki" class="btn btn-primary btn-lg" style="gap:8px;font-size:15px;padding:12px 24px;border-radius:12px;background:linear-gradient(135deg,#8B5CF6,#6D28D9);border:none;box-shadow:0 4px 15px rgba(139,92,246,.3)">🤖 Neue Landing Page mit KI</button>`;
-
 async function PageAdminLandingPages(_, el) {
     Layout.setTitle('Landing Pages');
     el.innerHTML = `<div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:12px">
-        <h1 class="page-title" style="margin:0">📄 Landing Pages</h1>${KI_BTN}</div>
-        <div id="admin-lp"><div class="skeleton" style="height:300px"></div></div>`;
+        <h1 class="page-title" style="margin:0">📄 Landing Pages</h1>
+        <div style="display:flex;gap:12px;">
+            <button id="lp-btn-ki" class="course-create-card course-create-card--green">
+                <span class="course-create-card__icon">🤖</span>
+                <span class="course-create-card__label">Landing Page<br><strong>mit KI</strong></span>
+            </button>
+            <button id="lp-btn-manual" class="course-create-card course-create-card--blue">
+                <span class="course-create-card__icon">✏️</span>
+                <span class="course-create-card__label">Landing Page<br><strong>ohne KI</strong></span>
+            </button>
+        </div>
+    </div>
+    <div id="admin-lp"><div class="skeleton" style="height:300px"></div></div>`;
 
     async function load() {
         const data = await API.get('/admin/landing-pages'), area = document.getElementById('admin-lp');
@@ -71,6 +81,7 @@ async function PageAdminLandingPages(_, el) {
     }
 
     document.getElementById('lp-btn-ki').addEventListener('click', _lpKi);
+    document.getElementById('lp-btn-manual').addEventListener('click', () => _lpManual(load));
     load();
 }
 
