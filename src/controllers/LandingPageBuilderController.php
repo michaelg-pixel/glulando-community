@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v1.4
- * NEU: Credit-Berechnung bei Publish, /calculate-credits Endpoint
- * Re-Publish: 5 kostenlos, danach 1 Credit
+ * glulando.de — Visual Page Builder Controller v1.5
+ * Credit-Berechnung + V2-Element-Renderer bei Publish
  */
 namespace Glulando\Controllers;
 
@@ -10,6 +9,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\CreditService;
 use Glulando\Services\PageCreditCalculator;
+use Glulando\Services\PageElementRendererV2;
 
 class LandingPageBuilderController
 {
@@ -107,10 +107,6 @@ class LandingPageBuilderController
         Response::success(['saved' => true]);
     }
 
-    /**
-     * Credit-Kosten berechnen OHNE zu publizieren.
-     * Wird vom JS-Frontend live abgefragt.
-     */
     public function calculateCredits(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
@@ -132,9 +128,6 @@ class LandingPageBuilderController
         Response::success($result);
     }
 
-    /**
-     * Publish mit Credit-Abzug.
-     */
     public function publish(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
@@ -154,7 +147,6 @@ class LandingPageBuilderController
             return;
         }
 
-        // Credit-Berechnung
         $calc = new PageCreditCalculator();
         $costResult = $calc->canPublish($pageData, (int)$id, $wid, $userId);
 
@@ -162,57 +154,37 @@ class LandingPageBuilderController
             Response::error(
                 'Nicht genug Credits. Benoetigt: ' . $costResult['cost'] . ', Vorhanden: ' . $costResult['balance'],
                 402,
-                [
-                    'cost' => $costResult['cost'],
-                    'balance' => $costResult['balance'],
-                    'missing' => $costResult['missing'],
-                    'breakdown' => $costResult['breakdown'],
-                ]
+                ['cost' => $costResult['cost'], 'balance' => $costResult['balance'], 'missing' => $costResult['missing'], 'breakdown' => $costResult['breakdown']]
             );
             return;
         }
 
-        // Credits abziehen (wenn > 0)
         if ($costResult['cost'] > 0) {
             $creditService = new CreditService();
-            $breakdown = array_map(fn($b) => $b['label'] . ': ' . $b['credits'], $costResult['breakdown']);
-            $desc = 'Page Builder Publish: ' . implode(', ', $breakdown);
-
-            // Pro feature_key einzeln abziehen fuer sauberes Tracking
             foreach ($costResult['breakdown'] as $item) {
                 if ($item['credits'] > 0) {
                     $balance = $creditService->getBalance($userId, $wid);
                     if ($balance < $item['credits']) break;
-
                     $this->db->execute(
-                        "UPDATE user_credits SET balance = balance - ?, total_used = total_used + ?
-                         WHERE user_id = ? AND webapp_id = ? AND balance >= ?",
+                        "UPDATE user_credits SET balance = balance - ?, total_used = total_used + ? WHERE user_id = ? AND webapp_id = ? AND balance >= ?",
                         [$item['credits'], $item['credits'], $userId, $wid, $item['credits']]
                     );
                     $newBal = $creditService->getBalance($userId, $wid);
                     $this->db->insert(
-                        "INSERT INTO credit_transactions (user_id, webapp_id, amount, type, feature_key, description, balance_after, created_at)
-                         VALUES (?, ?, ?, 'usage', ?, ?, ?, NOW())",
+                        "INSERT INTO credit_transactions (user_id, webapp_id, amount, type, feature_key, description, balance_after, created_at) VALUES (?, ?, ?, 'usage', ?, ?, ?, NOW())",
                         [$userId, $wid, -$item['credits'], $item['key'], $item['label'], $newBal]
                     );
                 }
             }
         }
 
-        // HTML rendern + publish
         $html = $this->renderToHtml($pageData);
         $this->db->execute(
             "UPDATE landing_pages SET body_html=?, status='published', is_public=1, publish_count = COALESCE(publish_count, 0) + 1, updated_at=NOW() WHERE id=?",
             [$html, (int)$id]
         );
 
-        Response::success([
-            'published' => true,
-            'page_id' => (int)$id,
-            'slug' => $page->slug,
-            'credits_used' => $costResult['cost'],
-            'breakdown' => $costResult['breakdown'],
-        ]);
+        Response::success(['published' => true, 'page_id' => (int)$id, 'slug' => $page->slug, 'credits_used' => $costResult['cost'], 'breakdown' => $costResult['breakdown']]);
     }
 
     public function upload(array $params = []): void
@@ -240,7 +212,7 @@ class LandingPageBuilderController
         $text = $gs['textColor'] ?? '#1f2937';
         $font = $gs['fontFamily'] ?? 'Inter';
 
-        $html = "<style>:root{--primary:{$primary};--bg:{$bg};--text:{$text};--font:{$font}}*{box-sizing:border-box;margin:0;padding:0}body{font-family:var(--font),system-ui,sans-serif;color:var(--text);background:var(--bg);line-height:1.6}</style>\n";
+        $html = "<style>:root{--primary:{$primary};--bg:{$bg};--text:{$text};--font:{$font}}*{box-sizing:border-box;margin:0;padding:0}body{font-family:var(--font),system-ui,sans-serif;color:var(--text);background:var(--bg);line-height:1.6}@media(max-width:768px){section>div>div[style*='grid']{grid-template-columns:1fr!important}}</style>\n";
 
         foreach ($data['sections'] as $sec) {
             $sBg = $sec['bg'] ?? $bg;
@@ -276,7 +248,7 @@ class LandingPageBuilderController
             'html' => ($c['html'] ?? '') . "\n",
             'price_box' => $this->rPriceBox($c, $s, $primary),
             'icon' => "<div style=\"text-align:center;font-size:" . ($s['fontSize'] ?? '48px') . ";{$st}\">" . ($c['icon'] ?? '') . "</div>\n",
-            default => '',
+            default => PageElementRendererV2::render($el, $primary) ?? '',
         };
     }
 
