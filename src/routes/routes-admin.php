@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando — Admin Routes (Admin-Rolle erforderlich)
- * v4.2 — +calculate-credits Route
+ * v4.3 — +VSL Wizard Routes
  */
 
 use Glulando\Controllers\AdminController;
@@ -15,6 +15,7 @@ use Glulando\Controllers\ContentGeneratorController;
 use Glulando\Controllers\CourseGeneratorController;
 use Glulando\Controllers\CourseWizardController;
 use Glulando\Controllers\WebinarWizardController;
+use Glulando\Controllers\VslWizardController;
 use Glulando\Controllers\QuizWizardController;
 use Glulando\Controllers\LandingPageWizardController;
 use Glulando\Controllers\LandingPageBuilderController;
@@ -117,6 +118,8 @@ return function ($router) {
         $r->post('/course-wizard/start', [CourseWizardController::class, 'startPipeline']);
         $r->post('/webinar-wizard/chat', [WebinarWizardController::class, 'chat']);
         $r->post('/webinar-wizard/create', [WebinarWizardController::class, 'create']);
+        $r->post('/vsl-wizard/chat', [VslWizardController::class, 'chat']);
+        $r->post('/vsl-wizard/create', [VslWizardController::class, 'create']);
         $r->post('/landing-wizard/chat', [LandingPageWizardController::class, 'chat']);
         $r->post('/landing-wizard/preview', [LandingPageWizardController::class, 'generatePreview']);
         $r->post('/landing-wizard/create', [LandingPageWizardController::class, 'create']);
