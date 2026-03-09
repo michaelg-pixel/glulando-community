@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin Extended Pages v5.5
- * v5.5: Landing Pages ausgelagert nach admin-landing-pages.js
+ * glulando SPA — Admin Extended Pages v5.6
+ * v5.6: VSL Wizard Button aktiv (VslWizard.open())
  */
 
 // ═══════════════════════════════════════════════════
@@ -181,7 +181,7 @@ async function PageAdminVSLs(_, el) {
         area.querySelectorAll('.del-vsl').forEach(b => { b.addEventListener('click', async () => { if (!confirm('VSL loeschen?')) return; await API.del(`/admin/vsls/${b.dataset.id}`); Toast.success('Geloescht!'); loadVSLs(); }); });
     }
 
-    document.getElementById('vsl-btn-ki').addEventListener('click', () => { Toast.info('KI-VSL-Wizard kommt bald!'); });
+    document.getElementById('vsl-btn-ki').addEventListener('click', () => { if (window.VslWizard) VslWizard.open(); else Toast.error('VSL-Wizard nicht geladen. Bitte Seite neu laden.'); });
     document.getElementById('vsl-btn-manual').addEventListener('click', () => { openVslEditor(null, null, loadVSLs); });
     loadVSLs();
 }
