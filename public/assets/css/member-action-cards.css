@@ -1,0 +1,32 @@
+/* glulando — Action Cards CSS */
+.gl-action-card{border:1px solid var(--border,#e2e8f0);border-radius:12px;overflow:hidden;margin-top:10px;background:var(--bg-card,#fff)}
+.gl-action-header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--bg-secondary,#f8fafc);font-size:13px;font-weight:600;border-bottom:1px solid var(--border,#e2e8f0)}
+.gl-action-credits{font-size:11px;font-weight:500;opacity:.6}
+.gl-action-body{padding:12px 14px}
+.gl-action-footer{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--border,#e2e8f0);background:var(--bg-secondary,#f8fafc)}
+.gl-action-img{width:100%;max-height:300px;object-fit:cover;cursor:pointer;transition:opacity .15s}
+.gl-action-img:hover{opacity:.9}
+.gl-action-text{font-size:13px;line-height:1.6;color:var(--text,#1e293b)}
+.gl-action-preview{max-height:160px;overflow:hidden;position:relative}
+.gl-action-preview::after{content:'';position:absolute;bottom:0;left:0;right:0;height:40px;background:linear-gradient(transparent,var(--bg-card,#fff))}
+.gl-action-label{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--text-muted,#64748b);margin-bottom:4px}
+.gl-action-cta{margin-top:8px;padding:8px 12px;background:var(--primary,#1E40AF);color:#fff;border-radius:8px;font-size:12px;font-weight:600}
+.gl-action-queued .gl-action-header{background:linear-gradient(135deg,#1E40AF,#3B82F6);color:#fff}
+.gl-action-queued .gl-action-credits{color:rgba(255,255,255,.7)}
+.gl-action-error{border-color:#ef4444}
+.gl-action-error .gl-action-header{background:#fef2f2;color:#dc2626}
+.gl-tag{display:inline-block;padding:2px 8px;background:var(--bg-secondary,#f1f5f9);border-radius:12px;font-size:11px;color:var(--primary,#1E40AF)}
+.gl-plan-row{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border,#f1f5f9);font-size:13px}
+.gl-plan-day{font-weight:600;min-width:48px;color:var(--primary,#1E40AF)}
+.gl-plan-platform{padding:2px 8px;background:var(--bg-secondary,#f1f5f9);border-radius:8px;font-size:11px;text-transform:capitalize}
+.gl-plan-topic{flex:1}
+/* Dark */
+.dark .gl-action-card{background:#1e293b;border-color:#334155}
+.dark .gl-action-header{background:#0f172a;border-color:#334155}
+.dark .gl-action-footer{background:#0f172a;border-color:#334155}
+.dark .gl-action-preview::after{background:linear-gradient(transparent,#1e293b)}
+.dark .gl-action-error{border-color:#7f1d1d}
+.dark .gl-action-error .gl-action-header{background:#450a0a;color:#fca5a5}
+.dark .gl-tag{background:#334155;color:#93c5fd}
+.dark .gl-plan-row{border-color:#334155}
+.dark .gl-plan-platform{background:#334155}
