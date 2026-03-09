@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller
- * API fuer den Drag & Drop Landing Page Editor.
- * Laedt/speichert page_data JSON, rendert finales HTML.
+ * glulando.de — Visual Page Builder Controller v1.1
+ * FIX: Router-kompatible Methoden-Signaturen (array $params)
  */
 namespace Glulando\Controllers;
 
@@ -18,10 +17,11 @@ class LandingPageBuilderController
         $this->db = Database::getInstance();
     }
 
-    /** GET /api/admin/lp-builder/{id} — Lade page_data */
-    public function load(string $id = ''): void
+    /** GET /api/admin/lp-builder/{id} */
+    public function load(string $id = '', array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
+        if (!$id) $id = $params['id'] ?? '';
         if (!$id) { Response::error('ID fehlt', 400); return; }
 
         $page = $this->db->queryOne(
@@ -33,7 +33,6 @@ class LandingPageBuilderController
 
         $pageData = json_decode($page->page_data ?? '', true);
 
-        // Fallback: Wenn page_data leer aber body_html existiert → leeres Grundgeruest
         if (!$pageData && !empty($page->body_html)) {
             $pageData = [
                 'sections' => [[
@@ -85,10 +84,11 @@ class LandingPageBuilderController
         ]);
     }
 
-    /** POST /api/admin/lp-builder/{id}/save — Speichere page_data (Autosave/Draft) */
-    public function save(string $id = ''): void
+    /** POST /api/admin/lp-builder/{id}/save */
+    public function save(string $id = '', array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
+        if (!$id) $id = $params['id'] ?? '';
         if (!$id) { Response::error('ID fehlt', 400); return; }
 
         $in = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -96,8 +96,6 @@ class LandingPageBuilderController
         $title = $in['title'] ?? null;
 
         if (!$pageData) { Response::error('Keine Daten', 400); return; }
-
-        // Validiere Grundstruktur
         if (!isset($pageData['sections']) || !is_array($pageData['sections'])) {
             Response::error('Ungueltige Struktur', 400); return;
         }
@@ -116,10 +114,11 @@ class LandingPageBuilderController
         Response::success(['saved' => true]);
     }
 
-    /** POST /api/admin/lp-builder/{id}/publish — Render HTML + Publish */
-    public function publish(string $id = ''): void
+    /** POST /api/admin/lp-builder/{id}/publish */
+    public function publish(string $id = '', array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
+        if (!$id) $id = $params['id'] ?? '';
         if (!$id) { Response::error('ID fehlt', 400); return; }
 
         $page = $this->db->queryOne(
@@ -143,8 +142,8 @@ class LandingPageBuilderController
         Response::success(['published' => true, 'page_id' => (int)$id]);
     }
 
-    /** POST /api/admin/lp-builder/upload — Bild-Upload */
-    public function upload(): void
+    /** POST /api/admin/lp-builder/upload */
+    public function upload(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
         if (empty($_FILES['image'])) { Response::error('Keine Datei', 400); return; }
@@ -168,13 +167,9 @@ class LandingPageBuilderController
             Response::error('Upload fehlgeschlagen', 500); return;
         }
 
-        $url = '/uploads/lp/' . $wid . '/' . $name;
-        Response::success(['url' => $url]);
+        Response::success(['url' => '/uploads/lp/' . $wid . '/' . $name]);
     }
 
-    /**
-     * Rendert page_data JSON zu fertigem HTML fuer /p/{slug}
-     */
     private function renderToHtml(array $data): string
     {
         $gs = $data['globalStyles'] ?? [];
@@ -189,8 +184,7 @@ class LandingPageBuilderController
             $sBg = $sec['bg'] ?? $bg;
             $sPad = $sec['padding'] ?? '60px 0';
             $bgImg = !empty($sec['bgImage']) ? "background-image:url('" . htmlspecialchars($sec['bgImage']) . "');background-size:cover;background-position:center;" : '';
-            $html .= "<section style=\"background:{$sBg};padding:{$sPad};{$bgImg}\">\n";
-            $html .= "<div style=\"max-width:1200px;margin:0 auto;padding:0 24px\">\n";
+            $html .= "<section style=\"background:{$sBg};padding:{$sPad};{$bgImg}\">\n<div style=\"max-width:1200px;margin:0 auto;padding:0 24px\">\n";
 
             $cols = $sec['columns'] ?? [];
             if (count($cols) > 1) {
@@ -220,7 +214,7 @@ class LandingPageBuilderController
         $st = $this->stylesToCss($s);
 
         return match($t) {
-            'headline' => $this->rHeadline($c, $st),
+            'headline' => $this->rTag($c, $st),
             'text' => "<div style=\"{$st}\">" . ($c['html'] ?? htmlspecialchars($c['text'] ?? '')) . "</div>\n",
             'image' => $this->rImage($c, $st),
             'button' => $this->rButton($c, $s, $primary),
@@ -232,11 +226,13 @@ class LandingPageBuilderController
             'countdown' => "<div data-countdown-mode=\"" . ($c['mode'] ?? 'evergreen') . "\" data-duration=\"" . ($c['duration'] ?? 15) . "\">[Countdown]</div>\n",
             'faq' => $this->rFaq($c),
             'html' => ($c['html'] ?? '') . "\n",
+            'price_box' => $this->rPriceBox($c, $s, $primary),
+            'icon' => "<div style=\"text-align:center;font-size:" . ($s['fontSize'] ?? '48px') . ";{$st}\">" . ($c['icon'] ?? '⭐') . "</div>\n",
             default => "<!-- unknown: {$t} -->\n",
         };
     }
 
-    private function rHeadline(array $c, string $st): string
+    private function rTag(array $c, string $st): string
     {
         $tag = $c['tag'] ?? 'h2';
         $text = $c['html'] ?? htmlspecialchars($c['text'] ?? '');
@@ -246,8 +242,8 @@ class LandingPageBuilderController
     private function rImage(array $c, string $st): string
     {
         $src = htmlspecialchars($c['src'] ?? $c['url'] ?? '');
-        $alt = htmlspecialchars($c['alt'] ?? '');
         if (!$src) return '';
+        $alt = htmlspecialchars($c['alt'] ?? '');
         $r = $c['borderRadius'] ?? '8px';
         return "<img src=\"{$src}\" alt=\"{$alt}\" style=\"max-width:100%;height:auto;border-radius:{$r};{$st}\" loading=\"lazy\">\n";
     }
@@ -309,6 +305,22 @@ class LandingPageBuilderController
             $a = htmlspecialchars($faq['answer'] ?? $faq['a'] ?? '');
             $h .= "<details style=\"background:#f8fafc;border-radius:12px;padding:16px;margin-bottom:8px\"><summary style=\"font-weight:600;cursor:pointer\">{$q}</summary><p style=\"margin-top:12px;opacity:0.8\">{$a}</p></details>\n";
         }
+        return $h;
+    }
+
+    private function rPriceBox(array $c, array $s, string $primary): string
+    {
+        $title = htmlspecialchars($c['title'] ?? 'Paket');
+        $price = htmlspecialchars($c['price'] ?? '€99');
+        $features = $c['features'] ?? [];
+        $btnText = htmlspecialchars($c['buttonText'] ?? 'Jetzt kaufen');
+        $btnUrl = htmlspecialchars($c['buttonUrl'] ?? '#');
+        $h = "<div style=\"background:#fff;border:2px solid #e2e8f0;border-radius:16px;padding:32px;text-align:center\">";
+        $h .= "<h3 style=\"font-size:20px;margin-bottom:8px\">{$title}</h3>";
+        $h .= "<div style=\"font-size:36px;font-weight:800;color:{$primary};margin-bottom:16px\">{$price}</div>";
+        $h .= "<ul style=\"list-style:none;padding:0;margin-bottom:24px\">";
+        foreach ($features as $f) $h .= "<li style=\"padding:6px 0;border-bottom:1px solid #f3f4f6\">✓ " . htmlspecialchars(is_array($f) ? ($f['text'] ?? '') : $f) . "</li>";
+        $h .= "</ul><a href=\"{$btnUrl}\" style=\"display:inline-block;background:{$primary};color:#fff;padding:12px 28px;border-radius:10px;font-weight:700;text-decoration:none\">{$btnText}</a></div>\n";
         return $h;
     }
 
