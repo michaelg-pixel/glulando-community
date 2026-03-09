@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Guest Controller v1.0
+ * glulando.de — Guest Controller v1.1
  * Erstellt temporären Read-Only Zugang für Besucher
+ * v1.1: Guest bekommt 3 Credits für echten KI-Chat
  */
 
 namespace Glulando\Controllers;
@@ -14,6 +15,8 @@ class GuestController
 {
     private Database $db;
     private Auth $auth;
+
+    private const GUEST_CREDITS = 3;
 
     public function __construct()
     {
@@ -44,6 +47,7 @@ class GuestController
             [$guestEmail, $tenantId]
         );
 
+        $isNew = false;
         if (!$guest) {
             $this->db->insert(
                 "INSERT INTO users (tenant_id, email, name, first_name, role, access_level, status) VALUES (?, ?, 'Gast', 'Gast', 'free', 'free', 'active')",
@@ -57,6 +61,24 @@ class GuestController
                 'name'      => 'Gast',
                 'first_name'=> 'Gast',
             ];
+            $isNew = true;
+        }
+
+        // Credits prüfen/auffüllen (max GUEST_CREDITS)
+        $credits = $this->db->queryOne(
+            "SELECT balance FROM user_credits WHERE user_id = ? AND webapp_id = ?",
+            [$guest->id, $webapp->id]
+        );
+
+        if (!$credits) {
+            $this->db->insert(
+                "INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, ?, ?, 0)",
+                [$guest->id, $webapp->id, self::GUEST_CREDITS, self::GUEST_CREDITS]
+            );
+            $balance = self::GUEST_CREDITS;
+        } else {
+            $balance = (int) $credits->balance;
+            // Bei erneutem Besuch: Credits nicht nachfüllen (Missbrauch-Schutz)
         }
 
         // JWT mit kurzer Laufzeit (1h)
@@ -84,6 +106,7 @@ class GuestController
                 'color'    => $webappInfo->primary_color,
                 'logo_url' => $webappInfo->logo_url,
             ] : null,
+            'credits' => $balance,
         ], 'Gastmodus aktiviert.');
     }
 }
