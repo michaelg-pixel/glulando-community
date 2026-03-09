@@ -1,12 +1,15 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v1.3
- * FIX: id=new → erstellt DB-Zeile beim ersten Save
+ * glulando.de — Visual Page Builder Controller v1.4
+ * NEU: Credit-Berechnung bei Publish, /calculate-credits Endpoint
+ * Re-Publish: 5 kostenlos, danach 1 Credit
  */
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\CreditService;
+use Glulando\Services\PageCreditCalculator;
 
 class LandingPageBuilderController
 {
@@ -22,10 +25,9 @@ class LandingPageBuilderController
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $id = $params['id'] ?? '';
 
-        // id=new → leeres Builder-Template
         if ($id === 'new') {
             Response::success([
-                'page' => ['id' => 'new', 'title' => 'Neue Seite', 'slug' => '', 'page_type' => 'salespage', 'status' => 'draft', 'template' => 'modern'],
+                'page' => ['id' => 'new', 'title' => 'Neue Seite', 'slug' => '', 'page_type' => 'salespage', 'status' => 'draft', 'template' => 'modern', 'publish_count' => 0],
                 'pageData' => ['sections' => [], 'globalStyles' => ['fontFamily' => 'Inter', 'primaryColor' => '#8b5cf6', 'bgColor' => '#ffffff', 'textColor' => '#1f2937']],
             ]);
             return;
@@ -34,7 +36,7 @@ class LandingPageBuilderController
         if (!$id) { Response::error('ID fehlt', 400); return; }
 
         $page = $this->db->queryOne(
-            "SELECT id, title, slug, page_type, page_data, body_html, primary_color, background_color, text_color, font_family, template, status
+            "SELECT id, title, slug, page_type, page_data, body_html, primary_color, background_color, text_color, font_family, template, status, publish_count
              FROM landing_pages WHERE id=? AND webapp_id=?", [(int)$id, $wid]
         );
         if (!$page) { Response::error('Seite nicht gefunden', 404); return; }
@@ -60,7 +62,8 @@ class LandingPageBuilderController
 
         Response::success([
             'page' => ['id' => $page->id, 'title' => $page->title, 'slug' => $page->slug,
-                'page_type' => $page->page_type, 'status' => $page->status, 'template' => $page->template],
+                'page_type' => $page->page_type, 'status' => $page->status, 'template' => $page->template,
+                'publish_count' => (int)($page->publish_count ?? 0)],
             'pageData' => $pageData,
         ]);
     }
@@ -82,20 +85,18 @@ class LandingPageBuilderController
 
         $json = json_encode($pageData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-        // id=new → INSERT
         if ($id === 'new') {
             $userId = $GLOBALS['auth_user']->sub ?? 0;
             $slug = 'seite-' . substr(md5(microtime()), 0, 6);
             $newId = $this->db->insert(
-                "INSERT INTO landing_pages (webapp_id, title, slug, page_type, page_data, status, created_by, created_at)
-                 VALUES (?, ?, ?, 'salespage', ?, 'draft', ?, NOW())",
+                "INSERT INTO landing_pages (webapp_id, title, slug, page_type, page_data, status, publish_count, created_by, created_at)
+                 VALUES (?, ?, ?, 'salespage', ?, 'draft', 0, ?, NOW())",
                 [$wid, $title, $slug, $json, $userId]
             );
             Response::success(['saved' => true, 'id' => $newId, 'slug' => $slug, 'isNew' => true]);
             return;
         }
 
-        // UPDATE
         $sql = "UPDATE landing_pages SET page_data=?, updated_at=NOW() WHERE id=? AND webapp_id=?";
         $p = [$json, (int)$id, $wid];
         if ($title && $title !== 'Neue Seite') {
@@ -106,28 +107,112 @@ class LandingPageBuilderController
         Response::success(['saved' => true]);
     }
 
+    /**
+     * Credit-Kosten berechnen OHNE zu publizieren.
+     * Wird vom JS-Frontend live abgefragt.
+     */
+    public function calculateCredits(array $params = []): void
+    {
+        $wid = $GLOBALS['webapp_id'] ?? 0;
+        $userId = $GLOBALS['auth_user']->sub ?? 0;
+        $id = $params['id'] ?? '';
+
+        $in = json_decode(file_get_contents('php://input'), true) ?: [];
+        $pageData = $in['pageData'] ?? null;
+
+        if (!$pageData || !isset($pageData['sections'])) {
+            Response::error('Keine Daten', 400);
+            return;
+        }
+
+        $pageId = ($id && $id !== 'new') ? (int)$id : 0;
+        $calc = new PageCreditCalculator();
+        $result = $calc->canPublish($pageData, $pageId, $wid, $userId);
+
+        Response::success($result);
+    }
+
+    /**
+     * Publish mit Credit-Abzug.
+     */
     public function publish(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
+        $userId = $GLOBALS['auth_user']->sub ?? 0;
         $id = $params['id'] ?? '';
         if (!$id || $id === 'new') { Response::error('Erst speichern', 400); return; }
 
         $page = $this->db->queryOne(
-            "SELECT id, slug, page_data FROM landing_pages WHERE id=? AND webapp_id=?", [(int)$id, $wid]
+            "SELECT id, slug, page_data, publish_count FROM landing_pages WHERE id=? AND webapp_id=?",
+            [(int)$id, $wid]
         );
         if (!$page) { Response::error('Nicht gefunden', 404); return; }
 
         $pageData = json_decode($page->page_data ?? '', true);
         if (!$pageData || empty($pageData['sections'])) {
-            Response::error('Keine Inhalte', 400); return;
+            Response::error('Keine Inhalte', 400);
+            return;
         }
 
+        // Credit-Berechnung
+        $calc = new PageCreditCalculator();
+        $costResult = $calc->canPublish($pageData, (int)$id, $wid, $userId);
+
+        if (!$costResult['can_publish']) {
+            Response::error(
+                'Nicht genug Credits. Benoetigt: ' . $costResult['cost'] . ', Vorhanden: ' . $costResult['balance'],
+                402,
+                [
+                    'cost' => $costResult['cost'],
+                    'balance' => $costResult['balance'],
+                    'missing' => $costResult['missing'],
+                    'breakdown' => $costResult['breakdown'],
+                ]
+            );
+            return;
+        }
+
+        // Credits abziehen (wenn > 0)
+        if ($costResult['cost'] > 0) {
+            $creditService = new CreditService();
+            $breakdown = array_map(fn($b) => $b['label'] . ': ' . $b['credits'], $costResult['breakdown']);
+            $desc = 'Page Builder Publish: ' . implode(', ', $breakdown);
+
+            // Pro feature_key einzeln abziehen fuer sauberes Tracking
+            foreach ($costResult['breakdown'] as $item) {
+                if ($item['credits'] > 0) {
+                    $balance = $creditService->getBalance($userId, $wid);
+                    if ($balance < $item['credits']) break;
+
+                    $this->db->execute(
+                        "UPDATE user_credits SET balance = balance - ?, total_used = total_used + ?
+                         WHERE user_id = ? AND webapp_id = ? AND balance >= ?",
+                        [$item['credits'], $item['credits'], $userId, $wid, $item['credits']]
+                    );
+                    $newBal = $creditService->getBalance($userId, $wid);
+                    $this->db->insert(
+                        "INSERT INTO credit_transactions (user_id, webapp_id, amount, type, feature_key, description, balance_after, created_at)
+                         VALUES (?, ?, ?, 'usage', ?, ?, ?, NOW())",
+                        [$userId, $wid, -$item['credits'], $item['key'], $item['label'], $newBal]
+                    );
+                }
+            }
+        }
+
+        // HTML rendern + publish
         $html = $this->renderToHtml($pageData);
         $this->db->execute(
-            "UPDATE landing_pages SET body_html=?, status='published', is_public=1, updated_at=NOW() WHERE id=?", [$html, (int)$id]
+            "UPDATE landing_pages SET body_html=?, status='published', is_public=1, publish_count = COALESCE(publish_count, 0) + 1, updated_at=NOW() WHERE id=?",
+            [$html, (int)$id]
         );
 
-        Response::success(['published' => true, 'page_id' => (int)$id, 'slug' => $page->slug]);
+        Response::success([
+            'published' => true,
+            'page_id' => (int)$id,
+            'slug' => $page->slug,
+            'credits_used' => $costResult['cost'],
+            'breakdown' => $costResult['breakdown'],
+        ]);
     }
 
     public function upload(array $params = []): void
