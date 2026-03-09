@@ -1,11 +1,9 @@
 /**
- * glulando — Guest Preview v3.3 (Conversion-Optimized)
- * v3.3: Re-resolve fix für 404-Flash (Route wird nach Boot registriert)
- * - Subdomain vs Hauptdomain Erkennung
- * - Interaktiver KI-Chat (3 Nachrichten, localStorage-Schutz)
- * - Ausführliche Benefit-Texte
- * - Pulsierende CTAs
- * - Kein Sticky-Button
+ * glulando — Guest Preview v4.0 (Echte KI-API)
+ * v4.0: Echter KI-Chat über /api/v1/agent/chat (3 Nachrichten)
+ * - Guest-Token via /api/v1/auth/guest
+ * - Echte AI-Antworten statt Keyword-Matching
+ * - Limit 3 Nachrichten, dann CTA-Overlay
  */
 (function () {
 
@@ -13,66 +11,73 @@ const host = location.hostname;
 const parts = host.split('.');
 const isSub = host.endsWith('.glulando.de') && !['www','app','api'].includes(parts[0]);
 const tenant = isSub ? parts[0] : null;
+const API = window.__GLULANDO__?.apiBase || '/api/v1';
 const CTA = isSub
     ? { href:'/register', label:'Kostenlos beitreten', short:'Beitreten', icon:'👥', oTitle:'Werde Teil der Community!', oText:'Registriere dich kostenlos und erhalte vollen Zugang zum KI-Coach, Videokursen, Community und allen Tools.' }
     : { href:'/signup', label:'Eigene Community starten', short:'Starten', icon:'🚀', oTitle:'Starte deine eigene KI-Community!', oText:'White-Label Community mit KI-Coach, Videokursen und Mitgliederbereich — in 2 Minuten live.' };
 
-const RESP = [
-    { k:['instagram','insta','social','reichweite','follower'], a:'Super Thema! 3 bewährte Strategien:\n\n**1)** Story-Polls — steigert Interaktion um bis zu 40%\n**2)** Carousel-Posts mit Mehrwert — werden 3x häufiger geteilt\n**3)** Reels mit Hook in den ersten 2 Sekunden\n\nSoll ich dir einen 7-Tage Content-Plan erstellen?' },
-    { k:['funnel','lead','leads','kunden','kundengewinnung'], a:'Lead-Generierung ist der Schlüssel!\n\n**1)** Kostenloses PDF/Checkliste als Lead-Magnet\n**2)** Simple Landing Page mit Opt-in\n**3)** Gezielte Ads auf deine Zielgruppe\n\nViele starten schon in Woche 1 mit ersten Leads.' },
-    { k:['kurs','online-kurs','videokurs','coaching','programm'], a:'Online-Kurse sind genial! So würde ich vorgehen:\n\n**1)** Klares Ergebnis definieren\n**2)** 5-7 Module à 3-5 Lektionen strukturieren\n**3)** Beta-Runde zum reduzierten Preis starten\n\nIch kann dir die komplette Kursstruktur generieren.' },
-    { k:['geld','verdien','umsatz','einkommen','monetar','preis'], a:'Mein Framework:\n\n**1)** Kostenlose Inhalte → Vertrauen\n**2)** Niedrigpreis (€27-97) → erste Käufer\n**3)** Premium (€497+) → Hauptumsatz\n\nDiese Leiter bringt im Schnitt 3x Umsatzsteigerung in 90 Tagen.' },
-    { k:['content','beitrag','post','schreib','text','blog'], a:'Meine 3-Säulen-Methode:\n\n**Säule 1:** Expertise (Tipps, How-Tos)\n**Säule 2:** Persönlichkeit (Behind the Scenes)\n**Säule 3:** Social Proof (Ergebnisse)\n\nIch kann dir 30 Tage Content-Ideen generieren!' },
-    { k:['webinar','live','workshop'], a:'Webinare = stärkster Conversion-Kanal!\n\n**Min 0-5:** Hook + Versprechen\n**Min 5-25:** 3 Kern-Learnings\n**Min 25-35:** Dein Angebot\n**Min 35-45:** Q&A + Urgency\n\nMit KI erstellst du das komplette Skript in Minuten statt Tagen.' },
-    { k:['hilf','start','anfang','beginn','wo','wie','was soll'], a:'Deine Roadmap:\n\n**Woche 1:** Positionierung & Zielgruppe\n**Woche 2:** Lead-Magnet + Landing Page\n**Woche 3:** Ersten Content veröffentlichen\n**Woche 4:** Erstes Angebot launchen\n\nIch begleite dich bei jedem Schritt.' },
-];
-const FB = [
-    'Spannende Frage! In der Vollversion erstelle ich dir eine detaillierte Strategie — maßgeschneidert auf dein Business.',
-    'Wichtiges Thema! Ich würde gerne tiefer einsteigen und dir einen personalisierten Aktionsplan erstellen.',
-    'Gute Überlegung! Mit der richtigen Strategie ist da enormes Potenzial.',
-];
-function findR(m){const l=m.toLowerCase();for(const r of RESP){if(r.k.some(k=>l.includes(k)))return r.a;}return FB[Math.floor(Math.random()*FB.length)];}
-function md(t){return t.replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>');}
-function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
-
-// Nachrichten-Limit mit localStorage
+const MAX = 3;
 const STORAGE_KEY = 'gl_guest_msgs_' + (tenant || 'main');
 function getUsed(){ try{return parseInt(localStorage.getItem(STORAGE_KEY))||0;}catch{return 0;} }
 function setUsed(n){ try{localStorage.setItem(STORAGE_KEY, n);}catch{} }
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+function md(t){return t.replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>');}
+
+// Guest-Token Management
+let guestToken = null;
+async function getGuestToken() {
+    if (guestToken) return guestToken;
+    try {
+        const r = await fetch(API + '/auth/guest', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+        if (!r.ok) return null;
+        const d = await r.json();
+        guestToken = d.data?.access_token || null;
+        return guestToken;
+    } catch { return null; }
+}
+
+async function sendToAI(message) {
+    const token = await getGuestToken();
+    if (!token) return 'Verbindung zum KI-Coach konnte nicht hergestellt werden. Bitte versuche es erneut.';
+    try {
+        const r = await fetch(API + '/agent/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+            body: JSON.stringify({ message, agent: 'coach' })
+        });
+        if (r.status === 402) return 'Du hast alle kostenlosen Nachrichten verbraucht. Registriere dich für unbegrenzten Zugang! 🚀';
+        if (!r.ok) return 'Der KI-Coach ist gerade nicht erreichbar. Bitte versuche es gleich nochmal.';
+        const d = await r.json();
+        return d.data?.message || 'Antwort konnte nicht geladen werden.';
+    } catch { return 'Verbindungsfehler. Bitte prüfe deine Internetverbindung.'; }
+}
 
 Router.add('/guest', async (_, el) => {
     const c = '#1E40AF';
-    const MAX = 3;
     let used = getUsed();
 
     let bName = isSub ? tenant : 'glulando';
     let bDesc = '';
-    if (isSub) { try { const r = await fetch((window.__GLULANDO__?.apiBase||'/api/v1')+'/platform/info'); if(r.ok){const d=await r.json();bName=d.data?.webapp_name||bName;bDesc=d.data?.description||'';} } catch{} }
+    if (isSub) { try { const r = await fetch(API+'/platform/info'); if(r.ok){const d=await r.json();bName=d.data?.webapp_name||bName;bDesc=d.data?.description||'';} } catch{} }
 
-    // ═══ MEMBER BENEFITS ═══
     const memberBenefits = `
         <div class="gp-ben">
-          <div class="gp-ben-item"><div class="gp-ben-ico">🤖</div><div><h3>KI Business Coach — 24/7 verfügbar</h3><p>Dein persönlicher Berater, der deine Ziele kennt. Statt stundenlang zu recherchieren, bekommst du sofort konkrete Strategien, Aktionspläne und Feedback — egal ob um 3 Uhr nachts oder am Sonntagmorgen.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">📚</div><div><h3>Videokurse mit KI-Lernbegleitung</h3><p>Strukturierte Lernpfade mit immersivem Video-Player. Während du den Kurs schaust, beantwortet der KI-Assistent deine Fragen zum Inhalt in Echtzeit — als hättest du einen privaten Tutor.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">🎥</div><div><h3>Live-Webinare mit interaktivem Chat</h3><p>Nimm an Live-Sessions teil, stelle Fragen im Chat und erhalte exklusive Angebote. Der KI-Coach begleitet dich während des Webinars und fasst die wichtigsten Punkte zusammen.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">👥</div><div><h3>Community — Austausch auf Augenhöhe</h3><p>Vernetze dich mit Gleichgesinnten, teile Erfolge und bekomme ehrliches Feedback. Kein anonymes Forum, sondern eine aktive Gemeinschaft, die sich gegenseitig pusht.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">📅</div><div><h3>ContentFlow — Nie wieder Content-Blockade</h3><p>Die KI generiert Content-Ideen passend zu deiner Nische und plant sie in deinen Kalender. Du sparst Stunden an Brainstorming und postest systematisch statt spontan.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">🎯</div><div><h3>SmartCRM — Leads intelligent verwalten</h3><p>Behalte den Überblick über alle Kontakte — von der ersten Berührung bis zum Abschluss. Die KI bewertet deine Leads automatisch und zeigt dir, wer kaufbereit ist.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">📅</div><div><h3>Booking — Termine ohne Hin und Her</h3><p>Dein persönlicher Buchungskalender. Kunden wählen selbst einen freien Slot — du bekommst die Bestätigung. Kein E-Mail-Ping-Pong mehr.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">💳</div><div><h3>Credits — KI-Power nach Bedarf</h3><p>Nutze KI-Funktionen wie Bild-Generierung, Voice-Cloning oder Video-Erstellung mit einem flexiblen Credit-System. Du zahlst nur, was du wirklich brauchst.</p></div></div>
+          <div class="gp-ben-item"><div class="gp-ben-ico">🤖</div><div><h3>KI Business Coach — 24/7 verfügbar</h3><p>Dein persönlicher Berater, der deine Ziele kennt und sofort konkrete Strategien liefert.</p></div></div>
+          <div class="gp-ben-item"><div class="gp-ben-ico">📚</div><div><h3>Videokurse mit KI-Lernbegleitung</h3><p>Strukturierte Lernpfade mit immersivem Video-Player und KI-Assistent in Echtzeit.</p></div></div>
+          <div class="gp-ben-item"><div class="gp-ben-ico">🎥</div><div><h3>Live-Webinare mit interaktivem Chat</h3><p>Nimm an Live-Sessions teil und erhalte exklusive Angebote.</p></div></div>
+          <div class="gp-ben-item"><div class="gp-ben-ico">👥</div><div><h3>Community — Austausch auf Augenhöhe</h3><p>Vernetze dich mit Gleichgesinnten und bekomme ehrliches Feedback.</p></div></div>
+          <div class="gp-ben-item"><div class="gp-ben-ico">📅</div><div><h3>ContentFlow — Nie wieder Content-Blockade</h3><p>Die KI generiert Content-Ideen und plant sie in deinen Kalender.</p></div></div>
+          <div class="gp-ben-item"><div class="gp-ben-ico">💳</div><div><h3>Credits — KI-Power nach Bedarf</h3><p>Nutze KI-Funktionen mit einem flexiblen Credit-System.</p></div></div>
         </div>`;
 
-    // ═══ ADMIN BENEFITS ═══
     const adminBenefits = `
         <div class="gp-ben">
-          <div class="gp-ben-item"><div class="gp-ben-ico">🚀</div><div><h3>In 2 Minuten live — deine White-Label Community</h3><p>Eigene Subdomain, eigenes Branding, eigene Farben. Deine Kunden sehen nur deine Marke — nicht glulando. Du bist der Coach, die Plattform arbeitet für dich im Hintergrund.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">🤖</div><div><h3>KI-Coach — dein digitaler Mitarbeiter</h3><p>Konfiguriere Persona, Wissenbasis und Tonalität. Der KI-Coach berät deine Mitglieder 24/7 in deinem Stil — du sparst hunderte Stunden Support pro Monat.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">📚</div><div><h3>Videokurse erstellen — mit KI in Stunden statt Wochen</h3><p>Die KI generiert Kursstruktur, Lektionsinhalte, Lernziele und sogar Voice-Over. Was früher Wochen dauerte, erledigst du an einem Nachmittag. Keine Kamera, kein Studio nötig.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">🎥</div><div><h3>Webinare erstellen — komplettes Skript per KI</h3><p>Von der Headline über die Struktur bis zum Pitch-Skript: Die KI generiert dein Webinar-Konzept inklusive Minute-für-Minute-Ablauf, Chat-Nachrichten und CTA. Du sparst dir wochenlanges Einarbeiten.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">🎬</div><div><h3>VSL-Funnels — Verkaufsvideos die konvertieren</h3><p>Erstelle Video Sales Letters mit KI-generiertem AIDA-Skript. Hook, Problem, Lösung, Angebot, Close — alles wird für deine Nische maßgeschneidert generiert.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">💰</div><div><h3>Monetarisierung — Stripe & Digistore24 integriert</h3><p>Credits, Abos, Einzelkäufe — alles automatisch. Deine Mitglieder kaufen, die Plattform rechnet ab. Du verdienst an jedem Credit-Kauf mit bis zu 83% Marge.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">📊</div><div><h3>Analytics & Member Management</h3><p>Sieh auf einen Blick: Wer ist aktiv, wer droht abzuspringen, wer ist Premium? Verwalte Mitglieder, Zugangslevel und Support-Tickets aus einem Dashboard.</p></div></div>
-          <div class="gp-ben-item"><div class="gp-ben-ico">🔌</div><div><h3>RAG, API-Keys, Custom Tools</h3><p>Verbinde eigene Wissensdatenbanken (PDFs, URLs), nutze eigene API-Keys für KI-Provider und erstelle Custom Tools für deine Mitglieder — alles ohne Programmierkenntnisse.</p></div></div>
+          <div class="gp-ben-item"><div class="gp-ben-ico">🚀</div><div><h3>In 2 Minuten live — White-Label Community</h3><p>Eigene Subdomain, eigenes Branding. Deine Kunden sehen nur deine Marke.</p></div></div>
+          <div class="gp-ben-item"><div class="gp-ben-ico">🤖</div><div><h3>KI-Coach — dein digitaler Mitarbeiter</h3><p>Berät deine Mitglieder 24/7 in deinem Stil.</p></div></div>
+          <div class="gp-ben-item"><div class="gp-ben-ico">📚</div><div><h3>Videokurse erstellen — mit KI in Stunden</h3><p>Kursstruktur, Lektionen, Voice-Over — alles KI-generiert.</p></div></div>
+          <div class="gp-ben-item"><div class="gp-ben-ico">🎥</div><div><h3>Webinare & VSL-Funnels</h3><p>Komplettes Skript per KI, Minute-für-Minute-Ablauf inklusive.</p></div></div>
+          <div class="gp-ben-item"><div class="gp-ben-ico">💰</div><div><h3>Monetarisierung — Stripe & Digistore24</h3><p>Credits, Abos, Einzelkäufe — alles automatisch.</p></div></div>
+          <div class="gp-ben-item"><div class="gp-ben-ico">🔌</div><div><h3>RAG, API-Keys, Custom Tools</h3><p>Eigene Wissensdatenbanken und Custom Tools ohne Programmierkenntnisse.</p></div></div>
         </div>`;
 
     el.innerHTML = `
@@ -165,14 +170,14 @@ Router.add('/guest', async (_, el) => {
       <div class="gp-logo">${isSub ? esc(bName) : '<span>glu</span>lando'}</div>
       <h1>${isSub ? 'Teste den KI-Coach kostenlos' : 'Deine eigene KI-Business-Community'}</h1>
       <p>${isSub
-          ? (bDesc || 'Stell eine Frage zu deinem Business — erlebe, wie KI-Coaching funktioniert.')
-          : 'White-Label Community mit KI-Coach, Videokursen und Mitgliederbereich. In 2 Minuten live — ohne Programmierkenntnisse.'
+          ? (bDesc || 'Stell eine Frage zu deinem Business — erlebe echtes KI-Coaching live.')
+          : 'White-Label Community mit KI-Coach, Videokursen und Mitgliederbereich. In 2 Minuten live.'
       }</p>
       ${!isSub ? `<div class="gp-dual">
         <a href="/signup" data-link class="gp-rbtn gp-cta-pulse">🚀 Eigene Community starten</a>
         <a href="/register" data-link class="gp-rbtn gp-rbtn-w">👤 Als Member beitreten</a>
       </div>` : ''}
-      <div class="gp-trust"><span>✅ Kostenlos</span><span>🔒 DSGVO-konform</span><span>⚡ Sofort loslegen</span></div>
+      <div class="gp-trust"><span>✅ Echte KI</span><span>🔒 DSGVO-konform</span><span>⚡ Sofort loslegen</span></div>
     </div>
 
     <div class="gp-main">
@@ -182,21 +187,21 @@ Router.add('/guest', async (_, el) => {
           <div class="gp-ms" id="gp-ms">
             <div class="gp-m"><div class="gp-av">🤖</div><div class="gp-b gp-ba">
               ${used >= MAX
-                ? 'Du hast bereits alle kostenlosen Nachrichten verbraucht. Registriere dich kostenlos für unbegrenzten Zugang! 🚀'
-                : `Hey! 👋 Ich bin dein KI Business Coach. Stell mir eine Frage — du hast <strong>${MAX - used} kostenlose Nachricht${MAX-used>1?'en':''}</strong>.`
+                ? 'Du hast alle kostenlosen Nachrichten verbraucht. Registriere dich kostenlos für unbegrenzten Zugang! 🚀'
+                : `Hey! 👋 Ich bin dein KI Business Coach — eine <strong>echte KI</strong>, kein Chatbot mit fertigen Antworten. Stell mir eine Frage zu deinem Business — du hast <strong>${MAX - used} kostenlose Nachricht${MAX-used>1?'en':''}</strong>.`
               }
             </div></div>
           </div>
           <div id="gp-ty" class="gp-ty"><span>●●● </span>KI-Coach denkt nach...</div>
           ${used >= MAX ? '' : `
           <div class="gp-sg" id="gp-sg">
-            <button class="gp-s" data-q="Wie gewinne ich Kunden über Instagram?">📱 Instagram</button>
-            <button class="gp-s" data-q="Wie erstelle ich einen Online-Kurs?">📚 Online-Kurs</button>
-            <button class="gp-s" data-q="Wie baue ich einen Lead-Funnel?">🎯 Funnel</button>
-            <button class="gp-s" data-q="Wie kann ich online Geld verdienen?">💰 Online verdienen</button>
+            <button class="gp-s" data-q="Wie gewinne ich meine ersten Kunden online?">🎯 Erste Kunden</button>
+            <button class="gp-s" data-q="Wie erstelle ich einen profitablen Online-Kurs?">📚 Online-Kurs</button>
+            <button class="gp-s" data-q="Wie baue ich einen Lead-Funnel auf?">🔄 Funnel</button>
+            <button class="gp-s" data-q="Was ist die beste Strategie für mein Online-Business?">💡 Strategie</button>
           </div>`}
           <div class="gp-ib">
-            <input class="gp-in" id="gp-in" placeholder="${used>=MAX?'Registriere dich für unbegrenzten Zugang...':'Stell deine Business-Frage...'}" autocomplete="off" maxlength="300" ${used>=MAX?'disabled':''}>
+            <input class="gp-in" id="gp-in" placeholder="${used>=MAX?'Registriere dich für unbegrenzten Zugang...':'Stell deine Business-Frage...'}" autocomplete="off" maxlength="500" ${used>=MAX?'disabled':''}>
             <button class="gp-sn" id="gp-sn" ${used>=MAX?'disabled':''}>➤</button>
           </div>
           <div class="gp-ht" id="gp-ht">${used>=MAX
@@ -227,20 +232,19 @@ Router.add('/guest', async (_, el) => {
 
       <div class="gp-sec">
         <h2>${isSub ? 'Was dich nach der Anmeldung erwartet' : 'Was deine Community alles kann'}</h2>
-        <p>${isSub ? 'Alles was du für dein Business brauchst — an einem Ort.' : 'White-Label. Dein Branding. Deine Kunden. Maximale Zeitersparnis durch KI.'}</p>
+        <p>${isSub ? 'Alles was du für dein Business brauchst — an einem Ort.' : 'White-Label. Dein Branding. Maximale Zeitersparnis durch KI.'}</p>
         ${isSub ? memberBenefits : adminBenefits}
       </div>
 
       <div class="gp-bottom">
         <h2>${isSub ? 'Bereit loszulegen?' : 'Starte jetzt — in 2 Minuten live'}</h2>
-        <p>${isSub ? 'Registriere dich kostenlos und erhalte sofort Zugang zu allen Features.' : 'Eigene Community, KI-Coach, Kurse, Webinare — alles inklusive. Keine Programmierkenntnisse nötig.'}</p>
+        <p>${isSub ? 'Registriere dich kostenlos und erhalte sofort Zugang.' : 'Eigene Community, KI-Coach, Kurse, Webinare — alles inklusive.'}</p>
         ${isSub
           ? `<a href="${CTA.href}" data-link class="gp-rbtn gp-cta-pulse" style="background:#fff;color:var(--gp);">${CTA.label}</a>`
           : `<div class="gp-dual">
                <a href="/signup" data-link class="gp-rbtn gp-cta-pulse" style="background:#fff;color:var(--gp);">🚀 Community erstellen</a>
                <a href="/register" data-link class="gp-rbtn gp-rbtn-w" style="border-color:rgba(255,255,255,.4);color:#fff;">👤 Member werden</a>
              </div>`}
-        <div style="margin-top:10px;font-size:12px;opacity:.6;">Double Opt-In • DSGVO-konform • Jederzeit kündbar</div>
       </div>
     </div>
 
@@ -285,10 +289,11 @@ Router.add('/guest', async (_, el) => {
         else hint.innerHTML = `⚡ <strong>Letzte Nachricht!</strong>`;
 
         typing.classList.add('show');
-        await new Promise(r => setTimeout(r, 1200 + Math.random() * 800));
-        typing.classList.remove('show');
 
-        const resp = findR(text);
+        // Echte KI-Antwort holen
+        const resp = await sendToAI(text);
+
+        typing.classList.remove('show');
         msgs.innerHTML += `<div class="gp-m"><div class="gp-av">🤖</div><div class="gp-b gp-ba">${md(resp)}</div></div>`;
         msgs.scrollTop = msgs.scrollHeight;
 
@@ -316,9 +321,6 @@ Router.add('/guest', async (_, el) => {
 
 }, { auth: false });
 
-// ═══ FIX: Re-resolve wenn Boot bereits vor Route-Registrierung lief ═══
-// app.js Boot-IIFE resolvet /guest bevor dieses Script geladen ist → 404 Flash
-// Dieser Re-Resolve korrigiert das sofort nach Registrierung
 if (location.pathname === '/guest' && !State.token) {
     Router.resolve();
 }
