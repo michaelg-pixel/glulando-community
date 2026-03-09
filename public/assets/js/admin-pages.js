@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin Extended Pages v5.3
- * v5.3: Landing Pages mit KI/ohne KI Buttons
+ * glulando SPA — Admin Extended Pages v5.4
+ * v5.4: Landing Pages NUR ueber KI-Wizard, manuelle Erstellung entfernt
  */
 
 // ═══════════════════════════════════════════════════
@@ -187,60 +187,119 @@ async function PageAdminVSLs(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// LANDING PAGES
+// LANDING PAGES — NUR KI-WIZARD (v5.4)
 // ═══════════════════════════════════════════════════
 async function PageAdminLandingPages(_, el) {
     Layout.setTitle('Landing Pages');
+    const typeLabels = { salespage:'💰 Salespage', optin:'📧 Opt-in', thankyou:'🙏 Danke', vsl_page:'🎬 VSL', funnel:'🎯 Funnel', custom:'✏️ Custom' };
+    const typeColors = { salespage:'#8B5CF6', optin:'#3B82F6', thankyou:'#10B981', vsl_page:'#EF4444', funnel:'#F59E0B', custom:'#6B7280' };
+
     el.innerHTML = `
     <div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:12px;">
         <h1 class="page-title" style="margin:0">📄 Landing Pages</h1>
-        <div style="display:flex;gap:12px;">
-            <button id="lp-btn-ki" class="course-create-card course-create-card--green">
-                <span class="course-create-card__icon">🤖</span>
-                <span class="course-create-card__label">Landing Page<br><strong>mit KI</strong></span>
-            </button>
-            <button id="lp-btn-manual" class="course-create-card course-create-card--blue">
-                <span class="course-create-card__icon">✏️</span>
-                <span class="course-create-card__label">Landing Page<br><strong>ohne KI</strong></span>
-            </button>
-        </div>
+        <button id="lp-btn-ki" class="btn btn-primary btn-lg" style="gap:8px;font-size:15px;padding:12px 24px;border-radius:12px;background:linear-gradient(135deg,#8B5CF6,#6D28D9);border:none;box-shadow:0 4px 15px rgba(139,92,246,.3);">
+            🤖 Neue Landing Page mit KI
+        </button>
     </div>
     <div id="admin-lp"><div class="skeleton" style="height:300px"></div></div>`;
-
-    const typeLabels = { salespage:'💰 Salespage', optin:'📧 Opt-in', thankyou:'🙏 Danke', vsl_page:'🎬 VSL-Seite', funnel:'🎯 Funnel', custom:'✏️ Custom' };
 
     async function loadPages() {
         const data = await API.get('/admin/landing-pages');
         const area = document.getElementById('admin-lp');
         const pages = data?.pages || data?.landing_pages || [];
-        if (!pages.length) { area.innerHTML = `<div class="empty-state"><div class="icon">📄</div><h3>Noch keine Landing Pages</h3><p class="text-muted">Erstelle deine erste Landing Page mit den Buttons oben.</p></div>`; return; }
-        area.innerHTML = pages.map(p => `
-            <div class="card mb-3" style="border-left:3px solid ${p.status === 'published' ? 'var(--success)' : 'var(--border)'};">
-                <div class="card-body"><div class="flex justify-between items-center">
-                    <div style="flex:1;">
-                        <div class="font-semibold" style="font-size:16px;">${H.esc(p.title)}</div>
-                        <div class="flex gap-2 flex-wrap mt-2">
-                            <span class="badge badge-${p.status === 'published' ? 'success' : 'neutral'}">${p.status === 'published' ? '✅ Live' : '📝 Entwurf'}</span>
-                            <span class="badge badge-info">${typeLabels[p.page_type] || p.page_type}</span>
-                            ${p.slug ? `<span class="badge badge-neutral" style="font-family:monospace;">/p/${H.esc(p.slug)}</span>` : ''}
+
+        if (!pages.length) {
+            area.innerHTML = `
+            <div class="empty-state" style="padding:48px 20px;">
+                <div class="icon" style="font-size:56px;margin-bottom:12px;">🎨</div>
+                <h3 style="font-size:20px;margin-bottom:8px;">Erstelle deine erste Landing Page</h3>
+                <p class="text-muted" style="max-width:400px;margin:0 auto 24px;">
+                    Der KI-Coach fuehrt dich Schritt fuer Schritt — von der Zielgruppe ueber Design bis zum fertigen Text. In unter 5 Minuten.
+                </p>
+                <button class="btn btn-primary btn-lg lp-start-ki" style="gap:8px;font-size:16px;padding:14px 32px;border-radius:14px;background:linear-gradient(135deg,#8B5CF6,#6D28D9);border:none;box-shadow:0 4px 15px rgba(139,92,246,.3);">
+                    🤖 Jetzt mit KI erstellen
+                </button>
+                <div style="margin-top:24px;display:flex;justify-content:center;gap:20px;flex-wrap:wrap;">
+                    <div class="text-sm text-muted" style="display:flex;align-items:center;gap:6px;">📧 Opt-in Pages</div>
+                    <div class="text-sm text-muted" style="display:flex;align-items:center;gap:6px;">💰 Salespages</div>
+                    <div class="text-sm text-muted" style="display:flex;align-items:center;gap:6px;">🙏 Danke-Seiten</div>
+                    <div class="text-sm text-muted" style="display:flex;align-items:center;gap:6px;">🎬 VSL-Seiten</div>
+                </div>
+            </div>`;
+            area.querySelector('.lp-start-ki')?.addEventListener('click', openKiWizard);
+            return;
+        }
+
+        // Stats berechnen
+        const totalViews = pages.reduce((s, p) => s + (p.view_count || 0), 0);
+        const totalConv = pages.reduce((s, p) => s + (p.conversion_count || 0), 0);
+        const liveCount = pages.filter(p => p.status === 'published').length;
+
+        area.innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:20px;">
+            <div class="card" style="text-align:center;padding:16px 12px;">
+                <div class="text-sm text-muted">Seiten</div>
+                <div class="font-semibold" style="font-size:22px;">${pages.length}</div>
+            </div>
+            <div class="card" style="text-align:center;padding:16px 12px;">
+                <div class="text-sm text-muted">Live</div>
+                <div class="font-semibold" style="font-size:22px;color:var(--success);">${liveCount}</div>
+            </div>
+            <div class="card" style="text-align:center;padding:16px 12px;">
+                <div class="text-sm text-muted">👁 Views</div>
+                <div class="font-semibold" style="font-size:22px;">${totalViews}</div>
+            </div>
+            <div class="card" style="text-align:center;padding:16px 12px;">
+                <div class="text-sm text-muted">🎯 Conversions</div>
+                <div class="font-semibold" style="font-size:22px;color:var(--primary);">${totalConv}</div>
+            </div>
+        </div>
+        <div id="lp-list"></div>`;
+
+        const list = document.getElementById('lp-list');
+        list.innerHTML = pages.map(p => {
+            const color = typeColors[p.page_type] || '#6B7280';
+            const convRate = p.view_count > 0 ? ((p.conversion_count || 0) / p.view_count * 100).toFixed(1) : '—';
+            return `
+            <div class="card mb-3" style="border-left:4px solid ${color};overflow:hidden;">
+                <div class="card-body" style="padding:14px 16px;">
+                    <div class="flex justify-between items-center" style="gap:12px;">
+                        <div style="flex:1;min-width:0;">
+                            <div class="font-semibold" style="font-size:15px;margin-bottom:6px;">${H.esc(p.title)}</div>
+                            <div class="flex gap-2 flex-wrap" style="margin-bottom:6px;">
+                                <span class="badge badge-${p.status === 'published' ? 'success' : 'neutral'}">${p.status === 'published' ? '✅ Live' : '📝 Entwurf'}</span>
+                                <span class="badge" style="background:${color}15;color:${color};border:1px solid ${color}30;">${typeLabels[p.page_type] || p.page_type}</span>
+                                ${p.slug ? `<span class="badge badge-neutral" style="font-family:monospace;font-size:11px;">/p/${H.esc(p.slug)}</span>` : ''}
+                            </div>
+                            <div class="flex gap-4 text-sm text-muted">
+                                <span>👁 ${p.view_count || 0}</span>
+                                <span>🎯 ${p.conversion_count || 0}</span>
+                                ${p.view_count > 0 ? `<span style="color:var(--primary);font-weight:600;">${convRate}% CR</span>` : ''}
+                                ${p.created_at ? `<span>${new Date(p.created_at).toLocaleDateString('de-DE')}</span>` : ''}
+                            </div>
+                        </div>
+                        <div class="flex gap-2" style="flex-shrink:0;flex-wrap:wrap;">
+                            <button class="btn btn-secondary btn-sm edit-lp" data-id="${p.id}" title="Bearbeiten">✏️</button>
+                            <button class="btn btn-ghost btn-sm toggle-lp" data-id="${p.id}" data-status="${p.status}" title="${p.status === 'published' ? 'Deaktivieren' : 'Veroeffentlichen'}">${p.status === 'published' ? '📴' : '📡'}</button>
+                            ${p.slug ? `<a href="/p/${H.esc(p.slug)}" target="_blank" class="btn btn-ghost btn-sm" title="Vorschau">👁</a>` : ''}
+                            <button class="btn btn-danger btn-sm del-lp" data-id="${p.id}" title="Loeschen">✕</button>
                         </div>
                     </div>
-                    <div class="flex gap-2" style="flex-shrink:0;">
-                        <button class="btn btn-secondary btn-sm edit-lp" data-id="${p.id}">✏️</button>
-                        <button class="btn btn-ghost btn-sm toggle-lp" data-id="${p.id}" data-status="${p.status}">${p.status === 'published' ? '📴' : '📡'}</button>
-                        ${p.slug ? `<a href="/p/${H.esc(p.slug)}" target="_blank" class="btn btn-ghost btn-sm">👁</a>` : ''}
-                        <button class="btn btn-danger btn-sm del-lp" data-id="${p.id}">✕</button>
-                    </div>
-                </div></div>
-            </div>`).join('');
+                </div>
+            </div>`;
+        }).join('');
 
-        area.querySelectorAll('.edit-lp').forEach(b => { b.addEventListener('click', () => { const page = pages.find(p => p.id == b.dataset.id); openLandingPageEditor(b.dataset.id, page, loadPages); }); });
-        area.querySelectorAll('.toggle-lp').forEach(b => { b.addEventListener('click', async () => { const ns = b.dataset.status === 'published' ? 'draft' : 'published'; await API.patch(`/admin/landing-pages/${b.dataset.id}`, { status: ns }); Toast.success(ns === 'published' ? 'Seite live!' : 'Deaktiviert'); loadPages(); }); });
-        area.querySelectorAll('.del-lp').forEach(b => { b.addEventListener('click', async () => { if (!confirm('Seite loeschen?')) return; await API.del(`/admin/landing-pages/${b.dataset.id}`); Toast.success('Geloescht!'); loadPages(); }); });
+        list.querySelectorAll('.edit-lp').forEach(b => { b.addEventListener('click', () => { const page = pages.find(p => p.id == b.dataset.id); openLandingPageEditor(b.dataset.id, page, loadPages); }); });
+        list.querySelectorAll('.toggle-lp').forEach(b => { b.addEventListener('click', async () => { const ns = b.dataset.status === 'published' ? 'draft' : 'published'; await API.patch(`/admin/landing-pages/${b.dataset.id}`, { status: ns }); Toast.success(ns === 'published' ? 'Seite live!' : 'Deaktiviert'); loadPages(); }); });
+        list.querySelectorAll('.del-lp').forEach(b => { b.addEventListener('click', async () => { if (!confirm('Landing Page wirklich loeschen?')) return; await API.del(`/admin/landing-pages/${b.dataset.id}`); Toast.success('Geloescht!'); loadPages(); }); });
     }
 
-    document.getElementById('lp-btn-ki').addEventListener('click', () => { if (window.LandingPageWizard) LandingPageWizard.open(); else Toast.info('KI-Landing-Page-Wizard kommt bald!'); });
-    document.getElementById('lp-btn-manual').addEventListener('click', () => { openLandingPageEditor(null, null, loadPages); });
+    function openKiWizard() {
+        if (window.LandingPageWizard) LandingPageWizard.open();
+        else Toast.error('KI-Wizard wird geladen... Bitte Seite neu laden.');
+    }
+
+    document.getElementById('lp-btn-ki').addEventListener('click', openKiWizard);
     loadPages();
 }
 
@@ -352,21 +411,4 @@ async function PageAdminLegal(_, el) {
     area.innerHTML = `<div class="tabs mb-4" id="legal-tabs"><button class="tab active" data-tab="pages">📄 Legal Pages</button><button class="tab" data-tab="consents">✅ Consents</button></div><div id="legal-content"></div>`;
     function renderTab(tab) {
         const tc = document.getElementById('legal-content');
-        if (tab === 'pages') { tc.innerHTML = `<div class="flex justify-end mb-4"><button class="btn btn-primary btn-sm" id="add-legal-btn">${icon('plus')} Neue Seite</button></div>${pages.length ? pages.map(p => `<div class="card mb-3"><div class="card-body flex justify-between items-center"><div><div class="font-semibold">${H.esc(p.title || p.type || '')}</div><div class="text-sm text-muted">Typ: ${H.esc(p.type || '-')}</div></div><div><span class="badge badge-${p.published ? 'success' : 'neutral'}">${p.published ? 'Live' : 'Entwurf'}</span></div></div></div>`).join('') : '<div class="empty-state"><div class="icon">📄</div><h3>Noch keine Legal Pages</h3></div>'}`; document.getElementById('add-legal-btn')?.addEventListener('click', async () => { const type = prompt('Typ (impressum, datenschutz, agb):'); if (!type) return; const res = await API.post('/admin/legal', { type, title: type, content: '' }); if (res) { Toast.success('Erstellt!'); Router.navigate('/admin/legal'); } }); }
-        else { tc.innerHTML = `<div class="card"><div class="table-wrap"><table><thead><tr><th>Mitglied</th><th>TOS</th><th>Datenschutz</th><th>Marketing</th></tr></thead><tbody>${consents.map(c => `<tr><td>${H.esc(c.name || c.email || '')}</td><td>${c.tos_accepted ? '✅' : '❌'}</td><td>${c.privacy_accepted ? '✅' : '❌'}</td><td>${c.marketing_accepted ? '✅' : '—'}</td></tr>`).join('') || '<tr><td colspan="4" class="text-muted" style="text-align:center;padding:32px;">Keine Daten</td></tr>'}</tbody></table></div></div>`; }
-    }
-    document.getElementById('legal-tabs').addEventListener('click', (e) => { if (!e.target.classList.contains('tab')) return; document.querySelectorAll('#legal-tabs .tab').forEach(t => t.classList.remove('active')); e.target.classList.add('active'); renderTab(e.target.dataset.tab); });
-    renderTab('pages');
-}
-
-// ═══════════════════════════════════════════════════
-// REGISTER ALL ADMIN ROUTES
-// ═══════════════════════════════════════════════════
-Router.add('/admin/courses', PageAdminCourses, { auth: true, admin: true });
-Router.add('/admin/webinars', PageAdminWebinars, { auth: true, admin: true });
-Router.add('/admin/vsls', PageAdminVSLs, { auth: true, admin: true });
-Router.add('/admin/landing-pages', PageAdminLandingPages, { auth: true, admin: true });
-Router.add('/admin/analytics', PageAdminAnalytics, { auth: true, admin: true });
-Router.add('/admin/support', PageAdminSupport, { auth: true, admin: true });
-Router.add('/admin/domains', PageAdminDomains, { auth: true, admin: true });
-Router.add('/admin/legal', PageAdminLegal, { auth: true, admin: true });
+        if (tab === 'pages') { tc.innerHTML = `<div class="flex justify-end mb-4"><button class="btn btn-primary btn-sm" id="add-legal-btn">${icon('plus')} Neue Seite</button></div>${pages.length ? pages.map(p => `<div class="card mb-3"><div class="card-body flex justify-between items-center"><div><div class="font-semibold">${H.esc(p.title || p.type || '')}</div><div class="text-sm text-muted">Typ: ${H.esc(p.type || '-')}</div></div><div><span class="badge badge-${p.published ? 'success' : 'neutral'}">${p.published ? 'Live' : 'Entwurf'}</span></div></div></div>`).join('') : '<div class="empty-state"><div class="icon">📄</div><h3>Noch keine Legal Pages</h3></div>'}`; document.getElementById('add-legal-btn')?.addEventListener('click', async () => { const type = prompt('Typ (impressum, datenschutz, agb):'); if (!type) return; const res = await API.post('/admin/legal', { type, title: type,
