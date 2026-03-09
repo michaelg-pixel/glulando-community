@@ -12,9 +12,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260309-v96">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260309-v96">
-    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260309-v96">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260309-v97">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260309-v97">
+    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260309-v97">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -46,82 +46,87 @@
             <p>glulando wird geladen...</p>
         </div>
     </div>
-    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.14.0', env: 'production', debug: false };</script>
-    <script src="/assets/js/app.js?v=20260309-v96"></script>
-    <script src="/assets/js/guest-mode.js?v=20260309-v96"></script>
-    <script src="/assets/js/pages.js?v=20260309-v96"></script>
-    <script src="/assets/js/registration-pages.js?v=20260309-v96"></script>
-    <script src="/assets/js/public-landing.js?v=20260309-v96"></script>
-    <script src="/assets/js/public-legal.js?v=20260309-v96"></script>
-    <script src="/assets/js/legal-footer.js?v=20260309-v96"></script>
-    <script src="/assets/js/member-pages.js?v=20260309-v96"></script>
-    <script src="/assets/js/member-quiz.js?v=20260309-v96"></script>
-    <script src="/assets/js/member-course-quiz-patch.js?v=20260309-v96"></script>
-    <script src="/assets/js/member-certificate.js?v=20260309-v96"></script>
-    <script src="/assets/js/member-assets.js?v=20260309-v96"></script>
-    <script src="/assets/js/member-support.js?v=20260309-v96"></script>
-    <script src="/assets/js/member-video-player.js?v=20260309-v96"></script>
-    <script src="/assets/js/member-webinar-player.js?v=20260309-v96"></script>
-    <script src="/assets/js/missing-routes-patch.js?v=20260309-v96"></script>
-    <script src="/assets/js/community-v2.js?v=20260309-v96"></script>
-    <script src="/assets/js/chat-v2.js?v=20260309-v96"></script>
-    <script src="/assets/js/member-tool-chat.js?v=20260309-v96"></script>
-    <script src="/assets/js/coaching-room.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-coaching-setup.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-coaching-agent.js?v=20260309-v96"></script>
-    <script src="/assets/js/group-coaching-room.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-editors.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-ai-generator.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-course-editor-v2.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-ai-integration.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-email-settings.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-pages.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-landing-pages.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-legal-wizard.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-webinar-schedule.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-webinar-landing.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-webinar-wizard.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-webinar-ai-btn.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-landing-wizard.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-landing-editor.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-landing-editor-logic.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-quizzes.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-quiz-wizard.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-certificate.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-contentflow.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-skills.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-credit-packages.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-credits.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-telephony.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-integrations.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-agent-tools.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-assets.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-group-coaching.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-rag.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-plan.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-feature-pages.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-gamification.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-booking.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-stripe-products.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-product-catalog.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-video-kurs.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-course-wizard.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-tool-generator.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-notifications.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-email-templates.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-onboarding-autoresponder.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-patches.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-members-v2.js?v=20260309-v96"></script>
-    <script src="/assets/js/settings-patches.js?v=20260309-v96"></script>
-    <script src="/assets/js/sidebar-patches.js?v=20260309-v96"></script>
-    <script src="/assets/js/superadmin-core.js?v=20260309-v96"></script>
-    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260309-v96"></script>
-    <script src="/assets/js/superadmin-tenants.js?v=20260309-v96"></script>
-    <script src="/assets/js/superadmin-finance.js?v=20260309-v96"></script>
-    <script src="/assets/js/superadmin-support.js?v=20260309-v96"></script>
-    <script src="/assets/js/superadmin-settings.js?v=20260309-v96"></script>
-    <script src="/assets/js/superadmin-providers.js?v=20260309-v96"></script>
-    <script src="/assets/js/superadmin-tutorial-videos.js?v=20260309-v96"></script>
-    <script src="/assets/js/admin-support.js?v=20260309-v96"></script>
+    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.15.0', env: 'production', debug: false };</script>
+    <script src="/assets/js/app.js?v=20260309-v97"></script>
+    <script src="/assets/js/guest-mode.js?v=20260309-v97"></script>
+    <script src="/assets/js/pages.js?v=20260309-v97"></script>
+    <script src="/assets/js/registration-pages.js?v=20260309-v97"></script>
+    <script src="/assets/js/public-landing.js?v=20260309-v97"></script>
+    <script src="/assets/js/public-legal.js?v=20260309-v97"></script>
+    <script src="/assets/js/legal-footer.js?v=20260309-v97"></script>
+    <script src="/assets/js/member-pages.js?v=20260309-v97"></script>
+    <script src="/assets/js/member-quiz.js?v=20260309-v97"></script>
+    <script src="/assets/js/member-course-quiz-patch.js?v=20260309-v97"></script>
+    <script src="/assets/js/member-certificate.js?v=20260309-v97"></script>
+    <script src="/assets/js/member-assets.js?v=20260309-v97"></script>
+    <script src="/assets/js/member-support.js?v=20260309-v97"></script>
+    <script src="/assets/js/member-video-player.js?v=20260309-v97"></script>
+    <script src="/assets/js/member-webinar-player.js?v=20260309-v97"></script>
+    <script src="/assets/js/missing-routes-patch.js?v=20260309-v97"></script>
+    <script src="/assets/js/community-v2.js?v=20260309-v97"></script>
+    <script src="/assets/js/chat-v2.js?v=20260309-v97"></script>
+    <script src="/assets/js/member-tool-chat.js?v=20260309-v97"></script>
+    <script src="/assets/js/coaching-room.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-coaching-setup.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-coaching-agent.js?v=20260309-v97"></script>
+    <script src="/assets/js/group-coaching-room.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-editors.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-ai-generator.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-course-editor-v2.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-ai-integration.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-email-settings.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-pages.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-landing-pages.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-legal-wizard.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-webinar-schedule.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-webinar-landing.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-webinar-wizard.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-webinar-ai-btn.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-landing-wizard.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-landing-editor.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-landing-editor-logic.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-lp-builder-core.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-lp-builder-sidebar.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-lp-builder-elements.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-lp-builder-settings.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-lp-builder-page.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-quizzes.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-quiz-wizard.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-certificate.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-contentflow.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-skills.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-credit-packages.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-credits.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-telephony.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-integrations.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-agent-tools.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-assets.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-group-coaching.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-rag.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-plan.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-feature-pages.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-gamification.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-booking.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-stripe-products.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-product-catalog.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-video-kurs.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-course-wizard.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-tool-generator.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-notifications.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-email-templates.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-onboarding-autoresponder.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-patches.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-members-v2.js?v=20260309-v97"></script>
+    <script src="/assets/js/settings-patches.js?v=20260309-v97"></script>
+    <script src="/assets/js/sidebar-patches.js?v=20260309-v97"></script>
+    <script src="/assets/js/superadmin-core.js?v=20260309-v97"></script>
+    <script src="/assets/js/superadmin-dashboard-v2.js?v=20260309-v97"></script>
+    <script src="/assets/js/superadmin-tenants.js?v=20260309-v97"></script>
+    <script src="/assets/js/superadmin-finance.js?v=20260309-v97"></script>
+    <script src="/assets/js/superadmin-support.js?v=20260309-v97"></script>
+    <script src="/assets/js/superadmin-settings.js?v=20260309-v97"></script>
+    <script src="/assets/js/superadmin-providers.js?v=20260309-v97"></script>
+    <script src="/assets/js/superadmin-tutorial-videos.js?v=20260309-v97"></script>
+    <script src="/assets/js/admin-support.js?v=20260309-v97"></script>
 </body>
 </html>
