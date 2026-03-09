@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes (Auth Required, kein Admin)
- * User, Chat, Feed, Coaching, Kurse, Credits, Notifications, etc.
+ * glulando — Member Routes v2.1 (Auth Required, kein Admin)
+ * v2.1: Member VSL Endpoints (my-vsls, status polling)
  */
 
 use Glulando\Controllers\AuthController;
@@ -18,6 +18,7 @@ use Glulando\Controllers\NotificationController;
 use Glulando\Controllers\CourseController;
 use Glulando\Controllers\WebinarController;
 use Glulando\Controllers\VslController;
+use Glulando\Controllers\MemberVslController;
 use Glulando\Controllers\CoachingController;
 use Glulando\Controllers\GroupCoachingController;
 use Glulando\Controllers\QuizController;
@@ -152,6 +153,11 @@ return function ($router) {
         $r->get('/webinars/{id}', [WebinarController::class, 'show']);
         $r->post('/webinars/{id}/register', [WebinarController::class, 'register']);
         $r->get('/vsls/{id}', [VslController::class, 'show']);
+
+        // ── Member VSLs (eigene erstellte VSLs) ───────────────────
+        $r->get('/my-vsls', [MemberVslController::class, 'index']);
+        $r->get('/my-vsls/{id}', [MemberVslController::class, 'show']);
+        $r->get('/my-vsls/{id}/status', [MemberVslController::class, 'status']);
 
         // ── Video Player (Kurs + Webinar) ─────────────────────────
         $r->get('/member/watch-progress/{video_id}', [VideoPlayerController::class, 'getProgress']);
