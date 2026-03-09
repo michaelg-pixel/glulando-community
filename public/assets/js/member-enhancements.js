@@ -1,35 +1,34 @@
 /**
  * glulando — Member Boot Enhancements v1.0
- * - Auto-Redirect zu /onboarding wenn nicht completed
- * - Enhanced Chat mit Quick-Action Chips
- * - Wöchentlicher KI-Report Widget
+ * - Auto-Redirect zu /onboarding wenn nicht completed (via Router.resolve hook)
+ * - Enhanced Chat mit Quick-Action Chips + Spracheingabe
  */
 
 // ═══════════════════════════════════════════════════
-// AUTO-ONBOARDING REDIRECT
+// AUTO-ONBOARDING REDIRECT (via Router.resolve hook)
 // ═══════════════════════════════════════════════════
 (function() {
-    const origBoot = Auth.init.bind(Auth);
-    Auth.init = async function() {
-        const result = await origBoot();
-        if (result && State.user?.role === 'member') {
+    let onboardingChecked = false;
+    const skipPaths = ['/onboarding','/login','/register','/signup','/forgot-password','/reset-password','/guest'];
+    const origResolve2 = Router.resolve.bind(Router);
+
+    Router.resolve = async function() {
+        await origResolve2();
+        const path = location.pathname;
+        if (!onboardingChecked && State.token && State.user?.role === 'member' && !skipPaths.includes(path)) {
+            onboardingChecked = true;
             try {
                 const status = await API.get('/onboarding/status');
-                if (status && !status.completed) {
-                    const path = location.pathname;
-                    if (path !== '/onboarding' && path !== '/login' && path !== '/register') {
-                        Router.navigate('/onboarding', true);
-                        return result;
-                    }
+                if (status && !status.completed && path !== '/onboarding') {
+                    Router.navigate('/onboarding', true);
                 }
             } catch(e) {}
         }
-        return result;
     };
 })();
 
 // ═══════════════════════════════════════════════════
-// ENHANCED CHAT — Quick Action Chips + Spracheingabe
+// ENHANCED CHAT — Quick Action Chips + Credit-Anzeige + Spracheingabe
 // ═══════════════════════════════════════════════════
 Router.add('/chat', async function PageChatV2(_, el) {
     Layout.setTitle('KI-Coach');
@@ -40,14 +39,14 @@ Router.add('/chat', async function PageChatV2(_, el) {
             <button class="gl-quick-chip" data-msg="Erstelle mir einen Instagram-Post für meine Nische">📸 Instagram Post</button>
             <button class="gl-quick-chip" data-msg="Gib mir 10 Content-Ideen für diese Woche">💡 10 Ideen</button>
             <button class="gl-quick-chip" data-msg="Schreibe mir eine Marketing-E-Mail">📧 E-Mail</button>
-            <button class="gl-quick-chip" data-msg="Erstelle mir einen Blog-Outline">📝 Blog Outline</button>
-            <button class="gl-quick-chip" data-msg="Analysiere mein Business und gib mir 3 konkrete Tipps">🎯 Business-Analyse</button>
+            <button class="gl-quick-chip" data-msg="Erstelle mir einen Blog-Outline">📝 Blog</button>
+            <button class="gl-quick-chip" data-msg="Analysiere mein Business und gib mir 3 konkrete Tipps">🎯 Analyse</button>
             <button class="gl-quick-chip" data-msg="Erstelle mir einen Wochenplan für mein Marketing">📅 Wochenplan</button>
         </div>
         <div class="chat-messages" id="chat-messages">
             <div class="chat-bubble ai">
                 <div class="agent-name">🤖 KI-Coach</div>
-                Hey ${H.esc(H.userName(State.user))}! Was möchtest du heute umsetzen? Wähle eine Schnellaktion oben oder schreib mir einfach. 💪
+                Hey ${H.esc(H.userName(State.user))}! Was möchtest du heute umsetzen? Wähle eine Schnellaktion oder schreib mir. 💪
             </div>
         </div>
         <div class="chat-typing hidden" id="chat-typing">KI-Coach schreibt...</div>
@@ -67,18 +66,17 @@ Router.add('/chat', async function PageChatV2(_, el) {
             const html = m.role !== 'user' && typeof renderMarkdown === 'function'
                 ? renderMarkdown(m.content) : H.esc(m.content);
             msgs.innerHTML += `<div class="chat-bubble ${m.role === 'user' ? 'user' : 'ai'}">
-                ${m.role !== 'user' ? '<div class="agent-name">🤖 KI-Coach</div>' : ''}${html}
-            </div>`;
+                ${m.role !== 'user' ? '<div class="agent-name">🤖 KI-Coach</div>' : ''}${html}</div>`;
         });
         msgs.scrollTop = msgs.scrollHeight;
     }
 
-    // Send Message
     const sendMsg = async () => {
         const input = document.getElementById('chat-input');
         const msg = input.value.trim();
         if (!msg) return;
         input.value = '';
+        input.disabled = true;
         const msgs = document.getElementById('chat-messages');
         msgs.innerHTML += `<div class="chat-bubble user">${H.esc(msg)}</div>`;
         msgs.scrollTop = msgs.scrollHeight;
@@ -86,11 +84,13 @@ Router.add('/chat', async function PageChatV2(_, el) {
 
         const res = await API.post('/chat/message', { message: msg, agent: 'coach' });
         document.getElementById('chat-typing').classList.add('hidden');
+        input.disabled = false;
+        input.focus();
 
         if (res?.message) {
             const html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
             msgs.innerHTML += `<div class="chat-bubble ai"><div class="agent-name">🤖 KI-Coach</div>${html}
-                ${res.credits ? `<div class="text-sm text-muted" style="margin-top:8px;font-size:11px;">💎 ${res.credits.used} Credit · Guthaben: ${res.credits.balance}</div>` : ''}
+                ${res.credits ? `<div style="margin-top:8px;font-size:11px;opacity:.5">💎 ${res.credits.used} Credit · Guthaben: ${res.credits.balance}</div>` : ''}
             </div>`;
         }
         msgs.scrollTop = msgs.scrollHeight;
@@ -102,10 +102,7 @@ Router.add('/chat', async function PageChatV2(_, el) {
     // Quick Action Chips
     document.getElementById('chat-chips')?.addEventListener('click', (e) => {
         const chip = e.target.closest('.gl-quick-chip');
-        if (chip) {
-            document.getElementById('chat-input').value = chip.dataset.msg;
-            sendMsg();
-        }
+        if (chip) { document.getElementById('chat-input').value = chip.dataset.msg; sendMsg(); }
     });
 
     // Spracheingabe
@@ -115,18 +112,13 @@ Router.add('/chat', async function PageChatV2(_, el) {
         micBtn.addEventListener('click', () => {
             if (recording) { rec?.stop(); return; }
             const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-            rec = new SR();
-            rec.lang = 'de-DE';
-            rec.interimResults = false;
+            rec = new SR(); rec.lang = 'de-DE'; rec.interimResults = false;
             rec.onstart = () => { recording = true; micBtn.style.color = '#ef4444'; micBtn.textContent = '⏹'; };
             rec.onresult = (e) => { document.getElementById('chat-input').value = e.results[0][0].transcript; sendMsg(); };
             rec.onerror = () => {};
             rec.onend = () => { recording = false; micBtn.style.color = ''; micBtn.textContent = '🎤'; };
             rec.start();
         });
-    } else if (micBtn) {
-        micBtn.style.opacity = '.3';
-        micBtn.title = 'Nicht unterstützt';
-    }
+    } else if (micBtn) { micBtn.style.opacity = '.3'; }
 
 }, { auth: true });
