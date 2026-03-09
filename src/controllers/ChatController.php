@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Chat Controller v4.2 — VSL CREATOR + TOOL GENERATOR
+ * glulando.de — Chat Controller v4.3 — VSL CREATOR + TOOL GENERATOR
+ * v4.3: VSL Instructions mit dynamischer TTS-Verfuegbarkeit (webapp_id)
  * v4.2: Member kann VSL direkt im Chat erstellen (MemberVslHandler)
  * v4.1: Tool Generator im Chat + ProductAgentController
  */
@@ -362,7 +363,7 @@ class ChatController
         if ($agent->agent_key === 'coach') {
             $parts[] = $this->getMemoryInstructions();
             $parts[] = $this->getToolGeneratorInstructions();
-            $parts[] = MemberVslHandler::getInstructions();
+            $parts[] = MemberVslHandler::getInstructions($webapp->id);
         }
 
         $parts[] = $this->getBehaviorRules($agent->agent_key);
