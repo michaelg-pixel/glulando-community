@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Landing Page Wizard Controller v5.1
- * FIX: suggest() — Objekte zu Strings flatten + besserer Prompt
+ * glulando.de — Landing Page Wizard Controller v6.0
+ * NEU: headlines-Phase mit 3 Varianten (Pre-Headline + Headline + Subheadline)
+ * NEU: Verbesserter genHtml-Prompt für professionelle Seiten
  * 
- * Phasen: type→topic→audience→reference→colors→style→video→images→content→trust→conversion→optin_extras→preview
+ * Phasen: type→topic→audience→reference→colors→style→video→images→content→headlines→trust→conversion→optin_extras→preview
  */
 namespace Glulando\Controllers;
 
@@ -64,6 +65,7 @@ class LandingPageWizardController
             'video'        => $this->phVideo($msg, $a, $s),
             'images'       => $this->phImages($msg, $a, $s, $wid),
             'content'      => $this->phContent($msg, $a, $s, $wid),
+            'headlines'    => $this->phHeadlines($msg, $a, $s, $wid),
             'trust'        => $this->phTrust($msg, $a, $s),
             'conversion'   => $this->phConversion($msg, $a, $s),
             'optin_extras' => $this->phOptin($msg, $a, $s),
@@ -288,8 +290,71 @@ class LandingPageWizardController
         if (!$m) return $this->askContent($s);
         $s['content_input'] = $m;
         $st = $this->genStructure($s, $w); if ($st) $s = array_merge($s, $st);
-        return ['reply'=>"Content steht! ✅\n\n**Social Proof**:\n• Testimonials?\n• Bekannt aus...?\n• Zahlen?",'phase'=>'trust','state'=>$s,
-            'buttons'=>[['label'=>'⏩ KI generiert','action'=>'auto'],['label'=>'➡️ Skip','action'=>'skip']]]; }
+        // Headline-Varianten anzeigen
+        $v = $s['headline_variants'] ?? [];
+        if (count($v) >= 2) {
+            $msg = "💡 **Headline-Vorschlaege:**\n\n";
+            foreach ($v as $i => $h) {
+                $pre = $h['pre'] ?? '';
+                $hl = $h['headline'] ?? '';
+                $sub = $h['sub'] ?? '';
+                $msg .= "**Option " . ($i + 1) . ":**\n";
+                if ($pre) $msg .= "_{$pre}_\n";
+                $msg .= "**{$hl}**\n";
+                if ($sub) $msg .= "{$sub}\n";
+                $msg .= "\n";
+            }
+            $msg .= "Welche Headline gefaellt dir? Oder schreib deine eigene!";
+            $btns = [];
+            foreach ($v as $i => $h) {
+                $short = mb_substr($h['headline'] ?? '', 0, 30);
+                $btns[] = ['label' => "✅ Option " . ($i + 1), 'action' => "hl:{$i}"];
+            }
+            $btns[] = ['label' => '✏️ Eigene Headline', 'action' => 'hl:custom'];
+            return ['reply' => $msg, 'phase' => 'headlines', 'state' => $s, 'buttons' => $btns];
+        }
+        // Fallback: keine Varianten, direkt weiter
+        return $this->afterHeadline($s);
+    }
+
+    private function phHeadlines(string $m, ?string $a, array $s, int $w): array {
+        if ($a && str_starts_with($a, 'hl:')) {
+            $idx = substr($a, 3);
+            if ($idx === 'custom') {
+                $s['awaiting_custom_hl'] = true;
+                return ['reply' => "✏️ Schreib deine **Headline** — ich erstelle Pre-Headline und Subheadline automatisch dazu:", 'phase' => 'headlines', 'state' => $s];
+            }
+            $v = $s['headline_variants'][(int)$idx] ?? null;
+            if ($v) {
+                $s['pre_headline'] = $v['pre'] ?? '';
+                $s['headline'] = $v['headline'] ?? $s['headline'] ?? '';
+                $s['subheadline'] = $v['sub'] ?? $s['subheadline'] ?? '';
+            }
+            return $this->afterHeadline($s);
+        }
+        if (!empty($s['awaiting_custom_hl']) && $m) {
+            unset($s['awaiting_custom_hl']);
+            $s['headline'] = $m;
+            try {
+                $r = $this->ai->chat('Conversion-Copywriter. NUR JSON: {"pre":"kurze Pre-Headline (5-8 Woerter)","sub":"Subheadline (1 Satz, Nutzenversprechen)"}',
+                    [['role'=>'user','content'=>"Headline: \"{$m}\"\nThema: {$s['topic']}\nZielgruppe: {$s['audience']}\nTyp: {$s['page_type']}"]], '', $w, 0.8, 200);
+                $p = $this->pj($r['content'] ?? '');
+                if ($p) { $s['pre_headline'] = $p['pre'] ?? ''; $s['subheadline'] = $p['sub'] ?? ''; }
+            } catch (\Throwable $e) {}
+            return $this->afterHeadline($s);
+        }
+        return ['reply' => 'Waehle eine Option oder schreib deine eigene Headline:', 'phase' => 'headlines', 'state' => $s];
+    }
+
+    private function afterHeadline(array $s): array {
+        $msg = "Headline steht! ✅\n\n";
+        if (!empty($s['pre_headline'])) $msg .= "_{$s['pre_headline']}_\n";
+        $msg .= "**{$s['headline']}**\n";
+        if (!empty($s['subheadline'])) $msg .= "{$s['subheadline']}\n";
+        $msg .= "\n**Social Proof:**\n• Testimonials?\n• Bekannt aus...?\n• Zahlen?";
+        return ['reply' => $msg, 'phase' => 'trust', 'state' => $s,
+            'buttons' => [['label' => '⏩ KI generiert', 'action' => 'auto'], ['label' => '➡️ Skip', 'action' => 'skip']]];
+    }
 
     private function phTrust(string $m, ?string $a, array $s): array {
         if ($a === 'skip') { $s['trust'] = ''; return $this->askConv($s); }
@@ -345,7 +410,9 @@ class LandingPageWizardController
         $hasEnough = $balance >= $totalCredits;
 
         $msg = "📋 **Zusammenfassung:**\n\n📌 Typ: {$t}\n💡 Thema: {$s['topic']}\n👥 Zielgruppe: {$s['audience']}\n🎨 Primary: {$s['primary_color']}\n📐 Font: {$s['font']}\n🔧 Features: ".(implode(' • ',$f)?:'Keine')."\n";
+        if (!empty($s['pre_headline'])) $msg .= "📝 Pre-Headline: {$s['pre_headline']}\n";
         if (!empty($s['headline'])) $msg .= "📝 Headline: {$s['headline']}\n";
+        if (!empty($s['subheadline'])) $msg .= "📝 Subheadline: {$s['subheadline']}\n";
         if (!empty($s['mockup_url'])) $msg .= "📦 3D Mockup: ✅ generiert\n";
         if (!empty($s['rag_context'])) $msg .= "\n📚 **Wissensdatenbank wird fuer Texte & Stil genutzt**\n";
 
@@ -448,35 +515,110 @@ class LandingPageWizardController
 
     private function genStructure(array $s, int $w): ?array {
         $ragCtx = !empty($s['rag_context']) ? $s['rag_context'] : $this->getRagContext($w, "{$s['topic']} {$s['audience']} Angebot Vorteile");
-        $p = "Textstruktur fuer {$s['page_type']}. Thema: \"{$s['topic']}\", Zielgruppe: {$s['audience']}, Input: {$s['content_input']}.\n{$ragCtx}\nJSON: {\"headline\":\"...\",\"subheadline\":\"...\",\"benefits\":[],\"pain_points\":[],\"transformation\":\"...\",\"cta_text\":\"...\",\"optin_headline\":\"...\",\"optin_button\":\"...\"}";
-        try { $r = $this->ai->chat('Conversion-Copywriter. NUR JSON. Deutsch.',
-            [['role'=>'user','content'=>$p]], '', $w, 0.8, 800);
+        $p = "Textstruktur fuer {$s['page_type']}. Thema: \"{$s['topic']}\", Zielgruppe: {$s['audience']}, Input: {$s['content_input']}.\n{$ragCtx}\n"
+            . "JSON mit GENAU diesem Format:\n"
+            . "{\"pre_headline\":\"Kurzer Teaser (5-8 Woerter, z.B. 'Fuer alle die endlich...')\","
+            . "\"headline\":\"Starke Hauptheadline\","
+            . "\"subheadline\":\"Nutzenversprechen in einem Satz\","
+            . "\"headline_variants\":["
+            . "{\"pre\":\"Pre-Headline Variante 1\",\"headline\":\"Headline Variante 1\",\"sub\":\"Subheadline 1\"},"
+            . "{\"pre\":\"Pre-Headline Variante 2\",\"headline\":\"Headline Variante 2\",\"sub\":\"Subheadline 2\"},"
+            . "{\"pre\":\"Pre-Headline Variante 3\",\"headline\":\"Headline Variante 3\",\"sub\":\"Subheadline 3\"}"
+            . "],\"benefits\":[\"...\"],\"pain_points\":[\"...\"],\"transformation\":\"...\",\"cta_text\":\"...\",\"optin_headline\":\"...\",\"optin_button\":\"...\"}";
+        try { $r = $this->ai->chat('Conversion-Copywriter. NUR JSON. Deutsch. Jede Headline-Variante hat einen anderen Ansatz: emotional, nutzenorientiert, neugierig-machend.',
+            [['role'=>'user','content'=>$p]], '', $w, 0.9, 1200);
             return $this->pj($r['content']??'');
-        } catch (\Throwable $e) { return ['headline'=>$s['topic'],'subheadline'=>'','benefits'=>['Schnell','Einfach','Effektiv'],'cta_text'=>'Jetzt starten']; } }
+        } catch (\Throwable $e) { return ['headline'=>$s['topic'],'subheadline'=>'','benefits'=>['Schnell','Einfach','Effektiv'],'cta_text'=>'Jetzt starten',
+            'headline_variants'=>[['pre'=>'Endlich verfuegbar','headline'=>$s['topic'],'sub'=>'Starte jetzt durch'],['pre'=>'Neu','headline'=>$s['topic'],'sub'=>'Dein Weg zum Erfolg'],['pre'=>'Exklusiv','headline'=>$s['topic'],'sub'=>'Jetzt entdecken']]]; } }
 
     private function genHtml(array $s, int $w): string {
         $j = json_encode($s, JSON_UNESCAPED_UNICODE);
-        $extras = '';
-        if (!empty($s['animations'])) $extras .= "- Scroll-Animationen (fadeInUp via IntersectionObserver)\n";
-        if (!empty($s['video']) && $s['video'] !== 'generate_later') $extras .= "- Hero-Video: {$s['video']} (responsive 16:9 iframe)\n";
-        if (!empty($s['countdown'])) $extras .= "- Countdown-Timer (24h, JavaScript)\n";
-        if (!empty($s['scarcity'])) $extras .= "- Scarcity-Badge\n";
-        if (!empty($s['exit_popup'])) $extras .= "- Exit-Intent Popup\n";
-        if (!empty($s['mockup_url'])) $extras .= "- 3D Produktbox Bild: <img src=\"{$s['mockup_url']}\" class=\"max-w-[300px] mx-auto drop-shadow-2xl\">\n";
-        elseif (!empty($s['want_cover']) && $s['want_cover']==='3d_box') $extras .= "- 3D Produktbox CSS\n";
-        if (!empty($s['ar_type']) && $s['ar_type']==='popup') $extras .= "- Opt-in als Popup\n";
-        if (!empty($s['autoresponder_code'])) $extras .= "- Autoresponder: {$s['autoresponder_code']}\n";
-        if (!empty($s['custom_images'])) $extras .= "- Bilder: {$s['custom_images']}\n";
         $isO = ($s['page_type']??'') === 'optin';
-        $form = $isO ? "- Opt-in Formular (Name+E-Mail+Button)\n" : "- CTA-Button\n";
-        $ragCtx = !empty($s['rag_context']) ? "\n\nKONTEXT AUS WISSENSDATENBANK:\n{$s['rag_context']}\n" : '';
+        $pre = $s['pre_headline'] ?? '';
+        $hl = $s['headline'] ?? $s['topic'] ?? '';
+        $sub = $s['subheadline'] ?? '';
+        $benefits = $s['benefits'] ?? [];
+        $pains = $s['pain_points'] ?? [];
+        $transform = $s['transformation'] ?? '';
+        $cta = $s['cta_text'] ?? ($isO ? 'Jetzt eintragen' : 'Jetzt sichern');
+        $trust = $s['trust'] ?? '';
+        $pri = $s['primary_color'] ?? '#2563EB';
+        $bg = $s['bg_color'] ?? '#FFFFFF';
+        $txt = $s['text_color'] ?? '#1E293B';
+        $font = $s['font'] ?? 'Inter';
+
+        $benefitsList = '';
+        foreach ($benefits as $b) { $benefitsList .= "   - {$b}\n"; }
+        $painsList = '';
+        foreach ($pains as $p) { $painsList .= "   - {$p}\n"; }
+
+        $extras = '';
+        if (!empty($s['animations'])) $extras .= "- Scroll-Animationen: Jede Section mit fadeInUp via IntersectionObserver (threshold:0.15, translateY:30px→0)\n";
+        if (!empty($s['video']) && $s['video'] !== 'generate_later') $extras .= "- Hero-Video einbetten: {$s['video']} (responsive 16:9 iframe, border-radius:16px, box-shadow)\n";
+        if (!empty($s['countdown'])) $extras .= "- Countdown-Timer: Animierter Timer in Hero oder vor CTA (24h, JS-basiert, zeigt HH:MM:SS)\n";
+        if (!empty($s['scarcity'])) $extras .= "- Scarcity-Bar: Farbiger Balken unter Hero ('Nur noch X Plaetze frei!', pulsierender roter Dot)\n";
+        if (!empty($s['exit_popup'])) $extras .= "- Exit-Intent Popup: Overlay bei mouseout/touchend mit letztem CTA + 10%-Rabatt Angebot\n";
+        if (!empty($s['mockup_url'])) $extras .= "- 3D Produktbox: <img src=\"{$s['mockup_url']}\" style=\"max-width:320px;margin:0 auto;display:block;filter:drop-shadow(0 20px 40px rgba(0,0,0,.2))\" alt=\"Produkt\">\n";
+        elseif (!empty($s['want_cover']) && $s['want_cover']==='3d_box') $extras .= "- CSS 3D-Produktbox erstellen (perspective, transform, gradient-Seiten)\n";
+        if (!empty($s['ar_type']) && $s['ar_type']==='popup') $extras .= "- Opt-in als Popup-Modal statt inline\n";
+        if (!empty($s['autoresponder_code'])) $extras .= "- Autoresponder Embed: {$s['autoresponder_code']}\n";
+        if (!empty($s['custom_images'])) $extras .= "- Bilder einbauen: {$s['custom_images']}\n";
+
+        $ragCtx = !empty($s['rag_context']) ? "\n\nKONTEXT AUS WISSENSDATENBANK — uebernimm Tonalitaet und Stil:\n{$s['rag_context']}\n" : '';
         $styleRef = !empty($s['style_reference']) ? "\nREFERENZ-STIL:\n{$s['style_reference']}\n" : '';
-        $p = "KOMPLETTE responsive Landing Page als HTML+inline <style>+<script>.\nDaten:{$j}\n{$ragCtx}{$styleRef}\nREGELN:\n- Mobile-first, max-width:960px\n- Google Fonts @import: {$s['font']}\n- Farben: Primary={$s['primary_color']}, BG={$s['bg_color']}, Text={$s['text_color']}\n{$extras}{$form}"
-            ."- Sections: Hero→Pain Points→Benefits(Icons)→Transformation→Testimonials→FAQ(3)→CTA→Footer(/p/impressum,/p/datenschutz)\n- Agentur-Qualitaet\n- NUR HTML";
-        try { $r = $this->ai->chat('Elite-Webdesigner. NUR HTML. Uebernimm Tonalitaet und Stil aus dem Kontext.',
-            [['role'=>'user','content'=>$p]], '', $w, 0.7, 4000);
+
+        $sectionGuide = $isO ? "Hero(Pre-Headline+Headline+Subheadline+Opt-in-Formular) → Problem(3 Pain Points) → Loesung(Was bekommt man?) → 3 Benefits(mit Icons/Emojis) → Social Proof(Testimonial oder Zahlen) → Finaler CTA(Opt-in wiederholen) → Footer"
+            : "Hero(Pre-Headline+Headline+Subheadline+CTA) → Problem(Emotional, 3 Pain Points) → Loesung(Transformation, Vorher→Nachher) → Benefits(3-5, mit Icons) → Features/Module(Was ist enthalten?) → Social Proof(3 Testimonials, Sterne) → Garantie(Geld-zurueck Badge) → Preis/CTA(Preis-Box oder grosser Button) → FAQ(3-5 Fragen, Akkordeon) → Finaler CTA(Letzter Push) → Footer(Impressum/Datenschutz Links)";
+
+        $p = <<<PROMPT
+Erstelle eine KOMPLETTE, PROFESSIONELLE Landing Page als reines HTML mit inline <style> und <script>.
+
+TEXTE (PFLICHT — verwende diese exakt):
+- Pre-Headline: "{$pre}"
+- Headline: "{$hl}"
+- Subheadline: "{$sub}"
+- Benefits:
+{$benefitsList}
+- Pain Points:
+{$painsList}
+- Transformation: "{$transform}"
+- CTA-Text: "{$cta}"
+- Trust/Social Proof: "{$trust}"
+
+DESIGN-VORGABEN:
+- Google Font @import: {$font}
+- Primary: {$pri} | Background: {$bg} | Text: {$txt}
+- Mobile-first responsive, max-width: 960px zentriert
+- Professionelles Design mit viel Whitespace, grossen Abstaenden zwischen Sections
+- Jede Section hat eigene Hintergrundfarbe (alternierend: hell/dunkel/Primary-tint)
+- Buttons: Abgerundet (border-radius:12px), gross (padding:18px 40px), mit Hover-Effekt und box-shadow
+- Headlines: Grosse font-sizes (clamp-basiert), font-weight:800
+- Emojis oder SVG-Icons bei Benefits und Features
+
+SECTION-REIHENFOLGE (ALLE Sections MUESSEN vorhanden sein):
+{$sectionGuide}
+
+EXTRAS:
+{$extras}
+
+QUALITAETS-REGELN:
+- JEDE Section muss echten, sichtbaren Content haben — KEINE leeren Sections
+- Mindestens 8 Sections mit substanziellem Inhalt
+- Benefits als visuelles Grid (2 oder 3 Spalten auf Desktop, 1 auf Mobile)
+- Testimonials mit Namen, Rolle, Sternebewertung (★★★★★), Zitat in Anfuehrungszeichen
+- FAQ als klickbares Akkordeon (details/summary HTML)
+- Footer mit Links: <a href="/p/impressum">Impressum</a> | <a href="/p/datenschutz">Datenschutz</a> | <a href="/p/agb">AGB</a>
+- CTA-Buttons erscheinen mindestens 3x auf der Seite (Hero, Mitte, Ende)
+- Insgesamt mindestens 800 Woerter sichtbarer Text
+{$ragCtx}{$styleRef}
+
+WICHTIG: Antworte NUR mit dem HTML-Code. Kein Markdown, keine Erklaerung. Der Output muss eine vollstaendige, sofort nutzbare Webseite sein.
+PROMPT;
+
+        try { $r = $this->ai->chat('Du bist ein Elite-Webdesigner und Conversion-Copywriter. Du erstellst Landing Pages in Agentur-Qualitaet. Jede Seite hat mindestens 8 vollstaendige Sections mit echtem Content. NIEMALS leere Sections oder Platzhalter.',
+            [['role'=>'user','content'=>$p]], '', $w, 0.7, 8000);
             $h = $r['content']??''; $h = preg_replace('/^```(?:html)?\s*/m','',$h); return preg_replace('/\s*```$/m','',trim($h));
-        } catch (\Throwable $e) { return '<div style="max-width:960px;margin:0 auto;padding:60px 20px;text-align:center"><h1>'.htmlspecialchars($s['topic']).'</h1></div>'; } }
+        } catch (\Throwable $e) { return '<div style="max-width:960px;margin:0 auto;padding:60px 20px;text-align:center"><h1>'.htmlspecialchars($s['topic']).'</h1><p>'.htmlspecialchars($s['subheadline']??'').'</p></div>'; } }
 
     private function genTy(array $s, int $w): string {
         try { $r = $this->ai->chat('HTML only.', [['role'=>'user','content'=>"Danke-Seite. Thema:{$s['topic']}, P={$s['primary_color']},BG={$s['bg_color']},T={$s['text_color']},F={$s['font']}. Checkmark, Danke. max640px. NUR HTML."]], '', $w, 0.7, 2000);
@@ -488,7 +630,6 @@ class LandingPageWizardController
 
     /**
      * Suggest options via AI — ALWAYS returns flat string array
-     * Handles AI returning objects like {"zielgruppe":"X","beschreibung":"Y"} by extracting first short value
      */
     private function suggest(int $w, string $topic): array {
         try {
@@ -497,20 +638,16 @@ class LandingPageWizardController
                 [['role'=>'user','content'=>$prompt]], '', $w, 0.9, 200);
             $x = $this->pj($r['content'] ?? '');
             if (!is_array($x) || count($x) === 0) return ['Coaches','Selbststaendige','Unternehmer','Einsteiger'];
-            // Flatten: if AI returned objects instead of strings, extract first short string value
             $flat = [];
             foreach (array_slice($x, 0, 4) as $item) {
                 if (is_string($item)) { $flat[] = $item; continue; }
                 if (is_array($item)) {
-                    // Try common keys first
                     foreach (['label','name','text','title','zielgruppe','kategorie','option'] as $k) {
                         if (!empty($item[$k]) && is_string($item[$k])) { $flat[] = $item[$k]; continue 2; }
                     }
-                    // Fallback: first short string value
                     foreach ($item as $v) {
                         if (is_string($v) && mb_strlen($v) <= 40) { $flat[] = $v; continue 2; }
                     }
-                    // Last resort: first string value truncated
                     foreach ($item as $v) {
                         if (is_string($v)) { $flat[] = mb_substr($v, 0, 35) . '...'; continue 2; }
                     }
