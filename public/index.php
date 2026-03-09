@@ -47,17 +47,13 @@ $params = [];
 $cors = new \Glulando\Middleware\CorsMiddleware();
 $cors->handle($params);
 
-// Hauptdomain → Coming Soon (kein SPA, kein Login-Redirect)
+// Hauptdomain → Coming Soon NUR auf Root-Pfad "/"
 $host = $_SERVER['HTTP_HOST'] ?? '';
 $uri = $_SERVER['REQUEST_URI'] ?? '/';
-if (($host === 'glulando.de' || $host === 'www.glulando.de') && !str_starts_with($uri, '/api/')) {
-    // Statische Assets durchlassen
-    $ext = pathinfo(parse_url($uri, PHP_URL_PATH), PATHINFO_EXTENSION);
-    if (!in_array($ext, ['css','js','png','jpg','jpeg','svg','ico','woff2','woff','ttf','map'])) {
-        require __DIR__ . '/views/coming-soon.php';
-        exit;
-    }
-    return false;
+$path = parse_url($uri, PHP_URL_PATH);
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/') {
+    require __DIR__ . '/views/coming-soon.php';
+    exit;
 }
 
 // Tenant Resolution
@@ -99,7 +95,7 @@ if (str_starts_with($uri, '/api/')) {
     exit;
 }
 
-// SPA (nur Subdomains / Custom Domains)
+// SPA
 $requestPath = parse_url($uri, PHP_URL_PATH);
 $ext = pathinfo($requestPath, PATHINFO_EXTENSION);
 if (in_array($ext, ['css','js','png','jpg','jpeg','svg','ico','woff2','woff','ttf','map'])) {
