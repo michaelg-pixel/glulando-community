@@ -47,6 +47,19 @@ $params = [];
 $cors = new \Glulando\Middleware\CorsMiddleware();
 $cors->handle($params);
 
+// Hauptdomain → Coming Soon (kein SPA, kein Login-Redirect)
+$host = $_SERVER['HTTP_HOST'] ?? '';
+$uri = $_SERVER['REQUEST_URI'] ?? '/';
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && !str_starts_with($uri, '/api/')) {
+    // Statische Assets durchlassen
+    $ext = pathinfo(parse_url($uri, PHP_URL_PATH), PATHINFO_EXTENSION);
+    if (!in_array($ext, ['css','js','png','jpg','jpeg','svg','ico','woff2','woff','ttf','map'])) {
+        require __DIR__ . '/views/coming-soon.php';
+        exit;
+    }
+    return false;
+}
+
 // Tenant Resolution
 $tenant = new \Glulando\Middleware\TenantMiddleware();
 $tenant->handle($params);
@@ -59,7 +72,6 @@ try {
     );
     
     if ($maintenance && $maintenance->value === 'true') {
-        $uri = $_SERVER['REQUEST_URI'] ?? '';
         if (!str_starts_with($uri, '/api/health') && !str_starts_with($uri, '/api/v1/auth/login')) {
             http_response_code(503);
             header('Content-Type: application/json');
@@ -81,14 +93,13 @@ $registerRoutes = require __DIR__ . '/../src/routes/api.php';
 $registerRoutes($router);
 
 $method = $_SERVER['REQUEST_METHOD'];
-$uri = $_SERVER['REQUEST_URI'];
 
 if (str_starts_with($uri, '/api/')) {
     $router->dispatch($method, $uri);
     exit;
 }
 
-// SPA
+// SPA (nur Subdomains / Custom Domains)
 $requestPath = parse_url($uri, PHP_URL_PATH);
 $ext = pathinfo($requestPath, PATHINFO_EXTENSION);
 if (in_array($ext, ['css','js','png','jpg','jpeg','svg','ico','woff2','woff','ttf','map'])) {
