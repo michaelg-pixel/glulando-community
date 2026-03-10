@@ -1,7 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Core v1.9
- * DnD: Ganzes Element draggable, position-aware Drop
- * Kein Handle-Restriction — einfach greifen und ziehen
+ * glulando.de — Visual Page Builder Core v2.0
+ * Fix: stopPropagation in onElDragStart — Section-dragstart ueberschreibt dragData nicht mehr
  */
 window.LPBuilder = (function() {
     var pageId = 0;
@@ -185,7 +184,6 @@ window.LPBuilder = (function() {
 
                     var ct = document.createElement('div'); ct.className = 'b-el-content';
                     ct.innerHTML = window.LPBuilderElements ? LPBuilderElements.render(el) : '<div>' + el.type + '</div>';
-                    // Verhindere nativen Drag auf Links/Bildern + contenteditable Interferenz
                     ct.querySelectorAll('a,img').forEach(function(n) { n.draggable = false; });
                     ct.querySelectorAll('[contenteditable]').forEach(function(n) { n.draggable = false; });
                     w.appendChild(ct);
@@ -239,25 +237,24 @@ window.LPBuilder = (function() {
         if (u.content) el.content = Object.assign({}, el.content, u.content); if (u.styles) el.styles = Object.assign({}, el.styles, u.styles); changed(); render();
     }
 
-    // ─── DnD — position-aware v1.9 ───
+    // ─── DnD — position-aware v2.0 ───
     function onElDragStart(e) {
-        // Nicht starten wenn aus contenteditable
         if (e.target.closest && e.target.closest('[contenteditable=true]')) {
             e.preventDefault(); return;
         }
         var w = e.target.closest('.b-element'); if (!w) return;
+        // KRITISCH: Bubbling stoppen damit Section-dragstart nicht dragData ueberschreibt
+        e.stopPropagation();
         dragData = { type: 'move', sec: +w.dataset.sec, col: +w.dataset.col, el: +w.dataset.el };
         e.dataTransfer.effectAllowed = 'copyMove';
         e.dataTransfer.setData('text/plain', 'move');
         w.style.opacity = '0.35';
-        // Debug
-        console.log('[DnD] dragstart move', dragData);
+        console.log('[DnD] dragstart move', JSON.stringify(dragData));
     }
     function onElDragEnd(e) {
         var w = e.target.closest('.b-element');
         if (w) w.style.opacity = '';
         hideDndInd(); dragData = null; _dropIdx = -1;
-        console.log('[DnD] dragend');
     }
     function onColDragOver(e) {
         e.preventDefault();
@@ -285,11 +282,12 @@ window.LPBuilder = (function() {
         hideDndInd();
         _dropIdx = -1;
 
-        console.log('[DnD] drop tS=' + tS + ' tC=' + tC + ' idx=' + idx + ' dragData=', dragData);
+        console.log('[DnD] drop tS=' + tS + ' tC=' + tC + ' idx=' + idx + ' dragData=' + JSON.stringify(dragData));
 
         // Neues Element von Sidebar
         var nt = e.dataTransfer.getData('element-type');
         if (nt) {
+            console.log('[DnD] sidebar drop type=' + nt);
             var ne = window.LPBuilderElements ? LPBuilderElements.create(nt) : { id: 'e_' + rnd(), type: nt, content: {}, styles: {} };
             data.sections[tS].columns[tC].elements.splice(idx, 0, ne);
             changed(); render(); selectElement(tS, tC, idx);
@@ -304,9 +302,11 @@ window.LPBuilder = (function() {
             if (mv) {
                 if (dragData.sec === tS && dragData.col === tC && dragData.el < idx) idx--;
                 data.sections[tS].columns[tC].elements.splice(idx, 0, mv);
-                console.log('[DnD] moved element to idx=' + idx);
+                console.log('[DnD] MOVED from el=' + dragData.el + ' to idx=' + idx);
                 changed(); render();
             }
+        } else {
+            console.log('[DnD] NOT MOVED — dragData:', JSON.stringify(dragData));
         }
         dragData = null;
     }
@@ -316,10 +316,23 @@ window.LPBuilder = (function() {
             var h = sec.querySelector('.b-sec-drag'); if (!h) return;
             h.addEventListener('mousedown', function() { sec.draggable = true; });
             sec.addEventListener('dragend', function() { sec.draggable = false; sec.classList.remove('b-dragging'); });
-            sec.addEventListener('dragstart', function() { dragData = { type: 'section', idx: +sec.dataset.idx }; sec.classList.add('b-dragging'); });
+            sec.addEventListener('dragstart', function(e) {
+                // Nur fuer Section-Drag, nicht fuer Element-Drag (der stoppt Propagation)
+                dragData = { type: 'section', idx: +sec.dataset.idx };
+                sec.classList.add('b-dragging');
+            });
             sec.addEventListener('dragover', function(e) { if (dragData && dragData.type === 'section') { e.preventDefault(); sec.classList.add('b-sec-over'); } });
             sec.addEventListener('dragleave', function() { sec.classList.remove('b-sec-over'); });
-            sec.addEventListener('drop', function() { sec.classList.remove('b-sec-over'); if (!dragData || dragData.type !== 'section') return; var f = dragData.idx, t = +sec.dataset.idx; if (f === t) return; var m = data.sections.splice(f, 1)[0]; data.sections.splice(t, 0, m); changed(); render(); dragData = null; });
+            sec.addEventListener('drop', function(e) {
+                sec.classList.remove('b-sec-over');
+                if (!dragData || dragData.type !== 'section') return;
+                e.stopPropagation();
+                var f = dragData.idx, t = +sec.dataset.idx;
+                if (f === t) return;
+                var m = data.sections.splice(f, 1)[0];
+                data.sections.splice(t, 0, m);
+                changed(); render(); dragData = null;
+            });
         });
     }
 
