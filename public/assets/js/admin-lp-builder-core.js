@@ -1,6 +1,7 @@
 /**
- * glulando.de — Visual Page Builder Core v1.5
- * Position-aware DnD direkt integriert (kein externer Patch noetig)
+ * glulando.de — Visual Page Builder Core v1.6
+ * Position-aware DnD direkt integriert
+ * Fix: dropEffect nicht mehr hart auf 'move' gesetzt (Sidebar-Kompatibilitaet)
  */
 window.LPBuilder = (function() {
     var pageId = 0;
@@ -65,12 +66,10 @@ window.LPBuilder = (function() {
         var primary = gs.primaryColor || '#8b5cf6';
         var bg = gs.bgColor || '#ffffff';
         var text = gs.textColor || '#1f2937';
-
         var h = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             + '<link href="https://fonts.googleapis.com/css2?family=' + encodeURIComponent(font) + ':wght@400;600;700;800&display=swap" rel="stylesheet">'
             + '<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:"' + font + '",system-ui,sans-serif;color:' + text + ';background:' + bg + ';line-height:1.6}'
             + 'img{max-width:100%;height:auto}a{color:inherit}details summary{cursor:pointer}</style></head><body>';
-
         data.sections.forEach(function(sec) {
             var sBg = sec.bg || bg;
             var sPad = sec.padding || '60px 0';
@@ -232,11 +231,11 @@ window.LPBuilder = (function() {
         if (u.content) el.content = Object.assign({}, el.content, u.content); if (u.styles) el.styles = Object.assign({}, el.styles, u.styles); changed(); render();
     }
 
-    // ─── DnD — position-aware v1.5 ───
+    // ─── DnD — position-aware v1.6 ───
     function onElDragStart(e) {
         var w = e.target.closest('.b-element'); if (!w) return;
         dragData = { type: 'move', sec: +w.dataset.sec, col: +w.dataset.col, el: +w.dataset.el };
-        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.effectAllowed = 'copyMove';
         e.dataTransfer.setData('text/plain', 'move');
         w.style.opacity = '0.35';
     }
@@ -248,7 +247,7 @@ window.LPBuilder = (function() {
         e.preventDefault();
         var col = e.currentTarget;
         col.classList.add('b-col-over');
-        e.dataTransfer.dropEffect = 'move';
+        // Kein dropEffect setzen — Browser waehlt automatisch passend zu effectAllowed
         _dropIdx = calcDropIdx(col, e.clientY);
         showDndInd(col, _dropIdx);
     }
@@ -282,7 +281,6 @@ window.LPBuilder = (function() {
             var srcEls = data.sections[dragData.sec].columns[dragData.col].elements;
             var mv = srcEls.splice(dragData.el, 1)[0];
             if (mv) {
-                // Index korrigieren bei gleicher Spalte
                 if (dragData.sec === tS && dragData.col === tC && dragData.el < idx) idx--;
                 data.sections[tS].columns[tC].elements.splice(idx, 0, mv);
                 changed(); render();
