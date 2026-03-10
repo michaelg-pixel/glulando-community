@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v1.8
- * Fix: Image FX (shadow, border, filter, hover, link) in Publish-HTML
+ * glulando.de — Visual Page Builder Controller v1.9
+ * + Button FX (shadow, animation, hover, icon) in Publish-HTML
  */
 namespace Glulando\Controllers;
 
@@ -24,7 +24,6 @@ class LandingPageBuilderController
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $id = $params['id'] ?? '';
-
         if ($id === 'new') {
             Response::success([
                 'page' => ['id' => 'new', 'title' => 'Neue Seite', 'slug' => '', 'page_type' => 'salespage', 'status' => 'draft', 'template' => 'modern', 'publish_count' => 0],
@@ -32,17 +31,13 @@ class LandingPageBuilderController
             ]);
             return;
         }
-
         if (!$id) { Response::error('ID fehlt', 400); return; }
-
         $page = $this->db->queryOne(
             "SELECT id, title, slug, page_type, page_data, body_html, primary_color, background_color, text_color, font_family, template, status, publish_count
              FROM landing_pages WHERE id=? AND webapp_id=?", [(int)$id, $wid]
         );
         if (!$page) { Response::error('Seite nicht gefunden', 404); return; }
-
         $pageData = json_decode($page->page_data ?? '', true);
-
         if (!$pageData && !empty($page->body_html)) {
             $pageData = ['sections' => [[
                 'id' => 's_' . substr(uniqid(), -5), 'bg' => $page->background_color ?? '#ffffff', 'padding' => '40px 0',
@@ -53,13 +48,11 @@ class LandingPageBuilderController
             ]], 'globalStyles' => ['fontFamily' => $page->font_family ?? 'Inter', 'primaryColor' => $page->primary_color ?? '#8b5cf6',
                 'bgColor' => $page->background_color ?? '#ffffff', 'textColor' => $page->text_color ?? '#1f2937']];
         }
-
         if (!$pageData) {
             $pageData = ['sections' => [], 'globalStyles' => ['fontFamily' => $page->font_family ?? 'Inter',
                 'primaryColor' => $page->primary_color ?? '#8b5cf6', 'bgColor' => $page->background_color ?? '#ffffff',
                 'textColor' => $page->text_color ?? '#1f2937']];
         }
-
         Response::success([
             'page' => ['id' => $page->id, 'title' => $page->title, 'slug' => $page->slug,
                 'page_type' => $page->page_type, 'status' => $page->status, 'template' => $page->template,
@@ -73,18 +66,14 @@ class LandingPageBuilderController
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $id = $params['id'] ?? '';
         if (!$id) { Response::error('ID fehlt', 400); return; }
-
         $in = json_decode(file_get_contents('php://input'), true) ?: [];
         $pageData = $in['pageData'] ?? null;
         $title = $in['title'] ?? 'Neue Seite';
-
         if (!$pageData) { Response::error('Keine Daten', 400); return; }
         if (!isset($pageData['sections']) || !is_array($pageData['sections'])) {
             Response::error('Ungueltige Struktur', 400); return;
         }
-
         $json = json_encode($pageData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-
         if ($id === 'new') {
             $userId = $GLOBALS['auth_user']->sub ?? 0;
             $slug = 'seite-' . substr(md5(microtime()), 0, 6);
@@ -96,7 +85,6 @@ class LandingPageBuilderController
             Response::success(['saved' => true, 'id' => $newId, 'slug' => $slug, 'isNew' => true]);
             return;
         }
-
         $sql = "UPDATE landing_pages SET page_data=?, updated_at=NOW() WHERE id=? AND webapp_id=?";
         $p = [$json, (int)$id, $wid];
         if ($title && $title !== 'Neue Seite') {
@@ -111,21 +99,13 @@ class LandingPageBuilderController
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $userId = $GLOBALS['auth_user']->sub ?? 0;
-
         $in = json_decode(file_get_contents('php://input'), true) ?: [];
         $pageData = $in['pageData'] ?? null;
-
-        if (!$pageData || !isset($pageData['sections'])) {
-            Response::error('Keine Daten', 400);
-            return;
-        }
-
+        if (!$pageData || !isset($pageData['sections'])) { Response::error('Keine Daten', 400); return; }
         $id = $params['id'] ?? '';
         $pageId = ($id && $id !== 'new') ? (int)$id : 0;
         $calc = new PageCreditCalculator();
-        $result = $calc->canPublish($pageData, $pageId, $wid, $userId);
-
-        Response::success($result);
+        Response::success($calc->canPublish($pageData, $pageId, $wid, $userId));
     }
 
     public function publish(array $params = []): void
@@ -134,56 +114,33 @@ class LandingPageBuilderController
         $userId = $GLOBALS['auth_user']->sub ?? 0;
         $id = $params['id'] ?? '';
         if (!$id || $id === 'new') { Response::error('Erst speichern', 400); return; }
-
-        $page = $this->db->queryOne(
-            "SELECT id, slug, page_data, publish_count FROM landing_pages WHERE id=? AND webapp_id=?",
-            [(int)$id, $wid]
-        );
+        $page = $this->db->queryOne("SELECT id, slug, page_data, publish_count FROM landing_pages WHERE id=? AND webapp_id=?", [(int)$id, $wid]);
         if (!$page) { Response::error('Nicht gefunden', 404); return; }
-
         $pageData = json_decode($page->page_data ?? '', true);
-        if (!$pageData || empty($pageData['sections'])) {
-            Response::error('Keine Inhalte', 400);
-            return;
-        }
-
+        if (!$pageData || empty($pageData['sections'])) { Response::error('Keine Inhalte', 400); return; }
         $calc = new PageCreditCalculator();
         $costResult = $calc->canPublish($pageData, (int)$id, $wid, $userId);
-
         if (!$costResult['can_publish']) {
-            Response::error(
-                'Nicht genug Credits. Benoetigt: ' . $costResult['cost'] . ', Vorhanden: ' . $costResult['balance'],
-                402,
-                ['cost' => $costResult['cost'], 'balance' => $costResult['balance'], 'missing' => $costResult['missing'], 'breakdown' => $costResult['breakdown']]
-            );
+            Response::error('Nicht genug Credits. Benoetigt: ' . $costResult['cost'] . ', Vorhanden: ' . $costResult['balance'], 402,
+                ['cost' => $costResult['cost'], 'balance' => $costResult['balance'], 'missing' => $costResult['missing'], 'breakdown' => $costResult['breakdown']]);
             return;
         }
-
         if ($costResult['cost'] > 0) {
             $creditService = new CreditService();
             foreach ($costResult['breakdown'] as $item) {
                 if ($item['credits'] > 0) {
                     $balance = $creditService->getBalance($userId, $wid);
                     if ($balance < $item['credits']) break;
-                    $this->db->execute(
-                        "UPDATE user_credits SET balance = balance - ?, total_used = total_used + ? WHERE user_id = ? AND webapp_id = ? AND balance >= ?",
-                        [$item['credits'], $item['credits'], $userId, $wid, $item['credits']]
-                    );
+                    $this->db->execute("UPDATE user_credits SET balance = balance - ?, total_used = total_used + ? WHERE user_id = ? AND webapp_id = ? AND balance >= ?",
+                        [$item['credits'], $item['credits'], $userId, $wid, $item['credits']]);
                     $newBal = $creditService->getBalance($userId, $wid);
-                    $this->db->insert(
-                        "INSERT INTO credit_transactions (user_id, webapp_id, amount, type, feature_key, description, balance_after, created_at) VALUES (?, ?, ?, 'usage', ?, ?, ?, NOW())",
-                        [$userId, $wid, -$item['credits'], $item['key'], $item['label'], $newBal]
-                    );
+                    $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, feature_key, description, balance_after, created_at) VALUES (?, ?, ?, 'usage', ?, ?, ?, NOW())",
+                        [$userId, $wid, -$item['credits'], $item['key'], $item['label'], $newBal]);
                 }
             }
         }
-
         $html = $this->renderToHtml($pageData);
-        $this->db->execute(
-            "UPDATE landing_pages SET body_html=?, status='published', is_public=1, publish_count = COALESCE(publish_count, 0) + 1, updated_at=NOW() WHERE id=?",
-            [$html, (int)$id]
-        );
-
+        $this->db->execute("UPDATE landing_pages SET body_html=?, status='published', is_public=1, publish_count = COALESCE(publish_count, 0) + 1, updated_at=NOW() WHERE id=?", [$html, (int)$id]);
         Response::success(['published' => true, 'page_id' => (int)$id, 'slug' => $page->slug, 'credits_used' => $costResult['cost'], 'breakdown' => $costResult['breakdown']]);
     }
 
@@ -214,13 +171,26 @@ class LandingPageBuilderController
 
         $html = "<link rel=\"stylesheet\" href=\"https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css\">\n";
         $html .= "<link href=\"https://fonts.googleapis.com/css2?family=" . urlencode($font) . ":wght@400;600;700;800&display=swap\" rel=\"stylesheet\">\n";
-        $html .= "<style>:root{--primary:{$primary};--bg:{$bg};--text:{$text};--font:{$font}}*{box-sizing:border-box;margin:0;padding:0}body{font-family:var(--font),system-ui,sans-serif;color:var(--text);background:var(--bg);line-height:1.6}img{max-width:100%;height:auto}a{color:inherit;text-decoration:none}@media(max-width:768px){section>div>div[style*='grid']{grid-template-columns:1fr!important}}"
+        $html .= "<style>:root{--primary:{$primary};--bg:{$bg};--text:{$text};--font:{$font}}*{box-sizing:border-box;margin:0;padding:0}body{font-family:var(--font),system-ui,sans-serif;color:var(--text);background:var(--bg);line-height:1.6}img{max-width:100%;height:auto}a{color:inherit;text-decoration:none}"
+            // Image hover
             . "[data-hover=\"zoom\"]:hover{transform:scale(1.05)}"
             . "[data-hover=\"bright\"]:hover{filter:brightness(115%)!important}"
             . "[data-hover=\"grayscale\"]:hover{filter:grayscale(0)!important}"
             . "[data-hover=\"shadow\"]:hover{box-shadow:0 12px 40px rgba(0,0,0,.3)!important}"
             . "[data-hover=\"lift\"]:hover{transform:translateY(-6px);box-shadow:0 12px 30px rgba(0,0,0,.15)!important}"
-            . "</style>\n";
+            // Button animations
+            . "@keyframes lp-btn-bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}"
+            . "@keyframes lp-btn-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}"
+            . "@keyframes lp-btn-glow{0%,100%{box-shadow:0 0 5px rgba(139,92,246,.4)}50%{box-shadow:0 0 25px rgba(139,92,246,.8),0 0 50px rgba(139,92,246,.3)}}"
+            . "@keyframes lp-btn-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}"
+            . "@keyframes lp-btn-wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-2deg)}75%{transform:rotate(2deg)}}"
+            // Button hover
+            . "[data-btn-hover=\"scale\"]:hover{transform:scale(1.06)!important}"
+            . "[data-btn-hover=\"lift\"]:hover{transform:translateY(-3px)!important;box-shadow:0 8px 25px rgba(0,0,0,.2)!important}"
+            . "[data-btn-hover=\"glow\"]:hover{box-shadow:0 0 20px rgba(139,92,246,.6),0 0 40px rgba(139,92,246,.2)!important}"
+            . "[data-btn-hover=\"darken\"]:hover{filter:brightness(85%)!important}"
+            . "[data-btn-hover=\"press\"]:hover{transform:scale(.97)!important}"
+            . "@media(max-width:768px){section>div>div[style*='grid']{grid-template-columns:1fr!important}}</style>\n";
 
         foreach ($data['sections'] as $sec) {
             $sBg = $sec['bg'] ?? $bg;
@@ -259,21 +229,16 @@ class LandingPageBuilderController
             case 'image':
                 $src = $e($c['src'] ?? $c['url'] ?? '');
                 if (!$src) return '';
-                $mw = $s['maxWidth'] ?? '100%';
-                $h = $s['height'] ?? '';
-                $fit = $s['objectFit'] ?? 'cover';
+                $mw = $s['maxWidth'] ?? '100%'; $h = $s['height'] ?? ''; $fit = $s['objectFit'] ?? 'cover';
                 $align = $s['textAlign'] ?? 'center';
                 $justify = match($align) { 'left' => 'flex-start', 'right' => 'flex-end', default => 'center' };
                 $imgSt = "max-width:{$mw};width:100%;display:block;border-radius:" . ($c['borderRadius'] ?? '8px');
                 if ($h && $h !== 'auto') $imgSt .= ";height:{$h};object-fit:{$fit}";
-                // FX: shadow, border, filter, opacity, hover transition
                 $imgSt .= ';' . $this->buildImageFx($s);
                 $hoverAttr = (!empty($s['hoverEffect']) && $s['hoverEffect'] !== 'none') ? ' data-hover="' . $e($s['hoverEffect']) . '"' : '';
                 $imgTag = "<img src=\"{$src}\" alt=\"" . $e($c['alt'] ?? '') . "\" style=\"{$imgSt}\" loading=\"lazy\"{$hoverAttr}>";
-                // Link wrapper
                 if (!empty($c['linkUrl'])) {
-                    $target = $e($c['linkTarget'] ?? '_self');
-                    $imgTag = "<a href=\"" . $e($c['linkUrl']) . "\" target=\"{$target}\">{$imgTag}</a>";
+                    $imgTag = "<a href=\"" . $e($c['linkUrl']) . "\" target=\"" . $e($c['linkTarget'] ?? '_self') . "\">{$imgTag}</a>";
                 }
                 return "<div style=\"display:flex;justify-content:{$justify}\">{$imgTag}</div>\n";
 
@@ -282,7 +247,17 @@ class LandingPageBuilderController
                 $align = $s['textAlign'] ?? 'center';
                 $bw = ($s['btnWidth'] ?? 'auto') === '100%' ? 'display:block;width:100%' : 'display:inline-block';
                 $outline = $bg === 'transparent' ? ';border:2px solid ' . ($s['color'] ?? $primary) : '';
-                return "<div style=\"text-align:{$align}\"><a href=\"" . $e($c['url'] ?? '#') . "\" style=\"{$bw};background:{$bg};color:" . ($s['color'] ?? '#fff') . ";padding:" . ($s['padding'] ?? '14px 32px') . ";border-radius:" . ($s['borderRadius'] ?? '12px') . ";font-size:" . ($s['fontSize'] ?? '18px') . ";font-weight:700;text-decoration:none;text-align:center{$outline}\">" . $e($c['text'] ?? 'Button') . "</a></div>\n";
+                $btnFx = $this->buildButtonFx($s);
+                $btnAttrs = '';
+                if (!empty($s['btnHover']) && $s['btnHover'] !== 'none') $btnAttrs .= ' data-btn-hover="' . $e($s['btnHover']) . '"';
+                // Icon
+                $text = $e($c['text'] ?? 'Button');
+                $icon = !empty($c['btnIcon']) ? '<i class="fas ' . $e($c['btnIcon']) . '" style="font-size:inherit"></i>' : '';
+                if ($icon) {
+                    $gap = '<span style="display:inline-flex;align-items:center;gap:8px">';
+                    $text = ($c['btnIconPos'] ?? 'right') === 'left' ? $gap . $icon . $text . '</span>' : $gap . $text . $icon . '</span>';
+                }
+                return "<div style=\"text-align:{$align}\"><a href=\"" . $e($c['url'] ?? '#') . "\" style=\"{$bw};background:{$bg};color:" . ($s['color'] ?? '#fff') . ";padding:" . ($s['padding'] ?? '14px 32px') . ";border-radius:" . ($s['borderRadius'] ?? '12px') . ";font-size:" . ($s['fontSize'] ?? '18px') . ";font-weight:700;text-decoration:none;text-align:center{$outline};{$btnFx}\"{$btnAttrs}>" . $text . "</a></div>\n";
 
             case 'video':
                 return $this->rVideo($c, $this->stylesToCss($s));
@@ -307,36 +282,16 @@ class LandingPageBuilderController
         }
     }
 
-    /**
-     * Build inline CSS for image FX (shadow, border, filter, opacity, transition)
-     */
     private function buildImageFx(array $s): string
     {
         $st = '';
-        // Shadow
         $shadowType = $s['shadowType'] ?? 'none';
         if ($shadowType === 'box') {
-            $x = intval($s['shadowX'] ?? 0);
-            $y = intval($s['shadowY'] ?? 4);
-            $blur = intval($s['shadowBlur'] ?? 12);
-            $spread = intval($s['shadowSpread'] ?? 0);
-            $color = $s['shadowColor'] ?? 'rgba(0,0,0,0.25)';
-            $st .= "box-shadow:{$x}px {$y}px {$blur}px {$spread}px {$color};";
+            $st .= "box-shadow:" . intval($s['shadowX'] ?? 0) . "px " . intval($s['shadowY'] ?? 4) . "px " . intval($s['shadowBlur'] ?? 12) . "px " . intval($s['shadowSpread'] ?? 0) . "px " . ($s['shadowColor'] ?? 'rgba(0,0,0,0.25)') . ";";
         } elseif ($shadowType === 'drop') {
-            $x = intval($s['shadowX'] ?? 0);
-            $y = intval($s['shadowY'] ?? 4);
-            $blur = intval($s['shadowBlur'] ?? 12);
-            $color = $s['shadowColor'] ?? 'rgba(0,0,0,0.25)';
-            $st .= "filter:drop-shadow({$x}px {$y}px {$blur}px {$color});";
+            $st .= "filter:drop-shadow(" . intval($s['shadowX'] ?? 0) . "px " . intval($s['shadowY'] ?? 4) . "px " . intval($s['shadowBlur'] ?? 12) . "px " . ($s['shadowColor'] ?? 'rgba(0,0,0,0.25)') . ");";
         }
-        // Border
-        $bw = intval($s['borderWidth'] ?? 0);
-        if ($bw > 0) {
-            $bStyle = $s['borderStyle'] ?? 'solid';
-            $bColor = $s['borderColor'] ?? '#e2e8f0';
-            $st .= "border:{$bw}px {$bStyle} {$bColor};";
-        }
-        // Filters
+        if (intval($s['borderWidth'] ?? 0) > 0) $st .= "border:" . intval($s['borderWidth']) . "px " . ($s['borderStyle'] ?? 'solid') . " " . ($s['borderColor'] ?? '#e2e8f0') . ";";
         $filters = [];
         if (intval($s['imgGrayscale'] ?? 0) > 0) $filters[] = 'grayscale(' . $s['imgGrayscale'] . ')';
         if (intval($s['imgBlur'] ?? 0) > 0) $filters[] = 'blur(' . intval($s['imgBlur']) . 'px)';
@@ -344,21 +299,27 @@ class LandingPageBuilderController
         if (isset($s['imgContrast']) && intval($s['imgContrast']) !== 100) $filters[] = 'contrast(' . intval($s['imgContrast']) . '%)';
         if (isset($s['imgSaturate']) && intval($s['imgSaturate']) !== 100) $filters[] = 'saturate(' . intval($s['imgSaturate']) . '%)';
         if (!empty($filters)) {
-            $filterStr = implode(' ', $filters);
-            if ($shadowType === 'drop') {
-                $st = str_replace('filter:', 'filter:' . $filterStr . ' ', $st);
-            } else {
-                $st .= "filter:{$filterStr};";
-            }
+            if ($shadowType === 'drop') { $st = str_replace('filter:', 'filter:' . implode(' ', $filters) . ' ', $st); }
+            else { $st .= "filter:" . implode(' ', $filters) . ";"; }
         }
-        // Opacity
-        if (isset($s['imgOpacity']) && intval($s['imgOpacity']) < 100) {
-            $st .= 'opacity:' . (intval($s['imgOpacity']) / 100) . ';';
+        if (isset($s['imgOpacity']) && intval($s['imgOpacity']) < 100) $st .= 'opacity:' . (intval($s['imgOpacity']) / 100) . ';';
+        if (!empty($s['hoverEffect']) && $s['hoverEffect'] !== 'none') $st .= 'transition:all .3s ease;';
+        return $st;
+    }
+
+    private function buildButtonFx(array $s): string
+    {
+        $st = '';
+        $sx = intval($s['btnShadowX'] ?? 0); $sy = intval($s['btnShadowY'] ?? 0);
+        $sb = intval($s['btnShadowBlur'] ?? 0); $ss = intval($s['btnShadowSpread'] ?? 0);
+        if ($sb > 0 || $sx !== 0 || $sy !== 0) {
+            $st .= "box-shadow:{$sx}px {$sy}px {$sb}px {$ss}px " . ($s['btnShadowColor'] ?? 'rgba(0,0,0,0.25)') . ";";
         }
-        // Hover transition
-        if (!empty($s['hoverEffect']) && $s['hoverEffect'] !== 'none') {
-            $st .= 'transition:all .3s ease;';
+        if (!empty($s['btnAnimation']) && $s['btnAnimation'] !== 'none') {
+            $dur = ['bounce' => '2s', 'pulse' => '2s', 'glow' => '2s', 'shake' => '0.8s', 'wiggle' => '1.5s'];
+            $st .= "animation:lp-btn-" . $s['btnAnimation'] . " " . ($dur[$s['btnAnimation']] ?? '2s') . " infinite;";
         }
+        if (!empty($s['btnHover']) && $s['btnHover'] !== 'none') $st .= 'transition:all .25s ease;';
         return $st;
     }
 
