@@ -1,7 +1,7 @@
 /**
- * glulando.de — Visual Page Builder Core v1.6
+ * glulando.de — Visual Page Builder Core v1.7
  * Position-aware DnD direkt integriert
- * Fix: dropEffect nicht mehr hart auf 'move' gesetzt (Sidebar-Kompatibilitaet)
+ * Fix v1.7: _dropIdx vor hideDndInd sichern
  */
 window.LPBuilder = (function() {
     var pageId = 0;
@@ -29,7 +29,7 @@ window.LPBuilder = (function() {
         if (!_dndInd) { _dndInd = document.createElement('div'); _dndInd.className = 'b-dnd-ind'; }
         return _dndInd;
     }
-    function hideDndInd() { if (_dndInd && _dndInd.parentNode) _dndInd.remove(); _dropIdx = -1; }
+    function hideDndInd() { if (_dndInd && _dndInd.parentNode) _dndInd.remove(); }
     function calcDropIdx(col, y) {
         var els = col.querySelectorAll(':scope > .b-element');
         for (var i = 0; i < els.length; i++) {
@@ -39,7 +39,7 @@ window.LPBuilder = (function() {
         return els.length;
     }
     function showDndInd(col, idx) {
-        hideDndInd();
+        if (_dndInd && _dndInd.parentNode) _dndInd.remove();
         var ind = getDndInd();
         var els = col.querySelectorAll(':scope > .b-element');
         if (idx < els.length) col.insertBefore(ind, els[idx]);
@@ -231,7 +231,7 @@ window.LPBuilder = (function() {
         if (u.content) el.content = Object.assign({}, el.content, u.content); if (u.styles) el.styles = Object.assign({}, el.styles, u.styles); changed(); render();
     }
 
-    // ─── DnD — position-aware v1.6 ───
+    // ─── DnD — position-aware v1.7 ───
     function onElDragStart(e) {
         var w = e.target.closest('.b-element'); if (!w) return;
         dragData = { type: 'move', sec: +w.dataset.sec, col: +w.dataset.col, el: +w.dataset.el };
@@ -241,13 +241,12 @@ window.LPBuilder = (function() {
     }
     function onElDragEnd(e) {
         var w = e.target.closest('.b-element'); if (w) w.style.opacity = '';
-        hideDndInd(); dragData = null;
+        hideDndInd(); dragData = null; _dropIdx = -1;
     }
     function onColDragOver(e) {
         e.preventDefault();
         var col = e.currentTarget;
         col.classList.add('b-col-over');
-        // Kein dropEffect setzen — Browser waehlt automatisch passend zu effectAllowed
         _dropIdx = calcDropIdx(col, e.clientY);
         showDndInd(col, _dropIdx);
     }
@@ -257,14 +256,18 @@ window.LPBuilder = (function() {
         if (rel && col.contains(rel)) return;
         col.classList.remove('b-col-over');
         hideDndInd();
+        _dropIdx = -1;
     }
     function onColDrop(e) {
         e.preventDefault();
         var col = e.currentTarget;
         col.classList.remove('b-col-over');
-        hideDndInd();
+
+        // WICHTIG: idx VOR hideDndInd sichern!
         var tS = +col.dataset.sec, tC = +col.dataset.col;
-        var idx = (_dropIdx >= 0) ? _dropIdx : data.sections[tS].columns[tC].elements.length;
+        var idx = (_dropIdx >= 0) ? _dropIdx : calcDropIdx(col, e.clientY);
+        hideDndInd();
+        _dropIdx = -1;
 
         // Neues Element von Sidebar
         var nt = e.dataTransfer.getData('element-type');
@@ -272,7 +275,7 @@ window.LPBuilder = (function() {
             var ne = window.LPBuilderElements ? LPBuilderElements.create(nt) : { id: 'e_' + rnd(), type: nt, content: {}, styles: {} };
             data.sections[tS].columns[tC].elements.splice(idx, 0, ne);
             changed(); render(); selectElement(tS, tC, idx);
-            dragData = null; _dropIdx = -1;
+            dragData = null;
             return;
         }
 
@@ -286,7 +289,7 @@ window.LPBuilder = (function() {
                 changed(); render();
             }
         }
-        dragData = null; _dropIdx = -1;
+        dragData = null;
     }
 
     function initSectionDnD() {
