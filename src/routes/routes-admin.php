@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando — Admin Routes (Admin-Rolle erforderlich)
- * v4.4 — +Webinar Enhance Routes (KI-Add-ons)
+ * v4.5 — +Quiz RAG Routes (suggest, generate-rag)
  */
 
 use Glulando\Controllers\AdminController;
@@ -33,6 +33,7 @@ use Glulando\Controllers\CoachingController;
 use Glulando\Controllers\CoachingAgentController;
 use Glulando\Controllers\GroupCoachingController;
 use Glulando\Controllers\QuizController;
+use Glulando\Controllers\QuizRagController;
 use Glulando\Controllers\AssetController;
 use Glulando\Controllers\NotificationController;
 use Glulando\Controllers\CustomDomainController;
@@ -204,6 +205,10 @@ return function ($router) {
         $r->patch('/group-coaching/{id}/participants/{userId}/status', [GroupCoachingController::class, 'adminUpdateParticipant']);
         $r->patch('/group-coaching/{id}/hand-raises/{raiseId}', [GroupCoachingController::class, 'adminHandleHandRaise']);
         $r->patch('/group-coaching/{id}/moderation/{messageId}', [GroupCoachingController::class, 'adminModerateMessage']);
+
+        // Quiz RAG (statische Pfade VOR {id}-Wildcards)
+        $r->post('/quizzes/suggest-question', [QuizRagController::class, 'suggestQuestion']);
+
         $r->get('/quizzes', [QuizController::class, 'index']);
         $r->get('/quizzes/{id}', [QuizController::class, 'show']);
         $r->post('/quizzes', [QuizController::class, 'store']);
@@ -215,6 +220,7 @@ return function ($router) {
         $r->delete('/questions/{id}', [QuizController::class, 'deleteQuestion']);
         $r->patch('/quizzes/{id}/questions/reorder', [QuizController::class, 'reorderQuestions']);
         $r->post('/quizzes/{id}/generate', [QuizController::class, 'generate']);
+        $r->post('/quizzes/{id}/generate-rag', [QuizRagController::class, 'generateWithRag']);
         $r->post('/quizzes/{id}/import', [QuizController::class, 'importGenerated']);
         $r->get('/quizzes/{id}/stats', [QuizController::class, 'stats']);
         $r->get('/courses/{courseId}/certificate', [CertificateController::class, 'getTemplate']);
