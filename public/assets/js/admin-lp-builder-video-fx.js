@@ -1,6 +1,6 @@
 /**
- * glulando.de — Video Element FX v1.6
- * Fix: enablejsapi=1 for YouTube pause control
+ * glulando.de — Video Element FX v1.7
+ * Fix: force autoplay_thumb ON for YouTube migration
  */
 (function() {
     var E = window.LPBuilderElements, S = window.LPBuilderSettings;
@@ -33,8 +33,12 @@
             sticky:false,timed_cta:false,timed_cta_sec:180,timed_cta_text:'Jetzt sichern',timed_cta_url:'#',timed_cta_color:'#8b5cf6',
             progress:false,progress_color:'#8b5cf6',chapters:[]};
         for(var k in defs){if(c[k]===undefined)c[k]=defs[k];}
+        // Auto-set YouTube thumbnail
         if(c.video_type==='youtube'&&c.video_id&&!c.thumbnail)
             c.thumbnail='https://img.youtube.com/vi/'+c.video_id+'/maxresdefault.jpg';
+        // Migration: force thumbnail ON for YouTube (old default was false)
+        if(c.video_type==='youtube'&&c.video_id&&!c.autoplay_thumb)
+            c.autoplay_thumb=true;
         // Ensure enablejsapi in existing URLs
         if(c.video_type==='youtube'&&c.embedUrl&&c.embedUrl.indexOf('enablejsapi')===-1)
             c.embedUrl=c.embedUrl+(c.embedUrl.indexOf('?')>-1?'&':'?')+'enablejsapi=1';
