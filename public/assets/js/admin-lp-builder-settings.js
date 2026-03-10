@@ -1,6 +1,7 @@
 /**
- * glulando.de — Visual Page Builder Settings v1.5
- * Schieberegler fuer Bildgroesse, Button-Presets, Align-Fix
+ * glulando.de — Visual Page Builder Settings v1.6
+ * Fix: Alignment-Buttons aktualisieren active-State
+ * Fix: Select-Felder refreshen Panel
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -12,6 +13,20 @@ window.LPBuilderSettings = (function() {
         if (gs.primaryColor) root.style.setProperty('--primary', gs.primaryColor);
         if (gs.bgColor) root.style.setProperty('--bg', gs.bgColor);
         if (gs.textColor) root.style.setProperty('--text', gs.textColor);
+    }
+
+    // Refresh: Panel nach Aenderung neu rendern (fuer Buttons/Selects)
+    function refreshPanel() {
+        if (current.type !== 'element') return;
+        var d = LPBuilder.getData();
+        var el = d.sections[current.si] && d.sections[current.si].columns[current.ci] && d.sections[current.si].columns[current.ci].elements[current.ei];
+        if (el) showElement(el, current.si, current.ci, current.ei);
+    }
+
+    // Update + Refresh (fuer Buttons, Selects, Presets)
+    function updateAndRefresh(target, key, value) {
+        updateEl(target, key, value);
+        refreshPanel();
     }
 
     function showSection(sec, idx) {
@@ -63,7 +78,7 @@ window.LPBuilderSettings = (function() {
             case 'button':
                 html += textField('Button-Text', el.content.text || 'Jetzt starten', 'text');
                 html += textField('Link URL', el.content.url || '#', 'url');
-                html += btnPresets(el.styles);
+                html += btnPresets();
                 html += colorField('Hintergrund', el.styles.bgColor || '#8b5cf6', 'bgColor', 'styles');
                 html += colorField('Textfarbe', el.styles.color || '#ffffff', 'color');
                 html += sliderField('Schriftgroesse', parseInt(el.styles.fontSize)||18, 12, 32, 'px', 'fontSize', 'styles');
@@ -99,9 +114,7 @@ window.LPBuilderSettings = (function() {
                 html += textField('Button-URL', el.content.buttonUrl || '#', 'buttonUrl');
                 html += listEditor(el.content.features || [], 'features');
                 break;
-            case 'faq':
-                html += faqEditor(el.content.items || []);
-                break;
+            case 'faq': html += faqEditor(el.content.items || []); break;
             case 'countdown':
                 html += selectField('Modus', el.content.mode || 'evergreen', [['evergreen','Evergreen'],['fixed','Festes Datum']], 'mode');
                 html += textField('Dauer (Min)', el.content.duration || '15', 'duration');
@@ -136,16 +149,10 @@ window.LPBuilderSettings = (function() {
             + '</div></div>';
     }
 
-    function sizeField(label, value, key) {
-        return '<div class="b-set-group"><label>' + label + '</label>'
-            + '<input type="text" value="' + esc(value) + '" placeholder="16px" onchange="LPBuilderSettings.updateEl(\'styles\',\'' + key + '\',this.value)"></div>';
-    }
-
     function sliderField(label, value, min, max, unit, key, target) {
         target = target || 'styles';
         var num = parseInt(value) || min;
         var uid = 'sl-' + key + '-' + Math.random().toString(36).substr(2,4);
-        // Spezial: height=0 heisst "auto"
         var displayVal = (key === 'height' && num === 0) ? 'auto' : (num + unit);
         return '<div class="b-set-group"><label>' + label + ': <strong id="' + uid + '">' + displayVal + '</strong></label>'
             + '<input type="range" min="' + min + '" max="' + max + '" value="' + num + '" class="b-slider" '
@@ -165,13 +172,13 @@ window.LPBuilderSettings = (function() {
         target = target || 'content';
         var opts = options.map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === value ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
         return '<div class="b-set-group"><label>' + label + '</label>'
-            + '<select onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)">' + opts + '</select></div>';
+            + '<select onchange="LPBuilderSettings.updateAndRefresh(\'' + target + '\',\'' + key + '\',this.value)">' + opts + '</select></div>';
     }
 
     function alignField(cur) {
         var aligns = [['left','fa-align-left'],['center','fa-align-center'],['right','fa-align-right']];
         var btns = aligns.map(function(a) {
-            return '<button class="' + (a[0] === cur ? 'active' : '') + '" onclick="LPBuilderSettings.updateEl(\'styles\',\'textAlign\',\'' + a[0] + '\')"><i class="fas ' + a[1] + '"></i></button>';
+            return '<button class="' + (a[0] === cur ? 'active' : '') + '" onclick="LPBuilderSettings.updateAndRefresh(\'styles\',\'textAlign\',\'' + a[0] + '\')"><i class="fas ' + a[1] + '"></i></button>';
         }).join('');
         return '<div class="b-set-group"><label>Ausrichtung</label><div class="b-set-align">' + btns + '</div></div>';
     }
@@ -179,19 +186,15 @@ window.LPBuilderSettings = (function() {
     function alignBtnField(label, cur) {
         var aligns = [['left','<i class="fas fa-align-left"></i>'],['center','<i class="fas fa-align-center"></i>'],['right','<i class="fas fa-align-right"></i>']];
         var btns = aligns.map(function(a) {
-            return '<button class="b-sz-btn' + (a[0] === cur ? ' active' : '') + '" onclick="LPBuilderSettings.updateEl(\'styles\',\'textAlign\',\'' + a[0] + '\')">' + a[1] + '</button>';
+            return '<button class="b-sz-btn' + (a[0] === cur ? ' active' : '') + '" onclick="LPBuilderSettings.updateAndRefresh(\'styles\',\'textAlign\',\'' + a[0] + '\')">' + a[1] + '</button>';
         }).join('');
         return '<div class="b-set-group"><label>' + label + '</label><div class="b-set-sizes">' + btns + '</div></div>';
     }
 
-    function btnPresets(styles) {
+    function btnPresets() {
         var presets = [
-            { name:'Pill', s:{ borderRadius:'50px', padding:'14px 36px', fontSize:'18px' } },
-            { name:'Eckig', s:{ borderRadius:'4px', padding:'14px 32px', fontSize:'18px' } },
-            { name:'Rund', s:{ borderRadius:'16px', padding:'16px 40px', fontSize:'20px' } },
-            { name:'Klein', s:{ borderRadius:'8px', padding:'8px 20px', fontSize:'14px' } },
-            { name:'Gross', s:{ borderRadius:'16px', padding:'18px 48px', fontSize:'22px' } },
-            { name:'Outline', s:{ borderRadius:'12px', padding:'12px 28px', fontSize:'16px', bgColor:'transparent', color:'#8b5cf6' } }
+            { name:'Pill' },{ name:'Eckig' },{ name:'Rund' },
+            { name:'Klein' },{ name:'Gross' },{ name:'Outline' }
         ];
         var btns = presets.map(function(p, i) {
             return '<button class="b-preset-btn" onclick="LPBuilderSettings.applyBtnPreset(' + i + ')">' + p.name + '</button>';
@@ -241,7 +244,6 @@ window.LPBuilderSettings = (function() {
             + '<button class="b-set-btn-sm" onclick="LPBuilderSettings.addFaqItem()"><i class="fas fa-plus"></i> FAQ hinzufuegen</button></div>';
     }
 
-    // ─── Data Ops ───
     function updateEl(target, key, value) {
         if (current.type !== 'element') return;
         var updates = {}; updates[target] = {}; updates[target][key] = value;
@@ -285,8 +287,7 @@ window.LPBuilderSettings = (function() {
     function updateFaqItem(idx, key, value) {
         if (current.type !== 'element') return;
         var d = LPBuilder.getData();
-        var el = d.sections[current.si].columns[current.ci].elements[current.ei];
-        el.content.items[idx][key] = value;
+        d.sections[current.si].columns[current.ci].elements[current.ei].content.items[idx][key] = value;
     }
 
     function addFaqItem() {
@@ -345,7 +346,8 @@ window.LPBuilderSettings = (function() {
 
     return {
         init:init, loadGlobal:loadGlobal, showSection:showSection, showElement:showElement,
-        updateEl:updateEl, updateSec:updateSec, _onSlide:_onSlide, applyBtnPreset:applyBtnPreset,
+        updateEl:updateEl, updateAndRefresh:updateAndRefresh, updateSec:updateSec,
+        _onSlide:_onSlide, applyBtnPreset:applyBtnPreset,
         updateListItem:updateListItem, addListItem:addListItem, removeListItem:removeListItem,
         updateFaqItem:updateFaqItem, addFaqItem:addFaqItem, removeFaqItem:removeFaqItem,
         uploadImage:uploadImage
