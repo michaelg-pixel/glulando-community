@@ -1,7 +1,6 @@
 /**
- * glulando.de — Button Element FX Patch v2.0
- * Marketing: Subtext, Countdown, Emoji, PulseRing, Badge, Sticky, Gradient
- * + Schatten, Animation, Hover, Icon
+ * glulando.de — Button Element FX Patch v2.1
+ * Marketing: Subtext-Presets, Emoji-Picker, Countdown-Expiry, Badge, PulseRing, Gradient, Sticky
  */
 (function() {
     var S = window.LPBuilderSettings;
@@ -16,6 +15,45 @@
     function chk(l,v,k,tg){tg=tg||'styles';var ch=v?'checked':'';return '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" '+ch+' onchange="LPBuilderSettings.updateAndRefresh(\''+tg+'\',\''+k+'\',this.checked?\'1\':\'\')" style="width:18px;height:18px;accent-color:#8b5cf6"> '+l+'</label></div>';}
     function hint(t){return '<div class="b-set-group"><p style="font-size:11px;color:#94a3b8;margin:0">'+t+'</p></div>';}
 
+    // Emoji picker row
+    function emojiPicker(label, val, key) {
+        var emojis = ['🚀','🔥','⚡','💰','✨','🎯','👉','💪','⭐','❤️','✅','🎁','💎','🏆','👇','➡️'];
+        var h = '<div class="b-set-group"><label>'+label+'</label>';
+        h += '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">';
+        h += '<input type="text" id="bfx-'+key+'" value="'+esc(val)+'" style="width:60px;text-align:center;font-size:18px" onchange="LPBuilderSettings.updateAndRefresh(\'content\',\''+key+'\',this.value)">';
+        h += '<button type="button" onclick="document.getElementById(\'bfx-'+key+'\').value=\'\';LPBuilderSettings.updateAndRefresh(\'content\',\''+key+'\',\'\')" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:11px">✕</button>';
+        h += '</div>';
+        h += '<div style="display:flex;flex-wrap:wrap;gap:4px">';
+        emojis.forEach(function(em) {
+            h += '<button type="button" style="background:#f1f5f9;border:1px solid '+(val===em?'#8b5cf6':'#e2e8f0')+';border-radius:8px;padding:6px 8px;cursor:pointer;font-size:18px;line-height:1;transition:all .15s'+(val===em?';background:#ede9fe;box-shadow:0 0 0 2px #8b5cf6':'')+'" onclick="document.getElementById(\'bfx-'+key+'\').value=\''+em+'\';LPBuilderSettings.updateAndRefresh(\'content\',\''+key+'\',\''+em+'\')">'+em+'</button>';
+        });
+        h += '</div></div>';
+        return h;
+    }
+
+    // Subtext preset chips
+    function subtextPresets(val) {
+        var presets = [
+            '✓ 30 Tage Geld-zurück',
+            '✓ Sofort-Zugang nach Kauf',
+            '✓ Kein Abo — einmalige Zahlung',
+            '⚡ Nur noch wenige Plätze frei',
+            '🔒 SSL-verschlüsselt & sicher',
+            '⭐ 4.9/5 von über 500 Teilnehmern',
+            '🎁 Bonus-Material inklusive',
+            '💰 Spare heute 50%'
+        ];
+        var h = '<div class="b-set-group"><label>Subtext (Vertrauen)</label>';
+        h += '<input type="text" value="'+esc(val)+'" onchange="LPBuilderSettings.updateAndRefresh(\'content\',\'subtext\',this.value)" id="bfx-subtext" style="margin-bottom:8px">';
+        h += '<div style="display:flex;flex-wrap:wrap;gap:4px">';
+        presets.forEach(function(p) {
+            var active = (val === p);
+            h += '<button type="button" style="background:'+(active?'#ede9fe':'#f8fafc')+';border:1px solid '+(active?'#8b5cf6':'#e2e8f0')+';border-radius:20px;padding:4px 10px;cursor:pointer;font-size:11px;color:#475569;white-space:nowrap;transition:all .15s" onclick="document.getElementById(\'bfx-subtext\').value=this.textContent;LPBuilderSettings.updateAndRefresh(\'content\',\'subtext\',this.textContent)">'+esc(p)+'</button>';
+        });
+        h += '</div></div>';
+        return h;
+    }
+
     S.showElement = function(el, si, ci, ei) {
         _prevShow(el, si, ci, ei);
         if (el.type !== 'button') return;
@@ -26,11 +64,9 @@
 
         // --- Marketing ---
         h += sec('Marketing');
-        h += txt('Subtext (Vertrauen)', c.subtext||'', 'subtext');
-        h += hint('z.B. "✓ 30 Tage Geld-zurück" oder "Nur noch 3 Plätze"');
-        h += txt('Emoji Prefix', c.emojiPrefix||'', 'emojiPrefix');
-        h += txt('Emoji Suffix', c.emojiSuffix||'', 'emojiSuffix');
-        h += hint('z.B. 🚀 🔥 ⚡ 💰 ✨ 🎯 👉');
+        h += subtextPresets(c.subtext || '');
+        h += emojiPicker('Emoji Prefix', c.emojiPrefix||'', 'emojiPrefix');
+        h += emojiPicker('Emoji Suffix', c.emojiSuffix||'', 'emojiSuffix');
         h += txt('Badge-Text', c.badgeText||'', 'badgeText');
         h += hint('z.B. "🔥 247 verkauft" — wird oben rechts angezeigt');
 
@@ -39,7 +75,16 @@
         h += chk('Countdown aktivieren', c.btnCountdown, 'btnCountdown', 'content');
         if (c.btnCountdown) {
             h += sl('Minuten', parseInt(c.btnCountdownMin)||15, 1, 120, '', 'btnCountdownMin', 'content');
-            h += hint('Evergreen-Timer startet bei jedem Besuch neu');
+            h += sel('Nach Ablauf', c.btnCountdownExpiry||'disable', [
+                ['disable','Button deaktivieren'],
+                ['restart','Timer neu starten'],
+                ['hide','Timer ausblenden']
+            ], 'btnCountdownExpiry', 'content');
+            h += hint(
+                (c.btnCountdownExpiry||'disable')==='disable' ? 'Button wird ausgegraut mit "Angebot abgelaufen"' :
+                (c.btnCountdownExpiry||'disable')==='restart' ? 'Evergreen: Timer startet sofort neu — immer Dringlichkeit' :
+                'Timer verschwindet, Button bleibt normal klickbar'
+            );
         }
 
         // --- Gradient ---
@@ -86,15 +131,11 @@
     var BFx = window.LPBuilderButtonFx = {
         buildBtnStyle: function(s) {
             var st = '';
-            // Gradient
-            if (s.btnBgMode === 'gradient') st += 'background:linear-gradient('+( s.btnGradDir||'135deg')+','+(s.btnGradFrom||'#8b5cf6')+','+(s.btnGradTo||'#3b82f6')+')!important;';
-            // Shadow
+            if (s.btnBgMode === 'gradient') st += 'background:linear-gradient('+(s.btnGradDir||'135deg')+','+(s.btnGradFrom||'#8b5cf6')+','+(s.btnGradTo||'#3b82f6')+')!important;';
             var sx=parseInt(s.btnShadowX)||0,sy=parseInt(s.btnShadowY)||0,sb=parseInt(s.btnShadowBlur)||0,ss=parseInt(s.btnShadowSpread)||0;
             if(sb>0||sx!==0||sy!==0) st+='box-shadow:'+sx+'px '+sy+'px '+sb+'px '+ss+'px '+(s.btnShadowColor||'rgba(0,0,0,0.25)')+';';
-            // Animation
             if(s.btnAnimation&&s.btnAnimation!=='none'){var dur={bounce:'2s',pulse:'2s',glow:'2s',shake:'0.8s',wiggle:'1.5s'};st+='animation:lp-btn-'+s.btnAnimation+' '+(dur[s.btnAnimation]||'2s')+' infinite;';}
             if(s.btnHover&&s.btnHover!=='none') st+='transition:all .25s ease;';
-            // Pulse ring needs position relative
             if(s.btnPulseRing) st+='position:relative;overflow:visible;';
             return st;
         },
@@ -109,8 +150,7 @@
             var t = _esc(c.text||'Button');
             if(c.emojiPrefix) t = c.emojiPrefix + ' ' + t;
             if(c.emojiSuffix) t = t + ' ' + c.emojiSuffix;
-            if(c.btnCountdown) t += ' <span data-btn-cd="'+(parseInt(c.btnCountdownMin)||15)+'" style="font-variant-numeric:tabular-nums"></span>';
-            // Icon wrap
+            if(c.btnCountdown) t += ' <span data-btn-cd="'+(parseInt(c.btnCountdownMin)||15)+'" data-cd-expiry="'+(c.btnCountdownExpiry||'disable')+'" style="font-variant-numeric:tabular-nums"></span>';
             if(c.btnIcon){
                 var icon='<i class="fas '+_esc(c.btnIcon)+'" style="font-size:inherit"></i>';
                 var gap='<span style="display:inline-flex;align-items:center;gap:8px">';
@@ -125,10 +165,6 @@
         buildSubtext: function(c, align) {
             if(!c.subtext) return '';
             return '<div style="font-size:13px;color:#94a3b8;margin-top:6px;text-align:'+(align||'center')+'">'+_esc(c.subtext)+'</div>';
-        },
-        buildStickyWrap: function(s, inner) {
-            if(!s.btnSticky) return inner;
-            return '<div data-sticky-cta style="position:fixed;bottom:0;left:0;right:0;z-index:999;padding:12px 16px;background:linear-gradient(transparent,rgba(0,0,0,.06) 30%,rgba(0,0,0,.12));text-align:center;pointer-events:none;display:none"><div style="pointer-events:auto">'+inner+'</div></div>';
         }
     };
 
@@ -169,21 +205,46 @@
         };
     }
 
-    // --- Countdown timer startup ---
+    // --- Countdown with expiry behavior ---
     setInterval(function(){
         document.querySelectorAll('[data-btn-cd]').forEach(function(sp){
             if(sp._cdInit) return;
             sp._cdInit = true;
             var mins = parseInt(sp.getAttribute('data-btn-cd'))||15;
+            var expiry = sp.getAttribute('data-cd-expiry') || 'disable';
             var key = 'lp_btncd_' + mins;
             var end = parseInt(sessionStorage.getItem(key)||'0');
-            if(!end || end < Date.now()) { end = Date.now() + mins*60000; sessionStorage.setItem(key, end); }
+            if(!end || end < Date.now()) { end = Date.now() + mins*60000; sessionStorage.setItem(key, String(end)); }
             (function tick(){
                 var rem = Math.max(0, end - Date.now());
-                var m = Math.floor(rem/60000), sec = Math.floor((rem%60000)/1000);
-                sp.textContent = '— ' + String(m).padStart(2,'0') + ':' + String(sec).padStart(2,'0');
-                if(rem > 0) setTimeout(tick, 1000);
-                else sp.textContent = '— 00:00';
+                if (rem > 0) {
+                    var m = Math.floor(rem/60000), s = Math.floor((rem%60000)/1000);
+                    sp.textContent = '\u2014 ' + String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+                    setTimeout(tick, 1000);
+                } else {
+                    // Expiry behavior
+                    if (expiry === 'restart') {
+                        end = Date.now() + mins*60000;
+                        sessionStorage.setItem(key, String(end));
+                        setTimeout(tick, 100);
+                    } else if (expiry === 'hide') {
+                        sp.style.display = 'none';
+                    } else {
+                        // disable (default)
+                        sp.textContent = '';
+                        var btn = sp.closest('a, span, button');
+                        if (btn) {
+                            btn.style.opacity = '0.5';
+                            btn.style.pointerEvents = 'none';
+                            btn.style.animation = 'none';
+                            // Replace text
+                            var textNodes = [];
+                            btn.childNodes.forEach(function(n){ if(n.nodeType===3 && n.textContent.trim()) textNodes.push(n); });
+                            if(textNodes.length) textNodes[0].textContent = 'Angebot abgelaufen';
+                            else if(!btn.querySelector('[data-btn-cd]')) btn.insertAdjacentText('afterbegin','Angebot abgelaufen ');
+                        }
+                    }
+                }
             })();
         });
     }, 500);
