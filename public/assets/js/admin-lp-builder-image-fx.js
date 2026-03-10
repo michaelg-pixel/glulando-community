@@ -1,6 +1,6 @@
 /**
- * glulando.de — Image Element FX Patch v1.2
- * + Dynamisches Laden von button-fx.js (kein app.php-Eintrag noetig)
+ * glulando.de — Image Element FX Patch v1.3
+ * + Updated cache-bust for button-fx.js
  */
 (function() {
     var S = window.LPBuilderSettings;
@@ -134,8 +134,8 @@
 
     function _esc(s) { var d=document.createElement('div');d.textContent=s;return d.innerHTML; }
 
-    // --- Dynamisch button-fx laden ---
+    // --- Dynamisch button-fx laden mit neuem Cache-Bust ---
     var sc = document.createElement('script');
-    sc.src = '/assets/js/admin-lp-builder-button-fx.js?v=20260310-v109';
+    sc.src = '/assets/js/admin-lp-builder-button-fx.js?v=20260310-v23';
     document.head.appendChild(sc);
 })();
