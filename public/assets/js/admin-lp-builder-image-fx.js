@@ -1,5 +1,6 @@
 /**
- * glulando.de — Image Element FX Patch v1.0
+ * glulando.de — Image Element FX Patch v1.1
+ * Fix: Ruft _origShow auf um current-Variable zu setzen, dann Panel ueberschreiben
  * Erweitert Image-Settings: Schatten, Rahmen, Filter, Hover, Link
  * Patcht Editor-Render + Preview-Render
  */
@@ -8,9 +9,7 @@
     if (!S) return;
     var _origShow = S.showElement;
 
-    // --- Helper ---
     function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-    function u(t,k,v) { S.updateEl(t,k,v); }
 
     function slider(label, val, min, max, unit, key, target) {
         target = target || 'styles';
@@ -23,7 +22,9 @@
 
     function colorF(label, val, key, target) {
         target = target || 'styles';
-        var cv = (val || '#000000').substring(0,7);
+        var cv = (val || '#000000');
+        if (cv.length > 7 && cv[0] === '#') cv = cv.substring(0,7);
+        if (cv.indexOf('rgba') === 0) cv = '#000000';
         return '<div class="b-set-group"><label>' + label + '</label>'
             + '<div style="display:flex;gap:6px"><input type="color" value="' + cv + '" style="width:44px;height:36px" '
             + 'onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)">'
@@ -35,7 +36,7 @@
         target = target || 'styles';
         var o = opts.map(function(op) { return '<option value="'+op[0]+'"'+(op[0]===val?' selected':'')+'>'+op[1]+'</option>'; }).join('');
         return '<div class="b-set-group"><label>' + label + '</label>'
-            + '<select onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)">' + o + '</select></div>';
+            + '<select onchange="LPBuilderSettings.updateAndRefresh(\'' + target + '\',\'' + key + '\',this.value)">' + o + '</select></div>';
     }
 
     function textF(label, val, key, target) {
@@ -44,10 +45,13 @@
             + '<input type="text" value="' + esc(val) + '" onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)"></div>';
     }
 
-    // --- Override showElement for image ---
+    // --- Override: call original FIRST (sets internal current), then overwrite panel ---
     S.showElement = function(el, si, ci, ei) {
-        if (el.type !== 'image') return _origShow(el, si, ci, ei);
-        S._cur = { type:'element', si:si, ci:ci, ei:ei, el:el };
+        // Always call original to set internal current variable
+        _origShow(el, si, ci, ei);
+        // Only override panel for image
+        if (el.type !== 'image') return;
+
         var c = el.content || {}, s = el.styles || {};
         var panel = document.querySelector('#builder-settings .b-set-body');
         var h = document.querySelector('#builder-settings .b-set-header');
@@ -56,7 +60,7 @@
 
         var html = '';
         // --- Basis ---
-        html += '<div class="b-set-section-title" style="font-weight:700;font-size:12px;text-transform:uppercase;color:#64748b;margin:12px 0 6px;letter-spacing:1px">Bild</div>';
+        html += '<div style="font-weight:700;font-size:12px;text-transform:uppercase;color:#64748b;margin:12px 0 6px;letter-spacing:1px">Bild</div>';
         html += textF('Bild URL', c.src||'', 'src');
         html += '<div class="b-set-group"><label>Bild hochladen</label><input type="file" accept="image/*" onchange="LPBuilderSettings.uploadImage(this)"></div>';
         html += textF('Alt-Text', c.alt||'', 'alt');
@@ -64,7 +68,6 @@
         html += slider('Hoehe', parseInt(s.height)||0, 0, 800, 'px', 'height');
         html += selectF('Passform', s.objectFit||'cover', [['cover','Fuellen'],['contain','Einpassen'],['fill','Strecken'],['none','Original']], 'objectFit');
 
-        // Ausrichtung
         var align = s.textAlign || 'center';
         var aligns = [['left','fa-align-left'],['center','fa-align-center'],['right','fa-align-right']];
         var ab = aligns.map(function(a) {
@@ -74,7 +77,7 @@
         html += slider('Rundung', parseInt(c.borderRadius)||8, 0, 50, 'px', 'borderRadius', 'content');
 
         // --- Schatten ---
-        html += '<div class="b-set-section-title" style="font-weight:700;font-size:12px;text-transform:uppercase;color:#64748b;margin:16px 0 6px;letter-spacing:1px">Schatten</div>';
+        html += '<div style="font-weight:700;font-size:12px;text-transform:uppercase;color:#64748b;margin:16px 0 6px;letter-spacing:1px">Schatten</div>';
         html += selectF('Schatten-Typ', s.shadowType||'none', [['none','Kein'],['box','Box-Shadow'],['drop','Drop-Shadow']], 'shadowType');
         if (s.shadowType && s.shadowType !== 'none') {
             html += slider('X-Offset', parseInt(s.shadowX)||0, -50, 50, 'px', 'shadowX');
@@ -85,7 +88,7 @@
         }
 
         // --- Rahmen ---
-        html += '<div class="b-set-section-title" style="font-weight:700;font-size:12px;text-transform:uppercase;color:#64748b;margin:16px 0 6px;letter-spacing:1px">Rahmen</div>';
+        html += '<div style="font-weight:700;font-size:12px;text-transform:uppercase;color:#64748b;margin:16px 0 6px;letter-spacing:1px">Rahmen</div>';
         html += slider('Rahmenbreite', parseInt(s.borderWidth)||0, 0, 10, 'px', 'borderWidth');
         if (parseInt(s.borderWidth) > 0) {
             html += selectF('Rahmenstil', s.borderStyle||'solid', [['solid','Durchgezogen'],['dashed','Gestrichelt'],['dotted','Gepunktet'],['double','Doppelt']], 'borderStyle');
@@ -93,7 +96,7 @@
         }
 
         // --- Filter ---
-        html += '<div class="b-set-section-title" style="font-weight:700;font-size:12px;text-transform:uppercase;color:#64748b;margin:16px 0 6px;letter-spacing:1px">Filter & Effekte</div>';
+        html += '<div style="font-weight:700;font-size:12px;text-transform:uppercase;color:#64748b;margin:16px 0 6px;letter-spacing:1px">Filter & Effekte</div>';
         html += slider('Transparenz', parseInt(s.imgOpacity)||100, 0, 100, '%', 'imgOpacity');
         html += slider('Graustufen', parseInt(s.imgGrayscale)||0, 0, 100, '%', 'imgGrayscale');
         html += slider('Weichzeichner', parseInt(s.imgBlur)||0, 0, 20, 'px', 'imgBlur');
@@ -102,11 +105,11 @@
         html += slider('Saettigung', parseInt(s.imgSaturate)||100, 0, 200, '%', 'imgSaturate');
 
         // --- Hover ---
-        html += '<div class="b-set-section-title" style="font-weight:700;font-size:12px;text-transform:uppercase;color:#64748b;margin:16px 0 6px;letter-spacing:1px">Hover-Effekt</div>';
+        html += '<div style="font-weight:700;font-size:12px;text-transform:uppercase;color:#64748b;margin:16px 0 6px;letter-spacing:1px">Hover-Effekt</div>';
         html += selectF('Hover', s.hoverEffect||'none', [['none','Kein'],['zoom','Zoom'],['bright','Aufhellen'],['grayscale','Graustufen aufheben'],['shadow','Schatten verstaerken'],['lift','Anheben']], 'hoverEffect');
 
         // --- Link ---
-        html += '<div class="b-set-section-title" style="font-weight:700;font-size:12px;text-transform:uppercase;color:#64748b;margin:16px 0 6px;letter-spacing:1px">Verlinkung</div>';
+        html += '<div style="font-weight:700;font-size:12px;text-transform:uppercase;color:#64748b;margin:16px 0 6px;letter-spacing:1px">Verlinkung</div>';
         html += textF('Link URL', c.linkUrl||'', 'linkUrl');
         html += selectF('Oeffnen in', c.linkTarget||'_self', [['_self','Gleiches Fenster'],['_blank','Neues Fenster']], 'linkTarget', 'content');
 
@@ -117,7 +120,6 @@
     window.LPBuilderImageFx = {
         buildImgStyle: function(c, s) {
             var st = '';
-            // Shadow
             if (s.shadowType === 'box') {
                 st += 'box-shadow:' + (parseInt(s.shadowX)||0) + 'px ' + (parseInt(s.shadowY)||4) + 'px '
                     + (parseInt(s.shadowBlur)||12) + 'px ' + (parseInt(s.shadowSpread)||0) + 'px ' + (s.shadowColor||'rgba(0,0,0,0.25)') + ';';
@@ -125,11 +127,9 @@
                 st += 'filter:drop-shadow(' + (parseInt(s.shadowX)||0) + 'px ' + (parseInt(s.shadowY)||4) + 'px '
                     + (parseInt(s.shadowBlur)||12) + 'px ' + (s.shadowColor||'rgba(0,0,0,0.25)') + ');';
             }
-            // Border
             if (parseInt(s.borderWidth) > 0) {
                 st += 'border:' + (s.borderWidth||'1px') + ' ' + (s.borderStyle||'solid') + ' ' + (s.borderColor||'#e2e8f0') + ';';
             }
-            // Filters (combine into one filter property if no drop-shadow)
             var filters = [];
             if (parseInt(s.imgGrayscale) > 0) filters.push('grayscale(' + s.imgGrayscale + ')');
             if (parseInt(s.imgBlur) > 0) filters.push('blur(' + parseInt(s.imgBlur) + 'px)');
@@ -138,17 +138,14 @@
             if (s.imgSaturate && parseInt(s.imgSaturate) !== 100) filters.push('saturate(' + parseInt(s.imgSaturate) + '%)');
             if (filters.length) {
                 if (s.shadowType === 'drop') {
-                    // Append to existing filter
                     st = st.replace('filter:', 'filter:' + filters.join(' ') + ' ');
                 } else {
                     st += 'filter:' + filters.join(' ') + ';';
                 }
             }
-            // Opacity
             if (s.imgOpacity && parseInt(s.imgOpacity) < 100) {
                 st += 'opacity:' + (parseInt(s.imgOpacity)/100) + ';';
             }
-            // Transition for hover
             if (s.hoverEffect && s.hoverEffect !== 'none') {
                 st += 'transition:all .3s ease;';
             }
@@ -159,7 +156,7 @@
         }
     };
 
-    // --- Inject hover CSS once ---
+    // --- Inject hover CSS ---
     var style = document.createElement('style');
     style.textContent = '[data-hover="zoom"]:hover{transform:scale(1.05)}'
         + '[data-hover="bright"]:hover{filter:brightness(115%)!important}'
