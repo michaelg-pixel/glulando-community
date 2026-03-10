@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Settings v1.2
- * FIX: Upload nutzt /upload/image (bewaehrter Endpoint), korrekte Response
+ * glulando.de — Visual Page Builder Settings v1.3
+ * FIX: Upload mit Auth-Header (Bearer Token)
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -120,9 +120,12 @@ window.LPBuilderSettings = (function() {
 
     function colorField(label, value, key, target) {
         target = target || 'styles';
+        // Farben mit Alpha (8-stellig) auf 6-stellig kuerzen fuer type=color Input
+        var colorVal = (value || '#8b5cf6');
+        if (colorVal.length === 9 && colorVal[0] === '#') colorVal = colorVal.substring(0, 7);
         return '<div class="b-set-group"><label>' + label + '</label>'
             + '<div style="display:flex;gap:6px;align-items:center">'
-            + '<input type="color" value="' + (value || '#8b5cf6') + '" style="width:44px;height:36px;flex-shrink:0" onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)">'
+            + '<input type="color" value="' + colorVal + '" style="width:44px;height:36px;flex-shrink:0" onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)">'
             + '<input type="text" value="' + esc(value) + '" onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)" style="flex:1">'
             + '</div></div>';
     }
@@ -243,18 +246,24 @@ window.LPBuilderSettings = (function() {
     async function uploadImage(input) {
         var file = input.files[0];
         if (!file) return;
-        // Nutze den bewaehrten UploadController Endpoint
         var fd = new FormData();
         fd.append('file', file);
         fd.append('purpose', 'landing_page');
         try {
+            var headers = {};
+            if (State.token) headers['Authorization'] = 'Bearer ' + State.token;
             var r = await fetch('/api/v1/admin/upload/image', {
                 method: 'POST',
+                headers: headers,
                 body: fd,
-                credentials: 'same-origin'
+                credentials: 'include'
             });
+            if (r.status === 401) {
+                var refreshed = await API.refreshToken();
+                if (refreshed) return uploadImage(input);
+                Toast.error('Sitzung abgelaufen'); return;
+            }
             var resp = await r.json();
-            // Response::success() gibt {success:true, data:{url:...}}
             var url = (resp.data && resp.data.url) || resp.url || null;
             if (url) {
                 updateEl('content', 'src', url);
