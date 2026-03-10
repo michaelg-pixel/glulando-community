@@ -1,6 +1,6 @@
 /**
- * glulando.de — Page Builder Start Wizard v1.1
- * FIX: startBuilder erstellt Seite per API, dann Builder oeffnen
+ * glulando.de — Page Builder Start Wizard v1.2
+ * FIX: Wizard-State wird an Builder uebergeben via sessionStorage
  */
 (function() {
 if (typeof Router === 'undefined') return;
@@ -142,9 +142,20 @@ function renderActions() {
 }
 
 async function startBuilder() {
-    // Seite per API erstellen, dann Builder oeffnen
     try {
         var styleObj = STYLES.find(function(s) { return s.id === state.style; }) || STYLES[0];
+        // Blueprint-Sections ermitteln
+        var bpSections = null;
+        if (state.blueprint) {
+            var bp = BLUEPRINTS.find(function(b) { return b.id === state.blueprint; });
+            if (bp) bpSections = bp.sections;
+        }
+        // Wizard-Config in sessionStorage speichern fuer Builder
+        sessionStorage.setItem('pb-wizard', JSON.stringify({
+            type: state.type, goal: state.goal, style: state.style,
+            blueprint: state.blueprint, blueprintSections: bpSections,
+            colors: { primary: styleObj.accent, bg: styleObj.bg, text: styleObj.text }
+        }));
         var r = await API.post('/admin/landing-pages', {
             title: 'Neue ' + (state.type || 'Landing') + ' Page',
             page_type: state.type === 'funnel' ? 'funnel' : (state.type === 'linkinbio' ? 'custom' : 'salespage'),
@@ -156,10 +167,12 @@ async function startBuilder() {
         if (newId) {
             Router.navigate('/admin/page-builder/' + newId);
         } else {
+            sessionStorage.removeItem('pb-wizard');
             Toast.error('Seite konnte nicht erstellt werden');
         }
     } catch(e) {
         console.error('Create page error:', e);
+        sessionStorage.removeItem('pb-wizard');
         Toast.error('Fehler beim Erstellen');
     }
 }
