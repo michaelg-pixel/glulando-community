@@ -75,6 +75,8 @@ Credits verfallen nie.
 
 *Pro Kapitel/Video oder als Komplett-Kurs. Manuelles Anlegen = 0 Credits.*
 
+### KI-Wizard (Komplett-Generierung)
+
 | Feature | APIs | API-Kosten | Credits | €-Preis |
 |---|---|---|---|---|
 | Kursstruktur + Outline | Claude/Gemini | ~€0,05 | 1 | €0,09 |
@@ -85,16 +87,25 @@ Credits verfallen nie.
 | Auto-Untertitel (Whisper) | OpenAI Whisper | ~€0,10 | 3 | €0,27 |
 | Video-Analyse | Gemini | ~€0,20 | 7 | €0,63 |
 | Quiz-Fragen pro Kapitel | Claude/Gemini | ~€0,03 | 1 | €0,09 |
-| KI-Kursbeschreibung | Claude/Gemini | ~€0,05 | 1 | €0,09 |
-| Thumbnail generieren | fal.ai | ~€0,04 | 3 | €0,27 |
-| SEO-Tags generieren | Claude/Gemini | ~€0,03 | 1 | €0,09 |
 | **🎯 Kapitel KOMPLETT (10 Min)** | alle | **~€1,00** | **34** | **€3,06** |
 | **🎯 Kurs KOMPLETT 5 Kapitel** | alle ×5 | **~€5,05** | **168** | **€15,12** |
 | **🎯 Kurs KOMPLETT 10 Kapitel** | alle ×10 | **~€10,10** | **336** | **€30,24** |
 
+### Optionale KI-Add-ons (manueller Editor)
+
+| Feature | Trigger | APIs | Credits | €-Preis |
+|---|---|---|---|---|
+| KI-Kursbeschreibung | ✨-Button | Claude/Gemini | 1 | €0,09 |
+| Thumbnail generieren | ✨-Button | fal.ai | 3 | €0,27 |
+| SEO-Tags generieren | ✨-Button | Claude/Gemini | 1 | €0,09 |
+
 ---
 
 ## 🎥 Webinar-Generierung
+
+*Manuelles Anlegen = 0 Credits. KI-Features optional zubuchbar.*
+
+### KI-Wizard (Komplett-Generierung)
 
 | Feature | APIs | API-Kosten | Credits | €-Preis |
 |---|---|---|---|---|
@@ -106,6 +117,25 @@ Credits verfallen nie.
 | Video rendern (FFmpeg) | FFmpeg/Server | ~€0,20 | 7 | €0,63 |
 | **🎯 Webinar KOMPLETT 30 Min** | alle | **~€3,20** | **107** | **€9,63** |
 | **🎯 Webinar KOMPLETT 60 Min** | alle | **~€5,70** | **190** | **€17,10** |
+
+### Optionale KI-Add-ons (manueller Editor)
+
+| Feature | Trigger | APIs | Credits | €-Preis |
+|---|---|---|---|---|
+| KI-Beschreibung generieren | ✨-Button bei Beschreibung | Claude/Gemini | 1 | €0,09 |
+| Thumbnail generieren | ✨-Button bei Thumbnail | fal.ai | 3 | €0,27 |
+| Fake-Chat-Nachrichten generieren | ✨-Button bei Chat-Config | Claude/Gemini | 2 | €0,18 |
+| CTA-Text + Offer-Text generieren | ✨-Button bei CTA-Bereich | Claude/Gemini | 1 | €0,09 |
+| Landingpage generieren | ✨-Button bei Landing-Config | Claude/Gemini | 3 | €0,27 |
+| Scarcity-Texte generieren | ✨-Button bei Scarcity | Claude/Gemini | 1 | €0,09 |
+| Auto-Untertitel (Whisper) | Toggle bei Video-Upload | Whisper | 3 | €0,27 |
+
+### Kombi-Pakete
+
+| Feature | Enthält | Credits | €-Preis | Ersparnis |
+|---|---|---|---|---|
+| **✨ KI-Aufhübschen komplett** | Beschreibung + Thumbnail + Fake-Chats + CTA + Scarcity | **8** | **€0,72** | 27% vs. einzeln (11 Cr) |
+| **🔄 Webinar klonen + KI-Optimierung** | Duplikat + KI optimiert Titel, Beschreibung, CTA | **2** | **€0,18** | — |
 
 ---
 
