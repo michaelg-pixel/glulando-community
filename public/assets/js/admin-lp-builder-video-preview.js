@@ -1,6 +1,6 @@
 /**
- * glulando.de — Video Preview Patch v1.3
- * Echtes Video-Pause bei Gating via postMessage (YT) / .pause() (MP4)
+ * glulando.de — Video Preview Patch v1.4
+ * Thumbnail, Gating+Pause, Timed CTA, Progress, Chapters, Sticky PiP
  */
 (function() {
     if (typeof LPBuilder === 'undefined') return;
@@ -29,7 +29,6 @@
                 {c.embedUrl='https://www.youtube-nocookie.com/embed/'+m[1]+'?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&origin='+encodeURIComponent(O);c.video_id=m[1];}
             else c.embedUrl=c.video_url;
         }
-        // Ensure enablejsapi in existing YT URLs
         if(c.video_type==='youtube'&&c.embedUrl&&c.embedUrl.indexOf('enablejsapi')===-1)
             c.embedUrl+=(c.embedUrl.indexOf('?')>-1?'&':'?')+'enablejsapi=1';
     }
@@ -40,21 +39,19 @@
         return '';
     }
 
-    // ─── Pause helpers ───
     function pauseVideo(v) {
         if(!v) return;
         if(v.tagName==='VIDEO'){ v.pause(); return; }
         if(v.tagName==='IFRAME'){
-            // YouTube: postMessage pauseVideo command
             try{ v.contentWindow.postMessage(JSON.stringify({event:'command',func:'pauseVideo',args:[]}),'*'); }catch(e){}
-            // Vimeo: postMessage pause command
             try{ v.contentWindow.postMessage(JSON.stringify({method:'pause'}),'*'); }catch(e){}
         }
     }
 
     function injectStyles(doc) {
         var s=doc.createElement('style');
-        s.textContent='.vfx-play{width:80px;height:80px;background:rgba(255,255,255,.95);border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 25px rgba(0,0,0,.4);animation:vp 2s ease-in-out infinite;position:relative;cursor:pointer}'
+        s.textContent=
+            '.vfx-play{width:80px;height:80px;background:rgba(255,255,255,.95);border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 25px rgba(0,0,0,.4);animation:vp 2s ease-in-out infinite;position:relative;cursor:pointer}'
             +'.vfx-play::before{content:"";position:absolute;inset:-8px;border-radius:50%;border:3px solid rgba(255,255,255,.5);animation:vr 2s ease-out infinite}'
             +'.vfx-play-tri{width:0;height:0;border-left:28px solid #1f2937;border-top:16px solid transparent;border-bottom:16px solid transparent;margin-left:6px}'
             +'@keyframes vp{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}'
@@ -63,13 +60,18 @@
             +'.vfx-gate-form input[type="text"],.vfx-gate-form input[type="email"]{width:100%;padding:10px 14px;border:1px solid rgba(255,255,255,.3);border-radius:8px;background:rgba(255,255,255,.1);color:#fff;font-size:14px;margin-bottom:8px;outline:none}'
             +'.vfx-gate-form input::placeholder{color:rgba(255,255,255,.5)}'
             +'.vfx-gate-form button[type="submit"],.vfx-gate-form .btn{width:100%;padding:12px;border:none;border-radius:10px;background:#8b5cf6;color:#fff;font-weight:700;font-size:15px;cursor:pointer}'
-            +'.vfx-gate-form label{color:rgba(255,255,255,.8);font-size:13px;display:block;margin-bottom:4px}';
+            +'.vfx-gate-form label{color:rgba(255,255,255,.8);font-size:13px;display:block;margin-bottom:4px}'
+            // Sticky PiP styles
+            +'.vfx-pip{position:fixed;bottom:20px;right:20px;width:320px;z-index:9999;border-radius:12px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.5);transition:opacity .3s}'
+            +'.vfx-pip .vfx-pip-close{position:absolute;top:6px;right:6px;z-index:10;width:28px;height:28px;background:rgba(0,0,0,.7);color:#fff;border:none;border-radius:50%;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}'
+            +'@media(max-width:480px){.vfx-pip{width:200px;bottom:12px;right:12px}}';
         doc.head.appendChild(s);
     }
 
     function injectFx(doc,data) {
         var videos=doc.querySelectorAll('iframe[src*="youtube"],iframe[src*="vimeo"],iframe[src*="nocookie"],video');
         var idx=0;
+        var stickyItems=[];
         (data.sections||[]).forEach(function(sec){(sec.columns||[]).forEach(function(col){(col.elements||[]).forEach(function(el){
             if(el.type!=='video')return;
             var c=el.content||{},v=videos[idx];idx++;
@@ -78,7 +80,7 @@
             if(!w)return;
             var thumb=getThumb(c);
 
-            // Thumbnail + pulsierender Play-Button
+            // Thumbnail + Play-Button
             if(c.autoplay_thumb&&thumb){
                 var p=v.parentElement;p.style.display='none';
                 var t=doc.createElement('div');
@@ -102,7 +104,7 @@
             // Chapters
             if(c.chapters&&c.chapters.length){
                 var cd=doc.createElement('div');cd.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:10px';
-                c.chapters.forEach(function(ch){var s=doc.createElement('span');s.style.cssText='background:#f1f5f9;padding:6px 14px;border-radius:8px;font-size:13px;cursor:pointer;transition:background .2s';s.innerHTML='<strong style="color:#8b5cf6">'+esc(ch.time||'')+'</strong> '+esc(ch.label||'');s.onmouseover=function(){s.style.background='#e2e8f0'};s.onmouseout=function(){s.style.background='#f1f5f9'};cd.appendChild(s);});
+                c.chapters.forEach(function(ch){var s2=doc.createElement('span');s2.style.cssText='background:#f1f5f9;padding:6px 14px;border-radius:8px;font-size:13px;cursor:pointer;transition:background .2s';s2.innerHTML='<strong style="color:#8b5cf6">'+esc(ch.time||'')+'</strong> '+esc(ch.label||'');s2.onmouseover=function(){s2.style.background='#e2e8f0'};s2.onmouseout=function(){s2.style.background='#f1f5f9'};cd.appendChild(s2);});
                 w.appendChild(cd);
             }
 
@@ -115,10 +117,10 @@
                 setTimeout(function(){cta.style.display='block';},ctaSec*1000);
             }
 
-            // ─── Gating: Overlay + ECHTES Video-Pause ───
+            // Gating + Pause
             if(c.gating){
                 var gateSec=parseInt(c.gating_sec)||30;
-                var vp=v.parentElement;vp.style.position='relative';
+                var vp2=v.parentElement;vp2.style.position='relative';
                 var g=doc.createElement('div');
                 g.style.cssText='display:none;position:absolute;inset:0;z-index:10;border-radius:12px;overflow:hidden';
                 var bgImg=thumb?'background-image:url('+esc(thumb)+');background-size:cover;background-position:center;':'background:#1e293b;';
@@ -130,16 +132,46 @@
                       :c.gating_type==='cta'?'<a href="'+esc(c.gating_btn_url||'#')+'" style="display:inline-block;background:#8b5cf6;color:#fff;padding:14px 32px;border-radius:10px;font-weight:700;font-size:16px;text-decoration:none">'+esc(c.gating_btn||'Freischalten')+'</a>'
                       :'<p style="opacity:.7;font-size:14px">Opt-in Formular</p>')
                     +'</div>';
-                vp.appendChild(g);
+                vp2.appendChild(g);
+                var vRef=v;
+                setTimeout(function(){g.style.display='block';pauseVideo(vRef);},gateSec*1000);
+            }
 
-                // Timer: nach X Sekunden → Overlay zeigen + Video pausieren
-                var videoRef = v;
-                setTimeout(function(){
-                    g.style.display='block';
-                    pauseVideo(videoRef);
-                }, gateSec * 1000);
+            // Sticky PiP — collect for scroll handler
+            if(c.sticky){
+                stickyItems.push({wrapper:w, video:v, parent:v.parentElement, active:false, pip:null});
             }
         });});});
+
+        // ─── Sticky PiP Scroll Handler ───
+        if(stickyItems.length){
+            doc.defaultView.addEventListener('scroll',function(){
+                stickyItems.forEach(function(item){
+                    var rect=item.wrapper.getBoundingClientRect();
+                    var outOfView=rect.bottom<0;
+                    if(outOfView&&!item.active){
+                        // Create PiP clone
+                        var pip=doc.createElement('div');
+                        pip.className='vfx-pip';
+                        var close=doc.createElement('button');
+                        close.className='vfx-pip-close';close.innerHTML='✕';
+                        close.onclick=function(){pip.remove();item.active=false;item.pip=null;};
+                        pip.appendChild(close);
+                        // Clone the iframe/video into PiP
+                        var clone=item.video.cloneNode(true);
+                        clone.style.cssText='width:100%;display:block;aspect-ratio:16/9';
+                        if(clone.tagName==='IFRAME')clone.style.height='180px';
+                        pip.appendChild(clone);
+                        doc.body.appendChild(pip);
+                        item.pip=pip;item.active=true;
+                    } else if(!outOfView&&item.active){
+                        // Remove PiP when scrolled back
+                        if(item.pip){item.pip.remove();item.pip=null;}
+                        item.active=false;
+                    }
+                });
+            },{passive:true});
+        }
     }
     function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 })();
