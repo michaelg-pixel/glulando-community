@@ -1,5 +1,5 @@
 {
-  "version": "20260310-v115",
+  "version": "20260310-v116",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -94,6 +94,7 @@
     "superadmin-tutorial-videos.js",
     "admin-support.js",
     "member-action-renderer.js",
+    "member-credit-estimator.js",
     "member-enhancements.js",
     "member-dashboard-v2.js",
     "member-onboarding-v2.js",
