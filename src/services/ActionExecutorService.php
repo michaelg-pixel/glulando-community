@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Action Executor Service v1.0
- * Führt erkannte Intents aus und liefert echte Ergebnisse
- * Verbindet Chat-Agent mit ContentGeneratorController + FalAiService
+ * glulando.de — Action Executor Service v1.1
+ * v1.1: Landing Page Generator integration — erzeugt echte page_data im Builder-Format
+ * v1.0: Führt erkannte Intents aus und liefert echte Ergebnisse
  */
 
 namespace Glulando\Services;
@@ -24,10 +24,6 @@ class ActionExecutorService
         $this->credits = new CreditService();
     }
 
-    /**
-     * Prüft ob der AI-Response einen Action-Tag enthält und führt ihn aus
-     * @return array|null Ergebnis der Aktion oder null
-     */
     public function processResponse(string $aiResponse): ?array
     {
         $actionData = $this->extractActionTag($aiResponse);
@@ -35,6 +31,11 @@ class ActionExecutorService
 
         $intent = $actionData['intent'];
         $params = $actionData['params'];
+
+        // Landing Page: eigener Credit-Check im Service
+        if ($intent === 'generate_landing_page') {
+            return $this->executeLandingPage($params);
+        }
 
         $cost = IntentService::getCreditCost($intent);
         $balance = $this->credits->getBalance($this->userId, $this->webappId);
@@ -50,9 +51,6 @@ class ActionExecutorService
         return $this->execute($intent, $params);
     }
 
-    /**
-     * Extrahiert [ACTION:intent]{json}[/ACTION] aus AI-Response
-     */
     private function extractActionTag(string $text): ?array
     {
         if (preg_match('/\[ACTION:(\w+)\](.*?)\[\/ACTION\]/s', $text, $m)) {
@@ -63,17 +61,11 @@ class ActionExecutorService
         return null;
     }
 
-    /**
-     * Entfernt Action-Tags aus der AI-Response (für saubere Anzeige)
-     */
     public static function stripActionTags(string $text): string
     {
         return trim(preg_replace('/\[ACTION:\w+\].*?\[\/ACTION\]/s', '', $text));
     }
 
-    /**
-     * Führt eine Action basierend auf Intent aus
-     */
     private function execute(string $intent, array $params): array
     {
         return match ($intent) {
@@ -89,6 +81,68 @@ class ActionExecutorService
             default                  => ['type' => 'error', 'message' => "Unbekannte Aktion: {$intent}"],
         };
     }
+
+    // ═══════════════════════════════════════
+    // LANDING PAGE — via LandingPageGeneratorService
+    // ═══════════════════════════════════════
+
+    private function executeLandingPage(array $params): array
+    {
+        $pageType = $params['page_type'] ?? 'salespage';
+        $validTypes = ['optin', 'salespage', 'vsl_page', 'thankyou', 'funnel'];
+        if (!in_array($pageType, $validTypes)) $pageType = 'salespage';
+
+        $context = [
+            'product'  => $params['product'] ?? $params['topic'] ?? 'Produkt',
+            'audience' => $params['audience'] ?? $params['target'] ?? '',
+            'problem'  => $params['problem'] ?? '',
+            'tone'     => $params['tone'] ?? 'professionell',
+            'price'    => $params['price'] ?? '',
+            'cta_text' => $params['cta_text'] ?? 'Jetzt starten',
+            'title'    => $params['title'] ?? $params['product'] ?? $params['topic'] ?? 'Neue Seite',
+        ];
+
+        $style = $params['style'] ?? 'modern';
+
+        try {
+            $generator = new LandingPageGeneratorService();
+            $result = $generator->generate(
+                $this->webappId,
+                $this->userId,
+                $pageType,
+                $context,
+                $style
+            );
+
+            return [
+                'type'     => 'landing_page',
+                'intent'   => 'generate_landing_page',
+                'credits'  => $result['credits_used'],
+                'card'     => [
+                    'type'  => 'landing',
+                    'title' => '🌐 Landing Page erstellt!',
+                    'url'   => $result['editor_url'],
+                    'data'  => [
+                        'page_id'   => $result['page_id'],
+                        'slug'      => $result['slug'],
+                        'page_type' => $result['page_type'],
+                        'model'     => $result['model'],
+                    ],
+                ],
+                'redirect' => $result['editor_url'],
+            ];
+        } catch (\RuntimeException $e) {
+            return [
+                'type'    => 'error',
+                'intent'  => 'generate_landing_page',
+                'message' => $e->getMessage(),
+            ];
+        }
+    }
+
+    // ═══════════════════════════════════════
+    // ANDERE ACTIONS (unveraendert)
+    // ═══════════════════════════════════════
 
     private function executeImage(array $params): array
     {
@@ -201,20 +255,6 @@ class ActionExecutorService
         ];
     }
 
-    private function executeLandingPage(array $params): array
-    {
-        $topic = $params['topic'] ?? 'Produkt';
-        $this->deductAndLog(3, 'landing_page', $topic);
-        return [
-            'type'    => 'landing_page',
-            'intent'  => 'generate_landing_page',
-            'data'    => ['topic' => $topic, 'status' => 'queued'],
-            'credits' => 3,
-            'card'    => $this->buildActionCard('landing', '🌐 Landing Page wird erstellt...', null, ['topic' => $topic]),
-            'redirect'=> '/chat',
-        ];
-    }
-
     private function executeVsl(array $params): array
     {
         $topic = $params['topic'] ?? 'Produkt';
@@ -273,7 +313,6 @@ class ActionExecutorService
     private function deductAndLog(int $amount, string $feature, string $desc): void
     {
         $this->credits->deduct($this->userId, $this->webappId, 'chat_message', "Action: {$feature} — {$desc}");
-        // Extra Credits für teure Actions
         if ($amount > 1) {
             for ($i = 1; $i < $amount; $i++) {
                 $this->credits->deduct($this->userId, $this->webappId, 'chat_message', "Action: {$feature} (extra)");
@@ -283,11 +322,6 @@ class ActionExecutorService
 
     private function buildActionCard(string $type, string $title, ?string $url = null, ?array $data = null): array
     {
-        return [
-            'type'  => $type,
-            'title' => $title,
-            'url'   => $url,
-            'data'  => $data,
-        ];
+        return ['type' => $type, 'title' => $title, 'url' => $url, 'data' => $data];
     }
 }
