@@ -1,6 +1,6 @@
 /**
- * glulando.de — Preview V2 Elements v1.6
- * Fix: Countdown expiry persists in sessionStorage
+ * glulando.de — Preview V2 Elements v1.7
+ * Fix: List V2 rendering in preview (variants, columns, highlights)
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
@@ -32,7 +32,7 @@ LPBuilder.openPreview = function() {
         + '@keyframes lp-btn-ring{0%{transform:scale(1);opacity:.6}100%{transform:scale(1.5);opacity:0}}'
         + '[data-btn-hover="scale"]:hover{transform:scale(1.06)!important}[data-btn-hover="lift"]:hover{transform:translateY(-3px)!important;box-shadow:0 8px 25px rgba(0,0,0,.2)!important}[data-btn-hover="glow"]:hover{box-shadow:0 0 20px rgba(139,92,246,.6),0 0 40px rgba(139,92,246,.2)!important}[data-btn-hover="darken"]:hover{filter:brightness(85%)!important}[data-btn-hover="press"]:hover{transform:scale(.97)!important}'
         + '[data-btn-pulse]{position:relative;overflow:visible}[data-btn-pulse]::after{content:"";position:absolute;inset:-4px;border-radius:inherit;border:2px solid currentColor;animation:lp-btn-ring 2s ease-out infinite;pointer-events:none}'
-        + '@media(max-width:768px){.grid{grid-template-columns:1fr!important}}</style></head><body>';
+        + '@media(max-width:768px){.grid,[style*="grid-template-columns"]{grid-template-columns:1fr!important}}</style></head><body>';
     d.sections.forEach(function(sec) {
         var sBg=sec.bg||bg,sPad=sec.padding||'60px 0';
         var bgI=sec.bgImage?'background-image:url(\''+sec.bgImage+'\');background-size:cover;background-position:center;':'';
@@ -42,7 +42,6 @@ LPBuilder.openPreview = function() {
         else{cols.forEach(function(col){(col.elements||[]).forEach(function(e){html+='<div class="ew">'+rEl(e,p)+'</div>';});});}
         html+='</div></section>';
     });
-    // Countdown script with persistent expiry
     html+='<script>document.querySelectorAll("[data-btn-cd]").forEach(function(sp){'
         +'var m=parseInt(sp.dataset.btnCd)||15,ex=sp.dataset.cdExpiry||"disable",k="lp_cd_"+m,xk=k+"_expired";'
         +'if(sessionStorage.getItem(xk)&&ex!=="restart"){'
@@ -127,7 +126,7 @@ function rEl(e,p){
     case 'video':var u=c.embedUrl||'';return u?'<div style="position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden"><iframe src="'+esc(u)+'" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" allowfullscreen></iframe></div>':'';
     case 'divider':return '<hr style="border:none;border-top:'+(s.thickness||'1')+'px solid '+(s.color||'#e2e8f0')+';margin:'+(s.margin||'24px 0')+'">';
     case 'spacer':return '<div style="height:'+(c.height||'40px')+'"></div>';
-    case 'list':return '<ul style="list-style:none;padding:0;'+st+'">'+(c.items||[]).map(function(i){var tx=typeof i==='string'?i:(i.text||'');return '<li style="display:flex;gap:10px;margin-bottom:10px"><span style="color:'+p+';font-weight:700">'+(c.icon||'✓')+'</span><span>'+esc(tx)+'</span></li>';}).join('')+'</ul>';
+    case 'list':if(window.__lpListV2Render)return window.__lpListV2Render(c,s,p);return '<ul style="list-style:none;padding:0">'+(c.items||[]).map(function(i){var tx=typeof i==='string'?i:(i.text||'');return '<li style="display:flex;gap:10px;margin-bottom:10px"><span style="color:'+p+';font-weight:700">'+(c.icon||'✓')+'</span><span>'+esc(tx)+'</span></li>';}).join('')+'</ul>';
     case 'testimonial':var stars='';for(var i=0;i<(c.rating||5);i++)stars+='★';return '<div style="background:#f8fafc;border-radius:16px;padding:28px;'+st+'"><div style="color:#f59e0b;margin-bottom:10px;font-size:18px">'+stars+'</div><p style="font-style:italic;margin-bottom:14px">"'+esc(c.quote||c.text||'')+'"</p><div style="font-weight:700">'+esc(c.author||'')+'</div></div>';
     case 'faq':return (c.items||[]).map(function(f){return '<details style="background:#f8fafc;border-radius:12px;padding:18px;margin-bottom:10px"><summary style="font-weight:700">'+esc(f.question||f.q||'')+'</summary><p style="margin-top:12px;opacity:.75">'+esc(f.answer||f.a||'')+'</p></details>';}).join('');
     case 'price_box':return '<div style="background:#fff;border:2px solid #e2e8f0;border-radius:20px;padding:36px;text-align:center"><h3>'+esc(c.title||'')+'</h3><div style="font-size:42px;font-weight:800;color:'+p+';margin:12px 0">'+esc(c.price||'')+'</div><ul style="list-style:none;padding:0;margin:20px 0">'+(c.features||[]).map(function(f){return '<li style="padding:8px 0;border-bottom:1px solid #f3f4f6">✓ '+esc(typeof f==='string'?f:(f.text||''))+'</li>';}).join('')+'</ul><a href="'+esc(c.buttonUrl||'#')+'" style="display:inline-block;background:'+p+';color:#fff;padding:14px 32px;border-radius:12px;font-weight:700;text-decoration:none">'+esc(c.buttonText||c.button_text||'Kaufen')+'</a></div>';
