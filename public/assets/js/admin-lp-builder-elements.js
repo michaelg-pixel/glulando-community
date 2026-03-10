@@ -1,17 +1,15 @@
 /**
- * glulando.de — Visual Page Builder Elements v1.0
- * Element-Renderer (Canvas Preview) + Factory (Defaults)
- * Inline-Editing fuer Text/Headline
+ * glulando.de — Visual Page Builder Elements v1.1
+ * +Bildgroesse in rImage (maxWidth, height, objectFit, align)
  */
 window.LPBuilderElements = (function() {
 
-    // ─── Factory: Default-Daten fuer neue Elemente ───
     function create(type) {
         const id = 'e_' + Math.random().toString(36).substr(2, 6);
         const defaults = {
             headline:    { content: { text: 'Neue Überschrift', tag: 'h2', html: '' }, styles: { fontSize: '32px', fontWeight: '700', textAlign: 'center', color: '' } },
             text:        { content: { html: '<p>Text hier eingeben...</p>' }, styles: { fontSize: '16px', textAlign: 'left' } },
-            image:       { content: { src: '', alt: '', borderRadius: '8px' }, styles: {} },
+            image:       { content: { src: '', alt: '', borderRadius: '8px' }, styles: { maxWidth: '100%', height: '', objectFit: 'cover', textAlign: 'center' } },
             button:      { content: { text: 'Jetzt starten', url: '#', subtext: '' }, styles: { bgColor: '', color: '#ffffff', fontSize: '18px', padding: '14px 32px', borderRadius: '12px' } },
             video:       { content: { video_id: '', video_type: 'youtube', video_url: '', embedUrl: '' }, styles: {} },
             divider:     { content: {}, styles: { color: '#e2e8f0', thickness: '1', margin: '24px 0' } },
@@ -29,13 +27,12 @@ window.LPBuilderElements = (function() {
         return { id, type, content: { ...d.content }, styles: { ...d.styles } };
     }
 
-    // ─── Render: Element → Canvas HTML ───
     function render(el) {
         const t = el.type, c = el.content || {}, s = el.styles || {};
         switch (t) {
             case 'headline': return rHeadline(el);
             case 'text': return rText(el);
-            case 'image': return rImage(c);
+            case 'image': return rImage(c, s);
             case 'button': return rButton(c, s);
             case 'video': return rVideo(c);
             case 'divider': return `<hr style="border:none;border-top:${s.thickness||1}px solid ${s.color||'#e2e8f0'};margin:${s.margin||'16px 0'}">`;
@@ -68,9 +65,19 @@ window.LPBuilderElements = (function() {
             onblur="LPBuilderElements.onEdit(this)">${html}</div>`;
     }
 
-    function rImage(c) {
+    function rImage(c, s) {
         if (c.src) {
-            return `<img src="${esc(c.src)}" alt="${esc(c.alt||'')}" style="max-width:100%;height:auto;border-radius:${c.borderRadius||'8px'};display:block">`;
+            var mw = s.maxWidth || '100%';
+            var h = s.height || 'auto';
+            var fit = s.objectFit || 'cover';
+            var align = s.textAlign || 'center';
+            // Wrapper fuer Ausrichtung
+            var justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
+            var imgStyle = 'max-width:' + mw + ';width:100%;display:block;border-radius:' + (c.borderRadius||'8px');
+            if (h && h !== 'auto') imgStyle += ';height:' + h + ';object-fit:' + fit;
+            return '<div style="display:flex;justify-content:' + justify + '">'
+                + '<img src="' + esc(c.src) + '" alt="' + esc(c.alt||'') + '" style="' + imgStyle + '">'
+                + '</div>';
         }
         return `<div style="border:2px dashed #cbd5e1;border-radius:12px;padding:32px;text-align:center;color:#94a3b8;cursor:pointer">
             <i class="fas fa-cloud-upload-alt" style="font-size:24px;margin-bottom:8px;display:block"></i>
@@ -152,7 +159,6 @@ window.LPBuilderElements = (function() {
             ${c.text ? `<div style="margin-top:8px;font-size:14px">${esc(c.text)}</div>` : ''}</div>`;
     }
 
-    // ─── Inline Edit Handler ───
     function onEdit(el) {
         const wrap = el.closest('.b-element');
         if (!wrap) return;
