@@ -1,6 +1,6 @@
 /**
- * glulando.de — Preview V2 Elements v1.1
- * Fix: Image/Button Alignment-Wrapper in Vorschau
+ * glulando.de — Preview V2 Elements v1.2
+ * Fix: Image FX (shadow, border, filter, hover, link) in Vorschau
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
@@ -33,6 +33,11 @@ LPBuilder.openPreview = function() {
         + '<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:"'+font+'",system-ui,sans-serif;color:'+txt+';background:'+bg+';line-height:1.7}'
         + 'img{max-width:100%;height:auto}a{color:inherit;text-decoration:none}details summary{cursor:pointer}'
         + '.si{max-width:1100px;margin:0 auto;padding:0 24px}.ew{margin-bottom:20px}.ew:last-child{margin-bottom:0}'
+        + '[data-hover="zoom"]:hover{transform:scale(1.05)}'
+        + '[data-hover="bright"]:hover{filter:brightness(115%)!important}'
+        + '[data-hover="grayscale"]:hover{filter:grayscale(0)!important}'
+        + '[data-hover="shadow"]:hover{box-shadow:0 12px 40px rgba(0,0,0,.3)!important}'
+        + '[data-hover="lift"]:hover{transform:translateY(-6px);box-shadow:0 12px 30px rgba(0,0,0,.15)!important}'
         + '@media(max-width:768px){.grid{grid-template-columns:1fr!important}}</style></head><body>';
 
     d.sections.forEach(function(sec) {
@@ -56,6 +61,28 @@ LPBuilder.openPreview = function() {
     document.addEventListener('keydown', function ek(e){ if(e.key==='Escape'){overlay.style.display='none';document.removeEventListener('keydown',ek);}});
 };
 
+// --- Image FX helper (inline, works even if LPBuilderImageFx not loaded) ---
+function imgFx(c, s) {
+    if (window.LPBuilderImageFx) return window.LPBuilderImageFx.buildImgStyle(c, s);
+    var st = '';
+    if (s.shadowType === 'box') {
+        st += 'box-shadow:'+(parseInt(s.shadowX)||0)+'px '+(parseInt(s.shadowY)||4)+'px '+(parseInt(s.shadowBlur)||12)+'px '+(parseInt(s.shadowSpread)||0)+'px '+(s.shadowColor||'rgba(0,0,0,0.25)')+';';
+    } else if (s.shadowType === 'drop') {
+        st += 'filter:drop-shadow('+(parseInt(s.shadowX)||0)+'px '+(parseInt(s.shadowY)||4)+'px '+(parseInt(s.shadowBlur)||12)+'px '+(s.shadowColor||'rgba(0,0,0,0.25)')+');';
+    }
+    if (parseInt(s.borderWidth) > 0) st += 'border:'+(s.borderWidth||'1px')+' '+(s.borderStyle||'solid')+' '+(s.borderColor||'#e2e8f0')+';';
+    var f = [];
+    if (parseInt(s.imgGrayscale) > 0) f.push('grayscale('+s.imgGrayscale+')');
+    if (parseInt(s.imgBlur) > 0) f.push('blur('+parseInt(s.imgBlur)+'px)');
+    if (s.imgBrightness && parseInt(s.imgBrightness) !== 100) f.push('brightness('+parseInt(s.imgBrightness)+'%)');
+    if (s.imgContrast && parseInt(s.imgContrast) !== 100) f.push('contrast('+parseInt(s.imgContrast)+'%)');
+    if (s.imgSaturate && parseInt(s.imgSaturate) !== 100) f.push('saturate('+parseInt(s.imgSaturate)+'%)');
+    if (f.length) { if (s.shadowType==='drop') st=st.replace('filter:','filter:'+f.join(' ')+' '); else st+='filter:'+f.join(' ')+';'; }
+    if (s.imgOpacity && parseInt(s.imgOpacity) < 100) st += 'opacity:'+(parseInt(s.imgOpacity)/100)+';';
+    if (s.hoverEffect && s.hoverEffect !== 'none') st += 'transition:all .3s ease;';
+    return st;
+}
+
 function rEl(e, p) {
     var t=e.type||'',c=e.content||{},s=e.styles||{},st=css(s);
     switch(t) {
@@ -68,7 +95,11 @@ function rEl(e, p) {
         var jc=align==='left'?'flex-start':align==='right'?'flex-end':'center';
         var ist='max-width:'+mw+';width:100%;display:block;border-radius:'+(c.borderRadius||'8px');
         if(ih&&ih!=='auto') ist+=';height:'+ih+';object-fit:'+fit;
-        return '<div style="display:flex;justify-content:'+jc+'"><img src="'+esc(src)+'" alt="'+esc(c.alt||'')+'" style="'+ist+'"></div>';
+        ist += ';' + imgFx(c, s);
+        var hv = (s.hoverEffect && s.hoverEffect !== 'none') ? ' data-hover="'+s.hoverEffect+'"' : '';
+        var imgTag = '<img src="'+esc(src)+'" alt="'+esc(c.alt||'')+'" style="'+ist+'"'+hv+'>';
+        if (c.linkUrl) imgTag = '<a href="'+esc(c.linkUrl)+'" target="'+(c.linkTarget||'_self')+'">'+imgTag+'</a>';
+        return '<div style="display:flex;justify-content:'+jc+'">'+imgTag+'</div>';
     case 'button':
         var bBg=s.bgColor||p,bAlign=s.textAlign||'center';
         var bW=s.btnWidth==='100%'?'display:block;width:100%':'display:inline-block';
