@@ -1,8 +1,8 @@
 /**
- * glulando.de — Builder DnD Fix v3.0
- * Event-Delegation auf Canvas-Level
+ * glulando.de — Builder DnD Fix v4.0
+ * Clone-and-Replace: Entfernt Original-Listener durch Node-Clone
  * Position-aware Drop mit visuellem Indikator
- * Funktioniert auch mit contenteditable Kindern
+ * Sidebar-Drop + Element-Reorder funktionieren beide
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
@@ -19,13 +19,7 @@ function ind() {
 }
 function hideInd() { if (_ind && _ind.parentNode) _ind.remove(); }
 
-// Naechste Spalte finden
-function findCol(el) {
-    return el ? el.closest('.b-column') : null;
-}
-
-// Drop-Index: wo in der Spalte wird eingefuegt?
-function dropIdx(col, y) {
+function calcIdx(col, y) {
     var els = col.querySelectorAll(':scope > .b-element');
     for (var i = 0; i < els.length; i++) {
         var r = els[i].getBoundingClientRect();
@@ -34,143 +28,153 @@ function dropIdx(col, y) {
     return els.length;
 }
 
-// Indikator positionieren
 function showInd(col, idx) {
     hideInd();
-    var i = ind();
-    var els = col.querySelectorAll(':scope > .b-element');
-    if (idx < els.length) {
-        col.insertBefore(i, els[idx]);
-    } else {
+    var el = ind();
+    var kids = col.querySelectorAll(':scope > .b-element');
+    if (idx < kids.length) col.insertBefore(el, kids[idx]);
+    else {
         var btn = col.querySelector('.b-add-el');
-        btn ? col.insertBefore(i, btn) : col.appendChild(i);
+        btn ? col.insertBefore(el, btn) : col.appendChild(el);
     }
 }
 
-// ─── Canvas-Level Delegation (einmalig) ───
-function setup() {
-    var canvas = document.getElementById('builder-canvas');
-    if (!canvas || canvas._dnd3) return;
-    canvas._dnd3 = true;
-
-    // DRAGSTART — Capture-Phase, vor allen anderen Handlern
-    canvas.addEventListener('dragstart', function(e) {
-        var el = e.target.closest('.b-element');
-        if (!el) return;
-
-        // contenteditable Kinder: Drag blockieren wenn Text selektiert
-        var sel = window.getSelection();
-        if (sel && sel.toString().length > 0) return;
-
-        _drag = {
-            sec: +el.dataset.sec,
-            col: +el.dataset.col,
-            el:  +el.dataset.el,
-            id:  el.dataset.elId
-        };
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', 'dnd-v3');
-        el.style.opacity = '0.35';
-
-        // Original-Handler blockieren
-        e.stopImmediatePropagation();
-    }, true);
-
-    // DRAGEND — Aufraumen
-    canvas.addEventListener('dragend', function(e) {
-        var el = e.target.closest('.b-element');
-        if (el) el.style.opacity = '';
-        hideInd();
-        _drag = null;
-    }, true);
-
-    // DRAGOVER — Capture-Phase auf Canvas
-    canvas.addEventListener('dragover', function(e) {
-        var col = findCol(e.target);
-        if (!col) return;
-
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        e.dataTransfer.dropEffect = 'move';
-        showInd(col, dropIdx(col, e.clientY));
-    }, true);
-
-    // DRAGLEAVE
-    canvas.addEventListener('dragleave', function(e) {
-        var col = findCol(e.target);
-        if (!col) { hideInd(); return; }
-        // Nur ausblenden wenn wirklich die Spalte verlassen
-        var rel = e.relatedTarget;
-        if (!rel || !col.contains(rel)) hideInd();
-    }, true);
-
-    // DROP — Capture-Phase auf Canvas
-    canvas.addEventListener('drop', function(e) {
-        var col = findCol(e.target);
-        if (!col) { hideInd(); _drag = null; return; }
-
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        hideInd();
-
-        var tS = +col.dataset.sec;
-        var tC = +col.dataset.col;
-        var idx = dropIdx(col, e.clientY);
-
-        // 1) Neues Element von Sidebar?
-        var nt = e.dataTransfer.getData('element-type');
-        if (nt) {
-            var ne = LPBuilderElements
-                ? LPBuilderElements.create(nt)
-                : { id:'e_'+Math.random().toString(36).substr(2,6),
-                    type:nt, content:{}, styles:{} };
-            var d = LPBuilder.getData();
-            d.sections[tS].columns[tC].elements.splice(idx, 0, ne);
-            LPBuilder.setData(d);
-            LPBuilder.selectElement(tS, tC, idx);
-            _drag = null;
-            return;
-        }
-
-        // 2) Bestehendes Element verschieben
-        if (!_drag) return;
-        var data = LPBuilder.getData();
-        var srcEls = data.sections[_drag.sec].columns[_drag.col].elements;
-        var moved = srcEls.splice(_drag.el, 1)[0];
-        if (!moved) { _drag = null; return; }
-
-        // Index korrigieren bei gleicher Spalte
-        if (_drag.sec === tS && _drag.col === tC && _drag.el < idx) {
-            idx--;
-        }
-
-        data.sections[tS].columns[tC].elements.splice(idx, 0, moved);
-        LPBuilder.setData(data);
-        _drag = null;
-    }, true);
-}
-
-// Setup bei jedem Render aufrufen (idempotent dank _dnd3 Flag)
+// ─── Nach jedem Render: Spalten-Listener ersetzen ───
 var _origRender = LPBuilder.render;
 LPBuilder.render = function() {
     _origRender.call(this);
-    setup();
+    requestAnimationFrame(patchColumns);
 };
 
-// Initiales Setup falls Canvas schon da
-setTimeout(setup, 500);
+function patchColumns() {
+    var canvas = document.getElementById('builder-canvas');
+    if (!canvas) return;
+
+    // Element-DragStart: Original ist auf .b-element per addEventListener
+    // Wir muessen nichts aendern — Element dragstart setzt nur dragData
+    // Wir fangen das ab indem wir _drag setzen
+    canvas.querySelectorAll('.b-element').forEach(function(el) {
+        // Klick-Handler bleibt, nur dragstart erweitern
+        el.addEventListener('dragstart', function(e) {
+            var w = e.target.closest('.b-element');
+            if (!w) return;
+            _drag = { sec:+w.dataset.sec, col:+w.dataset.col, el:+w.dataset.el };
+            w.style.opacity = '0.35';
+        });
+        el.addEventListener('dragend', function() {
+            el.style.opacity = '';
+            hideInd();
+            _drag = null;
+        });
+    });
+
+    // Spalten: Clone-and-Replace entfernt ALLE alten Listener
+    canvas.querySelectorAll('.b-column').forEach(function(col) {
+        var clone = col.cloneNode(true);
+        // Klick-Handler auf "+ Element" Button wiederherstellen
+        var addBtn = clone.querySelector('.b-add-el');
+        if (addBtn) {
+            var si = +clone.dataset.sec, ci = +clone.dataset.col;
+            addBtn.onclick = function() {
+                if (window.LPBuilderSidebar) LPBuilderSidebar.showFor(si, ci);
+            };
+        }
+        // Klick-Handler auf Elemente wiederherstellen
+        clone.querySelectorAll('.b-element').forEach(function(elNode) {
+            var eSi = +elNode.dataset.sec, eCi = +elNode.dataset.col, eEi = +elNode.dataset.el;
+            elNode.addEventListener('click', function(ev) {
+                ev.stopPropagation();
+                LPBuilder.selectElement(eSi, eCi, eEi);
+            });
+            // Element-Drag
+            elNode.draggable = true;
+            elNode.addEventListener('dragstart', function(ev) {
+                _drag = { sec:eSi, col:eCi, el:eEi };
+                ev.dataTransfer.effectAllowed = 'move';
+                ev.dataTransfer.setData('text/plain', 'move');
+                elNode.style.opacity = '0.35';
+            });
+            elNode.addEventListener('dragend', function() {
+                elNode.style.opacity = '';
+                hideInd();
+                _drag = null;
+            });
+            // Inline-Buttons (move/copy/delete) aus b-el-bar
+            restoreElButtons(elNode, eSi, eCi, eEi);
+        });
+
+        // Neue DnD-Listener auf Clone
+        clone.addEventListener('dragover', function(e) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            showInd(clone, calcIdx(clone, e.clientY));
+        });
+        clone.addEventListener('dragleave', function(e) {
+            var rel = e.relatedTarget;
+            if (rel && clone.contains(rel)) return;
+            hideInd();
+        });
+        clone.addEventListener('drop', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            hideInd();
+            var tS = +clone.dataset.sec;
+            var tC = +clone.dataset.col;
+            var idx = calcIdx(clone, e.clientY);
+
+            // Neues Element von Sidebar?
+            var nt = e.dataTransfer.getData('element-type');
+            if (nt) {
+                var ne = LPBuilderElements
+                    ? LPBuilderElements.create(nt)
+                    : {id:'e_'+Math.random().toString(36).substr(2,6),type:nt,content:{},styles:{}};
+                var d = LPBuilder.getData();
+                d.sections[tS].columns[tC].elements.splice(idx, 0, ne);
+                LPBuilder.setData(d);
+                LPBuilder.selectElement(tS, tC, idx);
+                _drag = null;
+                return;
+            }
+
+            // Bestehendes Element verschieben
+            if (!_drag) return;
+            var data = LPBuilder.getData();
+            var srcEls = data.sections[_drag.sec].columns[_drag.col].elements;
+            var moved = srcEls.splice(_drag.el, 1)[0];
+            if (!moved) { _drag = null; return; }
+            if (_drag.sec === tS && _drag.col === tC && _drag.el < idx) idx--;
+            data.sections[tS].columns[tC].elements.splice(idx, 0, moved);
+            LPBuilder.setData(data);
+            _drag = null;
+        });
+
+        // Ersetzen
+        col.parentNode.replaceChild(clone, col);
+    });
+}
+
+// Element-Bar Buttons wiederherstellen (move/copy/delete)
+function restoreElButtons(elNode, si, ci, ei) {
+    var bar = elNode.querySelector('.b-el-bar');
+    if (!bar) return;
+    var btns = bar.querySelectorAll('button');
+    // Reihenfolge: up, down, copy, delete
+    if (btns[0]) btns[0].onclick = function(ev) { ev.stopPropagation(); LPBuilder.moveEl(si,ci,ei,-1); };
+    if (btns[1]) btns[1].onclick = function(ev) { ev.stopPropagation(); LPBuilder.moveEl(si,ci,ei,1); };
+    if (btns[2]) btns[2].onclick = function(ev) { ev.stopPropagation(); LPBuilder.duplicateEl(si,ci,ei); };
+    if (btns[3]) btns[3].onclick = function(ev) { ev.stopPropagation(); LPBuilder.removeEl(si,ci,ei); };
+}
 
 // ─── CSS ───
 var s = document.createElement('style');
-s.id = 'b-dnd3-css';
+s.id = 'b-dnd4-css';
 s.textContent = [
     '.b-dnd-ind{height:3px;background:#8b5cf6;border-radius:2px;margin:3px 0;',
     'pointer-events:none;box-shadow:0 0 8px rgba(139,92,246,.5);',
     'animation:b-ind-pulse 1s ease infinite}',
     '@keyframes b-ind-pulse{0%,100%{opacity:1}50%{opacity:.5}}',
     '.b-element[draggable=true]{cursor:grab}',
-    '.b-element[draggable=true]:active{cursor:grabbing}',
-    '.b-element.b-dragging{opacity:.35!important}'
+    '.b-element[draggable=true]:active{cursor:grabbing}'
 ].join('');
 document.head.appendChild(s);
 
