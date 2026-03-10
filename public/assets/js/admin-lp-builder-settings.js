@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Settings v1.3
- * FIX: Upload mit Auth-Header (Bearer Token)
+ * glulando.de — Visual Page Builder Settings v1.4
+ * +Bildgroesse (maxWidth, height, objectFit, align)
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -54,6 +54,16 @@ window.LPBuilderSettings = (function() {
                 html += textField('Bild URL', el.content.src || '', 'src', 'content');
                 html += '<div class="b-set-group"><label>Bild hochladen</label><input type="file" accept="image/*" onchange="LPBuilderSettings.uploadImage(this)"></div>';
                 html += textField('Alt-Text', el.content.alt || '', 'alt', 'content');
+                // Bildgroesse
+                html += '<div class="b-set-group"><label>Breite</label><div class="b-set-sizes">'
+                    + ['25%','50%','75%','100%'].map(function(v) {
+                        var active = (el.styles.maxWidth || '100%') === v ? ' active' : '';
+                        return '<button class="b-sz-btn' + active + '" onclick="LPBuilderSettings.updateEl(\'styles\',\'maxWidth\',\'' + v + '\')">' + v + '</button>';
+                    }).join('')
+                    + '</div><input type="text" value="' + esc(el.styles.maxWidth || '100%') + '" placeholder="z.B. 400px, 50%" onchange="LPBuilderSettings.updateEl(\'styles\',\'maxWidth\',this.value)" style="margin-top:6px"></div>';
+                html += textField('Hoehe', el.styles.height || '', 'height', 'styles');
+                html += selectField('Passform', el.styles.objectFit || 'cover', [['cover','Fuellen (cover)'],['contain','Einpassen (contain)'],['fill','Strecken (fill)'],['none','Original (none)']], 'objectFit', 'styles');
+                html += imgAlignField(el.styles.textAlign || 'center');
                 html += textField('Border-Radius', el.content.borderRadius || '8px', 'borderRadius', 'content');
                 break;
             case 'button':
@@ -113,14 +123,13 @@ window.LPBuilderSettings = (function() {
     }
 
     function textField(label, value, key, target) {
-        if (!target) target = (['fontSize','color','textAlign','fontWeight','padding','borderRadius','bgColor','thickness','margin'].indexOf(key) >= 0) ? 'styles' : 'content';
+        if (!target) target = (['fontSize','color','textAlign','fontWeight','padding','borderRadius','bgColor','thickness','margin','maxWidth','height','objectFit'].indexOf(key) >= 0) ? 'styles' : 'content';
         return '<div class="b-set-group"><label>' + label + '</label>'
             + '<input type="text" value="' + esc(value) + '" onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)"></div>';
     }
 
     function colorField(label, value, key, target) {
         target = target || 'styles';
-        // Farben mit Alpha (8-stellig) auf 6-stellig kuerzen fuer type=color Input
         var colorVal = (value || '#8b5cf6');
         if (colorVal.length === 9 && colorVal[0] === '#') colorVal = colorVal.substring(0, 7);
         return '<div class="b-set-group"><label>' + label + '</label>'
@@ -148,6 +157,14 @@ window.LPBuilderSettings = (function() {
             return '<button class="' + (a[0] === cur ? 'active' : '') + '" onclick="LPBuilderSettings.updateEl(\'styles\',\'textAlign\',\'' + a[0] + '\')"><i class="fas ' + a[1] + '"></i></button>';
         }).join('');
         return '<div class="b-set-group"><label>Ausrichtung</label><div class="b-set-align">' + btns + '</div></div>';
+    }
+
+    function imgAlignField(cur) {
+        var aligns = [['left','Links'],['center','Mitte'],['right','Rechts']];
+        var btns = aligns.map(function(a) {
+            return '<button class="b-sz-btn' + (a[0] === cur ? ' active' : '') + '" onclick="LPBuilderSettings.updateEl(\'styles\',\'textAlign\',\'' + a[0] + '\')">' + a[1] + '</button>';
+        }).join('');
+        return '<div class="b-set-group"><label>Ausrichtung</label><div class="b-set-sizes">' + btns + '</div></div>';
     }
 
     function rangeField(label, value, min, max, key) {
