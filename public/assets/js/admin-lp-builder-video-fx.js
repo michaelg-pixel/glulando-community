@@ -1,6 +1,6 @@
 /**
- * glulando.de — Video Element FX v1.4
- * Fix: YT Error 153 via referrerpolicy + origin param
+ * glulando.de — Video Element FX v1.5
+ * Fix: Thumbnail default ON, auto-enable bei YouTube
  */
 (function() {
     var E = window.LPBuilderElements, S = window.LPBuilderSettings;
@@ -27,12 +27,16 @@
 
     function migrate(c) {
         var defs={video_type:'youtube',embedUrl:'',video_id:'',video_url:'',
-            thumbnail:'',autoplay_thumb:false,autoplay_muted:false,
+            thumbnail:'',autoplay_thumb:true,autoplay_muted:false,
             gating:false,gating_sec:30,gating_type:'optin',
             gating_headline:'Weiter schauen?',gating_btn:'Jetzt freischalten',gating_btn_url:'#',gating_html:'',gating_redirect:'',
             sticky:false,timed_cta:false,timed_cta_sec:180,timed_cta_text:'Jetzt sichern',timed_cta_url:'#',timed_cta_color:'#8b5cf6',
             progress:false,progress_color:'#8b5cf6',chapters:[]};
         for(var k in defs){if(c[k]===undefined)c[k]=defs[k];}
+        // Auto-enable thumbnail for YouTube if video exists
+        if(c.video_type==='youtube'&&c.video_id&&!c.thumbnail){
+            c.thumbnail='https://img.youtube.com/vi/'+c.video_id+'/maxresdefault.jpg';
+        }
         return c;
     }
 
@@ -102,11 +106,8 @@
     };
 
     function bdg(bg,t){return '<span class="lp-vfx-badge" style="background:'+bg+'">'+t+'</span>';}
-
-    // ─── KEY FIX: referrerpolicy + origin fuer YouTube ───
     function videoEmbed(c) {
         var src=c.embedUrl||'',type=c.video_type||'youtube';
-        // Fix embedUrl falls origin fehlt
         if(type==='youtube'&&c.video_id&&src.indexOf('origin=')===-1) {
             src='https://www.youtube-nocookie.com/embed/'+c.video_id+'?rel=0&modestbranding=1&playsinline=1&origin='+encodeURIComponent(ORIGIN);
             c.embedUrl=src;
@@ -118,7 +119,6 @@
             + 'allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture;web-share" '
             + 'allowfullscreen></iframe></div>';
     }
-
     function emptyState() {
         return '<div style="border:2px dashed #cbd5e1;border-radius:12px;padding:40px 20px;text-align:center;color:#94a3b8">'
             + '<i class="fas fa-film" style="font-size:36px;margin-bottom:8px;display:block"></i>'
@@ -126,7 +126,6 @@
             + '<div style="font-size:12px">YouTube · Vimeo · Bunny.net · MP4</div></div>';
     }
 
-    // ─── Settings ───
     var _showEl = S.showElement;
     S.showElement = function(el,si,ci,ei) {
         _showEl(el,si,ci,ei);
@@ -148,14 +147,13 @@
         if(c.embedUrl) h+='<div class="b-set-group"><p class="b-set-hint" style="color:#10b981">✓ '+esc(c.embedUrl).substring(0,55)+'</p></div>';
 
         h+='<div class="b-set-label">🖼️ Darstellung</div>';
-        h+=cb('Thumbnail + Play-Button (empfohlen)',c.autoplay_thumb,'autoplay_thumb');
+        h+=cb('Thumbnail + Play-Button',c.autoplay_thumb,'autoplay_thumb');
         if(c.video_type==='mp4'||c.video_type==='bunny') h+=cb('Erste Sekunden stumm abspielen',c.autoplay_muted,'autoplay_muted');
         if(c.autoplay_thumb) {
             var th=getThumb(c);
             if(th) h+='<div class="b-set-group"><img src="'+esc(th)+'" style="width:100%;border-radius:8px;max-height:100px;object-fit:cover"></div>';
             h+='<div class="b-set-group"><label>Eigenes Thumbnail</label><input type="text" value="'+esc(c.thumbnail||'')+'" onchange="VideoFX.setField(\'thumbnail\',this.value)"></div>';
             h+='<div class="b-set-group"><input type="file" accept="image/*" onchange="VideoFX.uploadThumb(this)"></div>';
-            if(c.video_type==='youtube'&&c.video_id&&!c.thumbnail) h+='<div class="b-set-group"><button class="b-set-btn-sm" onclick="VideoFX.autoThumb()"><i class="fas fa-magic"></i> YouTube Thumbnail</button></div>';
         }
         h+='<div class="b-set-label">📊 Fortschrittsbalken</div>';
         h+=cb('Farbbalken unter Video',c.progress,'progress');
@@ -165,6 +163,7 @@
         h+='<div class="b-set-label">🔒 Video-Gating</div>';
         h+=cb('Video nach Zeitpunkt sperren',c.gating,'gating');
         if(c.gating) {
+            h+='<div class="b-set-group"><p class="b-set-hint" style="background:#eff6ff;padding:8px 10px;border-radius:8px;color:#1d4ed8;font-size:11px">💡 Gating funktioniert in <strong>Vorschau</strong> und auf der <strong>Live-Seite</strong>. Im Editor siehst du eine Vorschau.</p></div>';
             h+=timeField('Sperren bei',c.gating_sec||30,'gating_sec');
             h+=sel('Overlay-Typ',c.gating_type||'optin',[['optin','Opt-in Formular'],['cta','CTA Button'],['blur','Blur + Text'],['html','Raw HTML']],'gating_type');
             h+='<div class="b-set-group"><label>Headline</label><input type="text" value="'+esc(c.gating_headline||'')+'" onchange="VideoFX.setField(\'gating_headline\',this.value)"></div>';
@@ -195,7 +194,15 @@
         toggle:function(k,v){var el=getEl();if(el){el.content[k]=v;this.refresh();}},
         setField:function(k,v){var el=getEl();if(el){el.content[k]=v;LPBuilder.render();}},
         setTime:function(k,v){var el=getEl();if(el){el.content[k]=timeToSec(v);this.refresh();}},
-        setUrl:function(url){var el=getEl();if(!el)return;var p=parseVideoUrl(url);el.content.video_url=url;el.content.embedUrl=p.embedUrl;el.content.video_id=p.video_id;el.content.video_type=p.video_type;if(p.thumb&&!el.content.thumbnail)el.content.thumbnail=p.thumb;this.refresh();},
+        setUrl:function(url){
+            var el=getEl();if(!el)return;
+            var p=parseVideoUrl(url);
+            el.content.video_url=url;el.content.embedUrl=p.embedUrl;el.content.video_id=p.video_id;el.content.video_type=p.video_type;
+            // Auto-enable thumbnail for YouTube/Vimeo
+            if(p.thumb) el.content.thumbnail=p.thumb;
+            if(p.video_type==='youtube'||p.video_type==='vimeo') el.content.autoplay_thumb=true;
+            this.refresh();
+        },
         autoThumb:function(){var el=getEl();if(!el||!el.content.video_id)return;el.content.thumbnail='https://img.youtube.com/vi/'+el.content.video_id+'/maxresdefault.jpg';this.refresh();},
         updateChapter:function(i,k,v){var el=getEl();if(el&&el.content.chapters[i]){el.content.chapters[i][k]=v;this.refresh();}},
         addChapter:function(){var el=getEl();if(el){(el.content.chapters=el.content.chapters||[]).push({time:'0:00',label:'Kapitel'});this.refresh();}},
