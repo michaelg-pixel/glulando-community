@@ -1,6 +1,6 @@
 /**
- * glulando.de — Video Element FX v1.7
- * Fix: force autoplay_thumb ON for YouTube migration
+ * glulando.de — Video Element FX v1.8
+ * Sticky PiP: position selector + badge shows position
  */
 (function() {
     var E = window.LPBuilderElements, S = window.LPBuilderSettings;
@@ -30,16 +30,14 @@
             thumbnail:'',autoplay_thumb:true,autoplay_muted:false,
             gating:false,gating_sec:30,gating_type:'optin',
             gating_headline:'Weiter schauen?',gating_btn:'Jetzt freischalten',gating_btn_url:'#',gating_html:'',gating_redirect:'',
-            sticky:false,timed_cta:false,timed_cta_sec:180,timed_cta_text:'Jetzt sichern',timed_cta_url:'#',timed_cta_color:'#8b5cf6',
+            sticky:false,sticky_position:'bottom-right',
+            timed_cta:false,timed_cta_sec:180,timed_cta_text:'Jetzt sichern',timed_cta_url:'#',timed_cta_color:'#8b5cf6',
             progress:false,progress_color:'#8b5cf6',chapters:[]};
         for(var k in defs){if(c[k]===undefined)c[k]=defs[k];}
-        // Auto-set YouTube thumbnail
         if(c.video_type==='youtube'&&c.video_id&&!c.thumbnail)
             c.thumbnail='https://img.youtube.com/vi/'+c.video_id+'/maxresdefault.jpg';
-        // Migration: force thumbnail ON for YouTube (old default was false)
         if(c.video_type==='youtube'&&c.video_id&&!c.autoplay_thumb)
             c.autoplay_thumb=true;
-        // Ensure enablejsapi in existing URLs
         if(c.video_type==='youtube'&&c.embedUrl&&c.embedUrl.indexOf('enablejsapi')===-1)
             c.embedUrl=c.embedUrl+(c.embedUrl.indexOf('?')>-1?'&':'?')+'enablejsapi=1';
         return c;
@@ -73,7 +71,7 @@
         var badges=[], tb={youtube:'YouTube',vimeo:'Vimeo',bunny:'Bunny.net',mp4:'MP4'}[c.video_type||'youtube'];
         badges.push(bdg('#475569',tb));
         if(c.gating) badges.push(bdg('#ef4444','🔒 '+secToTime(c.gating_sec)));
-        if(c.sticky) badges.push(bdg('#3b82f6','📌 PiP'));
+        if(c.sticky){var posLbl={'bottom-right':'↘','bottom-left':'↙','top-right':'↗','top-left':'↖'}[c.sticky_position||'bottom-right']||'↘';badges.push(bdg('#3b82f6','📌 PiP '+posLbl));}
         if(c.timed_cta) badges.push(bdg('#8b5cf6','🎯 '+secToTime(c.timed_cta_sec)));
         if(c.progress) badges.push(bdg('#10b981','📊'));
         if(c.chapters&&c.chapters.length) badges.push(bdg('#f59e0b','📑 '+c.chapters.length));
@@ -127,7 +125,12 @@
         if(c.autoplay_thumb){var th=getThumb(c);if(th) h+='<div class="b-set-group"><img src="'+esc(th)+'" style="width:100%;border-radius:8px;max-height:100px;object-fit:cover"></div>';h+='<div class="b-set-group"><label>Eigenes Thumbnail</label><input type="text" value="'+esc(c.thumbnail||'')+'" onchange="VideoFX.setField(\'thumbnail\',this.value)"></div><div class="b-set-group"><input type="file" accept="image/*" onchange="VideoFX.uploadThumb(this)"></div>';}
         h+='<div class="b-set-label">📊 Fortschrittsbalken</div>'+cb('Farbbalken',c.progress,'progress');
         if(c.progress) h+=colf('Farbe',c.progress_color||'#8b5cf6','progress_color');
-        h+='<div class="b-set-label">📌 Sticky</div>'+cb('Mini-Player beim Scrollen',c.sticky,'sticky');
+        // ── Sticky PiP mit Position ──
+        h+='<div class="b-set-label">📌 Sticky Video</div>'+cb('Mini-Player beim Scrollen',c.sticky,'sticky');
+        if(c.sticky){
+            h+=sel('Position',c.sticky_position||'bottom-right',[['bottom-right','↘ Unten rechts'],['bottom-left','↙ Unten links'],['top-right','↗ Oben rechts'],['top-left','↖ Oben links']],'sticky_position');
+            h+='<div class="b-set-group"><p class="b-set-hint" style="background:#eff6ff;padding:8px 10px;border-radius:8px;color:#1d4ed8;font-size:11px">📌 Video spielt im Mini-Player weiter wenn der Besucher runterscrollt</p></div>';
+        }
         h+='<div class="b-set-label">🔒 Video-Gating</div>'+cb('Video sperren + pausieren',c.gating,'gating');
         if(c.gating){
             h+='<div class="b-set-group"><p class="b-set-hint" style="background:#eff6ff;padding:8px 10px;border-radius:8px;color:#1d4ed8;font-size:11px">⏸️ Video wird <strong>pausiert</strong> wenn das Overlay erscheint</p></div>';
