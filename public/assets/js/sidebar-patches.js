@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v19
+ * glulando SPA — Sidebar Patches v20
+ * 10.03.2026: Asset-Center entfernt (Admin + Member)
  * 07.03.2026: Tool Generator Sidebar-Link (Admin)
  * 06.03.2026: hideShell fix — height:100dvh + overflow:hidden auf main-content
  * 03.03.2026: Gamification Sidebar-Links (Admin + Member)
@@ -84,20 +85,12 @@ const _sidebarPatchInterval = setInterval(() => {
         const ref = sidebar.querySelector('a[href="/admin/integrations"]') || sidebar.querySelector('a[href="/admin/credits"]');
         if (ref) insertLink(ref, '/admin/agent-tools', robotIcon(), 'Agent-Tools', true);
     }
-    if (isAdmin && !sidebar.querySelector('a[href="/admin/assets"]')) {
-        const ref = sidebar.querySelector('a[href="/admin/agent-tools"]') || sidebar.querySelector('a[href="/admin/integrations"]');
-        if (ref) insertLink(ref, '/admin/assets', packageIcon(), 'Asset-Center', true);
-    }
     if (isAdmin && !sidebar.querySelector('a[href="/admin/tools"]')) {
-        const ref = sidebar.querySelector('a[href="/admin/assets"]') || sidebar.querySelector('a[href="/admin/agent-tools"]');
+        const ref = sidebar.querySelector('a[href="/admin/agent-tools"]') || sidebar.querySelector('a[href="/admin/integrations"]');
         if (ref) insertLink(ref, '/admin/tools', wrenchIcon(), 'Tool Generator', true);
     }
-    if (!isAdmin && !sidebar.querySelector('a[href="/assets"]')) {
-        const ref = sidebar.querySelector('a[href="/courses"]') || sidebar.querySelector('a[href="/credits"]');
-        if (ref) insertLink(ref, '/assets', packageIcon(), 'Meine Assets', true);
-    }
     if (!isAdmin && !sidebar.querySelector('a[href="/rewards"]')) {
-        const ref = sidebar.querySelector('a[href="/credits"]') || sidebar.querySelector('a[href="/assets"]');
+        const ref = sidebar.querySelector('a[href="/credits"]') || sidebar.querySelector('a[href="/courses"]');
         if (ref) insertLink(ref, '/rewards', trophyIcon(), 'Rewards', true);
     }
     if (!isAdmin && !sidebar.querySelector('a[href="/coaching"]')) {
