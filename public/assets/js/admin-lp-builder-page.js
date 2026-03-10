@@ -1,12 +1,16 @@
 /**
- * glulando.de — Visual Page Builder Entry Page v1.4
- * Vorschau immer sichtbar: Overlay-Preview fuer alle Seiten
+ * glulando.de — Visual Page Builder Entry Page v1.5
+ * FIX: Skip wenn id=new (Start-Wizard handhabt das)
  */
 (function() {
     if (typeof Router === 'undefined') return;
 
     Router.add('/admin/page-builder/:id', async function(params, el) {
         var id = params.id;
+
+        // id=new wird vom Start-Wizard (admin-lp-builder-start.js) behandelt
+        if (id === 'new') return;
+
         Layout.setTitle('Page Builder');
 
         if (!document.querySelector('link[href*="font-awesome"]')) {
@@ -18,7 +22,7 @@
         if (!document.querySelector('link[href*="lp-builder"]')) {
             var css = document.createElement('link');
             css.rel = 'stylesheet';
-            css.href = '/assets/css/lp-builder.css?v=20260309-v100';
+            css.href = '/assets/css/lp-builder.css?v=20260310-v105';
             document.head.appendChild(css);
         }
 
