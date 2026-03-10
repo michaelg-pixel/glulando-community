@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v2.0
- * + Button Marketing via ButtonFxRenderer
+ * glulando.de — Visual Page Builder Controller v2.1
+ * + List V2 rendering (variants, columns, highlights, strikethrough, descriptions)
  */
 namespace Glulando\Controllers;
 
@@ -96,7 +96,7 @@ class LandingPageBuilderController
             . "@keyframes lp-btn-bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}@keyframes lp-btn-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}@keyframes lp-btn-glow{0%,100%{box-shadow:0 0 5px rgba(139,92,246,.4)}50%{box-shadow:0 0 25px rgba(139,92,246,.8),0 0 50px rgba(139,92,246,.3)}}@keyframes lp-btn-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}@keyframes lp-btn-wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-2deg)}75%{transform:rotate(2deg)}}"
             . ButtonFxRenderer::globalCss()
             . "[data-btn-hover=\"scale\"]:hover{transform:scale(1.06)!important}[data-btn-hover=\"lift\"]:hover{transform:translateY(-3px)!important;box-shadow:0 8px 25px rgba(0,0,0,.2)!important}[data-btn-hover=\"glow\"]:hover{box-shadow:0 0 20px rgba(139,92,246,.6),0 0 40px rgba(139,92,246,.2)!important}[data-btn-hover=\"darken\"]:hover{filter:brightness(85%)!important}[data-btn-hover=\"press\"]:hover{transform:scale(.97)!important}"
-            . "@media(max-width:768px){section>div>div[style*='grid']{grid-template-columns:1fr!important}}</style>\n";
+            . "@media(max-width:768px){section>div>div[style*='grid']{grid-template-columns:1fr!important}[style*='grid-template-columns']{grid-template-columns:1fr!important}}</style>\n";
 
         foreach ($data['sections'] as $sec) {
             $sBg=$sec['bg']??$bg;$sPad=$sec['padding']??'60px 0';
@@ -134,7 +134,7 @@ class LandingPageBuilderController
             case 'video':$u=$c['embedUrl']??'';return $u?"<div style=\"position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden\"><iframe src=\"".htmlspecialchars($u)."\" style=\"position:absolute;inset:0;width:100%;height:100%\" frameborder=\"0\" allowfullscreen loading=\"lazy\"></iframe></div>\n":'';
             case 'divider':return "<hr style=\"border:none;border-top:".($s['thickness']??'1')."px solid ".($s['color']??'#e2e8f0').";margin:".($s['margin']??'24px 0')."\">\n";
             case 'spacer':return "<div style=\"height:".($c['height']??'40px')."\"></div>\n";
-            case 'list':$h="<ul style=\"list-style:none;padding:0;".$this->sCss($s)."\">\n";foreach($c['items']??[] as $i){$t2=is_array($i)?htmlspecialchars($i['text']??''):htmlspecialchars($i);$h.="<li style=\"display:flex;gap:8px;margin-bottom:8px\"><span style=\"color:var(--primary);font-weight:700\">".($c['icon']??'✓')."</span><span>{$t2}</span></li>\n";}return $h."</ul>\n";
+            case 'list':return $this->rListV2($c, $s, $p);
             case 'testimonial':$stars=str_repeat('★',(int)($c['rating']??5));return "<div style=\"background:#f8fafc;border-radius:16px;padding:24px;".$this->sCss($s)."\"><div style=\"color:#f59e0b;margin-bottom:8px\">{$stars}</div><p style=\"font-style:italic;margin-bottom:12px\">\"".htmlspecialchars($c['quote']??$c['text']??'')."\"</p><div style=\"font-weight:600\">".htmlspecialchars($c['author']??'')."</div></div>\n";
             case 'faq':$h='';foreach($c['items']??[] as $f){$h.="<details style=\"background:#f8fafc;border-radius:12px;padding:16px;margin-bottom:8px\"><summary style=\"font-weight:600;cursor:pointer\">".htmlspecialchars($f['question']??$f['q']??'')."</summary><p style=\"margin-top:12px;opacity:.8\">".htmlspecialchars($f['answer']??$f['a']??'')."</p></details>\n";}return $h;
             case 'html':return ($c['html']??'')."\n";
@@ -142,6 +142,74 @@ class LandingPageBuilderController
             case 'icon':$ic=htmlspecialchars($c['icon']??'fa-star');$sz=$c['size']??$s['fontSize']??'48px';$cl=$s['color']??$p;$al=$s['textAlign']??'center';$tx=!empty($c['text'])?'<div style="margin-top:8px;font-size:14px">'.htmlspecialchars($c['text']).'</div>':'';return "<div style=\"text-align:{$al}\"><i class=\"fas {$ic}\" style=\"font-size:{$sz};color:{$cl}\"></i>{$tx}</div>\n";
             default:return PageElementRendererV2::render($el, $p) ?? '';
         }
+    }
+
+    private function rListV2(array $c, array $s, string $primary): string
+    {
+        $e = fn(string $v): string => htmlspecialchars($v, ENT_QUOTES);
+        $variant = $c['variant'] ?? 'check';
+        $cols = (int)($c['columns'] ?? 1);
+        $ic = $s['iconColor'] ?? $primary;
+        $fs = $s['fontSize'] ?? '16px';
+        $defIcon = $c['icon'] ?? '✓';
+        $items = [];
+        foreach ($c['items'] ?? [] as $i) {
+            if (is_string($i)) {
+                $items[] = ['text' => $i, 'icon' => $defIcon, 'desc' => '', 'highlight' => false, 'strikethrough' => false];
+            } else {
+                $items[] = ['text' => $i['text'] ?? '', 'icon' => $i['icon'] ?? $defIcon, 'desc' => $i['desc'] ?? '', 'highlight' => !empty($i['highlight']), 'strikethrough' => !empty($i['strikethrough'])];
+            }
+        }
+        if ($variant === 'cards') return $this->rListCards($items, $ic, $fs, $cols, $e);
+        if ($variant === 'numbered') return $this->rListNumbered($items, $ic, $fs, $cols, $e);
+        return $this->rListCheck($items, $ic, $fs, $cols, $e);
+    }
+
+    private function rListCheck(array $items, string $ic, string $fs, int $cols, callable $e): string
+    {
+        $gs = $cols > 1 ? 'display:grid;grid-template-columns:1fr 1fr;gap:6px 24px' : '';
+        $h = "<ul style=\"list-style:none;padding:0;margin:0;{$gs}\">\n";
+        foreach ($items as $it) {
+            $ts = $it['strikethrough'] ? 'text-decoration:line-through;opacity:.5;' : '';
+            if ($it['highlight']) $ts .= 'font-weight:700;';
+            $icon = $it['strikethrough'] ? '✗' : $e($it['icon']);
+            $iCol = $it['strikethrough'] ? '#ef4444' : $ic;
+            $mb = $it['desc'] ? '14' : '10';
+            $badge = $it['highlight'] ? ' <span style="background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;font-size:10px;padding:1px 7px;border-radius:10px;font-weight:700;vertical-align:middle;margin-left:4px">NEU</span>' : '';
+            $desc = $it['desc'] ? '<div style="font-size:13px;color:#64748b;margin-top:2px;font-weight:400">' . $e($it['desc']) . '</div>' : '';
+            $h .= "<li style=\"display:flex;align-items:start;gap:10px;margin-bottom:{$mb}px;font-size:{$fs}\"><span style=\"color:{$iCol};font-weight:700;flex-shrink:0;min-width:20px;text-align:center\">{$icon}</span><div style=\"{$ts}\"><span>" . $e($it['text']) . "</span>{$badge}{$desc}</div></li>\n";
+        }
+        return $h . "</ul>\n";
+    }
+
+    private function rListNumbered(array $items, string $ic, string $fs, int $cols, callable $e): string
+    {
+        $gs = $cols > 1 ? 'display:grid;grid-template-columns:1fr 1fr;gap:6px 24px' : '';
+        $h = "<ol style=\"list-style:none;padding:0;margin:0;{$gs}\">\n";
+        foreach ($items as $idx => $it) {
+            $ts = $it['strikethrough'] ? 'text-decoration:line-through;opacity:.5;' : '';
+            if ($it['highlight']) $ts .= 'font-weight:700;';
+            $mb = $it['desc'] ? '16' : '12';
+            $num = $idx + 1;
+            $desc = $it['desc'] ? '<div style="font-size:13px;color:#64748b;margin-top:2px;font-weight:400">' . $e($it['desc']) . '</div>' : '';
+            $h .= "<li style=\"display:flex;align-items:start;gap:12px;margin-bottom:{$mb}px;font-size:{$fs}\"><span style=\"background:{$ic};color:#fff;min-width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0\">{$num}</span><div style=\"{$ts}padding-top:3px\"><span>" . $e($it['text']) . "</span>{$desc}</div></li>\n";
+        }
+        return $h . "</ol>\n";
+    }
+
+    private function rListCards(array $items, string $ic, string $fs, int $cols, callable $e): string
+    {
+        $cc = min($cols > 1 ? $cols : 2, 3);
+        $h = "<div style=\"display:grid;grid-template-columns:repeat({$cc},1fr);gap:12px\">\n";
+        foreach ($items as $it) {
+            $bg = $it['highlight'] ? 'linear-gradient(135deg,rgba(139,92,246,.08),rgba(139,92,246,.04))' : '#f8fafc';
+            $bd = $it['highlight'] ? '2px solid rgba(139,92,246,.3)' : '1px solid #e2e8f0';
+            $op = $it['strikethrough'] ? 'opacity:.45;' : '';
+            $td = $it['strikethrough'] ? 'text-decoration:line-through' : '';
+            $desc = $it['desc'] ? '<div style="font-size:12px;color:#64748b;margin-top:4px">' . $e($it['desc']) . '</div>' : '';
+            $h .= "<div style=\"background:{$bg};border:{$bd};border-radius:12px;padding:16px;text-align:center;{$op}\"><div style=\"font-size:24px;margin-bottom:6px\">" . $e($it['icon']) . "</div><div style=\"font-weight:600;font-size:{$fs};{$td}\">" . $e($it['text']) . "</div>{$desc}</div>\n";
+        }
+        return $h . "</div>\n";
     }
 
     private function imgFx(array $s): string
