@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando — Admin Routes (Admin-Rolle erforderlich)
- * v4.5 — +Quiz RAG Routes (suggest, generate-rag)
+ * v4.6 — Asset-Center entfernt
  */
 
 use Glulando\Controllers\AdminController;
@@ -34,7 +34,6 @@ use Glulando\Controllers\CoachingAgentController;
 use Glulando\Controllers\GroupCoachingController;
 use Glulando\Controllers\QuizController;
 use Glulando\Controllers\QuizRagController;
-use Glulando\Controllers\AssetController;
 use Glulando\Controllers\NotificationController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\BillingController;
@@ -226,9 +225,6 @@ return function ($router) {
         $r->get('/courses/{courseId}/certificate', [CertificateController::class, 'getTemplate']);
         $r->post('/courses/{courseId}/certificate', [CertificateController::class, 'saveTemplate']);
         $r->get('/courses/{courseId}/certificate/issued', [CertificateController::class, 'listIssued']);
-        $r->get('/assets', [AssetController::class, 'adminIndex']);
-        $r->get('/assets/stats', [AssetController::class, 'adminStats']);
-        $r->delete('/assets/{id}', [AssetController::class, 'adminDelete']);
         $r->post('/mail/welcome', [NotificationController::class, 'sendWelcome']);
         $r->post('/mail/nurture', [NotificationController::class, 'triggerNurture']);
         $r->post('/mail/credit-warning', [NotificationController::class, 'triggerCreditWarning']);
