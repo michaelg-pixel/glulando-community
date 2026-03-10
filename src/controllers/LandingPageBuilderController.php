@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v1.5
- * Credit-Berechnung + V2-Element-Renderer bei Publish
+ * glulando.de — Visual Page Builder Controller v1.6
+ * Fix: icon Element rendert FontAwesome, FA-CSS eingebunden
  */
 namespace Glulando\Controllers;
 
@@ -212,7 +212,10 @@ class LandingPageBuilderController
         $text = $gs['textColor'] ?? '#1f2937';
         $font = $gs['fontFamily'] ?? 'Inter';
 
-        $html = "<style>:root{--primary:{$primary};--bg:{$bg};--text:{$text};--font:{$font}}*{box-sizing:border-box;margin:0;padding:0}body{font-family:var(--font),system-ui,sans-serif;color:var(--text);background:var(--bg);line-height:1.6}@media(max-width:768px){section>div>div[style*='grid']{grid-template-columns:1fr!important}}</style>\n";
+        // FontAwesome + Google Font einbinden
+        $html = "<link rel=\"stylesheet\" href=\"https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css\">\n";
+        $html .= "<link href=\"https://fonts.googleapis.com/css2?family=" . urlencode($font) . ":wght@400;600;700;800&display=swap\" rel=\"stylesheet\">\n";
+        $html .= "<style>:root{--primary:{$primary};--bg:{$bg};--text:{$text};--font:{$font}}*{box-sizing:border-box;margin:0;padding:0}body{font-family:var(--font),system-ui,sans-serif;color:var(--text);background:var(--bg);line-height:1.6}img{max-width:100%;height:auto}a{color:inherit;text-decoration:none}@media(max-width:768px){section>div>div[style*='grid']{grid-template-columns:1fr!important}}</style>\n";
 
         foreach ($data['sections'] as $sec) {
             $sBg = $sec['bg'] ?? $bg;
@@ -247,9 +250,19 @@ class LandingPageBuilderController
             'faq' => $this->rFaq($c),
             'html' => ($c['html'] ?? '') . "\n",
             'price_box' => $this->rPriceBox($c, $s, $primary),
-            'icon' => "<div style=\"text-align:center;font-size:" . ($s['fontSize'] ?? '48px') . ";{$st}\">" . ($c['icon'] ?? '') . "</div>\n",
+            'icon' => $this->rIcon($c, $s, $primary),
             default => PageElementRendererV2::render($el, $primary) ?? '',
         };
+    }
+
+    private function rIcon(array $c, array $s, string $primary): string
+    {
+        $icon = htmlspecialchars($c['icon'] ?? 'fa-star');
+        $size = $c['size'] ?? $s['fontSize'] ?? '48px';
+        $color = $s['color'] ?? $primary;
+        $align = $s['textAlign'] ?? 'center';
+        $text = !empty($c['text']) ? '<div style="margin-top:8px;font-size:14px">' . htmlspecialchars($c['text']) . '</div>' : '';
+        return "<div style=\"text-align:{$align}\"><i class=\"fas {$icon}\" style=\"font-size:{$size};color:{$color}\"></i>{$text}</div>\n";
     }
 
     private function rVideo(array $c, string $st): string { $url = $c['embedUrl'] ?? ''; if (!$url) return ''; return "<div style=\"position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden;{$st}\"><iframe src=\"" . htmlspecialchars($url) . "\" style=\"position:absolute;inset:0;width:100%;height:100%\" frameborder=\"0\" allowfullscreen loading=\"lazy\"></iframe></div>\n"; }
