@@ -1,7 +1,7 @@
 /**
- * glulando.de — Visual Page Builder Core v1.8
- * DnD: Handle-basiert + position-aware
- * Elemente per Grip-Handle verschiebbar, nicht per Content
+ * glulando.de — Visual Page Builder Core v1.9
+ * DnD: Ganzes Element draggable, position-aware Drop
+ * Kein Handle-Restriction — einfach greifen und ziehen
  */
 window.LPBuilder = (function() {
     var pageId = 0;
@@ -178,29 +178,21 @@ window.LPBuilder = (function() {
                 (col.elements || []).forEach(function(el, ei) {
                     var w = document.createElement('div'); w.className = 'b-element' + (selectedEl === el.id ? ' b-el-selected' : '');
                     w.dataset.sec = si; w.dataset.col = ci; w.dataset.el = ei; w.dataset.elId = el.id;
-
-                    // DnD v1.8: draggable=false default, nur Handle aktiviert
-                    w.draggable = false;
-
+                    w.draggable = true;
                     w.addEventListener('dragstart', onElDragStart);
                     w.addEventListener('dragend', onElDragEnd);
                     w.addEventListener('click', function(e) { e.stopPropagation(); selectElement(si, ci, ei); });
+
                     var ct = document.createElement('div'); ct.className = 'b-el-content';
                     ct.innerHTML = window.LPBuilderElements ? LPBuilderElements.render(el) : '<div>' + el.type + '</div>';
-                    // Innere nativ-draggbare Elemente deaktivieren
+                    // Verhindere nativen Drag auf Links/Bildern + contenteditable Interferenz
                     ct.querySelectorAll('a,img').forEach(function(n) { n.draggable = false; });
+                    ct.querySelectorAll('[contenteditable]').forEach(function(n) { n.draggable = false; });
                     w.appendChild(ct);
 
                     var bar = document.createElement('div'); bar.className = 'b-el-bar';
                     bar.innerHTML = '<span class="b-el-drag"><i class="fas fa-grip-vertical"></i></span><span class="b-el-type">' + el.type + '</span><button onclick="event.stopPropagation();LPBuilder.moveEl('+si+','+ci+','+ei+',-1)"><i class="fas fa-arrow-up"></i></button><button onclick="event.stopPropagation();LPBuilder.moveEl('+si+','+ci+','+ei+',1)"><i class="fas fa-arrow-down"></i></button><button onclick="event.stopPropagation();LPBuilder.duplicateEl('+si+','+ci+','+ei+')"><i class="fas fa-copy"></i></button><button onclick="event.stopPropagation();LPBuilder.removeEl('+si+','+ci+','+ei+')"><i class="fas fa-trash"></i></button>';
                     w.appendChild(bar);
-
-                    // Handle: mousedown aktiviert draggable
-                    var handle = bar.querySelector('.b-el-drag');
-                    if (handle) {
-                        handle.addEventListener('mousedown', function() { w.draggable = true; });
-                    }
-
                     colEl.appendChild(w);
                 });
                 colEl.addEventListener('dragover', onColDragOver);
@@ -247,18 +239,25 @@ window.LPBuilder = (function() {
         if (u.content) el.content = Object.assign({}, el.content, u.content); if (u.styles) el.styles = Object.assign({}, el.styles, u.styles); changed(); render();
     }
 
-    // ─── DnD — position-aware v1.8 ───
+    // ─── DnD — position-aware v1.9 ───
     function onElDragStart(e) {
+        // Nicht starten wenn aus contenteditable
+        if (e.target.closest && e.target.closest('[contenteditable=true]')) {
+            e.preventDefault(); return;
+        }
         var w = e.target.closest('.b-element'); if (!w) return;
         dragData = { type: 'move', sec: +w.dataset.sec, col: +w.dataset.col, el: +w.dataset.el };
         e.dataTransfer.effectAllowed = 'copyMove';
         e.dataTransfer.setData('text/plain', 'move');
         w.style.opacity = '0.35';
+        // Debug
+        console.log('[DnD] dragstart move', dragData);
     }
     function onElDragEnd(e) {
         var w = e.target.closest('.b-element');
-        if (w) { w.style.opacity = ''; w.draggable = false; }
+        if (w) w.style.opacity = '';
         hideDndInd(); dragData = null; _dropIdx = -1;
+        console.log('[DnD] dragend');
     }
     function onColDragOver(e) {
         e.preventDefault();
@@ -277,6 +276,7 @@ window.LPBuilder = (function() {
     }
     function onColDrop(e) {
         e.preventDefault();
+        e.stopPropagation();
         var col = e.currentTarget;
         col.classList.remove('b-col-over');
 
@@ -284,6 +284,8 @@ window.LPBuilder = (function() {
         var idx = (_dropIdx >= 0) ? _dropIdx : calcDropIdx(col, e.clientY);
         hideDndInd();
         _dropIdx = -1;
+
+        console.log('[DnD] drop tS=' + tS + ' tC=' + tC + ' idx=' + idx + ' dragData=', dragData);
 
         // Neues Element von Sidebar
         var nt = e.dataTransfer.getData('element-type');
@@ -302,6 +304,7 @@ window.LPBuilder = (function() {
             if (mv) {
                 if (dragData.sec === tS && dragData.col === tC && dragData.el < idx) idx--;
                 data.sections[tS].columns[tC].elements.splice(idx, 0, mv);
+                console.log('[DnD] moved element to idx=' + idx);
                 changed(); render();
             }
         }
