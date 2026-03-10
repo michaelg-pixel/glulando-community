@@ -1,224 +1,235 @@
 /**
- * glulando.de — Page Builder Start Wizard v1.2
- * FIX: Wizard-State wird an Builder uebergeben via sessionStorage
+ * glulando.de — Page Builder Start Wizard v2.0
+ * Professionelle Templates mit Live-Previews, 8 Styles, Blueprint-Wireframes
  */
 (function() {
 if (typeof Router === 'undefined') return;
 
 var TYPES = [
-    { id:'landing',  icon:'🚀', label:'Landing Page',       desc:'Volle Breite, conversion-optimiert', color:'#8B5CF6' },
-    { id:'website',  icon:'🌐', label:'Custom Website',     desc:'Mit Navigation & Footer',            color:'#3B82F6' },
-    { id:'funnel',   icon:'🔄', label:'Funnel-Seite',       desc:'Mehrstufig, Lead → Sale',            color:'#F59E0B' },
-    { id:'linkinbio',icon:'🔗', label:'Link-in-Bio',        desc:'Social Media Link-Hub',              color:'#EC4899' }
+    { id:'landing',  icon:'fas fa-rocket',     label:'Landing Page',   desc:'Conversion-optimiert, volle Breite', color:'#8B5CF6' },
+    { id:'website',  icon:'fas fa-globe',       label:'Custom Website', desc:'Navigation, Footer, Unterseiten',    color:'#3B82F6' },
+    { id:'funnel',   icon:'fas fa-filter',      label:'Funnel-Seite',   desc:'Mehrstufig: Lead → Sale',            color:'#F59E0B' },
+    { id:'linkinbio',icon:'fas fa-link',        label:'Link-in-Bio',    desc:'Social Media Link-Hub',              color:'#EC4899' }
 ];
 var GOALS = [
-    { id:'leads',   icon:'📧', label:'Leads sammeln',    desc:'E-Mail Opt-in & Freebies' },
-    { id:'sales',   icon:'💰', label:'Verkaufen',        desc:'Produkt oder Kurs verkaufen' },
-    { id:'webinar', icon:'🎥', label:'Webinar/Event',    desc:'Anmeldungen generieren' },
-    { id:'brand',   icon:'✨', label:'Marke zeigen',     desc:'Praesenz & Vertrauen aufbauen' }
+    { id:'leads',   icon:'fas fa-envelope',  label:'Leads sammeln',  desc:'Opt-in & Freebies' },
+    { id:'sales',   icon:'fas fa-shopping-cart', label:'Verkaufen',  desc:'Produkt oder Kurs' },
+    { id:'webinar', icon:'fas fa-video',     label:'Webinar/Event',  desc:'Anmeldungen' },
+    { id:'brand',   icon:'fas fa-star',      label:'Marke zeigen',   desc:'Vertrauen aufbauen' }
 ];
 var STYLES = [
-    { id:'light', label:'Hell & Clean',  bg:'#ffffff', text:'#1f2937', accent:'#8B5CF6' },
-    { id:'dark',  label:'Dunkel & Bold', bg:'#0f172a', text:'#f1f5f9', accent:'#38bdf8' },
-    { id:'warm',  label:'Warm & Soft',   bg:'#fefce8', text:'#422006', accent:'#d97706' },
-    { id:'bold',  label:'Bunt & Stark',  bg:'#ffffff', text:'#1e1b4b', accent:'#7c3aed' }
+    { id:'light',    label:'Clean Light',     bg:'#ffffff', text:'#1f2937', accent:'#8B5CF6', hero:'#f8fafc' },
+    { id:'dark',     label:'Dark Mode',       bg:'#0f172a', text:'#f1f5f9', accent:'#38bdf8', hero:'#1e293b' },
+    { id:'warm',     label:'Warm Earth',      bg:'#fffbeb', text:'#422006', accent:'#d97706', hero:'#fef3c7' },
+    { id:'bold',     label:'Bold Violet',     bg:'#faf5ff', text:'#1e1b4b', accent:'#7c3aed', hero:'#ede9fe' },
+    { id:'gradient', label:'Gradient Modern', bg:'#ffffff', text:'#111827', accent:'#ec4899', hero:'linear-gradient(135deg,#667eea,#764ba2)' },
+    { id:'neon',     label:'Neon Night',      bg:'#030712', text:'#e5e7eb', accent:'#22d3ee', hero:'#111827' },
+    { id:'nature',   label:'Forest Green',    bg:'#f0fdf4', text:'#14532d', accent:'#16a34a', hero:'#dcfce7' },
+    { id:'mono',     label:'Minimal Mono',    bg:'#ffffff', text:'#18181b', accent:'#18181b', hero:'#f4f4f5' }
 ];
 var BLUEPRINTS = [
-    { id:'fitness',   icon:'💪', label:'Fitness-Coach',    sections:['hero','problem','video','benefits','testimonials','price_box','faq','cta'] },
-    { id:'business',  icon:'📊', label:'Business-Coach',   sections:['hero','video','benefits','chapters','testimonials','price_box','guarantee','faq','cta'] },
-    { id:'therapie',  icon:'🧠', label:'Therapeut/Coach',  sections:['hero','about','benefits','testimonials','booking','faq'] },
-    { id:'ecommerce', icon:'🛍️', label:'E-Commerce/Etsy', sections:['hero','products','benefits','testimonials','cta'] },
-    { id:'creator',   icon:'🎨', label:'Content Creator',  sections:['hero','portfolio','about','cta'] },
-    { id:'berater',   icon:'🤝', label:'Berater/Agentur',  sections:['hero','services','cases','testimonials','contact'] }
+    { id:'fitness',   icon:'fas fa-dumbbell',       label:'Fitness-Coach',    sections:['hero','problem','video','benefits','testimonials','price_box','faq','cta'] },
+    { id:'business',  icon:'fas fa-briefcase',      label:'Business-Coach',   sections:['hero','video','benefits','chapters','testimonials','price_box','guarantee','faq','cta'] },
+    { id:'therapie',  icon:'fas fa-brain',           label:'Therapeut/Coach',  sections:['hero','about','benefits','testimonials','booking','faq'] },
+    { id:'ecommerce', icon:'fas fa-shopping-bag',    label:'E-Commerce/Etsy',  sections:['hero','products','benefits','testimonials','cta'] },
+    { id:'creator',   icon:'fas fa-palette',         label:'Content Creator',  sections:['hero','portfolio','about','cta'] },
+    { id:'berater',   icon:'fas fa-handshake',       label:'Berater/Agentur',  sections:['hero','services','cases','testimonials','contact'] }
 ];
+var SEC_ICONS = {hero:'fa-image',problem:'fa-exclamation-circle',video:'fa-play-circle',benefits:'fa-check-circle',testimonials:'fa-quote-right',price_box:'fa-tag',faq:'fa-question-circle',cta:'fa-mouse-pointer',about:'fa-user',chapters:'fa-list-ol',guarantee:'fa-shield-alt',products:'fa-box',portfolio:'fa-th',services:'fa-cogs',cases:'fa-trophy',contact:'fa-envelope',booking:'fa-calendar-check'};
 
 var state = { type:null, goal:null, style:'light', blueprint:null };
 
 Router.add('/admin/page-builder/new', function(_, el) {
     Layout.setTitle('Neue Seite erstellen');
     state = { type:null, goal:null, style:'light', blueprint:null };
-    el.innerHTML = '<div id="pb-start" class="pb-start">'
-        + '<div class="pb-start-header">'
-        + '<button class="btn btn-ghost btn-sm" onclick="Router.navigate(\'/admin/landing-pages\')"><i class="fas fa-arrow-left"></i> Zurueck</button>'
-        + '<h1 class="pb-start-title">Was moechtest du erstellen?</h1>'
-        + '<p class="pb-start-sub">Waehle Typ, Ziel und Style — oder starte mit einem Branchen-Blueprint.</p>'
-        + '</div>'
-        + '<div id="pb-step-type" class="pb-step active"></div>'
-        + '<div id="pb-step-goal" class="pb-step"></div>'
-        + '<div id="pb-step-style" class="pb-step"></div>'
-        + '<div id="pb-blueprints"></div>'
-        + '<div id="pb-actions" class="pb-actions" style="display:none"></div>'
-        + '</div>';
-    injectStyles();
+    el.innerHTML = '<div id="pb-start" class="pbs">'
+        + '<div class="pbs-head"><button class="btn btn-ghost btn-sm" onclick="Router.navigate(\'/admin/landing-pages\')"><i class="fas fa-arrow-left"></i> Zurueck</button>'
+        + '<h1 class="pbs-title">Neue Seite erstellen</h1>'
+        + '<p class="pbs-sub">Waehle Typ, Ziel und Design — oder starte mit einem Branchen-Blueprint.</p></div>'
+        + '<div id="pb-step-type" class="pbs-sec"></div>'
+        + '<div id="pb-step-goal" class="pbs-sec pbs-hidden"></div>'
+        + '<div id="pb-step-style" class="pbs-sec pbs-hidden"></div>'
+        + '<div id="pb-blueprints" class="pbs-sec"></div>'
+        + '<div id="pb-actions" class="pbs-bar pbs-hidden"></div></div>';
+    injectCSS();
     renderTypes();
     renderBlueprints();
 }, { auth: true, role: 'admin' });
 
 function renderTypes() {
-    var h = '<h2 class="pb-step-label"><span class="pb-num">1</span> Seitentyp</h2><div class="pb-cards">';
+    var h = '<h2 class="pbs-label"><span class="pbs-num">1</span> Seitentyp</h2><div class="pbs-grid pbs-grid-4">';
     TYPES.forEach(function(t) {
-        h += '<button class="pb-card" data-id="' + t.id + '" onclick="PBStart.pickType(\'' + t.id + '\')"'
-           + ' style="--card-color:' + t.color + '">'
-           + '<span class="pb-card-icon">' + t.icon + '</span>'
-           + '<span class="pb-card-label">' + t.label + '</span>'
-           + '<span class="pb-card-desc">' + t.desc + '</span></button>';
+        h += '<button class="pbs-card" data-id="'+t.id+'" onclick="PBStart.pickType(\''+t.id+'\')" style="--ac:'+t.color+'">'
+           + '<div class="pbs-card-ico"><i class="'+t.icon+'"></i></div>'
+           + '<div class="pbs-card-label">'+t.label+'</div>'
+           + '<div class="pbs-card-desc">'+t.desc+'</div></button>';
     });
     document.getElementById('pb-step-type').innerHTML = h + '</div>';
 }
 
 function pickType(id) {
     state.type = id; state.blueprint = null;
-    document.querySelectorAll('#pb-step-type .pb-card').forEach(function(c) { c.classList.toggle('selected', c.dataset.id === id); });
-    renderGoals(); renderStylePicker(); renderActions();
+    toggle('#pb-step-type .pbs-card', id);
+    show('pb-step-goal'); show('pb-step-style'); show('pb-actions');
+    renderGoals(); renderStyles(); renderActions();
 }
 
 function renderGoals() {
-    var wrap = document.getElementById('pb-step-goal');
-    var h = '<h2 class="pb-step-label"><span class="pb-num">2</span> Conversion-Ziel</h2><div class="pb-cards pb-cards-sm">';
+    var h = '<h2 class="pbs-label"><span class="pbs-num">2</span> Conversion-Ziel</h2><div class="pbs-grid pbs-grid-4">';
     GOALS.forEach(function(g) {
-        h += '<button class="pb-card pb-card-sm' + (state.goal===g.id?' selected':'') + '" data-id="' + g.id + '" onclick="PBStart.pickGoal(\'' + g.id + '\')">'
-           + '<span class="pb-card-icon">' + g.icon + '</span>'
-           + '<span class="pb-card-label">' + g.label + '</span>'
-           + '<span class="pb-card-desc">' + g.desc + '</span></button>';
+        h += '<button class="pbs-card pbs-card-sm'+(state.goal===g.id?' sel':'')+'" data-id="'+g.id+'" onclick="PBStart.pickGoal(\''+g.id+'\')" style="--ac:#8B5CF6">'
+           + '<div class="pbs-card-ico pbs-card-ico-sm"><i class="'+g.icon+'"></i></div>'
+           + '<div class="pbs-card-label">'+g.label+'</div>'
+           + '<div class="pbs-card-desc">'+g.desc+'</div></button>';
     });
-    wrap.innerHTML = h + '</div>';
-    wrap.classList.add('active');
+    document.getElementById('pb-step-goal').innerHTML = h + '</div>';
 }
 
-function pickGoal(id) {
-    state.goal = id;
-    document.querySelectorAll('#pb-step-goal .pb-card').forEach(function(c) { c.classList.toggle('selected', c.dataset.id === id); });
-    renderActions();
-}
+function pickGoal(id) { state.goal = id; toggle('#pb-step-goal .pbs-card', id); renderActions(); }
 
-function renderStylePicker() {
-    var wrap = document.getElementById('pb-step-style');
-    var h = '<h2 class="pb-step-label"><span class="pb-num">3</span> Style</h2><div class="pb-styles">';
+function renderStyles() {
+    var h = '<h2 class="pbs-label"><span class="pbs-num">3</span> Design-Style</h2><div class="pbs-styles">';
     STYLES.forEach(function(s) {
-        h += '<button class="pb-style' + (state.style===s.id?' selected':'') + '" data-id="' + s.id + '" onclick="PBStart.pickStyle(\'' + s.id + '\')">'
-           + '<div class="pb-style-prev" style="background:' + s.bg + ';color:' + s.text + ';border:2px solid ' + (s.id==='light'?'#e2e8f0':s.bg) + '">'
-           + '<div style="width:60%;height:6px;border-radius:3px;background:' + s.accent + ';margin-bottom:6px"></div>'
-           + '<div style="width:80%;height:4px;border-radius:2px;background:' + s.text + '30;margin-bottom:4px"></div>'
-           + '<div style="width:40%;height:4px;border-radius:2px;background:' + s.text + '20"></div>'
-           + '</div><span>' + s.label + '</span></button>';
+        var isGrad = s.hero.indexOf('gradient') > -1;
+        var heroBg = isGrad ? s.hero : ('background:'+s.hero);
+        if (!isGrad) heroBg = 'background:'+s.hero;
+        h += '<button class="pbs-style'+(state.style===s.id?' sel':'')+'" data-id="'+s.id+'" onclick="PBStart.pickStyle(\''+s.id+'\')">'
+           + '<div class="pbs-style-mock" style="background:'+s.bg+';color:'+s.text+'">'
+           + '<div class="pbs-mock-hero" style="'+(isGrad?s.hero:'background:'+s.hero)+'">'
+           + '<div class="pbs-mock-h" style="background:'+( isGrad?'#fff':s.text)+'"></div>'
+           + '<div class="pbs-mock-btn" style="background:'+s.accent+'"></div></div>'
+           + '<div class="pbs-mock-body">'
+           + '<div class="pbs-mock-dots"><span style="background:'+s.accent+'"></span><span style="background:'+s.accent+'80"></span><span style="background:'+s.accent+'50"></span></div>'
+           + '<div class="pbs-mock-line" style="background:'+s.text+'18"></div>'
+           + '<div class="pbs-mock-line pbs-mock-line-s" style="background:'+s.text+'12"></div></div></div>'
+           + '<span class="pbs-style-name">'+s.label+'</span></button>';
     });
-    wrap.innerHTML = h + '</div>';
-    wrap.classList.add('active');
+    document.getElementById('pb-step-style').innerHTML = h + '</div>';
 }
 
-function pickStyle(id) {
-    state.style = id;
-    document.querySelectorAll('.pb-style').forEach(function(c) { c.classList.toggle('selected', c.dataset.id === id); });
-}
+function pickStyle(id) { state.style = id; toggle('.pbs-style', id); }
 
 function renderBlueprints() {
-    var h = '<div class="pb-bp-divider"><span>oder starte mit einem Blueprint</span></div><div class="pb-cards pb-cards-bp">';
+    var h = '<div class="pbs-divider"><span>oder starte mit einem Branchen-Blueprint</span></div><div class="pbs-grid pbs-grid-3">';
     BLUEPRINTS.forEach(function(b) {
-        h += '<button class="pb-card pb-card-bp" onclick="PBStart.pickBlueprint(\'' + b.id + '\')">'
-           + '<span class="pb-card-icon">' + b.icon + '</span>'
-           + '<span class="pb-card-label">' + b.label + '</span>'
-           + '<span class="pb-card-sections">' + b.sections.length + ' Sections</span></button>';
+        var wire = '<div class="pbs-wire">';
+        b.sections.forEach(function(s) {
+            var ic = SEC_ICONS[s] || 'fa-square';
+            wire += '<div class="pbs-wire-row" title="'+s+'"><i class="fas '+ic+'"></i></div>';
+        });
+        wire += '</div>';
+        h += '<button class="pbs-card pbs-card-bp" onclick="PBStart.pickBlueprint(\''+b.id+'\')" style="--ac:#8B5CF6">'
+           + '<div class="pbs-bp-top"><div class="pbs-card-ico"><i class="'+b.icon+'"></i></div>'
+           + '<div class="pbs-card-label">'+b.label+'</div>'
+           + '<div class="pbs-card-desc">'+b.sections.length+' Sections</div></div>'
+           + wire + '</button>';
     });
     document.getElementById('pb-blueprints').innerHTML = h + '</div>';
 }
 
 function pickBlueprint(id) {
-    var bp = BLUEPRINTS.find(function(b) { return b.id === id; });
-    if (!bp) return;
-    state.blueprint = id;
-    state.type = state.type || 'landing';
-    state.goal = state.goal || 'sales';
+    state.blueprint = id; state.type = state.type || 'landing'; state.goal = state.goal || 'sales';
     startBuilder();
 }
 
 function renderActions() {
-    var wrap = document.getElementById('pb-actions');
-    if (!state.type) { wrap.style.display = 'none'; return; }
-    wrap.style.display = '';
-    wrap.innerHTML = '<button class="pb-btn-main" onclick="PBStart.startBuilder()">'
-        + '<i class="fas fa-palette"></i> Leeren Builder oeffnen</button>'
-        + '<button class="pb-btn-ki" onclick="PBStart.startKI()">'
-        + '<i class="fas fa-wand-magic-sparkles"></i> Mit KI generieren lassen</button>';
+    var w = document.getElementById('pb-actions');
+    if (!state.type) return;
+    w.innerHTML = '<button class="pbs-btn pbs-btn-sec" onclick="PBStart.startBuilder()"><i class="fas fa-palette"></i> Leerer Builder</button>'
+        + '<button class="pbs-btn pbs-btn-pri" onclick="PBStart.startKI()"><i class="fas fa-wand-magic-sparkles"></i> Mit KI generieren</button>';
 }
 
 async function startBuilder() {
     try {
-        var styleObj = STYLES.find(function(s) { return s.id === state.style; }) || STYLES[0];
-        // Blueprint-Sections ermitteln
-        var bpSections = null;
-        if (state.blueprint) {
-            var bp = BLUEPRINTS.find(function(b) { return b.id === state.blueprint; });
-            if (bp) bpSections = bp.sections;
-        }
-        // Wizard-Config in sessionStorage speichern fuer Builder
+        var s = STYLES.find(function(x){return x.id===state.style}) || STYLES[0];
+        var bpSec = null;
+        if (state.blueprint) { var bp = BLUEPRINTS.find(function(x){return x.id===state.blueprint}); if(bp) bpSec = bp.sections; }
         sessionStorage.setItem('pb-wizard', JSON.stringify({
-            type: state.type, goal: state.goal, style: state.style,
-            blueprint: state.blueprint, blueprintSections: bpSections,
-            colors: { primary: styleObj.accent, bg: styleObj.bg, text: styleObj.text }
+            type:state.type, goal:state.goal, style:state.style, blueprint:state.blueprint,
+            blueprintSections:bpSec, colors:{primary:s.accent, bg:s.bg, text:s.text}
         }));
         var r = await API.post('/admin/landing-pages', {
-            title: 'Neue ' + (state.type || 'Landing') + ' Page',
-            page_type: state.type === 'funnel' ? 'funnel' : (state.type === 'linkinbio' ? 'custom' : 'salespage'),
-            primary_color: styleObj.accent,
-            background_color: styleObj.bg,
-            text_color: styleObj.text
+            title:'Neue '+(state.type||'Landing')+' Page',
+            page_type: state.type==='funnel'?'funnel':(state.type==='linkinbio'?'custom':'salespage'),
+            primary_color:s.accent, background_color:s.bg, text_color:s.text
         });
-        var newId = r && (r.id || (r.data && r.data.id) || (r.landing_page && r.landing_page.id));
-        if (newId) {
-            Router.navigate('/admin/page-builder/' + newId);
-        } else {
-            sessionStorage.removeItem('pb-wizard');
-            Toast.error('Seite konnte nicht erstellt werden');
-        }
-    } catch(e) {
-        console.error('Create page error:', e);
-        sessionStorage.removeItem('pb-wizard');
-        Toast.error('Fehler beim Erstellen');
-    }
+        var id = r && (r.id || (r.data&&r.data.id) || (r.landing_page&&r.landing_page.id));
+        if (id) Router.navigate('/admin/page-builder/'+id);
+        else { sessionStorage.removeItem('pb-wizard'); Toast.error('Seite konnte nicht erstellt werden'); }
+    } catch(e) { console.error(e); sessionStorage.removeItem('pb-wizard'); Toast.error('Fehler beim Erstellen'); }
 }
 
 function startKI() {
-    if (window.LandingPageWizard) { LandingPageWizard.open({ type: state.type, goal: state.goal, style: state.style }); }
-    else { Toast.info('KI-Wizard wird geladen...'); }
+    if (window.LandingPageWizard) LandingPageWizard.open({type:state.type,goal:state.goal,style:state.style});
+    else Toast.info('KI-Wizard wird geladen...');
 }
 
-function injectStyles() {
-    if (document.getElementById('pb-start-css')) return;
-    var s = document.createElement('style'); s.id = 'pb-start-css';
-    s.textContent = '.pb-start{max-width:860px;margin:0 auto;padding:24px 16px 80px}'
-        + '.pb-start-header{text-align:center;margin-bottom:32px}'
-        + '.pb-start-title{font-size:28px;font-weight:800;margin:16px 0 8px;background:linear-gradient(135deg,#8B5CF6,#3B82F6);-webkit-background-clip:text;-webkit-text-fill-color:transparent}'
-        + '.pb-start-sub{color:#6b7280;font-size:15px;max-width:480px;margin:0 auto}'
-        + '.pb-step{margin-bottom:28px;opacity:0;max-height:0;overflow:hidden;transition:all .4s ease}'
-        + '.pb-step.active{opacity:1;max-height:600px}'
-        + '.pb-step-label{font-size:16px;font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:10px}'
-        + '.pb-num{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}'
-        + '.pb-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}'
-        + '.pb-cards-sm{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}'
-        + '.pb-cards-bp{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}'
-        + '.pb-card{background:#fff;border:2px solid #e5e7eb;border-radius:16px;padding:20px 14px;text-align:center;cursor:pointer;transition:all .2s;display:flex;flex-direction:column;align-items:center;gap:6px}'
-        + '.pb-card:hover{border-color:var(--card-color,#8B5CF6);transform:translateY(-2px);box-shadow:0 8px 24px rgba(0,0,0,.08)}'
-        + '.pb-card.selected{border-color:var(--card-color,#8B5CF6);background:color-mix(in srgb,var(--card-color,#8B5CF6) 6%,#fff);box-shadow:0 0 0 3px color-mix(in srgb,var(--card-color,#8B5CF6) 20%,transparent)}'
-        + '.pb-card-icon{font-size:32px;line-height:1}'
-        + '.pb-card-label{font-size:14px;font-weight:700;color:#1f2937}'
-        + '.pb-card-desc{font-size:12px;color:#6b7280;line-height:1.4}'
-        + '.pb-card-sm{padding:14px 10px}.pb-card-sm .pb-card-icon{font-size:24px}'
-        + '.pb-card-bp{padding:14px 10px}.pb-card-bp .pb-card-icon{font-size:28px}'
-        + '.pb-card-sections{font-size:11px;color:#9ca3af;font-weight:500}'
-        + '.pb-styles{display:flex;gap:12px;flex-wrap:wrap}'
-        + '.pb-style{background:#fff;border:2px solid #e5e7eb;border-radius:14px;padding:12px;cursor:pointer;transition:all .2s;text-align:center;width:120px}'
-        + '.pb-style:hover{border-color:#8B5CF6}.pb-style.selected{border-color:#8B5CF6;box-shadow:0 0 0 3px rgba(139,92,246,.2)}'
-        + '.pb-style-prev{height:60px;border-radius:8px;padding:14px 12px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;margin-bottom:8px}'
-        + '.pb-style span{font-size:12px;font-weight:600;color:#374151}'
-        + '.pb-bp-divider{text-align:center;margin:32px 0 20px;position:relative}'
-        + '.pb-bp-divider:before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:#e5e7eb}'
-        + '.pb-bp-divider span{background:#f9fafb;padding:0 16px;position:relative;color:#9ca3af;font-size:13px;font-weight:600}'
-        + '.pb-actions{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #e5e7eb;padding:14px 20px;display:flex;gap:12px;justify-content:center;z-index:50;box-shadow:0 -4px 20px rgba(0,0,0,.06)}'
-        + '.pb-btn-main{padding:12px 28px;border-radius:12px;border:2px solid #8B5CF6;background:#fff;color:#8B5CF6;font-weight:700;font-size:15px;cursor:pointer;transition:all .2s}'
-        + '.pb-btn-main:hover{background:#8B5CF6;color:#fff}'
-        + '.pb-btn-ki{padding:12px 28px;border-radius:12px;border:none;background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;font-weight:700;font-size:15px;cursor:pointer;transition:all .2s;box-shadow:0 4px 14px rgba(139,92,246,.3)}'
-        + '.pb-btn-ki:hover{transform:translateY(-1px);box-shadow:0 6px 20px rgba(139,92,246,.4)}'
-        + '@media(max-width:640px){.pb-start-title{font-size:22px}.pb-cards{grid-template-columns:1fr 1fr}.pb-styles{justify-content:center}.pb-actions{flex-direction:column}.pb-btn-main,.pb-btn-ki{width:100%;text-align:center}}';
+/* --- Helpers --- */
+function toggle(sel, id) { document.querySelectorAll(sel).forEach(function(c){c.classList.toggle('sel',c.dataset.id===id)}); }
+function show(id) { document.getElementById(id).classList.remove('pbs-hidden'); }
+
+function injectCSS() {
+    if (document.getElementById('pbs-css')) return;
+    var s = document.createElement('style'); s.id = 'pbs-css';
+    s.textContent = ''
+    +'.pbs{max-width:900px;margin:0 auto;padding:20px 16px 100px}'
+    +'.pbs-head{text-align:center;margin-bottom:28px}'
+    +'.pbs-title{font-size:26px;font-weight:800;margin:14px 0 6px;background:linear-gradient(135deg,#8B5CF6,#3B82F6);-webkit-background-clip:text;-webkit-text-fill-color:transparent}'
+    +'.pbs-sub{color:var(--text-secondary,#6b7280);font-size:14px}'
+    +'.pbs-sec{margin-bottom:24px}'
+    +'.pbs-hidden{display:none!important}'
+    +'.pbs-label{font-size:15px;font-weight:700;margin-bottom:12px;display:flex;align-items:center;gap:8px;color:var(--text-primary,#1f2937)}'
+    +'.pbs-num{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0}'
+    +'.pbs-grid{display:grid;gap:10px}'
+    +'.pbs-grid-4{grid-template-columns:repeat(4,1fr)}'
+    +'.pbs-grid-3{grid-template-columns:repeat(3,1fr)}'
+    +'.pbs-card{background:var(--bg-primary,#fff);border:2px solid var(--border-color,#e5e7eb);border-radius:14px;padding:16px 12px;text-align:center;cursor:pointer;transition:all .2s;display:flex;flex-direction:column;align-items:center;gap:4px}'
+    +'.pbs-card:hover{border-color:var(--ac);transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.07)}'
+    +'.pbs-card.sel{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 5%,var(--bg-primary,#fff));box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 18%,transparent)}'
+    +'.pbs-card-ico{width:44px;height:44px;border-radius:12px;background:color-mix(in srgb,var(--ac) 10%,transparent);display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--ac);margin-bottom:4px}'
+    +'.pbs-card-ico-sm{width:36px;height:36px;font-size:15px}'
+    +'.pbs-card-label{font-size:13px;font-weight:700;color:var(--text-primary,#1f2937)}'
+    +'.pbs-card-desc{font-size:11px;color:var(--text-secondary,#6b7280);line-height:1.3}'
+    +'.pbs-card-sm{padding:12px 8px}'
+    /* Style Picker */
+    +'.pbs-styles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}'
+    +'.pbs-style{background:var(--bg-primary,#fff);border:2px solid var(--border-color,#e5e7eb);border-radius:14px;padding:10px;cursor:pointer;transition:all .2s;text-align:center}'
+    +'.pbs-style:hover{border-color:#8B5CF6;transform:translateY(-1px)}'
+    +'.pbs-style.sel{border-color:#8B5CF6;box-shadow:0 0 0 3px rgba(139,92,246,.18)}'
+    +'.pbs-style-mock{border-radius:8px;overflow:hidden;height:80px;display:flex;flex-direction:column}'
+    +'.pbs-mock-hero{height:36px;padding:8px 10px;display:flex;flex-direction:column;justify-content:center;gap:4px}'
+    +'.pbs-mock-h{width:55%;height:5px;border-radius:2px;opacity:.85}'
+    +'.pbs-mock-btn{width:28%;height:6px;border-radius:3px}'
+    +'.pbs-mock-body{flex:1;padding:6px 10px;display:flex;flex-direction:column;gap:4px;justify-content:center}'
+    +'.pbs-mock-dots{display:flex;gap:6px}.pbs-mock-dots span{width:8px;height:8px;border-radius:50%}'
+    +'.pbs-mock-line{height:3px;border-radius:2px;width:80%}'
+    +'.pbs-mock-line-s{width:50%}'
+    +'.pbs-style-name{font-size:11px;font-weight:600;color:var(--text-primary,#374151);margin-top:6px;display:block}'
+    /* Blueprints */
+    +'.pbs-divider{text-align:center;margin:28px 0 16px;position:relative}'
+    +'.pbs-divider:before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--border-color,#e5e7eb)}'
+    +'.pbs-divider span{background:var(--bg-secondary,#f9fafb);padding:0 14px;position:relative;color:var(--text-secondary,#9ca3af);font-size:12px;font-weight:600}'
+    +'.pbs-card-bp{padding:14px 10px;gap:6px}'
+    +'.pbs-bp-top{display:flex;flex-direction:column;align-items:center;gap:4px;margin-bottom:6px}'
+    +'.pbs-wire{display:flex;flex-wrap:wrap;gap:3px;justify-content:center}'
+    +'.pbs-wire-row{width:22px;height:16px;border-radius:3px;background:var(--border-color,#e5e7eb);display:flex;align-items:center;justify-content:center;font-size:8px;color:var(--text-secondary,#9ca3af)}'
+    /* Actions */
+    +'.pbs-bar{position:fixed;bottom:0;left:0;right:0;background:var(--bg-primary,#fff);border-top:1px solid var(--border-color,#e5e7eb);padding:12px 20px;display:flex;gap:10px;justify-content:center;z-index:50;box-shadow:0 -4px 16px rgba(0,0,0,.05)}'
+    +'.pbs-btn{padding:12px 24px;border-radius:12px;font-weight:700;font-size:14px;cursor:pointer;transition:all .2s;border:none}'
+    +'.pbs-btn-sec{background:var(--bg-primary,#fff);border:2px solid #8B5CF6;color:#8B5CF6}'
+    +'.pbs-btn-sec:hover{background:#8B5CF6;color:#fff}'
+    +'.pbs-btn-pri{background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;box-shadow:0 4px 14px rgba(139,92,246,.3)}'
+    +'.pbs-btn-pri:hover{transform:translateY(-1px);box-shadow:0 6px 20px rgba(139,92,246,.4)}'
+    /* Mobile */
+    +'@media(max-width:640px){'
+    +'.pbs-title{font-size:20px}'
+    +'.pbs-grid-4{grid-template-columns:repeat(2,1fr)}'
+    +'.pbs-grid-3{grid-template-columns:repeat(2,1fr)}'
+    +'.pbs-styles{grid-template-columns:repeat(2,1fr)}'
+    +'.pbs-bar{flex-direction:column;padding:10px 16px}'
+    +'.pbs-btn{width:100%;text-align:center}'
+    +'.pbs-style-mock{height:68px}'
+    +'}';
     document.head.appendChild(s);
 }
 
