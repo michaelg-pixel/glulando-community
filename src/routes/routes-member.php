@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v2.1 (Auth Required, kein Admin)
+ * glulando — Member Routes v2.2 (Auth Required, kein Admin)
+ * v2.2: Credit Estimate + Costs Endpoints
  * v2.1: Member VSL Endpoints (my-vsls, status polling)
  */
 
@@ -108,6 +109,8 @@ return function ($router) {
         $r->delete('/group-coaching/{id}/hand-raise', [GroupCoachingController::class, 'lowerHand']);
 
         // Credits
+        $r->post('/credits/estimate', [CreditController::class, 'estimate']);
+        $r->get('/credits/costs', [CreditController::class, 'costs']);
         $r->get('/credits/balance', [CreditController::class, 'balance']);
         $r->get('/credits/history', [CreditController::class, 'history']);
         $r->get('/credits/packages', [CreditController::class, 'packages']);
