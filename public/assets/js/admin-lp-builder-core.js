@@ -1,7 +1,7 @@
 /**
- * glulando.de — Visual Page Builder Core v1.7
- * Position-aware DnD direkt integriert
- * Fix v1.7: _dropIdx vor hideDndInd sichern
+ * glulando.de — Visual Page Builder Core v1.8
+ * DnD: Handle-basiert + position-aware
+ * Elemente per Grip-Handle verschiebbar, nicht per Content
  */
 window.LPBuilder = (function() {
     var pageId = 0;
@@ -177,15 +177,31 @@ window.LPBuilder = (function() {
                 var colEl = document.createElement('div'); colEl.className = 'b-column'; colEl.dataset.sec = si; colEl.dataset.col = ci;
                 (col.elements || []).forEach(function(el, ei) {
                     var w = document.createElement('div'); w.className = 'b-element' + (selectedEl === el.id ? ' b-el-selected' : '');
-                    w.dataset.sec = si; w.dataset.col = ci; w.dataset.el = ei; w.dataset.elId = el.id; w.draggable = true;
+                    w.dataset.sec = si; w.dataset.col = ci; w.dataset.el = ei; w.dataset.elId = el.id;
+
+                    // DnD v1.8: draggable=false default, nur Handle aktiviert
+                    w.draggable = false;
+
                     w.addEventListener('dragstart', onElDragStart);
                     w.addEventListener('dragend', onElDragEnd);
                     w.addEventListener('click', function(e) { e.stopPropagation(); selectElement(si, ci, ei); });
                     var ct = document.createElement('div'); ct.className = 'b-el-content';
-                    ct.innerHTML = window.LPBuilderElements ? LPBuilderElements.render(el) : '<div>' + el.type + '</div>'; w.appendChild(ct);
+                    ct.innerHTML = window.LPBuilderElements ? LPBuilderElements.render(el) : '<div>' + el.type + '</div>';
+                    // Innere nativ-draggbare Elemente deaktivieren
+                    ct.querySelectorAll('a,img').forEach(function(n) { n.draggable = false; });
+                    w.appendChild(ct);
+
                     var bar = document.createElement('div'); bar.className = 'b-el-bar';
                     bar.innerHTML = '<span class="b-el-drag"><i class="fas fa-grip-vertical"></i></span><span class="b-el-type">' + el.type + '</span><button onclick="event.stopPropagation();LPBuilder.moveEl('+si+','+ci+','+ei+',-1)"><i class="fas fa-arrow-up"></i></button><button onclick="event.stopPropagation();LPBuilder.moveEl('+si+','+ci+','+ei+',1)"><i class="fas fa-arrow-down"></i></button><button onclick="event.stopPropagation();LPBuilder.duplicateEl('+si+','+ci+','+ei+')"><i class="fas fa-copy"></i></button><button onclick="event.stopPropagation();LPBuilder.removeEl('+si+','+ci+','+ei+')"><i class="fas fa-trash"></i></button>';
-                    w.appendChild(bar); colEl.appendChild(w);
+                    w.appendChild(bar);
+
+                    // Handle: mousedown aktiviert draggable
+                    var handle = bar.querySelector('.b-el-drag');
+                    if (handle) {
+                        handle.addEventListener('mousedown', function() { w.draggable = true; });
+                    }
+
+                    colEl.appendChild(w);
                 });
                 colEl.addEventListener('dragover', onColDragOver);
                 colEl.addEventListener('dragleave', onColDragLeave);
@@ -231,7 +247,7 @@ window.LPBuilder = (function() {
         if (u.content) el.content = Object.assign({}, el.content, u.content); if (u.styles) el.styles = Object.assign({}, el.styles, u.styles); changed(); render();
     }
 
-    // ─── DnD — position-aware v1.7 ───
+    // ─── DnD — position-aware v1.8 ───
     function onElDragStart(e) {
         var w = e.target.closest('.b-element'); if (!w) return;
         dragData = { type: 'move', sec: +w.dataset.sec, col: +w.dataset.col, el: +w.dataset.el };
@@ -240,7 +256,8 @@ window.LPBuilder = (function() {
         w.style.opacity = '0.35';
     }
     function onElDragEnd(e) {
-        var w = e.target.closest('.b-element'); if (w) w.style.opacity = '';
+        var w = e.target.closest('.b-element');
+        if (w) { w.style.opacity = ''; w.draggable = false; }
         hideDndInd(); dragData = null; _dropIdx = -1;
     }
     function onColDragOver(e) {
@@ -263,7 +280,6 @@ window.LPBuilder = (function() {
         var col = e.currentTarget;
         col.classList.remove('b-col-over');
 
-        // WICHTIG: idx VOR hideDndInd sichern!
         var tS = +col.dataset.sec, tC = +col.dataset.col;
         var idx = (_dropIdx >= 0) ? _dropIdx : calcDropIdx(col, e.clientY);
         hideDndInd();
