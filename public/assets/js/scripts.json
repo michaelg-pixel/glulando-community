@@ -1,5 +1,5 @@
 {
-  "version": "20260310-v119",
+  "version": "20260310-v120",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -37,6 +37,7 @@
     "admin-webinar-wizard.js",
     "admin-vsl-wizard.js",
     "admin-webinar-ai-btn.js",
+    "admin-webinar-ai-enhance.js",
     "admin-landing-wizard.js",
     "admin-lp-builder-core.js",
     "admin-lp-builder-sidebar.js",
