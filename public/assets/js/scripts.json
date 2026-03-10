@@ -1,5 +1,5 @@
 {
-  "version": "20260310-v122",
+  "version": "20260310-v123",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -12,7 +12,6 @@
     "member-quiz.js",
     "member-course-quiz-patch.js",
     "member-certificate.js",
-    "member-assets.js",
     "member-support.js",
     "member-video-player.js",
     "member-webinar-player.js",
@@ -67,7 +66,6 @@
     "admin-telephony.js",
     "admin-integrations.js",
     "admin-agent-tools.js",
-    "admin-assets.js",
     "admin-group-coaching.js",
     "admin-rag.js",
     "admin-plan.js",
