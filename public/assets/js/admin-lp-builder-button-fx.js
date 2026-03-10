@@ -1,6 +1,6 @@
 /**
- * glulando.de — Button Element FX Patch v2.2
- * Fix: Countdown expiry state persists in sessionStorage
+ * glulando.de — Button Element FX Patch v2.3
+ * Fix: closest() bug + cache-bust
  */
 (function() {
     var S = window.LPBuilderSettings;
@@ -119,7 +119,6 @@
             var a='';
             if(s.btnHover&&s.btnHover!=='none') a+=' data-btn-hover="'+s.btnHover+'"';
             if(s.btnPulseRing) a+=' data-btn-pulse="1"';
-            if(s.btnSticky) a+=' data-btn-sticky="1"';
             return a;
         },
         buildText: function(c) {
@@ -164,7 +163,7 @@
         +'[data-btn-pulse]::after{content:"";position:absolute;inset:-4px;border-radius:inherit;border:2px solid currentColor;animation:lp-btn-ring 2s ease-out infinite;pointer-events:none}';
     document.head.appendChild(css);
 
-    // --- Patch Editor Render ---
+    // --- Patch Editor Render (with data-lp-btn marker) ---
     var E = window.LPBuilderElements;
     if (E) {
         var _prev = E.render;
@@ -176,12 +175,22 @@
             var outline=(bg==='transparent')?';border:2px solid '+(s.color||'#8b5cf6'):'';
             var fxSt=BFx.buildBtnStyle(s),fxAttr=BFx.btnAttrs(s),txt=BFx.buildText(c);
             var badge=BFx.buildBadge(c);
-            var btn='<span style="'+w+';background:'+bg+';color:'+(s.color||'#fff')+';padding:'+(s.padding||'14px 32px')+';border-radius:'+(s.borderRadius||'12px')+';font-size:'+(s.fontSize||'18px')+';font-weight:700;cursor:default;text-align:center'+outline+';position:relative;'+fxSt+'"'+fxAttr+'>'+txt+badge+'</span>';
+            var btn='<span data-lp-btn style="'+w+';background:'+bg+';color:'+(s.color||'#fff')+';padding:'+(s.padding||'14px 32px')+';border-radius:'+(s.borderRadius||'12px')+';font-size:'+(s.fontSize||'18px')+';font-weight:700;cursor:default;text-align:center'+outline+';position:relative;'+fxSt+'"'+fxAttr+'>'+txt+badge+'</span>';
             return '<div style="text-align:'+align+'">'+btn+BFx.buildSubtext(c,align)+'</div>';
         };
     }
 
-    // --- Countdown with persistent expiry state ---
+    // --- Find parent button (not self) ---
+    function findBtn(sp) {
+        // Go up from countdown span to find the actual button wrapper
+        var el = sp.parentElement;
+        while (el) {
+            if (el.hasAttribute('data-lp-btn') || el.tagName === 'A') return el;
+            el = el.parentElement;
+        }
+        return sp.parentElement; // fallback
+    }
+
     function applyExpiry(sp, expiry, btn) {
         if (expiry === 'hide') {
             sp.style.display = 'none';
@@ -191,13 +200,15 @@
                 btn.style.opacity = '0.5';
                 btn.style.pointerEvents = 'none';
                 btn.style.animation = 'none';
-                var nodes = [];
-                btn.childNodes.forEach(function(n){ if(n.nodeType===3 && n.textContent.trim()) nodes.push(n); });
-                if (nodes.length) nodes[0].textContent = 'Angebot abgelaufen';
+                // Find first text node and replace
+                var walker = document.createTreeWalker(btn, NodeFilter.SHOW_TEXT, null, false);
+                var first = walker.nextNode();
+                if (first && first.textContent.trim()) first.textContent = 'Angebot abgelaufen ';
             }
         }
     }
 
+    // --- Countdown with persistent expiry ---
     setInterval(function(){
         document.querySelectorAll('[data-btn-cd]').forEach(function(sp){
             if(sp._cdInit) return;
@@ -206,26 +217,23 @@
             var expiry = sp.getAttribute('data-cd-expiry') || 'disable';
             var key = 'lp_btncd_' + mins;
             var expKey = key + '_expired';
-            var btn = sp.closest('a, span, button');
+            var btn = findBtn(sp);
 
-            // Check if already expired (persistent state)
-            var wasExpired = sessionStorage.getItem(expKey);
-            if (wasExpired && expiry !== 'restart') {
+            // Already expired?
+            if (sessionStorage.getItem(expKey) && expiry !== 'restart') {
                 applyExpiry(sp, expiry, btn);
                 return;
             }
 
             var end = parseInt(sessionStorage.getItem(key)||'0');
             if(!end || end < Date.now()) {
-                // Only reset if not already expired, or if restart mode
-                if (wasExpired && expiry === 'restart') {
-                    sessionStorage.removeItem(expKey);
-                }
                 end = Date.now() + mins*60000;
                 sessionStorage.setItem(key, String(end));
             }
 
             (function tick(){
+                // Check if element is still in DOM
+                if (!document.contains(sp)) return;
                 var rem = Math.max(0, end - Date.now());
                 if (rem > 0) {
                     var m = Math.floor(rem/60000), s = Math.floor((rem%60000)/1000);
@@ -237,7 +245,6 @@
                         sessionStorage.setItem(key, String(end));
                         setTimeout(tick, 100);
                     } else {
-                        // Store expired state so it persists across re-renders
                         sessionStorage.setItem(expKey, '1');
                         applyExpiry(sp, expiry, btn);
                     }
@@ -246,7 +253,7 @@
         });
     }, 500);
 
-    // --- Sticky CTA observer ---
+    // --- Sticky CTA ---
     setInterval(function(){
         document.querySelectorAll('[data-sticky-cta]').forEach(function(el){
             if(el._stickyInit) return;
