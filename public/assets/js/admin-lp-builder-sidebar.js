@@ -1,7 +1,7 @@
 /**
- * glulando.de — Visual Page Builder Sidebar v1.1
+ * glulando.de — Visual Page Builder Sidebar v1.2
  * Element-Palette + Layout-Picker + neue Element-Kategorien
- * Mobil: Bottom-Sheet
+ * Fix: showFor() gibt auf Desktop visuelles Feedback
  */
 window.LPBuilderSidebar = (function() {
     let targetSec = 0, targetCol = 0;
@@ -20,28 +20,23 @@ window.LPBuilderSidebar = (function() {
         { type: 'faq',           icon: 'fa-question-circle',  label: 'FAQ',             cat: 'content' },
         { type: 'countdown',     icon: 'fa-clock',            label: 'Countdown',       cat: 'content' },
         { type: 'icon',          icon: 'fa-star',             label: 'Icon',            cat: 'content' },
-        // Conversion
         { type: 'email_optin',   icon: 'fa-envelope-open',    label: 'E-Mail Opt-in',   cat: 'conversion' },
         { type: 'order_bump',    icon: 'fa-cart-plus',        label: 'Order Bump',      cat: 'conversion' },
         { type: 'pricing_table', icon: 'fa-table',            label: 'Preistabelle',    cat: 'conversion' },
         { type: 'popup_button',  icon: 'fa-external-link-alt',label: 'Popup-Button',    cat: 'conversion' },
         { type: 'sticky_cta',    icon: 'fa-thumbtack',        label: 'Sticky CTA',      cat: 'conversion' },
-        // Trust
         { type: 'trust_badges',  icon: 'fa-shield-alt',       label: 'Trust-Badges',    cat: 'trust' },
         { type: 'star_rating',   icon: 'fa-star-half-alt',    label: 'Bewertung',       cat: 'trust' },
         { type: 'logo_bar',      icon: 'fa-images',           label: 'Logo-Leiste',     cat: 'trust' },
         { type: 'counter',       icon: 'fa-sort-numeric-up',  label: 'Zaehler',         cat: 'trust' },
-        // Scarcity
         { type: 'evergreen_timer',icon:'fa-hourglass-half',   label: 'Evergreen-Timer',  cat: 'scarcity' },
         { type: 'seats_counter', icon: 'fa-users',            label: 'Plaetze-Zaehler', cat: 'scarcity' },
         { type: 'progress_bar',  icon: 'fa-tasks',            label: 'Fortschritt',     cat: 'scarcity' },
-        // Layout
         { type: 'tabs',          icon: 'fa-folder',           label: 'Tabs',            cat: 'layout' },
         { type: 'accordion',     icon: 'fa-layer-group',      label: 'Akkordeon',       cat: 'layout' },
         { type: 'before_after',  icon: 'fa-exchange-alt',     label: 'Vorher/Nachher',  cat: 'layout' },
         { type: 'carousel',      icon: 'fa-images',           label: 'Karussell',       cat: 'layout' },
         { type: 'alert_box',     icon: 'fa-exclamation-triangle',label:'Info-Box',       cat: 'layout' },
-        // Advanced
         { type: 'html',          icon: 'fa-code',             label: 'Custom HTML',     cat: 'advanced' },
         { type: 'cookie_banner', icon: 'fa-cookie-bite',      label: 'Cookie-Banner',   cat: 'advanced' },
     ];
@@ -92,7 +87,25 @@ window.LPBuilderSidebar = (function() {
 
     function onDrag(e, type) { e.dataTransfer.setData('element-type', type); e.dataTransfer.effectAllowed = 'copy'; }
     function onClick(type) { LPBuilder.addElement(targetSec, targetCol, type); closeMobileSheet(); }
-    function showFor(secIdx, colIdx) { targetSec = secIdx; targetCol = colIdx; if (window.innerWidth < 768) showMobileSheet(); }
+
+    function showFor(secIdx, colIdx) {
+        targetSec = secIdx;
+        targetCol = colIdx;
+        if (window.innerWidth < 768) {
+            showMobileSheet();
+        } else {
+            // Desktop: Sidebar highlighten + scrollen
+            const sidebar = document.getElementById('builder-sidebar');
+            if (sidebar) {
+                sidebar.scrollTop = 0;
+                sidebar.classList.add('b-sb-highlight');
+                setTimeout(() => sidebar.classList.remove('b-sb-highlight'), 1200);
+            }
+            // Settings-Panel schliessen, damit Sidebar sichtbar ist
+            const settings = document.getElementById('builder-settings');
+            if (settings) settings.classList.remove('open');
+        }
+    }
 
     function showLayoutPicker(secIdx) {
         const modal = document.getElementById('builder-layout-modal');
