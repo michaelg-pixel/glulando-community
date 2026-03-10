@@ -1,5 +1,5 @@
 {
-  "version": "20260310-v121",
+  "version": "20260310-v122",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -84,6 +84,7 @@
     "admin-onboarding-autoresponder.js",
     "admin-patches.js",
     "admin-members-v2.js",
+    "admin-avatar-settings.js",
     "settings-patches.js",
     "sidebar-patches.js",
     "superadmin-core.js",
@@ -99,6 +100,8 @@
     "member-enhancements.js",
     "member-dashboard-v2.js",
     "member-onboarding-v2.js",
-    "member-agent-bubble.js"
+    "member-agent-bubble.js",
+    "member-avatar-settings.js",
+    "member-credit-estimator.js"
   ]
 }
