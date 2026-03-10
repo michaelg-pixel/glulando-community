@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Button FX Renderer v1.1
- * + Countdown expiry behavior (disable/restart/hide) + data-cd-expiry attr
+ * glulando.de — Button FX Renderer v1.2
+ * Fix: Countdown expiry persists in sessionStorage
  */
 namespace Glulando\Services;
 
@@ -57,9 +57,7 @@ class ButtonFxRenderer
     public function buildStyle(array $s): string
     {
         $st = '';
-        if (($s['btnBgMode'] ?? '') === 'gradient') {
-            $st .= "background:linear-gradient(" . ($s['btnGradDir'] ?? '135deg') . "," . ($s['btnGradFrom'] ?? '#8b5cf6') . "," . ($s['btnGradTo'] ?? '#3b82f6') . ")!important;";
-        }
+        if (($s['btnBgMode'] ?? '') === 'gradient') $st .= "background:linear-gradient(" . ($s['btnGradDir'] ?? '135deg') . "," . ($s['btnGradFrom'] ?? '#8b5cf6') . "," . ($s['btnGradTo'] ?? '#3b82f6') . ")!important;";
         $sx = intval($s['btnShadowX'] ?? 0); $sy = intval($s['btnShadowY'] ?? 0);
         $sb = intval($s['btnShadowBlur'] ?? 0); $ss = intval($s['btnShadowSpread'] ?? 0);
         if ($sb > 0 || $sx !== 0 || $sy !== 0) $st .= "box-shadow:{$sx}px {$sy}px {$sb}px {$ss}px " . ($s['btnShadowColor'] ?? 'rgba(0,0,0,0.25)') . ";";
@@ -80,7 +78,24 @@ class ButtonFxRenderer
 
     public static function countdownScript(): string
     {
-        return '<script>document.querySelectorAll("[data-btn-cd]").forEach(function(sp){var m=parseInt(sp.dataset.btnCd)||15,ex=sp.dataset.cdExpiry||"disable",k="lp_cd_"+m,e=parseInt(sessionStorage.getItem(k)||"0");if(!e||e<Date.now()){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e))}(function t(){var r=Math.max(0,e-Date.now());if(r>0){var mm=Math.floor(r/60000),ss=Math.floor(r%60000/1000);sp.textContent="\u2014 "+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");setTimeout(t,1000)}else{if(ex==="restart"){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e));setTimeout(t,100)}else if(ex==="hide"){sp.style.display="none"}else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}}})()} )</script>';
+        return '<script>document.querySelectorAll("[data-btn-cd]").forEach(function(sp){'
+            . 'var m=parseInt(sp.dataset.btnCd)||15,ex=sp.dataset.cdExpiry||"disable",k="lp_cd_"+m,xk=k+"_expired";'
+            // Check if already expired
+            . 'if(sessionStorage.getItem(xk)&&ex!=="restart"){'
+            . 'if(ex==="hide"){sp.style.display="none"}'
+            . 'else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}'
+            . 'return}'
+            // Init timer
+            . 'var e=parseInt(sessionStorage.getItem(k)||"0");'
+            . 'if(!e||e<Date.now()){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e))}'
+            . '(function t(){var r=Math.max(0,e-Date.now());'
+            . 'if(r>0){var mm=Math.floor(r/60000),ss=Math.floor(r%60000/1000);sp.textContent="\u2014 "+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");setTimeout(t,1000)}'
+            . 'else{if(ex==="restart"){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e));setTimeout(t,100)}'
+            . 'else{sessionStorage.setItem(xk,"1");'
+            . 'if(ex==="hide"){sp.style.display="none"}'
+            . 'else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}'
+            . '}}})()'
+            . '})</script>';
     }
 
     public static function stickyScript(): string
