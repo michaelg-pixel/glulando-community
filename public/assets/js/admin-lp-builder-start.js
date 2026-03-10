@@ -1,7 +1,6 @@
 /**
- * glulando.de — Page Builder Start Wizard v1.0
- * Route /admin/page-builder/new → Auswahl BEVOR Builder oeffnet
- * Max 300 Zeilen, mobil-optimiert
+ * glulando.de — Page Builder Start Wizard v1.1
+ * FIX: startBuilder erstellt Seite per API, dann Builder oeffnen
  */
 (function() {
 if (typeof Router === 'undefined') return;
@@ -19,10 +18,10 @@ var GOALS = [
     { id:'brand',   icon:'✨', label:'Marke zeigen',     desc:'Praesenz & Vertrauen aufbauen' }
 ];
 var STYLES = [
-    { id:'light', label:'Hell & Clean',  bg:'#ffffff', text:'#1f2937', accent:'#8B5CF6', preview:'bg:#fff' },
-    { id:'dark',  label:'Dunkel & Bold', bg:'#0f172a', text:'#f1f5f9', accent:'#38bdf8', preview:'bg:#0f172a' },
-    { id:'warm',  label:'Warm & Soft',   bg:'#fefce8', text:'#422006', accent:'#d97706', preview:'bg:#fefce8' },
-    { id:'bold',  label:'Bunt & Stark',  bg:'#ffffff', text:'#1e1b4b', accent:'#7c3aed', preview:'bg:linear-gradient(135deg,#7c3aed,#ec4899)' }
+    { id:'light', label:'Hell & Clean',  bg:'#ffffff', text:'#1f2937', accent:'#8B5CF6' },
+    { id:'dark',  label:'Dunkel & Bold', bg:'#0f172a', text:'#f1f5f9', accent:'#38bdf8' },
+    { id:'warm',  label:'Warm & Soft',   bg:'#fefce8', text:'#422006', accent:'#d97706' },
+    { id:'bold',  label:'Bunt & Stark',  bg:'#ffffff', text:'#1e1b4b', accent:'#7c3aed' }
 ];
 var BLUEPRINTS = [
     { id:'fitness',   icon:'💪', label:'Fitness-Coach',    sections:['hero','problem','video','benefits','testimonials','price_box','faq','cta'] },
@@ -142,12 +141,27 @@ function renderActions() {
         + '<i class="fas fa-wand-magic-sparkles"></i> Mit KI generieren lassen</button>';
 }
 
-function startBuilder() {
-    // Config als URL-Params mitgeben, Builder liest sie aus
-    var q = '?type=' + (state.type||'landing') + '&goal=' + (state.goal||'') + '&style=' + (state.style||'light') + '&blueprint=' + (state.blueprint||'');
-    Router.navigate('/admin/page-builder/create' + q);
-    // Fallback: direkt neuen Builder oeffnen
-    setTimeout(function() { openPageBuilder('new'); }, 100);
+async function startBuilder() {
+    // Seite per API erstellen, dann Builder oeffnen
+    try {
+        var styleObj = STYLES.find(function(s) { return s.id === state.style; }) || STYLES[0];
+        var r = await API.post('/admin/landing-pages', {
+            title: 'Neue ' + (state.type || 'Landing') + ' Page',
+            page_type: state.type === 'funnel' ? 'funnel' : (state.type === 'linkinbio' ? 'custom' : 'salespage'),
+            primary_color: styleObj.accent,
+            background_color: styleObj.bg,
+            text_color: styleObj.text
+        });
+        var newId = r && (r.id || (r.data && r.data.id) || (r.landing_page && r.landing_page.id));
+        if (newId) {
+            Router.navigate('/admin/page-builder/' + newId);
+        } else {
+            Toast.error('Seite konnte nicht erstellt werden');
+        }
+    } catch(e) {
+        console.error('Create page error:', e);
+        Toast.error('Fehler beim Erstellen');
+    }
 }
 
 function startKI() {
