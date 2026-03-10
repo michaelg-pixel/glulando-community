@@ -1,6 +1,6 @@
 /**
- * glulando.de — Video Preview Patch v1.2
- * Fix: Gating/CTA timer uses real seconds, not capped at 5s
+ * glulando.de — Video Preview Patch v1.3
+ * Echtes Video-Pause bei Gating via postMessage (YT) / .pause() (MP4)
  */
 (function() {
     if (typeof LPBuilder === 'undefined') return;
@@ -18,22 +18,38 @@
             if(!frame)return;
             var doc=frame.contentDocument||frame.contentWindow.document;
             if(doc){injectStyles(doc);injectFx(doc,d);}
-        },500);
+        },600);
     };
 
     function migrateUrl(c) {
+        var O=location.origin||'https://glulando.de';
         if(!c.embedUrl&&c.video_url){
             var m;
             if((m=(c.video_url||'').match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/)))
-                {c.embedUrl='https://www.youtube-nocookie.com/embed/'+m[1]+'?rel=0&modestbranding=1&playsinline=1&origin='+encodeURIComponent(location.origin);c.video_id=m[1];}
+                {c.embedUrl='https://www.youtube-nocookie.com/embed/'+m[1]+'?rel=0&modestbranding=1&playsinline=1&enablejsapi=1&origin='+encodeURIComponent(O);c.video_id=m[1];}
             else c.embedUrl=c.video_url;
         }
+        // Ensure enablejsapi in existing YT URLs
+        if(c.video_type==='youtube'&&c.embedUrl&&c.embedUrl.indexOf('enablejsapi')===-1)
+            c.embedUrl+=(c.embedUrl.indexOf('?')>-1?'&':'?')+'enablejsapi=1';
     }
 
     function getThumb(c){
         if(c.thumbnail)return c.thumbnail;
         if(c.video_type==='youtube'&&c.video_id)return 'https://img.youtube.com/vi/'+c.video_id+'/maxresdefault.jpg';
         return '';
+    }
+
+    // ─── Pause helpers ───
+    function pauseVideo(v) {
+        if(!v) return;
+        if(v.tagName==='VIDEO'){ v.pause(); return; }
+        if(v.tagName==='IFRAME'){
+            // YouTube: postMessage pauseVideo command
+            try{ v.contentWindow.postMessage(JSON.stringify({event:'command',func:'pauseVideo',args:[]}),'*'); }catch(e){}
+            // Vimeo: postMessage pause command
+            try{ v.contentWindow.postMessage(JSON.stringify({method:'pause'}),'*'); }catch(e){}
+        }
     }
 
     function injectStyles(doc) {
@@ -90,18 +106,18 @@
                 w.appendChild(cd);
             }
 
-            // Timed CTA — echte Sekunden
+            // Timed CTA
             if(c.timed_cta){
-                var ctaSec = parseInt(c.timed_cta_sec)||180;
+                var ctaSec=parseInt(c.timed_cta_sec)||180;
                 var cta=doc.createElement('div');cta.style.cssText='margin-top:12px;text-align:center;display:none';
                 cta.innerHTML='<a href="'+esc(c.timed_cta_url||'#')+'" style="display:inline-block;background:'+(c.timed_cta_color||'#8b5cf6')+';color:#fff;padding:16px 40px;border-radius:12px;font-weight:700;font-size:18px;text-decoration:none;box-shadow:0 4px 15px rgba(139,92,246,.4)">'+esc(c.timed_cta_text||'Jetzt sichern')+'</a>';
                 w.appendChild(cta);
-                setTimeout(function(){cta.style.display='block';}, ctaSec * 1000);
+                setTimeout(function(){cta.style.display='block';},ctaSec*1000);
             }
 
-            // Gating — echte Sekunden, nicht gekappt
+            // ─── Gating: Overlay + ECHTES Video-Pause ───
             if(c.gating){
-                var gateSec = parseInt(c.gating_sec)||30;
+                var gateSec=parseInt(c.gating_sec)||30;
                 var vp=v.parentElement;vp.style.position='relative';
                 var g=doc.createElement('div');
                 g.style.cssText='display:none;position:absolute;inset:0;z-index:10;border-radius:12px;overflow:hidden';
@@ -115,7 +131,13 @@
                       :'<p style="opacity:.7;font-size:14px">Opt-in Formular</p>')
                     +'</div>';
                 vp.appendChild(g);
-                setTimeout(function(){g.style.display='block';}, gateSec * 1000);
+
+                // Timer: nach X Sekunden → Overlay zeigen + Video pausieren
+                var videoRef = v;
+                setTimeout(function(){
+                    g.style.display='block';
+                    pauseVideo(videoRef);
+                }, gateSec * 1000);
             }
         });});});
     }
