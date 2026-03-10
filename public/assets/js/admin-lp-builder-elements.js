@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Elements v1.1
- * +Bildgroesse in rImage (maxWidth, height, objectFit, align)
+ * glulando.de — Visual Page Builder Elements v1.2
+ * Button: textAlign + btnWidth, Outline-Stil Support
  */
 window.LPBuilderElements = (function() {
 
@@ -10,7 +10,7 @@ window.LPBuilderElements = (function() {
             headline:    { content: { text: 'Neue Überschrift', tag: 'h2', html: '' }, styles: { fontSize: '32px', fontWeight: '700', textAlign: 'center', color: '' } },
             text:        { content: { html: '<p>Text hier eingeben...</p>' }, styles: { fontSize: '16px', textAlign: 'left' } },
             image:       { content: { src: '', alt: '', borderRadius: '8px' }, styles: { maxWidth: '100%', height: '', objectFit: 'cover', textAlign: 'center' } },
-            button:      { content: { text: 'Jetzt starten', url: '#', subtext: '' }, styles: { bgColor: '', color: '#ffffff', fontSize: '18px', padding: '14px 32px', borderRadius: '12px' } },
+            button:      { content: { text: 'Jetzt starten', url: '#', subtext: '' }, styles: { bgColor: '', color: '#ffffff', fontSize: '18px', padding: '14px 32px', borderRadius: '12px', textAlign: 'center', btnWidth: 'auto' } },
             video:       { content: { video_id: '', video_type: 'youtube', video_url: '', embedUrl: '' }, styles: {} },
             divider:     { content: {}, styles: { color: '#e2e8f0', thickness: '1', margin: '24px 0' } },
             spacer:      { content: { height: '40px' }, styles: {} },
@@ -71,10 +71,9 @@ window.LPBuilderElements = (function() {
             var h = s.height || 'auto';
             var fit = s.objectFit || 'cover';
             var align = s.textAlign || 'center';
-            // Wrapper fuer Ausrichtung
             var justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
             var imgStyle = 'max-width:' + mw + ';width:100%;display:block;border-radius:' + (c.borderRadius||'8px');
-            if (h && h !== 'auto') imgStyle += ';height:' + h + ';object-fit:' + fit;
+            if (h && h !== 'auto' && h !== '') imgStyle += ';height:' + h + ';object-fit:' + fit;
             return '<div style="display:flex;justify-content:' + justify + '">'
                 + '<img src="' + esc(c.src) + '" alt="' + esc(c.alt||'') + '" style="' + imgStyle + '">'
                 + '</div>';
@@ -85,10 +84,14 @@ window.LPBuilderElements = (function() {
     }
 
     function rButton(c, s) {
-        const bg = s.bgColor || 'var(--primary, #8b5cf6)';
-        return `<div style="text-align:center">
-            <span style="display:inline-block;background:${bg};color:${s.color||'#fff'};padding:${s.padding||'14px 32px'};border-radius:${s.borderRadius||'12px'};font-size:${s.fontSize||'18px'};font-weight:700;cursor:default">${esc(c.text||'Button')}</span>
-            ${c.subtext ? `<div style="font-size:12px;color:#94a3b8;margin-top:4px">${esc(c.subtext)}</div>` : ''}</div>`;
+        var bg = s.bgColor || 'var(--primary, #8b5cf6)';
+        var align = s.textAlign || 'center';
+        var w = s.btnWidth === '100%' ? 'display:block;width:100%' : 'display:inline-block';
+        var outline = (bg === 'transparent') ? ';border:2px solid ' + (s.color||'#8b5cf6') : '';
+        return '<div style="text-align:' + align + '">'
+            + '<span style="' + w + ';background:' + bg + ';color:' + (s.color||'#fff') + ';padding:' + (s.padding||'14px 32px') + ';border-radius:' + (s.borderRadius||'12px') + ';font-size:' + (s.fontSize||'18px') + ';font-weight:700;cursor:default;text-align:center' + outline + '">' + esc(c.text||'Button') + '</span>'
+            + (c.subtext ? '<div style="font-size:12px;color:#94a3b8;margin-top:4px;text-align:' + align + '">' + esc(c.subtext) + '</div>' : '')
+            + '</div>';
     }
 
     function rVideo(c) {
@@ -108,8 +111,7 @@ window.LPBuilderElements = (function() {
     }
 
     function rList(c) {
-        const items = c.items || [];
-        const icon = c.icon || '✓';
+        const items = c.items || [], icon = c.icon || '✓';
         return `<ul style="list-style:none;padding:0">${items.map(i => {
             const txt = typeof i === 'string' ? i : (i.text || '');
             return `<li style="display:flex;align-items:start;gap:8px;margin-bottom:8px"><span style="color:var(--primary,#8b5cf6);font-weight:700;flex-shrink:0">${icon}</span><span>${esc(txt)}</span></li>`;
