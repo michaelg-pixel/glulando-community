@@ -55,7 +55,7 @@ EBENE 2 — Member-Credits (End-User innerhalb einer WebApp):
 ## 1-Credit-Wert
 
 ```
-1 Credit = €0,09 — API-Kosten immer gedeckt + Marge
+1 Credit = €0,09 — API-Kosten gedeckt + ~200% Marge
 ```
 
 ## 💳 Credits kaufen
@@ -68,6 +68,26 @@ EBENE 2 — Member-Credits (End-User innerhalb einer WebApp):
 | XL     | 3000    | €189   | €0,063     |
 
 Credits verfallen nie.
+
+---
+
+## 📚 Videokurs-Generierung (~200% Marge)
+
+*Pro Kapitel/Video oder als Komplett-Kurs. Manuelles Anlegen = 0 Credits.*
+
+| Feature | APIs genutzt | API-Kosten ca. | Credits | €-Preis |
+|---|---|---|---|---|
+| Kursstruktur + Kapitel-Outline | Claude / Gemini | ~€0,05 | 1 | €0,09 |
+| Skript pro Kapitel schreiben | Claude / Gemini | ~€0,05 | 2 | €0,18 |
+| Slides pro Kapitel | Google Slides + Claude | ~€0,15 | 5 | €0,45 |
+| Voice-Over 10 Min / Kapitel (ElevenLabs) | ElevenLabs | ~€0,50 | 17 | €1,53 |
+| Video rendern pro Kapitel (FFmpeg) | FFmpeg / Server | ~€0,15 | 5 | €0,45 |
+| Auto-Untertitel pro Kapitel (Whisper) | OpenAI Whisper | ~€0,10 | 3 | €0,27 |
+| Video-Analyse (hochgeladenes Video) | Gemini | ~€0,20 | 7 | €0,63 |
+| Quiz-Fragen pro Kapitel generieren | Claude / Gemini | ~€0,03 | 1 | €0,09 |
+| **🎯 Kapitel KOMPLETT (10 Min)** | alle oben | **~€1,00** | **34** | **€3,06** |
+| **🎯 Kurs KOMPLETT 5 Kapitel** | alle oben ×5 | **~€5,05** | **168** | **€15,12** |
+| **🎯 Kurs KOMPLETT 10 Kapitel** | alle oben ×10 | **~€10,10** | **336** | **€30,24** |
 
 ---
 
