@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — RAG Image Controller v1.2
- * Bilder als Wissensquelle hochladen.
+ * glulando.de — RAG Image Controller v2.0
+ * v2.0: Design-Extraktion fuer Webseiten-Screenshots (Farben, Layout, Sections, CTA, Typografie)
  * Vision-API (Gemini Flash → OpenAI Fallback) beschreibt das Bild → Text wird in Qdrant indexiert.
- * v1.2: Fix PHP string interpolation syntax error
  */
 
 namespace Glulando\Controllers;
@@ -40,7 +39,7 @@ class RagImageController
                 return;
             }
             if ($file['size'] > 20 * 1024 * 1024) {
-                $this->json(['success' => false, 'message' => 'Bild darf max. 20 MB groß sein'], 422);
+                $this->json(['success' => false, 'message' => 'Bild darf max. 20 MB gross sein'], 422);
                 return;
             }
 
@@ -56,15 +55,18 @@ class RagImageController
             }
 
             $title = trim($_POST['title'] ?? '') ?: pathinfo($file['name'], PATHINFO_FILENAME);
+            $category = trim($_POST['category'] ?? '');
 
-            $description = $this->describeImage($filePath, $ext, $webappId);
+            $prompt = $this->selectPrompt($category);
+            $description = $this->describeImage($filePath, $ext, $webappId, $prompt);
 
             if (empty(trim($description))) {
                 $this->json(['success' => false, 'message' => 'Bildbeschreibung konnte nicht generiert werden'], 500);
                 return;
             }
 
-            $rawText = "## Bild: {$title}\n\nTyp: Referenzbild / Screenshot\nDatei: {$safeName}\n\n### Beschreibung:\n{$description}";
+            $typeTag = $this->detectType($category, $description);
+            $rawText = "## Bild: {$title}\n\nTyp: {$typeTag}\nDatei: {$safeName}\n\n### Analyse:\n{$description}";
             $hash = hash('sha256', $rawText);
 
             $sourceId = $this->db->insert(
@@ -86,23 +88,192 @@ class RagImageController
         }
     }
 
-    private function describeImage(string $filePath, string $ext, int $webappId): string
+    private function selectPrompt(string $category): string
+    {
+        return match ($category) {
+            'website', 'salespage', 'landingpage', 'optin', 'funnel' => $this->getWebDesignPrompt(),
+            'product', 'cover', 'mockup' => $this->getProductPrompt(),
+            default => $this->getSmartPrompt(),
+        };
+    }
+
+    private function detectType(string $category, string $desc): string
+    {
+        if ($category) {
+            $map = [
+                'website' => 'Website-Screenshot / Design-Referenz',
+                'salespage' => 'Salespage-Screenshot / Design-Referenz',
+                'landingpage' => 'Landing-Page-Screenshot / Design-Referenz',
+                'optin' => 'Opt-in-Page-Screenshot / Design-Referenz',
+                'funnel' => 'Funnel-Screenshot / Design-Referenz',
+                'product' => 'Produktbild / Cover',
+                'cover' => 'Produktbild / Cover',
+                'mockup' => 'Mockup / Produktvisualisierung',
+            ];
+            return $map[$category] ?? 'Referenzbild';
+        }
+        $lower = strtolower($desc);
+        if (str_contains($lower, 'section-reihenfolge') || str_contains($lower, 'hero-bereich') || str_contains($lower, 'farbpalette:')) {
+            return 'Website-Screenshot / Design-Referenz';
+        }
+        return 'Referenzbild / Screenshot';
+    }
+
+    private function getSmartPrompt(): string
+    {
+        return <<<PROMPT
+Analysiere dieses Bild sehr detailliert auf Deutsch. Entscheide zuerst: Ist es ein Screenshot einer Webseite/Landing Page, oder ein anderes Bild?
+
+WENN WEBSEITE/LANDING PAGE — extrahiere strukturiert:
+
+1. LAYOUT & STRUKTUR
+- Section-Reihenfolge von oben nach unten (z.B. Hero → Problem → Benefits → Testimonials → Pricing → FAQ → CTA)
+- Spalten-Layout pro Section (1-spaltig, 2-spaltig, 3er-Grid etc.)
+- Gesamtbreite (Full-Width oder zentriert mit max-width)
+
+2. FARBPALETTE
+- Farbpalette: Primary-Farbe (HEX schaetzen), Hintergrundfarbe, Textfarbe, Akzentfarbe
+- Gradient vorhanden? Wenn ja: Richtung und Farben
+- Dark Mode oder Light Mode?
+
+3. TYPOGRAFIE
+- Schriftart-Kategorie: Sans-Serif, Serif, Monospace, Display
+- Ueberschriften: geschaetzte Groesse, Gewicht (Bold/Extrabold), Gross-/Kleinschreibung
+- Fliesstext: geschaetzte Groesse, Zeilenhoehe
+
+4. HERO-BEREICH
+- Layout: Text links + Bild rechts? Zentriert? Vollbild-Hintergrund?
+- Headline-Stil: kurz/lang, emotional/sachlich, mit Pre-Headline?
+- CTA-Button: Text, Farbe, Form (rund/eckig), Groesse, Position
+- Subtext unter Button vorhanden?
+
+5. CONVERSION-ELEMENTE
+- Trust-Badges / Logos / Partner vorhanden?
+- Testimonials: Stil (Karten, Zitate, mit Foto?)
+- Social Proof: Zahlen, Kundenzaehler, Bewertungen?
+- Countdown / Scarcity / Urgency?
+- Preisbox: Gestaltung, Hervorhebung, Vergleichspreis?
+- Garantie-Badge?
+- FAQ-Stil: Akkordeon, offen, mit Icons?
+
+6. CALL-TO-ACTION
+- Wie viele CTAs auf der Seite?
+- Button-Stil: Farbe, Groesse, Text, Schatten, Hover-Effekt erkennbar?
+- Sticky Header/Footer mit CTA?
+
+7. SICHTBARER TEXT
+- Extrahiere die wichtigsten Headlines und CTA-Texte woertlich
+
+8. GESAMTEINDRUCK
+- Welche Branche / Zielgruppe spricht die Seite an?
+- Wirkt die Seite: Premium, Verspielt, Minimalistisch, Aggressiv, Vertrauenswuerdig?
+- Conversion-Optimierung: Was faellt positiv auf? Was fehlt?
+
+WENN KEIN WEBSEITEN-SCREENSHOT — beschreibe:
+1. Was ist auf dem Bild zu sehen?
+2. Farben, Stil, Stimmung
+3. Sichtbarer Text woertlich extrahieren
+4. Kernaussage / Zweck zusammenfassen
+
+Antworte strukturiert mit den obigen Ueberschriften. Sei sehr praezise bei Farbschaetzungen (HEX-Werte).
+PROMPT;
+    }
+
+    private function getWebDesignPrompt(): string
+    {
+        return <<<PROMPT
+Du bist ein Webdesign-Analyst. Analysiere diesen Screenshot einer Webseite/Landing Page auf Deutsch. Extrahiere ALLE Design-Details strukturiert:
+
+1. SECTION-REIHENFOLGE
+Liste jede sichtbare Section von oben nach unten:
+- Typ (Hero, Problem, Benefits, Video, Testimonials, Pricing, FAQ, CTA, Footer etc.)
+- Layout (1-spaltig zentriert, 2-spaltig, 3er-Grid, Full-Width)
+- Hintergrund (Farbe, Gradient, Bild)
+
+2. FARBPALETTE
+- Farbpalette: Primary: #??? | Secondary: #??? | Background: #??? | Text: #??? | Akzent: #???
+- Gradients: ja/nein, Richtung und Farben
+- Dark/Light Mode
+
+3. TYPOGRAFIE
+- Schriftart-Kategorie (Sans-Serif/Serif/Display)
+- H1: ~??px, Gewicht, Farbe
+- H2: ~??px, Gewicht
+- Body: ~??px, Zeilenhoehe ~??
+- Spezial: Uppercase, Letter-Spacing, Kursiv?
+
+4. HERO-BEREICH (DETAIL)
+- Layout-Typ: [text-links-bild-rechts | zentriert | vollbild | video-bg]
+- Pre-Headline vorhanden? Text?
+- Headline: Text, Stil (emotional/sachlich/provokant)
+- Subheadline: Text
+- CTA-Button: Text, Farbe #???, Radius ~??px, Groesse
+- Sekundaerer Button/Link vorhanden?
+- Hero-Bild/Video: Position, Stil (Mockup, Foto, Illustration, Screenshot)
+
+5. TRUST & SOCIAL PROOF
+- Logos-Leiste? Welche Art?
+- Testimonials: Anzahl, Format (Karte/Zitat/Slider), mit Fotos?
+- Zahlen/Stats vorhanden? (z.B. "10.000+ Kunden")
+- Sterne-Bewertungen?
+
+6. CONVERSION-ELEMENTE
+- Countdown-Timer?
+- Scarcity ("Nur noch X Plaetze")?
+- Exit-Intent sichtbar?
+- Sticky CTA (Header/Footer)?
+- Preisbox: Gestaltung, Streichpreis, Badges
+- Garantie-Siegel?
+
+7. SICHTBARE TEXTE
+- Alle Headlines woertlich
+- CTA-Button-Texte woertlich
+- Wichtige Subheadlines
+
+8. DESIGN-ZUSAMMENFASSUNG
+- Branche: ???
+- Zielgruppe: ???
+- Stil: [Premium/Minimalistisch/Bold/Verspielt/Corporate/Warm]
+- Staerken: Was macht die Seite gut?
+- Nachbaubar mit Sections: [hero, problem, benefits, video, testimonials, price_box, faq, cta] — welche?
+
+Sei extrem praezise bei Farben (HEX schaetzen) und Groessen (px schaetzen).
+PROMPT;
+    }
+
+    private function getProductPrompt(): string
+    {
+        return <<<PROMPT
+Analysiere dieses Produktbild/Cover/Mockup detailliert auf Deutsch:
+
+1. Was ist das Produkt? (Buch, Kurs-Cover, Software-Mockup, physisches Produkt)
+2. Design-Stil: Farben (HEX schaetzen), Schriftarten, Layout
+3. Branding: Logo, Markenname, Claim sichtbar?
+4. Sichtbarer Text woertlich extrahieren
+5. Qualitaetseindruck: Professionell, Handgemacht, Premium, Budget?
+6. Verwendungszweck: Wofuer koennte das Bild eingesetzt werden? (Hero, Produktseite, Social Media)
+
+Sei detailliert und praezise.
+PROMPT;
+    }
+
+    private function describeImage(string $filePath, string $ext, int $webappId, string $prompt): string
     {
         try {
-            return $this->describeWithGemini($filePath, $ext, $webappId);
+            return $this->describeWithGemini($filePath, $ext, $webappId, $prompt);
         } catch (\RuntimeException $e) {
             error_log("Gemini Vision failed: " . $e->getMessage() . " — trying OpenAI fallback");
         }
 
         try {
-            return $this->describeWithOpenAI($filePath, $ext, $webappId);
+            return $this->describeWithOpenAI($filePath, $ext, $webappId, $prompt);
         } catch (\RuntimeException $e) {
             error_log("OpenAI Vision fallback also failed: " . $e->getMessage());
             throw new \RuntimeException('Bildbeschreibung fehlgeschlagen (Gemini + OpenAI). Bitte spaeter erneut versuchen.');
         }
     }
 
-    private function describeWithGemini(string $filePath, string $ext, int $webappId): string
+    private function describeWithGemini(string $filePath, string $ext, int $webappId, string $prompt): string
     {
         $geminiKey = IntegrationKeyHelper::getKey('gemini', $webappId);
         if (!$geminiKey) throw new \RuntimeException('Gemini API-Key nicht konfiguriert');
@@ -115,7 +286,7 @@ class RagImageController
         $payload = json_encode([
             'contents' => [['parts' => [
                 ['inline_data' => ['mime_type' => $mime, 'data' => $imageData]],
-                ['text' => $this->getVisionPrompt()],
+                ['text' => $prompt],
             ]]],
             'generationConfig' => ['temperature' => 0.2, 'maxOutputTokens' => 4096],
         ]);
@@ -157,7 +328,7 @@ class RagImageController
         throw new \RuntimeException("Gemini Vision Rate Limit (429) nach 3 Versuchen");
     }
 
-    private function describeWithOpenAI(string $filePath, string $ext, int $webappId): string
+    private function describeWithOpenAI(string $filePath, string $ext, int $webappId, string $prompt): string
     {
         $openaiKey = IntegrationKeyHelper::getKey('openai', $webappId);
         if (!$openaiKey) throw new \RuntimeException('OpenAI API-Key nicht verfuegbar fuer Fallback');
@@ -173,7 +344,7 @@ class RagImageController
                 'role' => 'user',
                 'content' => [
                     ['type' => 'image_url', 'image_url' => ['url' => $dataUrl, 'detail' => 'high']],
-                    ['type' => 'text', 'text' => $this->getVisionPrompt()],
+                    ['type' => 'text', 'text' => $prompt],
                 ],
             ]],
             'max_tokens' => 4096,
@@ -196,17 +367,6 @@ class RagImageController
 
         $data = json_decode($result, true);
         return $data['choices'][0]['message']['content'] ?? '';
-    }
-
-    private function getVisionPrompt(): string
-    {
-        return "Analysiere dieses Bild sehr detailliert auf Deutsch. Beschreibe:\n"
-            . "1. Was genau ist auf dem Bild zu sehen? (Layout, Elemente, Farben, Text)\n"
-            . "2. Wenn es ein Screenshot einer Webseite/App ist: Beschreibe die UI-Elemente, Navigation, Inhalte\n"
-            . "3. Wenn es ein Produktbild/Cover ist: Beschreibe das Produkt, Design, Branding\n"
-            . "4. Extrahiere sichtbaren Text woertlich\n"
-            . "5. Fasse die Kernaussage / den Zweck des Bildes zusammen\n\n"
-            . "Sei sehr detailliert und praezise. Die Beschreibung wird als Wissensquelle fuer einen KI-Coaching-Agenten genutzt.";
     }
 
     private function getWebappId(): int
