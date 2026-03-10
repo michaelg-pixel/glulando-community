@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando — Admin Routes (Admin-Rolle erforderlich)
- * v4.3 — +VSL Wizard Routes
+ * v4.4 — +Webinar Enhance Routes (KI-Add-ons)
  */
 
 use Glulando\Controllers\AdminController;
@@ -20,6 +20,7 @@ use Glulando\Controllers\QuizWizardController;
 use Glulando\Controllers\LandingPageWizardController;
 use Glulando\Controllers\LandingPageBuilderController;
 use Glulando\Controllers\WebinarLandingGeneratorController;
+use Glulando\Controllers\WebinarEnhanceController;
 use Glulando\Controllers\SkillController;
 use Glulando\Controllers\RagController;
 use Glulando\Controllers\RagImageController;
@@ -252,6 +253,16 @@ return function ($router) {
         $r->patch('/webinars/{id}', [WebinarController::class, 'update']);
         $r->delete('/webinars/{id}', [WebinarController::class, 'delete']);
         $r->patch('/webinars/{id}/status', [WebinarController::class, 'setStatus']);
+
+        // Webinar KI-Enhance Add-ons
+        $r->post('/webinars/{id}/enhance/description', [WebinarEnhanceController::class, 'description']);
+        $r->post('/webinars/{id}/enhance/thumbnail', [WebinarEnhanceController::class, 'thumbnail']);
+        $r->post('/webinars/{id}/enhance/fakechats', [WebinarEnhanceController::class, 'fakechats']);
+        $r->post('/webinars/{id}/enhance/cta', [WebinarEnhanceController::class, 'cta']);
+        $r->post('/webinars/{id}/enhance/scarcity', [WebinarEnhanceController::class, 'scarcity']);
+        $r->post('/webinars/{id}/enhance/all', [WebinarEnhanceController::class, 'enhanceAll']);
+        $r->post('/webinars/{id}/clone-enhance', [WebinarEnhanceController::class, 'cloneEnhance']);
+
         $r->get('/vsls', [VslController::class, 'index']);
         $r->post('/vsls', [VslController::class, 'create']);
         $r->patch('/vsls/{id}', [VslController::class, 'update']);
