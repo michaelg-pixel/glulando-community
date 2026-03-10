@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="description" content="glulando — Deine KI-Business-Community">
     <meta name="theme-color" content="#1E40AF">
     <meta name="apple-mobile-web-app-capable" content="yes">
