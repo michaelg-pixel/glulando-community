@@ -1,5 +1,5 @@
 {
-  "version": "20260310-v109",
+  "version": "20260310-v110",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -44,6 +44,7 @@
     "admin-lp-builder-elements-v2.js",
     "admin-lp-builder-settings.js",
     "admin-lp-builder-settings-v2.js",
+    "admin-lp-builder-video-fx.js",
     "admin-lp-builder-patches.js",
     "admin-lp-builder-start.js",
     "admin-lp-builder-page.js",
