@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Landing Page Wizard Controller v8.1
+ * glulando.de — Landing Page Wizard Controller v8.2
+ * v8.2: Erweiterte RAG-Queries fuer Design-Referenzen (Screenshots, Farbpaletten, Section-Strukturen)
  * v8.1: type-Phase im Konversations-Layer, Multi-Intent (Typ+Thema in einem Satz)
  * v8.0: KI-Konversation, Vorschau ohne Credits, Regenerierung (UPDATE statt INSERT)
  */
@@ -52,7 +53,6 @@ class LandingPageWizardController
         $msg = trim($in['message'] ?? ''); $phase = $in['phase'] ?? 'type'; $s = $in['state'] ?? []; $a = $in['action'] ?? null;
         if ($phase === 'type' && !$msg && !$a) { Response::success($this->greet()); return; }
 
-        // ═══ KI-Konversationsschicht v2: ALLE Freitext-Phasen inkl. type ═══
         if ($msg && !$a && in_array($phase, ['type','topic','audience','content','trust','reference'])) {
             $intent = $this->convo->interpret($phase, $msg, $s, $wid);
 
@@ -71,18 +71,14 @@ class LandingPageWizardController
                 Response::success(['reply' => '↩️ Kein Problem!', 'phase' => $this->prevPhase($phase), 'state' => $s]); return;
             }
 
-            // ═══ Multi-Intent: type-Phase kann Typ UND Thema extrahieren ═══
             if ($phase === 'type' && $intent['intent'] === 'answer') {
                 $pt = $intent['page_type'] ?? '';
                 $topic = $intent['topic'] ?? '';
                 if ($pt) $s['page_type'] = $pt;
-                else $s['page_type'] = 'salespage'; // Default
-
-                // KI-Antwort als Kontext mitgeben
+                else $s['page_type'] = 'salespage';
                 $aiReply = $intent['reply'] ?? '';
 
                 if ($topic) {
-                    // Multi-Intent: Typ + Thema erkannt → direkt zu Audience
                     $s['topic'] = $topic;
                     $aud = $this->prompt->suggestAudiences($wid, $topic);
                     $typeLabel = $s['page_type'] === 'optin' ? '📧 Opt-in' : '💰 Salespage';
@@ -92,9 +88,7 @@ class LandingPageWizardController
                     Response::success(['reply' => $reply, 'phase' => 'audience', 'state' => $s, 'options' => $aud]);
                     return;
                 }
-                // Nur Typ erkannt → weiter zu Topic
                 $a = 'type:' . $s['page_type'];
-                // Fall through to phType
             } elseif ($intent['intent'] === 'skip') {
                 $a = 'skip'; $msg = '';
             } elseif ($intent['intent'] === 'answer' && !empty($intent['value'])) {
@@ -170,13 +164,26 @@ class LandingPageWizardController
         if ($a === 'skip') $m = 'Allgemeine Zielgruppe';
         if (!$m) return ['reply'=>'Wer ist deine Zielgruppe? Oder "hilf mir"!','phase'=>'audience','state'=>$s];
         $s['audience'] = $m; $hasRag = $this->hasRag($w);
-        $btns = $hasRag ? [['label'=>'📚 Wissensdatenbank','action'=>'ref:rag','primary'=>true],['label'=>'🌐 URL','action'=>'ref:url'],['label'=>'➡️ Ohne','action'=>'ref:skip']]
+        $hasDesignRefs = $hasRag ? $this->hasDesignReferences($w) : false;
+        $ragLabel = $hasDesignRefs ? '📸 Design-Referenzen laden' : '📚 Wissensdatenbank';
+        $btns = $hasRag ? [['label'=>$ragLabel,'action'=>'ref:rag','primary'=>true],['label'=>'🌐 URL','action'=>'ref:url'],['label'=>'➡️ Ohne','action'=>'ref:skip']]
             : [['label'=>'🌐 Referenz-URL','action'=>'ref:url'],['label'=>'➡️ Weiter','action'=>'ref:skip']];
-        return ['reply'=>"**{$m}** — perfekt! 👥\n\nHast du eine Referenz-Seite?",'phase'=>'reference','state'=>$s,'buttons'=>$btns]; }
+        $refMsg = $hasDesignRefs
+            ? "**{$m}** — perfekt! 👥\n\nIch habe **Design-Referenzen** in deiner Wissensdatenbank gefunden (Screenshots, Farben, Layouts). Soll ich die als Vorlage nutzen?"
+            : "**{$m}** — perfekt! 👥\n\nHast du eine Referenz-Seite?";
+        return ['reply'=>$refMsg,'phase'=>'reference','state'=>$s,'buttons'=>$btns]; }
 
     private function phReference(string $m, ?string $a, array $s, int $w): array {
         $info = '';
-        if ($a === 'ref:rag') { $s['rag_context'] = $this->ragCtx($w, "LP Stil {$s['topic']}"); $info = !empty($s['rag_context']) ? 'Wissensdatenbank geladen! 📚' : 'Keine Inhalte gefunden.'; }
+        if ($a === 'ref:rag') {
+            // Mehrere gezielte RAG-Queries fuer Design-Kontext
+            $designCtx = $this->ragDesignContext($w, $s);
+            $s['rag_context'] = $designCtx['combined'];
+            if (!empty($designCtx['design_hints'])) $s['rag_design_hints'] = $designCtx['design_hints'];
+            $info = !empty($designCtx['combined'])
+                ? "Design-Referenzen geladen! 📸\n\n" . $designCtx['summary']
+                : 'Keine passenden Inhalte gefunden.';
+        }
         elseif ($a === 'ref:url') return ['reply'=>'Gib die URL ein:','phase'=>'reference','state'=>$s];
         elseif ($a === 'ref:skip' || $a === 'skip') { /* weiter */ }
         elseif (!empty($m) && filter_var($m, FILTER_VALIDATE_URL)) { $s['reference_url'] = $m; $ctx = $this->prompt->extractStyleFromUrl($m, $w); if ($ctx) $s['style_reference'] = $ctx; $info = 'Referenz analysiert! ✅'; }
@@ -222,7 +229,14 @@ class LandingPageWizardController
     private function phContent(string $m, ?string $a, array $s, int $w): array {
         if ($a === 'auto' || $a === 'skip') $m = "Generiere alles fuer: {$s['topic']} — ZG: {$s['audience']}";
         if (!$m) return ['reply'=>"Vorteile & Problem — oder 'KI macht das'!",'phase'=>'content','state'=>$s,'buttons'=>[['label'=>'⏩ KI','action'=>'auto']]];
-        $s['content_input'] = $m; $ragCtx = !empty($s['rag_context']) ? $s['rag_context'] : $this->ragCtx($w, "{$s['topic']} {$s['audience']}");
+        $s['content_input'] = $m;
+        // RAG: Design-Referenzen + inhaltlicher Kontext kombinieren
+        $ragCtx = !empty($s['rag_context']) ? $s['rag_context'] : '';
+        if (empty($ragCtx)) {
+            $design = $this->ragDesignContext($w, $s);
+            $ragCtx = $design['combined'];
+            if (!empty($design['design_hints'])) $s['rag_design_hints'] = $design['design_hints'];
+        }
         $st = $this->prompt->genStructure($s, $w, $ragCtx); if ($st) $s = array_merge($s, $st);
         $v = $s['headline_variants'] ?? [];
         if (count($v) >= 2) {
@@ -273,7 +287,8 @@ class LandingPageWizardController
         $wid = $GLOBALS['webapp_id'] ?? 0; $tc = $this->calcCredits($s, $wid); $bal = $this->credits->getWebappBalance($wid);
         $existing = $this->db->queryOne("SELECT id FROM landing_pages WHERE webapp_id=? AND status='published' LIMIT 1", [$wid]);
         $regen = $existing ? "\n\n🔄 **Bestehende Seite wird aktualisiert**" : '';
-        $msg = "📋 **Zusammenfassung:**\n\n📌 {$s['topic']} | 👥 {$s['audience']}\n🎨 {$s['primary_color']} | 📐 {$s['font']}\n" . (!empty($s['headline']) ? "📝 {$s['headline']}\n" : "") . "\n💰 **{$tc} Credits** | Guthaben: {$bal}{$regen}";
+        $hasDesign = !empty($s['rag_design_hints']) ? "\n📸 Design-Referenzen: geladen" : '';
+        $msg = "📋 **Zusammenfassung:**\n\n📌 {$s['topic']} | 👥 {$s['audience']}\n🎨 {$s['primary_color']} | 📐 {$s['font']}{$hasDesign}\n" . (!empty($s['headline']) ? "📝 {$s['headline']}\n" : "") . "\n💰 **{$tc} Credits** | Guthaben: {$bal}{$regen}";
         if ($bal < $tc) return ['reply'=>$msg."\n\n⚠️ **Nicht genug Credits!**",'phase'=>'preview','state'=>$s,'credits'=>$tc,'balance'=>$bal,'credits_sufficient'=>false,'buttons'=>[['label'=>'💳 Aufladen','action'=>'buy_credits'],['label'=>'✏️ Aendern','action'=>'edit']]];
         return ['reply'=>$msg."\n\n**Weiter?**",'phase'=>'preview','state'=>$s,'credits'=>$tc,'balance'=>$bal,'credits_sufficient'=>true,
             'buttons'=>[['label'=>'👀 Vorschau (gratis)','action'=>'preview_html'],['label'=>"🚀 Erstellen ({$tc} Cr)",'action'=>'go','primary'=>true],['label'=>'✏️ Aendern','action'=>'edit']]]; }
@@ -309,6 +324,89 @@ class LandingPageWizardController
         } catch (\Throwable $e) { return null; } }
 
     private function hasRag(int $w): bool { if (!$this->rag) return false; try { return ($this->rag->getStats($w)['total_sources']??0)>0; } catch (\Throwable $e) { return false; } }
+
+    /** Pruefen ob Design-Screenshots in RAG vorhanden sind */
+    private function hasDesignReferences(int $w): bool
+    {
+        $count = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM knowledge_sources WHERE webapp_id=? AND source_type='image' AND status='active'", [$w]
+        );
+        return ($count->cnt ?? 0) > 0;
+    }
+
+    /** Gezielte Multi-Query RAG-Suche fuer Design-Kontext */
+    private function ragDesignContext(int $w, array $s): array
+    {
+        if (!$this->rag) return ['combined' => '', 'summary' => '', 'design_hints' => ''];
+
+        $topic = $s['topic'] ?? '';
+        $pageType = $s['page_type'] ?? 'salespage';
+        $combined = '';
+        $designHints = '';
+        $foundDesign = false;
+
+        // Query 1: Design-Referenzen (Screenshots, Farbpaletten, Layouts)
+        $q1 = "Farbpalette Hero-Bereich Section Layout CTA Button Design";
+        $ctx1 = $this->ragCtx($w, $q1);
+        if (!empty($ctx1)) { $combined .= "--- DESIGN-REFERENZEN ---\n{$ctx1}\n\n"; $foundDesign = true; }
+
+        // Query 2: Seitentyp-spezifisch
+        $typeQuery = $pageType === 'optin'
+            ? "Opt-in Seite Formular Lead Magnet Freebie"
+            : "Salespage Verkaufsseite Pricing Testimonials Conversion";
+        $ctx2 = $this->ragCtx($w, $typeQuery);
+        if (!empty($ctx2)) { $combined .= "--- SEITENTYP-REFERENZEN ---\n{$ctx2}\n\n"; }
+
+        // Query 3: Themen-spezifisch
+        if (!empty($topic)) {
+            $ctx3 = $this->ragCtx($w, $topic);
+            if (!empty($ctx3)) $combined .= "--- THEMEN-KONTEXT ---\n{$ctx3}\n\n";
+        }
+
+        // Query 4: Conversion-Elemente und Trust
+        $ctx4 = $this->ragCtx($w, "Testimonials Social Proof Garantie Countdown Scarcity");
+        if (!empty($ctx4)) { $combined .= "--- CONVERSION-ELEMENTE ---\n{$ctx4}\n\n"; }
+
+        // Design-Hints extrahieren (fuer Prompt-Builder)
+        if ($foundDesign) {
+            $designHints = $this->extractDesignHints($ctx1);
+        }
+
+        $imgCount = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM knowledge_sources WHERE webapp_id=? AND source_type='image' AND status='active'", [$w]
+        );
+        $numImages = $imgCount->cnt ?? 0;
+        $summary = $foundDesign
+            ? "📸 **{$numImages} Design-Referenzen** gefunden — Farben, Layouts und Section-Strukturen werden als Vorlage genutzt."
+            : "📚 Wissensdatenbank durchsucht — inhaltlicher Kontext geladen.";
+
+        return ['combined' => trim($combined), 'summary' => $summary, 'design_hints' => $designHints];
+    }
+
+    /** Extrahiere konkrete Design-Anweisungen aus RAG-Kontext */
+    private function extractDesignHints(string $ctx): string
+    {
+        $hints = [];
+        // Farben erkennen
+        if (preg_match_all('/#[0-9A-Fa-f]{6}/', $ctx, $matches)) {
+            $colors = array_unique($matches[0]);
+            if (count($colors) >= 2) $hints[] = "Referenz-Farben: " . implode(', ', array_slice($colors, 0, 5));
+        }
+        // Section-Reihenfolge
+        if (preg_match('/Section-Reihenfolge[:\s]*(.*?)(\n\n|\z)/si', $ctx, $m)) {
+            $hints[] = "Section-Struktur: " . trim($m[1]);
+        }
+        // Hero-Layout
+        if (preg_match('/Hero.*?Layout.*?:\s*(.*?)[\n.]/i', $ctx, $m)) {
+            $hints[] = "Hero-Layout: " . trim($m[1]);
+        }
+        // CTA-Stil
+        if (preg_match('/CTA.*?Button.*?:\s*(.*?)[\n.]/i', $ctx, $m)) {
+            $hints[] = "CTA-Stil: " . trim($m[1]);
+        }
+        return implode("\n", $hints);
+    }
+
     private function ragCtx(int $w, string $q): string { if (!$this->rag) return ''; try { $c=$this->rag->retrieve($w,$q); return empty($c)?'':$this->rag->buildContextBlock($c); } catch (\Throwable $e) { return ''; } }
     private function learnStyle(int $wid, array $s): void { if (!$this->rag) return; try { $p="Stil:P={$s['primary_color']},BG={$s['bg_color']},F={$s['font']},T={$s['topic']}"; $ex=$this->db->queryOne("SELECT id FROM knowledge_sources WHERE webapp_id=? AND source_type='style_pref' AND status='active' LIMIT 1",[$wid]); if($ex)$this->rag->deleteSource($wid,$ex->id); $this->rag->ingestText($wid,'LP Stil (auto)',$p); } catch(\Throwable $e){} }
     private function prevPhase(string $p): string { $o=['type','topic','audience','reference','colors','style','video','images','content','headlines','trust','conversion','optin_extras','preview']; $i=array_search($p,$o); return $i>0?$o[$i-1]:'type'; }
