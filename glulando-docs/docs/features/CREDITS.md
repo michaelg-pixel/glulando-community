@@ -30,7 +30,7 @@ Credit-Preise fest. Kein Durchreichen, kein Vorfinanzieren.
 ## Grundprinzip
 
 Credits decken die echten API-Kosten aller KI-intensiven Aktionen.
-Das System gilt auf zwei Ebenen:
+Alle Preise kalkuliert mit **~200% Marge** auf API-Kosten.
 
 ```
 EBENE 1 — WebApp-Credits (Kunden-Admin):
@@ -71,99 +71,207 @@ Credits verfallen nie.
 
 ---
 
-## 📚 Videokurs-Generierung (~200% Marge)
+## 📚 Videokurs-Generierung
 
 *Pro Kapitel/Video oder als Komplett-Kurs. Manuelles Anlegen = 0 Credits.*
 
-| Feature | APIs genutzt | API-Kosten ca. | Credits | €-Preis |
+| Feature | APIs | API-Kosten | Credits | €-Preis |
 |---|---|---|---|---|
-| Kursstruktur + Kapitel-Outline | Claude / Gemini | ~€0,05 | 1 | €0,09 |
-| Skript pro Kapitel schreiben | Claude / Gemini | ~€0,05 | 2 | €0,18 |
+| Kursstruktur + Outline | Claude/Gemini | ~€0,05 | 1 | €0,09 |
+| Skript pro Kapitel | Claude/Gemini | ~€0,05 | 2 | €0,18 |
 | Slides pro Kapitel | Google Slides + Claude | ~€0,15 | 5 | €0,45 |
-| Voice-Over 10 Min / Kapitel (ElevenLabs) | ElevenLabs | ~€0,50 | 17 | €1,53 |
-| Video rendern pro Kapitel (FFmpeg) | FFmpeg / Server | ~€0,15 | 5 | €0,45 |
-| Auto-Untertitel pro Kapitel (Whisper) | OpenAI Whisper | ~€0,10 | 3 | €0,27 |
-| Video-Analyse (hochgeladenes Video) | Gemini | ~€0,20 | 7 | €0,63 |
-| Quiz-Fragen pro Kapitel generieren | Claude / Gemini | ~€0,03 | 1 | €0,09 |
-| **🎯 Kapitel KOMPLETT (10 Min)** | alle oben | **~€1,00** | **34** | **€3,06** |
-| **🎯 Kurs KOMPLETT 5 Kapitel** | alle oben ×5 | **~€5,05** | **168** | **€15,12** |
-| **🎯 Kurs KOMPLETT 10 Kapitel** | alle oben ×10 | **~€10,10** | **336** | **€30,24** |
+| Voice-Over 10 Min (ElevenLabs) | ElevenLabs | ~€0,50 | 17 | €1,53 |
+| Video rendern pro Kapitel | FFmpeg/Server | ~€0,15 | 5 | €0,45 |
+| Auto-Untertitel (Whisper) | OpenAI Whisper | ~€0,10 | 3 | €0,27 |
+| Video-Analyse | Gemini | ~€0,20 | 7 | €0,63 |
+| Quiz-Fragen pro Kapitel | Claude/Gemini | ~€0,03 | 1 | €0,09 |
+| KI-Kursbeschreibung | Claude/Gemini | ~€0,05 | 1 | €0,09 |
+| Thumbnail generieren | fal.ai | ~€0,04 | 3 | €0,27 |
+| SEO-Tags generieren | Claude/Gemini | ~€0,03 | 1 | €0,09 |
+| **🎯 Kapitel KOMPLETT (10 Min)** | alle | **~€1,00** | **34** | **€3,06** |
+| **🎯 Kurs KOMPLETT 5 Kapitel** | alle ×5 | **~€5,05** | **168** | **€15,12** |
+| **🎯 Kurs KOMPLETT 10 Kapitel** | alle ×10 | **~€10,10** | **336** | **€30,24** |
 
 ---
 
-## 🖼️ Bild-Generierung (via fal.ai — primär)
+## 🎥 Webinar-Generierung
 
-fal.ai ist für Bilder **günstiger oder gleichwertig** zu Replicate, aber schneller.
-
-| Modell                          | Provider  | API-Kosten  | Credits | Marge     | Empfehlung           |
-|---------------------------------|-----------|-------------|---------|-----------|----------------------|
-| Seedream V4 (ByteDance)         | fal.ai    | ~€0,028     | 1 Cr    | +€0,062✅ | Günstigster          |
-| FLUX Kontext Pro                | fal.ai    | ~€0,037     | 1 Cr    | +€0,053✅ | **Standard**         |
-| Nano Banana (fal.ai eigen)      | fal.ai    | ~€0,037     | 1 Cr    | +€0,053✅ | Schnell & günstig    |
-| FLUX 1.1 Pro                    | Replicate | ~€0,037     | 1 Cr    | +€0,053✅ | Fallback             |
-| Ideogram v3                     | Replicate | ~€0,083     | 2 Cr    | +€0,097✅ | Texte in Bildern     |
-
----
-
-## 🎬 Video-Generierung — Vollständiger Preisvergleich
-
-> ⚠️ Video-APIs werden **pro Sekunde Output** berechnet — nicht pro Clip.
-> Ein 5-Sek-Clip = 5 × Sekundenpreis.
-
-### 5-Sekunden-Clip Preisvergleich
-
-| Anbieter / Modell               | Provider  | Qualität | Kosten/5-Sek | Credits | Marge     |
-|---------------------------------|-----------|----------|--------------|---------|-----------|
-| Kling Standard (direkt API)     | Kling     | 720p     | ~€0,12       | 3 Cr    | +€0,15 ✅ |
-| **Wan 2.5**                     | **fal.ai**| 720p     | **~€0,23**   | 4 Cr    | +€0,13 ✅ |
-| Runway Gen-4 Turbo              | Runway    | 1080p    | ~€0,23       | 4 Cr    | +€0,13 ✅ |
-| **Kling 2.5 Turbo**             | **fal.ai**| 720p     | **~€0,32**   | 6 Cr    | +€0,22 ✅ |
-| Wan 2.2 480p                    | Replicate | 480p     | ~€0,42       | 7 Cr    | +€0,21 ✅ |
-| Kling Pro (direkt API)          | Kling     | 1080p    | ~€0,45       | 7 Cr    | +€0,18 ✅ |
-| Runway Gen-4 Standard           | Runway    | 1080p    | ~€0,55       | 9 Cr    | +€0,26 ✅ |
-| Wan 2.2 720p                    | Replicate | 720p     | ~€1,15       | 16 Cr   | +€0,29 ✅ |
-
-### Strategie-Empfehlung
-
-```
-Günstigste Option:   Kling direkt API (Standard 720p) → ~€0,12 / 5 Sek
-Beste Balance:       fal.ai Wan 2.5 → ~€0,23 / 5 Sek, neueres Modell
-Höchste Qualität:    Runway Gen-4 / Kling 2.5 Turbo via fal.ai
-Nicht empfohlen:     Replicate Wan 2.2 720p → zu teuer für die Qualität
-```
+| Feature | APIs | API-Kosten | Credits | €-Preis |
+|---|---|---|---|---|
+| Webinar-Struktur (Text) | Claude/Gemini | ~€0,05 | 2 | €0,18 |
+| Webinar-Skript komplett | Claude/Gemini | ~€0,15 | 5 | €0,45 |
+| Slides (Google Slides API) | Google Slides + Claude | ~€0,20 | 7 | €0,63 |
+| Voice-Over 30 Min (ElevenLabs) | ElevenLabs | ~€2,50 | 84 | €7,56 |
+| Voice-Over 60 Min (ElevenLabs) | ElevenLabs | ~€5,00 | 167 | €15,03 |
+| Video rendern (FFmpeg) | FFmpeg/Server | ~€0,20 | 7 | €0,63 |
+| **🎯 Webinar KOMPLETT 30 Min** | alle | **~€3,20** | **107** | **€9,63** |
+| **🎯 Webinar KOMPLETT 60 Min** | alle | **~€5,70** | **190** | **€17,10** |
 
 ---
 
-## 🧑‍💻 Avatar / LipSync
+## 🎬 VSL-Generierung (Video Sales Letter)
 
-| Modell               | Provider  | API-Kosten/Clip | Credits | Marge     |
-|----------------------|-----------|-----------------|---------|-----------|
-| lipsync-2-pro        | fal.ai    | ~€0,046         | 2 Cr    | +€0,13 ✅ |
-| omni-human           | fal.ai    | ~€0,074         | 2 Cr    | +€0,11 ✅ |
+| Feature | APIs | API-Kosten | Credits | €-Preis |
+|---|---|---|---|---|
+| VSL-Skript schreiben | Claude/Gemini | ~€0,10 | 4 | €0,36 |
+| Voice-Over 5 Min | ElevenLabs | ~€0,25 | 9 | €0,81 |
+| Voice-Over 15 Min | ElevenLabs | ~€0,75 | 25 | €2,25 |
+| Video rendern | FFmpeg | ~€0,20 | 7 | €0,63 |
+| **🎯 VSL KOMPLETT 5 Min** | alle | **~€0,70** | **24** | **€2,16** |
+| **🎯 VSL KOMPLETT 15 Min** | alle | **~€1,20** | **40** | **€3,60** |
+
+---
+
+## 🌐 Web-Generierung
+
+| Feature | APIs | API-Kosten | Credits | €-Preis |
+|---|---|---|---|---|
+| Salespage generieren | Claude/Gemini | ~€0,10 | 4 | €0,36 |
+| Opt-in Seite generieren | Claude/Gemini | ~€0,05 | 2 | €0,18 |
+| Danke-Seite generieren | Claude/Gemini | ~€0,05 | 2 | €0,18 |
+| VSL-Seite (HTML) generieren | Claude/Gemini | ~€0,08 | 3 | €0,27 |
+| Komplette Funnel-Seite | Claude/Gemini | ~€0,15 | 5 | €0,45 |
+
+---
+
+## 💼 Business & Marketing
+
+| Feature | APIs | API-Kosten | Credits | €-Preis |
+|---|---|---|---|---|
+| Content-Ideen (5 Stk) | Claude/Gemini | ~€0,05 | 2 | €0,18 |
+| E-Mail-Sequenz generieren | Claude/Gemini | ~€0,10 | 4 | €0,36 |
+| Landingpage generieren | Claude/Gemini | ~€0,10 | 4 | €0,36 |
+| Landing Page KI-Wizard | Claude/Gemini | ~€0,15 | 5 | €0,45 |
+| 3D Produktbox-Bild | fal.ai | ~€0,04 | 2 | €0,18 |
+| Dankeseite (Wizard) | Claude/Gemini | ~€0,08 | 3 | €0,27 |
+| Nischen-Analyse | Claude/Gemini | ~€0,15 | 5 | €0,45 |
+| Salespage generieren | Claude/Gemini | ~€0,10 | 4 | €0,36 |
+
+---
+
+## 📊 Analyse
+
+| Feature | APIs | API-Kosten | Credits | €-Preis |
+|---|---|---|---|---|
+| Wettbewerbs-Analyse | Claude/Gemini | ~€0,20 | 7 | €0,63 |
+| Keyword-Recherche SEO | Claude/Gemini | ~€0,08 | 3 | €0,27 |
+| Nischen-Analyse | Claude/Gemini | ~€0,15 | 5 | €0,45 |
+| Success Pattern Report | Claude/Gemini | ~€0,15 | 5 | €0,45 |
+
+---
+
+## 📝 Content-Erstellung
+
+| Feature | APIs | API-Kosten | Credits | €-Preis |
+|---|---|---|---|---|
+| Blog-Artikel (1500 Wörter) | Claude/Gemini | ~€0,08 | 3 | €0,27 |
+| Email-Sequenz (5 Mails) | Claude/Gemini | ~€0,10 | 4 | €0,36 |
+| Lead Magnet PDF | Claude/Gemini | ~€0,12 | 4 | €0,36 |
+| Social Media 30 Posts | Claude/Gemini | ~€0,15 | 5 | €0,45 |
+| KI-generiertes HTML/JS Tool | Claude/Gemini | ~€0,003 | 5 | €0,45 |
+
+---
+
+## 🤖 Chat / KI-Agent
+
+| Feature | APIs | API-Kosten | Credits | €-Preis |
+|---|---|---|---|---|
+| Chat-Nachricht (Standard) | Gemini/Groq | ~€0,01 | 1 | €0,09 |
+| Chat-Nachricht (Claude/GPT-4) | Claude/GPT-4 | ~€0,05 | 2 | €0,18 |
+
+---
+
+## 🖼️ Bild-Generierung
+
+| Feature | APIs | API-Kosten | Credits | €-Preis |
+|---|---|---|---|---|
+| Bild generieren | fal.ai | ~€0,04 | 2 | €0,18 |
+| Banner generieren | fal.ai | ~€0,04 | 2 | €0,18 |
+| Thumbnail generieren | fal.ai | ~€0,04 | 2 | €0,18 |
+| Bilderset (5 Bilder) | fal.ai | ~€0,20 | 7 | €0,63 |
+
+### Provider-Vergleich Bilder
+
+| Modell | Provider | API-Kosten | Credits | Empfehlung |
+|---|---|---|---|---|
+| Seedream V4 (ByteDance) | fal.ai | ~€0,028 | 1 Cr | Günstigster |
+| FLUX Kontext Pro | fal.ai | ~€0,037 | 1 Cr | **Standard** |
+| Nano Banana | fal.ai | ~€0,037 | 1 Cr | Schnell & günstig |
+| FLUX 1.1 Pro | Replicate | ~€0,037 | 1 Cr | Fallback |
+| Ideogram v3 | Replicate | ~€0,083 | 2 Cr | Texte in Bildern |
 
 ---
 
 ## 🎙️ Voice / TTS
 
-| Anbieter                                 | API-Kosten    | Credits/Min | Marge      | Empfehlung               |
-|------------------------------------------|---------------|-------------|------------|--------------------------|
-| ElevenLabs (Voice Clone)                 | ~€0,28/Min    | 5 Cr        | +€0,17 ✅  | #1 — eigene Stimme       |
-| Minimax Speech 2.8 HD (fal.ai/Replicate) | ~€0,018/Min   | 1 Cr        | +€0,072 ✅ | Standard-TTS, günstig    |
-| OpenAI TTS                               | ~€0,014/Min   | 1 Cr        | +€0,076 ✅ | Mittelklasse             |
-| Google TTS WaveNet                       | ~€0,004/Min   | 1 Cr        | +€0,086 ✅ | Günstigster Fallback     |
+| Feature | APIs | API-Kosten | Credits | €-Preis |
+|---|---|---|---|---|
+| Voice-Over 5 Min (ElevenLabs) | ElevenLabs | ~€0,25 | 9 | €0,81 |
+| Voice-Over 10 Min (ElevenLabs) | ElevenLabs | ~€0,50 | 17 | €1,53 |
+| Voice-Over 30 Min (ElevenLabs) | ElevenLabs | ~€2,50 | 84 | €7,56 |
+| Voice-Over 60 Min (ElevenLabs) | ElevenLabs | ~€5,00 | 167 | €15,03 |
+| Voice-Over 10 Min (OpenAI TTS) | OpenAI | ~€0,15 | 5 | €0,45 |
+| Untertitel 10 Min (Whisper) | Whisper | ~€0,10 | 4 | €0,36 |
 
 ---
 
-## 📦 Komplett-Pakete
+## 🎬 Video-Generierung
 
-| Paket                           | Credits | Enthält                                         |
-|---------------------------------|---------|-------------------------------------------------|
-| Salespage-Bild-Paket (5 Bilder) | 5 Cr    | 5× FLUX Kontext Pro via fal.ai                  |
-| Erklär-Clip (5 Sek, 720p)       | 4 Cr    | Wan 2.5 via fal.ai                              |
-| Erklär-Clip (5 Sek) günstig     | 3 Cr    | Kling Standard direkt API                       |
-| Avatar-Video (5 Sek + Voice)    | 5 Cr    | lipsync-2-pro (fal.ai) + Minimax TTS            |
-| VSL komplett (10 Min Voice)     | 14 Cr   | ElevenLabs Voice                                |
-| Content-Paket (Bild + Video)    | 7 Cr    | 3× FLUX Bild + 5-Sek Wan 2.5 (fal.ai)          |
+### 5-Sekunden-Clip Preisvergleich
+
+| Modell | Provider | Qualität | Kosten/5-Sek | Credits |
+|---|---|---|---|---|
+| Kling Standard | Kling | 720p | ~€0,12 | 3 Cr |
+| **Wan 2.5** | **fal.ai** | 720p | **~€0,23** | 4 Cr |
+| Runway Gen-4 Turbo | Runway | 1080p | ~€0,23 | 4 Cr |
+| **Kling 2.5 Turbo** | **fal.ai** | 720p | **~€0,32** | 6 Cr |
+| Kling Pro | Kling | 1080p | ~€0,45 | 7 Cr |
+| Runway Gen-4 Standard | Runway | 1080p | ~€0,55 | 9 Cr |
+
+---
+
+## 🧑‍💻 Avatar / LipSync
+
+| Modell | Provider | API-Kosten/Clip | Credits |
+|---|---|---|---|
+| lipsync-2-pro | fal.ai | ~€0,046 | 2 Cr |
+| omni-human | fal.ai | ~€0,074 | 2 Cr |
+
+---
+
+## 📱 Media (Allgemein)
+
+| Feature | APIs | API-Kosten | Credits | €-Preis |
+|---|---|---|---|---|
+| Bild generieren | fal.ai | ~€0,04 | 2 | €0,18 |
+| Transkription | Whisper | ~€0,10 | 4 | €0,36 |
+| Video-Analyse | Gemini | ~€0,20 | 7 | €0,63 |
+| Voice TTS | ElevenLabs | ~€0,25 | 9 | €0,81 |
+
+---
+
+## 📞 Telefonie (Retell AI)
+
+| Feature | APIs | API-Kosten | Credits | €-Preis |
+|---|---|---|---|---|
+| Anruf pro Minute | Retell + Gemini | ~€0,085 | 3 | €0,27 |
+| Inbound-Call pro Minute | Retell + Gemini | ~€0,07 | 3 | €0,27 |
+| Outbound-Call pro Minute | Retell + Gemini | ~€0,085 | 3 | €0,27 |
+| Follow-up Call (∅ 2 Min) | Retell + Gemini | ~€0,21 | 7 | €0,63 |
+| Call 3 Min (∅ Lead) | Retell + Gemini | ~€0,255 | 9 | €0,81 |
+| Lead-Qualifizierung komplett | Retell + Gemini | ~€0,29 | 10 | €0,90 |
+| Termin-Buchung via KI-Anruf | Retell + Gemini | ~€0,35 | 12 | €1,08 |
+| Batch-Anrufe 10 Leads | Retell + Gemini | ~€0,80 | 27 | €2,43 |
+
+---
+
+## 🏷️ Affiliate
+
+| Feature | APIs | API-Kosten | Credits | €-Preis |
+|---|---|---|---|---|
+| Banner Text + Bild (1) | fal.ai + Claude | ~€0,12 | 4 | €0,36 |
+| Promo-Video 30s | fal.ai + Claude | ~€0,35 | 12 | €1,08 |
+| Banner-Set (5 Formate) | fal.ai + Claude | ~€0,40 | 14 | €1,26 |
 
 ---
 
