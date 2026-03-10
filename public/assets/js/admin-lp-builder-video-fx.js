@@ -1,12 +1,23 @@
 /**
- * glulando.de — Video Element FX v1.8
- * Sticky PiP: position selector + badge shows position
+ * glulando.de — Video Element FX v1.9
+ * v1.9: Base64-Encoding fuer gating_html (Cloudflare WAF bypass)
+ * v1.8: Sticky PiP position selector + badge
  */
 (function() {
     var E = window.LPBuilderElements, S = window.LPBuilderSettings;
     if (!E || !S) return;
 
     var ORIGIN = location.origin || 'https://glulando.de';
+
+    // ── Base64 Helpers fuer gating_html (Cloudflare blockt <form> im JSON) ──
+    function b64enc(str){try{return btoa(unescape(encodeURIComponent(str||'')));}catch(e){return '';}}
+    function b64dec(str){if(!str)return '';try{return decodeURIComponent(escape(atob(str)));}catch(e){return str;}}
+    function isB64(str){if(!str||str.length<4)return false;return /^[A-Za-z0-9+/=]+$/.test(str)&&str.indexOf('<')===-1;}
+
+    /** Gibt immer den Klartext zurueck (auto-detect ob b64 oder raw) */
+    function getGatingHtml(c){var v=c.gating_html||'';return isB64(v)?b64dec(v):v;}
+    /** Speichert immer als Base64 */
+    function setGatingHtml(c,raw){c.gating_html=b64enc(raw);c.gating_html_raw=raw;}
 
     function parseVideoUrl(url) {
         if (!url) return { embedUrl:'',video_id:'',video_type:'youtube',thumb:'' };
@@ -79,11 +90,12 @@
         if(c.progress) html += '<div style="height:4px;background:#334155"><div style="width:35%;height:100%;background:'+(c.progress_color||'#8b5cf6')+'"></div></div>';
         html += '</div>';
         if(c.gating) {
+            var rawHtml = getGatingHtml(c);
             html += '<div style="margin-top:8px;position:relative;border-radius:12px;overflow:hidden">';
             if(thumb) html += '<img src="'+esc(thumb)+'" style="width:100%;display:block;aspect-ratio:16/9;object-fit:cover;filter:blur(6px) brightness(0.4)">';
             else html += '<div style="aspect-ratio:16/9;background:#1e293b"></div>';
             html += '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px"><div style="font-size:28px;margin-bottom:6px">🔒</div><div style="font-size:16px;font-weight:700;margin-bottom:4px">'+esc(c.gating_headline||'')+'</div><div style="font-size:11px;opacity:.6;margin-bottom:8px">nach '+secToTime(c.gating_sec)+' · '+({optin:'Opt-in',cta:'CTA',blur:'Blur',html:'HTML'}[c.gating_type]||'')+'</div>';
-            if(c.gating_html) html += '<div style="background:rgba(255,255,255,.12);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.2);border-radius:12px;padding:14px;max-width:360px;width:100%;font-size:12px;color:#e2e8f0">📝 Formular eingebettet</div>';
+            if(rawHtml) html += '<div style="background:rgba(255,255,255,.12);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.2);border-radius:12px;padding:14px;max-width:360px;width:100%;font-size:12px;color:#e2e8f0">📝 Formular eingebettet</div>';
             html += '</div></div>';
         }
         if(c.chapters&&c.chapters.length) { html += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">'; c.chapters.forEach(function(ch){html+='<span style="background:#f1f5f9;padding:4px 10px;border-radius:6px;font-size:12px;cursor:pointer"><strong style="color:var(--primary,#8b5cf6)">'+esc(ch.time||'0:00')+'</strong> '+esc(ch.label||'')+'</span>';}); html += '</div>'; }
@@ -113,6 +125,7 @@
     };
 
     function videoPanel(c,s) {
+        var rawHtml = getGatingHtml(c);
         var h='';
         h+='<div class="b-set-label">📹 Video-Quelle</div>';
         h+=sel('Typ',c.video_type||'youtube',[['youtube','YouTube'],['vimeo','Vimeo'],['bunny','Bunny.net'],['mp4','MP4 / Upload']],'video_type');
@@ -125,7 +138,6 @@
         if(c.autoplay_thumb){var th=getThumb(c);if(th) h+='<div class="b-set-group"><img src="'+esc(th)+'" style="width:100%;border-radius:8px;max-height:100px;object-fit:cover"></div>';h+='<div class="b-set-group"><label>Eigenes Thumbnail</label><input type="text" value="'+esc(c.thumbnail||'')+'" onchange="VideoFX.setField(\'thumbnail\',this.value)"></div><div class="b-set-group"><input type="file" accept="image/*" onchange="VideoFX.uploadThumb(this)"></div>';}
         h+='<div class="b-set-label">📊 Fortschrittsbalken</div>'+cb('Farbbalken',c.progress,'progress');
         if(c.progress) h+=colf('Farbe',c.progress_color||'#8b5cf6','progress_color');
-        // ── Sticky PiP mit Position ──
         h+='<div class="b-set-label">📌 Sticky Video</div>'+cb('Mini-Player beim Scrollen',c.sticky,'sticky');
         if(c.sticky){
             h+=sel('Position',c.sticky_position||'bottom-right',[['bottom-right','↘ Unten rechts'],['bottom-left','↙ Unten links'],['top-right','↗ Oben rechts'],['top-left','↖ Oben links']],'sticky_position');
@@ -138,7 +150,10 @@
             h+=sel('Overlay-Typ',c.gating_type||'optin',[['optin','Opt-in Formular'],['cta','CTA Button'],['blur','Blur + Text'],['html','Raw HTML']],'gating_type');
             h+='<div class="b-set-group"><label>Headline</label><input type="text" value="'+esc(c.gating_headline||'')+'" onchange="VideoFX.setField(\'gating_headline\',this.value)"></div>';
             if(c.gating_type==='cta'){h+='<div class="b-set-group"><label>Button</label><input type="text" value="'+esc(c.gating_btn||'')+'" onchange="VideoFX.setField(\'gating_btn\',this.value)"></div><div class="b-set-group"><label>Button-URL</label><input type="text" value="'+esc(c.gating_btn_url||'')+'" onchange="VideoFX.setField(\'gating_btn_url\',this.value)"></div>';}
-            if(c.gating_type==='optin'||c.gating_type==='html'){h+='<div class="b-set-group"><label>Autoresponder / Raw HTML</label><textarea rows="6" style="font-family:monospace;font-size:11px" placeholder="Quentn, KlickTipp..." onchange="VideoFX.setField(\'gating_html\',this.value)">'+esc(c.gating_html||'')+'</textarea><p class="b-set-hint">Formular ueber Video-Standbild (Blur)</p></div>';}
+            if(c.gating_type==='optin'||c.gating_type==='html'){h+='<div class="b-set-group"><label>Autoresponder / Raw HTML</label><textarea id="vfx-gating-html" rows="6" style="font-family:monospace;font-size:11px" placeholder="Quentn, KlickTipp, Mailchimp...">'+esc(rawHtml)+'</textarea><p class="b-set-hint">Formular ueber Video-Standbild (Blur). Wird Base64-codiert gespeichert (Cloudflare-kompatibel).</p></div>';
+                // Bind outside innerHTML to avoid inline handler issues with HTML content
+                setTimeout(function(){var ta=document.getElementById('vfx-gating-html');if(ta)ta.addEventListener('change',function(){VideoFX.setGatingHtml(this.value);});},50);
+            }
             h+='<div class="b-set-group"><label>Redirect nach Eintrag</label><input type="text" value="'+esc(c.gating_redirect||'')+'" placeholder="https://seite.de/danke" onchange="VideoFX.setField(\'gating_redirect\',this.value)"><p class="b-set-hint">Leer = Video weiter · URL = Danke-Seite</p></div>';
         }
         h+='<div class="b-set-label">🎯 Timed CTA</div>'+cb('CTA nach Zeitpunkt',c.timed_cta,'timed_cta');
@@ -158,9 +173,13 @@
 
     window.VideoFX = {
         secToTime:secToTime,
+        b64dec:b64dec,
+        getGatingHtml:getGatingHtml,
         refresh:function(){var el=getEl(),c=S._cur;if(el&&c){LPBuilder.render();S.showElement(el,c.si,c.ci,c.ei);}},
         toggle:function(k,v){var el=getEl();if(el){el.content[k]=v;this.refresh();}},
         setField:function(k,v){var el=getEl();if(el){el.content[k]=v;LPBuilder.render();}},
+        /** Speziell fuer gating_html: Base64-codiert speichern */
+        setGatingHtml:function(raw){var el=getEl();if(el){setGatingHtml(el.content,raw);LPBuilder.render();}},
         setTime:function(k,v){var el=getEl();if(el){el.content[k]=timeToSec(v);this.refresh();}},
         setUrl:function(url){var el=getEl();if(!el)return;var p=parseVideoUrl(url);el.content.video_url=url;el.content.embedUrl=p.embedUrl;el.content.video_id=p.video_id;el.content.video_type=p.video_type;if(p.thumb)el.content.thumbnail=p.thumb;if(p.video_type==='youtube'||p.video_type==='vimeo')el.content.autoplay_thumb=true;this.refresh();},
         autoThumb:function(){var el=getEl();if(!el||!el.content.video_id)return;el.content.thumbnail='https://img.youtube.com/vi/'+el.content.video_id+'/maxresdefault.jpg';this.refresh();},
