@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v2.4 (Auth Required, kein Admin)
+ * glulando — Member Routes v2.5 (Auth Required, kein Admin)
+ * v2.5: ContentCalendar → dedizierter ContentCalendarController
  * v2.4: Asset-Center entfernt
  * v2.3: Quiz RAG Explain Endpoint
  * v2.2: Credit Estimate + Costs Endpoints
@@ -29,6 +30,7 @@ use Glulando\Controllers\QuizRagController;
 use Glulando\Controllers\SupportController;
 use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\AddOnController;
+use Glulando\Controllers\ContentCalendarController;
 use Glulando\Controllers\BookingController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\UploadController;
@@ -180,16 +182,15 @@ return function ($router) {
         $r->get('/privacy/consents', [ComplianceController::class, 'myConsents']);
         $r->post('/privacy/consents', [ComplianceController::class, 'updateConsent']);
 
-        // Content Calendar
-        $r->get('/content-calendar', [AddOnController::class, 'contentIndex']);
-        $r->post('/content-calendar', [AddOnController::class, 'contentCreate']);
-        $r->patch('/content-calendar/{id}', [AddOnController::class, 'contentUpdate']);
-        $r->delete('/content-calendar/{id}', [AddOnController::class, 'contentDelete']);
-        $r->get('/content-calendar/stats', [AddOnController::class, 'contentStats']);
-        $r->post('/content-calendar/ai-ideas', [AddOnController::class, 'contentAiIdeas']);
-        $r->post('/content-calendar/ai-caption', [AddOnController::class, 'contentAiCaption']);
-        $r->patch('/content-calendar/{id}/schedule', [AddOnController::class, 'contentSchedule']);
-        $r->patch('/content-calendar/{id}/publish', [AddOnController::class, 'contentPublish']);
+        // Content Calendar (statische Pfade VOR {id}-Wildcards!)
+        $r->get('/content-calendar/stats', [ContentCalendarController::class, 'stats']);
+        $r->post('/content-calendar/ai-ideas', [ContentCalendarController::class, 'aiIdeas']);
+        $r->post('/content-calendar/ai-caption', [ContentCalendarController::class, 'aiCaption']);
+        $r->get('/content-calendar', [ContentCalendarController::class, 'index']);
+        $r->post('/content-calendar', [ContentCalendarController::class, 'store']);
+        $r->patch('/content-calendar/{id}', [ContentCalendarController::class, 'update']);
+        $r->patch('/content-calendar/{id}/publish', [ContentCalendarController::class, 'publish']);
+        $r->delete('/content-calendar/{id}', [ContentCalendarController::class, 'delete']);
 
         // CRM
         $r->get('/crm/leads', [AddOnController::class, 'crmLeads']);
