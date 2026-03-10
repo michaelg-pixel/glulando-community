@@ -1,6 +1,6 @@
 /**
- * glulando.de — Video Preview Patch v1.4
- * Thumbnail, Gating+Pause, Timed CTA, Progress, Chapters, Sticky PiP
+ * glulando.de — Video Preview Patch v1.5
+ * Sticky PiP: MOVES real video (keeps playing), position from settings
  */
 (function() {
     if (typeof LPBuilder === 'undefined') return;
@@ -48,6 +48,16 @@
         }
     }
 
+    function posStyle(pos){
+        var s='position:fixed;z-index:9999;width:320px;border-radius:12px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.5);transition:opacity .3s;';
+        switch(pos){
+            case 'bottom-left':  return s+'bottom:20px;left:20px;';
+            case 'top-right':    return s+'top:20px;right:20px;';
+            case 'top-left':     return s+'top:20px;left:20px;';
+            default:             return s+'bottom:20px;right:20px;';
+        }
+    }
+
     function injectStyles(doc) {
         var s=doc.createElement('style');
         s.textContent=
@@ -61,10 +71,8 @@
             +'.vfx-gate-form input::placeholder{color:rgba(255,255,255,.5)}'
             +'.vfx-gate-form button[type="submit"],.vfx-gate-form .btn{width:100%;padding:12px;border:none;border-radius:10px;background:#8b5cf6;color:#fff;font-weight:700;font-size:15px;cursor:pointer}'
             +'.vfx-gate-form label{color:rgba(255,255,255,.8);font-size:13px;display:block;margin-bottom:4px}'
-            // Sticky PiP styles
-            +'.vfx-pip{position:fixed;bottom:20px;right:20px;width:320px;z-index:9999;border-radius:12px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.5);transition:opacity .3s}'
-            +'.vfx-pip .vfx-pip-close{position:absolute;top:6px;right:6px;z-index:10;width:28px;height:28px;background:rgba(0,0,0,.7);color:#fff;border:none;border-radius:50%;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}'
-            +'@media(max-width:480px){.vfx-pip{width:200px;bottom:12px;right:12px}}';
+            +'.vfx-pip-close{position:absolute;top:6px;right:6px;z-index:10;width:28px;height:28px;background:rgba(0,0,0,.7);color:#fff;border:none;border-radius:50%;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}'
+            +'@media(max-width:480px){.vfx-pip-wrap{width:200px!important}}';
         doc.head.appendChild(s);
     }
 
@@ -139,33 +147,61 @@
 
             // Sticky PiP — collect for scroll handler
             if(c.sticky){
-                stickyItems.push({wrapper:w, video:v, parent:v.parentElement, active:false, pip:null});
+                stickyItems.push({
+                    wrapper: w,
+                    videoParent: v.parentElement,
+                    video: v,
+                    position: c.sticky_position || 'bottom-right',
+                    active: false,
+                    pip: null,
+                    placeholder: null
+                });
             }
         });});});
 
-        // ─── Sticky PiP Scroll Handler ───
+        // ─── Sticky PiP: MOVE real element (video keeps playing) ───
         if(stickyItems.length){
             doc.defaultView.addEventListener('scroll',function(){
                 stickyItems.forEach(function(item){
                     var rect=item.wrapper.getBoundingClientRect();
-                    var outOfView=rect.bottom<0;
+                    var outOfView=rect.bottom<-20;
+
                     if(outOfView&&!item.active){
-                        // Create PiP clone
+                        // Create placeholder to keep layout
+                        var ph=doc.createElement('div');
+                        ph.style.cssText='aspect-ratio:16/9;background:#0f172a;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:13px';
+                        ph.innerHTML='<span>📌 Video spielt im Mini-Player</span>';
+                        item.videoParent.parentElement.insertBefore(ph, item.videoParent);
+                        item.placeholder=ph;
+
+                        // Create PiP container
                         var pip=doc.createElement('div');
-                        pip.className='vfx-pip';
+                        pip.className='vfx-pip-wrap';
+                        pip.style.cssText=posStyle(item.position);
                         var close=doc.createElement('button');
                         close.className='vfx-pip-close';close.innerHTML='✕';
-                        close.onclick=function(){pip.remove();item.active=false;item.pip=null;};
+                        close.onclick=function(){
+                            // Move video back
+                            if(item.placeholder){item.placeholder.parentElement.insertBefore(item.videoParent,item.placeholder);item.placeholder.remove();item.placeholder=null;}
+                            pip.remove();item.active=false;item.pip=null;
+                        };
                         pip.appendChild(close);
-                        // Clone the iframe/video into PiP
-                        var clone=item.video.cloneNode(true);
-                        clone.style.cssText='width:100%;display:block;aspect-ratio:16/9';
-                        if(clone.tagName==='IFRAME')clone.style.height='180px';
-                        pip.appendChild(clone);
+
+                        // MOVE the real video element (not clone!)
+                        item.video.style.cssText='width:100%;display:block;aspect-ratio:16/9';
+                        if(item.video.tagName==='IFRAME'){item.video.style.position='static';item.video.style.height='180px';}
+                        pip.appendChild(item.videoParent);
                         doc.body.appendChild(pip);
                         item.pip=pip;item.active=true;
-                    } else if(!outOfView&&item.active){
-                        // Remove PiP when scrolled back
+                    }
+                    else if(!outOfView&&item.active){
+                        // Move video back to original spot
+                        if(item.placeholder){
+                            item.placeholder.parentElement.insertBefore(item.videoParent, item.placeholder);
+                            item.placeholder.remove();item.placeholder=null;
+                        }
+                        // Restore iframe style
+                        if(item.video.tagName==='IFRAME'){item.video.style.cssText='position:absolute;inset:0;width:100%;height:100%';}
                         if(item.pip){item.pip.remove();item.pip=null;}
                         item.active=false;
                     }
