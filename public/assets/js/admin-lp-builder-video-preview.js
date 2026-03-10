@@ -1,7 +1,6 @@
 /**
- * glulando.de — Video Preview Patch v1.1
- * Erweitert Preview: Thumbnail+Pulse, Gating mit Blur-BG + styled Form,
- * Autoplay Muted, Progress, Chapters, Timed CTA
+ * glulando.de — Video Preview Patch v1.2
+ * Fix: Gating/CTA timer uses real seconds, not capped at 5s
  */
 (function() {
     if (typeof LPBuilder === 'undefined') return;
@@ -26,7 +25,7 @@
         if(!c.embedUrl&&c.video_url){
             var m;
             if((m=(c.video_url||'').match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/)))
-                {c.embedUrl='https://www.youtube.com/embed/'+m[1]+'?rel=0&modestbranding=1&playsinline=1';c.video_id=m[1];}
+                {c.embedUrl='https://www.youtube-nocookie.com/embed/'+m[1]+'?rel=0&modestbranding=1&playsinline=1&origin='+encodeURIComponent(location.origin);c.video_id=m[1];}
             else c.embedUrl=c.video_url;
         }
     }
@@ -53,7 +52,7 @@
     }
 
     function injectFx(doc,data) {
-        var videos=doc.querySelectorAll('iframe[src*="youtube"],iframe[src*="vimeo"],video');
+        var videos=doc.querySelectorAll('iframe[src*="youtube"],iframe[src*="vimeo"],iframe[src*="nocookie"],video');
         var idx=0;
         (data.sections||[]).forEach(function(sec){(sec.columns||[]).forEach(function(col){(col.elements||[]).forEach(function(el){
             if(el.type!=='video')return;
@@ -91,16 +90,18 @@
                 w.appendChild(cd);
             }
 
-            // Timed CTA
+            // Timed CTA — echte Sekunden
             if(c.timed_cta){
+                var ctaSec = parseInt(c.timed_cta_sec)||180;
                 var cta=doc.createElement('div');cta.style.cssText='margin-top:12px;text-align:center;display:none';
                 cta.innerHTML='<a href="'+esc(c.timed_cta_url||'#')+'" style="display:inline-block;background:'+(c.timed_cta_color||'#8b5cf6')+';color:#fff;padding:16px 40px;border-radius:12px;font-weight:700;font-size:18px;text-decoration:none;box-shadow:0 4px 15px rgba(139,92,246,.4)">'+esc(c.timed_cta_text||'Jetzt sichern')+'</a>';
                 w.appendChild(cta);
-                setTimeout(function(){cta.style.display='block';},Math.min(c.timed_cta_sec||180,5)*1000);
+                setTimeout(function(){cta.style.display='block';}, ctaSec * 1000);
             }
 
-            // Gating — Video-Standbild als Blur-BG + Glasmorphism-Form
+            // Gating — echte Sekunden, nicht gekappt
             if(c.gating){
+                var gateSec = parseInt(c.gating_sec)||30;
                 var vp=v.parentElement;vp.style.position='relative';
                 var g=doc.createElement('div');
                 g.style.cssText='display:none;position:absolute;inset:0;z-index:10;border-radius:12px;overflow:hidden';
@@ -114,7 +115,7 @@
                       :'<p style="opacity:.7;font-size:14px">Opt-in Formular</p>')
                     +'</div>';
                 vp.appendChild(g);
-                setTimeout(function(){g.style.display='block';},Math.min(c.gating_sec||30,5)*1000);
+                setTimeout(function(){g.style.display='block';}, gateSec * 1000);
             }
         });});});
     }
