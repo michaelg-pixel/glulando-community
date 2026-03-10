@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Chat Controller v4.4 — ACTION LAYER
+ * glulando.de — Chat Controller v4.5 — PAGE CONTEXT
+ * v4.5: Generic page context — agent sees current page content (DOM-scraped)
  * v4.4: Agent Action Layer (IntentService + ActionExecutorService)
  * v4.3: VSL Instructions mit dynamischer TTS-Verfuegbarkeit (webapp_id)
  * v4.2: Member kann VSL direkt im Chat erstellen (MemberVslHandler)
@@ -31,6 +32,7 @@ class ChatController
     private const HISTORY_LIMIT      = 30;
     private const SKILL_TOKEN_BUDGET = 16000;
     private const MAX_CHAT_IMAGE_SIZE = 5 * 1024 * 1024;
+    private const MAX_PAGE_CONTENT   = 4000;
 
     public function __construct()
     {
@@ -108,11 +110,20 @@ class ChatController
 
         $systemPrompt = $this->buildSystemPrompt($agent, $user, $webapp, $adminSettings);
 
+        // CONTEXT: Kurs-spezifisch (legacy)
         $context = $input['context'] ?? null;
         if ($context && ($context['type'] ?? '') === 'course') {
             $courseBlock = $this->buildCourseContext($context, $webapp->id);
             if ($courseBlock) {
                 $systemPrompt .= "\n\n---\n\n" . $courseBlock;
+            }
+        }
+
+        // CONTEXT v4.5: Generischer Seiten-Kontext (DOM-gescrapt vom Frontend)
+        if ($context && !empty($context['page_content'])) {
+            $pageBlock = $this->buildPageContext($context, $webapp->id);
+            if ($pageBlock) {
+                $systemPrompt .= "\n\n---\n\n" . $pageBlock;
             }
         }
 
@@ -198,6 +209,57 @@ class ChatController
         if ($actionResult) { $result['action_result'] = $actionResult; }
 
         Response::success($result);
+    }
+
+    /**
+     * v4.5: Generischer Seiten-Kontext — funktioniert fuer jede Seite
+     * Frontend scrapt DOM-Inhalte und sendet sie als page_content
+     * Optional: DB-Anreicherung fuer bekannte Seitentypen (landing_page, webinar, vsl)
+     */
+    private function buildPageContext(array $context, int $webappId): ?string
+    {
+        $content = mb_substr(strip_tags($context['page_content'] ?? ''), 0, self::MAX_PAGE_CONTENT);
+        if (empty(trim($content))) return null;
+
+        $type = $context['type'] ?? 'page';
+        $path = $context['page'] ?? '';
+        $pageTitle = $context['page_title'] ?? '';
+
+        $typeLabels = [
+            'landing_page' => 'Landing Page', 'webinar' => 'Webinar-Seite',
+            'vsl' => 'VSL-Seite', 'dashboard' => 'Dashboard',
+            'community' => 'Community-Feed', 'credits' => 'Credits-Seite',
+            'content' => 'Content-Planer', 'crm' => 'CRM',
+            'course' => 'Kurs-Seite', 'courses' => 'Kurs-Uebersicht',
+            'webinars' => 'Webinar-Uebersicht', 'affiliate' => 'Affiliate-Bereich',
+        ];
+        $label = $typeLabels[$type] ?? 'Seite';
+
+        $lines = ["SEITEN-KONTEXT — Der User sieht gerade diese {$label}:"];
+        if ($pageTitle) { $lines[] = "Titel: {$pageTitle}"; }
+        $lines[] = "URL: {$path}";
+        $lines[] = "\nSichtbarer Seiteninhalt:\n{$content}";
+
+        // DB-Anreicherung fuer Landing Pages
+        if ($type === 'landing_page' && !empty($context['page_slug'])) {
+            $lp = $this->db->queryOne(
+                "SELECT id, title, page_type, status FROM landing_pages WHERE slug = ? AND webapp_id = ? LIMIT 1",
+                [$context['page_slug'], $webappId]
+            );
+            if ($lp) {
+                $lines[] = "\nDB-Info: Typ={$lp->page_type}, Status={$lp->status}, ID={$lp->id}";
+                $sectionCount = $this->db->queryOne(
+                    "SELECT COUNT(*) as cnt FROM landing_page_sections WHERE landing_page_id = ?", [$lp->id]
+                );
+                if ($sectionCount) { $lines[] = "Sektionen: {$sectionCount->cnt}"; }
+            }
+        }
+
+        $lines[] = "\nWICHTIG: Beziehe dich aktiv auf den Seiteninhalt oben.";
+        $lines[] = "Gib konkrete, spezifische Tipps — nicht generische Ratschlaege.";
+        $lines[] = "Wenn der User nach Verbesserungen fragt, analysiere den tatsaechlichen Inhalt.";
+
+        return implode("\n", $lines);
     }
 
     private function buildCourseContext(array $context, int $webappId): ?string
