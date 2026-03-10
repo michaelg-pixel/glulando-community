@@ -10,8 +10,8 @@ SuperAdmin (Michael)
 Kunden-Admin
   └── Wählt: Managed (Michael's Keys) ODER Eigene Keys
   └── Konfiguriert Credit-Pakete + Preise für seine Members
-  └── Erhält Monats-Credits inkl. im Abo (z.B. 200 Cr bei €299/Monat)
-  └── Kauft KEINE Credits für seine Members — er stellt nur die Pakete bereit
+  └── Kauft Credits bei Bedarf für eigene Nutzung
+  └── Kein Abo — rein credit-basiert
 
 Member (End-User)
   └── Kauft Credits DIREKT auf der Plattform des Admins
@@ -19,7 +19,7 @@ Member (End-User)
   └── Verbraucht Credits für KI-Generierungen
 ```
 
-**Abo-Credits (Admin):** Im Monats-Abo enthaltene Credits für eigene Admin-Nutzung
+**Admin-Credits:** Admin kauft Credits für eigene Nutzung
 (Content erstellen, Features testen, eigene Generierungen).
 
 **Member-Credits:** Member kaufen selbst nach — Admin legt nur Paket-Größen und
@@ -35,8 +35,7 @@ Das System gilt auf zwei Ebenen:
 ```
 EBENE 1 — WebApp-Credits (Kunden-Admin):
   Plattform-Nutzung, Content-Erstellung, alle eigenen Generierungen
-  → Im Abo enthalten (z.B. 200 Cr/Monat bei Professional)
-  → Bei Bedarf: Zukauf direkt bei glulando
+  → Zukauf direkt bei glulando
 
 EBENE 2 — Member-Credits (End-User innerhalb einer WebApp):
   Aktivierbar durch Admin — Member kauft Credits selbst
@@ -44,11 +43,12 @@ EBENE 2 — Member-Credits (End-User innerhalb einer WebApp):
   → Member kauft direkt, Credits werden sofort gutgeschrieben
 ```
 
-**Was KEINE Credits kostet (läuft über Abo):**
+**Was KEINE Credits kostet (Basis-Features):**
 - Community Feed (Posts, Likes, Kommentare)
 - Kurse & Webinare ansehen
 - KI-Coaching-Chat (Basis-Nutzung, bis 20 Nachrichten/Tag)
 - Dashboard, Profil, Einstellungen
+- Manuelles Anlegen von Kursen, Webinaren, Posts
 
 **Alles was generiert, rendert oder externe APIs nutzt → kostet Credits.**
 
@@ -58,7 +58,7 @@ EBENE 2 — Member-Credits (End-User innerhalb einer WebApp):
 1 Credit = €0,09 — API-Kosten immer gedeckt + Marge
 ```
 
-## 💳 Zusatz-Credits kaufen
+## 💳 Credits kaufen
 
 | Paket  | Credits | Preis  | Pro Credit |
 |--------|---------|--------|------------|
