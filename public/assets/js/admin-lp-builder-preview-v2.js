@@ -1,6 +1,6 @@
 /**
- * glulando.de — Preview V2 Elements v1.7
- * Fix: List V2 rendering in preview (variants, columns, highlights)
+ * glulando.de — Preview V2 Elements v1.8
+ * Fix: YT Error 153 — referrerpolicy + referrer meta in preview
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
@@ -21,7 +21,7 @@ LPBuilder.openPreview = function() {
         }
     }
     var gs = d.globalStyles || {}, font = gs.fontFamily || 'Inter', p = gs.primaryColor || '#8b5cf6', bg = gs.bgColor || '#ffffff', txt = gs.textColor || '#1f2937';
-    var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="referrer" content="strict-origin-when-cross-origin"><meta name="viewport" content="width=device-width,initial-scale=1">'
         + '<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">'
         + '<link href="https://fonts.googleapis.com/css2?family='+encodeURIComponent(font)+':wght@400;600;700;800&display=swap" rel="stylesheet">'
         + '<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:"'+font+'",system-ui,sans-serif;color:'+txt+';background:'+bg+';line-height:1.7}'
@@ -123,7 +123,7 @@ function rEl(e,p){
         var badge=c.badgeText?'<span style="position:absolute;top:-10px;right:-10px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:20px;white-space:nowrap;box-shadow:0 2px 8px rgba(239,68,68,.4);animation:lp-btn-pulse 2s infinite">'+esc(c.badgeText)+'</span>':'';
         var sub=c.subtext?'<div style="font-size:13px;color:#94a3b8;margin-top:6px;text-align:'+bAlign+'">'+esc(c.subtext)+'</div>':'';
         return '<div style="text-align:'+bAlign+'"><a href="'+esc(c.url||'#')+'" style="'+bW+';background:'+bBg+';color:'+(s.color||'#fff')+';padding:'+(s.padding||'14px 32px')+';border-radius:'+(s.borderRadius||'12px')+';font-size:'+(s.fontSize||'18px')+';font-weight:700;text-decoration:none;text-align:center;position:relative'+bOut+';'+bFxSt+'"'+bAt+'>'+bTxt+badge+'</a>'+sub+'</div>';
-    case 'video':var u=c.embedUrl||'';return u?'<div style="position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden"><iframe src="'+esc(u)+'" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" allowfullscreen></iframe></div>':'';
+    case 'video':var u=c.embedUrl||'';return u?'<div style="position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden"><iframe src="'+esc(u)+'" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen></iframe></div>':'';
     case 'divider':return '<hr style="border:none;border-top:'+(s.thickness||'1')+'px solid '+(s.color||'#e2e8f0')+';margin:'+(s.margin||'24px 0')+'">';
     case 'spacer':return '<div style="height:'+(c.height||'40px')+'"></div>';
     case 'list':if(window.__lpListV2Render)return window.__lpListV2Render(c,s,p);return '<ul style="list-style:none;padding:0">'+(c.items||[]).map(function(i){var tx=typeof i==='string'?i:(i.text||'');return '<li style="display:flex;gap:10px;margin-bottom:10px"><span style="color:'+p+';font-weight:700">'+(c.icon||'✓')+'</span><span>'+esc(tx)+'</span></li>';}).join('')+'</ul>';
