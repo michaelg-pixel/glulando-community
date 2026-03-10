@@ -1,6 +1,6 @@
 /**
- * glulando.de — Preview V2 Elements v1.4
- * + Button Marketing (Subtext, Countdown, Emoji, Badge, PulseRing, Gradient, Sticky)
+ * glulando.de — Preview V2 Elements v1.5
+ * + Countdown expiry (disable/restart/hide)
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
@@ -20,8 +20,7 @@ LPBuilder.openPreview = function() {
             wrap.querySelector('#pv-close-btn').onclick = function() { overlay.style.display = 'none'; };
         }
     }
-    var gs = d.globalStyles || {};
-    var font = gs.fontFamily || 'Inter', p = gs.primaryColor || '#8b5cf6', bg = gs.bgColor || '#ffffff', txt = gs.textColor || '#1f2937';
+    var gs = d.globalStyles || {}, font = gs.fontFamily || 'Inter', p = gs.primaryColor || '#8b5cf6', bg = gs.bgColor || '#ffffff', txt = gs.textColor || '#1f2937';
     var html = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         + '<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">'
         + '<link href="https://fonts.googleapis.com/css2?family='+encodeURIComponent(font)+':wght@400;600;700;800&display=swap" rel="stylesheet">'
@@ -43,8 +42,8 @@ LPBuilder.openPreview = function() {
         else{cols.forEach(function(col){(col.elements||[]).forEach(function(e){html+='<div class="ew">'+rEl(e,p)+'</div>';});});}
         html+='</div></section>';
     });
-    // Sticky CTA script
-    html+='<script>document.querySelectorAll("[data-btn-cd]").forEach(function(sp){var m=parseInt(sp.dataset.btnCd)||15,end=Date.now()+m*60000;(function t(){var r=Math.max(0,end-Date.now()),mm=Math.floor(r/60000),ss=Math.floor(r%60000/1000);sp.textContent="— "+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");if(r>0)setTimeout(t,1000)})()});<\/script>';
+    // Countdown script with expiry
+    html+='<script>document.querySelectorAll("[data-btn-cd]").forEach(function(sp){var m=parseInt(sp.dataset.btnCd)||15,ex=sp.dataset.cdExpiry||"disable",k="lp_cd_"+m,e=parseInt(sessionStorage.getItem(k)||"0");if(!e||e<Date.now()){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e))}(function t(){var r=Math.max(0,e-Date.now());if(r>0){var mm=Math.floor(r/60000),ss=Math.floor(r%60000/1000);sp.textContent="\\u2014 "+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");setTimeout(t,1000)}else{if(ex==="restart"){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e));setTimeout(t,100)}else if(ex==="hide"){sp.style.display="none"}else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}}})()});<\/script>';
     html+='</body></html>';
     var doc=frame.contentDocument||frame.contentWindow.document;doc.open();doc.write(html);doc.close();
     document.addEventListener('keydown',function ek(e){if(e.key==='Escape'){overlay.style.display='none';document.removeEventListener('keydown',ek);}});
@@ -79,7 +78,7 @@ function btnText(c){
     var t=esc(c.text||'Button');
     if(c.emojiPrefix)t=esc(c.emojiPrefix)+' '+t;
     if(c.emojiSuffix)t=t+' '+esc(c.emojiSuffix);
-    if(c.btnCountdown)t+=' <span data-btn-cd="'+(parseInt(c.btnCountdownMin)||15)+'" style="font-variant-numeric:tabular-nums">— 00:00</span>';
+    if(c.btnCountdown)t+=' <span data-btn-cd="'+(parseInt(c.btnCountdownMin)||15)+'" data-cd-expiry="'+(c.btnCountdownExpiry||'disable')+'" style="font-variant-numeric:tabular-nums"></span>';
     if(c.btnIcon){var icon='<i class="fas '+esc(c.btnIcon)+'" style="font-size:inherit"></i>';var g='<span style="display:inline-flex;align-items:center;gap:8px">';t=c.btnIconPos==='left'?g+icon+t+'</span>':g+t+icon+'</span>';}
     return t;
 }
