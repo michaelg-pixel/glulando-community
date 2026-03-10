@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v2.2 (Auth Required, kein Admin)
+ * glulando — Member Routes v2.3 (Auth Required, kein Admin)
+ * v2.3: Quiz RAG Explain Endpoint
  * v2.2: Credit Estimate + Costs Endpoints
  * v2.1: Member VSL Endpoints (my-vsls, status polling)
  */
@@ -23,6 +24,7 @@ use Glulando\Controllers\MemberVslController;
 use Glulando\Controllers\CoachingController;
 use Glulando\Controllers\GroupCoachingController;
 use Glulando\Controllers\QuizController;
+use Glulando\Controllers\QuizRagController;
 use Glulando\Controllers\AssetController;
 use Glulando\Controllers\SupportController;
 use Glulando\Controllers\ComplianceController;
@@ -137,6 +139,7 @@ return function ($router) {
         $r->post('/quizzes/{id}/submit', [QuizController::class, 'submit']);
         $r->get('/quizzes/{id}/attempts', [QuizController::class, 'myAttempts']);
         $r->get('/quizzes/{id}/gate-status', [QuizController::class, 'gateStatus']);
+        $r->post('/quizzes/question/{id}/explain', [QuizRagController::class, 'explainAnswer']);
 
         // Certificates
         $r->get('/courses/{courseId}/certificate/status', [CertificateController::class, 'memberStatus']);
