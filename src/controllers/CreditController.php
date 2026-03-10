@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Credit Controller
- * Block 5: Credit-Pakete, Kauf via Stripe, Balance, History, Webhook.
+ * glulando.de — Credit Controller v2.1
+ * v2.1: Credit Estimator — Vorab-Kalkulation fuer geplante Aktionen
  *
  * Endpunkte:
  * - GET  /credits/balance         → Aktuelles Guthaben
@@ -9,9 +9,8 @@
  * - GET  /credits/packages        → Verfügbare Credit-Pakete
  * - POST /credits/purchase        → Stripe Checkout starten
  * - GET  /credits/verify/{session} → Zahlung manuell prüfen (Fallback)
- *
- * Webhook (öffentlich, kein JWT):
- * - POST /webhooks/stripe         → Stripe Webhook empfangen
+ * - POST /credits/estimate        → Credit-Kalkulation fuer geplante Aktionen
+ * - GET  /credits/costs           → Alle Feature-Kosten (fuer UI)
  */
 
 namespace Glulando\Controllers;
@@ -31,8 +30,138 @@ class CreditController
     {
         $this->db = Database::getInstance();
         $this->credits = new CreditService();
-        // Keys aus DB: Admin webapp_api_configs → SuperAdmin platform_settings → .env
         $this->stripe = new StripeService($GLOBALS['webapp_id'] ?? null);
+    }
+
+    /**
+     * POST /api/v1/credits/estimate
+     * Berechnet Credit-Kosten fuer einen geplanten Vorgang BEVOR er ausgefuehrt wird.
+     *
+     * Body: { "items": [
+     *   { "feature_key": "landing_wizard", "quantity": 1 },
+     *   { "feature_key": "image_generate", "quantity": 2 },
+     *   { "feature_key": "landing_wizard_thankyou", "quantity": 1 }
+     * ]}
+     *
+     * ODER Shorthand: { "preset": "salespage_full" }
+     */
+    public function estimate(array $params): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+        $input = $this->getJsonInput();
+
+        $balance = $this->credits->getBalance($user->sub, $webapp->id);
+
+        // Preset-Shortcuts fuer haeufige Kombinationen
+        $presets = [
+            'optin_basic' => [
+                ['feature_key' => 'web_optin', 'quantity' => 1, 'label' => 'Opt-in Seite (Texte)'],
+            ],
+            'optin_full' => [
+                ['feature_key' => 'web_optin', 'quantity' => 1, 'label' => 'Opt-in Seite (Texte)'],
+                ['feature_key' => 'image_generate', 'quantity' => 1, 'label' => 'Hero-Bild'],
+            ],
+            'salespage_basic' => [
+                ['feature_key' => 'web_salespage', 'quantity' => 1, 'label' => 'Salespage (Texte)'],
+            ],
+            'salespage_full' => [
+                ['feature_key' => 'landing_wizard', 'quantity' => 1, 'label' => 'Salespage komplett (Texte + Struktur)'],
+                ['feature_key' => 'image_generate', 'quantity' => 1, 'label' => 'Hero-Bild'],
+                ['feature_key' => 'landing_wizard_3d_mockup', 'quantity' => 1, 'label' => '3D Produkt-Mockup'],
+            ],
+            'salespage_premium' => [
+                ['feature_key' => 'landing_wizard', 'quantity' => 1, 'label' => 'Salespage komplett'],
+                ['feature_key' => 'image_generate', 'quantity' => 2, 'label' => 'Hero-Bild + Autor-Bild'],
+                ['feature_key' => 'landing_wizard_3d_mockup', 'quantity' => 1, 'label' => '3D Produkt-Mockup'],
+                ['feature_key' => 'landing_wizard_thankyou', 'quantity' => 1, 'label' => 'Danke-Seite'],
+            ],
+            'vsl_5min' => [
+                ['feature_key' => 'vsl_complete_5', 'quantity' => 1, 'label' => 'VSL komplett (5 Min)'],
+            ],
+            'vsl_15min' => [
+                ['feature_key' => 'vsl_complete_15', 'quantity' => 1, 'label' => 'VSL komplett (15 Min)'],
+            ],
+            'webinar_30min' => [
+                ['feature_key' => 'webinar_complete_30', 'quantity' => 1, 'label' => 'Webinar komplett (30 Min)'],
+            ],
+            'course_5ch' => [
+                ['feature_key' => 'course_complete_5ch', 'quantity' => 1, 'label' => 'Kurs komplett (5 Kapitel)'],
+            ],
+        ];
+
+        $items = [];
+        if (!empty($input['preset']) && isset($presets[$input['preset']])) {
+            $items = $presets[$input['preset']];
+        } elseif (!empty($input['items']) && is_array($input['items'])) {
+            $items = $input['items'];
+        } else {
+            Response::error('Bitte "items" oder "preset" angeben.', 422);
+            return;
+        }
+
+        $breakdown = [];
+        $totalCredits = 0;
+
+        foreach ($items as $item) {
+            $fk = $item['feature_key'] ?? '';
+            $qty = max(1, (int) ($item['quantity'] ?? 1));
+            $label = $item['label'] ?? null;
+
+            if (empty($fk)) continue;
+
+            $details = $this->credits->getCostDetails($fk, $webapp->id);
+            $lineCredits = $details['credits'] * $qty;
+
+            // Label aus DB holen wenn nicht gesetzt
+            if (!$label) {
+                $costRow = $this->db->queryOne(
+                    "SELECT description FROM credit_costs WHERE feature_key = ?", [$fk]
+                );
+                $label = $costRow->description ?? $fk;
+            }
+
+            $breakdown[] = [
+                'feature_key' => $fk,
+                'label'       => $label,
+                'credits_each' => $details['credits'],
+                'quantity'    => $qty,
+                'credits_total' => $lineCredits,
+            ];
+
+            $totalCredits += $lineCredits;
+        }
+
+        $canAfford = $balance >= $totalCredits;
+        $missing = $canAfford ? 0 : $totalCredits - $balance;
+
+        Response::success([
+            'breakdown'    => $breakdown,
+            'total_credits' => $totalCredits,
+            'balance'      => $balance,
+            'can_afford'   => $canAfford,
+            'missing'      => $missing,
+            'presets'      => array_keys($presets),
+        ]);
+    }
+
+    /**
+     * GET /api/v1/credits/costs?category=web
+     * Alle Feature-Kosten fuer die UI (optional gefiltert nach Kategorie)
+     */
+    public function costs(array $params): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+        $category = $_GET['category'] ?? null;
+
+        $costs = $this->credits->getAllCosts($webapp->id, $category ?: null);
+        $balance = $this->credits->getBalance($user->sub, $webapp->id);
+
+        Response::success([
+            'costs'   => $costs,
+            'balance' => $balance,
+        ]);
     }
 
     /**
@@ -250,7 +379,6 @@ class CreditController
             exit;
         }
 
-        // Webhook muss Platform-Keys nutzen (kein webapp_id im Context)
         $platformStripe = new StripeService(null);
         $event = $platformStripe->verifyWebhook($payload, $sigHeader);
 
