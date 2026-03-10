@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Settings v1.4
- * +Bildgroesse (maxWidth, height, objectFit, align)
+ * glulando.de — Visual Page Builder Settings v1.5
+ * Schieberegler fuer Bildgroesse, Button-Presets, Align-Fix
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -39,14 +39,14 @@ window.LPBuilderSettings = (function() {
             case 'headline':
                 html += textField('Text', el.content.text || 'Neue Ueberschrift', 'text');
                 html += selectField('Tag', el.content.tag || 'h2', [['h1','H1'],['h2','H2'],['h3','H3'],['h4','H4']], 'tag');
-                html += sizeField('Schriftgroesse', el.styles.fontSize || '32px', 'fontSize');
+                html += sliderField('Schriftgroesse', parseInt(el.styles.fontSize)||32, 12, 96, 'px', 'fontSize', 'styles');
                 html += alignField(el.styles.textAlign || 'center');
                 html += colorField('Farbe', el.styles.color || '#1f2937', 'color');
                 html += selectField('Gewicht', el.styles.fontWeight || '700', [['400','Normal'],['600','Semi-Bold'],['700','Bold'],['800','Extra-Bold']], 'fontWeight', 'styles');
                 break;
             case 'text':
                 html += '<div class="b-set-group"><label>Text</label><textarea rows="4" onchange="LPBuilderSettings.updateEl(\'content\',\'text\',this.value)">' + esc(el.content.text || el.content.html || '') + '</textarea></div>';
-                html += sizeField('Schriftgroesse', el.styles.fontSize || '16px', 'fontSize');
+                html += sliderField('Schriftgroesse', parseInt(el.styles.fontSize)||16, 10, 48, 'px', 'fontSize', 'styles');
                 html += alignField(el.styles.textAlign || 'left');
                 html += colorField('Farbe', el.styles.color || '', 'color');
                 break;
@@ -54,37 +54,33 @@ window.LPBuilderSettings = (function() {
                 html += textField('Bild URL', el.content.src || '', 'src', 'content');
                 html += '<div class="b-set-group"><label>Bild hochladen</label><input type="file" accept="image/*" onchange="LPBuilderSettings.uploadImage(this)"></div>';
                 html += textField('Alt-Text', el.content.alt || '', 'alt', 'content');
-                // Bildgroesse
-                html += '<div class="b-set-group"><label>Breite</label><div class="b-set-sizes">'
-                    + ['25%','50%','75%','100%'].map(function(v) {
-                        var active = (el.styles.maxWidth || '100%') === v ? ' active' : '';
-                        return '<button class="b-sz-btn' + active + '" onclick="LPBuilderSettings.updateEl(\'styles\',\'maxWidth\',\'' + v + '\')">' + v + '</button>';
-                    }).join('')
-                    + '</div><input type="text" value="' + esc(el.styles.maxWidth || '100%') + '" placeholder="z.B. 400px, 50%" onchange="LPBuilderSettings.updateEl(\'styles\',\'maxWidth\',this.value)" style="margin-top:6px"></div>';
-                html += textField('Hoehe', el.styles.height || '', 'height', 'styles');
-                html += selectField('Passform', el.styles.objectFit || 'cover', [['cover','Fuellen (cover)'],['contain','Einpassen (contain)'],['fill','Strecken (fill)'],['none','Original (none)']], 'objectFit', 'styles');
-                html += imgAlignField(el.styles.textAlign || 'center');
-                html += textField('Border-Radius', el.content.borderRadius || '8px', 'borderRadius', 'content');
+                html += sliderField('Breite', parseInt(el.styles.maxWidth)||100, 10, 100, '%', 'maxWidth', 'styles');
+                html += sliderField('Hoehe', parseInt(el.styles.height)||0, 0, 800, 'px', 'height', 'styles');
+                html += selectField('Passform', el.styles.objectFit || 'cover', [['cover','Fuellen'],['contain','Einpassen'],['fill','Strecken'],['none','Original']], 'objectFit', 'styles');
+                html += alignBtnField('Ausrichtung', el.styles.textAlign || 'center');
+                html += sliderField('Rundung', parseInt(el.content.borderRadius)||8, 0, 50, 'px', 'borderRadius', 'content');
                 break;
             case 'button':
                 html += textField('Button-Text', el.content.text || 'Jetzt starten', 'text');
                 html += textField('Link URL', el.content.url || '#', 'url');
+                html += btnPresets(el.styles);
                 html += colorField('Hintergrund', el.styles.bgColor || '#8b5cf6', 'bgColor', 'styles');
                 html += colorField('Textfarbe', el.styles.color || '#ffffff', 'color');
-                html += sizeField('Schriftgroesse', el.styles.fontSize || '18px', 'fontSize');
-                html += textField('Padding', el.styles.padding || '14px 32px', 'padding', 'styles');
-                html += textField('Radius', el.styles.borderRadius || '12px', 'borderRadius', 'styles');
+                html += sliderField('Schriftgroesse', parseInt(el.styles.fontSize)||18, 12, 32, 'px', 'fontSize', 'styles');
+                html += sliderField('Rundung', parseInt(el.styles.borderRadius)||12, 0, 50, 'px', 'borderRadius', 'styles');
+                html += selectField('Breite', el.styles.btnWidth || 'auto', [['auto','Auto'],['100%','Volle Breite']], 'btnWidth', 'styles');
+                html += alignBtnField('Ausrichtung', el.styles.textAlign || 'center');
                 break;
             case 'video':
                 html += textField('Embed URL', el.content.embedUrl || '', 'embedUrl');
                 html += '<div class="b-set-group"><p class="b-set-hint">YouTube: youtube.com/embed/VIDEO_ID</p></div>';
                 break;
             case 'spacer':
-                html += textField('Hoehe', el.content.height || '40px', 'height');
+                html += sliderField('Hoehe', parseInt(el.content.height)||40, 8, 200, 'px', 'height', 'content');
                 break;
             case 'divider':
                 html += colorField('Farbe', el.styles.color || '#e2e8f0', 'color');
-                html += textField('Dicke (px)', el.styles.thickness || '1', 'thickness', 'styles');
+                html += sliderField('Dicke', parseInt(el.styles.thickness)||1, 1, 8, 'px', 'thickness', 'styles');
                 break;
             case 'list':
                 html += listEditor(el.content.items || []);
@@ -112,7 +108,7 @@ window.LPBuilderSettings = (function() {
                 break;
             case 'icon':
                 html += textField('Emoji/Icon', el.content.icon || '', 'icon');
-                html += sizeField('Groesse', el.styles.fontSize || '48px', 'fontSize');
+                html += sliderField('Groesse', parseInt(el.styles.fontSize)||48, 16, 128, 'px', 'fontSize', 'styles');
                 html += colorField('Farbe', el.styles.color || '', 'color');
                 break;
             case 'html':
@@ -122,8 +118,9 @@ window.LPBuilderSettings = (function() {
         panel.innerHTML = html;
     }
 
+    // ─── Feld-Generatoren ───
     function textField(label, value, key, target) {
-        if (!target) target = (['fontSize','color','textAlign','fontWeight','padding','borderRadius','bgColor','thickness','margin','maxWidth','height','objectFit'].indexOf(key) >= 0) ? 'styles' : 'content';
+        if (!target) target = (['fontSize','color','textAlign','fontWeight','padding','borderRadius','bgColor','thickness','margin','maxWidth','height','objectFit','btnWidth'].indexOf(key) >= 0) ? 'styles' : 'content';
         return '<div class="b-set-group"><label>' + label + '</label>'
             + '<input type="text" value="' + esc(value) + '" onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)"></div>';
     }
@@ -144,6 +141,26 @@ window.LPBuilderSettings = (function() {
             + '<input type="text" value="' + esc(value) + '" placeholder="16px" onchange="LPBuilderSettings.updateEl(\'styles\',\'' + key + '\',this.value)"></div>';
     }
 
+    function sliderField(label, value, min, max, unit, key, target) {
+        target = target || 'styles';
+        var num = parseInt(value) || min;
+        var uid = 'sl-' + key + '-' + Math.random().toString(36).substr(2,4);
+        // Spezial: height=0 heisst "auto"
+        var displayVal = (key === 'height' && num === 0) ? 'auto' : (num + unit);
+        return '<div class="b-set-group"><label>' + label + ': <strong id="' + uid + '">' + displayVal + '</strong></label>'
+            + '<input type="range" min="' + min + '" max="' + max + '" value="' + num + '" class="b-slider" '
+            + 'oninput="LPBuilderSettings._onSlide(\'' + uid + '\',\'' + target + '\',\'' + key + '\',this.value,\'' + unit + '\')"></div>';
+    }
+
+    function _onSlide(uid, target, key, val, unit) {
+        var n = parseInt(val);
+        var display = (key === 'height' && n === 0) ? 'auto' : (n + unit);
+        var el = document.getElementById(uid);
+        if (el) el.textContent = display;
+        var cssVal = (key === 'height' && n === 0) ? '' : (n + unit);
+        updateEl(target, key, cssVal);
+    }
+
     function selectField(label, value, options, key, target) {
         target = target || 'content';
         var opts = options.map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === value ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
@@ -159,12 +176,44 @@ window.LPBuilderSettings = (function() {
         return '<div class="b-set-group"><label>Ausrichtung</label><div class="b-set-align">' + btns + '</div></div>';
     }
 
-    function imgAlignField(cur) {
-        var aligns = [['left','Links'],['center','Mitte'],['right','Rechts']];
+    function alignBtnField(label, cur) {
+        var aligns = [['left','<i class="fas fa-align-left"></i>'],['center','<i class="fas fa-align-center"></i>'],['right','<i class="fas fa-align-right"></i>']];
         var btns = aligns.map(function(a) {
             return '<button class="b-sz-btn' + (a[0] === cur ? ' active' : '') + '" onclick="LPBuilderSettings.updateEl(\'styles\',\'textAlign\',\'' + a[0] + '\')">' + a[1] + '</button>';
         }).join('');
-        return '<div class="b-set-group"><label>Ausrichtung</label><div class="b-set-sizes">' + btns + '</div></div>';
+        return '<div class="b-set-group"><label>' + label + '</label><div class="b-set-sizes">' + btns + '</div></div>';
+    }
+
+    function btnPresets(styles) {
+        var presets = [
+            { name:'Pill', s:{ borderRadius:'50px', padding:'14px 36px', fontSize:'18px' } },
+            { name:'Eckig', s:{ borderRadius:'4px', padding:'14px 32px', fontSize:'18px' } },
+            { name:'Rund', s:{ borderRadius:'16px', padding:'16px 40px', fontSize:'20px' } },
+            { name:'Klein', s:{ borderRadius:'8px', padding:'8px 20px', fontSize:'14px' } },
+            { name:'Gross', s:{ borderRadius:'16px', padding:'18px 48px', fontSize:'22px' } },
+            { name:'Outline', s:{ borderRadius:'12px', padding:'12px 28px', fontSize:'16px', bgColor:'transparent', color:'#8b5cf6' } }
+        ];
+        var btns = presets.map(function(p, i) {
+            return '<button class="b-preset-btn" onclick="LPBuilderSettings.applyBtnPreset(' + i + ')">' + p.name + '</button>';
+        }).join('');
+        return '<div class="b-set-group"><label>Design-Vorlage</label><div class="b-preset-grid">' + btns + '</div></div>';
+    }
+
+    function applyBtnPreset(idx) {
+        var presets = [
+            { borderRadius:'50px', padding:'14px 36px', fontSize:'18px' },
+            { borderRadius:'4px', padding:'14px 32px', fontSize:'18px' },
+            { borderRadius:'16px', padding:'16px 40px', fontSize:'20px' },
+            { borderRadius:'8px', padding:'8px 20px', fontSize:'14px' },
+            { borderRadius:'16px', padding:'18px 48px', fontSize:'22px' },
+            { borderRadius:'12px', padding:'12px 28px', fontSize:'16px', bgColor:'transparent', color:'#8b5cf6' }
+        ];
+        if (!presets[idx] || current.type !== 'element') return;
+        var d = LPBuilder.getData();
+        var el = d.sections[current.si].columns[current.ci].elements[current.ei];
+        Object.assign(el.styles, presets[idx]);
+        LPBuilder.render();
+        showElement(el, current.si, current.ci, current.ei);
     }
 
     function rangeField(label, value, min, max, key) {
@@ -192,6 +241,7 @@ window.LPBuilderSettings = (function() {
             + '<button class="b-set-btn-sm" onclick="LPBuilderSettings.addFaqItem()"><i class="fas fa-plus"></i> FAQ hinzufuegen</button></div>';
     }
 
+    // ─── Data Ops ───
     function updateEl(target, key, value) {
         if (current.type !== 'element') return;
         var updates = {}; updates[target] = {}; updates[target][key] = value;
@@ -209,9 +259,7 @@ window.LPBuilderSettings = (function() {
         if (current.type !== 'element') return;
         var d = LPBuilder.getData();
         var el = d.sections[current.si].columns[current.ci].elements[current.ei];
-        var items = el.content[field || 'items'] || [];
-        items[idx] = value;
-        el.content[field || 'items'] = items;
+        (el.content[field || 'items'] || [])[idx] = value;
         LPBuilder.render();
     }
 
@@ -270,10 +318,7 @@ window.LPBuilderSettings = (function() {
             var headers = {};
             if (State.token) headers['Authorization'] = 'Bearer ' + State.token;
             var r = await fetch('/api/v1/admin/upload/image', {
-                method: 'POST',
-                headers: headers,
-                body: fd,
-                credentials: 'include'
+                method: 'POST', headers: headers, body: fd, credentials: 'include'
             });
             if (r.status === 401) {
                 var refreshed = await API.refreshToken();
@@ -282,16 +327,9 @@ window.LPBuilderSettings = (function() {
             }
             var resp = await r.json();
             var url = (resp.data && resp.data.url) || resp.url || null;
-            if (url) {
-                updateEl('content', 'src', url);
-                Toast.success('Bild hochgeladen');
-            } else {
-                Toast.error(resp.message || resp.error || 'Upload fehlgeschlagen');
-            }
-        } catch (e) {
-            console.error('Upload error:', e);
-            Toast.error('Upload-Fehler');
-        }
+            if (url) { updateEl('content', 'src', url); Toast.success('Bild hochgeladen'); }
+            else { Toast.error(resp.message || resp.error || 'Upload fehlgeschlagen'); }
+        } catch (e) { Toast.error('Upload-Fehler'); }
     }
 
     function getPanel() {
@@ -300,18 +338,16 @@ window.LPBuilderSettings = (function() {
 
     function updateHeader(html) {
         var h = document.querySelector('#builder-settings .b-set-header');
-        if (h) {
-            h.innerHTML = html + ' <button onclick="document.getElementById(\'builder-settings\').classList.remove(\'open\')"><i class="fas fa-times"></i></button>';
-        }
+        if (h) h.innerHTML = html + ' <button onclick="document.getElementById(\'builder-settings\').classList.remove(\'open\')"><i class="fas fa-times"></i></button>';
     }
 
     function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
     return {
-        init: init, loadGlobal: loadGlobal, showSection: showSection, showElement: showElement,
-        updateEl: updateEl, updateSec: updateSec,
-        updateListItem: updateListItem, addListItem: addListItem, removeListItem: removeListItem,
-        updateFaqItem: updateFaqItem, addFaqItem: addFaqItem, removeFaqItem: removeFaqItem,
-        uploadImage: uploadImage
+        init:init, loadGlobal:loadGlobal, showSection:showSection, showElement:showElement,
+        updateEl:updateEl, updateSec:updateSec, _onSlide:_onSlide, applyBtnPreset:applyBtnPreset,
+        updateListItem:updateListItem, addListItem:addListItem, removeListItem:removeListItem,
+        updateFaqItem:updateFaqItem, addFaqItem:addFaqItem, removeFaqItem:removeFaqItem,
+        uploadImage:uploadImage
     };
 })();
