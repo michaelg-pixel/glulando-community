@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v2.3 (Auth Required, kein Admin)
+ * glulando — Member Routes v2.4 (Auth Required, kein Admin)
+ * v2.4: Asset-Center entfernt
  * v2.3: Quiz RAG Explain Endpoint
  * v2.2: Credit Estimate + Costs Endpoints
  * v2.1: Member VSL Endpoints (my-vsls, status polling)
@@ -25,7 +26,6 @@ use Glulando\Controllers\CoachingController;
 use Glulando\Controllers\GroupCoachingController;
 use Glulando\Controllers\QuizController;
 use Glulando\Controllers\QuizRagController;
-use Glulando\Controllers\AssetController;
 use Glulando\Controllers\SupportController;
 use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\AddOnController;
@@ -146,14 +146,6 @@ return function ($router) {
         $r->post('/courses/{courseId}/certificate/claim', [CertificateController::class, 'claim']);
         $r->get('/certificates/{number}', [CertificateController::class, 'renderHtml']);
 
-        // Assets
-        $r->get('/assets', [AssetController::class, 'index']);
-        $r->get('/assets/stats', [AssetController::class, 'stats']);
-        $r->get('/assets/{id}', [AssetController::class, 'show']);
-        $r->get('/assets/{id}/download', [AssetController::class, 'download']);
-        $r->get('/assets/{id}/items/{itemId}', [AssetController::class, 'downloadItem']);
-        $r->delete('/assets/{id}', [AssetController::class, 'delete']);
-
         // Webinars & VSLs
         $r->get('/webinars', [WebinarController::class, 'index']);
         $r->get('/webinars/{id}', [WebinarController::class, 'show']);
@@ -218,13 +210,6 @@ return function ($router) {
 
         // Misc
         $r->get('/tutorial-videos/page', [TutorialVideoController::class, 'getForPage']);
-
-        // Agent Assets
-        $r->post('/agent/assets/create-package', [AssetController::class, 'agentCreatePackage']);
-        $r->post('/agent/assets/{id}/add-item', [AssetController::class, 'agentAddItem']);
-        $r->post('/agent/assets/{id}/add-instruction', [AssetController::class, 'agentAddInstruction']);
-        $r->post('/agent/assets/{id}/finalize', [AssetController::class, 'agentFinalize']);
-        $r->get('/agent/assets/user/{userId}', [AssetController::class, 'agentUserPackages']);
 
         // Gamification
         $r->get('/gamification/balance', [GamificationController::class, 'balance']);
