@@ -4,7 +4,8 @@
  * Orchestriert: Quellen-Ingestion, Chunking, Embedding, Retrieval.
  * 
  * UPDATE 03.03.2026: Keys aus DB via IntegrationKeyHelper
- * Abhängigkeiten: QdrantService, EmbeddingService, IntegrationKeyHelper
+ * UPDATE 10.03.2026: ingestUrl erkennt eingebettete Videos (VideoExtractorService)
+ * Abhängigkeiten: QdrantService, EmbeddingService, IntegrationKeyHelper, VideoExtractorService
  * Tabellen: knowledge_sources, knowledge_chunks, webapp_rag_settings
  */
 
@@ -84,15 +85,66 @@ class RagService
         return $sourceId;
     }
 
+    /**
+     * URL importieren — erkennt eingebettete Videos und transkribiert sie.
+     * Kombiniert Seitentext + Video-Transkripte für maximales Wissen.
+     */
     public function ingestUrl(int $webappId, string $url, string $title = ''): int
     {
         $this->ensureCollection($webappId);
         $hash = hash('sha256', $url);
-        if ($this->db->queryOne("SELECT id FROM knowledge_sources WHERE webapp_id = ? AND content_hash = ? AND status = 'active'", [$webappId, $hash])) throw new \RuntimeException("Diese URL wurde bereits importiert.");
-        $text = $this->extractTextFromUrl($url);
-        if (empty(trim($text))) throw new \RuntimeException("Kein verwertbarer Text auf der Seite gefunden.");
-        $sourceId = $this->db->insert("INSERT INTO knowledge_sources (webapp_id, source_type, title, source_url, raw_text, content_hash, status) VALUES (?, 'url', ?, ?, ?, ?, 'processing')", [$webappId, $title ?: $this->extractPageTitle($text, $url), $url, $text, $hash]);
-        $this->processSource($webappId, $sourceId, $text);
+        if ($this->db->queryOne("SELECT id FROM knowledge_sources WHERE webapp_id = ? AND content_hash = ? AND status = 'active'", [$webappId, $hash])) {
+            throw new \RuntimeException("Diese URL wurde bereits importiert.");
+        }
+
+        // 1. Raw HTML laden
+        $rawHtml = $this->fetchRawHtml($url);
+        if (empty($rawHtml)) throw new \RuntimeException("Seite konnte nicht geladen werden.");
+
+        // 2. Text aus HTML extrahieren
+        $pageText = $this->extractTextFromHtml($rawHtml);
+
+        // 3. Eingebettete Videos erkennen
+        $videoExtractor = new VideoExtractorService();
+        $detectedVideos = $videoExtractor->detectVideos($rawHtml, $url);
+        $videoTranscripts = [];
+        $videoCount = 0;
+
+        foreach ($detectedVideos as $video) {
+            if ($videoCount >= 3) break; // Max 3 Videos pro Seite
+            try {
+                $transcript = $videoExtractor->extractTranscript($video['url'], $video['platform'], $webappId);
+                if (!empty(trim($transcript))) {
+                    $videoTranscripts[] = "--- Video-Transkript ({$video['platform']}): ---\n{$transcript}";
+                    $videoCount++;
+                }
+            } catch (\Exception $e) {
+                error_log("RagService: Video-Transkription fehlgeschlagen ({$video['url']}): {$e->getMessage()}");
+            }
+        }
+
+        // 4. Text + Transkripte kombinieren
+        $combinedText = trim($pageText);
+        if (!empty($videoTranscripts)) {
+            $combinedText .= "\n\n" . implode("\n\n", $videoTranscripts);
+        }
+
+        if (empty(trim($combinedText))) {
+            throw new \RuntimeException("Kein verwertbarer Inhalt auf der Seite gefunden.");
+        }
+
+        // 5. Source-Type bestimmen
+        $sourceType = !empty($videoTranscripts) ? 'url' : 'url';
+        $autoTitle = $title ?: $this->extractPageTitle($rawHtml, $url);
+        if (!empty($videoTranscripts)) {
+            $autoTitle .= " (+{$videoCount} Video" . ($videoCount > 1 ? 's' : '') . ")";
+        }
+
+        $sourceId = $this->db->insert(
+            "INSERT INTO knowledge_sources (webapp_id, source_type, title, source_url, raw_text, content_hash, status) VALUES (?, ?, ?, ?, ?, ?, 'processing')",
+            [$webappId, $sourceType, $autoTitle, $url, $combinedText, $hash]
+        );
+        $this->processSource($webappId, $sourceId, $combinedText);
         return $sourceId;
     }
 
@@ -239,20 +291,49 @@ class RagService
         return shell_exec("pdftotext -enc UTF-8 " . escapeshellarg($fp) . " - 2>&1") ?: '';
     }
 
-    private function extractTextFromUrl(string $url): string
+    /**
+     * Raw HTML einer URL laden (für Video-Erkennung + Text-Extraktion)
+     */
+    private function fetchRawHtml(string $url): string
     {
         $ch = curl_init($url);
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3, CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; GlulandoBot/1.0)']);
-        $html = curl_exec($ch); curl_close($ch);
-        if (!$html) return '';
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 20,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 3,
+            CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        ]);
+        $html = curl_exec($ch);
+        curl_close($ch);
+        return $html ?: '';
+    }
+
+    /**
+     * Text aus rohem HTML extrahieren (strips tags, scripts, styles)
+     */
+    private function extractTextFromHtml(string $html): string
+    {
+        if (empty($html)) return '';
         $html = preg_replace(['/<script[^>]*>.*?<\/script>/si', '/<style[^>]*>.*?<\/style>/si', '/<nav[^>]*>.*?<\/nav>/si', '/<footer[^>]*>.*?<\/footer>/si'], '', $html);
         $text = html_entity_decode(strip_tags($html), ENT_QUOTES, 'UTF-8');
         return trim(preg_replace('/\n{3,}/', "\n\n", preg_replace('/[ \t]+/', ' ', $text)));
     }
 
-    private function extractPageTitle(string $text, string $url): string
+    /** @deprecated Nutze fetchRawHtml + extractTextFromHtml */
+    private function extractTextFromUrl(string $url): string
     {
-        $fl = strtok(trim($text), "\n");
+        return $this->extractTextFromHtml($this->fetchRawHtml($url));
+    }
+
+    private function extractPageTitle(string $htmlOrText, string $url): string
+    {
+        // Versuche <title> aus HTML zu extrahieren
+        if (preg_match('/<title[^>]*>([^<]+)<\/title>/i', $htmlOrText, $m)) {
+            $title = trim(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8'));
+            if (mb_strlen($title) >= 5 && mb_strlen($title) <= 200) return $title;
+        }
+        $fl = strtok(trim(strip_tags($htmlOrText)), "\n");
         return (mb_strlen($fl) > 10 && mb_strlen($fl) < 200) ? $fl : (parse_url($url, PHP_URL_HOST) ?: $url);
     }
 
