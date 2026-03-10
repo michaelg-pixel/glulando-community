@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Chat Controller v4.5 — PAGE CONTEXT
+ * glulando.de — Chat Controller v4.6 — FIX landing_page_sections
+ * v4.6: Removed query to non-existent landing_page_sections table
  * v4.5: Generic page context — agent sees current page content (DOM-scraped)
  * v4.4: Agent Action Layer (IntentService + ActionExecutorService)
  * v4.3: VSL Instructions mit dynamischer TTS-Verfuegbarkeit (webapp_id)
@@ -212,9 +213,8 @@ class ChatController
     }
 
     /**
-     * v4.5: Generischer Seiten-Kontext — funktioniert fuer jede Seite
-     * Frontend scrapt DOM-Inhalte und sendet sie als page_content
-     * Optional: DB-Anreicherung fuer bekannte Seitentypen (landing_page, webinar, vsl)
+     * v4.6: Generischer Seiten-Kontext — funktioniert fuer jede Seite
+     * Sections sind in page_data JSON gespeichert, keine separate Tabelle
      */
     private function buildPageContext(array $context, int $webappId): ?string
     {
@@ -240,18 +240,17 @@ class ChatController
         $lines[] = "URL: {$path}";
         $lines[] = "\nSichtbarer Seiteninhalt:\n{$content}";
 
-        // DB-Anreicherung fuer Landing Pages
+        // DB-Anreicherung fuer Landing Pages (Sections in page_data JSON)
         if ($type === 'landing_page' && !empty($context['page_slug'])) {
             $lp = $this->db->queryOne(
-                "SELECT id, title, page_type, status FROM landing_pages WHERE slug = ? AND webapp_id = ? LIMIT 1",
+                "SELECT id, title, page_type, status, page_data FROM landing_pages WHERE slug = ? AND webapp_id = ? LIMIT 1",
                 [$context['page_slug'], $webappId]
             );
             if ($lp) {
                 $lines[] = "\nDB-Info: Typ={$lp->page_type}, Status={$lp->status}, ID={$lp->id}";
-                $sectionCount = $this->db->queryOne(
-                    "SELECT COUNT(*) as cnt FROM landing_page_sections WHERE landing_page_id = ?", [$lp->id]
-                );
-                if ($sectionCount) { $lines[] = "Sektionen: {$sectionCount->cnt}"; }
+                $pageData = json_decode($lp->page_data ?? '{}', true);
+                $sectionCount = count($pageData['sections'] ?? []);
+                if ($sectionCount) { $lines[] = "Sektionen: {$sectionCount}"; }
             }
         }
 
