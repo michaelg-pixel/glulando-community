@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Core v2.0
- * Fix: stopPropagation in onElDragStart — Section-dragstart ueberschreibt dragData nicht mehr
+ * glulando.de — Visual Page Builder Core v2.1
+ * +Bildgroesse in Preview (maxWidth, height, objectFit, align)
  */
 window.LPBuilder = (function() {
     var pageId = 0;
@@ -95,7 +95,16 @@ window.LPBuilder = (function() {
         switch(t) {
             case 'headline': return '<' + (c.tag||'h2') + ' style="' + st + '">' + (c.html || esc(c.text||'Ueberschrift')) + '</' + (c.tag||'h2') + '>';
             case 'text': return '<div style="' + st + '">' + (c.html || esc(c.text||'')) + '</div>';
-            case 'image': var src = c.src||c.url||''; return src ? '<img src="' + esc(src) + '" alt="' + esc(c.alt||'') + '" style="border-radius:' + (c.borderRadius||'8px') + ';' + st + '" loading="lazy">' : '';
+            case 'image':
+                var src = c.src||c.url||''; if (!src) return '';
+                var mw = s.maxWidth || '100%';
+                var ih = s.height || '';
+                var fit = s.objectFit || 'cover';
+                var align = s.textAlign || 'center';
+                var justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
+                var imgSt = 'max-width:' + mw + ';width:100%;display:block;border-radius:' + (c.borderRadius||'8px');
+                if (ih && ih !== 'auto') imgSt += ';height:' + ih + ';object-fit:' + fit;
+                return '<div style="display:flex;justify-content:' + justify + '"><img src="' + esc(src) + '" alt="' + esc(c.alt||'') + '" style="' + imgSt + '" loading="lazy"></div>';
             case 'button': return '<a href="' + esc(c.url||'#') + '" style="display:inline-block;background:' + (s.bgColor||primary) + ';color:' + (s.color||'#fff') + ';padding:' + (s.padding||'14px 32px') + ';border-radius:' + (s.borderRadius||'12px') + ';font-size:' + (s.fontSize||'18px') + ';font-weight:700;text-decoration:none;text-align:center">' + esc(c.text||'Button') + '</a>';
             case 'video': var url = c.embedUrl||''; return url ? '<div style="position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden;' + st + '"><iframe src="' + esc(url) + '" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" allowfullscreen></iframe></div>' : '';
             case 'divider': return '<hr style="border:none;border-top:' + (s.thickness||'1') + 'px solid ' + (s.color||'#e2e8f0') + ';margin:' + (s.margin||'24px 0') + '">';
@@ -243,13 +252,11 @@ window.LPBuilder = (function() {
             e.preventDefault(); return;
         }
         var w = e.target.closest('.b-element'); if (!w) return;
-        // KRITISCH: Bubbling stoppen damit Section-dragstart nicht dragData ueberschreibt
         e.stopPropagation();
         dragData = { type: 'move', sec: +w.dataset.sec, col: +w.dataset.col, el: +w.dataset.el };
         e.dataTransfer.effectAllowed = 'copyMove';
         e.dataTransfer.setData('text/plain', 'move');
         w.style.opacity = '0.35';
-        console.log('[DnD] dragstart move', JSON.stringify(dragData));
     }
     function onElDragEnd(e) {
         var w = e.target.closest('.b-element');
@@ -282,12 +289,9 @@ window.LPBuilder = (function() {
         hideDndInd();
         _dropIdx = -1;
 
-        console.log('[DnD] drop tS=' + tS + ' tC=' + tC + ' idx=' + idx + ' dragData=' + JSON.stringify(dragData));
-
         // Neues Element von Sidebar
         var nt = e.dataTransfer.getData('element-type');
         if (nt) {
-            console.log('[DnD] sidebar drop type=' + nt);
             var ne = window.LPBuilderElements ? LPBuilderElements.create(nt) : { id: 'e_' + rnd(), type: nt, content: {}, styles: {} };
             data.sections[tS].columns[tC].elements.splice(idx, 0, ne);
             changed(); render(); selectElement(tS, tC, idx);
@@ -302,11 +306,8 @@ window.LPBuilder = (function() {
             if (mv) {
                 if (dragData.sec === tS && dragData.col === tC && dragData.el < idx) idx--;
                 data.sections[tS].columns[tC].elements.splice(idx, 0, mv);
-                console.log('[DnD] MOVED from el=' + dragData.el + ' to idx=' + idx);
                 changed(); render();
             }
-        } else {
-            console.log('[DnD] NOT MOVED — dragData:', JSON.stringify(dragData));
         }
         dragData = null;
     }
@@ -317,7 +318,6 @@ window.LPBuilder = (function() {
             h.addEventListener('mousedown', function() { sec.draggable = true; });
             sec.addEventListener('dragend', function() { sec.draggable = false; sec.classList.remove('b-dragging'); });
             sec.addEventListener('dragstart', function(e) {
-                // Nur fuer Section-Drag, nicht fuer Element-Drag (der stoppt Propagation)
                 dragData = { type: 'section', idx: +sec.dataset.idx };
                 sec.classList.add('b-dragging');
             });
