@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v1.7
- * Fix: image/button Alignment-Wrapper in Publish-HTML
+ * glulando.de — Visual Page Builder Controller v1.8
+ * Fix: Image FX (shadow, border, filter, hover, link) in Publish-HTML
  */
 namespace Glulando\Controllers;
 
@@ -214,7 +214,13 @@ class LandingPageBuilderController
 
         $html = "<link rel=\"stylesheet\" href=\"https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css\">\n";
         $html .= "<link href=\"https://fonts.googleapis.com/css2?family=" . urlencode($font) . ":wght@400;600;700;800&display=swap\" rel=\"stylesheet\">\n";
-        $html .= "<style>:root{--primary:{$primary};--bg:{$bg};--text:{$text};--font:{$font}}*{box-sizing:border-box;margin:0;padding:0}body{font-family:var(--font),system-ui,sans-serif;color:var(--text);background:var(--bg);line-height:1.6}img{max-width:100%;height:auto}a{color:inherit;text-decoration:none}@media(max-width:768px){section>div>div[style*='grid']{grid-template-columns:1fr!important}}</style>\n";
+        $html .= "<style>:root{--primary:{$primary};--bg:{$bg};--text:{$text};--font:{$font}}*{box-sizing:border-box;margin:0;padding:0}body{font-family:var(--font),system-ui,sans-serif;color:var(--text);background:var(--bg);line-height:1.6}img{max-width:100%;height:auto}a{color:inherit;text-decoration:none}@media(max-width:768px){section>div>div[style*='grid']{grid-template-columns:1fr!important}}"
+            . "[data-hover=\"zoom\"]:hover{transform:scale(1.05)}"
+            . "[data-hover=\"bright\"]:hover{filter:brightness(115%)!important}"
+            . "[data-hover=\"grayscale\"]:hover{filter:grayscale(0)!important}"
+            . "[data-hover=\"shadow\"]:hover{box-shadow:0 12px 40px rgba(0,0,0,.3)!important}"
+            . "[data-hover=\"lift\"]:hover{transform:translateY(-6px);box-shadow:0 12px 30px rgba(0,0,0,.15)!important}"
+            . "</style>\n";
 
         foreach ($data['sections'] as $sec) {
             $sBg = $sec['bg'] ?? $bg;
@@ -260,7 +266,16 @@ class LandingPageBuilderController
                 $justify = match($align) { 'left' => 'flex-start', 'right' => 'flex-end', default => 'center' };
                 $imgSt = "max-width:{$mw};width:100%;display:block;border-radius:" . ($c['borderRadius'] ?? '8px');
                 if ($h && $h !== 'auto') $imgSt .= ";height:{$h};object-fit:{$fit}";
-                return "<div style=\"display:flex;justify-content:{$justify}\"><img src=\"{$src}\" alt=\"" . $e($c['alt'] ?? '') . "\" style=\"{$imgSt}\" loading=\"lazy\"></div>\n";
+                // FX: shadow, border, filter, opacity, hover transition
+                $imgSt .= ';' . $this->buildImageFx($s);
+                $hoverAttr = (!empty($s['hoverEffect']) && $s['hoverEffect'] !== 'none') ? ' data-hover="' . $e($s['hoverEffect']) . '"' : '';
+                $imgTag = "<img src=\"{$src}\" alt=\"" . $e($c['alt'] ?? '') . "\" style=\"{$imgSt}\" loading=\"lazy\"{$hoverAttr}>";
+                // Link wrapper
+                if (!empty($c['linkUrl'])) {
+                    $target = $e($c['linkTarget'] ?? '_self');
+                    $imgTag = "<a href=\"" . $e($c['linkUrl']) . "\" target=\"{$target}\">{$imgTag}</a>";
+                }
+                return "<div style=\"display:flex;justify-content:{$justify}\">{$imgTag}</div>\n";
 
             case 'button':
                 $bg = $s['bgColor'] ?? $primary;
@@ -290,6 +305,61 @@ class LandingPageBuilderController
             default:
                 return PageElementRendererV2::render($el, $primary) ?? '';
         }
+    }
+
+    /**
+     * Build inline CSS for image FX (shadow, border, filter, opacity, transition)
+     */
+    private function buildImageFx(array $s): string
+    {
+        $st = '';
+        // Shadow
+        $shadowType = $s['shadowType'] ?? 'none';
+        if ($shadowType === 'box') {
+            $x = intval($s['shadowX'] ?? 0);
+            $y = intval($s['shadowY'] ?? 4);
+            $blur = intval($s['shadowBlur'] ?? 12);
+            $spread = intval($s['shadowSpread'] ?? 0);
+            $color = $s['shadowColor'] ?? 'rgba(0,0,0,0.25)';
+            $st .= "box-shadow:{$x}px {$y}px {$blur}px {$spread}px {$color};";
+        } elseif ($shadowType === 'drop') {
+            $x = intval($s['shadowX'] ?? 0);
+            $y = intval($s['shadowY'] ?? 4);
+            $blur = intval($s['shadowBlur'] ?? 12);
+            $color = $s['shadowColor'] ?? 'rgba(0,0,0,0.25)';
+            $st .= "filter:drop-shadow({$x}px {$y}px {$blur}px {$color});";
+        }
+        // Border
+        $bw = intval($s['borderWidth'] ?? 0);
+        if ($bw > 0) {
+            $bStyle = $s['borderStyle'] ?? 'solid';
+            $bColor = $s['borderColor'] ?? '#e2e8f0';
+            $st .= "border:{$bw}px {$bStyle} {$bColor};";
+        }
+        // Filters
+        $filters = [];
+        if (intval($s['imgGrayscale'] ?? 0) > 0) $filters[] = 'grayscale(' . $s['imgGrayscale'] . ')';
+        if (intval($s['imgBlur'] ?? 0) > 0) $filters[] = 'blur(' . intval($s['imgBlur']) . 'px)';
+        if (isset($s['imgBrightness']) && intval($s['imgBrightness']) !== 100) $filters[] = 'brightness(' . intval($s['imgBrightness']) . '%)';
+        if (isset($s['imgContrast']) && intval($s['imgContrast']) !== 100) $filters[] = 'contrast(' . intval($s['imgContrast']) . '%)';
+        if (isset($s['imgSaturate']) && intval($s['imgSaturate']) !== 100) $filters[] = 'saturate(' . intval($s['imgSaturate']) . '%)';
+        if (!empty($filters)) {
+            $filterStr = implode(' ', $filters);
+            if ($shadowType === 'drop') {
+                $st = str_replace('filter:', 'filter:' . $filterStr . ' ', $st);
+            } else {
+                $st .= "filter:{$filterStr};";
+            }
+        }
+        // Opacity
+        if (isset($s['imgOpacity']) && intval($s['imgOpacity']) < 100) {
+            $st .= 'opacity:' . (intval($s['imgOpacity']) / 100) . ';';
+        }
+        // Hover transition
+        if (!empty($s['hoverEffect']) && $s['hoverEffect'] !== 'none') {
+            $st .= 'transition:all .3s ease;';
+        }
+        return $st;
     }
 
     private function rIcon(array $c, array $s, string $primary): string
