@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Core v1.4
- * Vorschau-Overlay rendert aktuellen Stand als HTML
+ * glulando.de — Visual Page Builder Core v1.5
+ * Position-aware DnD direkt integriert (kein externer Patch noetig)
  */
 window.LPBuilder = (function() {
     var pageId = 0;
@@ -12,6 +12,8 @@ window.LPBuilder = (function() {
     var autoSaveTimer = null;
     var selectedEl = null;
     var dragData = null;
+    var _dropIdx = -1;
+    var _dndInd = null;
 
     function init(id) { pageId = id; load(); initKeyboard(); window.addEventListener('beforeunload', function(e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } }); }
 
@@ -19,6 +21,28 @@ window.LPBuilder = (function() {
         if (dirty && !confirm('Ungespeicherte Aenderungen verwerfen?')) return;
         if (Router._builderCleanup) { Router._builderCleanup(); Router._builderCleanup = null; }
         Router.navigate('/admin/landing-pages');
+    }
+
+    // ─── DnD Indicator ───
+    function getDndInd() {
+        if (!_dndInd) { _dndInd = document.createElement('div'); _dndInd.className = 'b-dnd-ind'; }
+        return _dndInd;
+    }
+    function hideDndInd() { if (_dndInd && _dndInd.parentNode) _dndInd.remove(); _dropIdx = -1; }
+    function calcDropIdx(col, y) {
+        var els = col.querySelectorAll(':scope > .b-element');
+        for (var i = 0; i < els.length; i++) {
+            var r = els[i].getBoundingClientRect();
+            if (y < r.top + r.height / 2) return i;
+        }
+        return els.length;
+    }
+    function showDndInd(col, idx) {
+        hideDndInd();
+        var ind = getDndInd();
+        var els = col.querySelectorAll(':scope > .b-element');
+        if (idx < els.length) col.insertBefore(ind, els[idx]);
+        else { var btn = col.querySelector('.b-add-el'); btn ? col.insertBefore(ind, btn) : col.appendChild(ind); }
     }
 
     // ─── Vorschau ───
@@ -31,7 +55,6 @@ window.LPBuilder = (function() {
         overlay.style.display = 'block';
         var doc = frame.contentDocument || frame.contentWindow.document;
         doc.open(); doc.write(html); doc.close();
-        // ESC zum Schliessen
         var onKey = function(e) { if (e.key === 'Escape') { overlay.style.display = 'none'; document.removeEventListener('keydown', onKey); } };
         document.addEventListener('keydown', onKey);
     }
@@ -157,6 +180,7 @@ window.LPBuilder = (function() {
                     var w = document.createElement('div'); w.className = 'b-element' + (selectedEl === el.id ? ' b-el-selected' : '');
                     w.dataset.sec = si; w.dataset.col = ci; w.dataset.el = ei; w.dataset.elId = el.id; w.draggable = true;
                     w.addEventListener('dragstart', onElDragStart);
+                    w.addEventListener('dragend', onElDragEnd);
                     w.addEventListener('click', function(e) { e.stopPropagation(); selectElement(si, ci, ei); });
                     var ct = document.createElement('div'); ct.className = 'b-el-content';
                     ct.innerHTML = window.LPBuilderElements ? LPBuilderElements.render(el) : '<div>' + el.type + '</div>'; w.appendChild(ct);
@@ -164,7 +188,9 @@ window.LPBuilder = (function() {
                     bar.innerHTML = '<span class="b-el-drag"><i class="fas fa-grip-vertical"></i></span><span class="b-el-type">' + el.type + '</span><button onclick="event.stopPropagation();LPBuilder.moveEl('+si+','+ci+','+ei+',-1)"><i class="fas fa-arrow-up"></i></button><button onclick="event.stopPropagation();LPBuilder.moveEl('+si+','+ci+','+ei+',1)"><i class="fas fa-arrow-down"></i></button><button onclick="event.stopPropagation();LPBuilder.duplicateEl('+si+','+ci+','+ei+')"><i class="fas fa-copy"></i></button><button onclick="event.stopPropagation();LPBuilder.removeEl('+si+','+ci+','+ei+')"><i class="fas fa-trash"></i></button>';
                     w.appendChild(bar); colEl.appendChild(w);
                 });
-                colEl.addEventListener('dragover', onColDragOver); colEl.addEventListener('dragleave', onColDragLeave); colEl.addEventListener('drop', onColDrop);
+                colEl.addEventListener('dragover', onColDragOver);
+                colEl.addEventListener('dragleave', onColDragLeave);
+                colEl.addEventListener('drop', onColDrop);
                 var ab = document.createElement('div'); ab.className = 'b-add-el'; ab.innerHTML = '<i class="fas fa-plus"></i> Element';
                 ab.onclick = function() { if (window.LPBuilderSidebar) LPBuilderSidebar.showFor(si, ci); }; colEl.appendChild(ab); grid.appendChild(colEl);
             });
@@ -206,17 +232,65 @@ window.LPBuilder = (function() {
         if (u.content) el.content = Object.assign({}, el.content, u.content); if (u.styles) el.styles = Object.assign({}, el.styles, u.styles); changed(); render();
     }
 
-    // ─── DnD ───
-    function onElDragStart(e) { var w = e.target.closest('.b-element'); if (!w) return; dragData = { type: 'move', sec: +w.dataset.sec, col: +w.dataset.col, el: +w.dataset.el }; e.dataTransfer.effectAllowed = 'move'; w.classList.add('b-dragging'); }
-    function onColDragOver(e) { e.preventDefault(); e.currentTarget.classList.add('b-col-over'); }
-    function onColDragLeave(e) { e.currentTarget.classList.remove('b-col-over'); }
-    function onColDrop(e) {
-        e.preventDefault(); var col = e.currentTarget; col.classList.remove('b-col-over');
-        var tS = +col.dataset.sec, tC = +col.dataset.col; var nt = e.dataTransfer.getData('element-type');
-        if (nt) { addElement(tS, tC, nt); dragData = null; return; }
-        if (dragData && dragData.type === 'move') { var els = data.sections[dragData.sec].columns[dragData.col].elements; var mv = els.splice(dragData.el, 1)[0]; data.sections[tS].columns[tC].elements.push(mv); changed(); render(); }
-        dragData = null;
+    // ─── DnD — position-aware v1.5 ───
+    function onElDragStart(e) {
+        var w = e.target.closest('.b-element'); if (!w) return;
+        dragData = { type: 'move', sec: +w.dataset.sec, col: +w.dataset.col, el: +w.dataset.el };
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', 'move');
+        w.style.opacity = '0.35';
     }
+    function onElDragEnd(e) {
+        var w = e.target.closest('.b-element'); if (w) w.style.opacity = '';
+        hideDndInd(); dragData = null;
+    }
+    function onColDragOver(e) {
+        e.preventDefault();
+        var col = e.currentTarget;
+        col.classList.add('b-col-over');
+        e.dataTransfer.dropEffect = 'move';
+        _dropIdx = calcDropIdx(col, e.clientY);
+        showDndInd(col, _dropIdx);
+    }
+    function onColDragLeave(e) {
+        var col = e.currentTarget;
+        var rel = e.relatedTarget;
+        if (rel && col.contains(rel)) return;
+        col.classList.remove('b-col-over');
+        hideDndInd();
+    }
+    function onColDrop(e) {
+        e.preventDefault();
+        var col = e.currentTarget;
+        col.classList.remove('b-col-over');
+        hideDndInd();
+        var tS = +col.dataset.sec, tC = +col.dataset.col;
+        var idx = (_dropIdx >= 0) ? _dropIdx : data.sections[tS].columns[tC].elements.length;
+
+        // Neues Element von Sidebar
+        var nt = e.dataTransfer.getData('element-type');
+        if (nt) {
+            var ne = window.LPBuilderElements ? LPBuilderElements.create(nt) : { id: 'e_' + rnd(), type: nt, content: {}, styles: {} };
+            data.sections[tS].columns[tC].elements.splice(idx, 0, ne);
+            changed(); render(); selectElement(tS, tC, idx);
+            dragData = null; _dropIdx = -1;
+            return;
+        }
+
+        // Bestehendes Element verschieben
+        if (dragData && dragData.type === 'move') {
+            var srcEls = data.sections[dragData.sec].columns[dragData.col].elements;
+            var mv = srcEls.splice(dragData.el, 1)[0];
+            if (mv) {
+                // Index korrigieren bei gleicher Spalte
+                if (dragData.sec === tS && dragData.col === tC && dragData.el < idx) idx--;
+                data.sections[tS].columns[tC].elements.splice(idx, 0, mv);
+                changed(); render();
+            }
+        }
+        dragData = null; _dropIdx = -1;
+    }
+
     function initSectionDnD() {
         document.querySelectorAll('.b-section').forEach(function(sec) {
             var h = sec.querySelector('.b-sec-drag'); if (!h) return;
