@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v1.6
- * Fix: icon Element rendert FontAwesome, FA-CSS eingebunden
+ * glulando.de — Visual Page Builder Controller v1.7
+ * Fix: image/button Alignment-Wrapper in Publish-HTML
  */
 namespace Glulando\Controllers;
 
@@ -111,7 +111,6 @@ class LandingPageBuilderController
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $userId = $GLOBALS['auth_user']->sub ?? 0;
-        $id = $params['id'] ?? '';
 
         $in = json_decode(file_get_contents('php://input'), true) ?: [];
         $pageData = $in['pageData'] ?? null;
@@ -121,6 +120,7 @@ class LandingPageBuilderController
             return;
         }
 
+        $id = $params['id'] ?? '';
         $pageId = ($id && $id !== 'new') ? (int)$id : 0;
         $calc = new PageCreditCalculator();
         $result = $calc->canPublish($pageData, $pageId, $wid, $userId);
@@ -212,7 +212,6 @@ class LandingPageBuilderController
         $text = $gs['textColor'] ?? '#1f2937';
         $font = $gs['fontFamily'] ?? 'Inter';
 
-        // FontAwesome + Google Font einbinden
         $html = "<link rel=\"stylesheet\" href=\"https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css\">\n";
         $html .= "<link href=\"https://fonts.googleapis.com/css2?family=" . urlencode($font) . ":wght@400;600;700;800&display=swap\" rel=\"stylesheet\">\n";
         $html .= "<style>:root{--primary:{$primary};--bg:{$bg};--text:{$text};--font:{$font}}*{box-sizing:border-box;margin:0;padding:0}body{font-family:var(--font),system-ui,sans-serif;color:var(--text);background:var(--bg);line-height:1.6}img{max-width:100%;height:auto}a{color:inherit;text-decoration:none}@media(max-width:768px){section>div>div[style*='grid']{grid-template-columns:1fr!important}}</style>\n";
@@ -236,23 +235,61 @@ class LandingPageBuilderController
 
     private function renderElement(array $el, string $primary): string
     {
-        $t = $el['type'] ?? ''; $c = $el['content'] ?? []; $s = $el['styles'] ?? []; $st = $this->stylesToCss($s);
-        return match($t) {
-            'headline' => '<' . ($c['tag'] ?? 'h2') . " style=\"{$st}\">" . ($c['html'] ?? htmlspecialchars($c['text'] ?? '')) . '</' . ($c['tag'] ?? 'h2') . ">\n",
-            'text' => "<div style=\"{$st}\">" . ($c['html'] ?? htmlspecialchars($c['text'] ?? '')) . "</div>\n",
-            'image' => ($src = htmlspecialchars($c['src'] ?? $c['url'] ?? '')) ? "<img src=\"{$src}\" alt=\"" . htmlspecialchars($c['alt'] ?? '') . "\" style=\"max-width:100%;border-radius:" . ($c['borderRadius'] ?? '8px') . ";{$st}\" loading=\"lazy\">\n" : '',
-            'button' => "<a href=\"" . htmlspecialchars($c['url'] ?? '#') . "\" style=\"display:inline-block;background:" . ($s['bgColor'] ?? $primary) . ";color:" . ($s['color'] ?? '#fff') . ";padding:" . ($s['padding'] ?? '14px 32px') . ";border-radius:" . ($s['borderRadius'] ?? '12px') . ";font-size:" . ($s['fontSize'] ?? '18px') . ";font-weight:700;text-decoration:none\">" . htmlspecialchars($c['text'] ?? 'Klick') . "</a>\n",
-            'video' => $this->rVideo($c, $st),
-            'divider' => "<hr style=\"border:none;border-top:" . ($s['thickness'] ?? '1') . "px solid " . ($s['color'] ?? '#e2e8f0') . ";margin:" . ($s['margin'] ?? '24px 0') . "\">\n",
-            'spacer' => "<div style=\"height:" . ($c['height'] ?? '40px') . "\"></div>\n",
-            'list' => $this->rList($c, $st),
-            'testimonial' => $this->rTestimonial($c, $st),
-            'faq' => $this->rFaq($c),
-            'html' => ($c['html'] ?? '') . "\n",
-            'price_box' => $this->rPriceBox($c, $s, $primary),
-            'icon' => $this->rIcon($c, $s, $primary),
-            default => PageElementRendererV2::render($el, $primary) ?? '',
-        };
+        $t = $el['type'] ?? '';
+        $c = $el['content'] ?? [];
+        $s = $el['styles'] ?? [];
+        $e = fn(string $v): string => htmlspecialchars($v, ENT_QUOTES);
+
+        switch ($t) {
+            case 'headline':
+                $tag = $c['tag'] ?? 'h2';
+                $st = $this->stylesToCss($s);
+                return "<{$tag} style=\"{$st}\">" . ($c['html'] ?? $e($c['text'] ?? '')) . "</{$tag}>\n";
+
+            case 'text':
+                $st = $this->stylesToCss($s);
+                return "<div style=\"{$st}\">" . ($c['html'] ?? $e($c['text'] ?? '')) . "</div>\n";
+
+            case 'image':
+                $src = $e($c['src'] ?? $c['url'] ?? '');
+                if (!$src) return '';
+                $mw = $s['maxWidth'] ?? '100%';
+                $h = $s['height'] ?? '';
+                $fit = $s['objectFit'] ?? 'cover';
+                $align = $s['textAlign'] ?? 'center';
+                $justify = match($align) { 'left' => 'flex-start', 'right' => 'flex-end', default => 'center' };
+                $imgSt = "max-width:{$mw};width:100%;display:block;border-radius:" . ($c['borderRadius'] ?? '8px');
+                if ($h && $h !== 'auto') $imgSt .= ";height:{$h};object-fit:{$fit}";
+                return "<div style=\"display:flex;justify-content:{$justify}\"><img src=\"{$src}\" alt=\"" . $e($c['alt'] ?? '') . "\" style=\"{$imgSt}\" loading=\"lazy\"></div>\n";
+
+            case 'button':
+                $bg = $s['bgColor'] ?? $primary;
+                $align = $s['textAlign'] ?? 'center';
+                $bw = ($s['btnWidth'] ?? 'auto') === '100%' ? 'display:block;width:100%' : 'display:inline-block';
+                $outline = $bg === 'transparent' ? ';border:2px solid ' . ($s['color'] ?? $primary) : '';
+                return "<div style=\"text-align:{$align}\"><a href=\"" . $e($c['url'] ?? '#') . "\" style=\"{$bw};background:{$bg};color:" . ($s['color'] ?? '#fff') . ";padding:" . ($s['padding'] ?? '14px 32px') . ";border-radius:" . ($s['borderRadius'] ?? '12px') . ";font-size:" . ($s['fontSize'] ?? '18px') . ";font-weight:700;text-decoration:none;text-align:center{$outline}\">" . $e($c['text'] ?? 'Button') . "</a></div>\n";
+
+            case 'video':
+                return $this->rVideo($c, $this->stylesToCss($s));
+            case 'divider':
+                return "<hr style=\"border:none;border-top:" . ($s['thickness'] ?? '1') . "px solid " . ($s['color'] ?? '#e2e8f0') . ";margin:" . ($s['margin'] ?? '24px 0') . "\">\n";
+            case 'spacer':
+                return "<div style=\"height:" . ($c['height'] ?? '40px') . "\"></div>\n";
+            case 'list':
+                return $this->rList($c, $this->stylesToCss($s));
+            case 'testimonial':
+                return $this->rTestimonial($c, $this->stylesToCss($s));
+            case 'faq':
+                return $this->rFaq($c);
+            case 'html':
+                return ($c['html'] ?? '') . "\n";
+            case 'price_box':
+                return $this->rPriceBox($c, $s, $primary);
+            case 'icon':
+                return $this->rIcon($c, $s, $primary);
+            default:
+                return PageElementRendererV2::render($el, $primary) ?? '';
+        }
     }
 
     private function rIcon(array $c, array $s, string $primary): string
@@ -265,7 +302,7 @@ class LandingPageBuilderController
         return "<div style=\"text-align:{$align}\"><i class=\"fas {$icon}\" style=\"font-size:{$size};color:{$color}\"></i>{$text}</div>\n";
     }
 
-    private function rVideo(array $c, string $st): string { $url = $c['embedUrl'] ?? ''; if (!$url) return ''; return "<div style=\"position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden;{$st}\"><iframe src=\"" . htmlspecialchars($url) . "\" style=\"position:absolute;inset:0;width:100%;height:100%\" frameborder=\"0\" allowfullscreen loading=\"lazy\"></iframe></div>\n"; }
+    private function rVideo(array $c, string $st): string { $url = $c['embedUrl'] ?? ''; if (!$url) return ''; return "<div style=\"position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden\"><iframe src=\"" . htmlspecialchars($url) . "\" style=\"position:absolute;inset:0;width:100%;height:100%\" frameborder=\"0\" allowfullscreen loading=\"lazy\"></iframe></div>\n"; }
     private function rList(array $c, string $st): string { $h = "<ul style=\"list-style:none;padding:0;{$st}\">\n"; foreach ($c['items'] ?? [] as $i) { $t = is_array($i) ? htmlspecialchars($i['text'] ?? '') : htmlspecialchars($i); $h .= "<li style=\"display:flex;gap:8px;margin-bottom:8px\"><span style=\"color:var(--primary);font-weight:700\">" . ($c['icon'] ?? '✓') . "</span><span>{$t}</span></li>\n"; } return $h . "</ul>\n"; }
     private function rTestimonial(array $c, string $st): string { $stars = str_repeat('★', (int)($c['rating'] ?? 5)); return "<div style=\"background:#f8fafc;border-radius:16px;padding:24px;{$st}\"><div style=\"color:#f59e0b;margin-bottom:8px\">{$stars}</div><p style=\"font-style:italic;margin-bottom:12px\">\"" . htmlspecialchars($c['quote'] ?? $c['text'] ?? '') . "\"</p><div style=\"font-weight:600\">" . htmlspecialchars($c['author'] ?? '') . "</div></div>\n"; }
     private function rFaq(array $c): string { $h = ''; foreach ($c['items'] ?? [] as $f) { $h .= "<details style=\"background:#f8fafc;border-radius:12px;padding:16px;margin-bottom:8px\"><summary style=\"font-weight:600;cursor:pointer\">" . htmlspecialchars($f['question'] ?? $f['q'] ?? '') . "</summary><p style=\"margin-top:12px;opacity:.8\">" . htmlspecialchars($f['answer'] ?? $f['a'] ?? '') . "</p></details>\n"; } return $h; }
