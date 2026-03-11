@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Elements v1.4
- * Dark-mode-aware canvas preview renderers
+ * glulando.de — Visual Page Builder Elements v1.5
+ * Countdown: 4 Varianten (dark, gradient, minimal, urgent)
  */
 window.LPBuilderElements = (function() {
 
@@ -17,18 +17,18 @@ window.LPBuilderElements = (function() {
     function create(type) {
         const id = 'e_' + Math.random().toString(36).substr(2, 6);
         const defaults = {
-            headline:    { content: { text: 'Neue Überschrift', tag: 'h2', html: '' }, styles: { fontSize: '32px', fontWeight: '700', textAlign: 'center', color: '' } },
+            headline:    { content: { text: 'Neue \u00dcberschrift', tag: 'h2', html: '' }, styles: { fontSize: '32px', fontWeight: '700', textAlign: 'center', color: '' } },
             text:        { content: { html: '<p>Text hier eingeben...</p>' }, styles: { fontSize: '16px', textAlign: 'left' } },
             image:       { content: { src: '', alt: '', borderRadius: '8px' }, styles: { maxWidth: '100%', height: '', objectFit: 'cover', textAlign: 'center' } },
             button:      { content: { text: 'Jetzt starten', url: '#', subtext: '' }, styles: { bgColor: '', color: '#ffffff', fontSize: '18px', padding: '14px 32px', borderRadius: '12px', textAlign: 'center', btnWidth: 'auto' } },
             video:       { content: { video_id: '', video_type: 'youtube', video_url: '', embedUrl: '' }, styles: {} },
             divider:     { content: {}, styles: { color: '#e2e8f0', thickness: '1', margin: '24px 0' } },
             spacer:      { content: { height: '40px' }, styles: {} },
-            list:        { content: { items: ['Vorteil 1', 'Vorteil 2', 'Vorteil 3'], icon: '✓' }, styles: {} },
+            list:        { content: { items: ['Vorteil 1', 'Vorteil 2', 'Vorteil 3'], icon: '\u2713' }, styles: {} },
             testimonial: { content: { quote: 'Tolles Produkt!', author: 'Max M.', role: 'Kunde', rating: 5 }, styles: {} },
-            price_box:   { content: { price: '47', currency: '€', label: 'Einmalzahlung', button_text: 'Jetzt kaufen', features: ['Feature 1','Feature 2','Feature 3'], badge: '' }, styles: {} },
+            price_box:   { content: { price: '47', currency: '\u20ac', label: 'Einmalzahlung', button_text: 'Jetzt kaufen', features: ['Feature 1','Feature 2','Feature 3'], badge: '' }, styles: {} },
             faq:         { content: { items: [{ q: 'Frage 1?', a: 'Antwort 1' }, { q: 'Frage 2?', a: 'Antwort 2' }], variant: 'stacked_cards' }, styles: {} },
-            countdown:   { content: { mode: 'evergreen', duration: 15, label: 'Angebot endet in:', expired_text: 'Abgelaufen' }, styles: {} },
+            countdown:   { content: { mode: 'evergreen', variant: 'dark', duration: 15, label: 'Angebot endet in:', expired_action: 'text', expired_text: 'Abgelaufen' }, styles: {} },
             icon:        { content: { icon: 'fa-star', text: '', size: '48px' }, styles: { color: '', textAlign: 'center' } },
             html:        { content: { html: '<!-- Custom HTML -->' }, styles: {} },
             columns:     { content: {}, styles: {} },
@@ -103,7 +103,7 @@ window.LPBuilderElements = (function() {
     }
 
     function rList(c) {
-        var items = c.items || [], icon = c.icon || '✓';
+        var items = c.items || [], icon = c.icon || '\u2713';
         return '<ul style="list-style:none;padding:0">' + items.map(function(i) {
             var txt = typeof i === 'string' ? i : (i.text || '');
             return '<li style="display:flex;align-items:start;gap:8px;margin-bottom:8px;color:' + tx1() + '"><span style="color:var(--primary,#8b5cf6);font-weight:700;flex-shrink:0">' + icon + '</span><span>' + esc(txt) + '</span></li>';
@@ -111,18 +111,18 @@ window.LPBuilderElements = (function() {
     }
 
     function rTestimonial(c) {
-        var stars = '★'.repeat(c.rating || 5) + '☆'.repeat(5 - (c.rating || 5));
-        return '<div style="background:' + bg2() + ';border-radius:16px;padding:20px;border:1px solid ' + bd1() + '"><div style="color:#f59e0b;margin-bottom:6px;font-size:14px">' + stars + '</div><p style="font-style:italic;margin-bottom:10px;color:' + tx3() + '">"' + esc(c.quote || c.text || '') + '"</p><div style="font-weight:600;font-size:14px;color:' + tx1() + '">' + esc(c.author||'') + (c.role ? ' <span style="opacity:.5">&middot; ' + esc(c.role) + '</span>' : '') + '</div></div>';
+        var stars = '\u2605'.repeat(c.rating || 5) + '\u2606'.repeat(5 - (c.rating || 5));
+        return '<div style="background:' + bg2() + ';border-radius:16px;padding:20px;border:1px solid ' + bd1() + '"><div style="color:#f59e0b;margin-bottom:6px;font-size:14px">' + stars + '</div><p style="font-style:italic;margin-bottom:10px;color:' + tx3() + '">\"' + esc(c.quote || c.text || '') + '\"</p><div style="font-weight:600;font-size:14px;color:' + tx1() + '">' + esc(c.author||'') + (c.role ? ' <span style="opacity:.5">&middot; ' + esc(c.role) + '</span>' : '') + '</div></div>';
     }
 
     function rPriceBox(c, s) {
         var features = (c.features || []).map(function(f) {
             var txt = typeof f === 'string' ? f : (f.text || '');
-            return '<div style="display:flex;align-items:center;gap:6px;font-size:14px;padding:3px 0;color:' + tx1() + '"><span style="color:#10b981;font-weight:700">✓</span> ' + esc(txt) + '</div>';
+            return '<div style="display:flex;align-items:center;gap:6px;font-size:14px;padding:3px 0;color:' + tx1() + '"><span style="color:#10b981;font-weight:700">\u2713</span> ' + esc(txt) + '</div>';
         }).join('');
         return '<div style="background:' + bg2() + ';border:2px solid ' + bd1() + ';border-radius:16px;padding:24px;text-align:center">'
             + (c.badge ? '<span style="background:var(--primary,#8b5cf6);color:#fff;font-size:11px;font-weight:700;padding:3px 12px;border-radius:20px;display:inline-block;margin-bottom:8px">' + esc(c.badge) + '</span>' : '')
-            + '<div style="font-size:42px;font-weight:800;line-height:1;color:' + tx1() + '">' + esc(c.price||'0') + '<span style="font-size:18px">' + esc(c.currency||'€') + '</span></div>'
+            + '<div style="font-size:42px;font-weight:800;line-height:1;color:' + tx1() + '">' + esc(c.price||'0') + '<span style="font-size:18px">' + esc(c.currency||'\u20ac') + '</span></div>'
             + '<div style="font-size:13px;color:' + tx2() + ';margin:4px 0 16px">' + esc(c.label||'') + '</div>'
             + '<div style="text-align:left;max-width:260px;margin:0 auto 16px">' + features + '</div>'
             + '<span style="display:inline-block;background:var(--primary,#8b5cf6);color:#fff;padding:12px 28px;border-radius:12px;font-weight:700;font-size:16px">' + esc(c.button_text||'Kaufen') + '</span></div>';
@@ -140,42 +140,55 @@ window.LPBuilderElements = (function() {
     function rFaqCards(items) {
         var shadow = dk() ? '0 1px 3px rgba(0,0,0,.3)' : '0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06)';
         return '<div style="display:flex;flex-direction:column;gap:12px">' + items.map(function(f) {
-            var q = esc(f.question || f.q || '');
-            var a = esc(f.answer || f.a || '');
-            return '<details style="background:' + bg1() + ';border-radius:12px;padding:18px 20px;box-shadow:' + shadow + ';border:1px solid ' + bd1() + '">'
-                + '<summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center">'
-                + '<span>' + q + '</span><span style="color:' + ph() + ';font-size:18px;flex-shrink:0;margin-left:12px">+</span></summary>'
-                + '<p style="margin-top:12px;padding-top:12px;border-top:1px solid ' + bd1() + ';color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>';
+            var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || '');
+            return '<details style="background:' + bg1() + ';border-radius:12px;padding:18px 20px;box-shadow:' + shadow + ';border:1px solid ' + bd1() + '"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:' + ph() + ';font-size:18px;flex-shrink:0;margin-left:12px">+</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid ' + bd1() + ';color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>';
         }).join('') + '</div>';
     }
 
     function rFaqDivider(items) {
         return '<div style="border:1px solid ' + bd1() + ';border-radius:12px;overflow:hidden;background:' + bg1() + '">' + items.map(function(f, i) {
-            var q = esc(f.question || f.q || '');
-            var a = esc(f.answer || f.a || '');
+            var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || '');
             var border = i > 0 ? 'border-top:1px solid ' + bd1() + ';' : '';
-            return '<details style="' + border + '">'
-                + '<summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';padding:16px 20px;list-style:none;display:flex;justify-content:space-between;align-items:center">'
-                + '<span>' + q + '</span><span style="color:' + ph() + ';font-size:12px;flex-shrink:0;margin-left:12px">&#9660;</span></summary>'
-                + '<div style="padding:0 20px 16px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</div></details>';
+            return '<details style="' + border + '"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';padding:16px 20px;list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:' + ph() + ';font-size:12px;flex-shrink:0;margin-left:12px">&#9660;</span></summary><div style="padding:0 20px 16px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</div></details>';
         }).join('') + '</div>';
     }
 
     function rFaqAccent(items) {
         return '<div style="display:flex;flex-direction:column;gap:10px">' + items.map(function(f) {
-            var q = esc(f.question || f.q || '');
-            var a = esc(f.answer || f.a || '');
-            return '<details style="background:' + bg1() + ';border-radius:10px;border-left:4px solid var(--primary,#8b5cf6);padding:16px 20px;box-shadow:0 1px 2px rgba(0,0,0,' + (dk()?'.3':'.05') + ');border:1px solid ' + bd1() + ';border-left:4px solid var(--primary,#8b5cf6)">'
-                + '<summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center">'
-                + '<span>' + q + '</span><span style="color:var(--primary,#8b5cf6);font-size:18px;flex-shrink:0;margin-left:12px">&#8250;</span></summary>'
-                + '<p style="margin-top:12px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>';
+            var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || '');
+            return '<details style="background:' + bg1() + ';border-radius:10px;padding:16px 20px;box-shadow:0 1px 2px rgba(0,0,0,' + (dk()?'.3':'.05') + ');border:1px solid ' + bd1() + ';border-left:4px solid var(--primary,#8b5cf6)"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:var(--primary,#8b5cf6);font-size:18px;flex-shrink:0;margin-left:12px">&#8250;</span></summary><p style="margin-top:12px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>';
         }).join('') + '</div>';
     }
 
+    /* ─── Countdown: 4 Varianten ─── */
     function rCountdown(c) {
-        return '<div style="background:#1e293b;border-radius:12px;padding:16px;text-align:center;color:#fff"><div style="font-size:13px;opacity:.7;margin-bottom:8px">' + esc(c.label||'') + '</div><div style="display:flex;justify-content:center;gap:8px">'
-            + ['Std','Min','Sek'].map(function(l) { return '<div><span style="display:inline-block;background:#334155;padding:8px 12px;border-radius:8px;font-family:monospace;font-size:24px;font-weight:700;min-width:48px">00</span><div style="font-size:10px;opacity:.5;margin-top:4px">' + l + '</div></div>'; }).join('<span style="font-size:24px;font-weight:700;opacity:.3;margin-top:6px">:</span>')
-            + '</div></div>';
+        var v = c.variant || 'dark';
+        var label = esc(c.label || 'Angebot endet in:');
+        var ea = c.expired_action || 'text';
+        var badge = '';
+        if (ea === 'redirect') badge = '<span style="display:inline-block;margin-top:6px;font-size:10px;opacity:.5;background:rgba(255,255,255,.1);padding:2px 8px;border-radius:4px"><i class="fas fa-external-link-alt"></i> Redirect nach Ablauf</span>';
+        else if (ea === 'optin') badge = '<span style="display:inline-block;margin-top:6px;font-size:10px;opacity:.5;background:rgba(255,255,255,.1);padding:2px 8px;border-radius:4px"><i class="fas fa-envelope"></i> Opt-in nach Ablauf</span>';
+        else if (ea === 'html') badge = '<span style="display:inline-block;margin-top:6px;font-size:10px;opacity:.5;background:rgba(255,255,255,.1);padding:2px 8px;border-radius:4px"><i class="fas fa-code"></i> Custom HTML nach Ablauf</span>';
+
+        var digits = function(bg2col) {
+            return ['Std','Min','Sek'].map(function(l) {
+                return '<div><span style="display:inline-block;background:' + bg2col + ';padding:8px 12px;border-radius:8px;font-family:monospace;font-size:24px;font-weight:700;min-width:48px">00</span><div style="font-size:10px;opacity:.5;margin-top:4px">' + l + '</div></div>';
+            }).join('<span style="font-size:24px;font-weight:700;opacity:.3;margin-top:6px">:</span>');
+        };
+
+        if (v === 'gradient') {
+            return '<div style="background:linear-gradient(135deg,#dc2626,#991b1b);border-radius:12px;padding:16px;text-align:center;color:#fff"><div style="font-size:13px;opacity:.8;margin-bottom:8px">' + label + '</div><div style="display:flex;justify-content:center;gap:8px">' + digits('rgba(0,0,0,.25)') + '</div>' + badge + '</div>';
+        }
+        if (v === 'minimal') {
+            var tc = dk() ? '#e2e8f0' : '#1f2937';
+            var bc = dk() ? '#334155' : '#f1f5f9';
+            return '<div style="border-radius:12px;padding:16px;text-align:center;color:' + tc + ';border:1px solid ' + bd1() + '"><div style="font-size:13px;opacity:.6;margin-bottom:8px">' + label + '</div><div style="display:flex;justify-content:center;gap:8px">' + digits(bc) + '</div>' + (badge ? badge.replace('rgba(255,255,255,.1)', bc) : '') + '</div>';
+        }
+        if (v === 'urgent') {
+            return '<div style="background:linear-gradient(135deg,#f59e0b,#ef4444);border-radius:12px;padding:16px;text-align:center;color:#fff;animation:lp-cd-pulse 2s infinite"><style>@keyframes lp-cd-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}</style><div style="font-size:13px;font-weight:700;margin-bottom:8px;text-transform:uppercase;letter-spacing:1px">\u26a0 ' + label + '</div><div style="display:flex;justify-content:center;gap:8px">' + digits('rgba(0,0,0,.2)') + '</div>' + badge + '</div>';
+        }
+        // dark (default)
+        return '<div style="background:#1e293b;border-radius:12px;padding:16px;text-align:center;color:#fff"><div style="font-size:13px;opacity:.7;margin-bottom:8px">' + label + '</div><div style="display:flex;justify-content:center;gap:8px">' + digits('#334155') + '</div>' + badge + '</div>';
     }
 
     function rIcon(c, s) {
