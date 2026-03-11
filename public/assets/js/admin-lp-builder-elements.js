@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Elements v1.7
- * Countdown: 4 Layouts + Tage + neue Slider-Dauer
+ * glulando.de — Visual Page Builder Elements v1.8
+ * Icon V2: Emoji + FA support via LPBuilderIconV2
  */
 window.LPBuilderElements = (function() {
 
@@ -29,7 +29,7 @@ window.LPBuilderElements = (function() {
             price_box:   { content: { price: '47', currency: '\u20ac', label: 'Einmalzahlung', button_text: 'Jetzt kaufen', features: ['Feature 1','Feature 2','Feature 3'], badge: '' }, styles: {} },
             faq:         { content: { items: [{ q: 'Frage 1?', a: 'Antwort 1' }, { q: 'Frage 2?', a: 'Antwort 2' }], variant: 'stacked_cards' }, styles: {} },
             countdown:   { content: { mode: 'evergreen', variant: 'dark', layout: 'default', duration_days: 0, duration_hours: 0, duration_minutes: 15, show_days: false, label: 'Angebot endet in:', expired_action: 'text', expired_text: 'Abgelaufen' }, styles: {} },
-            icon:        { content: { icon: 'fa-star', text: '', size: '48px' }, styles: { color: '', textAlign: 'center' } },
+            icon:        { content: { icon: '\u2b50', icon_type: 'emoji', text: '', size: '48px' }, styles: { color: '', textAlign: 'center' } },
             html:        { content: { html: '<!-- Custom HTML -->' }, styles: {} },
             columns:     { content: {}, styles: {} },
         };
@@ -77,50 +77,41 @@ window.LPBuilderElements = (function() {
         var v = c.variant || 'dark', lay = c.layout || 'default', label = esc(c.label || 'Angebot endet in:');
         var showDays = c.show_days;
         var ea = c.expired_action || 'text';
-        // Color scheme
         var wrapStyle, digitBg, txtCol = '#fff', anim = '', labelExtra = '';
         if (v === 'gradient') { wrapStyle = 'background:linear-gradient(135deg,#dc2626,#991b1b)'; digitBg = 'rgba(0,0,0,.25)'; }
         else if (v === 'minimal') { var tc = dk() ? '#e2e8f0' : '#1f2937'; var bc = dk() ? '#334155' : '#f1f5f9'; wrapStyle = 'border:1px solid ' + bd1() + ';color:' + tc; digitBg = bc; txtCol = tc; }
         else if (v === 'urgent') { wrapStyle = 'background:linear-gradient(135deg,#f59e0b,#ef4444)'; digitBg = 'rgba(0,0,0,.2)'; anim = '<style>@keyframes lp-cd-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}</style>'; labelExtra = 'text-transform:uppercase;letter-spacing:1px;font-weight:700;'; }
         else { wrapStyle = 'background:#1e293b'; digitBg = '#334155'; }
-        // Badge
         var badge = '';
         if (ea === 'redirect') badge = '<i class="fas fa-external-link-alt"></i> Redirect';
         else if (ea === 'optin') badge = '<i class="fas fa-envelope"></i> Opt-in';
         else if (ea === 'html') badge = '<i class="fas fa-code"></i> Custom HTML';
         var badgeHtml = badge ? '<span style="display:inline-block;margin-top:6px;font-size:10px;opacity:.4;background:rgba(128,128,128,.15);padding:2px 8px;border-radius:4px">' + badge + '</span>' : '';
-        // Digit labels
         var units = showDays ? ['Tage','Std','Min','Sek'] : ['Std','Min','Sek'];
-
-        // Layout: default — centered blocks
         if (lay === 'default') {
-            var dHtml = units.map(function(l) {
-                return '<div><span style="display:inline-block;background:' + digitBg + ';padding:8px 12px;border-radius:8px;font-family:monospace;font-size:24px;font-weight:700;min-width:48px">00</span><div style="font-size:10px;opacity:.5;margin-top:4px">' + l + '</div></div>';
-            }).join('<span style="font-size:24px;font-weight:700;opacity:.3;margin-top:6px">:</span>');
+            var dHtml = units.map(function(l) { return '<div><span style="display:inline-block;background:' + digitBg + ';padding:8px 12px;border-radius:8px;font-family:monospace;font-size:24px;font-weight:700;min-width:48px">00</span><div style="font-size:10px;opacity:.5;margin-top:4px">' + l + '</div></div>'; }).join('<span style="font-size:24px;font-weight:700;opacity:.3;margin-top:6px">:</span>');
             return anim + '<div style="' + wrapStyle + ';border-radius:12px;padding:16px;text-align:center;color:' + txtCol + (v==='urgent'?';animation:lp-cd-pulse 2s infinite':'') + '"><div style="font-size:13px;opacity:.7;margin-bottom:8px;' + labelExtra + '">' + (v==='urgent'?'\u26a0 ':'') + label + '</div><div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap">' + dHtml + '</div>' + badgeHtml + '</div>';
         }
-        // Layout: boxed — separate bordered boxes
         if (lay === 'boxed') {
-            var bHtml = units.map(function(l) {
-                return '<div style="background:' + digitBg + ';border-radius:12px;padding:12px 8px;text-align:center;min-width:56px;flex:1;max-width:72px"><div style="font-family:monospace;font-size:28px;font-weight:800;line-height:1.2">00</div><div style="font-size:9px;opacity:.5;margin-top:4px;text-transform:uppercase;letter-spacing:1px">' + l + '</div></div>';
-            }).join('');
+            var bHtml = units.map(function(l) { return '<div style="background:' + digitBg + ';border-radius:12px;padding:12px 8px;text-align:center;min-width:56px;flex:1;max-width:72px"><div style="font-family:monospace;font-size:28px;font-weight:800;line-height:1.2">00</div><div style="font-size:9px;opacity:.5;margin-top:4px;text-transform:uppercase;letter-spacing:1px">' + l + '</div></div>'; }).join('');
             return anim + '<div style="' + wrapStyle + ';border-radius:16px;padding:20px;text-align:center;color:' + txtCol + (v==='urgent'?';animation:lp-cd-pulse 2s infinite':'') + '"><div style="font-size:13px;opacity:.7;margin-bottom:12px;' + labelExtra + '">' + (v==='urgent'?'\u26a0 ':'') + label + '</div><div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap">' + bHtml + '</div>' + badgeHtml + '</div>';
         }
-        // Layout: inline — horizontal single line
         if (lay === 'inline') {
-            var iDigits = units.map(function(l) {
-                return '<span style="font-family:monospace;font-weight:700;font-size:20px">00</span><span style="font-size:10px;opacity:.5;margin-right:4px">' + l[0] + '</span>';
-            }).join('<span style="opacity:.3;margin:0 2px">:</span>');
+            var iDigits = units.map(function(l) { return '<span style="font-family:monospace;font-weight:700;font-size:20px">00</span><span style="font-size:10px;opacity:.5;margin-right:4px">' + l[0] + '</span>'; }).join('<span style="opacity:.3;margin:0 2px">:</span>');
             return anim + '<div style="' + wrapStyle + ';border-radius:10px;padding:12px 20px;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;color:' + txtCol + (v==='urgent'?';animation:lp-cd-pulse 2s infinite':'') + '"><span style="font-size:13px;opacity:.7;' + labelExtra + '">' + (v==='urgent'?'\u26a0 ':'') + label + '</span><span style="display:flex;align-items:baseline;gap:2px">' + iDigits + '</span></div>';
         }
-        // Layout: banner — full-width bar
-        var banDigits = units.map(function(l) {
-            return '<div style="text-align:center"><div style="background:' + digitBg + ';padding:6px 10px;border-radius:6px;font-family:monospace;font-size:22px;font-weight:700;min-width:44px">00</div><div style="font-size:9px;opacity:.4;margin-top:2px">' + l + '</div></div>';
-        }).join('<span style="font-size:20px;font-weight:700;opacity:.3">:</span>');
+        var banDigits = units.map(function(l) { return '<div style="text-align:center"><div style="background:' + digitBg + ';padding:6px 10px;border-radius:6px;font-family:monospace;font-size:22px;font-weight:700;min-width:44px">00</div><div style="font-size:9px;opacity:.4;margin-top:2px">' + l + '</div></div>'; }).join('<span style="font-size:20px;font-weight:700;opacity:.3">:</span>');
         return anim + '<div style="' + wrapStyle + ';border-radius:8px;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;color:' + txtCol + (v==='urgent'?';animation:lp-cd-pulse 2s infinite':'') + '"><div style="font-size:14px;font-weight:600;' + labelExtra + '">' + (v==='urgent'?'\u26a0 ':'') + label + '</div><div style="display:flex;align-items:center;gap:6px">' + banDigits + '</div></div>';
     }
 
-    function rIcon(c, s) { return '<div style="text-align:' + (s.textAlign||'center') + '"><i class="fas ' + (c.icon||'fa-star') + '" style="font-size:' + (c.size||'48px') + ';color:' + (s.color||'var(--primary,#8b5cf6)') + '"></i>' + (c.text ? '<div style="margin-top:8px;font-size:14px;color:' + tx1() + '">' + esc(c.text) + '</div>' : '') + '</div>'; }
+    /* ─── Icon V2: Emoji + FontAwesome ─── */
+    function rIcon(c, s) {
+        if (window.LPBuilderIconV2) return LPBuilderIconV2.render(c, s);
+        var icon = c.icon || '\u2b50', size = c.size || '48px', color = s.color || 'var(--primary,#8b5cf6)', align = s.textAlign || 'center';
+        var isEmoji = !icon.startsWith('fa-');
+        var iconHtml = isEmoji ? '<span style="font-size:' + size + ';line-height:1.2;display:inline-block">' + icon + '</span>' : '<i class="fas ' + icon + '" style="font-size:' + size + ';color:' + color + '"></i>';
+        return '<div style="text-align:' + align + '">' + iconHtml + (c.text ? '<div style="margin-top:8px;font-size:14px;color:' + tx1() + '">' + esc(c.text) + '</div>' : '') + '</div>';
+    }
 
     function onEdit(el) {
         var wrap = el.closest('.b-element'); if (!wrap) return;
