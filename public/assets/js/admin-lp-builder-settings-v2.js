@@ -1,6 +1,6 @@
 /**
- * glulando.de — Page Builder Settings V2 v1.6
- * v1.6 — sticky_cta: position, btn_color, dismissible settings
+ * glulando.de — Page Builder Settings V2 v1.7
+ * v1.7 — trust_badges: variant, icon_color, bg_color settings
  */
 (function() {
     var S = window.LPBuilderSettings;
@@ -109,7 +109,10 @@
         },
         trust_badges: function(c) {
             var badges = c.badges||[];
-            var h = '<div class="b-set-group"><label>Badges ('+badges.length+')</label>';
+            var h = sf('Variante',c.variant||'cards',[['cards','Karten'],['banner','Banner'],['minimal','Minimal']],'variant')
+                + cf('Icon-Farbe',c.icon_color||'#10b981','icon_color','content')
+                + cf('Hintergrund',c.bg_color||'#f8fafc','bg_color','content');
+            h += '<div class="b-set-group"><label>Badges ('+badges.length+')</label>';
             badges.forEach(function(b,i) {
                 h += '<div style="display:flex;gap:4px;margin-bottom:4px">'
                     + '<input type="text" value="'+esc(b.icon||'')+'" placeholder="fa-icon" style="width:100px" onchange="LPBuilderSettingsV2.updateBadge('+i+',\'icon\',this.value)">'
@@ -117,6 +120,7 @@
                     + '<button onclick="LPBuilderSettingsV2.removeBadge('+i+')" style="color:#ef4444"><i class="fas fa-times"></i></button></div>';
             });
             h += '<button class="b-set-btn-sm" onclick="LPBuilderSettingsV2.addBadge()"><i class="fas fa-plus"></i> Badge</button></div>';
+            h += '<div class="b-set-group"><p class="b-set-hint"><i class="fas fa-info-circle" style="margin-right:4px"></i>Icons: fa-shield-alt, fa-lock, fa-undo, fa-headset, fa-check-circle, fa-award, fa-star, fa-heart, fa-thumbs-up</p></div>';
             return h;
         },
         star_rating: function(c) {
@@ -227,7 +231,7 @@
         addPlan: function() { var el=getEl(); if(el) { el.content.plans.push({name:'Neu',price:'0',currency:'\u20ac',period:'/Mo',features:[],btn_text:'Waehlen',highlight:false}); refresh(); } },
         removePlan: function(i) { var el=getEl(); if(el) { el.content.plans.splice(i,1); refresh(); } },
         updateBadge: function(i,k,v) { var el=getEl(); if(el) { el.content.badges[i][k]=v; refresh(); } },
-        addBadge: function() { var el=getEl(); if(el) { el.content.badges.push({icon:'fa-check',label:'Neu'}); refresh(); } },
+        addBadge: function() { var el=getEl(); if(el) { el.content.badges.push({icon:'fa-check-circle',label:'Neu'}); refresh(); } },
         removeBadge: function(i) { var el=getEl(); if(el) { el.content.badges.splice(i,1); refresh(); } },
         updateCounter: function(i,k,v) { var el=getEl(); if(el) { el.content.items[i][k]=v; refresh(); } },
         addCounter: function() { var el=getEl(); if(el) { el.content.items.push({number:'0',suffix:'',label:'Neu'}); refresh(); } },
