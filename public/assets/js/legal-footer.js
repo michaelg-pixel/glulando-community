@@ -1,8 +1,6 @@
 /**
- * glulando — Legal Footer Injector v1.0
- * Injiziert automatisch Legal-Links (Impressum, Datenschutz, AGB)
- * in alle öffentlichen Seiten: Landing Pages, Webinar-Player,
- * Registration, Login, VSL-Seiten.
+ * glulando — Legal Footer Injector v1.1
+ * v1.1 — respects sticky CTA bar: shifts up if CTA at bottom
  */
 (function() {
     const LEGAL_FOOTER_ID = 'gl-legal-footer';
@@ -12,12 +10,19 @@
         { href: '/legal/agb', label: 'AGB' },
     ];
 
-    // Seiten die einen Legal-Footer brauchen
     const PUBLIC_ROUTES = ['/p/', '/legal/', '/login', '/register', '/signup', '/webinars/', '/vsl/', '/guest'];
 
     function shouldInject() {
         const path = location.pathname;
         return PUBLIC_ROUTES.some(r => path.startsWith(r) || path === r.replace(/\/$/, ''));
+    }
+
+    function getStickyCtaHeight() {
+        const cta = document.querySelector('[id^="scta_"]');
+        if (!cta) return 0;
+        const style = window.getComputedStyle(cta);
+        if (style.position === 'fixed' && parseInt(style.bottom) < 50) return cta.offsetHeight || 48;
+        return 0;
     }
 
     function injectFooter() {
@@ -32,9 +37,21 @@
         ).join('<span style="color:#D1D5DB;">|</span>');
 
         document.body.appendChild(footer);
+        adjustForStickyCta();
+    }
 
-        // Body-Padding damit Content nicht hinter Footer verschwindet
-        document.body.style.paddingBottom = '36px';
+    function adjustForStickyCta() {
+        const footer = document.getElementById(LEGAL_FOOTER_ID);
+        if (!footer) return;
+        const ctaH = getStickyCtaHeight();
+        if (ctaH > 0) {
+            /* CTA exists at bottom — footer sits above it */
+            footer.style.bottom = ctaH + 'px';
+            document.body.style.paddingBottom = (36 + ctaH) + 'px';
+        } else {
+            footer.style.bottom = '0';
+            document.body.style.paddingBottom = '36px';
+        }
     }
 
     function removeFooter() {
@@ -42,28 +59,26 @@
         if (f) { f.remove(); document.body.style.paddingBottom = ''; }
     }
 
-    // Bei jedem Routenwechsel prüfen
     if (window.Router && Router.afterEach) {
         Router.afterEach(() => setTimeout(injectFooter, 50));
     }
 
-    // Fallback: MutationObserver auf URL-Änderungen
     let lastPath = location.pathname;
     const obs = new MutationObserver(() => {
         if (location.pathname !== lastPath) {
             lastPath = location.pathname;
             setTimeout(injectFooter, 100);
         }
+        /* Re-check if CTA was added/removed */
+        adjustForStickyCta();
     });
     obs.observe(document.body, { childList: true, subtree: true });
 
-    // Initial
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => setTimeout(injectFooter, 200));
     } else {
         setTimeout(injectFooter, 200);
     }
 
-    // Auch auf popstate (Browser-Navigation)
     window.addEventListener('popstate', () => setTimeout(injectFooter, 100));
 })();
