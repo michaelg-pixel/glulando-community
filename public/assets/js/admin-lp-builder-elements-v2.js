@@ -1,7 +1,6 @@
 /**
- * glulando.de — Page Builder Elements V2 v1.3
- * Erweitert LPBuilderElements um 18 neue Elemente
- * v1.3 — sticky_cta: position, btn_color, dismissible
+ * glulando.de — Page Builder Elements V2 v1.4
+ * v1.4 — trust_badges: 3 variants (cards/banner/minimal), icon_color, bg_color
  */
 (function() {
     var orig = window.LPBuilderElements;
@@ -19,7 +18,7 @@
         ]}, styles:{} },
         popup_button:   { content:{ text:'Mehr erfahren', popup_type:'video', popup_content:'', popup_headline:'', popup_text:'' }, styles:{ bgColor:'#8b5cf6', color:'#fff', padding:'14px 32px', borderRadius:'12px', fontSize:'18px' } },
         sticky_cta:     { content:{ text:'Jetzt sichern', url:'#', bg:'#1e293b', subtext:'', position:'bottom', btn_color:'#8b5cf6', dismissible:false }, styles:{} },
-        trust_badges:   { content:{ badges:[
+        trust_badges:   { content:{ variant:'cards', bg_color:'', icon_color:'#10b981', badges:[
             { icon:'fa-shield-alt', label:'SSL gesichert' },
             { icon:'fa-undo', label:'30 Tage Garantie' },
             { icon:'fa-lock', label:'Sichere Zahlung' },
@@ -219,8 +218,19 @@
         },
         trust_badges: function(c) {
             var badges = c.badges||[];
-            return '<div style="display:flex;justify-content:center;gap:24px;flex-wrap:wrap;padding:16px 0">'
-                + badges.map(function(b){return '<div style="text-align:center"><i class="fas '+esc(b.icon||'fa-check')+'" style="font-size:24px;color:#10b981;margin-bottom:4px;display:block"></i><span style="font-size:12px;color:#64748b">'+esc(b.label||'')+'</span></div>';}).join('')+'</div>';
+            var v = c.variant||'cards';
+            var ic = c.icon_color||'#10b981';
+            var bg = c.bg_color||'';
+            if (v === 'minimal') {
+                return '<div style="display:flex;justify-content:center;gap:28px;flex-wrap:wrap;padding:16px 0">'
+                    + badges.map(function(b){return '<div style="text-align:center"><i class="fas '+esc(b.icon||'fa-check')+'" style="font-size:24px;color:'+ic+';margin-bottom:6px;display:block"></i><span style="font-size:12px;color:#64748b">'+esc(b.label||'')+'</span></div>';}).join('')+'</div>';
+            }
+            if (v === 'banner') {
+                return '<div style="background:'+(bg||'#f0fdf4')+';border-radius:12px;padding:16px 20px;display:flex;justify-content:center;gap:28px;flex-wrap:wrap;align-items:center">'
+                    + badges.map(function(b){return '<div style="display:flex;align-items:center;gap:8px"><div style="width:32px;height:32px;border-radius:50%;background:'+ic+'18;display:flex;align-items:center;justify-content:center"><i class="fas '+esc(b.icon||'fa-check')+'" style="font-size:14px;color:'+ic+'"></i></div><span style="font-size:13px;font-weight:600;color:#374151">'+esc(b.label||'')+'</span></div>';}).join('')+'</div>';
+            }
+            return '<div style="display:flex;justify-content:center;gap:16px;flex-wrap:wrap;padding:16px 0">'
+                + badges.map(function(b){return '<div style="background:'+(bg||'#f8fafc')+';border:1px solid #e2e8f0;border-radius:12px;padding:16px 20px;text-align:center;min-width:120px"><div style="width:44px;height:44px;border-radius:50%;background:'+ic+'15;display:flex;align-items:center;justify-content:center;margin:0 auto 8px"><i class="fas '+esc(b.icon||'fa-check')+'" style="font-size:18px;color:'+ic+'"></i></div><span style="font-size:13px;font-weight:600;color:#374151">'+esc(b.label||'')+'</span></div>';}).join('')+'</div>';
         },
         star_rating: function(c) {
             var full = Math.floor(c.rating||5); var half = (c.rating||5)%1>=0.5?1:0;
