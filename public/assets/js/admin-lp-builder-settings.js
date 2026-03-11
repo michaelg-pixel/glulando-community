@@ -1,6 +1,7 @@
 /**
- * glulando.de — Visual Page Builder Settings v2.0
+ * glulando.de — Visual Page Builder Settings v2.1
  * Countdown: Tage, Slider-Zeiteingabe, 4 Layouts
+ * + Optin Raw HTML Code Textarea
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -133,7 +134,7 @@ window.LPBuilderSettings = (function() {
         panel.innerHTML = html;
     }
 
-    /* ─── Countdown Settings v2 ─── */
+    /* ─── Countdown Settings v2.1 ─── */
     function countdownSettings(el) {
         var c = el.content || {};
         var h = '';
@@ -161,7 +162,6 @@ window.LPBuilderSettings = (function() {
         if ((c.mode || 'evergreen') === 'fixed') {
             h += '<div class="b-set-group"><label>Enddatum</label><input type="datetime-local" value="' + esc(c.fixed_date || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'fixed_date\',this.value)"></div>';
         } else {
-            // Backward compat: alte duration (min) -> neue Felder
             var dd = parseInt(c.duration_days) || 0;
             var dh = parseInt(c.duration_hours) || 0;
             var dm = parseInt(c.duration_minutes);
@@ -177,12 +177,20 @@ window.LPBuilderSettings = (function() {
         // Ablauf-Aktion
         h += selectField('Nach Ablauf', c.expired_action || 'text', [['text','Text anzeigen'],['hide','Ausblenden'],['redirect','Weiterleitung'],['optin','Opt-in Formular'],['html','Custom HTML']], 'expired_action');
         var ea = c.expired_action || 'text';
-        if (ea === 'text') { h += textField('Ablauf-Text', c.expired_text || 'Angebot abgelaufen', 'expired_text'); }
-        else if (ea === 'redirect') { h += textField('Redirect URL', c.redirect_url || 'https://', 'redirect_url'); }
-        else if (ea === 'optin') {
+        if (ea === 'text') {
+            h += textField('Ablauf-Text', c.expired_text || 'Angebot abgelaufen', 'expired_text');
+        } else if (ea === 'redirect') {
+            h += textField('Redirect URL', c.redirect_url || 'https://', 'redirect_url');
+        } else if (ea === 'optin') {
             h += textField('Headline', c.optin_headline || 'Warte! Sichere dir...', 'optin_headline');
             h += textField('Subline', c.optin_subline || 'Trage dich ein:', 'optin_subline');
             h += textField('Button-Text', c.optin_btn_text || 'Jetzt sichern', 'optin_btn_text');
+            // Raw HTML Code for external opt-in forms
+            var rawOptin = ''; try { rawOptin = c.optin_raw_html ? atob(c.optin_raw_html) : ''; } catch(e) { rawOptin = c.optin_raw_html || ''; }
+            h += '<div class="b-set-group" style="margin-top:12px">'
+                + '<label><i class="fas fa-code" style="margin-right:4px;color:#8b5cf6"></i> Eigenes Formular (Raw HTML)</label>'
+                + '<textarea rows="6" style="font-family:monospace;font-size:11px" placeholder="Eigenen Form-Code hier einfuegen (z.B. Quentn, ActiveCampaign, etc.)" onchange="LPBuilderSettings.updateEl(\'content\',\'optin_raw_html\',btoa(unescape(encodeURIComponent(this.value))))">' + esc(rawOptin) + '</textarea>'
+                + '<p class="b-set-hint"><i class="fas fa-info-circle"></i> Wenn gesetzt, wird dieses HTML anstelle des Standard-Formulars verwendet. Base64-codiert gespeichert (Cloudflare-sicher).</p></div>';
         } else if (ea === 'html') {
             var rawHtml = ''; try { rawHtml = c.expired_html ? atob(c.expired_html) : ''; } catch(e) { rawHtml = c.expired_html || ''; }
             h += '<div class="b-set-group"><label>HTML nach Ablauf</label>'
