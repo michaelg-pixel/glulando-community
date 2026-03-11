@@ -1,7 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Settings v2.1
- * Countdown: Tage, Slider-Zeiteingabe, 4 Layouts
- * + Optin Raw HTML Code Textarea
+ * glulando.de — Visual Page Builder Settings v2.2
+ * Icon V2: Picker integration + alle bisherigen Features
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -123,9 +122,14 @@ window.LPBuilderSettings = (function() {
                 break;
             case 'countdown': html += countdownSettings(el); break;
             case 'icon':
-                html += textField('Emoji/Icon', el.content.icon || '', 'icon');
-                html += sliderField('Groesse', parseInt(el.styles.fontSize)||48, 16, 128, 'px', 'fontSize', 'styles');
-                html += colorField('Farbe', el.styles.color || '', 'color');
+                if (window.LPBuilderIconV2) {
+                    html += LPBuilderIconV2.settingsHtml(el);
+                } else {
+                    html += textField('Icon', el.content.icon || '', 'icon');
+                }
+                html += sliderField('Groesse', parseInt(el.content.size || el.styles.fontSize)||48, 16, 128, 'px', 'size', 'content');
+                html += colorField('Farbe', el.styles.color || '#8b5cf6', 'color');
+                html += alignBtnField('Ausrichtung', el.styles.textAlign || 'center');
                 break;
             case 'html':
                 html += '<div class="b-set-group"><label>HTML Code</label><textarea rows="6" style="font-family:monospace;font-size:11px" onchange="LPBuilderSettings.updateEl(\'content\',\'html\',this.value)">' + esc(el.content.html || '') + '</textarea></div>';
@@ -138,7 +142,6 @@ window.LPBuilderSettings = (function() {
     function countdownSettings(el) {
         var c = el.content || {};
         var h = '';
-        // Layout-Picker (4 Layouts)
         var layouts = [['default','Standard','fa-th'],['boxed','Boxen','fa-square'],['inline','Inline','fa-grip-lines'],['banner','Banner','fa-window-maximize']];
         var curL = c.layout || 'default';
         var lBtns = layouts.map(function(v) {
@@ -147,7 +150,6 @@ window.LPBuilderSettings = (function() {
                 + '<i class="fas ' + v[2] + '" style="font-size:13px"></i>' + v[1] + '</button>';
         }).join('');
         h += '<div class="b-set-group"><label>Layout</label><div style="display:flex;gap:5px">' + lBtns + '</div></div>';
-        // Farbschema-Picker (4 Varianten)
         var variants = [['dark','Dunkel','fa-moon'],['gradient','Gradient','fa-fire'],['minimal','Minimal','fa-minus'],['urgent','Urgent','fa-bolt']];
         var curV = c.variant || 'dark';
         var vBtns = variants.map(function(v) {
@@ -156,9 +158,7 @@ window.LPBuilderSettings = (function() {
                 + '<i class="fas ' + v[2] + '" style="font-size:13px"></i>' + v[1] + '</button>';
         }).join('');
         h += '<div class="b-set-group"><label>Farbschema</label><div style="display:flex;gap:5px">' + vBtns + '</div></div>';
-        // Modus
         h += selectField('Modus', c.mode || 'evergreen', [['evergreen','Evergreen'],['fixed','Festes Datum']], 'mode');
-        // Dauer mit Slidern oder Datumsfeld
         if ((c.mode || 'evergreen') === 'fixed') {
             h += '<div class="b-set-group"><label>Enddatum</label><input type="datetime-local" value="' + esc(c.fixed_date || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'fixed_date\',this.value)"></div>';
         } else {
@@ -170,11 +170,8 @@ window.LPBuilderSettings = (function() {
             h += sliderField('Stunden', dh, 0, 23, '', 'duration_hours', 'content');
             h += sliderField('Minuten', dm, 0, 59, '', 'duration_minutes', 'content');
         }
-        // Tage anzeigen Toggle
         h += '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" ' + (c.show_days ? 'checked' : '') + ' onchange="LPBuilderSettings.updateAndRefresh(\'content\',\'show_days\',this.checked)" style="width:16px;height:16px;accent-color:var(--primary,#8b5cf6)"> Tage-Anzeige aktivieren</label></div>';
-        // Label
         h += textField('Label-Text', c.label || 'Angebot endet in:', 'label');
-        // Ablauf-Aktion
         h += selectField('Nach Ablauf', c.expired_action || 'text', [['text','Text anzeigen'],['hide','Ausblenden'],['redirect','Weiterleitung'],['optin','Opt-in Formular'],['html','Custom HTML']], 'expired_action');
         var ea = c.expired_action || 'text';
         if (ea === 'text') {
@@ -185,7 +182,6 @@ window.LPBuilderSettings = (function() {
             h += textField('Headline', c.optin_headline || 'Warte! Sichere dir...', 'optin_headline');
             h += textField('Subline', c.optin_subline || 'Trage dich ein:', 'optin_subline');
             h += textField('Button-Text', c.optin_btn_text || 'Jetzt sichern', 'optin_btn_text');
-            // Raw HTML Code for external opt-in forms
             var rawOptin = ''; try { rawOptin = c.optin_raw_html ? atob(c.optin_raw_html) : ''; } catch(e) { rawOptin = c.optin_raw_html || ''; }
             h += '<div class="b-set-group" style="margin-top:12px">'
                 + '<label><i class="fas fa-code" style="margin-right:4px;color:#8b5cf6"></i> Eigenes Formular (Raw HTML)</label>'
@@ -200,7 +196,6 @@ window.LPBuilderSettings = (function() {
         return h;
     }
 
-    // ─── Feld-Generatoren ───
     function textField(label, value, key, target) {
         if (!target) target = (['fontSize','color','textAlign','fontWeight','padding','borderRadius','bgColor','thickness','margin','maxWidth','height','objectFit','btnWidth'].indexOf(key) >= 0) ? 'styles' : 'content';
         return '<div class="b-set-group"><label>' + label + '</label>'
