@@ -1,7 +1,7 @@
 /**
  * glulando.de — Page Builder Elements V2 v1.2
  * Erweitert LPBuilderElements um 18 neue Elemente
- * v1.2 — Order Bump: checkout_url + link hint
+ * v1.2 — Order Bump: checkout_url field
  */
 (function() {
     var orig = window.LPBuilderElements;
@@ -73,7 +73,8 @@
     /* ── Order Bump Helpers ── */
     function obSavings(c) {
         var p = parseFloat(c.price)||0, op = parseFloat(c.original_price)||0;
-        return (op > p && p > 0) ? Math.round((1 - p/op)*100) : 0;
+        if (op > p && p > 0) return Math.round((1 - p/op)*100);
+        return 0;
     }
     function obBadge(c) {
         var s = obSavings(c); if (!c.badge_text) return '';
@@ -93,10 +94,10 @@
         return '<style>@keyframes '+id+'{0%,100%{box-shadow:0 0 8px '+col+'44}50%{box-shadow:0 0 20px '+col+'88}}</style>'
             + 'animation:'+id+' 2s ease-in-out infinite;';
     }
-    /* Checkout-URL hint shown in builder canvas */
-    function obUrlHint(c) {
-        if (c.checkout_url) return '<div style="font-size:10px;color:#94a3b8;margin-top:6px;text-align:center"><i class="fas fa-external-link-alt" style="margin-right:3px"></i>Checkout: '+esc(c.checkout_url.substring(0,50))+(c.checkout_url.length>50?'...':'')+'</div>';
-        return '<div style="font-size:10px;color:#ef4444;margin-top:6px;text-align:center"><i class="fas fa-exclamation-triangle" style="margin-right:3px"></i>Keine Checkout-URL gesetzt</div>';
+    /* Checkout link hint shown in builder only */
+    function obCheckoutHint(c) {
+        if (!c.checkout_url) return '<div style="font-size:10px;color:#dc2626;margin-top:6px;opacity:.7"><i class="fas fa-exclamation-triangle" style="margin-right:3px"></i>Kein Checkout-Link gesetzt</div>';
+        return '<div style="font-size:10px;color:#10b981;margin-top:6px;opacity:.7"><i class="fas fa-link" style="margin-right:3px"></i>Checkout: '+esc(c.checkout_url.length>40?c.checkout_url.substr(0,40)+'...':c.checkout_url)+'</div>';
     }
 
     function renderOrderBump(c) {
@@ -112,7 +113,7 @@
         var cta = c.cta_label ? '<div style="font-weight:700;font-size:13px;color:'+col+';margin-top:4px">'+esc(c.cta_label)+'</div>' : '';
         var img = hasImg ? '<img src="'+esc(c.image_url)+'" style="width:72px;height:72px;object-fit:cover;border-radius:10px;flex-shrink:0">' : '';
         var benefits = obBenefits(c);
-        var urlHint = obUrlHint(c);
+        var hint = obCheckoutHint(c);
 
         if (v === 'minimal') {
             return '<div style="border:2px dashed '+col+';border-radius:12px;padding:16px;background:'+col+'0a">'
@@ -121,7 +122,7 @@
                 + '<div style="flex:1"><div style="font-weight:700;font-size:15px">'+esc(c.title||'')+'</div>'
                 + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
                 + '<div style="margin-top:6px">'+price+'</div>'
-                + cta + '</div></label>' + urlHint + '</div>';
+                + cta + hint + '</div></label></div>';
         }
 
         if (v === 'card') {
@@ -133,8 +134,8 @@
                 + '<div style="flex:1"><div style="font-weight:700;font-size:16px">'+esc(c.title||'')+'</div>'
                 + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
                 + benefits + '<div style="margin-top:8px">'+price+'</div>'
-                + urgency + guarantee + cta
-                + '</div></label>' + urlHint + '</div></div>';
+                + urgency + guarantee + cta + hint
+                + '</div></label></div></div>';
         }
 
         if (v === 'ribbon') {
@@ -146,11 +147,11 @@
                 + '<div style="flex:1"><div style="font-weight:700;font-size:16px">'+esc(c.title||'')+'</div>'
                 + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
                 + benefits + '<div style="margin-top:8px">'+price+'</div>'
-                + urgency + guarantee + cta
-                + '</div></label>' + urlHint + '</div>';
+                + urgency + guarantee + cta + hint
+                + '</div></label></div>';
         }
 
-        /* premium */
+        /* premium — animated glow */
         var glow = obGlow(c);
         var styleTag = '';
         if (glow) {
@@ -172,7 +173,8 @@
             + '</div>'
             + urgency + guarantee
             + (c.cta_label ? '<div style="margin-top:10px;background:'+col+';color:#fff;text-align:center;padding:10px 16px;border-radius:10px;font-weight:700;font-size:14px">'+esc(c.cta_label)+'</div>' : '')
-            + '</div></label>' + urlHint + '</div></div>';
+            + hint
+            + '</div></label></div></div>';
     }
 
     var RENDERERS = {
