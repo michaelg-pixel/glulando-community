@@ -1,6 +1,6 @@
 /**
- * glulando.de — Page Builder Settings V2 v1.7
- * v1.7 — trust_badges: variant, icon_color, bg_color settings
+ * glulando.de — Page Builder Settings V2 v1.8
+ * v1.8 — trust_badges: 8 clickable presets (Vorlagen)
  */
 (function() {
     var S = window.LPBuilderSettings;
@@ -41,6 +41,47 @@
     function sf(l,v,opts,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><select onchange="LPBuilderSettings.updateAndRefresh(\''+t+'\',\''+k+'\',this.value)">'+opts.map(function(o){return '<option value="'+o[0]+'"'+(o[0]===v?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></div>'; }
     function cb(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" '+(v?'checked':'')+' onchange="LPBuilderSettings.updateAndRefresh(\''+t+'\',\''+k+'\',this.checked)"> '+l+'</label></div>'; }
     function ta(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><textarea rows="3" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)">'+esc(v)+'</textarea></div>'; }
+
+    /* ── Trust Badge Presets ── */
+    var BADGE_PRESETS = [
+        { name:'Vertrauen', icon:'fa-shield-alt', color:'#10b981', variant:'cards', badges:[
+            {icon:'fa-shield-alt',label:'SSL gesichert'},{icon:'fa-undo',label:'30 Tage Garantie'},{icon:'fa-lock',label:'Sichere Zahlung'},{icon:'fa-headset',label:'24/7 Support'}
+        ]},
+        { name:'Qualitaet', icon:'fa-award', color:'#8b5cf6', variant:'cards', badges:[
+            {icon:'fa-award',label:'Premium Qualitaet'},{icon:'fa-star',label:'Top bewertet'},{icon:'fa-users',label:'10.000+ Kunden'},{icon:'fa-gem',label:'Exklusiv'}
+        ]},
+        { name:'E-Commerce', icon:'fa-shopping-bag', color:'#3b82f6', variant:'banner', badges:[
+            {icon:'fa-truck',label:'Gratis Versand'},{icon:'fa-undo',label:'Kostenlose Retoure'},{icon:'fa-credit-card',label:'Ratenzahlung'},{icon:'fa-box',label:'Schneller Versand'}
+        ]},
+        { name:'Coaching', icon:'fa-graduation-cap', color:'#f59e0b', variant:'cards', badges:[
+            {icon:'fa-graduation-cap',label:'Zertifiziert'},{icon:'fa-video',label:'Live Sessions'},{icon:'fa-infinity',label:'Lebenslanger Zugang'},{icon:'fa-comments',label:'Community'}
+        ]},
+        { name:'SaaS / Software', icon:'fa-cloud', color:'#06b6d4', variant:'banner', badges:[
+            {icon:'fa-cloud',label:'Cloud-basiert'},{icon:'fa-sync',label:'Auto-Updates'},{icon:'fa-database',label:'DSGVO konform'},{icon:'fa-rocket',label:'99.9% Uptime'}
+        ]},
+        { name:'Gesundheit', icon:'fa-heartbeat', color:'#ef4444', variant:'cards', badges:[
+            {icon:'fa-heartbeat',label:'Klinisch getestet'},{icon:'fa-leaf',label:'100% Natuerlich'},{icon:'fa-flask',label:'Laborgepreuft'},{icon:'fa-certificate',label:'GMP zertifiziert'}
+        ]},
+        { name:'Finanzen', icon:'fa-chart-line', color:'#059669', variant:'minimal', badges:[
+            {icon:'fa-chart-line',label:'Nachweisbare Resultate'},{icon:'fa-user-shield',label:'Datenschutz'},{icon:'fa-hand-holding-usd',label:'Geld-zurueck-Garantie'},{icon:'fa-clock',label:'Sofort-Zugang'}
+        ]},
+        { name:'Minimal (3)', icon:'fa-check-circle', color:'#64748b', variant:'minimal', badges:[
+            {icon:'fa-check-circle',label:'Verifiziert'},{icon:'fa-lock',label:'Sicher'},{icon:'fa-thumbs-up',label:'Empfohlen'}
+        ]}
+    ];
+
+    function buildPresetGrid() {
+        var h = '<div class="b-set-group"><label><i class="fas fa-magic" style="margin-right:4px;color:#8b5cf6"></i>Vorlagen</label>'
+            + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">';
+        BADGE_PRESETS.forEach(function(pr, i) {
+            h += '<div onclick="LPBuilderSettingsV2.applyBadgePreset('+i+')" style="cursor:pointer;border:1px solid #e2e8f0;border-radius:8px;padding:10px;text-align:center;transition:all .15s;background:#fff" onmouseover="this.style.borderColor=\''+pr.color+'\';this.style.background=\''+pr.color+'08\'" onmouseout="this.style.borderColor=\'#e2e8f0\';this.style.background=\'#fff\'">'
+                + '<i class="fas '+pr.icon+'" style="font-size:18px;color:'+pr.color+';display:block;margin-bottom:4px"></i>'
+                + '<span style="font-size:11px;font-weight:600;color:#374151">'+pr.name+'</span>'
+                + '</div>';
+        });
+        h += '</div></div>';
+        return h;
+    }
 
     var PANELS = {
         email_optin: function(c) {
@@ -109,7 +150,9 @@
         },
         trust_badges: function(c) {
             var badges = c.badges||[];
-            var h = sf('Variante',c.variant||'cards',[['cards','Karten'],['banner','Banner'],['minimal','Minimal']],'variant')
+            var h = buildPresetGrid()
+                + '<hr style="border:none;border-top:1px solid #e2e8f0;margin:12px 0">'
+                + sf('Variante',c.variant||'cards',[['cards','Karten'],['banner','Banner'],['minimal','Minimal']],'variant')
                 + cf('Icon-Farbe',c.icon_color||'#10b981','icon_color','content')
                 + cf('Hintergrund',c.bg_color||'#f8fafc','bg_color','content');
             h += '<div class="b-set-group"><label>Badges ('+badges.length+')</label>';
@@ -120,7 +163,7 @@
                     + '<button onclick="LPBuilderSettingsV2.removeBadge('+i+')" style="color:#ef4444"><i class="fas fa-times"></i></button></div>';
             });
             h += '<button class="b-set-btn-sm" onclick="LPBuilderSettingsV2.addBadge()"><i class="fas fa-plus"></i> Badge</button></div>';
-            h += '<div class="b-set-group"><p class="b-set-hint"><i class="fas fa-info-circle" style="margin-right:4px"></i>Icons: fa-shield-alt, fa-lock, fa-undo, fa-headset, fa-check-circle, fa-award, fa-star, fa-heart, fa-thumbs-up</p></div>';
+            h += '<div class="b-set-group"><p class="b-set-hint"><i class="fas fa-info-circle" style="margin-right:4px"></i>Icons: fa-shield-alt, fa-lock, fa-undo, fa-headset, fa-check-circle, fa-award, fa-star, fa-heart, fa-thumbs-up, fa-truck, fa-cloud, fa-rocket</p></div>';
             return h;
         },
         star_rating: function(c) {
@@ -227,6 +270,14 @@
     }
 
     window.LPBuilderSettingsV2 = {
+        applyBadgePreset: function(i) {
+            var el = getEl(); if (!el) return;
+            var pr = BADGE_PRESETS[i]; if (!pr) return;
+            el.content.badges = JSON.parse(JSON.stringify(pr.badges));
+            el.content.variant = pr.variant;
+            el.content.icon_color = pr.color;
+            refresh();
+        },
         updatePlan: function(i,k,v) { var el=getEl(); if(el) { el.content.plans[i][k]=v; refresh(); } },
         addPlan: function() { var el=getEl(); if(el) { el.content.plans.push({name:'Neu',price:'0',currency:'\u20ac',period:'/Mo',features:[],btn_text:'Waehlen',highlight:false}); refresh(); } },
         removePlan: function(i) { var el=getEl(); if(el) { el.content.plans.splice(i,1); refresh(); } },
