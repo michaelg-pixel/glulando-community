@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Entry Page v1.5
- * FIX: Skip wenn id=new (Start-Wizard handhabt das)
+ * glulando.de — Visual Page Builder Entry Page v1.6
+ * FIX: CSS cache-bust updated
  */
 (function() {
     if (typeof Router === 'undefined') return;
@@ -22,7 +22,7 @@
         if (!document.querySelector('link[href*="lp-builder"]')) {
             var css = document.createElement('link');
             css.rel = 'stylesheet';
-            css.href = '/assets/css/lp-builder.css?v=20260310-v105';
+            css.href = '/assets/css/lp-builder.css?v=20260311-v160';
             document.head.appendChild(css);
         }
 
