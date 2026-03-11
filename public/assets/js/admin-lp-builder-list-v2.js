@@ -1,8 +1,6 @@
 /**
- * glulando.de — List Element V2 v1.1
- * Per-item Icons, Highlight, Strikethrough, Beschreibungen,
- * Varianten (check/numbered/cards), 2-Spalten, Dark-Mode Settings
- * + Preview/Live Renderer via window.__lpListV2Render
+ * glulando.de — List Element V2 v1.2
+ * FIX: Defer settings override until showElement exists
  */
 (function() {
     var orig = window.LPBuilderElements;
@@ -35,7 +33,6 @@
         return _render(el);
     };
 
-    // ─── Shared List Renderer (Editor + Preview/Live) ───
     function renderList(c, s, primaryOverride) {
         var items = (c.items || []).map(function(i) { return norm(i, c.icon); });
         var v = c.variant || 'check', cols = c.columns || 1;
@@ -93,20 +90,30 @@
         return html + '</div>';
     }
 
-    // ─── Global Preview Renderer (called by preview-v2.js) ───
     window.__lpListV2Render = function(c, s, p) {
         return renderList(c, s, p);
     };
 
-    // ─── Settings-Panel Override ───
-    var origShow = window.LPBuilderSettings.showElement;
-    var origSettings = window.LPBuilderSettings;
-    window.LPBuilderSettings._origShowElement = origShow;
+    // ─── Settings Override (deferred until ready) ───
+    function patchSettings() {
+        var settings = window.LPBuilderSettings;
+        if (!settings || !settings.showElement) return false;
+        if (settings._listV2Patched) return true;
+        var origShow = settings.showElement;
+        settings._origShowElement = origShow;
+        settings.showElement = function(el, si, ci, ei) {
+            if (el.type === 'list') { showListSettings(el, si, ci, ei); return; }
+            origShow.call(settings, el, si, ci, ei);
+        };
+        settings._listV2Patched = true;
+        return true;
+    }
 
-    window.LPBuilderSettings.showElement = function(el, si, ci, ei) {
-        if (el.type === 'list') { showListSettings(el, si, ci, ei); return; }
-        origShow.call(origSettings, el, si, ci, ei);
-    };
+    // Try now, retry after short delay if not ready
+    if (!patchSettings()) {
+        setTimeout(patchSettings, 500);
+        setTimeout(patchSettings, 1500);
+    }
 
     function isDark() { return document.body.classList.contains('dark'); }
     function cardBg() { return isDark() ? '#1e293b' : '#f1f5f9'; }
@@ -117,6 +124,8 @@
     function iconBtnBorder() { return isDark() ? '#475569' : '#e2e8f0'; }
 
     function showListSettings(el, si, ci, ei) {
+        patchSettings(); // ensure patched
+        var origSettings = window.LPBuilderSettings;
         origSettings._listCtx = { si: si, ci: ci, ei: ei };
         origSettings._origShowElement.call(origSettings, el, si, ci, ei);
         var panel = document.querySelector('#builder-settings .b-set-body') || document.getElementById('builder-settings');
@@ -126,7 +135,6 @@
         var html = '';
         var iSt = inputStyle();
 
-        // Variant
         var variants = [['check','fa-check','Checks'],['numbered','fa-list-ol','Nummeriert'],['cards','fa-th-large','Cards']];
         html += '<div class="b-set-group"><label>Variante</label><div class="b-set-sizes">';
         variants.forEach(function(v) {
@@ -134,14 +142,12 @@
         });
         html += '</div></div>';
 
-        // Columns
         html += '<div class="b-set-group"><label>Spalten</label><div class="b-set-sizes">';
         [1, 2].forEach(function(n) {
             html += '<button class="b-sz-btn' + ((c.columns || 1) === n ? ' active' : '') + '" onclick="LPListV2.setColumns(' + n + ')">' + n + '-spaltig</button>';
         });
         html += '</div></div>';
 
-        // Default icon + picker
         html += '<div class="b-set-group"><label>Standard-Icon</label><div style="display:flex;gap:6px;align-items:center">'
             + '<input type="text" value="' + esc(c.icon || '✓') + '" style="width:52px;text-align:center;' + iSt + '" onchange="LPListV2.setField(\'icon\',this.value)">'
             + '<div style="display:flex;gap:3px;flex-wrap:wrap">';
@@ -150,11 +156,9 @@
         });
         html += '</div></div></div>';
 
-        // Icon color
         html += '<div class="b-set-group"><label>Icon-Farbe</label>'
             + '<input type="color" value="' + (s.iconColor || '#8b5cf6') + '" style="width:44px;height:32px" onchange="LPListV2.setStyle(\'iconColor\',this.value)"></div>';
 
-        // Items
         html += '<div class="b-set-group"><label style="color:' + labelColor() + '">Eintraege (' + items.length + ')</label><div id="b-list-v2-items">';
         items.forEach(function(it, i) {
             html += '<div style="padding:8px;background:' + cardBg() + ';border:' + cardBorder() + ';border-radius:8px;margin-bottom:6px">'
@@ -173,14 +177,13 @@
         panel.innerHTML = html;
     }
 
-    // ─── Public API ───
     window.LPListV2 = {
         _getEl: function() {
-            var ctx = origSettings._listCtx; if (!ctx) return null;
+            var ctx = (window.LPBuilderSettings || {})._listCtx; if (!ctx) return null;
             var d = LPBuilder.getData();
             return d.sections[ctx.si] && d.sections[ctx.si].columns[ctx.ci] && d.sections[ctx.si].columns[ctx.ci].elements[ctx.ei];
         },
-        _refresh: function(el) { LPBuilder.render(); var ctx = origSettings._listCtx; showListSettings(el, ctx.si, ctx.ci, ctx.ei); },
+        _refresh: function(el) { LPBuilder.render(); var ctx = (window.LPBuilderSettings || {})._listCtx; if (ctx) showListSettings(el, ctx.si, ctx.ci, ctx.ei); },
         setVariant: function(v) {
             var el = this._getEl(); if (!el) return;
             el.content.variant = v;
