@@ -1,6 +1,6 @@
 /**
- * glulando.de — Admin Landing Page Wizard v3.3
- * FIX: Spracheingabe — 3s Stille-Toleranz statt sofortigem Abbruch
+ * glulando.de — Admin Landing Page Wizard v3.4
+ * v3.4: _createPage navigates to Page Builder instead of showing live URL
  */
 window.LandingPageWizard = {
     state: {}, phase: 'type', isLoading: false, _recognition: null, _isListening: false, _silenceTimer: null,
@@ -17,38 +17,25 @@ window.LandingPageWizard = {
         this._recognition = r;
         r.onresult = (e) => {
             const i = document.getElementById('lpw-input'); if (!i) return;
-            // Build full transcript from all results
             let final = '', interim = '';
             for (let x = 0; x < e.results.length; x++) {
                 if (e.results[x].isFinal) final += e.results[x][0].transcript + ' ';
                 else interim += e.results[x][0].transcript;
             }
             i.value = (final + interim).trim();
-            // Reset silence timer on every speech activity — 3s tolerance
             this._resetSilenceTimer();
         };
         r.onend = () => {
-            // Browser may stop continuous mode on its own — restart if still listening
-            if (this._isListening) {
-                try { r.start(); } catch(e) { this._stopListening(); }
-                return;
-            }
+            if (this._isListening) { try { r.start(); } catch(e) { this._stopListening(); } return; }
             this._stopListening();
         };
-        r.onerror = (e) => {
-            if (e.error === 'no-speech' || e.error === 'aborted') return; // ignore transient
-            this._stopListening();
-        };
+        r.onerror = (e) => { if (e.error === 'no-speech' || e.error === 'aborted') return; this._stopListening(); };
     },
 
-    _resetSilenceTimer() {
-        clearTimeout(this._silenceTimer);
-        this._silenceTimer = setTimeout(() => { this._stopListening(); }, 3000);
-    },
+    _resetSilenceTimer() { clearTimeout(this._silenceTimer); this._silenceTimer = setTimeout(() => { this._stopListening(); }, 3000); },
 
     _stopListening() {
-        clearTimeout(this._silenceTimer);
-        this._isListening = false;
+        clearTimeout(this._silenceTimer); this._isListening = false;
         try { this._recognition?.stop(); } catch(e) {}
         this._micUI();
         const i = document.getElementById('lpw-input');
@@ -60,10 +47,9 @@ window.LandingPageWizard = {
         if (this._isListening) { this._stopListening(); }
         else {
             this._isListening = true; this._micUI();
-            document.getElementById('lpw-input').placeholder = '🎤 Ich hoere zu...';
+            document.getElementById('lpw-input').placeholder = '\uD83C\uDFA4 Ich hoere zu...';
             document.getElementById('lpw-input').value = '';
             try { this._recognition.start(); } catch(e) {}
-            // Start initial silence timer — if no speech at all for 5s, stop
             this._silenceTimer = setTimeout(() => { this._stopListening(); }, 5000);
         }
     },
@@ -77,7 +63,7 @@ window.LandingPageWizard = {
         document.getElementById('lpw-overlay')?.remove();
         const o = document.createElement('div'); o.id = 'lpw-overlay';
         o.innerHTML = `<div class="cw-panel">
-            <div class="cw-header"><div class="cw-header-left"><span class="cw-icon">🎨</span><span>KI Landing Page Creator</span></div>
+            <div class="cw-header"><div class="cw-header-left"><span class="cw-icon">\uD83C\uDFA8</span><span>KI Landing Page Creator</span></div>
                 <button class="cw-close" onclick="LandingPageWizard.close()">&times;</button></div>
             <div class="cw-chat" id="lpw-chat"></div>
             <div class="cw-input-area" id="lpw-input-area">
@@ -148,19 +134,16 @@ window.LandingPageWizard = {
                 const sufficient = d.credits_sufficient !== false;
                 const boxBg = sufficient ? 'rgba(16,185,129,.08)' : 'rgba(239,68,68,.08)';
                 const boxBorder = sufficient ? '#10b981' : '#ef4444';
-                const icon = sufficient ? '✅' : '⚠️';
                 html += `<div style="margin-top:12px;padding:12px 14px;background:${boxBg};border:1px solid ${boxBorder};border-radius:12px;font-size:13px;">
-                    ${icon} <strong>Credits:</strong> ${d.credits} benötigt · ${d.balance} vorhanden
-                    ${!sufficient ? '<br><span style="color:#ef4444;font-weight:600">Nicht genug Credits — bitte aufladen!</span>' : ''}
+                    <strong>Credits:</strong> ${d.credits} ben\u00f6tigt \u00b7 ${d.balance} vorhanden
+                    ${!sufficient ? '<br><span style="color:#ef4444;font-weight:600">Nicht genug Credits!</span>' : ''}
                 </div>`;
-            } else if (d.credits) {
-                html += `<div style="margin-top:12px;padding:10px 14px;background:rgba(59,130,246,.08);border-radius:10px;font-size:13px;">💰 <strong>Credit-Kosten:</strong> ${d.credits} Credits</div>`;
             }
 
             if (d.mockup_preview) {
                 html += `<div style="margin-top:16px;text-align:center;padding:20px;background:linear-gradient(135deg,#f8fafc,#f1f5f9);border-radius:16px;border:1px solid #e2e8f0;">
                     <img src="${d.mockup_preview}" alt="3D Produktbox" style="max-width:260px;margin:0 auto;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.15);display:block">
-                    <div style="margin-top:8px;font-size:12px;color:#64748b">📦 KI-generiertes 3D Mockup</div>
+                    <div style="margin-top:8px;font-size:12px;color:#64748b">KI-generiertes 3D Mockup</div>
                 </div>`;
             }
 
@@ -170,7 +153,7 @@ window.LandingPageWizard = {
                 setTimeout(() => { if (typeof Router !== 'undefined') Router.navigate('/admin/credits'); }, 500);
             }
             if (d.trigger_create) this._createPage();
-        } catch (e) { this._typing(false); this._msg('ai', '❌ ' + e.message);
+        } catch (e) { this._typing(false); this._msg('ai', '\u274C ' + e.message);
         } finally { this.isLoading = false; if (sb) sb.disabled = false; document.getElementById('lpw-input')?.focus(); }
     },
 
@@ -181,16 +164,14 @@ window.LandingPageWizard = {
         const progId = 'lpw-prog-' + Date.now();
         this._msg('ai', `<div class="cw-progress" id="${progId}">
             <div class="cw-progress-bar"><div class="cw-progress-fill" id="${progId}-fill" style="width:10%"></div></div>
-            <div class="cw-progress-text" id="${progId}-text">🔧 Texte & Struktur werden generiert...</div></div>`);
+            <div class="cw-progress-text" id="${progId}-text">Sections werden generiert...</div></div>`);
 
         const steps = [
-            [15, '🔧 Texte & Struktur werden generiert...'],
-            [30, '🎨 Design & Farben werden angewendet...'],
-            [45, '📱 Responsive Layout wird erstellt...'],
-            [60, '✨ Animationen & Effekte werden eingebaut...'],
-            [75, '🔗 Formulare & CTAs werden verlinkt...'],
-            [85, '📝 SEO & Meta-Tags werden gesetzt...'],
-            [92, '🚀 Seite wird veroeffentlicht...'],
+            [20, 'Sections werden generiert...'],
+            [40, 'Elemente werden platziert...'],
+            [60, 'Design wird angewendet...'],
+            [80, 'Seite wird gespeichert...'],
+            [95, 'Editor wird vorbereitet...'],
         ];
         let step = 0;
         const iv = setInterval(() => {
@@ -200,7 +181,7 @@ window.LandingPageWizard = {
             if (f) f.style.width = steps[step][0] + '%';
             if (t) t.textContent = steps[step][1];
             step++;
-        }, 1200);
+        }, 800);
 
         try {
             const resp = await fetch('/api/v1/admin/landing-wizard/create', { method: 'POST',
@@ -209,40 +190,53 @@ window.LandingPageWizard = {
             const json = await resp.json(); clearInterval(iv);
             const f = document.getElementById(progId + '-fill');
             const t = document.getElementById(progId + '-text');
-            if (f) f.style.width = '100%'; if (t) t.textContent = '✅ Fertig!';
+            if (f) f.style.width = '100%';
+            if (t) t.textContent = 'Fertig!';
 
             if (!json.success) {
                 if (json.message && json.message.includes('Credits')) {
                     this._msg('ai', `<div style="padding:16px;background:rgba(239,68,68,.08);border:1px solid #ef4444;border-radius:12px;">
-                        ⚠️ <strong>${json.message}</strong><br><br>
+                        <strong>${json.message}</strong><br><br>
                         <span style="font-size:13px">Bitte lade Credits auf und versuche es erneut.</span></div>`);
                     const w = document.getElementById('lpw-buttons'); if (w) { w.innerHTML = '';
-                        const b = document.createElement('button'); b.className = 'cw-btn cw-btn-primary'; b.textContent = '💳 Credits aufladen';
+                        const b = document.createElement('button'); b.className = 'cw-btn cw-btn-primary'; b.textContent = 'Credits aufladen';
                         b.onclick = () => { if (typeof Router !== 'undefined') Router.navigate('/admin/credits'); }; w.appendChild(b); }
                     document.getElementById('lpw-input-area').style.display = ''; return;
                 }
                 throw new Error(json.message || 'Fehler');
             }
-            const d = json.data; const host = window.location.origin;
+
+            const d = json.data;
 
             setTimeout(() => {
-                let html = `<div style="text-align:center"><div style="font-size:48px;margin-bottom:8px">🎉</div>
-                    <strong>Deine Landing Page ist live!</strong><br>
-                    <a href="${host}/p/${d.slug}" target="_blank" style="color:var(--primary);word-break:break-all;">${host}/p/${d.slug}</a></div>`;
-                if (d.thankyou_slug) html += `<div style="text-align:center;margin-top:8px;opacity:.7;">Dankeseite: <a href="${host}/p/${d.thankyou_slug}" target="_blank" style="color:var(--primary);">/p/${d.thankyou_slug}</a></div>`;
+                let html = `<div style="text-align:center"><div style="font-size:48px;margin-bottom:8px">\uD83C\uDF89</div>
+                    <strong>Deine Seite ist bereit!</strong><br>
+                    <span style="font-size:14px;color:#64748b">Du wirst jetzt zum Editor weitergeleitet, wo du alles anpassen kannst.</span></div>`;
                 html += `<div style="text-align:center;margin-top:12px;padding:10px 14px;background:rgba(16,185,129,.08);border-radius:10px;font-size:13px;">
-                    💰 ${d.credits_used} Credits verbraucht`;
-                if (d.balance_after !== undefined) html += ` · 💳 Guthaben: ${d.balance_after} Credits`;
+                    ${d.credits_used} Credits verbraucht`;
+                if (d.balance_after !== undefined) html += ` \u00b7 Guthaben: ${d.balance_after} Credits`;
                 html += `</div>`;
                 this._msg('ai', html);
 
-                const w = document.getElementById('lpw-buttons'); if (w) { w.innerHTML = '';
-                    [['📄 Zu meinen Landing Pages', () => { this.close(); Router.navigate('/admin/landing-pages'); }, true],
-                     ['👁 Seite ansehen', () => window.open('/p/' + d.slug, '_blank'), false]
-                    ].forEach(([l, fn, pri]) => { const b = document.createElement('button');
-                        b.className = 'cw-btn' + (pri ? ' cw-btn-primary' : ''); b.textContent = l; b.onclick = fn; w.appendChild(b); }); }
+                // Navigate to Page Builder after short delay
+                if (d.open_builder && d.page_id) {
+                    setTimeout(() => {
+                        this.close();
+                        if (typeof Router !== 'undefined') Router.navigate('/admin/page-builder/' + d.page_id);
+                    }, 1500);
+                } else {
+                    // Fallback: show buttons
+                    const w = document.getElementById('lpw-buttons'); if (w) { w.innerHTML = '';
+                        if (d.page_id) {
+                            const b1 = document.createElement('button'); b1.className = 'cw-btn cw-btn-primary'; b1.textContent = 'Im Editor bearbeiten';
+                            b1.onclick = () => { this.close(); Router.navigate('/admin/page-builder/' + d.page_id); }; w.appendChild(b1);
+                        }
+                        const b2 = document.createElement('button'); b2.className = 'cw-btn'; b2.textContent = 'Zu Landing Pages';
+                        b2.onclick = () => { this.close(); Router.navigate('/admin/landing-pages'); }; w.appendChild(b2);
+                    }
+                }
             }, 600);
-        } catch (e) { clearInterval(iv); this._msg('ai', '❌ ' + e.message); }
+        } catch (e) { clearInterval(iv); this._msg('ai', '\u274C ' + e.message); }
         document.getElementById('lpw-input-area').style.display = '';
     }
 };
