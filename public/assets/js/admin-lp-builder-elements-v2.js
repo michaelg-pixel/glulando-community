@@ -1,7 +1,7 @@
 /**
- * glulando.de — Page Builder Elements V2 v1.2
+ * glulando.de — Page Builder Elements V2 v1.3
  * Erweitert LPBuilderElements um 18 neue Elemente
- * v1.2 — Order Bump: checkout_url field
+ * v1.3 — sticky_cta: position, btn_color, dismissible
  */
 (function() {
     var orig = window.LPBuilderElements;
@@ -18,7 +18,7 @@
             { name:'Business', price:'97', currency:'\u20ac', period:'/Mo', features:['Alles aus Pro','Feature 5','Feature 6'], btn_text:'Waehlen', highlight:false }
         ]}, styles:{} },
         popup_button:   { content:{ text:'Mehr erfahren', popup_type:'video', popup_content:'', popup_headline:'', popup_text:'' }, styles:{ bgColor:'#8b5cf6', color:'#fff', padding:'14px 32px', borderRadius:'12px', fontSize:'18px' } },
-        sticky_cta:     { content:{ text:'Jetzt sichern', url:'#', bg:'#1e293b', subtext:'' }, styles:{} },
+        sticky_cta:     { content:{ text:'Jetzt sichern', url:'#', bg:'#1e293b', subtext:'', position:'bottom', btn_color:'#8b5cf6', dismissible:false }, styles:{} },
         trust_badges:   { content:{ badges:[
             { icon:'fa-shield-alt', label:'SSL gesichert' },
             { icon:'fa-undo', label:'30 Tage Garantie' },
@@ -94,7 +94,6 @@
         return '<style>@keyframes '+id+'{0%,100%{box-shadow:0 0 8px '+col+'44}50%{box-shadow:0 0 20px '+col+'88}}</style>'
             + 'animation:'+id+' 2s ease-in-out infinite;';
     }
-    /* Checkout link hint shown in builder only */
     function obCheckoutHint(c) {
         if (!c.checkout_url) return '<div style="font-size:10px;color:#dc2626;margin-top:6px;opacity:.7"><i class="fas fa-exclamation-triangle" style="margin-right:3px"></i>Kein Checkout-Link gesetzt</div>';
         return '<div style="font-size:10px;color:#10b981;margin-top:6px;opacity:.7"><i class="fas fa-link" style="margin-right:3px"></i>Checkout: '+esc(c.checkout_url.length>40?c.checkout_url.substr(0,40)+'...':c.checkout_url)+'</div>';
@@ -151,7 +150,6 @@
                 + '</div></label></div>';
         }
 
-        /* premium — animated glow */
         var glow = obGlow(c);
         var styleTag = '';
         if (glow) {
@@ -207,9 +205,17 @@
                 + '<div style="font-size:11px;color:#94a3b8;margin-top:4px"><i class="fas fa-external-link-alt"></i> Oeffnet Popup ('+esc(c.popup_type||'')+')</div></div>';
         },
         sticky_cta: function(c) {
-            return '<div style="background:'+(c.bg||'#1e293b')+';border-radius:12px;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px">'
-                + '<div style="color:#fff;font-size:14px">'+(c.subtext?'<div style="opacity:.7;font-size:12px">'+esc(c.subtext)+'</div>':'')+'<div style="font-weight:600">Sticky CTA \u2014 fixiert am Seitenende</div></div>'
-                + '<span style="background:#8b5cf6;color:#fff;padding:10px 20px;border-radius:8px;font-weight:700;font-size:14px;white-space:nowrap">'+esc(c.text||'')+'</span></div>';
+            var pos = c.position || 'bottom';
+            var posLabel = pos === 'top' ? 'oben fixiert' : 'unten fixiert';
+            var posIcon = pos === 'top' ? 'fa-arrow-up' : 'fa-arrow-down';
+            return '<div style="background:'+(c.bg||'#1e293b')+';border-radius:12px;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">'
+                + '<div style="color:#fff;font-size:14px;flex:1;min-width:120px">'
+                + (c.subtext?'<div style="opacity:.7;font-size:12px">'+esc(c.subtext)+'</div>':'')
+                + '<div style="font-weight:600"><i class="fas '+posIcon+'" style="font-size:11px;opacity:.5;margin-right:6px"></i>Sticky CTA \u2014 '+posLabel+'</div></div>'
+                + '<div style="display:flex;align-items:center;gap:8px">'
+                + '<span style="background:'+(c.btn_color||'#8b5cf6')+';color:#fff;padding:10px 20px;border-radius:8px;font-weight:700;font-size:14px;white-space:nowrap">'+esc(c.text||'')+'</span>'
+                + (c.dismissible ? '<span style="color:#fff;opacity:.5;font-size:20px;line-height:1">&times;</span>' : '')
+                + '</div></div>';
         },
         trust_badges: function(c) {
             var badges = c.badges||[];
