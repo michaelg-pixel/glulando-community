@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Elements v1.6
- * Fix: onEdit uses updateElementSilent to preserve cursor
+ * glulando.de — Visual Page Builder Elements v1.7
+ * Countdown: 4 Layouts + Tage + neue Slider-Dauer
  */
 window.LPBuilderElements = (function() {
 
@@ -28,7 +28,7 @@ window.LPBuilderElements = (function() {
             testimonial: { content: { quote: 'Tolles Produkt!', author: 'Max M.', role: 'Kunde', rating: 5 }, styles: {} },
             price_box:   { content: { price: '47', currency: '\u20ac', label: 'Einmalzahlung', button_text: 'Jetzt kaufen', features: ['Feature 1','Feature 2','Feature 3'], badge: '' }, styles: {} },
             faq:         { content: { items: [{ q: 'Frage 1?', a: 'Antwort 1' }, { q: 'Frage 2?', a: 'Antwort 2' }], variant: 'stacked_cards' }, styles: {} },
-            countdown:   { content: { mode: 'evergreen', variant: 'dark', duration: 15, label: 'Angebot endet in:', expired_action: 'text', expired_text: 'Abgelaufen' }, styles: {} },
+            countdown:   { content: { mode: 'evergreen', variant: 'dark', layout: 'default', duration_days: 0, duration_hours: 0, duration_minutes: 15, show_days: false, label: 'Angebot endet in:', expired_action: 'text', expired_text: 'Abgelaufen' }, styles: {} },
             icon:        { content: { icon: 'fa-star', text: '', size: '48px' }, styles: { color: '', textAlign: 'center' } },
             html:        { content: { html: '<!-- Custom HTML -->' }, styles: {} },
             columns:     { content: {}, styles: {} },
@@ -58,151 +58,77 @@ window.LPBuilderElements = (function() {
         }
     }
 
-    function rHeadline(el) {
-        var c = el.content, s = el.styles || {};
-        var tag = c.tag || 'h2';
-        var text = c.html || esc(c.text || '\u00dcberschrift');
-        var clr = s.color || (dk() ? '#e2e8f0' : 'inherit');
-        var style = 'font-size:' + (s.fontSize||'32px') + ';font-weight:' + (s.fontWeight||'700') + ';text-align:' + (s.textAlign||'center') + ';color:' + clr + ';line-height:1.2;outline:none';
-        return '<' + tag + ' contenteditable="true" style="' + style + '" data-field="text" onblur="LPBuilderElements.onEdit(this)" onfocus="this.dataset.orig=this.innerHTML">' + text + '</' + tag + '>';
-    }
+    function rHeadline(el) { var c = el.content, s = el.styles || {}; var tag = c.tag || 'h2'; var text = c.html || esc(c.text || '\u00dcberschrift'); var clr = s.color || (dk() ? '#e2e8f0' : 'inherit'); return '<' + tag + ' contenteditable="true" style="font-size:' + (s.fontSize||'32px') + ';font-weight:' + (s.fontWeight||'700') + ';text-align:' + (s.textAlign||'center') + ';color:' + clr + ';line-height:1.2;outline:none" data-field="text" onblur="LPBuilderElements.onEdit(this)" onfocus="this.dataset.orig=this.innerHTML">' + text + '</' + tag + '>'; }
+    function rText(el) { var c = el.content, s = el.styles || {}; var html = c.html || '<p>Text eingeben...</p>'; var clr = s.color || (dk() ? '#cbd5e1' : 'inherit'); return '<div contenteditable="true" style="font-size:' + (s.fontSize||'16px') + ';text-align:' + (s.textAlign||'left') + ';color:' + clr + ';outline:none;line-height:1.7" data-field="html" onblur="LPBuilderElements.onEdit(this)">' + html + '</div>'; }
+    function rImage(c, s) { if (c.src) { var mw = s.maxWidth || '100%', h = s.height || 'auto', fit = s.objectFit || 'cover', align = s.textAlign || 'center'; var jc = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center'; var ist = 'max-width:' + mw + ';width:100%;display:block;border-radius:' + (c.borderRadius||'8px'); if (h && h !== 'auto' && h !== '') ist += ';height:' + h + ';object-fit:' + fit; return '<div style="display:flex;justify-content:' + jc + '"><img src="' + esc(c.src) + '" alt="' + esc(c.alt||'') + '" style="' + ist + '"></div>'; } return '<div style="border:2px dashed ' + bd2() + ';border-radius:12px;padding:32px;text-align:center;color:' + ph() + ';cursor:pointer"><i class="fas fa-cloud-upload-alt" style="font-size:24px;margin-bottom:8px;display:block"></i><span style="font-size:13px">Bild hochladen oder URL</span></div>'; }
+    function rButton(c, s) { var bg = s.bgColor || 'var(--primary, #8b5cf6)', align = s.textAlign || 'center'; var w = s.btnWidth === '100%' ? 'display:block;width:100%' : 'display:inline-block'; var outline = (bg === 'transparent') ? ';border:2px solid ' + (s.color||'#8b5cf6') : ''; return '<div style="text-align:' + align + '"><span style="' + w + ';background:' + bg + ';color:' + (s.color||'#fff') + ';padding:' + (s.padding||'14px 32px') + ';border-radius:' + (s.borderRadius||'12px') + ';font-size:' + (s.fontSize||'18px') + ';font-weight:700;cursor:default;text-align:center' + outline + '">' + esc(c.text||'Button') + '</span>' + (c.subtext ? '<div style="font-size:12px;color:' + ph() + ';margin-top:4px;text-align:' + align + '">' + esc(c.subtext) + '</div>' : '') + '</div>'; }
+    function rVideo(c) { var id = c.video_id, type = c.video_type || 'youtube', url = c.video_url || c.embedUrl; if (!id && !url) return '<div style="border:2px dashed ' + bd2() + ';border-radius:12px;padding:32px;text-align:center;color:' + ph() + '"><i class="fas fa-play-circle" style="font-size:32px;margin-bottom:8px;display:block"></i><span style="font-size:13px">Video-URL eingeben</span></div>'; var src = url; if (id && !src) src = type === 'youtube' ? 'https://www.youtube-nocookie.com/embed/' + id + '?rel=0' : type === 'vimeo' ? 'https://player.vimeo.com/video/' + id : ''; return '<div style="position:relative;padding-bottom:56.25%;border-radius:12px;overflow:hidden;background:#000"><iframe src="' + esc(src) + '" style="position:absolute;top:0;left:0;width:100%;height:100%" frameborder="0" allowfullscreen></iframe></div>'; }
+    function rList(c) { var items = c.items || [], icon = c.icon || '\u2713'; return '<ul style="list-style:none;padding:0">' + items.map(function(i) { var txt = typeof i === 'string' ? i : (i.text || ''); return '<li style="display:flex;align-items:start;gap:8px;margin-bottom:8px;color:' + tx1() + '"><span style="color:var(--primary,#8b5cf6);font-weight:700;flex-shrink:0">' + icon + '</span><span>' + esc(txt) + '</span></li>'; }).join('') + '</ul>'; }
+    function rTestimonial(c) { var stars = '\u2605'.repeat(c.rating || 5) + '\u2606'.repeat(5 - (c.rating || 5)); return '<div style="background:' + bg2() + ';border-radius:16px;padding:20px;border:1px solid ' + bd1() + '"><div style="color:#f59e0b;margin-bottom:6px;font-size:14px">' + stars + '</div><p style="font-style:italic;margin-bottom:10px;color:' + tx3() + '">\"' + esc(c.quote || c.text || '') + '\"</p><div style="font-weight:600;font-size:14px;color:' + tx1() + '">' + esc(c.author||'') + (c.role ? ' <span style="opacity:.5">&middot; ' + esc(c.role) + '</span>' : '') + '</div></div>'; }
+    function rPriceBox(c, s) { var features = (c.features || []).map(function(f) { var txt = typeof f === 'string' ? f : (f.text || ''); return '<div style="display:flex;align-items:center;gap:6px;font-size:14px;padding:3px 0;color:' + tx1() + '"><span style="color:#10b981;font-weight:700">\u2713</span> ' + esc(txt) + '</div>'; }).join(''); return '<div style="background:' + bg2() + ';border:2px solid ' + bd1() + ';border-radius:16px;padding:24px;text-align:center">' + (c.badge ? '<span style="background:var(--primary,#8b5cf6);color:#fff;font-size:11px;font-weight:700;padding:3px 12px;border-radius:20px;display:inline-block;margin-bottom:8px">' + esc(c.badge) + '</span>' : '') + '<div style="font-size:42px;font-weight:800;line-height:1;color:' + tx1() + '">' + esc(c.price||'0') + '<span style="font-size:18px">' + esc(c.currency||'\u20ac') + '</span></div><div style="font-size:13px;color:' + tx2() + ';margin:4px 0 16px">' + esc(c.label||'') + '</div><div style="text-align:left;max-width:260px;margin:0 auto 16px">' + features + '</div><span style="display:inline-block;background:var(--primary,#8b5cf6);color:#fff;padding:12px 28px;border-radius:12px;font-weight:700;font-size:16px">' + esc(c.button_text||'Kaufen') + '</span></div>'; }
 
-    function rText(el) {
-        var c = el.content, s = el.styles || {};
-        var html = c.html || '<p>Text eingeben...</p>';
-        var clr = s.color || (dk() ? '#cbd5e1' : 'inherit');
-        var style = 'font-size:' + (s.fontSize||'16px') + ';text-align:' + (s.textAlign||'left') + ';color:' + clr + ';outline:none;line-height:1.7';
-        return '<div contenteditable="true" style="' + style + '" data-field="html" onblur="LPBuilderElements.onEdit(this)">' + html + '</div>';
-    }
+    function rFaq(c) { var v = c.variant || 'stacked_cards'; var items = c.items || []; if (v === 'divider') return rFaqDivider(items); if (v === 'accent_bar') return rFaqAccent(items); return rFaqCards(items); }
+    function rFaqCards(items) { var shadow = dk() ? '0 1px 3px rgba(0,0,0,.3)' : '0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06)'; return '<div style="display:flex;flex-direction:column;gap:12px">' + items.map(function(f) { var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || ''); return '<details style="background:' + bg1() + ';border-radius:12px;padding:18px 20px;box-shadow:' + shadow + ';border:1px solid ' + bd1() + '"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:' + ph() + ';font-size:18px;flex-shrink:0;margin-left:12px">+</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid ' + bd1() + ';color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>'; }).join('') + '</div>'; }
+    function rFaqDivider(items) { return '<div style="border:1px solid ' + bd1() + ';border-radius:12px;overflow:hidden;background:' + bg1() + '">' + items.map(function(f, i) { var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || ''); var border = i > 0 ? 'border-top:1px solid ' + bd1() + ';' : ''; return '<details style="' + border + '"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';padding:16px 20px;list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:' + ph() + ';font-size:12px;flex-shrink:0;margin-left:12px">&#9660;</span></summary><div style="padding:0 20px 16px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</div></details>'; }).join('') + '</div>'; }
+    function rFaqAccent(items) { return '<div style="display:flex;flex-direction:column;gap:10px">' + items.map(function(f) { var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || ''); return '<details style="background:' + bg1() + ';border-radius:10px;padding:16px 20px;box-shadow:0 1px 2px rgba(0,0,0,' + (dk()?'.3':'.05') + ');border:1px solid ' + bd1() + ';border-left:4px solid var(--primary,#8b5cf6)"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:var(--primary,#8b5cf6);font-size:18px;flex-shrink:0;margin-left:12px">&#8250;</span></summary><p style="margin-top:12px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>'; }).join('') + '</div>'; }
 
-    function rImage(c, s) {
-        if (c.src) {
-            var mw = s.maxWidth || '100%', h = s.height || 'auto', fit = s.objectFit || 'cover', align = s.textAlign || 'center';
-            var justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
-            var imgStyle = 'max-width:' + mw + ';width:100%;display:block;border-radius:' + (c.borderRadius||'8px');
-            if (h && h !== 'auto' && h !== '') imgStyle += ';height:' + h + ';object-fit:' + fit;
-            return '<div style="display:flex;justify-content:' + justify + '"><img src="' + esc(c.src) + '" alt="' + esc(c.alt||'') + '" style="' + imgStyle + '"></div>';
-        }
-        return '<div style="border:2px dashed ' + bd2() + ';border-radius:12px;padding:32px;text-align:center;color:' + ph() + ';cursor:pointer"><i class="fas fa-cloud-upload-alt" style="font-size:24px;margin-bottom:8px;display:block"></i><span style="font-size:13px">Bild hochladen oder URL</span></div>';
-    }
-
-    function rButton(c, s) {
-        var bg = s.bgColor || 'var(--primary, #8b5cf6)', align = s.textAlign || 'center';
-        var w = s.btnWidth === '100%' ? 'display:block;width:100%' : 'display:inline-block';
-        var outline = (bg === 'transparent') ? ';border:2px solid ' + (s.color||'#8b5cf6') : '';
-        return '<div style="text-align:' + align + '"><span style="' + w + ';background:' + bg + ';color:' + (s.color||'#fff') + ';padding:' + (s.padding||'14px 32px') + ';border-radius:' + (s.borderRadius||'12px') + ';font-size:' + (s.fontSize||'18px') + ';font-weight:700;cursor:default;text-align:center' + outline + '">' + esc(c.text||'Button') + '</span>'
-            + (c.subtext ? '<div style="font-size:12px;color:' + ph() + ';margin-top:4px;text-align:' + align + '">' + esc(c.subtext) + '</div>' : '') + '</div>';
-    }
-
-    function rVideo(c) {
-        var id = c.video_id, type = c.video_type || 'youtube', url = c.video_url || c.embedUrl;
-        if (!id && !url) return '<div style="border:2px dashed ' + bd2() + ';border-radius:12px;padding:32px;text-align:center;color:' + ph() + '"><i class="fas fa-play-circle" style="font-size:32px;margin-bottom:8px;display:block"></i><span style="font-size:13px">Video-URL eingeben</span></div>';
-        var src = url;
-        if (id && !src) src = type === 'youtube' ? 'https://www.youtube-nocookie.com/embed/' + id + '?rel=0' : type === 'vimeo' ? 'https://player.vimeo.com/video/' + id : '';
-        return '<div style="position:relative;padding-bottom:56.25%;border-radius:12px;overflow:hidden;background:#000"><iframe src="' + esc(src) + '" style="position:absolute;top:0;left:0;width:100%;height:100%" frameborder="0" allowfullscreen></iframe></div>';
-    }
-
-    function rList(c) {
-        var items = c.items || [], icon = c.icon || '\u2713';
-        return '<ul style="list-style:none;padding:0">' + items.map(function(i) {
-            var txt = typeof i === 'string' ? i : (i.text || '');
-            return '<li style="display:flex;align-items:start;gap:8px;margin-bottom:8px;color:' + tx1() + '"><span style="color:var(--primary,#8b5cf6);font-weight:700;flex-shrink:0">' + icon + '</span><span>' + esc(txt) + '</span></li>';
-        }).join('') + '</ul>';
-    }
-
-    function rTestimonial(c) {
-        var stars = '\u2605'.repeat(c.rating || 5) + '\u2606'.repeat(5 - (c.rating || 5));
-        return '<div style="background:' + bg2() + ';border-radius:16px;padding:20px;border:1px solid ' + bd1() + '"><div style="color:#f59e0b;margin-bottom:6px;font-size:14px">' + stars + '</div><p style="font-style:italic;margin-bottom:10px;color:' + tx3() + '">\"' + esc(c.quote || c.text || '') + '\"</p><div style="font-weight:600;font-size:14px;color:' + tx1() + '">' + esc(c.author||'') + (c.role ? ' <span style="opacity:.5">&middot; ' + esc(c.role) + '</span>' : '') + '</div></div>';
-    }
-
-    function rPriceBox(c, s) {
-        var features = (c.features || []).map(function(f) {
-            var txt = typeof f === 'string' ? f : (f.text || '');
-            return '<div style="display:flex;align-items:center;gap:6px;font-size:14px;padding:3px 0;color:' + tx1() + '"><span style="color:#10b981;font-weight:700">\u2713</span> ' + esc(txt) + '</div>';
-        }).join('');
-        return '<div style="background:' + bg2() + ';border:2px solid ' + bd1() + ';border-radius:16px;padding:24px;text-align:center">'
-            + (c.badge ? '<span style="background:var(--primary,#8b5cf6);color:#fff;font-size:11px;font-weight:700;padding:3px 12px;border-radius:20px;display:inline-block;margin-bottom:8px">' + esc(c.badge) + '</span>' : '')
-            + '<div style="font-size:42px;font-weight:800;line-height:1;color:' + tx1() + '">' + esc(c.price||'0') + '<span style="font-size:18px">' + esc(c.currency||'\u20ac') + '</span></div>'
-            + '<div style="font-size:13px;color:' + tx2() + ';margin:4px 0 16px">' + esc(c.label||'') + '</div>'
-            + '<div style="text-align:left;max-width:260px;margin:0 auto 16px">' + features + '</div>'
-            + '<span style="display:inline-block;background:var(--primary,#8b5cf6);color:#fff;padding:12px 28px;border-radius:12px;font-weight:700;font-size:16px">' + esc(c.button_text||'Kaufen') + '</span></div>';
-    }
-
-    function rFaq(c) {
-        var v = c.variant || 'stacked_cards';
-        var items = c.items || [];
-        if (v === 'divider') return rFaqDivider(items);
-        if (v === 'accent_bar') return rFaqAccent(items);
-        return rFaqCards(items);
-    }
-
-    function rFaqCards(items) {
-        var shadow = dk() ? '0 1px 3px rgba(0,0,0,.3)' : '0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06)';
-        return '<div style="display:flex;flex-direction:column;gap:12px">' + items.map(function(f) {
-            var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || '');
-            return '<details style="background:' + bg1() + ';border-radius:12px;padding:18px 20px;box-shadow:' + shadow + ';border:1px solid ' + bd1() + '"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:' + ph() + ';font-size:18px;flex-shrink:0;margin-left:12px">+</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid ' + bd1() + ';color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>';
-        }).join('') + '</div>';
-    }
-
-    function rFaqDivider(items) {
-        return '<div style="border:1px solid ' + bd1() + ';border-radius:12px;overflow:hidden;background:' + bg1() + '">' + items.map(function(f, i) {
-            var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || '');
-            var border = i > 0 ? 'border-top:1px solid ' + bd1() + ';' : '';
-            return '<details style="' + border + '"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';padding:16px 20px;list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:' + ph() + ';font-size:12px;flex-shrink:0;margin-left:12px">&#9660;</span></summary><div style="padding:0 20px 16px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</div></details>';
-        }).join('') + '</div>';
-    }
-
-    function rFaqAccent(items) {
-        return '<div style="display:flex;flex-direction:column;gap:10px">' + items.map(function(f) {
-            var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || '');
-            return '<details style="background:' + bg1() + ';border-radius:10px;padding:16px 20px;box-shadow:0 1px 2px rgba(0,0,0,' + (dk()?'.3':'.05') + ');border:1px solid ' + bd1() + ';border-left:4px solid var(--primary,#8b5cf6)"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:var(--primary,#8b5cf6);font-size:18px;flex-shrink:0;margin-left:12px">&#8250;</span></summary><p style="margin-top:12px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>';
-        }).join('') + '</div>';
-    }
-
+    /* ─── Countdown mit 4 Layouts x 4 Varianten ─── */
     function rCountdown(c) {
-        var v = c.variant || 'dark';
-        var label = esc(c.label || 'Angebot endet in:');
+        var v = c.variant || 'dark', lay = c.layout || 'default', label = esc(c.label || 'Angebot endet in:');
+        var showDays = c.show_days;
         var ea = c.expired_action || 'text';
+        // Color scheme
+        var wrapStyle, digitBg, txtCol = '#fff', anim = '', labelExtra = '';
+        if (v === 'gradient') { wrapStyle = 'background:linear-gradient(135deg,#dc2626,#991b1b)'; digitBg = 'rgba(0,0,0,.25)'; }
+        else if (v === 'minimal') { var tc = dk() ? '#e2e8f0' : '#1f2937'; var bc = dk() ? '#334155' : '#f1f5f9'; wrapStyle = 'border:1px solid ' + bd1() + ';color:' + tc; digitBg = bc; txtCol = tc; }
+        else if (v === 'urgent') { wrapStyle = 'background:linear-gradient(135deg,#f59e0b,#ef4444)'; digitBg = 'rgba(0,0,0,.2)'; anim = '<style>@keyframes lp-cd-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}</style>'; labelExtra = 'text-transform:uppercase;letter-spacing:1px;font-weight:700;'; }
+        else { wrapStyle = 'background:#1e293b'; digitBg = '#334155'; }
+        // Badge
         var badge = '';
-        if (ea === 'redirect') badge = '<span style="display:inline-block;margin-top:6px;font-size:10px;opacity:.5;background:rgba(255,255,255,.1);padding:2px 8px;border-radius:4px"><i class="fas fa-external-link-alt"></i> Redirect nach Ablauf</span>';
-        else if (ea === 'optin') badge = '<span style="display:inline-block;margin-top:6px;font-size:10px;opacity:.5;background:rgba(255,255,255,.1);padding:2px 8px;border-radius:4px"><i class="fas fa-envelope"></i> Opt-in nach Ablauf</span>';
-        else if (ea === 'html') badge = '<span style="display:inline-block;margin-top:6px;font-size:10px;opacity:.5;background:rgba(255,255,255,.1);padding:2px 8px;border-radius:4px"><i class="fas fa-code"></i> Custom HTML nach Ablauf</span>';
+        if (ea === 'redirect') badge = '<i class="fas fa-external-link-alt"></i> Redirect';
+        else if (ea === 'optin') badge = '<i class="fas fa-envelope"></i> Opt-in';
+        else if (ea === 'html') badge = '<i class="fas fa-code"></i> Custom HTML';
+        var badgeHtml = badge ? '<span style="display:inline-block;margin-top:6px;font-size:10px;opacity:.4;background:rgba(128,128,128,.15);padding:2px 8px;border-radius:4px">' + badge + '</span>' : '';
+        // Digit labels
+        var units = showDays ? ['Tage','Std','Min','Sek'] : ['Std','Min','Sek'];
 
-        var digits = function(bg2col) {
-            return ['Std','Min','Sek'].map(function(l) {
-                return '<div><span style="display:inline-block;background:' + bg2col + ';padding:8px 12px;border-radius:8px;font-family:monospace;font-size:24px;font-weight:700;min-width:48px">00</span><div style="font-size:10px;opacity:.5;margin-top:4px">' + l + '</div></div>';
+        // Layout: default — centered blocks
+        if (lay === 'default') {
+            var dHtml = units.map(function(l) {
+                return '<div><span style="display:inline-block;background:' + digitBg + ';padding:8px 12px;border-radius:8px;font-family:monospace;font-size:24px;font-weight:700;min-width:48px">00</span><div style="font-size:10px;opacity:.5;margin-top:4px">' + l + '</div></div>';
             }).join('<span style="font-size:24px;font-weight:700;opacity:.3;margin-top:6px">:</span>');
-        };
-
-        if (v === 'gradient') {
-            return '<div style="background:linear-gradient(135deg,#dc2626,#991b1b);border-radius:12px;padding:16px;text-align:center;color:#fff"><div style="font-size:13px;opacity:.8;margin-bottom:8px">' + label + '</div><div style="display:flex;justify-content:center;gap:8px">' + digits('rgba(0,0,0,.25)') + '</div>' + badge + '</div>';
+            return anim + '<div style="' + wrapStyle + ';border-radius:12px;padding:16px;text-align:center;color:' + txtCol + (v==='urgent'?';animation:lp-cd-pulse 2s infinite':'') + '"><div style="font-size:13px;opacity:.7;margin-bottom:8px;' + labelExtra + '">' + (v==='urgent'?'\u26a0 ':'') + label + '</div><div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap">' + dHtml + '</div>' + badgeHtml + '</div>';
         }
-        if (v === 'minimal') {
-            var tc = dk() ? '#e2e8f0' : '#1f2937';
-            var bc = dk() ? '#334155' : '#f1f5f9';
-            return '<div style="border-radius:12px;padding:16px;text-align:center;color:' + tc + ';border:1px solid ' + bd1() + '"><div style="font-size:13px;opacity:.6;margin-bottom:8px">' + label + '</div><div style="display:flex;justify-content:center;gap:8px">' + digits(bc) + '</div>' + (badge ? badge.replace('rgba(255,255,255,.1)', bc) : '') + '</div>';
+        // Layout: boxed — separate bordered boxes
+        if (lay === 'boxed') {
+            var bHtml = units.map(function(l) {
+                return '<div style="background:' + digitBg + ';border-radius:12px;padding:12px 8px;text-align:center;min-width:56px;flex:1;max-width:72px"><div style="font-family:monospace;font-size:28px;font-weight:800;line-height:1.2">00</div><div style="font-size:9px;opacity:.5;margin-top:4px;text-transform:uppercase;letter-spacing:1px">' + l + '</div></div>';
+            }).join('');
+            return anim + '<div style="' + wrapStyle + ';border-radius:16px;padding:20px;text-align:center;color:' + txtCol + (v==='urgent'?';animation:lp-cd-pulse 2s infinite':'') + '"><div style="font-size:13px;opacity:.7;margin-bottom:12px;' + labelExtra + '">' + (v==='urgent'?'\u26a0 ':'') + label + '</div><div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap">' + bHtml + '</div>' + badgeHtml + '</div>';
         }
-        if (v === 'urgent') {
-            return '<div style="background:linear-gradient(135deg,#f59e0b,#ef4444);border-radius:12px;padding:16px;text-align:center;color:#fff;animation:lp-cd-pulse 2s infinite"><style>@keyframes lp-cd-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}</style><div style="font-size:13px;font-weight:700;margin-bottom:8px;text-transform:uppercase;letter-spacing:1px">\u26a0 ' + label + '</div><div style="display:flex;justify-content:center;gap:8px">' + digits('rgba(0,0,0,.2)') + '</div>' + badge + '</div>';
+        // Layout: inline — horizontal single line
+        if (lay === 'inline') {
+            var iDigits = units.map(function(l) {
+                return '<span style="font-family:monospace;font-weight:700;font-size:20px">00</span><span style="font-size:10px;opacity:.5;margin-right:4px">' + l[0] + '</span>';
+            }).join('<span style="opacity:.3;margin:0 2px">:</span>');
+            return anim + '<div style="' + wrapStyle + ';border-radius:10px;padding:12px 20px;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;color:' + txtCol + (v==='urgent'?';animation:lp-cd-pulse 2s infinite':'') + '"><span style="font-size:13px;opacity:.7;' + labelExtra + '">' + (v==='urgent'?'\u26a0 ':'') + label + '</span><span style="display:flex;align-items:baseline;gap:2px">' + iDigits + '</span></div>';
         }
-        return '<div style="background:#1e293b;border-radius:12px;padding:16px;text-align:center;color:#fff"><div style="font-size:13px;opacity:.7;margin-bottom:8px">' + label + '</div><div style="display:flex;justify-content:center;gap:8px">' + digits('#334155') + '</div>' + badge + '</div>';
+        // Layout: banner — full-width bar
+        var banDigits = units.map(function(l) {
+            return '<div style="text-align:center"><div style="background:' + digitBg + ';padding:6px 10px;border-radius:6px;font-family:monospace;font-size:22px;font-weight:700;min-width:44px">00</div><div style="font-size:9px;opacity:.4;margin-top:2px">' + l + '</div></div>';
+        }).join('<span style="font-size:20px;font-weight:700;opacity:.3">:</span>');
+        return anim + '<div style="' + wrapStyle + ';border-radius:8px;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;color:' + txtCol + (v==='urgent'?';animation:lp-cd-pulse 2s infinite':'') + '"><div style="font-size:14px;font-weight:600;' + labelExtra + '">' + (v==='urgent'?'\u26a0 ':'') + label + '</div><div style="display:flex;align-items:center;gap:6px">' + banDigits + '</div></div>';
     }
 
-    function rIcon(c, s) {
-        return '<div style="text-align:' + (s.textAlign||'center') + '"><i class="fas ' + (c.icon||'fa-star') + '" style="font-size:' + (c.size||'48px') + ';color:' + (s.color||'var(--primary,#8b5cf6)') + '"></i>'
-            + (c.text ? '<div style="margin-top:8px;font-size:14px;color:' + tx1() + '">' + esc(c.text) + '</div>' : '') + '</div>';
-    }
+    function rIcon(c, s) { return '<div style="text-align:' + (s.textAlign||'center') + '"><i class="fas ' + (c.icon||'fa-star') + '" style="font-size:' + (c.size||'48px') + ';color:' + (s.color||'var(--primary,#8b5cf6)') + '"></i>' + (c.text ? '<div style="margin-top:8px;font-size:14px;color:' + tx1() + '">' + esc(c.text) + '</div>' : '') + '</div>'; }
 
     function onEdit(el) {
-        var wrap = el.closest('.b-element');
-        if (!wrap) return;
+        var wrap = el.closest('.b-element'); if (!wrap) return;
         var si = +wrap.dataset.sec, ci = +wrap.dataset.col, ei = +wrap.dataset.el;
         var field = el.dataset.field || 'text';
         var value = field === 'html' ? el.innerHTML : el.textContent;
-        var updates = { content: {} };
-        updates.content[field] = value;
+        var updates = { content: {} }; updates.content[field] = value;
         if (field === 'text') updates.content.html = el.innerHTML;
-        // Use silent update to avoid re-rendering (preserves cursor)
         LPBuilder.updateElementSilent(si, ci, ei, updates);
     }
 
