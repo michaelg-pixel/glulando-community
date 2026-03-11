@@ -1,11 +1,11 @@
 /**
- * glulando.de — Page Builder Wizard Apply v2.0
+ * glulando.de — Page Builder Wizard Apply v2.1
+ * FIX: Hook into render() instead of setTimeout to avoid race condition
  * Alle Sections, 2-Spalten Hero, branchen-spezifische Texte, Dark-Mode-Fix
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
 
-// Branchen-Texte: [headline, subtext, benefits[], faq[]]
 var BRANCH = {
     fitness: {
         hero: ['Dein Koerper. Dein Ziel. Dein Plan.', 'Individuelles Coaching fuer nachhaltige Fitness-Ergebnisse — ohne Crash-Diaeten und Uebertraining.'],
@@ -13,7 +13,7 @@ var BRANCH = {
         benefits: ['Individueller Trainingsplan fuer deinen Koerpertyp', 'Ernaehrungskonzept ohne Verzicht', 'Woechentliche Check-ins und Anpassungen', 'Zugang zur exklusiven Community'],
         testimonials: [{ q:'Nach 8 Wochen hab ich mein Wunschgewicht erreicht — und halte es seit 6 Monaten!', a:'Laura M., 34' }],
         faq: [{ q:'Brauche ich ein Fitnessstudio?', a:'Nein, alle Uebungen sind auch zuhause machbar.' },{ q:'Wie schnell sehe ich Ergebnisse?', a:'Die meisten Teilnehmer spueren nach 2-3 Wochen erste Veraenderungen.' }],
-        price: { title:'Fitness-Coaching', price:'€97/Monat', feats:['Individueller Trainingsplan','Ernaehrungsguide','Woechentliche Anpassungen','Community-Zugang'] },
+        price: { title:'Fitness-Coaching', price:'\u20ac97/Monat', feats:['Individueller Trainingsplan','Ernaehrungsguide','Woechentliche Anpassungen','Community-Zugang'] },
         cta: 'Starte deine Transformation'
     },
     business: {
@@ -22,7 +22,7 @@ var BRANCH = {
         benefits: ['Klare Skalierungs-Roadmap fuer dein Business', 'Automatisierte Prozesse die Zeit freisetzen', 'Bewaehrte Frameworks fuer Team-Aufbau', 'Netzwerk aus erfolgreichen Unternehmern'],
         testimonials: [{ q:'Umsatz verdreifacht in 6 Monaten — und endlich wieder Wochenenden frei.', a:'Stefan K., E-Commerce' }],
         faq: [{ q:'Fuer welche Branche passt das?', a:'Die Frameworks funktionieren branchenuebergreifend fuer jedes dienstleistungs- oder produktbasierte Business.' },{ q:'Wie viel Zeit muss ich investieren?', a:'Plane 3-5 Stunden pro Woche ein fuer maximale Ergebnisse.' }],
-        price: { title:'Business-Coaching', price:'€297/Monat', feats:['1:1 Strategie-Sessions','Skalierungs-Frameworks','Prozess-Automatisierung','Mastermind-Zugang'] },
+        price: { title:'Business-Coaching', price:'\u20ac297/Monat', feats:['1:1 Strategie-Sessions','Skalierungs-Frameworks','Prozess-Automatisierung','Mastermind-Zugang'] },
         cta: 'Business-Strategie starten'
     },
     therapie: {
@@ -31,7 +31,7 @@ var BRANCH = {
         benefits: ['Geschuetzter Raum fuer deine Themen', 'Wissenschaftlich fundierte Methoden', 'Flexible Online- und Vor-Ort-Termine', 'Nachhaltige Strategien fuer den Alltag'],
         testimonials: [{ q:'Endlich jemand, der wirklich zuhoert und mir konkrete Werkzeuge an die Hand gibt.', a:'Anna R.' }],
         faq: [{ q:'Ist das Coaching oder Therapie?', a:'Coaching fuer persoenliches Wachstum. Bei klinischen Diagnosen verweise ich an Fachkollegen.' },{ q:'Wie laufen Online-Sessions ab?', a:'Per Videokonferenz, 50 Minuten, in einem geschuetzten Rahmen.' }],
-        price: { title:'Coaching-Paket', price:'€120/Session', feats:['50 Min. Einzelsession','Individuelle Uebungen','E-Mail-Support zwischen Sessions'] },
+        price: { title:'Coaching-Paket', price:'\u20ac120/Session', feats:['50 Min. Einzelsession','Individuelle Uebungen','E-Mail-Support zwischen Sessions'] },
         cta: 'Erstgespraech vereinbaren'
     },
     ecommerce: {
@@ -39,8 +39,8 @@ var BRANCH = {
         problem: ['Produkte hochladen reicht nicht', 'Ohne Strategie fuer SEO, Bilder und Pricing verschwinden deine Produkte in der Masse.'],
         benefits: ['Optimierte Produktlistings die gefunden werden', 'Preisstrategie fuer maximale Marge', 'Automatisierte Fulfillment-Prozesse', 'Skalierung auf mehrere Plattformen'],
         testimonials: [{ q:'Von 5 auf 120 Bestellungen pro Monat in nur 3 Monaten.', a:'Melanie F., Etsy-Shop' }],
-        faq: [{ q:'Welche Plattform ist die beste?', a:'Das haengt von deinem Produkt ab — wir finden gemeinsam die richtige.' },{ q:'Brauche ich Startkapital?', a:'Fuer digitale Produkte kannst du mit unter 100€ starten.' }],
-        price: { title:'E-Commerce Kurs', price:'€197', feats:['12 Video-Module','Shop-Templates','Listing-Optimierung','Community-Zugang'] },
+        faq: [{ q:'Welche Plattform ist die beste?', a:'Das haengt von deinem Produkt ab — wir finden gemeinsam die richtige.' },{ q:'Brauche ich Startkapital?', a:'Fuer digitale Produkte kannst du mit unter 100\u20ac starten.' }],
+        price: { title:'E-Commerce Kurs', price:'\u20ac197', feats:['12 Video-Module','Shop-Templates','Listing-Optimierung','Community-Zugang'] },
         cta: 'Shop-Strategie starten'
     },
     creator: {
@@ -49,7 +49,7 @@ var BRANCH = {
         benefits: ['Content-Strategie die organisch waechst', 'Monetarisierung ohne Authentizitaet zu verlieren', 'Community-Building das Vertrauen schafft', 'Passive Einkommensquellen aufbauen'],
         testimonials: [{ q:'Endlich verdiene ich mit dem Geld, was ich sowieso am liebsten mache!', a:'Lena D., Content Creator' }],
         faq: [{ q:'Ab wie vielen Followern lohnt sich Monetarisierung?', a:'Schon ab 1.000 echten Fans kannst du profitabel sein.' }],
-        price: { title:'Creator Academy', price:'€147', feats:['8 Module Content-Strategie','Monetarisierungs-Blueprints','Templates & Vorlagen'] },
+        price: { title:'Creator Academy', price:'\u20ac147', feats:['8 Module Content-Strategie','Monetarisierungs-Blueprints','Templates & Vorlagen'] },
         cta: 'Creator-Reise starten'
     },
     berater: {
@@ -63,7 +63,6 @@ var BRANCH = {
     }
 };
 
-// ─── Section Templates ───
 function el(type, content, styles) { return { type:type, content:content||{}, styles:styles||{} }; }
 function col1(bg, pad, els) { return { bg:bg, padding:pad, columns:[{ width:'1', elements:els }] }; }
 function col2(bg, pad, elsL, elsR, wL, wR) { return { bg:bg, padding:pad, columns:[{ width:wL||'1/2', elements:elsL },{ width:wR||'1/2', elements:elsR }] }; }
@@ -101,7 +100,7 @@ var SEC = {
         var items = br(bp,'benefits',['Vorteil 1','Vorteil 2','Vorteil 3']);
         return col1(alt(c),'60px 0',[
             el('headline',{text:'Das bekommst du',tag:'h2'},{fontSize:'30px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 28px'}),
-            el('list',{items:items,icon:'✓'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})
+            el('list',{items:items,icon:'\u2713'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})
         ]);
     },
     testimonials: function(c, bp) {
@@ -112,7 +111,7 @@ var SEC = {
         ]);
     },
     price_box: function(c, bp) {
-        var p = br(bp,'price',{title:'Premium Paket',price:'€97',feats:['Feature 1','Feature 2','Feature 3']});
+        var p = br(bp,'price',{title:'Premium Paket',price:'\u20ac97',feats:['Feature 1','Feature 2','Feature 3']});
         return col1(alt(c),'60px 0',[
             el('price_box',{title:p.title,price:p.price,features:p.feats,buttonText:'Jetzt sichern',buttonUrl:'#'},{maxWidth:'420px',margin:'0 auto'})
         ]);
@@ -132,7 +131,7 @@ var SEC = {
             el('button',{text:cta,url:'#'},{bgColor:'#ffffff',color:c.primary,padding:'16px 40px',borderRadius:'12px',fontSize:'18px'})
         ]);
     },
-    about: function(c, bp) {
+    about: function(c) {
         return col2(c.bg,'60px 0',[
             el('image',{src:'',alt:'Ueber mich',borderRadius:'16px'},{maxWidth:'100%'})
         ],[
@@ -148,17 +147,17 @@ var SEC = {
     ]);},
     chapters: function(c) { return col1(alt(c),'60px 0',[
         el('headline',{text:'Kurs-Inhalte',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),
-        el('list',{items:['Modul 1 — Grundlagen & Mindset','Modul 2 — Strategie & Planung','Modul 3 — Umsetzung & Optimierung','Modul 4 — Skalierung & Wachstum'],icon:'📘'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})
+        el('list',{items:['Modul 1 — Grundlagen & Mindset','Modul 2 — Strategie & Planung','Modul 3 — Umsetzung & Optimierung','Modul 4 — Skalierung & Wachstum'],icon:'\uD83D\uDCD8'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})
     ]);},
     guarantee: function(c) { return col1(c.bg,'48px 0',[
-        el('icon',{icon:'🛡️'},{fontSize:'48px',textAlign:'center'}),
+        el('icon',{icon:'\uD83D\uDEE1\uFE0F'},{fontSize:'48px',textAlign:'center'}),
         el('headline',{text:'100% Zufriedenheitsgarantie',tag:'h3'},{fontSize:'22px',fontWeight:'700',textAlign:'center',color:c.text,margin:'12px 0 8px'}),
         el('text',{text:'Teste alles 14 Tage risikofrei. Wenn du nicht zufrieden bist, bekommst du dein Geld zurueck — ohne Fragen.'},{fontSize:'15px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto'})
     ]);},
     products: function(c) { return col1(alt(c),'60px 0',[
         el('headline',{text:'Unsere Produkte',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),
         el('text',{text:'Entdecke handverlesene Produkte, die echten Mehrwert bieten.'},{fontSize:'16px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto 24px'}),
-        el('list',{items:['Produkt 1 — Bestseller','Produkt 2 — Neu im Shop','Produkt 3 — Bundle-Angebot'],icon:'🛍️'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})
+        el('list',{items:['Produkt 1 — Bestseller','Produkt 2 — Neu im Shop','Produkt 3 — Bundle-Angebot'],icon:'\uD83D\uDECD\uFE0F'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})
     ]);},
     portfolio: function(c) { return col1(c.bg,'60px 0',[
         el('headline',{text:'Ausgewaehlte Arbeiten',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),
@@ -167,7 +166,7 @@ var SEC = {
     ]);},
     services: function(c) { return col1(alt(c),'60px 0',[
         el('headline',{text:'Unsere Leistungen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),
-        el('list',{items:['Strategie-Beratung & Analyse','Konzeption & Umsetzung','Laufende Optimierung & Reporting','Workshops & Schulungen'],icon:'⚡'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})
+        el('list',{items:['Strategie-Beratung & Analyse','Konzeption & Umsetzung','Laufende Optimierung & Reporting','Workshops & Schulungen'],icon:'\u26A1'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})
     ]);},
     cases: function(c) { return col1(c.bg,'60px 0',[
         el('headline',{text:'Erfolgsgeschichten',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),
@@ -181,9 +180,13 @@ var SEC = {
     ]);}
 };
 
-// ─── Wizard Apply ───
-var origInit = LPBuilder.init;
-LPBuilder.init = function(id) { origInit(id); setTimeout(applyWizard, 800); };
+// ─── Wizard Apply: Hook into render() to fire AFTER load completes ───
+var _wizardApplied = false;
+var origRender = LPBuilder.render;
+LPBuilder.render = function() {
+    origRender();
+    if (!_wizardApplied) { _wizardApplied = true; applyWizard(); }
+};
 
 function applyWizard() {
     var raw = sessionStorage.getItem('pb-wizard'); if (!raw) return;
@@ -212,7 +215,7 @@ function applyWizard() {
     Toast.success(names.length + ' Sections geladen — passe sie jetzt an!');
 }
 
-// ─── Preview Override (identisch zu v1.1 aber mit renderEl aus Core) ───
+// ─── Preview Override ───
 LPBuilder.openPreview = function() {
     var d = LPBuilder.getData();
     if (!d.sections || !d.sections.length) { Toast.info('Fuege zuerst Inhalte hinzu'); return; }
@@ -260,11 +263,11 @@ case'text':return'<div style="'+st+'">'+(c.html||esc(c.text||''))+'</div>';
 case'image':var src=c.src||c.url||'';if(!src)return'<div style="background:#e2e8f0;border-radius:'+(c.borderRadius||'16px')+';height:260px;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:14px">Bild hier einfuegen</div>';return'<img src="'+esc(src)+'" style="border-radius:'+(c.borderRadius||'8px')+';width:100%" loading="lazy">';
 case'button':return'<div style="text-align:'+(s.textAlign||'center')+'"><a href="'+esc(c.url||'#')+'" style="display:inline-block;background:'+(s.bgColor||p)+';color:'+(s.color||'#fff')+';padding:'+(s.padding||'14px 32px')+';border-radius:'+(s.borderRadius||'12px')+';font-size:'+(s.fontSize||'18px')+';font-weight:700'+(s.bgColor==='transparent'?';border:2px solid '+(s.color||p):'')+'">'+esc(c.text||'Button')+'</a></div>';
 case'video':var u=c.embedUrl||'';return u?'<div style="position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden"><iframe src="'+esc(u)+'" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" allowfullscreen></iframe></div>':'<div style="background:#1e293b;border-radius:12px;padding:60px;text-align:center;color:#64748b"><i class="fas fa-play-circle" style="font-size:48px;margin-bottom:12px;display:block"></i>Video hier einbetten</div>';
-case'list':var items=c.items||[],ic=c.icon||'✓',li='';items.forEach(function(i){var tx=typeof i==='string'?i:(i.text||'');li+='<li style="display:flex;gap:10px;margin-bottom:12px;align-items:flex-start"><span style="color:'+p+';font-weight:700;flex-shrink:0">'+ic+'</span><span>'+esc(tx)+'</span></li>';});return'<ul style="list-style:none;padding:0;'+st+'">'+li+'</ul>';
-case'testimonial':var stars='';for(var i=0;i<(c.rating||5);i++)stars+='★';return'<div style="background:rgba(0,0,0,.04);border-radius:16px;padding:28px;'+st+'"><div style="color:#f59e0b;margin-bottom:10px;font-size:18px">'+stars+'</div><p style="font-style:italic;margin-bottom:14px;font-size:16px;line-height:1.6">"'+esc(c.quote||c.text||'')+'"</p><div style="font-weight:700;font-size:14px">— '+esc(c.author||'')+'</div></div>';
+case'list':var items=c.items||[],ic=c.icon||'\u2713',li='';items.forEach(function(i){var tx=typeof i==='string'?i:(i.text||'');li+='<li style="display:flex;gap:10px;margin-bottom:12px;align-items:flex-start"><span style="color:'+p+';font-weight:700;flex-shrink:0">'+ic+'</span><span>'+esc(tx)+'</span></li>';});return'<ul style="list-style:none;padding:0;'+st+'">'+li+'</ul>';
+case'testimonial':var stars='';for(var i=0;i<(c.rating||5);i++)stars+='\u2605';return'<div style="background:rgba(0,0,0,.04);border-radius:16px;padding:28px;'+st+'"><div style="color:#f59e0b;margin-bottom:10px;font-size:18px">'+stars+'</div><p style="font-style:italic;margin-bottom:14px;font-size:16px;line-height:1.6">"'+esc(c.quote||c.text||'')+'"</p><div style="font-weight:700;font-size:14px">\u2014 '+esc(c.author||'')+'</div></div>';
 case'faq':var fh='';(c.items||[]).forEach(function(f){fh+='<details style="background:rgba(0,0,0,.03);border-radius:12px;padding:18px;margin-bottom:10px"><summary style="font-weight:700;font-size:16px">'+esc(f.question||f.q||'')+'</summary><p style="margin-top:12px;opacity:.75;line-height:1.6">'+esc(f.answer||f.a||'')+'</p></details>';});return fh;
-case'price_box':return'<div style="background:rgba(255,255,255,.9);border:2px solid rgba(0,0,0,.08);border-radius:20px;padding:36px;text-align:center;'+st+'"><h3 style="font-size:20px;font-weight:700;margin-bottom:8px">'+esc(c.title||'')+'</h3><div style="font-size:42px;font-weight:800;color:'+p+';margin:12px 0">'+esc(c.price||'')+'</div><ul style="list-style:none;padding:0;margin:20px 0">'+((c.features||[]).map(function(f){return'<li style="padding:8px 0;border-bottom:1px solid rgba(0,0,0,.05);display:flex;align-items:center;justify-content:center;gap:8px"><span style="color:'+p+'">✓</span> '+esc(typeof f==='string'?f:(f.text||''))+'</li>';}).join(''))+'</ul><a href="'+esc(c.buttonUrl||'#')+'" style="display:inline-block;background:'+p+';color:#fff;padding:14px 32px;border-radius:12px;font-size:16px;font-weight:700">'+esc(c.buttonText||'Jetzt kaufen')+'</a></div>';
-case'icon':return'<div style="text-align:center;font-size:'+(s.fontSize||'48px')+';'+st+'">'+(c.icon||'⭐')+'</div>';
+case'price_box':return'<div style="background:rgba(255,255,255,.9);border:2px solid rgba(0,0,0,.08);border-radius:20px;padding:36px;text-align:center;'+st+'"><h3 style="font-size:20px;font-weight:700;margin-bottom:8px">'+esc(c.title||'')+'</h3><div style="font-size:42px;font-weight:800;color:'+p+';margin:12px 0">'+esc(c.price||'')+'</div><ul style="list-style:none;padding:0;margin:20px 0">'+((c.features||[]).map(function(f){return'<li style="padding:8px 0;border-bottom:1px solid rgba(0,0,0,.05);display:flex;align-items:center;justify-content:center;gap:8px"><span style="color:'+p+'">\u2713</span> '+esc(typeof f==='string'?f:(f.text||''))+'</li>';}).join(''))+'</ul><a href="'+esc(c.buttonUrl||'#')+'" style="display:inline-block;background:'+p+';color:#fff;padding:14px 32px;border-radius:12px;font-size:16px;font-weight:700">'+esc(c.buttonText||'Jetzt kaufen')+'</a></div>';
+case'icon':return'<div style="text-align:center;font-size:'+(s.fontSize||'48px')+';'+st+'">'+(c.icon||'\u2B50')+'</div>';
 case'spacer':return'<div style="height:'+(c.height||'40px')+'"></div>';
 case'divider':return'<hr style="border:none;border-top:'+(s.thickness||'1')+'px solid rgba(0,0,0,.1);margin:'+(s.margin||'24px 0')+'">';
 case'countdown':return'<div style="text-align:center;padding:24px;background:#1e293b;border-radius:12px;color:#fff"><p style="margin-bottom:12px;font-size:14px;opacity:.8">Angebot endet in:</p><div style="display:flex;justify-content:center;gap:12px"><div style="background:#334155;padding:12px 16px;border-radius:8px;font-size:28px;font-weight:700">00<div style="font-size:10px;font-weight:400;opacity:.6">Std</div></div><div style="background:#334155;padding:12px 16px;border-radius:8px;font-size:28px;font-weight:700">00<div style="font-size:10px;font-weight:400;opacity:.6">Min</div></div></div></div>';
