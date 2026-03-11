@@ -1,6 +1,6 @@
 /**
- * glulando.de — Page Builder Start Wizard v2.1
- * Dark-Mode kompatibel mit Design-System Variablen
+ * glulando.de — Page Builder Start Wizard v2.2
+ * FIX: Load Font Awesome for icons
  */
 (function() {
 if (typeof Router === 'undefined') return;
@@ -39,8 +39,18 @@ var SEC_ICONS = {hero:'fa-image',problem:'fa-exclamation-circle',video:'fa-play-
 
 var state = { type:null, goal:null, style:'light', blueprint:null };
 
+function loadFA() {
+    if (!document.querySelector('link[href*="font-awesome"]')) {
+        var fa = document.createElement('link');
+        fa.rel = 'stylesheet';
+        fa.href = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css';
+        document.head.appendChild(fa);
+    }
+}
+
 Router.add('/admin/page-builder/new', function(_, el) {
     Layout.setTitle('Neue Seite erstellen');
+    loadFA();
     state = { type:null, goal:null, style:'light', blueprint:null };
     el.innerHTML = '<div id="pb-start" class="pbs">'
         + '<div class="pbs-head"><button class="btn btn-ghost btn-sm" onclick="Router.navigate(\'/admin/landing-pages\')"><i class="fas fa-arrow-left"></i> Zurueck</button>'
@@ -162,7 +172,6 @@ function startKI() {
     else Toast.info('KI-Wizard wird geladen...');
 }
 
-/* --- Helpers --- */
 function toggle(sel, id) { document.querySelectorAll(sel).forEach(function(c){c.classList.toggle('sel',c.dataset.id===id)}); }
 function show(id) { document.getElementById(id).classList.remove('pbs-hidden'); }
 
@@ -189,7 +198,6 @@ function injectCSS() {
     +'.pbs-card-label{font-size:13px;font-weight:700;color:var(--text)}'
     +'.pbs-card-desc{font-size:11px;color:var(--text-secondary);line-height:1.3}'
     +'.pbs-card-sm{padding:12px 8px}'
-    /* Style Picker */
     +'.pbs-styles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}'
     +'.pbs-style{background:var(--bg-card);border:2px solid var(--border);border-radius:14px;padding:10px;cursor:pointer;transition:all .2s;text-align:center}'
     +'.pbs-style:hover{border-color:#8B5CF6;transform:translateY(-1px)}'
@@ -203,7 +211,6 @@ function injectCSS() {
     +'.pbs-mock-line{height:3px;border-radius:2px;width:80%}'
     +'.pbs-mock-line-s{width:50%}'
     +'.pbs-style-name{font-size:11px;font-weight:600;color:var(--text-secondary);margin-top:6px;display:block}'
-    /* Blueprints */
     +'.pbs-divider{text-align:center;margin:28px 0 16px;position:relative}'
     +'.pbs-divider:before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--border)}'
     +'.pbs-divider span{background:var(--bg);padding:0 14px;position:relative;color:var(--text-muted);font-size:12px;font-weight:600}'
@@ -211,14 +218,12 @@ function injectCSS() {
     +'.pbs-bp-top{display:flex;flex-direction:column;align-items:center;gap:4px;margin-bottom:6px}'
     +'.pbs-wire{display:flex;flex-wrap:wrap;gap:3px;justify-content:center}'
     +'.pbs-wire-row{width:22px;height:16px;border-radius:3px;background:var(--border);display:flex;align-items:center;justify-content:center;font-size:8px;color:var(--text-muted)}'
-    /* Actions */
     +'.pbs-bar{position:fixed;bottom:0;left:0;right:0;background:var(--bg-card);border-top:1px solid var(--border);padding:12px 20px;display:flex;gap:10px;justify-content:center;z-index:50;box-shadow:0 -4px 16px rgba(0,0,0,.1)}'
     +'.pbs-btn{padding:12px 24px;border-radius:12px;font-weight:700;font-size:14px;cursor:pointer;transition:all .2s;border:none}'
     +'.pbs-btn-sec{background:var(--bg-card);border:2px solid #8B5CF6;color:#8B5CF6}'
     +'.pbs-btn-sec:hover{background:#8B5CF6;color:#fff}'
     +'.pbs-btn-pri{background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;box-shadow:0 4px 14px rgba(139,92,246,.3)}'
     +'.pbs-btn-pri:hover{transform:translateY(-1px);box-shadow:0 6px 20px rgba(139,92,246,.4)}'
-    /* Mobile */
     +'@media(max-width:640px){'
     +'.pbs-title{font-size:20px}'
     +'.pbs-grid-4{grid-template-columns:repeat(2,1fr)}'
