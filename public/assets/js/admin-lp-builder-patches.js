@@ -1,15 +1,37 @@
 /**
- * glulando.de — Builder Patches v1.0
+ * glulando.de — Builder Patches v1.1
  * Fix 1: before_after Bild-Upload statt nur URL-Felder
- * Fix 2: icon Element im PHP-Publish korrekt rendern (FontAwesome)
+ * Fix 2: Contenteditable click fix - prevent re-render when editing text
  */
 (function() {
+    // ─── Fix 2: Contenteditable Inline-Editing ───
+    // Capture-Phase: runs BEFORE element click handler
+    // If element is already selected, clicking contenteditable should NOT re-render
+    document.addEventListener('click', function(e) {
+        var ce = e.target.closest && e.target.closest('[contenteditable="true"]');
+        if (!ce) return;
+        var bel = ce.closest('.b-element');
+        if (!bel) return;
+        if (bel.classList.contains('b-el-selected')) {
+            e.stopPropagation();
+        }
+    }, true);
+
+    // Also prevent mousedown propagation for contenteditable in selected elements
+    document.addEventListener('mousedown', function(e) {
+        var ce = e.target.closest && e.target.closest('[contenteditable="true"]');
+        if (!ce) return;
+        var bel = ce.closest('.b-element');
+        if (bel && bel.classList.contains('b-el-selected')) {
+            e.stopPropagation();
+        }
+    }, true);
+
     // ─── Fix 1: before_after Settings-Panel mit Upload-Buttons ───
     var S = window.LPBuilderSettings;
     if (!S) return;
     var _show = S.showElement;
     S.showElement = function(el, si, ci, ei) {
-        // Nur before_after abfangen, Rest an Original
         if (el.type !== 'before_after') return _show(el, si, ci, ei);
         S._cur = { si:si, ci:ci, ei:ei, el:el };
         var panel = document.querySelector('#builder-settings .b-set-body');
@@ -58,7 +80,6 @@
                 if (r.success && r.data && r.data.url) {
                     LPBuilderSettings.updateEl('content', key, r.data.url);
                     Toast.success('Bild hochgeladen');
-                    // Panel neu rendern
                     var cur = S._cur;
                     if (cur) S.showElement(cur.el, cur.si, cur.ci, cur.ei);
                 } else {
@@ -75,8 +96,4 @@
             });
         }
     };
-
-    // ─── Fix 2: Icon-Element im Bild-Element auch mit Upload ───
-    // (image element settings ebenfalls mit Upload erweitern kommt spaeter)
-
 })();
