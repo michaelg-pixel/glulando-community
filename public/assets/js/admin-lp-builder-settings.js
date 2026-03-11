@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Settings v1.8
- * Countdown: Varianten, Ablauf-Aktionen (redirect, optin, html)
+ * glulando.de — Visual Page Builder Settings v1.9
+ * Fix: setCountdownVariant bypasses updateElement chain for reliable re-render
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -22,8 +22,14 @@ window.LPBuilderSettings = (function() {
     }
 
     function updateAndRefresh(target, key, value) {
-        updateEl(target, key, value);
-        refreshPanel();
+        if (current.type !== 'element') return;
+        var d = LPBuilder.getData();
+        var el = d.sections[current.si] && d.sections[current.si].columns[current.ci] && d.sections[current.si].columns[current.ci].elements[current.ei];
+        if (!el) return;
+        if (target === 'content') { el.content = Object.assign({}, el.content || {}); el.content[key] = value; }
+        else if (target === 'styles') { el.styles = Object.assign({}, el.styles || {}); el.styles[key] = value; }
+        LPBuilder.render();
+        showElement(el, current.si, current.ci, current.ei);
     }
 
     function showSection(sec, idx) {
@@ -134,7 +140,7 @@ window.LPBuilderSettings = (function() {
     function countdownSettings(el) {
         var c = el.content || {};
         var h = '';
-        // Varianten-Picker
+        // Varianten-Picker — uses updateAndRefresh for direct data + render
         var variants = [['dark','Dunkel','fa-moon'],['gradient','Gradient','fa-fire'],['minimal','Minimal','fa-minus'],['urgent','Urgent','fa-bolt']];
         var curV = c.variant || 'dark';
         var vBtns = variants.map(function(v) {
