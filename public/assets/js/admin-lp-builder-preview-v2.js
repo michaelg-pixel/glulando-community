@@ -1,6 +1,6 @@
 /**
- * glulando.de — Preview V2 Elements v2.3
- * fix: YouTube nocookie embed URL normalization in popup
+ * glulando.de — Preview V2 Elements v2.4
+ * v2.4 — trust_badges preview + presets in settings
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
@@ -127,6 +127,24 @@ function rIcon(c,s,p){
     return '<div style="text-align:'+align+'">'+iconHtml+(c.text?'<div style="margin-top:8px;font-size:14px">'+esc(c.text)+'</div>':'')+'</div>';
 }
 
+/* ─── Trust Badges Preview ─── */
+function rTrustBadges(c) {
+    var badges = c.badges || [];
+    var v = c.variant || 'cards';
+    var ic = c.icon_color || '#10b981';
+    var bg = c.bg_color || '';
+    if (v === 'minimal') {
+        return '<div style="display:flex;justify-content:center;gap:28px;flex-wrap:wrap;padding:16px 0">'
+            + badges.map(function(b){return '<div style="text-align:center"><i class="fas '+esc(b.icon||'fa-check')+'" style="font-size:24px;color:'+ic+';margin-bottom:6px;display:block"></i><span style="font-size:12px;color:#64748b">'+esc(b.label||'')+'</span></div>';}).join('')+'</div>';
+    }
+    if (v === 'banner') {
+        return '<div style="background:'+(bg||'#f0fdf4')+';border-radius:12px;padding:16px 20px;display:flex;justify-content:center;gap:28px;flex-wrap:wrap;align-items:center">'
+            + badges.map(function(b){return '<div style="display:flex;align-items:center;gap:8px"><div style="width:32px;height:32px;border-radius:50%;background:'+ic+'18;display:flex;align-items:center;justify-content:center"><i class="fas '+esc(b.icon||'fa-check')+'" style="font-size:14px;color:'+ic+'"></i></div><span style="font-size:13px;font-weight:600;color:#374151">'+esc(b.label||'')+'</span></div>';}).join('')+'</div>';
+    }
+    return '<div style="display:flex;justify-content:center;gap:16px;flex-wrap:wrap;padding:16px 0">'
+        + badges.map(function(b){return '<div style="background:'+(bg||'#f8fafc')+';border:1px solid #e2e8f0;border-radius:12px;padding:16px 20px;text-align:center;min-width:120px"><div style="width:44px;height:44px;border-radius:50%;background:'+ic+'15;display:flex;align-items:center;justify-content:center;margin:0 auto 8px"><i class="fas '+esc(b.icon||'fa-check')+'" style="font-size:18px;color:'+ic+'"></i></div><span style="font-size:13px;font-weight:600;color:#374151">'+esc(b.label||'')+'</span></div>';}).join('')+'</div>';
+}
+
 /* ─── Popup Button Preview ─── */
 function rPopupBtn(c, s, p) {
     var bg = s.bgColor || p, color = s.color || '#fff', pad = s.padding || '14px 32px';
@@ -138,7 +156,6 @@ function rPopupBtn(c, s, p) {
     var modalInner = '';
     if (pt === 'video') {
         var rawSrc = c.popup_content || '';
-        // Normalize at render time too for data-src
         var embedSrc = normVid(rawSrc);
         modalInner = rawSrc
             ? '<div style="position:relative;padding-bottom:56.25%;border-radius:16px;overflow:hidden;background:#000"><iframe id="' + uid + '-iframe" data-src="' + esc(embedSrc) + '" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen></iframe></div>'
@@ -177,6 +194,7 @@ function rEl(e,p){
     case 'icon':return rIcon(c,s,p);
     case 'html':return c.html||'';
     case 'popup_button':return rPopupBtn(c,s,p);
+    case 'trust_badges':return rTrustBadges(c);
     default:return '<div style="padding:16px;background:#f8fafc;border-radius:8px;text-align:center;color:#9ca3af;font-size:13px">['+t+']</div>';
     }
 }
