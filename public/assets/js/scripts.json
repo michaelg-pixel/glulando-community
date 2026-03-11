@@ -1,5 +1,5 @@
 {
-  "version": "20260311-v152",
+  "version": "20260311-v153",
   "scripts": [
     "app.js",
     "guest-mode.js",
