@@ -1,7 +1,6 @@
 /**
- * glulando.de — Page Builder Wizard Apply v2.1
- * FIX: Hook into render() instead of setTimeout to avoid race condition
- * Alle Sections, 2-Spalten Hero, branchen-spezifische Texte, Dark-Mode-Fix
+ * glulando.de — Page Builder Wizard Apply v2.2
+ * FIX: Poll for canvas ready instead of render hook (internal render is local fn)
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
@@ -132,60 +131,37 @@ var SEC = {
         ]);
     },
     about: function(c) {
-        return col2(c.bg,'60px 0',[
-            el('image',{src:'',alt:'Ueber mich',borderRadius:'16px'},{maxWidth:'100%'})
-        ],[
+        return col2(c.bg,'60px 0',[el('image',{src:'',alt:'Ueber mich',borderRadius:'16px'},{maxWidth:'100%'})],[
             el('headline',{text:'Ueber mich',tag:'h2'},{fontSize:'28px',fontWeight:'700',color:c.text}),
             el('text',{text:'Erzaehle deine Geschichte — was treibt dich an, warum machst du das, was qualifiziert dich?'},{fontSize:'15px',color:c.text+'aa',margin:'12px 0',lineHeight:'1.7'}),
             el('button',{text:'Mehr erfahren',url:'#'},{bgColor:'transparent',color:c.primary,padding:'12px 28px',borderRadius:'10px',fontSize:'15px'})
         ],'2/5','3/5');
     },
-    booking: function(c) { return col1(alt(c),'60px 0',[
-        el('headline',{text:'Termin buchen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text}),
-        el('text',{text:'Waehle einen passenden Termin fuer dein kostenloses Erstgespraech.'},{fontSize:'15px',textAlign:'center',color:c.text+'aa',margin:'8px auto 24px',maxWidth:'500px'}),
-        el('button',{text:'Kostenloses Erstgespraech',url:'#'},{bgColor:c.primary,color:'#fff',padding:'16px 40px',borderRadius:'12px',fontSize:'17px'})
-    ]);},
-    chapters: function(c) { return col1(alt(c),'60px 0',[
-        el('headline',{text:'Kurs-Inhalte',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),
-        el('list',{items:['Modul 1 — Grundlagen & Mindset','Modul 2 — Strategie & Planung','Modul 3 — Umsetzung & Optimierung','Modul 4 — Skalierung & Wachstum'],icon:'\uD83D\uDCD8'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})
-    ]);},
-    guarantee: function(c) { return col1(c.bg,'48px 0',[
-        el('icon',{icon:'\uD83D\uDEE1\uFE0F'},{fontSize:'48px',textAlign:'center'}),
-        el('headline',{text:'100% Zufriedenheitsgarantie',tag:'h3'},{fontSize:'22px',fontWeight:'700',textAlign:'center',color:c.text,margin:'12px 0 8px'}),
-        el('text',{text:'Teste alles 14 Tage risikofrei. Wenn du nicht zufrieden bist, bekommst du dein Geld zurueck — ohne Fragen.'},{fontSize:'15px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto'})
-    ]);},
-    products: function(c) { return col1(alt(c),'60px 0',[
-        el('headline',{text:'Unsere Produkte',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),
-        el('text',{text:'Entdecke handverlesene Produkte, die echten Mehrwert bieten.'},{fontSize:'16px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto 24px'}),
-        el('list',{items:['Produkt 1 — Bestseller','Produkt 2 — Neu im Shop','Produkt 3 — Bundle-Angebot'],icon:'\uD83D\uDECD\uFE0F'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})
-    ]);},
-    portfolio: function(c) { return col1(c.bg,'60px 0',[
-        el('headline',{text:'Ausgewaehlte Arbeiten',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),
-        el('text',{text:'Ein Auszug aus meinen besten Projekten und Kollaborationen.'},{fontSize:'16px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto 24px'}),
-        el('image',{src:'',alt:'Portfolio',borderRadius:'12px'},{maxWidth:'800px',margin:'0 auto'})
-    ]);},
-    services: function(c) { return col1(alt(c),'60px 0',[
-        el('headline',{text:'Unsere Leistungen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),
-        el('list',{items:['Strategie-Beratung & Analyse','Konzeption & Umsetzung','Laufende Optimierung & Reporting','Workshops & Schulungen'],icon:'\u26A1'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})
-    ]);},
-    cases: function(c) { return col1(c.bg,'60px 0',[
-        el('headline',{text:'Erfolgsgeschichten',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),
-        el('testimonial',{quote:'Innerhalb von 3 Monaten konnten wir unseren Umsatz verdoppeln.',author:'TechStart GmbH',rating:5},{maxWidth:'620px',margin:'0 auto 16px'}),
-        el('testimonial',{quote:'Die beste Investition die wir je getaetigt haben.',author:'Marketingagentur Weber',rating:5},{maxWidth:'620px',margin:'0 auto'})
-    ]);},
-    contact: function(c) { return col1(alt(c),'60px 0',[
-        el('headline',{text:'Kontakt aufnehmen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text}),
-        el('text',{text:'Lass uns unverbindlich sprechen — schreib uns oder buche direkt einen Termin.'},{fontSize:'15px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'8px auto 24px'}),
-        el('button',{text:'Jetzt Kontakt aufnehmen',url:'#'},{bgColor:c.primary,color:'#fff',padding:'16px 36px',borderRadius:'12px',fontSize:'17px'})
-    ]);}
+    booking: function(c) { return col1(alt(c),'60px 0',[el('headline',{text:'Termin buchen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text}),el('text',{text:'Waehle einen passenden Termin fuer dein kostenloses Erstgespraech.'},{fontSize:'15px',textAlign:'center',color:c.text+'aa',margin:'8px auto 24px',maxWidth:'500px'}),el('button',{text:'Kostenloses Erstgespraech',url:'#'},{bgColor:c.primary,color:'#fff',padding:'16px 40px',borderRadius:'12px',fontSize:'17px'})]); },
+    chapters: function(c) { return col1(alt(c),'60px 0',[el('headline',{text:'Kurs-Inhalte',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),el('list',{items:['Modul 1 — Grundlagen & Mindset','Modul 2 — Strategie & Planung','Modul 3 — Umsetzung & Optimierung','Modul 4 — Skalierung & Wachstum'],icon:'\uD83D\uDCD8'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})]); },
+    guarantee: function(c) { return col1(c.bg,'48px 0',[el('icon',{icon:'\uD83D\uDEE1\uFE0F'},{fontSize:'48px',textAlign:'center'}),el('headline',{text:'100% Zufriedenheitsgarantie',tag:'h3'},{fontSize:'22px',fontWeight:'700',textAlign:'center',color:c.text,margin:'12px 0 8px'}),el('text',{text:'Teste alles 14 Tage risikofrei. Wenn du nicht zufrieden bist, bekommst du dein Geld zurueck — ohne Fragen.'},{fontSize:'15px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto'})]); },
+    products: function(c) { return col1(alt(c),'60px 0',[el('headline',{text:'Unsere Produkte',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),el('text',{text:'Entdecke handverlesene Produkte, die echten Mehrwert bieten.'},{fontSize:'16px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto 24px'}),el('list',{items:['Produkt 1 — Bestseller','Produkt 2 — Neu im Shop','Produkt 3 — Bundle-Angebot'],icon:'\uD83D\uDECD\uFE0F'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})]); },
+    portfolio: function(c) { return col1(c.bg,'60px 0',[el('headline',{text:'Ausgewaehlte Arbeiten',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),el('text',{text:'Ein Auszug aus meinen besten Projekten und Kollaborationen.'},{fontSize:'16px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto 24px'}),el('image',{src:'',alt:'Portfolio',borderRadius:'12px'},{maxWidth:'800px',margin:'0 auto'})]); },
+    services: function(c) { return col1(alt(c),'60px 0',[el('headline',{text:'Unsere Leistungen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),el('list',{items:['Strategie-Beratung & Analyse','Konzeption & Umsetzung','Laufende Optimierung & Reporting','Workshops & Schulungen'],icon:'\u26A1'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})]); },
+    cases: function(c) { return col1(c.bg,'60px 0',[el('headline',{text:'Erfolgsgeschichten',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),el('testimonial',{quote:'Innerhalb von 3 Monaten konnten wir unseren Umsatz verdoppeln.',author:'TechStart GmbH',rating:5},{maxWidth:'620px',margin:'0 auto 16px'}),el('testimonial',{quote:'Die beste Investition die wir je getaetigt haben.',author:'Marketingagentur Weber',rating:5},{maxWidth:'620px',margin:'0 auto'})]); },
+    contact: function(c) { return col1(alt(c),'60px 0',[el('headline',{text:'Kontakt aufnehmen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text}),el('text',{text:'Lass uns unverbindlich sprechen — schreib uns oder buche direkt einen Termin.'},{fontSize:'15px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'8px auto 24px'}),el('button',{text:'Jetzt Kontakt aufnehmen',url:'#'},{bgColor:c.primary,color:'#fff',padding:'16px 36px',borderRadius:'12px',fontSize:'17px'})]); }
 };
 
-// ─── Wizard Apply: Hook into render() to fire AFTER load completes ───
-var _wizardApplied = false;
-var origRender = LPBuilder.render;
-LPBuilder.render = function() {
-    origRender();
-    if (!_wizardApplied) { _wizardApplied = true; applyWizard(); }
+// ─── Wizard Apply: Hook init, poll for canvas ready ───
+var origInit = LPBuilder.init;
+LPBuilder.init = function(id) {
+    origInit(id);
+    if (!sessionStorage.getItem('pb-wizard')) return;
+    var tries = 0;
+    var poll = setInterval(function() {
+        tries++;
+        var canvas = document.getElementById('builder-canvas');
+        var ready = canvas && (canvas.querySelector('.builder-empty') || canvas.querySelector('.b-add-section'));
+        if (ready || tries > 30) {
+            clearInterval(poll);
+            if (ready) applyWizard();
+        }
+    }, 200);
 };
 
 function applyWizard() {
@@ -223,11 +199,6 @@ LPBuilder.openPreview = function() {
     var frame = document.getElementById('builder-preview-frame');
     if (!overlay || !frame) return;
     overlay.style.display = 'block';
-    var btnWrap = overlay.querySelector('div[style]');
-    if (btnWrap && btnWrap.style.position === 'absolute') {
-        btnWrap.innerHTML = '<button id="pv-close-btn" style="background:#fff;border:none;border-radius:12px;padding:12px 28px;cursor:pointer;font-size:15px;font-weight:700;box-shadow:0 4px 20px rgba(0,0,0,.35);display:flex;align-items:center;gap:10px;color:#1f2937"><i class="fas fa-arrow-left"></i> Zurueck zum Editor</button>';
-        btnWrap.querySelector('#pv-close-btn').onclick = function() { overlay.style.display = 'none'; };
-    }
     var gs = d.globalStyles || {};
     var font = gs.fontFamily || 'Inter';
     var primary = gs.primaryColor || '#8b5cf6';
