@@ -1,7 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Settings v1.6
- * Fix: Alignment-Buttons aktualisieren active-State
- * Fix: Select-Felder refreshen Panel
+ * glulando.de — Visual Page Builder Settings v1.7
+ * FAQ: Varianten-Auswahl (stacked_cards, divider, accent_bar)
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -15,7 +14,6 @@ window.LPBuilderSettings = (function() {
         if (gs.textColor) root.style.setProperty('--text', gs.textColor);
     }
 
-    // Refresh: Panel nach Aenderung neu rendern (fuer Buttons/Selects)
     function refreshPanel() {
         if (current.type !== 'element') return;
         var d = LPBuilder.getData();
@@ -23,7 +21,6 @@ window.LPBuilderSettings = (function() {
         if (el) showElement(el, current.si, current.ci, current.ei);
     }
 
-    // Update + Refresh (fuer Buttons, Selects, Presets)
     function updateAndRefresh(target, key, value) {
         updateEl(target, key, value);
         refreshPanel();
@@ -114,7 +111,10 @@ window.LPBuilderSettings = (function() {
                 html += textField('Button-URL', el.content.buttonUrl || '#', 'buttonUrl');
                 html += listEditor(el.content.features || [], 'features');
                 break;
-            case 'faq': html += faqEditor(el.content.items || []); break;
+            case 'faq':
+                html += faqVariantPicker(el.content.variant || 'stacked_cards');
+                html += faqEditor(el.content.items || []);
+                break;
             case 'countdown':
                 html += selectField('Modus', el.content.mode || 'evergreen', [['evergreen','Evergreen'],['fixed','Festes Datum']], 'mode');
                 html += textField('Dauer (Min)', el.content.duration || '15', 'duration');
@@ -232,6 +232,21 @@ window.LPBuilderSettings = (function() {
         }).join('');
         return '<div class="b-set-group"><label>Eintraege</label><div id="b-list-editor">' + rows
             + '<button class="b-set-btn-sm" onclick="LPBuilderSettings.addListItem(\'' + field + '\')"><i class="fas fa-plus"></i> Hinzufuegen</button></div></div>';
+    }
+
+    /* ─── FAQ Varianten-Picker ─── */
+    function faqVariantPicker(cur) {
+        var variants = [
+            ['stacked_cards', 'Karten', 'fa-th-large'],
+            ['divider', 'Klassisch', 'fa-list'],
+            ['accent_bar', 'Akzent', 'fa-grip-lines-vertical']
+        ];
+        var btns = variants.map(function(v) {
+            var active = v[0] === cur ? 'background:var(--primary,#8b5cf6);color:#fff;border-color:var(--primary,#8b5cf6)' : 'background:#f8fafc;color:#64748b;border-color:#e2e8f0';
+            return '<button style="flex:1;padding:8px 4px;border:1.5px solid;border-radius:8px;cursor:pointer;font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:4px;' + active + '" onclick="LPBuilderSettings.updateAndRefresh(\'content\',\'variant\',\'' + v[0] + '\')">'
+                + '<i class="fas ' + v[2] + '" style="font-size:16px"></i>' + v[1] + '</button>';
+        }).join('');
+        return '<div class="b-set-group"><label>Design-Variante</label><div style="display:flex;gap:6px">' + btns + '</div></div>';
     }
 
     function faqEditor(items) {
