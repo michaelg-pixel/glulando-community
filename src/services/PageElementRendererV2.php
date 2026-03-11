@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Page Element Renderer V2 v1.1
- * Fix: PHP 8.5 Syntax-Fehler behoben
+ * glulando.de — Page Element Renderer V2 v1.2
+ * Order Bump: 4 Varianten + Checkout-Redirect bei Checkbox
  */
 namespace Glulando\Services;
 
@@ -63,20 +63,113 @@ class PageElementRendererV2
 
     private static function rOrderBump(array $c): string
     {
+        $v = $c['variant'] ?? 'minimal';
+        $col = $c['highlight_color'] ?? '#f59e0b';
         $title = self::e($c['title'] ?? '');
         $desc = self::e($c['desc'] ?? '');
         $price = self::e($c['price'] ?? '');
-        $h = '<div style="border:2px dashed #f59e0b;border-radius:12px;padding:16px;background:#fffbeb">';
-        $h .= '<label style="display:flex;gap:10px;align-items:start;cursor:pointer">';
-        $h .= '<input type="checkbox" style="margin-top:3px;width:18px;height:18px;accent-color:#f59e0b">';
-        $h .= '<div><div style="font-weight:700;font-size:15px">' . $title . '</div>';
-        $h .= '<div style="font-size:13px;color:#78716c;margin-top:2px">' . $desc . '</div>';
-        $h .= '<div style="margin-top:6px"><span style="font-weight:800;color:#f59e0b;font-size:18px">' . $price . ' EUR</span>';
-        if (!empty($c['original_price'])) {
-            $h .= ' <span style="text-decoration:line-through;color:#a8a29e;font-size:13px">' . self::e($c['original_price']) . ' EUR</span>';
+        $origPrice = self::e($c['original_price'] ?? '');
+        $url = self::e($c['checkout_url'] ?? '');
+        $benefits = $c['benefits'] ?? [];
+        $badge = self::e($c['badge_text'] ?? '');
+        $urgency = self::e($c['urgency_text'] ?? '');
+        $guarantee = self::e($c['guarantee_text'] ?? '');
+        $cta = self::e($c['cta_label'] ?? '');
+        $imgUrl = self::e($c['image_url'] ?? '');
+
+        // Calculate savings
+        $p = floatval($c['price'] ?? 0);
+        $op = floatval($c['original_price'] ?? 0);
+        $savings = ($op > $p && $p > 0) ? (int)round((1 - $p / $op) * 100) : 0;
+        if ($badge) $badge = str_replace('{savings}', (string)$savings, $badge);
+
+        // Checkbox redirect JS
+        $cbJs = $url ? 'onchange="if(this.checked)window.location.href=\'' . $url . '\'"' : '';
+
+        // Price HTML
+        $priceHtml = '<span style="font-weight:800;color:' . $col . ';font-size:20px">' . $price . '&euro;</span>';
+        if ($origPrice) $priceHtml .= ' <span style="text-decoration:line-through;color:#a8a29e;font-size:13px">' . $origPrice . '&euro;</span>';
+        if ($savings > 0) $priceHtml .= ' <span style="background:#dcfce7;color:#15803d;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px">-' . $savings . '%</span>';
+
+        // Benefits HTML
+        $bHtml = '';
+        if ($benefits) {
+            $bHtml = '<div style="margin-top:8px">';
+            foreach ($benefits as $b) {
+                $bHtml .= '<div style="font-size:12px;color:#4b5563;padding:2px 0">&#10003; ' . self::e($b) . '</div>';
+            }
+            $bHtml .= '</div>';
         }
-        $h .= '</div></div></label></div>';
-        return $h . "\n";
+
+        // Urgency + Guarantee
+        $urgHtml = $urgency ? '<div style="font-size:11px;color:#dc2626;font-weight:600;margin-top:6px">&#9889; ' . $urgency . '</div>' : '';
+        $garHtml = $guarantee ? '<div style="font-size:11px;color:#64748b;margin-top:4px">&#128737; ' . $guarantee . '</div>' : '';
+        $ctaHtml = $cta ? '<div style="font-weight:700;font-size:13px;color:' . $col . ';margin-top:4px">' . $cta . '</div>' : '';
+        $imgHtml = $imgUrl ? '<img src="' . $imgUrl . '" style="width:72px;height:72px;object-fit:cover;border-radius:10px;flex-shrink:0" loading="lazy">' : '';
+
+        // ── Minimal ──
+        if ($v === 'minimal') {
+            return '<div style="border:2px dashed ' . $col . ';border-radius:12px;padding:16px;background:' . $col . '0a">'
+                . '<label style="display:flex;gap:10px;align-items:start;cursor:pointer">'
+                . '<input type="checkbox" ' . $cbJs . ' style="margin-top:3px;width:18px;height:18px;accent-color:' . $col . '">'
+                . '<div style="flex:1"><div style="font-weight:700;font-size:15px">' . $title . '</div>'
+                . '<div style="font-size:13px;color:#78716c;margin-top:2px">' . $desc . '</div>'
+                . '<div style="margin-top:6px">' . $priceHtml . '</div>'
+                . $ctaHtml . '</div></label></div>' . "\n";
+        }
+
+        // ── Card ──
+        if ($v === 'card') {
+            $badgeBar = $badge ? '<div style="background:' . $col . ';color:#fff;text-align:center;font-size:12px;font-weight:700;padding:6px">' . $badge . '</div>' : '';
+            return '<div style="border:2px solid ' . $col . ';border-radius:16px;overflow:hidden;background:#fff">'
+                . $badgeBar
+                . '<div style="padding:16px"><label style="display:flex;gap:12px;align-items:start;cursor:pointer">'
+                . '<input type="checkbox" ' . $cbJs . ' style="margin-top:3px;width:20px;height:20px;accent-color:' . $col . '">'
+                . $imgHtml
+                . '<div style="flex:1"><div style="font-weight:700;font-size:16px">' . $title . '</div>'
+                . '<div style="font-size:13px;color:#78716c;margin-top:2px">' . $desc . '</div>'
+                . $bHtml . '<div style="margin-top:8px">' . $priceHtml . '</div>'
+                . $urgHtml . $garHtml . $ctaHtml
+                . '</div></label></div></div>' . "\n";
+        }
+
+        // ── Ribbon ──
+        if ($v === 'ribbon') {
+            $ribbonBadge = $badge ? '<div style="position:absolute;top:-1px;right:20px;background:' . $col . ';color:#fff;font-size:11px;font-weight:700;padding:4px 14px;border-radius:0 0 8px 8px">' . $badge . '</div>' : '';
+            return '<div style="position:relative;border:2px solid ' . $col . ';border-radius:16px;padding:20px;padding-top:28px;background:' . $col . '08">'
+                . $ribbonBadge
+                . '<label style="display:flex;gap:12px;align-items:start;cursor:pointer">'
+                . '<input type="checkbox" ' . $cbJs . ' style="margin-top:3px;width:20px;height:20px;accent-color:' . $col . '">'
+                . $imgHtml
+                . '<div style="flex:1"><div style="font-weight:700;font-size:16px">' . $title . '</div>'
+                . '<div style="font-size:13px;color:#78716c;margin-top:2px">' . $desc . '</div>'
+                . $bHtml . '<div style="margin-top:8px">' . $priceHtml . '</div>'
+                . $urgHtml . $garHtml . $ctaHtml
+                . '</div></label></div>' . "\n";
+        }
+
+        // ── Premium (Glow) ──
+        $uid = 'ob_' . substr(md5((string)microtime(true)), 0, 6);
+        $glowCss = '';
+        if (!empty($c['animate'])) {
+            $glowCss = '<style>@keyframes ' . $uid . 'g{0%,100%{box-shadow:0 0 8px ' . $col . '44}50%{box-shadow:0 0 20px ' . $col . '88}}</style>';
+        }
+        $anim = !empty($c['animate']) ? 'animation:' . $uid . 'g 2s ease-in-out infinite;' : '';
+        $badgeBar = $badge ? '<div style="background:linear-gradient(135deg,' . $col . ',' . $col . 'cc);color:#fff;text-align:center;font-size:13px;font-weight:700;padding:8px;letter-spacing:.5px">&#128293; ' . $badge . '</div>' : '';
+        $ctaBtn = $cta ? '<div style="margin-top:10px;background:' . $col . ';color:#fff;text-align:center;padding:10px 16px;border-radius:10px;font-weight:700;font-size:14px">' . $cta . '</div>' : '';
+
+        return $glowCss
+            . '<div style="position:relative;border:2px solid ' . $col . ';border-radius:20px;overflow:hidden;background:linear-gradient(135deg,' . $col . '10,' . $col . '05);' . $anim . '">'
+            . $badgeBar
+            . '<div style="padding:20px"><label style="display:flex;gap:14px;align-items:start;cursor:pointer">'
+            . '<div style="margin-top:2px;width:24px;height:24px;border-radius:6px;border:2px solid ' . $col . ';display:flex;align-items:center;justify-content:center;flex-shrink:0;background:#fff"><input type="checkbox" ' . $cbJs . ' style="width:16px;height:16px;accent-color:' . $col . '"></div>'
+            . ($imgUrl ? '<img src="' . $imgUrl . '" style="width:80px;height:80px;object-fit:cover;border-radius:12px;flex-shrink:0;border:2px solid ' . $col . '33" loading="lazy">' : '')
+            . '<div style="flex:1"><div style="font-weight:800;font-size:17px;line-height:1.3">' . $title . '</div>'
+            . '<div style="font-size:13px;color:#64748b;margin-top:4px;line-height:1.4">' . $desc . '</div>'
+            . $bHtml
+            . '<div style="margin-top:10px">' . $priceHtml . '</div>'
+            . $urgHtml . $garHtml . $ctaBtn
+            . '</div></label></div></div>' . "\n";
     }
 
     private static function rPricing(array $c, string $primary): string
