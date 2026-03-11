@@ -2,6 +2,7 @@
 /**
  * glulando.de — API Integration Controller
  * FIX 07.03.2026: Router v2.3 compat (array $params)
+ * UPD 11.03.2026: OpenAI TTS, Google TTS, Cartesia provider tests
  */
 
 namespace Glulando\Controllers;
@@ -89,7 +90,7 @@ class ApiIntegrationController
 
         Response::success([
             'catalog' => $catalog,
-            'categories' => ['text', 'image', 'video', 'voice', 'audio', 'transcription', 'other'],
+            'categories' => ['text', 'image', 'video', 'voice', 'audio', 'transcription', 'telephony', 'other'],
         ]);
     }
 
@@ -260,8 +261,14 @@ class ApiIntegrationController
                     return $code === 200
                         ? ['success' => true, 'message' => 'Gemini verbunden!']
                         : ['success' => false, 'message' => "HTTP {$code} — Key ungültig."];
+
                 case 'openai':
                     return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI');
+
+                case 'openai_tts':
+                    // OpenAI TTS uses same API key as OpenAI — test via models endpoint
+                    return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI TTS');
+
                 case 'anthropic':
                     $ch = curl_init('https://api.anthropic.com/v1/messages');
                     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_POST => true,
@@ -271,12 +278,39 @@ class ApiIntegrationController
                     return $code >= 200 && $code < 300
                         ? ['success' => true, 'message' => 'Claude verbunden!']
                         : ['success' => false, 'message' => "HTTP {$code} — " . $this->extractError($response)];
+
                 case 'elevenlabs':
                     return $this->testBearer('https://api.elevenlabs.io/v1/user', $apiKey, 'ElevenLabs', 'xi-api-key');
+
+                case 'google_tts':
+                    // Google Cloud TTS — test voices list endpoint with API key
+                    $url = "https://texttospeech.googleapis.com/v1/voices?key={$apiKey}";
+                    $ch = curl_init($url);
+                    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
+                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+                    if ($code === 200) {
+                        $data = json_decode($response, true);
+                        $voiceCount = count($data['voices'] ?? []);
+                        return ['success' => true, 'message' => "Google TTS verbunden! ({$voiceCount} Stimmen verfügbar)"];
+                    }
+                    return ['success' => false, 'message' => "HTTP {$code} — " . $this->extractError($response)];
+
+                case 'cartesia':
+                    // Cartesia — test voices list with X-API-Key header
+                    $ch = curl_init('https://api.cartesia.ai/voices');
+                    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
+                        CURLOPT_HTTPHEADER => ['X-API-Key: ' . $apiKey, 'Cartesia-Version: 2024-06-10']]);
+                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+                    if ($code >= 200 && $code < 300) {
+                        return ['success' => true, 'message' => 'Cartesia Sonic verbunden!'];
+                    }
+                    return ['success' => false, 'message' => "HTTP {$code} — " . $this->extractError($response)];
+
                 case 'fal':
                     return $this->testBearer('https://queue.fal.run/fal-ai/flux/schnell', $apiKey, 'Fal.ai');
                 case 'replicate':
                     return $this->testBearer('https://api.replicate.com/v1/models', $apiKey, 'Replicate');
+
                 default:
                     $url = $integration->api_endpoint ?: ($integration->base_url ?? '');
                     if (!$url) return ['success' => false, 'message' => 'Kein Endpunkt konfiguriert.'];
