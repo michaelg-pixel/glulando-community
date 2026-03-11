@@ -1,8 +1,18 @@
 /**
- * glulando.de — Visual Page Builder Elements v1.3
- * FAQ: 3 Varianten (stacked_cards, divider, accent_bar)
+ * glulando.de — Visual Page Builder Elements v1.4
+ * Dark-mode-aware canvas preview renderers
  */
 window.LPBuilderElements = (function() {
+
+    function dk() { return document.body.classList.contains('dark'); }
+    function bg1() { return dk() ? '#0f172a' : '#fff'; }
+    function bg2() { return dk() ? '#1e293b' : '#f8fafc'; }
+    function tx1() { return dk() ? '#e2e8f0' : '#1f2937'; }
+    function tx2() { return dk() ? '#94a3b8' : '#64748b'; }
+    function tx3() { return dk() ? '#cbd5e1' : '#475569'; }
+    function bd1() { return dk() ? '#334155' : '#e2e8f0'; }
+    function bd2() { return dk() ? '#475569' : '#cbd5e1'; }
+    function ph() { return dk() ? '#64748b' : '#94a3b8'; }
 
     function create(type) {
         const id = 'e_' + Math.random().toString(36).substr(2, 6);
@@ -35,16 +45,16 @@ window.LPBuilderElements = (function() {
             case 'image': return rImage(c, s);
             case 'button': return rButton(c, s);
             case 'video': return rVideo(c);
-            case 'divider': return '<hr style="border:none;border-top:' + (s.thickness||1) + 'px solid ' + (s.color||'#e2e8f0') + ';margin:' + (s.margin||'16px 0') + '">';
-            case 'spacer': return '<div style="height:' + (c.height||'40px') + ';background:repeating-linear-gradient(45deg,transparent,transparent 5px,rgba(139,92,246,0.05) 5px,rgba(139,92,246,0.05) 10px);border-radius:4px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:11px">' + (c.height||'40px') + '</div>';
+            case 'divider': return '<hr style="border:none;border-top:' + (s.thickness||1) + 'px solid ' + (s.color||bd1()) + ';margin:' + (s.margin||'16px 0') + '">';
+            case 'spacer': return '<div style="height:' + (c.height||'40px') + ';background:repeating-linear-gradient(45deg,transparent,transparent 5px,rgba(139,92,246,0.05) 5px,rgba(139,92,246,0.05) 10px);border-radius:4px;display:flex;align-items:center;justify-content:center;color:' + ph() + ';font-size:11px">' + (c.height||'40px') + '</div>';
             case 'list': return rList(c);
             case 'testimonial': return rTestimonial(c);
             case 'price_box': return rPriceBox(c, s);
             case 'faq': return rFaq(c);
             case 'countdown': return rCountdown(c);
             case 'icon': return rIcon(c, s);
-            case 'html': return '<div style="padding:12px;background:#f1f5f9;border-radius:8px;font-family:monospace;font-size:12px;color:#64748b"><i class="fas fa-code"></i> HTML Block</div>';
-            default: return '<div style="padding:12px;color:#94a3b8"><i class="fas fa-puzzle-piece"></i> ' + t + '</div>';
+            case 'html': return '<div style="padding:12px;background:' + (dk()?'#0f172a':'#f1f5f9') + ';border-radius:8px;font-family:monospace;font-size:12px;color:' + tx2() + '"><i class="fas fa-code"></i> HTML Block</div>';
+            default: return '<div style="padding:12px;color:' + ph() + '"><i class="fas fa-puzzle-piece"></i> ' + t + '</div>';
         }
     }
 
@@ -52,14 +62,16 @@ window.LPBuilderElements = (function() {
         var c = el.content, s = el.styles || {};
         var tag = c.tag || 'h2';
         var text = c.html || esc(c.text || 'Ueberschrift');
-        var style = 'font-size:' + (s.fontSize||'32px') + ';font-weight:' + (s.fontWeight||'700') + ';text-align:' + (s.textAlign||'center') + ';color:' + (s.color||'inherit') + ';line-height:1.2;outline:none';
+        var clr = s.color || (dk() ? '#e2e8f0' : 'inherit');
+        var style = 'font-size:' + (s.fontSize||'32px') + ';font-weight:' + (s.fontWeight||'700') + ';text-align:' + (s.textAlign||'center') + ';color:' + clr + ';line-height:1.2;outline:none';
         return '<' + tag + ' contenteditable="true" style="' + style + '" data-field="text" onblur="LPBuilderElements.onEdit(this)" onfocus="this.dataset.orig=this.innerHTML">' + text + '</' + tag + '>';
     }
 
     function rText(el) {
         var c = el.content, s = el.styles || {};
         var html = c.html || '<p>Text eingeben...</p>';
-        var style = 'font-size:' + (s.fontSize||'16px') + ';text-align:' + (s.textAlign||'left') + ';color:' + (s.color||'inherit') + ';outline:none;line-height:1.7';
+        var clr = s.color || (dk() ? '#cbd5e1' : 'inherit');
+        var style = 'font-size:' + (s.fontSize||'16px') + ';text-align:' + (s.textAlign||'left') + ';color:' + clr + ';outline:none;line-height:1.7';
         return '<div contenteditable="true" style="' + style + '" data-field="html" onblur="LPBuilderElements.onEdit(this)">' + html + '</div>';
     }
 
@@ -71,7 +83,7 @@ window.LPBuilderElements = (function() {
             if (h && h !== 'auto' && h !== '') imgStyle += ';height:' + h + ';object-fit:' + fit;
             return '<div style="display:flex;justify-content:' + justify + '"><img src="' + esc(c.src) + '" alt="' + esc(c.alt||'') + '" style="' + imgStyle + '"></div>';
         }
-        return '<div style="border:2px dashed #cbd5e1;border-radius:12px;padding:32px;text-align:center;color:#94a3b8;cursor:pointer"><i class="fas fa-cloud-upload-alt" style="font-size:24px;margin-bottom:8px;display:block"></i><span style="font-size:13px">Bild hochladen oder URL</span></div>';
+        return '<div style="border:2px dashed ' + bd2() + ';border-radius:12px;padding:32px;text-align:center;color:' + ph() + ';cursor:pointer"><i class="fas fa-cloud-upload-alt" style="font-size:24px;margin-bottom:8px;display:block"></i><span style="font-size:13px">Bild hochladen oder URL</span></div>';
     }
 
     function rButton(c, s) {
@@ -79,12 +91,12 @@ window.LPBuilderElements = (function() {
         var w = s.btnWidth === '100%' ? 'display:block;width:100%' : 'display:inline-block';
         var outline = (bg === 'transparent') ? ';border:2px solid ' + (s.color||'#8b5cf6') : '';
         return '<div style="text-align:' + align + '"><span style="' + w + ';background:' + bg + ';color:' + (s.color||'#fff') + ';padding:' + (s.padding||'14px 32px') + ';border-radius:' + (s.borderRadius||'12px') + ';font-size:' + (s.fontSize||'18px') + ';font-weight:700;cursor:default;text-align:center' + outline + '">' + esc(c.text||'Button') + '</span>'
-            + (c.subtext ? '<div style="font-size:12px;color:#94a3b8;margin-top:4px;text-align:' + align + '">' + esc(c.subtext) + '</div>' : '') + '</div>';
+            + (c.subtext ? '<div style="font-size:12px;color:' + ph() + ';margin-top:4px;text-align:' + align + '">' + esc(c.subtext) + '</div>' : '') + '</div>';
     }
 
     function rVideo(c) {
         var id = c.video_id, type = c.video_type || 'youtube', url = c.video_url || c.embedUrl;
-        if (!id && !url) return '<div style="border:2px dashed #cbd5e1;border-radius:12px;padding:32px;text-align:center;color:#94a3b8"><i class="fas fa-play-circle" style="font-size:32px;margin-bottom:8px;display:block"></i><span style="font-size:13px">Video-URL eingeben</span></div>';
+        if (!id && !url) return '<div style="border:2px dashed ' + bd2() + ';border-radius:12px;padding:32px;text-align:center;color:' + ph() + '"><i class="fas fa-play-circle" style="font-size:32px;margin-bottom:8px;display:block"></i><span style="font-size:13px">Video-URL eingeben</span></div>';
         var src = url;
         if (id && !src) src = type === 'youtube' ? 'https://www.youtube-nocookie.com/embed/' + id + '?rel=0' : type === 'vimeo' ? 'https://player.vimeo.com/video/' + id : '';
         return '<div style="position:relative;padding-bottom:56.25%;border-radius:12px;overflow:hidden;background:#000"><iframe src="' + esc(src) + '" style="position:absolute;top:0;left:0;width:100%;height:100%" frameborder="0" allowfullscreen></iframe></div>';
@@ -94,24 +106,24 @@ window.LPBuilderElements = (function() {
         var items = c.items || [], icon = c.icon || '✓';
         return '<ul style="list-style:none;padding:0">' + items.map(function(i) {
             var txt = typeof i === 'string' ? i : (i.text || '');
-            return '<li style="display:flex;align-items:start;gap:8px;margin-bottom:8px"><span style="color:var(--primary,#8b5cf6);font-weight:700;flex-shrink:0">' + icon + '</span><span>' + esc(txt) + '</span></li>';
+            return '<li style="display:flex;align-items:start;gap:8px;margin-bottom:8px;color:' + tx1() + '"><span style="color:var(--primary,#8b5cf6);font-weight:700;flex-shrink:0">' + icon + '</span><span>' + esc(txt) + '</span></li>';
         }).join('') + '</ul>';
     }
 
     function rTestimonial(c) {
         var stars = '★'.repeat(c.rating || 5) + '☆'.repeat(5 - (c.rating || 5));
-        return '<div style="background:#f8fafc;border-radius:16px;padding:20px"><div style="color:#f59e0b;margin-bottom:6px;font-size:14px">' + stars + '</div><p style="font-style:italic;margin-bottom:10px;color:#475569">"' + esc(c.quote || c.text || '') + '"</p><div style="font-weight:600;font-size:14px">' + esc(c.author||'') + (c.role ? ' <span style="opacity:.5">&middot; ' + esc(c.role) + '</span>' : '') + '</div></div>';
+        return '<div style="background:' + bg2() + ';border-radius:16px;padding:20px;border:1px solid ' + bd1() + '"><div style="color:#f59e0b;margin-bottom:6px;font-size:14px">' + stars + '</div><p style="font-style:italic;margin-bottom:10px;color:' + tx3() + '">"' + esc(c.quote || c.text || '') + '"</p><div style="font-weight:600;font-size:14px;color:' + tx1() + '">' + esc(c.author||'') + (c.role ? ' <span style="opacity:.5">&middot; ' + esc(c.role) + '</span>' : '') + '</div></div>';
     }
 
     function rPriceBox(c, s) {
         var features = (c.features || []).map(function(f) {
             var txt = typeof f === 'string' ? f : (f.text || '');
-            return '<div style="display:flex;align-items:center;gap:6px;font-size:14px;padding:3px 0"><span style="color:#10b981;font-weight:700">✓</span> ' + esc(txt) + '</div>';
+            return '<div style="display:flex;align-items:center;gap:6px;font-size:14px;padding:3px 0;color:' + tx1() + '"><span style="color:#10b981;font-weight:700">✓</span> ' + esc(txt) + '</div>';
         }).join('');
-        return '<div style="background:#f8fafc;border:2px solid #e2e8f0;border-radius:16px;padding:24px;text-align:center">'
+        return '<div style="background:' + bg2() + ';border:2px solid ' + bd1() + ';border-radius:16px;padding:24px;text-align:center">'
             + (c.badge ? '<span style="background:var(--primary,#8b5cf6);color:#fff;font-size:11px;font-weight:700;padding:3px 12px;border-radius:20px;display:inline-block;margin-bottom:8px">' + esc(c.badge) + '</span>' : '')
-            + '<div style="font-size:42px;font-weight:800;line-height:1">' + esc(c.price||'0') + '<span style="font-size:18px">' + esc(c.currency||'€') + '</span></div>'
-            + '<div style="font-size:13px;color:#64748b;margin:4px 0 16px">' + esc(c.label||'') + '</div>'
+            + '<div style="font-size:42px;font-weight:800;line-height:1;color:' + tx1() + '">' + esc(c.price||'0') + '<span style="font-size:18px">' + esc(c.currency||'€') + '</span></div>'
+            + '<div style="font-size:13px;color:' + tx2() + ';margin:4px 0 16px">' + esc(c.label||'') + '</div>'
             + '<div style="text-align:left;max-width:260px;margin:0 auto 16px">' + features + '</div>'
             + '<span style="display:inline-block;background:var(--primary,#8b5cf6);color:#fff;padding:12px 28px;border-radius:12px;font-weight:700;font-size:16px">' + esc(c.button_text||'Kaufen') + '</span></div>';
     }
@@ -126,25 +138,26 @@ window.LPBuilderElements = (function() {
     }
 
     function rFaqCards(items) {
+        var shadow = dk() ? '0 1px 3px rgba(0,0,0,.3)' : '0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06)';
         return '<div style="display:flex;flex-direction:column;gap:12px">' + items.map(function(f) {
             var q = esc(f.question || f.q || '');
             var a = esc(f.answer || f.a || '');
-            return '<details style="background:#fff;border-radius:12px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06);transition:box-shadow .2s">'
-                + '<summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;list-style:none;display:flex;justify-content:space-between;align-items:center">'
-                + '<span>' + q + '</span><span style="color:#94a3b8;font-size:18px;transition:transform .2s;flex-shrink:0;margin-left:12px">+</span></summary>'
-                + '<p style="margin-top:12px;padding-top:12px;border-top:1px solid #f1f5f9;color:#64748b;font-size:14px;line-height:1.6">' + a + '</p></details>';
+            return '<details style="background:' + bg1() + ';border-radius:12px;padding:18px 20px;box-shadow:' + shadow + ';border:1px solid ' + bd1() + '">'
+                + '<summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center">'
+                + '<span>' + q + '</span><span style="color:' + ph() + ';font-size:18px;flex-shrink:0;margin-left:12px">+</span></summary>'
+                + '<p style="margin-top:12px;padding-top:12px;border-top:1px solid ' + bd1() + ';color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>';
         }).join('') + '</div>';
     }
 
     function rFaqDivider(items) {
-        return '<div style="border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#fff">' + items.map(function(f, i) {
+        return '<div style="border:1px solid ' + bd1() + ';border-radius:12px;overflow:hidden;background:' + bg1() + '">' + items.map(function(f, i) {
             var q = esc(f.question || f.q || '');
             var a = esc(f.answer || f.a || '');
-            var border = i > 0 ? 'border-top:1px solid #e2e8f0;' : '';
+            var border = i > 0 ? 'border-top:1px solid ' + bd1() + ';' : '';
             return '<details style="' + border + '">'
-                + '<summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;padding:16px 20px;list-style:none;display:flex;justify-content:space-between;align-items:center;transition:background .15s">'
-                + '<span>' + q + '</span><span style="color:#94a3b8;font-size:12px;flex-shrink:0;margin-left:12px">&#9660;</span></summary>'
-                + '<div style="padding:0 20px 16px;color:#64748b;font-size:14px;line-height:1.6">' + a + '</div></details>';
+                + '<summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';padding:16px 20px;list-style:none;display:flex;justify-content:space-between;align-items:center">'
+                + '<span>' + q + '</span><span style="color:' + ph() + ';font-size:12px;flex-shrink:0;margin-left:12px">&#9660;</span></summary>'
+                + '<div style="padding:0 20px 16px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</div></details>';
         }).join('') + '</div>';
     }
 
@@ -152,10 +165,10 @@ window.LPBuilderElements = (function() {
         return '<div style="display:flex;flex-direction:column;gap:10px">' + items.map(function(f) {
             var q = esc(f.question || f.q || '');
             var a = esc(f.answer || f.a || '');
-            return '<details style="background:#fff;border-radius:10px;border-left:4px solid var(--primary,#8b5cf6);padding:16px 20px;box-shadow:0 1px 2px rgba(0,0,0,.05)">'
-                + '<summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;list-style:none;display:flex;justify-content:space-between;align-items:center">'
+            return '<details style="background:' + bg1() + ';border-radius:10px;border-left:4px solid var(--primary,#8b5cf6);padding:16px 20px;box-shadow:0 1px 2px rgba(0,0,0,' + (dk()?'.3':'.05') + ');border:1px solid ' + bd1() + ';border-left:4px solid var(--primary,#8b5cf6)">'
+                + '<summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center">'
                 + '<span>' + q + '</span><span style="color:var(--primary,#8b5cf6);font-size:18px;flex-shrink:0;margin-left:12px">&#8250;</span></summary>'
-                + '<p style="margin-top:12px;color:#64748b;font-size:14px;line-height:1.6">' + a + '</p></details>';
+                + '<p style="margin-top:12px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>';
         }).join('') + '</div>';
     }
 
@@ -167,7 +180,7 @@ window.LPBuilderElements = (function() {
 
     function rIcon(c, s) {
         return '<div style="text-align:' + (s.textAlign||'center') + '"><i class="fas ' + (c.icon||'fa-star') + '" style="font-size:' + (c.size||'48px') + ';color:' + (s.color||'var(--primary,#8b5cf6)') + '"></i>'
-            + (c.text ? '<div style="margin-top:8px;font-size:14px">' + esc(c.text) + '</div>' : '') + '</div>';
+            + (c.text ? '<div style="margin-top:8px;font-size:14px;color:' + tx1() + '">' + esc(c.text) + '</div>' : '') + '</div>';
     }
 
     function onEdit(el) {
