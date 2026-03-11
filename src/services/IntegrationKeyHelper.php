@@ -1,11 +1,9 @@
 <?php
 /**
- * glulando.de — Integration Key Helper v1.1
+ * glulando.de — Integration Key Helper v1.2
  * Liest API-Keys aus webapp_api_integrations (verschlüsselt) mit .env Fallback.
  *
- * Verwendung:
- *   $key = IntegrationKeyHelper::getKey('openai', $webappId);
- *   $url = IntegrationKeyHelper::getEndpoint('qdrant', $webappId);
+ * v1.2: openai_tts + cartesia Fallbacks
  */
 
 namespace Glulando\Services;
@@ -16,21 +14,19 @@ class IntegrationKeyHelper
 {
     private static array $envFallbacks = [
         'openai'     => ['key' => 'OPENAI_API_KEY'],
+        'openai_tts' => ['key' => 'OPENAI_API_KEY'],
         'gemini'     => ['key' => 'GEMINI_API_KEY'],
         'anthropic'  => ['key' => 'CLAUDE_API_KEY'],
         'elevenlabs' => ['key' => 'ELEVENLABS_API_KEY'],
         'qdrant'     => ['key' => 'QDRANT_API_KEY', 'endpoint' => 'QDRANT_URL'],
         'fal'        => ['key' => 'FAL_API_KEY'],
         'google_tts' => ['key' => 'GOOGLE_TTS_API_KEY'],
+        'cartesia'   => ['key' => 'CARTESIA_API_KEY'],
         'bunny'      => ['key' => 'BUNNY_API_KEY', 'endpoint' => 'BUNNY_LIBRARY_ID'],
     ];
 
     private static array $cache = [];
 
-    /**
-     * API-Key holen: webapp_api_integrations → .env Fallback
-     * Wirft RuntimeException wenn kein Key gefunden
-     */
     public static function getKey(string $providerSlug, int $webappId): string
     {
         $integration = self::getIntegration($providerSlug, $webappId);
@@ -58,9 +54,6 @@ class IntegrationKeyHelper
         );
     }
 
-    /**
-     * API-Key holen ohne Exception — gibt leeren String zurück wenn nicht gefunden
-     */
     public static function getKeySafe(string $providerSlug, int $webappId): string
     {
         try {
@@ -70,9 +63,6 @@ class IntegrationKeyHelper
         }
     }
 
-    /**
-     * Endpoint holen (z.B. Qdrant URL, Bunny Library ID)
-     */
     public static function getEndpoint(string $providerSlug, int $webappId): ?string
     {
         $integration = self::getIntegration($providerSlug, $webappId);
