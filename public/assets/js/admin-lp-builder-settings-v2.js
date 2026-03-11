@@ -1,6 +1,6 @@
 /**
- * glulando.de — Page Builder Settings V2 v1.5
- * v1.5 — Fix: updateAndRefresh override so V2 panel stays open
+ * glulando.de — Page Builder Settings V2 v1.6
+ * v1.6 — sticky_cta: position, btn_color, dismissible settings
  */
 (function() {
     var S = window.LPBuilderSettings;
@@ -8,21 +8,17 @@
     var _show = S.showElement;
     var _uAndR = S.updateAndRefresh;
 
-    /* Override updateAndRefresh so it calls OUR showElement, not the core local one */
     S.updateAndRefresh = function(target, key, value) {
         var cur = S._cur;
-        /* If no V2 element is active, delegate to core */
         if (!cur || !cur.el || !PANELS[cur.el.type]) {
             _uAndR.call(S, target, key, value);
             return;
         }
-        /* Update data */
         var d = LPBuilder.getData();
         var el = d.sections[cur.si] && d.sections[cur.si].columns[cur.ci] && d.sections[cur.si].columns[cur.ci].elements[cur.ei];
         if (!el) return;
         if (target === 'content') { el.content = Object.assign({}, el.content || {}); el.content[key] = value; }
         else if (target === 'styles') { el.styles = Object.assign({}, el.styles || {}); el.styles[key] = value; }
-        /* Render canvas, then re-show V2 panel */
         LPBuilder.render();
         S.showElement(el, cur.si, cur.ci, cur.ei);
     };
@@ -105,7 +101,11 @@
         },
         sticky_cta: function(c) {
             return tf('Button-Text',c.text||'','text') + tf('URL',c.url||'#','url')
-                + cf('Hintergrund',c.bg||'#1e293b','bg','content') + tf('Subtext',c.subtext||'','subtext');
+                + sf('Position',c.position||'bottom',[['bottom','Unten (Standard)'],['top','Oben']],'position')
+                + cf('Hintergrund',c.bg||'#1e293b','bg','content')
+                + cf('Button-Farbe',c.btn_color||'#8b5cf6','btn_color','content')
+                + tf('Subtext',c.subtext||'','subtext')
+                + cb('Schliessbar (X-Button)',c.dismissible,'dismissible');
         },
         trust_badges: function(c) {
             var badges = c.badges||[];
