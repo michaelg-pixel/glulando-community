@@ -1,62 +1,62 @@
 /**
- * glulando.de — Page Builder Wizard Apply v2.2
- * FIX: Poll for canvas ready instead of render hook (internal render is local fn)
+ * glulando.de — Page Builder Wizard Apply v2.3
+ * FIX: Proper UTF-8 umlauts, poll for canvas ready
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
 
 var BRANCH = {
     fitness: {
-        hero: ['Dein Koerper. Dein Ziel. Dein Plan.', 'Individuelles Coaching fuer nachhaltige Fitness-Ergebnisse — ohne Crash-Diaeten und Uebertraining.'],
-        problem: ['Warum 90% aller Fitness-Plaene scheitern', 'Generische Trainingsplaene ignorieren deinen Koerpertyp, Alltag und Ernaehrung. Das Ergebnis: Frust, Stillstand, Aufgeben.'],
-        benefits: ['Individueller Trainingsplan fuer deinen Koerpertyp', 'Ernaehrungskonzept ohne Verzicht', 'Woechentliche Check-ins und Anpassungen', 'Zugang zur exklusiven Community'],
+        hero: ['Dein Körper. Dein Ziel. Dein Plan.', 'Individuelles Coaching für nachhaltige Fitness-Ergebnisse — ohne Crash-Diäten und Übertraining.'],
+        problem: ['Warum 90% aller Fitness-Pläne scheitern', 'Generische Trainingspläne ignorieren deinen Körpertyp, Alltag und Ernährung. Das Ergebnis: Frust, Stillstand, Aufgeben.'],
+        benefits: ['Individueller Trainingsplan für deinen Körpertyp', 'Ernährungskonzept ohne Verzicht', 'Wöchentliche Check-ins und Anpassungen', 'Zugang zur exklusiven Community'],
         testimonials: [{ q:'Nach 8 Wochen hab ich mein Wunschgewicht erreicht — und halte es seit 6 Monaten!', a:'Laura M., 34' }],
-        faq: [{ q:'Brauche ich ein Fitnessstudio?', a:'Nein, alle Uebungen sind auch zuhause machbar.' },{ q:'Wie schnell sehe ich Ergebnisse?', a:'Die meisten Teilnehmer spueren nach 2-3 Wochen erste Veraenderungen.' }],
-        price: { title:'Fitness-Coaching', price:'\u20ac97/Monat', feats:['Individueller Trainingsplan','Ernaehrungsguide','Woechentliche Anpassungen','Community-Zugang'] },
+        faq: [{ q:'Brauche ich ein Fitnessstudio?', a:'Nein, alle Übungen sind auch zuhause machbar.' },{ q:'Wie schnell sehe ich Ergebnisse?', a:'Die meisten Teilnehmer spüren nach 2-3 Wochen erste Veränderungen.' }],
+        price: { title:'Fitness-Coaching', price:'\u20ac97/Monat', feats:['Individueller Trainingsplan','Ernährungsguide','Wöchentliche Anpassungen','Community-Zugang'] },
         cta: 'Starte deine Transformation'
     },
     business: {
-        hero: ['Skaliere dein Business. Systematisch.', 'Erprobte Strategien fuer Unternehmer, die vom Selbstaendigen zum Unternehmer wachsen wollen.'],
+        hero: ['Skaliere dein Business. Systematisch.', 'Erprobte Strategien für Unternehmer, die vom Selbständigen zum Unternehmer wachsen wollen.'],
         problem: ['Du arbeitest IM Business statt AM Business', 'Zu viele Aufgaben, zu wenig System. Ohne klare Prozesse bleibst du der Flaschenhals deines eigenen Unternehmens.'],
-        benefits: ['Klare Skalierungs-Roadmap fuer dein Business', 'Automatisierte Prozesse die Zeit freisetzen', 'Bewaehrte Frameworks fuer Team-Aufbau', 'Netzwerk aus erfolgreichen Unternehmern'],
+        benefits: ['Klare Skalierungs-Roadmap für dein Business', 'Automatisierte Prozesse die Zeit freisetzen', 'Bewährte Frameworks für Team-Aufbau', 'Netzwerk aus erfolgreichen Unternehmern'],
         testimonials: [{ q:'Umsatz verdreifacht in 6 Monaten — und endlich wieder Wochenenden frei.', a:'Stefan K., E-Commerce' }],
-        faq: [{ q:'Fuer welche Branche passt das?', a:'Die Frameworks funktionieren branchenuebergreifend fuer jedes dienstleistungs- oder produktbasierte Business.' },{ q:'Wie viel Zeit muss ich investieren?', a:'Plane 3-5 Stunden pro Woche ein fuer maximale Ergebnisse.' }],
+        faq: [{ q:'Für welche Branche passt das?', a:'Die Frameworks funktionieren branchenübergreifend für jedes dienstleistungs- oder produktbasierte Business.' },{ q:'Wie viel Zeit muss ich investieren?', a:'Plane 3-5 Stunden pro Woche ein für maximale Ergebnisse.' }],
         price: { title:'Business-Coaching', price:'\u20ac297/Monat', feats:['1:1 Strategie-Sessions','Skalierungs-Frameworks','Prozess-Automatisierung','Mastermind-Zugang'] },
         cta: 'Business-Strategie starten'
     },
     therapie: {
-        hero: ['Finde zurueck zu dir selbst.', 'Professionelle Begleitung auf deinem Weg zu mehr innerer Ruhe, Klarheit und Lebensfreude.'],
-        problem: ['Wenn der Alltag zur Belastung wird', 'Stress, Erschoepfung und innere Unruhe sind keine Schwaeche — sondern Signale, dass etwas sich aendern darf.'],
-        benefits: ['Geschuetzter Raum fuer deine Themen', 'Wissenschaftlich fundierte Methoden', 'Flexible Online- und Vor-Ort-Termine', 'Nachhaltige Strategien fuer den Alltag'],
-        testimonials: [{ q:'Endlich jemand, der wirklich zuhoert und mir konkrete Werkzeuge an die Hand gibt.', a:'Anna R.' }],
-        faq: [{ q:'Ist das Coaching oder Therapie?', a:'Coaching fuer persoenliches Wachstum. Bei klinischen Diagnosen verweise ich an Fachkollegen.' },{ q:'Wie laufen Online-Sessions ab?', a:'Per Videokonferenz, 50 Minuten, in einem geschuetzten Rahmen.' }],
-        price: { title:'Coaching-Paket', price:'\u20ac120/Session', feats:['50 Min. Einzelsession','Individuelle Uebungen','E-Mail-Support zwischen Sessions'] },
-        cta: 'Erstgespraech vereinbaren'
+        hero: ['Finde zurück zu dir selbst.', 'Professionelle Begleitung auf deinem Weg zu mehr innerer Ruhe, Klarheit und Lebensfreude.'],
+        problem: ['Wenn der Alltag zur Belastung wird', 'Stress, Erschöpfung und innere Unruhe sind keine Schwäche — sondern Signale, dass etwas sich ändern darf.'],
+        benefits: ['Geschützter Raum für deine Themen', 'Wissenschaftlich fundierte Methoden', 'Flexible Online- und Vor-Ort-Termine', 'Nachhaltige Strategien für den Alltag'],
+        testimonials: [{ q:'Endlich jemand, der wirklich zuhört und mir konkrete Werkzeuge an die Hand gibt.', a:'Anna R.' }],
+        faq: [{ q:'Ist das Coaching oder Therapie?', a:'Coaching für persönliches Wachstum. Bei klinischen Diagnosen verweise ich an Fachkollegen.' },{ q:'Wie laufen Online-Sessions ab?', a:'Per Videokonferenz, 50 Minuten, in einem geschützten Rahmen.' }],
+        price: { title:'Coaching-Paket', price:'\u20ac120/Session', feats:['50 Min. Einzelsession','Individuelle Übungen','E-Mail-Support zwischen Sessions'] },
+        cta: 'Erstgespräch vereinbaren'
     },
     ecommerce: {
-        hero: ['Dein Shop. Deine Marke. Dein Erfolg.', 'Von der Produktidee zum profitablen Online-Shop — mit erprobten Strategien fuer Etsy, Shopify & Co.'],
-        problem: ['Produkte hochladen reicht nicht', 'Ohne Strategie fuer SEO, Bilder und Pricing verschwinden deine Produkte in der Masse.'],
-        benefits: ['Optimierte Produktlistings die gefunden werden', 'Preisstrategie fuer maximale Marge', 'Automatisierte Fulfillment-Prozesse', 'Skalierung auf mehrere Plattformen'],
+        hero: ['Dein Shop. Deine Marke. Dein Erfolg.', 'Von der Produktidee zum profitablen Online-Shop — mit erprobten Strategien für Etsy, Shopify & Co.'],
+        problem: ['Produkte hochladen reicht nicht', 'Ohne Strategie für SEO, Bilder und Pricing verschwinden deine Produkte in der Masse.'],
+        benefits: ['Optimierte Produktlistings die gefunden werden', 'Preisstrategie für maximale Marge', 'Automatisierte Fulfillment-Prozesse', 'Skalierung auf mehrere Plattformen'],
         testimonials: [{ q:'Von 5 auf 120 Bestellungen pro Monat in nur 3 Monaten.', a:'Melanie F., Etsy-Shop' }],
-        faq: [{ q:'Welche Plattform ist die beste?', a:'Das haengt von deinem Produkt ab — wir finden gemeinsam die richtige.' },{ q:'Brauche ich Startkapital?', a:'Fuer digitale Produkte kannst du mit unter 100\u20ac starten.' }],
+        faq: [{ q:'Welche Plattform ist die beste?', a:'Das hängt von deinem Produkt ab — wir finden gemeinsam die richtige.' },{ q:'Brauche ich Startkapital?', a:'Für digitale Produkte kannst du mit unter 100\u20ac starten.' }],
         price: { title:'E-Commerce Kurs', price:'\u20ac197', feats:['12 Video-Module','Shop-Templates','Listing-Optimierung','Community-Zugang'] },
         cta: 'Shop-Strategie starten'
     },
     creator: {
-        hero: ['Content der begeistert.', 'Baue dir eine treue Community auf und verwandle deine Kreativitaet in ein nachhaltiges Einkommen.'],
+        hero: ['Content der begeistert.', 'Baue dir eine treue Community auf und verwandle deine Kreativität in ein nachhaltiges Einkommen.'],
         problem: ['Viele Follower, wenig Umsatz?', 'Reichweite allein zahlt keine Rechnungen. Was fehlt, ist eine Strategie die Fans in Kunden verwandelt.'],
-        benefits: ['Content-Strategie die organisch waechst', 'Monetarisierung ohne Authentizitaet zu verlieren', 'Community-Building das Vertrauen schafft', 'Passive Einkommensquellen aufbauen'],
+        benefits: ['Content-Strategie die organisch wächst', 'Monetarisierung ohne Authentizität zu verlieren', 'Community-Building das Vertrauen schafft', 'Passive Einkommensquellen aufbauen'],
         testimonials: [{ q:'Endlich verdiene ich mit dem Geld, was ich sowieso am liebsten mache!', a:'Lena D., Content Creator' }],
         faq: [{ q:'Ab wie vielen Followern lohnt sich Monetarisierung?', a:'Schon ab 1.000 echten Fans kannst du profitabel sein.' }],
         price: { title:'Creator Academy', price:'\u20ac147', feats:['8 Module Content-Strategie','Monetarisierungs-Blueprints','Templates & Vorlagen'] },
         cta: 'Creator-Reise starten'
     },
     berater: {
-        hero: ['Ergebnisse statt Theorie.', 'Wir helfen Unternehmen, ihre groessten Herausforderungen in messbaren Erfolg zu verwandeln.'],
-        problem: ['Komplexitaet bremst Wachstum', 'Fragmentierte Prozesse, unklare Zustaendigkeiten und fehlende Daten kosten Unternehmen Millionen.'],
+        hero: ['Ergebnisse statt Theorie.', 'Wir helfen Unternehmen, ihre größten Herausforderungen in messbaren Erfolg zu verwandeln.'],
+        problem: ['Komplexität bremst Wachstum', 'Fragmentierte Prozesse, unklare Zuständigkeiten und fehlende Daten kosten Unternehmen Millionen.'],
         benefits: ['Datengetriebene Analyse & Strategie', 'Praxiserprobte Frameworks', 'Hands-on Umsetzungsbegleitung', 'Messbare KPIs ab Tag 1'],
         testimonials: [{ q:'Die Zusammenarbeit hat unsere Conversion-Rate um 340% gesteigert.', a:'Thomas W., CEO TechStart GmbH' }],
-        faq: [{ q:'Wie lange dauert ein typisches Projekt?', a:'Je nach Scope 4-12 Wochen — wir definieren Milestones vorab.' },{ q:'Arbeitet ihr auch mit Startups?', a:'Ja, wir haben spezielle Pakete fuer fruehphasige Unternehmen.' }],
+        faq: [{ q:'Wie lange dauert ein typisches Projekt?', a:'Je nach Scope 4-12 Wochen — wir definieren Milestones vorab.' },{ q:'Arbeitet ihr auch mit Startups?', a:'Ja, wir haben spezielle Pakete für frühphasige Unternehmen.' }],
         price: { title:'Beratungspaket', price:'Auf Anfrage', feats:['Initiales Audit','Strategie-Workshop','Umsetzungsbegleitung','Monatliches Reporting'] },
         cta: 'Erstberatung anfragen'
     }
@@ -74,7 +74,7 @@ function br(bp, key, fallback) { var b = BRANCH[bp]; return b && b[key] ? b[key]
 
 var SEC = {
     hero: function(c, bp) {
-        var t = br(bp,'hero',['Deine Ueberschrift hier','Beschreibe kurz dein Angebot.']);
+        var t = br(bp,'hero',['Deine Überschrift hier','Beschreibe kurz dein Angebot.']);
         var cta = br(bp,'cta','Jetzt starten');
         return col2(c.bg, '80px 0', [
             el('headline',{text:t[0],tag:'h1'},{fontSize:'42px',fontWeight:'800',color:c.text,lineHeight:'1.15'}),
@@ -118,7 +118,7 @@ var SEC = {
     faq: function(c, bp) {
         var items = br(bp,'faq',[{q:'Frage 1?',a:'Antwort...'},{q:'Frage 2?',a:'Antwort...'}]);
         return col1(c.bg,'60px 0',[
-            el('headline',{text:'Haeufige Fragen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),
+            el('headline',{text:'Häufige Fragen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),
             el('faq',{items:items},{maxWidth:'700px',margin:'0 auto'})
         ]);
     },
@@ -131,23 +131,22 @@ var SEC = {
         ]);
     },
     about: function(c) {
-        return col2(c.bg,'60px 0',[el('image',{src:'',alt:'Ueber mich',borderRadius:'16px'},{maxWidth:'100%'})],[
-            el('headline',{text:'Ueber mich',tag:'h2'},{fontSize:'28px',fontWeight:'700',color:c.text}),
-            el('text',{text:'Erzaehle deine Geschichte — was treibt dich an, warum machst du das, was qualifiziert dich?'},{fontSize:'15px',color:c.text+'aa',margin:'12px 0',lineHeight:'1.7'}),
+        return col2(c.bg,'60px 0',[el('image',{src:'',alt:'Über mich',borderRadius:'16px'},{maxWidth:'100%'})],[
+            el('headline',{text:'Über mich',tag:'h2'},{fontSize:'28px',fontWeight:'700',color:c.text}),
+            el('text',{text:'Erzähle deine Geschichte — was treibt dich an, warum machst du das, was qualifiziert dich?'},{fontSize:'15px',color:c.text+'aa',margin:'12px 0',lineHeight:'1.7'}),
             el('button',{text:'Mehr erfahren',url:'#'},{bgColor:'transparent',color:c.primary,padding:'12px 28px',borderRadius:'10px',fontSize:'15px'})
         ],'2/5','3/5');
     },
-    booking: function(c) { return col1(alt(c),'60px 0',[el('headline',{text:'Termin buchen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text}),el('text',{text:'Waehle einen passenden Termin fuer dein kostenloses Erstgespraech.'},{fontSize:'15px',textAlign:'center',color:c.text+'aa',margin:'8px auto 24px',maxWidth:'500px'}),el('button',{text:'Kostenloses Erstgespraech',url:'#'},{bgColor:c.primary,color:'#fff',padding:'16px 40px',borderRadius:'12px',fontSize:'17px'})]); },
+    booking: function(c) { return col1(alt(c),'60px 0',[el('headline',{text:'Termin buchen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text}),el('text',{text:'Wähle einen passenden Termin für dein kostenloses Erstgespräch.'},{fontSize:'15px',textAlign:'center',color:c.text+'aa',margin:'8px auto 24px',maxWidth:'500px'}),el('button',{text:'Kostenloses Erstgespräch',url:'#'},{bgColor:c.primary,color:'#fff',padding:'16px 40px',borderRadius:'12px',fontSize:'17px'})]); },
     chapters: function(c) { return col1(alt(c),'60px 0',[el('headline',{text:'Kurs-Inhalte',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),el('list',{items:['Modul 1 — Grundlagen & Mindset','Modul 2 — Strategie & Planung','Modul 3 — Umsetzung & Optimierung','Modul 4 — Skalierung & Wachstum'],icon:'\uD83D\uDCD8'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})]); },
-    guarantee: function(c) { return col1(c.bg,'48px 0',[el('icon',{icon:'\uD83D\uDEE1\uFE0F'},{fontSize:'48px',textAlign:'center'}),el('headline',{text:'100% Zufriedenheitsgarantie',tag:'h3'},{fontSize:'22px',fontWeight:'700',textAlign:'center',color:c.text,margin:'12px 0 8px'}),el('text',{text:'Teste alles 14 Tage risikofrei. Wenn du nicht zufrieden bist, bekommst du dein Geld zurueck — ohne Fragen.'},{fontSize:'15px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto'})]); },
+    guarantee: function(c) { return col1(c.bg,'48px 0',[el('icon',{icon:'\uD83D\uDEE1\uFE0F'},{fontSize:'48px',textAlign:'center'}),el('headline',{text:'100% Zufriedenheitsgarantie',tag:'h3'},{fontSize:'22px',fontWeight:'700',textAlign:'center',color:c.text,margin:'12px 0 8px'}),el('text',{text:'Teste alles 14 Tage risikofrei. Wenn du nicht zufrieden bist, bekommst du dein Geld zurück — ohne Fragen.'},{fontSize:'15px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto'})]); },
     products: function(c) { return col1(alt(c),'60px 0',[el('headline',{text:'Unsere Produkte',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),el('text',{text:'Entdecke handverlesene Produkte, die echten Mehrwert bieten.'},{fontSize:'16px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto 24px'}),el('list',{items:['Produkt 1 — Bestseller','Produkt 2 — Neu im Shop','Produkt 3 — Bundle-Angebot'],icon:'\uD83D\uDECD\uFE0F'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})]); },
-    portfolio: function(c) { return col1(c.bg,'60px 0',[el('headline',{text:'Ausgewaehlte Arbeiten',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),el('text',{text:'Ein Auszug aus meinen besten Projekten und Kollaborationen.'},{fontSize:'16px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto 24px'}),el('image',{src:'',alt:'Portfolio',borderRadius:'12px'},{maxWidth:'800px',margin:'0 auto'})]); },
+    portfolio: function(c) { return col1(c.bg,'60px 0',[el('headline',{text:'Ausgewählte Arbeiten',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),el('text',{text:'Ein Auszug aus meinen besten Projekten und Kollaborationen.'},{fontSize:'16px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'0 auto 24px'}),el('image',{src:'',alt:'Portfolio',borderRadius:'12px'},{maxWidth:'800px',margin:'0 auto'})]); },
     services: function(c) { return col1(alt(c),'60px 0',[el('headline',{text:'Unsere Leistungen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),el('list',{items:['Strategie-Beratung & Analyse','Konzeption & Umsetzung','Laufende Optimierung & Reporting','Workshops & Schulungen'],icon:'\u26A1'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})]); },
-    cases: function(c) { return col1(c.bg,'60px 0',[el('headline',{text:'Erfolgsgeschichten',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),el('testimonial',{quote:'Innerhalb von 3 Monaten konnten wir unseren Umsatz verdoppeln.',author:'TechStart GmbH',rating:5},{maxWidth:'620px',margin:'0 auto 16px'}),el('testimonial',{quote:'Die beste Investition die wir je getaetigt haben.',author:'Marketingagentur Weber',rating:5},{maxWidth:'620px',margin:'0 auto'})]); },
+    cases: function(c) { return col1(c.bg,'60px 0',[el('headline',{text:'Erfolgsgeschichten',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text,margin:'0 0 24px'}),el('testimonial',{quote:'Innerhalb von 3 Monaten konnten wir unseren Umsatz verdoppeln.',author:'TechStart GmbH',rating:5},{maxWidth:'620px',margin:'0 auto 16px'}),el('testimonial',{quote:'Die beste Investition die wir je getätigt haben.',author:'Marketingagentur Weber',rating:5},{maxWidth:'620px',margin:'0 auto'})]); },
     contact: function(c) { return col1(alt(c),'60px 0',[el('headline',{text:'Kontakt aufnehmen',tag:'h2'},{fontSize:'28px',fontWeight:'700',textAlign:'center',color:c.text}),el('text',{text:'Lass uns unverbindlich sprechen — schreib uns oder buche direkt einen Termin.'},{fontSize:'15px',textAlign:'center',color:c.text+'aa',maxWidth:'500px',margin:'8px auto 24px'}),el('button',{text:'Jetzt Kontakt aufnehmen',url:'#'},{bgColor:c.primary,color:'#fff',padding:'16px 36px',borderRadius:'12px',fontSize:'17px'})]); }
 };
 
-// ─── Wizard Apply: Hook init, poll for canvas ready ───
 var origInit = LPBuilder.init;
 LPBuilder.init = function(id) {
     origInit(id);
@@ -191,10 +190,9 @@ function applyWizard() {
     Toast.success(names.length + ' Sections geladen — passe sie jetzt an!');
 }
 
-// ─── Preview Override ───
 LPBuilder.openPreview = function() {
     var d = LPBuilder.getData();
-    if (!d.sections || !d.sections.length) { Toast.info('Fuege zuerst Inhalte hinzu'); return; }
+    if (!d.sections || !d.sections.length) { Toast.info('Füge zuerst Inhalte hinzu'); return; }
     var overlay = document.getElementById('builder-preview-overlay');
     var frame = document.getElementById('builder-preview-frame');
     if (!overlay || !frame) return;
@@ -231,7 +229,7 @@ LPBuilder.openPreview = function() {
 function renderEl(e,p){var t=e.type||'',c=e.content||{},s=e.styles||{},st=css(s);switch(t){
 case'headline':return'<'+(c.tag||'h2')+' style="'+st+'">'+(c.html||esc(c.text||''))+'</'+(c.tag||'h2')+'>';
 case'text':return'<div style="'+st+'">'+(c.html||esc(c.text||''))+'</div>';
-case'image':var src=c.src||c.url||'';if(!src)return'<div style="background:#e2e8f0;border-radius:'+(c.borderRadius||'16px')+';height:260px;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:14px">Bild hier einfuegen</div>';return'<img src="'+esc(src)+'" style="border-radius:'+(c.borderRadius||'8px')+';width:100%" loading="lazy">';
+case'image':var src=c.src||c.url||'';if(!src)return'<div style="background:#e2e8f0;border-radius:'+(c.borderRadius||'16px')+';height:260px;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:14px">Bild hier einfügen</div>';return'<img src="'+esc(src)+'" style="border-radius:'+(c.borderRadius||'8px')+';width:100%" loading="lazy">';
 case'button':return'<div style="text-align:'+(s.textAlign||'center')+'"><a href="'+esc(c.url||'#')+'" style="display:inline-block;background:'+(s.bgColor||p)+';color:'+(s.color||'#fff')+';padding:'+(s.padding||'14px 32px')+';border-radius:'+(s.borderRadius||'12px')+';font-size:'+(s.fontSize||'18px')+';font-weight:700'+(s.bgColor==='transparent'?';border:2px solid '+(s.color||p):'')+'">'+esc(c.text||'Button')+'</a></div>';
 case'video':var u=c.embedUrl||'';return u?'<div style="position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden"><iframe src="'+esc(u)+'" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" allowfullscreen></iframe></div>':'<div style="background:#1e293b;border-radius:12px;padding:60px;text-align:center;color:#64748b"><i class="fas fa-play-circle" style="font-size:48px;margin-bottom:12px;display:block"></i>Video hier einbetten</div>';
 case'list':var items=c.items||[],ic=c.icon||'\u2713',li='';items.forEach(function(i){var tx=typeof i==='string'?i:(i.text||'');li+='<li style="display:flex;gap:10px;margin-bottom:12px;align-items:flex-start"><span style="color:'+p+';font-weight:700;flex-shrink:0">'+ic+'</span><span>'+esc(tx)+'</span></li>';});return'<ul style="list-style:none;padding:0;'+st+'">'+li+'</ul>';
