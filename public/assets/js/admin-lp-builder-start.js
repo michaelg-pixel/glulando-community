@@ -1,6 +1,6 @@
 /**
- * glulando.de — Page Builder Start Wizard v2.0
- * Professionelle Templates mit Live-Previews, 8 Styles, Blueprint-Wireframes
+ * glulando.de — Page Builder Start Wizard v2.1
+ * Dark-Mode kompatibel mit Design-System Variablen
  */
 (function() {
 if (typeof Router === 'undefined') return;
@@ -91,12 +91,10 @@ function renderStyles() {
     var h = '<h2 class="pbs-label"><span class="pbs-num">3</span> Design-Style</h2><div class="pbs-styles">';
     STYLES.forEach(function(s) {
         var isGrad = s.hero.indexOf('gradient') > -1;
-        var heroBg = isGrad ? s.hero : ('background:'+s.hero);
-        if (!isGrad) heroBg = 'background:'+s.hero;
         h += '<button class="pbs-style'+(state.style===s.id?' sel':'')+'" data-id="'+s.id+'" onclick="PBStart.pickStyle(\''+s.id+'\')">'
            + '<div class="pbs-style-mock" style="background:'+s.bg+';color:'+s.text+'">'
            + '<div class="pbs-mock-hero" style="'+(isGrad?s.hero:'background:'+s.hero)+'">'
-           + '<div class="pbs-mock-h" style="background:'+( isGrad?'#fff':s.text)+'"></div>'
+           + '<div class="pbs-mock-h" style="background:'+(isGrad?'#fff':s.text)+'"></div>'
            + '<div class="pbs-mock-btn" style="background:'+s.accent+'"></div></div>'
            + '<div class="pbs-mock-body">'
            + '<div class="pbs-mock-dots"><span style="background:'+s.accent+'"></span><span style="background:'+s.accent+'80"></span><span style="background:'+s.accent+'50"></span></div>'
@@ -175,25 +173,25 @@ function injectCSS() {
     +'.pbs{max-width:900px;margin:0 auto;padding:20px 16px 100px}'
     +'.pbs-head{text-align:center;margin-bottom:28px}'
     +'.pbs-title{font-size:26px;font-weight:800;margin:14px 0 6px;background:linear-gradient(135deg,#8B5CF6,#3B82F6);-webkit-background-clip:text;-webkit-text-fill-color:transparent}'
-    +'.pbs-sub{color:var(--text-secondary,#6b7280);font-size:14px}'
+    +'.pbs-sub{color:var(--text-secondary);font-size:14px}'
     +'.pbs-sec{margin-bottom:24px}'
     +'.pbs-hidden{display:none!important}'
-    +'.pbs-label{font-size:15px;font-weight:700;margin-bottom:12px;display:flex;align-items:center;gap:8px;color:var(--text-primary,#1f2937)}'
+    +'.pbs-label{font-size:15px;font-weight:700;margin-bottom:12px;display:flex;align-items:center;gap:8px;color:var(--text)}'
     +'.pbs-num{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0}'
     +'.pbs-grid{display:grid;gap:10px}'
     +'.pbs-grid-4{grid-template-columns:repeat(4,1fr)}'
     +'.pbs-grid-3{grid-template-columns:repeat(3,1fr)}'
-    +'.pbs-card{background:var(--bg-primary,#fff);border:2px solid var(--border-color,#e5e7eb);border-radius:14px;padding:16px 12px;text-align:center;cursor:pointer;transition:all .2s;display:flex;flex-direction:column;align-items:center;gap:4px}'
-    +'.pbs-card:hover{border-color:var(--ac);transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.07)}'
-    +'.pbs-card.sel{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 5%,var(--bg-primary,#fff));box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 18%,transparent)}'
-    +'.pbs-card-ico{width:44px;height:44px;border-radius:12px;background:color-mix(in srgb,var(--ac) 10%,transparent);display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--ac);margin-bottom:4px}'
+    +'.pbs-card{background:var(--bg-card);border:2px solid var(--border);border-radius:14px;padding:16px 12px;text-align:center;cursor:pointer;transition:all .2s;display:flex;flex-direction:column;align-items:center;gap:4px}'
+    +'.pbs-card:hover{border-color:var(--ac);transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.12)}'
+    +'.pbs-card.sel{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 8%,var(--bg-card));box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 18%,transparent)}'
+    +'.pbs-card-ico{width:44px;height:44px;border-radius:12px;background:color-mix(in srgb,var(--ac) 12%,transparent);display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--ac);margin-bottom:4px}'
     +'.pbs-card-ico-sm{width:36px;height:36px;font-size:15px}'
-    +'.pbs-card-label{font-size:13px;font-weight:700;color:var(--text-primary,#1f2937)}'
-    +'.pbs-card-desc{font-size:11px;color:var(--text-secondary,#6b7280);line-height:1.3}'
+    +'.pbs-card-label{font-size:13px;font-weight:700;color:var(--text)}'
+    +'.pbs-card-desc{font-size:11px;color:var(--text-secondary);line-height:1.3}'
     +'.pbs-card-sm{padding:12px 8px}'
     /* Style Picker */
     +'.pbs-styles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}'
-    +'.pbs-style{background:var(--bg-primary,#fff);border:2px solid var(--border-color,#e5e7eb);border-radius:14px;padding:10px;cursor:pointer;transition:all .2s;text-align:center}'
+    +'.pbs-style{background:var(--bg-card);border:2px solid var(--border);border-radius:14px;padding:10px;cursor:pointer;transition:all .2s;text-align:center}'
     +'.pbs-style:hover{border-color:#8B5CF6;transform:translateY(-1px)}'
     +'.pbs-style.sel{border-color:#8B5CF6;box-shadow:0 0 0 3px rgba(139,92,246,.18)}'
     +'.pbs-style-mock{border-radius:8px;overflow:hidden;height:80px;display:flex;flex-direction:column}'
@@ -204,19 +202,19 @@ function injectCSS() {
     +'.pbs-mock-dots{display:flex;gap:6px}.pbs-mock-dots span{width:8px;height:8px;border-radius:50%}'
     +'.pbs-mock-line{height:3px;border-radius:2px;width:80%}'
     +'.pbs-mock-line-s{width:50%}'
-    +'.pbs-style-name{font-size:11px;font-weight:600;color:var(--text-primary,#374151);margin-top:6px;display:block}'
+    +'.pbs-style-name{font-size:11px;font-weight:600;color:var(--text-secondary);margin-top:6px;display:block}'
     /* Blueprints */
     +'.pbs-divider{text-align:center;margin:28px 0 16px;position:relative}'
-    +'.pbs-divider:before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--border-color,#e5e7eb)}'
-    +'.pbs-divider span{background:var(--bg-secondary,#f9fafb);padding:0 14px;position:relative;color:var(--text-secondary,#9ca3af);font-size:12px;font-weight:600}'
+    +'.pbs-divider:before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--border)}'
+    +'.pbs-divider span{background:var(--bg);padding:0 14px;position:relative;color:var(--text-muted);font-size:12px;font-weight:600}'
     +'.pbs-card-bp{padding:14px 10px;gap:6px}'
     +'.pbs-bp-top{display:flex;flex-direction:column;align-items:center;gap:4px;margin-bottom:6px}'
     +'.pbs-wire{display:flex;flex-wrap:wrap;gap:3px;justify-content:center}'
-    +'.pbs-wire-row{width:22px;height:16px;border-radius:3px;background:var(--border-color,#e5e7eb);display:flex;align-items:center;justify-content:center;font-size:8px;color:var(--text-secondary,#9ca3af)}'
+    +'.pbs-wire-row{width:22px;height:16px;border-radius:3px;background:var(--border);display:flex;align-items:center;justify-content:center;font-size:8px;color:var(--text-muted)}'
     /* Actions */
-    +'.pbs-bar{position:fixed;bottom:0;left:0;right:0;background:var(--bg-primary,#fff);border-top:1px solid var(--border-color,#e5e7eb);padding:12px 20px;display:flex;gap:10px;justify-content:center;z-index:50;box-shadow:0 -4px 16px rgba(0,0,0,.05)}'
+    +'.pbs-bar{position:fixed;bottom:0;left:0;right:0;background:var(--bg-card);border-top:1px solid var(--border);padding:12px 20px;display:flex;gap:10px;justify-content:center;z-index:50;box-shadow:0 -4px 16px rgba(0,0,0,.1)}'
     +'.pbs-btn{padding:12px 24px;border-radius:12px;font-weight:700;font-size:14px;cursor:pointer;transition:all .2s;border:none}'
-    +'.pbs-btn-sec{background:var(--bg-primary,#fff);border:2px solid #8B5CF6;color:#8B5CF6}'
+    +'.pbs-btn-sec{background:var(--bg-card);border:2px solid #8B5CF6;color:#8B5CF6}'
     +'.pbs-btn-sec:hover{background:#8B5CF6;color:#fff}'
     +'.pbs-btn-pri{background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;box-shadow:0 4px 14px rgba(139,92,246,.3)}'
     +'.pbs-btn-pri:hover{transform:translateY(-1px);box-shadow:0 6px 20px rgba(139,92,246,.4)}'
