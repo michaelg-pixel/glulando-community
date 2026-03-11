@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Core v2.3
- * Fix: selectElement skips render if already selected (contenteditable)
+ * glulando.de — Visual Page Builder Core v2.4
+ * Fix: updateElement renders again, updateElementSilent for contenteditable
  */
 window.LPBuilder = (function() {
     var pageId = 0;
@@ -236,9 +236,20 @@ window.LPBuilder = (function() {
         if (window.innerWidth < 768) { var s = document.getElementById('builder-settings'); if (s) s.classList.add('open'); }
     }
 
+    // Settings-Panel calls this → re-renders canvas
     function updateElement(si, ci, ei, u) {
         var el = data.sections[si] && data.sections[si].columns[ci] && data.sections[si].columns[ci].elements[ei]; if (!el) return;
-        if (u.content) el.content = Object.assign({}, el.content, u.content); if (u.styles) el.styles = Object.assign({}, el.styles, u.styles); changed();
+        if (u.content) el.content = Object.assign({}, el.content, u.content);
+        if (u.styles) el.styles = Object.assign({}, el.styles, u.styles);
+        changed(); render();
+    }
+
+    // Contenteditable onblur calls this → NO re-render (preserves cursor/focus)
+    function updateElementSilent(si, ci, ei, u) {
+        var el = data.sections[si] && data.sections[si].columns[ci] && data.sections[si].columns[ci].elements[ei]; if (!el) return;
+        if (u.content) el.content = Object.assign({}, el.content, u.content);
+        if (u.styles) el.styles = Object.assign({}, el.styles, u.styles);
+        changed();
     }
 
     function onElDragStart(e) {
@@ -307,7 +318,8 @@ window.LPBuilder = (function() {
         init:init, save:save, publish:publish, render:render, load:load, openPreview:openPreview,
         getData:function(){return data;}, setData:function(d){data=d;changed();render();},
         addSection:addSection, removeSection:removeSection, editSection:editSection, changeLayout:changeLayout, setLayout:setLayout,
-        addElement:addElement, removeEl:removeEl, moveEl:moveEl, duplicateEl:duplicateEl, selectElement:selectElement, updateElement:updateElement,
+        addElement:addElement, removeEl:removeEl, moveEl:moveEl, duplicateEl:duplicateEl, selectElement:selectElement,
+        updateElement:updateElement, updateElementSilent:updateElementSilent,
         setPreview:setPreview, undo:undo, redo:redo, _exit:_exit, getSlug:function(){return pageSlug;}, getPageId:function(){return pageId;}
     };
 })();
