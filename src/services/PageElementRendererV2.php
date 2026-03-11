@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Page Element Renderer V2 v1.5
- * v1.5 — sticky_cta: z-index 10000, pushes legal footer up
+ * glulando.de — Page Element Renderer V2 v1.6
+ * v1.6 — trust_badges: 3 variants (cards/banner/minimal), FA icons, configurable colors
  */
 namespace Glulando\Services;
 
@@ -270,9 +270,36 @@ class PageElementRendererV2
 
     private static function rBadges(array $c): string
     {
-        $h = '<div style="display:flex;justify-content:center;gap:24px;flex-wrap:wrap;padding:16px 0">';
-        foreach ($c['badges'] ?? [] as $b) {
-            $h .= '<div style="text-align:center"><div style="font-size:24px;color:#10b981;margin-bottom:4px">&#10003;</div><span style="font-size:12px;color:#64748b">' . self::e($b['label'] ?? '') . '</span></div>';
+        $badges = $c['badges'] ?? [];
+        $v = $c['variant'] ?? 'cards';
+        $ic = $c['icon_color'] ?? '#10b981';
+        $bg = $c['bg_color'] ?? '';
+
+        if ($v === 'minimal') {
+            $h = '<div style="display:flex;justify-content:center;gap:28px;flex-wrap:wrap;padding:16px 0">';
+            foreach ($badges as $b) {
+                $icon = self::e($b['icon'] ?? 'fa-check');
+                $h .= '<div style="text-align:center"><i class="fas ' . $icon . '" style="font-size:24px;color:' . $ic . ';margin-bottom:6px;display:block"></i><span style="font-size:12px;color:#64748b">' . self::e($b['label'] ?? '') . '</span></div>';
+            }
+            return $h . '</div>' . "\n";
+        }
+
+        if ($v === 'banner') {
+            $bgC = $bg ?: '#f0fdf4';
+            $h = '<div style="background:' . $bgC . ';border-radius:12px;padding:16px 20px;display:flex;justify-content:center;gap:28px;flex-wrap:wrap;align-items:center">';
+            foreach ($badges as $b) {
+                $icon = self::e($b['icon'] ?? 'fa-check');
+                $h .= '<div style="display:flex;align-items:center;gap:8px"><div style="width:32px;height:32px;border-radius:50%;background:' . $ic . '18;display:flex;align-items:center;justify-content:center"><i class="fas ' . $icon . '" style="font-size:14px;color:' . $ic . '"></i></div><span style="font-size:13px;font-weight:600;color:#374151">' . self::e($b['label'] ?? '') . '</span></div>';
+            }
+            return $h . '</div>' . "\n";
+        }
+
+        /* cards (default) */
+        $bgC = $bg ?: '#f8fafc';
+        $h = '<div style="display:flex;justify-content:center;gap:16px;flex-wrap:wrap;padding:16px 0">';
+        foreach ($badges as $b) {
+            $icon = self::e($b['icon'] ?? 'fa-check');
+            $h .= '<div style="background:' . $bgC . ';border:1px solid #e2e8f0;border-radius:12px;padding:16px 20px;text-align:center;min-width:120px"><div style="width:44px;height:44px;border-radius:50%;background:' . $ic . '15;display:flex;align-items:center;justify-content:center;margin:0 auto 8px"><i class="fas ' . $icon . '" style="font-size:18px;color:' . $ic . '"></i></div><span style="font-size:13px;font-weight:600;color:#374151">' . self::e($b['label'] ?? '') . '</span></div>';
         }
         return $h . '</div>' . "\n";
     }
