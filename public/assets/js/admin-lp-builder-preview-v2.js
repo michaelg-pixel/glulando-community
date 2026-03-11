@@ -1,6 +1,6 @@
 /**
- * glulando.de — Preview V2 Elements v2.0
- * Countdown: 4 Layouts, Tage, Slider-Dauer
+ * glulando.de — Preview V2 Elements v2.1
+ * Icon V2: Emoji + FA support in preview
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
@@ -43,9 +43,7 @@ LPBuilder.openPreview = function() {
         else{cols.forEach(function(col){(col.elements||[]).forEach(function(e){html+='<div class="ew">'+rEl(e,p)+'</div>';});});}
         html+='</div></section>';
     });
-    // Button countdown script
     html+='<script>document.querySelectorAll("[data-btn-cd]").forEach(function(sp){var m=parseInt(sp.dataset.btnCd)||15,ex=sp.dataset.cdExpiry||"disable",k="lp_cd_"+m,xk=k+"_expired";if(sessionStorage.getItem(xk)&&ex!=="restart"){if(ex==="hide"){sp.style.display="none"}else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}return}var e=parseInt(sessionStorage.getItem(k)||"0");if(!e||e<Date.now()){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e))}(function t(){var r=Math.max(0,e-Date.now());if(r>0){var mm=Math.floor(r/60000),ss=Math.floor(r%60000/1000);sp.textContent="\\u2014 "+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");setTimeout(t,1000)}else{if(ex==="restart"){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e));setTimeout(t,100)}else{sessionStorage.setItem(xk,"1");if(ex==="hide"){sp.style.display="none"}else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}}}})()});<\/script>';
-    // Countdown element timer script — supports days
     html+='<script>document.querySelectorAll("[data-cd-el]").forEach(function(w){var dur=parseInt(w.dataset.cdDur)||900,ea=w.dataset.cdAction||"text",et=w.dataset.cdExptext||"Abgelaufen",ru=w.dataset.cdRedirect||"",eh=w.dataset.cdHtml||"",fd=w.dataset.cdFixed||"",sd=w.dataset.cdDays==="1";var end;if(fd){end=new Date(fd).getTime()}else{var k="gl_pv_"+w.id;var s=sessionStorage.getItem(k);if(!s){s=Date.now()+dur*1000;sessionStorage.setItem(k,s)}end=parseInt(s)}var ds=w.querySelectorAll(".gl-cd-d");function u(){var r=Math.max(0,Math.floor((end-Date.now())/1000));var dd=Math.floor(r/86400),hh,mm,ss;if(sd){hh=Math.floor((r%86400)/3600);mm=Math.floor((r%3600)/60);ss=r%60;if(ds[0])ds[0].textContent=String(dd).padStart(2,"0");if(ds[1])ds[1].textContent=String(hh).padStart(2,"0");if(ds[2])ds[2].textContent=String(mm).padStart(2,"0");if(ds[3])ds[3].textContent=String(ss).padStart(2,"0")}else{hh=Math.floor(r/3600);mm=Math.floor((r%3600)/60);ss=r%60;if(ds[0])ds[0].textContent=String(hh).padStart(2,"0");if(ds[1])ds[1].textContent=String(mm).padStart(2,"0");if(ds[2])ds[2].textContent=String(ss).padStart(2,"0")}if(r<=0){clearInterval(iv);if(ea==="hide")w.style.display="none";else if(ea==="redirect"&&ru)window.location.href=ru;else if(ea==="text")w.innerHTML="<div style=\\"padding:16px;text-align:center;font-weight:700;font-size:18px;opacity:.7\\">"+et+"</div>";else if(ea==="optin"||ea==="html"){try{w.outerHTML=decodeURIComponent(eh)}catch(e){w.innerHTML=et}}}}var iv=setInterval(u,1000);u()});<\/script>';
     html+='</body></html>';
     var doc=frame.contentDocument||frame.contentWindow.document;doc.open();doc.write(html);doc.close();
@@ -56,26 +54,22 @@ function imgFx(c,s){if(window.LPBuilderImageFx)return window.LPBuilderImageFx.bu
 function btnFx(s){var st='';if(s.btnBgMode==='gradient')st+='background:linear-gradient('+(s.btnGradDir||'135deg')+','+(s.btnGradFrom||'#8b5cf6')+','+(s.btnGradTo||'#3b82f6')+')!important;';var sx=parseInt(s.btnShadowX)||0,sy=parseInt(s.btnShadowY)||0,sb=parseInt(s.btnShadowBlur)||0,ss=parseInt(s.btnShadowSpread)||0;if(sb>0||sx!==0||sy!==0)st+='box-shadow:'+sx+'px '+sy+'px '+sb+'px '+ss+'px '+(s.btnShadowColor||'rgba(0,0,0,0.25)')+';';if(s.btnAnimation&&s.btnAnimation!=='none'){var dur={bounce:'2s',pulse:'2s',glow:'2s',shake:'0.8s',wiggle:'1.5s'};st+='animation:lp-btn-'+s.btnAnimation+' '+(dur[s.btnAnimation]||'2s')+' infinite;';}if(s.btnHover&&s.btnHover!=='none')st+='transition:all .25s ease;';if(s.btnPulseRing)st+='overflow:visible;';return st;}
 function btnText(c){var t=esc(c.text||'Button');if(c.emojiPrefix)t=esc(c.emojiPrefix)+' '+t;if(c.emojiSuffix)t=t+' '+esc(c.emojiSuffix);if(c.btnCountdown)t+=' <span data-btn-cd="'+(parseInt(c.btnCountdownMin)||15)+'" data-cd-expiry="'+(c.btnCountdownExpiry||'disable')+'" style="font-variant-numeric:tabular-nums"></span>';if(c.btnIcon){var icon='<i class="fas '+esc(c.btnIcon)+'" style="font-size:inherit"></i>';var g='<span style="display:inline-flex;align-items:center;gap:8px">';t=c.btnIconPos==='left'?g+icon+t+'</span>':g+t+icon+'</span>';}return t;}
 
-/* ─── Countdown preview: 4 Layouts x 4 Varianten + Tage ─── */
 function rCountdown(c) {
     var v = c.variant || 'dark', lay = c.layout || 'default';
     var label = esc(c.label || 'Angebot endet in:');
     var ea = c.expired_action || 'text';
     var showDays = c.show_days;
-    // Calc duration in seconds from new fields (backward compat)
     var dur;
     if (c.duration_days !== undefined || c.duration_hours !== undefined || c.duration_minutes !== undefined) {
         dur = ((parseInt(c.duration_days)||0)*86400) + ((parseInt(c.duration_hours)||0)*3600) + ((parseInt(c.duration_minutes)||0)*60);
     } else { dur = (parseInt(c.duration)||15)*60; }
     var uid = 'pv_cd_' + Math.random().toString(36).substr(2,6);
-    // Color scheme
     var wrapBg, digitBg, txtCol='#fff', labelExtra='', animCls='';
     if (v==='gradient'){wrapBg='background:linear-gradient(135deg,#dc2626,#991b1b)';digitBg='rgba(0,0,0,.25)';}
     else if (v==='minimal'){wrapBg='border:1px solid #e2e8f0;color:#1f2937';digitBg='#f1f5f9';txtCol='#1f2937';}
     else if (v==='urgent'){wrapBg='background:linear-gradient(135deg,#f59e0b,#ef4444)';digitBg='rgba(0,0,0,.2)';labelExtra='text-transform:uppercase;letter-spacing:1px;font-weight:700;';animCls=';animation:gl-cd-pulse 2s infinite';}
     else{wrapBg='background:#1e293b';digitBg='#334155';}
     var units = showDays ? ['Tage','Std','Min','Sek'] : ['Std','Min','Sek'];
-    // Common data attrs
     var dAttrs = 'id="'+uid+'" data-cd-el="1" data-cd-dur="'+dur+'" data-cd-action="'+ea+'"'
         +' data-cd-exptext="'+esc(c.expired_text||'Abgelaufen')+'"'
         +' data-cd-redirect="'+esc(c.redirect_url||'')+'"'
@@ -84,25 +78,35 @@ function rCountdown(c) {
     else if(ea==='html'){var rh='';try{rh=c.expired_html?atob(c.expired_html):'';}catch(e){rh=c.expired_html||'';}dAttrs+=' data-cd-html="'+encodeURIComponent(rh)+'"';}
     if(c.mode==='fixed'&&c.fixed_date)dAttrs+=' data-cd-fixed="'+esc(c.fixed_date)+'"';
     var pre = v==='urgent'?'\u26a0 ':'';
-
-    // Layout: default
     if (lay==='default') {
         var dH=units.map(function(l,i){var sep=i>0?'<span style="font-size:28px;font-weight:700;opacity:.3;margin-top:4px;line-height:1.4">:</span>':'';return sep+'<div><span class="gl-cd-d" style="display:inline-block;background:'+digitBg+';padding:10px 14px;border-radius:8px;font-family:monospace;font-size:28px;font-weight:700;min-width:52px">00</span><div style="font-size:10px;opacity:.5;margin-top:4px">'+l+'</div></div>';}).join('');
         return '<div '+dAttrs+' style="'+wrapBg+';border-radius:12px;padding:20px;text-align:center;color:'+txtCol+animCls+'"><div style="font-size:14px;opacity:.8;margin-bottom:10px;'+labelExtra+'">'+pre+label+'</div><div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap">'+dH+'</div></div>';
     }
-    // Layout: boxed
     if (lay==='boxed') {
         var bH=units.map(function(l){return '<div style="background:'+digitBg+';border-radius:12px;padding:12px 8px;text-align:center;min-width:56px;flex:1;max-width:72px"><span class="gl-cd-d" style="font-family:monospace;font-size:28px;font-weight:800;line-height:1.2;display:block">00</span><div style="font-size:9px;opacity:.5;margin-top:4px;text-transform:uppercase;letter-spacing:1px">'+l+'</div></div>';}).join('');
         return '<div '+dAttrs+' style="'+wrapBg+';border-radius:16px;padding:20px;text-align:center;color:'+txtCol+animCls+'"><div style="font-size:14px;opacity:.8;margin-bottom:12px;'+labelExtra+'">'+pre+label+'</div><div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap">'+bH+'</div></div>';
     }
-    // Layout: inline
     if (lay==='inline') {
         var iH=units.map(function(l,i){var sep=i>0?'<span style="opacity:.3;margin:0 2px">:</span>':'';return sep+'<span class="gl-cd-d" style="font-family:monospace;font-weight:700;font-size:20px">00</span><span style="font-size:10px;opacity:.5;margin-right:4px">'+l[0]+'</span>';}).join('');
         return '<div '+dAttrs+' style="'+wrapBg+';border-radius:10px;padding:12px 20px;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;color:'+txtCol+animCls+'"><span style="font-size:13px;opacity:.7;'+labelExtra+'">'+pre+label+'</span><span style="display:flex;align-items:baseline;gap:2px">'+iH+'</span></div>';
     }
-    // Layout: banner
     var banH=units.map(function(l,i){var sep=i>0?'<span style="font-size:20px;font-weight:700;opacity:.3">:</span>':'';return sep+'<div style="text-align:center"><span class="gl-cd-d" style="display:inline-block;background:'+digitBg+';padding:6px 10px;border-radius:6px;font-family:monospace;font-size:22px;font-weight:700;min-width:44px">00</span><div style="font-size:9px;opacity:.4;margin-top:2px">'+l+'</div></div>';}).join('');
     return '<div '+dAttrs+' style="'+wrapBg+';border-radius:8px;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;color:'+txtCol+animCls+'"><div style="font-size:14px;font-weight:600;'+labelExtra+'">'+pre+label+'</div><div style="display:flex;align-items:center;gap:6px">'+banH+'</div></div>';
+}
+
+/* ─── Icon V2 helper: detect emoji vs FA ─── */
+function rIcon(c,s,p){
+    var icon=c.icon||'\u2b50',size=c.size||s.fontSize||'48px',color=s.color||p,align=s.textAlign||'center';
+    var isFA=typeof icon==='string'&&icon.indexOf('fa-')===0;
+    var iconHtml;
+    if(isFA){
+        var brands=['fa-facebook','fa-instagram','fa-twitter','fa-youtube','fa-linkedin','fa-tiktok','fa-whatsapp','fa-telegram','fa-discord','fa-pinterest','fa-snapchat','fa-twitch','fa-reddit','fa-github','fa-spotify','fa-apple','fa-google','fa-amazon','fa-paypal','fa-stripe'];
+        var cls=brands.indexOf(icon)>=0?'fab':'fas';
+        iconHtml='<i class="'+cls+' '+esc(icon)+'" style="font-size:'+size+';color:'+color+'"></i>';
+    }else{
+        iconHtml='<span style="font-size:'+size+';line-height:1.2;display:inline-block">'+icon+'</span>';
+    }
+    return '<div style="text-align:'+align+'">'+iconHtml+(c.text?'<div style="margin-top:8px;font-size:14px">'+esc(c.text)+'</div>':'')+'</div>';
 }
 
 function rEl(e,p){
@@ -120,7 +124,7 @@ function rEl(e,p){
     case 'faq':return (c.items||[]).map(function(f){return '<details style="background:#f8fafc;border-radius:12px;padding:18px;margin-bottom:10px"><summary style="font-weight:700">'+esc(f.question||f.q||'')+'</summary><p style="margin-top:12px;opacity:.75">'+esc(f.answer||f.a||'')+'</p></details>';}).join('');
     case 'countdown':return rCountdown(c);
     case 'price_box':return '<div style="background:#fff;border:2px solid #e2e8f0;border-radius:20px;padding:36px;text-align:center"><h3>'+esc(c.title||'')+'</h3><div style="font-size:42px;font-weight:800;color:'+p+';margin:12px 0">'+esc(c.price||'')+'</div><ul style="list-style:none;padding:0;margin:20px 0">'+(c.features||[]).map(function(f){return '<li style="padding:8px 0;border-bottom:1px solid #f3f4f6">\u2713 '+esc(typeof f==='string'?f:(f.text||''))+'</li>';}).join('')+'</ul><a href="'+esc(c.buttonUrl||'#')+'" style="display:inline-block;background:'+p+';color:#fff;padding:14px 32px;border-radius:12px;font-weight:700;text-decoration:none">'+esc(c.buttonText||c.button_text||'Kaufen')+'</a></div>';
-    case 'icon':return '<div style="text-align:'+(s.textAlign||'center')+'"><i class="fas '+(c.icon||'fa-star')+'" style="font-size:'+(c.size||s.fontSize||'48px')+';color:'+(s.color||p)+'"></i>'+(c.text?'<div style="margin-top:8px;font-size:14px">'+esc(c.text)+'</div>':'')+'</div>';
+    case 'icon':return rIcon(c,s,p);
     case 'html':return c.html||'';
     default:return '<div style="padding:16px;background:#f8fafc;border-radius:8px;text-align:center;color:#9ca3af;font-size:13px">['+t+']</div>';
     }
