@@ -1,8 +1,7 @@
 /**
- * glulando.de — Page Builder Settings V2 v1.2
+ * glulando.de — Page Builder Settings V2 v1.3
  * Settings-Panels fuer 18 neue Element-Typen
- * Erweitert LPBuilderSettings.showElement
- * v1.2 — Fix: _show() first to set core current, sf() uses updateAndRefresh
+ * v1.3 — Fix: panel stays open after setting changes, correct render order
  */
 (function() {
     var S = window.LPBuilderSettings;
@@ -11,20 +10,20 @@
 
     S.showElement = function(el, si, ci, ei) {
         if (!PANELS[el.type]) return _show(el, si, ci, ei);
-        /* IMPORTANT: call _show first to set core's internal current = {type:'element',...}
-           so that updateEl() and updateAndRefresh() work correctly */
         _show(el, si, ci, ei);
         S._cur = { si:si, ci:ci, ei:ei, el:el };
-        var panel = document.querySelector('#builder-settings .b-set-body');
-        var h = document.querySelector('#builder-settings .b-set-header');
+        var settings = document.getElementById('builder-settings');
+        var panel = settings && settings.querySelector('.b-set-body');
+        var h = settings && settings.querySelector('.b-set-header');
         if (h) h.innerHTML = '<i class="fas fa-edit"></i> '+el.type.replace(/_/g,' ')+' <button onclick="document.getElementById(\'builder-settings\').classList.remove(\'open\')"><i class="fas fa-times"></i></button>';
         if (panel) panel.innerHTML = PANELS[el.type](el.content||{}, el.styles||{});
+        /* Ensure settings panel stays visible */
+        if (settings) settings.classList.add('open');
     };
 
     function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
     function tf(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><input type="text" value="'+esc(v)+'" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)"></div>'; }
     function cf(l,v,k,t) { t=t||'styles'; return '<div class="b-set-group"><label>'+l+'</label><div style="display:flex;gap:6px"><input type="color" value="'+(v||'#8b5cf6')+'" style="width:44px;height:36px" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)"><input type="text" value="'+esc(v)+'" style="flex:1" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)"></div></div>'; }
-    /* sf uses updateAndRefresh so variant/select changes re-render + refresh panel */
     function sf(l,v,opts,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><select onchange="LPBuilderSettings.updateAndRefresh(\''+t+'\',\''+k+'\',this.value)">'+opts.map(function(o){return '<option value="'+o[0]+'"'+(o[0]===v?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></div>'; }
     function cb(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" '+(v?'checked':'')+' onchange="LPBuilderSettings.updateAndRefresh(\''+t+'\',\''+k+'\',this.checked)"> '+l+'</label></div>'; }
     function ta(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><textarea rows="3" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)">'+esc(v)+'</textarea></div>'; }
@@ -194,7 +193,12 @@
         var d = LPBuilder.getData();
         return d.sections[c.si] && d.sections[c.si].columns[c.ci] && d.sections[c.si].columns[c.ci].elements[c.ei];
     }
-    function refresh() { var c=S._cur; if(c) S.showElement(c.el,c.si,c.ci,c.ei); LPBuilder.render(); }
+    /* Fix: render FIRST, then show settings — so render() can't close the panel after it was just built */
+    function refresh() {
+        var c = S._cur; if (!c) return;
+        LPBuilder.render();
+        S.showElement(c.el, c.si, c.ci, c.ei);
+    }
 
     window.LPBuilderSettingsV2 = {
         updatePlan: function(i,k,v) { var el=getEl(); if(el) { el.content.plans[i][k]=v; refresh(); } },
