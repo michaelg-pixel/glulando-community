@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Page Element Renderer V2 v1.3
- * feat: popup_button — echtes Modal mit Overlay auf Live-Seite
+ * glulando.de — Page Element Renderer V2 v1.4
+ * v1.4 — sticky_cta: position, btn_color, dismissible, mobile, footer offset
  */
 namespace Glulando\Services;
 
@@ -182,7 +182,6 @@ class PageElementRendererV2
         $type = $c['popup_type'] ?? 'video';
         $uid = 'pp_' . substr(md5((string)microtime(true)), 0, 6);
 
-        // Modal content
         $modalInner = '';
         if ($type === 'video') {
             $src = self::e($c['popup_content'] ?? '');
@@ -201,7 +200,6 @@ class PageElementRendererV2
             $formHtml = $decoded !== false ? $decoded : $raw;
             $modalInner = '<div style="padding:24px">' . $formHtml . '</div>';
         } elseif ($type === 'checkout') {
-            // Checkout = direct redirect, no modal
             $url = self::e($c['popup_content'] ?? '#');
             return '<div style="text-align:' . $align . '"><a href="' . $url . '" style="' . $w . ';background:' . $bg . ';color:' . $color . ';padding:' . $pad . ';border-radius:' . $radius . ';font-size:' . $size . ';font-weight:700;text-decoration:none;text-align:center">' . $text . '</a></div>' . "\n";
         }
@@ -214,14 +212,12 @@ class PageElementRendererV2
             . '@media(max-width:640px){#' . $uid . '-modal{max-width:calc(100vw - 32px);margin:16px}}'
             . '</style>';
 
-        // Button
         $h .= '<div style="text-align:' . $align . '"><span onclick="document.getElementById(\'' . $uid . '-overlay\').classList.add(\'active\');';
         if ($type === 'video') {
             $h .= 'var f=document.getElementById(\'' . $uid . '-iframe\');if(f&&!f.src)f.src=f.dataset.src;';
         }
         $h .= '" style="' . $w . ';background:' . $bg . ';color:' . $color . ';padding:' . $pad . ';border-radius:' . $radius . ';font-size:' . $size . ';font-weight:700;cursor:pointer;text-align:center">' . $text . '</span></div>';
 
-        // Overlay + Modal
         $closeJs = 'var o=document.getElementById(\'' . $uid . '-overlay\');o.classList.remove(\'active\');';
         if ($type === 'video') {
             $closeJs .= 'var f=document.getElementById(\'' . $uid . '-iframe\');if(f)f.src=\'\';';
@@ -238,11 +234,33 @@ class PageElementRendererV2
     private static function rStickyCta(array $c): string
     {
         $bg = $c['bg'] ?? '#1e293b';
-        $h = '<div style="position:fixed;bottom:0;left:0;right:0;z-index:50;background:' . $bg . ';padding:12px 24px;display:flex;align-items:center;justify-content:center;gap:16px">';
+        $pos = ($c['position'] ?? 'bottom') === 'top' ? 'top' : 'bottom';
+        $btnColor = $c['btn_color'] ?? '#8b5cf6';
+        $dismissible = !empty($c['dismissible']);
+        $uid = 'scta_' . substr(md5((string)microtime(true)), 0, 6);
+
+        $posStyle = $pos === 'top' ? 'top:0' : 'bottom:0';
+        $shadow = $pos === 'top' ? '0 2px 12px rgba(0,0,0,.15)' : '0 -2px 12px rgba(0,0,0,.15)';
+
+        $h = '<style>'
+            . '#' . $uid . '{position:fixed;' . $posStyle . ';left:0;right:0;z-index:50;background:' . $bg . ';padding:12px 24px;display:flex;align-items:center;justify-content:center;gap:16px;box-shadow:' . $shadow . '}'
+            . '@media(max-width:640px){#' . $uid . '{flex-direction:column;gap:8px;padding:10px 16px;text-align:center}}'
+            . '</style>';
+
+        $h .= '<div id="' . $uid . '">';
         if (!empty($c['subtext'])) {
             $h .= '<span style="color:#e2e8f0;font-size:13px;opacity:.8">' . self::e($c['subtext']) . '</span>';
         }
-        $h .= '<a href="' . self::e($c['url'] ?? '#') . '" style="background:#8b5cf6;color:#fff;padding:10px 24px;border-radius:8px;font-weight:700;font-size:14px;text-decoration:none">' . self::e($c['text'] ?? '') . '</a></div>';
+        $h .= '<a href="' . self::e($c['url'] ?? '#') . '" style="background:' . $btnColor . ';color:#fff;padding:10px 24px;border-radius:8px;font-weight:700;font-size:14px;text-decoration:none;white-space:nowrap">' . self::e($c['text'] ?? '') . '</a>';
+        if ($dismissible) {
+            $h .= '<button onclick="var el=document.getElementById(\'' . $uid . '\');el.remove();document.body.style.padding' . ($pos === 'top' ? 'Top' : 'Bottom') . '=\'0\'" style="background:none;border:none;color:#fff;opacity:.5;font-size:22px;cursor:pointer;padding:0 4px;line-height:1;flex-shrink:0">&times;</button>';
+        }
+        $h .= '</div>';
+
+        /* Body-Padding damit Footer/Header nicht ueberdeckt werden */
+        $padProp = $pos === 'top' ? 'padding-top' : 'padding-bottom';
+        $h .= '<style>body{' . $padProp . ':56px}</style>';
+
         return $h . "\n";
     }
 
