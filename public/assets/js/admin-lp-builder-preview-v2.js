@@ -1,9 +1,20 @@
 /**
- * glulando.de — Preview V2 Elements v2.2
- * + popup_button: echtes Modal mit Overlay in Vorschau
+ * glulando.de — Preview V2 Elements v2.3
+ * fix: YouTube nocookie embed URL normalization in popup
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
+
+/** Normalize video URLs to embeddable format */
+function normVid(url) {
+    if (!url) return '';
+    var m;
+    m = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube-nocookie\.com\/embed\/)([a-zA-Z0-9_-]{11})/);
+    if (m) return 'https://www.youtube-nocookie.com/embed/' + m[1] + '?rel=0';
+    m = url.match(/(?:vimeo\.com\/|player\.vimeo\.com\/video\/)(\d+)/);
+    if (m) return 'https://player.vimeo.com/video/' + m[1];
+    return url;
+}
 
 LPBuilder.openPreview = function() {
     var d = LPBuilder.getData();
@@ -51,8 +62,8 @@ LPBuilder.openPreview = function() {
     });
     html+='<script>document.querySelectorAll("[data-btn-cd]").forEach(function(sp){var m=parseInt(sp.dataset.btnCd)||15,ex=sp.dataset.cdExpiry||"disable",k="lp_cd_"+m,xk=k+"_expired";if(sessionStorage.getItem(xk)&&ex!=="restart"){if(ex==="hide"){sp.style.display="none"}else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}return}var e=parseInt(sessionStorage.getItem(k)||"0");if(!e||e<Date.now()){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e))}(function t(){var r=Math.max(0,e-Date.now());if(r>0){var mm=Math.floor(r/60000),ss=Math.floor(r%60000/1000);sp.textContent="\\u2014 "+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");setTimeout(t,1000)}else{if(ex==="restart"){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e));setTimeout(t,100)}else{sessionStorage.setItem(xk,"1");if(ex==="hide"){sp.style.display="none"}else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}}}})()});<\/script>';
     html+='<script>document.querySelectorAll("[data-cd-el]").forEach(function(w){var dur=parseInt(w.dataset.cdDur)||900,ea=w.dataset.cdAction||"text",et=w.dataset.cdExptext||"Abgelaufen",ru=w.dataset.cdRedirect||"",eh=w.dataset.cdHtml||"",fd=w.dataset.cdFixed||"",sd=w.dataset.cdDays==="1";var end;if(fd){end=new Date(fd).getTime()}else{var k="gl_pv_"+w.id;var s=sessionStorage.getItem(k);if(!s){s=Date.now()+dur*1000;sessionStorage.setItem(k,s)}end=parseInt(s)}var ds=w.querySelectorAll(".gl-cd-d");function u(){var r=Math.max(0,Math.floor((end-Date.now())/1000));var dd=Math.floor(r/86400),hh,mm,ss;if(sd){hh=Math.floor((r%86400)/3600);mm=Math.floor((r%3600)/60);ss=r%60;if(ds[0])ds[0].textContent=String(dd).padStart(2,"0");if(ds[1])ds[1].textContent=String(hh).padStart(2,"0");if(ds[2])ds[2].textContent=String(mm).padStart(2,"0");if(ds[3])ds[3].textContent=String(ss).padStart(2,"0")}else{hh=Math.floor(r/3600);mm=Math.floor((r%3600)/60);ss=r%60;if(ds[0])ds[0].textContent=String(hh).padStart(2,"0");if(ds[1])ds[1].textContent=String(mm).padStart(2,"0");if(ds[2])ds[2].textContent=String(ss).padStart(2,"0")}if(r<=0){clearInterval(iv);if(ea==="hide")w.style.display="none";else if(ea==="redirect"&&ru)window.location.href=ru;else if(ea==="text")w.innerHTML="<div style=\\"padding:16px;text-align:center;font-weight:700;font-size:18px;opacity:.7\\">"+et+"</div>";else if(ea==="optin"||ea==="html"){try{w.outerHTML=decodeURIComponent(eh)}catch(e){w.innerHTML=et}}}}var iv=setInterval(u,1000);u()});<\/script>';
-    // Popup Button JS
-    html+='<script>function glPopupOpen(uid){var o=document.getElementById(uid+"-overlay");if(!o)return;o.classList.add("active");var f=document.getElementById(uid+"-iframe");if(f&&!f.src&&f.dataset.src)f.src=f.dataset.src;}function glPopupClose(uid){var o=document.getElementById(uid+"-overlay");if(o)o.classList.remove("active");var f=document.getElementById(uid+"-iframe");if(f)f.src="";}<\/script>';
+    // Popup Button JS — normalize URL inline
+    html+='<script>function _nv(u){if(!u)return"";var m=u.match(/(?:youtube\\.com\\/watch\\?v=|youtu\\.be\\/|youtube\\.com\\/embed\\/|youtube-nocookie\\.com\\/embed\\/)([a-zA-Z0-9_-]{11})/);if(m)return"https://www.youtube-nocookie.com/embed/"+m[1]+"?rel=0&autoplay=1";m=u.match(/(?:vimeo\\.com\\/|player\\.vimeo\\.com\\/video\\/)(\\d+)/);if(m)return"https://player.vimeo.com/video/"+m[1]+"?autoplay=1";return u;}function glPopupOpen(uid){var o=document.getElementById(uid+"-overlay");if(!o)return;o.classList.add("active");var f=document.getElementById(uid+"-iframe");if(f&&f.dataset.src){f.src=_nv(f.dataset.src);}}function glPopupClose(uid){var o=document.getElementById(uid+"-overlay");if(o)o.classList.remove("active");var f=document.getElementById(uid+"-iframe");if(f)f.src="";}<\/script>';
     html+='</body></html>';
     var doc=frame.contentDocument||frame.contentWindow.document;doc.open();doc.write(html);doc.close();
     document.addEventListener('keydown',function ek(e){if(e.key==='Escape'){overlay.style.display='none';document.removeEventListener('keydown',ek);}});
@@ -126,9 +137,11 @@ function rPopupBtn(c, s, p) {
     var uid = 'pp_' + Math.random().toString(36).substr(2, 6);
     var modalInner = '';
     if (pt === 'video') {
-        var src = c.popup_content || '';
-        modalInner = src
-            ? '<div style="position:relative;padding-bottom:56.25%;border-radius:16px;overflow:hidden"><iframe id="' + uid + '-iframe" data-src="' + esc(src) + '" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" allowfullscreen></iframe></div>'
+        var rawSrc = c.popup_content || '';
+        // Normalize at render time too for data-src
+        var embedSrc = normVid(rawSrc);
+        modalInner = rawSrc
+            ? '<div style="position:relative;padding-bottom:56.25%;border-radius:16px;overflow:hidden;background:#000"><iframe id="' + uid + '-iframe" data-src="' + esc(embedSrc) + '" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen></iframe></div>'
             : '<div style="padding:48px;text-align:center;color:#94a3b8"><i class="fas fa-play-circle" style="font-size:48px;margin-bottom:12px;display:block"></i>Keine Video-URL</div>';
     } else if (pt === 'text') {
         modalInner = '<div style="padding:32px 28px">'
