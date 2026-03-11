@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Settings v1.9
- * Fix: setCountdownVariant bypasses updateElement chain for reliable re-render
+ * glulando.de — Visual Page Builder Settings v2.0
+ * Countdown: Tage, Slider-Zeiteingabe, 4 Layouts
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -52,7 +52,6 @@ window.LPBuilderSettings = (function() {
         var t = el.type;
         updateHeader('<i class="fas fa-edit"></i> ' + t.charAt(0).toUpperCase() + t.slice(1));
         var html = '';
-
         switch (t) {
             case 'headline':
                 html += textField('Text', el.content.text || 'Neue Ueberschrift', 'text');
@@ -121,9 +120,7 @@ window.LPBuilderSettings = (function() {
                 html += faqVariantPicker(el.content.variant || 'stacked_cards');
                 html += faqEditor(el.content.items || []);
                 break;
-            case 'countdown':
-                html += countdownSettings(el);
-                break;
+            case 'countdown': html += countdownSettings(el); break;
             case 'icon':
                 html += textField('Emoji/Icon', el.content.icon || '', 'icon');
                 html += sliderField('Groesse', parseInt(el.styles.fontSize)||48, 16, 128, 'px', 'fontSize', 'styles');
@@ -136,43 +133,58 @@ window.LPBuilderSettings = (function() {
         panel.innerHTML = html;
     }
 
-    /* ─── Countdown Settings ─── */
+    /* ─── Countdown Settings v2 ─── */
     function countdownSettings(el) {
         var c = el.content || {};
         var h = '';
-        // Varianten-Picker — uses updateAndRefresh for direct data + render
+        // Layout-Picker (4 Layouts)
+        var layouts = [['default','Standard','fa-th'],['boxed','Boxen','fa-square'],['inline','Inline','fa-grip-lines'],['banner','Banner','fa-window-maximize']];
+        var curL = c.layout || 'default';
+        var lBtns = layouts.map(function(v) {
+            var act = v[0] === curL ? 'background:var(--primary,#8b5cf6);color:#fff;border-color:var(--primary,#8b5cf6)' : 'background:#f8fafc;color:#64748b;border-color:#e2e8f0';
+            return '<button style="flex:1;padding:7px 4px;border:1.5px solid;border-radius:8px;cursor:pointer;font-size:10px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:3px;' + act + '" onclick="LPBuilderSettings.updateAndRefresh(\'content\',\'layout\',\'' + v[0] + '\')">'
+                + '<i class="fas ' + v[2] + '" style="font-size:13px"></i>' + v[1] + '</button>';
+        }).join('');
+        h += '<div class="b-set-group"><label>Layout</label><div style="display:flex;gap:5px">' + lBtns + '</div></div>';
+        // Farbschema-Picker (4 Varianten)
         var variants = [['dark','Dunkel','fa-moon'],['gradient','Gradient','fa-fire'],['minimal','Minimal','fa-minus'],['urgent','Urgent','fa-bolt']];
         var curV = c.variant || 'dark';
         var vBtns = variants.map(function(v) {
             var act = v[0] === curV ? 'background:var(--primary,#8b5cf6);color:#fff;border-color:var(--primary,#8b5cf6)' : 'background:#f8fafc;color:#64748b;border-color:#e2e8f0';
-            return '<button style="flex:1;padding:8px 4px;border:1.5px solid;border-radius:8px;cursor:pointer;font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:4px;' + act + '" onclick="LPBuilderSettings.updateAndRefresh(\'content\',\'variant\',\'' + v[0] + '\')">'
-                + '<i class="fas ' + v[2] + '" style="font-size:14px"></i>' + v[1] + '</button>';
+            return '<button style="flex:1;padding:7px 4px;border:1.5px solid;border-radius:8px;cursor:pointer;font-size:10px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:3px;' + act + '" onclick="LPBuilderSettings.updateAndRefresh(\'content\',\'variant\',\'' + v[0] + '\')">'
+                + '<i class="fas ' + v[2] + '" style="font-size:13px"></i>' + v[1] + '</button>';
         }).join('');
-        h += '<div class="b-set-group"><label>Design</label><div style="display:flex;gap:6px">' + vBtns + '</div></div>';
+        h += '<div class="b-set-group"><label>Farbschema</label><div style="display:flex;gap:5px">' + vBtns + '</div></div>';
         // Modus
         h += selectField('Modus', c.mode || 'evergreen', [['evergreen','Evergreen'],['fixed','Festes Datum']], 'mode');
-        // Dauer / Datum
+        // Dauer mit Slidern oder Datumsfeld
         if ((c.mode || 'evergreen') === 'fixed') {
             h += '<div class="b-set-group"><label>Enddatum</label><input type="datetime-local" value="' + esc(c.fixed_date || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'fixed_date\',this.value)"></div>';
         } else {
-            h += textField('Dauer (Min)', c.duration || '15', 'duration');
+            // Backward compat: alte duration (min) -> neue Felder
+            var dd = parseInt(c.duration_days) || 0;
+            var dh = parseInt(c.duration_hours) || 0;
+            var dm = parseInt(c.duration_minutes);
+            if (isNaN(dm)) { var old = parseInt(c.duration) || 15; dh = Math.floor(old / 60); dm = old % 60; }
+            h += sliderField('Tage', dd, 0, 30, '', 'duration_days', 'content');
+            h += sliderField('Stunden', dh, 0, 23, '', 'duration_hours', 'content');
+            h += sliderField('Minuten', dm, 0, 59, '', 'duration_minutes', 'content');
         }
+        // Tage anzeigen Toggle
+        h += '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" ' + (c.show_days ? 'checked' : '') + ' onchange="LPBuilderSettings.updateAndRefresh(\'content\',\'show_days\',this.checked)" style="width:16px;height:16px;accent-color:var(--primary,#8b5cf6)"> Tage-Anzeige aktivieren</label></div>';
         // Label
         h += textField('Label-Text', c.label || 'Angebot endet in:', 'label');
         // Ablauf-Aktion
         h += selectField('Nach Ablauf', c.expired_action || 'text', [['text','Text anzeigen'],['hide','Ausblenden'],['redirect','Weiterleitung'],['optin','Opt-in Formular'],['html','Custom HTML']], 'expired_action');
         var ea = c.expired_action || 'text';
-        if (ea === 'text') {
-            h += textField('Ablauf-Text', c.expired_text || 'Angebot abgelaufen', 'expired_text');
-        } else if (ea === 'redirect') {
-            h += textField('Redirect URL', c.redirect_url || 'https://', 'redirect_url');
-        } else if (ea === 'optin') {
+        if (ea === 'text') { h += textField('Ablauf-Text', c.expired_text || 'Angebot abgelaufen', 'expired_text'); }
+        else if (ea === 'redirect') { h += textField('Redirect URL', c.redirect_url || 'https://', 'redirect_url'); }
+        else if (ea === 'optin') {
             h += textField('Headline', c.optin_headline || 'Warte! Sichere dir...', 'optin_headline');
             h += textField('Subline', c.optin_subline || 'Trage dich ein:', 'optin_subline');
             h += textField('Button-Text', c.optin_btn_text || 'Jetzt sichern', 'optin_btn_text');
         } else if (ea === 'html') {
-            var rawHtml = '';
-            try { rawHtml = c.expired_html ? atob(c.expired_html) : ''; } catch(e) { rawHtml = c.expired_html || ''; }
+            var rawHtml = ''; try { rawHtml = c.expired_html ? atob(c.expired_html) : ''; } catch(e) { rawHtml = c.expired_html || ''; }
             h += '<div class="b-set-group"><label>HTML nach Ablauf</label>'
                 + '<textarea rows="5" style="font-family:monospace;font-size:11px" onchange="LPBuilderSettings.updateEl(\'content\',\'expired_html\',btoa(this.value))">' + esc(rawHtml) + '</textarea>'
                 + '<p class="b-set-hint">Raw HTML/JS - wird Base64-codiert gespeichert</p></div>';
@@ -186,221 +198,109 @@ window.LPBuilderSettings = (function() {
         return '<div class="b-set-group"><label>' + label + '</label>'
             + '<input type="text" value="' + esc(value) + '" onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)"></div>';
     }
-
     function colorField(label, value, key, target) {
         target = target || 'styles';
-        var colorVal = (value || '#8b5cf6');
-        if (colorVal.length === 9 && colorVal[0] === '#') colorVal = colorVal.substring(0, 7);
-        return '<div class="b-set-group"><label>' + label + '</label>'
-            + '<div style="display:flex;gap:6px;align-items:center">'
+        var colorVal = (value || '#8b5cf6'); if (colorVal.length === 9 && colorVal[0] === '#') colorVal = colorVal.substring(0, 7);
+        return '<div class="b-set-group"><label>' + label + '</label><div style="display:flex;gap:6px;align-items:center">'
             + '<input type="color" value="' + colorVal + '" style="width:44px;height:36px;flex-shrink:0" onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)">'
             + '<input type="text" value="' + esc(value) + '" onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)" style="flex:1">'
             + '</div></div>';
     }
-
     function sliderField(label, value, min, max, unit, key, target) {
-        target = target || 'styles';
-        var num = parseInt(value) || min;
+        target = target || 'styles'; var num = parseInt(value) || min;
         var uid = 'sl-' + key + '-' + Math.random().toString(36).substr(2,4);
         var displayVal = (key === 'height' && num === 0) ? 'auto' : (num + unit);
         return '<div class="b-set-group"><label>' + label + ': <strong id="' + uid + '">' + displayVal + '</strong></label>'
             + '<input type="range" min="' + min + '" max="' + max + '" value="' + num + '" class="b-slider" '
             + 'oninput="LPBuilderSettings._onSlide(\'' + uid + '\',\'' + target + '\',\'' + key + '\',this.value,\'' + unit + '\')"></div>';
     }
-
     function _onSlide(uid, target, key, val, unit) {
-        var n = parseInt(val);
-        var display = (key === 'height' && n === 0) ? 'auto' : (n + unit);
-        var el = document.getElementById(uid);
-        if (el) el.textContent = display;
+        var n = parseInt(val); var display = (key === 'height' && n === 0) ? 'auto' : (n + unit);
+        var el = document.getElementById(uid); if (el) el.textContent = display;
         var cssVal = (key === 'height' && n === 0) ? '' : (n + unit);
         updateEl(target, key, cssVal);
     }
-
     function selectField(label, value, options, key, target) {
         target = target || 'content';
         var opts = options.map(function(o) { return '<option value="' + o[0] + '"' + (o[0] === value ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
         return '<div class="b-set-group"><label>' + label + '</label>'
             + '<select onchange="LPBuilderSettings.updateAndRefresh(\'' + target + '\',\'' + key + '\',this.value)">' + opts + '</select></div>';
     }
-
     function alignField(cur) {
         var aligns = [['left','fa-align-left'],['center','fa-align-center'],['right','fa-align-right']];
-        var btns = aligns.map(function(a) {
+        return '<div class="b-set-group"><label>Ausrichtung</label><div class="b-set-align">' + aligns.map(function(a) {
             return '<button class="' + (a[0] === cur ? 'active' : '') + '" onclick="LPBuilderSettings.updateAndRefresh(\'styles\',\'textAlign\',\'' + a[0] + '\')"><i class="fas ' + a[1] + '"></i></button>';
-        }).join('');
-        return '<div class="b-set-group"><label>Ausrichtung</label><div class="b-set-align">' + btns + '</div></div>';
+        }).join('') + '</div></div>';
     }
-
     function alignBtnField(label, cur) {
         var aligns = [['left','<i class="fas fa-align-left"></i>'],['center','<i class="fas fa-align-center"></i>'],['right','<i class="fas fa-align-right"></i>']];
-        var btns = aligns.map(function(a) {
+        return '<div class="b-set-group"><label>' + label + '</label><div class="b-set-sizes">' + aligns.map(function(a) {
             return '<button class="b-sz-btn' + (a[0] === cur ? ' active' : '') + '" onclick="LPBuilderSettings.updateAndRefresh(\'styles\',\'textAlign\',\'' + a[0] + '\')">' + a[1] + '</button>';
-        }).join('');
-        return '<div class="b-set-group"><label>' + label + '</label><div class="b-set-sizes">' + btns + '</div></div>';
+        }).join('') + '</div></div>';
     }
-
     function btnPresets() {
-        var presets = [
-            { name:'Pill' },{ name:'Eckig' },{ name:'Rund' },
-            { name:'Klein' },{ name:'Gross' },{ name:'Outline' }
-        ];
-        var btns = presets.map(function(p, i) {
+        var presets = [{name:'Pill'},{name:'Eckig'},{name:'Rund'},{name:'Klein'},{name:'Gross'},{name:'Outline'}];
+        return '<div class="b-set-group"><label>Design-Vorlage</label><div class="b-preset-grid">' + presets.map(function(p,i) {
             return '<button class="b-preset-btn" onclick="LPBuilderSettings.applyBtnPreset(' + i + ')">' + p.name + '</button>';
-        }).join('');
-        return '<div class="b-set-group"><label>Design-Vorlage</label><div class="b-preset-grid">' + btns + '</div></div>';
+        }).join('') + '</div></div>';
     }
-
     function applyBtnPreset(idx) {
-        var presets = [
-            { borderRadius:'50px', padding:'14px 36px', fontSize:'18px' },
-            { borderRadius:'4px', padding:'14px 32px', fontSize:'18px' },
-            { borderRadius:'16px', padding:'16px 40px', fontSize:'20px' },
-            { borderRadius:'8px', padding:'8px 20px', fontSize:'14px' },
-            { borderRadius:'16px', padding:'18px 48px', fontSize:'22px' },
-            { borderRadius:'12px', padding:'12px 28px', fontSize:'16px', bgColor:'transparent', color:'#8b5cf6' }
-        ];
+        var presets = [{borderRadius:'50px',padding:'14px 36px',fontSize:'18px'},{borderRadius:'4px',padding:'14px 32px',fontSize:'18px'},{borderRadius:'16px',padding:'16px 40px',fontSize:'20px'},{borderRadius:'8px',padding:'8px 20px',fontSize:'14px'},{borderRadius:'16px',padding:'18px 48px',fontSize:'22px'},{borderRadius:'12px',padding:'12px 28px',fontSize:'16px',bgColor:'transparent',color:'#8b5cf6'}];
         if (!presets[idx] || current.type !== 'element') return;
-        var d = LPBuilder.getData();
-        var el = d.sections[current.si].columns[current.ci].elements[current.ei];
-        Object.assign(el.styles, presets[idx]);
-        LPBuilder.render();
-        showElement(el, current.si, current.ci, current.ei);
+        var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei];
+        Object.assign(el.styles, presets[idx]); LPBuilder.render(); showElement(el, current.si, current.ci, current.ei);
     }
-
     function rangeField(label, value, min, max, key) {
         return '<div class="b-set-group"><label>' + label + ': <strong id="range-val-' + key + '">' + value + '</strong></label>'
             + '<input type="range" min="' + min + '" max="' + max + '" value="' + value + '" oninput="document.getElementById(\'range-val-' + key + '\').textContent=this.value;LPBuilderSettings.updateEl(\'content\',\'' + key + '\',+this.value)"></div>';
     }
-
     function listEditor(items, field) {
         field = field || 'items';
-        var rows = items.map(function(item, i) {
+        return '<div class="b-set-group"><label>Eintraege</label><div id="b-list-editor">' + items.map(function(item, i) {
             var txt = typeof item === 'string' ? item : (item.text || '');
             return '<div class="b-list-row"><input type="text" value="' + esc(txt) + '" onchange="LPBuilderSettings.updateListItem(' + i + ',this.value,\'' + field + '\')"><button onclick="LPBuilderSettings.removeListItem(' + i + ',\'' + field + '\')"><i class="fas fa-times"></i></button></div>';
-        }).join('');
-        return '<div class="b-set-group"><label>Eintraege</label><div id="b-list-editor">' + rows
-            + '<button class="b-set-btn-sm" onclick="LPBuilderSettings.addListItem(\'' + field + '\')"><i class="fas fa-plus"></i> Hinzufuegen</button></div></div>';
+        }).join('') + '<button class="b-set-btn-sm" onclick="LPBuilderSettings.addListItem(\'' + field + '\')"><i class="fas fa-plus"></i> Hinzufuegen</button></div></div>';
     }
-
     function faqVariantPicker(cur) {
-        var variants = [['stacked_cards', 'Karten', 'fa-th-large'],['divider', 'Klassisch', 'fa-list'],['accent_bar', 'Akzent', 'fa-grip-lines-vertical']];
-        var btns = variants.map(function(v) {
+        var variants = [['stacked_cards','Karten','fa-th-large'],['divider','Klassisch','fa-list'],['accent_bar','Akzent','fa-grip-lines-vertical']];
+        return '<div class="b-set-group"><label>Design-Variante</label><div style="display:flex;gap:6px">' + variants.map(function(v) {
             var active = v[0] === cur ? 'background:var(--primary,#8b5cf6);color:#fff;border-color:var(--primary,#8b5cf6)' : 'background:#f8fafc;color:#64748b;border-color:#e2e8f0';
             return '<button style="flex:1;padding:8px 4px;border:1.5px solid;border-radius:8px;cursor:pointer;font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:4px;' + active + '" onclick="LPBuilderSettings.updateAndRefresh(\'content\',\'variant\',\'' + v[0] + '\')">'
                 + '<i class="fas ' + v[2] + '" style="font-size:16px"></i>' + v[1] + '</button>';
-        }).join('');
-        return '<div class="b-set-group"><label>Design-Variante</label><div style="display:flex;gap:6px">' + btns + '</div></div>';
+        }).join('') + '</div></div>';
     }
-
     function faqEditor(items) {
-        var rows = items.map(function(f, i) {
+        return '<div class="b-set-group"><label>FAQ-Eintraege</label>' + items.map(function(f, i) {
             return '<div class="b-faq-row"><input type="text" value="' + esc(f.q || f.question || '') + '" placeholder="Frage" onchange="LPBuilderSettings.updateFaqItem(' + i + ',\'q\',this.value)">'
                 + '<textarea rows="2" onchange="LPBuilderSettings.updateFaqItem(' + i + ',\'a\',this.value)" placeholder="Antwort">' + esc(f.a || f.answer || '') + '</textarea>'
                 + '<button onclick="LPBuilderSettings.removeFaqItem(' + i + ')"><i class="fas fa-trash"></i></button></div>';
-        }).join('');
-        return '<div class="b-set-group"><label>FAQ-Eintraege</label>' + rows
-            + '<button class="b-set-btn-sm" onclick="LPBuilderSettings.addFaqItem()"><i class="fas fa-plus"></i> FAQ hinzufuegen</button></div>';
+        }).join('') + '<button class="b-set-btn-sm" onclick="LPBuilderSettings.addFaqItem()"><i class="fas fa-plus"></i> FAQ hinzufuegen</button></div>';
     }
-
     function updateEl(target, key, value) {
         if (current.type !== 'element') return;
         var updates = {}; updates[target] = {}; updates[target][key] = value;
         LPBuilder.updateElement(current.si, current.ci, current.ei, updates);
     }
-
-    function updateSec(key, value) {
-        if (current.type !== 'section') return;
-        var d = LPBuilder.getData();
-        d.sections[current.si][key] = value;
-        LPBuilder.render();
-    }
-
-    function updateListItem(idx, value, field) {
-        if (current.type !== 'element') return;
-        var d = LPBuilder.getData();
-        var el = d.sections[current.si].columns[current.ci].elements[current.ei];
-        (el.content[field || 'items'] || [])[idx] = value;
-        LPBuilder.render();
-    }
-
-    function addListItem(field) {
-        if (current.type !== 'element') return;
-        var d = LPBuilder.getData();
-        var el = d.sections[current.si].columns[current.ci].elements[current.ei];
-        el.content[field || 'items'] = el.content[field || 'items'] || [];
-        el.content[field || 'items'].push('Neuer Eintrag');
-        showElement(el, current.si, current.ci, current.ei);
-        LPBuilder.render();
-    }
-
-    function removeListItem(idx, field) {
-        if (current.type !== 'element') return;
-        var d = LPBuilder.getData();
-        var el = d.sections[current.si].columns[current.ci].elements[current.ei];
-        (el.content[field || 'items'] || []).splice(idx, 1);
-        showElement(el, current.si, current.ci, current.ei);
-        LPBuilder.render();
-    }
-
-    function updateFaqItem(idx, key, value) {
-        if (current.type !== 'element') return;
-        var d = LPBuilder.getData();
-        d.sections[current.si].columns[current.ci].elements[current.ei].content.items[idx][key] = value;
-    }
-
-    function addFaqItem() {
-        if (current.type !== 'element') return;
-        var d = LPBuilder.getData();
-        var el = d.sections[current.si].columns[current.ci].elements[current.ei];
-        el.content.items = el.content.items || [];
-        el.content.items.push({ q: 'Neue Frage?', a: 'Antwort' });
-        showElement(el, current.si, current.ci, current.ei);
-        LPBuilder.render();
-    }
-
-    function removeFaqItem(idx) {
-        if (current.type !== 'element') return;
-        var d = LPBuilder.getData();
-        var el = d.sections[current.si].columns[current.ci].elements[current.ei];
-        el.content.items.splice(idx, 1);
-        showElement(el, current.si, current.ci, current.ei);
-        LPBuilder.render();
-    }
-
+    function updateSec(key, value) { if (current.type !== 'section') return; var d = LPBuilder.getData(); d.sections[current.si][key] = value; LPBuilder.render(); }
+    function updateListItem(idx, value, field) { if (current.type !== 'element') return; var d = LPBuilder.getData(); (d.sections[current.si].columns[current.ci].elements[current.ei].content[field || 'items'] || [])[idx] = value; LPBuilder.render(); }
+    function addListItem(field) { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; el.content[field || 'items'] = el.content[field || 'items'] || []; el.content[field || 'items'].push('Neuer Eintrag'); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); }
+    function removeListItem(idx, field) { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; (el.content[field || 'items'] || []).splice(idx, 1); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); }
+    function updateFaqItem(idx, key, value) { if (current.type !== 'element') return; var d = LPBuilder.getData(); d.sections[current.si].columns[current.ci].elements[current.ei].content.items[idx][key] = value; }
+    function addFaqItem() { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; el.content.items = el.content.items || []; el.content.items.push({ q: 'Neue Frage?', a: 'Antwort' }); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); }
+    function removeFaqItem(idx) { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; el.content.items.splice(idx, 1); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); }
     async function uploadImage(input) {
-        var file = input.files[0];
-        if (!file) return;
-        var fd = new FormData();
-        fd.append('file', file);
-        fd.append('purpose', 'landing_page');
+        var file = input.files[0]; if (!file) return;
+        var fd = new FormData(); fd.append('file', file); fd.append('purpose', 'landing_page');
         try {
-            var headers = {};
-            if (State.token) headers['Authorization'] = 'Bearer ' + State.token;
-            var r = await fetch('/api/v1/admin/upload/image', {
-                method: 'POST', headers: headers, body: fd, credentials: 'include'
-            });
-            if (r.status === 401) {
-                var refreshed = await API.refreshToken();
-                if (refreshed) return uploadImage(input);
-                Toast.error('Sitzung abgelaufen'); return;
-            }
-            var resp = await r.json();
-            var url = (resp.data && resp.data.url) || resp.url || null;
-            if (url) { updateEl('content', 'src', url); Toast.success('Bild hochgeladen'); }
-            else { Toast.error(resp.message || resp.error || 'Upload fehlgeschlagen'); }
+            var headers = {}; if (State.token) headers['Authorization'] = 'Bearer ' + State.token;
+            var r = await fetch('/api/v1/admin/upload/image', { method: 'POST', headers: headers, body: fd, credentials: 'include' });
+            if (r.status === 401) { var refreshed = await API.refreshToken(); if (refreshed) return uploadImage(input); Toast.error('Sitzung abgelaufen'); return; }
+            var resp = await r.json(); var url = (resp.data && resp.data.url) || resp.url || null;
+            if (url) { updateEl('content', 'src', url); Toast.success('Bild hochgeladen'); } else { Toast.error(resp.message || resp.error || 'Upload fehlgeschlagen'); }
         } catch (e) { Toast.error('Upload-Fehler'); }
     }
-
-    function getPanel() {
-        return document.querySelector('#builder-settings .b-set-body') || document.getElementById('builder-settings') || document.createElement('div');
-    }
-
-    function updateHeader(html) {
-        var h = document.querySelector('#builder-settings .b-set-header');
-        if (h) h.innerHTML = html + ' <button onclick="document.getElementById(\'builder-settings\').classList.remove(\'open\')"><i class="fas fa-times"></i></button>';
-    }
-
+    function getPanel() { return document.querySelector('#builder-settings .b-set-body') || document.getElementById('builder-settings') || document.createElement('div'); }
+    function updateHeader(html) { var h = document.querySelector('#builder-settings .b-set-header'); if (h) h.innerHTML = html + ' <button onclick="document.getElementById(\'builder-settings\').classList.remove(\'open\')"><i class="fas fa-times"></i></button>'; }
     function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
     return {
