@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Countdown Element Renderer v1.0
+ * glulando.de — Countdown Element Renderer v1.1
  * 4 Varianten: dark, gradient, minimal, urgent
- * Ablauf-Aktionen: text, hide, redirect, optin, html
+ * Ablauf-Aktionen: text, hide, redirect, optin (+ raw html), html
  */
 namespace Glulando\Services;
 
@@ -19,7 +19,14 @@ class CountdownRenderer
         $ea = $c['expired_action'] ?? 'text';
 
         // Duration
-        $durSec = (int)($c['duration'] ?? 15) * 60;
+        $dd = (int)($c['duration_days'] ?? 0);
+        $dh = (int)($c['duration_hours'] ?? 0);
+        $dm = (int)($c['duration_minutes'] ?? 0);
+        if ($dd === 0 && $dh === 0 && $dm === 0) {
+            $dm = (int)($c['duration'] ?? 15);
+        }
+        $durSec = ($dd * 86400) + ($dh * 3600) + ($dm * 60);
+        if ($durSec <= 0) $durSec = 900;
         $isFixed = ($mode === 'fixed' && !empty($c['fixed_date']));
 
         // Variant styles
@@ -40,7 +47,10 @@ class CountdownRenderer
         $h .= $label . '</div>';
         $h .= '<div class="gl-cd-display" style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap">';
 
-        foreach (['Std','Min','Sek'] as $i => $lbl) {
+        $showDays = !empty($c['show_days']);
+        $units = $showDays ? ['Tage','Std','Min','Sek'] : ['Std','Min','Sek'];
+
+        foreach ($units as $i => $lbl) {
             if ($i > 0) $h .= '<span style="font-size:28px;font-weight:700;opacity:.3;margin-top:4px;line-height:1.4">:</span>';
             $h .= '<div><span class="gl-cd-d" style="display:inline-block;background:' . $digitBg . ';padding:10px 14px;border-radius:8px;font-family:monospace;font-size:28px;font-weight:700;min-width:52px">00</span>';
             $h .= '<div style="font-size:10px;opacity:.5;margin-top:4px">' . $lbl . '</div></div>';
@@ -62,11 +72,22 @@ class CountdownRenderer
         }
         $h .= 'var w=document.getElementById("' . $uid . '");if(!w)return;';
         $h .= 'var ds=w.querySelectorAll(".gl-cd-d");';
-        $h .= 'function u(){var r=Math.max(0,Math.floor((end-Date.now())/1000));';
-        $h .= 'var hh=Math.floor(r/3600),mm=Math.floor((r%3600)/60),ss=r%60;';
-        $h .= 'if(ds[0])ds[0].textContent=String(hh).padStart(2,"0");';
-        $h .= 'if(ds[1])ds[1].textContent=String(mm).padStart(2,"0");';
-        $h .= 'if(ds[2])ds[2].textContent=String(ss).padStart(2,"0");';
+
+        if ($showDays) {
+            $h .= 'function u(){var r=Math.max(0,Math.floor((end-Date.now())/1000));';
+            $h .= 'var dd=Math.floor(r/86400),hh=Math.floor((r%86400)/3600),mm=Math.floor((r%3600)/60),ss=r%60;';
+            $h .= 'if(ds[0])ds[0].textContent=String(dd).padStart(2,"0");';
+            $h .= 'if(ds[1])ds[1].textContent=String(hh).padStart(2,"0");';
+            $h .= 'if(ds[2])ds[2].textContent=String(mm).padStart(2,"0");';
+            $h .= 'if(ds[3])ds[3].textContent=String(ss).padStart(2,"0");';
+        } else {
+            $h .= 'function u(){var r=Math.max(0,Math.floor((end-Date.now())/1000));';
+            $h .= 'var hh=Math.floor(r/3600),mm=Math.floor((r%3600)/60),ss=r%60;';
+            $h .= 'if(ds[0])ds[0].textContent=String(hh).padStart(2,"0");';
+            $h .= 'if(ds[1])ds[1].textContent=String(mm).padStart(2,"0");';
+            $h .= 'if(ds[2])ds[2].textContent=String(ss).padStart(2,"0");';
+        }
+
         $h .= 'if(r<=0){clearInterval(iv);' . self::buildExpiredJs($c, $uid, $expiredHtml) . '}}';
         $h .= 'var iv=setInterval(u,1000);u()';
         $h .= '})()</script>';
@@ -79,6 +100,15 @@ class CountdownRenderer
         $ea = $c['expired_action'] ?? 'text';
 
         if ($ea === 'optin') {
+            // Check for raw HTML first (Base64-encoded)
+            $rawB64 = $c['optin_raw_html'] ?? '';
+            if ($rawB64 !== '') {
+                $decoded = @base64_decode($rawB64, true);
+                if ($decoded !== false && $decoded !== '') {
+                    return '<div style="max-width:480px;margin:0 auto;padding:16px">' . $decoded . '</div>';
+                }
+            }
+            // Fallback: built-in form
             $hl = $e($c['optin_headline'] ?? 'Warte!');
             $sl = $e($c['optin_subline'] ?? 'Trage dich ein:');
             $bt = $e($c['optin_btn_text'] ?? 'Jetzt sichern');
