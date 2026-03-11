@@ -1,7 +1,6 @@
 /**
- * glulando.de — Page Builder Settings V2 v1.3
- * Settings-Panels fuer 18 neue Element-Typen
- * v1.3 — Fix: panel stays open after setting changes, correct render order
+ * glulando.de — Page Builder Settings V2 v1.4
+ * v1.4 — Order Bump: checkout_url field
  */
 (function() {
     var S = window.LPBuilderSettings;
@@ -17,7 +16,6 @@
         var h = settings && settings.querySelector('.b-set-header');
         if (h) h.innerHTML = '<i class="fas fa-edit"></i> '+el.type.replace(/_/g,' ')+' <button onclick="document.getElementById(\'builder-settings\').classList.remove(\'open\')"><i class="fas fa-times"></i></button>';
         if (panel) panel.innerHTML = PANELS[el.type](el.content||{}, el.styles||{});
-        /* Ensure settings panel stays visible */
         if (settings) settings.classList.add('open');
     };
 
@@ -37,7 +35,12 @@
         },
         order_bump: function(c) {
             var benefits = c.benefits||[];
+            var urlWarn = !c.checkout_url ? '<p style="color:#ef4444;font-size:11px;margin-top:2px"><i class="fas fa-exclamation-triangle"></i> Pflichtfeld — wohin soll der User nach dem Haekchen weitergeleitet werden?</p>' : '';
             var h = sf('Variante',c.variant||'premium',[['minimal','Minimal'],['card','Card'],['ribbon','Ribbon'],['premium','Premium (Glow)']],'variant')
+                + '<div class="b-set-group"><label><i class="fas fa-shopping-cart" style="margin-right:4px;color:#8b5cf6"></i>Checkout-URL</label>'
+                + '<input type="text" value="'+esc(c.checkout_url||'')+'" placeholder="https://checkout.example.com/..." onchange="LPBuilderSettings.updateEl(\'content\',\'checkout_url\',this.value)" style="'+(c.checkout_url?'':'border-color:#ef4444')+'">'
+                + urlWarn
+                + '<p class="b-set-hint">Besucher wird hierhin weitergeleitet wenn er das Haekchen setzt</p></div>'
                 + tf('Titel',c.title||'','title')
                 + ta('Beschreibung',c.desc||'','desc')
                 + '<div style="display:flex;gap:6px"><div style="flex:1">' + tf('Preis',c.price||'','price') + '</div><div style="flex:1">' + tf('Originalpreis',c.original_price||'','original_price') + '</div></div>'
@@ -193,7 +196,6 @@
         var d = LPBuilder.getData();
         return d.sections[c.si] && d.sections[c.si].columns[c.ci] && d.sections[c.si].columns[c.ci].elements[c.ei];
     }
-    /* Fix: render FIRST, then show settings — so render() can't close the panel after it was just built */
     function refresh() {
         var c = S._cur; if (!c) return;
         LPBuilder.render();
