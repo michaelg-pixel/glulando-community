@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Elements v1.5
- * Countdown: 4 Varianten (dark, gradient, minimal, urgent)
+ * glulando.de — Visual Page Builder Elements v1.6
+ * Fix: onEdit uses updateElementSilent to preserve cursor
  */
 window.LPBuilderElements = (function() {
 
@@ -61,7 +61,7 @@ window.LPBuilderElements = (function() {
     function rHeadline(el) {
         var c = el.content, s = el.styles || {};
         var tag = c.tag || 'h2';
-        var text = c.html || esc(c.text || 'Ueberschrift');
+        var text = c.html || esc(c.text || '\u00dcberschrift');
         var clr = s.color || (dk() ? '#e2e8f0' : 'inherit');
         var style = 'font-size:' + (s.fontSize||'32px') + ';font-weight:' + (s.fontWeight||'700') + ';text-align:' + (s.textAlign||'center') + ';color:' + clr + ';line-height:1.2;outline:none';
         return '<' + tag + ' contenteditable="true" style="' + style + '" data-field="text" onblur="LPBuilderElements.onEdit(this)" onfocus="this.dataset.orig=this.innerHTML">' + text + '</' + tag + '>';
@@ -128,7 +128,6 @@ window.LPBuilderElements = (function() {
             + '<span style="display:inline-block;background:var(--primary,#8b5cf6);color:#fff;padding:12px 28px;border-radius:12px;font-weight:700;font-size:16px">' + esc(c.button_text||'Kaufen') + '</span></div>';
     }
 
-    /* ─── FAQ: 3 Varianten ─── */
     function rFaq(c) {
         var v = c.variant || 'stacked_cards';
         var items = c.items || [];
@@ -160,7 +159,6 @@ window.LPBuilderElements = (function() {
         }).join('') + '</div>';
     }
 
-    /* ─── Countdown: 4 Varianten ─── */
     function rCountdown(c) {
         var v = c.variant || 'dark';
         var label = esc(c.label || 'Angebot endet in:');
@@ -187,7 +185,6 @@ window.LPBuilderElements = (function() {
         if (v === 'urgent') {
             return '<div style="background:linear-gradient(135deg,#f59e0b,#ef4444);border-radius:12px;padding:16px;text-align:center;color:#fff;animation:lp-cd-pulse 2s infinite"><style>@keyframes lp-cd-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}</style><div style="font-size:13px;font-weight:700;margin-bottom:8px;text-transform:uppercase;letter-spacing:1px">\u26a0 ' + label + '</div><div style="display:flex;justify-content:center;gap:8px">' + digits('rgba(0,0,0,.2)') + '</div>' + badge + '</div>';
         }
-        // dark (default)
         return '<div style="background:#1e293b;border-radius:12px;padding:16px;text-align:center;color:#fff"><div style="font-size:13px;opacity:.7;margin-bottom:8px">' + label + '</div><div style="display:flex;justify-content:center;gap:8px">' + digits('#334155') + '</div>' + badge + '</div>';
     }
 
@@ -205,7 +202,8 @@ window.LPBuilderElements = (function() {
         var updates = { content: {} };
         updates.content[field] = value;
         if (field === 'text') updates.content.html = el.innerHTML;
-        LPBuilder.updateElement(si, ci, ei, updates);
+        // Use silent update to avoid re-rendering (preserves cursor)
+        LPBuilder.updateElementSilent(si, ci, ei, updates);
     }
 
     function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
