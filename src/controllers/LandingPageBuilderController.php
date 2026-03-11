@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v2.2
- * + FAQ 3 variants (stacked_cards, divider, accent_bar)
+ * glulando.de — Visual Page Builder Controller v2.3
+ * + Countdown V2 (4 Varianten, 5 Ablauf-Aktionen)
  */
 namespace Glulando\Controllers;
 
@@ -11,6 +11,7 @@ use Glulando\Services\CreditService;
 use Glulando\Services\PageCreditCalculator;
 use Glulando\Services\PageElementRendererV2;
 use Glulando\Services\ButtonFxRenderer;
+use Glulando\Services\CountdownRenderer;
 
 class LandingPageBuilderController
 {
@@ -138,6 +139,7 @@ class LandingPageBuilderController
             case 'list':return $this->rListV2($c, $s, $p);
             case 'testimonial':$stars=str_repeat("\xe2\x98\x85",(int)($c['rating']??5));return "<div style=\"background:#f8fafc;border-radius:16px;padding:24px;".$this->sCss($s)."\"><div style=\"color:#f59e0b;margin-bottom:8px\">{$stars}</div><p style=\"font-style:italic;margin-bottom:12px\">\"".htmlspecialchars($c['quote']??$c['text']??'')."\"</p><div style=\"font-weight:600\">".htmlspecialchars($c['author']??'')."</div></div>\n";
             case 'faq': return $this->rFaqV2($c, $p);
+            case 'countdown': return CountdownRenderer::render($c);
             case 'html':return ($c['html']??'')."\n";
             case 'price_box':$h="<div style=\"background:#fff;border:2px solid #e2e8f0;border-radius:16px;padding:32px;text-align:center\"><h3>".htmlspecialchars($c['title']??'')."</h3><div style=\"font-size:36px;font-weight:800;color:{$p};margin:8px 0 16px\">".htmlspecialchars($c['price']??'')."</div><ul style=\"list-style:none;padding:0;margin-bottom:24px\">";foreach($c['features']??[] as $f)$h.="<li style=\"padding:6px 0;border-bottom:1px solid #f3f4f6\">\xe2\x9c\x93 ".htmlspecialchars(is_array($f)?($f['text']??''):$f)."</li>";return $h."</ul><a href=\"".htmlspecialchars($c['buttonUrl']??'#')."\" style=\"display:inline-block;background:{$p};color:#fff;padding:12px 28px;border-radius:10px;font-weight:700;text-decoration:none\">".htmlspecialchars($c['buttonText']??'Kaufen')."</a></div>\n";
             case 'icon':$ic=htmlspecialchars($c['icon']??'fa-star');$sz=$c['size']??$s['fontSize']??'48px';$cl=$s['color']??$p;$al=$s['textAlign']??'center';$tx=!empty($c['text'])?'<div style="margin-top:8px;font-size:14px">'.htmlspecialchars($c['text']).'</div>':'';return "<div style=\"text-align:{$al}\"><i class=\"fas {$ic}\" style=\"font-size:{$sz};color:{$cl}\"></i>{$tx}</div>\n";
@@ -170,7 +172,6 @@ class LandingPageBuilderController
             return $h . "</div>\n";
         }
 
-        // stacked_cards (default)
         $h = '<div style="display:flex;flex-direction:column;gap:12px">';
         foreach ($items as $f) {
             $h .= '<details style="background:#fff;border-radius:12px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06)"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;justify-content:space-between;align-items:center"><span>' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:#94a3b8;font-size:18px;flex-shrink:0;margin-left:12px">+</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid #f1f5f9;color:#64748b;font-size:14px;line-height:1.6">' . $e($f['answer'] ?? $f['a'] ?? '') . "</p></details>\n";
