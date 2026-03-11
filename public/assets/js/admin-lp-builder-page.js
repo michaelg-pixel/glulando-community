@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Entry Page v1.6
- * FIX: CSS cache-bust updated
+ * glulando.de — Visual Page Builder Entry Page v1.7
+ * FIX: Always update CSS href to bust cache
  */
 (function() {
     if (typeof Router === 'undefined') return;
@@ -19,10 +19,17 @@
             fa.href = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css';
             document.head.appendChild(fa);
         }
-        if (!document.querySelector('link[href*="lp-builder"]')) {
+        // Always ensure latest CSS version
+        var lpCssVer = '20260311-v160';
+        var existingCss = document.querySelector('link[href*="lp-builder"]');
+        if (existingCss) {
+            if (existingCss.href.indexOf(lpCssVer) === -1) {
+                existingCss.href = '/assets/css/lp-builder.css?v=' + lpCssVer;
+            }
+        } else {
             var css = document.createElement('link');
             css.rel = 'stylesheet';
-            css.href = '/assets/css/lp-builder.css?v=20260311-v160';
+            css.href = '/assets/css/lp-builder.css?v=' + lpCssVer;
             document.head.appendChild(css);
         }
 
