@@ -1,7 +1,7 @@
 /**
- * glulando.de — Video Preview Patch v2.0
+ * glulando.de — Video Preview Patch v2.1
+ * v2.1: Fix white bar — reset padding-bottom in PiP mode
  * v2.0: CSS-based PiP (no DOM move — YouTube keeps playing)
- * v1.5: MOVES real video (breaks YouTube)
  */
 (function() {
     if (typeof LPBuilder === 'undefined') return;
@@ -72,8 +72,8 @@
             +'.vfx-gate-form button[type="submit"],.vfx-gate-form .btn{width:100%;padding:12px;border:none;border-radius:10px;background:#8b5cf6;color:#fff;font-weight:700;font-size:15px;cursor:pointer}'
             +'.vfx-gate-form label{color:rgba(255,255,255,.8);font-size:13px;display:block;margin-bottom:4px}'
             +'.vfx-pip-close{position:absolute;top:6px;right:6px;z-index:10;width:28px;height:28px;background:rgba(0,0,0,.7);color:#fff;border:none;border-radius:50%;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}'
-            +'.vfx-pip-mode{position:fixed!important;z-index:9999!important;width:320px!important;max-width:90vw!important;border-radius:12px!important;overflow:hidden!important;box-shadow:0 8px 30px rgba(0,0,0,.5)!important;transition:opacity .3s}'
-            +'.vfx-pip-mode iframe,.vfx-pip-mode video{position:static!important;width:100%!important;height:180px!important}'
+            +'.vfx-pip-mode{position:fixed!important;z-index:9999!important;width:320px!important;max-width:90vw!important;height:auto!important;padding-bottom:0!important;border-radius:12px!important;overflow:hidden!important;box-shadow:0 8px 30px rgba(0,0,0,.5)!important;transition:opacity .3s}'
+            +'.vfx-pip-mode iframe,.vfx-pip-mode video{position:static!important;width:100%!important;height:180px!important;display:block!important}'
             +'@media(max-width:480px){.vfx-pip-mode{width:200px!important}.vfx-pip-mode iframe,.vfx-pip-mode video{height:113px!important}}';
         doc.head.appendChild(s);
     }
@@ -168,16 +168,17 @@
                     var outOfView=rect.bottom<-20;
 
                     if(outOfView&&!item.active){
-                        // Apply fixed positioning via CSS class
+                        // Save original inline style for restore
+                        item._origStyle=item.videoWrap.getAttribute('style')||'';
+                        // Apply PiP: fixed + kill padding
                         item.videoWrap.classList.add('vfx-pip-mode');
-                        item.videoWrap.style.cssText+=posCSS(item.position);
+                        item.videoWrap.style.cssText=posCSS(item.position);
 
-                        // Add close button
                         var close=doc.createElement('button');
                         close.className='vfx-pip-close';close.innerHTML='✕';
                         close.onclick=function(){
                             item.videoWrap.classList.remove('vfx-pip-mode');
-                            item.videoWrap.style.cssText='position:relative;padding-bottom:56.25%;height:0';
+                            item.videoWrap.style.cssText=item._origStyle;
                             if(item.video.tagName==='IFRAME'){
                                 item.video.style.cssText='position:absolute;inset:0;width:100%;height:100%';
                             }
@@ -189,9 +190,8 @@
                         item.active=true;
                     }
                     else if(!outOfView&&item.active){
-                        // Restore original styles
                         item.videoWrap.classList.remove('vfx-pip-mode');
-                        item.videoWrap.style.cssText='position:relative;padding-bottom:56.25%;height:0';
+                        item.videoWrap.style.cssText=item._origStyle;
                         if(item.video.tagName==='IFRAME'){
                             item.video.style.cssText='position:absolute;inset:0;width:100%;height:100%';
                         }
