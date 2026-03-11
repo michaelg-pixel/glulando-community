@@ -1,8 +1,8 @@
 /**
- * glulando.de — Page Builder Settings V2 v1.1
+ * glulando.de — Page Builder Settings V2 v1.2
  * Settings-Panels fuer 18 neue Element-Typen
  * Erweitert LPBuilderSettings.showElement
- * v1.1 — Order Bump Premium Settings
+ * v1.2 — Fix: _show() first to set core current, sf() uses updateAndRefresh
  */
 (function() {
     var S = window.LPBuilderSettings;
@@ -11,6 +11,9 @@
 
     S.showElement = function(el, si, ci, ei) {
         if (!PANELS[el.type]) return _show(el, si, ci, ei);
+        /* IMPORTANT: call _show first to set core's internal current = {type:'element',...}
+           so that updateEl() and updateAndRefresh() work correctly */
+        _show(el, si, ci, ei);
         S._cur = { si:si, ci:ci, ei:ei, el:el };
         var panel = document.querySelector('#builder-settings .b-set-body');
         var h = document.querySelector('#builder-settings .b-set-header');
@@ -21,8 +24,9 @@
     function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
     function tf(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><input type="text" value="'+esc(v)+'" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)"></div>'; }
     function cf(l,v,k,t) { t=t||'styles'; return '<div class="b-set-group"><label>'+l+'</label><div style="display:flex;gap:6px"><input type="color" value="'+(v||'#8b5cf6')+'" style="width:44px;height:36px" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)"><input type="text" value="'+esc(v)+'" style="flex:1" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)"></div></div>'; }
-    function sf(l,v,opts,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><select onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)">'+opts.map(function(o){return '<option value="'+o[0]+'"'+(o[0]===v?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></div>'; }
-    function cb(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" '+(v?'checked':'')+' onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.checked)"> '+l+'</label></div>'; }
+    /* sf uses updateAndRefresh so variant/select changes re-render + refresh panel */
+    function sf(l,v,opts,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><select onchange="LPBuilderSettings.updateAndRefresh(\''+t+'\',\''+k+'\',this.value)">'+opts.map(function(o){return '<option value="'+o[0]+'"'+(o[0]===v?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></div>'; }
+    function cb(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" '+(v?'checked':'')+' onchange="LPBuilderSettings.updateAndRefresh(\''+t+'\',\''+k+'\',this.checked)"> '+l+'</label></div>'; }
     function ta(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><textarea rows="3" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)">'+esc(v)+'</textarea></div>'; }
 
     var PANELS = {
@@ -46,7 +50,6 @@
                 + cf('Highlight-Farbe',c.highlight_color||'#f59e0b','highlight_color','content')
                 + cb('Glow-Animation',c.animate,'animate')
                 + cb('Vorausgewaehlt',c.checked,'checked');
-            /* Benefits list */
             h += '<div class="b-set-group"><label>Vorteile ('+benefits.length+')</label>';
             benefits.forEach(function(b,i) {
                 h += '<div style="display:flex;gap:4px;margin-bottom:4px">'
@@ -186,7 +189,6 @@
         }
     };
 
-    // ─── Array-Helfer fuer komplexe Elemente ───
     function getEl() {
         var c = S._cur; if (!c) return null;
         var d = LPBuilder.getData();
@@ -195,31 +197,24 @@
     function refresh() { var c=S._cur; if(c) S.showElement(c.el,c.si,c.ci,c.ei); LPBuilder.render(); }
 
     window.LPBuilderSettingsV2 = {
-        // Pricing Table
         updatePlan: function(i,k,v) { var el=getEl(); if(el) { el.content.plans[i][k]=v; refresh(); } },
         addPlan: function() { var el=getEl(); if(el) { el.content.plans.push({name:'Neu',price:'0',currency:'\u20ac',period:'/Mo',features:[],btn_text:'Waehlen',highlight:false}); refresh(); } },
         removePlan: function(i) { var el=getEl(); if(el) { el.content.plans.splice(i,1); refresh(); } },
-        // Trust Badges
         updateBadge: function(i,k,v) { var el=getEl(); if(el) { el.content.badges[i][k]=v; refresh(); } },
         addBadge: function() { var el=getEl(); if(el) { el.content.badges.push({icon:'fa-check',label:'Neu'}); refresh(); } },
         removeBadge: function(i) { var el=getEl(); if(el) { el.content.badges.splice(i,1); refresh(); } },
-        // Counter
         updateCounter: function(i,k,v) { var el=getEl(); if(el) { el.content.items[i][k]=v; refresh(); } },
         addCounter: function() { var el=getEl(); if(el) { el.content.items.push({number:'0',suffix:'',label:'Neu'}); refresh(); } },
         removeCounter: function(i) { var el=getEl(); if(el) { el.content.items.splice(i,1); refresh(); } },
-        // Tabs
         updateTab: function(i,k,v) { var el=getEl(); if(el) { el.content.tabs[i][k]=v; refresh(); } },
         addTab: function() { var el=getEl(); if(el) { el.content.tabs.push({title:'Neuer Tab',html:'<p>Inhalt</p>'}); refresh(); } },
         removeTab: function(i) { var el=getEl(); if(el) { el.content.tabs.splice(i,1); refresh(); } },
-        // Accordion
         updateAccordion: function(i,k,v) { var el=getEl(); if(el) { el.content.items[i][k]=v; refresh(); } },
         addAccordion: function() { var el=getEl(); if(el) { el.content.items.push({title:'Neu',html:'<p>Inhalt</p>',open:false}); refresh(); } },
         removeAccordion: function(i) { var el=getEl(); if(el) { el.content.items.splice(i,1); refresh(); } },
-        // Carousel
         updateSlide: function(i,k,v) { var el=getEl(); if(el) { el.content.items[i][k]=v; refresh(); } },
         addSlide: function() { var el=getEl(); if(el) { el.content.items.push({quote:'Neues Zitat',author:'Name',rating:5}); refresh(); } },
         removeSlide: function(i) { var el=getEl(); if(el) { el.content.items.splice(i,1); refresh(); } },
-        // Order Bump Benefits
         updateBenefit: function(i,v) { var el=getEl(); if(el) { if(!el.content.benefits) el.content.benefits=[]; el.content.benefits[i]=v; refresh(); } },
         addBenefit: function() { var el=getEl(); if(el) { if(!el.content.benefits) el.content.benefits=[]; el.content.benefits.push('Neuer Vorteil'); refresh(); } },
         removeBenefit: function(i) { var el=getEl(); if(el&&el.content.benefits) { el.content.benefits.splice(i,1); refresh(); } }
