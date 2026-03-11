@@ -1,7 +1,8 @@
 /**
- * glulando.de — Page Builder Settings V2 v1.0
+ * glulando.de — Page Builder Settings V2 v1.1
  * Settings-Panels fuer 18 neue Element-Typen
  * Erweitert LPBuilderSettings.showElement
+ * v1.1 — Order Bump Premium Settings
  */
 (function() {
     var S = window.LPBuilderSettings;
@@ -17,7 +18,6 @@
         if (panel) panel.innerHTML = PANELS[el.type](el.content||{}, el.styles||{});
     };
 
-    function u(t,k,v) { S.updateEl(t,k,v); }
     function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
     function tf(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><input type="text" value="'+esc(v)+'" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)"></div>'; }
     function cf(l,v,k,t) { t=t||'styles'; return '<div class="b-set-group"><label>'+l+'</label><div style="display:flex;gap:6px"><input type="color" value="'+(v||'#8b5cf6')+'" style="width:44px;height:36px" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)"><input type="text" value="'+esc(v)+'" style="flex:1" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)"></div></div>'; }
@@ -33,9 +33,28 @@
                 + cb('Name-Feld anzeigen',c.name_field,'name_field');
         },
         order_bump: function(c) {
-            return tf('Titel',c.title||'','title') + ta('Beschreibung',c.desc||'','desc')
-                + tf('Preis',c.price||'','price') + tf('Originalpreis',c.original_price||'','original_price')
+            var benefits = c.benefits||[];
+            var h = sf('Variante',c.variant||'premium',[['minimal','Minimal'],['card','Card'],['ribbon','Ribbon'],['premium','Premium (Glow)']],'variant')
+                + tf('Titel',c.title||'','title')
+                + ta('Beschreibung',c.desc||'','desc')
+                + '<div style="display:flex;gap:6px"><div style="flex:1">' + tf('Preis',c.price||'','price') + '</div><div style="flex:1">' + tf('Originalpreis',c.original_price||'','original_price') + '</div></div>'
+                + tf('Bild-URL',c.image_url||'','image_url')
+                + tf('Badge-Text ({savings} = %)',c.badge_text||'','badge_text')
+                + tf('Urgency-Text',c.urgency_text||'','urgency_text')
+                + tf('Garantie-Text',c.guarantee_text||'','guarantee_text')
+                + tf('CTA-Label',c.cta_label||'','cta_label')
+                + cf('Highlight-Farbe',c.highlight_color||'#f59e0b','highlight_color','content')
+                + cb('Glow-Animation',c.animate,'animate')
                 + cb('Vorausgewaehlt',c.checked,'checked');
+            /* Benefits list */
+            h += '<div class="b-set-group"><label>Vorteile ('+benefits.length+')</label>';
+            benefits.forEach(function(b,i) {
+                h += '<div style="display:flex;gap:4px;margin-bottom:4px">'
+                    + '<input type="text" value="'+esc(b)+'" style="flex:1" onchange="LPBuilderSettingsV2.updateBenefit('+i+',this.value)">'
+                    + '<button onclick="LPBuilderSettingsV2.removeBenefit('+i+')" style="color:#ef4444;background:none;border:none;cursor:pointer"><i class="fas fa-times"></i></button></div>';
+            });
+            h += '<button class="b-set-btn-sm" onclick="LPBuilderSettingsV2.addBenefit()"><i class="fas fa-plus"></i> Vorteil</button></div>';
+            return h;
         },
         pricing_table: function(c) {
             var plans = c.plans||[];
@@ -178,7 +197,7 @@
     window.LPBuilderSettingsV2 = {
         // Pricing Table
         updatePlan: function(i,k,v) { var el=getEl(); if(el) { el.content.plans[i][k]=v; refresh(); } },
-        addPlan: function() { var el=getEl(); if(el) { el.content.plans.push({name:'Neu',price:'0',currency:'€',period:'/Mo',features:[],btn_text:'Waehlen',highlight:false}); refresh(); } },
+        addPlan: function() { var el=getEl(); if(el) { el.content.plans.push({name:'Neu',price:'0',currency:'\u20ac',period:'/Mo',features:[],btn_text:'Waehlen',highlight:false}); refresh(); } },
         removePlan: function(i) { var el=getEl(); if(el) { el.content.plans.splice(i,1); refresh(); } },
         // Trust Badges
         updateBadge: function(i,k,v) { var el=getEl(); if(el) { el.content.badges[i][k]=v; refresh(); } },
@@ -199,6 +218,10 @@
         // Carousel
         updateSlide: function(i,k,v) { var el=getEl(); if(el) { el.content.items[i][k]=v; refresh(); } },
         addSlide: function() { var el=getEl(); if(el) { el.content.items.push({quote:'Neues Zitat',author:'Name',rating:5}); refresh(); } },
-        removeSlide: function(i) { var el=getEl(); if(el) { el.content.items.splice(i,1); refresh(); } }
+        removeSlide: function(i) { var el=getEl(); if(el) { el.content.items.splice(i,1); refresh(); } },
+        // Order Bump Benefits
+        updateBenefit: function(i,v) { var el=getEl(); if(el) { if(!el.content.benefits) el.content.benefits=[]; el.content.benefits[i]=v; refresh(); } },
+        addBenefit: function() { var el=getEl(); if(el) { if(!el.content.benefits) el.content.benefits=[]; el.content.benefits.push('Neuer Vorteil'); refresh(); } },
+        removeBenefit: function(i) { var el=getEl(); if(el&&el.content.benefits) { el.content.benefits.splice(i,1); refresh(); } }
     };
 })();
