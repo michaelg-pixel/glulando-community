@@ -1,5 +1,5 @@
 {
-  "version": "20260311-v126",
+  "version": "20260311-v127",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -46,6 +46,7 @@
     "admin-lp-builder-settings-v2.js",
     "admin-lp-builder-testimonial-v2.js",
     "admin-lp-builder-pricebox-v2.js",
+    "admin-lp-builder-pricing-toggle.js",
     "admin-lp-builder-list-v2.js",
     "admin-lp-builder-video-fx.js",
     "admin-lp-builder-patches.js",
@@ -54,6 +55,7 @@
     "admin-lp-builder-wizard-apply.js",
     "admin-lp-builder-preview-v2.js",
     "admin-lp-builder-testimonial-preview.js",
+    "admin-lp-builder-pricing-preview.js",
     "admin-lp-builder-video-preview.js",
     "admin-lp-builder-image-fx.js",
     "admin-lp-builder-dnd-fix.js",
