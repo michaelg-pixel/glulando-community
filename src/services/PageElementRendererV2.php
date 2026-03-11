@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Page Element Renderer V2 v1.4
- * v1.4 — sticky_cta: position, btn_color, dismissible, mobile, footer offset
+ * glulando.de — Page Element Renderer V2 v1.5
+ * v1.5 — sticky_cta: z-index 10000, pushes legal footer up
  */
 namespace Glulando\Services;
 
@@ -242,8 +242,9 @@ class PageElementRendererV2
         $posStyle = $pos === 'top' ? 'top:0' : 'bottom:0';
         $shadow = $pos === 'top' ? '0 2px 12px rgba(0,0,0,.15)' : '0 -2px 12px rgba(0,0,0,.15)';
 
+        /* z-index 10000 — above legal footer (9998) */
         $h = '<style>'
-            . '#' . $uid . '{position:fixed;' . $posStyle . ';left:0;right:0;z-index:50;background:' . $bg . ';padding:12px 24px;display:flex;align-items:center;justify-content:center;gap:16px;box-shadow:' . $shadow . '}'
+            . '#' . $uid . '{position:fixed;' . $posStyle . ';left:0;right:0;z-index:10000;background:' . $bg . ';padding:12px 24px;display:flex;align-items:center;justify-content:center;gap:16px;box-shadow:' . $shadow . '}'
             . '@media(max-width:640px){#' . $uid . '{flex-direction:column;gap:8px;padding:10px 16px;text-align:center}}'
             . '</style>';
 
@@ -253,13 +254,16 @@ class PageElementRendererV2
         }
         $h .= '<a href="' . self::e($c['url'] ?? '#') . '" style="background:' . $btnColor . ';color:#fff;padding:10px 24px;border-radius:8px;font-weight:700;font-size:14px;text-decoration:none;white-space:nowrap">' . self::e($c['text'] ?? '') . '</a>';
         if ($dismissible) {
-            $h .= '<button onclick="var el=document.getElementById(\'' . $uid . '\');el.remove();document.body.style.padding' . ($pos === 'top' ? 'Top' : 'Bottom') . '=\'0\'" style="background:none;border:none;color:#fff;opacity:.5;font-size:22px;cursor:pointer;padding:0 4px;line-height:1;flex-shrink:0">&times;</button>';
+            $h .= '<button onclick="var el=document.getElementById(\'' . $uid . '\');el.remove();document.body.style.padding' . ($pos === 'top' ? 'Top' : 'Bottom') . '=\'0\';var lf=document.getElementById(\'gl-legal-footer\');if(lf)lf.style.bottom=\'0\'" style="background:none;border:none;color:#fff;opacity:.5;font-size:22px;cursor:pointer;padding:0 4px;line-height:1;flex-shrink:0">&times;</button>';
         }
         $h .= '</div>';
 
-        /* Body-Padding damit Footer/Header nicht ueberdeckt werden */
-        $padProp = $pos === 'top' ? 'padding-top' : 'padding-bottom';
-        $h .= '<style>body{' . $padProp . ':56px}</style>';
+        /* Push legal footer up when CTA is at bottom, add body padding */
+        if ($pos === 'bottom') {
+            $h .= '<script>(function(){var f=document.getElementById("gl-legal-footer");if(f)f.style.bottom="48px";document.body.style.paddingBottom="92px"})()</script>';
+        } else {
+            $h .= '<style>body{padding-top:56px}</style>';
+        }
 
         return $h . "\n";
     }
