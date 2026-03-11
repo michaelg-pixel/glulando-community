@@ -1,4 +1,4 @@
-/* glulando — Visual Page Builder CSS v1.6 */
+/* glulando — Visual Page Builder CSS v1.7 */
 /* Complete Dark Mode for entire canvas stage */
 
 /* ─── 3-Panel Layout ─── */
@@ -150,7 +150,8 @@
 }
 
 /* ══════════════════════════════════════════════════
-   DARK MODE — Complete
+   DARK MODE — Complete v1.7
+   Uses !important to override inline styles set by JS
    ══════════════════════════════════════════════════ */
 
 /* --- Layout Shell --- */
@@ -169,11 +170,11 @@ body.dark .b-sb-item i{color:#94a3b8}
 body.dark .b-sb-cat-label{color:#94a3b8}
 body.dark .b-sb-search input{background:#0f172a;border-color:#334155;color:#e2e8f0}
 
-/* --- Canvas Stage --- */
+/* --- Canvas Stage (critical: !important to override inline bg) --- */
 body.dark #builder-canvas{background:#0f172a}
-body.dark .b-section{background:#1e293b;border-color:#334155}
+body.dark .b-section{background:#1e293b!important;border-color:#334155}
 body.dark .b-section:hover{box-shadow:0 2px 8px rgba(0,0,0,.3)}
-body.dark .b-sec-bar{background:#0f172a;border-color:#334155}
+body.dark .b-sec-bar{background:#0f172a!important;border-color:#334155}
 body.dark .b-sec-label{color:#94a3b8}
 body.dark .b-sec-drag{color:#64748b}
 body.dark .b-sec-actions button{color:#64748b}
@@ -187,22 +188,17 @@ body.dark .b-add-section:hover{border-color:#3b82f6;color:#3b82f6}
 body.dark .builder-empty{border-color:#334155;color:#64748b}
 
 /* --- Canvas: Element Preview Inline-Style Overrides --- */
-/* These use !important to override hardcoded inline styles in JS renderers */
-
-/* FAQ details */
 body.dark .b-el-content details{background:#0f172a!important;border-color:#334155!important;box-shadow:0 1px 3px rgba(0,0,0,.4)!important}
 body.dark .b-el-content details summary{color:#e2e8f0!important}
 body.dark .b-el-content details summary>span{color:#e2e8f0!important}
 body.dark .b-el-content details>p{color:#94a3b8!important;border-color:#334155!important}
 body.dark .b-el-content details>div{color:#94a3b8!important}
 
-/* Testimonial, PriceBox, and other bg:#f8fafc elements */
-body.dark .b-el-content>div[style*="background:#f8fafc"]{background:#0f172a!important;border-color:#334155!important}
-body.dark .b-el-content>div[style*="background:#fff"]{background:#0f172a!important}
-
-/* Divider container (FAQ divider variant) */
-body.dark .b-el-content>div[style*="border:1px solid #e2e8f0"]{border-color:#334155!important;background:#0f172a!important}
-body.dark .b-el-content details[style*="border-top:1px solid #e2e8f0"]{border-color:#334155!important}
+/* Testimonial, PriceBox, generic bg overrides */
+body.dark .b-el-content>div[style*="background"]{background:#1e293b!important;border-color:#334155!important}
+body.dark .b-el-content>div[style*="border:2px solid"]{border-color:#334155!important}
+body.dark .b-el-content>div[style*="border:2px dashed"]{border-color:#475569!important;color:#64748b!important}
+body.dark .b-el-content>div[style*="border:1px solid"]{border-color:#334155!important}
 
 /* Headings & text inside canvas */
 body.dark .b-el-content h1,body.dark .b-el-content h2,body.dark .b-el-content h3,body.dark .b-el-content h4{color:#e2e8f0!important}
@@ -210,22 +206,27 @@ body.dark .b-el-content>div[contenteditable]{color:#e2e8f0!important}
 body.dark .b-el-content p{color:#cbd5e1!important}
 
 /* Lists */
-body.dark .b-el-content ul,body.dark .b-el-content ol{color:#e2e8f0}
+body.dark .b-el-content ul{color:#e2e8f0}
+body.dark .b-el-content li{color:#e2e8f0!important}
 body.dark .b-el-content li span{color:#e2e8f0!important}
 
-/* Buttons in preview — keep their colors */
-
-/* Image placeholder */
-body.dark .b-el-content>div[style*="border:2px dashed #cbd5e1"]{border-color:#475569!important;color:#64748b!important}
-
-/* PriceBox border override */
-body.dark .b-el-content>div[style*="border:2px solid #e2e8f0"]{border-color:#334155!important;background:#0f172a!important}
+/* PriceBox inner elements */
+body.dark .b-el-content div[style*="font-size:42px"]{color:#e2e8f0!important}
+body.dark .b-el-content div[style*="font-size:13px"]{color:#94a3b8!important}
+body.dark .b-el-content li[style*="border-bottom"]{border-color:#334155!important;color:#e2e8f0!important}
 
 /* Spacer */
 body.dark .b-el-content>div[style*="repeating-linear-gradient"]{color:#475569!important}
 
 /* HTML block */
-body.dark .b-el-content>div[style*="background:#f1f5f9"]{background:#0f172a!important;color:#94a3b8!important}
+body.dark .b-el-content>div[style*="monospace"]{background:#0f172a!important;color:#94a3b8!important}
+
+/* Image placeholder */
+body.dark .b-el-content>div[style*="dashed"]>i{color:#475569!important}
+body.dark .b-el-content>div[style*="dashed"]>span{color:#64748b!important}
+
+/* Video placeholder */
+body.dark .b-el-content>div[style*="dashed"]{background:#0f172a!important;border-color:#475569!important;color:#64748b!important}
 
 /* --- Settings Panel --- */
 body.dark .b-set-header{background:#0f172a;border-color:#334155;color:#e2e8f0}
