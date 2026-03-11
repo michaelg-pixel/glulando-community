@@ -1,6 +1,6 @@
 /**
- * glulando.de — Preview V2 Elements v1.8
- * Fix: YT Error 153 — referrerpolicy + referrer meta in preview
+ * glulando.de — Preview V2 Elements v1.9
+ * + Countdown 4 Varianten in Vorschau
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
@@ -30,6 +30,7 @@ LPBuilder.openPreview = function() {
         + '[data-hover="zoom"]:hover{transform:scale(1.05)}[data-hover="bright"]:hover{filter:brightness(115%)!important}[data-hover="grayscale"]:hover{filter:grayscale(0)!important}[data-hover="shadow"]:hover{box-shadow:0 12px 40px rgba(0,0,0,.3)!important}[data-hover="lift"]:hover{transform:translateY(-6px);box-shadow:0 12px 30px rgba(0,0,0,.15)!important}'
         + '@keyframes lp-btn-bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}@keyframes lp-btn-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}@keyframes lp-btn-glow{0%,100%{box-shadow:0 0 5px rgba(139,92,246,.4)}50%{box-shadow:0 0 25px rgba(139,92,246,.8),0 0 50px rgba(139,92,246,.3)}}@keyframes lp-btn-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}@keyframes lp-btn-wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-2deg)}75%{transform:rotate(2deg)}}'
         + '@keyframes lp-btn-ring{0%{transform:scale(1);opacity:.6}100%{transform:scale(1.5);opacity:0}}'
+        + '@keyframes gl-cd-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}'
         + '[data-btn-hover="scale"]:hover{transform:scale(1.06)!important}[data-btn-hover="lift"]:hover{transform:translateY(-3px)!important;box-shadow:0 8px 25px rgba(0,0,0,.2)!important}[data-btn-hover="glow"]:hover{box-shadow:0 0 20px rgba(139,92,246,.6),0 0 40px rgba(139,92,246,.2)!important}[data-btn-hover="darken"]:hover{filter:brightness(85%)!important}[data-btn-hover="press"]:hover{transform:scale(.97)!important}'
         + '[data-btn-pulse]{position:relative;overflow:visible}[data-btn-pulse]::after{content:"";position:absolute;inset:-4px;border-radius:inherit;border:2px solid currentColor;animation:lp-btn-ring 2s ease-out infinite;pointer-events:none}'
         + '@media(max-width:768px){.grid,[style*="grid-template-columns"]{grid-template-columns:1fr!important}}</style></head><body>';
@@ -42,6 +43,7 @@ LPBuilder.openPreview = function() {
         else{cols.forEach(function(col){(col.elements||[]).forEach(function(e){html+='<div class="ew">'+rEl(e,p)+'</div>';});});}
         html+='</div></section>';
     });
+    // Button countdown + element countdown scripts
     html+='<script>document.querySelectorAll("[data-btn-cd]").forEach(function(sp){'
         +'var m=parseInt(sp.dataset.btnCd)||15,ex=sp.dataset.cdExpiry||"disable",k="lp_cd_"+m,xk=k+"_expired";'
         +'if(sessionStorage.getItem(xk)&&ex!=="restart"){'
@@ -57,6 +59,25 @@ LPBuilder.openPreview = function() {
         +'if(ex==="hide"){sp.style.display="none"}'
         +'else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}'
         +'}}})()'
+        +'});<\/script>';
+    // Countdown element timer script
+    html+='<script>document.querySelectorAll("[data-cd-el]").forEach(function(w){'
+        +'var dur=parseInt(w.dataset.cdDur)||900,ea=w.dataset.cdAction||"text",et=w.dataset.cdExptext||"Abgelaufen",ru=w.dataset.cdRedirect||"",eh=w.dataset.cdHtml||"";'
+        +'var fd=w.dataset.cdFixed||"";'
+        +'var end;if(fd){end=new Date(fd).getTime()}else{var k="gl_pv_"+w.id;var s=sessionStorage.getItem(k);if(!s){s=Date.now()+dur*1000;sessionStorage.setItem(k,s)}end=parseInt(s)}'
+        +'var ds=w.querySelectorAll(".gl-cd-d");'
+        +'function u(){var r=Math.max(0,Math.floor((end-Date.now())/1000));'
+        +'var hh=Math.floor(r/3600),mm=Math.floor((r%3600)/60),ss=r%60;'
+        +'if(ds[0])ds[0].textContent=String(hh).padStart(2,"0");'
+        +'if(ds[1])ds[1].textContent=String(mm).padStart(2,"0");'
+        +'if(ds[2])ds[2].textContent=String(ss).padStart(2,"0");'
+        +'if(r<=0){clearInterval(iv);'
+        +'if(ea==="hide")w.style.display="none";'
+        +'else if(ea==="redirect"&&ru)window.location.href=ru;'
+        +'else if(ea==="text")w.innerHTML="<div style=\\"padding:16px;text-align:center;font-weight:700;font-size:18px;opacity:.7\\">"+et+"</div>";'
+        +'else if(ea==="optin"||ea==="html"){try{w.outerHTML=decodeURIComponent(eh)}catch(e){w.innerHTML=et}}'
+        +'}}'
+        +'var iv=setInterval(u,1000);u()'
         +'});<\/script>';
     html+='</body></html>';
     var doc=frame.contentDocument||frame.contentWindow.document;doc.open();doc.write(html);doc.close();
@@ -97,6 +118,53 @@ function btnText(c){
     return t;
 }
 
+/* ─── Countdown element preview renderer ─── */
+function rCountdown(c) {
+    var v = c.variant || 'dark';
+    var label = esc(c.label || 'Angebot endet in:');
+    var dur = (parseInt(c.duration) || 15) * 60;
+    var ea = c.expired_action || 'text';
+    var uid = 'pv_cd_' + Math.random().toString(36).substr(2,6);
+
+    var wrapStyle, digitBg, labelExtra = '', anim = '';
+    if (v === 'gradient') { wrapStyle = 'background:linear-gradient(135deg,#dc2626,#991b1b);border-radius:12px;padding:20px;text-align:center;color:#fff'; digitBg = 'rgba(0,0,0,.25)'; }
+    else if (v === 'minimal') { wrapStyle = 'border:1px solid #e2e8f0;border-radius:12px;padding:20px;text-align:center;color:#1f2937'; digitBg = '#f1f5f9'; }
+    else if (v === 'urgent') { wrapStyle = 'background:linear-gradient(135deg,#f59e0b,#ef4444);border-radius:12px;padding:20px;text-align:center;color:#fff;animation:gl-cd-pulse 2s infinite'; digitBg = 'rgba(0,0,0,.2)'; labelExtra = 'text-transform:uppercase;letter-spacing:1px;font-weight:700;'; }
+    else { wrapStyle = 'background:#1e293b;border-radius:12px;padding:20px;text-align:center;color:#fff'; digitBg = '#334155'; }
+
+    var h = '<div id="' + uid + '" data-cd-el="1" data-cd-dur="' + dur + '" data-cd-action="' + ea + '"'
+        + ' data-cd-exptext="' + esc(c.expired_text || 'Abgelaufen') + '"'
+        + ' data-cd-redirect="' + esc(c.redirect_url || '') + '"';
+    // For optin/html, encode the content
+    if (ea === 'optin') {
+        var optHtml = '<div style="background:#f8fafc;border-radius:12px;padding:24px;text-align:center">'
+            + '<div style="font-size:20px;font-weight:700;margin-bottom:4px">' + esc(c.optin_headline || 'Warte!') + '</div>'
+            + '<div style="font-size:14px;color:#64748b;margin-bottom:16px">' + esc(c.optin_subline || '') + '</div>'
+            + '<div style="display:flex;gap:8px;max-width:380px;margin:0 auto">'
+            + '<input type="email" placeholder="Deine E-Mail" style="flex:1;padding:10px 14px;border:1px solid #e2e8f0;border-radius:8px;font-size:14px">'
+            + '<button style="background:#8b5cf6;color:#fff;padding:10px 20px;border:none;border-radius:8px;font-weight:600;font-size:14px;cursor:pointer;white-space:nowrap">' + esc(c.optin_btn_text || 'Jetzt sichern') + '</button>'
+            + '</div></div>';
+        h += ' data-cd-html="' + encodeURIComponent(optHtml) + '"';
+    } else if (ea === 'html') {
+        var rawHtml = '';
+        try { rawHtml = c.expired_html ? atob(c.expired_html) : ''; } catch(e) { rawHtml = c.expired_html || ''; }
+        h += ' data-cd-html="' + encodeURIComponent(rawHtml) + '"';
+    }
+    if (c.mode === 'fixed' && c.fixed_date) h += ' data-cd-fixed="' + esc(c.fixed_date) + '"';
+    h += ' style="' + wrapStyle + '">';
+    h += '<div style="font-size:14px;opacity:.8;margin-bottom:10px;' + labelExtra + '">';
+    if (v === 'urgent') h += '\u26a0 ';
+    h += label + '</div>';
+    h += '<div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap">';
+    ['Std','Min','Sek'].forEach(function(lbl, i) {
+        if (i > 0) h += '<span style="font-size:28px;font-weight:700;opacity:.3;margin-top:4px;line-height:1.4">:</span>';
+        h += '<div><span class="gl-cd-d" style="display:inline-block;background:' + digitBg + ';padding:10px 14px;border-radius:8px;font-family:monospace;font-size:28px;font-weight:700;min-width:52px">00</span>';
+        h += '<div style="font-size:10px;opacity:.5;margin-top:4px">' + lbl + '</div></div>';
+    });
+    h += '</div></div>';
+    return h;
+}
+
 function rEl(e,p){
     var t=e.type||'',c=e.content||{},s=e.styles||{},st=css(s);
     switch(t){
@@ -126,10 +194,11 @@ function rEl(e,p){
     case 'video':var u=c.embedUrl||'';return u?'<div style="position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden"><iframe src="'+esc(u)+'" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen></iframe></div>':'';
     case 'divider':return '<hr style="border:none;border-top:'+(s.thickness||'1')+'px solid '+(s.color||'#e2e8f0')+';margin:'+(s.margin||'24px 0')+'">';
     case 'spacer':return '<div style="height:'+(c.height||'40px')+'"></div>';
-    case 'list':if(window.__lpListV2Render)return window.__lpListV2Render(c,s,p);return '<ul style="list-style:none;padding:0">'+(c.items||[]).map(function(i){var tx=typeof i==='string'?i:(i.text||'');return '<li style="display:flex;gap:10px;margin-bottom:10px"><span style="color:'+p+';font-weight:700">'+(c.icon||'✓')+'</span><span>'+esc(tx)+'</span></li>';}).join('')+'</ul>';
-    case 'testimonial':var stars='';for(var i=0;i<(c.rating||5);i++)stars+='★';return '<div style="background:#f8fafc;border-radius:16px;padding:28px;'+st+'"><div style="color:#f59e0b;margin-bottom:10px;font-size:18px">'+stars+'</div><p style="font-style:italic;margin-bottom:14px">"'+esc(c.quote||c.text||'')+'"</p><div style="font-weight:700">'+esc(c.author||'')+'</div></div>';
+    case 'list':if(window.__lpListV2Render)return window.__lpListV2Render(c,s,p);return '<ul style="list-style:none;padding:0">'+(c.items||[]).map(function(i){var tx=typeof i==='string'?i:(i.text||'');return '<li style="display:flex;gap:10px;margin-bottom:10px"><span style="color:'+p+';font-weight:700">'+(c.icon||'\u2713')+'</span><span>'+esc(tx)+'</span></li>';}).join('')+'</ul>';
+    case 'testimonial':var stars='';for(var i=0;i<(c.rating||5);i++)stars+='\u2605';return '<div style="background:#f8fafc;border-radius:16px;padding:28px;'+st+'"><div style="color:#f59e0b;margin-bottom:10px;font-size:18px">'+stars+'</div><p style="font-style:italic;margin-bottom:14px">"'+esc(c.quote||c.text||'')+'"</p><div style="font-weight:700">'+esc(c.author||'')+'</div></div>';
     case 'faq':return (c.items||[]).map(function(f){return '<details style="background:#f8fafc;border-radius:12px;padding:18px;margin-bottom:10px"><summary style="font-weight:700">'+esc(f.question||f.q||'')+'</summary><p style="margin-top:12px;opacity:.75">'+esc(f.answer||f.a||'')+'</p></details>';}).join('');
-    case 'price_box':return '<div style="background:#fff;border:2px solid #e2e8f0;border-radius:20px;padding:36px;text-align:center"><h3>'+esc(c.title||'')+'</h3><div style="font-size:42px;font-weight:800;color:'+p+';margin:12px 0">'+esc(c.price||'')+'</div><ul style="list-style:none;padding:0;margin:20px 0">'+(c.features||[]).map(function(f){return '<li style="padding:8px 0;border-bottom:1px solid #f3f4f6">✓ '+esc(typeof f==='string'?f:(f.text||''))+'</li>';}).join('')+'</ul><a href="'+esc(c.buttonUrl||'#')+'" style="display:inline-block;background:'+p+';color:#fff;padding:14px 32px;border-radius:12px;font-weight:700;text-decoration:none">'+esc(c.buttonText||c.button_text||'Kaufen')+'</a></div>';
+    case 'countdown': return rCountdown(c);
+    case 'price_box':return '<div style="background:#fff;border:2px solid #e2e8f0;border-radius:20px;padding:36px;text-align:center"><h3>'+esc(c.title||'')+'</h3><div style="font-size:42px;font-weight:800;color:'+p+';margin:12px 0">'+esc(c.price||'')+'</div><ul style="list-style:none;padding:0;margin:20px 0">'+(c.features||[]).map(function(f){return '<li style="padding:8px 0;border-bottom:1px solid #f3f4f6">\u2713 '+esc(typeof f==='string'?f:(f.text||''))+'</li>';}).join('')+'</ul><a href="'+esc(c.buttonUrl||'#')+'" style="display:inline-block;background:'+p+';color:#fff;padding:14px 32px;border-radius:12px;font-weight:700;text-decoration:none">'+esc(c.buttonText||c.button_text||'Kaufen')+'</a></div>';
     case 'icon':return '<div style="text-align:'+(s.textAlign||'center')+'"><i class="fas '+(c.icon||'fa-star')+'" style="font-size:'+(c.size||s.fontSize||'48px')+';color:'+(s.color||p)+'"></i>'+(c.text?'<div style="margin-top:8px;font-size:14px">'+esc(c.text)+'</div>':'')+'</div>';
     case 'html':return c.html||'';
     default:return '<div style="padding:16px;background:#f8fafc;border-radius:8px;text-align:center;color:#9ca3af;font-size:13px">['+t+']</div>';
