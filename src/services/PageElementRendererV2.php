@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Page Element Renderer V2 v1.2
- * feat: order_bump — 4 variants + checkout_url redirect
+ * glulando.de — Page Element Renderer V2 v1.3
+ * feat: popup_button — echtes Modal mit Overlay auf Live-Seite
  */
 namespace Glulando\Services;
 
@@ -176,9 +176,63 @@ class PageElementRendererV2
         $pad = $s['padding'] ?? '14px 32px';
         $radius = $s['borderRadius'] ?? '12px';
         $size = $s['fontSize'] ?? '18px';
-        $href = self::e($c['popup_content'] ?? '#');
-        $text = self::e($c['text'] ?? '');
-        return '<div style="text-align:center"><a href="' . $href . '" style="display:inline-block;background:' . $bg . ';color:' . $color . ';padding:' . $pad . ';border-radius:' . $radius . ';font-size:' . $size . ';font-weight:700;text-decoration:none">' . $text . '</a></div>' . "\n";
+        $align = $s['textAlign'] ?? 'center';
+        $w = ($s['btnWidth'] ?? 'auto') === '100%' ? 'display:block;width:100%' : 'display:inline-block';
+        $text = self::e($c['text'] ?? 'Button');
+        $type = $c['popup_type'] ?? 'video';
+        $uid = 'pp_' . substr(md5((string)microtime(true)), 0, 6);
+
+        // Modal content
+        $modalInner = '';
+        if ($type === 'video') {
+            $src = self::e($c['popup_content'] ?? '');
+            $modalInner = $src
+                ? '<div style="position:relative;padding-bottom:56.25%;border-radius:16px;overflow:hidden"><iframe id="' . $uid . '-iframe" src="" data-src="' . $src . '" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" allowfullscreen></iframe></div>'
+                : '<div style="padding:48px;text-align:center;color:#94a3b8">Kein Video</div>';
+        } elseif ($type === 'text') {
+            $hl = self::e($c['popup_headline'] ?? '');
+            $tx = $c['popup_text'] ?? '';
+            $modalInner = '<div style="padding:32px 28px">'
+                . ($hl ? '<h2 style="font-size:24px;font-weight:800;margin:0 0 12px;color:#1f2937">' . $hl . '</h2>' : '')
+                . '<div style="font-size:15px;color:#475569;line-height:1.7">' . $tx . '</div></div>';
+        } elseif ($type === 'form') {
+            $raw = $c['popup_content'] ?? '';
+            $decoded = base64_decode($raw, true);
+            $formHtml = $decoded !== false ? $decoded : $raw;
+            $modalInner = '<div style="padding:24px">' . $formHtml . '</div>';
+        } elseif ($type === 'checkout') {
+            // Checkout = direct redirect, no modal
+            $url = self::e($c['popup_content'] ?? '#');
+            return '<div style="text-align:' . $align . '"><a href="' . $url . '" style="' . $w . ';background:' . $bg . ';color:' . $color . ';padding:' . $pad . ';border-radius:' . $radius . ';font-size:' . $size . ';font-weight:700;text-decoration:none;text-align:center">' . $text . '</a></div>' . "\n";
+        }
+
+        $h = '<style>'
+            . '#' . $uid . '-overlay{display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.65);align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(4px)}'
+            . '#' . $uid . '-overlay.active{display:flex}'
+            . '#' . $uid . '-modal{background:#fff;border-radius:16px;width:100%;max-width:640px;max-height:85vh;overflow-y:auto;position:relative;box-shadow:0 25px 60px rgba(0,0,0,.3);animation:glPop .3s ease}'
+            . '@keyframes glPop{from{opacity:0;transform:translateY(20px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}'
+            . '@media(max-width:640px){#' . $uid . '-modal{max-width:calc(100vw - 32px);margin:16px}}'
+            . '</style>';
+
+        // Button
+        $h .= '<div style="text-align:' . $align . '"><span onclick="document.getElementById(\'' . $uid . '-overlay\').classList.add(\'active\');';
+        if ($type === 'video') {
+            $h .= 'var f=document.getElementById(\'' . $uid . '-iframe\');if(f&&!f.src)f.src=f.dataset.src;';
+        }
+        $h .= '" style="' . $w . ';background:' . $bg . ';color:' . $color . ';padding:' . $pad . ';border-radius:' . $radius . ';font-size:' . $size . ';font-weight:700;cursor:pointer;text-align:center">' . $text . '</span></div>';
+
+        // Overlay + Modal
+        $closeJs = 'var o=document.getElementById(\'' . $uid . '-overlay\');o.classList.remove(\'active\');';
+        if ($type === 'video') {
+            $closeJs .= 'var f=document.getElementById(\'' . $uid . '-iframe\');if(f)f.src=\'\';';
+        }
+        $h .= '<div id="' . $uid . '-overlay" onclick="if(event.target===this){' . $closeJs . '}">';
+        $h .= '<div id="' . $uid . '-modal">';
+        $h .= '<button onclick="' . $closeJs . '" style="position:absolute;top:12px;right:12px;z-index:10;width:36px;height:36px;border-radius:50%;border:none;background:rgba(0,0,0,.08);color:#64748b;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center">&times;</button>';
+        $h .= $modalInner;
+        $h .= '</div></div>';
+
+        return $h . "\n";
     }
 
     private static function rStickyCta(array $c): string
