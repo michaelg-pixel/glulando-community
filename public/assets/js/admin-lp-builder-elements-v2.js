@@ -1,8 +1,7 @@
 /**
- * glulando.de — Page Builder Elements V2 v1.1
+ * glulando.de — Page Builder Elements V2 v1.2
  * Erweitert LPBuilderElements um 18 neue Elemente
- * Conversion, Trust, Scarcity, Layout, Cookie-Banner
- * v1.1 — Order Bump Premium Upgrade
+ * v1.2 — Order Bump: checkout_url + link hint
  */
 (function() {
     var orig = window.LPBuilderElements;
@@ -12,7 +11,7 @@
 
     var DEFAULTS = {
         email_optin:    { content:{ headline:'Jetzt eintragen!', subline:'Erhalte exklusive Tipps', placeholder:'Deine E-Mail', btn_text:'Absenden', btn_color:'#8b5cf6', name_field:false }, styles:{} },
-        order_bump:     { content:{ variant:'premium', title:'Einmaliges Sonderangebot!', desc:'Erhalte zusaetzlich das Premium-Paket zum absoluten Vorzugspreis.', price:'27', original_price:'47', checked:false, image_url:'', badge_text:'Spare {savings}%!', benefits:['Sofort-Zugang','Bonus-Material inklusive','Lebenslanger Zugriff'], urgency_text:'Nur jetzt mit dieser Bestellung verfuegbar!', guarantee_text:'30 Tage Geld-zurueck-Garantie', cta_label:'JA, ich will das dazu!', highlight_color:'#f59e0b', animate:true }, styles:{} },
+        order_bump:     { content:{ variant:'premium', title:'Einmaliges Sonderangebot!', desc:'Erhalte zusaetzlich das Premium-Paket zum absoluten Vorzugspreis.', price:'27', original_price:'47', checked:false, checkout_url:'', image_url:'', badge_text:'Spare {savings}%!', benefits:['Sofort-Zugang','Bonus-Material inklusive','Lebenslanger Zugriff'], urgency_text:'Nur jetzt mit dieser Bestellung verfuegbar!', guarantee_text:'30 Tage Geld-zurueck-Garantie', cta_label:'JA, ich will das dazu!', highlight_color:'#f59e0b', animate:true }, styles:{} },
         pricing_table:  { content:{ plans:[
             { name:'Starter', price:'27', currency:'\u20ac', period:'/Mo', features:['Feature 1','Feature 2'], btn_text:'Waehlen', highlight:false },
             { name:'Pro', price:'47', currency:'\u20ac', period:'/Mo', features:['Alles aus Starter','Feature 3','Feature 4'], btn_text:'Waehlen', highlight:true },
@@ -74,8 +73,7 @@
     /* ── Order Bump Helpers ── */
     function obSavings(c) {
         var p = parseFloat(c.price)||0, op = parseFloat(c.original_price)||0;
-        if (op > p && p > 0) return Math.round((1 - p/op)*100);
-        return 0;
+        return (op > p && p > 0) ? Math.round((1 - p/op)*100) : 0;
     }
     function obBadge(c) {
         var s = obSavings(c); if (!c.badge_text) return '';
@@ -95,6 +93,11 @@
         return '<style>@keyframes '+id+'{0%,100%{box-shadow:0 0 8px '+col+'44}50%{box-shadow:0 0 20px '+col+'88}}</style>'
             + 'animation:'+id+' 2s ease-in-out infinite;';
     }
+    /* Checkout-URL hint shown in builder canvas */
+    function obUrlHint(c) {
+        if (c.checkout_url) return '<div style="font-size:10px;color:#94a3b8;margin-top:6px;text-align:center"><i class="fas fa-external-link-alt" style="margin-right:3px"></i>Checkout: '+esc(c.checkout_url.substring(0,50))+(c.checkout_url.length>50?'...':'')+'</div>';
+        return '<div style="font-size:10px;color:#ef4444;margin-top:6px;text-align:center"><i class="fas fa-exclamation-triangle" style="margin-right:3px"></i>Keine Checkout-URL gesetzt</div>';
+    }
 
     function renderOrderBump(c) {
         var v = c.variant||'minimal';
@@ -109,6 +112,7 @@
         var cta = c.cta_label ? '<div style="font-weight:700;font-size:13px;color:'+col+';margin-top:4px">'+esc(c.cta_label)+'</div>' : '';
         var img = hasImg ? '<img src="'+esc(c.image_url)+'" style="width:72px;height:72px;object-fit:cover;border-radius:10px;flex-shrink:0">' : '';
         var benefits = obBenefits(c);
+        var urlHint = obUrlHint(c);
 
         if (v === 'minimal') {
             return '<div style="border:2px dashed '+col+';border-radius:12px;padding:16px;background:'+col+'0a">'
@@ -117,7 +121,7 @@
                 + '<div style="flex:1"><div style="font-weight:700;font-size:15px">'+esc(c.title||'')+'</div>'
                 + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
                 + '<div style="margin-top:6px">'+price+'</div>'
-                + cta + '</div></label></div>';
+                + cta + '</div></label>' + urlHint + '</div>';
         }
 
         if (v === 'card') {
@@ -130,7 +134,7 @@
                 + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
                 + benefits + '<div style="margin-top:8px">'+price+'</div>'
                 + urgency + guarantee + cta
-                + '</div></label></div></div>';
+                + '</div></label>' + urlHint + '</div></div>';
         }
 
         if (v === 'ribbon') {
@@ -143,12 +147,11 @@
                 + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
                 + benefits + '<div style="margin-top:8px">'+price+'</div>'
                 + urgency + guarantee + cta
-                + '</div></label></div>';
+                + '</div></label>' + urlHint + '</div>';
         }
 
-        /* premium — animated glow */
+        /* premium */
         var glow = obGlow(c);
-        var glowId = '';
         var styleTag = '';
         if (glow) {
             var m = glow.match(/<style>([\s\S]*?)<\/style>/);
@@ -169,7 +172,7 @@
             + '</div>'
             + urgency + guarantee
             + (c.cta_label ? '<div style="margin-top:10px;background:'+col+';color:#fff;text-align:center;padding:10px 16px;border-radius:10px;font-weight:700;font-size:14px">'+esc(c.cta_label)+'</div>' : '')
-            + '</div></label></div></div>';
+            + '</div></label>' + urlHint + '</div></div>';
     }
 
     var RENDERERS = {
