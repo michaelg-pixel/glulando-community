@@ -1,7 +1,8 @@
 /**
- * glulando.de — Page Builder Elements V2 v1.0
+ * glulando.de — Page Builder Elements V2 v1.1
  * Erweitert LPBuilderElements um 18 neue Elemente
  * Conversion, Trust, Scarcity, Layout, Cookie-Banner
+ * v1.1 — Order Bump Premium Upgrade
  */
 (function() {
     var orig = window.LPBuilderElements;
@@ -11,11 +12,11 @@
 
     var DEFAULTS = {
         email_optin:    { content:{ headline:'Jetzt eintragen!', subline:'Erhalte exklusive Tipps', placeholder:'Deine E-Mail', btn_text:'Absenden', btn_color:'#8b5cf6', name_field:false }, styles:{} },
-        order_bump:     { content:{ title:'🔥 Sonderangebot!', desc:'Erhalte zusaetzlich das Premium-Paket', price:'27', original_price:'47', checked:false }, styles:{} },
+        order_bump:     { content:{ variant:'premium', title:'Einmaliges Sonderangebot!', desc:'Erhalte zusaetzlich das Premium-Paket zum absoluten Vorzugspreis.', price:'27', original_price:'47', checked:false, image_url:'', badge_text:'Spare {savings}%!', benefits:['Sofort-Zugang','Bonus-Material inklusive','Lebenslanger Zugriff'], urgency_text:'Nur jetzt mit dieser Bestellung verfuegbar!', guarantee_text:'30 Tage Geld-zurueck-Garantie', cta_label:'JA, ich will das dazu!', highlight_color:'#f59e0b', animate:true }, styles:{} },
         pricing_table:  { content:{ plans:[
-            { name:'Starter', price:'27', currency:'€', period:'/Mo', features:['Feature 1','Feature 2'], btn_text:'Waehlen', highlight:false },
-            { name:'Pro', price:'47', currency:'€', period:'/Mo', features:['Alles aus Starter','Feature 3','Feature 4'], btn_text:'Waehlen', highlight:true },
-            { name:'Business', price:'97', currency:'€', period:'/Mo', features:['Alles aus Pro','Feature 5','Feature 6'], btn_text:'Waehlen', highlight:false }
+            { name:'Starter', price:'27', currency:'\u20ac', period:'/Mo', features:['Feature 1','Feature 2'], btn_text:'Waehlen', highlight:false },
+            { name:'Pro', price:'47', currency:'\u20ac', period:'/Mo', features:['Alles aus Starter','Feature 3','Feature 4'], btn_text:'Waehlen', highlight:true },
+            { name:'Business', price:'97', currency:'\u20ac', period:'/Mo', features:['Alles aus Pro','Feature 5','Feature 6'], btn_text:'Waehlen', highlight:false }
         ]}, styles:{} },
         popup_button:   { content:{ text:'Mehr erfahren', popup_type:'video', popup_content:'', popup_headline:'', popup_text:'' }, styles:{ bgColor:'#8b5cf6', color:'#fff', padding:'14px 32px', borderRadius:'12px', fontSize:'18px' } },
         sticky_cta:     { content:{ text:'Jetzt sichern', url:'#', bg:'#1e293b', subtext:'' }, styles:{} },
@@ -70,6 +71,107 @@
 
     function esc(s) { var d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
 
+    /* ── Order Bump Helpers ── */
+    function obSavings(c) {
+        var p = parseFloat(c.price)||0, op = parseFloat(c.original_price)||0;
+        if (op > p && p > 0) return Math.round((1 - p/op)*100);
+        return 0;
+    }
+    function obBadge(c) {
+        var s = obSavings(c); if (!c.badge_text) return '';
+        return c.badge_text.replace('{savings}', s);
+    }
+    function obBenefits(c, col) {
+        var b = c.benefits||[]; if (!b.length) return '';
+        return '<div style="margin-top:8px">' + b.map(function(t){
+            return '<div style="font-size:12px;color:'+(col||'#4b5563')+';padding:2px 0">'
+                + '<i class="fas fa-check" style="color:#10b981;margin-right:5px;font-size:10px"></i>'+esc(t)+'</div>';
+        }).join('') + '</div>';
+    }
+    function obGlow(c) {
+        if (!c.animate) return '';
+        var col = c.highlight_color||'#f59e0b';
+        var id = 'ob-glow-'+Math.random().toString(36).substr(2,4);
+        return '<style>@keyframes '+id+'{0%,100%{box-shadow:0 0 8px '+col+'44}50%{box-shadow:0 0 20px '+col+'88}}</style>'
+            + 'animation:'+id+' 2s ease-in-out infinite;';
+    }
+
+    function renderOrderBump(c) {
+        var v = c.variant||'minimal';
+        var col = c.highlight_color||'#f59e0b';
+        var badge = obBadge(c);
+        var savings = obSavings(c);
+        var hasImg = !!c.image_url;
+        var price = '<span style="font-weight:800;color:'+col+';font-size:20px">'+esc(c.price||'')+'&euro;</span>';
+        if (c.original_price) price += ' <span style="text-decoration:line-through;color:#a8a29e;font-size:13px">'+esc(c.original_price)+'&euro;</span>';
+        var urgency = c.urgency_text ? '<div style="font-size:11px;color:#dc2626;font-weight:600;margin-top:6px"><i class="fas fa-bolt" style="margin-right:3px"></i>'+esc(c.urgency_text)+'</div>' : '';
+        var guarantee = c.guarantee_text ? '<div style="font-size:11px;color:#64748b;margin-top:4px"><i class="fas fa-shield-alt" style="color:#10b981;margin-right:3px"></i>'+esc(c.guarantee_text)+'</div>' : '';
+        var cta = c.cta_label ? '<div style="font-weight:700;font-size:13px;color:'+col+';margin-top:4px">'+esc(c.cta_label)+'</div>' : '';
+        var img = hasImg ? '<img src="'+esc(c.image_url)+'" style="width:72px;height:72px;object-fit:cover;border-radius:10px;flex-shrink:0">' : '';
+        var benefits = obBenefits(c);
+
+        if (v === 'minimal') {
+            return '<div style="border:2px dashed '+col+';border-radius:12px;padding:16px;background:'+col+'0a">'
+                + '<label style="display:flex;gap:10px;align-items:start;cursor:pointer">'
+                + '<input type="checkbox" '+(c.checked?'checked':'')+' style="margin-top:3px;width:18px;height:18px;accent-color:'+col+'">'
+                + '<div style="flex:1"><div style="font-weight:700;font-size:15px">'+esc(c.title||'')+'</div>'
+                + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
+                + '<div style="margin-top:6px">'+price+'</div>'
+                + cta + '</div></label></div>';
+        }
+
+        if (v === 'card') {
+            return '<div style="border:2px solid '+col+';border-radius:16px;overflow:hidden;background:#fff">'
+                + (badge ? '<div style="background:'+col+';color:#fff;text-align:center;font-size:12px;font-weight:700;padding:6px">'+esc(badge)+'</div>' : '')
+                + '<div style="padding:16px"><label style="display:flex;gap:12px;align-items:start;cursor:pointer">'
+                + '<input type="checkbox" '+(c.checked?'checked':'')+' style="margin-top:3px;width:20px;height:20px;accent-color:'+col+'">'
+                + img
+                + '<div style="flex:1"><div style="font-weight:700;font-size:16px">'+esc(c.title||'')+'</div>'
+                + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
+                + benefits + '<div style="margin-top:8px">'+price+'</div>'
+                + urgency + guarantee + cta
+                + '</div></label></div></div>';
+        }
+
+        if (v === 'ribbon') {
+            return '<div style="position:relative;border:2px solid '+col+';border-radius:16px;padding:20px;padding-top:28px;background:'+col+'08">'
+                + (badge ? '<div style="position:absolute;top:-1px;right:20px;background:'+col+';color:#fff;font-size:11px;font-weight:700;padding:4px 14px;border-radius:0 0 8px 8px">'+esc(badge)+'</div>' : '')
+                + '<label style="display:flex;gap:12px;align-items:start;cursor:pointer">'
+                + '<input type="checkbox" '+(c.checked?'checked':'')+' style="margin-top:3px;width:20px;height:20px;accent-color:'+col+'">'
+                + img
+                + '<div style="flex:1"><div style="font-weight:700;font-size:16px">'+esc(c.title||'')+'</div>'
+                + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
+                + benefits + '<div style="margin-top:8px">'+price+'</div>'
+                + urgency + guarantee + cta
+                + '</div></label></div>';
+        }
+
+        /* premium — animated glow */
+        var glow = obGlow(c);
+        var glowId = '';
+        var styleTag = '';
+        if (glow) {
+            var m = glow.match(/<style>([\s\S]*?)<\/style>/);
+            styleTag = m ? m[0] : '';
+            glow = glow.replace(/<style>[\s\S]*?<\/style>/,'');
+        }
+        return styleTag
+            + '<div style="position:relative;border:2px solid '+col+';border-radius:20px;overflow:hidden;background:linear-gradient(135deg,'+col+'10,'+col+'05);'+glow+'">'
+            + (badge ? '<div style="background:linear-gradient(135deg,'+col+','+col+'cc);color:#fff;text-align:center;font-size:13px;font-weight:700;padding:8px;letter-spacing:.5px"><i class="fas fa-fire" style="margin-right:4px"></i>'+esc(badge)+'</div>' : '')
+            + '<div style="padding:20px"><label style="display:flex;gap:14px;align-items:start;cursor:pointer">'
+            + '<div style="margin-top:2px;width:24px;height:24px;border-radius:6px;border:2px solid '+col+';display:flex;align-items:center;justify-content:center;flex-shrink:0;background:'+(c.checked?col:'#fff')+'"><i class="fas fa-check" style="color:#fff;font-size:12px;'+(c.checked?'':'opacity:0')+'"></i></div>'
+            + (hasImg ? '<img src="'+esc(c.image_url)+'" style="width:80px;height:80px;object-fit:cover;border-radius:12px;flex-shrink:0;border:2px solid '+col+'33">' : '')
+            + '<div style="flex:1"><div style="font-weight:800;font-size:17px;line-height:1.3">'+esc(c.title||'')+'</div>'
+            + '<div style="font-size:13px;color:#64748b;margin-top:4px;line-height:1.4">'+esc(c.desc||'')+'</div>'
+            + benefits
+            + '<div style="margin-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+price
+            + (savings > 0 ? ' <span style="background:#dcfce7;color:#15803d;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px">-'+savings+'%</span>' : '')
+            + '</div>'
+            + urgency + guarantee
+            + (c.cta_label ? '<div style="margin-top:10px;background:'+col+';color:#fff;text-align:center;padding:10px 16px;border-radius:10px;font-weight:700;font-size:14px">'+esc(c.cta_label)+'</div>' : '')
+            + '</div></label></div></div>';
+    }
+
     var RENDERERS = {
         email_optin: function(c) {
             return '<div style="background:#f8fafc;border-radius:16px;padding:24px;text-align:center">'
@@ -81,16 +183,7 @@
                 + '<span style="background:'+(c.btn_color||'#8b5cf6')+';color:#fff;padding:10px 20px;border-radius:8px;font-weight:600;font-size:14px;white-space:nowrap">'+esc(c.btn_text||'')+'</span>'
                 + '</div></div>';
         },
-        order_bump: function(c) {
-            return '<div style="border:2px dashed #f59e0b;border-radius:12px;padding:16px;background:#fffbeb">'
-                + '<label style="display:flex;gap:10px;align-items:start;cursor:pointer">'
-                + '<input type="checkbox" '+(c.checked?'checked':'')+' style="margin-top:3px;width:18px;height:18px;accent-color:#f59e0b">'
-                + '<div><div style="font-weight:700;font-size:15px">'+esc(c.title||'')+'</div>'
-                + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
-                + '<div style="margin-top:6px"><span style="font-weight:800;color:#f59e0b;font-size:18px">'+esc(c.price||'')+'€</span>'
-                + (c.original_price?' <span style="text-decoration:line-through;color:#a8a29e;font-size:13px">'+esc(c.original_price)+'€</span>':'')
-                + '</div></div></label></div>';
-        },
+        order_bump: renderOrderBump,
         pricing_table: function(c) {
             var plans = c.plans||[];
             return '<div style="display:grid;grid-template-columns:repeat('+plans.length+',1fr);gap:12px">'
@@ -98,8 +191,8 @@
                     var hl = p.highlight;
                     return '<div style="background:'+(hl?'linear-gradient(135deg,#8b5cf6,#6d28d9)':'#f8fafc')+';color:'+(hl?'#fff':'#1f2937')+';border-radius:16px;padding:24px;text-align:center;'+(hl?'transform:scale(1.03);box-shadow:0 8px 30px rgba(139,92,246,.25)':'border:1px solid #e2e8f0')+'">'
                         + '<div style="font-weight:700;font-size:16px;margin-bottom:8px">'+esc(p.name||'')+'</div>'
-                        + '<div style="font-size:36px;font-weight:800">'+esc(p.price||'')+' <span style="font-size:14px;opacity:.7">'+esc((p.currency||'€')+(p.period||''))+'</span></div>'
-                        + '<div style="margin:16px 0;text-align:left;font-size:13px">'+(p.features||[]).map(function(f){return '<div style="padding:4px 0">✓ '+esc(f)+'</div>';}).join('')+'</div>'
+                        + '<div style="font-size:36px;font-weight:800">'+esc(p.price||'')+' <span style="font-size:14px;opacity:.7">'+esc((p.currency||'\u20ac')+(p.period||''))+'</span></div>'
+                        + '<div style="margin:16px 0;text-align:left;font-size:13px">'+(p.features||[]).map(function(f){return '<div style="padding:4px 0">\u2713 '+esc(f)+'</div>';}).join('')+'</div>'
                         + '<span style="display:inline-block;padding:10px 24px;border-radius:10px;font-weight:700;font-size:14px;background:'+(hl?'#fff':'#8b5cf6')+';color:'+(hl?'#8b5cf6':'#fff')+'">'+esc(p.btn_text||'Waehlen')+'</span>'
                         + '</div>';
                 }).join('') + '</div>';
@@ -110,7 +203,7 @@
         },
         sticky_cta: function(c) {
             return '<div style="background:'+(c.bg||'#1e293b')+';border-radius:12px;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px">'
-                + '<div style="color:#fff;font-size:14px">'+(c.subtext?'<div style="opacity:.7;font-size:12px">'+esc(c.subtext)+'</div>':'')+'<div style="font-weight:600">Sticky CTA — fixiert am Seitenende</div></div>'
+                + '<div style="color:#fff;font-size:14px">'+(c.subtext?'<div style="opacity:.7;font-size:12px">'+esc(c.subtext)+'</div>':'')+'<div style="font-weight:600">Sticky CTA \u2014 fixiert am Seitenende</div></div>'
                 + '<span style="background:#8b5cf6;color:#fff;padding:10px 20px;border-radius:8px;font-weight:700;font-size:14px;white-space:nowrap">'+esc(c.text||'')+'</span></div>';
         },
         trust_badges: function(c) {
@@ -120,9 +213,9 @@
         },
         star_rating: function(c) {
             var full = Math.floor(c.rating||5); var half = (c.rating||5)%1>=0.5?1:0;
-            var stars = '★'.repeat(full)+(half?'½':'')+'☆'.repeat(5-full-half);
+            var stars = '\u2605'.repeat(full)+(half?'\u00bd':'')+'\u2606'.repeat(5-full-half);
             return '<div style="text-align:center;padding:12px"><span style="color:#f59e0b;font-size:24px;letter-spacing:2px">'+stars+'</span>'
-                + '<div style="font-size:14px;margin-top:4px"><strong>'+esc(c.rating||'5')+'</strong>/5 — '+esc((c.count||0)+'')+' '+esc(c.label||'')+'</div></div>';
+                + '<div style="font-size:14px;margin-top:4px"><strong>'+esc(c.rating||'5')+'</strong>/5 \u2014 '+esc((c.count||0)+'')+' '+esc(c.label||'')+'</div></div>';
         },
         logo_bar: function(c) {
             return '<div style="text-align:center;padding:16px 0">'
@@ -139,7 +232,7 @@
                 + '<div style="font-size:13px;opacity:.8;margin-bottom:8px">'+esc(c.label||'')+'</div>'
                 + '<div style="display:flex;justify-content:center;gap:8px">'
                 + ['Std','Min','Sek'].map(function(l,i){var v=i===0?(c.duration_hours||2):i===1?(c.duration_min||0):'00';return '<div><span style="background:rgba(255,255,255,.15);padding:8px 14px;border-radius:8px;font-family:monospace;font-size:28px;font-weight:700;min-width:52px;display:inline-block">'+v+'</span><div style="font-size:10px;opacity:.6;margin-top:4px">'+l+'</div></div>';}).join('<span style="font-size:28px;font-weight:700;opacity:.4;margin-top:6px">:</span>')
-                + '</div><div style="font-size:11px;opacity:.5;margin-top:6px">Cookie-basiert — pro Besucher individuell</div></div>';
+                + '</div><div style="font-size:11px;opacity:.5;margin-top:6px">Cookie-basiert \u2014 pro Besucher individuell</div></div>';
         },
         seats_counter: function(c) {
             var rem = (c.total||20)-(c.taken||13);
@@ -171,7 +264,7 @@
         },
         before_after: function(c) {
             if (!c.before_src && !c.after_src) {
-                return '<div style="border:2px dashed #cbd5e1;border-radius:12px;padding:32px;text-align:center;color:#94a3b8"><i class="fas fa-exchange-alt" style="font-size:32px;margin-bottom:8px;display:block"></i><span style="font-size:13px">Vorher/Nachher — Bilder einfuegen</span></div>';
+                return '<div style="border:2px dashed #cbd5e1;border-radius:12px;padding:32px;text-align:center;color:#94a3b8"><i class="fas fa-exchange-alt" style="font-size:32px;margin-bottom:8px;display:block"></i><span style="font-size:13px">Vorher/Nachher \u2014 Bilder einfuegen</span></div>';
             }
             return '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;border-radius:12px;overflow:hidden">'
                 + '<div style="position:relative"><img src="'+esc(c.before_src||'')+'" style="width:100%;display:block"><span style="position:absolute;bottom:8px;left:8px;background:rgba(0,0,0,.6);color:#fff;padding:2px 10px;border-radius:6px;font-size:12px;font-weight:600">'+esc(c.before_label||'Vorher')+'</span></div>'
@@ -180,11 +273,11 @@
         carousel: function(c) {
             var items = c.items||[];
             return '<div style="position:relative;background:#f8fafc;border-radius:16px;padding:24px;text-align:center">'
-                + '<div style="color:#f59e0b;margin-bottom:6px">★★★★★</div>'
+                + '<div style="color:#f59e0b;margin-bottom:6px">\u2605\u2605\u2605\u2605\u2605</div>'
                 + '<p style="font-style:italic;margin-bottom:10px;color:#475569">"'+esc(items[0]?items[0].quote:'')+ '"</p>'
                 + '<div style="font-weight:600;font-size:14px">'+esc(items[0]?items[0].author:'')+'</div>'
                 + '<div style="display:flex;justify-content:center;gap:6px;margin-top:12px">'+items.map(function(_,i){return '<span style="width:8px;height:8px;border-radius:50%;background:'+(i===0?'var(--primary,#8b5cf6)':'#cbd5e1')+'"></span>';}).join('')+'</div>'
-                + '<div style="font-size:11px;color:#94a3b8;margin-top:8px"><i class="fas fa-images"></i> '+items.length+' Slides — automatisch rotierend</div></div>';
+                + '<div style="font-size:11px;color:#94a3b8;margin-top:8px"><i class="fas fa-images"></i> '+items.length+' Slides \u2014 automatisch rotierend</div></div>';
         },
         alert_box: function(c) {
             var colors = { info:['#dbeafe','#1d4ed8','fa-info-circle'], warning:['#fef3c7','#92400e','fa-exclamation-triangle'], success:['#d1fae5','#065f46','fa-check-circle'], error:['#fee2e2','#991b1b','fa-times-circle'] };
