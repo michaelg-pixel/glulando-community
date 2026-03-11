@@ -1,5 +1,5 @@
 # 🔧 GLULANDO — TODO-Liste
-## Stand: 06. März 2026
+## Stand: 11. März 2026
 
 > Ergebnis aus vollständigem Code-Review aller JS-Dateien, PHP-Controller und DB-Schema.
 
@@ -98,6 +98,39 @@ AddOnController, AdminController, AdminSettingsExtraController, AffiliateControl
 
 ---
 
+## ✅ RAG-INTEGRATION IM WEBINAR-WIZARD — BEREITS FERTIG
+
+> Analyse vom 11. März 2026 — `WebinarWizardController.php` v2.1
+
+Der `WebinarWizardController` hat **vollständige RAG-Integration** bereits eingebaut:
+
+```
+getRagContext() wird aufgerufen in:
+├── handleTopic()        → Themenvorschläge aus Admin-Wissen
+├── handleAudience()     → Zielgruppen-Kontext
+├── generateOutline()    → Gliederung mit Fachwissen anreichern
+├── generateConversion() → CTA/Chat-Texte nischenspezifisch
+└── applyOutlineEdit()   → Edits mit Kontext verbessern
+```
+
+**Was das bedeutet:** Wenn ein Admin Webinar-Templates, Skripte oder Fachwissen
+ins RAG (`/admin/rag`) hochlädt, nutzt der Wizard das **automatisch und ohne
+weitere Änderungen**. Die KI erwähnt die Wissensdatenbank nicht explizit —
+die Vorschläge werden einfach präziser und nischenspezifischer.
+
+**Empfohlene RAG-Upload-Formate für beste Ergebnisse:**
+```
+webinar_template_[name].txt    → Bewährte Webinar-Struktur/Skript
+vsl_script_[produkt].txt       → VSL-Skript als Vorlage
+zielgruppe_[nische].txt        → Personas, Schmerzpunkte, Sprache
+angebot_[produkt].txt          → Produkt-Details, USPs, Preise
+```
+
+**Dasselbe gilt für den VSL-Wizard** (`VslWizardController.php`) — sofern
+dieser ebenfalls `RagService` nutzt (prüfen bei Umsetzung).
+
+---
+
 ## 🔴 OFFEN — Server-Konfiguration (vor Launch)
 
 ### S1. Stripe Setup (~30 Min)
@@ -143,8 +176,7 @@ AddOnController, AdminController, AdminSettingsExtraController, AffiliateControl
 > (Anmeldung, Webinar-Raum, Replay, Dankeseite) — alle mit Video vorbelegt.
 
 ### Was bereits existiert (nicht neu bauen!)
-- `webinars`-Tabelle: vollständig — video_url, slug, landing_config, thank_you_config,
-  fake_viewer_count, cta_timestamp, countdown_expires_at, scarcity_text, seats usw. ✅
+- `webinars`-Tabelle: vollständig inkl. video_url, slug, landing_config usw. ✅
 - `webinar_registrations`: optin_token, confirmed, confirmed_at → Double Opt-in ready ✅
 - `WebinarWizardController.php` + `admin-webinar-wizard.js`: KI-Chat-Wizard fertig ✅
 - `WebinarLandingGeneratorController.php`: KI generiert Headline, Benefits, Testimonials ✅
@@ -157,38 +189,11 @@ AddOnController, AdminController, AdminSettingsExtraController, AffiliateControl
 **Datei:** `public/assets/js/admin-webinar-wizard.js`
 - Aktuell: Nach Erstellung → `Router.navigate('/admin/webinars')`
 - Neu: Nach Erstellung → öffnet 4-Seiten-Wizard mit webinar_id + video_url
-- Übergabe: `{ webinar_id, video_url, title, slug }` an neuen Wizard
 
 ### W2. Neue Datei `admin-webinar-4pages.js` erstellen (~280 Zeilen)
-**Zweck:** Wizard der nach Webinar-Erstellung die 4 Seiten generiert und im Page Builder öffnet.
-
-```
-Wizard-Flow:
-1. Overlay öffnet sich: "Dein Webinar-Video ist fertig! Jetzt die 4 Seiten erstellen."
-2. KI generiert automatisch Texte für alle 4 Seiten (1 API-Call)
-3. Fortschrittsanzeige: "Anmeldung... Webinar-Raum... Replay... Dankeseite..."
-4. 4x POST /api/v1/admin/landing-pages → erstellt Einträge in landing_pages-Tabelle
-   - Jede Seite bekommt: linked_webinar_id, video_url als eingebettetes Element
-5. Fertig-Screen: Links zu allen 4 Seiten + "Seiten bearbeiten" Buttons
-```
-
-**4 Seiten die erstellt werden:**
-
-| # | Typ | page_type | Was die KI befüllt |
-|---|-----|-----------|-------------------|
-| 1 | Anmeldung | `optin` | Headline, Benefits, Opt-in-Formular, Countdown bis Start |
-| 2 | Webinar-Raum | `webinar_room` (neu) | LIVE-Badge, Video-Element, Chat-Hinweis, CTA-Info |
-| 3 | Replay | `replay` (neu) | "Du hast es verpasst"-Text, Video-Element, Countdown-Ablauf |
-| 4 | Dankeseite | `thankyou` | Bestätigung, Termin eintragen, Vorfreude-Text |
-
-**Video wird in Seiten 2 + 3 als Page-Builder-Video-Element eingesetzt:**
-```json
-{ "type": "video", "video_url": "<webinar_video_url>", "gating_enabled": false }
-```
+4 Seiten: Anmeldung (`optin`), Webinar-Raum (`webinar_room`), Replay (`replay`), Dankeseite (`thankyou`) — alle mit Video-Element vorbelegt.
 
 ### W3. DB-Migration: `page_type` ENUM erweitern
-**Datei:** neue Migration `migrations/2026_03_11_webinar_page_types.sql`
-
 ```sql
 ALTER TABLE landing_pages
   MODIFY COLUMN page_type
@@ -197,25 +202,84 @@ ALTER TABLE landing_pages
 ```
 
 ### W4. `LandingPageBuilderController.php` erweitern
-**Datei:** `src/controllers/LandingPageBuilderController.php`
-- Neuen Parameter `webinar_id` beim Erstellen einer Seite annehmen
-- Video-URL aus `webinars.video_url` automatisch in `page_data` einsetzen
-- `linked_webinar_id` in `landing_pages` speichern
+Parameter `webinar_id` annehmen, Video-URL automatisch einsetzen, `linked_webinar_id` speichern.
 
 ### W5. Video-Pipeline Verknüpfung prüfen
-**Betrifft:** `VideoRenderService.php` + `WebinarWizardController.php`
-- Nach erfolgreichem Render: `video_url` muss in `webinars.video_url` landen
-- Dieser Wert wird dann automatisch an den 4-Seiten-Wizard weitergegeben
-- Falls Pipeline noch nicht durchgängig: `WebinarWizardController::create()` prüfen ob `video_url` zurückgegeben wird
+Nach Render: `video_url` muss in `webinars.video_url` landen und an 4-Seiten-Wizard weitergegeben werden.
+
+**Reihenfolge:** W3 → W2 → W1 → W4 → W5 | **Aufwand: ~4 Stunden**
+
+---
+
+## 🟡 OFFEN — Webinar Folien-Editor (Variante A)
+
+> Analyse vom 11. März 2026
+> Ziel: Admin kann einzelne Folien nach der KI-Generierung einsehen und gezielt
+> ersetzen — ohne das komplette Video neu rendern zu müssen.
+
+### Warum nötig
+Das KI-Webinar rendert als MP4. Wenn einzelne Folien inhaltlich nicht passen,
+gibt es ohne dieses Feature nur die teure Option: alles neu generieren (36+ Credits).
+Variante A ermöglicht chirurgischen Eingriff: nur die fehlerhafte Folie neu.
+
+### F1. Neue DB-Tabelle `webinar_slides`
+```sql
+CREATE TABLE webinar_slides (
+    id               BIGINT PRIMARY KEY AUTO_INCREMENT,
+    webinar_id       BIGINT NOT NULL,
+    webapp_id        BIGINT NOT NULL,
+    slide_index      INT NOT NULL,
+    title            VARCHAR(255),
+    body_text        TEXT,
+    image_url        VARCHAR(500),
+    audio_url        VARCHAR(500),
+    duration_seconds INT DEFAULT 30,
+    status           ENUM('ok','replaced','pending') DEFAULT 'ok',
+    created_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_webinar (webinar_id)
+);
+```
+
+### F2. Render-Pipeline erweitern
+**Datei:** `VideoRenderService.php` (+ `WebinarWizardController.php`)
+- Vor dem FFmpeg-Render: jede Folie als Zeile in `webinar_slides` speichern
+- Felder: title, body_text (Skript-Segment), image_url (generiertes Slide-Bild), audio_url (ElevenLabs-Segment), duration_seconds
+
+### F3. Folien-Galerie im Admin-Editor
+**Datei:** neue JS-Datei `admin-webinar-slides.js` (~250 Zeilen)
+- Tab "Folien" im `openWebinarEditor()` Modal
+- Zeigt alle Folien als Grid: Vorschau-Bild + Titel + Dauer + Status-Badge
+- Pro Folie: `[Vorschau]` Button + `[🔄 Ersetzen]` Button
+
+### F4. "Folie ersetzen" Flow
+```
+Admin klickt "Ersetzen" auf Folie 3
+    ↓
+Modal: KI schlägt neuen Text vor (basierend auf Titel + RAG-Kontext)
+    ↓
+Admin bestätigt / bearbeitet Text
+    ↓
+POST /api/v1/admin/webinars/{id}/slides/{slide_id}/replace
+    → ElevenLabs: nur dieses Audio-Segment neu generieren
+    → Slide-Bild neu generieren (fal.ai)
+    → FFmpeg: nur dieses Segment ins Video einbauen (splice)
+    → webinar_slides.status = 'replaced'
+    ↓
+Fertig — kein Komplett-Neurender nötig (spart ~30 Credits)
+```
+
+### F5. Neuer API-Endpunkt
+`POST /api/v1/admin/webinars/{id}/slides/{slide_id}/replace`
+- Nimmt: `{ new_text, new_title }`
+- Gibt zurück: `{ new_audio_url, new_image_url, credits_used }`
 
 ### Reihenfolge der Umsetzung
-1. W3 — DB-Migration (5 Min, kein Risiko)
-2. W2 — `admin-webinar-4pages.js` neu erstellen (~2h)
-3. W1 — `_createWebinar()` anpassen (~30 Min)
-4. W4 — Controller erweitern (~1h)
-5. W5 — Pipeline-Test (~30 Min)
+1. F1 — DB-Tabelle erstellen (5 Min)
+2. F2 — Render-Pipeline erweitern (~2h)
+3. F3 — Folien-Galerie UI (~2h)
+4. F4/F5 — Ersetzen-Flow + API (~3h)
 
-**Geschätzter Aufwand gesamt: ~4 Stunden**
+**Aufwand gesamt: ~7 Stunden | Priorität: Nach Launch (Q2 2026)**
 
 ---
 
@@ -223,6 +287,7 @@ ALTER TABLE landing_pages
 
 | Feature | Quelle |
 |---------|--------|
+| Webinar Folien-Editor (Variante A) | TODO F1-F5 oben |
 | Admin Onboarding (Plattform-Tour + Quick-Start) | ADMIN_QUICKSTART.md |
 | Push Notifications (Web-Push + Service Worker) | Phase 1 geplant |
 | Remotion Video-Generierung | REMOTION.md |
@@ -242,9 +307,11 @@ ALTER TABLE landing_pages
 | Frontend-Seiten (58) | ✅ 100% fertig |
 | Backend-Controller (44) | ✅ 100% fertig |
 | Auth & DB-Schema | ✅ Korrekt |
+| RAG-Integration im Webinar-Wizard | ✅ Bereits fertig (v2.1) |
 | Server-Konfiguration (5 Tasks) | 🔴 ~4 Std offen |
 | Webinar KI-Funnel (4-Seiten-Wizard) | 🟡 ~4 Std offen |
+| Webinar Folien-Editor (Variante A) | 🟡 ~7 Std — Q2 2026 |
 | Post-Launch Features (9) | 🟢 Q2-Q3 2026 |
 
-**Plattform-Completion: ~94%**
+**Plattform-Completion: ~93%**
 **Verbleibende Arbeit bis Launch: ~8 Stunden (Server-Config + Webinar-Wizard)**
