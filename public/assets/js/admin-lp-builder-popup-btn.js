@@ -1,7 +1,6 @@
 /**
- * glulando.de — Popup Button Enhancement v1.0
- * Echtes Modal-Popup mit Overlay im Builder-Preview
- * Erweiterte Settings: Slider, Ausrichtung, Popup-Inhalt
+ * glulando.de — Popup Button Enhancement v1.1
+ * fix: YouTube nocookie embed + URL-Normalisierung
  */
 (function() {
     var E = window.LPBuilderElements;
@@ -9,6 +8,20 @@
     if (!E || !S) return;
 
     function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+    /** Normalize YouTube/Vimeo URLs to embeddable format */
+    function normalizeVideoUrl(url) {
+        if (!url) return '';
+        var m;
+        // youtube.com/watch?v=ID or youtu.be/ID
+        m = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube-nocookie\.com\/embed\/)([a-zA-Z0-9_-]{11})/);
+        if (m) return 'https://www.youtube-nocookie.com/embed/' + m[1] + '?rel=0&autoplay=1';
+        // vimeo.com/ID or player.vimeo.com/video/ID
+        m = url.match(/(?:vimeo\.com\/|player\.vimeo\.com\/video\/)(\d+)/);
+        if (m) return 'https://player.vimeo.com/video/' + m[1] + '?autoplay=1';
+        // already an embed or other URL — return as-is
+        return url;
+    }
 
     /* ── Override Renderer ── */
     var _render = E.render;
@@ -50,7 +63,7 @@
         var headline = btn.dataset.popupHeadline || '';
         var text = btn.dataset.popupText || '';
 
-        closePopup(); // nur 1 Popup gleichzeitig
+        closePopup();
 
         var overlay = document.createElement('div');
         overlay.id = 'gl-popup-overlay';
@@ -60,14 +73,13 @@
         var modal = document.createElement('div');
         modal.style.cssText = 'background:#fff;border-radius:16px;width:100%;max-width:640px;max-height:85vh;overflow-y:auto;position:relative;box-shadow:0 25px 60px rgba(0,0,0,.3);animation:glPopSlideUp .3s ease';
 
-        // Close button
         var closeBtn = '<button onclick="LPBuilderPopupBtn.close()" style="position:absolute;top:12px;right:12px;z-index:10;width:36px;height:36px;border-radius:50%;border:none;background:rgba(0,0,0,.08);color:#64748b;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .15s" onmouseover="this.style.background=\'rgba(0,0,0,.15)\'" onmouseout="this.style.background=\'rgba(0,0,0,.08)\'"><i class="fas fa-times"></i></button>';
 
         var inner = '';
         if (type === 'video') {
-            var src = content || '';
+            var src = normalizeVideoUrl(content);
             if (src) {
-                inner = closeBtn + '<div style="padding:0"><div style="position:relative;padding-bottom:56.25%;border-radius:16px;overflow:hidden"><iframe src="' + esc(src) + '" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" allowfullscreen></iframe></div></div>';
+                inner = closeBtn + '<div style="padding:0"><div style="position:relative;padding-bottom:56.25%;border-radius:16px;overflow:hidden;background:#000"><iframe src="' + esc(src) + '" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen></iframe></div></div>';
             } else {
                 inner = closeBtn + '<div style="padding:48px;text-align:center"><i class="fas fa-play-circle" style="font-size:48px;color:#cbd5e1;margin-bottom:12px"></i><p style="color:#94a3b8;font-size:14px">Keine Video-URL eingetragen</p></div>';
             }
@@ -89,7 +101,6 @@
         overlay.appendChild(modal);
         document.body.appendChild(overlay);
 
-        // CSS Animations einfuegen (einmalig)
         if (!document.getElementById('gl-popup-css')) {
             var style = document.createElement('style');
             style.id = 'gl-popup-css';
@@ -105,12 +116,10 @@
 
     /* ── Override Settings Panel ── */
     var _showEl = S.showElement;
-    var origCur = null;
     S.showElement = function(el, si, ci, ei) {
         if (el.type !== 'popup_button') return _showEl(el, si, ci, ei);
         _showEl(el, si, ci, ei);
-        origCur = { si: si, ci: ci, ei: ei, el: el };
-        S._cur = origCur;
+        S._cur = { si: si, ci: ci, ei: ei, el: el };
         var panel = document.querySelector('#builder-settings .b-set-body');
         if (!panel) return;
         panel.innerHTML = popupBtnSettings(el.content || {}, el.styles || {});
@@ -118,18 +127,15 @@
 
     function popupBtnSettings(c, s) {
         var h = '';
-        // Button Text
         h += grp('Button-Text', '<input type="text" value="' + esc(c.text || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'text\',this.value)">');
-        // Popup Typ
         h += grp('Popup-Typ', '<select onchange="LPBuilderSettings.updateAndRefresh(\'content\',\'popup_type\',this.value)">'
             + opt('video', 'Video', c.popup_type) + opt('text', 'Text / Info', c.popup_type)
             + opt('form', 'Formular (HTML)', c.popup_type) + opt('checkout', 'Checkout / Link', c.popup_type)
             + '</select>');
-        // Popup-Content je nach Typ
         var pt = c.popup_type || 'video';
         if (pt === 'video') {
-            h += grp('Video Embed-URL', '<input type="text" value="' + esc(c.popup_content || '') + '" placeholder="https://youtube.com/embed/..." onchange="LPBuilderSettings.updateEl(\'content\',\'popup_content\',this.value)">'
-                + '<p class="b-set-hint">YouTube, Vimeo, Loom etc.</p>');
+            h += grp('Video URL', '<input type="text" value="' + esc(c.popup_content || '') + '" placeholder="https://www.youtube.com/watch?v=... oder Embed-URL" onchange="LPBuilderSettings.updateEl(\'content\',\'popup_content\',this.value)">'
+                + '<p class="b-set-hint">YouTube, Vimeo, Loom — wird automatisch konvertiert</p>');
         } else if (pt === 'text') {
             h += grp('Popup Headline', '<input type="text" value="' + esc(c.popup_headline || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'popup_headline\',this.value)">');
             h += grp('Popup Text', '<textarea rows="4" onchange="LPBuilderSettings.updateEl(\'content\',\'popup_text\',this.value)">' + esc(c.popup_text || '') + '</textarea>');
@@ -141,20 +147,14 @@
         } else if (pt === 'checkout') {
             h += grp('Checkout URL', '<input type="text" value="' + esc(c.popup_content || '') + '" placeholder="https://..." onchange="LPBuilderSettings.updateEl(\'content\',\'popup_content\',this.value)">');
         }
-        // Separator
         h += '<hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0">';
         h += '<div style="font-weight:700;font-size:12px;color:#8b5cf6;margin-bottom:8px;text-transform:uppercase;letter-spacing:1px">Button Design</div>';
-        // Farben
         h += colorGrp('Button-Farbe', s.bgColor || '#8b5cf6', 'bgColor');
         h += colorGrp('Textfarbe', s.color || '#ffffff', 'color');
-        // Slider: Schriftgroesse
         h += slider('Schriftgroesse', parseInt(s.fontSize) || 18, 12, 32, 'px', 'fontSize');
-        // Slider: Rundung
         h += slider('Rundung', parseInt(s.borderRadius) || 12, 0, 50, 'px', 'borderRadius');
-        // Breite
         h += grp('Breite', '<select onchange="LPBuilderSettings.updateAndRefresh(\'styles\',\'btnWidth\',this.value)">'
             + opt('auto', 'Auto', s.btnWidth) + opt('100%', 'Volle Breite', s.btnWidth) + '</select>');
-        // Ausrichtung
         var aligns = [['left','fa-align-left'],['center','fa-align-center'],['right','fa-align-right']];
         var cur = s.textAlign || 'center';
         h += grp('Ausrichtung', '<div class="b-set-align">' + aligns.map(function(a) {
@@ -163,7 +163,6 @@
         return h;
     }
 
-    /* ── Helpers ── */
     function grp(label, inner) { return '<div class="b-set-group"><label>' + label + '</label>' + inner + '</div>'; }
     function opt(val, text, cur) { return '<option value="' + val + '"' + (val === cur ? ' selected' : '') + '>' + text + '</option>'; }
     function colorGrp(label, val, key) {
