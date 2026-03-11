@@ -1,7 +1,7 @@
 /**
  * glulando.de — Preview V2 Elements Patch v1.1
  * Adds order_bump + other V2 element rendering to preview iframe
- * v1.1 — checkout_url redirect on checkbox change
+ * v1.1 — checkout_url redirect on checkbox click
  */
 (function() {
     if (typeof LPBuilder === 'undefined' || !LPBuilder.openPreview) return;
@@ -29,24 +29,17 @@
                                 var rendered = renderV2Preview(el);
                                 if (rendered) placeholders[elIdx].innerHTML = rendered;
                             }
-                            /* Bind checkout redirect for order_bump checkboxes */
-                            if (el.type === 'order_bump' && el.content && el.content.checkout_url) {
-                                var cb = placeholders[elIdx].querySelector('input[type="checkbox"]');
-                                if (cb) {
-                                    cb.dataset.checkoutUrl = el.content.checkout_url;
-                                    cb.addEventListener('change', function() {
-                                        if (this.checked && this.dataset.checkoutUrl) {
-                                            window.open(this.dataset.checkoutUrl, '_blank');
-                                        }
-                                    });
-                                }
-                            }
                         }
                         elIdx++;
                     });
                 });
             });
-        }, 250);
+
+            /* Inject order_bump checkout redirect script */
+            var script = doc.createElement('script');
+            script.textContent = 'document.querySelectorAll("[data-ob-url]").forEach(function(cb){cb.addEventListener("change",function(){if(this.checked&&this.dataset.obUrl){window.top.location.href=this.dataset.obUrl}})});';
+            doc.body.appendChild(script);
+        }, 200);
     };
 
     function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
@@ -55,6 +48,12 @@
         var c = el.content || {}, t = el.type;
         var fn = V2_RENDERERS[t];
         return fn ? fn(c) : null;
+    }
+
+    /* Helper: build checkbox with data-ob-url for redirect */
+    function obCheckbox(c, col, size) {
+        var url = c.checkout_url || '';
+        return '<input type="checkbox" '+(c.checked?'checked':'')+' data-ob-url="'+esc(url)+'" style="margin-top:3px;width:'+size+'px;height:'+size+'px;accent-color:'+col+';cursor:pointer">';
     }
 
     var V2_RENDERERS = {
@@ -78,7 +77,7 @@
             if (v === 'minimal') {
                 return '<div style="border:2px dashed '+col+';border-radius:12px;padding:16px;background:'+col+'0a">'
                     + '<label style="display:flex;gap:10px;align-items:start;cursor:pointer">'
-                    + '<input type="checkbox" style="margin-top:3px;width:18px;height:18px;accent-color:'+col+'">'
+                    + obCheckbox(c, col, 18)
                     + '<div style="flex:1"><div style="font-weight:700;font-size:15px">'+esc(c.title||'')+'</div>'
                     + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
                     + '<div style="margin-top:6px">'+price+'</div>'
@@ -89,7 +88,7 @@
                 return '<div style="border:2px solid '+col+';border-radius:16px;overflow:hidden;background:#fff">'
                     + (badge ? '<div style="background:'+col+';color:#fff;text-align:center;font-size:12px;font-weight:700;padding:6px">'+esc(badge)+'</div>' : '')
                     + '<div style="padding:16px"><label style="display:flex;gap:12px;align-items:start;cursor:pointer">'
-                    + '<input type="checkbox" style="margin-top:3px;width:20px;height:20px;accent-color:'+col+'">'
+                    + obCheckbox(c, col, 20)
                     + img + '<div style="flex:1"><div style="font-weight:700;font-size:16px">'+esc(c.title||'')+'</div>'
                     + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
                     + benefits + '<div style="margin-top:8px">'+price+'</div>'
@@ -101,7 +100,7 @@
                 return '<div style="position:relative;border:2px solid '+col+';border-radius:16px;padding:20px;padding-top:28px;background:'+col+'08">'
                     + (badge ? '<div style="position:absolute;top:-1px;right:20px;background:'+col+';color:#fff;font-size:11px;font-weight:700;padding:4px 14px;border-radius:0 0 8px 8px">'+esc(badge)+'</div>' : '')
                     + '<label style="display:flex;gap:12px;align-items:start;cursor:pointer">'
-                    + '<input type="checkbox" style="margin-top:3px;width:20px;height:20px;accent-color:'+col+'">'
+                    + obCheckbox(c, col, 20)
                     + img + '<div style="flex:1"><div style="font-weight:700;font-size:16px">'+esc(c.title||'')+'</div>'
                     + '<div style="font-size:13px;color:#78716c;margin-top:2px">'+esc(c.desc||'')+'</div>'
                     + benefits + '<div style="margin-top:8px">'+price+'</div>'
@@ -110,10 +109,12 @@
                     + '</div></label></div>';
             }
             /* premium */
+            var url = c.checkout_url || '';
             return '<div style="position:relative;border:2px solid '+col+';border-radius:20px;overflow:hidden;background:linear-gradient(135deg,'+col+'10,'+col+'05);'+(c.animate?'box-shadow:0 0 15px '+col+'66':'')+'">'
                 + (badge ? '<div style="background:linear-gradient(135deg,'+col+','+col+'cc);color:#fff;text-align:center;font-size:13px;font-weight:700;padding:8px;letter-spacing:.5px"><i class="fas fa-fire" style="margin-right:4px"></i>'+esc(badge)+'</div>' : '')
                 + '<div style="padding:20px"><label style="display:flex;gap:14px;align-items:start;cursor:pointer">'
-                + '<div style="margin-top:2px;width:24px;height:24px;border-radius:6px;border:2px solid '+col+';display:flex;align-items:center;justify-content:center;flex-shrink:0;background:#fff"><span style="color:#fff;font-size:12px;opacity:0">&#10003;</span></div>'
+                + '<input type="checkbox" '+(c.checked?'checked':'')+' data-ob-url="'+esc(url)+'" style="position:absolute;opacity:0;width:0;height:0">'
+                + '<div style="margin-top:2px;width:24px;height:24px;border-radius:6px;border:2px solid '+col+';display:flex;align-items:center;justify-content:center;flex-shrink:0;background:'+(c.checked?col:'#fff')+'"><span style="color:#fff;font-size:12px;'+(c.checked?'':'opacity:0')+'">&#10003;</span></div>'
                 + (hasImg ? '<img src="'+esc(c.image_url)+'" style="width:80px;height:80px;object-fit:cover;border-radius:12px;flex-shrink:0;border:2px solid '+col+'33">' : '')
                 + '<div style="flex:1"><div style="font-weight:800;font-size:17px;line-height:1.3">'+esc(c.title||'')+'</div>'
                 + '<div style="font-size:13px;color:#64748b;margin-top:4px;line-height:1.4">'+esc(c.desc||'')+'</div>'
