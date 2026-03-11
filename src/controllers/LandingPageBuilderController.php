@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v2.3
- * + Countdown V2 (4 Varianten, 5 Ablauf-Aktionen)
+ * glulando.de — Visual Page Builder Controller v2.4
+ * + Icon V2: Emoji + FA support in publish renderer
  */
 namespace Glulando\Controllers;
 
@@ -142,9 +142,30 @@ class LandingPageBuilderController
             case 'countdown': return CountdownRenderer::render($c);
             case 'html':return ($c['html']??'')."\n";
             case 'price_box':$h="<div style=\"background:#fff;border:2px solid #e2e8f0;border-radius:16px;padding:32px;text-align:center\"><h3>".htmlspecialchars($c['title']??'')."</h3><div style=\"font-size:36px;font-weight:800;color:{$p};margin:8px 0 16px\">".htmlspecialchars($c['price']??'')."</div><ul style=\"list-style:none;padding:0;margin-bottom:24px\">";foreach($c['features']??[] as $f)$h.="<li style=\"padding:6px 0;border-bottom:1px solid #f3f4f6\">\xe2\x9c\x93 ".htmlspecialchars(is_array($f)?($f['text']??''):$f)."</li>";return $h."</ul><a href=\"".htmlspecialchars($c['buttonUrl']??'#')."\" style=\"display:inline-block;background:{$p};color:#fff;padding:12px 28px;border-radius:10px;font-weight:700;text-decoration:none\">".htmlspecialchars($c['buttonText']??'Kaufen')."</a></div>\n";
-            case 'icon':$ic=htmlspecialchars($c['icon']??'fa-star');$sz=$c['size']??$s['fontSize']??'48px';$cl=$s['color']??$p;$al=$s['textAlign']??'center';$tx=!empty($c['text'])?'<div style="margin-top:8px;font-size:14px">'.htmlspecialchars($c['text']).'</div>':'';return "<div style=\"text-align:{$al}\"><i class=\"fas {$ic}\" style=\"font-size:{$sz};color:{$cl}\"></i>{$tx}</div>\n";
+            case 'icon': return $this->rIconV2($c, $s, $p);
             default:return PageElementRendererV2::render($el, $p) ?? '';
         }
+    }
+
+    /* ─── Icon V2: Emoji + FontAwesome ─── */
+    private function rIconV2(array $c, array $s, string $p): string
+    {
+        $icon = $c['icon'] ?? "\xe2\xad\x90";
+        $sz = $c['size'] ?? $s['fontSize'] ?? '48px';
+        $cl = $s['color'] ?? $p;
+        $al = $s['textAlign'] ?? 'center';
+        $tx = !empty($c['text']) ? '<div style="margin-top:8px;font-size:14px">' . htmlspecialchars($c['text']) . '</div>' : '';
+
+        $isFA = str_starts_with($icon, 'fa-');
+        if ($isFA) {
+            $brands = ['fa-facebook','fa-instagram','fa-twitter','fa-youtube','fa-linkedin','fa-tiktok','fa-whatsapp','fa-telegram','fa-discord','fa-pinterest','fa-snapchat','fa-twitch','fa-reddit','fa-github','fa-spotify','fa-apple','fa-google','fa-amazon','fa-paypal','fa-stripe'];
+            $cls = in_array($icon, $brands) ? 'fab' : 'fas';
+            $iconHtml = '<i class="' . $cls . ' ' . htmlspecialchars($icon) . '" style="font-size:' . $sz . ';color:' . $cl . '"></i>';
+        } else {
+            $iconHtml = '<span style="font-size:' . $sz . ';line-height:1.2;display:inline-block">' . $icon . '</span>';
+        }
+
+        return "<div style=\"text-align:{$al}\">{$iconHtml}{$tx}</div>\n";
     }
 
     /* ─── FAQ V2: 3 Varianten ─── */
