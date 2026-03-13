@@ -1,5 +1,5 @@
 {
-  "version": "20260313-v174",
+  "version": "20260313-v176",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -55,6 +55,7 @@
     "admin-lp-builder-list-v2.js",
     "admin-lp-builder-video-fx.js",
     "admin-lp-builder-popup-btn.js",
+    "admin-lp-builder-progress-v2.js",
     "admin-lp-builder-patches.js",
     "admin-lp-builder-start.js",
     "admin-lp-builder-page.js",
@@ -65,6 +66,8 @@
     "admin-lp-builder-testimonial-preview.js",
     "admin-lp-builder-pricing-preview.js",
     "admin-lp-builder-video-preview.js",
+    "admin-lp-builder-preview-extended.js",
+    "admin-lp-builder-preview-ext-patch.js",
     "admin-lp-builder-image-fx.js",
     "admin-lp-builder-dnd-fix.js",
     "admin-lp-builder-credits.js",
