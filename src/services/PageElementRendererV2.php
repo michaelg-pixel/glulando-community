@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Page Element Renderer V2 v1.8
- * v1.8 — progress_bar → ProgressBarRendererV2 (6 variants + animations)
+ * glulando.de — Page Element Renderer V2 v1.9
+ * v1.9 — cookie_banner → CookieBannerRenderer (6 variants)
  */
 namespace Glulando\Services;
 
@@ -28,7 +28,7 @@ class PageElementRendererV2
             'before_after'   => self::rBeforeAfter($c),
             'carousel'       => self::rCarousel($c),
             'alert_box'      => self::rAlert($c),
-            'cookie_banner'  => self::rCookie($c),
+            'cookie_banner'  => CookieBannerRenderer::render($c),
             default          => null,
         };
     }
@@ -180,13 +180,6 @@ class PageElementRendererV2
     {
         $colors=['info'=>['#dbeafe','#1d4ed8','&#8505;'],'warning'=>['#fef3c7','#92400e','&#9888;'],'success'=>['#d1fae5','#065f46','&#10003;'],'error'=>['#fee2e2','#991b1b','&#10005;']];$col=$colors[$c['type']??'info']??$colors['info'];
         return '<div style="background:'.$col[0].';color:'.$col[1].';border-radius:12px;padding:14px 16px;display:flex;align-items:start;gap:10px"><span style="font-size:18px">'.$col[2].'</span><div style="flex:1;font-size:14px">'.self::e($c['text']??'').'</div></div>'."\n";
-    }
-
-    private static function rCookie(array $c): string
-    {
-        $uid='cb_'.substr(md5((string)microtime(true)),0,6);$text=self::e($c['text']??'');$lu=self::e($c['link_url']??'/datenschutz');$lt=self::e($c['link_text']??'Datenschutz');$ba=self::e($c['btn_accept']??'Akzeptieren');$bd=self::e($c['btn_decline']??'Ablehnen');
-        $h='<div id="'.$uid.'" style="position:fixed;bottom:0;left:0;right:0;z-index:9999;background:#1e293b;padding:16px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div style="color:#e2e8f0;font-size:13px;flex:1;min-width:200px">&#127850; '.$text.' <a href="'.$lu.'" style="color:#93c5fd;text-decoration:underline">'.$lt.'</a></div><div style="display:flex;gap:8px"><button onclick="document.getElementById(\''.$uid.'\').remove();localStorage.setItem(\'gl_cookies\',\'1\')" style="background:#10b981;color:#fff;padding:8px 16px;border:none;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer">'.$ba.'</button><button onclick="document.getElementById(\''.$uid.'\').remove()" style="background:#475569;color:#fff;padding:8px 16px;border:none;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer">'.$bd.'</button></div></div>';
-        return $h.'<script>if(localStorage.getItem("gl_cookies")==="1")document.getElementById("'.$uid.'").remove()</script>'."\n";
     }
 
     private static function darken(string $hex): string
