@@ -1,6 +1,6 @@
 /**
- * glulando.de — Page Builder Settings V2 v1.9
- * v1.9 — fix: clear S._cur for non-V2 elements to prevent panel jumping
+ * glulando.de — Page Builder Settings V2 v2.0
+ * v2.0 — before_after: image upload buttons with thumbnail preview
  */
 (function() {
     var S = window.LPBuilderSettings;
@@ -41,6 +41,18 @@
     function sf(l,v,opts,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><select onchange="LPBuilderSettings.updateAndRefresh(\''+t+'\',\''+k+'\',this.value)">'+opts.map(function(o){return '<option value="'+o[0]+'"'+(o[0]===v?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></div>'; }
     function cb(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" '+(v?'checked':'')+' onchange="LPBuilderSettings.updateAndRefresh(\''+t+'\',\''+k+'\',this.checked)"> '+l+'</label></div>'; }
     function ta(l,v,k,t) { t=t||'content'; return '<div class="b-set-group"><label>'+l+'</label><textarea rows="3" onchange="LPBuilderSettings.updateEl(\''+t+'\',\''+k+'\',this.value)">'+esc(v)+'</textarea></div>'; }
+
+    /** Image upload field with thumbnail preview for any content key */
+    function imgUpload(label, src, contentKey) {
+        var thumb = src
+            ? '<img src="'+esc(src)+'" style="width:100%;max-height:80px;object-fit:cover;border-radius:6px;margin-bottom:6px;display:block">'
+            : '<div style="border:2px dashed #cbd5e1;border-radius:8px;padding:16px;text-align:center;color:#94a3b8;margin-bottom:6px"><i class="fas fa-cloud-upload-alt" style="font-size:18px;display:block;margin-bottom:4px"></i><span style="font-size:11px">Bild hochladen</span></div>';
+        return '<div class="b-set-group"><label>'+label+'</label>'
+            + thumb
+            + '<input type="file" accept="image/*" onchange="LPBuilderSettings.uploadImageToKey(this,\''+contentKey+'\')" style="font-size:12px">'
+            + '<input type="text" value="'+esc(src)+'" placeholder="oder URL einfuegen" style="margin-top:4px;font-size:12px" onchange="LPBuilderSettings.updateAndRefresh(\'content\',\''+contentKey+'\',this.value)">'
+            + '</div>';
+    }
 
     /* ── Trust Badge Presets ── */
     var BADGE_PRESETS = [
@@ -230,8 +242,10 @@
             return h;
         },
         before_after: function(c) {
-            return tf('Vorher-Bild URL',c.before_src||'','before_src') + tf('Nachher-Bild URL',c.after_src||'','after_src')
-                + tf('Vorher-Label',c.before_label||'Vorher','before_label') + tf('Nachher-Label',c.after_label||'Nachher','after_label');
+            return imgUpload('Vorher-Bild', c.before_src||'', 'before_src')
+                + imgUpload('Nachher-Bild', c.after_src||'', 'after_src')
+                + tf('Vorher-Label', c.before_label||'Vorher', 'before_label')
+                + tf('Nachher-Label', c.after_label||'Nachher', 'after_label');
         },
         carousel: function(c) {
             var items = c.items||[];
