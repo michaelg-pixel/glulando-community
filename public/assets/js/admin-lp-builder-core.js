@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Core v2.5
- * v2.5: star_rating in renderElHtml
+ * glulando.de — Visual Page Builder Core v2.6
+ * v2.6: counter in renderElHtml
  */
 window.LPBuilder = (function() {
     var pageId = 0;
@@ -58,6 +58,7 @@ window.LPBuilder = (function() {
         var text = gs.textColor || '#1f2937';
         var h = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             + '<link href="https://fonts.googleapis.com/css2?family=' + encodeURIComponent(font) + ':wght@400;600;700;800&display=swap" rel="stylesheet">'
+            + '<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">'
             + '<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:"' + font + '",system-ui,sans-serif;color:' + text + ';background:' + bg + ';line-height:1.6}'
             + 'img{max-width:100%;height:auto}a{color:inherit}details summary{cursor:pointer}</style></head><body>';
         data.sections.forEach(function(sec) {
@@ -114,6 +115,16 @@ window.LPBuilder = (function() {
                 var sr = ''; for(var j=1;j<=5;j++) sr += j<=Math.floor(r)?'\u2605':'\u2606';
                 var sub = ''; if(cnt||lb) sub = '<div style="font-size:15px;color:#475569;margin-top:4px;font-weight:600">' + r.toFixed(1) + '/5' + (cnt ? ' \u2014 ' + cnt + (lb ? ' ' + esc(lb) : '') : '') + '</div>';
                 return '<div style="text-align:center;padding:16px"><div style="font-size:28px;color:#f59e0b;letter-spacing:4px">' + sr + '</div>' + sub + '</div>';
+            case 'counter':
+                var col = c.color || primary;
+                var ch = '<div style="display:flex;justify-content:center;gap:40px;flex-wrap:wrap;padding:20px 0">';
+                (c.items||[]).forEach(function(it) {
+                    ch += '<div style="text-align:center">';
+                    if (it.icon) ch += '<i class="fas ' + esc(it.icon) + '" style="color:' + col + ';font-size:20px;margin-bottom:6px;display:block"></i>';
+                    ch += '<div style="font-size:36px;font-weight:800;color:' + col + '">' + esc(it.number||'0') + esc(it.suffix||'') + '</div>';
+                    ch += '<div style="font-size:13px;color:#64748b">' + esc(it.label||'') + '</div></div>';
+                });
+                return ch + '</div>';
             default: return '';
         }
     }
