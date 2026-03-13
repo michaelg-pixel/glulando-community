@@ -1,6 +1,6 @@
 /**
- * glulando.de — Preview V2 Elements v2.4
- * v2.4 — trust_badges preview + presets in settings
+ * glulando.de — Preview V2 Elements v2.5
+ * v2.5 — star_rating preview
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
@@ -145,6 +145,27 @@ function rTrustBadges(c) {
         + badges.map(function(b){return '<div style="background:'+(bg||'#f8fafc')+';border:1px solid #e2e8f0;border-radius:12px;padding:16px 20px;text-align:center;min-width:120px"><div style="width:44px;height:44px;border-radius:50%;background:'+ic+'15;display:flex;align-items:center;justify-content:center;margin:0 auto 8px"><i class="fas '+esc(b.icon||'fa-check')+'" style="font-size:18px;color:'+ic+'"></i></div><span style="font-size:13px;font-weight:600;color:#374151">'+esc(b.label||'')+'</span></div>';}).join('')+'</div>';
 }
 
+/* ─── Star Rating Preview ─── */
+function rStarRating(c) {
+    var rating = parseFloat(c.rating) || 4.5;
+    var count = parseInt(c.count) || 0;
+    var label = c.label || '';
+    var stars = '';
+    for (var i = 1; i <= 5; i++) {
+        if (i <= Math.floor(rating)) stars += '\u2605';
+        else if (i - rating < 1) stars += '\u2605';
+        else stars += '\u2606';
+    }
+    var sub = '';
+    if (count || label) {
+        sub = '<div style="font-size:15px;color:#475569;margin-top:4px;font-weight:600">'
+            + rating.toFixed(1) + '/5'
+            + (count ? ' \u2014 ' + count.toLocaleString('de-DE') + (label ? ' ' + esc(label) : '') : '')
+            + '</div>';
+    }
+    return '<div style="text-align:center;padding:16px"><div style="font-size:28px;color:#f59e0b;letter-spacing:4px">' + stars + '</div>' + sub + '</div>';
+}
+
 /* ─── Popup Button Preview ─── */
 function rPopupBtn(c, s, p) {
     var bg = s.bgColor || p, color = s.color || '#fff', pad = s.padding || '14px 32px';
@@ -195,6 +216,7 @@ function rEl(e,p){
     case 'html':return c.html||'';
     case 'popup_button':return rPopupBtn(c,s,p);
     case 'trust_badges':return rTrustBadges(c);
+    case 'star_rating':return rStarRating(c);
     default:return '<div style="padding:16px;background:#f8fafc;border-radius:8px;text-align:center;color:#9ca3af;font-size:13px">['+t+']</div>';
     }
 }
