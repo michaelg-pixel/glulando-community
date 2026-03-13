@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — VideoWatchBilling v1.0
+ * glulando.de — VideoWatchBilling v1.1
  * Credits abrechnen wenn Member ein Kurs-Video schauen.
- * 1x pro Video pro Tag pro User. Credits gehen vom Admin-Konto ab.
+ * EINMALIG pro Video pro User (nicht täglich).
+ * Credits gehen vom Admin-Konto (webapp_credits) ab.
  */
 
 namespace Glulando\Services;
@@ -12,21 +13,19 @@ use Glulando\Core\Database;
 class VideoWatchBilling
 {
     /**
-     * Prüfe ob dieses Video heute schon abgerechnet wurde.
-     * Falls nein: Credits abbuchen + loggen.
+     * 1 Credit pro Video pro User — einmalig, nie doppelt.
      */
     public static function chargeIfNeeded(int $webappId, int $userId, string $videoId, int $courseId = 0): array
     {
         $db = Database::getInstance();
-        $today = date('Y-m-d');
 
-        // Bereits heute abgerechnet?
+        // Bereits jemals abgerechnet für diesen User + Video?
         $existing = $db->queryOne(
-            "SELECT id FROM video_watch_log WHERE webapp_id = ? AND user_id = ? AND video_id = ? AND watch_date = ?",
-            [$webappId, $userId, $videoId, $today]
+            "SELECT id FROM video_watch_log WHERE webapp_id = ? AND user_id = ? AND video_id = ?",
+            [$webappId, $userId, $videoId]
         );
         if ($existing) {
-            return ['charged' => false, 'credits' => 0, 'reason' => 'already_charged_today'];
+            return ['charged' => false, 'credits' => 0, 'reason' => 'already_charged'];
         }
 
         // Credit-Kosten ermitteln
@@ -46,10 +45,10 @@ class VideoWatchBilling
         $balance = (int) ($creditRow->balance ?? 0);
 
         if ($balance < $cost) {
-            // Nicht genug Credits — trotzdem loggen
+            // Loggen aber nicht chargen
             $db->execute(
-                "INSERT INTO video_watch_log (webapp_id, user_id, video_id, course_id, watch_date, credits_charged, charged_to) VALUES (?, ?, ?, ?, ?, 0, 'admin')",
-                [$webappId, $userId, $videoId, $courseId, $today]
+                "INSERT IGNORE INTO video_watch_log (webapp_id, user_id, video_id, course_id, watch_date, credits_charged, charged_to) VALUES (?, ?, ?, ?, CURDATE(), 0, 'admin')",
+                [$webappId, $userId, $videoId, $courseId]
             );
             return ['charged' => false, 'credits' => 0, 'reason' => 'insufficient_credits'];
         }
@@ -68,10 +67,10 @@ class VideoWatchBilling
             [$webappId, $userId, -$cost, "Video-Wiedergabe (Video #{$videoId})", (int) $newBalance->balance]
         );
 
-        // Watch-Log
+        // Watch-Log (einmalig)
         $db->execute(
-            "INSERT INTO video_watch_log (webapp_id, user_id, video_id, course_id, watch_date, credits_charged, charged_to) VALUES (?, ?, ?, ?, ?, ?, 'admin')",
-            [$webappId, $userId, $videoId, $courseId, $today, $cost]
+            "INSERT IGNORE INTO video_watch_log (webapp_id, user_id, video_id, course_id, watch_date, credits_charged, charged_to) VALUES (?, ?, ?, ?, CURDATE(), ?, 'admin')",
+            [$webappId, $userId, $videoId, $courseId, $cost]
         );
 
         return ['charged' => true, 'credits' => $cost, 'balance' => (int) $newBalance->balance];
