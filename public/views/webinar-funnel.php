@@ -1,9 +1,8 @@
 <?php
 /**
- * webinar-funnel.php — Immersive Evergreen Webinar Funnel v2.0
- * v2.0 — 2026-03-13: Evergreen-Only + KI-Chat Integration
- * Seiten: live, replay, danke
- * Variablen: $webinar, $cfg, $page, $fakeChats (live), $tyConfig (danke)
+ * webinar-funnel.php — Immersive Evergreen Webinar Funnel v3.0
+ * v3.0 — CTA mit Ablauf-Countdown + Urgency
+ * v2.0 — Evergreen-Only + KI-Chat
  */
 $w = $webinar;
 $accent = $cfg['accent_color'] ?? '#6366f1';
@@ -16,6 +15,8 @@ $chatsJson = json_encode($fakeChats ?? []);
 $viewerBase = (int)($w->fake_viewer_count ?? 47);
 $viewerGrowth = (float)($w->fake_viewer_growth ?? 0.1);
 $ctaTimestamp = (int)($w->cta_timestamp ?? 0);
+$ctaExpiresAfter = (int)($w->cta_expires_after ?? 0);
+$ctaUrgency = htmlspecialchars($w->cta_urgency_text ?? 'Angebot endet in');
 $ctaText = htmlspecialchars($w->cta_text ?? '');
 $ctaBtnText = htmlspecialchars($w->cta_button_text ?? 'Jetzt sichern');
 $ctaUrl = htmlspecialchars($w->cta_url ?? '');
@@ -23,7 +24,6 @@ $scarcityText = htmlspecialchars($w->scarcity_text ?? '');
 $scarcityAt = (int)($w->scarcity_at_second ?? 0);
 $webinarId = (int)($w->id ?? 0);
 $chatEnabled = (bool)($w->chat_enabled ?? true);
-$coachName = htmlspecialchars($cfg['coach_name'] ?? 'Coach');
 $ytId = '';
 if (preg_match('/(?:v=|\/)([\w-]{11})/', $videoUrl, $m)) $ytId = $m[1];
 ?><!DOCTYPE html>
@@ -52,7 +52,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .video-placeholder{text-align:center;color:var(--muted)}
 .video-placeholder .icon{font-size:48px;margin-bottom:12px}
 .chat-side{width:340px;display:flex;flex-direction:column;background:var(--surface);border-left:1px solid rgba(255,255,255,.06)}
-.chat-header{padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.06);font-weight:600;font-size:14px;display:flex;align-items:center;gap:8px}
 .chat-tabs{display:flex;gap:0;padding:0 12px;border-bottom:1px solid rgba(255,255,255,.06)}
 .chat-tab{flex:1;padding:10px 8px;text-align:center;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;transition:all .2s}
 .chat-tab.active{color:var(--accent);border-bottom-color:var(--accent)}
@@ -77,9 +76,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .chat-send:disabled{opacity:.5;cursor:not-allowed}
 .cta-bar{position:fixed;bottom:0;left:0;right:0;background:linear-gradient(135deg,var(--accent),#7c3aed);padding:16px 24px;display:flex;align-items:center;justify-content:center;gap:16px;transform:translateY(100%);transition:transform .5s cubic-bezier(.22,1,.36,1);z-index:50;box-shadow:0 -4px 24px rgba(0,0,0,.4)}
 .cta-bar.visible{transform:translateY(0)}
+.cta-bar.expired{background:linear-gradient(135deg,#374151,#4b5563);pointer-events:none}
 .cta-bar .label{font-size:15px;font-weight:500;color:rgba(255,255,255,.9)}
+.cta-countdown{font-size:14px;font-weight:700;color:#fbbf24;font-variant-numeric:tabular-nums;min-width:60px;text-align:center}
 .cta-btn{display:inline-block;background:#fff;color:#1e293b;padding:12px 28px;border-radius:8px;font-weight:700;text-decoration:none;font-size:15px;transition:transform .15s}
 .cta-btn:hover{transform:scale(1.03)}
+.cta-btn.expired{opacity:.5;pointer-events:none;background:#9ca3af}
 .scarcity-strip{background:#dc2626;color:#fff;text-align:center;padding:8px;font-size:13px;font-weight:600;display:none}
 .scarcity-strip.visible{display:block}
 .danke-wrap{display:flex;align-items:center;justify-content:center;min-height:calc(100vh - 45px);padding:40px 20px;text-align:center}
@@ -104,14 +106,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 <body>
 
 <?php if($isDanke): ?>
-<div class="top-bar">
-  <span style="font-weight:600;font-size:14px;"><?=$title?></span>
-</div>
+<div class="top-bar"><span style="font-weight:600;font-size:14px;"><?=$title?></span></div>
 <div class="danke-wrap">
   <div class="danke-card">
     <div class="emoji">✅</div>
     <h2><?=htmlspecialchars($tyConfig['headline'] ?? 'Vielen Dank!')?></h2>
-    <p><?=htmlspecialchars($tyConfig['text'] ?? 'Du hast den richtigen Schritt gemacht. Wir sehen uns auf der anderen Seite!')?></p>
+    <p><?=htmlspecialchars($tyConfig['text'] ?? 'Du hast den richtigen Schritt gemacht.')?></p>
     <?php if(!empty($tyConfig['cta_url'])): ?>
       <a href="<?=htmlspecialchars($tyConfig['cta_url'])?>" class="cta-btn"><?=htmlspecialchars($tyConfig['cta_text'] ?? 'Weiter')?></a>
     <?php endif; ?>
@@ -135,9 +135,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
   <div class="video-area">
     <div class="video-wrap">
       <?php if($ytId): ?>
-        <iframe id="ytPlayer" src="https://www.youtube.com/embed/<?=$ytId?>?autoplay=1&rel=0&modestbranding=1&enablejsapi=1" allow="autoplay;fullscreen;encrypted-media" allowfullscreen></iframe>
+        <iframe src="https://www.youtube.com/embed/<?=$ytId?>?autoplay=1&rel=0&modestbranding=1&enablejsapi=1" allow="autoplay;fullscreen;encrypted-media" allowfullscreen></iframe>
       <?php elseif(!empty($videoUrl)): ?>
-        <video id="videoEl" src="<?=htmlspecialchars($videoUrl)?>" controls autoplay playsinline></video>
+        <video src="<?=htmlspecialchars($videoUrl)?>" controls autoplay playsinline></video>
       <?php else: ?>
         <div class="video-placeholder"><div class="icon">🎬</div><p>Gleich geht's los...</p></div>
       <?php endif; ?>
@@ -150,8 +150,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
       <div class="chat-tab active" data-tab="community">💬 Chat</div>
       <div class="chat-tab" data-tab="ai">🤖 Fragen</div>
     </div>
-
-    <!-- Community/Fake Chat -->
     <div class="chat-panel active" id="panel-community">
       <div class="chat-messages" id="chatBox"></div>
       <div class="chat-input-wrap">
@@ -159,14 +157,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
         <button class="chat-send" id="chatSend">Senden</button>
       </div>
     </div>
-
-    <!-- KI-Chat -->
     <div class="chat-panel" id="panel-ai">
       <div class="chat-messages" id="aiChatBox">
-        <div class="chat-msg ai">
-          <div class="name">🤖 KI-Assistent</div>
-          <div class="text">Hi! Ich kenne den Inhalt dieses Webinars. Stell mir gerne Fragen dazu.</div>
-        </div>
+        <div class="chat-msg ai"><div class="name">🤖 KI-Assistent</div><div class="text">Hi! Ich kenne den Inhalt dieses Webinars. Stell mir gerne Fragen dazu.</div></div>
       </div>
       <div class="chat-input-wrap">
         <input class="chat-input" id="aiChatIn" placeholder="Frage zum Webinar stellen..." maxlength="500">
@@ -179,133 +172,119 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 
 <?php if($ctaUrl): ?>
 <div class="cta-bar" id="ctaBar">
-  <?php if($ctaText): ?><span class="label"><?=$ctaText?></span><?php endif; ?>
-  <a href="<?=$ctaUrl?>" class="cta-btn" target="_blank"><?=$ctaBtnText?></a>
+  <span class="label" id="ctaLabel"><?=$ctaText?></span>
+  <span class="cta-countdown" id="ctaCountdown" style="display:none"></span>
+  <a href="<?=$ctaUrl?>" class="cta-btn" id="ctaBtn" target="_blank"><?=$ctaBtnText?></a>
 </div>
 <?php endif; ?>
 
 <script>
 (function(){
-  const WEBINAR_ID = <?=$webinarId?>;
+  const WID = <?=$webinarId?>;
   const fakeChats = <?=$chatsJson?>;
   const chatBox = document.getElementById('chatBox');
   const aiChatBox = document.getElementById('aiChatBox');
   const timerEl = document.getElementById('timer');
   const vcEl = document.getElementById('vc');
   const ctaBar = document.getElementById('ctaBar');
+  const ctaCountdown = document.getElementById('ctaCountdown');
+  const ctaLabel = document.getElementById('ctaLabel');
+  const ctaBtn = document.getElementById('ctaBtn');
   const scarcity = document.getElementById('scarcity');
   const ctaAt = <?=$ctaTimestamp?>;
+  const ctaExpires = <?=$ctaExpiresAfter?>;
+  const ctaUrgency = '<?=$ctaUrgency?>';
   const scarcityAt = <?=$scarcityAt?>;
-  const viewerBase = <?=$viewerBase?>;
-  const growth = <?=$viewerGrowth?>;
-  let sec = 0, chatIdx = 0;
+  const vBase = <?=$viewerBase?>;
+  const vGrowth = <?=$viewerGrowth?>;
+  let sec=0, chatIdx=0, ctaShownAt=0, ctaExpired=false;
 
-  function pad(n){ return String(n).padStart(2,'0'); }
-  function esc(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
-  function timeStr(){ const n=new Date(); return pad(n.getHours())+':'+pad(n.getMinutes()); }
+  function pad(n){return String(n).padStart(2,'0')}
+  function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
+  function timeStr(){const n=new Date();return pad(n.getHours())+':'+pad(n.getMinutes())}
 
-  // ── Tabs ──
-  document.querySelectorAll('.chat-tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.chat-tab').forEach(t => t.classList.remove('active'));
-      document.querySelectorAll('.chat-panel').forEach(p => p.classList.remove('active'));
-      tab.classList.add('active');
-      document.getElementById('panel-' + tab.dataset.tab)?.classList.add('active');
+  // Tabs
+  document.querySelectorAll('.chat-tab').forEach(t=>{
+    t.addEventListener('click',()=>{
+      document.querySelectorAll('.chat-tab').forEach(x=>x.classList.remove('active'));
+      document.querySelectorAll('.chat-panel').forEach(x=>x.classList.remove('active'));
+      t.classList.add('active');
+      document.getElementById('panel-'+t.dataset.tab)?.classList.add('active');
     });
   });
 
-  // ── Timer + Fake Chat + CTA + Scarcity ──
   function tick(){
     sec++;
-    const m = Math.floor(sec/60), s = sec%60;
-    if(timerEl) timerEl.textContent = pad(m)+':'+pad(s);
-    if(vcEl && sec%5===0){
-      const v = Math.round(viewerBase + (sec/60)*growth*viewerBase + (Math.random()*6-3));
-      vcEl.textContent = Math.max(viewerBase, v);
+    const m=Math.floor(sec/60),s=sec%60;
+    if(timerEl)timerEl.textContent=pad(m)+':'+pad(s);
+    if(vcEl&&sec%5===0){const v=Math.round(vBase+(sec/60)*vGrowth*vBase+(Math.random()*6-3));vcEl.textContent=Math.max(vBase,v)}
+    while(chatIdx<fakeChats.length&&fakeChats[chatIdx].show_at_second<=sec){addChat(chatBox,fakeChats[chatIdx].name,fakeChats[chatIdx].message);chatIdx++}
+
+    // CTA erscheinen
+    if(ctaBar&&ctaAt>0&&sec>=ctaAt&&!ctaBar.classList.contains('visible')&&!ctaExpired){
+      ctaBar.classList.add('visible');
+      ctaShownAt=sec;
+      if(ctaExpires>0&&ctaCountdown){ctaCountdown.style.display='inline'}
     }
-    while(chatIdx < fakeChats.length && fakeChats[chatIdx].show_at_second <= sec){
-      addChat(chatBox, fakeChats[chatIdx].name, fakeChats[chatIdx].message);
-      chatIdx++;
+
+    // CTA Countdown + Ablauf
+    if(ctaShownAt>0&&ctaExpires>0&&!ctaExpired){
+      const remaining=ctaExpires-(sec-ctaShownAt);
+      if(remaining<=0){
+        ctaExpired=true;
+        ctaBar.classList.add('expired');
+        if(ctaBtn)ctaBtn.classList.add('expired');
+        if(ctaLabel)ctaLabel.textContent='Angebot abgelaufen';
+        if(ctaCountdown)ctaCountdown.style.display='none';
+        if(ctaBtn)ctaBtn.textContent='Nicht mehr verfuegbar';
+      } else {
+        const rm=Math.floor(remaining/60),rs=remaining%60;
+        if(ctaCountdown)ctaCountdown.textContent=ctaUrgency+' '+pad(rm)+':'+pad(rs);
+      }
     }
-    if(ctaBar && ctaAt > 0 && sec >= ctaAt) ctaBar.classList.add('visible');
-    if(scarcity && scarcityAt > 0 && sec >= scarcityAt) scarcity.classList.add('visible');
+
+    if(scarcity&&scarcityAt>0&&sec>=scarcityAt)scarcity.classList.add('visible');
   }
 
-  function addChat(box, name, text, cls){
-    if(!box) return;
-    const div = document.createElement('div');
-    div.className = 'chat-msg' + (cls ? ' '+cls : '');
-    div.innerHTML = '<div class="name">'+esc(name)+'</div><div class="text">'+esc(text)+'</div><div class="time">'+timeStr()+'</div>';
-    box.appendChild(div);
-    box.scrollTop = box.scrollHeight;
-    return div;
+  function addChat(box,name,text,cls){
+    if(!box)return;
+    const div=document.createElement('div');
+    div.className='chat-msg'+(cls?' '+cls:'');
+    div.innerHTML='<div class="name">'+esc(name)+'</div><div class="text">'+esc(text)+'</div><div class="time">'+timeStr()+'</div>';
+    box.appendChild(div);box.scrollTop=box.scrollHeight;
   }
 
-  // ── Community Chat (lokal) ──
-  const chatIn = document.getElementById('chatIn');
-  const chatSend = document.getElementById('chatSend');
-  if(chatSend) chatSend.addEventListener('click', () => {
-    const v = (chatIn.value||'').trim();
-    if(!v) return;
-    addChat(chatBox, 'Du', v, 'user-msg');
-    chatIn.value = '';
-  });
-  if(chatIn) chatIn.addEventListener('keydown', e => { if(e.key==='Enter'){e.preventDefault();chatSend.click();} });
+  // Community Chat
+  const chatIn=document.getElementById('chatIn'),chatSend=document.getElementById('chatSend');
+  if(chatSend)chatSend.addEventListener('click',()=>{const v=(chatIn.value||'').trim();if(!v)return;addChat(chatBox,'Du',v,'user-msg');chatIn.value=''});
+  if(chatIn)chatIn.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();chatSend.click()}});
 
-  // ── KI-Chat (API) ──
-  const aiIn = document.getElementById('aiChatIn');
-  const aiSend = document.getElementById('aiChatSend');
-  let aiHistory = [];
-  let aiLoading = false;
-
-  async function sendAiMessage(){
-    if(aiLoading) return;
-    const q = (aiIn.value||'').trim();
-    if(!q) return;
-    aiIn.value = '';
-
-    addChat(aiChatBox, 'Du', q, 'user-msg');
-    aiHistory.push({role:'user', content:q});
-
-    // Typing indicator
-    const typing = document.createElement('div');
-    typing.className = 'chat-msg ai typing';
-    typing.innerHTML = '<div class="name">🤖 KI-Assistent</div><div class="text">Denkt nach...</div>';
-    aiChatBox.appendChild(typing);
-    aiChatBox.scrollTop = aiChatBox.scrollHeight;
-
-    aiLoading = true;
-    aiSend.disabled = true;
-
-    try {
-      const host = location.origin;
-      const res = await fetch(host + '/api/v1/webinar-chat/' + WEBINAR_ID, {
-        method: 'POST',
-        headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({message: q, history: aiHistory.slice(-8)})
-      });
-      const data = await res.json();
-      typing.remove();
-      const answer = data?.data?.reply || data?.message || 'Entschuldigung, ich konnte keine Antwort generieren.';
-      addChat(aiChatBox, '🤖 KI-Assistent', answer, 'ai');
-      aiHistory.push({role:'assistant', content: answer});
-    } catch(e) {
-      typing.remove();
-      addChat(aiChatBox, '🤖 KI-Assistent', 'Verbindungsfehler. Bitte versuche es erneut.', 'ai');
-    }
-    aiLoading = false;
-    aiSend.disabled = false;
+  // KI-Chat
+  const aiIn=document.getElementById('aiChatIn'),aiSend=document.getElementById('aiChatSend');
+  let aiH=[],aiL=false;
+  async function sendAi(){
+    if(aiL)return;const q=(aiIn.value||'').trim();if(!q)return;aiIn.value='';
+    addChat(aiChatBox,'Du',q,'user-msg');aiH.push({role:'user',content:q});
+    const typ=document.createElement('div');typ.className='chat-msg ai typing';
+    typ.innerHTML='<div class="name">🤖 KI-Assistent</div><div class="text">Denkt nach...</div>';
+    aiChatBox.appendChild(typ);aiChatBox.scrollTop=aiChatBox.scrollHeight;
+    aiL=true;aiSend.disabled=true;
+    try{
+      const res=await fetch(location.origin+'/api/v1/webinar-chat/'+WID,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:q,history:aiH.slice(-8)})});
+      const data=await res.json();typ.remove();
+      const ans=data?.data?.reply||data?.message||'Entschuldigung, keine Antwort moeglich.';
+      addChat(aiChatBox,'🤖 KI-Assistent',ans,'ai');aiH.push({role:'assistant',content:ans});
+    }catch(e){typ.remove();addChat(aiChatBox,'🤖 KI-Assistent','Verbindungsfehler.','ai')}
+    aiL=false;aiSend.disabled=false;
   }
+  if(aiSend)aiSend.addEventListener('click',sendAi);
+  if(aiIn)aiIn.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();sendAi()}});
 
-  if(aiSend) aiSend.addEventListener('click', sendAiMessage);
-  if(aiIn) aiIn.addEventListener('keydown', e => { if(e.key==='Enter'){e.preventDefault();sendAiMessage();} });
-
-  // ── Replay: CTA sofort ──
   <?php if($isReplay && $ctaUrl): ?>
-    if(ctaBar) ctaBar.classList.add('visible');
+  if(ctaBar){ctaBar.classList.add('visible');ctaShownAt=1;if(ctaExpires>0&&ctaCountdown)ctaCountdown.style.display='inline'}
   <?php endif; ?>
 
-  setInterval(tick, 1000);
+  setInterval(tick,1000);
 })();
 </script>
 <?php endif; ?>
