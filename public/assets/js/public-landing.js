@@ -1,7 +1,6 @@
 /**
- * glulando — Public Landing Page v1.2
- * Route: /p/:slug  (kein Login erforderlich)
- * v1.2: Fix data.data.page Zugriff + KI-generierte Fullpage-HTML Unterstützung
+ * glulando — Public Landing Page v1.3
+ * v1.3: Execute inline scripts after innerHTML (counter animation, countdowns etc.)
  */
 
 async function PagePublicLanding({ slug }, el) {
@@ -22,13 +21,13 @@ async function PagePublicLanding({ slug }, el) {
     if (p.og_image_url) { const m = document.createElement('meta'); m.setAttribute('property','og:image'); m.content=p.og_image_url; document.head.appendChild(m); }
     if (p.custom_css) { const s = document.createElement('style'); s.textContent = p.custom_css; document.head.appendChild(s); }
 
-    // KI-generierte Seiten haben komplettes HTML in body_html
     const isFullPage = p.body_html && (p.body_html.includes('<style') || p.body_html.includes('<!DOCTYPE') || p.body_html.includes('<html'));
     if (isFullPage) {
         el.innerHTML = _lpRenderFull(p);
     } else {
         el.innerHTML = _lpRender(p);
     }
+    _lpExecScripts(el);
     _lpBindEvents(el, p, slug);
 }
 
@@ -40,11 +39,19 @@ async function _lpFetch(slug) {
     } catch { return null; }
 }
 
+/** Re-execute inline <script> tags that innerHTML ignores */
+function _lpExecScripts(container) {
+    const scripts = container.querySelectorAll('script');
+    scripts.forEach(old => {
+        const ns = document.createElement('script');
+        if (old.src) { ns.src = old.src; }
+        else { ns.textContent = old.textContent; }
+        old.parentNode.replaceChild(ns, old);
+    });
+}
+
 function _lpRenderFull(p) {
-    // KI-generierte Seite: body_html ist das komplette Design
-    // Wir extrahieren body-Inhalt + styles und rendern direkt
     let html = p.body_html;
-    // Falls komplettes HTML-Dokument: body extrahieren
     if (html.includes('<body')) {
         const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
         const styleMatch = html.match(/<style[\s\S]*?<\/style>/gi);
