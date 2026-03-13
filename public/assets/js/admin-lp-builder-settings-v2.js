@@ -1,6 +1,6 @@
 /**
- * glulando.de — Page Builder Settings V2 v1.8
- * v1.8 — trust_badges: 8 clickable presets (Vorlagen)
+ * glulando.de — Page Builder Settings V2 v1.9
+ * v1.9 — fix: clear S._cur for non-V2 elements to prevent panel jumping
  */
 (function() {
     var S = window.LPBuilderSettings;
@@ -24,7 +24,7 @@
     };
 
     S.showElement = function(el, si, ci, ei) {
-        if (!PANELS[el.type]) return _show(el, si, ci, ei);
+        if (!PANELS[el.type]) { S._cur = null; return _show(el, si, ci, ei); }
         _show(el, si, ci, ei);
         S._cur = { si:si, ci:ci, ei:ei, el:el };
         var settings = document.getElementById('builder-settings');
