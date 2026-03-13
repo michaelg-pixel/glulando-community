@@ -1,17 +1,17 @@
 /**
- * glulando.de — Cookie Banner V2 v1.0
+ * glulando.de — Cookie Banner V2 v1.1
+ * v1.1: added btnRejectAll ("Alles ablehnen") to all 6 variants
  * 6 design variants, DSGVO compliant, mobile optimized
- * Patches: elements-v2 defaults + renderer, settings-v2 panel, preview-extended
  */
 (function() {
 'use strict';
 
-/* ── upgraded defaults ── */
 var COOKIE_DEFAULTS = {
     variant: 'modern_bar',
     text: 'Wir verwenden Cookies, um dir die bestmoegliche Erfahrung auf unserer Website zu bieten.',
     btn_accept: 'Alle akzeptieren',
     btn_decline: 'Nur notwendige',
+    btn_reject_all: 'Alles ablehnen',
     btn_settings: 'Einstellungen',
     show_settings_btn: true,
     position: 'bottom',
@@ -24,7 +24,6 @@ var COOKIE_DEFAULTS = {
     icon: true
 };
 
-/* ── Patch create defaults ── */
 var _origCreate = window.LPBuilderElements.create;
 window.LPBuilderElements.create = function(type) {
     if (type === 'cookie_banner') {
@@ -36,7 +35,6 @@ window.LPBuilderElements.create = function(type) {
 
 function E(s) { var d = document.createElement('div'); d.textContent = String(s); return d.innerHTML; }
 
-/* ── Shared render logic ── */
 function renderCookie(c, isPreview) {
     var v = c.variant || 'modern_bar';
     var fn = VARIANTS[v] || VARIANTS.modern_bar;
@@ -47,11 +45,16 @@ function btnAccept(c) {
     var bg = c.btn_accept_color || '#10b981';
     return '<span style="background:' + bg + ';color:#fff;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-block">' + E(c.btn_accept || 'Alle akzeptieren') + '</span>';
 }
+function btnRejectAll(c) {
+    return '<span style="background:#dc2626;color:#fff;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-block">' + E(c.btn_reject_all || 'Alles ablehnen') + '</span>';
+}
 function btnDecline(c) {
     var bg = c.btn_decline_color || '';
-    var s = bg ? 'background:' + bg + ';color:#fff;' : 'background:transparent;color:inherit;border:1px solid currentColor;opacity:.7;';
+    var s = bg ? 'background:' + bg + ';color:#fff;' : 'background:#475569;color:#fff;';
     return '<span style="' + s + 'padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-block">' + E(c.btn_decline || 'Nur notwendige') + '</span>';
 }
+function btnGroup(c) { return btnRejectAll(c) + btnDecline(c) + btnAccept(c); }
+function btnGroupVert(c) { return btnAccept(c) + btnDecline(c) + btnRejectAll(c); }
 function btnSettings(c) {
     if (!c.show_settings_btn) return '';
     return '<span style="background:transparent;color:inherit;opacity:.6;padding:10px 12px;border-radius:8px;font-size:12px;cursor:pointer;white-space:nowrap;text-decoration:underline;display:inline-block">' + E(c.btn_settings || 'Einstellungen') + '</span>';
@@ -63,17 +66,14 @@ function cookieIcon() {
     return '<i class="fas fa-cookie-bite" style="font-size:24px;color:#f59e0b;flex-shrink:0"></i>';
 }
 
-/* ── 6 Variants ── */
 var VARIANTS = {
-    /* 1. Modern Bar — sleek bottom/top bar */
     modern_bar: function(c) {
         var bg = c.bg_color || '#1e293b';
         return '<div style="background:' + bg + ';border-radius:14px;padding:18px 24px;color:#e2e8f0;display:flex;align-items:center;gap:16px;flex-wrap:wrap">'
             + (c.icon ? cookieIcon() : '')
             + '<div style="flex:1;min-width:200px;font-size:13px;line-height:1.6">' + E(c.text || '') + ' ' + linkDs(c) + '</div>'
-            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + btnDecline(c) + btnAccept(c) + btnSettings(c) + '</div></div>';
+            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + btnGroup(c) + btnSettings(c) + '</div></div>';
     },
-    /* 2. Floating Card — centered floating card */
     floating_card: function(c) {
         var bg = c.bg_color || '#ffffff';
         var txt = bg === '#ffffff' || bg === '#fff' || !c.bg_color ? '#1f2937' : '#e2e8f0';
@@ -81,41 +81,37 @@ var VARIANTS = {
             + (c.icon ? '<div style="margin-bottom:12px">' + cookieIcon() + '</div>' : '')
             + '<div style="font-weight:700;font-size:17px;margin-bottom:8px">Cookie-Einstellungen</div>'
             + '<div style="font-size:13px;line-height:1.6;opacity:.8;margin-bottom:16px">' + E(c.text || '') + ' ' + linkDs(c) + '</div>'
-            + '<div style="display:flex;flex-direction:column;gap:8px">' + btnAccept(c) + btnDecline(c) + '</div>'
+            + '<div style="display:flex;flex-direction:column;gap:8px">' + btnGroupVert(c) + '</div>'
             + (c.show_settings_btn ? '<div style="margin-top:8px">' + btnSettings(c) + '</div>' : '')
             + '</div>';
     },
-    /* 3. Glassmorphism — frosted glass overlay */
     glass: function(c) {
         var bg = c.bg_color || 'rgba(30,41,59,0.85)';
         return '<div style="background:' + bg + ';backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-radius:16px;padding:20px 24px;color:#f1f5f9;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border:1px solid rgba(255,255,255,.1)">'
             + (c.icon ? cookieIcon() : '')
             + '<div style="flex:1;min-width:200px;font-size:13px;line-height:1.6">' + E(c.text || '') + ' ' + linkDs(c) + '</div>'
-            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + btnDecline(c) + btnAccept(c) + btnSettings(c) + '</div></div>';
+            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + btnGroup(c) + btnSettings(c) + '</div></div>';
     },
-    /* 4. Minimal Toast — small corner toast */
     minimal_toast: function(c) {
         var bg = c.bg_color || '#ffffff';
         var txt = bg === '#ffffff' || bg === '#fff' || !c.bg_color ? '#374151' : '#e2e8f0';
-        return '<div style="background:' + bg + ';border-radius:16px;padding:20px;max-width:380px;box-shadow:0 8px 30px rgba(0,0,0,.12);color:' + txt + ';border:1px solid rgba(0,0,0,.06)">'
+        return '<div style="background:' + bg + ';border-radius:16px;padding:20px;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.12);color:' + txt + ';border:1px solid rgba(0,0,0,.06)">'
             + '<div style="display:flex;align-items:start;gap:12px;margin-bottom:14px">'
-            + (c.icon ? '<span style="font-size:20px;flex-shrink:0">🍪</span>' : '')
+            + (c.icon ? '<span style="font-size:20px;flex-shrink:0">\ud83c\udf6a</span>' : '')
             + '<div style="font-size:13px;line-height:1.6">' + E(c.text || '') + ' ' + linkDs(c) + '</div></div>'
-            + '<div style="display:flex;gap:8px">' + btnAccept(c) + btnDecline(c) + '</div>'
+            + '<div style="display:flex;gap:8px;flex-wrap:wrap">' + btnGroup(c) + '</div>'
             + (c.show_settings_btn ? '<div style="margin-top:6px;text-align:center">' + btnSettings(c) + '</div>' : '')
             + '</div>';
     },
-    /* 5. Full-Width Banner — edge-to-edge top/bottom */
     full_banner: function(c) {
         var bg = c.bg_color || '#f8fafc';
         var txt = bg === '#f8fafc' || bg === '#ffffff' || bg === '#fff' || !c.bg_color ? '#1f2937' : '#e2e8f0';
         return '<div style="background:' + bg + ';padding:16px 24px;color:' + txt + ';display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;border-top:1px solid rgba(0,0,0,.08)">'
             + '<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:200px">'
-            + (c.icon ? '<span style="font-size:18px">🍪</span>' : '')
+            + (c.icon ? '<span style="font-size:18px">\ud83c\udf6a</span>' : '')
             + '<span style="font-size:13px;line-height:1.5">' + E(c.text || '') + ' ' + linkDs(c) + '</span></div>'
-            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + btnSettings(c) + btnDecline(c) + btnAccept(c) + '</div></div>';
+            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + btnSettings(c) + btnGroup(c) + '</div></div>';
     },
-    /* 6. DSGVO Detail — categories with toggles */
     dsgvo_detail: function(c) {
         var bg = c.bg_color || '#ffffff';
         var txt = !c.bg_color || bg === '#ffffff' || bg === '#fff' ? '#1f2937' : '#e2e8f0';
@@ -138,30 +134,27 @@ var VARIANTS = {
             + '<div style="font-weight:700;font-size:17px;text-align:center;margin-bottom:6px">Cookie-Einstellungen</div>'
             + '<div style="font-size:13px;line-height:1.6;opacity:.8;text-align:center;margin-bottom:16px">' + E(c.text || '') + ' ' + linkDs(c) + '</div>'
             + '<div style="margin-bottom:16px">' + catHtml + '</div>'
-            + '<div style="display:flex;gap:8px">' + btnDecline(c) + btnAccept(c) + '</div></div>';
+            + '<div style="display:flex;gap:8px">' + btnRejectAll(c) + btnDecline(c) + btnAccept(c) + '</div></div>';
     }
 };
 
-/* ── Patch builder renderer ── */
+/* Patch builder renderer */
 var _origRender = window.LPBuilderElements.render;
 window.LPBuilderElements.render = function(el) {
     if (el.type === 'cookie_banner') return renderCookie(el.content || {}, false);
     return _origRender(el);
 };
 
-/* ── Patch preview renderer ── */
+/* Patch preview renderer */
 if (window.__lpPreviewExt) {
     window.__lpPreviewExt.cookie_banner = function(c) { return renderCookie(c, true); };
 }
 
-/* ── Patch settings panel ── */
+/* Patch settings panel */
 var S = window.LPBuilderSettings;
 if (S) {
-    var _showEl = S.showElement;
-    var _origPanel = null;
     (function patchPanel() {
-        /* Wait for settings-v2 to load */
-        if (!S._cur && !S.showElement.__cbPatched) {
+        if (!S.showElement.__cbPatched) {
             var _s2 = S.showElement;
             S.showElement = function(el, si, ci, ei) {
                 _s2.call(S, el, si, ci, ei);
@@ -205,6 +198,7 @@ function cookieSettingsPanel(c) {
     h += '<div class="b-set-group"><label>Banner-Text</label><textarea rows="3" onchange="LPBuilderSettings.updateEl(\'content\',\'text\',this.value)">' + esc(c.text || '') + '</textarea></div>';
     h += '<div class="b-set-group"><label>Akzeptieren-Button</label><input type="text" value="' + esc(c.btn_accept || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_accept\',this.value)"></div>';
     h += '<div class="b-set-group"><label>Ablehnen-Button</label><input type="text" value="' + esc(c.btn_decline || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_decline\',this.value)"></div>';
+    h += '<div class="b-set-group"><label><i class="fas fa-ban" style="margin-right:4px;color:#dc2626"></i>Alles ablehnen-Button</label><input type="text" value="' + esc(c.btn_reject_all || 'Alles ablehnen') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_reject_all\',this.value)"></div>';
     h += '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" ' + (c.show_settings_btn ? 'checked' : '') + ' onchange="LPBuilderCookieV2.toggle(\'show_settings_btn\',this.checked)"> Einstellungen-Button anzeigen</label></div>';
     h += '<div class="b-set-group"><label>Einstellungen-Text</label><input type="text" value="' + esc(c.btn_settings || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_settings\',this.value)"></div>';
 
@@ -223,7 +217,6 @@ function cookieSettingsPanel(c) {
     return h;
 }
 
-/* ── Global helpers for settings ── */
 window.LPBuilderCookieV2 = {
     setVariant: function(v) {
         var cur = S._cur; if (!cur) return;
