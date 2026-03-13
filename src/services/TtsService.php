@@ -1,14 +1,10 @@
 <?php
 /**
- * glulando.de — TTS Service v3.0
+ * glulando.de — TTS Service v3.1
  * Text-to-Speech: OpenAI TTS → Google TTS → ElevenLabs
  * 
- * v3.0: Cartesia entfernt (nicht mehr verfuegbar), Provider-Stack bereinigt
- * v2.0: Cartesia Sonic (ENTFERNT)
- * v1.1: Keys via IntegrationKeyHelper
- *
- * Fallback-Reihenfolge: OpenAI → Google → ElevenLabs
- * ElevenLabs nur wenn Admin eigenen API-Key hat
+ * v3.1: getProviderName() hinzugefuegt
+ * v3.0: Cartesia entfernt, Provider-Stack bereinigt
  */
 
 namespace Glulando\Services;
@@ -31,20 +27,29 @@ class TtsService
         if (!is_dir(self::AUDIO_DIR)) @mkdir(self::AUDIO_DIR, 0755, true);
     }
 
+    public function getProviderName(): string
+    {
+        return match ($this->provider) {
+            'openai'     => 'OpenAI TTS',
+            'google'     => 'Google TTS',
+            'elevenlabs' => 'ElevenLabs',
+            default      => $this->provider,
+        };
+    }
+
+    public function getProvider(): string { return $this->provider; }
+
     public function synthesize(string $text, string $outputFile = ''): array
     {
-        if (!$outputFile) {
-            $outputFile = self::AUDIO_DIR . '/' . uniqid('tts_') . '.mp3';
-        }
+        if (!$outputFile) $outputFile = self::AUDIO_DIR . '/' . uniqid('tts_') . '.mp3';
         return match ($this->provider) {
             'openai'     => $this->openAiTts($text, $outputFile),
             'google'     => $this->googleTts($text, $outputFile),
             'elevenlabs' => $this->elevenLabs($text, $outputFile),
-            default      => ['success' => false, 'error' => "Unbekannter TTS-Provider: {$this->provider}"],
+            default      => ['success' => false, 'error' => "Unbekannter Provider: {$this->provider}"],
         };
     }
 
-    // ═══ OPENAI TTS ═══
     private function openAiTts(string $text, string $outFile): array
     {
         $voice = $this->config['voice'] ?? 'nova';
@@ -64,7 +69,6 @@ class TtsService
         return $this->finalizeChunks($tempFiles, $outFile, 'openai');
     }
 
-    // ═══ GOOGLE TTS ═══
     private function googleTts(string $text, string $outFile): array
     {
         $voice = $this->config['voice'] ?? 'de-DE-Studio-B';
@@ -90,7 +94,6 @@ class TtsService
         return $this->finalizeChunks($tempFiles, $outFile, 'google');
     }
 
-    // ═══ ELEVENLABS ═══
     private function elevenLabs(string $text, string $outFile): array
     {
         $voiceId = $this->config['voice_id'] ?? 'EXAVITQu4vr4xnSDxMaL';
@@ -112,18 +115,11 @@ class TtsService
         return $this->finalizeChunks($tempFiles, $outFile, 'elevenlabs');
     }
 
-    // ═══ HELPERS ═══
-
     private function finalizeChunks(array $tempFiles, string $outFile, string $provider): array
     {
-        if (count($tempFiles) === 1) {
-            rename($tempFiles[0], $outFile);
-        } else {
-            $this->concatAudio($tempFiles, $outFile);
-            foreach ($tempFiles as $f) @unlink($f);
-        }
-        $duration = $this->getAudioDuration($outFile);
-        return ['success' => true, 'file' => $outFile, 'duration_seconds' => $duration, 'provider' => $provider];
+        if (count($tempFiles) === 1) { rename($tempFiles[0], $outFile); }
+        else { $this->concatAudio($tempFiles, $outFile); foreach ($tempFiles as $f) @unlink($f); }
+        return ['success' => true, 'file' => $outFile, 'duration_seconds' => $this->getAudioDuration($outFile), 'provider' => $provider];
     }
 
     private function splitText(string $text, int $maxLen): array
@@ -182,55 +178,30 @@ class TtsService
         return ['success' => true, 'body' => $body];
     }
 
-    // ═══ FACTORY ═══
-
     public static function create(int $webappId, string $provider): ?self
     {
-        $slug = match ($provider) {
-            'openai'     => 'openai_tts',
-            'google'     => 'google_tts',
-            'elevenlabs' => 'elevenlabs',
-            default      => null,
-        };
+        $slug = match ($provider) { 'openai' => 'openai_tts', 'google' => 'google_tts', 'elevenlabs' => 'elevenlabs', default => null };
         if (!$slug) return null;
-
         $key = null;
         try { $key = IntegrationKeyHelper::getKey($slug, $webappId); } catch (\RuntimeException $e) {}
         if (empty($key) && $provider === 'openai') {
             try { $key = IntegrationKeyHelper::getKey('openai', $webappId); } catch (\RuntimeException $e) {}
         }
         if (empty($key) || strlen($key) < 10) return null;
-
         $config = [];
         $db = Database::getInstance();
-        $row = $db->queryOne(
-            "SELECT wai.config_json FROM webapp_api_integrations wai
-             JOIN api_providers ap ON ap.id = wai.provider_id
-             WHERE wai.webapp_id = ? AND ap.slug = ? AND wai.active = 1", [$webappId, $slug]);
-        if ($row && !empty($row->config_json)) {
-            $config = json_decode($row->config_json, true) ?: [];
-        }
-
+        $row = $db->queryOne("SELECT wai.config_json FROM webapp_api_integrations wai JOIN api_providers ap ON ap.id = wai.provider_id WHERE wai.webapp_id = ? AND ap.slug = ? AND wai.active = 1", [$webappId, $slug]);
+        if ($row && !empty($row->config_json)) $config = json_decode($row->config_json, true) ?: [];
         return new self($provider, $key, $config);
     }
 
-    /**
-     * Verfuegbare Provider fuer eine WebApp (ohne Cartesia)
-     * Reihenfolge: OpenAI → Google → ElevenLabs
-     */
     public static function availableProviders(int $webappId): array
     {
         $providers = [];
-        foreach (['openai', 'google', 'elevenlabs'] as $p) {
-            $svc = self::create($webappId, $p);
-            if ($svc) $providers[] = $p;
-        }
+        foreach (['openai', 'google', 'elevenlabs'] as $p) { if (self::create($webappId, $p)) $providers[] = $p; }
         return $providers;
     }
 
-    /**
-     * Ersten verfuegbaren Provider instanziieren (Fallback-Kette)
-     */
     public static function createBestAvailable(int $webappId): ?self
     {
         foreach (['openai', 'google', 'elevenlabs'] as $p) {
@@ -243,9 +214,7 @@ class TtsService
     public static function cleanup(): int
     {
         $count = 0; $cutoff = time() - 86400;
-        foreach (glob(self::AUDIO_DIR . '/tts_*') as $f) {
-            if (filemtime($f) < $cutoff) { @unlink($f); $count++; }
-        }
+        foreach (glob(self::AUDIO_DIR . '/tts_*') as $f) { if (filemtime($f) < $cutoff) { @unlink($f); $count++; } }
         return $count;
     }
 }
