@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando — Admin Routes (Admin-Rolle erforderlich)
- * v4.8 — VSL Wizard Extensions (Voice-Preview + Salespage)
+ * v4.9 — Course Wizard Sales Pages Endpoint
  */
 
 use Glulando\Controllers\AdminController;
@@ -118,6 +118,7 @@ return function ($router) {
         $r->get('/generate/tts-providers', [CourseGeneratorController::class, 'ttsProviders']);
         $r->post('/course-wizard/chat', [CourseWizardController::class, 'chat']);
         $r->post('/course-wizard/start', [CourseWizardController::class, 'startPipeline']);
+        $r->post('/course-wizard/create-pages', [CourseWizardController::class, 'createSalesPages']);
         $r->post('/webinar-wizard/chat', [WebinarWizardController::class, 'chat']);
         $r->post('/webinar-wizard/create', [WebinarWizardController::class, 'create']);
         $r->post('/vsl-wizard/chat', [VslWizardController::class, 'chat']);
