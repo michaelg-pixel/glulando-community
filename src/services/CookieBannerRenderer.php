@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Cookie Banner Renderer v1.0
- * 6 variants matching admin-lp-builder-cookie-v2.js
+ * glulando.de — Cookie Banner Renderer v1.1
+ * v1.1 — added btnRejectAll ("Alles ablehnen") to all 6 variants
  */
 namespace Glulando\Services;
 
@@ -32,12 +32,13 @@ class CookieBannerRenderer
 
         $acceptJs = "document.getElementById('" . $uid . "').remove();localStorage.setItem('gl_cookies','1')";
         $declineJs = "document.getElementById('" . $uid . "').remove()";
+        $rejectJs = "document.getElementById('" . $uid . "').remove();localStorage.setItem('gl_cookies','essential')";
 
-        // Replace placeholder buttons with real onclick
         $inner = str_replace('data-cb-accept=""', 'onclick="' . self::e($acceptJs) . '"', $inner);
         $inner = str_replace('data-cb-decline=""', 'onclick="' . self::e($declineJs) . '"', $inner);
+        $inner = str_replace('data-cb-reject=""', 'onclick="' . self::e($rejectJs) . '"', $inner);
 
-        $hideScript = '<script>if(localStorage.getItem("gl_cookies")==="1"){var _cb=document.getElementById("' . $uid . '");if(_cb)_cb.remove()}</script>';
+        $hideScript = '<script>if(localStorage.getItem("gl_cookies")){var _cb=document.getElementById("' . $uid . '");if(_cb)_cb.remove()}</script>';
 
         return $wrap . $inner . "</div>\n" . $hideScript . "\n";
     }
@@ -50,11 +51,16 @@ class CookieBannerRenderer
         return '<button data-cb-accept="" style="background:' . $bg . ';color:#fff;padding:10px 20px;border:none;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap">' . self::e($c['btn_accept'] ?? 'Alle akzeptieren') . '</button>';
     }
 
+    private static function btnRejectAll(array $c): string
+    {
+        return '<button data-cb-reject="" style="background:#dc2626;color:#fff;padding:10px 20px;border:none;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap">' . self::e($c['btn_reject_all'] ?? 'Alles ablehnen') . '</button>';
+    }
+
     private static function btnDecline(array $c): string
     {
         $bg = $c['btn_decline_color'] ?? '';
-        $s = $bg ? "background:{$bg};color:#fff;" : 'background:transparent;color:inherit;border:1px solid currentColor;opacity:.7;';
-        return '<button data-cb-decline="" style="' . $s . 'padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;border:none">' . self::e($c['btn_decline'] ?? 'Nur notwendige') . '</button>';
+        $s = $bg ? "background:{$bg};color:#fff;" : 'background:#475569;color:#fff;';
+        return '<button data-cb-decline="" style="' . $s . 'padding:10px 20px;border:none;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap">' . self::e($c['btn_decline'] ?? 'Nur notwendige') . '</button>';
     }
 
     private static function linkDs(array $c): string
@@ -71,6 +77,18 @@ class CookieBannerRenderer
 
     private static function showIcon(array $c): bool { return ($c['icon'] ?? true) !== false; }
 
+    /** Button group: Ablehnen + Nur notwendige + Akzeptieren */
+    private static function btnGroup(array $c): string
+    {
+        return self::btnRejectAll($c) . self::btnDecline($c) . self::btnAccept($c);
+    }
+
+    /** Vertical button group for card layouts */
+    private static function btnGroupVert(array $c): string
+    {
+        return self::btnAccept($c) . self::btnDecline($c) . self::btnRejectAll($c);
+    }
+
     /* 1. Modern Bar */
     private static function modernBar(array $c): string
     {
@@ -78,7 +96,7 @@ class CookieBannerRenderer
         return '<div style="background:' . $bg . ';border-radius:14px;padding:18px 24px;color:#e2e8f0;display:flex;align-items:center;gap:16px;flex-wrap:wrap">'
             . (self::showIcon($c) ? self::icon() : '')
             . '<div style="flex:1;min-width:200px;font-size:13px;line-height:1.6">' . self::e($c['text'] ?? '') . ' ' . self::linkDs($c) . '</div>'
-            . '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' . self::btnDecline($c) . self::btnAccept($c) . '</div></div>';
+            . '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' . self::btnGroup($c) . '</div></div>';
     }
 
     /* 2. Floating Card */
@@ -90,7 +108,7 @@ class CookieBannerRenderer
             . (self::showIcon($c) ? '<div style="margin-bottom:12px">' . self::icon() . '</div>' : '')
             . '<div style="font-weight:700;font-size:17px;margin-bottom:8px">Cookie-Einstellungen</div>'
             . '<div style="font-size:13px;line-height:1.6;opacity:.8;margin-bottom:16px">' . self::e($c['text'] ?? '') . ' ' . self::linkDs($c) . '</div>'
-            . '<div style="display:flex;flex-direction:column;gap:8px">' . self::btnAccept($c) . self::btnDecline($c) . '</div></div>';
+            . '<div style="display:flex;flex-direction:column;gap:8px">' . self::btnGroupVert($c) . '</div></div>';
     }
 
     /* 3. Glassmorphism */
@@ -100,7 +118,7 @@ class CookieBannerRenderer
         return '<div style="background:' . $bg . ';backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-radius:16px;padding:20px 24px;color:#f1f5f9;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border:1px solid rgba(255,255,255,.1)">'
             . (self::showIcon($c) ? self::icon() : '')
             . '<div style="flex:1;min-width:200px;font-size:13px;line-height:1.6">' . self::e($c['text'] ?? '') . ' ' . self::linkDs($c) . '</div>'
-            . '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' . self::btnDecline($c) . self::btnAccept($c) . '</div></div>';
+            . '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' . self::btnGroup($c) . '</div></div>';
     }
 
     /* 4. Minimal Toast */
@@ -108,11 +126,11 @@ class CookieBannerRenderer
     {
         $bg = $c['bg_color'] ?: '#ffffff';
         $txt = (!$c['bg_color'] || $bg === '#ffffff' || $bg === '#fff') ? '#374151' : '#e2e8f0';
-        return '<div style="background:' . $bg . ';border-radius:16px;padding:20px;max-width:380px;box-shadow:0 8px 30px rgba(0,0,0,.12);color:' . $txt . ';border:1px solid rgba(0,0,0,.06)">'
+        return '<div style="background:' . $bg . ';border-radius:16px;padding:20px;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.12);color:' . $txt . ';border:1px solid rgba(0,0,0,.06)">'
             . '<div style="display:flex;align-items:start;gap:12px;margin-bottom:14px">'
             . (self::showIcon($c) ? '<span style="font-size:20px;flex-shrink:0">🍪</span>' : '')
             . '<div style="font-size:13px;line-height:1.6">' . self::e($c['text'] ?? '') . ' ' . self::linkDs($c) . '</div></div>'
-            . '<div style="display:flex;gap:8px">' . self::btnAccept($c) . self::btnDecline($c) . '</div></div>';
+            . '<div style="display:flex;gap:8px;flex-wrap:wrap">' . self::btnGroup($c) . '</div></div>';
     }
 
     /* 5. Full-Width Banner */
@@ -124,7 +142,7 @@ class CookieBannerRenderer
             . '<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:200px">'
             . (self::showIcon($c) ? '<span style="font-size:18px">🍪</span>' : '')
             . '<span style="font-size:13px;line-height:1.5">' . self::e($c['text'] ?? '') . ' ' . self::linkDs($c) . '</span></div>'
-            . '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' . self::btnDecline($c) . self::btnAccept($c) . '</div></div>';
+            . '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' . self::btnGroup($c) . '</div></div>';
     }
 
     /* 6. DSGVO Detail with category toggles */
@@ -157,6 +175,6 @@ class CookieBannerRenderer
             . '<div style="font-weight:700;font-size:17px;text-align:center;margin-bottom:6px">Cookie-Einstellungen</div>'
             . '<div style="font-size:13px;line-height:1.6;opacity:.8;text-align:center;margin-bottom:16px">' . self::e($c['text'] ?? '') . ' ' . self::linkDs($c) . '</div>'
             . '<div style="margin-bottom:16px">' . $catHtml . '</div>'
-            . '<div style="display:flex;gap:8px">' . self::btnDecline($c) . self::btnAccept($c) . '</div></div>';
+            . '<div style="display:flex;gap:8px">' . self::btnRejectAll($c) . self::btnDecline($c) . self::btnAccept($c) . '</div></div>';
     }
 }
