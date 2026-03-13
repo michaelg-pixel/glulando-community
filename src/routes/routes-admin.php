@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando — Admin Routes (Admin-Rolle erforderlich)
- * v4.7 — Video-Pipeline Endpoints
+ * v4.8 — VSL Wizard Extensions (Voice-Preview + Salespage)
  */
 
 use Glulando\Controllers\AdminController;
@@ -16,6 +16,7 @@ use Glulando\Controllers\CourseGeneratorController;
 use Glulando\Controllers\CourseWizardController;
 use Glulando\Controllers\WebinarWizardController;
 use Glulando\Controllers\VslWizardController;
+use Glulando\Controllers\VslWizardExtController;
 use Glulando\Controllers\QuizWizardController;
 use Glulando\Controllers\LandingPageWizardController;
 use Glulando\Controllers\LandingPageBuilderController;
@@ -121,6 +122,8 @@ return function ($router) {
         $r->post('/webinar-wizard/create', [WebinarWizardController::class, 'create']);
         $r->post('/vsl-wizard/chat', [VslWizardController::class, 'chat']);
         $r->post('/vsl-wizard/create', [VslWizardController::class, 'create']);
+        $r->post('/vsl-wizard/voice-preview', [VslWizardExtController::class, 'voicePreview']);
+        $r->post('/vsl-wizard/create-salespage', [VslWizardExtController::class, 'createSalespage']);
         $r->post('/landing-wizard/chat', [LandingPageWizardController::class, 'chat']);
         $r->post('/landing-wizard/preview', [LandingPageWizardController::class, 'generatePreview']);
         $r->post('/landing-wizard/create', [LandingPageWizardController::class, 'create']);
@@ -253,11 +256,8 @@ return function ($router) {
         $r->patch('/webinars/{id}', [WebinarController::class, 'update']);
         $r->delete('/webinars/{id}', [WebinarController::class, 'delete']);
         $r->patch('/webinars/{id}/status', [WebinarController::class, 'setStatus']);
-        // Webinar Video-Pipeline
         $r->post('/webinars/{id}/generate-video', [WebinarWizardController::class, 'generateVideo']);
         $r->get('/webinars/{id}/video-status', [WebinarWizardController::class, 'videoStatus']);
-
-        // Webinar KI-Enhance Add-ons
         $r->post('/webinars/{id}/enhance/description', [WebinarEnhanceController::class, 'description']);
         $r->post('/webinars/{id}/enhance/thumbnail', [WebinarEnhanceController::class, 'thumbnail']);
         $r->post('/webinars/{id}/enhance/fakechats', [WebinarEnhanceController::class, 'fakechats']);
@@ -265,7 +265,6 @@ return function ($router) {
         $r->post('/webinars/{id}/enhance/scarcity', [WebinarEnhanceController::class, 'scarcity']);
         $r->post('/webinars/{id}/enhance/all', [WebinarEnhanceController::class, 'enhanceAll']);
         $r->post('/webinars/{id}/clone-enhance', [WebinarEnhanceController::class, 'cloneEnhance']);
-
         $r->get('/vsls', [VslController::class, 'index']);
         $r->post('/vsls', [VslController::class, 'create']);
         $r->patch('/vsls/{id}', [VslController::class, 'update']);
