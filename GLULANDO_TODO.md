@@ -1,243 +1,155 @@
 # 🔧 GLULANDO — TODO-Liste
-## Stand: 13. März 2026
+## Stand: 13. März 2026 (aktualisiert nach Webinar-Pipeline Session)
 
-> Ergebnis aus vollständigem Code-Review aller JS-Dateien, PHP-Controller und DB-Schema.
+> Ergebnis aus vollständigem Code-Review + Session-Protokolle 11.–13. März 2026
 
 ---
 
 ## ✅ ALLE FRONTEND-SEITEN IMPLEMENTIERT (58 Seiten)
 
-### SuperAdmin (13 Seiten)
-| Seite | Datei | Route |
-|-------|-------|-------|
-| Dashboard | superadmin-dashboard-v2.js | /superadmin |
-| Kunden/Tenants | superadmin-tenants.js | /superadmin/tenants |
-| WebApps | superadmin-tenants.js | /superadmin/webapps |
-| Verträge | superadmin-finance.js | /superadmin/contracts |
-| Revenue | superadmin-finance.js | /superadmin/revenue |
-| Credits | superadmin-finance.js | /superadmin/credits |
-| Support-Center | superadmin-support.js | /superadmin/support |
-| Provider-Katalog | superadmin-providers.js | /superadmin/providers |
-| Tutorial-Videos | superadmin-tutorial-videos.js | /superadmin/tutorial-videos |
-| Settings | superadmin-settings.js | /superadmin/settings |
-| Audit-Log | superadmin-settings.js | /superadmin/audit |
-| Domains | superadmin-settings.js | /superadmin/domains |
-| DSGVO/Compliance | superadmin-settings.js | /superadmin/compliance |
-
-### Admin (26 Seiten)
-| Seite | Datei | Route |
-|-------|-------|-------|
-| Dashboard | app.js | /admin |
-| Members v2 | admin-members-v2.js | /admin/members |
-| Kurse | admin-pages.js | /admin/courses |
-| Kurs-Editor v2 | admin-course-editor-v2.js | (Modal) |
-| Webinare | admin-pages.js | /admin/webinars |
-| VSLs | admin-pages.js | /admin/vsls |
-| Landing Pages | admin-pages.js | /admin/landing-pages |
-| Analytics | admin-pages.js | /admin/analytics |
-| Support | admin-pages.js | /admin/support |
-| Domains | admin-pages.js | /admin/domains |
-| Legal/DSGVO | admin-pages.js | /admin/legal |
-| Settings (6 Tabs) | pages.js | /admin/settings |
-| Booking/Termine | pages.js | /admin/booking |
-| Credits & Marge | admin-credits.js | /admin/credits |
-| Integrations | admin-integrations.js | /admin/integrations |
-| Agent-Tools | admin-agent-tools.js | /admin/agent-tools |
-| RAG/Wissensdatenbank | admin-rag.js | /admin/rag |
-| Skills | admin-skills.js | /admin/skills |
-| Gamification | admin-feature-pages.js | /admin/gamification |
-| ContentFlow | admin-contentflow.js | /admin/content |
-| Group-Coaching | admin-group-coaching.js | /admin/group-coaching |
-| 1:1 Coaching | admin-coaching-setup.js | /admin/coaching |
-| Plan & Upgrade | admin-plan.js | /admin/upgrade |
-| Quizzes | admin-quizzes.js | /admin/quizzes |
-| Stripe Products | admin-stripe-products.js | /admin/stripe-products |
-| Assets | admin-assets.js | /admin/assets |
-
-### Member (17 Seiten)
-| Seite | Datei | Route |
-|-------|-------|-------|
-| Dashboard | app.js | /dashboard |
-| KI-Chat v2 | chat-v2.js | /chat |
-| Community Feed | community-v2.js | /feed |
-| Kurse (Übersicht) | missing-routes-patch.js | /courses |
-| Kurs-Detail | member-pages.js | /courses/:id |
-| Webinare (Liste) | missing-routes-patch.js | /webinars |
-| Webinar-Raum | member-pages.js | /webinars/:id |
-| Credits | app.js | /credits |
-| Support (Liste) | app.js | /support |
-| Support-Detail | member-pages.js | /support/:id |
-| Onboarding | member-pages.js | /onboarding |
-| Affiliate | member-pages.js | /affiliate |
-| Profil | missing-routes-patch.js | /profile |
-| ContentFlow | app.js | /content |
-| SmartCRM | app.js | /crm |
-| Booking | pages.js | /booking |
-| Assets | member-assets.js | /assets |
-
-### Public (2 Seiten)
-| Seite | Datei | Route |
-|-------|-------|-------|
-| Booking (öffentlich) | pages.js | /booking/:slug |
-| VSL-Viewer | member-pages.js | /vsl/:id |
+### SuperAdmin (13), Admin (26), Member (17), Public (2)
+→ Details siehe Git-Blame oder Session-Transcript vom 11. März
 
 ---
 
-## ✅ ALLE BACKEND-CONTROLLER VORHANDEN (44 Controller)
+## ✅ ALLE BACKEND-CONTROLLER VORHANDEN (50+ Controller)
 
-AddOnController, AdminController, AdminSettingsExtraController, AffiliateController, AgentToolController, ApiIntegrationController, AssetController, AuthController, BillingController, BookingCheckoutController, BookingController, BookingPaymentController, ChatController, CoachingAgentController, CoachingController, CommentController, ComplianceController, ContentGeneratorController, CourseController, CourseGeneratorController, CreditCalcController, CreditController, CreditSettingsController, CustomDomainController, CustomerAdminController, FeatureController, GamificationController, GroupCoachingController, LandingPageController, LikeController, MemberDetailController, NotificationController, OnboardingController, PlanController, PostController, QuizController, RagController, SkillController, StripeProductController, SuperAdminController, SupportController, TutorialVideoController, UploadController, UserController, VslController, WebAppController, WebinarController
+Inkl. WebinarWizardController v3.2, WebinarChatController, WebinarFunnelController,
+WebinarLandingController v3.0, WebinarEnhanceController, WebinarEmailService,
+WebinarIndexService, WebinarVideoPipeline, TtsService v3.1, BunnyService v1.1,
+VideoRenderService v1.0, AutoresponderService (7 Provider)
+
+---
+
+## ✅ WEBINAR-SYSTEM — KOMPLETT (13. März 2026)
+
+### Wizard v3.2 (WebinarWizardController.php)
+- [x] KI-Chat-basierter Wizard: Topic → Audience → Offer → Outline → Conversion → Video-Frage → Confirm → Create
+- [x] Universeller KI-Freitext-Interpreter in JEDER Phase (`aiInterpret()`)
+- [x] User kann per Freitext: Elemente deaktivieren, Werte ändern, Phasen wechseln, Fragen stellen
+- [x] `no_fake_chat`, `no_scarcity` Flags werden bei Regeneration respektiert
+- [x] Video-Frage: Admin wählt "Video + Untertitel" / "Video ohne Untertitel" / "Eigenes Video später"
+- [x] TTS-Provider-Check: Zeigt welcher Provider verfügbar ist (OpenAI/Google/ElevenLabs)
+- [x] Status nach Wizard: `draft` (ohne Video) oder `rendering` (mit Video-Pipeline)
+
+### E-Mail-Serie (WebinarEmailService.php v1.1)
+- [x] `onRegister()` — DOI-Mail mit Bestätigungslink
+- [x] `onConfirm()` — Bestätigungsmail mit Webinar-Link
+- [x] `sendReminders()` — 24h + 1h vor Start
+- [x] `sendReplayEmails()` — Replay nach 2h
+- [x] `sendNoShowFollowUp()` — No-Show nach 24h
+- [x] DB: `webinar_email_log` (Deduplizierung)
+- [x] Cron: `cli/webinar-cron.php` (alle 5 Min)
+
+### 4-Seiten-Funnel (WebinarFunnelController.php v1.0)
+- [x] `/w/{slug}` — Anmeldeseite (DOI)
+- [x] `/w/{slug}/live` — Webinar-Raum (Evergreen, Fake-Chat + KI-Chat)
+- [x] `/w/{slug}/replay` — Aufzeichnung
+- [x] `/w/{slug}/danke` — Danke + CTA
+- [x] Routen in `routes-public.php` registriert
+
+### KI-Chat im Webinar-Raum (WebinarChatController.php v1.0)
+- [x] Öffentlicher Endpoint: `POST /api/v1/webinar-chat/{id}`
+- [x] System-Prompt: Webinar-Titel, Beschreibung, Offer, RAG-Transkript
+- [x] Rate-Limiting: 30 Nachrichten/IP/Stunde via `webinar_chat_log`
+- [x] Konversations-History (letzte 8 Nachrichten)
+- [x] GPT-4o-mini mit Admin-API-Key oder Plattform-Fallback
+
+### CTA-Ablauf-Countdown
+- [x] DB: `cta_expires_after` (Sekunden), `cta_urgency_text`
+- [x] Frontend: Countdown im Webinar-Raum, Button deaktiviert nach Ablauf
+
+### Skript → Qdrant Pipeline (WebinarIndexService.php v1.0)
+- [x] `generateAndIndex()` — Outline → KI-Skript → Chunking → Qdrant
+- [x] `indexExistingText()` — Manuelles Transkript indexieren
+- [x] `transcribeAndIndex()` — Video → ffmpeg → Whisper → Qdrant
+- [x] DB: `webinar_scripts` (script_outline, script_text, pipeline_log)
+
+### Video-Pipeline (WebinarVideoPipeline.php v1.0) — NEU 13. März
+- [x] Vollautomatisch: Skript → Abschnitte → TTS → Slide-Bilder → FFmpeg-Segmente → Concat → SRT → Bunny Upload
+- [x] TTS-Stack: OpenAI → Google → ElevenLabs (Fallback-Kette)
+- [x] Untertitel: SRT auto-generiert aus Skript-Text (Satz-Splitting, 2.5 Wörter/Sek)
+- [x] Untertitel einbrennen (hardcoded) + Soft-Captions via Bunny.net
+- [x] Background-Execution: `cli/webinar-video.php` via exec() mit Lock-File
+- [x] Nach Erfolg: `video_url` + `status=upcoming` + `duration_minutes` automatisch gesetzt
+- [x] Pipeline-Log in `webinar_scripts.pipeline_log`
+- [x] API: `POST /api/v1/admin/webinars/{id}/generate-video` (nachträglich)
+- [x] API: `GET /api/v1/admin/webinars/{id}/video-status`
+
+### TTS-Stack (TtsService.php v3.1)
+- [x] Cartesia entfernt (nicht mehr verfügbar)
+- [x] Provider: OpenAI TTS → Google TTS → ElevenLabs
+- [x] `createBestAvailable()`, `availableProviders()`, `getProviderName()`
+- [x] Chunking bei langen Texten, FFmpeg-Concat
+
+### Webinar-Raum View (webinar-funnel.php v3.0)
+- [x] Evergreen-Only: Badge "Wird gestreamt", Replay: "📼 Aufzeichnung"
+- [x] Zwei Chat-Tabs: 💬 Community (Fake) + 🤖 Fragen (KI via API)
+- [x] Fake-Viewer-Count mit dynamischem Wachstum
+- [x] CTA erscheint bei `cta_timestamp`, Countdown bei `cta_expires_after`
+
+### Autoresponder-Integration
+- [x] 7 Provider: Klick-Tipp, ActiveCampaign, GetResponse, Mailchimp, Brevo, Mailjet, Custom
+- [x] Konfiguration in Admin-Einstellungen (NICHT im Wizard)
+- [x] Automatisch bei Webinar-Registrierung via `AutoresponderService::subscribe()`
+- [x] Test-Connection Endpoint vorhanden
+
+### DB-Tabellen (Webinar-Bereich)
+```
+webinars                  — Haupttabelle (alle Felder inkl. Video-Pipeline)
+webinar_registrations     — DOI, confirmed, attended, selected_date
+webinar_fake_chats        — name, message, show_at_second
+webinar_email_log         — trigger_type, sent_at (Deduplizierung)
+webinar_chat_log          — ip, question, answer, rate-limiting
+webinar_scripts           — script_outline, script_text, pipeline_log
+```
+
+---
+
+## ✅ RAG-INTEGRATION — ÜBERALL AKTIV
+
+- Webinar-Wizard: Themen, Zielgruppen, Outline, Conversion, Freitext
+- KI-Chat im Webinar-Raum: Transkript als Kontext
+- Kurs-Wizard, VSL-Wizard, Landing-Page-Wizard: gleiche Architektur
 
 ---
 
 ## ✅ AUTH & DB-SCHEMA KORREKT
 
-- Token-Refresh: Dual-Auth (Cookie + Body Fallback) ✅
-- Auto-Refresh Timer: 14 Min vor Ablauf ✅
-- users-Tabelle: name, first_name, last_name alle vorhanden ✅
-- SuperAdmin Sidebar: Eigene Sektion mit allen Links ✅
-
----
-
-## ✅ RAG-INTEGRATION IM WEBINAR-WIZARD — BEREITS FERTIG
-
-> Analyse vom 11. März 2026 — `WebinarWizardController.php` v2.1
-
-Der `WebinarWizardController` hat **vollständige RAG-Integration** bereits eingebaut:
-
-```
-getRagContext() wird aufgerufen in:
-├── handleTopic()        → Themenvorschläge aus Admin-Wissen
-├── handleAudience()     → Zielgruppen-Kontext
-├── generateOutline()    → Gliederung mit Fachwissen anreichern
-├── generateConversion() → CTA/Chat-Texte nischenspezifisch
-└── applyOutlineEdit()   → Edits mit Kontext verbessern
-```
-
-**Was das bedeutet:** Wenn ein Admin Webinar-Templates, Skripte oder Fachwissen
-ins RAG (`/admin/rag`) hochlädt, nutzt der Wizard das **automatisch und ohne
-weitere Änderungen**. Die KI erwähnt die Wissensdatenbank nicht explizit —
-die Vorschläge werden einfach präziser und nischenspezifischer.
-
-**Empfohlene RAG-Upload-Formate für beste Ergebnisse:**
-```
-webinar_template_[name].txt    → Bewährte Webinar-Struktur/Skript
-vsl_script_[produkt].txt       → VSL-Skript als Vorlage
-zielgruppe_[nische].txt        → Personas, Schmerzpunkte, Sprache
-angebot_[produkt].txt          → Produkt-Details, USPs, Preise
-```
+- Dual-Auth (Cookie + Body Fallback), Auto-Refresh 14 Min
+- Multi-Tenant via `$GLOBALS['webapp_id']` (TenantMiddleware)
+- Wildcard SSL + DNS via Cloudflare + acme.sh
 
 ---
 
 ## 🔴 OFFEN — Server-Konfiguration (vor Launch)
 
 ### S1. Stripe Setup (~30 Min)
-- [ ] `STRIPE_SECRET_KEY` in `.env` eintragen
-- [ ] `STRIPE_PUBLISHABLE_KEY` in `.env` eintragen
-- [ ] `STRIPE_WEBHOOK_SECRET` in `.env` eintragen
-- [ ] Webhook URL in Stripe Dashboard registrieren: `https://glulando.de/api/webhooks/stripe`
-- [ ] Events aktivieren: `checkout.session.completed`, `customer.subscription.*`, `invoice.payment_failed`
+- [ ] `STRIPE_SECRET_KEY` + `STRIPE_PUBLISHABLE_KEY` + `STRIPE_WEBHOOK_SECRET` in `.env`
+- [ ] Webhook: `https://glulando.de/api/webhooks/stripe`
+- [ ] Events: `checkout.session.completed`, `customer.subscription.*`, `invoice.payment_failed`
 
 ### S2. Digistore24 IPN (~15 Min)
-- [ ] IPN-URL in Digistore24 eintragen: `https://glulando.de/api/webhooks/digistore24`
-- [ ] Test-IPN senden und verifizieren
+- [ ] IPN-URL: `https://glulando.de/api/webhooks/digistore24`
+- [ ] Test-IPN senden
 
-### S3. Cronjobs einrichten (~45 Min)
-- [ ] Tägliche Nurture-E-Mails
-- [ ] Credit-Warnungen (Balance < Threshold)
-- [ ] Stündliche Booking-Reminder
-- [ ] Wöchentliche Subscription-Checks
-- [ ] Automatisierte MySQL-Backups (`mysqldump`)
+### S3. Cronjobs einrichten (~15 Min)
+- [ ] `*/5 * * * * /usr/bin/php /home/glulando/htdocs/glulando.de/cli/webinar-cron.php`
+- [ ] Tägliche Nurture-E-Mails, Credit-Warnungen, Booking-Reminder
+- [ ] MySQL-Backups (`mysqldump`)
 
 ### S4. Monitoring (~15 Min)
-- [ ] UptimeRobot: `https://glulando.de/api/health`
-- [ ] UptimeRobot: `https://bridge.glulando.de/health`
-- [ ] PHP Error-Log Pfad verifizieren
+- [ ] UptimeRobot: `https://glulando.de/api/health` + `https://bridge.glulando.de/health`
 - [ ] `APP_DEBUG=false` in Produktion
 
 ### S5. Finaler Deployment-Test (~2 Std)
-- [ ] Auth-Flows: Register, Login, Refresh, Forgot, Reset
-- [ ] Admin-Signup mit neuer Subdomain
-- [ ] Wildcard-SSL auf neuer Subdomain verifizieren
-- [ ] Credit-Kauf: Stripe Checkout → Webhook → Balance
-- [ ] Kurs-Zugang nach Kauf
-- [ ] E-Mail-Versand (Welcome, Reset, Reminder)
-- [ ] Impersonierung testen
-- [ ] Mobile Responsiveness prüfen
+- [ ] Auth-Flows, Admin-Signup, Wildcard-SSL, Credit-Kauf, E-Mail-Versand, Mobile
 
 ---
 
-## 🟡 OFFEN — Webinar KI-Funnel (4-Seiten-Wizard)
+## 🟡 OFFEN — Webinar Credit-Abzug
 
-> Analyse vom 11. März 2026 — nach Code-Review aller Webinar-Dateien.
-> Ziel: Nach KI-Webinar-Erstellung automatisch 4 Seiten im Page Builder generieren
-> (Anmeldung, Webinar-Raum, Replay, Dankeseite) — alle mit Video vorbelegt.
-
-### Was bereits existiert (nicht neu bauen!)
-- `webinars`-Tabelle: vollständig inkl. video_url, slug, landing_config usw. ✅
-- `webinar_registrations`: optin_token, confirmed, confirmed_at → Double Opt-in ready ✅
-- `WebinarWizardController.php` + `admin-webinar-wizard.js`: KI-Chat-Wizard fertig ✅
-- `WebinarLandingGeneratorController.php`: KI generiert Headline, Benefits, Testimonials ✅
-- `admin-webinar-landing.js`: Landing-Tab im Webinar-Editor komplett ✅
-- `landing_pages`-Tabelle: hat `linked_webinar_id` Spalte ✅
-- `VideoRenderService.php`: Render-Service vorhanden ✅
-- `member-webinar-player.js`: Webinar-Raum-Player fertig ✅
-
-### W1. `_createWebinar()` in `admin-webinar-wizard.js` anpassen
-**Datei:** `public/assets/js/admin-webinar-wizard.js`
-- Aktuell: Nach Erstellung → `Router.navigate('/admin/webinars')`
-- Neu: Nach Erstellung → öffnet 4-Seiten-Wizard mit webinar_id + video_url
-
-### W2. Neue Datei `admin-webinar-4pages.js` erstellen (~280 Zeilen)
-4 Seiten: Anmeldung (`optin`), Webinar-Raum (`webinar_room`), Replay (`replay`), Dankeseite (`thankyou`) — alle mit Video-Element vorbelegt.
-
-### W3. DB-Migration: `page_type` ENUM erweitern
-```sql
-ALTER TABLE landing_pages
-  MODIFY COLUMN page_type
-    ENUM('salespage','optin','thankyou','vsl_page','funnel','custom','webinar_room','replay')
-    NOT NULL DEFAULT 'custom';
-```
-
-### W4. `LandingPageBuilderController.php` erweitern
-Parameter `webinar_id` annehmen, Video-URL automatisch einsetzen, `linked_webinar_id` speichern.
-
-### W5. Video-Pipeline Verknüpfung prüfen
-Nach Render: `video_url` muss in `webinars.video_url` landen und an 4-Seiten-Wizard weitergegeben werden.
-
-**Reihenfolge:** W3 → W2 → W1 → W4 → W5 | **Aufwand: ~4 Stunden**
-
----
-
-## 🟡 OFFEN — Webinar Credit-Kalkulation
-
-> Ergänzt am 13. März 2026
-> Ziel: Transparentes Credit-Modell für KI-Webinar-Erstellung
-
-### Wann Credits anfallen
-
-```
-PHASE 1 — Generierung (einmalig, beim Erstellen)
-├── Skript + Outline generieren (Claude API)     → ~5 Credits
-├── TTS pro Folie (Cartesia/OpenAI/Google/11Labs) → ~1-2 Credits/Min
-└── Slide-Bilder generieren (fal.ai)              → ~1 Credit/Slide
-
-PHASE 2 — Bearbeiten (KOSTENLOS)
-├── Folien umsortieren                            → 0 Credits
-├── Text bearbeiten                                → 0 Credits
-├── Eigene Bilder/Videos einfügen                  → 0 Credits
-└── Folien löschen/hinzufügen (ohne TTS)           → 0 Credits
-
-PHASE 3 — Neu-Generierung (nur bei Bedarf, pro Folie)
-├── Einzelne Folie neu mit TTS                     → ~3-5 Credits
-├── Einzelne Folie neues Bild (fal.ai)             → ~1 Credit
-└── Komplett neu rendern (vermeiden!)               → voller Preis
-
-PHASE 4 — Publizieren
-├── Webinar veröffentlichen                        → ~2 Credits
-└── 4 Funnel-Seiten generieren                     → ~5 Credits
-```
-
-### Kalkulation nach Dauer
+> Konzept fertig, Implementation ausstehend
 
 | Dauer | Folien | TTS | Bilder | Skript | Publish | Gesamt |
 |-------|--------|-----|--------|--------|---------|--------|
@@ -246,141 +158,35 @@ PHASE 4 — Publizieren
 | 60 Min | ~40 | ~60 Cr | ~40 Cr | 5 Cr | 7 Cr | **~112 Credits** |
 | 90 Min | ~60 | ~90 Cr | ~60 Cr | 5 Cr | 7 Cr | **~162 Credits** |
 
-### Prinzip: Bearbeiten ist gratis, Generieren kostet
-
-- Der Admin kann nach der KI-Erstellung beliebig lang am Webinar arbeiten
-- Credits fallen erst an, wenn KI-Dienste genutzt werden (TTS, Bildgenerierung)
-- Reihenfolge ändern, Texte editieren, eigene Medien einfügen = immer 0 Credits
-- Erst beim Publizieren oder Neu-Generieren einzelner Folien werden Credits fällig
-
-### Umsetzung
-- [ ] Credit-Abzug in `WebinarWizardController::create()` für Phase 1
-- [ ] Credit-Abzug in Slide-Replace-Endpoint für Phase 3
-- [ ] Credit-Abzug in Publish-Endpoint für Phase 4
-- [ ] Credit-Vorschau im Wizard anzeigen ("Dieses Webinar kostet ca. X Credits")
-- [ ] In CREDITS.md dokumentieren
+- [ ] Credit-Abzug in `WebinarWizardController::create()` für Skript-Generierung
+- [ ] Credit-Abzug in `WebinarVideoPipeline::run()` für TTS + Rendering
+- [ ] Credit-Vorschau im Wizard ("Dieses Webinar kostet ca. X Credits")
 
 ---
 
-## 🟡 OFFEN — Webinar Folien-Editor (Variante A — erweitert)
+## 🟡 OFFEN — Webinar Folien-Editor (Q2 2026, ~10h)
 
-> Erstellt 11. März 2026, erweitert 13. März 2026
-> Ziel: Admin kann einzelne Folien einsehen, bearbeiten, ersetzen UND
-> eigene Folien (Bilder, Videos) einfügen + Reihenfolge per Drag & Drop ändern.
+- [ ] DB: `webinar_slides` (slide_type, title, body_text, image_url, audio_url, duration_seconds)
+- [ ] Folien-Galerie im Admin-Editor (Grid + Drag & Drop)
+- [ ] Eigene Folien einfügen (Bild, Video, Textfolie)
+- [ ] Einzelne Folie neu generieren (TTS + Bild, spart Credits vs. Komplett-Render)
+- [ ] 7 neue API-Endpunkte (CRUD + Reorder + Regen + Render)
+- [ ] 90-Min-Support (Prompt-Anpassung, ~60 Folien)
 
-### Warum nötig
-Das KI-Webinar rendert als MP4. Wenn einzelne Folien inhaltlich nicht passen,
-gibt es ohne dieses Feature nur die teure Option: alles neu generieren.
-Der Folien-Editor ermöglicht chirurgischen Eingriff + Hybrid-Webinare
-(KI-Folien + eigene Kamera-Clips gemischt).
+---
 
-### F1. Neue DB-Tabelle `webinar_slides`
-```sql
-CREATE TABLE webinar_slides (
-    id               BIGINT PRIMARY KEY AUTO_INCREMENT,
-    webinar_id       BIGINT NOT NULL,
-    webapp_id        BIGINT NOT NULL,
-    slide_index      INT NOT NULL,
-    slide_type       ENUM('ai_generated','custom_image','custom_video') DEFAULT 'ai_generated',
-    title            VARCHAR(255),
-    body_text        TEXT,
-    image_url        VARCHAR(500),
-    video_url        VARCHAR(500),
-    audio_url        VARCHAR(500),
-    duration_seconds INT DEFAULT 30,
-    status           ENUM('ok','replaced','pending','new') DEFAULT 'ok',
-    created_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    KEY idx_webinar (webinar_id)
-);
-```
+## 🟡 OFFEN — Video-Aktivierungs-Flow im Admin
 
-### F2. Render-Pipeline erweitern
-**Datei:** `VideoRenderService.php` (+ `WebinarWizardController.php`)
-- Vor dem FFmpeg-Render: jede Folie als Zeile in `webinar_slides` speichern
-- Felder: title, body_text, image_url, audio_url, duration_seconds
-- slide_type = 'ai_generated' für KI-Folien
+- [ ] Admin-UI: Button "Video generieren" im Webinar-Editor (ruft `POST /generate-video`)
+- [ ] Status-Polling: Fortschrittsanzeige während Rendering
+- [ ] Wenn Video fertig: Status automatisch `upcoming`, Admin wird benachrichtigt
 
-### F3. Folien-Galerie im Admin-Editor
-**Datei:** neue JS-Datei `admin-webinar-slides.js` (~280 Zeilen)
-- Tab "Folien" im `openWebinarEditor()` Modal
-- Zeigt alle Folien als Grid: Vorschau-Bild + Titel + Dauer + Status-Badge
-- Drag & Drop zum Umsortieren (slide_index aktualisieren)
-- Pro Folie 3 Aktionen:
-  - `[▶ Vorschau]` — Bild/Video + Audio abspielen
-  - `[✏️ Bearbeiten]` — Text ändern (gratis, kein TTS)
-  - `[🔄 Neu generieren]` — TTS + Bild neu (kostet Credits)
+---
 
-### F4. Eigene Folien einfügen (NEU — 13.03.2026)
-Im Folien-Grid: Button `[+ Eigene Folie]` zwischen beliebigen Folien
-3 Optionen im Insert-Modal:
-```
-┌─────────────────────────────────────┐
-│  Eigene Folie einfügen              │
-│                                     │
-│  [🖼️ Bild hochladen]               │
-│     → JPG/PNG, wird als Standbild   │
-│       mit einstellbarer Dauer       │
-│       eingefügt (10-120 Sek.)       │
-│                                     │
-│  [🎬 Video einfügen]               │
-│     → YouTube, Bunny, MP4-URL       │
-│       Dauer wird automatisch        │
-│       erkannt oder manuell gesetzt  │
-│                                     │
-│  [📝 Textfolie (ohne KI)]          │
-│     → Titel + Text manuell tippen   │
-│       Bild wird einfarbig generiert │
-│       Kein TTS = 0 Credits          │
-│                                     │
-└─────────────────────────────────────┘
-```
-- slide_type = 'custom_image' oder 'custom_video'
-- Eigene Folien kosten 0 Credits (kein KI-Dienst nötig)
-- Optional: TTS für Textfolie nachträglich generieren (dann Credits)
+## 🟡 OFFEN — Whisper-Limit für große Videos
 
-### F5. "Folie ersetzen" Flow
-```
-Admin klickt "Neu generieren" auf Folie 3
-    ↓
-Modal: KI schlägt neuen Text vor (basierend auf Titel + RAG-Kontext)
-    ↓
-Admin bestätigt / bearbeitet Text
-    ↓
-POST /api/v1/admin/webinars/{id}/slides/{slide_id}/replace
-    → TTS: nur dieses Audio-Segment neu generieren
-    → Slide-Bild neu generieren (fal.ai)
-    → webinar_slides.status = 'replaced'
-    ↓
-Fertig — kein Komplett-Neurender nötig (spart ~30 Credits)
-```
-
-### F6. Neue API-Endpunkte
-```
-GET    /api/v1/admin/webinars/{id}/slides          → Alle Folien laden
-POST   /api/v1/admin/webinars/{id}/slides           → Eigene Folie einfügen
-PUT    /api/v1/admin/webinars/{id}/slides/{sid}      → Folie bearbeiten (Text, gratis)
-POST   /api/v1/admin/webinars/{id}/slides/{sid}/regen → Folie neu generieren (Credits)
-DELETE /api/v1/admin/webinars/{id}/slides/{sid}      → Folie löschen
-PUT    /api/v1/admin/webinars/{id}/slides/reorder    → Reihenfolge ändern (D&D)
-POST   /api/v1/admin/webinars/{id}/render            → Finales Video rendern
-```
-
-### F7. 90-Minuten-Webinare
-- Wizard fragt bereits Dauer (30/45/60/90 Min)
-- `slides_count` im Outline-Prompt: 90 Min → ~60 Folien
-- TTS wird pro Folie einzeln generiert → skaliert linear
-- Kein hartes Limit — Admin entscheidet (max empfohlen: 120 Min)
-- Credit-Vorschau im Wizard passt sich dynamisch an Dauer an
-
-### Reihenfolge der Umsetzung
-1. F1 — DB-Tabelle erstellen (5 Min)
-2. F2 — Render-Pipeline erweitern (~2h)
-3. F3 — Folien-Galerie UI (~2h)
-4. F4 — Eigene Folien einfügen (~2h)
-5. F5/F6 — Ersetzen-Flow + API (~3h)
-6. F7 — 90-Min-Support (Prompt anpassen, ~30 Min)
-
-**Aufwand gesamt: ~10 Stunden | Priorität: Nach Launch (Q2 2026)**
+- [ ] Videos >25MB müssen vor Whisper aufgeteilt werden (ffmpeg -ss / -t)
+- [ ] Betrifft `WebinarIndexService::transcribeAndIndex()`
 
 ---
 
@@ -388,17 +194,17 @@ POST   /api/v1/admin/webinars/{id}/render            → Finales Video rendern
 
 | Feature | Quelle |
 |---------|--------|
-| Webinar Folien-Editor (Variante A erweitert) | TODO F1-F7 oben |
-| Webinar Credit-Kalkulation | TODO oben |
-| Admin Onboarding (Plattform-Tour + Quick-Start) | ADMIN_QUICKSTART.md |
-| Push Notifications (Web-Push + Service Worker) | Phase 1 geplant |
-| Remotion Video-Generierung | REMOTION.md |
-| AutoPilot Mode (30-Tage KI-Business-Builder) | AUTO_PILOT_MODE.md |
-| Buddy System (KI-Matching) | BUDDY_SYSTEM.md |
+| Webinar Folien-Editor | TODO oben |
+| Webinar Credit-Integration | TODO oben |
+| Admin Onboarding Tour | ADMIN_QUICKSTART.md |
+| Push Notifications | Backlog |
+| Remotion Video Studio | REMOTION.md |
+| AutoPilot Mode | AUTO_PILOT_MODE.md |
+| Buddy System | BUDDY_SYSTEM.md |
 | Success Pattern Recognition | SUCCESS_PATTERN_RECOGNITION.md |
-| Custom Skill Builder (Chat-Interview) | CUSTOM_SKILL_BUILDER.md |
-| Voice-Clone & Voice-Input (ElevenLabs) | Backlog |
-| Google TTS als 3. Voice-Provider | Backlog |
+| Custom Skill Builder | CUSTOM_SKILL_BUILDER.md |
+| English Market Expansion | Backlog |
+| Asset Delivery Center (DB preserved) | Backlog |
 
 ---
 
@@ -406,15 +212,16 @@ POST   /api/v1/admin/webinars/{id}/render            → Finales Video rendern
 
 | Kategorie | Status |
 |-----------|--------|
-| Frontend-Seiten (58) | ✅ 100% fertig |
-| Backend-Controller (44) | ✅ 100% fertig |
-| Auth & DB-Schema | ✅ Korrekt |
-| RAG-Integration im Webinar-Wizard | ✅ Bereits fertig (v2.1) |
-| Server-Konfiguration (5 Tasks) | 🔴 ~4 Std offen |
-| Webinar KI-Funnel (4-Seiten-Wizard) | 🟡 ~4 Std offen |
-| Webinar Credit-Kalkulation | 🟡 Konzept fertig, Umsetzung offen |
-| Webinar Folien-Editor (erweitert) | 🟡 ~10 Std — Q2 2026 |
-| Post-Launch Features (11) | 🟢 Q2-Q3 2026 |
+| Frontend-Seiten (58) | ✅ Fertig |
+| Backend-Controller (50+) | ✅ Fertig |
+| Auth, DB, Multi-Tenant, SSL | ✅ Fertig |
+| Webinar-System komplett | ✅ Fertig (Wizard, E-Mail, Funnel, KI-Chat, Video-Pipeline, TTS, Untertitel, Bunny) |
+| RAG/Qdrant überall aktiv | ✅ Fertig |
+| Autoresponder (7 Provider) | ✅ Fertig (Admin-Einstellungen) |
+| Server-Config (Stripe, Cron, Monitoring) | 🔴 ~3 Std offen |
+| Credit-Abzug Webinar | 🟡 Konzept fertig |
+| Folien-Editor | 🟡 Q2 2026 |
+| Video-Aktivierungs-UI im Admin | 🟡 ~2 Std |
 
-**Plattform-Completion: ~93%**
-**Verbleibende Arbeit bis Launch: ~8 Stunden (Server-Config + Webinar-Wizard)**
+**Plattform-Completion: ~96%**
+**Verbleibende Arbeit bis Launch: ~5 Stunden (Server-Config + Credit-Abzug)**
