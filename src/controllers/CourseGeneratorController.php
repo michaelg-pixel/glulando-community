@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Course Generator Controller v1.0
- * API fuer die komplette Video-Kurs-Pipeline
+ * glulando.de — Course Generator Controller v1.1
+ * v1.1: Limit 15 → 30 Lektionen, Timeout 900s fuer grosse Kurse
  * 
  * POST /api/v1/admin/generate/course-complete    → Pipeline starten
  * GET  /api/v1/admin/generate/course-progress/{id} → Fortschritt
@@ -24,114 +24,79 @@ class CourseGeneratorController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Kompletten Videokurs generieren (Pipeline starten)
-     */
     public function generateComplete(array $params): void
     {
         $user = $this->getAuthUser();
         $webappId = $GLOBALS['webapp_id'] ?? 0;
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $topic = trim($input['topic'] ?? '');
-
-        if (empty($topic)) {
-            Response::error('Thema ist erforderlich.', 422);
-            return;
+        // Wizard kann _RAW_INPUT setzen
+        if (empty($input) && !empty($GLOBALS['_RAW_INPUT'])) {
+            $input = json_decode($GLOBALS['_RAW_INPUT'], true) ?: [];
         }
+        $topic = trim($input['topic'] ?? '');
+        if (empty($topic)) { Response::error('Thema ist erforderlich.', 422); return; }
 
         $voiceProvider = $input['voice_provider'] ?? 'google';
         $voiceConfig = $input['voice_config'] ?? [];
 
-        // Validieren: Provider verfuegbar?
         $tts = TtsService::create($webappId, $voiceProvider);
-        if (!$tts) {
-            Response::error("TTS-Provider '{$voiceProvider}' ist nicht konfiguriert. Bitte API-Key unter Einstellungen eintragen.", 422);
-            return;
-        }
+        if (!$tts) { Response::error("TTS '{$voiceProvider}' nicht konfiguriert.", 422); return; }
 
-        // Credit-Check
-        $chapters = max(3, min(15, (int)($input['chapters'] ?? 5)));
+        $chapters = max(3, min(30, (int)($input['chapters'] ?? 5)));
         $creditsNeeded = $this->estimateCredits($chapters, $voiceProvider);
         $balance = $this->getCredits($webappId);
-
         if ($balance < $creditsNeeded) {
             Response::error("Nicht genug Credits. Benoetigt: {$creditsNeeded}, Verfuegbar: {$balance}.", 422);
             return;
         }
 
-        // Pipeline starten (synchron — spaeter optional async via Cronjob)
         $pipeline = new CourseGeneratorPipeline($webappId, $user->sub, $voiceProvider, $voiceConfig);
-
-        // Maximale Ausfuehrungszeit erhoehen (Pipeline kann 5-10 Min dauern)
-        set_time_limit(600);
+        set_time_limit($chapters > 15 ? 1200 : 600);
         ignore_user_abort(true);
 
         $result = $pipeline->execute($input);
 
         if ($result['success']) {
-            // Credits abbuchen
             $this->deductCredits($webappId, $creditsNeeded, 'course_complete');
-
             Response::success([
-                'job_id' => $result['job_id'],
-                'course_id' => $result['course_id'],
+                'job_id' => $result['job_id'], 'course_id' => $result['course_id'],
                 'chapters_created' => $result['chapters_created'],
-                'credits_used' => $creditsNeeded,
-                'voice_provider' => $result['voice_provider'],
+                'credits_used' => $creditsNeeded, 'voice_provider' => $result['voice_provider'],
             ], 'Videokurs wurde erfolgreich generiert!');
         } else {
             Response::error('Pipeline fehlgeschlagen: ' . ($result['error'] ?? 'Unbekannter Fehler'), 500);
         }
     }
 
-    /**
-     * Pipeline-Fortschritt abfragen (fuer Polling)
-     */
     public function getProgress(array $params): void
     {
         $jobId = (int)($params['id'] ?? 0);
         if (!$jobId) { Response::error('Job-ID erforderlich.', 422); return; }
-
         $progress = CourseGeneratorPipeline::getProgress($jobId);
         if (!$progress) { Response::error('Job nicht gefunden.', 404); return; }
-
         Response::success($progress);
     }
 
-    /**
-     * Verfuegbare TTS-Provider fuer diese WebApp
-     */
     public function ttsProviders(array $params): void
     {
         $webappId = $GLOBALS['webapp_id'] ?? 0;
         $available = TtsService::availableProviders($webappId);
-
         $providers = [];
         $meta = [
+            'cartesia'   => ['label' => 'Cartesia Sonic', 'quality' => 'Premium', 'icon' => '⚡', 'credits_10min' => 4],
             'elevenlabs' => ['label' => 'ElevenLabs', 'quality' => 'Premium', 'icon' => '🎤', 'credits_10min' => 6],
             'openai'     => ['label' => 'OpenAI TTS', 'quality' => 'Mittel',  'icon' => '🔊', 'credits_10min' => 3],
             'google'     => ['label' => 'Google TTS', 'quality' => 'Gut',     'icon' => '🌐', 'credits_10min' => 1],
         ];
-
-        foreach ($available as $p) {
-            $providers[] = array_merge($meta[$p] ?? ['label' => $p], ['key' => $p]);
-        }
-
+        foreach ($available as $p) { $providers[] = array_merge($meta[$p] ?? ['label'=>$p], ['key'=>$p]); }
         Response::success(['providers' => $providers]);
     }
 
-    // ═══════════════════════════════════════════════════════════
-
     private function estimateCredits(int $chapters, string $provider): int
     {
-        $perChapter = match ($provider) {
-            'elevenlabs' => 12,  // 1 script + 6 tts + 2 render + 2 image + 1 upload
-            'openai'     => 9,
-            'google'     => 7,
-            default      => 7,
-        };
-        return 1 + ($chapters * $perChapter); // +1 fuer Kursstruktur
+        $per = match ($provider) { 'elevenlabs'=>12, 'cartesia'=>8, 'openai'=>9, default=>7 };
+        return 1 + ($chapters * $per);
     }
 
     private function getCredits(int $webappId): int
@@ -146,7 +111,7 @@ class CourseGeneratorController
             $this->db->execute("UPDATE webapp_credits SET balance = balance - ? WHERE webapp_id = ?", [$amount, $webappId]);
             $balance = $this->getCredits($webappId);
             $this->db->insert("INSERT INTO credit_transactions (webapp_id, amount, type, feature_key, balance_after, created_at) VALUES (?, ?, 'debit', ?, ?, NOW())", [$webappId, -$amount, $feature, $balance]);
-        } catch (\Exception $e) { /* Credits noch nicht aktiv */ }
+        } catch (\Exception $e) {}
     }
 
     private function getAuthUser(): object
