@@ -1,6 +1,6 @@
 /**
- * glulando.de — Preview V2 Elements v2.5
- * v2.5 — star_rating preview
+ * glulando.de — Preview V2 Elements v2.6
+ * v2.6 — counter preview (animated count-up/down)
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
@@ -62,8 +62,10 @@ LPBuilder.openPreview = function() {
     });
     html+='<script>document.querySelectorAll("[data-btn-cd]").forEach(function(sp){var m=parseInt(sp.dataset.btnCd)||15,ex=sp.dataset.cdExpiry||"disable",k="lp_cd_"+m,xk=k+"_expired";if(sessionStorage.getItem(xk)&&ex!=="restart"){if(ex==="hide"){sp.style.display="none"}else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}return}var e=parseInt(sessionStorage.getItem(k)||"0");if(!e||e<Date.now()){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e))}(function t(){var r=Math.max(0,e-Date.now());if(r>0){var mm=Math.floor(r/60000),ss=Math.floor(r%60000/1000);sp.textContent="\\u2014 "+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");setTimeout(t,1000)}else{if(ex==="restart"){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e));setTimeout(t,100)}else{sessionStorage.setItem(xk,"1");if(ex==="hide"){sp.style.display="none"}else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}}}})()});<\/script>';
     html+='<script>document.querySelectorAll("[data-cd-el]").forEach(function(w){var dur=parseInt(w.dataset.cdDur)||900,ea=w.dataset.cdAction||"text",et=w.dataset.cdExptext||"Abgelaufen",ru=w.dataset.cdRedirect||"",eh=w.dataset.cdHtml||"",fd=w.dataset.cdFixed||"",sd=w.dataset.cdDays==="1";var end;if(fd){end=new Date(fd).getTime()}else{var k="gl_pv_"+w.id;var s=sessionStorage.getItem(k);if(!s){s=Date.now()+dur*1000;sessionStorage.setItem(k,s)}end=parseInt(s)}var ds=w.querySelectorAll(".gl-cd-d");function u(){var r=Math.max(0,Math.floor((end-Date.now())/1000));var dd=Math.floor(r/86400),hh,mm,ss;if(sd){hh=Math.floor((r%86400)/3600);mm=Math.floor((r%3600)/60);ss=r%60;if(ds[0])ds[0].textContent=String(dd).padStart(2,"0");if(ds[1])ds[1].textContent=String(hh).padStart(2,"0");if(ds[2])ds[2].textContent=String(mm).padStart(2,"0");if(ds[3])ds[3].textContent=String(ss).padStart(2,"0")}else{hh=Math.floor(r/3600);mm=Math.floor((r%3600)/60);ss=r%60;if(ds[0])ds[0].textContent=String(hh).padStart(2,"0");if(ds[1])ds[1].textContent=String(mm).padStart(2,"0");if(ds[2])ds[2].textContent=String(ss).padStart(2,"0")}if(r<=0){clearInterval(iv);if(ea==="hide")w.style.display="none";else if(ea==="redirect"&&ru)window.location.href=ru;else if(ea==="text")w.innerHTML="<div style=\\"padding:16px;text-align:center;font-weight:700;font-size:18px;opacity:.7\\">"+et+"</div>";else if(ea==="optin"||ea==="html"){try{w.outerHTML=decodeURIComponent(eh)}catch(e){w.innerHTML=et}}}}var iv=setInterval(u,1000);u()});<\/script>';
-    // Popup Button JS — normalize URL inline
+    // Popup Button JS
     html+='<script>function _nv(u){if(!u)return"";var m=u.match(/(?:youtube\\.com\\/watch\\?v=|youtu\\.be\\/|youtube\\.com\\/embed\\/|youtube-nocookie\\.com\\/embed\\/)([a-zA-Z0-9_-]{11})/);if(m)return"https://www.youtube-nocookie.com/embed/"+m[1]+"?rel=0&autoplay=1";m=u.match(/(?:vimeo\\.com\\/|player\\.vimeo\\.com\\/video\\/)(\\d+)/);if(m)return"https://player.vimeo.com/video/"+m[1]+"?autoplay=1";return u;}function glPopupOpen(uid){var o=document.getElementById(uid+"-overlay");if(!o)return;o.classList.add("active");var f=document.getElementById(uid+"-iframe");if(f&&f.dataset.src){f.src=_nv(f.dataset.src);}}function glPopupClose(uid){var o=document.getElementById(uid+"-overlay");if(o)o.classList.remove("active");var f=document.getElementById(uid+"-iframe");if(f)f.src="";}<\/script>';
+    // Counter animate script
+    html+='<script>document.querySelectorAll("[data-cnt]").forEach(function(el){var t=parseFloat(el.dataset.cnt)||0,s=el.dataset.cntSuffix||"",dur=parseFloat(el.dataset.cntDur)||2,dir=el.dataset.cntDir||"up";var isF=String(t).indexOf(".")>=0,dec=isF?1:0;var start=dir==="down"?t*2:0,end=t;var st=null;function a(ts){if(!st)st=ts;var p=Math.min((ts-st)/(dur*1000),1);p=1-Math.pow(1-p,3);var v=start+(end-start)*p;el.textContent=v.toFixed(dec).replace(/\\B(?=(\\d{3})+(?!\\d))/g,".")+s;if(p<1)requestAnimationFrame(a);}var ob=new IntersectionObserver(function(e){if(e[0].isIntersecting){ob.disconnect();requestAnimationFrame(a);}},{threshold:0.3});ob.observe(el);});<\/script>';
     html+='</body></html>';
     var doc=frame.contentDocument||frame.contentWindow.document;doc.open();doc.write(html);doc.close();
     document.addEventListener('keydown',function ek(e){if(e.key==='Escape'){overlay.style.display='none';document.removeEventListener('keydown',ek);}});
@@ -166,6 +168,56 @@ function rStarRating(c) {
     return '<div style="text-align:center;padding:16px"><div style="font-size:28px;color:#f59e0b;letter-spacing:4px">' + stars + '</div>' + sub + '</div>';
 }
 
+/* ─── Counter Preview (with data-cnt for animation) ─── */
+function rCounter(c) {
+    var items = c.items || [];
+    var v = c.variant || 'default';
+    var col = c.color || '#8b5cf6';
+    var anim = c.animate !== false;
+    var dur = c.duration || 2;
+    function numSpan(it) {
+        if (anim) return '<span data-cnt="' + esc(it.number||'0') + '" data-cnt-suffix="' + esc(it.suffix||'') + '" data-cnt-dur="' + dur + '" data-cnt-dir="' + (it.dir||'up') + '">0' + esc(it.suffix||'') + '</span>';
+        return esc(it.number||'0') + esc(it.suffix||'');
+    }
+    if (v === 'cards') {
+        var h = '<div style="display:flex;justify-content:center;gap:16px;flex-wrap:wrap;padding:20px 0">';
+        items.forEach(function(it) {
+            h += '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:16px;padding:20px 24px;text-align:center;min-width:140px;flex:1;max-width:200px">';
+            if (it.icon) h += '<div style="width:40px;height:40px;border-radius:50%;background:'+col+'15;display:flex;align-items:center;justify-content:center;margin:0 auto 10px"><i class="fas '+esc(it.icon)+'" style="color:'+col+';font-size:16px"></i></div>';
+            h += '<div style="font-size:32px;font-weight:800;color:'+col+'">'+numSpan(it)+'</div>';
+            h += '<div style="font-size:13px;color:#64748b;margin-top:4px">'+esc(it.label||'')+'</div></div>';
+        });
+        return h + '</div>';
+    }
+    if (v === 'minimal') {
+        var h = '<div style="display:flex;justify-content:center;gap:48px;flex-wrap:wrap;padding:20px 0">';
+        items.forEach(function(it) {
+            h += '<div style="text-align:center"><div style="font-size:40px;font-weight:800;color:'+col+';line-height:1.1">'+numSpan(it)+'</div>';
+            h += '<div style="font-size:12px;color:#94a3b8;margin-top:4px;text-transform:uppercase;letter-spacing:1px">'+esc(it.label||'')+'</div></div>';
+        });
+        return h + '</div>';
+    }
+    if (v === 'banner') {
+        var h = '<div style="background:'+col+';border-radius:12px;padding:24px;display:flex;justify-content:space-around;flex-wrap:wrap;gap:16px">';
+        items.forEach(function(it) {
+            h += '<div style="text-align:center;color:#fff">';
+            if (it.icon) h += '<i class="fas '+esc(it.icon)+'" style="font-size:20px;opacity:.7;margin-bottom:6px;display:block"></i>';
+            h += '<div style="font-size:32px;font-weight:800">'+numSpan(it)+'</div>';
+            h += '<div style="font-size:12px;opacity:.8;margin-top:2px">'+esc(it.label||'')+'</div></div>';
+        });
+        return h + '</div>';
+    }
+    /* default */
+    var h = '<div style="display:flex;justify-content:center;gap:40px;flex-wrap:wrap;padding:20px 0">';
+    items.forEach(function(it) {
+        h += '<div style="text-align:center">';
+        if (it.icon) h += '<i class="fas '+esc(it.icon)+'" style="color:'+col+';font-size:20px;margin-bottom:6px;display:block"></i>';
+        h += '<div style="font-size:36px;font-weight:800;color:'+col+'">'+numSpan(it)+'</div>';
+        h += '<div style="font-size:13px;color:#64748b">'+esc(it.label||'')+'</div></div>';
+    });
+    return h + '</div>';
+}
+
 /* ─── Popup Button Preview ─── */
 function rPopupBtn(c, s, p) {
     var bg = s.bgColor || p, color = s.color || '#fff', pad = s.padding || '14px 32px';
@@ -217,6 +269,7 @@ function rEl(e,p){
     case 'popup_button':return rPopupBtn(c,s,p);
     case 'trust_badges':return rTrustBadges(c);
     case 'star_rating':return rStarRating(c);
+    case 'counter':return rCounter(c);
     default:return '<div style="padding:16px;background:#f8fafc;border-radius:8px;text-align:center;color:#9ca3af;font-size:13px">['+t+']</div>';
     }
 }
