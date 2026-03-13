@@ -1,6 +1,6 @@
 /**
- * glulando — Legal Footer Injector v1.1
- * v1.1 — respects sticky CTA bar: shifts up if CTA at bottom
+ * glulando — Legal Footer Injector v1.2
+ * v1.2 — sticky CTA sits ABOVE footer; footer always visible at bottom
  */
 (function() {
     const LEGAL_FOOTER_ID = 'gl-legal-footer';
@@ -17,40 +17,39 @@
         return PUBLIC_ROUTES.some(r => path.startsWith(r) || path === r.replace(/\/$/, ''));
     }
 
-    function getStickyCtaHeight() {
-        const cta = document.querySelector('[id^="scta_"]');
-        if (!cta) return 0;
-        const style = window.getComputedStyle(cta);
-        if (style.position === 'fixed' && parseInt(style.bottom) < 50) return cta.offsetHeight || 48;
-        return 0;
+    function getFooterHeight() {
+        const f = document.getElementById(LEGAL_FOOTER_ID);
+        return f ? f.offsetHeight : 36;
     }
 
     function injectFooter() {
         if (!shouldInject()) { removeFooter(); return; }
-        if (document.getElementById(LEGAL_FOOTER_ID)) return;
+        if (document.getElementById(LEGAL_FOOTER_ID)) { adjustLayout(); return; }
 
         const footer = document.createElement('div');
         footer.id = LEGAL_FOOTER_ID;
-        footer.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:9998;background:rgba(255,255,255,0.95);backdrop-filter:blur(8px);border-top:1px solid #E5E7EB;padding:8px 16px;text-align:center;font-size:12px;color:#6B7280;';
+        footer.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:99999;background:rgba(255,255,255,0.97);backdrop-filter:blur(8px);border-top:1px solid #E5E7EB;padding:8px 16px;text-align:center;font-size:12px;color:#6B7280;';
         footer.innerHTML = LEGAL_LINKS.map(l =>
             `<a href="${l.href}" data-link style="color:#6B7280;text-decoration:none;margin:0 8px;transition:color .15s;" onmouseover="this.style.color='#1E40AF'" onmouseout="this.style.color='#6B7280'">${l.label}</a>`
         ).join('<span style="color:#D1D5DB;">|</span>');
 
         document.body.appendChild(footer);
-        adjustForStickyCta();
+        adjustLayout();
     }
 
-    function adjustForStickyCta() {
+    function adjustLayout() {
         const footer = document.getElementById(LEGAL_FOOTER_ID);
         if (!footer) return;
-        const ctaH = getStickyCtaHeight();
-        if (ctaH > 0) {
-            /* CTA exists at bottom — footer sits above it */
-            footer.style.bottom = ctaH + 'px';
-            document.body.style.paddingBottom = (36 + ctaH) + 'px';
+        const fH = footer.offsetHeight || 36;
+
+        /* Push any sticky CTA above the footer */
+        const cta = document.querySelector('[id^="scta_"]');
+        if (cta && window.getComputedStyle(cta).position === 'fixed') {
+            cta.style.bottom = fH + 'px';
+            const ctaH = cta.offsetHeight || 48;
+            document.body.style.paddingBottom = (fH + ctaH + 8) + 'px';
         } else {
-            footer.style.bottom = '0';
-            document.body.style.paddingBottom = '36px';
+            document.body.style.paddingBottom = fH + 'px';
         }
     }
 
@@ -69,8 +68,7 @@
             lastPath = location.pathname;
             setTimeout(injectFooter, 100);
         }
-        /* Re-check if CTA was added/removed */
-        adjustForStickyCta();
+        adjustLayout();
     });
     obs.observe(document.body, { childList: true, subtree: true });
 
