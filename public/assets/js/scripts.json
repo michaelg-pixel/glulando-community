@@ -1,5 +1,5 @@
 {
-  "version": "20260313-v185",
+  "version": "20260313-v186",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -26,6 +26,8 @@
     "admin-editors.js",
     "admin-ai-generator.js",
     "admin-course-editor-v2.js",
+    "admin-course-quiz-assign.js",
+    "admin-course-quiz-patch.js",
     "admin-ai-integration.js",
     "admin-email-settings.js",
     "admin-pages.js",
