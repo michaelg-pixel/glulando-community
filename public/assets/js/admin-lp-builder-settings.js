@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Settings v2.2
- * Icon V2: Picker integration + alle bisherigen Features
+ * glulando.de — Visual Page Builder Settings v2.3
+ * v2.3 — uploadImageToKey: upload image to arbitrary content key (for before_after etc.)
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -291,6 +291,7 @@ window.LPBuilderSettings = (function() {
     function updateFaqItem(idx, key, value) { if (current.type !== 'element') return; var d = LPBuilder.getData(); d.sections[current.si].columns[current.ci].elements[current.ei].content.items[idx][key] = value; }
     function addFaqItem() { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; el.content.items = el.content.items || []; el.content.items.push({ q: 'Neue Frage?', a: 'Antwort' }); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); }
     function removeFaqItem(idx) { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; el.content.items.splice(idx, 1); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); }
+
     async function uploadImage(input) {
         var file = input.files[0]; if (!file) return;
         var fd = new FormData(); fd.append('file', file); fd.append('purpose', 'landing_page');
@@ -302,6 +303,23 @@ window.LPBuilderSettings = (function() {
             if (url) { updateEl('content', 'src', url); Toast.success('Bild hochgeladen'); } else { Toast.error(resp.message || resp.error || 'Upload fehlgeschlagen'); }
         } catch (e) { Toast.error('Upload-Fehler'); }
     }
+
+    /** Upload image and store URL in arbitrary content key (e.g. before_src, after_src) */
+    async function uploadImageToKey(input, contentKey) {
+        var file = input.files[0]; if (!file) return;
+        var fd = new FormData(); fd.append('file', file); fd.append('purpose', 'landing_page');
+        try {
+            var headers = {}; if (State.token) headers['Authorization'] = 'Bearer ' + State.token;
+            var r = await fetch('/api/v1/admin/upload/image', { method: 'POST', headers: headers, body: fd, credentials: 'include' });
+            if (r.status === 401) { var refreshed = await API.refreshToken(); if (refreshed) return uploadImageToKey(input, contentKey); Toast.error('Sitzung abgelaufen'); return; }
+            var resp = await r.json(); var url = (resp.data && resp.data.url) || resp.url || null;
+            if (url) {
+                updateAndRefresh('content', contentKey, url);
+                Toast.success('Bild hochgeladen');
+            } else { Toast.error(resp.message || resp.error || 'Upload fehlgeschlagen'); }
+        } catch (e) { Toast.error('Upload-Fehler'); }
+    }
+
     function getPanel() { return document.querySelector('#builder-settings .b-set-body') || document.getElementById('builder-settings') || document.createElement('div'); }
     function updateHeader(html) { var h = document.querySelector('#builder-settings .b-set-header'); if (h) h.innerHTML = html + ' <button onclick="document.getElementById(\'builder-settings\').classList.remove(\'open\')"><i class="fas fa-times"></i></button>'; }
     function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -312,6 +330,6 @@ window.LPBuilderSettings = (function() {
         _onSlide:_onSlide, applyBtnPreset:applyBtnPreset,
         updateListItem:updateListItem, addListItem:addListItem, removeListItem:removeListItem,
         updateFaqItem:updateFaqItem, addFaqItem:addFaqItem, removeFaqItem:removeFaqItem,
-        uploadImage:uploadImage
+        uploadImage:uploadImage, uploadImageToKey:uploadImageToKey
     };
 })();
