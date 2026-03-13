@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando — Admin Routes (Admin-Rolle erforderlich)
- * v4.6 — Asset-Center entfernt
+ * v4.7 — Video-Pipeline Endpoints
  */
 
 use Glulando\Controllers\AdminController;
@@ -205,9 +205,7 @@ return function ($router) {
         $r->patch('/group-coaching/{id}/hand-raises/{raiseId}', [GroupCoachingController::class, 'adminHandleHandRaise']);
         $r->patch('/group-coaching/{id}/moderation/{messageId}', [GroupCoachingController::class, 'adminModerateMessage']);
 
-        // Quiz RAG (statische Pfade VOR {id}-Wildcards)
         $r->post('/quizzes/suggest-question', [QuizRagController::class, 'suggestQuestion']);
-
         $r->get('/quizzes', [QuizController::class, 'index']);
         $r->get('/quizzes/{id}', [QuizController::class, 'show']);
         $r->post('/quizzes', [QuizController::class, 'store']);
@@ -255,6 +253,9 @@ return function ($router) {
         $r->patch('/webinars/{id}', [WebinarController::class, 'update']);
         $r->delete('/webinars/{id}', [WebinarController::class, 'delete']);
         $r->patch('/webinars/{id}/status', [WebinarController::class, 'setStatus']);
+        // Webinar Video-Pipeline
+        $r->post('/webinars/{id}/generate-video', [WebinarWizardController::class, 'generateVideo']);
+        $r->get('/webinars/{id}/video-status', [WebinarWizardController::class, 'videoStatus']);
 
         // Webinar KI-Enhance Add-ons
         $r->post('/webinars/{id}/enhance/description', [WebinarEnhanceController::class, 'description']);
