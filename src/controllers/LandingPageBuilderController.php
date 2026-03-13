@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v2.4
- * + Icon V2: Emoji + FA support in publish renderer
+ * glulando.de — Visual Page Builder Controller v2.5
+ * v2.5: Counter uses CounterRendererV2 (color, variants, animation)
  */
 namespace Glulando\Controllers;
 
@@ -12,6 +12,7 @@ use Glulando\Services\PageCreditCalculator;
 use Glulando\Services\PageElementRendererV2;
 use Glulando\Services\ButtonFxRenderer;
 use Glulando\Services\CountdownRenderer;
+use Glulando\Services\CounterRendererV2;
 
 class LandingPageBuilderController
 {
@@ -140,6 +141,7 @@ class LandingPageBuilderController
             case 'testimonial':$stars=str_repeat("\xe2\x98\x85",(int)($c['rating']??5));return "<div style=\"background:#f8fafc;border-radius:16px;padding:24px;".$this->sCss($s)."\"><div style=\"color:#f59e0b;margin-bottom:8px\">{$stars}</div><p style=\"font-style:italic;margin-bottom:12px\">\"".htmlspecialchars($c['quote']??$c['text']??'')."\"</p><div style=\"font-weight:600\">".htmlspecialchars($c['author']??'')."</div></div>\n";
             case 'faq': return $this->rFaqV2($c, $p);
             case 'countdown': return CountdownRenderer::render($c);
+            case 'counter': return CounterRendererV2::render($c, $p);
             case 'html':return ($c['html']??'')."\n";
             case 'price_box':$h="<div style=\"background:#fff;border:2px solid #e2e8f0;border-radius:16px;padding:32px;text-align:center\"><h3>".htmlspecialchars($c['title']??'')."</h3><div style=\"font-size:36px;font-weight:800;color:{$p};margin:8px 0 16px\">".htmlspecialchars($c['price']??'')."</div><ul style=\"list-style:none;padding:0;margin-bottom:24px\">";foreach($c['features']??[] as $f)$h.="<li style=\"padding:6px 0;border-bottom:1px solid #f3f4f6\">\xe2\x9c\x93 ".htmlspecialchars(is_array($f)?($f['text']??''):$f)."</li>";return $h."</ul><a href=\"".htmlspecialchars($c['buttonUrl']??'#')."\" style=\"display:inline-block;background:{$p};color:#fff;padding:12px 28px;border-radius:10px;font-weight:700;text-decoration:none\">".htmlspecialchars($c['buttonText']??'Kaufen')."</a></div>\n";
             case 'icon': return $this->rIconV2($c, $s, $p);
