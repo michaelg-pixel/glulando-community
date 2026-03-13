@@ -1,6 +1,6 @@
 /**
- * glulando.de — Course/Webinar/Quiz/Landing Wizard CSS v1.5
- * v1.5: Landing Page Wizard (#lpw-) Selektoren ergaenzt
+ * glulando.de — Course/Webinar/Quiz/Landing/VSL Wizard CSS v1.6
+ * v1.6: VSL Wizard (#vw-) Selektoren ergaenzt
  */
 
 /* ── Action Cards ── */
@@ -21,8 +21,8 @@
 }
 
 /* ── Overlay (alle Wizards) ── */
-#cw-overlay,#ww-overlay,#qw-overlay,#lpw-overlay{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.5);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .3s}
-#cw-overlay.cw-visible,#ww-overlay.cw-visible,#qw-overlay.cw-visible,#lpw-overlay.cw-visible{opacity:1}
+#cw-overlay,#ww-overlay,#qw-overlay,#lpw-overlay,#vw-overlay{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.5);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .3s}
+#cw-overlay.cw-visible,#ww-overlay.cw-visible,#qw-overlay.cw-visible,#lpw-overlay.cw-visible,#vw-overlay.cw-visible{opacity:1}
 
 /* Panel */
 .cw-panel{width:100%;max-width:580px;height:85vh;max-height:720px;background:var(--bg-card,#fff);border-radius:20px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25);transform:translateY(20px);transition:transform .3s}
@@ -73,13 +73,13 @@ body.dark .cw-btn-option{background:#0f172a;border-color:#334155}
 
 /* Input Row */
 .cw-input-row{display:flex;gap:8px;align-items:center}
-#cw-input,#ww-input,#qw-input,#lpw-input,.wiz-input{flex:1;padding:10px 16px;border-radius:12px;border:1px solid var(--border,#e5e7eb);background:var(--bg-input,#f9fafb);color:var(--text,#111);font-size:14px;outline:none;transition:border-color .2s}
-body.dark #cw-input,body.dark #ww-input,body.dark #qw-input,body.dark #lpw-input,body.dark .wiz-input{background:#0f172a;color:#e2e8f0;border-color:#334155}
-#cw-input:focus,#ww-input:focus,#qw-input:focus,#lpw-input:focus,.wiz-input:focus{border-color:var(--primary,#3b82f6)}
-#cw-input::placeholder,#ww-input::placeholder,#qw-input::placeholder,#lpw-input::placeholder,.wiz-input::placeholder{color:var(--text-secondary,#9ca3af)}
-#cw-send,#ww-send,#qw-send,#lpw-send,.wiz-send{width:40px;height:40px;border-radius:12px;border:none;background:var(--primary,#3b82f6);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:opacity .2s;flex-shrink:0}
-#cw-send:hover,#ww-send:hover,#qw-send:hover,#lpw-send:hover,.wiz-send:hover{opacity:.85}
-#cw-send:disabled,#ww-send:disabled,#qw-send:disabled,#lpw-send:disabled,.wiz-send:disabled{opacity:.4;cursor:not-allowed}
+#cw-input,#ww-input,#qw-input,#lpw-input,#vw-input,.wiz-input{flex:1;padding:10px 16px;border-radius:12px;border:1px solid var(--border,#e5e7eb);background:var(--bg-input,#f9fafb);color:var(--text,#111);font-size:14px;outline:none;transition:border-color .2s}
+body.dark #cw-input,body.dark #ww-input,body.dark #qw-input,body.dark #lpw-input,body.dark #vw-input,body.dark .wiz-input{background:#0f172a;color:#e2e8f0;border-color:#334155}
+#cw-input:focus,#ww-input:focus,#qw-input:focus,#lpw-input:focus,#vw-input:focus,.wiz-input:focus{border-color:var(--primary,#3b82f6)}
+#cw-input::placeholder,#ww-input::placeholder,#qw-input::placeholder,#lpw-input::placeholder,#vw-input::placeholder,.wiz-input::placeholder{color:var(--text-secondary,#9ca3af)}
+#cw-send,#ww-send,#qw-send,#lpw-send,#vw-send,.wiz-send{width:40px;height:40px;border-radius:12px;border:none;background:var(--primary,#3b82f6);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:opacity .2s;flex-shrink:0}
+#cw-send:hover,#ww-send:hover,#qw-send:hover,#lpw-send:hover,#vw-send:hover,.wiz-send:hover{opacity:.85}
+#cw-send:disabled,#ww-send:disabled,#qw-send:disabled,#lpw-send:disabled,#vw-send:disabled,.wiz-send:disabled{opacity:.4;cursor:not-allowed}
 
 /* Mic Button */
 .ww-mic-btn{width:40px;height:40px;border-radius:12px;border:1px solid var(--border,#e5e7eb);background:var(--bg-input,#f9fafb);color:var(--text-secondary,#6b7280);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;flex-shrink:0;position:relative}
@@ -107,6 +107,9 @@ body.dark .cw-progress-bar{background:#0f172a}
 .cw-progress-text{font-size:12px;color:var(--text-secondary,#6b7280);margin-top:8px;text-align:center}
 .cw-outline-edit{font-size:14px;opacity:.4;transition:opacity .2s}
 .cw-outline-item:hover .cw-outline-edit{opacity:1}
+
+/* Script Preview (VSL) */
+.cw-script-preview{background:rgba(255,255,255,.05);border-radius:8px;padding:12px;margin-top:8px;font-size:13px;line-height:1.6;max-height:200px;overflow-y:auto;border:1px solid rgba(255,255,255,.1)}
 
 /* Mobile */
 @media(max-width:640px){
