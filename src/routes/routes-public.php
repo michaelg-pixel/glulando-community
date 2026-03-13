@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando — Public Routes (kein Login nötig)
- * Auth, Guest, Webhooks, Legal, Landing Pages, SmartBooking, Webinar-Landing, Health
+ * Auth, Guest, Webhooks, Legal, Landing Pages, SmartBooking, Webinar-Landing+Funnel, Health
  */
 
 use Glulando\Controllers\AuthController;
@@ -15,6 +15,7 @@ use Glulando\Controllers\BookingController;
 use Glulando\Controllers\BookingCheckoutController;
 use Glulando\Controllers\BookingPaymentController;
 use Glulando\Controllers\WebinarLandingController;
+use Glulando\Controllers\WebinarFunnelController;
 
 return function ($router) {
 
@@ -49,7 +50,12 @@ return function ($router) {
     $router->get('/api/v1/p/{slug}', [LandingPageController::class, 'showPublic']);
     $router->post('/api/v1/p/{slug}/optin', [LandingPageController::class, 'optinSubmit']);
 
-    // Webinar Landing Pages (öffentlich, kein Login)
+    // Webinar Funnel — statische Subrouten VOR dem Wildcard-Slug
+    $router->get('/w/{slug}/live', [WebinarFunnelController::class, 'live']);
+    $router->get('/w/{slug}/replay', [WebinarFunnelController::class, 'replay']);
+    $router->get('/w/{slug}/danke', [WebinarFunnelController::class, 'danke']);
+
+    // Webinar Landing Page (Anmeldung = Seite 1 des Funnels)
     $router->get('/w/{slug}', [WebinarLandingController::class, 'page']);
     $router->post('/api/v1/webinar-reg/{id}/submit', [WebinarLandingController::class, 'submit']);
     $router->get('/api/v1/webinar-reg/confirm/{token}', [WebinarLandingController::class, 'confirm']);
