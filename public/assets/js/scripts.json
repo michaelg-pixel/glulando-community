@@ -1,5 +1,5 @@
 {
-  "version": "20260313-v182",
+  "version": "20260313-v183",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -56,6 +56,7 @@
     "admin-lp-builder-video-fx.js",
     "admin-lp-builder-popup-btn.js",
     "admin-lp-builder-progress-v2.js",
+    "admin-lp-builder-faq-preview.js",
     "admin-lp-builder-patches.js",
     "admin-lp-builder-start.js",
     "admin-lp-builder-page.js",
