@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — TTS Service v2.0
- * Text-to-Speech: OpenAI TTS + Google TTS + Cartesia Sonic
- * (ElevenLabs bleibt als optionaler Admin-eigener Key)
+ * glulando.de — TTS Service v3.0
+ * Text-to-Speech: OpenAI TTS → Google TTS → ElevenLabs
  * 
- * v2.0: Cartesia Sonic + Instant Voice Cloning
+ * v3.0: Cartesia entfernt (nicht mehr verfuegbar), Provider-Stack bereinigt
+ * v2.0: Cartesia Sonic (ENTFERNT)
  * v1.1: Keys via IntegrationKeyHelper
+ *
+ * Fallback-Reihenfolge: OpenAI → Google → ElevenLabs
+ * ElevenLabs nur wenn Admin eigenen API-Key hat
  */
 
 namespace Glulando\Services;
@@ -34,34 +37,11 @@ class TtsService
             $outputFile = self::AUDIO_DIR . '/' . uniqid('tts_') . '.mp3';
         }
         return match ($this->provider) {
-            'elevenlabs' => $this->elevenLabs($text, $outputFile),
             'openai'     => $this->openAiTts($text, $outputFile),
             'google'     => $this->googleTts($text, $outputFile),
-            'cartesia'   => $this->cartesiaTts($text, $outputFile),
+            'elevenlabs' => $this->elevenLabs($text, $outputFile),
             default      => ['success' => false, 'error' => "Unbekannter TTS-Provider: {$this->provider}"],
         };
-    }
-
-    // ═══ ELEVENLABS ═══
-    private function elevenLabs(string $text, string $outFile): array
-    {
-        $voiceId = $this->config['voice_id'] ?? 'EXAVITQu4vr4xnSDxMaL';
-        $model = $this->config['model'] ?? 'eleven_multilingual_v2';
-        $chunks = $this->splitText($text, 4800);
-        $tempFiles = [];
-        foreach ($chunks as $i => $chunk) {
-            $payload = ['text' => $chunk, 'model_id' => $model,
-                'voice_settings' => ['stability' => (float)($this->config['stability'] ?? 0.5),
-                    'similarity_boost' => (float)($this->config['similarity'] ?? 0.75)]];
-            $result = $this->httpPostBinary(
-                "https://api.elevenlabs.io/v1/text-to-speech/{$voiceId}", $payload,
-                ['xi-api-key: ' . $this->apiKey, 'Content-Type: application/json', 'Accept: audio/mpeg']);
-            if (!$result['success']) return $result;
-            $chunkFile = self::AUDIO_DIR . '/' . uniqid("tts_el_{$i}_") . '.mp3';
-            file_put_contents($chunkFile, $result['body']);
-            $tempFiles[] = $chunkFile;
-        }
-        return $this->finalizeChunks($tempFiles, $outFile, 'elevenlabs');
     }
 
     // ═══ OPENAI TTS ═══
@@ -110,33 +90,26 @@ class TtsService
         return $this->finalizeChunks($tempFiles, $outFile, 'google');
     }
 
-    // ═══ CARTESIA SONIC ═══
-    private function cartesiaTts(string $text, string $outFile): array
+    // ═══ ELEVENLABS ═══
+    private function elevenLabs(string $text, string $outFile): array
     {
-        $voiceId = $this->config['voice_id'] ?? 'a0e99841-438c-4a64-b679-ae501e7d6091'; // Default: Barbershop Man
-        $model = $this->config['model'] ?? 'sonic-2';
-        $lang = $this->config['language'] ?? 'de';
-        $chunks = $this->splitText($text, 4000);
+        $voiceId = $this->config['voice_id'] ?? 'EXAVITQu4vr4xnSDxMaL';
+        $model = $this->config['model'] ?? 'eleven_multilingual_v2';
+        $chunks = $this->splitText($text, 4800);
         $tempFiles = [];
         foreach ($chunks as $i => $chunk) {
-            $payload = [
-                'model_id' => $model,
-                'transcript' => $chunk,
-                'voice' => ['mode' => 'id', 'id' => $voiceId],
-                'output_format' => ['container' => 'mp3', 'bit_rate' => 128000, 'sample_rate' => 44100],
-                'language' => $lang,
-            ];
-            $result = $this->httpPostBinary('https://api.cartesia.ai/tts/bytes', $payload, [
-                'X-API-Key: ' . $this->apiKey,
-                'Cartesia-Version: 2024-06-10',
-                'Content-Type: application/json',
-            ]);
+            $payload = ['text' => $chunk, 'model_id' => $model,
+                'voice_settings' => ['stability' => (float)($this->config['stability'] ?? 0.5),
+                    'similarity_boost' => (float)($this->config['similarity'] ?? 0.75)]];
+            $result = $this->httpPostBinary(
+                "https://api.elevenlabs.io/v1/text-to-speech/{$voiceId}", $payload,
+                ['xi-api-key: ' . $this->apiKey, 'Content-Type: application/json', 'Accept: audio/mpeg']);
             if (!$result['success']) return $result;
-            $chunkFile = self::AUDIO_DIR . '/' . uniqid("tts_cart_{$i}_") . '.mp3';
+            $chunkFile = self::AUDIO_DIR . '/' . uniqid("tts_el_{$i}_") . '.mp3';
             file_put_contents($chunkFile, $result['body']);
             $tempFiles[] = $chunkFile;
         }
-        return $this->finalizeChunks($tempFiles, $outFile, 'cartesia');
+        return $this->finalizeChunks($tempFiles, $outFile, 'elevenlabs');
     }
 
     // ═══ HELPERS ═══
@@ -214,15 +187,13 @@ class TtsService
     public static function create(int $webappId, string $provider): ?self
     {
         $slug = match ($provider) {
-            'elevenlabs' => 'elevenlabs',
             'openai'     => 'openai_tts',
             'google'     => 'google_tts',
-            'cartesia'   => 'cartesia',
+            'elevenlabs' => 'elevenlabs',
             default      => null,
         };
         if (!$slug) return null;
 
-        // Fuer openai_tts: auch den normalen openai Key als Fallback pruefen
         $key = null;
         try { $key = IntegrationKeyHelper::getKey($slug, $webappId); } catch (\RuntimeException $e) {}
         if (empty($key) && $provider === 'openai') {
@@ -243,14 +214,30 @@ class TtsService
         return new self($provider, $key, $config);
     }
 
+    /**
+     * Verfuegbare Provider fuer eine WebApp (ohne Cartesia)
+     * Reihenfolge: OpenAI → Google → ElevenLabs
+     */
     public static function availableProviders(int $webappId): array
     {
         $providers = [];
-        foreach (['openai', 'google', 'cartesia', 'elevenlabs'] as $p) {
+        foreach (['openai', 'google', 'elevenlabs'] as $p) {
             $svc = self::create($webappId, $p);
             if ($svc) $providers[] = $p;
         }
         return $providers;
+    }
+
+    /**
+     * Ersten verfuegbaren Provider instanziieren (Fallback-Kette)
+     */
+    public static function createBestAvailable(int $webappId): ?self
+    {
+        foreach (['openai', 'google', 'elevenlabs'] as $p) {
+            $svc = self::create($webappId, $p);
+            if ($svc) return $svc;
+        }
+        return null;
     }
 
     public static function cleanup(): int
