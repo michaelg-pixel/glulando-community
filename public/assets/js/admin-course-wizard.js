@@ -1,6 +1,7 @@
 /**
- * glulando.de — Admin Course Wizard v2.0
- * v2.0: Spracheingabe via Web Speech API (wie Webinar Wizard)
+ * glulando.de — Admin Course Wizard v3.0
+ * v3.0: + Sales-Phasen (Preis, Salespage, Dankeseite) + Landing Page Erstellung
+ * v2.0: Spracheingabe via Web Speech API
  */
 
 window.CourseWizard = {
@@ -67,13 +68,10 @@ window.CourseWizard = {
     _updateMicUI() {
         const btn = document.getElementById('cw-mic');
         if (!btn) return;
-        if (this._isListening) {
-            btn.classList.add('ww-mic-active');
-            btn.innerHTML = '<svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="19" x2="12" y2="23" stroke="currentColor" stroke-width="2"/></svg>';
-        } else {
-            btn.classList.remove('ww-mic-active');
-            btn.innerHTML = '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0"/><line x1="12" y1="19" x2="12" y2="23"/></svg>';
-        }
+        btn.classList.toggle('ww-mic-active', this._isListening);
+        btn.innerHTML = this._isListening
+            ? '<svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="19" x2="12" y2="23" stroke="currentColor" stroke-width="2"/></svg>'
+            : '<svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0"/><line x1="12" y1="19" x2="12" y2="23"/></svg>';
     },
 
     _renderOverlay() {
@@ -284,25 +282,62 @@ window.CourseWizard = {
         if (step.startsWith('render_')) return '🎬 Video rendern...';
         if (step.startsWith('upload_')) return '☁️ Upload...';
         if (step === 'db_save') return '💾 Speichern...';
+        if (step === 'sales_pages') return '📄 Verkaufsseite erstellen...';
         if (step === 'done') return '✅ Fertig!';
         return step;
     },
 
-    _onPipelineDone(data) {
-        this._addMessage('ai', `
+    async _onPipelineDone(data) {
+        const courseId = data?.course_id;
+
+        // Salespage + Dankeseite erstellen wenn state sales_content hat
+        let salesResult = null;
+        if (this.state.sales_content && courseId) {
+            try {
+                const token = localStorage.getItem('gl_token');
+                const r = await fetch('/api/v1/admin/course-wizard/create-pages', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                    body: JSON.stringify({ state: this.state, course_id: courseId })
+                });
+                const j = await r.json();
+                if (j.success) salesResult = j.data;
+            } catch (e) { console.error('Sales pages error:', e); }
+        }
+
+        let doneHtml = `
             <div style="text-align:center">
                 <div style="font-size:48px;margin-bottom:8px">🎉</div>
                 <strong>Dein Videokurs ist fertig!</strong><br>
-                <span style="opacity:.7">${data?.chapters_created || '?'} Kapitel erstellt</span>
-            </div>`);
+                <span style="opacity:.7">${data?.chapters_created || '?'} Kapitel erstellt</span>`;
+        if (salesResult?.salespage_id) {
+            doneHtml += `<br><br><span style="font-size:13px;opacity:.8">📄 Verkaufsseite + Dankeseite erstellt!</span>`;
+        }
+        doneHtml += '</div>';
+        this._addMessage('ai', doneHtml);
+
         const wrap = document.getElementById('cw-buttons');
         if (wrap) {
             wrap.innerHTML = '';
-            const btn = document.createElement('button');
-            btn.className = 'cw-btn cw-btn-primary';
-            btn.textContent = '📚 Zu meinen Kursen';
-            btn.onclick = () => { this.close(); Router.navigate('/admin/courses'); };
-            wrap.appendChild(btn);
+            const btnCourse = document.createElement('button');
+            btnCourse.className = 'cw-btn cw-btn-primary';
+            btnCourse.textContent = '📚 Zu meinen Kursen';
+            btnCourse.onclick = () => { this.close(); Router.navigate('/admin/courses'); };
+            wrap.appendChild(btnCourse);
+
+            if (salesResult?.salespage_id) {
+                const btnSales = document.createElement('button');
+                btnSales.className = 'cw-btn';
+                btnSales.textContent = '📄 Verkaufsseite bearbeiten';
+                btnSales.onclick = () => { this.close(); Router.navigate('/admin/page-builder/' + salesResult.salespage_id); };
+                wrap.appendChild(btnSales);
+
+                const btnPages = document.createElement('button');
+                btnPages.className = 'cw-btn';
+                btnPages.textContent = '📋 Alle Landing Pages';
+                btnPages.onclick = () => { this.close(); Router.navigate('/admin/landing-pages'); };
+                wrap.appendChild(btnPages);
+            }
         }
         document.getElementById('cw-input-area').style.display = '';
     }
