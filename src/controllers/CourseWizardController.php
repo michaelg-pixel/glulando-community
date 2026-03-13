@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — Course Wizard Controller v2.2
+ * glulando.de — Course Wizard Controller v3.0
+ * v3.0: + Sales-Phasen (Preis, Salespage, Dankeseite) via CourseWizardSalesController
  * v2.2: + Cartesia Sonic als TTS Provider
- * v2.1: Empathisch + Credit-bewusst + RAG
  * 
- * POST /api/v1/admin/course-wizard/chat   → Wizard-Nachricht senden
- * POST /api/v1/admin/course-wizard/start  → Pipeline starten
+ * POST /api/v1/admin/course-wizard/chat        → Wizard-Nachricht senden
+ * POST /api/v1/admin/course-wizard/start        → Pipeline starten
+ * POST /api/v1/admin/course-wizard/create-pages → Salespage + Dankeseite erstellen
  */
 
 namespace Glulando\Controllers;
@@ -96,6 +97,7 @@ Regeln:
             'outline'  => $this->handleOutline($message, $action, $state, $wid),
             'voice'    => $this->handleVoice($message, $action, $state, $wid),
             'confirm'  => $this->handleConfirm($action, $state),
+            'price', 'salespage', 'final_confirm' => (new CourseWizardSalesController())->handle($phase, $message, $action, $state, $wid),
             default    => ['reply' => 'Phase nicht erkannt.', 'phase' => 'topic', 'state' => $state],
         };
         Response::success($result);
@@ -118,7 +120,30 @@ Regeln:
         ];
         $_SERVER['REQUEST_METHOD'] = 'POST';
         $GLOBALS['_RAW_INPUT'] = json_encode($pipelineInput);
+        $GLOBALS['_COURSE_WIZARD_STATE'] = $state;
         (new CourseGeneratorController())->generateComplete($params);
+    }
+
+    /**
+     * POST /api/v1/admin/course-wizard/create-pages
+     * Erstellt Salespage + Dankeseite nach Pipeline-Abschluss
+     */
+    public function createSalesPages(array $params): void
+    {
+        $this->getAuthUser();
+        $wid = $GLOBALS['webapp_id'] ?? 0;
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $state = $input['state'] ?? [];
+        $courseId = (int)($input['course_id'] ?? 0);
+
+        if (empty($state['sales_content']) || empty($courseId)) {
+            Response::success(['salespage_id' => null, 'thankyou_id' => null, 'skipped' => true]);
+            return;
+        }
+
+        $salesCtrl = new CourseWizardSalesController();
+        $result = $salesCtrl->createLandingPages($state, $wid, $courseId);
+        Response::success($result);
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -128,7 +153,7 @@ Regeln:
     private function greet(): array
     {
         return [
-            'reply' => "Hey, schoen dass du hier bist! 🎬\n\nIch begleite dich dabei, einen kompletten Videokurs zu erstellen — mit Struktur, Skripten, Voice-Over und fertigen Videos. Alles in deinem Tempo.\n\nHast du schon eine Idee, oder sollen wir gemeinsam ein Thema finden?",
+            'reply' => "Hey, schoen dass du hier bist! 🎬\n\nIch begleite dich dabei, einen kompletten Videokurs zu erstellen — mit Struktur, Skripten, Voice-Over, fertigen Videos **und Verkaufsseite**. Alles in deinem Tempo.\n\nHast du schon eine Idee, oder sollen wir gemeinsam ein Thema finden?",
             'phase' => 'topic', 'state' => [],
             'buttons' => [
                 ['label' => '💡 Hilf mir, ein Thema zu finden', 'action' => 'need_help'],
@@ -263,16 +288,8 @@ Regeln:
 
         if ($action && str_starts_with($action, 'voice:')) {
             $s['voice_provider'] = substr($action, 6);
-            $chN = count($s['outline'] ?? []);
-            $credits = $this->estimateCredits($chN, $s['voice_provider']);
-            $label = $this->voiceLabel($s['voice_provider']);
-
-            $reply = "Perfekt — **{$label}** wird grossartig klingen! 🎤\n\n📊 **Dein Kurs auf einen Blick:**\n• Thema: {$s['topic']}\n• Zielgruppe: {$s['audience']}\n• Kapitel: {$chN}\n• Stimme: {$label}\n• **Investition: {$credits} Credits**\n\nSoll ich loslegen?";
-            return ['reply' => $reply, 'phase' => 'confirm', 'state' => $s,
-                'buttons' => [
-                    ['label' => '🚀 Kurs erstellen!', 'action' => 'confirm_create', 'primary' => true],
-                    ['label' => '← Stimme aendern', 'action' => 'back_to_voice'],
-                ]];
+            // → Weiter zu Preis + Salespage Phasen
+            return (new CourseWizardSalesController())->transitionToPrice($s);
         }
 
         return $this->transitionToVoice($s, $wid);
@@ -325,7 +342,7 @@ Regeln:
     }
 
     // ═══════════════════════════════════════════════════════════
-    // VOICE PROVIDER HELPERS — DYNAMISCH
+    // VOICE PROVIDER HELPERS
     // ═══════════════════════════════════════════════════════════
 
     private function voiceButtonsWithCredits(array $s, int $wid, array $providers = []): array
@@ -338,7 +355,6 @@ Regeln:
             'google'     => ['label' => '🌐 Google TTS · ' . $this->estimateCredits($chN, 'google') . ' Cr.', 'action' => 'voice:google'],
             'elevenlabs' => ['label' => '🎤 ElevenLabs Premium · ' . $this->estimateCredits($chN, 'elevenlabs') . ' Cr.', 'action' => 'voice:elevenlabs'],
         ];
-        // Reihenfolge: cartesia > openai > google > elevenlabs
         $order = ['cartesia', 'openai', 'google', 'elevenlabs'];
         $btns = [];
         foreach ($order as $p) {
@@ -350,13 +366,12 @@ Regeln:
 
     private function voiceButtons(): array
     {
-        $meta = [
-            'cartesia'   => ['label' => '⚡ Cartesia Sonic (+ Voice Clone)', 'action' => 'voice:cartesia'],
-            'openai'     => ['label' => '🔊 OpenAI TTS', 'action' => 'voice:openai'],
-            'google'     => ['label' => '🌐 Google TTS', 'action' => 'voice:google'],
-            'elevenlabs' => ['label' => '🎤 ElevenLabs Premium', 'action' => 'voice:elevenlabs'],
+        return [
+            ['label' => '⚡ Cartesia Sonic (+ Voice Clone)', 'action' => 'voice:cartesia'],
+            ['label' => '🔊 OpenAI TTS', 'action' => 'voice:openai'],
+            ['label' => '🌐 Google TTS', 'action' => 'voice:google'],
+            ['label' => '🎤 ElevenLabs Premium', 'action' => 'voice:elevenlabs'],
         ];
-        return array_values($meta);
     }
 
     private function voiceLabel(string $p): string
