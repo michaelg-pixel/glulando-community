@@ -1,6 +1,6 @@
 /**
- * glulando.de — Preview Extended Elements v1.1
- * v1.1 — progress_bar: full 6-variant renderer with animations
+ * glulando.de — Preview Extended Elements v1.2
+ * v1.2 — fix: stripe pattern for default+animate, not just striped variant
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
@@ -32,7 +32,8 @@ function renderProgressBar(c) {
 
     if(v==='striped'||v==='default'){
         var sz=h*2;
-        var stripeCSS=(v==='striped')?'background-image:linear-gradient(45deg,rgba(255,255,255,.2) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.2) 50%,rgba(255,255,255,.2) 75%,transparent 75%,transparent);background-size:'+sz+'px '+sz+'px;':'';
+        /* FIX v1.2: stripe pattern for BOTH striped AND default+animate */
+        var stripeCSS=(v==='striped'||anim)?'background-image:linear-gradient(45deg,rgba(255,255,255,.2) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.2) 50%,rgba(255,255,255,.2) 75%,transparent 75%,transparent);background-size:'+sz+'px '+sz+'px;':'';
         if(anim){css='<style>@keyframes '+uid+'{from{background-position:0 0}to{background-position:'+sz+'px 0}}</style>';stripeCSS+='animation:'+uid+' 1s linear infinite;';}
         var labelIn='';
         if(c.label_inside&&c.show_label&&pct>15) labelIn='<span style="position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:11px;font-weight:700;color:#fff">'+pct+'%</span>';
@@ -42,7 +43,7 @@ function renderProgressBar(c) {
     }
     if(v==='gradient'){
         var lt=lighten(color);
-        css='<style>@keyframes '+uid+'{0%,100%{box-shadow:0 2px 8px '+color+'44}50%{box-shadow:0 4px 20px '+color+'88}}</style>';
+        css=anim?'<style>@keyframes '+uid+'{0%,100%{box-shadow:0 2px 8px '+color+'44}50%{box-shadow:0 4px 20px '+color+'88}}</style>':'';
         return css+'<div style="padding:8px 0">'+labelAbove
             +'<div style="background:'+bg+';border-radius:99px;height:'+h+'px;overflow:hidden">'
             +'<div style="background:linear-gradient(90deg,'+color+','+lt+');height:100%;width:'+pct+'%;border-radius:99px;transition:width .6s;'+(anim?'animation:'+uid+' 2s ease-in-out infinite;':'box-shadow:0 2px 8px '+color+'44;')+'"></div></div></div>';
@@ -50,17 +51,13 @@ function renderProgressBar(c) {
     if(v==='steps'){
         var steps=10, filled=Math.round(pct/steps);
         var stepsH='';
-        for(var i=0;i<steps;i++){
-            var delay=anim?(i*0.08)+'s':'0s';
-            var isFilled=i<filled;
-            stepsH+='<div style="flex:1;height:'+h+'px;border-radius:4px;background:'+(isFilled?color:bg)+';transition:background .4s '+delay+'"></div>';
-        }
+        for(var i=0;i<steps;i++) stepsH+='<div style="flex:1;height:'+h+'px;border-radius:4px;background:'+(i<filled?color:bg)+';transition:background .4s '+(anim?(i*0.08)+'s':'0s')+'"></div>';
         return '<div style="padding:8px 0">'+labelAbove+'<div style="display:flex;gap:4px">'+stepsH+'</div></div>';
     }
     if(v==='circle'){
         var size=100, stroke=8, r=(size-stroke)/2;
         var circ=2*Math.PI*r, offset=circ-(pct/100)*circ;
-        css='<style>@keyframes '+uid+'{from{stroke-dashoffset:'+circ+'}to{stroke-dashoffset:'+offset+'}}</style>';
+        css=anim?'<style>@keyframes '+uid+'{from{stroke-dashoffset:'+circ+'}to{stroke-dashoffset:'+offset+'}}</style>':'';
         var lblBelow=c.show_label?'<div style="font-weight:600;font-size:14px;margin-top:8px;color:#1f2937">'+iconH+E(lbl)+'</div>':'';
         return css+'<div style="text-align:center;padding:12px 0">'
             +'<div style="position:relative;display:inline-block;width:'+size+'px;height:'+size+'px">'
@@ -80,7 +77,6 @@ function renderProgressBar(c) {
             +'<div style="background:'+color+';height:100%;width:'+pct+'%;border-radius:99px;transition:width .6s;display:flex;align-items:center;justify-content:flex-end;padding-right:12px;'+shimmer+'">'
             +'<span style="font-size:12px;font-weight:700;color:#fff">'+pct+'%</span></div></div></div>';
     }
-    /* fallback */
     return '<div style="padding:8px 0">'+labelAbove
         +'<div style="background:'+bg+';border-radius:99px;height:'+h+'px;overflow:hidden">'
         +'<div style="background:'+color+';height:100%;width:'+pct+'%;border-radius:99px"></div></div></div>';
