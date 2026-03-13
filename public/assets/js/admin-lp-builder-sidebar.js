@@ -1,7 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Sidebar v1.2
- * Element-Palette + Layout-Picker + neue Element-Kategorien
- * Fix: showFor() gibt auf Desktop visuelles Feedback
+ * glulando.de — Visual Page Builder Sidebar v1.3
+ * v1.3 — removed before_after element
  */
 window.LPBuilderSidebar = (function() {
     let targetSec = 0, targetCol = 0;
@@ -34,7 +33,6 @@ window.LPBuilderSidebar = (function() {
         { type: 'progress_bar',  icon: 'fa-tasks',            label: 'Fortschritt',     cat: 'scarcity' },
         { type: 'tabs',          icon: 'fa-folder',           label: 'Tabs',            cat: 'layout' },
         { type: 'accordion',     icon: 'fa-layer-group',      label: 'Akkordeon',       cat: 'layout' },
-        { type: 'before_after',  icon: 'fa-exchange-alt',     label: 'Vorher/Nachher',  cat: 'layout' },
         { type: 'carousel',      icon: 'fa-images',           label: 'Karussell',       cat: 'layout' },
         { type: 'alert_box',     icon: 'fa-exclamation-triangle',label:'Info-Box',       cat: 'layout' },
         { type: 'html',          icon: 'fa-code',             label: 'Custom HTML',     cat: 'advanced' },
@@ -94,14 +92,12 @@ window.LPBuilderSidebar = (function() {
         if (window.innerWidth < 768) {
             showMobileSheet();
         } else {
-            // Desktop: Sidebar highlighten + scrollen
             const sidebar = document.getElementById('builder-sidebar');
             if (sidebar) {
                 sidebar.scrollTop = 0;
                 sidebar.classList.add('b-sb-highlight');
                 setTimeout(() => sidebar.classList.remove('b-sb-highlight'), 1200);
             }
-            // Settings-Panel schliessen, damit Sidebar sichtbar ist
             const settings = document.getElementById('builder-settings');
             if (settings) settings.classList.remove('open');
         }
