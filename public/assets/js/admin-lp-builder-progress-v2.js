@@ -1,13 +1,21 @@
 /**
- * glulando.de — Progress Bar V2 v1.1
- * v1.1 — animations: gradient glow, pill shimmer, striped move, circle stroke
- * Patches: elements-v2 renderer + settings-v2 panel + defaults
+ * glulando.de — Progress Bar V2 v1.2
+ * v1.2 — fix: liveUpdate for sliders (no panel rebuild), persistent keyframes
  */
 (function() {
 var orig = window.LPBuilderElements;
 var S = window.LPBuilderSettings;
 if (!orig || !S) return;
 
+/* ── Inject persistent keyframes once ── */
+var styleEl = document.createElement('style');
+styleEl.textContent = '@keyframes lp-pb-stripe{from{background-position:0 0}to{background-position:28px 0}}'
+    + '@keyframes lp-pb-glow{0%,100%{box-shadow:0 2px 8px rgba(239,68,68,.3)}50%{box-shadow:0 4px 20px rgba(239,68,68,.6)}}'
+    + '@keyframes lp-pb-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}'
+    + '@keyframes lp-pb-circ{from{stroke-dashoffset:999}to{stroke-dashoffset:0}}';
+document.head.appendChild(styleEl);
+
+/* ── Patch defaults ── */
 var _create = orig.create;
 orig.create = function(type) {
     if (type === 'progress_bar') {
@@ -19,6 +27,7 @@ orig.create = function(type) {
     return _create(type);
 };
 
+/* ── Patch renderer ── */
 var _render = orig.render;
 orig.render = function(el) {
     if (el.type === 'progress_bar') return renderPB(el.content || {});
@@ -37,75 +46,58 @@ function renderPB(c) {
     var color=c.color||'#ef4444', bg=c.bg_color||'#e2e8f0', h=parseInt(c.height)||14;
     var v=c.variant||'default', anim=c.animate, icon=c.icon||'';
     var iconH=icon?'<i class="fas '+esc(icon)+'" style="margin-right:6px"></i>':'';
-    var uid='pb_'+Math.random().toString(36).substr(2,5);
-    var css='';
-
     var labelAbove='';
     if(c.show_label&&!c.label_inside){
         labelAbove='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">'
             +'<span style="font-weight:600;font-size:14px;color:#1f2937">'+iconH+esc(lbl)+'</span>'
             +'<span style="font-weight:700;font-size:14px;color:'+color+'">'+pct+'%</span></div>';
     }
+    var sz=h*2;
 
     if(v==='default'||v==='striped') {
-        var sz=h*2;
-        var stripeCSS=(v==='striped')?'background-image:linear-gradient(45deg,rgba(255,255,255,.2) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.2) 50%,rgba(255,255,255,.2) 75%,transparent 75%,transparent);background-size:'+sz+'px '+sz+'px;':'';
-        if(anim){css='<style>@keyframes '+uid+'{from{background-position:0 0}to{background-position:'+sz+'px 0}}</style>';stripeCSS+='animation:'+uid+' 1s linear infinite;';}
+        var stripe=(v==='striped'||anim)?'background-image:linear-gradient(45deg,rgba(255,255,255,.2) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.2) 50%,rgba(255,255,255,.2) 75%,transparent 75%,transparent);background-size:'+sz+'px '+sz+'px;':'';
+        if(anim) stripe+='animation:lp-pb-stripe 1s linear infinite;';
         var labelIn='';
         if(c.label_inside&&c.show_label&&pct>15) labelIn='<span style="position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:11px;font-weight:700;color:#fff">'+pct+'%</span>';
-        return css+'<div style="padding:8px 0">'+labelAbove
+        return '<div style="padding:8px 0">'+labelAbove
             +'<div style="background:'+bg+';border-radius:99px;height:'+h+'px;overflow:hidden;position:relative">'
-            +'<div style="background:'+color+';height:100%;width:'+pct+'%;border-radius:99px;transition:width .6s;position:relative;'+stripeCSS+'">'+labelIn+'</div></div></div>';
+            +'<div style="background:'+color+';height:100%;width:'+pct+'%;border-radius:99px;transition:width .4s;position:relative;'+stripe+'">'+labelIn+'</div></div></div>';
     }
-
     if(v==='gradient') {
         var lt=lighten(color);
-        if(anim) css='<style>@keyframes '+uid+'{0%,100%{box-shadow:0 2px 8px '+color+'44}50%{box-shadow:0 4px 20px '+color+'88}}</style>';
-        return css+'<div style="padding:8px 0">'+labelAbove
+        var glowSt=anim?'animation:lp-pb-glow 2s ease-in-out infinite;':'box-shadow:0 2px 8px '+color+'44;';
+        return '<div style="padding:8px 0">'+labelAbove
             +'<div style="background:'+bg+';border-radius:99px;height:'+h+'px;overflow:hidden">'
-            +'<div style="background:linear-gradient(90deg,'+color+','+lt+');height:100%;width:'+pct+'%;border-radius:99px;transition:width .6s;'+(anim?'animation:'+uid+' 2s ease-in-out infinite;':'box-shadow:0 2px 8px '+color+'44;')+'"></div></div></div>';
+            +'<div style="background:linear-gradient(90deg,'+color+','+lt+');height:100%;width:'+pct+'%;border-radius:99px;transition:width .4s;'+glowSt+'"></div></div></div>';
     }
-
     if(v==='steps') {
         var steps=10, filled=Math.round(pct/steps), stepsH='';
-        for(var i=0;i<steps;i++){
-            var delay=anim?(i*0.08)+'s':'0s';
-            stepsH+='<div style="flex:1;height:'+h+'px;border-radius:4px;background:'+(i<filled?color:bg)+';transition:background .4s '+delay+'"></div>';
-        }
+        for(var i=0;i<steps;i++) stepsH+='<div style="flex:1;height:'+h+'px;border-radius:4px;background:'+(i<filled?color:bg)+';transition:background .3s '+(i*0.06)+'s"></div>';
         return '<div style="padding:8px 0">'+labelAbove+'<div style="display:flex;gap:4px">'+stepsH+'</div></div>';
     }
-
     if(v==='circle') {
-        var size=100, stroke=8, r=(size-stroke)/2;
-        var circ=2*Math.PI*r, offset=circ-(pct/100)*circ;
-        if(anim) css='<style>@keyframes '+uid+'{from{stroke-dashoffset:'+circ+'}to{stroke-dashoffset:'+offset+'}}</style>';
-        var lblBelow=c.show_label?'<div style="font-weight:600;font-size:14px;margin-top:8px;color:#1f2937">'+iconH+esc(lbl)+'</div>':'';
-        return css+'<div style="text-align:center;padding:12px 0">'
-            +'<div style="position:relative;display:inline-block;width:'+size+'px;height:'+size+'px">'
+        var size=100, stroke=8, r=(size-stroke)/2, circ=2*Math.PI*r;
+        var offset=circ-(pct/100)*circ;
+        var lblB=c.show_label?'<div style="font-weight:600;font-size:14px;margin-top:8px;color:#1f2937">'+iconH+esc(lbl)+'</div>':'';
+        return '<div style="text-align:center;padding:12px 0"><div style="position:relative;display:inline-block;width:'+size+'px;height:'+size+'px">'
             +'<svg width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'">'
             +'<circle cx="'+(size/2)+'" cy="'+(size/2)+'" r="'+r+'" fill="none" stroke="'+bg+'" stroke-width="'+stroke+'"/>'
-            +'<circle cx="'+(size/2)+'" cy="'+(size/2)+'" r="'+r+'" fill="none" stroke="'+color+'" stroke-width="'+stroke+'" stroke-linecap="round" stroke-dasharray="'+circ+'" stroke-dashoffset="'+offset+'" transform="rotate(-90 '+(size/2)+' '+(size/2)+')" style="'+(anim?'animation:'+uid+' 1.2s ease-out forwards;':'transition:stroke-dashoffset .6s;')+'"/>'
-            +'</svg>'
-            +'<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;color:'+color+'">'+pct+'%</div>'
-            +'</div>'+lblBelow+'</div>';
+            +'<circle cx="'+(size/2)+'" cy="'+(size/2)+'" r="'+r+'" fill="none" stroke="'+color+'" stroke-width="'+stroke+'" stroke-linecap="round" stroke-dasharray="'+circ+'" stroke-dashoffset="'+offset+'" transform="rotate(-90 '+(size/2)+' '+(size/2)+')" style="transition:stroke-dashoffset .6s ease"/>'
+            +'</svg><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;color:'+color+'">'+pct+'%</div>'
+            +'</div>'+lblB+'</div>';
     }
-
     if(v==='pill') {
         var barH=Math.max(h,28);
-        if(anim) css='<style>@keyframes '+uid+'{0%{background-position:200% 0}100%{background-position:-200% 0}}</style>';
-        var shimmer=anim?'background-image:linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent);background-size:200% 100%;animation:'+uid+' 2s linear infinite;':'';
-        return css+'<div style="padding:8px 0">'+labelAbove
-            +'<div style="background:'+bg+';border-radius:99px;height:'+barH+'px;overflow:hidden;position:relative">'
-            +'<div style="background:'+color+';height:100%;width:'+pct+'%;border-radius:99px;transition:width .6s;display:flex;align-items:center;justify-content:flex-end;padding-right:12px;'+shimmer+'">'
+        var shimmer=anim?'background-image:linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent);background-size:200% 100%;animation:lp-pb-shimmer 2s linear infinite;':'';
+        return '<div style="padding:8px 0">'+labelAbove
+            +'<div style="background:'+bg+';border-radius:99px;height:'+barH+'px;overflow:hidden">'
+            +'<div style="background:'+color+';height:100%;width:'+pct+'%;border-radius:99px;transition:width .4s;display:flex;align-items:center;justify-content:flex-end;padding-right:12px;'+shimmer+'">'
             +'<span style="font-size:12px;font-weight:700;color:#fff">'+pct+'%</span></div></div></div>';
     }
-
-    return '<div style="padding:8px 0">'+labelAbove
-        +'<div style="background:'+bg+';border-radius:99px;height:'+h+'px;overflow:hidden">'
-        +'<div style="background:'+color+';height:100%;width:'+pct+'%;border-radius:99px"></div></div></div>';
+    return '<div style="padding:8px 0">'+labelAbove+'<div style="background:'+bg+';border-radius:99px;height:'+h+'px;overflow:hidden"><div style="background:'+color+';height:100%;width:'+pct+'%;border-radius:99px"></div></div></div>';
 }
 
-/* ── Patch Settings Panel ── */
+/* ── Settings Panel (overrides settings-v2 for progress_bar) ── */
 var _showEl = S.showElement;
 S.showElement = function(el, si, ci, ei) {
     if (el.type !== 'progress_bar') return _showEl(el, si, ci, ei);
@@ -132,9 +124,11 @@ function buildPanel(c) {
     });
     html+='</div></div>';
 
+    /* Percent — oninput=liveUpdate (no panel rebuild), onchange=full refresh */
     html+='<div class="b-set-group"><label>Prozent: <strong id="rv-pct" style="color:#8b5cf6">'+pct+'%</strong></label>'
         +'<input type="range" min="0" max="100" value="'+pct+'" style="width:100%" '
-        +'oninput="document.getElementById(\'rv-pct\').textContent=this.value+\'%\';LPBuilderSettings.updateAndRefresh(\'content\',\'percent\',parseInt(this.value))"></div>';
+        +'oninput="document.getElementById(\'rv-pct\').textContent=this.value+\'%\';LPBuilderProgressV2.live(\'percent\',parseInt(this.value))" '
+        +'onchange="LPBuilderProgressV2.live(\'percent\',parseInt(this.value))"></div>';
 
     html+='<div class="b-set-group"><label>Label-Text</label>'
         +'<input type="text" value="'+e(c.label||'')+'" placeholder="{percent}% vergeben" onchange="LPBuilderSettings.updateAndRefresh(\'content\',\'label\',this.value)">'
@@ -151,9 +145,11 @@ function buildPanel(c) {
         +'<input type="color" value="'+(c.bg_color||'#e2e8f0')+'" style="width:44px;height:36px" onchange="LPBuilderSettings.updateAndRefresh(\'content\',\'bg_color\',this.value)">'
         +'<input type="text" value="'+e(c.bg_color||'#e2e8f0')+'" style="flex:1" onchange="LPBuilderSettings.updateAndRefresh(\'content\',\'bg_color\',this.value)"></div></div>';
 
-    if(v!=='circle'){
+    if(v!=='circle') {
         html+='<div class="b-set-group"><label>Hoehe: <strong id="rv-h">'+h+'px</strong></label>'
-            +'<input type="range" min="6" max="40" value="'+h+'" style="width:100%" oninput="document.getElementById(\'rv-h\').textContent=this.value+\'px\';LPBuilderSettings.updateAndRefresh(\'content\',\'height\',parseInt(this.value))"></div>';
+            +'<input type="range" min="6" max="40" value="'+h+'" style="width:100%" '
+            +'oninput="document.getElementById(\'rv-h\').textContent=this.value+\'px\';LPBuilderProgressV2.live(\'height\',parseInt(this.value))" '
+            +'onchange="LPBuilderProgressV2.live(\'height\',parseInt(this.value))"></div>';
     }
 
     html+='<div class="b-set-group"><label>Icon (optional)</label>'
@@ -163,22 +159,31 @@ function buildPanel(c) {
     html+='<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px">'
         +'<input type="checkbox" '+(c.show_label!==false?'checked':'')+' onchange="LPBuilderSettings.updateAndRefresh(\'content\',\'show_label\',this.checked)"> Label anzeigen</label></div>';
 
-    if(v!=='circle'&&v!=='steps'){
+    if(v!=='circle'&&v!=='steps') {
         html+='<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px">'
             +'<input type="checkbox" '+(c.label_inside?'checked':'')+' onchange="LPBuilderSettings.updateAndRefresh(\'content\',\'label_inside\',this.checked)"> Prozent im Balken</label></div>';
     }
 
-    /* Animation toggle — available for all variants except steps */
-    if(v!=='steps'){
-        var animLabel={'default':'Streifen-Animation','striped':'Streifen-Animation','gradient':'Glow-Puls','circle':'Einfahr-Animation','pill':'Shimmer-Effekt'}[v]||'Animation';
+    if(v!=='steps') {
+        var animLabel={'default':'Animation','striped':'Streifen-Animation','gradient':'Glow-Puls','circle':'Einfahr-Animation','pill':'Shimmer-Effekt'}[v]||'Animation';
         html+='<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px">'
             +'<input type="checkbox" '+(c.animate?'checked':'')+' onchange="LPBuilderSettings.updateAndRefresh(\'content\',\'animate\',this.checked)"> '+animLabel+'</label></div>';
     }
-
     return html;
 }
 
+/* ── Public API ── */
 window.LPBuilderProgressV2 = {
-    setVariant: function(v) { LPBuilderSettings.updateAndRefresh('content','variant',v); }
+    setVariant: function(v) { LPBuilderSettings.updateAndRefresh('content','variant',v); },
+    /* Live update: changes data + re-renders canvas WITHOUT rebuilding settings panel */
+    live: function(key, val) {
+        var cur = S._cur; if (!cur) return;
+        var d = LPBuilder.getData();
+        var el = d.sections[cur.si] && d.sections[cur.si].columns[cur.ci] && d.sections[cur.si].columns[cur.ci].elements[cur.ei];
+        if (!el) return;
+        el.content = Object.assign({}, el.content || {});
+        el.content[key] = val;
+        LPBuilder.render(); /* only canvas, panel stays intact */
+    }
 };
 })();
