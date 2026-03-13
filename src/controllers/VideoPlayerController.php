@@ -1,14 +1,14 @@
 <?php
 /**
- * glulando.de — VideoPlayerController
- * Kurs-Fortschritt (Smart Resume) + Webinar-Player-Config
- * v1.0 — März 2026
+ * glulando.de — VideoPlayerController v1.1
+ * + Video-Watch Credit-Billing (1x pro Video/Tag)
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\VideoWatchBilling;
 
 class VideoPlayerController
 {
@@ -19,11 +19,8 @@ class VideoPlayerController
         $this->db = Database::getInstance();
     }
 
-    // ─── KURS: Watch Progress ────────────────────────────────
-
     /**
      * GET /api/v1/member/watch-progress/{video_id}
-     * Gibt letzten Fortschritt zurück (für Smart Resume)
      */
     public function getProgress(string $videoId = ''): void
     {
@@ -44,7 +41,7 @@ class VideoPlayerController
 
     /**
      * POST /api/v1/member/watch-progress
-     * Speichert Fortschritt (alle 5 Sek. via timeupdate)
+     * Speichert Fortschritt + Credit-Billing (1x/Video/Tag)
      */
     public function saveProgress(): void
     {
@@ -58,6 +55,7 @@ class VideoPlayerController
 
         if (!$videoId) { Response::error('video_id fehlt', 422); }
 
+        // Fortschritt speichern
         $this->db->execute(
             "INSERT INTO course_progress (user_id, course_id, video_id, webapp_id, progress_seconds, completed, updated_at)
              VALUES (?, ?, ?, ?, ?, 0, NOW())
@@ -65,12 +63,16 @@ class VideoPlayerController
             [$user->sub, $courseId, $videoId, $webapp->id, $seconds, $seconds]
         );
 
-        Response::success(['saved' => true]);
+        // Credit-Billing: 1x pro Video pro Tag
+        $billing = VideoWatchBilling::chargeIfNeeded(
+            (int) $webapp->id, (int) $user->sub, (string) $videoId, $courseId
+        );
+
+        Response::success(['saved' => true, 'billing' => $billing]);
     }
 
     /**
      * POST /api/v1/agent/video-complete
-     * Video abgeschlossen — Gamification + Notification
      */
     public function videoComplete(): void
     {
@@ -82,7 +84,6 @@ class VideoPlayerController
 
         if (!$videoId) { Response::error('video_id fehlt', 422); }
 
-        // Als abgeschlossen markieren
         $this->db->execute(
             "INSERT INTO course_progress (user_id, course_id, video_id, webapp_id, progress_seconds, completed, completed_at, updated_at)
              VALUES (?, ?, ?, ?, 0, 1, NOW(), NOW())
@@ -90,7 +91,6 @@ class VideoPlayerController
             [$user->sub, $courseId, $videoId, $webapp->id]
         );
 
-        // XP vergeben
         $this->db->execute(
             "INSERT INTO gamification_points (user_id, webapp_id, action, points, reference_id, created_at)
              VALUES (?, ?, 'video_complete', 10, ?, NOW())",
@@ -100,11 +100,8 @@ class VideoPlayerController
         Response::success(['completed' => true, 'xp_earned' => 10]);
     }
 
-    // ─── WEBINAR: Config + Expired ───────────────────────────
-
     /**
      * GET /api/v1/member/webinar/{id}/config
-     * Gibt alle Player-Parameter: CTA, Countdown, Fake-Chats, Seats
      */
     public function webinarConfig(string $id = ''): void
     {
@@ -118,14 +115,12 @@ class VideoPlayerController
         );
         if (!$w) { Response::error('Webinar nicht gefunden', 404); }
 
-        // Fake Chats laden
         $chats = $this->db->query(
             "SELECT name, message, show_at_second FROM webinar_fake_chats
              WHERE webinar_id = ? AND webapp_id = ? ORDER BY show_at_second ASC",
             [$webinarId, $webapp->id]
         );
 
-        // Plätze berechnen
         $seatsLeft = null;
         if ($w->seats_display !== null) {
             $seatsLeft = (int) $w->seats_display;
@@ -133,7 +128,6 @@ class VideoPlayerController
             $seatsLeft = max(0, (int) $w->seats_total - (int) $w->seats_sold);
         }
 
-        // Watch-Progress des Members
         $prog = $this->db->queryOne(
             "SELECT last_second FROM webinar_watch_progress WHERE webinar_id = ? AND member_id = ?",
             [$webinarId, $user->sub]
@@ -164,7 +158,6 @@ class VideoPlayerController
 
     /**
      * POST /api/v1/member/webinar-expired
-     * Countdown abgelaufen — serverseitig protokollieren
      */
     public function webinarExpired(): void
     {
@@ -173,7 +166,6 @@ class VideoPlayerController
         $input     = $this->getJson();
         $webinarId = (int) ($input['webinar_id'] ?? 0);
 
-        // Fortschritt auf "completed" setzen
         $this->db->execute(
             "INSERT INTO webinar_watch_progress (webinar_id, member_id, webapp_id, completed, updated_at)
              VALUES (?, ?, ?, 1, NOW())
@@ -186,7 +178,6 @@ class VideoPlayerController
 
     /**
      * POST /api/v1/member/webinar/{id}/progress
-     * Webinar-Fortschritt speichern
      */
     public function saveWebinarProgress(string $id = ''): void
     {
@@ -205,8 +196,6 @@ class VideoPlayerController
 
         Response::success(['saved' => true]);
     }
-
-    // ─── Helpers ─────────────────────────────────────────────
 
     private function getAuthUser(): object
     {
