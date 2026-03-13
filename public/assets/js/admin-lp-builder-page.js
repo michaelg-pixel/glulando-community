@@ -1,6 +1,7 @@
 /**
- * glulando.de — Visual Page Builder Entry Page v1.7
- * FIX: Always update CSS href to bust cache
+ * glulando.de — Visual Page Builder Entry Page v1.8
+ * FIX v1.8: Fallback — wenn :id=new matched, Start-Wizard direkt aufrufen
+ * FIX v1.7: Always update CSS href to bust cache
  */
 (function() {
     if (typeof Router === 'undefined') return;
@@ -8,8 +9,14 @@
     Router.add('/admin/page-builder/:id', async function(params, el) {
         var id = params.id;
 
-        // id=new wird vom Start-Wizard (admin-lp-builder-start.js) behandelt
-        if (id === 'new') return;
+        // Fallback: wenn Wildcard "new" fängt, Start-Wizard direkt aufrufen
+        if (id === 'new') {
+            var startRoute = Router.routes['/admin/page-builder/new'];
+            if (startRoute && startRoute.handler) {
+                startRoute.handler(params, el);
+            }
+            return;
+        }
 
         Layout.setTitle('Page Builder');
 
@@ -20,7 +27,7 @@
             document.head.appendChild(fa);
         }
         // Always ensure latest CSS version
-        var lpCssVer = '20260311-v160';
+        var lpCssVer = '20260313-v162';
         var existingCss = document.querySelector('link[href*="lp-builder"]');
         if (existingCss) {
             if (existingCss.href.indexOf(lpCssVer) === -1) {
