@@ -1,6 +1,7 @@
 <?php
 /**
  * WebinarLandingController — Oeffentliche Webinar-Registrierungsseite + Double Opt-in
+ * v3.0 — 2026-03-13: WebinarEmailService Integration (DOI, Confirm, Autoresponder-Tags)
  * v2.0 — 2026-03-06: + selected_time/date, thank_you_config
  */
 
@@ -8,14 +9,17 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\WebinarEmailService;
 
 class WebinarLandingController
 {
     private Database $db;
+    private WebinarEmailService $emailService;
 
     public function __construct()
     {
         $this->db = Database::getInstance();
+        $this->emailService = new WebinarEmailService();
     }
 
     /** GET /w/{slug} — Renders landing page HTML */
@@ -96,16 +100,9 @@ class WebinarLandingController
             );
         }
 
-        // Autoresponder-Webhook
-        $ar = $w->autoresponder_config ? json_decode($w->autoresponder_config, true) : [];
-        if (!empty($ar['webhook_url'])) {
-            $this->pingWebhook($ar['webhook_url'], $email, $name, $ar);
-        }
-
-        // Double-Opt-in Mail
+        // DOI-Email + Autoresponder-Tag via WebinarEmailService
         $confirmUrl = "https://" . ($_SERVER['HTTP_HOST'] ?? 'glulando.de') . "/api/v1/webinar-reg/confirm/{$token}";
-        $timeInfo = $selectedDate && $selectedTime ? " am {$selectedDate} um {$selectedTime} Uhr" : '';
-        $this->sendOptinMail($email, $name, $w->title, $confirmUrl, $timeInfo);
+        $this->emailService->onRegister((int)$w->webapp_id, (int)$webinarId, $email, $name, $confirmUrl);
 
         Response::success(['status' => 'pending'], 'Bitte bestaetige deine E-Mail-Adresse!');
     }
@@ -114,7 +111,7 @@ class WebinarLandingController
     public function confirm(string $token = ''): void
     {
         $reg = $this->db->queryOne(
-            "SELECT r.*, w.slug, w.thank_you_config FROM webinar_registrations r
+            "SELECT r.*, w.slug, w.thank_you_config, w.webapp_id AS wid FROM webinar_registrations r
              JOIN webinars w ON w.id = r.webinar_id
              WHERE r.optin_token = ? AND r.token_expires_at > NOW() AND r.confirmed = 0",
             [$token]
@@ -130,6 +127,14 @@ class WebinarLandingController
             [$reg->id]
         );
 
+        // Bestaetigungs-Email mit Webinar-Link + Autoresponder-Tag
+        $this->emailService->onConfirm(
+            (int)$reg->wid,
+            (int)$reg->webinar_id,
+            $reg->email,
+            $reg->name ?: 'Teilnehmer'
+        );
+
         // Redirect: thank_you_config redirect_url → slug → home
         $tyConfig = $reg->thank_you_config ? json_decode($reg->thank_you_config, true) : [];
         $redirect = $tyConfig['redirect_url'] ?? '';
@@ -142,30 +147,5 @@ class WebinarLandingController
             header("Location: /?confirmed=1");
         }
         exit;
-    }
-
-    private function sendOptinMail(string $email, string $name, string $webinarTitle, string $confirmUrl, string $timeInfo = ''): void
-    {
-        $greeting = $name ? "Hallo {$name}!" : 'Hallo!';
-        $subject = "Bitte bestaetige deine Anmeldung: {$webinarTitle}";
-        $html = "<div style='font-family:sans-serif;max-width:560px;margin:0 auto;'>
-            <h2 style='color:#1e293b;'>{$greeting}</h2>
-            <p style='color:#475569;font-size:16px;line-height:1.6;'>Klicke auf den Button, um deine Anmeldung fuer <strong>{$webinarTitle}</strong>{$timeInfo} zu bestätigen:</p>
-            <p style='margin:28px 0;'><a href='{$confirmUrl}' style='background:#818cf8;color:#fff;padding:14px 32px;border-radius:10px;text-decoration:none;font-weight:700;font-size:16px;display:inline-block;'>Anmeldung bestätigen</a></p>
-            <p style='font-size:13px;color:#94a3b8;'>Link gueltig fuer 48 Stunden. Falls du dich nicht angemeldet hast, ignoriere diese E-Mail.</p>
-        </div>";
-
-        $headers = "From: noreply@glulando.de\r\nContent-Type: text/html; charset=UTF-8\r\nMIME-Version: 1.0";
-        @mail($email, $subject, $html, $headers);
-    }
-
-    private function pingWebhook(string $url, string $email, string $name, array $ar): void
-    {
-        $payload = json_encode(['email' => $email, 'name' => $name, 'list_id' => $ar['list_id'] ?? '']);
-        $ctx = stream_context_create(['http' => [
-            'method' => 'POST', 'header' => "Content-Type: application/json\r\nContent-Length: " . strlen($payload),
-            'content' => $payload, 'timeout' => 5,
-        ]]);
-        @file_get_contents($url, false, $ctx);
     }
 }
