@@ -1,0 +1,94 @@
+<?php
+/**
+ * glulando — Admin Engagement Routes v1.0
+ * Coaching, Group Coaching, Support, Booking, Gamification, Product Catalog, Telephony
+ */
+
+use Glulando\Controllers\CoachingController;
+use Glulando\Controllers\CoachingAgentController;
+use Glulando\Controllers\GroupCoachingController;
+use Glulando\Controllers\SupportController;
+use Glulando\Controllers\BookingController;
+use Glulando\Controllers\GamificationController;
+use Glulando\Controllers\ProductCatalogController;
+use Glulando\Controllers\TelephonyController;
+
+return function ($r) {
+    // Coaching Agent Config
+    $r->get('/coaching/agent-config', [CoachingAgentController::class, 'getConfig']);
+    $r->post('/coaching/agent-config', [CoachingAgentController::class, 'saveConfig']);
+
+    // 1:1 Coaching Sessions
+    $r->get('/coaching/sessions', [CoachingController::class, 'adminSessions']);
+    $r->post('/coaching/sessions', [CoachingController::class, 'adminCreateSession']);
+    $r->get('/coaching/sessions/{id}', [CoachingController::class, 'adminShowSession']);
+    $r->patch('/coaching/sessions/{id}', [CoachingController::class, 'adminUpdateSession']);
+    $r->post('/coaching/sessions/{id}/messages', [CoachingController::class, 'adminSendMessage']);
+    $r->post('/coaching/sessions/{id}/end', [CoachingController::class, 'adminEndSession']);
+
+    // Group Coaching
+    $r->get('/group-coaching', [GroupCoachingController::class, 'adminListRooms']);
+    $r->post('/group-coaching', [GroupCoachingController::class, 'adminCreateRoom']);
+    $r->patch('/group-coaching/{id}', [GroupCoachingController::class, 'adminUpdateRoom']);
+    $r->patch('/group-coaching/{id}/status', [GroupCoachingController::class, 'adminUpdateRoomStatus']);
+    $r->get('/group-coaching/{id}/participants', [GroupCoachingController::class, 'adminParticipants']);
+    $r->patch('/group-coaching/{id}/participants/{userId}/status', [GroupCoachingController::class, 'adminUpdateParticipant']);
+    $r->patch('/group-coaching/{id}/hand-raises/{raiseId}', [GroupCoachingController::class, 'adminHandleHandRaise']);
+    $r->patch('/group-coaching/{id}/moderation/{messageId}', [GroupCoachingController::class, 'adminModerateMessage']);
+
+    // Support
+    $r->get('/support/tickets', [SupportController::class, 'adminTickets']);
+    $r->get('/support/tickets/{id}', [SupportController::class, 'adminShowTicket']);
+    $r->patch('/support/tickets/{id}', [SupportController::class, 'adminUpdateTicket']);
+    $r->post('/support/tickets/{id}/messages', [SupportController::class, 'adminSendMessage']);
+    $r->post('/support/tickets/{id}/escalate', [SupportController::class, 'adminEscalate']);
+    $r->post('/support/tickets/{id}/voice-url', [SupportController::class, 'adminVoiceUrl']);
+    $r->post('/support/tickets/{id}/tts', [SupportController::class, 'adminTts']);
+    $r->get('/support/stats', [SupportController::class, 'adminStats']);
+    $r->get('/support/escalation-rules', [SupportController::class, 'getEscalationRules']);
+    $r->patch('/support/escalation-rules', [SupportController::class, 'updateEscalationRules']);
+    $r->get('/support/canned-responses', [SupportController::class, 'getCannedResponses']);
+    $r->post('/support/canned-responses', [SupportController::class, 'createCannedResponse']);
+    $r->delete('/support/canned-responses/{id}', [SupportController::class, 'deleteCannedResponse']);
+
+    // Booking
+    $r->get('/booking/slots', [BookingController::class, 'bookingSlots']);
+    $r->post('/booking/slots', [BookingController::class, 'bookingCreateSlot']);
+    $r->patch('/booking/slots/{id}', [BookingController::class, 'bookingUpdateSlot']);
+    $r->delete('/booking/slots/{id}', [BookingController::class, 'bookingDeleteSlot']);
+    $r->get('/booking/appointments', [BookingController::class, 'bookingAppointments']);
+    $r->patch('/booking/appointments/{id}', [BookingController::class, 'bookingUpdateAppointment']);
+    $r->get('/booking/stats', [BookingController::class, 'bookingStats']);
+
+    // Gamification
+    $r->get('/gamification/rewards', [GamificationController::class, 'adminRewards']);
+    $r->post('/gamification/rewards', [GamificationController::class, 'adminCreateReward']);
+    $r->patch('/gamification/rewards/{id}', [GamificationController::class, 'adminUpdateReward']);
+    $r->delete('/gamification/rewards/{id}', [GamificationController::class, 'adminDeleteReward']);
+    $r->post('/gamification/award-points', [GamificationController::class, 'adminAwardPoints']);
+    $r->get('/gamification/leaderboard', [GamificationController::class, 'adminLeaderboard']);
+    $r->get('/gamification/stats', [GamificationController::class, 'adminStats']);
+
+    // Product Catalog
+    $r->get('/product-catalog', [ProductCatalogController::class, 'index']);
+    $r->get('/product-catalog/conversions', [ProductCatalogController::class, 'conversionReport']);
+    $r->get('/product-catalog/chart-data', [ProductCatalogController::class, 'chartData']);
+    $r->post('/product-catalog/import', [ProductCatalogController::class, 'importExisting']);
+    $r->get('/product-catalog/{id}', [ProductCatalogController::class, 'show']);
+    $r->post('/product-catalog', [ProductCatalogController::class, 'store']);
+    $r->patch('/product-catalog/{id}', [ProductCatalogController::class, 'update']);
+    $r->delete('/product-catalog/{id}', [ProductCatalogController::class, 'destroy']);
+    $r->post('/product-catalog/track/{id}/click', [ProductCatalogController::class, 'trackClick']);
+    $r->post('/product-catalog/track/{id}/purchase', [ProductCatalogController::class, 'trackPurchase']);
+
+    // Telephony
+    $r->get('/telephony/providers', [TelephonyController::class, 'providers']);
+    $r->get('/telephony/agents', [TelephonyController::class, 'agents']);
+    $r->get('/telephony/config', [TelephonyController::class, 'getConfig']);
+    $r->post('/telephony/config', [TelephonyController::class, 'saveConfig']);
+    $r->post('/telephony/test', [TelephonyController::class, 'test']);
+    $r->post('/telephony/call', [TelephonyController::class, 'call']);
+    $r->get('/telephony/calls', [TelephonyController::class, 'calls']);
+    $r->post('/telephony/batch', [TelephonyController::class, 'batch']);
+    $r->get('/telephony/costs', [TelephonyController::class, 'costs']);
+};
