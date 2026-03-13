@@ -1,0 +1,90 @@
+<?php
+/**
+ * glulando — Admin Core Routes v1.0
+ * Tenants, Dashboard, Members, Settings, Plan, Upload, Domains, Mail, Notifications
+ */
+
+use Glulando\Controllers\AdminController;
+use Glulando\Controllers\CustomerAdminController;
+use Glulando\Controllers\AdminSettingsExtraController;
+use Glulando\Controllers\AdminMemberExtController;
+use Glulando\Controllers\MemberDetailController;
+use Glulando\Controllers\PlanController;
+use Glulando\Controllers\UploadController;
+use Glulando\Controllers\CustomDomainController;
+use Glulando\Controllers\NotificationController;
+
+return function ($r) {
+    // Tenants
+    $r->get('/tenants', [AdminController::class, 'tenants']);
+    $r->get('/tenants/{id}', [AdminController::class, 'tenant']);
+    $r->patch('/tenants/{id}', [AdminController::class, 'updateTenant']);
+    $r->get('/stats', [AdminController::class, 'platformStats']);
+
+    // Dashboard & Analytics
+    $r->get('/dashboard', [CustomerAdminController::class, 'dashboard']);
+    $r->get('/analytics', [CustomerAdminController::class, 'analytics']);
+
+    // Members
+    $r->get('/members/extended', [AdminMemberExtController::class, 'extendedList']);
+    $r->get('/members/add-info', [CustomerAdminController::class, 'addMemberInfo']);
+    $r->get('/members/export', [CustomerAdminController::class, 'exportMembers']);
+    $r->get('/members', [CustomerAdminController::class, 'members']);
+    $r->get('/members/{id}/detail', [MemberDetailController::class, 'detail']);
+    $r->get('/members/{id}/avv-download', [AdminMemberExtController::class, 'avvDownload']);
+    $r->post('/members/{id}/login-as', [AdminMemberExtController::class, 'loginAsMember']);
+    $r->post('/members', [CustomerAdminController::class, 'addMember']);
+    $r->patch('/members/{id}', [CustomerAdminController::class, 'updateMember']);
+    $r->delete('/members/{id}', [CustomerAdminController::class, 'deleteMember']);
+
+    // Settings
+    $r->get('/settings/general', [CustomerAdminController::class, 'getGeneralSettings']);
+    $r->patch('/settings/general', [CustomerAdminController::class, 'updateGeneralSettings']);
+    $r->get('/settings/api-keys', [CustomerAdminController::class, 'getApiKeys']);
+    $r->patch('/settings/api-keys', [CustomerAdminController::class, 'updateApiKeys']);
+    $r->post('/settings/api-keys/test', [CustomerAdminController::class, 'testApiKey']);
+    $r->get('/settings/ai', [CustomerAdminController::class, 'getAiSettings']);
+    $r->patch('/settings/ai', [CustomerAdminController::class, 'updateAiSettings']);
+    $r->get('/settings/digistore', [CustomerAdminController::class, 'getDigistoreSettings']);
+    $r->patch('/settings/digistore', [CustomerAdminController::class, 'updateDigistoreSettings']);
+    $r->post('/settings/digistore/products', [CustomerAdminController::class, 'addDigistoreProduct']);
+    $r->delete('/settings/digistore/products/{id}', [CustomerAdminController::class, 'deleteDigistoreProduct']);
+    $r->get('/settings/email', [CustomerAdminController::class, 'getEmailSettings']);
+    $r->patch('/settings/email', [CustomerAdminController::class, 'updateEmailSettings']);
+    $r->post('/settings/email/test', [CustomerAdminController::class, 'testEmailSettings']);
+    $r->patch('/settings/email/templates/{type}', [CustomerAdminController::class, 'updateEmailTemplate']);
+    $r->get('/settings/credits', [AdminSettingsExtraController::class, 'getCreditSettings']);
+    $r->patch('/settings/credits', [AdminSettingsExtraController::class, 'updateCreditSettings']);
+    $r->get('/settings/notifications', [AdminSettingsExtraController::class, 'getNotificationSettings']);
+    $r->patch('/settings/notifications', [AdminSettingsExtraController::class, 'updateNotificationSettings']);
+    $r->get('/settings/autoresponder', [CustomerAdminController::class, 'getAutoresponderSettings']);
+    $r->patch('/settings/autoresponder', [CustomerAdminController::class, 'updateAutoresponderSettings']);
+    $r->post('/settings/autoresponder/test', [CustomerAdminController::class, 'testAutoresponder']);
+
+    // Plan
+    $r->get('/plan/current', [PlanController::class, 'current']);
+    $r->get('/plan/features', [PlanController::class, 'features']);
+    $r->post('/plan/check', [PlanController::class, 'check']);
+    $r->get('/plan/usage', [PlanController::class, 'usage']);
+    $r->get('/plan/access', [PlanController::class, 'getAccess']);
+    $r->patch('/plan/access', [PlanController::class, 'updateAccess']);
+    $r->patch('/plan/features/{feature}', [PlanController::class, 'toggleFeature']);
+
+    // Upload
+    $r->post('/upload/image', [UploadController::class, 'uploadImage']);
+    $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
+
+    // Domains
+    $r->post('/domains', [CustomDomainController::class, 'create']);
+    $r->patch('/domains/{id}', [CustomDomainController::class, 'update']);
+    $r->delete('/domains/{id}', [CustomDomainController::class, 'delete']);
+    $r->post('/domains/{id}/verify', [CustomDomainController::class, 'verify']);
+    $r->get('/domains/{id}/status', [CustomDomainController::class, 'status']);
+
+    // Mail & Notifications
+    $r->post('/mail/welcome', [NotificationController::class, 'sendWelcome']);
+    $r->post('/mail/nurture', [NotificationController::class, 'triggerNurture']);
+    $r->post('/mail/credit-warning', [NotificationController::class, 'triggerCreditWarning']);
+    $r->post('/mail/re-engage', [NotificationController::class, 'triggerReEngage']);
+    $r->post('/mail/ki-notification', [CustomerAdminController::class, 'sendKiNotification']);
+};
