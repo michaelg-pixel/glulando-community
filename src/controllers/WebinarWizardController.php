@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Webinar Wizard Controller v3.1
- * v3.1: Intelligenter Freitext-Handler in JEDER Phase (KI interpretiert)
+ * glulando.de — Webinar Wizard Controller v3.2
+ * v3.2: Video-Pipeline Integration (TTS + Slides + Untertitel + Bunny Upload)
+ * v3.1: Intelligenter Freitext-Handler in JEDER Phase
  * v3.0: Nur Evergreen + Skript + Qdrant + draft
  */
 
@@ -12,6 +13,7 @@ use Glulando\Core\Response;
 use Glulando\Services\AiService;
 use Glulando\Services\RagService;
 use Glulando\Services\WebinarIndexService;
+use Glulando\Services\TtsService;
 
 class WebinarWizardController
 {
@@ -38,127 +40,61 @@ class WebinarWizardController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // UNIVERSELLER KI-INTERPRETER — Kern der Flexibilitaet
+    // UNIVERSELLER KI-INTERPRETER
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * Interpretiert freien Text in jeder Phase.
-     * Die KI entscheidet:
-     *   - Was der User will (aendern, ueberspringen, zurueck, frage stellen)
-     *   - Welche State-Aenderungen noetig sind
-     *   - Wie geantwortet wird
-     *
-     * Gibt ein fertiges Response-Array zurueck.
-     */
     private function aiInterpret(string $msg, string $phase, array $s, int $wid): array
     {
         $stateJson = json_encode($s, JSON_UNESCAPED_UNICODE);
-
-        $system = "Du bist der Webinar-Wizard-Assistent. Du interpretierst freie User-Eingaben im Kontext der aktuellen Phase.
+        $system = "Du bist der Webinar-Wizard-Assistent. Du interpretierst freie User-Eingaben.
 
 AKTUELLE PHASE: {$phase}
 AKTUELLER STATE: {$stateJson}
 
-PHASEN-REIHENFOLGE: topic → audience → offer → outline → conversion → confirm
+PHASEN: topic → audience → offer → outline → conversion → confirm
 
-DEINE AUFGABE: Analysiere was der User will und antworte NUR mit JSON:
-{
-  \"intent\": \"modify_state|skip_element|go_back|ask_question|change_phase|general_chat\",
-  \"reply\": \"Deine freundliche Antwort an den User (Deutsch, kurz, 2-3 Saetze)\",
-  \"state_changes\": {\"key\": \"neuer_wert\"},
-  \"next_phase\": \"gleiche_phase_oder_andere\",
-  \"buttons\": [{\"label\": \"...\", \"action\": \"...\"}]
-}
+Antworte NUR mit JSON:
+{\"intent\":\"modify_state|skip_element|go_back|ask_question|change_phase|general_chat\",\"reply\":\"...\",\"state_changes\":{},\"next_phase\":\"...\",\"buttons\":[]}
 
 BEISPIELE:
-- 'Ich will keinen Fake Chat' → intent: modify_state, state_changes: {\"fake_chats\": [], \"no_fake_chat\": true}, reply: 'Kein Problem, Fake-Chat ist raus!'
-- 'Kann ich den CTA-Text aendern?' → intent: ask_question, reply: 'Klar! Wie soll der CTA-Text lauten?'
-- 'Ich moechte nochmal zur Gliederung' → intent: go_back, next_phase: 'outline'
-- 'Weniger Zuschauer, 50 reichen' → intent: modify_state, state_changes: {\"fake_viewers\": 50}
-- 'Was bedeutet Scarcity?' → intent: general_chat, reply: 'Scarcity erzeugt Dringlichkeit...'
-- 'Mach ohne Scarcity' → intent: modify_state, state_changes: {\"scarcity_text\": \"\", \"scarcity_at_second\": 0}
-- 'Statt 10 nur 5 Minuten CTA' → intent: modify_state, state_changes: {\"cta_expires_after\": 300}
-- 'Das Thema nochmal aendern' → intent: change_phase, next_phase: 'topic'
+- 'Kein Fake Chat' → state_changes:{\"fake_chats\":[],\"no_fake_chat\":true}
+- 'Video mit Untertiteln' → state_changes:{\"generate_video\":true,\"with_subtitles\":true}
+- 'Ohne Video' → state_changes:{\"generate_video\":false}
+- 'Weniger Zuschauer' → state_changes:{\"fake_viewers\":50}
+- 'Zurueck zur Gliederung' → next_phase:'outline'
 
-REGELN:
-- Sei flexibel und hilfsbereit
-- Wenn der User etwas deaktivieren/entfernen will, setze es auf leer/0/false
-- Wenn unklar, frage freundlich nach
-- Buttons sind optional, nur wenn sinnvoll
-- next_phase nur setzen wenn der User die Phase wechseln will";
+Sei flexibel. Wenn unklar, frage nach.";
 
         try {
             $result = $this->ai->chat($system, [
                 ['role' => 'user', 'content' => "User sagt: \"{$msg}\""]
             ], '', $wid, 0.3, 500);
-
             $parsed = $this->parseJson($result['content'] ?? '');
-            if (!$parsed || empty($parsed['reply'])) {
-                return $this->aiInterpretFallback($msg, $phase, $s, $wid);
-            }
+            if (!$parsed || empty($parsed['reply'])) return $this->aiInterpretFallback($msg, $phase, $s, $wid);
 
-            // State-Aenderungen anwenden
             if (!empty($parsed['state_changes']) && is_array($parsed['state_changes'])) {
-                foreach ($parsed['state_changes'] as $key => $val) {
-                    $s[$key] = $val;
-                }
+                foreach ($parsed['state_changes'] as $key => $val) $s[$key] = $val;
             }
-
             $nextPhase = $parsed['next_phase'] ?? $phase;
-            // Validierung: nur erlaubte Phasen
             $validPhases = ['topic','audience','offer','outline','conversion','confirm'];
             if (!in_array($nextPhase, $validPhases)) $nextPhase = $phase;
 
-            $response = [
-                'reply' => $parsed['reply'],
-                'phase' => $nextPhase,
-                'state' => $s,
-            ];
-
-            // Buttons
-            if (!empty($parsed['buttons']) && is_array($parsed['buttons'])) {
-                $response['buttons'] = array_slice($parsed['buttons'], 0, 4);
-            } else {
-                // Standard-Buttons je nach Phase
-                $response['buttons'] = $this->defaultButtons($nextPhase, $s);
-            }
-
-            // Wenn zurueck zur Outline: Outline mitgeben
-            if ($nextPhase === 'outline' && !empty($s['outline'])) {
-                $response['outline'] = $s['outline'];
-            }
-
+            $response = ['reply' => $parsed['reply'], 'phase' => $nextPhase, 'state' => $s];
+            $response['buttons'] = !empty($parsed['buttons']) && is_array($parsed['buttons'])
+                ? array_slice($parsed['buttons'], 0, 4) : $this->defaultButtons($nextPhase, $s);
+            if ($nextPhase === 'outline' && !empty($s['outline'])) $response['outline'] = $s['outline'];
             return $response;
-
-        } catch (\Throwable $e) {
-            return $this->aiInterpretFallback($msg, $phase, $s, $wid);
-        }
+        } catch (\Throwable $e) { return $this->aiInterpretFallback($msg, $phase, $s, $wid); }
     }
 
-    /**
-     * Fallback wenn KI-Interpret fehlschlaegt: einfache aiRespond
-     */
     private function aiInterpretFallback(string $msg, string $phase, array $s, int $wid): array
     {
-        $reply = $this->aiRespond($wid,
-            "Phase: {$phase}. User hat etwas geschrieben das nicht zu den erwarteten Buttons passt.",
-            $msg,
-            "Der User hat geschrieben: \"{$msg}\". Versuche zu verstehen was er meint und hilf ihm weiter. Wenn er etwas aendern oder deaktivieren will, bestatige das. Wenn du unsicher bist, frage nach.",
-            $s
-        );
-        if (!$reply) $reply = "Ich bin mir nicht ganz sicher, was du meinst. Kannst du es nochmal anders formulieren?";
-
-        return [
-            'reply' => $reply,
-            'phase' => $phase,
-            'state' => $s,
-            'buttons' => $this->defaultButtons($phase, $s),
-        ];
+        $reply = $this->aiRespond($wid, "Phase: {$phase}.", $msg,
+            "User schrieb: \"{$msg}\". Verstehe was gemeint ist und hilf weiter.", $s);
+        if (!$reply) $reply = "Kannst du das nochmal anders formulieren?";
+        return ['reply' => $reply, 'phase' => $phase, 'state' => $s, 'buttons' => $this->defaultButtons($phase, $s)];
     }
 
-    /**
-     * Standard-Buttons je nach Phase (fuer Fallback/Freitext)
-     */
     private function defaultButtons(string $phase, array $s): array
     {
         return match($phase) {
@@ -211,6 +147,10 @@ REGELN:
         };
         Response::success($result);
     }
+
+    // ═══════════════════════════════════════════════════════════
+    // CREATE — mit Video-Pipeline Trigger
+    // ═══════════════════════════════════════════════════════════
 
     public function create(array $params): void
     {
@@ -266,6 +206,7 @@ REGELN:
                 [json_encode($s['schedule_times']), $webinarId]);
         }
 
+        // ── Skript generieren + Qdrant indexieren ──
         try {
             $this->db->insert('webinar_scripts', [
                 'webinar_id' => $webinarId, 'script_outline' => json_encode($s['outline']),
@@ -277,11 +218,108 @@ REGELN:
             $indexResult = ['indexed' => false, 'chunks' => 0];
         }
 
+        // ── Video-Pipeline im Hintergrund starten (wenn gewuenscht) ──
+        $videoTriggered = false;
+        if (!empty($s['generate_video'])) {
+            $this->triggerVideoPipeline($webinarId);
+            $videoTriggered = true;
+        }
+
+        $nextStep = $videoTriggered
+            ? 'Video wird im Hintergrund generiert (TTS + Slides + Untertitel). Du bekommst eine Benachrichtigung wenn es fertig ist.'
+            : 'Video einbinden, um das Webinar zu aktivieren.';
+
         Response::success([
-            'webinar_id' => $webinarId, 'slug' => $slug, 'status' => 'draft',
-            'indexed' => $indexResult['indexed'] ?? false, 'chunks' => $indexResult['chunks'] ?? 0,
-            'next_step' => 'Video einbinden, um das Webinar zu aktivieren.',
+            'webinar_id' => $webinarId, 'slug' => $slug,
+            'status' => $videoTriggered ? 'rendering' : 'draft',
+            'indexed' => $indexResult['indexed'] ?? false,
+            'chunks' => $indexResult['chunks'] ?? 0,
+            'video_generating' => $videoTriggered,
+            'next_step' => $nextStep,
         ]);
+    }
+
+    /**
+     * Separater Endpoint: Video nachtraeglich generieren
+     * POST /api/admin/webinars/{id}/generate-video
+     */
+    public function generateVideo(array $params): void
+    {
+        $this->getAuthUser();
+        $wid = $GLOBALS['webapp_id'] ?? 0;
+        $webinarId = (int)($params['id'] ?? 0);
+
+        $w = $this->db->queryOne(
+            "SELECT id, webapp_id, status FROM webinars WHERE id = ? AND webapp_id = ?",
+            [$webinarId, $wid]
+        );
+        if (!$w) { Response::error('Webinar nicht gefunden', 404); return; }
+        if ($w->status === 'rendering') { Response::error('Video wird bereits generiert', 409); return; }
+
+        // Skript vorhanden?
+        $script = $this->db->queryOne(
+            "SELECT id FROM webinar_scripts WHERE webinar_id = ? AND script_text IS NOT NULL",
+            [$webinarId]
+        );
+        if (!$script) { Response::error('Kein Skript vorhanden. Bitte zuerst Skript generieren.', 422); return; }
+
+        // TTS verfuegbar?
+        $tts = TtsService::createBestAvailable($wid);
+        if (!$tts) { Response::error('Kein TTS-Provider verfuegbar. Bitte API-Key hinterlegen (OpenAI, Google oder ElevenLabs).', 422); return; }
+
+        $this->triggerVideoPipeline($webinarId);
+
+        Response::success([
+            'webinar_id' => $webinarId,
+            'status' => 'rendering',
+            'message' => 'Video-Pipeline gestartet. TTS-Audio + Slides + Untertitel werden generiert.',
+            'tts_provider' => $tts->getProviderName(),
+        ]);
+    }
+
+    /**
+     * Video-Pipeline Status abfragen
+     * GET /api/admin/webinars/{id}/video-status
+     */
+    public function videoStatus(array $params): void
+    {
+        $this->getAuthUser();
+        $wid = $GLOBALS['webapp_id'] ?? 0;
+        $webinarId = (int)($params['id'] ?? 0);
+
+        $w = $this->db->queryOne(
+            "SELECT status, video_url, duration_minutes FROM webinars WHERE id = ? AND webapp_id = ?",
+            [$webinarId, $wid]
+        );
+        if (!$w) { Response::error('Nicht gefunden', 404); return; }
+
+        $script = $this->db->queryOne(
+            "SELECT pipeline_log FROM webinar_scripts WHERE webinar_id = ? ORDER BY id DESC LIMIT 1",
+            [$webinarId]
+        );
+
+        Response::success([
+            'status' => $w->status,
+            'video_url' => $w->video_url,
+            'duration_minutes' => $w->duration_minutes,
+            'pipeline_log' => $script->pipeline_log ?? null,
+            'is_rendering' => $w->status === 'rendering',
+            'is_ready' => !empty($w->video_url) && $w->status === 'upcoming',
+        ]);
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // VIDEO PIPELINE TRIGGER (Background)
+    // ═══════════════════════════════════════════════════════════
+
+    private function triggerVideoPipeline(int $webinarId): void
+    {
+        $phpBinary = PHP_BINARY ?: '/usr/bin/php';
+        $script = '/home/glulando/htdocs/glulando.de/cli/webinar-video.php';
+        $logFile = '/home/glulando/htdocs/glulando.de/storage/webinar-videos/pipeline_' . $webinarId . '.log';
+        $cmd = "{$phpBinary} {$script} {$webinarId} > {$logFile} 2>&1 &";
+        exec($cmd);
+        error_log("Video pipeline triggered for webinar #{$webinarId}");
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -306,46 +344,45 @@ REGELN:
     }
 
     // ═══════════════════════════════════════════════════════════
-    // PHASE HANDLERS — jetzt mit Freitext-Fallback
+    // PHASE HANDLERS
     // ═══════════════════════════════════════════════════════════
 
     private function greet(): array
     {
         return [
-            'reply' => "Hey! Schoen, dass du hier bist 🎙️\n\nIch helfe dir, ein komplettes Evergreen-Webinar zu erstellen — Schritt fuer Schritt, in deinem Tempo.\n\nHast du schon ein Thema im Kopf, oder sollen wir gemeinsam eins finden?",
+            'reply' => "Hey! Schoen, dass du hier bist 🎙️\n\nIch helfe dir, ein komplettes Evergreen-Webinar zu erstellen — Schritt fuer Schritt.\n\nHast du schon ein Thema im Kopf?",
             'phase' => 'topic', 'state' => [],
-            'buttons' => [['label' => '💡 Hilf mir, ein Thema zu finden', 'action' => 'need_help'],
-                ['label' => '✅ Ich hab schon ein Thema', 'action' => 'have_topic']],
+            'buttons' => [['label' => '💡 Hilf mir', 'action' => 'need_help'],
+                ['label' => '✅ Hab ein Thema', 'action' => 'have_topic']],
         ];
     }
 
     private function handleTopic(string $msg, ?string $action, array $s, int $wid): array
     {
         if ($action === 'need_help') {
-            $reply = $this->aiRespond($wid, 'User braucht Themenhilfe.', '', 'Frage nach Nische und Expertise.', $s);
-            if (!$reply) $reply = "Kein Problem! In welchem Bereich arbeitest du?";
+            $reply = $this->aiRespond($wid, 'Themenhilfe.', '', 'Frage nach Nische und Expertise.', $s);
+            if (!$reply) $reply = "In welchem Bereich arbeitest du?";
             return ['reply' => $reply, 'phase' => 'topic', 'state' => $s,
-                'buttons' => [['label' => '💡 Zeig mir Ideen', 'action' => 'suggest_topics']]];
+                'buttons' => [['label' => '💡 Zeig Ideen', 'action' => 'suggest_topics']]];
         }
         if ($action === 'have_topic') return ['reply' => 'Schreib mir dein Thema!', 'phase' => 'topic', 'state' => $s];
         if ($action === 'suggest_topics') {
-            $niche = $s['niche_hint'] ?? '';
-            $ideas = $this->aiSuggest($wid, ($niche ? "Bereich \"{$niche}\". " : '') . "4 Webinar-Themen. NUR JSON-Array.");
-            return ['reply' => "Hier ein paar Ideen:", 'phase' => 'topic', 'state' => $s, 'options' => $ideas];
+            $ideas = $this->aiSuggest($wid, ($s['niche_hint'] ?? '' ? "Bereich \"{$s['niche_hint']}\". " : '') . "4 Webinar-Themen. NUR JSON-Array.");
+            return ['reply' => "Hier Ideen:", 'phase' => 'topic', 'state' => $s, 'options' => $ideas];
         }
         if ($action && str_starts_with($action, 'select:')) $msg = substr($action, 7);
         if (!empty($msg)) {
             $assessment = $this->aiAssess($wid, $msg, 'topic');
             if ($assessment === 'unclear') {
                 $s['niche_hint'] = $msg;
-                $reply = $this->aiRespond($wid, "Thema: \"{$msg}\"", $msg, "Zu vage. 2 konkretere Varianten vorschlagen.", $s);
-                if (!$reply) $reply = "Meinst du eher \"Wie du mit {$msg} mehr Kunden gewinnst\" oder \"Die 5 groessten {$msg}-Fehler\"?";
+                $reply = $this->aiRespond($wid, "Thema: \"{$msg}\"", $msg, "Zu vage. 2 konkretere Varianten.", $s);
+                if (!$reply) $reply = "Meinst du eher \"Wie du mit {$msg} Kunden gewinnst\" oder \"Die 5 groessten {$msg}-Fehler\"?";
                 return ['reply' => $reply, 'phase' => 'topic', 'state' => $s,
-                    'buttons' => [['label' => '💡 Ideen dazu', 'action' => 'suggest_topics']]];
+                    'buttons' => [['label' => '💡 Ideen', 'action' => 'suggest_topics']]];
             }
             $s['topic'] = $msg;
-            $reply = $this->aiRespond($wid, "Thema: \"{$msg}\"", $msg, "Bestatige (1 Satz). Frage nach Zielgruppe.", $s);
-            if (!$reply) $reply = "**{$msg}** — starkes Thema! 🎯\n\nWer soll es sehen?";
+            $reply = $this->aiRespond($wid, "Thema: \"{$msg}\"", $msg, "Bestatige. Frage nach Zielgruppe.", $s);
+            if (!$reply) $reply = "**{$msg}** — starkes Thema! 🎯 Wer soll es sehen?";
             $audiences = $this->aiSuggest($wid, "Fuer \"{$msg}\": 4 Zielgruppen. NUR JSON-Array.");
             return ['reply' => $reply, 'phase' => 'audience', 'state' => $s, 'options' => $audiences,
                 'buttons' => [['label' => '🤔 Unsicher', 'action' => 'audience_help']]];
@@ -357,8 +394,7 @@ REGELN:
     private function handleAudience(string $msg, ?string $action, array $s, int $wid): array
     {
         if ($action === 'audience_help') {
-            $reply = $this->aiRespond($wid, "Thema: \"{$s['topic']}\". Unsicher bei Zielgruppe.", '',
-                "Hilf mit 2-3 Fragen.", $s);
+            $reply = $this->aiRespond($wid, "Thema: \"{$s['topic']}\".", '', "Hilf mit 2-3 Fragen.", $s);
             if (!$reply) $reply = "Wer sind deine typischen Kunden?";
             return ['reply' => $reply, 'phase' => 'audience', 'state' => $s];
         }
@@ -366,12 +402,11 @@ REGELN:
         if (!empty($msg)) {
             $s['audience'] = $msg;
             $reply = $this->aiRespond($wid, "Zielgruppe: \"{$msg}\"", $msg, "Bestatige. Frage ob Angebot.", $s);
-            if (!$reply) $reply = "**{$msg}** passt! ✅\n\nMoechtest du am Ende etwas verkaufen?";
+            if (!$reply) $reply = "**{$msg}** passt! ✅ Moechtest du am Ende etwas verkaufen?";
             return ['reply' => $reply, 'phase' => 'offer', 'state' => $s,
                 'buttons' => [['label' => '⏩ Ohne Angebot', 'action' => 'skip_offer'],
                     ['label' => '🤔 Unsicher', 'action' => 'offer_help']]];
         }
-        // Freitext ohne erkennbare Zielgruppe → KI
         return $this->aiInterpret($msg ?: 'Hilfe bei Zielgruppe', 'audience', $s, $wid);
     }
 
@@ -381,17 +416,15 @@ REGELN:
         if ($action === 'go_duration') return $this->askDuration($s);
         if ($action === 'change_offer') return ['reply' => 'Beschreib dein Angebot nochmal.', 'phase' => 'offer', 'state' => $s];
         if ($action === 'offer_help') {
-            $reply = $this->aiRespond($wid, "Unsicher beim Angebot.", '', "Kurz erklaeren + 2-3 Beispiele.", $s);
-            if (!$reply) $reply = "Ein Angebot gibt deinem Webinar ein Ziel: Coaching, Kurs, Strategie-Call...";
+            $reply = $this->aiRespond($wid, "Unsicher beim Angebot.", '', "Kurz erklaeren + Beispiele.", $s);
+            if (!$reply) $reply = "Ein Angebot gibt deinem Webinar ein Ziel: Coaching, Kurs, Call...";
             return ['reply' => $reply, 'phase' => 'offer', 'state' => $s,
                 'buttons' => [['label' => '⏩ Ohne Angebot', 'action' => 'skip_offer']]];
         }
         if (!empty($msg)) {
             if (preg_match('/(\d+)\s*€/', $msg, $m)) $s['offer_price'] = $m[1];
             $s['offer_title'] = $msg;
-            $reply = $this->aiRespond($wid, "Angebot: \"{$msg}\"", $msg, "Bestatige kurz.", $s);
-            if (!$reply) $reply = "Angebot notiert! 💰 Weiter zur Dauer?";
-            return ['reply' => $reply, 'phase' => 'offer', 'state' => $s,
+            return ['reply' => "Angebot notiert! 💰 Weiter zur Dauer?", 'phase' => 'offer', 'state' => $s,
                 'buttons' => [['label' => '✅ Weiter', 'action' => 'go_duration', 'primary' => true],
                     ['label' => '✏️ Aendern', 'action' => 'change_offer']]];
         }
@@ -401,11 +434,10 @@ REGELN:
 
     private function askDuration(array $s): array
     {
-        return ['reply' => "Wie lang soll dein Webinar sein?",
-            'phase' => 'outline', 'state' => $s,
+        return ['reply' => "Wie lang soll dein Webinar sein?", 'phase' => 'outline', 'state' => $s,
             'buttons' => [['label' => '⚡ 30 Min', 'action' => 'duration:30'],
                 ['label' => '📺 45 Min', 'action' => 'duration:45'],
-                ['label' => '🎬 60 Min (empfohlen)', 'action' => 'duration:60', 'primary' => true],
+                ['label' => '🎬 60 Min', 'action' => 'duration:60', 'primary' => true],
                 ['label' => '🏆 90 Min', 'action' => 'duration:90']]];
     }
 
@@ -413,12 +445,12 @@ REGELN:
     {
         if ($action && str_starts_with($action, 'duration:')) {
             $s['duration'] = (int)substr($action, 9);
-            return ['reply' => "**{$s['duration']} Minuten** — Gliederung wird erstellt... ⏳",
+            return ['reply' => "**{$s['duration']} Min** — Gliederung wird erstellt... ⏳",
                 'phase' => 'outline', 'state' => $s, 'auto_action' => 'generate_outline'];
         }
         if ($action === 'generate_outline' || $action === 'regenerate_outline') return $this->generateOutline($s, $wid);
         if ($action === 'accept_outline') {
-            return ['reply' => "Gliederung steht! 📝\n\nJetzt die Conversion-Elemente?",
+            return ['reply' => "Gliederung steht! 📝 Jetzt Conversion-Elemente?",
                 'phase' => 'conversion', 'state' => $s,
                 'buttons' => [['label' => '✅ Ja!', 'action' => 'generate_conversion', 'primary' => true],
                     ['label' => '🤔 Was ist das?', 'action' => 'explain_conversion']]];
@@ -427,8 +459,7 @@ REGELN:
             $idx = (int)substr($action, 13);
             if (!empty($msg) && isset($s['outline'][$idx])) $s['outline'][$idx]['title'] = $msg;
             return ['reply' => "Aktualisiert! ✏️", 'phase' => 'outline', 'state' => $s, 'outline' => $s['outline'],
-                'buttons' => [['label' => '✅ Passt!', 'action' => 'accept_outline', 'primary' => true],
-                    ['label' => '🔄 Neu', 'action' => 'regenerate_outline']]];
+                'buttons' => [['label' => '✅ Passt!', 'action' => 'accept_outline', 'primary' => true]]];
         }
         if (!empty($msg) && !empty($s['outline'])) {
             $s = $this->applyOutlineEdit($msg, $s, $wid);
@@ -436,7 +467,6 @@ REGELN:
                 'buttons' => [['label' => '✅ Passt!', 'action' => 'accept_outline', 'primary' => true],
                     ['label' => '🔄 Neu', 'action' => 'regenerate_outline']]];
         }
-        // Freitext ohne Outline → KI
         if (!empty($msg)) return $this->aiInterpret($msg, 'outline', $s, $wid);
         return $this->askDuration($s);
     }
@@ -444,7 +474,7 @@ REGELN:
     private function handleConversion(string $msg, ?string $action, array $s, int $wid): array
     {
         if ($action === 'explain_conversion') {
-            return ['reply' => "Conversion-Elemente erhoehen die Verkaufsrate:\n\n• **CTA** — Aufruf zum Handeln\n• **Fake-Chat** — Social Proof\n• **Viewer-Count** — Zuschauerzahl\n• **Scarcity** — Verknappung\n• **CTA-Ablauf** — Zeitlimit\n\nAlles wird automatisch generiert. Du kannst danach einzelne Elemente anpassen oder deaktivieren.",
+            return ['reply' => "Conversion-Elemente erhoehen die Verkaufsrate:\n\n• **CTA** — Aufruf zum Handeln\n• **Fake-Chat** — Social Proof\n• **Viewer-Count** — Zuschauerzahl\n• **Scarcity** — Verknappung\n• **CTA-Ablauf** — Zeitlimit\n\nAlles automatisch. Du kannst Elemente deaktivieren.",
                 'phase' => 'conversion', 'state' => $s,
                 'buttons' => [['label' => '✅ Generieren!', 'action' => 'generate_conversion', 'primary' => true]]];
         }
@@ -452,14 +482,9 @@ REGELN:
         if ($action === 'accept_conversion') {
             $s['type'] = 'evergreen';
             $s['schedule_times'] = ['10:00', '14:00', '18:00', '20:00'];
-            return $this->showSummary($s);
+            return $this->askVideoGeneration($s, $wid);
         }
-
-        // ── FREITEXT → KI interpretiert ──
-        if (!empty($msg)) {
-            return $this->aiInterpret($msg, 'conversion', $s, $wid);
-        }
-
+        if (!empty($msg)) return $this->aiInterpret($msg, 'conversion', $s, $wid);
         return ['reply' => "Conversion-Elemente erstellen?", 'phase' => 'conversion', 'state' => $s,
             'buttons' => [['label' => '✅ Ja!', 'action' => 'generate_conversion', 'primary' => true]]];
     }
@@ -476,18 +501,47 @@ REGELN:
         if ($action === 'back') return [
             'reply' => 'Was moechtest du aendern?', 'phase' => 'conversion', 'state' => $s,
             'buttons' => [['label' => '🔄 Conversion neu', 'action' => 'regenerate_conversion'],
-                ['label' => '📝 Gliederung aendern', 'action' => 'accept_outline']]];
+                ['label' => '📝 Gliederung', 'action' => 'accept_outline']]];
+        // Video-Optionen
+        if ($action === 'video_yes') { $s['generate_video'] = true; $s['with_subtitles'] = true; return $this->showSummary($s); }
+        if ($action === 'video_no_subs') { $s['generate_video'] = true; $s['with_subtitles'] = false; return $this->showSummary($s); }
+        if ($action === 'video_skip') { $s['generate_video'] = false; return $this->showSummary($s); }
         if ($action === 'confirm_create') {
-            return ['reply' => "Webinar wird erstellt + KI-Skript generiert... 🚀",
+            return ['reply' => "Webinar wird erstellt" . (!empty($s['generate_video']) ? " + Video generiert" : "") . "... 🚀",
                 'phase' => 'creating', 'state' => $s, 'trigger_create' => true];
         }
-        // Freitext in Confirm → KI (z.B. "Thema nochmal aendern", "CTA-Text anders")
-        if (!empty($msg)) {
-            return $this->aiInterpret($msg, 'confirm', $s, $wid);
-        }
+        if (!empty($msg)) return $this->aiInterpret($msg, 'confirm', $s, $wid);
         return ['reply' => 'Soll ich das Webinar erstellen?', 'phase' => 'confirm', 'state' => $s,
             'buttons' => [['label' => '🚀 Erstellen!', 'action' => 'confirm_create', 'primary' => true],
                 ['label' => '← Zurueck', 'action' => 'back']]];
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // VIDEO-GENERATION FRAGE (neue Phase zwischen Conversion und Confirm)
+    // ═══════════════════════════════════════════════════════════
+
+    private function askVideoGeneration(array $s, int $wid): array
+    {
+        // TTS-Provider pruefen
+        $tts = TtsService::createBestAvailable($wid);
+        $ttsInfo = $tts ? $tts->getProviderName() : null;
+
+        if (!$ttsInfo) {
+            // Kein TTS → Video nicht moeglich, direkt weiter
+            $s['generate_video'] = false;
+            return ['reply' => "⚠️ Kein TTS-Provider verfuegbar (OpenAI, Google oder ElevenLabs API-Key fehlt).\n\nDu kannst spaeter ein eigenes Video einbinden.\n\nWeiter zur Zusammenfassung?",
+                'phase' => 'confirm', 'state' => $s,
+                'buttons' => [['label' => '🚀 Weiter', 'action' => 'confirm_create', 'primary' => true],
+                    ['label' => '← Zurueck', 'action' => 'back']]];
+        }
+
+        return ['reply' => "Fast fertig! 🎬\n\nSoll ich automatisch ein **Webinar-Video** generieren?\n\n• KI-Sprache via **{$ttsInfo}**\n• Professionelle Slide-Visuals pro Kapitel\n• Automatische Untertitel (deutsch)\n• Upload zu Bunny.net\n• Webinar wird direkt live geschaltet\n\nDas dauert ca. 5-15 Min je nach Laenge.",
+            'phase' => 'confirm', 'state' => $s,
+            'buttons' => [
+                ['label' => '🎬 Video + Untertitel', 'action' => 'video_yes', 'primary' => true],
+                ['label' => '🎬 Video ohne Untertitel', 'action' => 'video_no_subs'],
+                ['label' => '⏩ Eigenes Video spaeter', 'action' => 'video_skip'],
+            ]];
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -508,7 +562,7 @@ REGELN:
             if (!$outline || !is_array($outline)) $outline = $this->fallbackOutline($duration);
         } catch (\Throwable $e) { $outline = $this->fallbackOutline($duration); }
         $s['outline'] = $outline;
-        return ['reply' => "Hier ist deine Gliederung — passe sie an oder klick \"Passt!\"",
+        return ['reply' => "Hier ist deine Gliederung — passe sie an oder klick Passt!",
             'phase' => 'outline', 'state' => $s, 'outline' => $outline,
             'buttons' => [['label' => '✅ Passt!', 'action' => 'accept_outline', 'primary' => true],
                 ['label' => '🔄 Neu', 'action' => 'regenerate_outline']]];
@@ -518,45 +572,37 @@ REGELN:
     {
         $topic = $s['topic'] ?? ''; $offer = $s['offer_title'] ?? '';
         $price = $s['offer_price'] ?? ''; $duration = $s['duration'] ?? 60;
-        // Pruefen ob User bestimmte Elemente deaktiviert hat
         $noFakeChat = !empty($s['no_fake_chat']);
-        $noScarcity = empty($s['scarcity_text']) && !empty($s['no_scarcity']);
-        $ragCtx = $this->getRagContext($wid, $s, "Conversion {$topic}");
+        $noScarcity = !empty($s['no_scarcity']);
         $excludes = [];
-        if ($noFakeChat) $excludes[] = 'KEIN fake_chats (User will keinen Fake-Chat). Setze fake_chats auf leeres Array [].';
-        if ($noScarcity) $excludes[] = 'KEINE scarcity_text. Setze auf leeren String.';
+        if ($noFakeChat) $excludes[] = 'KEIN fake_chats. Setze auf [].';
+        if ($noScarcity) $excludes[] = 'KEINE scarcity_text. Setze auf "".';
         $excludeHint = !empty($excludes) ? "\n\nWICHTIG:\n" . implode("\n", $excludes) : '';
 
-        $prompt = "Conversion-Elemente fuer Evergreen-Webinar.\nThema: \"{$topic}\"\nAngebot: {$offer} ({$price}€)\nDauer: {$duration}min{$excludeHint}\n\nNUR JSON:\n{\"cta_text\":\"...\",\"cta_button_text\":\"...\",\"cta_expires_after\":600,\"cta_urgency_text\":\"Angebot endet in\",\"scarcity_text\":\"...\",\"exit_popup_text\":\"...\",\"fake_viewers\":150,\"seats_total\":100,\"seats_display\":87,\"description\":\"2 Saetze\",\"fake_chats\":[{\"name\":\"...\",\"message\":\"...\",\"show_at_second\":60}]}";
-        $system = 'Conversion-Experte. NUR JSON.';
-        if ($ragCtx) { $system .= "\nNutze Fachwissen."; $prompt .= "\n{$ragCtx}"; }
+        $prompt = "Conversion fuer Webinar.\nThema: \"{$topic}\"\nAngebot: {$offer} ({$price}€)\nDauer: {$duration}min{$excludeHint}\n\nNUR JSON:\n{\"cta_text\":\"...\",\"cta_button_text\":\"...\",\"cta_expires_after\":600,\"cta_urgency_text\":\"Angebot endet in\",\"scarcity_text\":\"...\",\"exit_popup_text\":\"...\",\"fake_viewers\":150,\"seats_total\":100,\"seats_display\":87,\"description\":\"2 Saetze\",\"fake_chats\":[{\"name\":\"...\",\"message\":\"...\",\"show_at_second\":60}]}";
         try {
-            $result = $this->ai->chat($system, [['role'=>'user','content'=>$prompt]], '', $wid);
+            $result = $this->ai->chat('Conversion-Experte. NUR JSON.', [['role'=>'user','content'=>$prompt]], '', $wid);
             $conv = $this->parseJson($result['content']);
         } catch (\Throwable $e) { $conv = null; }
         if (!$conv) {
             $conv = ['cta_text'=>'Sichere dir jetzt deinen Platz!','cta_button_text'=>'Jetzt kaufen',
                 'cta_expires_after'=>600,'cta_urgency_text'=>'Angebot endet in',
                 'scarcity_text'=>$noScarcity ? '' : 'Nur noch wenige Plaetze!',
-                'exit_popup_text'=>'Warte! Dein Bonus wartet.',
-                'fake_viewers'=>150,'seats_total'=>100,'seats_display'=>87,'description'=>$topic,
-                'fake_chats'=>$noFakeChat ? [] : [['name'=>'Anna M.','message'=>'Genau was ich gesucht habe!','show_at_second'=>120]]];
+                'exit_popup_text'=>'Warte! Dein Bonus wartet.','fake_viewers'=>150,
+                'seats_total'=>100,'seats_display'=>87,'description'=>$topic,
+                'fake_chats'=>$noFakeChat ? [] : [['name'=>'Anna M.','message'=>'Super Inhalt!','show_at_second'=>120]]];
         }
-        // User-Deaktivierungen respektieren
         if ($noFakeChat) $conv['fake_chats'] = [];
         if ($noScarcity) $conv['scarcity_text'] = '';
-
         $s = array_merge($s, $conv);
         $chatCount = count($s['fake_chats'] ?? []);
         $expMin = round(($conv['cta_expires_after'] ?? 600) / 60);
 
-        $summary = "Conversion-Elemente fertig! 🔥\n\n• **CTA:** {$conv['cta_text']}\n• **Button:** {$conv['cta_button_text']}\n• **CTA-Ablauf:** {$expMin} Min";
+        $summary = "Conversion fertig! 🔥\n\n• **CTA:** {$conv['cta_text']}\n• **Button:** {$conv['cta_button_text']}\n• **Ablauf:** {$expMin} Min";
         if (!empty($conv['scarcity_text'])) $summary .= "\n• **Scarcity:** {$conv['scarcity_text']}";
-        else $summary .= "\n• **Scarcity:** deaktiviert";
         $summary .= "\n• **Zuschauer:** {$conv['fake_viewers']}";
-        if ($chatCount > 0) $summary .= "\n• **Chat-Nachrichten:** {$chatCount}";
-        else $summary .= "\n• **Fake-Chat:** deaktiviert";
-        $summary .= "\n\nPasst das? Du kannst auch einzelne Werte aendern — schreib einfach was du willst.";
+        if ($chatCount > 0) $summary .= "\n• **Chat:** {$chatCount} Nachrichten";
+        $summary .= "\n\nSchreib was du aendern willst oder weiter.";
 
         return ['reply' => $summary, 'phase' => 'conversion', 'state' => $s,
             'buttons' => [['label' => '✅ Perfekt!', 'action' => 'accept_conversion', 'primary' => true],
@@ -568,22 +614,25 @@ REGELN:
         $sections = count($s['outline'] ?? []);
         $chats = count($s['fake_chats'] ?? []);
         $offer = !empty($s['offer_title']) ? $s['offer_title'] : 'Keins';
-        $expMin = round(($s['cta_expires_after'] ?? 600) / 60);
-        return ['reply' => "Zusammenfassung:\n\n📌 **Thema:** {$s['topic']}\n👥 **Zielgruppe:** {$s['audience']}\n⏱ **Dauer:** {$s['duration']} Min\n📺 **Typ:** Evergreen\n💰 **Angebot:** {$offer}\n📝 **Abschnitte:** {$sections}\n💬 **Chat:** " . ($chats > 0 ? "{$chats} Nachrichten" : "deaktiviert") . "\n🎯 **CTA:** {$s['cta_text']}\n⏰ **CTA-Ablauf:** {$expMin} Min\n\n⚠️ Nach der Erstellung wird ein KI-Skript generiert. Du musst dann noch dein **Video einbinden**.\n\nAlles passt? Oder schreib was du aendern willst.",
+        $videoInfo = !empty($s['generate_video'])
+            ? ('KI-Video' . (!empty($s['with_subtitles']) ? ' + Untertitel' : ''))
+            : 'Eigenes Video spaeter';
+
+        return ['reply' => "Zusammenfassung:\n\n📌 **Thema:** {$s['topic']}\n👥 **Zielgruppe:** {$s['audience']}\n⏱ **Dauer:** {$s['duration']} Min\n💰 **Angebot:** {$offer}\n📝 **Abschnitte:** {$sections}\n🎬 **Video:** {$videoInfo}\n🎯 **CTA:** {$s['cta_text']}\n\nAlles passt? Oder schreib was du aendern willst.",
             'phase' => 'confirm', 'state' => $s,
             'buttons' => [['label' => '🚀 Erstellen!', 'action' => 'confirm_create', 'primary' => true],
                 ['label' => '← Zurueck', 'action' => 'back']]];
     }
 
     // ═══════════════════════════════════════════════════════════
-    // INTELLIGENCE + HELPERS
+    // HELPERS
     // ═══════════════════════════════════════════════════════════
 
     private function aiAssess(int $wid, string $input, string $field): string
     {
         try {
             $result = $this->ai->chat('Antworte NUR: clear oder unclear.', [
-                ['role'=>'user','content'=>"Konkretes Webinar-Thema? \"{$input}\"\n'clear' oder 'unclear'."]], '', $wid, 0.1, 10);
+                ['role'=>'user','content'=>"Konkretes Webinar-Thema? \"{$input}\""]], '', $wid, 0.1, 10);
             $a = strtolower(trim($result['content'] ?? ''));
             return str_contains($a, 'clear') && !str_contains($a, 'unclear') ? 'clear' : 'unclear';
         } catch (\Throwable $e) { return 'clear'; }
@@ -592,13 +641,13 @@ REGELN:
     private function fallbackOutline(int $d): array
     {
         return [
-            ['title'=>'Hook & Begruessung','description'=>'Aufmerksamkeit gewinnen','minutes'=>5],
+            ['title'=>'Hook & Begruessung','description'=>'Aufmerksamkeit','minutes'=>5],
             ['title'=>'Das Problem','description'=>'Schmerzpunkte','minutes'=>(int)($d*0.15)],
-            ['title'=>'Die Loesung','description'=>'Methode vorstellen','minutes'=>(int)($d*0.35)],
+            ['title'=>'Die Loesung','description'=>'Methode','minutes'=>(int)($d*0.35)],
             ['title'=>'Social Proof','description'=>'Ergebnisse','minutes'=>(int)($d*0.1)],
             ['title'=>'Das Angebot','description'=>'Pitch + CTA','minutes'=>(int)($d*0.15)],
             ['title'=>'Bonus & Scarcity','description'=>'Verknappung','minutes'=>(int)($d*0.1)],
-            ['title'=>'Q&A','description'=>'Fragen, letzter CTA','minutes'=>(int)($d*0.1)],
+            ['title'=>'Q&A','description'=>'Letzter CTA','minutes'=>(int)($d*0.1)],
         ];
     }
 
