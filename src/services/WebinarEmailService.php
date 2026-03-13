@@ -1,17 +1,11 @@
 <?php
 /**
- * glulando.de — Webinar Email Service v1.0
+ * glulando.de — Webinar Email Service v1.1
+ * v1.1 — 2026-03-13: Funnel-URLs (/w/{slug}/live, /replay) statt /webinars/{id}
  * 
  * Orchestriert zwei Kanäle:
  * 1. Mailjet (Plattform): Transaktionale Emails (DOI, Webinar-Link, Replay)
  * 2. Admin-Autoresponder: Kontakt + Tags pushen (Erinnerungen macht der Autoresponder)
- *
- * Trigger-Punkte:
- *   - onRegister()    → DOI-Email senden + Kontakt an Autoresponder mit Tag
- *   - onConfirm()     → Webinar-Link senden + "confirmed" Tag pushen
- *   - onReminder()    → Erinnerungs-Email (24h + 1h vorher) via Cronjob
- *   - onReplay()      → Replay-Link senden + "replay_sent" Tag pushen
- *   - onNoShow()      → Follow-up für Nicht-Teilnehmer
  */
 
 namespace Glulando\Services;
@@ -40,28 +34,23 @@ class WebinarEmailService
         $webinar = $this->loadWebinar($webinarId);
         if (!$webinar) return false;
 
-        // 1. DOI-Email via Mailjet (Plattform)
         $mailSent = $this->mail->sendByType('webinar_doi', $email, $name, [
             'webinar_title' => $webinar->title,
             'confirm_url'   => $confirmUrl,
             'webinar_date'  => $this->formatDate($webinar),
         ], $webappId);
 
-        // Fallback wenn kein Template
         if (!$mailSent) {
             $mailSent = $this->sendDoiFallback($email, $name, $webinar, $confirmUrl);
         }
 
-        // 2. Kontakt an Admin-Autoresponder mit Tag
         $slug = $webinar->slug ?? 'webinar';
         $this->ar->subscribe($webappId, $email, $name, [
             'webinar_registered',
             'webinar_' . $slug,
         ]);
 
-        // 3. Event loggen
         $this->logEvent($webinarId, $email, 'registered');
-
         return $mailSent;
     }
 
@@ -74,20 +63,18 @@ class WebinarEmailService
         $webinar = $this->loadWebinar($webinarId);
         if (!$webinar) return false;
 
-        $webinarUrl = $this->buildWebinarUrl($webappId, $webinar);
+        $liveUrl = $this->buildFunnelUrl($webappId, $webinar, 'live', $email);
 
-        // 1. Bestätigungs-Email mit Webinar-Link via Mailjet
         $mailSent = $this->mail->sendByType('webinar_confirmed', $email, $name, [
             'webinar_title' => $webinar->title,
-            'webinar_url'   => $webinarUrl,
+            'webinar_url'   => $liveUrl,
             'webinar_date'  => $this->formatDate($webinar),
         ], $webappId);
 
         if (!$mailSent) {
-            $mailSent = $this->sendConfirmedFallback($email, $name, $webinar, $webinarUrl);
+            $mailSent = $this->sendConfirmedFallback($email, $name, $webinar, $liveUrl);
         }
 
-        // 2. Tag an Autoresponder
         $slug = $webinar->slug ?? 'webinar';
         $this->ar->subscribe($webappId, $email, $name, [
             'webinar_confirmed',
@@ -105,19 +92,13 @@ class WebinarEmailService
     public function sendReminders(): int
     {
         $sent = 0;
-
-        // 24h Erinnerung
         $sent += $this->sendReminderBatch(24 * 60, 'reminder_24h');
-
-        // 1h Erinnerung
         $sent += $this->sendReminderBatch(60, 'reminder_1h');
-
         return $sent;
     }
 
     private function sendReminderBatch(int $minutesBefore, string $eventType): int
     {
-        // Registrierungen mit gewähltem Termin in X Minuten
         $rows = $this->db->query(
             "SELECT wr.*, w.title, w.slug, w.webapp_id, w.video_url
              FROM webinar_registrations wr
@@ -139,10 +120,10 @@ class WebinarEmailService
 
         $sent = 0;
         foreach ($rows as $r) {
-            $webinarUrl = $this->buildWebinarUrl($r->webapp_id, $r);
+            $liveUrl = $this->buildFunnelUrl($r->webapp_id, $r, 'live', $r->email);
             $ok = $this->mail->sendByType('webinar_reminder', $r->email, $r->name ?: 'Teilnehmer', [
                 'webinar_title' => $r->title,
-                'webinar_url'   => $webinarUrl,
+                'webinar_url'   => $liveUrl,
                 'minutes_until' => $minutesBefore,
             ], $r->webapp_id);
 
@@ -174,10 +155,9 @@ class WebinarEmailService
             [$webinarId, $webinarId]
         );
 
-        $replayUrl = $this->buildWebinarUrl($webinar->webapp_id, $webinar) . '?replay=1';
         $sent = 0;
-
         foreach ($rows as $r) {
+            $replayUrl = $this->buildFunnelUrl($webinar->webapp_id, $webinar, 'replay', $r->email);
             $ok = $this->mail->sendByType('webinar_replay', $r->email, $r->name ?: 'Teilnehmer', [
                 'webinar_title' => $webinar->title,
                 'replay_url'    => $replayUrl,
@@ -185,8 +165,6 @@ class WebinarEmailService
 
             if ($ok) {
                 $this->logEvent($webinarId, $r->email, 'replay_sent');
-
-                // Autoresponder Tag
                 $this->ar->subscribe($webinar->webapp_id, $r->email, $r->name ?? '', [
                     'webinar_replay_sent',
                 ]);
@@ -205,7 +183,6 @@ class WebinarEmailService
         $webinar = $this->loadWebinar($webinarId);
         if (!$webinar) return 0;
 
-        // Registriert + confirmed, aber nicht attended
         $rows = $this->db->query(
             "SELECT wr.email, wr.name, wr.webapp_id
              FROM webinar_registrations wr
@@ -217,13 +194,16 @@ class WebinarEmailService
             [$webinarId, $webinarId]
         );
 
-        $webinarUrl = $this->buildWebinarUrl($webinar->webapp_id, $webinar);
         $sent = 0;
-
         foreach ($rows as $r) {
+            // NoShow bekommt Replay-Link wenn verfuegbar, sonst Live-Link
+            $url = $webinar->replay_available
+                ? $this->buildFunnelUrl($webinar->webapp_id, $webinar, 'replay', $r->email)
+                : $this->buildFunnelUrl($webinar->webapp_id, $webinar, 'live', $r->email);
+
             $ok = $this->mail->sendByType('webinar_noshow', $r->email, $r->name ?: 'Teilnehmer', [
                 'webinar_title' => $webinar->title,
-                'webinar_url'   => $webinarUrl,
+                'webinar_url'   => $url,
             ], $webinar->webapp_id);
 
             if ($ok) {
@@ -238,6 +218,22 @@ class WebinarEmailService
     }
 
     // ═══════════════════════════════════════════════════════════
+    //  URL BUILDER — Funnel-URLs mit Email-Tracking
+    // ═══════════════════════════════════════════════════════════
+
+    private function buildFunnelUrl(int $webappId, object $webinar, string $page, string $email = ''): string
+    {
+        $webapp = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$webappId]);
+        $host = $webapp ? ($webapp->subdomain . '.glulando.de') : 'glulando.de';
+        $slug = $webinar->slug ?? $webinar->id;
+        $url = "https://{$host}/w/{$slug}/{$page}";
+        if ($email) {
+            $url .= '?email=' . urlencode($email);
+        }
+        return $url;
+    }
+
+    // ═══════════════════════════════════════════════════════════
     //  HELPERS
     // ═══════════════════════════════════════════════════════════
 
@@ -246,24 +242,12 @@ class WebinarEmailService
         return $this->db->queryOne("SELECT * FROM webinars WHERE id = ?", [$id]);
     }
 
-    private function buildWebinarUrl(int $webappId, object $webinar): string
-    {
-        $webapp = $this->db->queryOne(
-            "SELECT subdomain FROM webapps WHERE id = ?", [$webappId]
-        );
-        $host = $webapp ? ($webapp->subdomain . '.glulando.de') : 'glulando.de';
-        return "https://{$host}/webinars/" . ($webinar->id ?? $webinar->webinar_id);
-    }
-
     private function formatDate(object $webinar): string
     {
         if (!empty($webinar->scheduled_at)) {
             return date('d.m.Y \u\m H:i \U\h\r', strtotime($webinar->scheduled_at));
         }
-        if ($webinar->type === 'evergreen') {
-            return 'Dein gewaehlter Termin';
-        }
-        return '';
+        return ($webinar->type ?? '') === 'evergreen' ? 'Dein gewaehlter Termin' : '';
     }
 
     private function logEvent(int $webinarId, string $email, string $event): void
@@ -280,25 +264,22 @@ class WebinarEmailService
     }
 
     // ═══════════════════════════════════════════════════════════
-    //  FALLBACK EMAILS (wenn kein DB-Template)
+    //  FALLBACK EMAILS
     // ═══════════════════════════════════════════════════════════
 
     private function sendDoiFallback(string $email, string $name, object $w, string $url): bool
     {
-        $subject = "Bitte bestaetigen: {$w->title}";
-        $html = $this->mail->send($email, $name, $subject,
+        return $this->mail->send($email, $name, "Bitte bestaetigen: {$w->title}",
             "<p>Hallo {$name},</p>
             <p>bitte bestaetigen deine Anmeldung zum Webinar <strong>{$w->title}</strong>:</p>
             <p><a href='{$url}' style='background:#1E40AF;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600;display:inline-block;'>Anmeldung bestaetigen</a></p>
             <p style='color:#94a3b8;font-size:13px;'>Link gueltig fuer 48 Stunden.</p>"
         );
-        return $html;
     }
 
     private function sendConfirmedFallback(string $email, string $name, object $w, string $url): bool
     {
-        $subject = "Du bist dabei: {$w->title} ✅";
-        return $this->mail->send($email, $name, $subject,
+        return $this->mail->send($email, $name, "Du bist dabei: {$w->title} ✅",
             "<p>Hallo {$name},</p>
             <p>deine Anmeldung zum Webinar <strong>{$w->title}</strong> ist bestaetigt!</p>
             <p><a href='{$url}' style='background:#1E40AF;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600;display:inline-block;'>Zum Webinar</a></p>
