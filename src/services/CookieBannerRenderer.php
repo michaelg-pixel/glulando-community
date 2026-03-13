@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Cookie Banner Renderer v1.1
- * v1.1 — added btnRejectAll ("Alles ablehnen") to all 6 variants
+ * glulando.de — Cookie Banner Renderer v1.2
+ * v1.2 — working toggle switches, reject color configurable, single icon
  */
 namespace Glulando\Services;
 
@@ -16,7 +16,7 @@ class CookieBannerRenderer
             'glass'         => self::glass($c),
             'minimal_toast' => self::minimalToast($c),
             'full_banner'   => self::fullBanner($c),
-            'dsgvo_detail'  => self::dsgvoDetail($c),
+            'dsgvo_detail'  => self::dsgvoDetail($c, $uid),
             default         => self::modernBar($c),
         };
 
@@ -31,8 +31,8 @@ class CookieBannerRenderer
         }
 
         $acceptJs = "document.getElementById('" . $uid . "').remove();localStorage.setItem('gl_cookies','1')";
-        $declineJs = "document.getElementById('" . $uid . "').remove()";
-        $rejectJs = "document.getElementById('" . $uid . "').remove();localStorage.setItem('gl_cookies','essential')";
+        $declineJs = "document.getElementById('" . $uid . "').remove();localStorage.setItem('gl_cookies','essential')";
+        $rejectJs = "document.getElementById('" . $uid . "').remove();localStorage.setItem('gl_cookies','none')";
 
         $inner = str_replace('data-cb-accept=""', 'onclick="' . self::e($acceptJs) . '"', $inner);
         $inner = str_replace('data-cb-decline=""', 'onclick="' . self::e($declineJs) . '"', $inner);
@@ -53,7 +53,8 @@ class CookieBannerRenderer
 
     private static function btnRejectAll(array $c): string
     {
-        return '<button data-cb-reject="" style="background:#dc2626;color:#fff;padding:10px 20px;border:none;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap">' . self::e($c['btn_reject_all'] ?? 'Alles ablehnen') . '</button>';
+        $bg = $c['btn_reject_color'] ?? '#dc2626';
+        return '<button data-cb-reject="" style="background:' . $bg . ';color:#fff;padding:10px 20px;border:none;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap">' . self::e($c['btn_reject_all'] ?? 'Alles ablehnen') . '</button>';
     }
 
     private static function btnDecline(array $c): string
@@ -77,16 +78,9 @@ class CookieBannerRenderer
 
     private static function showIcon(array $c): bool { return ($c['icon'] ?? true) !== false; }
 
-    /** Button group: Ablehnen + Nur notwendige + Akzeptieren */
     private static function btnGroup(array $c): string
     {
         return self::btnRejectAll($c) . self::btnDecline($c) . self::btnAccept($c);
-    }
-
-    /** Vertical button group for card layouts */
-    private static function btnGroupVert(array $c): string
-    {
-        return self::btnAccept($c) . self::btnDecline($c) . self::btnRejectAll($c);
     }
 
     /* 1. Modern Bar */
@@ -108,7 +102,7 @@ class CookieBannerRenderer
             . (self::showIcon($c) ? '<div style="margin-bottom:12px">' . self::icon() . '</div>' : '')
             . '<div style="font-weight:700;font-size:17px;margin-bottom:8px">Cookie-Einstellungen</div>'
             . '<div style="font-size:13px;line-height:1.6;opacity:.8;margin-bottom:16px">' . self::e($c['text'] ?? '') . ' ' . self::linkDs($c) . '</div>'
-            . '<div style="display:flex;flex-direction:column;gap:8px">' . self::btnGroupVert($c) . '</div></div>';
+            . '<div style="display:flex;flex-direction:column;gap:8px">' . self::btnAccept($c) . self::btnDecline($c) . self::btnRejectAll($c) . '</div></div>';
     }
 
     /* 3. Glassmorphism */
@@ -145,12 +139,24 @@ class CookieBannerRenderer
             . '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' . self::btnGroup($c) . '</div></div>';
     }
 
-    /* 6. DSGVO Detail with category toggles */
-    private static function dsgvoDetail(array $c): string
+    /* 6. DSGVO Detail with working toggle switches */
+    private static function dsgvoDetail(array $c, string $uid): string
     {
         $bg = $c['bg_color'] ?: '#ffffff';
         $txt = (!$c['bg_color'] || $bg === '#ffffff' || $bg === '#fff') ? '#1f2937' : '#e2e8f0';
         $bd = $txt === '#1f2937' ? '#e5e7eb' : 'rgba(255,255,255,.15)';
+        $sid = $uid . '_t';
+
+        $toggleCss = '<style>'
+            . '.' . $sid . '{position:relative;display:inline-block;width:44px;height:24px;flex-shrink:0}'
+            . '.' . $sid . ' input{opacity:0;width:0;height:0;position:absolute}'
+            . '.' . $sid . ' .slider{position:absolute;inset:0;background:#d1d5db;border-radius:24px;cursor:pointer;transition:background .2s}'
+            . '.' . $sid . ' .knob{position:absolute;left:2px;top:2px;width:20px;height:20px;background:#fff;border-radius:50%;transition:transform .2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}'
+            . '.' . $sid . ' input:checked+.slider{background:#10b981}'
+            . '.' . $sid . ' input:checked+.slider .knob{transform:translateX(20px)}'
+            . '.' . $sid . ' input:disabled+.slider{cursor:default}'
+            . '</style>';
+
         $cats = [
             ['Notwendig', 'Fuer die Grundfunktion der Website erforderlich.', true, true],
             ['Statistik', 'Hilft uns, die Nutzung der Website zu verstehen.', false, false],
@@ -158,23 +164,21 @@ class CookieBannerRenderer
         ];
         $catHtml = '';
         foreach ($cats as $cat) {
-            $chk = $cat[2] ? 'checked disabled' : '';
+            $chk = $cat[2] ? ' checked' : '';
+            $dis = $cat[3] ? ' disabled' : '';
             $lock = $cat[3] ? ' <span style="font-size:10px;opacity:.5">(Pflicht)</span>' : '';
-            $toggleBg = $cat[2] ? '#10b981' : '#d1d5db';
-            $cur = $cat[3] ? 'default' : 'pointer';
-            $catHtml .= '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid ' . $bd . '">'
-                . '<div><div style="font-weight:600;font-size:13px">' . $cat[0] . $lock . '</div>'
-                . '<div style="font-size:11px;opacity:.6">' . $cat[1] . '</div></div>'
-                . '<label style="position:relative;display:inline-block;width:40px;height:22px;flex-shrink:0"><input type="checkbox" ' . $chk . ' style="opacity:0;width:0;height:0;position:absolute">'
-                . '<span style="position:absolute;inset:0;background:' . $toggleBg . ';border-radius:22px;cursor:' . $cur . ';transition:background .2s"></span>'
-                . '<span style="position:absolute;left:' . ($cat[2] ? '20' : '2') . 'px;top:2px;width:18px;height:18px;background:#fff;border-radius:50%;transition:left .2s"></span>'
-                . '</label></div>';
+            $catHtml .= '<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid ' . $bd . '">'
+                . '<div><div style="font-weight:600;font-size:14px">' . $cat[0] . $lock . '</div>'
+                . '<div style="font-size:12px;opacity:.6;margin-top:2px">' . $cat[1] . '</div></div>'
+                . '<label class="' . $sid . '"><input type="checkbox"' . $chk . $dis . '><span class="slider"><span class="knob"></span></span></label></div>';
         }
-        return '<div style="background:' . $bg . ';border-radius:20px;padding:28px;max-width:460px;margin:0 auto;box-shadow:0 20px 60px rgba(0,0,0,.15);color:' . $txt . '">'
-            . (self::showIcon($c) ? '<div style="text-align:center;margin-bottom:10px">' . self::icon() . '</div>' : '')
-            . '<div style="font-weight:700;font-size:17px;text-align:center;margin-bottom:6px">Cookie-Einstellungen</div>'
+
+        return $toggleCss
+            . '<div style="background:' . $bg . ';border-radius:20px;padding:28px;max-width:460px;margin:0 auto;box-shadow:0 20px 60px rgba(0,0,0,.15);color:' . $txt . '">'
+            . (self::showIcon($c) ? '<div style="text-align:center;margin-bottom:12px">' . self::icon() . '</div>' : '')
+            . '<div style="font-weight:700;font-size:18px;text-align:center;margin-bottom:6px">Cookie-Einstellungen</div>'
             . '<div style="font-size:13px;line-height:1.6;opacity:.8;text-align:center;margin-bottom:16px">' . self::e($c['text'] ?? '') . ' ' . self::linkDs($c) . '</div>'
-            . '<div style="margin-bottom:16px">' . $catHtml . '</div>'
+            . '<div style="margin-bottom:20px">' . $catHtml . '</div>'
             . '<div style="display:flex;gap:8px">' . self::btnRejectAll($c) . self::btnDecline($c) . self::btnAccept($c) . '</div></div>';
     }
 }
