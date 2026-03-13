@@ -1,6 +1,6 @@
 /**
- * glulando — Public Landing Page v1.3
- * v1.3: Execute inline scripts after innerHTML (counter animation, countdowns etc.)
+ * glulando — Public Landing Page v1.4
+ * v1.4: Direct counter animation + countdown execution (no inline script dependency)
  */
 
 async function PagePublicLanding({ slug }, el) {
@@ -28,6 +28,8 @@ async function PagePublicLanding({ slug }, el) {
         el.innerHTML = _lpRender(p);
     }
     _lpExecScripts(el);
+    _lpAnimateCounters(el);
+    _lpRunCountdowns(el);
     _lpBindEvents(el, p, slug);
 }
 
@@ -41,12 +43,91 @@ async function _lpFetch(slug) {
 
 /** Re-execute inline <script> tags that innerHTML ignores */
 function _lpExecScripts(container) {
-    const scripts = container.querySelectorAll('script');
-    scripts.forEach(old => {
+    container.querySelectorAll('script').forEach(old => {
         const ns = document.createElement('script');
-        if (old.src) { ns.src = old.src; }
-        else { ns.textContent = old.textContent; }
+        if (old.src) ns.src = old.src;
+        else ns.textContent = old.textContent;
         old.parentNode.replaceChild(ns, old);
+    });
+}
+
+/** Animate all [data-cnt] counter elements — count up or down on scroll */
+function _lpAnimateCounters(container) {
+    container.querySelectorAll('[data-cnt]').forEach(el => {
+        const target = parseFloat(el.dataset.cnt) || 0;
+        const suffix = el.dataset.cntSuffix || '';
+        const dur = parseFloat(el.dataset.cntDur) || 2;
+        const dir = el.dataset.cntDir || 'up';
+        const isFloat = String(target).indexOf('.') >= 0;
+        const dec = isFloat ? 1 : 0;
+        const start = dir === 'down' ? target * 2 : 0;
+        const end = target;
+        let startTs = null;
+
+        function animate(ts) {
+            if (!startTs) startTs = ts;
+            let p = Math.min((ts - startTs) / (dur * 1000), 1);
+            p = 1 - Math.pow(1 - p, 3); // ease-out cubic
+            const v = start + (end - start) * p;
+            el.textContent = v.toFixed(dec).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + suffix;
+            if (p < 1) requestAnimationFrame(animate);
+        }
+
+        const ob = new IntersectionObserver(entries => {
+            if (entries[0].isIntersecting) {
+                ob.disconnect();
+                requestAnimationFrame(animate);
+            }
+        }, { threshold: 0.2 });
+        ob.observe(el);
+    });
+}
+
+/** Run [data-cd-el] countdown elements */
+function _lpRunCountdowns(container) {
+    container.querySelectorAll('[data-cd-el]').forEach(w => {
+        const dur = parseInt(w.dataset.cdDur) || 900;
+        const ea = w.dataset.cdAction || 'text';
+        const et = w.dataset.cdExptext || 'Abgelaufen';
+        const ru = w.dataset.cdRedirect || '';
+        const eh = w.dataset.cdHtml || '';
+        const fd = w.dataset.cdFixed || '';
+        const sd = w.dataset.cdDays === '1';
+        let end;
+        if (fd) { end = new Date(fd).getTime(); }
+        else {
+            const k = 'gl_pv_' + w.id;
+            let s = sessionStorage.getItem(k);
+            if (!s) { s = Date.now() + dur * 1000; sessionStorage.setItem(k, s); }
+            end = parseInt(s);
+        }
+        const ds = w.querySelectorAll('.gl-cd-d');
+        function update() {
+            const r = Math.max(0, Math.floor((end - Date.now()) / 1000));
+            let dd, hh, mm, ss;
+            if (sd) {
+                dd = Math.floor(r / 86400); hh = Math.floor((r % 86400) / 3600);
+                mm = Math.floor((r % 3600) / 60); ss = r % 60;
+                if (ds[0]) ds[0].textContent = String(dd).padStart(2, '0');
+                if (ds[1]) ds[1].textContent = String(hh).padStart(2, '0');
+                if (ds[2]) ds[2].textContent = String(mm).padStart(2, '0');
+                if (ds[3]) ds[3].textContent = String(ss).padStart(2, '0');
+            } else {
+                hh = Math.floor(r / 3600); mm = Math.floor((r % 3600) / 60); ss = r % 60;
+                if (ds[0]) ds[0].textContent = String(hh).padStart(2, '0');
+                if (ds[1]) ds[1].textContent = String(mm).padStart(2, '0');
+                if (ds[2]) ds[2].textContent = String(ss).padStart(2, '0');
+            }
+            if (r <= 0) {
+                clearInterval(iv);
+                if (ea === 'hide') w.style.display = 'none';
+                else if (ea === 'redirect' && ru) window.location.href = ru;
+                else if (ea === 'text') w.innerHTML = '<div style="padding:16px;text-align:center;font-weight:700;font-size:18px;opacity:.7">' + et + '</div>';
+                else if (ea === 'optin' || ea === 'html') { try { w.outerHTML = decodeURIComponent(eh); } catch(e) { w.innerHTML = et; } }
+            }
+        }
+        const iv = setInterval(update, 1000);
+        update();
     });
 }
 
