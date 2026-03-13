@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Settings v2.3
- * v2.3 — uploadImageToKey: upload image to arbitrary content key (for before_after etc.)
+ * glulando.de — Visual Page Builder Settings v2.4
+ * v2.4 — fix: uploadImageToKey uses updateEl (persistent) + public showElement (V2 override)
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -314,7 +314,14 @@ window.LPBuilderSettings = (function() {
             if (r.status === 401) { var refreshed = await API.refreshToken(); if (refreshed) return uploadImageToKey(input, contentKey); Toast.error('Sitzung abgelaufen'); return; }
             var resp = await r.json(); var url = (resp.data && resp.data.url) || resp.url || null;
             if (url) {
-                updateAndRefresh('content', contentKey, url);
+                /* Use updateEl for proper persistence via LPBuilder.updateElement */
+                updateEl('content', contentKey, url);
+                /* Re-open panel via PUBLIC showElement (V2 override handles before_after) */
+                setTimeout(function() {
+                    var d = LPBuilder.getData();
+                    var el = d.sections[current.si] && d.sections[current.si].columns[current.ci] && d.sections[current.si].columns[current.ci].elements[current.ei];
+                    if (el) LPBuilderSettings.showElement(el, current.si, current.ci, current.ei);
+                }, 50);
                 Toast.success('Bild hochgeladen');
             } else { Toast.error(resp.message || resp.error || 'Upload fehlgeschlagen'); }
         } catch (e) { Toast.error('Upload-Fehler'); }
