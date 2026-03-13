@@ -1,7 +1,6 @@
 /**
- * glulando.de — Cookie Banner V2 v1.1
- * v1.1: added btnRejectAll ("Alles ablehnen") to all 6 variants
- * 6 design variants, DSGVO compliant, mobile optimized
+ * glulando.de — Cookie Banner V2 v1.2
+ * v1.2: working toggles, reject color editable, single icon fix
  */
 (function() {
 'use strict';
@@ -20,6 +19,7 @@ var COOKIE_DEFAULTS = {
     bg_color: '',
     btn_accept_color: '#10b981',
     btn_decline_color: '',
+    btn_reject_color: '#dc2626',
     overlay: false,
     icon: true
 };
@@ -35,10 +35,10 @@ window.LPBuilderElements.create = function(type) {
 
 function E(s) { var d = document.createElement('div'); d.textContent = String(s); return d.innerHTML; }
 
-function renderCookie(c, isPreview) {
+function renderCookie(c) {
     var v = c.variant || 'modern_bar';
     var fn = VARIANTS[v] || VARIANTS.modern_bar;
-    return fn(c, isPreview);
+    return fn(c);
 }
 
 function btnAccept(c) {
@@ -46,7 +46,8 @@ function btnAccept(c) {
     return '<span style="background:' + bg + ';color:#fff;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-block">' + E(c.btn_accept || 'Alle akzeptieren') + '</span>';
 }
 function btnRejectAll(c) {
-    return '<span style="background:#dc2626;color:#fff;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-block">' + E(c.btn_reject_all || 'Alles ablehnen') + '</span>';
+    var bg = c.btn_reject_color || '#dc2626';
+    return '<span style="background:' + bg + ';color:#fff;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-block">' + E(c.btn_reject_all || 'Alles ablehnen') + '</span>';
 }
 function btnDecline(c) {
     var bg = c.btn_decline_color || '';
@@ -54,11 +55,6 @@ function btnDecline(c) {
     return '<span style="' + s + 'padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-block">' + E(c.btn_decline || 'Nur notwendige') + '</span>';
 }
 function btnGroup(c) { return btnRejectAll(c) + btnDecline(c) + btnAccept(c); }
-function btnGroupVert(c) { return btnAccept(c) + btnDecline(c) + btnRejectAll(c); }
-function btnSettings(c) {
-    if (!c.show_settings_btn) return '';
-    return '<span style="background:transparent;color:inherit;opacity:.6;padding:10px 12px;border-radius:8px;font-size:12px;cursor:pointer;white-space:nowrap;text-decoration:underline;display:inline-block">' + E(c.btn_settings || 'Einstellungen') + '</span>';
-}
 function linkDs(c) {
     return '<a href="' + E(c.link_url || '#') + '" style="color:inherit;opacity:.6;text-decoration:underline;font-size:12px" target="_blank">' + E(c.link_text || 'Datenschutz') + '</a>';
 }
@@ -66,51 +62,62 @@ function cookieIcon() {
     return '<i class="fas fa-cookie-bite" style="font-size:24px;color:#f59e0b;flex-shrink:0"></i>';
 }
 
+/* Working toggle switch HTML */
+function toggleSwitch(checked, disabled) {
+    var bg = checked ? '#10b981' : '#d1d5db';
+    var left = checked ? '20px' : '2px';
+    var cur = disabled ? 'default' : 'pointer';
+    var chk = checked ? ' checked' : '';
+    var dis = disabled ? ' disabled' : '';
+    return '<label style="position:relative;display:inline-block;width:44px;height:24px;flex-shrink:0">'
+        + '<input type="checkbox"' + chk + dis + ' style="opacity:0;width:0;height:0;position:absolute"'
+        + ' onchange="this.parentElement.querySelector(\'.cb-slider\').style.background=this.checked?\'#10b981\':\'#d1d5db\';this.parentElement.querySelector(\'.cb-knob\').style.transform=this.checked?\'translateX(20px)\':\'translateX(0)\'">'
+        + '<span class="cb-slider" style="position:absolute;inset:0;background:' + bg + ';border-radius:24px;cursor:' + cur + ';transition:background .2s"></span>'
+        + '<span class="cb-knob" style="position:absolute;left:2px;top:2px;width:20px;height:20px;background:#fff;border-radius:50%;transition:transform .2s;box-shadow:0 1px 3px rgba(0,0,0,.2);transform:' + (checked ? 'translateX(20px)' : 'translateX(0)') + '"></span>'
+        + '</label>';
+}
+
 var VARIANTS = {
     modern_bar: function(c) {
         var bg = c.bg_color || '#1e293b';
         return '<div style="background:' + bg + ';border-radius:14px;padding:18px 24px;color:#e2e8f0;display:flex;align-items:center;gap:16px;flex-wrap:wrap">'
-            + (c.icon ? cookieIcon() : '')
+            + (c.icon !== false ? cookieIcon() : '')
             + '<div style="flex:1;min-width:200px;font-size:13px;line-height:1.6">' + E(c.text || '') + ' ' + linkDs(c) + '</div>'
-            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + btnGroup(c) + btnSettings(c) + '</div></div>';
+            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + btnGroup(c) + '</div></div>';
     },
     floating_card: function(c) {
         var bg = c.bg_color || '#ffffff';
         var txt = bg === '#ffffff' || bg === '#fff' || !c.bg_color ? '#1f2937' : '#e2e8f0';
         return '<div style="background:' + bg + ';border-radius:20px;padding:28px;max-width:440px;margin:0 auto;box-shadow:0 20px 60px rgba(0,0,0,.15);color:' + txt + ';text-align:center">'
-            + (c.icon ? '<div style="margin-bottom:12px">' + cookieIcon() + '</div>' : '')
+            + (c.icon !== false ? '<div style="margin-bottom:12px">' + cookieIcon() + '</div>' : '')
             + '<div style="font-weight:700;font-size:17px;margin-bottom:8px">Cookie-Einstellungen</div>'
             + '<div style="font-size:13px;line-height:1.6;opacity:.8;margin-bottom:16px">' + E(c.text || '') + ' ' + linkDs(c) + '</div>'
-            + '<div style="display:flex;flex-direction:column;gap:8px">' + btnGroupVert(c) + '</div>'
-            + (c.show_settings_btn ? '<div style="margin-top:8px">' + btnSettings(c) + '</div>' : '')
-            + '</div>';
+            + '<div style="display:flex;flex-direction:column;gap:8px">' + btnAccept(c) + btnDecline(c) + btnRejectAll(c) + '</div></div>';
     },
     glass: function(c) {
         var bg = c.bg_color || 'rgba(30,41,59,0.85)';
         return '<div style="background:' + bg + ';backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-radius:16px;padding:20px 24px;color:#f1f5f9;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border:1px solid rgba(255,255,255,.1)">'
-            + (c.icon ? cookieIcon() : '')
+            + (c.icon !== false ? cookieIcon() : '')
             + '<div style="flex:1;min-width:200px;font-size:13px;line-height:1.6">' + E(c.text || '') + ' ' + linkDs(c) + '</div>'
-            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + btnGroup(c) + btnSettings(c) + '</div></div>';
+            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + btnGroup(c) + '</div></div>';
     },
     minimal_toast: function(c) {
         var bg = c.bg_color || '#ffffff';
         var txt = bg === '#ffffff' || bg === '#fff' || !c.bg_color ? '#374151' : '#e2e8f0';
         return '<div style="background:' + bg + ';border-radius:16px;padding:20px;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.12);color:' + txt + ';border:1px solid rgba(0,0,0,.06)">'
             + '<div style="display:flex;align-items:start;gap:12px;margin-bottom:14px">'
-            + (c.icon ? '<span style="font-size:20px;flex-shrink:0">\ud83c\udf6a</span>' : '')
+            + (c.icon !== false ? '<span style="font-size:20px;flex-shrink:0">\ud83c\udf6a</span>' : '')
             + '<div style="font-size:13px;line-height:1.6">' + E(c.text || '') + ' ' + linkDs(c) + '</div></div>'
-            + '<div style="display:flex;gap:8px;flex-wrap:wrap">' + btnGroup(c) + '</div>'
-            + (c.show_settings_btn ? '<div style="margin-top:6px;text-align:center">' + btnSettings(c) + '</div>' : '')
-            + '</div>';
+            + '<div style="display:flex;gap:8px;flex-wrap:wrap">' + btnGroup(c) + '</div></div>';
     },
     full_banner: function(c) {
         var bg = c.bg_color || '#f8fafc';
         var txt = bg === '#f8fafc' || bg === '#ffffff' || bg === '#fff' || !c.bg_color ? '#1f2937' : '#e2e8f0';
         return '<div style="background:' + bg + ';padding:16px 24px;color:' + txt + ';display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;border-top:1px solid rgba(0,0,0,.08)">'
             + '<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:200px">'
-            + (c.icon ? '<span style="font-size:18px">\ud83c\udf6a</span>' : '')
+            + (c.icon !== false ? '<span style="font-size:18px">\ud83c\udf6a</span>' : '')
             + '<span style="font-size:13px;line-height:1.5">' + E(c.text || '') + ' ' + linkDs(c) + '</span></div>'
-            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + btnSettings(c) + btnGroup(c) + '</div></div>';
+            + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + btnGroup(c) + '</div></div>';
     },
     dsgvo_detail: function(c) {
         var bg = c.bg_color || '#ffffff';
@@ -122,18 +129,17 @@ var VARIANTS = {
             ['Marketing', 'Ermoeglicht personalisierte Werbung.', false, false]
         ];
         var catHtml = cats.map(function(cat) {
-            var chk = cat[2] ? 'checked disabled' : '';
             var lock = cat[3] ? ' <span style="font-size:10px;opacity:.5">(Pflicht)</span>' : '';
-            return '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid ' + bd + '">'
-                + '<div><div style="font-weight:600;font-size:13px">' + cat[0] + lock + '</div>'
-                + '<div style="font-size:11px;opacity:.6">' + cat[1] + '</div></div>'
-                + '<label style="position:relative;width:40px;height:22px;flex-shrink:0"><input type="checkbox" ' + chk + ' style="opacity:0;width:0;height:0"><span style="position:absolute;inset:0;background:' + (cat[2] ? '#10b981' : '#d1d5db') + ';border-radius:22px;cursor:' + (cat[3] ? 'default' : 'pointer') + '"></span></label></div>';
+            return '<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid ' + bd + '">'
+                + '<div><div style="font-weight:600;font-size:14px">' + cat[0] + lock + '</div>'
+                + '<div style="font-size:12px;opacity:.6;margin-top:2px">' + cat[1] + '</div></div>'
+                + toggleSwitch(cat[2], cat[3]) + '</div>';
         }).join('');
         return '<div style="background:' + bg + ';border-radius:20px;padding:28px;max-width:460px;margin:0 auto;box-shadow:0 20px 60px rgba(0,0,0,.15);color:' + txt + '">'
-            + (c.icon ? '<div style="text-align:center;margin-bottom:10px">' + cookieIcon() + '</div>' : '')
-            + '<div style="font-weight:700;font-size:17px;text-align:center;margin-bottom:6px">Cookie-Einstellungen</div>'
+            + (c.icon !== false ? '<div style="text-align:center;margin-bottom:12px">' + cookieIcon() + '</div>' : '')
+            + '<div style="font-weight:700;font-size:18px;text-align:center;margin-bottom:6px">Cookie-Einstellungen</div>'
             + '<div style="font-size:13px;line-height:1.6;opacity:.8;text-align:center;margin-bottom:16px">' + E(c.text || '') + ' ' + linkDs(c) + '</div>'
-            + '<div style="margin-bottom:16px">' + catHtml + '</div>'
+            + '<div style="margin-bottom:20px">' + catHtml + '</div>'
             + '<div style="display:flex;gap:8px">' + btnRejectAll(c) + btnDecline(c) + btnAccept(c) + '</div></div>';
     }
 };
@@ -141,13 +147,13 @@ var VARIANTS = {
 /* Patch builder renderer */
 var _origRender = window.LPBuilderElements.render;
 window.LPBuilderElements.render = function(el) {
-    if (el.type === 'cookie_banner') return renderCookie(el.content || {}, false);
+    if (el.type === 'cookie_banner') return renderCookie(el.content || {});
     return _origRender(el);
 };
 
 /* Patch preview renderer */
 if (window.__lpPreviewExt) {
-    window.__lpPreviewExt.cookie_banner = function(c) { return renderCookie(c, true); };
+    window.__lpPreviewExt.cookie_banner = function(c) { return renderCookie(c); };
 }
 
 /* Patch settings panel */
@@ -196,11 +202,19 @@ function cookieSettingsPanel(c) {
     h += '</div></div><hr style="border:none;border-top:1px solid #e2e8f0;margin:12px 0">';
 
     h += '<div class="b-set-group"><label>Banner-Text</label><textarea rows="3" onchange="LPBuilderSettings.updateEl(\'content\',\'text\',this.value)">' + esc(c.text || '') + '</textarea></div>';
-    h += '<div class="b-set-group"><label>Akzeptieren-Button</label><input type="text" value="' + esc(c.btn_accept || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_accept\',this.value)"></div>';
-    h += '<div class="b-set-group"><label>Ablehnen-Button</label><input type="text" value="' + esc(c.btn_decline || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_decline\',this.value)"></div>';
-    h += '<div class="b-set-group"><label><i class="fas fa-ban" style="margin-right:4px;color:#dc2626"></i>Alles ablehnen-Button</label><input type="text" value="' + esc(c.btn_reject_all || 'Alles ablehnen') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_reject_all\',this.value)"></div>';
-    h += '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" ' + (c.show_settings_btn ? 'checked' : '') + ' onchange="LPBuilderCookieV2.toggle(\'show_settings_btn\',this.checked)"> Einstellungen-Button anzeigen</label></div>';
-    h += '<div class="b-set-group"><label>Einstellungen-Text</label><input type="text" value="' + esc(c.btn_settings || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_settings\',this.value)"></div>';
+
+    /* Buttons */
+    h += '<div class="b-set-group"><label><i class="fas fa-check-circle" style="color:#10b981;margin-right:4px"></i>Akzeptieren-Button</label>'
+        + '<input type="text" value="' + esc(c.btn_accept || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_accept\',this.value)">'
+        + '<div style="display:flex;gap:6px;margin-top:6px"><input type="color" value="' + (c.btn_accept_color || '#10b981') + '" style="width:44px;height:32px" onchange="LPBuilderCookieV2.toggle(\'btn_accept_color\',this.value)"><input type="text" value="' + esc(c.btn_accept_color || '') + '" style="flex:1;font-size:12px" onchange="LPBuilderCookieV2.toggle(\'btn_accept_color\',this.value)"></div></div>';
+
+    h += '<div class="b-set-group"><label>Nur notwendige-Button</label>'
+        + '<input type="text" value="' + esc(c.btn_decline || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_decline\',this.value)">'
+        + '<div style="display:flex;gap:6px;margin-top:6px"><input type="color" value="' + (c.btn_decline_color || '#475569') + '" style="width:44px;height:32px" onchange="LPBuilderCookieV2.toggle(\'btn_decline_color\',this.value)"><input type="text" value="' + esc(c.btn_decline_color || '') + '" style="flex:1;font-size:12px" onchange="LPBuilderCookieV2.toggle(\'btn_decline_color\',this.value)"></div></div>';
+
+    h += '<div class="b-set-group"><label><i class="fas fa-ban" style="color:#dc2626;margin-right:4px"></i>Alles ablehnen-Button</label>'
+        + '<input type="text" value="' + esc(c.btn_reject_all || 'Alles ablehnen') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_reject_all\',this.value)">'
+        + '<div style="display:flex;gap:6px;margin-top:6px"><input type="color" value="' + (c.btn_reject_color || '#dc2626') + '" style="width:44px;height:32px" onchange="LPBuilderCookieV2.toggle(\'btn_reject_color\',this.value)"><input type="text" value="' + esc(c.btn_reject_color || '') + '" style="flex:1;font-size:12px" onchange="LPBuilderCookieV2.toggle(\'btn_reject_color\',this.value)"></div></div>';
 
     h += '<hr style="border:none;border-top:1px solid #e2e8f0;margin:12px 0">';
     h += '<div class="b-set-group"><label>Datenschutz-URL</label><input type="text" value="' + esc(c.link_url || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'link_url\',this.value)"></div>';
@@ -209,8 +223,7 @@ function cookieSettingsPanel(c) {
     h += '<hr style="border:none;border-top:1px solid #e2e8f0;margin:12px 0">';
     h += '<div class="b-set-group"><label>Position</label><select onchange="LPBuilderCookieV2.toggle(\'position\',this.value)"><option value="bottom"' + (c.position === 'bottom' ? ' selected' : '') + '>Unten</option><option value="top"' + (c.position === 'top' ? ' selected' : '') + '>Oben</option><option value="center"' + (c.position === 'center' ? ' selected' : '') + '>Mitte / Overlay</option></select></div>';
 
-    h += '<div class="b-set-group"><label>Akzeptieren-Farbe</label><div style="display:flex;gap:6px"><input type="color" value="' + (c.btn_accept_color || '#10b981') + '" style="width:44px;height:36px" onchange="LPBuilderCookieV2.toggle(\'btn_accept_color\',this.value)"><input type="text" value="' + esc(c.btn_accept_color || '') + '" style="flex:1" onchange="LPBuilderCookieV2.toggle(\'btn_accept_color\',this.value)"></div></div>';
-    h += '<div class="b-set-group"><label>Hintergrundfarbe (leer = Standard)</label><div style="display:flex;gap:6px"><input type="color" value="' + (c.bg_color || '#1e293b') + '" style="width:44px;height:36px" onchange="LPBuilderCookieV2.toggle(\'bg_color\',this.value)"><input type="text" value="' + esc(c.bg_color || '') + '" style="flex:1" onchange="LPBuilderCookieV2.toggle(\'bg_color\',this.value)"></div></div>';
+    h += '<div class="b-set-group"><label>Hintergrundfarbe (leer = Standard)</label><div style="display:flex;gap:6px"><input type="color" value="' + (c.bg_color || '#1e293b') + '" style="width:44px;height:32px" onchange="LPBuilderCookieV2.toggle(\'bg_color\',this.value)"><input type="text" value="' + esc(c.bg_color || '') + '" style="flex:1;font-size:12px" onchange="LPBuilderCookieV2.toggle(\'bg_color\',this.value)"></div></div>';
 
     h += '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" ' + (c.icon !== false ? 'checked' : '') + ' onchange="LPBuilderCookieV2.toggle(\'icon\',this.checked)"> Cookie-Icon anzeigen</label></div>';
 
