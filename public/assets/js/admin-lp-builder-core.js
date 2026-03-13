@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Core v2.4
- * Fix: updateElement renders again, updateElementSilent for contenteditable
+ * glulando.de — Visual Page Builder Core v2.5
+ * v2.5: star_rating in renderElHtml
  */
 window.LPBuilder = (function() {
     var pageId = 0;
@@ -109,6 +109,11 @@ window.LPBuilder = (function() {
             case 'icon': return '<div style="text-align:center;font-size:' + (s.fontSize||'48px') + ';' + st + '">' + (c.icon||'\u2B50') + '</div>';
             case 'html': return c.html || '';
             case 'countdown': return '<div style="text-align:center;padding:20px;background:#f3f4f6;border-radius:12px;font-size:24px;font-weight:700">[Countdown]</div>';
+            case 'star_rating':
+                var r = parseFloat(c.rating)||4.5, cnt = parseInt(c.count)||0, lb = c.label||'';
+                var sr = ''; for(var j=1;j<=5;j++) sr += j<=Math.floor(r)?'\u2605':'\u2606';
+                var sub = ''; if(cnt||lb) sub = '<div style="font-size:15px;color:#475569;margin-top:4px;font-weight:600">' + r.toFixed(1) + '/5' + (cnt ? ' \u2014 ' + cnt + (lb ? ' ' + esc(lb) : '') : '') + '</div>';
+                return '<div style="text-align:center;padding:16px"><div style="font-size:28px;color:#f59e0b;letter-spacing:4px">' + sr + '</div>' + sub + '</div>';
             default: return '';
         }
     }
@@ -236,7 +241,6 @@ window.LPBuilder = (function() {
         if (window.innerWidth < 768) { var s = document.getElementById('builder-settings'); if (s) s.classList.add('open'); }
     }
 
-    // Settings-Panel calls this → re-renders canvas
     function updateElement(si, ci, ei, u) {
         var el = data.sections[si] && data.sections[si].columns[ci] && data.sections[si].columns[ci].elements[ei]; if (!el) return;
         if (u.content) el.content = Object.assign({}, el.content, u.content);
@@ -244,7 +248,6 @@ window.LPBuilder = (function() {
         changed(); render();
     }
 
-    // Contenteditable onblur calls this → NO re-render (preserves cursor/focus)
     function updateElementSilent(si, ci, ei, u) {
         var el = data.sections[si] && data.sections[si].columns[ci] && data.sections[si].columns[ci].elements[ei]; if (!el) return;
         if (u.content) el.content = Object.assign({}, el.content, u.content);
