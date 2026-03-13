@@ -1,5 +1,6 @@
 /**
- * glulando.de — Admin Webinar Wizard v1.2
+ * glulando.de — Admin Webinar Wizard v1.3
+ * v1.3: Nach Erstellung → Webinar-Editor öffnen statt nur Liste
  * v1.2: Spracheingabe via Web Speech API (Mikrofon-Button)
  */
 
@@ -43,7 +44,6 @@ window.WebinarWizard = {
             this._updateMicUI();
             const input = document.getElementById('ww-input');
             if (input) input.placeholder = 'Schreib oder sprich deine Antwort...';
-            // Auto-senden wenn Text vorhanden
             if (input?.value?.trim()) this._onSend();
         };
         rec.onerror = (e) => {
@@ -257,6 +257,8 @@ window.WebinarWizard = {
             const json = await resp.json();
             if (!json.success) throw new Error(json.message || 'Fehler');
 
+            const webinarId = json.data?.webinar_id;
+
             this._msg('ai', `
                 <div style="text-align:center">
                     <div style="font-size:48px;margin-bottom:8px">🎉</div>
@@ -267,11 +269,42 @@ window.WebinarWizard = {
             const wrap = document.getElementById('ww-buttons');
             if (wrap) {
                 wrap.innerHTML = '';
-                const btn = document.createElement('button');
-                btn.className = 'cw-btn cw-btn-primary';
-                btn.textContent = '🎙️ Zu meinen Webinaren';
-                btn.onclick = () => { this.close(); Router.navigate('/admin/webinars'); };
-                wrap.appendChild(btn);
+
+                // Button 1: Webinar bearbeiten (öffnet Editor)
+                const btnEdit = document.createElement('button');
+                btnEdit.className = 'cw-btn cw-btn-primary';
+                btnEdit.textContent = '✏️ Webinar bearbeiten';
+                btnEdit.onclick = async () => {
+                    btnEdit.disabled = true;
+                    btnEdit.textContent = '⏳ Lade...';
+                    try {
+                        const r = await fetch('/api/v1/admin/webinars/' + webinarId, {
+                            headers: { 'Authorization': 'Bearer ' + token }
+                        });
+                        const d = await r.json();
+                        if (!d.success) throw new Error(d.message || 'Fehler');
+                        this.close();
+                        if (typeof openWebinarEditor === 'function') {
+                            openWebinarEditor(webinarId, d.data, () => {
+                                if (typeof Router !== 'undefined') Router.navigate('/admin/webinars');
+                            });
+                        } else {
+                            Router.navigate('/admin/webinars');
+                        }
+                    } catch (err) {
+                        btnEdit.disabled = false;
+                        btnEdit.textContent = '✏️ Webinar bearbeiten';
+                        Toast.error('Editor konnte nicht geladen werden: ' + err.message);
+                    }
+                };
+                wrap.appendChild(btnEdit);
+
+                // Button 2: Zur Liste
+                const btnList = document.createElement('button');
+                btnList.className = 'cw-btn';
+                btnList.textContent = '📋 Zu meinen Webinaren';
+                btnList.onclick = () => { this.close(); Router.navigate('/admin/webinars'); };
+                wrap.appendChild(btnList);
             }
         } catch (e) {
             this._msg('ai', '❌ ' + e.message);
