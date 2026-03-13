@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — VSL Wizard Extensions v1.0
+ * glulando.de — VSL Wizard Extensions v1.1
+ * v1.1: Dual-RAG-Query (Inhalt + Design getrennt), bessere Design-Referenz-Nutzung
  * Voice-Preview (30 Sek kostenlos) + Salespage-Generierung (Page Builder)
  */
 
@@ -39,38 +40,26 @@ class VslWizardExtController
         $provider = $input['provider'] ?? 'google';
         $script = $input['script'] ?? '';
 
-        if (empty($script)) {
-            Response::error('Kein Skript vorhanden.', 422); return;
-        }
+        if (empty($script)) { Response::error('Kein Skript vorhanden.', 422); return; }
 
-        // Max 500 Zeichen fuer Preview (ca. 30 Sekunden)
         $previewText = mb_substr($script, 0, 500);
-
-        // Cartesia nicht erlaubt
         if ($provider === 'cartesia') $provider = 'google';
 
         $tts = TtsService::create($wid, $provider);
-        if (!$tts) {
-            Response::error("TTS Provider '{$provider}' nicht verfuegbar.", 400); return;
-        }
+        if (!$tts) { Response::error("TTS Provider '{$provider}' nicht verfuegbar.", 400); return; }
 
         try {
             $result = $tts->synthesize($previewText);
-            if (!$result['success']) {
-                Response::error('Voice-Generierung fehlgeschlagen.', 500); return;
-            }
+            if (!$result['success']) { Response::error('Voice-Generierung fehlgeschlagen.', 500); return; }
 
-            // Audio-URL zurueckgeben (temporaer auf Server)
             $audioUrl = $result['url'] ?? '';
             if (empty($audioUrl) && !empty($result['file'])) {
-                // Datei in public/tmp verschieben fuer temporaeren Zugriff
                 $tmpDir = '/home/glulando/htdocs/glulando.de/public/tmp';
                 if (!is_dir($tmpDir)) @mkdir($tmpDir, 0755, true);
                 $tmpName = 'vsl_preview_' . bin2hex(random_bytes(8)) . '.mp3';
                 $tmpPath = $tmpDir . '/' . $tmpName;
                 @rename($result['file'], $tmpPath);
                 $audioUrl = '/tmp/' . $tmpName;
-                // Auto-Cleanup nach 10 Minuten
                 $this->scheduleCleanup($tmpPath, 600);
             }
 
@@ -82,6 +71,7 @@ class VslWizardExtController
 
     /**
      * VSL-Salespage im Page Builder erstellen
+     * Dual-RAG: 1) Inhaltliches Wissen (Topic) 2) Design-Referenzen (Farben, Layout, Sections)
      */
     public function createSalespage(array $params): void
     {
@@ -91,32 +81,17 @@ class VslWizardExtController
         $vslId = (int)($input['vsl_id'] ?? 0);
         $s = $input['state'] ?? [];
 
-        if (!$vslId) {
-            Response::error('Keine VSL-ID.', 422); return;
-        }
+        if (!$vslId) { Response::error('Keine VSL-ID.', 422); return; }
 
-        // Credit-Check
         $credits = new CreditService();
         $balance = $credits->getBalance($user->sub, $wid);
         if ($balance < self::SALESPAGE_COST) {
             Response::error("Nicht genuegend Credits. Benoetigt: " . self::SALESPAGE_COST . ", Guthaben: {$balance}", 402); return;
         }
 
-        // VSL-Daten laden
         $vsl = $this->db->fetch("SELECT * FROM vsls WHERE id = ? AND webapp_id = ?", [$vslId, $wid]);
-        if (!$vsl) {
-            Response::error('VSL nicht gefunden.', 404); return;
-        }
+        if (!$vsl) { Response::error('VSL nicht gefunden.', 404); return; }
 
-        // RAG-Kontext fuer Design + Inhalt
-        $ragCtx = '';
-        try {
-            $query = ($s['topic'] ?? $vsl->title) . ' Salespage Design Layout';
-            $chunks = $this->rag->retrieve($wid, $query);
-            if (!empty($chunks)) $ragCtx = $this->rag->buildContextBlock($chunks);
-        } catch (\Throwable $e) {}
-
-        // KI generiert Page-Builder JSON
         $headline = $vsl->headline ?: $vsl->title;
         $sub = $vsl->subheadline ?: '';
         $ctaText = $vsl->cta_text ?: 'Jetzt sichern!';
@@ -127,6 +102,43 @@ class VslWizardExtController
         $audience = $s['audience'] ?? '';
         $topic = $s['topic'] ?? $vsl->title;
 
+        // ═══════════════════════════════════════════════
+        // DUAL-RAG: Inhalt + Design getrennt abfragen
+        // ═══════════════════════════════════════════════
+        $contentRag = '';
+        $designRag = '';
+
+        try {
+            // Query 1: Inhaltliches Wissen (Produkt, Zielgruppe, Branche)
+            $contentChunks = $this->rag->retrieve($wid, "{$topic} {$audience} Verkauf Angebot");
+            if (!empty($contentChunks)) {
+                $contentRag = $this->buildLabeledContext($contentChunks, 'Inhaltliches Fachwissen');
+            }
+        } catch (\Throwable $e) {}
+
+        try {
+            // Query 2: Design-Referenzen (Screenshots, Farben, Layout, Sections, CTA-Stil)
+            $designChunks = $this->rag->retrieve($wid, "Salespage Landing Page Design Farbpalette Hero Section CTA Layout Typografie");
+            if (!empty($designChunks)) {
+                // Nur Chunks mit Design-Relevanz behalten (Score > 0.65 oder Design-Keywords)
+                $filtered = array_filter($designChunks, function ($chunk) {
+                    if ($chunk['score'] >= 0.72) return true;
+                    $lower = strtolower($chunk['text']);
+                    return str_contains($lower, 'farbpalette') || str_contains($lower, 'hero') ||
+                           str_contains($lower, 'section') || str_contains($lower, 'layout') ||
+                           str_contains($lower, 'cta') || str_contains($lower, 'typografie') ||
+                           str_contains($lower, 'design') || str_contains($lower, '#') ||
+                           str_contains($lower, 'gradient') || str_contains($lower, 'testimonial');
+                });
+                if (!empty($filtered)) {
+                    $designRag = $this->buildLabeledContext(array_values($filtered), 'Design-Referenzen aus der Wissensdatenbank');
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        // ═══════════════════════════════════════════════
+        // Prompt mit getrennten RAG-Bloecken
+        // ═══════════════════════════════════════════════
         $prompt = <<<PROMPT
 Erstelle eine VSL-Salespage als JSON fuer den Page Builder.
 Produkt: "{$topic}"
@@ -155,32 +167,31 @@ NUR JSON-Array zurueckgeben, kein weiterer Text.
 PROMPT;
 
         $system = "Du bist ein Conversion-Experte. Erstelle hochkonvertierende VSL-Salespages. Deutsch, Du-Form. NUR valides JSON.";
-        if ($ragCtx) {
-            $prompt .= "\n\nDesign-Referenz aus der Wissensdatenbank:\n{$ragCtx}";
-            $system .= " Nutze die Design-Referenzen wenn passend.";
+
+        if ($designRag) {
+            $prompt .= "\n\n" . $designRag;
+            $system .= "\n\nWICHTIG: Nutze die Design-Referenzen als Vorlage! Uebernimm Farbpalette, Section-Reihenfolge, CTA-Stil, Layout und Typografie-Entscheidungen aus den Referenzen wenn passend. Die Referenzen stammen von erfolgreichen Seiten die der Admin als Vorlage hochgeladen hat.";
+        }
+        if ($contentRag) {
+            $prompt .= "\n\n" . $contentRag;
+            $system .= " Nutze das inhaltliche Fachwissen fuer praezise Texte und branchenspezifische Argumente.";
         }
 
         try {
             $result = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $wid, 0.7, 3000);
             $content = trim($result['content'] ?? '');
 
-            // JSON parsen
             $clean = preg_replace('/^```(?:json)?\s*/m', '', $content);
             $clean = preg_replace('/\s*```$/m', '', trim($clean));
             $pageData = json_decode($clean, true);
             if (!$pageData && preg_match('/[\[\{][\s\S]*[\]\}]/m', $clean, $m)) {
                 $pageData = json_decode($m[0], true);
             }
-            if (!$pageData) {
-                Response::error('Seiten-Generierung fehlgeschlagen (KI-Antwort ungueltig).', 500); return;
-            }
+            if (!$pageData) { Response::error('Seiten-Generierung fehlgeschlagen (KI-Antwort ungueltig).', 500); return; }
 
-            // Slug generieren
             $slug = preg_replace('/[^a-z0-9]+/', '-', strtolower($topic));
-            $slug = trim($slug, '-');
-            $slug = 'vsl-' . substr($slug, 0, 40) . '-' . substr(uniqid(), -4);
+            $slug = 'vsl-' . substr(trim($slug, '-'), 0, 40) . '-' . substr(uniqid(), -4);
 
-            // In landing_pages Tabelle speichern
             $pageDataJson = base64_encode(json_encode($pageData));
             $pageId = $this->db->insert('landing_pages', [
                 'webapp_id'   => $wid,
@@ -198,7 +209,6 @@ PROMPT;
                 'status'      => 'draft',
             ]);
 
-            // Credits abziehen
             $credits->deduct($user->sub, $wid, self::SALESPAGE_COST, "VSL-Salespage: {$headline}");
 
             Response::success([
@@ -206,15 +216,31 @@ PROMPT;
                 'slug'    => $slug,
                 'credits_used' => self::SALESPAGE_COST,
                 'elements' => count($pageData),
+                'rag_used' => ['content' => !empty($contentRag), 'design' => !empty($designRag)],
             ]);
         } catch (\Throwable $e) {
             Response::error('Salespage-Generierung fehlgeschlagen: ' . $e->getMessage(), 500);
         }
     }
 
+    /**
+     * Labeled RAG-Context (unterscheidet Inhalt vs Design im Prompt)
+     */
+    private function buildLabeledContext(array $chunks, string $label): string
+    {
+        if (empty($chunks)) return '';
+        $ctx = "\n\n## {$label}:\n";
+        foreach ($chunks as $i => $chunk) {
+            $num = $i + 1;
+            $src = $chunk['source'] ?? 'Unbekannt';
+            $score = $chunk['score'] ?? 0;
+            $ctx .= "---\n**Quelle {$num}** ({$src}, Relevanz: {$score}):\n{$chunk['text']}\n";
+        }
+        return $ctx;
+    }
+
     private function scheduleCleanup(string $path, int $seconds): void
     {
-        // Einfacher Cleanup via at-Befehl oder ignorieren (Cron raumt /tmp auf)
         @exec("(sleep {$seconds} && rm -f " . escapeshellarg($path) . ") &");
     }
 
