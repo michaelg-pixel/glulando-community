@@ -1,0 +1,80 @@
+<?php
+/**
+ * glulando — Admin Content Routes v1.0
+ * Courses, Webinars, VSLs, Landing Pages, Quizzes, Certificates
+ */
+
+use Glulando\Controllers\CourseController;
+use Glulando\Controllers\WebinarController;
+use Glulando\Controllers\WebinarWizardController;
+use Glulando\Controllers\WebinarEnhanceController;
+use Glulando\Controllers\VslController;
+use Glulando\Controllers\LandingPageController;
+use Glulando\Controllers\QuizController;
+use Glulando\Controllers\QuizRagController;
+use Glulando\Controllers\QuizLinkController;
+use Glulando\Controllers\CertificateController;
+
+return function ($r) {
+    // Courses
+    $r->get('/courses', [CourseController::class, 'index']);
+    $r->post('/courses', [CourseController::class, 'create']);
+    $r->patch('/courses/{id}', [CourseController::class, 'update']);
+    $r->delete('/courses/{id}', [CourseController::class, 'delete']);
+    $r->patch('/courses/{id}/publish', [CourseController::class, 'togglePublish']);
+
+    // Certificates
+    $r->get('/courses/{courseId}/certificate', [CertificateController::class, 'getTemplate']);
+    $r->post('/courses/{courseId}/certificate', [CertificateController::class, 'saveTemplate']);
+    $r->get('/courses/{courseId}/certificate/issued', [CertificateController::class, 'listIssued']);
+
+    // Webinars
+    $r->get('/webinars', [WebinarController::class, 'index']);
+    $r->post('/webinars', [WebinarController::class, 'create']);
+    $r->post('/webinars/{id}/fake-chats', [WebinarController::class, 'saveFakeChats']);
+    $r->patch('/webinars/{id}', [WebinarController::class, 'update']);
+    $r->delete('/webinars/{id}', [WebinarController::class, 'delete']);
+    $r->patch('/webinars/{id}/status', [WebinarController::class, 'setStatus']);
+    $r->post('/webinars/{id}/generate-video', [WebinarWizardController::class, 'generateVideo']);
+    $r->get('/webinars/{id}/video-status', [WebinarWizardController::class, 'videoStatus']);
+    $r->post('/webinars/{id}/enhance/description', [WebinarEnhanceController::class, 'description']);
+    $r->post('/webinars/{id}/enhance/thumbnail', [WebinarEnhanceController::class, 'thumbnail']);
+    $r->post('/webinars/{id}/enhance/fakechats', [WebinarEnhanceController::class, 'fakechats']);
+    $r->post('/webinars/{id}/enhance/cta', [WebinarEnhanceController::class, 'cta']);
+    $r->post('/webinars/{id}/enhance/scarcity', [WebinarEnhanceController::class, 'scarcity']);
+    $r->post('/webinars/{id}/enhance/all', [WebinarEnhanceController::class, 'enhanceAll']);
+    $r->post('/webinars/{id}/clone-enhance', [WebinarEnhanceController::class, 'cloneEnhance']);
+
+    // VSLs
+    $r->get('/vsls', [VslController::class, 'index']);
+    $r->post('/vsls', [VslController::class, 'create']);
+    $r->patch('/vsls/{id}', [VslController::class, 'update']);
+    $r->delete('/vsls/{id}', [VslController::class, 'delete']);
+    $r->patch('/vsls/{id}/publish', [VslController::class, 'togglePublish']);
+
+    // Landing Pages
+    $r->get('/landing-pages', [LandingPageController::class, 'index']);
+    $r->post('/landing-pages', [LandingPageController::class, 'create']);
+    $r->get('/landing-pages/{id}', [LandingPageController::class, 'show']);
+    $r->patch('/landing-pages/{id}', [LandingPageController::class, 'update']);
+    $r->delete('/landing-pages/{id}', [LandingPageController::class, 'delete']);
+
+    // Quizzes
+    $r->post('/quizzes/suggest-question', [QuizRagController::class, 'suggestQuestion']);
+    $r->get('/quizzes', [QuizController::class, 'index']);
+    $r->get('/quizzes/{id}', [QuizController::class, 'show']);
+    $r->post('/quizzes', [QuizController::class, 'store']);
+    $r->patch('/quizzes/{id}', [QuizController::class, 'update']);
+    $r->delete('/quizzes/{id}', [QuizController::class, 'delete']);
+    $r->patch('/quizzes/{id}/publish', [QuizController::class, 'togglePublish']);
+    $r->post('/quizzes/{id}/link/{courseId}', [QuizLinkController::class, 'link']);
+    $r->delete('/quizzes/{id}/unlink/{courseId}', [QuizLinkController::class, 'unlink']);
+    $r->post('/quizzes/{id}/questions', [QuizController::class, 'addQuestion']);
+    $r->patch('/questions/{id}', [QuizController::class, 'updateQuestion']);
+    $r->delete('/questions/{id}', [QuizController::class, 'deleteQuestion']);
+    $r->patch('/quizzes/{id}/questions/reorder', [QuizController::class, 'reorderQuestions']);
+    $r->post('/quizzes/{id}/generate', [QuizController::class, 'generate']);
+    $r->post('/quizzes/{id}/generate-rag', [QuizRagController::class, 'generateWithRag']);
+    $r->post('/quizzes/{id}/import', [QuizController::class, 'importGenerated']);
+    $r->get('/quizzes/{id}/stats', [QuizController::class, 'stats']);
+};
