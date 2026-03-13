@@ -1,5 +1,5 @@
 # 🔧 GLULANDO — TODO-Liste
-## Stand: 11. März 2026
+## Stand: 13. März 2026
 
 > Ergebnis aus vollständigem Code-Review aller JS-Dateien, PHP-Controller und DB-Schema.
 
@@ -126,9 +126,6 @@ zielgruppe_[nische].txt        → Personas, Schmerzpunkte, Sprache
 angebot_[produkt].txt          → Produkt-Details, USPs, Preise
 ```
 
-**Dasselbe gilt für den VSL-Wizard** (`VslWizardController.php`) — sofern
-dieser ebenfalls `RagService` nutzt (prüfen bei Umsetzung).
-
 ---
 
 ## 🔴 OFFEN — Server-Konfiguration (vor Launch)
@@ -211,16 +208,71 @@ Nach Render: `video_url` muss in `webinars.video_url` landen und an 4-Seiten-Wiz
 
 ---
 
-## 🟡 OFFEN — Webinar Folien-Editor (Variante A)
+## 🟡 OFFEN — Webinar Credit-Kalkulation
 
-> Analyse vom 11. März 2026
-> Ziel: Admin kann einzelne Folien nach der KI-Generierung einsehen und gezielt
-> ersetzen — ohne das komplette Video neu rendern zu müssen.
+> Ergänzt am 13. März 2026
+> Ziel: Transparentes Credit-Modell für KI-Webinar-Erstellung
+
+### Wann Credits anfallen
+
+```
+PHASE 1 — Generierung (einmalig, beim Erstellen)
+├── Skript + Outline generieren (Claude API)     → ~5 Credits
+├── TTS pro Folie (Cartesia/OpenAI/Google/11Labs) → ~1-2 Credits/Min
+└── Slide-Bilder generieren (fal.ai)              → ~1 Credit/Slide
+
+PHASE 2 — Bearbeiten (KOSTENLOS)
+├── Folien umsortieren                            → 0 Credits
+├── Text bearbeiten                                → 0 Credits
+├── Eigene Bilder/Videos einfügen                  → 0 Credits
+└── Folien löschen/hinzufügen (ohne TTS)           → 0 Credits
+
+PHASE 3 — Neu-Generierung (nur bei Bedarf, pro Folie)
+├── Einzelne Folie neu mit TTS                     → ~3-5 Credits
+├── Einzelne Folie neues Bild (fal.ai)             → ~1 Credit
+└── Komplett neu rendern (vermeiden!)               → voller Preis
+
+PHASE 4 — Publizieren
+├── Webinar veröffentlichen                        → ~2 Credits
+└── 4 Funnel-Seiten generieren                     → ~5 Credits
+```
+
+### Kalkulation nach Dauer
+
+| Dauer | Folien | TTS | Bilder | Skript | Publish | Gesamt |
+|-------|--------|-----|--------|--------|---------|--------|
+| 30 Min | ~20 | ~30 Cr | ~20 Cr | 5 Cr | 7 Cr | **~62 Credits** |
+| 45 Min | ~30 | ~45 Cr | ~30 Cr | 5 Cr | 7 Cr | **~87 Credits** |
+| 60 Min | ~40 | ~60 Cr | ~40 Cr | 5 Cr | 7 Cr | **~112 Credits** |
+| 90 Min | ~60 | ~90 Cr | ~60 Cr | 5 Cr | 7 Cr | **~162 Credits** |
+
+### Prinzip: Bearbeiten ist gratis, Generieren kostet
+
+- Der Admin kann nach der KI-Erstellung beliebig lang am Webinar arbeiten
+- Credits fallen erst an, wenn KI-Dienste genutzt werden (TTS, Bildgenerierung)
+- Reihenfolge ändern, Texte editieren, eigene Medien einfügen = immer 0 Credits
+- Erst beim Publizieren oder Neu-Generieren einzelner Folien werden Credits fällig
+
+### Umsetzung
+- [ ] Credit-Abzug in `WebinarWizardController::create()` für Phase 1
+- [ ] Credit-Abzug in Slide-Replace-Endpoint für Phase 3
+- [ ] Credit-Abzug in Publish-Endpoint für Phase 4
+- [ ] Credit-Vorschau im Wizard anzeigen ("Dieses Webinar kostet ca. X Credits")
+- [ ] In CREDITS.md dokumentieren
+
+---
+
+## 🟡 OFFEN — Webinar Folien-Editor (Variante A — erweitert)
+
+> Erstellt 11. März 2026, erweitert 13. März 2026
+> Ziel: Admin kann einzelne Folien einsehen, bearbeiten, ersetzen UND
+> eigene Folien (Bilder, Videos) einfügen + Reihenfolge per Drag & Drop ändern.
 
 ### Warum nötig
 Das KI-Webinar rendert als MP4. Wenn einzelne Folien inhaltlich nicht passen,
-gibt es ohne dieses Feature nur die teure Option: alles neu generieren (36+ Credits).
-Variante A ermöglicht chirurgischen Eingriff: nur die fehlerhafte Folie neu.
+gibt es ohne dieses Feature nur die teure Option: alles neu generieren.
+Der Folien-Editor ermöglicht chirurgischen Eingriff + Hybrid-Webinare
+(KI-Folien + eigene Kamera-Clips gemischt).
 
 ### F1. Neue DB-Tabelle `webinar_slides`
 ```sql
@@ -229,12 +281,14 @@ CREATE TABLE webinar_slides (
     webinar_id       BIGINT NOT NULL,
     webapp_id        BIGINT NOT NULL,
     slide_index      INT NOT NULL,
+    slide_type       ENUM('ai_generated','custom_image','custom_video') DEFAULT 'ai_generated',
     title            VARCHAR(255),
     body_text        TEXT,
     image_url        VARCHAR(500),
+    video_url        VARCHAR(500),
     audio_url        VARCHAR(500),
     duration_seconds INT DEFAULT 30,
-    status           ENUM('ok','replaced','pending') DEFAULT 'ok',
+    status           ENUM('ok','replaced','pending','new') DEFAULT 'ok',
     created_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     KEY idx_webinar (webinar_id)
 );
@@ -243,43 +297,90 @@ CREATE TABLE webinar_slides (
 ### F2. Render-Pipeline erweitern
 **Datei:** `VideoRenderService.php` (+ `WebinarWizardController.php`)
 - Vor dem FFmpeg-Render: jede Folie als Zeile in `webinar_slides` speichern
-- Felder: title, body_text (Skript-Segment), image_url (generiertes Slide-Bild), audio_url (ElevenLabs-Segment), duration_seconds
+- Felder: title, body_text, image_url, audio_url, duration_seconds
+- slide_type = 'ai_generated' für KI-Folien
 
 ### F3. Folien-Galerie im Admin-Editor
-**Datei:** neue JS-Datei `admin-webinar-slides.js` (~250 Zeilen)
+**Datei:** neue JS-Datei `admin-webinar-slides.js` (~280 Zeilen)
 - Tab "Folien" im `openWebinarEditor()` Modal
 - Zeigt alle Folien als Grid: Vorschau-Bild + Titel + Dauer + Status-Badge
-- Pro Folie: `[Vorschau]` Button + `[🔄 Ersetzen]` Button
+- Drag & Drop zum Umsortieren (slide_index aktualisieren)
+- Pro Folie 3 Aktionen:
+  - `[▶ Vorschau]` — Bild/Video + Audio abspielen
+  - `[✏️ Bearbeiten]` — Text ändern (gratis, kein TTS)
+  - `[🔄 Neu generieren]` — TTS + Bild neu (kostet Credits)
 
-### F4. "Folie ersetzen" Flow
+### F4. Eigene Folien einfügen (NEU — 13.03.2026)
+Im Folien-Grid: Button `[+ Eigene Folie]` zwischen beliebigen Folien
+3 Optionen im Insert-Modal:
 ```
-Admin klickt "Ersetzen" auf Folie 3
+┌─────────────────────────────────────┐
+│  Eigene Folie einfügen              │
+│                                     │
+│  [🖼️ Bild hochladen]               │
+│     → JPG/PNG, wird als Standbild   │
+│       mit einstellbarer Dauer       │
+│       eingefügt (10-120 Sek.)       │
+│                                     │
+│  [🎬 Video einfügen]               │
+│     → YouTube, Bunny, MP4-URL       │
+│       Dauer wird automatisch        │
+│       erkannt oder manuell gesetzt  │
+│                                     │
+│  [📝 Textfolie (ohne KI)]          │
+│     → Titel + Text manuell tippen   │
+│       Bild wird einfarbig generiert │
+│       Kein TTS = 0 Credits          │
+│                                     │
+└─────────────────────────────────────┘
+```
+- slide_type = 'custom_image' oder 'custom_video'
+- Eigene Folien kosten 0 Credits (kein KI-Dienst nötig)
+- Optional: TTS für Textfolie nachträglich generieren (dann Credits)
+
+### F5. "Folie ersetzen" Flow
+```
+Admin klickt "Neu generieren" auf Folie 3
     ↓
 Modal: KI schlägt neuen Text vor (basierend auf Titel + RAG-Kontext)
     ↓
 Admin bestätigt / bearbeitet Text
     ↓
 POST /api/v1/admin/webinars/{id}/slides/{slide_id}/replace
-    → ElevenLabs: nur dieses Audio-Segment neu generieren
+    → TTS: nur dieses Audio-Segment neu generieren
     → Slide-Bild neu generieren (fal.ai)
-    → FFmpeg: nur dieses Segment ins Video einbauen (splice)
     → webinar_slides.status = 'replaced'
     ↓
 Fertig — kein Komplett-Neurender nötig (spart ~30 Credits)
 ```
 
-### F5. Neuer API-Endpunkt
-`POST /api/v1/admin/webinars/{id}/slides/{slide_id}/replace`
-- Nimmt: `{ new_text, new_title }`
-- Gibt zurück: `{ new_audio_url, new_image_url, credits_used }`
+### F6. Neue API-Endpunkte
+```
+GET    /api/v1/admin/webinars/{id}/slides          → Alle Folien laden
+POST   /api/v1/admin/webinars/{id}/slides           → Eigene Folie einfügen
+PUT    /api/v1/admin/webinars/{id}/slides/{sid}      → Folie bearbeiten (Text, gratis)
+POST   /api/v1/admin/webinars/{id}/slides/{sid}/regen → Folie neu generieren (Credits)
+DELETE /api/v1/admin/webinars/{id}/slides/{sid}      → Folie löschen
+PUT    /api/v1/admin/webinars/{id}/slides/reorder    → Reihenfolge ändern (D&D)
+POST   /api/v1/admin/webinars/{id}/render            → Finales Video rendern
+```
+
+### F7. 90-Minuten-Webinare
+- Wizard fragt bereits Dauer (30/45/60/90 Min)
+- `slides_count` im Outline-Prompt: 90 Min → ~60 Folien
+- TTS wird pro Folie einzeln generiert → skaliert linear
+- Kein hartes Limit — Admin entscheidet (max empfohlen: 120 Min)
+- Credit-Vorschau im Wizard passt sich dynamisch an Dauer an
 
 ### Reihenfolge der Umsetzung
 1. F1 — DB-Tabelle erstellen (5 Min)
 2. F2 — Render-Pipeline erweitern (~2h)
 3. F3 — Folien-Galerie UI (~2h)
-4. F4/F5 — Ersetzen-Flow + API (~3h)
+4. F4 — Eigene Folien einfügen (~2h)
+5. F5/F6 — Ersetzen-Flow + API (~3h)
+6. F7 — 90-Min-Support (Prompt anpassen, ~30 Min)
 
-**Aufwand gesamt: ~7 Stunden | Priorität: Nach Launch (Q2 2026)**
+**Aufwand gesamt: ~10 Stunden | Priorität: Nach Launch (Q2 2026)**
 
 ---
 
@@ -287,7 +388,8 @@ Fertig — kein Komplett-Neurender nötig (spart ~30 Credits)
 
 | Feature | Quelle |
 |---------|--------|
-| Webinar Folien-Editor (Variante A) | TODO F1-F5 oben |
+| Webinar Folien-Editor (Variante A erweitert) | TODO F1-F7 oben |
+| Webinar Credit-Kalkulation | TODO oben |
 | Admin Onboarding (Plattform-Tour + Quick-Start) | ADMIN_QUICKSTART.md |
 | Push Notifications (Web-Push + Service Worker) | Phase 1 geplant |
 | Remotion Video-Generierung | REMOTION.md |
@@ -310,8 +412,9 @@ Fertig — kein Komplett-Neurender nötig (spart ~30 Credits)
 | RAG-Integration im Webinar-Wizard | ✅ Bereits fertig (v2.1) |
 | Server-Konfiguration (5 Tasks) | 🔴 ~4 Std offen |
 | Webinar KI-Funnel (4-Seiten-Wizard) | 🟡 ~4 Std offen |
-| Webinar Folien-Editor (Variante A) | 🟡 ~7 Std — Q2 2026 |
-| Post-Launch Features (9) | 🟢 Q2-Q3 2026 |
+| Webinar Credit-Kalkulation | 🟡 Konzept fertig, Umsetzung offen |
+| Webinar Folien-Editor (erweitert) | 🟡 ~10 Std — Q2 2026 |
+| Post-Launch Features (11) | 🟢 Q2-Q3 2026 |
 
 **Plattform-Completion: ~93%**
 **Verbleibende Arbeit bis Launch: ~8 Stunden (Server-Config + Webinar-Wizard)**
