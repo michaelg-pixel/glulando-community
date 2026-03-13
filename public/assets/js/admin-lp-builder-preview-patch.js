@@ -1,7 +1,7 @@
 /**
- * glulando.de — Preview V2 Elements Patch v1.1
- * Adds order_bump + other V2 element rendering to preview iframe
- * v1.1 — checkout_url redirect on checkbox click
+ * glulando.de — Preview V2 Elements Patch v1.2
+ * Adds order_bump + logo_bar + other V2 element rendering to preview iframe
+ * v1.2 — logo_bar with image/text + variant support
  */
 (function() {
     if (typeof LPBuilder === 'undefined' || !LPBuilder.openPreview) return;
@@ -144,6 +144,25 @@
             var col = colors[c.type||'info']||colors.info;
             return '<div style="background:'+col[0]+';color:'+col[1]+';border-radius:12px;padding:14px 16px;display:flex;align-items:start;gap:10px">'
                 + '<i class="fas '+col[2]+'" style="margin-top:2px"></i><div style="flex:1;font-size:14px">'+esc(c.text||'')+'</div></div>';
+        },
+        logo_bar: function(c) {
+            var logos = c.logos || [];
+            var v = c.variant || 'default';
+            var f = v === 'grayscale' ? 'filter:grayscale(1);opacity:.6;' : v === 'dark' ? 'filter:brightness(0);opacity:.5;' : 'opacity:.7;';
+            var h = '<div style="text-align:center;padding:20px 0">';
+            if (c.headline) h += '<div style="font-size:12px;text-transform:uppercase;letter-spacing:2px;color:#94a3b8;margin-bottom:16px">' + esc(c.headline) + '</div>';
+            h += '<div style="display:flex;justify-content:center;align-items:center;gap:28px;flex-wrap:wrap">';
+            logos.forEach(function(l) {
+                var ll = typeof l === 'string' ? l : (l.label || '');
+                var ls = (typeof l === 'object' && l.src) ? l.src : '';
+                if (ls) {
+                    h += '<img src="' + esc(ls) + '" alt="' + esc(ll) + '" style="height:36px;max-width:130px;object-fit:contain;' + f + '">';
+                } else {
+                    h += '<div style="background:#f1f5f9;border-radius:8px;padding:10px 24px;font-size:14px;font-weight:700;color:#64748b;' + f + '">' + esc(ll) + '</div>';
+                }
+            });
+            h += '</div></div>';
+            return h;
         }
     };
 })();
