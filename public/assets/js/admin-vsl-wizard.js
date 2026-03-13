@@ -1,6 +1,6 @@
 /**
- * glulando.de — Admin VSL Wizard v2.2
- * v2.2: Credit-Badge, Copy-Button, Voice-Preview, Duration 20/30, Salespage-Btn, RAG
+ * glulando.de — Admin VSL Wizard v2.3
+ * v2.3: Voice-Preview client-side intercept
  * Phasen: topic → audience → style → script → voice → cta → preview → confirm
  */
 
@@ -121,7 +121,13 @@ window.VslWizard = {
                 const btn = document.createElement('button');
                 btn.className = 'cw-btn' + (b.primary ? ' cw-btn-primary' : '');
                 btn.textContent = b.label;
-                btn.onclick = () => this._send('', b.action);
+                // Voice-Preview: client-seitig abfangen
+                if (b.action && b.action.startsWith('preview:')) {
+                    const provider = b.action.substring(8);
+                    btn.onclick = () => this._voicePreview(provider);
+                } else {
+                    btn.onclick = () => this._send('', b.action);
+                }
                 wrap.appendChild(btn);
             });
         }
@@ -219,6 +225,7 @@ window.VslWizard = {
     async _voicePreview(provider) {
         const token = localStorage.getItem('gl_token');
         this._msg('ai', '🎧 30-Sekunden Vorhoerprobe wird generiert...');
+        this._typing(true);
         try {
             const resp = await fetch('/api/v1/admin/vsl-wizard/voice-preview', {
                 method: 'POST',
@@ -226,11 +233,12 @@ window.VslWizard = {
                 body: JSON.stringify({ provider, script: (this.state.script || '').substring(0, 500) })
             });
             const json = await resp.json();
+            this._typing(false);
             if (!json.success) throw new Error(json.message || 'Fehler');
             const url = json.data?.audio_url;
-            if (url) this._msg('ai', `<audio controls src="${url}" style="width:100%;max-width:300px;"></audio><div style="font-size:11px;opacity:.6;margin-top:4px;">30 Sek. Vorhoerprobe • kostenlos</div>`);
+            if (url) this._msg('ai', `<audio controls src="${url}" style="width:100%;max-width:300px;border-radius:8px;"></audio><div style="font-size:11px;opacity:.6;margin-top:4px;">30 Sek. Vorhoerprobe (${provider}) • kostenlos</div>`);
             else throw new Error('Kein Audio');
-        } catch (e) { this._msg('ai', '❌ Vorhoerprobe fehlgeschlagen: ' + e.message); }
+        } catch (e) { this._typing(false); this._msg('ai', '❌ Vorhoerprobe fehlgeschlagen: ' + e.message); }
     },
 
     async _createVsl() {
@@ -260,7 +268,6 @@ window.VslWizard = {
             const wrap = document.getElementById('vw-buttons');
             if (wrap) {
                 wrap.innerHTML = '';
-                // VSL bearbeiten
                 const btnEdit = document.createElement('button'); btnEdit.className = 'cw-btn cw-btn-primary'; btnEdit.textContent = '✏️ VSL bearbeiten';
                 btnEdit.onclick = async () => {
                     btnEdit.disabled = true; btnEdit.textContent = '⏳ Lade...';
@@ -272,8 +279,7 @@ window.VslWizard = {
                     } catch (err) { btnEdit.disabled = false; btnEdit.textContent = '✏️ VSL bearbeiten'; Toast.error('Editor konnte nicht geladen werden'); }
                 };
                 wrap.appendChild(btnEdit);
-                // VSL-Salespage erstellen
-                const btnPage = document.createElement('button'); btnPage.className = 'cw-btn'; btnPage.textContent = '📄 VSL-Salespage erstellen (8 Cr.)';
+                const btnPage = document.createElement('button'); btnPage.className = 'cw-btn'; btnPage.textContent = '📄 VSL-Salespage (8 Cr.)';
                 btnPage.onclick = async () => {
                     btnPage.disabled = true; btnPage.textContent = '⏳ Seite wird erstellt...';
                     try {
@@ -283,15 +289,14 @@ window.VslWizard = {
                         });
                         const d = await r.json();
                         if (!d.success) throw new Error(d.message || 'Fehler');
-                        this._msg('ai', `✅ VSL-Salespage erstellt! Du kannst sie jetzt im Page Builder bearbeiten.`);
+                        this._msg('ai', '✅ VSL-Salespage erstellt!');
                         const btnPb = document.createElement('button'); btnPb.className = 'cw-btn cw-btn-primary'; btnPb.textContent = '🎨 Im Page Builder oeffnen';
                         btnPb.onclick = () => { this.close(); Router.navigate('/admin/page-builder/' + d.data?.page_id); };
                         wrap.innerHTML = ''; wrap.appendChild(btnPb);
                         this._loadCredits();
-                    } catch (err) { btnPage.disabled = false; btnPage.textContent = '📄 VSL-Salespage erstellen (8 Cr.)'; this._msg('ai', '❌ ' + err.message); }
+                    } catch (err) { btnPage.disabled = false; btnPage.textContent = '📄 VSL-Salespage (8 Cr.)'; this._msg('ai', '❌ ' + err.message); }
                 };
                 wrap.appendChild(btnPage);
-                // Zur Liste
                 const btnList = document.createElement('button'); btnList.className = 'cw-btn'; btnList.textContent = '📋 Zu meinen VSLs';
                 btnList.onclick = () => { this.close(); Router.navigate('/admin/vsls'); };
                 wrap.appendChild(btnList);
