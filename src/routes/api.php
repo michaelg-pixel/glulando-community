@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Route Loader v4.2.0
+ * glulando.de — Route Loader v4.3.0
  *
  * Lädt alle Route-Dateien modular.
  * Neue Routes? → In die passende routes-*.php Datei einfügen.
@@ -12,6 +12,7 @@
  *   routes-superadmin.php  → SuperAdmin-Endpoints
  *   routes-tools.php       → Tool Generator (Admin + Member)
  *   routes-avatar.php      → Avatar Upload (Admin Agent + Member Profil)
+ *   routes-quiz-link.php   → Quiz Link/Unlink (Admin)
  *
  * Recovery (falls nötig): git checkout 42f3cba -- src/routes/api.php
  */
@@ -25,4 +26,5 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-tools.php')($router);
     (require $dir . '/routes-avatar.php')($router);
+    (require $dir . '/routes-quiz-link.php')($router);
 };
