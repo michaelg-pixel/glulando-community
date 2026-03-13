@@ -2,11 +2,13 @@
 /**
  * glulando — Public Routes (kein Login nötig)
  * Auth, Guest, Webhooks, Legal, Landing Pages, SmartBooking, Webinar-Landing+Funnel+Chat, Health
+ * v5.0: + Member-Digistore24-Webhook (B2C Kurs-Kauf)
  */
 
 use Glulando\Controllers\AuthController;
 use Glulando\Controllers\GuestController;
 use Glulando\Controllers\BillingController;
+use Glulando\Controllers\MemberDigistoreController;
 use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\ComplianceController;
@@ -33,11 +35,16 @@ return function ($router) {
     // Guest Access
     $router->post('/api/v1/auth/guest', [GuestController::class, 'enter']);
 
-    // Webhooks
+    // Webhooks — B2B (Plattform-Abos)
     $router->post('/api/v1/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
     $router->post('/api/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
     $router->post('/api/v1/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
     $router->post('/api/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
+
+    // Webhooks — B2C (Member kauft Kurs des Admins via DS24)
+    $router->post('/api/v1/webhooks/digistore24/member', [MemberDigistoreController::class, 'memberWebhook']);
+    $router->post('/webhooks/digistore24', [MemberDigistoreController::class, 'memberWebhook']);
+
     $router->get('/ref/{code}', [AffiliateController::class, 'trackClick']);
     $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
 
