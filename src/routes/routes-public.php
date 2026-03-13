@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando — Public Routes (kein Login nötig)
- * Auth, Guest, Webhooks, Legal, Landing Pages, SmartBooking, Webinar-Landing+Funnel, Health
+ * Auth, Guest, Webhooks, Legal, Landing Pages, SmartBooking, Webinar-Landing+Funnel+Chat, Health
  */
 
 use Glulando\Controllers\AuthController;
@@ -16,6 +16,7 @@ use Glulando\Controllers\BookingCheckoutController;
 use Glulando\Controllers\BookingPaymentController;
 use Glulando\Controllers\WebinarLandingController;
 use Glulando\Controllers\WebinarFunnelController;
+use Glulando\Controllers\WebinarChatController;
 
 return function ($router) {
 
@@ -29,7 +30,7 @@ return function ($router) {
     $router->post('/api/v1/auth/signup-admin', [AuthController::class, 'signupAdmin']);
     $router->get('/api/v1/auth/check-subdomain', [AuthController::class, 'checkSubdomain']);
 
-    // Guest Access (kein Login nötig)
+    // Guest Access
     $router->post('/api/v1/auth/guest', [GuestController::class, 'enter']);
 
     // Webhooks
@@ -50,15 +51,18 @@ return function ($router) {
     $router->get('/api/v1/p/{slug}', [LandingPageController::class, 'showPublic']);
     $router->post('/api/v1/p/{slug}/optin', [LandingPageController::class, 'optinSubmit']);
 
-    // Webinar Funnel — statische Subrouten VOR dem Wildcard-Slug
+    // Webinar Funnel — statische Subrouten VOR Wildcard-Slug
     $router->get('/w/{slug}/live', [WebinarFunnelController::class, 'live']);
     $router->get('/w/{slug}/replay', [WebinarFunnelController::class, 'replay']);
     $router->get('/w/{slug}/danke', [WebinarFunnelController::class, 'danke']);
 
-    // Webinar Landing Page (Anmeldung = Seite 1 des Funnels)
+    // Webinar Landing Page (Anmeldung = Seite 1)
     $router->get('/w/{slug}', [WebinarLandingController::class, 'page']);
     $router->post('/api/v1/webinar-reg/{id}/submit', [WebinarLandingController::class, 'submit']);
     $router->get('/api/v1/webinar-reg/confirm/{token}', [WebinarLandingController::class, 'confirm']);
+
+    // Webinar KI-Chat (oeffentlich, rate-limited per IP)
+    $router->post('/api/v1/webinar-chat/{id}', [WebinarChatController::class, 'chat']);
 
     // SmartBooking public
     $router->get('/api/v1/booking/{slug}/available', [BookingController::class, 'bookingAvailable']);
