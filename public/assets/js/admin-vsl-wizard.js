@@ -1,7 +1,7 @@
 /**
- * glulando.de — Admin VSL Wizard v1.0
- * KI-gesteuerter VSL Creator (gleiche UX wie WebinarWizard)
- * Phasen: topic → audience → style → script → voice → confirm
+ * glulando.de — Admin VSL Wizard v2.0
+ * v2.0: Style-Cards, VSL-Preview, Editor nach Erstellung, CTA-URL
+ * Phasen: topic → audience → style → script → voice → preview → confirm
  */
 
 window.VslWizard = {
@@ -35,8 +35,7 @@ window.VslWizard = {
             if (final) inp.value = (inp.value + ' ' + final).trim();
         };
         rec.onend = () => {
-            this._isListening = false;
-            this._updateMicUI();
+            this._isListening = false; this._updateMicUI();
             const inp = document.getElementById('vw-input');
             if (inp) inp.placeholder = 'Schreib oder sprich deine Antwort...';
             if (inp?.value?.trim()) this._onSend();
@@ -142,13 +141,40 @@ window.VslWizard = {
                 wrap.appendChild(btn);
             });
         }
+        // Style-Cards (visuelle Grid-Auswahl)
+        if (data.style_cards?.length) {
+            const grid = document.createElement('div');
+            grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;margin-bottom:8px;';
+            data.style_cards.forEach(sc => {
+                const card = document.createElement('button');
+                card.className = 'cw-btn';
+                card.style.cssText = 'display:flex;flex-direction:column;align-items:center;padding:12px 8px;gap:4px;text-align:center;white-space:normal;line-height:1.3;';
+                card.innerHTML = `<span style="font-size:24px;">${sc.icon || '🎯'}</span><strong style="font-size:12px;">${sc.title}</strong><span style="font-size:11px;opacity:.7;">${sc.desc || ''}</span>`;
+                card.onclick = () => { this._msg('user', sc.title); this._send('', 'style:' + sc.id); };
+                grid.appendChild(card);
+            });
+            wrap.appendChild(grid);
+        }
     },
 
     _renderScriptPreview(script) {
         if (!script) return '';
         const short = script.length > 600 ? script.substring(0, 600) + '...' : script;
         const escaped = short.replace(/</g, '&lt;').replace(/\n/g, '<br>');
-        return `<div class="cw-script-preview" style="background:rgba(255,255,255,.05);border-radius:8px;padding:12px;margin-top:8px;font-size:13px;line-height:1.6;max-height:200px;overflow-y:auto;border:1px solid rgba(255,255,255,.1);">${escaped}</div>`;
+        return `<div style="background:rgba(255,255,255,.05);border-radius:8px;padding:12px;margin-top:8px;font-size:13px;line-height:1.6;max-height:200px;overflow-y:auto;border:1px solid rgba(255,255,255,.1);">${escaped}</div>`;
+    },
+
+    _renderVslPreview(data) {
+        if (!data) return '';
+        const bg = data.bg_color || '#000';
+        const fg = data.text_color || '#fff';
+        return `<div style="background:${bg};border-radius:10px;padding:16px;margin-top:10px;text-align:center;border:1px solid rgba(255,255,255,.1);">
+            <div style="color:${fg};font-size:14px;font-weight:700;margin-bottom:4px;">${(data.headline || '').replace(/</g,'&lt;')}</div>
+            ${data.subheadline ? `<div style="color:${fg};opacity:.7;font-size:11px;margin-bottom:10px;">${data.subheadline.replace(/</g,'&lt;')}</div>` : ''}
+            <div style="width:100%;height:80px;background:#111;border-radius:6px;display:flex;align-items:center;justify-content:center;margin-bottom:10px;"><span style="color:#555;font-size:28px;">▶</span></div>
+            ${data.cta_text ? `<div style="background:${fg};color:${bg};padding:6px 16px;border-radius:6px;font-weight:700;font-size:11px;display:inline-block;">${data.cta_text.replace(/</g,'&lt;')}</div>` : ''}
+            <div style="color:${fg};opacity:.4;font-size:10px;margin-top:6px;">~${data.duration || '?'} Min • ${data.voice || 'Kein Audio'} • ${data.total_credits || '?'} Credits</div>
+        </div>`;
     },
 
     _onSend() {
@@ -184,6 +210,7 @@ window.VslWizard = {
 
             let html = (d.reply || '').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
             if (d.script_preview) html += this._renderScriptPreview(d.script_preview);
+            if (d.vsl_preview) html += this._renderVslPreview(d.vsl_preview);
             this._msg('ai', html);
             this._renderButtons(d);
 
@@ -204,9 +231,19 @@ window.VslWizard = {
         document.getElementById('vw-input-area').style.display = 'none';
         this._msg('ai', `
             <div class="cw-progress">
-                <div class="cw-progress-bar"><div class="cw-progress-fill" style="width:50%"></div></div>
-                <div class="cw-progress-text">VSL wird erstellt...</div>
+                <div class="cw-progress-bar"><div class="cw-progress-fill" id="vw-prog-fill" style="width:10%"></div></div>
+                <div class="cw-progress-text" id="vw-prog-text">Skript wird vorbereitet...</div>
             </div>`);
+
+        // Animated progress
+        const steps = ['Skript wird vorbereitet...','Voice-Over wird generiert...','Video wird gerendert...','Upload laeuft...','Fast fertig...'];
+        let si = 0;
+        const progInterval = setInterval(() => {
+            si++;
+            const fill = document.getElementById('vw-prog-fill');
+            const txt = document.getElementById('vw-prog-text');
+            if (fill && si < steps.length) { fill.style.width = (10 + si * 18) + '%'; txt.textContent = steps[si]; }
+        }, 3000);
 
         try {
             const resp = await fetch('/api/v1/admin/vsl-wizard/create', {
@@ -215,26 +252,54 @@ window.VslWizard = {
                 body: JSON.stringify({ state: this.state })
             });
             const json = await resp.json();
+            clearInterval(progInterval);
             if (!json.success) throw new Error(json.message || 'Fehler');
 
+            const vslId = json.data?.vsl_id;
             const credits = json.data?.credits_used ?? '?';
+            const hasVideo = json.data?.has_video;
+
             this._msg('ai', `
                 <div style="text-align:center">
                     <div style="font-size:48px;margin-bottom:8px">🎉</div>
                     <strong>Dein VSL ist fertig!</strong><br>
-                    <span style="opacity:.7">${credits} Credits verwendet</span>
+                    <span style="opacity:.7">${credits} Credits verwendet${hasVideo ? ' • Video erstellt' : ''}</span>
                 </div>`);
 
             const wrap = document.getElementById('vw-buttons');
             if (wrap) {
                 wrap.innerHTML = '';
-                const btn = document.createElement('button');
-                btn.className = 'cw-btn cw-btn-primary';
-                btn.textContent = '🎬 Zu meinen VSLs';
-                btn.onclick = () => { this.close(); Router.navigate('/admin/vsls'); };
-                wrap.appendChild(btn);
+                // Button 1: VSL bearbeiten (öffnet Editor)
+                const btnEdit = document.createElement('button');
+                btnEdit.className = 'cw-btn cw-btn-primary';
+                btnEdit.textContent = '✏️ VSL bearbeiten';
+                btnEdit.onclick = async () => {
+                    btnEdit.disabled = true; btnEdit.textContent = '⏳ Lade...';
+                    try {
+                        const r = await fetch('/api/v1/admin/vsls/' + vslId, {
+                            headers: { 'Authorization': 'Bearer ' + token }
+                        });
+                        const d = await r.json();
+                        this.close();
+                        if (typeof openVslEditor === 'function') {
+                            openVslEditor(vslId, d.data || d, () => { Router.navigate('/admin/vsls'); });
+                        } else Router.navigate('/admin/vsls');
+                    } catch (err) {
+                        btnEdit.disabled = false; btnEdit.textContent = '✏️ VSL bearbeiten';
+                        Toast.error('Editor konnte nicht geladen werden');
+                    }
+                };
+                wrap.appendChild(btnEdit);
+
+                // Button 2: Zur Liste
+                const btnList = document.createElement('button');
+                btnList.className = 'cw-btn';
+                btnList.textContent = '📋 Zu meinen VSLs';
+                btnList.onclick = () => { this.close(); Router.navigate('/admin/vsls'); };
+                wrap.appendChild(btnList);
             }
         } catch (e) {
+            clearInterval(progInterval);
             this._msg('ai', '❌ ' + e.message);
         }
         document.getElementById('vw-input-area').style.display = '';
