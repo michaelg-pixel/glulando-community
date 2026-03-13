@@ -1,12 +1,15 @@
 <?php
 /**
  * glulando — Quiz Link Routes v1.0
- * Wird in routes-admin.php eingebunden
  */
 
 use Glulando\Controllers\QuizLinkController;
+use Glulando\Middleware\AuthMiddleware;
+use Glulando\Middleware\RoleMiddleware;
 
-return function ($r) {
-    $r->post('/quizzes/{id}/link/{courseId}', [QuizLinkController::class, 'link']);
-    $r->delete('/quizzes/{id}/unlink/{courseId}', [QuizLinkController::class, 'unlink']);
+return function ($router) {
+    $router->group('/api/v1/admin', function ($r) {
+        $r->post('/quizzes/{id}/link/{courseId}', [QuizLinkController::class, 'link']);
+        $r->delete('/quizzes/{id}/unlink/{courseId}', [QuizLinkController::class, 'unlink']);
+    }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
