@@ -1,13 +1,16 @@
 <?php
 /**
- * glulando.de — Webinar Controller v3.3
- * UPDATE: create/update akzeptiert jetzt scarcity, seats, viewer_growth, countdown + Fake-Chats Batch-API
+ * glulando.de — Webinar Controller v3.4
+ * v3.4 — 2026-03-13: WebinarEmailService Trigger in register() + setStatus()
+ * v3.3 — scarcity, seats, viewer_growth, countdown + Fake-Chats Batch-API
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\WebinarEmailService;
+use Glulando\Services\AutoresponderService;
 
 class WebinarController
 {
@@ -96,12 +99,27 @@ class WebinarController
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
         $webinarId = (int) ($params['id'] ?? 0);
-        $w = $this->db->queryOne("SELECT id, title FROM webinars WHERE id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
+        $w = $this->db->queryOne("SELECT id, title, slug FROM webinars WHERE id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
         if (!$w) { Response::error('Webinar nicht gefunden.', 404); }
 
-        $this->db->insert("INSERT IGNORE INTO webinar_registrations (webinar_id, user_id, registered_at) VALUES (?, ?, NOW())", [$webinarId, $user->sub]);
+        $this->db->insert("INSERT IGNORE INTO webinar_registrations (webinar_id, user_id, webapp_id, registered_at, confirmed) VALUES (?, ?, ?, NOW(), 1)", [$webinarId, $user->sub, $webapp->id]);
         $this->db->insert("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'webinar', ?, ?, ?, 0, NOW())",
             [$user->sub, $webapp->id, "Angemeldet: {$w->title}", "Du bist fuer das Webinar angemeldet.", "/webinars/{$w->id}"]);
+
+        // Autoresponder-Tag fuer eingeloggte Member
+        try {
+            $memberEmail = $this->db->queryOne("SELECT email, name FROM users WHERE id = ?", [$user->sub]);
+            if ($memberEmail && $memberEmail->email) {
+                $slug = $w->slug ?? 'webinar';
+                $ar = new AutoresponderService();
+                $ar->subscribe((int)$webapp->id, $memberEmail->email, $memberEmail->name ?? '', [
+                    'webinar_registered', 'webinar_' . $slug, 'webinar_confirmed',
+                ]);
+            }
+        } catch (\Throwable $e) {
+            error_log("WebinarController::register AR error: " . $e->getMessage());
+        }
+
         Response::success(['registered' => true, 'webinar_id' => $w->id], 'Du bist angemeldet!');
     }
 
@@ -210,7 +228,6 @@ class WebinarController
         $chats = $input['chats'] ?? [];
         if (empty($chats)) { Response::success(null, 'Keine Chat-Nachrichten.'); return; }
 
-        // Bestehende loeschen und neu einfuegen
         $this->db->execute("DELETE FROM webinar_fake_chats WHERE webinar_id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
 
         $count = 0;
@@ -249,11 +266,25 @@ class WebinarController
         $webapp = $this->getWebApp($user);
         $input = $this->getJsonInput();
         $webinarId = (int) ($params['id'] ?? 0);
-        $w = $this->db->queryOne("SELECT id FROM webinars WHERE id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
+        $w = $this->db->queryOne("SELECT id, replay_available FROM webinars WHERE id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
         if (!$w) { Response::error('Webinar nicht gefunden.', 404); }
         $status = $input['status'] ?? '';
         if (!in_array($status, ['upcoming', 'live', 'ended'])) { Response::error('Status muss upcoming, live oder ended sein.', 422); }
         $this->db->execute("UPDATE webinars SET status = ? WHERE id = ?", [$status, $webinarId]);
+
+        // Bei "ended": Replay + NoShow Emails asynchron ausloesen
+        if ($status === 'ended') {
+            try {
+                $svc = new WebinarEmailService();
+                if ($w->replay_available) {
+                    $replaySent = $svc->sendReplayEmails($webinarId);
+                }
+                $noshowSent = $svc->sendNoShowFollowUp($webinarId);
+            } catch (\Throwable $e) {
+                error_log("WebinarController::setStatus email error: " . $e->getMessage());
+            }
+        }
+
         Response::success(['status' => $status], "Webinar-Status: {$status}.");
     }
 
