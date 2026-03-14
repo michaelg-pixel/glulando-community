@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v4.1 (Auth Required)
- * v4.1: CRM send-email + trigger-call Endpoints
+ * glulando — Member Routes v4.2 (Auth Required)
+ * v4.2: Reactions auf Posts (multi-type)
  */
 
 use Glulando\Controllers\AuthController;
@@ -86,6 +86,7 @@ return function ($router) {
         $r->patch('/posts/{id}', [PostController::class, 'update']);
         $r->delete('/posts/{id}', [PostController::class, 'delete']);
         $r->post('/posts/{id}/like', [LikeController::class, 'toggle']);
+        $r->post('/posts/{id}/react', [LikeController::class, 'react']);
         $r->post('/posts/{id}/pin', [PostController::class, 'pin']);
         $r->post('/posts/{id}/comments', [CommentController::class, 'create']);
         $r->patch('/comments/{id}', [CommentController::class, 'update']);
