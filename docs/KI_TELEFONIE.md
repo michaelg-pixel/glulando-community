@@ -2,7 +2,7 @@
 
 > Zuletzt aktualisiert: 2026-03-14
 
-## Status: ✅ Backend komplett, Frontend Basis steht
+## Status: ✅ Backend komplett, Discovery in allen Wizards + Agent aktiv
 
 ---
 
@@ -26,6 +26,25 @@ Member                          Admin
 ---
 
 ## ✅ ERLEDIGT
+
+### Discovery Layer (Telefonie wird kontextuell sichtbar)
+
+| Komponente | Version | Commit | Was passiert |
+|------------|---------|--------|-------------|
+| `TelephonyDiscoveryService` | v1.0 | b76b0ae | Zentraler Service: `isConfigured()`, `getWizardHint()`, `getWizardPromptBlock()` |
+| `ChatController` | v4.7 | df7a262 | KI-Agent weiß über Telefonie Bescheid (Coach/Sales/Support-Rollen) |
+| `WebinarWizardController` | v3.3 | 1794b89 | Telefonie-Hint in Summary + Prompt-Injection in `aiInterpret()`/`aiRespond()` |
+| `LandingPageWizardController` | v8.4 | 079b57c | Telefonie-Hint in Summary (KI-Sales-Hotline auf LP) |
+| `CourseWizardController` | v3.2 | 76138a1 | Telefonie-Hint in Voice-Transition + Prompt-Injection in `aiRespond()` |
+| `VslWizardController` | v3.3 | 441da56 | Telefonie-Hint in Final-Confirm + Prompt-Injection in `aiRespond()` |
+
+**Prinzip:** Telefonie ist kein separates Feature zum Suchen. Es wird kontextuell dort sichtbar wo es Sinn ergibt. SuperAdmin richtet es ein → KI entdeckt es → Admins/Members nutzen es.
+
+**Wizard-Hints (nur 1x pro Durchlauf, nur wenn konfiguriert):**
+- Webinar: "Follow-Up-Anrufe an Nicht-Käufer steigern Conversion um 30%"
+- Landing Page: "KI-Sales-Hotline auf deiner LP kann Besucher direkt beraten"
+- Kurs: "Feedback-Anrufe nach Kursabschluss steigern Zufriedenheit"
+- VSL: "Exit-Intent-Anrufe an VSL-Abbrecher holen verlorene Leads zurück"
 
 ### Datenbank (3 Tabellen)
 
@@ -69,96 +88,66 @@ Member                          Admin
 DSGVO-Features:
 - `CONSENT_MAP`: Jeder Call-Type → required consent_type
 - `hasConsent()`: Prüft telephony_consents vor jedem Outbound
-- `call()`: Consent-Check VOR Anruf + Pflicht-KI-Ansage ("Hallo, hier ist X, ein KI-Assistent")
+- `call()`: Consent-Check VOR Anruf + Pflicht-KI-Ansage
 - `schedule()`: Consent-Check für geplante Anrufe
 - `memberUpdateConsent()` / `memberGetConsents()`: Member verwaltet eigene Einwilligungen
 - `memberStartCall()`: Inbound mit Consent + Credit-Check
-- `memberDeleteData()`: Art. 17 DSGVO (Transkripte + Recordings löschen)
-
-Admin-Features:
-- Provider-Config (Retell, Vapi, Bland)
-- Test-Call, Agent-Liste
-- Outbound Call mit Consent-Check
-- Batch-Calls (10 Leads)
-- Scheduled Calls (planen, stornieren)
-- Stats (Sentiment, By-Type, Credits)
-- Consent-Übersicht aller Members
+- `memberDeleteData()`: Art. 17 DSGVO
 
 ### Routes
 
 **Admin** (`routes-admin-engagement.php` v1.1):
 ```
-GET    /telephony/providers
-GET    /telephony/agents
-GET    /telephony/config
-POST   /telephony/config
-POST   /telephony/test
-POST   /telephony/call
-GET    /telephony/calls
-POST   /telephony/batch
-GET    /telephony/costs
-GET    /telephony/stats
-POST   /telephony/schedule
-GET    /telephony/scheduled
-DELETE /telephony/scheduled/{id}
-GET    /telephony/consents
+GET/POST /telephony/config, /telephony/test, /telephony/call
+GET      /telephony/providers, /telephony/agents, /telephony/calls, /telephony/costs, /telephony/stats, /telephony/consents
+POST     /telephony/batch, /telephony/schedule
+GET      /telephony/scheduled
+DELETE   /telephony/scheduled/{id}
 ```
 
 **Member** (`routes-member.php` v2.6):
 ```
-GET    /telephony/consents
-POST   /telephony/consents
-POST   /telephony/call
-GET    /telephony/my-calls
-POST   /telephony/delete-data
+GET/POST /telephony/consents, /telephony/call
+GET      /telephony/my-calls
+POST     /telephony/delete-data
 ```
 
 **Webhooks** (`routes-public.php` v5.1):
 ```
-POST   /webhooks/retell
-POST   /webhooks/vapi
-POST   /webhooks/bland
+POST /webhooks/retell, /webhooks/vapi, /webhooks/bland
 ```
-
-### Provider-Adapter
-
-| Datei | Provider |
-|-------|----------|
-| `src/services/Adapters/RetellAdapter.php` | Retell AI |
-| `src/services/Adapters/VapiAdapter.php` | Vapi AI |
-| `src/services/Adapters/BlandAdapter.php` | Bland AI |
 
 ### Frontend
 
 | Datei | Funktion |
 |-------|----------|
-| `admin-telephony.js` | Provider-Karten, Config-Formular, Test-Call, Anruf-Historie |
-| `member-telephony-consent.js` | 7 granulare Toggle-Switches, DSGVO-Lösch-Button |
-| `member-telephony-chat.js` | 📞 Button im Chat, Consent-Dialog, Call-Timer-Bar, Retell WebRTC |
+| `admin-telephony.js` | Provider-Karten, Config, Test-Call, Historie |
+| `member-telephony-consent.js` | 7 granulare Toggles, DSGVO-Lösch-Button |
+| `member-telephony-chat.js` | 📞 Button, Consent-Dialog, Call-Timer, Retell WebRTC |
 
 ---
 
 ## ⏳ NOCH OFFEN
 
 ### Frontend-Verfeinerungen
-- [ ] Consent-Panel in Member-Profil einbinden (Container `telephony-consent-panel` muss in Profil-Page gerendert werden)
-- [ ] Retell Web SDK laden (`<script src="retell-web-sdk">`)
-- [ ] Admin: Rechtlicher Hinweis-Dialog beim erstmaligen Aktivieren der Telefonie
-- [ ] Admin: Datenschutzerklärungs-Template zum Download
+- [ ] Consent-Panel in Member-Profil einbinden
+- [ ] Retell Web SDK laden
+- [ ] Admin: Rechtlicher Hinweis-Dialog beim erstmaligen Aktivieren
 
-### Discovery-Touchpoints
+### Discovery-Touchpoints (verbleibend)
+- [x] ~~KI-Agent System-Prompt~~ → ChatController v4.7
+- [x] ~~Wizard-Hints (alle 4 Wizards)~~ → v3.2/v3.3/v8.4
 - [ ] Admin-Dashboard Widget: "📞 Telefonie einrichten"
 - [ ] Admin-Sidebar: Eigener Menüpunkt "Telefonie"
-- [ ] KI-Coach System-Prompt: Agent weiß über Telefonie Bescheid
 - [ ] Member-Onboarding: Telefonie-Consent als optionaler Schritt
 
 ### Cron-Jobs
-- [ ] Scheduled Calls ausführen (telephony_scheduled_calls WHERE status='pending' AND scheduled_at <= NOW())
-- [ ] DSGVO-Löschfristen (Transkripte nach 90 Tagen, Recordings nach 30 Tagen)
+- [ ] Scheduled Calls ausführen
+- [ ] DSGVO-Löschfristen (Transkripte 90d, Recordings 30d)
 
-### DSGVO Checkliste (vor Go-Live)
-- [ ] DPAs mit Retell/Vapi/Bland abschließen
-- [ ] AVV-Template für Admins aktualisieren
+### DSGVO (vor Go-Live)
+- [ ] DPAs mit Retell/Vapi/Bland
+- [ ] AVV-Template aktualisieren
 - [ ] Verarbeitungsverzeichnis aktualisieren
 
 ---
@@ -170,29 +159,3 @@ POST   /webhooks/bland
 | 50 | ~500 Cr | €2.250 | ~€1.050 (47%) |
 | 200 | ~500 Cr | €9.000 | ~€4.200 (47%) |
 | 500 | ~500 Cr | €22.500 | ~€10.500 (47%) |
-
----
-
-## Consent-Flow (DSGVO-Kern)
-
-```
-OUTBOUND (KI ruft Member an):
-1. Admin will Anruf starten → Controller prüft CONSENT_MAP
-2. call_type = 'followup' → braucht 'outbound_followup' Consent
-3. hasConsent(userId, 'outbound_followup') → telephony_consents Tabelle
-4. Kein Consent → 403 "Member hat keine Einwilligung"
-5. Consent vorhanden → Anruf startet mit Pflicht-Ansage
-
-INBOUND (Member ruft KI an):
-1. Member klickt 📞 im Chat
-2. Prüfung: Hat Consent 'inbound_calls'?
-3. Nein → Consent-Dialog (Checkbox + DSGVO-Text)
-4. Member stimmt zu → Consent gespeichert + Anruf startet
-5. Credit-Check → 4 Cr/Min
-
-CONSENT WIDERRUFEN:
-1. Member → Profil > Datenschutz > KI-Telefonie
-2. Toggle auf OFF → revoked_at wird gesetzt
-3. Geplante Anrufe → status = 'no_consent'
-4. "Alle Daten löschen" → Transkripte + Recordings = NULL
-```
