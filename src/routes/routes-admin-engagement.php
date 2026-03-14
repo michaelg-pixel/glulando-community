@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v1.1
- * Coaching, Group Coaching, Support, Booking, Gamification, Product Catalog, Telephony
+ * glulando — Admin Engagement Routes v2.0
+ * + Group Coaching v2: Credit-Preview, Pre-Questions, Agenda
  */
 
 use Glulando\Controllers\CoachingController;
@@ -29,12 +29,15 @@ return function ($r) {
     // Group Coaching
     $r->get('/group-coaching', [GroupCoachingController::class, 'adminListRooms']);
     $r->post('/group-coaching', [GroupCoachingController::class, 'adminCreateRoom']);
+    $r->get('/group-coaching/credit-preview', [GroupCoachingController::class, 'adminCreditPreview']);
     $r->patch('/group-coaching/{id}', [GroupCoachingController::class, 'adminUpdateRoom']);
     $r->patch('/group-coaching/{id}/status', [GroupCoachingController::class, 'adminUpdateRoomStatus']);
     $r->get('/group-coaching/{id}/participants', [GroupCoachingController::class, 'adminParticipants']);
     $r->patch('/group-coaching/{id}/participants/{userId}/status', [GroupCoachingController::class, 'adminUpdateParticipant']);
     $r->patch('/group-coaching/{id}/hand-raises/{raiseId}', [GroupCoachingController::class, 'adminHandleHandRaise']);
     $r->patch('/group-coaching/{id}/moderation/{messageId}', [GroupCoachingController::class, 'adminModerateMessage']);
+    $r->get('/group-coaching/{id}/pre-questions', [GroupCoachingController::class, 'adminPreQuestions']);
+    $r->post('/group-coaching/{id}/generate-agenda', [GroupCoachingController::class, 'adminGenerateAgenda']);
 
     // Support
     $r->get('/support/tickets', [SupportController::class, 'adminTickets']);
@@ -87,19 +90,13 @@ return function ($r) {
     $r->get('/telephony/config', [TelephonyController::class, 'getConfig']);
     $r->post('/telephony/config', [TelephonyController::class, 'saveConfig']);
     $r->post('/telephony/test', [TelephonyController::class, 'test']);
-
-    // Telephony — Calls
     $r->post('/telephony/call', [TelephonyController::class, 'call']);
     $r->get('/telephony/calls', [TelephonyController::class, 'calls']);
     $r->post('/telephony/batch', [TelephonyController::class, 'batch']);
     $r->get('/telephony/costs', [TelephonyController::class, 'costs']);
     $r->get('/telephony/stats', [TelephonyController::class, 'stats']);
-
-    // Telephony — Scheduled Calls
     $r->post('/telephony/schedule', [TelephonyController::class, 'schedule']);
     $r->get('/telephony/scheduled', [TelephonyController::class, 'scheduledCalls']);
     $r->delete('/telephony/scheduled/{id}', [TelephonyController::class, 'cancelScheduled']);
-
-    // Telephony — Consent Overview (Admin)
     $r->get('/telephony/consents', [TelephonyController::class, 'consentOverview']);
 };
