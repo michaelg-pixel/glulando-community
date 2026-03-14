@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Elements v1.8
- * Icon V2: Emoji + FA support via LPBuilderIconV2
+ * glulando.de — Visual Page Builder Elements v1.9
+ * v1.9: FAQ v2 — 5 variants, box_bg, accent_color, first_open
  */
 window.LPBuilderElements = (function() {
 
@@ -27,7 +27,7 @@ window.LPBuilderElements = (function() {
             list:        { content: { items: ['Vorteil 1', 'Vorteil 2', 'Vorteil 3'], icon: '\u2713' }, styles: {} },
             testimonial: { content: { quote: 'Tolles Produkt!', author: 'Max M.', role: 'Kunde', rating: 5 }, styles: {} },
             price_box:   { content: { price: '47', currency: '\u20ac', label: 'Einmalzahlung', button_text: 'Jetzt kaufen', features: ['Feature 1','Feature 2','Feature 3'], badge: '' }, styles: {} },
-            faq:         { content: { items: [{ q: 'Frage 1?', a: 'Antwort 1' }, { q: 'Frage 2?', a: 'Antwort 2' }], variant: 'stacked_cards' }, styles: {} },
+            faq:         { content: { items: [{ q: 'Frage 1?', a: 'Antwort 1' }, { q: 'Frage 2?', a: 'Antwort 2' }], variant: 'stacked_cards', box_bg: '', accent_color: '', first_open: false }, styles: {} },
             countdown:   { content: { mode: 'evergreen', variant: 'dark', layout: 'default', duration_days: 0, duration_hours: 0, duration_minutes: 15, show_days: false, label: 'Angebot endet in:', expired_action: 'text', expired_text: 'Abgelaufen' }, styles: {} },
             icon:        { content: { icon: '\u2b50', icon_type: 'emoji', text: '', size: '48px' }, styles: { color: '', textAlign: 'center' } },
             html:        { content: { html: '<!-- Custom HTML -->' }, styles: {} },
@@ -67,10 +67,59 @@ window.LPBuilderElements = (function() {
     function rTestimonial(c) { var stars = '\u2605'.repeat(c.rating || 5) + '\u2606'.repeat(5 - (c.rating || 5)); return '<div style="background:' + bg2() + ';border-radius:16px;padding:20px;border:1px solid ' + bd1() + '"><div style="color:#f59e0b;margin-bottom:6px;font-size:14px">' + stars + '</div><p style="font-style:italic;margin-bottom:10px;color:' + tx3() + '">\"' + esc(c.quote || c.text || '') + '\"</p><div style="font-weight:600;font-size:14px;color:' + tx1() + '">' + esc(c.author||'') + (c.role ? ' <span style="opacity:.5">&middot; ' + esc(c.role) + '</span>' : '') + '</div></div>'; }
     function rPriceBox(c, s) { var features = (c.features || []).map(function(f) { var txt = typeof f === 'string' ? f : (f.text || ''); return '<div style="display:flex;align-items:center;gap:6px;font-size:14px;padding:3px 0;color:' + tx1() + '"><span style="color:#10b981;font-weight:700">\u2713</span> ' + esc(txt) + '</div>'; }).join(''); return '<div style="background:' + bg2() + ';border:2px solid ' + bd1() + ';border-radius:16px;padding:24px;text-align:center">' + (c.badge ? '<span style="background:var(--primary,#8b5cf6);color:#fff;font-size:11px;font-weight:700;padding:3px 12px;border-radius:20px;display:inline-block;margin-bottom:8px">' + esc(c.badge) + '</span>' : '') + '<div style="font-size:42px;font-weight:800;line-height:1;color:' + tx1() + '">' + esc(c.price||'0') + '<span style="font-size:18px">' + esc(c.currency||'\u20ac') + '</span></div><div style="font-size:13px;color:' + tx2() + ';margin:4px 0 16px">' + esc(c.label||'') + '</div><div style="text-align:left;max-width:260px;margin:0 auto 16px">' + features + '</div><span style="display:inline-block;background:var(--primary,#8b5cf6);color:#fff;padding:12px 28px;border-radius:12px;font-weight:700;font-size:16px">' + esc(c.button_text||'Kaufen') + '</span></div>'; }
 
-    function rFaq(c) { var v = c.variant || 'stacked_cards'; var items = c.items || []; if (v === 'divider') return rFaqDivider(items); if (v === 'accent_bar') return rFaqAccent(items); return rFaqCards(items); }
-    function rFaqCards(items) { var shadow = dk() ? '0 1px 3px rgba(0,0,0,.3)' : '0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06)'; return '<div style="display:flex;flex-direction:column;gap:12px">' + items.map(function(f) { var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || ''); return '<details style="background:' + bg1() + ';border-radius:12px;padding:18px 20px;box-shadow:' + shadow + ';border:1px solid ' + bd1() + '"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:' + ph() + ';font-size:18px;flex-shrink:0;margin-left:12px">+</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid ' + bd1() + ';color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>'; }).join('') + '</div>'; }
-    function rFaqDivider(items) { return '<div style="border:1px solid ' + bd1() + ';border-radius:12px;overflow:hidden;background:' + bg1() + '">' + items.map(function(f, i) { var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || ''); var border = i > 0 ? 'border-top:1px solid ' + bd1() + ';' : ''; return '<details style="' + border + '"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';padding:16px 20px;list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:' + ph() + ';font-size:12px;flex-shrink:0;margin-left:12px">&#9660;</span></summary><div style="padding:0 20px 16px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</div></details>'; }).join('') + '</div>'; }
-    function rFaqAccent(items) { return '<div style="display:flex;flex-direction:column;gap:10px">' + items.map(function(f) { var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || ''); return '<details style="background:' + bg1() + ';border-radius:10px;padding:16px 20px;box-shadow:0 1px 2px rgba(0,0,0,' + (dk()?'.3':'.05') + ');border:1px solid ' + bd1() + ';border-left:4px solid var(--primary,#8b5cf6)"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:var(--primary,#8b5cf6);font-size:18px;flex-shrink:0;margin-left:12px">&#8250;</span></summary><p style="margin-top:12px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>'; }).join('') + '</div>'; }
+    /* ─── FAQ v2: 5 Varianten + Farben + first_open ─── */
+    function rFaq(c) {
+        var v = c.variant || 'stacked_cards', items = c.items || [];
+        var bbg = c.box_bg || '', acc = c.accent_color || '', fo = c.first_open || false;
+        if (v === 'divider') return rFaqDivider(items, bbg, acc, fo);
+        if (v === 'accent_bar') return rFaqAccent(items, bbg, acc, fo);
+        if (v === 'bubble') return rFaqBubble(items, bbg, acc, fo);
+        if (v === 'numbered') return rFaqNumbered(items, bbg, acc, fo);
+        return rFaqCards(items, bbg, acc, fo);
+    }
+    function rFaqCards(items, bbg, acc, fo) {
+        var shadow = dk() ? '0 1px 3px rgba(0,0,0,.3)' : '0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06)';
+        var boxBg = bbg || bg1(), iconCol = acc || ph();
+        return '<div style="display:flex;flex-direction:column;gap:12px">' + items.map(function(f, i) {
+            var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || '');
+            var op = (fo && i === 0) ? ' open' : '';
+            return '<details style="background:' + boxBg + ';border-radius:12px;padding:18px 20px;box-shadow:' + shadow + ';border:1px solid ' + bd1() + '"' + op + '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:' + iconCol + ';font-size:18px;flex-shrink:0;margin-left:12px">+</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid ' + bd1() + ';color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>';
+        }).join('') + '</div>';
+    }
+    function rFaqDivider(items, bbg, acc, fo) {
+        var boxBg = bbg || bg1();
+        return '<div style="border:1px solid ' + bd1() + ';border-radius:12px;overflow:hidden;background:' + boxBg + '">' + items.map(function(f, i) {
+            var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || '');
+            var border = i > 0 ? 'border-top:1px solid ' + bd1() + ';' : '';
+            var op = (fo && i === 0) ? ' open' : '';
+            return '<details style="' + border + '"' + op + '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';padding:16px 20px;list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:' + (acc || ph()) + ';font-size:12px;flex-shrink:0;margin-left:12px">&#9660;</span></summary><div style="padding:0 20px 16px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</div></details>';
+        }).join('') + '</div>';
+    }
+    function rFaqAccent(items, bbg, acc, fo) {
+        var boxBg = bbg || bg1(), accentCol = acc || 'var(--primary,#8b5cf6)';
+        return '<div style="display:flex;flex-direction:column;gap:10px">' + items.map(function(f, i) {
+            var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || '');
+            var op = (fo && i === 0) ? ' open' : '';
+            return '<details style="background:' + boxBg + ';border-radius:10px;padding:16px 20px;box-shadow:0 1px 2px rgba(0,0,0,' + (dk()?'.3':'.05') + ');border:1px solid ' + bd1() + ';border-left:4px solid ' + accentCol + '"' + op + '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center"><span>' + q + '</span><span style="color:' + accentCol + ';font-size:18px;flex-shrink:0;margin-left:12px">&#8250;</span></summary><p style="margin-top:12px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>';
+        }).join('') + '</div>';
+    }
+    function rFaqBubble(items, bbg, acc, fo) {
+        var boxBg = bbg || (dk() ? '#1e293b' : '#f0f4ff'), accentCol = acc || 'var(--primary,#8b5cf6)';
+        return '<div style="display:flex;flex-direction:column;gap:14px">' + items.map(function(f, i) {
+            var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || '');
+            var op = (fo && i === 0) ? ' open' : '';
+            return '<details style="background:' + boxBg + ';border-radius:20px 20px 20px 4px;padding:18px 22px;border:1px solid ' + bd1() + '"' + op + '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;justify-content:space-between;align-items:center"><span style="display:flex;align-items:center;gap:8px"><span style="color:' + accentCol + '">&#10067;</span>' + q + '</span><span style="color:' + accentCol + ';font-size:14px;flex-shrink:0;margin-left:12px">&#9662;</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid ' + bd1() + ';color:' + tx2() + ';font-size:14px;line-height:1.7">' + a + '</p></details>';
+        }).join('') + '</div>';
+    }
+    function rFaqNumbered(items, bbg, acc, fo) {
+        var boxBg = bbg || bg1(), accentCol = acc || 'var(--primary,#8b5cf6)';
+        var shadow = dk() ? '0 1px 3px rgba(0,0,0,.3)' : '0 1px 3px rgba(0,0,0,.08)';
+        return '<div style="display:flex;flex-direction:column;gap:12px">' + items.map(function(f, i) {
+            var q = esc(f.question || f.q || ''), a = esc(f.answer || f.a || '');
+            var op = (fo && i === 0) ? ' open' : '';
+            return '<details style="background:' + boxBg + ';border-radius:12px;padding:16px 20px;box-shadow:' + shadow + ';border:1px solid ' + bd1() + '"' + op + '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:' + tx1() + ';list-style:none;display:flex;align-items:center;gap:12px"><span style="flex-shrink:0;width:32px;height:32px;border-radius:50%;background:' + accentCol + ';color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700">' + (i+1) + '</span><span style="flex:1">' + q + '</span><span style="color:' + ph() + ';font-size:14px;flex-shrink:0">+</span></summary><p style="margin-top:12px;padding-left:44px;color:' + tx2() + ';font-size:14px;line-height:1.6">' + a + '</p></details>';
+        }).join('') + '</div>';
+    }
 
     /* ─── Countdown mit 4 Layouts x 4 Varianten ─── */
     function rCountdown(c) {
