@@ -1,7 +1,7 @@
 /**
- * glulando — Member Onboarding v2 (Chat-basiert)
- * Ersetzt das statische 3-Schritte Onboarding durch ein KI-Gespräch
- * Liefert sofort Wert (Content-Ideen, Business-Analyse) → Credits verbrauchen
+ * glulando — Member Onboarding v2.1 (Chat-basiert)
+ * v2.1: + Optionaler Telefonie-Consent Schritt (wenn konfiguriert)
+ * v2.0: KI-Gespräch statt statisches 3-Schritte Onboarding
  */
 
 Router.add('/onboarding', async function PageOnboardingV2(_, el) {
@@ -68,6 +68,15 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
 
     function showLoading(text = 'Wird vorbereitet...') {
         inter.innerHTML = `<div style="text-align:center;padding:20px;"><div class="spinner-sm" style="display:inline-block;margin-right:8px"></div><span class="text-muted">${text}</span></div>`;
+    }
+
+    function showFinish() {
+        addMsg('Dein Onboarding ist abgeschlossen! 🎉<br><br>Ich bin ab jetzt <strong>überall</strong> für dich da — klick einfach auf den 🤖 Button unten rechts.');
+        inter.innerHTML = `<div style="text-align:center;padding:16px;">
+            <button class="btn btn-primary btn-lg" onclick="Router.navigate('/dashboard')" style="padding:14px 40px;font-size:16px;">
+                🚀 Zum Dashboard — Loslegen!
+            </button>
+        </div>`;
     }
 
     // ─── STEP 1: Begrüßung + Nische ───
@@ -141,18 +150,52 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
             addMsg('Kleiner Fehler — macht nichts, wir starten trotzdem durch! 💪');
         }
 
-        // Onboarding abschließen
         await API.post('/onboarding/quick-win', { type: goal }).catch(() => {});
         await API.post('/onboarding/complete', obData).catch(() => {});
 
-        setTimeout(() => {
-            addMsg('Dein Onboarding ist abgeschlossen! 🎉<br><br>Ich bin ab jetzt <strong>überall</strong> für dich da — klick einfach auf den 🤖 Button unten rechts.');
-            inter.innerHTML = `<div style="text-align:center;padding:16px;">
-                <button class="btn btn-primary btn-lg" onclick="Router.navigate('/dashboard')" style="padding:14px 40px;font-size:16px;">
-                    🚀 Zum Dashboard — Loslegen!
-                </button>
-            </div>`;
-        }, 800);
+        // v2.1: Prüfe ob Telefonie verfügbar → optionaler Consent-Schritt
+        setTimeout(() => stepTelephonyConsent(), 800);
+    }
+
+    // ─── STEP 5 (optional): Telefonie-Consent ───
+    async function stepTelephonyConsent() {
+        try {
+            const consents = await API.get('/member/telephony/consents');
+            // Wenn Endpoint 404/Fehler → Telefonie nicht konfiguriert → überspringen
+            if (!consents || consents.error) { showFinish(); return; }
+            // Wenn bereits Consent vorhanden → überspringen
+            const existing = consents.consents || [];
+            if (existing.some(c => c.consent_type === 'inbound_calls' && c.granted)) {
+                showFinish(); return;
+            }
+        } catch(e) {
+            showFinish(); return;
+        }
+
+        addMsg('Noch eine Sache! 📞<br><br>In dieser Community gibt es einen <strong>KI-Telefon-Coach</strong>. Wenn du magst, kann ich dich anrufen um dich zu motivieren oder dir persoenlich zu helfen.<br><br><em>Das ist voellig freiwillig — du kannst es jederzeit in deinem Profil aendern.</em>');
+
+        showChips([
+            { icon: '📞', label: 'Klingt gut — aktivieren', value: 'yes' },
+            { icon: '⏭️', label: 'Vielleicht spaeter', value: 'skip' },
+        ], async (val) => {
+            if (val === 'yes') {
+                try {
+                    await API.post('/member/telephony/consents', {
+                        consents: {
+                            inbound_calls: true,
+                            outbound_reminder: true,
+                            outbound_accountability: true,
+                        }
+                    });
+                    addMsg('Perfekt, Telefonie ist aktiviert! 📞✅<br>Du kannst jederzeit unter Profil > Datenschutz alles aendern.');
+                } catch(e) {
+                    addMsg('Konnte Telefonie gerade nicht aktivieren — kein Problem, du kannst es spaeter in deinem Profil machen.');
+                }
+            } else {
+                addMsg('Kein Problem! Du findest die Option jederzeit unter Profil > Datenschutz.');
+            }
+            setTimeout(() => showFinish(), 600);
+        });
     }
 
 }, { auth: true });
