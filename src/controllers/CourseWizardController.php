@@ -1,12 +1,9 @@
 <?php
 /**
- * glulando.de — Course Wizard Controller v3.1
+ * glulando.de — Course Wizard Controller v3.2
+ * v3.2: Telephony Discovery — zeigt Telefonie-Tipps + injiziert in KI-Prompts
  * v3.1: + Modul-Struktur (Module → Lektionen) fuer grosse Kurse (bis 30 Videos)
  * v3.0: + Sales-Phasen via CourseWizardSalesController
- * 
- * POST /api/v1/admin/course-wizard/chat        → Wizard-Nachricht
- * POST /api/v1/admin/course-wizard/start        → Pipeline starten
- * POST /api/v1/admin/course-wizard/create-pages → Salespage + Dankeseite
  */
 
 namespace Glulando\Controllers;
@@ -16,6 +13,7 @@ use Glulando\Core\Response;
 use Glulando\Services\AiService;
 use Glulando\Services\RagService;
 use Glulando\Services\TtsService;
+use Glulando\Services\TelephonyDiscoveryService;
 
 class CourseWizardController
 {
@@ -43,12 +41,13 @@ class CourseWizardController
     private function aiRespond(int $wid, string $ctx, string $msg, string $instr, array $s = []): string
     {
         $rag = $this->getRagContext($wid, $s, $msg);
+        $phoneBlock = TelephonyDiscoveryService::getWizardPromptBlock($wid, 'course');
         $system = "Du bist ein warmherziger Kurs-Assistent. Deutsch, Du-Form, geduldig und ermutigend.
 Regeln:
 - Antworte KURZ (2-4 Saetze), natuerlich, empathisch
 - Max 1-2 Emojis pro Antwort
 - Draenge NIE zum naechsten Schritt
-{$instr}";
+{$instr}{$phoneBlock}";
         $content = "Kontext: {$ctx}\n\nUser sagt: \"{$msg}\"";
         if ($rag) $content .= "\n{$rag}";
         try {
@@ -105,7 +104,6 @@ Regeln:
             return;
         }
 
-        // Lektionen zaehlen (flach oder modular)
         $lessonCount = $this->countLessons($state['outline'], $state['structure_type'] ?? 'flat');
 
         $pipelineInput = [
@@ -215,7 +213,6 @@ Regeln:
 
     private function handleLength(string $msg, ?string $action, array $s, int $wid): array
     {
-        // Masterclass → Modul-Auswahl
         if ($action === 'masterclass') {
             $s['structure_type'] = 'modular';
             return [
@@ -230,7 +227,6 @@ Regeln:
             ];
         }
 
-        // Modul-Anzahl gewaehlt
         if ($action && str_starts_with($action, 'modules:')) {
             $modules = max(2, min(8, (int)substr($action, 8)));
             $s['modules'] = $modules;
@@ -242,7 +238,6 @@ Regeln:
             return ['reply' => $reply, 'phase' => 'outline', 'state' => $s, 'auto_action' => 'generate_outline'];
         }
 
-        // Flache Struktur (lessons:N oder chapters:N — backward compat)
         $lessons = 5;
         if ($action && str_starts_with($action, 'lessons:')) $lessons = (int)substr($action, 8);
         elseif ($action && str_starts_with($action, 'chapters:')) $lessons = (int)substr($action, 9);
@@ -251,7 +246,6 @@ Regeln:
         $s['chapters'] = $lessons;
         $s['structure_type'] = $lessons >= 10 ? 'modular' : 'flat';
 
-        // Bei 10+ automatisch Module vorschlagen
         if ($lessons >= 10 && empty($s['modules'])) {
             $sugModules = (int)ceil($lessons / 4);
             $s['modules'] = $sugModules;
@@ -373,7 +367,6 @@ Jedes Modul hat ein klares Unterthema. Lektionen bauen aufeinander auf.";
             if (is_array($outline) && count($outline) > 0 && isset($outline[0]['module'])) return $outline;
         } catch (\Throwable $e) {}
 
-        // Fallback
         $o = [];
         for ($m=1; $m<=$modules; $m++) {
             $lessons = [];
@@ -389,6 +382,9 @@ Jedes Modul hat ein klares Unterthema. Lektionen bauen aufeinander auf.";
     // VOICE + HELPERS
     // ═══════════════════════════════════════════════════════════
 
+    /**
+     * v3.2: Telefonie-Hinweis wenn konfiguriert (nur 1x)
+     */
     private function transitionToVoice(array $s, int $wid): array
     {
         $providers = TtsService::availableProviders($wid);
@@ -398,6 +394,16 @@ Jedes Modul hat ein klares Unterthema. Lektionen bauen aufeinander auf.";
         }
         $n = $this->countLessons($s['outline'] ?? [], $s['structure_type'] ?? 'flat');
         $reply = "Gliederung steht ({$n} Lektionen)! 📝\n\nWelche Stimme?";
+
+        // v3.2: Telefonie-Hinweis
+        if (empty($s['_phone_hint_shown'])) {
+            $phoneHint = TelephonyDiscoveryService::getWizardHint($wid, 'course');
+            if ($phoneHint) {
+                $reply .= "\n\n" . $phoneHint;
+                $s['_phone_hint_shown'] = true;
+            }
+        }
+
         return ['reply' => $reply, 'phase' => 'voice', 'state' => $s, 'buttons' => $this->voiceButtonsWithCredits($s, $wid, $providers)];
     }
 
@@ -433,9 +439,6 @@ Jedes Modul hat ein klares Unterthema. Lektionen bauen aufeinander auf.";
         return implode("\n", $lines);
     }
 
-    /**
-     * Zaehlt alle Lektionen (flach = direkt, modular = alle lessons summiert)
-     */
     public function countLessons(array $outline, string $type): int
     {
         if ($type === 'modular' && !empty($outline[0]['module'])) {
