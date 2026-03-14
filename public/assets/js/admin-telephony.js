@@ -1,7 +1,7 @@
 /**
- * glulando SPA — Admin Telephony UI v3.0 (2-Stufen-Architektur)
- * Admin sieht NUR: Agent-Auswahl (aus SuperAdmin-Pool), Prompt, Persona, Telefonnummer
- * Provider + API-Key werden vom SuperAdmin verwaltet.
+ * glulando SPA — Admin Telephony UI v3.1 (2-Stufen-Architektur)
+ * v3.1: Credit-Kosten-Info-Box
+ * Admin sieht: Agent-Auswahl, Prompt, Persona, Telefonnummer, Credit-Kosten
  */
 
 // ─── Settings-Tab einfuegen ─────────────────────────
@@ -66,6 +66,49 @@ function showLegalNotice(providerName) {
 }
 
 // ═══════════════════════════════════════════════════
+// Credit-Info-Box rendern
+// ═══════════════════════════════════════════════════
+function renderCreditBox(costs) {
+    if (!costs || !costs.length) return '';
+    // Wichtigste Kosten herausfiltern (die der Admin am häufigsten braucht)
+    const highlights = [
+        { key: 'phone_call_inbound',  icon: '📥', label: 'Inbound / Min' },
+        { key: 'phone_call_outbound', icon: '📤', label: 'Outbound / Min' },
+        { key: 'phone_lead_qualify',  icon: '🎯', label: 'Lead-Qualifizierung' },
+        { key: 'phone_followup',      icon: '🔄', label: 'Follow-up Call' },
+        { key: 'phone_appointment',   icon: '📅', label: 'Termin-Buchung' },
+        { key: 'phone_batch_10',      icon: '📋', label: 'Batch (10 Leads)' },
+    ];
+    const costMap = {};
+    costs.forEach(c => { costMap[c.feature_key] = c; });
+    const mainItems = highlights.filter(h => costMap[h.key]).map(h => {
+        const c = costMap[h.key];
+        return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border,#e5e7eb);">
+            <span style="font-size:13px;">${h.icon} ${h.label}</span>
+            <span style="font-weight:700;font-size:13px;color:var(--primary);">${c.credits_required} Cr</span>
+        </div>`;
+    }).join('');
+
+    const allItems = costs.map(c => `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:12px;">
+        <span style="color:var(--text-secondary);">${H.esc(c.description)}</span>
+        <span style="font-weight:600;white-space:nowrap;margin-left:8px;">${c.credits_required} Cr</span>
+    </div>`).join('');
+
+    return `<div class="card mb-4"><div class="card-body">
+        <h3 style="margin:0 0 10px;font-size:16px;">💰 Credit-Kosten</h3>
+        <div style="margin-bottom:8px;">${mainItems}</div>
+        <details style="margin-top:4px;">
+            <summary style="font-size:12px;color:var(--text-secondary);cursor:pointer;user-select:none;">
+                Alle ${costs.length} Preise anzeigen ▾
+            </summary>
+            <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border,#e5e7eb);">
+                ${allItems}
+            </div>
+        </details>
+    </div></div>`;
+}
+
+// ═══════════════════════════════════════════════════
 // HAUPTFUNKTION: renderTelephony
 // ═══════════════════════════════════════════════════
 async function renderTelephony(area) {
@@ -75,7 +118,6 @@ async function renderTelephony(area) {
     const cfgRes = await API.get('/admin/telephony/config');
     const cfg = cfgRes || {};
 
-    // Nicht verfügbar? Hinweis zeigen.
     if (!cfg.available) {
         area.innerHTML = `
         <div class="card"><div class="card-body" style="text-align:center;padding:48px;">
@@ -95,6 +137,8 @@ async function renderTelephony(area) {
             <div class="text-sm">📞 Provider: <strong>${H.esc(cfg.provider||'—')}</strong> — vom Plattform-Betreiber bereitgestellt.</div>
         </div>
     </div>
+
+    ${renderCreditBox(cfg.credit_costs)}
 
     <div class="card mb-4"><div class="card-body">
         <h3 style="margin:0 0 12px;font-size:16px;">🤖 Agent & Persona</h3>
