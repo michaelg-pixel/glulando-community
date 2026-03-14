@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v20
+ * glulando SPA — Sidebar Patches v21
+ * 14.03.2026: Telefonie Sidebar-Link (Admin) + Dashboard Discovery Widget
  * 10.03.2026: Asset-Center entfernt (Admin + Member)
  * 07.03.2026: Tool Generator Sidebar-Link (Admin)
  * 06.03.2026: hideShell fix — height:100dvh + overflow:hidden auf main-content
@@ -28,6 +29,11 @@ const _sidebarPatchInterval = setInterval(() => {
         if (!sidebar.querySelector('a[href="/admin/tools"]')) {
             const ref = sidebar.querySelector('a[href="/admin/rag"]') || sidebar.querySelector('a[href="/admin/agent-tools"]');
             if (ref) insertLink(ref, '/admin/tools', wrenchIcon(), 'Tool Generator', true);
+        }
+        // v21: Telefonie für SuperAdmin
+        if (!sidebar.querySelector('a[href="/admin/telephony"]')) {
+            const ref = sidebar.querySelector('a[href="/admin/tools"]') || sidebar.querySelector('a[href="/admin/rag"]');
+            if (ref) insertLink(ref, '/admin/telephony', phoneIcon(), 'Telefonie', true);
         }
         const cur = location.pathname;
         sidebar.querySelectorAll('a[data-link]').forEach(a => {
@@ -64,6 +70,11 @@ const _sidebarPatchInterval = setInterval(() => {
     if (isAdmin && !sidebar.querySelector('a[href="/admin/group-coaching"]')) {
         const ref = sidebar.querySelector('a[href="/admin/coaching"]') || sidebar.querySelector('a[href="/admin/booking"]') || sidebar.querySelector('a[href="/admin/support"]');
         if (ref) insertLink(ref, '/admin/group-coaching', groupIcon(), 'Gruppen-Coaching', true);
+    }
+    // v21: Telefonie für Admin
+    if (isAdmin && !sidebar.querySelector('a[href="/admin/telephony"]')) {
+        const ref = sidebar.querySelector('a[href="/admin/group-coaching"]') || sidebar.querySelector('a[href="/admin/coaching"]') || sidebar.querySelector('a[href="/admin/booking"]');
+        if (ref) insertLink(ref, '/admin/telephony', phoneIcon(), 'Telefonie', true);
     }
     if (!sidebar.querySelector('a[href="/admin/skills"]')) {
         const ref = sidebar.querySelector('a[href="/admin/content"]') || sidebar.querySelector('a[href="/admin/analytics"]');
@@ -166,6 +177,7 @@ function dbIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="current
 function upgradeIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>'; }
 function trophyIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>'; }
 function wrenchIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>'; }
+function phoneIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7A2 2 0 0122 16.92z"/></svg>'; }
 
 // ── Layout.hideShell / showShell — Immersive Video UX ───────
 if (typeof Layout !== 'undefined') {
@@ -214,4 +226,48 @@ if (typeof Router !== 'undefined') {
         if (typeof PageCRM === 'function') await PageCRM(p, el);
         else el.innerHTML = '<div class="empty-state"><div class="icon">🎯</div><h3>SmartCRM</h3></div>';
     }, { auth: true, admin: true });
+
+    // v21: Telefonie-Seite
+    Router.add('/admin/telephony', async (p, el) => {
+        Layout.setTitle('KI-Telefonie');
+        el.innerHTML = '<h1 class="page-title">📞 KI-Telefonie</h1><div id="tel-page-area"></div>';
+        if (typeof initAdminTutorialBanner === 'function') await initAdminTutorialBanner(el);
+        if (typeof renderTelephony === 'function') renderTelephony(document.getElementById('tel-page-area'));
+        else el.innerHTML += '<div class="empty-state"><div class="icon">📞</div><h3>Telefonie-Modul wird geladen...</h3></div>';
+    }, { auth: true, admin: true });
 }
+
+// ── v21: Dashboard Telefonie-Widget ─────────────────────────
+// Injiziert eine Discovery-Karte ins Admin-Dashboard
+const _telDashboardInterval = setInterval(() => {
+    if (location.pathname !== '/admin') return;
+    const grid = document.querySelector('#admin-area .kpi-grid:last-of-type');
+    if (!grid || grid.dataset.telWidget) return;
+    grid.dataset.telWidget = '1';
+
+    // Async: Config prüfen
+    (async () => {
+        const cfg = await API.get('/admin/telephony/config');
+        const configured = cfg?.config?.provider;
+        const card = document.createElement('a');
+        card.href = '/admin/telephony';
+        card.setAttribute('data-link', '');
+        card.className = 'card';
+        card.style.textDecoration = 'none';
+
+        if (configured) {
+            card.innerHTML = `<div class="card-body flex items-center gap-3">
+                <span style="font-size:20px;">📞</span>
+                <div><div class="font-semibold">KI-Telefonie</div>
+                <div class="text-sm" style="color:var(--success);">✅ ${cfg.config.provider} aktiv</div></div>
+            </div>`;
+        } else {
+            card.innerHTML = `<div class="card-body flex items-center gap-3" style="border-left:3px solid var(--primary);border-radius:8px;">
+                <span style="font-size:20px;">📞</span>
+                <div><div class="font-semibold">KI-Telefonie einrichten</div>
+                <div class="text-sm text-muted">Automatische Anrufe, Follow-ups & Sales</div></div>
+            </div>`;
+        }
+        grid.appendChild(card);
+    })();
+}, 1000);
