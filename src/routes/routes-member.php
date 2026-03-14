@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v4.2 (Auth Required)
- * v4.2: Reactions auf Posts (multi-type)
+ * glulando — Member Routes v4.3 (Auth Required)
+ * v4.3: Group Coaching v2 — Pre-Questions, Waitlist, Upvotes
  */
 
 use Glulando\Controllers\AuthController;
@@ -97,6 +97,7 @@ return function ($router) {
         $r->post('/coaching/sessions/{id}/messages', [CoachingController::class, 'memberSendMessage']);
         $r->post('/coaching/sessions/{id}/read', [CoachingController::class, 'memberMarkRead']);
 
+        // Group Coaching v2
         $r->get('/group-coaching', [GroupCoachingController::class, 'listAvailableRooms']);
         $r->post('/group-coaching/{id}/join', [GroupCoachingController::class, 'joinRoom']);
         $r->post('/group-coaching/{id}/leave', [GroupCoachingController::class, 'leaveRoom']);
@@ -104,6 +105,10 @@ return function ($router) {
         $r->get('/group-coaching/{id}/messages', [GroupCoachingController::class, 'getMessages']);
         $r->post('/group-coaching/{id}/hand-raise', [GroupCoachingController::class, 'raiseHand']);
         $r->delete('/group-coaching/{id}/hand-raise', [GroupCoachingController::class, 'lowerHand']);
+        $r->post('/group-coaching/{id}/waitlist', [GroupCoachingController::class, 'joinWaitlist']);
+        $r->get('/group-coaching/{id}/pre-questions', [GroupCoachingController::class, 'getPreQuestions']);
+        $r->post('/group-coaching/{id}/pre-questions', [GroupCoachingController::class, 'submitPreQuestion']);
+        $r->post('/group-coaching/pre-questions/{questionId}/upvote', [GroupCoachingController::class, 'upvotePreQuestion']);
 
         $r->post('/credits/estimate', [CreditController::class, 'estimate']);
         $r->get('/credits/costs', [CreditController::class, 'costs']);
@@ -189,7 +194,6 @@ return function ($router) {
         $r->patch('/content-calendar/{id}/publish', [ContentCalendarController::class, 'publish']);
         $r->delete('/content-calendar/{id}', [ContentCalendarController::class, 'delete']);
 
-        // SmartCRM — Pipeline, Leads, KI-Wizard, Email-Versand, Telefonie
         $r->get('/crm/pipeline', [CrmController::class, 'pipeline']);
         $r->get('/crm/stats', [CrmController::class, 'stats']);
         $r->get('/crm/leads', [CrmController::class, 'leads']);
