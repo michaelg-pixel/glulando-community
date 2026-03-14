@@ -1,11 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v2.5 (Auth Required, kein Admin)
- * v2.5: ContentCalendar → dedizierter ContentCalendarController
- * v2.4: Asset-Center entfernt
- * v2.3: Quiz RAG Explain Endpoint
- * v2.2: Credit Estimate + Costs Endpoints
- * v2.1: Member VSL Endpoints (my-vsls, status polling)
+ * glulando — Member Routes v2.6 (Auth Required, kein Admin)
+ * v2.6: Telephony Member Endpoints (Consent, Inbound Call, History)
  */
 
 use Glulando\Controllers\AuthController;
@@ -40,6 +36,7 @@ use Glulando\Controllers\GamificationController;
 use Glulando\Controllers\VideoPlayerController;
 use Glulando\Controllers\CertificateController;
 use Glulando\Controllers\ProductAgentController;
+use Glulando\Controllers\TelephonyController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -154,12 +151,12 @@ return function ($router) {
         $r->post('/webinars/{id}/register', [WebinarController::class, 'register']);
         $r->get('/vsls/{id}', [VslController::class, 'show']);
 
-        // ── Member VSLs (eigene erstellte VSLs) ───────────────────
+        // Member VSLs
         $r->get('/my-vsls', [MemberVslController::class, 'index']);
         $r->get('/my-vsls/{id}', [MemberVslController::class, 'show']);
         $r->get('/my-vsls/{id}/status', [MemberVslController::class, 'status']);
 
-        // ── Video Player (Kurs + Webinar) ─────────────────────────
+        // Video Player
         $r->get('/member/watch-progress/{video_id}', [VideoPlayerController::class, 'getProgress']);
         $r->post('/member/watch-progress', [VideoPlayerController::class, 'saveProgress']);
         $r->post('/agent/video-complete', [VideoPlayerController::class, 'videoComplete']);
@@ -182,7 +179,14 @@ return function ($router) {
         $r->get('/privacy/consents', [ComplianceController::class, 'myConsents']);
         $r->post('/privacy/consents', [ComplianceController::class, 'updateConsent']);
 
-        // Content Calendar (statische Pfade VOR {id}-Wildcards!)
+        // Telephony — Member (DSGVO-Consent + Inbound Calls)
+        $r->get('/telephony/consents', [TelephonyController::class, 'memberGetConsents']);
+        $r->post('/telephony/consents', [TelephonyController::class, 'memberUpdateConsent']);
+        $r->post('/telephony/call', [TelephonyController::class, 'memberStartCall']);
+        $r->get('/telephony/my-calls', [TelephonyController::class, 'memberCalls']);
+        $r->post('/telephony/delete-data', [TelephonyController::class, 'memberDeleteData']);
+
+        // Content Calendar
         $r->get('/content-calendar/stats', [ContentCalendarController::class, 'stats']);
         $r->post('/content-calendar/ai-ideas', [ContentCalendarController::class, 'aiIdeas']);
         $r->post('/content-calendar/ai-caption', [ContentCalendarController::class, 'aiCaption']);
@@ -219,7 +223,7 @@ return function ($router) {
         $r->post('/gamification/redeem/{id}', [GamificationController::class, 'redeem']);
         $r->get('/gamification/my-redemptions', [GamificationController::class, 'myRedemptions']);
 
-        // ─── Produktkatalog (Member-Ansicht + Punkte-Einlösung) ───
+        // Produktkatalog
         $r->get('/products', [ProductAgentController::class, 'memberProducts']);
         $r->post('/products/{id}/redeem', [ProductAgentController::class, 'redeemWithPoints']);
         $r->post('/products/track/{id}/click', [ProductAgentController::class, 'memberTrackClick']);
