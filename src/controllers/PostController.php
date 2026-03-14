@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Post Controller v2.0
- * UPDATE 01.03.2026: is_pinned Feld + Pin-Endpoint + Feed-Sortierung
+ * glulando.de — Post Controller v2.1
+ * v2.1: reaction_counts + my_reaction im Feed
  *
  * Endpunkte:
  * - GET    /feed              → Community Feed (paginiert, gepinnte zuerst)
@@ -20,7 +20,6 @@ use Glulando\Core\Response;
 class PostController
 {
     private Database $db;
-
     private const FEED_LIMIT = 20;
     private const MAX_CONTENT_LENGTH = 5000;
 
@@ -46,7 +45,6 @@ class PostController
             [$webapp->id]
         );
 
-        // Gepinnte zuerst, dann chronologisch
         $posts = $this->db->query(
             "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type,
                     p.likes_count, p.comments_count, p.is_pinned, p.created_at,
@@ -60,37 +58,55 @@ class PostController
         );
 
         $postIds = array_column($posts, 'id');
-        $likedSet = [];
+
+        // Meine Reaktionen laden
+        $myReactions = [];
         if (!empty($postIds)) {
-            $placeholders = implode(',', array_fill(0, count($postIds), '?'));
-            $likes = $this->db->query(
-                "SELECT post_id FROM likes WHERE user_id = ? AND post_id IN ({$placeholders})",
+            $ph = implode(',', array_fill(0, count($postIds), '?'));
+            $rows = $this->db->query(
+                "SELECT post_id, reaction_type FROM likes WHERE user_id = ? AND post_id IN ({$ph})",
                 array_merge([$user->sub], $postIds)
             );
-            foreach ($likes as $l) { $likedSet[$l->post_id] = true; }
+            foreach ($rows as $r) { $myReactions[$r->post_id] = $r->reaction_type; }
+        }
+
+        // Reaction Counts pro Post
+        $reactionCounts = [];
+        if (!empty($postIds)) {
+            $ph = implode(',', array_fill(0, count($postIds), '?'));
+            $rows = $this->db->query(
+                "SELECT post_id, reaction_type, COUNT(*) as cnt FROM likes WHERE post_id IN ({$ph}) GROUP BY post_id, reaction_type",
+                $postIds
+            );
+            foreach ($rows as $r) {
+                if (!isset($reactionCounts[$r->post_id])) $reactionCounts[$r->post_id] = [];
+                $reactionCounts[$r->post_id][$r->reaction_type] = (int) $r->cnt;
+            }
         }
 
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
 
         $items = array_map(fn($p) => [
-            'id'             => $p->id,
-            'content'        => $p->content,
-            'media_url'      => $p->media_url,
-            'media_type'     => $p->media_type,
-            'likes_count'    => (int) $p->likes_count,
-            'comments_count' => (int) $p->comments_count,
-            'is_pinned'      => (bool) ($p->is_pinned ?? 0),
-            'liked_by_me'    => isset($likedSet[$p->id]),
-            'is_mine'        => (int) $p->user_id === (int) $user->sub,
-            'is_admin'       => $isAdmin,
-            'author'         => [
+            'id'              => $p->id,
+            'content'         => $p->content,
+            'media_url'       => $p->media_url,
+            'media_type'      => $p->media_type,
+            'likes_count'     => (int) $p->likes_count,
+            'comments_count'  => (int) $p->comments_count,
+            'is_pinned'       => (bool) ($p->is_pinned ?? 0),
+            'liked_by_me'     => isset($myReactions[$p->id]),
+            'my_reaction'     => $myReactions[$p->id] ?? null,
+            'reaction_counts' => $reactionCounts[$p->id] ?? [],
+            'is_mine'         => (int) $p->user_id === (int) $user->sub,
+            'is_admin'        => $isAdmin,
+            'author'          => [
                 'id'     => $p->user_id,
                 'name'   => $p->author_name,
                 'avatar' => $p->author_avatar,
                 'role'   => $p->author_role,
             ],
-            'created_at'     => $p->created_at,
+            'created_at'      => $p->created_at,
         ], $posts);
 
         Response::success([
@@ -139,7 +155,7 @@ class PostController
             [$postId]
         );
 
-        Response::success(['post' => $this->formatPost($post, $user->sub, false)], 'Post erstellt', 201);
+        Response::success(['post' => $this->formatPost($post, $user->sub, null, [])], 'Post erstellt', 201);
     }
 
     /**
@@ -159,10 +175,18 @@ class PostController
         );
         if (!$post) { Response::error('Post nicht gefunden.', 404); }
 
-        $liked = $this->db->queryOne(
-            "SELECT id FROM likes WHERE post_id = ? AND user_id = ?",
+        $myLike = $this->db->queryOne(
+            "SELECT reaction_type FROM likes WHERE post_id = ? AND user_id = ?",
             [$postId, $user->sub]
         );
+
+        // Reaction Counts
+        $counts = [];
+        $rows = $this->db->query(
+            "SELECT reaction_type, COUNT(*) as cnt FROM likes WHERE post_id = ? GROUP BY reaction_type",
+            [$postId]
+        );
+        foreach ($rows as $r) { $counts[$r->reaction_type] = (int) $r->cnt; }
 
         $comments = $this->db->query(
             "SELECT c.id, c.user_id, c.parent_id, c.content, c.created_at,
@@ -185,7 +209,7 @@ class PostController
         ], $comments);
 
         Response::success([
-            'post'     => $this->formatPost($post, $user->sub, (bool) $liked),
+            'post'     => $this->formatPost($post, $user->sub, $myLike->reaction_type ?? null, $counts),
             'comments' => $commentItems,
         ]);
     }
@@ -238,7 +262,7 @@ class PostController
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
 
         if ((int) $post->user_id !== (int) $user->sub && !$isAdmin) {
-            Response::error('Keine Berechtigung zum Loeschen.', 403);
+            Response::error('Keine Berechtigung.', 403);
         }
 
         $this->db->execute("DELETE FROM comments WHERE post_id = ?", [$postId]);
@@ -249,7 +273,7 @@ class PostController
     }
 
     /**
-     * POST /api/v1/posts/{id}/pin — Toggle Pin (Admin only)
+     * POST /api/v1/posts/{id}/pin
      */
     public function pin(array $params): void
     {
@@ -278,25 +302,27 @@ class PostController
 
     // ─── Helpers ────────────────────────────────────────────
 
-    private function formatPost(object $post, int $currentUserId, bool $liked): array
+    private function formatPost(object $post, int $currentUserId, ?string $myReaction, array $reactionCounts): array
     {
         return [
-            'id'             => $post->id,
-            'content'        => $post->content,
-            'media_url'      => $post->media_url,
-            'media_type'     => $post->media_type,
-            'likes_count'    => (int) $post->likes_count,
-            'comments_count' => (int) $post->comments_count,
-            'is_pinned'      => (bool) ($post->is_pinned ?? 0),
-            'liked_by_me'    => $liked,
-            'is_mine'        => (int) $post->user_id === $currentUserId,
-            'author'         => [
+            'id'              => $post->id,
+            'content'         => $post->content,
+            'media_url'       => $post->media_url,
+            'media_type'      => $post->media_type,
+            'likes_count'     => (int) $post->likes_count,
+            'comments_count'  => (int) $post->comments_count,
+            'is_pinned'       => (bool) ($post->is_pinned ?? 0),
+            'liked_by_me'     => $myReaction !== null,
+            'my_reaction'     => $myReaction,
+            'reaction_counts' => $reactionCounts,
+            'is_mine'         => (int) $post->user_id === $currentUserId,
+            'author'          => [
                 'id'     => $post->user_id,
                 'name'   => $post->author_name,
                 'avatar' => $post->author_avatar ?? null,
                 'role'   => $post->author_role,
             ],
-            'created_at'     => $post->created_at,
+            'created_at'      => $post->created_at,
         ];
     }
 
