@@ -1,5 +1,6 @@
 /**
- * glulando.de — Page Builder Footer Editor v1.1
+ * glulando.de — Page Builder Footer Editor v1.2
+ * v1.2: Social-save fix, 4. Spalte "Ueber uns" mit Coach-Bild, max 4 cols
  * v1.1: renderHtml() für Bühne + Preview, Branding-Hinweis 3 Credits/Monat
  */
 (function() {
@@ -9,6 +10,7 @@
         { name: 'Premium Dark', icon: 'fa-gem', bg: '#0F172A', text: '#CBD5E1', border: 'none', layout: 'columns', cols: 3 },
         { name: 'Clean White', icon: 'fa-feather', bg: '#F9FAFB', text: '#6B7280', border: '1px solid #E5E7EB', layout: 'columns', cols: 2 },
         { name: 'Brand Color', icon: 'fa-palette', bg: '__primary__', text: '#FFFFFF', border: 'none', layout: 'columns', cols: 3 },
+        { name: 'Komplett', icon: 'fa-th', bg: '#1E293B', text: '#94A3B8', border: 'none', layout: 'columns', cols: 4 },
         { name: 'Versteckt', icon: 'fa-eye-slash', bg: 'transparent', text: '#9CA3AF', border: 'none', layout: 'hidden', cols: 0 }
     ];
     var SOCIALS = [
@@ -24,32 +26,40 @@
         var d = LPBuilder.getData();
         if (!d.globalStyles) d.globalStyles = {};
         if (!d.globalStyles.footer) d.globalStyles.footer = getDefaults();
-        return d.globalStyles.footer;
+        var fc = d.globalStyles.footer;
+        if (!fc.social) fc.social = {};
+        if (!fc.about) fc.about = {};
+        return fc;
     }
     function getDefaults() {
         return { layout:'inline', bgColor:'transparent', textColor:'#6B7280', borderTop:'1px solid #E5E7EB',
             fontSize:12, padding:12, columns:1, showPowered:true, copyrightText:'\u00a9 {year}',
             companyName:'', companyDesc:'', links:[
                 {label:'Impressum',url:'/legal/impressum'},{label:'Datenschutz',url:'/legal/datenschutz'},{label:'AGB',url:'/legal/agb'}
-            ], social:{}, adjustCookie:true, adjustSticky:true, adjustBubble:true };
+            ], social:{}, about:{title:'',text:'',image:''}, adjustCookie:true, adjustSticky:true, adjustBubble:true };
     }
-    function save(fc) { var d=LPBuilder.getData(); d.globalStyles.footer=fc; LPBuilder.render(); }
+    function save(fc) {
+        var d = LPBuilder.getData();
+        d.globalStyles.footer = JSON.parse(JSON.stringify(fc));
+        if (LPBuilder.markDirty) LPBuilder.markDirty();
+        LPBuilder.render();
+    }
     function update(key,val) { var fc=getFooterConfig(); fc[key]=val; save(fc); showPanel(); }
     function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-    /** Generates footer HTML for stage preview + iframe preview */
     function renderHtml(cfg) {
         if (!cfg) cfg = getFooterConfig();
         if (cfg.layout === 'hidden') return '';
         var tc = cfg.textColor || '#6B7280', fs = cfg.fontSize || 12, pad = cfg.padding || 12;
         var socialHtml = '';
-        var sKeys = Object.keys(cfg.social||{}).filter(function(k){return cfg.social[k];});
+        var soc = cfg.social || {};
+        var sKeys = Object.keys(soc).filter(function(k){return soc[k];});
         if (sKeys.length) {
             socialHtml = '<div style="display:flex;gap:8px;margin-top:6px">';
             sKeys.forEach(function(k) {
                 var si = SOCIALS.find(function(s){return s.key===k;});
                 if (!si) return;
-                socialHtml += '<a href="'+esc(cfg.social[k])+'" target="_blank" rel="noopener" style="width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:'+tc+'15;color:'+tc+';font-size:13px;text-decoration:none"><i class="fab '+si.icon+'"></i></a>';
+                socialHtml += '<a href="'+esc(soc[k])+'" target="_blank" rel="noopener" style="width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:'+tc+'15;color:'+tc+';font-size:13px;text-decoration:none"><i class="fab '+si.icon+'"></i></a>';
             });
             socialHtml += '</div>';
         }
@@ -57,22 +67,35 @@
         var powLine = cfg.showPowered ? '<span style="color:'+tc+'44;font-size:10px">Powered by glulando</span>' : '';
         var h = '';
         if (cfg.layout === 'columns') {
-            var cols = cfg.columns || 3;
+            var cols = Math.min(cfg.columns || 3, 4);
             h += '<div style="background:'+cfg.bgColor+';border-top:'+cfg.borderTop+';padding:'+pad+'px 16px '+Math.round(pad*0.5)+'px">';
             h += '<div style="display:grid;grid-template-columns:repeat('+cols+',1fr);gap:24px;max-width:1100px;margin:0 auto">';
+            // Spalte 1: Firma
             h += '<div>';
             if (cfg.companyName) h += '<div style="color:'+tc+';font-weight:600;font-size:'+(fs+2)+'px;margin-bottom:6px">'+esc(cfg.companyName)+'</div>';
             if (cfg.companyDesc) h += '<div style="color:'+tc+'99;font-size:'+fs+'px;line-height:1.6">'+esc(cfg.companyDesc)+'</div>';
-            h += '</div><div>';
-            h += '<div style="color:'+tc+';font-weight:600;font-size:'+(fs+1)+'px;margin-bottom:6px">Rechtliches</div>';
+            h += '</div>';
+            // Spalte 2: Rechtliches
+            h += '<div><div style="color:'+tc+';font-weight:600;font-size:'+(fs+1)+'px;margin-bottom:6px">Rechtliches</div>';
             (cfg.links||[]).forEach(function(l) {
                 h += '<a href="'+esc(l.url)+'" style="display:block;color:'+tc+'99;text-decoration:none;font-size:'+fs+'px;padding:3px 0">'+esc(l.label)+'</a>';
             });
             h += '</div>';
+            // Spalte 3: Social
             if (cols >= 3) {
                 h += '<div><div style="color:'+tc+';font-weight:600;font-size:'+(fs+1)+'px;margin-bottom:6px">Folge uns</div>'+socialHtml+'</div>';
             }
+            // Spalte 4: Ueber uns mit Coach-Bild
+            if (cols >= 4) {
+                var ab = cfg.about || {};
+                h += '<div>';
+                if (ab.image) h += '<img src="'+esc(ab.image)+'" alt="'+esc(ab.title||'')+'" style="width:64px;height:64px;border-radius:50%;object-fit:cover;margin-bottom:8px;border:2px solid '+tc+'22">';
+                if (ab.title) h += '<div style="color:'+tc+';font-weight:600;font-size:'+(fs+1)+'px;margin-bottom:4px">'+esc(ab.title)+'</div>';
+                if (ab.text) h += '<div style="color:'+tc+'99;font-size:'+fs+'px;line-height:1.5">'+esc(ab.text)+'</div>';
+                h += '</div>';
+            }
             h += '</div>';
+            // Bottom bar
             h += '<div style="border-top:1px solid '+tc+'22;margin-top:'+Math.round(pad*0.6)+'px;padding-top:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px">';
             if (yr) h += '<span style="color:'+tc+'66;font-size:'+(fs-1)+'px">'+esc(yr)+'</span>';
             h += powLine + '</div></div>';
@@ -100,7 +123,7 @@
         var h = '';
         // Presets
         h += '<div class="b-set-group"><label><i class="fas fa-magic" style="margin-right:4px;color:#8b5cf6"></i>Vorlagen</label>';
-        h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">';
+        h += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:6px">';
         PRESETS.forEach(function(p,i) {
             h += '<div onclick="LPBuilderFooter.applyPreset('+i+')" style="cursor:pointer;border:1px solid #e2e8f0;border-radius:8px;padding:8px;text-align:center;transition:all .15s;background:#fff;font-size:11px" onmouseover="this.style.borderColor=\'#8b5cf6\'" onmouseout="this.style.borderColor=\'#e2e8f0\'">'
                 + '<i class="fas '+p.icon+'" style="font-size:14px;display:block;margin-bottom:3px;color:#64748b"></i>'+p.name+'</div>';
@@ -130,6 +153,7 @@
             }
             h += '<div class="b-set-group"><label>Copyright-Text <span style="color:#94a3b8;font-size:11px">({year} = aktuelles Jahr)</span></label>'
                 + '<input type="text" value="'+esc(fc.copyrightText)+'" onchange="LPBuilderFooter.update(\'copyrightText\',this.value)"></div>';
+            // Links
             var links = fc.links || [];
             h += '<div class="b-set-group"><label>Links ('+links.length+')</label>';
             links.forEach(function(l,i) {
@@ -139,6 +163,7 @@
                     + '<button onclick="LPBuilderFooter.removeLink('+i+')" style="color:#ef4444;background:none;border:none;cursor:pointer"><i class="fas fa-times"></i></button></div>';
             });
             h += '<button class="b-set-btn-sm" onclick="LPBuilderFooter.addLink()"><i class="fas fa-plus"></i> Link</button></div>';
+            // Social Media
             h += '<div class="b-set-group"><label><i class="fab fa-instagram" style="margin-right:4px;color:#E4405F"></i>Social Media</label>';
             var soc = fc.social || {};
             SOCIALS.forEach(function(s) {
@@ -148,7 +173,25 @@
                     + '</div>';
             });
             h += '</div>';
-            // Powered by mit Kosten-Hinweis
+            // Ueber uns (Spalte 4)
+            if (fc.layout === 'columns' && (fc.columns||2) >= 4) {
+                var ab = fc.about || {};
+                h += '<div class="b-set-group" style="border:1px solid #e0e7ff;border-radius:10px;padding:12px;background:#f8faff">';
+                h += '<label><i class="fas fa-user-circle" style="margin-right:4px;color:#6366f1"></i>Ueber uns (Spalte 4)</label>';
+                h += '<div style="margin-bottom:8px"><label style="font-size:12px;color:#64748b">Titel</label>'
+                    + '<input type="text" value="'+esc(ab.title||'')+'" placeholder="z.B. Dein Coach" onchange="LPBuilderFooter.updateAbout(\'title\',this.value)"></div>';
+                h += '<div style="margin-bottom:8px"><label style="font-size:12px;color:#64748b">Text</label>'
+                    + '<textarea rows="2" placeholder="Kurze Beschreibung..." onchange="LPBuilderFooter.updateAbout(\'text\',this.value)">'+esc(ab.text||'')+'</textarea></div>';
+                h += '<div><label style="font-size:12px;color:#64748b">Bild</label>';
+                if (ab.image) {
+                    h += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'
+                        + '<img src="'+esc(ab.image)+'" style="width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid #e2e8f0">'
+                        + '<button class="b-set-btn-sm" onclick="LPBuilderFooter.updateAbout(\'image\',\'\')"><i class="fas fa-trash"></i></button></div>';
+                }
+                h += '<button class="b-set-btn-sm" onclick="LPBuilderFooter.pickAboutImage()" style="width:100%"><i class="fas fa-upload"></i> Bild hochladen</button>';
+                h += '</div></div>';
+            }
+            // Powered by
             h += '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" '+(fc.showPowered?'checked':'')+' onchange="LPBuilderFooter.update(\'showPowered\',this.checked)"> "Powered by glulando" anzeigen</label>';
             if (!fc.showPowered) {
                 h += '<div style="margin-top:6px;padding:8px 10px;background:#fef3c7;border:1px solid #f59e0b33;border-radius:8px;font-size:12px;color:#92400e">'
@@ -183,6 +226,37 @@
         updateLink: function(i,k,v) { var fc=getFooterConfig(); fc.links[i][k]=v; save(fc); },
         addLink: function() { var fc=getFooterConfig(); fc.links.push({label:'Neuer Link',url:'#'}); save(fc); showPanel(); },
         removeLink: function(i) { var fc=getFooterConfig(); fc.links.splice(i,1); save(fc); showPanel(); },
-        updateSocial: function(k,v) { var fc=getFooterConfig(); if(!fc.social)fc.social={}; fc.social[k]=v; save(fc); }
+        updateSocial: function(k,v) {
+            var fc = getFooterConfig();
+            if (!fc.social) fc.social = {};
+            fc.social[k] = v || '';
+            save(fc);
+            showPanel();
+        },
+        updateAbout: function(k,v) {
+            var fc = getFooterConfig();
+            if (!fc.about) fc.about = {};
+            fc.about[k] = v || '';
+            save(fc);
+            showPanel();
+        },
+        pickAboutImage: function() {
+            var inp = document.createElement('input');
+            inp.type = 'file'; inp.accept = 'image/*';
+            inp.onchange = function() {
+                if (!inp.files[0]) return;
+                var fd = new FormData();
+                fd.append('file', inp.files[0]);
+                fd.append('context', 'footer');
+                fetch('/api/upload', { method: 'POST', body: fd })
+                    .then(function(r) { return r.json(); })
+                    .then(function(d) {
+                        if (d.url) { window.LPBuilderFooter.updateAbout('image', d.url); }
+                        else { Toast.error('Upload fehlgeschlagen'); }
+                    })
+                    .catch(function() { Toast.error('Upload-Fehler'); });
+            };
+            inp.click();
+        }
     };
 })();
