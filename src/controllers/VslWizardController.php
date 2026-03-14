@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — VSL Wizard Controller v3.3
- * v3.3: Telephony Discovery — zeigt Telefonie-Tipps in Final-Confirm + injiziert in KI-Prompts
- * v3.2: credit_balance in Response, Voice-Preview Button in Voice-Phase
+ * glulando.de — VSL Wizard Controller v3.4
+ * v3.4: ★ Skills-Integration via SkillPromptHelper
+ * v3.3: Telephony Discovery
+ * v3.2: credit_balance in Response, Voice-Preview
  * Phasen: topic → audience → style → script → voice → cta → preview → confirm
  */
 
@@ -17,6 +18,7 @@ use Glulando\Services\TtsService;
 use Glulando\Services\VideoRenderService;
 use Glulando\Services\BunnyService;
 use Glulando\Services\TelephonyDiscoveryService;
+use Glulando\Services\SkillPromptHelper;
 
 class VslWizardController
 {
@@ -175,10 +177,6 @@ class VslWizardController
         Response::success(['vsl_id' => $vslId, 'video_url' => $videoUrl, 'credits_used' => $totalCredits, 'steps' => $steps, 'has_video' => !empty($videoUrl)]);
     }
 
-    // ═══════════════════════════════════════════════════
-    // PHASE HANDLERS
-    // ═══════════════════════════════════════════════════
-
     private function greet(int $wid): array
     {
         $providers = TtsService::availableProviders($wid);
@@ -199,8 +197,7 @@ class VslWizardController
         if ($action === 'need_help') {
             $reply = $this->aiRespond($wid, 'User weiss nicht was er verkaufen soll.', '', 'Stelle 3 einfache Fragen. Warmherzig, ermutigend.', $s);
             if (!$reply) $reply = "Kein Stress! 😊\n\nErzaehl mir: Was bietest du an? Was ist das Ergebnis fuer deine Kunden?";
-            return ['reply' => $reply, 'phase' => 'topic', 'state' => $s,
-                'buttons' => [['label' => '💡 Zeig mir Beispiele', 'action' => 'show_examples']]];
+            return ['reply' => $reply, 'phase' => 'topic', 'state' => $s, 'buttons' => [['label' => '💡 Zeig mir Beispiele', 'action' => 'show_examples']]];
         }
         if ($action === 'show_examples') {
             $examples = $this->aiSuggest($wid, "4 konkrete VSL-Themen. NUR JSON-Array mit Strings.");
@@ -208,14 +205,12 @@ class VslWizardController
         }
         if ($action === 'have_topic') return ['reply' => 'Super! Beschreib mir dein Angebot — was verkaufst du?', 'phase' => 'topic', 'state' => $s];
         if ($action && str_starts_with($action, 'select:')) $msg = substr($action, 7);
-        if (empty($msg)) return ['reply' => 'Was moechtest du verkaufen?', 'phase' => 'topic', 'state' => $s,
-            'buttons' => [['label' => '💡 Inspiration', 'action' => 'need_help']]];
+        if (empty($msg)) return ['reply' => 'Was moechtest du verkaufen?', 'phase' => 'topic', 'state' => $s, 'buttons' => [['label' => '💡 Inspiration', 'action' => 'need_help']]];
         $s['topic'] = $msg;
         $reply = $this->aiRespond($wid, "VSL-Produkt: \"{$msg}\"", $msg, "Bestatige warmherzig (1-2 Saetze). Frage nach Zielgruppe.", $s);
         if (!$reply) $reply = "**{$msg}** — starkes Angebot! 🎯\n\nWer soll dieses VSL sehen?";
         $audiences = $this->aiSuggest($wid, "Fuer \"{$msg}\": 4 Zielgruppen. NUR JSON-Array.");
-        return ['reply' => $reply, 'phase' => 'audience', 'state' => $s, 'options' => $audiences,
-            'buttons' => [['label' => '🤔 Hilf mir', 'action' => 'audience_help']]];
+        return ['reply' => $reply, 'phase' => 'audience', 'state' => $s, 'options' => $audiences, 'buttons' => [['label' => '🤔 Hilf mir', 'action' => 'audience_help']]];
     }
 
     private function handleAudience(string $msg, ?string $action, array $s, int $wid): array
@@ -229,8 +224,7 @@ class VslWizardController
         if (empty($msg)) return ['reply' => 'Wer soll dein VSL sehen?', 'phase' => 'audience', 'state' => $s];
         $s['audience'] = $msg;
         return ['reply' => "Perfekt — **{$msg}** ✅\n\nWelcher VSL-Stil passt zu deinem Angebot?",
-            'phase' => 'style', 'state' => $s, 'style_cards' => $this->getStyleCards(),
-            'buttons' => [['label' => '🤔 Welcher Stil passt?', 'action' => 'style_help']]];
+            'phase' => 'style', 'state' => $s, 'style_cards' => $this->getStyleCards(), 'buttons' => [['label' => '🤔 Welcher Stil passt?', 'action' => 'style_help']]];
     }
 
     private function handleStyle(string $msg, ?string $action, array $s, int $wid): array
@@ -244,14 +238,8 @@ class VslWizardController
         if ($action && str_starts_with($action, 'style:')) $msg = substr($action, 6);
         if (empty($msg)) return ['reply' => 'Waehle einen VSL-Stil:', 'phase' => 'style', 'state' => $s, 'style_cards' => $this->getStyleCards()];
         $s['style'] = $msg;
-        return ['reply' => "**{$msg}** — starke Wahl! ✨\n\nWie lang soll dein VSL werden?",
-            'phase' => 'script', 'state' => $s,
-            'buttons' => [
-                ['label' => '⚡ 5 Min (kurz & knackig)', 'action' => 'duration:5'],
-                ['label' => '📺 10 Min (Standard)', 'action' => 'duration:10', 'primary' => true],
-                ['label' => '🎬 20 Min (ausfuehrlich)', 'action' => 'duration:20'],
-                ['label' => '🎥 30 Min (Deep Dive)', 'action' => 'duration:30'],
-            ]];
+        return ['reply' => "**{$msg}** — starke Wahl! ✨\n\nWie lang soll dein VSL werden?", 'phase' => 'script', 'state' => $s,
+            'buttons' => [['label' => '⚡ 5 Min', 'action' => 'duration:5'], ['label' => '📺 10 Min', 'action' => 'duration:10', 'primary' => true], ['label' => '🎬 20 Min', 'action' => 'duration:20'], ['label' => '🎥 30 Min', 'action' => 'duration:30']]];
     }
 
     private function handleScript(string $msg, ?string $action, array $s, int $wid, object $user): array
@@ -259,7 +247,7 @@ class VslWizardController
         if ($action && str_starts_with($action, 'duration:')) {
             $s['duration_minutes'] = (int)substr($action, 9);
             $cost = self::CREDIT_MAP['script_gen'];
-            return ['reply' => "**{$s['duration_minutes']} Minuten** — ich schreibe jetzt dein Skript... ⏳\n\n💎 *{$cost} Credits fuer Skript-Generierung*", 'phase' => 'script', 'state' => $s, 'auto_action' => 'generate_script'];
+            return ['reply' => "**{$s['duration_minutes']} Minuten** — ich schreibe jetzt dein Skript... ⏳\n\n💎 *{$cost} Credits*", 'phase' => 'script', 'state' => $s, 'auto_action' => 'generate_script'];
         }
         if ($action === 'generate_script' || $action === 'regenerate_script') return $this->generateScript($s, $wid);
         if ($action === 'accept_script') {
@@ -273,19 +261,13 @@ class VslWizardController
             $credits = new CreditService();
             $cost = self::CREDIT_MAP['script_edit'];
             if ($credits->getBalance($user->sub, $wid) < $cost) {
-                return ['reply' => "❌ Nicht genuegend Credits fuer Bearbeitung ({$cost} Cr.).", 'phase' => 'script', 'state' => $s,
-                    'buttons' => [['label' => '✅ Skript ist perfekt!', 'action' => 'accept_script', 'primary' => true]]];
+                return ['reply' => "❌ Nicht genuegend Credits ({$cost} Cr.).", 'phase' => 'script', 'state' => $s, 'buttons' => [['label' => '✅ Perfekt!', 'action' => 'accept_script', 'primary' => true]]];
             }
             $credits->deduct($user->sub, $wid, $cost, "VSL Skript-Edit");
             $s = $this->applyScriptEdit($msg, $s, $wid);
             $wc = str_word_count($s['script']);
-            return ['reply' => "Angepasst! ✏️ ({$wc} Woerter) — *{$cost} Credits*",
-                'phase' => 'script', 'state' => $s, 'script_preview' => $s['script'],
-                'buttons' => [
-                    ['label' => '✅ Perfekt!', 'action' => 'accept_script', 'primary' => true],
-                    ['label' => "✨ Headlines ({$this->cm('headline_optimize')} Cr.)", 'action' => 'optimize_headline'],
-                    ['label' => "🔄 Neu ({$this->cm('script_gen')} Cr.)", 'action' => 'regenerate_script'],
-                ]];
+            return ['reply' => "Angepasst! ✏️ ({$wc} Woerter) — *{$cost} Credits*", 'phase' => 'script', 'state' => $s, 'script_preview' => $s['script'],
+                'buttons' => [['label' => '✅ Perfekt!', 'action' => 'accept_script', 'primary' => true], ['label' => "✨ Headlines ({$this->cm('headline_optimize')} Cr.)", 'action' => 'optimize_headline'], ['label' => "🔄 Neu ({$this->cm('script_gen')} Cr.)", 'action' => 'regenerate_script']]];
         }
         return ['reply' => 'Waehle die Dauer:', 'phase' => 'script', 'state' => $s,
             'buttons' => [['label' => '⚡ 5 Min', 'action' => 'duration:5'], ['label' => '📺 10 Min', 'action' => 'duration:10'], ['label' => '🎬 20 Min', 'action' => 'duration:20'], ['label' => '🎥 30 Min', 'action' => 'duration:30']]];
@@ -293,10 +275,7 @@ class VslWizardController
 
     private function handleVoice(string $msg, ?string $action, array $s, int $wid): array
     {
-        if ($action && str_starts_with($action, 'voice:')) {
-            $s['voice_provider'] = substr($action, 6);
-            return $this->showCtaPhase($s);
-        }
+        if ($action && str_starts_with($action, 'voice:')) { $s['voice_provider'] = substr($action, 6); return $this->showCtaPhase($s); }
         $providers = $s['available_providers'] ?? TtsService::availableProviders($wid);
         $providers = array_values(array_filter($providers, fn($p) => $p !== 'cartesia'));
         return $this->showVoiceOptions($s, $providers);
@@ -306,19 +285,17 @@ class VslWizardController
     {
         if ($action === 'skip_cta') return $this->showPreview($s, $wid);
         if ($action === 'optimize_cta') {
-            $credits = new CreditService();
-            $cost = self::CREDIT_MAP['cta_optimize'];
+            $credits = new CreditService(); $cost = self::CREDIT_MAP['cta_optimize'];
             if ($credits->getBalance($user->sub, $wid) < $cost) return ['reply' => '❌ Nicht genuegend Credits.', 'phase' => 'cta', 'state' => $s];
             $credits->deduct($user->sub, $wid, $cost, "VSL CTA-Optimierung");
             $suggestions = $this->aiSuggest($wid, "VSL: \"{$s['topic']}\", Zielgruppe: \"{$s['audience']}\". 4 kurze CTA-Button-Texte. NUR JSON-Array.");
-            return ['reply' => "Hier CTA-Vorschlaege — *{$cost} Credits*\n\nOder gib deinen eigenen ein:", 'phase' => 'cta', 'state' => $s, 'options' => $suggestions];
+            return ['reply' => "CTA-Vorschlaege — *{$cost} Credits*", 'phase' => 'cta', 'state' => $s, 'options' => $suggestions];
         }
         if ($action && str_starts_with($action, 'select:')) $msg = substr($action, 7);
         if (!empty($msg)) {
             if (str_starts_with($msg, 'http') || str_starts_with($msg, '/')) { $s['cta_url'] = $msg; return $this->showPreview($s, $wid); }
             $s['cta_text'] = $msg;
-            return ['reply' => "CTA: **{$msg}** ✅\n\nWohin soll der Button fuehren?\n\n*Gib die Ziel-URL ein:*",
-                'phase' => 'cta', 'state' => $s, 'buttons' => [['label' => '⏭ Spaeter einstellen', 'action' => 'skip_cta']]];
+            return ['reply' => "CTA: **{$msg}** ✅\n\nZiel-URL eingeben:", 'phase' => 'cta', 'state' => $s, 'buttons' => [['label' => '⏭ Spaeter', 'action' => 'skip_cta']]];
         }
         return $this->showCtaPhase($s);
     }
@@ -330,8 +307,7 @@ class VslWizardController
             'options' => ['Dunkel (Schwarz/Weiss)', 'Blau/Weiss (Vertrauen)', 'Rot/Weiss (Dringlichkeit)', 'Gruen/Weiss (Wachstum)']];
         if ($action === 'go_confirm') return $this->showFinalConfirm($s);
         if ($action && str_starts_with($action, 'select:')) {
-            $colorMap = ['Dunkel (Schwarz/Weiss)' => ['#000000','#FFFFFF'], 'Blau/Weiss (Vertrauen)' => ['#0F172A','#FFFFFF'],
-                'Rot/Weiss (Dringlichkeit)' => ['#7F1D1D','#FFFFFF'], 'Gruen/Weiss (Wachstum)' => ['#14532D','#FFFFFF']];
+            $colorMap = ['Dunkel (Schwarz/Weiss)' => ['#000000','#FFFFFF'], 'Blau/Weiss (Vertrauen)' => ['#0F172A','#FFFFFF'], 'Rot/Weiss (Dringlichkeit)' => ['#7F1D1D','#FFFFFF'], 'Gruen/Weiss (Wachstum)' => ['#14532D','#FFFFFF']];
             $colors = $colorMap[substr($action, 7)] ?? ['#000000','#FFFFFF'];
             $s['bg_color'] = $colors[0]; $s['text_color'] = $colors[1];
             return $this->showPreview($s, $wid);
@@ -348,7 +324,7 @@ class VslWizardController
     }
 
     // ═══════════════════════════════════════════════════
-    // GENERATORS
+    // GENERATORS — ★ mit Skills
     // ═══════════════════════════════════════════════════
 
     private function generateScript(array $s, int $wid): array
@@ -362,9 +338,14 @@ class VslWizardController
             'Premium & Exklusiv' => "Gehobener Ton, Exklusivitaet. Weniger Druck, mehr Sog.",
             default => "Conversion-optimiertes VSL nach PAS-Framework.",
         };
+
+        // ★ Skills als Leitplanken
+        $skillCtx = SkillPromptHelper::forWizard($wid, 'vsl');
+
         $prompt = "Schreibe ein VSL-Skript auf Deutsch.\nProdukt: \"{$s['topic']}\"\nZielgruppe: {$s['audience']}\nStil: {$s['style']}\nDauer: {$dur} Min (~{$wt} Woerter)\nAnweisung: {$si}\nStruktur: HOOK → PROBLEM → AGITATION → LOESUNG → SOCIAL PROOF → ANGEBOT+CTA → SCARCITY\nNur Sprechtext, Du-Form.\nNach --- gib JSON: {\"headline\":\"...\",\"subheadline\":\"...\",\"cta_text\":\"...\",\"exit_popup_text\":\"...\"}";
         $system = "Du bist ein Elite-VSL-Copywriter. Verkaufe emotional und ueberzeugend.";
         if ($ragCtx) { $prompt .= "\n{$ragCtx}"; $system .= " Nutze das Fachwissen."; }
+        if ($skillCtx) { $prompt .= "\n{$skillCtx}"; $system .= " Beachte die Coach-Regeln — keine Texte die gegen die definierten Grenzen verstossen."; }
 
         try {
             $result = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $wid, 0.8, 4000);
@@ -373,12 +354,7 @@ class VslWizardController
             $s['script'] = trim($parts[0]);
             if (isset($parts[1])) {
                 $meta = $this->parseJson(trim($parts[1]));
-                if ($meta) {
-                    $s['headline'] = $meta['headline'] ?? $s['topic'];
-                    $s['subheadline'] = $meta['subheadline'] ?? '';
-                    $s['cta_text'] = $meta['cta_text'] ?? 'Jetzt sichern!';
-                    $s['exit_popup_text'] = $meta['exit_popup_text'] ?? '';
-                }
+                if ($meta) { $s['headline'] = $meta['headline'] ?? $s['topic']; $s['subheadline'] = $meta['subheadline'] ?? ''; $s['cta_text'] = $meta['cta_text'] ?? 'Jetzt sichern!'; $s['exit_popup_text'] = $meta['exit_popup_text'] ?? ''; }
             }
         } catch (\Throwable $e) {
             $s['script'] = "[Skript konnte nicht generiert werden. Bitte erneut versuchen.]";
@@ -388,26 +364,16 @@ class VslWizardController
         $wc = str_word_count($s['script']); $est = round($wc / 140, 1);
         return ['reply' => "Dein VSL-Skript ist fertig! ✍️\n\n📊 **{$wc} Woerter** (~{$est} Min)\n📌 Headline: **{$s['headline']}**\n🎯 CTA: {$s['cta_text']}\n\n💡 Aenderungen beschreiben oder Skript uebernehmen.",
             'phase' => 'script', 'state' => $s, 'script_preview' => $s['script'],
-            'buttons' => [
-                ['label' => '✅ Skript ist perfekt!', 'action' => 'accept_script', 'primary' => true],
-                ['label' => "✨ Headlines ({$this->cm('headline_optimize')} Cr.)", 'action' => 'optimize_headline'],
-                ['label' => "🔄 Neu ({$this->cm('script_gen')} Cr.)", 'action' => 'regenerate_script'],
-            ]];
+            'buttons' => [['label' => '✅ Perfekt!', 'action' => 'accept_script', 'primary' => true], ['label' => "✨ Headlines ({$this->cm('headline_optimize')} Cr.)", 'action' => 'optimize_headline'], ['label' => "🔄 Neu ({$this->cm('script_gen')} Cr.)", 'action' => 'regenerate_script']]];
     }
 
     private function optimizeHeadline(array $s, int $wid, object $user): array
     {
-        $credits = new CreditService();
-        $cost = self::CREDIT_MAP['headline_optimize'];
-        if ($credits->getBalance($user->sub, $wid) < $cost) {
-            return ['reply' => '❌ Nicht genuegend Credits.', 'phase' => 'script', 'state' => $s,
-                'buttons' => [['label' => '✅ Skript uebernehmen', 'action' => 'accept_script', 'primary' => true]]];
-        }
+        $credits = new CreditService(); $cost = self::CREDIT_MAP['headline_optimize'];
+        if ($credits->getBalance($user->sub, $wid) < $cost) return ['reply' => '❌ Nicht genuegend Credits.', 'phase' => 'script', 'state' => $s, 'buttons' => [['label' => '✅ Uebernehmen', 'action' => 'accept_script', 'primary' => true]]];
         $credits->deduct($user->sub, $wid, $cost, "VSL Headline-Optimierung");
-        $headlines = $this->aiSuggest($wid, "VSL: \"{$s['topic']}\", Zielgruppe: \"{$s['audience']}\". 4 starke VSL-Headlines. Emotional, Benefit-getrieben. NUR JSON-Array.");
-        return ['reply' => "Hier 4 Headline-Vorschlaege — *{$cost} Credits* ✨", 'phase' => 'script', 'state' => $s,
-            'options' => $headlines, 'script_preview' => $s['script'],
-            'buttons' => [['label' => '✅ Skript uebernehmen', 'action' => 'accept_script', 'primary' => true]]];
+        $headlines = $this->aiSuggest($wid, "VSL: \"{$s['topic']}\", Zielgruppe: \"{$s['audience']}\". 4 starke Headlines. NUR JSON-Array.");
+        return ['reply' => "4 Headline-Vorschlaege — *{$cost} Credits* ✨", 'phase' => 'script', 'state' => $s, 'options' => $headlines, 'script_preview' => $s['script'], 'buttons' => [['label' => '✅ Uebernehmen', 'action' => 'accept_script', 'primary' => true]]];
     }
 
     private function applyScriptEdit(string $msg, array $s, int $wid): array
@@ -422,125 +388,63 @@ class VslWizardController
         return $s;
     }
 
-    // ═══════════════════════════════════════════════════
-    // VOICE + CTA + PREVIEW
-    // ═══════════════════════════════════════════════════
-
     private function showVoiceOptions(array $s, array $providers): array
     {
-        $dur = (int)($s['duration_minutes'] ?? 10);
-        $buttons = [];
+        $dur = (int)($s['duration_minutes'] ?? 10); $buttons = [];
         $costInfo = "🎤 **Voice-Over Optionen** ({$dur} Min):\n\n";
-        $meta = [
-            'openai'     => ['emoji' => '🔊', 'label' => 'OpenAI TTS', 'desc' => 'Natuerlich, klar'],
-            'google'     => ['emoji' => '💰', 'label' => 'Google TTS', 'desc' => 'Guenstig, solide'],
-            'elevenlabs' => ['emoji' => '🎤', 'label' => 'ElevenLabs', 'desc' => 'Premium, Voice Clone'],
-        ];
+        $meta = ['openai' => ['emoji' => '🔊', 'label' => 'OpenAI TTS', 'desc' => 'Natuerlich, klar'], 'google' => ['emoji' => '💰', 'label' => 'Google TTS', 'desc' => 'Guenstig, solide'], 'elevenlabs' => ['emoji' => '🎤', 'label' => 'ElevenLabs', 'desc' => 'Premium, Voice Clone']];
         foreach (['openai', 'google', 'elevenlabs'] as $p) {
             if (!in_array($p, $providers)) continue;
-            $m = $meta[$p]; $vc = $this->voiceCredits($p, $dur);
-            $tc = self::CREDIT_MAP['script_gen'] + $vc + self::CREDIT_MAP['video_render'];
-            $eur = number_format($tc * 0.09, 2, ',', '.');
+            $m = $meta[$p]; $vc = $this->voiceCredits($p, $dur); $tc = self::CREDIT_MAP['script_gen'] + $vc + self::CREDIT_MAP['video_render']; $eur = number_format($tc * 0.09, 2, ',', '.');
             $costInfo .= "• **{$m['label']}** ({$m['desc']}) — **{$tc} Cr.** (~€{$eur})\n";
             $btn = ['label' => "{$m['emoji']} {$m['label']} ({$tc} Cr.)", 'action' => "voice:{$p}"];
             if ($p === 'openai') $btn['primary'] = true;
             $buttons[] = $btn;
         }
-        foreach (['openai', 'google', 'elevenlabs'] as $p) {
-            if (!in_array($p, $providers)) continue;
-            $buttons[] = ['label' => "🎧 {$meta[$p]['label']} anhoeren", 'action' => "preview:{$p}"];
-        }
+        foreach (['openai', 'google', 'elevenlabs'] as $p) { if (in_array($p, $providers)) $buttons[] = ['label' => "🎧 {$meta[$p]['label']} anhoeren", 'action' => "preview:{$p}"]; }
         $sc = self::CREDIT_MAP['script_gen'];
         $costInfo .= "\n📝 **Nur Skript** — **{$sc} Cr.** (~€" . number_format($sc * 0.09, 2, ',', '.') . ")\n";
         $buttons[] = ['label' => "📝 Nur Skript ({$sc} Cr.)", 'action' => 'voice:none'];
-        return ['reply' => "Skript steht! 📝\n\nSoll ich ein fertiges Video mit Voice-Over erstellen?\n\n{$costInfo}\n💡 *Klick \"anhoeren\" fuer eine kostenlose 30-Sek Vorhoerprobe!*",
-            'phase' => 'voice', 'state' => $s, 'buttons' => $buttons];
+        return ['reply' => "Skript steht! 📝\n\nSoll ich ein fertiges Video erstellen?\n\n{$costInfo}", 'phase' => 'voice', 'state' => $s, 'buttons' => $buttons];
     }
 
     private function showCtaPhase(array $s): array
     {
-        $ct = $s['cta_text'] ?? 'Jetzt sichern!';
-        $cost = self::CREDIT_MAP['cta_optimize'];
-        return ['reply' => "Fast fertig! 🎯\n\nDein CTA-Button: **\"{$ct}\"**\n\n*Gib die Ziel-URL ein (Digistore24, Stripe, eigene Seite):*",
-            'phase' => 'cta', 'state' => $s,
+        $ct = $s['cta_text'] ?? 'Jetzt sichern!'; $cost = self::CREDIT_MAP['cta_optimize'];
+        return ['reply' => "Fast fertig! 🎯\n\nCTA-Button: **\"{$ct}\"**\n\n*Ziel-URL eingeben:*", 'phase' => 'cta', 'state' => $s,
             'buttons' => [['label' => "✨ CTA optimieren ({$cost} Cr.)", 'action' => 'optimize_cta'], ['label' => '⏭ Spaeter', 'action' => 'skip_cta']]];
     }
 
     private function showPreview(array $s, int $wid): array
     {
-        $tc = $this->calcTotalCredits($s);
-        $eur = number_format($tc * 0.09, 2, ',', '.');
+        $tc = $this->calcTotalCredits($s); $eur = number_format($tc * 0.09, 2, ',', '.');
         $voice = $s['voice_provider'] ?? 'none';
         $vl = match ($voice) { 'elevenlabs' => 'ElevenLabs', 'openai' => 'OpenAI TTS', 'google' => 'Google TTS', default => 'Kein Audio' };
         return ['reply' => "**VSL-Vorschau** 👇", 'phase' => 'preview', 'state' => $s,
-            'vsl_preview' => ['headline' => $s['headline'] ?? '', 'subheadline' => $s['subheadline'] ?? '',
-                'cta_text' => $s['cta_text'] ?? 'Jetzt sichern!', 'bg_color' => $s['bg_color'] ?? '#000000',
-                'text_color' => $s['text_color'] ?? '#FFFFFF', 'duration' => $s['duration_minutes'] ?? 10,
-                'voice' => $vl, 'has_video' => $voice !== 'none', 'total_credits' => $tc],
-            'buttons' => [
-                ['label' => "🚀 VSL erstellen ({$tc} Cr. / ~€{$eur})", 'action' => 'go_confirm', 'primary' => true],
-                ['label' => '✏️ Headline aendern', 'action' => 'edit_headline'],
-                ['label' => '🎨 Farben aendern', 'action' => 'edit_colors'],
-            ]];
+            'vsl_preview' => ['headline' => $s['headline'] ?? '', 'subheadline' => $s['subheadline'] ?? '', 'cta_text' => $s['cta_text'] ?? 'Jetzt sichern!', 'bg_color' => $s['bg_color'] ?? '#000000', 'text_color' => $s['text_color'] ?? '#FFFFFF', 'duration' => $s['duration_minutes'] ?? 10, 'voice' => $vl, 'has_video' => $voice !== 'none', 'total_credits' => $tc],
+            'buttons' => [['label' => "🚀 VSL erstellen ({$tc} Cr. / ~€{$eur})", 'action' => 'go_confirm', 'primary' => true], ['label' => '✏️ Headline', 'action' => 'edit_headline'], ['label' => '🎨 Farben', 'action' => 'edit_colors']]];
     }
 
-    /**
-     * v3.3: Final-Confirm mit optionalem Telefonie-Hinweis
-     */
     private function showFinalConfirm(array $s): array
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
-        $tc = $this->calcTotalCredits($s);
-        $eur = number_format($tc * 0.09, 2, ',', '.');
-        $voice = $s['voice_provider'] ?? 'none';
-        $dur = (int)($s['duration_minutes'] ?? 10);
+        $tc = $this->calcTotalCredits($s); $eur = number_format($tc * 0.09, 2, ',', '.');
+        $voice = $s['voice_provider'] ?? 'none'; $dur = (int)($s['duration_minutes'] ?? 10);
         $bd = "📝 Skript: " . self::CREDIT_MAP['script_gen'] . " Cr.";
-        if ($voice !== 'none') {
-            $bd .= "\n🎤 Voice {$dur}min ({$voice}): " . $this->voiceCredits($voice, $dur) . " Cr.";
-            $bd .= "\n🎥 Video + Hosting: " . self::CREDIT_MAP['video_render'] . " Cr.";
-        }
-
+        if ($voice !== 'none') { $bd .= "\n🎤 Voice {$dur}min ({$voice}): " . $this->voiceCredits($voice, $dur) . " Cr."; $bd .= "\n🎥 Video: " . self::CREDIT_MAP['video_render'] . " Cr."; }
         $msg = "Letzte Bestaetigung:\n\n{$bd}\n\n💎 **Gesamt: {$tc} Credits (~€{$eur})**";
-
-        // v3.3: Telefonie-Hinweis
-        if (empty($s['_phone_hint_shown'])) {
-            $phoneHint = TelephonyDiscoveryService::getWizardHint($wid, 'vsl');
-            if ($phoneHint) {
-                $msg .= "\n\n" . $phoneHint;
-                $s['_phone_hint_shown'] = true;
-            }
-        }
-
+        if (empty($s['_phone_hint_shown'])) { $phoneHint = TelephonyDiscoveryService::getWizardHint($wid, 'vsl'); if ($phoneHint) { $msg .= "\n\n" . $phoneHint; $s['_phone_hint_shown'] = true; } }
         $msg .= "\n\nBereit?";
-
-        return ['reply' => $msg, 'phase' => 'confirm', 'state' => $s,
-            'buttons' => [['label' => "🚀 Ja, VSL erstellen!", 'action' => 'confirm_create', 'primary' => true], ['label' => '← Zurueck', 'action' => 'back']]];
+        return ['reply' => $msg, 'phase' => 'confirm', 'state' => $s, 'buttons' => [['label' => "🚀 Ja, erstellen!", 'action' => 'confirm_create', 'primary' => true], ['label' => '← Zurueck', 'action' => 'back']]];
     }
-
-    // ═══════════════════════════════════════════════════
-    // HELPERS
-    // ═══════════════════════════════════════════════════
 
     private function cm(string $key): int { return self::CREDIT_MAP[$key] ?? 0; }
-
-    private function getStyleCards(): array
-    {
-        return [
-            ['id' => 'Emotional & Storytelling', 'icon' => '💔', 'title' => 'Emotional & Storytelling', 'desc' => 'Persoenliche Geschichte, Transformation'],
-            ['id' => 'Direkt & Faktenbasiert', 'icon' => '📊', 'title' => 'Direkt & Faktenbasiert', 'desc' => 'Zahlen, Ergebnisse, Autoritaet'],
-            ['id' => 'Problem → Loesung (Klassisch)', 'icon' => '🎯', 'title' => 'Problem → Loesung', 'desc' => 'PAS-Framework, Schmerz → Loesung'],
-            ['id' => 'Premium & Exklusiv', 'icon' => '👑', 'title' => 'Premium & Exklusiv', 'desc' => 'Gehobener Ton, Sog statt Druck'],
-        ];
-    }
+    private function getStyleCards(): array { return [['id' => 'Emotional & Storytelling', 'icon' => '💔', 'title' => 'Emotional & Storytelling', 'desc' => 'Persoenliche Geschichte'], ['id' => 'Direkt & Faktenbasiert', 'icon' => '📊', 'title' => 'Direkt & Faktenbasiert', 'desc' => 'Zahlen, Autoritaet'], ['id' => 'Problem → Loesung (Klassisch)', 'icon' => '🎯', 'title' => 'Problem → Loesung', 'desc' => 'PAS-Framework'], ['id' => 'Premium & Exklusiv', 'icon' => '👑', 'title' => 'Premium & Exklusiv', 'desc' => 'Gehobener Ton']]; }
 
     private function calcTotalCredits(array $s): int
     {
-        $total = self::CREDIT_MAP['script_gen'];
-        $voice = $s['voice_provider'] ?? 'none';
-        if ($voice !== 'none') {
-            $total += $this->voiceCredits($voice, (int)($s['duration_minutes'] ?? 10));
-            $total += self::CREDIT_MAP['video_render'];
-        }
+        $total = self::CREDIT_MAP['script_gen']; $voice = $s['voice_provider'] ?? 'none';
+        if ($voice !== 'none') { $total += $this->voiceCredits($voice, (int)($s['duration_minutes'] ?? 10)); $total += self::CREDIT_MAP['video_render']; }
         return $total;
     }
 
@@ -548,7 +452,10 @@ class VslWizardController
     {
         $ragCtx = $this->getRagContext($wid, $state, $msg);
         $phoneBlock = TelephonyDiscoveryService::getWizardPromptBlock($wid, 'vsl');
+        // ★ Skills auch in Chat-Antworten beachten
+        $skillCtx = SkillPromptHelper::forWizard($wid, 'vsl');
         $system = "Freundlicher VSL-Experte. Deutsch, Du-Form. Kurz (2-4 Saetze), max 1-2 Emojis.\n{$inst}{$phoneBlock}";
+        if ($skillCtx) $system .= "\n{$skillCtx}";
         $content = "Kontext: {$ctx}\nUser: \"{$msg}\"";
         if ($ragCtx) $content .= "\n{$ragCtx}";
         try { $r = $this->ai->chat($system, [['role' => 'user', 'content' => $content]], '', $wid, 0.8, 300); return trim($r['content'] ?? ''); }
@@ -557,27 +464,17 @@ class VslWizardController
 
     private function aiSuggest(int $wid, string $prompt): array
     {
-        try {
-            $result = $this->ai->chat('NUR JSON-Array von Strings.', [['role' => 'user', 'content' => $prompt]], '', $wid, 0.9, 512);
-            $parsed = $this->parseJson($result['content']);
-            if (is_array($parsed) && count($parsed) > 0) return array_slice($parsed, 0, 4);
-        } catch (\Throwable $e) {}
+        try { $result = $this->ai->chat('NUR JSON-Array von Strings.', [['role' => 'user', 'content' => $prompt]], '', $wid, 0.9, 512); $parsed = $this->parseJson($result['content']); if (is_array($parsed) && count($parsed) > 0) return array_slice($parsed, 0, 4); } catch (\Throwable $e) {}
         return ['Online-Kurs vermarkten', 'Coaching-Paket verkaufen', '1:1 Beratung anbieten', 'Digitales Produkt launchen'];
     }
 
     private function parseJson(string $content): ?array
     {
-        $clean = preg_replace('/^```(?:json)?\s*/m', '', $content);
-        $clean = preg_replace('/\s*```$/m', '', trim($clean));
+        $clean = preg_replace('/^```(?:json)?\s*/m', '', preg_replace('/\s*```$/m', '', trim($content)));
         $parsed = json_decode($clean, true);
         if (!$parsed && preg_match('/[\[\{][\s\S]*[\]\}]/m', $clean, $m)) $parsed = json_decode($m[0], true);
         return $parsed;
     }
 
-    private function getAuthUser(): object
-    {
-        $u = $GLOBALS['auth_user'] ?? null;
-        if (!$u) { Response::error('Nicht autorisiert', 401); exit; }
-        return $u;
-    }
+    private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
 }
