@@ -1,7 +1,7 @@
 /**
- * glulando.de — Page Builder Footer Editor v1.5
+ * glulando.de — Page Builder Footer Editor v1.6
+ * v1.6: Array→Object fix for social/about ([] from DB is truthy, keys lost on stringify)
  * v1.5: Upload-fix: raw fetch to /api/v1/admin/lp-builder/upload (no id), Bearer token
- * v1.4: flushSocialDOM before re-render
  */
 (function() {
     var PRESETS = [
@@ -27,8 +27,9 @@
         if (!d.globalStyles) d.globalStyles = {};
         if (!d.globalStyles.footer) d.globalStyles.footer = getDefaults();
         var fc = d.globalStyles.footer;
-        if (!fc.social) fc.social = {};
-        if (!fc.about) fc.about = {};
+        // FIX: DB liefert [] statt {} — Array ist truthy, aber JSON.stringify droppt String-Keys!
+        if (!fc.social || Array.isArray(fc.social)) fc.social = {};
+        if (!fc.about || Array.isArray(fc.about)) fc.about = {};
         return fc;
     }
     function getDefaults() {
@@ -57,7 +58,6 @@
     function update(key, val) { flushSocialDOM(); var fc = getFooterConfig(); fc[key] = val; save(fc); showPanel(); }
     function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-    /** Upload helper: raw fetch mit Bearer token, kein Content-Type (Browser setzt multipart) */
     async function uploadImage(file) {
         var fd = new FormData();
         fd.append('image', file);
@@ -159,7 +159,6 @@
             h += '<div class="b-set-group"><label>Links ('+links.length+')</label>';
             links.forEach(function(l,i) { h += '<div style="display:flex;gap:4px;margin-bottom:4px"><input type="text" value="'+esc(l.label)+'" placeholder="Label" style="width:35%" onchange="LPBuilderFooter.updateLink('+i+',\'label\',this.value)"><input type="text" value="'+esc(l.url)+'" placeholder="URL" style="flex:1" onchange="LPBuilderFooter.updateLink('+i+',\'url\',this.value)"><button onclick="LPBuilderFooter.removeLink('+i+')" style="color:#ef4444;background:none;border:none;cursor:pointer"><i class="fas fa-times"></i></button></div>'; });
             h += '<button class="b-set-btn-sm" onclick="LPBuilderFooter.addLink()"><i class="fas fa-plus"></i> Link</button></div>';
-            // Social
             h += '<div class="b-set-group"><label><i class="fab fa-instagram" style="margin-right:4px;color:#E4405F"></i>Social Media</label>';
             var soc = fc.social||{};
             SOCIALS.forEach(function(s) {
@@ -167,7 +166,6 @@
                 h += '<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><i class="fab '+s.icon+'" style="width:22px;text-align:center;color:'+s.color+';font-size:15px"></i><input type="text" value="'+esc(val)+'" placeholder="'+s.label+' URL" style="flex:1;font-size:12px;'+(val?'border-color:#22c55e':'')+'" id="ftr-soc-'+s.key+'"></div>';
             });
             h += '<button onclick="LPBuilderFooter.saveSocials()" style="width:100%;margin-top:4px;background:#8b5cf6;color:#fff;border:none;padding:10px;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px"><i class="fas fa-save" style="margin-right:4px"></i>Social Links speichern</button></div>';
-            // Spalte 4
             if (fc.layout === 'columns' && (fc.columns||2) >= 4) {
                 var ab = fc.about||{};
                 h += '<div class="b-set-group" style="border:1px solid #e0e7ff;border-radius:10px;padding:12px;background:#f8faff">';
@@ -197,7 +195,7 @@
         addLink: function() { flushSocialDOM(); var fc=getFooterConfig(); fc.links.push({label:'Neuer Link',url:'#'}); save(fc); showPanel(); },
         removeLink: function(i) { flushSocialDOM(); var fc=getFooterConfig(); fc.links.splice(i,1); save(fc); showPanel(); },
         saveSocials: function() { flushSocialDOM(); save(getFooterConfig()); Toast.success('Social Links gespeichert'); showPanel(); },
-        updateAbout: function(k,v) { flushSocialDOM(); var fc=getFooterConfig(); if(!fc.about)fc.about={}; fc.about[k]=v||''; save(fc); if(k==='image')showPanel(); },
+        updateAbout: function(k,v) { flushSocialDOM(); var fc=getFooterConfig(); if(!fc.about||Array.isArray(fc.about))fc.about={}; fc.about[k]=v||''; save(fc); if(k==='image')showPanel(); },
         pickAboutImage: function() {
             var inp = document.createElement('input');
             inp.type = 'file'; inp.accept = 'image/*';
