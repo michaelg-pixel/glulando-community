@@ -1,5 +1,6 @@
 /**
- * glulando.de — Cookie Banner V2 v1.2
+ * glulando.de — Cookie Banner V2 v1.3
+ * v1.3: replace redundant reject-all with DSGVO settings button
  * v1.2: working toggles, reject color editable, single icon fix
  */
 (function() {
@@ -9,8 +10,7 @@ var COOKIE_DEFAULTS = {
     variant: 'modern_bar',
     text: 'Wir verwenden Cookies, um dir die bestmoegliche Erfahrung auf unserer Website zu bieten.',
     btn_accept: 'Alle akzeptieren',
-    btn_decline: 'Nur notwendige',
-    btn_reject_all: 'Alles ablehnen',
+    btn_decline: 'Ablehnen',
     btn_settings: 'Einstellungen',
     show_settings_btn: true,
     position: 'bottom',
@@ -19,7 +19,7 @@ var COOKIE_DEFAULTS = {
     bg_color: '',
     btn_accept_color: '#10b981',
     btn_decline_color: '',
-    btn_reject_color: '#dc2626',
+    btn_settings_color: '',
     overlay: false,
     icon: true
 };
@@ -45,16 +45,17 @@ function btnAccept(c) {
     var bg = c.btn_accept_color || '#10b981';
     return '<span style="background:' + bg + ';color:#fff;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-block">' + E(c.btn_accept || 'Alle akzeptieren') + '</span>';
 }
-function btnRejectAll(c) {
-    var bg = c.btn_reject_color || '#dc2626';
-    return '<span style="background:' + bg + ';color:#fff;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-block">' + E(c.btn_reject_all || 'Alles ablehnen') + '</span>';
+function btnSettings(c) {
+    var bg = c.btn_settings_color || '';
+    var s = bg ? 'background:' + bg + ';color:#fff;' : 'background:transparent;color:inherit;border:1px solid rgba(148,163,184,.4);';
+    return '<span style="' + s + 'padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px"><i class="fas fa-cog" style="font-size:12px"></i>' + E(c.btn_settings || 'Einstellungen') + '</span>';
 }
 function btnDecline(c) {
     var bg = c.btn_decline_color || '';
     var s = bg ? 'background:' + bg + ';color:#fff;' : 'background:#475569;color:#fff;';
-    return '<span style="' + s + 'padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-block">' + E(c.btn_decline || 'Nur notwendige') + '</span>';
+    return '<span style="' + s + 'padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-block">' + E(c.btn_decline || 'Ablehnen') + '</span>';
 }
-function btnGroup(c) { return btnRejectAll(c) + btnDecline(c) + btnAccept(c); }
+function btnGroup(c) { return btnSettings(c) + btnDecline(c) + btnAccept(c); }
 function linkDs(c) {
     return '<a href="' + E(c.link_url || '#') + '" style="color:inherit;opacity:.6;text-decoration:underline;font-size:12px" target="_blank">' + E(c.link_text || 'Datenschutz') + '</a>';
 }
@@ -65,7 +66,6 @@ function cookieIcon() {
 /* Working toggle switch HTML */
 function toggleSwitch(checked, disabled) {
     var bg = checked ? '#10b981' : '#d1d5db';
-    var left = checked ? '20px' : '2px';
     var cur = disabled ? 'default' : 'pointer';
     var chk = checked ? ' checked' : '';
     var dis = disabled ? ' disabled' : '';
@@ -92,7 +92,7 @@ var VARIANTS = {
             + (c.icon !== false ? '<div style="margin-bottom:12px">' + cookieIcon() + '</div>' : '')
             + '<div style="font-weight:700;font-size:17px;margin-bottom:8px">Cookie-Einstellungen</div>'
             + '<div style="font-size:13px;line-height:1.6;opacity:.8;margin-bottom:16px">' + E(c.text || '') + ' ' + linkDs(c) + '</div>'
-            + '<div style="display:flex;flex-direction:column;gap:8px">' + btnAccept(c) + btnDecline(c) + btnRejectAll(c) + '</div></div>';
+            + '<div style="display:flex;flex-direction:column;gap:8px">' + btnAccept(c) + btnDecline(c) + btnSettings(c) + '</div></div>';
     },
     glass: function(c) {
         var bg = c.bg_color || 'rgba(30,41,59,0.85)';
@@ -135,12 +135,15 @@ var VARIANTS = {
                 + '<div style="font-size:12px;opacity:.6;margin-top:2px">' + cat[1] + '</div></div>'
                 + toggleSwitch(cat[2], cat[3]) + '</div>';
         }).join('');
+        var saveBg = c.btn_decline_color || '#475569';
         return '<div style="background:' + bg + ';border-radius:20px;padding:28px;max-width:460px;margin:0 auto;box-shadow:0 20px 60px rgba(0,0,0,.15);color:' + txt + '">'
             + (c.icon !== false ? '<div style="text-align:center;margin-bottom:12px">' + cookieIcon() + '</div>' : '')
             + '<div style="font-weight:700;font-size:18px;text-align:center;margin-bottom:6px">Cookie-Einstellungen</div>'
             + '<div style="font-size:13px;line-height:1.6;opacity:.8;text-align:center;margin-bottom:16px">' + E(c.text || '') + ' ' + linkDs(c) + '</div>'
             + '<div style="margin-bottom:20px">' + catHtml + '</div>'
-            + '<div style="display:flex;gap:8px">' + btnRejectAll(c) + btnDecline(c) + btnAccept(c) + '</div></div>';
+            + '<div style="display:flex;gap:8px">'
+            + '<span style="background:' + saveBg + ';color:#fff;padding:10px 20px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-block;flex:1;text-align:center">Auswahl speichern</span>'
+            + btnAccept(c) + '</div></div>';
     }
 };
 
@@ -203,18 +206,20 @@ function cookieSettingsPanel(c) {
 
     h += '<div class="b-set-group"><label>Banner-Text</label><textarea rows="3" onchange="LPBuilderSettings.updateEl(\'content\',\'text\',this.value)">' + esc(c.text || '') + '</textarea></div>';
 
-    /* Buttons */
+    /* Akzeptieren-Button */
     h += '<div class="b-set-group"><label><i class="fas fa-check-circle" style="color:#10b981;margin-right:4px"></i>Akzeptieren-Button</label>'
         + '<input type="text" value="' + esc(c.btn_accept || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_accept\',this.value)">'
         + '<div style="display:flex;gap:6px;margin-top:6px"><input type="color" value="' + (c.btn_accept_color || '#10b981') + '" style="width:44px;height:32px" onchange="LPBuilderCookieV2.toggle(\'btn_accept_color\',this.value)"><input type="text" value="' + esc(c.btn_accept_color || '') + '" style="flex:1;font-size:12px" onchange="LPBuilderCookieV2.toggle(\'btn_accept_color\',this.value)"></div></div>';
 
-    h += '<div class="b-set-group"><label>Nur notwendige-Button</label>'
+    /* Ablehnen-Button */
+    h += '<div class="b-set-group"><label><i class="fas fa-ban" style="color:#475569;margin-right:4px"></i>Ablehnen-Button</label>'
         + '<input type="text" value="' + esc(c.btn_decline || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_decline\',this.value)">'
         + '<div style="display:flex;gap:6px;margin-top:6px"><input type="color" value="' + (c.btn_decline_color || '#475569') + '" style="width:44px;height:32px" onchange="LPBuilderCookieV2.toggle(\'btn_decline_color\',this.value)"><input type="text" value="' + esc(c.btn_decline_color || '') + '" style="flex:1;font-size:12px" onchange="LPBuilderCookieV2.toggle(\'btn_decline_color\',this.value)"></div></div>';
 
-    h += '<div class="b-set-group"><label><i class="fas fa-ban" style="color:#dc2626;margin-right:4px"></i>Alles ablehnen-Button</label>'
-        + '<input type="text" value="' + esc(c.btn_reject_all || 'Alles ablehnen') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_reject_all\',this.value)">'
-        + '<div style="display:flex;gap:6px;margin-top:6px"><input type="color" value="' + (c.btn_reject_color || '#dc2626') + '" style="width:44px;height:32px" onchange="LPBuilderCookieV2.toggle(\'btn_reject_color\',this.value)"><input type="text" value="' + esc(c.btn_reject_color || '') + '" style="flex:1;font-size:12px" onchange="LPBuilderCookieV2.toggle(\'btn_reject_color\',this.value)"></div></div>';
+    /* Einstellungen-Button (DSGVO) */
+    h += '<div class="b-set-group"><label><i class="fas fa-cog" style="color:#8b5cf6;margin-right:4px"></i>Einstellungen-Button (DSGVO)</label>'
+        + '<input type="text" value="' + esc(c.btn_settings || 'Einstellungen') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'btn_settings\',this.value)">'
+        + '<div style="display:flex;gap:6px;margin-top:6px"><input type="color" value="' + (c.btn_settings_color || '#64748b') + '" style="width:44px;height:32px" onchange="LPBuilderCookieV2.toggle(\'btn_settings_color\',this.value)"><input type="text" value="' + esc(c.btn_settings_color || '') + '" style="flex:1;font-size:12px" onchange="LPBuilderCookieV2.toggle(\'btn_settings_color\',this.value)"></div></div>';
 
     h += '<hr style="border:none;border-top:1px solid #e2e8f0;margin:12px 0">';
     h += '<div class="b-set-group"><label>Datenschutz-URL</label><input type="text" value="' + esc(c.link_url || '') + '" onchange="LPBuilderSettings.updateEl(\'content\',\'link_url\',this.value)"></div>';
