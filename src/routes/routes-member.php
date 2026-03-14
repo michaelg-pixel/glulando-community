@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v3.0 (Auth Required, kein Admin)
- * v3.0: ContentFlow Strategy Wizard Chat Endpoint
+ * glulando — Member Routes v4.0 (Auth Required, kein Admin)
+ * v4.0: SmartCRM mit eigenem CrmController + KI-Wizard + Telefonie
  */
 
 use Glulando\Controllers\AuthController;
@@ -25,7 +25,7 @@ use Glulando\Controllers\QuizController;
 use Glulando\Controllers\QuizRagController;
 use Glulando\Controllers\SupportController;
 use Glulando\Controllers\ComplianceController;
-use Glulando\Controllers\AddOnController;
+use Glulando\Controllers\CrmController;
 use Glulando\Controllers\ContentCalendarController;
 use Glulando\Controllers\ContentAutoPilotController;
 use Glulando\Controllers\ContentStrategyWizardController;
@@ -192,17 +192,23 @@ return function ($router) {
         $r->patch('/content-calendar/{id}/publish', [ContentCalendarController::class, 'publish']);
         $r->delete('/content-calendar/{id}', [ContentCalendarController::class, 'delete']);
 
-        $r->get('/crm/leads', [AddOnController::class, 'crmLeads']);
-        $r->post('/crm/leads', [AddOnController::class, 'crmCreateLead']);
-        $r->patch('/crm/leads/{id}', [AddOnController::class, 'crmUpdateLead']);
-        $r->delete('/crm/leads/{id}', [AddOnController::class, 'crmDeleteLead']);
-        $r->get('/crm/leads/{id}/activities', [AddOnController::class, 'crmActivities']);
-        $r->post('/crm/leads/{id}/activities', [AddOnController::class, 'crmAddActivity']);
-        $r->post('/crm/leads/{id}/ai-score', [AddOnController::class, 'crmAiScore']);
-        $r->post('/crm/leads/{id}/ai-email', [AddOnController::class, 'crmAiEmail']);
-        $r->get('/crm/pipeline', [AddOnController::class, 'crmPipeline']);
-        $r->get('/crm/stats', [AddOnController::class, 'crmStats']);
-        $r->post('/crm/import', [AddOnController::class, 'crmImport']);
+        // SmartCRM — Pipeline, Leads, KI-Wizard, Telefonie
+        $r->get('/crm/pipeline', [CrmController::class, 'pipeline']);
+        $r->get('/crm/stats', [CrmController::class, 'stats']);
+        $r->get('/crm/leads', [CrmController::class, 'leads']);
+        $r->post('/crm/leads', [CrmController::class, 'createLead']);
+        $r->get('/crm/leads/{id}', [CrmController::class, 'showLead']);
+        $r->patch('/crm/leads/{id}', [CrmController::class, 'updateLead']);
+        $r->delete('/crm/leads/{id}', [CrmController::class, 'deleteLead']);
+        $r->patch('/crm/leads/{id}/stage', [CrmController::class, 'moveStage']);
+        $r->get('/crm/leads/{id}/activities', [CrmController::class, 'activities']);
+        $r->post('/crm/leads/{id}/activities', [CrmController::class, 'addActivity']);
+        $r->post('/crm/leads/{id}/ai-score', [CrmController::class, 'aiScore']);
+        $r->post('/crm/leads/{id}/ai-email', [CrmController::class, 'aiEmail']);
+        $r->post('/crm/ai-analyse', [CrmController::class, 'aiAnalyse']);
+        $r->post('/crm/leads/{id}/telephony-schedule', [CrmController::class, 'telephonySchedule']);
+        $r->get('/crm/telephony-status', [CrmController::class, 'telephonyStatus']);
+        $r->post('/crm/import', [CrmController::class, 'import']);
 
         $r->get('/booking/my-appointments', [BookingController::class, 'bookingMyAppointments']);
         $r->patch('/booking/appointments/{id}/cancel', [BookingController::class, 'bookingCancelMember']);
