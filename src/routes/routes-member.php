@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v2.8 (Auth Required, kein Admin)
- * v2.8: ContentCalendar generate-media + media-formats Endpoints
+ * glulando — Member Routes v2.9 (Auth Required, kein Admin)
+ * v2.9: ContentFlow Auto-Pilot Endpoints
  */
 
 use Glulando\Controllers\AuthController;
@@ -27,6 +27,7 @@ use Glulando\Controllers\SupportController;
 use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\AddOnController;
 use Glulando\Controllers\ContentCalendarController;
+use Glulando\Controllers\ContentAutoPilotController;
 use Glulando\Controllers\BookingController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\UploadController;
@@ -185,6 +186,11 @@ return function ($router) {
         $r->post('/telephony/call', [TelephonyController::class, 'memberStartCall']);
         $r->get('/telephony/my-calls', [TelephonyController::class, 'memberCalls']);
         $r->post('/telephony/delete-data', [TelephonyController::class, 'memberDeleteData']);
+
+        // Content Calendar — Auto-Pilot
+        $r->post('/content-calendar/autopilot/plan', [ContentAutoPilotController::class, 'planStrategy']);
+        $r->post('/content-calendar/autopilot/execute-item', [ContentAutoPilotController::class, 'executeItem']);
+        $r->post('/content-calendar/autopilot/download', [ContentAutoPilotController::class, 'downloadPlan']);
 
         // Content Calendar
         $r->get('/content-calendar/stats', [ContentCalendarController::class, 'stats']);
