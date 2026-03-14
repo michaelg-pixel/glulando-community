@@ -1,7 +1,7 @@
 /**
- * glulando.de — Page Builder Footer Editor v1.2
+ * glulando.de — Page Builder Footer Editor v1.3
+ * v1.3: Upload-fix (field='image', endpoint=/admin/lp-builder/{id}/upload, credentials)
  * v1.2: Social-save fix, 4. Spalte "Ueber uns" mit Coach-Bild, max 4 cols
- * v1.1: renderHtml() für Bühne + Preview, Branding-Hinweis 3 Credits/Monat
  */
 (function() {
     var PRESETS = [
@@ -70,22 +70,18 @@
             var cols = Math.min(cfg.columns || 3, 4);
             h += '<div style="background:'+cfg.bgColor+';border-top:'+cfg.borderTop+';padding:'+pad+'px 16px '+Math.round(pad*0.5)+'px">';
             h += '<div style="display:grid;grid-template-columns:repeat('+cols+',1fr);gap:24px;max-width:1100px;margin:0 auto">';
-            // Spalte 1: Firma
             h += '<div>';
             if (cfg.companyName) h += '<div style="color:'+tc+';font-weight:600;font-size:'+(fs+2)+'px;margin-bottom:6px">'+esc(cfg.companyName)+'</div>';
             if (cfg.companyDesc) h += '<div style="color:'+tc+'99;font-size:'+fs+'px;line-height:1.6">'+esc(cfg.companyDesc)+'</div>';
             h += '</div>';
-            // Spalte 2: Rechtliches
             h += '<div><div style="color:'+tc+';font-weight:600;font-size:'+(fs+1)+'px;margin-bottom:6px">Rechtliches</div>';
             (cfg.links||[]).forEach(function(l) {
                 h += '<a href="'+esc(l.url)+'" style="display:block;color:'+tc+'99;text-decoration:none;font-size:'+fs+'px;padding:3px 0">'+esc(l.label)+'</a>';
             });
             h += '</div>';
-            // Spalte 3: Social
             if (cols >= 3) {
                 h += '<div><div style="color:'+tc+';font-weight:600;font-size:'+(fs+1)+'px;margin-bottom:6px">Folge uns</div>'+socialHtml+'</div>';
             }
-            // Spalte 4: Ueber uns mit Coach-Bild
             if (cols >= 4) {
                 var ab = cfg.about || {};
                 h += '<div>';
@@ -95,7 +91,6 @@
                 h += '</div>';
             }
             h += '</div>';
-            // Bottom bar
             h += '<div style="border-top:1px solid '+tc+'22;margin-top:'+Math.round(pad*0.6)+'px;padding-top:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px">';
             if (yr) h += '<span style="color:'+tc+'66;font-size:'+(fs-1)+'px">'+esc(yr)+'</span>';
             h += powLine + '</div></div>';
@@ -121,7 +116,6 @@
         if (!body) return;
         var fc = getFooterConfig();
         var h = '';
-        // Presets
         h += '<div class="b-set-group"><label><i class="fas fa-magic" style="margin-right:4px;color:#8b5cf6"></i>Vorlagen</label>';
         h += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:6px">';
         PRESETS.forEach(function(p,i) {
@@ -129,7 +123,6 @@
                 + '<i class="fas '+p.icon+'" style="font-size:14px;display:block;margin-bottom:3px;color:#64748b"></i>'+p.name+'</div>';
         });
         h += '</div></div>';
-        // Layout
         var layouts = [['inline','Einzeilig'],['columns','Mehrspaltig'],['hidden','Versteckt']];
         h += '<div class="b-set-group"><label>Layout</label><select onchange="LPBuilderFooter.update(\'layout\',this.value)">';
         layouts.forEach(function(l) { h += '<option value="'+l[0]+'"'+(fc.layout===l[0]?' selected':'')+'>'+l[1]+'</option>'; });
@@ -137,23 +130,22 @@
         if (fc.layout !== 'hidden') {
             if (fc.layout === 'columns') {
                 h += '<div class="b-set-group"><label>Spalten: <strong id="ftr-cols">'+(fc.columns||2)+'</strong></label>'
-                    + '<input type="range" min="2" max="4" value="'+(fc.columns||2)+'" oninput="document.getElementById(\'ftr-cols\').textContent=this.value;LPBuilderFooter.update(\'columns\',+this.value)"></div>';
+                    + '<input type="range" min="2" max="4" value="'+(fc.columns||2)+'" oninput="document.getElementById(\'ftr-cols\').textContent=this.value" onchange="LPBuilderFooter.update(\'columns\',+this.value)"></div>';
             }
             h += '<div class="b-set-group"><label>Hintergrundfarbe</label><div style="display:flex;gap:6px"><input type="color" value="'+(fc.bgColor==='transparent'?'#ffffff':fc.bgColor)+'" style="width:44px;height:36px" onchange="LPBuilderFooter.update(\'bgColor\',this.value)">'
                 + '<input type="text" value="'+esc(fc.bgColor)+'" style="flex:1" onchange="LPBuilderFooter.update(\'bgColor\',this.value)"></div></div>';
             h += '<div class="b-set-group"><label>Textfarbe</label><div style="display:flex;gap:6px"><input type="color" value="'+(fc.textColor||'#6B7280')+'" style="width:44px;height:36px" onchange="LPBuilderFooter.update(\'textColor\',this.value)">'
                 + '<input type="text" value="'+esc(fc.textColor)+'" style="flex:1" onchange="LPBuilderFooter.update(\'textColor\',this.value)"></div></div>';
             h += '<div class="b-set-group"><label>Schriftgroesse: <strong id="ftr-fs">'+(fc.fontSize||12)+'</strong>px</label>'
-                + '<input type="range" min="10" max="18" value="'+(fc.fontSize||12)+'" oninput="document.getElementById(\'ftr-fs\').textContent=this.value;LPBuilderFooter.update(\'fontSize\',+this.value)"></div>';
+                + '<input type="range" min="10" max="18" value="'+(fc.fontSize||12)+'" oninput="document.getElementById(\'ftr-fs\').textContent=this.value" onchange="LPBuilderFooter.update(\'fontSize\',+this.value)"></div>';
             h += '<div class="b-set-group"><label>Padding: <strong id="ftr-pad">'+(fc.padding||12)+'</strong>px</label>'
-                + '<input type="range" min="4" max="48" value="'+(fc.padding||12)+'" oninput="document.getElementById(\'ftr-pad\').textContent=this.value;LPBuilderFooter.update(\'padding\',+this.value)"></div>';
+                + '<input type="range" min="4" max="48" value="'+(fc.padding||12)+'" oninput="document.getElementById(\'ftr-pad\').textContent=this.value" onchange="LPBuilderFooter.update(\'padding\',+this.value)"></div>';
             if (fc.layout === 'columns') {
                 h += '<div class="b-set-group"><label>Firmenname</label><input type="text" value="'+esc(fc.companyName)+'" onchange="LPBuilderFooter.update(\'companyName\',this.value)"></div>';
                 h += '<div class="b-set-group"><label>Kurzbeschreibung</label><textarea rows="2" onchange="LPBuilderFooter.update(\'companyDesc\',this.value)">'+esc(fc.companyDesc)+'</textarea></div>';
             }
             h += '<div class="b-set-group"><label>Copyright-Text <span style="color:#94a3b8;font-size:11px">({year} = aktuelles Jahr)</span></label>'
                 + '<input type="text" value="'+esc(fc.copyrightText)+'" onchange="LPBuilderFooter.update(\'copyrightText\',this.value)"></div>';
-            // Links
             var links = fc.links || [];
             h += '<div class="b-set-group"><label>Links ('+links.length+')</label>';
             links.forEach(function(l,i) {
@@ -169,9 +161,10 @@
             SOCIALS.forEach(function(s) {
                 h += '<div style="display:flex;gap:4px;align-items:center;margin-bottom:4px">'
                     + '<i class="fab '+s.icon+'" style="width:20px;text-align:center;color:#64748b"></i>'
-                    + '<input type="text" value="'+esc(soc[s.key]||'')+'" placeholder="'+s.label+' URL" style="flex:1;font-size:12px" onchange="LPBuilderFooter.updateSocial(\''+s.key+'\',this.value)">'
+                    + '<input type="text" value="'+esc(soc[s.key]||'')+'" placeholder="'+s.label+' URL" style="flex:1;font-size:12px" data-social="'+s.key+'" id="ftr-soc-'+s.key+'">'
                     + '</div>';
             });
+            h += '<button class="b-set-btn-sm" onclick="LPBuilderFooter.saveSocials()" style="width:100%;margin-top:6px;background:#8b5cf6;color:#fff;border:none;padding:8px;border-radius:8px;cursor:pointer;font-weight:600"><i class="fas fa-save" style="margin-right:4px"></i>Social Links speichern</button>';
             h += '</div>';
             // Ueber uns (Spalte 4)
             if (fc.layout === 'columns' && (fc.columns||2) >= 4) {
@@ -191,7 +184,6 @@
                 h += '<button class="b-set-btn-sm" onclick="LPBuilderFooter.pickAboutImage()" style="width:100%"><i class="fas fa-upload"></i> Bild hochladen</button>';
                 h += '</div></div>';
             }
-            // Powered by
             h += '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" '+(fc.showPowered?'checked':'')+' onchange="LPBuilderFooter.update(\'showPowered\',this.checked)"> "Powered by glulando" anzeigen</label>';
             if (!fc.showPowered) {
                 h += '<div style="margin-top:6px;padding:8px 10px;background:#fef3c7;border:1px solid #f59e0b33;border-radius:8px;font-size:12px;color:#92400e">'
@@ -226,35 +218,49 @@
         updateLink: function(i,k,v) { var fc=getFooterConfig(); fc.links[i][k]=v; save(fc); },
         addLink: function() { var fc=getFooterConfig(); fc.links.push({label:'Neuer Link',url:'#'}); save(fc); showPanel(); },
         removeLink: function(i) { var fc=getFooterConfig(); fc.links.splice(i,1); save(fc); showPanel(); },
+        saveSocials: function() {
+            var fc = getFooterConfig();
+            if (!fc.social) fc.social = {};
+            SOCIALS.forEach(function(s) {
+                var inp = document.getElementById('ftr-soc-' + s.key);
+                if (inp) fc.social[s.key] = inp.value.trim();
+            });
+            save(fc);
+            Toast.success('Social Links gespeichert');
+        },
         updateSocial: function(k,v) {
             var fc = getFooterConfig();
             if (!fc.social) fc.social = {};
             fc.social[k] = v || '';
             save(fc);
-            showPanel();
         },
         updateAbout: function(k,v) {
             var fc = getFooterConfig();
             if (!fc.about) fc.about = {};
             fc.about[k] = v || '';
             save(fc);
-            showPanel();
+            if (k === 'image') showPanel();
         },
         pickAboutImage: function() {
             var inp = document.createElement('input');
             inp.type = 'file'; inp.accept = 'image/*';
-            inp.onchange = function() {
+            inp.onchange = async function() {
                 if (!inp.files[0]) return;
                 var fd = new FormData();
-                fd.append('file', inp.files[0]);
+                fd.append('image', inp.files[0]);
                 fd.append('context', 'footer');
-                fetch('/api/upload', { method: 'POST', body: fd })
-                    .then(function(r) { return r.json(); })
-                    .then(function(d) {
-                        if (d.url) { window.LPBuilderFooter.updateAbout('image', d.url); }
-                        else { Toast.error('Upload fehlgeschlagen'); }
-                    })
-                    .catch(function() { Toast.error('Upload-Fehler'); });
+                try {
+                    var pid = LPBuilder.getPageId();
+                    var r = await fetch('/admin/lp-builder/' + pid + '/upload', {
+                        method: 'POST', body: fd, credentials: 'same-origin',
+                        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                    });
+                    var d = await r.json();
+                    if (d.url || (d.data && d.data.url)) {
+                        window.LPBuilderFooter.updateAbout('image', d.url || d.data.url);
+                        Toast.success('Bild hochgeladen');
+                    } else { Toast.error(d.message || 'Upload fehlgeschlagen'); }
+                } catch(e) { Toast.error('Upload-Fehler'); }
             };
             inp.click();
         }
