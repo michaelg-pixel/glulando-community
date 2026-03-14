@@ -1,6 +1,6 @@
 /**
- * glulando — SmartCRM v2.1 — Kanban + Modal + KI-Wizard + Telefonie
- * Drag&Drop, Lead-Modal (Create/Edit), KI-Empfehlungen, Score-Badges
+ * glulando — SmartCRM v2.2 — Kanban + Modal + KI-Wizard + Telefonie
+ * v2.2: Scrollbare Kanban-Spalten (unbegrenzt Leads pro Stage)
  */
 (function(){
 if(typeof Router==='undefined')return;
@@ -157,9 +157,10 @@ function css(){return`<style>
 .crm-stats{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}.crm-stat{flex:1;min-width:100px;background:var(--card-bg,#f8f9fa);border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 14px}.crm-stat small{font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px}.crm-stat b{font-size:20px;display:block;margin-top:2px}
 .crm-toolbar{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;align-items:center}.crm-btn{padding:7px 14px;font-size:12px;border-radius:8px;border:1px solid var(--border,#e2e8f0);background:var(--card-bg,#fff);cursor:pointer;display:flex;align-items:center;gap:5px;color:var(--text,#1a1a2e);transition:all .15s}.crm-btn:hover{background:var(--hover-bg,#f1f5f9);border-color:var(--primary,#3b82f6)}.crm-btn-on{background:var(--primary,#3b82f6)!important;color:#fff!important;border-color:var(--primary)!important}
 .crm-tabs{display:flex;gap:0;border-bottom:1px solid var(--border,#e2e8f0);margin-bottom:12px}.crm-tab{padding:8px 16px;font-size:13px;cursor:pointer;border-bottom:2px solid transparent;color:var(--text-muted);background:none;border-top:0;border-left:0;border-right:0}.crm-tab.on{color:var(--primary,#3b82f6);border-bottom-color:var(--primary);font-weight:600}
-.crm-kb{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;min-height:320px}.crm-col{min-width:190px;flex:1;background:var(--card-bg,#f8f9fa);border-radius:12px;padding:8px;display:flex;flex-direction:column}.crm-col-h{font-size:11px;font-weight:600;color:var(--text-muted);padding:4px 6px 8px;display:flex;justify-content:space-between;text-transform:uppercase;letter-spacing:.5px}.crm-col-h em{font-style:normal;font-weight:500;font-size:10px;background:var(--hover-bg,#e2e8f0);border-radius:10px;padding:1px 8px}
-.crm-cards{display:flex;flex-direction:column;gap:6px;flex:1;min-height:50px;border-radius:8px;transition:background .15s}.crm-cards.drag-over{background:rgba(59,130,246,.08)}
-.crm-cd{background:var(--bg,#fff);border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 12px;cursor:grab;transition:all .15s;position:relative}.crm-cd:hover{border-color:var(--primary,#3b82f6);box-shadow:0 2px 8px rgba(59,130,246,.1)}.crm-cd:active{cursor:grabbing;transform:scale(1.02)}.crm-cd.dragging{opacity:.3}
+.crm-kb{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;height:calc(100vh - 340px);min-height:400px}.crm-col{min-width:190px;flex:1;background:var(--card-bg,#f8f9fa);border-radius:12px;padding:8px;display:flex;flex-direction:column;min-height:0}.crm-col-h{font-size:11px;font-weight:600;color:var(--text-muted);padding:4px 6px 8px;display:flex;justify-content:space-between;text-transform:uppercase;letter-spacing:.5px;flex-shrink:0}.crm-col-h em{font-style:normal;font-weight:500;font-size:10px;background:var(--hover-bg,#e2e8f0);border-radius:10px;padding:1px 8px}
+.crm-cards{display:flex;flex-direction:column;gap:6px;flex:1;min-height:50px;border-radius:8px;transition:background .15s;overflow-y:auto;padding-right:2px}.crm-cards.drag-over{background:rgba(59,130,246,.08)}
+.crm-cards::-webkit-scrollbar{width:4px}.crm-cards::-webkit-scrollbar-track{background:transparent}.crm-cards::-webkit-scrollbar-thumb{background:var(--border,#cbd5e1);border-radius:4px}.crm-cards::-webkit-scrollbar-thumb:hover{background:#94a3b8}
+.crm-cd{background:var(--bg,#fff);border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 12px;cursor:grab;transition:all .15s;position:relative;flex-shrink:0}.crm-cd:hover{border-color:var(--primary,#3b82f6);box-shadow:0 2px 8px rgba(59,130,246,.1)}.crm-cd:active{cursor:grabbing;transform:scale(1.02)}.crm-cd.dragging{opacity:.3}
 .crm-cd-top{display:flex;justify-content:space-between;align-items:center}.crm-cd-name{font-size:13px;font-weight:600}.crm-cd-meta{font-size:11px;color:var(--text-muted);margin-top:3px}
 .crm-score{font-size:10px;font-weight:600;padding:2px 7px;border-radius:10px}.sc-hot{background:#fee2e2;color:#dc2626}.sc-warm{background:#fef3c7;color:#d97706}.sc-cold{background:#dbeafe;color:#2563eb}
 .crm-cd-tags{margin-top:5px;display:flex;gap:3px;flex-wrap:wrap}.crm-tag{font-size:9px;padding:2px 7px;border-radius:6px;font-weight:600}.crm-cd-val{font-size:11px;font-weight:600;color:var(--primary);margin-top:4px}
@@ -175,7 +176,7 @@ function css(){return`<style>
 .crm-modal-f{display:flex;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid var(--border,#e2e8f0);margin-top:6px}
 .crm-tl{max-height:180px;overflow-y:auto;border-top:1px solid var(--border,#e2e8f0);padding-top:10px}.crm-tl-i{padding:4px 16px 4px 28px;border-left:2px solid var(--border,#e2e8f0);font-size:12px;margin-bottom:4px}.crm-tl-d{font-size:10px;color:var(--text-muted)}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}@keyframes slideUp{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}
-@media(max-width:768px){.crm-kb{flex-direction:column}.crm-col{min-width:100%}.crm-stats{flex-direction:column}.crm-form-row{flex-direction:column;gap:0}.crm-modal{max-width:100%;margin:8px}}
+@media(max-width:768px){.crm-kb{flex-direction:column;height:auto;max-height:none}.crm-col{min-width:100%}.crm-cards{max-height:300px}.crm-stats{flex-direction:column}.crm-form-row{flex-direction:column;gap:0}.crm-modal{max-width:100%;margin:8px}}
 </style>`;}
 
 render();
