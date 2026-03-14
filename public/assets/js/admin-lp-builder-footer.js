@@ -1,7 +1,6 @@
 /**
- * glulando.de — Page Builder Footer Editor v1.0
- * Eigene Rubrik im Builder-Sidebar für Footer-Konfiguration
- * Layout, Farben, Größe, Spalten, Social Links, Presets
+ * glulando.de — Page Builder Footer Editor v1.1
+ * v1.1: renderHtml() für Bühne + Preview, Branding-Hinweis 3 Credits/Monat
  */
 (function() {
     var PRESETS = [
@@ -13,12 +12,12 @@
         { name: 'Versteckt', icon: 'fa-eye-slash', bg: 'transparent', text: '#9CA3AF', border: 'none', layout: 'hidden', cols: 0 }
     ];
     var SOCIALS = [
-        { key: 'instagram', icon: 'fa-instagram', label: 'Instagram', prefix: 'https://instagram.com/' },
-        { key: 'youtube', icon: 'fa-youtube', label: 'YouTube', prefix: 'https://youtube.com/' },
-        { key: 'tiktok', icon: 'fa-tiktok', label: 'TikTok', prefix: 'https://tiktok.com/@' },
-        { key: 'linkedin', icon: 'fa-linkedin', label: 'LinkedIn', prefix: 'https://linkedin.com/in/' },
-        { key: 'facebook', icon: 'fa-facebook', label: 'Facebook', prefix: 'https://facebook.com/' },
-        { key: 'twitter', icon: 'fa-x-twitter', label: 'X / Twitter', prefix: 'https://x.com/' }
+        { key: 'instagram', icon: 'fa-instagram', label: 'Instagram' },
+        { key: 'youtube', icon: 'fa-youtube', label: 'YouTube' },
+        { key: 'tiktok', icon: 'fa-tiktok', label: 'TikTok' },
+        { key: 'linkedin', icon: 'fa-linkedin', label: 'LinkedIn' },
+        { key: 'facebook', icon: 'fa-facebook', label: 'Facebook' },
+        { key: 'twitter', icon: 'fa-x-twitter', label: 'X / Twitter' }
     ];
 
     function getFooterConfig() {
@@ -27,34 +26,68 @@
         if (!d.globalStyles.footer) d.globalStyles.footer = getDefaults();
         return d.globalStyles.footer;
     }
-
     function getDefaults() {
-        return {
-            layout: 'inline', bgColor: 'transparent', textColor: '#6B7280', borderTop: '1px solid #E5E7EB',
-            fontSize: 12, padding: 12, columns: 1, showPowered: true, copyrightText: '© {year}',
-            companyName: '', companyDesc: '', links: [
-                { label: 'Impressum', url: '/legal/impressum' },
-                { label: 'Datenschutz', url: '/legal/datenschutz' },
-                { label: 'AGB', url: '/legal/agb' }
-            ],
-            social: {}, adjustCookie: true, adjustSticky: true, adjustBubble: true
-        };
+        return { layout:'inline', bgColor:'transparent', textColor:'#6B7280', borderTop:'1px solid #E5E7EB',
+            fontSize:12, padding:12, columns:1, showPowered:true, copyrightText:'\u00a9 {year}',
+            companyName:'', companyDesc:'', links:[
+                {label:'Impressum',url:'/legal/impressum'},{label:'Datenschutz',url:'/legal/datenschutz'},{label:'AGB',url:'/legal/agb'}
+            ], social:{}, adjustCookie:true, adjustSticky:true, adjustBubble:true };
     }
-
-    function save(fc) {
-        var d = LPBuilder.getData();
-        d.globalStyles.footer = fc;
-        LPBuilder.render();
-    }
-
-    function update(key, val) {
-        var fc = getFooterConfig();
-        fc[key] = val;
-        save(fc);
-        showPanel();
-    }
-
+    function save(fc) { var d=LPBuilder.getData(); d.globalStyles.footer=fc; LPBuilder.render(); }
+    function update(key,val) { var fc=getFooterConfig(); fc[key]=val; save(fc); showPanel(); }
     function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+    /** Generates footer HTML for stage preview + iframe preview */
+    function renderHtml(cfg) {
+        if (!cfg) cfg = getFooterConfig();
+        if (cfg.layout === 'hidden') return '';
+        var tc = cfg.textColor || '#6B7280', fs = cfg.fontSize || 12, pad = cfg.padding || 12;
+        var socialHtml = '';
+        var sKeys = Object.keys(cfg.social||{}).filter(function(k){return cfg.social[k];});
+        if (sKeys.length) {
+            socialHtml = '<div style="display:flex;gap:8px;margin-top:6px">';
+            sKeys.forEach(function(k) {
+                var si = SOCIALS.find(function(s){return s.key===k;});
+                if (!si) return;
+                socialHtml += '<a href="'+esc(cfg.social[k])+'" target="_blank" rel="noopener" style="width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:'+tc+'15;color:'+tc+';font-size:13px;text-decoration:none"><i class="fab '+si.icon+'"></i></a>';
+            });
+            socialHtml += '</div>';
+        }
+        var yr = (cfg.copyrightText||'').replace('{year}', new Date().getFullYear());
+        var powLine = cfg.showPowered ? '<span style="color:'+tc+'44;font-size:10px">Powered by glulando</span>' : '';
+        var h = '';
+        if (cfg.layout === 'columns') {
+            var cols = cfg.columns || 3;
+            h += '<div style="background:'+cfg.bgColor+';border-top:'+cfg.borderTop+';padding:'+pad+'px 16px '+Math.round(pad*0.5)+'px">';
+            h += '<div style="display:grid;grid-template-columns:repeat('+cols+',1fr);gap:24px;max-width:1100px;margin:0 auto">';
+            h += '<div>';
+            if (cfg.companyName) h += '<div style="color:'+tc+';font-weight:600;font-size:'+(fs+2)+'px;margin-bottom:6px">'+esc(cfg.companyName)+'</div>';
+            if (cfg.companyDesc) h += '<div style="color:'+tc+'99;font-size:'+fs+'px;line-height:1.6">'+esc(cfg.companyDesc)+'</div>';
+            h += '</div><div>';
+            h += '<div style="color:'+tc+';font-weight:600;font-size:'+(fs+1)+'px;margin-bottom:6px">Rechtliches</div>';
+            (cfg.links||[]).forEach(function(l) {
+                h += '<a href="'+esc(l.url)+'" style="display:block;color:'+tc+'99;text-decoration:none;font-size:'+fs+'px;padding:3px 0">'+esc(l.label)+'</a>';
+            });
+            h += '</div>';
+            if (cols >= 3) {
+                h += '<div><div style="color:'+tc+';font-weight:600;font-size:'+(fs+1)+'px;margin-bottom:6px">Folge uns</div>'+socialHtml+'</div>';
+            }
+            h += '</div>';
+            h += '<div style="border-top:1px solid '+tc+'22;margin-top:'+Math.round(pad*0.6)+'px;padding-top:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px">';
+            if (yr) h += '<span style="color:'+tc+'66;font-size:'+(fs-1)+'px">'+esc(yr)+'</span>';
+            h += powLine + '</div></div>';
+        } else {
+            h += '<div style="text-align:center;padding:'+pad+'px 16px;background:'+cfg.bgColor+';border-top:'+cfg.borderTop+'">';
+            (cfg.links||[]).forEach(function(l,i) {
+                if (i > 0) h += '<span style="color:'+tc+'33;margin:0 6px">|</span>';
+                h += '<a href="'+esc(l.url)+'" style="color:'+tc+';text-decoration:none;font-size:'+fs+'px">'+esc(l.label)+'</a>';
+            });
+            if (yr) h += '<div style="margin-top:6px;font-size:'+(fs-1)+'px;color:'+tc+'99">'+esc(yr)+'</div>';
+            if (cfg.showPowered) h += '<div style="margin-top:4px;font-size:10px;color:'+tc+'66">Powered by glulando</div>';
+            h += '</div>';
+        }
+        return h;
+    }
 
     function showPanel() {
         var settings = document.getElementById('builder-settings');
@@ -64,65 +97,48 @@
         if (header) header.innerHTML = '<i class="fas fa-shoe-prints"></i> Footer <button onclick="document.getElementById(\'builder-settings\').classList.remove(\'open\')"><i class="fas fa-times"></i></button>';
         if (!body) return;
         var fc = getFooterConfig();
-        var gs = LPBuilder.getData().globalStyles || {};
         var h = '';
-
         // Presets
         h += '<div class="b-set-group"><label><i class="fas fa-magic" style="margin-right:4px;color:#8b5cf6"></i>Vorlagen</label>';
         h += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">';
-        PRESETS.forEach(function(p, i) {
+        PRESETS.forEach(function(p,i) {
             h += '<div onclick="LPBuilderFooter.applyPreset('+i+')" style="cursor:pointer;border:1px solid #e2e8f0;border-radius:8px;padding:8px;text-align:center;transition:all .15s;background:#fff;font-size:11px" onmouseover="this.style.borderColor=\'#8b5cf6\'" onmouseout="this.style.borderColor=\'#e2e8f0\'">'
                 + '<i class="fas '+p.icon+'" style="font-size:14px;display:block;margin-bottom:3px;color:#64748b"></i>'+p.name+'</div>';
         });
         h += '</div></div>';
-
         // Layout
         var layouts = [['inline','Einzeilig'],['columns','Mehrspaltig'],['hidden','Versteckt']];
         h += '<div class="b-set-group"><label>Layout</label><select onchange="LPBuilderFooter.update(\'layout\',this.value)">';
         layouts.forEach(function(l) { h += '<option value="'+l[0]+'"'+(fc.layout===l[0]?' selected':'')+'>'+l[1]+'</option>'; });
         h += '</select></div>';
-
         if (fc.layout !== 'hidden') {
-            // Spalten (nur bei columns)
             if (fc.layout === 'columns') {
                 h += '<div class="b-set-group"><label>Spalten: <strong id="ftr-cols">'+(fc.columns||2)+'</strong></label>'
                     + '<input type="range" min="2" max="4" value="'+(fc.columns||2)+'" oninput="document.getElementById(\'ftr-cols\').textContent=this.value;LPBuilderFooter.update(\'columns\',+this.value)"></div>';
             }
-
-            // Farben
             h += '<div class="b-set-group"><label>Hintergrundfarbe</label><div style="display:flex;gap:6px"><input type="color" value="'+(fc.bgColor==='transparent'?'#ffffff':fc.bgColor)+'" style="width:44px;height:36px" onchange="LPBuilderFooter.update(\'bgColor\',this.value)">'
                 + '<input type="text" value="'+esc(fc.bgColor)+'" style="flex:1" onchange="LPBuilderFooter.update(\'bgColor\',this.value)"></div></div>';
             h += '<div class="b-set-group"><label>Textfarbe</label><div style="display:flex;gap:6px"><input type="color" value="'+(fc.textColor||'#6B7280')+'" style="width:44px;height:36px" onchange="LPBuilderFooter.update(\'textColor\',this.value)">'
                 + '<input type="text" value="'+esc(fc.textColor)+'" style="flex:1" onchange="LPBuilderFooter.update(\'textColor\',this.value)"></div></div>';
-
-            // Größe
-            h += '<div class="b-set-group"><label>Schriftgröße: <strong id="ftr-fs">'+(fc.fontSize||12)+'</strong>px</label>'
+            h += '<div class="b-set-group"><label>Schriftgroesse: <strong id="ftr-fs">'+(fc.fontSize||12)+'</strong>px</label>'
                 + '<input type="range" min="10" max="18" value="'+(fc.fontSize||12)+'" oninput="document.getElementById(\'ftr-fs\').textContent=this.value;LPBuilderFooter.update(\'fontSize\',+this.value)"></div>';
             h += '<div class="b-set-group"><label>Padding: <strong id="ftr-pad">'+(fc.padding||12)+'</strong>px</label>'
                 + '<input type="range" min="4" max="48" value="'+(fc.padding||12)+'" oninput="document.getElementById(\'ftr-pad\').textContent=this.value;LPBuilderFooter.update(\'padding\',+this.value)"></div>';
-
-            // Firmenname + Beschreibung (columns)
             if (fc.layout === 'columns') {
                 h += '<div class="b-set-group"><label>Firmenname</label><input type="text" value="'+esc(fc.companyName)+'" onchange="LPBuilderFooter.update(\'companyName\',this.value)"></div>';
                 h += '<div class="b-set-group"><label>Kurzbeschreibung</label><textarea rows="2" onchange="LPBuilderFooter.update(\'companyDesc\',this.value)">'+esc(fc.companyDesc)+'</textarea></div>';
             }
-
-            // Copyright
             h += '<div class="b-set-group"><label>Copyright-Text <span style="color:#94a3b8;font-size:11px">({year} = aktuelles Jahr)</span></label>'
                 + '<input type="text" value="'+esc(fc.copyrightText)+'" onchange="LPBuilderFooter.update(\'copyrightText\',this.value)"></div>';
-
-            // Links
             var links = fc.links || [];
             h += '<div class="b-set-group"><label>Links ('+links.length+')</label>';
-            links.forEach(function(l, i) {
+            links.forEach(function(l,i) {
                 h += '<div style="display:flex;gap:4px;margin-bottom:4px">'
                     + '<input type="text" value="'+esc(l.label)+'" placeholder="Label" style="width:35%" onchange="LPBuilderFooter.updateLink('+i+',\'label\',this.value)">'
                     + '<input type="text" value="'+esc(l.url)+'" placeholder="URL" style="flex:1" onchange="LPBuilderFooter.updateLink('+i+',\'url\',this.value)">'
                     + '<button onclick="LPBuilderFooter.removeLink('+i+')" style="color:#ef4444;background:none;border:none;cursor:pointer"><i class="fas fa-times"></i></button></div>';
             });
             h += '<button class="b-set-btn-sm" onclick="LPBuilderFooter.addLink()"><i class="fas fa-plus"></i> Link</button></div>';
-
-            // Social Media
             h += '<div class="b-set-group"><label><i class="fab fa-instagram" style="margin-right:4px;color:#E4405F"></i>Social Media</label>';
             var soc = fc.social || {};
             SOCIALS.forEach(function(s) {
@@ -132,18 +148,21 @@
                     + '</div>';
             });
             h += '</div>';
-
-            // Powered by
-            h += '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" '+(fc.showPowered?'checked':'')+' onchange="LPBuilderFooter.update(\'showPowered\',this.checked)"> "Powered by glulando" anzeigen</label></div>';
+            // Powered by mit Kosten-Hinweis
+            h += '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" '+(fc.showPowered?'checked':'')+' onchange="LPBuilderFooter.update(\'showPowered\',this.checked)"> "Powered by glulando" anzeigen</label>';
+            if (!fc.showPowered) {
+                h += '<div style="margin-top:6px;padding:8px 10px;background:#fef3c7;border:1px solid #f59e0b33;border-radius:8px;font-size:12px;color:#92400e">'
+                    + '<i class="fas fa-coins" style="margin-right:4px;color:#f59e0b"></i>'
+                    + '<strong>3 Credits / Monat</strong> fuer White-Label (Branding entfernen). Wird monatlich automatisch abgezogen.'
+                    + '</div>';
+            }
+            h += '</div>';
         }
-
-        // Verhalten
         h += '<div class="b-set-group"><label>Automatische Anpassungen</label>'
-            + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:4px"><input type="checkbox" '+(fc.adjustCookie?'checked':'')+' onchange="LPBuilderFooter.update(\'adjustCookie\',this.checked)"> Cookie-Banner über Footer</label>'
-            + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:4px"><input type="checkbox" '+(fc.adjustSticky?'checked':'')+' onchange="LPBuilderFooter.update(\'adjustSticky\',this.checked)"> Sticky CTA über Footer</label>'
-            + '<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" '+(fc.adjustBubble?'checked':'')+' onchange="LPBuilderFooter.update(\'adjustBubble\',this.checked)"> KI-Agent Bubble über Footer</label>'
+            + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:4px"><input type="checkbox" '+(fc.adjustCookie?'checked':'')+' onchange="LPBuilderFooter.update(\'adjustCookie\',this.checked)"> Cookie-Banner ueber Footer</label>'
+            + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:4px"><input type="checkbox" '+(fc.adjustSticky?'checked':'')+' onchange="LPBuilderFooter.update(\'adjustSticky\',this.checked)"> Sticky CTA ueber Footer</label>'
+            + '<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" '+(fc.adjustBubble?'checked':'')+' onchange="LPBuilderFooter.update(\'adjustBubble\',this.checked)"> KI-Agent Bubble ueber Footer</label>'
             + '</div>';
-
         body.innerHTML = h;
         settings.classList.add('open');
     }
@@ -151,22 +170,19 @@
     window.LPBuilderFooter = {
         showPanel: showPanel,
         update: update,
+        renderHtml: renderHtml,
+        getDefaults: getDefaults,
         applyPreset: function(i) {
             var p = PRESETS[i]; if (!p) return;
             var fc = getFooterConfig();
             var pri = (LPBuilder.getData().globalStyles||{}).primaryColor || '#8b5cf6';
-            fc.layout = p.layout;
-            fc.bgColor = p.bg === '__primary__' ? pri : p.bg;
-            fc.textColor = p.text;
-            fc.borderTop = p.border;
-            fc.columns = p.cols;
-            save(fc);
-            showPanel();
+            fc.layout = p.layout; fc.bgColor = p.bg === '__primary__' ? pri : p.bg;
+            fc.textColor = p.text; fc.borderTop = p.border; fc.columns = p.cols;
+            save(fc); showPanel();
         },
-        updateLink: function(i, k, v) { var fc = getFooterConfig(); fc.links[i][k] = v; save(fc); },
-        addLink: function() { var fc = getFooterConfig(); fc.links.push({ label: 'Neuer Link', url: '#' }); save(fc); showPanel(); },
-        removeLink: function(i) { var fc = getFooterConfig(); fc.links.splice(i, 1); save(fc); showPanel(); },
-        updateSocial: function(k, v) { var fc = getFooterConfig(); if (!fc.social) fc.social = {}; fc.social[k] = v; save(fc); },
-        getDefaults: getDefaults
+        updateLink: function(i,k,v) { var fc=getFooterConfig(); fc.links[i][k]=v; save(fc); },
+        addLink: function() { var fc=getFooterConfig(); fc.links.push({label:'Neuer Link',url:'#'}); save(fc); showPanel(); },
+        removeLink: function(i) { var fc=getFooterConfig(); fc.links.splice(i,1); save(fc); showPanel(); },
+        updateSocial: function(k,v) { var fc=getFooterConfig(); if(!fc.social)fc.social={}; fc.social[k]=v; save(fc); }
     };
 })();
