@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Settings v2.4
- * v2.4 — fix: uploadImageToKey uses updateEl (persistent) + public showElement (V2 override)
+ * glulando.de — Visual Page Builder Settings v2.5
+ * v2.5 — FAQ v2: 5 variants, box_bg, accent_color, first_open
  */
 window.LPBuilderSettings = (function() {
     var current = { type: 'none', si: 0, ci: 0, ei: 0 };
@@ -118,6 +118,7 @@ window.LPBuilderSettings = (function() {
                 break;
             case 'faq':
                 html += faqVariantPicker(el.content.variant || 'stacked_cards');
+                html += faqColorFields(el.content);
                 html += faqEditor(el.content.items || []);
                 break;
             case 'countdown': html += countdownSettings(el); break;
@@ -205,8 +206,8 @@ window.LPBuilderSettings = (function() {
         target = target || 'styles';
         var colorVal = (value || '#8b5cf6'); if (colorVal.length === 9 && colorVal[0] === '#') colorVal = colorVal.substring(0, 7);
         return '<div class="b-set-group"><label>' + label + '</label><div style="display:flex;gap:6px;align-items:center">'
-            + '<input type="color" value="' + colorVal + '" style="width:44px;height:36px;flex-shrink:0" onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)">'
-            + '<input type="text" value="' + esc(value) + '" onchange="LPBuilderSettings.updateEl(\'' + target + '\',\'' + key + '\',this.value)" style="flex:1">'
+            + '<input type="color" value="' + colorVal + '" style="width:44px;height:36px;flex-shrink:0" onchange="LPBuilderSettings.updateAndRefresh(\'' + target + '\',\'' + key + '\',this.value)">'
+            + '<input type="text" value="' + esc(value) + '" onchange="LPBuilderSettings.updateAndRefresh(\'' + target + '\',\'' + key + '\',this.value)" style="flex:1">'
             + '</div></div>';
     }
     function sliderField(label, value, min, max, unit, key, target) {
@@ -264,13 +265,23 @@ window.LPBuilderSettings = (function() {
             return '<div class="b-list-row"><input type="text" value="' + esc(txt) + '" onchange="LPBuilderSettings.updateListItem(' + i + ',this.value,\'' + field + '\')"><button onclick="LPBuilderSettings.removeListItem(' + i + ',\'' + field + '\')"><i class="fas fa-times"></i></button></div>';
         }).join('') + '<button class="b-set-btn-sm" onclick="LPBuilderSettings.addListItem(\'' + field + '\')"><i class="fas fa-plus"></i> Hinzufuegen</button></div></div>';
     }
+
+    /* ─── FAQ v2: 5 Varianten ─── */
     function faqVariantPicker(cur) {
-        var variants = [['stacked_cards','Karten','fa-th-large'],['divider','Klassisch','fa-list'],['accent_bar','Akzent','fa-grip-lines-vertical']];
-        return '<div class="b-set-group"><label>Design-Variante</label><div style="display:flex;gap:6px">' + variants.map(function(v) {
+        var variants = [['stacked_cards','Karten','fa-th-large'],['divider','Klassisch','fa-list'],['accent_bar','Akzent','fa-grip-lines-vertical'],['bubble','Bubble','fa-comment-dots'],['numbered','Nummern','fa-sort-numeric-down']];
+        return '<div class="b-set-group"><label>Design-Variante</label><div style="display:flex;gap:6px;flex-wrap:wrap">' + variants.map(function(v) {
             var active = v[0] === cur ? 'background:var(--primary,#8b5cf6);color:#fff;border-color:var(--primary,#8b5cf6)' : 'background:#f8fafc;color:#64748b;border-color:#e2e8f0';
-            return '<button style="flex:1;padding:8px 4px;border:1.5px solid;border-radius:8px;cursor:pointer;font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:4px;' + active + '" onclick="LPBuilderSettings.updateAndRefresh(\'content\',\'variant\',\'' + v[0] + '\')">'
+            return '<button style="flex:1;min-width:55px;padding:8px 4px;border:1.5px solid;border-radius:8px;cursor:pointer;font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:4px;' + active + '" onclick="LPBuilderSettings.updateAndRefresh(\'content\',\'variant\',\'' + v[0] + '\')">'
                 + '<i class="fas ' + v[2] + '" style="font-size:16px"></i>' + v[1] + '</button>';
         }).join('') + '</div></div>';
+    }
+    function faqColorFields(c) {
+        var h = '';
+        h += colorField('Box-Hintergrund', c.box_bg || '', 'box_bg', 'content');
+        h += colorField('Akzentfarbe', c.accent_color || '', 'accent_color', 'content');
+        h += '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px;cursor:pointer">'
+            + '<input type="checkbox" ' + (c.first_open ? 'checked' : '') + ' onchange="LPBuilderSettings.updateAndRefresh(\'content\',\'first_open\',this.checked)" style="width:16px;height:16px;accent-color:var(--primary,#8b5cf6)"> Erste Frage aufgeklappt</label></div>';
+        return h;
     }
     function faqEditor(items) {
         return '<div class="b-set-group"><label>FAQ-Eintraege</label>' + items.map(function(f, i) {
@@ -279,6 +290,7 @@ window.LPBuilderSettings = (function() {
                 + '<button onclick="LPBuilderSettings.removeFaqItem(' + i + ')"><i class="fas fa-trash"></i></button></div>';
         }).join('') + '<button class="b-set-btn-sm" onclick="LPBuilderSettings.addFaqItem()"><i class="fas fa-plus"></i> FAQ hinzufuegen</button></div>';
     }
+
     function updateEl(target, key, value) {
         if (current.type !== 'element') return;
         var updates = {}; updates[target] = {}; updates[target][key] = value;
@@ -304,7 +316,6 @@ window.LPBuilderSettings = (function() {
         } catch (e) { Toast.error('Upload-Fehler'); }
     }
 
-    /** Upload image and store URL in arbitrary content key (e.g. before_src, after_src) */
     async function uploadImageToKey(input, contentKey) {
         var file = input.files[0]; if (!file) return;
         var fd = new FormData(); fd.append('file', file); fd.append('purpose', 'landing_page');
@@ -314,9 +325,7 @@ window.LPBuilderSettings = (function() {
             if (r.status === 401) { var refreshed = await API.refreshToken(); if (refreshed) return uploadImageToKey(input, contentKey); Toast.error('Sitzung abgelaufen'); return; }
             var resp = await r.json(); var url = (resp.data && resp.data.url) || resp.url || null;
             if (url) {
-                /* Use updateEl for proper persistence via LPBuilder.updateElement */
                 updateEl('content', contentKey, url);
-                /* Re-open panel via PUBLIC showElement (V2 override handles before_after) */
                 setTimeout(function() {
                     var d = LPBuilder.getData();
                     var el = d.sections[current.si] && d.sections[current.si].columns[current.ci] && d.sections[current.si].columns[current.ci].elements[current.ei];
