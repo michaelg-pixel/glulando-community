@@ -1,10 +1,7 @@
 /**
- * glulando SPA — Sidebar Patches v21
- * 14.03.2026: Telefonie Sidebar-Link (Admin) + Dashboard Discovery Widget
- * 10.03.2026: Asset-Center entfernt (Admin + Member)
- * 07.03.2026: Tool Generator Sidebar-Link (Admin)
- * 06.03.2026: hideShell fix — height:100dvh + overflow:hidden auf main-content
- * 03.03.2026: Gamification Sidebar-Links (Admin + Member)
+ * glulando SPA — Sidebar Patches v22
+ * v22: SuperAdmin Telefonie → /superadmin/telephony (2-Stufen-Architektur)
+ * v21: Telefonie Sidebar-Link (Admin) + Dashboard Discovery Widget
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -30,10 +27,10 @@ const _sidebarPatchInterval = setInterval(() => {
             const ref = sidebar.querySelector('a[href="/admin/rag"]') || sidebar.querySelector('a[href="/admin/agent-tools"]');
             if (ref) insertLink(ref, '/admin/tools', wrenchIcon(), 'Tool Generator', true);
         }
-        // v21: Telefonie für SuperAdmin
-        if (!sidebar.querySelector('a[href="/admin/telephony"]')) {
-            const ref = sidebar.querySelector('a[href="/admin/tools"]') || sidebar.querySelector('a[href="/admin/rag"]');
-            if (ref) insertLink(ref, '/admin/telephony', phoneIcon(), 'Telefonie', true);
+        // v22: SuperAdmin Telefonie → eigene Route
+        if (!sidebar.querySelector('a[href="/superadmin/telephony"]')) {
+            const ref = sidebar.querySelector('a[href="/superadmin/settings"]') || sidebar.querySelector('a[href="/superadmin/providers"]');
+            if (ref) insertLink(ref, '/superadmin/telephony', phoneIcon(), 'Telefonie', true);
         }
         const cur = location.pathname;
         sidebar.querySelectorAll('a[data-link]').forEach(a => {
@@ -71,7 +68,6 @@ const _sidebarPatchInterval = setInterval(() => {
         const ref = sidebar.querySelector('a[href="/admin/coaching"]') || sidebar.querySelector('a[href="/admin/booking"]') || sidebar.querySelector('a[href="/admin/support"]');
         if (ref) insertLink(ref, '/admin/group-coaching', groupIcon(), 'Gruppen-Coaching', true);
     }
-    // v21: Telefonie für Admin
     if (isAdmin && !sidebar.querySelector('a[href="/admin/telephony"]')) {
         const ref = sidebar.querySelector('a[href="/admin/group-coaching"]') || sidebar.querySelector('a[href="/admin/coaching"]') || sidebar.querySelector('a[href="/admin/booking"]');
         if (ref) insertLink(ref, '/admin/telephony', phoneIcon(), 'Telefonie', true);
@@ -172,14 +168,13 @@ function robotIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="curr
 function headsetIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3zM3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3z"/></svg>'; }
 function groupIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>'; }
 function quizIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><circle cx="12" cy="17" r=".5"/></svg>'; }
-function packageIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>'; }
 function dbIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>'; }
 function upgradeIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>'; }
 function trophyIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>'; }
 function wrenchIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>'; }
 function phoneIcon() { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7A2 2 0 0122 16.92z"/></svg>'; }
 
-// ── Layout.hideShell / showShell — Immersive Video UX ───────
+// ── Layout.hideShell / showShell ───────
 if (typeof Layout !== 'undefined') {
     Layout.hideShell = function () {
         const sidebar = document.querySelector('.sidebar');
@@ -187,17 +182,7 @@ if (typeof Layout !== 'undefined') {
         const main    = document.querySelector('.main-content');
         if (sidebar) sidebar.style.display = 'none';
         if (topbar)  topbar.style.display  = 'none';
-        if (main) {
-            main.style.padding      = '0';
-            main.style.margin       = '0';
-            main.style.marginLeft   = '0';
-            main.style.paddingTop   = '0';
-            main.style.height       = '100dvh';
-            main.style.maxHeight    = '100dvh';
-            main.style.overflow     = 'hidden';
-            main.style.position     = 'fixed';
-            main.style.inset        = '0';
-        }
+        if (main) { main.style.padding='0';main.style.margin='0';main.style.marginLeft='0';main.style.paddingTop='0';main.style.height='100dvh';main.style.maxHeight='100dvh';main.style.overflow='hidden';main.style.position='fixed';main.style.inset='0'; }
     };
     Layout.showShell = function () {
         const sidebar = document.querySelector('.sidebar');
@@ -205,17 +190,7 @@ if (typeof Layout !== 'undefined') {
         const main    = document.querySelector('.main-content');
         if (sidebar) sidebar.style.display = '';
         if (topbar)  topbar.style.display  = '';
-        if (main) {
-            main.style.padding    = '';
-            main.style.margin     = '';
-            main.style.marginLeft = '';
-            main.style.paddingTop = '';
-            main.style.height     = '';
-            main.style.maxHeight  = '';
-            main.style.overflow   = '';
-            main.style.position   = '';
-            main.style.inset      = '';
-        }
+        if (main) { main.style.padding='';main.style.margin='';main.style.marginLeft='';main.style.paddingTop='';main.style.height='';main.style.maxHeight='';main.style.overflow='';main.style.position='';main.style.inset=''; }
     };
 }
 
@@ -227,46 +202,29 @@ if (typeof Router !== 'undefined') {
         else el.innerHTML = '<div class="empty-state"><div class="icon">🎯</div><h3>SmartCRM</h3></div>';
     }, { auth: true, admin: true });
 
-    // v21: Telefonie-Seite
     Router.add('/admin/telephony', async (p, el) => {
         Layout.setTitle('KI-Telefonie');
         el.innerHTML = '<h1 class="page-title">📞 KI-Telefonie</h1><div id="tel-page-area"></div>';
-        if (typeof initAdminTutorialBanner === 'function') await initAdminTutorialBanner(el);
         if (typeof renderTelephony === 'function') renderTelephony(document.getElementById('tel-page-area'));
         else el.innerHTML += '<div class="empty-state"><div class="icon">📞</div><h3>Telefonie-Modul wird geladen...</h3></div>';
     }, { auth: true, admin: true });
 }
 
-// ── v21: Dashboard Telefonie-Widget ─────────────────────────
-// Injiziert eine Discovery-Karte ins Admin-Dashboard
+// ── Dashboard Telefonie-Widget ──────────────────────────────
 const _telDashboardInterval = setInterval(() => {
     if (location.pathname !== '/admin') return;
     const grid = document.querySelector('#admin-area .kpi-grid:last-of-type');
     if (!grid || grid.dataset.telWidget) return;
     grid.dataset.telWidget = '1';
-
-    // Async: Config prüfen
     (async () => {
         const cfg = await API.get('/admin/telephony/config');
-        const configured = cfg?.config?.provider;
         const card = document.createElement('a');
-        card.href = '/admin/telephony';
-        card.setAttribute('data-link', '');
-        card.className = 'card';
-        card.style.textDecoration = 'none';
-
-        if (configured) {
-            card.innerHTML = `<div class="card-body flex items-center gap-3">
-                <span style="font-size:20px;">📞</span>
-                <div><div class="font-semibold">KI-Telefonie</div>
-                <div class="text-sm" style="color:var(--success);">✅ ${cfg.config.provider} aktiv</div></div>
-            </div>`;
+        card.href = '/admin/telephony'; card.setAttribute('data-link', '');
+        card.className = 'card'; card.style.textDecoration = 'none';
+        if (cfg?.available) {
+            card.innerHTML = `<div class="card-body flex items-center gap-3"><span style="font-size:20px;">📞</span><div><div class="font-semibold">KI-Telefonie</div><div class="text-sm" style="color:var(--success);">✅ Verfügbar</div></div></div>`;
         } else {
-            card.innerHTML = `<div class="card-body flex items-center gap-3" style="border-left:3px solid var(--primary);border-radius:8px;">
-                <span style="font-size:20px;">📞</span>
-                <div><div class="font-semibold">KI-Telefonie einrichten</div>
-                <div class="text-sm text-muted">Automatische Anrufe, Follow-ups & Sales</div></div>
-            </div>`;
+            card.innerHTML = `<div class="card-body flex items-center gap-3"><span style="font-size:20px;">📞</span><div><div class="font-semibold">KI-Telefonie</div><div class="text-sm text-muted">Vom Betreiber noch nicht aktiviert</div></div></div>`;
         }
         grid.appendChild(card);
     })();
