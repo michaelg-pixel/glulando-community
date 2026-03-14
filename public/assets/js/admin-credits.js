@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin Credit-Kalkulator v2
- * Marge-Schutz Dashboard + Pakete-Verwaltung für Kunden-Admins.
+ * glulando SPA — SuperAdmin Credit-Kalkulator v2.1
+ * Marge-Schutz Dashboard + Pakete-Verwaltung — NUR SuperAdmin.
  *
  * Features:
  * - Übersicht: Guthaben, Verbrauch, Marge-Warnungen
@@ -24,7 +24,7 @@ const CATEGORY_LABELS = {
 const MARGIN_COLOR = pct => pct >= 30 ? 'var(--success)' : pct >= 15 ? 'var(--warning)' : 'var(--danger)';
 
 // ═══════════════════════════════════════════════════
-// ADMIN: CREDIT-KALKULATOR HAUPTSEITE
+// SUPERADMIN: CREDIT-KALKULATOR HAUPTSEITE
 // ═══════════════════════════════════════════════════
 async function PageAdminCredits(_, el) {
     Layout.setTitle('Credits & Pakete');
@@ -305,6 +305,6 @@ async function renderProviders(area) {
 // renderTelephony() ist in admin-telephony.js definiert
 
 // ═══════════════════════════════════════════════════
-// ROUTE REGISTRIEREN
+// ROUTE REGISTRIEREN — NUR SUPERADMIN
 // ═══════════════════════════════════════════════════
-Router.add('/admin/credits', PageAdminCredits, { auth: true, admin: true });
+Router.add('/superadmin/credits', PageAdminCredits, { auth: true, superadmin: true });
