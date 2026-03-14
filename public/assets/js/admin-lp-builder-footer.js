@@ -1,7 +1,7 @@
 /**
- * glulando.de — Page Builder Footer Editor v1.6
- * v1.6: Array→Object fix for social/about ([] from DB is truthy, keys lost on stringify)
- * v1.5: Upload-fix: raw fetch to /api/v1/admin/lp-builder/upload (no id), Bearer token
+ * glulando.de — Page Builder Footer Editor v1.7
+ * v1.7: Upload uses /admin/upload/image (proven working endpoint), key='file'
+ * v1.6: Array→Object fix for social/about
  */
 (function() {
     var PRESETS = [
@@ -27,7 +27,6 @@
         if (!d.globalStyles) d.globalStyles = {};
         if (!d.globalStyles.footer) d.globalStyles.footer = getDefaults();
         var fc = d.globalStyles.footer;
-        // FIX: DB liefert [] statt {} — Array ist truthy, aber JSON.stringify droppt String-Keys!
         if (!fc.social || Array.isArray(fc.social)) fc.social = {};
         if (!fc.about || Array.isArray(fc.about)) fc.about = {};
         return fc;
@@ -58,15 +57,35 @@
     function update(key, val) { flushSocialDOM(); var fc = getFooterConfig(); fc[key] = val; save(fc); showPanel(); }
     function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
+    /** Upload via proven /admin/upload/image endpoint (key='file', purpose='footer') */
     async function uploadImage(file) {
         var fd = new FormData();
-        fd.append('image', file);
-        var headers = {};
-        if (window.State && State.token) headers['Authorization'] = 'Bearer ' + State.token;
+        fd.append('file', file);
+        fd.append('purpose', 'footer');
+        var token = (window.State && State.token) || localStorage.getItem('gl_token');
+        if (!token) throw new Error('Nicht eingeloggt');
         var base = (window.API && API.base) || '/api/v1';
-        var res = await fetch(base + '/admin/lp-builder/upload', {
-            method: 'POST', body: fd, credentials: 'include', headers: headers
+        var res = await fetch(base + '/admin/upload/image', {
+            method: 'POST', body: fd, credentials: 'include',
+            headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' }
         });
+        if (res.status === 401) {
+            // Token refresh and retry once
+            if (window.API && API.refreshToken) {
+                var ok = await API.refreshToken();
+                if (ok) {
+                    token = State.token;
+                    var res2 = await fetch(base + '/admin/upload/image', {
+                        method: 'POST', body: fd, credentials: 'include',
+                        headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' }
+                    });
+                    if (!res2.ok) throw new Error('HTTP ' + res2.status);
+                    var d2 = await res2.json();
+                    return (d2.data && d2.data.url) || d2.url || null;
+                }
+            }
+            throw new Error('HTTP 401');
+        }
         if (!res.ok) throw new Error('HTTP ' + res.status);
         var data = await res.json();
         return (data.data && data.data.url) || data.url || null;
