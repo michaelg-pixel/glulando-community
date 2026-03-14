@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v2.5
- * v2.5: Counter uses CounterRendererV2 (color, variants, animation)
+ * glulando.de — Visual Page Builder Controller v2.6
+ * v2.6: FAQ v2 — 5 variants, box_bg, accent_color, first_open
  */
 namespace Glulando\Controllers;
 
@@ -170,34 +170,68 @@ class LandingPageBuilderController
         return "<div style=\"text-align:{$al}\">{$iconHtml}{$tx}</div>\n";
     }
 
-    /* ─── FAQ V2: 3 Varianten ─── */
+    /* ─── FAQ V2: 5 Varianten + box_bg + accent_color + first_open ─── */
     private function rFaqV2(array $c, string $pri): string
     {
         $v = $c['variant'] ?? 'stacked_cards';
         $items = $c['items'] ?? [];
         if (empty($items)) return '';
         $e = fn(string $s): string => htmlspecialchars($s, ENT_QUOTES);
+        $bbg = $c['box_bg'] ?? '';
+        $acc = $c['accent_color'] ?? '';
+        $fo = !empty($c['first_open']);
 
         if ($v === 'divider') {
-            $h = '<div style="border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#fff">';
+            $boxBg = $bbg ?: '#fff';
+            $h = '<div style="border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:' . $boxBg . '">';
             foreach ($items as $i => $f) {
                 $bd = $i > 0 ? 'border-top:1px solid #e2e8f0;' : '';
-                $h .= '<details style="' . $bd . '"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;padding:16px 20px;display:flex;justify-content:space-between;align-items:center"><span>' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:#94a3b8;font-size:12px;flex-shrink:0;margin-left:12px">&#9660;</span></summary><div style="padding:0 20px 16px;color:#64748b;font-size:14px;line-height:1.6">' . $e($f['answer'] ?? $f['a'] ?? '') . "</div></details>\n";
+                $op = ($fo && $i === 0) ? ' open' : '';
+                $h .= '<details style="' . $bd . '"' . $op . '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;padding:16px 20px;display:flex;justify-content:space-between;align-items:center"><span>' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:' . ($acc ?: '#94a3b8') . ';font-size:12px;flex-shrink:0;margin-left:12px">&#9660;</span></summary><div style="padding:0 20px 16px;color:#64748b;font-size:14px;line-height:1.6">' . $e($f['answer'] ?? $f['a'] ?? '') . "</div></details>\n";
             }
             return $h . "</div>\n";
         }
 
         if ($v === 'accent_bar') {
+            $boxBg = $bbg ?: '#fff';
+            $accentCol = $acc ?: $pri;
             $h = '<div style="display:flex;flex-direction:column;gap:10px">';
-            foreach ($items as $f) {
-                $h .= '<details style="background:#fff;border-radius:10px;border-left:4px solid ' . $pri . ';padding:16px 20px;box-shadow:0 1px 2px rgba(0,0,0,.05)"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;justify-content:space-between;align-items:center"><span>' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:' . $pri . ';font-size:18px;flex-shrink:0;margin-left:12px">&#8250;</span></summary><p style="margin-top:12px;color:#64748b;font-size:14px;line-height:1.6">' . $e($f['answer'] ?? $f['a'] ?? '') . "</p></details>\n";
+            foreach ($items as $i => $f) {
+                $op = ($fo && $i === 0) ? ' open' : '';
+                $h .= '<details style="background:' . $boxBg . ';border-radius:10px;border-left:4px solid ' . $accentCol . ';padding:16px 20px;box-shadow:0 1px 2px rgba(0,0,0,.05)"' . $op . '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;justify-content:space-between;align-items:center"><span>' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:' . $accentCol . ';font-size:18px;flex-shrink:0;margin-left:12px">&#8250;</span></summary><p style="margin-top:12px;color:#64748b;font-size:14px;line-height:1.6">' . $e($f['answer'] ?? $f['a'] ?? '') . "</p></details>\n";
             }
             return $h . "</div>\n";
         }
 
+        if ($v === 'bubble') {
+            $boxBg = $bbg ?: '#f0f4ff';
+            $accentCol = $acc ?: $pri;
+            $h = '<div style="display:flex;flex-direction:column;gap:14px">';
+            foreach ($items as $i => $f) {
+                $op = ($fo && $i === 0) ? ' open' : '';
+                $h .= '<details style="background:' . $boxBg . ';border-radius:20px 20px 20px 4px;padding:18px 22px;border:1px solid rgba(0,0,0,.06)"' . $op . '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;justify-content:space-between;align-items:center"><span style="display:flex;align-items:center;gap:8px"><span style="color:' . $accentCol . '">&#10067;</span>' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:' . $accentCol . ';font-size:14px;flex-shrink:0;margin-left:12px">&#9662;</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(0,0,0,.06);color:#64748b;font-size:14px;line-height:1.7">' . $e($f['answer'] ?? $f['a'] ?? '') . "</p></details>\n";
+            }
+            return $h . "</div>\n";
+        }
+
+        if ($v === 'numbered') {
+            $boxBg = $bbg ?: '#fff';
+            $accentCol = $acc ?: $pri;
+            $h = '<div style="display:flex;flex-direction:column;gap:12px">';
+            foreach ($items as $i => $f) {
+                $op = ($fo && $i === 0) ? ' open' : '';
+                $h .= '<details style="background:' . $boxBg . ';border-radius:12px;padding:16px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08);border:1px solid #e2e8f0"' . $op . '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;align-items:center;gap:12px"><span style="flex-shrink:0;width:32px;height:32px;border-radius:50%;background:' . $accentCol . ';color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700">' . ($i + 1) . '</span><span style="flex:1">' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:#94a3b8;font-size:14px;flex-shrink:0;margin-left:8px">+</span></summary><p style="margin-top:12px;padding-left:44px;color:#64748b;font-size:14px;line-height:1.6">' . $e($f['answer'] ?? $f['a'] ?? '') . "</p></details>\n";
+            }
+            return $h . "</div>\n";
+        }
+
+        /* stacked_cards (default) */
+        $boxBg = $bbg ?: '#fff';
+        $iconCol = $acc ?: '#94a3b8';
         $h = '<div style="display:flex;flex-direction:column;gap:12px">';
-        foreach ($items as $f) {
-            $h .= '<details style="background:#fff;border-radius:12px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06)"><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;justify-content:space-between;align-items:center"><span>' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:#94a3b8;font-size:18px;flex-shrink:0;margin-left:12px">+</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid #f1f5f9;color:#64748b;font-size:14px;line-height:1.6">' . $e($f['answer'] ?? $f['a'] ?? '') . "</p></details>\n";
+        foreach ($items as $i => $f) {
+            $op = ($fo && $i === 0) ? ' open' : '';
+            $h .= '<details style="background:' . $boxBg . ';border-radius:12px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06)"' . $op . '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;justify-content:space-between;align-items:center"><span>' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:' . $iconCol . ';font-size:18px;flex-shrink:0;margin-left:12px">+</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid #f1f5f9;color:#64748b;font-size:14px;line-height:1.6">' . $e($f['answer'] ?? $f['a'] ?? '') . "</p></details>\n";
         }
         return $h . "</div>\n";
     }
