@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Chat Controller v4.6 — FIX landing_page_sections
+ * glulando.de — Chat Controller v4.7 — Telephony Awareness
+ * v4.7: KI-Agent weiss ueber Telefonie-Features Bescheid + empfiehlt sie kontextuell
  * v4.6: Removed query to non-existent landing_page_sections table
  * v4.5: Generic page context — agent sees current page content (DOM-scraped)
  * v4.4: Agent Action Layer (IntentService + ActionExecutorService)
@@ -111,21 +112,15 @@ class ChatController
 
         $systemPrompt = $this->buildSystemPrompt($agent, $user, $webapp, $adminSettings);
 
-        // CONTEXT: Kurs-spezifisch (legacy)
         $context = $input['context'] ?? null;
         if ($context && ($context['type'] ?? '') === 'course') {
             $courseBlock = $this->buildCourseContext($context, $webapp->id);
-            if ($courseBlock) {
-                $systemPrompt .= "\n\n---\n\n" . $courseBlock;
-            }
+            if ($courseBlock) { $systemPrompt .= "\n\n---\n\n" . $courseBlock; }
         }
 
-        // CONTEXT v4.5: Generischer Seiten-Kontext (DOM-gescrapt vom Frontend)
         if ($context && !empty($context['page_content'])) {
             $pageBlock = $this->buildPageContext($context, $webapp->id);
-            if ($pageBlock) {
-                $systemPrompt .= "\n\n---\n\n" . $pageBlock;
-            }
+            if ($pageBlock) { $systemPrompt .= "\n\n---\n\n" . $pageBlock; }
         }
 
         $ragUsed = false;
@@ -175,7 +170,6 @@ class ChatController
             $responseText = $this->memory->extractAndSaveFromResponse($user->sub, $webapp->id, $responseText);
         }
 
-        // VSL_CREATE Tag erkennen und verarbeiten
         $vslResult = null;
         $vslData = MemberVslHandler::extractTag($responseText);
         if ($vslData) {
@@ -183,7 +177,6 @@ class ChatController
             $vslResult = MemberVslHandler::createFromChat($user->sub, $webapp->id, $vslData);
         }
 
-        // ACTION LAYER v4.4: Pruefe auf [ACTION:...] Tags
         $actionResult = null;
         try {
             $processed = ChatActionMiddleware::processResponse($responseText, $webapp->id, $user->sub);
@@ -212,10 +205,6 @@ class ChatController
         Response::success($result);
     }
 
-    /**
-     * v4.6: Generischer Seiten-Kontext — funktioniert fuer jede Seite
-     * Sections sind in page_data JSON gespeichert, keine separate Tabelle
-     */
     private function buildPageContext(array $context, int $webappId): ?string
     {
         $content = mb_substr(strip_tags($context['page_content'] ?? ''), 0, self::MAX_PAGE_CONTENT);
@@ -240,7 +229,6 @@ class ChatController
         $lines[] = "URL: {$path}";
         $lines[] = "\nSichtbarer Seiteninhalt:\n{$content}";
 
-        // DB-Anreicherung fuer Landing Pages (Sections in page_data JSON)
         if ($type === 'landing_page' && !empty($context['page_slug'])) {
             $lp = $this->db->queryOne(
                 "SELECT id, title, page_type, status, page_data FROM landing_pages WHERE slug = ? AND webapp_id = ? LIMIT 1",
@@ -413,6 +401,10 @@ class ChatController
         $salesBlock = ProductAgentController::getAgentContext($webapp->id, $user->sub);
         if ($salesBlock) { $parts[] = $salesBlock; }
 
+        // v4.7: Telefonie-Awareness — Agent weiss ueber KI-Telefonie Bescheid
+        $phoneBlock = $this->getTelephonyInstructions($webapp->id, $user->sub, $agent->agent_key);
+        if ($phoneBlock) { $parts[] = $phoneBlock; }
+
         $balance = $this->credits->getBalance($user->sub, $webapp->id);
         $parts[] = "USER-CREDITS: {$balance} Credits verfuegbar.";
 
@@ -439,12 +431,75 @@ class ChatController
             $parts[] = $this->getMemoryInstructions();
             $parts[] = $this->getToolGeneratorInstructions();
             $parts[] = MemberVslHandler::getInstructions($webapp->id);
-            // ACTION LAYER v4.4
             $parts[] = IntentService::getCapabilitiesPrompt();
         }
 
         $parts[] = $this->getBehaviorRules($agent->agent_key);
         return implode("\n\n---\n\n", $parts);
+    }
+
+    /**
+     * v4.7: Telefonie-Awareness fuer alle Agents.
+     * Prueft ob Telefonie konfiguriert ist und gibt dem Agent kontextuelle Anweisungen.
+     */
+    private function getTelephonyInstructions(int $webappId, int $userId, string $agentKey): ?string
+    {
+        // Pruefen ob Telefonie fuer diese WebApp konfiguriert ist
+        try {
+            $config = $this->db->queryOne(
+                "SELECT setting_value FROM webapp_settings WHERE webapp_id = ? AND setting_key = 'telephony_config'",
+                [$webappId]
+            );
+        } catch (\Throwable) { return null; }
+
+        if (!$config || empty($config->setting_value)) { return null; }
+
+        $settings = json_decode($config->setting_value, true);
+        if (empty($settings['provider'])) { return null; }
+
+        // Consent-Status des Users laden
+        $consents = $this->db->query(
+            "SELECT consent_type, granted FROM telephony_consents WHERE webapp_id = ? AND user_id = ?",
+            [$webappId, $userId]
+        );
+        $consentMap = [];
+        foreach ($consents ?: [] as $c) { $consentMap[$c->consent_type] = (bool)$c->granted; }
+
+        $hasInbound = $consentMap['inbound_calls'] ?? false;
+        $agentName = $settings['agent_name'] ?? 'KI-Coach';
+
+        $lines = ["KI-TELEFONIE (verfuegbar fuer diesen User):"];
+        $lines[] = "Die Plattform bietet KI-Telefonie. Der User kann per Telefon-Button (📞) im Chat mit dem KI-Coach sprechen.";
+
+        if ($hasInbound) {
+            $lines[] = "STATUS: User hat Telefonie-Einwilligung erteilt. Der 📞 Button im Chat ist aktiv.";
+            $lines[] = "Kosten: 4 Credits pro Minute.";
+        } else {
+            $lines[] = "STATUS: User hat Telefonie noch NICHT aktiviert.";
+            $lines[] = "Hinweis: Der User kann unter Profil > Datenschutz die Telefonie aktivieren, oder einfach auf den 📞 Button im Chat klicken.";
+        }
+
+        // Kontextuelle Empfehlungen je Agent-Typ
+        if ($agentKey === 'coach') {
+            $lines[] = "\nWANN TELEFONIE EMPFEHLEN (nur wenn es passt, nicht erzwingen):";
+            $lines[] = "- User kaempft mit Motivation/Disziplin → Accountability-Anrufe erwaehnen (taeglich morgens)";
+            $lines[] = "- User hat Fragen die im Chat schwer zu klaeren sind → 'Willst du mich kurz anrufen? Klick auf 📞'";
+            $lines[] = "- User erstellt einen Kurs → 'Tipp: Deine Teilnehmer koennen nach Kursabschluss einen Feedback-Anruf bekommen'";
+            $lines[] = "- User plant ein Webinar → 'Automatische Follow-Up-Anrufe an Nicht-Kaeufer sind moeglich'";
+            $lines[] = "- User hat inaktive Members → 'Win-Back-Anrufe koennen Churn reduzieren'";
+            $lines[] = "- User baut eine Landing Page → 'Eine KI-Sales-Hotline auf der Page kann Conversions steigern'";
+            $lines[] = "\nWANN NICHT erwaehnen:";
+            $lines[] = "- Wenn der User gerade ein anderes Thema bespricht";
+            $lines[] = "- Wenn du es in den letzten 3 Nachrichten schon erwaehnt hast";
+            $lines[] = "- Bei einfachen Fragen die schnell im Chat klaerbar sind";
+        } elseif ($agentKey === 'sales') {
+            $lines[] = "\nVERKAUFS-KONTEXT: Telefonie ist ein Premium-Feature das Engagement steigert.";
+            $lines[] = "Erwaehne es als Vorteil wenn der User nach Moeglichkeiten fragt seine Community aktiver zu machen.";
+        } elseif ($agentKey === 'support') {
+            $lines[] = "\nSUPPORT-KONTEXT: Wenn ein Problem im Chat schwer zu loesen ist, biete den Telefon-Button an.";
+        }
+
+        return implode("\n", $lines);
     }
 
     private function getCustomSkillsBlock(int $webappId, string $agentKey): ?string
