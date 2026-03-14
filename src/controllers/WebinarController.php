@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Webinar Controller v3.4
+ * glulando.de — Webinar Controller v3.5
+ * v3.5 — 2026-03-14: CRM Lead auto-create bei register() — SmartCRM Integration
  * v3.4 — 2026-03-13: WebinarEmailService Trigger in register() + setStatus()
- * v3.3 — scarcity, seats, viewer_growth, countdown + Fake-Chats Batch-API
  */
 
 namespace Glulando\Controllers;
@@ -107,8 +107,9 @@ class WebinarController
             [$user->sub, $webapp->id, "Angemeldet: {$w->title}", "Du bist fuer das Webinar angemeldet.", "/webinars/{$w->id}"]);
 
         // Autoresponder-Tag fuer eingeloggte Member
+        $memberEmail = null;
         try {
-            $memberEmail = $this->db->queryOne("SELECT email, name FROM users WHERE id = ?", [$user->sub]);
+            $memberEmail = $this->db->queryOne("SELECT email, name, first_name, last_name, phone FROM users WHERE id = ?", [$user->sub]);
             if ($memberEmail && $memberEmail->email) {
                 $slug = $w->slug ?? 'webinar';
                 $ar = new AutoresponderService();
@@ -118,6 +119,57 @@ class WebinarController
             }
         } catch (\Throwable $e) {
             error_log("WebinarController::register AR error: " . $e->getMessage());
+        }
+
+        // ═══════════════════════════════════════════════
+        // SmartCRM Integration — Lead automatisch anlegen
+        // ═══════════════════════════════════════════════
+        try {
+            if ($memberEmail && $memberEmail->email) {
+                $existing = $this->db->queryOne(
+                    "SELECT id FROM crm_leads WHERE webapp_id = ? AND email = ?",
+                    [$webapp->id, $memberEmail->email]
+                );
+                if (!$existing) {
+                    $nameParts = explode(' ', $memberEmail->name ?? '', 2);
+                    $firstName = $memberEmail->first_name ?? ($nameParts[0] ?? '');
+                    $lastName = $memberEmail->last_name ?? ($nameParts[1] ?? '');
+                    $leadId = $this->db->insert(
+                        "INSERT INTO crm_leads (webapp_id, user_id, first_name, last_name, email, phone, source, stage, score, value_eur, tags, notes, created_at, updated_at)
+                         VALUES (?, ?, ?, ?, ?, ?, 'webinar', 'new', 30, 0, ?, ?, NOW(), NOW())",
+                        [
+                            $webapp->id, $user->sub,
+                            $firstName, $lastName,
+                            $memberEmail->email,
+                            $memberEmail->phone ?? '',
+                            json_encode(['webinar', $w->slug ?? 'webinar']),
+                            "Webinar-Registrierung: {$w->title}"
+                        ]
+                    );
+                    // Activity loggen
+                    $this->db->insert(
+                        "INSERT INTO crm_activities (lead_id, webapp_id, user_id, activity_type, subject, content, completed, created_at)
+                         VALUES (?, ?, ?, 'note', ?, ?, 1, NOW())",
+                        [$leadId, $webapp->id, $user->sub, 'Webinar-Anmeldung', "Automatisch erstellt: Anmeldung zu \"{$w->title}\""]
+                    );
+                } else {
+                    // Lead existiert → Activity hinzufügen + Tag updaten
+                    $this->db->insert(
+                        "INSERT INTO crm_activities (lead_id, webapp_id, user_id, activity_type, subject, content, completed, created_at)
+                         VALUES (?, ?, ?, 'note', ?, ?, 1, NOW())",
+                        [$existing->id, $webapp->id, $user->sub, 'Weitere Webinar-Anmeldung', "Anmeldung zu \"{$w->title}\""]
+                    );
+                    // Tags updaten
+                    $oldTags = $this->db->queryOne("SELECT tags FROM crm_leads WHERE id = ?", [$existing->id]);
+                    $tags = json_decode($oldTags->tags ?? '[]', true) ?: [];
+                    if (!in_array('webinar', $tags)) $tags[] = 'webinar';
+                    $slug = $w->slug ?? 'webinar';
+                    if (!in_array($slug, $tags)) $tags[] = $slug;
+                    $this->db->execute("UPDATE crm_leads SET tags = ?, updated_at = NOW() WHERE id = ?", [json_encode($tags), $existing->id]);
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log("WebinarController::register CRM error: " . $e->getMessage());
         }
 
         Response::success(['registered' => true, 'webinar_id' => $w->id], 'Du bist angemeldet!');
@@ -211,10 +263,6 @@ class WebinarController
         Response::success(null, 'Webinar aktualisiert.');
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // FAKE CHATS — Batch-Insert (fuer KI-generierte Webinare)
-    // ═══════════════════════════════════════════════════════════
-
     public function saveFakeChats(array $params): void
     {
         $user = $this->getAuthUser();
@@ -272,14 +320,11 @@ class WebinarController
         if (!in_array($status, ['upcoming', 'live', 'ended'])) { Response::error('Status muss upcoming, live oder ended sein.', 422); }
         $this->db->execute("UPDATE webinars SET status = ? WHERE id = ?", [$status, $webinarId]);
 
-        // Bei "ended": Replay + NoShow Emails asynchron ausloesen
         if ($status === 'ended') {
             try {
                 $svc = new WebinarEmailService();
-                if ($w->replay_available) {
-                    $replaySent = $svc->sendReplayEmails($webinarId);
-                }
-                $noshowSent = $svc->sendNoShowFollowUp($webinarId);
+                if ($w->replay_available) { $svc->sendReplayEmails($webinarId); }
+                $svc->sendNoShowFollowUp($webinarId);
             } catch (\Throwable $e) {
                 error_log("WebinarController::setStatus email error: " . $e->getMessage());
             }
