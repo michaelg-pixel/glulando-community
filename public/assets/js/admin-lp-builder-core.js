@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Core v2.6
- * v2.6: counter in renderElHtml
+ * glulando.de — Visual Page Builder Core v2.7
+ * v2.7: Footer preview on stage + in preview HTML
  */
 window.LPBuilder = (function() {
     var pageId = 0;
@@ -74,6 +74,11 @@ window.LPBuilder = (function() {
             } else { cols.forEach(function(col) { (col.elements || []).forEach(function(el) { h += renderElHtml(el, primary); }); }); }
             h += '</div></section>';
         });
+        // v2.7: Footer in preview
+        if (window.LPBuilderFooter) {
+            var fc = (data.globalStyles || {}).footer;
+            if (fc) h += LPBuilderFooter.renderHtml(fc);
+        }
         h += '</body></html>';
         return h;
     }
@@ -215,6 +220,18 @@ window.LPBuilder = (function() {
             });
             secEl.appendChild(grid); canvas.appendChild(secEl);
         });
+        // v2.7: Footer preview on stage
+        if (window.LPBuilderFooter) {
+            var fHtml = LPBuilderFooter.renderHtml();
+            if (fHtml) {
+                var ftr = document.createElement('div');
+                ftr.className = 'b-footer-preview';
+                ftr.style.cssText = 'cursor:pointer;opacity:.92;border:2px dashed #cbd5e1;border-radius:8px;margin:8px 0;position:relative;overflow:hidden';
+                ftr.innerHTML = '<div style="position:absolute;top:6px;right:8px;background:#8b5cf6;color:#fff;font-size:10px;padding:2px 8px;border-radius:4px;z-index:2;pointer-events:none"><i class="fas fa-shoe-prints" style="margin-right:3px"></i>Footer</div>' + fHtml;
+                ftr.onclick = function() { LPBuilderFooter.showPanel(); };
+                canvas.appendChild(ftr);
+            }
+        }
         var as = document.createElement('div'); as.className = 'b-add-section'; as.innerHTML = '<i class="fas fa-plus-circle"></i> Section hinzuf\u00fcgen';
         as.onclick = function() { addSection(); }; canvas.appendChild(as); initSectionDnD();
     }
