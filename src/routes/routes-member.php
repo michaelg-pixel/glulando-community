@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v2.7 (Auth Required, kein Admin)
- * v2.7: ContentCalendar show + ai-hashtags Endpoints
+ * glulando — Member Routes v2.8 (Auth Required, kein Admin)
+ * v2.8: ContentCalendar generate-media + media-formats Endpoints
  */
 
 use Glulando\Controllers\AuthController;
@@ -188,6 +188,8 @@ return function ($router) {
 
         // Content Calendar
         $r->get('/content-calendar/stats', [ContentCalendarController::class, 'stats']);
+        $r->get('/content-calendar/media-formats', [ContentCalendarController::class, 'mediaFormats']);
+        $r->post('/content-calendar/generate-media', [ContentCalendarController::class, 'generateMedia']);
         $r->post('/content-calendar/ai-ideas', [ContentCalendarController::class, 'aiIdeas']);
         $r->post('/content-calendar/ai-caption', [ContentCalendarController::class, 'aiCaption']);
         $r->post('/content-calendar/ai-hashtags', [ContentCalendarController::class, 'aiHashtags']);
