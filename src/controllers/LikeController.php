@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando.de — Like Controller
- * Block 4: Toggle-Like auf Posts.
+ * glulando.de — Like/Reaction Controller v2.0
+ * Multi-Reactions: like, fire, lightbulb, clap, target
  *
  * Endpunkte:
- * - POST /posts/{id}/like → Like/Unlike Toggle
+ * - POST /posts/{id}/like         → Toggle Like (Compat)
+ * - POST /posts/{id}/react        → Set/Toggle Reaction
  */
 
 namespace Glulando\Controllers;
@@ -15,6 +16,7 @@ use Glulando\Core\Response;
 class LikeController
 {
     private Database $db;
+    private const VALID_TYPES = ['like', 'fire', 'lightbulb', 'clap', 'target'];
 
     public function __construct()
     {
@@ -22,70 +24,81 @@ class LikeController
     }
 
     /**
-     * POST /api/v1/posts/{id}/like
-     * Toggle: Liked → Unlike, Not liked → Like.
+     * POST /api/v1/posts/{id}/like — Compat: toggle "like"
      */
     public function toggle(array $params): void
     {
+        $params['_reaction_type'] = 'like';
+        $this->react($params);
+    }
+
+    /**
+     * POST /api/v1/posts/{id}/react
+     * Body: { "type": "fire" }
+     * Gleicher Typ nochmal = entfernen. Anderer Typ = wechseln.
+     */
+    public function react(array $params): void
+    {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
-
         $postId = (int) ($params['id'] ?? 0);
 
-        // Post existiert?
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $type = $params['_reaction_type'] ?? ($input['type'] ?? 'like');
+        if (!in_array($type, self::VALID_TYPES)) { $type = 'like'; }
+
         $post = $this->db->queryOne(
             "SELECT id FROM posts WHERE id = ? AND webapp_id = ?",
             [$postId, $webapp->id]
         );
+        if (!$post) { Response::error('Post nicht gefunden.', 404); }
 
-        if (!$post) {
-            Response::error('Post nicht gefunden.', 404);
-        }
-
-        // Existiert bereits ein Like?
         $existing = $this->db->queryOne(
-            "SELECT id FROM likes WHERE post_id = ? AND user_id = ?",
+            "SELECT id, reaction_type FROM likes WHERE post_id = ? AND user_id = ?",
             [$postId, $user->sub]
         );
 
         if ($existing) {
-            // Unlike
-            $this->db->execute(
-                "DELETE FROM likes WHERE post_id = ? AND user_id = ?",
-                [$postId, $user->sub]
-            );
-            $this->db->execute(
-                "UPDATE posts SET likes_count = GREATEST(likes_count - 1, 0) WHERE id = ?",
-                [$postId]
-            );
-
-            $newCount = $this->db->queryOne("SELECT likes_count FROM posts WHERE id = ?", [$postId]);
-
-            Response::success([
-                'liked'       => false,
-                'likes_count' => (int) $newCount->likes_count,
-            ], 'Like entfernt.');
+            if ($existing->reaction_type === $type) {
+                // Gleicher Typ = entfernen
+                $this->db->execute("DELETE FROM likes WHERE id = ?", [$existing->id]);
+                $this->db->execute(
+                    "UPDATE posts SET likes_count = GREATEST(likes_count - 1, 0) WHERE id = ?",
+                    [$postId]
+                );
+                $counts = $this->getReactionCounts($postId);
+                Response::success(['reacted' => false, 'type' => null, 'counts' => $counts]);
+            } else {
+                // Anderer Typ = wechseln
+                $this->db->execute(
+                    "UPDATE likes SET reaction_type = ? WHERE id = ?",
+                    [$type, $existing->id]
+                );
+                $counts = $this->getReactionCounts($postId);
+                Response::success(['reacted' => true, 'type' => $type, 'counts' => $counts]);
+            }
         } else {
-            // Like
+            // Neu
             $this->db->insert(
-                "INSERT INTO likes (post_id, user_id, created_at) VALUES (?, ?, NOW())",
-                [$postId, $user->sub]
+                "INSERT INTO likes (post_id, user_id, reaction_type, created_at) VALUES (?, ?, ?, NOW())",
+                [$postId, $user->sub, $type]
             );
-            $this->db->execute(
-                "UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?",
-                [$postId]
-            );
-
-            $newCount = $this->db->queryOne("SELECT likes_count FROM posts WHERE id = ?", [$postId]);
-
-            Response::success([
-                'liked'       => true,
-                'likes_count' => (int) $newCount->likes_count,
-            ], 'Liked!');
+            $this->db->execute("UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?", [$postId]);
+            $counts = $this->getReactionCounts($postId);
+            Response::success(['reacted' => true, 'type' => $type, 'counts' => $counts]);
         }
     }
 
-    // ─── Helpers ────────────────────────────────────────────
+    private function getReactionCounts(int $postId): array
+    {
+        $rows = $this->db->query(
+            "SELECT reaction_type, COUNT(*) as cnt FROM likes WHERE post_id = ? GROUP BY reaction_type",
+            [$postId]
+        );
+        $counts = [];
+        foreach ($rows as $r) { $counts[$r->reaction_type] = (int) $r->cnt; }
+        return $counts;
+    }
 
     private function getAuthUser(): object
     {
