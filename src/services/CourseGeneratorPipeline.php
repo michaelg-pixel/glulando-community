@@ -1,15 +1,9 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v1.2
+ * glulando.de — Course Generator Pipeline v1.3
+ * v1.3: ★ Skills-Integration via SkillPromptHelper
  * v1.2: Modul-Struktur (Module → Lektionen), Limit 30 Videos
  * v1.1: Alle Keys via IntegrationKeyHelper
- * 
- * 1. LLM → Kursstruktur + Skripte
- * 2. TTS → Voice-Over pro Lektion
- * 3. fal.ai → Thumbnail + Bilder
- * 4. FFmpeg → Video rendern
- * 5. Bunny.net → Upload
- * 6. DB → Kurs + Module + Videos
  */
 
 namespace Glulando\Services;
@@ -119,10 +113,6 @@ class CourseGeneratorPipeline
         }
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // LLM — Struktur + Skripte
-    // ═══════════════════════════════════════════════════════════
-
     private function generateStructureAndScripts(array $input): ?array
     {
         $topic = $input['topic'];
@@ -132,7 +122,6 @@ class CourseGeneratorPipeline
         $structureType = $input['structure_type'] ?? 'flat';
         $outline = $input['outline'] ?? [];
 
-        // Flatten modular outline to chapters list for script generation
         $flatOutline = $this->flattenOutline($outline, $structureType);
         $outlineHint = '';
         if (!empty($flatOutline)) {
@@ -140,9 +129,13 @@ class CourseGeneratorPipeline
             $outlineHint = "\n\nVorgegebene Gliederung (bitte exakt uebernehmen):\n" . implode("\n", array_map(fn($t,$i)=>($i+1).". {$t}", $titles, array_keys($titles)));
         }
 
+        // ★ Skills als Leitplanken fuer Kurs-Content
+        $skillCtx = SkillPromptHelper::forWizard($this->webappId, 'course');
+
         $system = "Du bist ein Experte fuer Online-Kurse. Erstelle Skripte fuer einen Videokurs.
 WICHTIG: Antworte NUR mit validem JSON. Kein Markdown, keine Backticks.
 Jedes Skript: 800-1500 Woerter (5-10 Min Voice-Over). Deutsch, professionell.";
+        if ($skillCtx) $system .= "\n" . $skillCtx;
 
         $user = "Videokurs: \"{$topic}\"
 Lektionen: {$chapters}, Level: {$level}" . ($niche ? ", Zielgruppe: {$niche}" : "") . "{$outlineHint}
@@ -164,7 +157,6 @@ JSON-Format:
             if ($result['success']) {
                 $parsed = $this->parseJson($result['content']);
                 if ($parsed) {
-                    // Inject module metadata into chapters for DB save
                     $parsed['chapters'] = $this->injectModuleMetadata($parsed['chapters'] ?? [], $flatOutline);
                     $parsed['structure_type'] = $structureType;
                     $parsed['modules_outline'] = $outline;
@@ -175,14 +167,9 @@ JSON-Format:
         return null;
     }
 
-    /**
-     * Flacht modulare Outline ab: Module→Lektionen → flache Liste mit _module_* Metadaten
-     */
     private function flattenOutline(array $outline, string $type): array
     {
-        if ($type !== 'modular' || empty($outline[0]['module'])) {
-            return $outline; // schon flach
-        }
+        if ($type !== 'modular' || empty($outline[0]['module'])) return $outline;
         $flat = [];
         foreach ($outline as $mi => $mod) {
             foreach ($mod['lessons'] ?? [] as $lesson) {
@@ -194,9 +181,6 @@ JSON-Format:
         return $flat;
     }
 
-    /**
-     * Uebertraegt _module_title/_module_index von Outline auf generierte Chapters
-     */
     private function injectModuleMetadata(array $chapters, array $flatOutline): array
     {
         foreach ($chapters as $i => &$ch) {
@@ -208,19 +192,12 @@ JSON-Format:
         return $chapters;
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // BILD-GENERIERUNG
-    // ═══════════════════════════════════════════════════════════
-
     private function generateChapterImage(string $chapTitle, string $courseTitle, int $num, int $total): string
     {
         $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
         if (!empty($falKey)) {
             $fal = new FalAiService($falKey);
-            $result = $fal->generateImage(
-                "Professional course slide for '{$chapTitle}' of '{$courseTitle}'. Abstract, dark blue gradient, no text, 16:9.",
-                ['size' => 'landscape_16_9']
-            );
+            $result = $fal->generateImage("Professional course slide for '{$chapTitle}' of '{$courseTitle}'. Abstract, dark blue gradient, no text, 16:9.", ['size' => 'landscape_16_9']);
             if ($result['success'] && !empty($result['data']['images'][0]['url'])) {
                 $imgUrl = $result['data']['images'][0]['url'];
                 $localFile = '/home/glulando/htdocs/glulando.de/storage/videos/' . uniqid('bg_') . '.jpg';
@@ -241,10 +218,6 @@ JSON-Format:
         return $result['success'] ? ($result['data']['images'][0]['url'] ?? null) : null;
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // DB SAVE — mit Modul-Struktur
-    // ═══════════════════════════════════════════════════════════
-
     private function saveCourseToDb(array $structure, array $chapters, array $input): int
     {
         $courseId = $this->db->insert(
@@ -252,31 +225,20 @@ JSON-Format:
              VALUES (?, ?, ?, 'member', 'draft', ?, NOW())",
             [$this->webappId, $structure['title'] ?? $input['topic'], $structure['description'] ?? '', $this->userId]
         );
-
-        // Module erstellen (wenn modular)
-        $moduleIdMap = []; // module_index → DB module_id
+        $moduleIdMap = [];
         $isModular = ($structure['structure_type'] ?? 'flat') === 'modular';
-
         if ($isModular) {
-            $modulesOutline = $structure['modules_outline'] ?? [];
-            foreach ($modulesOutline as $mi => $mod) {
-                $modTitle = $mod['module'] ?? "Modul " . ($mi + 1);
-                $modDesc = $mod['description'] ?? '';
-                $moduleId = $this->db->insert(
+            foreach ($structure['modules_outline'] ?? [] as $mi => $mod) {
+                $moduleIdMap[$mi] = $this->db->insert(
                     "INSERT INTO course_modules (course_id, title, description, sort_order, created_at) VALUES (?, ?, ?, ?, NOW())",
-                    [$courseId, $modTitle, $modDesc, $mi]
+                    [$courseId, $mod['module'] ?? "Modul " . ($mi + 1), $mod['description'] ?? '', $mi]
                 );
-                $moduleIdMap[$mi] = $moduleId;
             }
         }
-
         $videoIds = [];
         foreach ($chapters as $i => $ch) {
             if (empty($ch['title'])) continue;
-            $moduleId = null;
-            if ($isModular && isset($ch['module_index']) && isset($moduleIdMap[$ch['module_index']])) {
-                $moduleId = $moduleIdMap[$ch['module_index']];
-            }
+            $moduleId = ($isModular && isset($ch['module_index']) && isset($moduleIdMap[$ch['module_index']])) ? $moduleIdMap[$ch['module_index']] : null;
             $vid = $this->db->insert(
                 "INSERT INTO course_videos (course_id, module_id, title, description, video_url, duration_seconds, sort_order, is_free_preview, created_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())",
@@ -285,23 +247,14 @@ JSON-Format:
             );
             $videoIds[] = $vid;
         }
-
         $this->db->execute("UPDATE courses SET video_ids = ? WHERE id = ?", [json_encode($videoIds), $courseId]);
         return $courseId;
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // AI PROVIDERS + HELPERS
-    // ═══════════════════════════════════════════════════════════
-
     private function resolveProviders(): array
     {
         $providers = [];
-        $slugs = [
-            'gemini'    => ['model' => 'gemini-2.0-flash'],
-            'anthropic' => ['model' => 'claude-sonnet-4-5-20250929'],
-            'openai'    => ['model' => 'gpt-4o-mini'],
-        ];
+        $slugs = ['gemini' => ['model' => 'gemini-2.0-flash'], 'anthropic' => ['model' => 'claude-sonnet-4-5-20250929'], 'openai' => ['model' => 'gpt-4o-mini']];
         foreach ($slugs as $slug => $meta) {
             $key = IntegrationKeyHelper::getKeySafe($slug, $this->webappId);
             if (!empty($key)) $providers[] = ['name'=>$slug,'key'=>$key,'model'=>$meta['model']];
@@ -368,12 +321,10 @@ JSON-Format:
         $db = Database::getInstance();
         $job = $db->queryOne("SELECT status, pipeline_step, pipeline_progress, pipeline_total, voice_provider, error_message, chapter_results FROM content_generation_jobs WHERE id = ?", [$jobId]);
         if (!$job) return null;
-        return [
-            'status'=>$job->status,'step'=>$job->pipeline_step,'progress'=>(int)$job->pipeline_progress,
+        return ['status'=>$job->status,'step'=>$job->pipeline_step,'progress'=>(int)$job->pipeline_progress,
             'total'=>(int)$job->pipeline_total,
             'percent'=>$job->pipeline_total > 0 ? round(($job->pipeline_progress/$job->pipeline_total)*100) : 0,
             'voice_provider'=>$job->voice_provider,'error'=>$job->error_message,
-            'chapters'=>$job->chapter_results ? json_decode($job->chapter_results, true) : null,
-        ];
+            'chapters'=>$job->chapter_results ? json_decode($job->chapter_results, true) : null];
     }
 }
