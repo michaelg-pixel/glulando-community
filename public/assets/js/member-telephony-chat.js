@@ -1,6 +1,7 @@
 /**
- * member-telephony-chat.js — 📞 Button im Chat v1.0
- * Injiziert Telefon-Button in chat-v2.js Input-Bar.
+ * member-telephony-chat.js — 📞 Button im Chat v1.1
+ * v1.1: Retell Web SDK dynamisch laden + verbesserte Error-Handling
+ * v1.0: Injiziert Telefon-Button in chat-v2.js Input-Bar
  * Flow: Consent-Check → Credit-Check → WebRTC Call via Retell SDK
  */
 
@@ -8,14 +9,34 @@ window.TelephonyChat = (() => {
     const API_BASE = '/api/v1/telephony';
     let isInCall = false;
     let retellClient = null;
+    let sdkLoaded = false;
+    let sdkLoading = false;
 
     async function api(method, path, body) {
         const opts = { method, headers: { 'Content-Type': 'application/json' } };
-        const token = localStorage.getItem('token');
+        const token = localStorage.getItem('gl_token') || localStorage.getItem('token');
         if (token) opts.headers['Authorization'] = 'Bearer ' + token;
         if (body) opts.body = JSON.stringify(body);
         const r = await fetch(API_BASE + path, opts);
         return r.json();
+    }
+
+    // v1.1: Retell Web SDK lazy-load
+    function loadRetellSDK() {
+        if (sdkLoaded || sdkLoading) return Promise.resolve(sdkLoaded);
+        sdkLoading = true;
+        return new Promise((resolve) => {
+            const s = document.createElement('script');
+            s.src = 'https://cdn.retellai.com/retell-web-client/1.x/retell-web-client.min.js';
+            s.async = true;
+            s.onload = () => { sdkLoaded = true; sdkLoading = false; resolve(true); };
+            s.onerror = () => {
+                sdkLoading = false;
+                console.warn('Retell SDK konnte nicht geladen werden');
+                resolve(false);
+            };
+            document.head.appendChild(s);
+        });
     }
 
     function injectPhoneButton() {
@@ -28,12 +49,14 @@ window.TelephonyChat = (() => {
         btn.title = 'KI-Coach anrufen';
         btn.style.cssText = 'padding:8px;flex-shrink:0;font-size:18px;position:relative;';
         btn.innerHTML = '📞';
-        // Insert after image button, before textarea
         const textarea = bar.querySelector('textarea, .form-input');
         if (textarea) bar.insertBefore(btn, textarea);
         else bar.prepend(btn);
 
         btn.addEventListener('click', handlePhoneClick);
+
+        // v1.1: SDK im Hintergrund vorladen wenn Button sichtbar
+        loadRetellSDK();
     }
 
     async function handlePhoneClick() {
@@ -49,7 +72,6 @@ window.TelephonyChat = (() => {
             return;
         }
 
-        // 2. Credit check (show cost)
         startCall();
     }
 
@@ -97,6 +119,9 @@ window.TelephonyChat = (() => {
         btn.innerHTML = '⏳';
         btn.disabled = true;
 
+        // v1.1: SDK sicherstellen
+        await loadRetellSDK();
+
         const res = await api('POST', '/call');
         if (res?.error || !res?.data?.call_id) {
             btn.innerHTML = '📞';
@@ -115,13 +140,20 @@ window.TelephonyChat = (() => {
 
         showCallUI(res.data);
 
-        // Retell WebRTC (falls SDK geladen)
+        // v1.1: Retell WebRTC mit geladenem SDK
         if (window.RetellWebClient && res.data.access_token) {
             try {
                 retellClient = new RetellWebClient();
                 await retellClient.startCall({ accessToken: res.data.access_token });
                 retellClient.on('call_ended', () => endCall());
-            } catch (e) { console.warn('Retell SDK:', e); }
+                retellClient.on('error', (err) => {
+                    console.warn('Retell error:', err);
+                    endCall();
+                });
+            } catch (e) {
+                console.warn('Retell SDK:', e);
+                if (window.Toast) Toast.error('WebRTC-Verbindung fehlgeschlagen');
+            }
         }
     }
 
@@ -132,7 +164,7 @@ window.TelephonyChat = (() => {
         bar.style.cssText = `position:fixed;bottom:80px;left:50%;transform:translateX(-50%);
             background:var(--primary,#6366f1);color:#fff;padding:.6rem 1.25rem;border-radius:999px;
             display:flex;align-items:center;gap:.75rem;z-index:9998;box-shadow:0 4px 20px rgba(99,102,241,.4);
-            font-size:.85rem;animation:tcSlideUp .3s ease;`;
+            font-size:.85rem;animation:tcSlideUp .3s ease;max-width:90vw;`;
         bar.innerHTML = `
             <span class="tc-pulse-dot"></span>
             <span id="tc-call-timer">00:00</span>
@@ -141,7 +173,6 @@ window.TelephonyChat = (() => {
                 padding:4px 12px;border-radius:999px;cursor:pointer;font-size:.8rem;">Auflegen</button>`;
         document.body.appendChild(bar);
 
-        // Timer
         let sec = 0;
         bar._timer = setInterval(() => {
             sec++;
@@ -176,7 +207,6 @@ window.TelephonyChat = (() => {
         document.head.appendChild(s);
     }
 
-    // Auto-init: Watch for chat page and inject button
     function observe() {
         const observer = new MutationObserver(() => {
             if (document.querySelector('.chat-input-bar') && !document.getElementById('chat-phone-btn')) {
@@ -184,7 +214,6 @@ window.TelephonyChat = (() => {
             }
         });
         observer.observe(document.body, { childList: true, subtree: true });
-        // Also try immediately
         if (document.querySelector('.chat-input-bar')) injectPhoneButton();
     }
 
