@@ -1,5 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Core v2.7
+ * glulando.de — Visual Page Builder Core v2.8
+ * v2.8: expose markDirty for footer/plugin saves
  * v2.7: Footer preview on stage + in preview HTML
  */
 window.LPBuilder = (function() {
@@ -74,7 +75,6 @@ window.LPBuilder = (function() {
             } else { cols.forEach(function(col) { (col.elements || []).forEach(function(el) { h += renderElHtml(el, primary); }); }); }
             h += '</div></section>';
         });
-        // v2.7: Footer in preview
         if (window.LPBuilderFooter) {
             var fc = (data.globalStyles || {}).footer;
             if (fc) h += LPBuilderFooter.renderHtml(fc);
@@ -220,7 +220,6 @@ window.LPBuilder = (function() {
             });
             secEl.appendChild(grid); canvas.appendChild(secEl);
         });
-        // v2.7: Footer preview on stage
         if (window.LPBuilderFooter) {
             var fHtml = LPBuilderFooter.renderHtml();
             if (fHtml) {
@@ -340,6 +339,7 @@ window.LPBuilder = (function() {
     function undo() { if (histIdx > 0) { histIdx--; data = JSON.parse(hist[histIdx]); dirty = true; render(); } }
     function redo() { if (histIdx < hist.length - 1) { histIdx++; data = JSON.parse(hist[histIdx]); dirty = true; render(); } }
     function changed() { dirty = true; pushHistory(); autoSave(); }
+    function markDirty() { changed(); }
     function initKeyboard() { document.addEventListener('keydown', function(e) { if ((e.ctrlKey||e.metaKey)&&e.key==='z'&&!e.shiftKey){e.preventDefault();undo();} if ((e.ctrlKey||e.metaKey)&&(e.key==='y'||(e.key==='z'&&e.shiftKey))){e.preventDefault();redo();} if ((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();save();} }); }
     function setPreview(mode) { var c = document.getElementById('builder-canvas'); if (!c) return; c.style.maxWidth = mode==='mobile'?'375px':mode==='tablet'?'768px':'100%'; c.style.margin = mode==='desktop'?'0':'0 auto'; document.querySelectorAll('.b-preview-btn').forEach(function(b) { b.classList.toggle('active', b.dataset.mode === mode); }); }
     function rnd() { return Math.random().toString(36).substr(2, 6); }
@@ -348,6 +348,7 @@ window.LPBuilder = (function() {
     return {
         init:init, save:save, publish:publish, render:render, load:load, openPreview:openPreview,
         getData:function(){return data;}, setData:function(d){data=d;changed();render();},
+        markDirty:markDirty,
         addSection:addSection, removeSection:removeSection, editSection:editSection, changeLayout:changeLayout, setLayout:setLayout,
         addElement:addElement, removeEl:removeEl, moveEl:moveEl, duplicateEl:duplicateEl, selectElement:selectElement,
         updateElement:updateElement, updateElementSilent:updateElementSilent,
