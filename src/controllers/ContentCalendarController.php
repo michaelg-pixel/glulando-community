@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — ContentCalendar Controller v2.0
- * CRUD + Stats + AI-Ideas + AI-Caption + Image Generation + Hashtags
- * UPDATE 14.03.2026: show(), media_urls, hashtags, ai-image, ai-hashtags
+ * glulando.de — ContentCalendar Controller v2.1
+ * CRUD + Stats + AI-Ideas + AI-Caption + AI-Hashtags + Image Support
+ * FIX 14.03.2026: Alle Methoden nutzen array $params (Router-kompatibel)
  */
 
 namespace Glulando\Controllers;
@@ -46,12 +46,13 @@ class ContentCalendarController
         ]);
     }
 
-    public function show(string $id = ''): void
+    public function show(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
         if (!$webappId) Response::error('Keine WebApp.', 400);
 
-        $item = $this->db->queryOne("SELECT * FROM content_calendar WHERE id = ? AND webapp_id = ?", [(int) $id, $webappId]);
+        $id = (int) ($params['id'] ?? 0);
+        $item = $this->db->queryOne("SELECT * FROM content_calendar WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (!$item) Response::error('Nicht gefunden.', 404);
 
         Response::success(['item' => $this->formatItem($item)]);
@@ -104,12 +105,13 @@ class ContentCalendarController
         Response::success(['id' => $id], 'Content erstellt.', 201);
     }
 
-    public function update(string $id = ''): void
+    public function update(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
         if (!$webappId) Response::error('Keine WebApp.', 400);
 
-        $item = $this->db->queryOne("SELECT id FROM content_calendar WHERE id = ? AND webapp_id = ?", [(int) $id, $webappId]);
+        $id = (int) ($params['id'] ?? 0);
+        $item = $this->db->queryOne("SELECT id FROM content_calendar WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (!$item) Response::error('Nicht gefunden.', 404);
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -138,33 +140,35 @@ class ContentCalendarController
         if (empty($fields)) Response::error('Keine Änderungen.', 422);
 
         $fields[] = "updated_at = NOW()";
-        $values[] = (int) $id;
+        $values[] = $id;
         $this->db->execute("UPDATE content_calendar SET " . implode(', ', $fields) . " WHERE id = ?", $values);
 
         Response::success(null, 'Aktualisiert.');
     }
 
-    public function publish(string $id = ''): void
+    public function publish(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
         if (!$webappId) Response::error('Keine WebApp.', 400);
 
-        $item = $this->db->queryOne("SELECT id FROM content_calendar WHERE id = ? AND webapp_id = ?", [(int) $id, $webappId]);
+        $id = (int) ($params['id'] ?? 0);
+        $item = $this->db->queryOne("SELECT id FROM content_calendar WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (!$item) Response::error('Nicht gefunden.', 404);
 
-        $this->db->execute("UPDATE content_calendar SET status = 'published', published_at = NOW(), updated_at = NOW() WHERE id = ?", [(int) $id]);
+        $this->db->execute("UPDATE content_calendar SET status = 'published', published_at = NOW(), updated_at = NOW() WHERE id = ?", [$id]);
         Response::success(null, 'Veröffentlicht.');
     }
 
-    public function delete(string $id = ''): void
+    public function delete(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
         if (!$webappId) Response::error('Keine WebApp.', 400);
 
-        $item = $this->db->queryOne("SELECT id FROM content_calendar WHERE id = ? AND webapp_id = ?", [(int) $id, $webappId]);
+        $id = (int) ($params['id'] ?? 0);
+        $item = $this->db->queryOne("SELECT id FROM content_calendar WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (!$item) Response::error('Nicht gefunden.', 404);
 
-        $this->db->execute("DELETE FROM content_calendar WHERE id = ?", [(int) $id]);
+        $this->db->execute("DELETE FROM content_calendar WHERE id = ?", [$id]);
         Response::success(null, 'Gelöscht.');
     }
 
