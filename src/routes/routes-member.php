@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v4.0 (Auth Required, kein Admin)
- * v4.0: SmartCRM mit eigenem CrmController + KI-Wizard + Telefonie
+ * glulando — Member Routes v4.1 (Auth Required)
+ * v4.1: CRM send-email + trigger-call Endpoints
  */
 
 use Glulando\Controllers\AuthController;
@@ -170,15 +170,11 @@ return function ($router) {
         $r->get('/telephony/my-calls', [TelephonyController::class, 'memberCalls']);
         $r->post('/telephony/delete-data', [TelephonyController::class, 'memberDeleteData']);
 
-        // Content Calendar — Strategy Wizard
         $r->post('/content-calendar/strategy/chat', [ContentStrategyWizardController::class, 'chat']);
-
-        // Content Calendar — Auto-Pilot
         $r->post('/content-calendar/autopilot/plan', [ContentAutoPilotController::class, 'planStrategy']);
         $r->post('/content-calendar/autopilot/execute-item', [ContentAutoPilotController::class, 'executeItem']);
         $r->post('/content-calendar/autopilot/download', [ContentAutoPilotController::class, 'downloadPlan']);
 
-        // Content Calendar
         $r->get('/content-calendar/stats', [ContentCalendarController::class, 'stats']);
         $r->get('/content-calendar/media-formats', [ContentCalendarController::class, 'mediaFormats']);
         $r->post('/content-calendar/generate-media', [ContentCalendarController::class, 'generateMedia']);
@@ -192,7 +188,7 @@ return function ($router) {
         $r->patch('/content-calendar/{id}/publish', [ContentCalendarController::class, 'publish']);
         $r->delete('/content-calendar/{id}', [ContentCalendarController::class, 'delete']);
 
-        // SmartCRM — Pipeline, Leads, KI-Wizard, Telefonie
+        // SmartCRM — Pipeline, Leads, KI-Wizard, Email-Versand, Telefonie
         $r->get('/crm/pipeline', [CrmController::class, 'pipeline']);
         $r->get('/crm/stats', [CrmController::class, 'stats']);
         $r->get('/crm/leads', [CrmController::class, 'leads']);
@@ -205,6 +201,8 @@ return function ($router) {
         $r->post('/crm/leads/{id}/activities', [CrmController::class, 'addActivity']);
         $r->post('/crm/leads/{id}/ai-score', [CrmController::class, 'aiScore']);
         $r->post('/crm/leads/{id}/ai-email', [CrmController::class, 'aiEmail']);
+        $r->post('/crm/leads/{id}/send-email', [CrmController::class, 'sendEmail']);
+        $r->post('/crm/leads/{id}/trigger-call', [CrmController::class, 'triggerCall']);
         $r->post('/crm/ai-analyse', [CrmController::class, 'aiAnalyse']);
         $r->post('/crm/leads/{id}/telephony-schedule', [CrmController::class, 'telephonySchedule']);
         $r->get('/crm/telephony-status', [CrmController::class, 'telephonyStatus']);
