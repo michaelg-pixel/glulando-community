@@ -1,12 +1,12 @@
 /**
- * glulando SPA — Extended Pages v1.7
- * Booking, Webinare, Admin Settings (bereinigt), Profile
- * 
+ * glulando SPA — Extended Pages v1.8
+ * v1.8: Telefonie-Consent-Panel im Profil (DSGVO)
  * v1.7: API-Keys + Digistore24 Tabs entfernt (→ /admin/integrations)
+ * Booking, Webinare, Admin Settings, Profile
  */
 
 // ═══════════════════════════════════════════════════
-// BOOKING PAGE (öffentlich, für Besucher)
+// BOOKING PAGE (öffentlich)
 // ═══════════════════════════════════════════════════
 async function PageBooking({ slug }, el) {
     Layout.setTitle('Termin buchen');
@@ -122,7 +122,7 @@ async function PageBooking({ slug }, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// MEMBER BOOKING (eingeloggt — eigene Termine sehen)
+// MEMBER BOOKING (eingeloggt)
 // ═══════════════════════════════════════════════════
 async function PageMemberBooking(_, el) {
     Layout.setTitle('Meine Termine');
@@ -218,7 +218,7 @@ async function PageWebinars(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// ADMIN SETTINGS (bereinigt — API-Keys + Digistore → Integrationen)
+// ADMIN SETTINGS
 // ═══════════════════════════════════════════════════
 async function PageAdminSettings(_, el) {
     Layout.setTitle('Einstellungen');
@@ -456,7 +456,7 @@ async function PageAdminBooking(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// PROFILE
+// PROFILE — v1.8: + Telefonie-Consent-Panel
 // ═══════════════════════════════════════════════════
 async function PageProfile(_, el) {
     Layout.setTitle('Profil');
@@ -486,6 +486,7 @@ async function PageProfile(_, el) {
             <button class="btn btn-primary" id="save-profile">Profil speichern</button>
         </div>
     </div>
+    <div class="card mt-4" id="telephony-consent-panel"></div>
     <div class="card mt-4">
         <div class="card-header"><h3>Datenschutz (DSGVO)</h3></div>
         <div class="card-body">
@@ -512,6 +513,22 @@ async function PageProfile(_, el) {
         const res = await API.post('/privacy/delete-request');
         if (res) Toast.info('Löschanfrage eingereicht.');
     });
+
+    // v1.8: Telefonie-Consent-Panel laden (nur wenn Telefonie konfiguriert)
+    if (typeof MemberTelephonyConsent !== 'undefined') {
+        try {
+            const check = await API.get('/member/telephony/consents');
+            if (check && !check.error) {
+                MemberTelephonyConsent.init('telephony-consent-panel');
+            } else {
+                document.getElementById('telephony-consent-panel')?.remove();
+            }
+        } catch(e) {
+            document.getElementById('telephony-consent-panel')?.remove();
+        }
+    } else {
+        document.getElementById('telephony-consent-panel')?.remove();
+    }
 }
 
 // ═══════════════════════════════════════════════════
