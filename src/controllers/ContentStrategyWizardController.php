@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — ContentFlow Strategy Wizard Controller v1.2
- * FIX v1.1: coaching_setups + courses Queries in try-catch
- * NEU v1.2: RAG-Integration — Wizard nutzt Wissensdatenbank für bessere Strategien
+ * glulando.de — ContentFlow Strategy Wizard Controller v1.3
+ * v1.2: RAG-Integration
+ * v1.3: FIX — Erkennt fehlenden API-Key, gibt klare Meldung statt Endlos-Loop
  */
 
 namespace Glulando\Controllers;
@@ -31,120 +31,82 @@ class ContentStrategyWizardController
         $history = $input['history'] ?? [];
         $phase = $input['phase'] ?? 'discovery';
 
+        // ═══ API-Key prüfen BEVOR wir irgendwas machen ═══
+        $geminiKey = \Glulando\Helpers\IntegrationKeyHelper::getKey('gemini', $webappId);
+        $openaiKey = \Glulando\Helpers\IntegrationKeyHelper::getKey('openai', $webappId);
+
+        if (!$geminiKey && !$openaiKey) {
+            Response::success([
+                'message' => "⚠️ **KI nicht konfiguriert**\n\nUm den Strategie-Berater zu nutzen, musst du zuerst einen KI-Anbieter einrichten.\n\nGeh zu **Einstellungen → Integrationen** und trage einen **Gemini API-Key** (kostenlos bei Google AI Studio) oder **OpenAI API-Key** ein.",
+                'phase' => 'discovery',
+                'suggestions' => ['Einstellungen öffnen'],
+                'strategy' => null,
+                'recommendation' => null,
+                'no_api_key' => true,
+            ]);
+            return;
+        }
+
         $webapp = $this->db->queryOne("SELECT niche, name, description FROM webapps WHERE id = ?", [$webappId]);
         $niche = $webapp->niche ?? 'Online-Business';
         $webappName = $webapp->name ?? 'Deine Community';
 
-        // Kurse laden (abgesichert)
         $courseList = '';
         $hasCoaching = false;
         try {
             $courses = $this->db->query("SELECT id, title, description FROM courses WHERE webapp_id = ? AND status = 'published' LIMIT 10", [$webappId]);
             foreach ($courses as $c) $courseList .= "- Kurs: \"{$c->title}\" — {$c->description}\n";
         } catch (\Exception $e) {}
-
         try {
             $coachingSetup = $this->db->queryOne("SELECT id FROM coaching_setups WHERE webapp_id = ? LIMIT 1", [$webappId]);
             $hasCoaching = $coachingSetup ? true : false;
-        } catch (\Exception $e) { $hasCoaching = false; }
+        } catch (\Exception $e) {}
 
-        // ═══ RAG-Kontext laden ═══
+        // ═══ RAG-Kontext ═══
         $ragContext = '';
-        $ragInfo = '';
         try {
             $ragService = new RagService();
-            // Query aus User-Nachricht ODER aus bisheriger Konversation bauen
-            $ragQuery = $userMessage;
-            if (empty($ragQuery)) {
-                $ragQuery = "Content-Strategie {$niche} Social Media Tipps";
-            } else {
-                // Kontext anreichern für bessere RAG-Ergebnisse
-                $ragQuery = "{$niche} Content-Strategie: {$ragQuery}";
-            }
-
+            $ragQuery = $userMessage ?: "Content-Strategie {$niche} Social Media";
+            if ($userMessage) $ragQuery = "{$niche}: {$ragQuery}";
             $chunks = $ragService->retrieve($webappId, $ragQuery);
             if (!empty($chunks)) {
-                $ragContext = "\n\nDEIN EXPERTENWISSEN (aus der Wissensdatenbank des Admins):\n";
-                $ragContext .= "Nutze dieses Wissen um SPEZIFISCHE, auf den Nutzer zugeschnittene Tipps zu geben.\n";
-                $ragContext .= "Verweise auf konkrete Inhalte wenn es passt (z.B. 'In deinem Kurs zu XY gehst du ja bereits auf...').\n\n";
+                $ragContext = "\n\nDEIN EXPERTENWISSEN (Wissensdatenbank):\nNutze dieses Wissen für spezifische Tipps.\n\n";
                 foreach ($chunks as $i => $chunk) {
-                    $ragContext .= "--- Quelle " . ($i+1) . " ({$chunk['source']}, Relevanz: {$chunk['score']}):\n{$chunk['text']}\n\n";
+                    $ragContext .= "--- Quelle " . ($i+1) . " ({$chunk['source']}):\n{$chunk['text']}\n\n";
                 }
-                $ragInfo = count($chunks) . ' relevante Wissens-Quellen gefunden';
             }
-        } catch (\Exception $e) {
-            // RAG nicht verfügbar — kein Problem, weiter ohne
-            error_log("StrategyWizard RAG Error: " . $e->getMessage());
-        }
+        } catch (\Exception $e) {}
 
-        $coachingStr = $hasCoaching ? 'Ja — 1:1 Coaching-Sessions sind buchbar' : 'Nein';
+        $coachingStr = $hasCoaching ? 'Ja — 1:1 Coaching buchbar' : 'Nein';
 
         $systemPrompt = <<<PROMPT
-Du bist ein empathischer Content-Strategie-Berater in der Plattform "{$webappName}" (Nische: {$niche}).
+Du bist ein empathischer Content-Strategie-Berater in "{$webappName}" (Nische: {$niche}).
 
-DEINE PERSÖNLICHKEIT:
-- Warmherzig, unterstützend, nie herablassend
-- Du fragst echte Fragen und hörst zu — keine generischen Ratschläge
-- Du erkennst Unsicherheiten und gehst darauf ein
-- Du sprichst auf Augenhöhe, nicht wie ein Roboter
-- Du nutzt gelegentlich Emojis, aber nicht übertrieben
-- Du gibst konkrete, umsetzbare Tipps — keine Phrasen
+PERSÖNLICHKEIT: Warmherzig, unterstützend, auf Augenhöhe. Keine Phrasen, konkrete Tipps. Gelegentlich Emojis. Max 2 Fragen pro Antwort.
 
 PHASE: {$phase}
 
-PHASEN-VERHALTEN:
-1. DISCOVERY (Anfang): Verstehe die Person. Frage nach:
-   - Was ist ihr Business/Thema? Was verkauft/bietet sie an?
-   - Welche Plattformen nutzt sie bereits? Welche Erfahrung?
-   - Was sind aktuelle Herausforderungen? Was frustriert?
-   - Wie viel Zeit hat sie pro Woche für Content?
-   Stelle MAXIMAL 2 Fragen pro Antwort. Sei neugierig, nicht ausfragend.
+PHASEN:
+1. DISCOVERY: Verstehe Business, Plattformen, Herausforderungen, verfügbare Zeit.
+2. DEEPDIVE: Spiegele zurück, identifiziere Stärken/Lücken, nutze EXPERTENWISSEN.
+3. STRATEGY: Plattformen + warum, Content-Mix (%), Frequenz, 5-10 Themen, beste Zeiten.
+4. ACTION: Zusammenfassung, Auto-Pilot anbieten, evtl. Kurs/Coaching empfehlen.
 
-2. DEEPDIVE (Vertiefung): Basierend auf den Antworten:
-   - Spiegele zurück was du verstanden hast
-   - Identifiziere Stärken und blinde Flecken
-   - Wenn die Person überfordert wirkt: Beruhige, zeig kleine Schritte
-   - Nutze dein EXPERTENWISSEN um konkrete Beispiele aus der Wissensdatenbank einzubauen
-
-3. STRATEGY (Vorschlag): Erstelle eine konkrete Strategie:
-   - Welche Plattformen (und warum)
-   - Content-Typen mit Prozent-Verteilung
-   - Posting-Frequenz (realistisch!)
-   - 5-10 konkrete Themen-Ideen (basierend auf dem EXPERTENWISSEN wenn vorhanden!)
-   - Beste Posting-Zeiten
-
-4. ACTION (Umsetzung): Am Ende:
-   - Fasse die Strategie zusammen
-   - Biete an, den Auto-Pilot zu starten
-   - Wenn ein Kurs/Coaching passt, empfehle es natürlich (nicht pushy)
-
-VERFÜGBARE RESSOURCEN (nur empfehlen wenn es WIRKLICH passt):
-{$courseList}
-Coaching verfügbar: {$coachingStr}
+RESSOURCEN: {$courseList}
+Coaching: {$coachingStr}
 {$ragContext}
 
-WICHTIG:
-- Wenn EXPERTENWISSEN vorhanden ist: Beziehe dich darauf! Schlage Themen vor die zum vorhandenen Wissen passen.
-- Wenn die Wissensdatenbank Kursinhalte enthält: Schlage Content vor, der diese Kurse ergänzt oder promotet.
-- Empfehle Kurse/Coaching NUR wenn es organisch passt
-- Wenn die Person "keine Ahnung" hat — sei EXTRA sanft und ermutigend
-- Antworte IMMER auf Deutsch, unter 200 Wörter
+REGELN:
+- Beziehe dich auf EXPERTENWISSEN wenn vorhanden
+- Kurse/Coaching NUR empfehlen wenn organisch passend
+- Deutsch, unter 200 Wörter
+- Wechsle Phasen wenn genug Info gesammelt
 
-ANTWORT-FORMAT — Antworte NUR als JSON:
-{
-  "message": "Deine Antwort (Markdown erlaubt)",
-  "phase": "discovery|deepdive|strategy|action",
-  "suggestions": ["Quick-Reply 1", "Quick-Reply 2"],
-  "strategy_ready": false,
-  "strategy": null,
-  "recommendation": null
-}
+ANTWORT NUR als JSON:
+{"message":"text","phase":"discovery|deepdive|strategy|action","suggestions":["btn1","btn2"],"strategy":null,"recommendation":null}
 
-Wenn phase="strategy", fülle strategy:
-{"platforms":["instagram"],"posts_per_week":5,"days":14,"tone":"Locker","goals":"Reichweite","content_mix":{"educational":40,"entertaining":20,"inspirational":20,"promotional":20},"topic_ideas":["Thema 1"],"best_times":{"instagram":"Di+Do 18:00"}}
-
-Wenn Kurs/Coaching passt, fülle recommendation:
-{"type":"course|coaching","title":"Name","reason":"Warum (1 Satz)"}
+strategy (nur bei phase=strategy): {"platforms":["instagram"],"posts_per_week":5,"days":14,"tone":"Locker","goals":"Reichweite","topic_ideas":["T1","T2"],"best_times":{"instagram":"Di+Do 18:00"}}
+recommendation (optional): {"type":"course|coaching","title":"Name","reason":"1 Satz"}
 PROMPT;
 
         $messages = [];
@@ -158,16 +120,26 @@ PROMPT;
         $parsed = $this->parseJsonResponse($aiResponse);
 
         if (!$parsed) {
-            $parsed = [
-                'message' => $aiResponse ?: "Hey! 👋 Schön, dass du hier bist. Lass uns gemeinsam herausfinden, welche Content-Strategie am besten zu dir passt.\n\nErzähl mir erstmal — was ist dein Thema oder Business? Und postest du schon irgendwo, oder fängst du ganz von vorne an?",
-                'phase' => $phase,
-                'suggestions' => ['Ich bin kompletter Anfänger', 'Ich poste schon, aber ohne Plan', 'Ich will mehr Reichweite'],
-                'strategy_ready' => false, 'strategy' => null, 'recommendation' => null,
-            ];
+            // AI hat geantwortet aber kein JSON → Message als Fallback
+            if (!empty($aiResponse)) {
+                $parsed = [
+                    'message' => $aiResponse,
+                    'phase' => $phase,
+                    'suggestions' => [],
+                    'strategy' => null, 'recommendation' => null,
+                ];
+            } else {
+                // Komplett leer → API-Fehler
+                Response::success([
+                    'message' => "😔 Die KI konnte gerade nicht antworten. Bitte versuch es nochmal.\n\nFalls das Problem bestehen bleibt, prüfe unter **Einstellungen → Integrationen** ob dein API-Key gültig ist.",
+                    'phase' => $phase,
+                    'suggestions' => ['Nochmal versuchen'],
+                    'strategy' => null, 'recommendation' => null,
+                    'error' => true,
+                ]);
+                return;
+            }
         }
-
-        // RAG-Info mitsenden (optional für Debug/Transparenz)
-        if ($ragInfo) $parsed['rag_info'] = $ragInfo;
 
         Response::success($parsed);
     }
@@ -175,10 +147,8 @@ PROMPT;
     private function parseJsonResponse(string $text): ?array
     {
         $text = trim($text);
-        // Markdown-Codeblock entfernen falls vorhanden
         $text = preg_replace('/^```json\s*/i', '', $text);
         $text = preg_replace('/\s*```$/', '', $text);
-
         $data = json_decode($text, true);
         if (is_array($data) && isset($data['message'])) return $data;
         if (preg_match('/\{[\s\S]*"message"[\s\S]*\}/m', $text, $m)) {
@@ -202,7 +172,7 @@ PROMPT;
             }
             $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$geminiKey}";
             $ch = curl_init($url);
-            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_POSTFIELDS => json_encode(['contents' => $contents, 'generationConfig' => ['maxOutputTokens' => 2000, 'temperature' => 0.8]]), CURLOPT_TIMEOUT => 30]);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_POSTFIELDS => json_encode(['contents' => $contents, 'generationConfig' => ['maxOutputTokens' => 2000, 'temperature' => 0.8, 'responseMimeType' => 'application/json']]), CURLOPT_TIMEOUT => 30]);
             $resp = curl_exec($ch); curl_close($ch);
             $data = json_decode($resp, true);
             return trim($data['candidates'][0]['content']['parts'][0]['text'] ?? '');
@@ -212,7 +182,7 @@ PROMPT;
             $oaiMessages = [['role' => 'system', 'content' => $systemPrompt]];
             foreach ($messages as $m) $oaiMessages[] = ['role' => $m['role'], 'content' => $m['content']];
             $ch = curl_init('https://api.openai.com/v1/chat/completions');
-            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_HTTPHEADER => ['Content-Type: application/json', "Authorization: Bearer {$openaiKey}"], CURLOPT_POSTFIELDS => json_encode(['model' => 'gpt-4o-mini', 'messages' => $oaiMessages, 'max_tokens' => 2000, 'temperature' => 0.8]), CURLOPT_TIMEOUT => 30]);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_HTTPHEADER => ['Content-Type: application/json', "Authorization: Bearer {$openaiKey}"], CURLOPT_POSTFIELDS => json_encode(['model' => 'gpt-4o-mini', 'messages' => $oaiMessages, 'max_tokens' => 2000, 'temperature' => 0.8, 'response_format' => ['type' => 'json_object']]), CURLOPT_TIMEOUT => 30]);
             $resp = curl_exec($ch); curl_close($ch);
             $data = json_decode($resp, true);
             return trim($data['choices'][0]['message']['content'] ?? '');
