@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Landing Page Wizard Controller v8.3
+ * glulando.de — Landing Page Wizard Controller v8.4
+ * v8.4: Telephony Discovery — zeigt Telefonie-Tipps in Summary wenn konfiguriert
  * v8.3: create() generates page_data JSON for Page Builder (editable sections)
- *       User lands in /admin/page-builder/:id after wizard completes
  */
 namespace Glulando\Controllers;
 
@@ -15,6 +15,7 @@ use Glulando\Services\IntegrationKeyHelper;
 use Glulando\Services\LandingPagePromptBuilder;
 use Glulando\Services\LandingPageConversationService;
 use Glulando\Services\RagService;
+use Glulando\Services\TelephonyDiscoveryService;
 
 class LandingPageWizardController
 {
@@ -97,10 +98,6 @@ class LandingPageWizardController
         Response::success($r);
     }
 
-    /**
-     * CREATE — generates page_data JSON for the Page Builder.
-     * User lands in /admin/page-builder/:id with all sections pre-filled.
-     */
     public function create(array $params): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
@@ -114,18 +111,15 @@ class LandingPageWizardController
         $isO = ($s['page_type'] ?? '') === 'optin';
         $uid = $user->id ?? $user->sub ?? null;
 
-        // 3D Mockup if requested
         if (!empty($s['want_cover']) && $s['want_cover'] === '3d_box' && empty($s['mockup_url'])) {
             $m = $this->gen3dMockup($s, $wid);
             if ($m) { $s['mockup_url'] = $m; $this->credits->deductWebapp($wid, 'landing_wizard_3d_mockup', "3D: {$s['topic']}"); }
         }
 
-        // Generate page_data JSON for the Page Builder
         $pageData = $this->prompt->genPageData($s);
         $pageDataJson = json_encode($pageData, JSON_UNESCAPED_UNICODE);
         $slug = $this->slugify($s['topic']);
 
-        // Check for existing draft/preview to update
         $ex = $this->db->queryOne("SELECT id, slug FROM landing_pages WHERE webapp_id=? AND status IN ('draft','preview') ORDER BY id DESC LIMIT 1", [$wid]);
 
         if ($ex) {
@@ -150,11 +144,9 @@ class LandingPageWizardController
             ]);
         }
 
-        // Deduct credits
         $this->credits->deductWebapp($wid, 'landing_wizard', "LP: {$s['topic']}");
         $used = $this->credits->getCost('landing_wizard', $wid);
 
-        // Thankyou page (still HTML for now)
         if ($isO && !empty($s['create_thankyou'])) {
             $tyH = $this->prompt->genTy($s, $wid); $tyS = $slug.'-danke';
             $this->ins('landing_pages', ['webapp_id'=>$wid,'title'=>$s['topic'].' - Danke','slug'=>$tyS,'page_type'=>'thankyou','headline'=>'Vielen Dank!','subheadline'=>'Anmeldung erfolgreich.','body_html'=>$tyH,'template'=>$s['template']??'modern','primary_color'=>$s['primary_color']??'#2563EB','background_color'=>$s['bg_color']??'#FFF','text_color'=>$s['text_color']??'#1E293B','font_family'=>$s['font']??'Inter','status'=>'published','is_public'=>1,'created_by'=>$uid]);
@@ -167,11 +159,8 @@ class LandingPageWizardController
         $this->learnStyle($wid, $s);
 
         Response::success([
-            'page_id' => $pid,
-            'slug' => $slug,
-            'credits_used' => $used,
-            'balance_after' => $this->credits->getWebappBalance($wid),
-            'open_builder' => true  // Frontend navigates to /admin/page-builder/:id
+            'page_id' => $pid, 'slug' => $slug, 'credits_used' => $used,
+            'balance_after' => $this->credits->getWebappBalance($wid), 'open_builder' => true,
         ]);
     }
 
@@ -309,10 +298,24 @@ class LandingPageWizardController
         if (!isset($s['create_thankyou'])) return ['reply'=>'Dankeseite?','phase'=>'optin_extras','state'=>$s,'buttons'=>[['label'=>'Ja','action'=>'ty:yes'],['label'=>'Nein','action'=>'ty:no']]];
         return $this->summary($s); }
 
+    /**
+     * v8.4: Summary mit optionalem Telefonie-Hinweis
+     */
     private function summary(array $s): array {
         $wid = $GLOBALS['webapp_id'] ?? 0; $tc = $this->calcCredits($s, $wid); $bal = $this->credits->getWebappBalance($wid);
         $hasDesign = !empty($s['rag_design_hints']) ? "\nDesign-Referenzen: geladen" : '';
-        $msg = "**Zusammenfassung:**\n\n{$s['topic']} | {$s['audience']}\n{$s['primary_color']} | {$s['font']}{$hasDesign}\n" . (!empty($s['headline']) ? "{$s['headline']}\n" : "") . "\n**{$tc} Credits** | Guthaben: {$bal}";
+        $msg = "**Zusammenfassung:**\n\n{$s['topic']} | {$s['audience']}\n{$s['primary_color']} | {$s['font']}{$hasDesign}\n" . (!empty($s['headline']) ? "{$s['headline']}\n" : "");
+
+        // v8.4: Telefonie-Hinweis wenn konfiguriert (nur 1x)
+        if (empty($s['_phone_hint_shown'])) {
+            $phoneHint = TelephonyDiscoveryService::getWizardHint($wid, 'landing_page');
+            if ($phoneHint) {
+                $msg .= "\n" . $phoneHint;
+                $s['_phone_hint_shown'] = true;
+            }
+        }
+
+        $msg .= "\n**{$tc} Credits** | Guthaben: {$bal}";
         if ($bal < $tc) return ['reply'=>$msg."\n\n**Nicht genug Credits!**",'phase'=>'preview','state'=>$s,'credits'=>$tc,'balance'=>$bal,'credits_sufficient'=>false,'buttons'=>[['label'=>'Aufladen','action'=>'buy_credits'],['label'=>'Aendern','action'=>'edit']]];
         return ['reply'=>$msg."\n\n**Seite erstellen und im Editor bearbeiten?**",'phase'=>'preview','state'=>$s,'credits'=>$tc,'balance'=>$bal,'credits_sufficient'=>true,
             'buttons'=>[['label'=>"Editor oeffnen ({$tc} Cr)",'action'=>'go','primary'=>true],['label'=>'Aendern','action'=>'edit']]]; }
