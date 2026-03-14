@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v2.6 (Auth Required, kein Admin)
- * v2.6: Telephony Member Endpoints (Consent, Inbound Call, History)
+ * glulando — Member Routes v2.7 (Auth Required, kein Admin)
+ * v2.7: ContentCalendar show + ai-hashtags Endpoints
  */
 
 use Glulando\Controllers\AuthController;
@@ -179,7 +179,7 @@ return function ($router) {
         $r->get('/privacy/consents', [ComplianceController::class, 'myConsents']);
         $r->post('/privacy/consents', [ComplianceController::class, 'updateConsent']);
 
-        // Telephony — Member (DSGVO-Consent + Inbound Calls)
+        // Telephony — Member
         $r->get('/telephony/consents', [TelephonyController::class, 'memberGetConsents']);
         $r->post('/telephony/consents', [TelephonyController::class, 'memberUpdateConsent']);
         $r->post('/telephony/call', [TelephonyController::class, 'memberStartCall']);
@@ -190,6 +190,8 @@ return function ($router) {
         $r->get('/content-calendar/stats', [ContentCalendarController::class, 'stats']);
         $r->post('/content-calendar/ai-ideas', [ContentCalendarController::class, 'aiIdeas']);
         $r->post('/content-calendar/ai-caption', [ContentCalendarController::class, 'aiCaption']);
+        $r->post('/content-calendar/ai-hashtags', [ContentCalendarController::class, 'aiHashtags']);
+        $r->get('/content-calendar/{id}', [ContentCalendarController::class, 'show']);
         $r->get('/content-calendar', [ContentCalendarController::class, 'index']);
         $r->post('/content-calendar', [ContentCalendarController::class, 'store']);
         $r->patch('/content-calendar/{id}', [ContentCalendarController::class, 'update']);
