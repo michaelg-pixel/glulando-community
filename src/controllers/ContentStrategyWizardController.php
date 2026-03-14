@@ -1,13 +1,15 @@
 <?php
 /**
- * glulando.de — ContentFlow Strategy Wizard Controller v1.1
- * FIX: coaching_setups Query abgesichert mit try-catch
+ * glulando.de — ContentFlow Strategy Wizard Controller v1.2
+ * FIX v1.1: coaching_setups + courses Queries in try-catch
+ * NEU v1.2: RAG-Integration — Wizard nutzt Wissensdatenbank für bessere Strategien
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\RagService;
 
 class ContentStrategyWizardController
 {
@@ -41,12 +43,38 @@ class ContentStrategyWizardController
             foreach ($courses as $c) $courseList .= "- Kurs: \"{$c->title}\" — {$c->description}\n";
         } catch (\Exception $e) {}
 
-        // Coaching prüfen (abgesichert — Tabelle existiert evtl. nicht)
         try {
             $coachingSetup = $this->db->queryOne("SELECT id FROM coaching_setups WHERE webapp_id = ? LIMIT 1", [$webappId]);
             $hasCoaching = $coachingSetup ? true : false;
+        } catch (\Exception $e) { $hasCoaching = false; }
+
+        // ═══ RAG-Kontext laden ═══
+        $ragContext = '';
+        $ragInfo = '';
+        try {
+            $ragService = new RagService();
+            // Query aus User-Nachricht ODER aus bisheriger Konversation bauen
+            $ragQuery = $userMessage;
+            if (empty($ragQuery)) {
+                $ragQuery = "Content-Strategie {$niche} Social Media Tipps";
+            } else {
+                // Kontext anreichern für bessere RAG-Ergebnisse
+                $ragQuery = "{$niche} Content-Strategie: {$ragQuery}";
+            }
+
+            $chunks = $ragService->retrieve($webappId, $ragQuery);
+            if (!empty($chunks)) {
+                $ragContext = "\n\nDEIN EXPERTENWISSEN (aus der Wissensdatenbank des Admins):\n";
+                $ragContext .= "Nutze dieses Wissen um SPEZIFISCHE, auf den Nutzer zugeschnittene Tipps zu geben.\n";
+                $ragContext .= "Verweise auf konkrete Inhalte wenn es passt (z.B. 'In deinem Kurs zu XY gehst du ja bereits auf...').\n\n";
+                foreach ($chunks as $i => $chunk) {
+                    $ragContext .= "--- Quelle " . ($i+1) . " ({$chunk['source']}, Relevanz: {$chunk['score']}):\n{$chunk['text']}\n\n";
+                }
+                $ragInfo = count($chunks) . ' relevante Wissens-Quellen gefunden';
+            }
         } catch (\Exception $e) {
-            $hasCoaching = false;
+            // RAG nicht verfügbar — kein Problem, weiter ohne
+            error_log("StrategyWizard RAG Error: " . $e->getMessage());
         }
 
         $coachingStr = $hasCoaching ? 'Ja — 1:1 Coaching-Sessions sind buchbar' : 'Nein';
@@ -76,12 +104,13 @@ PHASEN-VERHALTEN:
    - Spiegele zurück was du verstanden hast
    - Identifiziere Stärken und blinde Flecken
    - Wenn die Person überfordert wirkt: Beruhige, zeig kleine Schritte
+   - Nutze dein EXPERTENWISSEN um konkrete Beispiele aus der Wissensdatenbank einzubauen
 
 3. STRATEGY (Vorschlag): Erstelle eine konkrete Strategie:
    - Welche Plattformen (und warum)
    - Content-Typen mit Prozent-Verteilung
    - Posting-Frequenz (realistisch!)
-   - 5-10 konkrete Themen-Ideen
+   - 5-10 konkrete Themen-Ideen (basierend auf dem EXPERTENWISSEN wenn vorhanden!)
    - Beste Posting-Zeiten
 
 4. ACTION (Umsetzung): Am Ende:
@@ -92,8 +121,11 @@ PHASEN-VERHALTEN:
 VERFÜGBARE RESSOURCEN (nur empfehlen wenn es WIRKLICH passt):
 {$courseList}
 Coaching verfügbar: {$coachingStr}
+{$ragContext}
 
 WICHTIG:
+- Wenn EXPERTENWISSEN vorhanden ist: Beziehe dich darauf! Schlage Themen vor die zum vorhandenen Wissen passen.
+- Wenn die Wissensdatenbank Kursinhalte enthält: Schlage Content vor, der diese Kurse ergänzt oder promotet.
 - Empfehle Kurse/Coaching NUR wenn es organisch passt
 - Wenn die Person "keine Ahnung" hat — sei EXTRA sanft und ermutigend
 - Antworte IMMER auf Deutsch, unter 200 Wörter
@@ -134,11 +166,19 @@ PROMPT;
             ];
         }
 
+        // RAG-Info mitsenden (optional für Debug/Transparenz)
+        if ($ragInfo) $parsed['rag_info'] = $ragInfo;
+
         Response::success($parsed);
     }
 
     private function parseJsonResponse(string $text): ?array
     {
+        $text = trim($text);
+        // Markdown-Codeblock entfernen falls vorhanden
+        $text = preg_replace('/^```json\s*/i', '', $text);
+        $text = preg_replace('/\s*```$/', '', $text);
+
         $data = json_decode($text, true);
         if (is_array($data) && isset($data['message'])) return $data;
         if (preg_match('/\{[\s\S]*"message"[\s\S]*\}/m', $text, $m)) {
