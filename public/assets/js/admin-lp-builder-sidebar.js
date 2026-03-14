@@ -1,6 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Sidebar v1.3
- * v1.3 — removed before_after element
+ * glulando.de — Visual Page Builder Sidebar v1.4
+ * v1.4 — Footer-Editor Button in Sidebar
  */
 window.LPBuilderSidebar = (function() {
     let targetSec = 0, targetCol = 0;
@@ -58,6 +58,10 @@ window.LPBuilderSidebar = (function() {
         if (!sidebar) return;
         const cats = { basic:'Grundlagen', content:'Inhalte', conversion:'Conversion', trust:'Trust & Proof', scarcity:'Scarcity', layout:'Layout', advanced:'Erweitert' };
         let html = '<div class="b-sb-header"><h3>Elemente</h3></div>';
+
+        // Footer-Editor Button
+        html += '<div style="padding:0 12px 8px"><button onclick="LPBuilderFooter.showPanel()" style="width:100%;padding:10px;border:1.5px dashed #8b5cf6;border-radius:10px;background:#f5f3ff;color:#7c3aed;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:all .15s" onmouseover="this.style.background=\'#ede9fe\'" onmouseout="this.style.background=\'#f5f3ff\'"><i class="fas fa-shoe-prints"></i> Footer bearbeiten</button></div>';
+
         html += '<div class="b-sb-search"><input type="text" placeholder="Element suchen..." oninput="LPBuilderSidebar.filter(this.value)"><i class="fas fa-search"></i></div>';
         for (const [cat, label] of Object.entries(cats)) {
             const items = ELEMENTS.filter(e => e.cat === cat);
@@ -131,7 +135,7 @@ window.LPBuilderSidebar = (function() {
     function renderPaletteInto(container) {
         if (!container) return;
         const cats = { basic:'Grundlagen', conversion:'Conversion', trust:'Trust', scarcity:'Scarcity', layout:'Layout', advanced:'Erweitert' };
-        let html = '';
+        let html = '<div style="padding:8px 4px"><button onclick="LPBuilderFooter.showPanel();LPBuilderSidebar.closeMobileSheet()" style="width:100%;padding:10px;border:1.5px dashed #8b5cf6;border-radius:10px;background:#f5f3ff;color:#7c3aed;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px"><i class="fas fa-shoe-prints"></i> Footer</button></div>';
         for (const [cat, label] of Object.entries(cats)) {
             const items = ELEMENTS.filter(e => e.cat === cat);
             if (!items.length) continue;
