@@ -18,7 +18,7 @@ Router.add('/admin/booking', async(_,el)=>{
         <div><h1 style="font-size:22px;font-weight:700;margin:0">📅 SmartBooking</h1><p style="color:var(--text-muted);margin:4px 0 0;font-size:13px">Calendly-ähnliche Terminbuchung</p></div>
         <button class="btn btn-primary" id="bk-new">+ Neuer Slot</button></div>
     <div id="bk-stats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:20px"></div>
-    <div style="display:flex;gap:0;margin-bottom:16px;border-bottom:2px solid var(--border,#E5E7EB)">
+    <div style="display:flex;gap:0;margin-bottom:16px;border-bottom:2px solid var(--border)">
         <button class="bk-tab" data-t="slots" style="padding:8px 20px;border:none;background:none;cursor:pointer;font-weight:600;font-size:14px;border-bottom:2px solid var(--primary,#1E40AF);margin-bottom:-2px;color:var(--primary,#1E40AF)">Buchungsslots</button>
         <button class="bk-tab" data-t="appts" style="padding:8px 20px;border:none;background:none;cursor:pointer;font-weight:500;font-size:14px;border-bottom:2px solid transparent;margin-bottom:-2px;color:var(--text-muted)">Termine</button></div>
     <div id="bk-slots"></div><div id="bk-appts" style="display:none"></div>`;
@@ -32,25 +32,25 @@ Router.add('/admin/booking', async(_,el)=>{
     el.querySelector('#bk-new').onclick=()=>showModal();
     API.get('/admin/booking/stats').then(r=>{const d=r?.overview||{};
         document.getElementById('bk-stats').innerHTML=['📊 Gesamt|'+d.total,'📅 Anstehend|'+d.upcoming,'✅ Erledigt|'+d.completed,'❌ Storniert|'+d.cancelled].map((s,i)=>{const[l,v]=s.split('|');const c=['','#2563EB','#059669','#DC2626'][i];
-        return`<div style="background:var(--bg-primary,#fff);border:1px solid var(--border,#E5E7EB);border-radius:10px;padding:14px;text-align:center"><div style="font-size:22px;font-weight:700;${c?'color:'+c:''}">${v||0}</div><div style="font-size:12px;color:var(--text-muted)">${l}</div></div>`;}).join('');
+        return`<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center"><div style="font-size:22px;font-weight:700;${c?'color:'+c:''}">${v||0}</div><div style="font-size:12px;color:var(--text-muted)">${l}</div></div>`;}).join('');
     });
     let slots=[];
     async function loadSlots(){
         const r=await API.get('/admin/booking/slots');slots=r?.slots||[];const c=document.getElementById('bk-slots');
-        if(!slots.length){c.innerHTML='<div style="text-align:center;padding:48px;color:var(--text-muted)"><div style="font-size:48px;margin-bottom:12px">📅</div><h3>Keine Buchungsslots</h3><p style="margin:8px 0 16px">Erstelle deinen ersten Slot-Typ</p><button class="btn btn-primary" onclick="document.getElementById(\'bk-new\').click()">Ersten Slot erstellen</button></div>';return;}
+        if(!slots.length){c.innerHTML='<div style="text-align:center;padding:48px;color:var(--text-muted)"><div style="font-size:48px;margin-bottom:12px">📅</div><h3 style="color:var(--text)">Keine Buchungsslots</h3><p style="margin:8px 0 16px">Erstelle deinen ersten Slot-Typ</p><button class="btn btn-primary" onclick="document.getElementById(\'bk-new\').click()">Ersten Slot erstellen</button></div>';return;}
         c.innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px">${slots.map(s=>{
             const q=s.questions?(typeof s.questions==='string'?JSON.parse(s.questions):s.questions):[];
             const days=(s.available_days||'').split(',').map(d=>BK_D[d]||d).join(' ');
-            return`<div style="background:var(--bg-primary,#fff);border:1px solid var(--border,#E5E7EB);border-radius:12px;overflow:hidden">
+            return`<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:12px;overflow:hidden">
                 <div style="height:4px;background:${s.color||'#1E40AF'}"></div><div style="padding:16px">
                 <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:8px">
-                    <div><h3 style="font-size:15px;font-weight:600;margin:0">${H.esc(s.title)}</h3>
+                    <div><h3 style="font-size:15px;font-weight:600;margin:0;color:var(--text)">${H.esc(s.title)}</h3>
                     ${s.description?`<p style="font-size:12px;color:var(--text-muted);margin:2px 0 0">${H.esc(H.truncate(s.description,50))}</p>`:''}</div>
                     <span style="padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600;background:${s.active?'#DCFCE7;color:#166534':'#FEE2E2;color:#991B1B'}">${s.active?'Aktiv':'Aus'}</span></div>
-                <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;font-size:11px">
-                    <span style="padding:2px 8px;border-radius:6px;background:var(--bg-secondary,#F3F4F6)">⏱ ${s.duration_minutes}m</span>
-                    <span style="padding:2px 8px;border-radius:6px;background:var(--bg-secondary,#F3F4F6)">${BK_MT[s.meeting_type]||'🎥 Online'}</span>
-                    <span style="padding:2px 8px;border-radius:6px;background:var(--bg-secondary,#F3F4F6)">${s.is_free?'Kostenlos':parseFloat(s.price_eur||0).toFixed(2)+'€'}</span>
+                <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;font-size:11px;color:var(--text-secondary)">
+                    <span style="padding:2px 8px;border-radius:6px;background:var(--bg-input)">⏱ ${s.duration_minutes}m</span>
+                    <span style="padding:2px 8px;border-radius:6px;background:var(--bg-input)">${BK_MT[s.meeting_type]||'🎥 Online'}</span>
+                    <span style="padding:2px 8px;border-radius:6px;background:var(--bg-input)">${s.is_free?'Kostenlos':parseFloat(s.price_eur||0).toFixed(2)+'€'}</span>
                     ${q.length?`<span style="padding:2px 8px;border-radius:6px;background:#EDE9FE;color:#6D28D9">${q.length} Fragen</span>`:''}</div>
                 <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px">🕐 ${(s.available_hours_start||'').slice(0,5)}–${(s.available_hours_end||'').slice(0,5)} · 📆 ${days} · 👥 Max ${s.max_bookings_per_day}/Tag</div>
                 <div style="display:flex;gap:6px"><button class="btn btn-sm sc" data-slug="${H.esc(s.booking_page_slug||'')}">🔗 Link</button>
@@ -63,16 +63,16 @@ Router.add('/admin/booking', async(_,el)=>{
     async function loadAppts(){
         const r=await API.get('/admin/booking/appointments');const appts=r?.appointments||[];const c=document.getElementById('bk-appts');
         if(!appts.length){c.innerHTML='<p style="text-align:center;padding:32px;color:var(--text-muted)">Keine Termine</p>';return;}
-        c.innerHTML=`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
-            <thead><tr style="border-bottom:2px solid var(--border,#E5E7EB);text-align:left">${['Datum','Zeit','Name','Thema','Meeting','Status',''].map(h=>'<th style="padding:8px 10px">'+h+'</th>').join('')}</tr></thead>
-            <tbody>${appts.map(a=>`<tr style="border-bottom:1px solid var(--border,#E5E7EB)">
+        c.innerHTML=`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;color:var(--text)">
+            <thead><tr style="border-bottom:2px solid var(--border);text-align:left">${['Datum','Zeit','Name','Thema','Meeting','Status',''].map(h=>'<th style="padding:8px 10px;color:var(--text-secondary)">'+h+'</th>').join('')}</tr></thead>
+            <tbody>${appts.map(a=>`<tr style="border-bottom:1px solid var(--border)">
                 <td style="padding:8px 10px;white-space:nowrap">${bkFmt(a.booked_date)}</td>
                 <td style="padding:8px 10px">${(a.booked_time_start||'').slice(0,5)}–${(a.booked_time_end||'').slice(0,5)}</td>
                 <td style="padding:8px 10px;font-weight:500">${H.esc(a.booker_name)}</td>
                 <td style="padding:8px 10px;color:var(--text-muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${H.esc(a.topic||'—')}</td>
-                <td style="padding:8px 10px">${a.meeting_link?`<a href="${H.esc(a.meeting_link)}" target="_blank" style="color:var(--primary);text-decoration:none;font-size:12px">${BK_MT[a.meeting_type]||'🔗 Link'}</a>`:'—'}</td>
+                <td style="padding:8px 10px">${a.meeting_link?`<a href="${H.esc(a.meeting_link)}" target="_blank" style="color:var(--primary-light);text-decoration:none;font-size:12px">${BK_MT[a.meeting_type]||'🔗 Link'}</a>`:'—'}</td>
                 <td style="padding:8px 10px">${bkBadge(a.status)}</td>
-                <td style="padding:8px 10px">${a.status==='confirmed'?`<select class="aa" data-id="${a.id}" style="padding:3px 6px;border-radius:6px;border:1px solid var(--border);font-size:12px;background:var(--bg-primary,#fff)"><option value="">—</option><option value="completed">✅</option><option value="no_show">👻</option><option value="cancelled">❌</option></select>`:'—'}</td>
+                <td style="padding:8px 10px">${a.status==='confirmed'?`<select class="aa" data-id="${a.id}" style="padding:3px 6px;border-radius:6px;border:1px solid var(--border);font-size:12px;background:var(--bg-card);color:var(--text)"><option value="">—</option><option value="completed">✅</option><option value="no_show">👻</option><option value="cancelled">❌</option></select>`:'—'}</td>
             </tr>`).join('')}</tbody></table></div>`;
         c.querySelectorAll('.aa').forEach(s=>s.onchange=async()=>{if(!s.value)return;await API.patch('/admin/booking/appointments/'+s.dataset.id,{status:s.value});Toast.success('Aktualisiert');loadAppts();});
     }
@@ -91,23 +91,23 @@ Router.add('/admin/booking', async(_,el)=>{
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
                     <div><label style="font-size:12px;font-weight:500;display:block;margin-bottom:3px">Von</label><input id="sf-hs" type="time" class="form-input" value="${(slot?.available_hours_start||'09:00:00').slice(0,5)}"></div>
                     <div><label style="font-size:12px;font-weight:500;display:block;margin-bottom:3px">Bis</label><input id="sf-he" type="time" class="form-input" value="${(slot?.available_hours_end||'18:00:00').slice(0,5)}"></div></div>
-                <div><label style="font-size:12px;font-weight:500;display:block;margin-bottom:4px">Tage</label><div style="display:flex;gap:4px;flex-wrap:wrap">${Object.entries(BK_D).map(([k,v])=>`<label style="display:flex;align-items:center;gap:3px;padding:4px 8px;border-radius:6px;border:1px solid var(--border,#E5E7EB);cursor:pointer;font-size:12px"><input type="checkbox" class="sf-d" value="${k}" ${days.includes(k)?'checked':''}> ${v}</label>`).join('')}</div></div>
+                <div><label style="font-size:12px;font-weight:500;display:block;margin-bottom:4px">Tage</label><div style="display:flex;gap:4px;flex-wrap:wrap">${Object.entries(BK_D).map(([k,v])=>`<label style="display:flex;align-items:center;gap:3px;padding:4px 8px;border-radius:6px;border:1px solid var(--border);cursor:pointer;font-size:12px;color:var(--text)"><input type="checkbox" class="sf-d" value="${k}" ${days.includes(k)?'checked':''}> ${v}</label>`).join('')}</div></div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
                     <div><label style="font-size:12px;font-weight:500;display:block;margin-bottom:3px">Meeting-Typ</label><select id="sf-mt" class="form-select">${Object.entries(BK_MT).map(([k,v])=>`<option value="${k}" ${(slot?.meeting_type||'google_meet')===k?'selected':''}>${v}</option>`).join('')}</select></div>
                     <div><label style="font-size:12px;font-weight:500;display:block;margin-bottom:3px">Slug</label><input id="sf-sl" class="form-input" value="${H.esc(slot?.booking_page_slug||'')}" placeholder="auto"></div></div>
                 <div id="sf-mw" style="${['google_meet','zoom','custom_link'].includes(slot?.meeting_type||'google_meet')?'':'display:none'}"><label style="font-size:12px;font-weight:500;display:block;margin-bottom:3px">Meeting-URL / Link</label><input id="sf-mu" class="form-input" value="${H.esc(slot?.meeting_url||'')}" placeholder="https://meet.google.com/... oder Zoom"></div>
                 <div><label style="font-size:12px;font-weight:500;display:block;margin-bottom:3px">Bild-URL</label><input id="sf-img" class="form-input" value="${H.esc(slot?.cover_image_url||'')}" placeholder="https://... (optional)"></div>
-                <div style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="sf-fr" ${(slot?.is_free??1)?'checked':''}><label style="font-size:13px">Kostenlos</label>
+                <div style="display:flex;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="sf-fr" ${(slot?.is_free??1)?'checked':''}><label style="font-size:13px">Kostenlos</label>
                     <div id="sf-pw" style="${(slot?.is_free??1)?'display:none':'display:flex;align-items:center;gap:6px;margin-left:auto'}"><input id="sf-pr" type="number" class="form-input" value="${slot?.price_eur||0}" min="0" step="0.01" style="width:90px"> €</div></div>
-                <div style="border:1px solid var(--border,#E5E7EB);border-radius:10px;padding:10px">
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><label style="font-size:13px;font-weight:600">📋 Vorab-Fragen</label><button class="btn btn-sm" id="sf-aq" style="font-size:12px">+ Frage</button></div>
-                    <div id="sf-ql">${qs.length?qs.map((f,i)=>`<div class="qrow" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input class="form-input qt" value="${H.esc(f.text)}" placeholder="Frage..." style="flex:1;font-size:13px"><select class="form-select qtp" style="width:90px;font-size:12px"><option value="text" ${f.type==='text'?'selected':''}>Text</option><option value="textarea" ${f.type==='textarea'?'selected':''}>Lang</option><option value="select" ${f.type==='select'?'selected':''}>Auswahl</option></select><label style="font-size:11px;white-space:nowrap;display:flex;align-items:center;gap:2px"><input type="checkbox" class="qrq" ${f.required?'checked':''}> Pflicht</label><button class="btn btn-sm qr" data-i="${i}" style="color:#DC2626;padding:2px 6px">✕</button></div>`).join(''):'<p style="font-size:12px;color:var(--text-muted);text-align:center;padding:6px">Keine Fragen</p>'}</div></div>
+                <div style="border:1px solid var(--border);border-radius:10px;padding:10px">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><label style="font-size:13px;font-weight:600;color:var(--text)">📋 Vorab-Fragen</label><button class="btn btn-sm" id="sf-aq" style="font-size:12px">+ Frage</button></div>
+                    <div id="sf-ql">${qs.length?qs.map((f,i)=>`<div class="qrow" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input class="form-input qt" value="${H.esc(f.text)}" placeholder="Frage..." style="flex:1;font-size:13px"><select class="form-select qtp" style="width:90px;font-size:12px"><option value="text" ${f.type==='text'?'selected':''}>Text</option><option value="textarea" ${f.type==='textarea'?'selected':''}>Lang</option><option value="select" ${f.type==='select'?'selected':''}>Auswahl</option></select><label style="font-size:11px;white-space:nowrap;display:flex;align-items:center;gap:2px;color:var(--text)"><input type="checkbox" class="qrq" ${f.required?'checked':''}> Pflicht</label><button class="btn btn-sm qr" data-i="${i}" style="color:#DC2626;padding:2px 6px">✕</button></div>`).join(''):'<p style="font-size:12px;color:var(--text-muted);text-align:center;padding:6px">Keine Fragen</p>'}</div></div>
             </div>
             <div class="modal-footer"><button class="btn btn-secondary" id="mx">Abbrechen</button><button class="btn btn-primary" id="ms">${ed?'Speichern':'Erstellen'}</button></div></div>`;
         document.body.appendChild(o);const ql=o.querySelector('#sf-ql');
         o.querySelector('#sf-fr').onchange=e=>o.querySelector('#sf-pw').style.display=e.target.checked?'none':'flex';
         o.querySelector('#sf-mt').onchange=e=>o.querySelector('#sf-mw').style.display=['google_meet','zoom','custom_link'].includes(e.target.value)?'':'none';
-        o.querySelector('#sf-aq').onclick=()=>{qs.push({text:'',type:'text',required:false});ql.innerHTML=qs.map((f,i)=>`<div class="qrow" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input class="form-input qt" value="${H.esc(f.text)}" placeholder="Frage..." style="flex:1;font-size:13px"><select class="form-select qtp" style="width:90px;font-size:12px"><option value="text" ${f.type==='text'?'selected':''}>Text</option><option value="textarea" ${f.type==='textarea'?'selected':''}>Lang</option><option value="select" ${f.type==='select'?'selected':''}>Auswahl</option></select><label style="font-size:11px;white-space:nowrap;display:flex;align-items:center;gap:2px"><input type="checkbox" class="qrq" ${f.required?'checked':''}> Pflicht</label><button class="btn btn-sm qr" data-i="${i}" style="color:#DC2626;padding:2px 6px">✕</button></div>`).join('');};
+        o.querySelector('#sf-aq').onclick=()=>{qs.push({text:'',type:'text',required:false});ql.innerHTML=qs.map((f,i)=>`<div class="qrow" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input class="form-input qt" value="${H.esc(f.text)}" placeholder="Frage..." style="flex:1;font-size:13px"><select class="form-select qtp" style="width:90px;font-size:12px"><option value="text" ${f.type==='text'?'selected':''}>Text</option><option value="textarea" ${f.type==='textarea'?'selected':''}>Lang</option><option value="select" ${f.type==='select'?'selected':''}>Auswahl</option></select><label style="font-size:11px;white-space:nowrap;display:flex;align-items:center;gap:2px;color:var(--text)"><input type="checkbox" class="qrq" ${f.required?'checked':''}> Pflicht</label><button class="btn btn-sm qr" data-i="${i}" style="color:#DC2626;padding:2px 6px">✕</button></div>`).join('');};
         ql.addEventListener('click',e=>{if(!e.target.classList.contains('qr'))return;syncQs();qs.splice(+e.target.dataset.i,1);o.querySelector('#sf-aq').click();if(!qs.length)ql.innerHTML='<p style="font-size:12px;color:var(--text-muted);text-align:center;padding:6px">Keine Fragen</p>';});
         function syncQs(){ql.querySelectorAll('.qrow').forEach((r,i)=>{if(qs[i]){qs[i].text=r.querySelector('.qt').value;qs[i].type=r.querySelector('.qtp').value;qs[i].required=r.querySelector('.qrq').checked;}});}
         o.querySelector('#mc').onclick=()=>o.remove();o.querySelector('#mx').onclick=()=>o.remove();o.onclick=e=>{if(e.target===o)o.remove();};
@@ -134,31 +134,31 @@ Router.add('/booking/:slug',async(params,el)=>{
         const questions=info.questions||[];const color=info.color||'#1E40AF';
         let selDate=null,selTime=null;
         el.innerHTML=`<div style="max-width:800px;margin:0 auto;padding:20px">
-            <div style="display:grid;grid-template-columns:280px 1fr;gap:0;border:1px solid var(--border,#E5E7EB);border-radius:16px;overflow:hidden;background:var(--bg-primary,#fff);box-shadow:0 4px 24px rgba(0,0,0,.08)" id="bk-wrap">
-                <div style="padding:28px 24px;border-right:1px solid var(--border,#E5E7EB);background:var(--bg-secondary,#F9FAFB)">
+            <div style="display:grid;grid-template-columns:280px 1fr;gap:0;border:1px solid var(--border);border-radius:16px;overflow:hidden;background:var(--bg-card);box-shadow:0 4px 24px rgba(0,0,0,.08)" id="bk-wrap">
+                <div style="padding:28px 24px;border-right:1px solid var(--border);background:var(--bg)">
                     ${info.cover_image_url?`<img src="${H.esc(info.cover_image_url)}" style="width:64px;height:64px;border-radius:50%;object-fit:cover;margin-bottom:12px;border:3px solid ${color}">`:`<div style="width:64px;height:64px;border-radius:50%;background:${color};display:flex;align-items:center;justify-content:center;color:#fff;font-size:24px;margin-bottom:12px">📅</div>`}
-                    <h1 style="font-size:20px;font-weight:700;margin:0 0 6px;color:var(--text-primary,#111)">${H.esc(info.title)}</h1>
+                    <h1 style="font-size:20px;font-weight:700;margin:0 0 6px;color:var(--text)">${H.esc(info.title)}</h1>
                     ${info.description?`<p style="font-size:13px;color:var(--text-muted);margin:0 0 16px;line-height:1.5">${H.esc(info.description)}</p>`:''}
-                    <div style="display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--text-secondary,#4B5563)">
+                    <div style="display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--text-secondary)">
                         <div style="display:flex;align-items:center;gap:8px"><span>⏱</span> ${info.duration} Minuten</div>
                         <div style="display:flex;align-items:center;gap:8px"><span>${{google_meet:'🎥',zoom:'📹',phone:'📞',in_person:'📍',custom_link:'🔗'}[info.meeting_type]||'🎥'}</span> ${BK_MT[info.meeting_type]||'Online-Meeting'}</div>
                         <div style="display:flex;align-items:center;gap:8px"><span>💰</span> ${info.is_free?'Kostenlos':info.price.toFixed(2)+' €'}</div>
                         <div style="display:flex;align-items:center;gap:8px"><span>🌍</span> ${info.timezone}</div>
                         ${questions.length?`<div style="display:flex;align-items:center;gap:8px"><span>📋</span> ${questions.length} Vorab-Frage${questions.length>1?'n':''}</div>`:''}</div>
                 </div>
-                <div style="padding:24px" id="bk-right">
+                <div style="padding:24px;color:var(--text)" id="bk-right">
                     <div id="bk-step1">
-                        <h2 style="font-size:16px;font-weight:600;margin:0 0 14px">Wähle einen Termin</h2>
+                        <h2 style="font-size:16px;font-weight:600;margin:0 0 14px;color:var(--text)">Wähle einen Termin</h2>
                         ${!avail.length?'<p style="color:var(--text-muted);padding:24px 0;text-align:center">Aktuell keine freien Termine verfügbar.</p>':`
                         <div id="bk-dates" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;margin-bottom:14px;-webkit-overflow-scrolling:touch">
-                            ${avail.map(d=>`<button class="bk-date" data-date="${d.date}" style="padding:10px 14px;border:2px solid var(--border,#E5E7EB);border-radius:10px;background:var(--bg-primary,#fff);cursor:pointer;white-space:nowrap;flex-shrink:0;font-size:13px;font-weight:500;transition:all .15s">
+                            ${avail.map(d=>`<button class="bk-date" data-date="${d.date}" style="padding:10px 14px;border:2px solid var(--border);border-radius:10px;background:var(--bg-card);cursor:pointer;white-space:nowrap;flex-shrink:0;font-size:13px;font-weight:500;transition:all .15s;color:var(--text)">
                                 <div style="font-weight:600">${bkDay(d.date)}</div></button>`).join('')}
                         </div>
                         <div id="bk-times"></div>`}
                     </div>
                     <div id="bk-step2" style="display:none">
                         <button id="bk-back1" style="background:none;border:none;cursor:pointer;font-size:13px;color:var(--primary,#1E40AF);margin-bottom:12px;display:flex;align-items:center;gap:4px">← Zurück</button>
-                        <h2 style="font-size:16px;font-weight:600;margin:0 0 4px">Deine Details</h2>
+                        <h2 style="font-size:16px;font-weight:600;margin:0 0 4px;color:var(--text)">Deine Details</h2>
                         <p style="font-size:12px;color:var(--text-muted);margin:0 0 14px" id="bk-sel-info"></p>
                         <div style="display:flex;flex-direction:column;gap:10px" id="bk-form">
                             <div><label style="font-size:12px;font-weight:500;display:block;margin-bottom:3px">Name *</label><input id="bk-name" class="form-input" placeholder="Max Mustermann" required></div>
@@ -173,23 +173,23 @@ Router.add('/booking/:slug',async(params,el)=>{
                     </div>
                     <div id="bk-step3" style="display:none;text-align:center;padding:24px 0">
                         <div style="width:56px;height:56px;border-radius:50%;background:#DCFCE7;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;font-size:28px">✅</div>
-                        <h2 style="font-size:20px;font-weight:700;margin:0 0 6px">Termin gebucht!</h2>
+                        <h2 style="font-size:20px;font-weight:700;margin:0 0 6px;color:var(--text)">Termin gebucht!</h2>
                         <p id="bk-confirm" style="color:var(--text-muted);font-size:14px;margin:0 0 16px"></p>
                         <div id="bk-meet-info"></div>
                     </div>
                 </div>
             </div>
-            <style>#bk-wrap{container-type:inline-size}@container (max-width:500px){#bk-wrap{grid-template-columns:1fr!important}#bk-wrap>div:first-child{border-right:none!important;border-bottom:1px solid var(--border,#E5E7EB)}}@media(max-width:640px){#bk-wrap{grid-template-columns:1fr!important}#bk-wrap>div:first-child{border-right:none!important;border-bottom:1px solid var(--border,#E5E7EB)}}</style>
+            <style>#bk-wrap{container-type:inline-size}@container (max-width:500px){#bk-wrap{grid-template-columns:1fr!important}#bk-wrap>div:first-child{border-right:none!important;border-bottom:1px solid var(--border)}}@media(max-width:640px){#bk-wrap{grid-template-columns:1fr!important}#bk-wrap>div:first-child{border-right:none!important;border-bottom:1px solid var(--border)}}</style>
         </div>`;
         // Date click
         el.querySelectorAll('.bk-date').forEach(btn=>btn.addEventListener('click',()=>{
-            el.querySelectorAll('.bk-date').forEach(b=>{b.style.borderColor='var(--border,#E5E7EB)';b.style.background='var(--bg-primary,#fff)';b.style.color='';});
+            el.querySelectorAll('.bk-date').forEach(b=>{b.style.borderColor='var(--border)';b.style.background='var(--bg-card)';b.style.color='var(--text)';});
             btn.style.borderColor=color;btn.style.background=color+'15';btn.style.color=color;
             selDate=btn.dataset.date;selTime=null;
             const day=avail.find(d=>d.date===selDate);
-            document.getElementById('bk-times').innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:6px">${(day?.slots||[]).map(s=>`<button class="bk-time" data-time="${s.start}" style="padding:8px;border:1px solid var(--border,#E5E7EB);border-radius:8px;background:var(--bg-primary,#fff);cursor:pointer;font-size:13px;font-weight:500;transition:all .15s">${s.start}–${s.end}</button>`).join('')}</div>`;
+            document.getElementById('bk-times').innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:6px">${(day?.slots||[]).map(s=>`<button class="bk-time" data-time="${s.start}" style="padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);cursor:pointer;font-size:13px;font-weight:500;transition:all .15s;color:var(--text)">${s.start}–${s.end}</button>`).join('')}</div>`;
             document.getElementById('bk-times').querySelectorAll('.bk-time').forEach(tb=>tb.addEventListener('click',()=>{
-                document.querySelectorAll('.bk-time').forEach(t=>{t.style.borderColor='var(--border,#E5E7EB)';t.style.background='var(--bg-primary,#fff)';t.style.color='';});
+                document.querySelectorAll('.bk-time').forEach(t=>{t.style.borderColor='var(--border)';t.style.background='var(--bg-card)';t.style.color='var(--text)';});
                 tb.style.borderColor=color;tb.style.background=color;tb.style.color='#fff';
                 selTime=tb.dataset.time;
                 document.getElementById('bk-step1').style.display='none';document.getElementById('bk-step2').style.display='';
@@ -216,5 +216,5 @@ Router.add('/booking/:slug',async(params,el)=>{
                 if(res.meeting_link){document.getElementById('bk-meet-info').innerHTML=`<a href="${H.esc(res.meeting_link)}" target="_blank" class="btn btn-primary" style="display:inline-flex;align-items:center;gap:8px;padding:10px 24px;border-radius:10px;text-decoration:none">${BK_MT[res.meeting_type]||'🔗 Meeting'} beitreten</a>`;}
             }else{btn.disabled=false;btn.textContent='Termin buchen';}
         });
-    }catch(e){el.innerHTML='<div style="text-align:center;padding:48px"><h3>Buchungsseite nicht gefunden</h3></div>';}
+    }catch(e){el.innerHTML='<div style="text-align:center;padding:48px;color:var(--text-secondary)"><h3 style="color:var(--text)">Buchungsseite nicht gefunden</h3></div>';}
 },{auth:false});
