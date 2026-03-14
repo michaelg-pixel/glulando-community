@@ -2,7 +2,7 @@
 
 > Zuletzt aktualisiert: 2026-03-14
 
-## Status: ✅ Feature-Complete — nur noch DSGVO-DPAs + Frontend-Feinschliff vor Go-Live
+## Status: ✅ Feature-Complete — nur noch DSGVO-DPAs (rechtlich) vor Go-Live
 
 ---
 
@@ -12,13 +12,13 @@
 Member                          Admin
   │                               │
   ├─ 📞 Chat-Button              ├─ Provider Config (Retell/Vapi/Bland)
-  │   ├─ Consent-Dialog           ├─ Test-Call
-  │   ├─ Credit-Check             ├─ Outbound Call (mit Consent-Check)
-  │   └─ WebRTC Call              ├─ Batch-Calls (10 Leads)
-  │                               ├─ Scheduled Calls (Cron stündlich)
-  ├─ Profil > Datenschutz        ├─ Call-Historie + Stats
-  │   ├─ 7 granulare Toggles     └─ Consent-Übersicht aller Members
-  │   └─ Daten löschen (DSGVO)
+  │   ├─ Consent-Dialog           ├─ Legal Notice (Erstaktivierung)
+  │   ├─ Credit-Check             ├─ Test-Call
+  │   └─ WebRTC Call (Retell)     ├─ Outbound Call (mit Consent-Check)
+  │                               ├─ Batch-Calls (10 Leads)
+  ├─ Profil > Consent-Panel      ├─ Scheduled Calls (Cron stündlich)
+  │   ├─ 7 granulare Toggles     ├─ Call-Historie + Stats
+  │   └─ Daten löschen (DSGVO)   └─ Consent-Übersicht aller Members
   │
   ├─ Onboarding: opt. Consent    Admin-Sidebar: "📞 Telefonie"
   └─ Anruf-Historie              Admin-Dashboard: Discovery-Widget
@@ -26,49 +26,38 @@ Member                          Admin
 
 ---
 
-## ✅ ERLEDIGT
+## ✅ ALLES ERLEDIGT
 
 ### Discovery Layer
 
-| Komponente | Version | Commit | Was passiert |
-|------------|---------|--------|-------------|
-| `TelephonyDiscoveryService` | v1.0 | b76b0ae | `isConfigured()`, `getWizardHint()`, `getWizardPromptBlock()` |
-| `ChatController` | v4.7 | df7a262 | KI-Agent weiß über Telefonie (Coach/Sales/Support) |
-| `WebinarWizardController` | v3.3 | 1794b89 | Hint in Summary + Prompt-Injection |
-| `LandingPageWizardController` | v8.4 | 079b57c | Hint in Summary |
-| `CourseWizardController` | v3.2 | 76138a1 | Hint in Voice-Transition + Prompt-Injection |
-| `VslWizardController` | v3.3 | 441da56 | Hint in Final-Confirm + Prompt-Injection |
-| `sidebar-patches.js` | v21 | 5e7a348 | Admin-Sidebar "📞 Telefonie" + Dashboard-Widget + `/admin/telephony` Route |
-| `member-onboarding-v2.js` | v2.1 | b7c0775 | Optionaler Telefonie-Consent nach Quick-Win |
+| Komponente | Version | Commit |
+|------------|---------|--------|
+| `TelephonyDiscoveryService` | v1.0 | b76b0ae |
+| `ChatController` | v4.7 | df7a262 |
+| `WebinarWizardController` | v3.3 | 1794b89 |
+| `LandingPageWizardController` | v8.4 | 079b57c |
+| `CourseWizardController` | v3.2 | 76138a1 |
+| `VslWizardController` | v3.3 | 441da56 |
+| `sidebar-patches.js` | v21 | 5e7a348 |
+| `member-onboarding-v2.js` | v2.1 | b7c0775 |
 
 ### Cron-Jobs
 
-| Job | Frequenz | Commit | Was passiert |
-|-----|----------|--------|-------------|
-| `processScheduledCalls()` | Stündlich | 0b8d286 | Pending Calls: Consent→Credit→Provider→Execute (max 20/Stunde, 3 Retries) |
-| `cleanupTelephonyData()` | Täglich | 0b8d286 | Recordings NULL nach 30d, Transcripts NULL nach 90d, Widerrufene Consents sofort |
+| Job | Frequenz | Commit |
+|-----|----------|--------|
+| `processScheduledCalls()` | Stündlich | 0b8d286 |
+| `cleanupTelephonyData()` | Täglich | 0b8d286 |
 
-### Datenbank (3 Tabellen)
+### Frontend (komplett)
 
-| Tabelle | Spalten |
-|---------|---------|
-| `telephony_calls` | direction, call_type (13), sentiment, consent_verified, recording_url, transcript, cost_provider, purpose (14) |
-| `telephony_consents` | 7 consent_types, granted, revoked_at |
-| `telephony_scheduled_calls` | 10 call_types, status (pending/executed/failed/no_consent), retry_count, max 3 |
-
-### Credit-Preise (22 Features, ~80% Marge)
-
-| Feature | Credits | Marge |
-|---------|---------|-------|
-| phone_call_min | 5 | 81% |
-| phone_call_inbound/outbound | 4/5 | 81% |
-| phone_followup | 12 | 81% |
-| phone_lead_qualify | 17 | 81% |
-| phone_appointment | 20 | 81% |
-| phone_batch_10 | 45 | 81% |
-| phone_coaching_15/30 | 112/222 | 81% |
-| phone_number_monthly | 112 | 80% |
-| (+ 12 weitere) | 1-167 | 80-81% |
+| Datei | Version | Commit | Funktion |
+|-------|---------|--------|----------|
+| `admin-telephony.js` | v2.1 | beb4914 | Provider-Config, Test-Call, Historie, **Legal Notice** |
+| `sidebar-patches.js` | v21 | 5e7a348 | Sidebar + Dashboard-Widget + `/admin/telephony` Route |
+| `member-telephony-consent.js` | v1.0 | — | 7 Toggles, DSGVO-Lösch-Button |
+| `member-telephony-chat.js` | v1.1 | 892f57c | 📞 Button, Consent-Dialog, **Retell SDK lazy-load** |
+| `member-onboarding-v2.js` | v2.1 | b7c0775 | Opt-in Telefonie-Consent |
+| `pages.js` | v1.8 | 90cdc60 | **Consent-Panel im Member-Profil** |
 
 ### Backend
 
@@ -76,38 +65,25 @@ Member                          Admin
 |-------|---------|
 | `TelephonyController.php` | v3.0 |
 | `TelephonyDiscoveryService.php` | v1.0 |
-| `RetellAdapter.php` / `VapiAdapter.php` / `BlandAdapter.php` | v1.0 |
+| `RetellAdapter / VapiAdapter / BlandAdapter` | v1.0 |
 | `src/cron/run.php` | v1.3 |
 
-### Frontend
+### Datenbank (3 Tabellen)
 
-| Datei | Version | Funktion |
-|-------|---------|----------|
-| `admin-telephony.js` | v2.0 | Provider-Config, Test-Call, Historie |
-| `sidebar-patches.js` | v21 | Sidebar + Dashboard-Widget + Route |
-| `member-telephony-consent.js` | v1.0 | 7 Toggles, DSGVO-Lösch-Button |
-| `member-telephony-chat.js` | v1.0 | 📞 Button, Consent-Dialog, Retell WebRTC |
-| `member-onboarding-v2.js` | v2.1 | Opt-in Telefonie-Consent |
+`telephony_calls`, `telephony_consents`, `telephony_scheduled_calls`
 
-### Routes
+### Credit-Preise
 
-**Admin:** config, test, call, batch, schedule, agents, calls, costs, stats, consents
-**Member:** consents, call, my-calls, delete-data
-**Webhooks:** retell, vapi, bland
+22 Features, ~80% Marge (4-222 Credits pro Aktion)
 
 ---
 
-## ⏳ VOR GO-LIVE
+## ⏳ NUR NOCH RECHTLICH (kein Code)
 
-### Frontend-Feinschliff
-- [ ] Consent-Panel in Member-Profil einbinden
-- [ ] Retell Web SDK laden (`<script>`)
-- [ ] Admin: Rechtlicher Hinweis beim erstmaligen Aktivieren
-
-### DSGVO
 - [ ] DPAs mit Retell/Vapi/Bland abschließen
 - [ ] AVV-Template aktualisieren
 - [ ] Verarbeitungsverzeichnis aktualisieren
+- [ ] Datenschutzerklärung um Telefonie-Abschnitt ergänzen
 
 ---
 
