@@ -3,7 +3,7 @@
  * glulando.de — Custom Skill Controller
  * Admin erstellt Coaching-Skills fuer seinen KI-Agent.
  * FIX 07.03.2026: Router v2.3 compat (array $params)
- * UPD 14.03.2026: ★ LLM-basiertes Interview + SkillPromptHelper
+ * UPD 14.03.2026: LLM-Interview + SkillPromptHelper + Credit-Abzug
  */
 
 namespace Glulando\Controllers;
@@ -11,6 +11,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
+use Glulando\Services\CreditService;
 
 class SkillController
 {
@@ -124,7 +125,7 @@ class SkillController
         Response::success(['id' => $id], 'Vorlage importiert.');
     }
 
-    /** POST /admin/skills/interview — ★ Jetzt mit echtem LLM-Call */
+    /** POST /admin/skills/interview — ★ LLM + Credits */
     public function processInterview(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
@@ -133,7 +134,18 @@ class SkillController
         $niche = $d['niche'] ?? 'allgemein';
         if (empty($answers)) { Response::error('Keine Interview-Antworten.', 422); return; }
 
+        // ★ Credit-Check + Abzug (WebApp-Ebene, da Admin-Aktion)
+        $credits = new CreditService();
+        $cost = $credits->getCost('skill_interview', $wid);
+        if (!$credits->webappHasCredits($wid, $cost)) {
+            Response::error("Nicht genug Credits. Benötigt: {$cost} Credits.", 402);
+            return;
+        }
+
         $skills = $this->generateSkillsViaAI($answers, $niche, $wid);
+
+        // Credits erst nach erfolgreichem AI-Call abziehen
+        $newBalance = $credits->deductWebapp($wid, 'skill_interview', 'KI-Interview: ' . count($skills) . ' Skills generiert');
 
         $created = [];
         foreach ($skills as $s) {
@@ -148,7 +160,12 @@ class SkillController
             $s['id'] = $id;
             $created[] = $s;
         }
-        Response::success(['skills' => $created, 'count' => count($created)], count($created) . ' Skills erstellt.');
+        Response::success([
+            'skills' => $created,
+            'count' => count($created),
+            'credits_used' => $cost,
+            'credits_remaining' => $newBalance,
+        ], count($created) . ' Skills erstellt (' . $cost . ' Credits).');
     }
 
     /** GET /admin/skills/analytics */
@@ -179,14 +196,9 @@ class SkillController
         Response::success(['gaps' => $gaps]);
     }
 
-    /**
-     * ★ KI-basierte Skill-Generierung aus Interview-Antworten.
-     * Nutzt AiService fuer echte LLM-Analyse statt Keyword-Matching.
-     * Fallback auf einfache Logik wenn AI-Call fehlschlaegt.
-     */
+    /** ★ KI-basierte Skill-Generierung */
     private function generateSkillsViaAI(array $answers, string $niche, int $wid): array
     {
-        // Interview-Antworten als lesbaren Text formatieren
         $interviewText = "Nische: {$niche}\n\n";
         foreach ($answers as $a) {
             $q = $a['question'] ?? $a['key'] ?? '';
@@ -213,69 +225,45 @@ Antworte NUR als JSON-Array (kein Markdown, kein Text drumherum):
 
         try {
             $ai = new AiService();
-            $r = $ai->chat(
-                $systemPrompt,
-                [['role' => 'user', 'content' => $interviewText]],
-                '',
-                $wid,
-                0.7,
-                3000
-            );
-
+            $r = $ai->chat($systemPrompt, [['role' => 'user', 'content' => $interviewText]], '', $wid, 0.7, 3000);
             $content = $r['content'] ?? '';
-            // JSON parsen
             $content = preg_replace('/^```(?:json)?\s*/m', '', trim($content));
             $content = preg_replace('/\s*```$/m', '', $content);
             $parsed = json_decode($content, true);
-
-            if (!$parsed && preg_match('/\[[\s\S]*\]/m', $content, $m)) {
-                $parsed = json_decode($m[0], true);
-            }
+            if (!$parsed && preg_match('/\[[\s\S]*\]/m', $content, $m)) $parsed = json_decode($m[0], true);
 
             if (is_array($parsed) && count($parsed) >= 3) {
-                // Validierung: Nur gueltige Kategorien und nicht-leere Instructions
                 $valid = ['orientation','execution','motivation','boundaries','recommendation','knowledge_rules'];
-                return array_values(array_filter($parsed, function($s) use ($valid) {
-                    return !empty($s['name']) && !empty($s['instruction'])
-                        && in_array($s['category'] ?? '', $valid);
-                }));
+                return array_values(array_filter($parsed, fn($s) =>
+                    !empty($s['name']) && !empty($s['instruction']) && in_array($s['category'] ?? '', $valid)
+                ));
             }
         } catch (\Throwable $e) {
             error_log("[SkillController] AI interview failed: " . $e->getMessage());
         }
-
-        // Fallback: einfache Logik wenn AI fehlschlaegt
         return $this->generateSkillsFallback($answers, $niche);
     }
 
-    /** Fallback ohne AI (alte Logik) */
+    /** Fallback ohne AI */
     private function generateSkillsFallback(array $answers, string $niche): array
     {
-        $skills = [];
-        $skills[] = [
-            'name' => 'Ehrlichkeit bei Grenzen', 'category' => 'boundaries', 'priority' => 90,
+        $skills = [['name' => 'Ehrlichkeit bei Grenzen', 'category' => 'boundaries', 'priority' => 90,
             'instruction' => 'Wenn du eine Frage nicht sicher beantworten kannst, sag das ehrlich.',
-            'situation_hint' => 'Immer aktiv', 'keywords' => ['unsicher','grenze'],
-        ];
+            'situation_hint' => 'Immer aktiv', 'keywords' => ['unsicher','grenze']]];
 
         $templates = $this->db->query("SELECT * FROM skill_templates WHERE niche = ? AND active = 1", [$niche]);
         foreach ($templates as $t) {
-            $skills[] = [
-                'name' => $t->name, 'category' => $t->category,
-                'priority' => $t->category === 'boundaries' ? 90 : 50,
-                'instruction' => $t->instruction, 'situation_hint' => $t->situation_hint,
-                'keywords' => json_decode($t->keywords ?: '[]', true),
-            ];
+            $skills[] = ['name' => $t->name, 'category' => $t->category, 'priority' => $t->category === 'boundaries' ? 90 : 50,
+                'instruction' => $t->instruction, 'situation_hint' => $t->situation_hint, 'keywords' => json_decode($t->keywords ?: '[]', true)];
         }
-
         foreach ($answers as $a) {
             $q = $a['question'] ?? ''; $ans = $a['answer'] ?? '';
             if (empty($ans)) continue;
-            if (stripos($q, 'niemals') !== false || stripos($q, 'grenzen') !== false || stripos($q, 'NIEMALS') !== false) {
+            if (stripos($q, 'niemals') !== false || stripos($q, 'grenzen') !== false) {
                 $skills[] = ['name' => 'Grenze: ' . mb_substr($ans, 0, 60), 'category' => 'boundaries', 'priority' => 90, 'instruction' => $ans, 'situation_hint' => 'Immer beachten', 'keywords' => []];
             }
             if (stripos($q, 'motivier') !== false || stripos($q, 'Rückschläge') !== false) {
-                $skills[] = ['name' => 'Motivations-Stil', 'category' => 'motivation', 'priority' => 60, 'instruction' => $ans, 'situation_hint' => 'Bei Frust oder Demotivation', 'keywords' => ['frustriert','aufgeben']];
+                $skills[] = ['name' => 'Motivations-Stil', 'category' => 'motivation', 'priority' => 60, 'instruction' => $ans, 'situation_hint' => 'Bei Frust', 'keywords' => ['frustriert','aufgeben']];
             }
         }
         return $skills;
