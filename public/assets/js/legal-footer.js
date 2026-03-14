@@ -1,8 +1,7 @@
 /**
- * glulando — Legal Footer Injector v2.0
+ * glulando — Legal Footer Injector v2.1
+ * v2.1 — Fix: Footer immer am Seitenende (min-height + margin-top:auto)
  * v2.0 — Konfigurierbar: Layout, Farben, Spalten, Social, Mobile-Accordion
- *        Liest Config aus window.__GL_FOOTER_CONFIG__ (page_data.globalStyles.footer)
- * v1.2 — sticky CTA sits ABOVE footer; footer always visible at bottom
  */
 (function() {
     var FOOTER_ID = 'gl-legal-footer';
@@ -64,15 +63,12 @@
         return h + '</div>';
     }
 
-    function buildLinksHtml(links, textColor, fontSize) {
-        return links.map(function(l) {
-            return '<a href="' + esc(l.url) + '" data-link style="color:' + textColor + ';text-decoration:none;font-size:' + fontSize + 'px;transition:opacity .15s" onmouseover="this.style.opacity=0.6" onmouseout="this.style.opacity=1">' + esc(l.label) + '</a>';
-        }).join('<span style="color:' + textColor + '33;margin:0 6px">|</span>');
-    }
-
     function buildInlineFooter(cfg) {
         var h = '<div style="text-align:center;padding:' + cfg.padding + 'px 16px;background:' + cfg.bgColor + ';border-top:' + cfg.borderTop + '">';
-        h += buildLinksHtml(cfg.links, cfg.textColor, cfg.fontSize);
+        cfg.links.forEach(function(l, i) {
+            if (i > 0) h += '<span style="color:' + cfg.textColor + '33;margin:0 6px">|</span>';
+            h += '<a href="' + esc(l.url) + '" data-link style="color:' + cfg.textColor + ';text-decoration:none;font-size:' + cfg.fontSize + 'px;transition:opacity .15s" onmouseover="this.style.opacity=0.6" onmouseout="this.style.opacity=1">' + esc(l.label) + '</a>';
+        });
         if (cfg.copyrightText) {
             var yr = cfg.copyrightText.replace('{year}', new Date().getFullYear());
             h += '<div style="margin-top:6px;font-size:' + (cfg.fontSize - 1) + 'px;color:' + cfg.textColor + '99">' + esc(yr) + '</div>';
@@ -88,15 +84,13 @@
         var h = '<div style="background:' + cfg.bgColor + ';border-top:' + cfg.borderTop + ';padding:' + pad + 'px 16px ' + Math.round(pad * 0.5) + 'px">';
 
         if (mobile) {
-            // Mobile: stacked, accordion for links
             if (cfg.companyName) {
                 h += '<div style="margin-bottom:12px"><div style="color:' + cfg.textColor + ';font-weight:600;font-size:' + (cfg.fontSize + 2) + 'px">' + esc(cfg.companyName) + '</div>';
                 if (cfg.companyDesc) h += '<div style="color:' + cfg.textColor + '99;font-size:' + cfg.fontSize + 'px;margin-top:4px;line-height:1.5">' + esc(cfg.companyDesc) + '</div>';
                 h += '</div>';
             }
-            // Accordion links
             if (cfg.links.length) {
-                h += '<details style="border-top:1px solid ' + cfg.textColor + '22;padding:8px 0"><summary style="color:' + cfg.textColor + ';font-size:' + (cfg.fontSize + 1) + 'px;font-weight:500;cursor:pointer;padding:4px 0;list-style:none;display:flex;justify-content:space-between;align-items:center">Rechtliches & Info <span style="font-size:14px">▾</span></summary>';
+                h += '<details style="border-top:1px solid ' + cfg.textColor + '22;padding:8px 0"><summary style="color:' + cfg.textColor + ';font-size:' + (cfg.fontSize + 1) + 'px;font-weight:500;cursor:pointer;padding:4px 0;list-style:none;display:flex;justify-content:space-between;align-items:center">Rechtliches & Info <span style="font-size:14px">\u25be</span></summary>';
                 h += '<div style="padding:8px 0">';
                 cfg.links.forEach(function(l) {
                     h += '<a href="' + esc(l.url) + '" data-link style="display:block;color:' + cfg.textColor + ';text-decoration:none;font-size:' + cfg.fontSize + 'px;padding:5px 0">' + esc(l.label) + '</a>';
@@ -105,37 +99,49 @@
             }
             h += buildSocialHtml(cfg.social, cfg.textColor);
         } else {
-            // Desktop: grid
             h += '<div style="display:grid;grid-template-columns:repeat(' + cols + ',1fr);gap:24px;max-width:1100px;margin:0 auto">';
-            // Col 1: Company
             h += '<div>';
             if (cfg.companyName) h += '<div style="color:' + cfg.textColor + ';font-weight:600;font-size:' + (cfg.fontSize + 2) + 'px;margin-bottom:6px">' + esc(cfg.companyName) + '</div>';
             if (cfg.companyDesc) h += '<div style="color:' + cfg.textColor + '99;font-size:' + cfg.fontSize + 'px;line-height:1.6">' + esc(cfg.companyDesc) + '</div>';
-            h += '</div>';
-            // Col 2: Links
-            h += '<div>';
+            h += '</div><div>';
             h += '<div style="color:' + cfg.textColor + ';font-weight:600;font-size:' + (cfg.fontSize + 1) + 'px;margin-bottom:6px">Rechtliches</div>';
             cfg.links.forEach(function(l) {
                 h += '<a href="' + esc(l.url) + '" data-link style="display:block;color:' + cfg.textColor + '99;text-decoration:none;font-size:' + cfg.fontSize + 'px;padding:3px 0;transition:color .15s" onmouseover="this.style.color=\'' + cfg.textColor + '\'" onmouseout="this.style.color=\'' + cfg.textColor + '99\'">' + esc(l.label) + '</a>';
             });
             h += '</div>';
-            // Col 3+: Social
             if (cols >= 3) {
-                h += '<div>';
-                h += '<div style="color:' + cfg.textColor + ';font-weight:600;font-size:' + (cfg.fontSize + 1) + 'px;margin-bottom:6px">Folge uns</div>';
+                h += '<div><div style="color:' + cfg.textColor + ';font-weight:600;font-size:' + (cfg.fontSize + 1) + 'px;margin-bottom:6px">Folge uns</div>';
                 h += buildSocialHtml(cfg.social, cfg.textColor);
                 h += '</div>';
             }
             h += '</div>';
         }
 
-        // Bottom bar
         var copy = cfg.copyrightText ? cfg.copyrightText.replace('{year}', new Date().getFullYear()) : '';
         h += '<div style="border-top:1px solid ' + cfg.textColor + '22;margin-top:' + Math.round(pad * 0.6) + 'px;padding-top:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px">';
         if (copy) h += '<span style="color:' + cfg.textColor + '66;font-size:' + (cfg.fontSize - 1) + 'px">' + esc(copy) + '</span>';
         if (cfg.showPowered) h += '<span style="color:' + cfg.textColor + '44;font-size:10px">Powered by glulando</span>';
         h += '</div></div>';
         return h;
+    }
+
+    /** Ensure parent container pushes footer to bottom */
+    function ensureFullHeight(parent) {
+        if (!parent) return;
+        var cs = window.getComputedStyle(parent);
+        // Only set if not already flex column
+        if (cs.display !== 'flex' || cs.flexDirection !== 'column') {
+            parent.style.display = 'flex';
+            parent.style.flexDirection = 'column';
+            parent.style.minHeight = '100vh';
+        }
+        // Ensure all direct children before footer grow
+        var kids = parent.children;
+        for (var i = 0; i < kids.length; i++) {
+            if (kids[i].id !== FOOTER_ID && kids[i].tagName === 'SECTION') {
+                kids[i].style.flexShrink = '0';
+            }
+        }
     }
 
     function injectFooter() {
@@ -148,7 +154,8 @@
 
         var footer = document.createElement('div');
         footer.id = FOOTER_ID;
-        footer.style.cssText = 'position:relative;z-index:10;width:100%;';
+        // margin-top:auto pushes footer to bottom in flex container
+        footer.style.cssText = 'position:relative;z-index:10;width:100%;margin-top:auto;';
 
         if (cfg.layout === 'columns') {
             footer.innerHTML = buildColumnsFooter(cfg);
@@ -156,35 +163,30 @@
             footer.innerHTML = buildInlineFooter(cfg);
         }
 
-        // Append after page content (not fixed — scrolls with page)
+        // Append to page wrapper or body
         var lpWrap = document.getElementById('lp-wrap');
-        if (lpWrap) { lpWrap.appendChild(footer); }
-        else { document.body.appendChild(footer); }
+        var parent = lpWrap || document.body;
+        parent.appendChild(footer);
+
+        // Make parent a flex-column so margin-top:auto works
+        ensureFullHeight(parent);
 
         adjustElements(cfg);
     }
 
     function adjustElements(cfg) {
-        var footer = document.getElementById(FOOTER_ID);
-        if (!footer) return;
-
-        // Sticky CTA: ensure it sits above footer
         if (cfg.adjustSticky) {
             var cta = document.querySelector('[id^="scta_"]');
             if (cta && window.getComputedStyle(cta).position === 'fixed') {
                 cta.style.bottom = '0px';
             }
         }
-
-        // Cookie banner: keep above footer area
         if (cfg.adjustCookie) {
             var cookie = document.querySelector('[id^="gl-cookie"], .gl-cookie-banner');
             if (cookie && window.getComputedStyle(cookie).position === 'fixed') {
                 cookie.style.bottom = '0px';
             }
         }
-
-        // Agent bubble: shift up if footer is large
         if (cfg.adjustBubble) {
             var bubble = document.getElementById('gl-agent-bubble-wrap');
             if (bubble) {
@@ -199,14 +201,12 @@
         if (f) f.remove();
     }
 
-    // Public API for config updates from page data
     window.GLFooter = {
         setConfig: function(cfg) { window.__GL_FOOTER_CONFIG__ = cfg; injectFooter(); },
         refresh: injectFooter,
         remove: removeFooter
     };
 
-    // Auto-inject on route changes
     if (window.Router && Router.afterEach) {
         Router.afterEach(function() { setTimeout(injectFooter, 100); });
     }
