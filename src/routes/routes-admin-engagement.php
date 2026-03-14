@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v1.0
+ * glulando — Admin Engagement Routes v1.1
  * Coaching, Group Coaching, Support, Booking, Gamification, Product Catalog, Telephony
  */
 
@@ -81,14 +81,25 @@ return function ($r) {
     $r->post('/product-catalog/track/{id}/click', [ProductCatalogController::class, 'trackClick']);
     $r->post('/product-catalog/track/{id}/purchase', [ProductCatalogController::class, 'trackPurchase']);
 
-    // Telephony
+    // Telephony — Provider + Config
     $r->get('/telephony/providers', [TelephonyController::class, 'providers']);
     $r->get('/telephony/agents', [TelephonyController::class, 'agents']);
     $r->get('/telephony/config', [TelephonyController::class, 'getConfig']);
     $r->post('/telephony/config', [TelephonyController::class, 'saveConfig']);
     $r->post('/telephony/test', [TelephonyController::class, 'test']);
+
+    // Telephony — Calls
     $r->post('/telephony/call', [TelephonyController::class, 'call']);
     $r->get('/telephony/calls', [TelephonyController::class, 'calls']);
     $r->post('/telephony/batch', [TelephonyController::class, 'batch']);
     $r->get('/telephony/costs', [TelephonyController::class, 'costs']);
+    $r->get('/telephony/stats', [TelephonyController::class, 'stats']);
+
+    // Telephony — Scheduled Calls
+    $r->post('/telephony/schedule', [TelephonyController::class, 'schedule']);
+    $r->get('/telephony/scheduled', [TelephonyController::class, 'scheduledCalls']);
+    $r->delete('/telephony/scheduled/{id}', [TelephonyController::class, 'cancelScheduled']);
+
+    // Telephony — Consent Overview (Admin)
+    $r->get('/telephony/consents', [TelephonyController::class, 'consentOverview']);
 };
