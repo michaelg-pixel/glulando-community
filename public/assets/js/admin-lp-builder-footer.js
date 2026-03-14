@@ -1,6 +1,7 @@
 /**
- * glulando.de — Page Builder Footer Editor v1.4
- * v1.4: flushSocialDOM before re-render, upload via API.upload
+ * glulando.de — Page Builder Footer Editor v1.5
+ * v1.5: Upload-fix: raw fetch to /api/v1/admin/lp-builder/upload (no id), Bearer token
+ * v1.4: flushSocialDOM before re-render
  */
 (function() {
     var PRESETS = [
@@ -37,31 +38,39 @@
                 {label:'Impressum',url:'/legal/impressum'},{label:'Datenschutz',url:'/legal/datenschutz'},{label:'AGB',url:'/legal/agb'}
             ], social:{}, about:{}, adjustCookie:true, adjustSticky:true, adjustBubble:true };
     }
-
-    /** Liest Social-Inputs aus dem DOM und schreibt sie in data — BEVOR Panel neu gerendert wird */
     function flushSocialDOM() {
         var any = document.getElementById('ftr-soc-instagram');
-        if (!any) return; // Panel nicht offen
+        if (!any) return;
         var fc = getFooterConfig();
         SOCIALS.forEach(function(s) {
             var inp = document.getElementById('ftr-soc-' + s.key);
             if (inp) fc.social[s.key] = inp.value.trim();
         });
-        var d = LPBuilder.getData();
-        d.globalStyles.footer = fc;
+        LPBuilder.getData().globalStyles.footer = fc;
     }
-
     function save(fc) {
         var d = LPBuilder.getData();
         d.globalStyles.footer = JSON.parse(JSON.stringify(fc));
         if (LPBuilder.markDirty) LPBuilder.markDirty();
         LPBuilder.render();
     }
-    function update(key, val) {
-        flushSocialDOM();
-        var fc = getFooterConfig(); fc[key] = val; save(fc); showPanel();
-    }
+    function update(key, val) { flushSocialDOM(); var fc = getFooterConfig(); fc[key] = val; save(fc); showPanel(); }
     function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+    /** Upload helper: raw fetch mit Bearer token, kein Content-Type (Browser setzt multipart) */
+    async function uploadImage(file) {
+        var fd = new FormData();
+        fd.append('image', file);
+        var headers = {};
+        if (window.State && State.token) headers['Authorization'] = 'Bearer ' + State.token;
+        var base = (window.API && API.base) || '/api/v1';
+        var res = await fetch(base + '/admin/lp-builder/upload', {
+            method: 'POST', body: fd, credentials: 'include', headers: headers
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        var data = await res.json();
+        return (data.data && data.data.url) || data.url || null;
+    }
 
     function renderHtml(cfg) {
         if (!cfg) cfg = getFooterConfig();
@@ -116,7 +125,7 @@
     }
 
     function showPanel() {
-        flushSocialDOM(); // Werte aus DOM retten bevor wir HTML neu bauen
+        flushSocialDOM();
         var settings = document.getElementById('builder-settings');
         if (!settings) return;
         var header = settings.querySelector('.b-set-header');
@@ -125,20 +134,17 @@
         if (!body) return;
         var fc = getFooterConfig();
         var h = '';
-        // Presets
         h += '<div class="b-set-group"><label><i class="fas fa-magic" style="margin-right:4px;color:#8b5cf6"></i>Vorlagen</label>';
         h += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:6px">';
         PRESETS.forEach(function(p,i) { h += '<div onclick="LPBuilderFooter.applyPreset('+i+')" style="cursor:pointer;border:1px solid #e2e8f0;border-radius:8px;padding:8px;text-align:center;transition:all .15s;background:#fff;font-size:11px" onmouseover="this.style.borderColor=\'#8b5cf6\'" onmouseout="this.style.borderColor=\'#e2e8f0\'"><i class="fas '+p.icon+'" style="font-size:14px;display:block;margin-bottom:3px;color:#64748b"></i>'+p.name+'</div>'; });
         h += '</div></div>';
-        // Layout
         var layouts = [['inline','Einzeilig'],['columns','Mehrspaltig'],['hidden','Versteckt']];
         h += '<div class="b-set-group"><label>Layout</label><select onchange="LPBuilderFooter.update(\'layout\',this.value)">';
         layouts.forEach(function(l) { h += '<option value="'+l[0]+'"'+(fc.layout===l[0]?' selected':'')+'>'+l[1]+'</option>'; });
         h += '</select></div>';
         if (fc.layout !== 'hidden') {
             if (fc.layout === 'columns') {
-                h += '<div class="b-set-group"><label>Spalten: <strong id="ftr-cols">'+(fc.columns||2)+'</strong></label>'
-                    + '<input type="range" min="2" max="4" value="'+(fc.columns||2)+'" oninput="document.getElementById(\'ftr-cols\').textContent=this.value" onchange="LPBuilderFooter.update(\'columns\',+this.value)"></div>';
+                h += '<div class="b-set-group"><label>Spalten: <strong id="ftr-cols">'+(fc.columns||2)+'</strong></label><input type="range" min="2" max="4" value="'+(fc.columns||2)+'" oninput="document.getElementById(\'ftr-cols\').textContent=this.value" onchange="LPBuilderFooter.update(\'columns\',+this.value)"></div>';
             }
             h += '<div class="b-set-group"><label>Hintergrundfarbe</label><div style="display:flex;gap:6px"><input type="color" value="'+(fc.bgColor==='transparent'?'#ffffff':fc.bgColor)+'" style="width:44px;height:36px" onchange="LPBuilderFooter.update(\'bgColor\',this.value)"><input type="text" value="'+esc(fc.bgColor)+'" style="flex:1" onchange="LPBuilderFooter.update(\'bgColor\',this.value)"></div></div>';
             h += '<div class="b-set-group"><label>Textfarbe</label><div style="display:flex;gap:6px"><input type="color" value="'+(fc.textColor||'#6B7280')+'" style="width:44px;height:36px" onchange="LPBuilderFooter.update(\'textColor\',this.value)"><input type="text" value="'+esc(fc.textColor)+'" style="flex:1" onchange="LPBuilderFooter.update(\'textColor\',this.value)"></div></div>';
@@ -149,25 +155,19 @@
                 h += '<div class="b-set-group"><label>Kurzbeschreibung</label><textarea rows="2" onchange="LPBuilderFooter.update(\'companyDesc\',this.value)">'+esc(fc.companyDesc)+'</textarea></div>';
             }
             h += '<div class="b-set-group"><label>Copyright-Text <span style="color:#94a3b8;font-size:11px">({year} = aktuelles Jahr)</span></label><input type="text" value="'+esc(fc.copyrightText)+'" onchange="LPBuilderFooter.update(\'copyrightText\',this.value)"></div>';
-            // Links
             var links = fc.links||[];
             h += '<div class="b-set-group"><label>Links ('+links.length+')</label>';
             links.forEach(function(l,i) { h += '<div style="display:flex;gap:4px;margin-bottom:4px"><input type="text" value="'+esc(l.label)+'" placeholder="Label" style="width:35%" onchange="LPBuilderFooter.updateLink('+i+',\'label\',this.value)"><input type="text" value="'+esc(l.url)+'" placeholder="URL" style="flex:1" onchange="LPBuilderFooter.updateLink('+i+',\'url\',this.value)"><button onclick="LPBuilderFooter.removeLink('+i+')" style="color:#ef4444;background:none;border:none;cursor:pointer"><i class="fas fa-times"></i></button></div>'; });
             h += '<button class="b-set-btn-sm" onclick="LPBuilderFooter.addLink()"><i class="fas fa-plus"></i> Link</button></div>';
-            // Social Media
+            // Social
             h += '<div class="b-set-group"><label><i class="fab fa-instagram" style="margin-right:4px;color:#E4405F"></i>Social Media</label>';
             var soc = fc.social||{};
             SOCIALS.forEach(function(s) {
                 var val = soc[s.key]||'';
-                var hasVal = val ? 'border-color:#22c55e' : '';
-                h += '<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">'
-                    + '<i class="fab '+s.icon+'" style="width:22px;text-align:center;color:'+s.color+';font-size:15px"></i>'
-                    + '<input type="text" value="'+esc(val)+'" placeholder="'+s.label+' URL" style="flex:1;font-size:12px;'+hasVal+'" id="ftr-soc-'+s.key+'">'
-                    + '</div>';
+                h += '<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><i class="fab '+s.icon+'" style="width:22px;text-align:center;color:'+s.color+';font-size:15px"></i><input type="text" value="'+esc(val)+'" placeholder="'+s.label+' URL" style="flex:1;font-size:12px;'+(val?'border-color:#22c55e':'')+'" id="ftr-soc-'+s.key+'"></div>';
             });
-            h += '<button onclick="LPBuilderFooter.saveSocials()" style="width:100%;margin-top:4px;background:#8b5cf6;color:#fff;border:none;padding:10px;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px"><i class="fas fa-save" style="margin-right:4px"></i>Social Links speichern</button>';
-            h += '</div>';
-            // Ueber uns (Spalte 4)
+            h += '<button onclick="LPBuilderFooter.saveSocials()" style="width:100%;margin-top:4px;background:#8b5cf6;color:#fff;border:none;padding:10px;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px"><i class="fas fa-save" style="margin-right:4px"></i>Social Links speichern</button></div>';
+            // Spalte 4
             if (fc.layout === 'columns' && (fc.columns||2) >= 4) {
                 var ab = fc.about||{};
                 h += '<div class="b-set-group" style="border:1px solid #e0e7ff;border-radius:10px;padding:12px;background:#f8faff">';
@@ -176,10 +176,8 @@
                 h += '<div style="margin-bottom:8px"><label style="font-size:12px;color:#64748b">Text</label><textarea rows="2" placeholder="Kurze Beschreibung..." onchange="LPBuilderFooter.updateAbout(\'text\',this.value)">'+esc(ab.text||'')+'</textarea></div>';
                 h += '<div><label style="font-size:12px;color:#64748b">Bild</label>';
                 if (ab.image) h += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><img src="'+esc(ab.image)+'" style="width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid #e2e8f0"><button class="b-set-btn-sm" onclick="LPBuilderFooter.updateAbout(\'image\',\'\')"><i class="fas fa-trash"></i></button></div>';
-                h += '<button class="b-set-btn-sm" onclick="LPBuilderFooter.pickAboutImage()" style="width:100%"><i class="fas fa-upload"></i> Bild hochladen</button>';
-                h += '</div></div>';
+                h += '<button class="b-set-btn-sm" onclick="LPBuilderFooter.pickAboutImage()" style="width:100%"><i class="fas fa-upload"></i> Bild hochladen</button></div></div>';
             }
-            // Powered
             h += '<div class="b-set-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" '+(fc.showPowered?'checked':'')+' onchange="LPBuilderFooter.update(\'showPowered\',this.checked)"> "Powered by glulando" anzeigen</label>';
             if (!fc.showPowered) h += '<div style="margin-top:6px;padding:8px 10px;background:#fef3c7;border:1px solid #f59e0b33;border-radius:8px;font-size:12px;color:#92400e"><i class="fas fa-coins" style="margin-right:4px;color:#f59e0b"></i><strong>3 Credits / Monat</strong> fuer White-Label</div>';
             h += '</div>';
@@ -194,57 +192,23 @@
 
     window.LPBuilderFooter = {
         showPanel: showPanel, update: update, renderHtml: renderHtml, getDefaults: getDefaults,
-        applyPreset: function(i) {
-            flushSocialDOM();
-            var p = PRESETS[i]; if (!p) return;
-            var fc = getFooterConfig();
-            var pri = (LPBuilder.getData().globalStyles||{}).primaryColor||'#8b5cf6';
-            fc.layout = p.layout; fc.bgColor = p.bg==='__primary__'?pri:p.bg;
-            fc.textColor = p.text; fc.borderTop = p.border; fc.columns = p.cols;
-            save(fc); showPanel();
-        },
+        applyPreset: function(i) { flushSocialDOM(); var p=PRESETS[i]; if(!p)return; var fc=getFooterConfig(); var pri=(LPBuilder.getData().globalStyles||{}).primaryColor||'#8b5cf6'; fc.layout=p.layout; fc.bgColor=p.bg==='__primary__'?pri:p.bg; fc.textColor=p.text; fc.borderTop=p.border; fc.columns=p.cols; save(fc); showPanel(); },
         updateLink: function(i,k,v) { flushSocialDOM(); var fc=getFooterConfig(); fc.links[i][k]=v; save(fc); },
         addLink: function() { flushSocialDOM(); var fc=getFooterConfig(); fc.links.push({label:'Neuer Link',url:'#'}); save(fc); showPanel(); },
         removeLink: function(i) { flushSocialDOM(); var fc=getFooterConfig(); fc.links.splice(i,1); save(fc); showPanel(); },
-        saveSocials: function() {
-            flushSocialDOM();
-            var fc = getFooterConfig();
-            save(fc);
-            Toast.success('Social Links gespeichert');
-            showPanel();
-        },
-        updateAbout: function(k,v) {
-            flushSocialDOM();
-            var fc = getFooterConfig();
-            if (!fc.about) fc.about = {};
-            fc.about[k] = v||'';
-            save(fc);
-            if (k === 'image') showPanel();
-        },
+        saveSocials: function() { flushSocialDOM(); save(getFooterConfig()); Toast.success('Social Links gespeichert'); showPanel(); },
+        updateAbout: function(k,v) { flushSocialDOM(); var fc=getFooterConfig(); if(!fc.about)fc.about={}; fc.about[k]=v||''; save(fc); if(k==='image')showPanel(); },
         pickAboutImage: function() {
             var inp = document.createElement('input');
             inp.type = 'file'; inp.accept = 'image/*';
             inp.onchange = async function() {
                 if (!inp.files[0]) return;
-                var fd = new FormData();
-                fd.append('image', inp.files[0]);
+                Toast.info('Bild wird hochgeladen...');
                 try {
-                    var pid = LPBuilder.getPageId();
-                    var r = await API.upload('/admin/lp-builder/' + pid + '/upload', fd);
-                    var url = r && (r.url || (r.data && r.data.url));
+                    var url = await uploadImage(inp.files[0]);
                     if (url) { window.LPBuilderFooter.updateAbout('image', url); Toast.success('Bild hochgeladen'); }
-                    else { Toast.error(r && r.message || 'Upload fehlgeschlagen'); }
-                } catch(e) {
-                    // Fallback: raw fetch
-                    try {
-                        var pid2 = LPBuilder.getPageId();
-                        var r2 = await fetch('/admin/lp-builder/'+pid2+'/upload', { method:'POST', body:fd, credentials:'same-origin' });
-                        var d2 = await r2.json();
-                        var url2 = d2.url || (d2.data&&d2.data.url);
-                        if (url2) { window.LPBuilderFooter.updateAbout('image',url2); Toast.success('Bild hochgeladen'); }
-                        else Toast.error(d2.message||'Upload fehlgeschlagen');
-                    } catch(e2) { Toast.error('Upload-Fehler'); }
-                }
+                    else { Toast.error('Upload: keine URL erhalten'); }
+                } catch(e) { Toast.error('Upload fehlgeschlagen: ' + (e.message||'Fehler')); }
             };
             inp.click();
         }
