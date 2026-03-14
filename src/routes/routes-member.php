@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v2.9 (Auth Required, kein Admin)
- * v2.9: ContentFlow Auto-Pilot Endpoints
+ * glulando — Member Routes v3.0 (Auth Required, kein Admin)
+ * v3.0: ContentFlow Strategy Wizard Chat Endpoint
  */
 
 use Glulando\Controllers\AuthController;
@@ -28,6 +28,7 @@ use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\AddOnController;
 use Glulando\Controllers\ContentCalendarController;
 use Glulando\Controllers\ContentAutoPilotController;
+use Glulando\Controllers\ContentStrategyWizardController;
 use Glulando\Controllers\BookingController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\UploadController;
@@ -43,7 +44,6 @@ use Glulando\Middleware\AuthMiddleware;
 return function ($router) {
 
     $router->group('/api/v1', function ($r) {
-        // User & WebApp
         $r->get('/users/me', [AuthController::class, 'me']);
         $r->patch('/users/me', [AuthController::class, 'updateMe']);
         $r->get('/users', [UserController::class, 'index']);
@@ -58,21 +58,18 @@ return function ($router) {
         $r->get('/domains', [CustomDomainController::class, 'index']);
         $r->post('/upload/voice', [UploadController::class, 'uploadVoice']);
 
-        // Affiliate
         $r->get('/affiliate/dashboard', [AffiliateController::class, 'dashboard']);
         $r->post('/affiliate/register', [AffiliateController::class, 'register']);
         $r->patch('/affiliate/settings', [AffiliateController::class, 'updateSettings']);
         $r->get('/affiliate/links', [AffiliateController::class, 'generateLinks']);
         $r->get('/affiliate/assets', [AffiliateController::class, 'assets']);
 
-        // Onboarding
         $r->get('/onboarding/status', [OnboardingController::class, 'status']);
         $r->post('/onboarding/start', [OnboardingController::class, 'start']);
         $r->post('/onboarding/message', [OnboardingController::class, 'message']);
         $r->post('/onboarding/complete', [OnboardingController::class, 'complete']);
         $r->post('/onboarding/quick-win', [OnboardingController::class, 'quickWin']);
 
-        // Chat
         $r->post('/chat/message', [ChatController::class, 'message']);
         $r->post('/chat/upload-image', [ChatController::class, 'uploadImage']);
         $r->get('/chat/history', [ChatController::class, 'history']);
@@ -83,7 +80,6 @@ return function ($router) {
         $r->delete('/chat/memory', [ChatController::class, 'clearMemory']);
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
 
-        // Feed & Posts
         $r->get('/feed', [PostController::class, 'feed']);
         $r->post('/posts', [PostController::class, 'create']);
         $r->get('/posts/{id}', [PostController::class, 'show']);
@@ -95,13 +91,11 @@ return function ($router) {
         $r->patch('/comments/{id}', [CommentController::class, 'update']);
         $r->delete('/comments/{id}', [CommentController::class, 'delete']);
 
-        // Coaching
         $r->get('/coaching/sessions', [CoachingController::class, 'memberSessions']);
         $r->get('/coaching/sessions/{id}', [CoachingController::class, 'memberShowSession']);
         $r->post('/coaching/sessions/{id}/messages', [CoachingController::class, 'memberSendMessage']);
         $r->post('/coaching/sessions/{id}/read', [CoachingController::class, 'memberMarkRead']);
 
-        // Group Coaching
         $r->get('/group-coaching', [GroupCoachingController::class, 'listAvailableRooms']);
         $r->post('/group-coaching/{id}/join', [GroupCoachingController::class, 'joinRoom']);
         $r->post('/group-coaching/{id}/leave', [GroupCoachingController::class, 'leaveRoom']);
@@ -110,7 +104,6 @@ return function ($router) {
         $r->post('/group-coaching/{id}/hand-raise', [GroupCoachingController::class, 'raiseHand']);
         $r->delete('/group-coaching/{id}/hand-raise', [GroupCoachingController::class, 'lowerHand']);
 
-        // Credits
         $r->post('/credits/estimate', [CreditController::class, 'estimate']);
         $r->get('/credits/costs', [CreditController::class, 'costs']);
         $r->get('/credits/balance', [CreditController::class, 'balance']);
@@ -119,20 +112,17 @@ return function ($router) {
         $r->post('/credits/purchase', [CreditController::class, 'purchase']);
         $r->get('/credits/verify/{session}', [CreditController::class, 'verify']);
 
-        // Notifications
         $r->get('/notifications', [NotificationController::class, 'index']);
         $r->patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
         $r->post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
         $r->get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
 
-        // Courses
         $r->get('/courses', [CourseController::class, 'index']);
         $r->get('/courses/my/progress', [CourseController::class, 'myProgress']);
         $r->get('/courses/{id}', [CourseController::class, 'show']);
         $r->post('/courses/{id}/progress', [CourseController::class, 'saveProgress']);
         $r->post('/courses/{id}/complete', [CourseController::class, 'completeVideo']);
 
-        // Quizzes
         $r->get('/quizzes/course/{courseId}', [QuizController::class, 'byCourse']);
         $r->get('/quizzes/{id}', [QuizController::class, 'memberShow']);
         $r->post('/quizzes/{id}/start', [QuizController::class, 'start']);
@@ -141,23 +131,19 @@ return function ($router) {
         $r->get('/quizzes/{id}/gate-status', [QuizController::class, 'gateStatus']);
         $r->post('/quizzes/question/{id}/explain', [QuizRagController::class, 'explainAnswer']);
 
-        // Certificates
         $r->get('/courses/{courseId}/certificate/status', [CertificateController::class, 'memberStatus']);
         $r->post('/courses/{courseId}/certificate/claim', [CertificateController::class, 'claim']);
         $r->get('/certificates/{number}', [CertificateController::class, 'renderHtml']);
 
-        // Webinars & VSLs
         $r->get('/webinars', [WebinarController::class, 'index']);
         $r->get('/webinars/{id}', [WebinarController::class, 'show']);
         $r->post('/webinars/{id}/register', [WebinarController::class, 'register']);
         $r->get('/vsls/{id}', [VslController::class, 'show']);
 
-        // Member VSLs
         $r->get('/my-vsls', [MemberVslController::class, 'index']);
         $r->get('/my-vsls/{id}', [MemberVslController::class, 'show']);
         $r->get('/my-vsls/{id}/status', [MemberVslController::class, 'status']);
 
-        // Video Player
         $r->get('/member/watch-progress/{video_id}', [VideoPlayerController::class, 'getProgress']);
         $r->post('/member/watch-progress', [VideoPlayerController::class, 'saveProgress']);
         $r->post('/agent/video-complete', [VideoPlayerController::class, 'videoComplete']);
@@ -165,7 +151,6 @@ return function ($router) {
         $r->post('/member/webinar/{id}/progress', [VideoPlayerController::class, 'saveWebinarProgress']);
         $r->post('/member/webinar-expired', [VideoPlayerController::class, 'webinarExpired']);
 
-        // Support
         $r->post('/support/tickets', [SupportController::class, 'createTicket']);
         $r->get('/support/tickets', [SupportController::class, 'myTickets']);
         $r->get('/support/tickets/{id}', [SupportController::class, 'showTicket']);
@@ -173,19 +158,20 @@ return function ($router) {
         $r->post('/support/tickets/{id}/rate', [SupportController::class, 'rateTicket']);
         $r->post('/support/tickets/{id}/close', [SupportController::class, 'closeTicket']);
 
-        // Privacy / DSGVO
         $r->get('/privacy/my-data', [ComplianceController::class, 'exportMyData']);
         $r->post('/privacy/delete-request', [ComplianceController::class, 'requestDeletion']);
         $r->get('/privacy/delete-status', [ComplianceController::class, 'deletionStatus']);
         $r->get('/privacy/consents', [ComplianceController::class, 'myConsents']);
         $r->post('/privacy/consents', [ComplianceController::class, 'updateConsent']);
 
-        // Telephony — Member
         $r->get('/telephony/consents', [TelephonyController::class, 'memberGetConsents']);
         $r->post('/telephony/consents', [TelephonyController::class, 'memberUpdateConsent']);
         $r->post('/telephony/call', [TelephonyController::class, 'memberStartCall']);
         $r->get('/telephony/my-calls', [TelephonyController::class, 'memberCalls']);
         $r->post('/telephony/delete-data', [TelephonyController::class, 'memberDeleteData']);
+
+        // Content Calendar — Strategy Wizard
+        $r->post('/content-calendar/strategy/chat', [ContentStrategyWizardController::class, 'chat']);
 
         // Content Calendar — Auto-Pilot
         $r->post('/content-calendar/autopilot/plan', [ContentAutoPilotController::class, 'planStrategy']);
@@ -206,7 +192,6 @@ return function ($router) {
         $r->patch('/content-calendar/{id}/publish', [ContentCalendarController::class, 'publish']);
         $r->delete('/content-calendar/{id}', [ContentCalendarController::class, 'delete']);
 
-        // CRM
         $r->get('/crm/leads', [AddOnController::class, 'crmLeads']);
         $r->post('/crm/leads', [AddOnController::class, 'crmCreateLead']);
         $r->patch('/crm/leads/{id}', [AddOnController::class, 'crmUpdateLead']);
@@ -219,21 +204,17 @@ return function ($router) {
         $r->get('/crm/stats', [AddOnController::class, 'crmStats']);
         $r->post('/crm/import', [AddOnController::class, 'crmImport']);
 
-        // Booking
         $r->get('/booking/my-appointments', [BookingController::class, 'bookingMyAppointments']);
         $r->patch('/booking/appointments/{id}/cancel', [BookingController::class, 'bookingCancelMember']);
 
-        // Misc
         $r->get('/tutorial-videos/page', [TutorialVideoController::class, 'getForPage']);
 
-        // Gamification
         $r->get('/gamification/balance', [GamificationController::class, 'balance']);
         $r->get('/gamification/history', [GamificationController::class, 'history']);
         $r->get('/gamification/rewards', [GamificationController::class, 'rewards']);
         $r->post('/gamification/redeem/{id}', [GamificationController::class, 'redeem']);
         $r->get('/gamification/my-redemptions', [GamificationController::class, 'myRedemptions']);
 
-        // Produktkatalog
         $r->get('/products', [ProductAgentController::class, 'memberProducts']);
         $r->post('/products/{id}/redeem', [ProductAgentController::class, 'redeemWithPoints']);
         $r->post('/products/track/{id}/click', [ProductAgentController::class, 'memberTrackClick']);
