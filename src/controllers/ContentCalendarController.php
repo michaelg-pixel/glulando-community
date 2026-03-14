@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — ContentCalendar Controller v1.0
- * CRUD + Stats + AI-Ideas + AI-Caption für ContentFlow
+ * glulando.de — ContentCalendar Controller v2.0
+ * CRUD + Stats + AI-Ideas + AI-Caption + Image Generation + Hashtags
+ * UPDATE 14.03.2026: show(), media_urls, hashtags, ai-image, ai-hashtags
  */
 
 namespace Glulando\Controllers;
@@ -31,14 +32,8 @@ class ContentCalendarController
         $where = ['cc.webapp_id = ?'];
         $binds = [$webappId];
 
-        if ($status) {
-            $where[] = 'cc.status = ?';
-            $binds[] = $status;
-        }
-        if ($platform) {
-            $where[] = 'cc.platform = ?';
-            $binds[] = $platform;
-        }
+        if ($status) { $where[] = 'cc.status = ?'; $binds[] = $status; }
+        if ($platform) { $where[] = 'cc.platform = ?'; $binds[] = $platform; }
 
         $sql = "SELECT cc.* FROM content_calendar cc WHERE " . implode(' AND ', $where)
              . " ORDER BY CASE WHEN cc.scheduled_at IS NOT NULL THEN cc.scheduled_at ELSE cc.created_at END DESC LIMIT {$limit}";
@@ -46,24 +41,20 @@ class ContentCalendarController
         $items = $this->db->query($sql, $binds);
 
         Response::success([
-            'items' => array_map(fn($i) => [
-                'id' => $i->id,
-                'title' => $i->title,
-                'content' => $i->content,
-                'caption' => $i->content,
-                'platform' => $i->platform,
-                'post_type' => $i->post_type ?? null,
-                'status' => $i->status,
-                'scheduled_at' => $i->scheduled_at,
-                'published_at' => $i->published_at,
-                'media_urls' => json_decode($i->media_urls ?? '[]', true),
-                'hashtags' => json_decode($i->hashtags ?? '[]', true),
-                'ai_generated' => (bool) $i->ai_generated,
-                'notes' => $i->notes,
-                'created_at' => $i->created_at,
-            ], $items),
+            'items' => array_map(fn($i) => $this->formatItem($i), $items),
             'count' => count($items),
         ]);
+    }
+
+    public function show(string $id = ''): void
+    {
+        $webappId = $GLOBALS['webapp_id'] ?? null;
+        if (!$webappId) Response::error('Keine WebApp.', 400);
+
+        $item = $this->db->queryOne("SELECT * FROM content_calendar WHERE id = ? AND webapp_id = ?", [(int) $id, $webappId]);
+        if (!$item) Response::error('Nicht gefunden.', 404);
+
+        Response::success(['item' => $this->formatItem($item)]);
     }
 
     public function stats(array $params = []): void
@@ -94,16 +85,19 @@ class ContentCalendarController
         $title = trim($input['title'] ?? '');
         if (!$title) Response::error('Titel erforderlich.', 422);
 
+        $mediaUrls = isset($input['media_urls']) ? json_encode($input['media_urls']) : '[]';
+        $hashtags = isset($input['hashtags']) ? json_encode($input['hashtags']) : '[]';
+
         $id = $this->db->insert(
-            "INSERT INTO content_calendar (webapp_id, user_id, title, content, platform, status, scheduled_at, ai_generated, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
+            "INSERT INTO content_calendar (webapp_id, user_id, title, content, platform, status, scheduled_at, media_urls, hashtags, ai_generated, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
             [
                 $webappId, $user->sub, $title,
                 $input['caption'] ?? $input['content'] ?? '',
                 $input['platform'] ?? 'instagram',
                 $input['status'] ?? 'idea',
                 !empty($input['scheduled_at']) ? $input['scheduled_at'] : null,
-                0,
+                $mediaUrls, $hashtags, 0,
             ]
         );
 
@@ -132,6 +126,14 @@ class ContentCalendarController
         if (array_key_exists('scheduled_at', $input)) {
             $fields[] = "scheduled_at = ?";
             $values[] = $input['scheduled_at'] ?: null;
+        }
+        if (array_key_exists('media_urls', $input)) {
+            $fields[] = "media_urls = ?";
+            $values[] = json_encode($input['media_urls']);
+        }
+        if (array_key_exists('hashtags', $input)) {
+            $fields[] = "hashtags = ?";
+            $values[] = json_encode($input['hashtags']);
         }
         if (empty($fields)) Response::error('Keine Änderungen.', 422);
 
@@ -184,7 +186,6 @@ class ContentCalendarController
         $parsed = json_decode($ideas, true);
 
         if (!is_array($parsed)) {
-            // Fallback: Einfache Ideen generieren
             $parsed = [];
             for ($i = 1; $i <= $count; $i++) {
                 $parsed[] = ['title' => "Content-Idee #{$i} für {$niche}", 'caption' => ''];
@@ -228,9 +229,57 @@ class ContentCalendarController
         Response::success(['caption' => $caption], 'Caption generiert.');
     }
 
+    public function aiHashtags(array $params = []): void
+    {
+        $webappId = $GLOBALS['webapp_id'] ?? null;
+        if (!$webappId) Response::error('Keine WebApp.', 400);
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $contentId = (int) ($input['content_id'] ?? 0);
+        $title = $input['title'] ?? '';
+        $platform = $input['platform'] ?? 'instagram';
+
+        $prompt = "Generiere 15-20 relevante Hashtags für diesen {$platform}-Post: '{$title}'. "
+                . "Mix aus populären (>1M) und Nischen-Hashtags (<100K). "
+                . "Antworte NUR als JSON-Array von Strings: [\"#hashtag1\",\"#hashtag2\",...]. Keine Erklärung.";
+
+        $result = $this->callAI($prompt, $webappId);
+        $hashtags = json_decode($result, true);
+        if (!is_array($hashtags)) {
+            preg_match_all('/#[\w\däöüÄÖÜ]+/u', $result, $m);
+            $hashtags = $m[0] ?? [];
+        }
+
+        if ($contentId && !empty($hashtags)) {
+            $this->db->execute("UPDATE content_calendar SET hashtags = ?, updated_at = NOW() WHERE id = ? AND webapp_id = ?",
+                [json_encode($hashtags), $contentId, $webappId]);
+        }
+
+        Response::success(['hashtags' => $hashtags], 'Hashtags generiert.');
+    }
+
+    private function formatItem(object $i): array
+    {
+        return [
+            'id' => $i->id,
+            'title' => $i->title,
+            'content' => $i->content,
+            'caption' => $i->content,
+            'platform' => $i->platform,
+            'post_type' => $i->post_type ?? null,
+            'status' => $i->status,
+            'scheduled_at' => $i->scheduled_at,
+            'published_at' => $i->published_at ?? null,
+            'media_urls' => json_decode($i->media_urls ?? '[]', true),
+            'hashtags' => json_decode($i->hashtags ?? '[]', true),
+            'ai_generated' => (bool) ($i->ai_generated ?? false),
+            'notes' => $i->notes ?? null,
+            'created_at' => $i->created_at,
+        ];
+    }
+
     private function callAI(string $prompt, int $webappId): string
     {
-        // Gemini-first mit OpenAI-Fallback
         $geminiKey = \Glulando\Helpers\IntegrationKeyHelper::getKey('gemini', $webappId);
         if ($geminiKey) {
             $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$geminiKey}";
@@ -244,7 +293,6 @@ class ContentCalendarController
             if ($text) return trim($text);
         }
 
-        // OpenAI Fallback
         $openaiKey = \Glulando\Helpers\IntegrationKeyHelper::getKey('openai', $webappId);
         if ($openaiKey) {
             $ch = curl_init('https://api.openai.com/v1/chat/completions');
