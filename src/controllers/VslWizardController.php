@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — VSL Wizard Controller v3.2
+ * glulando.de — VSL Wizard Controller v3.3
+ * v3.3: Telephony Discovery — zeigt Telefonie-Tipps in Final-Confirm + injiziert in KI-Prompts
  * v3.2: credit_balance in Response, Voice-Preview Button in Voice-Phase
  * Phasen: topic → audience → style → script → voice → cta → preview → confirm
  */
@@ -15,6 +16,7 @@ use Glulando\Services\CreditService;
 use Glulando\Services\TtsService;
 use Glulando\Services\VideoRenderService;
 use Glulando\Services\BunnyService;
+use Glulando\Services\TelephonyDiscoveryService;
 
 class VslWizardController
 {
@@ -22,7 +24,6 @@ class VslWizardController
     private AiService $ai;
     private RagService $rag;
 
-    // 400%+ Marge — 1 Credit = €0,09
     private const CREDIT_MAP = [
         'script_gen'        => 8,
         'script_edit'       => 3,
@@ -87,7 +88,6 @@ class VslWizardController
             };
         }
 
-        // Credit-Balance in jede Response injizieren
         try {
             $credits = new CreditService();
             $result['credit_balance'] = $credits->getBalance($user->sub, $wid);
@@ -446,7 +446,6 @@ class VslWizardController
             if ($p === 'openai') $btn['primary'] = true;
             $buttons[] = $btn;
         }
-        // Voice-Preview Buttons
         foreach (['openai', 'google', 'elevenlabs'] as $p) {
             if (!in_array($p, $providers)) continue;
             $buttons[] = ['label' => "🎧 {$meta[$p]['label']} anhoeren", 'action' => "preview:{$p}"];
@@ -485,8 +484,12 @@ class VslWizardController
             ]];
     }
 
+    /**
+     * v3.3: Final-Confirm mit optionalem Telefonie-Hinweis
+     */
     private function showFinalConfirm(array $s): array
     {
+        $wid = $GLOBALS['webapp_id'] ?? 0;
         $tc = $this->calcTotalCredits($s);
         $eur = number_format($tc * 0.09, 2, ',', '.');
         $voice = $s['voice_provider'] ?? 'none';
@@ -496,8 +499,21 @@ class VslWizardController
             $bd .= "\n🎤 Voice {$dur}min ({$voice}): " . $this->voiceCredits($voice, $dur) . " Cr.";
             $bd .= "\n🎥 Video + Hosting: " . self::CREDIT_MAP['video_render'] . " Cr.";
         }
-        return ['reply' => "Letzte Bestaetigung:\n\n{$bd}\n\n💎 **Gesamt: {$tc} Credits (~€{$eur})**\n\nBereit?",
-            'phase' => 'confirm', 'state' => $s,
+
+        $msg = "Letzte Bestaetigung:\n\n{$bd}\n\n💎 **Gesamt: {$tc} Credits (~€{$eur})**";
+
+        // v3.3: Telefonie-Hinweis
+        if (empty($s['_phone_hint_shown'])) {
+            $phoneHint = TelephonyDiscoveryService::getWizardHint($wid, 'vsl');
+            if ($phoneHint) {
+                $msg .= "\n\n" . $phoneHint;
+                $s['_phone_hint_shown'] = true;
+            }
+        }
+
+        $msg .= "\n\nBereit?";
+
+        return ['reply' => $msg, 'phase' => 'confirm', 'state' => $s,
             'buttons' => [['label' => "🚀 Ja, VSL erstellen!", 'action' => 'confirm_create', 'primary' => true], ['label' => '← Zurueck', 'action' => 'back']]];
     }
 
@@ -531,7 +547,8 @@ class VslWizardController
     private function aiRespond(int $wid, string $ctx, string $msg, string $inst, array $state = []): string
     {
         $ragCtx = $this->getRagContext($wid, $state, $msg);
-        $system = "Freundlicher VSL-Experte. Deutsch, Du-Form. Kurz (2-4 Saetze), max 1-2 Emojis.\n{$inst}";
+        $phoneBlock = TelephonyDiscoveryService::getWizardPromptBlock($wid, 'vsl');
+        $system = "Freundlicher VSL-Experte. Deutsch, Du-Form. Kurz (2-4 Saetze), max 1-2 Emojis.\n{$inst}{$phoneBlock}";
         $content = "Kontext: {$ctx}\nUser: \"{$msg}\"";
         if ($ragCtx) $content .= "\n{$ragCtx}";
         try { $r = $this->ai->chat($system, [['role' => 'user', 'content' => $content]], '', $wid, 0.8, 300); return trim($r['content'] ?? ''); }
