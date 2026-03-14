@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v2.6
+ * glulando.de — Visual Page Builder Controller v2.7
+ * v2.7: Footer config injection in rendered HTML for legal-footer.js
  * v2.6: FAQ v2 — 5 variants, box_bg, accent_color, first_open
  */
 namespace Glulando\Controllers;
@@ -17,7 +18,6 @@ use Glulando\Services\CounterRendererV2;
 class LandingPageBuilderController
 {
     private Database $db;
-
     public function __construct() { $this->db = Database::getInstance(); }
 
     public function load(array $params = []): void
@@ -86,7 +86,6 @@ class LandingPageBuilderController
         Response::success(['url'=>'/uploads/lp/'.$wid.'/'.$name]);
     }
 
-    // ─── Render ───
     private function renderToHtml(array $data): string
     {
         $gs=$data['globalStyles']??[];$pri=$gs['primaryColor']??'#8b5cf6';$bg=$gs['bgColor']??'#fff';$txt=$gs['textColor']??'#1f2937';$font=$gs['fontFamily']??'Inter';
@@ -100,7 +99,6 @@ class LandingPageBuilderController
             . ButtonFxRenderer::globalCss()
             . "[data-btn-hover=\"scale\"]:hover{transform:scale(1.06)!important}[data-btn-hover=\"lift\"]:hover{transform:translateY(-3px)!important;box-shadow:0 8px 25px rgba(0,0,0,.2)!important}[data-btn-hover=\"glow\"]:hover{box-shadow:0 0 20px rgba(139,92,246,.6),0 0 40px rgba(139,92,246,.2)!important}[data-btn-hover=\"darken\"]:hover{filter:brightness(85%)!important}[data-btn-hover=\"press\"]:hover{transform:scale(.97)!important}"
             . "@media(max-width:768px){section>div>div[style*='grid']{grid-template-columns:1fr!important}[style*='grid-template-columns']{grid-template-columns:1fr!important}}</style>\n";
-
         foreach ($data['sections'] as $sec) {
             $sBg=$sec['bg']??$bg;$sPad=$sec['padding']??'60px 0';
             $bgImg=!empty($sec['bgImage'])?"background-image:url('".htmlspecialchars($sec['bgImage'])."');background-size:cover;background-position:center;":'';
@@ -112,27 +110,19 @@ class LandingPageBuilderController
         }
         if ($btnR->needsCountdownJs) $html .= ButtonFxRenderer::countdownScript() . "\n";
         if ($btnR->needsStickyJs) $html .= ButtonFxRenderer::stickyScript() . "\n";
+        // v2.7: Footer config injection for legal-footer.js
+        $footer = $gs['footer'] ?? null;
+        if ($footer) { $fJson = json_encode($footer, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); $html .= "<script>window.__GL_FOOTER_CONFIG__={$fJson};</script>\n"; }
         return $html;
     }
 
     private function rEl(array $el, string $p, ButtonFxRenderer $btnR): string
     {
-        $t=$el['type']??'';$c=$el['content']??[];$s=$el['styles']??[];
-        $e=fn(string $v):string=>htmlspecialchars($v,ENT_QUOTES);
+        $t=$el['type']??'';$c=$el['content']??[];$s=$el['styles']??[];$e=fn(string $v):string=>htmlspecialchars($v,ENT_QUOTES);
         switch($t){
             case 'headline':$tag=$c['tag']??'h2';return "<{$tag} style=\"".$this->sCss($s)."\">".($c['html']??$e($c['text']??''))."</{$tag}>\n";
             case 'text':return "<div style=\"".$this->sCss($s)."\">".($c['html']??$e($c['text']??''))."</div>\n";
-            case 'image':
-                $src=$e($c['src']??$c['url']??'');if(!$src)return '';
-                $mw=$s['maxWidth']??'100%';$h=$s['height']??'';$fit=$s['objectFit']??'cover';$al=$s['textAlign']??'center';
-                $jc=match($al){'left'=>'flex-start','right'=>'flex-end',default=>'center'};
-                $ist="max-width:{$mw};width:100%;display:block;border-radius:".($c['borderRadius']??'8px');
-                if($h&&$h!=='auto')$ist.=";height:{$h};object-fit:{$fit}";
-                $ist.=';'.$this->imgFx($s);
-                $ha=(!empty($s['hoverEffect'])&&$s['hoverEffect']!=='none')?' data-hover="'.$e($s['hoverEffect']).'"':'';
-                $img="<img src=\"{$src}\" alt=\"".$e($c['alt']??'')."\" style=\"{$ist}\" loading=\"lazy\"{$ha}>";
-                if(!empty($c['linkUrl']))$img="<a href=\"".$e($c['linkUrl'])."\" target=\"".$e($c['linkTarget']??'_self')."\">{$img}</a>";
-                return "<div style=\"display:flex;justify-content:{$jc}\">{$img}</div>\n";
+            case 'image':$src=$e($c['src']??$c['url']??'');if(!$src)return '';$mw=$s['maxWidth']??'100%';$h=$s['height']??'';$fit=$s['objectFit']??'cover';$al=$s['textAlign']??'center';$jc=match($al){'left'=>'flex-start','right'=>'flex-end',default=>'center'};$ist="max-width:{$mw};width:100%;display:block;border-radius:".($c['borderRadius']??'8px');if($h&&$h!=='auto')$ist.=";height:{$h};object-fit:{$fit}";$ist.=';'.$this->imgFx($s);$ha=(!empty($s['hoverEffect'])&&$s['hoverEffect']!=='none')?' data-hover="'.$e($s['hoverEffect']).'"':'';$img="<img src=\"{$src}\" alt=\"".$e($c['alt']??'')."\" style=\"{$ist}\" loading=\"lazy\"{$ha}>";if(!empty($c['linkUrl']))$img="<a href=\"".$e($c['linkUrl'])."\" target=\"".$e($c['linkTarget']??'_self')."\">{$img}</a>";return "<div style=\"display:flex;justify-content:{$jc}\">{$img}</div>\n";
             case 'button': return $btnR->render($c, $s, $p);
             case 'video':$u=$c['embedUrl']??'';return $u?"<div style=\"position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden\"><iframe src=\"".htmlspecialchars($u)."\" style=\"position:absolute;inset:0;width:100%;height:100%\" frameborder=\"0\" allowfullscreen loading=\"lazy\"></iframe></div>\n":'';
             case 'divider':return "<hr style=\"border:none;border-top:".($s['thickness']??'1')."px solid ".($s['color']??'#e2e8f0').";margin:".($s['margin']??'24px 0')."\">\n";
@@ -149,159 +139,52 @@ class LandingPageBuilderController
         }
     }
 
-    /* ─── Icon V2: Emoji + FontAwesome ─── */
     private function rIconV2(array $c, array $s, string $p): string
     {
-        $icon = $c['icon'] ?? "\xe2\xad\x90";
-        $sz = $c['size'] ?? $s['fontSize'] ?? '48px';
-        $cl = $s['color'] ?? $p;
-        $al = $s['textAlign'] ?? 'center';
-        $tx = !empty($c['text']) ? '<div style="margin-top:8px;font-size:14px">' . htmlspecialchars($c['text']) . '</div>' : '';
-
-        $isFA = str_starts_with($icon, 'fa-');
-        if ($isFA) {
-            $brands = ['fa-facebook','fa-instagram','fa-twitter','fa-youtube','fa-linkedin','fa-tiktok','fa-whatsapp','fa-telegram','fa-discord','fa-pinterest','fa-snapchat','fa-twitch','fa-reddit','fa-github','fa-spotify','fa-apple','fa-google','fa-amazon','fa-paypal','fa-stripe'];
-            $cls = in_array($icon, $brands) ? 'fab' : 'fas';
-            $iconHtml = '<i class="' . $cls . ' ' . htmlspecialchars($icon) . '" style="font-size:' . $sz . ';color:' . $cl . '"></i>';
-        } else {
-            $iconHtml = '<span style="font-size:' . $sz . ';line-height:1.2;display:inline-block">' . $icon . '</span>';
-        }
-
+        $icon=$c['icon']??"\xe2\xad\x90";$sz=$c['size']??$s['fontSize']??'48px';$cl=$s['color']??$p;$al=$s['textAlign']??'center';
+        $tx=!empty($c['text'])?'<div style="margin-top:8px;font-size:14px">'.htmlspecialchars($c['text']).'</div>':'';
+        $isFA=str_starts_with($icon,'fa-');
+        if($isFA){$brands=['fa-facebook','fa-instagram','fa-twitter','fa-youtube','fa-linkedin','fa-tiktok','fa-whatsapp','fa-telegram','fa-discord','fa-pinterest','fa-snapchat','fa-twitch','fa-reddit','fa-github','fa-spotify','fa-apple','fa-google','fa-amazon','fa-paypal','fa-stripe'];$cls=in_array($icon,$brands)?'fab':'fas';$iconHtml='<i class="'.$cls.' '.htmlspecialchars($icon).'" style="font-size:'.$sz.';color:'.$cl.'"></i>';}
+        else{$iconHtml='<span style="font-size:'.$sz.';line-height:1.2;display:inline-block">'.$icon.'</span>';}
         return "<div style=\"text-align:{$al}\">{$iconHtml}{$tx}</div>\n";
     }
 
-    /* ─── FAQ V2: 5 Varianten + box_bg + accent_color + first_open ─── */
     private function rFaqV2(array $c, string $pri): string
     {
-        $v = $c['variant'] ?? 'stacked_cards';
-        $items = $c['items'] ?? [];
-        if (empty($items)) return '';
-        $e = fn(string $s): string => htmlspecialchars($s, ENT_QUOTES);
-        $bbg = $c['box_bg'] ?? '';
-        $acc = $c['accent_color'] ?? '';
-        $fo = !empty($c['first_open']);
-
-        if ($v === 'divider') {
-            $boxBg = $bbg ?: '#fff';
-            $h = '<div style="border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:' . $boxBg . '">';
-            foreach ($items as $i => $f) {
-                $bd = $i > 0 ? 'border-top:1px solid #e2e8f0;' : '';
-                $op = ($fo && $i === 0) ? ' open' : '';
-                $h .= '<details style="' . $bd . '"' . $op . '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;padding:16px 20px;display:flex;justify-content:space-between;align-items:center"><span>' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:' . ($acc ?: '#94a3b8') . ';font-size:12px;flex-shrink:0;margin-left:12px">&#9660;</span></summary><div style="padding:0 20px 16px;color:#64748b;font-size:14px;line-height:1.6">' . $e($f['answer'] ?? $f['a'] ?? '') . "</div></details>\n";
-            }
-            return $h . "</div>\n";
-        }
-
-        if ($v === 'accent_bar') {
-            $boxBg = $bbg ?: '#fff';
-            $accentCol = $acc ?: $pri;
-            $h = '<div style="display:flex;flex-direction:column;gap:10px">';
-            foreach ($items as $i => $f) {
-                $op = ($fo && $i === 0) ? ' open' : '';
-                $h .= '<details style="background:' . $boxBg . ';border-radius:10px;border-left:4px solid ' . $accentCol . ';padding:16px 20px;box-shadow:0 1px 2px rgba(0,0,0,.05)"' . $op . '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;justify-content:space-between;align-items:center"><span>' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:' . $accentCol . ';font-size:18px;flex-shrink:0;margin-left:12px">&#8250;</span></summary><p style="margin-top:12px;color:#64748b;font-size:14px;line-height:1.6">' . $e($f['answer'] ?? $f['a'] ?? '') . "</p></details>\n";
-            }
-            return $h . "</div>\n";
-        }
-
-        if ($v === 'bubble') {
-            $boxBg = $bbg ?: '#f0f4ff';
-            $accentCol = $acc ?: $pri;
-            $h = '<div style="display:flex;flex-direction:column;gap:14px">';
-            foreach ($items as $i => $f) {
-                $op = ($fo && $i === 0) ? ' open' : '';
-                $h .= '<details style="background:' . $boxBg . ';border-radius:20px 20px 20px 4px;padding:18px 22px;border:1px solid rgba(0,0,0,.06)"' . $op . '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;justify-content:space-between;align-items:center"><span style="display:flex;align-items:center;gap:8px"><span style="color:' . $accentCol . '">&#10067;</span>' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:' . $accentCol . ';font-size:14px;flex-shrink:0;margin-left:12px">&#9662;</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(0,0,0,.06);color:#64748b;font-size:14px;line-height:1.7">' . $e($f['answer'] ?? $f['a'] ?? '') . "</p></details>\n";
-            }
-            return $h . "</div>\n";
-        }
-
-        if ($v === 'numbered') {
-            $boxBg = $bbg ?: '#fff';
-            $accentCol = $acc ?: $pri;
-            $h = '<div style="display:flex;flex-direction:column;gap:12px">';
-            foreach ($items as $i => $f) {
-                $op = ($fo && $i === 0) ? ' open' : '';
-                $h .= '<details style="background:' . $boxBg . ';border-radius:12px;padding:16px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08);border:1px solid #e2e8f0"' . $op . '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;align-items:center;gap:12px"><span style="flex-shrink:0;width:32px;height:32px;border-radius:50%;background:' . $accentCol . ';color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700">' . ($i + 1) . '</span><span style="flex:1">' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:#94a3b8;font-size:14px;flex-shrink:0;margin-left:8px">+</span></summary><p style="margin-top:12px;padding-left:44px;color:#64748b;font-size:14px;line-height:1.6">' . $e($f['answer'] ?? $f['a'] ?? '') . "</p></details>\n";
-            }
-            return $h . "</div>\n";
-        }
-
-        /* stacked_cards (default) */
-        $boxBg = $bbg ?: '#fff';
-        $iconCol = $acc ?: '#94a3b8';
-        $h = '<div style="display:flex;flex-direction:column;gap:12px">';
-        foreach ($items as $i => $f) {
-            $op = ($fo && $i === 0) ? ' open' : '';
-            $h .= '<details style="background:' . $boxBg . ';border-radius:12px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06)"' . $op . '><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;justify-content:space-between;align-items:center"><span>' . $e($f['question'] ?? $f['q'] ?? '') . '</span><span style="color:' . $iconCol . ';font-size:18px;flex-shrink:0;margin-left:12px">+</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid #f1f5f9;color:#64748b;font-size:14px;line-height:1.6">' . $e($f['answer'] ?? $f['a'] ?? '') . "</p></details>\n";
-        }
-        return $h . "</div>\n";
+        $v=$c['variant']??'stacked_cards';$items=$c['items']??[];if(empty($items))return '';$e=fn(string $s):string=>htmlspecialchars($s,ENT_QUOTES);$bbg=$c['box_bg']??'';$acc=$c['accent_color']??'';$fo=!empty($c['first_open']);
+        if($v==='divider'){$bx=$bbg?:'#fff';$h='<div style="border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:'.$bx.'">';foreach($items as $i=>$f){$bd=$i>0?'border-top:1px solid #e2e8f0;':'';$op=($fo&&$i===0)?' open':'';$h.='<details style="'.$bd.'"'.$op.'><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;padding:16px 20px;display:flex;justify-content:space-between;align-items:center"><span>'.$e($f['question']??$f['q']??'').'</span><span style="color:'.($acc?:'#94a3b8').';font-size:12px;flex-shrink:0;margin-left:12px">&#9660;</span></summary><div style="padding:0 20px 16px;color:#64748b;font-size:14px;line-height:1.6">'.$e($f['answer']??$f['a']??'')."</div></details>\n";}return $h."</div>\n";}
+        if($v==='accent_bar'){$bx=$bbg?:'#fff';$ac=$acc?:$pri;$h='<div style="display:flex;flex-direction:column;gap:10px">';foreach($items as $i=>$f){$op=($fo&&$i===0)?' open':'';$h.='<details style="background:'.$bx.';border-radius:10px;border-left:4px solid '.$ac.';padding:16px 20px;box-shadow:0 1px 2px rgba(0,0,0,.05)"'.$op.'><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;justify-content:space-between;align-items:center"><span>'.$e($f['question']??$f['q']??'').'</span><span style="color:'.$ac.';font-size:18px;flex-shrink:0;margin-left:12px">&#8250;</span></summary><p style="margin-top:12px;color:#64748b;font-size:14px;line-height:1.6">'.$e($f['answer']??$f['a']??'')."</p></details>\n";}return $h."</div>\n";}
+        if($v==='bubble'){$bx=$bbg?:'#f0f4ff';$ac=$acc?:$pri;$h='<div style="display:flex;flex-direction:column;gap:14px">';foreach($items as $i=>$f){$op=($fo&&$i===0)?' open':'';$h.='<details style="background:'.$bx.';border-radius:20px 20px 20px 4px;padding:18px 22px;border:1px solid rgba(0,0,0,.06)"'.$op.'><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;justify-content:space-between;align-items:center"><span style="display:flex;align-items:center;gap:8px"><span style="color:'.$ac.'">&#10067;</span>'.$e($f['question']??$f['q']??'').'</span><span style="color:'.$ac.';font-size:14px;flex-shrink:0;margin-left:12px">&#9662;</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(0,0,0,.06);color:#64748b;font-size:14px;line-height:1.7">'.$e($f['answer']??$f['a']??'')."</p></details>\n";}return $h."</div>\n";}
+        if($v==='numbered'){$bx=$bbg?:'#fff';$ac=$acc?:$pri;$h='<div style="display:flex;flex-direction:column;gap:12px">';foreach($items as $i=>$f){$op=($fo&&$i===0)?' open':'';$h.='<details style="background:'.$bx.';border-radius:12px;padding:16px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08);border:1px solid #e2e8f0"'.$op.'><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;align-items:center;gap:12px"><span style="flex-shrink:0;width:32px;height:32px;border-radius:50%;background:'.$ac.';color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700">'.($i+1).'</span><span style="flex:1">'.$e($f['question']??$f['q']??'').'</span><span style="color:#94a3b8;font-size:14px;flex-shrink:0;margin-left:8px">+</span></summary><p style="margin-top:12px;padding-left:44px;color:#64748b;font-size:14px;line-height:1.6">'.$e($f['answer']??$f['a']??'')."</p></details>\n";}return $h."</div>\n";}
+        $bx=$bbg?:'#fff';$ic=$acc?:'#94a3b8';$h='<div style="display:flex;flex-direction:column;gap:12px">';foreach($items as $i=>$f){$op=($fo&&$i===0)?' open':'';$h.='<details style="background:'.$bx.';border-radius:12px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06)"'.$op.'><summary style="font-weight:600;font-size:15px;cursor:pointer;color:#1f2937;display:flex;justify-content:space-between;align-items:center"><span>'.$e($f['question']??$f['q']??'').'</span><span style="color:'.$ic.';font-size:18px;flex-shrink:0;margin-left:12px">+</span></summary><p style="margin-top:12px;padding-top:12px;border-top:1px solid #f1f5f9;color:#64748b;font-size:14px;line-height:1.6">'.$e($f['answer']??$f['a']??'')."</p></details>\n";}return $h."</div>\n";
     }
 
     private function rListV2(array $c, array $s, string $primary): string
     {
-        $e = fn(string $v): string => htmlspecialchars($v, ENT_QUOTES);
-        $variant = $c['variant'] ?? 'check';
-        $cols = (int)($c['columns'] ?? 1);
-        $ic = $s['iconColor'] ?? $primary;
-        $fs = $s['fontSize'] ?? '16px';
-        $defIcon = $c['icon'] ?? "\xe2\x9c\x93";
-        $items = [];
-        foreach ($c['items'] ?? [] as $i) {
-            if (is_string($i)) {
-                $items[] = ['text' => $i, 'icon' => $defIcon, 'desc' => '', 'highlight' => false, 'strikethrough' => false];
-            } else {
-                $items[] = ['text' => $i['text'] ?? '', 'icon' => $i['icon'] ?? $defIcon, 'desc' => $i['desc'] ?? '', 'highlight' => !empty($i['highlight']), 'strikethrough' => !empty($i['strikethrough'])];
-            }
-        }
-        if ($variant === 'cards') return $this->rListCards($items, $ic, $fs, $cols, $e);
-        if ($variant === 'numbered') return $this->rListNumbered($items, $ic, $fs, $cols, $e);
-        return $this->rListCheck($items, $ic, $fs, $cols, $e);
+        $e=fn(string $v):string=>htmlspecialchars($v,ENT_QUOTES);$variant=$c['variant']??'check';$cols=(int)($c['columns']??1);$ic=$s['iconColor']??$primary;$fs=$s['fontSize']??'16px';$defIcon=$c['icon']??"\xe2\x9c\x93";$items=[];
+        foreach($c['items']??[] as $i){if(is_string($i)){$items[]=['text'=>$i,'icon'=>$defIcon,'desc'=>'','highlight'=>false,'strikethrough'=>false];}else{$items[]=['text'=>$i['text']??'','icon'=>$i['icon']??$defIcon,'desc'=>$i['desc']??'','highlight'=>!empty($i['highlight']),'strikethrough'=>!empty($i['strikethrough'])];}}
+        if($variant==='cards')return $this->rListCards($items,$ic,$fs,$cols,$e);if($variant==='numbered')return $this->rListNumbered($items,$ic,$fs,$cols,$e);return $this->rListCheck($items,$ic,$fs,$cols,$e);
     }
 
     private function rListCheck(array $items, string $ic, string $fs, int $cols, callable $e): string
     {
-        $gs = $cols > 1 ? 'display:grid;grid-template-columns:1fr 1fr;gap:6px 24px' : '';
-        $h = "<ul style=\"list-style:none;padding:0;margin:0;{$gs}\">\n";
-        foreach ($items as $it) {
-            $ts = $it['strikethrough'] ? 'text-decoration:line-through;opacity:.5;' : '';
-            if ($it['highlight']) $ts .= 'font-weight:700;';
-            $icon = $it['strikethrough'] ? "\xe2\x9c\x97" : $e($it['icon']);
-            $iCol = $it['strikethrough'] ? '#ef4444' : $ic;
-            $mb = $it['desc'] ? '14' : '10';
-            $badge = $it['highlight'] ? ' <span style="background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;font-size:10px;padding:1px 7px;border-radius:10px;font-weight:700;vertical-align:middle;margin-left:4px">NEU</span>' : '';
-            $desc = $it['desc'] ? '<div style="font-size:13px;color:#64748b;margin-top:2px;font-weight:400">' . $e($it['desc']) . '</div>' : '';
-            $h .= "<li style=\"display:flex;align-items:start;gap:10px;margin-bottom:{$mb}px;font-size:{$fs}\"><span style=\"color:{$iCol};font-weight:700;flex-shrink:0;min-width:20px;text-align:center\">{$icon}</span><div style=\"{$ts}\"><span>" . $e($it['text']) . "</span>{$badge}{$desc}</div></li>\n";
-        }
-        return $h . "</ul>\n";
+        $gs=$cols>1?'display:grid;grid-template-columns:1fr 1fr;gap:6px 24px':'';$h="<ul style=\"list-style:none;padding:0;margin:0;{$gs}\">\n";
+        foreach($items as $it){$ts=$it['strikethrough']?'text-decoration:line-through;opacity:.5;':'';if($it['highlight'])$ts.='font-weight:700;';$icon=$it['strikethrough']?"\xe2\x9c\x97":$e($it['icon']);$iCol=$it['strikethrough']?'#ef4444':$ic;$mb=$it['desc']?'14':'10';$badge=$it['highlight']?' <span style="background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;font-size:10px;padding:1px 7px;border-radius:10px;font-weight:700;vertical-align:middle;margin-left:4px">NEU</span>':'';$desc=$it['desc']?'<div style="font-size:13px;color:#64748b;margin-top:2px;font-weight:400">'.$e($it['desc']).'</div>':'';$h.="<li style=\"display:flex;align-items:start;gap:10px;margin-bottom:{$mb}px;font-size:{$fs}\"><span style=\"color:{$iCol};font-weight:700;flex-shrink:0;min-width:20px;text-align:center\">{$icon}</span><div style=\"{$ts}\"><span>".$e($it['text'])."</span>{$badge}{$desc}</div></li>\n";}
+        return $h."</ul>\n";
     }
 
     private function rListNumbered(array $items, string $ic, string $fs, int $cols, callable $e): string
     {
-        $gs = $cols > 1 ? 'display:grid;grid-template-columns:1fr 1fr;gap:6px 24px' : '';
-        $h = "<ol style=\"list-style:none;padding:0;margin:0;{$gs}\">\n";
-        foreach ($items as $idx => $it) {
-            $ts = $it['strikethrough'] ? 'text-decoration:line-through;opacity:.5;' : '';
-            if ($it['highlight']) $ts .= 'font-weight:700;';
-            $mb = $it['desc'] ? '16' : '12';
-            $num = $idx + 1;
-            $desc = $it['desc'] ? '<div style="font-size:13px;color:#64748b;margin-top:2px;font-weight:400">' . $e($it['desc']) . '</div>' : '';
-            $h .= "<li style=\"display:flex;align-items:start;gap:12px;margin-bottom:{$mb}px;font-size:{$fs}\"><span style=\"background:{$ic};color:#fff;min-width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0\">{$num}</span><div style=\"{$ts}padding-top:3px\"><span>" . $e($it['text']) . "</span>{$desc}</div></li>\n";
-        }
-        return $h . "</ol>\n";
+        $gs=$cols>1?'display:grid;grid-template-columns:1fr 1fr;gap:6px 24px':'';$h="<ol style=\"list-style:none;padding:0;margin:0;{$gs}\">\n";
+        foreach($items as $idx=>$it){$ts=$it['strikethrough']?'text-decoration:line-through;opacity:.5;':'';if($it['highlight'])$ts.='font-weight:700;';$mb=$it['desc']?'16':'12';$num=$idx+1;$desc=$it['desc']?'<div style="font-size:13px;color:#64748b;margin-top:2px;font-weight:400">'.$e($it['desc']).'</div>':'';$h.="<li style=\"display:flex;align-items:start;gap:12px;margin-bottom:{$mb}px;font-size:{$fs}\"><span style=\"background:{$ic};color:#fff;min-width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0\">{$num}</span><div style=\"{$ts}padding-top:3px\"><span>".$e($it['text'])."</span>{$desc}</div></li>\n";}
+        return $h."</ol>\n";
     }
 
     private function rListCards(array $items, string $ic, string $fs, int $cols, callable $e): string
     {
-        $cc = min($cols > 1 ? $cols : 2, 3);
-        $h = "<div style=\"display:grid;grid-template-columns:repeat({$cc},1fr);gap:12px\">\n";
-        foreach ($items as $it) {
-            $bg = $it['highlight'] ? 'linear-gradient(135deg,rgba(139,92,246,.08),rgba(139,92,246,.04))' : '#f8fafc';
-            $bd = $it['highlight'] ? '2px solid rgba(139,92,246,.3)' : '1px solid #e2e8f0';
-            $op = $it['strikethrough'] ? 'opacity:.45;' : '';
-            $td = $it['strikethrough'] ? 'text-decoration:line-through' : '';
-            $desc = $it['desc'] ? '<div style="font-size:12px;color:#64748b;margin-top:4px">' . $e($it['desc']) . '</div>' : '';
-            $h .= "<div style=\"background:{$bg};border:{$bd};border-radius:12px;padding:16px;text-align:center;{$op}\"><div style=\"font-size:24px;margin-bottom:6px\">" . $e($it['icon']) . "</div><div style=\"font-weight:600;font-size:{$fs};{$td}\">" . $e($it['text']) . "</div>{$desc}</div>\n";
-        }
-        return $h . "</div>\n";
+        $cc=min($cols>1?$cols:2,3);$h="<div style=\"display:grid;grid-template-columns:repeat({$cc},1fr);gap:12px\">\n";
+        foreach($items as $it){$bg=$it['highlight']?'linear-gradient(135deg,rgba(139,92,246,.08),rgba(139,92,246,.04))':'#f8fafc';$bd=$it['highlight']?'2px solid rgba(139,92,246,.3)':'1px solid #e2e8f0';$op=$it['strikethrough']?'opacity:.45;':'';$td=$it['strikethrough']?'text-decoration:line-through':'';$desc=$it['desc']?'<div style="font-size:12px;color:#64748b;margin-top:4px">'.$e($it['desc']).'</div>':'';$h.="<div style=\"background:{$bg};border:{$bd};border-radius:12px;padding:16px;text-align:center;{$op}\"><div style=\"font-size:24px;margin-bottom:6px\">".$e($it['icon'])."</div><div style=\"font-weight:600;font-size:{$fs};{$td}\">".$e($it['text'])."</div>{$desc}</div>\n";}
+        return $h."</div>\n";
     }
 
     private function imgFx(array $s): string
