@@ -1,10 +1,7 @@
 <?php
 /**
- * glulando.de — ContentFlow Strategy Wizard Controller v1.0
- * Empathischer KI-Berater: Fragt nach, versteht die Situation, schlägt Strategie vor
- * Kann auch Kurse/Coaching empfehlen wenn passend
- * 
- * Flow: Chat-basiert — User antwortet, KI reagiert flexibel
+ * glulando.de — ContentFlow Strategy Wizard Controller v1.1
+ * FIX: coaching_setups Query abgesichert mit try-catch
  */
 
 namespace Glulando\Controllers;
@@ -21,10 +18,6 @@ class ContentStrategyWizardController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Chat-Nachricht an den Strategie-Wizard senden
-     * Hält Konversation in Session/DB und generiert kontextbezogene Antwort
-     */
     public function chat(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
@@ -34,22 +27,29 @@ class ContentStrategyWizardController
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $userMessage = trim($input['message'] ?? '');
         $history = $input['history'] ?? [];
-        $phase = $input['phase'] ?? 'discovery'; // discovery, deepdive, strategy, action
+        $phase = $input['phase'] ?? 'discovery';
 
-        // Webapp-Kontext laden
         $webapp = $this->db->queryOne("SELECT niche, name, description FROM webapps WHERE id = ?", [$webappId]);
         $niche = $webapp->niche ?? 'Online-Business';
         $webappName = $webapp->name ?? 'Deine Community';
 
-        // Verfügbare Kurse + Coaching laden
-        $courses = $this->db->query("SELECT id, title, description FROM courses WHERE webapp_id = ? AND status = 'published' LIMIT 10", [$webappId]);
-        $coachingSetup = $this->db->queryOne("SELECT id, welcome_message FROM coaching_setups WHERE webapp_id = ? LIMIT 1", [$webappId]);
-
+        // Kurse laden (abgesichert)
         $courseList = '';
-        foreach ($courses as $c) {
-            $courseList .= "- Kurs: \"{$c->title}\" — {$c->description}\n";
+        $hasCoaching = false;
+        try {
+            $courses = $this->db->query("SELECT id, title, description FROM courses WHERE webapp_id = ? AND status = 'published' LIMIT 10", [$webappId]);
+            foreach ($courses as $c) $courseList .= "- Kurs: \"{$c->title}\" — {$c->description}\n";
+        } catch (\Exception $e) {}
+
+        // Coaching prüfen (abgesichert — Tabelle existiert evtl. nicht)
+        try {
+            $coachingSetup = $this->db->queryOne("SELECT id FROM coaching_setups WHERE webapp_id = ? LIMIT 1", [$webappId]);
+            $hasCoaching = $coachingSetup ? true : false;
+        } catch (\Exception $e) {
+            $hasCoaching = false;
         }
-        $hasCoaching = $coachingSetup ? true : false;
+
+        $coachingStr = $hasCoaching ? 'Ja — 1:1 Coaching-Sessions sind buchbar' : 'Nein';
 
         $systemPrompt = <<<PROMPT
 Du bist ein empathischer Content-Strategie-Berater in der Plattform "{$webappName}" (Nische: {$niche}).
@@ -69,7 +69,6 @@ PHASEN-VERHALTEN:
    - Was ist ihr Business/Thema? Was verkauft/bietet sie an?
    - Welche Plattformen nutzt sie bereits? Welche Erfahrung?
    - Was sind aktuelle Herausforderungen? Was frustriert?
-   - Was hat sie schon versucht? Was hat funktioniert?
    - Wie viel Zeit hat sie pro Woche für Content?
    Stelle MAXIMAL 2 Fragen pro Antwort. Sei neugierig, nicht ausfragend.
 
@@ -77,104 +76,71 @@ PHASEN-VERHALTEN:
    - Spiegele zurück was du verstanden hast
    - Identifiziere Stärken und blinde Flecken
    - Wenn die Person überfordert wirkt: Beruhige, zeig kleine Schritte
-   - Wenn sie ambitioniert ist: Fordere mit realistischen Zielen
 
 3. STRATEGY (Vorschlag): Erstelle eine konkrete Strategie:
-   - Welche Plattformen (und warum genau DIESE)
-   - Content-Typen (Educational, Entertaining, Inspirational, Promotional) mit Prozent-Verteilung
-   - Posting-Frequenz (realistisch für die Person!)
-   - Konkrete Themen-Ideen (5-10 Stück)
+   - Welche Plattformen (und warum)
+   - Content-Typen mit Prozent-Verteilung
+   - Posting-Frequenz (realistisch!)
+   - 5-10 konkrete Themen-Ideen
    - Beste Posting-Zeiten
 
 4. ACTION (Umsetzung): Am Ende:
    - Fasse die Strategie zusammen
-   - Biete an, den Auto-Pilot zu starten mit genau diesen Einstellungen
-   - Wenn ein Kurs/Coaching passt, empfehle es NATÜRLICH (nicht pushy)
+   - Biete an, den Auto-Pilot zu starten
+   - Wenn ein Kurs/Coaching passt, empfehle es natürlich (nicht pushy)
 
-VERFÜGBARE RESSOURCEN zum Empfehlen (nur wenn es WIRKLICH passt):
+VERFÜGBARE RESSOURCEN (nur empfehlen wenn es WIRKLICH passt):
 {$courseList}
-Coaching verfügbar: {($hasCoaching ? 'Ja — 1:1 Coaching-Sessions sind buchbar' : 'Nein')}
+Coaching verfügbar: {$coachingStr}
 
 WICHTIG:
-- Empfehle Kurse/Coaching NUR wenn es organisch passt, NIE erzwungen
-- Wenn die Person sagt "ich habe keine Ahnung" — sei EXTRA sanft und ermutigend
-- Wenn sie schon Erfahrung hat — sei direkter und strategischer
-- Passe deinen Stil an die Person an (formell/locker, detailliert/kurz)
-- Antworte IMMER auf Deutsch
-- Halte Antworten unter 200 Wörter (nicht zu lang!)
+- Empfehle Kurse/Coaching NUR wenn es organisch passt
+- Wenn die Person "keine Ahnung" hat — sei EXTRA sanft und ermutigend
+- Antworte IMMER auf Deutsch, unter 200 Wörter
 
-ANTWORT-FORMAT:
-Antworte NUR als JSON:
+ANTWORT-FORMAT — Antworte NUR als JSON:
 {
-  "message": "Deine Antwort-Nachricht (Markdown erlaubt)",
+  "message": "Deine Antwort (Markdown erlaubt)",
   "phase": "discovery|deepdive|strategy|action",
-  "suggestions": ["Vorschlag 1 als Quick-Reply Button", "Vorschlag 2"],
+  "suggestions": ["Quick-Reply 1", "Quick-Reply 2"],
   "strategy_ready": false,
   "strategy": null,
   "recommendation": null
 }
 
-Wenn phase="strategy" und du eine Strategie vorschlägst, fülle strategy:
-{
-  "platforms": ["instagram", "linkedin"],
-  "posts_per_week": 5,
-  "days": 14,
-  "tone": "Locker und authentisch",
-  "goals": "Reichweite steigern",
-  "content_mix": {"educational": 40, "entertaining": 20, "inspirational": 20, "promotional": 20},
-  "topic_ideas": ["Thema 1", "Thema 2"],
-  "best_times": {"instagram": "Di+Do 18:00", "linkedin": "Mi 9:00"}
-}
+Wenn phase="strategy", fülle strategy:
+{"platforms":["instagram"],"posts_per_week":5,"days":14,"tone":"Locker","goals":"Reichweite","content_mix":{"educational":40,"entertaining":20,"inspirational":20,"promotional":20},"topic_ideas":["Thema 1"],"best_times":{"instagram":"Di+Do 18:00"}}
 
-Wenn ein Kurs/Coaching passt, fülle recommendation:
-{
-  "type": "course|coaching",
-  "title": "Name",
-  "reason": "Warum es passt (1 Satz)"
-}
+Wenn Kurs/Coaching passt, fülle recommendation:
+{"type":"course|coaching","title":"Name","reason":"Warum (1 Satz)"}
 PROMPT;
 
-        // Konversation aufbauen
         $messages = [];
         foreach ($history as $h) {
             $messages[] = ['role' => $h['role'] ?? 'user', 'content' => $h['content'] ?? ''];
         }
-        if ($userMessage) {
-            $messages[] = ['role' => 'user', 'content' => $userMessage];
-        }
-
-        // Erste Nachricht wenn keine History
-        if (empty($messages)) {
-            $messages[] = ['role' => 'user', 'content' => 'Hallo, ich brauche Hilfe mit meiner Content-Strategie.'];
-        }
+        if ($userMessage) $messages[] = ['role' => 'user', 'content' => $userMessage];
+        if (empty($messages)) $messages[] = ['role' => 'user', 'content' => 'Hallo, ich brauche Hilfe mit meiner Content-Strategie.'];
 
         $aiResponse = $this->callAI($systemPrompt, $messages, $webappId);
-
-        // JSON parsen
         $parsed = $this->parseJsonResponse($aiResponse);
 
         if (!$parsed) {
-            // Fallback: Raw text als message
             $parsed = [
-                'message' => $aiResponse ?: 'Hey! 👋 Schön, dass du hier bist. Lass uns gemeinsam herausfinden, welche Content-Strategie am besten zu dir passt. Erzähl mir erstmal — was ist dein Thema oder Business?',
+                'message' => $aiResponse ?: "Hey! 👋 Schön, dass du hier bist. Lass uns gemeinsam herausfinden, welche Content-Strategie am besten zu dir passt.\n\nErzähl mir erstmal — was ist dein Thema oder Business? Und postest du schon irgendwo, oder fängst du ganz von vorne an?",
                 'phase' => $phase,
-                'suggestions' => ['Ich bin Anfänger', 'Ich poste schon, aber ohne Strategie', 'Ich will mehr Reichweite'],
-                'strategy_ready' => false,
-                'strategy' => null,
-                'recommendation' => null,
+                'suggestions' => ['Ich bin kompletter Anfänger', 'Ich poste schon, aber ohne Plan', 'Ich will mehr Reichweite'],
+                'strategy_ready' => false, 'strategy' => null, 'recommendation' => null,
             ];
         }
 
         Response::success($parsed);
     }
 
-    // ═══════════════════════════════════════════════════════════
-
     private function parseJsonResponse(string $text): ?array
     {
         $data = json_decode($text, true);
         if (is_array($data) && isset($data['message'])) return $data;
-
         if (preg_match('/\{[\s\S]*"message"[\s\S]*\}/m', $text, $m)) {
             $data = json_decode($m[0], true);
             if (is_array($data) && isset($data['message'])) return $data;
@@ -186,9 +152,10 @@ PROMPT;
     {
         $geminiKey = \Glulando\Helpers\IntegrationKeyHelper::getKey('gemini', $webappId);
         if ($geminiKey) {
-            $contents = [];
-            $contents[] = ['role' => 'user', 'parts' => [['text' => "SYSTEM: {$systemPrompt}"]]];
-            $contents[] = ['role' => 'model', 'parts' => [['text' => 'Verstanden. Ich bin bereit.']]];
+            $contents = [
+                ['role' => 'user', 'parts' => [['text' => "SYSTEM: {$systemPrompt}"]]],
+                ['role' => 'model', 'parts' => [['text' => 'Verstanden.']]],
+            ];
             foreach ($messages as $m) {
                 $role = ($m['role'] === 'assistant') ? 'model' : 'user';
                 $contents[] = ['role' => $role, 'parts' => [['text' => $m['content']]]];
@@ -200,7 +167,6 @@ PROMPT;
             $data = json_decode($resp, true);
             return trim($data['candidates'][0]['content']['parts'][0]['text'] ?? '');
         }
-
         $openaiKey = \Glulando\Helpers\IntegrationKeyHelper::getKey('openai', $webappId);
         if ($openaiKey) {
             $oaiMessages = [['role' => 'system', 'content' => $systemPrompt]];
