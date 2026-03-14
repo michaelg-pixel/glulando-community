@@ -1,13 +1,14 @@
 <?php
 /**
- * glulando.de — SmartCRM Controller v1.2
- * v1.2: sendEmail() mit MailService, triggerCall() mit TelephonyController
+ * glulando.de — SmartCRM Controller v1.3
+ * v1.3: Deutsche KI-Prompts + Credit-Abzug fuer alle AI-Features
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\CreditService;
 
 class CrmController
 {
@@ -119,113 +120,109 @@ class CrmController
         Response::success(null, 'Aktivitaet gespeichert.', 201);
     }
 
-    // ═══════ KI-WIZARD ═══════
+    // ═══════ KI-WIZARD (deutsch + Credits) ═══════
+
     public function aiScore(array $p): void
     {
         $l = $this->findLead($p);
+        $this->chargeCredits('crm_ai_score', 'KI Lead-Scoring');
+
         $acts = $this->db->query("SELECT activity_type, subject, created_at FROM crm_activities WHERE lead_id = ? ORDER BY created_at DESC LIMIT 10", [$l->id]);
         $actText = implode("\n", array_map(fn($a) => "[{$a->created_at}] {$a->activity_type}: {$a->subject}", $acts));
-        $prompt = "Analysiere diesen Lead und gib einen Score 0-100:\nName: {$l->first_name} {$l->last_name}\nEmail: {$l->email}\nFirma: {$l->company}\nQuelle: {$l->source}\nStage: {$l->stage}\nWert: EUR{$l->value_eur}\nNotizen: {$l->notes}\nAktivitaeten:\n{$actText}\n\nAntworte NUR als JSON: {\"score\":N,\"reason\":\"...\",\"next_action\":\"...\"}";
+
+        $prompt = "Du bist ein deutschsprachiger CRM-Experte. Analysiere diesen Lead und bewerte ihn mit einem Score von 0-100.\n\n"
+            . "Lead-Daten:\n- Name: {$l->first_name} {$l->last_name}\n- Email: {$l->email}\n- Firma: {$l->company}\n"
+            . "- Quelle: {$l->source}\n- Stage: {$l->stage}\n- Wert: {$l->value_eur} EUR\n- Notizen: {$l->notes}\n"
+            . "- Aktivitaeten:\n{$actText}\n\n"
+            . "Antworte AUF DEUTSCH und NUR als JSON: {\"score\":N,\"reason\":\"Begruendung auf Deutsch\",\"next_action\":\"Naechster Schritt auf Deutsch\"}";
+
         $result = $this->callAi($l->webapp_id, $prompt);
         $parsed = json_decode($result, true); $score = (int)($parsed['score'] ?? $l->score);
         $this->db->execute("UPDATE crm_leads SET score = ?, score_updated_at = NOW(), updated_at = NOW() WHERE id = ?", [$score, $l->id]);
         $this->logActivity($l->id, $l->webapp_id, 'ai_analysis', 'KI Lead-Scoring', "Score: {$score}. ".($parsed['reason']??''));
-        Response::success(['score'=>$score, 'reason'=>$parsed['reason']??'', 'next_action'=>$parsed['next_action']??'']);
+        Response::success(['score'=>$score, 'reason'=>$parsed['reason']??'', 'next_action'=>$parsed['next_action']??'', 'credits_used'=>2]);
     }
 
     public function aiEmail(array $p): void
     {
         $l = $this->findLead($p); $d = $this->input();
-        $prompt = "Schreibe eine Email fuer diesen Lead:\nName: {$l->first_name} {$l->last_name}\nFirma: {$l->company}\nStage: {$l->stage}\nNotizen: {$l->notes}\nTon: ".($d['tone']??'professionell-freundlich')."\nZiel: ".($d['goal']??'Follow-up')."\n\nAntworte NUR als JSON: {\"subject\":\"...\",\"body\":\"...\"}";
+        $this->chargeCredits('crm_ai_email', 'KI Email-Generierung');
+
+        $prompt = "Du bist ein deutschsprachiger Email-Marketing-Experte. Schreibe eine professionelle Email auf Deutsch fuer diesen Lead.\n\n"
+            . "Lead-Daten:\n- Name: {$l->first_name} {$l->last_name}\n- Firma: {$l->company}\n- Stage: {$l->stage}\n- Notizen: {$l->notes}\n"
+            . "- Ton: ".($d['tone']??'professionell-freundlich')."\n- Ziel: ".($d['goal']??'Follow-up')."\n\n"
+            . "Antworte NUR als JSON mit deutscher Email: {\"subject\":\"Betreff auf Deutsch\",\"body\":\"Email-Text auf Deutsch\"}";
+
         $result = $this->callAi($l->webapp_id, $prompt);
         $parsed = json_decode($result, true);
         $this->logActivity($l->id, $l->webapp_id, 'ai_analysis', 'KI Email generiert', $parsed['subject'] ?? 'Follow-up');
-        Response::success(['email'=>$parsed ?? ['subject'=>'Follow-up','body'=>$result], 'lead_email'=>$l->email, 'lead_name'=>trim("{$l->first_name} {$l->last_name}")]);
+        Response::success(['email'=>$parsed ?? ['subject'=>'Follow-up','body'=>$result], 'lead_email'=>$l->email, 'lead_name'=>trim("{$l->first_name} {$l->last_name}"), 'credits_used'=>3]);
     }
 
-    /** POST /crm/leads/{id}/send-email — Email direkt senden via MailService */
     public function sendEmail(array $p): void
     {
         $l = $this->findLead($p); $d = $this->input();
         $subject = trim($d['subject'] ?? ''); $body = trim($d['body'] ?? '');
         if (!$subject || !$body) Response::error('Betreff und Text erforderlich.', 422);
-
         $mail = new \Glulando\Services\MailService();
-        if (!$mail->isConfigured()) Response::error('Mailjet nicht konfiguriert. Bitte MAILJET_API_KEY in .env hinterlegen.', 422);
-
+        if (!$mail->isConfigured()) Response::error('Mailjet nicht konfiguriert.', 422);
         $name = trim("{$l->first_name} {$l->last_name}");
-        $htmlBody = nl2br(htmlspecialchars($body));
-        $sent = $mail->send($l->email, $name, $subject, $htmlBody);
-
+        $sent = $mail->send($l->email, $name, $subject, nl2br(htmlspecialchars($body)));
         if ($sent) {
             $this->logActivity($l->id, $l->webapp_id, 'email', "Email: {$subject}", "Gesendet an {$l->email}");
             $this->db->execute("UPDATE crm_leads SET last_contact_at = NOW(), updated_at = NOW() WHERE id = ?", [$l->id]);
-            // Auto-move von 'new' zu 'contacted'
-            if ($l->stage === 'new') {
-                $this->db->execute("UPDATE crm_leads SET stage = 'contacted' WHERE id = ?", [$l->id]);
-            }
+            if ($l->stage === 'new') $this->db->execute("UPDATE crm_leads SET stage = 'contacted' WHERE id = ?", [$l->id]);
             Response::success(['sent'=>true], 'Email gesendet!');
-        } else {
-            Response::error('Email konnte nicht gesendet werden.', 500);
-        }
+        } else { Response::error('Email konnte nicht gesendet werden.', 500); }
     }
 
-    /** POST /crm/leads/{id}/trigger-call — Echten Anruf via TelephonyController starten */
     public function triggerCall(array $p): void
     {
         $l = $this->findLead($p);
         if (!$l->phone) Response::error('Lead hat keine Telefonnummer.', 422);
-
-        // Prüfe Plattform-Telefonie
         $enabled = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'telephony_enabled'")?->value ?? 'false';
         if ($enabled !== 'true') Response::error('KI-Telefonie ist nicht aktiviert.', 422);
-
         $apiKeyEnc = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'telephony_api_key_enc'")?->value ?? '';
         $provider = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'telephony_provider'")?->value ?? '';
         if (!$apiKeyEnc || !$provider) Response::error('Telefonie-Provider nicht konfiguriert.', 422);
-
         $providers = ['retell'=>\Glulando\Services\Adapters\RetellAdapter::class, 'vapi'=>\Glulando\Services\Adapters\VapiAdapter::class, 'bland'=>\Glulando\Services\Adapters\BlandAdapter::class];
         if (!isset($providers[$provider])) Response::error("Unbekannter Provider: {$provider}", 422);
-
-        // Webapp-Settings laden
         $wid = $this->wid();
         $settings = $this->db->query("SELECT setting_key, setting_value FROM webapp_settings WHERE webapp_id = ? AND setting_key LIKE 'telephony_%'", [$wid]);
         $ws = []; foreach ($settings as $s) $ws[$s->setting_key] = $s->setting_value;
-
         $agentName = $ws['telephony_agent_name'] ?? 'KI-Assistent';
         $name = trim("{$l->first_name} {$l->last_name}");
-        $context = "Du rufst {$name} an. Firma: {$l->company}. Stage: {$l->stage}. Notizen: {$l->notes}.\n" . ($ws['telephony_prompt'] ?? '');
-
         try {
             $adapter = new ($providers[$provider])(base64_decode($apiKeyEnc));
-            $result = $adapter->createCall([
-                'to_number' => $l->phone,
-                'agent_id' => $ws['telephony_agent_id'] ?? '',
-                'from_number' => $ws['telephony_from_number'] ?? '',
-                'context' => "Sage: 'Hallo, hier ist {$agentName}.' " . $context,
-                'metadata' => ['lead_id' => $l->id, 'webapp_id' => $wid],
-            ]);
-        } catch (\Throwable $e) {
-            Response::error('Anruf fehlgeschlagen: ' . $e->getMessage(), 502);
-            return;
-        }
-
-        $this->logActivity($l->id, $wid, 'call', "KI-Anruf gestartet", "Provider: {$provider}, Nummer: {$l->phone}");
+            $result = $adapter->createCall(['to_number'=>$l->phone, 'agent_id'=>$ws['telephony_agent_id']??'', 'from_number'=>$ws['telephony_from_number']??'',
+                'context'=>"Sage: 'Hallo, hier ist {$agentName}.' Du rufst {$name} an. Firma: {$l->company}. Notizen: {$l->notes}.\n".($ws['telephony_prompt']??''),
+                'metadata'=>['lead_id'=>$l->id, 'webapp_id'=>$wid]]);
+        } catch (\Throwable $e) { Response::error('Anruf fehlgeschlagen: '.$e->getMessage(), 502); return; }
+        $this->logActivity($l->id, $wid, 'call', "KI-Anruf gestartet", "Provider: {$provider}, Nr: {$l->phone}");
         $this->db->execute("UPDATE crm_leads SET last_contact_at = NOW(), updated_at = NOW() WHERE id = ?", [$l->id]);
         if ($l->stage === 'new') $this->db->execute("UPDATE crm_leads SET stage = 'contacted' WHERE id = ?", [$l->id]);
-
         Response::success(['call_id'=>$result['call_id']??'', 'status'=>$result['status']??'initiated'], 'Anruf gestartet!');
     }
 
     public function aiAnalyse(): void
     {
         $wid = $this->wid();
+        $this->chargeCredits('crm_ai_analyse', 'KI Pipeline-Analyse');
+
         $leads = $this->db->query("SELECT * FROM crm_leads WHERE webapp_id = ? AND stage NOT IN ('won','lost') ORDER BY score DESC LIMIT 20", [$wid]);
-        $summary = implode("\n", array_map(fn($l) => "- {$l->first_name} {$l->last_name} (Score:{$l->score}, Stage:{$l->stage}, EUR{$l->value_eur})", $leads));
-        $prompt = "Analysiere diese CRM-Pipeline und gib Empfehlungen:\n{$summary}\n\nAntworte NUR als JSON: {\"hot_leads\":[{\"name\":\"...\",\"action\":\"...\"}], \"recommendations\":[\"...\"], \"pipeline_health\":\"...\"}";
+        $stageMap = ['new'=>'Neu','contacted'=>'Kontaktiert','qualified'=>'Qualifiziert','proposal'=>'Angebot','negotiation'=>'Verhandlung'];
+        $summary = implode("\n", array_map(fn($l) => "- {$l->first_name} {$l->last_name} (Score:{$l->score}, Stage:".($stageMap[$l->stage]??$l->stage).", {$l->value_eur} EUR, Firma: {$l->company})", $leads));
+
+        $prompt = "Du bist ein deutschsprachiger CRM- und Vertriebsexperte. Analysiere diese Sales-Pipeline und gib konkrete Handlungsempfehlungen auf Deutsch.\n\n"
+            . "Pipeline-Uebersicht:\n{$summary}\n\n"
+            . "Antworte NUR als JSON auf Deutsch:\n"
+            . "{\"hot_leads\":[{\"name\":\"Vorname Nachname\",\"action\":\"Konkrete Handlungsempfehlung auf Deutsch\"}], "
+            . "\"recommendations\":[\"Empfehlung 1 auf Deutsch\",\"Empfehlung 2\"], "
+            . "\"pipeline_health\":\"Bewertung der Pipeline-Gesundheit auf Deutsch, 2-3 Saetze\"}";
+
         $result = $this->callAi($wid, $prompt);
         $parsed = json_decode($result, true);
-        Response::success(['analysis' => $parsed ?? ['pipeline_health'=>$result, 'recommendations'=>[]]]);
+        Response::success(['analysis' => $parsed ?? ['pipeline_health'=>$result, 'recommendations'=>[]], 'credits_used'=>5]);
     }
 
     // ═══════ TELEFONIE STATUS ═══════
@@ -236,11 +233,9 @@ class CrmController
         $wid = $this->wid();
         $enabled = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'telephony_enabled'")?->value ?? 'false';
         $provider = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'telephony_provider'")?->value ?? '';
-        $scheduled = $this->db->query("SELECT id, first_name, last_name, phone, next_followup_at, score FROM crm_leads WHERE webapp_id = ? AND phone IS NOT NULL AND phone != '' AND stage NOT IN ('won','lost') ORDER BY score DESC LIMIT 20", [$wid]);
-        Response::success([
-            'active' => $enabled === 'true' && !empty($provider), 'provider' => $provider,
-            'callable_leads' => array_map(fn($l) => ['id'=>(int)$l->id, 'name'=>trim("{$l->first_name} {$l->last_name}"), 'phone'=>$l->phone, 'score'=>(int)$l->score], $scheduled),
-        ]);
+        $scheduled = $this->db->query("SELECT id, first_name, last_name, phone, score FROM crm_leads WHERE webapp_id = ? AND phone IS NOT NULL AND phone != '' AND stage NOT IN ('won','lost') ORDER BY score DESC LIMIT 20", [$wid]);
+        Response::success(['active'=>$enabled==='true'&&!empty($provider), 'provider'=>$provider,
+            'callable_leads'=>array_map(fn($l) => ['id'=>(int)$l->id,'name'=>trim("{$l->first_name} {$l->last_name}"),'phone'=>$l->phone,'score'=>(int)$l->score], $scheduled)]);
     }
 
     public function import(): void
@@ -268,6 +263,23 @@ class CrmController
         if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; }
         $GLOBALS['webapp_id'] = (int)$w->id; return (int)$w->id;
     }
+
+    /** Credits pruefen + abziehen */
+    private function chargeCredits(string $featureKey, string $desc): void
+    {
+        $cost = $this->db->queryOne("SELECT credits_required FROM credit_costs WHERE feature_key = ? AND active = 1", [$featureKey]);
+        if (!$cost) return; // Kein Eintrag = kostenlos
+        $uid = $GLOBALS['auth_user']->sub ?? 0;
+        $wid = $this->wid();
+        $credits = new CreditService();
+        $balance = $credits->getBalance($uid, $wid);
+        if ($balance < (int)$cost->credits_required) {
+            Response::error("Nicht genug Credits. Benoetigt: {$cost->credits_required}, verfuegbar: {$balance}.", 402);
+            exit;
+        }
+        $credits->deduct($uid, $wid, (int)$cost->credits_required, $featureKey, $desc);
+    }
+
     private function input(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
     private function findLead(array $p): object
     {
