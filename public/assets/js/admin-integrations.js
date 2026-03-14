@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin API-Integrationen v5
- * v5: Payment-Tab mit Produkt-Mappings + IPN-Log (aus Settings übernommen)
+ * glulando SPA — Admin API-Integrationen v6
+ * v6: Agent-Tools als 4. Tab eingebettet (war vorher eigene Seite)
  */
 
 const CAT_LABELS = {
@@ -17,6 +17,7 @@ async function PageAdminIntegrations(_, el) {
     <div class="tabs mb-4" id="int-tabs">
         <button class="tab active" data-tab="active">Meine KI-Provider</button>
         <button class="tab" data-tab="catalog">KI-Katalog</button>
+        <button class="tab" data-tab="tools">🤖 Agent-Tools</button>
         <button class="tab" data-tab="payment">💳 Payment</button>
     </div>
     <div id="int-tab-content"><div class="skeleton" style="height:400px"></div></div>`;
@@ -26,13 +27,14 @@ async function PageAdminIntegrations(_, el) {
         e.target.classList.add('active');
         loadIntTab(e.target.dataset.tab);
     });
-    if (location.hash === '#payment') {
+    const hash = location.hash.replace('#', '') || 'active';
+    const validTabs = ['active', 'catalog', 'tools', 'payment'];
+    const startTab = validTabs.includes(hash) ? hash : 'active';
+    if (startTab !== 'active') {
         document.querySelectorAll('#int-tabs .tab').forEach(t => t.classList.remove('active'));
-        document.querySelector('#int-tabs .tab[data-tab="payment"]')?.classList.add('active');
-        loadIntTab('payment');
-    } else {
-        loadIntTab('active');
+        document.querySelector(`#int-tabs .tab[data-tab="${startTab}"]`)?.classList.add('active');
     }
+    loadIntTab(startTab);
 }
 
 async function loadIntTab(tab) {
@@ -40,7 +42,103 @@ async function loadIntTab(tab) {
     area.innerHTML = '<div class="skeleton" style="height:300px"></div>';
     if (tab === 'active') await renderActiveIntegrations(area);
     else if (tab === 'catalog') await renderCatalog(area);
+    else if (tab === 'tools') await renderAgentTools(area);
     else if (tab === 'payment') await renderPaymentTab(area);
+}
+
+// ═══ AGENT-TOOLS TAB ═══
+async function renderAgentTools(area) {
+    const data = await API.get('/admin/tools/overview');
+    const tools = data?.tools || [];
+    const stats = data?.agent_stats || {};
+
+    let filterVal = '';
+    const statsHtml = `<div class="kpi-grid mb-4">
+        <div class="card kpi-card"><div class="kpi-label">Tools gesamt</div><div class="kpi-value">${data?.total ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Aktiv</div><div class="kpi-value" style="color:var(--success);">${data?.active ?? 0}</div></div>
+        ${Object.entries(stats).map(([k, v]) => `<div class="card kpi-card"><div class="kpi-label">${AGENT_LABELS[k] || k}</div><div class="kpi-value">${v}</div></div>`).join('')}
+    </div>`;
+
+    if (!tools.length) {
+        area.innerHTML = statsHtml + `<div class="empty-state"><div class="icon">🤖</div>
+            <h3>Noch keine Agent-Tools</h3>
+            <p class="text-muted">Wechsle zu "Meine KI-Provider", aktiviere einen Provider und klicke "🤖 KI" um Tools zu generieren.</p>
+        </div>`;
+        return;
+    }
+
+    area.innerHTML = `
+    <div class="flex justify-between items-center mb-3">
+        <div></div>
+        <select class="form-select" id="at-agent-filter" style="width:auto;font-size:13px;">
+            <option value="">Alle Agents</option>
+            ${Object.entries(AGENT_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
+        </select>
+    </div>
+    ${statsHtml}
+    <div id="at-tool-list"></div>`;
+
+    document.getElementById('at-agent-filter').addEventListener('change', (e) => {
+        filterVal = e.target.value;
+        renderToolCards(tools, filterVal);
+    });
+    renderToolCards(tools, '');
+}
+
+function renderToolCards(tools, agentFilter) {
+    const filtered = agentFilter ? tools.filter(t => t.agent_types.includes(agentFilter)) : tools;
+    const list = document.getElementById('at-tool-list');
+    if (!list) return;
+
+    if (!filtered.length) {
+        list.innerHTML = `<div class="text-center text-muted py-4">Keine Tools fuer diesen Filter.</div>`;
+        return;
+    }
+
+    list.innerHTML = filtered.map(t => `
+    <div class="card mb-3" style="border-left:3px solid ${t.active ? 'var(--success)' : 'var(--border)'};">
+        <div class="card-body">
+            <div class="flex justify-between items-center gap-3">
+                <div style="flex:1;min-width:0;">
+                    <div class="flex items-center gap-2 mb-1">
+                        <span style="font-size:20px;">${t.logo || '🔌'}</span>
+                        <div class="font-semibold">${H.esc(t.tool_name)}</div>
+                        ${!t.active ? '<span class="badge badge-neutral">Deaktiviert</span>' : ''}
+                    </div>
+                    <div class="text-sm text-muted mb-1">${H.esc(t.description || '')}</div>
+                    <div class="flex gap-2 flex-wrap">
+                        <span class="badge badge-info" style="font-size:10px;">📦 ${H.esc(t.provider)}</span>
+                        <span class="badge badge-warning" style="font-size:10px;">💎 ${t.credits_per_use} Credits</span>
+                        ${t.agent_types.map(a => `<span class="badge badge-neutral" style="font-size:10px;">${AGENT_LABELS[a] || a}</span>`).join('')}
+                    </div>
+                    ${t.trigger ? `<div class="text-xs text-muted mt-1">📍 ${H.esc(t.trigger)}</div>` : ''}
+                </div>
+                <div class="flex gap-2" style="flex-shrink:0;">
+                    <button class="btn btn-ghost btn-sm at-toggle" data-id="${t.id}" data-active="${t.active ? 1 : 0}" title="${t.active ? 'Deaktivieren' : 'Aktivieren'}">
+                        ${t.active ? '⏸️' : '▶️'}
+                    </button>
+                    <button class="btn btn-danger btn-sm at-del" data-id="${t.id}" title="Loeschen">✕</button>
+                </div>
+            </div>
+        </div>
+    </div>`).join('');
+
+    list.querySelectorAll('.at-toggle').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const active = btn.dataset.active === '1' ? false : true;
+            await API.patch(`/admin/tools/${btn.dataset.id}`, { active });
+            Toast.success(active ? 'Tool aktiviert' : 'Tool deaktiviert');
+            loadIntTab('tools');
+        });
+    });
+    list.querySelectorAll('.at-del').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            if (!confirm('Tool wirklich entfernen?')) return;
+            await API.del(`/admin/tools/${btn.dataset.id}`);
+            Toast.success('Tool entfernt');
+            loadIntTab('tools');
+        });
+    });
 }
 
 // ═══ PAYMENT TAB (mit Produkt-Mappings + IPN-Log) ═══
@@ -348,7 +446,7 @@ function showAnalysisResult(res, name) {
         ${(res.tools||[]).map(t => `<div class="flex items-center gap-2 mb-2" style="padding:6px 10px;background:var(--bg-secondary);border-radius:6px;">
             <span style="color:var(--success);">✅</span><span class="font-semibold text-sm">${H.esc(t.name)}</span>
             <span class="badge badge-neutral" style="font-size:10px;">${t.action}</span></div>`).join('')}
-        <div class="flex justify-end mt-3"><a href="/admin/agent-tools" data-link class="btn btn-secondary" onclick="document.querySelector('.modal-overlay')?.remove()">→ Tools</a></div>`);
+        <div class="flex justify-end mt-3"><button class="btn btn-secondary" onclick="document.querySelector('.modal-overlay')?.remove();document.querySelector('#int-tabs .tab[data-tab=\\'tools\\']')?.click();">→ Agent-Tools</button></div>`);
 }
 
 // ═══ CATALOG ═══
