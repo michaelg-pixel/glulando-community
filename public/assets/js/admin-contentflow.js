@@ -1,7 +1,7 @@
 /**
- * glulando SPA — Admin ContentFlow Page v2.4
+ * glulando SPA — Admin ContentFlow Page v2.5
  * Content-Kalender + Bild/Video + Auto-Pilot + Strategy Wizard
- * UPDATE: Strategy Wizard Button 🧠
+ * v2.5: Ideen-Button entfernt (redundant mit Strategie-Berater + Auto-Pilot)
  * REGEL: < 300 Zeilen!
  */
 
@@ -15,7 +15,6 @@ window.PageAdminContentFlow = async function(params, el) {
         <div class="flex gap-2 flex-wrap">
             <button class="btn btn-sm" id="acf-strategy" style="background:linear-gradient(135deg,#06B6D4,#8B5CF6);color:#fff;border:0;">🧠 Strategie-Berater</button>
             <button class="btn btn-sm" id="acf-autopilot" style="background:linear-gradient(135deg,#8B5CF6,#EC4899);color:#fff;border:0;">🚀 Auto-Pilot</button>
-            <button class="btn btn-secondary btn-sm" id="acf-ai-ideas">🤖 Ideen</button>
             <button class="btn btn-primary btn-sm" id="acf-new">${icon('plus')} Neu</button>
         </div>
     </div>
@@ -76,7 +75,6 @@ window.PageAdminContentFlow = async function(params, el) {
     document.getElementById('acf-status-tabs').addEventListener('click', (e) => { if (!e.target.classList.contains('tab')) return; document.querySelectorAll('#acf-status-tabs .tab').forEach(t=>t.classList.remove('active')); e.target.classList.add('active'); currentStatus=e.target.dataset.status; loadContent(); });
     document.getElementById('acf-platform').addEventListener('change', (e) => { currentPlatform=e.target.value; loadContent(); });
     document.getElementById('acf-new').addEventListener('click', () => openEditor(null));
-    document.getElementById('acf-ai-ideas').addEventListener('click', async () => { const b=document.getElementById('acf-ai-ideas'); b.disabled=true; b.innerHTML='<span class="spinner-sm"></span>'; const r=await API.post('/content-calendar/ai-ideas',{niche:State.webapp?.niche||'Online-Business',platform:currentPlatform||'instagram',count:10}); b.disabled=false; b.innerHTML='🤖 Ideen'; if(r?.ideas){Toast.success(`${r.ideas.length} Ideen generiert!`);loadContent();loadStats();} });
 
     async function openEditor(contentId, presetDate) {
         let ex = null;
