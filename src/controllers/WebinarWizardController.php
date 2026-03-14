@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Webinar Wizard Controller v3.2
+ * glulando.de — Webinar Wizard Controller v3.3
+ * v3.3: Telephony Discovery — zeigt Telefonie-Tipps wenn konfiguriert
  * v3.2: Video-Pipeline Integration (TTS + Slides + Untertitel + Bunny Upload)
  * v3.1: Intelligenter Freitext-Handler in JEDER Phase
  * v3.0: Nur Evergreen + Skript + Qdrant + draft
@@ -14,6 +15,7 @@ use Glulando\Services\AiService;
 use Glulando\Services\RagService;
 use Glulando\Services\WebinarIndexService;
 use Glulando\Services\TtsService;
+use Glulando\Services\TelephonyDiscoveryService;
 
 class WebinarWizardController
 {
@@ -39,15 +41,12 @@ class WebinarWizardController
         } catch (\Throwable $e) { return ''; }
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // UNIVERSELLER KI-INTERPRETER
-    // ═══════════════════════════════════════════════════════════
-
     private function aiInterpret(string $msg, string $phase, array $s, int $wid): array
     {
         $stateJson = json_encode($s, JSON_UNESCAPED_UNICODE);
+        $phoneBlock = TelephonyDiscoveryService::getWizardPromptBlock($wid, 'webinar');
         $system = "Du bist der Webinar-Wizard-Assistent. Du interpretierst freie User-Eingaben.
-
+{$phoneBlock}
 AKTUELLE PHASE: {$phase}
 AKTUELLER STATE: {$stateJson}
 
@@ -116,10 +115,6 @@ Sei flexibel. Wenn unklar, frage nach.";
         };
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // MAIN ROUTER
-    // ═══════════════════════════════════════════════════════════
-
     public function chat(array $params): void
     {
         $user = $this->getAuthUser();
@@ -147,10 +142,6 @@ Sei flexibel. Wenn unklar, frage nach.";
         };
         Response::success($result);
     }
-
-    // ═══════════════════════════════════════════════════════════
-    // CREATE — mit Video-Pipeline Trigger
-    // ═══════════════════════════════════════════════════════════
 
     public function create(array $params): void
     {
@@ -206,7 +197,6 @@ Sei flexibel. Wenn unklar, frage nach.";
                 [json_encode($s['schedule_times']), $webinarId]);
         }
 
-        // ── Skript generieren + Qdrant indexieren ──
         try {
             $this->db->insert('webinar_scripts', [
                 'webinar_id' => $webinarId, 'script_outline' => json_encode($s['outline']),
@@ -218,7 +208,6 @@ Sei flexibel. Wenn unklar, frage nach.";
             $indexResult = ['indexed' => false, 'chunks' => 0];
         }
 
-        // ── Video-Pipeline im Hintergrund starten (wenn gewuenscht) ──
         $videoTriggered = false;
         if (!empty($s['generate_video'])) {
             $this->triggerVideoPipeline($webinarId);
@@ -239,113 +228,72 @@ Sei flexibel. Wenn unklar, frage nach.";
         ]);
     }
 
-    /**
-     * Separater Endpoint: Video nachtraeglich generieren
-     * POST /api/admin/webinars/{id}/generate-video
-     */
     public function generateVideo(array $params): void
     {
         $this->getAuthUser();
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $webinarId = (int)($params['id'] ?? 0);
 
-        $w = $this->db->queryOne(
-            "SELECT id, webapp_id, status FROM webinars WHERE id = ? AND webapp_id = ?",
-            [$webinarId, $wid]
-        );
+        $w = $this->db->queryOne("SELECT id, webapp_id, status FROM webinars WHERE id = ? AND webapp_id = ?", [$webinarId, $wid]);
         if (!$w) { Response::error('Webinar nicht gefunden', 404); return; }
         if ($w->status === 'rendering') { Response::error('Video wird bereits generiert', 409); return; }
 
-        // Skript vorhanden?
-        $script = $this->db->queryOne(
-            "SELECT id FROM webinar_scripts WHERE webinar_id = ? AND script_text IS NOT NULL",
-            [$webinarId]
-        );
-        if (!$script) { Response::error('Kein Skript vorhanden. Bitte zuerst Skript generieren.', 422); return; }
+        $script = $this->db->queryOne("SELECT id FROM webinar_scripts WHERE webinar_id = ? AND script_text IS NOT NULL", [$webinarId]);
+        if (!$script) { Response::error('Kein Skript vorhanden.', 422); return; }
 
-        // TTS verfuegbar?
         $tts = TtsService::createBestAvailable($wid);
-        if (!$tts) { Response::error('Kein TTS-Provider verfuegbar. Bitte API-Key hinterlegen (OpenAI, Google oder ElevenLabs).', 422); return; }
+        if (!$tts) { Response::error('Kein TTS-Provider verfuegbar.', 422); return; }
 
         $this->triggerVideoPipeline($webinarId);
 
         Response::success([
-            'webinar_id' => $webinarId,
-            'status' => 'rendering',
-            'message' => 'Video-Pipeline gestartet. TTS-Audio + Slides + Untertitel werden generiert.',
-            'tts_provider' => $tts->getProviderName(),
+            'webinar_id' => $webinarId, 'status' => 'rendering',
+            'message' => 'Video-Pipeline gestartet.', 'tts_provider' => $tts->getProviderName(),
         ]);
     }
 
-    /**
-     * Video-Pipeline Status abfragen
-     * GET /api/admin/webinars/{id}/video-status
-     */
     public function videoStatus(array $params): void
     {
         $this->getAuthUser();
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $webinarId = (int)($params['id'] ?? 0);
 
-        $w = $this->db->queryOne(
-            "SELECT status, video_url, duration_minutes FROM webinars WHERE id = ? AND webapp_id = ?",
-            [$webinarId, $wid]
-        );
+        $w = $this->db->queryOne("SELECT status, video_url, duration_minutes FROM webinars WHERE id = ? AND webapp_id = ?", [$webinarId, $wid]);
         if (!$w) { Response::error('Nicht gefunden', 404); return; }
 
-        $script = $this->db->queryOne(
-            "SELECT pipeline_log FROM webinar_scripts WHERE webinar_id = ? ORDER BY id DESC LIMIT 1",
-            [$webinarId]
-        );
+        $script = $this->db->queryOne("SELECT pipeline_log FROM webinar_scripts WHERE webinar_id = ? ORDER BY id DESC LIMIT 1", [$webinarId]);
 
         Response::success([
-            'status' => $w->status,
-            'video_url' => $w->video_url,
-            'duration_minutes' => $w->duration_minutes,
-            'pipeline_log' => $script->pipeline_log ?? null,
+            'status' => $w->status, 'video_url' => $w->video_url,
+            'duration_minutes' => $w->duration_minutes, 'pipeline_log' => $script->pipeline_log ?? null,
             'is_rendering' => $w->status === 'rendering',
             'is_ready' => !empty($w->video_url) && $w->status === 'upcoming',
         ]);
     }
-
-    // ═══════════════════════════════════════════════════════════
-    // VIDEO PIPELINE TRIGGER (Background)
-    // ═══════════════════════════════════════════════════════════
 
     private function triggerVideoPipeline(int $webinarId): void
     {
         $phpBinary = PHP_BINARY ?: '/usr/bin/php';
         $script = '/home/glulando/htdocs/glulando.de/cli/webinar-video.php';
         $logFile = '/home/glulando/htdocs/glulando.de/storage/webinar-videos/pipeline_' . $webinarId . '.log';
-        $cmd = "{$phpBinary} {$script} {$webinarId} > {$logFile} 2>&1 &";
-        exec($cmd);
-        error_log("Video pipeline triggered for webinar #{$webinarId}");
+        exec("{$phpBinary} {$script} {$webinarId} > {$logFile} 2>&1 &");
     }
-
-    // ═══════════════════════════════════════════════════════════
-    // KI-LAYER
-    // ═══════════════════════════════════════════════════════════
 
     private function aiRespond(int $wid, string $context, string $userMsg, string $instructions, array $state = []): string
     {
         $ragContext = $this->getRagContext($wid, $state, $userMsg);
+        $phoneBlock = TelephonyDiscoveryService::getWizardPromptBlock($wid, 'webinar');
         $system = "Du bist ein freundlicher Webinar-Assistent. Deutsch, duzen, geduldig.
 - KURZ (2-4 Saetze), empathisch, Emojis sparsam
 - Draenge NIEMALS zum naechsten Schritt
-{$instructions}";
+{$instructions}{$phoneBlock}";
         $userContent = "Kontext: {$context}\n\nUser sagt: \"{$userMsg}\"";
         if ($ragContext) $userContent .= "\n{$ragContext}";
         try {
-            $result = $this->ai->chat($system, [
-                ['role' => 'user', 'content' => $userContent]
-            ], '', $wid, 0.8, 300);
+            $result = $this->ai->chat($system, [['role' => 'user', 'content' => $userContent]], '', $wid, 0.8, 300);
             return trim($result['content'] ?? '');
         } catch (\Throwable $e) { return ''; }
     }
-
-    // ═══════════════════════════════════════════════════════════
-    // PHASE HANDLERS
-    // ═══════════════════════════════════════════════════════════
 
     private function greet(): array
     {
@@ -502,7 +450,6 @@ Sei flexibel. Wenn unklar, frage nach.";
             'reply' => 'Was moechtest du aendern?', 'phase' => 'conversion', 'state' => $s,
             'buttons' => [['label' => '🔄 Conversion neu', 'action' => 'regenerate_conversion'],
                 ['label' => '📝 Gliederung', 'action' => 'accept_outline']]];
-        // Video-Optionen
         if ($action === 'video_yes') { $s['generate_video'] = true; $s['with_subtitles'] = true; return $this->showSummary($s); }
         if ($action === 'video_no_subs') { $s['generate_video'] = true; $s['with_subtitles'] = false; return $this->showSummary($s); }
         if ($action === 'video_skip') { $s['generate_video'] = false; return $this->showSummary($s); }
@@ -516,37 +463,27 @@ Sei flexibel. Wenn unklar, frage nach.";
                 ['label' => '← Zurueck', 'action' => 'back']]];
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // VIDEO-GENERATION FRAGE (neue Phase zwischen Conversion und Confirm)
-    // ═══════════════════════════════════════════════════════════
-
     private function askVideoGeneration(array $s, int $wid): array
     {
-        // TTS-Provider pruefen
         $tts = TtsService::createBestAvailable($wid);
         $ttsInfo = $tts ? $tts->getProviderName() : null;
 
         if (!$ttsInfo) {
-            // Kein TTS → Video nicht moeglich, direkt weiter
             $s['generate_video'] = false;
-            return ['reply' => "⚠️ Kein TTS-Provider verfuegbar (OpenAI, Google oder ElevenLabs API-Key fehlt).\n\nDu kannst spaeter ein eigenes Video einbinden.\n\nWeiter zur Zusammenfassung?",
+            return ['reply' => "⚠️ Kein TTS-Provider verfuegbar.\n\nWeiter zur Zusammenfassung?",
                 'phase' => 'confirm', 'state' => $s,
                 'buttons' => [['label' => '🚀 Weiter', 'action' => 'confirm_create', 'primary' => true],
                     ['label' => '← Zurueck', 'action' => 'back']]];
         }
 
-        return ['reply' => "Fast fertig! 🎬\n\nSoll ich automatisch ein **Webinar-Video** generieren?\n\n• KI-Sprache via **{$ttsInfo}**\n• Professionelle Slide-Visuals pro Kapitel\n• Automatische Untertitel (deutsch)\n• Upload zu Bunny.net\n• Webinar wird direkt live geschaltet\n\nDas dauert ca. 5-15 Min je nach Laenge.",
+        return ['reply' => "Fast fertig! 🎬\n\nSoll ich automatisch ein **Webinar-Video** generieren?\n\n• KI-Sprache via **{$ttsInfo}**\n• Professionelle Slide-Visuals pro Kapitel\n• Automatische Untertitel (deutsch)\n• Upload zu Bunny.net\n\nDas dauert ca. 5-15 Min.",
             'phase' => 'confirm', 'state' => $s,
             'buttons' => [
                 ['label' => '🎬 Video + Untertitel', 'action' => 'video_yes', 'primary' => true],
-                ['label' => '🎬 Video ohne Untertitel', 'action' => 'video_no_subs'],
+                ['label' => '🎬 Ohne Untertitel', 'action' => 'video_no_subs'],
                 ['label' => '⏩ Eigenes Video spaeter', 'action' => 'video_skip'],
             ]];
     }
-
-    // ═══════════════════════════════════════════════════════════
-    // GENERATORS
-    // ═══════════════════════════════════════════════════════════
 
     private function generateOutline(array $s, int $wid): array
     {
@@ -609,24 +546,35 @@ Sei flexibel. Wenn unklar, frage nach.";
                 ['label' => '🔄 Nochmal', 'action' => 'regenerate_conversion']]];
     }
 
+    /**
+     * v3.3: Zusammenfassung mit optionalem Telefonie-Hinweis
+     */
     private function showSummary(array $s): array
     {
+        $wid = $GLOBALS['webapp_id'] ?? 0;
         $sections = count($s['outline'] ?? []);
-        $chats = count($s['fake_chats'] ?? []);
         $offer = !empty($s['offer_title']) ? $s['offer_title'] : 'Keins';
         $videoInfo = !empty($s['generate_video'])
             ? ('KI-Video' . (!empty($s['with_subtitles']) ? ' + Untertitel' : ''))
             : 'Eigenes Video spaeter';
 
-        return ['reply' => "Zusammenfassung:\n\n📌 **Thema:** {$s['topic']}\n👥 **Zielgruppe:** {$s['audience']}\n⏱ **Dauer:** {$s['duration']} Min\n💰 **Angebot:** {$offer}\n📝 **Abschnitte:** {$sections}\n🎬 **Video:** {$videoInfo}\n🎯 **CTA:** {$s['cta_text']}\n\nAlles passt? Oder schreib was du aendern willst.",
-            'phase' => 'confirm', 'state' => $s,
+        $msg = "Zusammenfassung:\n\n📌 **Thema:** {$s['topic']}\n👥 **Zielgruppe:** {$s['audience']}\n⏱ **Dauer:** {$s['duration']} Min\n💰 **Angebot:** {$offer}\n📝 **Abschnitte:** {$sections}\n🎬 **Video:** {$videoInfo}\n🎯 **CTA:** {$s['cta_text']}";
+
+        // v3.3: Telefonie-Hinweis wenn konfiguriert (nur 1x anzeigen)
+        if (empty($s['_phone_hint_shown'])) {
+            $phoneHint = TelephonyDiscoveryService::getWizardHint($wid, 'webinar');
+            if ($phoneHint) {
+                $msg .= "\n\n" . $phoneHint;
+                $s['_phone_hint_shown'] = true;
+            }
+        }
+
+        $msg .= "\n\nAlles passt? Oder schreib was du aendern willst.";
+
+        return ['reply' => $msg, 'phase' => 'confirm', 'state' => $s,
             'buttons' => [['label' => '🚀 Erstellen!', 'action' => 'confirm_create', 'primary' => true],
                 ['label' => '← Zurueck', 'action' => 'back']]];
     }
-
-    // ═══════════════════════════════════════════════════════════
-    // HELPERS
-    // ═══════════════════════════════════════════════════════════
 
     private function aiAssess(int $wid, string $input, string $field): string
     {
@@ -654,8 +602,7 @@ Sei flexibel. Wenn unklar, frage nach.";
     private function aiSuggest(int $wid, string $prompt): array
     {
         try {
-            $result = $this->ai->chat('NUR JSON-Array von Strings.', [
-                ['role'=>'user','content'=>$prompt]], '', $wid, 0.9, 512);
+            $result = $this->ai->chat('NUR JSON-Array von Strings.', [['role'=>'user','content'=>$prompt]], '', $wid, 0.9, 512);
             $p = $this->parseJson($result['content']);
             if (is_array($p) && count($p) > 0) return array_slice($p, 0, 4);
         } catch (\Throwable $e) {}
