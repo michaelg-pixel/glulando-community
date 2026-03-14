@@ -1,5 +1,5 @@
 {
-  "version": "20260314-v196",
+  "version": "20260314-v197",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -84,6 +84,7 @@
     "admin-quizzes.js",
     "admin-quiz-wizard.js",
     "admin-certificate.js",
+    "admin-contentflow-calendar.js",
     "admin-contentflow.js",
     "admin-skills.js",
     "admin-credit-packages.js",
