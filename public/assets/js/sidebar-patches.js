@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v24
+ * glulando SPA — Sidebar Patches v25
+ * v25: Admin sidebar: "Credits & Marge" → "Credits" (Admin sieht jetzt eigene Credits-Übersicht)
  * v24: + Credit-Kosten Link (/superadmin/credit-costs) in SA-Sidebar
  * v23: SuperAdmin Sidebar KOMPLETT neu strukturiert (6 Kategorien, alle 16+ Seiten)
  */
@@ -13,21 +14,20 @@ const _sidebarPatchInterval = setInterval(() => {
     const cur = location.pathname;
 
     if (isSuperAdmin) {
-        if (sidebar.dataset.saV24) {
+        if (sidebar.dataset.saV25) {
             sidebar.querySelectorAll('a[data-link]').forEach(a => {
                 const href = a.getAttribute('href');
                 a.classList.toggle('active', href === cur || (href.length > 1 && cur.startsWith(href)));
             });
             return;
         }
-        sidebar.dataset.saV24 = '1';
+        sidebar.dataset.saV25 = '1';
 
         const nav = (href, ico, label) => {
             const active = href === cur || (href.length > 1 && cur.startsWith(href));
             return `<a href="${href}" data-link class="${active ? 'active' : ''}"><span class="icon">${ico}</span> ${label}</a>`;
         };
 
-        // Shared SVG icons as short vars
         const s = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${d}</svg>`;
         const ic = {
             chart: s('<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>'),
@@ -80,7 +80,7 @@ const _sidebarPatchInterval = setInterval(() => {
             <div class="sidebar-section"><span><span class="icon">${ic.admin}</span> MEINE WEBAPP</span></div>
             ${nav('/admin', ic.chart, 'Admin-Panel')}
             ${nav('/admin/integrations', ic.plug, 'Integrationen')}
-            ${nav('/admin/credits', ic.credit, 'Marge-Kalkulator')}
+            ${nav('/admin/credits', ic.credit, 'Credits')}
             ${nav('/admin/rag', ic.robot, 'Wissensdatenbank')}
             ${nav('/admin/agent-tools', ic.robot, 'Agent-Tools')}
 
@@ -93,7 +93,7 @@ const _sidebarPatchInterval = setInterval(() => {
         return;
     }
 
-    // ADMIN + MEMBER patches (unchanged)
+    // ADMIN + MEMBER patches
     if (isAdmin && !sidebar.querySelector('a[href="/admin/upgrade"]')) { const r=sidebar.querySelector('a[href="/admin"]')||sidebar.querySelector('a[href="/admin/dashboard"]'); if(r)insertLink(r,'/admin/upgrade',upgradeIcon(),'Plan & Features',true); }
     if (!sidebar.querySelector('a[href="/admin/landing-pages"]')) { const r=sidebar.querySelector('a[href="/admin/vsls"]')||sidebar.querySelector('a[href="/admin/webinars"]')||sidebar.querySelector('a[href="/admin/courses"]'); if(r)insertLink(r,'/admin/landing-pages',pageIcon(),'Landing Pages',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/quizzes"]')) { const r=sidebar.querySelector('a[href="/admin/courses"]'); if(r)insertLink(r,'/admin/quizzes',quizIcon(),'Quizze',true); }
@@ -104,7 +104,7 @@ const _sidebarPatchInterval = setInterval(() => {
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/telephony"]')) { const r=sidebar.querySelector('a[href="/admin/group-coaching"]')||sidebar.querySelector('a[href="/admin/coaching"]')||sidebar.querySelector('a[href="/admin/booking"]'); if(r)insertLink(r,'/admin/telephony',phoneIcon(),'Telefonie',true); }
     if (!sidebar.querySelector('a[href="/admin/skills"]')) { const r=sidebar.querySelector('a[href="/admin/content"]')||sidebar.querySelector('a[href="/admin/analytics"]'); if(r)insertLink(r,'/admin/skills',brainIcon(),'Skill Builder',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/rag"]')) { const r=sidebar.querySelector('a[href="/admin/skills"]')||sidebar.querySelector('a[href="/admin/content"]'); if(r)insertLink(r,'/admin/rag',dbIcon(),'Wissensdatenbank',true); }
-    if (!sidebar.querySelector('a[href="/admin/credits"]')) { const r=sidebar.querySelector('a[href="/admin/rag"]')||sidebar.querySelector('a[href="/admin/skills"]')||sidebar.querySelector('a[href="/admin/analytics"]'); if(r)insertLink(r,'/admin/credits',creditIcon(),'Credits & Marge',true); }
+    if (!sidebar.querySelector('a[href="/admin/credits"]')) { const r=sidebar.querySelector('a[href="/admin/rag"]')||sidebar.querySelector('a[href="/admin/skills"]')||sidebar.querySelector('a[href="/admin/analytics"]'); if(r)insertLink(r,'/admin/credits',creditIcon(),'Credits',true); }
     if (!sidebar.querySelector('a[href="/admin/integrations"]')) { const r=sidebar.querySelector('a[href="/admin/credits"]')||sidebar.querySelector('a[href="/admin/skills"]'); if(r)insertLink(r,'/admin/integrations',plugIcon(),'API-Integrationen',true); }
     if (!sidebar.querySelector('a[href="/admin/agent-tools"]')) { const r=sidebar.querySelector('a[href="/admin/integrations"]')||sidebar.querySelector('a[href="/admin/credits"]'); if(r)insertLink(r,'/admin/agent-tools',robotIcon(),'Agent-Tools',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/tools"]')) { const r=sidebar.querySelector('a[href="/admin/agent-tools"]')||sidebar.querySelector('a[href="/admin/integrations"]'); if(r)insertLink(r,'/admin/tools',wrenchIcon(),'Tool Generator',true); }
