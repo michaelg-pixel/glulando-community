@@ -1,9 +1,11 @@
 /**
- * glulando — Community Feed Enhance v1.5
- * v1.5: Admin-only klickbare Hyperlinks + CTA-Buttons, Reactions inline sichtbar
+ * glulando — Community Feed Enhance v1.6
+ * v1.6: Salespage-Link bei verknüpften Kursen/Webinaren
  */
 
 const REACTIONS = {like:'❤️', fire:'🔥', lightbulb:'💡', clap:'👏', target:'🎯'};
+const LINKED_ICONS = {course:'🎓',webinar:'🎙️',vsl:'🎬',coaching:'👥'};
+const LINKED_LABELS = {course:'Zum Kurs',webinar:'Zum Webinar',vsl:'Zum Video',coaching:'Zum Coaching'};
 
 function renderContent(text, authorRole) {
     if (!text) return '';
@@ -20,6 +22,13 @@ function renderContent(text, authorRole) {
     s = s.replace(/#(\w{2,30})/g, '<span class="hashtag" style="color:var(--primary);cursor:pointer;font-weight:600" data-tag="$1">#$1</span>');
     s = s.replace(/@(\w{2,30})/g, '<span class="mention" style="color:var(--primary);cursor:pointer;font-weight:600" data-user="$1">@$1</span>');
     return s;
+}
+
+function renderSalespageBadge(p) {
+    if (!p.salespage_url || !p.linked_type) return '';
+    const ic = LINKED_ICONS[p.linked_type] || '📄';
+    const label = LINKED_LABELS[p.linked_type] || 'Mehr erfahren';
+    return `<div style="margin:12px 0 4px"><a href="${H.esc(p.salespage_url)}" data-link style="display:inline-flex;align-items:center;gap:8px;padding:10px 18px;background:linear-gradient(135deg,rgba(59,130,246,.08),rgba(139,92,246,.08));border:1px solid rgba(59,130,246,.2);border-radius:12px;text-decoration:none;color:var(--text);font-size:14px;font-weight:600;transition:all .15s" onmouseover="this.style.borderColor='var(--primary)';this.style.background='linear-gradient(135deg,rgba(59,130,246,.15),rgba(139,92,246,.15)'" onmouseout="this.style.borderColor='rgba(59,130,246,.2)';this.style.background='linear-gradient(135deg,rgba(59,130,246,.08),rgba(139,92,246,.08)'">${ic} ${label} →</a></div>`;
 }
 
 function reactionBar(postId, myReaction, counts) {
@@ -126,13 +135,14 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
         let media='';
         if(p.media_url&&p.media_type==='image')media=`<div style="margin:12px 0"><img src="${H.esc(p.media_url)}" style="max-width:100%;max-height:400px;border-radius:8px;cursor:zoom-in" class="post-img" loading="lazy"></div>`;
         else if(p.media_url&&p.media_type==='video')media=`<div style="margin:12px 0"><video src="${H.esc(p.media_url)}" controls playsinline preload="metadata" style="max-width:100%;max-height:400px;border-radius:8px"></video></div>`;
+        const salespageLink = renderSalespageBadge(p);
         const acts=[];
         if(p.is_mine)acts.push(`<button class="btn btn-ghost btn-sm edit-post" data-id="${p.id}">✏️</button>`,`<button class="btn btn-ghost btn-sm delete-post" data-id="${p.id}">🗑️</button>`);
         if(isAdmin){acts.push(`<button class="btn btn-ghost btn-sm pin-post" data-id="${p.id}">${p.is_pinned?'📌':'📍'}</button>`);acts.push(`<button class="btn btn-ghost btn-sm ai-comment-btn" data-id="${p.id}" title="KI-Kommentar">🤖</button>`);}
         const avatar=p.author?.avatar?`<img src="${H.esc(p.author.avatar)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;flex-shrink:0">`:`<div class="avatar" style="width:40px;height:40px;font-size:16px;flex-shrink:0">${aInit}</div>`;
         return `<div class="card feed-post mb-3" data-post-id="${p.id}"><div class="card-body">
             <div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1;min-width:0"><div class="font-semibold">${aName}${badge}${pin}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div><div class="flex gap-1">${acts.join('')}</div></div>
-            <div class="post-content" style="white-space:pre-wrap;word-break:break-word;line-height:1.6" data-raw="${H.esc(p.content)}" data-role="${aRole}">${renderContent(p.content, aRole)}</div>${media}
+            <div class="post-content" style="white-space:pre-wrap;word-break:break-word;line-height:1.6" data-raw="${H.esc(p.content)}" data-role="${aRole}">${renderContent(p.content, aRole)}</div>${media}${salespageLink}
             <div class="post-actions flex items-center gap-3 mt-3" style="border-top:1px solid var(--border);padding-top:12px;flex-wrap:wrap">${reactionBar(p.id,p.my_reaction,p.reaction_counts||{})}
                 <button class="btn btn-ghost btn-sm comment-toggle" data-id="${p.id}">💬 ${p.comments_count||0}</button></div>
             <div class="comments-section" id="comments-${p.id}" style="display:none;margin-top:12px"></div>
@@ -173,10 +183,11 @@ Router.add('/posts/:id', async function(params,el){
     let media='';
     if(p.media_url&&p.media_type==='image')media=`<div style="margin:16px 0"><img src="${H.esc(p.media_url)}" style="max-width:100%;border-radius:8px" loading="lazy"></div>`;
     else if(p.media_url&&p.media_type==='video')media=`<div style="margin:16px 0"><video src="${H.esc(p.media_url)}" controls playsinline preload="metadata" style="max-width:100%;border-radius:8px"></video></div>`;
+    const salespageLink = renderSalespageBadge(p);
 
     el.innerHTML=`<a href="/feed" data-link class="btn btn-ghost btn-sm mb-3">← Feed</a>
     <div class="card mb-4"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div><div class="font-semibold">${H.esc(p.author?.name||'')}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div></div>
-    <div style="white-space:pre-wrap;font-size:16px;line-height:1.6">${renderContent(p.content,aRole)}</div>${media}
+    <div style="white-space:pre-wrap;font-size:16px;line-height:1.6">${renderContent(p.content,aRole)}</div>${media}${salespageLink}
     <div class="flex items-center gap-3 mt-4 flex-wrap" style="border-top:1px solid var(--border);padding-top:12px">${reactionBar(p.id,p.my_reaction,p.reaction_counts)} <span class="text-sm text-muted" style="padding:8px">💬 ${p.comments_count}</span>
     ${isAdmin?`<button class="btn btn-ghost btn-sm" id="detail-ai-comment" data-id="${p.id}">🤖 KI-Kommentar</button>`:''}</div></div></div>
     <div class="card"><div class="card-header"><h3>Kommentare</h3></div><div class="card-body">
