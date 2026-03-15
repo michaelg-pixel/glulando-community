@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Post Controller v2.4
- * v2.4: + image_url separate Spalte (Bild+Video gleichzeitig)
+ * glulando.de — Post Controller v2.5
+ * v2.5: + Bookmark (merken), bookmarked_by_me im Feed
  */
 
 namespace Glulando\Controllers;
@@ -42,22 +42,25 @@ class PostController
         );
 
         $postIds = array_column($posts, 'id');
-        $myReactions = []; $reactionCounts = [];
+        $myReactions = []; $reactionCounts = []; $myBookmarks = [];
         if (!empty($postIds)) {
             $ph = implode(',', array_fill(0, count($postIds), '?'));
             $rows = $this->db->query("SELECT post_id, reaction_type FROM likes WHERE user_id = ? AND post_id IN ({$ph})", array_merge([$user->sub], $postIds));
             foreach ($rows as $r) $myReactions[$r->post_id] = $r->reaction_type;
             $rows = $this->db->query("SELECT post_id, reaction_type, COUNT(*) as cnt FROM likes WHERE post_id IN ({$ph}) GROUP BY post_id, reaction_type", $postIds);
             foreach ($rows as $r) { $reactionCounts[$r->post_id][$r->reaction_type] = (int) $r->cnt; }
+            $rows = $this->db->query("SELECT post_id FROM post_bookmarks WHERE user_id = ? AND post_id IN ({$ph})", array_merge([$user->sub], $postIds));
+            foreach ($rows as $r) $myBookmarks[$r->post_id] = true;
         }
 
         $salespageUrls = $this->resolveSalespageUrls($posts, $webapp->id);
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
 
-        $items = array_map(function($p) use ($user, $myReactions, $reactionCounts, $isAdmin, $salespageUrls) {
+        $items = array_map(function($p) use ($user, $myReactions, $reactionCounts, $isAdmin, $salespageUrls, $myBookmarks) {
             $item = $this->formatPost($p, $user->sub, $myReactions[$p->id] ?? null, $reactionCounts[$p->id] ?? []);
             $item['is_admin'] = $isAdmin;
+            $item['bookmarked_by_me'] = isset($myBookmarks[$p->id]);
             if ($p->linked_type && $p->linked_id) {
                 $item['linked_type'] = $p->linked_type;
                 $item['linked_id'] = $p->linked_id;
@@ -90,6 +93,55 @@ class PostController
             foreach ($rows as $r) { if ($r->slug) $urls['webinar:' . $r->id] = '/webinar/' . $r->slug; }
         }
         return $urls;
+    }
+
+    /** POST /posts/{id}/bookmark — Toggle bookmark */
+    public function toggleBookmark(array $params): void
+    {
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
+        $postId = (int) ($params['id'] ?? 0);
+        $post = $this->db->queryOne("SELECT id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
+        if (!$post) Response::error('Post nicht gefunden.', 404);
+
+        $existing = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
+        if ($existing) {
+            $this->db->execute("DELETE FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
+            Response::success(['bookmarked' => false], 'Lesezeichen entfernt.');
+        } else {
+            $this->db->insert("INSERT INTO post_bookmarks (post_id, user_id) VALUES (?, ?)", [$postId, $user->sub]);
+            Response::success(['bookmarked' => true], 'Gespeichert.');
+        }
+    }
+
+    /** GET /bookmarks — Liste der gemerkten Posts */
+    public function bookmarks(): void
+    {
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
+        $page = max(1, (int) ($_GET['page'] ?? 1));
+        $limit = 20; $offset = ($page - 1) * $limit;
+
+        $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ?", [$user->sub, $webapp->id]);
+
+        $posts = $this->db->query(
+            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url,
+                    p.likes_count, p.comments_count, p.is_pinned, p.created_at,
+                    p.linked_type, p.linked_id,
+                    u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
+             FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id
+             WHERE pb.user_id = ? AND p.webapp_id = ?
+             ORDER BY pb.created_at DESC LIMIT ? OFFSET ?",
+            [$user->sub, $webapp->id, $limit, $offset]
+        );
+
+        $items = array_map(fn($p) => array_merge(
+            $this->formatPost($p, $user->sub, null, []),
+            ['bookmarked_by_me' => true]
+        ), $posts);
+
+        Response::success([
+            'posts' => $items,
+            'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)],
+        ]);
     }
 
     public function create(array $params): void
@@ -132,6 +184,8 @@ class PostController
         $commentItems = array_map(fn($c) => ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'is_mine' => (int) $c->user_id === (int) $user->sub, 'author' => ['id' => $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role], 'created_at' => $c->created_at], $comments);
 
         $postData = $this->formatPost($post, $user->sub, $myLike->reaction_type ?? null, $counts);
+        $bm = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
+        $postData['bookmarked_by_me'] = !!$bm;
         if ($post->linked_type && $post->linked_id) {
             $urls = $this->resolveSalespageUrls([$post], $webapp->id);
             $postData['linked_type'] = $post->linked_type;
@@ -164,6 +218,7 @@ class PostController
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
         if ((int) $post->user_id !== (int) $user->sub && !$isAdmin) Response::error('Keine Berechtigung.', 403);
+        $this->db->execute("DELETE FROM post_bookmarks WHERE post_id = ?", [$postId]);
         $this->db->execute("DELETE FROM comments WHERE post_id = ?", [$postId]);
         $this->db->execute("DELETE FROM likes WHERE post_id = ?", [$postId]);
         $this->db->execute("DELETE FROM posts WHERE id = ?", [$postId]);
