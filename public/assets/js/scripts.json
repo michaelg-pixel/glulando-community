@@ -1,5 +1,5 @@
 {
-  "version": "20260315-v216",
+  "version": "20260315-v217",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -138,6 +138,7 @@
     "member-enhancements.js",
     "member-dashboard-v2.js",
     "member-dashboard-widgets.js",
+    "member-engagement.js",
     "member-onboarding-v2.js",
     "member-agent-bubble.js",
     "member-avatar-settings.js",
