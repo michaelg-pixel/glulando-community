@@ -1,5 +1,6 @@
 /**
- * glulando — Floating Agent Bubble v1.2
+ * glulando — Floating Agent Bubble v1.3
+ * v1.3: Hide on /dashboard and /onboarding (redundant there)
  * v1.2: Improved scraper — detects Page Builder HTML (sections, inline styles, a-tags)
  * v1.1: Page content scraping — agent sees actual page content
  * v1.0: Context-aware floating assistant on every member page
@@ -28,11 +29,6 @@ const AgentBubble = {
         return { type: 'general', label: 'Seite', icon: '💬' };
     },
 
-    /**
-     * v1.2: Scrapes Page Builder output + classic pages
-     * Builder renders sections > divs with inline styles, no CSS classes
-     * Strategy: walk #lp-wrap sections first, then fallback to generic selectors
-     */
     getPageContent() {
         const MAX = 3500;
         const parts = [];
@@ -46,92 +42,61 @@ const AgentBubble = {
             parts.push(label + clean.substring(0, maxLen || 300));
         };
 
-        // Page title
         const title = document.querySelector('h1, .hero-title, .page-title, [data-title]');
         if (title) add('TITEL: ', title.textContent, 200);
 
         const meta = document.querySelector('meta[name="description"]');
         if (meta?.content) add('META: ', meta.content, 300);
 
-        // === Page Builder content (#lp-wrap or #lp-body) ===
         const lpWrap = document.getElementById('lp-wrap') || document.getElementById('lp-body');
         if (lpWrap) {
-            // Walk all sections in order
             lpWrap.querySelectorAll('section').forEach((sec, si) => {
                 add('SEKTION ' + (si + 1) + ': ', '', 0);
-
-                // Headlines
                 sec.querySelectorAll('h1, h2, h3, h4').forEach(h => {
                     add(h.tagName + ': ', h.textContent, 200);
                 });
-
-                // Text divs — builder renders text as <div style="...">content</div>
-                // Pick divs that have text content but aren't layout containers
                 sec.querySelectorAll('div').forEach(d => {
                     if (d.closest('#gl-agent-bubble-wrap')) return;
-                    // Skip layout containers (have many child elements)
                     if (d.children.length > 3) return;
-                    // Skip if it just contains other block elements
                     if (d.querySelector('h1,h2,h3,h4,section,ul,ol,details,iframe')) return;
                     const txt = d.textContent?.trim();
                     if (!txt || txt.length < 10) return;
-                    // Check it has direct text or inline children (span, strong, em)
                     const directText = Array.from(d.childNodes)
                         .filter(n => n.nodeType === 3 || ['SPAN','STRONG','EM','B','I','A','BR'].includes(n.nodeName))
                         .map(n => n.textContent?.trim()).join(' ').trim();
                     if (directText.length > 8) add('TEXT: ', directText, 300);
                 });
-
-                // Lists (ul, ol)
                 sec.querySelectorAll('ul, ol').forEach(list => {
                     const items = Array.from(list.querySelectorAll('li'))
                         .map(li => li.textContent?.trim().replace(/\s+/g, ' '))
                         .filter(t => t && t.length > 2);
                     if (items.length) add('LISTE: ', items.join(' | '), 400);
                 });
-
-                // FAQ (details/summary)
                 sec.querySelectorAll('details').forEach(d => {
                     const q = d.querySelector('summary')?.textContent?.trim();
                     const a = Array.from(d.children).filter(c => c.tagName !== 'SUMMARY').map(c => c.textContent?.trim()).join(' ');
                     if (q) add('FAQ: ', q + ' → ' + (a || '').substring(0, 150), 300);
                 });
-
-                // Buttons / CTAs — builder renders as <a style="...display:inline-block...">
                 sec.querySelectorAll('a, button').forEach(el => {
                     if (el.closest('#gl-agent-bubble-wrap')) return;
                     const txt = el.textContent?.trim();
                     const style = el.getAttribute('style') || '';
-                    const isBtn = el.tagName === 'BUTTON'
-                        || style.includes('inline-block')
-                        || style.includes('border-radius')
-                        || el.classList.contains('btn');
-                    if (isBtn && txt && txt.length > 1 && txt.length < 100) {
-                        add('BUTTON: ', txt, 100);
-                    }
+                    const isBtn = el.tagName === 'BUTTON' || style.includes('inline-block') || style.includes('border-radius') || el.classList.contains('btn');
+                    if (isBtn && txt && txt.length > 1 && txt.length < 100) add('BUTTON: ', txt, 100);
                 });
-
-                // Testimonials — builder renders as div with italic quote
                 sec.querySelectorAll('div').forEach(d => {
                     const italic = d.querySelector('p[style*="italic"], span[style*="italic"]');
                     const author = d.querySelector('div[style*="font-weight:600"], div[style*="font-weight: 600"]');
-                    if (italic && author) {
-                        add('BEWERTUNG: ', italic.textContent?.trim() + ' — ' + author.textContent?.trim(), 250);
-                    }
+                    if (italic && author) add('BEWERTUNG: ', italic.textContent?.trim() + ' — ' + author.textContent?.trim(), 250);
                 });
-
-                // Price — detect by font-size:36px or large bold numbers with €/$
                 sec.querySelectorAll('div').forEach(d => {
                     const style = d.getAttribute('style') || '';
                     const txt = d.textContent?.trim() || '';
-                    if ((style.includes('font-size:36') || style.includes('font-size: 36')) && /[\d€$]/.test(txt)) {
-                        add('PREIS: ', txt, 150);
-                    }
+                    if ((style.includes('font-size:36') || style.includes('font-size: 36')) && /[\d€$]/.test(txt)) add('PREIS: ', txt, 150);
                 });
             });
         }
 
-        // === Fallback: generic selectors for non-builder pages ===
         if (!lpWrap || parts.length < 3) {
             document.querySelectorAll('h1, h2, h3').forEach(el => {
                 if (el.closest('#gl-agent-bubble-wrap')) return;
@@ -141,13 +106,8 @@ const AgentBubble = {
                 if (el.closest('#gl-agent-bubble-wrap')) return;
                 add('', el.textContent, 300);
             });
-            document.querySelectorAll('.price-box, .testimonial, .faq-item').forEach(el => {
-                if (el.closest('#gl-agent-bubble-wrap')) return;
-                add('INHALT: ', el.textContent, 300);
-            });
         }
 
-        // Images with alt
         document.querySelectorAll('img[alt]').forEach(el => {
             if (el.closest('#gl-agent-bubble-wrap')) return;
             if (el.alt?.trim().length > 3) add('BILD: ', el.alt, 100);
@@ -245,12 +205,6 @@ const AgentBubble = {
                     { icon: '🧮', label: 'Was kann ich?', msg: 'Was kann ich alles mit meinen Credits machen?' },
                     ...base
                 ];
-            case 'dashboard':
-                return [
-                    { icon: '🚀', label: 'Tagesplan', msg: 'Was sollte ich heute als Erstes tun?' },
-                    { icon: '💡', label: 'Business-Tipp', msg: 'Gib mir einen konkreten Business-Tipp fuer heute' },
-                    ...base
-                ];
             default: return base;
         }
     },
@@ -267,19 +221,12 @@ const AgentBubble = {
 
         const ctx = this.getPageContext();
         const body = {
-            message: text,
-            agent: 'coach',
-            context: {
-                type: ctx.type,
-                page: location.pathname,
-                page_title: document.title || '',
-                page_content: this.getPageContent() || '',
-            }
+            message: text, agent: 'coach',
+            context: { type: ctx.type, page: location.pathname, page_title: document.title || '', page_content: this.getPageContent() || '' }
         };
         if (ctx.page_slug) body.context.page_slug = ctx.page_slug;
 
         const res = await API.post('/chat/message', body);
-
         document.getElementById('gl-btyping')?.remove();
         this.isLoading = false;
 
@@ -329,7 +276,7 @@ const AgentBubble = {
     }
 };
 
-// Inject auf jeder authentifizierten Seite (nicht admin, nicht immersive)
+// v1.3: Inject auf jeder Member-Seite AUSSER Dashboard und Onboarding
 const _origResolve = Router.resolve.bind(Router);
 Router.resolve = async function() {
     await _origResolve();
@@ -339,8 +286,10 @@ Router.resolve = async function() {
     const isImmersive = document.body.classList.contains('gl-immersive');
     const isPublic = ['/login','/register','/signup','/forgot-password','/reset-password','/guest'].includes(path);
     const isMember = State.user?.role === 'member' || (!isAdmin && isAuth);
+    // v1.3: Bubble nicht auf Dashboard/Onboarding — dort ist KI bereits integriert
+    const isHiddenPage = ['/dashboard', '/onboarding'].includes(path);
 
-    if (isAuth && isMember && !isImmersive && !isPublic && !isAdmin) {
+    if (isAuth && isMember && !isImmersive && !isPublic && !isAdmin && !isHiddenPage) {
         if (!AgentBubble.initialized) AgentBubble.render();
         else AgentBubble.updateQuickActions();
     } else {
