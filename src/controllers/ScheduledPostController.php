@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v2.1
- * v2.1: + Content Linking (courses/webinars/vsls)
+ * glulando.de — Scheduled Post Controller v2.2
+ * v2.2: + coaching in linked_type, fix linked_name subquery
  */
 
 namespace Glulando\Controllers;
@@ -12,6 +12,8 @@ use Glulando\Core\Response;
 class ScheduledPostController
 {
     private Database $db;
+    private const VALID_LINKED = ['course','webinar','vsl','coaching'];
+    private const LINKED_TABLES = ['course'=>'courses','webinar'=>'webinars','vsl'=>'vsls','coaching'=>'coaching_sessions'];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -30,6 +32,7 @@ class ScheduledPostController
                         WHEN sp.linked_type = 'course' THEN (SELECT title FROM courses WHERE id = sp.linked_id LIMIT 1)
                         WHEN sp.linked_type = 'webinar' THEN (SELECT title FROM webinars WHERE id = sp.linked_id LIMIT 1)
                         WHEN sp.linked_type = 'vsl' THEN (SELECT title FROM vsls WHERE id = sp.linked_id LIMIT 1)
+                        WHEN sp.linked_type = 'coaching' THEN (SELECT title FROM coaching_sessions WHERE id = sp.linked_id LIMIT 1)
                         ELSE NULL
                     END as linked_name
              FROM scheduled_posts sp
@@ -66,7 +69,7 @@ class ScheduledPostController
         $status = in_array($input['status'] ?? '', ['draft','scheduled']) ? $input['status'] : 'scheduled';
         $recurrence = in_array($input['recurrence'] ?? '', ['none','daily','weekly','biweekly','monthly']) ? $input['recurrence'] : 'none';
         $recurrenceEnd = $input['recurrence_end'] ?? null;
-        $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl']) ? $input['linked_type'] : null;
+        $linkedType = in_array($input['linked_type'] ?? '', self::VALID_LINKED) ? $input['linked_type'] : null;
         $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
 
         if (empty($content)) Response::error('Inhalt darf nicht leer sein.', 422);
@@ -76,11 +79,12 @@ class ScheduledPostController
         $ts = strtotime($scheduledAt);
         if (!$ts || $ts < time() - 60) Response::error('Datum muss in der Zukunft liegen.', 422);
 
-        // Validate linked content belongs to this webapp
         if ($linkedType && $linkedId) {
-            $table = match($linkedType) { 'course' => 'courses', 'webinar' => 'webinars', 'vsl' => 'vsls' };
-            $exists = $this->db->queryOne("SELECT id FROM {$table} WHERE id = ? AND webapp_id = ?", [$linkedId, $webapp->id]);
-            if (!$exists) { $linkedType = null; $linkedId = null; }
+            $table = self::LINKED_TABLES[$linkedType] ?? null;
+            if ($table) {
+                $exists = $this->db->queryOne("SELECT id FROM {$table} WHERE id = ? AND webapp_id = ?", [$linkedId, $webapp->id]);
+                if (!$exists) { $linkedType = null; $linkedId = null; }
+            }
         }
 
         $parentId = $this->db->insert(
@@ -128,8 +132,9 @@ class ScheduledPostController
         if (isset($input['content'])) { $sets[] = 'content = ?'; $vals[] = trim($input['content']); }
         if (isset($input['scheduled_at'])) { $ts = strtotime($input['scheduled_at']); if ($ts && $ts > time()) { $sets[] = 'scheduled_at = ?'; $vals[] = date('Y-m-d H:i:s', $ts); } }
         if (isset($input['status']) && in_array($input['status'], ['draft', 'scheduled'])) { $sets[] = 'status = ?'; $vals[] = $input['status']; }
+        if (isset($input['media_url'])) { $sets[] = 'media_url = ?'; $vals[] = $input['media_url']; $sets[] = 'media_type = ?'; $vals[] = $input['media_type'] ?? null; }
         if (array_key_exists('linked_type', $input)) {
-            $lt = in_array($input['linked_type'] ?? '', ['course','webinar','vsl']) ? $input['linked_type'] : null;
+            $lt = in_array($input['linked_type'] ?? '', self::VALID_LINKED) ? $input['linked_type'] : null;
             $li = $lt ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
             $sets[] = 'linked_type = ?'; $vals[] = $lt;
             $sets[] = 'linked_id = ?'; $vals[] = $li;
@@ -171,21 +176,14 @@ class ScheduledPostController
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
         $rows = $this->db->query(
-            "SELECT HOUR(p.created_at) as h, DAYOFWEEK(p.created_at) as dow,
-                    AVG(p.likes_count + p.comments_count) as engagement
+            "SELECT HOUR(p.created_at) as h, DAYOFWEEK(p.created_at) as dow, AVG(p.likes_count + p.comments_count) as engagement
              FROM posts p WHERE p.webapp_id = ? AND p.created_at > DATE_SUB(NOW(), INTERVAL 90 DAY)
-             GROUP BY h, dow HAVING COUNT(*) >= 1 ORDER BY engagement DESC LIMIT 5",
-            [$webapp->id]
+             GROUP BY h, dow HAVING COUNT(*) >= 1 ORDER BY engagement DESC LIMIT 5", [$webapp->id]
         );
-
         $dayNames = ['','So','Mo','Di','Mi','Do','Fr','Sa'];
         $suggestions = [];
-        foreach ($rows as $r) {
-            $suggestions[] = ['day' => $dayNames[(int)$r->dow] ?? '?', 'hour' => str_pad((int)$r->h, 2, '0', STR_PAD_LEFT) . ':00', 'engagement' => round((float)$r->engagement, 1)];
-        }
-        if (empty($suggestions)) {
-            $suggestions = [['day'=>'Mo','hour'=>'09:00','engagement'=>0],['day'=>'Mi','hour'=>'12:00','engagement'=>0],['day'=>'Fr','hour'=>'18:00','engagement'=>0]];
-        }
+        foreach ($rows as $r) { $suggestions[] = ['day' => $dayNames[(int)$r->dow] ?? '?', 'hour' => str_pad((int)$r->h, 2, '0', STR_PAD_LEFT) . ':00', 'engagement' => round((float)$r->engagement, 1)]; }
+        if (empty($suggestions)) { $suggestions = [['day'=>'Mo','hour'=>'09:00','engagement'=>0],['day'=>'Mi','hour'=>'12:00','engagement'=>0],['day'=>'Fr','hour'=>'18:00','engagement'=>0]]; }
         Response::success(['suggestions' => $suggestions]);
     }
 
