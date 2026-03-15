@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v4.5 (Auth Required)
+ * glulando — Member Routes v4.6 (Auth Required)
+ * v4.6: + Dashboard Widget CRUD routes
  * v4.5: + Post-Bookmark routes
  */
 
@@ -59,6 +60,12 @@ return function ($router) {
         $r->get('/domains', [CustomDomainController::class, 'index']);
         $r->post('/upload/voice', [UploadController::class, 'uploadVoice']);
 
+        // Dashboard Widgets
+        $r->get('/dashboard/widgets', [WebAppController::class, 'getWidgets']);
+        $r->post('/dashboard/widgets', [WebAppController::class, 'addWidget']);
+        $r->delete('/dashboard/widgets', [WebAppController::class, 'removeWidget']);
+        $r->patch('/dashboard/widgets/reorder', [WebAppController::class, 'reorderWidgets']);
+
         $r->get('/affiliate/dashboard', [AffiliateController::class, 'dashboard']);
         $r->post('/affiliate/register', [AffiliateController::class, 'register']);
         $r->patch('/affiliate/settings', [AffiliateController::class, 'updateSettings']);
@@ -95,7 +102,6 @@ return function ($router) {
         $r->patch('/comments/{id}', [CommentController::class, 'update']);
         $r->delete('/comments/{id}', [CommentController::class, 'delete']);
 
-        // Community AI — KI Post-Textverbesserung (Admin + Member)
         $r->post('/community/improve-text', [CommunityAiController::class, 'improveText']);
 
         $r->get('/coaching/sessions', [CoachingController::class, 'memberSessions']);
@@ -103,7 +109,6 @@ return function ($router) {
         $r->post('/coaching/sessions/{id}/messages', [CoachingController::class, 'memberSendMessage']);
         $r->post('/coaching/sessions/{id}/read', [CoachingController::class, 'memberMarkRead']);
 
-        // Group Coaching v2
         $r->get('/group-coaching', [GroupCoachingController::class, 'listAvailableRooms']);
         $r->post('/group-coaching/{id}/join', [GroupCoachingController::class, 'joinRoom']);
         $r->post('/group-coaching/{id}/leave', [GroupCoachingController::class, 'leaveRoom']);
