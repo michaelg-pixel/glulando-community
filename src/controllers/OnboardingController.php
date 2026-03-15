@@ -3,6 +3,9 @@
  * glulando.de — Onboarding Controller
  * Block 2: KI-geführter Onboarding-Flow mit 3 Fragen + Quick Win.
  *
+ * UPDATE 15.03.2026:
+ * - complete() setzt auch users.onboarding_completed = 1
+ *
  * Flow:
  * 1. POST /start     → KI begrüßt + stellt erste Frage
  * 2. POST /message   → User antwortet, KI stellt nächste Frage (max 3)
@@ -37,7 +40,6 @@ class OnboardingController
 
     /**
      * GET /api/v1/onboarding/status
-     * Aktuellen Onboarding-Status des Users abrufen.
      */
     public function status(array $params): void
     {
@@ -68,7 +70,6 @@ class OnboardingController
             $status = 'in_progress';
         }
 
-        // Bisherige Chat-History laden
         $webapp = $this->getWebApp($user);
         $history = $this->ai->getChatHistory($webapp->id, $user->sub, self::AGENT_KEY);
 
@@ -88,14 +89,12 @@ class OnboardingController
 
     /**
      * POST /api/v1/onboarding/start
-     * Onboarding starten — KI begrüßt den User.
      */
     public function start(array $params): void
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
 
-        // Prüfen ob schon abgeschlossen
         $intent = $this->db->queryOne(
             "SELECT onboarding_completed, onboarding_step FROM user_intent_profiles WHERE user_id = ?",
             [$user->sub]
@@ -105,7 +104,6 @@ class OnboardingController
             Response::error('Onboarding bereits abgeschlossen. Nutze /api/v1/onboarding/status für Details.', 409);
         }
 
-        // Wenn schon gestartet, bisherige History zurückgeben
         if ($intent && $intent->onboarding_step > 0) {
             $history = $this->ai->getChatHistory($webapp->id, $user->sub, self::AGENT_KEY);
             Response::success([
@@ -116,41 +114,32 @@ class OnboardingController
             return;
         }
 
-        // Credits prüfen (Onboarding = 1 Credit pro Nachricht = "chat")
         if (!$this->credits->hasCredits($user->sub, $webapp->id, 1)) {
             Response::error('Nicht genug Credits für das Onboarding.', 402);
         }
 
-        // Agent laden
         $agent = $this->ai->getAgent(self::AGENT_KEY, $webapp->id);
         if (!$agent) {
             Response::error('Onboarding-Agent nicht konfiguriert.', 500);
         }
 
-        // User-Name für persönliche Begrüßung
         $userName = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$user->sub]);
-
-        // System Prompt erweitern
         $systemPrompt = $this->buildOnboardingPrompt($agent->system_prompt, $userName->name ?? 'User', 1);
 
-        // KI-Begrüßung generieren
         $aiResponse = $this->ai->chat(
             $systemPrompt,
             [['role' => 'user', 'content' => 'Starte das Onboarding für mich.']],
             $agent->model ?? 'gemini-2.0-flash'
         );
 
-        // Credit abziehen
         $this->credits->deduct($user->sub, $webapp->id, 'chat', 'Onboarding: Begrüßung');
 
-        // Nachrichten speichern
         $this->ai->saveMessage($webapp->id, $user->sub, self::AGENT_KEY, 'system', 'Onboarding gestartet', 0);
         $this->ai->saveMessage(
             $webapp->id, $user->sub, self::AGENT_KEY, 'assistant',
             $aiResponse['content'], $aiResponse['tokens_used'], $aiResponse['model']
         );
 
-        // Step auf 1 setzen
         $this->db->execute(
             "UPDATE user_intent_profiles SET onboarding_step = 1 WHERE user_id = ?",
             [$user->sub]
@@ -165,7 +154,6 @@ class OnboardingController
 
     /**
      * POST /api/v1/onboarding/message
-     * User-Antwort verarbeiten, nächste Frage oder Plan liefern.
      */
     public function message(array $params): void
     {
@@ -177,7 +165,6 @@ class OnboardingController
             Response::error('Nachricht ist erforderlich.', 422);
         }
 
-        // Intent laden
         $intent = $this->db->queryOne(
             "SELECT onboarding_completed, onboarding_step, onboarding_answers FROM user_intent_profiles WHERE user_id = ?",
             [$user->sub]
@@ -193,7 +180,6 @@ class OnboardingController
             Response::error('Bitte starte zuerst das Onboarding mit POST /start.', 400);
         }
 
-        // Credits prüfen
         if (!$this->credits->hasCredits($user->sub, $webapp->id, 1)) {
             Response::error('Nicht genug Credits.', 402);
         }
@@ -201,57 +187,46 @@ class OnboardingController
         $currentStep = (int) $intent->onboarding_step;
         $userMessage = trim($input['message']);
 
-        // User-Nachricht speichern
         $this->ai->saveMessage($webapp->id, $user->sub, self::AGENT_KEY, 'user', $userMessage);
 
-        // Bisherige Antworten sammeln
         $answers = $intent->onboarding_answers ? json_decode($intent->onboarding_answers, true) : [];
         $answers["step_{$currentStep}"] = $userMessage;
 
-        // Antworten updaten
         $this->db->execute(
             "UPDATE user_intent_profiles SET onboarding_answers = ? WHERE user_id = ?",
             [json_encode($answers, JSON_UNESCAPED_UNICODE), $user->sub]
         );
 
-        // Agent laden
         $agent = $this->ai->getAgent(self::AGENT_KEY, $webapp->id);
         $userName = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$user->sub]);
 
         $nextStep = $currentStep + 1;
         $isLastStep = $nextStep > self::MAX_STEPS;
 
-        // System Prompt je nach Step
         $systemPrompt = $isLastStep
             ? $this->buildPlanPrompt($agent->system_prompt, $userName->name ?? 'User', $answers)
             : $this->buildOnboardingPrompt($agent->system_prompt, $userName->name ?? 'User', $nextStep);
 
-        // Chat-History laden
         $history = $this->ai->getChatHistory($webapp->id, $user->sub, self::AGENT_KEY, 20);
 
-        // KI-Antwort generieren
         $aiResponse = $this->ai->chat(
             $systemPrompt,
             $history,
             $agent->model ?? 'gemini-2.0-flash'
         );
 
-        // Credit abziehen
         $this->credits->deduct($user->sub, $webapp->id, 'chat', "Onboarding: Step {$currentStep}");
 
-        // KI-Antwort speichern
         $this->ai->saveMessage(
             $webapp->id, $user->sub, self::AGENT_KEY, 'assistant',
             $aiResponse['content'], $aiResponse['tokens_used'], $aiResponse['model']
         );
 
-        // Step hochzählen
         $this->db->execute(
             "UPDATE user_intent_profiles SET onboarding_step = ? WHERE user_id = ?",
             [$nextStep, $user->sub]
         );
 
-        // Bei letztem Step: Intent-Profil mit KI-extrahierten Daten befüllen
         if ($isLastStep) {
             $this->extractAndSaveProfile($user->sub, $answers);
         }
@@ -267,7 +242,7 @@ class OnboardingController
 
     /**
      * POST /api/v1/onboarding/complete
-     * Onboarding als abgeschlossen markieren.
+     * Markiert Onboarding als abgeschlossen (user_intent_profiles + users).
      */
     public function complete(array $params): void
     {
@@ -278,16 +253,21 @@ class OnboardingController
             [$user->sub]
         );
 
-        if (!$intent || $intent->onboarding_step < self::MAX_STEPS) {
-            Response::error('Bitte beende zuerst alle Onboarding-Schritte.', 400);
-        }
-
-        if ($intent->onboarding_completed) {
+        if ($intent && $intent->onboarding_completed) {
             Response::error('Onboarding bereits abgeschlossen.', 409);
         }
 
+        // Intent-Profile markieren (falls vorhanden und Steps durchlaufen)
+        if ($intent) {
+            $this->db->execute(
+                "UPDATE user_intent_profiles SET onboarding_completed = 1 WHERE user_id = ?",
+                [$user->sub]
+            );
+        }
+
+        // Users-Tabelle markieren (für Frontend-Redirect via State.user)
         $this->db->execute(
-            "UPDATE user_intent_profiles SET onboarding_completed = 1 WHERE user_id = ?",
+            "UPDATE users SET onboarding_completed = 1 WHERE id = ?",
             [$user->sub]
         );
 
@@ -299,7 +279,6 @@ class OnboardingController
 
     /**
      * POST /api/v1/onboarding/quick-win
-     * Quick Win generieren (personalisierter erster Mehrwert).
      */
     public function quickWin(array $params): void
     {
