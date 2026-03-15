@@ -1,7 +1,6 @@
 /**
  * glulando — Community Feed Enhance v1.5
- * v1.5: Admin-only klickbare Hyperlinks + CTA-Buttons, "Link einfügen" im Composer
- * v1.4: KI-Textverbesserung via /community/improve-text mit Credit-Abzug
+ * v1.5: Admin-only klickbare Hyperlinks + CTA-Buttons, Reactions inline sichtbar
  */
 
 const REACTIONS = {like:'❤️', fire:'🔥', lightbulb:'💡', clap:'👏', target:'🎯'};
@@ -10,34 +9,26 @@ function renderContent(text, authorRole) {
     if (!text) return '';
     let s = H.esc(text);
     const isAdminPost = authorRole === 'admin' || authorRole === 'superadmin';
-
-    // Admin-only: [button:Text|URL] → styled CTA button
     if (isAdminPost) {
         s = s.replace(/\[button:([^\]|]+)\|([^\]]+)\]/g, '<a href="$2" target="_blank" rel="noopener" style="display:inline-block;margin:8px 0 4px;padding:10px 20px;background:var(--primary);color:#fff;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">$1</a>');
     } else {
         s = s.replace(/\[button:([^\]|]+)\|([^\]]+)\]/g, '$1');
     }
-
-    // Admin-only: URLs → clickable links
     if (isAdminPost) {
         s = s.replace(/(https?:\/\/[^\s<"']+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--primary);text-decoration:underline;word-break:break-all">$1</a>');
     }
-
-    // Hashtags + Mentions (for everyone)
     s = s.replace(/#(\w{2,30})/g, '<span class="hashtag" style="color:var(--primary);cursor:pointer;font-weight:600" data-tag="$1">#$1</span>');
     s = s.replace(/@(\w{2,30})/g, '<span class="mention" style="color:var(--primary);cursor:pointer;font-weight:600" data-user="$1">@$1</span>');
     return s;
 }
 
 function reactionBar(postId, myReaction, counts) {
-    const total = Object.values(counts||{}).reduce((a,b)=>a+b,0);
-    const topR = Object.entries(counts||{}).filter(([,c])=>c>0).sort((a,b)=>b[1]-a[1]).slice(0,3);
-    const display = topR.map(([t])=>REACTIONS[t]||'❤️').join('')||'🤍';
-    return `<div class="reaction-wrap" style="position:relative;display:inline-block">
-        <button class="btn btn-ghost btn-sm react-trigger" data-id="${postId}" data-my="${myReaction||''}">${display} ${total}</button>
-        <div class="react-picker" data-id="${postId}" style="display:none;position:absolute;bottom:100%;left:0;background:var(--card-bg);border:1px solid var(--border);border-radius:20px;padding:4px 8px;gap:2px;z-index:10;box-shadow:0 4px 12px rgba(0,0,0,.15)">
-            ${Object.entries(REACTIONS).map(([k,v])=>`<button class="react-btn" data-id="${postId}" data-type="${k}" style="font-size:20px;padding:4px;background:none;border:none;cursor:pointer;border-radius:8px;${myReaction===k?'transform:scale(1.3);':''}">${v}</button>`).join('')}
-        </div></div>`;
+    return `<div class="reaction-wrap" data-id="${postId}" style="display:inline-flex;gap:3px;flex-wrap:wrap">
+        ${Object.entries(REACTIONS).map(([k,v])=>{
+            const c=(counts||{})[k]||0;const active=myReaction===k;
+            return `<button class="react-btn" data-id="${postId}" data-type="${k}" style="font-size:15px;padding:4px 8px;background:${active?'rgba(59,130,246,.12)':'var(--bg-hover,#f3f4f6)'};border:1px solid ${active?'var(--primary)':'transparent'};border-radius:20px;cursor:pointer;display:inline-flex;align-items:center;gap:3px;transition:all .15s;line-height:1">${v}${c?`<span style="font-size:11px;font-weight:600">${c}</span>`:''}</button>`;
+        }).join('')}
+    </div>`;
 }
 
 Router.add('/feed', async function PageFeedEnhanced(_, el) {
@@ -97,19 +88,16 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
     el.querySelector('#post-content').oninput=e=>el.querySelector('#post-char-count').textContent=`${e.target.value.length}/5000`;
     el.querySelector('#remove-media').onclick=()=>{mediaUrl=null;el.querySelector('#post-media-preview').style.display='none';};
 
-    // ── Admin: Link/Button einfügen ──
     if(isAdmin){
         el.querySelector('#insert-link-btn')?.addEventListener('click',()=>{
             const ta=el.querySelector('#post-content');
-            const url=prompt('URL eingeben:','https://');
-            if(!url||url==='https://')return;
+            const url=prompt('URL eingeben:','https://');if(!url||url==='https://')return;
             const label=prompt('Button-Text (leer = nur Link):','');
             const pos=ta.selectionStart||ta.value.length;
             const insert=label?`\n[button:${label}|${url}]\n`:url;
             ta.value=ta.value.substring(0,pos)+insert+ta.value.substring(pos);
             ta.dispatchEvent(new Event('input'));ta.focus();
         });
-
         el.querySelector('#post-video-input')?.addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;if(file.size>50*1024*1024){Toast.error('Max 50 MB');return;}Toast.info('Video wird hochgeladen...');const fd=new FormData();fd.append('file',file);fd.append('purpose','post_video');try{const res=await fetch(API.base+'/admin/upload/media',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){videoUrl=d.data.url;el.querySelector('#post-video-el').src=videoUrl;el.querySelector('#post-video-area').style.display='block';Toast.success('Video bereit!');}else Toast.error(d.message||'Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';});
         el.querySelector('#remove-video')?.addEventListener('click',()=>{videoUrl=null;el.querySelector('#post-video-area').style.display='none';});
     }
@@ -132,8 +120,7 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
     };
 
     function renderPost(p){
-        const aInit=(p.author?.name||'?')[0].toUpperCase(),aName=H.esc(p.author?.name||'Unbekannt');
-        const aRole=p.author?.role||'member';
+        const aInit=(p.author?.name||'?')[0].toUpperCase(),aName=H.esc(p.author?.name||'Unbekannt'),aRole=p.author?.role||'member';
         const badge=aRole==='admin'||aRole==='superadmin'?' <span class="badge badge-info" style="font-size:10px">Coach</span>':'';
         const pin=p.is_pinned?'<span class="badge badge-warning" style="font-size:10px;margin-left:6px">📌</span>':'';
         let media='';
@@ -146,16 +133,20 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
         return `<div class="card feed-post mb-3" data-post-id="${p.id}"><div class="card-body">
             <div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1;min-width:0"><div class="font-semibold">${aName}${badge}${pin}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div><div class="flex gap-1">${acts.join('')}</div></div>
             <div class="post-content" style="white-space:pre-wrap;word-break:break-word;line-height:1.6" data-raw="${H.esc(p.content)}" data-role="${aRole}">${renderContent(p.content, aRole)}</div>${media}
-            <div class="post-actions flex gap-3 mt-3" style="border-top:1px solid var(--border);padding-top:12px">${reactionBar(p.id,p.my_reaction,p.reaction_counts||{like:p.likes_count||0})}
+            <div class="post-actions flex items-center gap-3 mt-3" style="border-top:1px solid var(--border);padding-top:12px;flex-wrap:wrap">${reactionBar(p.id,p.my_reaction,p.reaction_counts||{})}
                 <button class="btn btn-ghost btn-sm comment-toggle" data-id="${p.id}">💬 ${p.comments_count||0}</button></div>
             <div class="comments-section" id="comments-${p.id}" style="display:none;margin-top:12px"></div>
         </div></div>`;
     }
 
     function bindEvents(container){
-        container.querySelectorAll('.react-trigger').forEach(b=>{b.onclick=()=>{const pk=b.parentElement.querySelector('.react-picker');pk.style.display=pk.style.display==='flex'?'none':'flex';}});
-        container.querySelectorAll('.react-btn').forEach(b=>{b.onclick=async()=>{const wrap=b.closest('.reaction-wrap'),trigger=wrap.querySelector('.react-trigger');trigger.innerHTML=`${REACTIONS[b.dataset.type]} ...`;wrap.querySelector('.react-picker').style.display='none';const res=await API.post(`/posts/${b.dataset.id}/react`,{type:b.dataset.type});if(res){const counts=res.counts||{},total=Object.values(counts).reduce((a,c)=>a+c,0);const top=Object.entries(counts).filter(([,c])=>c>0).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([t])=>REACTIONS[t]||'❤️').join('')||'🤍';trigger.innerHTML=`${top} ${total}`;trigger.dataset.my=res.type||'';}};});
-        document.addEventListener('click',e=>{if(!e.target.closest('.reaction-wrap'))container.querySelectorAll('.react-picker').forEach(p=>p.style.display='none');});
+        container.querySelectorAll('.react-btn').forEach(b=>{b.onclick=async()=>{
+            b.style.opacity='.5';const res=await API.post(`/posts/${b.dataset.id}/react`,{type:b.dataset.type});
+            if(res){const wrap=b.closest('.reaction-wrap');const counts=res.counts||{};const myType=res.type||null;
+                wrap.innerHTML=Object.entries(REACTIONS).map(([k,v])=>{const c=(counts)[k]||0;const active=myType===k;
+                    return `<button class="react-btn" data-id="${b.dataset.id}" data-type="${k}" style="font-size:15px;padding:4px 8px;background:${active?'rgba(59,130,246,.12)':'var(--bg-hover,#f3f4f6)'};border:1px solid ${active?'var(--primary)':'transparent'};border-radius:20px;cursor:pointer;display:inline-flex;align-items:center;gap:3px;transition:all .15s;line-height:1">${v}${c?`<span style="font-size:11px;font-weight:600">${c}</span>`:''}</button>`;
+                }).join('');bindEvents(wrap);}else b.style.opacity='1';
+        };});
         container.querySelectorAll('.ai-comment-btn').forEach(b=>{b.onclick=async()=>{b.disabled=true;b.textContent='⏳';try{const res=await API.post(`/admin/community-ai/suggest-comment/${b.dataset.id}`);if(res?.suggestion&&confirm(`KI-Vorschlag (2 Cr.):\n\n${res.suggestion}\n\nJetzt posten?`)){await API.post(`/admin/community-ai/comment/${b.dataset.id}`);Toast.success('KI-Kommentar gepostet!');doSearch(searchQuery);}}catch{Toast.error('KI-Fehler');}b.disabled=false;b.textContent='🤖';};});
         container.querySelectorAll('.comment-toggle').forEach(b=>{b.onclick=async()=>{const id=b.dataset.id,sec=document.getElementById(`comments-${id}`);if(sec.style.display!=='none'){sec.style.display='none';return;}sec.style.display='block';sec.innerHTML='<div class="text-sm text-muted">Laden...</div>';const data=await API.get(`/posts/${id}`);if(!data){sec.innerHTML='<div class="text-sm text-muted">Fehler</div>';return;}const comments=data.comments||[];sec.innerHTML=`${comments.map(c=>`<div class="flex gap-2 mb-3" style="padding-left:${c.parent_id?'24px':'0'}"><div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${(c.author?.name||'?')[0].toUpperCase()}</div><div style="flex:1;min-width:0"><div class="text-sm"><strong>${H.esc(c.author?.name||'')}</strong> <span class="text-muted">${H.ago(c.created_at)}</span></div><div class="text-sm" style="white-space:pre-wrap">${renderContent(c.content,'member')}</div></div>${c.is_mine?`<button class="btn btn-ghost btn-sm del-comment" data-cid="${c.id}" data-pid="${id}" style="font-size:12px">🗑️</button>`:''}</div>`).join('')||'<div class="text-sm text-muted mb-3">Noch keine Kommentare</div>'}<div class="flex gap-2 mt-3"><input class="form-input" style="flex:1" placeholder="Kommentar..." id="ci-${id}"><button class="btn btn-primary btn-sm send-c" data-id="${id}">Senden</button></div>`;sec.querySelector('.send-c')?.addEventListener('click',async()=>{const inp=document.getElementById(`ci-${id}`),val=inp.value.trim();if(!val)return;inp.disabled=true;await API.post(`/posts/${id}/comments`,{content:val});inp.value='';inp.disabled=false;b.click();setTimeout(()=>b.click(),100);});document.getElementById(`ci-${id}`)?.addEventListener('keydown',e=>{if(e.key==='Enter')sec.querySelector('.send-c').click();});sec.querySelectorAll('.del-comment').forEach(d=>{d.onclick=async()=>{if(!confirm('Löschen?'))return;await API.del(`/comments/${d.dataset.cid}`);b.click();setTimeout(()=>b.click(),100);};});};});
         container.querySelectorAll('.edit-post').forEach(b=>{b.onclick=()=>{const card=b.closest('.feed-post'),cel=card.querySelector('.post-content'),raw=cel.dataset.raw||cel.textContent,role=cel.dataset.role||'member';cel.innerHTML=`<textarea class="form-textarea edit-ta" rows="3" style="width:100%;resize:vertical">${H.esc(raw)}</textarea><div class="flex gap-2 mt-2"><button class="btn btn-primary btn-sm save-edit" data-id="${b.dataset.id}">Speichern</button><button class="btn btn-ghost btn-sm cancel-edit">Abbrechen</button></div>`;cel.querySelector('.cancel-edit').onclick=()=>{cel.innerHTML=renderContent(raw,role);cel.dataset.raw=raw;};cel.querySelector('.save-edit').onclick=async()=>{const nv=cel.querySelector('.edit-ta').value.trim();if(!nv)return;const res=await API.patch(`/posts/${b.dataset.id}`,{content:nv});if(res){cel.innerHTML=renderContent(nv,role);cel.dataset.raw=nv;Toast.success('Aktualisiert');}};};});
@@ -177,8 +168,7 @@ Router.add('/posts/:id', async function(params,el){
     el.innerHTML='<div class="skeleton" style="height:200px"></div>';
     const data=await API.get(`/posts/${params.id}`);
     if(!data?.post){el.innerHTML='<div class="empty-state"><div class="icon">❌</div><h3>Nicht gefunden</h3><a href="/feed" data-link class="btn btn-primary mt-3">Zurück</a></div>';return;}
-    const p=data.post,comments=data.comments||[];
-    const aRole=p.author?.role||'member';
+    const p=data.post,comments=data.comments||[],aRole=p.author?.role||'member';
     const avatar=p.author?.avatar?`<img src="${H.esc(p.author.avatar)}" style="width:48px;height:48px;border-radius:50%;object-fit:cover">`:`<div class="avatar" style="width:48px;height:48px;font-size:18px">${(p.author?.name||'?')[0].toUpperCase()}</div>`;
     let media='';
     if(p.media_url&&p.media_type==='image')media=`<div style="margin:16px 0"><img src="${H.esc(p.media_url)}" style="max-width:100%;border-radius:8px" loading="lazy"></div>`;
@@ -186,15 +176,14 @@ Router.add('/posts/:id', async function(params,el){
 
     el.innerHTML=`<a href="/feed" data-link class="btn btn-ghost btn-sm mb-3">← Feed</a>
     <div class="card mb-4"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div><div class="font-semibold">${H.esc(p.author?.name||'')}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div></div>
-    <div style="white-space:pre-wrap;font-size:16px;line-height:1.6">${renderContent(p.content, aRole)}</div>${media}
-    <div class="flex gap-3 mt-4" style="border-top:1px solid var(--border);padding-top:12px">${reactionBar(p.id,p.my_reaction,p.reaction_counts)} <span class="text-sm text-muted" style="padding:8px">💬 ${p.comments_count}</span>
+    <div style="white-space:pre-wrap;font-size:16px;line-height:1.6">${renderContent(p.content,aRole)}</div>${media}
+    <div class="flex items-center gap-3 mt-4 flex-wrap" style="border-top:1px solid var(--border);padding-top:12px">${reactionBar(p.id,p.my_reaction,p.reaction_counts)} <span class="text-sm text-muted" style="padding:8px">💬 ${p.comments_count}</span>
     ${isAdmin?`<button class="btn btn-ghost btn-sm" id="detail-ai-comment" data-id="${p.id}">🤖 KI-Kommentar</button>`:''}</div></div></div>
     <div class="card"><div class="card-header"><h3>Kommentare</h3></div><div class="card-body">
     ${comments.map(c=>`<div class="flex gap-3 mb-4" style="padding-left:${c.parent_id?'32px':'0'}"><div class="avatar" style="width:32px;height:32px;font-size:13px;flex-shrink:0">${(c.author?.name||'?')[0].toUpperCase()}</div><div style="flex:1"><div class="text-sm"><strong>${H.esc(c.author?.name||'')}</strong> · ${H.ago(c.created_at)}</div><div style="margin-top:4px;white-space:pre-wrap">${renderContent(c.content,'member')}</div></div></div>`).join('')||'<p class="text-muted">Noch keine Kommentare.</p>'}
     <div class="flex gap-2 mt-4" style="border-top:1px solid var(--border);padding-top:16px"><input class="form-input" id="dc-input" placeholder="Kommentar..." style="flex:1"><button class="btn btn-primary" id="dc-send">Senden</button></div></div></div>`;
 
     el.addEventListener('click',e=>{const tag=e.target.closest('.hashtag');if(tag){e.preventDefault();Router.navigate('/feed');setTimeout(()=>{const si=document.getElementById('feed-search');if(si){si.value='#'+tag.dataset.tag;si.dispatchEvent(new Event('input',{bubbles:true}));}},200);}});
-    el.querySelectorAll('.react-trigger').forEach(b=>{b.onclick=()=>{const pk=b.parentElement.querySelector('.react-picker');pk.style.display=pk.style.display==='flex'?'none':'flex';}});
     el.querySelectorAll('.react-btn').forEach(b=>{b.onclick=async()=>{await API.post(`/posts/${b.dataset.id}/react`,{type:b.dataset.type});Router.navigate(`/posts/${params.id}`,true);}});
     const sendC=async()=>{const inp=el.querySelector('#dc-input'),v=inp.value.trim();if(!v)return;await API.post(`/posts/${params.id}/comments`,{content:v});Router.navigate(`/posts/${params.id}`,true);};
     el.querySelector('#dc-send').onclick=sendC;el.querySelector('#dc-input').onkeydown=e=>{if(e.key==='Enter')sendC();};
