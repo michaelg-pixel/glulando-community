@@ -1,10 +1,7 @@
 <?php
 /**
- * glulando.de — Community AI Controller v1.0
- * KI-Agent kommentiert Posts im Stil des Admins
- * - RAG-gestuetzt (Wissensdatenbank)
- * - Produktempfehlungen
- * - Admin-Stil/Prompt konfigurierbar
+ * glulando.de — Community AI Controller v1.1
+ * v1.1: + improveText endpoint with credit deduction
  */
 
 namespace Glulando\Controllers;
@@ -58,7 +55,84 @@ class CommunityAiController
         Response::success(null, 'Gespeichert.');
     }
 
-    /** POST /api/v1/admin/community-ai/comment/{postId} — Manuell KI-Kommentar generieren */
+    /**
+     * POST /api/v1/community/improve-text
+     * KI-Textverbesserung mit Credit-Abzug (WebApp-Ebene)
+     * Zugänglich für Admin UND Member
+     */
+    public function improveText(): void
+    {
+        $user = $this->auth();
+        $webapp = $this->webapp($user);
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+
+        $text = trim($input['text'] ?? '');
+        $linkedType = $input['linked_type'] ?? null;
+        $linkedName = $input['linked_name'] ?? null;
+
+        if (empty($text) && empty($linkedName)) {
+            Response::error('Text oder verknüpfter Inhalt erforderlich.', 422);
+            return;
+        }
+
+        // Credit-Check (WebApp-Ebene — Admin zahlt immer)
+        $credits = new CreditService();
+        $cost = $credits->getCost('community_post_improve', $webapp->id);
+
+        if (!$credits->webappHasCredits($webapp->id, $cost)) {
+            Response::error("Nicht genug Credits. Benötigt: {$cost}.", 402);
+            return;
+        }
+
+        // Prompt bauen
+        $typeLabels = ['course'=>'Videokurs','webinar'=>'Webinar','vsl'=>'VSL','coaching'=>'Group Coaching'];
+        if ($linkedName && !$text) {
+            $label = $typeLabels[$linkedType] ?? $linkedType;
+            $prompt = "Schreibe einen engagierenden Community-Post für meinen {$label} \"{$linkedName}\". Neugier wecken, klarer CTA, passende Hashtags. Antworte NUR mit dem Post-Text.";
+        } elseif ($linkedName && $text) {
+            $label = $typeLabels[$linkedType] ?? $linkedType;
+            $prompt = "Verbessere diesen Community-Post für meinen {$label} \"{$linkedName}\". Mach ihn klarer, engagierender, füge einen CTA und Hashtags hinzu. Antworte NUR mit dem verbesserten Text:\n\n{$text}";
+        } else {
+            $prompt = "Verbessere diesen Community-Post. Mach ihn klarer, engagierender und füge passende Hashtags hinzu. Antworte NUR mit dem verbesserten Text:\n\n{$text}";
+        }
+
+        // KI aufrufen
+        try {
+            $ai = new AiService();
+            $model = $ai->resolveModel($webapp->id, 'coaching');
+            $result = $ai->chat(
+                'Du bist ein Community-Experte. Schreibe engagierende, authentische Posts. Kein Marketing-Sprech. Duzen.',
+                [['role' => 'user', 'content' => $prompt]],
+                $model, $webapp->id, 0.8
+            );
+            $improved = trim($result['content'] ?? '');
+        } catch (\Throwable $e) {
+            error_log("CommunityAI improveText: " . $e->getMessage());
+            Response::error('KI nicht verfügbar.', 503);
+            return;
+        }
+
+        if (empty($improved)) {
+            Response::error('KI konnte keinen Text generieren.', 500);
+            return;
+        }
+
+        // Credits abziehen (WebApp-Ebene)
+        try {
+            $newBalance = $credits->deductWebapp($webapp->id, 'community_post_improve', 'KI Post-Verbesserung');
+        } catch (\Throwable $e) {
+            // Trotzdem Text liefern, aber Warnung
+            error_log("CommunityAI credit deduct failed: " . $e->getMessage());
+        }
+
+        Response::success([
+            'improved_text' => $improved,
+            'credits_used'  => $cost,
+            'balance'       => $newBalance ?? null,
+        ], 'Text verbessert.');
+    }
+
+    /** POST /api/v1/admin/community-ai/comment/{postId} */
     public function generateComment(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -69,27 +143,25 @@ class CommunityAiController
 
         $credits = new CreditService();
         $cost = $credits->getCost('community_ai_comment') ?: 1;
-        if (!$credits->hasCredits($user->sub, $webapp->id, $cost)) {
-            Response::error("Nicht genug Credits. Benoetigt: $cost.", 402);
+        if (!$credits->webappHasCredits($webapp->id, $cost)) {
+            Response::error("Nicht genug Credits. Benötigt: $cost.", 402);
         }
 
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$webapp->id]);
         $comment = $this->buildAiComment($post, $webapp->id, $cfg);
-
         if (!$comment) Response::error('KI konnte keinen Kommentar generieren.', 500);
 
-        // Admin-User als Kommentator
         $adminUser = $this->db->queryOne("SELECT id FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'admin' LIMIT 1", [$webapp->id]);
         $commenterId = $adminUser->id ?? $user->sub;
 
         $this->db->insert("INSERT INTO comments (post_id, user_id, content, created_at) VALUES (?, ?, ?, NOW())", [$postId, $commenterId, $comment]);
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, ai_commented = 1 WHERE id = ?", [$postId]);
-        $credits->deduct($user->sub, $webapp->id, 'community_ai_comment', "KI-Kommentar Post #{$postId}");
+        $credits->deductWebapp($webapp->id, 'community_ai_comment', "KI-Kommentar Post #{$postId}");
 
         Response::success(['comment' => $comment, 'post_id' => $postId], 'KI-Kommentar erstellt.');
     }
 
-    /** POST /api/v1/admin/community-ai/suggest-comment/{postId} — Nur Vorschlag, nicht posten */
+    /** POST /api/v1/admin/community-ai/suggest-comment/{postId} */
     public function suggestComment(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -107,57 +179,30 @@ class CommunityAiController
     {
         $ai = new AiService();
         $model = $ai->resolveModel($webappId, 'coaching');
-
-        // Admin-Info laden
         $admin = $this->db->queryOne("SELECT u.name, u.first_name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$webappId]);
         $adminName = $admin->first_name ?: $admin->name ?: 'Coach';
 
         $systemParts = [];
         $systemParts[] = "Du bist {$adminName}, Coach und Betreiber dieser Community.";
         $systemParts[] = "Du antwortest auf einen Community-Post eines Mitglieds.";
+        if ($cfg && !empty($cfg->comment_prompt)) $systemParts[] = "DEIN STIL UND ANWEISUNGEN:\n" . $cfg->comment_prompt;
+        if ($cfg && !empty($cfg->comment_style)) $systemParts[] = "TONALITAET: " . $cfg->comment_style;
 
-        if ($cfg && !empty($cfg->comment_prompt)) {
-            $systemParts[] = "DEIN STIL UND ANWEISUNGEN:\n" . $cfg->comment_prompt;
-        }
-        if ($cfg && !empty($cfg->comment_style)) {
-            $systemParts[] = "TONALITAET: " . $cfg->comment_style;
-        }
-
-        // RAG-Kontext
         if (!$cfg || $cfg->use_rag) {
-            try {
-                $rag = new RagService();
-                $chunks = $rag->retrieve($webappId, $post->content);
-                if (!empty($chunks)) {
-                    $systemParts[] = "RELEVANTES WISSEN AUS DEINER WISSENSDATENBANK:\n" . $rag->buildContextBlock($chunks);
-                }
+            try { $rag = new RagService(); $chunks = $rag->retrieve($webappId, $post->content);
+                if (!empty($chunks)) $systemParts[] = "RELEVANTES WISSEN:\n" . $rag->buildContextBlock($chunks);
             } catch (\Throwable $e) { error_log("CommunityAI RAG: " . $e->getMessage()); }
         }
-
-        // Produktempfehlungen
         if (!$cfg || $cfg->recommend_products) {
-            $products = $this->db->query(
-                "SELECT name, description, price_display, cta_text FROM product_catalog WHERE webapp_id = ? AND active = 1 ORDER BY sort_order ASC LIMIT 5",
-                [$webappId]
-            );
-            if (!empty($products)) {
-                $pList = array_map(fn($p) => "- {$p->name}: {$p->description} ({$p->price_display})", $products);
-                $systemParts[] = "DEINE PRODUKTE (empfehle nur wenn thematisch passend, nie aufdringlich):\n" . implode("\n", $pList);
-            }
+            $products = $this->db->query("SELECT name, description, price_display FROM product_catalog WHERE webapp_id = ? AND active = 1 ORDER BY sort_order ASC LIMIT 5", [$webappId]);
+            if (!empty($products)) { $pList = array_map(fn($p) => "- {$p->name}: {$p->description} ({$p->price_display})", $products);
+                $systemParts[] = "DEINE PRODUKTE (nur wenn thematisch passend):\n" . implode("\n", $pList); }
         }
+        $systemParts[] = "REGELN:\n- Warmherzig, persoenlich, kurz (2-4 Saetze).\n- Beziehe dich konkret auf den Post.\n- Stelle eine Folgefrage oder gib einen Tipp.\n- Kein Marketing-Sprech. Duzen.\n- NUR Kommentar-Text.";
 
-        $systemParts[] = "REGELN:\n- Antworte warmherzig, persoenlich und kurz (2-4 Saetze).\n- Beziehe dich konkret auf den Post-Inhalt.\n- Stelle eine Folgefrage oder gib einen Tipp.\n- Empfehle Produkte nur wenn es 100% passt.\n- Nutze du/dein. Kein Marketing-Sprech.\n- Antworte NUR mit dem Kommentar-Text, keine Meta-Infos.";
-
-        $systemPrompt = implode("\n\n", $systemParts);
-        $userMsg = "Post von {$post->author_name}:\n\n{$post->content}";
-
-        try {
-            $result = $ai->chat($systemPrompt, [['role' => 'user', 'content' => $userMsg]], $model, $webappId, 0.8);
+        try { $result = $ai->chat(implode("\n\n", $systemParts), [['role' => 'user', 'content' => "Post von {$post->author_name}:\n\n{$post->content}"]], $model, $webappId, 0.8);
             return trim($result['content'] ?? '');
-        } catch (\Throwable $e) {
-            error_log("CommunityAI Error: " . $e->getMessage());
-            return null;
-        }
+        } catch (\Throwable $e) { error_log("CommunityAI Error: " . $e->getMessage()); return null; }
     }
 
     private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
