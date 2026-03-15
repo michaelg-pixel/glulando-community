@@ -1,6 +1,6 @@
 /**
- * glulando — Community Post Scheduler v3.0
- * v3.0: Drag & Drop + Bild+Video gleichzeitig
+ * glulando — Community Post Scheduler v3.1
+ * v3.1: Mobile-Optimierung + Drag & Drop + Bild+Video gleichzeitig
  */
 
 Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, el) {
@@ -13,45 +13,85 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
 
     if (!document.getElementById('cal-dnd-style')) {
         const st = document.createElement('style'); st.id = 'cal-dnd-style';
-        st.textContent = `.voice-rec-bar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;background:linear-gradient(135deg,rgba(239,68,68,.06),rgba(239,68,68,.12));border:1px solid rgba(239,68,68,.2);margin-top:8px;animation:fadeIn .2s}.voice-rec-dot{width:10px;height:10px;border-radius:50%;background:#ef4444;animation:voice-blink 1s infinite}.voice-rec-waves{display:flex;align-items:center;gap:2px;height:20px}.voice-rec-waves span{width:3px;border-radius:2px;background:rgba(239,68,68,.5);animation:voice-wave .6s ease-in-out infinite}.voice-rec-waves span:nth-child(1){height:8px}.voice-rec-waves span:nth-child(2){height:14px;animation-delay:.1s}.voice-rec-waves span:nth-child(3){height:20px;animation-delay:.2s}.voice-rec-waves span:nth-child(4){height:12px;animation-delay:.3s}.voice-rec-waves span:nth-child(5){height:16px;animation-delay:.15s}@keyframes voice-blink{0%,100%{opacity:1}50%{opacity:.3}}@keyframes voice-wave{0%,100%{transform:scaleY(.4)}50%{transform:scaleY(1)}}@keyframes fadeIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.cal-day.drag-over{background:rgba(59,130,246,.15)!important;border-color:var(--primary)!important;box-shadow:inset 0 0 0 2px rgba(59,130,246,.3)}.cal-post[draggable=true]{cursor:grab}.cal-post[draggable=true]:active{cursor:grabbing;opacity:.6}.cal-post.dragging{opacity:.3}`;
+        st.textContent = `
+.voice-rec-bar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;background:linear-gradient(135deg,rgba(239,68,68,.06),rgba(239,68,68,.12));border:1px solid rgba(239,68,68,.2);margin-top:8px;animation:fadeIn .2s}
+.voice-rec-dot{width:10px;height:10px;border-radius:50%;background:#ef4444;animation:voice-blink 1s infinite}
+.voice-rec-waves{display:flex;align-items:center;gap:2px;height:20px}
+.voice-rec-waves span{width:3px;border-radius:2px;background:rgba(239,68,68,.5);animation:voice-wave .6s ease-in-out infinite}
+.voice-rec-waves span:nth-child(1){height:8px}.voice-rec-waves span:nth-child(2){height:14px;animation-delay:.1s}.voice-rec-waves span:nth-child(3){height:20px;animation-delay:.2s}.voice-rec-waves span:nth-child(4){height:12px;animation-delay:.3s}.voice-rec-waves span:nth-child(5){height:16px;animation-delay:.15s}
+@keyframes voice-blink{0%,100%{opacity:1}50%{opacity:.3}}
+@keyframes voice-wave{0%,100%{transform:scaleY(.4)}50%{transform:scaleY(1)}}
+@keyframes fadeIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.cal-day.drag-over{background:rgba(59,130,246,.15)!important;border-color:var(--primary)!important;box-shadow:inset 0 0 0 2px rgba(59,130,246,.3)}
+.cal-post[draggable=true]{cursor:grab}.cal-post[draggable=true]:active{cursor:grabbing;opacity:.6}.cal-post.dragging{opacity:.3}
+.cal-grid-wrap{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;font-size:13px}
+.cal-header-bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px}
+.cal-header-bar h1{margin:0;font-size:24px;font-weight:700}
+.cal-header-btns{display:flex;gap:8px;flex-wrap:wrap}
+.cal-modal-inner{max-width:520px;width:100%;max-height:90vh;max-height:90dvh;overflow-y:auto;background:var(--bg-card,#fff);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.2)}
+.cal-modal-footer{display:flex;justify-content:space-between;align-items:center;margin-top:20px;padding-top:16px;border-top:1px solid var(--border);flex-wrap:wrap;gap:8px}
+.cal-modal-footer-right{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:768px){
+  .cal-grid-wrap{gap:1px;font-size:11px}
+  .cal-day{min-height:52px!important;padding:3px!important;border-radius:6px!important}
+  .cal-day>div:first-child{font-size:11px!important}
+  .cal-post{font-size:10px!important;padding:1px 3px!important}
+  .cal-header-bar h1{font-size:18px}
+  .cal-header-btns .btn{font-size:12px;padding:5px 10px;min-height:32px}
+  .cal-header-btns #cal-best-time,.cal-header-btns #cal-ai-settings{display:none}
+  #cal-modal-overlay{padding:0!important;align-items:flex-end!important}
+  .cal-modal-inner{max-width:100%;max-height:95dvh;border-radius:16px 16px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.2)}
+  .cal-modal-footer{flex-direction:column;gap:10px}
+  .cal-modal-footer>div{width:100%;display:flex}
+  .cal-modal-footer-right{width:100%}
+  .cal-modal-footer-right .btn{flex:1;min-width:0;justify-content:center;font-size:12px;padding:8px 6px}
+  .cal-legend{gap:6px!important;font-size:10px!important}
+}
+@media(max-width:480px){
+  .cal-grid-wrap{gap:1px}
+  .cal-day{min-height:44px!important;padding:2px!important}
+  .cal-post{font-size:9px!important;padding:1px 2px!important;margin-top:1px!important;border-left-width:2px!important}
+  .cal-header-btns{width:100%}
+  .cal-header-btns #cal-new-post{flex:1}
+}`;
         document.head.appendChild(st);
     }
 
     el.innerHTML = `
-    <div class="flex justify-between items-center mb-4 flex-wrap gap-2">
-        <h1 class="page-title" style="margin:0">📅 Post-Kalender</h1>
-        <div class="flex gap-2">
+    <div class="cal-header-bar">
+        <h1>📅 Post-Kalender</h1>
+        <div class="cal-header-btns">
             <button class="btn btn-ghost btn-sm" id="cal-best-time">⏰ Beste Zeit</button>
-            <button class="btn btn-ghost btn-sm" id="cal-ai-settings">🤖 KI-Einstellungen</button>
-            <button class="btn btn-primary" id="cal-new-post">${icon('plus')} Post planen</button>
+            <button class="btn btn-ghost btn-sm" id="cal-ai-settings">🤖 KI</button>
+            <button class="btn btn-primary btn-sm" id="cal-new-post">${icon('plus')} Post planen</button>
         </div>
     </div>
     <div class="card"><div class="card-body" style="padding:12px">
         <div class="flex justify-between items-center mb-3">
             <button class="btn btn-ghost btn-sm" id="cal-prev">←</button>
-            <h3 id="cal-title" style="margin:0"></h3>
+            <h3 id="cal-title" style="margin:0;font-size:16px"></h3>
             <button class="btn btn-ghost btn-sm" id="cal-next">→</button>
         </div>
         <div id="cal-grid"></div>
-        <div class="flex gap-3 mt-3 flex-wrap" style="font-size:11px">
+        <div class="flex gap-3 mt-3 flex-wrap cal-legend" style="font-size:11px">
             <span>🔵 Geplant</span><span>🟢 Veröffentlicht</span><span>⚪ Entwurf</span><span>🔴 Fehler</span><span>🔁 Wiederkehrend</span>
         </div>
     </div></div>
 
     <div id="cal-modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:999;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(4px)">
-        <div style="max-width:520px;width:100%;max-height:90vh;overflow-y:auto;background:var(--bg-card,#fff);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.2)">
+        <div class="cal-modal-inner">
             <div style="padding:20px 24px 0"><div class="flex justify-between items-center">
                 <h3 id="modal-title" style="margin:0;font-size:18px">Post planen</h3>
                 <button class="btn btn-ghost btn-sm" id="modal-close-x" style="font-size:18px;width:32px;height:32px;padding:0;border-radius:50%">✕</button>
             </div></div>
             <div style="padding:16px 24px 24px">
-                <textarea class="form-textarea" id="modal-content" rows="4" placeholder="Was möchtest du teilen..." style="resize:vertical;border-radius:12px"></textarea>
+                <textarea class="form-textarea" id="modal-content" rows="3" placeholder="Was möchtest du teilen..." style="resize:vertical;border-radius:12px"></textarea>
                 <div id="voice-rec-indicator" style="display:none"></div>
                 <div class="flex gap-2 mt-3 flex-wrap" style="font-size:13px">
                     ${hasSR?'<button class="btn btn-ghost btn-sm" id="modal-voice-btn" style="border-radius:10px">🎤 Diktieren</button>':''}
                     <label class="btn btn-ghost btn-sm" style="cursor:pointer;border-radius:10px">🖼️ Bild<input type="file" id="modal-image-input" accept="image/*" style="display:none"></label>
-                    <label class="btn btn-ghost btn-sm" style="cursor:pointer;border-radius:10px">🎬 Video <span class="text-muted" style="font-size:10px">3 Cr.</span><input type="file" id="modal-video-input" accept="video/mp4,video/webm,video/quicktime" style="display:none"></label>
-                    <button class="btn btn-ghost btn-sm" id="modal-link-content" style="border-radius:10px">📚 Inhalt verknüpfen</button>
+                    <label class="btn btn-ghost btn-sm" style="cursor:pointer;border-radius:10px">🎬 Video<input type="file" id="modal-video-input" accept="video/mp4,video/webm,video/quicktime" style="display:none"></label>
+                    <button class="btn btn-ghost btn-sm" id="modal-link-content" style="border-radius:10px">📚 Verknüpfen</button>
                 </div>
                 <div id="modal-image-preview" style="display:none;margin-top:8px;position:relative">
                     <img id="modal-image-el" style="max-height:120px;border-radius:10px;width:100%;object-fit:cover">
@@ -101,15 +141,15 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
                     </div>
                 </div>
 
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:20px;padding-top:16px;border-top:1px solid var(--border);flex-wrap:wrap;gap:8px">
+                <div class="cal-modal-footer">
                     <div class="flex gap-2"><button class="btn btn-ghost btn-sm" id="modal-cancel" style="border-radius:10px">Abbrechen</button>
                         <button class="btn btn-ghost btn-sm text-danger" id="modal-delete" style="display:none;border-radius:10px">🗑️</button></div>
-                    <div class="flex gap-2 flex-wrap">
-                        <button class="btn btn-ghost btn-sm" id="modal-preview-toggle" style="border-radius:10px">👁️ Vorschau</button>
+                    <div class="cal-modal-footer-right">
+                        <button class="btn btn-ghost btn-sm" id="modal-preview-toggle" style="border-radius:10px">👁️</button>
                         <button class="btn btn-ghost btn-sm" id="modal-publish-now" style="display:none;border-radius:10px">🚀</button>
-                        <button class="btn btn-ghost btn-sm" id="modal-ai" style="border-radius:10px">✨ KI <span class="text-muted" style="font-size:10px">1 Cr.</span></button>
-                        <button class="btn btn-sm" id="modal-post-now" style="border-radius:10px;background:#22c55e;color:#fff">📤 Jetzt posten</button>
-                        <button class="btn btn-primary btn-sm" id="modal-save" style="border-radius:10px;min-width:90px">📅 Planen</button>
+                        <button class="btn btn-ghost btn-sm" id="modal-ai" style="border-radius:10px">✨ KI</button>
+                        <button class="btn btn-sm" id="modal-post-now" style="border-radius:10px;background:#22c55e;color:#fff">📤 Posten</button>
+                        <button class="btn btn-primary btn-sm" id="modal-save" style="border-radius:10px;min-width:80px">📅 Planen</button>
                     </div>
                 </div>
             </div>
@@ -169,11 +209,9 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     }
     el.querySelector('#modal-recurrence').onchange=e=>el.querySelector('#recurrence-end-wrap').style.display=e.target.value==='none'?'none':'block';
 
-    // ── Bild-Upload (KEIN mutual exclusion mehr!) ──
     el.querySelector('#modal-image-input').onchange=async e=>{const file=e.target.files[0];if(!file)return;if(file.size>5*1024*1024){Toast.error('Max 5 MB');return;}Toast.info('Bild wird hochgeladen...');const fd=new FormData();fd.append('file',file);fd.append('purpose','post');try{const res=await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){imageUrl=d.data.url;el.querySelector('#modal-image-el').src=imageUrl;el.querySelector('#modal-image-preview').style.display='block';Toast.success('Bild bereit!');updatePreview();}else Toast.error(d.message||'Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';};
     el.querySelector('#modal-image-remove').onclick=()=>{imageUrl=null;el.querySelector('#modal-image-preview').style.display='none';updatePreview();};
 
-    // ── Video-Upload (KEIN mutual exclusion mehr!) ──
     el.querySelector('#modal-video-input').onchange=async e=>{const file=e.target.files[0];if(!file)return;if(file.size>50*1024*1024){Toast.error('Max 50 MB');return;}Toast.info('Video wird hochgeladen...');const fd=new FormData();fd.append('file',file);fd.append('purpose','post_video');try{const res=await fetch(API.base+'/admin/upload/media',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){videoUrl=d.data.url;el.querySelector('#modal-video-el').src=videoUrl;el.querySelector('#modal-video-preview').style.display='block';Toast.success('Video bereit!');updatePreview();}else Toast.error(d.message||'Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';};
     el.querySelector('#modal-video-remove').onclick=()=>{videoUrl=null;el.querySelector('#modal-video-preview').style.display='none';updatePreview();};
 
@@ -185,7 +223,6 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
 
     async function loadMonth(){const key=`${year}-${String(month+1).padStart(2,'0')}`;el.querySelector('#cal-title').textContent=`${MONTHS[month]} ${year}`;const data=await API.get(`/admin/scheduled-posts?month=${key}`);calData=data?.calendar||{};renderGrid();}
 
-    // ═══ DRAG & DROP: Post auf neuen Tag verschieben ═══
     async function movePost(postId, fromDate, toDate){
         if(fromDate===toDate)return;
         const post=(calData[fromDate]||[]).find(p=>String(p.id)===String(postId));
@@ -202,21 +239,20 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     function renderGrid(){
         const first=new Date(year,month,1),lastDay=new Date(year,month+1,0).getDate();let startDow=first.getDay();startDow=startDow===0?6:startDow-1;
         const todayStr=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
-        let html='<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;font-size:13px">';
-        DAYS.forEach(d=>html+=`<div style="text-align:center;font-weight:600;padding:6px 0;color:var(--text-muted)">${d}</div>`);
+        const isMobile=window.innerWidth<=768;const maxChars=isMobile?12:26;
+        let html='<div class="cal-grid-wrap">';
+        DAYS.forEach(d=>html+=`<div style="text-align:center;font-weight:600;padding:4px 0;color:var(--text-muted)">${d}</div>`);
         for(let i=0;i<startDow;i++)html+='<div></div>';
         for(let d=1;d<=lastDay;d++){const ds=`${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;const isT=ds===todayStr,posts=calData[ds]||[];
         html+=`<div class="cal-day" data-date="${ds}" style="${isT?'background:rgba(59,130,246,.08);':''}${isT?'border:2px solid var(--primary);':'border:1px solid var(--border);'}border-radius:8px;min-height:70px;padding:4px;cursor:pointer;transition:background .15s,box-shadow .15s"><div style="font-weight:${isT?'700':'500'};font-size:12px;${isT?'color:var(--primary)':''}">${d}</div>`;
         posts.forEach(p=>{const c=sC[p.status]||'#9ca3af',rec=p.recurrence&&p.recurrence!=='none'?'🔁':'',lk=p.linked_type?(typeIcons[p.linked_type]||''):'',canDrag=p.status!=='published';
-        html+=`<div class="cal-post" data-id="${p.id}" ${canDrag?'draggable="true"':''} style="background:${c}20;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;margin-top:2px;font-size:11px;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transition:opacity .15s" title="${H.esc(p.content)}">${rec}${lk}${H.esc(p.content.substring(0,26))}</div>`;});
+        html+=`<div class="cal-post" data-id="${p.id}" ${canDrag?'draggable="true"':''} style="background:${c}20;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;margin-top:2px;font-size:11px;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transition:opacity .15s" title="${H.esc(p.content)}">${rec}${lk}${H.esc(p.content.substring(0,maxChars))}</div>`;});
         html+='</div>';}html+='</div>';
         el.querySelector('#cal-grid').innerHTML=html;
 
-        // ── Click events ──
         el.querySelectorAll('.cal-day').forEach(d=>d.addEventListener('click',e=>{if(e.target.closest('.cal-post'))return;openModal(null,d.dataset.date);}));
         el.querySelectorAll('.cal-post').forEach(p=>p.addEventListener('click',e=>{e.stopPropagation();const date=p.closest('.cal-day').dataset.date;const post=(calData[date]||[]).find(x=>String(x.id)===String(p.dataset.id));if(post)openModal(post,date);}));
 
-        // ── Drag & Drop events ──
         el.querySelectorAll('.cal-post[draggable=true]').forEach(p=>{
             p.addEventListener('dragstart',e=>{dragPostId=p.dataset.id;dragFromDate=p.closest('.cal-day').dataset.date;p.classList.add('dragging');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragPostId);});
             p.addEventListener('dragend',()=>{p.classList.remove('dragging');el.querySelectorAll('.cal-day.drag-over').forEach(d=>d.classList.remove('drag-over'));});
@@ -277,7 +313,7 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         const btn=el.querySelector('#modal-post-now');btn.disabled=true;btn.textContent='⏳...';
         const body={content,...buildBody()};
         try{const res=await API.post('/posts',body);if(res){Toast.success('✅ Sofort veröffentlicht!');closeModal();loadMonth();}}catch{Toast.error('Fehler beim Posten');}
-        btn.disabled=false;btn.textContent='📤 Jetzt posten';
+        btn.disabled=false;btn.textContent='📤 Posten';
     };
 
     el.querySelector('#modal-delete').onclick=async()=>{if(!confirm('Löschen?'))return;await API.del(`/admin/scheduled-posts/${editId}`);Toast.success('Gelöscht');closeModal();loadMonth();};
@@ -289,7 +325,7 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         btn.disabled=true;btn.innerHTML='⏳...';
         const body={text};if(linkedContent){body.linked_type=linkedContent.type;body.linked_name=linkedContent.name;}
         try{const res=await API.post('/community/improve-text',body);if(res?.improved_text){ta.value=res.improved_text;updatePreview();Toast.success(`✨ Verbessert! (${res.credits_used||1} Credit)`);}else if(res?.message?.includes('Credits')){Toast.error(res.message);}else Toast.error('KI nicht verfügbar');}catch(e){Toast.error(e?.message||'KI-Fehler');}
-        btn.disabled=false;btn.innerHTML='✨ KI <span class="text-muted" style="font-size:10px">1 Cr.</span>';
+        btn.disabled=false;btn.innerHTML='✨ KI';
     };
 
     el.querySelector('#cal-new-post').onclick=()=>{openModal(null,`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`);};
