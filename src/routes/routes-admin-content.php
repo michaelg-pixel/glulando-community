@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Admin Content Routes v1.1
- * + Scheduled Posts (Community-Kalender)
+ * glulando — Admin Content Routes v1.2
+ * + Community AI (KI-Kommentare) + Best-Time + Video Upload
  */
 
 use Glulando\Controllers\CourseController;
@@ -15,6 +15,7 @@ use Glulando\Controllers\QuizRagController;
 use Glulando\Controllers\QuizLinkController;
 use Glulando\Controllers\CertificateController;
 use Glulando\Controllers\ScheduledPostController;
+use Glulando\Controllers\CommunityAiController;
 
 return function ($r) {
     // Courses
@@ -62,10 +63,17 @@ return function ($r) {
 
     // Scheduled Posts (Community-Kalender)
     $r->get('/scheduled-posts', [ScheduledPostController::class, 'index']);
+    $r->get('/scheduled-posts/best-time', [ScheduledPostController::class, 'bestTime']);
     $r->post('/scheduled-posts', [ScheduledPostController::class, 'store']);
     $r->patch('/scheduled-posts/{id}', [ScheduledPostController::class, 'update']);
     $r->delete('/scheduled-posts/{id}', [ScheduledPostController::class, 'destroy']);
     $r->post('/scheduled-posts/{id}/publish', [ScheduledPostController::class, 'publishNow']);
+
+    // Community AI (KI-Kommentare)
+    $r->get('/community-ai/config', [CommunityAiController::class, 'getConfig']);
+    $r->post('/community-ai/config', [CommunityAiController::class, 'saveConfig']);
+    $r->post('/community-ai/comment/{postId}', [CommunityAiController::class, 'generateComment']);
+    $r->post('/community-ai/suggest-comment/{postId}', [CommunityAiController::class, 'suggestComment']);
 
     // Quizzes
     $r->post('/quizzes/suggest-question', [QuizRagController::class, 'suggestQuestion']);
