@@ -2,6 +2,7 @@
    glulando Design System — app.css v2.2 MOBILE-FIRST
    Farben: Blau (#1E40AF) + Weiß + Dark Mode
    Font: Inter
+   UPDATE 15.03.2026: Integration Cards Mobile Fix
    UPDATE 06.03.2026: Immersive Mode Layout Fix
    UPDATE 04.03.2026: Sidebar Scrollbar Styling
    UPDATE 28.02.2026: Komplette Mobile-Optimierung
@@ -187,8 +188,6 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 
 /* ═══════════════════════════════════════════════════
    IMMERSIVE MODE — Video/Webinar Player
-   Stellt sicher dass der Player exakt 100dvh einnimmt
-   und kein Padding/Margin den Input abschneidet
    ═══════════════════════════════════════════════════ */
 body.gl-immersive { overflow: hidden; height: 100dvh; }
 body.gl-immersive .main-content {
@@ -245,6 +244,11 @@ body.gl-immersive .page-content {
 .card-header h3 { font-size: 16px; font-weight: 600; }
 .card-body { padding: 20px; }
 .card-footer { padding: 16px 20px; border-top: 1px solid var(--border); }
+
+/* ─── Integration Card Layout ────────────────────── */
+.int-card-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.int-card-info { flex: 1; min-width: 0; }
+.int-card-actions { display: flex; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
 
 /* ═══════════════════════════════════════════════════
    KPI CARDS
@@ -638,6 +642,9 @@ body.dark .gc-msg--ai .gc-msg__body { background:#064E3B; }
     .gc-room__body { flex-direction:column; }
     .gc-msg__body { max-width:90%; }
     .admin-gc__grid { grid-template-columns:1fr; }
+    /* Integration Cards: stack on mobile */
+    .int-card-row { flex-direction: column; align-items: stretch; }
+    .int-card-actions { justify-content: flex-start; }
 }
 
 /* ═══════════════════════════════════════════════════
