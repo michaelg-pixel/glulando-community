@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v4.4 (Auth Required)
- * v4.4: + Community AI improve-text endpoint
+ * glulando — Member Routes v4.5 (Auth Required)
+ * v4.5: + Post-Bookmark routes
  */
 
 use Glulando\Controllers\AuthController;
@@ -89,6 +89,8 @@ return function ($router) {
         $r->post('/posts/{id}/like', [LikeController::class, 'toggle']);
         $r->post('/posts/{id}/react', [LikeController::class, 'react']);
         $r->post('/posts/{id}/pin', [PostController::class, 'pin']);
+        $r->post('/posts/{id}/bookmark', [PostController::class, 'toggleBookmark']);
+        $r->get('/bookmarks', [PostController::class, 'bookmarks']);
         $r->post('/posts/{id}/comments', [CommentController::class, 'create']);
         $r->patch('/comments/{id}', [CommentController::class, 'update']);
         $r->delete('/comments/{id}', [CommentController::class, 'delete']);
