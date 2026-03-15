@@ -1,5 +1,6 @@
 /**
- * glulando — Community Post Scheduler v2.6
+ * glulando — Community Post Scheduler v2.7
+ * v2.7: Fix Content-Picker (API response extraction)
  * v2.6: Live Feed-Vorschau (Card mit Video, Hashtags, Avatar)
  */
 
@@ -77,7 +78,6 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
                 </div>
                 <div id="recurrence-end-wrap" style="display:none" class="mt-2"><label class="text-sm text-muted" style="font-size:12px">Wiederholung endet am</label><input type="date" class="form-input" id="modal-recurrence-end" style="border-radius:10px"></div>
 
-                <!-- ══ LIVE FEED-VORSCHAU ══ -->
                 <div id="modal-preview" style="display:none;margin-top:16px">
                     <div class="flex items-center gap-2 mb-2">
                         <span style="font-size:13px;font-weight:600;color:var(--text-muted)">👁️ So sieht der Post im Feed aus:</span>
@@ -97,9 +97,13 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
                         <div id="preview-video-wrap" style="display:none">
                             <video id="preview-video-el" style="width:100%;max-height:300px;object-fit:contain;background:#000" controls playsinline preload="metadata"></video>
                         </div>
-                        <div style="padding:12px 16px;border-top:1px solid var(--border);display:flex;gap:12px;align-items:center">
-                            <span style="font-size:13px;opacity:.6">🤍 0</span>
-                            <span style="font-size:13px;opacity:.6">💬 0</span>
+                        <div style="padding:12px 16px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:center">
+                            <span style="font-size:14px;padding:3px 8px;background:var(--bg-hover,#f3f4f6);border-radius:20px">❤️</span>
+                            <span style="font-size:14px;padding:3px 8px;background:var(--bg-hover,#f3f4f6);border-radius:20px">🔥</span>
+                            <span style="font-size:14px;padding:3px 8px;background:var(--bg-hover,#f3f4f6);border-radius:20px">💡</span>
+                            <span style="font-size:14px;padding:3px 8px;background:var(--bg-hover,#f3f4f6);border-radius:20px">👏</span>
+                            <span style="font-size:14px;padding:3px 8px;background:var(--bg-hover,#f3f4f6);border-radius:20px">🎯</span>
+                            <span style="font-size:13px;opacity:.5;margin-left:4px">💬 0</span>
                         </div>
                     </div>
                 </div>
@@ -126,7 +130,6 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     const typeIcons={course:'🎓',webinar:'🎙️',vsl:'🎬',coaching:'👥'};
     const typeLabels={course:'Videokurs',webinar:'Webinar',vsl:'VSL',coaching:'Group Coaching'};
 
-    // ── Render hashtags for preview ──
     function renderPreviewText(text){
         if(!text)return'<span class="text-muted" style="font-style:italic">Noch kein Text...</span>';
         let s=H.esc(text);
@@ -134,24 +137,23 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         s=s.replace(/@(\w{2,30})/g,'<span style="color:var(--primary);font-weight:600">@$1</span>');
         return s;
     }
-
     function updatePreview(){
         const p=el.querySelector('#modal-preview');if(p.style.display==='none')return;
         el.querySelector('#preview-text').innerHTML=renderPreviewText(el.querySelector('#modal-content').value);
         const vw=el.querySelector('#preview-video-wrap');
-        if(videoUrl){vw.style.display='block';el.querySelector('#preview-video-el').src=videoUrl;}
-        else vw.style.display='none';
+        if(videoUrl){vw.style.display='block';el.querySelector('#preview-video-el').src=videoUrl;}else vw.style.display='none';
     }
 
-    // Content Linking
+    // ── Content Linking (FIX: extract arrays from API response) ──
+    function toArr(res, key){ const a=res?.[key]; return Array.isArray(a)?a:Array.isArray(res?.data)?res.data:Array.isArray(res)?res:[]; }
     async function loadContentItems(){
         if(contentItems)return contentItems;
-        const [courses,webinars,vsls,coaching]=await Promise.all([API.get('/admin/courses').catch(()=>null),API.get('/admin/webinars').catch(()=>null),API.get('/admin/vsls').catch(()=>null),API.get('/admin/group-coaching').catch(()=>null)]);
+        const [cRes,wRes,vRes,gRes]=await Promise.all([API.get('/admin/courses').catch(()=>null),API.get('/admin/webinars').catch(()=>null),API.get('/admin/vsls').catch(()=>null),API.get('/admin/group-coaching').catch(()=>null)]);
         contentItems=[];
-        (courses?.data||courses||[]).forEach(c=>contentItems.push({id:c.id,type:'course',name:c.title||c.name||'Kurs',desc:c.description||''}));
-        (webinars?.data||webinars||[]).forEach(w=>contentItems.push({id:w.id,type:'webinar',name:w.title||w.name||'Webinar',desc:w.description||''}));
-        (vsls?.data||vsls||[]).forEach(v=>contentItems.push({id:v.id,type:'vsl',name:v.title||v.name||'VSL',desc:v.description||''}));
-        (coaching?.data||coaching||[]).forEach(g=>contentItems.push({id:g.id,type:'coaching',name:g.title||g.name||'Coaching',desc:g.description||''}));
+        toArr(cRes,'courses').forEach(c=>contentItems.push({id:c.id,type:'course',name:c.title||'Kurs',desc:c.description||''}));
+        toArr(wRes,'webinars').forEach(w=>contentItems.push({id:w.id,type:'webinar',name:w.title||'Webinar',desc:w.description||''}));
+        toArr(vRes,'vsls').forEach(v=>contentItems.push({id:v.id,type:'vsl',name:v.title||'VSL',desc:v.description||''}));
+        toArr(gRes,'rooms').forEach(g=>contentItems.push({id:g.id,type:'coaching',name:g.title||'Coaching',desc:g.description||''}));
         return contentItems;
     }
     function renderLinkedBadge(){const b=el.querySelector('#linked-badge');if(!linkedContent){b.style.display='none';return;}b.style.display='block';el.querySelector('#linked-icon').textContent=typeIcons[linkedContent.type]||'📄';el.querySelector('#linked-name').textContent=linkedContent.name;el.querySelector('#linked-type-label').textContent=`(${typeLabels[linkedContent.type]||linkedContent.type})`;}
@@ -159,6 +161,7 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     el.querySelector('#modal-link-content').onclick=async()=>{
         const picker=el.querySelector('#content-picker');if(picker.style.display!=='none'){picker.style.display='none';return;}
         picker.style.display='block';const list=el.querySelector('#content-picker-list');list.innerHTML='<div class="text-sm text-muted">Lade...</div>';
+        contentItems=null; // force reload
         const items=await loadContentItems();
         if(!items.length){list.innerHTML='<div class="text-sm text-muted">Noch keine Inhalte erstellt.</div>';return;}
         list.innerHTML=items.map((it,i)=>`<div class="content-pick-item" data-idx="${i}" style="padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:8px;transition:background .15s;margin-bottom:2px" onmouseover="this.style.background='var(--bg-hover,#f3f4f6)'" onmouseout="this.style.background=''"><span style="font-size:18px">${typeIcons[it.type]||'📄'}</span><div style="min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${H.esc(it.name)}</div><div class="text-muted" style="font-size:11px">${typeLabels[it.type]}</div></div></div>`).join('');
@@ -166,7 +169,6 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     };
     el.querySelector('#content-picker-close').onclick=()=>el.querySelector('#content-picker').style.display='none';
 
-    // Voice Input v2
     if(hasSR){
         const SRClass=window.SpeechRecognition||window.webkitSpeechRecognition;let vrec=null,vListening=false,vTimer=null,vSeconds=0,vInterval=null;
         const vBtn=el.querySelector('#modal-voice-btn'),vTa=el.querySelector('#modal-content'),vInd=el.querySelector('#voice-rec-indicator');
@@ -176,15 +178,11 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         function stopVoice(){vListening=false;clearTimeout(vTimer);try{vrec?.stop();}catch(_){}vrec=null;vBtn.textContent='🎤 Diktieren';vBtn.style.background='';vBtn.style.color='';hideRecBar();}
     }
     el.querySelector('#modal-recurrence').onchange=e=>el.querySelector('#recurrence-end-wrap').style.display=e.target.value==='none'?'none':'block';
-
     el.querySelector('#modal-video-input').onchange=async e=>{const file=e.target.files[0];if(!file)return;if(file.size>50*1024*1024){Toast.error('Max 50 MB');return;}Toast.info('Video wird hochgeladen...');const fd=new FormData();fd.append('file',file);fd.append('purpose','post_video');try{const res=await fetch(API.base+'/admin/upload/media',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){videoUrl=d.data.url;el.querySelector('#modal-video-el').src=videoUrl;el.querySelector('#modal-video-preview').style.display='block';Toast.success('Video bereit!');updatePreview();}else Toast.error(d.message||'Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';};
     el.querySelector('#modal-video-remove').onclick=()=>{videoUrl=null;el.querySelector('#modal-video-preview').style.display='none';updatePreview();};
-
-    // Live-Vorschau toggle + auto-update
     el.querySelector('#modal-preview-toggle').onclick=()=>{const p=el.querySelector('#modal-preview');const show=p.style.display==='none';p.style.display=show?'block':'none';if(show)updatePreview();};
     el.querySelector('#preview-close').onclick=()=>{el.querySelector('#modal-preview').style.display='none';};
     el.querySelector('#modal-content').addEventListener('input',()=>{updatePreview();});
-
     el.querySelector('#cal-best-time').onclick=async()=>{const data=await API.get('/admin/scheduled-posts/best-time');if(!data?.suggestions?.length){Toast.info('Noch keine Daten');return;}Toast.success('Beste Zeiten:\n'+data.suggestions.map(s=>`${s.day} ${s.hour} (${s.engagement})`).join('\n'));};
     el.querySelector('#cal-ai-settings').onclick=()=>Router.navigate('/admin/community-ai');
 
@@ -238,7 +236,6 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         else{await API.post('/admin/scheduled-posts',body);Toast.success('Post geplant!');}
         btn.disabled=false;closeModal();loadMonth();
     };
-
     el.querySelector('#modal-post-now').onclick=async()=>{
         const content=el.querySelector('#modal-content').value.trim();
         if(!content&&!videoUrl){Toast.error('Inhalt erforderlich');return;}
@@ -247,7 +244,6 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         try{const res=await API.post('/posts',body);if(res){Toast.success('✅ Sofort veröffentlicht!');closeModal();loadMonth();}}catch{Toast.error('Fehler beim Posten');}
         btn.disabled=false;btn.textContent='📤 Jetzt posten';
     };
-
     el.querySelector('#modal-delete').onclick=async()=>{if(!confirm('Löschen?'))return;await API.del(`/admin/scheduled-posts/${editId}`);Toast.success('Gelöscht');closeModal();loadMonth();};
     el.querySelector('#modal-publish-now').onclick=async()=>{if(!confirm('Geplanten Post jetzt veröffentlichen?'))return;await API.post(`/admin/scheduled-posts/${editId}/publish`);Toast.success('Veröffentlicht!');closeModal();loadMonth();};
 
@@ -266,7 +262,6 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     await loadMonth();
 },{auth:true,role:'admin'});
 
-// ═══════════════════════════════════════════════════
 Router.add('/admin/community-ai', async function(_,el){
     Layout.setTitle('Community KI');el.innerHTML='<div class="skeleton" style="height:200px"></div>';
     const data=await API.get('/admin/community-ai/config');const cfg=data?.config||{};
