@@ -1,6 +1,6 @@
 /**
- * glulando — Community Post Scheduler v2.8
- * v2.8: + Bild-Upload zurück, Salespage-Verlinkung
+ * glulando — Community Post Scheduler v3.0
+ * v3.0: Drag & Drop + Bild+Video gleichzeitig
  */
 
 Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, el) {
@@ -11,9 +11,9 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     const userName = State.user?.name||'Admin';
     const userInit = userName[0].toUpperCase();
 
-    if (!document.getElementById('voice-rec-style')) {
-        const st = document.createElement('style'); st.id = 'voice-rec-style';
-        st.textContent = `.voice-rec-bar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;background:linear-gradient(135deg,rgba(239,68,68,.06),rgba(239,68,68,.12));border:1px solid rgba(239,68,68,.2);margin-top:8px;animation:fadeIn .2s}.voice-rec-dot{width:10px;height:10px;border-radius:50%;background:#ef4444;animation:voice-blink 1s infinite}.voice-rec-waves{display:flex;align-items:center;gap:2px;height:20px}.voice-rec-waves span{width:3px;border-radius:2px;background:rgba(239,68,68,.5);animation:voice-wave .6s ease-in-out infinite}.voice-rec-waves span:nth-child(1){height:8px}.voice-rec-waves span:nth-child(2){height:14px;animation-delay:.1s}.voice-rec-waves span:nth-child(3){height:20px;animation-delay:.2s}.voice-rec-waves span:nth-child(4){height:12px;animation-delay:.3s}.voice-rec-waves span:nth-child(5){height:16px;animation-delay:.15s}@keyframes voice-blink{0%,100%{opacity:1}50%{opacity:.3}}@keyframes voice-wave{0%,100%{transform:scaleY(.4)}50%{transform:scaleY(1)}}@keyframes fadeIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}`;
+    if (!document.getElementById('cal-dnd-style')) {
+        const st = document.createElement('style'); st.id = 'cal-dnd-style';
+        st.textContent = `.voice-rec-bar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;background:linear-gradient(135deg,rgba(239,68,68,.06),rgba(239,68,68,.12));border:1px solid rgba(239,68,68,.2);margin-top:8px;animation:fadeIn .2s}.voice-rec-dot{width:10px;height:10px;border-radius:50%;background:#ef4444;animation:voice-blink 1s infinite}.voice-rec-waves{display:flex;align-items:center;gap:2px;height:20px}.voice-rec-waves span{width:3px;border-radius:2px;background:rgba(239,68,68,.5);animation:voice-wave .6s ease-in-out infinite}.voice-rec-waves span:nth-child(1){height:8px}.voice-rec-waves span:nth-child(2){height:14px;animation-delay:.1s}.voice-rec-waves span:nth-child(3){height:20px;animation-delay:.2s}.voice-rec-waves span:nth-child(4){height:12px;animation-delay:.3s}.voice-rec-waves span:nth-child(5){height:16px;animation-delay:.15s}@keyframes voice-blink{0%,100%{opacity:1}50%{opacity:.3}}@keyframes voice-wave{0%,100%{transform:scaleY(.4)}50%{transform:scaleY(1)}}@keyframes fadeIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}.cal-day.drag-over{background:rgba(59,130,246,.15)!important;border-color:var(--primary)!important;box-shadow:inset 0 0 0 2px rgba(59,130,246,.3)}.cal-post[draggable=true]{cursor:grab}.cal-post[draggable=true]:active{cursor:grabbing;opacity:.6}.cal-post.dragging{opacity:.3}`;
         document.head.appendChild(st);
     }
 
@@ -54,12 +54,12 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
                     <button class="btn btn-ghost btn-sm" id="modal-link-content" style="border-radius:10px">📚 Inhalt verknüpfen</button>
                 </div>
                 <div id="modal-image-preview" style="display:none;margin-top:8px;position:relative">
-                    <img id="modal-image-el" style="max-height:140px;border-radius:10px;width:100%;object-fit:cover">
-                    <button class="btn btn-ghost btn-sm" id="modal-image-remove" style="position:absolute;top:6px;right:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:28px;height:28px;padding:0;font-size:14px">✕</button>
+                    <img id="modal-image-el" style="max-height:120px;border-radius:10px;width:100%;object-fit:cover">
+                    <button class="btn btn-ghost btn-sm" id="modal-image-remove" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:26px;height:26px;padding:0;font-size:13px">✕</button>
                 </div>
                 <div id="modal-video-preview" style="display:none;margin-top:8px;position:relative">
-                    <video id="modal-video-el" style="max-height:140px;border-radius:10px;width:100%;object-fit:cover" controls preload="metadata"></video>
-                    <button class="btn btn-ghost btn-sm" id="modal-video-remove" style="position:absolute;top:6px;right:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:28px;height:28px;padding:0;font-size:14px">✕</button>
+                    <video id="modal-video-el" style="max-height:120px;border-radius:10px;width:100%;object-fit:cover" controls preload="metadata"></video>
+                    <button class="btn btn-ghost btn-sm" id="modal-video-remove" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:26px;height:26px;padding:0;font-size:13px">✕</button>
                 </div>
                 <div id="content-picker" style="display:none;margin-top:10px;border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--bg-hover,#fafafa)">
                     <div class="flex justify-between items-center mb-2"><span class="text-sm font-semibold">Inhalt auswählen</span>
@@ -84,28 +84,19 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
 
                 <div id="modal-preview" style="display:none;margin-top:16px">
                     <div class="flex items-center gap-2 mb-2">
-                        <span style="font-size:13px;font-weight:600;color:var(--text-muted)">👁️ So sieht der Post im Feed aus:</span>
+                        <span style="font-size:13px;font-weight:600;color:var(--text-muted)">👁️ Feed-Vorschau:</span>
                         <button class="btn btn-ghost btn-sm" id="preview-close" style="width:22px;height:22px;padding:0;font-size:12px;border-radius:50%;margin-left:auto">✕</button>
                     </div>
                     <div style="border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--bg-card,#fff);box-shadow:0 1px 3px rgba(0,0,0,.06)">
-                        <div style="padding:16px">
-                            <div class="flex items-center gap-3 mb-3">
-                                <div class="avatar" style="width:40px;height:40px;font-size:16px;flex-shrink:0">${userInit}</div>
-                                <div style="flex:1;min-width:0">
-                                    <div class="font-semibold" style="font-size:14px">${H.esc(userName)} <span class="badge badge-info" style="font-size:10px">Coach</span></div>
-                                    <div class="text-sm text-muted">Gerade eben</div>
-                                </div>
-                            </div>
-                            <div id="preview-text" style="white-space:pre-wrap;word-break:break-word;line-height:1.6;font-size:14px"></div>
-                        </div>
+                        <div style="padding:14px"><div class="flex items-center gap-3 mb-3"><div class="avatar" style="width:36px;height:36px;font-size:14px;flex-shrink:0">${userInit}</div><div><div class="font-semibold" style="font-size:13px">${H.esc(userName)} <span class="badge badge-info" style="font-size:9px">Coach</span></div><div class="text-sm text-muted" style="font-size:11px">Gerade eben</div></div></div>
+                            <div id="preview-text" style="white-space:pre-wrap;word-break:break-word;line-height:1.5;font-size:13px"></div></div>
                         <div id="preview-media-wrap" style="display:none"></div>
-                        <div style="padding:12px 16px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:center">
-                            <span style="font-size:14px;padding:3px 8px;background:var(--bg-hover,#f3f4f6);border-radius:20px">❤️</span>
-                            <span style="font-size:14px;padding:3px 8px;background:var(--bg-hover,#f3f4f6);border-radius:20px">🔥</span>
-                            <span style="font-size:14px;padding:3px 8px;background:var(--bg-hover,#f3f4f6);border-radius:20px">💡</span>
-                            <span style="font-size:14px;padding:3px 8px;background:var(--bg-hover,#f3f4f6);border-radius:20px">👏</span>
-                            <span style="font-size:14px;padding:3px 8px;background:var(--bg-hover,#f3f4f6);border-radius:20px">🎯</span>
-                            <span style="font-size:13px;opacity:.5;margin-left:4px">💬 0</span>
+                        <div style="padding:10px 14px;border-top:1px solid var(--border);display:flex;gap:6px">
+                            <span style="font-size:13px;padding:2px 7px;background:var(--bg-hover,#f3f4f6);border-radius:16px">❤️</span>
+                            <span style="font-size:13px;padding:2px 7px;background:var(--bg-hover,#f3f4f6);border-radius:16px">🔥</span>
+                            <span style="font-size:13px;padding:2px 7px;background:var(--bg-hover,#f3f4f6);border-radius:16px">💡</span>
+                            <span style="font-size:13px;padding:2px 7px;background:var(--bg-hover,#f3f4f6);border-radius:16px">👏</span>
+                            <span style="font-size:13px;padding:2px 7px;background:var(--bg-hover,#f3f4f6);border-radius:16px">🎯</span>
                         </div>
                     </div>
                 </div>
@@ -125,7 +116,7 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         </div>
     </div>`;
 
-    let calData={},editId=null,videoUrl=null,imageUrl=null,linkedContent=null,contentItems=null;
+    let calData={},editId=null,videoUrl=null,imageUrl=null,linkedContent=null,contentItems=null,dragPostId=null,dragFromDate=null;
     const MONTHS=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
     const DAYS=['Mo','Di','Mi','Do','Fr','Sa','So'];
     const sC={scheduled:'var(--primary)',published:'#22c55e',draft:'#9ca3af',failed:'#ef4444'};
@@ -134,29 +125,26 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
 
     function renderPreviewText(text){
         if(!text)return'<span class="text-muted" style="font-style:italic">Noch kein Text...</span>';
-        let s=H.esc(text);
-        s=s.replace(/#(\w{2,30})/g,'<span style="color:var(--primary);font-weight:600">#$1</span>');
-        s=s.replace(/@(\w{2,30})/g,'<span style="color:var(--primary);font-weight:600">@$1</span>');
-        return s;
+        let s=H.esc(text);s=s.replace(/#(\w{2,30})/g,'<span style="color:var(--primary);font-weight:600">#$1</span>');s=s.replace(/@(\w{2,30})/g,'<span style="color:var(--primary);font-weight:600">@$1</span>');return s;
     }
     function updatePreview(){
         const p=el.querySelector('#modal-preview');if(p.style.display==='none')return;
         el.querySelector('#preview-text').innerHTML=renderPreviewText(el.querySelector('#modal-content').value);
-        const mw=el.querySelector('#preview-media-wrap');
-        if(videoUrl){mw.style.display='block';mw.innerHTML=`<video src="${videoUrl}" style="width:100%;max-height:300px;object-fit:contain;background:#000" controls playsinline preload="metadata"></video>`;}
-        else if(imageUrl){mw.style.display='block';mw.innerHTML=`<img src="${imageUrl}" style="width:100%;max-height:300px;object-fit:contain">`;}
-        else{mw.style.display='none';mw.innerHTML='';}
+        const mw=el.querySelector('#preview-media-wrap');let html='';
+        if(imageUrl)html+=`<img src="${imageUrl}" style="width:100%;max-height:220px;object-fit:contain">`;
+        if(videoUrl)html+=`<video src="${videoUrl}" style="width:100%;max-height:220px;object-fit:contain;background:#000" controls playsinline preload="metadata"></video>`;
+        if(html){mw.style.display='block';mw.innerHTML=html;}else{mw.style.display='none';mw.innerHTML='';}
     }
 
-    function toArr(res, key){ const a=res?.[key]; return Array.isArray(a)?a:Array.isArray(res?.data)?res.data:Array.isArray(res)?res:[]; }
+    function toArr(res, key){const a=res?.[key];return Array.isArray(a)?a:Array.isArray(res?.data)?res.data:Array.isArray(res)?res:[];}
     async function loadContentItems(){
         if(contentItems)return contentItems;
         const [cRes,wRes,vRes,gRes]=await Promise.all([API.get('/admin/courses').catch(()=>null),API.get('/admin/webinars').catch(()=>null),API.get('/admin/vsls').catch(()=>null),API.get('/admin/group-coaching').catch(()=>null)]);
         contentItems=[];
-        toArr(cRes,'courses').forEach(c=>contentItems.push({id:c.id,type:'course',name:c.title||'Kurs',desc:c.description||''}));
-        toArr(wRes,'webinars').forEach(w=>contentItems.push({id:w.id,type:'webinar',name:w.title||'Webinar',desc:w.description||''}));
-        toArr(vRes,'vsls').forEach(v=>contentItems.push({id:v.id,type:'vsl',name:v.title||'VSL',desc:v.description||''}));
-        toArr(gRes,'rooms').forEach(g=>contentItems.push({id:g.id,type:'coaching',name:g.title||'Coaching',desc:g.description||''}));
+        toArr(cRes,'courses').forEach(c=>contentItems.push({id:c.id,type:'course',name:c.title||'Kurs'}));
+        toArr(wRes,'webinars').forEach(w=>contentItems.push({id:w.id,type:'webinar',name:w.title||'Webinar'}));
+        toArr(vRes,'vsls').forEach(v=>contentItems.push({id:v.id,type:'vsl',name:v.title||'VSL'}));
+        toArr(gRes,'rooms').forEach(g=>contentItems.push({id:g.id,type:'coaching',name:g.title||'Coaching'}));
         return contentItems;
     }
     function renderLinkedBadge(){const b=el.querySelector('#linked-badge');if(!linkedContent){b.style.display='none';return;}b.style.display='block';el.querySelector('#linked-icon').textContent=typeIcons[linkedContent.type]||'📄';el.querySelector('#linked-name').textContent=linkedContent.name;el.querySelector('#linked-type-label').textContent=`(${typeLabels[linkedContent.type]||linkedContent.type})`;}
@@ -164,39 +152,52 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     el.querySelector('#modal-link-content').onclick=async()=>{
         const picker=el.querySelector('#content-picker');if(picker.style.display!=='none'){picker.style.display='none';return;}
         picker.style.display='block';const list=el.querySelector('#content-picker-list');list.innerHTML='<div class="text-sm text-muted">Lade...</div>';
-        contentItems=null;
-        const items=await loadContentItems();
-        if(!items.length){list.innerHTML='<div class="text-sm text-muted">Noch keine Inhalte erstellt.</div>';return;}
-        list.innerHTML=items.map((it,i)=>`<div class="content-pick-item" data-idx="${i}" style="padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:8px;transition:background .15s;margin-bottom:2px" onmouseover="this.style.background='var(--bg-hover,#f3f4f6)'" onmouseout="this.style.background=''"><span style="font-size:18px">${typeIcons[it.type]||'📄'}</span><div style="min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${H.esc(it.name)}</div><div class="text-muted" style="font-size:11px">${typeLabels[it.type]}</div></div></div>`).join('');
-        list.querySelectorAll('.content-pick-item').forEach(item=>item.onclick=()=>{linkedContent=items[parseInt(item.dataset.idx)];renderLinkedBadge();picker.style.display='none';});
+        contentItems=null;const items=await loadContentItems();
+        if(!items.length){list.innerHTML='<div class="text-sm text-muted">Noch keine Inhalte.</div>';return;}
+        list.innerHTML=items.map((it,i)=>`<div class="content-pick-item" data-idx="${i}" style="padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:8px;margin-bottom:2px" onmouseover="this.style.background='var(--bg-hover,#f3f4f6)'" onmouseout="this.style.background=''"><span style="font-size:18px">${typeIcons[it.type]||'📄'}</span><div><div style="font-size:13px;font-weight:600">${H.esc(it.name)}</div><div class="text-muted" style="font-size:11px">${typeLabels[it.type]}</div></div></div>`).join('');
+        list.querySelectorAll('.content-pick-item').forEach(item=>item.onclick=()=>{linkedContent=items[+item.dataset.idx];renderLinkedBadge();picker.style.display='none';});
     };
     el.querySelector('#content-picker-close').onclick=()=>el.querySelector('#content-picker').style.display='none';
 
     if(hasSR){
         const SRClass=window.SpeechRecognition||window.webkitSpeechRecognition;let vrec=null,vListening=false,vTimer=null,vSeconds=0,vInterval=null;
         const vBtn=el.querySelector('#modal-voice-btn'),vTa=el.querySelector('#modal-content'),vInd=el.querySelector('#voice-rec-indicator');
-        function showRecBar(){vSeconds=0;vInd.innerHTML=`<div class="voice-rec-bar"><div class="voice-rec-dot"></div><div class="voice-rec-waves"><span></span><span></span><span></span><span></span><span></span></div><span class="text-sm" id="voice-timer" style="font-variant-numeric:tabular-nums;min-width:36px">0:00</span><span class="text-sm text-muted" style="flex:1">Aufnahme läuft...</span><button class="btn btn-sm" id="voice-stop-btn" style="background:rgba(239,68,68,.15);color:#ef4444;border-radius:10px;font-size:12px">⏹ Stopp</button></div>`;vInd.style.display='block';el.querySelector('#voice-stop-btn').onclick=stopVoice;vInterval=setInterval(()=>{vSeconds++;el.querySelector('#voice-timer').textContent=`${Math.floor(vSeconds/60)}:${String(vSeconds%60).padStart(2,'0')}`;},1000);}
+        function showRecBar(){vSeconds=0;vInd.innerHTML=`<div class="voice-rec-bar"><div class="voice-rec-dot"></div><div class="voice-rec-waves"><span></span><span></span><span></span><span></span><span></span></div><span class="text-sm" id="voice-timer" style="font-variant-numeric:tabular-nums;min-width:36px">0:00</span><span class="text-sm text-muted" style="flex:1">Aufnahme...</span><button class="btn btn-sm" id="voice-stop-btn" style="background:rgba(239,68,68,.15);color:#ef4444;border-radius:10px;font-size:12px">⏹ Stopp</button></div>`;vInd.style.display='block';el.querySelector('#voice-stop-btn').onclick=stopVoice;vInterval=setInterval(()=>{vSeconds++;el.querySelector('#voice-timer').textContent=`${Math.floor(vSeconds/60)}:${String(vSeconds%60).padStart(2,'0')}`;},1000);}
         function hideRecBar(){clearInterval(vInterval);vInd.style.display='none';}
         vBtn.onclick=()=>{if(vListening){stopVoice();return;}vrec=new SRClass();vrec.lang='de-DE';vrec.continuous=true;vrec.interimResults=true;vListening=true;vBtn.textContent='⏹ Stopp';vBtn.style.background='rgba(239,68,68,.1)';vBtn.style.color='#ef4444';showRecBar();let final=vTa.value||'';if(final&&!final.endsWith(' '))final+=' ';const resetT=()=>{clearTimeout(vTimer);vTimer=setTimeout(stopVoice,3500);};vrec.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal)final+=e.results[i][0].transcript;else interim=e.results[i][0].transcript;}vTa.value=final+interim;resetT();};vrec.onerror=e=>{if(e.error==='no-speech'){resetT();return;}stopVoice();};vrec.onend=()=>{if(vListening)try{vrec.start();}catch(_){stopVoice();}};try{vrec.start();resetT();Toast.info('🎤 Sprich jetzt...');}catch(_){Toast.error('Mikrofon nicht verfügbar');stopVoice();}};
         function stopVoice(){vListening=false;clearTimeout(vTimer);try{vrec?.stop();}catch(_){}vrec=null;vBtn.textContent='🎤 Diktieren';vBtn.style.background='';vBtn.style.color='';hideRecBar();}
     }
     el.querySelector('#modal-recurrence').onchange=e=>el.querySelector('#recurrence-end-wrap').style.display=e.target.value==='none'?'none':'block';
 
-    // ── Bild-Upload ──
-    el.querySelector('#modal-image-input').onchange=async e=>{const file=e.target.files[0];if(!file)return;if(file.size>5*1024*1024){Toast.error('Max 5 MB');return;}Toast.info('Bild wird hochgeladen...');const fd=new FormData();fd.append('file',file);fd.append('purpose','post');try{const res=await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){imageUrl=d.data.url;videoUrl=null;el.querySelector('#modal-image-el').src=imageUrl;el.querySelector('#modal-image-preview').style.display='block';el.querySelector('#modal-video-preview').style.display='none';Toast.success('Bild bereit!');updatePreview();}else Toast.error(d.message||'Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';};
+    // ── Bild-Upload (KEIN mutual exclusion mehr!) ──
+    el.querySelector('#modal-image-input').onchange=async e=>{const file=e.target.files[0];if(!file)return;if(file.size>5*1024*1024){Toast.error('Max 5 MB');return;}Toast.info('Bild wird hochgeladen...');const fd=new FormData();fd.append('file',file);fd.append('purpose','post');try{const res=await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){imageUrl=d.data.url;el.querySelector('#modal-image-el').src=imageUrl;el.querySelector('#modal-image-preview').style.display='block';Toast.success('Bild bereit!');updatePreview();}else Toast.error(d.message||'Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';};
     el.querySelector('#modal-image-remove').onclick=()=>{imageUrl=null;el.querySelector('#modal-image-preview').style.display='none';updatePreview();};
 
-    // ── Video-Upload ──
-    el.querySelector('#modal-video-input').onchange=async e=>{const file=e.target.files[0];if(!file)return;if(file.size>50*1024*1024){Toast.error('Max 50 MB');return;}Toast.info('Video wird hochgeladen...');const fd=new FormData();fd.append('file',file);fd.append('purpose','post_video');try{const res=await fetch(API.base+'/admin/upload/media',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){videoUrl=d.data.url;imageUrl=null;el.querySelector('#modal-video-el').src=videoUrl;el.querySelector('#modal-video-preview').style.display='block';el.querySelector('#modal-image-preview').style.display='none';Toast.success('Video bereit!');updatePreview();}else Toast.error(d.message||'Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';};
+    // ── Video-Upload (KEIN mutual exclusion mehr!) ──
+    el.querySelector('#modal-video-input').onchange=async e=>{const file=e.target.files[0];if(!file)return;if(file.size>50*1024*1024){Toast.error('Max 50 MB');return;}Toast.info('Video wird hochgeladen...');const fd=new FormData();fd.append('file',file);fd.append('purpose','post_video');try{const res=await fetch(API.base+'/admin/upload/media',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){videoUrl=d.data.url;el.querySelector('#modal-video-el').src=videoUrl;el.querySelector('#modal-video-preview').style.display='block';Toast.success('Video bereit!');updatePreview();}else Toast.error(d.message||'Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';};
     el.querySelector('#modal-video-remove').onclick=()=>{videoUrl=null;el.querySelector('#modal-video-preview').style.display='none';updatePreview();};
 
     el.querySelector('#modal-preview-toggle').onclick=()=>{const p=el.querySelector('#modal-preview');const show=p.style.display==='none';p.style.display=show?'block':'none';if(show)updatePreview();};
-    el.querySelector('#preview-close').onclick=()=>{el.querySelector('#modal-preview').style.display='none';};
-    el.querySelector('#modal-content').addEventListener('input',()=>{updatePreview();});
+    el.querySelector('#preview-close').onclick=()=>el.querySelector('#modal-preview').style.display='none';
+    el.querySelector('#modal-content').addEventListener('input',updatePreview);
     el.querySelector('#cal-best-time').onclick=async()=>{const data=await API.get('/admin/scheduled-posts/best-time');if(!data?.suggestions?.length){Toast.info('Noch keine Daten');return;}Toast.success('Beste Zeiten:\n'+data.suggestions.map(s=>`${s.day} ${s.hour} (${s.engagement})`).join('\n'));};
     el.querySelector('#cal-ai-settings').onclick=()=>Router.navigate('/admin/community-ai');
 
     async function loadMonth(){const key=`${year}-${String(month+1).padStart(2,'0')}`;el.querySelector('#cal-title').textContent=`${MONTHS[month]} ${year}`;const data=await API.get(`/admin/scheduled-posts?month=${key}`);calData=data?.calendar||{};renderGrid();}
+
+    // ═══ DRAG & DROP: Post auf neuen Tag verschieben ═══
+    async function movePost(postId, fromDate, toDate){
+        if(fromDate===toDate)return;
+        const post=(calData[fromDate]||[]).find(p=>String(p.id)===String(postId));
+        if(!post||post.status==='published')return;
+        const oldTime=post.scheduled_at.substring(11,16)||'09:00';
+        const newAt=`${toDate} ${oldTime}:00`;
+        try{
+            await API.patch(`/admin/scheduled-posts/${postId}`,{scheduled_at:newAt});
+            Toast.success(`📅 Verschoben → ${toDate.split('-').reverse().join('.')}`);
+            await loadMonth();
+        }catch{Toast.error('Verschieben fehlgeschlagen');}
+    }
 
     function renderGrid(){
         const first=new Date(year,month,1),lastDay=new Date(year,month+1,0).getDate();let startDow=first.getDay();startDow=startDow===0?6:startDow-1;
@@ -205,20 +206,33 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         DAYS.forEach(d=>html+=`<div style="text-align:center;font-weight:600;padding:6px 0;color:var(--text-muted)">${d}</div>`);
         for(let i=0;i<startDow;i++)html+='<div></div>';
         for(let d=1;d<=lastDay;d++){const ds=`${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;const isT=ds===todayStr,posts=calData[ds]||[];
-        html+=`<div class="cal-day" data-date="${ds}" style="${isT?'background:rgba(59,130,246,.08);':''}${isT?'border:2px solid var(--primary);':'border:1px solid var(--border);'}border-radius:8px;min-height:70px;padding:4px;cursor:pointer"><div style="font-weight:${isT?'700':'500'};font-size:12px;${isT?'color:var(--primary)':''}">${d}</div>`;
-        posts.forEach(p=>{const c=sC[p.status]||'#9ca3af',rec=p.recurrence&&p.recurrence!=='none'?'🔁':'',lk=p.linked_type?(typeIcons[p.linked_type]||''):'';
-        html+=`<div class="cal-post" data-id="${p.id}" style="background:${c}20;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;margin-top:2px;font-size:11px;line-height:1.3;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis" title="${H.esc(p.content)}">${rec}${lk}${H.esc(p.content.substring(0,26))}</div>`;});
+        html+=`<div class="cal-day" data-date="${ds}" style="${isT?'background:rgba(59,130,246,.08);':''}${isT?'border:2px solid var(--primary);':'border:1px solid var(--border);'}border-radius:8px;min-height:70px;padding:4px;cursor:pointer;transition:background .15s,box-shadow .15s"><div style="font-weight:${isT?'700':'500'};font-size:12px;${isT?'color:var(--primary)':''}">${d}</div>`;
+        posts.forEach(p=>{const c=sC[p.status]||'#9ca3af',rec=p.recurrence&&p.recurrence!=='none'?'🔁':'',lk=p.linked_type?(typeIcons[p.linked_type]||''):'',canDrag=p.status!=='published';
+        html+=`<div class="cal-post" data-id="${p.id}" ${canDrag?'draggable="true"':''} style="background:${c}20;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;margin-top:2px;font-size:11px;line-height:1.3;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transition:opacity .15s" title="${H.esc(p.content)}">${rec}${lk}${H.esc(p.content.substring(0,26))}</div>`;});
         html+='</div>';}html+='</div>';
         el.querySelector('#cal-grid').innerHTML=html;
+
+        // ── Click events ──
         el.querySelectorAll('.cal-day').forEach(d=>d.addEventListener('click',e=>{if(e.target.closest('.cal-post'))return;openModal(null,d.dataset.date);}));
         el.querySelectorAll('.cal-post').forEach(p=>p.addEventListener('click',e=>{e.stopPropagation();const date=p.closest('.cal-day').dataset.date;const post=(calData[date]||[]).find(x=>String(x.id)===String(p.dataset.id));if(post)openModal(post,date);}));
+
+        // ── Drag & Drop events ──
+        el.querySelectorAll('.cal-post[draggable=true]').forEach(p=>{
+            p.addEventListener('dragstart',e=>{dragPostId=p.dataset.id;dragFromDate=p.closest('.cal-day').dataset.date;p.classList.add('dragging');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragPostId);});
+            p.addEventListener('dragend',()=>{p.classList.remove('dragging');el.querySelectorAll('.cal-day.drag-over').forEach(d=>d.classList.remove('drag-over'));});
+        });
+        el.querySelectorAll('.cal-day').forEach(d=>{
+            d.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='move';d.classList.add('drag-over');});
+            d.addEventListener('dragleave',()=>d.classList.remove('drag-over'));
+            d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('drag-over');if(dragPostId&&dragFromDate)movePost(dragPostId,dragFromDate,d.dataset.date);dragPostId=null;dragFromDate=null;});
+        });
     }
 
     function openModal(post,date){
         editId=post?.id||null;
         videoUrl=post?.media_type==='video'?post.media_url:null;
-        imageUrl=post?.media_type==='image'?post.media_url:null;
-        linkedContent=post?.linked_type?{id:post.linked_id,type:post.linked_type,name:post.linked_name||'Verknüpft',desc:''}:null;
+        imageUrl=post?.image_url||(post?.media_type==='image'?post.media_url:null);
+        linkedContent=post?.linked_type?{id:post.linked_id,type:post.linked_type,name:post.linked_name||'Verknüpft'}:null;
         el.querySelector('#cal-modal-overlay').style.display='flex';
         el.querySelector('#modal-title').textContent=editId?'Post bearbeiten':'Neuer Post';
         el.querySelector('#modal-content').value=post?.full_content||'';el.querySelector('#modal-date').value=date||'';
@@ -238,34 +252,36 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     el.querySelector('#modal-cancel').onclick=closeModal;el.querySelector('#modal-close-x').onclick=closeModal;
     el.querySelector('#cal-modal-overlay').addEventListener('click',e=>{if(e.target===el.querySelector('#cal-modal-overlay'))closeModal();});
 
-    // ── Planen ──
+    function buildBody(){
+        const body={};
+        if(videoUrl){body.media_url=videoUrl;body.media_type='video';}
+        if(imageUrl)body.image_url=imageUrl;
+        if(!videoUrl&&imageUrl){body.media_url=imageUrl;body.media_type='image';}
+        if(linkedContent){body.linked_type=linkedContent.type;body.linked_id=linkedContent.id;}
+        return body;
+    }
+
     el.querySelector('#modal-save').onclick=async()=>{
         const content=el.querySelector('#modal-content').value.trim();if(!content){Toast.error('Inhalt erforderlich');return;}
         const scheduled_at=`${el.querySelector('#modal-date').value} ${el.querySelector('#modal-time').value}:00`;
-        const body={content,scheduled_at,status:el.querySelector('#modal-status').value,recurrence:el.querySelector('#modal-recurrence').value,recurrence_end:el.querySelector('#modal-recurrence-end').value||null};
-        if(videoUrl){body.media_url=videoUrl;body.media_type='video';}
-        else if(imageUrl){body.media_url=imageUrl;body.media_type='image';}
-        if(linkedContent){body.linked_type=linkedContent.type;body.linked_id=linkedContent.id;}
+        const body={content,scheduled_at,status:el.querySelector('#modal-status').value,recurrence:el.querySelector('#modal-recurrence').value,recurrence_end:el.querySelector('#modal-recurrence-end').value||null,...buildBody()};
         const btn=el.querySelector('#modal-save');btn.disabled=true;
         if(editId){await API.patch(`/admin/scheduled-posts/${editId}`,body);Toast.success('Aktualisiert');}
         else{await API.post('/admin/scheduled-posts',body);Toast.success('Post geplant!');}
         btn.disabled=false;closeModal();loadMonth();
     };
 
-    // ── Jetzt posten ──
     el.querySelector('#modal-post-now').onclick=async()=>{
         const content=el.querySelector('#modal-content').value.trim();
         if(!content&&!videoUrl&&!imageUrl){Toast.error('Inhalt erforderlich');return;}
         const btn=el.querySelector('#modal-post-now');btn.disabled=true;btn.textContent='⏳...';
-        const body={content};
-        if(videoUrl){body.media_url=videoUrl;body.media_type='video';}
-        else if(imageUrl){body.media_url=imageUrl;body.media_type='image';}
+        const body={content,...buildBody()};
         try{const res=await API.post('/posts',body);if(res){Toast.success('✅ Sofort veröffentlicht!');closeModal();loadMonth();}}catch{Toast.error('Fehler beim Posten');}
         btn.disabled=false;btn.textContent='📤 Jetzt posten';
     };
 
     el.querySelector('#modal-delete').onclick=async()=>{if(!confirm('Löschen?'))return;await API.del(`/admin/scheduled-posts/${editId}`);Toast.success('Gelöscht');closeModal();loadMonth();};
-    el.querySelector('#modal-publish-now').onclick=async()=>{if(!confirm('Geplanten Post jetzt veröffentlichen?'))return;await API.post(`/admin/scheduled-posts/${editId}/publish`);Toast.success('Veröffentlicht!');closeModal();loadMonth();};
+    el.querySelector('#modal-publish-now').onclick=async()=>{if(!confirm('Jetzt veröffentlichen?'))return;await API.post(`/admin/scheduled-posts/${editId}/publish`);Toast.success('Veröffentlicht!');closeModal();loadMonth();};
 
     el.querySelector('#modal-ai').onclick=async()=>{
         const ta=el.querySelector('#modal-content'),text=ta.value.trim(),btn=el.querySelector('#modal-ai');
@@ -288,7 +304,7 @@ Router.add('/admin/community-ai', async function(_,el){
     el.innerHTML=`<a href="/admin/community-calendar" data-link class="btn btn-ghost btn-sm mb-3">← Post-Kalender</a>
     <h1 class="page-title">🤖 Community KI-Einstellungen</h1>
     <div class="card mb-4"><div class="card-body"><h3>KI-Kommentar-Agent</h3>
-        <p class="text-muted mb-3">Der KI-Agent kommentiert Posts in deinem Stil — mit Wissen aus deiner Wissensdatenbank.</p>
+        <p class="text-muted mb-3">Der KI-Agent kommentiert Posts in deinem Stil.</p>
         <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-enabled" ${cfg.enabled?'checked':''}> KI-Agent aktiviert</label>
         <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-auto" ${cfg.auto_comment?'checked':''}> Automatische Kommentare</label>
         <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-products" ${cfg.recommend_products!=0?'checked':''}> Produktempfehlungen</label>
@@ -298,7 +314,7 @@ Router.add('/admin/community-ai', async function(_,el){
         <div class="mt-3"><label class="text-sm text-muted">Zusätzliche Anweisungen</label><textarea class="form-textarea" id="ai-prompt" rows="4" placeholder="z.B.: Erwaehne immer mein Coaching...">${H.esc(cfg.comment_prompt||'')}</textarea></div>
         <button class="btn btn-primary mt-4" id="save-ai-config">Speichern</button>
     </div></div>
-    <div class="card"><div class="card-body"><h3>Kosten</h3><p class="text-muted">KI-Textverbesserung: <strong>1 Credit</strong>. KI-Kommentar: <strong>2 Credits</strong>.</p></div></div>`;
+    <div class="card"><div class="card-body"><h3>Kosten</h3><p class="text-muted">KI-Text: <strong>1 Credit</strong>. KI-Kommentar: <strong>2 Credits</strong>.</p></div></div>`;
     el.querySelector('#save-ai-config').onclick=async()=>{
         await API.post('/admin/community-ai/config',{enabled:el.querySelector('#ai-enabled').checked?1:0,auto_comment:el.querySelector('#ai-auto').checked?1:0,recommend_products:el.querySelector('#ai-products').checked?1:0,use_rag:el.querySelector('#ai-rag').checked?1:0,max_comments_per_day:parseInt(el.querySelector('#ai-max').value)||10,comment_style:el.querySelector('#ai-style').value.trim(),comment_prompt:el.querySelector('#ai-prompt').value.trim()});
         Toast.success('Gespeichert!');
