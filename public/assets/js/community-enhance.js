@@ -1,5 +1,6 @@
 /**
- * glulando — Community Feed Enhance v1.2
+ * glulando — Community Feed Enhance v1.3
+ * v1.3: Fix video upload endpoint → /upload/media
  * v1.2: + Hashtag-Suche (klickbar + Suchleiste)
  * v1.1: + KI-Kommentar-Button fuer Admins
  * v1.0: Infinite Scroll, Multi-Reactions, KI-Post-Assist, Inline Edit, Hashtags
@@ -89,7 +90,6 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
     el.querySelector('#feed-search-clear').onclick = () => doSearch('');
     el.querySelector('#search-reset').onclick = () => doSearch('');
 
-    // Hashtag Click Delegation
     el.addEventListener('click', e => {
         const tag = e.target.closest('.hashtag');
         if (tag) { e.preventDefault(); doSearch('#' + tag.dataset.tag); window.scrollTo({top:0,behavior:'smooth'}); }
@@ -100,12 +100,13 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
     el.querySelector('#post-content').oninput = e => el.querySelector('#post-char-count').textContent=`${e.target.value.length}/5000`;
     el.querySelector('#remove-media').onclick = () => { mediaUrl=null; el.querySelector('#post-media-preview').style.display='none'; };
 
+    // ── Video Upload — FIXED: /upload/media statt /upload/image ──
     if (isAdmin) {
         el.querySelector('#post-video-input')?.addEventListener('change', async e => {
             const file=e.target.files[0]; if(!file) return; if(file.size>50*1024*1024){Toast.error('Max 50 MB');return;}
             Toast.info('Video wird hochgeladen...'); const fd=new FormData(); fd.append('file',file); fd.append('purpose','post_video');
-            try { const res=await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd}); const d=await res.json();
-                if(res.ok&&d.data?.url){videoUrl=d.data.url;el.querySelector('#post-video-el').src=videoUrl;el.querySelector('#post-video-area').style.display='block';Toast.success('Video bereit!');}else Toast.error('Upload fehlgeschlagen');
+            try { const res=await fetch(API.base+'/admin/upload/media',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd}); const d=await res.json();
+                if(res.ok&&d.data?.url){videoUrl=d.data.url;el.querySelector('#post-video-el').src=videoUrl;el.querySelector('#post-video-area').style.display='block';Toast.success('Video bereit!');}else Toast.error(d.message||'Upload fehlgeschlagen');
             }catch{Toast.error('Upload-Fehler');} e.target.value='';
         });
         el.querySelector('#remove-video')?.addEventListener('click',()=>{videoUrl=null;el.querySelector('#post-video-area').style.display='none';});
@@ -140,7 +141,7 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
         const pin=p.is_pinned?'<span class="badge badge-warning" style="font-size:10px;margin-left:6px">📌</span>':'';
         let media='';
         if(p.media_url&&p.media_type==='image') media=`<div style="margin:12px 0"><img src="${H.esc(p.media_url)}" style="max-width:100%;max-height:400px;border-radius:8px;cursor:zoom-in" class="post-img" loading="lazy"></div>`;
-        else if(p.media_url&&p.media_type==='video') media=`<div style="margin:12px 0"><video src="${H.esc(p.media_url)}" controls playsinline style="max-width:100%;max-height:400px;border-radius:8px"></video></div>`;
+        else if(p.media_url&&p.media_type==='video') media=`<div style="margin:12px 0"><video src="${H.esc(p.media_url)}" controls playsinline preload="metadata" style="max-width:100%;max-height:400px;border-radius:8px"></video></div>`;
         const acts=[];
         if(p.is_mine) acts.push(`<button class="btn btn-ghost btn-sm edit-post" data-id="${p.id}">✏️</button>`,`<button class="btn btn-ghost btn-sm delete-post" data-id="${p.id}">🗑️</button>`);
         if(isAdmin) { acts.push(`<button class="btn btn-ghost btn-sm pin-post" data-id="${p.id}">${p.is_pinned?'📌':'📍'}</button>`); acts.push(`<button class="btn btn-ghost btn-sm ai-comment-btn" data-id="${p.id}" title="KI-Kommentar">🤖</button>`); }
@@ -222,7 +223,7 @@ Router.add('/posts/:id', async function(params,el){
     const avatar=p.author?.avatar?`<img src="${H.esc(p.author.avatar)}" style="width:48px;height:48px;border-radius:50%;object-fit:cover">`:`<div class="avatar" style="width:48px;height:48px;font-size:18px">${(p.author?.name||'?')[0].toUpperCase()}</div>`;
     let media='';
     if(p.media_url&&p.media_type==='image')media=`<div style="margin:16px 0"><img src="${H.esc(p.media_url)}" style="max-width:100%;border-radius:8px" loading="lazy"></div>`;
-    else if(p.media_url&&p.media_type==='video')media=`<div style="margin:16px 0"><video src="${H.esc(p.media_url)}" controls playsinline style="max-width:100%;border-radius:8px"></video></div>`;
+    else if(p.media_url&&p.media_type==='video')media=`<div style="margin:16px 0"><video src="${H.esc(p.media_url)}" controls playsinline preload="metadata" style="max-width:100%;border-radius:8px"></video></div>`;
 
     el.innerHTML=`<a href="/feed" data-link class="btn btn-ghost btn-sm mb-3">← Feed</a>
     <div class="card mb-4"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div><div class="font-semibold">${H.esc(p.author?.name||'')}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div></div>
@@ -233,7 +234,6 @@ Router.add('/posts/:id', async function(params,el){
     ${comments.map(c=>`<div class="flex gap-3 mb-4" style="padding-left:${c.parent_id?'32px':'0'}"><div class="avatar" style="width:32px;height:32px;font-size:13px;flex-shrink:0">${(c.author?.name||'?')[0].toUpperCase()}</div><div style="flex:1"><div class="text-sm"><strong>${H.esc(c.author?.name||'')}</strong> · ${H.ago(c.created_at)}</div><div style="margin-top:4px;white-space:pre-wrap">${renderContent(c.content)}</div></div></div>`).join('')||'<p class="text-muted">Noch keine Kommentare.</p>'}
     <div class="flex gap-2 mt-4" style="border-top:1px solid var(--border);padding-top:16px"><input class="form-input" id="dc-input" placeholder="Kommentar..." style="flex:1"><button class="btn btn-primary" id="dc-send">Senden</button></div></div></div>`;
 
-    // Hashtag click delegation on detail page
     el.addEventListener('click',e=>{const tag=e.target.closest('.hashtag');if(tag){e.preventDefault();Router.navigate('/feed');setTimeout(()=>{const si=document.getElementById('feed-search');if(si){si.value='#'+tag.dataset.tag;si.dispatchEvent(new Event('input',{bubbles:true}));}},200);}});
 
     el.querySelectorAll('.react-trigger').forEach(b=>{b.onclick=()=>{const pk=b.parentElement.querySelector('.react-picker');pk.style.display=pk.style.display==='flex'?'none':'flex';}});
