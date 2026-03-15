@@ -1,7 +1,6 @@
 /**
- * glulando — Community Post Scheduler v2.7
- * v2.7: Fix Content-Picker (API response extraction)
- * v2.6: Live Feed-Vorschau (Card mit Video, Hashtags, Avatar)
+ * glulando — Community Post Scheduler v2.8
+ * v2.8: + Bild-Upload zurück, Salespage-Verlinkung
  */
 
 Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, el) {
@@ -50,8 +49,13 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
                 <div id="voice-rec-indicator" style="display:none"></div>
                 <div class="flex gap-2 mt-3 flex-wrap" style="font-size:13px">
                     ${hasSR?'<button class="btn btn-ghost btn-sm" id="modal-voice-btn" style="border-radius:10px">🎤 Diktieren</button>':''}
-                    <label class="btn btn-ghost btn-sm" style="cursor:pointer;border-radius:10px">🎬 Video<input type="file" id="modal-video-input" accept="video/mp4,video/webm,video/quicktime" style="display:none"></label>
+                    <label class="btn btn-ghost btn-sm" style="cursor:pointer;border-radius:10px">🖼️ Bild<input type="file" id="modal-image-input" accept="image/*" style="display:none"></label>
+                    <label class="btn btn-ghost btn-sm" style="cursor:pointer;border-radius:10px">🎬 Video <span class="text-muted" style="font-size:10px">3 Cr.</span><input type="file" id="modal-video-input" accept="video/mp4,video/webm,video/quicktime" style="display:none"></label>
                     <button class="btn btn-ghost btn-sm" id="modal-link-content" style="border-radius:10px">📚 Inhalt verknüpfen</button>
+                </div>
+                <div id="modal-image-preview" style="display:none;margin-top:8px;position:relative">
+                    <img id="modal-image-el" style="max-height:140px;border-radius:10px;width:100%;object-fit:cover">
+                    <button class="btn btn-ghost btn-sm" id="modal-image-remove" style="position:absolute;top:6px;right:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:28px;height:28px;padding:0;font-size:14px">✕</button>
                 </div>
                 <div id="modal-video-preview" style="display:none;margin-top:8px;position:relative">
                     <video id="modal-video-el" style="max-height:140px;border-radius:10px;width:100%;object-fit:cover" controls preload="metadata"></video>
@@ -94,9 +98,7 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
                             </div>
                             <div id="preview-text" style="white-space:pre-wrap;word-break:break-word;line-height:1.6;font-size:14px"></div>
                         </div>
-                        <div id="preview-video-wrap" style="display:none">
-                            <video id="preview-video-el" style="width:100%;max-height:300px;object-fit:contain;background:#000" controls playsinline preload="metadata"></video>
-                        </div>
+                        <div id="preview-media-wrap" style="display:none"></div>
                         <div style="padding:12px 16px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:center">
                             <span style="font-size:14px;padding:3px 8px;background:var(--bg-hover,#f3f4f6);border-radius:20px">❤️</span>
                             <span style="font-size:14px;padding:3px 8px;background:var(--bg-hover,#f3f4f6);border-radius:20px">🔥</span>
@@ -123,7 +125,7 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         </div>
     </div>`;
 
-    let calData={},editId=null,videoUrl=null,linkedContent=null,contentItems=null;
+    let calData={},editId=null,videoUrl=null,imageUrl=null,linkedContent=null,contentItems=null;
     const MONTHS=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
     const DAYS=['Mo','Di','Mi','Do','Fr','Sa','So'];
     const sC={scheduled:'var(--primary)',published:'#22c55e',draft:'#9ca3af',failed:'#ef4444'};
@@ -140,11 +142,12 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     function updatePreview(){
         const p=el.querySelector('#modal-preview');if(p.style.display==='none')return;
         el.querySelector('#preview-text').innerHTML=renderPreviewText(el.querySelector('#modal-content').value);
-        const vw=el.querySelector('#preview-video-wrap');
-        if(videoUrl){vw.style.display='block';el.querySelector('#preview-video-el').src=videoUrl;}else vw.style.display='none';
+        const mw=el.querySelector('#preview-media-wrap');
+        if(videoUrl){mw.style.display='block';mw.innerHTML=`<video src="${videoUrl}" style="width:100%;max-height:300px;object-fit:contain;background:#000" controls playsinline preload="metadata"></video>`;}
+        else if(imageUrl){mw.style.display='block';mw.innerHTML=`<img src="${imageUrl}" style="width:100%;max-height:300px;object-fit:contain">`;}
+        else{mw.style.display='none';mw.innerHTML='';}
     }
 
-    // ── Content Linking (FIX: extract arrays from API response) ──
     function toArr(res, key){ const a=res?.[key]; return Array.isArray(a)?a:Array.isArray(res?.data)?res.data:Array.isArray(res)?res:[]; }
     async function loadContentItems(){
         if(contentItems)return contentItems;
@@ -161,7 +164,7 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     el.querySelector('#modal-link-content').onclick=async()=>{
         const picker=el.querySelector('#content-picker');if(picker.style.display!=='none'){picker.style.display='none';return;}
         picker.style.display='block';const list=el.querySelector('#content-picker-list');list.innerHTML='<div class="text-sm text-muted">Lade...</div>';
-        contentItems=null; // force reload
+        contentItems=null;
         const items=await loadContentItems();
         if(!items.length){list.innerHTML='<div class="text-sm text-muted">Noch keine Inhalte erstellt.</div>';return;}
         list.innerHTML=items.map((it,i)=>`<div class="content-pick-item" data-idx="${i}" style="padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:8px;transition:background .15s;margin-bottom:2px" onmouseover="this.style.background='var(--bg-hover,#f3f4f6)'" onmouseout="this.style.background=''"><span style="font-size:18px">${typeIcons[it.type]||'📄'}</span><div style="min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${H.esc(it.name)}</div><div class="text-muted" style="font-size:11px">${typeLabels[it.type]}</div></div></div>`).join('');
@@ -178,8 +181,15 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         function stopVoice(){vListening=false;clearTimeout(vTimer);try{vrec?.stop();}catch(_){}vrec=null;vBtn.textContent='🎤 Diktieren';vBtn.style.background='';vBtn.style.color='';hideRecBar();}
     }
     el.querySelector('#modal-recurrence').onchange=e=>el.querySelector('#recurrence-end-wrap').style.display=e.target.value==='none'?'none':'block';
-    el.querySelector('#modal-video-input').onchange=async e=>{const file=e.target.files[0];if(!file)return;if(file.size>50*1024*1024){Toast.error('Max 50 MB');return;}Toast.info('Video wird hochgeladen...');const fd=new FormData();fd.append('file',file);fd.append('purpose','post_video');try{const res=await fetch(API.base+'/admin/upload/media',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){videoUrl=d.data.url;el.querySelector('#modal-video-el').src=videoUrl;el.querySelector('#modal-video-preview').style.display='block';Toast.success('Video bereit!');updatePreview();}else Toast.error(d.message||'Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';};
+
+    // ── Bild-Upload ──
+    el.querySelector('#modal-image-input').onchange=async e=>{const file=e.target.files[0];if(!file)return;if(file.size>5*1024*1024){Toast.error('Max 5 MB');return;}Toast.info('Bild wird hochgeladen...');const fd=new FormData();fd.append('file',file);fd.append('purpose','post');try{const res=await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){imageUrl=d.data.url;videoUrl=null;el.querySelector('#modal-image-el').src=imageUrl;el.querySelector('#modal-image-preview').style.display='block';el.querySelector('#modal-video-preview').style.display='none';Toast.success('Bild bereit!');updatePreview();}else Toast.error(d.message||'Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';};
+    el.querySelector('#modal-image-remove').onclick=()=>{imageUrl=null;el.querySelector('#modal-image-preview').style.display='none';updatePreview();};
+
+    // ── Video-Upload ──
+    el.querySelector('#modal-video-input').onchange=async e=>{const file=e.target.files[0];if(!file)return;if(file.size>50*1024*1024){Toast.error('Max 50 MB');return;}Toast.info('Video wird hochgeladen...');const fd=new FormData();fd.append('file',file);fd.append('purpose','post_video');try{const res=await fetch(API.base+'/admin/upload/media',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){videoUrl=d.data.url;imageUrl=null;el.querySelector('#modal-video-el').src=videoUrl;el.querySelector('#modal-video-preview').style.display='block';el.querySelector('#modal-image-preview').style.display='none';Toast.success('Video bereit!');updatePreview();}else Toast.error(d.message||'Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';};
     el.querySelector('#modal-video-remove').onclick=()=>{videoUrl=null;el.querySelector('#modal-video-preview').style.display='none';updatePreview();};
+
     el.querySelector('#modal-preview-toggle').onclick=()=>{const p=el.querySelector('#modal-preview');const show=p.style.display==='none';p.style.display=show?'block':'none';if(show)updatePreview();};
     el.querySelector('#preview-close').onclick=()=>{el.querySelector('#modal-preview').style.display='none';};
     el.querySelector('#modal-content').addEventListener('input',()=>{updatePreview();});
@@ -205,7 +215,9 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     }
 
     function openModal(post,date){
-        editId=post?.id||null;videoUrl=post?.media_type==='video'?post.media_url:null;
+        editId=post?.id||null;
+        videoUrl=post?.media_type==='video'?post.media_url:null;
+        imageUrl=post?.media_type==='image'?post.media_url:null;
         linkedContent=post?.linked_type?{id:post.linked_id,type:post.linked_type,name:post.linked_name||'Verknüpft',desc:''}:null;
         el.querySelector('#cal-modal-overlay').style.display='flex';
         el.querySelector('#modal-title').textContent=editId?'Post bearbeiten':'Neuer Post';
@@ -220,30 +232,38 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         el.querySelector('#modal-preview').style.display='none';el.querySelector('#content-picker').style.display='none';el.querySelector('#voice-rec-indicator').style.display='none';
         renderLinkedBadge();
         if(videoUrl){el.querySelector('#modal-video-el').src=videoUrl;el.querySelector('#modal-video-preview').style.display='block';}else el.querySelector('#modal-video-preview').style.display='none';
+        if(imageUrl){el.querySelector('#modal-image-el').src=imageUrl;el.querySelector('#modal-image-preview').style.display='block';}else el.querySelector('#modal-image-preview').style.display='none';
     }
-    function closeModal(){el.querySelector('#cal-modal-overlay').style.display='none';editId=null;videoUrl=null;linkedContent=null;}
+    function closeModal(){el.querySelector('#cal-modal-overlay').style.display='none';editId=null;videoUrl=null;imageUrl=null;linkedContent=null;}
     el.querySelector('#modal-cancel').onclick=closeModal;el.querySelector('#modal-close-x').onclick=closeModal;
     el.querySelector('#cal-modal-overlay').addEventListener('click',e=>{if(e.target===el.querySelector('#cal-modal-overlay'))closeModal();});
 
+    // ── Planen ──
     el.querySelector('#modal-save').onclick=async()=>{
         const content=el.querySelector('#modal-content').value.trim();if(!content){Toast.error('Inhalt erforderlich');return;}
         const scheduled_at=`${el.querySelector('#modal-date').value} ${el.querySelector('#modal-time').value}:00`;
         const body={content,scheduled_at,status:el.querySelector('#modal-status').value,recurrence:el.querySelector('#modal-recurrence').value,recurrence_end:el.querySelector('#modal-recurrence-end').value||null};
         if(videoUrl){body.media_url=videoUrl;body.media_type='video';}
+        else if(imageUrl){body.media_url=imageUrl;body.media_type='image';}
         if(linkedContent){body.linked_type=linkedContent.type;body.linked_id=linkedContent.id;}
         const btn=el.querySelector('#modal-save');btn.disabled=true;
         if(editId){await API.patch(`/admin/scheduled-posts/${editId}`,body);Toast.success('Aktualisiert');}
         else{await API.post('/admin/scheduled-posts',body);Toast.success('Post geplant!');}
         btn.disabled=false;closeModal();loadMonth();
     };
+
+    // ── Jetzt posten ──
     el.querySelector('#modal-post-now').onclick=async()=>{
         const content=el.querySelector('#modal-content').value.trim();
-        if(!content&&!videoUrl){Toast.error('Inhalt erforderlich');return;}
+        if(!content&&!videoUrl&&!imageUrl){Toast.error('Inhalt erforderlich');return;}
         const btn=el.querySelector('#modal-post-now');btn.disabled=true;btn.textContent='⏳...';
-        const body={content};if(videoUrl){body.media_url=videoUrl;body.media_type='video';}
+        const body={content};
+        if(videoUrl){body.media_url=videoUrl;body.media_type='video';}
+        else if(imageUrl){body.media_url=imageUrl;body.media_type='image';}
         try{const res=await API.post('/posts',body);if(res){Toast.success('✅ Sofort veröffentlicht!');closeModal();loadMonth();}}catch{Toast.error('Fehler beim Posten');}
         btn.disabled=false;btn.textContent='📤 Jetzt posten';
     };
+
     el.querySelector('#modal-delete').onclick=async()=>{if(!confirm('Löschen?'))return;await API.del(`/admin/scheduled-posts/${editId}`);Toast.success('Gelöscht');closeModal();loadMonth();};
     el.querySelector('#modal-publish-now').onclick=async()=>{if(!confirm('Geplanten Post jetzt veröffentlichen?'))return;await API.post(`/admin/scheduled-posts/${editId}/publish`);Toast.success('Veröffentlicht!');closeModal();loadMonth();};
 
