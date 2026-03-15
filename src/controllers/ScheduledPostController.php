@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v2.3
- * v2.3: + publishNow kopiert linked_type/linked_id in posts
+ * glulando.de — Scheduled Post Controller v2.4
+ * v2.4: + image_url separate Spalte (Bild+Video gleichzeitig)
  */
 
 namespace Glulando\Controllers;
@@ -25,7 +25,7 @@ class ScheduledPostController
         $end = date('Y-m-t 23:59:59', strtotime($start));
 
         $posts = $this->db->query(
-            "SELECT sp.id, sp.content, sp.media_url, sp.media_type, sp.status, sp.scheduled_at,
+            "SELECT sp.id, sp.content, sp.media_url, sp.media_type, sp.image_url, sp.status, sp.scheduled_at,
                     sp.published_post_id, sp.recurrence, sp.recurrence_end, sp.linked_type, sp.linked_id,
                     CASE
                         WHEN sp.linked_type = 'course' THEN (SELECT title FROM courses WHERE id = sp.linked_id LIMIT 1)
@@ -46,8 +46,9 @@ class ScheduledPostController
             $calendar[$day][] = [
                 'id' => $p->id, 'content' => mb_substr($p->content, 0, 120),
                 'full_content' => $p->content, 'media_url' => $p->media_url,
-                'media_type' => $p->media_type, 'status' => $p->status,
-                'scheduled_at' => $p->scheduled_at, 'published_post_id' => $p->published_post_id,
+                'media_type' => $p->media_type, 'image_url' => $p->image_url ?? null,
+                'status' => $p->status, 'scheduled_at' => $p->scheduled_at,
+                'published_post_id' => $p->published_post_id,
                 'recurrence' => $p->recurrence ?? 'none',
                 'linked_type' => $p->linked_type ?? null,
                 'linked_id' => $p->linked_id ?? null,
@@ -69,11 +70,11 @@ class ScheduledPostController
         $recurrenceEnd = $input['recurrence_end'] ?? null;
         $linkedType = in_array($input['linked_type'] ?? '', self::VALID_LINKED) ? $input['linked_type'] : null;
         $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
+        $imageUrl = $input['image_url'] ?? null;
 
         if (empty($content)) Response::error('Inhalt darf nicht leer sein.', 422);
         if (mb_strlen($content) > 5000) Response::error('Max 5000 Zeichen.', 422);
         if (!$scheduledAt) Response::error('Datum erforderlich.', 422);
-
         $ts = strtotime($scheduledAt);
         if (!$ts || $ts < time() - 60) Response::error('Datum muss in der Zukunft liegen.', 422);
 
@@ -86,28 +87,27 @@ class ScheduledPostController
         }
 
         $parentId = $this->db->insert(
-            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId]
+            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId]
         );
 
         if ($recurrence !== 'none') {
-            $this->generateRecurring($webapp->id, $user->sub, $parentId, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $status, $ts, $recurrence, $recurrenceEnd, $linkedType, $linkedId);
+            $this->generateRecurring($webapp->id, $user->sub, $parentId, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, $ts, $recurrence, $recurrenceEnd, $linkedType, $linkedId);
         }
-
         Response::success(['id' => $parentId], 'Post geplant.', 201);
     }
 
-    private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, string $status, int $startTs, string $recurrence, ?string $endDate, ?string $linkedType = null, ?int $linkedId = null): void
+    private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, ?string $imageUrl, string $status, int $startTs, string $recurrence, ?string $endDate, ?string $linkedType = null, ?int $linkedId = null): void
     {
-        $intervals = ['daily' => '+1 day', 'weekly' => '+1 week', 'biweekly' => '+2 weeks', 'monthly' => '+1 month'];
+        $intervals = ['daily'=>'+1 day','weekly'=>'+1 week','biweekly'=>'+2 weeks','monthly'=>'+1 month'];
         $interval = $intervals[$recurrence] ?? null;
         if (!$interval) return;
         $maxEnd = $endDate ? strtotime($endDate) : strtotime('+12 weeks', $startTs);
         $current = strtotime($interval, $startTs);
         while ($current <= $maxEnd && $current <= strtotime('+6 months')) {
             $this->db->insert(
-                "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence, recurrence_end, recurrence_parent_id, linked_type, linked_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [$wid, $uid, $content, $mediaUrl, $mediaType, $status, date('Y-m-d H:i:s', $current), $recurrence, $endDate, $parentId, $linkedType, $linkedId]
+                "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, recurrence_parent_id, linked_type, linked_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$wid, $uid, $content, $mediaUrl, $mediaType, $imageUrl, $status, date('Y-m-d H:i:s', $current), $recurrence, $endDate, $parentId, $linkedType, $linkedId]
             );
             $current = strtotime($interval, $current);
         }
@@ -126,6 +126,7 @@ class ScheduledPostController
         if (isset($input['scheduled_at'])) { $ts = strtotime($input['scheduled_at']); if ($ts && $ts > time()) { $sets[] = 'scheduled_at = ?'; $vals[] = date('Y-m-d H:i:s', $ts); } }
         if (isset($input['status']) && in_array($input['status'], ['draft', 'scheduled'])) { $sets[] = 'status = ?'; $vals[] = $input['status']; }
         if (isset($input['media_url'])) { $sets[] = 'media_url = ?'; $vals[] = $input['media_url']; $sets[] = 'media_type = ?'; $vals[] = $input['media_type'] ?? null; }
+        if (array_key_exists('image_url', $input)) { $sets[] = 'image_url = ?'; $vals[] = $input['image_url']; }
         if (array_key_exists('linked_type', $input)) {
             $lt = in_array($input['linked_type'] ?? '', self::VALID_LINKED) ? $input['linked_type'] : null;
             $li = $lt ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
@@ -150,7 +151,6 @@ class ScheduledPostController
         Response::success(null, 'Geloescht.');
     }
 
-    /** POST /api/v1/admin/scheduled-posts/{id}/publish — kopiert linked_type/linked_id */
     public function publishNow(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -159,8 +159,8 @@ class ScheduledPostController
         if (!$sp) Response::error('Nicht gefunden oder bereits veroeffentlicht.', 404);
 
         $postId = $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
-            [$webapp->id, $user->sub, $sp->content, $sp->media_url, $sp->media_type, $sp->linked_type, $sp->linked_id]
+            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
+            [$webapp->id, $user->sub, $sp->content, $sp->media_url, $sp->media_type, $sp->image_url ?? null, $sp->linked_type, $sp->linked_id]
         );
         $this->db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $id]);
         Response::success(['post_id' => $postId], 'Sofort veroeffentlicht.');
