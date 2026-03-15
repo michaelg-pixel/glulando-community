@@ -1,18 +1,22 @@
 /**
- * glulando — Member Avatar Settings v1.0
+ * glulando — Member Avatar Settings v1.1
+ * v1.1: Fix pushState routing (war hash-basiert), robustere Injection
  * Profilbild-Upload fuer Member in den Einstellungen
- * Injiziert sich in die Member-Settings-Seite
  */
 
 (function () {
     let memberAvatarInjected = false;
 
+    function isSettingsPage() {
+        return location.pathname === '/settings' && !location.pathname.includes('/admin/');
+    }
+
     function injectMemberAvatarSection() {
         if (memberAvatarInjected) return;
-        if (!location.hash.includes('/settings') || location.hash.includes('/admin/')) return;
+        if (!isSettingsPage()) return;
+        if (!State?.user || State.user.role === 'superadmin') return;
 
-        // Suche den Settings-Container
-        const container = document.querySelector('.settings-content, .card-body, .page-content');
+        const container = document.querySelector('.card-body, .page-content, [data-page="settings"]');
         if (!container) return;
 
         memberAvatarInjected = true;
@@ -20,113 +24,88 @@
         section.id = 'member-avatar-section';
         section.className = 'card';
         section.style.cssText = 'margin-bottom:24px;';
+
+        const avatarUrl = State.user?.avatar_url;
+        const hasAvatar = avatarUrl && avatarUrl.length > 1;
+
         section.innerHTML = `
-            <div class="card-header">
-                <h3 style="margin:0;font-size:16px;">Profilbild</h3>
-            </div>
+            <div class="card-header"><h3 style="margin:0;font-size:16px;">📷 Profilbild</h3></div>
             <div class="card-body" style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">
                 <div id="member-avatar-preview" style="width:72px;height:72px;border-radius:50%;background:var(--bg-secondary);display:flex;align-items:center;justify-content:center;overflow:hidden;border:3px solid var(--border);flex-shrink:0;">
-                    <span style="font-size:28px;color:var(--text-muted);">👤</span>
+                    ${hasAvatar ? `<img src="${H.esc(avatarUrl)}" style="width:100%;height:100%;object-fit:cover;">` : '<span style="font-size:28px;color:var(--text-muted);">👤</span>'}
                 </div>
                 <div style="flex:1;min-width:200px;">
                     <label class="btn btn-primary btn-sm" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-                        📷 Bild aendern
+                        📷 Bild ändern
                         <input type="file" id="member-avatar-file" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none;">
                     </label>
-                    <button class="btn btn-ghost btn-sm" id="member-avatar-remove" style="display:none;margin-left:8px;">Entfernen</button>
+                    <button class="btn btn-ghost btn-sm" id="member-avatar-remove" style="${hasAvatar ? '' : 'display:none;'}margin-left:8px;">Entfernen</button>
                     <div class="text-muted text-sm" style="margin-top:6px;">JPG, PNG, GIF, WebP · Max 2 MB</div>
                 </div>
-            </div>
-        `;
+            </div>`;
 
-        container.parentNode.insertBefore(section, container);
+        const firstCard = container.closest('.card') || container;
+        firstCard.parentNode.insertBefore(section, firstCard);
 
-        document.getElementById('member-avatar-file').addEventListener('change', handleMemberAvatarUpload);
-        document.getElementById('member-avatar-remove').addEventListener('click', handleMemberAvatarRemove);
-
-        // Aktuelles Avatar laden
-        const currentAvatar = State?.user?.avatar_url;
-        if (currentAvatar) setMemberPreview(currentAvatar);
+        document.getElementById('member-avatar-file').addEventListener('change', handleUpload);
+        document.getElementById('member-avatar-remove').addEventListener('click', handleRemove);
     }
 
-    function setMemberPreview(url) {
-        const preview = document.getElementById('member-avatar-preview');
-        const removeBtn = document.getElementById('member-avatar-remove');
-        if (!preview) return;
-
+    function setPreview(url) {
+        const p = document.getElementById('member-avatar-preview');
+        const r = document.getElementById('member-avatar-remove');
+        if (!p) return;
         if (url) {
-            preview.innerHTML = `<img src="${H.esc(url)}" style="width:100%;height:100%;object-fit:cover;">`;
-            if (removeBtn) removeBtn.style.display = 'inline-flex';
+            p.innerHTML = `<img src="${H.esc(url)}" style="width:100%;height:100%;object-fit:cover;">`;
+            if (r) r.style.display = 'inline-flex';
         } else {
-            preview.innerHTML = '<span style="font-size:28px;color:var(--text-muted);">👤</span>';
-            if (removeBtn) removeBtn.style.display = 'none';
+            p.innerHTML = '<span style="font-size:28px;color:var(--text-muted);">👤</span>';
+            if (r) r.style.display = 'none';
         }
     }
 
-    async function handleMemberAvatarUpload(e) {
+    async function handleUpload(e) {
         const file = e.target.files[0];
         if (!file) return;
+        if (file.size > 2 * 1024 * 1024) { Toast.error('Max 2 MB'); return; }
 
-        if (file.size > 2 * 1024 * 1024) {
-            Toast.error('Max 2 MB');
-            return;
-        }
-
-        Toast.info('Profilbild wird hochgeladen...');
-
-        const formData = new FormData();
-        formData.append('file', file);
+        Toast.info('Wird hochgeladen...');
+        const fd = new FormData();
+        fd.append('file', file);
 
         try {
             const res = await fetch(API.base + '/avatar/upload', {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${State.token}` },
-                credentials: 'include',
-                body: formData,
+                credentials: 'include', body: fd,
             });
             const data = await res.json();
-
             if (res.ok && data.data?.avatar_url) {
-                setMemberPreview(data.data.avatar_url);
+                setPreview(data.data.avatar_url);
                 if (State.user) State.user.avatar_url = data.data.avatar_url;
                 Toast.success('Profilbild gespeichert!');
             } else {
                 Toast.error(data.message || 'Upload fehlgeschlagen');
             }
-        } catch (err) {
-            Toast.error('Upload-Fehler');
-        }
-
+        } catch { Toast.error('Upload-Fehler'); }
         e.target.value = '';
     }
 
-    async function handleMemberAvatarRemove() {
+    async function handleRemove() {
         if (!confirm('Profilbild entfernen?')) return;
-
         try {
             await API.patch('/users/me', { avatar_url: '' });
-            setMemberPreview(null);
+            setPreview(null);
             if (State.user) State.user.avatar_url = null;
             Toast.success('Profilbild entfernt');
-        } catch (e) {
-            Toast.error('Fehler');
-        }
+        } catch { Toast.error('Fehler'); }
     }
 
-    const observer = new MutationObserver(() => {
-        if (location.hash.includes('/settings') && !location.hash.includes('/admin/') && !memberAvatarInjected) {
+    // pushState-basierte Erkennung
+    setInterval(() => {
+        if (isSettingsPage() && !memberAvatarInjected) {
             setTimeout(injectMemberAvatarSection, 300);
         }
-        if (!location.hash.includes('/settings')) {
-            memberAvatarInjected = false;
-        }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-
-    window.addEventListener('hashchange', () => {
-        if (location.hash.includes('/settings') && !location.hash.includes('/admin/')) {
-            memberAvatarInjected = false;
-            setTimeout(injectMemberAvatarSection, 500);
-        }
-    });
+        if (!isSettingsPage()) memberAvatarInjected = false;
+    }, 700);
 })();
