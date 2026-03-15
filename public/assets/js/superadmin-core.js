@@ -1,33 +1,73 @@
 /**
- * glulando — SuperAdmin Core v3.0
+ * glulando — SuperAdmin Core v3.1
  * Zentrale PLANS-Konfiguration + Helpers für alle SuperAdmin-Seiten.
  * Muss VOR allen anderen superadmin-*.js geladen werden.
+ *
+ * v3.1: PLANS korrigiert auf 3 Pläne (Starter/Pro/Enterprise)
+ *        Preise laut CREDITS.md + UMSETZUNG_GLULANDO_V3-1.md
  */
 
 // ═══════════════════════════════════════════════════
 // PLAN CONFIG (zentral — von allen SA-Dateien genutzt)
 // ═══════════════════════════════════════════════════
 const PLANS = {
-    starter:    { label: 'Starter',    price: 199, limit: 250,  color: 'neutral' },
-    pro:        { label: 'Pro',        price: 299, limit: 500,  color: 'info',    badge: 'Beliebt' },
-    business:   { label: 'Business',   price: 399, limit: 750,  color: 'warning' },
-    enterprise: { label: 'Enterprise', price: null, limit: 9999, color: 'danger',  badge: 'Auf Anfrage' },
+    starter: {
+        label: 'Starter',
+        monthly: 49,
+        yearly: 490,       // 10 Monate (2 gratis)
+        lifetime: 499,
+        credits_monthly: 100,
+        launch_bonus: 500,
+        member_limit: 250,
+        color: 'neutral',
+    },
+    pro: {
+        label: 'Pro',
+        monthly: 99,
+        yearly: 990,
+        lifetime: 999,
+        credits_monthly: 300,
+        launch_bonus: 1500,
+        member_limit: 500,
+        color: 'info',
+        badge: 'Beliebt',
+    },
+    enterprise: {
+        label: 'Enterprise',
+        monthly: 199,
+        yearly: 1990,
+        lifetime: 1999,
+        credits_monthly: 1000,
+        launch_bonus: 5000,
+        member_limit: 9999,
+        color: 'warning',
+    },
 };
+
+// Credit-Zusatzpakete (jederzeit kaufbar)
+const CREDIT_PACKAGES = [
+    { name: 'Small',  credits: 100,   price: 9,   per_credit: 0.09 },
+    { name: 'Medium', credits: 300,   price: 24,  per_credit: 0.08 },
+    { name: 'Large',  credits: 1000,  price: 69,  per_credit: 0.069 },
+    { name: 'XL',     credits: 3000,  price: 179, per_credit: 0.060 },
+];
 
 const planBadge = (p) => {
     const pl = PLANS[p] || PLANS.starter;
     return `<span class="badge badge-${pl.color}">${pl.label}</span>`;
 };
 
-const planPrice = (p) => {
+const planPrice = (p, billing = 'monthly') => {
     const pl = PLANS[p];
-    if (!pl || !pl.price) return 'Auf Anfrage';
-    return H.formatEur(pl.price) + '/Mo';
+    if (!pl) return '—';
+    if (billing === 'lifetime') return H.formatEur(pl.lifetime) + ' einmalig';
+    if (billing === 'yearly') return H.formatEur(pl.yearly) + '/Jahr';
+    return H.formatEur(pl.monthly) + '/Mo';
 };
 
 const memberBadge = (count, plan) => {
     const n = count ?? 0;
-    const limit = PLANS[plan]?.limit || 250;
+    const limit = PLANS[plan]?.member_limit || 250;
     const pct = Math.round((n / limit) * 100);
     if (pct >= 90) return `<span class="badge badge-danger">🔴 ${n}/${limit}</span>`;
     if (pct >= 70) return `<span class="badge badge-warning">⚠️ ${n}/${limit}</span>`;
@@ -36,9 +76,6 @@ const memberBadge = (count, plan) => {
 
 /**
  * Voice-Upload Helper: Blob → Server-Datei → URL
- * @param {Blob} blob - Audio Blob (z.B. von MediaRecorder)
- * @param {number} ticketId - Ticket-ID
- * @returns {Promise<{url: string, size: number}|null>}
  */
 async function uploadVoiceBlob(blob, ticketId) {
     try {
