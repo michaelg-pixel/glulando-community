@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Admin Content Routes v1.0
- * Courses, Webinars, VSLs, Landing Pages, Quizzes, Certificates
+ * glulando — Admin Content Routes v1.1
+ * + Scheduled Posts (Community-Kalender)
  */
 
 use Glulando\Controllers\CourseController;
@@ -14,6 +14,7 @@ use Glulando\Controllers\QuizController;
 use Glulando\Controllers\QuizRagController;
 use Glulando\Controllers\QuizLinkController;
 use Glulando\Controllers\CertificateController;
+use Glulando\Controllers\ScheduledPostController;
 
 return function ($r) {
     // Courses
@@ -58,6 +59,13 @@ return function ($r) {
     $r->get('/landing-pages/{id}', [LandingPageController::class, 'show']);
     $r->patch('/landing-pages/{id}', [LandingPageController::class, 'update']);
     $r->delete('/landing-pages/{id}', [LandingPageController::class, 'delete']);
+
+    // Scheduled Posts (Community-Kalender)
+    $r->get('/scheduled-posts', [ScheduledPostController::class, 'index']);
+    $r->post('/scheduled-posts', [ScheduledPostController::class, 'store']);
+    $r->patch('/scheduled-posts/{id}', [ScheduledPostController::class, 'update']);
+    $r->delete('/scheduled-posts/{id}', [ScheduledPostController::class, 'destroy']);
+    $r->post('/scheduled-posts/{id}/publish', [ScheduledPostController::class, 'publishNow']);
 
     // Quizzes
     $r->post('/quizzes/suggest-question', [QuizRagController::class, 'suggestQuestion']);
