@@ -2,7 +2,7 @@
    glulando Design System — app.css v2.2 MOBILE-FIRST
    Farben: Blau (#1E40AF) + Weiß + Dark Mode
    Font: Inter
-   UPDATE 15.03.2026: Integration Cards Mobile Fix
+   UPDATE 15.03.2026: Support + Integration Cards Mobile Fix
    UPDATE 06.03.2026: Immersive Mode Layout Fix
    UPDATE 04.03.2026: Sidebar Scrollbar Styling
    UPDATE 28.02.2026: Komplette Mobile-Optimierung
@@ -249,6 +249,12 @@ body.gl-immersive .page-content {
 .int-card-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .int-card-info { flex: 1; min-width: 0; }
 .int-card-actions { display: flex; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
+
+/* ─── Support Page Layouts ───────────────────────── */
+.support-filter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; align-items: end; }
+.support-detail-layout { display: flex; gap: 16px; }
+.support-detail-main { flex: 1; min-width: 0; }
+.support-detail-sidebar { width: 280px; flex-shrink: 0; }
 
 /* ═══════════════════════════════════════════════════
    KPI CARDS
@@ -642,9 +648,13 @@ body.dark .gc-msg--ai .gc-msg__body { background:#064E3B; }
     .gc-room__body { flex-direction:column; }
     .gc-msg__body { max-width:90%; }
     .admin-gc__grid { grid-template-columns:1fr; }
-    /* Integration Cards: stack on mobile */
+    /* Integration Cards */
     .int-card-row { flex-direction: column; align-items: stretch; }
     .int-card-actions { justify-content: flex-start; }
+    /* Support Page */
+    .support-filter-grid { grid-template-columns: 1fr 1fr; }
+    .support-detail-layout { flex-direction: column; }
+    .support-detail-sidebar { width: 100%; }
 }
 
 /* ═══════════════════════════════════════════════════
@@ -660,6 +670,7 @@ body.dark .gc-msg--ai .gc-msg__body { background:#064E3B; }
     .sidebar { width: min(240px, 85vw); }
     .table-wrap table { min-width: 500px; }
     thead th, tbody td { padding: 10px 12px; font-size: 13px; }
+    .support-filter-grid { grid-template-columns: 1fr; }
 }
 
 /* ═══════════════════════════════════════════════════
