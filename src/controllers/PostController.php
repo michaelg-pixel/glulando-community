@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Post Controller v2.2
- * v2.2: + Hashtag/Text-Suche im Feed (?search=)
+ * glulando.de — Post Controller v2.3
+ * v2.3: + Salespage-URL bei verlinkten Kursen/Webinaren im Feed
  */
 
 namespace Glulando\Controllers;
@@ -15,232 +15,192 @@ class PostController
     private const FEED_LIMIT = 20;
     private const MAX_CONTENT_LENGTH = 5000;
 
-    public function __construct()
-    {
-        $this->db = Database::getInstance();
-    }
+    public function __construct() { $this->db = Database::getInstance(); }
 
-    /**
-     * GET /api/v1/feed?page=1&limit=20&search=hashtag
-     */
     public function feed(array $params): void
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
-
         $page = max(1, (int) ($_GET['page'] ?? 1));
         $limit = min((int) ($_GET['limit'] ?? self::FEED_LIMIT), 50);
         $offset = ($page - 1) * $limit;
         $search = trim($_GET['search'] ?? '');
 
-        $where = 'p.webapp_id = ?';
-        $binds = [$webapp->id];
+        $where = 'p.webapp_id = ?'; $binds = [$webapp->id];
+        if ($search !== '') { $where .= ' AND p.content LIKE ?'; $binds[] = '%' . $search . '%'; }
 
-        if ($search !== '') {
-            $where .= ' AND p.content LIKE ?';
-            $binds[] = '%' . $search . '%';
-        }
-
-        $total = $this->db->queryOne(
-            "SELECT COUNT(*) as cnt FROM posts p WHERE {$where}",
-            $binds
-        );
+        $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts p WHERE {$where}", $binds);
 
         $posts = $this->db->query(
             "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type,
                     p.likes_count, p.comments_count, p.is_pinned, p.created_at,
+                    p.linked_type, p.linked_id,
                     u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
-             FROM posts p
-             JOIN users u ON u.id = p.user_id
-             WHERE {$where}
-             ORDER BY p.is_pinned DESC, p.created_at DESC
-             LIMIT ? OFFSET ?",
+             FROM posts p JOIN users u ON u.id = p.user_id
+             WHERE {$where} ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?",
             array_merge($binds, [$limit, $offset])
         );
 
         $postIds = array_column($posts, 'id');
-
-        $myReactions = [];
+        $myReactions = []; $reactionCounts = [];
         if (!empty($postIds)) {
             $ph = implode(',', array_fill(0, count($postIds), '?'));
-            $rows = $this->db->query(
-                "SELECT post_id, reaction_type FROM likes WHERE user_id = ? AND post_id IN ({$ph})",
-                array_merge([$user->sub], $postIds)
-            );
-            foreach ($rows as $r) { $myReactions[$r->post_id] = $r->reaction_type; }
+            $rows = $this->db->query("SELECT post_id, reaction_type FROM likes WHERE user_id = ? AND post_id IN ({$ph})", array_merge([$user->sub], $postIds));
+            foreach ($rows as $r) $myReactions[$r->post_id] = $r->reaction_type;
+            $rows = $this->db->query("SELECT post_id, reaction_type, COUNT(*) as cnt FROM likes WHERE post_id IN ({$ph}) GROUP BY post_id, reaction_type", $postIds);
+            foreach ($rows as $r) { $reactionCounts[$r->post_id][$r->reaction_type] = (int) $r->cnt; }
         }
 
-        $reactionCounts = [];
-        if (!empty($postIds)) {
-            $ph = implode(',', array_fill(0, count($postIds), '?'));
-            $rows = $this->db->query(
-                "SELECT post_id, reaction_type, COUNT(*) as cnt FROM likes WHERE post_id IN ({$ph}) GROUP BY post_id, reaction_type",
-                $postIds
-            );
-            foreach ($rows as $r) {
-                if (!isset($reactionCounts[$r->post_id])) $reactionCounts[$r->post_id] = [];
-                $reactionCounts[$r->post_id][$r->reaction_type] = (int) $r->cnt;
-            }
-        }
+        // Salespage-URLs für verlinkte Inhalte sammeln
+        $salespageUrls = $this->resolveSalespageUrls($posts, $webapp->id);
 
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
 
-        $items = array_map(fn($p) => [
-            'id'              => $p->id,
-            'content'         => $p->content,
-            'media_url'       => $p->media_url,
-            'media_type'      => $p->media_type,
-            'likes_count'     => (int) $p->likes_count,
-            'comments_count'  => (int) $p->comments_count,
-            'is_pinned'       => (bool) ($p->is_pinned ?? 0),
-            'liked_by_me'     => isset($myReactions[$p->id]),
-            'my_reaction'     => $myReactions[$p->id] ?? null,
-            'reaction_counts' => $reactionCounts[$p->id] ?? [],
-            'is_mine'         => (int) $p->user_id === (int) $user->sub,
-            'is_admin'        => $isAdmin,
-            'author'          => [
-                'id'     => $p->user_id,
-                'name'   => $p->author_name,
-                'avatar' => $p->author_avatar,
-                'role'   => $p->author_role,
-            ],
-            'created_at'      => $p->created_at,
-        ], $posts);
+        $items = array_map(function($p) use ($user, $myReactions, $reactionCounts, $isAdmin, $salespageUrls) {
+            $item = $this->formatPost($p, $user->sub, $myReactions[$p->id] ?? null, $reactionCounts[$p->id] ?? []);
+            $item['is_admin'] = $isAdmin;
+            if ($p->linked_type && $p->linked_id) {
+                $item['linked_type'] = $p->linked_type;
+                $item['linked_id'] = $p->linked_id;
+                $item['salespage_url'] = $salespageUrls[$p->linked_type . ':' . $p->linked_id] ?? null;
+            }
+            return $item;
+        }, $posts);
 
         Response::success([
-            'posts'      => $items,
-            'is_admin'   => $isAdmin,
-            'search'     => $search,
-            'pagination' => [
-                'page'        => $page,
-                'limit'       => $limit,
-                'total'       => (int) $total->cnt,
-                'total_pages' => ceil((int) $total->cnt / $limit),
-            ],
+            'posts' => $items, 'is_admin' => $isAdmin, 'search' => $search,
+            'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)],
         ]);
     }
 
-    /** POST /api/v1/posts */
+    /** Resolve salespage URLs for linked courses/webinars */
+    private function resolveSalespageUrls(array $posts, int $webappId): array
+    {
+        $urls = [];
+        $courseIds = []; $webinarIds = [];
+        foreach ($posts as $p) {
+            if (($p->linked_type ?? null) === 'course' && $p->linked_id) $courseIds[] = (int) $p->linked_id;
+            if (($p->linked_type ?? null) === 'webinar' && $p->linked_id) $webinarIds[] = (int) $p->linked_id;
+        }
+
+        // Kurse → salespage_id → landing_pages.slug
+        if (!empty($courseIds)) {
+            $ph = implode(',', array_fill(0, count($courseIds), '?'));
+            $rows = $this->db->query(
+                "SELECT c.id, lp.slug FROM courses c LEFT JOIN landing_pages lp ON lp.id = c.salespage_id WHERE c.id IN ({$ph}) AND c.webapp_id = ?",
+                array_merge($courseIds, [$webappId])
+            );
+            foreach ($rows as $r) {
+                if ($r->slug) $urls['course:' . $r->id] = '/p/' . $r->slug;
+            }
+        }
+
+        // Webinare → slug (Landing Page ist /webinar/{slug})
+        if (!empty($webinarIds)) {
+            $ph = implode(',', array_fill(0, count($webinarIds), '?'));
+            $rows = $this->db->query(
+                "SELECT id, slug FROM webinars WHERE id IN ({$ph}) AND webapp_id = ?",
+                array_merge($webinarIds, [$webappId])
+            );
+            foreach ($rows as $r) {
+                if ($r->slug) $urls['webinar:' . $r->id] = '/webinar/' . $r->slug;
+            }
+        }
+
+        return $urls;
+    }
+
     public function create(array $params): void
     {
-        $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $input = $this->getJsonInput();
-
         $content = trim($input['content'] ?? '');
         $mediaUrl = $input['media_url'] ?? null;
         $mediaType = $input['media_type'] ?? 'none';
+        if (empty($content) && empty($mediaUrl)) Response::error('Post braucht entweder Text oder ein Bild.', 422);
+        if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) Response::error('Max ' . self::MAX_CONTENT_LENGTH . ' Zeichen.', 422);
+        if (!in_array($mediaType, ['image', 'video', 'none'])) $mediaType = 'none';
+        if ($mediaType !== 'none' && empty($mediaUrl)) $mediaType = 'none';
 
-        if (empty($content) && empty($mediaUrl)) { Response::error('Post braucht entweder Text oder ein Bild.', 422); }
-        if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) { Response::error('Post darf maximal ' . self::MAX_CONTENT_LENGTH . ' Zeichen lang sein.', 422); }
-        if (!in_array($mediaType, ['image', 'video', 'none'])) { $mediaType = 'none'; }
-        if ($mediaType !== 'none' && empty($mediaUrl)) { $mediaType = 'none'; }
+        // linked content from direct post
+        $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl','coaching']) ? $input['linked_type'] : null;
+        $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
 
         $postId = $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, NOW())",
-            [$webapp->id, $user->sub, $content, $mediaUrl, $mediaType]
+            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
+            [$webapp->id, $user->sub, $content, $mediaUrl, $mediaType, $linkedType, $linkedId]
         );
 
-        $post = $this->db->queryOne(
-            "SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?",
-            [$postId]
-        );
-
+        $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
         Response::success(['post' => $this->formatPost($post, $user->sub, null, [])], 'Post erstellt', 201);
     }
 
-    /** GET /api/v1/posts/{id} */
     public function show(array $params): void
     {
-        $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $postId = (int) ($params['id'] ?? 0);
-
-        $post = $this->db->queryOne(
-            "SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND p.webapp_id = ?",
-            [$postId, $webapp->id]
-        );
-        if (!$post) { Response::error('Post nicht gefunden.', 404); }
-
+        $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND p.webapp_id = ?", [$postId, $webapp->id]);
+        if (!$post) Response::error('Post nicht gefunden.', 404);
         $myLike = $this->db->queryOne("SELECT reaction_type FROM likes WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
         $counts = [];
         $rows = $this->db->query("SELECT reaction_type, COUNT(*) as cnt FROM likes WHERE post_id = ? GROUP BY reaction_type", [$postId]);
-        foreach ($rows as $r) { $counts[$r->reaction_type] = (int) $r->cnt; }
+        foreach ($rows as $r) $counts[$r->reaction_type] = (int) $r->cnt;
+        $comments = $this->db->query("SELECT c.id, c.user_id, c.parent_id, c.content, c.created_at, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.created_at ASC", [$postId]);
+        $commentItems = array_map(fn($c) => ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'is_mine' => (int) $c->user_id === (int) $user->sub, 'author' => ['id' => $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role], 'created_at' => $c->created_at], $comments);
 
-        $comments = $this->db->query(
-            "SELECT c.id, c.user_id, c.parent_id, c.content, c.created_at, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.created_at ASC",
-            [$postId]
-        );
+        $postData = $this->formatPost($post, $user->sub, $myLike->reaction_type ?? null, $counts);
+        // Salespage URL
+        if ($post->linked_type && $post->linked_id) {
+            $urls = $this->resolveSalespageUrls([$post], $webapp->id);
+            $postData['linked_type'] = $post->linked_type;
+            $postData['linked_id'] = $post->linked_id;
+            $postData['salespage_url'] = $urls[$post->linked_type . ':' . $post->linked_id] ?? null;
+        }
 
-        $commentItems = array_map(fn($c) => [
-            'id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content,
-            'is_mine' => (int) $c->user_id === (int) $user->sub,
-            'author' => ['id' => $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role],
-            'created_at' => $c->created_at,
-        ], $comments);
-
-        Response::success([
-            'post' => $this->formatPost($post, $user->sub, $myLike->reaction_type ?? null, $counts),
-            'comments' => $commentItems,
-        ]);
+        Response::success(['post' => $postData, 'comments' => $commentItems]);
     }
 
-    /** PATCH /api/v1/posts/{id} */
     public function update(array $params): void
     {
-        $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
-        $input = $this->getJsonInput();
-        $postId = (int) ($params['id'] ?? 0);
-
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
+        $input = $this->getJsonInput(); $postId = (int) ($params['id'] ?? 0);
         $post = $this->db->queryOne("SELECT id, user_id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
-        if (!$post) { Response::error('Post nicht gefunden.', 404); }
-        if ((int) $post->user_id !== (int) $user->sub) { Response::error('Du kannst nur eigene Posts bearbeiten.', 403); }
-
+        if (!$post) Response::error('Post nicht gefunden.', 404);
+        if ((int) $post->user_id !== (int) $user->sub) Response::error('Nur eigene Posts bearbeiten.', 403);
         $content = trim($input['content'] ?? '');
-        if (empty($content)) { Response::error('Content darf nicht leer sein.', 422); }
-        if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) { Response::error('Post darf maximal ' . self::MAX_CONTENT_LENGTH . ' Zeichen lang sein.', 422); }
-
+        if (empty($content)) Response::error('Content darf nicht leer sein.', 422);
+        if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) Response::error('Max ' . self::MAX_CONTENT_LENGTH . ' Zeichen.', 422);
         $this->db->execute("UPDATE posts SET content = ? WHERE id = ?", [$content, $postId]);
         Response::success(null, 'Post aktualisiert.');
     }
 
-    /** DELETE /api/v1/posts/{id} */
     public function delete(array $params): void
     {
-        $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $postId = (int) ($params['id'] ?? 0);
-
         $post = $this->db->queryOne("SELECT id, user_id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
-        if (!$post) { Response::error('Post nicht gefunden.', 404); }
-
+        if (!$post) Response::error('Post nicht gefunden.', 404);
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
-        if ((int) $post->user_id !== (int) $user->sub && !$isAdmin) { Response::error('Keine Berechtigung.', 403); }
-
+        if ((int) $post->user_id !== (int) $user->sub && !$isAdmin) Response::error('Keine Berechtigung.', 403);
         $this->db->execute("DELETE FROM comments WHERE post_id = ?", [$postId]);
         $this->db->execute("DELETE FROM likes WHERE post_id = ?", [$postId]);
         $this->db->execute("DELETE FROM posts WHERE id = ?", [$postId]);
         Response::success(null, 'Post geloescht.');
     }
 
-    /** POST /api/v1/posts/{id}/pin */
     public function pin(array $params): void
     {
-        $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
-        if (!in_array($userRecord->role ?? '', ['admin', 'superadmin'])) { Response::error('Nur Admins koennen Posts pinnen.', 403); }
-
+        if (!in_array($userRecord->role ?? '', ['admin', 'superadmin'])) Response::error('Nur Admins.', 403);
         $postId = (int) ($params['id'] ?? 0);
         $post = $this->db->queryOne("SELECT id, is_pinned FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
-        if (!$post) { Response::error('Post nicht gefunden.', 404); }
-
+        if (!$post) Response::error('Post nicht gefunden.', 404);
         $newPinned = $post->is_pinned ? 0 : 1;
         $this->db->execute("UPDATE posts SET is_pinned = ? WHERE id = ?", [$newPinned, $postId]);
-        Response::success(['is_pinned' => (bool) $newPinned], $newPinned ? 'Post angepinnt.' : 'Post losgeloedt.');
+        Response::success(['is_pinned' => (bool) $newPinned], $newPinned ? 'Angepinnt.' : 'Losgelöst.');
     }
 
     private function formatPost(object $post, int $currentUserId, ?string $myReaction, array $reactionCounts): array
@@ -257,6 +217,6 @@ class PostController
     }
 
     private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
-    private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp gefunden.', 404); exit; } return $w; }
+    private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
     private function getJsonInput(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
 }
