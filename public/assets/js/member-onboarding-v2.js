@@ -1,5 +1,6 @@
 /**
- * glulando — Member Onboarding v2.2 (Chat-basiert)
+ * glulando — Member Onboarding v2.3 (Chat-basiert)
+ * v2.3: + State.user.onboarding_completed sync nach complete()
  * v2.2: + Spracheingabe (Web Speech API) im Onboarding-Chat
  * v2.1: + Optionaler Telefonie-Consent Schritt (wenn konfiguriert)
  * v2.0: KI-Gespräch statt statisches 3-Schritte Onboarding
@@ -13,7 +14,6 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
 
     await API.post('/onboarding/start').catch(() => {});
 
-    // Sprache verfügbar?
     const hasSpeech = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 
     el.innerHTML = `
@@ -86,7 +86,6 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
         document.getElementById('ob-text')?.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
         document.getElementById('ob-text')?.focus();
 
-        // Spracheingabe
         if (hasSpeech) {
             document.getElementById('ob-mic')?.addEventListener('click', () => toggleVoice());
         }
@@ -96,10 +95,7 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
         const micBtn = document.getElementById('ob-mic');
         if (!micBtn) return;
 
-        if (recognition) {
-            stopRecognition();
-            return;
-        }
+        if (recognition) { stopRecognition(); return; }
 
         const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
         recognition = new SpeechRec();
@@ -120,9 +116,7 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
             input.value = transcript;
         };
 
-        recognition.onend = () => {
-            stopRecognition();
-        };
+        recognition.onend = () => { stopRecognition(); };
 
         recognition.onerror = (e) => {
             console.warn('Speech error:', e.error);
@@ -132,23 +126,13 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
             }
         };
 
-        try {
-            recognition.start();
-        } catch (e) {
-            stopRecognition();
-        }
+        try { recognition.start(); } catch (e) { stopRecognition(); }
     }
 
     function stopRecognition() {
-        if (recognition) {
-            try { recognition.stop(); } catch {}
-            recognition = null;
-        }
+        if (recognition) { try { recognition.stop(); } catch {} recognition = null; }
         const micBtn = document.getElementById('ob-mic');
-        if (micBtn) {
-            micBtn.classList.remove('recording');
-            micBtn.textContent = '🎤';
-        }
+        if (micBtn) { micBtn.classList.remove('recording'); micBtn.textContent = '🎤'; }
     }
 
     function showLoading(text = 'Wird vorbereitet...') {
@@ -236,6 +220,10 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
 
         await API.post('/onboarding/quick-win', { type: goal }).catch(() => {});
         await API.post('/onboarding/complete', obData).catch(() => {});
+
+        // State aktualisieren damit Dashboard-Redirect nicht erneut greift
+        if (State.user) State.user.onboarding_completed = true;
+
         setTimeout(() => stepTelephonyConsent(), 800);
     }
 
