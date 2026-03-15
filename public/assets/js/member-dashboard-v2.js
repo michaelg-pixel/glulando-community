@@ -1,12 +1,20 @@
 /**
- * glulando — Member Dashboard v2
- * KI-generierter Tagesplan + Action Cards + Wochenbericht
+ * glulando — Member Dashboard v2.1
+ * v2.1: + Onboarding-Redirect für neue Members (prüft State.user.onboarding_completed)
+ * v2.0: KI-generierter Tagesplan + Action Cards + Wochenbericht
  * Überschreibt PageDashboard aus app.js
  */
 
 // Override PageDashboard
 Router.add('/dashboard', async function PageDashboardV2(_, el) {
     Layout.setTitle('Dashboard');
+
+    // Onboarding-Check: neue Members zum Willkommens-Agent leiten
+    const role = State.user?.role;
+    if (role !== 'admin' && role !== 'superadmin' && !State.user?.onboarding_completed) {
+        Router.navigate('/onboarding', true);
+        return;
+    }
 
     // Skeleton laden
     el.innerHTML = `
