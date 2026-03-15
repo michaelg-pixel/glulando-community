@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin API-Integrationen v6
- * v6: Agent-Tools als 4. Tab eingebettet (war vorher eigene Seite)
+ * glulando SPA — Admin API-Integrationen v7
+ * v7: Role-based tabs — Admin sees only Payment, SuperAdmin sees all
  */
 
 const CAT_LABELS = {
@@ -12,28 +12,35 @@ const TEST_COLOR = { untested: 'neutral', success: 'success', failed: 'danger' }
 
 async function PageAdminIntegrations(_, el) {
     Layout.setTitle('API-Integrationen');
+    const isSuperAdmin = State.user?.role === 'superadmin';
+
+    // Build tabs based on role
+    const tabs = [];
+    if (isSuperAdmin) {
+        tabs.push({ key: 'active', label: 'Meine KI-Provider' });
+        tabs.push({ key: 'catalog', label: 'KI-Katalog' });
+        tabs.push({ key: 'tools', label: '🤖 Agent-Tools' });
+    }
+    tabs.push({ key: 'payment', label: '💳 Payment' });
+
+    const defaultTab = isSuperAdmin ? 'active' : 'payment';
+    const validTabs = tabs.map(t => t.key);
+    const hash = location.hash.replace('#', '') || defaultTab;
+    const startTab = validTabs.includes(hash) ? hash : defaultTab;
+
     el.innerHTML = `
     <h1 class="page-title">🔌 Integrationen</h1>
     <div class="tabs mb-4" id="int-tabs">
-        <button class="tab active" data-tab="active">Meine KI-Provider</button>
-        <button class="tab" data-tab="catalog">KI-Katalog</button>
-        <button class="tab" data-tab="tools">🤖 Agent-Tools</button>
-        <button class="tab" data-tab="payment">💳 Payment</button>
+        ${tabs.map(t => `<button class="tab ${t.key === startTab ? 'active' : ''}" data-tab="${t.key}">${t.label}</button>`).join('')}
     </div>
     <div id="int-tab-content"><div class="skeleton" style="height:400px"></div></div>`;
+
     document.getElementById('int-tabs').addEventListener('click', (e) => {
         if (!e.target.classList.contains('tab')) return;
         document.querySelectorAll('#int-tabs .tab').forEach(t => t.classList.remove('active'));
         e.target.classList.add('active');
         loadIntTab(e.target.dataset.tab);
     });
-    const hash = location.hash.replace('#', '') || 'active';
-    const validTabs = ['active', 'catalog', 'tools', 'payment'];
-    const startTab = validTabs.includes(hash) ? hash : 'active';
-    if (startTab !== 'active') {
-        document.querySelectorAll('#int-tabs .tab').forEach(t => t.classList.remove('active'));
-        document.querySelector(`#int-tabs .tab[data-tab="${startTab}"]`)?.classList.add('active');
-    }
     loadIntTab(startTab);
 }
 
