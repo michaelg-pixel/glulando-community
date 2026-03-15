@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v1.0
- * CRUD fuer geplante Community-Posts + Kalender-API
+ * glulando.de — Scheduled Post Controller v2.0
+ * v2.0: + Recurring Posts, Best-Time Suggestion, Feed-Preview
  */
 
 namespace Glulando\Controllers;
@@ -13,99 +13,103 @@ class ScheduledPostController
 {
     private Database $db;
 
-    public function __construct()
-    {
-        $this->db = Database::getInstance();
-    }
+    public function __construct() { $this->db = Database::getInstance(); }
 
     /** GET /api/v1/admin/scheduled-posts?month=2026-03 */
     public function index(): void
     {
-        $user = $this->auth();
-        $webapp = $this->webapp($user);
+        $user = $this->auth(); $webapp = $this->webapp($user);
         $month = $_GET['month'] ?? date('Y-m');
         $start = $month . '-01 00:00:00';
         $end = date('Y-m-t 23:59:59', strtotime($start));
 
         $posts = $this->db->query(
-            "SELECT id, content, media_url, media_type, status, scheduled_at, published_post_id, created_at
+            "SELECT id, content, media_url, media_type, status, scheduled_at, published_post_id, recurrence, recurrence_end, created_at
              FROM scheduled_posts WHERE webapp_id = ? AND user_id = ? AND scheduled_at BETWEEN ? AND ?
              ORDER BY scheduled_at ASC",
             [$webapp->id, $user->sub, $start, $end]
         );
 
-        // Gruppieren nach Tag
         $calendar = [];
         foreach ($posts as $p) {
             $day = substr($p->scheduled_at, 0, 10);
             $calendar[$day][] = [
-                'id' => $p->id,
-                'content' => mb_substr($p->content, 0, 120),
-                'full_content' => $p->content,
-                'media_url' => $p->media_url,
-                'media_type' => $p->media_type,
-                'status' => $p->status,
-                'scheduled_at' => $p->scheduled_at,
-                'published_post_id' => $p->published_post_id,
+                'id' => $p->id, 'content' => mb_substr($p->content, 0, 120),
+                'full_content' => $p->content, 'media_url' => $p->media_url,
+                'media_type' => $p->media_type, 'status' => $p->status,
+                'scheduled_at' => $p->scheduled_at, 'published_post_id' => $p->published_post_id,
+                'recurrence' => $p->recurrence ?? 'none',
             ];
         }
-
         Response::success(['calendar' => $calendar, 'month' => $month]);
     }
 
     /** POST /api/v1/admin/scheduled-posts */
     public function store(): void
     {
-        $user = $this->auth();
-        $webapp = $this->webapp($user);
+        $user = $this->auth(); $webapp = $this->webapp($user);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $content = trim($input['content'] ?? '');
         $scheduledAt = $input['scheduled_at'] ?? null;
-        $status = $input['status'] ?? 'scheduled';
+        $status = in_array($input['status'] ?? '', ['draft','scheduled']) ? $input['status'] : 'scheduled';
+        $recurrence = in_array($input['recurrence'] ?? '', ['none','daily','weekly','biweekly','monthly']) ? $input['recurrence'] : 'none';
+        $recurrenceEnd = $input['recurrence_end'] ?? null;
 
         if (empty($content)) Response::error('Inhalt darf nicht leer sein.', 422);
         if (mb_strlen($content) > 5000) Response::error('Max 5000 Zeichen.', 422);
         if (!$scheduledAt) Response::error('Datum erforderlich.', 422);
-        if (!in_array($status, ['draft', 'scheduled'])) $status = 'scheduled';
 
         $ts = strtotime($scheduledAt);
         if (!$ts || $ts < time() - 60) Response::error('Datum muss in der Zukunft liegen.', 422);
 
-        $id = $this->db->insert(
-            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $status, date('Y-m-d H:i:s', $ts)]
+        $parentId = $this->db->insert(
+            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence, recurrence_end) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd]
         );
 
-        Response::success(['id' => $id], 'Post geplant.', 201);
+        // Recurring: Weitere Eintraege generieren (max 12 Wochen voraus)
+        if ($recurrence !== 'none') {
+            $this->generateRecurring($webapp->id, $user->sub, $parentId, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $status, $ts, $recurrence, $recurrenceEnd);
+        }
+
+        Response::success(['id' => $parentId], 'Post geplant.', 201);
+    }
+
+    private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, string $status, int $startTs, string $recurrence, ?string $endDate): void
+    {
+        $intervals = ['daily' => '+1 day', 'weekly' => '+1 week', 'biweekly' => '+2 weeks', 'monthly' => '+1 month'];
+        $interval = $intervals[$recurrence] ?? null;
+        if (!$interval) return;
+
+        $maxEnd = $endDate ? strtotime($endDate) : strtotime('+12 weeks', $startTs);
+        $current = strtotime($interval, $startTs);
+
+        while ($current <= $maxEnd && $current <= strtotime('+6 months')) {
+            $this->db->insert(
+                "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence, recurrence_end, recurrence_parent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$wid, $uid, $content, $mediaUrl, $mediaType, $status, date('Y-m-d H:i:s', $current), $recurrence, $endDate, $parentId]
+            );
+            $current = strtotime($interval, $current);
+        }
     }
 
     /** PATCH /api/v1/admin/scheduled-posts/{id} */
     public function update(array $params): void
     {
-        $user = $this->auth();
-        $webapp = $this->webapp($user);
+        $user = $this->auth(); $webapp = $this->webapp($user);
         $id = (int)($params['id'] ?? 0);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
 
-        $post = $this->db->queryOne(
-            "SELECT id, status FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ?",
-            [$id, $webapp->id, $user->sub]
-        );
+        $post = $this->db->queryOne("SELECT id, status FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ?", [$id, $webapp->id, $user->sub]);
         if (!$post) Response::error('Nicht gefunden.', 404);
         if ($post->status === 'published') Response::error('Bereits veroeffentlicht.', 422);
 
         $sets = []; $vals = [];
         if (isset($input['content'])) { $sets[] = 'content = ?'; $vals[] = trim($input['content']); }
-        if (isset($input['scheduled_at'])) {
-            $ts = strtotime($input['scheduled_at']);
-            if ($ts && $ts > time()) { $sets[] = 'scheduled_at = ?'; $vals[] = date('Y-m-d H:i:s', $ts); }
-        }
-        if (isset($input['status']) && in_array($input['status'], ['draft', 'scheduled'])) {
-            $sets[] = 'status = ?'; $vals[] = $input['status'];
-        }
+        if (isset($input['scheduled_at'])) { $ts = strtotime($input['scheduled_at']); if ($ts && $ts > time()) { $sets[] = 'scheduled_at = ?'; $vals[] = date('Y-m-d H:i:s', $ts); } }
+        if (isset($input['status']) && in_array($input['status'], ['draft', 'scheduled'])) { $sets[] = 'status = ?'; $vals[] = $input['status']; }
         if (empty($sets)) Response::error('Nichts zu aktualisieren.', 422);
-
         $vals[] = $id;
         $this->db->execute("UPDATE scheduled_posts SET " . implode(', ', $sets) . " WHERE id = ?", $vals);
         Response::success(null, 'Aktualisiert.');
@@ -114,54 +118,66 @@ class ScheduledPostController
     /** DELETE /api/v1/admin/scheduled-posts/{id} */
     public function destroy(array $params): void
     {
-        $user = $this->auth();
-        $webapp = $this->webapp($user);
+        $user = $this->auth(); $webapp = $this->webapp($user);
         $id = (int)($params['id'] ?? 0);
-
-        $post = $this->db->queryOne(
-            "SELECT id, status FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ?",
-            [$id, $webapp->id, $user->sub]
-        );
+        $post = $this->db->queryOne("SELECT id, status FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ?", [$id, $webapp->id, $user->sub]);
         if (!$post) Response::error('Nicht gefunden.', 404);
         if ($post->status === 'published') Response::error('Bereits veroeffentlicht.', 422);
-
+        // Auch Recurring-Children loeschen
+        $this->db->execute("DELETE FROM scheduled_posts WHERE recurrence_parent_id = ? AND status != 'published'", [$id]);
         $this->db->execute("DELETE FROM scheduled_posts WHERE id = ?", [$id]);
         Response::success(null, 'Geloescht.');
     }
 
-    /** POST /api/v1/admin/scheduled-posts/{id}/publish — Manuell sofort posten */
+    /** POST /api/v1/admin/scheduled-posts/{id}/publish */
     public function publishNow(array $params): void
     {
-        $user = $this->auth();
-        $webapp = $this->webapp($user);
+        $user = $this->auth(); $webapp = $this->webapp($user);
         $id = (int)($params['id'] ?? 0);
-
-        $sp = $this->db->queryOne(
-            "SELECT * FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ? AND status IN ('draft','scheduled')",
-            [$id, $webapp->id, $user->sub]
-        );
+        $sp = $this->db->queryOne("SELECT * FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ? AND status IN ('draft','scheduled')", [$id, $webapp->id, $user->sub]);
         if (!$sp) Response::error('Nicht gefunden oder bereits veroeffentlicht.', 404);
 
-        $postId = $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, NOW())",
-            [$webapp->id, $user->sub, $sp->content, $sp->media_url, $sp->media_type]
-        );
-
+        $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, NOW())", [$webapp->id, $user->sub, $sp->content, $sp->media_url, $sp->media_type]);
         $this->db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $id]);
         Response::success(['post_id' => $postId], 'Sofort veroeffentlicht.');
     }
 
-    private function auth(): object
+    /** GET /api/v1/admin/scheduled-posts/best-time */
+    public function bestTime(): void
     {
-        $u = $GLOBALS['auth_user'] ?? null;
-        if (!$u) { Response::error('Nicht autorisiert', 401); exit; }
-        return $u;
+        $user = $this->auth(); $webapp = $this->webapp($user);
+
+        // Analysiere wann Posts die meisten Likes/Comments bekommen
+        $rows = $this->db->query(
+            "SELECT HOUR(p.created_at) as h, DAYOFWEEK(p.created_at) as dow,
+                    AVG(p.likes_count + p.comments_count) as engagement
+             FROM posts p WHERE p.webapp_id = ? AND p.created_at > DATE_SUB(NOW(), INTERVAL 90 DAY)
+             GROUP BY h, dow HAVING COUNT(*) >= 1 ORDER BY engagement DESC LIMIT 5",
+            [$webapp->id]
+        );
+
+        $dayNames = ['','So','Mo','Di','Mi','Do','Fr','Sa'];
+        $suggestions = [];
+        foreach ($rows as $r) {
+            $suggestions[] = [
+                'day' => $dayNames[(int)$r->dow] ?? '?',
+                'hour' => str_pad((int)$r->h, 2, '0', STR_PAD_LEFT) . ':00',
+                'engagement' => round((float)$r->engagement, 1),
+            ];
+        }
+
+        // Fallback wenn keine Daten
+        if (empty($suggestions)) {
+            $suggestions = [
+                ['day' => 'Mo', 'hour' => '09:00', 'engagement' => 0],
+                ['day' => 'Mi', 'hour' => '12:00', 'engagement' => 0],
+                ['day' => 'Fr', 'hour' => '18:00', 'engagement' => 0],
+            ];
+        }
+
+        Response::success(['suggestions' => $suggestions]);
     }
 
-    private function webapp(object $user): object
-    {
-        $w = Database::getInstance()->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]);
-        if (!$w) { Response::error('Keine WebApp.', 404); exit; }
-        return $w;
-    }
+    private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
+    private function webapp(object $user): object { $w = Database::getInstance()->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine WebApp.', 404); exit; } return $w; }
 }
