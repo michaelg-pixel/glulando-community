@@ -1,26 +1,24 @@
 /**
- * glulando — Member Sidebar Minimal v1.1
- * 
- * Reduziert die Member-Sidebar auf 4 Basis-Items:
- *   Dashboard, KI-Coach, Community, Kurse
- * 
- * Läuft NACH sidebar-patches.js als Endlos-Interval,
- * damit nachträglich eingefügte Items auch versteckt werden.
+ * glulando — Member Sidebar Minimal v2.0
+ * v2.0: KI-Agent-First — Member sieht nur freigeschaltete Features
+ *       Dashboard + KI-Coach immer sichtbar, alles andere feature-abhängig
+ * v1.1: Basis 4 Items
  */
 
 const _memberMinInterval = setInterval(() => {
     const sidebar = document.querySelector('.sidebar-nav');
     if (!sidebar) return;
 
-    // Nur für Members
     const role = typeof State !== 'undefined' && State.user?.role;
     if (!role || role === 'admin' || role === 'superadmin') return;
 
-    // Basis-Items die IMMER sichtbar bleiben
-    const alwaysShow = ['/dashboard', '/chat', '/feed', '/courses'];
+    // Nur Dashboard + KI-Coach sind IMMER sichtbar
+    const alwaysShow = ['/dashboard', '/chat'];
 
-    // Feature-Map: href → State.features key
+    // Alles andere ist feature-abhängig
     const featureMap = {
+        '/feed':           'community',
+        '/courses':        'courses',
         '/webinars':       'webinars',
         '/content':        'contentflow',
         '/crm':            'smart_crm',
@@ -38,17 +36,13 @@ const _memberMinInterval = setInterval(() => {
     sidebar.querySelectorAll('a[data-link]').forEach(a => {
         const href = a.getAttribute('href');
         if (!href) return;
-
-        // Admin/SuperAdmin links: nicht anfassen
         if (href.startsWith('/admin') || href.startsWith('/superadmin')) return;
 
-        // Basis-Items: immer zeigen
         if (alwaysShow.includes(href)) {
             a.style.display = '';
             return;
         }
 
-        // Feature-abhängig: nur zeigen wenn explizit true
         const key = featureMap[href];
         if (key && feat[key] === true) {
             a.style.display = '';
