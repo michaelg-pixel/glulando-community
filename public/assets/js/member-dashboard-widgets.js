@@ -1,9 +1,10 @@
 /**
- * glulando — Member Dashboard Widgets v1.1
- * Klickbare Widgets mit Links + verbessertes Light/Dark Design
+ * glulando — Member Dashboard Widgets v1.2
+ * V1.2: + my_plan Widget (Verbesserung 6 — Strategie-Plan persistent)
  */
 
 const WidgetCatalog = {
+    my_plan:          { icon: '🗺️', label: 'Dein Plan',          desc: 'Dein persönlicher 7-Tage-Strategie-Plan', link: '/chat' },
     course_continue:  { icon: '📚', label: 'Kurs fortsetzen',    desc: 'Zeigt deinen aktuellen Kurs-Fortschritt', link: '/courses' },
     community_feed:   { icon: '💬', label: 'Community Feed',     desc: 'Letzte Beiträge aus der Community',       link: '/feed' },
     webinar_next:     { icon: '🎤', label: 'Nächstes Webinar',   desc: 'Dein nächstes anstehendes Webinar',       link: '/webinars' },
@@ -24,7 +25,20 @@ async function _renderWidget(key) {
     const id = `gl-widget-${key}`;
     let content = '<div class="text-muted text-sm" style="padding:8px 0">Wird geladen...</div>';
 
-    if (key === 'credits') {
+    // V1.2: Verbesserung 6 — Strategie-Plan Widget
+    if (key === 'my_plan') {
+        const plan = await API.get('/onboarding/plan').catch(() => null);
+        if (plan?.plan_summary) {
+            const lines = plan.plan_summary.split('\n').filter(l => l.trim()).slice(0, 3);
+            content = `<div class="gl-plan-preview">
+                ${lines.map(l => `<div class="gl-plan-line text-sm">${H.esc(l.replace(/^\d+[\.\)]\s*/, '').replace(/\*\*/g, '').trim())}</div>`).join('')}
+                ${plan.total_days ? `<div class="text-sm text-muted" style="margin-top:6px">${plan.completed_days || 0}/${plan.total_days} Tage erledigt</div>` : ''}
+                <span class="gl-w-link-hint" style="margin-top:6px;display:inline-block">Plan öffnen →</span>
+            </div>`;
+        } else {
+            content = '<div class="text-sm text-muted">Starte das Onboarding für deinen Plan!</div>';
+        }
+    } else if (key === 'credits') {
         const b = await API.get('/credits/balance').catch(() => null);
         content = `<div class="gl-w-value">${b?.balance ?? 0}</div><div class="text-sm text-muted">Credits verfügbar</div>`;
     } else if (key === 'coach') {
@@ -138,7 +152,6 @@ const _widgetInjectInterval = setInterval(() => {
     _reloadWidgetZone();
 }, 800);
 
-// CSS
 const _widgetStyle = document.createElement('style');
 _widgetStyle.textContent = `
 .gl-dash-widget{min-height:120px;border-radius:var(--radius-lg);background:var(--bg-card);border:1px solid var(--border);box-shadow:var(--shadow-sm);transition:transform .2s,box-shadow .2s,border-color .2s;overflow:hidden;}
@@ -162,5 +175,7 @@ body.dark .gl-widget-option:hover{background:rgba(59,130,246,.08);}
 body.dark .gl-wo-icon{background:rgba(59,130,246,.12);}
 .gl-wo-arrow{color:var(--text-muted);font-size:16px;flex-shrink:0;transition:transform .2s;}
 .gl-widget-option:hover .gl-wo-arrow{transform:translateX(3px);color:var(--primary-light);}
+.gl-plan-preview{padding:4px 0}
+.gl-plan-line{padding:3px 0;line-height:1.4;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 `;
 document.head.appendChild(_widgetStyle);
