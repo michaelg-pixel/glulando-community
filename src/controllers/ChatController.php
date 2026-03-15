@@ -1,11 +1,9 @@
 <?php
 /**
- * glulando.de — Chat Controller v4.8.1 — Bugfix ?? in string interpolation
+ * glulando.de — Chat Controller v4.9 — no_save Flag für Dashboard-Tagesplan
+ * v4.9: no_save Flag verhindert Speichern in chat_messages (für interne Anfragen)
+ * v4.8.1: Bugfix ?? in string interpolation
  * v4.8: KI-Agent kennt Achievements, Wochenziele, Buddies + begleitet den Member
- * v4.7: Telefonie-Awareness
- * v4.6: Removed query to non-existent landing_page_sections table
- * v4.5: Generic page context
- * v4.4: Agent Action Layer
  */
 
 namespace Glulando\Controllers;
@@ -48,6 +46,7 @@ class ChatController
         $webapp = $this->getWebApp($user);
         $input  = $this->getJsonInput();
         $imageUrl = $input['image_url'] ?? null;
+        $noSave = !empty($input['no_save']);
 
         if (empty($input['message']) && empty($imageUrl)) {
             Response::error('Nachricht oder Bild ist erforderlich.', 422);
@@ -68,15 +67,17 @@ class ChatController
             Response::error('Der KI-Agent ist aktuell deaktiviert.', 403);
         }
 
-        $dailyLimit = $adminSettings->daily_message_limit ?? 20;
-        $todayCount = $this->db->queryOne(
-            "SELECT COUNT(*) as cnt FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND role = 'user' AND created_at >= CURDATE()",
-            [$webapp->id, $user->sub]
-        );
-        if ($todayCount && (int) $todayCount->cnt >= $dailyLimit) {
-            Response::error("Tageslimit erreicht ($dailyLimit Nachrichten pro Tag).", 429, [
-                'limit' => $dailyLimit, 'used' => (int) $todayCount->cnt, 'reset' => 'Mitternacht',
-            ]);
+        if (!$noSave) {
+            $dailyLimit = $adminSettings->daily_message_limit ?? 20;
+            $todayCount = $this->db->queryOne(
+                "SELECT COUNT(*) as cnt FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND role = 'user' AND created_at >= CURDATE()",
+                [$webapp->id, $user->sub]
+            );
+            if ($todayCount && (int) $todayCount->cnt >= $dailyLimit) {
+                Response::error("Tageslimit erreicht ($dailyLimit Nachrichten pro Tag).", 429, [
+                    'limit' => $dailyLimit, 'used' => (int) $todayCount->cnt, 'reset' => 'Mitternacht',
+                ]);
+            }
         }
 
         $usePro     = !empty($input['use_pro']);
@@ -155,15 +156,19 @@ class ChatController
 
         $newBalance = $this->credits->deduct($user->sub, $webapp->id, $featureKey, "Chat ($agentKey): " . mb_substr($userMessage ?: '[Bild]', 0, 50));
 
-        $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'user', $userMessage ?: '[Bild]');
-        if ($imageUrl) {
-            $this->db->execute(
-                "UPDATE chat_messages SET image_url = ? WHERE webapp_id = ? AND user_id = ? AND agent_key = ? AND role = 'user' ORDER BY id DESC LIMIT 1",
-                [$imageUrl, $webapp->id, $user->sub, $agentKey]
-            );
+        $responseText = $aiResponse['content'];
+
+        // v4.9: no_save — Nachrichten NICHT in chat_messages speichern
+        if (!$noSave) {
+            $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'user', $userMessage ?: '[Bild]');
+            if ($imageUrl) {
+                $this->db->execute(
+                    "UPDATE chat_messages SET image_url = ? WHERE webapp_id = ? AND user_id = ? AND agent_key = ? AND role = 'user' ORDER BY id DESC LIMIT 1",
+                    [$imageUrl, $webapp->id, $user->sub, $agentKey]
+                );
+            }
         }
 
-        $responseText = $aiResponse['content'];
         if ($agentKey === 'coach') {
             $responseText = $this->memory->extractAndSaveFromResponse($user->sub, $webapp->id, $responseText);
         }
@@ -186,7 +191,9 @@ class ChatController
             error_log("ChatController Action Layer Error: " . $e->getMessage());
         }
 
-        $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'assistant', $responseText, $aiResponse['tokens_used'], $aiResponse['model']);
+        if (!$noSave) {
+            $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'assistant', $responseText, $aiResponse['tokens_used'], $aiResponse['model']);
+        }
 
         $result = [
             'message'  => $responseText,
@@ -228,7 +235,6 @@ class ChatController
         $phoneBlock = $this->getTelephonyInstructions($webapp->id, $user->sub, $agent->agent_key);
         if ($phoneBlock) { $parts[] = $phoneBlock; }
 
-        // v4.8: Engagement-Kontext
         if ($agent->agent_key === 'coach') {
             try {
                 $engagementBlock = MemberEngagementController::getAgentContext($user->sub, $webapp->id);
