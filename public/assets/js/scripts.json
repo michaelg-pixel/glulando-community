@@ -1,5 +1,5 @@
 {
-  "version": "20260315-v208",
+  "version": "20260315-v209",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -92,6 +92,7 @@
     "admin-skills.js",
     "admin-credit-packages.js",
     "admin-credits.js",
+    "admin-credits-overview.js",
     "admin-crm.js",
     "admin-telephony.js",
     "admin-integrations.js",
