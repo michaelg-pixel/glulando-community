@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v2.0
- * v2.0: + Recurring Posts, Best-Time Suggestion, Feed-Preview
+ * glulando.de — Scheduled Post Controller v2.1
+ * v2.1: + Content Linking (courses/webinars/vsls)
  */
 
 namespace Glulando\Controllers;
@@ -24,9 +24,17 @@ class ScheduledPostController
         $end = date('Y-m-t 23:59:59', strtotime($start));
 
         $posts = $this->db->query(
-            "SELECT id, content, media_url, media_type, status, scheduled_at, published_post_id, recurrence, recurrence_end, created_at
-             FROM scheduled_posts WHERE webapp_id = ? AND user_id = ? AND scheduled_at BETWEEN ? AND ?
-             ORDER BY scheduled_at ASC",
+            "SELECT sp.id, sp.content, sp.media_url, sp.media_type, sp.status, sp.scheduled_at,
+                    sp.published_post_id, sp.recurrence, sp.recurrence_end, sp.linked_type, sp.linked_id,
+                    CASE
+                        WHEN sp.linked_type = 'course' THEN (SELECT title FROM courses WHERE id = sp.linked_id LIMIT 1)
+                        WHEN sp.linked_type = 'webinar' THEN (SELECT title FROM webinars WHERE id = sp.linked_id LIMIT 1)
+                        WHEN sp.linked_type = 'vsl' THEN (SELECT title FROM vsls WHERE id = sp.linked_id LIMIT 1)
+                        ELSE NULL
+                    END as linked_name
+             FROM scheduled_posts sp
+             WHERE sp.webapp_id = ? AND sp.user_id = ? AND sp.scheduled_at BETWEEN ? AND ?
+             ORDER BY sp.scheduled_at ASC",
             [$webapp->id, $user->sub, $start, $end]
         );
 
@@ -39,6 +47,9 @@ class ScheduledPostController
                 'media_type' => $p->media_type, 'status' => $p->status,
                 'scheduled_at' => $p->scheduled_at, 'published_post_id' => $p->published_post_id,
                 'recurrence' => $p->recurrence ?? 'none',
+                'linked_type' => $p->linked_type ?? null,
+                'linked_id' => $p->linked_id ?? null,
+                'linked_name' => $p->linked_name ?? null,
             ];
         }
         Response::success(['calendar' => $calendar, 'month' => $month]);
@@ -55,6 +66,8 @@ class ScheduledPostController
         $status = in_array($input['status'] ?? '', ['draft','scheduled']) ? $input['status'] : 'scheduled';
         $recurrence = in_array($input['recurrence'] ?? '', ['none','daily','weekly','biweekly','monthly']) ? $input['recurrence'] : 'none';
         $recurrenceEnd = $input['recurrence_end'] ?? null;
+        $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl']) ? $input['linked_type'] : null;
+        $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
 
         if (empty($content)) Response::error('Inhalt darf nicht leer sein.', 422);
         if (mb_strlen($content) > 5000) Response::error('Max 5000 Zeichen.', 422);
@@ -63,20 +76,26 @@ class ScheduledPostController
         $ts = strtotime($scheduledAt);
         if (!$ts || $ts < time() - 60) Response::error('Datum muss in der Zukunft liegen.', 422);
 
+        // Validate linked content belongs to this webapp
+        if ($linkedType && $linkedId) {
+            $table = match($linkedType) { 'course' => 'courses', 'webinar' => 'webinars', 'vsl' => 'vsls' };
+            $exists = $this->db->queryOne("SELECT id FROM {$table} WHERE id = ? AND webapp_id = ?", [$linkedId, $webapp->id]);
+            if (!$exists) { $linkedType = null; $linkedId = null; }
+        }
+
         $parentId = $this->db->insert(
-            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence, recurrence_end) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd]
+            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId]
         );
 
-        // Recurring: Weitere Eintraege generieren (max 12 Wochen voraus)
         if ($recurrence !== 'none') {
-            $this->generateRecurring($webapp->id, $user->sub, $parentId, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $status, $ts, $recurrence, $recurrenceEnd);
+            $this->generateRecurring($webapp->id, $user->sub, $parentId, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $status, $ts, $recurrence, $recurrenceEnd, $linkedType, $linkedId);
         }
 
         Response::success(['id' => $parentId], 'Post geplant.', 201);
     }
 
-    private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, string $status, int $startTs, string $recurrence, ?string $endDate): void
+    private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, string $status, int $startTs, string $recurrence, ?string $endDate, ?string $linkedType = null, ?int $linkedId = null): void
     {
         $intervals = ['daily' => '+1 day', 'weekly' => '+1 week', 'biweekly' => '+2 weeks', 'monthly' => '+1 month'];
         $interval = $intervals[$recurrence] ?? null;
@@ -87,8 +106,8 @@ class ScheduledPostController
 
         while ($current <= $maxEnd && $current <= strtotime('+6 months')) {
             $this->db->insert(
-                "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence, recurrence_end, recurrence_parent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [$wid, $uid, $content, $mediaUrl, $mediaType, $status, date('Y-m-d H:i:s', $current), $recurrence, $endDate, $parentId]
+                "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence, recurrence_end, recurrence_parent_id, linked_type, linked_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$wid, $uid, $content, $mediaUrl, $mediaType, $status, date('Y-m-d H:i:s', $current), $recurrence, $endDate, $parentId, $linkedType, $linkedId]
             );
             $current = strtotime($interval, $current);
         }
@@ -109,6 +128,12 @@ class ScheduledPostController
         if (isset($input['content'])) { $sets[] = 'content = ?'; $vals[] = trim($input['content']); }
         if (isset($input['scheduled_at'])) { $ts = strtotime($input['scheduled_at']); if ($ts && $ts > time()) { $sets[] = 'scheduled_at = ?'; $vals[] = date('Y-m-d H:i:s', $ts); } }
         if (isset($input['status']) && in_array($input['status'], ['draft', 'scheduled'])) { $sets[] = 'status = ?'; $vals[] = $input['status']; }
+        if (array_key_exists('linked_type', $input)) {
+            $lt = in_array($input['linked_type'] ?? '', ['course','webinar','vsl']) ? $input['linked_type'] : null;
+            $li = $lt ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
+            $sets[] = 'linked_type = ?'; $vals[] = $lt;
+            $sets[] = 'linked_id = ?'; $vals[] = $li;
+        }
         if (empty($sets)) Response::error('Nichts zu aktualisieren.', 422);
         $vals[] = $id;
         $this->db->execute("UPDATE scheduled_posts SET " . implode(', ', $sets) . " WHERE id = ?", $vals);
@@ -123,7 +148,6 @@ class ScheduledPostController
         $post = $this->db->queryOne("SELECT id, status FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ?", [$id, $webapp->id, $user->sub]);
         if (!$post) Response::error('Nicht gefunden.', 404);
         if ($post->status === 'published') Response::error('Bereits veroeffentlicht.', 422);
-        // Auch Recurring-Children loeschen
         $this->db->execute("DELETE FROM scheduled_posts WHERE recurrence_parent_id = ? AND status != 'published'", [$id]);
         $this->db->execute("DELETE FROM scheduled_posts WHERE id = ?", [$id]);
         Response::success(null, 'Geloescht.');
@@ -146,8 +170,6 @@ class ScheduledPostController
     public function bestTime(): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
-
-        // Analysiere wann Posts die meisten Likes/Comments bekommen
         $rows = $this->db->query(
             "SELECT HOUR(p.created_at) as h, DAYOFWEEK(p.created_at) as dow,
                     AVG(p.likes_count + p.comments_count) as engagement
@@ -159,22 +181,11 @@ class ScheduledPostController
         $dayNames = ['','So','Mo','Di','Mi','Do','Fr','Sa'];
         $suggestions = [];
         foreach ($rows as $r) {
-            $suggestions[] = [
-                'day' => $dayNames[(int)$r->dow] ?? '?',
-                'hour' => str_pad((int)$r->h, 2, '0', STR_PAD_LEFT) . ':00',
-                'engagement' => round((float)$r->engagement, 1),
-            ];
+            $suggestions[] = ['day' => $dayNames[(int)$r->dow] ?? '?', 'hour' => str_pad((int)$r->h, 2, '0', STR_PAD_LEFT) . ':00', 'engagement' => round((float)$r->engagement, 1)];
         }
-
-        // Fallback wenn keine Daten
         if (empty($suggestions)) {
-            $suggestions = [
-                ['day' => 'Mo', 'hour' => '09:00', 'engagement' => 0],
-                ['day' => 'Mi', 'hour' => '12:00', 'engagement' => 0],
-                ['day' => 'Fr', 'hour' => '18:00', 'engagement' => 0],
-            ];
+            $suggestions = [['day'=>'Mo','hour'=>'09:00','engagement'=>0],['day'=>'Mi','hour'=>'12:00','engagement'=>0],['day'=>'Fr','hour'=>'18:00','engagement'=>0]];
         }
-
         Response::success(['suggestions' => $suggestions]);
     }
 
