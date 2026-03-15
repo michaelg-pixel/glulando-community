@@ -1,8 +1,7 @@
 /**
- * glulando SPA — Sidebar Patches v25
- * v25: Admin sidebar: "Credits & Marge" → "Credits" (Admin sieht jetzt eigene Credits-Übersicht)
- * v24: + Credit-Kosten Link (/superadmin/credit-costs) in SA-Sidebar
- * v23: SuperAdmin Sidebar KOMPLETT neu strukturiert (6 Kategorien, alle 16+ Seiten)
+ * glulando SPA — Sidebar Patches v26
+ * v26: + Post-Kalender Link (/admin/community-calendar)
+ * v25: Admin sidebar: "Credits & Marge" → "Credits"
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -88,6 +87,7 @@ const _sidebarPatchInterval = setInterval(() => {
             ${nav('/dashboard', ic.home, 'Dashboard')}
             ${nav('/chat', ic.chat, 'KI-Coach')}
             ${nav('/feed', ic.users, 'Community')}
+            ${nav('/admin/community-calendar', calendarIcon(), 'Post-Kalender')}
             ${nav('/courses', ic.book, 'Kurse')}
         `;
         return;
@@ -99,6 +99,7 @@ const _sidebarPatchInterval = setInterval(() => {
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/quizzes"]')) { const r=sidebar.querySelector('a[href="/admin/courses"]'); if(r)insertLink(r,'/admin/quizzes',quizIcon(),'Quizze',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/gamification"]')) { const r=sidebar.querySelector('a[href="/admin/analytics"]')||sidebar.querySelector('a[href="/admin/support"]'); if(r)insertLink(r,'/admin/gamification',trophyIcon(),'Gamification',true); }
     if (!sidebar.querySelector('a[href="/admin/content"]')) { const r=sidebar.querySelector('a[href="/admin/gamification"]')||sidebar.querySelector('a[href="/admin/analytics"]'); if(r)insertLink(r,'/admin/content',calendarIcon(),'ContentFlow',true); }
+    if (isAdmin&&!sidebar.querySelector('a[href="/admin/community-calendar"]')) { const r=sidebar.querySelector('a[href="/admin/content"]')||sidebar.querySelector('a[href="/admin/gamification"]'); if(r)insertLink(r,'/admin/community-calendar',postCalIcon(),'Post-Kalender',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/coaching"]')) { const r=sidebar.querySelector('a[href="/admin/booking"]')||sidebar.querySelector('a[href="/admin/support"]'); if(r)insertLink(r,'/admin/coaching',headsetIcon(),'1:1 Coaching',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/group-coaching"]')) { const r=sidebar.querySelector('a[href="/admin/coaching"]')||sidebar.querySelector('a[href="/admin/booking"]')||sidebar.querySelector('a[href="/admin/support"]'); if(r)insertLink(r,'/admin/group-coaching',groupIcon(),'Gruppen-Coaching',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/telephony"]')) { const r=sidebar.querySelector('a[href="/admin/group-coaching"]')||sidebar.querySelector('a[href="/admin/coaching"]')||sidebar.querySelector('a[href="/admin/booking"]'); if(r)insertLink(r,'/admin/telephony',phoneIcon(),'Telefonie',true); }
@@ -127,6 +128,7 @@ function insertLink(el,href,ico,label,after=false){const a=document.createElemen
 
 const _s=(d)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${d}</svg>`;
 function calendarIcon(){return _s('<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>');}
+function postCalIcon(){return _s('<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><circle cx="12" cy="15" r="2"/>');}
 function brainIcon(){return _s('<path d="M12 2a7 7 0 0 0-7 7c0 3 2 5 4 6v3h6v-3c2-1 4-3 4-6a7 7 0 0 0-7-7z"/><line x1="9" y1="21" x2="15" y2="21"/>');}
 function targetIcon(){return _s('<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>');}
 function pageIcon(){return _s('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>');}
