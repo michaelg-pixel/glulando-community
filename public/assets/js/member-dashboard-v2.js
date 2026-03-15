@@ -1,22 +1,19 @@
 /**
- * glulando — Member Dashboard v2.1
- * v2.1: + Onboarding-Redirect für neue Members (prüft State.user.onboarding_completed)
+ * glulando — Member Dashboard v2.2
+ * v2.2: Tagesplan via no_save Flag — verschmutzt Chat-History nicht mehr
+ * v2.1: Onboarding-Redirect für neue Members
  * v2.0: KI-generierter Tagesplan + Action Cards + Wochenbericht
- * Überschreibt PageDashboard aus app.js
  */
 
-// Override PageDashboard
 Router.add('/dashboard', async function PageDashboardV2(_, el) {
     Layout.setTitle('Dashboard');
 
-    // Onboarding-Check: neue Members zum Willkommens-Agent leiten
     const role = State.user?.role;
     if (role !== 'admin' && role !== 'superadmin' && !State.user?.onboarding_completed) {
         Router.navigate('/onboarding', true);
         return;
     }
 
-    // Skeleton laden
     el.innerHTML = `
     <div class="gl-daily-plan" id="gl-daily-plan">
         <h2>👋 Guten ${_getGreeting()}, ${H.esc(H.userName(State.user))}!</h2>
@@ -39,7 +36,6 @@ Router.add('/dashboard', async function PageDashboardV2(_, el) {
         </div></div>
     </div>`;
 
-    // KPIs laden
     const [stats, credits] = await Promise.all([
         API.get('/webapp/stats'),
         API.get('/credits/balance')
@@ -51,10 +47,7 @@ Router.add('/dashboard', async function PageDashboardV2(_, el) {
         <div class="card kpi-card"><div class="kpi-label">📝 Beiträge</div><div class="kpi-value">${stats?.posts_count ?? 0}</div></div>
         <div class="card kpi-card"><div class="kpi-label">🔔 Ungelesen</div><div class="kpi-value">${State.unreadCount}</div></div>`;
 
-    // Kurs-Fortschritt laden
     _loadProgress();
-
-    // KI-Tagesplan generieren (async, non-blocking)
     _loadDailyPlan();
 
 }, { auth: true });
@@ -63,20 +56,17 @@ async function _loadDailyPlan() {
     const planEl = document.getElementById('gl-daily-plan');
     if (!planEl) return;
 
-    // Cached plan prüfen (gültig für 4h)
     const cacheKey = 'gl_daily_plan_' + (new Date().toISOString().slice(0, 10));
     const cached = sessionStorage.getItem(cacheKey);
     if (cached) {
-        try {
-            _renderDailyPlan(JSON.parse(cached));
-            return;
-        } catch(e) {}
+        try { _renderDailyPlan(JSON.parse(cached)); return; } catch(e) {}
     }
 
     try {
         const res = await API.post('/chat/message', {
-            message: '[SYSTEM] Erstelle einen kurzen Tagesplan mit 3-4 konkreten Schritten für heute. Berücksichtige meinen Fortschritt und meine Nische. Antworte NUR als JSON-Array: [{"step":"Schritt","detail":"Kurzer Tipp","link":"/pfad"}]. Keine Erklärung, nur JSON.',
+            message: 'Erstelle einen kurzen Tagesplan mit 3-4 konkreten Schritten für heute. Berücksichtige meinen Fortschritt und meine Nische. Antworte NUR als JSON-Array: [{"step":"Schritt","detail":"Kurzer Tipp","link":"/pfad"}]. Keine Erklärung, nur JSON.',
             agent: 'coach',
+            no_save: true,
             context: { type: 'daily_plan', page: '/dashboard' }
         });
 
@@ -93,7 +83,6 @@ async function _loadDailyPlan() {
         console.warn('Daily plan error:', e);
     }
 
-    // Fallback
     _renderDailyPlan([
         { step: 'KI-Coach starten', detail: 'Lass uns deinen Tag planen', link: '/chat' },
         { step: 'Kurs weitermachen', detail: 'Bleib am Ball mit deinem Fortschritt', link: '/courses' },
