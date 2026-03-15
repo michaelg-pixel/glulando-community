@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v2.2
- * v2.2: + coaching in linked_type, fix linked_name subquery
+ * glulando.de — Scheduled Post Controller v2.3
+ * v2.3: + publishNow kopiert linked_type/linked_id in posts
  */
 
 namespace Glulando\Controllers;
@@ -17,7 +17,6 @@ class ScheduledPostController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** GET /api/v1/admin/scheduled-posts?month=2026-03 */
     public function index(): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -58,7 +57,6 @@ class ScheduledPostController
         Response::success(['calendar' => $calendar, 'month' => $month]);
     }
 
-    /** POST /api/v1/admin/scheduled-posts */
     public function store(): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -104,10 +102,8 @@ class ScheduledPostController
         $intervals = ['daily' => '+1 day', 'weekly' => '+1 week', 'biweekly' => '+2 weeks', 'monthly' => '+1 month'];
         $interval = $intervals[$recurrence] ?? null;
         if (!$interval) return;
-
         $maxEnd = $endDate ? strtotime($endDate) : strtotime('+12 weeks', $startTs);
         $current = strtotime($interval, $startTs);
-
         while ($current <= $maxEnd && $current <= strtotime('+6 months')) {
             $this->db->insert(
                 "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence, recurrence_end, recurrence_parent_id, linked_type, linked_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -117,17 +113,14 @@ class ScheduledPostController
         }
     }
 
-    /** PATCH /api/v1/admin/scheduled-posts/{id} */
     public function update(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
         $id = (int)($params['id'] ?? 0);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-
         $post = $this->db->queryOne("SELECT id, status FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ?", [$id, $webapp->id, $user->sub]);
         if (!$post) Response::error('Nicht gefunden.', 404);
         if ($post->status === 'published') Response::error('Bereits veroeffentlicht.', 422);
-
         $sets = []; $vals = [];
         if (isset($input['content'])) { $sets[] = 'content = ?'; $vals[] = trim($input['content']); }
         if (isset($input['scheduled_at'])) { $ts = strtotime($input['scheduled_at']); if ($ts && $ts > time()) { $sets[] = 'scheduled_at = ?'; $vals[] = date('Y-m-d H:i:s', $ts); } }
@@ -145,7 +138,6 @@ class ScheduledPostController
         Response::success(null, 'Aktualisiert.');
     }
 
-    /** DELETE /api/v1/admin/scheduled-posts/{id} */
     public function destroy(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -158,7 +150,7 @@ class ScheduledPostController
         Response::success(null, 'Geloescht.');
     }
 
-    /** POST /api/v1/admin/scheduled-posts/{id}/publish */
+    /** POST /api/v1/admin/scheduled-posts/{id}/publish — kopiert linked_type/linked_id */
     public function publishNow(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -166,12 +158,14 @@ class ScheduledPostController
         $sp = $this->db->queryOne("SELECT * FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ? AND status IN ('draft','scheduled')", [$id, $webapp->id, $user->sub]);
         if (!$sp) Response::error('Nicht gefunden oder bereits veroeffentlicht.', 404);
 
-        $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, NOW())", [$webapp->id, $user->sub, $sp->content, $sp->media_url, $sp->media_type]);
+        $postId = $this->db->insert(
+            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
+            [$webapp->id, $user->sub, $sp->content, $sp->media_url, $sp->media_type, $sp->linked_type, $sp->linked_id]
+        );
         $this->db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $id]);
         Response::success(['post_id' => $postId], 'Sofort veroeffentlicht.');
     }
 
-    /** GET /api/v1/admin/scheduled-posts/best-time */
     public function bestTime(): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
