@@ -1,6 +1,6 @@
 /**
- * glulando — SmartCRM v2.3 — Email-Preview + Auto-Call + Analyse-Modal
- * v2.3: Kein alert() mehr. Echte Email-Vorschau, Senden, Telefonie-Settings
+ * glulando — SmartCRM v2.4 — Dark Mode Fix + Email-Preview + Auto-Call
+ * v2.4: Dark Mode komplett, alle Fallbacks auf CSS-Variablen
  */
 (function(){
 if(typeof Router==='undefined')return;
@@ -65,19 +65,19 @@ ${hot.length?`<button class="crm-wiz-btn" onclick="CRM.aiEmail(${hot[0].id})">�
 
 function renderList(v){
 v.innerHTML=`<input class="form-input" placeholder="Suche…" style="margin-bottom:10px" oninput="CRM.filter(this.value)">
-<div id="crm-clist" style="background:var(--bg,#fff);border:1px solid var(--border,#e2e8f0);border-radius:12px;overflow:hidden">
-${allLeads.map((l,i)=>{const bg=['#dbeafe','#dcfce7','#fef3c7','#fce7f3','#f3e8ff'][i%5];const tc=['#1e40af','#166534','#92400e','#9d174d','#6b21a8'][i%5];
+<div id="crm-clist" class="crm-clist">
+${allLeads.map(l=>{
 return`<div class="crm-contact" onclick="CRM.openModal(${l.id})" data-s="${(l.name+l.email+(l.company||'')).toLowerCase()}">
-<div class="crm-avatar" style="background:${bg};color:${tc}">${(l.first_name||'?')[0]}${(l.last_name||'')[0]||''}</div>
+<div class="crm-avatar">${(l.first_name||'?')[0]}${(l.last_name||'')[0]||''}</div>
 <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px">${H.esc(l.name)}</div><div style="font-size:11px;color:var(--text-muted)">${H.esc(l.email)}</div></div>
 <div style="text-align:right"><span class="crm-score sc-${l.score>=75?'hot':l.score>=45?'warm':'cold'}">${l.score}</span></div></div>`;}).join('')}</div>`;
 }
 
 function renderTel(v){
 const callable=allLeads.filter(l=>l.phone&&l.stage!=='won'&&l.stage!=='lost').sort((a,b)=>b.score-a.score);
-v.innerHTML=`<div class="crm-tel-settings" style="background:var(--card-bg,#f8f9fa);border:1px solid var(--border,#e2e8f0);border-radius:12px;padding:14px;margin-bottom:12px">
+v.innerHTML=`<div class="crm-tel-settings">
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b style="font-size:13px">📞 Auto-Anruf Einstellungen</b>
-<span style="font-size:11px;padding:3px 10px;border-radius:8px;background:${tel?.active?'#dcfce7':'#fee2e2'};color:${tel?.active?'#16a34a':'#dc2626'};font-weight:600">${tel?.active?'Aktiv':'Inaktiv'}</span></div>
+<span style="font-size:11px;padding:3px 10px;border-radius:8px;background:${tel?.active?'rgba(22,163,106,.15)':'rgba(220,38,38,.15)'};color:${tel?.active?'#16a34a':'#dc2626'};font-weight:600">${tel?.active?'Aktiv':'Inaktiv'}</span></div>
 <p style="font-size:11px;color:var(--text-muted);margin:0 0 10px">Wenn aktiv, ruft die KI neue Leads automatisch an (nur Leads mit Telefonnummer, Score ≥ 50).</p>
 <div style="display:flex;gap:8px;flex-wrap:wrap">
 <button class="crm-btn" onclick="CRM.autoCallAll()" ${!tel?.active?'disabled style="opacity:.5"':''}>⚡ Alle Hot-Leads jetzt anrufen</button>
@@ -110,12 +110,12 @@ document.body.appendChild(bg);
 // ═══════ ANALYSE MODAL ═══════
 function showAnalyseModal(analysis){
 const bg=document.createElement('div');bg.className='crm-modal-bg';bg.onclick=e=>{if(e.target===bg)bg.remove();};
-const hotHtml=(analysis.hot_leads||[]).map(h=>`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border,#e2e8f0)"><b style="font-size:13px">${H.esc(h.name)}</b><span style="font-size:12px;color:var(--text-muted)">${H.esc(h.action)}</span></div>`).join('');
+const hotHtml=(analysis.hot_leads||[]).map(h=>`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)"><b style="font-size:13px">${H.esc(h.name)}</b><span style="font-size:12px;color:var(--text-muted)">${H.esc(h.action)}</span></div>`).join('');
 const recHtml=(analysis.recommendations||[]).map(r=>`<div style="padding:4px 0;font-size:12px">• ${H.esc(r)}</div>`).join('');
 bg.innerHTML=`<div class="crm-modal">
 <div class="crm-modal-h"><h3>📊 Pipeline-Analyse</h3><button class="crm-modal-x" onclick="this.closest('.crm-modal-bg').remove()">✕</button></div>
 <div class="crm-modal-body">
-<div style="background:linear-gradient(135deg,#eff6ff,#f0fdf4);border-radius:10px;padding:12px;margin-bottom:12px;font-size:13px;line-height:1.5">${H.esc(analysis.pipeline_health||'Keine Analyse verfügbar')}</div>
+<div class="crm-analyse-box">${H.esc(analysis.pipeline_health||'Keine Analyse verfügbar')}</div>
 ${hotHtml?`<div style="margin-bottom:12px"><div style="font-size:11px;font-weight:600;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px">🔥 Hot Leads</div>${hotHtml}</div>`:''}
 ${recHtml?`<div><div style="font-size:11px;font-weight:600;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px">💡 Empfehlungen</div>${recHtml}</div>`:''}
 <div class="crm-modal-f"><button class="crm-btn" onclick="this.closest('.crm-modal-bg').remove()">Schließen</button></div>
@@ -229,27 +229,65 @@ async autoCallAll(){
 function empty(){return`<div style="text-align:center;padding:60px"><div style="font-size:48px;margin-bottom:16px">🎯</div><h3>SmartCRM ist bereit</h3><p style="color:var(--text-muted);margin-bottom:20px">Erstelle deinen ersten Lead.</p><button class="btn btn-primary" onclick="CRM.openModal()">+ Ersten Lead erstellen</button></div>`;}
 
 function css(){return`<style>
-.crm-stats{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}.crm-stat{flex:1;min-width:100px;background:var(--card-bg,#f8f9fa);border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 14px}.crm-stat small{font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px}.crm-stat b{font-size:20px;display:block;margin-top:2px}
-.crm-toolbar{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;align-items:center}.crm-btn{padding:7px 14px;font-size:12px;border-radius:8px;border:1px solid var(--border,#e2e8f0);background:var(--card-bg,#fff);cursor:pointer;display:flex;align-items:center;gap:5px;color:var(--text,#1a1a2e);transition:all .15s}.crm-btn:hover{background:var(--hover-bg,#f1f5f9);border-color:var(--primary,#3b82f6)}.crm-btn-on{background:var(--primary,#3b82f6)!important;color:#fff!important;border-color:var(--primary)!important}
-.crm-tabs{display:flex;gap:0;border-bottom:1px solid var(--border,#e2e8f0);margin-bottom:12px}.crm-tab{padding:8px 16px;font-size:13px;cursor:pointer;border-bottom:2px solid transparent;color:var(--text-muted);background:none;border-top:0;border-left:0;border-right:0}.crm-tab.on{color:var(--primary,#3b82f6);border-bottom-color:var(--primary);font-weight:600}
-.crm-kb{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;height:calc(100vh - 340px);min-height:400px}.crm-col{min-width:190px;flex:1;background:var(--card-bg,#f8f9fa);border-radius:12px;padding:8px;display:flex;flex-direction:column;min-height:0}.crm-col-h{font-size:11px;font-weight:600;color:var(--text-muted);padding:4px 6px 8px;display:flex;justify-content:space-between;text-transform:uppercase;letter-spacing:.5px;flex-shrink:0}
-.crm-cards{display:flex;flex-direction:column;gap:6px;flex:1;min-height:50px;border-radius:8px;transition:background .15s;overflow-y:auto;padding-right:2px}.crm-cards.drag-over{background:rgba(59,130,246,.08)}
-.crm-cards::-webkit-scrollbar{width:4px}.crm-cards::-webkit-scrollbar-thumb{background:var(--border,#cbd5e1);border-radius:4px}
-.crm-cd{background:var(--bg,#fff);border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 12px;cursor:grab;transition:all .15s;flex-shrink:0}.crm-cd:hover{border-color:var(--primary,#3b82f6);box-shadow:0 2px 8px rgba(59,130,246,.1)}.crm-cd.dragging{opacity:.3}
-.crm-cd-top{display:flex;justify-content:space-between;align-items:center}.crm-cd-name{font-size:13px;font-weight:600}.crm-cd-meta{font-size:11px;color:var(--text-muted);margin-top:3px}.crm-cd-val{font-size:11px;font-weight:600;color:var(--primary);margin-top:4px}
-.crm-score{font-size:10px;font-weight:600;padding:2px 7px;border-radius:10px}.sc-hot{background:#fee2e2;color:#dc2626}.sc-warm{background:#fef3c7;color:#d97706}.sc-cold{background:#dbeafe;color:#2563eb}
-.crm-cd-actions{display:none;margin-top:6px;gap:4px}.crm-cd:hover .crm-cd-actions{display:flex}.crm-act{font-size:10px;padding:3px 8px;border-radius:6px;border:1px solid var(--border,#e2e8f0);background:var(--bg,#fff);cursor:pointer}.crm-act:hover{background:var(--primary,#3b82f6);color:#fff;border-color:var(--primary)}
-.crm-src{font-size:9px;padding:1px 6px;border-radius:4px;background:#dbeafe;color:#2563eb;font-weight:600}
-.crm-wiz{background:linear-gradient(135deg,#eff6ff,#f0fdf4);border:1px solid #93c5fd;border-radius:12px;padding:14px;margin-bottom:12px}.crm-wiz h3{font-size:14px;font-weight:600;margin-bottom:6px}.crm-wiz-msg{font-size:12px;line-height:1.5;color:#475569;margin-bottom:8px}.crm-wiz-btns{display:flex;gap:6px;flex-wrap:wrap}.crm-wiz-btn{padding:5px 11px;font-size:11px;border-radius:8px;border:1px solid #93c5fd;color:#2563eb;background:#eff6ff;cursor:pointer;font-weight:500}.crm-wiz-btn:hover{background:#2563eb;color:#fff}
-.crm-contact{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border,#e2e8f0);cursor:pointer;transition:background .1s}.crm-contact:hover{background:var(--hover-bg,#f1f5f9)}.crm-avatar{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0}
-.crm-tel-card{background:var(--card-bg,#f8f9fa);border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:12px;margin-bottom:8px}
-.crm-modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;animation:fadeIn .15s}
-.crm-modal{background:var(--bg,#fff);border-radius:16px;width:100%;max-width:540px;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.2);animation:slideUp .2s}
-.crm-modal-h{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border,#e2e8f0)}.crm-modal-h h3{font-size:16px;font-weight:600;margin:0}.crm-modal-x{background:none;border:none;font-size:18px;cursor:pointer;color:var(--text-muted);padding:4px}
-.crm-modal-body{padding:16px 20px}.crm-fg{margin-bottom:10px}.crm-fg label{font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:3px}.crm-form-row{display:flex;gap:10px}.crm-form-row .crm-fg{flex:1}
-.crm-modal-f{display:flex;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid var(--border,#e2e8f0);margin-top:6px}
-.crm-tl{max-height:150px;overflow-y:auto;border-top:1px solid var(--border,#e2e8f0);padding-top:10px}.crm-tl-i{padding:4px 16px 4px 28px;border-left:2px solid var(--border,#e2e8f0);font-size:12px;margin-bottom:4px}.crm-tl-d{font-size:10px;color:var(--text-muted)}
-@keyframes fadeIn{from{opacity:0}to{opacity:1}}@keyframes slideUp{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}
+.crm-stats{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.crm-stat{flex:1;min-width:100px;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:10px 14px}
+.crm-stat small{font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px}
+.crm-stat b{font-size:20px;display:block;margin-top:2px;color:var(--text)}
+.crm-toolbar{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;align-items:center}
+.crm-btn{padding:7px 14px;font-size:12px;border-radius:8px;border:1px solid var(--border);background:var(--bg-card);cursor:pointer;display:flex;align-items:center;gap:5px;color:var(--text);transition:all .15s}
+.crm-btn:hover{background:var(--bg-input);border-color:var(--primary)}
+.crm-btn-on{background:var(--primary)!important;color:#fff!important;border-color:var(--primary)!important}
+.crm-tabs{display:flex;gap:0;border-bottom:1px solid var(--border);margin-bottom:12px}
+.crm-tab{padding:8px 16px;font-size:13px;cursor:pointer;border-bottom:2px solid transparent;color:var(--text-muted);background:none;border-top:0;border-left:0;border-right:0}
+.crm-tab.on{color:var(--primary);border-bottom-color:var(--primary);font-weight:600}
+.crm-kb{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;height:calc(100vh - 340px);min-height:400px}
+.crm-col{min-width:190px;flex:1;background:var(--bg-input);border-radius:12px;padding:8px;display:flex;flex-direction:column;min-height:0}
+.crm-col-h{font-size:11px;font-weight:600;color:var(--text-muted);padding:4px 6px 8px;display:flex;justify-content:space-between;text-transform:uppercase;letter-spacing:.5px;flex-shrink:0}
+.crm-cards{display:flex;flex-direction:column;gap:6px;flex:1;min-height:50px;border-radius:8px;transition:background .15s;overflow-y:auto;padding-right:2px}
+.crm-cards.drag-over{background:rgba(59,130,246,.12)}
+.crm-cards::-webkit-scrollbar{width:4px}.crm-cards::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+.crm-cd{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:grab;transition:all .15s;flex-shrink:0}
+.crm-cd:hover{border-color:var(--primary);box-shadow:0 2px 8px rgba(59,130,246,.15)}.crm-cd.dragging{opacity:.3}
+.crm-cd-top{display:flex;justify-content:space-between;align-items:center}
+.crm-cd-name{font-size:13px;font-weight:600;color:var(--text)}
+.crm-cd-meta{font-size:11px;color:var(--text-muted);margin-top:3px}
+.crm-cd-val{font-size:11px;font-weight:600;color:var(--primary-light);margin-top:4px}
+.crm-score{font-size:10px;font-weight:600;padding:2px 7px;border-radius:10px}
+.sc-hot{background:rgba(220,38,38,.15);color:#f87171}
+.sc-warm{background:rgba(217,119,6,.15);color:#fbbf24}
+.sc-cold{background:rgba(37,99,235,.15);color:#60a5fa}
+.crm-cd-actions{display:none;margin-top:6px;gap:4px}
+.crm-cd:hover .crm-cd-actions{display:flex}
+.crm-act{font-size:10px;padding:3px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-card);cursor:pointer;color:var(--text-secondary)}
+.crm-act:hover{background:var(--primary);color:#fff;border-color:var(--primary)}
+.crm-src{font-size:9px;padding:1px 6px;border-radius:4px;background:rgba(37,99,235,.15);color:#60a5fa;font-weight:600}
+.crm-wiz{background:var(--bg-input);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px}
+.crm-wiz h3{font-size:14px;font-weight:600;margin-bottom:6px;color:var(--text)}
+.crm-wiz-msg{font-size:12px;line-height:1.5;color:var(--text-secondary);margin-bottom:8px}
+.crm-wiz-btns{display:flex;gap:6px;flex-wrap:wrap}
+.crm-wiz-btn{padding:5px 11px;font-size:11px;border-radius:8px;border:1px solid var(--primary-light);color:var(--primary-light);background:transparent;cursor:pointer;font-weight:500}
+.crm-wiz-btn:hover{background:var(--primary);color:#fff}
+.crm-clist{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.crm-contact{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .1s}
+.crm-contact:hover{background:var(--bg-input)}
+.crm-avatar{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0;background:var(--primary-100);color:var(--primary)}
+.crm-tel-settings{background:var(--bg-input);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px}
+.crm-tel-card{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px}
+.crm-modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;animation:fadeIn .15s;backdrop-filter:blur(4px)}
+.crm-modal{background:var(--bg-card);border-radius:16px;width:100%;max-width:540px;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.3);animation:slideUp .2s}
+.crm-modal-h{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border)}
+.crm-modal-h h3{font-size:16px;font-weight:600;margin:0;color:var(--text)}
+.crm-modal-x{background:none;border:none;font-size:18px;cursor:pointer;color:var(--text-muted);padding:4px}
+.crm-modal-body{padding:16px 20px}
+.crm-fg{margin-bottom:10px}.crm-fg label{font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:3px}
+.crm-form-row{display:flex;gap:10px}.crm-form-row .crm-fg{flex:1}
+.crm-modal-f{display:flex;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid var(--border);margin-top:6px}
+.crm-analyse-box{background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;font-size:13px;line-height:1.5;color:var(--text)}
+.crm-tl{max-height:150px;overflow-y:auto;border-top:1px solid var(--border);padding-top:10px}
+.crm-tl-i{padding:4px 16px 4px 28px;border-left:2px solid var(--border);font-size:12px;margin-bottom:4px}
+.crm-tl-d{font-size:10px;color:var(--text-muted)}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes slideUp{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}
 @media(max-width:768px){.crm-kb{flex-direction:column;height:auto}.crm-col{min-width:100%}.crm-cards{max-height:300px}.crm-stats{flex-direction:column}.crm-form-row{flex-direction:column;gap:0}.crm-modal{max-width:100%;margin:8px}}
 </style>`;}
 
