@@ -1,18 +1,17 @@
 <?php
 /**
- * glulando.de — Onboarding Controller
- * Block 2: KI-geführter Onboarding-Flow mit 3 Fragen + Quick Win.
+ * glulando.de — Onboarding Controller v3.0
+ * V3: + greeting() + reset() + plan() Endpoints für 7 Verbesserungen
  *
- * UPDATE 15.03.2026:
- * - complete() setzt auch users.onboarding_completed = 1
- *
- * Flow:
- * 1. POST /start     → KI begrüßt + stellt erste Frage
- * 2. POST /message   → User antwortet, KI stellt nächste Frage (max 3)
- * 3. Nach 3 Antworten → KI generiert 7-Tage-Plan + Quick Win
- * 4. POST /complete  → Markiert Onboarding als abgeschlossen
- *
- * Alles via Gemini 2.0 Flash (kosteneffizient).
+ * Endpoints:
+ * GET  /onboarding/status    → Aktuellen Stand abfragen
+ * POST /onboarding/start     → Onboarding starten
+ * POST /onboarding/message   → Antwort senden
+ * POST /onboarding/complete  → Abschließen
+ * POST /onboarding/quick-win → Quick Win generieren
+ * GET  /onboarding/greeting  → Admin-Greeting + konfigurierbare Chips (V3)
+ * POST /onboarding/reset     → Onboarding zurücksetzen (V3)
+ * GET  /onboarding/plan      → Strategie-Plan für Dashboard-Widget (V3)
  */
 
 namespace Glulando\Controllers;
@@ -38,9 +37,8 @@ class OnboardingController
         $this->credits = new CreditService();
     }
 
-    /**
-     * GET /api/v1/onboarding/status
-     */
+    // ─── GET /onboarding/status ─────────────────────────────
+
     public function status(array $params): void
     {
         $user = $this->getAuthUser();
@@ -55,41 +53,35 @@ class OnboardingController
 
         if (!$intent) {
             Response::success([
-                'status'     => 'not_started',
-                'step'       => 0,
-                'max_steps'  => self::MAX_STEPS,
-                'completed'  => false,
+                'status' => 'not_started', 'step' => 0,
+                'max_steps' => self::MAX_STEPS, 'completed' => false,
             ]);
             return;
         }
 
         $status = 'not_started';
-        if ($intent->onboarding_completed) {
-            $status = 'completed';
-        } elseif ($intent->onboarding_step > 0) {
-            $status = 'in_progress';
-        }
+        if ($intent->onboarding_completed) $status = 'completed';
+        elseif ($intent->onboarding_step > 0) $status = 'in_progress';
 
         $webapp = $this->getWebApp($user);
         $history = $this->ai->getChatHistory($webapp->id, $user->sub, self::AGENT_KEY);
 
         Response::success([
-            'status'     => $status,
-            'step'       => (int) $intent->onboarding_step,
-            'max_steps'  => self::MAX_STEPS,
-            'completed'  => (bool) $intent->onboarding_completed,
-            'answers'    => $intent->onboarding_answers ? json_decode($intent->onboarding_answers, true) : null,
-            'intent'     => $intent->intent,
-            'niche'      => $intent->niche,
-            'level'      => $intent->experience_level,
-            'quick_win'  => $intent->first_quick_win_at ? true : false,
-            'messages'   => $history,
+            'status'    => $status,
+            'step'      => (int) $intent->onboarding_step,
+            'max_steps' => self::MAX_STEPS,
+            'completed' => (bool) $intent->onboarding_completed,
+            'answers'   => $intent->onboarding_answers ? json_decode($intent->onboarding_answers, true) : null,
+            'intent'    => $intent->intent,
+            'niche'     => $intent->niche,
+            'level'     => $intent->experience_level,
+            'quick_win' => $intent->first_quick_win_at ? true : false,
+            'messages'  => $history,
         ]);
     }
 
-    /**
-     * POST /api/v1/onboarding/start
-     */
+    // ─── POST /onboarding/start ─────────────────────────────
+
     public function start(array $params): void
     {
         $user = $this->getAuthUser();
@@ -101,15 +93,14 @@ class OnboardingController
         );
 
         if ($intent && $intent->onboarding_completed) {
-            Response::error('Onboarding bereits abgeschlossen. Nutze /api/v1/onboarding/status für Details.', 409);
+            Response::error('Onboarding bereits abgeschlossen.', 409);
         }
 
         if ($intent && $intent->onboarding_step > 0) {
             $history = $this->ai->getChatHistory($webapp->id, $user->sub, self::AGENT_KEY);
             Response::success([
-                'step'     => (int) $intent->onboarding_step,
-                'messages' => $history,
-                'hint'     => 'Onboarding läuft bereits. Sende deine nächste Antwort an POST /message.',
+                'step' => (int) $intent->onboarding_step, 'messages' => $history,
+                'hint' => 'Onboarding läuft bereits.',
             ]);
             return;
         }
@@ -119,9 +110,7 @@ class OnboardingController
         }
 
         $agent = $this->ai->getAgent(self::AGENT_KEY, $webapp->id);
-        if (!$agent) {
-            Response::error('Onboarding-Agent nicht konfiguriert.', 500);
-        }
+        if (!$agent) Response::error('Onboarding-Agent nicht konfiguriert.', 500);
 
         $userName = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$user->sub]);
         $systemPrompt = $this->buildOnboardingPrompt($agent->system_prompt, $userName->name ?? 'User', 1);
@@ -133,56 +122,36 @@ class OnboardingController
         );
 
         $this->credits->deduct($user->sub, $webapp->id, 'chat', 'Onboarding: Begrüßung');
-
         $this->ai->saveMessage($webapp->id, $user->sub, self::AGENT_KEY, 'system', 'Onboarding gestartet', 0);
-        $this->ai->saveMessage(
-            $webapp->id, $user->sub, self::AGENT_KEY, 'assistant',
-            $aiResponse['content'], $aiResponse['tokens_used'], $aiResponse['model']
-        );
+        $this->ai->saveMessage($webapp->id, $user->sub, self::AGENT_KEY, 'assistant', $aiResponse['content'], $aiResponse['tokens_used'], $aiResponse['model']);
 
-        $this->db->execute(
-            "UPDATE user_intent_profiles SET onboarding_step = 1 WHERE user_id = ?",
-            [$user->sub]
-        );
+        $this->db->execute("UPDATE user_intent_profiles SET onboarding_step = 1 WHERE user_id = ?", [$user->sub]);
 
         Response::success([
-            'step'    => 1,
-            'message' => $aiResponse['content'],
+            'step' => 1, 'message' => $aiResponse['content'],
             'credits' => $this->credits->getBalance($user->sub, $webapp->id),
         ], 'Onboarding gestartet');
     }
 
-    /**
-     * POST /api/v1/onboarding/message
-     */
+    // ─── POST /onboarding/message ───────────────────────────
+
     public function message(array $params): void
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
         $input = $this->getJsonInput();
 
-        if (empty($input['message'])) {
-            Response::error('Nachricht ist erforderlich.', 422);
-        }
+        if (empty($input['message'])) Response::error('Nachricht ist erforderlich.', 422);
 
         $intent = $this->db->queryOne(
             "SELECT onboarding_completed, onboarding_step, onboarding_answers FROM user_intent_profiles WHERE user_id = ?",
             [$user->sub]
         );
 
-        if (!$intent) {
-            Response::error('Bitte starte zuerst das Onboarding mit POST /start.', 400);
-        }
-        if ($intent->onboarding_completed) {
-            Response::error('Onboarding bereits abgeschlossen.', 409);
-        }
-        if ($intent->onboarding_step < 1) {
-            Response::error('Bitte starte zuerst das Onboarding mit POST /start.', 400);
-        }
-
-        if (!$this->credits->hasCredits($user->sub, $webapp->id, 1)) {
-            Response::error('Nicht genug Credits.', 402);
-        }
+        if (!$intent) Response::error('Bitte starte zuerst das Onboarding.', 400);
+        if ($intent->onboarding_completed) Response::error('Onboarding bereits abgeschlossen.', 409);
+        if ($intent->onboarding_step < 1) Response::error('Bitte starte zuerst das Onboarding.', 400);
+        if (!$this->credits->hasCredits($user->sub, $webapp->id, 1)) Response::error('Nicht genug Credits.', 402);
 
         $currentStep = (int) $intent->onboarding_step;
         $userMessage = trim($input['message']);
@@ -208,144 +177,159 @@ class OnboardingController
             : $this->buildOnboardingPrompt($agent->system_prompt, $userName->name ?? 'User', $nextStep);
 
         $history = $this->ai->getChatHistory($webapp->id, $user->sub, self::AGENT_KEY, 20);
-
-        $aiResponse = $this->ai->chat(
-            $systemPrompt,
-            $history,
-            $agent->model ?? 'gemini-2.0-flash'
-        );
+        $aiResponse = $this->ai->chat($systemPrompt, $history, $agent->model ?? 'gemini-2.0-flash');
 
         $this->credits->deduct($user->sub, $webapp->id, 'chat', "Onboarding: Step {$currentStep}");
+        $this->ai->saveMessage($webapp->id, $user->sub, self::AGENT_KEY, 'assistant', $aiResponse['content'], $aiResponse['tokens_used'], $aiResponse['model']);
 
-        $this->ai->saveMessage(
-            $webapp->id, $user->sub, self::AGENT_KEY, 'assistant',
-            $aiResponse['content'], $aiResponse['tokens_used'], $aiResponse['model']
-        );
+        $this->db->execute("UPDATE user_intent_profiles SET onboarding_step = ? WHERE user_id = ?", [$nextStep, $user->sub]);
 
-        $this->db->execute(
-            "UPDATE user_intent_profiles SET onboarding_step = ? WHERE user_id = ?",
-            [$nextStep, $user->sub]
-        );
-
-        if ($isLastStep) {
-            $this->extractAndSaveProfile($user->sub, $answers);
-        }
+        if ($isLastStep) $this->extractAndSaveProfile($user->sub, $answers);
 
         Response::success([
-            'step'       => $isLastStep ? self::MAX_STEPS : $nextStep,
-            'is_plan'    => $isLastStep,
-            'message'    => $aiResponse['content'],
-            'credits'    => $this->credits->getBalance($user->sub, $webapp->id),
-            'completed'  => false,
+            'step' => $isLastStep ? self::MAX_STEPS : $nextStep,
+            'is_plan' => $isLastStep, 'message' => $aiResponse['content'],
+            'credits' => $this->credits->getBalance($user->sub, $webapp->id),
+            'completed' => false,
         ], $isLastStep ? 'Startplan generiert' : 'Nächste Frage');
     }
 
-    /**
-     * POST /api/v1/onboarding/complete
-     * Markiert Onboarding als abgeschlossen (user_intent_profiles + users).
-     */
+    // ─── POST /onboarding/complete ──────────────────────────
+
     public function complete(array $params): void
     {
         $user = $this->getAuthUser();
-
         $intent = $this->db->queryOne(
             "SELECT onboarding_step, onboarding_completed FROM user_intent_profiles WHERE user_id = ?",
             [$user->sub]
         );
 
-        if ($intent && $intent->onboarding_completed) {
-            Response::error('Onboarding bereits abgeschlossen.', 409);
-        }
+        if ($intent && $intent->onboarding_completed) Response::error('Onboarding bereits abgeschlossen.', 409);
+        if ($intent) $this->db->execute("UPDATE user_intent_profiles SET onboarding_completed = 1 WHERE user_id = ?", [$user->sub]);
+        $this->db->execute("UPDATE users SET onboarding_completed = 1 WHERE id = ?", [$user->sub]);
 
-        // Intent-Profile markieren (falls vorhanden und Steps durchlaufen)
-        if ($intent) {
+        // V3: Auto-add my_plan Widget nach Onboarding
+        $webapp = $this->getWebApp($user);
+        $exists = $this->db->queryOne(
+            "SELECT id FROM user_dashboard_widgets WHERE user_id = ? AND webapp_id = ? AND widget_key = 'my_plan'",
+            [$user->sub, $webapp->id]
+        );
+        if (!$exists) {
             $this->db->execute(
-                "UPDATE user_intent_profiles SET onboarding_completed = 1 WHERE user_id = ?",
-                [$user->sub]
+                "INSERT INTO user_dashboard_widgets (user_id, webapp_id, widget_key, position) VALUES (?, ?, 'my_plan', 0)",
+                [$user->sub, $webapp->id]
             );
         }
 
-        // Users-Tabelle markieren (für Frontend-Redirect via State.user)
-        $this->db->execute(
-            "UPDATE users SET onboarding_completed = 1 WHERE id = ?",
-            [$user->sub]
-        );
-
-        Response::success([
-            'completed' => true,
-            'next'      => 'Du kannst jetzt den KI-Coach nutzen: POST /api/v1/chat/message',
-        ], 'Onboarding abgeschlossen! Willkommen bei glulando.');
+        Response::success(['completed' => true], 'Onboarding abgeschlossen!');
     }
 
-    /**
-     * POST /api/v1/onboarding/quick-win
-     */
+    // ─── POST /onboarding/quick-win ─────────────────────────
+
     public function quickWin(array $params): void
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
+        $input = $this->getJsonInput();
 
         $intent = $this->db->queryOne(
-            "SELECT onboarding_step, onboarding_answers, niche, first_quick_win_at
-             FROM user_intent_profiles WHERE user_id = ?",
+            "SELECT onboarding_step, onboarding_answers, niche, first_quick_win_at FROM user_intent_profiles WHERE user_id = ?",
             [$user->sub]
         );
 
-        if (!$intent || $intent->onboarding_step < self::MAX_STEPS) {
-            Response::error('Bitte beende zuerst das Onboarding.', 400);
-        }
-
-        if ($intent->first_quick_win_at) {
-            $history = $this->ai->getChatHistory($webapp->id, $user->sub, self::AGENT_KEY, 50);
-            $lastMessage = end($history);
-            Response::success([
-                'quick_win'     => $lastMessage['content'] ?? 'Quick Win bereits generiert.',
-                'already_done'  => true,
-            ]);
+        if ($intent && $intent->first_quick_win_at) {
+            Response::success(['already_done' => true]);
             return;
         }
 
-        if (!$this->credits->hasCredits($user->sub, $webapp->id, 2)) {
-            Response::error('Nicht genug Credits für den Quick Win (2 Credits benötigt).', 402);
-        }
-
-        $answers = $intent->onboarding_answers ? json_decode($intent->onboarding_answers, true) : [];
-        $niche = $intent->niche ?? ($answers['step_1'] ?? 'Online Business');
-        $userName = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$user->sub]);
-        $agent = $this->ai->getAgent(self::AGENT_KEY, $webapp->id);
-        $answersJson = json_encode($answers, JSON_UNESCAPED_UNICODE);
-
-        $systemPrompt = "{$agent->system_prompt}\n\nKONTEXT: Du generierst jetzt den QUICK WIN für {$userName->name}.\nNische/Ziel: {$niche}\nBisherige Antworten: {$answersJson}\n\nAUFGABE: Liefere SOFORT einen konkreten, messbaren Mehrwert. Zum Beispiel:\n- 5 fertige Content-Ideen für die Nische\n- Eine Nischen-Analyse mit Marktchancen\n- 3 Headline-Vorschläge für eine Opt-in-Seite\n- Ein Entwurf für den ersten Social-Media-Post\n\nMach es KONKRET und PERSONALISIERT. Der User soll nach dem Lesen denken:\n\"Das hätte ich alleine Stunden gebraucht — und die KI hat es in Sekunden gemacht.\"\n\nFormatiere es übersichtlich mit Markdown. Kein Smalltalk — direkt liefern.";
-
-        $history = $this->ai->getChatHistory($webapp->id, $user->sub, self::AGENT_KEY, 20);
-
-        $aiResponse = $this->ai->chat(
-            $systemPrompt,
-            array_merge($history, [['role' => 'user', 'content' => 'Gib mir meinen Quick Win!']]),
-            $agent->model ?? 'gemini-2.0-flash'
-        );
-
-        $this->credits->deduct($user->sub, $webapp->id, 'chat', 'Onboarding: Quick Win (1/2)');
-        $this->credits->deduct($user->sub, $webapp->id, 'chat', 'Onboarding: Quick Win (2/2)');
-
-        $this->ai->saveMessage($webapp->id, $user->sub, self::AGENT_KEY, 'user', 'Quick Win angefordert');
-        $this->ai->saveMessage(
-            $webapp->id, $user->sub, self::AGENT_KEY, 'assistant',
-            $aiResponse['content'], $aiResponse['tokens_used'], $aiResponse['model']
-        );
-
-        $quickWinType = $this->detectQuickWinType($aiResponse['content']);
+        $quickWinType = $input['type'] ?? 'personalized_plan';
         $this->db->execute(
             "UPDATE user_intent_profiles SET first_quick_win_at = NOW(), first_quick_win_type = ? WHERE user_id = ?",
             [$quickWinType, $user->sub]
         );
 
+        Response::success(['type' => $quickWinType, 'already_done' => false], 'Quick Win gespeichert');
+    }
+
+    // ─── V3: GET /onboarding/greeting ───────────────────────
+
+    public function greeting(array $params): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+
+        // Admin-Greeting aus webapp_settings laden
+        $settings = $this->db->queryOne(
+            "SELECT onboarding_greeting, onboarding_video_url, onboarding_chips FROM webapp_settings WHERE webapp_id = ?",
+            [$webapp->id]
+        );
+
+        // Admin-Name holen
+        $admin = $this->db->queryOne(
+            "SELECT u.name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1",
+            [$webapp->id]
+        );
+
         Response::success([
-            'quick_win'    => $aiResponse['content'],
-            'type'         => $quickWinType,
-            'credits'      => $this->credits->getBalance($user->sub, $webapp->id),
-            'already_done' => false,
-        ], 'Quick Win generiert!');
+            'greeting'        => $settings->onboarding_greeting ?? '',
+            'video_url'       => $settings->onboarding_video_url ?? '',
+            'admin_name'      => $admin->name ?? '',
+            'onboarding_chips' => $settings->onboarding_chips ?? null,
+        ]);
+    }
+
+    // ─── V3: POST /onboarding/reset ─────────────────────────
+
+    public function reset(array $params): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+
+        $this->db->execute(
+            "UPDATE user_intent_profiles SET onboarding_completed = 0, onboarding_step = 0, onboarding_answers = NULL, first_quick_win_at = NULL, first_quick_win_type = NULL WHERE user_id = ?",
+            [$user->sub]
+        );
+        $this->db->execute("UPDATE users SET onboarding_completed = 0 WHERE id = ?", [$user->sub]);
+
+        // Chat-History für Onboarding löschen
+        $this->db->execute(
+            "DELETE FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND agent_key = ?",
+            [$webapp->id, $user->sub, self::AGENT_KEY]
+        );
+
+        Response::success(['reset' => true], 'Onboarding zurückgesetzt');
+    }
+
+    // ─── V3: GET /onboarding/plan ───────────────────────────
+
+    public function plan(array $params): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+
+        $intent = $this->db->queryOne(
+            "SELECT onboarding_completed, onboarding_answers, niche, first_quick_win_type FROM user_intent_profiles WHERE user_id = ?",
+            [$user->sub]
+        );
+
+        if (!$intent || !$intent->onboarding_completed) {
+            Response::success(['plan_summary' => null]);
+            return;
+        }
+
+        // Letzten Strategie-Plan aus Chat-History holen (letzte lange Assistant-Nachricht)
+        $lastPlan = $this->db->queryOne(
+            "SELECT content FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND agent_key = ? AND role = 'assistant' AND LENGTH(content) > 200 ORDER BY created_at DESC LIMIT 1",
+            [$webapp->id, $user->sub, self::AGENT_KEY]
+        );
+
+        Response::success([
+            'plan_summary'   => $lastPlan->content ?? null,
+            'niche'          => $intent->niche,
+            'quick_win_type' => $intent->first_quick_win_type,
+            'total_days'     => 7,
+            'completed_days' => 0, // TODO: Track via user_plan_progress Tabelle
+        ]);
     }
 
     // ─── System Prompt Builder ──────────────────────────────
@@ -354,20 +338,18 @@ class OnboardingController
     {
         $questions = [
             1 => "Frage 1: Frage was der User erreichen will. Freie Eingabe, lass ihn erzählen. Sei neugierig und ermutigend.",
-            2 => "Frage 2: Frage wie viel Zeit der User pro Tag investieren kann. Biete Optionen an: unter 1 Stunde / 1-2 Stunden / mehr als 2 Stunden. Reagiere auf seine vorherige Antwort.",
-            3 => "Frage 3: Frage nach bisheriger Erfahrung mit Online-Business. Anfänger / etwas Erfahrung / fortgeschritten. Reagiere ermutigend auf seine Antworten.",
+            2 => "Frage 2: Frage wie viel Zeit der User pro Tag investieren kann. Biete Optionen an: unter 1 Stunde / 1-2 Stunden / mehr als 2 Stunden.",
+            3 => "Frage 3: Frage nach bisheriger Erfahrung mit Online-Business. Anfänger / etwas Erfahrung / fortgeschritten.",
         ];
+        $q = $questions[$step] ?? $questions[1];
 
-        $questionInstruction = $questions[$step] ?? $questions[1];
-
-        return "{$basePrompt}\n\nAKTUELLER SCHRITT: {$step} von 3\nUSERNAME: {$userName}\n\nWICHTIG:\n- Du stellst jetzt genau EINE Frage. Nicht mehr.\n- {$questionInstruction}\n- Halte deine Antwort kurz und freundlich (max 3-4 Sätze + die Frage).\n- Sprich den User mit Namen an.\n- Benutze du/dein (nicht Sie).\n- Antworte auf Deutsch.";
+        return "{$basePrompt}\n\nSCHRITT: {$step}/3\nUSER: {$userName}\n\nWICHTIG:\n- Genau EINE Frage. {$q}\n- Max 3-4 Sätze + Frage. Sprich mit du/dein. Deutsch.";
     }
 
     private function buildPlanPrompt(string $basePrompt, string $userName, array $answers): string
     {
-        $answersFormatted = json_encode($answers, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-
-        return "{$basePrompt}\n\nKONTEXT: {$userName} hat alle 3 Fragen beantwortet. Erstelle jetzt den personalisierten 7-Tage-Startplan.\n\nANTWORTEN DES USERS:\n{$answersFormatted}\n\nAUFGABE:\n1. Fasse kurz zusammen was du verstanden hast (2-3 Sätze).\n2. Erstelle einen konkreten 7-Tage-Startplan mit täglichen Aufgaben.\n3. Jeder Tag hat EINE konkrete Aufgabe (nicht mehr).\n4. Die Aufgaben bauen aufeinander auf.\n5. Tag 1 muss sofort machbar sein (Quick Win).\n6. Am Ende: Frage \"Soll ich sofort mit Tag 1 anfangen?\"\n\nFORMAT:\n- Persönlich (Name verwenden)\n- Auf Deutsch\n- Markdown für Übersichtlichkeit\n- Motivierend aber realistisch\n- Max 400 Wörter";
+        $a = json_encode($answers, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        return "{$basePrompt}\n\nKONTEXT: {$userName} hat alle 3 Fragen beantwortet. Erstelle den 7-Tage-Startplan.\n\nANTWORTEN:\n{$a}\n\nAUFGABE:\n1. Kurze Zusammenfassung (2-3 Sätze)\n2. 7-Tage-Plan mit je EINER Aufgabe pro Tag\n3. Tag 1 = sofort machbar (Quick Win)\n4. Am Ende: \"Soll ich sofort mit Tag 1 anfangen?\"\n\nPersönlich, Deutsch, Markdown, max 400 Wörter.";
     }
 
     // ─── Helpers ────────────────────────────────────────────
@@ -378,74 +360,37 @@ class OnboardingController
         $step3 = $answers['step_3'] ?? '';
 
         $intent = 'explorer';
-        $step1Lower = mb_strtolower($step1);
-        if (str_contains($step1Lower, 'geld') || str_contains($step1Lower, 'verdien')
-            || str_contains($step1Lower, 'umsatz') || str_contains($step1Lower, 'business')
-            || str_contains($step1Lower, 'kurs') || str_contains($step1Lower, 'coaching')) {
+        $s1 = mb_strtolower($step1);
+        if (str_contains($s1, 'geld') || str_contains($s1, 'verdien') || str_contains($s1, 'business') || str_contains($s1, 'kurs')) {
             $intent = 'business_builder';
         }
 
         $level = 'beginner';
-        $step3Lower = mb_strtolower($step3);
-        if (str_contains($step3Lower, 'fortgeschritten') || str_contains($step3Lower, 'erfahrung')
-            || str_contains($step3Lower, 'advanced') || str_contains($step3Lower, 'profi')) {
-            $level = 'advanced';
-        } elseif (str_contains($step3Lower, 'etwas') || str_contains($step3Lower, 'bisschen')
-                  || str_contains($step3Lower, 'intermediate')) {
-            $level = 'intermediate';
-        }
-
-        $niche = mb_substr($step1, 0, 255);
+        $s3 = mb_strtolower($step3);
+        if (str_contains($s3, 'fortgeschritten') || str_contains($s3, 'profi')) $level = 'advanced';
+        elseif (str_contains($s3, 'etwas') || str_contains($s3, 'bisschen')) $level = 'intermediate';
 
         $this->db->execute(
-            "UPDATE user_intent_profiles 
-             SET intent = ?, niche = ?, experience_level = ?, detected_via = 'onboarding'
-             WHERE user_id = ?",
-            [$intent, $niche, $level, $userId]
+            "UPDATE user_intent_profiles SET intent = ?, niche = ?, experience_level = ?, detected_via = 'onboarding' WHERE user_id = ?",
+            [$intent, mb_substr($step1, 0, 255), $level, $userId]
         );
-    }
-
-    private function detectQuickWinType(string $content): string
-    {
-        $lower = mb_strtolower($content);
-        if (str_contains($lower, 'content-ideen') || str_contains($lower, 'content ideen') || str_contains($lower, 'posting')) {
-            return 'content_ideas';
-        }
-        if (str_contains($lower, 'nischen') || str_contains($lower, 'markt')) {
-            return 'niche_analysis';
-        }
-        if (str_contains($lower, 'headline') || str_contains($lower, 'opt-in') || str_contains($lower, 'landing')) {
-            return 'landing_page';
-        }
-        if (str_contains($lower, 'email') || str_contains($lower, 'betreff')) {
-            return 'email_strategy';
-        }
-        return 'personalized_plan';
     }
 
     private function getAuthUser(): object
     {
-        $authUser = $GLOBALS['auth_user'] ?? null;
-        if (!$authUser) {
-            Response::error('Nicht autorisiert', 401);
-            exit;
-        }
-        return $authUser;
+        $u = $GLOBALS['auth_user'] ?? null;
+        if (!$u) { Response::error('Nicht autorisiert', 401); exit; }
+        return $u;
     }
 
     private function getWebApp(object $user): object
     {
-        $webapp = $this->db->queryOne(
-            "SELECT w.id, w.tenant_id FROM webapps w 
-             JOIN users u ON u.tenant_id = w.tenant_id 
-             WHERE u.id = ? AND w.status = 'active' LIMIT 1",
+        $w = $this->db->queryOne(
+            "SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1",
             [$user->sub]
         );
-        if (!$webapp) {
-            Response::error('Keine aktive WebApp gefunden.', 404);
-            exit;
-        }
-        return $webapp;
+        if (!$w) { Response::error('Keine aktive WebApp gefunden.', 404); exit; }
+        return $w;
     }
 
     private function getJsonInput(): array
