@@ -1,5 +1,7 @@
 /**
- * glulando SPA — Sidebar Patches v22
+ * glulando SPA — Sidebar Patches v23
+ * v23: SuperAdmin Sidebar KOMPLETT neu strukturiert (6 Kategorien, alle 16 Seiten)
+ *      + Community-Zugang für SA (Tenant 0)
  * v22: SuperAdmin Telefonie → /superadmin/telephony (2-Stufen-Architektur)
  * v21: Telefonie Sidebar-Link (Admin) + Dashboard Discovery Widget
  */
@@ -10,36 +12,96 @@ const _sidebarPatchInterval = setInterval(() => {
 
     const isSuperAdmin = typeof State !== 'undefined' && State.user?.role === 'superadmin';
     const isAdmin = typeof State !== 'undefined' && (State.user?.role === 'admin' || State.user?.role === 'superadmin');
+    const cur = location.pathname;
 
+    // ═══════════════════════════════════════════════════
+    // SUPERADMIN: Sidebar komplett ersetzen (v23)
+    // 6 Kategorien: Plattform, Infrastruktur, Compliance, Tools, Meine WebApp, Community
+    // ═══════════════════════════════════════════════════
     if (isSuperAdmin) {
-        if (!sidebar.querySelector('a[href="/admin/agent-tools"]')) {
-            const ref = sidebar.querySelector('a[href="/superadmin/providers"]');
-            if (ref) {
-                insertLink(ref, '/admin/agent-tools', robotIcon(), 'Agent-Tools', true);
-                insertLink(ref.nextSibling?.nextSibling || ref.nextSibling, '/admin/prompt-preview', brainIcon(), 'Prompt-Preview', true);
-            }
+        if (sidebar.dataset.saV23) {
+            // Nur active-State updaten, nicht nochmal ersetzen
+            sidebar.querySelectorAll('a[data-link]').forEach(a => {
+                const href = a.getAttribute('href');
+                const isActive = href === cur || (href.length > 1 && cur.startsWith(href) &&
+                    !['a[href]'].some(() => Object.keys(typeof Router !== 'undefined' ? Router.routes : {}).some(r => r !== href && r.startsWith(href) && cur.startsWith(r))));
+                a.classList.toggle('active', isActive);
+            });
+            return;
         }
-        if (!sidebar.querySelector('a[href="/admin/rag"]')) {
-            const ref = sidebar.querySelector('a[href="/admin/prompt-preview"]') || sidebar.querySelector('a[href="/admin/agent-tools"]') || sidebar.querySelector('a[href="/superadmin/providers"]');
-            if (ref) insertLink(ref, '/admin/rag', dbIcon(), 'Wissensdatenbank', true);
-        }
-        if (!sidebar.querySelector('a[href="/admin/tools"]')) {
-            const ref = sidebar.querySelector('a[href="/admin/rag"]') || sidebar.querySelector('a[href="/admin/agent-tools"]');
-            if (ref) insertLink(ref, '/admin/tools', wrenchIcon(), 'Tool Generator', true);
-        }
-        // v22: SuperAdmin Telefonie → eigene Route
-        if (!sidebar.querySelector('a[href="/superadmin/telephony"]')) {
-            const ref = sidebar.querySelector('a[href="/superadmin/settings"]') || sidebar.querySelector('a[href="/superadmin/providers"]');
-            if (ref) insertLink(ref, '/superadmin/telephony', phoneIcon(), 'Telefonie', true);
-        }
-        const cur = location.pathname;
-        sidebar.querySelectorAll('a[data-link]').forEach(a => {
-            const href = a.getAttribute('href');
-            if (href === cur || (href.length > 1 && cur.startsWith(href))) a.classList.add('active');
-        });
+        sidebar.dataset.saV23 = '1';
+
+        const nav = (href, ico, label) => {
+            const active = href === cur || (href.length > 1 && cur.startsWith(href));
+            return `<a href="${href}" data-link class="${active ? 'active' : ''}"><span class="icon">${ico}</span> ${label}</a>`;
+        };
+
+        const ic = {
+            chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
+            users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>',
+            globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>',
+            dollar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>',
+            credit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v12M8 10h8M8 14h8"/></svg>',
+            file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>',
+            plug: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="M8 12h8M12 8v8"/></svg>',
+            headset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3zM3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3z"/></svg>',
+            zap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+            shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>',
+            share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
+            list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
+            video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>',
+            settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>',
+            admin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+            home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-9 9 9"/><path d="M9 21V9h6v12"/></svg>',
+            chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>',
+            book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>',
+            robot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 11V3"/><circle cx="12" cy="3" r="1"/><path d="M7 15h.01M17 15h.01M7 19h10"/></svg>',
+        };
+
+        sidebar.innerHTML = `
+            <div class="sidebar-section"><span><span class="icon">${ic.zap}</span> PLATTFORM</span></div>
+            ${nav('/superadmin', ic.chart, 'Dashboard')}
+            ${nav('/superadmin/tenants', ic.users, 'Kunden')}
+            ${nav('/superadmin/webapps', ic.globe, 'WebApps')}
+            ${nav('/superadmin/revenue', ic.dollar, 'Revenue')}
+            ${nav('/superadmin/credits', ic.credit, 'Credits')}
+            ${nav('/superadmin/contracts', ic.file, 'Vertraege')}
+
+            <div class="sidebar-section"><span><span class="icon">${ic.globe}</span> INFRASTRUKTUR</span></div>
+            ${nav('/superadmin/domains', ic.globe, 'Domains')}
+            ${nav('/superadmin/providers', ic.plug, 'Provider-Katalog')}
+            ${nav('/superadmin/telephony', ic.headset, 'Telefonie')}
+            ${nav('/superadmin/launch', ic.zap, 'Launch-Check')}
+
+            <div class="sidebar-section"><span><span class="icon">${ic.shield}</span> COMPLIANCE</span></div>
+            ${nav('/superadmin/affiliates', ic.share, 'Affiliates')}
+            ${nav('/superadmin/compliance', ic.shield, 'DSGVO')}
+            ${nav('/superadmin/audit', ic.list, 'Audit-Log')}
+
+            <div class="sidebar-section"><span><span class="icon">${ic.headset}</span> TOOLS</span></div>
+            ${nav('/superadmin/support', ic.headset, 'Support-Center')}
+            ${nav('/superadmin/tutorial-videos', ic.video, 'Tutorials')}
+            ${nav('/superadmin/settings', ic.settings, 'Einstellungen')}
+
+            <div class="sidebar-section"><span><span class="icon">${ic.admin}</span> MEINE WEBAPP</span></div>
+            ${nav('/admin', ic.chart, 'Admin-Panel')}
+            ${nav('/admin/integrations', ic.plug, 'Integrationen')}
+            ${nav('/admin/credits', ic.credit, 'Marge-Kalkulator')}
+            ${nav('/admin/rag', ic.robot, 'Wissensdatenbank')}
+            ${nav('/admin/agent-tools', ic.robot, 'Agent-Tools')}
+
+            <div class="sidebar-section"><span><span class="icon">${ic.home}</span> COMMUNITY</span></div>
+            ${nav('/dashboard', ic.home, 'Dashboard')}
+            ${nav('/chat', ic.chat, 'KI-Coach')}
+            ${nav('/feed', ic.users, 'Community')}
+            ${nav('/courses', ic.book, 'Kurse')}
+        `;
         return;
     }
 
+    // ═══════════════════════════════════════════════════
+    // ADMIN + MEMBER: Sidebar Patches (wie bisher)
+    // ═══════════════════════════════════════════════════
     if (isAdmin && !sidebar.querySelector('a[href="/admin/upgrade"]')) {
         const dashRef = sidebar.querySelector('a[href="/admin"]') || sidebar.querySelector('a[href="/admin/dashboard"]');
         if (dashRef) insertLink(dashRef, '/admin/upgrade', upgradeIcon(), 'Plan & Features', true);
@@ -116,7 +178,6 @@ const _sidebarPatchInterval = setInterval(() => {
         sidebar.dataset.lockChecked = '1';
         applyFeatureLocks(sidebar);
     }
-    const cur = location.pathname;
     sidebar.querySelectorAll('a[data-link]').forEach(a => {
         const href = a.getAttribute('href');
         if (href === cur || (href.length > 1 && cur.startsWith(href))) a.classList.add('active');
