@@ -1,5 +1,5 @@
 {
-  "version": "20260315-v213",
+  "version": "20260315-v214",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -119,6 +119,7 @@
     "admin-avatar-settings.js",
     "settings-patches.js",
     "sidebar-patches.js",
+    "member-sidebar-minimal.js",
     "superadmin-core.js",
     "superadmin-dashboard-v2.js",
     "superadmin-tenants.js",
