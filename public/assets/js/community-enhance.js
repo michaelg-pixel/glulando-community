@@ -1,9 +1,8 @@
 /**
- * glulando — Community Feed Enhance v1.3
+ * glulando — Community Feed Enhance v1.4
+ * v1.4: KI-Textverbesserung via /community/improve-text mit Credit-Abzug
  * v1.3: Fix video upload endpoint → /upload/media
  * v1.2: + Hashtag-Suche (klickbar + Suchleiste)
- * v1.1: + KI-Kommentar-Button fuer Admins
- * v1.0: Infinite Scroll, Multi-Reactions, KI-Post-Assist, Inline Edit, Hashtags
  */
 
 const REACTIONS = {like:'❤️', fire:'🔥', lightbulb:'💡', clap:'👏', target:'🎯'};
@@ -38,7 +37,6 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
         <div class="flex gap-2">${isAdmin?'<a href="/admin/community-calendar" data-link class="btn btn-ghost">📅 Kalender</a>':''}
         <button class="btn btn-primary" id="new-post-toggle">${icon('plus')} Beitrag</button></div>
     </div>
-
     <div id="feed-search-bar" class="mb-3" style="position:relative">
         <input class="form-input" id="feed-search" placeholder="Community durchsuchen... #hashtag" style="border-radius:12px;padding-left:36px;padding-right:36px">
         <span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:14px;opacity:.5">🔍</span>
@@ -46,11 +44,9 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
     </div>
     <div id="feed-search-info" style="display:none" class="mb-3">
         <div style="display:inline-flex;align-items:center;gap:8px;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.2);border-radius:10px;padding:6px 14px;font-size:13px">
-            <span id="search-label"></span>
-            <button id="search-reset" style="background:none;border:none;cursor:pointer;font-size:14px;opacity:.6">✕</button>
+            <span id="search-label"></span><button id="search-reset" style="background:none;border:none;cursor:pointer;font-size:14px;opacity:.6">✕</button>
         </div>
     </div>
-
     <div id="post-composer" class="card mb-4" style="display:none"><div class="card-body">
         <textarea class="form-textarea" id="post-content" placeholder="Was beschaeftigt dich gerade?" rows="3" style="resize:vertical"></textarea>
         <div id="post-media-preview" style="display:none;margin-top:12px;position:relative">
@@ -64,7 +60,7 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
         <div class="flex justify-between items-center mt-3"><div class="flex gap-2">
             <label class="btn btn-ghost btn-sm" style="cursor:pointer">🖼️ Bild<input type="file" id="post-image-input" accept="image/*" style="display:none"></label>
             ${isAdmin?'<label class="btn btn-ghost btn-sm" style="cursor:pointer">🎬 Video<input type="file" id="post-video-input" accept="video/mp4,video/webm" style="display:none"></label>':''}
-            <button class="btn btn-ghost btn-sm" id="ai-assist-btn">✨ KI</button>
+            <button class="btn btn-ghost btn-sm" id="ai-assist-btn">✨ KI <span class="text-muted" style="font-size:10px">1 Cr.</span></button>
         </div><div class="flex gap-2 items-center">
             <span class="text-sm text-muted" id="post-char-count">0/5000</span>
             <button class="btn btn-primary btn-sm" id="submit-post">Posten</button>
@@ -74,77 +70,56 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
     <div id="feed-sentinel" style="height:1px"></div>
     <div id="feed-loader" class="text-center py-4" style="display:none"><div class="skeleton" style="height:80px;border-radius:8px"></div></div>`;
 
-    // ── Search ──
-    function doSearch(q) {
-        searchQuery = q; page = 1; hasMore = true;
-        el.querySelector('#feed-list').innerHTML = '';
-        el.querySelector('#feed-search').value = q;
-        el.querySelector('#feed-search-clear').style.display = q ? 'block' : 'none';
-        if (q) { el.querySelector('#feed-search-info').style.display = 'block'; el.querySelector('#search-label').textContent = `Ergebnisse für "${q}"`; }
-        else el.querySelector('#feed-search-info').style.display = 'none';
-        loadPage();
-    }
-    let searchTimer = null;
-    el.querySelector('#feed-search').oninput = e => { clearTimeout(searchTimer); searchTimer = setTimeout(()=>doSearch(e.target.value.trim()), 400); };
-    el.querySelector('#feed-search').onkeydown = e => { if(e.key==='Enter') { clearTimeout(searchTimer); doSearch(e.target.value.trim()); } };
-    el.querySelector('#feed-search-clear').onclick = () => doSearch('');
-    el.querySelector('#search-reset').onclick = () => doSearch('');
+    function doSearch(q){searchQuery=q;page=1;hasMore=true;el.querySelector('#feed-list').innerHTML='';el.querySelector('#feed-search').value=q;el.querySelector('#feed-search-clear').style.display=q?'block':'none';if(q){el.querySelector('#feed-search-info').style.display='block';el.querySelector('#search-label').textContent=`Ergebnisse für "${q}"`;}else el.querySelector('#feed-search-info').style.display='none';loadPage();}
+    let searchTimer=null;
+    el.querySelector('#feed-search').oninput=e=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>doSearch(e.target.value.trim()),400);};
+    el.querySelector('#feed-search').onkeydown=e=>{if(e.key==='Enter'){clearTimeout(searchTimer);doSearch(e.target.value.trim());}};
+    el.querySelector('#feed-search-clear').onclick=()=>doSearch('');
+    el.querySelector('#search-reset').onclick=()=>doSearch('');
+    el.addEventListener('click',e=>{const tag=e.target.closest('.hashtag');if(tag){e.preventDefault();doSearch('#'+tag.dataset.tag);window.scrollTo({top:0,behavior:'smooth'});}});
 
-    el.addEventListener('click', e => {
-        const tag = e.target.closest('.hashtag');
-        if (tag) { e.preventDefault(); doSearch('#' + tag.dataset.tag); window.scrollTo({top:0,behavior:'smooth'}); }
-    });
+    el.querySelector('#new-post-toggle').onclick=()=>{const c=el.querySelector('#post-composer');c.style.display=c.style.display==='none'?'block':'none';if(c.style.display==='block')el.querySelector('#post-content').focus();};
+    el.querySelector('#post-content').oninput=e=>el.querySelector('#post-char-count').textContent=`${e.target.value.length}/5000`;
+    el.querySelector('#remove-media').onclick=()=>{mediaUrl=null;el.querySelector('#post-media-preview').style.display='none';};
 
-    // ── Composer ──
-    el.querySelector('#new-post-toggle').onclick = () => { const c=el.querySelector('#post-composer'); c.style.display=c.style.display==='none'?'block':'none'; if(c.style.display==='block') el.querySelector('#post-content').focus(); };
-    el.querySelector('#post-content').oninput = e => el.querySelector('#post-char-count').textContent=`${e.target.value.length}/5000`;
-    el.querySelector('#remove-media').onclick = () => { mediaUrl=null; el.querySelector('#post-media-preview').style.display='none'; };
-
-    // ── Video Upload — FIXED: /upload/media statt /upload/image ──
-    if (isAdmin) {
-        el.querySelector('#post-video-input')?.addEventListener('change', async e => {
-            const file=e.target.files[0]; if(!file) return; if(file.size>50*1024*1024){Toast.error('Max 50 MB');return;}
-            Toast.info('Video wird hochgeladen...'); const fd=new FormData(); fd.append('file',file); fd.append('purpose','post_video');
-            try { const res=await fetch(API.base+'/admin/upload/media',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd}); const d=await res.json();
-                if(res.ok&&d.data?.url){videoUrl=d.data.url;el.querySelector('#post-video-el').src=videoUrl;el.querySelector('#post-video-area').style.display='block';Toast.success('Video bereit!');}else Toast.error(d.message||'Upload fehlgeschlagen');
-            }catch{Toast.error('Upload-Fehler');} e.target.value='';
-        });
+    if(isAdmin){
+        el.querySelector('#post-video-input')?.addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;if(file.size>50*1024*1024){Toast.error('Max 50 MB');return;}Toast.info('Video wird hochgeladen...');const fd=new FormData();fd.append('file',file);fd.append('purpose','post_video');try{const res=await fetch(API.base+'/admin/upload/media',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){videoUrl=d.data.url;el.querySelector('#post-video-el').src=videoUrl;el.querySelector('#post-video-area').style.display='block';Toast.success('Video bereit!');}else Toast.error(d.message||'Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';});
         el.querySelector('#remove-video')?.addEventListener('click',()=>{videoUrl=null;el.querySelector('#post-video-area').style.display='none';});
     }
-    el.querySelector('#post-image-input').onchange = async e => {
-        const file=e.target.files[0]; if(!file) return; if(file.size>5*1024*1024){Toast.error('Max 5 MB');return;}
-        const fd=new FormData(); fd.append('file',file); fd.append('purpose','post'); Toast.info('Bild wird hochgeladen...');
-        try { const res=await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd}); const d=await res.json();
-            if(res.ok&&d.data?.url){mediaUrl=d.data.url;el.querySelector('#post-preview-img').src=mediaUrl;el.querySelector('#post-media-preview').style.display='block';Toast.success('Bereit!');}else Toast.error('Upload fehlgeschlagen');
-        }catch{Toast.error('Upload-Fehler');} e.target.value='';
+    el.querySelector('#post-image-input').onchange=async e=>{const file=e.target.files[0];if(!file)return;if(file.size>5*1024*1024){Toast.error('Max 5 MB');return;}const fd=new FormData();fd.append('file',file);fd.append('purpose','post');Toast.info('Bild wird hochgeladen...');try{const res=await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':`Bearer ${State.token}`},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){mediaUrl=d.data.url;el.querySelector('#post-preview-img').src=mediaUrl;el.querySelector('#post-media-preview').style.display='block';Toast.success('Bereit!');}else Toast.error('Upload fehlgeschlagen');}catch{Toast.error('Upload-Fehler');}e.target.value='';};
+
+    // ── KI-Textverbesserung mit Credit-Abzug ──
+    el.querySelector('#ai-assist-btn').onclick=async()=>{
+        const ta=el.querySelector('#post-content'),text=ta.value.trim();if(!text){Toast.error('Schreibe zuerst etwas');return;}
+        const btn=el.querySelector('#ai-assist-btn');btn.disabled=true;btn.textContent='⏳...';
+        try{
+            const res=await API.post('/community/improve-text',{text});
+            if(res?.improved_text){ta.value=res.improved_text;ta.dispatchEvent(new Event('input'));Toast.success(`✨ Verbessert! (${res.credits_used||1} Credit)`);}
+            else if(res?.message?.includes('Credits')){Toast.error(res.message);}
+            else Toast.error('KI nicht verfügbar');
+        }catch(e){Toast.error(e?.message||'KI-Fehler');}
+        btn.disabled=false;btn.innerHTML='✨ KI <span class="text-muted" style="font-size:10px">1 Cr.</span>';
     };
 
-    el.querySelector('#ai-assist-btn').onclick = async () => {
-        const ta=el.querySelector('#post-content'), text=ta.value.trim(); if(!text){Toast.error('Schreibe zuerst etwas');return;}
-        const btn=el.querySelector('#ai-assist-btn'); btn.disabled=true; btn.textContent='⏳...';
-        try { const res=await API.post('/chat/message',{message:`Verbessere diesen Community-Post. Mach ihn klarer, engagierender und fuege passende Hashtags hinzu. Antworte NUR mit dem verbesserten Text:\n\n${text}`,agent:'coach'}); if(res?.message){ta.value=res.message;ta.dispatchEvent(new Event('input'));Toast.success('Verbessert!');} }catch{Toast.error('KI nicht verfuegbar');}
-        btn.disabled=false; btn.textContent='✨ KI';
-    };
-
-    el.querySelector('#submit-post').onclick = async () => {
-        const content=el.querySelector('#post-content').value.trim(); if(!content&&!mediaUrl&&!videoUrl){Toast.error('Beitrag darf nicht leer sein');return;}
-        const btn=el.querySelector('#submit-post'); btn.disabled=true; btn.textContent='Wird gepostet...';
-        const body={content}; if(videoUrl){body.media_url=videoUrl;body.media_type='video';}else if(mediaUrl){body.media_url=mediaUrl;body.media_type='image';}
+    el.querySelector('#submit-post').onclick=async()=>{
+        const content=el.querySelector('#post-content').value.trim();if(!content&&!mediaUrl&&!videoUrl){Toast.error('Beitrag darf nicht leer sein');return;}
+        const btn=el.querySelector('#submit-post');btn.disabled=true;btn.textContent='Wird gepostet...';
+        const body={content};if(videoUrl){body.media_url=videoUrl;body.media_type='video';}else if(mediaUrl){body.media_url=mediaUrl;body.media_type='image';}
         const res=await API.post('/posts',body);
         if(res){Toast.success('Gepostet!');el.querySelector('#post-content').value='';el.querySelector('#post-char-count').textContent='0/5000';mediaUrl=null;videoUrl=null;el.querySelector('#post-media-preview').style.display='none';if(el.querySelector('#post-video-area'))el.querySelector('#post-video-area').style.display='none';el.querySelector('#post-composer').style.display='none';doSearch('');}
-        btn.disabled=false; btn.textContent='Posten';
+        btn.disabled=false;btn.textContent='Posten';
     };
 
-    function renderPost(p) {
-        const aInit=(p.author?.name||'?')[0].toUpperCase(), aName=H.esc(p.author?.name||'Unbekannt');
+    function renderPost(p){
+        const aInit=(p.author?.name||'?')[0].toUpperCase(),aName=H.esc(p.author?.name||'Unbekannt');
         const badge=p.author?.role==='admin'?' <span class="badge badge-info" style="font-size:10px">Coach</span>':'';
         const pin=p.is_pinned?'<span class="badge badge-warning" style="font-size:10px;margin-left:6px">📌</span>':'';
         let media='';
-        if(p.media_url&&p.media_type==='image') media=`<div style="margin:12px 0"><img src="${H.esc(p.media_url)}" style="max-width:100%;max-height:400px;border-radius:8px;cursor:zoom-in" class="post-img" loading="lazy"></div>`;
-        else if(p.media_url&&p.media_type==='video') media=`<div style="margin:12px 0"><video src="${H.esc(p.media_url)}" controls playsinline preload="metadata" style="max-width:100%;max-height:400px;border-radius:8px"></video></div>`;
+        if(p.media_url&&p.media_type==='image')media=`<div style="margin:12px 0"><img src="${H.esc(p.media_url)}" style="max-width:100%;max-height:400px;border-radius:8px;cursor:zoom-in" class="post-img" loading="lazy"></div>`;
+        else if(p.media_url&&p.media_type==='video')media=`<div style="margin:12px 0"><video src="${H.esc(p.media_url)}" controls playsinline preload="metadata" style="max-width:100%;max-height:400px;border-radius:8px"></video></div>`;
         const acts=[];
-        if(p.is_mine) acts.push(`<button class="btn btn-ghost btn-sm edit-post" data-id="${p.id}">✏️</button>`,`<button class="btn btn-ghost btn-sm delete-post" data-id="${p.id}">🗑️</button>`);
-        if(isAdmin) { acts.push(`<button class="btn btn-ghost btn-sm pin-post" data-id="${p.id}">${p.is_pinned?'📌':'📍'}</button>`); acts.push(`<button class="btn btn-ghost btn-sm ai-comment-btn" data-id="${p.id}" title="KI-Kommentar">🤖</button>`); }
+        if(p.is_mine)acts.push(`<button class="btn btn-ghost btn-sm edit-post" data-id="${p.id}">✏️</button>`,`<button class="btn btn-ghost btn-sm delete-post" data-id="${p.id}">🗑️</button>`);
+        if(isAdmin){acts.push(`<button class="btn btn-ghost btn-sm pin-post" data-id="${p.id}">${p.is_pinned?'📌':'📍'}</button>`);acts.push(`<button class="btn btn-ghost btn-sm ai-comment-btn" data-id="${p.id}" title="KI-Kommentar">🤖</button>`);}
         const avatar=p.author?.avatar?`<img src="${H.esc(p.author.avatar)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;flex-shrink:0">`:`<div class="avatar" style="width:40px;height:40px;font-size:16px;flex-shrink:0">${aInit}</div>`;
         return `<div class="card feed-post mb-3" data-post-id="${p.id}"><div class="card-body">
             <div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1;min-width:0"><div class="font-semibold">${aName}${badge}${pin}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div><div class="flex gap-1">${acts.join('')}</div></div>
@@ -155,58 +130,19 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
         </div></div>`;
     }
 
-    function bindEvents(container) {
+    function bindEvents(container){
         container.querySelectorAll('.react-trigger').forEach(b=>{b.onclick=()=>{const pk=b.parentElement.querySelector('.react-picker');pk.style.display=pk.style.display==='flex'?'none':'flex';}});
-        container.querySelectorAll('.react-btn').forEach(b=>{b.onclick=async()=>{
-            const wrap=b.closest('.reaction-wrap'),trigger=wrap.querySelector('.react-trigger');
-            trigger.innerHTML=`${REACTIONS[b.dataset.type]} ...`; wrap.querySelector('.react-picker').style.display='none';
-            const res=await API.post(`/posts/${b.dataset.id}/react`,{type:b.dataset.type});
-            if(res){const counts=res.counts||{},total=Object.values(counts).reduce((a,c)=>a+c,0);const top=Object.entries(counts).filter(([,c])=>c>0).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([t])=>REACTIONS[t]||'❤️').join('')||'🤍';trigger.innerHTML=`${top} ${total}`;trigger.dataset.my=res.type||'';}
-        };});
+        container.querySelectorAll('.react-btn').forEach(b=>{b.onclick=async()=>{const wrap=b.closest('.reaction-wrap'),trigger=wrap.querySelector('.react-trigger');trigger.innerHTML=`${REACTIONS[b.dataset.type]} ...`;wrap.querySelector('.react-picker').style.display='none';const res=await API.post(`/posts/${b.dataset.id}/react`,{type:b.dataset.type});if(res){const counts=res.counts||{},total=Object.values(counts).reduce((a,c)=>a+c,0);const top=Object.entries(counts).filter(([,c])=>c>0).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([t])=>REACTIONS[t]||'❤️').join('')||'🤍';trigger.innerHTML=`${top} ${total}`;trigger.dataset.my=res.type||'';}};});
         document.addEventListener('click',e=>{if(!e.target.closest('.reaction-wrap'))container.querySelectorAll('.react-picker').forEach(p=>p.style.display='none');});
-
-        container.querySelectorAll('.ai-comment-btn').forEach(b=>{b.onclick=async()=>{
-            b.disabled=true;b.textContent='⏳';
-            try{const res=await API.post(`/admin/community-ai/suggest-comment/${b.dataset.id}`);if(res?.suggestion&&confirm(`KI-Vorschlag (2 Cr.):\n\n${res.suggestion}\n\nJetzt posten?`)){await API.post(`/admin/community-ai/comment/${b.dataset.id}`);Toast.success('KI-Kommentar gepostet!');doSearch(searchQuery);}}catch{Toast.error('KI-Fehler');}
-            b.disabled=false;b.textContent='🤖';
-        };});
-
-        container.querySelectorAll('.comment-toggle').forEach(b=>{b.onclick=async()=>{
-            const id=b.dataset.id,sec=document.getElementById(`comments-${id}`);
-            if(sec.style.display!=='none'){sec.style.display='none';return;}
-            sec.style.display='block';sec.innerHTML='<div class="text-sm text-muted">Laden...</div>';
-            const data=await API.get(`/posts/${id}`); if(!data){sec.innerHTML='<div class="text-sm text-muted">Fehler</div>';return;}
-            const comments=data.comments||[];
-            sec.innerHTML=`${comments.map(c=>`<div class="flex gap-2 mb-3" style="padding-left:${c.parent_id?'24px':'0'}"><div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${(c.author?.name||'?')[0].toUpperCase()}</div><div style="flex:1;min-width:0"><div class="text-sm"><strong>${H.esc(c.author?.name||'')}</strong> <span class="text-muted">${H.ago(c.created_at)}</span></div><div class="text-sm" style="white-space:pre-wrap">${renderContent(c.content)}</div></div>${c.is_mine?`<button class="btn btn-ghost btn-sm del-comment" data-cid="${c.id}" data-pid="${id}" style="font-size:12px">🗑️</button>`:''}</div>`).join('')||'<div class="text-sm text-muted mb-3">Noch keine Kommentare</div>'}
-            <div class="flex gap-2 mt-3"><input class="form-input" style="flex:1" placeholder="Kommentar..." id="ci-${id}"><button class="btn btn-primary btn-sm send-c" data-id="${id}">Senden</button></div>`;
-            sec.querySelector('.send-c')?.addEventListener('click',async()=>{const inp=document.getElementById(`ci-${id}`),val=inp.value.trim();if(!val)return;inp.disabled=true;await API.post(`/posts/${id}/comments`,{content:val});inp.value='';inp.disabled=false;b.click();setTimeout(()=>b.click(),100);});
-            document.getElementById(`ci-${id}`)?.addEventListener('keydown',e=>{if(e.key==='Enter')sec.querySelector('.send-c').click();});
-            sec.querySelectorAll('.del-comment').forEach(d=>{d.onclick=async()=>{if(!confirm('Löschen?'))return;await API.del(`/comments/${d.dataset.cid}`);b.click();setTimeout(()=>b.click(),100);};});
-        };});
-
-        container.querySelectorAll('.edit-post').forEach(b=>{b.onclick=()=>{
-            const card=b.closest('.feed-post'),cel=card.querySelector('.post-content'),raw=cel.dataset.raw||cel.textContent;
-            cel.innerHTML=`<textarea class="form-textarea edit-ta" rows="3" style="width:100%;resize:vertical">${H.esc(raw)}</textarea><div class="flex gap-2 mt-2"><button class="btn btn-primary btn-sm save-edit" data-id="${b.dataset.id}">Speichern</button><button class="btn btn-ghost btn-sm cancel-edit">Abbrechen</button></div>`;
-            cel.querySelector('.cancel-edit').onclick=()=>{cel.innerHTML=renderContent(raw);cel.dataset.raw=raw;};
-            cel.querySelector('.save-edit').onclick=async()=>{const nv=cel.querySelector('.edit-ta').value.trim();if(!nv)return;const res=await API.patch(`/posts/${b.dataset.id}`,{content:nv});if(res){cel.innerHTML=renderContent(nv);cel.dataset.raw=nv;Toast.success('Aktualisiert');}};
-        };});
+        container.querySelectorAll('.ai-comment-btn').forEach(b=>{b.onclick=async()=>{b.disabled=true;b.textContent='⏳';try{const res=await API.post(`/admin/community-ai/suggest-comment/${b.dataset.id}`);if(res?.suggestion&&confirm(`KI-Vorschlag (2 Cr.):\n\n${res.suggestion}\n\nJetzt posten?`)){await API.post(`/admin/community-ai/comment/${b.dataset.id}`);Toast.success('KI-Kommentar gepostet!');doSearch(searchQuery);}}catch{Toast.error('KI-Fehler');}b.disabled=false;b.textContent='🤖';};});
+        container.querySelectorAll('.comment-toggle').forEach(b=>{b.onclick=async()=>{const id=b.dataset.id,sec=document.getElementById(`comments-${id}`);if(sec.style.display!=='none'){sec.style.display='none';return;}sec.style.display='block';sec.innerHTML='<div class="text-sm text-muted">Laden...</div>';const data=await API.get(`/posts/${id}`);if(!data){sec.innerHTML='<div class="text-sm text-muted">Fehler</div>';return;}const comments=data.comments||[];sec.innerHTML=`${comments.map(c=>`<div class="flex gap-2 mb-3" style="padding-left:${c.parent_id?'24px':'0'}"><div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${(c.author?.name||'?')[0].toUpperCase()}</div><div style="flex:1;min-width:0"><div class="text-sm"><strong>${H.esc(c.author?.name||'')}</strong> <span class="text-muted">${H.ago(c.created_at)}</span></div><div class="text-sm" style="white-space:pre-wrap">${renderContent(c.content)}</div></div>${c.is_mine?`<button class="btn btn-ghost btn-sm del-comment" data-cid="${c.id}" data-pid="${id}" style="font-size:12px">🗑️</button>`:''}</div>`).join('')||'<div class="text-sm text-muted mb-3">Noch keine Kommentare</div>'}<div class="flex gap-2 mt-3"><input class="form-input" style="flex:1" placeholder="Kommentar..." id="ci-${id}"><button class="btn btn-primary btn-sm send-c" data-id="${id}">Senden</button></div>`;sec.querySelector('.send-c')?.addEventListener('click',async()=>{const inp=document.getElementById(`ci-${id}`),val=inp.value.trim();if(!val)return;inp.disabled=true;await API.post(`/posts/${id}/comments`,{content:val});inp.value='';inp.disabled=false;b.click();setTimeout(()=>b.click(),100);});document.getElementById(`ci-${id}`)?.addEventListener('keydown',e=>{if(e.key==='Enter')sec.querySelector('.send-c').click();});sec.querySelectorAll('.del-comment').forEach(d=>{d.onclick=async()=>{if(!confirm('Löschen?'))return;await API.del(`/comments/${d.dataset.cid}`);b.click();setTimeout(()=>b.click(),100);};});};});
+        container.querySelectorAll('.edit-post').forEach(b=>{b.onclick=()=>{const card=b.closest('.feed-post'),cel=card.querySelector('.post-content'),raw=cel.dataset.raw||cel.textContent;cel.innerHTML=`<textarea class="form-textarea edit-ta" rows="3" style="width:100%;resize:vertical">${H.esc(raw)}</textarea><div class="flex gap-2 mt-2"><button class="btn btn-primary btn-sm save-edit" data-id="${b.dataset.id}">Speichern</button><button class="btn btn-ghost btn-sm cancel-edit">Abbrechen</button></div>`;cel.querySelector('.cancel-edit').onclick=()=>{cel.innerHTML=renderContent(raw);cel.dataset.raw=raw;};cel.querySelector('.save-edit').onclick=async()=>{const nv=cel.querySelector('.edit-ta').value.trim();if(!nv)return;const res=await API.patch(`/posts/${b.dataset.id}`,{content:nv});if(res){cel.innerHTML=renderContent(nv);cel.dataset.raw=nv;Toast.success('Aktualisiert');}};};});
         container.querySelectorAll('.delete-post').forEach(b=>{b.onclick=async()=>{if(!confirm('Post löschen?'))return;if(await API.del(`/posts/${b.dataset.id}`)){b.closest('.feed-post').remove();Toast.success('Gelöscht');}};});
         container.querySelectorAll('.pin-post').forEach(b=>{b.onclick=async()=>{const r=await API.post(`/posts/${b.dataset.id}/pin`);if(r){Toast.success(r.is_pinned?'Angepinnt':'Losgelöst');doSearch(searchQuery);}};});
         container.querySelectorAll('.post-img').forEach(img=>{img.onclick=()=>{const ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out;padding:16px';ov.innerHTML=`<img src="${img.src}" style="max-width:95%;max-height:90vh;border-radius:8px;object-fit:contain">`;ov.onclick=()=>ov.remove();document.body.appendChild(ov);};});
     }
 
-    async function loadPage() {
-        if(loading||!hasMore)return; loading=true;
-        el.querySelector('#feed-loader').style.display='block';
-        const q = searchQuery ? `&search=${encodeURIComponent(searchQuery)}` : '';
-        const data=await API.get(`/feed?page=${page}&limit=15${q}`);
-        el.querySelector('#feed-loader').style.display='none'; loading=false;
-        if(!data?.posts?.length){hasMore=false;if(page===1)el.querySelector('#feed-list').innerHTML=searchQuery?'<div class="empty-state"><div class="icon">🔍</div><h3>Keine Ergebnisse</h3><p class="text-muted">Versuche einen anderen Suchbegriff</p></div>':'<div class="empty-state"><div class="icon">📝</div><h3>Noch keine Beiträge</h3><p class="text-muted">Starte die Diskussion!</p></div>';return;}
-        const frag=document.createElement('div');
-        frag.innerHTML=data.posts.map(p=>renderPost(p)).join('');
-        bindEvents(frag); el.querySelector('#feed-list').appendChild(frag);
-        if(page>=data.pagination.total_pages)hasMore=false; page++;
-    }
+    async function loadPage(){if(loading||!hasMore)return;loading=true;el.querySelector('#feed-loader').style.display='block';const q=searchQuery?`&search=${encodeURIComponent(searchQuery)}`:'';const data=await API.get(`/feed?page=${page}&limit=15${q}`);el.querySelector('#feed-loader').style.display='none';loading=false;if(!data?.posts?.length){hasMore=false;if(page===1)el.querySelector('#feed-list').innerHTML=searchQuery?'<div class="empty-state"><div class="icon">🔍</div><h3>Keine Ergebnisse</h3><p class="text-muted">Versuche einen anderen Suchbegriff</p></div>':'<div class="empty-state"><div class="icon">📝</div><h3>Noch keine Beiträge</h3><p class="text-muted">Starte die Diskussion!</p></div>';return;}const frag=document.createElement('div');frag.innerHTML=data.posts.map(p=>renderPost(p)).join('');bindEvents(frag);el.querySelector('#feed-list').appendChild(frag);if(page>=data.pagination.total_pages)hasMore=false;page++;}
 
     const observer=new IntersectionObserver(entries=>{if(entries[0].isIntersecting)loadPage();},{rootMargin:'200px'});
     observer.observe(el.querySelector('#feed-sentinel'));
@@ -235,15 +171,9 @@ Router.add('/posts/:id', async function(params,el){
     <div class="flex gap-2 mt-4" style="border-top:1px solid var(--border);padding-top:16px"><input class="form-input" id="dc-input" placeholder="Kommentar..." style="flex:1"><button class="btn btn-primary" id="dc-send">Senden</button></div></div></div>`;
 
     el.addEventListener('click',e=>{const tag=e.target.closest('.hashtag');if(tag){e.preventDefault();Router.navigate('/feed');setTimeout(()=>{const si=document.getElementById('feed-search');if(si){si.value='#'+tag.dataset.tag;si.dispatchEvent(new Event('input',{bubbles:true}));}},200);}});
-
     el.querySelectorAll('.react-trigger').forEach(b=>{b.onclick=()=>{const pk=b.parentElement.querySelector('.react-picker');pk.style.display=pk.style.display==='flex'?'none':'flex';}});
     el.querySelectorAll('.react-btn').forEach(b=>{b.onclick=async()=>{await API.post(`/posts/${b.dataset.id}/react`,{type:b.dataset.type});Router.navigate(`/posts/${params.id}`,true);}});
     const sendC=async()=>{const inp=el.querySelector('#dc-input'),v=inp.value.trim();if(!v)return;await API.post(`/posts/${params.id}/comments`,{content:v});Router.navigate(`/posts/${params.id}`,true);};
     el.querySelector('#dc-send').onclick=sendC;el.querySelector('#dc-input').onkeydown=e=>{if(e.key==='Enter')sendC();};
-
-    el.querySelector('#detail-ai-comment')?.addEventListener('click',async function(){
-        this.disabled=true;this.textContent='⏳...';
-        try{const res=await API.post(`/admin/community-ai/suggest-comment/${params.id}`);if(res?.suggestion&&confirm(`KI-Vorschlag (2 Credits):\n\n${res.suggestion}\n\nJetzt posten?`)){await API.post(`/admin/community-ai/comment/${params.id}`);Toast.success('Gepostet!');Router.navigate(`/posts/${params.id}`,true);}}catch{Toast.error('KI-Fehler');}
-        this.disabled=false;this.textContent='🤖 KI-Kommentar';
-    });
+    el.querySelector('#detail-ai-comment')?.addEventListener('click',async function(){this.disabled=true;this.textContent='⏳...';try{const res=await API.post(`/admin/community-ai/suggest-comment/${params.id}`);if(res?.suggestion&&confirm(`KI-Vorschlag (2 Credits):\n\n${res.suggestion}\n\nJetzt posten?`)){await API.post(`/admin/community-ai/comment/${params.id}`);Toast.success('Gepostet!');Router.navigate(`/posts/${params.id}`,true);}}catch{Toast.error('KI-Fehler');}this.disabled=false;this.textContent='🤖 KI-Kommentar';});
 },{auth:true});
