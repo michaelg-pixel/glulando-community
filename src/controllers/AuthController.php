@@ -4,6 +4,7 @@
  * 
  * UPDATE 15.03.2026:
  * - sanitizeUser() liefert onboarding_completed für Frontend-Redirect
+ * - me() liefert webapp.logo_url für Onboarding-Header
  *
  * UPDATE 03.03.2026:
  * - signupAdmin() erstellt Tenant + WebApp + Admin-User in einem Schritt
@@ -582,14 +583,16 @@ class AuthController
                 'plan'           => $tenant->plan,
                 'status'         => $tenant->status,
                 'primary_color'  => $tenant->primary_color,
-                'logo_url'       => $tenant->logo_url,
+                'logo_url'       => $tenant->logo_url ?? null,
                 'dark_mode'      => (bool) ($tenant->dark_mode_default ?? false),
             ] : null,
             'webapp'  => $webapp ? [
-                'id'        => $webapp->id,
-                'name'      => $webapp->name,
-                'subdomain' => $webapp->subdomain,
-                'niche'     => $webapp->niche,
+                'id'            => $webapp->id,
+                'name'          => $webapp->name,
+                'subdomain'     => $webapp->subdomain,
+                'niche'         => $webapp->niche,
+                'logo_url'      => $webapp->logo_url ?? null,
+                'primary_color' => $webapp->primary_color ?? null,
             ] : null,
             'credits' => [
                 'balance'         => (int) ($credits->balance ?? 0),
