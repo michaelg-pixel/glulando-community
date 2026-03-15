@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v4.8 (Auth Required)
+ * glulando — Member Routes v4.9 (Auth Required)
+ * v4.9: + Onboarding greeting, reset, plan routes (V3 Verbesserungen)
  * v4.8: + Coaching Checkout (Stripe/Digistore24) + Booking Status
  * v4.7: + Engagement routes (achievements, goals, weekly report, buddies, tour)
  * v4.6: + Dashboard Widget CRUD routes
@@ -69,7 +70,7 @@ return function ($router) {
         $r->delete('/dashboard/widgets', [WebAppController::class, 'removeWidget']);
         $r->patch('/dashboard/widgets/reorder', [WebAppController::class, 'reorderWidgets']);
 
-        // Member Engagement (Achievements, Goals, Weekly Report, Buddies, Tour)
+        // Member Engagement
         $r->get('/engagement/achievements', [MemberEngagementController::class, 'achievements']);
         $r->get('/engagement/weekly-report', [MemberEngagementController::class, 'weeklyReport']);
         $r->get('/engagement/goals', [MemberEngagementController::class, 'getGoals']);
@@ -86,11 +87,15 @@ return function ($router) {
         $r->get('/affiliate/links', [AffiliateController::class, 'generateLinks']);
         $r->get('/affiliate/assets', [AffiliateController::class, 'assets']);
 
+        // Onboarding (v3: + greeting, reset, plan)
         $r->get('/onboarding/status', [OnboardingController::class, 'status']);
+        $r->get('/onboarding/greeting', [OnboardingController::class, 'greeting']);
+        $r->get('/onboarding/plan', [OnboardingController::class, 'plan']);
         $r->post('/onboarding/start', [OnboardingController::class, 'start']);
         $r->post('/onboarding/message', [OnboardingController::class, 'message']);
         $r->post('/onboarding/complete', [OnboardingController::class, 'complete']);
         $r->post('/onboarding/quick-win', [OnboardingController::class, 'quickWin']);
+        $r->post('/onboarding/reset', [OnboardingController::class, 'reset']);
 
         $r->post('/chat/message', [ChatController::class, 'message']);
         $r->post('/chat/upload-image', [ChatController::class, 'uploadImage']);
@@ -134,7 +139,6 @@ return function ($router) {
         $r->get('/group-coaching/{id}/pre-questions', [GroupCoachingController::class, 'getPreQuestions']);
         $r->post('/group-coaching/{id}/pre-questions', [GroupCoachingController::class, 'submitPreQuestion']);
         $r->post('/group-coaching/pre-questions/{questionId}/upvote', [GroupCoachingController::class, 'upvotePreQuestion']);
-        // Coaching Checkout & Booking
         $r->post('/coaching/{id}/checkout', [CoachingCheckoutController::class, 'createCheckout']);
         $r->get('/coaching/{id}/booking-status', [CoachingCheckoutController::class, 'bookingStatus']);
 
