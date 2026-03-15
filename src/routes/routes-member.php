@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v4.7 (Auth Required)
+ * glulando — Member Routes v4.8 (Auth Required)
+ * v4.8: + Coaching Checkout (Stripe/Digistore24) + Booking Status
  * v4.7: + Engagement routes (achievements, goals, weekly report, buddies, tour)
  * v4.6: + Dashboard Widget CRUD routes
  */
@@ -22,6 +23,7 @@ use Glulando\Controllers\VslController;
 use Glulando\Controllers\MemberVslController;
 use Glulando\Controllers\CoachingController;
 use Glulando\Controllers\GroupCoachingController;
+use Glulando\Controllers\CoachingCheckoutController;
 use Glulando\Controllers\QuizController;
 use Glulando\Controllers\QuizRagController;
 use Glulando\Controllers\SupportController;
@@ -132,6 +134,9 @@ return function ($router) {
         $r->get('/group-coaching/{id}/pre-questions', [GroupCoachingController::class, 'getPreQuestions']);
         $r->post('/group-coaching/{id}/pre-questions', [GroupCoachingController::class, 'submitPreQuestion']);
         $r->post('/group-coaching/pre-questions/{questionId}/upvote', [GroupCoachingController::class, 'upvotePreQuestion']);
+        // Coaching Checkout & Booking
+        $r->post('/coaching/{id}/checkout', [CoachingCheckoutController::class, 'createCheckout']);
+        $r->get('/coaching/{id}/booking-status', [CoachingCheckoutController::class, 'bookingStatus']);
 
         $r->post('/credits/estimate', [CreditController::class, 'estimate']);
         $r->get('/credits/costs', [CreditController::class, 'costs']);
