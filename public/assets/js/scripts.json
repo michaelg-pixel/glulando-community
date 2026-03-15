@@ -1,5 +1,5 @@
 {
-  "version": "20260315-v206",
+  "version": "20260315-v207",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -123,6 +123,7 @@
     "superadmin-support.js",
     "superadmin-settings.js",
     "superadmin-providers.js",
+    "superadmin-credit-costs.js",
     "superadmin-tutorial-videos.js",
     "admin-support.js",
     "credits-patch.js",
