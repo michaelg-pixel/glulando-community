@@ -88,8 +88,8 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
         const text = ta.value.trim(); if (!text) { Toast.error('Schreibe zuerst etwas'); return; }
         const btn = el.querySelector('#ai-assist-btn'); btn.disabled = true; btn.textContent = '⏳ KI...';
         try {
-            const res = await API.post('/chat/message', { message: `Verbessere diesen Community-Post. Mach ihn klarer, engagierender und fuege passende Hashtags hinzu. Antworte NUR mit dem verbesserten Text, keine Erklaerung:\n\n${text}`, agent: 'community' });
-            if (res?.reply) { ta.value = res.reply; ta.dispatchEvent(new Event('input')); Toast.success('Text verbessert!'); }
+            const res = await API.post('/chat/message', { message: `Verbessere diesen Community-Post. Mach ihn klarer, engagierender und fuege passende Hashtags hinzu. Antworte NUR mit dem verbesserten Text, keine Erklaerung:\n\n${text}`, agent: 'coach' });
+            if (res?.message) { ta.value = res.message; ta.dispatchEvent(new Event('input')); Toast.success('Text verbessert!'); }
         } catch { Toast.error('KI nicht verfuegbar'); }
         btn.disabled = false; btn.textContent = '✨ KI';
     };
