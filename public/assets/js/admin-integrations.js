@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin API-Integrationen v7
- * v7: Role-based tabs — Admin sees only Payment, SuperAdmin sees all
+ * glulando SPA — Admin API-Integrationen v8
+ * v8: Mobile-optimized card layouts with int-card-row/int-card-actions classes
  */
 
 const CAT_LABELS = {
@@ -14,7 +14,6 @@ async function PageAdminIntegrations(_, el) {
     Layout.setTitle('API-Integrationen');
     const isSuperAdmin = State.user?.role === 'superadmin';
 
-    // Build tabs based on role
     const tabs = [];
     if (isSuperAdmin) {
         tabs.push({ key: 'active', label: 'Meine KI-Provider' });
@@ -77,7 +76,7 @@ async function renderAgentTools(area) {
     area.innerHTML = `
     <div class="flex justify-between items-center mb-3">
         <div></div>
-        <select class="form-select" id="at-agent-filter" style="width:auto;font-size:13px;">
+        <select class="form-select" id="at-agent-filter" style="width:auto;max-width:200px;font-size:13px;">
             <option value="">Alle Agents</option>
             ${Object.entries(AGENT_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
         </select>
@@ -105,8 +104,8 @@ function renderToolCards(tools, agentFilter) {
     list.innerHTML = filtered.map(t => `
     <div class="card mb-3" style="border-left:3px solid ${t.active ? 'var(--success)' : 'var(--border)'};">
         <div class="card-body">
-            <div class="flex justify-between items-center gap-3">
-                <div style="flex:1;min-width:0;">
+            <div class="int-card-row">
+                <div class="int-card-info">
                     <div class="flex items-center gap-2 mb-1">
                         <span style="font-size:20px;">${t.logo || '🔌'}</span>
                         <div class="font-semibold">${H.esc(t.tool_name)}</div>
@@ -120,7 +119,7 @@ function renderToolCards(tools, agentFilter) {
                     </div>
                     ${t.trigger ? `<div class="text-xs text-muted mt-1">📍 ${H.esc(t.trigger)}</div>` : ''}
                 </div>
-                <div class="flex gap-2" style="flex-shrink:0;">
+                <div class="int-card-actions">
                     <button class="btn btn-ghost btn-sm at-toggle" data-id="${t.id}" data-active="${t.active ? 1 : 0}" title="${t.active ? 'Deaktivieren' : 'Aktivieren'}">
                         ${t.active ? '⏸️' : '▶️'}
                     </button>
@@ -168,11 +167,11 @@ async function renderPaymentTab(area) {
         <!-- STRIPE -->
         <div class="card" style="border-left:3px solid #635BFF;">
             <div class="card-body">
-                <div class="flex items-center gap-3 mb-3">
+                <div class="flex items-center gap-3 mb-3 flex-wrap">
                     <span style="font-size:28px;">💳</span>
-                    <div><div class="font-semibold" style="font-size:16px;">Stripe</div>
+                    <div style="flex:1;min-width:120px;"><div class="font-semibold" style="font-size:16px;">Stripe</div>
                         <div class="text-sm text-muted">Zahlungsabwicklung & Abos</div></div>
-                    <span class="badge badge-${sk.stripe_secret_key ? 'success' : 'warning'}" style="margin-left:auto;">
+                    <span class="badge badge-${sk.stripe_secret_key ? 'success' : 'warning'}">
                         ${sk.stripe_secret_key ? '✅ Konfiguriert' : '⚠️ Nicht eingerichtet'}</span>
                 </div>
                 <label class="form-label">Secret Key</label>
@@ -190,7 +189,7 @@ async function renderPaymentTab(area) {
                         </div>
                     </div>
                 </div>
-                <div class="flex gap-2 mt-3">
+                <div class="flex gap-2 mt-3 flex-wrap">
                     <button class="btn btn-primary btn-sm" id="pay-stripe-save">💾 Speichern</button>
                     <a href="https://dashboard.stripe.com/webhooks" target="_blank" class="btn btn-ghost btn-sm">↗ Stripe</a>
                 </div>
@@ -199,11 +198,11 @@ async function renderPaymentTab(area) {
         <!-- DIGISTORE24 -->
         <div class="card" style="border-left:3px solid #00B67A;">
             <div class="card-body">
-                <div class="flex items-center gap-3 mb-3">
+                <div class="flex items-center gap-3 mb-3 flex-wrap">
                     <span style="font-size:28px;">🛒</span>
-                    <div><div class="font-semibold" style="font-size:16px;">Digistore24</div>
+                    <div style="flex:1;min-width:120px;"><div class="font-semibold" style="font-size:16px;">Digistore24</div>
                         <div class="text-sm text-muted">Verkauf & Affiliate-Tracking</div></div>
-                    <span class="badge badge-${ds.vendor_id ? 'success' : 'warning'}" style="margin-left:auto;">
+                    <span class="badge badge-${ds.vendor_id ? 'success' : 'warning'}">
                         ${ds.vendor_id ? '✅ Konfiguriert' : '⚠️ Nicht eingerichtet'}</span>
                 </div>
                 <label class="form-label">Vendor ID</label>
@@ -221,7 +220,7 @@ async function renderPaymentTab(area) {
                         </div>
                     </div>
                 </div>
-                <div class="flex gap-2 mt-3">
+                <div class="flex gap-2 mt-3 flex-wrap">
                     <button class="btn btn-primary btn-sm" id="pay-ds-save">💾 Speichern</button>
                     <a href="https://www.digistore24.com/vendor/settings/api" target="_blank" class="btn btn-ghost btn-sm">↗ Digistore24</a>
                 </div>
@@ -232,13 +231,13 @@ async function renderPaymentTab(area) {
     <!-- PRODUKT-MAPPINGS (Digistore24) -->
     <div class="card mt-4">
         <div class="card-header flex justify-between items-center">
-            <h3 style="margin:0;">📦 Produkt-Mappings (Digistore24)</h3>
+            <h3 style="margin:0;">📦 Produkt-Mappings</h3>
             <button class="btn btn-primary btn-sm" id="add-product-btn">+ Produkt</button>
         </div>
         <div class="card-body" style="padding:0;">
-            <p class="text-sm text-muted" style="padding:12px 16px 0;">Verknüpfe Digistore24-Produkte mit Zugangsleveln. Kauft jemand ein Produkt, wird automatisch das Level freigeschaltet.</p>
+            <p class="text-sm text-muted" style="padding:12px 16px 0;">Verknüpfe Digistore24-Produkte mit Zugangsleveln.</p>
             ${products.length ? `<div class="table-wrap" style="margin-top:12px;"><table>
-                <thead><tr><th>Produkt-ID</th><th>Label</th><th>Zugangslevel</th><th>Erstellt</th><th></th></tr></thead>
+                <thead><tr><th>Produkt-ID</th><th>Label</th><th>Level</th><th>Erstellt</th><th></th></tr></thead>
                 <tbody>${products.map(p => `<tr>
                     <td><code style="background:var(--bg-secondary);padding:2px 8px;border-radius:4px;font-size:13px;">${H.esc(p.product_id || '')}</code></td>
                     <td class="font-semibold">${H.esc(p.label || '—')}</td>
@@ -252,7 +251,7 @@ async function renderPaymentTab(area) {
 
     <!-- IPN-LOG -->
     <div class="card mt-4">
-        <div class="card-header"><h3>📋 IPN-Log (letzte 10 Events)</h3></div>
+        <div class="card-header"><h3>📋 IPN-Log (letzte 10)</h3></div>
         <div class="card-body" style="padding:0;">
             ${ipnLog.length ? `<div class="table-wrap"><table>
                 <thead><tr><th>Zeitpunkt</th><th>Event</th><th>Details</th></tr></thead>
@@ -371,8 +370,8 @@ async function renderActiveIntegrations(area) {
     area.innerHTML = items.map(i => `
         <div class="card mb-3" style="border-left:3px solid ${i.active ? 'var(--success)' : 'var(--border)'};">
             <div class="card-body">
-                <div class="flex justify-between items-center">
-                    <div style="flex:1;min-width:0;">
+                <div class="int-card-row">
+                    <div class="int-card-info">
                         <div class="flex items-center gap-3 mb-2">
                             <span style="font-size:28px;">${i.logo || '🔌'}</span>
                             <div>
@@ -385,7 +384,7 @@ async function renderActiveIntegrations(area) {
                             </div>
                         </div>
                     </div>
-                    <div class="flex gap-2 flex-wrap" style="flex-shrink:0;">
+                    <div class="int-card-actions">
                         <button class="btn btn-primary btn-sm analyze-int" data-id="${i.id}" data-name="${H.esc(i.name)}" ${!i.has_key ? 'disabled' : ''}>🤖 KI</button>
                         <button class="btn btn-secondary btn-sm edit-int" data-id="${i.id}">✏️ Key</button>
                         <button class="btn btn-ghost btn-sm test-int" data-id="${i.id}" ${!i.has_key ? 'disabled' : ''}>🧪</button>
@@ -415,7 +414,7 @@ async function renderActiveIntegrations(area) {
             formEl.innerHTML = `<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
                 <div class="form-group mb-2"><label class="form-label text-sm">Neuer API-Key</label>
                     <input type="password" class="form-input" id="upd-key-${id}" placeholder="Neuen Key eingeben..."></div>
-                <div class="flex gap-2">
+                <div class="flex gap-2 flex-wrap">
                     <button class="btn btn-primary btn-sm" id="upd-save-${id}">🔒 Speichern</button>
                     <button class="btn btn-ghost btn-sm" onclick="document.getElementById('int-edit-${id}').style.display='none'">Abbrechen</button>
                 </div></div>`;
@@ -467,12 +466,12 @@ async function renderCatalog(area) {
         <div class="mb-4"><h3 style="font-size:15px;margin-bottom:8px;">${CAT_LABELS[cat] || cat}</h3><div class="grid-2">
         ${providers.map(p => `<div class="card" style="border-left:3px solid ${p.is_activated ? 'var(--success)' : 'var(--border)'};">
             <div class="card-body" style="padding:12px 16px;">
-                <div class="flex items-center gap-3 mb-2">
+                <div class="flex items-center gap-3 mb-2 flex-wrap">
                     <span style="font-size:24px;">${p.logo}</span>
-                    <div style="flex:1;"><div class="font-semibold">${H.esc(p.name)}</div><div class="text-xs text-muted">${H.esc(p.description||'')}</div></div>
+                    <div style="flex:1;min-width:0;"><div class="font-semibold">${H.esc(p.name)}</div><div class="text-xs text-muted">${H.esc(p.description||'')}</div></div>
                     ${p.is_platform?'<span class="badge badge-info" style="font-size:10px;">Core</span>':''}
                 </div>
-                <div class="flex gap-2">
+                <div class="flex gap-2 flex-wrap">
                     ${p.is_activated?'<span class="badge badge-success">✅ Aktiviert</span>'
                         :`<button class="btn btn-primary btn-sm activate-provider" data-id="${p.id}" data-name="${H.esc(p.name)}">${icon('plus')} Aktivieren</button>`}
                     ${p.website?`<a href="${p.website}" target="_blank" class="btn btn-ghost btn-sm" style="font-size:11px;">🌐</a>`:''}
@@ -497,7 +496,7 @@ function toggleActivateForm(providerId, providerName, area) {
             <div class="text-xs text-muted mt-1">🔒 AES-256 verschlüsselt</div></div>
         <div class="form-group mb-2"><label class="form-label text-sm">Endpunkt (optional)</label>
             <input class="form-input" id="act-ep-${providerId}" placeholder="https://api..."></div>
-        <div class="flex gap-2">
+        <div class="flex gap-2 flex-wrap">
             <button class="btn btn-primary btn-sm" id="act-save-${providerId}">🔒 Aktivieren</button>
             <button class="btn btn-ghost btn-sm" onclick="document.getElementById('cat-form-${providerId}').style.display='none'">Abbrechen</button>
         </div></div>`;
