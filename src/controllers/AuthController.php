@@ -2,6 +2,9 @@
 /**
  * glulando.de — Auth Controller
  * 
+ * UPDATE 15.03.2026:
+ * - sanitizeUser() liefert onboarding_completed für Frontend-Redirect
+ *
  * UPDATE 03.03.2026:
  * - signupAdmin() erstellt Tenant + WebApp + Admin-User in einem Schritt
  * - checkSubdomain() prüft Verfügbarkeit live
@@ -368,7 +371,6 @@ class AuthController
 
     /**
      * GET /api/v1/auth/check-subdomain?subdomain=xyz
-     * Prüft ob eine Subdomain verfügbar ist
      */
     public function checkSubdomain(array $params): void
     {
@@ -403,7 +405,6 @@ class AuthController
 
     /**
      * POST /api/v1/auth/signup-admin
-     * Erstellt Tenant + WebApp + Admin-User in einem Schritt
      */
     public function signupAdmin(array $params): void
     {
@@ -419,7 +420,6 @@ class AuthController
         $niche = trim($input['niche'] ?? '');
         $plan = $input['plan'] ?? 'starter';
 
-        // Validierung
         $errors = [];
         if (empty($firstName))      $errors[] = 'Vorname ist erforderlich';
         if (empty($email))          $errors[] = 'E-Mail ist erforderlich';
@@ -436,14 +436,12 @@ class AuthController
             Response::error('Validierungsfehler', 422, $errors);
         }
 
-        // Subdomain + E-Mail Verfügbarkeit
         $existsSub = $this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]);
         $existsSub2 = $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain]);
         if ($existsSub || $existsSub2) {
             Response::error('Diese Subdomain ist bereits vergeben', 409);
         }
 
-        // E-Mail global prüfen (Admin darf nicht doppelt)
         $existsEmail = $this->db->queryOne(
             "SELECT id FROM users WHERE email = ? AND role = 'admin'",
             [$email]
@@ -452,37 +450,31 @@ class AuthController
             Response::error('Diese E-Mail ist bereits als Admin registriert', 409);
         }
 
-        // 1. Tenant erstellen
         $tenantId = $this->db->insert(
             "INSERT INTO tenants (name, subdomain, plan, plan_billing, status, primary_color, tos_accepted_at, tos_version, created_at)
              VALUES (?, ?, ?, 'monthly', 'active', '#1E40AF', NOW(), '1.0', NOW())",
             [$communityName, $subdomain, $plan]
         );
 
-        // 2. WebApp erstellen
         $webappId = $this->db->insert(
             "INSERT INTO webapps (tenant_id, name, subdomain, description, niche, primary_color, status, billing_plan, billing_type, created_at)
              VALUES (?, ?, ?, ?, ?, '#1E40AF', 'active', ?, 'monthly', NOW())",
             [$tenantId, $communityName, $subdomain, 'Community von ' . $name, $niche, $plan]
         );
 
-        // 3. Tenant owner_user_id wird nach User-Erstellung gesetzt
         $userId = $this->db->insert(
-            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', NOW(), NOW())",
+            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, onboarding_completed, email_verified_at, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', 1, NOW(), NOW())",
             [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName]
         );
 
-        // 4. Tenant owner setzen
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
 
-        // 5. Intent-Profil
         $this->db->insert(
             "INSERT INTO user_intent_profiles (user_id, intent, niche, detected_via) VALUES (?, 'business_builder', ?, 'registration')",
             [$userId, $niche]
         );
 
-        // 6. Signup-Credits
         $signupCredits = 50;
         $setting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'signup_credits'");
         if ($setting) $signupCredits = (int) $setting->value;
@@ -497,7 +489,6 @@ class AuthController
             [$userId, $webappId, $signupCredits, $signupCredits]
         );
 
-        // 7. Standard Feature-Flags
         $defaultFeatures = ['community','courses','ai_coach','support','credits','webinars','vsls','booking','contentflow','crm'];
         foreach ($defaultFeatures as $feature) {
             $this->db->insert(
@@ -506,14 +497,12 @@ class AuthController
             );
         }
 
-        // 8. Audit-Log
         $this->db->insert(
             "INSERT INTO audit_log (user_id, action, entity_type, entity_id, new_value, created_at)
              VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())",
             [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan])]
         );
 
-        // 9. Welcome-Mail
         try {
             $mailService = new MailService();
             $mailService->sendWelcome($email, $firstName ?: $name, $signupCredits, $webappId);
@@ -521,7 +510,6 @@ class AuthController
             error_log("Admin welcome email failed: " . $e->getMessage());
         }
 
-        // 10. Token generieren
         $user = $this->auth->getUserById($userId);
         $accessToken = $this->auth->createAccessToken($user);
         $refreshToken = $this->auth->createRefreshToken($userId);
@@ -713,17 +701,18 @@ class AuthController
     private function sanitizeUser(object $user): array
     {
         return [
-            'id'           => $user->id,
-            'name'         => $user->name,
-            'first_name'   => $user->first_name ?? null,
-            'last_name'    => $user->last_name ?? null,
-            'email'        => $user->email,
-            'role'         => $user->role,
-            'access_level' => $user->access_level,
-            'status'       => $user->status ?? 'active',
-            'avatar_url'   => $user->avatar_url ?? null,
-            'dark_mode'    => (bool) ($user->dark_mode ?? false),
-            'created_at'   => $user->created_at,
+            'id'                   => $user->id,
+            'name'                 => $user->name,
+            'first_name'           => $user->first_name ?? null,
+            'last_name'            => $user->last_name ?? null,
+            'email'                => $user->email,
+            'role'                 => $user->role,
+            'access_level'         => $user->access_level,
+            'status'               => $user->status ?? 'active',
+            'avatar_url'           => $user->avatar_url ?? null,
+            'dark_mode'            => (bool) ($user->dark_mode ?? false),
+            'onboarding_completed' => (bool) ($user->onboarding_completed ?? false),
+            'created_at'           => $user->created_at,
         ];
     }
 
