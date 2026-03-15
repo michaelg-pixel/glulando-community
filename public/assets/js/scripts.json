@@ -1,5 +1,5 @@
 {
-  "version": "20260315-v210",
+  "version": "20260315-v211",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -90,6 +90,7 @@
     "admin-contentflow-autopilot.js",
     "admin-contentflow-strategy.js",
     "admin-contentflow.js",
+    "admin-community-calendar.js",
     "admin-skills.js",
     "admin-credit-packages.js",
     "admin-credits.js",
