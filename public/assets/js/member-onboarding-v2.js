@@ -1,9 +1,11 @@
 /**
- * glulando — Member Onboarding v2.5 (Chat-basiert, flexibel)
- * v2.5: Jeder Step: Chips + Freitext + Voice. Markdown→HTML. KI-Agent flexibel.
+ * glulando — Member Onboarding v3.0 (7 Verbesserungen)
+ * 1. Fortschritts-Dots  2. Admin-konfigurierbare Chips  3. Plan-Transition
+ * 4. Quick-Win Action-Button  5. Reset-Möglichkeit  6. Plan-Widget (dashboard-widgets.js)
+ * 7. Emotionaler Admin-Greeting vor KI-Start
  */
 
-Router.add('/onboarding', async function PageOnboardingV2(_, el) {
+Router.add('/onboarding', async function PageOnboardingV3(_, el) {
     Layout.setTitle('Willkommen!');
 
     const status = await API.get('/onboarding/status');
@@ -17,16 +19,39 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
         : '<div style="font-size:48px">🚀</div>';
     const communityName = State.tenant?.name || State.webapp?.name || 'deiner Community';
 
+    // V3: Verbesserung 7 — Admin-Greeting laden
+    const greetingData = await API.get('/onboarding/greeting').catch(() => null);
+    const adminGreeting = greetingData?.greeting || '';
+    const adminVideoUrl = greetingData?.video_url || '';
+    const adminName = greetingData?.admin_name || '';
+
     el.innerHTML = `
     <div class="gl-onboard-chat">
         <div class="gl-onboard-header">${logoHtml}
             <h1>Willkommen bei ${H.esc(communityName)}!</h1>
             <p>Lass uns in 2 Minuten herausfinden, wie ich dir am besten helfe.</p>
+            <div class="gl-ob-dots" id="ob-dots">
+                <span class="gl-dot active"></span><span class="gl-dot"></span><span class="gl-dot"></span>
+            </div>
         </div>
         <div class="gl-onboard-msgs" id="ob-msgs"></div>
         <div id="ob-interaction"></div>
     </div>
     <style>
+    .gl-ob-dots{display:flex;gap:8px;justify-content:center;margin-top:12px}
+    .gl-dot{width:10px;height:10px;border-radius:50%;background:var(--border,#334155);transition:all .3s}
+    .gl-dot.active{background:var(--accent,#3B82F6);transform:scale(1.2)}
+    .gl-dot.done{background:var(--success,#22C55E)}
+    .gl-ob-transition{text-align:center;padding:32px 16px}
+    .gl-ob-transition .gl-spinner-ring{width:40px;height:40px;border:3px solid var(--border,#334155);border-top-color:var(--accent,#3B82F6);border-radius:50%;animation:gl-spin 1s linear infinite;margin:0 auto 16px}
+    @keyframes gl-spin{to{transform:rotate(360deg)}}
+    .gl-ob-transition p{color:var(--text-secondary,#94A3B8);font-size:15px;margin:0}
+    .gl-ob-action-btn{display:inline-flex;align-items:center;gap:8px;margin-top:16px;padding:12px 24px;border-radius:12px;background:var(--accent,#3B82F6);color:#fff;border:none;font-size:15px;font-weight:600;cursor:pointer;transition:all .2s}
+    .gl-ob-action-btn:hover{filter:brightness(1.1);transform:translateY(-1px)}
+    .gl-ob-admin-greeting{background:var(--bg-tertiary,#1E293B);border:1px solid var(--border,#334155);border-radius:16px;padding:16px;margin:0 16px 12px;text-align:center}
+    .gl-ob-admin-greeting .gl-ag-name{font-weight:600;color:var(--text-primary,#E2E8F0);font-size:14px;margin-bottom:6px}
+    .gl-ob-admin-greeting .gl-ag-text{color:var(--text-secondary,#94A3B8);font-size:14px;line-height:1.5}
+    .gl-ob-admin-greeting video{width:100%;max-width:320px;border-radius:12px;margin-top:10px}
     .gl-onboard-header p{color:var(--text-secondary,#94A3B8)!important}
     .gl-bmsg-ai{color:var(--text-primary,#E2E8F0)!important}
     .gl-bmsg-ai strong,.gl-bmsg-ai b{color:#fff!important;font-weight:600}
@@ -41,11 +66,11 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
     .gl-ob-input-row input:focus{border-color:var(--accent,#3B82F6)}
     .gl-ob-input-row input::placeholder{color:var(--text-muted,#64748B)}
     .gl-ob-send{width:44px;height:44px;border-radius:50%;border:none;background:var(--accent,#3B82F6);color:#fff;font-size:18px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center}
-    .gl-ob-send:hover{filter:brightness(1.1)}
     .gl-ob-mic{width:44px;height:44px;border-radius:50%;border:none;background:var(--bg-tertiary,#334155);color:var(--text-primary,#fff);font-size:18px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center}
-    .gl-ob-mic:hover{background:var(--accent,#3B82F6)}
     .gl-ob-mic.recording{background:#EF4444;animation:gl-pulse 1s infinite}
     @keyframes gl-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 10px rgba(239,68,68,0)}}
+    .gl-ob-reset{display:inline-block;margin-top:12px;font-size:13px;color:var(--text-muted,#64748B);cursor:pointer;text-decoration:underline;text-align:center;width:100%}
+    .gl-ob-reset:hover{color:var(--accent,#3B82F6)}
     </style>`;
 
     const msgs = document.getElementById('ob-msgs');
@@ -54,23 +79,29 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
     let recognition = null;
     let currentStep = 0;
 
-    // ─── Markdown → HTML (einfach) ───
+    // V3: Verbesserung 1 — Fortschritts-Dots updaten
+    function updateDots(step) {
+        const dots = document.querySelectorAll('.gl-dot');
+        dots.forEach((d, i) => {
+            d.classList.remove('active', 'done');
+            if (i < step - 1) d.classList.add('done');
+            else if (i === step - 1) d.classList.add('active');
+        });
+    }
+
     function md(text) {
         if (!text) return '';
-        return text
-            .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        return text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
             .replace(/\*(.*?)\*/g, '<em>$1</em>')
             .replace(/^\s*[-•]\s+(.+)/gm, '<li>$1</li>')
             .replace(/^\s*(\d+)\.\s+(.+)/gm, '<li>$1. $2</li>')
             .replace(/(<li>.*<\/li>)/s, '<ul>$1</ul>')
-            .replace(/\n{2,}/g, '<br><br>')
-            .replace(/\n/g, '<br>');
+            .replace(/\n{2,}/g, '<br><br>').replace(/\n/g, '<br>');
     }
 
     function addMsg(text, isUser = false) {
         const cls = isUser ? 'gl-bmsg gl-bmsg-user' : 'gl-bmsg gl-bmsg-ai';
-        const html = isUser ? H.esc(text) : md(text);
-        msgs.innerHTML += `<div class="${cls}">${html}</div>`;
+        msgs.innerHTML += `<div class="${cls}">${isUser ? H.esc(text) : md(text)}</div>`;
         msgs.scrollTop = msgs.scrollHeight;
     }
 
@@ -78,12 +109,22 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
         inter.innerHTML = `<div style="text-align:center;padding:20px"><div class="spinner-sm" style="display:inline-block;margin-right:8px"></div><span style="color:var(--text-muted,#94A3B8)">${text}</span></div>`;
     }
 
-    /** Chips + Freitext + Voice */
+    // V3: Verbesserung 3 — Plan-Transition mit Animation
+    function showTransition(text, duration = 3000) {
+        return new Promise(resolve => {
+            inter.innerHTML = `<div class="gl-ob-transition">
+                <div class="gl-spinner-ring"></div>
+                <p>${text}</p>
+            </div>`;
+            setTimeout(resolve, duration);
+        });
+    }
+
     function showOptions(chips, placeholder, callback) {
         let html = '';
         if (chips && chips.length) {
             html += `<div class="gl-onboard-chips">${chips.map(c =>
-                `<button class="gl-onboard-chip" data-val="${H.esc(c.value)}">${c.icon||''} ${c.label}</button>`
+                `<button class="gl-onboard-chip" data-val="${H.esc(c.value)}">${c.icon || ''} ${c.label}</button>`
             ).join('')}</div>`;
             html += `<div class="gl-ob-or">— oder schreib einfach —</div>`;
         }
@@ -95,7 +136,6 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
         inter.innerHTML = html;
 
         const doSend = (val) => { if (!val) return; stopRec(); addMsg(val, true); inter.innerHTML = ''; callback(val); };
-
         inter.querySelectorAll('.gl-onboard-chip').forEach(btn => {
             btn.addEventListener('click', () => doSend(btn.textContent.trim()));
         });
@@ -105,24 +145,18 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
         if (hasSpeech) document.getElementById('ob-mic')?.addEventListener('click', toggleVoice);
     }
 
-    /** Nur Freitext + Voice (kein Chips) */
     function showInput(placeholder, callback) { showOptions(null, placeholder, callback); }
 
-    // ─── Voice ───
     function toggleVoice() {
         const btn = document.getElementById('ob-mic');
         if (!btn) return;
         if (recognition) { stopRec(); return; }
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        recognition = new SR();
-        recognition.lang = 'de-DE';
-        recognition.continuous = true;
-        recognition.interimResults = true;
+        recognition = new SR(); recognition.lang = 'de-DE'; recognition.continuous = true; recognition.interimResults = true;
         btn.classList.add('recording'); btn.textContent = '⏹';
         let final = '';
         recognition.onresult = (e) => {
-            const inp = document.getElementById('ob-text');
-            if (!inp) return;
+            const inp = document.getElementById('ob-text'); if (!inp) return;
             let interim = '';
             for (let i = e.resultIndex; i < e.results.length; i++) {
                 if (e.results[i].isFinal) final += e.results[i][0].transcript + ' ';
@@ -131,45 +165,66 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
             inp.value = (final + interim).trim();
         };
         recognition.onend = () => stopRec();
-        recognition.onerror = (e) => { stopRec(); if (e.error === 'not-allowed') addMsg('🎤 Mikrofon-Zugriff verweigert.'); };
-        try { recognition.start(); } catch(e) { stopRec(); }
+        recognition.onerror = () => stopRec();
+        try { recognition.start(); } catch { stopRec(); }
     }
     function stopRec() {
-        if (recognition) { try { recognition.stop(); } catch{} recognition = null; }
+        if (recognition) { try { recognition.stop(); } catch {} recognition = null; }
         const btn = document.getElementById('ob-mic');
         if (btn) { btn.classList.remove('recording'); btn.textContent = '🎤'; }
     }
 
-    /** KI-Antwort holen */
     async function askAgent(msg) {
         try {
             const res = await API.post('/onboarding/message', { message: msg });
-            if (res?.message) return res.message;
-        } catch(e) { console.warn('Agent error:', e); }
+            if (res?.message) return res;
+        } catch (e) { console.warn('Agent error:', e); }
         return null;
     }
 
-    // ─── FLOW ───
     const userName = State.user?.first_name || State.user?.name?.split(' ')[0] || '';
+    const adminChips = adminChips_data();
+    function adminChips_data() {
+        if (!greetingData?.onboarding_chips) return null;
+        try { return JSON.parse(greetingData.onboarding_chips); } catch { return greetingData.onboarding_chips; }
+    }
 
     setTimeout(async () => {
-        addMsg(`Hey${userName ? ' ' + userName : ''}! Ich bin dein persönlicher KI-Coach. 🤖\n\nDamit ich dir wirklich helfen kann, erzähl mir kurz: **Was möchtest du erreichen? Was ist dein Ziel?**`);
+        // V3: Verbesserung 7 — Admin-Greeting vor KI-Start
+        if (adminGreeting || adminVideoUrl) {
+            let greetHtml = '<div class="gl-ob-admin-greeting">';
+            if (adminName) greetHtml += `<div class="gl-ag-name">${H.esc(adminName)} sagt:</div>`;
+            if (adminGreeting) greetHtml += `<div class="gl-ag-text">${H.esc(adminGreeting)}</div>`;
+            if (adminVideoUrl) greetHtml += `<video src="${H.esc(adminVideoUrl)}" controls playsinline preload="metadata"></video>`;
+            greetHtml += '</div>';
+            msgs.innerHTML += greetHtml;
+            await new Promise(r => setTimeout(r, 1500));
+        }
+
+        updateDots(1);
+        addMsg(`Hey${userName ? ' ' + userName : ''}! Ich bin dein persönlicher KI-Coach. 🤖\n\nDamit ich dir wirklich helfen kann, erzähl mir kurz: **Was möchtest du erreichen?**`);
         stepNiche();
     }, 500);
 
-    // Step 1: Was ist dein Ziel?
     function stepNiche() {
-        showInput('z.B. 400€ nebenbei verdienen, Fitness-Coaching...', async (val) => {
+        currentStep = 1; updateDots(1);
+        const defaultChips = [
+            { icon: '📚', label: 'Kurs absolvieren', value: 'Kurs absolvieren' },
+            { icon: '💰', label: 'Business aufbauen', value: 'Business aufbauen' },
+            { icon: '🔍', label: 'Zeig mir alles', value: 'Zeig mir alles' },
+        ];
+        const chips = (Array.isArray(adminChips) && adminChips.length) ? adminChips : defaultChips;
+        showOptions(chips, 'z.B. 400€ nebenbei verdienen, Fitness-Coaching...', async (val) => {
             obData.niche = val;
             showLoading('Ich analysiere dein Ziel...');
             const reply = await askAgent(val);
-            addMsg(reply || `Verstehe! Du möchtest **${_summarizeGoal(val)}** — starkes Ziel! 💪\n\nWo stehst du gerade?`);
+            addMsg(reply?.message || `Verstehe! Du möchtest **${_summarizeGoal(val)}** — starkes Ziel! 💪\n\nWo stehst du gerade?`);
             stepLevel();
         });
     }
 
-    // Step 2: Wo stehst du?
     function stepLevel() {
+        currentStep = 2; updateDots(2);
         showOptions([
             { icon: '🌱', label: 'Ganz am Anfang', value: 'beginner' },
             { icon: '📈', label: 'Hab schon Erfahrung', value: 'intermediate' },
@@ -178,13 +233,13 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
             obData.level = val;
             showLoading('Notiert...');
             const reply = await askAgent(`Mein Level: ${val}`);
-            addMsg(reply || 'Verstanden! Was willst du als Erstes angehen?');
+            addMsg(reply?.message || 'Verstanden! Was willst du als Erstes angehen?');
             stepGoal();
         });
     }
 
-    // Step 3: Was zuerst?
     function stepGoal() {
+        currentStep = 3; updateDots(3);
         showOptions([
             { icon: '📝', label: 'Content erstellen', value: 'content' },
             { icon: '🎯', label: 'Kunden gewinnen', value: 'funnel' },
@@ -196,39 +251,58 @@ Router.add('/onboarding', async function PageOnboardingV2(_, el) {
         });
     }
 
-    // Step 4: Quick-Win
+    // V3: Verbesserung 3+4: Transition + Action-Button
     async function stepQuickWin(goal) {
-        showLoading('Ich erstelle deinen persönlichen Quick-Win...');
-        const prompts = {
-            content: `Gib mir 5 konkrete Content-Ideen für "${obData.niche}". Nummerierte Liste, je Emoji + Titel + 1 Satz.`,
-            funnel: `Beschreibe 5 Schritte eines einfachen Funnels für "${obData.niche}". Nummeriert.`,
-            learn: `Erstelle einen Lernplan mit 5 Meilensteinen für "${obData.niche}".`,
-            sell: `Nenne 3 Produktideen für "${obData.niche}" mit Preis und Zielgruppe.`,
+        document.querySelectorAll('.gl-dot').forEach(d => { d.classList.remove('active'); d.classList.add('done'); });
+        await showTransition('Ich erstelle deinen persönlichen Strategie-Plan...', 3000);
+
+        showLoading('Dein Quick-Win wird generiert...');
+        const goalMap = { content: 'Content erstellen', funnel: 'Kunden gewinnen', learn: 'Kurse durcharbeiten', sell: 'Produkt verkaufen' };
+        const actionMap = {
+            content: { label: '📝 Ersten Post jetzt erstellen', link: '/chat' },
+            funnel:  { label: '🎯 Funnel-Planer öffnen', link: '/chat' },
+            learn:   { label: '📚 Ersten Kurs starten', link: '/courses' },
+            sell:    { label: '💰 Produkt-Idee ausarbeiten', link: '/chat' },
         };
+
         try {
             const res = await API.post('/chat/message', {
-                message: prompts[goal] || prompts.content,
+                message: `Gib mir 5 konkrete Ideen für "${obData.niche}" (Ziel: ${goalMap[goal] || goal}). Nummerierte Liste, je Emoji + Titel + 1 Satz.`,
                 agent: 'coach',
                 context: { type: 'onboarding', goal, niche: obData.niche, level: obData.level }
             });
             addMsg(res?.message ? `Hier ist dein Quick-Win! 🎁\n\n${res.message}` : 'Quick-Win konnte nicht generiert werden — starte einfach im Dashboard! 😊');
-        } catch(e) {
+        } catch {
             addMsg('Kleiner Fehler — macht nichts, wir starten trotzdem durch! 💪');
         }
 
         await API.post('/onboarding/quick-win', { type: goal }).catch(() => {});
         await API.post('/onboarding/complete', obData).catch(() => {});
         if (State.user) State.user.onboarding_completed = true;
-        setTimeout(stepFinish, 800);
+        setTimeout(() => stepFinish(actionMap[goal] || actionMap.content), 800);
     }
 
-    function stepFinish() {
-        addMsg('Dein Onboarding ist abgeschlossen! 🎉\n\nIch bin ab jetzt **überall** für dich da — nutze den KI-Coach im Menü.');
+    // V3: Verbesserung 4+5 — Action-Button + Reset
+    function stepFinish(action) {
+        addMsg('Dein Onboarding ist abgeschlossen! 🎉\n\nDein **Strategie-Plan** ist jetzt als Widget auf deinem Dashboard sichtbar. Ich bin ab jetzt überall für dich da!');
         inter.innerHTML = `<div style="text-align:center;padding:16px">
-            <button class="btn btn-primary btn-lg" onclick="Router.navigate('/dashboard')" style="padding:14px 40px;font-size:16px">
-                🚀 Zum Dashboard — Loslegen!
+            <button class="gl-ob-action-btn" onclick="Router.navigate('${action.link}')">${action.label}</button>
+            <br/>
+            <button class="btn btn-ghost" onclick="Router.navigate('/dashboard')" style="margin-top:10px;font-size:14px">
+                🏠 Zum Dashboard
             </button>
+            <div class="gl-ob-reset" id="ob-reset-link">Onboarding nochmal starten</div>
         </div>`;
+        document.getElementById('ob-reset-link')?.addEventListener('click', resetOnboarding);
+    }
+
+    // V3: Verbesserung 5 — Reset
+    async function resetOnboarding() {
+        if (!confirm('Möchtest du das Onboarding wirklich nochmal durchlaufen?')) return;
+        showLoading('Wird zurückgesetzt...');
+        await API.post('/onboarding/reset').catch(() => {});
+        if (State.user) State.user.onboarding_completed = false;
+        Router.navigate('/onboarding', true);
     }
 
 }, { auth: true });
