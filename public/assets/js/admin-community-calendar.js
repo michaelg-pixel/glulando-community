@@ -1,58 +1,140 @@
 /**
- * glulando — Community Post Scheduler v1.0
- * Monatskalender mit Post-Planung, Farbcodes, CRUD
+ * glulando — Community Post Scheduler v2.0
+ * Monatskalender + Recurring + Best-Time + Preview + Video + KI-Kommentare
  */
 
 Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, el) {
     Layout.setTitle('Post-Kalender');
     const today = new Date();
-    let year = today.getFullYear(), month = today.getMonth(); // 0-indexed
+    let year = today.getFullYear(), month = today.getMonth();
 
     el.innerHTML = `
     <div class="flex justify-between items-center mb-4 flex-wrap gap-2">
         <h1 class="page-title" style="margin:0">📅 Post-Kalender</h1>
-        <button class="btn btn-primary" id="cal-new-post">${icon('plus')} Post planen</button>
+        <div class="flex gap-2">
+            <button class="btn btn-ghost btn-sm" id="cal-best-time">⏰ Beste Zeit</button>
+            <button class="btn btn-ghost btn-sm" id="cal-ai-settings">🤖 KI-Einstellungen</button>
+            <button class="btn btn-primary" id="cal-new-post">${icon('plus')} Post planen</button>
+        </div>
     </div>
     <div class="card"><div class="card-body" style="padding:12px">
         <div class="flex justify-between items-center mb-3">
-            <button class="btn btn-ghost btn-sm" id="cal-prev">← Zurück</button>
+            <button class="btn btn-ghost btn-sm" id="cal-prev">←</button>
             <h3 id="cal-title" style="margin:0"></h3>
-            <button class="btn btn-ghost btn-sm" id="cal-next">Weiter →</button>
+            <button class="btn btn-ghost btn-sm" id="cal-next">→</button>
         </div>
         <div id="cal-grid"></div>
-        <div class="flex gap-3 mt-3 flex-wrap" style="font-size:12px">
-            <span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--primary);margin-right:4px"></span>Geplant</span>
-            <span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#22c55e;margin-right:4px"></span>Veröffentlicht</span>
-            <span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#9ca3af;margin-right:4px"></span>Entwurf</span>
-            <span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#ef4444;margin-right:4px"></span>Fehlgeschlagen</span>
+        <div class="flex gap-3 mt-3 flex-wrap" style="font-size:11px">
+            <span>🔵 Geplant</span><span>🟢 Veröffentlicht</span><span>⚪ Entwurf</span><span>🔴 Fehler</span><span>🔁 Wiederkehrend</span>
         </div>
     </div></div>
-    <div id="cal-modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:999;display:none;align-items:center;justify-content:center;padding:16px">
-        <div class="card" style="max-width:500px;width:100%;max-height:90vh;overflow-y:auto"><div class="card-body">
+
+    <div id="cal-modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:999;align-items:center;justify-content:center;padding:16px">
+        <div class="card" style="max-width:560px;width:100%;max-height:90vh;overflow-y:auto"><div class="card-body">
             <h3 id="modal-title">Post planen</h3>
             <textarea class="form-textarea" id="modal-content" rows="4" placeholder="Dein Post..." style="resize:vertical"></textarea>
+
+            <div id="modal-video-area" style="margin-top:12px">
+                <label class="btn btn-ghost btn-sm" style="cursor:pointer">🎬 Video (max 50MB, Admin only, 3 Credits)
+                    <input type="file" id="modal-video-input" accept="video/mp4,video/webm,video/quicktime" style="display:none">
+                </label>
+                <div id="modal-video-preview" style="display:none;margin-top:8px;position:relative">
+                    <video id="modal-video-el" style="max-height:150px;border-radius:8px" controls></video>
+                    <button class="btn btn-ghost btn-sm" id="modal-video-remove" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:28px;height:28px;padding:0">✕</button>
+                </div>
+            </div>
+
             <div class="flex gap-2 mt-3 flex-wrap">
-                <div style="flex:1;min-width:140px"><label class="text-sm text-muted">Datum</label><input type="date" class="form-input" id="modal-date"></div>
-                <div style="flex:1;min-width:100px"><label class="text-sm text-muted">Uhrzeit</label><input type="time" class="form-input" id="modal-time" value="09:00"></div>
+                <div style="flex:1;min-width:130px"><label class="text-sm text-muted">Datum</label><input type="date" class="form-input" id="modal-date"></div>
+                <div style="flex:1;min-width:90px"><label class="text-sm text-muted">Uhrzeit</label><input type="time" class="form-input" id="modal-time" value="09:00"></div>
             </div>
-            <div class="mt-3"><label class="text-sm text-muted">Status</label>
-                <select class="form-input" id="modal-status"><option value="scheduled">Geplant</option><option value="draft">Entwurf</option></select>
+            <div class="flex gap-2 mt-3 flex-wrap">
+                <div style="flex:1;min-width:130px"><label class="text-sm text-muted">Status</label>
+                    <select class="form-input" id="modal-status"><option value="scheduled">Geplant</option><option value="draft">Entwurf</option></select>
+                </div>
+                <div style="flex:1;min-width:130px"><label class="text-sm text-muted">Wiederholung</label>
+                    <select class="form-input" id="modal-recurrence">
+                        <option value="none">Einmalig</option><option value="daily">Täglich</option>
+                        <option value="weekly">Wöchentlich</option><option value="biweekly">Alle 2 Wochen</option>
+                        <option value="monthly">Monatlich</option>
+                    </select>
+                </div>
             </div>
+            <div id="recurrence-end-wrap" style="display:none" class="mt-2">
+                <label class="text-sm text-muted">Wiederholung endet am</label>
+                <input type="date" class="form-input" id="modal-recurrence-end">
+            </div>
+
+            <div id="modal-preview" style="display:none;margin-top:16px;border:1px solid var(--border);border-radius:12px;padding:16px;">
+                <div class="text-sm text-muted mb-2">👁️ Feed-Vorschau:</div>
+                <div class="flex items-center gap-3 mb-2">
+                    <div class="avatar" style="width:36px;height:36px;font-size:14px">${(State.user?.name||'A')[0].toUpperCase()}</div>
+                    <div><div class="font-semibold" style="font-size:14px">${H.esc(State.user?.name||'Admin')}</div><div class="text-sm text-muted">Gerade eben</div></div>
+                </div>
+                <div id="preview-text" style="white-space:pre-wrap;line-height:1.5"></div>
+                <div id="preview-video" style="display:none;margin-top:8px"><video style="max-width:100%;border-radius:8px;max-height:200px" controls></video></div>
+            </div>
+
             <div class="flex gap-2 mt-4 justify-end flex-wrap">
                 <button class="btn btn-ghost btn-sm" id="modal-cancel">Abbrechen</button>
-                <button class="btn btn-ghost btn-sm" id="modal-ai" title="KI verbessert den Text">✨ KI</button>
-                <button class="btn btn-ghost btn-sm text-danger" id="modal-delete" style="display:none">🗑️ Löschen</button>
-                <button class="btn btn-ghost btn-sm" id="modal-publish-now" style="display:none">🚀 Jetzt posten</button>
+                <button class="btn btn-ghost btn-sm" id="modal-preview-toggle">👁️</button>
+                <button class="btn btn-ghost btn-sm" id="modal-ai">✨ KI</button>
+                <button class="btn btn-ghost btn-sm text-danger" id="modal-delete" style="display:none">🗑️</button>
+                <button class="btn btn-ghost btn-sm" id="modal-publish-now" style="display:none">🚀</button>
                 <button class="btn btn-primary btn-sm" id="modal-save">Speichern</button>
             </div>
         </div></div>
     </div>`;
 
-    let calData = {};
-    let editId = null;
+    let calData = {}, editId = null, videoUrl = null;
     const MONTHS = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
     const DAYS = ['Mo','Di','Mi','Do','Fr','Sa','So'];
-    const statusColor = {scheduled:'var(--primary)',published:'#22c55e',draft:'#9ca3af',failed:'#ef4444'};
+    const sC = {scheduled:'var(--primary)',published:'#22c55e',draft:'#9ca3af',failed:'#ef4444'};
+
+    // Recurrence toggle
+    el.querySelector('#modal-recurrence').onchange = e => {
+        el.querySelector('#recurrence-end-wrap').style.display = e.target.value === 'none' ? 'none' : 'block';
+    };
+
+    // Video Upload
+    el.querySelector('#modal-video-input').onchange = async e => {
+        const file = e.target.files[0]; if (!file) return;
+        if (file.size > 50*1024*1024) { Toast.error('Max 50 MB'); return; }
+        Toast.info('Video wird hochgeladen...');
+        const fd = new FormData(); fd.append('file', file); fd.append('purpose', 'post_video');
+        try {
+            const res = await fetch(API.base+'/admin/upload/image', {method:'POST', headers:{'Authorization':`Bearer ${State.token}`}, credentials:'include', body:fd});
+            const d = await res.json();
+            if (res.ok && d.data?.url) {
+                videoUrl = d.data.url;
+                el.querySelector('#modal-video-el').src = videoUrl;
+                el.querySelector('#modal-video-preview').style.display = 'block';
+                Toast.success('Video bereit!');
+            } else Toast.error('Upload fehlgeschlagen');
+        } catch { Toast.error('Upload-Fehler'); }
+        e.target.value = '';
+    };
+    el.querySelector('#modal-video-remove').onclick = () => { videoUrl = null; el.querySelector('#modal-video-preview').style.display = 'none'; };
+
+    // Preview Toggle
+    el.querySelector('#modal-preview-toggle').onclick = () => {
+        const p = el.querySelector('#modal-preview');
+        p.style.display = p.style.display === 'none' ? 'block' : 'none';
+        el.querySelector('#preview-text').textContent = el.querySelector('#modal-content').value;
+        if (videoUrl) { el.querySelector('#preview-video').style.display = 'block'; el.querySelector('#preview-video video').src = videoUrl; }
+        else el.querySelector('#preview-video').style.display = 'none';
+    };
+
+    // Best Time
+    el.querySelector('#cal-best-time').onclick = async () => {
+        const data = await API.get('/admin/scheduled-posts/best-time');
+        if (!data?.suggestions?.length) { Toast.info('Noch keine Daten — poste zuerst ein paar Beiträge!'); return; }
+        const lines = data.suggestions.map(s => `${s.day} ${s.hour} (Engagement: ${s.engagement})`).join('\n');
+        Toast.success('Beste Zeiten:\n' + lines);
+    };
+
+    // KI-Settings
+    el.querySelector('#cal-ai-settings').onclick = () => Router.navigate('/admin/community-ai');
 
     async function loadMonth() {
         const key = `${year}-${String(month+1).padStart(2,'0')}`;
@@ -65,69 +147,63 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     function renderGrid() {
         const first = new Date(year, month, 1);
         const lastDay = new Date(year, month+1, 0).getDate();
-        let startDow = first.getDay(); // 0=So
-        startDow = startDow === 0 ? 6 : startDow - 1; // Mo=0
+        let startDow = first.getDay(); startDow = startDow === 0 ? 6 : startDow - 1;
         const todayStr = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
 
         let html = '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;font-size:13px">';
         DAYS.forEach(d => html += `<div style="text-align:center;font-weight:600;padding:6px 0;color:var(--text-muted)">${d}</div>`);
-
         for (let i = 0; i < startDow; i++) html += '<div></div>';
 
         for (let d = 1; d <= lastDay; d++) {
-            const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-            const isToday = dateStr === todayStr;
-            const posts = calData[dateStr] || [];
-            const bg = isToday ? 'background:rgba(59,130,246,.08);' : '';
-            const border = isToday ? 'border:2px solid var(--primary);' : 'border:1px solid var(--border);';
+            const ds = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+            const isT = ds === todayStr;
+            const posts = calData[ds] || [];
+            const bg = isT ? 'background:rgba(59,130,246,.08);' : '';
+            const border = isT ? 'border:2px solid var(--primary);' : 'border:1px solid var(--border);';
 
-            html += `<div class="cal-day" data-date="${dateStr}" style="${bg}${border}border-radius:8px;min-height:70px;padding:4px;cursor:pointer;transition:background .15s" onmouseover="this.style.background='var(--hover-bg)'" onmouseout="this.style.background='${isToday?'rgba(59,130,246,.08)':''}'">`
-            html += `<div style="font-weight:${isToday?'700':'500'};font-size:12px;${isToday?'color:var(--primary)':''}">${d}</div>`;
+            html += `<div class="cal-day" data-date="${ds}" style="${bg}${border}border-radius:8px;min-height:70px;padding:4px;cursor:pointer;transition:background .15s">`;
+            html += `<div style="font-weight:${isT?'700':'500'};font-size:12px;${isT?'color:var(--primary)':''}">${d}</div>`;
             posts.forEach(p => {
-                const c = statusColor[p.status] || '#9ca3af';
-                html += `<div class="cal-post" data-id="${p.id}" style="background:${c}20;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;margin-top:2px;font-size:11px;line-height:1.3;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis" title="${H.esc(p.content)}">${H.esc(p.content.substring(0,30))}</div>`;
+                const c = sC[p.status] || '#9ca3af';
+                const recBadge = p.recurrence && p.recurrence !== 'none' ? '🔁' : '';
+                html += `<div class="cal-post" data-id="${p.id}" style="background:${c}20;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;margin-top:2px;font-size:11px;line-height:1.3;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis" title="${H.esc(p.content)}">${recBadge}${H.esc(p.content.substring(0,28))}</div>`;
             });
             html += '</div>';
         }
         html += '</div>';
         el.querySelector('#cal-grid').innerHTML = html;
 
-        // Day click → new post for that date
         el.querySelectorAll('.cal-day').forEach(d => {
-            d.addEventListener('click', e => {
-                if (e.target.closest('.cal-post')) return;
-                openModal(null, d.dataset.date);
-            });
+            d.addEventListener('click', e => { if (e.target.closest('.cal-post')) return; openModal(null, d.dataset.date); });
         });
-        // Post click → edit
         el.querySelectorAll('.cal-post').forEach(p => {
             p.addEventListener('click', e => {
                 e.stopPropagation();
-                const id = p.dataset.id;
                 const date = p.closest('.cal-day').dataset.date;
-                const posts = calData[date] || [];
-                const post = posts.find(x => String(x.id) === String(id));
+                const post = (calData[date]||[]).find(x => String(x.id) === String(p.dataset.id));
                 if (post) openModal(post, date);
             });
         });
     }
 
     function openModal(post, date) {
-        editId = post?.id || null;
-        const overlay = el.querySelector('#cal-modal-overlay');
-        overlay.style.display = 'flex';
+        editId = post?.id || null; videoUrl = post?.media_type === 'video' ? post.media_url : null;
+        const ov = el.querySelector('#cal-modal-overlay'); ov.style.display = 'flex';
         el.querySelector('#modal-title').textContent = editId ? 'Post bearbeiten' : 'Post planen';
         el.querySelector('#modal-content').value = post?.full_content || '';
         el.querySelector('#modal-date').value = date || '';
         el.querySelector('#modal-time').value = post ? post.scheduled_at.substring(11,16) : '09:00';
         el.querySelector('#modal-status').value = post?.status || 'scheduled';
+        el.querySelector('#modal-recurrence').value = post?.recurrence || 'none';
+        el.querySelector('#recurrence-end-wrap').style.display = (post?.recurrence && post.recurrence !== 'none') ? 'block' : 'none';
         el.querySelector('#modal-delete').style.display = editId && post?.status !== 'published' ? 'inline-flex' : 'none';
         el.querySelector('#modal-publish-now').style.display = editId && post?.status !== 'published' ? 'inline-flex' : 'none';
         el.querySelector('#modal-save').style.display = post?.status === 'published' ? 'none' : 'inline-flex';
-        el.querySelector('#modal-status').disabled = post?.status === 'published';
+        el.querySelector('#modal-preview').style.display = 'none';
+        if (videoUrl) { el.querySelector('#modal-video-el').src = videoUrl; el.querySelector('#modal-video-preview').style.display = 'block'; }
+        else el.querySelector('#modal-video-preview').style.display = 'none';
     }
-
-    function closeModal() { el.querySelector('#cal-modal-overlay').style.display = 'none'; editId = null; }
+    function closeModal() { el.querySelector('#cal-modal-overlay').style.display = 'none'; editId = null; videoUrl = null; }
 
     el.querySelector('#modal-cancel').onclick = closeModal;
     el.querySelector('#cal-modal-overlay').addEventListener('click', e => { if (e.target === el.querySelector('#cal-modal-overlay')) closeModal(); });
@@ -136,30 +212,17 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         const content = el.querySelector('#modal-content').value.trim();
         if (!content) { Toast.error('Inhalt erforderlich'); return; }
         const scheduled_at = `${el.querySelector('#modal-date').value} ${el.querySelector('#modal-time').value}:00`;
-        const status = el.querySelector('#modal-status').value;
-        const btn = el.querySelector('#modal-save'); btn.disabled = true;
+        const body = { content, scheduled_at, status: el.querySelector('#modal-status').value, recurrence: el.querySelector('#modal-recurrence').value, recurrence_end: el.querySelector('#modal-recurrence-end').value || null };
+        if (videoUrl) { body.media_url = videoUrl; body.media_type = 'video'; }
 
-        if (editId) {
-            await API.patch(`/admin/scheduled-posts/${editId}`, { content, scheduled_at, status });
-            Toast.success('Aktualisiert');
-        } else {
-            await API.post('/admin/scheduled-posts', { content, scheduled_at, status });
-            Toast.success('Post geplant!');
-        }
+        const btn = el.querySelector('#modal-save'); btn.disabled = true;
+        if (editId) { await API.patch(`/admin/scheduled-posts/${editId}`, body); Toast.success('Aktualisiert'); }
+        else { await API.post('/admin/scheduled-posts', body); Toast.success('Post geplant!'); }
         btn.disabled = false; closeModal(); loadMonth();
     };
 
-    el.querySelector('#modal-delete').onclick = async () => {
-        if (!confirm('Geplanten Post löschen?')) return;
-        await API.del(`/admin/scheduled-posts/${editId}`);
-        Toast.success('Gelöscht'); closeModal(); loadMonth();
-    };
-
-    el.querySelector('#modal-publish-now').onclick = async () => {
-        if (!confirm('Jetzt sofort veröffentlichen?')) return;
-        await API.post(`/admin/scheduled-posts/${editId}/publish`);
-        Toast.success('Veröffentlicht!'); closeModal(); loadMonth();
-    };
+    el.querySelector('#modal-delete').onclick = async () => { if (!confirm('Geplanten Post löschen? (inkl. Wiederholungen)')) return; await API.del(`/admin/scheduled-posts/${editId}`); Toast.success('Gelöscht'); closeModal(); loadMonth(); };
+    el.querySelector('#modal-publish-now').onclick = async () => { if (!confirm('Jetzt veröffentlichen?')) return; await API.post(`/admin/scheduled-posts/${editId}/publish`); Toast.success('Veröffentlicht!'); closeModal(); loadMonth(); };
 
     el.querySelector('#modal-ai').onclick = async () => {
         const ta = el.querySelector('#modal-content');
@@ -173,12 +236,67 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     };
 
     el.querySelector('#cal-new-post').onclick = () => {
-        const todayStr = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
-        openModal(null, todayStr);
+        const ts = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+        openModal(null, ts);
     };
-
     el.querySelector('#cal-prev').onclick = () => { month--; if (month < 0) { month = 11; year--; } loadMonth(); };
     el.querySelector('#cal-next').onclick = () => { month++; if (month > 11) { month = 0; year++; } loadMonth(); };
 
     await loadMonth();
+}, { auth: true, role: 'admin' });
+
+// ═══════════════════════════════════════════════════
+// KI-Einstellungen Seite
+// ═══════════════════════════════════════════════════
+Router.add('/admin/community-ai', async function(_, el) {
+    Layout.setTitle('Community KI');
+    el.innerHTML = '<div class="skeleton" style="height:200px"></div>';
+    const data = await API.get('/admin/community-ai/config');
+    const cfg = data?.config || {};
+
+    el.innerHTML = `
+    <a href="/admin/community-calendar" data-link class="btn btn-ghost btn-sm mb-3">← Post-Kalender</a>
+    <h1 class="page-title">🤖 Community KI-Einstellungen</h1>
+    <div class="card mb-4"><div class="card-body">
+        <h3>KI-Kommentar-Agent</h3>
+        <p class="text-muted mb-3">Der KI-Agent kommentiert Posts im Feed in deinem Stil — mit Wissen aus deiner Wissensdatenbank und passenden Produktempfehlungen.</p>
+
+        <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-enabled" ${cfg.enabled?'checked':''}> KI-Agent aktiviert</label>
+        <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-auto" ${cfg.auto_comment?'checked':''}> Automatische Kommentare (Cron)</label>
+        <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-products" ${cfg.recommend_products!=0?'checked':''}> Produktempfehlungen erlauben</label>
+        <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-rag" ${cfg.use_rag!=0?'checked':''}> Wissensdatenbank (RAG) nutzen</label>
+
+        <div class="mt-3"><label class="text-sm text-muted">Max Kommentare pro Tag</label>
+            <input type="number" class="form-input" id="ai-max" value="${cfg.max_comments_per_day||10}" min="1" max="50" style="max-width:120px">
+        </div>
+
+        <div class="mt-3"><label class="text-sm text-muted">Dein Stil (z.B. "warm, motivierend, direkt")</label>
+            <input class="form-input" id="ai-style" value="${H.esc(cfg.comment_style||'')}" placeholder="warm, motivierend, mit Humor">
+        </div>
+
+        <div class="mt-3"><label class="text-sm text-muted">Zusätzliche Anweisungen für den KI-Agent</label>
+            <textarea class="form-textarea" id="ai-prompt" rows="4" placeholder="z.B.: Erwaehne immer mein Coaching-Programm wenn jemand nach Hilfe fragt...">${H.esc(cfg.comment_prompt||'')}</textarea>
+        </div>
+
+        <button class="btn btn-primary mt-4" id="save-ai-config">Speichern</button>
+    </div></div>
+
+    <div class="card"><div class="card-body">
+        <h3>Kosten</h3>
+        <p class="text-muted">Jeder KI-Kommentar kostet <strong>2 Credits</strong>. Video-Uploads kosten <strong>3 Credits</strong>.</p>
+    </div></div>`;
+
+    el.querySelector('#save-ai-config').onclick = async () => {
+        const body = {
+            enabled: el.querySelector('#ai-enabled').checked ? 1 : 0,
+            auto_comment: el.querySelector('#ai-auto').checked ? 1 : 0,
+            recommend_products: el.querySelector('#ai-products').checked ? 1 : 0,
+            use_rag: el.querySelector('#ai-rag').checked ? 1 : 0,
+            max_comments_per_day: parseInt(el.querySelector('#ai-max').value) || 10,
+            comment_style: el.querySelector('#ai-style').value.trim(),
+            comment_prompt: el.querySelector('#ai-prompt').value.trim(),
+        };
+        await API.post('/admin/community-ai/config', body);
+        Toast.success('KI-Einstellungen gespeichert!');
+    };
 }, { auth: true, role: 'admin' });
