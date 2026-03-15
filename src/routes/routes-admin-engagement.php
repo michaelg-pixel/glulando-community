@@ -1,12 +1,14 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v2.0
+ * glulando — Admin Engagement Routes v2.1
  * + Group Coaching v2: Credit-Preview, Pre-Questions, Agenda
+ * + v2.1: Coaching Checkout (Stripe/Digistore24) + Bookings
  */
 
 use Glulando\Controllers\CoachingController;
 use Glulando\Controllers\CoachingAgentController;
 use Glulando\Controllers\GroupCoachingController;
+use Glulando\Controllers\CoachingCheckoutController;
 use Glulando\Controllers\SupportController;
 use Glulando\Controllers\BookingController;
 use Glulando\Controllers\GamificationController;
@@ -38,6 +40,8 @@ return function ($r) {
     $r->patch('/group-coaching/{id}/moderation/{messageId}', [GroupCoachingController::class, 'adminModerateMessage']);
     $r->get('/group-coaching/{id}/pre-questions', [GroupCoachingController::class, 'adminPreQuestions']);
     $r->post('/group-coaching/{id}/generate-agenda', [GroupCoachingController::class, 'adminGenerateAgenda']);
+    // Coaching Bookings (Admin)
+    $r->get('/group-coaching/{id}/bookings', [CoachingCheckoutController::class, 'adminListBookings']);
 
     // Support
     $r->get('/support/tickets', [SupportController::class, 'adminTickets']);
