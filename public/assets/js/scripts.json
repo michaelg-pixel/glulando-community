@@ -1,5 +1,5 @@
 {
-  "version": "20260315-v215",
+  "version": "20260315-v216",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -19,6 +19,7 @@
     "community-v2.js",
     "community-enhance.js",
     "community-voice.js",
+    "community-avatar-patch.js",
     "chat-v2.js",
     "member-telephony-chat.js",
     "member-telephony-consent.js",
