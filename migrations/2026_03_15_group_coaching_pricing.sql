@@ -1,6 +1,7 @@
 -- ============================================================
 -- MIGRATION: Group Coaching — Pricing & Checkout
 -- Admin kann Sessions kostenlos, via Stripe oder Digistore24 verkaufen
+-- EXECUTED: 2026-03-15
 -- ============================================================
 
 -- Pricing-Felder auf Rooms
@@ -12,10 +13,10 @@ ALTER TABLE group_coaching_rooms
     ADD COLUMN stripe_price_id VARCHAR(100) NULL AFTER digistore_product_id,
     ADD COLUMN sales_page_text TEXT NULL AFTER stripe_price_id;
 
--- Buchungen / Käufe tracken
+-- Buchungen / Käufe tracken (room_id = INT UNSIGNED to match group_coaching_rooms.id)
 CREATE TABLE group_coaching_bookings (
-    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
-    room_id         BIGINT NOT NULL,
+    id              INT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+    room_id         INT UNSIGNED NOT NULL,
     user_id         BIGINT NOT NULL,
     webapp_id       BIGINT NOT NULL,
     payment_provider ENUM('free','stripe','digistore24') NOT NULL,
