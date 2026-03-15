@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Post Controller v2.3
- * v2.3: + Salespage-URL bei verlinkten Kursen/Webinaren im Feed
+ * glulando.de — Post Controller v2.4
+ * v2.4: + image_url separate Spalte (Bild+Video gleichzeitig)
  */
 
 namespace Glulando\Controllers;
@@ -32,7 +32,7 @@ class PostController
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts p WHERE {$where}", $binds);
 
         $posts = $this->db->query(
-            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type,
+            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url,
                     p.likes_count, p.comments_count, p.is_pinned, p.created_at,
                     p.linked_type, p.linked_id,
                     u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
@@ -51,9 +51,7 @@ class PostController
             foreach ($rows as $r) { $reactionCounts[$r->post_id][$r->reaction_type] = (int) $r->cnt; }
         }
 
-        // Salespage-URLs für verlinkte Inhalte sammeln
         $salespageUrls = $this->resolveSalespageUrls($posts, $webapp->id);
-
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
 
@@ -74,40 +72,23 @@ class PostController
         ]);
     }
 
-    /** Resolve salespage URLs for linked courses/webinars */
     private function resolveSalespageUrls(array $posts, int $webappId): array
     {
-        $urls = [];
-        $courseIds = []; $webinarIds = [];
+        $urls = []; $courseIds = []; $webinarIds = [];
         foreach ($posts as $p) {
             if (($p->linked_type ?? null) === 'course' && $p->linked_id) $courseIds[] = (int) $p->linked_id;
             if (($p->linked_type ?? null) === 'webinar' && $p->linked_id) $webinarIds[] = (int) $p->linked_id;
         }
-
-        // Kurse → salespage_id → landing_pages.slug
         if (!empty($courseIds)) {
             $ph = implode(',', array_fill(0, count($courseIds), '?'));
-            $rows = $this->db->query(
-                "SELECT c.id, lp.slug FROM courses c LEFT JOIN landing_pages lp ON lp.id = c.salespage_id WHERE c.id IN ({$ph}) AND c.webapp_id = ?",
-                array_merge($courseIds, [$webappId])
-            );
-            foreach ($rows as $r) {
-                if ($r->slug) $urls['course:' . $r->id] = '/p/' . $r->slug;
-            }
+            $rows = $this->db->query("SELECT c.id, lp.slug FROM courses c LEFT JOIN landing_pages lp ON lp.id = c.salespage_id WHERE c.id IN ({$ph}) AND c.webapp_id = ?", array_merge($courseIds, [$webappId]));
+            foreach ($rows as $r) { if ($r->slug) $urls['course:' . $r->id] = '/p/' . $r->slug; }
         }
-
-        // Webinare → slug (Landing Page ist /webinar/{slug})
         if (!empty($webinarIds)) {
             $ph = implode(',', array_fill(0, count($webinarIds), '?'));
-            $rows = $this->db->query(
-                "SELECT id, slug FROM webinars WHERE id IN ({$ph}) AND webapp_id = ?",
-                array_merge($webinarIds, [$webappId])
-            );
-            foreach ($rows as $r) {
-                if ($r->slug) $urls['webinar:' . $r->id] = '/webinar/' . $r->slug;
-            }
+            $rows = $this->db->query("SELECT id, slug FROM webinars WHERE id IN ({$ph}) AND webapp_id = ?", array_merge($webinarIds, [$webappId]));
+            foreach ($rows as $r) { if ($r->slug) $urls['webinar:' . $r->id] = '/webinar/' . $r->slug; }
         }
-
         return $urls;
     }
 
@@ -118,18 +99,19 @@ class PostController
         $content = trim($input['content'] ?? '');
         $mediaUrl = $input['media_url'] ?? null;
         $mediaType = $input['media_type'] ?? 'none';
-        if (empty($content) && empty($mediaUrl)) Response::error('Post braucht entweder Text oder ein Bild.', 422);
+        $imageUrl = $input['image_url'] ?? null;
+
+        if (empty($content) && empty($mediaUrl) && empty($imageUrl)) Response::error('Post braucht Text, Bild oder Video.', 422);
         if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) Response::error('Max ' . self::MAX_CONTENT_LENGTH . ' Zeichen.', 422);
         if (!in_array($mediaType, ['image', 'video', 'none'])) $mediaType = 'none';
         if ($mediaType !== 'none' && empty($mediaUrl)) $mediaType = 'none';
 
-        // linked content from direct post
         $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl','coaching']) ? $input['linked_type'] : null;
         $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
 
         $postId = $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
-            [$webapp->id, $user->sub, $content, $mediaUrl, $mediaType, $linkedType, $linkedId]
+            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
+            [$webapp->id, $user->sub, $content, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]
         );
 
         $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
@@ -150,14 +132,12 @@ class PostController
         $commentItems = array_map(fn($c) => ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'is_mine' => (int) $c->user_id === (int) $user->sub, 'author' => ['id' => $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role], 'created_at' => $c->created_at], $comments);
 
         $postData = $this->formatPost($post, $user->sub, $myLike->reaction_type ?? null, $counts);
-        // Salespage URL
         if ($post->linked_type && $post->linked_id) {
             $urls = $this->resolveSalespageUrls([$post], $webapp->id);
             $postData['linked_type'] = $post->linked_type;
             $postData['linked_id'] = $post->linked_id;
             $postData['salespage_url'] = $urls[$post->linked_type . ':' . $post->linked_id] ?? null;
         }
-
         Response::success(['post' => $postData, 'comments' => $commentItems]);
     }
 
@@ -207,7 +187,8 @@ class PostController
     {
         return [
             'id' => $post->id, 'content' => $post->content, 'media_url' => $post->media_url,
-            'media_type' => $post->media_type, 'likes_count' => (int) $post->likes_count,
+            'media_type' => $post->media_type, 'image_url' => $post->image_url ?? null,
+            'likes_count' => (int) $post->likes_count,
             'comments_count' => (int) $post->comments_count, 'is_pinned' => (bool) ($post->is_pinned ?? 0),
             'liked_by_me' => $myReaction !== null, 'my_reaction' => $myReaction,
             'reaction_counts' => $reactionCounts, 'is_mine' => (int) $post->user_id === $currentUserId,
