@@ -1,12 +1,13 @@
 /**
- * glulando — Community Post Scheduler v2.0
- * Monatskalender + Recurring + Best-Time + Preview + Video + KI-Kommentare
+ * glulando — Community Post Scheduler v2.1
+ * Monatskalender + Recurring + Best-Time + Preview + Video + Voice + KI
  */
 
 Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, el) {
     Layout.setTitle('Post-Kalender');
     const today = new Date();
     let year = today.getFullYear(), month = today.getMonth();
+    const hasSR = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 
     el.innerHTML = `
     <div class="flex justify-between items-center mb-4 flex-wrap gap-2">
@@ -29,61 +30,75 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         </div>
     </div></div>
 
-    <div id="cal-modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:999;align-items:center;justify-content:center;padding:16px">
-        <div class="card" style="max-width:560px;width:100%;max-height:90vh;overflow-y:auto"><div class="card-body">
-            <h3 id="modal-title">Post planen</h3>
-            <textarea class="form-textarea" id="modal-content" rows="4" placeholder="Dein Post..." style="resize:vertical"></textarea>
+    <div id="cal-modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:999;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(4px)">
+        <div style="max-width:520px;width:100%;max-height:90vh;overflow-y:auto;background:var(--bg-card,#fff);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.2)">
+            <div style="padding:20px 24px 0">
+                <div class="flex justify-between items-center">
+                    <h3 id="modal-title" style="margin:0;font-size:18px">Post planen</h3>
+                    <button class="btn btn-ghost btn-sm" id="modal-close-x" style="font-size:18px;width:32px;height:32px;padding:0;border-radius:50%">✕</button>
+                </div>
+            </div>
+            <div style="padding:16px 24px 24px">
+                <div style="position:relative">
+                    <textarea class="form-textarea" id="modal-content" rows="4" placeholder="Was möchtest du teilen..." style="resize:vertical;border-radius:12px;padding-right:48px"></textarea>
+                    ${hasSR ? '<button type="button" id="modal-voice-btn" title="Spracheingabe" style="position:absolute;right:8px;bottom:8px;width:36px;height:36px;border-radius:50%;border:none;background:var(--bg-hover,#f3f4f6);cursor:pointer;font-size:18px;display:flex;align-items:center;justify-content:center;transition:all .2s">🎤</button>' : ''}
+                </div>
 
-            <div id="modal-video-area" style="margin-top:12px">
-                <label class="btn btn-ghost btn-sm" style="cursor:pointer">🎬 Video (max 50MB, Admin only, 3 Credits)
-                    <input type="file" id="modal-video-input" accept="video/mp4,video/webm,video/quicktime" style="display:none">
-                </label>
+                <div class="flex gap-2 mt-3 flex-wrap" style="font-size:13px">
+                    <label class="btn btn-ghost btn-sm" style="cursor:pointer;border-radius:10px">🎬 Video <span class="text-muted" style="font-size:11px;margin-left:4px">max 50MB · 3 Credits</span>
+                        <input type="file" id="modal-video-input" accept="video/mp4,video/webm,video/quicktime" style="display:none">
+                    </label>
+                </div>
                 <div id="modal-video-preview" style="display:none;margin-top:8px;position:relative">
-                    <video id="modal-video-el" style="max-height:150px;border-radius:8px" controls></video>
-                    <button class="btn btn-ghost btn-sm" id="modal-video-remove" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:28px;height:28px;padding:0">✕</button>
+                    <video id="modal-video-el" style="max-height:140px;border-radius:10px;width:100%;object-fit:cover" controls></video>
+                    <button class="btn btn-ghost btn-sm" id="modal-video-remove" style="position:absolute;top:6px;right:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:28px;height:28px;padding:0;font-size:14px">✕</button>
                 </div>
-            </div>
 
-            <div class="flex gap-2 mt-3 flex-wrap">
-                <div style="flex:1;min-width:130px"><label class="text-sm text-muted">Datum</label><input type="date" class="form-input" id="modal-date"></div>
-                <div style="flex:1;min-width:90px"><label class="text-sm text-muted">Uhrzeit</label><input type="time" class="form-input" id="modal-time" value="09:00"></div>
-            </div>
-            <div class="flex gap-2 mt-3 flex-wrap">
-                <div style="flex:1;min-width:130px"><label class="text-sm text-muted">Status</label>
-                    <select class="form-input" id="modal-status"><option value="scheduled">Geplant</option><option value="draft">Entwurf</option></select>
+                <div class="flex gap-3 mt-4 flex-wrap">
+                    <div style="flex:1;min-width:130px"><label class="text-sm text-muted" style="font-size:12px">Datum</label><input type="date" class="form-input" id="modal-date" style="border-radius:10px"></div>
+                    <div style="flex:1;min-width:100px"><label class="text-sm text-muted" style="font-size:12px">Uhrzeit</label><input type="time" class="form-input" id="modal-time" value="09:00" style="border-radius:10px"></div>
                 </div>
-                <div style="flex:1;min-width:130px"><label class="text-sm text-muted">Wiederholung</label>
-                    <select class="form-input" id="modal-recurrence">
-                        <option value="none">Einmalig</option><option value="daily">Täglich</option>
-                        <option value="weekly">Wöchentlich</option><option value="biweekly">Alle 2 Wochen</option>
-                        <option value="monthly">Monatlich</option>
-                    </select>
+                <div class="flex gap-3 mt-3 flex-wrap">
+                    <div style="flex:1;min-width:130px"><label class="text-sm text-muted" style="font-size:12px">Status</label>
+                        <select class="form-input" id="modal-status" style="border-radius:10px"><option value="scheduled">Geplant</option><option value="draft">Entwurf</option></select>
+                    </div>
+                    <div style="flex:1;min-width:130px"><label class="text-sm text-muted" style="font-size:12px">Wiederholung</label>
+                        <select class="form-input" id="modal-recurrence" style="border-radius:10px">
+                            <option value="none">Einmalig</option><option value="daily">Täglich</option>
+                            <option value="weekly">Wöchentlich</option><option value="biweekly">Alle 2 Wochen</option>
+                            <option value="monthly">Monatlich</option>
+                        </select>
+                    </div>
                 </div>
-            </div>
-            <div id="recurrence-end-wrap" style="display:none" class="mt-2">
-                <label class="text-sm text-muted">Wiederholung endet am</label>
-                <input type="date" class="form-input" id="modal-recurrence-end">
-            </div>
+                <div id="recurrence-end-wrap" style="display:none" class="mt-2">
+                    <label class="text-sm text-muted" style="font-size:12px">Wiederholung endet am</label>
+                    <input type="date" class="form-input" id="modal-recurrence-end" style="border-radius:10px">
+                </div>
 
-            <div id="modal-preview" style="display:none;margin-top:16px;border:1px solid var(--border);border-radius:12px;padding:16px;">
-                <div class="text-sm text-muted mb-2">👁️ Feed-Vorschau:</div>
-                <div class="flex items-center gap-3 mb-2">
-                    <div class="avatar" style="width:36px;height:36px;font-size:14px">${(State.user?.name||'A')[0].toUpperCase()}</div>
-                    <div><div class="font-semibold" style="font-size:14px">${H.esc(State.user?.name||'Admin')}</div><div class="text-sm text-muted">Gerade eben</div></div>
+                <div id="modal-preview" style="display:none;margin-top:16px;border:1px solid var(--border);border-radius:12px;padding:16px;background:var(--bg-hover,#fafafa)">
+                    <div class="text-sm text-muted mb-2">👁️ Feed-Vorschau</div>
+                    <div class="flex items-center gap-3 mb-2">
+                        <div class="avatar" style="width:36px;height:36px;font-size:14px">${(State.user?.name||'A')[0].toUpperCase()}</div>
+                        <div><div class="font-semibold" style="font-size:14px">${H.esc(State.user?.name||'Admin')}</div><div class="text-sm text-muted">Gerade eben</div></div>
+                    </div>
+                    <div id="preview-text" style="white-space:pre-wrap;line-height:1.5"></div>
+                    <div id="preview-video" style="display:none;margin-top:8px"><video style="max-width:100%;border-radius:8px;max-height:200px" controls></video></div>
                 </div>
-                <div id="preview-text" style="white-space:pre-wrap;line-height:1.5"></div>
-                <div id="preview-video" style="display:none;margin-top:8px"><video style="max-width:100%;border-radius:8px;max-height:200px" controls></video></div>
-            </div>
 
-            <div class="flex gap-2 mt-4 justify-end flex-wrap">
-                <button class="btn btn-ghost btn-sm" id="modal-cancel">Abbrechen</button>
-                <button class="btn btn-ghost btn-sm" id="modal-preview-toggle">👁️</button>
-                <button class="btn btn-ghost btn-sm" id="modal-ai">✨ KI</button>
-                <button class="btn btn-ghost btn-sm text-danger" id="modal-delete" style="display:none">🗑️</button>
-                <button class="btn btn-ghost btn-sm" id="modal-publish-now" style="display:none">🚀</button>
-                <button class="btn btn-primary btn-sm" id="modal-save">Speichern</button>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:20px;padding-top:16px;border-top:1px solid var(--border)">
+                    <div class="flex gap-2">
+                        <button class="btn btn-ghost btn-sm" id="modal-cancel" style="border-radius:10px">Abbrechen</button>
+                        <button class="btn btn-ghost btn-sm text-danger" id="modal-delete" style="display:none;border-radius:10px">🗑️</button>
+                    </div>
+                    <div class="flex gap-2">
+                        <button class="btn btn-ghost btn-sm" id="modal-preview-toggle" style="border-radius:10px">👁️</button>
+                        <button class="btn btn-ghost btn-sm" id="modal-publish-now" style="display:none;border-radius:10px">🚀</button>
+                        <button class="btn btn-ghost btn-sm" id="modal-ai" style="border-radius:10px">✨ KI</button>
+                        <button class="btn btn-primary btn-sm" id="modal-save" style="border-radius:10px;min-width:100px">Speichern</button>
+                    </div>
+                </div>
             </div>
-        </div></div>
+        </div>
     </div>`;
 
     let calData = {}, editId = null, videoUrl = null;
@@ -91,12 +106,45 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     const DAYS = ['Mo','Di','Mi','Do','Fr','Sa','So'];
     const sC = {scheduled:'var(--primary)',published:'#22c55e',draft:'#9ca3af',failed:'#ef4444'};
 
-    // Recurrence toggle
+    // ── Voice Input ──
+    if (hasSR) {
+        const SRClass = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let vrec = null, vListening = false, vTimer = null;
+        const vBtn = el.querySelector('#modal-voice-btn');
+        const vTa = el.querySelector('#modal-content');
+
+        vBtn.onclick = () => {
+            if (vListening) { stopVoice(); return; }
+            vrec = new SRClass(); vrec.lang = 'de-DE'; vrec.continuous = true; vrec.interimResults = true;
+            vListening = true; vBtn.textContent = '⏹️';
+            vBtn.style.background = 'rgba(239,68,68,.15)';
+            vBtn.style.animation = 'voice-pulse 1.2s ease-in-out infinite';
+            let final = vTa.value || ''; if (final && !final.endsWith(' ')) final += ' ';
+            const resetT = () => { clearTimeout(vTimer); vTimer = setTimeout(stopVoice, 3500); };
+            vrec.onresult = e => {
+                let interim = '';
+                for (let i = e.resultIndex; i < e.results.length; i++) {
+                    if (e.results[i].isFinal) final += e.results[i][0].transcript; else interim = e.results[i][0].transcript;
+                }
+                vTa.value = final + interim; vTa.dispatchEvent(new Event('input', {bubbles:true})); resetT();
+            };
+            vrec.onerror = e => { if (e.error === 'no-speech') { resetT(); return; } stopVoice(); };
+            vrec.onend = () => { if (vListening) try { vrec.start(); } catch(_) { stopVoice(); } };
+            try { vrec.start(); resetT(); Toast.info('🎤 Sprich jetzt...'); } catch(_) { Toast.error('Mikrofon nicht verfügbar'); stopVoice(); }
+        };
+        function stopVoice() {
+            vListening = false; clearTimeout(vTimer);
+            try { vrec?.stop(); } catch(_) {} vrec = null;
+            vBtn.textContent = '🎤'; vBtn.style.background = ''; vBtn.style.animation = '';
+        }
+    }
+
+    // ── Recurrence toggle ──
     el.querySelector('#modal-recurrence').onchange = e => {
         el.querySelector('#recurrence-end-wrap').style.display = e.target.value === 'none' ? 'none' : 'block';
     };
 
-    // Video Upload
+    // ── Video Upload ──
     el.querySelector('#modal-video-input').onchange = async e => {
         const file = e.target.files[0]; if (!file) return;
         if (file.size > 50*1024*1024) { Toast.error('Max 50 MB'); return; }
@@ -105,18 +153,14 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         try {
             const res = await fetch(API.base+'/admin/upload/image', {method:'POST', headers:{'Authorization':`Bearer ${State.token}`}, credentials:'include', body:fd});
             const d = await res.json();
-            if (res.ok && d.data?.url) {
-                videoUrl = d.data.url;
-                el.querySelector('#modal-video-el').src = videoUrl;
-                el.querySelector('#modal-video-preview').style.display = 'block';
-                Toast.success('Video bereit!');
-            } else Toast.error('Upload fehlgeschlagen');
+            if (res.ok && d.data?.url) { videoUrl = d.data.url; el.querySelector('#modal-video-el').src = videoUrl; el.querySelector('#modal-video-preview').style.display = 'block'; Toast.success('Video bereit!'); }
+            else Toast.error('Upload fehlgeschlagen');
         } catch { Toast.error('Upload-Fehler'); }
         e.target.value = '';
     };
     el.querySelector('#modal-video-remove').onclick = () => { videoUrl = null; el.querySelector('#modal-video-preview').style.display = 'none'; };
 
-    // Preview Toggle
+    // ── Preview Toggle ──
     el.querySelector('#modal-preview-toggle').onclick = () => {
         const p = el.querySelector('#modal-preview');
         p.style.display = p.style.display === 'none' ? 'block' : 'none';
@@ -125,15 +169,13 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         else el.querySelector('#preview-video').style.display = 'none';
     };
 
-    // Best Time
+    // ── Best Time ──
     el.querySelector('#cal-best-time').onclick = async () => {
         const data = await API.get('/admin/scheduled-posts/best-time');
         if (!data?.suggestions?.length) { Toast.info('Noch keine Daten — poste zuerst ein paar Beiträge!'); return; }
-        const lines = data.suggestions.map(s => `${s.day} ${s.hour} (Engagement: ${s.engagement})`).join('\n');
-        Toast.success('Beste Zeiten:\n' + lines);
+        Toast.success('Beste Zeiten:\n' + data.suggestions.map(s => `${s.day} ${s.hour} (${s.engagement})`).join('\n'));
     };
 
-    // KI-Settings
     el.querySelector('#cal-ai-settings').onclick = () => Router.navigate('/admin/community-ai');
 
     async function loadMonth() {
@@ -153,42 +195,34 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         let html = '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;font-size:13px">';
         DAYS.forEach(d => html += `<div style="text-align:center;font-weight:600;padding:6px 0;color:var(--text-muted)">${d}</div>`);
         for (let i = 0; i < startDow; i++) html += '<div></div>';
-
         for (let d = 1; d <= lastDay; d++) {
             const ds = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-            const isT = ds === todayStr;
-            const posts = calData[ds] || [];
+            const isT = ds === todayStr, posts = calData[ds] || [];
             const bg = isT ? 'background:rgba(59,130,246,.08);' : '';
             const border = isT ? 'border:2px solid var(--primary);' : 'border:1px solid var(--border);';
-
             html += `<div class="cal-day" data-date="${ds}" style="${bg}${border}border-radius:8px;min-height:70px;padding:4px;cursor:pointer;transition:background .15s">`;
             html += `<div style="font-weight:${isT?'700':'500'};font-size:12px;${isT?'color:var(--primary)':''}">${d}</div>`;
             posts.forEach(p => {
                 const c = sC[p.status] || '#9ca3af';
-                const recBadge = p.recurrence && p.recurrence !== 'none' ? '🔁' : '';
-                html += `<div class="cal-post" data-id="${p.id}" style="background:${c}20;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;margin-top:2px;font-size:11px;line-height:1.3;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis" title="${H.esc(p.content)}">${recBadge}${H.esc(p.content.substring(0,28))}</div>`;
+                const rec = p.recurrence && p.recurrence !== 'none' ? '🔁' : '';
+                html += `<div class="cal-post" data-id="${p.id}" style="background:${c}20;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;margin-top:2px;font-size:11px;line-height:1.3;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis" title="${H.esc(p.content)}">${rec}${H.esc(p.content.substring(0,28))}</div>`;
             });
             html += '</div>';
         }
         html += '</div>';
         el.querySelector('#cal-grid').innerHTML = html;
-
-        el.querySelectorAll('.cal-day').forEach(d => {
-            d.addEventListener('click', e => { if (e.target.closest('.cal-post')) return; openModal(null, d.dataset.date); });
-        });
-        el.querySelectorAll('.cal-post').forEach(p => {
-            p.addEventListener('click', e => {
-                e.stopPropagation();
-                const date = p.closest('.cal-day').dataset.date;
-                const post = (calData[date]||[]).find(x => String(x.id) === String(p.dataset.id));
-                if (post) openModal(post, date);
-            });
-        });
+        el.querySelectorAll('.cal-day').forEach(d => d.addEventListener('click', e => { if (e.target.closest('.cal-post')) return; openModal(null, d.dataset.date); }));
+        el.querySelectorAll('.cal-post').forEach(p => p.addEventListener('click', e => {
+            e.stopPropagation();
+            const date = p.closest('.cal-day').dataset.date;
+            const post = (calData[date]||[]).find(x => String(x.id) === String(p.dataset.id));
+            if (post) openModal(post, date);
+        }));
     }
 
     function openModal(post, date) {
         editId = post?.id || null; videoUrl = post?.media_type === 'video' ? post.media_url : null;
-        const ov = el.querySelector('#cal-modal-overlay'); ov.style.display = 'flex';
+        el.querySelector('#cal-modal-overlay').style.display = 'flex';
         el.querySelector('#modal-title').textContent = editId ? 'Post bearbeiten' : 'Post planen';
         el.querySelector('#modal-content').value = post?.full_content || '';
         el.querySelector('#modal-date').value = date || '';
@@ -206,6 +240,7 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     function closeModal() { el.querySelector('#cal-modal-overlay').style.display = 'none'; editId = null; videoUrl = null; }
 
     el.querySelector('#modal-cancel').onclick = closeModal;
+    el.querySelector('#modal-close-x').onclick = closeModal;
     el.querySelector('#cal-modal-overlay').addEventListener('click', e => { if (e.target === el.querySelector('#cal-modal-overlay')) closeModal(); });
 
     el.querySelector('#modal-save').onclick = async () => {
@@ -214,14 +249,13 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         const scheduled_at = `${el.querySelector('#modal-date').value} ${el.querySelector('#modal-time').value}:00`;
         const body = { content, scheduled_at, status: el.querySelector('#modal-status').value, recurrence: el.querySelector('#modal-recurrence').value, recurrence_end: el.querySelector('#modal-recurrence-end').value || null };
         if (videoUrl) { body.media_url = videoUrl; body.media_type = 'video'; }
-
         const btn = el.querySelector('#modal-save'); btn.disabled = true;
         if (editId) { await API.patch(`/admin/scheduled-posts/${editId}`, body); Toast.success('Aktualisiert'); }
         else { await API.post('/admin/scheduled-posts', body); Toast.success('Post geplant!'); }
         btn.disabled = false; closeModal(); loadMonth();
     };
 
-    el.querySelector('#modal-delete').onclick = async () => { if (!confirm('Geplanten Post löschen? (inkl. Wiederholungen)')) return; await API.del(`/admin/scheduled-posts/${editId}`); Toast.success('Gelöscht'); closeModal(); loadMonth(); };
+    el.querySelector('#modal-delete').onclick = async () => { if (!confirm('Geplanten Post löschen?')) return; await API.del(`/admin/scheduled-posts/${editId}`); Toast.success('Gelöscht'); closeModal(); loadMonth(); };
     el.querySelector('#modal-publish-now').onclick = async () => { if (!confirm('Jetzt veröffentlichen?')) return; await API.post(`/admin/scheduled-posts/${editId}/publish`); Toast.success('Veröffentlicht!'); closeModal(); loadMonth(); };
 
     el.querySelector('#modal-ai').onclick = async () => {
@@ -260,27 +294,21 @@ Router.add('/admin/community-ai', async function(_, el) {
     <div class="card mb-4"><div class="card-body">
         <h3>KI-Kommentar-Agent</h3>
         <p class="text-muted mb-3">Der KI-Agent kommentiert Posts im Feed in deinem Stil — mit Wissen aus deiner Wissensdatenbank und passenden Produktempfehlungen.</p>
-
         <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-enabled" ${cfg.enabled?'checked':''}> KI-Agent aktiviert</label>
         <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-auto" ${cfg.auto_comment?'checked':''}> Automatische Kommentare (Cron)</label>
         <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-products" ${cfg.recommend_products!=0?'checked':''}> Produktempfehlungen erlauben</label>
         <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-rag" ${cfg.use_rag!=0?'checked':''}> Wissensdatenbank (RAG) nutzen</label>
-
         <div class="mt-3"><label class="text-sm text-muted">Max Kommentare pro Tag</label>
             <input type="number" class="form-input" id="ai-max" value="${cfg.max_comments_per_day||10}" min="1" max="50" style="max-width:120px">
         </div>
-
-        <div class="mt-3"><label class="text-sm text-muted">Dein Stil (z.B. "warm, motivierend, direkt")</label>
+        <div class="mt-3"><label class="text-sm text-muted">Dein Stil</label>
             <input class="form-input" id="ai-style" value="${H.esc(cfg.comment_style||'')}" placeholder="warm, motivierend, mit Humor">
         </div>
-
-        <div class="mt-3"><label class="text-sm text-muted">Zusätzliche Anweisungen für den KI-Agent</label>
-            <textarea class="form-textarea" id="ai-prompt" rows="4" placeholder="z.B.: Erwaehne immer mein Coaching-Programm wenn jemand nach Hilfe fragt...">${H.esc(cfg.comment_prompt||'')}</textarea>
+        <div class="mt-3"><label class="text-sm text-muted">Zusätzliche Anweisungen</label>
+            <textarea class="form-textarea" id="ai-prompt" rows="4" placeholder="z.B.: Erwaehne immer mein Coaching-Programm...">${H.esc(cfg.comment_prompt||'')}</textarea>
         </div>
-
         <button class="btn btn-primary mt-4" id="save-ai-config">Speichern</button>
     </div></div>
-
     <div class="card"><div class="card-body">
         <h3>Kosten</h3>
         <p class="text-muted">Jeder KI-Kommentar kostet <strong>2 Credits</strong>. Video-Uploads kosten <strong>3 Credits</strong>.</p>
