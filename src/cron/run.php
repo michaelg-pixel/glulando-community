@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Cron Runner v1.4
+ * glulando.de — Cron Runner v1.5
+ * v1.5: + Scheduled Community Posts auto-publish
  * v1.4: Telefonie-Config von platform_settings laden (2-Stufen-Architektur)
- * v1.3: + Telefonie: Scheduled Calls + DSGVO-Löschfristen
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -56,6 +56,10 @@ if ($mode === 'hourly') {
         } catch (\Throwable $e) { echo "  Erinnerung Fehler #{$r->id}: " . $e->getMessage() . "\n"; }
     }
     echo "  Erinnerungen: " . count($reminders) . "\n";
+
+    // Scheduled Community Posts publizieren
+    publishScheduledPosts($db);
+
     processScheduledCalls($db);
 }
 
@@ -75,11 +79,37 @@ if ($mode === 'weekly') { syncStripePayoutFees($db); }
 echo "  Fertig.\n";
 
 // ═══════════════════════════════════════════════════
-// v1.4: SCHEDULED CALLS — Config von platform_settings
+// v1.5: SCHEDULED COMMUNITY POSTS
+// ═══════════════════════════════════════════════════
+function publishScheduledPosts(Database $db): void
+{
+    $pending = $db->query(
+        "SELECT * FROM scheduled_posts WHERE status = 'scheduled' AND scheduled_at <= NOW() ORDER BY scheduled_at ASC LIMIT 50"
+    );
+    if (empty($pending)) { echo "  Scheduled Posts: Keine\n"; return; }
+
+    $published = 0;
+    foreach ($pending as $sp) {
+        try {
+            $postId = $db->insert(
+                "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, NOW())",
+                [$sp->webapp_id, $sp->user_id, $sp->content, $sp->media_url, $sp->media_type]
+            );
+            $db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $sp->id]);
+            $published++;
+        } catch (\Throwable $e) {
+            $db->execute("UPDATE scheduled_posts SET status = 'failed' WHERE id = ?", [$sp->id]);
+            echo "  Scheduled Post #{$sp->id} Fehler: " . $e->getMessage() . "\n";
+        }
+    }
+    echo "  Scheduled Posts: {$published} veroeffentlicht\n";
+}
+
+// ═══════════════════════════════════════════════════
+// v1.4: SCHEDULED CALLS
 // ═══════════════════════════════════════════════════
 function processScheduledCalls(Database $db): void
 {
-    // v1.4: Plattform-Config einmal laden
     $pEnabled = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key`='telephony_enabled'");
     if (!$pEnabled || $pEnabled->value !== 'true') { echo "  Telefonie: Plattform nicht aktiv\n"; return; }
 
