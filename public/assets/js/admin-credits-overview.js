@@ -1,18 +1,49 @@
 /**
- * glulando — Admin Credits-Übersicht v1
+ * glulando — Admin Credits-Übersicht v1.1
+ * v1.1: Mobile-Optimierung
  * Zeigt Admins: Guthaben, monatliche Credits, Stripe-Nachkauf, Historie
  * SuperAdmin wird auf /superadmin/credits weitergeleitet (Marge-Kalkulator)
  */
 
 if (typeof Router !== 'undefined') {
     Router.add('/admin/credits', async function PageAdminCreditsOverview(_, el) {
-        // SuperAdmin → redirect zum Marge-Kalkulator
-        if (State.user?.role === 'superadmin') {
-            Router.navigate('/superadmin/credits');
-            return;
-        }
+        if (State.user?.role === 'superadmin') { Router.navigate('/superadmin/credits'); return; }
 
         Layout.setTitle('Meine Credits');
+
+        if (!document.getElementById('ac-mobile-style')) {
+            const st = document.createElement('style'); st.id = 'ac-mobile-style';
+            st.textContent = `
+.ac-pkg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;margin-bottom:24px}
+.ac-pkg-card{text-align:center;padding:24px;position:relative}
+.ac-pkg-credits{font-size:32px;font-weight:700;margin:8px 0}
+.ac-pkg-price{font-size:20px;font-weight:600}
+.ac-balance-value{font-size:36px}
+@media(max-width:768px){
+  .ac-pkg-grid{grid-template-columns:repeat(2,1fr);gap:10px}
+  .ac-pkg-card{padding:16px}
+  .ac-pkg-credits{font-size:24px;margin:4px 0}
+  .ac-pkg-price{font-size:16px}
+  .ac-pkg-card h3{font-size:14px}
+  .ac-pkg-card .text-xs{font-size:10px}
+  .ac-pkg-card .badge{font-size:9px!important;top:6px!important;right:6px!important;padding:2px 6px}
+  .ac-pkg-card .btn{font-size:13px;padding:8px 12px;min-height:38px}
+  .ac-balance-value{font-size:28px}
+}
+@media(max-width:480px){
+  .ac-pkg-grid{grid-template-columns:1fr}
+  .ac-pkg-card{display:flex;align-items:center;gap:12px;text-align:left;padding:14px 16px}
+  .ac-pkg-card h3{margin:0;font-size:14px}
+  .ac-pkg-credits{font-size:20px;margin:0}
+  .ac-pkg-price{font-size:14px}
+  .ac-pkg-info{flex:1;min-width:0}
+  .ac-pkg-card .btn{white-space:nowrap;flex-shrink:0;font-size:13px;padding:8px 14px}
+  .ac-pkg-card .badge{position:static!important;margin-left:6px;font-size:9px}
+  .ac-pkg-card .text-xs{display:none}
+}`;
+            document.head.appendChild(st);
+        }
+
         el.innerHTML = '<h1 class="page-title">💎 Meine Credits</h1><div id="ac-area"><div class="skeleton" style="height:400px"></div></div>';
 
         const [balance, packages, history] = await Promise.all([
@@ -33,7 +64,7 @@ if (typeof Router !== 'undefined') {
         <div class="kpi-grid mb-4">
             <div class="card kpi-card" style="border-left:4px solid #3B82F6;">
                 <div class="kpi-label">Verfuegbar</div>
-                <div class="kpi-value" style="font-size:36px;">${bal} 💎</div>
+                <div class="kpi-value ac-balance-value">${bal} 💎</div>
             </div>
             <div class="card kpi-card">
                 <div class="kpi-label">Monatlich</div>
@@ -51,7 +82,7 @@ if (typeof Router !== 'undefined') {
         </div>
 
         <h2 class="font-semibold mb-3" style="font-size:16px;">Credits nachkaufen</h2>
-        <div class="kpi-grid mb-6" id="ac-packages"></div>
+        <div class="ac-pkg-grid" id="ac-packages"></div>
 
         <h2 class="font-semibold mb-3" style="font-size:16px;">Transaktions-Historie</h2>
         <div class="card" id="ac-history"></div>`;
@@ -62,12 +93,13 @@ if (typeof Router !== 'undefined') {
         if (pkgs.length) {
             pkgArea.innerHTML = pkgs.map(p => {
                 const perCredit = p.credits > 0 ? (p.price_eur / p.credits).toFixed(3) : '0';
-                return `<div class="card" style="text-align:center;padding:24px;position:relative;">
-                    ${p.badge_text ? `<span class="badge badge-warning" style="position:absolute;top:12px;right:12px;font-size:11px;">${H.esc(p.badge_text)}</span>` : ''}
-                    <h3 style="margin-bottom:4px;">${H.esc(p.name)}</h3>
-                    <div style="font-size:32px;font-weight:700;margin:8px 0;">${p.credits} 💎</div>
-                    <div class="text-muted mb-1" style="font-size:20px;font-weight:600;">€${Number(p.price_eur).toFixed(2)}</div>
-                    <div class="text-xs text-muted mb-4">€${perCredit} pro Credit</div>
+                return `<div class="card ac-pkg-card">
+                    <div class="ac-pkg-info">
+                        <h3 style="margin-bottom:4px;">${H.esc(p.name)}${p.badge_text ? ` <span class="badge badge-warning" style="position:absolute;top:12px;right:12px;font-size:11px;">${H.esc(p.badge_text)}</span>` : ''}</h3>
+                        <div class="ac-pkg-credits">${p.credits} 💎</div>
+                        <div class="text-muted mb-1 ac-pkg-price">€${Number(p.price_eur).toFixed(2)}</div>
+                        <div class="text-xs text-muted mb-4">€${perCredit} pro Credit</div>
+                    </div>
                     <button class="btn btn-primary btn-block buy-pkg" data-id="${p.id}" data-name="${H.esc(p.name)}">Jetzt kaufen</button>
                 </div>`;
             }).join('');
@@ -75,7 +107,7 @@ if (typeof Router !== 'undefined') {
             pkgArea.innerHTML = '<div class="card" style="text-align:center;padding:32px;"><p class="text-muted">Keine Pakete verfuegbar.</p></div>';
         }
 
-        // Kauf-Handler (Stripe Checkout)
+        // Kauf-Handler
         pkgArea.querySelectorAll('.buy-pkg').forEach(btn => {
             btn.addEventListener('click', async () => {
                 btn.disabled = true;
@@ -83,11 +115,8 @@ if (typeof Router !== 'undefined') {
                 const res = await API.post('/credits/purchase', { package_id: parseInt(btn.dataset.id) });
                 if (res?.checkout_url) {
                     window.location.href = res.checkout_url;
-                } else if (res?.error) {
-                    Toast.error(res.error);
-                    btn.disabled = false; btn.textContent = 'Jetzt kaufen';
                 } else {
-                    Toast.error('Stripe Checkout konnte nicht gestartet werden.');
+                    Toast.error(res?.error || 'Stripe Checkout konnte nicht gestartet werden.');
                     btn.disabled = false; btn.textContent = 'Jetzt kaufen';
                 }
             });
@@ -98,7 +127,7 @@ if (typeof Router !== 'undefined') {
         const histArea = document.getElementById('ac-history');
         if (hist.length) {
             const typLabels = {
-                monthly_grant: '📅 Monatlich', launch_bonus: '🚀 Launch-Bonus',
+                monthly_grant: '📅 Monatlich', launch_bonus: '🚀 Bonus',
                 purchase: '💳 Zukauf', usage: '⚡ Verbrauch',
                 refund: '↩️ Erstattung', admin_adjustment: '🔧 Anpassung',
             };
