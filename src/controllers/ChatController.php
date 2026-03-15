@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Chat Controller v4.8 — Engagement Awareness
+ * glulando.de — Chat Controller v4.8.1 — Bugfix ?? in string interpolation
  * v4.8: KI-Agent kennt Achievements, Wochenziele, Buddies + begleitet den Member
  * v4.7: Telefonie-Awareness
  * v4.6: Removed query to non-existent landing_page_sections table
@@ -228,7 +228,7 @@ class ChatController
         $phoneBlock = $this->getTelephonyInstructions($webapp->id, $user->sub, $agent->agent_key);
         if ($phoneBlock) { $parts[] = $phoneBlock; }
 
-        // v4.8: Engagement-Kontext — Achievements, Ziele, Buddies
+        // v4.8: Engagement-Kontext
         if ($agent->agent_key === 'coach') {
             try {
                 $engagementBlock = MemberEngagementController::getAgentContext($user->sub, $webapp->id);
@@ -275,7 +275,7 @@ class ChatController
     {
         try {
             $config = $this->db->queryOne("SELECT setting_value FROM webapp_settings WHERE webapp_id = ? AND setting_key = 'telephony_config'", [$webappId]);
-        } catch (\Throwable) { return null; }
+        } catch (\Throwable $e) { return null; }
         if (!$config || empty($config->setting_value)) { return null; }
         $settings = json_decode($config->setting_value, true);
         if (empty($settings['provider'])) { return null; }
@@ -285,9 +285,9 @@ class ChatController
         $hasInbound = $consentMap['inbound_calls'] ?? false;
 
         $lines = ["KI-TELEFONIE (verfuegbar):"];
-        $lines[] = $hasInbound ? "STATUS: Telefonie aktiv. 📞 Button im Chat. 4 Credits/Min." : "STATUS: Noch nicht aktiviert. User kann 📞 Button klicken.";
+        $lines[] = $hasInbound ? "STATUS: Telefonie aktiv. 4 Credits/Min." : "STATUS: Noch nicht aktiviert.";
         if ($agentKey === 'coach') {
-            $lines[] = "Erwaehne Telefonie NUR wenn es zum Kontext passt (Motivation, komplexe Fragen).";
+            $lines[] = "Erwaehne Telefonie NUR wenn es zum Kontext passt.";
         }
         return implode("\n", $lines);
     }
@@ -392,7 +392,8 @@ class ChatController
     public function getMemory(array $params): void
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
-        Response::success(['memories' => $this->memory->getMemories($user->sub, $webapp->id), 'count' => count($this->memory->getMemories($user->sub, $webapp->id))]);
+        $mems = $this->memory->getMemories($user->sub, $webapp->id);
+        Response::success(['memories' => $mems, 'count' => count($mems)]);
     }
 
     public function clearMemory(array $params): void
@@ -418,9 +419,10 @@ class ChatController
         $lines = ["COACHING-LEITPLANKEN:"];
         $budget = self::SKILL_TOKEN_BUDGET;
         foreach ($skills as $s) {
-            $entry = "\n[{$catLabels[$s->category] ?? $s->category}] {$s->name}";
-            if (!empty($s->situation_hint)) $entry .= "\nSituation: {$s->situation_hint}";
-            $entry .= "\nAnweisung: {$s->instruction}";
+            $catLabel = $catLabels[$s->category] ?? $s->category;
+            $entry = "\n[" . $catLabel . "] " . $s->name;
+            if (!empty($s->situation_hint)) $entry .= "\nSituation: " . $s->situation_hint;
+            $entry .= "\nAnweisung: " . $s->instruction;
             if ($budget - mb_strlen($entry) < 0) break;
             $budget -= mb_strlen($entry);
             $lines[] = $entry;
@@ -465,13 +467,15 @@ class ChatController
         foreach ($caps as $c) $byCategory[$c['category']][] = $c;
         $lines = ["VERFUEGBARE FAEHIGKEITEN:"];
         foreach ($byCategory as $cat => $items) {
-            $lines[] = "\n" . ($catLabels[$cat] ?? ucfirst($cat)) . ":";
+            $catLabel = $catLabels[$cat] ?? ucfirst($cat);
+            $lines[] = "\n" . $catLabel . ":";
             $byKey = [];
             foreach ($items as $c) $byKey[$c['function_key']][] = $c;
             foreach ($byKey as $variants) {
                 usort($variants, fn($a, $b) => $a['credits'] - $b['credits']);
                 $b = $variants[0];
-                $lines[] = "  - {$b['function']} via {$b['provider']}" . ($b['credits'] > 0 ? " ({$b['credits']} Cr)" : '');
+                $cr = $b['credits'] > 0 ? " (" . $b['credits'] . " Cr)" : '';
+                $lines[] = "  - " . $b['function'] . " via " . $b['provider'] . $cr;
             }
         }
         $lines[] = "\nEmpfehle guenstigste Option. Nenne Kosten VOR Ausfuehrung.";
@@ -491,7 +495,7 @@ class ChatController
     private function getBehaviorRules(string $agentKey = 'coach'): string
     {
         $r = "STIL: Deutsch, warm, empathisch, du/dein. Namen nutzen. 200-400 Woerter. Markdown.\n";
-        $r .= "Immer: empathische Reaktion → konkrete Inhalte → Folgefrage/naechster Schritt.\n";
+        $r .= "Immer: empathische Reaktion, konkrete Inhalte, Folgefrage/naechster Schritt.\n";
         if ($agentKey === 'coach') $r .= "COACHING: Fragen statt nur Antworten. Kleine Siege feiern. Bei Blockaden: Verstaendnis + erster Schritt.\n";
         elseif ($agentKey === 'support') $r .= "SUPPORT: Freundlich, Schritt fuer Schritt loesen.\n";
         elseif ($agentKey === 'sales') $r .= "SALES: Beduerfnis zuerst, dann Empfehlung. Nutzen vor Preis.\n";
@@ -499,7 +503,22 @@ class ChatController
         return $r;
     }
 
-    private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
-    private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
-    private function getJsonInput(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
+    private function getAuthUser(): object
+    {
+        $u = $GLOBALS['auth_user'] ?? null;
+        if (!$u) { Response::error('Nicht autorisiert', 401); exit; }
+        return $u;
+    }
+
+    private function getWebApp(object $user): object
+    {
+        $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]);
+        if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; }
+        return $w;
+    }
+
+    private function getJsonInput(): array
+    {
+        return json_decode(file_get_contents('php://input'), true) ?: [];
+    }
 }
