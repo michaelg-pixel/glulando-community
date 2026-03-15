@@ -1,6 +1,6 @@
 /**
- * glulando — Community Post Scheduler v2.1
- * Monatskalender + Recurring + Best-Time + Preview + Video + Voice + KI
+ * glulando — Community Post Scheduler v2.2
+ * Kalender + Recurring + Best-Time + Preview + Video + Voice + KI + Content-Linking
  */
 
 Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, el) {
@@ -45,13 +45,30 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
                 </div>
 
                 <div class="flex gap-2 mt-3 flex-wrap" style="font-size:13px">
-                    <label class="btn btn-ghost btn-sm" style="cursor:pointer;border-radius:10px">🎬 Video <span class="text-muted" style="font-size:11px;margin-left:4px">max 50MB · 3 Credits</span>
+                    <label class="btn btn-ghost btn-sm" style="cursor:pointer;border-radius:10px">🎬 Video <span class="text-muted" style="font-size:11px;margin-left:4px">max 50MB · 3 Cr.</span>
                         <input type="file" id="modal-video-input" accept="video/mp4,video/webm,video/quicktime" style="display:none">
                     </label>
+                    <button class="btn btn-ghost btn-sm" id="modal-link-content" style="border-radius:10px">📚 Inhalt verknüpfen</button>
                 </div>
                 <div id="modal-video-preview" style="display:none;margin-top:8px;position:relative">
                     <video id="modal-video-el" style="max-height:140px;border-radius:10px;width:100%;object-fit:cover" controls></video>
                     <button class="btn btn-ghost btn-sm" id="modal-video-remove" style="position:absolute;top:6px;right:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:28px;height:28px;padding:0;font-size:14px">✕</button>
+                </div>
+
+                <!-- Content Picker -->
+                <div id="content-picker" style="display:none;margin-top:10px;border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--bg-hover,#fafafa)">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-sm font-semibold">Inhalt auswählen</span>
+                        <button class="btn btn-ghost btn-sm" id="content-picker-close" style="width:24px;height:24px;padding:0;font-size:14px;border-radius:50%">✕</button>
+                    </div>
+                    <div id="content-picker-list" style="max-height:180px;overflow-y:auto"><div class="text-sm text-muted">Lade...</div></div>
+                </div>
+                <!-- Linked Content Badge -->
+                <div id="linked-badge" style="display:none;margin-top:10px;padding:10px 14px;border-radius:10px;background:linear-gradient(135deg,rgba(59,130,246,.08),rgba(139,92,246,.08));border:1px solid rgba(59,130,246,.2);font-size:13px">
+                    <div class="flex justify-between items-center">
+                        <div><span id="linked-icon"></span> <strong id="linked-name"></strong> <span class="text-muted" id="linked-type-label"></span></div>
+                        <button class="btn btn-ghost btn-sm" id="linked-remove" style="width:24px;height:24px;padding:0;font-size:12px;border-radius:50%">✕</button>
+                    </div>
                 </div>
 
                 <div class="flex gap-3 mt-4 flex-wrap">
@@ -101,48 +118,77 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         </div>
     </div>`;
 
-    let calData = {}, editId = null, videoUrl = null;
+    let calData = {}, editId = null, videoUrl = null, linkedContent = null, contentItems = null;
     const MONTHS = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
     const DAYS = ['Mo','Di','Mi','Do','Fr','Sa','So'];
     const sC = {scheduled:'var(--primary)',published:'#22c55e',draft:'#9ca3af',failed:'#ef4444'};
+    const typeIcons = {course:'🎓',webinar:'🎙️',vsl:'🎬'};
+    const typeLabels = {course:'Videokurs',webinar:'Webinar',vsl:'VSL'};
+
+    // ── Content Linking ──
+    async function loadContentItems() {
+        if (contentItems) return contentItems;
+        const [courses, webinars, vsls] = await Promise.all([
+            API.get('/admin/courses').catch(()=>null),
+            API.get('/admin/webinars').catch(()=>null),
+            API.get('/admin/vsls').catch(()=>null)
+        ]);
+        contentItems = [];
+        (courses?.data||courses||[]).forEach(c => contentItems.push({id:c.id,type:'course',name:c.title||c.name,desc:c.description||''}));
+        (webinars?.data||webinars||[]).forEach(w => contentItems.push({id:w.id,type:'webinar',name:w.title||w.name,desc:w.description||''}));
+        (vsls?.data||vsls||[]).forEach(v => contentItems.push({id:v.id,type:'vsl',name:v.title||v.name,desc:v.description||''}));
+        return contentItems;
+    }
+
+    function renderLinkedBadge() {
+        const badge = el.querySelector('#linked-badge');
+        if (!linkedContent) { badge.style.display = 'none'; return; }
+        badge.style.display = 'block';
+        el.querySelector('#linked-icon').textContent = typeIcons[linkedContent.type]||'📄';
+        el.querySelector('#linked-name').textContent = linkedContent.name;
+        el.querySelector('#linked-type-label').textContent = `(${typeLabels[linkedContent.type]||linkedContent.type})`;
+    }
+    el.querySelector('#linked-remove').onclick = () => { linkedContent = null; renderLinkedBadge(); };
+
+    el.querySelector('#modal-link-content').onclick = async () => {
+        const picker = el.querySelector('#content-picker');
+        if (picker.style.display !== 'none') { picker.style.display = 'none'; return; }
+        picker.style.display = 'block';
+        const list = el.querySelector('#content-picker-list');
+        list.innerHTML = '<div class="text-sm text-muted">Lade...</div>';
+        const items = await loadContentItems();
+        if (!items.length) { list.innerHTML = '<div class="text-sm text-muted">Noch keine Kurse, Webinare oder VSLs erstellt.</div>'; return; }
+        list.innerHTML = items.map(it => `<div class="content-pick-item" data-idx="${items.indexOf(it)}" style="padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:8px;transition:background .15s;margin-bottom:2px" onmouseover="this.style.background='var(--bg-hover,#f3f4f6)'" onmouseout="this.style.background=''">
+            <span style="font-size:18px">${typeIcons[it.type]||'📄'}</span>
+            <div style="min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${H.esc(it.name)}</div><div class="text-muted" style="font-size:11px">${typeLabels[it.type]}</div></div>
+        </div>`).join('');
+        list.querySelectorAll('.content-pick-item').forEach(item => item.onclick = () => {
+            linkedContent = items[parseInt(item.dataset.idx)];
+            renderLinkedBadge(); picker.style.display = 'none';
+        });
+    };
+    el.querySelector('#content-picker-close').onclick = () => el.querySelector('#content-picker').style.display = 'none';
 
     // ── Voice Input ──
     if (hasSR) {
         const SRClass = window.SpeechRecognition || window.webkitSpeechRecognition;
         let vrec = null, vListening = false, vTimer = null;
-        const vBtn = el.querySelector('#modal-voice-btn');
-        const vTa = el.querySelector('#modal-content');
-
+        const vBtn = el.querySelector('#modal-voice-btn'), vTa = el.querySelector('#modal-content');
         vBtn.onclick = () => {
             if (vListening) { stopVoice(); return; }
             vrec = new SRClass(); vrec.lang = 'de-DE'; vrec.continuous = true; vrec.interimResults = true;
-            vListening = true; vBtn.textContent = '⏹️';
-            vBtn.style.background = 'rgba(239,68,68,.15)';
-            vBtn.style.animation = 'voice-pulse 1.2s ease-in-out infinite';
+            vListening = true; vBtn.textContent = '⏹️'; vBtn.style.background = 'rgba(239,68,68,.15)'; vBtn.style.animation = 'voice-pulse 1.2s ease-in-out infinite';
             let final = vTa.value || ''; if (final && !final.endsWith(' ')) final += ' ';
             const resetT = () => { clearTimeout(vTimer); vTimer = setTimeout(stopVoice, 3500); };
-            vrec.onresult = e => {
-                let interim = '';
-                for (let i = e.resultIndex; i < e.results.length; i++) {
-                    if (e.results[i].isFinal) final += e.results[i][0].transcript; else interim = e.results[i][0].transcript;
-                }
-                vTa.value = final + interim; vTa.dispatchEvent(new Event('input', {bubbles:true})); resetT();
-            };
+            vrec.onresult = e => { let interim = ''; for (let i = e.resultIndex; i < e.results.length; i++) { if (e.results[i].isFinal) final += e.results[i][0].transcript; else interim = e.results[i][0].transcript; } vTa.value = final + interim; resetT(); };
             vrec.onerror = e => { if (e.error === 'no-speech') { resetT(); return; } stopVoice(); };
             vrec.onend = () => { if (vListening) try { vrec.start(); } catch(_) { stopVoice(); } };
             try { vrec.start(); resetT(); Toast.info('🎤 Sprich jetzt...'); } catch(_) { Toast.error('Mikrofon nicht verfügbar'); stopVoice(); }
         };
-        function stopVoice() {
-            vListening = false; clearTimeout(vTimer);
-            try { vrec?.stop(); } catch(_) {} vrec = null;
-            vBtn.textContent = '🎤'; vBtn.style.background = ''; vBtn.style.animation = '';
-        }
+        function stopVoice() { vListening = false; clearTimeout(vTimer); try { vrec?.stop(); } catch(_) {} vrec = null; vBtn.textContent = '🎤'; vBtn.style.background = ''; vBtn.style.animation = ''; }
     }
 
-    // ── Recurrence toggle ──
-    el.querySelector('#modal-recurrence').onchange = e => {
-        el.querySelector('#recurrence-end-wrap').style.display = e.target.value === 'none' ? 'none' : 'block';
-    };
+    el.querySelector('#modal-recurrence').onchange = e => el.querySelector('#recurrence-end-wrap').style.display = e.target.value === 'none' ? 'none' : 'block';
 
     // ── Video Upload ──
     el.querySelector('#modal-video-input').onchange = async e => {
@@ -160,52 +206,42 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     };
     el.querySelector('#modal-video-remove').onclick = () => { videoUrl = null; el.querySelector('#modal-video-preview').style.display = 'none'; };
 
-    // ── Preview Toggle ──
     el.querySelector('#modal-preview-toggle').onclick = () => {
-        const p = el.querySelector('#modal-preview');
-        p.style.display = p.style.display === 'none' ? 'block' : 'none';
+        const p = el.querySelector('#modal-preview'); p.style.display = p.style.display === 'none' ? 'block' : 'none';
         el.querySelector('#preview-text').textContent = el.querySelector('#modal-content').value;
-        if (videoUrl) { el.querySelector('#preview-video').style.display = 'block'; el.querySelector('#preview-video video').src = videoUrl; }
-        else el.querySelector('#preview-video').style.display = 'none';
+        if (videoUrl) { el.querySelector('#preview-video').style.display = 'block'; el.querySelector('#preview-video video').src = videoUrl; } else el.querySelector('#preview-video').style.display = 'none';
     };
 
-    // ── Best Time ──
     el.querySelector('#cal-best-time').onclick = async () => {
         const data = await API.get('/admin/scheduled-posts/best-time');
         if (!data?.suggestions?.length) { Toast.info('Noch keine Daten — poste zuerst ein paar Beiträge!'); return; }
         Toast.success('Beste Zeiten:\n' + data.suggestions.map(s => `${s.day} ${s.hour} (${s.engagement})`).join('\n'));
     };
-
     el.querySelector('#cal-ai-settings').onclick = () => Router.navigate('/admin/community-ai');
 
     async function loadMonth() {
         const key = `${year}-${String(month+1).padStart(2,'0')}`;
         el.querySelector('#cal-title').textContent = `${MONTHS[month]} ${year}`;
         const data = await API.get(`/admin/scheduled-posts?month=${key}`);
-        calData = data?.calendar || {};
-        renderGrid();
+        calData = data?.calendar || {}; renderGrid();
     }
 
     function renderGrid() {
-        const first = new Date(year, month, 1);
-        const lastDay = new Date(year, month+1, 0).getDate();
+        const first = new Date(year, month, 1), lastDay = new Date(year, month+1, 0).getDate();
         let startDow = first.getDay(); startDow = startDow === 0 ? 6 : startDow - 1;
         const todayStr = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
-
         let html = '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;font-size:13px">';
         DAYS.forEach(d => html += `<div style="text-align:center;font-weight:600;padding:6px 0;color:var(--text-muted)">${d}</div>`);
         for (let i = 0; i < startDow; i++) html += '<div></div>';
         for (let d = 1; d <= lastDay; d++) {
             const ds = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
             const isT = ds === todayStr, posts = calData[ds] || [];
-            const bg = isT ? 'background:rgba(59,130,246,.08);' : '';
-            const border = isT ? 'border:2px solid var(--primary);' : 'border:1px solid var(--border);';
-            html += `<div class="cal-day" data-date="${ds}" style="${bg}${border}border-radius:8px;min-height:70px;padding:4px;cursor:pointer;transition:background .15s">`;
+            html += `<div class="cal-day" data-date="${ds}" style="${isT?'background:rgba(59,130,246,.08);':''}${isT?'border:2px solid var(--primary);':'border:1px solid var(--border);'}border-radius:8px;min-height:70px;padding:4px;cursor:pointer">`;
             html += `<div style="font-weight:${isT?'700':'500'};font-size:12px;${isT?'color:var(--primary)':''}">${d}</div>`;
             posts.forEach(p => {
-                const c = sC[p.status] || '#9ca3af';
-                const rec = p.recurrence && p.recurrence !== 'none' ? '🔁' : '';
-                html += `<div class="cal-post" data-id="${p.id}" style="background:${c}20;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;margin-top:2px;font-size:11px;line-height:1.3;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis" title="${H.esc(p.content)}">${rec}${H.esc(p.content.substring(0,28))}</div>`;
+                const c = sC[p.status]||'#9ca3af', rec = p.recurrence && p.recurrence!=='none'?'🔁':'';
+                const lk = p.linked_type ? (typeIcons[p.linked_type]||''):'';
+                html += `<div class="cal-post" data-id="${p.id}" style="background:${c}20;border-left:3px solid ${c};border-radius:4px;padding:2px 4px;margin-top:2px;font-size:11px;line-height:1.3;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis" title="${H.esc(p.content)}">${rec}${lk}${H.esc(p.content.substring(0,26))}</div>`;
             });
             html += '</div>';
         }
@@ -213,81 +249,88 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         el.querySelector('#cal-grid').innerHTML = html;
         el.querySelectorAll('.cal-day').forEach(d => d.addEventListener('click', e => { if (e.target.closest('.cal-post')) return; openModal(null, d.dataset.date); }));
         el.querySelectorAll('.cal-post').forEach(p => p.addEventListener('click', e => {
-            e.stopPropagation();
-            const date = p.closest('.cal-day').dataset.date;
-            const post = (calData[date]||[]).find(x => String(x.id) === String(p.dataset.id));
+            e.stopPropagation(); const date = p.closest('.cal-day').dataset.date;
+            const post = (calData[date]||[]).find(x => String(x.id)===String(p.dataset.id));
             if (post) openModal(post, date);
         }));
     }
 
     function openModal(post, date) {
-        editId = post?.id || null; videoUrl = post?.media_type === 'video' ? post.media_url : null;
+        editId = post?.id||null; videoUrl = post?.media_type==='video'?post.media_url:null;
+        linkedContent = post?.linked_type ? {id:post.linked_id,type:post.linked_type,name:post.linked_name||'Verknüpft',desc:''} : null;
         el.querySelector('#cal-modal-overlay').style.display = 'flex';
         el.querySelector('#modal-title').textContent = editId ? 'Post bearbeiten' : 'Post planen';
-        el.querySelector('#modal-content').value = post?.full_content || '';
-        el.querySelector('#modal-date').value = date || '';
+        el.querySelector('#modal-content').value = post?.full_content||'';
+        el.querySelector('#modal-date').value = date||'';
         el.querySelector('#modal-time').value = post ? post.scheduled_at.substring(11,16) : '09:00';
-        el.querySelector('#modal-status').value = post?.status || 'scheduled';
-        el.querySelector('#modal-recurrence').value = post?.recurrence || 'none';
-        el.querySelector('#recurrence-end-wrap').style.display = (post?.recurrence && post.recurrence !== 'none') ? 'block' : 'none';
-        el.querySelector('#modal-delete').style.display = editId && post?.status !== 'published' ? 'inline-flex' : 'none';
-        el.querySelector('#modal-publish-now').style.display = editId && post?.status !== 'published' ? 'inline-flex' : 'none';
-        el.querySelector('#modal-save').style.display = post?.status === 'published' ? 'none' : 'inline-flex';
+        el.querySelector('#modal-status').value = post?.status||'scheduled';
+        el.querySelector('#modal-recurrence').value = post?.recurrence||'none';
+        el.querySelector('#recurrence-end-wrap').style.display = (post?.recurrence&&post.recurrence!=='none')?'block':'none';
+        el.querySelector('#modal-delete').style.display = editId&&post?.status!=='published'?'inline-flex':'none';
+        el.querySelector('#modal-publish-now').style.display = editId&&post?.status!=='published'?'inline-flex':'none';
+        el.querySelector('#modal-save').style.display = post?.status==='published'?'none':'inline-flex';
         el.querySelector('#modal-preview').style.display = 'none';
-        if (videoUrl) { el.querySelector('#modal-video-el').src = videoUrl; el.querySelector('#modal-video-preview').style.display = 'block'; }
-        else el.querySelector('#modal-video-preview').style.display = 'none';
+        el.querySelector('#content-picker').style.display = 'none';
+        renderLinkedBadge();
+        if (videoUrl) { el.querySelector('#modal-video-el').src=videoUrl; el.querySelector('#modal-video-preview').style.display='block'; }
+        else el.querySelector('#modal-video-preview').style.display='none';
     }
-    function closeModal() { el.querySelector('#cal-modal-overlay').style.display = 'none'; editId = null; videoUrl = null; }
+    function closeModal() { el.querySelector('#cal-modal-overlay').style.display='none'; editId=null; videoUrl=null; linkedContent=null; }
 
     el.querySelector('#modal-cancel').onclick = closeModal;
     el.querySelector('#modal-close-x').onclick = closeModal;
-    el.querySelector('#cal-modal-overlay').addEventListener('click', e => { if (e.target === el.querySelector('#cal-modal-overlay')) closeModal(); });
+    el.querySelector('#cal-modal-overlay').addEventListener('click', e => { if (e.target===el.querySelector('#cal-modal-overlay')) closeModal(); });
 
     el.querySelector('#modal-save').onclick = async () => {
         const content = el.querySelector('#modal-content').value.trim();
         if (!content) { Toast.error('Inhalt erforderlich'); return; }
         const scheduled_at = `${el.querySelector('#modal-date').value} ${el.querySelector('#modal-time').value}:00`;
-        const body = { content, scheduled_at, status: el.querySelector('#modal-status').value, recurrence: el.querySelector('#modal-recurrence').value, recurrence_end: el.querySelector('#modal-recurrence-end').value || null };
-        if (videoUrl) { body.media_url = videoUrl; body.media_type = 'video'; }
-        const btn = el.querySelector('#modal-save'); btn.disabled = true;
+        const body = { content, scheduled_at, status: el.querySelector('#modal-status').value, recurrence: el.querySelector('#modal-recurrence').value, recurrence_end: el.querySelector('#modal-recurrence-end').value||null };
+        if (videoUrl) { body.media_url=videoUrl; body.media_type='video'; }
+        if (linkedContent) { body.linked_type=linkedContent.type; body.linked_id=linkedContent.id; }
+        const btn = el.querySelector('#modal-save'); btn.disabled=true;
         if (editId) { await API.patch(`/admin/scheduled-posts/${editId}`, body); Toast.success('Aktualisiert'); }
         else { await API.post('/admin/scheduled-posts', body); Toast.success('Post geplant!'); }
-        btn.disabled = false; closeModal(); loadMonth();
+        btn.disabled=false; closeModal(); loadMonth();
     };
 
     el.querySelector('#modal-delete').onclick = async () => { if (!confirm('Geplanten Post löschen?')) return; await API.del(`/admin/scheduled-posts/${editId}`); Toast.success('Gelöscht'); closeModal(); loadMonth(); };
     el.querySelector('#modal-publish-now').onclick = async () => { if (!confirm('Jetzt veröffentlichen?')) return; await API.post(`/admin/scheduled-posts/${editId}/publish`); Toast.success('Veröffentlicht!'); closeModal(); loadMonth(); };
 
+    // ── KI mit Content-Kontext ──
     el.querySelector('#modal-ai').onclick = async () => {
         const ta = el.querySelector('#modal-content');
-        const text = ta.value.trim(); if (!text) { Toast.error('Schreibe zuerst etwas'); return; }
-        const btn = el.querySelector('#modal-ai'); btn.disabled = true; btn.textContent = '⏳...';
+        const text = ta.value.trim();
+        const btn = el.querySelector('#modal-ai'); btn.disabled=true; btn.textContent='⏳...';
+        let prompt;
+        if (linkedContent && !text) {
+            prompt = `Schreibe einen engagierenden Community-Post fuer meinen ${typeLabels[linkedContent.type]||linkedContent.type} "${linkedContent.name}". ${linkedContent.desc ? 'Beschreibung: '+linkedContent.desc : ''} Der Post soll Neugier wecken, einen klaren CTA haben und passende Hashtags enthalten. Antworte NUR mit dem Post-Text.`;
+        } else if (linkedContent && text) {
+            prompt = `Verbessere diesen Community-Post. Er bewirbt meinen ${typeLabels[linkedContent.type]} "${linkedContent.name}". Mach ihn klarer, engagierender, fuege einen CTA und Hashtags hinzu. Antworte NUR mit dem verbesserten Text:\n\n${text}`;
+        } else if (text) {
+            prompt = `Verbessere diesen Community-Post. Mach ihn klarer, engagierender und fuege passende Hashtags hinzu. Antworte NUR mit dem verbesserten Text:\n\n${text}`;
+        } else { Toast.error('Schreibe etwas oder verknüpfe einen Inhalt'); btn.disabled=false; btn.textContent='✨ KI'; return; }
         try {
-            const res = await API.post('/chat/message', { message: `Verbessere diesen Community-Post. Mach ihn klarer, engagierender und fuege passende Hashtags hinzu. Antworte NUR mit dem verbesserten Text:\n\n${text}`, agent: 'coach' });
-            if (res?.message) { ta.value = res.message; Toast.success('Verbessert!'); }
+            const res = await API.post('/chat/message', { message: prompt, agent: 'coach' });
+            if (res?.message) { ta.value=res.message; Toast.success(linkedContent&&!text?'Post generiert!':'Verbessert!'); }
         } catch { Toast.error('KI nicht verfuegbar'); }
-        btn.disabled = false; btn.textContent = '✨ KI';
+        btn.disabled=false; btn.textContent='✨ KI';
     };
 
-    el.querySelector('#cal-new-post').onclick = () => {
-        const ts = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
-        openModal(null, ts);
-    };
-    el.querySelector('#cal-prev').onclick = () => { month--; if (month < 0) { month = 11; year--; } loadMonth(); };
-    el.querySelector('#cal-next').onclick = () => { month++; if (month > 11) { month = 0; year++; } loadMonth(); };
-
+    el.querySelector('#cal-new-post').onclick = () => { openModal(null, `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`); };
+    el.querySelector('#cal-prev').onclick = () => { month--; if (month<0){month=11;year--;} loadMonth(); };
+    el.querySelector('#cal-next').onclick = () => { month++; if (month>11){month=0;year++;} loadMonth(); };
     await loadMonth();
 }, { auth: true, role: 'admin' });
 
 // ═══════════════════════════════════════════════════
-// KI-Einstellungen Seite
+// KI-Einstellungen
 // ═══════════════════════════════════════════════════
 Router.add('/admin/community-ai', async function(_, el) {
     Layout.setTitle('Community KI');
     el.innerHTML = '<div class="skeleton" style="height:200px"></div>';
     const data = await API.get('/admin/community-ai/config');
     const cfg = data?.config || {};
-
     el.innerHTML = `
     <a href="/admin/community-calendar" data-link class="btn btn-ghost btn-sm mb-3">← Post-Kalender</a>
     <h1 class="page-title">🤖 Community KI-Einstellungen</h1>
@@ -299,32 +342,21 @@ Router.add('/admin/community-ai', async function(_, el) {
         <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-products" ${cfg.recommend_products!=0?'checked':''}> Produktempfehlungen erlauben</label>
         <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-rag" ${cfg.use_rag!=0?'checked':''}> Wissensdatenbank (RAG) nutzen</label>
         <div class="mt-3"><label class="text-sm text-muted">Max Kommentare pro Tag</label>
-            <input type="number" class="form-input" id="ai-max" value="${cfg.max_comments_per_day||10}" min="1" max="50" style="max-width:120px">
-        </div>
+            <input type="number" class="form-input" id="ai-max" value="${cfg.max_comments_per_day||10}" min="1" max="50" style="max-width:120px"></div>
         <div class="mt-3"><label class="text-sm text-muted">Dein Stil</label>
-            <input class="form-input" id="ai-style" value="${H.esc(cfg.comment_style||'')}" placeholder="warm, motivierend, mit Humor">
-        </div>
+            <input class="form-input" id="ai-style" value="${H.esc(cfg.comment_style||'')}" placeholder="warm, motivierend, mit Humor"></div>
         <div class="mt-3"><label class="text-sm text-muted">Zusätzliche Anweisungen</label>
-            <textarea class="form-textarea" id="ai-prompt" rows="4" placeholder="z.B.: Erwaehne immer mein Coaching-Programm...">${H.esc(cfg.comment_prompt||'')}</textarea>
-        </div>
+            <textarea class="form-textarea" id="ai-prompt" rows="4" placeholder="z.B.: Erwaehne immer mein Coaching-Programm...">${H.esc(cfg.comment_prompt||'')}</textarea></div>
         <button class="btn btn-primary mt-4" id="save-ai-config">Speichern</button>
     </div></div>
-    <div class="card"><div class="card-body">
-        <h3>Kosten</h3>
-        <p class="text-muted">Jeder KI-Kommentar kostet <strong>2 Credits</strong>. Video-Uploads kosten <strong>3 Credits</strong>.</p>
-    </div></div>`;
-
+    <div class="card"><div class="card-body"><h3>Kosten</h3><p class="text-muted">Jeder KI-Kommentar kostet <strong>2 Credits</strong>. Video-Uploads kosten <strong>3 Credits</strong>.</p></div></div>`;
     el.querySelector('#save-ai-config').onclick = async () => {
-        const body = {
-            enabled: el.querySelector('#ai-enabled').checked ? 1 : 0,
-            auto_comment: el.querySelector('#ai-auto').checked ? 1 : 0,
-            recommend_products: el.querySelector('#ai-products').checked ? 1 : 0,
-            use_rag: el.querySelector('#ai-rag').checked ? 1 : 0,
-            max_comments_per_day: parseInt(el.querySelector('#ai-max').value) || 10,
-            comment_style: el.querySelector('#ai-style').value.trim(),
-            comment_prompt: el.querySelector('#ai-prompt').value.trim(),
-        };
-        await API.post('/admin/community-ai/config', body);
+        await API.post('/admin/community-ai/config', {
+            enabled: el.querySelector('#ai-enabled').checked?1:0, auto_comment: el.querySelector('#ai-auto').checked?1:0,
+            recommend_products: el.querySelector('#ai-products').checked?1:0, use_rag: el.querySelector('#ai-rag').checked?1:0,
+            max_comments_per_day: parseInt(el.querySelector('#ai-max').value)||10,
+            comment_style: el.querySelector('#ai-style').value.trim(), comment_prompt: el.querySelector('#ai-prompt').value.trim()
+        });
         Toast.success('KI-Einstellungen gespeichert!');
     };
 }, { auth: true, role: 'admin' });
