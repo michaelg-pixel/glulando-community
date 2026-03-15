@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Member Routes v4.6 (Auth Required)
+ * glulando — Member Routes v4.7 (Auth Required)
+ * v4.7: + Engagement routes (achievements, goals, weekly report, buddies, tour)
  * v4.6: + Dashboard Widget CRUD routes
- * v4.5: + Post-Bookmark routes
  */
 
 use Glulando\Controllers\AuthController;
@@ -41,6 +41,7 @@ use Glulando\Controllers\CertificateController;
 use Glulando\Controllers\ProductAgentController;
 use Glulando\Controllers\TelephonyController;
 use Glulando\Controllers\CommunityAiController;
+use Glulando\Controllers\MemberEngagementController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -65,6 +66,17 @@ return function ($router) {
         $r->post('/dashboard/widgets', [WebAppController::class, 'addWidget']);
         $r->delete('/dashboard/widgets', [WebAppController::class, 'removeWidget']);
         $r->patch('/dashboard/widgets/reorder', [WebAppController::class, 'reorderWidgets']);
+
+        // Member Engagement (Achievements, Goals, Weekly Report, Buddies, Tour)
+        $r->get('/engagement/achievements', [MemberEngagementController::class, 'achievements']);
+        $r->get('/engagement/weekly-report', [MemberEngagementController::class, 'weeklyReport']);
+        $r->get('/engagement/goals', [MemberEngagementController::class, 'getGoals']);
+        $r->post('/engagement/goals', [MemberEngagementController::class, 'createGoal']);
+        $r->patch('/engagement/goals/{id}', [MemberEngagementController::class, 'updateGoal']);
+        $r->delete('/engagement/goals/{id}', [MemberEngagementController::class, 'deleteGoal']);
+        $r->get('/engagement/buddies', [MemberEngagementController::class, 'buddies']);
+        $r->get('/engagement/tour-status', [MemberEngagementController::class, 'tourStatus']);
+        $r->post('/engagement/tour-complete', [MemberEngagementController::class, 'tourComplete']);
 
         $r->get('/affiliate/dashboard', [AffiliateController::class, 'dashboard']);
         $r->post('/affiliate/register', [AffiliateController::class, 'register']);
