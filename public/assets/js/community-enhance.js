@@ -1,6 +1,6 @@
 /**
- * glulando — Community Feed Enhance v1.6
- * v1.6: Salespage-Link bei verknüpften Kursen/Webinaren
+ * glulando — Community Feed Enhance v1.7
+ * v1.7: Berechtigungen (Edit/Delete nur eigene), Bookmark, Bild+Video im Feed
  */
 
 const REACTIONS = {like:'❤️', fire:'🔥', lightbulb:'💡', clap:'👏', target:'🎯'};
@@ -28,7 +28,7 @@ function renderSalespageBadge(p) {
     if (!p.salespage_url || !p.linked_type) return '';
     const ic = LINKED_ICONS[p.linked_type] || '📄';
     const label = LINKED_LABELS[p.linked_type] || 'Mehr erfahren';
-    return `<div style="margin:12px 0 4px"><a href="${H.esc(p.salespage_url)}" data-link style="display:inline-flex;align-items:center;gap:8px;padding:10px 18px;background:linear-gradient(135deg,rgba(59,130,246,.08),rgba(139,92,246,.08));border:1px solid rgba(59,130,246,.2);border-radius:12px;text-decoration:none;color:var(--text);font-size:14px;font-weight:600;transition:all .15s" onmouseover="this.style.borderColor='var(--primary)';this.style.background='linear-gradient(135deg,rgba(59,130,246,.15),rgba(139,92,246,.15)'" onmouseout="this.style.borderColor='rgba(59,130,246,.2)';this.style.background='linear-gradient(135deg,rgba(59,130,246,.08),rgba(139,92,246,.08)'">${ic} ${label} →</a></div>`;
+    return `<div style="margin:12px 0 4px"><a href="${H.esc(p.salespage_url)}" data-link style="display:inline-flex;align-items:center;gap:8px;padding:10px 18px;background:linear-gradient(135deg,rgba(59,130,246,.08),rgba(139,92,246,.08));border:1px solid rgba(59,130,246,.2);border-radius:12px;text-decoration:none;color:var(--text);font-size:14px;font-weight:600;transition:all .15s" onmouseover="this.style.borderColor='var(--primary)'" onmouseout="this.style.borderColor='rgba(59,130,246,.2)'">${ic} ${label} →</a></div>`;
 }
 
 function reactionBar(postId, myReaction, counts) {
@@ -40,16 +40,29 @@ function reactionBar(postId, myReaction, counts) {
     </div>`;
 }
 
+function renderMedia(p) {
+    let html = '';
+    // image_url (separate Spalte) oder image via media_url
+    const imgSrc = p.image_url || (p.media_type === 'image' ? p.media_url : null);
+    const vidSrc = p.media_type === 'video' ? p.media_url : null;
+    if (imgSrc) html += `<div style="margin:12px 0"><img src="${H.esc(imgSrc)}" style="max-width:100%;max-height:400px;border-radius:8px;cursor:zoom-in" class="post-img" loading="lazy"></div>`;
+    if (vidSrc) html += `<div style="margin:12px 0"><video src="${H.esc(vidSrc)}" controls playsinline preload="metadata" style="max-width:100%;max-height:400px;border-radius:8px"></video></div>`;
+    return html;
+}
+
 Router.add('/feed', async function PageFeedEnhanced(_, el) {
     Layout.setTitle('Community');
     const isAdmin = State.user?.role==='admin'||State.user?.role==='superadmin';
     let page=1, loading=false, hasMore=true, mediaUrl=null, videoUrl=null, searchQuery='';
 
     el.innerHTML = `
-    <div class="flex justify-between items-center mb-4">
+    <div class="flex justify-between items-center mb-4 flex-wrap gap-2">
         <h1 class="page-title" style="margin:0">Community Feed</h1>
-        <div class="flex gap-2">${isAdmin?'<a href="/admin/community-calendar" data-link class="btn btn-ghost">📅 Kalender</a>':''}
-        <button class="btn btn-primary" id="new-post-toggle">${icon('plus')} Beitrag</button></div>
+        <div class="flex gap-2">
+            <a href="/feed/bookmarks" data-link class="btn btn-ghost btn-sm">🔖 Gemerkt</a>
+            ${isAdmin?'<a href="/admin/community-calendar" data-link class="btn btn-ghost btn-sm">📅 Kalender</a>':''}
+            <button class="btn btn-primary btn-sm" id="new-post-toggle">${icon('plus')} Beitrag</button>
+        </div>
     </div>
     <div id="feed-search-bar" class="mb-3" style="position:relative">
         <input class="form-input" id="feed-search" placeholder="Community durchsuchen... #hashtag" style="border-radius:12px;padding-left:36px;padding-right:36px">
@@ -132,13 +145,18 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
         const aInit=(p.author?.name||'?')[0].toUpperCase(),aName=H.esc(p.author?.name||'Unbekannt'),aRole=p.author?.role||'member';
         const badge=aRole==='admin'||aRole==='superadmin'?' <span class="badge badge-info" style="font-size:10px">Coach</span>':'';
         const pin=p.is_pinned?'<span class="badge badge-warning" style="font-size:10px;margin-left:6px">📌</span>':'';
-        let media='';
-        if(p.media_url&&p.media_type==='image')media=`<div style="margin:12px 0"><img src="${H.esc(p.media_url)}" style="max-width:100%;max-height:400px;border-radius:8px;cursor:zoom-in" class="post-img" loading="lazy"></div>`;
-        else if(p.media_url&&p.media_type==='video')media=`<div style="margin:12px 0"><video src="${H.esc(p.media_url)}" controls playsinline preload="metadata" style="max-width:100%;max-height:400px;border-radius:8px"></video></div>`;
+        const media = renderMedia(p);
         const salespageLink = renderSalespageBadge(p);
+        const bmActive = p.bookmarked_by_me;
+
+        // ── Berechtigungen: Edit/Delete NUR eigene Posts, Admin darf alles löschen ──
         const acts=[];
-        if(p.is_mine)acts.push(`<button class="btn btn-ghost btn-sm edit-post" data-id="${p.id}">✏️</button>`,`<button class="btn btn-ghost btn-sm delete-post" data-id="${p.id}">🗑️</button>`);
+        if(p.is_mine) acts.push(`<button class="btn btn-ghost btn-sm edit-post" data-id="${p.id}" title="Bearbeiten">✏️</button>`);
+        if(p.is_mine || isAdmin) acts.push(`<button class="btn btn-ghost btn-sm delete-post" data-id="${p.id}" title="Löschen">🗑️</button>`);
+        // Bookmark für ALLE
+        acts.push(`<button class="btn btn-ghost btn-sm bookmark-btn" data-id="${p.id}" title="${bmActive?'Gemerkt':'Merken'}" style="${bmActive?'color:var(--primary)':''}">${bmActive?'🔖':'🏷️'}</button>`);
         if(isAdmin){acts.push(`<button class="btn btn-ghost btn-sm pin-post" data-id="${p.id}">${p.is_pinned?'📌':'📍'}</button>`);acts.push(`<button class="btn btn-ghost btn-sm ai-comment-btn" data-id="${p.id}" title="KI-Kommentar">🤖</button>`);}
+
         const avatar=p.author?.avatar?`<img src="${H.esc(p.author.avatar)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;flex-shrink:0">`:`<div class="avatar" style="width:40px;height:40px;font-size:16px;flex-shrink:0">${aInit}</div>`;
         return `<div class="card feed-post mb-3" data-post-id="${p.id}"><div class="card-body">
             <div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1;min-width:0"><div class="font-semibold">${aName}${badge}${pin}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div><div class="flex gap-1">${acts.join('')}</div></div>
@@ -157,6 +175,12 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
                     return `<button class="react-btn" data-id="${b.dataset.id}" data-type="${k}" style="font-size:15px;padding:4px 8px;background:${active?'rgba(59,130,246,.12)':'var(--bg-hover,#f3f4f6)'};border:1px solid ${active?'var(--primary)':'transparent'};border-radius:20px;cursor:pointer;display:inline-flex;align-items:center;gap:3px;transition:all .15s;line-height:1">${v}${c?`<span style="font-size:11px;font-weight:600">${c}</span>`:''}</button>`;
                 }).join('');bindEvents(wrap);}else b.style.opacity='1';
         };});
+        // ── Bookmark toggle ──
+        container.querySelectorAll('.bookmark-btn').forEach(b=>{b.onclick=async()=>{
+            b.disabled=true;const res=await API.post(`/posts/${b.dataset.id}/bookmark`);
+            if(res!=null){const bm=res.bookmarked;b.textContent=bm?'🔖':'🏷️';b.title=bm?'Gemerkt':'Merken';b.style.color=bm?'var(--primary)':'';Toast.success(bm?'🔖 Gemerkt':'Lesezeichen entfernt');}
+            b.disabled=false;
+        };});
         container.querySelectorAll('.ai-comment-btn').forEach(b=>{b.onclick=async()=>{b.disabled=true;b.textContent='⏳';try{const res=await API.post(`/admin/community-ai/suggest-comment/${b.dataset.id}`);if(res?.suggestion&&confirm(`KI-Vorschlag (2 Cr.):\n\n${res.suggestion}\n\nJetzt posten?`)){await API.post(`/admin/community-ai/comment/${b.dataset.id}`);Toast.success('KI-Kommentar gepostet!');doSearch(searchQuery);}}catch{Toast.error('KI-Fehler');}b.disabled=false;b.textContent='🤖';};});
         container.querySelectorAll('.comment-toggle').forEach(b=>{b.onclick=async()=>{const id=b.dataset.id,sec=document.getElementById(`comments-${id}`);if(sec.style.display!=='none'){sec.style.display='none';return;}sec.style.display='block';sec.innerHTML='<div class="text-sm text-muted">Laden...</div>';const data=await API.get(`/posts/${id}`);if(!data){sec.innerHTML='<div class="text-sm text-muted">Fehler</div>';return;}const comments=data.comments||[];sec.innerHTML=`${comments.map(c=>`<div class="flex gap-2 mb-3" style="padding-left:${c.parent_id?'24px':'0'}"><div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${(c.author?.name||'?')[0].toUpperCase()}</div><div style="flex:1;min-width:0"><div class="text-sm"><strong>${H.esc(c.author?.name||'')}</strong> <span class="text-muted">${H.ago(c.created_at)}</span></div><div class="text-sm" style="white-space:pre-wrap">${renderContent(c.content,'member')}</div></div>${c.is_mine?`<button class="btn btn-ghost btn-sm del-comment" data-cid="${c.id}" data-pid="${id}" style="font-size:12px">🗑️</button>`:''}</div>`).join('')||'<div class="text-sm text-muted mb-3">Noch keine Kommentare</div>'}<div class="flex gap-2 mt-3"><input class="form-input" style="flex:1" placeholder="Kommentar..." id="ci-${id}"><button class="btn btn-primary btn-sm send-c" data-id="${id}">Senden</button></div>`;sec.querySelector('.send-c')?.addEventListener('click',async()=>{const inp=document.getElementById(`ci-${id}`),val=inp.value.trim();if(!val)return;inp.disabled=true;await API.post(`/posts/${id}/comments`,{content:val});inp.value='';inp.disabled=false;b.click();setTimeout(()=>b.click(),100);});document.getElementById(`ci-${id}`)?.addEventListener('keydown',e=>{if(e.key==='Enter')sec.querySelector('.send-c').click();});sec.querySelectorAll('.del-comment').forEach(d=>{d.onclick=async()=>{if(!confirm('Löschen?'))return;await API.del(`/comments/${d.dataset.cid}`);b.click();setTimeout(()=>b.click(),100);};});};});
         container.querySelectorAll('.edit-post').forEach(b=>{b.onclick=()=>{const card=b.closest('.feed-post'),cel=card.querySelector('.post-content'),raw=cel.dataset.raw||cel.textContent,role=cel.dataset.role||'member';cel.innerHTML=`<textarea class="form-textarea edit-ta" rows="3" style="width:100%;resize:vertical">${H.esc(raw)}</textarea><div class="flex gap-2 mt-2"><button class="btn btn-primary btn-sm save-edit" data-id="${b.dataset.id}">Speichern</button><button class="btn btn-ghost btn-sm cancel-edit">Abbrechen</button></div>`;cel.querySelector('.cancel-edit').onclick=()=>{cel.innerHTML=renderContent(raw,role);cel.dataset.raw=raw;};cel.querySelector('.save-edit').onclick=async()=>{const nv=cel.querySelector('.edit-ta').value.trim();if(!nv)return;const res=await API.patch(`/posts/${b.dataset.id}`,{content:nv});if(res){cel.innerHTML=renderContent(nv,role);cel.dataset.raw=nv;Toast.success('Aktualisiert');}};};});
@@ -172,6 +196,44 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
     await loadPage();
 },{auth:true});
 
+// ── Gemerkte Posts ──
+Router.add('/feed/bookmarks', async function PageBookmarks(_, el) {
+    Layout.setTitle('Gemerkte Posts');
+    const isAdmin = State.user?.role==='admin'||State.user?.role==='superadmin';
+    let page=1, loading=false, hasMore=true;
+
+    el.innerHTML = `
+    <div class="flex items-center gap-3 mb-4">
+        <a href="/feed" data-link class="btn btn-ghost btn-sm">← Feed</a>
+        <h1 class="page-title" style="margin:0">🔖 Gemerkte Posts</h1>
+    </div>
+    <div id="bm-list"></div>
+    <div id="bm-sentinel" style="height:1px"></div>
+    <div id="bm-loader" class="text-center py-4" style="display:none"><div class="skeleton" style="height:80px;border-radius:8px"></div></div>`;
+
+    function renderBmPost(p){
+        const aInit=(p.author?.name||'?')[0].toUpperCase(),aName=H.esc(p.author?.name||'Unbekannt'),aRole=p.author?.role||'member';
+        const badge=aRole==='admin'||aRole==='superadmin'?' <span class="badge badge-info" style="font-size:10px">Coach</span>':'';
+        const media = renderMedia(p);
+        const avatar=p.author?.avatar?`<img src="${H.esc(p.author.avatar)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;flex-shrink:0">`:`<div class="avatar" style="width:40px;height:40px;font-size:16px;flex-shrink:0">${aInit}</div>`;
+        return `<div class="card feed-post mb-3" data-post-id="${p.id}"><div class="card-body">
+            <div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1;min-width:0"><div class="font-semibold">${aName}${badge}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div>
+            <button class="btn btn-ghost btn-sm bm-remove" data-id="${p.id}" title="Lesezeichen entfernen" style="color:var(--primary)">🔖</button></div>
+            <div style="white-space:pre-wrap;word-break:break-word;line-height:1.6">${renderContent(p.content, aRole)}</div>${media}
+            <div class="mt-3" style="border-top:1px solid var(--border);padding-top:10px"><a href="/posts/${p.id}" data-link class="btn btn-ghost btn-sm" style="font-size:13px">Zum Post →</a></div>
+        </div></div>`;
+    }
+
+    async function loadBm(){if(loading||!hasMore)return;loading=true;el.querySelector('#bm-loader').style.display='block';const data=await API.get(`/bookmarks?page=${page}`);el.querySelector('#bm-loader').style.display='none';loading=false;if(!data?.posts?.length){hasMore=false;if(page===1)el.querySelector('#bm-list').innerHTML='<div class="empty-state"><div class="icon">🔖</div><h3>Keine gemerkten Posts</h3><p class="text-muted">Tippe 🏷️ bei einem Post um ihn zu merken</p></div>';return;}
+    const frag=document.createElement('div');frag.innerHTML=data.posts.map(p=>renderBmPost(p)).join('');
+    frag.querySelectorAll('.bm-remove').forEach(b=>{b.onclick=async()=>{await API.post(`/posts/${b.dataset.id}/bookmark`);b.closest('.feed-post').remove();Toast.success('Lesezeichen entfernt');};});
+    el.querySelector('#bm-list').appendChild(frag);if(page>=data.pagination.total_pages)hasMore=false;page++;}
+
+    const obs=new IntersectionObserver(entries=>{if(entries[0].isIntersecting)loadBm();},{rootMargin:'200px'});
+    obs.observe(el.querySelector('#bm-sentinel'));
+    await loadBm();
+},{auth:true});
+
 Router.add('/posts/:id', async function(params,el){
     Layout.setTitle('Beitrag');
     const isAdmin=State.user?.role==='admin'||State.user?.role==='superadmin';
@@ -180,13 +242,13 @@ Router.add('/posts/:id', async function(params,el){
     if(!data?.post){el.innerHTML='<div class="empty-state"><div class="icon">❌</div><h3>Nicht gefunden</h3><a href="/feed" data-link class="btn btn-primary mt-3">Zurück</a></div>';return;}
     const p=data.post,comments=data.comments||[],aRole=p.author?.role||'member';
     const avatar=p.author?.avatar?`<img src="${H.esc(p.author.avatar)}" style="width:48px;height:48px;border-radius:50%;object-fit:cover">`:`<div class="avatar" style="width:48px;height:48px;font-size:18px">${(p.author?.name||'?')[0].toUpperCase()}</div>`;
-    let media='';
-    if(p.media_url&&p.media_type==='image')media=`<div style="margin:16px 0"><img src="${H.esc(p.media_url)}" style="max-width:100%;border-radius:8px" loading="lazy"></div>`;
-    else if(p.media_url&&p.media_type==='video')media=`<div style="margin:16px 0"><video src="${H.esc(p.media_url)}" controls playsinline preload="metadata" style="max-width:100%;border-radius:8px"></video></div>`;
+    const media = renderMedia(p);
     const salespageLink = renderSalespageBadge(p);
+    const bmActive = p.bookmarked_by_me;
 
     el.innerHTML=`<a href="/feed" data-link class="btn btn-ghost btn-sm mb-3">← Feed</a>
-    <div class="card mb-4"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div><div class="font-semibold">${H.esc(p.author?.name||'')}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div></div>
+    <div class="card mb-4"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1"><div class="font-semibold">${H.esc(p.author?.name||'')}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div>
+    <button class="btn btn-ghost btn-sm" id="detail-bm" style="${bmActive?'color:var(--primary)':''}">${bmActive?'🔖':'🏷️'}</button></div>
     <div style="white-space:pre-wrap;font-size:16px;line-height:1.6">${renderContent(p.content,aRole)}</div>${media}${salespageLink}
     <div class="flex items-center gap-3 mt-4 flex-wrap" style="border-top:1px solid var(--border);padding-top:12px">${reactionBar(p.id,p.my_reaction,p.reaction_counts)} <span class="text-sm text-muted" style="padding:8px">💬 ${p.comments_count}</span>
     ${isAdmin?`<button class="btn btn-ghost btn-sm" id="detail-ai-comment" data-id="${p.id}">🤖 KI-Kommentar</button>`:''}</div></div></div>
@@ -194,6 +256,7 @@ Router.add('/posts/:id', async function(params,el){
     ${comments.map(c=>`<div class="flex gap-3 mb-4" style="padding-left:${c.parent_id?'32px':'0'}"><div class="avatar" style="width:32px;height:32px;font-size:13px;flex-shrink:0">${(c.author?.name||'?')[0].toUpperCase()}</div><div style="flex:1"><div class="text-sm"><strong>${H.esc(c.author?.name||'')}</strong> · ${H.ago(c.created_at)}</div><div style="margin-top:4px;white-space:pre-wrap">${renderContent(c.content,'member')}</div></div></div>`).join('')||'<p class="text-muted">Noch keine Kommentare.</p>'}
     <div class="flex gap-2 mt-4" style="border-top:1px solid var(--border);padding-top:16px"><input class="form-input" id="dc-input" placeholder="Kommentar..." style="flex:1"><button class="btn btn-primary" id="dc-send">Senden</button></div></div></div>`;
 
+    el.querySelector('#detail-bm').onclick=async function(){this.disabled=true;const res=await API.post(`/posts/${params.id}/bookmark`);if(res!=null){const bm=res.bookmarked;this.textContent=bm?'🔖':'🏷️';this.style.color=bm?'var(--primary)':'';Toast.success(bm?'🔖 Gemerkt':'Entfernt');}this.disabled=false;};
     el.addEventListener('click',e=>{const tag=e.target.closest('.hashtag');if(tag){e.preventDefault();Router.navigate('/feed');setTimeout(()=>{const si=document.getElementById('feed-search');if(si){si.value='#'+tag.dataset.tag;si.dispatchEvent(new Event('input',{bubbles:true}));}},200);}});
     el.querySelectorAll('.react-btn').forEach(b=>{b.onclick=async()=>{await API.post(`/posts/${b.dataset.id}/react`,{type:b.dataset.type});Router.navigate(`/posts/${params.id}`,true);}});
     const sendC=async()=>{const inp=el.querySelector('#dc-input'),v=inp.value.trim();if(!v)return;await API.post(`/posts/${params.id}/comments`,{content:v});Router.navigate(`/posts/${params.id}`,true);};
