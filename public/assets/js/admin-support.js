@@ -1,6 +1,6 @@
 /**
- * glulando — Admin Support v2.2
- * FIX v2.2: Filter mit display:flex statt grid (robuster gegen CSS-Overrides)
+ * glulando — Admin Support v2.3
+ * v2.3: Mobile-optimized — responsive stats, filters, detail layout
  */
 
 async function PageAdminSupport(_, el) {
@@ -11,14 +11,14 @@ async function PageAdminSupport(_, el) {
     const root = () => document.getElementById('support-root');
 
     const stsBadge = (s) => {
-        const m = { open:['Offen','#F59E0B'], in_progress:['In Arbeit','#3B82F6'], waiting:['Warte auf Kunde','#F97316'], resolved:['Gelöst','#22C55E'], closed:['Geschlossen','#6B7280'] };
+        const m = { open:['Offen','#F59E0B'], in_progress:['In Arbeit','#3B82F6'], waiting:['Wartend','#F97316'], resolved:['Gelöst','#22C55E'], closed:['Geschlossen','#6B7280'] };
         const [l,c] = m[s] || [s||'—','#6B7280'];
-        return `<span style="background:${c};color:#fff;padding:2px 10px;border-radius:4px;font-size:12px;font-weight:600;">${l}</span>`;
+        return `<span style="background:${c};color:#fff;padding:2px 10px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap;">${l}</span>`;
     };
     const priDot = (p) => {
         const c = { urgent:'#EF4444', high:'#F97316', normal:'#3B82F6', low:'#22C55E' };
         const l = { urgent:'Dringend', high:'Hoch', normal:'Normal', low:'Niedrig' };
-        return `<span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:50%;background:${c[p]||c.normal};display:inline-block;"></span>${l[p]||'Normal'}</span>`;
+        return `<span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;"><span style="width:10px;height:10px;border-radius:50%;background:${c[p]||c.normal};display:inline-block;flex-shrink:0;"></span>${l[p]||'Normal'}</span>`;
     };
 
     async function renderList() {
@@ -30,36 +30,28 @@ async function PageAdminSupport(_, el) {
 
         r.innerHTML = `
         <p class="text-muted mb-4">Kundenanfragen verwalten</p>
-        <div style="display:flex;gap:12px;flex-wrap:wrap;" class="mb-4">
-            <div class="card" style="padding:16px;display:flex;align-items:center;gap:14px;flex:1;min-width:200px;">
-                <div style="width:44px;height:44px;border-radius:10px;background:rgba(239,68,68,.15);display:flex;align-items:center;justify-content:center;font-size:20px;">💬</div>
-                <div><div style="font-size:24px;font-weight:700;">${s.open_count||0}</div><div class="text-sm text-muted">Offene Tickets</div></div>
-            </div>
-            <div class="card" style="padding:16px;display:flex;align-items:center;gap:14px;flex:1;min-width:200px;">
-                <div style="width:44px;height:44px;border-radius:10px;background:rgba(249,115,22,.15);display:flex;align-items:center;justify-content:center;font-size:20px;">⏳</div>
-                <div><div style="font-size:24px;font-weight:700;">${s.waiting||0}</div><div class="text-sm text-muted">Warte auf Kunde</div></div>
-            </div>
-            <div class="card" style="padding:16px;display:flex;align-items:center;gap:14px;flex:1;min-width:200px;">
-                <div style="width:44px;height:44px;border-radius:10px;background:rgba(34,197,94,.15);display:flex;align-items:center;justify-content:center;font-size:20px;">✅</div>
-                <div><div style="font-size:24px;font-weight:700;">${s.resolved||0}</div><div class="text-sm text-muted">Gelöst</div></div>
-            </div>
-            <div class="card" style="padding:16px;display:flex;align-items:center;gap:14px;flex:1;min-width:200px;">
-                <div style="width:44px;height:44px;border-radius:10px;background:rgba(59,130,246,.15);display:flex;align-items:center;justify-content:center;font-size:20px;">🕐</div>
-                <div><div style="font-size:24px;font-weight:700;">—</div><div class="text-sm text-muted">Ø Antwortzeit</div></div>
+        <div class="kpi-grid mb-4">
+            <div class="card kpi-card"><div class="kpi-label">💬 Offene Tickets</div><div class="kpi-value" style="color:var(--danger);">${s.open_count||0}</div></div>
+            <div class="card kpi-card"><div class="kpi-label">⏳ Warte auf Kunde</div><div class="kpi-value" style="color:var(--warning);">${s.waiting||0}</div></div>
+            <div class="card kpi-card"><div class="kpi-label">✅ Gelöst</div><div class="kpi-value" style="color:var(--success);">${s.resolved||0}</div></div>
+            <div class="card kpi-card"><div class="kpi-label">🕐 Ø Antwortzeit</div><div class="kpi-value">—</div></div>
+        </div>
+        <div class="card mb-4">
+            <div class="card-body">
+                <div class="support-filter-grid">
+                    <div><label class="form-label" style="font-size:12px;">Status</label><select class="form-select" id="f-status"><option value="">Alle</option><option value="open">Offen</option><option value="in_progress">In Arbeit</option><option value="waiting">Wartend</option><option value="resolved">Gelöst</option><option value="closed">Geschlossen</option></select></div>
+                    <div><label class="form-label" style="font-size:12px;">Priorität</label><select class="form-select" id="f-priority"><option value="">Alle</option><option value="urgent">Dringend</option><option value="high">Hoch</option><option value="normal">Normal</option><option value="low">Niedrig</option></select></div>
+                    <div><label class="form-label" style="font-size:12px;">Kategorie</label><select class="form-select" id="f-category"><option value="">Alle</option><option value="technical">Technisch</option><option value="billing">Abrechnung</option><option value="content">Inhalte</option><option value="account">Account</option><option value="general">Allgemein</option></select></div>
+                    <div><label class="form-label" style="font-size:12px;">Suche</label><input class="form-input" id="f-search" placeholder="Ticket, Betreff..."></div>
+                    <div style="display:flex;align-items:flex-end;"><button class="btn btn-primary btn-block" id="filter-btn">🔍 Filtern</button></div>
+                </div>
             </div>
         </div>
-        <div class="card mb-4" style="padding:16px;">
-            <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;">
-                <div style="flex:1;min-width:140px;"><label class="form-label" style="font-size:12px;">Status</label><select class="form-select" id="f-status" style="width:100%;"><option value="">Alle Status</option><option value="open">Offen</option><option value="in_progress">In Arbeit</option><option value="waiting">Warte auf Kunde</option><option value="resolved">Gelöst</option><option value="closed">Geschlossen</option></select></div>
-                <div style="flex:1;min-width:140px;"><label class="form-label" style="font-size:12px;">Priorität</label><select class="form-select" id="f-priority" style="width:100%;"><option value="">Alle</option><option value="urgent">Dringend</option><option value="high">Hoch</option><option value="normal">Normal</option><option value="low">Niedrig</option></select></div>
-                <div style="flex:1;min-width:140px;"><label class="form-label" style="font-size:12px;">Kategorie</label><select class="form-select" id="f-category" style="width:100%;"><option value="">Alle</option><option value="technical">Technisch</option><option value="billing">Abrechnung</option><option value="content">Inhalte</option><option value="account">Account</option><option value="general">Allgemein</option></select></div>
-                <div style="flex:1;min-width:180px;"><label class="form-label" style="font-size:12px;">Suche</label><input class="form-input" id="f-search" placeholder="Ticket-Nr., Betreff, Kunde..." style="width:100%;"></div>
-                <button class="btn btn-primary" id="filter-btn" style="height:44px;white-space:nowrap;flex-shrink:0;">🔍 Filtern</button>
-            </div>
-        </div>
-        <div class="card" style="overflow-x:auto;">
-            <table class="data-table" style="width:100%;">
-                <thead><tr><th style="width:110px;">TICKET</th><th>BETREFF</th><th>KUNDE</th><th style="width:100px;">PRIORITÄT</th><th style="width:120px;">STATUS</th><th style="width:100px;">ZUGEWIESEN</th><th style="width:100px;">ERSTELLT</th><th style="width:80px;">AKTIONEN</th></tr></thead>
+
+        <!-- Mobile: Card-Liste / Desktop: Tabelle -->
+        <div class="desktop-only">
+            <div class="card"><div class="table-wrap"><table style="width:100%;">
+                <thead><tr><th>TICKET</th><th>BETREFF</th><th>KUNDE</th><th>PRIO</th><th>STATUS</th><th>ERSTELLT</th><th></th></tr></thead>
                 <tbody id="ticket-tbody">
                     ${tickets.length ? tickets.map(t => {
                         const catLabel = {technical:'Technisch',billing:'Abrechnung',content:'Inhalte',account:'Account',general:'Allgemein'}[t.category]||'Allgemein';
@@ -67,16 +59,35 @@ async function PageAdminSupport(_, el) {
                         return `<tr>
                             <td><a href="#" class="ticket-link" data-id="${t.id}" style="color:#3B82F6;font-weight:600;font-family:monospace;">TKT-${String(t.id).padStart(5,'0')}</a></td>
                             <td><div class="font-semibold text-sm">${H.esc(t.subject||'Kein Betreff')}</div><div class="text-sm text-muted">🏷 ${catLabel} · ${t.message_count||0} Antworten</div></td>
-                            <td><div class="font-semibold text-sm">${H.esc(name)}</div><div class="text-sm text-muted">${H.esc(t.email||'')}</div></td>
+                            <td><div class="font-semibold text-sm">${H.esc(name)}</div></td>
                             <td>${priDot(t.priority)}</td>
                             <td>${stsBadge(t.status)}</td>
-                            <td style="text-align:center;">—</td>
                             <td class="text-sm text-muted">${H.ago(t.created_at)}</td>
-                            <td><div style="display:flex;gap:4px;"><button class="btn btn-ghost btn-sm ticket-link" data-id="${t.id}" title="Ansehen">👁</button><button class="btn btn-ghost btn-sm text-danger del-ticket" data-id="${t.id}" title="Löschen">🗑</button></div></td>
+                            <td><div style="display:flex;gap:4px;"><button class="btn btn-ghost btn-sm ticket-link" data-id="${t.id}">👁</button><button class="btn btn-ghost btn-sm del-ticket" data-id="${t.id}">🗑</button></div></td>
                         </tr>`;
-                    }).join('') : '<tr><td colspan="8" style="text-align:center;padding:40px;" class="text-muted">Keine Tickets vorhanden</td></tr>'}
+                    }).join('') : '<tr><td colspan="7" style="text-align:center;padding:40px;" class="text-muted">Keine Tickets</td></tr>'}
                 </tbody>
-            </table>
+            </table></div></div>
+        </div>
+
+        <div class="mobile-only" id="ticket-cards">
+            ${tickets.length ? tickets.map(t => {
+                const name = [t.first_name,t.last_name].filter(Boolean).join(' ') || t.email || '—';
+                return `<div class="card mb-3 ticket-link" data-id="${t.id}" style="cursor:pointer;">
+                    <div class="card-body" style="padding:14px;">
+                        <div class="flex justify-between items-center mb-2">
+                            <span style="color:#3B82F6;font-weight:700;font-family:monospace;font-size:13px;">TKT-${String(t.id).padStart(5,'0')}</span>
+                            ${stsBadge(t.status)}
+                        </div>
+                        <div class="font-semibold mb-1">${H.esc(t.subject||'Kein Betreff')}</div>
+                        <div class="flex justify-between items-center text-sm text-muted">
+                            <span>👤 ${H.esc(name)}</span>
+                            <span>${priDot(t.priority)}</span>
+                        </div>
+                        <div class="text-sm text-muted" style="margin-top:4px;">${H.ago(t.created_at)} · ${t.message_count||0} Antworten</div>
+                    </div>
+                </div>`;
+            }).join('') : '<div class="empty-state"><div class="icon">💬</div><h3>Keine Tickets</h3></div>'}
         </div>`;
 
         r.querySelectorAll('.ticket-link').forEach(a => a.addEventListener('click', e => { e.preventDefault(); renderDetail(parseInt(a.dataset.id)); }));
@@ -96,31 +107,33 @@ async function PageAdminSupport(_, el) {
         if (!res) { r.innerHTML = '<div class="card" style="padding:24px;"><p class="text-muted">Ticket nicht gefunden.</p></div>'; return; }
         const t = res.ticket, messages = res.messages || [];
         const name = [t.first_name,t.last_name].filter(Boolean).join(' ') || t.email || '—';
-        const catLabel = {technical:'Feature-Anfrage',billing:'Abrechnung',content:'Inhalte',account:'Account',general:'Allgemein'}[t.category]||'Allgemein';
+        const catLabel = {technical:'Technisch',billing:'Abrechnung',content:'Inhalte',account:'Account',general:'Allgemein'}[t.category]||'Allgemein';
 
         r.innerHTML = `
-        <a href="#" id="back-to-list" style="color:var(--text-muted);text-decoration:none;display:inline-flex;align-items:center;gap:4px;margin-bottom:12px;">← Zurück zu allen Tickets</a>
-        <div style="display:flex;gap:16px;flex-wrap:wrap;" id="detail-layout">
-            <div style="flex:1;min-width:0;">
+        <a href="#" id="back-to-list" style="color:var(--text-muted);text-decoration:none;display:inline-flex;align-items:center;gap:4px;margin-bottom:12px;">← Zurück</a>
+        <div class="support-detail-layout">
+            <div class="support-detail-main">
                 <div class="card mb-3" style="padding:16px;">
-                    <div style="margin-bottom:4px;"><span style="color:#3B82F6;font-weight:700;font-family:monospace;">TKT-${String(t.id).padStart(5,'0')}</span> ${stsBadge(t.status)}</div>
+                    <div class="flex items-center gap-2 flex-wrap mb-1"><span style="color:#3B82F6;font-weight:700;font-family:monospace;">TKT-${String(t.id).padStart(5,'0')}</span> ${stsBadge(t.status)}</div>
                     <h2 style="margin:4px 0 8px;font-size:18px;">${H.esc(t.subject||'Kein Betreff')}</h2>
-                    <div class="text-sm text-muted">👤 ${H.esc(name)} · 🏷 ${catLabel} · ${priDot(t.priority)} · 📅 ${t.created_at?new Date(t.created_at).toLocaleString('de-DE'):''}</div>
+                    <div class="text-sm text-muted flex gap-2 flex-wrap">
+                        <span>👤 ${H.esc(name)}</span><span>🏷 ${catLabel}</span><span>${priDot(t.priority)}</span>
+                    </div>
                 </div>
-                <div id="msg-area" style="max-height:420px;overflow-y:auto;margin-bottom:16px;">${messages.map(m=>renderMessage(m,name)).join('')}</div>
+                <div id="msg-area" style="max-height:420px;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-bottom:16px;">${messages.map(m=>renderMessage(m,name)).join('')}</div>
                 <div class="card" style="padding:16px;">
                     <h3 style="margin:0 0 8px;font-size:14px;">💬 Antworten</h3>
-                    <div class="text-sm text-muted mb-3">✉ Antwort wird gesendet an: <strong>${H.esc(t.email||'')}</strong></div>
+                    <div class="text-sm text-muted mb-3">✉ An: <strong>${H.esc(t.email||'')}</strong></div>
                     <textarea class="form-textarea" id="reply-text" placeholder="Ihre Antwort..." style="min-height:80px;width:100%;resize:vertical;margin-bottom:10px;"></textarea>
-                    <div class="mb-3"><strong class="text-sm">🎙 Sprachnachricht aufnehmen</strong><div style="margin-top:6px;"><button class="btn btn-sm" id="voice-btn" style="background:#EF4444;color:#fff;">🎤 Aufnahme starten</button></div><div id="voice-prev" style="display:none;margin-top:8px;align-items:center;gap:8px;"><audio id="voice-aud" controls style="height:32px;"></audio><button class="btn btn-ghost btn-sm" id="voice-del">✕</button></div></div>
-                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-                        <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-muted);cursor:pointer;"><input type="checkbox" id="is-internal"> 🔒 Interne Notiz</label>
-                        <button class="btn btn-primary" id="send-btn">✈ Antwort senden</button>
+                    <div class="mb-3"><strong class="text-sm">🎙 Sprachnachricht</strong><div style="margin-top:6px;"><button class="btn btn-sm" id="voice-btn" style="background:#EF4444;color:#fff;">🎤 Aufnahme</button></div><div id="voice-prev" style="display:none;margin-top:8px;align-items:center;gap:8px;"><audio id="voice-aud" controls style="height:32px;max-width:100%;"></audio><button class="btn btn-ghost btn-sm" id="voice-del">✕</button></div></div>
+                    <div class="flex justify-between items-center flex-wrap gap-2">
+                        <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-muted);cursor:pointer;"><input type="checkbox" id="is-internal"> 🔒 Intern</label>
+                        <button class="btn btn-primary" id="send-btn">✈ Senden</button>
                     </div>
                 </div>
             </div>
-            <div style="width:280px;flex-shrink:0;" id="detail-sidebar">
-                <div class="card mb-3" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">✏ Status ändern</h4><select class="form-select" id="td-status">${['open','in_progress','waiting','resolved','closed'].map(s=>`<option value="${s}" ${t.status===s?'selected':''}>${{open:'Offen',in_progress:'In Arbeit',waiting:'Warte auf Kunde',resolved:'Gelöst',closed:'Geschlossen'}[s]}</option>`).join('')}</select></div>
+            <div class="support-detail-sidebar">
+                <div class="card mb-3" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">✏ Status</h4><select class="form-select" id="td-status">${['open','in_progress','waiting','resolved','closed'].map(s=>`<option value="${s}" ${t.status===s?'selected':''}>${{open:'Offen',in_progress:'In Arbeit',waiting:'Wartend',resolved:'Gelöst',closed:'Geschlossen'}[s]}</option>`).join('')}</select></div>
                 <div class="card mb-3" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">🎯 Priorität</h4><select class="form-select" id="td-priority">${['low','normal','high','urgent'].map(p=>`<option value="${p}" ${t.priority===p?'selected':''}>${{low:'🟢 Niedrig',normal:'🔵 Normal',high:'🟠 Hoch',urgent:'🔴 Dringend'}[p]}</option>`).join('')}</select></div>
                 <div class="card mb-3" style="padding:14px;"><h4 style="margin:0 0 8px;font-size:13px;">👤 Zuweisen</h4><select class="form-select" id="td-assigned"><option value="ai" ${t.assigned_to==='ai'?'selected':''}>🤖 KI-Agent</option><option value="human" ${t.assigned_to==='human'?'selected':''}>🛡️ Mensch</option></select></div>
                 <button class="btn btn-primary btn-block mb-3" id="save-meta-btn">💾 Speichern</button>
@@ -129,9 +142,7 @@ async function PageAdminSupport(_, el) {
             </div>
         </div>`;
 
-        if (window.innerWidth<=768) { const sb=document.getElementById('detail-sidebar'); if(sb) sb.style.width='100%'; }
         const msgArea=document.getElementById('msg-area'); if(msgArea) msgArea.scrollTop=msgArea.scrollHeight;
-
         document.getElementById('back-to-list').addEventListener('click',e=>{e.preventDefault();renderList();});
         document.getElementById('save-meta-btn').addEventListener('click',async()=>{
             const payload={status:document.getElementById('td-status').value,priority:document.getElementById('td-priority').value,assigned_to:document.getElementById('td-assigned').value};
@@ -141,7 +152,7 @@ async function PageAdminSupport(_, el) {
 
         let isRec=false,mr=null,ac=[];
         document.getElementById('voice-btn').addEventListener('click',async()=>{
-            if(isRec){mr?.stop();isRec=false;document.getElementById('voice-btn').innerHTML='🎤 Aufnahme starten';}else{
+            if(isRec){mr?.stop();isRec=false;document.getElementById('voice-btn').innerHTML='🎤 Aufnahme';}else{
                 try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});ac=[];mr=new MediaRecorder(stream);
                 mr.ondataavailable=e=>{if(e.data.size>0)ac.push(e.data);};
                 mr.onstop=()=>{stream.getTracks().forEach(t=>t.stop());const blob=new Blob(ac,{type:'audio/webm'});document.getElementById('voice-aud').src=URL.createObjectURL(blob);document.getElementById('voice-prev').style.display='flex';window.__voiceBlob=blob;};
@@ -159,7 +170,7 @@ async function PageAdminSupport(_, el) {
             if(hasV&&typeof uploadVoiceBlob==='function'){const up=await uploadVoiceBlob(window.__voiceBlob,ticketId);if(up?.url)payload.media_url=up.url;}
             const result=await API.post(`/admin/support/tickets/${ticketId}/messages`,payload);
             if(result){Toast.success('Gesendet!');window.__voiceBlob=null;renderDetail(ticketId);}
-            else{btn.disabled=false;btn.innerHTML='✈ Antwort senden';}
+            else{btn.disabled=false;btn.innerHTML='✈ Senden';}
         });
     }
 
@@ -170,7 +181,14 @@ async function PageAdminSupport(_, el) {
         const bg=isA?'rgba(59,130,246,.1)':isAI?'rgba(34,197,94,.1)':'var(--bg-secondary)';
         const bd=isA?'#3B82F6':isAI?'#22C55E':'var(--border)';
         const tm=m.created_at?new Date(m.created_at).toLocaleString('de-DE'):'';
-        return `<div class="card mb-2" style="padding:12px 16px;border-left:3px solid ${bd};background:${bg};"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><span class="font-semibold text-sm">${sI} ${H.esc(sN)}</span><span class="text-sm text-muted">${tm}</span></div>${m.media_type==='voice'&&m.media_url?`<div class="text-sm text-muted mb-1">🔊 Sprachnachricht</div><audio controls src="${H.esc(m.media_url)}" style="width:100%;height:36px;"></audio>`:`<div class="text-sm" style="line-height:1.7;white-space:pre-wrap;">${H.esc(m.message||'')}</div>`}${m.is_internal?'<div class="text-sm" style="color:#F59E0B;margin-top:4px;">🔒 Intern</div>':''}</div>`;
+        return `<div class="card mb-2" style="padding:12px 16px;border-left:3px solid ${bd};background:${bg};">
+            <div class="flex justify-between items-center flex-wrap gap-2" style="margin-bottom:4px;">
+                <span class="font-semibold text-sm">${sI} ${H.esc(sN)}</span>
+                <span class="text-sm text-muted">${tm}</span>
+            </div>
+            ${m.media_type==='voice'&&m.media_url?`<div class="text-sm text-muted mb-1">🔊 Sprachnachricht</div><audio controls src="${H.esc(m.media_url)}" style="width:100%;height:36px;"></audio>`:`<div class="text-sm" style="line-height:1.7;white-space:pre-wrap;">${H.esc(m.message||'')}</div>`}
+            ${m.is_internal?'<div class="text-sm" style="color:#F59E0B;margin-top:4px;">🔒 Intern</div>':''}
+        </div>`;
     }
 
     renderList();
