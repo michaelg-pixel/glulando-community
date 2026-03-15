@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v4.3 (Auth Required)
- * v4.3: Group Coaching v2 — Pre-Questions, Waitlist, Upvotes
+ * glulando — Member Routes v4.4 (Auth Required)
+ * v4.4: + Community AI improve-text endpoint
  */
 
 use Glulando\Controllers\AuthController;
@@ -39,6 +39,7 @@ use Glulando\Controllers\VideoPlayerController;
 use Glulando\Controllers\CertificateController;
 use Glulando\Controllers\ProductAgentController;
 use Glulando\Controllers\TelephonyController;
+use Glulando\Controllers\CommunityAiController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -91,6 +92,9 @@ return function ($router) {
         $r->post('/posts/{id}/comments', [CommentController::class, 'create']);
         $r->patch('/comments/{id}', [CommentController::class, 'update']);
         $r->delete('/comments/{id}', [CommentController::class, 'delete']);
+
+        // Community AI — KI Post-Textverbesserung (Admin + Member)
+        $r->post('/community/improve-text', [CommunityAiController::class, 'improveText']);
 
         $r->get('/coaching/sessions', [CoachingController::class, 'memberSessions']);
         $r->get('/coaching/sessions/{id}', [CoachingController::class, 'memberShowSession']);
