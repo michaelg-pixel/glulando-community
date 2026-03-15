@@ -1,20 +1,11 @@
 <?php
 /**
- * glulando.de — Auth Controller
+ * glulando.de — Auth Controller v2.1
  * 
- * UPDATE 15.03.2026 (v2):
- * - me() liefert member_access für KI-Agent-First Sidebar
+ * UPDATE 15.03.2026 (v2.1):
+ * - me() member_access: OHNE course_enrollments (Tabelle existiert noch nicht)
+ * - Kurse: zeigt nur wenn freie Kurse existieren ODER access_level != free
  * - Members sehen nur Features mit echtem Zugang
- * - sanitizeUser() liefert onboarding_completed
- * - me() liefert webapp.logo_url für Onboarding-Header
- *
- * UPDATE 03.03.2026:
- * - signupAdmin() erstellt Tenant + WebApp + Admin-User in einem Schritt
- * - checkSubdomain() prüft Verfügbarkeit live
- *
- * UPDATE 02.03.2026:
- * - register() sendet Welcome-E-Mail via Mailjet
- * - register() synct Member zu Admin-Autoresponder
  */
 
 namespace Glulando\Controllers;
@@ -128,9 +119,7 @@ class AuthController
         $user = $this->auth->getUserById($tokenRecord->user_id);
         if (!$user) Response::error('Benutzer nicht gefunden', 404);
 
-        $originalExpiry = strtotime($tokenRecord->expires_at);
-        $remainingTtl = max($originalExpiry - time(), 604800);
-
+        $remainingTtl = max(strtotime($tokenRecord->expires_at) - time(), 604800);
         $newAccessToken = $this->auth->createAccessToken($user);
         $newRefreshToken = $this->auth->createRefreshTokenWithTtl($user->id, $remainingTtl);
         $this->setRefreshCookie($newRefreshToken, $remainingTtl);
@@ -170,7 +159,6 @@ class AuthController
         if (!$sent && $mailService->isConfigured()) {
             $mailService->send($email, $user->first_name ?: $user->name ?: 'Nutzer', 'Passwort zurücksetzen — glulando', $this->buildResetEmailHtml($user->first_name ?: $user->name ?: 'Nutzer', $resetUrl));
         }
-        error_log("Password reset requested for user {$user->id} ({$email})");
         Response::success(null, 'Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zurücksetzen gesendet.');
     }
 
@@ -203,9 +191,7 @@ class AuthController
         if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain)) { Response::success(['available' => false, 'reason' => 'Nur Kleinbuchstaben, Zahlen und Bindestriche']); return; }
         $reserved = ['www','api','app','admin','mail','ftp','bridge','community','platform','test','demo','staging','blog','docs','help','support','status'];
         if (in_array($subdomain, $reserved)) { Response::success(['available' => false, 'reason' => 'Reserviert']); return; }
-        $existsTenant = $this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]);
-        $existsWebapp = $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain]);
-        if ($existsTenant || $existsWebapp) { Response::success(['available' => false, 'reason' => 'Bereits vergeben']); return; }
+        if ($this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]) || $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain])) { Response::success(['available' => false, 'reason' => 'Bereits vergeben']); return; }
         Response::success(['available' => true, 'subdomain' => $subdomain]);
     }
 
@@ -250,7 +236,7 @@ class AuthController
         foreach ($defaultFeatures as $feature) $this->db->insert("INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled) VALUES (?, ?, 1)", [$webappId, $feature]);
         $this->db->insert("INSERT INTO audit_log (user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan])]);
 
-        try { (new MailService())->sendWelcome($email, $firstName ?: $name, $signupCredits, $webappId); } catch (\Exception $e) { error_log("Admin welcome email failed: " . $e->getMessage()); }
+        try { (new MailService())->sendWelcome($email, $firstName ?: $name, $signupCredits, $webappId); } catch (\Exception $e) {}
 
         $user = $this->auth->getUserById($userId);
         $accessToken = $this->auth->createAccessToken($user);
@@ -260,8 +246,8 @@ class AuthController
     }
 
     /**
-     * GET /api/v1/users/me
-     * v2: member_access — Members sehen nur Features mit echtem Zugang
+     * GET /api/v1/users/me  — v2.1
+     * Members bekommen member_access statt raw feature_flags
      */
     public function me(array $params): void
     {
@@ -276,92 +262,80 @@ class AuthController
         $credits = $this->db->queryOne("SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$user->id, $webapp->id ?? 0]);
         $intent = $this->db->queryOne("SELECT intent, niche, experience_level, monthly_goal_eur, onboarding_completed, onboarding_step, onboarding_answers, first_quick_win_at, first_quick_win_type FROM user_intent_profiles WHERE user_id = ?", [$user->id]);
 
-        // Webapp-level feature flags (Admin sieht diese)
+        // Webapp-level feature flags
         $flags = [];
         if ($webapp) {
             $flagRows = $this->db->query("SELECT feature, enabled FROM feature_flags WHERE webapp_id = ?", [$webapp->id]);
             foreach ($flagRows as $f) $flags[$f->feature] = (bool) $f->enabled;
         }
 
-        // Member-spezifischer Zugang: nur zeigen was der Member wirklich hat
-        $memberAccess = $flags; // Admins bekommen alles
+        // ── Member-spezifischer Zugang ──
         $isMember = in_array($user->role, ['free', 'member']);
+        $features = $flags; // Default: Admins bekommen raw flags
 
         if ($isMember && $webapp) {
             $wid = $webapp->id;
             $uid = $user->id;
+            $isPaid = ($user->access_level !== 'free'); // member oder premium
 
-            // Kurse: nur wenn Member eingeschriebene Kurse hat oder access_level >= member
+            // Kurse: nur wenn freie published Kurse existieren ODER Member bezahlt hat
             $hasCourses = false;
             if (!empty($flags['courses'])) {
-                $courseCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM course_enrollments WHERE user_id = ? AND webapp_id = ?", [$uid, $wid]);
-                if (!$courseCount || (int)$courseCount->cnt === 0) {
-                    // Fallback: freie Kurse vorhanden?
-                    $freeCourses = $this->db->queryOne("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND (access_level = 'free' OR access_level IS NULL) AND status = 'published'", [$wid]);
-                    $hasCourses = $freeCourses && (int)$freeCourses->cnt > 0;
+                if ($isPaid) {
+                    // Bezahlter Member sieht Kurse wenn es welche gibt
+                    $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published'", [$wid]);
+                    $hasCourses = $cnt && (int)$cnt->cnt > 0;
                 } else {
-                    $hasCourses = true;
+                    // Free Member: nur freie Kurse
+                    $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published' AND (access_level = 'free' OR access_level IS NULL)", [$wid]);
+                    $hasCourses = $cnt && (int)$cnt->cnt > 0;
                 }
             }
 
-            // Webinare: nur wenn es veröffentlichte Webinare gibt
+            // Webinare: nur wenn published Webinare existieren
             $hasWebinars = false;
             if (!empty($flags['webinars'])) {
-                $webinarCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM webinars WHERE webapp_id = ? AND status = 'published'", [$wid]);
-                $hasWebinars = $webinarCount && (int)$webinarCount->cnt > 0;
+                $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM webinars WHERE webapp_id = ? AND status = 'published'", [$wid]);
+                $hasWebinars = $cnt && (int)$cnt->cnt > 0;
             }
 
-            // Community: nur wenn Member schon gepostet hat ODER access_level >= member
+            // Community: nur wenn bezahlt ODER Member schon gepostet hat
             $hasCommunity = false;
             if (!empty($flags['community'])) {
-                $hasCommunity = $user->access_level !== 'free';
-                if (!$hasCommunity) {
-                    $postCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts WHERE user_id = ? AND webapp_id = ?", [$uid, $wid]);
-                    $hasCommunity = $postCount && (int)$postCount->cnt > 0;
+                if ($isPaid) {
+                    $hasCommunity = true;
+                } else {
+                    $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts WHERE user_id = ? AND webapp_id = ?", [$uid, $wid]);
+                    $hasCommunity = $cnt && (int)$cnt->cnt > 0;
                 }
             }
 
-            // Credits: immer zeigen wenn Guthaben > 0 oder Credits-Feature aktiv
+            // Credits: zeigen wenn Guthaben > 0 oder schon mal gekauft
             $hasCredits = !empty($flags['credits']) && ((int)($credits->balance ?? 0) > 0 || (int)($credits->total_purchased ?? 0) > 0);
 
-            $memberAccess = [
+            $features = [
                 'community'      => $hasCommunity,
                 'courses'        => $hasCourses,
                 'webinars'       => $hasWebinars,
                 'member_credits' => $hasCredits,
                 'member_support' => !empty($flags['support']),
-                'gamification'   => !empty($flags['gamification']) && $user->access_level !== 'free',
-                'contentflow'    => !empty($flags['contentflow']) && $user->access_level !== 'free',
-                'smart_crm'      => !empty($flags['crm']) && $user->access_level !== 'free',
-                'smart_booking'  => !empty($flags['booking']) && $user->access_level !== 'free',
-                'affiliate'      => !empty($flags['affiliate']) && $user->access_level !== 'free',
-                'coaching_1on1'  => !empty($flags['coaching_1on1']) && $user->access_level !== 'free',
-                'group_coaching' => !empty($flags['group_coaching']) && $user->access_level !== 'free',
+                'gamification'   => !empty($flags['gamification']) && $isPaid,
+                'contentflow'    => !empty($flags['contentflow']) && $isPaid,
+                'smart_crm'      => !empty($flags['crm']) && $isPaid,
+                'smart_booking'  => !empty($flags['booking']) && $isPaid,
+                'affiliate'      => !empty($flags['affiliate']) && $isPaid,
+                'coaching_1on1'  => !empty($flags['coaching_1on1']) && $isPaid,
+                'group_coaching' => !empty($flags['group_coaching']) && $isPaid,
             ];
         }
 
         Response::success([
             'user'    => $this->sanitizeUser($user),
-            'tenant'  => $tenant ? [
-                'id' => $tenant->id, 'name' => $tenant->name, 'subdomain' => $tenant->subdomain,
-                'plan' => $tenant->plan, 'status' => $tenant->status, 'primary_color' => $tenant->primary_color,
-                'logo_url' => $tenant->logo_url ?? null, 'dark_mode' => (bool) ($tenant->dark_mode_default ?? false),
-            ] : null,
-            'webapp'  => $webapp ? [
-                'id' => $webapp->id, 'name' => $webapp->name, 'subdomain' => $webapp->subdomain,
-                'niche' => $webapp->niche, 'logo_url' => $webapp->logo_url ?? null, 'primary_color' => $webapp->primary_color ?? null,
-            ] : null,
-            'credits' => [
-                'balance' => (int) ($credits->balance ?? 0),
-                'total_purchased' => (int) ($credits->total_purchased ?? 0),
-                'total_used' => (int) ($credits->total_used ?? 0),
-            ],
-            'intent'  => $intent ? [
-                'type' => $intent->intent, 'niche' => $intent->niche, 'level' => $intent->experience_level,
-                'monthly_goal' => $intent->monthly_goal_eur, 'onboarding_done' => (bool) $intent->onboarding_completed,
-                'onboarding_step' => (int) $intent->onboarding_step, 'first_quick_win' => $intent->first_quick_win_at ? true : false,
-            ] : null,
-            'features' => $isMember ? $memberAccess : $flags,
+            'tenant'  => $tenant ? ['id' => $tenant->id, 'name' => $tenant->name, 'subdomain' => $tenant->subdomain, 'plan' => $tenant->plan, 'status' => $tenant->status, 'primary_color' => $tenant->primary_color, 'logo_url' => $tenant->logo_url ?? null, 'dark_mode' => (bool) ($tenant->dark_mode_default ?? false)] : null,
+            'webapp'  => $webapp ? ['id' => $webapp->id, 'name' => $webapp->name, 'subdomain' => $webapp->subdomain, 'niche' => $webapp->niche, 'logo_url' => $webapp->logo_url ?? null, 'primary_color' => $webapp->primary_color ?? null] : null,
+            'credits' => ['balance' => (int) ($credits->balance ?? 0), 'total_purchased' => (int) ($credits->total_purchased ?? 0), 'total_used' => (int) ($credits->total_used ?? 0)],
+            'intent'  => $intent ? ['type' => $intent->intent, 'niche' => $intent->niche, 'level' => $intent->experience_level, 'monthly_goal' => $intent->monthly_goal_eur, 'onboarding_done' => (bool) $intent->onboarding_completed, 'onboarding_step' => (int) $intent->onboarding_step, 'first_quick_win' => $intent->first_quick_win_at ? true : false] : null,
+            'features' => $features,
         ]);
     }
 
