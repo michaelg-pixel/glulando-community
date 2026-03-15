@@ -1,7 +1,7 @@
 /**
- * glulando — SuperAdmin Settings & Tools v3.1
+ * glulando — SuperAdmin Settings & Tools v3.2
+ * v3.2: Plan-Tabelle dynamisch aus PLANS (superadmin-core.js)
  * System-Einstellungen, Stripe-Keys, Audit-Log, Affiliates, Domains, DSGVO, Launch-Check.
- * Abhängig von: superadmin-core.js (PLANS)
  */
 
 // ═══════════════════════════════════════════════════
@@ -13,9 +13,23 @@ async function PageSASettings(_, el) {
     const data = await API.get('/superadmin/settings');
     const area = document.getElementById('sa-settings');
     const s = data?.settings || {};
-
-    // Stripe-Keys maskieren (nur letzte 4 Zeichen zeigen)
     const maskKey = (v) => v && v.length > 4 ? '●'.repeat(v.length - 4) + v.slice(-4) : v || '';
+
+    // Plan-Tabelle dynamisch aus PLANS
+    const planRows = Object.entries(PLANS).map(([k, p], i) => `
+        <tr ${i%2?'style="background:var(--bg-secondary);"':''}>
+            <td style="padding:12px 16px;">${planBadge(k)} ${p.badge?`<span class="badge badge-warning" style="font-size:10px;">${p.badge}</span>`:''}</td>
+            <td class="font-semibold">${H.formatEur(p.monthly)}</td>
+            <td class="text-muted">${H.formatEur(p.yearly)}</td>
+            <td class="font-semibold">${H.formatEur(p.lifetime)}</td>
+            <td>${p.member_limit >= 9999 ? 'Unbegrenzt' : p.member_limit}</td>
+            <td>${p.credits_monthly}</td>
+            <td class="text-sm text-muted">+${p.launch_bonus}</td>
+        </tr>`).join('');
+
+    // Credit-Pakete Tabelle
+    const creditRows = (typeof CREDIT_PACKAGES !== 'undefined' ? CREDIT_PACKAGES : []).map(cp => `
+        <tr><td class="font-semibold">${cp.name}</td><td>${cp.credits}</td><td>${H.formatEur(cp.price)}</td><td class="text-muted">€${cp.per_credit.toFixed(3)}</td></tr>`).join('');
 
     area.innerHTML = `
     <div class="grid-2 mb-4">
@@ -24,15 +38,14 @@ async function PageSASettings(_, el) {
             <div class="form-group"><label class="form-label">Support-E-Mail</label><input class="form-input" type="email" id="ss-email" value="${H.esc(s.support_email||'')}"></div>
             <div class="form-group"><label class="form-label">Maintenance Mode</label><label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="ss-maint" ${s.maintenance_mode==='true'?'checked':''}> Aktiv</label></div>
             <button class="btn btn-primary" id="save-sa-settings">Speichern</button></div></div>
-        <div class="card"><div class="card-header"><h3>Credit-Preise (B2C)</h3></div><div class="card-body">
+        <div class="card"><div class="card-header"><h3>Credit-Einstellungen</h3></div><div class="card-body">
             <div class="form-group"><label class="form-label">Preis pro Credit (EUR)</label><input class="form-input" type="number" step="0.01" id="ss-credit-price" value="${s.credit_price_eur??'0.09'}"></div>
-            <div class="form-group"><label class="form-label">Gratis-Credits bei Registrierung</label><input class="form-input" type="number" id="ss-free-credits" value="${s.signup_credits??s.free_credits_on_signup??'10'}"></div>
-            <div class="form-group"><label class="form-label">Mitglieder-Abo (B2C) ab</label><input class="form-input" type="number" step="1" id="ss-member-price" value="${s.member_monthly_price??'49'}"><div class="form-hint">Mindestpreis pro Monat</div></div>
+            <div class="form-group"><label class="form-label">Gratis-Credits bei Registrierung</label><input class="form-input" type="number" id="ss-free-credits" value="${s.signup_credits??s.free_credits_on_signup??'10'}"><div class="form-hint">Jeder neue Free-User bekommt diese Credits</div></div>
             <button class="btn btn-primary" id="save-credit-prices">Preise speichern</button></div></div>
     </div>
 
     <div class="card mb-4"><div class="card-header"><h3>💳 Stripe — Plattform-Keys</h3><span class="badge badge-${s.stripe_secret_key?'success':'warning'}" style="margin-left:auto;">${s.stripe_secret_key?'Konfiguriert':'Nicht konfiguriert'}</span></div><div class="card-body">
-        <p class="text-sm text-muted mb-4">Diese Keys werden für Credit-Käufe der Admins verwendet. Admins können zusätzlich eigene Stripe-Keys für ihre Member hinterlegen.</p>
+        <p class="text-sm text-muted mb-4">Diese Keys werden für Credit-Käufe der Admins verwendet.</p>
         <div class="grid-2">
             <div class="form-group"><label class="form-label">Publishable Key</label><input class="form-input" id="ss-stripe-pk" placeholder="pk_live_..." value="${H.esc(maskKey(s.stripe_publishable_key))}"></div>
             <div class="form-group"><label class="form-label">Secret Key</label><input class="form-input" id="ss-stripe-sk" type="password" placeholder="sk_live_..." value="${H.esc(maskKey(s.stripe_secret_key))}"></div>
@@ -43,15 +56,15 @@ async function PageSASettings(_, el) {
         <div id="stripe-test-result" class="mt-2"></div>
     </div></div>
 
-    <div class="card mb-4"><div class="card-header"><h3>💰 Abo-Pläne (B2B)</h3></div><div class="card-body" style="padding:0;"><table style="width:100%;">
-        <thead><tr><th style="padding:12px 16px;">Plan</th><th>Preis/Mo</th><th>Preis/Jahr</th><th>Member-Limit</th><th>Credits/Mo</th><th>Features</th></tr></thead>
-        <tbody>
-            <tr><td style="padding:12px 16px;"><span class="badge badge-neutral">Starter</span></td><td class="font-semibold">€199</td><td class="text-muted">€1.990</td><td>250</td><td>500</td><td class="text-sm text-muted">Community, Kurse, KI-Agent, Webinare, VSL, Booking</td></tr>
-            <tr style="background:var(--bg-secondary);"><td style="padding:12px 16px;"><span class="badge badge-info">Pro</span> <span class="badge badge-warning" style="font-size:10px;">Beliebt</span></td><td class="font-semibold">€299</td><td class="text-muted">€2.990</td><td>500</td><td>1.500</td><td class="text-sm text-muted">+ ContentFlow, SmartCRM, Custom Domain</td></tr>
-            <tr><td style="padding:12px 16px;"><span class="badge badge-warning">Business</span></td><td class="font-semibold">€399</td><td class="text-muted">€3.990</td><td>750</td><td>3.000</td><td class="text-sm text-muted">+ Auto-Pilot, alle Features</td></tr>
-            <tr style="background:var(--bg-secondary);"><td style="padding:12px 16px;"><span class="badge badge-danger">Enterprise</span></td><td class="font-semibold">Individuell</td><td class="text-muted">Individuell</td><td>Unbegrenzt</td><td>10.000+</td><td class="text-sm text-muted">Alles + dedizierter Support</td></tr>
-        </tbody>
-    </table></div></div>`;
+    <div class="card mb-4"><div class="card-header"><h3>💰 Abo-Pläne</h3></div><div class="card-body" style="padding:0;overflow-x:auto;"><table style="width:100%;">
+        <thead><tr><th style="padding:12px 16px;">Plan</th><th>Monatlich</th><th>Jährlich</th><th>Lifetime</th><th>Members</th><th>Credits/Mo</th><th>Launch-Bonus</th></tr></thead>
+        <tbody>${planRows}</tbody>
+    </table></div></div>
+
+    ${creditRows ? `<div class="card mb-4"><div class="card-header"><h3>💎 Credit-Pakete (Zusatzkauf)</h3></div><div class="card-body" style="padding:0;"><table style="width:100%;">
+        <thead><tr><th style="padding:12px 16px;">Paket</th><th>Credits</th><th>Preis</th><th>Pro Credit</th></tr></thead>
+        <tbody>${creditRows}</tbody>
+    </table></div></div>` : ''}`;
 
     // Event: Plattform speichern
     document.getElementById('save-sa-settings')?.addEventListener('click', async () => {
@@ -61,11 +74,11 @@ async function PageSASettings(_, el) {
 
     // Event: Credit-Preise speichern
     document.getElementById('save-credit-prices')?.addEventListener('click', async () => {
-        await API.patch('/superadmin/settings', { credit_price_eur: document.getElementById('ss-credit-price').value, signup_credits: document.getElementById('ss-free-credits').value, member_monthly_price: document.getElementById('ss-member-price').value });
+        await API.patch('/superadmin/settings', { credit_price_eur: document.getElementById('ss-credit-price').value, signup_credits: document.getElementById('ss-free-credits').value });
         Toast.success('Preise gespeichert!');
     });
 
-    // Event: Stripe-Keys speichern (nur nicht-maskierte Werte)
+    // Event: Stripe-Keys speichern
     document.getElementById('save-stripe-keys')?.addEventListener('click', async () => {
         const pk = document.getElementById('ss-stripe-pk').value;
         const sk = document.getElementById('ss-stripe-sk').value;
@@ -74,7 +87,7 @@ async function PageSASettings(_, el) {
         if (pk && !pk.includes('●')) payload.stripe_publishable_key = pk;
         if (sk && !sk.includes('●')) payload.stripe_secret_key = sk;
         if (wh && !wh.includes('●')) payload.stripe_webhook_secret = wh;
-        if (!Object.keys(payload).length) { Toast.info('Keine Änderungen (maskierte Werte werden nicht überschrieben).'); return; }
+        if (!Object.keys(payload).length) { Toast.info('Keine Änderungen.'); return; }
         await API.patch('/superadmin/settings', payload);
         Toast.success('Stripe-Keys gespeichert!');
         setTimeout(() => Router.navigate('/superadmin/settings'), 800);
@@ -87,11 +100,11 @@ async function PageSASettings(_, el) {
         try {
             const res = await API.get('/credits/packages');
             if (res?.stripe_enabled) {
-                result.innerHTML = `<span class="badge badge-success">✅ Stripe aktiv</span> <span class="text-sm text-muted ml-2">Quelle: ${res.stripe_source||'unbekannt'}</span>`;
+                result.innerHTML = `<span class="badge badge-success">✅ Stripe aktiv</span>`;
             } else {
                 result.innerHTML = '<span class="badge badge-danger">❌ Stripe nicht konfiguriert</span>';
             }
-        } catch (e) { result.innerHTML = '<span class="badge badge-danger">❌ Fehler beim Testen</span>'; }
+        } catch (e) { result.innerHTML = '<span class="badge badge-danger">❌ Fehler</span>'; }
     });
 }
 
