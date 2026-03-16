@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando — Member Routes v4.9 (Auth Required)
+ * glulando — Member Routes v5.0 (Auth Required)
+ * v5.0: + KI-Antwort auf Kommentare (ai-reply) für alle User
  * v4.9: + Onboarding greeting, reset, plan routes (V3 Verbesserungen)
- * v4.8: + Coaching Checkout (Stripe/Digistore24) + Booking Status
- * v4.7: + Engagement routes (achievements, goals, weekly report, buddies, tour)
- * v4.6: + Dashboard Widget CRUD routes
  */
 
 use Glulando\Controllers\AuthController;
@@ -87,7 +85,7 @@ return function ($router) {
         $r->get('/affiliate/links', [AffiliateController::class, 'generateLinks']);
         $r->get('/affiliate/assets', [AffiliateController::class, 'assets']);
 
-        // Onboarding (v3: + greeting, reset, plan)
+        // Onboarding
         $r->get('/onboarding/status', [OnboardingController::class, 'status']);
         $r->get('/onboarding/greeting', [OnboardingController::class, 'greeting']);
         $r->get('/onboarding/plan', [OnboardingController::class, 'plan']);
@@ -121,7 +119,9 @@ return function ($router) {
         $r->patch('/comments/{id}', [CommentController::class, 'update']);
         $r->delete('/comments/{id}', [CommentController::class, 'delete']);
 
+        // Community KI (für alle auth. User: Member + Admin)
         $r->post('/community/improve-text', [CommunityAiController::class, 'improveText']);
+        $r->post('/community/ai-reply/{commentId}', [CommunityAiController::class, 'replyToComment']);
 
         $r->get('/coaching/sessions', [CoachingController::class, 'memberSessions']);
         $r->get('/coaching/sessions/{id}', [CoachingController::class, 'memberShowSession']);
