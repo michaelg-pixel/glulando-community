@@ -1,5 +1,6 @@
 /* ═══════════════════════════════════════════════════
-   Admin Members — Responsive Patch v1.0
+   Admin Members — Responsive Patch v1.1
+   v1.1: Dark mode fixes for modals
    ═══════════════════════════════════════════════════ */
 
 /* ─── Hide/Show Mobile Helpers (Members) ─────────── */
@@ -36,7 +37,6 @@
         padding: 10px 8px;
         font-size: 13px;
     }
-    /* Action buttons: compact grid */
     #members-list .flex.gap-1 {
         display: grid !important;
         grid-template-columns: 1fr 1fr;
@@ -48,7 +48,6 @@
         min-width: 36px;
         justify-content: center;
     }
-    /* Level select smaller */
     #members-list .member-level-select {
         padding: 4px 4px !important;
         font-size: 12px !important;
@@ -62,19 +61,15 @@
         max-height: 95dvh !important;
         border-radius: 12px 12px 0 0 !important;
     }
-    /* Info grid: stack on small screens */
     #member-detail-modal [style*="grid-template-columns: 1fr 1fr"] {
         grid-template-columns: 1fr !important;
     }
-    /* Credits 3-col → full width, still 3 cols but tighter */
     #member-detail-modal [style*="grid-template-columns: 1fr 1fr 1fr"] {
         gap: 4px !important;
     }
-    /* Activity 4-col → 2x2 */
     #member-detail-modal [style*="repeat(4"] {
         grid-template-columns: 1fr 1fr !important;
     }
-    /* Modal padding tighter */
     #member-detail-modal [style*="padding:20px 24px"] {
         padding: 16px !important;
     }
@@ -109,4 +104,50 @@
     .page-content > .flex.justify-between.items-center.mb-4 .flex.gap-2 .btn {
         flex: 1;
     }
+}
+
+/* ═══════════════════════════════════════════════════
+   DARK MODE — Modal Fixes
+   ═══════════════════════════════════════════════════ */
+
+/* Add Member Modal */
+#add-member-modal .form-label {
+    color: var(--text-color, #e2e8f0) !important;
+    font-weight: 600;
+    font-size: 13px;
+    letter-spacing: 0.3px;
+}
+
+#add-member-modal .form-input {
+    background: var(--input-bg, var(--bg-tertiary, #1e293b)) !important;
+    border: 1px solid var(--border-color, #334155) !important;
+    color: var(--text-color, #e2e8f0) !important;
+}
+
+#add-member-modal .form-input::placeholder {
+    color: var(--text-muted, #64748b) !important;
+    opacity: 0.7;
+}
+
+#add-member-modal .form-input:focus {
+    border-color: var(--primary, #3b82f6) !important;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15) !important;
+    outline: none;
+}
+
+#add-member-modal .form-input option {
+    background: var(--card-bg, #1e293b);
+    color: var(--text-color, #e2e8f0);
+}
+
+/* Detail + Add Modal — section boxes */
+#member-detail-modal [style*="border-radius:8px"][style*="border:1px"],
+#add-member-modal [style*="border-radius:8px"][style*="border:1px"] {
+    background: var(--bg-secondary, #0f172a) !important;
+    border-color: var(--border-color, #334155) !important;
+}
+
+/* Success state in add modal */
+#add-member-success code {
+    color: var(--primary, #3b82f6) !important;
 }
