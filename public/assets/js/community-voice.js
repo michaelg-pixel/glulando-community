@@ -80,8 +80,9 @@
                 aiBtn.parentElement.insertBefore(btn, aiBtn.nextSibling);
             }
         }
-        // Comment Inputs (ci-{id} Pattern aus community-enhance)
+        // Comment Inputs (ci-{id} Pattern aus community-enhance) — NICHT in Agent Bubble
         document.querySelectorAll('input[id^="ci-"]').forEach(input => {
+            if (input.closest('#gl-agent-bubble-wrap')) return;
             if (input.parentElement.querySelector('.voice-btn')) return;
             const btn = createVoiceBtn();
             btn.addEventListener('click', () => startListening(input, btn));
