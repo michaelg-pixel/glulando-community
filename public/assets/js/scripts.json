@@ -1,5 +1,5 @@
 {
-  "version": "20260316-v251",
+  "version": "20260316-v252",
   "scripts": [
     "app.js",
     "toast-fix.js",
@@ -137,6 +137,7 @@
     "admin-avatar-settings.js",
     "settings-patches.js",
     "sidebar-patches.js",
+    "admin-product-catalog-sidebar.js",
     "member-sidebar-minimal.js",
     "superadmin-core.js",
     "superadmin-dashboard-v2.js",
