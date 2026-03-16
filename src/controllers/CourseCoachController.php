@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Course Coach Controller v1.0
- * Flexibler KI-Coach statt starrer Wizard-Phasen.
- * Die KI fuehrt ein natuerliches Gespraech und extrahiert nebenbei die noetigen Daten.
- * Pipeline-Start + Sales-Pages delegieren an bestehende Controller.
+ * glulando.de — Course Coach Controller v1.1
+ * v1.1: + MemberContextService — kennt Kurs-Fortschritt, Community-Posts, Memories
+ * v1.0: Flexibler KI-Coach statt starrer Wizard-Phasen.
  */
 
 namespace Glulando\Controllers;
@@ -14,54 +13,49 @@ use Glulando\Services\AiService;
 use Glulando\Services\RagService;
 use Glulando\Services\TtsService;
 use Glulando\Services\TelephonyDiscoveryService;
+use Glulando\Services\MemberContextService;
 
 class CourseCoachController
 {
     private Database $db;
     private AiService $ai;
     private RagService $rag;
+    private MemberContextService $memberCtx;
 
     public function __construct()
     {
-        $this->db  = Database::getInstance();
-        $this->ai  = new AiService();
-        $this->rag = new RagService();
+        $this->db        = Database::getInstance();
+        $this->ai        = new AiService();
+        $this->rag       = new RagService();
+        $this->memberCtx = new MemberContextService();
     }
 
-    /**
-     * Einziger Chat-Endpoint — ersetzt alle Phasen-Handler
-     */
     public function chat(array $params): void
     {
         $this->requireAuth();
+        $uid   = (int) ($GLOBALS['auth_user']->sub ?? 0);
         $wid   = $GLOBALS['webapp_id'] ?? 0;
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $message  = trim($input['message'] ?? '');
-        $history  = $input['history'] ?? [];   // [{role,content}, ...]
-        $state    = $input['state'] ?? [];     // extrahierte Daten
-        $action   = $input['action'] ?? null;  // Button-Klick
+        $history  = $input['history'] ?? [];
+        $state    = $input['state'] ?? [];
+        $action   = $input['action'] ?? null;
 
-        // Greeting
         if (empty($history) && empty($message) && !$action) {
-            Response::success($this->greet($wid));
+            Response::success($this->greet($uid, $wid));
             return;
         }
 
-        // Action-Handling (Buttons die direkte Logik brauchen)
         if ($action) {
-            $result = $this->handleAction($action, $message, $state, $history, $wid);
+            $result = $this->handleAction($action, $message, $state, $history, $uid, $wid);
             if ($result) { Response::success($result); return; }
         }
 
-        // Normaler Chat — KI antwortet + extrahiert Daten
-        $result = $this->coachChat($message, $history, $state, $wid);
+        $result = $this->coachChat($message, $history, $state, $uid, $wid);
         Response::success($result);
     }
 
-    /**
-     * Pipeline + Sales delegieren an bestehende Controller
-     */
     public function startPipeline(array $params): void
     {
         (new CourseWizardController())->startPipeline($params);
@@ -76,13 +70,28 @@ class CourseCoachController
     // CORE COACH LOGIC
     // ═══════════════════════════════════════════════════════
 
-    private function greet(int $wid): array
+    private function greet(int $uid, int $wid): array
     {
         $phoneHint = TelephonyDiscoveryService::getWizardHint($wid, 'course');
         $extra = $phoneHint ? "\n\n{$phoneHint}" : '';
 
+        // Personalisierter Greeting basierend auf Member-Kontext
+        $userName = $this->db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$uid]);
+        $name = $userName->first_name ?: $userName->name ?: '';
+        $hi = $name ? "Hey {$name}! 🎬" : "Hey! 🎬";
+
+        $ctx = $this->memberCtx->getWizardContext($uid, $wid);
+        $hint = '';
+        if ($ctx && str_contains($ctx, 'Nische:')) {
+            // Versuche Nische zu extrahieren fuer smarten Vorschlag
+            if (preg_match('/Nische:\s*(.+)/m', $ctx, $m)) {
+                $niche = trim($m[1]);
+                $hint = "\n\nIch sehe, du bist im Bereich **{$niche}** unterwegs — soll ich dir passende Kurs-Ideen vorschlagen?";
+            }
+        }
+
         return [
-            'reply'   => "Hey! 🎬 Ich bin dein Kurs-Coach.\n\nErzaehl mir einfach, was du vorhast — dein Thema, fuer wen der Kurs sein soll, wie umfangreich... alles in deinem Tempo. Ich helfe dir dabei, das Beste rauszuholen.{$extra}",
+            'reply'   => "{$hi} Ich bin dein Kurs-Coach.\n\nErzaehl mir einfach, was du vorhast — dein Thema, fuer wen der Kurs sein soll, wie umfangreich... alles in deinem Tempo.{$hint}{$extra}",
             'state'   => [],
             'history' => [],
             'buttons' => [
@@ -92,12 +101,14 @@ class CourseCoachController
         ];
     }
 
-    private function handleAction(string $action, string $msg, array $s, array $h, int $wid): ?array
+    private function handleAction(string $action, string $msg, array $s, array $h, int $uid, int $wid): ?array
     {
-        // Inspiration
         if ($action === 'inspire') {
             $rag = $this->getRag($wid, $s, 'Kurs Themen Ideen');
-            $prompt = $rag ? "Basierend auf Wissen:\n{$rag}\n\n4 Kurs-Ideen. NUR JSON-Array." : "4 profitable Online-Kurs-Ideen fuer Coaches. NUR JSON-Array.";
+            $memberHint = $this->memberCtx->getWizardContext($uid, $wid);
+            $prompt = "4 Kurs-Ideen. NUR JSON-Array.";
+            if ($memberHint) $prompt = "Member-Info:\n{$memberHint}\n\nBasierend darauf: 4 passende Kurs-Ideen. NUR JSON-Array.";
+            if ($rag) $prompt .= "\n\nWissen:\n{$rag}";
             $ideas = $this->aiSuggest($wid, $prompt);
             return ['reply' => 'Hier ein paar Ideen — klick eine an oder erzaehl mir einfach, was dich begeistert:', 'state' => $s, 'history' => $h, 'options' => $ideas];
         }
@@ -106,35 +117,24 @@ class CourseCoachController
             return ['reply' => 'Super! Erzaehl mir: Was soll dein Kurs-Thema sein und an wen richtet er sich?', 'state' => $s, 'history' => $h];
         }
 
-        // Option gewaehlt (Thema-Vorschlag etc.)
         if (str_starts_with($action, 'select:')) {
-            $selected = substr($action, 7);
-            // Wie eine normale Nachricht behandeln
-            return $this->coachChat($selected, $h, $s, $wid);
+            return $this->coachChat(substr($action, 7), $h, $s, $uid, $wid);
         }
 
-        // Outline generieren
-        if ($action === 'generate_outline') {
-            return $this->generateOutline($s, $wid, $h);
-        }
-        if ($action === 'regenerate_outline') {
+        if ($action === 'generate_outline' || $action === 'regenerate_outline') {
             return $this->generateOutline($s, $wid, $h);
         }
         if ($action === 'accept_outline') {
             return $this->transitionToVoice($s, $wid, $h);
         }
 
-        // Outline-Edit per Klick
         if (str_starts_with($action, 'edit_chapter:') && !empty($msg)) {
             $idx = (int) substr($action, 13);
-            if (isset($s['outline'][$idx])) {
-                $s['outline'][$idx]['title'] = $msg;
-            }
+            if (isset($s['outline'][$idx])) $s['outline'][$idx]['title'] = $msg;
             return ['reply' => "Angepasst! ✏️", 'state' => $s, 'history' => $h, 'outline' => $s['outline'],
                 'buttons' => [['label' => '✅ Passt so!', 'action' => 'accept_outline', 'primary' => true], ['label' => '🔄 Komplett neu', 'action' => 'regenerate_outline']]];
         }
 
-        // Voice
         if (str_starts_with($action, 'voice:')) {
             $s['voice_provider'] = substr($action, 6);
             return (new CourseWizardSalesController())->transitionToPrice($s) + ['history' => $h];
@@ -145,7 +145,6 @@ class CourseCoachController
             return ['reply' => "Vergleich:\n\n{$info}\n\nTipp: Fuer einen Verkaufskurs lohnt sich die beste Stimme.", 'state' => $s, 'history' => $h, 'buttons' => $this->voiceButtons($s, $wid)];
         }
 
-        // Sales-Phasen delegieren
         if (in_array($action, ['price:47','price:97','price:197','price_custom','skip_sales','no_bonus','suggest_bonus','no_digistore','has_digistore','accept_sales','regenerate_sales','confirm_create','back_to_sales']) || str_starts_with($action, 'price:')) {
             $phase = $s['_sales_phase'] ?? 'price';
             $result = (new CourseWizardSalesController())->handle($phase, $msg, $action, $s, $wid);
@@ -156,17 +155,18 @@ class CourseCoachController
             return $result;
         }
 
-        return null; // Kein spezieller Action-Handler
+        return null;
     }
 
     /**
-     * Kern: Freier Chat mit KI-Extraktion
+     * Kern: Freier Chat mit KI-Extraktion + Member-Kontext
      */
-    private function coachChat(string $msg, array $h, array $s, int $wid): array
+    private function coachChat(string $msg, array $h, array $s, int $uid, int $wid): array
     {
         $missing = $this->getMissing($s);
         $rag = $this->getRag($wid, $s, $msg);
         $phoneBlock = TelephonyDiscoveryService::getWizardPromptBlock($wid, 'course');
+        $memberContext = $this->memberCtx->getWizardContext($uid, $wid);
 
         $system = "Du bist ein freundlicher Kurs-Coach auf Glulando (deutsch, Du-Form).
 Dein Ziel: Hilf dem User, einen kompletten Videokurs zu planen.
@@ -176,10 +176,15 @@ STIL:
 - Kurze Antworten (2-5 Saetze), max 1-2 Emojis
 - Geh auf das ein, was der User sagt — kein starres Skript
 - Wenn der User mehrere Infos auf einmal gibt, erkenne ALLE
+- Nutze dein Wissen ueber den User fuer bessere Empfehlungen
 
-NOCH FEHLENDE INFOS: {$missing}
+NOCH FEHLENDE INFOS: {$missing}";
 
-WICHTIG: Antworte als JSON mit genau diesen Keys:
+        if ($memberContext) {
+            $system .= "\n\n{$memberContext}\n\nNutze dieses Wissen um bessere Vorschlaege zu machen (z.B. Kursthema passend zur Nische, Zielgruppe passend zur Erfahrung). Erwaehne es nur wenn relevant — nicht aufdraengen.";
+        }
+
+        $system .= "\n\nWICHTIG: Antworte als JSON mit genau diesen Keys:
 {\"reply\":\"Deine natuerliche Antwort\",\"extracted\":{},\"next_step\":null}
 
 extracted = was du aus der Nachricht erkannt hast. Moegliche Keys:
@@ -197,7 +202,6 @@ Wenn der User unsicher ist, hilf kreativ weiter.{$phoneBlock}";
 
         if ($rag) $system .= "\n\nRAG-Wissen:\n{$rag}";
 
-        // Chat-History aufbauen fuer KI
         $messages = [];
         foreach ($h as $entry) {
             $messages[] = ['role' => $entry['role'], 'content' => $entry['content']];
@@ -211,13 +215,11 @@ Wenn der User unsicher ist, hilf kreativ weiter.{$phoneBlock}";
             return ['reply' => 'Da ging was schief — versuch es nochmal! 🙏', 'state' => $s, 'history' => $h];
         }
 
-        // Fallback wenn KI kein JSON liefert
         if (!$parsed || !isset($parsed['reply'])) {
             $reply = $r['content'] ?? 'Erzaehl mir mehr!';
             return ['reply' => $reply, 'state' => $s, 'history' => $h];
         }
 
-        // Extrahierte Daten mergen
         $extracted = $parsed['extracted'] ?? [];
         foreach (['topic','audience','structure_type'] as $k) {
             if (!empty($extracted[$k])) $s[$k] = $extracted[$k];
@@ -225,7 +227,6 @@ Wenn der User unsicher ist, hilf kreativ weiter.{$phoneBlock}";
         if (!empty($extracted['chapters'])) $s['chapters'] = max(3, min(30, (int)$extracted['chapters']));
         if (!empty($extracted['modules']))  $s['modules'] = max(2, min(8, (int)$extracted['modules']));
 
-        // Auto-Structure fuer grosse Kurse
         if (($s['chapters'] ?? 0) >= 10 && empty($s['structure_type'])) {
             $s['structure_type'] = 'modular';
             $s['modules'] = $s['modules'] ?? (int)ceil($s['chapters'] / 4);
@@ -244,7 +245,7 @@ Wenn der User unsicher ist, hilf kreativ weiter.{$phoneBlock}";
     }
 
     // ═══════════════════════════════════════════════════════
-    // OUTLINE + VOICE (wiederverwendet aus CourseWizardController)
+    // OUTLINE + VOICE
     // ═══════════════════════════════════════════════════════
 
     private function generateOutline(array $s, int $wid, array $h): array
