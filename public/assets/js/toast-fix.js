@@ -1,27 +1,42 @@
 /**
- * glulando — Toast Fix Patch v1.0
+ * glulando — Toast Fix Patch v1.1
  * Problem: Nach SPA-Navigation ist Toast.container ein verwaistes DOM-Element
- * (nicht mehr im document.body), aber !== null.
- * Toast.show() prueft nur if(!this.container) und crasht mit appendChild.
- * Fix: Container immer validieren.
+ * oder kein DOM-Node (z.B. nach media.js Upload-Toast waehrend Navigation).
+ * container.appendChild is not a function → container ist kein Element.
+ * Fix v1.1: Typ-Pruefung + immer frisch initialisieren + window.safeToast Helper
  */
 (function(){
     if(!window.Toast) return;
-    var origShow = Toast.show.bind(Toast);
+
+    function ensureContainer(){
+        var ok = Toast.container
+            && typeof Toast.container.appendChild === 'function'
+            && document.body
+            && document.body.contains(Toast.container);
+        if(!ok){
+            Toast.container = null;
+            if(document.body){
+                Toast.init();
+            }
+        }
+    }
+
+    var origShow = Toast.show;
     Toast.show = function(msg, type){
-        // Container validieren: existiert er noch im DOM?
-        if(!this.container || !document.body.contains(this.container)){
-            this.container = null;
-            this.init();
-        }
         try {
-            origShow(msg, type);
+            ensureContainer();
+            origShow.call(Toast, msg, type);
         } catch(e) {
-            // Fallback: Neu initialisieren und nochmal
-            console.warn('Toast rebuild nach Fehler:', e);
-            this.container = null;
-            this.init();
-            origShow(msg, type);
+            console.warn('[toast-fix] rebuild:', e.message);
+            Toast.container = null;
+            try { ensureContainer(); origShow.call(Toast, msg, type); } catch(e2){}
         }
+    };
+
+    // Globaler Helper: sicher Toast anzeigen ohne Crash-Risiko
+    window.safeToast = {
+        info:    function(m){ try { Toast.info(m);    } catch(e){} },
+        success: function(m){ try { Toast.success(m); } catch(e){} },
+        error:   function(m){ try { Toast.error(m);   } catch(e){} }
     };
 })();
