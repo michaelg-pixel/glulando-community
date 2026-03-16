@@ -2,6 +2,83 @@
 
 ---
 
+## 16. März 2026
+
+### ✅ Admin Branding v1.1 — Eigenes Branding für Member-Bereich
+
+**Dateien:** `admin-branding.js` (NEU/UPDATE), `BrandingController.php`, `CustomDomainController.php`
+
+- Admin-Seite `/admin/branding` mit Live-Preview
+- Logo-Upload, Favicon, 3 Farben (Primary, Secondary, Accent)
+- Footer-Links (JSON-Feld, eigene Links wie Impressum, Social Media)
+- Font-Auswahl (Google Fonts)
+- Custom Domain Verwaltung (max 2 Domains, DNS-Check, SSL-Ausstellung)
+- "Powered by Glulando" Toggle
+- DB-Spalten: `webapps` erweitert um `secondary_color`, `accent_color`, `favicon_url`, `footer_links`, `custom_css`, `font_family`, `powered_by_visible`
+
+### ✅ Admin Members v2.1 — Erweiterte Mitglieder-Verwaltung
+
+**Dateien:** `admin-members-v2.js`, `admin-member-actions.js` (NEU), `MemberActionsController.php` (NEU), `routes-admin-core.php`, `admin-members-responsive.css`
+
+- Detail-Modal mit 4 Tabs: Credits (+/-), Einstellungen (Level/Status/PW-Reset), Notizen, Quick-Mail
+- `member_notes` Tabelle (Lazy-Migration)
+- 6 neue API-Routen für Member-Aktionen
+- Responsive CSS für Members-Tabelle (Mobile-optimiert)
+- **Dark Mode Fix** (v1.1): Labels, Inputs, Placeholders, Focus-States, Select-Options korrekt für Dark Mode
+
+### ✅ Chat Rooms — Bugfixes & Features
+
+**Dateien:** `ChatRoomController.php` v1.3, `ChatRoomMessageController.php`, `ChatRoomInviteController.php` (NEU), `member-chat-rooms.js` v1.2, `member-chat-rooms-delete.js` (NEU), `member-chat-rooms-mobile.js` (NEU), `member-chat-rooms-invite.js` (NEU)
+
+- **Gruppe erstellen Fix:** `credit_transactions` INSERT korrigiert (`feature_key` statt `action_type`, `type = 'usage'` statt `'debit'`)
+- **Doppel-Send Fix:** `lastId` wird nach erfolgreichem Send aus Server-Response aktualisiert
+- **Nachrichten löschen:** Hover-Button (Desktop) / Always-visible (Mobile), Inline-Confirm
+- **Mobile-Optimierung:** Bilder responsive (max 300px), Touch-Scroll, Input-Bar sticky, Sidebar als Overlay
+- **Einlade-Links:** Token-basierte Gruppen-Einladung (generieren/kopieren/revoken/beitreten)
+- **JS-Namenskonflikt behoben:** `appendMsg()` in `coaching-room.js` umbenannt zu `appendCoachMsg()` etc.
+- **ChatRoomController.php wiederhergestellt** nach versehentlicher Datenverlust durch partielle `github_update_file`
+
+### ✅ KI-Agent Bubble v1.4 — Voice + Fixes
+
+**Dateien:** `member-agent-bubble.js` v1.4
+
+- Spracheingabe: `continuous: true`, `interimResults: true`, 5s Silence-Timeout
+- Gesprächsreihenfolge korrigiert: `appendChild` statt `insertBefore`, `scrollTop = scrollHeight`
+- Quick-Actions Chips über Input
+- Ausgeblendet auf `/chat` (redundant mit KI-Coach)
+
+### ✅ Community Feed — Mobile & Dark Mode
+
+**Dateien:** `app.css`, `community-enhance.js`
+
+- Kommentarfeld Mobile vergrößert
+- Emoji-Reaktionen kleiner auf Mobile
+- Dark Mode: Elemente heller/auffälliger (Badges, Cards, Borders)
+
+### ✅ Member Dashboard — DB Fix
+
+**Dateien:** DB Migration
+
+- `course_progress` Tabelle: `progress_percent` (DECIMAL 5,2) + `updated_at` (TIMESTAMP) hinzugefügt
+- Dashboard SQL-Fehler behoben
+
+### ✅ Cron Setup v2.0
+
+**Dateien:** `scripts/setup-crons.sh` v2.0
+
+- Minutely Cron für Community Auto-Reply Queue (45s Delay)
+- Hourly/Daily/Weekly als direkte PHP-Crons
+- Separate Log-Dateien pro Modus
+- Migration `038_community_auto_reply.sql`
+
+### 🔧 Infrastruktur
+
+- `scripts.json` v233 → v249 (diverse Cache-Busts)
+- `toast-fix.js` (NEU): Patcht `Toast.show()` mit verwaisten Container-Check nach SPA-Navigation
+- Emoji v3.0: Inline `onclick` statt Event-Delegation (robustester Ansatz)
+
+---
+
 ## 13. März 2026
 
 ### ✅ Course Wizard v3.1 — Modul-Struktur (Masterclass-Kurse)
@@ -37,7 +114,11 @@
 
 ### Nächste Schritte
 
-1. Deploy + Cache-Bust (scripts.json v181)
-2. Wizard testen (Masterclass mit Modulen)
-3. Stripe Setup
-4. Digistore24 Admin-UI (Settings-Tab)
+1. Deploy + Cache-Bust (scripts.json v249)
+2. Stripe Setup (`STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` in `.env`)
+3. Digistore24 Admin-UI (Settings-Tab, Produkt-Mappings)
+4. Cronjobs aktivieren (`sudo bash scripts/setup-crons.sh`)
+5. Migration 038 ausführen
+6. Verbleibende Page Builder Elemente (Tabs, Accordion, Before/After, Carousel)
+7. Cookie Banner als globales Feature
+8. Email-Marketing Kampagne (~400 Webinar No-Shows)
