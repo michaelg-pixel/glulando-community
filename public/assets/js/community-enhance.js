@@ -1,6 +1,7 @@
 /**
- * glulando — Community Feed Enhance v1.8
- * v1.8: Threaded Replies mit @mention + parent_id, KI-Reaktion vorbereitet
+ * glulando — Community Feed Enhance v1.9
+ * v1.9: KI-Antwort auf Kommentare für ALLE User (Member + Admin)
+ * v1.8: Threaded Replies mit @mention + parent_id
  */
 
 const REACTIONS = {like:'❤️', fire:'🔥', lightbulb:'💡', clap:'👏', target:'🎯'};
@@ -49,7 +50,6 @@ function renderMedia(p) {
     return html;
 }
 
-/** Baut einen verschachtelten Kommentar-Baum aus einer flachen Liste */
 function buildCommentTree(comments) {
     const map = {}, roots = [];
     comments.forEach(c => { c._children = []; map[c.id] = c; });
@@ -60,7 +60,6 @@ function buildCommentTree(comments) {
     return roots;
 }
 
-/** Rekursives Rendering eines Kommentars mit Kindern (max 2 Ebenen Einrueckung) */
 function renderCommentNode(c, postId, depth, isAdmin) {
     const indent = Math.min(depth, 2) * 24;
     const aInit = (c.author?.name||'?')[0].toUpperCase();
@@ -75,6 +74,7 @@ function renderCommentNode(c, postId, depth, isAdmin) {
                 <div class="text-sm" style="white-space:pre-wrap;margin-top:2px">${renderContent(c.content,'member')}</div>
                 <div class="flex gap-3" style="margin-top:4px">
                     <button class="reply-btn" data-cid="${c.id}" data-name="${H.esc(nameSlug)}" data-post="${postId}" style="background:none;border:none;color:var(--primary-light);font-size:12px;cursor:pointer;padding:2px 0;font-weight:600">↩ Antworten</button>
+                    <button class="ai-reply-btn" data-cid="${c.id}" style="background:none;border:none;color:var(--text-muted);font-size:12px;cursor:pointer;padding:2px 0;font-weight:600" title="KI-Antwort (1 Cr.)">🤖 KI</button>
                     ${canDel?`<button class="del-comment" data-cid="${c.id}" data-pid="${postId}" style="background:none;border:none;color:var(--text-muted);font-size:12px;cursor:pointer;padding:2px 0">🗑️</button>`:''}
                 </div>
             </div>
@@ -86,29 +86,24 @@ function renderCommentNode(c, postId, depth, isAdmin) {
     return html;
 }
 
-/** Initialisiert Kommentar-Events (Reply, Delete, Send) in einer Section */
 function initCommentSection(sec, postId, reloadFn, isAdmin) {
     let replyParentId = null;
 
-    // Reply-Button: setzt @Name ins Input und merkt sich parent_id
     sec.querySelectorAll('.reply-btn').forEach(b => {
         b.onclick = () => {
             const inp = sec.querySelector('.comment-input');
             if (!inp) return;
             replyParentId = parseInt(b.dataset.cid);
-            const name = b.dataset.name;
-            inp.value = `@${name} `;
+            inp.value = `@${b.dataset.name} `;
             inp.focus();
-            // Zeige Reply-Indikator
             const indicator = sec.querySelector('.reply-indicator');
             if (indicator) {
                 indicator.style.display = 'flex';
-                indicator.querySelector('.reply-to-name').textContent = name;
+                indicator.querySelector('.reply-to-name').textContent = b.dataset.name;
             }
         };
     });
 
-    // Cancel Reply
     sec.querySelector('.cancel-reply')?.addEventListener('click', () => {
         replyParentId = null;
         const inp = sec.querySelector('.comment-input');
@@ -117,7 +112,6 @@ function initCommentSection(sec, postId, reloadFn, isAdmin) {
         if (indicator) indicator.style.display = 'none';
     });
 
-    // Send Comment mit parent_id
     const sendFn = async () => {
         const inp = sec.querySelector('.comment-input');
         const val = inp.value.trim();
@@ -138,12 +132,33 @@ function initCommentSection(sec, postId, reloadFn, isAdmin) {
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendFn(); }
     });
 
-    // Delete
     sec.querySelectorAll('.del-comment').forEach(d => {
         d.onclick = async () => {
             if (!confirm('Kommentar löschen?')) return;
             await API.del(`/comments/${d.dataset.cid}`);
             reloadFn();
+        };
+    });
+
+    // ── KI-Antwort auf Kommentar (für ALLE User) ──
+    sec.querySelectorAll('.ai-reply-btn').forEach(b => {
+        b.onclick = async () => {
+            b.disabled = true;
+            const origText = b.textContent;
+            b.textContent = '⏳...';
+            try {
+                const res = await API.post(`/community/ai-reply/${b.dataset.cid}`);
+                if (res?.reply) {
+                    Toast.success(`🤖 KI-Antwort gepostet! (${res.credits_used || 1} Cr.)`);
+                    reloadFn();
+                } else {
+                    Toast.error(res?.message || 'KI nicht verfügbar');
+                }
+            } catch (e) {
+                Toast.error(e?.message || 'KI-Fehler');
+            }
+            b.disabled = false;
+            b.textContent = origText;
         };
     });
 }
@@ -276,13 +291,11 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
         };});
         container.querySelectorAll('.ai-comment-btn').forEach(b=>{b.onclick=async()=>{b.disabled=true;b.textContent='⏳';try{const res=await API.post(`/admin/community-ai/suggest-comment/${b.dataset.id}`);if(res?.suggestion&&confirm(`KI-Vorschlag (2 Cr.):\n\n${res.suggestion}\n\nJetzt posten?`)){await API.post(`/admin/community-ai/comment/${b.dataset.id}`);Toast.success('KI-Kommentar gepostet!');doSearch(searchQuery);}}catch{Toast.error('KI-Fehler');}b.disabled=false;b.textContent='🤖';};});
 
-        // ── Threaded Comments ──
         container.querySelectorAll('.comment-toggle').forEach(b=>{b.onclick=async()=>{
             const id=b.dataset.id, sec=document.getElementById(`comments-${id}`);
             if(sec.style.display!=='none'){sec.style.display='none';return;}
             sec.style.display='block';
             sec.innerHTML='<div class="text-sm text-muted">Laden...</div>';
-
             const loadComments = async () => {
                 const data=await API.get(`/posts/${id}`);
                 if(!data){sec.innerHTML='<div class="text-sm text-muted">Fehler</div>';return;}
@@ -291,7 +304,6 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
                 const commentsHtml = tree.length > 0
                     ? tree.map(c => renderCommentNode(c, id, 0, isAdmin)).join('')
                     : '<div class="text-sm text-muted mb-3">Noch keine Kommentare</div>';
-
                 sec.innerHTML = `
                     <div class="comments-list">${commentsHtml}</div>
                     <div class="reply-indicator flex items-center gap-2 mb-2" style="display:none;font-size:12px;color:var(--primary-light);padding:4px 8px;background:rgba(59,130,246,.06);border-radius:8px">
@@ -320,38 +332,21 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
     await loadPage();
 },{auth:true});
 
-// ── Gemerkte Posts ──
 Router.add('/feed/bookmarks', async function PageBookmarks(_, el) {
     Layout.setTitle('Gemerkte Posts');
     let page=1, loading=false, hasMore=true;
-
-    el.innerHTML = `
-    <div class="flex items-center gap-3 mb-4">
-        <a href="/feed" data-link class="btn btn-ghost btn-sm">← Feed</a>
-        <h1 class="page-title" style="margin:0">🔖 Gemerkte Posts</h1>
-    </div>
-    <div id="bm-list"></div>
-    <div id="bm-sentinel" style="height:1px"></div>
-    <div id="bm-loader" class="text-center py-4" style="display:none"><div class="skeleton" style="height:80px;border-radius:8px"></div></div>`;
-
+    el.innerHTML = `<div class="flex items-center gap-3 mb-4"><a href="/feed" data-link class="btn btn-ghost btn-sm">← Feed</a><h1 class="page-title" style="margin:0">🔖 Gemerkte Posts</h1></div><div id="bm-list"></div><div id="bm-sentinel" style="height:1px"></div><div id="bm-loader" class="text-center py-4" style="display:none"><div class="skeleton" style="height:80px;border-radius:8px"></div></div>`;
     function renderBmPost(p){
         const aInit=(p.author?.name||'?')[0].toUpperCase(),aName=H.esc(p.author?.name||'Unbekannt'),aRole=p.author?.role||'member';
         const badge=aRole==='admin'||aRole==='superadmin'?' <span class="badge badge-info" style="font-size:10px">Coach</span>':'';
         const media = renderMedia(p);
         const avatar=p.author?.avatar?`<img src="${H.esc(p.author.avatar)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;flex-shrink:0">`:`<div class="avatar" style="width:40px;height:40px;font-size:16px;flex-shrink:0">${aInit}</div>`;
-        return `<div class="card feed-post mb-3" data-post-id="${p.id}"><div class="card-body">
-            <div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1;min-width:0"><div class="font-semibold">${aName}${badge}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div>
-            <button class="btn btn-ghost btn-sm bm-remove" data-id="${p.id}" title="Lesezeichen entfernen" style="color:var(--primary)">🔖</button></div>
-            <div style="white-space:pre-wrap;word-break:break-word;line-height:1.6">${renderContent(p.content, aRole)}</div>${media}
-            <div class="mt-3" style="border-top:1px solid var(--border);padding-top:10px"><a href="/posts/${p.id}" data-link class="btn btn-ghost btn-sm" style="font-size:13px">Zum Post →</a></div>
-        </div></div>`;
+        return `<div class="card feed-post mb-3" data-post-id="${p.id}"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1;min-width:0"><div class="font-semibold">${aName}${badge}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div><button class="btn btn-ghost btn-sm bm-remove" data-id="${p.id}" title="Lesezeichen entfernen" style="color:var(--primary)">🔖</button></div><div style="white-space:pre-wrap;word-break:break-word;line-height:1.6">${renderContent(p.content, aRole)}</div>${media}<div class="mt-3" style="border-top:1px solid var(--border);padding-top:10px"><a href="/posts/${p.id}" data-link class="btn btn-ghost btn-sm" style="font-size:13px">Zum Post →</a></div></div></div>`;
     }
-
     async function loadBm(){if(loading||!hasMore)return;loading=true;el.querySelector('#bm-loader').style.display='block';const data=await API.get(`/bookmarks?page=${page}`);el.querySelector('#bm-loader').style.display='none';loading=false;if(!data?.posts?.length){hasMore=false;if(page===1)el.querySelector('#bm-list').innerHTML='<div class="empty-state"><div class="icon">🔖</div><h3>Keine gemerkten Posts</h3><p class="text-muted">Tippe 🏷️ bei einem Post um ihn zu merken</p></div>';return;}
     const frag=document.createElement('div');frag.innerHTML=data.posts.map(p=>renderBmPost(p)).join('');
     frag.querySelectorAll('.bm-remove').forEach(b=>{b.onclick=async()=>{await API.post(`/posts/${b.dataset.id}/bookmark`);b.closest('.feed-post').remove();Toast.success('Lesezeichen entfernt');};});
     el.querySelector('#bm-list').appendChild(frag);if(page>=data.pagination.total_pages)hasMore=false;page++;}
-
     const obs=new IntersectionObserver(entries=>{if(entries[0].isIntersecting)loadBm();},{rootMargin:'200px'});
     obs.observe(el.querySelector('#bm-sentinel'));
     await loadBm();
