@@ -1,6 +1,6 @@
 /**
- * glulando — Chat Rooms Media Patch v1.1
- * v1.1: Member-Upload-Routen, Emoji-Picker, Voice-Visualisierung, besseres UI
+ * glulando — Chat Rooms Media Patch v1.2
+ * v1.2: Nutzt existierende Member-Routen /chat/upload-image + /upload/voice
  */
 
 (function() {
@@ -18,7 +18,7 @@
             if (m.content) body += `<div style="margin-top:6px">${H.esc(m.content)}</div>`;
         } else if (m.message_type === 'voice' && m.media_url) {
             body = `<div class="cr-voice-msg flex items-center gap-2">
-                <button class="cr-voice-play" data-src="${H.esc(m.media_url)}" style="background:none;border:none;cursor:pointer;font-size:18px;padding:4px;line-height:1;border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;transition:background .15s">&#9654;&#65039;</button>
+                <button class="cr-voice-play" data-src="${H.esc(m.media_url)}" style="background:none;border:none;cursor:pointer;font-size:18px;padding:4px;line-height:1;border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center">&#9654;&#65039;</button>
                 <div style="flex:1;height:6px;background:rgba(255,255,255,.15);border-radius:3px;overflow:hidden;min-width:80px"><div class="cr-wave-fill" style="height:100%;width:0%;background:rgba(255,255,255,.4);border-radius:3px;transition:width .1s"></div></div>
                 <span class="cr-voice-dur text-sm" style="opacity:.6;font-size:11px;min-width:30px">0:00</span>
             </div>`;
@@ -29,158 +29,135 @@
     };
 
     // ── Emoji-Daten ──
-    const EMOJI_SETS = [
-        ['Smileys', ['\uD83D\uDE00','\uD83D\uDE02','\uD83D\uDE05','\uD83D\uDE0D','\uD83E\uDD70','\uD83D\uDE18','\uD83D\uDE09','\uD83D\uDE0A','\uD83E\uDD23','\uD83D\uDE01','\uD83D\uDE42','\uD83E\uDD29','\uD83D\uDE07','\uD83E\uDD14','\uD83D\uDE44','\uD83D\uDE0F','\uD83D\uDE22','\uD83D\uDE2D','\uD83D\uDE21','\uD83E\uDD2F']],
-        ['Gesten', ['\uD83D\uDC4D','\uD83D\uDC4E','\uD83D\uDC4C','\u270C\uFE0F','\uD83E\uDD1E','\uD83D\uDC4F','\uD83D\uDE4F','\uD83D\uDCAA','\u2764\uFE0F','\uD83D\uDD25','\uD83C\uDF89','\uD83D\uDCA1','\u2B50','\uD83C\uDFAF','\uD83D\uDE80','\u2705','\u274C','\uD83D\uDCAF','\uD83D\uDC40','\uD83E\uDD16']],
-        ['Natur', ['\uD83C\uDF1E','\uD83C\uDF19','\u2600\uFE0F','\u26C5','\uD83C\uDF27\uFE0F','\u2744\uFE0F','\uD83C\uDF3B','\uD83C\uDF31','\uD83C\uDF42','\uD83C\uDF33']]
+    const EMOJIS = [
+        ['Smileys', '\uD83D\uDE00 \uD83D\uDE02 \uD83D\uDE05 \uD83D\uDE0D \uD83E\uDD70 \uD83D\uDE18 \uD83D\uDE09 \uD83D\uDE0A \uD83E\uDD23 \uD83D\uDE01 \uD83D\uDE42 \uD83E\uDD29 \uD83D\uDE07 \uD83E\uDD14 \uD83D\uDE44 \uD83D\uDE0F \uD83D\uDE22 \uD83D\uDE2D \uD83D\uDE21 \uD83E\uDD2F'],
+        ['Gesten', '\uD83D\uDC4D \uD83D\uDC4E \uD83D\uDC4C \u270C\uFE0F \uD83E\uDD1E \uD83D\uDC4F \uD83D\uDE4F \uD83D\uDCAA \u2764\uFE0F \uD83D\uDD25 \uD83C\uDF89 \uD83D\uDCA1 \u2B50 \uD83C\uDFAF \uD83D\uDE80 \u2705 \u274C \uD83D\uDCAF \uD83D\uDC40 \uD83E\uDD16']
     ];
 
-    // ── Inject Media Buttons bei Chat-Ansicht ──
-    const _observer = new MutationObserver(() => {
+    // ── Inject bei Chat-Ansicht ──
+    const _obs = new MutationObserver(() => {
         const bar = document.querySelector('.cr-input-bar');
-        if (!bar || bar.dataset.mediaPatched) return;
-        bar.dataset.mediaPatched = '1';
-        patchInputBar(bar);
+        if (!bar || bar.dataset.mp) return;
+        bar.dataset.mp = '1';
+        patchBar(bar);
     });
-    _observer.observe(document.body, { childList: true, subtree: true });
+    _obs.observe(document.body, { childList: true, subtree: true });
 
-    function patchInputBar(bar) {
+    function patchBar(bar) {
         const inp = bar.querySelector('#cr-input');
-        const sendBtn = bar.querySelector('#cr-send');
-        if (!inp || !sendBtn) return;
+        if (!inp) return;
 
-        // Container fuer Buttons links
-        const leftBtns = document.createElement('div');
-        leftBtns.style.cssText = 'display:flex;align-items:center;gap:2px;flex-shrink:0';
-        leftBtns.innerHTML = `
+        const left = document.createElement('div');
+        left.style.cssText = 'display:flex;align-items:center;gap:2px;flex-shrink:0';
+        left.innerHTML = `
             <label class="cr-media-btn" title="Bild senden"><span>&#128247;</span><input type="file" accept="image/*" style="display:none" id="cr-img-input"></label>
             <button class="cr-media-btn" id="cr-voice-btn" title="Sprachnachricht"><span>&#127908;</span></button>
             <button class="cr-media-btn" id="cr-emoji-btn" title="Emoji"><span>&#128522;</span></button>`;
-        bar.insertBefore(leftBtns, inp);
+        bar.insertBefore(left, inp);
 
         // ── Emoji-Picker ──
-        const emojiBtn = leftBtns.querySelector('#cr-emoji-btn');
         let emojiPanel = null;
-
-        emojiBtn.addEventListener('click', (e) => {
+        left.querySelector('#cr-emoji-btn').addEventListener('click', (e) => {
             e.stopPropagation();
             if (emojiPanel) { emojiPanel.remove(); emojiPanel = null; return; }
             emojiPanel = document.createElement('div');
             emojiPanel.className = 'cr-emoji-panel';
-            emojiPanel.innerHTML = EMOJI_SETS.map(([label, emojis]) =>
-                `<div style="margin-bottom:8px"><div style="font-size:11px;font-weight:600;color:var(--text-muted);margin-bottom:4px">${label}</div><div style="display:flex;flex-wrap:wrap;gap:2px">${emojis.map(e => `<button class="cr-emoji-item">${e}</button>`).join('')}</div></div>`
+            emojiPanel.innerHTML = EMOJIS.map(([label, str]) =>
+                `<div style="margin-bottom:8px"><div style="font-size:11px;font-weight:600;color:var(--text-muted);margin-bottom:4px">${label}</div><div style="display:flex;flex-wrap:wrap;gap:2px">${str.split(' ').map(e => `<button class="cr-emoji-item">${e}</button>`).join('')}</div></div>`
             ).join('');
             bar.parentElement.style.position = 'relative';
             bar.parentElement.appendChild(emojiPanel);
-
             emojiPanel.addEventListener('click', (ev) => {
                 const item = ev.target.closest('.cr-emoji-item');
                 if (!item) return;
                 const pos = inp.selectionStart || inp.value.length;
                 inp.value = inp.value.slice(0, pos) + item.textContent + inp.value.slice(pos);
                 inp.focus();
-                inp.setSelectionRange(pos + item.textContent.length, pos + item.textContent.length);
             });
         });
         document.addEventListener('click', () => { if (emojiPanel) { emojiPanel.remove(); emojiPanel = null; } });
 
-        // ── Bild Upload (Member-Route!) ──
-        const imgInput = leftBtns.querySelector('#cr-img-input');
-        imgInput.addEventListener('change', async (e) => {
+        // ── Bild Upload via /chat/upload-image ──
+        left.querySelector('#cr-img-input').addEventListener('change', async (e) => {
             const file = e.target.files[0];
             if (!file) return;
             if (file.size > 5 * 1024 * 1024) { Toast.error('Max 5 MB'); return; }
             Toast.info('Bild wird hochgeladen...');
             const fd = new FormData();
             fd.append('file', file);
-            fd.append('purpose', 'chat');
             try {
-                const res = await fetch(API.base + '/upload/image', {
-                    method: 'POST', headers: { 'Authorization': 'Bearer ' + State.token }, credentials: 'include', body: fd
+                const res = await fetch(API.base + '/chat/upload-image', {
+                    method: 'POST',
+                    headers: { 'Authorization': 'Bearer ' + State.token },
+                    credentials: 'include',
+                    body: fd
                 });
                 const d = await res.json();
                 if (res.ok && d.data?.url) {
-                    const roomId = getRoomIdFromUrl();
+                    const roomId = getRoomId();
                     if (!roomId) return;
                     appendMsg({ content: '', media_url: d.data.url, is_mine: true, message_type: 'image', sender: { name: H.userName(State.user) }, created_at: new Date().toISOString() });
                     await API.post('/chat-rooms/' + roomId + '/messages', { content: '', message_type: 'image', media_url: d.data.url });
                 } else Toast.error(d?.message || 'Upload fehlgeschlagen');
             } catch { Toast.error('Upload-Fehler'); }
-            imgInput.value = '';
+            e.target.value = '';
         });
 
         // ── Voice Recording ──
-        const voiceBtn = leftBtns.querySelector('#cr-voice-btn');
-        let mediaRecorder = null, audioChunks = [], recordStart = 0, timerInt = null, analyser = null;
+        const voiceBtn = left.querySelector('#cr-voice-btn');
+        let recorder = null, chunks = [], startTime = 0, timerInt = null, analyser = null;
 
         voiceBtn.addEventListener('click', async () => {
-            if (mediaRecorder && mediaRecorder.state === 'recording') { stopRec(); return; }
+            if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                startRec(stream);
+                chunks = [];
+                recorder = new MediaRecorder(stream, { mimeType: getMime() });
+                recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+                recorder.onstop = () => {
+                    stream.getTracks().forEach(t => t.stop());
+                    clearInterval(timerInt);
+                    if (analyser) { cancelAnimationFrame(analyser._raf); analyser = null; }
+                    const blob = new Blob(chunks, { type: recorder.mimeType });
+                    if (blob.size < 1000) { resetUI(); return; }
+                    sendVoice(blob);
+                    resetUI();
+                };
+                recorder.start();
+                startTime = Date.now();
+
+                voiceBtn.innerHTML = '<span style="font-size:18px">&#9724;&#65039;</span>';
+                voiceBtn.classList.add('cr-recording');
+                inp.disabled = true;
+                inp.dataset.origPh = inp.placeholder;
+                inp.placeholder = '\u23FA 0:00';
+                inp.style.borderColor = '#ef4444';
+
+                try {
+                    const ctx = new AudioContext();
+                    const src = ctx.createMediaStreamSource(stream);
+                    const an = ctx.createAnalyser(); an.fftSize = 256;
+                    src.connect(an); analyser = an;
+                    (function draw() {
+                        if (!analyser) return;
+                        const d = new Uint8Array(analyser.frequencyBinCount);
+                        analyser.getByteFrequencyData(d);
+                        const avg = d.reduce((a,b)=>a+b,0)/d.length;
+                        inp.style.background = `linear-gradient(90deg, rgba(239,68,68,.15) ${Math.min(avg/128*100,100)}%, transparent ${Math.min(avg/128*100,100)}%)`;
+                        analyser._raf = requestAnimationFrame(draw);
+                    })();
+                } catch {}
+
+                timerInt = setInterval(() => {
+                    const s = Math.floor((Date.now() - startTime) / 1000);
+                    inp.placeholder = '\u23FA ' + Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
+                }, 500);
+
+                setTimeout(() => { if (recorder?.state === 'recording') recorder.stop(); }, 120000);
             } catch { Toast.error('Mikrofon-Zugriff verweigert'); }
         });
 
-        function startRec(stream) {
-            audioChunks = [];
-            mediaRecorder = new MediaRecorder(stream, { mimeType: getSupportedMime() });
-            mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) audioChunks.push(e.data); };
-            mediaRecorder.onstop = () => {
-                stream.getTracks().forEach(t => t.stop());
-                clearInterval(timerInt);
-                if (analyser) { analyser._raf && cancelAnimationFrame(analyser._raf); analyser = null; }
-                const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType });
-                if (blob.size < 1000) { resetVoiceUI(); return; }
-                uploadVoice(blob);
-                resetVoiceUI();
-            };
-            mediaRecorder.start();
-            recordStart = Date.now();
-
-            // UI: Aufnahme-Modus
-            voiceBtn.innerHTML = '<span style="font-size:18px">&#9724;&#65039;</span>';
-            voiceBtn.classList.add('cr-recording');
-            inp.disabled = true;
-            inp.dataset.origPh = inp.placeholder;
-            inp.placeholder = '\u23FA 0:00';
-            inp.style.borderColor = '#ef4444';
-
-            // Waveform-Visualisierung im Input
-            try {
-                const ctx = new AudioContext();
-                const src = ctx.createMediaStreamSource(stream);
-                const an = ctx.createAnalyser();
-                an.fftSize = 256;
-                src.connect(an);
-                analyser = an;
-                drawWave();
-            } catch {}
-
-            timerInt = setInterval(() => {
-                const s = Math.floor((Date.now() - recordStart) / 1000);
-                inp.placeholder = '\u23FA ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-            }, 500);
-
-            setTimeout(() => { if (mediaRecorder?.state === 'recording') stopRec(); }, 120000);
-        }
-
-        function drawWave() {
-            if (!analyser) return;
-            const data = new Uint8Array(analyser.frequencyBinCount);
-            const draw = () => {
-                if (!analyser) return;
-                analyser.getByteFrequencyData(data);
-                const avg = data.reduce((a, b) => a + b, 0) / data.length;
-                const pct = Math.min(avg / 128 * 100, 100);
-                inp.style.background = `linear-gradient(90deg, rgba(239,68,68,.15) ${pct}%, transparent ${pct}%)`;
-                analyser._raf = requestAnimationFrame(draw);
-            };
-            draw();
-        }
-
-        function stopRec() { if (mediaRecorder?.state === 'recording') mediaRecorder.stop(); }
-
-        function resetVoiceUI() {
+        function resetUI() {
             voiceBtn.innerHTML = '<span>&#127908;</span>';
             voiceBtn.classList.remove('cr-recording');
             inp.disabled = false;
@@ -189,32 +166,38 @@
             inp.style.background = '';
         }
 
-        async function uploadVoice(blob) {
+        // Voice senden via /upload/voice (Base64)
+        async function sendVoice(blob) {
             Toast.info('Sprachnachricht wird gesendet...');
-            const fd = new FormData();
-            const ext = blob.type.includes('webm') ? 'webm' : blob.type.includes('mp4') ? 'mp4' : 'ogg';
-            fd.append('file', blob, 'voice.' + ext);
-            fd.append('purpose', 'chat_voice');
             try {
-                const res = await fetch(API.base + '/upload/media', {
-                    method: 'POST', headers: { 'Authorization': 'Bearer ' + State.token }, credentials: 'include', body: fd
+                const reader = new FileReader();
+                const base64 = await new Promise((res, rej) => {
+                    reader.onload = () => res(reader.result);
+                    reader.onerror = rej;
+                    reader.readAsDataURL(blob);
                 });
-                const d = await res.json();
-                if (res.ok && d.data?.url) {
-                    const roomId = getRoomIdFromUrl();
+                const r = await fetch(API.base + '/upload/voice', {
+                    method: 'POST',
+                    headers: { 'Authorization': 'Bearer ' + State.token, 'Content-Type': 'application/json' },
+                    credentials: 'include',
+                    body: JSON.stringify({ audio_base64: base64, purpose: 'chat' })
+                });
+                const d = await r.json();
+                if (r.ok && d.data?.url) {
+                    const roomId = getRoomId();
                     if (!roomId) return;
                     appendMsg({ content: '', media_url: d.data.url, is_mine: true, message_type: 'voice', sender: { name: H.userName(State.user) }, created_at: new Date().toISOString() });
-                    const r = await API.post('/chat-rooms/' + roomId + '/messages', { content: '', message_type: 'voice', media_url: d.data.url });
-                    if (r) Toast.success('Gesendet!');
+                    const res2 = await API.post('/chat-rooms/' + roomId + '/messages', { content: '', message_type: 'voice', media_url: d.data.url });
+                    if (res2) Toast.success('Gesendet!');
                     else Toast.error('Senden fehlgeschlagen');
                 } else Toast.error(d?.message || 'Upload fehlgeschlagen');
             } catch { Toast.error('Upload-Fehler'); }
         }
     }
 
-    function getRoomIdFromUrl() { const m = location.pathname.match(/\/messages\/(\d+)/); return m ? m[1] : null; }
-    function getSupportedMime() {
-        for (const t of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']) { if (MediaRecorder.isTypeSupported(t)) return t; }
+    function getRoomId() { const m = location.pathname.match(/\/messages\/(\d+)/); return m ? m[1] : null; }
+    function getMime() {
+        for (const t of ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus']) { if (MediaRecorder.isTypeSupported(t)) return t; }
         return '';
     }
 
@@ -222,28 +205,22 @@
     document.addEventListener('click', (e) => {
         const img = e.target.closest('.cr-img-preview');
         if (img) { const ov = document.createElement('div'); ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out;padding:16px'; ov.innerHTML = `<img src="${img.src}" style="max-width:95%;max-height:90vh;border-radius:8px;object-fit:contain">`; ov.onclick = () => ov.remove(); document.body.appendChild(ov); return; }
-
-        const playBtn = e.target.closest('.cr-voice-play');
-        if (playBtn) {
+        const pb = e.target.closest('.cr-voice-play');
+        if (pb) {
             e.preventDefault();
-            const src = playBtn.dataset.src; if (!src) return;
-            const wrapper = playBtn.closest('.cr-voice-msg');
-            const fill = wrapper?.querySelector('.cr-wave-fill');
-            const dur = wrapper?.querySelector('.cr-voice-dur');
-            if (playBtn._audio && !playBtn._audio.paused) { playBtn._audio.pause(); playBtn.innerHTML = '&#9654;&#65039;'; return; }
-            const audio = new Audio(src);
-            playBtn._audio = audio;
-            playBtn.innerHTML = '&#9208;&#65039;';
-            audio.addEventListener('timeupdate', () => { if (audio.duration) { if (fill) fill.style.width = (audio.currentTime / audio.duration * 100) + '%'; if (dur) { const r = Math.floor(audio.duration - audio.currentTime); dur.textContent = Math.floor(r / 60) + ':' + String(r % 60).padStart(2, '0'); } } });
-            audio.addEventListener('ended', () => { playBtn.innerHTML = '&#9654;&#65039;'; if (fill) fill.style.width = '0%'; if (dur) dur.textContent = '0:00'; });
-            audio.addEventListener('loadedmetadata', () => { if (dur) { const s = Math.floor(audio.duration); dur.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); } });
-            audio.play().catch(() => Toast.error('Wiedergabe fehlgeschlagen'));
+            const src = pb.dataset.src; if (!src) return;
+            const w = pb.closest('.cr-voice-msg'), fill = w?.querySelector('.cr-wave-fill'), dur = w?.querySelector('.cr-voice-dur');
+            if (pb._audio && !pb._audio.paused) { pb._audio.pause(); pb.innerHTML = '&#9654;&#65039;'; return; }
+            const a = new Audio(src); pb._audio = a; pb.innerHTML = '&#9208;&#65039;';
+            a.ontimeupdate = () => { if (a.duration) { if (fill) fill.style.width = (a.currentTime/a.duration*100)+'%'; if (dur) { const r=Math.floor(a.duration-a.currentTime); dur.textContent=Math.floor(r/60)+':'+String(r%60).padStart(2,'0'); } } };
+            a.onended = () => { pb.innerHTML='&#9654;&#65039;'; if(fill)fill.style.width='0%'; if(dur)dur.textContent='0:00'; };
+            a.onloadedmetadata = () => { if(dur){const s=Math.floor(a.duration);dur.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');} };
+            a.play().catch(() => Toast.error('Wiedergabe fehlgeschlagen'));
         }
     });
 
     // ── CSS ──
-    const st = document.createElement('style');
-    st.textContent = `
+    const st = document.createElement('style'); st.textContent = `
 .cr-media-btn{display:flex;align-items:center;justify-content:center;width:36px;height:36px;flex-shrink:0;cursor:pointer;border:none;background:none;border-radius:50%;transition:background .15s;padding:0}
 .cr-media-btn span{font-size:18px;line-height:1}
 .cr-media-btn:hover{background:var(--bg-hover,rgba(255,255,255,.08))}
@@ -255,8 +232,8 @@
 .cr-input-bar{flex-wrap:nowrap!important}
 .cr-voice-msg{min-width:140px}
 .cr-voice-play:hover{background:rgba(255,255,255,.1)}
-.cr-msg-mine .cr-voice-msg .cr-wave-fill{background:rgba(255,255,255,.4)}
-.cr-msg-other .cr-voice-msg .cr-wave-fill{background:var(--primary);opacity:.4}
+.cr-msg-mine .cr-wave-fill{background:rgba(255,255,255,.4)!important}
+.cr-msg-other .cr-wave-fill{background:var(--primary)!important;opacity:.4}
 @media(max-width:768px){.cr-media-btn{width:32px!important;height:32px!important}.cr-media-btn span{font-size:16px!important}.cr-emoji-item{width:32px;height:32px;font-size:20px}}`;
     document.head.appendChild(st);
 })();
