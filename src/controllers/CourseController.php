@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Controller v5.2
+ * glulando.de — Course Controller v5.3
+ * v5.3: + MemberActivityHooks — Kurs-Fortschritt als Memory speichern
  * v5.2: Background-Transkription via CLI exec (zuverlaessig)
  */
 
@@ -8,6 +9,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\MemberActivityHooks;
 
 class CourseController
 {
@@ -94,7 +96,7 @@ class CourseController
 
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin', 'customer_admin']);
-        if (!$isAdmin && $course->status !== 'published') Response::error('Kurs nicht verfügbar.', 403);
+        if (!$isAdmin && $course->status !== 'published') Response::error('Kurs nicht verfuegbar.', 403);
 
         $hasAccess = $isAdmin || in_array($course->access_level, ['free', 'member']);
         if (!$hasAccess) {
@@ -112,7 +114,6 @@ class CourseController
 
         $videoIds = json_decode($course->video_ids ?? '[]', true) ?: [];
 
-        // Auto-Transkription im Hintergrund via CLI
         $needsTranscribe = false;
         foreach ($videoIds as $v) {
             if (is_array($v) && !empty($v['video_url']) && empty($v['transcript'])) { $needsTranscribe = true; break; }
@@ -171,6 +172,7 @@ class CourseController
     public function completeVideo(array $params): void
     {
         $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
         $input = $this->getJsonInput();
         $courseId = (int) ($params['id'] ?? 0);
         $videoId = $input['video_id'] ?? '';
@@ -183,6 +185,10 @@ class CourseController
         $completedCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM course_progress WHERE user_id = ? AND course_id = ? AND completed = 1", [$user->sub, $courseId]);
         $pct = $totalVideos > 0 ? round(((int) $completedCount->cnt / $totalVideos) * 100) : 0;
         $allDone = (int) $completedCount->cnt >= $totalVideos;
+
+        // v5.3: Kurs-Fortschritt als Memory speichern
+        MemberActivityHooks::onVideoCompleted($user->sub, $webapp->id, $courseId);
+
         Response::success(['video_id' => $videoId, 'completed' => true, 'progress_pct' => $pct, 'course_done' => $allDone], $allDone ? '🎉 Kurs abgeschlossen!' : 'Video abgeschlossen.');
     }
 
@@ -206,8 +212,6 @@ class CourseController
         }, $courses);
         Response::success(['courses' => $items, 'count' => count($items)]);
     }
-
-    // ─── Admin ──────────────────────────────────────────────
 
     public function create(array $params): void
     {
@@ -243,14 +247,12 @@ class CourseController
         if (isset($input['gamification_points'])) { $fields[] = "gamification_points = ?"; $values[] = (int) $input['gamification_points']; }
         if (array_key_exists('price', $input)) { $fields[] = "price = ?"; $values[] = !empty($input['price']) ? (float) $input['price'] : null; }
         if (isset($input['video_ids']) && is_array($input['video_ids'])) { $fields[] = "video_ids = ?"; $values[] = json_encode($input['video_ids']); }
-        if (empty($fields)) Response::error('Keine Änderungen.', 422);
+        if (empty($fields)) Response::error('Keine Aenderungen.', 422);
         $values[] = $courseId;
         $this->db->execute("UPDATE courses SET " . implode(', ', $fields) . " WHERE id = ?", $values);
         Response::success(null, 'Kurs aktualisiert.');
         $this->triggerBackgroundTranscribe($courseId);
     }
-
-    // ─── Background-Transkription via CLI ─────────────────────
 
     private function triggerBackgroundTranscribe(int $courseId): void
     {
@@ -259,10 +261,9 @@ class CourseController
             error_log("AutoTranscribe: Script nicht gefunden: $scriptPath");
             return;
         }
-        // Lock-Datei um Doppel-Ausfuehrung zu verhindern
         $lockFile = sys_get_temp_dir() . "/gl_transcribe_{$courseId}.lock";
         if (file_exists($lockFile) && (time() - filemtime($lockFile)) < 300) {
-            return; // Laeuft bereits oder erst kuerzlich gelaufen
+            return;
         }
         touch($lockFile);
 
@@ -281,7 +282,7 @@ class CourseController
         if (!$course) Response::error('Kurs nicht gefunden.', 404);
         $this->db->execute("DELETE FROM course_progress WHERE course_id = ?", [$courseId]);
         $this->db->execute("DELETE FROM courses WHERE id = ?", [$courseId]);
-        Response::success(null, 'Kurs gelöscht.');
+        Response::success(null, 'Kurs geloescht.');
     }
 
     public function togglePublish(array $params): void
@@ -294,7 +295,7 @@ class CourseController
         if (!$course) Response::error('Kurs nicht gefunden.', 404);
         $newStatus = ($input['status'] ?? '') === 'published' ? 'published' : 'draft';
         $this->db->execute("UPDATE courses SET status = ? WHERE id = ?", [$newStatus, $courseId]);
-        Response::success(['status' => $newStatus], $newStatus === 'published' ? 'Kurs veröffentlicht.' : 'Kurs zurückgezogen.');
+        Response::success(['status' => $newStatus], $newStatus === 'published' ? 'Kurs veroeffentlicht.' : 'Kurs zurueckgezogen.');
     }
 
     private function getAuthUser(): object
