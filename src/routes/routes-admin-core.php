@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v1.0
- * Tenants, Dashboard, Members, Settings, Plan, Upload, Domains, Mail, Notifications
+ * glulando — Admin Core Routes v1.1
+ * Tenants, Dashboard, Members, Settings, Branding, Plan, Upload, Domains, Mail, Notifications
  */
 
 use Glulando\Controllers\AdminController;
@@ -13,6 +13,7 @@ use Glulando\Controllers\PlanController;
 use Glulando\Controllers\UploadController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\NotificationController;
+use Glulando\Controllers\BrandingController;
 
 return function ($r) {
     // Tenants
@@ -60,6 +61,10 @@ return function ($r) {
     $r->get('/settings/autoresponder', [CustomerAdminController::class, 'getAutoresponderSettings']);
     $r->patch('/settings/autoresponder', [CustomerAdminController::class, 'updateAutoresponderSettings']);
     $r->post('/settings/autoresponder/test', [CustomerAdminController::class, 'testAutoresponder']);
+
+    // Branding
+    $r->get('/branding', [BrandingController::class, 'get']);
+    $r->patch('/branding', [BrandingController::class, 'update']);
 
     // Plan
     $r->get('/plan/current', [PlanController::class, 'current']);
