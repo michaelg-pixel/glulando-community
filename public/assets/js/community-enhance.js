@@ -1,6 +1,6 @@
 /**
- * glulando — Community Feed Enhance v1.7
- * v1.7: Berechtigungen (Edit/Delete nur eigene), Bookmark, Bild+Video im Feed
+ * glulando — Community Feed Enhance v1.8
+ * v1.8: Threaded Replies mit @mention + parent_id, KI-Reaktion vorbereitet
  */
 
 const REACTIONS = {like:'❤️', fire:'🔥', lightbulb:'💡', clap:'👏', target:'🎯'};
@@ -20,7 +20,7 @@ function renderContent(text, authorRole) {
         s = s.replace(/(https?:\/\/[^\s<"']+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--primary);text-decoration:underline;word-break:break-all">$1</a>');
     }
     s = s.replace(/#(\w{2,30})/g, '<span class="hashtag" style="color:var(--primary);cursor:pointer;font-weight:600" data-tag="$1">#$1</span>');
-    s = s.replace(/@(\w{2,30})/g, '<span class="mention" style="color:var(--primary);cursor:pointer;font-weight:600" data-user="$1">@$1</span>');
+    s = s.replace(/@(\w{2,30})/g, '<span class="mention" style="color:var(--primary-light);cursor:pointer;font-weight:600" data-user="$1">@$1</span>');
     return s;
 }
 
@@ -42,12 +42,110 @@ function reactionBar(postId, myReaction, counts) {
 
 function renderMedia(p) {
     let html = '';
-    // image_url (separate Spalte) oder image via media_url
     const imgSrc = p.image_url || (p.media_type === 'image' ? p.media_url : null);
     const vidSrc = p.media_type === 'video' ? p.media_url : null;
     if (imgSrc) html += `<div style="margin:12px 0"><img src="${H.esc(imgSrc)}" style="max-width:100%;max-height:400px;border-radius:8px;cursor:zoom-in" class="post-img" loading="lazy"></div>`;
     if (vidSrc) html += `<div style="margin:12px 0"><video src="${H.esc(vidSrc)}" controls playsinline preload="metadata" style="max-width:100%;max-height:400px;border-radius:8px"></video></div>`;
     return html;
+}
+
+/** Baut einen verschachtelten Kommentar-Baum aus einer flachen Liste */
+function buildCommentTree(comments) {
+    const map = {}, roots = [];
+    comments.forEach(c => { c._children = []; map[c.id] = c; });
+    comments.forEach(c => {
+        if (c.parent_id && map[c.parent_id]) map[c.parent_id]._children.push(c);
+        else roots.push(c);
+    });
+    return roots;
+}
+
+/** Rekursives Rendering eines Kommentars mit Kindern (max 2 Ebenen Einrueckung) */
+function renderCommentNode(c, postId, depth, isAdmin) {
+    const indent = Math.min(depth, 2) * 24;
+    const aInit = (c.author?.name||'?')[0].toUpperCase();
+    const aName = H.esc(c.author?.name||'');
+    const nameSlug = (c.author?.name||'').replace(/\s+/g,'').substring(0,20);
+    const canDel = c.is_mine || isAdmin;
+    let html = `<div class="comment-node" data-cid="${c.id}" style="padding-left:${indent}px;margin-bottom:10px">
+        <div class="flex gap-2">
+            <div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${aInit}</div>
+            <div style="flex:1;min-width:0">
+                <div class="text-sm"><strong>${aName}</strong> <span class="text-muted">${H.ago(c.created_at)}</span></div>
+                <div class="text-sm" style="white-space:pre-wrap;margin-top:2px">${renderContent(c.content,'member')}</div>
+                <div class="flex gap-3" style="margin-top:4px">
+                    <button class="reply-btn" data-cid="${c.id}" data-name="${H.esc(nameSlug)}" data-post="${postId}" style="background:none;border:none;color:var(--primary-light);font-size:12px;cursor:pointer;padding:2px 0;font-weight:600">↩ Antworten</button>
+                    ${canDel?`<button class="del-comment" data-cid="${c.id}" data-pid="${postId}" style="background:none;border:none;color:var(--text-muted);font-size:12px;cursor:pointer;padding:2px 0">🗑️</button>`:''}
+                </div>
+            </div>
+        </div>
+    </div>`;
+    if (c._children?.length) {
+        c._children.forEach(child => { html += renderCommentNode(child, postId, depth + 1, isAdmin); });
+    }
+    return html;
+}
+
+/** Initialisiert Kommentar-Events (Reply, Delete, Send) in einer Section */
+function initCommentSection(sec, postId, reloadFn, isAdmin) {
+    let replyParentId = null;
+
+    // Reply-Button: setzt @Name ins Input und merkt sich parent_id
+    sec.querySelectorAll('.reply-btn').forEach(b => {
+        b.onclick = () => {
+            const inp = sec.querySelector('.comment-input');
+            if (!inp) return;
+            replyParentId = parseInt(b.dataset.cid);
+            const name = b.dataset.name;
+            inp.value = `@${name} `;
+            inp.focus();
+            // Zeige Reply-Indikator
+            const indicator = sec.querySelector('.reply-indicator');
+            if (indicator) {
+                indicator.style.display = 'flex';
+                indicator.querySelector('.reply-to-name').textContent = name;
+            }
+        };
+    });
+
+    // Cancel Reply
+    sec.querySelector('.cancel-reply')?.addEventListener('click', () => {
+        replyParentId = null;
+        const inp = sec.querySelector('.comment-input');
+        if (inp) inp.value = '';
+        const indicator = sec.querySelector('.reply-indicator');
+        if (indicator) indicator.style.display = 'none';
+    });
+
+    // Send Comment mit parent_id
+    const sendFn = async () => {
+        const inp = sec.querySelector('.comment-input');
+        const val = inp.value.trim();
+        if (!val) return;
+        inp.disabled = true;
+        const body = { content: val };
+        if (replyParentId) body.parent_id = replyParentId;
+        await API.post(`/posts/${postId}/comments`, body);
+        inp.value = '';
+        inp.disabled = false;
+        replyParentId = null;
+        const indicator = sec.querySelector('.reply-indicator');
+        if (indicator) indicator.style.display = 'none';
+        reloadFn();
+    };
+    sec.querySelector('.send-c')?.addEventListener('click', sendFn);
+    sec.querySelector('.comment-input')?.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendFn(); }
+    });
+
+    // Delete
+    sec.querySelectorAll('.del-comment').forEach(d => {
+        d.onclick = async () => {
+            if (!confirm('Kommentar löschen?')) return;
+            await API.del(`/comments/${d.dataset.cid}`);
+            reloadFn();
+        };
+    });
 }
 
 Router.add('/feed', async function PageFeedEnhanced(_, el) {
@@ -148,15 +246,11 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
         const media = renderMedia(p);
         const salespageLink = renderSalespageBadge(p);
         const bmActive = p.bookmarked_by_me;
-
-        // ── Berechtigungen: Edit/Delete NUR eigene Posts, Admin darf alles löschen ──
         const acts=[];
         if(p.is_mine) acts.push(`<button class="btn btn-ghost btn-sm edit-post" data-id="${p.id}" title="Bearbeiten">✏️</button>`);
         if(p.is_mine || isAdmin) acts.push(`<button class="btn btn-ghost btn-sm delete-post" data-id="${p.id}" title="Löschen">🗑️</button>`);
-        // Bookmark für ALLE
         acts.push(`<button class="btn btn-ghost btn-sm bookmark-btn" data-id="${p.id}" title="${bmActive?'Gemerkt':'Merken'}" style="${bmActive?'color:var(--primary)':''}">${bmActive?'🔖':'🏷️'}</button>`);
         if(isAdmin){acts.push(`<button class="btn btn-ghost btn-sm pin-post" data-id="${p.id}">${p.is_pinned?'📌':'📍'}</button>`);acts.push(`<button class="btn btn-ghost btn-sm ai-comment-btn" data-id="${p.id}" title="KI-Kommentar">🤖</button>`);}
-
         const avatar=p.author?.avatar?`<img src="${H.esc(p.author.avatar)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;flex-shrink:0">`:`<div class="avatar" style="width:40px;height:40px;font-size:16px;flex-shrink:0">${aInit}</div>`;
         return `<div class="card feed-post mb-3" data-post-id="${p.id}"><div class="card-body">
             <div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1;min-width:0"><div class="font-semibold">${aName}${badge}${pin}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div><div class="flex gap-1">${acts.join('')}</div></div>
@@ -175,14 +269,44 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
                     return `<button class="react-btn" data-id="${b.dataset.id}" data-type="${k}" style="font-size:15px;padding:4px 8px;background:${active?'rgba(59,130,246,.12)':'var(--bg-hover,#f3f4f6)'};border:1px solid ${active?'var(--primary)':'transparent'};border-radius:20px;cursor:pointer;display:inline-flex;align-items:center;gap:3px;transition:all .15s;line-height:1">${v}${c?`<span style="font-size:11px;font-weight:600">${c}</span>`:''}</button>`;
                 }).join('');bindEvents(wrap);}else b.style.opacity='1';
         };});
-        // ── Bookmark toggle ──
         container.querySelectorAll('.bookmark-btn').forEach(b=>{b.onclick=async()=>{
             b.disabled=true;const res=await API.post(`/posts/${b.dataset.id}/bookmark`);
             if(res!=null){const bm=res.bookmarked;b.textContent=bm?'🔖':'🏷️';b.title=bm?'Gemerkt':'Merken';b.style.color=bm?'var(--primary)':'';Toast.success(bm?'🔖 Gemerkt':'Lesezeichen entfernt');}
             b.disabled=false;
         };});
         container.querySelectorAll('.ai-comment-btn').forEach(b=>{b.onclick=async()=>{b.disabled=true;b.textContent='⏳';try{const res=await API.post(`/admin/community-ai/suggest-comment/${b.dataset.id}`);if(res?.suggestion&&confirm(`KI-Vorschlag (2 Cr.):\n\n${res.suggestion}\n\nJetzt posten?`)){await API.post(`/admin/community-ai/comment/${b.dataset.id}`);Toast.success('KI-Kommentar gepostet!');doSearch(searchQuery);}}catch{Toast.error('KI-Fehler');}b.disabled=false;b.textContent='🤖';};});
-        container.querySelectorAll('.comment-toggle').forEach(b=>{b.onclick=async()=>{const id=b.dataset.id,sec=document.getElementById(`comments-${id}`);if(sec.style.display!=='none'){sec.style.display='none';return;}sec.style.display='block';sec.innerHTML='<div class="text-sm text-muted">Laden...</div>';const data=await API.get(`/posts/${id}`);if(!data){sec.innerHTML='<div class="text-sm text-muted">Fehler</div>';return;}const comments=data.comments||[];sec.innerHTML=`${comments.map(c=>`<div class="flex gap-2 mb-3" style="padding-left:${c.parent_id?'24px':'0'}"><div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${(c.author?.name||'?')[0].toUpperCase()}</div><div style="flex:1;min-width:0"><div class="text-sm"><strong>${H.esc(c.author?.name||'')}</strong> <span class="text-muted">${H.ago(c.created_at)}</span></div><div class="text-sm" style="white-space:pre-wrap">${renderContent(c.content,'member')}</div></div>${c.is_mine?`<button class="btn btn-ghost btn-sm del-comment" data-cid="${c.id}" data-pid="${id}" style="font-size:12px">🗑️</button>`:''}</div>`).join('')||'<div class="text-sm text-muted mb-3">Noch keine Kommentare</div>'}<div class="flex gap-2 mt-3"><input class="form-input" style="flex:1" placeholder="Kommentar..." id="ci-${id}"><button class="btn btn-primary btn-sm send-c" data-id="${id}">Senden</button></div>`;sec.querySelector('.send-c')?.addEventListener('click',async()=>{const inp=document.getElementById(`ci-${id}`),val=inp.value.trim();if(!val)return;inp.disabled=true;await API.post(`/posts/${id}/comments`,{content:val});inp.value='';inp.disabled=false;b.click();setTimeout(()=>b.click(),100);});document.getElementById(`ci-${id}`)?.addEventListener('keydown',e=>{if(e.key==='Enter')sec.querySelector('.send-c').click();});sec.querySelectorAll('.del-comment').forEach(d=>{d.onclick=async()=>{if(!confirm('Löschen?'))return;await API.del(`/comments/${d.dataset.cid}`);b.click();setTimeout(()=>b.click(),100);};});};});
+
+        // ── Threaded Comments ──
+        container.querySelectorAll('.comment-toggle').forEach(b=>{b.onclick=async()=>{
+            const id=b.dataset.id, sec=document.getElementById(`comments-${id}`);
+            if(sec.style.display!=='none'){sec.style.display='none';return;}
+            sec.style.display='block';
+            sec.innerHTML='<div class="text-sm text-muted">Laden...</div>';
+
+            const loadComments = async () => {
+                const data=await API.get(`/posts/${id}`);
+                if(!data){sec.innerHTML='<div class="text-sm text-muted">Fehler</div>';return;}
+                const comments=data.comments||[];
+                const tree = buildCommentTree(comments);
+                const commentsHtml = tree.length > 0
+                    ? tree.map(c => renderCommentNode(c, id, 0, isAdmin)).join('')
+                    : '<div class="text-sm text-muted mb-3">Noch keine Kommentare</div>';
+
+                sec.innerHTML = `
+                    <div class="comments-list">${commentsHtml}</div>
+                    <div class="reply-indicator flex items-center gap-2 mb-2" style="display:none;font-size:12px;color:var(--primary-light);padding:4px 8px;background:rgba(59,130,246,.06);border-radius:8px">
+                        <span>↩ Antwort an <strong class="reply-to-name"></strong></span>
+                        <button class="cancel-reply" style="background:none;border:none;cursor:pointer;font-size:14px;color:var(--text-muted);padding:0 4px">✕</button>
+                    </div>
+                    <div class="flex gap-2 mt-3">
+                        <input class="form-input comment-input" style="flex:1" placeholder="Kommentar schreiben...">
+                        <button class="btn btn-primary btn-sm send-c" data-id="${id}">Senden</button>
+                    </div>`;
+                initCommentSection(sec, id, loadComments, isAdmin);
+            };
+            await loadComments();
+        };});
+
         container.querySelectorAll('.edit-post').forEach(b=>{b.onclick=()=>{const card=b.closest('.feed-post'),cel=card.querySelector('.post-content'),raw=cel.dataset.raw||cel.textContent,role=cel.dataset.role||'member';cel.innerHTML=`<textarea class="form-textarea edit-ta" rows="3" style="width:100%;resize:vertical">${H.esc(raw)}</textarea><div class="flex gap-2 mt-2"><button class="btn btn-primary btn-sm save-edit" data-id="${b.dataset.id}">Speichern</button><button class="btn btn-ghost btn-sm cancel-edit">Abbrechen</button></div>`;cel.querySelector('.cancel-edit').onclick=()=>{cel.innerHTML=renderContent(raw,role);cel.dataset.raw=raw;};cel.querySelector('.save-edit').onclick=async()=>{const nv=cel.querySelector('.edit-ta').value.trim();if(!nv)return;const res=await API.patch(`/posts/${b.dataset.id}`,{content:nv});if(res){cel.innerHTML=renderContent(nv,role);cel.dataset.raw=nv;Toast.success('Aktualisiert');}};};});
         container.querySelectorAll('.delete-post').forEach(b=>{b.onclick=async()=>{if(!confirm('Post löschen?'))return;if(await API.del(`/posts/${b.dataset.id}`)){b.closest('.feed-post').remove();Toast.success('Gelöscht');}};});
         container.querySelectorAll('.pin-post').forEach(b=>{b.onclick=async()=>{const r=await API.post(`/posts/${b.dataset.id}/pin`);if(r){Toast.success(r.is_pinned?'Angepinnt':'Losgelöst');doSearch(searchQuery);}};});
@@ -199,7 +323,6 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
 // ── Gemerkte Posts ──
 Router.add('/feed/bookmarks', async function PageBookmarks(_, el) {
     Layout.setTitle('Gemerkte Posts');
-    const isAdmin = State.user?.role==='admin'||State.user?.role==='superadmin';
     let page=1, loading=false, hasMore=true;
 
     el.innerHTML = `
@@ -245,6 +368,7 @@ Router.add('/posts/:id', async function(params,el){
     const media = renderMedia(p);
     const salespageLink = renderSalespageBadge(p);
     const bmActive = p.bookmarked_by_me;
+    const tree = buildCommentTree(comments);
 
     el.innerHTML=`<a href="/feed" data-link class="btn btn-ghost btn-sm mb-3">← Feed</a>
     <div class="card mb-4"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1"><div class="font-semibold">${H.esc(p.author?.name||'')}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div>
@@ -252,14 +376,19 @@ Router.add('/posts/:id', async function(params,el){
     <div style="white-space:pre-wrap;font-size:16px;line-height:1.6">${renderContent(p.content,aRole)}</div>${media}${salespageLink}
     <div class="flex items-center gap-3 mt-4 flex-wrap" style="border-top:1px solid var(--border);padding-top:12px">${reactionBar(p.id,p.my_reaction,p.reaction_counts)} <span class="text-sm text-muted" style="padding:8px">💬 ${p.comments_count}</span>
     ${isAdmin?`<button class="btn btn-ghost btn-sm" id="detail-ai-comment" data-id="${p.id}">🤖 KI-Kommentar</button>`:''}</div></div></div>
-    <div class="card"><div class="card-header"><h3>Kommentare</h3></div><div class="card-body">
-    ${comments.map(c=>`<div class="flex gap-3 mb-4" style="padding-left:${c.parent_id?'32px':'0'}"><div class="avatar" style="width:32px;height:32px;font-size:13px;flex-shrink:0">${(c.author?.name||'?')[0].toUpperCase()}</div><div style="flex:1"><div class="text-sm"><strong>${H.esc(c.author?.name||'')}</strong> · ${H.ago(c.created_at)}</div><div style="margin-top:4px;white-space:pre-wrap">${renderContent(c.content,'member')}</div></div></div>`).join('')||'<p class="text-muted">Noch keine Kommentare.</p>'}
-    <div class="flex gap-2 mt-4" style="border-top:1px solid var(--border);padding-top:16px"><input class="form-input" id="dc-input" placeholder="Kommentar..." style="flex:1"><button class="btn btn-primary" id="dc-send">Senden</button></div></div></div>`;
+    <div class="card"><div class="card-header"><h3>Kommentare</h3></div><div class="card-body" id="detail-comments-body">
+    <div class="comments-list">${tree.length>0 ? tree.map(c=>renderCommentNode(c,params.id,0,isAdmin)).join('') : '<p class="text-muted">Noch keine Kommentare.</p>'}</div>
+    <div class="reply-indicator flex items-center gap-2 mb-2" style="display:none;font-size:12px;color:var(--primary-light);padding:4px 8px;background:rgba(59,130,246,.06);border-radius:8px">
+        <span>↩ Antwort an <strong class="reply-to-name"></strong></span>
+        <button class="cancel-reply" style="background:none;border:none;cursor:pointer;font-size:14px;color:var(--text-muted);padding:0 4px">✕</button>
+    </div>
+    <div class="flex gap-2 mt-4" style="border-top:1px solid var(--border);padding-top:16px"><input class="form-input comment-input" placeholder="Kommentar schreiben..." style="flex:1"><button class="btn btn-primary send-c" data-id="${params.id}">Senden</button></div></div></div>`;
+
+    const reloadDetail = () => Router.navigate(`/posts/${params.id}`, true);
+    initCommentSection(el.querySelector('#detail-comments-body'), params.id, reloadDetail, isAdmin);
 
     el.querySelector('#detail-bm').onclick=async function(){this.disabled=true;const res=await API.post(`/posts/${params.id}/bookmark`);if(res!=null){const bm=res.bookmarked;this.textContent=bm?'🔖':'🏷️';this.style.color=bm?'var(--primary)':'';Toast.success(bm?'🔖 Gemerkt':'Entfernt');}this.disabled=false;};
     el.addEventListener('click',e=>{const tag=e.target.closest('.hashtag');if(tag){e.preventDefault();Router.navigate('/feed');setTimeout(()=>{const si=document.getElementById('feed-search');if(si){si.value='#'+tag.dataset.tag;si.dispatchEvent(new Event('input',{bubbles:true}));}},200);}});
-    el.querySelectorAll('.react-btn').forEach(b=>{b.onclick=async()=>{await API.post(`/posts/${b.dataset.id}/react`,{type:b.dataset.type});Router.navigate(`/posts/${params.id}`,true);}});
-    const sendC=async()=>{const inp=el.querySelector('#dc-input'),v=inp.value.trim();if(!v)return;await API.post(`/posts/${params.id}/comments`,{content:v});Router.navigate(`/posts/${params.id}`,true);};
-    el.querySelector('#dc-send').onclick=sendC;el.querySelector('#dc-input').onkeydown=e=>{if(e.key==='Enter')sendC();};
-    el.querySelector('#detail-ai-comment')?.addEventListener('click',async function(){this.disabled=true;this.textContent='⏳...';try{const res=await API.post(`/admin/community-ai/suggest-comment/${params.id}`);if(res?.suggestion&&confirm(`KI-Vorschlag (2 Credits):\n\n${res.suggestion}\n\nJetzt posten?`)){await API.post(`/admin/community-ai/comment/${params.id}`);Toast.success('Gepostet!');Router.navigate(`/posts/${params.id}`,true);}}catch{Toast.error('KI-Fehler');}this.disabled=false;this.textContent='🤖 KI-Kommentar';});
+    el.querySelectorAll('.react-btn').forEach(b=>{b.onclick=async()=>{await API.post(`/posts/${b.dataset.id}/react`,{type:b.dataset.type});reloadDetail();}});
+    el.querySelector('#detail-ai-comment')?.addEventListener('click',async function(){this.disabled=true;this.textContent='⏳...';try{const res=await API.post(`/admin/community-ai/suggest-comment/${params.id}`);if(res?.suggestion&&confirm(`KI-Vorschlag (2 Credits):\n\n${res.suggestion}\n\nJetzt posten?`)){await API.post(`/admin/community-ai/comment/${params.id}`);Toast.success('Gepostet!');reloadDetail();}}catch{Toast.error('KI-Fehler');}this.disabled=false;this.textContent='🤖 KI-Kommentar';});
 },{auth:true});
