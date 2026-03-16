@@ -1,8 +1,7 @@
 /**
- * glulando — Floating Agent Bubble v1.6
- * v1.6: Fix message order (newest on top), fix double mic icon, voice input
- * v1.5: Voice input (Web Speech API)
- * v1.4: Also hide on /chat
+ * glulando — Floating Agent Bubble v1.7
+ * v1.7: Generous voice input — continuous mode, 5s silence timeout (think like a human)
+ * v1.6: Fix message order (newest on top), fix double mic icon
  */
 
 const AgentBubble = {
@@ -11,6 +10,8 @@ const AgentBubble = {
     initialized: false,
     isRecording: false,
     recognition: null,
+    silenceTimer: null,
+    SILENCE_TIMEOUT: 5000, // 5 Sekunden Denkpause erlaubt
 
     getPageContext() {
         const path = location.pathname;
@@ -125,35 +126,80 @@ const AgentBubble = {
         document.head.appendChild(s);
     },
 
+    resetSilenceTimer() {
+        clearTimeout(this.silenceTimer);
+        this.silenceTimer = setTimeout(() => this.finishVoice(), this.SILENCE_TIMEOUT);
+    },
+
     toggleVoice() {
-        if (this.isRecording) { this.stopVoice(); return; }
+        if (this.isRecording) { this.finishVoice(); return; }
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) return;
+
         this.recognition = new SR();
         this.recognition.lang = 'de-DE';
-        this.recognition.interimResults = false;
+        this.recognition.continuous = true;
+        this.recognition.interimResults = true;
         this.recognition.maxAlternatives = 1;
+
+        this._finalTranscript = '';
+        const input = document.getElementById('gl-bubble-input');
         const micBtn = document.getElementById('gl-bubble-mic');
-        this.recognition.onstart = () => { this.isRecording = true; if(micBtn){micBtn.classList.add('recording');micBtn.textContent='⏹';} };
-        this.recognition.onresult = (e) => {
-            const transcript = e.results[0][0].transcript;
-            document.getElementById('gl-bubble-input').value = transcript;
-            this.sendMessage(transcript);
+
+        this.recognition.onstart = () => {
+            this.isRecording = true;
+            if (micBtn) { micBtn.classList.add('recording'); micBtn.textContent = '⏹'; }
+            if (input) input.placeholder = '🎤 Sprich... (5s Denkpause erlaubt)';
+            this.resetSilenceTimer();
         };
+
+        this.recognition.onresult = (e) => {
+            let interim = '';
+            for (let i = e.resultIndex; i < e.results.length; i++) {
+                const t = e.results[i][0].transcript;
+                if (e.results[i].isFinal) {
+                    this._finalTranscript += t;
+                } else {
+                    interim = t;
+                }
+            }
+            if (input) input.value = this._finalTranscript + interim;
+            this.resetSilenceTimer();
+        };
+
         this.recognition.onerror = (e) => {
+            if (e.error === 'no-speech') { this.resetSilenceTimer(); return; }
             if (e.error === 'not-allowed') Toast?.error?.('Mikrofon-Zugriff verweigert');
             this.stopVoice();
         };
-        this.recognition.onend = () => this.stopVoice();
+
+        this.recognition.onend = () => {
+            // Bei continuous kann onend ungewollt feuern — restart wenn noch aktiv
+            if (this.isRecording) {
+                try { this.recognition.start(); } catch(_) { this.finishVoice(); }
+            }
+        };
+
         try { this.recognition.start(); } catch(_) { Toast?.error?.('Mikrofon nicht verfuegbar'); }
+    },
+
+    finishVoice() {
+        clearTimeout(this.silenceTimer);
+        const text = this._finalTranscript?.trim();
+        this.stopVoice();
+        if (text) this.sendMessage(text);
     },
 
     stopVoice() {
         this.isRecording = false;
+        clearTimeout(this.silenceTimer);
         try { this.recognition?.stop(); } catch(_) {}
         this.recognition = null;
+        this._finalTranscript = '';
         const micBtn = document.getElementById('gl-bubble-mic');
+        const input = document.getElementById('gl-bubble-input');
         if (micBtn) { micBtn.classList.remove('recording'); micBtn.textContent = '🎤'; }
+        if (input) { input.placeholder = 'Frag mich was…'; input.value = ''; }
     },
 
     updateQuickActions() {
@@ -207,7 +253,6 @@ const AgentBubble = {
         const div = document.createElement('div');
         div.className = `gl-bmsg gl-bmsg-${type}`;
         div.innerHTML = html;
-        // Newest on top: insert as first child, scroll to top
         msgs.insertBefore(div, msgs.firstChild);
         msgs.scrollTop = 0;
         return div;
