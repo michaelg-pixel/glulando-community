@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v1.1
- * Tenants, Dashboard, Members, Settings, Branding, Plan, Upload, Domains, Mail, Notifications
+ * glulando — Admin Core Routes v1.2
+ * UPDATE 16.03.2026: Member Actions (credits, password, notes, mail)
  */
 
 use Glulando\Controllers\AdminController;
@@ -9,6 +9,7 @@ use Glulando\Controllers\CustomerAdminController;
 use Glulando\Controllers\AdminSettingsExtraController;
 use Glulando\Controllers\AdminMemberExtController;
 use Glulando\Controllers\MemberDetailController;
+use Glulando\Controllers\MemberActionsController;
 use Glulando\Controllers\PlanController;
 use Glulando\Controllers\UploadController;
 use Glulando\Controllers\CustomDomainController;
@@ -26,15 +27,23 @@ return function ($r) {
     $r->get('/dashboard', [CustomerAdminController::class, 'dashboard']);
     $r->get('/analytics', [CustomerAdminController::class, 'analytics']);
 
-    // Members
+    // Members — static routes first
     $r->get('/members/extended', [AdminMemberExtController::class, 'extendedList']);
     $r->get('/members/add-info', [CustomerAdminController::class, 'addMemberInfo']);
     $r->get('/members/export', [CustomerAdminController::class, 'exportMembers']);
     $r->get('/members', [CustomerAdminController::class, 'members']);
+    $r->post('/members', [CustomerAdminController::class, 'addMember']);
+
+    // Members — parameterized routes
     $r->get('/members/{id}/detail', [MemberDetailController::class, 'detail']);
     $r->get('/members/{id}/avv-download', [AdminMemberExtController::class, 'avvDownload']);
     $r->post('/members/{id}/login-as', [AdminMemberExtController::class, 'loginAsMember']);
-    $r->post('/members', [CustomerAdminController::class, 'addMember']);
+    $r->post('/members/{id}/credits', [MemberActionsController::class, 'adjustCredits']);
+    $r->post('/members/{id}/reset-password', [MemberActionsController::class, 'resetPassword']);
+    $r->get('/members/{id}/notes', [MemberActionsController::class, 'getNotes']);
+    $r->post('/members/{id}/notes', [MemberActionsController::class, 'addNote']);
+    $r->delete('/members/{id}/notes/{noteId}', [MemberActionsController::class, 'deleteNote']);
+    $r->post('/members/{id}/mail', [MemberActionsController::class, 'sendMail']);
     $r->patch('/members/{id}', [CustomerAdminController::class, 'updateMember']);
     $r->delete('/members/{id}', [CustomerAdminController::class, 'deleteMember']);
 
