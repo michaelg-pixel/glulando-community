@@ -1,5 +1,5 @@
 {
-  "version": "20260316-v244",
+  "version": "20260316-v245",
   "scripts": [
     "app.js",
     "toast-fix.js",
@@ -32,6 +32,7 @@
     "member-chat-rooms-voice.js",
     "member-chat-rooms-fix.js",
     "member-chat-rooms-delete.js",
+    "member-chat-rooms-mobile.js",
     "member-chat-rooms-sidebar.js",
     "member-chat-rooms-feed.js",
     "coaching-room.js",
