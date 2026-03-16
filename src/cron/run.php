@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Cron Runner v1.5
+ * glulando.de — Cron Runner v1.6
+ * v1.6: + Community Auto-Reply Queue (minutely)
  * v1.5: + Scheduled Community Posts auto-publish
- * v1.4: Telefonie-Config von platform_settings laden (2-Stufen-Architektur)
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -22,6 +22,13 @@ if (file_exists($envFile)) {
 $mode = $argv[1] ?? 'hourly';
 $db = Database::getInstance();
 echo "  Mode: {$mode}\n";
+
+// ═══════════════════════════════════════════════════
+// MINÜTLICH (alle 1-2 Min via Crontab)
+// ═══════════════════════════════════════════════════
+if ($mode === 'minutely') {
+    processAutoReplyQueue($db);
+}
 
 // ═══════════════════════════════════════════════════
 // STÜNDLICH
@@ -57,15 +64,12 @@ if ($mode === 'hourly') {
     }
     echo "  Erinnerungen: " . count($reminders) . "\n";
 
-    // Scheduled Community Posts publizieren
     publishScheduledPosts($db);
-
     processScheduledCalls($db);
+    // Auch hier Auto-Replies verarbeiten (falls minutely nicht eingerichtet)
+    processAutoReplyQueue($db);
 }
 
-// ═══════════════════════════════════════════════════
-// TÄGLICH
-// ═══════════════════════════════════════════════════
 if ($mode === 'daily') {
     $ended = $db->execute("UPDATE coaching_sessions cs JOIN bookings b ON b.id=cs.booking_id SET cs.status='completed',cs.ended_at=NOW() WHERE cs.status='active' AND b.booked_date<CURDATE()");
     echo "  Sessions beendet: {$ended}\n";
@@ -73,33 +77,97 @@ if ($mode === 'daily') {
     echo "  Buchungen completed: {$cb}\n";
     checkFalAiBalance($db);
     cleanupTelephonyData($db);
+    // Alte Queue-Einträge aufräumen (>7 Tage)
+    $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
+    echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
 }
 
 if ($mode === 'weekly') { syncStripePayoutFees($db); }
 echo "  Fertig.\n";
 
 // ═══════════════════════════════════════════════════
+// v1.6: COMMUNITY AUTO-REPLY QUEUE
+// ═══════════════════════════════════════════════════
+function processAutoReplyQueue(Database $db): void
+{
+    // Nur Kommentare verarbeiten die mind. 45 Sek alt sind (natürliches Timing)
+    $pending = $db->query(
+        "SELECT q.*, c.content as comment_content, c.post_id, c.user_id as comment_user_id,
+                u.name as author_name, p.content as post_content
+         FROM comment_auto_reply_queue q
+         JOIN comments c ON c.id = q.comment_id
+         JOIN users u ON u.id = c.user_id
+         JOIN posts p ON p.id = c.post_id
+         WHERE q.status = 'pending' AND q.created_at <= DATE_SUB(NOW(), INTERVAL 45 SECOND)
+         ORDER BY q.created_at ASC LIMIT 10"
+    );
+    if (empty($pending)) { echo "  Auto-Reply: Keine\n"; return; }
+
+    $ok = 0; $skip = 0; $fail = 0;
+    foreach ($pending as $item) {
+        // Status auf processing setzen (Lock)
+        $db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'", [$item->id]);
+
+        // Credit-Check (WebApp zahlt)
+        try {
+            $credits = new \Glulando\Services\CreditService();
+            $cost = $credits->getCost('community_ai_comment', $item->webapp_id) ?: 1;
+            if (!$credits->webappHasCredits($item->webapp_id, $cost)) {
+                $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+                $skip++; echo "  Auto-Reply #{$item->id}: keine Credits\n"; continue;
+            }
+
+            // KI-Antwort generieren (shared Methode)
+            $reply = \Glulando\Controllers\CommunityAiController::buildAiReply(
+                $item->webapp_id, $item->post_content, $item->comment_content, $item->author_name
+            );
+            if (!$reply) {
+                $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]);
+                $fail++; echo "  Auto-Reply #{$item->id}: KI leer\n"; continue;
+            }
+
+            // Als Coach-Kommentar speichern (parent_id = der Kommentar)
+            $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
+            if (!$adminId) {
+                $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+                $skip++; continue;
+            }
+
+            $db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, created_at) VALUES (?, ?, ?, ?, NOW())",
+                [$item->post_id, $adminId, $item->comment_id, $reply]
+            );
+            $db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$item->post_id]);
+            $credits->deductWebapp($item->webapp_id, 'community_ai_comment', "Auto-Reply Kommentar #{$item->comment_id}");
+
+            $db->execute("UPDATE comment_auto_reply_queue SET status = 'done', processed_at = NOW() WHERE id = ?", [$item->id]);
+            $ok++;
+            echo "  Auto-Reply #{$item->id}: OK → Post #{$item->post_id}\n";
+        } catch (\Throwable $e) {
+            $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]);
+            $fail++;
+            echo "  Auto-Reply #{$item->id}: " . $e->getMessage() . "\n";
+        }
+        usleep(300000); // 300ms Pause zwischen Anfragen
+    }
+    echo "  Auto-Reply: {$ok} ok, {$skip} skip, {$fail} fail\n";
+}
+
+// ═══════════════════════════════════════════════════
 // v1.5: SCHEDULED COMMUNITY POSTS
 // ═══════════════════════════════════════════════════
 function publishScheduledPosts(Database $db): void
 {
-    $pending = $db->query(
-        "SELECT * FROM scheduled_posts WHERE status = 'scheduled' AND scheduled_at <= NOW() ORDER BY scheduled_at ASC LIMIT 50"
-    );
+    $pending = $db->query("SELECT * FROM scheduled_posts WHERE status = 'scheduled' AND scheduled_at <= NOW() ORDER BY scheduled_at ASC LIMIT 50");
     if (empty($pending)) { echo "  Scheduled Posts: Keine\n"; return; }
-
     $published = 0;
     foreach ($pending as $sp) {
         try {
-            $postId = $db->insert(
-                "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, NOW())",
-                [$sp->webapp_id, $sp->user_id, $sp->content, $sp->media_url, $sp->media_type]
-            );
+            $postId = $db->insert("INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, NOW())", [$sp->webapp_id, $sp->user_id, $sp->content, $sp->media_url, $sp->media_type]);
             $db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $sp->id]);
             $published++;
         } catch (\Throwable $e) {
             $db->execute("UPDATE scheduled_posts SET status = 'failed' WHERE id = ?", [$sp->id]);
-            echo "  Scheduled Post #{$sp->id} Fehler: " . $e->getMessage() . "\n";
+            echo "  Scheduled Post #{$sp->id}: " . $e->getMessage() . "\n";
         }
     }
     echo "  Scheduled Posts: {$published} veroeffentlicht\n";
@@ -111,105 +179,56 @@ function publishScheduledPosts(Database $db): void
 function processScheduledCalls(Database $db): void
 {
     $pEnabled = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key`='telephony_enabled'");
-    if (!$pEnabled || $pEnabled->value !== 'true') { echo "  Telefonie: Plattform nicht aktiv\n"; return; }
-
+    if (!$pEnabled || $pEnabled->value !== 'true') { echo "  Telefonie: nicht aktiv\n"; return; }
     $pProvider = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key`='telephony_provider'");
     $pKeyEnc   = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key`='telephony_api_key_enc'");
-    $provider  = $pProvider->value ?? '';
-    $apiKey    = !empty($pKeyEnc->value) ? base64_decode($pKeyEnc->value) : '';
-
+    $provider  = $pProvider->value ?? ''; $apiKey = !empty($pKeyEnc->value) ? base64_decode($pKeyEnc->value) : '';
     if (empty($provider) || empty($apiKey)) { echo "  Telefonie: Kein Provider/Key\n"; return; }
 
-    $pending = $db->query(
-        "SELECT sc.* FROM telephony_scheduled_calls sc
-         WHERE sc.status = 'pending' AND sc.scheduled_at <= NOW() AND sc.retry_count < 3
-         ORDER BY sc.scheduled_at ASC LIMIT 20"
-    );
+    $pending = $db->query("SELECT sc.* FROM telephony_scheduled_calls sc WHERE sc.status = 'pending' AND sc.scheduled_at <= NOW() AND sc.retry_count < 3 ORDER BY sc.scheduled_at ASC LIMIT 20");
     if (empty($pending)) { echo "  Telefonie: Keine pending Calls\n"; return; }
 
-    $adapter = match($provider) {
-        'retell' => new \Glulando\Services\Adapters\RetellAdapter($apiKey),
-        'vapi'   => new \Glulando\Services\Adapters\VapiAdapter($apiKey),
-        'bland'  => new \Glulando\Services\Adapters\BlandAdapter($apiKey),
-        default  => null,
-    };
-    if (!$adapter) { echo "  Telefonie: Unbekannter Provider: {$provider}\n"; return; }
+    $adapter = match($provider) { 'retell'=>new \Glulando\Services\Adapters\RetellAdapter($apiKey), 'vapi'=>new \Glulando\Services\Adapters\VapiAdapter($apiKey), 'bland'=>new \Glulando\Services\Adapters\BlandAdapter($apiKey), default=>null };
+    if (!$adapter) { echo "  Telefonie: Unbekannter Provider\n"; return; }
 
     $processed = 0; $failed = 0;
     foreach ($pending as $call) {
-        $consentType = match($call->call_type) {
-            'reminder' => 'outbound_reminder',
-            'followup','webinar_followup' => 'outbound_followup',
-            'sales','lead_qualify' => 'outbound_sales',
-            'accountability' => 'outbound_accountability',
-            default => 'outbound_followup',
-        };
+        $consentType = match($call->call_type) { 'reminder'=>'outbound_reminder', 'followup','webinar_followup'=>'outbound_followup', 'sales','lead_qualify'=>'outbound_sales', 'accountability'=>'outbound_accountability', default=>'outbound_followup' };
         $consent = $db->queryOne("SELECT id FROM telephony_consents WHERE user_id=? AND webapp_id=? AND consent_type=? AND granted=1 AND revoked_at IS NULL", [$call->user_id, $call->webapp_id, $consentType]);
-        if (!$consent) {
-            $db->execute("UPDATE telephony_scheduled_calls SET status='no_consent' WHERE id=?", [$call->id]);
-            echo "  Telefonie: #{$call->id} → kein Consent\n"; continue;
-        }
-
-        $creditCost = 5;
+        if (!$consent) { $db->execute("UPDATE telephony_scheduled_calls SET status='no_consent' WHERE id=?", [$call->id]); continue; }
         try {
-            $credits = new \Glulando\Services\CreditService();
-            $balance = $credits->getBalance($call->user_id, $call->webapp_id);
-            if ($balance < $creditCost) {
-                $db->execute("UPDATE telephony_scheduled_calls SET status='failed',retry_count=retry_count+1 WHERE id=?", [$call->id]);
-                $failed++; continue;
-            }
-            $result = $adapter->createCall([
-                'to_number' => $call->phone_number,
-                'context'   => $call->script_prompt ?? '',
-                'purpose'   => $call->call_type,
-            ]);
-            $db->execute(
-                "INSERT INTO telephony_calls (webapp_id,user_id,call_id,to_number,purpose,status,credits_used,provider,direction,call_type,consent_verified,created_at) VALUES (?,?,?,?,?,'initiated',?,?,'outbound',?,1,NOW())",
-                [$call->webapp_id, $call->user_id, $result['call_id']??'', $call->phone_number, $call->call_type, $creditCost, $provider, $call->call_type]
-            );
-            $credits->deduct($call->user_id, $call->webapp_id, $creditCost, 'phone_scheduled', "Scheduled: {$call->call_type}");
-            $db->execute("UPDATE telephony_scheduled_calls SET status='executed' WHERE id=?", [$call->id]);
-            $processed++;
-        } catch (\Throwable $e) {
-            $db->execute("UPDATE telephony_scheduled_calls SET retry_count=retry_count+1 WHERE id=?", [$call->id]);
-            $failed++;
-        }
+            $credits = new \Glulando\Services\CreditService(); $balance = $credits->getBalance($call->user_id, $call->webapp_id);
+            if ($balance < 5) { $db->execute("UPDATE telephony_scheduled_calls SET status='failed',retry_count=retry_count+1 WHERE id=?", [$call->id]); $failed++; continue; }
+            $result = $adapter->createCall(['to_number'=>$call->phone_number,'context'=>$call->script_prompt??'','purpose'=>$call->call_type]);
+            $db->execute("INSERT INTO telephony_calls (webapp_id,user_id,call_id,to_number,purpose,status,credits_used,provider,direction,call_type,consent_verified,created_at) VALUES (?,?,?,?,?,'initiated',5,?,'outbound',?,1,NOW())", [$call->webapp_id,$call->user_id,$result['call_id']??'',$call->phone_number,$call->call_type,$provider,$call->call_type]);
+            $credits->deduct($call->user_id, $call->webapp_id, 5, 'phone_scheduled', "Scheduled: {$call->call_type}");
+            $db->execute("UPDATE telephony_scheduled_calls SET status='executed' WHERE id=?", [$call->id]); $processed++;
+        } catch (\Throwable $e) { $db->execute("UPDATE telephony_scheduled_calls SET retry_count=retry_count+1 WHERE id=?", [$call->id]); $failed++; }
         usleep(500000);
     }
     $db->execute("UPDATE telephony_scheduled_calls SET status='failed' WHERE status='pending' AND retry_count>=3");
     echo "  Telefonie: {$processed} ok, {$failed} failed\n";
 }
 
-// ═══════════════════════════════════════════════════
-// DSGVO LÖSCHFRISTEN
-// ═══════════════════════════════════════════════════
 function cleanupTelephonyData(Database $db): void
 {
     $rec = $db->execute("UPDATE telephony_calls SET recording_url=NULL WHERE recording_url IS NOT NULL AND created_at<DATE_SUB(NOW(),INTERVAL 30 DAY)");
-    echo "  DSGVO: {$rec} Recordings (>30T)\n";
+    echo "  DSGVO: {$rec} Recordings\n";
     $tr = $db->execute("UPDATE telephony_calls SET transcript=NULL WHERE transcript IS NOT NULL AND created_at<DATE_SUB(NOW(),INTERVAL 90 DAY)");
-    echo "  DSGVO: {$tr} Transkripte (>90T)\n";
+    echo "  DSGVO: {$tr} Transkripte\n";
     $revoked = $db->query("SELECT DISTINCT user_id,webapp_id FROM telephony_consents WHERE consent_type IN ('call_recording','call_transcript') AND revoked_at IS NOT NULL AND revoked_at>DATE_SUB(NOW(),INTERVAL 1 DAY)");
-    $rc = 0;
-    foreach ($revoked as $r) {
-        $db->execute("UPDATE telephony_calls SET recording_url=NULL,transcript=NULL WHERE user_id=? AND webapp_id=?", [$r->user_id, $r->webapp_id]);
-        $rc++;
-    }
-    echo "  DSGVO: {$rc} widerrufene Consents\n";
+    foreach ($revoked as $r) { $db->execute("UPDATE telephony_calls SET recording_url=NULL,transcript=NULL WHERE user_id=? AND webapp_id=?", [$r->user_id, $r->webapp_id]); }
+    echo "  DSGVO: " . count($revoked) . " widerrufen\n";
 }
 
-// ═══════════════════════════════════════════════════
-// STRIPE + FAL.AI (unchanged)
-// ═══════════════════════════════════════════════════
 function syncStripePayoutFees(Database $db): void {
     $pending = $db->query("SELECT id,stripe_payout_id,amount_cents,lexoffice_status FROM stripe_payouts WHERE fee_cents=0 AND status='paid' ORDER BY created_at DESC LIMIT 20");
-    if (empty($pending)) { echo "  Stripe Fees: Keine\n"; return; }
+    if (empty($pending)) { echo "  Stripe: Keine\n"; return; }
     $row = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key`='stripe_secret_key'");
     $sk = $row->value ?? (getenv('STRIPE_SECRET_KEY') ?: '');
     if (empty($sk)) { echo "  Stripe: Kein Key\n"; return; }
     foreach ($pending as $p) {
-        $fees = fetchPayoutFees($sk, $p->stripe_payout_id);
-        if ($fees === null) continue;
+        $fees = fetchPayoutFees($sk, $p->stripe_payout_id); if ($fees === null) continue;
         $net = $p->amount_cents - $fees;
         $db->execute("UPDATE stripe_payouts SET fee_cents=?,net_cents=?,updated_at=NOW() WHERE id=?", [$fees,$net,$p->id]);
         if ($p->lexoffice_status === 'pending' && $fees > 0) createLexofficeBelege($db, $p, $fees, $net);
@@ -231,5 +250,5 @@ function checkFalAiBalance(Database $db): void {
     $k=$_ENV['FAL_API_KEY']??'';if(empty($k)){echo "  fal.ai: kein Key\n";return;}
     $ch=curl_init('https://fal.run/fal-ai/billing/balance');curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_HTTPHEADER=>["Authorization: Key {$k}"],CURLOPT_TIMEOUT=>10]);$r=curl_exec($ch);$c=curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);
     if($c!==200){echo "  fal.ai: HTTP {$c}\n";return;}$d=json_decode($r,true);$bal=(float)($d['balance']??0);$thr=(float)($_ENV['FAL_BALANCE_THRESHOLD']??50);echo "  fal.ai: \${$bal}\n";
-    if($bal<$thr){try{$m=new \Glulando\Services\MailService();$m->sendRaw($_ENV['SUPERADMIN_EMAIL']??'michael@glulando.de','SuperAdmin','⚠️ fal.ai Guthaben',"<p>Aktuell: \${$bal} (Schwelle: \${$thr})</p>");echo "  fal.ai: Warnung\n";}catch(\Throwable $e){}}
+    if($bal<$thr){try{$m=new \Glulando\Services\MailService();$m->sendRaw($_ENV['SUPERADMIN_EMAIL']??'michael@glulando.de','SuperAdmin','⚠️ fal.ai Guthaben',"<p>Aktuell: \${$bal} (Schwelle: \${$thr})</p>");}catch(\Throwable $e){}}
 }
