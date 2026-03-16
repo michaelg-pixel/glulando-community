@@ -1,18 +1,19 @@
 <?php
 /**
- * glulando — Auto-Transcribe CLI Script
+ * glulando — Auto-Transcribe CLI Script v2.0
+ * v2.0: Unterstuetzt BEIDE video_ids Formate:
+ *   - Objekt-Array [{video_url, title, ...}] (manuell erstellte Kurse)
+ *   - Integer-Array [1, 2, 3] (KI-Pipeline, referenziert course_videos)
+ *
  * Usage: php scripts/auto-transcribe.php <course_id>
- * Runs yt-dlp + Whisper for all lessons without transcript
  */
 
 $courseId = (int) ($argv[1] ?? 0);
 if (!$courseId) { echo "Usage: php auto-transcribe.php <course_id>\n"; exit(1); }
 
-// Bootstrap
 $root = dirname(__DIR__);
 require $root . '/vendor/autoload.php';
 
-// .env laden (nativ, kein vlucas)
 $envPath = $root . '/.env';
 if (file_exists($envPath)) {
     foreach (file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
@@ -21,21 +22,40 @@ if (file_exists($envPath)) {
         $pos = strpos($line, '=');
         if ($pos === false) continue;
         $key = trim(substr($line, 0, $pos));
-        $val = trim(substr($line, $pos + 1));
-        $val = trim($val, '"\'');
+        $val = trim(trim(substr($line, $pos + 1)), '"\'');
         putenv("$key=$val");
     }
 }
 
-// DB verbinden
 $db = \Glulando\Core\Database::getInstance();
 
-// Kurs laden
 $course = $db->queryOne("SELECT c.video_ids, c.webapp_id FROM courses c WHERE c.id = ?", [$courseId]);
 if (!$course) { echo "Kurs $courseId nicht gefunden.\n"; exit(1); }
 
 $videos = json_decode($course->video_ids ?? '[]', true) ?: [];
 $webappId = (int) $course->webapp_id;
+
+// Format erkennen: Integer-Array (KI-Pipeline) oder Objekt-Array (manuell)
+$isIntegerFormat = !empty($videos) && !is_array($videos[0]) && is_numeric($videos[0]);
+
+if ($isIntegerFormat) {
+    echo "Format: Integer-IDs (KI-Pipeline) — lade aus course_videos...\n";
+    $videoRows = $db->query(
+        "SELECT id, title, video_url, description FROM course_videos WHERE course_id = ? ORDER BY sort_order ASC",
+        [$courseId]
+    );
+    // Zu Objekt-Format konvertieren
+    $videos = [];
+    foreach ($videoRows as $row) {
+        $videos[] = [
+            'id' => 'v' . $row->id,
+            'db_id' => (int) $row->id,
+            'title' => $row->title ?? 'Unbekannt',
+            'video_url' => $row->video_url ?? '',
+            'description' => $row->description ?? '',
+        ];
+    }
+}
 
 // OpenAI Key holen
 $apiKey = null;
@@ -68,7 +88,6 @@ foreach ($videos as $i => &$v) {
 
     echo "  [$i] Transkribiere: {$v['title']} ...\n";
 
-    // yt-dlp
     $tmp = sys_get_temp_dir() . '/gl_cli_' . uniqid() . '.mp3';
     $cmd = '/usr/local/bin/yt-dlp --no-warnings -q -x --audio-format mp3 --audio-quality 5 --max-filesize 25M -o ' . escapeshellarg($tmp) . ' ' . escapeshellarg($url) . ' 2>&1';
     $out = shell_exec($cmd);
@@ -78,10 +97,8 @@ foreach ($videos as $i => &$v) {
 
     $size = filesize($tmp);
     echo "    Audio: $size bytes\n";
-
     if ($size > 25 * 1024 * 1024) { unlink($tmp); echo "    FEHLER: Zu gross\n"; continue; }
 
-    // Whisper
     $ch = curl_init('https://api.openai.com/v1/audio/transcriptions');
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
@@ -112,8 +129,15 @@ foreach ($videos as $i => &$v) {
 unset($v);
 
 if ($changed) {
-    $db->execute("UPDATE courses SET video_ids = ? WHERE id = ?", [json_encode($videos), $courseId]);
-    echo "DB aktualisiert.\n";
+    if ($isIntegerFormat) {
+        // Bei Integer-Format: Transkripte in video_ids als Objekte speichern
+        // UND in courses.video_ids das Format auf Objekt-Array umstellen
+        $db->execute("UPDATE courses SET video_ids = ? WHERE id = ?", [json_encode($videos), $courseId]);
+        echo "DB aktualisiert (Format konvertiert zu Objekt-Array).\n";
+    } else {
+        $db->execute("UPDATE courses SET video_ids = ? WHERE id = ?", [json_encode($videos), $courseId]);
+        echo "DB aktualisiert.\n";
+    }
 } else {
     echo "Keine Aenderungen.\n";
 }
