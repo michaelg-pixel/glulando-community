@@ -47,10 +47,41 @@ $params = [];
 $cors = new \Glulando\Middleware\CorsMiddleware();
 $cors->handle($params);
 
+$uri = $_SERVER['REQUEST_URI'] ?? '/';
+$requestPath = parse_url($uri, PHP_URL_PATH);
+
+// ── /uploads/ Passthrough ─────────────────────────────────────────
+// Nginx CloudPanel leitet alle Requests durch PHP.
+// Chat-Bilder, Voice-Memos etc. werden direkt ausgeliefert.
+if (str_starts_with($requestPath, '/uploads/')) {
+    $filePath = __DIR__ . $requestPath;
+    // Verzeichnis-Traversal verhindern
+    $realBase = realpath(__DIR__) . DIRECTORY_SEPARATOR . 'uploads';
+    $realFile = realpath($filePath);
+    if ($realFile && str_starts_with($realFile, $realBase) && is_file($realFile)) {
+        $ext = strtolower(pathinfo($realFile, PATHINFO_EXTENSION));
+        $mimes = [
+            'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',  'gif'  => 'image/gif',
+            'webp'=> 'image/webp', 'mp3'  => 'audio/mpeg',
+            'ogg' => 'audio/ogg',  'wav'  => 'audio/wav',
+            'mp4' => 'video/mp4',  'pdf'  => 'application/pdf',
+        ];
+        $mime = $mimes[$ext] ?? 'application/octet-stream';
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . filesize($realFile));
+        header('Cache-Control: public, max-age=2592000');
+        header('X-Content-Type-Options: nosniff');
+        readfile($realFile);
+        exit;
+    }
+    http_response_code(404);
+    exit;
+}
+
 // Hauptdomain → Coming Soon NUR auf Root-Pfad "/"
 $host = $_SERVER['HTTP_HOST'] ?? '';
-$uri = $_SERVER['REQUEST_URI'] ?? '/';
-$path = parse_url($uri, PHP_URL_PATH);
+$path = $requestPath;
 if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/') {
     require __DIR__ . '/views/coming-soon.php';
     exit;
@@ -66,7 +97,6 @@ try {
     $maintenance = $db->queryOne(
         "SELECT `value` FROM platform_settings WHERE `key` = 'maintenance_mode'"
     );
-    
     if ($maintenance && $maintenance->value === 'true') {
         if (!str_starts_with($uri, '/api/health') && !str_starts_with($uri, '/api/v1/auth/login')) {
             http_response_code(503);
@@ -96,7 +126,6 @@ if (str_starts_with($uri, '/api/')) {
 }
 
 // SPA
-$requestPath = parse_url($uri, PHP_URL_PATH);
 $ext = pathinfo($requestPath, PATHINFO_EXTENSION);
 if (in_array($ext, ['css','js','png','jpg','jpeg','svg','ico','woff2','woff','ttf','map'])) {
     return false;
