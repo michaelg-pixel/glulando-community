@@ -1,15 +1,13 @@
 /**
- * glulando — Floating Agent Bubble v1.5
- * v1.5: Voice input (Web Speech API) + newest message on top
+ * glulando — Floating Agent Bubble v1.6
+ * v1.6: Fix message order (newest on top), fix double mic icon, voice input
+ * v1.5: Voice input (Web Speech API)
  * v1.4: Also hide on /chat
- * v1.3: Hide on /dashboard and /onboarding
- * v1.2: Improved scraper
  */
 
 const AgentBubble = {
     isOpen: false,
     isLoading: false,
-    messages: [],
     initialized: false,
     isRecording: false,
     recognition: null,
@@ -32,14 +30,11 @@ const AgentBubble = {
     },
 
     getPageContent() {
-        const MAX = 3500;
-        const parts = [];
-        const seen = new Set();
+        const MAX = 3500, parts = [], seen = new Set();
         const add = (label, text, maxLen) => {
             if (!text || text.length < 3) return;
             const clean = text.replace(/\s+/g, ' ').trim();
-            if (seen.has(clean)) return;
-            seen.add(clean);
+            if (seen.has(clean)) return; seen.add(clean);
             parts.push(label + clean.substring(0, maxLen || 300));
         };
         const title = document.querySelector('h1, .hero-title, .page-title, [data-title]');
@@ -50,51 +45,37 @@ const AgentBubble = {
         if (lpWrap) {
             lpWrap.querySelectorAll('section').forEach((sec, si) => {
                 add('SEKTION ' + (si + 1) + ': ', '', 0);
-                sec.querySelectorAll('h1, h2, h3, h4').forEach(h => { add(h.tagName + ': ', h.textContent, 200); });
+                sec.querySelectorAll('h1,h2,h3,h4').forEach(h => add(h.tagName+': ', h.textContent, 200));
                 sec.querySelectorAll('div').forEach(d => {
                     if (d.closest('#gl-agent-bubble-wrap') || d.children.length > 3) return;
                     if (d.querySelector('h1,h2,h3,h4,section,ul,ol,details,iframe')) return;
-                    const directText = Array.from(d.childNodes)
-                        .filter(n => n.nodeType === 3 || ['SPAN','STRONG','EM','B','I','A','BR'].includes(n.nodeName))
-                        .map(n => n.textContent?.trim()).join(' ').trim();
-                    if (directText.length > 8) add('TEXT: ', directText, 300);
+                    const dt = Array.from(d.childNodes).filter(n => n.nodeType===3||['SPAN','STRONG','EM','B','I','A','BR'].includes(n.nodeName)).map(n => n.textContent?.trim()).join(' ').trim();
+                    if (dt.length > 8) add('TEXT: ', dt, 300);
                 });
-                sec.querySelectorAll('ul, ol').forEach(list => {
-                    const items = Array.from(list.querySelectorAll('li')).map(li => li.textContent?.trim().replace(/\s+/g, ' ')).filter(t => t && t.length > 2);
+                sec.querySelectorAll('ul,ol').forEach(list => {
+                    const items = Array.from(list.querySelectorAll('li')).map(li => li.textContent?.trim().replace(/\s+/g,' ')).filter(t => t?.length > 2);
                     if (items.length) add('LISTE: ', items.join(' | '), 400);
                 });
                 sec.querySelectorAll('details').forEach(d => {
                     const q = d.querySelector('summary')?.textContent?.trim();
-                    const a = Array.from(d.children).filter(c => c.tagName !== 'SUMMARY').map(c => c.textContent?.trim()).join(' ');
-                    if (q) add('FAQ: ', q + ' → ' + (a || '').substring(0, 150), 300);
+                    const a = Array.from(d.children).filter(c => c.tagName!=='SUMMARY').map(c => c.textContent?.trim()).join(' ');
+                    if (q) add('FAQ: ', q+' → '+(a||'').substring(0,150), 300);
                 });
-                sec.querySelectorAll('a, button').forEach(el => {
+                sec.querySelectorAll('a,button').forEach(el => {
                     if (el.closest('#gl-agent-bubble-wrap')) return;
-                    const txt = el.textContent?.trim();
-                    const style = el.getAttribute('style') || '';
-                    const isBtn = el.tagName === 'BUTTON' || style.includes('inline-block') || style.includes('border-radius') || el.classList.contains('btn');
-                    if (isBtn && txt && txt.length > 1 && txt.length < 100) add('BUTTON: ', txt, 100);
-                });
-                sec.querySelectorAll('div').forEach(d => {
-                    const italic = d.querySelector('p[style*="italic"], span[style*="italic"]');
-                    const author = d.querySelector('div[style*="font-weight:600"], div[style*="font-weight: 600"]');
-                    if (italic && author) add('BEWERTUNG: ', italic.textContent?.trim() + ' — ' + author.textContent?.trim(), 250);
-                });
-                sec.querySelectorAll('div').forEach(d => {
-                    const style = d.getAttribute('style') || '';
-                    const txt = d.textContent?.trim() || '';
-                    if ((style.includes('font-size:36') || style.includes('font-size: 36')) && /[\d€$]/.test(txt)) add('PREIS: ', txt, 150);
+                    const txt = el.textContent?.trim(), style = el.getAttribute('style')||'';
+                    const isBtn = el.tagName==='BUTTON'||style.includes('inline-block')||style.includes('border-radius')||el.classList.contains('btn');
+                    if (isBtn && txt?.length > 1 && txt.length < 100) add('BUTTON: ', txt, 100);
                 });
             });
         }
         if (!lpWrap || parts.length < 3) {
-            document.querySelectorAll('h1, h2, h3').forEach(el => { if (!el.closest('#gl-agent-bubble-wrap')) add(el.tagName + ': ', el.textContent, 200); });
-            document.querySelectorAll('p, .text-content, .description').forEach(el => { if (!el.closest('#gl-agent-bubble-wrap')) add('', el.textContent, 300); });
+            document.querySelectorAll('h1,h2,h3').forEach(el => { if (!el.closest('#gl-agent-bubble-wrap')) add(el.tagName+': ', el.textContent, 200); });
+            document.querySelectorAll('p,.text-content,.description').forEach(el => { if (!el.closest('#gl-agent-bubble-wrap')) add('', el.textContent, 300); });
         }
         document.querySelectorAll('img[alt]').forEach(el => { if (!el.closest('#gl-agent-bubble-wrap') && el.alt?.trim().length > 3) add('BILD: ', el.alt, 100); });
         let result = parts.filter(p => p.length > 0).join('\n');
-        if (result.length > MAX) result = result.substring(0, MAX) + '\n[...gekuerzt]';
-        return result || null;
+        return (result.length > MAX ? result.substring(0, MAX)+'\n[...gekuerzt]' : result) || null;
     },
 
     render() {
@@ -113,7 +94,7 @@ const AgentBubble = {
                 <button class="gl-bubble-close" id="gl-bubble-close">✕</button>
             </div>
             <div class="gl-bubble-actions" id="gl-bubble-actions"></div>
-            <div class="gl-bubble-messages gl-bubble-msgs-reverse" id="gl-bubble-msgs">
+            <div class="gl-bubble-messages" id="gl-bubble-msgs">
                 <div class="gl-bmsg gl-bmsg-ai">Hey! Brauchst du Hilfe? Ich bin auf jeder Seite fuer dich da. 😊</div>
             </div>
             <div class="gl-bubble-input-row">
@@ -131,21 +112,17 @@ const AgentBubble = {
 
     injectBubbleStyles() {
         if (document.getElementById('gl-bubble-voice-css')) return;
-        const style = document.createElement('style');
-        style.id = 'gl-bubble-voice-css';
-        style.textContent = `
-.gl-bubble-msgs-reverse{display:flex;flex-direction:column-reverse;overflow-y:auto}
-.gl-bubble-mic{background:none;border:none;font-size:18px;cursor:pointer;padding:4px 6px;border-radius:50%;transition:all .2s}
+        const s = document.createElement('style');
+        s.id = 'gl-bubble-voice-css';
+        s.textContent = `
+.gl-bubble-mic{background:none;border:none;font-size:18px;cursor:pointer;padding:4px 6px;border-radius:50%;transition:all .2s;line-height:1}
 .gl-bubble-mic.recording{background:#ef4444;animation:gl-mic-pulse 1s ease-in-out infinite}
-.gl-bubble-mic.recording::after{content:'⏹';font-size:16px}
-.gl-bubble-mic:not(.recording)::after{content:'🎤';font-size:16px}
-.gl-bubble-mic>*{display:none}
 @keyframes gl-mic-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}
 .gl-bmsg-typing span{display:inline-block;width:6px;height:6px;background:rgba(255,255,255,.5);border-radius:50%;margin:0 2px;animation:gl-dot-bounce .6s ease-in-out infinite}
 .gl-bmsg-typing span:nth-child(2){animation-delay:.15s}
 .gl-bmsg-typing span:nth-child(3){animation-delay:.3s}
 @keyframes gl-dot-bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}`;
-        document.head.appendChild(style);
+        document.head.appendChild(s);
     },
 
     toggleVoice() {
@@ -157,7 +134,7 @@ const AgentBubble = {
         this.recognition.interimResults = false;
         this.recognition.maxAlternatives = 1;
         const micBtn = document.getElementById('gl-bubble-mic');
-        this.recognition.onstart = () => { this.isRecording = true; micBtn?.classList.add('recording'); };
+        this.recognition.onstart = () => { this.isRecording = true; if(micBtn){micBtn.classList.add('recording');micBtn.textContent='⏹';} };
         this.recognition.onresult = (e) => {
             const transcript = e.results[0][0].transcript;
             document.getElementById('gl-bubble-input').value = transcript;
@@ -175,7 +152,8 @@ const AgentBubble = {
         this.isRecording = false;
         try { this.recognition?.stop(); } catch(_) {}
         this.recognition = null;
-        document.getElementById('gl-bubble-mic')?.classList.remove('recording');
+        const micBtn = document.getElementById('gl-bubble-mic');
+        if (micBtn) { micBtn.classList.remove('recording'); micBtn.textContent = '🎤'; }
     },
 
     updateQuickActions() {
@@ -183,9 +161,7 @@ const AgentBubble = {
         const el = document.getElementById('gl-bubble-actions');
         if (!el) return;
         const actions = this.getActionsForContext(ctx);
-        el.innerHTML = actions.map(a =>
-            `<button class="gl-quick-chip" data-msg="${H.esc(a.msg)}">${a.icon} ${a.label}</button>`
-        ).join('');
+        el.innerHTML = actions.map(a => `<button class="gl-quick-chip" data-msg="${H.esc(a.msg)}">${a.icon} ${a.label}</button>`).join('');
     },
 
     getActionsForContext(ctx) {
@@ -202,28 +178,23 @@ const AgentBubble = {
             ];
             case 'course': case 'courses': return [
                 { icon: '❓', label: 'Zusammenfassung', msg: 'Fasse die aktuelle Lektion zusammen' },
-                { icon: '📝', label: 'Aufgabe', msg: 'Gib mir eine praktische Aufgabe zu dieser Lektion' },
-                ...base
+                { icon: '📝', label: 'Aufgabe', msg: 'Gib mir eine praktische Aufgabe zu dieser Lektion' }, ...base
             ];
             case 'webinar': return [
                 { icon: '🔍', label: 'Webinar analysieren', msg: 'Analysiere dieses Webinar und gib mir Feedback' },
-                { icon: '📝', label: 'Notizen', msg: 'Erstelle Notizen zum aktuellen Webinar-Inhalt' },
-                ...base
+                { icon: '📝', label: 'Notizen', msg: 'Erstelle Notizen zum aktuellen Webinar-Inhalt' }, ...base
             ];
             case 'vsl': return [
                 { icon: '🔍', label: 'VSL analysieren', msg: 'Analysiere diese VSL-Seite und gib mir Verbesserungstipps' },
-                { icon: '🎯', label: 'Hook verbessern', msg: 'Wie kann ich den Hook dieser VSL-Seite staerker machen?' },
-                ...base
+                { icon: '🎯', label: 'Hook verbessern', msg: 'Wie kann ich den Hook dieser VSL-Seite staerker machen?' }, ...base
             ];
             case 'content': return [
                 { icon: '💡', label: '10 Ideen', msg: 'Gib mir 10 Content-Ideen fuer diese Woche' },
-                { icon: '📅', label: 'Wochenplan', msg: 'Erstelle mir einen Content-Plan fuer die naechste Woche' },
-                ...base
+                { icon: '📅', label: 'Wochenplan', msg: 'Erstelle mir einen Content-Plan fuer die naechste Woche' }, ...base
             ];
             case 'crm': return [
                 { icon: '✉️', label: 'Follow-up', msg: 'Schreibe eine Follow-up Nachricht fuer meine Leads' },
-                { icon: '🎯', label: 'Pitch', msg: 'Hilf mir meinen Elevator Pitch zu verbessern' },
-                ...base
+                { icon: '🎯', label: 'Pitch', msg: 'Hilf mir meinen Elevator Pitch zu verbessern' }, ...base
             ];
             case 'credits': return [{ icon: '🧮', label: 'Was kann ich?', msg: 'Was kann ich alles mit meinen Credits machen?' }, ...base];
             default: return base;
@@ -232,13 +203,12 @@ const AgentBubble = {
 
     addMessage(html, type) {
         const msgs = document.getElementById('gl-bubble-msgs');
-        if (!msgs) return;
+        if (!msgs) return null;
         const div = document.createElement('div');
         div.className = `gl-bmsg gl-bmsg-${type}`;
         div.innerHTML = html;
-        // Newest on top: prepend (flex-direction: column-reverse shows first child at bottom,
-        // so we prepend to show newest at visual top)
-        msgs.prepend(div);
+        // Newest on top: insert as first child, scroll to top
+        msgs.insertBefore(div, msgs.firstChild);
         msgs.scrollTop = 0;
         return div;
     },
@@ -258,8 +228,7 @@ const AgentBubble = {
         this.isLoading = true;
 
         const ctx = this.getPageContext();
-        const body = {
-            message: text, agent: 'coach',
+        const body = { message: text, agent: 'coach',
             context: { type: ctx.type, page: location.pathname, page_title: document.title || '', page_content: this.getPageContent() || '' }
         };
         if (ctx.page_slug) body.context.page_slug = ctx.page_slug;
