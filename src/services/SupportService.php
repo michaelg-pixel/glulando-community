@@ -1,14 +1,15 @@
 <?php
 /**
- * glulando.de — Support Service v2.2
- * Block 15: KI-gestuetztes Support-System.
- * v2.2 FIX: IntegrationKeyHelper statt legacy webapp_api_configs
+ * glulando.de — Support Service v2.3
+ * v2.3: + SupportContextService (RAG + Transkripte + Member-Kontext)
+ * v2.2: IntegrationKeyHelper statt legacy webapp_api_configs
  */
 
 namespace Glulando\Services;
 
 use Glulando\Core\Database;
 use Glulando\Services\IntegrationKeyHelper;
+use Glulando\Services\SupportContextService;
 
 class SupportService
 {
@@ -36,14 +37,31 @@ class SupportService
         );
         $history = array_reverse($history);
 
+        // v2.3: Member-ID aus Ticket holen + intelligenten Kontext laden
+        $ticket = $this->db->queryOne("SELECT user_id FROM support_tickets WHERE id = ?", [$ticketId]);
+        $userId = $ticket ? (int) $ticket->user_id : 0;
+        $contextBlock = '';
+        if ($userId > 0) {
+            try {
+                $ctx = new SupportContextService();
+                $contextBlock = $ctx->buildContext($webappId, $userId, $userMessage);
+            } catch (\Throwable $e) {
+                error_log("SupportContextService Error: " . $e->getMessage());
+            }
+        }
+
         $sp  = "Du bist '{$agentName}', der Support-Agent dieser Community-Plattform.\n";
         $sp .= "Persoenlichkeit: {$persona}\n\nREGELN:\n";
         $sp .= "- Antworte freundlich, konkret und loesungsorientiert.\n";
-        $sp .= "- Halte Antworten kurz (max 3-4 Saetze) wenn moeglich.\n";
+        $sp .= "- Nutze das interne Wissen um SPEZIFISCHE Antworten zu geben.\n";
+        $sp .= "- Beziehe dich auf den Kursfortschritt und Credit-Stand des Members wenn relevant.\n";
+        $sp .= "- Verweise auf konkrete Kurse/Videos wenn die Frage dazu passt.\n";
+        $sp .= "- Halte Antworten kurz (max 4-5 Saetze) aber hilfreich.\n";
         $sp .= "- Wenn du dir unsicher bist, sag ehrlich dass du an einen Menschen weiterleitest.\n";
         $sp .= "- Bei Kuendigung, Refund oder technischen Bugs: Empfiehl menschlichen Support.\n";
         $sp .= "- Sei empathisch bei frustrierten Usern.\n";
-        if (!empty($settings->base_prompt)) $sp .= "\nKontext:\n{$settings->base_prompt}\n";
+        if (!empty($settings->base_prompt)) $sp .= "\nAdmin-Kontext:\n{$settings->base_prompt}\n";
+        if (!empty($contextBlock)) $sp .= $contextBlock;
 
         $messages = [];
         foreach ($history as $msg) {
@@ -143,8 +161,6 @@ class SupportService
         return null;
     }
 
-    // === PRIVATE ===
-
     private function callAiProvider(string $provider, string $sp, array $messages, int $webappId): string
     {
         switch ($provider) {
@@ -167,7 +183,7 @@ class SupportService
         $payload = json_encode([
             'system_instruction' => ['parts' => [['text' => $sp]]],
             'contents' => $contents,
-            'generationConfig' => ['maxOutputTokens' => 500, 'temperature' => 0.7],
+            'generationConfig' => ['maxOutputTokens' => 800, 'temperature' => 0.7],
         ]);
         $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={$apiKey}";
         $ch = curl_init($url);
@@ -184,7 +200,7 @@ class SupportService
         if (empty($apiKey)) return 'KI-Support nicht konfiguriert.';
         $apiMessages = [['role' => 'system', 'content' => $sp]];
         foreach ($messages as $msg) $apiMessages[] = ['role' => $msg['role'], 'content' => $msg['content']];
-        $payload = json_encode(['model' => 'gpt-4o-mini', 'messages' => $apiMessages, 'max_tokens' => 500, 'temperature' => 0.7]);
+        $payload = json_encode(['model' => 'gpt-4o-mini', 'messages' => $apiMessages, 'max_tokens' => 800, 'temperature' => 0.7]);
         $ch = curl_init('https://api.openai.com/v1/chat/completions');
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', "Authorization: Bearer {$apiKey}"],
@@ -200,7 +216,7 @@ class SupportService
         if (empty($apiKey)) return 'KI-Support nicht konfiguriert.';
         $apiMessages = [];
         foreach ($messages as $msg) $apiMessages[] = ['role' => $msg['role'], 'content' => $msg['content']];
-        $payload = json_encode(['model' => 'claude-haiku-4-5-20251001', 'system' => $sp, 'messages' => $apiMessages, 'max_tokens' => 500]);
+        $payload = json_encode(['model' => 'claude-haiku-4-5-20251001', 'system' => $sp, 'messages' => $apiMessages, 'max_tokens' => 800]);
         $ch = curl_init('https://api.anthropic.com/v1/messages');
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', "x-api-key: {$apiKey}", 'anthropic-version: 2023-06-01'],
