@@ -1,7 +1,7 @@
 /**
- * glulando — Floating Agent Bubble v1.7
+ * glulando — Floating Agent Bubble v1.8
+ * v1.8: Fix message order — chronological (question first, answer below)
  * v1.7: Generous voice input — continuous mode, 5s silence timeout (think like a human)
- * v1.6: Fix message order (newest on top), fix double mic icon
  */
 
 const AgentBubble = {
@@ -11,7 +11,7 @@ const AgentBubble = {
     isRecording: false,
     recognition: null,
     silenceTimer: null,
-    SILENCE_TIMEOUT: 5000, // 5 Sekunden Denkpause erlaubt
+    SILENCE_TIMEOUT: 5000,
 
     getPageContext() {
         const path = location.pathname;
@@ -174,7 +174,6 @@ const AgentBubble = {
         };
 
         this.recognition.onend = () => {
-            // Bei continuous kann onend ungewollt feuern — restart wenn noch aktiv
             if (this.isRecording) {
                 try { this.recognition.start(); } catch(_) { this.finishVoice(); }
             }
@@ -253,8 +252,8 @@ const AgentBubble = {
         const div = document.createElement('div');
         div.className = `gl-bmsg gl-bmsg-${type}`;
         div.innerHTML = html;
-        msgs.insertBefore(div, msgs.firstChild);
-        msgs.scrollTop = 0;
+        msgs.appendChild(div);
+        msgs.scrollTop = msgs.scrollHeight;
         return div;
     },
 
@@ -299,6 +298,8 @@ const AgentBubble = {
             btn?.classList.add('gl-bubble-active');
             document.getElementById('gl-bubble-input')?.focus();
             this.updateQuickActions();
+            const msgs = document.getElementById('gl-bubble-msgs');
+            if (msgs) msgs.scrollTop = msgs.scrollHeight;
         } else {
             panel?.classList.add('hidden');
             btn?.classList.remove('gl-bubble-active');
