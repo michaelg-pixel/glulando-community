@@ -1,5 +1,6 @@
 /**
- * glulando — Floating Agent Bubble v1.3
+ * glulando — Floating Agent Bubble v1.4
+ * v1.4: Also hide on /chat (redundant — member is already talking to KI)
  * v1.3: Hide on /dashboard and /onboarding (redundant there)
  * v1.2: Improved scraper — detects Page Builder HTML (sections, inline styles, a-tags)
  * v1.1: Page content scraping — agent sees actual page content
@@ -276,7 +277,7 @@ const AgentBubble = {
     }
 };
 
-// v1.3: Inject auf jeder Member-Seite AUSSER Dashboard und Onboarding
+// v1.4: Inject auf jeder Member-Seite AUSSER Dashboard, Onboarding und Chat
 const _origResolve = Router.resolve.bind(Router);
 Router.resolve = async function() {
     await _origResolve();
@@ -286,8 +287,8 @@ Router.resolve = async function() {
     const isImmersive = document.body.classList.contains('gl-immersive');
     const isPublic = ['/login','/register','/signup','/forgot-password','/reset-password','/guest'].includes(path);
     const isMember = State.user?.role === 'member' || (!isAdmin && isAuth);
-    // v1.3: Bubble nicht auf Dashboard/Onboarding — dort ist KI bereits integriert
-    const isHiddenPage = ['/dashboard', '/onboarding'].includes(path);
+    // v1.4: Bubble nicht auf Dashboard/Onboarding/Chat — dort ist KI bereits integriert
+    const isHiddenPage = ['/dashboard', '/onboarding', '/chat'].includes(path);
 
     if (isAuth && isMember && !isImmersive && !isPublic && !isAdmin && !isHiddenPage) {
         if (!AgentBubble.initialized) AgentBubble.render();
