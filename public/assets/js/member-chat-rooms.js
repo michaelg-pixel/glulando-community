@@ -1,5 +1,7 @@
 /**
- * glulando — Member Chat Rooms v1.1
+ * glulando — Member Chat Rooms v1.2
+ * v1.2: lastId nach Send aus Response updaten (verhindert Doppel-Append im Polling)
+ *       window.__crUpdateLastId exposiert fuer Media/Voice Patch
  * v1.1: _crSending Flag mit finally verhindert Deadlock
  */
 
@@ -99,6 +101,10 @@ async function PageChatRoom(params, el) {
     renderMessages(data.messages || []);
     await API.post(`/chat-rooms/${roomId}/read`);
 
+    // lastId tracken — von Patch-Dateien beschreibbar via __crUpdateLastId
+    let lastId = (data.messages || []).length ? data.messages[data.messages.length - 1].id : 0;
+    window.__crUpdateLastId = function(id) { if (id > lastId) lastId = id; };
+
     const sendMsg = async () => {
         if (_crSending) return;
         const inp = document.getElementById('cr-input');
@@ -111,7 +117,12 @@ async function PageChatRoom(params, el) {
         appendMsg({ content: text, is_mine: true, message_type: 'text', sender: { name: H.userName(State.user) }, created_at: new Date().toISOString() });
         try {
             const res = await API.post(`/chat-rooms/${roomId}/messages`, { content: text });
-            if (!res) inp.value = text;
+            if (!res) {
+                inp.value = text;
+            } else if (res.message?.id) {
+                // lastId aktualisieren → Polling doppelt nicht
+                lastId = Math.max(lastId, res.message.id);
+            }
         } finally {
             _crSending = false;
             if (btn) { btn.disabled = false; btn.style.opacity = ''; }
@@ -122,7 +133,6 @@ async function PageChatRoom(params, el) {
     document.getElementById('cr-input')?.focus();
 
     // Polling alle 3s
-    let lastId = (data.messages || []).length ? data.messages[data.messages.length - 1].id : 0;
     _crPoll = setInterval(async () => {
         const fresh = await API.get(`/chat-rooms/${roomId}/messages?limit=20`);
         if (!fresh?.messages?.length) return;
