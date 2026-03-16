@@ -1,0 +1,136 @@
+<?php
+/**
+ * glulando.de — Branding Controller v1.0
+ * Admin-Branding: Logo, Farben, Favicon, Footer, Social, Font, Login-Page
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Database;
+use Glulando\Core\Response;
+
+class BrandingController
+{
+    private Database $db;
+    private array $allowedFonts = ['Inter','Poppins','Roboto','Open Sans','Montserrat','Lato','Nunito','Raleway'];
+
+    public function __construct()
+    {
+        $this->db = Database::getInstance();
+    }
+
+    /** GET /admin/branding */
+    public function get(array $params = []): void
+    {
+        $wid = $GLOBALS['webapp_id'];
+        $row = $this->db->query(
+            "SELECT name, logo_url, favicon_url, primary_color, secondary_color, accent_color,
+                    footer_links, social_links, font_family, welcome_message, login_bg_url,
+                    sender_name, reply_to_email, powered_by_visible, subdomain
+             FROM webapps WHERE id = ?", [$wid]);
+        if (empty($row)) { Response::error('WebApp nicht gefunden.', 404); return; }
+
+        $b = $row[0];
+        $b->footer_links = json_decode($b->footer_links ?: '[]', false);
+        $b->social_links = json_decode($b->social_links ?: '{}', false);
+
+        // Custom domain info
+        $domains = $this->db->query(
+            "SELECT id, domain, slot, verified, ssl_status FROM custom_domains WHERE webapp_id = ? ORDER BY slot", [$wid]);
+
+        Response::success([
+            'branding' => $b,
+            'domains' => $domains,
+            'allowed_fonts' => $this->allowedFonts
+        ]);
+    }
+
+    /** PATCH /admin/branding */
+    public function update(array $params = []): void
+    {
+        $wid = $GLOBALS['webapp_id'];
+        $data = json_decode(file_get_contents('php://input'), true);
+        if (!$data) { Response::error('Keine Daten.', 422); return; }
+
+        $sets = []; $vals = [];
+
+        // Logo & Favicon (URLs from upload endpoint)
+        foreach (['logo_url','favicon_url','login_bg_url'] as $f) {
+            if (isset($data[$f])) {
+                $v = trim($data[$f]);
+                if ($v !== '' && !filter_var($v, FILTER_VALIDATE_URL)) {
+                    Response::error("Ungültige URL für {$f}.", 422); return;
+                }
+                $sets[] = "{$f} = ?"; $vals[] = $v ?: null;
+            }
+        }
+
+        // Colors
+        foreach (['primary_color','secondary_color','accent_color'] as $c) {
+            if (isset($data[$c])) {
+                if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $data[$c])) {
+                    Response::error("Ungültiger Farbcode für {$c}.", 422); return;
+                }
+                $sets[] = "{$c} = ?"; $vals[] = $data[$c];
+            }
+        }
+
+        // Font
+        if (isset($data['font_family'])) {
+            if (!in_array($data['font_family'], $this->allowedFonts)) {
+                Response::error('Font nicht erlaubt.', 422); return;
+            }
+            $sets[] = "font_family = ?"; $vals[] = $data['font_family'];
+        }
+
+        // Footer links (max 6)
+        if (isset($data['footer_links'])) {
+            $links = $data['footer_links'];
+            if (!is_array($links) || count($links) > 6) {
+                Response::error('Maximal 6 Footer-Links.', 422); return;
+            }
+            foreach ($links as $l) {
+                if (empty($l['label']) || empty($l['url'])) {
+                    Response::error('Jeder Link braucht label und url.', 422); return;
+                }
+            }
+            $sets[] = "footer_links = ?"; $vals[] = json_encode($links, JSON_UNESCAPED_UNICODE);
+        }
+
+        // Social links
+        if (isset($data['social_links'])) {
+            $allowed = ['instagram','youtube','tiktok','facebook','linkedin','twitter','website'];
+            $social = [];
+            foreach ($data['social_links'] as $k => $v) {
+                if (in_array($k, $allowed) && is_string($v)) $social[$k] = trim($v);
+            }
+            $sets[] = "social_links = ?"; $vals[] = json_encode($social, JSON_UNESCAPED_UNICODE);
+        }
+
+        // Strings
+        foreach (['welcome_message','sender_name'] as $f) {
+            if (isset($data[$f])) {
+                $sets[] = "{$f} = ?"; $vals[] = mb_substr(trim($data[$f]), 0, $f === 'welcome_message' ? 500 : 100);
+            }
+        }
+
+        if (isset($data['reply_to_email'])) {
+            $email = trim($data['reply_to_email']);
+            if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                Response::error('Ungültige E-Mail.', 422); return;
+            }
+            $sets[] = "reply_to_email = ?"; $vals[] = $email ?: null;
+        }
+
+        if (isset($data['powered_by_visible'])) {
+            $sets[] = "powered_by_visible = ?"; $vals[] = $data['powered_by_visible'] ? 1 : 0;
+        }
+
+        if (empty($sets)) { Response::error('Keine Änderungen.', 422); return; }
+
+        $vals[] = $wid;
+        $this->db->query("UPDATE webapps SET " . implode(', ', $sets) . " WHERE id = ?", $vals);
+
+        Response::success(['message' => 'Branding gespeichert.']);
+    }
+}
