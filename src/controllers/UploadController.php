@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — File Upload Controller v2.2
- * Fix: Nutzt $GLOBALS['webapp_id'] (TenantMiddleware) als primäre Quelle
+ * glulando.de — File Upload Controller v2.3
+ * v2.3: + audio/webm, audio/ogg, audio/mp4 in MEDIA_TYPES fuer Voice-Messages
  */
 
 namespace Glulando\Controllers;
@@ -14,7 +14,7 @@ class UploadController
     private Database $db;
 
     private const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
-    private const MEDIA_TYPES = ['video/mp4', 'video/webm', 'audio/mpeg', 'audio/mp3'];
+    private const MEDIA_TYPES = ['video/mp4', 'video/webm', 'audio/mpeg', 'audio/mp3', 'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/wav', 'audio/x-m4a'];
     private const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
     private const MAX_MEDIA_SIZE = 500 * 1024 * 1024;
     private const MAX_VOICE_SIZE = 10 * 1024 * 1024;
@@ -37,7 +37,7 @@ class UploadController
         if (empty($audioBase64)) { Response::error('Keine Audio-Daten.', 422); return; }
 
         $parts = explode(',', $audioBase64, 2);
-        if (count($parts) !== 2) { Response::error('Ungültiges Audio-Format.', 422); return; }
+        if (count($parts) !== 2) { Response::error('Ungueltiges Audio-Format.', 422); return; }
 
         $rawData = base64_decode($parts[1], true);
         if ($rawData === false) { Response::error('Base64-Fehler.', 422); return; }
@@ -63,7 +63,7 @@ class UploadController
         Response::success(['url' => "/uploads/voice/{$filename}", 'filename' => $filename, 'size' => $size, 'type' => $mimeType]);
     }
 
-    public function uploadImage(array $params): void
+    public function uploadImage(array $params = []): void
     {
         $webappId = $this->getWebAppId();
 
@@ -73,14 +73,14 @@ class UploadController
         $purpose = $_POST['purpose'] ?? 'general';
 
         if ($file['error'] !== UPLOAD_ERR_OK) { Response::error('Upload-Fehler: ' . $this->uploadErrorMsg($file['error']), 422); return; }
-        if ($file['size'] > self::MAX_IMAGE_SIZE) { Response::error('Max 5 MB für Bilder.', 422); return; }
+        if ($file['size'] > self::MAX_IMAGE_SIZE) { Response::error('Max 5 MB fuer Bilder.', 422); return; }
         if (!in_array($file['type'], self::IMAGE_TYPES)) { Response::error('Nur JPG, PNG, GIF, WebP, SVG.', 422); return; }
 
         $result = $this->storeFile($file, $webappId, $purpose);
         Response::success($result, 'Bild hochgeladen.');
     }
 
-    public function uploadMedia(array $params): void
+    public function uploadMedia(array $params = []): void
     {
         $webappId = $this->getWebAppId();
 
@@ -93,7 +93,7 @@ class UploadController
         if ($file['size'] > self::MAX_MEDIA_SIZE) { Response::error('Max 500 MB.', 422); return; }
 
         $allTypes = array_merge(self::IMAGE_TYPES, self::MEDIA_TYPES);
-        if (!in_array($file['type'], $allTypes)) { Response::error('Nur MP4, WebM, MP3, JPG, PNG.', 422); return; }
+        if (!in_array($file['type'], $allTypes)) { Response::error('Unterstuetztes Format: MP4, WebM, MP3, OGG, WAV, JPG, PNG.', 422); return; }
 
         $result = $this->storeFile($file, $webappId, $purpose);
         Response::success($result, 'Datei hochgeladen.');
@@ -165,11 +165,9 @@ class UploadController
 
     private function getWebAppId(): int
     {
-        // Primär: TenantMiddleware hat webapp_id gesetzt
         $webappId = $GLOBALS['webapp_id'] ?? null;
         if ($webappId) return (int) $webappId;
 
-        // Fallback: Über auth_user → tenant → webapp
         $authUser = $GLOBALS['auth_user'] ?? null;
         if (!$authUser) { Response::error('Nicht autorisiert', 401); exit; }
 
@@ -184,8 +182,8 @@ class UploadController
     private function uploadErrorMsg(int $code): string
     {
         return match ($code) {
-            UPLOAD_ERR_INI_SIZE   => 'Datei überschreitet server-seitige Maximalgröße.',
-            UPLOAD_ERR_FORM_SIZE  => 'Datei überschreitet Formular-Maximalgröße.',
+            UPLOAD_ERR_INI_SIZE   => 'Datei ueberschreitet server-seitige Maximalgroesse.',
+            UPLOAD_ERR_FORM_SIZE  => 'Datei ueberschreitet Formular-Maximalgroesse.',
             UPLOAD_ERR_PARTIAL    => 'Nur teilweise hochgeladen.',
             UPLOAD_ERR_NO_FILE    => 'Keine Datei gesendet.',
             UPLOAD_ERR_NO_TMP_DIR => 'Kein temp. Verzeichnis.',
