@@ -1,8 +1,7 @@
 /**
- * glulando — Member Sidebar Minimal v2.0
+ * glulando — Member Sidebar Minimal v2.1
+ * v2.1: /messages (Chat Rooms) immer sichtbar
  * v2.0: KI-Agent-First — Member sieht nur freigeschaltete Features
- *       Dashboard + KI-Coach immer sichtbar, alles andere feature-abhängig
- * v1.1: Basis 4 Items
  */
 
 const _memberMinInterval = setInterval(() => {
@@ -12,10 +11,10 @@ const _memberMinInterval = setInterval(() => {
     const role = typeof State !== 'undefined' && State.user?.role;
     if (!role || role === 'admin' || role === 'superadmin') return;
 
-    // Nur Dashboard + KI-Coach sind IMMER sichtbar
-    const alwaysShow = ['/dashboard', '/chat'];
+    // Immer sichtbar
+    const alwaysShow = ['/dashboard', '/chat', '/messages'];
 
-    // Alles andere ist feature-abhängig
+    // Feature-abhaengig
     const featureMap = {
         '/feed':           'community',
         '/courses':        'courses',
