@@ -1,12 +1,13 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v1.0
- * Content Generation, Wizards, Page Builder, Transcription
+ * glulando — Admin Generator & Wizard Routes v1.1
+ * v1.1: + Course Coach (flexibler KI-Coach)
  */
 
 use Glulando\Controllers\ContentGeneratorController;
 use Glulando\Controllers\CourseGeneratorController;
 use Glulando\Controllers\CourseWizardController;
+use Glulando\Controllers\CourseCoachController;
 use Glulando\Controllers\WebinarWizardController;
 use Glulando\Controllers\VslWizardController;
 use Glulando\Controllers\VslWizardExtController;
@@ -31,7 +32,12 @@ return function ($r) {
     $r->get('/generate/course-progress/{id}', [CourseGeneratorController::class, 'getProgress']);
     $r->get('/generate/tts-providers', [CourseGeneratorController::class, 'ttsProviders']);
 
-    // Course Wizard
+    // Course Coach (neuer flexibler KI-Coach)
+    $r->post('/course-coach/chat', [CourseCoachController::class, 'chat']);
+    $r->post('/course-coach/start', [CourseCoachController::class, 'startPipeline']);
+    $r->post('/course-coach/create-pages', [CourseCoachController::class, 'createSalesPages']);
+
+    // Course Wizard (legacy — bleibt fuer Rueckwaertskompatibilitaet)
     $r->post('/course-wizard/chat', [CourseWizardController::class, 'chat']);
     $r->post('/course-wizard/start', [CourseWizardController::class, 'startPipeline']);
     $r->post('/course-wizard/create-pages', [CourseWizardController::class, 'createSalesPages']);
