@@ -1,6 +1,7 @@
 /**
- * glulando — 1:1 Coaching Room v1.1
- * UPDATE 04.03.2026: KI-Antwort (ai_reply) im Chat anzeigen
+ * glulando — 1:1 Coaching Room v1.2
+ * v1.2: appendMsg → appendCoachMsg (Namenskonflikt mit member-chat-rooms.js behoben)
+ * v1.1: KI-Antwort (ai_reply) im Chat anzeigen
  */
 
 // ═══════════════════════════════════════════════════
@@ -102,7 +103,7 @@ async function PageAdminCoachingRoom(params, el) {
                 ${isActive?`<button class="btn btn-danger btn-sm" id="end-btn">Beenden</button>`:''}
             </div>
         </div>
-        ${renderChat(data.messages, isActive, 'admin')}
+        ${renderCoachChat(data.messages, isActive, 'admin')}
         <div id="notes-panel" style="display:none;" class="card mt-3">
             <div class="card-header"><h3>Coach-Notizen</h3></div>
             <div class="card-body">
@@ -110,7 +111,7 @@ async function PageAdminCoachingRoom(params, el) {
                 <button class="btn btn-primary btn-sm mt-2" id="save-notes">Speichern</button>
             </div>
         </div>`;
-    bindChat(sid, 'admin', isActive);
+    bindCoachChat(sid, 'admin', isActive);
     document.getElementById('notes-btn')?.addEventListener('click', () => {
         const p = document.getElementById('notes-panel'); p.style.display = p.style.display==='none'?'block':'none';
     });
@@ -176,16 +177,16 @@ async function PageMemberCoachingRoom(params, el) {
             <div><div class="font-semibold">${H.esc(s.title||'Coaching')}</div><div class="text-sm text-muted">Coach: ${H.esc(s.coach?.name||'')}</div></div>
             <span class="badge ${s.status==='active'?'badge-success':'badge-neutral'}" style="margin-left:auto;">${s.status}</span>
         </div>
-        ${renderChat(data.messages, isActive, 'member')}`;
-    bindChat(sid, 'member', isActive);
+        ${renderCoachChat(data.messages, isActive, 'member')}`;
+    bindCoachChat(sid, 'member', isActive);
 }
 
 // ═══════════════════════════════════════════════════
-// SHARED: Chat Renderer
+// SHARED: Chat Renderer (Coaching-spezifisch)
 // ═══════════════════════════════════════════════════
 
-function renderChat(messages, isActive, role) {
-    const msgs = (messages||[]).map(m => renderMsg(m)).join('');
+function renderCoachChat(messages, isActive, role) {
+    const msgs = (messages||[]).map(m => renderCoachMsg(m)).join('');
     const input = isActive ? `
         <div class="flex gap-2 items-end" style="padding-top:12px;border-top:1px solid var(--border);">
             <input class="form-input" id="c-input" placeholder="Nachricht..." style="flex:1;">
@@ -197,7 +198,7 @@ function renderChat(messages, isActive, role) {
     </div>`;
 }
 
-function renderMsg(m) {
+function renderCoachMsg(m) {
     if (m.message_type === 'system') {
         return `<div class="text-center text-sm text-muted" style="padding:8px 0;">— ${H.esc(m.content)} —</div>`;
     }
@@ -222,7 +223,7 @@ function renderMsg(m) {
 // SHARED: Chat Events + KI-Reply Handling
 // ═══════════════════════════════════════════════════
 
-function bindChat(sessionId, role, isActive) {
+function bindCoachChat(sessionId, role, isActive) {
     if (!isActive) return;
     const apiBase = role === 'admin' ? '/admin/coaching/sessions' : '/coaching/sessions';
     const msgsEl = document.getElementById('c-msgs');
@@ -234,16 +235,14 @@ function bindChat(sessionId, role, isActive) {
         if (!content) return;
         input.disabled = true;
 
-        // Eigene Nachricht sofort anzeigen
-        appendMsg(msgsEl, content, true);
+        appendCoachMsg(msgsEl, content, true);
 
         const res = await API.post(`${apiBase}/${sessionId}/messages`, { content });
 
-        // KI-Antwort anzeigen (wenn vorhanden)
         if (res?.ai_reply) {
             setTimeout(() => {
-                appendAiMsg(msgsEl, res.ai_reply);
-            }, 400); // Kurze Verzögerung für natürlichen Effekt
+                appendCoachAiMsg(msgsEl, res.ai_reply);
+            }, 400);
         }
 
         input.value = '';
@@ -255,7 +254,8 @@ function bindChat(sessionId, role, isActive) {
     document.getElementById('c-input')?.addEventListener('keydown', e => { if (e.key === 'Enter') sendMsg(); });
 }
 
-function appendMsg(container, content, isMine) {
+function appendCoachMsg(container, content, isMine) {
+    if (!container || typeof container.appendChild !== 'function') return;
     const div = document.createElement('div');
     div.className = `flex gap-2 mb-3 ${isMine?'flex-row-reverse':''}`;
     div.style.cssText = `max-width:85%;${isMine?'margin-left:auto':''}`;
@@ -267,7 +267,8 @@ function appendMsg(container, content, isMine) {
     container.scrollTop = container.scrollHeight;
 }
 
-function appendAiMsg(container, msg) {
+function appendCoachAiMsg(container, msg) {
+    if (!container || typeof container.appendChild !== 'function') return;
     const ini = (msg.sender?.name || '🤖')[0].toUpperCase();
     const div = document.createElement('div');
     div.className = 'flex gap-2 mb-3';
