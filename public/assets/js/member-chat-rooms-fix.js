@@ -1,11 +1,12 @@
 /**
- * glulando — Chat Rooms Fix v2.1
- * v2.1: finally-Block verhindert _sending-Deadlock nach Fehler
- *       SPA-Navigation reset: _sending wird bei Route-Change zurueckgesetzt
+ * glulando — Chat Rooms Fix v3.0
+ * Root Cause: capture:true auf document stoppt NICHT direkte Listener am #cr-send Button.
+ * Beide Handler (original + fix) laufen → Doppel-Send + Race Condition.
+ * Fix: MutationObserver → Button sofort klonen → alle alten Listener entfernt → neu binden.
  */
 (function(){
 
-    // ── CSS: Input-Bar Layout Fix ────────────────────────────────────
+    // ── CSS ──────────────────────────────────────────────────────────
     if (!document.getElementById('cr-fix-css')) {
         var s = document.createElement('style');
         s.id = 'cr-fix-css';
@@ -17,7 +18,7 @@
         document.head.appendChild(s);
     }
 
-    // ── Emoji-Panel Click-Dedup ──────────────────────────────────────
+    // ── Emoji-Panel: nur einmal ──────────────────────────────────────
     if (!window.__crDocClickBound) {
         window.__crDocClickBound = true;
         document.addEventListener('click', function(e) {
@@ -27,19 +28,7 @@
         });
     }
 
-    // ── Send State ───────────────────────────────────────────────────
-    var _sending = false;
-
-    // Bei SPA-Navigation: _sending zuruecksetzen
-    var _lastPath = location.pathname;
-    setInterval(function() {
-        if (location.pathname !== _lastPath) {
-            _lastPath = location.pathname;
-            _sending = false;
-        }
-    }, 300);
-
-    // ── Hilfsfunktionen ──────────────────────────────────────────────
+    // ── Helpers ──────────────────────────────────────────────────────
     function getRoomId() {
         var m = location.pathname.match(/\/messages\/(\d+)/);
         return m ? m[1] : null;
@@ -61,87 +50,95 @@
         setTimeout(function() { if (d.parentNode) d.remove(); }, 4000);
     }
 
-    function addOwnMsg(text) {
-        var el = document.getElementById('cr-msgs');
-        if (!el) return;
-        var time = new Date().toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'});
-        var d = document.createElement('div');
-        d.className = 'cr-msg cr-msg-mine';
-        d.innerHTML = '<div class="cr-msg-bubble">' + text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</div>'
-            + '<div class="cr-msg-time">' + time + '</div>';
-        el.appendChild(d);
-        el.scrollTop = el.scrollHeight;
-    }
-
-    function removeLastOwnMsg() {
-        var el = document.getElementById('cr-msgs');
-        if (!el) return;
-        var mine = el.querySelectorAll('.cr-msg-mine');
-        if (mine.length) mine[mine.length - 1].remove();
-    }
-
     // ── Send ─────────────────────────────────────────────────────────
-    async function doSend() {
+    var _sending = false;
+
+    async function doSend(btn, inp, rid) {
         if (_sending) return;
-        var rid = getRoomId();
-        if (!rid) return;
-        var inp = document.getElementById('cr-input');
-        if (!inp) return;
         var text = inp.value.trim();
         if (!text) return;
-
         _sending = true;
+
         inp.value = '';
         inp.style.height = 'auto';
-        var btn = document.getElementById('cr-send');
-        if (btn) { btn.disabled = true; btn.style.opacity = '0.4'; }
+        btn.disabled = true;
+        btn.style.opacity = '0.4';
 
-        addOwnMsg(text);
+        // Optimistisch anzeigen via original appendMsg
+        if (typeof appendMsg === 'function') {
+            try {
+                appendMsg({
+                    content: text, is_mine: true, message_type: 'text',
+                    sender: { name: '' }, created_at: new Date().toISOString()
+                });
+            } catch(x) {}
+        }
 
         try {
             var res = await fetch('/api/v1/chat-rooms/' + rid + '/messages', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': 'Bearer ' + getToken()
-                },
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getToken() },
                 credentials: 'include',
                 body: JSON.stringify({ content: text })
             });
             var data = await res.json();
             if (!res.ok) {
-                removeLastOwnMsg();
                 showError((data && data.message) || 'Fehler ' + res.status);
-                inp.value = text;
+                inp.value = text; // Text zurueck
             }
         } catch(err) {
-            removeLastOwnMsg();
             showError('Netzwerkfehler');
             inp.value = text;
             console.error('[cr-fix] send:', err);
         } finally {
-            // IMMER: Flag + Button zuruecksetzen
             _sending = false;
-            if (btn) { btn.disabled = false; btn.style.opacity = ''; }
-            if (inp) inp.focus();
+            btn.disabled = false;
+            btn.style.opacity = '';
+            inp.focus();
         }
     }
 
-    // ── Capture-Phase Delegation ─────────────────────────────────────
-    document.addEventListener('click', function(e) {
-        if (!e.target.closest('#cr-send')) return;
-        if (!getRoomId()) return;
-        e.stopImmediatePropagation();
-        doSend();
-    }, true);
+    // ── MutationObserver: Button + Input direkt uebernehmen ──────────
+    // Sobald #cr-send im DOM erscheint → klonen (alle alten Listener weg) → neu binden.
+    // Kein Timing-Problem, kein Doppel-Send.
+    var _observer = new MutationObserver(function() {
+        var btn = document.getElementById('cr-send');
+        var inp = document.getElementById('cr-input');
+        var rid = getRoomId();
+        if (!btn || !inp || !rid || btn.dataset.crOwned) return;
 
-    document.addEventListener('keydown', function(e) {
-        if (e.key !== 'Enter' || e.shiftKey) return;
-        if (!e.target || e.target.id !== 'cr-input') return;
-        if (!getRoomId()) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        doSend();
-    }, true);
+        // Klonen entfernt alle addEventListener-Listener
+        var newBtn = btn.cloneNode(true);
+        newBtn.dataset.crOwned = '1';
+        btn.parentNode.replaceChild(newBtn, btn);
+
+        // Input klonen (Enter-Handler)
+        var newInp = inp.cloneNode(true);
+        inp.parentNode.replaceChild(newInp, inp);
+
+        newBtn.addEventListener('click', function() {
+            doSend(newBtn, newInp, rid);
+        });
+
+        newInp.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                doSend(newBtn, newInp, rid);
+            }
+        });
+
+        newInp.focus();
+    });
+
+    _observer.observe(document.body, { childList: true, subtree: true });
+
+    // ── _sending reset bei SPA-Navigation ───────────────────────────
+    var _lastPath = location.pathname;
+    setInterval(function() {
+        if (location.pathname !== _lastPath) {
+            _lastPath = location.pathname;
+            _sending = false;
+        }
+    }, 300);
 
 })();
