@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Community AI Controller v1.1
+ * glulando.de — Community AI Controller v1.2
+ * v1.2: + replyToComment für alle User (Member + Admin)
  * v1.1: + improveText endpoint with credit deduction
  */
 
@@ -57,8 +58,7 @@ class CommunityAiController
 
     /**
      * POST /api/v1/community/improve-text
-     * KI-Textverbesserung mit Credit-Abzug (WebApp-Ebene)
-     * Zugänglich für Admin UND Member
+     * KI-Textverbesserung — zugänglich für Admin UND Member
      */
     public function improveText(): void
     {
@@ -75,7 +75,6 @@ class CommunityAiController
             return;
         }
 
-        // Credit-Check (WebApp-Ebene — Admin zahlt immer)
         $credits = new CreditService();
         $cost = $credits->getCost('community_post_improve', $webapp->id);
 
@@ -84,7 +83,6 @@ class CommunityAiController
             return;
         }
 
-        // Prompt bauen
         $typeLabels = ['course'=>'Videokurs','webinar'=>'Webinar','vsl'=>'VSL','coaching'=>'Group Coaching'];
         if ($linkedName && !$text) {
             $label = $typeLabels[$linkedType] ?? $linkedType;
@@ -96,7 +94,6 @@ class CommunityAiController
             $prompt = "Verbessere diesen Community-Post. Mach ihn klarer, engagierender und füge passende Hashtags hinzu. Antworte NUR mit dem verbesserten Text:\n\n{$text}";
         }
 
-        // KI aufrufen
         try {
             $ai = new AiService();
             $model = $ai->resolveModel($webapp->id, 'coaching');
@@ -117,11 +114,9 @@ class CommunityAiController
             return;
         }
 
-        // Credits abziehen (WebApp-Ebene)
         try {
             $newBalance = $credits->deductWebapp($webapp->id, 'community_post_improve', 'KI Post-Verbesserung');
         } catch (\Throwable $e) {
-            // Trotzdem Text liefern, aber Warnung
             error_log("CommunityAI credit deduct failed: " . $e->getMessage());
         }
 
@@ -130,6 +125,117 @@ class CommunityAiController
             'credits_used'  => $cost,
             'balance'       => $newBalance ?? null,
         ], 'Text verbessert.');
+    }
+
+    /**
+     * POST /api/v1/community/ai-reply/{commentId}
+     * KI-Antwort auf einen Kommentar — zugänglich für ALLE auth. User
+     * Erstellt einen verschachtelten Kommentar (parent_id) als Coach
+     */
+    public function replyToComment(array $params): void
+    {
+        $user = $this->auth();
+        $webapp = $this->webapp($user);
+        $commentId = (int)($params['commentId'] ?? 0);
+
+        // Kommentar + Post laden
+        $comment = $this->db->queryOne(
+            "SELECT c.*, u.name as author_name, p.id as post_id, p.content as post_content, p.webapp_id
+             FROM comments c
+             JOIN users u ON u.id = c.user_id
+             JOIN posts p ON p.id = c.post_id
+             WHERE c.id = ? AND p.webapp_id = ?",
+            [$commentId, $webapp->id]
+        );
+
+        if (!$comment) {
+            Response::error('Kommentar nicht gefunden.', 404);
+            return;
+        }
+
+        // Credit-Check
+        $credits = new CreditService();
+        $cost = $credits->getCost('community_ai_comment', $webapp->id) ?: 1;
+
+        if (!$credits->webappHasCredits($webapp->id, $cost)) {
+            Response::error("Nicht genug Credits. Benötigt: {$cost}.", 402);
+            return;
+        }
+
+        // KI-Config + Coach-Name laden
+        $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$webapp->id]);
+        $admin = $this->db->queryOne(
+            "SELECT u.id, u.name, u.first_name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1",
+            [$webapp->id]
+        );
+        $adminName = $admin->first_name ?: $admin->name ?: 'Coach';
+        $adminId = $admin->id ?? $user->sub;
+
+        // System-Prompt bauen
+        $systemParts = [];
+        $systemParts[] = "Du bist {$adminName}, Coach und Betreiber dieser Community.";
+        $systemParts[] = "Du antwortest auf den Kommentar eines Mitglieds in der Community.";
+        if ($cfg && !empty($cfg->comment_prompt)) $systemParts[] = "DEIN STIL:\n" . $cfg->comment_prompt;
+        if ($cfg && !empty($cfg->comment_style)) $systemParts[] = "TONALITAET: " . $cfg->comment_style;
+
+        // RAG Kontext
+        if (!$cfg || $cfg->use_rag) {
+            try {
+                $rag = new RagService();
+                $chunks = $rag->retrieve($webapp->id, $comment->content);
+                if (!empty($chunks)) $systemParts[] = "RELEVANTES WISSEN:\n" . $rag->buildContextBlock($chunks);
+            } catch (\Throwable $e) { error_log("CommunityAI RAG reply: " . $e->getMessage()); }
+        }
+
+        $systemParts[] = "REGELN:\n- Warmherzig, persoenlich, kurz (2-4 Saetze).\n- Beziehe dich konkret auf den Kommentar.\n- Gib einen hilfreichen Tipp oder stelle eine Folgefrage.\n- Kein Marketing-Sprech. Duzen.\n- NUR Antwort-Text, keine Anrede wie 'Hallo'.";
+
+        // User-Prompt mit Kontext
+        $userPrompt = "Original-Post:\n{$comment->post_content}\n\nKommentar von {$comment->author_name}:\n{$comment->content}";
+
+        try {
+            $ai = new AiService();
+            $model = $ai->resolveModel($webapp->id, 'coaching');
+            $result = $ai->chat(
+                implode("\n\n", $systemParts),
+                [['role' => 'user', 'content' => $userPrompt]],
+                $model, $webapp->id, 0.8
+            );
+            $reply = trim($result['content'] ?? '');
+        } catch (\Throwable $e) {
+            error_log("CommunityAI replyToComment: " . $e->getMessage());
+            Response::error('KI nicht verfügbar.', 503);
+            return;
+        }
+
+        if (empty($reply)) {
+            Response::error('KI konnte keine Antwort generieren.', 500);
+            return;
+        }
+
+        // Kommentar als verschachtelte Antwort speichern (als Coach)
+        $newId = $this->db->insert(
+            "INSERT INTO comments (post_id, user_id, parent_id, content, created_at) VALUES (?, ?, ?, ?, NOW())",
+            [$comment->post_id, $adminId, $commentId, $reply]
+        );
+        $this->db->execute(
+            "UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?",
+            [$comment->post_id]
+        );
+
+        // Credits abziehen
+        try {
+            $credits->deductWebapp($webapp->id, 'community_ai_comment', "KI-Antwort Kommentar #{$commentId}");
+        } catch (\Throwable $e) {
+            error_log("CommunityAI credit deduct reply: " . $e->getMessage());
+        }
+
+        Response::success([
+            'reply'        => $reply,
+            'comment_id'   => $newId,
+            'parent_id'    => $commentId,
+            'post_id'      => $comment->post_id,
+            'credits_used' => $cost,
+        ], 'KI-Antwort erstellt.');
     }
 
     /** POST /api/v1/admin/community-ai/comment/{postId} */
