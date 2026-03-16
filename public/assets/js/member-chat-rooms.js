@@ -1,6 +1,6 @@
 /**
- * glulando — Member Chat Rooms v1.0
- * DMs + Gruppen-Chatraeume, Polling, mobil-optimiert
+ * glulando — Member Chat Rooms v1.1
+ * v1.1: _crSending Flag mit finally verhindert Deadlock
  */
 
 // ══ Routes ══
@@ -65,8 +65,11 @@ async function loadRoomList() {
 
 // ══ Chat-Ansicht ══
 let _crPoll = null;
+let _crSending = false;
+
 async function PageChatRoom(params, el) {
     clearInterval(_crPoll);
+    _crSending = false;
     const roomId = params.id;
     el.innerHTML = `<div class="cr-chat-wrap">
         <div class="cr-header" id="cr-header"><span class="spinner-sm"></span></div>
@@ -97,16 +100,25 @@ async function PageChatRoom(params, el) {
     await API.post(`/chat-rooms/${roomId}/read`);
 
     const sendMsg = async () => {
+        if (_crSending) return;
         const inp = document.getElementById('cr-input');
+        const btn = document.getElementById('cr-send');
         const text = inp?.value?.trim();
         if (!text) return;
+        _crSending = true;
         inp.value = '';
+        if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
         appendMsg({ content: text, is_mine: true, message_type: 'text', sender: { name: H.userName(State.user) }, created_at: new Date().toISOString() });
-        const res = await API.post(`/chat-rooms/${roomId}/messages`, { content: text });
-        if (!res) Toast.error('Senden fehlgeschlagen');
+        try {
+            const res = await API.post(`/chat-rooms/${roomId}/messages`, { content: text });
+            if (!res) inp.value = text;
+        } finally {
+            _crSending = false;
+            if (btn) { btn.disabled = false; btn.style.opacity = ''; }
+        }
     };
     document.getElementById('cr-send')?.addEventListener('click', sendMsg);
-    document.getElementById('cr-input')?.addEventListener('keydown', e => { if (e.key === 'Enter') sendMsg(); });
+    document.getElementById('cr-input')?.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMsg(); } });
     document.getElementById('cr-input')?.focus();
 
     // Polling alle 3s
@@ -232,8 +244,7 @@ function showGroupInfo(room) {
     });
 }
 
-// ══ DM-Button im Feed (Patch) ══
-const _origLoadFeed = window.loadFeed;
+// ══ DM-Button im Feed ══
 document.addEventListener('click', (e) => {
     const btn = e.target.closest('.cr-dm-btn');
     if (!btn) return;
