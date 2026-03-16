@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Chat Controller v4.9 — no_save Flag für Dashboard-Tagesplan
- * v4.9: no_save Flag verhindert Speichern in chat_messages (für interne Anfragen)
- * v4.8.1: Bugfix ?? in string interpolation
- * v4.8: KI-Agent kennt Achievements, Wochenziele, Buddies + begleitet den Member
+ * glulando.de — Chat Controller v5.0
+ * v5.0: uploadImage — robusteres Error-Handling (mkdir, writable, move_uploaded_file)
+ * v4.9: no_save Flag verhindert Speichern in chat_messages (fuer interne Anfragen)
  */
 
 namespace Glulando\Controllers;
@@ -158,7 +157,6 @@ class ChatController
 
         $responseText = $aiResponse['content'];
 
-        // v4.9: no_save — Nachrichten NICHT in chat_messages speichern
         if (!$noSave) {
             $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'user', $userMessage ?: '[Bild]');
             if ($imageUrl) {
@@ -208,6 +206,97 @@ class ChatController
         if ($actionResult) { $result['action_result'] = $actionResult; }
 
         Response::success($result);
+    }
+
+    public function uploadImage(array $params): void
+    {
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
+        if (empty($_FILES['file'])) { Response::error('Keine Datei.', 422); return; }
+        $file = $_FILES['file'];
+        if ($file['error'] !== UPLOAD_ERR_OK) { Response::error('Upload-Fehler Code: ' . $file['error'], 422); return; }
+        if ($file['size'] > self::MAX_CHAT_IMAGE_SIZE) { Response::error('Max 5 MB.', 422); return; }
+        $allowed = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+        if (!in_array($file['type'], $allowed)) { Response::error('Nur JPG/PNG/GIF/WebP erlaubt.', 422); return; }
+        $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+        $ext = $extMap[$file['type']] ?? 'jpg';
+        $filename = 'chat_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+        $docRoot = rtrim($_SERVER['DOCUMENT_ROOT'] ?? '', '/');
+        $uploadDir = $docRoot . "/uploads/chat/{$webapp->id}";
+        if (!is_dir($uploadDir)) {
+            if (!mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
+                error_log("ChatController::uploadImage mkdir failed: $uploadDir");
+                Response::error('Upload-Verzeichnis konnte nicht erstellt werden.', 500); return;
+            }
+        }
+        if (!is_writable($uploadDir)) {
+            error_log("ChatController::uploadImage dir not writable: $uploadDir");
+            Response::error('Upload-Verzeichnis nicht beschreibbar (Berechtigungen).', 500); return;
+        }
+        if (!move_uploaded_file($file['tmp_name'], "$uploadDir/$filename")) {
+            error_log("ChatController::uploadImage move_uploaded_file failed: $uploadDir/$filename");
+            Response::error('Datei konnte nicht gespeichert werden.', 500); return;
+        }
+        Response::success(['url' => "/uploads/chat/{$webapp->id}/$filename", 'filename' => $filename, 'size' => $file['size'], 'type' => $file['type']]);
+    }
+
+    public function history(array $params): void
+    {
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
+        $agentKey = $_GET['agent'] ?? self::DEFAULT_AGENT;
+        $limit = min((int) ($_GET['limit'] ?? self::HISTORY_LIMIT), 100);
+        $rows = $this->db->query("SELECT id, agent_key, role, content, model, tokens_used, image_url, voice_url, created_at FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND agent_key = ? ORDER BY created_at ASC LIMIT ?", [$webapp->id, $user->sub, $agentKey, $limit]);
+        Response::success(['agent' => $agentKey, 'messages' => array_map(fn($r) => ['id' => $r->id, 'role' => $r->role, 'content' => $r->content, 'model' => $r->model, 'tokens' => (int)$r->tokens_used, 'image_url' => $r->image_url, 'voice_url' => $r->voice_url, 'created_at' => $r->created_at], $rows), 'count' => count($rows)]);
+    }
+
+    public function agents(array $params): void
+    {
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
+        $adminSettings = $this->ai->getWebappAiSettings($webapp->id);
+        $rows = $this->db->query("SELECT agent_key, name, persona, model FROM ai_agents WHERE (webapp_id = ? OR webapp_id IS NULL) AND active = 1 ORDER BY id ASC", [$webapp->id]);
+        $agents = [];
+        foreach ($rows as $r) {
+            if ($r->agent_key === 'onboarding') continue;
+            $agentName = ($r->agent_key === 'coach' && $adminSettings && !empty($adminSettings->agent_name)) ? $adminSettings->agent_name : $r->name;
+            $lastMsg = $this->db->queryOne("SELECT content, created_at FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND agent_key = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1", [$webapp->id, $user->sub, $r->agent_key]);
+            $agents[] = ['key' => $r->agent_key, 'name' => $agentName, 'persona' => ($r->agent_key === 'coach' && $adminSettings && !empty($adminSettings->agent_persona)) ? $adminSettings->agent_persona : $r->persona, 'model' => $this->ai->resolveModel($webapp->id, $r->agent_key === 'support' ? 'support' : 'coaching'), 'last_message' => $lastMsg ? mb_substr($lastMsg->content, 0, 100) . '...' : null, 'last_active' => $lastMsg->created_at ?? null];
+        }
+        Response::success(['agents' => $agents, 'default' => self::DEFAULT_AGENT, 'credits' => ['standard' => $this->credits->getCost('chat_message'), 'pro' => $this->credits->getCost('chat_message_pro')]]);
+    }
+
+    public function availableModels(array $params): void
+    {
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
+        Response::success(['models' => $this->ai->getAvailableModels($webapp->id), 'current_model' => $this->ai->resolveModel($webapp->id, 'coaching')]);
+    }
+
+    public function clearHistory(array $params): void
+    {
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
+        $agentKey = $_GET['agent'] ?? self::DEFAULT_AGENT;
+        $deleted = $this->db->execute("DELETE FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND agent_key = ?", [$webapp->id, $user->sub, $agentKey]);
+        Response::success(['agent' => $agentKey, 'deleted' => $deleted], "Chat-Verlauf geloescht.");
+    }
+
+    public function getMemory(array $params): void
+    {
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
+        $mems = $this->memory->getMemories($user->sub, $webapp->id);
+        Response::success(['memories' => $mems, 'count' => count($mems)]);
+    }
+
+    public function clearMemory(array $params): void
+    {
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
+        Response::success(['deleted' => $this->memory->clearAll($user->sub, $webapp->id)], 'Coach-Gedaechtnis geloescht.');
+    }
+
+    public function deleteMemoryKey(string $key = ''): void
+    {
+        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
+        $key = urldecode($key);
+        if (empty($key)) { Response::error('Memory-Key fehlt.', 422); }
+        $this->memory->deleteMemory($user->sub, $webapp->id, $key);
+        Response::success(null, "Memory geloescht.");
     }
 
     private function buildSystemPrompt(object $agent, object $user, object $webapp, ?object $adminSettings): string
@@ -289,12 +378,9 @@ class ChatController
         $consentMap = [];
         foreach ($consents ?: [] as $c) { $consentMap[$c->consent_type] = (bool)$c->granted; }
         $hasInbound = $consentMap['inbound_calls'] ?? false;
-
         $lines = ["KI-TELEFONIE (verfuegbar):"];
         $lines[] = $hasInbound ? "STATUS: Telefonie aktiv. 4 Credits/Min." : "STATUS: Noch nicht aktiviert.";
-        if ($agentKey === 'coach') {
-            $lines[] = "Erwaehne Telefonie NUR wenn es zum Kontext passt.";
-        }
+        if ($agentKey === 'coach') { $lines[] = "Erwaehne Telefonie NUR wenn es zum Kontext passt."; }
         return implode("\n", $lines);
     }
 
@@ -307,11 +393,11 @@ class ChatController
         $pageTitle = $context['page_title'] ?? '';
         $typeLabels = ['landing_page' => 'Landing Page', 'webinar' => 'Webinar-Seite', 'vsl' => 'VSL-Seite', 'dashboard' => 'Dashboard', 'community' => 'Community-Feed', 'credits' => 'Credits-Seite', 'content' => 'Content-Planer', 'crm' => 'CRM', 'course' => 'Kurs-Seite', 'courses' => 'Kurs-Uebersicht', 'webinars' => 'Webinar-Uebersicht', 'affiliate' => 'Affiliate-Bereich'];
         $label = $typeLabels[$type] ?? 'Seite';
-        $lines = ["SEITEN-KONTEXT — {$label}:"];
+        $lines = ["SEITEN-KONTEXT -- {$label}:"];
         if ($pageTitle) { $lines[] = "Titel: {$pageTitle}"; }
         $lines[] = "URL: {$path}\nInhalt:\n{$content}";
         if ($type === 'landing_page' && !empty($context['page_slug'])) {
-            $lp = $this->db->queryOne("SELECT id, page_type, status, page_data FROM landing_pages WHERE slug = ? AND webapp_id = ? LIMIT 1", [$context['page_slug'], $webappId]);
+            $lp = $this->db->queryOne("SELECT id, page_type, status FROM landing_pages WHERE slug = ? AND webapp_id = ? LIMIT 1", [$context['page_slug'], $webappId]);
             if ($lp) { $lines[] = "DB: Typ={$lp->page_type}, Status={$lp->status}"; }
         }
         $lines[] = "\nBeziehe dich aktiv auf den Seiteninhalt. Gib konkrete Tipps.";
@@ -339,82 +425,6 @@ class ChatController
             if ($isActive && is_array($v) && !empty($v['transcript'])) { $lines[] = "\nTRANSKRIPT:\n" . mb_substr($v['transcript'], 0, 8000); }
         }
         return implode("\n", $lines);
-    }
-
-    public function uploadImage(array $params): void
-    {
-        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
-        if (empty($_FILES['file'])) { Response::error('Keine Datei.', 422); }
-        $file = $_FILES['file'];
-        if ($file['error'] !== UPLOAD_ERR_OK) { Response::error('Upload-Fehler.', 422); }
-        if ($file['size'] > self::MAX_CHAT_IMAGE_SIZE) { Response::error('Max 5 MB.', 422); }
-        if (!in_array($file['type'], ['image/jpeg', 'image/png', 'image/gif', 'image/webp'])) { Response::error('Nur JPG/PNG/GIF/WebP.', 422); }
-        $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-        $filename = 'chat_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-        $uploadDir = $_SERVER['DOCUMENT_ROOT'] . "/uploads/chat/{$webapp->id}";
-        if (!is_dir($uploadDir)) { mkdir($uploadDir, 0755, true); }
-        if (!move_uploaded_file($file['tmp_name'], "$uploadDir/$filename")) { Response::error('Speicherfehler.', 500); }
-        Response::success(['url' => "/uploads/chat/{$webapp->id}/$filename", 'filename' => $filename, 'size' => $file['size'], 'type' => $file['type']]);
-    }
-
-    public function history(array $params): void
-    {
-        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
-        $agentKey = $_GET['agent'] ?? self::DEFAULT_AGENT;
-        $limit = min((int) ($_GET['limit'] ?? self::HISTORY_LIMIT), 100);
-        $rows = $this->db->query("SELECT id, agent_key, role, content, model, tokens_used, image_url, voice_url, created_at FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND agent_key = ? ORDER BY created_at ASC LIMIT ?", [$webapp->id, $user->sub, $agentKey, $limit]);
-        Response::success(['agent' => $agentKey, 'messages' => array_map(fn($r) => ['id' => $r->id, 'role' => $r->role, 'content' => $r->content, 'model' => $r->model, 'tokens' => (int)$r->tokens_used, 'image_url' => $r->image_url, 'voice_url' => $r->voice_url, 'created_at' => $r->created_at], $rows), 'count' => count($rows)]);
-    }
-
-    public function agents(array $params): void
-    {
-        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
-        $adminSettings = $this->ai->getWebappAiSettings($webapp->id);
-        $rows = $this->db->query("SELECT agent_key, name, persona, model FROM ai_agents WHERE (webapp_id = ? OR webapp_id IS NULL) AND active = 1 ORDER BY id ASC", [$webapp->id]);
-        $agents = [];
-        foreach ($rows as $r) {
-            if ($r->agent_key === 'onboarding') continue;
-            $agentName = ($r->agent_key === 'coach' && $adminSettings && !empty($adminSettings->agent_name)) ? $adminSettings->agent_name : $r->name;
-            $lastMsg = $this->db->queryOne("SELECT content, created_at FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND agent_key = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1", [$webapp->id, $user->sub, $r->agent_key]);
-            $agents[] = ['key' => $r->agent_key, 'name' => $agentName, 'persona' => ($r->agent_key === 'coach' && $adminSettings && !empty($adminSettings->agent_persona)) ? $adminSettings->agent_persona : $r->persona, 'model' => $this->ai->resolveModel($webapp->id, $r->agent_key === 'support' ? 'support' : 'coaching'), 'last_message' => $lastMsg ? mb_substr($lastMsg->content, 0, 100) . '...' : null, 'last_active' => $lastMsg->created_at ?? null];
-        }
-        Response::success(['agents' => $agents, 'default' => self::DEFAULT_AGENT, 'credits' => ['standard' => $this->credits->getCost('chat_message'), 'pro' => $this->credits->getCost('chat_message_pro')]]);
-    }
-
-    public function availableModels(array $params): void
-    {
-        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
-        Response::success(['models' => $this->ai->getAvailableModels($webapp->id), 'current_model' => $this->ai->resolveModel($webapp->id, 'coaching')]);
-    }
-
-    public function clearHistory(array $params): void
-    {
-        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
-        $agentKey = $_GET['agent'] ?? self::DEFAULT_AGENT;
-        $deleted = $this->db->execute("DELETE FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND agent_key = ?", [$webapp->id, $user->sub, $agentKey]);
-        Response::success(['agent' => $agentKey, 'deleted' => $deleted], "Chat-Verlauf geloescht.");
-    }
-
-    public function getMemory(array $params): void
-    {
-        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
-        $mems = $this->memory->getMemories($user->sub, $webapp->id);
-        Response::success(['memories' => $mems, 'count' => count($mems)]);
-    }
-
-    public function clearMemory(array $params): void
-    {
-        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
-        Response::success(['deleted' => $this->memory->clearAll($user->sub, $webapp->id)], 'Coach-Gedaechtnis geloescht.');
-    }
-
-    public function deleteMemoryKey(string $key = ''): void
-    {
-        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
-        $key = urldecode($key);
-        if (empty($key)) { Response::error('Memory-Key fehlt.', 422); }
-        $this->memory->deleteMemory($user->sub, $webapp->id, $key);
-        Response::success(null, "Memory geloescht.");
     }
 
     private function getCustomSkillsBlock(int $webappId, string $agentKey): ?string
@@ -488,15 +498,8 @@ class ChatController
         return implode("\n", $lines);
     }
 
-    private function getMemoryInstructions(): string
-    {
-        return "GEDAECHTNIS: Markiere neue Fakten: [MEMORY:Key:Value]. Max 1-2 pro Antwort.";
-    }
-
-    private function getToolGeneratorInstructions(): string
-    {
-        return "TOOL-GENERATOR: Erstelle Web-Tools (Rechner, Quiz, Tracker) im Chat.\nVorschlagen wenn User Lead-Magneten/Widgets braucht. Kosten: 5 Credits.\nBei Zustimmung: [TOOL_GENERATE]{\"prompt\":\"...\",\"category\":\"...\"}[/TOOL_GENERATE]";
-    }
+    private function getMemoryInstructions(): string { return "GEDAECHTNIS: Markiere neue Fakten: [MEMORY:Key:Value]. Max 1-2 pro Antwort."; }
+    private function getToolGeneratorInstructions(): string { return "TOOL-GENERATOR: Erstelle Web-Tools (Rechner, Quiz, Tracker) im Chat.\nVorschlagen wenn User Lead-Magneten/Widgets braucht. Kosten: 5 Credits.\nBei Zustimmung: [TOOL_GENERATE]{\"prompt\":\"...\",\"category\":\"...\"}[/TOOL_GENERATE]"; }
 
     private function getBehaviorRules(string $agentKey = 'coach'): string
     {
@@ -509,22 +512,7 @@ class ChatController
         return $r;
     }
 
-    private function getAuthUser(): object
-    {
-        $u = $GLOBALS['auth_user'] ?? null;
-        if (!$u) { Response::error('Nicht autorisiert', 401); exit; }
-        return $u;
-    }
-
-    private function getWebApp(object $user): object
-    {
-        $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]);
-        if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; }
-        return $w;
-    }
-
-    private function getJsonInput(): array
-    {
-        return json_decode(file_get_contents('php://input'), true) ?: [];
-    }
+    private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
+    private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
+    private function getJsonInput(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
 }
