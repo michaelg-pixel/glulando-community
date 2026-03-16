@@ -1,8 +1,14 @@
 /**
- * glulando — Chat Rooms Fix v3.0
- * Root Cause: capture:true auf document stoppt NICHT direkte Listener am #cr-send Button.
- * Beide Handler (original + fix) laufen → Doppel-Send + Race Condition.
- * Fix: MutationObserver → Button sofort klonen → alle alten Listener entfernt → neu binden.
+ * glulando — Chat Rooms Fix v3.1
+ * v3.1: doppelter rAF verhindert Race Condition mit PageChatRoom Listener-Binding
+ *
+ * Root Cause v3.0:
+ * MutationObserver feuert SOFORT wenn #cr-send im DOM erscheint.
+ * PageChatRoom bindet sendMsg-Listener erst DANACH (nach await API.get).
+ * → sendMsg landet auf dem bereits geklonten Button → Doppel-Send.
+ *
+ * Fix: Nach DOM-Erscheinen 2x requestAnimationFrame warten.
+ * Dann sind alle synchronen Listener gebunden → sicheres Klonen.
  */
 (function(){
 
@@ -18,7 +24,7 @@
         document.head.appendChild(s);
     }
 
-    // ── Emoji-Panel: nur einmal ──────────────────────────────────────
+    // ── Emoji-Panel: nur ein Listener ────────────────────────────────
     if (!window.__crDocClickBound) {
         window.__crDocClickBound = true;
         document.addEventListener('click', function(e) {
@@ -32,11 +38,6 @@
     function getRoomId() {
         var m = location.pathname.match(/\/messages\/(\d+)/);
         return m ? m[1] : null;
-    }
-
-    function getToken() {
-        try { if (window.State && State.token) return State.token; } catch(e) {}
-        return localStorage.getItem('gl_token') || '';
     }
 
     function showError(msg) {
@@ -60,11 +61,9 @@
         _sending = true;
 
         inp.value = '';
-        inp.style.height = 'auto';
         btn.disabled = true;
         btn.style.opacity = '0.4';
 
-        // Optimistisch anzeigen via original appendMsg
         if (typeof appendMsg === 'function') {
             try {
                 appendMsg({
@@ -75,21 +74,16 @@
         }
 
         try {
-            var res = await fetch('/api/v1/chat-rooms/' + rid + '/messages', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getToken() },
-                credentials: 'include',
-                body: JSON.stringify({ content: text })
-            });
-            var data = await res.json();
-            if (!res.ok) {
-                showError((data && data.message) || 'Fehler ' + res.status);
-                inp.value = text; // Text zurueck
+            // API.post nutzen (hat Token-Handling, Refresh, korrekte Headers)
+            var res = await API.post('/chat-rooms/' + rid + '/messages', { content: text });
+            if (!res) {
+                showError('Senden fehlgeschlagen');
+                inp.value = text;
             }
         } catch(err) {
-            showError('Netzwerkfehler');
+            showError('Fehler beim Senden');
             inp.value = text;
-            console.error('[cr-fix] send:', err);
+            console.error('[cr-fix]', err);
         } finally {
             _sending = false;
             btn.disabled = false;
@@ -98,36 +92,45 @@
         }
     }
 
-    // ── MutationObserver: Button + Input direkt uebernehmen ──────────
-    // Sobald #cr-send im DOM erscheint → klonen (alle alten Listener weg) → neu binden.
-    // Kein Timing-Problem, kein Doppel-Send.
+    // ── MutationObserver + doppelter rAF ─────────────────────────────
+    // rAF 1: Browser hat Layout berechnet
+    // rAF 2: PageChatRoom hat synchrone Listener gebunden
+    // → JETZT klonen → alte Listener weg → nur unser Handler
     var _observer = new MutationObserver(function() {
         var btn = document.getElementById('cr-send');
-        var inp = document.getElementById('cr-input');
+        if (!btn || btn.dataset.crOwned) return;
         var rid = getRoomId();
-        if (!btn || !inp || !rid || btn.dataset.crOwned) return;
+        if (!rid) return;
 
-        // Klonen entfernt alle addEventListener-Listener
-        var newBtn = btn.cloneNode(true);
-        newBtn.dataset.crOwned = '1';
-        btn.parentNode.replaceChild(newBtn, btn);
+        // Sofort markieren damit Observer nicht doppelt feuert
+        btn.dataset.crOwned = 'pending';
 
-        // Input klonen (Enter-Handler)
-        var newInp = inp.cloneNode(true);
-        inp.parentNode.replaceChild(newInp, inp);
+        requestAnimationFrame(function() {
+            requestAnimationFrame(function() {
+                var btn2 = document.getElementById('cr-send');
+                var inp2 = document.getElementById('cr-input');
+                if (!btn2 || !inp2) return;
 
-        newBtn.addEventListener('click', function() {
-            doSend(newBtn, newInp, rid);
+                // Klonen entfernt ALLE addEventListener-Listener (inkl. PageChatRoom sendMsg)
+                var newBtn = btn2.cloneNode(true);
+                newBtn.dataset.crOwned = '1';
+                btn2.parentNode.replaceChild(newBtn, btn2);
+
+                var newInp = inp2.cloneNode(true);
+                inp2.parentNode.replaceChild(newInp, inp2);
+
+                newBtn.addEventListener('click', function() {
+                    doSend(newBtn, newInp, rid);
+                });
+                newInp.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        doSend(newBtn, newInp, rid);
+                    }
+                });
+                newInp.focus();
+            });
         });
-
-        newInp.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                doSend(newBtn, newInp, rid);
-            }
-        });
-
-        newInp.focus();
     });
 
     _observer.observe(document.body, { childList: true, subtree: true });
