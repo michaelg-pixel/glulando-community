@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Member Routes v5.0 (Auth Required)
- * v5.0: + KI-Antwort auf Kommentare (ai-reply) für alle User
- * v4.9: + Onboarding greeting, reset, plan routes (V3 Verbesserungen)
+ * glulando — Member Routes v5.1 (Auth Required)
+ * v5.1: + Member Chat Rooms (DMs + Gruppen)
+ * v5.0: + KI-Antwort auf Kommentare (ai-reply) fuer alle User
  */
 
 use Glulando\Controllers\AuthController;
@@ -11,6 +11,8 @@ use Glulando\Controllers\WebAppController;
 use Glulando\Controllers\FeatureController;
 use Glulando\Controllers\OnboardingController;
 use Glulando\Controllers\ChatController;
+use Glulando\Controllers\ChatRoomController;
+use Glulando\Controllers\ChatRoomMessageController;
 use Glulando\Controllers\PostController;
 use Glulando\Controllers\CommentController;
 use Glulando\Controllers\LikeController;
@@ -105,6 +107,23 @@ return function ($router) {
         $r->delete('/chat/memory', [ChatController::class, 'clearMemory']);
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
 
+        // ══ Member Chat Rooms (DMs + Gruppen) ══
+        // Statische Routes VOR Wildcard-Routes!
+        $r->get('/chat-rooms/unread-count', [ChatRoomController::class, 'unreadCount']);
+        $r->post('/chat-rooms/dm/{id}', [ChatRoomController::class, 'startDm']);
+        $r->get('/chat-rooms', [ChatRoomController::class, 'index']);
+        $r->post('/chat-rooms', [ChatRoomController::class, 'create']);
+        $r->get('/chat-rooms/{id}/messages', [ChatRoomMessageController::class, 'getMessages']);
+        $r->post('/chat-rooms/{id}/messages', [ChatRoomMessageController::class, 'send']);
+        $r->post('/chat-rooms/{id}/members', [ChatRoomMessageController::class, 'addMember']);
+        $r->delete('/chat-rooms/{id}/members/{uid}', [ChatRoomMessageController::class, 'removeMember']);
+        $r->patch('/chat-rooms/{id}/mute', [ChatRoomMessageController::class, 'mute']);
+        $r->post('/chat-rooms/{id}/read', [ChatRoomMessageController::class, 'markRead']);
+        $r->patch('/chat-rooms/{id}', [ChatRoomController::class, 'update']);
+        $r->delete('/chat-rooms/{id}', [ChatRoomController::class, 'leave']);
+        $r->patch('/chat-rooms/messages/{id}', [ChatRoomMessageController::class, 'edit']);
+        $r->delete('/chat-rooms/messages/{id}', [ChatRoomMessageController::class, 'delete']);
+
         $r->get('/feed', [PostController::class, 'feed']);
         $r->post('/posts', [PostController::class, 'create']);
         $r->get('/posts/{id}', [PostController::class, 'show']);
@@ -119,7 +138,7 @@ return function ($router) {
         $r->patch('/comments/{id}', [CommentController::class, 'update']);
         $r->delete('/comments/{id}', [CommentController::class, 'delete']);
 
-        // Community KI (für alle auth. User: Member + Admin)
+        // Community KI (fuer alle auth. User: Member + Admin)
         $r->post('/community/improve-text', [CommunityAiController::class, 'improveText']);
         $r->post('/community/ai-reply/{commentId}', [CommunityAiController::class, 'replyToComment']);
 
