@@ -1,5 +1,5 @@
 {
-  "version": "20260316-v222",
+  "version": "20260316-v223",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -25,6 +25,7 @@
     "member-telephony-consent.js",
     "member-tool-chat.js",
     "member-chat-rooms.js",
+    "member-chat-rooms-sidebar.js",
     "coaching-room.js",
     "admin-coaching-setup.js",
     "admin-coaching-agent.js",
