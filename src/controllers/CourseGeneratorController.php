@@ -1,11 +1,8 @@
 <?php
 /**
- * glulando.de — Course Generator Controller v1.1
- * v1.1: Limit 15 → 30 Lektionen, Timeout 900s fuer grosse Kurse
- * 
- * POST /api/v1/admin/generate/course-complete    → Pipeline starten
- * GET  /api/v1/admin/generate/course-progress/{id} → Fortschritt
- * GET  /api/v1/admin/generate/tts-providers      → Verfuegbare TTS-Provider
+ * glulando.de — Course Generator Controller v1.2
+ * v1.2: + PipelineTranscriptPatch (KI-Skripte als Transkripte) + Background-Transcribe
+ * v1.1: Limit 15 -> 30 Lektionen, Timeout 900s fuer grosse Kurse
  */
 
 namespace Glulando\Controllers;
@@ -13,6 +10,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\CourseGeneratorPipeline;
+use Glulando\Services\PipelineTranscriptPatch;
 use Glulando\Services\TtsService;
 
 class CourseGeneratorController
@@ -30,7 +28,6 @@ class CourseGeneratorController
         $webappId = $GLOBALS['webapp_id'] ?? 0;
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        // Wizard kann _RAW_INPUT setzen
         if (empty($input) && !empty($GLOBALS['_RAW_INPUT'])) {
             $input = json_decode($GLOBALS['_RAW_INPUT'], true) ?: [];
         }
@@ -59,6 +56,22 @@ class CourseGeneratorController
 
         if ($result['success']) {
             $this->deductCredits($webappId, $creditsNeeded, 'course_complete');
+
+            // v1.2: KI-Skripte als Transkripte speichern
+            try {
+                $job = $this->db->queryOne(
+                    "SELECT chapter_results FROM content_generation_jobs WHERE id = ?",
+                    [$result['job_id']]
+                );
+                $chapterResults = $job ? json_decode($job->chapter_results, true) ?: [] : [];
+                PipelineTranscriptPatch::apply($result['course_id'], $chapterResults);
+            } catch (\Throwable $e) {
+                error_log("PipelineTranscriptPatch Error: " . $e->getMessage());
+            }
+
+            // v1.2: Background-Transkription fuer Bunny-Videos starten
+            $this->triggerBackgroundTranscribe($result['course_id']);
+
             Response::success([
                 'job_id' => $result['job_id'], 'course_id' => $result['course_id'],
                 'chapters_created' => $result['chapters_created'],
@@ -84,13 +97,26 @@ class CourseGeneratorController
         $available = TtsService::availableProviders($webappId);
         $providers = [];
         $meta = [
-            'cartesia'   => ['label' => 'Cartesia Sonic', 'quality' => 'Premium', 'icon' => '⚡', 'credits_10min' => 4],
-            'elevenlabs' => ['label' => 'ElevenLabs', 'quality' => 'Premium', 'icon' => '🎤', 'credits_10min' => 6],
-            'openai'     => ['label' => 'OpenAI TTS', 'quality' => 'Mittel',  'icon' => '🔊', 'credits_10min' => 3],
-            'google'     => ['label' => 'Google TTS', 'quality' => 'Gut',     'icon' => '🌐', 'credits_10min' => 1],
+            'cartesia'   => ['label' => 'Cartesia Sonic', 'quality' => 'Premium', 'icon' => '&#x26A1;', 'credits_10min' => 4],
+            'elevenlabs' => ['label' => 'ElevenLabs', 'quality' => 'Premium', 'icon' => '&#x1F3A4;', 'credits_10min' => 6],
+            'openai'     => ['label' => 'OpenAI TTS', 'quality' => 'Mittel',  'icon' => '&#x1F50A;', 'credits_10min' => 3],
+            'google'     => ['label' => 'Google TTS', 'quality' => 'Gut',     'icon' => '&#x1F310;', 'credits_10min' => 1],
         ];
         foreach ($available as $p) { $providers[] = array_merge($meta[$p] ?? ['label'=>$p], ['key'=>$p]); }
         Response::success(['providers' => $providers]);
+    }
+
+    private function triggerBackgroundTranscribe(int $courseId): void
+    {
+        $scriptPath = dirname(__DIR__, 2) . '/scripts/auto-transcribe.php';
+        if (!file_exists($scriptPath)) return;
+        $lockFile = sys_get_temp_dir() . "/gl_transcribe_{$courseId}.lock";
+        if (file_exists($lockFile) && (time() - filemtime($lockFile)) < 300) return;
+        touch($lockFile);
+        $php = PHP_BINARY ?: '/usr/bin/php8.5';
+        $cmd = sprintf('%s %s %d >> /var/log/php8.5-fpm-errors.log 2>&1 &',
+            escapeshellarg($php), escapeshellarg($scriptPath), $courseId);
+        exec($cmd);
     }
 
     private function estimateCredits(int $chapters, string $provider): int
