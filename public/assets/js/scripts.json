@@ -1,5 +1,5 @@
 {
-  "version": "20260316-v225",
+  "version": "20260316-v226",
   "scripts": [
     "app.js",
     "guest-mode.js",
@@ -17,7 +17,9 @@
     "member-webinar-player.js",
     "missing-routes-patch.js",
     "community-v2.js",
+    "community-helpers.js",
     "community-enhance.js",
+    "community-post-detail.js",
     "community-voice.js",
     "community-avatar-patch.js",
     "chat-v2.js",
