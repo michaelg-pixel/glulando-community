@@ -1,12 +1,7 @@
 /**
- * glulando — Community Feed v2.0
- * Ersetzt PageFeed aus app.js mit vollstaendigem Feature-Set:
- * - Bild-Upload bei Posts (via /admin/upload/image)
- * - Kommentare anzeigen, schreiben, antworten
- * - Post-Detail-Seite (/posts/:id)
- * - Post bearbeiten + loeschen (eigene)
- * - Media-Rendering (Bilder/Videos im Feed)
- * - Pin/Unpin fuer Admins
+ * glulando — Community Feed v2.1
+ * v2.1: data-author-id auf feed-post Karten fuer DM-Button
+ * v2.0: Vollstaendiges Feature-Set (Bild-Upload, Kommentare, Pin etc.)
  */
 
 // ═══════════════════════════════════════════════════
@@ -28,12 +23,12 @@ async function PageFeedV2(_, el) {
                 <textarea class="form-textarea" id="post-content" placeholder="Was beschaeftigt dich gerade?" rows="3" style="resize:vertical;"></textarea>
                 <div id="post-media-preview" style="display:none;margin-top:12px;position:relative;">
                     <img id="post-preview-img" style="max-height:200px;border-radius:8px;">
-                    <button class="btn btn-ghost btn-sm" id="remove-media" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,0.6);color:#fff;border-radius:50%;width:28px;height:28px;padding:0;">✕</button>
+                    <button class="btn btn-ghost btn-sm" id="remove-media" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,0.6);color:#fff;border-radius:50%;width:28px;height:28px;padding:0;">&#10005;</button>
                 </div>
                 <div class="flex justify-between items-center mt-3">
                     <div class="flex gap-2">
                         <label class="btn btn-ghost btn-sm" style="cursor:pointer;" title="Bild anhaengen">
-                            🖼️ Bild
+                            &#128444;&#65039; Bild
                             <input type="file" id="post-image-input" accept="image/*" style="display:none;">
                         </label>
                     </div>
@@ -90,13 +85,6 @@ async function PageFeedV2(_, el) {
                 document.getElementById('post-media-preview').style.display = 'block';
                 Toast.success('Bild bereit!');
             } else {
-                // Fallback: Upload ueber allgemeinen Upload-Endpunkt
-                const res2 = await fetch(API.base.replace('/v1', '/v1') + '/upload/voice', {
-                    method: 'POST',
-                    headers: { 'Authorization': `Bearer ${State.token}`, 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({ audio_base64: await fileToBase64(file), purpose: 'post' }),
-                });
                 Toast.error('Upload fehlgeschlagen. Versuche es erneut.');
             }
         } catch (err) { Toast.error('Upload-Fehler'); }
@@ -145,7 +133,7 @@ async function PageFeedV2(_, el) {
 
         const data = await API.get(`/feed?page=${currentPage}&limit=20`);
         if (!data?.posts?.length) {
-            list.innerHTML = '<div class="empty-state"><div class="icon">📝</div><h3>Noch keine Beitraege</h3><p class="text-muted">Starte die Diskussion mit dem ersten Post!</p></div>';
+            list.innerHTML = '<div class="empty-state"><div class="icon">&#128221;</div><h3>Noch keine Beitraege</h3><p class="text-muted">Starte die Diskussion mit dem ersten Post!</p></div>';
             return;
         }
 
@@ -157,9 +145,9 @@ async function PageFeedV2(_, el) {
             const pag = document.getElementById('feed-pagination');
             pag.style.display = 'flex';
             pag.innerHTML = `
-                ${currentPage > 1 ? `<button class="btn btn-ghost btn-sm" id="prev-page">← Zurueck</button>` : ''}
+                ${currentPage > 1 ? `<button class="btn btn-ghost btn-sm" id="prev-page">&larr; Zurueck</button>` : ''}
                 <span class="text-sm text-muted" style="padding:8px;">Seite ${currentPage} / ${data.pagination.total_pages}</span>
-                ${currentPage < data.pagination.total_pages ? `<button class="btn btn-ghost btn-sm" id="next-page">Weiter →</button>` : ''}
+                ${currentPage < data.pagination.total_pages ? `<button class="btn btn-ghost btn-sm" id="next-page">Weiter &rarr;</button>` : ''}
             `;
             document.getElementById('prev-page')?.addEventListener('click', () => { currentPage--; loadFeed(); });
             document.getElementById('next-page')?.addEventListener('click', () => { currentPage++; loadFeed(); });
@@ -170,7 +158,7 @@ async function PageFeedV2(_, el) {
         const authorInitial = (p.author?.name || '?')[0].toUpperCase();
         const authorName = H.esc(p.author?.name || 'Unbekannt');
         const roleBadge = p.author?.role === 'admin' ? ' <span class="badge badge-info" style="font-size:10px;">Coach</span>' : '';
-        const pinnedBadge = p.is_pinned ? '<span class="badge badge-warning" style="font-size:10px;margin-left:6px;">📌 Angepinnt</span>' : '';
+        const pinnedBadge = p.is_pinned ? '<span class="badge badge-warning" style="font-size:10px;margin-left:6px;">&#128204; Angepinnt</span>' : '';
 
         let mediaHtml = '';
         if (p.media_url && p.media_type === 'image') {
@@ -179,18 +167,18 @@ async function PageFeedV2(_, el) {
             mediaHtml = `<div class="post-media" style="margin:12px 0;"><video src="${H.esc(p.media_url)}" controls style="max-width:100%;border-radius:8px;"></video></div>`;
         }
 
-        const likeIcon = p.liked_by_me ? '❤️' : '🤍';
+        const likeIcon = p.liked_by_me ? '&#10084;&#65039;' : '&#128420;';
         const actions = [];
         if (p.is_mine) {
-            actions.push(`<button class="btn btn-ghost btn-sm edit-post" data-id="${p.id}">✏️</button>`);
-            actions.push(`<button class="btn btn-ghost btn-sm delete-post" data-id="${p.id}">🗑️</button>`);
+            actions.push(`<button class="btn btn-ghost btn-sm edit-post" data-id="${p.id}">&#9999;&#65039;</button>`);
+            actions.push(`<button class="btn btn-ghost btn-sm delete-post" data-id="${p.id}">&#128465;&#65039;</button>`);
         }
         if (feedIsAdmin) {
-            actions.push(`<button class="btn btn-ghost btn-sm pin-post" data-id="${p.id}" title="${p.is_pinned ? 'Losloesung' : 'Anpinnen'}">${p.is_pinned ? '📌' : '📍'}</button>`);
+            actions.push(`<button class="btn btn-ghost btn-sm pin-post" data-id="${p.id}" title="${p.is_pinned ? 'Losloesung' : 'Anpinnen'}">${p.is_pinned ? '&#128204;' : '&#128205;'}</button>`);
         }
 
         return `
-        <div class="card feed-post mb-3" data-post-id="${p.id}">
+        <div class="card feed-post mb-3" data-post-id="${p.id}" data-author-id="${p.author?.id || ''}">
             <div class="card-body">
                 <div class="post-header flex items-center gap-3 mb-3">
                     <div class="avatar" style="width:40px;height:40px;font-size:16px;flex-shrink:0;">${authorInitial}</div>
@@ -204,7 +192,7 @@ async function PageFeedV2(_, el) {
                 ${mediaHtml}
                 <div class="post-actions flex gap-3 mt-3" style="border-top:1px solid var(--border);padding-top:12px;">
                     <button class="btn btn-ghost btn-sm like-btn" data-id="${p.id}">${likeIcon} ${p.likes_count || 0}</button>
-                    <button class="btn btn-ghost btn-sm comment-toggle" data-id="${p.id}">💬 ${p.comments_count || 0} Kommentare</button>
+                    <button class="btn btn-ghost btn-sm comment-toggle" data-id="${p.id}">&#128172; ${p.comments_count || 0} Kommentare</button>
                 </div>
                 <div class="comments-section" id="comments-${p.id}" style="display:none;margin-top:12px;"></div>
             </div>
@@ -220,7 +208,7 @@ async function PageFeedV2(_, el) {
             });
         });
 
-        // Comment Toggle — laedt Kommentare
+        // Comment Toggle
         container.querySelectorAll('.comment-toggle').forEach(b => {
             b.addEventListener('click', async () => {
                 const postId = b.dataset.id;
@@ -244,7 +232,7 @@ async function PageFeedV2(_, el) {
                                 <div class="text-sm"><strong>${H.esc(c.author?.name || '')}</strong> <span class="text-muted">${H.ago(c.created_at)}</span></div>
                                 <div class="text-sm" style="white-space:pre-wrap;">${H.esc(c.content)}</div>
                             </div>
-                            ${c.is_mine ? `<button class="btn btn-ghost btn-sm del-comment" data-id="${c.id}" data-post="${postId}" style="font-size:12px;">🗑️</button>` : ''}
+                            ${c.is_mine ? `<button class="btn btn-ghost btn-sm del-comment" data-id="${c.id}" data-post="${postId}" style="font-size:12px;">&#128465;&#65039;</button>` : ''}
                         </div>
                     `).join('') : '<div class="text-sm text-muted mb-3">Noch keine Kommentare</div>'}
                     <div class="flex gap-2 mt-3">
@@ -253,7 +241,6 @@ async function PageFeedV2(_, el) {
                     </div>
                 `;
 
-                // Send Comment
                 section.querySelector('.send-comment')?.addEventListener('click', async () => {
                     const input = document.getElementById(`comment-input-${postId}`);
                     const content = input.value.trim();
@@ -262,20 +249,18 @@ async function PageFeedV2(_, el) {
                     const res = await API.post(`/posts/${postId}/comments`, { content });
                     if (res) {
                         Toast.success('Kommentar gesendet!');
-                        b.click(); // Reload comments
+                        b.click();
                         setTimeout(() => b.click(), 100);
-                        loadFeed(); // Update count
+                        loadFeed();
                     }
                     input.disabled = false;
                     input.value = '';
                 });
 
-                // Enter key
                 document.getElementById(`comment-input-${postId}`)?.addEventListener('keydown', (e) => {
                     if (e.key === 'Enter') section.querySelector('.send-comment').click();
                 });
 
-                // Delete Comment
                 section.querySelectorAll('.del-comment').forEach(d => {
                     d.addEventListener('click', async () => {
                         if (!confirm('Kommentar loeschen?')) return;
@@ -342,7 +327,7 @@ async function PagePostDetail(params, el) {
 
     const data = await API.get(`/posts/${postId}`);
     if (!data?.post) {
-        el.innerHTML = '<div class="empty-state"><div class="icon">❌</div><h3>Post nicht gefunden</h3><a href="/feed" data-link class="btn btn-primary mt-3">Zurueck zum Feed</a></div>';
+        el.innerHTML = '<div class="empty-state"><div class="icon">&#10060;</div><h3>Post nicht gefunden</h3><a href="/feed" data-link class="btn btn-primary mt-3">Zurueck zum Feed</a></div>';
         return;
     }
 
@@ -358,7 +343,7 @@ async function PagePostDetail(params, el) {
     }
 
     el.innerHTML = `
-        <a href="/feed" data-link class="btn btn-ghost btn-sm mb-3">← Zurueck zum Feed</a>
+        <a href="/feed" data-link class="btn btn-ghost btn-sm mb-3">&larr; Zurueck zum Feed</a>
         <div class="card mb-4">
             <div class="card-body">
                 <div class="flex items-center gap-3 mb-3">
@@ -371,8 +356,8 @@ async function PagePostDetail(params, el) {
                 <div style="white-space:pre-wrap;font-size:16px;line-height:1.6;">${H.esc(p.content)}</div>
                 ${mediaHtml}
                 <div class="flex gap-3 mt-4" style="border-top:1px solid var(--border);padding-top:12px;">
-                    <button class="btn btn-ghost btn-sm" id="detail-like" data-id="${p.id}">${p.liked_by_me ? '❤️' : '🤍'} ${p.likes_count}</button>
-                    <span class="text-sm text-muted" style="padding:8px;">💬 ${p.comments_count} Kommentare</span>
+                    <button class="btn btn-ghost btn-sm" id="detail-like" data-id="${p.id}">${p.liked_by_me ? '&#10084;&#65039;' : '&#128420;'} ${p.likes_count}</button>
+                    <span class="text-sm text-muted" style="padding:8px;">&#128172; ${p.comments_count} Kommentare</span>
                 </div>
             </div>
         </div>
@@ -385,7 +370,7 @@ async function PagePostDetail(params, el) {
                         <div class="flex gap-3 mb-4" style="padding-left:${c.parent_id ? '32px' : '0'};">
                             <div class="avatar" style="width:32px;height:32px;font-size:13px;flex-shrink:0;">${(c.author?.name || '?')[0].toUpperCase()}</div>
                             <div style="flex:1;min-width:0;">
-                                <div class="text-sm"><strong>${H.esc(c.author?.name || '')}</strong> · ${H.ago(c.created_at)}</div>
+                                <div class="text-sm"><strong>${H.esc(c.author?.name || '')}</strong> &middot; ${H.ago(c.created_at)}</div>
                                 <div style="margin-top:4px;white-space:pre-wrap;">${H.esc(c.content)}</div>
                             </div>
                         </div>
@@ -399,13 +384,11 @@ async function PagePostDetail(params, el) {
         </div>
     `;
 
-    // Like
     document.getElementById('detail-like').addEventListener('click', async () => {
         await API.post(`/posts/${postId}/like`);
         Router.navigate(`/posts/${postId}`, true);
     });
 
-    // Comment
     const sendComment = async () => {
         const input = document.getElementById('detail-comment-input');
         const content = input.value.trim();
@@ -426,6 +409,5 @@ async function PagePostDetail(params, el) {
 // ROUTE REGISTRATION
 // ═══════════════════════════════════════════════════
 
-// PageFeed aus app.js ueberschreiben
 Router.add('/feed', PageFeedV2, { auth: true });
 Router.add('/posts/:id', PagePostDetail, { auth: true });
