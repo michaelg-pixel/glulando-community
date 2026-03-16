@@ -1,10 +1,9 @@
 /**
- * glulando — Floating Agent Bubble v1.4
- * v1.4: Also hide on /chat (redundant — member is already talking to KI)
- * v1.3: Hide on /dashboard and /onboarding (redundant there)
- * v1.2: Improved scraper — detects Page Builder HTML (sections, inline styles, a-tags)
- * v1.1: Page content scraping — agent sees actual page content
- * v1.0: Context-aware floating assistant on every member page
+ * glulando — Floating Agent Bubble v1.5
+ * v1.5: Voice input (Web Speech API) + newest message on top
+ * v1.4: Also hide on /chat
+ * v1.3: Hide on /dashboard and /onboarding
+ * v1.2: Improved scraper
  */
 
 const AgentBubble = {
@@ -12,6 +11,8 @@ const AgentBubble = {
     isLoading: false,
     messages: [],
     initialized: false,
+    isRecording: false,
+    recognition: null,
 
     getPageContext() {
         const path = location.pathname;
@@ -34,7 +35,6 @@ const AgentBubble = {
         const MAX = 3500;
         const parts = [];
         const seen = new Set();
-
         const add = (label, text, maxLen) => {
             if (!text || text.length < 3) return;
             const clean = text.replace(/\s+/g, ' ').trim();
@@ -42,35 +42,25 @@ const AgentBubble = {
             seen.add(clean);
             parts.push(label + clean.substring(0, maxLen || 300));
         };
-
         const title = document.querySelector('h1, .hero-title, .page-title, [data-title]');
         if (title) add('TITEL: ', title.textContent, 200);
-
         const meta = document.querySelector('meta[name="description"]');
         if (meta?.content) add('META: ', meta.content, 300);
-
         const lpWrap = document.getElementById('lp-wrap') || document.getElementById('lp-body');
         if (lpWrap) {
             lpWrap.querySelectorAll('section').forEach((sec, si) => {
                 add('SEKTION ' + (si + 1) + ': ', '', 0);
-                sec.querySelectorAll('h1, h2, h3, h4').forEach(h => {
-                    add(h.tagName + ': ', h.textContent, 200);
-                });
+                sec.querySelectorAll('h1, h2, h3, h4').forEach(h => { add(h.tagName + ': ', h.textContent, 200); });
                 sec.querySelectorAll('div').forEach(d => {
-                    if (d.closest('#gl-agent-bubble-wrap')) return;
-                    if (d.children.length > 3) return;
+                    if (d.closest('#gl-agent-bubble-wrap') || d.children.length > 3) return;
                     if (d.querySelector('h1,h2,h3,h4,section,ul,ol,details,iframe')) return;
-                    const txt = d.textContent?.trim();
-                    if (!txt || txt.length < 10) return;
                     const directText = Array.from(d.childNodes)
                         .filter(n => n.nodeType === 3 || ['SPAN','STRONG','EM','B','I','A','BR'].includes(n.nodeName))
                         .map(n => n.textContent?.trim()).join(' ').trim();
                     if (directText.length > 8) add('TEXT: ', directText, 300);
                 });
                 sec.querySelectorAll('ul, ol').forEach(list => {
-                    const items = Array.from(list.querySelectorAll('li'))
-                        .map(li => li.textContent?.trim().replace(/\s+/g, ' '))
-                        .filter(t => t && t.length > 2);
+                    const items = Array.from(list.querySelectorAll('li')).map(li => li.textContent?.trim().replace(/\s+/g, ' ')).filter(t => t && t.length > 2);
                     if (items.length) add('LISTE: ', items.join(' | '), 400);
                 });
                 sec.querySelectorAll('details').forEach(d => {
@@ -97,23 +87,11 @@ const AgentBubble = {
                 });
             });
         }
-
         if (!lpWrap || parts.length < 3) {
-            document.querySelectorAll('h1, h2, h3').forEach(el => {
-                if (el.closest('#gl-agent-bubble-wrap')) return;
-                add(el.tagName + ': ', el.textContent, 200);
-            });
-            document.querySelectorAll('p, .text-content, .description').forEach(el => {
-                if (el.closest('#gl-agent-bubble-wrap')) return;
-                add('', el.textContent, 300);
-            });
+            document.querySelectorAll('h1, h2, h3').forEach(el => { if (!el.closest('#gl-agent-bubble-wrap')) add(el.tagName + ': ', el.textContent, 200); });
+            document.querySelectorAll('p, .text-content, .description').forEach(el => { if (!el.closest('#gl-agent-bubble-wrap')) add('', el.textContent, 300); });
         }
-
-        document.querySelectorAll('img[alt]').forEach(el => {
-            if (el.closest('#gl-agent-bubble-wrap')) return;
-            if (el.alt?.trim().length > 3) add('BILD: ', el.alt, 100);
-        });
-
+        document.querySelectorAll('img[alt]').forEach(el => { if (!el.closest('#gl-agent-bubble-wrap') && el.alt?.trim().length > 3) add('BILD: ', el.alt, 100); });
         let result = parts.filter(p => p.length > 0).join('\n');
         if (result.length > MAX) result = result.substring(0, MAX) + '\n[...gekuerzt]';
         return result || null;
@@ -121,6 +99,7 @@ const AgentBubble = {
 
     render() {
         if (document.getElementById('gl-agent-bubble-wrap')) return;
+        const hasSR = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
         const wrap = document.createElement('div');
         wrap.id = 'gl-agent-bubble-wrap';
         wrap.innerHTML = `
@@ -134,18 +113,69 @@ const AgentBubble = {
                 <button class="gl-bubble-close" id="gl-bubble-close">✕</button>
             </div>
             <div class="gl-bubble-actions" id="gl-bubble-actions"></div>
-            <div class="gl-bubble-messages" id="gl-bubble-msgs">
+            <div class="gl-bubble-messages gl-bubble-msgs-reverse" id="gl-bubble-msgs">
                 <div class="gl-bmsg gl-bmsg-ai">Hey! Brauchst du Hilfe? Ich bin auf jeder Seite fuer dich da. 😊</div>
             </div>
             <div class="gl-bubble-input-row">
                 <input id="gl-bubble-input" placeholder="Frag mich was…" autocomplete="off" />
+                ${hasSR ? '<button id="gl-bubble-mic" class="gl-bubble-mic" title="Spracheingabe">🎤</button>' : ''}
                 <button id="gl-bubble-send">➤</button>
             </div>
         </div>`;
         document.body.appendChild(wrap);
+        this.injectBubbleStyles();
         this.bindEvents();
         this.updateQuickActions();
         this.initialized = true;
+    },
+
+    injectBubbleStyles() {
+        if (document.getElementById('gl-bubble-voice-css')) return;
+        const style = document.createElement('style');
+        style.id = 'gl-bubble-voice-css';
+        style.textContent = `
+.gl-bubble-msgs-reverse{display:flex;flex-direction:column-reverse;overflow-y:auto}
+.gl-bubble-mic{background:none;border:none;font-size:18px;cursor:pointer;padding:4px 6px;border-radius:50%;transition:all .2s}
+.gl-bubble-mic.recording{background:#ef4444;animation:gl-mic-pulse 1s ease-in-out infinite}
+.gl-bubble-mic.recording::after{content:'⏹';font-size:16px}
+.gl-bubble-mic:not(.recording)::after{content:'🎤';font-size:16px}
+.gl-bubble-mic>*{display:none}
+@keyframes gl-mic-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}
+.gl-bmsg-typing span{display:inline-block;width:6px;height:6px;background:rgba(255,255,255,.5);border-radius:50%;margin:0 2px;animation:gl-dot-bounce .6s ease-in-out infinite}
+.gl-bmsg-typing span:nth-child(2){animation-delay:.15s}
+.gl-bmsg-typing span:nth-child(3){animation-delay:.3s}
+@keyframes gl-dot-bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}`;
+        document.head.appendChild(style);
+    },
+
+    toggleVoice() {
+        if (this.isRecording) { this.stopVoice(); return; }
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) return;
+        this.recognition = new SR();
+        this.recognition.lang = 'de-DE';
+        this.recognition.interimResults = false;
+        this.recognition.maxAlternatives = 1;
+        const micBtn = document.getElementById('gl-bubble-mic');
+        this.recognition.onstart = () => { this.isRecording = true; micBtn?.classList.add('recording'); };
+        this.recognition.onresult = (e) => {
+            const transcript = e.results[0][0].transcript;
+            document.getElementById('gl-bubble-input').value = transcript;
+            this.sendMessage(transcript);
+        };
+        this.recognition.onerror = (e) => {
+            if (e.error === 'not-allowed') Toast?.error?.('Mikrofon-Zugriff verweigert');
+            this.stopVoice();
+        };
+        this.recognition.onend = () => this.stopVoice();
+        try { this.recognition.start(); } catch(_) { Toast?.error?.('Mikrofon nicht verfuegbar'); }
+    },
+
+    stopVoice() {
+        this.isRecording = false;
+        try { this.recognition?.stop(); } catch(_) {}
+        this.recognition = null;
+        document.getElementById('gl-bubble-mic')?.classList.remove('recording');
     },
 
     updateQuickActions() {
@@ -164,60 +194,67 @@ const AgentBubble = {
             { icon: '📧', label: 'E-Mail', msg: 'Schreibe mir eine Marketing-E-Mail fuer mein Angebot' },
         ];
         switch (ctx.type) {
-            case 'landing_page':
-                return [
-                    { icon: '🔍', label: 'Seite analysieren', msg: 'Analysiere diese Landing Page und gib mir konkrete Verbesserungsvorschlaege' },
-                    { icon: '✍️', label: 'Texte verbessern', msg: 'Verbessere die Texte auf dieser Seite fuer mehr Conversions' },
-                    { icon: '🎯', label: 'CTA optimieren', msg: 'Wie kann ich den Call-to-Action auf dieser Seite staerker machen?' },
-                    { icon: '📊', label: 'Conversion-Check', msg: 'Mach einen Conversion-Check: Was fehlt auf dieser Seite?' },
-                ];
-            case 'course': case 'courses':
-                return [
-                    { icon: '❓', label: 'Zusammenfassung', msg: 'Fasse die aktuelle Lektion zusammen' },
-                    { icon: '📝', label: 'Aufgabe', msg: 'Gib mir eine praktische Aufgabe zu dieser Lektion' },
-                    ...base
-                ];
-            case 'webinar':
-                return [
-                    { icon: '🔍', label: 'Webinar analysieren', msg: 'Analysiere dieses Webinar und gib mir Feedback' },
-                    { icon: '📝', label: 'Notizen', msg: 'Erstelle Notizen zum aktuellen Webinar-Inhalt' },
-                    ...base
-                ];
-            case 'vsl':
-                return [
-                    { icon: '🔍', label: 'VSL analysieren', msg: 'Analysiere diese VSL-Seite und gib mir Verbesserungstipps' },
-                    { icon: '🎯', label: 'Hook verbessern', msg: 'Wie kann ich den Hook dieser VSL-Seite staerker machen?' },
-                    ...base
-                ];
-            case 'content':
-                return [
-                    { icon: '💡', label: '10 Ideen', msg: 'Gib mir 10 Content-Ideen fuer diese Woche' },
-                    { icon: '📅', label: 'Wochenplan', msg: 'Erstelle mir einen Content-Plan fuer die naechste Woche' },
-                    ...base
-                ];
-            case 'crm':
-                return [
-                    { icon: '✉️', label: 'Follow-up', msg: 'Schreibe eine Follow-up Nachricht fuer meine Leads' },
-                    { icon: '🎯', label: 'Pitch', msg: 'Hilf mir meinen Elevator Pitch zu verbessern' },
-                    ...base
-                ];
-            case 'credits':
-                return [
-                    { icon: '🧮', label: 'Was kann ich?', msg: 'Was kann ich alles mit meinen Credits machen?' },
-                    ...base
-                ];
+            case 'landing_page': return [
+                { icon: '🔍', label: 'Seite analysieren', msg: 'Analysiere diese Landing Page und gib mir konkrete Verbesserungsvorschlaege' },
+                { icon: '✍️', label: 'Texte verbessern', msg: 'Verbessere die Texte auf dieser Seite fuer mehr Conversions' },
+                { icon: '🎯', label: 'CTA optimieren', msg: 'Wie kann ich den Call-to-Action auf dieser Seite staerker machen?' },
+                { icon: '📊', label: 'Conversion-Check', msg: 'Mach einen Conversion-Check: Was fehlt auf dieser Seite?' },
+            ];
+            case 'course': case 'courses': return [
+                { icon: '❓', label: 'Zusammenfassung', msg: 'Fasse die aktuelle Lektion zusammen' },
+                { icon: '📝', label: 'Aufgabe', msg: 'Gib mir eine praktische Aufgabe zu dieser Lektion' },
+                ...base
+            ];
+            case 'webinar': return [
+                { icon: '🔍', label: 'Webinar analysieren', msg: 'Analysiere dieses Webinar und gib mir Feedback' },
+                { icon: '📝', label: 'Notizen', msg: 'Erstelle Notizen zum aktuellen Webinar-Inhalt' },
+                ...base
+            ];
+            case 'vsl': return [
+                { icon: '🔍', label: 'VSL analysieren', msg: 'Analysiere diese VSL-Seite und gib mir Verbesserungstipps' },
+                { icon: '🎯', label: 'Hook verbessern', msg: 'Wie kann ich den Hook dieser VSL-Seite staerker machen?' },
+                ...base
+            ];
+            case 'content': return [
+                { icon: '💡', label: '10 Ideen', msg: 'Gib mir 10 Content-Ideen fuer diese Woche' },
+                { icon: '📅', label: 'Wochenplan', msg: 'Erstelle mir einen Content-Plan fuer die naechste Woche' },
+                ...base
+            ];
+            case 'crm': return [
+                { icon: '✉️', label: 'Follow-up', msg: 'Schreibe eine Follow-up Nachricht fuer meine Leads' },
+                { icon: '🎯', label: 'Pitch', msg: 'Hilf mir meinen Elevator Pitch zu verbessern' },
+                ...base
+            ];
+            case 'credits': return [{ icon: '🧮', label: 'Was kann ich?', msg: 'Was kann ich alles mit meinen Credits machen?' }, ...base];
             default: return base;
         }
     },
 
+    addMessage(html, type) {
+        const msgs = document.getElementById('gl-bubble-msgs');
+        if (!msgs) return;
+        const div = document.createElement('div');
+        div.className = `gl-bmsg gl-bmsg-${type}`;
+        div.innerHTML = html;
+        // Newest on top: prepend (flex-direction: column-reverse shows first child at bottom,
+        // so we prepend to show newest at visual top)
+        msgs.prepend(div);
+        msgs.scrollTop = 0;
+        return div;
+    },
+
+    showTyping() {
+        const div = this.addMessage('<span></span><span></span><span></span>', 'ai gl-bmsg-typing');
+        if (div) div.id = 'gl-btyping';
+        return div;
+    },
+
     async sendMessage(text) {
         if (!text?.trim() || this.isLoading) return;
-        const msgs = document.getElementById('gl-bubble-msgs');
         const input = document.getElementById('gl-bubble-input');
         if (input) input.value = '';
-        msgs.innerHTML += `<div class="gl-bmsg gl-bmsg-user">${H.esc(text)}</div>`;
-        msgs.innerHTML += `<div class="gl-bmsg gl-bmsg-ai gl-bmsg-typing" id="gl-btyping">●●●</div>`;
-        msgs.scrollTop = msgs.scrollHeight;
+        this.addMessage(H.esc(text), 'user');
+        this.showTyping();
         this.isLoading = true;
 
         const ctx = this.getPageContext();
@@ -233,11 +270,10 @@ const AgentBubble = {
 
         if (res?.message) {
             const html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
-            msgs.innerHTML += `<div class="gl-bmsg gl-bmsg-ai">${html}</div>`;
+            this.addMessage(html, 'ai');
         } else {
-            msgs.innerHTML += `<div class="gl-bmsg gl-bmsg-ai" style="opacity:.5">Keine Antwort erhalten.</div>`;
+            this.addMessage('<span style="opacity:.5">Keine Antwort erhalten.</span>', 'ai');
         }
-        msgs.scrollTop = msgs.scrollHeight;
     },
 
     toggle() {
@@ -268,16 +304,17 @@ const AgentBubble = {
             const chip = e.target.closest('.gl-quick-chip');
             if (chip) this.sendMessage(chip.dataset.msg);
         });
+        document.getElementById('gl-bubble-mic')?.addEventListener('click', () => this.toggleVoice());
     },
 
     destroy() {
+        this.stopVoice();
         document.getElementById('gl-agent-bubble-wrap')?.remove();
         this.initialized = false;
         this.isOpen = false;
     }
 };
 
-// v1.4: Inject auf jeder Member-Seite AUSSER Dashboard, Onboarding und Chat
 const _origResolve = Router.resolve.bind(Router);
 Router.resolve = async function() {
     await _origResolve();
@@ -287,7 +324,6 @@ Router.resolve = async function() {
     const isImmersive = document.body.classList.contains('gl-immersive');
     const isPublic = ['/login','/register','/signup','/forgot-password','/reset-password','/guest'].includes(path);
     const isMember = State.user?.role === 'member' || (!isAdmin && isAuth);
-    // v1.4: Bubble nicht auf Dashboard/Onboarding/Chat — dort ist KI bereits integriert
     const isHiddenPage = ['/dashboard', '/onboarding', '/chat'].includes(path);
 
     if (isAuth && isMember && !isImmersive && !isPublic && !isAdmin && !isHiddenPage) {
