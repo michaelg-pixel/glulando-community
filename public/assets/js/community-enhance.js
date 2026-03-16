@@ -1,5 +1,6 @@
 /**
- * glulando — Community Feed Enhance v1.9
+ * glulando — Community Feed Enhance v2.0
+ * v2.0: Consistent video sizing, fix renderMedia
  * v1.9: KI-Antwort auf Kommentare für ALLE User (Member + Admin)
  * v1.8: Threaded Replies mit @mention + parent_id
  */
@@ -46,7 +47,7 @@ function renderMedia(p) {
     const imgSrc = p.image_url || (p.media_type === 'image' ? p.media_url : null);
     const vidSrc = p.media_type === 'video' ? p.media_url : null;
     if (imgSrc) html += `<div style="margin:12px 0"><img src="${H.esc(imgSrc)}" style="max-width:100%;max-height:400px;border-radius:8px;cursor:zoom-in" class="post-img" loading="lazy"></div>`;
-    if (vidSrc) html += `<div style="margin:12px 0"><video src="${H.esc(vidSrc)}" controls playsinline preload="metadata" style="max-width:100%;max-height:400px;border-radius:8px"></video></div>`;
+    if (vidSrc) html += `<div style="margin:12px 0;max-width:100%"><video src="${H.esc(vidSrc)}" controls playsinline preload="metadata" style="width:100%;max-height:400px;border-radius:8px;object-fit:contain;background:#000"></video></div>`;
     return html;
 }
 
@@ -140,7 +141,6 @@ function initCommentSection(sec, postId, reloadFn, isAdmin) {
         };
     });
 
-    // ── KI-Antwort auf Kommentar (für ALLE User) ──
     sec.querySelectorAll('.ai-reply-btn').forEach(b => {
         b.onclick = async () => {
             b.disabled = true;
