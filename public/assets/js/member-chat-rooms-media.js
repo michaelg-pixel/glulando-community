@@ -1,5 +1,6 @@
 /**
- * glulando — Chat Rooms Media Patch v3.0
+ * glulando — Chat Rooms Media Patch v3.1
+ * v3.1: Toast → safeToast (verhindert container.appendChild crash)
  * v3.0: Toast-Fix extern, Emoji via globale Funktion, Bild-Upload robust
  */
 (function(){
@@ -19,6 +20,14 @@
         }else{ body=H.esc(m.content||'')+edited; }
         return '<div class="cr-msg '+cls+'">'+name+'<div class="cr-msg-bubble">'+body+'</div><div class="cr-msg-time">'+time+'</div></div>';
     };
+
+    // ── safeToast: crash-sicherer Toast-Wrapper ──
+    function st(type, msg){
+        try{
+            if(window.safeToast){ window.safeToast[type](msg); return; }
+            if(window.Toast){ Toast[type](msg); }
+        }catch(e){ console.warn('[media] toast:', msg, e.message); }
+    }
 
     // ── Emojis (pipe-getrennt) ──
     var CATS=['Beliebt','Smileys','Gesten','Herzen','Partner','Business','Marketing','Natur','Essen'];
@@ -45,12 +54,10 @@
         var panel = document.querySelector('.cr-emoji-panel');
         if(!panel) return;
         var items = EMOJIS[idx].split('|');
-        // Tabs neu rendern
         var tabsHtml = '';
         for(var i=0;i<CATS.length;i++){
             tabsHtml += '<span class="cr-emoji-tab'+(i===idx?' active':'')+'" onclick="event.stopPropagation();__crSwitchTab('+i+')">'+CATS[i]+'</span>';
         }
-        // Grid neu rendern
         var gridHtml = '';
         for(var j=0;j<items.length;j++){
             if(!items[j]) continue;
@@ -78,27 +85,27 @@
     var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     var recog=null,listening=false,silTimer=null;
     function startSpeech(inp,btn){
-        if(!SR){Toast.error('Nicht verfuegbar');return;}
-        if(listening){stopSpeech(btn,inp);return;}
-        recog=new SR();recog.lang='de-DE';recog.continuous=true;recog.interimResults=true;
-        listening=true;btn.classList.add('cr-recording');btn.textContent='\u23F9\uFE0F';
+        if(!SR){ st('error','Spracheingabe nicht verfuegbar'); return; }
+        if(listening){ stopSpeech(btn,inp); return; }
+        recog=new SR(); recog.lang='de-DE'; recog.continuous=true; recog.interimResults=true;
+        listening=true; btn.classList.add('cr-recording'); btn.textContent='\u23F9\uFE0F';
         inp.style.borderColor='#ef4444';
-        Toast.info('\uD83C\uDF99\uFE0F Sprich jetzt...');
-        var ft=inp.value||'';if(ft&&!ft.endsWith(' '))ft+=' ';
-        function rst(){clearTimeout(silTimer);silTimer=setTimeout(function(){stopSpeech(btn,inp);},4000);}
-        recog.onresult=function(e){var interim='';for(var i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal)ft+=e.results[i][0].transcript;else interim=e.results[i][0].transcript;}inp.value=ft+interim;rst();};
-        recog.onerror=function(e){if(e.error==='no-speech'){rst();return;}stopSpeech(btn,inp);};
-        recog.onend=function(){if(listening)try{recog.start();}catch(x){stopSpeech(btn,inp);}};
-        try{recog.start();rst();}catch(x){stopSpeech(btn,inp);}
+        st('info','\uD83C\uDF99\uFE0F Sprich jetzt...');
+        var ft=inp.value||''; if(ft&&!ft.endsWith(' '))ft+=' ';
+        function rst(){ clearTimeout(silTimer); silTimer=setTimeout(function(){ stopSpeech(btn,inp); },4000); }
+        recog.onresult=function(e){ var interim=''; for(var i=e.resultIndex;i<e.results.length;i++){ if(e.results[i].isFinal)ft+=e.results[i][0].transcript; else interim=e.results[i][0].transcript; } inp.value=ft+interim; rst(); };
+        recog.onerror=function(e){ if(e.error==='no-speech'){ rst(); return; } stopSpeech(btn,inp); };
+        recog.onend=function(){ if(listening)try{ recog.start(); }catch(x){ stopSpeech(btn,inp); } };
+        try{ recog.start(); rst(); }catch(x){ stopSpeech(btn,inp); }
     }
-    function stopSpeech(btn,inp){listening=false;clearTimeout(silTimer);try{recog&&recog.stop();}catch(x){}recog=null;if(btn){btn.classList.remove('cr-recording');btn.textContent='\uD83C\uDF99\uFE0F';}if(inp){inp.style.borderColor='';}}
+    function stopSpeech(btn,inp){ listening=false; clearTimeout(silTimer); try{ recog&&recog.stop(); }catch(x){} recog=null; if(btn){ btn.classList.remove('cr-recording'); btn.textContent='\uD83C\uDF99\uFE0F'; } if(inp){ inp.style.borderColor=''; } }
 
     // ── Bild-Komprimierung ──
     function compressImg(file){
         return new Promise(function(resolve,reject){
             var img=new Image();
-            img.onload=function(){var w=img.width,h=img.height,mx=800;if(w>mx||h>mx){var r=Math.min(mx/w,mx/h);w=Math.round(w*r);h=Math.round(h*r);}var c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);c.toBlob(function(blob){URL.revokeObjectURL(img.src);blob?resolve(blob):reject('Fehler');},'image/jpeg',0.55);};
-            img.onerror=function(){reject('Bild-Fehler');};
+            img.onload=function(){ var w=img.width,h=img.height,mx=800; if(w>mx||h>mx){ var r=Math.min(mx/w,mx/h); w=Math.round(w*r); h=Math.round(h*r); } var c=document.createElement('canvas'); c.width=w; c.height=h; c.getContext('2d').drawImage(img,0,0,w,h); c.toBlob(function(blob){ URL.revokeObjectURL(img.src); blob?resolve(blob):reject('Fehler'); },'image/jpeg',0.55); };
+            img.onerror=function(){ reject('Bild-Fehler'); };
             img.src=URL.createObjectURL(file);
         });
     }
@@ -130,54 +137,60 @@
         emojiToggle.onclick=function(ev){
             ev.stopPropagation();
             var existing=document.querySelector('.cr-emoji-panel');
-            if(existing){existing.remove();return;}
+            if(existing){ existing.remove(); return; }
             var panel=document.createElement('div');
             panel.className='cr-emoji-panel';
             panel.innerHTML=buildPanel(0);
-            panel.onclick=function(e){e.stopPropagation();};
+            panel.onclick=function(e){ e.stopPropagation(); };
             bar.parentNode.insertBefore(panel,bar);
         };
 
-        // Ausserhalb klicken schliesst Panel
-        document.addEventListener('click',function(){
-            var p=document.querySelector('.cr-emoji-panel');
-            if(p)p.remove();
-        });
-
-        // ── Bild Upload ──
+        // ── Bild Upload (safeToast) ──
         fileInput.onchange=async function(ev){
-            var file=ev.target.files[0];if(!file)return;
+            var file=ev.target.files[0]; if(!file)return;
             try{
-                Toast.info('Komprimiere...');
+                st('info','Bild wird vorbereitet...');
                 var blob=await compressImg(file);
-                Toast.info('Upload ('+Math.round(blob.size/1024)+' KB)...');
+                st('info','Upload ('+ Math.round(blob.size/1024) +' KB)...');
                 var fd=new FormData();
                 fd.append('file',blob,'chat_img.jpg');
-                var res=await fetch(API.base+'/chat/upload-image',{
+                var token=(window.State&&State.token)?State.token:localStorage.getItem('gl_token');
+                var res=await fetch('/api/v1/chat/upload-image',{
                     method:'POST',
-                    headers:{'Authorization':'Bearer '+State.token},
+                    headers:{'Authorization':'Bearer '+token},
                     credentials:'include',
                     body:fd
                 });
                 var d=await res.json();
                 if(res.ok&&d.data&&d.data.url){
-                    var rid=getRoomId();if(!rid)return;
-                    appendMsg({content:'',media_url:d.data.url,is_mine:true,message_type:'image',sender:{name:H.userName(State.user)},created_at:new Date().toISOString()});
-                    await API.post('/chat-rooms/'+rid+'/messages',{content:'',message_type:'image',media_url:d.data.url});
-                    Toast.success('Bild gesendet!');
+                    var rid=getRoomId(); if(!rid)return;
+                    if(typeof appendMsg==='function'){
+                        appendMsg({content:'',media_url:d.data.url,is_mine:true,message_type:'image',sender:{name:H.userName(State.user)},created_at:new Date().toISOString()});
+                    }
+                    var postRes=await fetch('/api/v1/chat-rooms/'+rid+'/messages',{
+                        method:'POST',
+                        headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+                        credentials:'include',
+                        body:JSON.stringify({content:'',message_type:'image',media_url:d.data.url})
+                    });
+                    if(postRes.ok){ st('success','Bild gesendet!'); }
+                    else { st('error','Bild-Post fehlgeschlagen'); }
                 }else{
-                    Toast.error((d&&d.message)||'Upload fehlgeschlagen');
-                    console.error('Upload:',d);
+                    st('error',(d&&d.message)||'Upload fehlgeschlagen');
+                    console.error('[media] upload response:', d);
                 }
-            }catch(err){Toast.error('Fehler: '+err);console.error(err);}
+            }catch(err){
+                st('error','Upload-Fehler');
+                console.error('[media] upload error:', err);
+            }
             ev.target.value='';
         };
 
         // ── Voice ──
-        voiceBtn.onclick=function(){startSpeech(inp,voiceBtn);};
+        voiceBtn.onclick=function(){ startSpeech(inp,voiceBtn); };
     }
 
-    function getRoomId(){var m=location.pathname.match(/\/messages\/(\d+)/);return m?m[1]:null;}
+    function getRoomId(){ var m=location.pathname.match(/\/messages\/(\d+)/); return m?m[1]:null; }
 
     // ── Lightbox ──
     document.addEventListener('click',function(ev){
@@ -186,13 +199,13 @@
             var ov=document.createElement('div');
             ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out;padding:16px';
             ov.innerHTML='<img src="'+ev.target.src+'" style="max-width:95%;max-height:90vh;border-radius:8px;object-fit:contain">';
-            ov.onclick=function(){ov.remove();};
+            ov.onclick=function(){ ov.remove(); };
             document.body.appendChild(ov);
         }
     });
 
     // ── CSS ──
-    var s=document.createElement('style');s.textContent=
+    var s=document.createElement('style'); s.textContent=
 '.cr-btns-left{display:flex;align-items:center;gap:2px;flex-shrink:0}'
 +'.cr-media-btn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;flex-shrink:0;cursor:pointer;border-radius:50%;transition:background .15s;font-size:18px;line-height:1;user-select:none}'
 +'.cr-media-btn:hover{background:var(--bg-hover,rgba(255,255,255,.08))}'
