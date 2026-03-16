@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — ChatRoom Controller v1.0
- * Member-to-Member DMs + Gruppenraeume
+ * glulando — ChatRoom Controller v1.1
+ * v1.1: MySQL NULLS LAST fix
  */
 
 namespace Glulando\Controllers;
@@ -45,7 +45,7 @@ class ChatRoomController
              FROM chat_rooms cr
              JOIN chat_room_members crm2 ON crm2.room_id = cr.id AND crm2.user_id = ?
              WHERE cr.webapp_id = ? AND cr.is_active = 1
-             ORDER BY cr.last_message_at DESC NULLS LAST, cr.created_at DESC",
+             ORDER BY CASE WHEN cr.last_message_at IS NULL THEN 1 ELSE 0 END, cr.last_message_at DESC, cr.created_at DESC",
             [$u->sub, $u->sub, $wid]
         );
 
@@ -60,7 +60,6 @@ class ChatRoomController
                 'last_sender' => $r->last_sender,
                 'last_message_at' => $r->last_message_at,
             ];
-            // DM: Partner-Name als Raumname
             if ($r->type === 'dm') {
                 $partner = $this->db->queryOne(
                     "SELECT u.id, u.name, u.first_name, u.avatar_url
@@ -93,10 +92,7 @@ class ChatRoomController
             if (mb_strlen($name) < 2 || mb_strlen($name) > 100) {
                 Response::error('Gruppenname muss 2-100 Zeichen haben.', 422); return;
             }
-            // Credit-Check
-            $bal = $this->db->queryOne(
-                "SELECT credit_balance FROM users WHERE id = ?", [$u->sub]
-            );
+            $bal = $this->db->queryOne("SELECT credit_balance FROM users WHERE id = ?", [$u->sub]);
             if (((int) ($bal->credit_balance ?? 0)) < self::GROUP_COST) {
                 Response::error('Nicht genug Credits ('. self::GROUP_COST .' benoetigt).', 422); return;
             }
@@ -106,25 +102,12 @@ class ChatRoomController
                 "INSERT INTO chat_rooms (webapp_id, type, name, avatar_emoji, created_by, max_members) VALUES (?,?,?,?,?,?)",
                 [$wid, 'group', $name, $emoji, $u->sub, $maxM]
             );
-            // Owner beitreten
-            $this->db->insert(
-                "INSERT INTO chat_room_members (room_id, user_id, role) VALUES (?,?,'owner')", [$roomId, $u->sub]
-            );
-            // System-Nachricht
-            $this->db->insert(
-                "INSERT INTO chat_room_messages (room_id, sender_id, content, message_type) VALUES (?,?,?,'system')",
-                [$roomId, $u->sub, 'Gruppe erstellt']
-            );
-            // Credits abziehen
+            $this->db->insert("INSERT INTO chat_room_members (room_id, user_id, role) VALUES (?,?,'owner')", [$roomId, $u->sub]);
+            $this->db->insert("INSERT INTO chat_room_messages (room_id, sender_id, content, message_type) VALUES (?,?,?,'system')", [$roomId, $u->sub, 'Gruppe erstellt']);
             $this->db->execute("UPDATE users SET credit_balance = credit_balance - ? WHERE id = ?", [self::GROUP_COST, $u->sub]);
-            $this->db->insert(
-                "INSERT INTO credit_transactions (user_id, webapp_id, amount, type, action_type, description, created_at) VALUES (?,?,?,'debit','chat_room_create','Gruppenraum erstellt',NOW())",
-                [$u->sub, $wid, self::GROUP_COST]
-            );
-            // Mitglieder einladen
+            $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, action_type, description, created_at) VALUES (?,?,?,'debit','chat_room_create','Gruppenraum erstellt',NOW())", [$u->sub, $wid, self::GROUP_COST]);
             $memberIds = $in['member_ids'] ?? [];
             $this->inviteMembers($roomId, $wid, $u->sub, $memberIds);
-
             Response::success(['room_id' => $roomId], 'Gruppe erstellt.', 201);
         } else {
             Response::error('Nutze POST /chat-rooms/dm/{userId} fuer DMs.', 422);
@@ -138,18 +121,14 @@ class ChatRoomController
         $wid = $this->webappId();
         $targetId = (int) ($params['id'] ?? 0);
 
-        if ($targetId === (int) $u->sub) {
-            Response::error('Du kannst dir nicht selbst schreiben.', 422); return;
-        }
-        // Pruefen ob User in gleicher Webapp
+        if ($targetId === (int) $u->sub) { Response::error('Du kannst dir nicht selbst schreiben.', 422); return; }
+
         $target = $this->db->queryOne(
-            "SELECT u.id, u.name, u.first_name FROM users u
-             WHERE u.id = ? AND u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)",
+            "SELECT u.id, u.name, u.first_name FROM users u WHERE u.id = ? AND u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)",
             [$targetId, $wid]
         );
         if (!$target) { Response::error('User nicht gefunden.', 404); return; }
 
-        // Bestehenden DM suchen
         $existing = $this->db->queryOne(
             "SELECT cr.id FROM chat_rooms cr
              JOIN chat_room_members m1 ON m1.room_id = cr.id AND m1.user_id = ?
@@ -158,23 +137,15 @@ class ChatRoomController
             [$u->sub, $targetId, $wid]
         );
 
-        if ($existing) {
-            Response::success(['room_id' => $existing->id, 'is_new' => false]);
-            return;
-        }
+        if ($existing) { Response::success(['room_id' => $existing->id, 'is_new' => false]); return; }
 
-        // Neuen DM erstellen
-        $roomId = $this->db->insert(
-            "INSERT INTO chat_rooms (webapp_id, type, created_by, max_members) VALUES (?,'dm',?,2)",
-            [$wid, $u->sub]
-        );
+        $roomId = $this->db->insert("INSERT INTO chat_rooms (webapp_id, type, created_by, max_members) VALUES (?,'dm',?,2)", [$wid, $u->sub]);
         $this->db->insert("INSERT INTO chat_room_members (room_id, user_id, role) VALUES (?,?,'owner')", [$roomId, $u->sub]);
         $this->db->insert("INSERT INTO chat_room_members (room_id, user_id, role) VALUES (?,?,'member')", [$roomId, $targetId]);
-
         Response::success(['room_id' => $roomId, 'is_new' => true], '', 201);
     }
 
-    /** PATCH /chat-rooms/{id} — Raum bearbeiten (Owner/Admin) */
+    /** PATCH /chat-rooms/{id} */
     public function update(array $params = []): void
     {
         $u = $this->auth();
@@ -183,12 +154,8 @@ class ChatRoomController
         if (!$room) { Response::error('Raum nicht gefunden.', 404); return; }
         if ($room->type !== 'group') { Response::error('DMs kann man nicht bearbeiten.', 422); return; }
 
-        $membership = $this->db->queryOne(
-            "SELECT role FROM chat_room_members WHERE room_id = ? AND user_id = ?", [$roomId, $u->sub]
-        );
-        if (!in_array($membership->role ?? '', ['owner', 'admin'])) {
-            Response::error('Nur Owner/Admin duerfen das.', 403); return;
-        }
+        $membership = $this->db->queryOne("SELECT role FROM chat_room_members WHERE room_id = ? AND user_id = ?", [$roomId, $u->sub]);
+        if (!in_array($membership->role ?? '', ['owner', 'admin'])) { Response::error('Nur Owner/Admin duerfen das.', 403); return; }
 
         $in = $this->input();
         $sets = []; $bind = [];
@@ -202,7 +169,7 @@ class ChatRoomController
         Response::success(null, 'Aktualisiert.');
     }
 
-    /** DELETE /chat-rooms/{id} — Raum verlassen */
+    /** DELETE /chat-rooms/{id} */
     public function leave(array $params = []): void
     {
         $u = $this->auth();
@@ -211,13 +178,8 @@ class ChatRoomController
         if (!$room) { Response::error('Raum nicht gefunden.', 404); return; }
 
         $this->db->execute("DELETE FROM chat_room_members WHERE room_id = ? AND user_id = ?", [$roomId, $u->sub]);
-        // System-Nachricht
         $userName = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$u->sub]);
-        $this->db->insert(
-            "INSERT INTO chat_room_messages (room_id, sender_id, content, message_type) VALUES (?,?,?,'system')",
-            [$roomId, $u->sub, ($userName->name ?? 'Jemand') . ' hat den Raum verlassen']
-        );
-        // Wenn keine Members mehr -> deaktivieren
+        $this->db->insert("INSERT INTO chat_room_messages (room_id, sender_id, content, message_type) VALUES (?,?,?,'system')", [$roomId, $u->sub, ($userName->name ?? 'Jemand') . ' hat den Raum verlassen']);
         $remaining = $this->db->queryOne("SELECT COUNT(*) as c FROM chat_room_members WHERE room_id = ?", [$roomId]);
         if (((int) ($remaining->c ?? 0)) === 0) {
             $this->db->execute("UPDATE chat_rooms SET is_active = 0 WHERE id = ?", [$roomId]);
@@ -252,10 +214,7 @@ class ChatRoomController
         $ids = array_unique(array_map('intval', array_slice($ids, 0, self::MAX_GROUP - 1)));
         foreach ($ids as $mid) {
             if ($mid === $ownerId || $mid <= 0) continue;
-            $exists = $this->db->queryOne(
-                "SELECT id FROM users WHERE id = ? AND tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)",
-                [$mid, $wid]
-            );
+            $exists = $this->db->queryOne("SELECT id FROM users WHERE id = ? AND tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)", [$mid, $wid]);
             if (!$exists) continue;
             $already = $this->db->queryOne("SELECT id FROM chat_room_members WHERE room_id = ? AND user_id = ?", [$roomId, $mid]);
             if ($already) continue;
@@ -265,30 +224,10 @@ class ChatRoomController
 
     public function getRoomAsMember(int $roomId, int $userId): ?object
     {
-        return $this->db->queryOne(
-            "SELECT cr.* FROM chat_rooms cr
-             JOIN chat_room_members crm ON crm.room_id = cr.id AND crm.user_id = ?
-             WHERE cr.id = ? AND cr.is_active = 1",
-            [$userId, $roomId]
-        );
+        return $this->db->queryOne("SELECT cr.* FROM chat_rooms cr JOIN chat_room_members crm ON crm.room_id = cr.id AND crm.user_id = ? WHERE cr.id = ? AND cr.is_active = 1", [$userId, $roomId]);
     }
 
-    public function auth(): object
-    {
-        $u = $GLOBALS['auth_user'] ?? null;
-        if (!$u) { Response::error('Nicht autorisiert', 401); exit; }
-        return $u;
-    }
-
-    public function webappId(): int
-    {
-        $wid = (int) ($GLOBALS['webapp_id'] ?? 0);
-        if (!$wid) { Response::error('Keine WebApp.', 400); exit; }
-        return $wid;
-    }
-
-    public function input(): array
-    {
-        return json_decode(file_get_contents('php://input'), true) ?: [];
-    }
+    public function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
+    public function webappId(): int { $wid = (int) ($GLOBALS['webapp_id'] ?? 0); if (!$wid) { Response::error('Keine WebApp.', 400); exit; } return $wid; }
+    public function input(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
 }
