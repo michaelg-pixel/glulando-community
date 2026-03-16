@@ -1,7 +1,8 @@
 /* ═══════════════════════════════════════════════════
-   glulando Design System — app.css v2.2 MOBILE-FIRST
+   glulando Design System — app.css v2.3 MOBILE-FIRST
    Farben: Blau (#1E40AF) + Weiß + Dark Mode
    Font: Inter
+   UPDATE 16.03.2026: Community Feed Mobile + Dark Mode Fix
    UPDATE 15.03.2026: Support + Integration Cards Mobile Fix
    UPDATE 06.03.2026: Immersive Mode Layout Fix
    UPDATE 04.03.2026: Sidebar Scrollbar Styling
@@ -61,7 +62,7 @@ body.dark {
     --bg-card: #1E293B;
     --bg-sidebar: #0F172A;
     --bg-input: #334155;
-    --border: #334155;
+    --border: #475569;
     --text: #E2E8F0;
     --text-secondary: #94A3B8;
     --text-muted: #64748B;
@@ -363,6 +364,59 @@ body.dark tr.upgrade-limit td { background: rgba(239,68,68,.07); }
 .feed-post .post-actions { display: flex; gap: 16px; }
 .feed-post .post-actions button { display: flex; align-items: center; gap: 6px; font-size: 13px; min-height: 36px; }
 
+/* ─── Community Feed: Reaction Buttons ───────────── */
+.feed-post .react-btn {
+    font-size: 15px !important;
+    padding: 4px 8px !important;
+    border-radius: 20px !important;
+    cursor: pointer;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 3px !important;
+    transition: all .15s !important;
+    line-height: 1 !important;
+}
+body.dark .feed-post .react-btn {
+    background: rgba(255,255,255,.08) !important;
+    border-color: rgba(255,255,255,.12) !important;
+    color: var(--text) !important;
+}
+body.dark .feed-post .react-btn[style*="rgba(59,130,246"] {
+    background: rgba(59,130,246,.2) !important;
+    border-color: var(--primary-light) !important;
+}
+/* ─── Community Feed: Kommentar-Input größer ─────── */
+.feed-post .comments-section .form-input {
+    min-height: 48px !important;
+    padding: 12px 16px !important;
+    font-size: 15px !important;
+    border-radius: 12px !important;
+}
+body.dark .feed-post .comments-section .form-input {
+    background: rgba(255,255,255,.06) !important;
+    border-color: rgba(255,255,255,.15) !important;
+    color: #E2E8F0 !important;
+}
+body.dark .feed-post .comments-section .form-input::placeholder {
+    color: #94A3B8 !important;
+}
+/* ─── Dark Mode: Post-Trennlinien sichtbarer ─────── */
+body.dark .feed-post .post-actions[style*="border-top"] {
+    border-color: rgba(255,255,255,.12) !important;
+}
+body.dark .feed-post .comments-section {
+    border-top: 1px solid rgba(255,255,255,.1);
+    padding-top: 12px;
+}
+/* ─── Dark Mode: Card-Borders heller ─────────────── */
+body.dark .card.feed-post {
+    border-color: rgba(255,255,255,.12);
+}
+/* ─── Dark Mode: Text "Noch keine Kommentare" ────── */
+body.dark .feed-post .text-muted {
+    color: #94A3B8 !important;
+}
+
 /* ═══════════════════════════════════════════════════
    TABS
    ═══════════════════════════════════════════════════ */
@@ -619,6 +673,22 @@ body.dark .gc-msg--ai .gc-msg__body { background:#064E3B; }
     .chat-input-bar { padding: 12px 16px; padding-bottom: calc(12px + var(--safe-bottom)); gap: 8px; }
     .feed-post .avatar { width: 36px; height: 36px; font-size: 14px; }
     .feed-post .post-content { font-size: 14px; }
+    /* Community Feed: Emoji-Reaktionen kleiner auf Mobile */
+    .feed-post .react-btn {
+        font-size: 12px !important;
+        padding: 3px 6px !important;
+    }
+    .feed-post .react-btn span {
+        font-size: 10px !important;
+    }
+    .feed-post .reaction-wrap {
+        gap: 2px !important;
+    }
+    /* Community Feed: Kommentarfeld größer auf Mobile */
+    .feed-post .comments-section .form-input {
+        min-height: 48px !important;
+        font-size: 16px !important;
+    }
     .pipeline { flex-direction: column; overflow-x: visible; }
     .pipeline-col { min-width: 0; }
     .modal-overlay { padding: 8px; align-items: flex-end; }
