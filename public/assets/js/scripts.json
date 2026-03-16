@@ -1,5 +1,5 @@
 {
-  "version": "20260316-v240",
+  "version": "20260316-v241",
   "scripts": [
     "app.js",
     "toast-fix.js",
