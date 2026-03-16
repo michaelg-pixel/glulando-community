@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — ChatRoom Controller v1.2
+ * glulando — ChatRoom Controller v1.3
+ * v1.3: fix credit_transactions INSERT (feature_key, type usage)
  * v1.2: credit_balance -> user_credits.balance fix
  * v1.1: MySQL NULLS LAST fix
  */
@@ -106,7 +107,10 @@ class ChatRoomController
             $this->db->insert("INSERT INTO chat_room_members (room_id, user_id, role) VALUES (?,?,'owner')", [$roomId, $u->sub]);
             $this->db->insert("INSERT INTO chat_room_messages (room_id, sender_id, content, message_type) VALUES (?,?,?,'system')", [$roomId, $u->sub, 'Gruppe erstellt']);
             $this->db->execute("UPDATE user_credits SET balance = balance - ?, total_used = total_used + ? WHERE user_id = ? AND webapp_id = ?", [self::GROUP_COST, self::GROUP_COST, $u->sub, $wid]);
-            $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, action_type, description, created_at) VALUES (?,?,?,'debit','chat_room_create','Gruppenraum erstellt',NOW())", [$u->sub, $wid, self::GROUP_COST]);
+            $this->db->insert(
+                "INSERT INTO credit_transactions (user_id, webapp_id, amount, type, feature_key, description) VALUES (?,?,?,'usage','chat_room_create','Gruppenraum erstellt')",
+                [$u->sub, $wid, self::GROUP_COST]
+            );
             $memberIds = $in['member_ids'] ?? [];
             $this->inviteMembers($roomId, $wid, $u->sub, $memberIds);
             Response::success(['room_id' => $roomId], 'Gruppe erstellt.', 201);
