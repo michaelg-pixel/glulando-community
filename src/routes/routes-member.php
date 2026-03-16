@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v5.1 (Auth Required)
+ * glulando — Member Routes v5.2 (Auth Required)
+ * v5.2: + Chat Room Invite Links (generate, join, revoke)
  * v5.1: + Member Chat Rooms (DMs + Gruppen)
  * v5.0: + KI-Antwort auf Kommentare (ai-reply) fuer alle User
  */
@@ -13,6 +14,7 @@ use Glulando\Controllers\OnboardingController;
 use Glulando\Controllers\ChatController;
 use Glulando\Controllers\ChatRoomController;
 use Glulando\Controllers\ChatRoomMessageController;
+use Glulando\Controllers\ChatRoomInviteController;
 use Glulando\Controllers\PostController;
 use Glulando\Controllers\CommentController;
 use Glulando\Controllers\LikeController;
@@ -107,14 +109,17 @@ return function ($router) {
         $r->delete('/chat/memory', [ChatController::class, 'clearMemory']);
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
 
-        // ══ Member Chat Rooms (DMs + Gruppen) ══
+        // ══ Member Chat Rooms (DMs + Gruppen + Invite) ══
         // Statische Routes VOR Wildcard-Routes!
         $r->get('/chat-rooms/unread-count', [ChatRoomController::class, 'unreadCount']);
         $r->post('/chat-rooms/dm/{id}', [ChatRoomController::class, 'startDm']);
+        $r->post('/chat-rooms/join/{id}', [ChatRoomInviteController::class, 'joinViaToken']);
         $r->get('/chat-rooms', [ChatRoomController::class, 'index']);
         $r->post('/chat-rooms', [ChatRoomController::class, 'create']);
         $r->get('/chat-rooms/{id}/messages', [ChatRoomMessageController::class, 'getMessages']);
         $r->post('/chat-rooms/{id}/messages', [ChatRoomMessageController::class, 'send']);
+        $r->post('/chat-rooms/{id}/invite-link', [ChatRoomInviteController::class, 'generateLink']);
+        $r->post('/chat-rooms/{id}/revoke-invite', [ChatRoomInviteController::class, 'revokeLink']);
         $r->post('/chat-rooms/{id}/members', [ChatRoomMessageController::class, 'addMember']);
         $r->delete('/chat-rooms/{id}/members/{uid}', [ChatRoomMessageController::class, 'removeMember']);
         $r->patch('/chat-rooms/{id}/mute', [ChatRoomMessageController::class, 'mute']);
