@@ -1,5 +1,5 @@
 {
-  "version": "20260316-v246",
+  "version": "20260316-v247",
   "scripts": [
     "app.js",
     "toast-fix.js",
@@ -129,6 +129,7 @@
     "admin-notifications.js",
     "admin-email-templates.js",
     "admin-onboarding-autoresponder.js",
+    "admin-branding.js",
     "admin-patches.js",
     "admin-members-v2.js",
     "admin-avatar-settings.js",
