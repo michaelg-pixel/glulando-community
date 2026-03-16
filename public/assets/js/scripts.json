@@ -1,5 +1,5 @@
 {
-  "version": "20260316-v250",
+  "version": "20260316-v251",
   "scripts": [
     "app.js",
     "toast-fix.js",
@@ -103,6 +103,7 @@
     "admin-contentflow-autopilot.js",
     "admin-contentflow-strategy.js",
     "admin-contentflow.js",
+    "member-contentflow.js",
     "admin-community-calendar.js",
     "admin-analytics.js",
     "admin-skills.js",
