@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Post Controller v2.5
+ * glulando.de — Post Controller v2.6
+ * v2.6: + MemberActivityHooks — Community-Posts als Memory-Quelle
  * v2.5: + Bookmark (merken), bookmarked_by_me im Feed
  */
 
@@ -8,6 +9,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\MemberActivityHooks;
 
 class PostController
 {
@@ -95,7 +97,6 @@ class PostController
         return $urls;
     }
 
-    /** POST /posts/{id}/bookmark — Toggle bookmark */
     public function toggleBookmark(array $params): void
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
@@ -113,7 +114,6 @@ class PostController
         }
     }
 
-    /** GET /bookmarks — Liste der gemerkten Posts */
     public function bookmarks(): void
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
@@ -165,6 +165,11 @@ class PostController
             "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
             [$webapp->id, $user->sub, $content, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]
         );
+
+        // v2.6: Memory-Extraktion aus Community-Post
+        if (!empty($content)) {
+            MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content);
+        }
 
         $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
         Response::success(['post' => $this->formatPost($post, $user->sub, null, [])], 'Post erstellt', 201);
