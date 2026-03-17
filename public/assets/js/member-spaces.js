@@ -1,7 +1,6 @@
 /**
- * member-spaces.js — Community Spaces v4.0 (Thematische Kanaele)
- * v4.0: Nutzt community-helpers.js (reactionBar, renderMedia, renderContent, comments)
- *       Bild/Video-Anzeige, Emoji-Reaktionen, vollstaendige Kommentare
+ * member-spaces.js — Community Spaces v4.1 (Thematische Kanaele)
+ * v4.1: + Space-Bild (image_url) in Kanalliste + Feed-Header
  * Abhaengig von: community-helpers.js
  */
 (function(){
@@ -18,6 +17,11 @@ function av(a,s){
     if(a?.avatar) return `<img src="${H.esc(a.avatar)}" style="width:${s}px;height:${s}px;border-radius:50%;object-fit:cover;">`;
     const ini = (a?.name||'?').split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase();
     return `<div class="avatar" style="width:${s}px;height:${s}px;font-size:${s*0.38}px;">${ini}</div>`;
+}
+function spaceThumb(s, size){
+    size = size || 36;
+    if(s.image_url) return `<img src="${H.esc(s.image_url)}" style="width:${size}px;height:${size}px;border-radius:8px;object-fit:cover;flex-shrink:0;">`;
+    return `<div style="flex-shrink:0;width:${size}px;height:${size}px;border-radius:8px;background:${H.esc(s.color)}18;display:flex;align-items:center;justify-content:center;font-size:${Math.round(size*0.5)}px;">${H.esc(s.icon)}</div>`;
 }
 const isAdmin = () => State.user?.role === 'admin' || State.user?.role === 'superadmin';
 
@@ -47,7 +51,7 @@ window.PageSpaces = async function(_,el){
 };
 function chList(list,locked){
     return list.map(s => `<div class="ch-row" data-id="${s.id}" style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:8px;cursor:pointer;transition:background .15s;margin-bottom:2px;${locked?'opacity:.65':''}">
-        <div style="flex-shrink:0;width:36px;height:36px;border-radius:8px;background:${H.esc(s.color)}18;display:flex;align-items:center;justify-content:center;font-size:18px;">${H.esc(s.icon)}</div>
+        ${spaceThumb(s, 36)}
         <div style="flex:1;min-width:0;"><div style="display:flex;align-items:center;gap:6px;">
             ${locked?SVG.lock:`<span style="color:var(--text-muted);opacity:.5;">${SVG.hash}</span>`}
             <span style="font-weight:${s.post_count>0?'700':'500'};font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${H.esc(s.name)}</span>
@@ -82,7 +86,7 @@ window.PageSpaceFeed = async function(params,el){
     el.innerHTML = `
         <div style="display:flex;align-items:center;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--border);margin-bottom:16px;flex-wrap:wrap;">
             <a href="/spaces" data-link style="color:var(--text-muted);display:flex;padding:4px;">${SVG.back}</a>
-            <div style="width:32px;height:32px;border-radius:8px;background:${H.esc(sp.color)}18;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">${H.esc(sp.icon)}</div>
+            ${spaceThumb(sp, 32)}
             <div style="flex:1;min-width:120px;">
                 <div style="font-weight:700;font-size:16px;">${H.esc(sp.name)}</div>
                 ${sp.description?`<div class="text-sm text-muted">${H.esc(sp.description)}</div>`:''}
