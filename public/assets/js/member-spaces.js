@@ -1,5 +1,6 @@
 /**
- * member-spaces.js — Community Spaces v4.1 (Thematische Kanaele)
+ * member-spaces.js — Community Spaces v4.2 (Thematische Kanaele)
+ * v4.2: + autoGrow ohne max-height Limit (Textarea passt sich dynamisch an)
  * v4.1: + Space-Bild (image_url) in Kanalliste + Feed-Header
  * Abhaengig von: community-helpers.js
  */
@@ -97,7 +98,7 @@ window.PageSpaceFeed = async function(params,el){
         <div class="card mb-4" id="sp-composer"><div class="card-body" style="padding:12px 14px;">
             <div style="display:flex;gap:10px;align-items:flex-start;">
                 ${av({name:State.user?.name,avatar:State.user?.avatar_url},32)}
-                <textarea id="sp-input" class="form-textarea" placeholder="Nachricht an #${H.esc(sp.name)}..." rows="1" style="flex:1;resize:none;min-height:38px;font-size:14px;padding:8px 12px;"></textarea>
+                <textarea id="sp-input" class="form-textarea" placeholder="Nachricht an #${H.esc(sp.name)}..." rows="1" style="flex:1;resize:none;min-height:38px;font-size:14px;padding:8px 12px;overflow:hidden;"></textarea>
             </div>
             <div id="sp-media-preview" style="display:none;margin:8px 0 0 42px;position:relative;">
                 <img id="sp-preview-img" style="max-height:160px;border-radius:8px;">
@@ -137,7 +138,7 @@ window.PageSpaceFeed = async function(params,el){
 
 function autoGrow(){
     const ta=document.getElementById('sp-input'); if(!ta) return;
-    ta.addEventListener('input',()=>{ta.style.height='38px';ta.style.height=Math.min(ta.scrollHeight,120)+'px';});
+    ta.addEventListener('input',()=>{ta.style.height='auto';ta.style.height=ta.scrollHeight+'px';});
     ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();document.getElementById('sp-send')?.click();}});
 }
 
