@@ -1,6 +1,6 @@
 /**
- * glulando — Chat Rooms Voice Patch v1.1
- * v1.1: __crUpdateLastId nach Voice-POST (verhindert Doppel-Anzeige durch Polling)
+ * glulando — Chat Rooms Voice Patch v1.2
+ * v1.2: Redundanten __crUpdateLastId Code entfernt (wird von delete.js fetch-interceptor gehandelt)
  * v1.0: Ersetzt SpeechRecognition durch echte Audio-Aufnahme (MediaRecorder API)
  * iOS-kompatibel (audio/mp4), max 60s, Upload via /api/v1/upload/voice (Base64)
  */
@@ -55,7 +55,6 @@
             var rid = getRoomId();
             if (!rid) { safeToast('error', 'Kein aktiver Chat'); return; }
 
-            // Optimistisch anzeigen
             if (typeof appendMsg === 'function') {
                 appendMsg({ content: '', media_url: d.data.url, is_mine: true, message_type: 'voice', sender: { name: H.userName(State.user) }, created_at: new Date().toISOString() });
             }
@@ -66,14 +65,9 @@
                 credentials: 'include',
                 body: JSON.stringify({ content: '', message_type: 'voice', media_url: d.data.url })
             });
+            // Response nicht konsumieren - delete.js fetch-interceptor handled __crUpdateLastId via res.clone()
             if (postRes.ok) {
                 safeToast('success', 'Sprachnachricht gesendet!');
-                // v1.1: lastId updaten damit Polling diese Nachricht nicht nochmal anhaengt
-                try {
-                    var postData = await postRes.json();
-                    var newId = postData && postData.message && postData.message.id;
-                    if (newId && typeof window.__crUpdateLastId === 'function') window.__crUpdateLastId(newId);
-                } catch (e) {}
             } else {
                 safeToast('error', 'Senden fehlgeschlagen');
             }
@@ -156,7 +150,6 @@
         }
     }
 
-    // ── MutationObserver: ersetzt Voice-Button sobald cr-input-bar erscheint ──
     new MutationObserver(function () {
         var bar = document.querySelector('.cr-input-bar');
         if (!bar || bar.dataset.vrPatched) return;
@@ -167,14 +160,10 @@
     function patchVoiceBtn(bar) {
         var existing = bar.querySelector('.cr-voice-btn');
         if (!existing) return;
-
         existing.onclick = null;
-
         existing.addEventListener('click', function (e) {
             e.stopPropagation();
-            if (!window.MediaRecorder) {
-                return;
-            }
+            if (!window.MediaRecorder) return;
             var state = existing.dataset.vrState;
             if (state === 'recording') {
                 stopRecording(existing, true);
@@ -182,7 +171,6 @@
                 startRecording(existing);
             }
         });
-
         var pressTimer = null;
         existing.addEventListener('touchstart', function () {
             pressTimer = setTimeout(function () {
