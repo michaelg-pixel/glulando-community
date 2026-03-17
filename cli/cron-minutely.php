@@ -7,7 +7,7 @@
  *   /usr/bin/php /home/glulando/htdocs/glulando.de/cli/cron-minutely.php
  */
 
-require_once __DIR__ . '/../vendor/autoload.php';
+$argv = ['cron', 'minutely'];
 
 $lockFile = '/tmp/glulando_cron_minutely.lock';
 if (file_exists($lockFile) && (time() - filemtime($lockFile)) < 120) {
