@@ -1,15 +1,15 @@
 <?php
 /**
- * glulando.de — Comment Controller v1.2
- * v1.2: Synchroner Space Auto-Reply statt Queue — KI antwortet sofort
- * v1.1: + Auto-Reply Queue nach Kommentar-Erstellung
+ * glulando.de — Comment Controller v1.3
+ * v1.3: Queue-basiert mit Verzoegerung statt synchron + Space-Config Support
+ * v1.2: Synchroner Space Auto-Reply
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
-use Glulando\Services\SpaceAutoReplyService;
+use Glulando\Services\SpaceAiConfigService;
 
 class CommentController
 {
@@ -45,6 +45,9 @@ class CommentController
         );
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$postId]);
 
+        // Auto-Reply Queue (verzoegert, Cron verarbeitet)
+        $aiQueued = $this->queueAutoReply($webapp->id, $postId, $commentId, (int)$user->sub, $content, $post->space_id);
+
         $comment = $this->db->queryOne(
             "SELECT c.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
              FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id = ?", [$commentId]
@@ -58,21 +61,8 @@ class CommentController
                     'avatar' => $comment->author_avatar, 'role' => $comment->author_role],
                 'created_at' => $comment->created_at,
             ],
+            'ai_queued' => $aiQueued,
         ];
-
-        // Space Auto-Reply: KI antwortet synchron auf Fragen
-        if ($post->space_id) {
-            try {
-                $autoReply = (new SpaceAutoReplyService())->handleNewComment(
-                    $postId, $webapp->id, (int)$user->sub, $content
-                );
-                if ($autoReply) {
-                    $responseData['ai_reply'] = $autoReply;
-                }
-            } catch (\Throwable $e) {
-                error_log("CommentController AutoReply Error: " . $e->getMessage());
-            }
-        }
 
         Response::success($responseData, 'Kommentar erstellt', 201);
     }
@@ -116,6 +106,67 @@ class CommentController
         $totalDeleted = 1 + (int) ($childCount->cnt ?? 0);
         $this->db->execute("UPDATE posts SET comments_count = GREATEST(comments_count - ?, 0) WHERE id = ?", [$totalDeleted, $comment->post_id]);
         Response::success(null, 'Kommentar geloescht.');
+    }
+
+    // ─── Auto-Reply Queue mit Verzoegerung ─────────────────
+    private function queueAutoReply(int $webappId, int $postId, int $commentId, int $userId, string $content, ?int $spaceId): bool
+    {
+        try {
+            // Admin-Check: nicht auf eigene Posts antworten
+            $author = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$userId]);
+            if (in_array($author->role ?? '', ['admin', 'superadmin'])) return false;
+
+            // Config: Space-Config oder Webapp-Config
+            $mode = 'off';
+            $delayMin = 2;
+            $maxPerDay = 10;
+
+            if ($spaceId) {
+                $spaceCfg = SpaceAiConfigService::getConfig($webappId, $postId);
+                if (!$spaceCfg->enabled) return false;
+                $mode = $spaceCfg->auto_reply_mode ?? 'off';
+                $delayMin = $spaceCfg->auto_reply_delay_minutes ?? 2;
+                $maxPerDay = $spaceCfg->max_comments_per_day ?? 10;
+            } else {
+                $cfg = $this->db->queryOne("SELECT enabled, auto_reply_mode, max_comments_per_day FROM community_ai_config WHERE webapp_id = ?", [$webappId]);
+                if (!$cfg || !$cfg->enabled) return false;
+                $mode = $cfg->auto_reply_mode ?? 'off';
+                $maxPerDay = (int)($cfg->max_comments_per_day ?? 10);
+            }
+
+            if ($mode === 'off') return false;
+
+            // Trigger pruefen
+            $reason = null;
+            if ($mode === 'tagged') {
+                if (preg_match('/@(coach|ki|agent|bot)\b/i', $content)) $reason = 'tagged';
+            } elseif ($mode === 'questions') {
+                if (str_contains($content, '?') || preg_match('/@(coach|ki|agent|bot)\b/i', $content)) $reason = 'question';
+            } elseif ($mode === 'all') {
+                $reason = 'all';
+            }
+            if (!$reason) return false;
+
+            // Tageslimit
+            $todayCount = $this->db->queryOne(
+                "SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')",
+                [$webappId]
+            );
+            if (($todayCount->cnt ?? 0) >= $maxPerDay) return false;
+
+            // Default-Delay: mindestens 2 Minuten wenn nicht gesetzt
+            if ($delayMin < 1) $delayMin = 2;
+
+            $this->db->insert(
+                "INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, ?, ?, ?, ?, 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
+                [$webappId, $commentId, $postId, $userId, $reason, $delayMin]
+            );
+
+            return true;
+        } catch (\Throwable $e) {
+            error_log("CommentController queueAutoReply: " . $e->getMessage());
+            return false;
+        }
     }
 
     private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
