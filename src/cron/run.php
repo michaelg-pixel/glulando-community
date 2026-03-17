@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Cron Runner v1.7
+ * glulando.de — Cron Runner v1.8
+ * v1.8: + buildAiReply mit postId (Space-Config), Crontab-Hinweis
  * v1.7: + SpaceCreditHelper (paid spaces = free AI), + MemberContext via userId
- * v1.6: + Community Auto-Reply Queue (minutely)
- * v1.5: + Scheduled Community Posts auto-publish
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -33,7 +32,6 @@ if ($mode === 'hourly') {
          WHERE cs.status = 'scheduled' AND CONCAT(b.booked_date, ' ', b.booked_time_start) <= NOW()"
     );
     echo "  Sessions aktiviert: {$activated}\n";
-
     $reminders = $db->query(
         "SELECT b.id, b.booker_email, b.booker_name, b.booked_date, b.booked_time_start,
                 b.booked_time_end, s.title as slot_title, s.meeting_url,
@@ -52,11 +50,9 @@ if ($mode === 'hourly') {
                 'meeting_url' => $r->meeting_url ?? '',
             ], (int)($r->reminder_hours_before ?? 24), (int)$r->webapp_id);
             $db->execute("UPDATE bookings SET reminder_sent = 1 WHERE id = ?", [$r->id]);
-            echo "  Erinnerung: #{$r->id}\n";
         } catch (\Throwable $e) { echo "  Erinnerung Fehler #{$r->id}: " . $e->getMessage() . "\n"; }
     }
     echo "  Erinnerungen: " . count($reminders) . "\n";
-
     publishScheduledPosts($db);
     processScheduledCalls($db);
     processAutoReplyQueue($db);
@@ -77,7 +73,7 @@ if ($mode === 'weekly') { syncStripePayoutFees($db); }
 echo "  Fertig.\n";
 
 // ═══════════════════════════════════════════════════
-// v1.7: COMMUNITY AUTO-REPLY QUEUE + SpaceCreditHelper
+// v1.8: AUTO-REPLY mit postId fuer Space-Config
 // ═══════════════════════════════════════════════════
 function processAutoReplyQueue(Database $db): void
 {
@@ -97,29 +93,27 @@ function processAutoReplyQueue(Database $db): void
     $ok = 0; $skip = 0; $fail = 0;
     foreach ($pending as $item) {
         $db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'", [$item->id]);
-
         try {
-            // v1.7: Paid Space = keine Credits, sonst Credit-Check
             $isPaid = \Glulando\Services\SpaceCreditHelper::isPaidSpace((int)$item->post_id);
-
+            $credits = null;
             if (!$isPaid) {
                 $credits = new \Glulando\Services\CreditService();
                 $cost = $credits->getCost('community_ai_comment', $item->webapp_id) ?: 1;
                 if (!$credits->webappHasCredits($item->webapp_id, $cost)) {
                     $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
-                    $skip++; echo "  Auto-Reply #{$item->id}: keine Credits\n"; continue;
+                    $skip++; continue;
                 }
             }
 
-            // v1.7: first_name bevorzugt + userId fuer MemberContext
             $displayName = $item->author_first_name ?: $item->author_name;
+            // v1.8: postId als 2. Parameter fuer Space-Config
             $reply = \Glulando\Controllers\CommunityAiController::buildAiReply(
-                $item->webapp_id, $item->post_content, $item->comment_content,
-                $displayName, (int)$item->comment_user_id
+                $item->webapp_id, (int)$item->post_id, $item->post_content,
+                $item->comment_content, $displayName, (int)$item->comment_user_id
             );
             if (!$reply) {
                 $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]);
-                $fail++; echo "  Auto-Reply #{$item->id}: KI leer\n"; continue;
+                $fail++; continue;
             }
 
             $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
@@ -133,17 +127,13 @@ function processAutoReplyQueue(Database $db): void
             );
             $db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$item->post_id]);
 
-            // v1.7: Credits nur abziehen wenn KEIN paid Space
-            if (!$isPaid) {
-                $credits = $credits ?? new \Glulando\Services\CreditService();
+            if (!$isPaid && $credits) {
                 $credits->deductWebapp($item->webapp_id, 'community_ai_comment', "Auto-Reply #{$item->comment_id}");
-                echo "  Auto-Reply #{$item->id}: OK (Credits)\n";
-            } else {
-                echo "  Auto-Reply #{$item->id}: OK (Paid Space, free)\n";
             }
 
             $db->execute("UPDATE comment_auto_reply_queue SET status = 'done', processed_at = NOW() WHERE id = ?", [$item->id]);
             $ok++;
+            echo "  Auto-Reply #{$item->id}: OK" . ($isPaid ? ' (paid)' : '') . "\n";
         } catch (\Throwable $e) {
             $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]);
             $fail++;
@@ -166,7 +156,6 @@ function publishScheduledPosts(Database $db): void
             $published++;
         } catch (\Throwable $e) {
             $db->execute("UPDATE scheduled_posts SET status = 'failed' WHERE id = ?", [$sp->id]);
-            echo "  Scheduled Post #{$sp->id}: " . $e->getMessage() . "\n";
         }
     }
     echo "  Scheduled Posts: {$published} veroeffentlicht\n";
@@ -180,13 +169,10 @@ function processScheduledCalls(Database $db): void
     $pKeyEnc   = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key`='telephony_api_key_enc'");
     $provider  = $pProvider->value ?? ''; $apiKey = !empty($pKeyEnc->value) ? base64_decode($pKeyEnc->value) : '';
     if (empty($provider) || empty($apiKey)) { echo "  Telefonie: Kein Provider/Key\n"; return; }
-
     $pending = $db->query("SELECT sc.* FROM telephony_scheduled_calls sc WHERE sc.status = 'pending' AND sc.scheduled_at <= NOW() AND sc.retry_count < 3 ORDER BY sc.scheduled_at ASC LIMIT 20");
     if (empty($pending)) { echo "  Telefonie: Keine pending Calls\n"; return; }
-
     $adapter = match($provider) { 'retell'=>new \Glulando\Services\Adapters\RetellAdapter($apiKey), 'vapi'=>new \Glulando\Services\Adapters\VapiAdapter($apiKey), 'bland'=>new \Glulando\Services\Adapters\BlandAdapter($apiKey), default=>null };
     if (!$adapter) { echo "  Telefonie: Unbekannter Provider\n"; return; }
-
     $processed = 0; $failed = 0;
     foreach ($pending as $call) {
         $consentType = match($call->call_type) { 'reminder'=>'outbound_reminder', 'followup','webinar_followup'=>'outbound_followup', 'sales','lead_qualify'=>'outbound_sales', 'accountability'=>'outbound_accountability', default=>'outbound_followup' };
