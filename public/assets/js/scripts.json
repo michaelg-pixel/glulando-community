@@ -1,5 +1,5 @@
 {
-  "version": "20260317-v269",
+  "version": "20260317-v270",
   "scripts": [
     "app.js",
     "boot-fix.js",
@@ -28,6 +28,7 @@
     "community-avatar-patch.js",
     "chat-v2.js",
     "chat-v3.js",
+    "chat-v3-enhance.js",
     "member-telephony-chat.js",
     "member-telephony-consent.js",
     "member-tool-chat.js",
