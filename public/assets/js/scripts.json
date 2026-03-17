@@ -1,5 +1,5 @@
 {
-  "version": "20260317-v281",
+  "version": "20260317-v282",
   "scripts": [
     "app.js",
     "boot-fix.js",
@@ -144,6 +144,7 @@
     "admin-members-v2.js",
     "admin-member-actions.js",
     "admin-avatar-settings.js",
+    "admin-personal-avatar.js",
     "settings-patches.js",
     "sidebar-patches.js",
     "sidebar-label-edit.js",
