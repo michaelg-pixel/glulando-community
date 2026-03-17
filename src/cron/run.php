@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v1.6
+ * glulando.de — Cron Runner v1.7
+ * v1.7: + SpaceCreditHelper (paid spaces = free AI), + MemberContext via userId
  * v1.6: + Community Auto-Reply Queue (minutely)
  * v1.5: + Scheduled Community Posts auto-publish
  */
@@ -23,16 +24,8 @@ $mode = $argv[1] ?? 'hourly';
 $db = Database::getInstance();
 echo "  Mode: {$mode}\n";
 
-// ═══════════════════════════════════════════════════
-// MINÜTLICH (alle 1-2 Min via Crontab)
-// ═══════════════════════════════════════════════════
-if ($mode === 'minutely') {
-    processAutoReplyQueue($db);
-}
+if ($mode === 'minutely') { processAutoReplyQueue($db); }
 
-// ═══════════════════════════════════════════════════
-// STÜNDLICH
-// ═══════════════════════════════════════════════════
 if ($mode === 'hourly') {
     $activated = $db->execute(
         "UPDATE coaching_sessions cs JOIN bookings b ON b.id = cs.booking_id
@@ -55,18 +48,17 @@ if ($mode === 'hourly') {
             $mail = new \Glulando\Services\MailService();
             $mail->sendBookingReminder($r->booker_email, $r->booker_name, [
                 'slot_title' => $r->slot_title, 'date' => date('d.m.Y', strtotime($r->booked_date)),
-                'time' => $r->booked_time_start . ' – ' . $r->booked_time_end . ' Uhr',
+                'time' => $r->booked_time_start . ' - ' . $r->booked_time_end . ' Uhr',
                 'meeting_url' => $r->meeting_url ?? '',
             ], (int)($r->reminder_hours_before ?? 24), (int)$r->webapp_id);
             $db->execute("UPDATE bookings SET reminder_sent = 1 WHERE id = ?", [$r->id]);
-            echo "  Erinnerung: #{$r->id} → {$r->booker_email}\n";
+            echo "  Erinnerung: #{$r->id}\n";
         } catch (\Throwable $e) { echo "  Erinnerung Fehler #{$r->id}: " . $e->getMessage() . "\n"; }
     }
     echo "  Erinnerungen: " . count($reminders) . "\n";
 
     publishScheduledPosts($db);
     processScheduledCalls($db);
-    // Auch hier Auto-Replies verarbeiten (falls minutely nicht eingerichtet)
     processAutoReplyQueue($db);
 }
 
@@ -77,7 +69,6 @@ if ($mode === 'daily') {
     echo "  Buchungen completed: {$cb}\n";
     checkFalAiBalance($db);
     cleanupTelephonyData($db);
-    // Alte Queue-Einträge aufräumen (>7 Tage)
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
 }
@@ -86,14 +77,14 @@ if ($mode === 'weekly') { syncStripePayoutFees($db); }
 echo "  Fertig.\n";
 
 // ═══════════════════════════════════════════════════
-// v1.6: COMMUNITY AUTO-REPLY QUEUE
+// v1.7: COMMUNITY AUTO-REPLY QUEUE + SpaceCreditHelper
 // ═══════════════════════════════════════════════════
 function processAutoReplyQueue(Database $db): void
 {
-    // Nur Kommentare verarbeiten die mind. 45 Sek alt sind (natürliches Timing)
     $pending = $db->query(
         "SELECT q.*, c.content as comment_content, c.post_id, c.user_id as comment_user_id,
-                u.name as author_name, p.content as post_content
+                u.name as author_name, u.first_name as author_first_name,
+                p.content as post_content
          FROM comment_auto_reply_queue q
          JOIN comments c ON c.id = q.comment_id
          JOIN users u ON u.id = c.user_id
@@ -105,28 +96,32 @@ function processAutoReplyQueue(Database $db): void
 
     $ok = 0; $skip = 0; $fail = 0;
     foreach ($pending as $item) {
-        // Status auf processing setzen (Lock)
         $db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'", [$item->id]);
 
-        // Credit-Check (WebApp zahlt)
         try {
-            $credits = new \Glulando\Services\CreditService();
-            $cost = $credits->getCost('community_ai_comment', $item->webapp_id) ?: 1;
-            if (!$credits->webappHasCredits($item->webapp_id, $cost)) {
-                $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
-                $skip++; echo "  Auto-Reply #{$item->id}: keine Credits\n"; continue;
+            // v1.7: Paid Space = keine Credits, sonst Credit-Check
+            $isPaid = \Glulando\Services\SpaceCreditHelper::isPaidSpace((int)$item->post_id);
+
+            if (!$isPaid) {
+                $credits = new \Glulando\Services\CreditService();
+                $cost = $credits->getCost('community_ai_comment', $item->webapp_id) ?: 1;
+                if (!$credits->webappHasCredits($item->webapp_id, $cost)) {
+                    $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+                    $skip++; echo "  Auto-Reply #{$item->id}: keine Credits\n"; continue;
+                }
             }
 
-            // KI-Antwort generieren (shared Methode)
+            // v1.7: first_name bevorzugt + userId fuer MemberContext
+            $displayName = $item->author_first_name ?: $item->author_name;
             $reply = \Glulando\Controllers\CommunityAiController::buildAiReply(
-                $item->webapp_id, $item->post_content, $item->comment_content, $item->author_name
+                $item->webapp_id, $item->post_content, $item->comment_content,
+                $displayName, (int)$item->comment_user_id
             );
             if (!$reply) {
                 $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]);
                 $fail++; echo "  Auto-Reply #{$item->id}: KI leer\n"; continue;
             }
 
-            // Als Coach-Kommentar speichern (parent_id = der Kommentar)
             $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
             if (!$adminId) {
                 $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
@@ -137,24 +132,28 @@ function processAutoReplyQueue(Database $db): void
                 [$item->post_id, $adminId, $item->comment_id, $reply]
             );
             $db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$item->post_id]);
-            $credits->deductWebapp($item->webapp_id, 'community_ai_comment', "Auto-Reply Kommentar #{$item->comment_id}");
+
+            // v1.7: Credits nur abziehen wenn KEIN paid Space
+            if (!$isPaid) {
+                $credits = $credits ?? new \Glulando\Services\CreditService();
+                $credits->deductWebapp($item->webapp_id, 'community_ai_comment', "Auto-Reply #{$item->comment_id}");
+                echo "  Auto-Reply #{$item->id}: OK (Credits)\n";
+            } else {
+                echo "  Auto-Reply #{$item->id}: OK (Paid Space, free)\n";
+            }
 
             $db->execute("UPDATE comment_auto_reply_queue SET status = 'done', processed_at = NOW() WHERE id = ?", [$item->id]);
             $ok++;
-            echo "  Auto-Reply #{$item->id}: OK → Post #{$item->post_id}\n";
         } catch (\Throwable $e) {
             $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]);
             $fail++;
             echo "  Auto-Reply #{$item->id}: " . $e->getMessage() . "\n";
         }
-        usleep(300000); // 300ms Pause zwischen Anfragen
+        usleep(300000);
     }
     echo "  Auto-Reply: {$ok} ok, {$skip} skip, {$fail} fail\n";
 }
 
-// ═══════════════════════════════════════════════════
-// v1.5: SCHEDULED COMMUNITY POSTS
-// ═══════════════════════════════════════════════════
 function publishScheduledPosts(Database $db): void
 {
     $pending = $db->query("SELECT * FROM scheduled_posts WHERE status = 'scheduled' AND scheduled_at <= NOW() ORDER BY scheduled_at ASC LIMIT 50");
@@ -173,9 +172,6 @@ function publishScheduledPosts(Database $db): void
     echo "  Scheduled Posts: {$published} veroeffentlicht\n";
 }
 
-// ═══════════════════════════════════════════════════
-// v1.4: SCHEDULED CALLS
-// ═══════════════════════════════════════════════════
 function processScheduledCalls(Database $db): void
 {
     $pEnabled = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key`='telephony_enabled'");
@@ -250,5 +246,5 @@ function checkFalAiBalance(Database $db): void {
     $k=$_ENV['FAL_API_KEY']??'';if(empty($k)){echo "  fal.ai: kein Key\n";return;}
     $ch=curl_init('https://fal.run/fal-ai/billing/balance');curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_HTTPHEADER=>["Authorization: Key {$k}"],CURLOPT_TIMEOUT=>10]);$r=curl_exec($ch);$c=curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);
     if($c!==200){echo "  fal.ai: HTTP {$c}\n";return;}$d=json_decode($r,true);$bal=(float)($d['balance']??0);$thr=(float)($_ENV['FAL_BALANCE_THRESHOLD']??50);echo "  fal.ai: \${$bal}\n";
-    if($bal<$thr){try{$m=new \Glulando\Services\MailService();$m->sendRaw($_ENV['SUPERADMIN_EMAIL']??'michael@glulando.de','SuperAdmin','⚠️ fal.ai Guthaben',"<p>Aktuell: \${$bal} (Schwelle: \${$thr})</p>");}catch(\Throwable $e){}}
+    if($bal<$thr){try{$m=new \Glulando\Services\MailService();$m->sendRaw($_ENV['SUPERADMIN_EMAIL']??'michael@glulando.de','SuperAdmin','fal.ai Guthaben niedrig',"<p>Aktuell: \${$bal} (Schwelle: \${$thr})</p>");}catch(\Throwable $e){}}
 }
