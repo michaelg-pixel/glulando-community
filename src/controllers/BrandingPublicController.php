@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Branding Public Controller v1.0
+ * glulando.de — Branding Public Controller v1.1
+ * v1.1: + sidebar_labels aus webapp_settings
  * Liefert Branding-Daten fuer den Member-Bereich (readonly)
  */
 
@@ -32,6 +33,13 @@ class BrandingPublicController
 
         if (!$b) { Response::error('WebApp nicht gefunden.', 404); return; }
 
+        // Sidebar-Labels aus webapp_settings laden
+        $lblRow = $this->db->queryOne(
+            "SELECT setting_value FROM webapp_settings WHERE webapp_id = ? AND setting_key = 'sidebar_labels' LIMIT 1",
+            [$wid]
+        );
+        $sidebarLabels = $lblRow ? json_decode($lblRow->setting_value, true) : [];
+
         Response::success([
             'name' => $b->name,
             'logo_url' => $b->logo_url,
@@ -48,6 +56,7 @@ class BrandingPublicController
             'dark_mode' => (bool)$b->dark_mode,
             'custom_css' => $b->custom_css,
             'onboarding_text' => $b->onboarding_text,
+            'sidebar_labels' => $sidebarLabels ?: new \stdClass(),
         ]);
     }
 }
