@@ -1,7 +1,7 @@
 /**
  * glulando — Web Push Notification Client
  * Registriert Service Worker, fragt Permission, sendet Subscription ans Backend.
- * 20260317-v001
+ * 20260317-v002
  */
 (function() {
     'use strict';
@@ -11,7 +11,6 @@
     const PUSH_KEY = 'gl_push_asked';
     const API_BASE = '/api/v1/push';
 
-    // ── Service Worker registrieren ──
     async function registerSW() {
         try {
             const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
@@ -23,7 +22,6 @@
         }
     }
 
-    // ── VAPID Key holen ──
     async function getVapidKey() {
         try {
             const res = await fetch(API_BASE + '/vapid-key');
@@ -34,7 +32,6 @@
         }
     }
 
-    // ── Base64URL zu Uint8Array ──
     function urlB64ToUint8(base64String) {
         const padding = '='.repeat((4 - base64String.length % 4) % 4);
         const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -44,7 +41,6 @@
         return arr;
     }
 
-    // ── Subscription ans Backend senden ──
     async function sendSubscription(sub) {
         try {
             const json = sub.toJSON();
@@ -62,7 +58,6 @@
         }
     }
 
-    // ── Push abonnieren ──
     async function subscribePush(reg, vapidKey) {
         try {
             const sub = await reg.pushManager.subscribe({
@@ -77,7 +72,6 @@
         }
     }
 
-    // ── Permission-Dialog (soft ask) ──
     function showSoftAsk() {
         if (localStorage.getItem(PUSH_KEY)) return;
 
@@ -107,17 +101,20 @@
         document.getElementById('gl-push-no').onclick = () => {
             bar.remove();
             localStorage.setItem(PUSH_KEY, 'later');
-            // Nach 7 Tagen erneut fragen
             setTimeout(() => localStorage.removeItem(PUSH_KEY), 7 * 86400000);
         };
     }
 
-    // ── Init ──
-    async function init() {
-        // Nur fuer eingeloggte User
-        if (!window.GL_USER?.id) return;
+    function isLoggedIn() {
+        // State.user (app.js) oder GL_USER als Fallback
+        if (typeof State !== 'undefined' && State.user?.id) return true;
+        if (window.GL_USER?.id) return true;
+        return !!localStorage.getItem('gl_token');
+    }
 
-        // Bereits berechtigt? Dann nur SW registrieren + ggf. neu subscriben
+    async function init() {
+        if (!isLoggedIn()) return;
+
         if (Notification.permission === 'granted') {
             const reg = await registerSW();
             const key = await getVapidKey();
@@ -128,21 +125,31 @@
             return;
         }
 
-        // Noch nicht gefragt oder "spaeter" abgelaufen
         if (Notification.permission === 'default') {
-            // Soft-Ask nach 5 Sekunden (nicht sofort nerven)
             setTimeout(showSoftAsk, 5000);
         }
     }
 
-    // Starten wenn DOM bereit
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
-    } else {
-        setTimeout(init, 1000);
+    // Warten bis App gebootet ist (State.user wird async gesetzt)
+    function waitForAuth() {
+        let attempts = 0;
+        const check = () => {
+            attempts++;
+            if (isLoggedIn()) {
+                init();
+            } else if (attempts < 20) {
+                setTimeout(check, 500);
+            }
+        };
+        setTimeout(check, 2000);
     }
 
-    // ── Global API fuer Admin-Bereich ──
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', waitForAuth);
+    } else {
+        waitForAuth();
+    }
+
     window.GlPush = {
         async testPush(title, body) {
             const res = await fetch('/admin/api/push/test', {
