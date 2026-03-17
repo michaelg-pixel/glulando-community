@@ -1,5 +1,5 @@
 {
-  "version": "20260317-v284",
+  "version": "20260317-v285",
   "scripts": [
     "app.js",
     "boot-fix.js",
@@ -138,6 +138,7 @@
     "admin-course-wizard.js",
     "admin-tool-generator.js",
     "admin-notifications.js",
+    "admin-push.js",
     "admin-email-templates.js",
     "admin-onboarding-autoresponder.js",
     "admin-branding.js",
