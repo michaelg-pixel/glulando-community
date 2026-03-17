@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v2.2
+ * glulando — Admin Engagement Routes v2.3
+ * + v2.3: Space AI Config (per-space prompt, persona, RAG)
  * + v2.2: Community Spaces CRUD + Member Management
  */
 
@@ -14,6 +15,7 @@ use Glulando\Controllers\GamificationController;
 use Glulando\Controllers\ProductCatalogController;
 use Glulando\Controllers\TelephonyController;
 use Glulando\Controllers\SpacesController;
+use Glulando\Controllers\CommunityAiController;
 
 return function ($r) {
     // Community Spaces
@@ -25,6 +27,9 @@ return function ($r) {
     $r->post('/spaces/{id}/members', [SpacesController::class, 'adminAddMember']);
     $r->delete('/spaces/{id}/members/{userId}', [SpacesController::class, 'adminRemoveMember']);
     $r->post('/spaces/{id}/regen-invite', [SpacesController::class, 'adminRegenInvite']);
+    // v2.3: Space-spezifische KI-Config
+    $r->get('/spaces/{id}/ai-config', [CommunityAiController::class, 'getSpaceAiConfig']);
+    $r->post('/spaces/{id}/ai-config', [CommunityAiController::class, 'saveSpaceAiConfig']);
 
     // Coaching Agent Config
     $r->get('/coaching/agent-config', [CoachingAgentController::class, 'getConfig']);
