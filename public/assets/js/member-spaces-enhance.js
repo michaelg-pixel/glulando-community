@@ -1,5 +1,6 @@
 /**
- * member-spaces-enhance.js — Space Composer Enhancements v1.0
+ * member-spaces-enhance.js — Space Composer Enhancements v1.1
+ * v1.1: + Upload-Endpoint auf Member-Route geaendert (/upload/image statt /admin/upload/image)
  * Bild-Upload (alle), Video-Upload (Admin), Link-Einfuegen (Admin), Voice-Button
  * Abhaengig von: member-spaces.js (muss vorher laden)
  */
@@ -25,14 +26,14 @@ function injectComposerButtons(){
         Toast.info('Bild wird hochgeladen...');
         const fd = new FormData(); fd.append('file',file); fd.append('purpose','post');
         try {
-            const res = await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
+            const res = await fetch(API.base+'/upload/image',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
             const d = await res.json();
             if(res.ok && d.data?.url){
                 window.__spaceMediaUrl = d.data.url;
                 const prev = document.getElementById('sp-preview-img');
                 if(prev){ prev.src = d.data.url; document.getElementById('sp-media-preview').style.display='block'; }
                 Toast.success('Bereit!');
-            } else Toast.error('Upload fehlgeschlagen');
+            } else Toast.error(d.message||'Upload fehlgeschlagen');
         } catch{ Toast.error('Upload-Fehler'); }
         e.target.value = '';
     });
@@ -53,7 +54,7 @@ function injectComposerButtons(){
             Toast.info('Video wird hochgeladen...');
             const fd = new FormData(); fd.append('file',file); fd.append('purpose','post_video');
             try {
-                const res = await fetch(API.base+'/admin/upload/media',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
+                const res = await fetch(API.base+'/upload/media',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
                 const d = await res.json();
                 if(res.ok && d.data?.url){
                     window.__spaceVideoUrl = d.data.url;
