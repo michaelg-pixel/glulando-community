@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Branding Public Controller v1.1
- * v1.1: + sidebar_labels aus webapp_settings
+ * glulando.de — Branding Public Controller v1.2
+ * v1.2: + Push-Banner Customization Daten fuer Member-Bereich
  * Liefert Branding-Daten fuer den Member-Bereich (readonly)
  */
 
@@ -28,7 +28,11 @@ class BrandingPublicController
         $b = $this->db->queryOne(
             "SELECT name, logo_url, favicon_url, primary_color, secondary_color, accent_color,
                     font_family, welcome_message, login_bg_url, footer_links, social_links,
-                    powered_by_visible, dark_mode, custom_css, onboarding_text
+                    powered_by_visible, dark_mode, custom_css, onboarding_text,
+                    push_banner_enabled, push_banner_title, push_banner_text,
+                    push_banner_btn_text, push_banner_btn_emoji, push_banner_bg_color,
+                    push_banner_text_color, push_banner_btn_color, push_banner_btn_text_color,
+                    push_banner_image_url, push_banner_icon
              FROM webapps WHERE id = ?", [$wid]);
 
         if (!$b) { Response::error('WebApp nicht gefunden.', 404); return; }
@@ -57,6 +61,19 @@ class BrandingPublicController
             'custom_css' => $b->custom_css,
             'onboarding_text' => $b->onboarding_text,
             'sidebar_labels' => $sidebarLabels ?: new \stdClass(),
+            'push_banner' => [
+                'enabled' => (bool)($b->push_banner_enabled ?? true),
+                'title' => $b->push_banner_title ?? 'Verpasse keine wichtigen Updates mehr!',
+                'text' => $b->push_banner_text ?? '',
+                'btn_text' => $b->push_banner_btn_text ?? 'Jetzt aktivieren',
+                'btn_emoji' => $b->push_banner_btn_emoji ?? '✅',
+                'bg_color' => $b->push_banner_bg_color ?? '#4F46E5',
+                'text_color' => $b->push_banner_text_color ?? '#FFFFFF',
+                'btn_color' => $b->push_banner_btn_color ?? '#FFFFFF',
+                'btn_text_color' => $b->push_banner_btn_text_color ?? '#4F46E5',
+                'image_url' => $b->push_banner_image_url,
+                'icon' => $b->push_banner_icon ?? '🔔',
+            ],
         ]);
     }
 }
