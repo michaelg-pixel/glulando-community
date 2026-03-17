@@ -1,5 +1,5 @@
 {
-  "version": "20260317-v267",
+  "version": "20260317-v268",
   "scripts": [
     "app.js",
     "boot-fix.js",
@@ -40,6 +40,7 @@
     "member-chat-rooms-invite.js",
     "member-chat-rooms-sidebar.js",
     "member-chat-rooms-feed.js",
+    "member-spaces.js",
     "coaching-room.js",
     "admin-coaching-setup.js",
     "admin-coaching-agent.js",
@@ -135,6 +136,7 @@
     "admin-email-templates.js",
     "admin-onboarding-autoresponder.js",
     "admin-branding.js",
+    "admin-spaces.js",
     "admin-patches.js",
     "admin-members-v2.js",
     "admin-member-actions.js",
