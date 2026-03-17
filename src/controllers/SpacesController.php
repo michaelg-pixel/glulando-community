@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v1.2
- * v1.2: + memberFeed returns my_reaction, reaction_counts per post
+ * glulando.de — Community Spaces Controller v1.3
+ * v1.3: + Silent auto-join for free spaces in memberFeed
+ *        + memberJoin returns success on 409 (idempotent)
  */
 namespace Glulando\Controllers;
 
@@ -143,6 +144,7 @@ class SpacesController
         Response::success(['spaces' => $spaces, 'days_since_join' => $daysSince]);
     }
 
+    /** Idempotent join — returns success even if already member */
     public function memberJoin(array $params): void
     {
         [$user, $webapp] = $this->auth();
@@ -150,8 +152,10 @@ class SpacesController
         $d = $this->json();
         $space = $this->db->queryOne("SELECT * FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$id, $webapp->id]);
         if (!$space) Response::error('Space nicht gefunden.', 404);
+
         $exists = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ?", [$id, $user->sub]);
-        if ($exists) Response::error('Du bist bereits Mitglied.', 409);
+        if ($exists) { Response::success(null, 'Bereits Mitglied.'); return; }
+
         if ($space->access_type === 'invite') {
             $code = trim($d['invite_code'] ?? '');
             if ($code !== $space->invite_code) Response::error('Ungueltiger Einladungscode.', 403);
@@ -178,8 +182,16 @@ class SpacesController
         $id = (int)($params['id'] ?? 0);
         $space = $this->db->queryOne("SELECT * FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$id, $webapp->id]);
         if (!$space) Response::error('Space nicht gefunden.', 404);
+
         $isMember = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ?", [$id, $user->sub]);
-        if ($space->access_type !== 'free' && !$isMember) Response::error('Kein Zugang.', 403);
+
+        // Silent auto-join for free spaces
+        if (!$isMember && $space->access_type === 'free') {
+            $this->db->insert("INSERT INTO community_space_members (space_id, user_id) VALUES (?, ?)", [$id, $user->sub]);
+            $isMember = true;
+        }
+
+        if (!$isMember) Response::error('Kein Zugang.', 403);
 
         $page = max(1, (int)($_GET['page'] ?? 1));
         $limit = 20; $offset = ($page - 1) * $limit;
@@ -196,10 +208,8 @@ class SpacesController
         $myReactions = []; $reactionCounts = [];
         if (!empty($postIds)) {
             $ph = implode(',', array_fill(0, count($postIds), '?'));
-            // Eigene Reaktion pro Post
             $rows = $this->db->query("SELECT post_id, reaction_type FROM likes WHERE user_id = ? AND post_id IN ({$ph})", array_merge([$user->sub], $postIds));
             foreach ($rows as $r) $myReactions[$r->post_id] = $r->reaction_type;
-            // Alle Reaktionszaehler
             $rows = $this->db->query("SELECT post_id, reaction_type, COUNT(*) as cnt FROM likes WHERE post_id IN ({$ph}) GROUP BY post_id, reaction_type", $postIds);
             foreach ($rows as $r) $reactionCounts[$r->post_id][$r->reaction_type] = (int)$r->cnt;
         }
