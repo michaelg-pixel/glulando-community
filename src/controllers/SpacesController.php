@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v1.4
- * v1.4: + image_url support (admin upload)
+ * glulando.de — Community Spaces Controller v1.5
+ * v1.5: Free space shows general posts (space_id IS NULL) too
  */
 namespace Glulando\Controllers;
 
@@ -124,7 +124,10 @@ class SpacesController
         $spaces = $this->db->query(
             "SELECT s.id, s.name, s.slug, s.description, s.icon, s.color, s.image_url, s.access_type, s.price_eur, s.price_interval, s.credit_cost, s.credit_interval, s.drip_days, s.is_archived,
                     (SELECT COUNT(*) FROM community_space_members WHERE space_id = s.id) as member_count,
-                    (SELECT COUNT(*) FROM posts WHERE space_id = s.id) as post_count,
+                    (CASE WHEN s.access_type = 'free'
+                        THEN (SELECT COUNT(*) FROM posts WHERE (space_id = s.id OR space_id IS NULL) AND webapp_id = s.webapp_id)
+                        ELSE (SELECT COUNT(*) FROM posts WHERE space_id = s.id)
+                    END) as post_count,
                     (SELECT id FROM community_space_members WHERE space_id = s.id AND user_id = ?) as my_membership
              FROM community_spaces s WHERE s.webapp_id = ? AND s.status = 'active' ORDER BY s.sort_order ASC",
             [$user->sub, $webapp->id]
@@ -168,7 +171,26 @@ class SpacesController
         if (!$isMember) Response::error('Kein Zugang.', 403);
 
         $page = max(1, (int)($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit;
-        $posts = $this->db->query("SELECT p.*, u.name, u.first_name, u.last_name, u.avatar_url, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.space_id = ? AND p.webapp_id = ? ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?", [$id, $webapp->id, $limit, $offset]);
+
+        // Free spaces also show general community posts (space_id IS NULL)
+        if ($space->access_type === 'free') {
+            $posts = $this->db->query(
+                "SELECT p.*, u.name, u.first_name, u.last_name, u.avatar_url, u.role as author_role
+                 FROM posts p JOIN users u ON u.id = p.user_id
+                 WHERE (p.space_id = ? OR p.space_id IS NULL) AND p.webapp_id = ?
+                 ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?",
+                [$id, $webapp->id, $limit, $offset]
+            );
+        } else {
+            $posts = $this->db->query(
+                "SELECT p.*, u.name, u.first_name, u.last_name, u.avatar_url, u.role as author_role
+                 FROM posts p JOIN users u ON u.id = p.user_id
+                 WHERE p.space_id = ? AND p.webapp_id = ?
+                 ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?",
+                [$id, $webapp->id, $limit, $offset]
+            );
+        }
+
         $postIds = array_column($posts, 'id');
         $myReactions = []; $reactionCounts = [];
         if (!empty($postIds)) {
