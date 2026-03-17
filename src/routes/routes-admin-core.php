@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v1.2
- * UPDATE 16.03.2026: Member Actions (credits, password, notes, mail)
+ * glulando — Admin Core Routes v1.3
+ * v1.3: + Sidebar Labels (GET/POST /settings/sidebar-labels)
+ * v1.2: Member Actions (credits, password, notes, mail)
  */
 
 use Glulando\Controllers\AdminController;
@@ -15,6 +16,7 @@ use Glulando\Controllers\UploadController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\NotificationController;
 use Glulando\Controllers\BrandingController;
+use Glulando\Controllers\SidebarLabelController;
 
 return function ($r) {
     // Tenants
@@ -48,6 +50,8 @@ return function ($r) {
     $r->delete('/members/{id}', [CustomerAdminController::class, 'deleteMember']);
 
     // Settings
+    $r->get('/settings/sidebar-labels', [SidebarLabelController::class, 'get']);
+    $r->post('/settings/sidebar-labels', [SidebarLabelController::class, 'save']);
     $r->get('/settings/general', [CustomerAdminController::class, 'getGeneralSettings']);
     $r->patch('/settings/general', [CustomerAdminController::class, 'updateGeneralSettings']);
     $r->get('/settings/api-keys', [CustomerAdminController::class, 'getApiKeys']);
