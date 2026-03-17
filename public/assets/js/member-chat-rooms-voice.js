@@ -1,6 +1,7 @@
 /**
- * glulando — Chat Rooms Voice Patch v1.0
- * Ersetzt SpeechRecognition durch echte Audio-Aufnahme (MediaRecorder API)
+ * glulando — Chat Rooms Voice Patch v1.1
+ * v1.1: __crUpdateLastId nach Voice-POST (verhindert Doppel-Anzeige durch Polling)
+ * v1.0: Ersetzt SpeechRecognition durch echte Audio-Aufnahme (MediaRecorder API)
  * iOS-kompatibel (audio/mp4), max 60s, Upload via /api/v1/upload/voice (Base64)
  */
 (function () {
@@ -67,6 +68,12 @@
             });
             if (postRes.ok) {
                 safeToast('success', 'Sprachnachricht gesendet!');
+                // v1.1: lastId updaten damit Polling diese Nachricht nicht nochmal anhaengt
+                try {
+                    var postData = await postRes.json();
+                    var newId = postData && postData.message && postData.message.id;
+                    if (newId && typeof window.__crUpdateLastId === 'function') window.__crUpdateLastId(newId);
+                } catch (e) {}
             } else {
                 safeToast('error', 'Senden fehlgeschlagen');
             }
@@ -166,7 +173,6 @@
         existing.addEventListener('click', function (e) {
             e.stopPropagation();
             if (!window.MediaRecorder) {
-                // Fallback: SpeechRecognition bleibt aktiv (aus media.js)
                 return;
             }
             var state = existing.dataset.vrState;
@@ -177,7 +183,6 @@
             }
         });
 
-        // Long-press = Abbrechen ohne Senden
         var pressTimer = null;
         existing.addEventListener('touchstart', function () {
             pressTimer = setTimeout(function () {
@@ -190,14 +195,12 @@
         existing.addEventListener('touchend', function () { clearTimeout(pressTimer); }, { passive: true });
     }
 
-    // ── Cleanup bei Navigation ──
     document.addEventListener('click', function (e) {
         if (e.target.closest('a[data-link]') && recState.running) {
             stopRecording(null, false);
         }
     });
 
-    // ── CSS Ergänzung ──
     var s = document.createElement('style');
     s.textContent =
         '.cr-voice-btn[data-vr-state="recording"]{background:rgba(239,68,68,.2)!important;animation:cr-pulse 1.2s infinite!important}'
