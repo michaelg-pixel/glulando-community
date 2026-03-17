@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Branding Controller v1.3
- * v1.3: + custom_css, dark_mode, onboarding_text, login_bg_url in frontend
+ * glulando.de — Branding Controller v1.4
+ * v1.4: + Push-Banner Customization (Farben, Texte, Emoji, Bild)
  */
 
 namespace Glulando\Controllers;
@@ -26,7 +26,11 @@ class BrandingController
             "SELECT name, logo_url, favicon_url, primary_color, secondary_color, accent_color,
                     footer_links, social_links, font_family, welcome_message, login_bg_url,
                     sender_name, reply_to_email, powered_by_visible, subdomain,
-                    custom_css, dark_mode, onboarding_text
+                    custom_css, dark_mode, onboarding_text,
+                    push_banner_enabled, push_banner_title, push_banner_text,
+                    push_banner_btn_text, push_banner_btn_emoji, push_banner_bg_color,
+                    push_banner_text_color, push_banner_btn_color, push_banner_btn_text_color,
+                    push_banner_image_url, push_banner_icon
              FROM webapps WHERE id = ?", [$wid]);
         if (empty($row)) { Response::error('WebApp nicht gefunden.', 404); return; }
 
@@ -34,6 +38,7 @@ class BrandingController
         $b->footer_links = json_decode($b->footer_links ?: '[]', false);
         $b->social_links = json_decode($b->social_links ?: '{}', false);
         $b->dark_mode = (bool)$b->dark_mode;
+        $b->push_banner_enabled = (bool)($b->push_banner_enabled ?? true);
 
         $domains = $this->db->query(
             "SELECT id, domain, slot, verified, ssl_status FROM custom_domains WHERE webapp_id = ? ORDER BY slot", [$wid]);
@@ -55,7 +60,7 @@ class BrandingController
             $sets[] = "name = ?"; $vals[] = $name;
         }
 
-        foreach (['logo_url','favicon_url','login_bg_url'] as $f) {
+        foreach (['logo_url','favicon_url','login_bg_url','push_banner_image_url'] as $f) {
             if (isset($data[$f])) {
                 $v = trim($data[$f]);
                 if ($v !== '' && !$this->isValidImageUrl($v)) {
@@ -65,7 +70,9 @@ class BrandingController
             }
         }
 
-        foreach (['primary_color','secondary_color','accent_color'] as $c) {
+        foreach (['primary_color','secondary_color','accent_color',
+                   'push_banner_bg_color','push_banner_text_color',
+                   'push_banner_btn_color','push_banner_btn_text_color'] as $c) {
             if (isset($data[$c])) {
                 if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $data[$c])) {
                     Response::error("Ungueltiger Farbcode fuer {$c}.", 422); return;
@@ -103,10 +110,22 @@ class BrandingController
             $sets[] = "social_links = ?"; $vals[] = json_encode($social, JSON_UNESCAPED_UNICODE);
         }
 
-        foreach (['welcome_message','sender_name','onboarding_text'] as $f) {
+        // Text fields with max lengths
+        $textFields = [
+            'welcome_message' => 500, 'sender_name' => 100, 'onboarding_text' => 500,
+            'push_banner_title' => 200, 'push_banner_text' => 500,
+            'push_banner_btn_text' => 100
+        ];
+        foreach ($textFields as $f => $max) {
             if (isset($data[$f])) {
-                $max = $f === 'sender_name' ? 100 : 500;
                 $sets[] = "{$f} = ?"; $vals[] = mb_substr(trim($data[$f]), 0, $max);
+            }
+        }
+
+        // Emoji fields (icon + button emoji)
+        foreach (['push_banner_icon','push_banner_btn_emoji'] as $f) {
+            if (isset($data[$f])) {
+                $sets[] = "{$f} = ?"; $vals[] = mb_substr(trim($data[$f]), 0, 10);
             }
         }
 
@@ -118,12 +137,11 @@ class BrandingController
             $sets[] = "reply_to_email = ?"; $vals[] = $email ?: null;
         }
 
-        if (isset($data['powered_by_visible'])) {
-            $sets[] = "powered_by_visible = ?"; $vals[] = $data['powered_by_visible'] ? 1 : 0;
-        }
-
-        if (isset($data['dark_mode'])) {
-            $sets[] = "dark_mode = ?"; $vals[] = $data['dark_mode'] ? 1 : 0;
+        // Boolean fields
+        foreach (['powered_by_visible','dark_mode','push_banner_enabled'] as $f) {
+            if (isset($data[$f])) {
+                $sets[] = "{$f} = ?"; $vals[] = $data[$f] ? 1 : 0;
+            }
         }
 
         if (isset($data['custom_css'])) {
