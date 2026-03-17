@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v1.0
- * Access types: free, paid, credits, drip, invite
+ * glulando.de — Community Spaces Controller v1.1
+ * v1.1: + memberFeed returns liked_by_me, members avatars
  */
 namespace Glulando\Controllers;
 
@@ -199,7 +199,6 @@ class SpacesController
         }
 
         if ($space->access_type === 'paid') {
-            // TODO: Stripe checkout session erstellen
             Response::error('Bezahlte Spaces sind noch nicht aktiviert.', 501);
         }
 
@@ -234,7 +233,6 @@ class SpacesController
         [$user, $webapp] = $this->auth();
         $id = (int)($params['id'] ?? 0);
 
-        // Access check
         $space = $this->db->queryOne("SELECT * FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$id, $webapp->id]);
         if (!$space) Response::error('Space nicht gefunden.', 404);
 
@@ -246,13 +244,56 @@ class SpacesController
         $offset = ($page - 1) * $limit;
 
         $posts = $this->db->query(
-            "SELECT p.*, u.name, u.first_name, u.last_name, u.email, u.avatar_url
+            "SELECT p.*, u.name, u.first_name, u.last_name, u.email, u.avatar_url, u.role as author_role
              FROM posts p JOIN users u ON u.id = p.user_id
              WHERE p.space_id = ? AND p.webapp_id = ?
              ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?",
             [$id, $webapp->id, $limit, $offset]
         );
-        Response::success(['posts' => $posts, 'space' => $space]);
+
+        // Likes des aktuellen Users
+        $postIds = array_column($posts, 'id');
+        $myLikes = [];
+        if (!empty($postIds)) {
+            $ph = implode(',', array_fill(0, count($postIds), '?'));
+            $rows = $this->db->query(
+                "SELECT post_id FROM likes WHERE user_id = ? AND post_id IN ({$ph})",
+                array_merge([$user->sub], $postIds)
+            );
+            foreach ($rows as $r) $myLikes[$r->post_id] = true;
+        }
+
+        $formattedPosts = array_map(function($p) use ($user, $myLikes) {
+            return [
+                'id' => $p->id, 'user_id' => $p->user_id, 'content' => $p->content,
+                'image_url' => $p->image_url, 'media_url' => $p->media_url, 'media_type' => $p->media_type,
+                'likes_count' => (int)$p->likes_count, 'comments_count' => (int)$p->comments_count,
+                'is_pinned' => (bool)$p->is_pinned, 'created_at' => $p->created_at,
+                'is_mine' => (int)$p->user_id === (int)$user->sub,
+                'liked_by_me' => isset($myLikes[$p->id]),
+                'author' => [
+                    'name' => $p->first_name ? trim($p->first_name . ' ' . $p->last_name) : $p->name,
+                    'avatar' => $p->avatar_url, 'role' => $p->author_role
+                ]
+            ];
+        }, $posts);
+
+        // Mitglieder-Avatare (letzte 8)
+        $members = $this->db->query(
+            "SELECT u.id, u.name, u.first_name, u.last_name, u.avatar_url
+             FROM community_space_members sm JOIN users u ON u.id = sm.user_id
+             WHERE sm.space_id = ? ORDER BY sm.joined_at DESC LIMIT 8",
+            [$id]
+        );
+        $memberCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM community_space_members WHERE space_id = ?", [$id]);
+
+        Response::success([
+            'posts' => $formattedPosts,
+            'space' => $space,
+            'members' => $members,
+            'member_count' => (int)($memberCount->cnt ?? 0),
+            'current_user_id' => (int)$user->sub
+        ]);
     }
 
     // ═══════ Helpers ═══════════════════════════════════
