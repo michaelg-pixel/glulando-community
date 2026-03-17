@@ -1,8 +1,9 @@
 {
-  "version": "20260317-v264",
+  "version": "20260317-v265",
   "scripts": [
     "app.js",
     "boot-fix.js",
+    "crm-admin-only-patch.js",
     "member-branding.js",
     "toast-fix.js",
     "guest-mode.js",
