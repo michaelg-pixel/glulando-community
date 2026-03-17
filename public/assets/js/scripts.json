@@ -1,7 +1,8 @@
 {
-  "version": "20260317-v255",
+  "version": "20260317-v256",
   "scripts": [
     "app.js",
+    "member-branding.js",
     "toast-fix.js",
     "guest-mode.js",
     "pages.js",
