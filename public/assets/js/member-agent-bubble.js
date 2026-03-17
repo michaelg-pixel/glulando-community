@@ -1,5 +1,6 @@
 /**
- * glulando — Floating Agent Bubble v1.8
+ * glulando — Floating Agent Bubble v1.9
+ * v1.9: Hide on /spaces pages (community discussion focus)
  * v1.8: Fix message order — chronological (question first, answer below)
  * v1.7: Generous voice input — continuous mode, 5s silence timeout (think like a human)
  */
@@ -339,7 +340,7 @@ Router.resolve = async function() {
     const isImmersive = document.body.classList.contains('gl-immersive');
     const isPublic = ['/login','/register','/signup','/forgot-password','/reset-password','/guest'].includes(path);
     const isMember = State.user?.role === 'member' || (!isAdmin && isAuth);
-    const isHiddenPage = ['/dashboard', '/onboarding', '/chat'].includes(path);
+    const isHiddenPage = ['/dashboard', '/onboarding', '/chat'].includes(path) || path.startsWith('/spaces');
 
     if (isAuth && isMember && !isImmersive && !isPublic && !isAdmin && !isHiddenPage) {
         if (!AgentBubble.initialized) AgentBubble.render();
