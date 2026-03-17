@@ -20,12 +20,8 @@
 
     async function registerSW() {
         try {
-            const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-            return reg;
-        } catch (e) {
-            console.warn('[Push] SW registration failed:', e);
-            return null;
-        }
+            return await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        } catch (e) { return null; }
     }
 
     async function getVapidKey() {
@@ -49,11 +45,10 @@
         try {
             const json = sub.toJSON();
             await fetch(API_BASE + '/subscribe', {
-                method: 'POST',
-                headers: authHeaders(),
+                method: 'POST', headers: authHeaders(),
                 body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys })
             });
-        } catch (e) { console.warn('[Push] Subscribe fehlgeschlagen:', e); }
+        } catch (e) {}
     }
 
     async function subscribePush(reg, vapidKey) {
@@ -80,8 +75,7 @@
                 display:flex;align-items:center;gap:16px;
                 box-shadow:0 -4px 24px rgba(79,70,229,.5);
                 border-top:2px solid rgba(255,255,255,.2);
-                flex-wrap:wrap;
-            ">
+                flex-wrap:wrap;">
                 <div style="font-size:28px;flex-shrink:0">&#128276;</div>
                 <div style="flex:1;min-width:200px">
                     <div style="font-weight:700;font-size:15px;margin-bottom:3px">
@@ -95,14 +89,12 @@
                     background:#fff;color:#4f46e5;border:none;
                     padding:10px 22px;border-radius:8px;cursor:pointer;
                     font-size:14px;font-weight:700;white-space:nowrap;
-                    box-shadow:0 2px 8px rgba(0,0,0,.2);
-                    flex-shrink:0;
-                ">&#9989; Jetzt aktivieren</button>
+                    box-shadow:0 2px 8px rgba(0,0,0,.2);flex-shrink:0;">
+                    &#9989; Jetzt aktivieren</button>
                 <button id="gl-push-no" style="
                     background:transparent;color:rgba(255,255,255,.6);
                     border:none;cursor:pointer;font-size:12px;
-                    white-space:nowrap;flex-shrink:0;
-                ">Nein danke</button>
+                    white-space:nowrap;flex-shrink:0;">Nein danke</button>
             </div>`;
         document.body.appendChild(bar);
 
@@ -128,7 +120,6 @@
 
     async function init() {
         if (!isLoggedIn()) return;
-
         if (Notification.permission === 'granted') {
             const reg = await registerSW();
             const key = await getVapidKey();
@@ -138,10 +129,7 @@
             }
             return;
         }
-
-        if (Notification.permission === 'default') {
-            setTimeout(showSoftAsk, 5000);
-        }
+        if (Notification.permission === 'default') setTimeout(showSoftAsk, 5000);
     }
 
     function waitForAuth() {
