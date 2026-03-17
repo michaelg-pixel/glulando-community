@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Branding Controller v1.2
- * v1.2: allow relative upload paths (/uploads/...)
+ * glulando.de — Branding Controller v1.3
+ * v1.3: + custom_css, dark_mode, onboarding_text, login_bg_url in frontend
  */
 
 namespace Glulando\Controllers;
@@ -25,13 +25,15 @@ class BrandingController
         $row = $this->db->query(
             "SELECT name, logo_url, favicon_url, primary_color, secondary_color, accent_color,
                     footer_links, social_links, font_family, welcome_message, login_bg_url,
-                    sender_name, reply_to_email, powered_by_visible, subdomain
+                    sender_name, reply_to_email, powered_by_visible, subdomain,
+                    custom_css, dark_mode, onboarding_text
              FROM webapps WHERE id = ?", [$wid]);
         if (empty($row)) { Response::error('WebApp nicht gefunden.', 404); return; }
 
         $b = $row[0];
         $b->footer_links = json_decode($b->footer_links ?: '[]', false);
         $b->social_links = json_decode($b->social_links ?: '{}', false);
+        $b->dark_mode = (bool)$b->dark_mode;
 
         $domains = $this->db->query(
             "SELECT id, domain, slot, verified, ssl_status FROM custom_domains WHERE webapp_id = ? ORDER BY slot", [$wid]);
@@ -53,7 +55,6 @@ class BrandingController
             $sets[] = "name = ?"; $vals[] = $name;
         }
 
-        // Logo, Favicon, Login-BG — accept full URLs AND relative /uploads/ paths
         foreach (['logo_url','favicon_url','login_bg_url'] as $f) {
             if (isset($data[$f])) {
                 $v = trim($data[$f]);
@@ -102,9 +103,10 @@ class BrandingController
             $sets[] = "social_links = ?"; $vals[] = json_encode($social, JSON_UNESCAPED_UNICODE);
         }
 
-        foreach (['welcome_message','sender_name'] as $f) {
+        foreach (['welcome_message','sender_name','onboarding_text'] as $f) {
             if (isset($data[$f])) {
-                $sets[] = "{$f} = ?"; $vals[] = mb_substr(trim($data[$f]), 0, $f === 'welcome_message' ? 500 : 100);
+                $max = $f === 'sender_name' ? 100 : 500;
+                $sets[] = "{$f} = ?"; $vals[] = mb_substr(trim($data[$f]), 0, $max);
             }
         }
 
@@ -120,6 +122,15 @@ class BrandingController
             $sets[] = "powered_by_visible = ?"; $vals[] = $data['powered_by_visible'] ? 1 : 0;
         }
 
+        if (isset($data['dark_mode'])) {
+            $sets[] = "dark_mode = ?"; $vals[] = $data['dark_mode'] ? 1 : 0;
+        }
+
+        if (isset($data['custom_css'])) {
+            $css = mb_substr(trim($data['custom_css']), 0, 5000);
+            $sets[] = "custom_css = ?"; $vals[] = $css ?: null;
+        }
+
         if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; }
 
         $vals[] = $wid;
@@ -129,7 +140,6 @@ class BrandingController
 
     private function isValidImageUrl(string $v): bool
     {
-        // Allow full URLs (https://...) and relative local uploads (/uploads/...)
         if (filter_var($v, FILTER_VALIDATE_URL)) return true;
         if (preg_match('#^/uploads/[a-zA-Z0-9_./-]+$#', $v)) return true;
         return false;
