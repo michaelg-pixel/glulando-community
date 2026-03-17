@@ -1,6 +1,7 @@
 /**
- * glulando — Web Push Notification Client
- * 20260317-v004
+ * glulando — Web Push Notification Client v2.0
+ * v2.0: Dynamic Push-Banner from Branding Config
+ * 20260317-v005
  */
 (function() {
     'use strict';
@@ -62,37 +63,68 @@
         } catch (e) { return false; }
     }
 
-    function showSoftAsk() {
+    /** Load push banner config from branding endpoint */
+    async function loadBannerConfig() {
+        try {
+            const res = await fetch('/api/v1/webapp/branding', { headers: authHeaders() });
+            const d = await res.json();
+            return d?.data?.push_banner || null;
+        } catch (e) { return null; }
+    }
+
+    function esc(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+    async function showSoftAsk() {
         if (localStorage.getItem(PUSH_KEY)) return;
+
+        const cfg = await loadBannerConfig();
+
+        // If banner explicitly disabled by admin
+        if (cfg && cfg.enabled === false) return;
+
+        // Defaults
+        const title    = cfg?.title      || 'Verpasse keine wichtigen Updates mehr!';
+        const text     = cfg?.text       || 'Neue Kurse, Webinare & exklusive Angebote \u2014 direkt auf dein Ger\u00e4t. Kostenlos & jederzeit abschaltbar.';
+        const btnText  = cfg?.btn_text   || 'Jetzt aktivieren';
+        const btnEmoji = cfg?.btn_emoji  || '\u2705';
+        const bgColor  = cfg?.bg_color   || '#4f46e5';
+        const txtColor = cfg?.text_color || '#FFFFFF';
+        const btnColor = cfg?.btn_color  || '#FFFFFF';
+        const btnTxtC  = cfg?.btn_text_color || '#4f46e5';
+        const iconEmoji= cfg?.icon       || '\uD83D\uDD14';
+        const imageUrl = cfg?.image_url  || '';
 
         const bar = document.createElement('div');
         bar.id = 'gl-push-bar';
         bar.innerHTML = `
             <div style="
                 position:fixed;bottom:0;left:0;right:0;z-index:99999;
-                background:linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%);
-                color:#fff;padding:18px 24px;
+                background:${bgColor};
+                color:${txtColor};padding:18px 24px;
                 display:flex;align-items:center;gap:16px;
-                box-shadow:0 -4px 24px rgba(79,70,229,.5);
+                box-shadow:0 -4px 24px rgba(0,0,0,.3);
                 border-top:2px solid rgba(255,255,255,.2);
                 flex-wrap:wrap;">
-                <div style="font-size:28px;flex-shrink:0">&#128276;</div>
+                ${imageUrl
+                    ? `<img src="${esc(imageUrl)}" style="height:48px;width:48px;object-fit:cover;border-radius:8px;flex-shrink:0;" alt="">`
+                    : `<div style="font-size:28px;flex-shrink:0">${iconEmoji}</div>`
+                }
                 <div style="flex:1;min-width:200px">
-                    <div style="font-weight:700;font-size:15px;margin-bottom:3px">
-                        Verpasse keine wichtigen Updates mehr!
+                    <div style="font-weight:700;font-size:15px;margin-bottom:3px;color:${txtColor}">
+                        ${esc(title)}
                     </div>
-                    <div style="font-size:13px;opacity:.85">
-                        Neue Kurse, Webinare &amp; exklusive Angebote &mdash; direkt auf dein Ger&auml;t. Kostenlos &amp; jederzeit abschaltbar.
+                    <div style="font-size:13px;opacity:.85;color:${txtColor}">
+                        ${esc(text)}
                     </div>
                 </div>
                 <button id="gl-push-yes" style="
-                    background:#fff;color:#4f46e5;border:none;
+                    background:${btnColor};color:${btnTxtC};border:none;
                     padding:10px 22px;border-radius:8px;cursor:pointer;
                     font-size:14px;font-weight:700;white-space:nowrap;
                     box-shadow:0 2px 8px rgba(0,0,0,.2);flex-shrink:0;">
-                    &#9989; Jetzt aktivieren</button>
+                    ${btnEmoji} ${esc(btnText)}</button>
                 <button id="gl-push-no" style="
-                    background:transparent;color:rgba(255,255,255,.6);
+                    background:transparent;color:${txtColor};opacity:.6;
                     border:none;cursor:pointer;font-size:12px;
                     white-space:nowrap;flex-shrink:0;">Nein danke</button>
             </div>`;
