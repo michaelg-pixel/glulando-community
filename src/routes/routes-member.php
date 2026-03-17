@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v5.4 (Auth Required)
+ * glulando — Member Routes v5.5 (Auth Required)
+ * v5.5: + /chat/stream SSE endpoint (ChatStreamController)
  * v5.4: + Community Spaces (list, join, feed per space)
  * v5.3: + /webapp/branding endpoint (BrandingPublicController)
  */
@@ -12,6 +13,7 @@ use Glulando\Controllers\BrandingPublicController;
 use Glulando\Controllers\FeatureController;
 use Glulando\Controllers\OnboardingController;
 use Glulando\Controllers\ChatController;
+use Glulando\Controllers\ChatStreamController;
 use Glulando\Controllers\ChatRoomController;
 use Glulando\Controllers\ChatRoomMessageController;
 use Glulando\Controllers\ChatRoomInviteController;
@@ -101,6 +103,7 @@ return function ($router) {
         $r->post('/onboarding/quick-win', [OnboardingController::class, 'quickWin']);
         $r->post('/onboarding/reset', [OnboardingController::class, 'reset']);
 
+        $r->post('/chat/stream', [ChatStreamController::class, 'stream']);
         $r->post('/chat/message', [ChatController::class, 'message']);
         $r->post('/chat/upload-image', [ChatController::class, 'uploadImage']);
         $r->get('/chat/history', [ChatController::class, 'history']);
