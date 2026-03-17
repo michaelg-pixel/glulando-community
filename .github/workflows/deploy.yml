@@ -7,33 +7,16 @@ on:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USERNAME }}
-          key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.SSH_PORT }}
-          script: |
-            cd /home/glulando-deploy/htdocs/glulando.de
-            
-            # Falls noch kein Git-Repo: Clone
-            if [ ! -d ".git" ]; then
-              git clone https://github.com/michaelg-pixel/glulando-community.git .
-            fi
-            
-            # Pull latest changes
-            git fetch origin main
-            git reset --hard origin/main
-            # Composer Dependencies installieren
-            composer install --no-dev --optimize-autoloader --no-interaction
-
-            # PHP-FPM neu starten
-            sudo systemctl restart php8.5-fpm
-            
-            echo "✅ Deploy erfolgreich: $(date)"
+      - name: Deploy
+        run: |
+          cd /home/glulando-deploy/htdocs/glulando.de
+          git fetch origin main
+          git reset --hard origin/main
+          composer install --no-dev --optimize-autoloader --no-interaction
+          sudo systemctl restart php8.5-fpm
+          echo "✅ Deploy erfolgreich: $(date)"
