@@ -14,7 +14,7 @@ jobs:
 
       - name: Deploy
         run: |
-          cd /home/glulando-deploy/htdocs/glulando.de
+          cd /home/glulando/htdocs/glulando.de
           git fetch origin main
           git reset --hard origin/main
           composer install --no-dev --optimize-autoloader --no-interaction
