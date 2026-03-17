@@ -1,8 +1,9 @@
 {
-  "version": "20260317-v283",
+  "version": "20260317-v284",
   "scripts": [
     "app.js",
     "boot-fix.js",
+    "push-notifications.js",
     "timezone-fix.js",
     "crm-admin-only-patch.js",
     "member-branding.js",
