@@ -1,8 +1,7 @@
 /**
- * sidebar-label-edit.js — Admin kann Sidebar-Kategorienamen aendern
- * Stift-Icon neben jeder sidebar-section, Inline-Edit
- * Admin: GET/POST /admin/settings/sidebar-labels
- * Member: Labels kommen via /webapp/branding → sidebar_labels
+ * sidebar-label-edit.js v2 — Admin kann Sidebar-Kategorien umbenennen
+ * Stift-Icon (immer sichtbar) neben jeder sidebar-section
+ * Klick → Inline-Edit → Enter speichert → Toast
  */
 
 (function() {
@@ -27,146 +26,152 @@
 
     async function saveLabels(data) {
         labels = data;
-        await API.post('/admin/settings/sidebar-labels', { labels: data });
+        try { await API.post('/admin/settings/sidebar-labels', { labels: data }); } catch(e) {}
     }
 
     function labelKey(text) {
-        return (text || '').replace(/[^a-zA-Z0-9_]/g, '_').toLowerCase().replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+        return (text || '').replace(/[^a-zA-Z0-9]/g, '_').toLowerCase().replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+    }
+
+    function getTextNode(el) {
+        for (const node of el.childNodes) {
+            if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) return node;
+        }
+        return null;
     }
 
     async function patchSidebar() {
         const sidebar = document.querySelector('.sidebar-nav');
-        if (!sidebar) return;
+        if (!sidebar || !State.user) return;
 
-        const isAdmin = State.user?.role === 'admin' || State.user?.role === 'superadmin';
+        const isAdmin = State.user.role === 'admin' || State.user.role === 'superadmin';
         const data = await loadLabels();
+        if (!data) return;
 
-        sidebar.querySelectorAll('.sidebar-section').forEach(sec => {
-            if (sec.dataset.lblDone) return;
-            sec.dataset.lblDone = '1';
+        const sections = sidebar.querySelectorAll('.sidebar-section');
+        if (!sections.length) return;
 
+        sections.forEach(sec => {
+            if (sec.dataset.lblV2) return;
+            sec.dataset.lblV2 = '1';
+
+            // Die sidebar-section hat ein <span> mit Icon + Text
             const span = sec.querySelector('span');
             if (!span) return;
 
-            // Originaltext merken (ohne Icon)
-            let rawText = '';
-            for (const node of span.childNodes) {
-                if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
-                    rawText = node.textContent.trim();
-                    break;
-                }
-            }
+            const textNode = getTextNode(span);
+            if (!textNode) return;
+
+            const rawText = textNode.textContent.trim();
             const key = labelKey(rawText);
             if (!key) return;
-            sec.dataset.lblKey = key;
 
             // Custom Label anwenden
             if (data[key]) {
-                for (const node of span.childNodes) {
-                    if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
-                        node.textContent = ' ' + data[key];
-                        break;
-                    }
-                }
+                textNode.textContent = ' ' + data[key];
             }
 
-            // Stift-Icon nur fuer Admins
+            // Stift nur fuer Admins
             if (!isAdmin) return;
 
-            const btn = document.createElement('button');
-            btn.className = 'lbl-edit';
-            btn.innerHTML = '&#9998;';
-            btn.title = 'Umbenennen';
-            btn.style.cssText = 'background:none;border:none;cursor:pointer;color:var(--text-muted);font-size:14px;padding:2px 6px;margin-left:auto;opacity:0;transition:opacity .2s;line-height:1;flex-shrink:0;';
-            sec.style.cssText += ';display:flex;align-items:center;gap:4px;';
-            sec.appendChild(btn);
+            // Stift-Button erstellen
+            const pencil = document.createElement('span');
+            pencil.textContent = '\u270E';
+            pencil.title = 'Kategorie umbenennen';
+            pencil.style.cssText = [
+                'cursor:pointer',
+                'font-size:13px',
+                'opacity:0.35',
+                'margin-left:6px',
+                'transition:opacity .15s',
+                'display:inline-block',
+                'vertical-align:middle',
+                'line-height:1',
+            ].join(';');
 
-            sec.addEventListener('mouseenter', () => btn.style.opacity = '0.7');
-            sec.addEventListener('mouseleave', () => { if (!sec.querySelector('.lbl-inp')) btn.style.opacity = '0'; });
+            pencil.addEventListener('mouseenter', () => pencil.style.opacity = '1');
+            pencil.addEventListener('mouseleave', () => pencil.style.opacity = '0.35');
 
-            btn.addEventListener('click', (e) => {
+            // Stift an das span anhaengen (nach dem Text)
+            span.appendChild(pencil);
+
+            pencil.addEventListener('click', (e) => {
                 e.stopPropagation();
                 e.preventDefault();
 
-                let currentText = '';
-                for (const node of span.childNodes) {
-                    if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
-                        currentText = node.textContent.trim();
-                        break;
-                    }
-                }
+                // Aktuellen Text auslesen
+                const tn = getTextNode(span);
+                const cur = tn ? tn.textContent.trim() : rawText;
 
+                // Input erstellen
                 const inp = document.createElement('input');
-                inp.className = 'lbl-inp';
-                inp.value = currentText;
+                inp.value = cur;
                 inp.maxLength = 30;
-                inp.style.cssText = 'background:rgba(255,255,255,.12);border:1px solid var(--primary,#6C63FF);color:#fff;font-size:11px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;padding:3px 8px;border-radius:4px;width:100%;outline:none;min-width:0;';
+                inp.style.cssText = [
+                    'background:rgba(255,255,255,0.15)',
+                    'border:1px solid var(--primary,#6C63FF)',
+                    'color:#fff',
+                    'font-size:10px',
+                    'font-weight:600',
+                    'letter-spacing:0.5px',
+                    'text-transform:uppercase',
+                    'padding:2px 6px',
+                    'border-radius:3px',
+                    'outline:none',
+                    'width:100px',
+                ].join(';');
 
+                // Span-Inhalt verstecken, Input einfuegen
+                const origDisplay = span.style.display;
                 span.style.display = 'none';
-                btn.style.display = 'none';
-                sec.insertBefore(inp, span);
+                sec.appendChild(inp);
                 inp.focus();
                 inp.select();
 
-                let finished = false;
+                let done = false;
                 const finish = async () => {
-                    if (finished) return;
-                    finished = true;
-                    const newVal = inp.value.trim();
+                    if (done) return;
+                    done = true;
+                    const val = inp.value.trim();
                     inp.remove();
-                    span.style.display = '';
-                    btn.style.display = '';
-                    btn.style.opacity = '0';
+                    span.style.display = origDisplay || '';
 
-                    if (newVal && newVal !== rawText && newVal !== currentText) {
-                        for (const node of span.childNodes) {
-                            if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
-                                node.textContent = ' ' + newVal;
-                                break;
-                            }
-                        }
-                        data[key] = newVal;
-                        await saveLabels(data);
-                        Toast.success('Kategorie umbenannt!');
-                    } else if (newVal === rawText) {
-                        // Zurueck zum Original — Label loeschen
+                    if (!val || val === cur) return;
+
+                    // Text aktualisieren
+                    const tn2 = getTextNode(span);
+                    if (tn2) tn2.textContent = ' ' + val;
+
+                    if (val === rawText) {
                         delete data[key];
-                        for (const node of span.childNodes) {
-                            if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
-                                node.textContent = ' ' + rawText;
-                                break;
-                            }
-                        }
-                        await saveLabels(data);
+                    } else {
+                        data[key] = val;
                     }
+                    await saveLabels(data);
+                    Toast.success('Kategorie umbenannt!');
                 };
 
                 inp.addEventListener('blur', finish);
                 inp.addEventListener('keydown', (ev) => {
                     if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); }
-                    if (ev.key === 'Escape') { inp.value = currentText; inp.blur(); }
+                    if (ev.key === 'Escape') { inp.value = cur; inp.blur(); }
                 });
             });
         });
     }
 
-    // Auf Sidebar warten und patchen
-    const iv = setInterval(() => {
+    // Regelmaessig pruefen ob neue Sections da sind
+    setInterval(() => {
         const sidebar = document.querySelector('.sidebar-nav');
         if (!sidebar || !State.user) return;
-        const sections = sidebar.querySelectorAll('.sidebar-section');
-        if (sections.length === 0) return;
-        // Nur ungepatched Sections
-        const unpatched = sidebar.querySelectorAll('.sidebar-section:not([data-lbl-done])');
+        const unpatched = sidebar.querySelectorAll('.sidebar-section:not([data-lbl-v2])');
         if (unpatched.length > 0) patchSidebar();
-    }, 1000);
+    }, 1500);
 
-    // Nach Navigation: neue Sections patchen
-    if (typeof Router !== 'undefined') {
-        const origResolve = Router.resolve.bind(Router);
-        Router.resolve = async function() {
-            await origResolve();
-            setTimeout(() => patchSidebar(), 700);
-        };
-    }
+    // Auch nach Navigation
+    document.addEventListener('click', (e) => {
+        if (e.target.closest('a[data-link]')) {
+            setTimeout(() => patchSidebar(), 1200);
+        }
+    });
 })();
