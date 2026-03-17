@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Comment Controller v1.1
+ * glulando.de — Comment Controller v1.2
+ * v1.2: Synchroner Space Auto-Reply statt Queue — KI antwortet sofort
  * v1.1: + Auto-Reply Queue nach Kommentar-Erstellung
  */
 
@@ -8,6 +9,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\SpaceAutoReplyService;
 
 class CommentController
 {
@@ -24,7 +26,7 @@ class CommentController
         $input = $this->getJsonInput();
         $postId = (int) ($params['id'] ?? 0);
 
-        $post = $this->db->queryOne("SELECT id, webapp_id, user_id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
+        $post = $this->db->queryOne("SELECT id, webapp_id, user_id, space_id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
         if (!$post) { Response::error('Post nicht gefunden.', 404); }
 
         $content = trim($input['content'] ?? '');
@@ -43,15 +45,12 @@ class CommentController
         );
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$postId]);
 
-        // ── Auto-Reply Queue prüfen ──
-        $this->checkAutoReplyQueue($webapp->id, $postId, $commentId, (int)$user->sub, $content);
-
         $comment = $this->db->queryOne(
             "SELECT c.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
              FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id = ?", [$commentId]
         );
 
-        Response::success([
+        $responseData = [
             'comment' => [
                 'id' => $comment->id, 'parent_id' => $comment->parent_id,
                 'content' => $comment->content, 'is_mine' => true,
@@ -59,7 +58,23 @@ class CommentController
                     'avatar' => $comment->author_avatar, 'role' => $comment->author_role],
                 'created_at' => $comment->created_at,
             ],
-        ], 'Kommentar erstellt', 201);
+        ];
+
+        // Space Auto-Reply: KI antwortet synchron auf Fragen
+        if ($post->space_id) {
+            try {
+                $autoReply = (new SpaceAutoReplyService())->handleNewComment(
+                    $postId, $webapp->id, (int)$user->sub, $content
+                );
+                if ($autoReply) {
+                    $responseData['ai_reply'] = $autoReply;
+                }
+            } catch (\Throwable $e) {
+                error_log("CommentController AutoReply Error: " . $e->getMessage());
+            }
+        }
+
+        Response::success($responseData, 'Kommentar erstellt', 201);
     }
 
     /** PATCH /api/v1/comments/{id} */
@@ -100,56 +115,7 @@ class CommentController
 
         $totalDeleted = 1 + (int) ($childCount->cnt ?? 0);
         $this->db->execute("UPDATE posts SET comments_count = GREATEST(comments_count - ?, 0) WHERE id = ?", [$totalDeleted, $comment->post_id]);
-        Response::success(null, 'Kommentar gelöscht.');
-    }
-
-    // ─── Auto-Reply Queue ──────────────────────────────────
-    private function checkAutoReplyQueue(int $webappId, int $postId, int $commentId, int $userId, string $content): void
-    {
-        try {
-            $cfg = $this->db->queryOne("SELECT auto_reply_mode, enabled, auto_reply_cooldown_minutes, max_comments_per_day FROM community_ai_config WHERE webapp_id = ?", [$webappId]);
-            if (!$cfg || !$cfg->enabled || $cfg->auto_reply_mode === 'off') return;
-
-            // Nicht auf eigene (Admin-)Kommentare antworten → Endlos-Schleife vermeiden
-            $adminUser = $this->db->queryOne("SELECT id FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'admin' LIMIT 1", [$webappId]);
-            if ($adminUser && (int)$adminUser->id === $userId) return;
-
-            // Trigger prüfen
-            $mode = $cfg->auto_reply_mode;
-            $reason = null;
-
-            if ($mode === 'tagged') {
-                if (preg_match('/@(coach|ki|agent|bot)\b/i', $content)) $reason = 'tagged';
-            } elseif ($mode === 'questions') {
-                if (str_contains($content, '?') || preg_match('/@(coach|ki|agent|bot)\b/i', $content)) $reason = 'question';
-            } elseif ($mode === 'all') {
-                $reason = 'all';
-            }
-            if (!$reason) return;
-
-            // Cooldown: letzter Auto-Reply für diesen User
-            $cooldown = (int)($cfg->auto_reply_cooldown_minutes ?? 60);
-            $lastReply = $this->db->queryOne(
-                "SELECT created_at FROM comment_auto_reply_queue WHERE webapp_id = ? AND user_id = ? AND status IN ('done','pending','processing') ORDER BY created_at DESC LIMIT 1",
-                [$webappId, $userId]
-            );
-            if ($lastReply && strtotime($lastReply->created_at) > time() - ($cooldown * 60)) return;
-
-            // Tageslimit prüfen
-            $todayCount = $this->db->queryOne(
-                "SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')",
-                [$webappId]
-            );
-            if ((int)($todayCount->cnt ?? 0) >= (int)$cfg->max_comments_per_day) return;
-
-            // In Queue einfügen (Cron verarbeitet)
-            $this->db->insert(
-                "INSERT IGNORE INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', NOW())",
-                [$webappId, $commentId, $postId, $userId, $reason]
-            );
-        } catch (\Throwable $e) {
-            error_log("AutoReply queue error: " . $e->getMessage());
-        }
+        Response::success(null, 'Kommentar geloescht.');
     }
 
     private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
