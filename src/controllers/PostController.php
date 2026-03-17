@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando.de — Post Controller v2.6
- * v2.6: + MemberActivityHooks — Community-Posts als Memory-Quelle
- * v2.5: + Bookmark (merken), bookmarked_by_me im Feed
+ * glulando.de — Post Controller v2.7
+ * v2.7: + space_id support — posts can belong to a Space
  */
 
 namespace Glulando\Controllers;
@@ -28,7 +27,8 @@ class PostController
         $offset = ($page - 1) * $limit;
         $search = trim($_GET['search'] ?? '');
 
-        $where = 'p.webapp_id = ?'; $binds = [$webapp->id];
+        // Community feed shows only posts WITHOUT space_id
+        $where = 'p.webapp_id = ? AND p.space_id IS NULL'; $binds = [$webapp->id];
         if ($search !== '') { $where .= ' AND p.content LIKE ?'; $binds[] = '%' . $search . '%'; }
 
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts p WHERE {$where}", $binds);
@@ -103,7 +103,6 @@ class PostController
         $postId = (int) ($params['id'] ?? 0);
         $post = $this->db->queryOne("SELECT id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
         if (!$post) Response::error('Post nicht gefunden.', 404);
-
         $existing = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
         if ($existing) {
             $this->db->execute("DELETE FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
@@ -117,31 +116,14 @@ class PostController
     public function bookmarks(): void
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
-        $page = max(1, (int) ($_GET['page'] ?? 1));
-        $limit = 20; $offset = ($page - 1) * $limit;
-
+        $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit;
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ?", [$user->sub, $webapp->id]);
-
         $posts = $this->db->query(
-            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url,
-                    p.likes_count, p.comments_count, p.is_pinned, p.created_at,
-                    p.linked_type, p.linked_id,
-                    u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
-             FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id
-             WHERE pb.user_id = ? AND p.webapp_id = ?
-             ORDER BY pb.created_at DESC LIMIT ? OFFSET ?",
+            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? ORDER BY pb.created_at DESC LIMIT ? OFFSET ?",
             [$user->sub, $webapp->id, $limit, $offset]
         );
-
-        $items = array_map(fn($p) => array_merge(
-            $this->formatPost($p, $user->sub, null, []),
-            ['bookmarked_by_me' => true]
-        ), $posts);
-
-        Response::success([
-            'posts' => $items,
-            'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)],
-        ]);
+        $items = array_map(fn($p) => array_merge($this->formatPost($p, $user->sub, null, []), ['bookmarked_by_me' => true]), $posts);
+        Response::success(['posts' => $items, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]);
     }
 
     public function create(array $params): void
@@ -152,21 +134,27 @@ class PostController
         $mediaUrl = $input['media_url'] ?? null;
         $mediaType = $input['media_type'] ?? 'none';
         $imageUrl = $input['image_url'] ?? null;
+        $spaceId = isset($input['space_id']) ? (int)$input['space_id'] : null;
 
         if (empty($content) && empty($mediaUrl) && empty($imageUrl)) Response::error('Post braucht Text, Bild oder Video.', 422);
         if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) Response::error('Max ' . self::MAX_CONTENT_LENGTH . ' Zeichen.', 422);
         if (!in_array($mediaType, ['image', 'video', 'none'])) $mediaType = 'none';
         if ($mediaType !== 'none' && empty($mediaUrl)) $mediaType = 'none';
 
+        // Validate space_id if provided
+        if ($spaceId) {
+            $space = $this->db->queryOne("SELECT id, access_type FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$spaceId, $webapp->id]);
+            if (!$space) { $spaceId = null; }
+        }
+
         $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl','coaching']) ? $input['linked_type'] : null;
         $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
 
         $postId = $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
-            [$webapp->id, $user->sub, $content, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]
+            "INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
+            [$webapp->id, $user->sub, $spaceId, $content, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]
         );
 
-        // v2.6: Memory-Extraktion aus Community-Post
         if (!empty($content)) {
             MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content);
         }
@@ -187,7 +175,6 @@ class PostController
         foreach ($rows as $r) $counts[$r->reaction_type] = (int) $r->cnt;
         $comments = $this->db->query("SELECT c.id, c.user_id, c.parent_id, c.content, c.created_at, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.created_at ASC", [$postId]);
         $commentItems = array_map(fn($c) => ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'is_mine' => (int) $c->user_id === (int) $user->sub, 'author' => ['id' => $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role], 'created_at' => $c->created_at], $comments);
-
         $postData = $this->formatPost($post, $user->sub, $myLike->reaction_type ?? null, $counts);
         $bm = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
         $postData['bookmarked_by_me'] = !!$bm;
@@ -240,7 +227,7 @@ class PostController
         if (!$post) Response::error('Post nicht gefunden.', 404);
         $newPinned = $post->is_pinned ? 0 : 1;
         $this->db->execute("UPDATE posts SET is_pinned = ? WHERE id = ?", [$newPinned, $postId]);
-        Response::success(['is_pinned' => (bool) $newPinned], $newPinned ? 'Angepinnt.' : 'Losgelöst.');
+        Response::success(['is_pinned' => (bool) $newPinned], $newPinned ? 'Angepinnt.' : 'Losgelost.');
     }
 
     private function formatPost(object $post, int $currentUserId, ?string $myReaction, array $reactionCounts): array
