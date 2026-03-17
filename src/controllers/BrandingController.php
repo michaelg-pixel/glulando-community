@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Branding Controller v1.1
- * Admin-Branding: Logo, Farben, Favicon, Footer, Social, Font, Login-Page, Name
+ * glulando.de — Branding Controller v1.2
+ * v1.2: allow relative upload paths (/uploads/...)
  */
 
 namespace Glulando\Controllers;
@@ -19,7 +19,6 @@ class BrandingController
         $this->db = Database::getInstance();
     }
 
-    /** GET /admin/branding */
     public function get(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
@@ -37,14 +36,9 @@ class BrandingController
         $domains = $this->db->query(
             "SELECT id, domain, slot, verified, ssl_status FROM custom_domains WHERE webapp_id = ? ORDER BY slot", [$wid]);
 
-        Response::success([
-            'branding' => $b,
-            'domains' => $domains,
-            'allowed_fonts' => $this->allowedFonts
-        ]);
+        Response::success(['branding' => $b, 'domains' => $domains, 'allowed_fonts' => $this->allowedFonts]);
     }
 
-    /** PATCH /admin/branding */
     public function update(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'];
@@ -53,25 +47,23 @@ class BrandingController
 
         $sets = []; $vals = [];
 
-        // Name
         if (isset($data['name'])) {
             $name = mb_substr(trim($data['name']), 0, 100);
             if ($name === '') { Response::error('Name darf nicht leer sein.', 422); return; }
             $sets[] = "name = ?"; $vals[] = $name;
         }
 
-        // Logo & Favicon (URLs from upload endpoint)
+        // Logo, Favicon, Login-BG — accept full URLs AND relative /uploads/ paths
         foreach (['logo_url','favicon_url','login_bg_url'] as $f) {
             if (isset($data[$f])) {
                 $v = trim($data[$f]);
-                if ($v !== '' && !filter_var($v, FILTER_VALIDATE_URL)) {
+                if ($v !== '' && !$this->isValidImageUrl($v)) {
                     Response::error("Ungueltige URL fuer {$f}.", 422); return;
                 }
                 $sets[] = "{$f} = ?"; $vals[] = $v ?: null;
             }
         }
 
-        // Colors
         foreach (['primary_color','secondary_color','accent_color'] as $c) {
             if (isset($data[$c])) {
                 if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $data[$c])) {
@@ -81,7 +73,6 @@ class BrandingController
             }
         }
 
-        // Font
         if (isset($data['font_family'])) {
             if (!in_array($data['font_family'], $this->allowedFonts)) {
                 Response::error('Font nicht erlaubt.', 422); return;
@@ -89,7 +80,6 @@ class BrandingController
             $sets[] = "font_family = ?"; $vals[] = $data['font_family'];
         }
 
-        // Footer links (max 6)
         if (isset($data['footer_links'])) {
             $links = $data['footer_links'];
             if (!is_array($links) || count($links) > 6) {
@@ -103,7 +93,6 @@ class BrandingController
             $sets[] = "footer_links = ?"; $vals[] = json_encode($links, JSON_UNESCAPED_UNICODE);
         }
 
-        // Social links
         if (isset($data['social_links'])) {
             $allowed = ['instagram','youtube','tiktok','facebook','linkedin','twitter','website'];
             $social = [];
@@ -113,7 +102,6 @@ class BrandingController
             $sets[] = "social_links = ?"; $vals[] = json_encode($social, JSON_UNESCAPED_UNICODE);
         }
 
-        // Strings
         foreach (['welcome_message','sender_name'] as $f) {
             if (isset($data[$f])) {
                 $sets[] = "{$f} = ?"; $vals[] = mb_substr(trim($data[$f]), 0, $f === 'welcome_message' ? 500 : 100);
@@ -136,7 +124,14 @@ class BrandingController
 
         $vals[] = $wid;
         $this->db->query("UPDATE webapps SET " . implode(', ', $sets) . " WHERE id = ?", $vals);
-
         Response::success(['message' => 'Branding gespeichert.']);
+    }
+
+    private function isValidImageUrl(string $v): bool
+    {
+        // Allow full URLs (https://...) and relative local uploads (/uploads/...)
+        if (filter_var($v, FILTER_VALIDATE_URL)) return true;
+        if (preg_match('#^/uploads/[a-zA-Z0-9_./-]+$#', $v)) return true;
+        return false;
     }
 }
