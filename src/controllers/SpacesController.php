@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v1.3
- * v1.3: + Silent auto-join for free spaces in memberFeed
- *        + memberJoin returns success on 409 (idempotent)
+ * glulando.de — Community Spaces Controller v1.4
+ * v1.4: + image_url support (admin upload)
  */
 namespace Glulando\Controllers;
 
@@ -40,8 +39,8 @@ class SpacesController
         if (!$name) Response::error('Name erforderlich.', 422);
         $slug = $this->makeSlug($name, $webapp->id);
         $id = $this->db->insert(
-            "INSERT INTO community_spaces (webapp_id, name, slug, description, icon, color, sort_order, access_type, price_eur, price_interval, credit_cost, credit_interval, drip_days, invite_code, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [$webapp->id, $name, $slug, $d['description'] ?? '', $d['icon'] ?? "\xF0\x9F\x92\xAC", $d['color'] ?? '#6366F1', (int)($d['sort_order'] ?? 0), $d['access_type'] ?? 'free', (float)($d['price_eur'] ?? 0), $d['price_interval'] ?? 'monthly', (int)($d['credit_cost'] ?? 0), $d['credit_interval'] ?? 'once', (int)($d['drip_days'] ?? 0), ($d['access_type'] ?? '') === 'invite' ? bin2hex(random_bytes(8)) : null, 'active']
+            "INSERT INTO community_spaces (webapp_id, name, slug, description, icon, color, image_url, sort_order, access_type, price_eur, price_interval, credit_cost, credit_interval, drip_days, invite_code, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [$webapp->id, $name, $slug, $d['description'] ?? '', $d['icon'] ?? "\xF0\x9F\x92\xAC", $d['color'] ?? '#6366F1', $d['image_url'] ?? null, (int)($d['sort_order'] ?? 0), $d['access_type'] ?? 'free', (float)($d['price_eur'] ?? 0), $d['price_interval'] ?? 'monthly', (int)($d['credit_cost'] ?? 0), $d['credit_interval'] ?? 'once', (int)($d['drip_days'] ?? 0), ($d['access_type'] ?? '') === 'invite' ? bin2hex(random_bytes(8)) : null, 'active']
         );
         Response::success(['id' => $id, 'slug' => $slug], 'Space erstellt.', 201);
     }
@@ -54,7 +53,7 @@ class SpacesController
         if (!$space) Response::error('Space nicht gefunden.', 404);
         $d = $this->json();
         $fields = []; $vals = [];
-        foreach (['name','description','icon','color','access_type','price_interval','credit_interval','status'] as $f) {
+        foreach (['name','description','icon','color','image_url','access_type','price_interval','credit_interval','status'] as $f) {
             if (array_key_exists($f, $d)) { $fields[] = "$f = ?"; $vals[] = $d[$f]; }
         }
         foreach (['sort_order','credit_cost','drip_days'] as $f) {
@@ -84,9 +83,7 @@ class SpacesController
     {
         [, $webapp] = $this->auth();
         $id = (int)($params['id'] ?? 0);
-        $members = $this->db->query(
-            "SELECT sm.*, u.name, u.first_name, u.last_name, u.email, u.avatar_url FROM community_space_members sm JOIN users u ON u.id = sm.user_id WHERE sm.space_id = ? ORDER BY sm.joined_at DESC", [$id]
-        );
+        $members = $this->db->query("SELECT sm.*, u.name, u.first_name, u.last_name, u.email, u.avatar_url FROM community_space_members sm JOIN users u ON u.id = sm.user_id WHERE sm.space_id = ? ORDER BY sm.joined_at DESC", [$id]);
         Response::success(['members' => $members]);
     }
 
@@ -105,8 +102,7 @@ class SpacesController
 
     public function adminRemoveMember(array $params): void
     {
-        $id = (int)($params['id'] ?? 0);
-        $userId = (int)($params['userId'] ?? 0);
+        $id = (int)($params['id'] ?? 0); $userId = (int)($params['userId'] ?? 0);
         $this->db->execute("DELETE FROM community_space_members WHERE space_id = ? AND user_id = ?", [$id, $userId]);
         Response::success(null, 'Mitglied entfernt.');
     }
@@ -126,7 +122,7 @@ class SpacesController
     {
         [$user, $webapp] = $this->auth();
         $spaces = $this->db->query(
-            "SELECT s.id, s.name, s.slug, s.description, s.icon, s.color, s.access_type, s.price_eur, s.price_interval, s.credit_cost, s.credit_interval, s.drip_days, s.is_archived,
+            "SELECT s.id, s.name, s.slug, s.description, s.icon, s.color, s.image_url, s.access_type, s.price_eur, s.price_interval, s.credit_cost, s.credit_interval, s.drip_days, s.is_archived,
                     (SELECT COUNT(*) FROM community_space_members WHERE space_id = s.id) as member_count,
                     (SELECT COUNT(*) FROM posts WHERE space_id = s.id) as post_count,
                     (SELECT id FROM community_space_members WHERE space_id = s.id AND user_id = ?) as my_membership
@@ -144,33 +140,18 @@ class SpacesController
         Response::success(['spaces' => $spaces, 'days_since_join' => $daysSince]);
     }
 
-    /** Idempotent join — returns success even if already member */
     public function memberJoin(array $params): void
     {
         [$user, $webapp] = $this->auth();
-        $id = (int)($params['id'] ?? 0);
-        $d = $this->json();
+        $id = (int)($params['id'] ?? 0); $d = $this->json();
         $space = $this->db->queryOne("SELECT * FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$id, $webapp->id]);
         if (!$space) Response::error('Space nicht gefunden.', 404);
-
         $exists = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ?", [$id, $user->sub]);
         if ($exists) { Response::success(null, 'Bereits Mitglied.'); return; }
-
-        if ($space->access_type === 'invite') {
-            $code = trim($d['invite_code'] ?? '');
-            if ($code !== $space->invite_code) Response::error('Ungueltiger Einladungscode.', 403);
-        }
-        if ($space->access_type === 'drip') {
-            $ms = $this->db->queryOne("SELECT created_at FROM users WHERE id = ?", [$user->sub]);
-            $days = $ms ? (int)((time() - strtotime($ms->created_at)) / 86400) : 0;
-            if ($days < $space->drip_days) Response::error("Freischaltung nach {$space->drip_days} Tagen. Du: {$days} Tage.", 403);
-        }
+        if ($space->access_type === 'invite') { $code = trim($d['invite_code'] ?? ''); if ($code !== $space->invite_code) Response::error('Ungueltiger Einladungscode.', 403); }
+        if ($space->access_type === 'drip') { $ms = $this->db->queryOne("SELECT created_at FROM users WHERE id = ?", [$user->sub]); $days = $ms ? (int)((time() - strtotime($ms->created_at)) / 86400) : 0; if ($days < $space->drip_days) Response::error("Freischaltung nach {$space->drip_days} Tagen.", 403); }
         if ($space->access_type === 'paid') Response::error('Bezahlte Spaces noch nicht aktiviert.', 501);
-        if ($space->access_type === 'credits') {
-            $bal = $this->db->queryOne("SELECT COALESCE(SUM(CASE WHEN type='add' THEN amount WHEN type='refund' THEN amount ELSE -amount END),0) as bal FROM credit_transactions WHERE user_id = ? AND webapp_id = ?", [$user->sub, $webapp->id]);
-            if ((int)($bal->bal ?? 0) < $space->credit_cost) Response::error('Nicht genug Credits.', 422);
-            $this->db->insert("INSERT INTO credit_transactions (webapp_id, user_id, amount, type, description) VALUES (?, ?, ?, 'use', ?)", [$webapp->id, $user->sub, $space->credit_cost, 'Space: ' . $space->name]);
-        }
+        if ($space->access_type === 'credits') { $bal = $this->db->queryOne("SELECT COALESCE(SUM(CASE WHEN type='add' THEN amount WHEN type='refund' THEN amount ELSE -amount END),0) as bal FROM credit_transactions WHERE user_id = ? AND webapp_id = ?", [$user->sub, $webapp->id]); if ((int)($bal->bal ?? 0) < $space->credit_cost) Response::error('Nicht genug Credits.', 422); $this->db->insert("INSERT INTO credit_transactions (webapp_id, user_id, amount, type, description) VALUES (?, ?, ?, 'use', ?)", [$webapp->id, $user->sub, $space->credit_cost, 'Space: ' . $space->name]); }
         $expiresAt = ($space->access_type === 'credits' && $space->credit_interval === 'monthly') ? date('Y-m-d H:i:s', strtotime('+30 days')) : null;
         $this->db->insert("INSERT INTO community_space_members (space_id, user_id, expires_at) VALUES (?, ?, ?)", [$id, $user->sub, $expiresAt]);
         Response::success(null, 'Willkommen im Space!');
@@ -182,28 +163,12 @@ class SpacesController
         $id = (int)($params['id'] ?? 0);
         $space = $this->db->queryOne("SELECT * FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$id, $webapp->id]);
         if (!$space) Response::error('Space nicht gefunden.', 404);
-
         $isMember = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ?", [$id, $user->sub]);
-
-        // Silent auto-join for free spaces
-        if (!$isMember && $space->access_type === 'free') {
-            $this->db->insert("INSERT INTO community_space_members (space_id, user_id) VALUES (?, ?)", [$id, $user->sub]);
-            $isMember = true;
-        }
-
+        if (!$isMember && $space->access_type === 'free') { $this->db->insert("INSERT INTO community_space_members (space_id, user_id) VALUES (?, ?)", [$id, $user->sub]); $isMember = true; }
         if (!$isMember) Response::error('Kein Zugang.', 403);
 
-        $page = max(1, (int)($_GET['page'] ?? 1));
-        $limit = 20; $offset = ($page - 1) * $limit;
-
-        $posts = $this->db->query(
-            "SELECT p.*, u.name, u.first_name, u.last_name, u.avatar_url, u.role as author_role
-             FROM posts p JOIN users u ON u.id = p.user_id
-             WHERE p.space_id = ? AND p.webapp_id = ?
-             ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?",
-            [$id, $webapp->id, $limit, $offset]
-        );
-
+        $page = max(1, (int)($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit;
+        $posts = $this->db->query("SELECT p.*, u.name, u.first_name, u.last_name, u.avatar_url, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.space_id = ? AND p.webapp_id = ? ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?", [$id, $webapp->id, $limit, $offset]);
         $postIds = array_column($posts, 'id');
         $myReactions = []; $reactionCounts = [];
         if (!empty($postIds)) {
@@ -213,31 +178,13 @@ class SpacesController
             $rows = $this->db->query("SELECT post_id, reaction_type, COUNT(*) as cnt FROM likes WHERE post_id IN ({$ph}) GROUP BY post_id, reaction_type", $postIds);
             foreach ($rows as $r) $reactionCounts[$r->post_id][$r->reaction_type] = (int)$r->cnt;
         }
-
         $formattedPosts = array_map(function($p) use ($user, $myReactions, $reactionCounts) {
-            return [
-                'id' => $p->id, 'user_id' => $p->user_id, 'content' => $p->content,
-                'image_url' => $p->image_url, 'media_url' => $p->media_url, 'media_type' => $p->media_type,
-                'likes_count' => (int)$p->likes_count, 'comments_count' => (int)$p->comments_count,
-                'is_pinned' => (bool)$p->is_pinned, 'created_at' => $p->created_at,
-                'is_mine' => (int)$p->user_id === (int)$user->sub,
-                'liked_by_me' => isset($myReactions[$p->id]),
-                'my_reaction' => $myReactions[$p->id] ?? null,
-                'reaction_counts' => $reactionCounts[$p->id] ?? [],
-                'author' => [
-                    'name' => $p->first_name ? trim($p->first_name . ' ' . $p->last_name) : $p->name,
-                    'avatar' => $p->avatar_url, 'role' => $p->author_role
-                ]
-            ];
+            return ['id'=>$p->id,'user_id'=>$p->user_id,'content'=>$p->content,'image_url'=>$p->image_url,'media_url'=>$p->media_url,'media_type'=>$p->media_type,'likes_count'=>(int)$p->likes_count,'comments_count'=>(int)$p->comments_count,'is_pinned'=>(bool)$p->is_pinned,'created_at'=>$p->created_at,'is_mine'=>(int)$p->user_id===(int)$user->sub,'liked_by_me'=>isset($myReactions[$p->id]),'my_reaction'=>$myReactions[$p->id]??null,'reaction_counts'=>$reactionCounts[$p->id]??[],'author'=>['name'=>$p->first_name?trim($p->first_name.' '.$p->last_name):$p->name,'avatar'=>$p->avatar_url,'role'=>$p->author_role]];
         }, $posts);
-
         $members = $this->db->query("SELECT u.id, u.name, u.first_name, u.last_name, u.avatar_url FROM community_space_members sm JOIN users u ON u.id = sm.user_id WHERE sm.space_id = ? ORDER BY sm.joined_at DESC LIMIT 8", [$id]);
         $mc = $this->db->queryOne("SELECT COUNT(*) as cnt FROM community_space_members WHERE space_id = ?", [$id]);
-
-        Response::success(['posts' => $formattedPosts, 'space' => $space, 'members' => $members, 'member_count' => (int)($mc->cnt ?? 0), 'current_user_id' => (int)$user->sub]);
+        Response::success(['posts'=>$formattedPosts,'space'=>$space,'members'=>$members,'member_count'=>(int)($mc->cnt??0),'current_user_id'=>(int)$user->sub]);
     }
-
-    // ═══════ Helpers ═══════════════════════════════════
 
     private function makeSlug(string $name, int $webappId): string
     {
