@@ -1,11 +1,10 @@
 /**
- * glulando — Chat Rooms Media Patch v3.3
- * v3.3: Redundanten __crUpdateLastId Code entfernt (wird von delete.js fetch-interceptor gehandelt)
- * v3.1: Toast → safeToast (verhindert container.appendChild crash)
- * v3.0: Toast-Fix extern, Emoji via globale Funktion, Bild-Upload robust
+ * glulando — Chat Rooms Media Patch v3.4
+ * v3.4: Mikro-Button nach rechts (neben Senden), Layout: [Bild Emoji] [Input] [Mikro] [Senden]
+ * v3.3: Redundanten __crUpdateLastId Code entfernt
+ * v3.1: Toast → safeToast
  */
 (function(){
-    // ── msgHtml Override ──
     window.msgHtml = msgHtml = function(m){
         if(m.message_type==='system') return '<div class="cr-msg-system">'+H.esc(m.content)+'</div>';
         var cls=m.is_mine?'cr-msg-mine':'cr-msg-other';
@@ -22,7 +21,6 @@
         return '<div class="cr-msg '+cls+'">'+name+'<div class="cr-msg-bubble">'+body+'</div><div class="cr-msg-time">'+time+'</div></div>';
     };
 
-    // ── safeToast: crash-sicherer Toast-Wrapper ──
     function st(type, msg){
         try{
             if(window.safeToast){ window.safeToast[type](msg); return; }
@@ -30,7 +28,6 @@
         }catch(e){ console.warn('[media] toast:', msg, e.message); }
     }
 
-    // ── Emojis (pipe-getrennt) ──
     var CATS=['Beliebt','Smileys','Gesten','Herzen','Partner','Business','Marketing','Natur','Essen'];
     var EMOJIS=[
 '\uD83D\uDE00|\uD83D\uDE02|\uD83E\uDD23|\uD83D\uDE0D|\uD83E\uDD70|\uD83D\uDE18|\uD83D\uDE0A|\uD83E\uDD14|\uD83D\uDE22|\uD83D\uDE2D|\uD83D\uDE21|\uD83E\uDD2F|\uD83E\uDD73|\uD83D\uDE0E|\uD83E\uDD29|\uD83D\uDC4D|\uD83D\uDC4E|\uD83D\uDC4F|\uD83D\uDE4F|\uD83D\uDCAA|\uD83D\uDD25|\u2764\uFE0F|\uD83D\uDCAF|\u2705|\u274C|\u2B50|\uD83D\uDE80|\uD83D\uDCA1|\uD83C\uDFAF|\uD83C\uDF89',
@@ -117,17 +114,25 @@
 
     function patchBar(bar){
         var inp=bar.querySelector('#cr-input');
+        var sendBtn=bar.querySelector('#cr-send');
         if(!inp)return;
 
+        // Links: Bild + Emoji
         var left=document.createElement('div');
         left.className='cr-btns-left';
         left.innerHTML='<label class="cr-media-btn" title="Bild">\uD83D\uDCF7<input type="file" accept="image/*" style="display:none" class="cr-img-file"></label>'
-            +'<span class="cr-media-btn cr-voice-btn" title="Spracheingabe">\uD83C\uDF99\uFE0F</span>'
             +'<span class="cr-media-btn cr-emoji-toggle" title="Emoji">\uD83D\uDE0A</span>';
         bar.insertBefore(left,inp);
 
+        // Rechts: Mikro (vor Send-Button)
+        var voiceBtn=document.createElement('span');
+        voiceBtn.className='cr-media-btn cr-voice-btn';
+        voiceBtn.title='Sprachnachricht';
+        voiceBtn.textContent='\uD83C\uDF99\uFE0F';
+        if(sendBtn) bar.insertBefore(voiceBtn,sendBtn);
+        else bar.appendChild(voiceBtn);
+
         var emojiToggle=left.querySelector('.cr-emoji-toggle');
-        var voiceBtn=left.querySelector('.cr-voice-btn');
         var fileInput=left.querySelector('.cr-img-file');
 
         emojiToggle.onclick=function(ev){
@@ -168,7 +173,6 @@
                         credentials:'include',
                         body:JSON.stringify({content:'',message_type:'image',media_url:d.data.url})
                     });
-                    // Response nicht konsumieren - delete.js fetch-interceptor handled __crUpdateLastId via res.clone()
                     if(postRes.ok){ st('success','Bild gesendet!'); }
                     else { st('error','Bild-Post fehlgeschlagen'); }
                 }else{
@@ -213,7 +217,7 @@
 +'.cr-emoji-item{font-size:24px;width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:8px;user-select:none}'
 +'.cr-emoji-item:hover{background:var(--bg-hover,rgba(255,255,255,.1))}'
 +'.cr-emoji-item:active{transform:scale(.9)}'
-+'.cr-input-bar{flex-wrap:nowrap!important}'
++'.cr-input-bar{flex-wrap:nowrap!important;align-items:center!important}'
 +'@media(max-width:768px){.cr-media-btn{width:32px!important;height:32px!important;font-size:15px!important}'
 +'.cr-emoji-item{width:36px;height:36px;font-size:22px}.cr-emoji-panel{max-height:220px}'
 +'.cr-emoji-tab{font-size:10px;padding:6px 7px}'
