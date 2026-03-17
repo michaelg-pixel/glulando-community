@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando — Member Routes v5.3 (Auth Required)
+ * glulando — Member Routes v5.4 (Auth Required)
+ * v5.4: + Community Spaces (list, join, feed per space)
  * v5.3: + /webapp/branding endpoint (BrandingPublicController)
- * v5.2: + Chat Room Invite Links (generate, join, revoke)
- * v5.1: + Member Chat Rooms (DMs + Gruppen)
- * v5.0: + KI-Antwort auf Kommentare (ai-reply) fuer alle User
  */
 
 use Glulando\Controllers\AuthController;
@@ -49,6 +47,7 @@ use Glulando\Controllers\ProductAgentController;
 use Glulando\Controllers\TelephonyController;
 use Glulando\Controllers\CommunityAiController;
 use Glulando\Controllers\MemberEngagementController;
+use Glulando\Controllers\SpacesController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -112,7 +111,7 @@ return function ($router) {
         $r->delete('/chat/memory', [ChatController::class, 'clearMemory']);
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
 
-        // ══ Member Chat Rooms (DMs + Gruppen + Invite) ══
+        // Member Chat Rooms
         $r->get('/chat-rooms/unread-count', [ChatRoomController::class, 'unreadCount']);
         $r->post('/chat-rooms/dm/{id}', [ChatRoomController::class, 'startDm']);
         $r->post('/chat-rooms/join/{id}', [ChatRoomInviteController::class, 'joinViaToken']);
@@ -130,6 +129,11 @@ return function ($router) {
         $r->delete('/chat-rooms/{id}', [ChatRoomController::class, 'leave']);
         $r->patch('/chat-rooms/messages/{id}', [ChatRoomMessageController::class, 'edit']);
         $r->delete('/chat-rooms/messages/{id}', [ChatRoomMessageController::class, 'delete']);
+
+        // Community Spaces
+        $r->get('/spaces', [SpacesController::class, 'memberList']);
+        $r->post('/spaces/{id}/join', [SpacesController::class, 'memberJoin']);
+        $r->get('/spaces/{id}/feed', [SpacesController::class, 'memberFeed']);
 
         $r->get('/feed', [PostController::class, 'feed']);
         $r->post('/posts', [PostController::class, 'create']);
