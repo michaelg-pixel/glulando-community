@@ -1,7 +1,7 @@
 /**
  * glulando — Web Push Notification Client
  * Registriert Service Worker, fragt Permission, sendet Subscription ans Backend.
- * 20260317-v002
+ * 20260317-v003
  */
 (function() {
     'use strict';
@@ -10,6 +10,14 @@
 
     const PUSH_KEY = 'gl_push_asked';
     const API_BASE = '/api/v1/push';
+    const ADMIN_BASE = '/api/v1/admin/push';
+
+    function authHeaders() {
+        const h = { 'Content-Type': 'application/json' };
+        const token = typeof State !== 'undefined' ? State.token : localStorage.getItem('gl_token');
+        if (token) h['Authorization'] = 'Bearer ' + token;
+        return h;
+    }
 
     async function registerSW() {
         try {
@@ -46,11 +54,8 @@
             const json = sub.toJSON();
             await fetch(API_BASE + '/subscribe', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    endpoint: json.endpoint,
-                    keys: json.keys
-                })
+                headers: authHeaders(),
+                body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys })
             });
             console.log('[Push] Subscription gespeichert');
         } catch (e) {
@@ -106,7 +111,6 @@
     }
 
     function isLoggedIn() {
-        // State.user (app.js) oder GL_USER als Fallback
         if (typeof State !== 'undefined' && State.user?.id) return true;
         if (window.GL_USER?.id) return true;
         return !!localStorage.getItem('gl_token');
@@ -130,7 +134,6 @@
         }
     }
 
-    // Warten bis App gebootet ist (State.user wird async gesetzt)
     function waitForAuth() {
         let attempts = 0;
         const check = () => {
@@ -152,23 +155,25 @@
 
     window.GlPush = {
         async testPush(title, body) {
-            const res = await fetch('/admin/api/push/test', {
+            const res = await fetch(ADMIN_BASE + '/test', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: authHeaders(),
                 body: JSON.stringify({ title, body })
             });
             return res.json();
         },
         async broadcast(title, body, url) {
-            const res = await fetch('/admin/api/push/broadcast', {
+            const res = await fetch(ADMIN_BASE + '/broadcast', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: authHeaders(),
                 body: JSON.stringify({ title, body, url })
             });
             return res.json();
         },
         async stats() {
-            const res = await fetch('/admin/api/push/stats');
+            const res = await fetch(ADMIN_BASE + '/stats', {
+                headers: authHeaders()
+            });
             return res.json();
         }
     };
