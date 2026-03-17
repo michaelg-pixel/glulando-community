@@ -30,5 +30,10 @@ jobs:
             # Pull latest changes
             git fetch origin main
             git reset --hard origin/main
+            # Composer Dependencies installieren
+            composer install --no-dev --optimize-autoloader --no-interaction
+
+            # PHP-FPM neu starten
+            sudo systemctl restart php8.5-fpm
             
             echo "✅ Deploy erfolgreich: $(date)"
