@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v5.5 (Auth Required)
+ * glulando — Member Routes v5.6 (Auth Required)
+ * v5.6: + /upload/image + /upload/media Routes fuer Member-Bild/Video-Upload in Spaces
  * v5.5: + /chat/stream SSE endpoint (ChatStreamController)
  * v5.4: + Community Spaces (list, join, feed per space)
  * v5.3: + /webapp/branding endpoint (BrandingPublicController)
@@ -69,6 +70,8 @@ return function ($router) {
         $r->get('/features', [FeatureController::class, 'index']);
         $r->get('/domains', [CustomDomainController::class, 'index']);
         $r->post('/upload/voice', [UploadController::class, 'uploadVoice']);
+        $r->post('/upload/image', [UploadController::class, 'uploadImage']);
+        $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
 
         // Dashboard Widgets
         $r->get('/dashboard/widgets', [WebAppController::class, 'getWidgets']);
