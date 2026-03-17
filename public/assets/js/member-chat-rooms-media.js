@@ -1,6 +1,6 @@
 /**
- * glulando — Chat Rooms Media Patch v3.2
- * v3.2: __crUpdateLastId nach Bild-POST (verhindert Doppel-Anzeige durch Polling)
+ * glulando — Chat Rooms Media Patch v3.3
+ * v3.3: Redundanten __crUpdateLastId Code entfernt (wird von delete.js fetch-interceptor gehandelt)
  * v3.1: Toast → safeToast (verhindert container.appendChild crash)
  * v3.0: Toast-Fix extern, Emoji via globale Funktion, Bild-Upload robust
  */
@@ -44,7 +44,6 @@
 '\u2615|\uD83C\uDF75|\uD83E\uDD64|\uD83C\uDF7A|\uD83C\uDF77|\uD83E\uDD42|\uD83C\uDF7E|\uD83C\uDF55|\uD83C\uDF54|\uD83C\uDF2D|\uD83C\uDF5F|\uD83C\uDF2E|\uD83C\uDF63|\uD83C\uDF70|\uD83C\uDF69|\uD83C\uDF6A|\uD83C\uDF6B|\uD83C\uDF4E|\uD83C\uDF4A|\uD83C\uDF4C|\uD83C\uDF47|\uD83C\uDF53|\uD83E\uDD51|\uD83E\uDD55|\uD83C\uDF73'
     ];
 
-    // ── Globale Emoji-Insert-Funktion (inline onclick) ──
     window.__crInsertEmoji = function(emoji){
         var inp = document.getElementById('cr-input');
         if(!inp) return;
@@ -82,7 +81,6 @@
         return h;
     }
 
-    // ── Speech Recognition ──
     var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     var recog=null,listening=false,silTimer=null;
     function startSpeech(inp,btn){
@@ -101,7 +99,6 @@
     }
     function stopSpeech(btn,inp){ listening=false; clearTimeout(silTimer); try{ recog&&recog.stop(); }catch(x){} recog=null; if(btn){ btn.classList.remove('cr-recording'); btn.textContent='\uD83C\uDF99\uFE0F'; } if(inp){ inp.style.borderColor=''; } }
 
-    // ── Bild-Komprimierung ──
     function compressImg(file){
         return new Promise(function(resolve,reject){
             var img=new Image();
@@ -111,7 +108,6 @@
         });
     }
 
-    // ── Inject via MutationObserver ──
     new MutationObserver(function(){
         var bar=document.querySelector('.cr-input-bar');
         if(!bar||bar.dataset.mp6)return;
@@ -134,7 +130,6 @@
         var voiceBtn=left.querySelector('.cr-voice-btn');
         var fileInput=left.querySelector('.cr-img-file');
 
-        // ── Emoji Toggle ──
         emojiToggle.onclick=function(ev){
             ev.stopPropagation();
             var existing=document.querySelector('.cr-emoji-panel');
@@ -146,7 +141,6 @@
             bar.parentNode.insertBefore(panel,bar);
         };
 
-        // ── Bild Upload (safeToast) ──
         fileInput.onchange=async function(ev){
             var file=ev.target.files[0]; if(!file)return;
             try{
@@ -174,15 +168,8 @@
                         credentials:'include',
                         body:JSON.stringify({content:'',message_type:'image',media_url:d.data.url})
                     });
-                    if(postRes.ok){
-                        st('success','Bild gesendet!');
-                        // v3.2: lastId updaten damit Polling diese Nachricht nicht nochmal anhaengt
-                        try{
-                            var postData=await postRes.json();
-                            var newId=postData&&postData.message&&postData.message.id;
-                            if(newId&&typeof window.__crUpdateLastId==='function') window.__crUpdateLastId(newId);
-                        }catch(e){}
-                    }
+                    // Response nicht konsumieren - delete.js fetch-interceptor handled __crUpdateLastId via res.clone()
+                    if(postRes.ok){ st('success','Bild gesendet!'); }
                     else { st('error','Bild-Post fehlgeschlagen'); }
                 }else{
                     st('error',(d&&d.message)||'Upload fehlgeschlagen');
@@ -195,13 +182,11 @@
             ev.target.value='';
         };
 
-        // ── Voice ──
         voiceBtn.onclick=function(){ startSpeech(inp,voiceBtn); };
     }
 
     function getRoomId(){ var m=location.pathname.match(/\/messages\/(\d+)/); return m?m[1]:null; }
 
-    // ── Lightbox ──
     document.addEventListener('click',function(ev){
         if(!ev.target.classList)return;
         if(ev.target.classList.contains('cr-img-preview')){
@@ -213,7 +198,6 @@
         }
     });
 
-    // ── CSS ──
     var s=document.createElement('style'); s.textContent=
 '.cr-btns-left{display:flex;align-items:center;gap:2px;flex-shrink:0}'
 +'.cr-media-btn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;flex-shrink:0;cursor:pointer;border-radius:50%;transition:background .15s;font-size:18px;line-height:1;user-select:none}'
