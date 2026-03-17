@@ -1,5 +1,5 @@
 {
-  "version": "20260317-v278",
+  "version": "20260317-v279",
   "scripts": [
     "app.js",
     "boot-fix.js",
@@ -43,6 +43,7 @@
     "member-chat-rooms-feed.js",
     "member-spaces.js",
     "member-spaces-enhance.js",
+    "space-debounce-patch.js",
     "coaching-room.js",
     "admin-coaching-setup.js",
     "admin-coaching-agent.js",
