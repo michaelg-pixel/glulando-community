@@ -1,5 +1,6 @@
 /**
- * glulando — Chat Rooms Media Patch v3.1
+ * glulando — Chat Rooms Media Patch v3.2
+ * v3.2: __crUpdateLastId nach Bild-POST (verhindert Doppel-Anzeige durch Polling)
  * v3.1: Toast → safeToast (verhindert container.appendChild crash)
  * v3.0: Toast-Fix extern, Emoji via globale Funktion, Bild-Upload robust
  */
@@ -173,7 +174,15 @@
                         credentials:'include',
                         body:JSON.stringify({content:'',message_type:'image',media_url:d.data.url})
                     });
-                    if(postRes.ok){ st('success','Bild gesendet!'); }
+                    if(postRes.ok){
+                        st('success','Bild gesendet!');
+                        // v3.2: lastId updaten damit Polling diese Nachricht nicht nochmal anhaengt
+                        try{
+                            var postData=await postRes.json();
+                            var newId=postData&&postData.message&&postData.message.id;
+                            if(newId&&typeof window.__crUpdateLastId==='function') window.__crUpdateLastId(newId);
+                        }catch(e){}
+                    }
                     else { st('error','Bild-Post fehlgeschlagen'); }
                 }else{
                     st('error',(d&&d.message)||'Upload fehlgeschlagen');
