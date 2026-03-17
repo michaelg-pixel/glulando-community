@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Post Controller v2.7
+ * glulando.de — Post Controller v2.8
+ * v2.8: + Space Auto-Reply Hook (KI antwortet auf Member-Fragen)
  * v2.7: + space_id support — posts can belong to a Space
  */
 
@@ -9,6 +10,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MemberActivityHooks;
+use Glulando\Services\SpaceAutoReplyService;
 
 class PostController
 {
@@ -157,6 +159,11 @@ class PostController
 
         if (!empty($content)) {
             MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content);
+        }
+
+        // Space Auto-Reply: KI antwortet auf Fragen im Space
+        if ($spaceId && !empty($content)) {
+            (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub);
         }
 
         $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
