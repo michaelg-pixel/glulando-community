@@ -1,7 +1,7 @@
 /**
- * glulando SPA — Sidebar Patches v26
+ * glulando SPA — Sidebar Patches v27
+ * v27: + Branding Link (/admin/branding)
  * v26: + Post-Kalender Link (/admin/community-calendar)
- * v25: Admin sidebar: "Credits & Marge" → "Credits"
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -35,7 +35,7 @@ const _sidebarPatchInterval = setInterval(() => {
             dollar: s('<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/>'),
             credit: s('<circle cx="12" cy="12" r="10"/><path d="M12 6v12M8 10h8M8 14h8"/>'),
             file: s('<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/>'),
-            plug: s('<circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/>'),
+            plug: s('<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/>'),
             headset: s('<path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3zM3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3z"/>'),
             zap: s('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'),
             shield: s('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>'),
@@ -78,6 +78,7 @@ const _sidebarPatchInterval = setInterval(() => {
 
             <div class="sidebar-section"><span><span class="icon">${ic.admin}</span> MEINE WEBAPP</span></div>
             ${nav('/admin', ic.chart, 'Admin-Panel')}
+            ${nav('/admin/branding', brandingIcon(), 'Branding')}
             ${nav('/admin/integrations', ic.plug, 'Integrationen')}
             ${nav('/admin/credits', ic.credit, 'Credits')}
             ${nav('/admin/rag', ic.robot, 'Wissensdatenbank')}
@@ -95,6 +96,7 @@ const _sidebarPatchInterval = setInterval(() => {
 
     // ADMIN + MEMBER patches
     if (isAdmin && !sidebar.querySelector('a[href="/admin/upgrade"]')) { const r=sidebar.querySelector('a[href="/admin"]')||sidebar.querySelector('a[href="/admin/dashboard"]'); if(r)insertLink(r,'/admin/upgrade',upgradeIcon(),'Plan & Features',true); }
+    if (isAdmin && !sidebar.querySelector('a[href="/admin/branding"]')) { const r=sidebar.querySelector('a[href="/admin/upgrade"]')||sidebar.querySelector('a[href="/admin"]'); if(r)insertLink(r,'/admin/branding',brandingIcon(),'Branding',true); }
     if (!sidebar.querySelector('a[href="/admin/landing-pages"]')) { const r=sidebar.querySelector('a[href="/admin/vsls"]')||sidebar.querySelector('a[href="/admin/webinars"]')||sidebar.querySelector('a[href="/admin/courses"]'); if(r)insertLink(r,'/admin/landing-pages',pageIcon(),'Landing Pages',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/quizzes"]')) { const r=sidebar.querySelector('a[href="/admin/courses"]'); if(r)insertLink(r,'/admin/quizzes',quizIcon(),'Quizze',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/gamification"]')) { const r=sidebar.querySelector('a[href="/admin/analytics"]')||sidebar.querySelector('a[href="/admin/support"]'); if(r)insertLink(r,'/admin/gamification',trophyIcon(),'Gamification',true); }
@@ -127,6 +129,7 @@ async function applyFeatureLocks(sidebar) {
 function insertLink(el,href,ico,label,after=false){const a=document.createElement('a');a.href=href;a.setAttribute('data-link','');a.innerHTML=`<span class="icon">${ico}</span> ${label}`;if(after&&el)el.parentNode.insertBefore(a,el.nextSibling);else if(el)el.parentNode.insertBefore(a,el);}
 
 const _s=(d)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${d}</svg>`;
+function brandingIcon(){return _s('<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10"/><path d="M12 2a15.3 15.3 0 00-4 10 15.3 15.3 0 004 10"/>');}
 function calendarIcon(){return _s('<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>');}
 function postCalIcon(){return _s('<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><circle cx="12" cy="15" r="2"/>');}
 function brainIcon(){return _s('<path d="M12 2a7 7 0 0 0-7 7c0 3 2 5 4 6v3h6v-3c2-1 4-3 4-6a7 7 0 0 0-7-7z"/><line x1="9" y1="21" x2="15" y2="21"/>');}
@@ -151,4 +154,4 @@ if(typeof Router!=='undefined'){
     Router.add('/admin/telephony',async(p,el)=>{Layout.setTitle('KI-Telefonie');el.innerHTML='<h1 class="page-title">📞 KI-Telefonie</h1><div id="tel-page-area"></div>';if(typeof renderTelephony==='function')renderTelephony(document.getElementById('tel-page-area'));else el.innerHTML+='<div class="empty-state"><div class="icon">📞</div><h3>Wird geladen...</h3></div>';},{auth:true,admin:true});
 }
 
-const _telDashboardInterval=setInterval(()=>{if(location.pathname!=='/admin')return;const grid=document.querySelector('#admin-area .kpi-grid:last-of-type');if(!grid||grid.dataset.telWidget)return;grid.dataset.telWidget='1';(async()=>{const cfg=await API.get('/admin/telephony/config');const card=document.createElement('a');card.href='/admin/telephony';card.setAttribute('data-link','');card.className='card';card.style.textDecoration='none';card.innerHTML=cfg?.available?'<div class="card-body flex items-center gap-3"><span style="font-size:20px;">📞</span><div><div class="font-semibold">KI-Telefonie</div><div class="text-sm" style="color:var(--success);">✅ Verfügbar</div></div></div>':'<div class="card-body flex items-center gap-3"><span style="font-size:20px;">📞</span><div><div class="font-semibold">KI-Telefonie</div><div class="text-sm text-muted">Nicht aktiviert</div></div></div>';grid.appendChild(card);})();},1000);
+const _telDashboardInterval=setInterval(()=>{if(location.pathname!=='/admin')return;const grid=document.querySelector('#admin-area .kpi-grid:last-of-type');if(!grid||grid.dataset.telWidget)return;grid.dataset.telWidget='1';(async()=>{const cfg=await API.get('/admin/telephony/config');const card=document.createElement('a');card.href='/admin/telephony';card.setAttribute('data-link','');card.className='card';card.style.textDecoration='none';card.innerHTML=cfg?.available?'<div class="card-body flex items-center gap-3"><span style="font-size:20px;">📞</span><div><div class="font-semibold">KI-Telefonie</div><div class="text-sm" style="color:var(--success);">✅ Verfuegbar</div></div></div>':'<div class="card-body flex items-center gap-3"><span style="font-size:20px;">📞</span><div><div class="font-semibold">KI-Telefonie</div><div class="text-sm text-muted">Nicht aktiviert</div></div></div>';grid.appendChild(card);})();},1000);
