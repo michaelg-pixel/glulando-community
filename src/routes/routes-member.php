@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v5.2 (Auth Required)
+ * glulando — Member Routes v5.3 (Auth Required)
+ * v5.3: + /webapp/branding endpoint (BrandingPublicController)
  * v5.2: + Chat Room Invite Links (generate, join, revoke)
  * v5.1: + Member Chat Rooms (DMs + Gruppen)
  * v5.0: + KI-Antwort auf Kommentare (ai-reply) fuer alle User
@@ -9,6 +10,7 @@
 use Glulando\Controllers\AuthController;
 use Glulando\Controllers\UserController;
 use Glulando\Controllers\WebAppController;
+use Glulando\Controllers\BrandingPublicController;
 use Glulando\Controllers\FeatureController;
 use Glulando\Controllers\OnboardingController;
 use Glulando\Controllers\ChatController;
@@ -62,6 +64,7 @@ return function ($router) {
         $r->get('/webapp', [WebAppController::class, 'current']);
         $r->patch('/webapp', [WebAppController::class, 'update']);
         $r->get('/webapp/stats', [WebAppController::class, 'stats']);
+        $r->get('/webapp/branding', [BrandingPublicController::class, 'get']);
         $r->get('/features', [FeatureController::class, 'index']);
         $r->get('/domains', [CustomDomainController::class, 'index']);
         $r->post('/upload/voice', [UploadController::class, 'uploadVoice']);
@@ -110,7 +113,6 @@ return function ($router) {
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
 
         // ══ Member Chat Rooms (DMs + Gruppen + Invite) ══
-        // Statische Routes VOR Wildcard-Routes!
         $r->get('/chat-rooms/unread-count', [ChatRoomController::class, 'unreadCount']);
         $r->post('/chat-rooms/dm/{id}', [ChatRoomController::class, 'startDm']);
         $r->post('/chat-rooms/join/{id}', [ChatRoomInviteController::class, 'joinViaToken']);
@@ -143,7 +145,6 @@ return function ($router) {
         $r->patch('/comments/{id}', [CommentController::class, 'update']);
         $r->delete('/comments/{id}', [CommentController::class, 'delete']);
 
-        // Community KI (fuer alle auth. User: Member + Admin)
         $r->post('/community/improve-text', [CommunityAiController::class, 'improveText']);
         $r->post('/community/ai-reply/{commentId}', [CommunityAiController::class, 'replyToComment']);
 
