@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Credit Controller v2.1
- * v2.1: Credit Estimator — Vorab-Kalkulation fuer geplante Aktionen
+ * glulando.de — Credit Controller v2.2
+ * v2.2: Packages — Tenant-spezifische Pakete priorisieren
  *
  * Endpunkte:
  * - GET  /credits/balance         → Aktuelles Guthaben
@@ -35,15 +35,6 @@ class CreditController
 
     /**
      * POST /api/v1/credits/estimate
-     * Berechnet Credit-Kosten fuer einen geplanten Vorgang BEVOR er ausgefuehrt wird.
-     *
-     * Body: { "items": [
-     *   { "feature_key": "landing_wizard", "quantity": 1 },
-     *   { "feature_key": "image_generate", "quantity": 2 },
-     *   { "feature_key": "landing_wizard_thankyou", "quantity": 1 }
-     * ]}
-     *
-     * ODER Shorthand: { "preset": "salespage_full" }
      */
     public function estimate(array $params): void
     {
@@ -53,7 +44,6 @@ class CreditController
 
         $balance = $this->credits->getBalance($user->sub, $webapp->id);
 
-        // Preset-Shortcuts fuer haeufige Kombinationen
         $presets = [
             'optin_basic' => [
                 ['feature_key' => 'web_optin', 'quantity' => 1, 'label' => 'Opt-in Seite (Texte)'],
@@ -113,7 +103,6 @@ class CreditController
             $details = $this->credits->getCostDetails($fk, $webapp->id);
             $lineCredits = $details['credits'] * $qty;
 
-            // Label aus DB holen wenn nicht gesetzt
             if (!$label) {
                 $costRow = $this->db->queryOne(
                     "SELECT description FROM credit_costs WHERE feature_key = ?", [$fk]
@@ -147,7 +136,6 @@ class CreditController
 
     /**
      * GET /api/v1/credits/costs?category=web
-     * Alle Feature-Kosten fuer die UI (optional gefiltert nach Kategorie)
      */
     public function costs(array $params): void
     {
@@ -241,13 +229,34 @@ class CreditController
 
     /**
      * GET /api/v1/credits/packages
+     * Tenant-eigene Pakete priorisieren, sonst Plattform-Defaults
      */
     public function packages(array $params): void
     {
-        $packages = $this->db->query(
-            "SELECT id, name, credits, price_eur, badge_text, sort_order
-             FROM credit_packages WHERE active = 1 ORDER BY sort_order ASC"
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+        $webappId = (int) $webapp->id;
+
+        // Pruefen ob Tenant eigene Pakete hat
+        $tenantCount = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM credit_packages WHERE webapp_id = ? AND active = 1",
+            [$webappId]
         );
+
+        if ((int) $tenantCount->cnt > 0) {
+            // Tenant hat eigene Pakete → nur die zeigen
+            $packages = $this->db->query(
+                "SELECT id, name, credits, price_eur, badge_text, sort_order
+                 FROM credit_packages WHERE webapp_id = ? AND active = 1 ORDER BY sort_order ASC",
+                [$webappId]
+            );
+        } else {
+            // Fallback: Plattform-Defaults (webapp_id IS NULL)
+            $packages = $this->db->query(
+                "SELECT id, name, credits, price_eur, badge_text, sort_order
+                 FROM credit_packages WHERE webapp_id IS NULL AND active = 1 ORDER BY sort_order ASC"
+            );
+        }
 
         $items = array_map(fn($p) => [
             'id'         => $p->id,
@@ -335,7 +344,7 @@ class CreditController
 
         $metadata = $session['metadata'] ?? [];
         if ((int) ($metadata['user_id'] ?? 0) !== (int) $user->sub) {
-            Response::error('Session gehört nicht zu dir.', 403);
+            Response::error('Session gehoert nicht zu dir.', 403);
         }
 
         $isPaid = ($session['payment_status'] ?? '') === 'paid';
@@ -366,7 +375,7 @@ class CreditController
     }
 
     /**
-     * POST /api/webhooks/stripe — Kein JWT, Signature-Verifizierung.
+     * POST /api/webhooks/stripe
      */
     public function stripeWebhook(array $params): void
     {
@@ -406,7 +415,7 @@ class CreditController
                     if (!$alreadyBooked) {
                         $this->credits->add($userId, $webappId, $creditsToAdd, 'purchase',
                             "Stripe Checkout: {$creditsToAdd} Credits (Session: {$sessionId})");
-                        error_log("Stripe Webhook: {$creditsToAdd} Credits für User {$userId}");
+                        error_log("Stripe Webhook: {$creditsToAdd} Credits fuer User {$userId}");
                     }
                 }
             }
@@ -417,7 +426,7 @@ class CreditController
         exit;
     }
 
-    // ─── Helpers ────────────────────────────────────────
+    // --- Helpers ---
 
     private function getAuthUser(): object
     {
