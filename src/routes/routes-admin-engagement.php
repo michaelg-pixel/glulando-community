@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v2.1
- * + Group Coaching v2: Credit-Preview, Pre-Questions, Agenda
- * + v2.1: Coaching Checkout (Stripe/Digistore24) + Bookings
+ * glulando — Admin Engagement Routes v2.2
+ * + v2.2: Community Spaces CRUD + Member Management
  */
 
 use Glulando\Controllers\CoachingController;
@@ -14,8 +13,19 @@ use Glulando\Controllers\BookingController;
 use Glulando\Controllers\GamificationController;
 use Glulando\Controllers\ProductCatalogController;
 use Glulando\Controllers\TelephonyController;
+use Glulando\Controllers\SpacesController;
 
 return function ($r) {
+    // Community Spaces
+    $r->get('/spaces', [SpacesController::class, 'adminList']);
+    $r->post('/spaces', [SpacesController::class, 'adminCreate']);
+    $r->patch('/spaces/{id}', [SpacesController::class, 'adminUpdate']);
+    $r->delete('/spaces/{id}', [SpacesController::class, 'adminDelete']);
+    $r->get('/spaces/{id}/members', [SpacesController::class, 'adminMembers']);
+    $r->post('/spaces/{id}/members', [SpacesController::class, 'adminAddMember']);
+    $r->delete('/spaces/{id}/members/{userId}', [SpacesController::class, 'adminRemoveMember']);
+    $r->post('/spaces/{id}/regen-invite', [SpacesController::class, 'adminRegenInvite']);
+
     // Coaching Agent Config
     $r->get('/coaching/agent-config', [CoachingAgentController::class, 'getConfig']);
     $r->post('/coaching/agent-config', [CoachingAgentController::class, 'saveConfig']);
@@ -40,7 +50,6 @@ return function ($r) {
     $r->patch('/group-coaching/{id}/moderation/{messageId}', [GroupCoachingController::class, 'adminModerateMessage']);
     $r->get('/group-coaching/{id}/pre-questions', [GroupCoachingController::class, 'adminPreQuestions']);
     $r->post('/group-coaching/{id}/generate-agenda', [GroupCoachingController::class, 'adminGenerateAgenda']);
-    // Coaching Bookings (Admin)
     $r->get('/group-coaching/{id}/bookings', [CoachingCheckoutController::class, 'adminListBookings']);
 
     // Support
@@ -88,7 +97,7 @@ return function ($r) {
     $r->post('/product-catalog/track/{id}/click', [ProductCatalogController::class, 'trackClick']);
     $r->post('/product-catalog/track/{id}/purchase', [ProductCatalogController::class, 'trackPurchase']);
 
-    // Telephony — Provider + Config
+    // Telephony
     $r->get('/telephony/providers', [TelephonyController::class, 'providers']);
     $r->get('/telephony/agents', [TelephonyController::class, 'agents']);
     $r->get('/telephony/config', [TelephonyController::class, 'getConfig']);
