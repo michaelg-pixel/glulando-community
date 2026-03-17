@@ -1,7 +1,6 @@
 /**
  * glulando — Web Push Notification Client
- * Registriert Service Worker, fragt Permission, sendet Subscription ans Backend.
- * 20260317-v003
+ * 20260317-v004
  */
 (function() {
     'use strict';
@@ -22,7 +21,6 @@
     async function registerSW() {
         try {
             const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-            console.log('[Push] SW registered');
             return reg;
         } catch (e) {
             console.warn('[Push] SW registration failed:', e);
@@ -35,9 +33,7 @@
             const res = await fetch(API_BASE + '/vapid-key');
             const data = await res.json();
             return data.publicKey || null;
-        } catch (e) {
-            return null;
-        }
+        } catch (e) { return null; }
     }
 
     function urlB64ToUint8(base64String) {
@@ -57,10 +53,7 @@
                 headers: authHeaders(),
                 body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys })
             });
-            console.log('[Push] Subscription gespeichert');
-        } catch (e) {
-            console.warn('[Push] Subscribe fehlgeschlagen:', e);
-        }
+        } catch (e) { console.warn('[Push] Subscribe fehlgeschlagen:', e); }
     }
 
     async function subscribePush(reg, vapidKey) {
@@ -71,10 +64,7 @@
             });
             await sendSubscription(sub);
             return true;
-        } catch (e) {
-            console.warn('[Push] Subscribe error:', e);
-            return false;
-        }
+        } catch (e) { return false; }
     }
 
     function showSoftAsk() {
@@ -83,16 +73,36 @@
         const bar = document.createElement('div');
         bar.id = 'gl-push-bar';
         bar.innerHTML = `
-            <div style="position:fixed;bottom:0;left:0;right:0;z-index:99999;
-                background:#1e293b;color:#fff;padding:14px 20px;
-                display:flex;align-items:center;justify-content:space-between;
-                gap:12px;font-size:14px;box-shadow:0 -2px 12px rgba(0,0,0,.2)">
-                <span style="flex:1">Benachrichtigungen aktivieren, damit du nichts verpasst?</span>
-                <button id="gl-push-yes" style="background:#6366f1;color:#fff;border:none;
-                    padding:8px 18px;border-radius:6px;cursor:pointer;font-size:14px;
-                    white-space:nowrap">Ja, aktivieren</button>
-                <button id="gl-push-no" style="background:transparent;color:#94a3b8;border:none;
-                    cursor:pointer;font-size:13px;white-space:nowrap">Sp&auml;ter</button>
+            <div style="
+                position:fixed;bottom:0;left:0;right:0;z-index:99999;
+                background:linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%);
+                color:#fff;padding:18px 24px;
+                display:flex;align-items:center;gap:16px;
+                box-shadow:0 -4px 24px rgba(79,70,229,.5);
+                border-top:2px solid rgba(255,255,255,.2);
+                flex-wrap:wrap;
+            ">
+                <div style="font-size:28px;flex-shrink:0">&#128276;</div>
+                <div style="flex:1;min-width:200px">
+                    <div style="font-weight:700;font-size:15px;margin-bottom:3px">
+                        Verpasse keine wichtigen Updates mehr!
+                    </div>
+                    <div style="font-size:13px;opacity:.85">
+                        Neue Kurse, Webinare &amp; exklusive Angebote &mdash; direkt auf dein Ger&auml;t. Kostenlos &amp; jederzeit abschaltbar.
+                    </div>
+                </div>
+                <button id="gl-push-yes" style="
+                    background:#fff;color:#4f46e5;border:none;
+                    padding:10px 22px;border-radius:8px;cursor:pointer;
+                    font-size:14px;font-weight:700;white-space:nowrap;
+                    box-shadow:0 2px 8px rgba(0,0,0,.2);
+                    flex-shrink:0;
+                ">&#9989; Jetzt aktivieren</button>
+                <button id="gl-push-no" style="
+                    background:transparent;color:rgba(255,255,255,.6);
+                    border:none;cursor:pointer;font-size:12px;
+                    white-space:nowrap;flex-shrink:0;
+                ">Nein danke</button>
             </div>`;
         document.body.appendChild(bar);
 
@@ -138,11 +148,8 @@
         let attempts = 0;
         const check = () => {
             attempts++;
-            if (isLoggedIn()) {
-                init();
-            } else if (attempts < 20) {
-                setTimeout(check, 500);
-            }
+            if (isLoggedIn()) { init(); }
+            else if (attempts < 20) { setTimeout(check, 500); }
         };
         setTimeout(check, 2000);
     }
@@ -156,24 +163,20 @@
     window.GlPush = {
         async testPush(title, body) {
             const res = await fetch(ADMIN_BASE + '/test', {
-                method: 'POST',
-                headers: authHeaders(),
+                method: 'POST', headers: authHeaders(),
                 body: JSON.stringify({ title, body })
             });
             return res.json();
         },
         async broadcast(title, body, url) {
             const res = await fetch(ADMIN_BASE + '/broadcast', {
-                method: 'POST',
-                headers: authHeaders(),
+                method: 'POST', headers: authHeaders(),
                 body: JSON.stringify({ title, body, url })
             });
             return res.json();
         },
         async stats() {
-            const res = await fetch(ADMIN_BASE + '/stats', {
-                headers: authHeaders()
-            });
+            const res = await fetch(ADMIN_BASE + '/stats', { headers: authHeaders() });
             return res.json();
         }
     };
