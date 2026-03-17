@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Branding Controller v1.0
- * Admin-Branding: Logo, Farben, Favicon, Footer, Social, Font, Login-Page
+ * glulando.de — Branding Controller v1.1
+ * Admin-Branding: Logo, Farben, Favicon, Footer, Social, Font, Login-Page, Name
  */
 
 namespace Glulando\Controllers;
@@ -34,7 +34,6 @@ class BrandingController
         $b->footer_links = json_decode($b->footer_links ?: '[]', false);
         $b->social_links = json_decode($b->social_links ?: '{}', false);
 
-        // Custom domain info
         $domains = $this->db->query(
             "SELECT id, domain, slot, verified, ssl_status FROM custom_domains WHERE webapp_id = ? ORDER BY slot", [$wid]);
 
@@ -54,12 +53,19 @@ class BrandingController
 
         $sets = []; $vals = [];
 
+        // Name
+        if (isset($data['name'])) {
+            $name = mb_substr(trim($data['name']), 0, 100);
+            if ($name === '') { Response::error('Name darf nicht leer sein.', 422); return; }
+            $sets[] = "name = ?"; $vals[] = $name;
+        }
+
         // Logo & Favicon (URLs from upload endpoint)
         foreach (['logo_url','favicon_url','login_bg_url'] as $f) {
             if (isset($data[$f])) {
                 $v = trim($data[$f]);
                 if ($v !== '' && !filter_var($v, FILTER_VALIDATE_URL)) {
-                    Response::error("Ungültige URL für {$f}.", 422); return;
+                    Response::error("Ungueltige URL fuer {$f}.", 422); return;
                 }
                 $sets[] = "{$f} = ?"; $vals[] = $v ?: null;
             }
@@ -69,7 +75,7 @@ class BrandingController
         foreach (['primary_color','secondary_color','accent_color'] as $c) {
             if (isset($data[$c])) {
                 if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $data[$c])) {
-                    Response::error("Ungültiger Farbcode für {$c}.", 422); return;
+                    Response::error("Ungueltiger Farbcode fuer {$c}.", 422); return;
                 }
                 $sets[] = "{$c} = ?"; $vals[] = $data[$c];
             }
@@ -117,7 +123,7 @@ class BrandingController
         if (isset($data['reply_to_email'])) {
             $email = trim($data['reply_to_email']);
             if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                Response::error('Ungültige E-Mail.', 422); return;
+                Response::error('Ungueltige E-Mail.', 422); return;
             }
             $sets[] = "reply_to_email = ?"; $vals[] = $email ?: null;
         }
@@ -126,7 +132,7 @@ class BrandingController
             $sets[] = "powered_by_visible = ?"; $vals[] = $data['powered_by_visible'] ? 1 : 0;
         }
 
-        if (empty($sets)) { Response::error('Keine Änderungen.', 422); return; }
+        if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; }
 
         $vals[] = $wid;
         $this->db->query("UPDATE webapps SET " . implode(', ', $sets) . " WHERE id = ?", $vals);
