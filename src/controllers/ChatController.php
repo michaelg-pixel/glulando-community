@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Chat Controller v5.0
+ * glulando.de — Chat Controller v5.1
+ * v5.1: no_save = no credit charge (fuer Nudges + interne Anfragen)
  * v5.0: uploadImage — robusteres Error-Handling (mkdir, writable, move_uploaded_file)
  * v4.9: no_save Flag verhindert Speichern in chat_messages (fuer interne Anfragen)
  */
@@ -95,8 +96,9 @@ class ChatController
             }
         }
 
-        $cost = $this->credits->getCost($featureKey);
-        if (!$this->credits->hasCredits($user->sub, $webapp->id, $cost)) {
+        // v5.1: no_save = keine Credits (Nudges, interne Anfragen)
+        $cost = $noSave ? 0 : $this->credits->getCost($featureKey);
+        if ($cost > 0 && !$this->credits->hasCredits($user->sub, $webapp->id, $cost)) {
             Response::error("Nicht genug Credits. Benoetigt: $cost.", 402, [
                 'required' => $cost,
                 'balance'  => $this->credits->getBalance($user->sub, $webapp->id),
@@ -153,7 +155,10 @@ class ChatController
             return;
         }
 
-        $newBalance = $this->credits->deduct($user->sub, $webapp->id, $featureKey, "Chat ($agentKey): " . mb_substr($userMessage ?: '[Bild]', 0, 50));
+        // v5.1: Credits nur abziehen wenn cost > 0
+        $newBalance = $cost > 0
+            ? $this->credits->deduct($user->sub, $webapp->id, $featureKey, "Chat ($agentKey): " . mb_substr($userMessage ?: '[Bild]', 0, 50))
+            : $this->credits->getBalance($user->sub, $webapp->id);
 
         $responseText = $aiResponse['content'];
 
