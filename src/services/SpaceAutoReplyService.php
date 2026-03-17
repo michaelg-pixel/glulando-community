@@ -1,11 +1,10 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v1.1
- * v1.1: + handleNewComment() fuer synchrone KI-Antwort auf Kommentare
+ * glulando.de — Space Auto-Reply Service v1.2
+ * v1.2: handleNewPost() jetzt auch Queue-basiert mit Verzoegerung
+ * v1.1: handleNewComment() fuer synchrone KI-Antwort
  * 
- * Prueft ob Space auto_reply_mode aktiv ist.
- * KI entscheidet ob Frage oder Kommentar.
- * Bei Frage: Kommentar als Admin-Bot.
+ * processQueue() wird vom Cronjob aufgerufen.
  */
 
 namespace Glulando\Services;
@@ -24,96 +23,110 @@ class SpaceAutoReplyService
     }
 
     /**
-     * Nach Post-Erstellung aufrufen. Gibt true zurueck wenn Reply erstellt.
+     * Nach Post-Erstellung: In Queue mit Verzoegerung einfuegen.
      */
     public function handleNewPost(int $postId, int $webappId, int $authorId): bool
     {
-        $result = $this->processAutoReply($postId, $webappId, $authorId, null);
-        return $result !== null;
-    }
-
-    /**
-     * Nach Kommentar-Erstellung aufrufen.
-     * Gibt das AI-Kommentar-Array zurueck (oder null wenn kein Reply).
-     */
-    public function handleNewComment(int $postId, int $webappId, int $authorId, string $commentContent): ?array
-    {
-        return $this->processAutoReply($postId, $webappId, $authorId, $commentContent);
-    }
-
-    /**
-     * Zentrale Logik fuer Post- und Kommentar-Auto-Reply.
-     * $commentContent = null bedeutet: Post-Content verwenden.
-     * Gibt Kommentar-Array zurueck oder null.
-     */
-    private function processAutoReply(int $postId, int $webappId, int $authorId, ?string $commentContent): ?array
-    {
         try {
-            $post = $this->db->queryOne(
-                "SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?",
-                [$postId, $webappId]
-            );
-            if (!$post || !$post->space_id) return null;
+            $post = $this->db->queryOne("SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webappId]);
+            if (!$post || !$post->space_id || empty($post->content)) return false;
 
-            $content = $commentContent ?? $post->content;
-            if (empty($content)) return null;
-
-            // Nicht auf Admin-Posts/Kommentare antworten
             $author = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$authorId]);
-            if (in_array($author->role ?? '', ['admin', 'superadmin'])) return null;
+            if (in_array($author->role ?? '', ['admin', 'superadmin'])) return false;
 
-            // Config laden (Space-Config mit Webapp-Fallback)
             $config = SpaceAiConfigService::getConfig($webappId, $postId);
-            if (!$config->enabled || $config->auto_reply_mode === 'off') return null;
+            if (!$config->enabled || $config->auto_reply_mode === 'off') return false;
 
-            // Tageslimit
-            $maxPerDay = $config->max_comments_per_day ?? 10;
-            $todayCount = $this->db->queryOne(
-                "SELECT COUNT(*) as cnt FROM comments WHERE post_id IN (SELECT id FROM posts WHERE space_id = ? AND webapp_id = ?) AND is_ai_reply = 1 AND created_at >= CURDATE()",
-                [$post->space_id, $webappId]
+            // Trigger pruefen
+            $mode = $config->auto_reply_mode;
+            $reason = $this->checkTrigger($mode, $post->content);
+            if (!$reason) return false;
+
+            $delayMin = max(1, (int)($config->auto_reply_delay_minutes ?? 2));
+
+            $this->db->insert(
+                "INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, 0, ?, ?, ?, 'post', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
+                [$webappId, $postId, $authorId, $reason, $delayMin]
             );
-            if (($todayCount->cnt ?? 0) >= $maxPerDay) return null;
-
-            $adminUser = $this->getAdminUser($webappId);
-            if (!$adminUser) return null;
-
-            $space = $this->db->queryOne(
-                "SELECT name, description FROM community_spaces WHERE id = ?",
-                [$post->space_id]
-            );
-
-            $reply = $this->generateReply($content, $config, $space, $webappId);
-            if (!$reply) return null;
-
-            $replyId = $this->db->insert(
-                "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
-                [$postId, $adminUser->id, $reply]
-            );
-            $this->db->execute(
-                "UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?",
-                [$postId]
-            );
-
-            error_log("SpaceAutoReply: Post {$postId} beantwortet (Space {$post->space_id})");
-
-            return [
-                'id' => $replyId,
-                'parent_id' => null,
-                'content' => $reply,
-                'is_mine' => false,
-                'is_ai_reply' => true,
-                'author' => [
-                    'id' => $adminUser->id,
-                    'name' => $adminUser->name,
-                    'avatar' => $adminUser->avatar_url ?? null,
-                    'role' => 'admin',
-                ],
-                'created_at' => date('Y-m-d H:i:s'),
-            ];
+            return true;
         } catch (\Throwable $e) {
-            error_log("SpaceAutoReplyService Error: " . $e->getMessage());
-            return null;
+            error_log("SpaceAutoReply::handleNewPost Error: " . $e->getMessage());
+            return false;
         }
+    }
+
+    /**
+     * Cronjob: Faellige Queue-Eintraege verarbeiten.
+     */
+    public function processQueue(int $limit = 5): int
+    {
+        $pending = $this->db->query(
+            "SELECT * FROM comment_auto_reply_queue WHERE status = 'pending' AND (process_after IS NULL OR process_after <= NOW()) ORDER BY created_at ASC LIMIT ?",
+            [$limit]
+        );
+
+        $processed = 0;
+        foreach ($pending as $item) {
+            $this->db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ?", [$item->id]);
+
+            try {
+                $result = $this->executeReply($item);
+                $status = $result ? 'done' : 'skipped';
+            } catch (\Throwable $e) {
+                error_log("SpaceAutoReply queue error #{$item->id}: " . $e->getMessage());
+                $status = 'failed';
+            }
+
+            $this->db->execute("UPDATE comment_auto_reply_queue SET status = ?, processed_at = NOW() WHERE id = ?", [$status, $item->id]);
+            if ($status === 'done') $processed++;
+        }
+        return $processed;
+    }
+
+    private function executeReply(object $item): bool
+    {
+        $post = $this->db->queryOne("SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?", [$item->post_id, $item->webapp_id]);
+        if (!$post || !$post->space_id) return false;
+
+        // Content: Bei Kommentar den Kommentar-Text, bei Post den Post-Text
+        $content = $post->content;
+        if ($item->source_type === 'comment' && $item->comment_id) {
+            $comment = $this->db->queryOne("SELECT content FROM comments WHERE id = ?", [$item->comment_id]);
+            $content = $comment->content ?? $post->content;
+        }
+        if (empty($content)) return false;
+
+        $config = SpaceAiConfigService::getConfig($item->webapp_id, $item->post_id);
+        $space = $this->db->queryOne("SELECT name, description FROM community_spaces WHERE id = ?", [$post->space_id]);
+        $adminUser = $this->getAdminUser($item->webapp_id);
+        if (!$adminUser) return false;
+
+        $reply = $this->generateReply($content, $config, $space, $item->webapp_id);
+        if (!$reply) return false;
+
+        $this->db->insert(
+            "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
+            [$item->post_id, $adminUser->id, $reply]
+        );
+        $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$item->post_id]);
+
+        error_log("SpaceAutoReply: Post {$item->post_id} beantwortet (Queue #{$item->id})");
+        return true;
+    }
+
+    private function checkTrigger(string $mode, string $content): ?string
+    {
+        if ($mode === 'questions') {
+            if (str_contains($content, '?') || preg_match('/@(coach|ki|agent|bot)\b/i', $content)
+                || preg_match('/\b(wie|was|wer|warum|wann|wo|kann|soll|hat|ist|gibt)\b/i', $content)) {
+                return 'question';
+            }
+        } elseif ($mode === 'tagged') {
+            if (preg_match('/@(coach|ki|agent|bot)\b/i', $content)) return 'tagged';
+        } elseif ($mode === 'all') {
+            return 'all';
+        }
+        return null;
     }
 
     private function generateReply(string $content, object $config, ?object $space, int $webappId): ?string
@@ -125,7 +138,7 @@ class SpaceAutoReplyService
         $customPrompt = $config->comment_prompt ?? '';
 
         $modeInstruction = match ($config->auto_reply_mode) {
-            'questions' => 'Antworte NUR wenn der Beitrag eine echte Frage enthaelt (erkennbar an Fragezeichen, Fragewort wie wer/was/wie/warum/wann/wo/kann/soll/hat, oder Bitte um Hilfe). Bei reinen Kommentaren, Aussagen oder Meinungen antworte mit exakt: [NO_REPLY]',
+            'questions' => 'Antworte NUR wenn eine echte Frage vorliegt. Bei reinen Aussagen antworte mit: [NO_REPLY]',
             'all'       => 'Antworte auf jeden Beitrag.',
             'tagged'    => 'Antworte NUR wenn @ki oder @bot enthalten ist. Sonst: [NO_REPLY]',
             default     => '[NO_REPLY]',
