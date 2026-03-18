@@ -1,7 +1,8 @@
 /**
- * glulando — SuperAdmin Settings & Tools v3.2
+ * glulando — SuperAdmin Settings & Tools v3.3
+ * v3.3: Launch-Check entfernt
  * v3.2: Plan-Tabelle dynamisch aus PLANS (superadmin-core.js)
- * System-Einstellungen, Stripe-Keys, Audit-Log, Affiliates, Domains, DSGVO, Launch-Check.
+ * System-Einstellungen, Stripe-Keys, Audit-Log, Affiliates, Domains, DSGVO.
  */
 
 // ═══════════════════════════════════════════════════
@@ -172,36 +173,9 @@ async function PageSACompliance(_, el) {
     el.querySelectorAll('.approve-del').forEach(b => { b.addEventListener('click', async () => { if(!confirm('Unwiderruflich loeschen?'))return; await API.patch(`/superadmin/compliance/deletions/${b.dataset.id}`,{status:'completed'}); Toast.success('Geloescht.'); Router.navigate('/superadmin/compliance'); }); });
 }
 
-// ═══════════════════════════════════════════════════
-// SUPERADMIN: LAUNCH-CHECK
-// ═══════════════════════════════════════════════════
-async function PageSALaunch(_, el) {
-    Layout.setTitle('Launch-Check');
-    el.innerHTML = '<h1 class="page-title">🚀 Launch-Readiness</h1><div id="sa-launch"><div class="skeleton" style="height:400px"></div></div>';
-    const [checklist, readiness] = await Promise.all([API.get('/superadmin/launch/checklist'), API.get('/superadmin/launch/readiness')]);
-    const area = document.getElementById('sa-launch');
-    const items = checklist?.items || checklist?.checklist || [];
-    const score = readiness?.score ?? readiness?.readiness_score ?? null;
-    const defaultChecklist = [{category:'Infrastruktur',label:'Server laeuft'},{category:'Infrastruktur',label:'SSL aktiv'},{category:'Payment',label:'Stripe-Keys'},{category:'Payment',label:'Webhook'},{category:'Content',label:'Credit-Pakete'},{category:'Content',label:'Legal Pages'},{category:'Sicherheit',label:'APP_DEBUG=false'},{category:'Sicherheit',label:'SuperAdmin'}];
-    const checkItems = items.length ? items : defaultChecklist;
-    const passedItems = checkItems.filter(i => i.passed||i.status==='ok'||i.status===true);
-    const displayScore = score!==null?score:Math.round((passedItems.length/checkItems.length)*100);
-    const scoreColor = displayScore>=90?'#22C55E':displayScore>=70?'#F59E0B':'#EF4444';
-    const categories = {}; checkItems.forEach(item => { const cat=item.category||'Allgemein'; if(!categories[cat]) categories[cat]=[]; categories[cat].push(item); });
-    area.innerHTML = `
-    <div class="kpi-grid mb-4">
-        <div class="card kpi-card" style="text-align:center;"><div class="kpi-label">Score</div><div class="kpi-value" style="font-size:48px;color:${scoreColor};">${displayScore}%</div><div class="text-sm text-muted">${passedItems.length}/${checkItems.length}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Status</div><div class="kpi-value" style="font-size:24px;">${displayScore>=90?'✅ Ready':'🚧 In Arbeit'}</div></div>
-    </div>
-    ${Object.entries(categories).map(([cat,ci])=>`<div class="card mb-4"><div class="card-header"><h3>${cat}</h3></div><div class="card-body" style="padding:0;">${ci.map(i=>{const p=i.passed||i.status==='ok'||i.status===true;return `<div class="flex items-center gap-3" style="padding:12px 16px;border-bottom:1px solid var(--border);"><span style="font-size:18px;">${p?'✅':'❌'}</span><span class="text-sm" style="flex:1;">${H.esc(i.label||i.name||'')}</span></div>`;}).join('')}</div></div>`).join('')}
-    <div class="card" style="text-align:center;padding:32px;"><button class="btn btn-secondary" onclick="Router.navigate('/superadmin/launch');">🔄 Pruefen</button> ${displayScore>=90?`<button class="btn btn-primary btn-lg" id="go-live-btn" style="margin-left:12px;">🚀 Go Live!</button>`:''}</div>`;
-    document.getElementById('go-live-btn')?.addEventListener('click', async () => { if(!confirm('Live schalten?'))return; await API.patch('/superadmin/settings',{maintenance_mode:'false'}); Toast.success('🎉 LIVE!'); });
-}
-
 // Routes
 Router.add('/superadmin/settings', PageSASettings, { auth: true, superadmin: true });
 Router.add('/superadmin/audit', PageSAAudit, { auth: true, superadmin: true });
 Router.add('/superadmin/affiliates', PageSAAffiliates, { auth: true, superadmin: true });
 Router.add('/superadmin/domains', PageSADomains, { auth: true, superadmin: true });
 Router.add('/superadmin/compliance', PageSACompliance, { auth: true, superadmin: true });
-Router.add('/superadmin/launch', PageSALaunch, { auth: true, superadmin: true });
