@@ -2,7 +2,7 @@
 ## Stand: 09. März 2026
 
 > Dieses Dokument listet ALLE offenen Punkte auf, die vor und nach dem Launch noch umgesetzt werden müssen.
-> Letztes Update: Page Builder Credit-System + V2-Element-Renderer fertig.
+> Letztes Update: Avatar Stack (MuseTalk + RunPod) dokumentiert.
 
 ---
 
@@ -164,76 +164,117 @@
 
 ## 🔮 NACH LAUNCH (Phase 10+)
 
-| # | Feature | Status |
-|---|---------|--------|
-| 39 | Remotion Video-Generierung | Geplant Q2 |
-| 40 | AutoPilot Mode | Geplant Q3 |
-| 41 | Buddy System | Geplant Q3 |
-| 42 | Success Pattern Recognition | Geplant Q3 |
-| 43 | Custom Skill Builder | ✅ ERLEDIGT (admin-skills.js, SkillController) |
-| 44 | Voice-Clone & Voice-Input | Teilweise (ElevenLabs integriert) |
-| 45 | Google TTS als 3. Provider | ✅ ERLEDIGT (TtsService mit Google) |
-| 46 | Web Push VAPID Notifications | ❌ Dokumentiert, nicht implementiert |
-| 47 | Admin Autoresponder (7 Provider) | ❌ Dokumentiert, nicht implementiert |
-| 48 | **🤖 HeyGen LiveAvatar — KI-Coach-Klon (WOW-Feature)** | ❌ Geplant Q3/Q4 |
+| # | Feature | Status | Priorität |
+|---|---------|--------|-----------|
+| 39 | Remotion Video-Generierung | Geplant Q2 | 🔮 |
+| 40 | AutoPilot Mode | Geplant Q3 | 🔮 |
+| 41 | Buddy System | Geplant Q3 | 🔮 |
+| 42 | Success Pattern Recognition | Geplant Q3 | 🔮 |
+| 43 | Custom Skill Builder | ✅ ERLEDIGT | — |
+| 44 | Voice-Clone & Voice-Input | Teilweise (ElevenLabs integriert) | 🔮 |
+| 45 | Google TTS als 3. Provider | ✅ ERLEDIGT | — |
+| 46 | Web Push VAPID Notifications | ❌ Dokumentiert, nicht implementiert | 🔮 |
+| 47 | Admin Autoresponder (7 Provider) | ❌ Dokumentiert, nicht implementiert | 🔮 |
+| 48 | **🤖 Avatar-Videos (MuseTalk + RunPod)** | ❌ Geplant Q3 | 🔥 |
+| 49 | **🎥 Live Avatar 1:1 (Tavus CVI)** | ❌ Geplant Q4 | 🔥 |
 
-### #48 — HeyGen LiveAvatar KI-Coach-Klon — Detailbeschreibung
+---
 
-**Konzept:** Admin filmt sich einmal (~5 Min Video + 2 Min Stimme) → HeyGen klont Aussehen, Gestik, Mimik & Stimme komplett → Member kann per Knopfdruck einen echten Live-Video-Call mit dem KI-Klon des Coaches führen — 24/7, für alle Members gleichzeitig.
+### #48 — Avatar-Video Pipeline (MuseTalk + RunPod) — Detailbeschreibung
 
-**Warum es ein Game Changer ist:**
-- Kein einziger Konkurrent im DACH-Raum hat das (nicht Kajabi, nicht Mentortools, nicht FunnelCockpit)
-- Coach ist skalierbar: 1 Aufnahme → 10.000 simultane "persönliche" Sessions
-- Emotionale Bindung als Produkt — Members erleben ihren Coach als immer verfügbar
-- Stärkstes Demo-Feature: Live zeigen = sofortiger Kaufentscheid
+**Vollständige Dokumentation:** `docs/AVATAR_STACK.md`
+
+**Konzept:**
+Admin nimmt einmalig Foto + 2 Min Stimme auf → ElevenLabs klont Stimme →
+Admin tippt Skript → ElevenLabs generiert Audio → MuseTalk rendert Avatar-Video →
+Video auf Bunny.net → Members schauen im Gruppencoaching / Kurs / Webinar.
+
+**Warum Self-Hosted statt HeyGen/Tavus:**
+- HeyGen: ~€60 pro 60-Min Video ❌
+- Self-Hosted MuseTalk: ~€0,80 pro 60-Min Video ✅
+- Ersparnis: 97% günstiger
+- Unbegrenzte Admins — kein Pro-User-Limit
+- DSGVO: Rohdaten sofort nach Rendering gelöscht
 
 **Tech-Stack:**
 ```
-HeyGen LiveAvatar API  (Aussehen + Stimik + Stimme — alles nativ in einem)
-     ↓
-WebRTC Video-Stream    (Live-Übertragung im Browser)
-     ↓
-RAG + Custom Skills    (Coach-Wissen + Coaching-Stil — bereits vorhanden)
-     ↓
-Glulando Frontend      (Video-Call-Fenster im Member-Dashboard)
+ElevenLabs (bereits integriert) → Audio mit Coach-Stimme
+MuseTalk (MIT-Lizenz, kostenlos) → Lip-Sync Video
+RunPod Serverless → GPU-Rendering (pay-per-render, ~€0,25/Video)
+Bunny.net (bereits integriert) → Video-Hosting
 ```
 
-**HeyGen Pricing:**
-- API Pro: ~$99/Monat als Plattform-Basis
-- LiveAvatar Streaming: $100 = 100 Credits = 500 Minuten (Custom SDK)
-- Kosten pro Minute: ~€0,19 (HeyGen) + ~€0,04 (LLM) = ~€0,23/Min
+**DSGVO-Umsetzung:**
+- Foto + Audio temporär auf Hostinger → sofort nach Senden löschen (`unlink()`)
+- RunPod: Job nach Rendering löschen (`deleteJob()`)
+- Einwilligung des Admins beim Setup (Consent-Checkbox)
+- DPA mit RunPod abschließen (einmalig)
+- Ab Phase 2: Hetzner GPU (Deutschland) → 100% EU, kein DPA nötig
 
 **Glulando Credit-Modell:**
-- 6 Credits/Minute für Member → €0,54/Min
-- Marge: ~55% pro Minute
-- 10-Min Session = 60 Credits = €5,40 für Member — akzeptabler Preis für "persönliches Coaching"
+- 50 Credits pro 60-Min Video → €4,50 für Admin
+- Kosten: ~€0,80
+- Marge: ~82% 🔥
 
-**Business Case:**
-```
-100 Members pro Admin × 1 Session/Woche (10 Min) × €0,30 Marge × 4 Wochen
-= €720 Marge / Admin / Monat — nur aus diesem Feature
-Bei 500 Admins = €360.000 Marge/Monat
-```
+**Use Cases:**
+1. Videokurs-Lektionen mit Coach-Avatar
+2. Evergreen Webinare mit Avatar
+3. Gruppencoaching-Videos + KI-Textchat
+4. VSL-Videos mit Coach-Gesicht
 
-**Einschränkung:** Custom Digital Twin via API aktuell nur für HeyGen Enterprise.
-→ Phase 1: Stock-Avatare + echter ElevenLabs Voice-Clone (sofort möglich)
-→ Phase 2: Eigener Avatar-Klon nach HeyGen Enterprise Deal / Alternativ-Anbieter (Tavus.io, D-ID)
-
-**Umsetzungsaufwand:** ~10–14 Tage
+**Umsetzungsaufwand:** ~4 Wochen
 ```
-HeyGen LiveAvatar SDK einbinden     2–3 Tage
-WebRTC Video-Fenster Frontend       2–3 Tage
-Credit-Abrechnung pro Minute        1 Tag
-Avatar-Setup Wizard für Admin       2 Tage
-Testing + Stabilität                2–3 Tage
+Woche 1: RunPod Account + MuseTalk Serverless Endpoint
+Woche 2: AvatarRenderService.php (ElevenLabs → MuseTalk → Bunny)
+          DSGVO-Löschlogik (unlink + deleteJob)
+Woche 3: Admin-UI (Foto-Upload, Stimme aufnehmen, Skript, Consent)
+Woche 4: Credit-Abrechnung + Testing + Qualitätsprüfung
 ```
 
-**Admin-Setup Flow (geplant):**
-1. "Klon dich" Button im Admin-Dashboard
-2. Anleitung: 5 Min Video mit Handy aufnehmen
-3. Upload → HeyGen verarbeitet (Minuten)
-4. Stimme aufnehmen (2 Min, direkt im Browser)
-5. Fertig → "Dein KI-Coach ist jetzt live"
+**DB-Änderungen:**
+```sql
+ALTER TABLE webapps ADD COLUMN avatar_photo_url VARCHAR(500) NULL;
+ALTER TABLE webapps ADD COLUMN avatar_voice_id VARCHAR(100) NULL;
+ALTER TABLE webapps ADD COLUMN avatar_consent TINYINT(1) DEFAULT 0;
+ALTER TABLE webapps ADD COLUMN avatar_consent_at TIMESTAMP NULL;
+
+CREATE TABLE avatar_videos (
+    id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+    webapp_id   BIGINT NOT NULL,
+    title       VARCHAR(255) NOT NULL,
+    video_url   VARCHAR(500) NOT NULL,
+    duration    INT NOT NULL,
+    type        ENUM('course','webinar','coaching','vsl') NOT NULL,
+    credits_used INT DEFAULT 0,
+    created_at  TIMESTAMP DEFAULT NOW()
+);
+```
+
+---
+
+### #49 — Live Avatar 1:1 (Tavus CVI) — Detailbeschreibung
+
+**Konzept:** Member startet Live-Video-Session mit dem geklonten KI-Coach-Avatar.
+Echtzeit-Dialog, Coach-Stimme, Coach-Gesicht — 24/7 verfügbar.
+
+**Nur für 1:1 — nicht für Gruppencoaching** (zu teuer für Gruppen).
+
+**Tech-Stack:**
+```
+Tavus CVI API → Echtzeit WebRTC Video-Stream
+RAG + Custom Skills (bereits vorhanden) → Antwort-Logik
+ElevenLabs Voice (bereits vorhanden) → Stimme
+```
+
+**Kosten:**
+- Tavus Starter: $59/Monat für 100 Minuten CVI
+- Overage: ~$0,32/Minute
+- Glulando berechnet: 6 Credits/Minute = €0,54
+- Marge: ~55%
+
+**60-Min 1:1 Session für Member: ~€43–54 (vs. echter Coach €100–300)**
+
+**Umsetzungsaufwand:** ~10–14 Tage nach Avatar-Stack (Phase 1) fertig.
 
 ---
 
@@ -248,10 +289,10 @@ Testing + Stabilität                2–3 Tage
 | Member-Seiten | 6 | 4 | 2 | 🟡 Vor Launch |
 | Server/Deployment | 6 | 1 | 5 | 🟢 Vor Launch |
 | DB-Anpassungen | 3 | 0 | 3 | 🟠 Vor Launch |
-| Nach Launch | 10 | 2 | 8 | 🔮 Q2-Q4 |
-| **GESAMT** | **48** | **16** | **32** | |
+| Nach Launch | 11 | 2 | 9 | 🔮 Q2-Q4 |
+| **GESAMT** | **49** | **17** | **32** | |
 
-**Fortschritt: ~33% der TODO-Items erledigt**
+**Fortschritt: ~35% der TODO-Items erledigt**
 
 ---
 
@@ -259,19 +300,20 @@ Testing + Stabilität                2–3 Tage
 
 ```
 1. Auth-Fix (Token-Refresh Cookie)              → 30 Min
-2. DB-Schema (name vs first_name)                → 15 Min
-3. SuperAdmin Route-Absicherung                  → 15 Min
-4. Admin Dashboard KPI-Fix                       → 15 Min
-5. Stripe Setup (Launch-Blocker!)                → 1 Std Server
-6. Digistore24 Setup (Launch-Blocker!)           → 30 Min Server
-7. Cronjobs einrichten                           → 15 Min Server
-8. Monitoring                                    → 15 Min
-9. Fehlende SuperAdmin-Seiten (5 Stk)           → je 30 Min = 2.5 Std
-10. Fehlende Admin-Seiten (3 Stk)               → je 30 Min = 1.5 Std
-11. Member Onboarding + Affiliate               → 1.5 Std
-12. Finaler Test                                 → 2 Std
+2. DB-Schema (name vs first_name)               → 15 Min
+3. SuperAdmin Route-Absicherung                 → 15 Min
+4. Admin Dashboard KPI-Fix                      → 15 Min
+5. Stripe Setup (Launch-Blocker!)               → 1 Std Server
+6. Digistore24 Setup (Launch-Blocker!)          → 30 Min Server
+7. Cronjobs einrichten                          → 15 Min Server
+8. Monitoring                                   → 15 Min
+9. Fehlende SuperAdmin-Seiten (5 Stk)          → je 30 Min = 2.5 Std
+10. Fehlende Admin-Seiten (3 Stk)              → je 30 Min = 1.5 Std
+11. Member Onboarding + Affiliate              → 1.5 Std
+12. Finaler Test                                → 2 Std
 
-Geschätzte Restzeit: ~10-12 Stunden
+Geschätzte Restzeit bis Launch: ~10-12 Stunden
+Nach Launch: Avatar Stack (Q3) → Live Avatar (Q4)
 ```
 
 ---
