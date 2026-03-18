@@ -1,8 +1,7 @@
 /**
- * Boot-Fix v2.0: Shell-Reuse + Re-resolve fuer spaet registrierte Routes
- * FIX: Sidebar-Flash bei Navigation — Shell wird nur einmal gebaut,
- *   danach nur page-content geleert + active-state aktualisiert.
- * 20260317-v002
+ * Boot-Fix v2.1: Shell-Reuse + Re-resolve fuer spaet registrierte Routes
+ * v2.1: /signup als publicPath
+ * 20260318-v003
  */
 (function(){
 
@@ -34,19 +33,16 @@ Router.resolve = async function(){
   if (matched.auth !== false && State.token) {
     var existing = document.getElementById('page-content');
     if (existing) {
-      // Shell existiert — nur Content leeren + Nav updaten
       existing.innerHTML = '';
       _updateActiveNav(path);
       await matched.handler(params, existing);
     } else {
-      // Erstmaliger Shell-Aufbau
       app.innerHTML = Layout.shell();
       Layout.bindEvents();
       var content = document.getElementById('page-content');
       if (content) await matched.handler(params, content);
     }
   } else {
-    // Auth-Seiten ohne Shell
     await matched.handler(params, app);
   }
 };
@@ -68,7 +64,9 @@ function _updateActiveNav(path){
 // Boot-Fix: Re-resolve fuer spaet registrierte Public-Routes
 if (!State.token && !State.user) {
   var path = location.pathname;
-  if (Router.routes[path] && Router.routes[path].auth === false) {
+  // Erweiterte publicPaths (ergaenzt app.js Boot-Liste)
+  var extraPublic = ['/signup'];
+  if (extraPublic.includes(path) || (Router.routes[path] && Router.routes[path].auth === false)) {
     Router.resolve();
   }
 }
