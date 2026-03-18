@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller v4.3
+ * glulando.de — SuperAdmin Controller v4.4
  * 
+ * v4.4: Fix Welcome-Email — MailService (Mailjet) statt nicht-existenter EmailService
  * v4.3: Fix credit_transactions.type ENUM (admin_grant/admin_deduct → admin_adjustment)
  * v4.2: Fix Database-Methoden (insert/execute statt query)
  * v4.1: Start-Credits Default 10
@@ -14,6 +15,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Core\Auth;
 use Glulando\Services\PushService;
+use Glulando\Services\MailService;
 
 class SuperAdminController
 {
@@ -188,20 +190,7 @@ class SuperAdminController
         $this->sendNewTenantNotification($tenantName, $subdomain, $userId, $webappId);
 
         if ($sendEmail) {
-            try {
-                $emailService = new \Glulando\Core\EmailService();
-                $emailService->send($email, "{$firstName} {$lastName}",
-                    'Willkommen bei glulando — Deine Zugangsdaten',
-                    "Hallo {$firstName},\n\ndein glulando-Account wurde eingerichtet.\n\n"
-                    . "🌐 Deine Community: https://{$subdomain}.glulando.de\n"
-                    . "📧 E-Mail: {$email}\n🔑 Passwort: {$password}\n\n"
-                    . "💎 Du hast {$startCredits} Start-Credits — teste gleich die KI-Features!\n"
-                    . "👥 Bis zu 100 Members — komplett kostenlos!\n\n"
-                    . "Bitte ändere dein Passwort nach dem ersten Login.\n\nViel Erfolg!"
-                );
-            } catch (\Throwable $e) {
-                error_log("Welcome-Email fehlgeschlagen: " . $e->getMessage());
-            }
+            $this->sendAdminWelcomeEmail($email, $firstName, $lastName, $subdomain, $password, $startCredits);
         }
 
         $this->logAudit('tenant_created', 'tenant', $tenantId, [
@@ -213,6 +202,54 @@ class SuperAdminController
             'tenant_id' => $tenantId, 'user_id' => $userId, 'webapp_id' => $webappId,
             'subdomain' => $subdomain, 'login_url' => "https://{$subdomain}.glulando.de/login",
         ], 201);
+    }
+
+    /**
+     * Welcome-Email an neuen Admin-Kunden senden (via Mailjet).
+     */
+    private function sendAdminWelcomeEmail(string $email, string $firstName, string $lastName, string $subdomain, string $password, int $credits): void
+    {
+        try {
+            $mailService = new MailService();
+            if (!$mailService->isConfigured()) {
+                error_log("Welcome-Email nicht gesendet: Mailjet nicht konfiguriert (MAILJET_API_KEY/SECRET fehlt in .env)");
+                return;
+            }
+            $name = trim("{$firstName} {$lastName}");
+            $loginUrl = "https://{$subdomain}.glulando.de/login";
+            $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head>"
+                . "<body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;'>"
+                . "<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'>"
+                . "<table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'>"
+                . "<tr><td style='background:#1E40AF;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>glulando</span></td></tr>"
+                . "<tr><td style='padding:32px 24px;'>"
+                . "<h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>Willkommen bei glulando!</h1>"
+                . "<div style='font-size:15px;line-height:1.6;color:#475569;'>"
+                . "<p>Hallo {$firstName},</p>"
+                . "<p>dein glulando-Account wurde erfolgreich eingerichtet. Hier sind deine Zugangsdaten:</p>"
+                . "<table style='background:#f8fafc;border-radius:6px;padding:16px;width:100%;margin:16px 0;border-collapse:collapse;'>"
+                . "<tr><td style='padding:8px 12px;font-size:14px;color:#64748b;'>Community</td>"
+                . "<td style='padding:8px 12px;font-size:14px;font-weight:600;color:#1e293b;'><a href='{$loginUrl}' style='color:#1E40AF;'>{$subdomain}.glulando.de</a></td></tr>"
+                . "<tr><td style='padding:8px 12px;font-size:14px;color:#64748b;'>E-Mail</td>"
+                . "<td style='padding:8px 12px;font-size:14px;font-weight:600;color:#1e293b;'>{$email}</td></tr>"
+                . "<tr><td style='padding:8px 12px;font-size:14px;color:#64748b;'>Passwort</td>"
+                . "<td style='padding:8px 12px;font-size:14px;font-weight:600;color:#1e293b;font-family:monospace;'>{$password}</td></tr>"
+                . "<tr><td style='padding:8px 12px;font-size:14px;color:#64748b;'>Credits</td>"
+                . "<td style='padding:8px 12px;font-size:14px;font-weight:600;color:#1e293b;'>{$credits} Start-Credits</td></tr>"
+                . "</table>"
+                . "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr>"
+                . "<td style='background:#1E40AF;border-radius:6px;padding:14px 28px;'>"
+                . "<a href='{$loginUrl}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Jetzt einloggen</a>"
+                . "</td></tr></table>"
+                . "<p style='font-size:13px;color:#94a3b8;'>Bitte ändere dein Passwort nach dem ersten Login.</p>"
+                . "</div></td></tr>"
+                . "<tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>glulando.de</td></tr>"
+                . "</table></td></tr></table></body></html>";
+
+            $mailService->send($email, $name, 'Willkommen bei glulando — Deine Zugangsdaten', $html);
+        } catch (\Throwable $e) {
+            error_log("Welcome-Email fehlgeschlagen für {$email}: " . $e->getMessage());
+        }
     }
 
     public function recalculateTiers(): void
