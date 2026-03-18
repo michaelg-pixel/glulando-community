@@ -1,7 +1,7 @@
 /**
- * glulando — SuperAdmin Tenants v4
- * Kunden-Verwaltung mit Staffelpreis-Modell (Member-Tiers).
- * Kein Plan-Dropdown mehr — Pricing automatisch nach Member-Anzahl.
+ * glulando — SuperAdmin Tenants v4.1
+ * v4.1: Start-Credits Default 10 (Wow-Effekt, nicht verschenken)
+ * v4: Staffelpreis-Modell, kein Plan-Dropdown
  * Abhängig von: superadmin-core.js (MEMBER_TIERS, getTier, tierBadge, tierPrice, memberBadge)
  */
 
@@ -93,19 +93,19 @@ async function PageSATenants(_, el) {
         });
     });
 
-    // ── Kunden-anlegen Modal (vereinfacht, kein Plan-Dropdown) ──
+    // ── Kunden-anlegen Modal ──
     document.getElementById('add-tenant-btn')?.addEventListener('click', () => {
         const modal = document.createElement('div'); modal.className = 'modal-overlay';
         modal.innerHTML = `<div class="modal"><div class="modal-header"><h3>Kunden anlegen</h3><button class="btn btn-ghost btn-sm" id="close-modal">✕</button></div><div class="modal-body">
             <div class="form-row"><div class="form-group"><label class="form-label">Vorname *</label><input class="form-input" id="nt-firstname" placeholder="Max"></div><div class="form-group"><label class="form-label">Nachname</label><input class="form-input" id="nt-lastname" placeholder="Mustermann"></div></div>
             <div class="form-group"><label class="form-label">E-Mail *</label><input class="form-input" type="email" id="nt-email" placeholder="max@beispiel.de"></div>
             <div class="form-group"><label class="form-label">Subdomain *</label><div style="display:flex;align-items:center;gap:4px;"><input class="form-input" id="nt-subdomain" placeholder="max-mustermann" style="flex:1;"><span class="text-sm text-muted">.glulando.de</span></div><div class="form-hint">Kleinbuchstaben, Zahlen, Bindestriche.</div></div>
-            <div class="form-group"><label class="form-label">Start-Credits</label><input class="form-input" type="number" id="nt-credits" value="100" min="0" max="10000"><div class="form-hint">Bonus-Credits für den Start (Standard: 100).</div></div>
+            <div class="form-group"><label class="form-label">Start-Credits 💎</label><input class="form-input" type="number" id="nt-credits" value="10" min="0" max="10000"><div class="form-hint">Willkommens-Credits zum Ausprobieren. Weitere Credits kauft der Admin selbst.</div></div>
             <div class="form-group"><label class="form-label">Passwort (leer=auto)</label><input class="form-input" type="password" id="nt-password"></div>
             <div style="background:var(--bg-secondary);padding:14px;border-radius:10px;margin-bottom:12px;">
                 <div class="font-semibold text-sm mb-2">📊 Staffelpreis-Modell</div>
                 ${renderTierTable()}
-                <div class="text-sm text-muted" style="margin-top:8px;">Jede Community startet kostenlos. Der Preis steigt automatisch mit der Member-Anzahl.</div>
+                <div class="text-sm text-muted" style="margin-top:8px;">Jede Community startet kostenlos. Der Preis steigt automatisch mit der Member-Anzahl. Credits separat kaufbar.</div>
             </div>
             <div class="form-group" style="background:#F0FDF4;padding:12px;border-radius:8px;border:1px solid #BBF7D0;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;"><input type="checkbox" id="nt-send-email" checked> Willkommens-E-Mail</label></div>
         </div><div class="modal-footer"><button class="btn btn-secondary" id="cancel-modal">Abbrechen</button><button class="btn btn-primary" id="submit-new-tenant">Anlegen</button></div></div>`;
@@ -124,7 +124,7 @@ async function PageSATenants(_, el) {
             const ln=document.getElementById('nt-lastname').value.trim();
             const em=document.getElementById('nt-email').value.trim();
             const sd=document.getElementById('nt-subdomain').value.trim().toLowerCase();
-            const credits=parseInt(document.getElementById('nt-credits').value)||100;
+            const credits=parseInt(document.getElementById('nt-credits').value)||10;
             if(!fn||!em||!sd){Toast.error('Pflichtfelder ausfüllen.');return;}
             if(!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(sd)){Toast.error('Subdomain: 3-32 Zeichen, nur a-z, 0-9, Bindestriche.');return;}
             const btn=document.getElementById('submit-new-tenant');btn.disabled=true;btn.innerHTML='<span class="spinner-sm"></span>';
