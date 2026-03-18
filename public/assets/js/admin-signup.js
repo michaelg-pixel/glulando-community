@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Signup Page v1.1
- * v1.1: Re-resolve fix fuer spaete Route-Registrierung
- * 20260318-v002
+ * glulando — Admin Signup Page v1.2
+ * v1.2: Neuer Slogan, AV-Vertrag + Newsletter Checkboxen
+ * 20260318-v003
  */
 (function(){
 
@@ -12,8 +12,8 @@ async function PageAdminSignup(_, el){
   el.innerHTML = '<div class="auth-page" style="min-height:100vh;min-height:100dvh;">'
     + '<div class="auth-card" style="max-width:520px;width:100%;">'
     + '<div class="logo"><span>glu</span>lando</div>'
-    + '<h1 style="font-size:22px;margin-bottom:4px;">Deine Community starten</h1>'
-    + '<p style="color:var(--text-muted,#6B7280);margin-bottom:24px;font-size:14px;">Erstelle in 60 Sekunden deine eigene KI-Community — kostenlos.</p>'
+    + '<h1 style="font-size:22px;margin-bottom:4px;">Dein KI-Business — in 60 Sekunden live.</h1>'
+    + '<p style="color:var(--text-muted,#6B7280);margin-bottom:24px;font-size:14px;">Kurse, Community, Webinare, Landing Pages, CRM &amp; KI-Coaching — alles in einer Plattform. Kostenlos starten.</p>'
     + '<form id="admin-signup-form" autocomplete="off">'
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">'
     + '<div class="form-group"><label class="form-label">Vorname</label><input class="form-input" name="first_name" required placeholder="Max" autocomplete="given-name"></div>'
@@ -25,8 +25,12 @@ async function PageAdminSignup(_, el){
     + '<div class="form-group"><label class="form-label">Community-Name</label><input class="form-input" name="community_name" id="signup-community" required placeholder="z.B. FitLife Academy"></div>'
     + '<div class="form-group"><label class="form-label">Subdomain</label><div style="position:relative;"><input class="form-input" name="subdomain" id="signup-subdomain" required placeholder="meine-community" style="padding-right:160px;" minlength="3" maxlength="30"><span style="position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--text-muted,#6B7280);font-size:13px;pointer-events:none;">.glulando.de</span></div><div id="subdomain-status" style="font-size:12px;margin-top:4px;min-height:18px;"></div></div>'
     + '<div class="form-group"><label class="form-label">Nische</label><select class="form-input" name="niche" style="appearance:auto;"><option value="">Waehle deine Nische...</option><option value="fitness">Fitness &amp; Gesundheit</option><option value="coaching">Life &amp; Business Coaching</option><option value="online-marketing">Online Marketing</option><option value="ecommerce">E-Commerce</option><option value="social-media">Social Media</option><option value="mindset">Mindset &amp; Persoenlichkeit</option><option value="finanzen">Finanzen &amp; Investieren</option><option value="education">Bildung &amp; Kurse</option><option value="kreativ">Kreativ &amp; Design</option><option value="other">Sonstiges</option></select></div>'
-    + '<label style="display:flex;align-items:flex-start;gap:8px;margin:16px 0;cursor:pointer;font-size:13px;color:var(--text-secondary,#4B5563);"><input type="checkbox" name="tos_accepted" required style="width:18px;height:18px;margin-top:1px;accent-color:#1E40AF;flex-shrink:0;"><span>Ich akzeptiere die <a href="/api/v1/legal/agb" target="_blank" style="color:var(--primary,#1E40AF);">AGB</a> und <a href="/api/v1/legal/datenschutz" target="_blank" style="color:var(--primary,#1E40AF);">Datenschutzerklaerung</a>.</span></label>'
-    + '<button class="btn btn-primary btn-block btn-lg" type="submit" id="signup-submit">Community erstellen — kostenlos</button>'
+    + '<div style="display:flex;flex-direction:column;gap:10px;margin:16px 0;">'
+    + '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:13px;color:var(--text-secondary,#4B5563);"><input type="checkbox" name="tos_accepted" required style="width:18px;height:18px;margin-top:1px;accent-color:#1E40AF;flex-shrink:0;"><span>Ich akzeptiere die <a href="/api/v1/legal/agb" target="_blank" style="color:var(--primary,#1E40AF);">AGB</a> und <a href="/api/v1/legal/datenschutz" target="_blank" style="color:var(--primary,#1E40AF);">Datenschutzerklaerung</a>. *</span></label>'
+    + '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:13px;color:var(--text-secondary,#4B5563);"><input type="checkbox" name="av_accepted" required style="width:18px;height:18px;margin-top:1px;accent-color:#1E40AF;flex-shrink:0;"><span>Ich stimme dem <a href="/api/v1/legal/av-vertrag" target="_blank" style="color:var(--primary,#1E40AF);">Auftragsverarbeitungsvertrag (AV-Vertrag)</a> zu. *</span></label>'
+    + '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:13px;color:var(--text-secondary,#4B5563);"><input type="checkbox" name="newsletter" style="width:18px;height:18px;margin-top:1px;accent-color:#1E40AF;flex-shrink:0;"><span>Ich moechte Produkt-Updates, Tipps &amp; Angebote per E-Mail erhalten. <span style="color:var(--text-muted,#9CA3AF);">(optional)</span></span></label>'
+    + '</div>'
+    + '<button class="btn btn-primary btn-block btn-lg" type="submit" id="signup-submit">Jetzt kostenlos starten</button>'
     + '</form>'
     + '<p style="text-align:center;margin-top:16px;font-size:14px;"><a href="/login" data-link>Bereits ein Konto? Anmelden</a></p>'
     + '</div></div>';
@@ -38,7 +42,7 @@ async function PageAdminSignup(_, el){
 
   communityInput.addEventListener('input', function(){
     var val = communityInput.value.trim().toLowerCase()
-      .replace(/[aeAE]/g,'ae').replace(/[oeOE]/g,'oe').replace(/[ueUE]/g,'ue')
+      .replace(/[\u00e4\u00c4]/g,'ae').replace(/[\u00f6\u00d6]/g,'oe').replace(/[\u00fc\u00dc]/g,'ue').replace(/[\u00df]/g,'ss')
       .replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
     if(val.length > 30) val = val.substring(0,30).replace(/-$/,'');
     subdomainInput.value = val;
@@ -57,6 +61,8 @@ async function PageAdminSignup(_, el){
     var fd = new FormData(e.target);
     var data = Object.fromEntries(fd);
     data.tos_accepted = !!data.tos_accepted;
+    data.av_accepted = !!data.av_accepted;
+    data.newsletter = !!data.newsletter;
     data.plan = 'starter';
 
     var btn = document.getElementById('signup-submit');
@@ -71,7 +77,7 @@ async function PageAdminSignup(_, el){
       var result = await res.json();
       if(!res.ok){
         Toast.error(result.message || 'Registrierung fehlgeschlagen');
-        btn.disabled = false; btn.textContent = 'Community erstellen — kostenlos'; return;
+        btn.disabled = false; btn.textContent = 'Jetzt kostenlos starten'; return;
       }
       State.token = result.data.access_token;
       State.user = result.data.user;
@@ -82,7 +88,7 @@ async function PageAdminSignup(_, el){
       setTimeout(function(){ window.location.href = 'https://' + sub + '.glulando.de/admin'; }, 1500);
     } catch(err){
       Toast.error('Netzwerkfehler');
-      btn.disabled = false; btn.textContent = 'Community erstellen — kostenlos';
+      btn.disabled = false; btn.textContent = 'Jetzt kostenlos starten';
     }
   });
 }
@@ -108,10 +114,8 @@ function checkSubdomain(val){
   }, 400);
 }
 
-// Route registrieren
 Router.add('/signup', PageAdminSignup, { auth: false });
 
-// Re-resolve: Boot hat /signup als 404 gerendert weil Route noch nicht registriert war
 if(location.pathname === '/signup' && !State.token){
   Router.resolve();
 }
