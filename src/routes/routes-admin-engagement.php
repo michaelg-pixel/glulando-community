@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v2.3
- * + v2.3: Space AI Config (per-space prompt, persona, RAG)
- * + v2.2: Community Spaces CRUD + Member Management
+ * glulando — Admin Engagement Routes v2.4
+ * + v2.4: Referral-Programm (Admin settings + Member overview)
  */
 
 use Glulando\Controllers\CoachingController;
@@ -16,6 +15,7 @@ use Glulando\Controllers\ProductCatalogController;
 use Glulando\Controllers\TelephonyController;
 use Glulando\Controllers\SpacesController;
 use Glulando\Controllers\CommunityAiController;
+use Glulando\Controllers\ReferralController;
 
 return function ($r) {
     // Community Spaces
@@ -27,9 +27,13 @@ return function ($r) {
     $r->post('/spaces/{id}/members', [SpacesController::class, 'adminAddMember']);
     $r->delete('/spaces/{id}/members/{userId}', [SpacesController::class, 'adminRemoveMember']);
     $r->post('/spaces/{id}/regen-invite', [SpacesController::class, 'adminRegenInvite']);
-    // v2.3: Space-spezifische KI-Config
     $r->get('/spaces/{id}/ai-config', [CommunityAiController::class, 'getSpaceAiConfig']);
     $r->post('/spaces/{id}/ai-config', [CommunityAiController::class, 'saveSpaceAiConfig']);
+
+    // Referral-Programm
+    $r->get('/referral/settings', [ReferralController::class, 'adminGetSettings']);
+    $r->patch('/referral/settings', [ReferralController::class, 'adminUpdateSettings']);
+    $r->get('/referral/members', [ReferralController::class, 'adminMembers']);
 
     // Coaching Agent Config
     $r->get('/coaching/agent-config', [CoachingAgentController::class, 'getConfig']);
