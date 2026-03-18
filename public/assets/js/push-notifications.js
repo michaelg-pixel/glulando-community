@@ -1,7 +1,7 @@
 /**
- * glulando — Web Push Notification Client v2.0
- * v2.0: Dynamic Push-Banner from Branding Config
- * 20260317-v005
+ * glulando — Web Push Notification Client v2.1
+ * v2.1: Always sync subscription to server on init
+ * 20260318-v006
  */
 (function() {
     'use strict';
@@ -22,7 +22,7 @@
     async function registerSW() {
         try {
             return await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-        } catch (e) { return null; }
+        } catch (e) { console.warn('[Push] SW register failed', e); return null; }
     }
 
     async function getVapidKey() {
@@ -45,11 +45,14 @@
     async function sendSubscription(sub) {
         try {
             const json = sub.toJSON();
-            await fetch(API_BASE + '/subscribe', {
+            const res = await fetch(API_BASE + '/subscribe', {
                 method: 'POST', headers: authHeaders(),
                 body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys })
             });
-        } catch (e) {}
+            const data = await res.json();
+            console.log('[Push] subscribe response:', res.status, data);
+            return res.ok;
+        } catch (e) { console.warn('[Push] subscribe error', e); return false; }
     }
 
     async function subscribePush(reg, vapidKey) {
@@ -60,10 +63,9 @@
             });
             await sendSubscription(sub);
             return true;
-        } catch (e) { return false; }
+        } catch (e) { console.warn('[Push] subscribePush error', e); return false; }
     }
 
-    /** Load push banner config from branding endpoint */
     async function loadBannerConfig() {
         try {
             const res = await fetch('/api/v1/webapp/branding', { headers: authHeaders() });
@@ -76,13 +78,9 @@
 
     async function showSoftAsk() {
         if (localStorage.getItem(PUSH_KEY)) return;
-
         const cfg = await loadBannerConfig();
-
-        // If banner explicitly disabled by admin
         if (cfg && cfg.enabled === false) return;
 
-        // Defaults
         const title    = cfg?.title      || 'Verpasse keine wichtigen Updates mehr!';
         const text     = cfg?.text       || 'Neue Kurse, Webinare & exklusive Angebote \u2014 direkt auf dein Ger\u00e4t. Kostenlos & jederzeit abschaltbar.';
         const btnText  = cfg?.btn_text   || 'Jetzt aktivieren';
@@ -152,12 +150,18 @@
 
     async function init() {
         if (!isLoggedIn()) return;
+
         if (Notification.permission === 'granted') {
             const reg = await registerSW();
             const key = await getVapidKey();
             if (reg && key) {
-                const existing = await reg.pushManager.getSubscription();
-                if (!existing) await subscribePush(reg, key);
+                let sub = await reg.pushManager.getSubscription();
+                if (!sub) sub = await reg.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: urlB64ToUint8(key)
+                });
+                // IMMER an Server senden (ON DUPLICATE KEY UPDATE)
+                if (sub) await sendSubscription(sub);
             }
             return;
         }
