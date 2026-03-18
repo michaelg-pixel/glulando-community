@@ -1,5 +1,5 @@
 {
-  "version": "20260318-v297",
+  "version": "20260318-v298",
   "scripts": [
     "impersonate-pickup.js",
     "app.js",
@@ -160,6 +160,7 @@
     "superadmin-core.js",
     "superadmin-dashboard-v2.js",
     "superadmin-tenants.js",
+    "superadmin-contracts.js",
     "superadmin-finance.js",
     "superadmin-support.js",
     "superadmin-settings.js",
