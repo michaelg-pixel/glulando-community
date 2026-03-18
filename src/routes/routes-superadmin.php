@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — SuperAdmin Routes v6
- * v6: + POST affiliates/create, GET/PATCH affiliates/reward-settings
+ * glulando — SuperAdmin Routes v7
+ * v7: + GET affiliates/fraud-stats
  */
 
 use Glulando\Controllers\SuperAdminController;
@@ -75,6 +75,7 @@ return function ($router) {
         $r->post('/affiliates/create', [AffiliateController::class, 'superadminCreate']);
         $r->get('/affiliates/reward-settings', [AffiliateController::class, 'superadminRewardSettings']);
         $r->patch('/affiliates/reward-settings', [AffiliateController::class, 'superadminUpdateRewardSettings']);
+        $r->get('/affiliates/fraud-stats', [AffiliateController::class, 'superadminFraudStats']);
         $r->post('/affiliates/assets', [AffiliateController::class, 'superadminCreateAsset']);
         $r->get('/affiliates/top', [AffiliateController::class, 'superadminTopAffiliates']);
         $r->patch('/affiliates/{id}', [AffiliateController::class, 'superadminUpdate']);
