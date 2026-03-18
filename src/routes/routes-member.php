@@ -1,10 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v5.6 (Auth Required)
- * v5.6: + /upload/image + /upload/media Routes fuer Member-Bild/Video-Upload in Spaces
- * v5.5: + /chat/stream SSE endpoint (ChatStreamController)
- * v5.4: + Community Spaces (list, join, feed per space)
- * v5.3: + /webapp/branding endpoint (BrandingPublicController)
+ * glulando — Member Routes v5.7 (Auth Required)
+ * v5.7: + /referral/my (Member Referral-Dashboard mit Link)
  */
 
 use Glulando\Controllers\AuthController;
@@ -42,6 +39,7 @@ use Glulando\Controllers\BookingController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\UploadController;
 use Glulando\Controllers\AffiliateController;
+use Glulando\Controllers\ReferralController;
 use Glulando\Controllers\TutorialVideoController;
 use Glulando\Controllers\GamificationController;
 use Glulando\Controllers\VideoPlayerController;
@@ -90,6 +88,10 @@ return function ($router) {
         $r->get('/engagement/tour-status', [MemberEngagementController::class, 'tourStatus']);
         $r->post('/engagement/tour-complete', [MemberEngagementController::class, 'tourComplete']);
 
+        // Referral (Member Dashboard mit Link)
+        $r->get('/referral/my', [ReferralController::class, 'memberDashboard']);
+
+        // Legacy Affiliate (Digistore24)
         $r->get('/affiliate/dashboard', [AffiliateController::class, 'dashboard']);
         $r->post('/affiliate/register', [AffiliateController::class, 'register']);
         $r->patch('/affiliate/settings', [AffiliateController::class, 'updateSettings']);
@@ -117,7 +119,6 @@ return function ($router) {
         $r->delete('/chat/memory', [ChatController::class, 'clearMemory']);
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
 
-        // Member Chat Rooms
         $r->get('/chat-rooms/unread-count', [ChatRoomController::class, 'unreadCount']);
         $r->post('/chat-rooms/dm/{id}', [ChatRoomController::class, 'startDm']);
         $r->post('/chat-rooms/join/{id}', [ChatRoomInviteController::class, 'joinViaToken']);
@@ -136,7 +137,6 @@ return function ($router) {
         $r->patch('/chat-rooms/messages/{id}', [ChatRoomMessageController::class, 'edit']);
         $r->delete('/chat-rooms/messages/{id}', [ChatRoomMessageController::class, 'delete']);
 
-        // Community Spaces
         $r->get('/spaces', [SpacesController::class, 'memberList']);
         $r->post('/spaces/{id}/join', [SpacesController::class, 'memberJoin']);
         $r->get('/spaces/{id}/feed', [SpacesController::class, 'memberFeed']);
