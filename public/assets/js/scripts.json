@@ -1,6 +1,7 @@
 {
-  "version": "20260318-v295",
+  "version": "20260318-v296",
   "scripts": [
+    "impersonate-pickup.js",
     "app.js",
     "boot-fix.js",
     "login-branding-patch.js",
