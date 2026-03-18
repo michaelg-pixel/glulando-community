@@ -41,7 +41,6 @@ async function PageSADashboard(_, el) {
         <a href="/superadmin/tenants" data-link class="card" style="text-decoration:none;"><div class="card-body flex items-center gap-3">${icon('users')} <div><div class="font-semibold">Kunden verwalten</div><div class="text-sm text-muted">${tenants.length} Admins</div></div></div></a>
         <a href="/admin/settings#ai" data-link class="card" style="text-decoration:none;"><div class="card-body flex items-center gap-3">${icon('robot')} <div><div class="font-semibold">Eigene KI konfigurieren</div><div class="text-sm text-muted">app.glulando.de</div></div></div></a>
         <a href="/superadmin/credits" data-link class="card" style="text-decoration:none;"><div class="card-body flex items-center gap-3">${icon('credit')} <div><div class="font-semibold">Credits</div><div class="text-sm text-muted">${cr.zero_credit_webapps ?? 0} ohne</div></div></div></a>
-        <a href="/superadmin/launch" data-link class="card" style="text-decoration:none;"><div class="card-body flex items-center gap-3">${icon('zap')} <div><div class="font-semibold">Launch-Check</div><div class="text-sm text-muted">Go-Live Readiness</div></div></div></a>
     </div>`;
 
     function renderDashTab(tab) {
