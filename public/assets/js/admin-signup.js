@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Signup Page v1.2
- * v1.2: Neuer Slogan, AV-Vertrag + Newsletter Checkboxen
- * 20260318-v003
+ * glulando — Admin Signup Page v1.3
+ * v1.3: Umlaute korrigiert (HTML entities)
+ * 20260318-v004
  */
 (function(){
 
@@ -12,8 +12,8 @@ async function PageAdminSignup(_, el){
   el.innerHTML = '<div class="auth-page" style="min-height:100vh;min-height:100dvh;">'
     + '<div class="auth-card" style="max-width:520px;width:100%;">'
     + '<div class="logo"><span>glu</span>lando</div>'
-    + '<h1 style="font-size:22px;margin-bottom:4px;">Dein KI-Business — in 60 Sekunden live.</h1>'
-    + '<p style="color:var(--text-muted,#6B7280);margin-bottom:24px;font-size:14px;">Kurse, Community, Webinare, Landing Pages, CRM &amp; KI-Coaching — alles in einer Plattform. Kostenlos starten.</p>'
+    + '<h1 style="font-size:22px;margin-bottom:4px;">Dein KI-Business &mdash; in 60 Sekunden live.</h1>'
+    + '<p style="color:var(--text-muted,#6B7280);margin-bottom:24px;font-size:14px;">Kurse, Community, Webinare, Landing Pages, CRM &amp; KI-Coaching &mdash; alles in einer Plattform. Kostenlos starten.</p>'
     + '<form id="admin-signup-form" autocomplete="off">'
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">'
     + '<div class="form-group"><label class="form-label">Vorname</label><input class="form-input" name="first_name" required placeholder="Max" autocomplete="given-name"></div>'
@@ -24,11 +24,11 @@ async function PageAdminSignup(_, el){
     + '<hr style="border:none;border-top:1px solid var(--border,#E5E7EB);margin:20px 0;">'
     + '<div class="form-group"><label class="form-label">Community-Name</label><input class="form-input" name="community_name" id="signup-community" required placeholder="z.B. FitLife Academy"></div>'
     + '<div class="form-group"><label class="form-label">Subdomain</label><div style="position:relative;"><input class="form-input" name="subdomain" id="signup-subdomain" required placeholder="meine-community" style="padding-right:160px;" minlength="3" maxlength="30"><span style="position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--text-muted,#6B7280);font-size:13px;pointer-events:none;">.glulando.de</span></div><div id="subdomain-status" style="font-size:12px;margin-top:4px;min-height:18px;"></div></div>'
-    + '<div class="form-group"><label class="form-label">Nische</label><select class="form-input" name="niche" style="appearance:auto;"><option value="">Waehle deine Nische...</option><option value="fitness">Fitness &amp; Gesundheit</option><option value="coaching">Life &amp; Business Coaching</option><option value="online-marketing">Online Marketing</option><option value="ecommerce">E-Commerce</option><option value="social-media">Social Media</option><option value="mindset">Mindset &amp; Persoenlichkeit</option><option value="finanzen">Finanzen &amp; Investieren</option><option value="education">Bildung &amp; Kurse</option><option value="kreativ">Kreativ &amp; Design</option><option value="other">Sonstiges</option></select></div>'
+    + '<div class="form-group"><label class="form-label">Nische</label><select class="form-input" name="niche" style="appearance:auto;"><option value="">W&auml;hle deine Nische...</option><option value="fitness">Fitness &amp; Gesundheit</option><option value="coaching">Life &amp; Business Coaching</option><option value="online-marketing">Online Marketing</option><option value="ecommerce">E-Commerce</option><option value="social-media">Social Media</option><option value="mindset">Mindset &amp; Pers&ouml;nlichkeit</option><option value="finanzen">Finanzen &amp; Investieren</option><option value="education">Bildung &amp; Kurse</option><option value="kreativ">Kreativ &amp; Design</option><option value="other">Sonstiges</option></select></div>'
     + '<div style="display:flex;flex-direction:column;gap:10px;margin:16px 0;">'
-    + '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:13px;color:var(--text-secondary,#4B5563);"><input type="checkbox" name="tos_accepted" required style="width:18px;height:18px;margin-top:1px;accent-color:#1E40AF;flex-shrink:0;"><span>Ich akzeptiere die <a href="/api/v1/legal/agb" target="_blank" style="color:var(--primary,#1E40AF);">AGB</a> und <a href="/api/v1/legal/datenschutz" target="_blank" style="color:var(--primary,#1E40AF);">Datenschutzerklaerung</a>. *</span></label>'
+    + '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:13px;color:var(--text-secondary,#4B5563);"><input type="checkbox" name="tos_accepted" required style="width:18px;height:18px;margin-top:1px;accent-color:#1E40AF;flex-shrink:0;"><span>Ich akzeptiere die <a href="/api/v1/legal/agb" target="_blank" style="color:var(--primary,#1E40AF);">AGB</a> und <a href="/api/v1/legal/datenschutz" target="_blank" style="color:var(--primary,#1E40AF);">Datenschutzerkl&auml;rung</a>. *</span></label>'
     + '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:13px;color:var(--text-secondary,#4B5563);"><input type="checkbox" name="av_accepted" required style="width:18px;height:18px;margin-top:1px;accent-color:#1E40AF;flex-shrink:0;"><span>Ich stimme dem <a href="/api/v1/legal/av-vertrag" target="_blank" style="color:var(--primary,#1E40AF);">Auftragsverarbeitungsvertrag (AV-Vertrag)</a> zu. *</span></label>'
-    + '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:13px;color:var(--text-secondary,#4B5563);"><input type="checkbox" name="newsletter" style="width:18px;height:18px;margin-top:1px;accent-color:#1E40AF;flex-shrink:0;"><span>Ich moechte Produkt-Updates, Tipps &amp; Angebote per E-Mail erhalten. <span style="color:var(--text-muted,#9CA3AF);">(optional)</span></span></label>'
+    + '<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:13px;color:var(--text-secondary,#4B5563);"><input type="checkbox" name="newsletter" style="width:18px;height:18px;margin-top:1px;accent-color:#1E40AF;flex-shrink:0;"><span>Ich m&ouml;chte Produkt-Updates, Tipps &amp; Angebote per E-Mail erhalten. <span style="color:var(--text-muted,#9CA3AF);">(optional)</span></span></label>'
     + '</div>'
     + '<button class="btn btn-primary btn-block btn-lg" type="submit" id="signup-submit">Jetzt kostenlos starten</button>'
     + '</form>'
@@ -57,7 +57,7 @@ async function PageAdminSignup(_, el){
 
   document.getElementById('admin-signup-form').addEventListener('submit', async function(e){
     e.preventDefault();
-    if(!subdomainOk){ Toast.error('Bitte waehle eine verfuegbare Subdomain'); return; }
+    if(!subdomainOk){ Toast.error('Bitte w\u00e4hle eine verf\u00fcgbare Subdomain'); return; }
     var fd = new FormData(e.target);
     var data = Object.fromEntries(fd);
     data.tos_accepted = !!data.tos_accepted;
@@ -98,7 +98,7 @@ function checkSubdomain(val){
   subdomainOk = false;
   if(!val || val.length < 3){ el.innerHTML = '<span style="color:var(--text-muted,#6B7280);">Mind. 3 Zeichen</span>'; return; }
   if(!/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(val)){ el.innerHTML = '<span style="color:#EF4444;">Nur Kleinbuchstaben, Zahlen, Bindestriche</span>'; return; }
-  el.innerHTML = '<span style="color:var(--text-muted);">Pruefe...</span>';
+  el.innerHTML = '<span style="color:var(--text-muted);">Pr&uuml;fe...</span>';
   clearTimeout(subdomainTimer);
   subdomainTimer = setTimeout(async function(){
     try {
@@ -106,11 +106,11 @@ function checkSubdomain(val){
       var data = await res.json();
       if(data.data && data.data.available){
         subdomainOk = true;
-        el.innerHTML = '<span style="color:#10B981;">&#10003; ' + val + '.glulando.de ist verfuegbar</span>';
+        el.innerHTML = '<span style="color:#10B981;">&#10003; ' + val + '.glulando.de ist verf&uuml;gbar</span>';
       } else {
-        el.innerHTML = '<span style="color:#EF4444;">&#10007; ' + (data.data && data.data.reason ? data.data.reason : 'Nicht verfuegbar') + '</span>';
+        el.innerHTML = '<span style="color:#EF4444;">&#10007; ' + (data.data && data.data.reason ? data.data.reason : 'Nicht verf&uuml;gbar') + '</span>';
       }
-    } catch(e){ el.innerHTML = '<span style="color:#EF4444;">Fehler bei der Pruefung</span>'; }
+    } catch(e){ el.innerHTML = '<span style="color:#EF4444;">Fehler bei der Pr&uuml;fung</span>'; }
   }, 400);
 }
 
