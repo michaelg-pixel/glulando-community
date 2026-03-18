@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v28
+ * glulando SPA — Sidebar Patches v29
+ * v29: Launch-Check entfernt
  * v28: + Push-Nachrichten Link (/admin/push)
  * v27: + Branding Link (/admin/branding)
  * v26: + Post-Kalender Link (/admin/community-calendar)
@@ -66,7 +67,6 @@ const _sidebarPatchInterval = setInterval(() => {
             ${nav('/superadmin/domains', ic.globe, 'Domains')}
             ${nav('/superadmin/providers', ic.plug, 'Provider-Katalog')}
             ${nav('/superadmin/telephony', ic.headset, 'Telefonie')}
-            ${nav('/superadmin/launch', ic.zap, 'Launch-Check')}
 
             <div class="sidebar-section"><span><span class="icon">${ic.shield}</span> COMPLIANCE</span></div>
             ${nav('/superadmin/affiliates', ic.share, 'Affiliates')}
