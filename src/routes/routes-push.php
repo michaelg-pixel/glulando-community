@@ -1,8 +1,8 @@
 <?php
 /**
  * glulando — Push Notification Routes
- * Member: vapid-key, subscribe, unsubscribe
- * Admin: test, broadcast, stats (via admin group)
+ * Member: vapid-key (public), subscribe/unsubscribe (auth)
+ * Admin: test, broadcast, stats
  */
 
 use Glulando\Controllers\PushController;
@@ -10,12 +10,16 @@ use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
 return function ($router) {
-    // Member endpoints (kein Auth noetig fuer vapid-key)
+    // VAPID Key — public (kein Auth noetig)
     $router->get('/api/v1/push/vapid-key', [PushController::class, 'vapidKey']);
-    $router->post('/api/v1/push/subscribe', [PushController::class, 'subscribe']);
-    $router->post('/api/v1/push/unsubscribe', [PushController::class, 'unsubscribe']);
 
-    // Admin endpoints (mit Auth)
+    // Member endpoints — MIT Auth (sonst user_id = 0)
+    $router->group('/api/v1/push', function ($r) {
+        $r->post('/subscribe', [PushController::class, 'subscribe']);
+        $r->post('/unsubscribe', [PushController::class, 'unsubscribe']);
+    }, [new AuthMiddleware()]);
+
+    // Admin endpoints
     $router->group('/api/v1/admin/push', function ($r) {
         $r->post('/test', [PushController::class, 'testPush']);
         $r->post('/broadcast', [PushController::class, 'broadcast']);
