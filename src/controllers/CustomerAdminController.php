@@ -1,6 +1,7 @@
 <?php
 /**
  * glulando.de — KundenAdmin Controller
+ * UPDATE 18.03.2026: Fix digistore_product_id column mismatch in product mappings
  * UPDATE 07.03.2026: Router-kompatible Signaturen (array $params)
  */
 
@@ -272,22 +273,39 @@ class CustomerAdminController
         Response::success(['message' => 'Digistore24-Einstellungen verschluesselt gespeichert.']);
     }
 
+    /**
+     * FIX 18.03.2026: Schreibt jetzt BEIDE Spalten (product_id + digistore_product_id),
+     * damit der Webhook in MemberDigistoreController das Mapping auch findet.
+     */
     public function addDigistoreProduct(): void
     {
         $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
-        $productId = $data['product_id'] ?? ''; $accessLevel = $data['access_level'] ?? 'member'; $label = $data['label'] ?? '';
+        $productId = trim($data['product_id'] ?? ''); $accessLevel = $data['access_level'] ?? 'member'; $label = $data['label'] ?? '';
         if (empty($productId)) { Response::error('Digistore24 Produkt-ID erforderlich.', 422); return; }
-        $this->db->query("INSERT INTO digistore_product_mappings (webapp_id, product_id, access_level, label) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE access_level = ?, label = ?", [$webappId, $productId, $accessLevel, $label, $accessLevel, $label]);
+        $this->db->query(
+            "INSERT INTO digistore_product_mappings (webapp_id, product_id, digistore_product_id, access_level, label) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE access_level = ?, label = ?, digistore_product_id = ?",
+            [$webappId, $productId, $productId, $accessLevel, $label, $accessLevel, $label, $productId]
+        );
         Response::success(['message' => 'Produkt-Mapping gespeichert.'], 201);
     }
 
+    /**
+     * FIX 18.03.2026: Sucht jetzt in BEIDEN Spalten (product_id OR digistore_product_id),
+     * damit auch alte Mappings korrekt gefunden und geloescht werden.
+     */
     public function deleteDigistoreProduct(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $productId = $params['id'] ?? '';
-        $existing = $this->db->query("SELECT id FROM digistore_product_mappings WHERE webapp_id = ? AND product_id = ?", [$webappId, $productId]);
+        $existing = $this->db->query(
+            "SELECT id FROM digistore_product_mappings WHERE webapp_id = ? AND (product_id = ? OR digistore_product_id = ?)",
+            [$webappId, $productId, $productId]
+        );
         if (empty($existing)) { Response::error('Produkt-Mapping nicht gefunden.', 404); return; }
-        $this->db->query("DELETE FROM digistore_product_mappings WHERE webapp_id = ? AND product_id = ?", [$webappId, $productId]);
+        $this->db->query(
+            "DELETE FROM digistore_product_mappings WHERE webapp_id = ? AND (product_id = ? OR digistore_product_id = ?)",
+            [$webappId, $productId, $productId]
+        );
         Response::success(['message' => 'Produkt-Mapping entfernt.']);
     }
 
