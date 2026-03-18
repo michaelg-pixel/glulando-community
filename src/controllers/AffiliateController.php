@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Affiliate Controller v3
- * v3: + superadminFraudStats
+ * glulando.de — Affiliate Controller v4
+ * v4: Credits statt €-Provisionen, credits_earned in Stats
  */
 
 namespace Glulando\Controllers;
@@ -23,33 +23,14 @@ class AffiliateController
         $userId = $GLOBALS['user_id'];
         $affiliate = $this->db->query("SELECT * FROM affiliates WHERE user_id = ?", [$userId]);
         if (empty($affiliate)) { Response::success(['enrolled' => false, 'message' => 'Du bist noch kein Affiliate.']); return; }
-
         $a = $affiliate[0];
-        $conversions = $this->db->query(
-            "SELECT product_id, sale_amount, commission_amount, status, created_at FROM affiliate_conversions WHERE affiliate_id = ? ORDER BY created_at DESC LIMIT 10", [$a->id]
-        );
-        $stats30d = $this->db->query(
-            "SELECT COUNT(*) as clicks_30d, SUM(converted) as conversions_30d FROM affiliate_clicks WHERE affiliate_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)", [$a->id]
-        );
-        $earnings30d = $this->db->query(
-            "SELECT SUM(commission_amount) as total FROM affiliate_conversions WHERE affiliate_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)", [$a->id]
-        );
-
+        $conversions = $this->db->query("SELECT product_id, sale_amount, commission_amount, status, created_at FROM affiliate_conversions WHERE affiliate_id = ? ORDER BY created_at DESC LIMIT 10", [$a->id]);
         Response::success([
             'enrolled' => true, 'promo_code' => $a->promo_code,
-            'commission_rate' => (float) $a->commission_rate,
             'total_clicks' => (int) $a->total_clicks, 'total_sales' => (int) $a->total_sales,
-            'total_earnings' => (float) $a->total_earnings, 'status' => $a->status,
-            'stats_30d' => [
-                'clicks' => (int) ($stats30d[0]->clicks_30d ?? 0),
-                'conversions' => (int) ($stats30d[0]->conversions_30d ?? 0),
-                'earnings' => (float) ($earnings30d[0]->total ?? 0),
-            ],
+            'credits_earned' => (int) $a->credits_earned, 'status' => $a->status,
             'recent_conversions' => $conversions,
-            'links' => [
-                'direct' => "https://glulando.de/ref/{$a->promo_code}",
-                'digistore' => $a->digistore_vendor_id ? "https://www.digistore24.com/product/PRODUCT_ID?voucher={$a->digistore_vendor_id}" : null,
-            ],
+            'links' => ['direct' => "https://glulando.de/ref/{$a->promo_code}"],
         ]);
     }
 
@@ -59,7 +40,6 @@ class AffiliateController
         $data = json_decode(file_get_contents('php://input'), true);
         $existing = $this->db->query("SELECT id FROM affiliates WHERE user_id = ?", [$userId]);
         if (!empty($existing)) { Response::error('Bereits als Affiliate registriert.', 409); return; }
-
         $user = $this->db->query("SELECT first_name, last_name FROM users WHERE id = ?", [$userId]);
         $baseName = strtolower(preg_replace('/[^a-z0-9]/', '', ($user[0]->first_name ?? '') . ($user[0]->last_name ?? '')));
         $promoCode = ($baseName ?: 'ref') . rand(100, 999);
@@ -69,8 +49,7 @@ class AffiliateController
             if (empty($exists)) break;
             $promoCode = $baseName . rand(1000, 9999); $attempts++;
         }
-
-        $this->db->query("INSERT INTO affiliates (user_id, digistore_vendor_id, promo_code, commission_rate, status, approved_at) VALUES (?, ?, ?, 30.00, 'active', NOW())", [$userId, $data['digistore_vendor_id'] ?? null, $promoCode]);
+        $this->db->query("INSERT INTO affiliates (user_id, promo_code, status, approved_at) VALUES (?, ?, 'active', NOW())", [$userId, $promoCode]);
         Response::success(['affiliate_id' => $this->db->lastInsertId(), 'promo_code' => $promoCode, 'links' => ['direct' => "https://glulando.de/ref/{$promoCode}"], 'message' => 'Du bist jetzt Affiliate!'], 201);
     }
 
@@ -82,7 +61,7 @@ class AffiliateController
         if (empty($affiliate)) { Response::error('Nicht als Affiliate registriert.', 404); return; }
         if (!isset($data['digistore_vendor_id'])) { Response::error('Keine Änderungen.', 422); return; }
         $this->db->query("UPDATE affiliates SET digistore_vendor_id = ? WHERE user_id = ?", [$data['digistore_vendor_id'], $userId]);
-        Response::success(['message' => 'Affiliate-Einstellungen aktualisiert.']);
+        Response::success(['message' => 'Einstellungen aktualisiert.']);
     }
 
     public function generateLinks(): void
@@ -91,20 +70,13 @@ class AffiliateController
         $affiliate = $this->db->query("SELECT * FROM affiliates WHERE user_id = ?", [$userId]);
         if (empty($affiliate)) { Response::error('Nicht als Affiliate registriert.', 404); return; }
         $a = $affiliate[0];
-        $products = $this->db->query("SELECT `key`, value FROM platform_settings WHERE `key` LIKE 'digistore_product_%'");
-        $links = ['direct' => "https://glulando.de/ref/{$a->promo_code}"];
-        foreach ($products as $p) {
-            $planName = str_replace('digistore_product_', '', $p->key);
-            $links["digistore_{$planName}"] = "https://www.digistore24.com/product/{$p->value}?voucher=" . ($a->digistore_vendor_id ?: $a->promo_code);
-        }
-        Response::success(['links' => $links, 'promo_code' => $a->promo_code]);
+        Response::success(['links' => ['direct' => "https://glulando.de/ref/{$a->promo_code}"], 'promo_code' => $a->promo_code]);
     }
 
     public function assets(): void
     {
         $assets = $this->db->query("SELECT id, title, category, file_url, dimensions, file_type, language, created_at FROM affiliate_assets WHERE status = 'active' ORDER BY category ASC, created_at DESC");
-        $grouped = [];
-        foreach ($assets as $a) { $grouped[$a->category][] = $a; }
+        $grouped = []; foreach ($assets as $a) { $grouped[$a->category][] = $a; }
         Response::success(['assets' => $grouped]);
     }
 
@@ -131,9 +103,9 @@ class AffiliateController
         $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 50; $offset = ($page - 1) * $limit;
         $where = ""; $params = [];
         if ($status && in_array($status, ['active', 'inactive', 'suspended'])) { $where = "WHERE a.status = ?"; $params[] = $status; }
-        $affiliates = $this->db->query("SELECT a.*, u.email, u.first_name, u.last_name FROM affiliates a JOIN users u ON u.id = a.user_id {$where} ORDER BY a.total_earnings DESC LIMIT {$limit} OFFSET {$offset}", $params);
+        $affiliates = $this->db->query("SELECT a.*, u.email, u.first_name, u.last_name FROM affiliates a JOIN users u ON u.id = a.user_id {$where} ORDER BY a.credits_earned DESC, a.created_at DESC LIMIT {$limit} OFFSET {$offset}", $params);
         $total = $this->db->query("SELECT COUNT(*) as cnt FROM affiliates a {$where}", $params);
-        $stats = $this->db->query("SELECT COUNT(*) as total_affiliates, SUM(total_clicks) as total_clicks, SUM(total_sales) as total_sales, SUM(total_earnings) as total_earnings, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active FROM affiliates");
+        $stats = $this->db->query("SELECT COUNT(*) as total_affiliates, SUM(total_clicks) as total_clicks, SUM(total_sales) as total_sales, SUM(credits_earned) as total_credits_earned, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active FROM affiliates");
         Response::success(['affiliates' => $affiliates, 'stats' => $stats[0] ?? null, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) ($total[0]->cnt ?? 0)]]);
     }
 
@@ -145,7 +117,6 @@ class AffiliateController
         if (empty($affiliate)) { Response::error('Affiliate nicht gefunden.', 404); return; }
         $updates = []; $p = [];
         if (isset($data['status']) && in_array($data['status'], ['active', 'inactive', 'suspended'])) { $updates[] = "status = ?"; $p[] = $data['status']; }
-        if (isset($data['commission_rate'])) { $rate = (float) $data['commission_rate']; if ($rate < 0 || $rate > 100) { Response::error('Rate muss 0-100 sein.', 422); return; } $updates[] = "commission_rate = ?"; $p[] = $rate; }
         if (empty($updates)) { Response::error('Keine Änderungen.', 422); return; }
         $p[] = $id;
         $this->db->query("UPDATE affiliates SET " . implode(', ', $updates) . " WHERE id = ?", $p);
@@ -155,7 +126,7 @@ class AffiliateController
     public function superadminCreate(): void
     {
         $data = json_decode(file_get_contents('php://input'), true);
-        $email = trim($data['email'] ?? ''); $code = strtoupper(trim($data['promo_code'] ?? '')); $rate = (float) ($data['commission_rate'] ?? 30);
+        $email = trim($data['email'] ?? ''); $code = strtoupper(trim($data['promo_code'] ?? ''));
         if (!$email || !$code) { Response::error('E-Mail und Code erforderlich.', 422); return; }
         $user = $this->db->query("SELECT id FROM users WHERE email = ?", [$email]);
         if (empty($user)) { Response::error("User '{$email}' nicht gefunden.", 404); return; }
@@ -164,7 +135,7 @@ class AffiliateController
         if (!empty($exists)) { Response::error('User ist bereits Affiliate.', 409); return; }
         $codeExists = $this->db->query("SELECT id FROM affiliates WHERE promo_code = ?", [$code]);
         if (!empty($codeExists)) { Response::error("Code '{$code}' vergeben.", 409); return; }
-        $this->db->query("INSERT INTO affiliates (user_id, promo_code, commission_rate, status, approved_at) VALUES (?, ?, ?, 'active', NOW())", [$userId, $code, $rate]);
+        $this->db->query("INSERT INTO affiliates (user_id, promo_code, status, approved_at) VALUES (?, ?, 'active', NOW())", [$userId, $code]);
         Response::success(['message' => 'Affiliate angelegt.', 'id' => $this->db->lastInsertId()], 201);
     }
 
@@ -173,13 +144,13 @@ class AffiliateController
         $keys = ['affiliate_credit_reward_signup', 'affiliate_credit_reward_purchase', 'affiliate_credit_reward_active'];
         $rows = $this->db->query("SELECT `key`, value FROM platform_settings WHERE `key` IN ('" . implode("','", $keys) . "')");
         $s = []; foreach ($rows as $r) { $s[$r->key] = $r->value; }
-        Response::success(['reward_signup' => (int) ($s['affiliate_credit_reward_signup'] ?? 0), 'reward_purchase' => (int) ($s['affiliate_credit_reward_purchase'] ?? 0), 'reward_active' => (int) ($s['affiliate_credit_reward_active'] ?? 1)]);
+        Response::success(['reward_purchase' => (int) ($s['affiliate_credit_reward_purchase'] ?? 0), 'reward_active' => (int) ($s['affiliate_credit_reward_active'] ?? 1)]);
     }
 
     public function superadminUpdateRewardSettings(): void
     {
         $data = json_decode(file_get_contents('php://input'), true);
-        $map = ['reward_signup' => 'affiliate_credit_reward_signup', 'reward_purchase' => 'affiliate_credit_reward_purchase', 'reward_active' => 'affiliate_credit_reward_active'];
+        $map = ['reward_purchase' => 'affiliate_credit_reward_purchase', 'reward_active' => 'affiliate_credit_reward_active'];
         foreach ($map as $field => $key) {
             if (isset($data[$field])) {
                 $val = (string) (int) $data[$field];
@@ -191,24 +162,18 @@ class AffiliateController
         Response::success(['message' => 'Reward-Einstellungen gespeichert.']);
     }
 
-    /** GET /superadmin/affiliates/fraud-stats — Fraud-Dashboard-Daten */
     public function superadminFraudStats(): void
     {
         $stats = $this->db->query(
-            "SELECT COUNT(*) as total_rewards,
-                    SUM(CASE WHEN status = 'blocked' THEN 1 ELSE 0 END) as blocked,
+            "SELECT COUNT(*) as total_rewards, SUM(CASE WHEN status = 'blocked' THEN 1 ELSE 0 END) as blocked,
                     SUM(CASE WHEN status = 'pending_review' THEN 1 ELSE 0 END) as pending_review,
-                    SUM(ip_match) as ip_matches,
-                    ROUND(AVG(fraud_score), 1) as avg_score
-             FROM affiliate_rewards"
+                    SUM(ip_match) as ip_matches, ROUND(AVG(fraud_score), 1) as avg_score FROM affiliate_rewards"
         );
         $s = $stats[0] ?? null;
         Response::success([
-            'total_rewards'  => (int) ($s->total_rewards ?? 0),
-            'blocked'        => (int) ($s->blocked ?? 0),
-            'pending_review' => (int) ($s->pending_review ?? 0),
-            'ip_matches'     => (int) ($s->ip_matches ?? 0),
-            'avg_score'      => (float) ($s->avg_score ?? 0),
+            'total_rewards' => (int) ($s->total_rewards ?? 0), 'blocked' => (int) ($s->blocked ?? 0),
+            'pending_review' => (int) ($s->pending_review ?? 0), 'ip_matches' => (int) ($s->ip_matches ?? 0),
+            'avg_score' => (float) ($s->avg_score ?? 0),
         ]);
     }
 
@@ -228,7 +193,7 @@ class AffiliateController
     public function superadminTopAffiliates(): void
     {
         $limit = min(50, max(5, (int) ($_GET['limit'] ?? 20)));
-        $top = $this->db->query("SELECT a.id, a.promo_code, a.total_clicks, a.total_sales, a.total_earnings, a.commission_rate, a.status, u.email, u.first_name, u.last_name FROM affiliates a JOIN users u ON u.id = a.user_id WHERE a.status = 'active' ORDER BY a.total_earnings DESC LIMIT {$limit}");
+        $top = $this->db->query("SELECT a.id, a.promo_code, a.total_clicks, a.total_sales, a.credits_earned, a.status, u.email, u.first_name, u.last_name FROM affiliates a JOIN users u ON u.id = a.user_id WHERE a.status = 'active' ORDER BY a.credits_earned DESC LIMIT {$limit}");
         Response::success(['top_affiliates' => $top]);
     }
 }
