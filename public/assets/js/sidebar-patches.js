@@ -1,9 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v29
- * v29: Launch-Check entfernt
- * v28: + Push-Nachrichten Link (/admin/push)
- * v27: + Branding Link (/admin/branding)
- * v26: + Post-Kalender Link (/admin/community-calendar)
+ * glulando SPA — Sidebar Patches v30
+ * v30: + Referral-Link (/admin/referral + /referral)
  */
 
 const _sidebarPatchInterval = setInterval(() => {
@@ -51,6 +48,7 @@ const _sidebarPatchInterval = setInterval(() => {
             book: s('<path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/>'),
             robot: s('<rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 11V3"/><circle cx="12" cy="3" r="1"/><path d="M7 15h.01M17 15h.01M7 19h10"/>'),
             bell: s('<path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/>'),
+            link: s('<path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/>'),
         };
 
         sidebar.innerHTML = `
@@ -84,6 +82,7 @@ const _sidebarPatchInterval = setInterval(() => {
             ${nav('/admin/push', ic.bell, 'Push-Nachrichten')}
             ${nav('/admin/integrations', ic.plug, 'Integrationen')}
             ${nav('/admin/credits', ic.credit, 'Credits')}
+            ${nav('/admin/referral', ic.link, 'Referral')}
             ${nav('/admin/rag', ic.robot, 'Wissensdatenbank')}
             ${nav('/admin/agent-tools', ic.robot, 'Agent-Tools')}
 
@@ -104,7 +103,8 @@ const _sidebarPatchInterval = setInterval(() => {
     if (!sidebar.querySelector('a[href="/admin/landing-pages"]')) { const r=sidebar.querySelector('a[href="/admin/vsls"]')||sidebar.querySelector('a[href="/admin/webinars"]')||sidebar.querySelector('a[href="/admin/courses"]'); if(r)insertLink(r,'/admin/landing-pages',pageIcon(),'Landing Pages',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/quizzes"]')) { const r=sidebar.querySelector('a[href="/admin/courses"]'); if(r)insertLink(r,'/admin/quizzes',quizIcon(),'Quizze',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/gamification"]')) { const r=sidebar.querySelector('a[href="/admin/analytics"]')||sidebar.querySelector('a[href="/admin/support"]'); if(r)insertLink(r,'/admin/gamification',trophyIcon(),'Gamification',true); }
-    if (!sidebar.querySelector('a[href="/admin/content"]')) { const r=sidebar.querySelector('a[href="/admin/gamification"]')||sidebar.querySelector('a[href="/admin/analytics"]'); if(r)insertLink(r,'/admin/content',calendarIcon(),'ContentFlow',true); }
+    if (isAdmin&&!sidebar.querySelector('a[href="/admin/referral"]')) { const r=sidebar.querySelector('a[href="/admin/gamification"]')||sidebar.querySelector('a[href="/admin/analytics"]'); if(r)insertLink(r,'/admin/referral',linkIcon(),'Referral',true); }
+    if (!sidebar.querySelector('a[href="/admin/content"]')) { const r=sidebar.querySelector('a[href="/admin/referral"]')||sidebar.querySelector('a[href="/admin/gamification"]')||sidebar.querySelector('a[href="/admin/analytics"]'); if(r)insertLink(r,'/admin/content',calendarIcon(),'ContentFlow',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/community-calendar"]')) { const r=sidebar.querySelector('a[href="/admin/content"]')||sidebar.querySelector('a[href="/admin/gamification"]'); if(r)insertLink(r,'/admin/community-calendar',postCalIcon(),'Post-Kalender',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/coaching"]')) { const r=sidebar.querySelector('a[href="/admin/booking"]')||sidebar.querySelector('a[href="/admin/support"]'); if(r)insertLink(r,'/admin/coaching',headsetIcon(),'1:1 Coaching',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/group-coaching"]')) { const r=sidebar.querySelector('a[href="/admin/coaching"]')||sidebar.querySelector('a[href="/admin/booking"]')||sidebar.querySelector('a[href="/admin/support"]'); if(r)insertLink(r,'/admin/group-coaching',groupIcon(),'Gruppen-Coaching',true); }
@@ -116,6 +116,7 @@ const _sidebarPatchInterval = setInterval(() => {
     if (!sidebar.querySelector('a[href="/admin/agent-tools"]')) { const r=sidebar.querySelector('a[href="/admin/integrations"]')||sidebar.querySelector('a[href="/admin/credits"]'); if(r)insertLink(r,'/admin/agent-tools',robotIcon(),'Agent-Tools',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/tools"]')) { const r=sidebar.querySelector('a[href="/admin/agent-tools"]')||sidebar.querySelector('a[href="/admin/integrations"]'); if(r)insertLink(r,'/admin/tools',wrenchIcon(),'Tool Generator',true); }
     if (!isAdmin&&!sidebar.querySelector('a[href="/rewards"]')) { const r=sidebar.querySelector('a[href="/credits"]')||sidebar.querySelector('a[href="/courses"]'); if(r)insertLink(r,'/rewards',trophyIcon(),'Rewards',true); }
+    if (!isAdmin&&!sidebar.querySelector('a[href="/referral"]')) { const r=sidebar.querySelector('a[href="/rewards"]')||sidebar.querySelector('a[href="/credits"]')||sidebar.querySelector('a[href="/courses"]'); if(r)insertLink(r,'/referral',linkIcon(),'Weiterempfehlen',true); }
     if (!isAdmin&&!sidebar.querySelector('a[href="/coaching"]')) { const r=sidebar.querySelector('a[href="/support"]')||sidebar.querySelector('a[href="/credits"]'); if(r)insertLink(r,'/coaching',headsetIcon(),'1:1 Coaching'); }
     if (!isAdmin&&!sidebar.querySelector('a[href="/group-coaching"]')) { const r=sidebar.querySelector('a[href="/coaching"]')||sidebar.querySelector('a[href="/support"]')||sidebar.querySelector('a[href="/credits"]'); if(r)insertLink(r,'/group-coaching',groupIcon(),'Gruppen-Coaching',true); }
     if (!sidebar.querySelector('a[href="/crm"]')) { const r=sidebar.querySelector('a[href="/admin/booking"]'); if(r)insertLink(r,'/crm',targetIcon(),'SmartCRM'); }
@@ -151,6 +152,7 @@ function upgradeIcon(){return _s('<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 
 function trophyIcon(){return _s('<path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/>');}
 function wrenchIcon(){return _s('<path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/>');}
 function phoneIcon(){return _s('<path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7A2 2 0 0122 16.92z"/>');}
+function linkIcon(){return _s('<path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/>');}
 
 if(typeof Layout!=='undefined'){Layout.hideShell=function(){const s=document.querySelector('.sidebar'),t=document.querySelector('.topbar'),m=document.querySelector('.main-content');if(s)s.style.display='none';if(t)t.style.display='none';if(m){m.style.cssText='padding:0;margin:0;height:100dvh;max-height:100dvh;overflow:hidden;position:fixed;inset:0;';}};Layout.showShell=function(){const s=document.querySelector('.sidebar'),t=document.querySelector('.topbar'),m=document.querySelector('.main-content');if(s)s.style.display='';if(t)t.style.display='';if(m)m.style.cssText='';};}
 
