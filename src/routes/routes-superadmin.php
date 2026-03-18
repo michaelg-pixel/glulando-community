@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando — SuperAdmin Routes (SuperAdmin-Rolle erforderlich)
- * Dashboard, Tenants, Billing, Compliance, Support, Tutorial Videos, Payouts, Credit-Costs
- * v4: + recalculate-tiers Route
+ * glulando — SuperAdmin Routes v5
+ * v5: + DELETE /tenants/{id} (deleteTenant)
  */
 
 use Glulando\Controllers\SuperAdminController;
@@ -28,6 +27,7 @@ return function ($router) {
         $r->get('/tenants', [SuperAdminController::class, 'tenants']);
         $r->post('/tenants', [SuperAdminController::class, 'createTenant']);
         $r->patch('/tenants/{id}', [SuperAdminController::class, 'updateTenantStatus']);
+        $r->delete('/tenants/{id}', [SuperAdminController::class, 'deleteTenant']);
         $r->get('/tenants/{id}/detail', [SuperAdminController::class, 'tenantDetail']);
         $r->post('/tenants/{id}/suspend', [SuperAdminController::class, 'suspendTenant']);
         $r->post('/tenants/{id}/reactivate', [SuperAdminController::class, 'reactivateTenant']);
@@ -65,7 +65,7 @@ return function ($router) {
         $r->post('/billing/activate', [BillingController::class, 'manualActivate']);
         $r->get('/billing/plans', [BillingController::class, 'availablePlans']);
 
-        // Payouts & Buchhaltung (lexoffice)
+        // Payouts
         $r->get('/payouts', [PayoutController::class, 'index']);
         $r->get('/payouts/stats', [PayoutController::class, 'stats']);
         $r->post('/payouts/{id}/retry-lexoffice', [PayoutController::class, 'retryLexoffice']);
