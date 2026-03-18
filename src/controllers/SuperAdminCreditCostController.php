@@ -68,7 +68,7 @@ class SuperAdminCreditCostController
             $credits = max(0, (int) ($item['credits_required'] ?? 0));
             $active  = !empty($item['active']) ? 1 : 0;
 
-            $this->db->query(
+            $this->db->execute(
                 "UPDATE credit_costs SET credits_required = ?, active = ?, updated_at = NOW()
                  WHERE feature_key = ?",
                 [$credits, $active, $key]
@@ -99,7 +99,6 @@ class SuperAdminCreditCostController
             return;
         }
 
-        // Duplikat-Check
         $existing = $this->db->query(
             "SELECT feature_key FROM credit_costs WHERE feature_key = ?", [$key]
         );
@@ -110,7 +109,7 @@ class SuperAdminCreditCostController
 
         $minCredits = max(1, (int) ceil($apiCost / 0.09));
 
-        $this->db->query(
+        $this->db->execute(
             "INSERT INTO credit_costs (feature_key, category, credits_required, api_cost_eur, min_credits, description, api_providers, active)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [$key, $category, $credits, $apiCost, $minCredits, $desc, $providers, $active]
