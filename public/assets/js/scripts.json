@@ -1,5 +1,5 @@
 {
-  "version": "20260318-v300",
+  "version": "20260318-v301",
   "scripts": [
     "impersonate-pickup.js",
     "app.js",
@@ -134,6 +134,7 @@
     "admin-plan.js",
     "admin-feature-pages.js",
     "admin-gamification.js",
+    "admin-referral.js",
     "admin-booking.js",
     "admin-stripe-products.js",
     "admin-product-catalog.js",
@@ -173,6 +174,7 @@
     "credits-patch.js",
     "member-action-renderer.js",
     "member-enhancements.js",
+    "member-referral.js",
     "member-dashboard-v2.js",
     "member-dashboard-widgets.js",
     "member-engagement.js",
