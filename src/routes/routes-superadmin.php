@@ -2,6 +2,7 @@
 /**
  * glulando — SuperAdmin Routes (SuperAdmin-Rolle erforderlich)
  * Dashboard, Tenants, Billing, Compliance, Support, Tutorial Videos, Payouts, Credit-Costs
+ * v4: + recalculate-tiers Route
  */
 
 use Glulando\Controllers\SuperAdminController;
@@ -31,6 +32,7 @@ return function ($router) {
         $r->post('/tenants/{id}/suspend', [SuperAdminController::class, 'suspendTenant']);
         $r->post('/tenants/{id}/reactivate', [SuperAdminController::class, 'reactivateTenant']);
         $r->post('/tenants/{id}/impersonate', [SuperAdminController::class, 'impersonate']);
+        $r->post('/tenants/recalculate-tiers', [SuperAdminController::class, 'recalculateTiers']);
 
         // WebApps
         $r->get('/webapps', [SuperAdminController::class, 'webapps']);
