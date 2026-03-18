@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller v4.1
+ * glulando.de — SuperAdmin Controller v4.2
  * 
- * v4.1: Start-Credits Default 10 (statt 100) — Wow-Effekt ohne Verschenken
+ * v4.2: Fix Database-Methoden (insert/execute statt query für Schreiboperationen)
+ * v4.1: Start-Credits Default 10
  * v4: Staffelpreis nach Member-Anzahl, Push + Tier-Warnungen
  */
 
@@ -17,7 +18,6 @@ class SuperAdminController
 {
     private Database $db;
 
-    /** Staffelpreis-Konfiguration */
     private array $tiers = [
         ['min' => 0,    'max' => 100,  'price' => 0],
         ['min' => 101,  'max' => 200,  'price' => 49],
@@ -27,7 +27,6 @@ class SuperAdminController
         ['min' => 1001, 'max' => 99999,'price' => -1],
     ];
 
-    /** Standard Start-Credits für neue Admins */
     private const DEFAULT_START_CREDITS = 10;
 
     public function __construct()
@@ -152,42 +151,43 @@ class SuperAdminController
         $passwordHash = password_hash($password, PASSWORD_ARGON2ID);
         $tenantName = trim("{$firstName} {$lastName}") ?: $email;
 
-        $this->db->query(
+        // Tenant anlegen — insert() gibt lastInsertId zurück
+        $tenantId = $this->db->insert(
             "INSERT INTO tenants (name, subdomain, plan, plan_billing, member_limit, monthly_price_eur,
                     subscription_status, status, created_at)
              VALUES (?, ?, 'starter', 'monthly', 100, 0, 'active', 'active', NOW())",
             [$tenantName, $subdomain]
         );
-        $tenantId = $this->db->lastInsertId();
 
-        $this->db->query(
+        // Admin-User
+        $userId = $this->db->insert(
             "INSERT INTO users (tenant_id, email, password, first_name, last_name, role, status, created_at)
              VALUES (?, ?, ?, ?, ?, 'admin', 'active', NOW())",
             [$tenantId, $email, $passwordHash, $firstName, $lastName]
         );
-        $userId = $this->db->lastInsertId();
-        $this->db->query("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
+        $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
 
-        $this->db->query(
+        // WebApp
+        $webappId = $this->db->insert(
             "INSERT INTO webapps (tenant_id, name, subdomain, status, billing_plan, billing_type, billing_price, created_at)
              VALUES (?, ?, ?, 'active', 'starter', 'monthly', 0, NOW())",
             [$tenantId, "{$firstName}'s Community", $subdomain]
         );
-        $webappId = $this->db->lastInsertId();
 
+        // Start-Credits
         if ($startCredits > 0) {
-            $this->db->query(
+            $this->db->execute(
                 "INSERT INTO webapp_credits (webapp_id, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + ?",
                 [$webappId, $startCredits, $startCredits]
             );
-            $this->db->query(
+            $this->db->insert(
                 "INSERT INTO credit_transactions (webapp_id, type, amount, description, balance_after, created_at)
                  VALUES (?, 'admin_grant', ?, 'Start-Credits (Willkommen)', ?, NOW())",
                 [$webappId, $startCredits, $startCredits]
             );
         }
 
-        $this->db->query("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)", [$webappId]);
+        $this->db->execute("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)", [$webappId]);
         $this->sendNewTenantNotification($tenantName, $subdomain, $userId, $webappId);
 
         if ($sendEmail) {
@@ -231,7 +231,7 @@ class SuperAdminController
             if ($tier['price'] === -1) continue;
             $newPrice = max(0, $tier['price']);
             if ((float) $t->monthly_price_eur !== (float) $newPrice || (int) $t->member_limit !== $tier['max']) {
-                $this->db->query("UPDATE tenants SET monthly_price_eur = ?, member_limit = ? WHERE id = ?",
+                $this->db->execute("UPDATE tenants SET monthly_price_eur = ?, member_limit = ? WHERE id = ?",
                     [$newPrice, $tier['max'], $t->id]);
                 if ((float) $t->monthly_price_eur !== (float) $newPrice && (float) $t->monthly_price_eur > 0) {
                     $this->notifyTierChange($t->id, $t->monthly_price_eur, $newPrice, $t->member_count);
@@ -252,7 +252,7 @@ class SuperAdminController
             $webappId = $webapp[0]->id ?? 0;
             $dir = $newPrice > $oldPrice ? '📈 Upgrade' : '📉 Downgrade';
             $msg = "{$dir}: Preis ändert sich von €" . number_format($oldPrice, 0) . " auf €" . number_format($newPrice, 0) . "/Mo ({$memberCount} Members).";
-            $this->db->query(
+            $this->db->insert(
                 "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, created_at) VALUES (?, ?, 'tier_change', ?, ?, '/admin/plan', NOW())",
                 [$userId, $webappId, 'Preisänderung', $msg]
             );
@@ -271,7 +271,7 @@ class SuperAdminController
             foreach ($superadmins as $sa) {
                 $saWebapp = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ? LIMIT 1", [$sa->tenant_id]);
                 $saWid = $saWebapp[0]->id ?? 0;
-                $this->db->query(
+                $this->db->insert(
                     "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, created_at) VALUES (?, ?, 'new_tenant', ?, ?, '/superadmin/tenants', NOW())",
                     [$sa->id, $saWid, 'Neuer Kunde', "{$name} ({$subdomain}.glulando.de)"]
                 );
@@ -294,7 +294,7 @@ class SuperAdminController
         }
         $tenant = $this->db->query("SELECT * FROM tenants WHERE id = ?", [$id]);
         if (empty($tenant)) { Response::error('Nicht gefunden.', 404); return; }
-        $this->db->query("UPDATE tenants SET status = ? WHERE id = ?", [$status, $id]);
+        $this->db->execute("UPDATE tenants SET status = ? WHERE id = ?", [$status, $id]);
         $this->logAudit("tenant_{$status}", 'tenant', $id, ['old' => $tenant[0]->status, 'new' => $status]);
         Response::success(['message' => "Status → '{$status}'."]);
     }
@@ -321,14 +321,14 @@ class SuperAdminController
 
     public function suspendTenant(int $id): void
     {
-        $this->db->query("UPDATE tenants SET status = 'suspended' WHERE id = ?", [$id]);
+        $this->db->execute("UPDATE tenants SET status = 'suspended' WHERE id = ?", [$id]);
         $this->logAudit('tenant_suspended', 'tenant', $id);
         Response::success(['message' => 'Gesperrt.']);
     }
 
     public function reactivateTenant(int $id): void
     {
-        $this->db->query("UPDATE tenants SET status = 'active' WHERE id = ?", [$id]);
+        $this->db->execute("UPDATE tenants SET status = 'active' WHERE id = ?", [$id]);
         $this->logAudit('tenant_reactivated', 'tenant', $id);
         Response::success(['message' => 'Reaktiviert.']);
     }
@@ -378,7 +378,7 @@ class SuperAdminController
         $data = json_decode(file_get_contents('php://input'), true);
         $feature = $data['feature'] ?? ''; $enabled = (bool) ($data['enabled'] ?? false);
         if (empty($feature)) { Response::error('Feature-Name fehlt.', 422); return; }
-        $this->db->query("INSERT INTO feature_flags (webapp_id, feature, enabled) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE enabled = ?",
+        $this->db->execute("INSERT INTO feature_flags (webapp_id, feature, enabled) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE enabled = ?",
             [$id, $feature, (int) $enabled, (int) $enabled]);
         $this->logAudit('feature_toggle', 'webapp', $id, ['feature' => $feature, 'enabled' => $enabled]);
         Response::success(['message' => "'{$feature}' " . ($enabled ? 'an' : 'aus') . "."]);
@@ -439,12 +439,12 @@ class SuperAdminController
         if (!$wid || !$amount) { Response::error('webapp_id + amount nötig.', 422); return; }
         if (empty($reason)) { Response::error('Begründung Pflicht.', 422); return; }
         if ($amount > 0) {
-            $this->db->query("INSERT INTO webapp_credits (webapp_id, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + ?", [$wid, $amount, $amount]);
+            $this->db->execute("INSERT INTO webapp_credits (webapp_id, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + ?", [$wid, $amount, $amount]);
         } else {
-            $this->db->query("UPDATE webapp_credits SET balance = GREATEST(0, balance + ?) WHERE webapp_id = ?", [$amount, $wid]);
+            $this->db->execute("UPDATE webapp_credits SET balance = GREATEST(0, balance + ?) WHERE webapp_id = ?", [$amount, $wid]);
         }
         $bal = $this->db->query("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$wid]);
-        $this->db->query("INSERT INTO credit_transactions (webapp_id, type, amount, description, balance_after, created_at) VALUES (?, ?, ?, ?, ?, NOW())",
+        $this->db->insert("INSERT INTO credit_transactions (webapp_id, type, amount, description, balance_after, created_at) VALUES (?, ?, ?, ?, ?, NOW())",
             [$wid, $amount > 0 ? 'admin_grant' : 'admin_deduct', abs($amount), "SA: {$reason}", $bal[0]->balance ?? 0]);
         $this->logAudit('credits_adjusted', 'webapp', $wid, ['amount' => $amount, 'reason' => $reason]);
         Response::success(['message' => ($amount > 0 ? "+{$amount}" : $amount) . " Credits", 'new_balance' => (int) ($bal[0]->balance ?? 0)]);
@@ -465,7 +465,7 @@ class SuperAdminController
         $data = json_decode(file_get_contents('php://input'), true);
         if (empty($data)) { Response::error('Leer.', 422); return; }
         foreach ($data as $k => $v) {
-            $this->db->query("INSERT INTO platform_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = ?", [$k, (string)$v, (string)$v]);
+            $this->db->execute("INSERT INTO platform_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = ?", [$k, (string)$v, (string)$v]);
         }
         $this->logAudit('settings_updated', 'platform', 0, $data);
         Response::success(['message' => count($data) . ' Einstellungen gespeichert.']);
@@ -475,7 +475,7 @@ class SuperAdminController
     {
         $data = json_decode(file_get_contents('php://input'), true);
         $on = (bool) ($data['enabled'] ?? false);
-        $this->db->query("INSERT INTO platform_settings (`key`, `value`) VALUES ('maintenance_mode', ?) ON DUPLICATE KEY UPDATE `value` = ?",
+        $this->db->execute("INSERT INTO platform_settings (`key`, `value`) VALUES ('maintenance_mode', ?) ON DUPLICATE KEY UPDATE `value` = ?",
             [$on ? 'true' : 'false', $on ? 'true' : 'false']);
         $this->logAudit('maintenance_toggle', 'platform', 0, ['enabled' => $on]);
         Response::success(['maintenance_mode' => $on]);
@@ -509,7 +509,7 @@ class SuperAdminController
     private function logAudit(string $action, string $type, int $id, array $data = []): void
     {
         $adminId = $GLOBALS['auth_user']->sub ?? 0;
-        $this->db->query(
+        $this->db->insert(
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
              VALUES (?, ?, ?, ?, ?, ?, NOW())",
             [$adminId, $action, $type, $id, json_encode($data), $_SERVER['REMOTE_ADDR'] ?? '']
