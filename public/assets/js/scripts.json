@@ -1,9 +1,10 @@
 {
-  "version": "20260318-v289",
+  "version": "20260318-v290",
   "scripts": [
     "app.js",
     "boot-fix.js",
     "login-branding-patch.js",
+    "admin-signup.js",
     "push-notifications.js",
     "timezone-fix.js",
     "crm-admin-only-patch.js",
