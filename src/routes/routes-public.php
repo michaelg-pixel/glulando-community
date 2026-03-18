@@ -2,7 +2,7 @@
 /**
  * glulando — Public Routes (kein Login nötig)
  * Auth, Guest, Webhooks, Legal, Landing Pages, SmartBooking, Webinar-Landing+Funnel+Chat, Health, Telephony
- * v5.1: + Telephony Webhooks (Retell, Vapi, Bland)
+ * v5.2: + Public Login-Branding Endpoint
  */
 
 use Glulando\Controllers\AuthController;
@@ -32,6 +32,32 @@ return function ($router) {
     $router->post('/api/v1/auth/reset-password', [AuthController::class, 'resetPassword']);
     $router->post('/api/v1/auth/signup-admin', [AuthController::class, 'signupAdmin']);
     $router->get('/api/v1/auth/check-subdomain', [AuthController::class, 'checkSubdomain']);
+
+    // Public Login-Branding (kein Auth noetig, Tenant ueber Subdomain)
+    $router->get('/api/v1/webapp/login-branding', function () {
+        $wid = $GLOBALS['webapp_id'] ?? null;
+        if (!$wid) {
+            \Glulando\Core\Response::success(['name' => 'glulando', 'has_branding' => false]);
+            return;
+        }
+        $db = \Glulando\Core\Database::getInstance();
+        $b = $db->queryOne(
+            "SELECT name, logo_url, login_bg_url, primary_color, favicon_url FROM webapps WHERE id = ?",
+            [$wid]
+        );
+        if (!$b) {
+            \Glulando\Core\Response::success(['name' => 'glulando', 'has_branding' => false]);
+            return;
+        }
+        \Glulando\Core\Response::success([
+            'has_branding' => true,
+            'name' => $b->name ?: 'Community',
+            'logo_url' => $b->logo_url,
+            'login_bg_url' => $b->login_bg_url,
+            'primary_color' => $b->primary_color ?: '#1E40AF',
+            'favicon_url' => $b->favicon_url,
+        ]);
+    });
 
     // Guest Access
     $router->post('/api/v1/auth/guest', [GuestController::class, 'enter']);
