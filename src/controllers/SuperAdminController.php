@@ -1,12 +1,9 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller v4
+ * glulando.de — SuperAdmin Controller v4.1
  * 
- * v4: Staffelpreis nach Member-Anzahl (keine festen Pläne mehr)
- *     1-100 = gratis, 101-200 = €49, 201-400 = €99, 401-700 = €149, 701-1000 = €199, 1001+ = individuell
- *     Credits komplett unabhängig (Pay-per-Use)
- *     Push + In-App Notification bei Tenant-Erstellung
- *     Automatische Tier-Berechnung mit Vorwarnung
+ * v4.1: Start-Credits Default 10 (statt 100) — Wow-Effekt ohne Verschenken
+ * v4: Staffelpreis nach Member-Anzahl, Push + Tier-Warnungen
  */
 
 namespace Glulando\Controllers;
@@ -27,15 +24,17 @@ class SuperAdminController
         ['min' => 201,  'max' => 400,  'price' => 99],
         ['min' => 401,  'max' => 700,  'price' => 149],
         ['min' => 701,  'max' => 1000, 'price' => 199],
-        ['min' => 1001, 'max' => 99999,'price' => -1], // individuell
+        ['min' => 1001, 'max' => 99999,'price' => -1],
     ];
+
+    /** Standard Start-Credits für neue Admins */
+    private const DEFAULT_START_CREDITS = 10;
 
     public function __construct()
     {
         $this->db = Database::getInstance();
     }
 
-    /** Tier für eine Member-Anzahl ermitteln */
     private function getTier(int $memberCount): array
     {
         foreach ($this->tiers as $tier) {
@@ -61,12 +60,10 @@ class SuperAdminController
         $webappCount = $this->db->query("SELECT COUNT(*) as cnt FROM webapps");
         $userCount = $this->db->query("SELECT COUNT(*) as cnt FROM users");
         $activeUsers = $this->db->query("SELECT COUNT(*) as cnt FROM users WHERE last_login_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)");
-
         $mrrData = $this->db->query(
             "SELECT COALESCE(SUM(monthly_price_eur), 0) as mrr FROM tenants WHERE subscription_status = 'active' AND status = 'active'"
         );
         $mrr = (float) ($mrrData[0]->mrr ?? 0);
-
         $engagement = $this->db->query(
             "SELECT (SELECT COUNT(*) FROM chat_messages WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) as messages_24h,
                     (SELECT COUNT(*) FROM posts WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) as posts_24h,
@@ -122,8 +119,7 @@ class SuperAdminController
     }
 
     /**
-     * POST /api/v1/superadmin/tenants
-     * Kunden anlegen — kein Plan-Auswahl, startet immer im Free-Tier (0-100 Members).
+     * POST /api/v1/superadmin/tenants — Kunden anlegen (Free-Tier, 10 Start-Credits)
      */
     public function createTenant(): void
     {
@@ -134,7 +130,7 @@ class SuperAdminController
         $subdomain  = strtolower(trim($data['subdomain'] ?? ''));
         $password   = $data['password'] ?? null;
         $sendEmail  = (bool) ($data['send_welcome_email'] ?? true);
-        $startCredits = max(0, min(10000, (int) ($data['start_credits'] ?? 100)));
+        $startCredits = max(0, min(10000, (int) ($data['start_credits'] ?? self::DEFAULT_START_CREDITS)));
 
         if (empty($firstName) || empty($email) || empty($subdomain)) {
             Response::error('Vorname, E-Mail und Subdomain sind Pflichtfelder.', 422); return;
@@ -145,8 +141,6 @@ class SuperAdminController
         if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain) || strlen($subdomain) < 3) {
             Response::error('Ungültige Subdomain (min. 3 Zeichen, nur a-z, 0-9, Bindestriche).', 422); return;
         }
-
-        // Duplikat-Checks
         if (!empty($this->db->query("SELECT id FROM users WHERE email = ? LIMIT 1", [$email]))) {
             Response::error('Diese E-Mail ist bereits registriert.', 409); return;
         }
@@ -158,7 +152,6 @@ class SuperAdminController
         $passwordHash = password_hash($password, PASSWORD_ARGON2ID);
         $tenantName = trim("{$firstName} {$lastName}") ?: $email;
 
-        // Tenant anlegen — startet im Free-Tier (€0, bis 100 Members)
         $this->db->query(
             "INSERT INTO tenants (name, subdomain, plan, plan_billing, member_limit, monthly_price_eur,
                     subscription_status, status, created_at)
@@ -167,7 +160,6 @@ class SuperAdminController
         );
         $tenantId = $this->db->lastInsertId();
 
-        // Admin-User
         $this->db->query(
             "INSERT INTO users (tenant_id, email, password, first_name, last_name, role, status, created_at)
              VALUES (?, ?, ?, ?, ?, 'admin', 'active', NOW())",
@@ -176,7 +168,6 @@ class SuperAdminController
         $userId = $this->db->lastInsertId();
         $this->db->query("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
 
-        // WebApp
         $this->db->query(
             "INSERT INTO webapps (tenant_id, name, subdomain, status, billing_plan, billing_type, billing_price, created_at)
              VALUES (?, ?, ?, 'active', 'starter', 'monthly', 0, NOW())",
@@ -184,7 +175,6 @@ class SuperAdminController
         );
         $webappId = $this->db->lastInsertId();
 
-        // Start-Credits
         if ($startCredits > 0) {
             $this->db->query(
                 "INSERT INTO webapp_credits (webapp_id, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + ?",
@@ -192,17 +182,14 @@ class SuperAdminController
             );
             $this->db->query(
                 "INSERT INTO credit_transactions (webapp_id, type, amount, description, balance_after, created_at)
-                 VALUES (?, 'admin_grant', ?, 'Start-Credits (Willkommensgeschenk)', ?, NOW())",
+                 VALUES (?, 'admin_grant', ?, 'Start-Credits (Willkommen)', ?, NOW())",
                 [$webappId, $startCredits, $startCredits]
             );
         }
 
         $this->db->query("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)", [$webappId]);
-
-        // Push + In-App Notification an SuperAdmins
         $this->sendNewTenantNotification($tenantName, $subdomain, $userId, $webappId);
 
-        // Welcome-Email
         if ($sendEmail) {
             try {
                 $emailService = new \Glulando\Core\EmailService();
@@ -211,7 +198,7 @@ class SuperAdminController
                     "Hallo {$firstName},\n\ndein glulando-Account wurde eingerichtet.\n\n"
                     . "🌐 Deine Community: https://{$subdomain}.glulando.de\n"
                     . "📧 E-Mail: {$email}\n🔑 Passwort: {$password}\n\n"
-                    . "💎 Start-Credits: {$startCredits}\n"
+                    . "💎 Du hast {$startCredits} Start-Credits — teste gleich die KI-Features!\n"
                     . "👥 Bis zu 100 Members — komplett kostenlos!\n\n"
                     . "Bitte ändere dein Passwort nach dem ersten Login.\n\nViel Erfolg!"
                 );
@@ -221,20 +208,16 @@ class SuperAdminController
         }
 
         $this->logAudit('tenant_created', 'tenant', $tenantId, [
-            'name' => $tenantName, 'email' => $email, 'subdomain' => $subdomain,
-            'credits' => $startCredits, 'tier' => 'free',
+            'name' => $tenantName, 'email' => $email, 'subdomain' => $subdomain, 'credits' => $startCredits,
         ]);
 
         Response::success([
-            'message'   => "Kunde {$tenantName} angelegt (Free-Tier, {$startCredits} Credits).",
+            'message'   => "Kunde {$tenantName} angelegt ({$startCredits} Credits).",
             'tenant_id' => $tenantId, 'user_id' => $userId, 'webapp_id' => $webappId,
             'subdomain' => $subdomain, 'login_url' => "https://{$subdomain}.glulando.de/login",
         ], 201);
     }
 
-    /**
-     * Tier-Preis für einen Tenant aktualisieren (Cron oder bei Member-Änderung aufrufen)
-     */
     public function recalculateTiers(): void
     {
         $tenants = $this->db->query(
@@ -245,14 +228,11 @@ class SuperAdminController
         $updated = 0;
         foreach ($tenants as $t) {
             $tier = $this->getTier($t->member_count);
-            $newPrice = max(0, $tier['price']); // -1 (enterprise) → bleibt wie es ist
-            if ($tier['price'] === -1) continue; // Enterprise = individuell, nicht überschreiben
-
+            if ($tier['price'] === -1) continue;
+            $newPrice = max(0, $tier['price']);
             if ((float) $t->monthly_price_eur !== (float) $newPrice || (int) $t->member_limit !== $tier['max']) {
                 $this->db->query("UPDATE tenants SET monthly_price_eur = ?, member_limit = ? WHERE id = ?",
                     [$newPrice, $tier['max'], $t->id]);
-
-                // Vorwarnung bei Stufenwechsel
                 if ((float) $t->monthly_price_eur !== (float) $newPrice && (float) $t->monthly_price_eur > 0) {
                     $this->notifyTierChange($t->id, $t->monthly_price_eur, $newPrice, $t->member_count);
                 }
@@ -262,59 +242,47 @@ class SuperAdminController
         Response::success(['message' => "{$updated} Tenants aktualisiert.", 'checked' => count($tenants)]);
     }
 
-    /** Benachrichtigung bei Tier-Wechsel an Admin */
     private function notifyTierChange(int $tenantId, float $oldPrice, float $newPrice, int $memberCount): void
     {
         try {
             $owner = $this->db->query("SELECT owner_user_id FROM tenants WHERE id = ?", [$tenantId]);
             $userId = $owner[0]->owner_user_id ?? 0;
             if (!$userId) return;
-
             $webapp = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ? LIMIT 1", [$tenantId]);
             $webappId = $webapp[0]->id ?? 0;
-            $direction = $newPrice > $oldPrice ? '📈 Upgrade' : '📉 Downgrade';
-            $msg = "{$direction}: Dein Preis ändert sich von €" . number_format($oldPrice, 0) . " auf €" . number_format($newPrice, 0) . "/Mo ({$memberCount} Members).";
-
+            $dir = $newPrice > $oldPrice ? '📈 Upgrade' : '📉 Downgrade';
+            $msg = "{$dir}: Preis ändert sich von €" . number_format($oldPrice, 0) . " auf €" . number_format($newPrice, 0) . "/Mo ({$memberCount} Members).";
             $this->db->query(
                 "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, created_at) VALUES (?, ?, 'tier_change', ?, ?, '/admin/plan', NOW())",
                 [$userId, $webappId, 'Preisänderung', $msg]
             );
-
             if ($webappId) {
-                $push = new PushService();
-                $push->sendToUser($userId, $webappId, [
-                    'title' => $direction, 'body' => $msg,
-                    'url' => '/admin/plan', 'icon' => '/assets/img/icon-192.png',
+                (new PushService())->sendToUser($userId, $webappId, [
+                    'title' => $dir, 'body' => $msg, 'url' => '/admin/plan', 'icon' => '/assets/img/icon-192.png',
                 ]);
             }
-        } catch (\Throwable $e) {
-            error_log("Tier change notification failed: " . $e->getMessage());
-        }
+        } catch (\Throwable $e) { error_log("Tier notify failed: " . $e->getMessage()); }
     }
 
-    /** Push + In-App an SuperAdmins bei neuem Tenant */
     private function sendNewTenantNotification(string $name, string $subdomain, int $newUserId, int $webappId): void
     {
         try {
             $superadmins = $this->db->query("SELECT id, tenant_id FROM users WHERE role = 'superadmin'");
             foreach ($superadmins as $sa) {
                 $saWebapp = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ? LIMIT 1", [$sa->tenant_id]);
-                $saWebappId = $saWebapp[0]->id ?? 0;
+                $saWid = $saWebapp[0]->id ?? 0;
                 $this->db->query(
                     "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, created_at) VALUES (?, ?, 'new_tenant', ?, ?, '/superadmin/tenants', NOW())",
-                    [$sa->id, $saWebappId, 'Neuer Kunde', "{$name} ({$subdomain}.glulando.de)"]
+                    [$sa->id, $saWid, 'Neuer Kunde', "{$name} ({$subdomain}.glulando.de)"]
                 );
-                if ($saWebappId) {
-                    $push = new PushService();
-                    $push->sendToUser($sa->id, $saWebappId, [
+                if ($saWid) {
+                    (new PushService())->sendToUser($sa->id, $saWid, [
                         'title' => '🎉 Neuer Kunde!', 'body' => "{$name} — {$subdomain}.glulando.de",
                         'url' => '/superadmin/tenants', 'icon' => '/assets/img/icon-192.png',
                     ]);
                 }
             }
-        } catch (\Throwable $e) {
-            error_log("Tenant notification failed: " . $e->getMessage());
-        }
+        } catch (\Throwable $e) { error_log("Tenant notify failed: " . $e->getMessage()); }
     }
 
     public function updateTenantStatus(int $id): void
@@ -325,7 +293,7 @@ class SuperAdminController
             Response::error('Ungültiger Status.', 422); return;
         }
         $tenant = $this->db->query("SELECT * FROM tenants WHERE id = ?", [$id]);
-        if (empty($tenant)) { Response::error('Tenant nicht gefunden.', 404); return; }
+        if (empty($tenant)) { Response::error('Nicht gefunden.', 404); return; }
         $this->db->query("UPDATE tenants SET status = ? WHERE id = ?", [$status, $id]);
         $this->logAudit("tenant_{$status}", 'tenant', $id, ['old' => $tenant[0]->status, 'new' => $status]);
         Response::success(['message' => "Status → '{$status}'."]);
@@ -470,7 +438,6 @@ class SuperAdminController
         $wid = (int) ($data['webapp_id'] ?? 0); $amount = (int) ($data['amount'] ?? 0); $reason = $data['reason'] ?? '';
         if (!$wid || !$amount) { Response::error('webapp_id + amount nötig.', 422); return; }
         if (empty($reason)) { Response::error('Begründung Pflicht.', 422); return; }
-
         if ($amount > 0) {
             $this->db->query("INSERT INTO webapp_credits (webapp_id, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + ?", [$wid, $amount, $amount]);
         } else {
