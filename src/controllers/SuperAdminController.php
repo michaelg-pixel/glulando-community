@@ -1,12 +1,11 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller v2
+ * glulando.de — SuperAdmin Controller v3
  * 
- * UPDATE 01.03.2026: Pricing-Modell auf Monatsabos umgestellt
- * - Plans: starter(€199), pro(€299), business(€399), enterprise(individuell)
- * - Kein Lifetime mehr
- * - Dashboard MRR aus monthly_price_eur berechnet
- * - createTenant: neue Plan-Validierung + member_limit
+ * v3: Preise korrigiert auf PRICING.md (Starter €49, Pro €99, Enterprise €199)
+ *     Credits korrigiert (100/300/1000 monatlich)
+ *     Lifetime-Deals wieder erlaubt
+ *     Push-Notification + In-App-Notification bei Tenant-Erstellung
  */
 
 namespace Glulando\Controllers;
@@ -14,16 +13,16 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Core\Auth;
+use Glulando\Services\PushService;
 
 class SuperAdminController
 {
     private Database $db;
 
     private array $planConfig = [
-        'starter'    => ['price' => 199, 'limit' => 250,  'credits' => 500],
-        'pro'        => ['price' => 299, 'limit' => 500,  'credits' => 1500],
-        'business'   => ['price' => 399, 'limit' => 750,  'credits' => 3000],
-        'enterprise' => ['price' => 0,   'limit' => 9999, 'credits' => 10000],
+        'starter'    => ['price' => 49,  'yearly' => 490,  'lifetime' => 499,  'limit' => 250,  'credits' => 100,  'launch_bonus' => 500],
+        'pro'        => ['price' => 99,  'yearly' => 990,  'lifetime' => 999,  'limit' => 500,  'credits' => 300,  'launch_bonus' => 1500],
+        'enterprise' => ['price' => 199, 'yearly' => 1990, 'lifetime' => 1999, 'limit' => 9999, 'credits' => 1000, 'launch_bonus' => 5000],
     ];
 
     public function __construct()
@@ -50,17 +49,14 @@ class SuperAdminController
         $userCount = $this->db->query("SELECT COUNT(*) as cnt FROM users");
         $activeUsers = $this->db->query("SELECT COUNT(*) as cnt FROM users WHERE last_login_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)");
 
-        // MRR direkt aus monthly_price_eur (statt hardcoded Preise)
         $mrrData = $this->db->query(
             "SELECT COALESCE(SUM(monthly_price_eur), 0) as mrr
              FROM tenants WHERE subscription_status = 'active' AND status = 'active'"
         );
         $mrr = (float) ($mrrData[0]->mrr ?? 0);
 
-        // Gesamtumsatz (kumuliert)
         $totalRevenue = $this->db->query(
-            "SELECT COALESCE(SUM(monthly_price_eur), 0) as total
-             FROM tenants WHERE status != 'suspended'"
+            "SELECT COALESCE(SUM(monthly_price_eur), 0) as total FROM tenants WHERE status != 'suspended'"
         );
 
         $engagement = $this->db->query(
@@ -97,7 +93,6 @@ class SuperAdminController
     {
         $search = $_GET['search'] ?? null;
         $status = $_GET['status'] ?? null;
-
         $where = [];
         $params = [];
 
@@ -109,7 +104,6 @@ class SuperAdminController
             $where[] = "t.status = ?";
             $params[] = $status;
         }
-
         $whereClause = !empty($where) ? "WHERE " . implode(' AND ', $where) : '';
 
         $tenants = $this->db->query(
@@ -124,17 +118,16 @@ class SuperAdminController
              FROM tenants t
              LEFT JOIN users u ON u.id = t.owner_user_id
              {$whereClause}
-             ORDER BY t.created_at DESC
-             LIMIT 200",
+             ORDER BY t.created_at DESC LIMIT 200",
             $params
         );
-
         Response::success(['tenants' => $tenants]);
     }
 
     /**
      * POST /api/v1/superadmin/tenants
      * Kunden (Tenant + Admin-User + WebApp) manuell anlegen.
+     * v3: Korrekte Preise, Lifetime erlaubt, Push + In-App Notification
      */
     public function createTenant(): void
     {
@@ -149,7 +142,6 @@ class SuperAdminController
         $password   = $data['password'] ?? null;
         $sendEmail  = (bool) ($data['send_welcome_email'] ?? true);
 
-        // Validierung
         if (empty($firstName) || empty($email) || empty($subdomain)) {
             Response::error('Vorname, E-Mail und Subdomain sind Pflichtfelder.', 422);
             return;
@@ -159,14 +151,14 @@ class SuperAdminController
             return;
         }
         if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain) || strlen($subdomain) < 3) {
-            Response::error('Ungültige Subdomain. Nur Kleinbuchstaben, Zahlen und Bindestriche (min. 3 Zeichen).', 422);
+            Response::error('Ungültige Subdomain (min. 3 Zeichen, nur a-z, 0-9, Bindestriche).', 422);
             return;
         }
         if (!isset($this->planConfig[$plan])) {
-            Response::error('Ungültiger Plan. Erlaubt: starter, pro, business, enterprise', 422);
+            Response::error('Ungültiger Plan. Erlaubt: starter, pro, enterprise', 422);
             return;
         }
-        if (!in_array($billing, ['monthly', 'yearly'])) {
+        if (!in_array($billing, ['monthly', 'yearly', 'lifetime'])) {
             $billing = 'monthly';
         }
 
@@ -191,12 +183,18 @@ class SuperAdminController
         $config = $this->planConfig[$plan];
         $tenantName = trim("{$firstName} {$lastName}") ?: $email;
 
+        // Preis berechnen je nach Billing
+        $monthlyPrice = $config['price'];
+        if ($billing === 'lifetime') {
+            $monthlyPrice = 0; // Lifetime = einmalig, kein MRR
+        }
+
         // Tenant anlegen
         $this->db->query(
             "INSERT INTO tenants (name, subdomain, plan, plan_billing, member_limit, monthly_price_eur,
                     subscription_status, status, created_at)
              VALUES (?, ?, ?, ?, ?, ?, 'active', 'active', NOW())",
-            [$tenantName, $subdomain, $plan, $billing, $config['limit'], $config['price']]
+            [$tenantName, $subdomain, $plan, $billing, $config['limit'], $monthlyPrice]
         );
         $tenantId = $this->db->lastInsertId();
 
@@ -208,7 +206,6 @@ class SuperAdminController
         );
         $userId = $this->db->lastInsertId();
 
-        // Owner setzen
         $this->db->query("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
 
         // WebApp anlegen
@@ -219,23 +216,34 @@ class SuperAdminController
         );
         $webappId = $this->db->lastInsertId();
 
-        // Plan-Credits gutschreiben
+        // Credits: monatlich + Launch-Bonus bei Lifetime
         $startCredits = $config['credits'];
+        if ($billing === 'lifetime') {
+            $startCredits += $config['launch_bonus'];
+        }
+
         $this->db->query(
             "INSERT INTO webapp_credits (webapp_id, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + ?",
             [$webappId, $startCredits, $startCredits]
         );
         $this->db->query(
             "INSERT INTO credit_transactions (webapp_id, type, amount, description, balance_after, created_at)
-             VALUES (?, 'admin_grant', ?, 'Start-Credits (Plan: {$plan})', ?, NOW())",
-            [$webappId, $startCredits, $startCredits]
+             VALUES (?, 'admin_grant', ?, ?, ?, NOW())",
+            [$webappId, $startCredits, "Start-Credits (Plan: {$plan}, Billing: {$billing})", $startCredits]
         );
 
-        // AI Settings + Feature Flags
+        // AI Settings
         $this->db->query("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)", [$webappId]);
+
+        // Push-Notification an SuperAdmin
+        $this->sendNewTenantNotification($tenantName, $subdomain, $plan, $userId, $webappId);
 
         // Welcome-Email
         if ($sendEmail) {
+            $priceLabel = $billing === 'lifetime'
+                ? '€' . number_format($config['lifetime'], 0, ',', '.') . ' einmalig'
+                : '€' . number_format($config['price'], 0, ',', '.') . '/Mo';
+
             try {
                 $emailService = new \Glulando\Core\EmailService();
                 $emailService->send(
@@ -245,7 +253,7 @@ class SuperAdminController
                     "Hallo {$firstName},\n\ndein glulando-Account wurde eingerichtet.\n\n"
                     . "Subdomain: https://{$subdomain}.glulando.de\n"
                     . "E-Mail: {$email}\nPasswort: {$password}\n\n"
-                    . "Plan: " . ucfirst($plan) . " (€{$config['price']}/Mo, bis zu {$config['limit']} Mitglieder)\n"
+                    . "Plan: " . ucfirst($plan) . " ({$priceLabel}, bis zu {$config['limit']} Mitglieder)\n"
                     . "Credits: {$startCredits}\n\n"
                     . "Bitte ändere dein Passwort nach dem ersten Login.\n\nViel Erfolg!"
                 );
@@ -270,6 +278,50 @@ class SuperAdminController
         ], 201);
     }
 
+    /**
+     * Push + In-App Notification an alle SuperAdmins bei neuem Tenant
+     */
+    private function sendNewTenantNotification(string $name, string $subdomain, string $plan, int $newUserId, int $webappId): void
+    {
+        try {
+            // In-App Notification für alle SuperAdmins
+            $superadmins = $this->db->query("SELECT id, tenant_id FROM users WHERE role = 'superadmin'");
+            foreach ($superadmins as $sa) {
+                $saWebapp = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ? LIMIT 1", [$sa->tenant_id]);
+                $saWebappId = $saWebapp[0]->id ?? 0;
+
+                $this->db->query(
+                    "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, created_at)
+                     VALUES (?, ?, 'new_tenant', ?, ?, ?, NOW())",
+                    [
+                        $sa->id,
+                        $saWebappId,
+                        'Neuer Kunde angelegt',
+                        "{$name} ({$subdomain}.glulando.de) — Plan: " . ucfirst($plan),
+                        '/superadmin/tenants',
+                    ]
+                );
+            }
+
+            // Web Push an SuperAdmins
+            $push = new PushService();
+            foreach ($superadmins as $sa) {
+                $saWebapp = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ? LIMIT 1", [$sa->tenant_id]);
+                $saWebappId = $saWebapp[0]->id ?? 0;
+                if ($saWebappId) {
+                    $push->sendToUser($sa->id, $saWebappId, [
+                        'title' => '🎉 Neuer Kunde!',
+                        'body'  => "{$name} — {$subdomain}.glulando.de (" . ucfirst($plan) . ")",
+                        'url'   => '/superadmin/tenants',
+                        'icon'  => '/assets/img/icon-192.png',
+                    ]);
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log("Tenant notification failed: " . $e->getMessage());
+        }
+    }
+
     public function updateTenantStatus(int $id): void
     {
         $data = json_decode(file_get_contents('php://input'), true);
@@ -279,13 +331,11 @@ class SuperAdminController
             Response::error('Ungültiger Status. Erlaubt: active, suspended, cancelled', 422);
             return;
         }
-
         $tenant = $this->db->query("SELECT * FROM tenants WHERE id = ?", [$id]);
         if (empty($tenant)) { Response::error('Tenant nicht gefunden.', 404); return; }
 
         $this->db->query("UPDATE tenants SET status = ? WHERE id = ?", [$status, $id]);
         $this->logAudit("tenant_{$status}", 'tenant', $id, ['old_status' => $tenant[0]->status, 'new_status' => $status]);
-
         Response::success(['message' => "Tenant-Status auf '{$status}' geändert."]);
     }
 
@@ -307,7 +357,6 @@ class SuperAdminController
             "SELECT id, subject, status, priority, created_at FROM support_tickets
              WHERE webapp_id IN (SELECT id FROM webapps WHERE tenant_id = ?) ORDER BY created_at DESC LIMIT 10", [$id]
         );
-
         Response::success(['tenant' => $tenant[0], 'webapps' => $webapps, 'contracts' => $contracts, 'tickets' => $tickets]);
     }
 
@@ -336,7 +385,6 @@ class SuperAdminController
         $auth = new Auth();
         $token = $auth->createAccessToken($owner[0]);
         $this->logAudit('impersonation', 'tenant', $id, ['target_user' => $owner[0]->id]);
-
         Response::success(['token' => $token, 'message' => "Eingeloggt als {$owner[0]->email} (1h gültig)."]);
     }
 
@@ -365,7 +413,6 @@ class SuperAdminController
              {$whereClause}
              ORDER BY w.created_at DESC LIMIT 200", $params
         );
-
         Response::success(['webapps' => $webapps]);
     }
 
@@ -468,7 +515,6 @@ class SuperAdminController
         $this->db->query("INSERT INTO credit_transactions (webapp_id, type, amount, description, balance_after, created_at) VALUES (?, ?, ?, ?, ?, NOW())",
             [$webappId, $type, abs($amount), "SuperAdmin: {$reason}", $newBalance[0]->balance ?? 0]);
         $this->logAudit('credits_adjusted', 'webapp', $webappId, ['amount' => $amount, 'reason' => $reason]);
-
         Response::success(['message' => "Credits angepasst: " . ($amount > 0 ? "+{$amount}" : $amount), 'new_balance' => (int) ($newBalance[0]->balance ?? 0)]);
     }
 
@@ -522,7 +568,6 @@ class SuperAdminController
              ORDER BY a.created_at DESC LIMIT {$limit} OFFSET {$offset}"
         );
         $total = $this->db->query("SELECT COUNT(*) as cnt FROM audit_log");
-
         Response::success(['logs' => $logs, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) ($total[0]->cnt ?? 0)]]);
     }
 
