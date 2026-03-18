@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller v4.2
+ * glulando.de — SuperAdmin Controller v4.3
  * 
- * v4.2: Fix Database-Methoden (insert/execute statt query für Schreiboperationen)
+ * v4.3: Fix credit_transactions.type ENUM (admin_grant/admin_deduct → admin_adjustment)
+ * v4.2: Fix Database-Methoden (insert/execute statt query)
  * v4.1: Start-Credits Default 10
  * v4: Staffelpreis nach Member-Anzahl, Push + Tier-Warnungen
  */
@@ -151,7 +152,6 @@ class SuperAdminController
         $passwordHash = password_hash($password, PASSWORD_ARGON2ID);
         $tenantName = trim("{$firstName} {$lastName}") ?: $email;
 
-        // Tenant anlegen — insert() gibt lastInsertId zurück
         $tenantId = $this->db->insert(
             "INSERT INTO tenants (name, subdomain, plan, plan_billing, member_limit, monthly_price_eur,
                     subscription_status, status, created_at)
@@ -159,7 +159,6 @@ class SuperAdminController
             [$tenantName, $subdomain]
         );
 
-        // Admin-User
         $userId = $this->db->insert(
             "INSERT INTO users (tenant_id, email, password, first_name, last_name, role, status, created_at)
              VALUES (?, ?, ?, ?, ?, 'admin', 'active', NOW())",
@@ -167,14 +166,12 @@ class SuperAdminController
         );
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
 
-        // WebApp
         $webappId = $this->db->insert(
             "INSERT INTO webapps (tenant_id, name, subdomain, status, billing_plan, billing_type, billing_price, created_at)
              VALUES (?, ?, ?, 'active', 'starter', 'monthly', 0, NOW())",
             [$tenantId, "{$firstName}'s Community", $subdomain]
         );
 
-        // Start-Credits
         if ($startCredits > 0) {
             $this->db->execute(
                 "INSERT INTO webapp_credits (webapp_id, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + ?",
@@ -182,7 +179,7 @@ class SuperAdminController
             );
             $this->db->insert(
                 "INSERT INTO credit_transactions (webapp_id, type, amount, description, balance_after, created_at)
-                 VALUES (?, 'admin_grant', ?, 'Start-Credits (Willkommen)', ?, NOW())",
+                 VALUES (?, 'admin_adjustment', ?, 'Start-Credits (Willkommen)', ?, NOW())",
                 [$webappId, $startCredits, $startCredits]
             );
         }
@@ -444,8 +441,8 @@ class SuperAdminController
             $this->db->execute("UPDATE webapp_credits SET balance = GREATEST(0, balance + ?) WHERE webapp_id = ?", [$amount, $wid]);
         }
         $bal = $this->db->query("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$wid]);
-        $this->db->insert("INSERT INTO credit_transactions (webapp_id, type, amount, description, balance_after, created_at) VALUES (?, ?, ?, ?, ?, NOW())",
-            [$wid, $amount > 0 ? 'admin_grant' : 'admin_deduct', abs($amount), "SA: {$reason}", $bal[0]->balance ?? 0]);
+        $this->db->insert("INSERT INTO credit_transactions (webapp_id, type, amount, description, balance_after, created_at) VALUES (?, 'admin_adjustment', ?, ?, ?, NOW())",
+            [$wid, abs($amount), "SA: {$reason}", $bal[0]->balance ?? 0]);
         $this->logAudit('credits_adjusted', 'webapp', $wid, ['amount' => $amount, 'reason' => $reason]);
         Response::success(['message' => ($amount > 0 ? "+{$amount}" : $amount) . " Credits", 'new_balance' => (int) ($bal[0]->balance ?? 0)]);
     }
