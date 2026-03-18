@@ -1,18 +1,12 @@
 <?php
 /**
- * glulando — AffiliateRewardService
- * Handles credit rewards for referrals with 6 anti-fraud checks.
+ * glulando — AffiliateRewardService v2
+ * Zwei-Ebenen-Referral-System:
+ *   SuperAdmin-Level: Admin kauft Credits → SuperAdmin bekommt Reward
+ *   Admin-Level: Member kauft Credits → werbender Member bekommt Reward aus Admin-Pool
  *
- * Flow: User buys credits → this service checks if they were referred →
- *       runs fraud checks → grants credits to referrer (or blocks).
- *
- * Fraud Checks:
- * 1. Email verified (email_verified_at NOT NULL)
- * 2. IP mismatch (referrer click IP ≠ buyer IP)
- * 3. Rate limit (max 5 rewards/day per affiliate)
- * 4. First purchase only (UNIQUE constraint)
- * 5. Reward system active (platform_settings)
- * 6. Fraud score → auto-block if ≥ 4
+ * Credits fließen NUR bei erstem Kauf. 6 Anti-Fraud-Checks.
+ * Member-Rewards kommen aus webapp_credits (Admin-Pool), nicht SuperAdmin.
  */
 
 namespace Glulando\Services;
@@ -30,47 +24,44 @@ class AffiliateRewardService
 
     /**
      * Called after a confirmed credit purchase.
-     * Checks if buyer was referred and grants reward to referrer.
-     *
-     * @param int    $buyerUserId  The user who just purchased
-     * @param float  $purchaseAmount  EUR amount of the purchase
-     * @param string $buyerIp  IP of the buyer at time of purchase
-     * @return array  ['rewarded' => bool, 'reason' => string, 'credits' => int]
+     * @param int    $buyerUserId   User who just purchased
+     * @param int    $webappId      Webapp where purchase happened
+     * @param float  $purchaseAmount EUR amount
+     * @param string $buyerIp       Buyer IP
      */
-    public function processAfterPurchase(int $buyerUserId, float $purchaseAmount, string $buyerIp = ''): array
+    public function processAfterPurchase(int $buyerUserId, int $webappId, float $purchaseAmount, string $buyerIp = ''): array
     {
-        // 1. Is reward system active?
-        $active = $this->getSetting('affiliate_credit_reward_active', '0');
-        if ($active !== '1') {
-            return ['rewarded' => false, 'reason' => 'reward_system_disabled', 'credits' => 0];
-        }
-
-        // 2. Was this user referred?
+        // Was this user referred?
         $buyer = $this->db->query(
             "SELECT id, referred_by_affiliate_id, email_verified_at, registration_ip FROM users WHERE id = ?",
             [$buyerUserId]
         );
         if (empty($buyer) || !$buyer[0]->referred_by_affiliate_id) {
-            return ['rewarded' => false, 'reason' => 'not_referred', 'credits' => 0];
+            return ['rewarded' => false, 'reason' => 'not_referred'];
         }
 
         $affiliateId = (int) $buyer[0]->referred_by_affiliate_id;
         $buyerData = $buyer[0];
 
-        // 3. Affiliate still active?
+        // Get affiliate + their webapp context
         $affiliate = $this->db->query(
-            "SELECT a.id, a.user_id, u.email FROM affiliates a JOIN users u ON u.id = a.user_id WHERE a.id = ? AND a.status = 'active'",
+            "SELECT a.id, a.user_id, a.webapp_id FROM affiliates a WHERE a.id = ? AND a.status = 'active'",
             [$affiliateId]
         );
         if (empty($affiliate)) {
-            return ['rewarded' => false, 'reason' => 'affiliate_inactive', 'credits' => 0];
+            return ['rewarded' => false, 'reason' => 'affiliate_inactive'];
         }
 
         $referrerUserId = (int) $affiliate[0]->user_id;
-        $rewardCredits = (int) $this->getSetting('affiliate_credit_reward_purchase', '0');
-        if ($rewardCredits <= 0) {
-            return ['rewarded' => false, 'reason' => 'reward_amount_zero', 'credits' => 0];
+        $affWebappId = $affiliate[0]->webapp_id ? (int) $affiliate[0]->webapp_id : null;
+
+        // Determine reward settings — Admin-level or SuperAdmin-level?
+        $settings = $this->getRewardSettings($affWebappId, $webappId);
+        if (!$settings['enabled'] || $settings['reward_credits'] <= 0) {
+            return ['rewarded' => false, 'reason' => 'reward_disabled'];
         }
+
+        $rewardCredits = $settings['reward_credits'];
 
         // === FRAUD CHECKS ===
         $fraudFlags = [];
@@ -82,136 +73,167 @@ class AffiliateRewardService
             $fraudScore += 3;
         }
 
-        // Check 2: IP match (referrer registration IP vs buyer IP)
-        $ipMatch = false;
+        // Check 2: IP match
         if ($buyerIp && $buyerData->registration_ip) {
-            if ($buyerIp === $buyerData->registration_ip) {
-                // Buyer IP = their own registration IP is fine
-                // But check if referrer has same IP
-                $referrerIp = $this->getReferrerClickIp($affiliateId, $buyerUserId);
-                if ($referrerIp && $referrerIp === $buyerIp) {
-                    $fraudFlags[] = 'same_ip_as_referrer';
-                    $fraudScore += 2;
-                    $ipMatch = true;
-                }
+            $click = $this->db->query(
+                "SELECT ip_address FROM affiliate_clicks WHERE affiliate_id = ? AND ip_address = ? LIMIT 1",
+                [$affiliateId, $buyerIp]
+            );
+            if (!empty($click)) {
+                $fraudFlags[] = 'same_ip_as_referrer';
+                $fraudScore += 2;
             }
         }
 
-        // Check 3: Rate limit — max 5 rewards per day per affiliate
+        // Check 3: Rate limit per day
         $todayCount = $this->db->query(
             "SELECT COUNT(*) as cnt FROM affiliate_rewards WHERE affiliate_id = ? AND status = 'granted' AND created_at >= CURDATE()",
             [$affiliateId]
         );
-        if (((int) ($todayCount[0]->cnt ?? 0)) >= 5) {
+        if (((int) ($todayCount[0]->cnt ?? 0)) >= $settings['max_per_day']) {
             $fraudFlags[] = 'daily_limit_reached';
             $fraudScore += 2;
         }
 
-        // Check 4: First purchase only (duplicate check)
+        // Check 4: First purchase only (UNIQUE)
         $existing = $this->db->query(
             "SELECT id FROM affiliate_rewards WHERE affiliate_id = ? AND referred_user_id = ? AND reward_type = 'first_purchase'",
             [$affiliateId, $buyerUserId]
         );
         if (!empty($existing)) {
-            return ['rewarded' => false, 'reason' => 'already_rewarded', 'credits' => 0];
+            return ['rewarded' => false, 'reason' => 'already_rewarded'];
         }
 
-        // Check 5: Self-referral?
+        // Check 5: Self-referral
         if ($referrerUserId === $buyerUserId) {
             $fraudFlags[] = 'self_referral';
             $fraudScore += 5;
         }
 
-        // Check 6: Suspicious pattern — many signups without activity from this affiliate
-        $noActivityCount = $this->db->query(
-            "SELECT COUNT(*) as cnt FROM users u
-             WHERE u.referred_by_affiliate_id = ? AND u.last_login_at IS NULL AND u.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)",
+        // Check 6: Many inactive referrals
+        $noActivity = $this->db->query(
+            "SELECT COUNT(*) as cnt FROM users WHERE referred_by_affiliate_id = ? AND last_login_at IS NULL AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)",
             [$affiliateId]
         );
-        if (((int) ($noActivityCount[0]->cnt ?? 0)) >= 5) {
+        if (((int) ($noActivity[0]->cnt ?? 0)) >= 5) {
             $fraudFlags[] = 'many_inactive_referrals';
             $fraudScore += 2;
         }
 
         // === DECISION ===
+        $ipMatch = in_array('same_ip_as_referrer', $fraudFlags) ? 1 : 0;
         $status = $fraudScore >= 4 ? 'blocked' : ($fraudScore >= 2 ? 'pending_review' : 'granted');
 
-        // Log the reward attempt (even if blocked)
         $this->db->query(
-            "INSERT INTO affiliate_rewards (affiliate_id, referred_user_id, reward_type, credits_granted, purchase_amount, fraud_score, fraud_flags, ip_match, status)
-             VALUES (?, ?, 'first_purchase', ?, ?, ?, ?, ?, ?)",
-            [$affiliateId, $buyerUserId, $status === 'granted' ? $rewardCredits : 0,
-             $purchaseAmount, $fraudScore, json_encode($fraudFlags), $ipMatch ? 1 : 0, $status]
+            "INSERT INTO affiliate_rewards (affiliate_id, webapp_id, referred_user_id, reward_type, credits_granted, purchase_amount, fraud_score, fraud_flags, ip_match, status)
+             VALUES (?, ?, ?, 'first_purchase', ?, ?, ?, ?, ?, ?)",
+            [$affiliateId, $webappId, $buyerUserId, $status === 'granted' ? $rewardCredits : 0,
+             $purchaseAmount, $fraudScore, json_encode($fraudFlags), $ipMatch, $status]
         );
 
         if ($status !== 'granted') {
-            return ['rewarded' => false, 'reason' => "fraud_{$status}", 'credits' => 0, 'flags' => $fraudFlags, 'score' => $fraudScore];
+            return ['rewarded' => false, 'reason' => "fraud_{$status}", 'flags' => $fraudFlags, 'score' => $fraudScore];
         }
 
-        // === GRANT CREDITS to referrer ===
-        $this->grantCredits($referrerUserId, $rewardCredits, $buyerUserId);
+        // === GRANT CREDITS ===
+        $this->grantCredits($referrerUserId, $webappId, $rewardCredits, $buyerUserId, $affWebappId);
 
         // Update affiliate stats
         $this->db->query(
-            "UPDATE affiliates SET total_sales = total_sales + 1, total_earnings = total_earnings + ? WHERE id = ?",
-            [$purchaseAmount * ((float) ($affiliate[0]->commission_rate ?? 30) / 100), $affiliateId]
+            "UPDATE affiliates SET total_sales = total_sales + 1, credits_earned = credits_earned + ? WHERE id = ?",
+            [$rewardCredits, $affiliateId]
         );
+
+        // Gamification XP
+        if ($settings['reward_xp'] > 0) {
+            $this->awardXp($referrerUserId, $webappId, $settings['reward_xp']);
+        }
 
         return ['rewarded' => true, 'reason' => 'success', 'credits' => $rewardCredits, 'score' => $fraudScore];
     }
 
     /**
-     * Grant credits to a user (the referrer).
-     * Works for both webapp_credits (admin) and user_credits (member).
+     * Get reward settings. Admin-level (referral_settings) takes priority.
+     * Falls back to SuperAdmin platform_settings.
      */
-    private function grantCredits(int $userId, int $credits, int $referredUserId): void
+    private function getRewardSettings(?int $affWebappId, int $purchaseWebappId): array
     {
-        // Find user's webapp
-        $user = $this->db->query("SELECT tenant_id FROM users WHERE id = ?", [$userId]);
-        if (empty($user)) return;
-
-        $webapp = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ?", [$user[0]->tenant_id]);
-        if (empty($webapp)) return;
-        $webappId = (int) $webapp[0]->id;
-
-        // Update balance
-        $this->db->query(
-            "UPDATE webapp_credits SET balance = balance + ? WHERE webapp_id = ?",
-            [$credits, $webappId]
-        );
-
-        // If no row existed, insert
-        $balance = $this->db->query("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webappId]);
-        if (empty($balance)) {
-            $this->db->query(
-                "INSERT INTO webapp_credits (webapp_id, balance, total_purchased) VALUES (?, ?, ?)",
-                [$webappId, $credits, $credits]
-            );
-            $newBalance = $credits;
-        } else {
-            $newBalance = (int) $balance[0]->balance;
+        // Try admin-level settings first (from the webapp where the referral program lives)
+        $wid = $affWebappId ?: $purchaseWebappId;
+        $rs = $this->db->query("SELECT * FROM referral_settings WHERE webapp_id = ?", [$wid]);
+        if (!empty($rs)) {
+            return [
+                'enabled' => (bool) $rs[0]->enabled,
+                'reward_credits' => (int) $rs[0]->reward_credits,
+                'reward_xp' => (int) $rs[0]->reward_xp,
+                'max_per_day' => (int) $rs[0]->max_rewards_per_day,
+                'source' => 'admin',
+            ];
         }
 
-        // Log transaction
-        $this->db->query(
-            "INSERT INTO credit_transactions (webapp_id, user_id, type, amount, feature_key, description, balance_after)
-             VALUES (?, ?, 'referral_reward', ?, 'referral', ?, ?)",
-            [$webappId, $userId, $credits, "Referral-Belohnung (User #{$referredUserId})", $newBalance]
-        );
+        // Fallback: SuperAdmin platform_settings
+        $active = $this->getSetting('affiliate_credit_reward_active', '0');
+        return [
+            'enabled' => $active === '1',
+            'reward_credits' => (int) $this->getSetting('affiliate_credit_reward_purchase', '0'),
+            'reward_xp' => 50,
+            'max_per_day' => 5,
+            'source' => 'superadmin',
+        ];
     }
 
-    private function getReferrerClickIp(int $affiliateId, int $buyerUserId): ?string
+    /**
+     * Grant credits. Member-level rewards come from webapp_credits (admin pool).
+     */
+    private function grantCredits(int $referrerUserId, int $webappId, int $credits, int $referredUserId, ?int $affWebappId): void
     {
-        // Get the IP from the click that led to this user's registration
-        $buyer = $this->db->query("SELECT registration_ip FROM users WHERE id = ?", [$buyerUserId]);
-        if (empty($buyer) || !$buyer[0]->registration_ip) return null;
+        $user = $this->db->query("SELECT role FROM users WHERE id = ?", [$referrerUserId]);
+        if (empty($user)) return;
 
-        // Check if affiliate ever clicked from same IP
-        $click = $this->db->query(
-            "SELECT ip_address FROM affiliate_clicks WHERE affiliate_id = ? AND ip_address = ? LIMIT 1",
-            [$affiliateId, $buyer[0]->registration_ip]
+        $isMember = in_array($user[0]->role, ['free', 'member']);
+
+        if ($isMember) {
+            // Member reward: add to user_credits, deduct from webapp_credits (admin pool)
+            $adminPool = $this->db->query("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webappId]);
+            $adminBalance = (int) ($adminPool[0]->balance ?? 0);
+
+            if ($adminBalance < $credits) {
+                error_log("[Affiliate] Admin pool too low ({$adminBalance}) for {$credits} reward, webapp {$webappId}");
+                return; // Admin hat nicht genug Credits
+            }
+
+            // Deduct from admin pool
+            $this->db->query("UPDATE webapp_credits SET balance = balance - ?, total_used = total_used + ? WHERE webapp_id = ?",
+                [$credits, $credits, $webappId]);
+
+            // Add to member's user_credits
+            $this->db->query(
+                "INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, ?, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + ?",
+                [$referrerUserId, $webappId, $credits, $credits]
+            );
+
+            $newBal = $this->db->query("SELECT balance FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$referrerUserId, $webappId]);
+            $this->db->query(
+                "INSERT INTO credit_transactions (webapp_id, user_id, type, amount, feature_key, description, balance_after) VALUES (?, ?, 'referral_reward', ?, 'referral', ?, ?)",
+                [$webappId, $referrerUserId, $credits, "Referral-Belohnung (User #{$referredUserId})", (int) ($newBal[0]->balance ?? $credits)]
+            );
+        } else {
+            // Admin/SuperAdmin reward: add to webapp_credits directly
+            $this->db->query("UPDATE webapp_credits SET balance = balance + ? WHERE webapp_id = ?", [$credits, $webappId]);
+            $newBal = $this->db->query("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webappId]);
+            $this->db->query(
+                "INSERT INTO credit_transactions (webapp_id, user_id, type, amount, feature_key, description, balance_after) VALUES (?, ?, 'referral_reward', ?, 'referral', ?, ?)",
+                [$webappId, $referrerUserId, $credits, "Referral-Belohnung (User #{$referredUserId})", (int) ($newBal[0]->balance ?? $credits)]
+            );
+        }
+    }
+
+    private function awardXp(int $userId, int $webappId, int $xp): void
+    {
+        $this->db->query(
+            "INSERT INTO gamification_points (user_id, webapp_id, points, reason, source, created_at) VALUES (?, ?, ?, 'Referral-Bonus', 'referral', NOW())",
+            [$userId, $webappId, $xp]
         );
-        return $click[0]->ip_address ?? null;
     }
 
     private function getSetting(string $key, string $default = ''): string
