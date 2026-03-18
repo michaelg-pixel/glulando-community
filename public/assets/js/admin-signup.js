@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Signup Page v1.3
- * v1.3: Umlaute korrigiert (HTML entities)
- * 20260318-v004
+ * glulando — Admin Signup Page v1.4
+ * v1.4: Passwort wiederholen Feld
+ * 20260318-v005
  */
 (function(){
 
@@ -21,6 +21,7 @@ async function PageAdminSignup(_, el){
     + '</div>'
     + '<div class="form-group"><label class="form-label">E-Mail</label><input class="form-input" type="email" name="email" required placeholder="max@example.de" autocomplete="email"></div>'
     + '<div class="form-group"><label class="form-label">Passwort</label><div style="position:relative;"><input class="form-input" type="password" name="password" id="signup-pw" required minlength="8" placeholder="Mind. 8 Zeichen" style="padding-right:44px;" autocomplete="new-password"><button type="button" id="toggle-signup-pw" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">' + icon('eye') + '</button></div></div>'
+    + '<div class="form-group"><label class="form-label">Passwort wiederholen</label><div style="position:relative;"><input class="form-input" type="password" id="signup-pw2" required minlength="8" placeholder="Passwort best&auml;tigen" style="padding-right:44px;" autocomplete="new-password"><button type="button" id="toggle-signup-pw2" title="Passwort anzeigen" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text-muted);padding:4px;display:flex;align-items:center;">' + icon('eye') + '</button></div></div>'
     + '<hr style="border:none;border-top:1px solid var(--border,#E5E7EB);margin:20px 0;">'
     + '<div class="form-group"><label class="form-label">Community-Name</label><input class="form-input" name="community_name" id="signup-community" required placeholder="z.B. FitLife Academy"></div>'
     + '<div class="form-group"><label class="form-label">Subdomain</label><div style="position:relative;"><input class="form-input" name="subdomain" id="signup-subdomain" required placeholder="meine-community" style="padding-right:160px;" minlength="3" maxlength="30"><span style="position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--text-muted,#6B7280);font-size:13px;pointer-events:none;">.glulando.de</span></div><div id="subdomain-status" style="font-size:12px;margin-top:4px;min-height:18px;"></div></div>'
@@ -36,6 +37,7 @@ async function PageAdminSignup(_, el){
     + '</div></div>';
 
   setupPasswordToggle('signup-pw', 'toggle-signup-pw');
+  setupPasswordToggle('signup-pw2', 'toggle-signup-pw2');
 
   var communityInput = document.getElementById('signup-community');
   var subdomainInput = document.getElementById('signup-subdomain');
@@ -57,6 +59,10 @@ async function PageAdminSignup(_, el){
 
   document.getElementById('admin-signup-form').addEventListener('submit', async function(e){
     e.preventDefault();
+    var pw = document.getElementById('signup-pw').value;
+    var pw2 = document.getElementById('signup-pw2').value;
+    if(pw !== pw2){ Toast.error('Passw\u00f6rter stimmen nicht \u00fcberein'); return; }
+    if(pw.length < 8){ Toast.error('Passwort muss mindestens 8 Zeichen lang sein'); return; }
     if(!subdomainOk){ Toast.error('Bitte w\u00e4hle eine verf\u00fcgbare Subdomain'); return; }
     var fd = new FormData(e.target);
     var data = Object.fromEntries(fd);
