@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Branding v3.3
- * v3.3: + Push-Banner Customization Tab mit Live-Vorschau
- * 20260317-v005
+ * glulando — Admin Branding v3.4
+ * v3.4: fix login preview bg image visibility
+ * 20260318-v006
  */
 (function(){
 if(typeof Router!=='undefined') Router.add('/admin/branding',PageAdminBranding,{auth:true,admin:true});
@@ -75,7 +75,7 @@ el.innerHTML=`
 .br-tab{padding:6px 14px;border-radius:6px;font-size:13px;cursor:pointer;background:var(--bg-secondary);border:1px solid var(--border);transition:.2s;}
 .br-tab.active{background:var(--primary);color:#fff;border-color:var(--primary);}
 .br-tab-content{display:none;}.br-tab-content.active{display:block;}
-.br-login-preview{border-radius:10px;overflow:hidden;position:relative;min-height:200px;display:flex;align-items:center;justify-content:center;background:#1e293b;}
+.br-login-preview{border-radius:10px;overflow:hidden;position:relative;min-height:320px;display:flex;align-items:center;justify-content:center;background:#1e293b;background-size:cover;background-position:center;}
 .br-step{display:flex;gap:12px;margin-bottom:16px;}.br-step-num{width:28px;height:28px;border-radius:50%;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;margin-top:2px;}
 .br-step-body{flex:1;}.br-step-body h4{margin:0 0 4px;font-size:14px;}.br-step-body p{margin:0;font-size:13px;color:var(--text-muted);}
 .br-code{background:var(--bg-secondary);border:1px solid var(--border);border-radius:6px;padding:10px 14px;font-family:monospace;font-size:12px;word-break:break-all;margin:8px 0;position:relative;}
@@ -193,7 +193,7 @@ el.innerHTML=`
     <p class="text-sm text-muted" style="margin-top:4px;">Empfohlen: 1920x1080, dunkles Bild funktioniert am besten.</p></div>
     <button class="btn btn-primary btn-sm section-save">Speichern</button>
   </div></div>
-</div><div><div class="card"><div class="card-header"><h3>Login-Vorschau</h3></div><div class="card-body" style="padding:0;"><div class="br-login-preview" id="br-login-preview"></div></div></div></div></div></div>
+</div><div><div class="card"><div class="card-header"><h3>Login-Vorschau</h3></div><div class="card-body" style="padding:0;"><div id="br-login-preview" style="border-radius:0 0 10px 10px;overflow:hidden;"></div></div></div></div></div></div>
 <!-- TAB: Content -->
 <div class="br-tab-content" data-tab="content"><div style="max-width:700px;">
   <div class="card mb-4 br-section"><div class="card-header"><h3>Willkommensnachricht</h3></div><div class="card-body">
@@ -371,9 +371,23 @@ function updatePreview(){const pc=$('#br-primary')?.value||'#1E40AF',sc=$('#br-s
 ['br-logo','br-name'].forEach(id=>$('#'+id)?.addEventListener('input',updatePreview));
 updatePreview();
 
-// ── Login Preview ──
-function updateLoginPreview(){const bg=$('#br-loginbg')?.value,pc=$('#br-primary')?.value||'#1E40AF',name=$('#br-name')?.value||'Community',logo=$('#br-logo')?.value,prev=$('#br-login-preview');if(!prev)return;prev.innerHTML='<div class="br-login-preview" style="'+(bg?'background:url('+H.esc(bg)+') center/cover;':'background:#1e293b;')+'min-height:260px;"><div style="background:rgba(255,255,255,.95);border-radius:12px;padding:24px;width:220px;text-align:center;">'+(logo?'<img src="'+H.esc(logo)+'" style="height:32px;margin-bottom:8px;">':'')+'<div style="font-weight:600;font-size:14px;margin-bottom:12px;">'+H.esc(name)+'</div><div style="background:#e2e8f0;height:32px;border-radius:6px;margin-bottom:8px;"></div><div style="background:#e2e8f0;height:32px;border-radius:6px;margin-bottom:12px;"></div><div style="background:'+pc+';color:#fff;padding:8px;border-radius:6px;font-size:13px;">Anmelden</div></div></div>';}
+// ── Login Preview (v3.4 — fixed: no nested div, bg image visible with overlay) ──
+function updateLoginPreview(){
+  const bg=$('#br-loginbg')?.value,pc=$('#br-primary')?.value||'#1E40AF',name=$('#br-name')?.value||'Community',logo=$('#br-logo')?.value,prev=$('#br-login-preview');
+  if(!prev)return;
+  const bgStyle=bg?'background-image:url(\''+H.esc(bg)+'\');background-size:cover;background-position:center;':'background:#1e293b;';
+  prev.innerHTML='<div style="position:relative;min-height:340px;display:flex;align-items:center;justify-content:center;'+bgStyle+'">'
+    +(bg?'<div style="position:absolute;inset:0;background:rgba(0,0,0,.35);"></div>':'')
+    +'<div style="position:relative;z-index:1;background:rgba(255,255,255,.95);border-radius:14px;padding:28px 24px;width:240px;text-align:center;box-shadow:0 8px 32px rgba(0,0,0,.25);">'
+    +(logo?'<img src="'+H.esc(logo)+'" style="height:36px;margin-bottom:10px;">':'')
+    +'<div style="font-weight:700;font-size:15px;margin-bottom:14px;color:#1e293b;">'+H.esc(name)+'</div>'
+    +'<div style="background:#e2e8f0;height:36px;border-radius:8px;margin-bottom:10px;"></div>'
+    +'<div style="background:#e2e8f0;height:36px;border-radius:8px;margin-bottom:14px;"></div>'
+    +'<div style="background:'+pc+';color:#fff;padding:10px;border-radius:8px;font-size:14px;font-weight:600;cursor:default;">Anmelden</div>'
+    +'</div></div>';
+}
 $('#br-loginbg')?.addEventListener('input',updateLoginPreview);
+updateLoginPreview();
 
 // ── Email Preview ──
 function updateEmailPreview(){const pc=$('#br-primary')?.value||'#1E40AF',sender=$('#br-sender')?.value||'Dein Coach',name=$('#br-name')?.value||'Community',logo=$('#br-logo')?.value,prev=$('#br-email-preview');if(!prev)return;prev.innerHTML='<div style="background:'+pc+';padding:16px;text-align:center;color:#fff;">'+(logo?'<img src="'+H.esc(logo)+'" style="height:28px;display:block;margin:0 auto 4px;">':'')+'<div style="font-weight:600;font-size:14px;">'+H.esc(name)+'</div></div><div style="padding:20px;background:#fff;color:#333;"><div style="font-weight:600;margin-bottom:8px;">Hallo {name},</div><div style="font-size:13px;color:#555;line-height:1.6;">willkommen in deinem neuen Kurs! Klicke auf den Button um zu starten.</div><div style="text-align:center;margin:16px 0;"><span style="background:'+pc+';color:#fff;padding:10px 24px;border-radius:6px;font-size:13px;display:inline-block;">Zum Kurs</span></div><div style="font-size:13px;color:#555;">Viele Gruesse,<br>'+H.esc(sender)+'</div></div><div style="padding:12px;background:#f1f5f9;color:#64748b;font-size:11px;text-align:center;">'+H.esc(name)+' &middot; Diese E-Mail wurde automatisch versendet.</div>';}
@@ -400,7 +414,6 @@ function collectBrPayload(){
     powered_by_visible:$('#br-powered')?.checked,
     dark_mode:$('#br-darkmode')?.checked,
     custom_css:$('#br-css')?.value.trim(),
-    // Push Banner fields
     push_banner_enabled:$('#pb-enabled')?.checked,
     push_banner_title:$('#pb-title')?.value.trim(),
     push_banner_text:$('#pb-text')?.value.trim(),
