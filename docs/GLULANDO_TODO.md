@@ -175,6 +175,65 @@
 | 45 | Google TTS als 3. Provider | ✅ ERLEDIGT (TtsService mit Google) |
 | 46 | Web Push VAPID Notifications | ❌ Dokumentiert, nicht implementiert |
 | 47 | Admin Autoresponder (7 Provider) | ❌ Dokumentiert, nicht implementiert |
+| 48 | **🤖 HeyGen LiveAvatar — KI-Coach-Klon (WOW-Feature)** | ❌ Geplant Q3/Q4 |
+
+### #48 — HeyGen LiveAvatar KI-Coach-Klon — Detailbeschreibung
+
+**Konzept:** Admin filmt sich einmal (~5 Min Video + 2 Min Stimme) → HeyGen klont Aussehen, Gestik, Mimik & Stimme komplett → Member kann per Knopfdruck einen echten Live-Video-Call mit dem KI-Klon des Coaches führen — 24/7, für alle Members gleichzeitig.
+
+**Warum es ein Game Changer ist:**
+- Kein einziger Konkurrent im DACH-Raum hat das (nicht Kajabi, nicht Mentortools, nicht FunnelCockpit)
+- Coach ist skalierbar: 1 Aufnahme → 10.000 simultane "persönliche" Sessions
+- Emotionale Bindung als Produkt — Members erleben ihren Coach als immer verfügbar
+- Stärkstes Demo-Feature: Live zeigen = sofortiger Kaufentscheid
+
+**Tech-Stack:**
+```
+HeyGen LiveAvatar API  (Aussehen + Stimik + Stimme — alles nativ in einem)
+     ↓
+WebRTC Video-Stream    (Live-Übertragung im Browser)
+     ↓
+RAG + Custom Skills    (Coach-Wissen + Coaching-Stil — bereits vorhanden)
+     ↓
+Glulando Frontend      (Video-Call-Fenster im Member-Dashboard)
+```
+
+**HeyGen Pricing:**
+- API Pro: ~$99/Monat als Plattform-Basis
+- LiveAvatar Streaming: $100 = 100 Credits = 500 Minuten (Custom SDK)
+- Kosten pro Minute: ~€0,19 (HeyGen) + ~€0,04 (LLM) = ~€0,23/Min
+
+**Glulando Credit-Modell:**
+- 6 Credits/Minute für Member → €0,54/Min
+- Marge: ~55% pro Minute
+- 10-Min Session = 60 Credits = €5,40 für Member — akzeptabler Preis für "persönliches Coaching"
+
+**Business Case:**
+```
+100 Members pro Admin × 1 Session/Woche (10 Min) × €0,30 Marge × 4 Wochen
+= €720 Marge / Admin / Monat — nur aus diesem Feature
+Bei 500 Admins = €360.000 Marge/Monat
+```
+
+**Einschränkung:** Custom Digital Twin via API aktuell nur für HeyGen Enterprise.
+→ Phase 1: Stock-Avatare + echter ElevenLabs Voice-Clone (sofort möglich)
+→ Phase 2: Eigener Avatar-Klon nach HeyGen Enterprise Deal / Alternativ-Anbieter (Tavus.io, D-ID)
+
+**Umsetzungsaufwand:** ~10–14 Tage
+```
+HeyGen LiveAvatar SDK einbinden     2–3 Tage
+WebRTC Video-Fenster Frontend       2–3 Tage
+Credit-Abrechnung pro Minute        1 Tag
+Avatar-Setup Wizard für Admin       2 Tage
+Testing + Stabilität                2–3 Tage
+```
+
+**Admin-Setup Flow (geplant):**
+1. "Klon dich" Button im Admin-Dashboard
+2. Anleitung: 5 Min Video mit Handy aufnehmen
+3. Upload → HeyGen verarbeitet (Minuten)
+4. Stimme aufnehmen (2 Min, direkt im Browser)
+5. Fertig → "Dein KI-Coach ist jetzt live"
 
 ---
 
@@ -189,10 +248,10 @@
 | Member-Seiten | 6 | 4 | 2 | 🟡 Vor Launch |
 | Server/Deployment | 6 | 1 | 5 | 🟢 Vor Launch |
 | DB-Anpassungen | 3 | 0 | 3 | 🟠 Vor Launch |
-| Nach Launch | 9 | 2 | 7 | 🔮 Q2-Q3 |
-| **GESAMT** | **47** | **16** | **31** | |
+| Nach Launch | 10 | 2 | 8 | 🔮 Q2-Q4 |
+| **GESAMT** | **48** | **16** | **32** | |
 
-**Fortschritt: ~34% der TODO-Items erledigt**
+**Fortschritt: ~33% der TODO-Items erledigt**
 
 ---
 
