@@ -18,9 +18,9 @@ class PushController
     {
         $user = $GLOBALS['auth_user'] ?? null;
         if ($user) {
-            return (int)($user['id'] ?? $user->id ?? 0);
+            return (int)($user->sub ?? $user->id ?? 0);
         }
-        return (int)($_SESSION['user_id'] ?? 0);
+        return 0;
     }
 
     public function vapidKey(array $params = []): void
