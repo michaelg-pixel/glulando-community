@@ -1,10 +1,11 @@
 <?php
 /**
  * glulando — SuperAdmin Routes (SuperAdmin-Rolle erforderlich)
- * Dashboard, Tenants, Billing, Compliance, Support, Tutorial Videos, Payouts
+ * Dashboard, Tenants, Billing, Compliance, Support, Tutorial Videos, Payouts, Credit-Costs
  */
 
 use Glulando\Controllers\SuperAdminController;
+use Glulando\Controllers\SuperAdminCreditCostController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\BillingController;
 use Glulando\Controllers\AffiliateController;
@@ -41,6 +42,11 @@ return function ($router) {
         $r->post('/contracts/remind', [SuperAdminController::class, 'remindContracts']);
         $r->get('/credits', [SuperAdminController::class, 'creditsOverview']);
         $r->post('/credits/adjust', [SuperAdminController::class, 'adjustCredits']);
+
+        // Credit-Kosten (Feature-Pricing)
+        $r->get('/credit-costs', [SuperAdminCreditCostController::class, 'index']);
+        $r->patch('/credit-costs', [SuperAdminCreditCostController::class, 'bulkUpdate']);
+        $r->post('/credit-costs', [SuperAdminCreditCostController::class, 'create']);
 
         // Settings
         $r->get('/settings', [SuperAdminController::class, 'settings']);
