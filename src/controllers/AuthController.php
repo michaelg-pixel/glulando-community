@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — Auth Controller v2.2
+ * glulando.de — Auth Controller v2.3
  * 
+ * UPDATE 18.03.2026 (v2.3):
+ * - signupAdmin() erstellt AV-Verträge (TOS + Data Processing) via ContractHelper
+ *
  * UPDATE 15.03.2026 (v2.2):
  * - me() member_access: Feature-Flag-Namen korrekt (video_courses, community_feed, etc.)
  * - KEIN course_enrollments (Tabelle existiert noch nicht)
@@ -15,6 +18,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MailService;
 use Glulando\Services\AutoresponderService;
+use Glulando\Helpers\ContractHelper;
 
 class AuthController
 {
@@ -236,6 +240,9 @@ class AuthController
         foreach ($defaultFeatures as $feature) $this->db->insert("INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled) VALUES (?, ?, 1)", [$webappId, $feature]);
         $this->db->insert("INSERT INTO audit_log (user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan])]);
 
+        // AV-Verträge erstellen (TOS + Data Processing)
+        try { ContractHelper::createSignupContracts($tenantId, $userId); } catch (\Exception $e) { error_log("Contract creation failed: " . $e->getMessage()); }
+
         try { (new MailService())->sendWelcome($email, $firstName ?: $name, $signupCredits, $webappId); } catch (\Exception $e) {}
 
         $user = $this->auth->getUserById($userId);
@@ -247,8 +254,6 @@ class AuthController
 
     /**
      * GET /api/v1/users/me  — v2.2
-     * Members: member_access mit korrekten DB-Flag-Namen
-     * DB flags: video_courses, community_feed, smart_crm, smart_booking, support_system, etc.
      */
     public function me(array $params): void
     {
@@ -263,25 +268,20 @@ class AuthController
         $credits = $this->db->queryOne("SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$user->id, $webapp->id ?? 0]);
         $intent = $this->db->queryOne("SELECT intent, niche, experience_level, monthly_goal_eur, onboarding_completed, onboarding_step, onboarding_answers, first_quick_win_at, first_quick_win_type FROM user_intent_profiles WHERE user_id = ?", [$user->id]);
 
-        // Webapp-level feature flags (raw aus DB)
         $flags = [];
         if ($webapp) {
             $flagRows = $this->db->query("SELECT feature, enabled FROM feature_flags WHERE webapp_id = ?", [$webapp->id]);
             foreach ($flagRows as $f) $flags[$f->feature] = (bool) $f->enabled;
         }
 
-        // ── Member-spezifischer Zugang ──
         $isMember = in_array($user->role, ['free', 'member']);
-        $features = $flags; // Default: Admins bekommen raw flags
+        $features = $flags;
 
         if ($isMember && $webapp) {
             $wid = $webapp->id;
             $uid = $user->id;
             $isPaid = ($user->access_level !== 'free');
 
-            // ── DB-Flag-Namen: video_courses, community_feed, smart_crm, smart_booking, support_system ──
-
-            // Kurse: nur wenn published Kurse existieren die Member sehen darf
             $hasCourses = false;
             if (!empty($flags['video_courses'])) {
                 if ($isPaid) {
@@ -293,14 +293,12 @@ class AuthController
                 }
             }
 
-            // Webinare: nur wenn published
             $hasWebinars = false;
             if (!empty($flags['webinars'])) {
                 $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM webinars WHERE webapp_id = ? AND status = 'published'", [$wid]);
                 $hasWebinars = $cnt && (int)$cnt->cnt > 0;
             }
 
-            // Community: nur wenn bezahlt ODER Member hat Posts
             $hasCommunity = false;
             if (!empty($flags['community_feed'])) {
                 if ($isPaid) {
@@ -311,7 +309,6 @@ class AuthController
                 }
             }
 
-            // Credits: zeigen wenn Guthaben > 0 oder schon gekauft
             $hasCredits = (int)($credits->balance ?? 0) > 0 || (int)($credits->total_purchased ?? 0) > 0;
 
             $features = [
