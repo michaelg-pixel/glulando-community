@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — SuperAdmin Routes v5
- * v5: + DELETE /tenants/{id} (deleteTenant)
+ * glulando — SuperAdmin Routes v6
+ * v6: + POST affiliates/create, GET/PATCH affiliates/reward-settings
  */
 
 use Glulando\Controllers\SuperAdminController;
@@ -70,11 +70,14 @@ return function ($router) {
         $r->get('/payouts/stats', [PayoutController::class, 'stats']);
         $r->post('/payouts/{id}/retry-lexoffice', [PayoutController::class, 'retryLexoffice']);
 
-        // Affiliates
+        // Affiliates — static routes BEFORE {id}
         $r->get('/affiliates', [AffiliateController::class, 'superadminIndex']);
-        $r->patch('/affiliates/{id}', [AffiliateController::class, 'superadminUpdate']);
+        $r->post('/affiliates/create', [AffiliateController::class, 'superadminCreate']);
+        $r->get('/affiliates/reward-settings', [AffiliateController::class, 'superadminRewardSettings']);
+        $r->patch('/affiliates/reward-settings', [AffiliateController::class, 'superadminUpdateRewardSettings']);
         $r->post('/affiliates/assets', [AffiliateController::class, 'superadminCreateAsset']);
         $r->get('/affiliates/top', [AffiliateController::class, 'superadminTopAffiliates']);
+        $r->patch('/affiliates/{id}', [AffiliateController::class, 'superadminUpdate']);
 
         // Compliance
         $r->get('/compliance/deletions', [ComplianceController::class, 'superadminDeletions']);
