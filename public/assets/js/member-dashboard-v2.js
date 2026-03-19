@@ -1,11 +1,11 @@
 /**
- * glulando — Member Dashboard v2.2
- * v2.2: Tagesplan via no_save Flag — verschmutzt Chat-History nicht mehr
- * v2.1: Onboarding-Redirect für neue Members
- * v2.0: KI-generierter Tagesplan + Action Cards + Wochenbericht
+ * glulando — Member Dashboard v3.0
+ * Coach-curated: Echte Daten statt KI-Tagesplan
+ * Welcome Video/Text, Nächster Schritt, Coach Posts, Webinar
+ * 20260319-v001
  */
 
-Router.add('/dashboard', async function PageDashboardV2(_, el) {
+Router.add('/dashboard', async function PageDashboardV3(_, el) {
     Layout.setTitle('Dashboard');
 
     const role = State.user?.role;
@@ -14,138 +14,225 @@ Router.add('/dashboard', async function PageDashboardV2(_, el) {
         return;
     }
 
+    // Skeleton
     el.innerHTML = `
-    <div class="gl-daily-plan" id="gl-daily-plan">
-        <h2>👋 Guten ${_getGreeting()}, ${H.esc(H.userName(State.user))}!</h2>
-        <div class="gl-plan-sub">Dein persönlicher Tagesplan wird erstellt...</div>
-        <div class="gl-plan-items">
-            <div class="gl-plan-item" style="opacity:.4"><div class="gl-plan-num">⏳</div><div class="gl-plan-text">Wird geladen...</div></div>
-        </div>
-    </div>
+    <div id="gl-dash-welcome"></div>
+    <div id="gl-dash-hero" class="gl-dash-hero skeleton-box"></div>
     <div class="kpi-grid" id="gl-kpis">${Array(4).fill('<div class="card kpi-card skeleton" style="height:100px"></div>').join('')}</div>
-    <div id="gl-weekly-report" style="margin-top:24px"></div>
-    <div class="grid-2" style="margin-top:24px" id="gl-quick-section">
-        <div class="card"><div class="card-header"><h3>⚡ Schnellaktionen</h3></div><div class="card-body flex flex-col gap-3">
-            <a href="/chat" data-link class="btn btn-primary btn-block">${icon('chat')} KI-Coach starten</a>
-            <a href="/feed" data-link class="btn btn-secondary btn-block">${icon('users')} Community Feed</a>
-            <a href="/courses" data-link class="btn btn-secondary btn-block">${icon('book')} Kurse entdecken</a>
-            <a href="/content" data-link class="btn btn-secondary btn-block">${icon('calendar')} Content planen</a>
-        </div></div>
-        <div class="card"><div class="card-header"><h3>🏆 Dein Fortschritt</h3></div><div class="card-body" id="gl-progress-area">
-            <div class="skeleton" style="height:120px"></div>
-        </div></div>
+    <div class="gl-dash-grid" id="gl-dash-content">
+        <div class="skeleton-box" style="height:200px;border-radius:12px"></div>
+        <div class="skeleton-box" style="height:200px;border-radius:12px"></div>
     </div>`;
 
-    const [stats, credits] = await Promise.all([
+    // Parallel laden
+    const [feed, stats, credits] = await Promise.all([
+        API.get('/dashboard/feed'),
         API.get('/webapp/stats'),
         API.get('/credits/balance')
     ]);
 
+    // 1. Welcome (einmalig)
+    _renderWelcome(feed?.welcome);
+
+    // 2. Hero: Nächster Schritt
+    _renderHero(feed?.next_step, feed?.featured);
+
+    // 3. KPIs
     document.getElementById('gl-kpis').innerHTML = `
         <div class="card kpi-card"><div class="kpi-label">💎 Credits</div><div class="kpi-value">${credits?.balance ?? 0}</div></div>
         <div class="card kpi-card"><div class="kpi-label">👥 Mitglieder</div><div class="kpi-value">${stats?.members_count ?? 0}</div></div>
         <div class="card kpi-card"><div class="kpi-label">📝 Beiträge</div><div class="kpi-value">${stats?.posts_count ?? 0}</div></div>
         <div class="card kpi-card"><div class="kpi-label">🔔 Ungelesen</div><div class="kpi-value">${State.unreadCount}</div></div>`;
 
-    _loadProgress();
-    _loadDailyPlan();
+    // 4. Content Grid: Posts + Webinar + Quick Actions
+    _renderContent(feed?.posts, feed?.webinar);
 
 }, { auth: true });
 
-async function _loadDailyPlan() {
-    const planEl = document.getElementById('gl-daily-plan');
-    if (!planEl) return;
+/* ── Welcome (Video/Text, einmalig) ─────────────────── */
 
-    const cacheKey = 'gl_daily_plan_' + (new Date().toISOString().slice(0, 10));
-    const cached = sessionStorage.getItem(cacheKey);
-    if (cached) {
-        try { _renderDailyPlan(JSON.parse(cached)); return; } catch(e) {}
-    }
+function _renderWelcome(data) {
+    const wrap = document.getElementById('gl-dash-welcome');
+    if (!wrap || !data) return;
 
-    try {
-        const res = await API.post('/chat/message', {
-            message: 'Erstelle einen kurzen Tagesplan mit 3-4 konkreten Schritten für heute. Berücksichtige meinen Fortschritt und meine Nische. Antworte NUR als JSON-Array: [{"step":"Schritt","detail":"Kurzer Tipp","link":"/pfad"}]. Keine Erklärung, nur JSON.',
-            agent: 'coach',
-            no_save: true,
-            context: { type: 'daily_plan', page: '/dashboard' }
-        });
-
-        if (res?.message) {
-            const jsonMatch = res.message.match(/\[[\s\S]*\]/);
-            if (jsonMatch) {
-                const steps = JSON.parse(jsonMatch[0]);
-                sessionStorage.setItem(cacheKey, JSON.stringify(steps));
-                _renderDailyPlan(steps);
-                return;
-            }
-        }
-    } catch(e) {
-        console.warn('Daily plan error:', e);
-    }
-
-    _renderDailyPlan([
-        { step: 'KI-Coach starten', detail: 'Lass uns deinen Tag planen', link: '/chat' },
-        { step: 'Kurs weitermachen', detail: 'Bleib am Ball mit deinem Fortschritt', link: '/courses' },
-        { step: 'Content erstellen', detail: 'Erstelle einen Social Media Post', link: '/content' },
-    ]);
+    const hasVideo = !!data.video_url;
+    wrap.innerHTML = `
+    <div class="gl-dash-welcome-card">
+        <button class="gl-welcome-close" onclick="_dismissWelcome()" title="Schließen">✕</button>
+        <div class="gl-welcome-inner">
+            ${hasVideo ? `
+                <div class="gl-welcome-video">
+                    <video src="${H.esc(data.video_url)}" controls playsinline
+                           poster="${data.logo_url ? H.esc(data.logo_url) : ''}"
+                           style="width:100%;border-radius:10px;max-height:280px"></video>
+                </div>` : ''}
+            <div class="gl-welcome-text">
+                <h2>Willkommen${data.coach_name ? ' bei ' + H.esc(data.coach_name) : ''}! 👋</h2>
+                ${data.text ? `<p>${H.esc(data.text)}</p>` : ''}
+            </div>
+        </div>
+    </div>`;
 }
 
-function _renderDailyPlan(steps) {
-    const planEl = document.getElementById('gl-daily-plan');
-    if (!planEl || !steps?.length) return;
-    planEl.innerHTML = `
-        <h2>🚀 Dein Tag, ${H.esc(H.userName(State.user))}</h2>
-        <div class="gl-plan-sub">${_getGreeting()} — hier ist dein persönlicher Plan:</div>
-        <div class="gl-plan-items">
-            ${steps.slice(0, 4).map((s, i) => `
-                <div class="gl-plan-item" ${s.link ? `onclick="Router.navigate('${s.link}')"` : ''}>
-                    <div class="gl-plan-num">${i + 1}</div>
-                    <div class="gl-plan-text">
-                        ${H.esc(s.step)}
-                        <small>${H.esc(s.detail || '')}</small>
+async function _dismissWelcome() {
+    const wrap = document.getElementById('gl-dash-welcome');
+    if (wrap) {
+        wrap.querySelector('.gl-dash-welcome-card').style.opacity = '0';
+        setTimeout(() => wrap.innerHTML = '', 300);
+    }
+    await API.post('/dashboard/welcome-seen');
+}
+
+/* ── Hero: Nächster Schritt ──────────────────────────── */
+
+function _renderHero(step, featured) {
+    const el = document.getElementById('gl-dash-hero');
+    if (!el) return;
+    el.classList.remove('skeleton-box');
+
+    const greeting = _getGreeting();
+    const name = H.esc(H.userName(State.user));
+
+    // Featured Content vom Coach hat Priorität
+    if (featured && featured.type) {
+        el.innerHTML = `
+        <div class="gl-dash-hero-card">
+            <div class="gl-hero-greeting">${greeting}, ${name}!</div>
+            <div class="gl-hero-featured">
+                ${featured.image_url ? `<img src="${H.esc(featured.image_url)}" class="gl-hero-img">` : ''}
+                <div>
+                    <div class="gl-hero-label">📌 Empfohlen</div>
+                    <h3>${H.esc(featured.title || '')}</h3>
+                    <p>${H.esc(featured.description || '')}</p>
+                    ${featured.link ? `<a href="${H.esc(featured.link)}" data-link class="btn btn-sm btn-primary" style="margin-top:8px">Ansehen →</a>` : ''}
+                </div>
+            </div>
+        </div>`;
+        return;
+    }
+
+    if (!step) {
+        el.innerHTML = `
+        <div class="gl-dash-hero-card">
+            <div class="gl-hero-greeting">${greeting}, ${name}! 🚀</div>
+            <p class="gl-hero-sub">Schau dich um — entdecke Kurse, Spaces und mehr.</p>
+            <div class="gl-hero-actions">
+                <a href="/courses" data-link class="btn btn-sm btn-primary">Kurse entdecken</a>
+                <a href="/spaces" data-link class="btn btn-sm btn-secondary">Spaces</a>
+            </div>
+        </div>`;
+        return;
+    }
+
+    if (step.type === 'continue_course') {
+        const pct = Math.round(step.progress_pct || 0);
+        el.innerHTML = `
+        <div class="gl-dash-hero-card gl-hero-clickable" onclick="Router.navigate('/courses/${step.course_id}')">
+            <div class="gl-hero-greeting">${greeting}, ${name}!</div>
+            <div class="gl-hero-course">
+                ${step.thumbnail_url ? `<img src="${H.esc(step.thumbnail_url)}" class="gl-hero-img">` : ''}
+                <div>
+                    <div class="gl-hero-label">▶️ Weitermachen</div>
+                    <h3>${H.esc(step.course_title)}</h3>
+                    ${step.next_video ? `<p class="gl-hero-sub">Nächste Lektion: ${H.esc(step.next_video.title)}</p>` : ''}
+                    <div class="gl-hero-progress">
+                        <div class="gl-hero-progress-bar"><div class="gl-hero-progress-fill" style="width:${pct}%"></div></div>
+                        <span>${pct}%</span>
                     </div>
                 </div>
-            `).join('')}
+            </div>
+        </div>`;
+    } else {
+        el.innerHTML = `
+        <div class="gl-dash-hero-card gl-hero-clickable" onclick="Router.navigate('/courses/${step.course_id}')">
+            <div class="gl-hero-greeting">${greeting}, ${name}! 🚀</div>
+            <div class="gl-hero-course">
+                ${step.thumbnail_url ? `<img src="${H.esc(step.thumbnail_url)}" class="gl-hero-img">` : ''}
+                <div>
+                    <div class="gl-hero-label">🎓 Starte deinen ersten Kurs</div>
+                    <h3>${H.esc(step.course_title)}</h3>
+                    ${step.description ? `<p class="gl-hero-sub">${H.esc(step.description)}</p>` : ''}
+                </div>
+            </div>
+        </div>`;
+    }
+}
+
+/* ── Content Grid: Posts + Webinar ───────────────────── */
+
+function _renderContent(posts, webinar) {
+    const el = document.getElementById('gl-dash-content');
+    if (!el) return;
+
+    let html = '';
+
+    // Coach Posts
+    if (posts && posts.length) {
+        html += `<div class="card gl-dash-section">
+            <div class="card-header"><h3>💬 Neueste vom Coach</h3></div>
+            <div class="card-body gl-dash-posts">
+                ${posts.map(p => `
+                <div class="gl-dash-post" onclick="Router.navigate('/posts/${p.id}')">
+                    <div class="gl-dash-post-head">
+                        ${p.author_avatar ? `<img src="${H.esc(p.author_avatar)}" class="gl-dash-avatar">` : '<div class="gl-dash-avatar-placeholder">👤</div>'}
+                        <div>
+                            <strong>${H.esc(p.author_name)}</strong>
+                            ${p.space_name ? `<span class="gl-dash-space">${p.space_icon || '💬'} ${H.esc(p.space_name)}</span>` : ''}
+                        </div>
+                        <span class="gl-dash-time">${H.timeAgo(p.created_at)}</span>
+                    </div>
+                    <p>${H.esc(p.content)}</p>
+                    <div class="gl-dash-post-meta">
+                        <span>❤️ ${p.likes_count}</span>
+                        <span>💬 ${p.comments_count}</span>
+                    </div>
+                </div>`).join('')}
+            </div>
+            <a href="/spaces" data-link class="gl-dash-link">Alle Spaces ansehen →</a>
+        </div>`;
+    }
+
+    // Webinar
+    if (webinar) {
+        const dt = new Date(webinar.scheduled_at);
+        const dateStr = dt.toLocaleDateString('de-DE', { day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' });
+        html += `<div class="card gl-dash-section gl-dash-webinar" onclick="Router.navigate('/webinars/${webinar.id}')">
+            <div class="card-header"><h3>📅 Nächstes Event</h3></div>
+            <div class="card-body">
+                ${webinar.thumbnail_url ? `<img src="${H.esc(webinar.thumbnail_url)}" class="gl-dash-webinar-img">` : ''}
+                <h4>${H.esc(webinar.title)}</h4>
+                <p class="gl-dash-webinar-date">${dateStr}</p>
+                ${webinar.description ? `<p class="text-sm text-muted">${H.esc(webinar.description)}</p>` : ''}
+            </div>
+        </div>`;
+    }
+
+    // Quick Actions (immer)
+    html += `<div class="card gl-dash-section">
+        <div class="card-header"><h3>⚡ Schnellaktionen</h3></div>
+        <div class="card-body gl-dash-quick">
+            <a href="/chat" data-link class="gl-dash-quick-btn">${icon('chat')} KI-Coach</a>
+            <a href="/spaces" data-link class="gl-dash-quick-btn">${icon('users')} Spaces</a>
+            <a href="/courses" data-link class="gl-dash-quick-btn">${icon('book')} Kurse</a>
+            <a href="/content" data-link class="gl-dash-quick-btn">${icon('calendar')} Content</a>
         </div>
-        <button class="gl-daily-refresh" onclick="_refreshDailyPlan()">🔄 Neuen Plan generieren (1 Credit)</button>`;
+    </div>`;
+
+    // Fallback wenn keine Posts & kein Webinar
+    if (!posts?.length && !webinar) {
+        html = `<div class="card gl-dash-section" style="grid-column:1/-1;text-align:center;padding:40px">
+            <p class="text-muted">Dein Coach bereitet gerade Inhalte vor. Schau bald wieder vorbei!</p>
+            <div style="margin-top:16px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+                <a href="/chat" data-link class="btn btn-primary">${icon('chat')} KI-Coach starten</a>
+                <a href="/courses" data-link class="btn btn-secondary">${icon('book')} Kurse entdecken</a>
+            </div>
+        </div>` + html;
+    }
+
+    el.innerHTML = html;
 }
 
-async function _refreshDailyPlan() {
-    const cacheKey = 'gl_daily_plan_' + (new Date().toISOString().slice(0, 10));
-    sessionStorage.removeItem(cacheKey);
-    const planEl = document.getElementById('gl-daily-plan');
-    if (planEl) {
-        planEl.querySelector('.gl-plan-items').innerHTML = '<div class="gl-plan-item" style="opacity:.4"><div class="gl-plan-num">⏳</div><div class="gl-plan-text">Wird neu generiert...</div></div>';
-    }
-    await _loadDailyPlan();
-}
-
-async function _loadProgress() {
-    const area = document.getElementById('gl-progress-area');
-    if (!area) return;
-    try {
-        const data = await API.get('/courses');
-        const courses = data?.courses || [];
-        if (!courses.length) {
-            area.innerHTML = '<p class="text-muted text-sm">Starte deinen ersten Kurs um deinen Fortschritt zu sehen.</p>';
-            return;
-        }
-        area.innerHTML = courses.slice(0, 3).map(c => {
-            const pct = c.progress_percent || 0;
-            return `<div style="margin-bottom:12px;">
-                <div class="flex justify-between items-center mb-1">
-                    <span class="text-sm font-semibold truncate" style="flex:1">${H.esc(c.title)}</span>
-                    <span class="text-sm text-muted">${pct}%</span>
-                </div>
-                <div style="height:6px;background:var(--border);border-radius:3px;overflow:hidden">
-                    <div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#1E40AF,#3B82F6);border-radius:3px;transition:width .5s"></div>
-                </div>
-            </div>`;
-        }).join('');
-    } catch(e) {
-        area.innerHTML = '<p class="text-muted text-sm">Fortschritt konnte nicht geladen werden.</p>';
-    }
-}
+/* ── Helpers ──────────────────────────────────────────── */
 
 function _getGreeting() {
     const h = new Date().getHours();
