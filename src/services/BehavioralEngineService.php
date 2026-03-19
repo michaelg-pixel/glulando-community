@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Behavioral AI Engine v1.0
+ * glulando.de — Behavioral AI Engine v1.1
+ * v1.1: Umlaute in Seed-Daten korrigiert
  * Proaktive KI-Reaktionen basierend auf Member-Verhalten.
  * Prüft: Inaktivität, Kurs-Abbruch, Community, Credits, Positive Verstärkung.
  */
@@ -277,17 +278,17 @@ class BehavioralEngineService
         if (($exists[0]->c ?? 0) > 0) return 0;
 
         $rules = [
-            ['inactive_3d','inactivity','Inaktiv seit 3 Tagen','Sanfte Erinnerung nach 3 Tagen Pause','inactive_days','{"days":3}','chat','Hey {name}, alles klar? Du warst ein paar Tage nicht da. Ich hab einen Quick-Tipp fuer dich — schreib mir einfach!',72],
-            ['inactive_7d','inactivity','Inaktiv seit 7 Tagen','Push nach einer Woche Pause','inactive_days','{"days":7}','push','Dein Coach vermisst dich, {name}! Hier ist dein naechster Schritt — komm zurueck!',168],
-            ['inactive_14d','inactivity','Inaktiv seit 14 Tagen','E-Mail nach zwei Wochen','inactive_days','{"days":14}','email','Wir vermissen dich — dein persoenlicher Plan wartet',336],
-            ['course_paused_3d','course','Kurs pausiert (3 Tage)','Member hat Kurs bei 30-70% pausiert','course_paused','{"days":3,"min_pct":30,"max_pct":70}','push','Du bist schon bei {progress}% in "{course_title}" — nur noch ein kleines Stueck!',72],
-            ['quiz_failed','course','Quiz nicht bestanden','Ermutigende Nachricht nach Quiz-Fehler','quiz_failed','{}','chat','Kein Problem, {name}! Das Quiz zu "{quiz_title}" war knifflig. Soll ich dir das Thema nochmal erklaeren?',24],
-            ['course_done','course','Kurs abgeschlossen','Glueckwunsch + naechster Schritt','course_completed','{}','push','Glueckwunsch {name}! Du hast "{course_title}" abgeschlossen! Was moechtest du als naechstes lernen?',24],
+            ['inactive_3d','inactivity','Inaktiv seit 3 Tagen','Sanfte Erinnerung nach 3 Tagen Pause','inactive_days','{"days":3}','chat','Hey {name}, alles klar? Du warst ein paar Tage nicht da. Ich hab einen Quick-Tipp für dich — schreib mir einfach!',72],
+            ['inactive_7d','inactivity','Inaktiv seit 7 Tagen','Push nach einer Woche Pause','inactive_days','{"days":7}','push','Dein Coach vermisst dich, {name}! Hier ist dein nächster Schritt — komm zurück!',168],
+            ['inactive_14d','inactivity','Inaktiv seit 14 Tagen','E-Mail nach zwei Wochen','inactive_days','{"days":14}','email','Wir vermissen dich — dein persönlicher Plan wartet',336],
+            ['course_paused_3d','course','Kurs pausiert (3 Tage)','Member hat Kurs bei 30-70% pausiert','course_paused','{"days":3,"min_pct":30,"max_pct":70}','push','Du bist schon bei {progress}% in "{course_title}" — nur noch ein kleines Stück!',72],
+            ['quiz_failed','course','Quiz nicht bestanden','Ermutigende Nachricht nach Quiz-Fehler','quiz_failed','{}','chat','Kein Problem, {name}! Das Quiz zu "{quiz_title}" war knifflig. Soll ich dir das Thema nochmal erklären?',24],
+            ['course_done','course','Kurs abgeschlossen','Glückwunsch + nächster Schritt','course_completed','{}','push','Glückwunsch {name}! Du hast "{course_title}" abgeschlossen! Was möchtest du als nächstes lernen?',24],
             ['first_post','community','Erster Community-Post','Willkommen in der Community','first_post','{}','chat','Super, dein erster Beitrag! Hast du schon andere Members in deiner Nische entdeckt?',168],
-            ['active_week','community','Aktive Woche (5+ Beitraege)','Belohnung fuer Community-Engagement','active_week','{"min_actions":5}','push','Wow {name}, du warst diese Woche super aktiv! Hier ist ein Bonus-Tipp fuer dich.',168],
-            ['credits_low','credits','Credits unter 10','Erinnerung Credits nachzukaufen','credits_low','{"threshold":10}','push','Dein Credit-Guthaben wird knapp ({balance} uebrig). Sichere dir Nachschub!',168],
-            ['never_bought','credits','Noch nie Credits gekauft','Sanfter Upsell fuer aktive Free-User','never_bought_active','{}','chat','Du nutzt die Plattform richtig gut, {name}! Mit Credits koenntest du noch viel mehr rausholen.',336],
-            ['streak_7d','positive','7-Tage Login-Streak','Positive Verstaerkung fuer Disziplin','login_streak','{"days":7}','push','{name}, 7 Tage am Stueck dabei! Deine Disziplin zahlt sich aus.',168],
+            ['active_week','community','Aktive Woche (5+ Beiträge)','Belohnung für Community-Engagement','active_week','{"min_actions":5}','push','Wow {name}, du warst diese Woche super aktiv! Hier ist ein Bonus-Tipp für dich.',168],
+            ['credits_low','credits','Credits unter 10','Erinnerung Credits nachzukaufen','credits_low','{"threshold":10}','push','Dein Credit-Guthaben wird knapp ({balance} übrig). Sichere dir Nachschub!',168],
+            ['never_bought','credits','Noch nie Credits gekauft','Sanfter Upsell für aktive Free-User','never_bought_active','{}','chat','Du nutzt die Plattform richtig gut, {name}! Mit Credits könntest du noch viel mehr rausholen.',336],
+            ['streak_7d','positive','7-Tage Login-Streak','Positive Verstärkung für Disziplin','login_streak','{"days":7}','push','{name}, 7 Tage am Stück dabei! Deine Disziplin zahlt sich aus.',168],
             ['first_course','positive','Erster Kurs gestartet','Motivation beim Kurs-Start','first_course_started','{}','chat','Super, {name}! Du hast deinen ersten Kurs gestartet: "{course_title}". Ich begleite dich durch jede Lektion!',168],
         ];
         $cnt = 0;
