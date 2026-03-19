@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Behavioral AI Engine v1.2
- * v1.2: Fix ambiguous user_id in qActiveWeek subquery
+ * glulando.de — Behavioral AI Engine v1.3
+ * v1.3: Fix GROUP BY in qFirstCourse (only_full_group_by)
  * Proaktive KI-Reaktionen basierend auf Member-Verhalten.
- * Prüft: Inaktivität, Kurs-Abbruch, Community, Credits, Positive Verstärkung.
  */
 namespace Glulando\Services;
 
@@ -16,7 +15,6 @@ class BehavioralEngineService
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** Haupteinstieg — wird vom Cron aufgerufen */
     public function run(): array
     {
         $webapps = $this->db->query("SELECT DISTINCT webapp_id FROM ai_reaction_rules WHERE active = 1");
@@ -45,9 +43,6 @@ class BehavioralEngineService
         }
     }
 
-    // ═══════════════════════════════════════════
-    // TRIGGER DISPATCHER
-    // ═══════════════════════════════════════════
     private function findUsers(int $w, string $type, array $c): array
     {
         return match($type) {
@@ -76,7 +71,7 @@ class BehavioralEngineService
              FROM users u JOIN sessions s ON s.user_id = u.id
              WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)
                AND u.role = 'member' AND u.status = 'active'
-             GROUP BY u.id
+             GROUP BY u.id, u.name, u.first_name, u.email
              HAVING last_seen < DATE_SUB(NOW(), INTERVAL ? DAY)
                 AND last_seen > DATE_SUB(NOW(), INTERVAL 30 DAY)", [$w, $days]
         );
@@ -96,7 +91,7 @@ class BehavioralEngineService
              WHERE c.webapp_id = ? AND cp.completed = 0
                AND cp.updated_at < DATE_SUB(NOW(), INTERVAL ? DAY)
                AND cp.updated_at > DATE_SUB(NOW(), INTERVAL 30 DAY)
-             GROUP BY cp.user_id, cp.course_id
+             GROUP BY cp.user_id, cp.course_id, u.name, u.first_name, u.email, c.title
              HAVING progress BETWEEN ? AND ?", [$w, $days, $minP, $maxP]
         );
     }
@@ -123,7 +118,7 @@ class BehavioralEngineService
              JOIN courses c ON c.id = cp.course_id
              WHERE c.webapp_id = ? AND cp.completed = 1
                AND cp.completed_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)
-             GROUP BY cp.user_id, cp.course_id", [$w]
+             GROUP BY cp.user_id, cp.course_id, u.name, u.first_name, u.email, c.title", [$w]
         );
     }
 
@@ -137,7 +132,7 @@ class BehavioralEngineService
              FROM posts p JOIN users u ON u.id = p.user_id
              WHERE p.webapp_id = ? AND p.created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)
                AND (SELECT COUNT(*) FROM posts p2 WHERE p2.user_id = p.user_id AND p2.webapp_id = ?) = 1
-             GROUP BY p.user_id", [$w, $w]
+             GROUP BY p.user_id, u.name, u.first_name, u.email", [$w, $w]
         );
     }
 
@@ -187,12 +182,14 @@ class BehavioralEngineService
     private function qLoginStreak(int $w, int $days): array
     {
         return $this->db->query(
-            "SELECT u.id as user_id, u.name, u.first_name, u.email, COUNT(DISTINCT DATE(FROM_UNIXTIME(s.last_activity))) as streak
+            "SELECT u.id as user_id, u.name, u.first_name, u.email,
+                    COUNT(DISTINCT DATE(FROM_UNIXTIME(s.last_activity))) as streak
              FROM users u JOIN sessions s ON s.user_id = u.id
              WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)
                AND u.role = 'member'
                AND FROM_UNIXTIME(s.last_activity) > DATE_SUB(NOW(), INTERVAL ? DAY)
-             GROUP BY u.id HAVING streak >= ?", [$w, $days, $days]
+             GROUP BY u.id, u.name, u.first_name, u.email
+             HAVING streak >= ?", [$w, $days, $days]
         );
     }
 
@@ -205,7 +202,7 @@ class BehavioralEngineService
              JOIN courses c ON c.id = cp.course_id
              WHERE c.webapp_id = ? AND cp.updated_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)
                AND (SELECT COUNT(DISTINCT course_id) FROM course_progress cp2 WHERE cp2.user_id = cp.user_id) = 1
-             GROUP BY cp.user_id", [$w]
+             GROUP BY cp.user_id, u.name, u.first_name, u.email, c.title", [$w]
         );
     }
 
@@ -283,17 +280,17 @@ class BehavioralEngineService
         if (($exists[0]->c ?? 0) > 0) return 0;
 
         $rules = [
-            ['inactive_3d','inactivity','Inaktiv seit 3 Tagen','Sanfte Erinnerung nach 3 Tagen Pause','inactive_days','{"days":3}','chat','Hey {name}, alles klar? Du warst ein paar Tage nicht da. Ich hab einen Quick-Tipp für dich — schreib mir einfach!',72],
-            ['inactive_7d','inactivity','Inaktiv seit 7 Tagen','Push nach einer Woche Pause','inactive_days','{"days":7}','push','Dein Coach vermisst dich, {name}! Hier ist dein nächster Schritt — komm zurück!',168],
-            ['inactive_14d','inactivity','Inaktiv seit 14 Tagen','E-Mail nach zwei Wochen','inactive_days','{"days":14}','email','Wir vermissen dich — dein persönlicher Plan wartet',336],
-            ['course_paused_3d','course','Kurs pausiert (3 Tage)','Member hat Kurs bei 30-70% pausiert','course_paused','{"days":3,"min_pct":30,"max_pct":70}','push','Du bist schon bei {progress}% in "{course_title}" — nur noch ein kleines Stück!',72],
-            ['quiz_failed','course','Quiz nicht bestanden','Ermutigende Nachricht nach Quiz-Fehler','quiz_failed','{}','chat','Kein Problem, {name}! Das Quiz zu "{quiz_title}" war knifflig. Soll ich dir das Thema nochmal erklären?',24],
-            ['course_done','course','Kurs abgeschlossen','Glückwunsch + nächster Schritt','course_completed','{}','push','Glückwunsch {name}! Du hast "{course_title}" abgeschlossen! Was möchtest du als nächstes lernen?',24],
+            ['inactive_3d','inactivity','Inaktiv seit 3 Tagen','Sanfte Erinnerung nach 3 Tagen Pause','inactive_days','{"days":3}','chat','Hey {name}, alles klar? Du warst ein paar Tage nicht da. Ich hab einen Quick-Tipp fuer dich — schreib mir einfach!',72],
+            ['inactive_7d','inactivity','Inaktiv seit 7 Tagen','Push nach einer Woche Pause','inactive_days','{"days":7}','push','Dein Coach vermisst dich, {name}! Hier ist dein naechster Schritt — komm zurueck!',168],
+            ['inactive_14d','inactivity','Inaktiv seit 14 Tagen','E-Mail nach zwei Wochen','inactive_days','{"days":14}','email','Wir vermissen dich — dein persoenlicher Plan wartet',336],
+            ['course_paused_3d','course','Kurs pausiert (3 Tage)','Member hat Kurs bei 30-70% pausiert','course_paused','{"days":3,"min_pct":30,"max_pct":70}','push','Du bist schon bei {progress}% in "{course_title}" — nur noch ein kleines Stueck!',72],
+            ['quiz_failed','course','Quiz nicht bestanden','Ermutigende Nachricht nach Quiz-Fehler','quiz_failed','{}','chat','Kein Problem, {name}! Das Quiz zu "{quiz_title}" war knifflig. Soll ich dir das Thema nochmal erklaeren?',24],
+            ['course_done','course','Kurs abgeschlossen','Glueckwunsch + naechster Schritt','course_completed','{}','push','Glueckwunsch {name}! Du hast "{course_title}" abgeschlossen! Was moechtest du als naechstes lernen?',24],
             ['first_post','community','Erster Community-Post','Willkommen in der Community','first_post','{}','chat','Super, dein erster Beitrag! Hast du schon andere Members in deiner Nische entdeckt?',168],
-            ['active_week','community','Aktive Woche (5+ Beiträge)','Belohnung für Community-Engagement','active_week','{"min_actions":5}','push','Wow {name}, du warst diese Woche super aktiv! Hier ist ein Bonus-Tipp für dich.',168],
-            ['credits_low','credits','Credits unter 10','Erinnerung Credits nachzukaufen','credits_low','{"threshold":10}','push','Dein Credit-Guthaben wird knapp ({balance} übrig). Sichere dir Nachschub!',168],
-            ['never_bought','credits','Noch nie Credits gekauft','Sanfter Upsell für aktive Free-User','never_bought_active','{}','chat','Du nutzt die Plattform richtig gut, {name}! Mit Credits könntest du noch viel mehr rausholen.',336],
-            ['streak_7d','positive','7-Tage Login-Streak','Positive Verstärkung für Disziplin','login_streak','{"days":7}','push','{name}, 7 Tage am Stück dabei! Deine Disziplin zahlt sich aus.',168],
+            ['active_week','community','Aktive Woche (5+ Beitraege)','Belohnung fuer Community-Engagement','active_week','{"min_actions":5}','push','Wow {name}, du warst diese Woche super aktiv! Hier ist ein Bonus-Tipp fuer dich.',168],
+            ['credits_low','credits','Credits unter 10','Erinnerung Credits nachzukaufen','credits_low','{"threshold":10}','push','Dein Credit-Guthaben wird knapp ({balance} uebrig). Sichere dir Nachschub!',168],
+            ['never_bought','credits','Noch nie Credits gekauft','Sanfter Upsell fuer aktive Free-User','never_bought_active','{}','chat','Du nutzt die Plattform richtig gut, {name}! Mit Credits koenntest du noch viel mehr rausholen.',336],
+            ['streak_7d','positive','7-Tage Login-Streak','Positive Verstaerkung fuer Disziplin','login_streak','{"days":7}','push','{name}, 7 Tage am Stueck dabei! Deine Disziplin zahlt sich aus.',168],
             ['first_course','positive','Erster Kurs gestartet','Motivation beim Kurs-Start','first_course_started','{}','chat','Super, {name}! Du hast deinen ersten Kurs gestartet: "{course_title}". Ich begleite dich durch jede Lektion!',168],
         ];
         $cnt = 0;
