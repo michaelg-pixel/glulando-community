@@ -1,12 +1,13 @@
 <?php
 /**
- * glulando.de — DashboardFeedController v1.0
+ * glulando.de — DashboardFeedController v1.1
  * Liefert echte Coach-Daten statt KI-Tagesplan:
  * - Coach Welcome (Video/Text, einmalig)
  * - Nächster Kurs-Schritt (Continue where left off)
  * - Neueste Coach-Posts aus Spaces
  * - Nächstes Webinar
  * - Featured Content (vom Coach gepinnt)
+ * v1.1: welcome_seen per DB-Query statt JWT
  */
 
 namespace Glulando\Controllers;
@@ -25,17 +26,17 @@ class DashboardFeedController
 
     /**
      * GET /api/v1/dashboard/feed
-     * Ein Call — alles was das Member-Dashboard braucht.
      */
     public function feed(array $params = []): void
     {
         $user = $GLOBALS['auth_user'];
         $wid  = $GLOBALS['webapp_id'];
+        $uid  = $user->sub;
 
         $result = [
-            'welcome'   => $this->getWelcome($user, $wid),
-            'next_step' => $this->getNextStep($user, $wid),
-            'posts'     => $this->getRecentPosts($user, $wid),
+            'welcome'   => $this->getWelcome($uid, $wid),
+            'next_step' => $this->getNextStep($uid, $wid),
+            'posts'     => $this->getRecentPosts($wid),
             'webinar'   => $this->getNextWebinar($wid),
             'featured'  => $this->getFeatured($wid),
         ];
@@ -58,18 +59,17 @@ class DashboardFeedController
 
     // ── Welcome (einmalig) ──────────────────────────
 
-    private function getWelcome(object $user, int $wid): ?array
+    private function getWelcome(int $uid, int $wid): ?array
     {
-        if ($user->welcome_seen ?? false) return null;
+        $u = $this->db->queryOne("SELECT welcome_seen FROM users WHERE id = ?", [$uid]);
+        if ($u && (int)$u->welcome_seen === 1) return null;
 
         $w = $this->db->queryOne(
             "SELECT dashboard_welcome_video, dashboard_welcome_text, name, logo_url
              FROM webapps WHERE id = ?", [$wid]
         );
         if (!$w) return null;
-
-        $hasContent = !empty($w->dashboard_welcome_video) || !empty($w->dashboard_welcome_text);
-        if (!$hasContent) return null;
+        if (empty($w->dashboard_welcome_video) && empty($w->dashboard_welcome_text)) return null;
 
         return [
             'video_url'  => $w->dashboard_welcome_video,
@@ -81,9 +81,9 @@ class DashboardFeedController
 
     // ── Nächster Kurs-Schritt ───────────────────────
 
-    private function getNextStep(object $user, int $wid): ?array
+    private function getNextStep(int $uid, int $wid): ?array
     {
-        // Zuletzt bearbeiteten Kurs finden
+        // Zuletzt bearbeiteten Kurs mit offenem Fortschritt
         $progress = $this->db->queryOne(
             "SELECT cp.course_id, cp.video_id, cp.progress_percent,
                     c.title as course_title, c.thumbnail_url
@@ -92,13 +92,12 @@ class DashboardFeedController
              WHERE cp.user_id = ? AND c.webapp_id = ? AND c.status = 'published'
                AND cp.completed = 0
              ORDER BY cp.updated_at DESC LIMIT 1",
-            [$user->sub, $wid]
+            [$uid, $wid]
         );
 
         if ($progress) {
-            // Nächstes unvollständiges Video im Kurs
             $nextVideo = $this->db->queryOne(
-                "SELECT cv.id, cv.title, cv.thumbnail_url, cv.sort_order
+                "SELECT cv.id, cv.title, cv.thumbnail_url
                  FROM course_videos cv
                  WHERE cv.course_id = ?
                    AND cv.id NOT IN (
@@ -106,7 +105,7 @@ class DashboardFeedController
                        WHERE user_id = ? AND course_id = ? AND completed = 1
                    )
                  ORDER BY cv.sort_order ASC LIMIT 1",
-                [$progress->course_id, $user->sub, $progress->course_id]
+                [$progress->course_id, $uid, $progress->course_id]
             );
 
             return [
@@ -122,21 +121,21 @@ class DashboardFeedController
             ];
         }
 
-        // Kein Fortschritt — ersten verfügbaren Kurs vorschlagen
-        $firstCourse = $this->db->queryOne(
+        // Kein Fortschritt — ersten Kurs vorschlagen
+        $first = $this->db->queryOne(
             "SELECT id, title, thumbnail_url, description
              FROM courses WHERE webapp_id = ? AND status = 'published'
              ORDER BY sort_order ASC, id ASC LIMIT 1",
             [$wid]
         );
 
-        if ($firstCourse) {
+        if ($first) {
             return [
                 'type'          => 'start_course',
-                'course_id'     => (int)$firstCourse->id,
-                'course_title'  => $firstCourse->title,
-                'thumbnail_url' => $firstCourse->thumbnail_url,
-                'description'   => mb_substr($firstCourse->description ?? '', 0, 120),
+                'course_id'     => (int)$first->id,
+                'course_title'  => $first->title,
+                'thumbnail_url' => $first->thumbnail_url,
+                'description'   => mb_substr($first->description ?? '', 0, 120),
             ];
         }
 
@@ -145,7 +144,7 @@ class DashboardFeedController
 
     // ── Neueste Coach-Posts ─────────────────────────
 
-    private function getRecentPosts(object $user, int $wid): array
+    private function getRecentPosts(int $wid): array
     {
         $rows = $this->db->query(
             "SELECT p.id, p.content, p.image_url, p.media_type,
@@ -183,12 +182,10 @@ class DashboardFeedController
         $w = $this->db->queryOne(
             "SELECT id, title, description, thumbnail_url, scheduled_at, type
              FROM webinars
-             WHERE webapp_id = ? AND status = 'upcoming'
-               AND scheduled_at > NOW()
+             WHERE webapp_id = ? AND status = 'upcoming' AND scheduled_at > NOW()
              ORDER BY scheduled_at ASC LIMIT 1",
             [$wid]
         );
-
         if (!$w) return null;
 
         return [
@@ -201,20 +198,16 @@ class DashboardFeedController
         ];
     }
 
-    // ── Featured Content (vom Coach konfiguriert) ───
+    // ── Featured Content ────────────────────────────
 
     private function getFeatured(int $wid): ?array
     {
         $w = $this->db->queryOne(
-            "SELECT dashboard_featured_json FROM webapps WHERE id = ?",
-            [$wid]
+            "SELECT dashboard_featured_json FROM webapps WHERE id = ?", [$wid]
         );
-
         if (!$w || empty($w->dashboard_featured_json)) return null;
 
         $data = json_decode($w->dashboard_featured_json, true);
-        if (!$data || empty($data['type'])) return null;
-
-        return $data;
+        return ($data && !empty($data['type'])) ? $data : null;
     }
 }
