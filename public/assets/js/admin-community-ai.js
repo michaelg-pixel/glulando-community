@@ -79,7 +79,7 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
         </div></div>
 
         <!-- STIL & PROMPT -->
-        <div class="card mb-4"><div class="card-header"><h3>Stil & Persoenlichkeit</h3></div><div class="card-body">
+        <div class="card mb-4"><div class="card-header"><h3>Stil & Persönlichkeit</h3></div><div class="card-body">
             <div class="form-group"><label class="form-label">Tonalitaet</label>
                 <input class="form-input" id="cai-style" value="${H.esc(c.comment_style||'')}" placeholder="z.B. freundlich, hilfsbereit, motivierend"></div>
             <div class="form-group" style="margin-bottom:0"><label class="form-label">System-Prompt</label>
