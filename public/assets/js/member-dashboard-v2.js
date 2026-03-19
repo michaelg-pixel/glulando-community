@@ -1,7 +1,10 @@
 /**
- * glulando — Member Dashboard v3.1
- * Coach-curated: Gradient Hero, echte Daten, schöner Default
- * 20260319-v002
+ * glulando — Member Dashboard v3.2
+ * Coach-curated: Nur member-relevante Infos
+ * - Keine Admin-Metriken (Mitglieder, Beiträge)
+ * - Kurs nur wenn Member bereits angefangen hat
+ * - Hero = reine Begrüßung oder Featured Content vom Coach
+ * 20260319-v003
  */
 
 Router.add('/dashboard', async function PageDashboardV3(_, el) {
@@ -16,25 +19,16 @@ Router.add('/dashboard', async function PageDashboardV3(_, el) {
     el.innerHTML = `
     <div id="gl-dash-welcome"></div>
     <div id="gl-dash-hero" class="gl-dash-hero skeleton-box" style="min-height:100px"></div>
-    <div class="kpi-grid" id="gl-kpis">${Array(4).fill('<div class="card kpi-card skeleton" style="height:100px"></div>').join('')}</div>
     <div id="gl-dash-content"></div>`;
 
-    const [feed, stats, credits] = await Promise.all([
+    const [feed, credits] = await Promise.all([
         API.get('/dashboard/feed').catch(() => null),
-        API.get('/webapp/stats').catch(() => null),
         API.get('/credits/balance').catch(() => null)
     ]);
 
     _renderWelcome(feed?.welcome);
     _renderHero(feed?.next_step, feed?.featured);
-
-    document.getElementById('gl-kpis').innerHTML = `
-        <div class="card kpi-card"><div class="kpi-label">💎 Credits</div><div class="kpi-value">${credits?.balance ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">👥 Mitglieder</div><div class="kpi-value">${stats?.members_count ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">📝 Beiträge</div><div class="kpi-value">${stats?.posts_count ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">🔔 Ungelesen</div><div class="kpi-value">${State.unreadCount ?? 0}</div></div>`;
-
-    _renderContent(feed?.posts, feed?.webinar);
+    _renderContent(feed?.posts, feed?.webinar, credits?.balance ?? 0);
 
 }, { auth: true });
 
@@ -76,6 +70,7 @@ function _renderHero(step, featured) {
     const g = _getGreeting();
     const n = H.esc(H.userName(State.user));
 
+    // 1. Featured Content vom Coach — höchste Prio
     if (featured && featured.type) {
         el.innerHTML = `<div class="gl-hero-gradient">
             <div class="gl-hero-top"><h2>${g}, ${n}!</h2></div>
@@ -92,6 +87,7 @@ function _renderHero(step, featured) {
         return;
     }
 
+    // 2. Nur Kurs zeigen wenn Member BEREITS angefangen hat
     if (step && step.type === 'continue_course') {
         const pct = Math.round(step.progress_pct || 0);
         el.innerHTML = `<div class="gl-hero-gradient gl-hero-click" onclick="Router.navigate('/courses/${step.course_id}')">
@@ -106,34 +102,19 @@ function _renderHero(step, featured) {
                 </div>
             </div>
         </div>`;
-    } else if (step && step.type === 'start_course') {
-        el.innerHTML = `<div class="gl-hero-gradient gl-hero-click" onclick="Router.navigate('/courses/${step.course_id}')">
-            <div class="gl-hero-top"><h2>${g}, ${n}! 🚀</h2></div>
-            <div class="gl-hero-body">
-                ${step.thumbnail_url ? `<img src="${H.esc(step.thumbnail_url)}" class="gl-hero-thumb">` : ''}
-                <div class="gl-hero-info">
-                    <span class="gl-hero-badge">🎓 Dein erster Kurs</span>
-                    <h3>${H.esc(step.course_title)}</h3>
-                    ${step.description ? `<p>${H.esc(step.description)}</p>` : ''}
-                    <span class="gl-hero-btn">Jetzt starten →</span>
-                </div>
-            </div>
-        </div>`;
-    } else {
-        el.innerHTML = `<div class="gl-hero-gradient">
-            <div class="gl-hero-top"><h2>${g}, ${n}! 🚀</h2></div>
-            <p style="opacity:.8;font-size:14px;margin:0;">Willkommen — entdecke Kurse, Spaces und vieles mehr.</p>
-            <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
-                <a href="/courses" data-link class="gl-hero-btn">Kurse entdecken</a>
-                <a href="/spaces" data-link class="gl-hero-btn" style="background:rgba(255,255,255,.15);">Spaces besuchen</a>
-            </div>
-        </div>`;
+        return;
     }
+
+    // 3. Default: Saubere Begrüßung — kein Kurs erzwingen
+    el.innerHTML = `<div class="gl-hero-gradient">
+        <div class="gl-hero-top"><h2>${g}, ${n}! 👋</h2></div>
+        <p style="opacity:.8;font-size:15px;margin:0;">Schön, dass du da bist. Was möchtest du heute machen?</p>
+    </div>`;
 }
 
 /* ── Content ─────────────────────────────────────────── */
 
-function _renderContent(posts, webinar) {
+function _renderContent(posts, webinar, creditBalance) {
     const el = document.getElementById('gl-dash-content');
     if (!el) return;
 
@@ -141,8 +122,29 @@ function _renderContent(posts, webinar) {
     const hasWebinar = !!webinar;
     let html = '';
 
+    // Action Cards — immer oben, prominent
+    html += `<div class="gl-dash-action-grid" style="margin-top:20px;">
+        <a href="/chat" data-link class="gl-dash-action-card">
+            <div class="gl-dash-action-icon" style="background:var(--primary-50,rgba(30,64,175,.08));">💬</div>
+            <div><strong>KI-Coach</strong><span>Lass dir helfen</span></div>
+        </a>
+        <a href="/spaces" data-link class="gl-dash-action-card">
+            <div class="gl-dash-action-icon" style="background:rgba(99,102,241,.08);">👥</div>
+            <div><strong>Spaces</strong><span>Community</span></div>
+        </a>
+        <a href="/courses" data-link class="gl-dash-action-card">
+            <div class="gl-dash-action-icon" style="background:rgba(16,185,129,.08);">📚</div>
+            <div><strong>Kurse</strong><span>Weiterlernen</span></div>
+        </a>
+        <a href="/credits" data-link class="gl-dash-action-card">
+            <div class="gl-dash-action-icon" style="background:rgba(245,158,11,.08);">💎</div>
+            <div><strong>${creditBalance} Credits</strong><span>Guthaben</span></div>
+        </a>
+    </div>`;
+
+    // Content Grid (Posts + Webinar) — nur wenn vorhanden
     if (hasPosts || hasWebinar) {
-        html += '<div class="gl-dash-grid">';
+        html += '<div class="gl-dash-grid" style="margin-top:20px;">';
 
         if (hasPosts) {
             html += `<div class="card gl-dash-section">
@@ -160,13 +162,13 @@ function _renderContent(posts, webinar) {
                         <div class="gl-dash-post-meta"><span>❤️ ${p.likes_count}</span><span>💬 ${p.comments_count}</span></div>
                     </div>`).join('')}
                 </div>
-                <a href="/spaces" data-link class="gl-dash-link">Alle Spaces ansehen →</a>
+                <a href="/spaces" data-link class="gl-dash-link">Alle Spaces →</a>
             </div>`;
         }
 
         if (hasWebinar) {
             const dt = new Date(webinar.scheduled_at);
-            const dateStr = dt.toLocaleDateString('de-DE', { day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' });
+            const dateStr = dt.toLocaleDateString('de-DE', { day:'2-digit', month:'long', hour:'2-digit', minute:'2-digit' });
             html += `<div class="card gl-dash-section gl-dash-webinar" onclick="Router.navigate('/webinars/${webinar.id}')">
                 <div class="card-header"><h3>📅 Nächstes Event</h3></div>
                 <div class="card-body">
@@ -180,29 +182,6 @@ function _renderContent(posts, webinar) {
 
         html += '</div>';
     }
-
-    // Quick Actions — immer sichtbar, volle Breite
-    html += `<div class="gl-dash-actions" style="margin-top:20px;">
-        <h3 style="font-size:15px;font-weight:600;margin:0 0 12px;color:var(--text,#1e293b);">⚡ Schnellaktionen</h3>
-        <div class="gl-dash-action-grid">
-            <a href="/chat" data-link class="gl-dash-action-card">
-                <div class="gl-dash-action-icon" style="background:var(--primary-50,rgba(30,64,175,.08));">💬</div>
-                <div><strong>KI-Coach</strong><span>Lass dir helfen</span></div>
-            </a>
-            <a href="/spaces" data-link class="gl-dash-action-card">
-                <div class="gl-dash-action-icon" style="background:rgba(99,102,241,.08);">👥</div>
-                <div><strong>Spaces</strong><span>Community besuchen</span></div>
-            </a>
-            <a href="/courses" data-link class="gl-dash-action-card">
-                <div class="gl-dash-action-icon" style="background:rgba(16,185,129,.08);">📚</div>
-                <div><strong>Kurse</strong><span>Weiterlernen</span></div>
-            </a>
-            <a href="/chat" data-link class="gl-dash-action-card">
-                <div class="gl-dash-action-icon" style="background:rgba(245,158,11,.08);">🎯</div>
-                <div><strong>Frag die KI</strong><span>Dein nächster Schritt</span></div>
-            </a>
-        </div>
-    </div>`;
 
     el.innerHTML = html;
 }
