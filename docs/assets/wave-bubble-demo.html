@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>glulando — AI-First Shell</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600;700&family=DM+Sans:ital,wght@0,300;0,400;1,300&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #07080f;
+    --surface: #0f1120;
+    --border: rgba(255,255,255,0.06);
+    --text: #e8eaf6;
+    --text-muted: #5c6080;
+    --blue: #4f7cff;
+    --indigo: #7c5cff;
+    --cyan: #3dd6f5;
+    --gold: #f0b429;
+    --green: #34d399;
+    --bubble-size: 110px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 40px 20px;
+    overflow-x: hidden;
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(79,124,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(79,124,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+  h1 {
+    font-family: 'Sora', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 60px;
+    text-align: center;
+  }
+  h1 span { color: var(--blue); }
+  .states { display: flex; flex-wrap: wrap; gap: 40px; justify-content: center; margin-bottom: 70px; }
+  .state-card { display: flex; flex-direction: column; align-items: center; gap: 20px; cursor: pointer; }
+  .state-label {
+    font-family: 'Sora', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    transition: color 0.3s;
+  }
+  .state-card:hover .state-label { color: var(--text); }
+  .bubble-wrap {
+    position: relative;
+    width: var(--bubble-size);
+    height: var(--bubble-size);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .wave {
+    position: absolute;
+    border-radius: 50%;
+    border: 1.5px solid;
+    opacity: 0;
+    animation: waveOut var(--speed, 3s) ease-out infinite;
+  }
+  .wave:nth-child(1) { animation-delay: 0s; }
+  .wave:nth-child(2) { animation-delay: calc(var(--speed, 3s) / 3); }
+  .wave:nth-child(3) { animation-delay: calc(var(--speed, 3s) / 3 * 2); }
+  @keyframes waveOut {
+    0%   { width: var(--bubble-size); height: var(--bubble-size); opacity: 0.6; }
+    100% { width: calc(var(--bubble-size) * 2.4); height: calc(var(--bubble-size) * 2.4); opacity: 0; }
+  }
+  @keyframes waveIn {
+    0%   { width: calc(var(--bubble-size) * 2); height: calc(var(--bubble-size) * 2); opacity: 0.5; }
+    100% { width: var(--bubble-size); height: var(--bubble-size); opacity: 0; }
+  }
+  @keyframes waveSpin {
+    0%   { width: var(--bubble-size); height: var(--bubble-size); opacity: 0.5; transform: rotate(0deg); }
+    100% { width: calc(var(--bubble-size) * 2.2); height: calc(var(--bubble-size) * 2.2); opacity: 0; transform: rotate(180deg); }
+  }
+  @keyframes wavePulse {
+    0%,100% { width: var(--bubble-size); height: var(--bubble-size); opacity: 0.7; }
+    50%      { width: calc(var(--bubble-size) * 1.5); height: calc(var(--bubble-size) * 1.5); opacity: 0.2; }
+  }
+  .bubble-inner {
+    width: var(--bubble-size);
+    height: var(--bubble-size);
+    border-radius: 50%;
+    position: relative;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border: 2px solid var(--ring-color, rgba(79,124,255,0.4));
+    box-shadow: 0 0 30px var(--glow, rgba(79,124,255,0.2)), inset 0 0 20px rgba(0,0,0,0.5);
+    transition: border-color 0.5s, box-shadow 0.5s;
+  }
+  .bubble-inner img, .bubble-inner .avatar-fallback { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+  .avatar-fallback {
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Sora', sans-serif; font-size: 26px; font-weight: 700;
+    background: linear-gradient(135deg, #1a1f3c, #0d1030);
+    color: var(--blue); letter-spacing: -1px;
+  }
+  .s-idle .wave { border-color: rgba(79,124,255,0.3); --speed: 3.2s; }
+  .s-idle .bubble-inner { --ring-color: rgba(79,124,255,0.35); --glow: rgba(79,124,255,0.15); }
+  .s-listening .wave { border-color: rgba(61,214,245,0.4); --speed: 1.4s; animation-name: wavePulse; }
+  .s-listening .bubble-inner { --ring-color: rgba(61,214,245,0.6); --glow: rgba(61,214,245,0.25); animation: ringPulse 1.4s ease-in-out infinite; }
+  @keyframes ringPulse { 0%,100% { box-shadow: 0 0 20px rgba(61,214,245,0.2); } 50% { box-shadow: 0 0 40px rgba(61,214,245,0.5); } }
+  .s-thinking .wave { border-color: rgba(124,92,255,0.35); --speed: 1.6s; animation-name: waveIn; }
+  .s-thinking .bubble-inner { --ring-color: rgba(124,92,255,0.5); --glow: rgba(124,92,255,0.25); }
+  .s-thinking .bubble-inner::after {
+    content: ''; position: absolute; inset: -2px; border-radius: 50%;
+    border: 2px solid transparent; border-top-color: rgba(124,92,255,0.8);
+    animation: spinRing 1.6s linear infinite;
+  }
+  @keyframes spinRing { to { transform: rotate(360deg); } }
+  .s-speaking .wave { border-color: rgba(79,124,255,0.5); --speed: 0.9s; }
+  .s-speaking .bubble-inner { --ring-color: rgba(79,124,255,0.7); --glow: rgba(79,124,255,0.4); animation: speakGlow 0.9s ease-in-out infinite alternate; }
+  @keyframes speakGlow { from { box-shadow: 0 0 20px rgba(79,124,255,0.3); } to { box-shadow: 0 0 50px rgba(79,124,255,0.7), 0 0 80px rgba(79,124,255,0.2); } }
+  .s-acting .wave { border-color: rgba(61,214,245,0.4); --speed: 0.75s; animation-name: waveSpin; }
+  .s-acting .bubble-inner { --ring-color: rgba(61,214,245,0.6); --glow: rgba(61,214,245,0.3); animation: actPulse 0.75s ease-in-out infinite; }
+  @keyframes actPulse { 0%,100% { box-shadow: 0 0 25px rgba(61,214,245,0.3); } 50% { box-shadow: 0 0 55px rgba(61,214,245,0.6); } }
+  .s-success .wave { border-color: rgba(52,211,153,0.5); --speed: 1.2s; }
+  .s-success .bubble-inner { --ring-color: rgba(52,211,153,0.7); --glow: rgba(52,211,153,0.35); animation: successBurst 1.2s ease-out forwards; }
+  @keyframes successBurst { 0% { box-shadow: 0 0 0px rgba(52,211,153,0); } 30% { box-shadow: 0 0 60px rgba(52,211,153,0.8); } 100% { box-shadow: 0 0 25px rgba(52,211,153,0.3); } }
+  .s-proactive .wave { border-color: rgba(240,180,41,0.4); --speed: 2.2s; }
+  .s-proactive .bubble-inner { --ring-color: rgba(240,180,41,0.5); --glow: rgba(240,180,41,0.2); animation: proactiveShimmer 2.2s ease-in-out infinite; }
+  @keyframes proactiveShimmer { 0%,100% { box-shadow: 0 0 20px rgba(240,180,41,0.15); } 50% { box-shadow: 0 0 45px rgba(240,180,41,0.5); } }
+  .badge {
+    position: absolute; top: 2px; right: 2px; width: 22px; height: 22px;
+    border-radius: 50%; background: var(--gold);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; z-index: 20;
+    animation: badgePop 0.4s cubic-bezier(0.34,1.56,0.64,1) both;
+    border: 2px solid var(--bg);
+  }
+  @keyframes badgePop { from { transform: scale(0); } to { transform: scale(1); } }
+  .hero { display: flex; flex-direction: column; align-items: center; gap: 32px; margin-bottom: 70px; }
+  .hero-label { font-family: 'Sora', sans-serif; font-size: 22px; font-weight: 300; color: rgba(255,255,255,0.5); letter-spacing: 0.02em; }
+  .hero-label strong { color: var(--text); font-weight: 600; }
+  .hero .bubble-wrap { --bubble-size: 160px; }
+  .quickstart {
+    display: grid;
+    grid-template-columns: repeat(3, 90px);
+    grid-template-rows: repeat(3, 90px);
+    gap: 12px; position: relative; margin-bottom: 60px;
+  }
+  .quickstart .center-slot { grid-column: 2; grid-row: 2; display: flex; align-items: center; justify-content: center; }
+  .quickstart .center-slot .bubble-wrap { --bubble-size: 90px; }
+  .widget {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; cursor: pointer; transition: all 0.2s; animation: fadeUp 0.5s ease both;
+  }
+  .widget:hover { background: rgba(79,124,255,0.08); border-color: rgba(79,124,255,0.3); transform: translateY(-2px); }
+  .widget-icon { font-size: 22px; }
+  .widget-text { font-size: 10px; font-weight: 500; color: var(--text-muted); text-align: center; line-height: 1.3; }
+  .widget:nth-child(1){animation-delay:0.05s} .widget:nth-child(2){animation-delay:0.10s}
+  .widget:nth-child(3){animation-delay:0.15s} .widget:nth-child(4){animation-delay:0.20s}
+  .widget:nth-child(5){animation-delay:0.25s} .widget:nth-child(6){animation-delay:0.30s}
+  .widget:nth-child(7){animation-delay:0.35s} .widget:nth-child(8){animation-delay:0.40s}
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(10px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  .input-bar {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 999px; padding: 10px 16px; width: 360px; max-width: 100%;
+  }
+  .input-bar input { flex: 1; background: none; border: none; outline: none; color: var(--text); font-family: 'DM Sans', sans-serif; font-size: 14px; }
+  .input-bar input::placeholder { color: var(--text-muted); }
+  .mic-btn { width: 34px; height: 34px; border-radius: 50%; background: var(--blue); border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 14px; transition: background 0.2s; }
+  .mic-btn:hover { background: var(--indigo); }
+  .section-title { font-family: 'Sora', sans-serif; font-size: 11px; font-weight: 600; letter-spacing: 0.15em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 30px; text-align: center; }
+  .feature-demo { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 28px; width: 340px; max-width: 100%; position: relative; }
+  .feature-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .back-btn { font-size: 12px; color: var(--text-muted); cursor: pointer; }
+  .feature-title { font-family: 'Sora', sans-serif; font-size: 13px; font-weight: 600; color: var(--text); }
+  .feature-content { display: flex; flex-direction: column; gap: 8px; }
+  .content-line { height: 8px; background: var(--border); border-radius: 4px; }
+  .content-line:nth-child(1){width:90%} .content-line:nth-child(2){width:75%}
+  .content-line:nth-child(3){width:82%} .content-line:nth-child(4){width:60%}
+  .mini-bubble { position: absolute; bottom: 16px; right: 16px; }
+  .mini-bubble .bubble-wrap { --bubble-size: 50px; }
+  .plus-btn {
+    width: 44px; height: 44px; border-radius: 50%;
+    background: rgba(79,124,255,0.1); border: 1px solid rgba(79,124,255,0.25);
+    color: var(--blue); font-size: 22px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; margin-top: -10px; transition: all 0.2s;
+  }
+  .plus-btn:hover { background: rgba(79,124,255,0.2); }
+  .caption { font-size: 12px; color: var(--text-muted); text-align: center; max-width: 320px; line-height: 1.7; margin-top: 8px; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; background: rgba(79,124,255,0.15); color: var(--blue); margin-bottom: 6px; }
+  @media (max-width: 600px) { .states { gap: 24px; } .hero .bubble-wrap { --bubble-size: 130px; } }
+</style>
+</head>
+<body>
+
+<h1>glulando — <span>AI-First Shell</span> · Wave Bubble Concept</h1>
+
+<div class="hero">
+  <p class="hero-label"><strong>Zustand 1</strong> — Home · Bubble wartet zentral</p>
+  <div class="bubble-wrap s-idle">
+    <div class="wave"></div><div class="wave"></div><div class="wave"></div>
+    <div class="bubble-inner"><div class="avatar-fallback">LC</div></div>
+  </div>
+  <div class="input-bar">
+    <input type="text" placeholder="Was möchtest du tun?">
+    <button class="mic-btn">🎙️</button>
+  </div>
+  <div class="plus-btn">+</div>
+</div>
+
+<p class="section-title">Wave-Zustände nach Agent-Aktivität</p>
+<div class="states">
+  <div class="state-card">
+    <div class="bubble-wrap s-idle"><div class="wave"></div><div class="wave"></div><div class="wave"></div><div class="bubble-inner"><div class="avatar-fallback">LC</div></div></div>
+    <span class="state-label">Idle / Wartet</span>
+  </div>
+  <div class="state-card">
+    <div class="bubble-wrap s-listening"><div class="wave"></div><div class="wave"></div><div class="wave"></div><div class="bubble-inner"><div class="avatar-fallback">LC</div></div></div>
+    <span class="state-label">Hört zu</span>
+  </div>
+  <div class="state-card">
+    <div class="bubble-wrap s-thinking"><div class="wave"></div><div class="wave"></div><div class="wave"></div><div class="bubble-inner"><div class="avatar-fallback">LC</div></div></div>
+    <span class="state-label">Denkt</span>
+  </div>
+  <div class="state-card">
+    <div class="bubble-wrap s-speaking"><div class="wave"></div><div class="wave"></div><div class="wave"></div><div class="bubble-inner"><div class="avatar-fallback">LC</div></div></div>
+    <span class="state-label">Antwortet</span>
+  </div>
+  <div class="state-card">
+    <div class="bubble-wrap s-acting"><div class="wave"></div><div class="wave"></div><div class="wave"></div><div class="bubble-inner"><div class="avatar-fallback">LC</div></div></div>
+    <span class="state-label">Aktion läuft</span>
+  </div>
+  <div class="state-card">
+    <div class="bubble-wrap s-success"><div class="wave"></div><div class="wave"></div><div class="wave"></div><div class="bubble-inner"><div class="avatar-fallback">LC</div></div></div>
+    <span class="state-label">Erfolg</span>
+  </div>
+  <div class="state-card">
+    <div class="bubble-wrap s-proactive" style="position:relative"><div class="wave"></div><div class="wave"></div><div class="wave"></div><div class="bubble-inner"><div class="avatar-fallback">LC</div></div><div class="badge">💡</div></div>
+    <span class="state-label">Proaktiv</span>
+  </div>
+</div>
+
+<p class="section-title">Zustand 2 — Quickstart Widgets</p>
+<div class="quickstart" style="margin-bottom: 50px;">
+  <div class="widget"><span class="widget-icon">📹</span><span class="widget-text">Kurs erstellen</span></div>
+  <div class="widget"><span class="widget-icon">📡</span><span class="widget-text">Webinar planen</span></div>
+  <div class="widget"><span class="widget-icon">✍️</span><span class="widget-text">Post schreiben</span></div>
+  <div class="widget"><span class="widget-icon">👥</span><span class="widget-text">CRM öffnen</span></div>
+  <div class="center-slot">
+    <div class="bubble-wrap s-idle"><div class="wave"></div><div class="wave"></div><div class="bubble-inner"><div class="avatar-fallback" style="font-size:18px">LC</div></div></div>
+  </div>
+  <div class="widget"><span class="widget-icon">📊</span><span class="widget-text">Analytics</span></div>
+  <div class="widget"><span class="widget-icon">📅</span><span class="widget-text">Kalender</span></div>
+  <div class="widget"><span class="widget-icon">🎯</span><span class="widget-text">Funnel</span></div>
+  <div class="widget"><span class="widget-icon">💬</span><span class="widget-text">Nachrichten</span></div>
+</div>
+
+<p class="section-title">Zustand 3 — Im Feature · Bubble bottom-right</p>
+<div class="feature-demo">
+  <div class="feature-bar">
+    <span class="back-btn">← Zurück</span>
+    <span class="feature-title">Kurs-Editor</span>
+  </div>
+  <div class="feature-content">
+    <div class="content-line"></div><div class="content-line"></div>
+    <div class="content-line"></div><div class="content-line"></div>
+  </div>
+  <div class="mini-bubble">
+    <div class="bubble-wrap s-proactive">
+      <div class="wave"></div><div class="wave"></div>
+      <div class="bubble-inner"><div class="avatar-fallback" style="font-size:13px">LC</div></div>
+      <div class="badge" style="width:16px;height:16px;font-size:8px;top:0;right:0;">💡</div>
+    </div>
+  </div>
+</div>
+
+<p class="caption" style="margin-top:20px">
+  <span class="tag">Coach Foto</span><br>
+  Im Bubble-Zentrum erscheint das Foto oder der Avatar des Coaches.<br>
+  Members sehen ihren Coach — nicht eine generische KI.
+</p>
+
+</body>
+</html>
