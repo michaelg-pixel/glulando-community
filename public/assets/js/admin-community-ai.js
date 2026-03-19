@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Community AI v1.0
+ * glulando — Admin Community AI v1.1
  * Route: /admin/community-ai
- * Config, Credit-Preise (live Marge), letzte Aktivität
+ * Config, Credit-Preise (live Marge), Verbrauch, Flow-Erklaerung
  * Max 300 Zeilen, mobil optimiert
  */
 
@@ -12,16 +12,18 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
     Layout.setTitle('Community KI');
 
     el.innerHTML = '<div class="skeleton" style="height:500px"></div>';
-    const [cfgRes, costsRes, histRes] = await Promise.all([
+    const [cfgRes, costsRes, overviewRes] = await Promise.all([
         API.get('/admin/community-ai/config'),
         API.get('/admin/credits/costs?category=community'),
-        API.get('/credits/history?limit=15&feature=community'),
+        API.get('/admin/credits/overview'),
     ]);
 
     const c = cfgRes?.config || {};
     const costs = costsRes?.costs || [];
     const creditValue = costsRes?.summary?.credit_value || 0.09;
-    const hist = histRes?.transactions || histRes?.history || [];
+    const ov = overviewRes || {};
+    const usage = (ov.usage_30d?.by_feature || []).filter(f => f.feature_key && f.feature_key.includes('community'));
+    const balance = ov.balance?.current ?? '—';
 
     el.innerHTML = `
     <div style="max-width:780px;margin:0 auto;padding:0 16px;">
@@ -32,6 +34,13 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
                 color:${c.enabled ? '#fff' : 'var(--text-muted)'}">
                 ${c.enabled ? '● Aktiv' : '○ Inaktiv'}
             </span>
+        </div>
+
+        <!-- KPI -->
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-bottom:20px;">
+            <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">💎 Guthaben</div><div style="font-size:22px;font-weight:700">${balance}</div></div>
+            <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">🤖 KI-Kommentare 30T</div><div style="font-size:22px;font-weight:700">${usage.reduce((s,f)=>s+(parseInt(f.call_count)||0),0)}</div></div>
+            <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">💎 Verbrauch 30T</div><div style="font-size:22px;font-weight:700">${usage.reduce((s,f)=>s+(parseInt(f.total_credits)||0),0)}</div></div>
         </div>
 
         <!-- HAUPTSCHALTER -->
@@ -84,13 +93,13 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
 
         <!-- CREDIT-PREISE -->
         <div class="card mb-4"><div class="card-header"><h3>💎 Credit-Preise</h3></div><div class="card-body">
-            <p class="text-sm text-muted mb-3">1 Credit = €${creditValue.toFixed(2)} · Preise werden von deinem WebApp-Guthaben abgezogen</p>
+            <p class="text-sm text-muted mb-3">1 Credit = €${creditValue.toFixed(2)} · Credits werden von deinem WebApp-Guthaben abgezogen. Marge aendern = Preis anpassen.</p>
             <div id="cai-costs">
                 ${costs.length ? costs.map(f => `
                 <div style="display:flex;align-items:center;gap:12px;padding:12px;background:var(--bg-secondary);border-radius:10px;margin-bottom:8px;flex-wrap:wrap;">
                     <div style="flex:1;min-width:140px;">
                         <div class="text-sm font-semibold">${H.esc(f.description)}</div>
-                        <div class="text-xs text-muted">${f.feature_key}${f.has_override?' ✏️':''}</div>
+                        <div class="text-xs text-muted">${f.feature_key}${f.has_override?' ✏️':''} · API: €${f.api_cost_eur.toFixed(3)}</div>
                     </div>
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                         <div style="text-align:center">
@@ -111,20 +120,21 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
                     </div>
                 </div>`).join('') : '<span class="text-muted text-sm">Keine Community-Features konfiguriert</span>'}
             </div>
-            <a href="/superadmin/credits" data-link class="text-sm" style="color:var(--primary);margin-top:8px;display:inline-block">→ Alle Feature-Preise verwalten</a>
         </div></div>
 
-        <!-- LETZTE AKTIVITÄT -->
-        <div class="card mb-4"><div class="card-header"><h3>📊 Letzte KI-Aktivitaet</h3></div><div class="card-body" style="padding:0">
-            <div id="cai-history" style="max-height:280px;overflow-y:auto">
-                ${hist.length ? hist.filter(h => h.feature_key && h.feature_key.includes('community')).slice(0,10).map(h => `
-                <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-bottom:1px solid var(--border)">
-                    <div><div class="text-sm">${H.esc(h.description||h.feature_key)}</div>
-                    <div class="text-xs text-muted">${h.created_at?H.ago(h.created_at):'-'}</div></div>
-                    <span class="text-sm font-semibold" style="color:var(--danger)">${h.amount} Cr.</span>
-                </div>`).join('') || '<div style="padding:24px;text-align:center" class="text-muted text-sm">Noch keine Community-KI Aktivitaet</div>'
-                : '<div style="padding:24px;text-align:center" class="text-muted text-sm">Noch keine Transaktionen</div>'}
+        <!-- SO FUNKTIONIERT'S -->
+        <div class="card mb-4"><div class="card-header"><h3>⚡ So funktioniert der Agent</h3></div><div class="card-body">
+            <div style="display:flex;flex-direction:column;gap:8px;">
+                ${[
+                    ['1','Member postet oder kommentiert','💬','#3B82F6'],
+                    ['2','Cronjob prueft neue Beitraege','⏱️','#8B5CF6'],
+                    ['3','KI generiert personalisierte Antwort','🧠','#F59E0B'],
+                    ['4','Antwort wird als Coach-Kommentar gepostet','✅','#10B981'],
+                    ['5','Credits werden vom WebApp-Guthaben abgezogen','💎','#EF4444'],
+                ].map(([n,t,i,clr]) => `<div style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--bg-secondary);border-radius:8px;border-left:3px solid ${clr}">
+                    <span style="font-size:20px">${i}</span><div><span style="font-weight:600;color:var(--text-muted);font-size:12px">Schritt ${n}</span><div class="text-sm">${t}</div></div></div>`).join('')}
             </div>
+            <p class="text-sm text-muted" style="margin-top:12px">Die KI nutzt: System-Prompt + Tonalitaet + Member-Kontext (Kursfortschritt, Nische) + RAG-Wissen + Produkt-Katalog</p>
         </div></div>
 
         <!-- SPEICHERN -->
@@ -141,10 +151,11 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
         });
     });
 
-    // ── Credit-Inputs live ──
+    // ── Credit-Inputs live Marge-Rechner ──
     el.querySelectorAll('.cai-credit-inp').forEach(inp => {
         inp.addEventListener('input', () => {
-            const row = inp.closest('[style*="flex"]');
+            const row = inp.closest('[style*="background:var(--bg-secondary)"]');
+            if (!row) return;
             const val = parseInt(inp.value)||0, min = parseInt(inp.dataset.min), cost = parseFloat(inp.dataset.cost);
             const rev = val * creditValue, margin = rev > 0 ? Math.round((rev - cost) / rev * 100) : 0;
             row.querySelector('.cai-rev').textContent = '€' + rev.toFixed(2);
