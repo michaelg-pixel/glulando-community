@@ -23,6 +23,41 @@ class PushController
         return 0;
     }
 
+    /**
+     * Build push payload from request data with image + actions support
+     */
+    private function buildPayload(array $data, array $defaults = []): array
+    {
+        $payload = [
+            'title' => $data['title'] ?? ($defaults['title'] ?? 'Neue Nachricht'),
+            'body'  => $data['body']  ?? ($defaults['body'] ?? ''),
+            'url'   => $data['url']   ?? ($defaults['url'] ?? '/'),
+            'icon'  => $data['icon']  ?? '/assets/img/icon-192.png',
+        ];
+
+        // Grosses Bild (URL zu JPG/PNG, ideal 1350x900px / 2:1)
+        if (!empty($data['image'])) {
+            $payload['image'] = $data['image'];
+        }
+
+        // Action-Buttons: [{action: "view", title: "Ansehen"}, ...]
+        if (!empty($data['actions']) && is_array($data['actions'])) {
+            $payload['actions'] = array_slice($data['actions'], 0, 2);
+        }
+
+        // URLs pro Action: {"view": "/courses/5", "later": "/dashboard"}
+        if (!empty($data['actionUrls']) && is_array($data['actionUrls'])) {
+            $payload['actionUrls'] = $data['actionUrls'];
+        }
+
+        // Tag fuer Gruppierung (gleicher Tag = ersetzt vorherige)
+        if (!empty($data['tag'])) {
+            $payload['tag'] = $data['tag'];
+        }
+
+        return $payload;
+    }
+
     public function vapidKey(array $params = []): void
     {
         $key = $this->push->getPublicKey();
@@ -85,14 +120,11 @@ class PushController
             return;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true) ?? [];
-
-        $payload = [
-            'title' => $data['title'] ?? 'Test Push',
-            'body'  => $data['body']  ?? 'Push-Benachrichtigung funktioniert!',
-            'url'   => $data['url']   ?? '/',
-            'icon'  => '/assets/img/icon-192.png',
-        ];
+        $data    = json_decode(file_get_contents('php://input'), true) ?? [];
+        $payload = $this->buildPayload($data, [
+            'title' => 'Test Push',
+            'body'  => 'Push-Benachrichtigung funktioniert!',
+        ]);
 
         $result = $this->push->sendToUser($userId, $webappId, $payload);
         echo json_encode($result);
@@ -108,14 +140,8 @@ class PushController
             return;
         }
 
-        $data = json_decode(file_get_contents('php://input'), true) ?? [];
-
-        $payload = [
-            'title' => $data['title'] ?? 'Neue Nachricht',
-            'body'  => $data['body']  ?? '',
-            'url'   => $data['url']   ?? '/',
-            'icon'  => '/assets/img/icon-192.png',
-        ];
+        $data    = json_decode(file_get_contents('php://input'), true) ?? [];
+        $payload = $this->buildPayload($data);
 
         $result = $this->push->sendToWebApp($webappId, $payload);
         echo json_encode($result);
