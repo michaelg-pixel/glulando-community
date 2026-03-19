@@ -1,5 +1,5 @@
 {
-  "version": "20260319-v304",
+  "version": "20260319-v305",
   "scripts": [
     "impersonate-pickup.js",
     "app.js",
@@ -143,6 +143,7 @@
     "admin-tool-generator.js",
     "admin-notifications.js",
     "admin-push.js",
+    "admin-behavioral.js",
     "admin-email-templates.js",
     "admin-onboarding-autoresponder.js",
     "admin-branding.js",
