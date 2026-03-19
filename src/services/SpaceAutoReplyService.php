@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v1.2
+ * glulando.de — Space Auto-Reply Service v1.3
+ * v1.3: Referral-Kontext im KI-Prompt fuer proaktive Empfehlungen
  * v1.2: handleNewPost() jetzt auch Queue-basiert mit Verzoegerung
  * v1.1: handleNewComment() fuer synchrone KI-Antwort
  * 
@@ -37,7 +38,6 @@ class SpaceAutoReplyService
             $config = SpaceAiConfigService::getConfig($webappId, $postId);
             if (!$config->enabled || $config->auto_reply_mode === 'off') return false;
 
-            // Trigger pruefen
             $mode = $config->auto_reply_mode;
             $reason = $this->checkTrigger($mode, $post->content);
             if (!$reason) return false;
@@ -88,7 +88,6 @@ class SpaceAutoReplyService
         $post = $this->db->queryOne("SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?", [$item->post_id, $item->webapp_id]);
         if (!$post || !$post->space_id) return false;
 
-        // Content: Bei Kommentar den Kommentar-Text, bei Post den Post-Text
         $content = $post->content;
         if ($item->source_type === 'comment' && $item->comment_id) {
             $comment = $this->db->queryOne("SELECT content FROM comments WHERE id = ?", [$item->comment_id]);
@@ -101,7 +100,7 @@ class SpaceAutoReplyService
         $adminUser = $this->getAdminUser($item->webapp_id);
         if (!$adminUser) return false;
 
-        $reply = $this->generateReply($content, $config, $space, $item->webapp_id);
+        $reply = $this->generateReply($content, $config, $space, $item->webapp_id, $item->user_id);
         if (!$reply) return false;
 
         $this->db->insert(
@@ -129,7 +128,7 @@ class SpaceAutoReplyService
         return null;
     }
 
-    private function generateReply(string $content, object $config, ?object $space, int $webappId): ?string
+    private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0): ?string
     {
         $spaceName = $space->name ?? 'Community Space';
         $spaceDesc = $space->description ?? '';
@@ -151,6 +150,9 @@ class SpaceAutoReplyService
         $sys .= "\n\nREGEL: {$modeInstruction}";
         $sys .= "\n\nHalte deine Antwort kurz (max 3-4 Saetze). Du-Form, Deutsch.";
 
+        // Referral-Kontext: KI kann bei positiven Posts dezent empfehlen
+        $sys .= $this->buildReferralHint($webappId, $authorId);
+
         if ($config->use_rag) {
             try {
                 $rag = new RagService();
@@ -166,6 +168,43 @@ class SpaceAutoReplyService
         $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], '', $webappId, 0.7, 512);
         $reply = trim($result['content'] ?? '');
         return (empty($reply) || str_contains($reply, '[NO_REPLY]')) ? null : $reply;
+    }
+
+    /**
+     * Referral-Hinweis fuer den Space-KI-Prompt.
+     * Nur wenn Programm aktiv + Member noch kein Affiliate.
+     * KI entscheidet selbst ob der Post ein guter Moment ist.
+     */
+    private function buildReferralHint(int $webappId, int $authorId): string
+    {
+        if (!$authorId) return '';
+
+        $rs = $this->db->query(
+            "SELECT reward_credits, reward_xp FROM referral_settings WHERE webapp_id = ? AND enabled = 1",
+            [$webappId]
+        );
+        if (empty($rs)) return '';
+
+        $isAffiliate = $this->db->query(
+            "SELECT 1 FROM affiliates WHERE user_id = ? AND webapp_id = ? AND status = 'active'",
+            [$authorId, $webappId]
+        );
+
+        $credits = (int)$rs[0]->reward_credits;
+        $xp = (int)$rs[0]->reward_xp;
+
+        if (!empty($isAffiliate)) {
+            return "\n\nEMPFEHLUNGSPROGRAMM: Dieser Member nimmt bereits teil. "
+                . "Wenn er Erfolge teilt oder die Plattform lobt, erwaehne kurz: "
+                . "'Teile doch deinen Empfehlungslink mit anderen die das auch brauchen koennen!' "
+                . "Aber NUR wenn es wirklich passt. Nicht bei normalen Fragen.";
+        }
+
+        return "\n\nEMPFEHLUNGSPROGRAMM: Es gibt ein aktives Empfehlungsprogramm ({$credits} Credits + {$xp} XP pro Empfehlung). "
+            . "Dieser Member nimmt noch NICHT teil. "
+            . "Wenn sein Post sehr positiv ist (Erfolg, Lob, Begeisterung, Dank), "
+            . "erwaehne DEZENT am Ende: 'Uebrigens, unter Empfehlungen im Menue kannst du Credits verdienen, wenn du die Plattform weiterempfiehlst.' "
+            . "Bei Fragen, Problemen oder neutralen Posts: NICHT erwaehnen. Max 1 Satz dazu.";
     }
 
     private function getAdminUser(int $webappId): ?object
