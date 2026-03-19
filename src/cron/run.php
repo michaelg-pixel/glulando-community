@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Cron Runner v1.8
+ * glulando.de — Cron Runner v1.9
+ * v1.9: + Behavioral AI Engine (hourly), + cleanup (daily)
  * v1.8: + buildAiReply mit postId (Space-Config), Crontab-Hinweis
- * v1.7: + SpaceCreditHelper (paid spaces = free AI), + MemberContext via userId
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -56,6 +56,7 @@ if ($mode === 'hourly') {
     publishScheduledPosts($db);
     processScheduledCalls($db);
     processAutoReplyQueue($db);
+    runBehavioralEngine();
 }
 
 if ($mode === 'daily') {
@@ -67,10 +68,26 @@ if ($mode === 'daily') {
     cleanupTelephonyData($db);
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
+    $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
+    echo "  Behavioral Cleanup: {$bClean} alte Eintraege\n";
 }
 
 if ($mode === 'weekly') { syncStripePayoutFees($db); }
 echo "  Fertig.\n";
+
+// ═══════════════════════════════════════════════════
+// v1.9: BEHAVIORAL AI ENGINE
+// ═══════════════════════════════════════════════════
+function runBehavioralEngine(): void
+{
+    try {
+        $engine = new \Glulando\Services\BehavioralEngineService();
+        $stats = $engine->run();
+        echo "  Behavioral: {$stats['sent']} sent, {$stats['skipped']} skip, {$stats['failed']} fail\n";
+    } catch (\Throwable $e) {
+        echo "  Behavioral Error: " . $e->getMessage() . "\n";
+    }
+}
 
 // ═══════════════════════════════════════════════════
 // v1.8: AUTO-REPLY mit postId fuer Space-Config
@@ -106,7 +123,6 @@ function processAutoReplyQueue(Database $db): void
             }
 
             $displayName = $item->author_first_name ?: $item->author_name;
-            // v1.8: postId als 2. Parameter fuer Space-Config
             $reply = \Glulando\Controllers\CommunityAiController::buildAiReply(
                 $item->webapp_id, (int)$item->post_id, $item->post_content,
                 $item->comment_content, $displayName, (int)$item->comment_user_id
