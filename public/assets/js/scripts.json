@@ -1,5 +1,5 @@
 {
-  "version": "20260319-v306",
+  "version": "20260319-v307",
   "scripts": [
     "impersonate-pickup.js",
     "app.js",
@@ -118,6 +118,7 @@
     "admin-contentflow.js",
     "member-contentflow.js",
     "admin-community-calendar.js",
+    "admin-community-ai.js",
     "admin-analytics.js",
     "admin-skills.js",
     "admin-credit-packages.js",
