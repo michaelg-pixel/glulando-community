@@ -1,12 +1,11 @@
 /**
- * glulando — Admin Community AI v1.1
+ * glulando — Admin Community AI v1.2
+ * v1.2: Credit-Preise nur lesbar (SuperAdmin steuert Preise)
  * Route: /admin/community-ai
- * Config, Credit-Preise (live Marge), Verbrauch, Flow-Erklaerung
  * Max 300 Zeilen, mobil optimiert
  */
 
 const REPLY_MODES = {off:'Aus',tagged:'Nur bei @mention',questions:'Bei Fragen',all:'Alle Kommentare'};
-const MARGIN_CLR = p => p >= 30 ? 'var(--success)' : p >= 15 ? 'var(--warning)' : 'var(--danger)';
 
 Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
     Layout.setTitle('Community KI');
@@ -91,34 +90,27 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
             </div>
         </div></div>
 
-        <!-- CREDIT-PREISE -->
-        <div class="card mb-4"><div class="card-header"><h3>💎 Credit-Preise</h3></div><div class="card-body">
-            <p class="text-sm text-muted mb-3">1 Credit = €${creditValue.toFixed(2)} · Credits werden von deinem WebApp-Guthaben abgezogen. Marge aendern = Preis anpassen.</p>
+        <!-- CREDIT-PREISE (nur lesbar) -->
+        <div class="card mb-4"><div class="card-header"><h3>💎 Credit-Kosten</h3></div><div class="card-body">
+            <p class="text-sm text-muted mb-3">1 Credit = €${creditValue.toFixed(2)} · Credits werden von deinem WebApp-Guthaben abgezogen.</p>
             <div id="cai-costs">
-                ${costs.length ? costs.map(f => `
-                <div style="display:flex;align-items:center;gap:12px;padding:12px;background:var(--bg-secondary);border-radius:10px;margin-bottom:8px;flex-wrap:wrap;">
-                    <div style="flex:1;min-width:140px;">
-                        <div class="text-sm font-semibold">${H.esc(f.description)}</div>
-                        <div class="text-xs text-muted">${f.feature_key}${f.has_override?' ✏️':''} · API: €${f.api_cost_eur.toFixed(3)}</div>
-                    </div>
-                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                        <div style="text-align:center">
-                            <div class="text-xs text-muted">Credits</div>
-                            <input type="number" class="cai-credit-inp" data-key="${f.feature_key}" data-min="${f.min_credits}" data-cost="${f.api_cost_eur}"
-                                value="${f.credits}" min="${f.min_credits}" max="99"
-                                style="width:56px;text-align:center;padding:4px;border:1px solid var(--border);border-radius:6px;font-size:15px;font-weight:600">
+                ${costs.length ? costs.map(f => {
+                    const priceEur = (f.credits * creditValue).toFixed(2);
+                    return `
+                    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;background:var(--bg-secondary);border-radius:10px;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+                        <div style="flex:1;min-width:160px;">
+                            <div class="text-sm font-semibold">${H.esc(f.description)}</div>
+                            <div class="text-xs text-muted">${f.feature_key}</div>
                         </div>
-                        <div style="text-align:center">
-                            <div class="text-xs text-muted">Einnahme</div>
-                            <div class="cai-rev text-sm font-semibold">€${f.revenue_eur.toFixed(2)}</div>
+                        <div style="display:flex;align-items:center;gap:16px;">
+                            <div style="text-align:center">
+                                <span style="font-size:18px;font-weight:700">${f.credits}</span>
+                                <span class="text-xs text-muted"> Credits</span>
+                            </div>
+                            <div class="text-sm text-muted">= €${priceEur}</div>
                         </div>
-                        <div style="text-align:center">
-                            <div class="text-xs text-muted">Marge</div>
-                            <span class="cai-margin badge" style="background:${MARGIN_CLR(f.margin_pct)};color:#fff;font-size:11px">${f.margin_pct}%</span>
-                        </div>
-                        <button class="btn btn-ghost btn-sm cai-save-cost" data-key="${f.feature_key}" disabled style="font-size:14px;padding:4px 8px">💾</button>
-                    </div>
-                </div>`).join('') : '<span class="text-muted text-sm">Keine Community-Features konfiguriert</span>'}
+                    </div>`;
+                }).join('') : '<span class="text-muted text-sm">Keine Community-Features konfiguriert</span>'}
             </div>
         </div></div>
 
@@ -148,30 +140,6 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
             el.querySelectorAll('.cai-mode-card').forEach(x => { x.style.borderColor='var(--border)'; x.style.background='var(--bg-secondary)'; x.querySelector('div').style.fontWeight='400'; });
             card.style.borderColor='var(--primary)'; card.style.background='var(--primary-bg)'; card.querySelector('div').style.fontWeight='600';
             selMode = card.dataset.mode;
-        });
-    });
-
-    // ── Credit-Inputs live Marge-Rechner ──
-    el.querySelectorAll('.cai-credit-inp').forEach(inp => {
-        inp.addEventListener('input', () => {
-            const row = inp.closest('[style*="background:var(--bg-secondary)"]');
-            if (!row) return;
-            const val = parseInt(inp.value)||0, min = parseInt(inp.dataset.min), cost = parseFloat(inp.dataset.cost);
-            const rev = val * creditValue, margin = rev > 0 ? Math.round((rev - cost) / rev * 100) : 0;
-            row.querySelector('.cai-rev').textContent = '€' + rev.toFixed(2);
-            const mb = row.querySelector('.cai-margin'); mb.textContent = margin+'%'; mb.style.background = MARGIN_CLR(margin);
-            inp.style.borderColor = val < min ? 'var(--danger)' : 'var(--border)';
-            row.querySelector('.cai-save-cost').disabled = val < min;
-        });
-    });
-
-    el.querySelectorAll('.cai-save-cost').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const key = btn.dataset.key, inp = el.querySelector(`.cai-credit-inp[data-key="${key}"]`);
-            btn.disabled = true; btn.textContent = '⏳';
-            const res = await API.post(`/admin/credits/costs/${key}`, { credits: parseInt(inp.value) });
-            if (res) { if (res.corrected) Toast.info(`Marge-Schutz: auf ${res.credits} Credits angehoben`); else Toast.success(`${key}: ${res.credits} Credits gespeichert!`); inp.value = res.credits; }
-            btn.textContent = '💾'; btn.disabled = true;
         });
     });
 
