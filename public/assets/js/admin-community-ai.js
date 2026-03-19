@@ -1,6 +1,6 @@
 /**
- * glulando — Admin Community AI v1.4
- * v1.4: KPI-Labels ausgeschrieben (30T → letzte 30 Tage)
+ * glulando — Admin Community AI v1.5
+ * v1.5: Umlaute korrigiert (ae/oe/ue → ä/ö/ü)
  * Route: /admin/community-ai
  * Max 300 Zeilen, mobil optimiert
  */
@@ -8,7 +8,7 @@
 const REPLY_MODES = {
     questions: {label:'Bei Fragen',desc:'KI antwortet wenn Member eine Frage stellen',icon:'❓'},
     all:       {label:'Alle Kommentare',desc:'KI antwortet auf jeden Kommentar',icon:'💬'},
-    tagged:    {label:'Nur bei @mention',desc:'KI antwortet nur wenn sie erwaehnt wird',icon:'📌'},
+    tagged:    {label:'Nur bei @mention',desc:'KI antwortet nur wenn sie erwähnt wird',icon:'📌'},
     off:       {label:'Nur manuell',desc:'Kein Auto-Reply — du steuerst per 🤖-Button',icon:'✋'},
 };
 
@@ -80,11 +80,11 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
 
         <!-- STIL & PROMPT -->
         <div class="card mb-4"><div class="card-header"><h3>Stil & Persönlichkeit</h3></div><div class="card-body">
-            <div class="form-group"><label class="form-label">Tonalitaet</label>
+            <div class="form-group"><label class="form-label">Tonalität</label>
                 <input class="form-input" id="cai-style" value="${H.esc(c.comment_style||'')}" placeholder="z.B. freundlich, hilfsbereit, motivierend"></div>
             <div class="form-group" style="margin-bottom:0"><label class="form-label">System-Prompt</label>
                 <textarea class="form-textarea" id="cai-prompt" rows="4" placeholder="Beschreibe wie die KI antworten soll...">${H.esc(c.comment_prompt||'')}</textarea>
-                <p class="text-sm text-muted" style="margin-top:4px">Je detaillierter, desto authentischer. Die KI nutzt zusaetzlich Member-Kontext (Kursfortschritt, Nische) und dein RAG-Wissen.</p></div>
+                <p class="text-sm text-muted" style="margin-top:4px">Je detaillierter, desto authentischer. Die KI nutzt zusätzlich Member-Kontext (Kursfortschritt, Nische) und dein RAG-Wissen.</p></div>
         </div></div>
 
         <!-- OPTIONEN -->
