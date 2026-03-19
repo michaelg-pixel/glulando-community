@@ -1,7 +1,7 @@
 /**
- * glulando — Web Push Notification Client v2.1
- * v2.1: Always sync subscription to server on init
- * 20260318-v006
+ * glulando — Web Push Notification Client v2.2
+ * v2.2: GlPush.testPush/broadcast accept full payload (image, actions)
+ * 20260319-v007
  */
 (function() {
     'use strict';
@@ -160,7 +160,6 @@
                     userVisibleOnly: true,
                     applicationServerKey: urlB64ToUint8(key)
                 });
-                // IMMER an Server senden (ON DUPLICATE KEY UPDATE)
                 if (sub) await sendSubscription(sub);
             }
             return;
@@ -184,18 +183,23 @@
         waitForAuth();
     }
 
+    // Admin API — payload = { title, body, url, image, actions, actionUrls }
     window.GlPush = {
-        async testPush(title, body) {
+        async testPush(payload) {
             const res = await fetch(ADMIN_BASE + '/test', {
                 method: 'POST', headers: authHeaders(),
-                body: JSON.stringify({ title, body })
+                body: JSON.stringify(typeof payload === 'string'
+                    ? { title: payload, body: arguments[1] || '' }
+                    : payload)
             });
             return res.json();
         },
-        async broadcast(title, body, url) {
+        async broadcast(payload) {
             const res = await fetch(ADMIN_BASE + '/broadcast', {
                 method: 'POST', headers: authHeaders(),
-                body: JSON.stringify({ title, body, url })
+                body: JSON.stringify(typeof payload === 'string'
+                    ? { title: payload, body: arguments[1] || '', url: arguments[2] || '/' }
+                    : payload)
             });
             return res.json();
         },
