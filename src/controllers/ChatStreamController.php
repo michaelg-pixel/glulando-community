@@ -3,6 +3,7 @@
  * ChatStreamController — SSE Streaming fuer KI-Chat
  * Token-fuer-Token Antwort via Server-Sent Events
  * Unterstuetzt: Gemini, Anthropic, OpenAI
+ * UPD 19.03.2026: Referral-Kontext im System-Prompt
  */
 
 namespace Glulando\Controllers;
@@ -12,6 +13,7 @@ use Glulando\Services\AiService;
 use Glulando\Services\CreditService;
 use Glulando\Services\CoachMemoryService;
 use Glulando\Services\RagService;
+use Glulando\Services\ReferralAutomationService;
 use Glulando\Services\SkillPromptHelper;
 use Glulando\Services\IntegrationKeyHelper;
 
@@ -58,13 +60,9 @@ class ChatStreamController
             $this->sseError('Nicht genug Credits'); return;
         }
 
-        // Modell bestimmen
         $model = $usePro ? 'claude-sonnet-4' : $this->ai->resolveModel($webapp->id, 'coaching');
-
-        // System-Prompt bauen
         $prompt = $this->buildPrompt($agentKey, $user, $webapp, $adminSettings);
 
-        // Kontext (Seite, Kurs)
         $ctx = $input['context'] ?? null;
         if ($ctx && !empty($ctx['page_content'])) {
             $c = mb_substr(strip_tags($ctx['page_content']), 0, 3000);
@@ -72,18 +70,15 @@ class ChatStreamController
             $prompt .= "\n\n---\nSEITEN-KONTEXT ({$label}):\n{$c}\nBeziehe dich auf den Seiteninhalt.";
         }
 
-        // RAG
         try {
             $rag = new RagService();
             $chunks = $rag->retrieve($webapp->id, $msg);
             if ($chunks) $prompt .= "\n\n---\n" . $rag->buildContextBlock($chunks);
         } catch (\Throwable $e) {}
 
-        // History
         $history = $this->ai->getChatHistory($webapp->id, $user->sub, $agentKey, self::HISTORY_LIMIT);
         $messages = array_merge($history, [['role'=>'user','content'=>$msg]]);
 
-        // Provider + Key
         $providerMap = [
             'gemini-2.0-flash'=>'gemini','gemini-1.5-flash'=>'gemini','gemini-1.5-pro'=>'gemini',
             'claude-sonnet-4'=>'anthropic','claude-haiku'=>'anthropic',
@@ -99,7 +94,6 @@ class ChatStreamController
         }
         if (!$apiKey) { $this->sseError('Kein API-Key'); return; }
 
-        // SSE starten
         header('Content-Type: text/event-stream');
         header('Cache-Control: no-cache');
         header('Connection: keep-alive');
@@ -121,7 +115,6 @@ class ChatStreamController
             $this->sse('error', json_encode(['error' => $e->getMessage()]));
         }
 
-        // Nach Stream: Credits + Speichern
         $balance = $cost > 0
             ? $this->credits->deduct($user->sub, $webapp->id, $featureKey, "Chat stream ($agentKey)")
             : $this->credits->getBalance($user->sub, $webapp->id);
@@ -131,7 +124,6 @@ class ChatStreamController
             $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'assistant', $fullText, $tokensUsed, $model);
         }
 
-        // Memory extrahieren
         if ($agentKey === 'coach' && $fullText) {
             try { (new CoachMemoryService())->extractAndSaveFromResponse($user->sub, $webapp->id, $fullText); } catch (\Throwable $e) {}
         }
@@ -247,6 +239,25 @@ class ChatStreamController
         $parts[] = "USER-INFO:\n- Name: {$dn}\n- Sprich den User mit Namen an. Du/dein.";
         $intent = $this->db->queryOne("SELECT niche, experience_level, intent FROM user_intent_profiles WHERE user_id=?", [$user->sub]);
         if ($intent && $intent->niche) $parts[] = "USER-PROFIL: Nische={$intent->niche}, Level={$intent->experience_level}, Intent={$intent->intent}";
+
+        // Referral-Kontext (Coach + Support)
+        if (in_array($agentKey, ['coach', 'support'])) {
+            try {
+                $refSvc = new ReferralAutomationService();
+                $refCtx = $refSvc->getReferralContext($user->sub, $webapp->id);
+                if ($refCtx && $refCtx['enabled']) {
+                    $refBlock = "EMPFEHLUNGSPROGRAMM: Aktiv. {$refCtx['reward_credits']} Credits + {$refCtx['reward_xp']} XP pro Empfehlung.";
+                    if ($refCtx['is_participating']) {
+                        $refBlock .= " Member nimmt teil (Link: {$refCtx['referral_link']}, {$refCtx['stats']['sales']} Empfehlungen, {$refCtx['stats']['earned']} Credits verdient).";
+                        $refBlock .= " Motiviere bei Erfolgen, biete Tipps zum Teilen.";
+                    } else {
+                        $refBlock .= " Member nimmt noch NICHT teil. Empfehle bei passender Gelegenheit (Erfolge, Zufriedenheit). Menüpunkt: Empfehlungen.";
+                    }
+                    $parts[] = $refBlock;
+                }
+            } catch (\Throwable $e) {}
+        }
+
         $rules = match($agentKey) {
             'support' => "SUPPORT: Freundlich, Schritt fuer Schritt.",
             'sales' => "SALES: Beduerfnis zuerst, dann Empfehlung.",
