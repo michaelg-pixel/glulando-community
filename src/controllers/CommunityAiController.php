@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Community AI Controller v1.5
+ * glulando.de — Community AI Controller v1.6
+ * v1.6: KI immer aktiv (enabled=1 forced), Default auto_reply_mode='questions'
  * v1.5: + SpaceAiConfigService (per-Space Prompt, Persona, RAG)
- * v1.4: + MemberContext in buildAiReply, + SpaceCreditHelper (paid = free)
  */
 
 namespace Glulando\Controllers;
@@ -27,9 +27,9 @@ class CommunityAiController
         $user = $this->auth(); $webapp = $this->webapp($user);
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$webapp->id]);
         Response::success(['config' => $cfg ? (array)$cfg : [
-            'enabled'=>0,'auto_comment'=>0,'comment_style'=>'','comment_prompt'=>'',
-            'max_comments_per_day'=>10,'recommend_products'=>1,'use_rag'=>1,
-            'auto_reply_mode'=>'off','auto_reply_cooldown_minutes'=>60,
+            'enabled'=>1,'auto_comment'=>1,'comment_style'=>'','comment_prompt'=>'',
+            'max_comments_per_day'=>50,'recommend_products'=>1,'use_rag'=>1,
+            'auto_reply_mode'=>'questions','auto_reply_cooldown_minutes'=>60,
         ]]);
     }
 
@@ -38,6 +38,8 @@ class CommunityAiController
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        // v1.6: enabled ist immer 1 — Admin kann KI nicht ausschalten
+        $input['enabled'] = 1;
         $fields = ['enabled','auto_comment','comment_style','comment_prompt','max_comments_per_day','recommend_products','use_rag','auto_reply_mode','auto_reply_cooldown_minutes'];
         $existing = $this->db->queryOne("SELECT id FROM community_ai_config WHERE webapp_id = ?", [$webapp->id]);
         if ($existing) {
@@ -46,10 +48,10 @@ class CommunityAiController
             if (!empty($sets)) { $vals[] = $webapp->id; $this->db->execute("UPDATE community_ai_config SET " . implode(', ', $sets) . " WHERE webapp_id = ?", $vals); }
         } else {
             $this->db->insert("INSERT INTO community_ai_config (webapp_id, enabled, auto_comment, comment_style, comment_prompt, max_comments_per_day, recommend_products, use_rag, auto_reply_mode, auto_reply_cooldown_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
-                $webapp->id, $input['enabled']??0, $input['auto_comment']??0,
+                $webapp->id, 1, $input['auto_comment']??1,
                 $input['comment_style']??'', $input['comment_prompt']??'',
-                $input['max_comments_per_day']??10, $input['recommend_products']??1, $input['use_rag']??1,
-                $input['auto_reply_mode']??'off', $input['auto_reply_cooldown_minutes']??60,
+                $input['max_comments_per_day']??50, $input['recommend_products']??1, $input['use_rag']??1,
+                $input['auto_reply_mode']??'questions', $input['auto_reply_cooldown_minutes']??60,
             ]);
         }
         Response::success(null, 'Gespeichert.');
@@ -165,10 +167,8 @@ class CommunityAiController
     public static function buildAiReply(int $webappId, int $postId, string $postContent, string $commentContent, string $authorName, int $commentUserId = 0): ?string
     {
         $db = Database::getInstance();
-        // v1.5: Merged Space+Webapp Config
         $cfg = SpaceAiConfigService::getConfig($webappId, $postId);
 
-        // Persona: Space-eigener Name oder Admin-Name
         if (!empty($cfg->ai_persona_name)) {
             $coachName = $cfg->ai_persona_name;
         } else {
@@ -180,7 +180,6 @@ class CommunityAiController
         if (!empty($cfg->comment_prompt)) $sys[] = "STIL:\n" . $cfg->comment_prompt;
         if (!empty($cfg->comment_style)) $sys[] = "TONALITAET: " . $cfg->comment_style;
 
-        // Member-Kontext
         if ($commentUserId > 0) {
             try {
                 $mcs = new MemberContextService();
@@ -191,7 +190,6 @@ class CommunityAiController
             }
         }
 
-        // RAG: Space-eigene Collection oder Webapp-Default
         if ($cfg->use_rag) {
             try {
                 $rag = new RagService();
@@ -218,7 +216,6 @@ class CommunityAiController
         return $admin ? (int)$admin->id : null;
     }
 
-    // v1.5: Post-Level mit Space-Config
     private function buildAiComment(object $post, int $webappId, int $postId): ?string
     {
         $cfg = SpaceAiConfigService::getConfig($webappId, $postId);
