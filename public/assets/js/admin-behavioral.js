@@ -1,15 +1,15 @@
 /**
  * glulando — Admin Behavioral AI Engine UI
  * Route: /admin/behavioral
- * 20260319-v001
+ * 20260319-v002 — Umlaute fix
  */
 
 const BCAT = {
-    inactivity: { label: 'Inaktivitaet', icon: '💤', desc: 'Reaktionen wenn Members pausieren' },
+    inactivity: { label: 'Inaktivität', icon: '💤', desc: 'Reaktionen wenn Members pausieren' },
     course:     { label: 'Kurs-Verhalten', icon: '📚', desc: 'Kurs-Abbruch, Quiz, Abschluss' },
     community:  { label: 'Community', icon: '💬', desc: 'Erster Post, aktive Wochen' },
     credits:    { label: 'Credits', icon: '💰', desc: 'Niedriges Guthaben, Upsell' },
-    positive:   { label: 'Positive Verstaerkung', icon: '⭐', desc: 'Streaks, Meilensteine, Motivation' },
+    positive:   { label: 'Positive Verstärkung', icon: '⭐', desc: 'Streaks, Meilensteine, Motivation' },
 };
 
 const BTYPE = { push: '🔔 Push', chat: '💬 Chat', email: '📧 E-Mail' };
@@ -61,7 +61,7 @@ async function PageAdminBehavioral(_, el) {
                     <div style="font-size:48px;margin-bottom:16px">🤖</div>
                     <h3 style="margin-bottom:8px">Behavioral AI aktivieren</h3>
                     <p class="text-muted" style="margin-bottom:20px;max-width:400px;margin-left:auto;margin-right:auto">
-                        Die KI reagiert automatisch auf Verhalten deiner Members — Inaktivitaet, Kurs-Abbruch, Meilensteine und mehr. 12 intelligente Regeln werden fuer dich vorkonfiguriert.</p>
+                        Die KI reagiert automatisch auf Verhalten deiner Members — Inaktivität, Kurs-Abbruch, Meilensteine und mehr. 12 intelligente Regeln werden für dich vorkonfiguriert.</p>
                     <button class="btn btn-primary" id="bh-seed-btn">12 Standard-Regeln aktivieren</button>
                 </div></div>`;
             document.getElementById('bh-seed-btn')?.addEventListener('click', seed);
