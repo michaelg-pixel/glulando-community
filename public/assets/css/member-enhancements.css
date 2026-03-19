@@ -1,4 +1,4 @@
-/* glulando — Agent Bubble + Quick Actions CSS */
+/* glulando — Agent Bubble + Dashboard v3.1 CSS */
 
 /* ═══ FLOATING BUBBLE ═══ */
 #gl-agent-bubble-wrap{position:fixed;bottom:20px;right:20px;z-index:9999;font-family:inherit}
@@ -16,38 +16,28 @@
 .gl-bubble-header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:linear-gradient(135deg,#1E40AF,#3B82F6);color:#fff;font-weight:600;font-size:14px}
 .gl-bubble-close{background:none;border:none;color:#fff;font-size:18px;cursor:pointer;opacity:.7;padding:0 4px}
 .gl-bubble-close:hover{opacity:1}
-
-/* ═══ QUICK ACTION CHIPS ═══ */
 .gl-bubble-actions{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px;border-bottom:1px solid var(--border,#e2e8f0);background:var(--bg-secondary,#f8fafc)}
 .gl-quick-chip{padding:6px 12px;border-radius:20px;border:1px solid var(--border,#e2e8f0);background:var(--bg,#fff);font-size:12px;cursor:pointer;transition:all .15s;white-space:nowrap;color:var(--text,#1e293b)}
 .gl-quick-chip:hover{background:#1E40AF;color:#fff;border-color:#1E40AF;transform:translateY(-1px)}
-.dark .gl-quick-chip{background:var(--bg-secondary,#1e293b);border-color:#334155;color:#e2e8f0}
-.dark .gl-quick-chip:hover{background:#3B82F6;border-color:#3B82F6}
-
-/* ═══ BUBBLE MESSAGES ═══ */
 .gl-bubble-messages{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;min-height:180px;max-height:300px}
 .gl-bmsg{padding:10px 14px;border-radius:12px;font-size:13px;line-height:1.5;max-width:88%;word-wrap:break-word}
 .gl-bmsg-user{background:#1E40AF;color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
 .gl-bmsg-ai{background:var(--bg-secondary,#f1f5f9);color:var(--text,#1e293b);align-self:flex-start;border-bottom-left-radius:4px}
 .gl-bmsg-typing{opacity:.5;animation:gl-blink 1s infinite}
 @keyframes gl-blink{50%{opacity:.3}}
-
-/* ═══ BUBBLE INPUT ═══ */
 .gl-bubble-input-row{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border,#e2e8f0);background:var(--bg,#fff)}
 .gl-bubble-input-row input{flex:1;border:1px solid var(--border,#e2e8f0);border-radius:20px;padding:8px 14px;font-size:13px;background:var(--bg,#fff);color:var(--text,#1e293b);outline:none}
 .gl-bubble-input-row input:focus{border-color:#3B82F6;box-shadow:0 0 0 2px rgba(59,130,246,.15)}
 .gl-bubble-input-row button{width:36px;height:36px;border-radius:50%;border:none;background:#1E40AF;color:#fff;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .gl-bubble-input-row button:hover{background:#1E3A8A}
-
-/* ═══ BUBBLE DARK MODE ═══ */
 .dark .gl-bubble-panel{background:#0f172a;border-color:#1e293b}
 .dark .gl-bubble-header{background:linear-gradient(135deg,#1e3a8a,#1d4ed8)}
 .dark .gl-bubble-actions{background:#1e293b;border-color:#334155}
+.dark .gl-quick-chip{background:var(--bg-secondary,#1e293b);border-color:#334155;color:#e2e8f0}
+.dark .gl-quick-chip:hover{background:#3B82F6;border-color:#3B82F6}
 .dark .gl-bmsg-ai{background:#1e293b;color:#e2e8f0}
 .dark .gl-bubble-input-row{background:#0f172a;border-color:#1e293b}
 .dark .gl-bubble-input-row input{background:#1e293b;border-color:#334155;color:#e2e8f0}
-
-/* ═══ BUBBLE MOBILE ═══ */
 @media(max-width:480px){
     #gl-agent-bubble-wrap{bottom:12px;right:12px}
     .gl-bubble-panel{width:calc(100vw - 24px);right:-8px;bottom:64px;max-height:70vh}
@@ -55,7 +45,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   DASHBOARD V3 — Coach-curated
+   DASHBOARD V3.1 — Coach-curated
    ═══════════════════════════════════════════════════════ */
 
 /* Welcome Card (einmalig) */
@@ -67,25 +57,27 @@
 .gl-welcome-text h2{font-size:20px;font-weight:700;margin:0 0 8px}
 .gl-welcome-text p{font-size:14px;opacity:.85;margin:0;line-height:1.5}
 
-/* Hero Card */
+/* Hero — Gradient Card */
 .gl-dash-hero{margin-bottom:20px}
-.gl-dash-hero-card{background:var(--bg-card,#fff);border:1px solid var(--border,#e2e8f0);border-radius:14px;padding:20px 24px}
-.gl-hero-clickable{cursor:pointer;transition:box-shadow .15s,transform .15s}
-.gl-hero-clickable:hover{box-shadow:0 4px 16px rgba(0,0,0,.08);transform:translateY(-1px)}
-.gl-hero-greeting{font-size:18px;font-weight:700;color:var(--text,#1e293b);margin-bottom:12px}
-.gl-hero-sub{font-size:13px;color:var(--text-muted,#64748b);margin:4px 0 0;line-height:1.4}
-.gl-hero-label{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--primary,#1E40AF);margin-bottom:4px}
-.gl-hero-course,.gl-hero-featured{display:flex;gap:16px;align-items:flex-start}
-.gl-hero-course h3,.gl-hero-featured h3{font-size:16px;font-weight:600;margin:0 0 4px;color:var(--text,#1e293b)}
-.gl-hero-img{width:100px;height:64px;object-fit:cover;border-radius:8px;flex-shrink:0}
-.gl-hero-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
-.gl-hero-progress{display:flex;align-items:center;gap:8px;margin-top:8px}
-.gl-hero-progress-bar{flex:1;height:6px;background:var(--border,#e2e8f0);border-radius:3px;overflow:hidden}
-.gl-hero-progress-fill{height:100%;background:linear-gradient(90deg,var(--primary,#1E40AF),var(--accent,#3B82F6));border-radius:3px;transition:width .5s}
-.gl-hero-progress span{font-size:12px;font-weight:600;color:var(--text-muted,#64748b)}
+.gl-hero-gradient{background:linear-gradient(135deg,var(--primary,#1E40AF) 0%,var(--accent,#7C3AED) 100%);border-radius:16px;padding:24px;color:#fff}
+.gl-hero-click{cursor:pointer;transition:transform .15s,box-shadow .15s}
+.gl-hero-click:hover{transform:translateY(-2px);box-shadow:0 8px 28px rgba(30,64,175,.35)}
+.gl-hero-top h2{font-size:20px;font-weight:700;margin:0 0 14px}
+.gl-hero-body{display:flex;gap:16px;align-items:flex-start}
+.gl-hero-thumb{width:110px;height:72px;object-fit:cover;border-radius:10px;flex-shrink:0;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+.gl-hero-info{flex:1;min-width:0}
+.gl-hero-badge{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;background:rgba(255,255,255,.2);padding:3px 10px;border-radius:20px;margin-bottom:6px}
+.gl-hero-info h3{font-size:17px;font-weight:600;margin:0 0 4px}
+.gl-hero-info p{font-size:13px;opacity:.8;margin:0;line-height:1.4}
+.gl-hero-btn{display:inline-block;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3);color:#fff;padding:7px 18px;border-radius:8px;font-size:13px;font-weight:600;text-decoration:none;margin-top:10px;transition:background .15s}
+.gl-hero-btn:hover{background:rgba(255,255,255,.3)}
+.gl-hero-prog{display:flex;align-items:center;gap:8px;margin-top:10px}
+.gl-hero-prog-bar{flex:1;height:6px;background:rgba(255,255,255,.2);border-radius:3px;overflow:hidden}
+.gl-hero-prog-fill{height:100%;background:#fff;border-radius:3px;transition:width .5s}
+.gl-hero-prog span{font-size:12px;font-weight:700;opacity:.9}
 
 /* Content Grid */
-.gl-dash-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px}
+.gl-dash-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .gl-dash-section{overflow:hidden}
 .gl-dash-section .card-header h3{font-size:15px;margin:0}
 
@@ -112,27 +104,34 @@
 .gl-dash-webinar h4{font-size:15px;font-weight:600;margin:0 0 4px;color:var(--text,#1e293b)}
 .gl-dash-webinar-date{font-size:13px;font-weight:600;color:var(--primary,#1E40AF);margin:0 0 6px}
 
-/* Quick Actions */
-.gl-dash-quick{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.gl-dash-quick-btn{display:flex;align-items:center;gap:6px;padding:10px 14px;border-radius:10px;background:var(--bg-secondary,#f8fafc);border:1px solid var(--border,#e2e8f0);color:var(--text,#1e293b);font-size:13px;font-weight:500;text-decoration:none;transition:all .15s}
-.gl-dash-quick-btn:hover{background:var(--primary,#1E40AF);color:#fff;border-color:var(--primary,#1E40AF)}
-.gl-dash-quick-btn svg{width:16px;height:16px}
+/* Action Cards (immer sichtbar) */
+.gl-dash-action-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.gl-dash-action-card{display:flex;align-items:center;gap:12px;padding:16px;border-radius:12px;background:var(--bg-card,#fff);border:1px solid var(--border,#e2e8f0);text-decoration:none;color:var(--text,#1e293b);transition:all .15s}
+.gl-dash-action-card:hover{border-color:var(--primary,#1E40AF);box-shadow:0 4px 16px rgba(0,0,0,.06);transform:translateY(-2px)}
+.gl-dash-action-icon{width:42px;height:42px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0}
+.gl-dash-action-card strong{display:block;font-size:14px;font-weight:600}
+.gl-dash-action-card span{display:block;font-size:12px;color:var(--text-muted,#64748b);margin-top:1px}
 
 /* Skeleton */
-.skeleton-box{background:linear-gradient(90deg,var(--border,#e2e8f0) 25%,var(--bg-secondary,#f1f5f9) 50%,var(--border,#e2e8f0) 75%);background-size:200% 100%;animation:gl-shimmer 1.5s infinite;border-radius:14px;min-height:80px}
+.skeleton-box{background:linear-gradient(90deg,var(--border,#e2e8f0) 25%,var(--bg-secondary,#f1f5f9) 50%,var(--border,#e2e8f0) 75%);background-size:200% 100%;animation:gl-shimmer 1.5s infinite;border-radius:14px}
 @keyframes gl-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 
 /* ═══ DASHBOARD MOBILE ═══ */
+@media(max-width:768px){
+    .gl-dash-action-grid{grid-template-columns:1fr 1fr}
+}
 @media(max-width:640px){
     .gl-welcome-inner{flex-direction:column}
     .gl-welcome-video{flex:none;width:100%}
     .gl-dash-grid{grid-template-columns:1fr}
-    .gl-hero-course,.gl-hero-featured{flex-direction:column}
-    .gl-hero-img{width:100%;height:auto;max-height:140px}
-    .gl-dash-hero-card{padding:16px}
+    .gl-hero-body{flex-direction:column}
+    .gl-hero-thumb{width:100%;height:auto;max-height:140px}
+    .gl-hero-gradient{padding:18px}
+    .gl-dash-action-grid{grid-template-columns:1fr}
+    .gl-dash-action-card{padding:14px}
 }
 
-/* ═══ ONBOARDING V2 (Chat-based) ═══ */
+/* ═══ ONBOARDING V2 ═══ */
 .gl-onboard-chat{max-width:640px;margin:0 auto;padding:20px;display:flex;flex-direction:column;height:calc(100vh - 80px)}
 .gl-onboard-header{text-align:center;padding:20px 0}
 .gl-onboard-header h1{font-size:28px;font-weight:800;margin:0 0 6px}
