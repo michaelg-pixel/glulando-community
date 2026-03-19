@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Branding Controller v1.4
+ * glulando.de — Branding Controller v1.5
+ * v1.5: + Dashboard Config (Welcome Video/Text, Featured Content)
  * v1.4: + Push-Banner Customization (Farben, Texte, Emoji, Bild)
  */
 
@@ -30,13 +31,16 @@ class BrandingController
                     push_banner_enabled, push_banner_title, push_banner_text,
                     push_banner_btn_text, push_banner_btn_emoji, push_banner_bg_color,
                     push_banner_text_color, push_banner_btn_color, push_banner_btn_text_color,
-                    push_banner_image_url, push_banner_icon
+                    push_banner_image_url, push_banner_icon,
+                    dashboard_welcome_video, dashboard_welcome_text, dashboard_featured_json
              FROM webapps WHERE id = ?", [$wid]);
         if (empty($row)) { Response::error('WebApp nicht gefunden.', 404); return; }
 
         $b = $row[0];
         $b->footer_links = json_decode($b->footer_links ?: '[]', false);
         $b->social_links = json_decode($b->social_links ?: '{}', false);
+        $b->dashboard_featured = json_decode($b->dashboard_featured_json ?: '{}', false);
+        unset($b->dashboard_featured_json);
         $b->dark_mode = (bool)$b->dark_mode;
         $b->push_banner_enabled = (bool)($b->push_banner_enabled ?? true);
 
@@ -60,10 +64,10 @@ class BrandingController
             $sets[] = "name = ?"; $vals[] = $name;
         }
 
-        foreach (['logo_url','favicon_url','login_bg_url','push_banner_image_url'] as $f) {
+        foreach (['logo_url','favicon_url','login_bg_url','push_banner_image_url','dashboard_welcome_video'] as $f) {
             if (isset($data[$f])) {
                 $v = trim($data[$f]);
-                if ($v !== '' && !$this->isValidImageUrl($v)) {
+                if ($v !== '' && !$this->isValidMediaUrl($v)) {
                     Response::error("Ungueltige URL fuer {$f}.", 422); return;
                 }
                 $sets[] = "{$f} = ?"; $vals[] = $v ?: null;
@@ -110,11 +114,29 @@ class BrandingController
             $sets[] = "social_links = ?"; $vals[] = json_encode($social, JSON_UNESCAPED_UNICODE);
         }
 
+        // Dashboard Featured Content (JSON)
+        if (isset($data['dashboard_featured'])) {
+            $feat = $data['dashboard_featured'];
+            if (is_array($feat) && !empty($feat['type'])) {
+                $clean = [
+                    'type'        => mb_substr($feat['type'] ?? '', 0, 50),
+                    'title'       => mb_substr($feat['title'] ?? '', 0, 200),
+                    'description' => mb_substr($feat['description'] ?? '', 0, 500),
+                    'link'        => mb_substr($feat['link'] ?? '', 0, 500),
+                    'image_url'   => mb_substr($feat['image_url'] ?? '', 0, 500),
+                ];
+                $sets[] = "dashboard_featured_json = ?";
+                $vals[] = json_encode($clean, JSON_UNESCAPED_UNICODE);
+            } else {
+                $sets[] = "dashboard_featured_json = ?"; $vals[] = null;
+            }
+        }
+
         // Text fields with max lengths
         $textFields = [
             'welcome_message' => 500, 'sender_name' => 100, 'onboarding_text' => 500,
             'push_banner_title' => 200, 'push_banner_text' => 500,
-            'push_banner_btn_text' => 100
+            'push_banner_btn_text' => 100, 'dashboard_welcome_text' => 500
         ];
         foreach ($textFields as $f => $max) {
             if (isset($data[$f])) {
@@ -156,10 +178,16 @@ class BrandingController
         Response::success(['message' => 'Branding gespeichert.']);
     }
 
-    private function isValidImageUrl(string $v): bool
+    private function isValidMediaUrl(string $v): bool
     {
         if (filter_var($v, FILTER_VALIDATE_URL)) return true;
         if (preg_match('#^/uploads/[a-zA-Z0-9_./-]+$#', $v)) return true;
         return false;
+    }
+
+    // Alias für Abwärtskompatibilität
+    private function isValidImageUrl(string $v): bool
+    {
+        return $this->isValidMediaUrl($v);
     }
 }
