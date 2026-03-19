@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v2.4
+ * glulando — Admin Engagement Routes v2.5
+ * + v2.5: Behavioral AI Engine (rules CRUD, stats, seed)
  * + v2.4: Referral-Programm (Admin settings + Member overview)
  */
 
@@ -16,8 +17,16 @@ use Glulando\Controllers\TelephonyController;
 use Glulando\Controllers\SpacesController;
 use Glulando\Controllers\CommunityAiController;
 use Glulando\Controllers\ReferralController;
+use Glulando\Controllers\BehavioralController;
 
 return function ($r) {
+    // Behavioral AI Engine
+    $r->get('/behavioral/rules', [BehavioralController::class, 'list']);
+    $r->post('/behavioral/seed', [BehavioralController::class, 'seed']);
+    $r->patch('/behavioral/rules/{id}', [BehavioralController::class, 'update']);
+    $r->delete('/behavioral/rules/{id}', [BehavioralController::class, 'delete']);
+    $r->get('/behavioral/stats', [BehavioralController::class, 'stats']);
+
     // Community Spaces
     $r->get('/spaces', [SpacesController::class, 'adminList']);
     $r->post('/spaces', [SpacesController::class, 'adminCreate']);
