@@ -1,6 +1,6 @@
 /**
- * glulando — Admin Community AI v1.3
- * v1.3: KI immer aktiv — Admin steuert nur Verhalten, nicht ob KI existiert
+ * glulando — Admin Community AI v1.4
+ * v1.4: KPI-Labels ausgeschrieben (30T → letzte 30 Tage)
  * Route: /admin/community-ai
  * Max 300 Zeilen, mobil optimiert
  */
@@ -46,8 +46,8 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
         <!-- KPI -->
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:20px;">
             <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">💎 Guthaben</div><div style="font-size:22px;font-weight:700">${balance}</div></div>
-            <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">🤖 KI-Kommentare 30T</div><div style="font-size:22px;font-weight:700">${totalComments}</div></div>
-            <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">💎 Verbrauch 30T</div><div style="font-size:22px;font-weight:700">${totalCredits}</div></div>
+            <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">🤖 KI-Kommentare</div><div style="font-size:22px;font-weight:700">${totalComments}</div><div class="text-xs text-muted">letzte 30 Tage</div></div>
+            <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">💎 Verbrauch</div><div style="font-size:22px;font-weight:700">${totalCredits}</div><div class="text-xs text-muted">letzte 30 Tage</div></div>
         </div>
 
         <!-- AUTO-REPLY MODUS -->
