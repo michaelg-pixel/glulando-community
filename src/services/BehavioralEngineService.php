@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Behavioral AI Engine v1.3
+ * glulando.de — Behavioral AI Engine v1.4
+ * v1.4: Referral-Trigger via ReferralAutomationService
  * v1.3: Fix GROUP BY in qFirstCourse (only_full_group_by)
  * Proaktive KI-Reaktionen basierend auf Member-Verhalten.
  */
@@ -12,6 +13,7 @@ class BehavioralEngineService
 {
     private Database $db;
     private array $stats = ['checked' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0];
+    private ?ReferralAutomationService $referralSvc = null;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -45,6 +47,11 @@ class BehavioralEngineService
 
     private function findUsers(int $w, string $type, array $c): array
     {
+        // Referral-Trigger an spezialisierten Service delegieren
+        if (str_starts_with($type, 'referral_')) {
+            return $this->getReferralSvc()->findEligible($w, $type, $c);
+        }
+
         return match($type) {
             'inactive_days'        => $this->qInactive($w, (int)($c['days'] ?? 3)),
             'course_paused'        => $this->qCoursePaused($w, (int)($c['days'] ?? 3), (int)($c['min_pct'] ?? 30), (int)($c['max_pct'] ?? 70)),
@@ -224,33 +231,43 @@ class BehavioralEngineService
         $msg = $this->personalize($rule->message_template, $user);
         $name = $user->first_name ?: $user->name ?: 'Member';
         $ok = false;
+
         try {
-            switch ($rule->action_type) {
-                case 'push':
-                    $push = new PushService();
-                    $payload = ['title' => $this->personalize($rule->title, $user), 'body' => $msg, 'url' => '/dashboard'];
-                    if (!empty($rule->image_url)) $payload['image'] = $rule->image_url;
-                    $r = $push->sendToUser((int)$user->user_id, $wid, $payload);
-                    $ok = ($r['sent'] ?? 0) > 0;
-                    break;
-                case 'chat':
-                    $this->db->insert(
-                        "INSERT INTO chat_messages (webapp_id, user_id, role, content, model, created_at) VALUES (?, ?, 'assistant', ?, 'behavioral-engine', NOW())",
-                        [$wid, $user->user_id, $msg]
-                    );
-                    $ok = true;
-                    break;
-                case 'email':
-                    $mail = new MailService();
-                    $subject = $this->personalize($rule->title, $user);
-                    $mail->sendRaw($user->email, $name, $subject, "<p>{$msg}</p>", $wid);
-                    $ok = true;
-                    break;
+            // Referral-Regeln: Combo-Send (Push → /chat + Chat-Injection)
+            if ($rule->category === 'referral') {
+                $ok = $this->getReferralSvc()->sendReferralNudge(
+                    (int)$user->user_id, $wid,
+                    $this->personalize($rule->title, $user), $msg, $user
+                );
+            } else {
+                switch ($rule->action_type) {
+                    case 'push':
+                        $push = new PushService();
+                        $payload = ['title' => $this->personalize($rule->title, $user), 'body' => $msg, 'url' => '/dashboard'];
+                        if (!empty($rule->image_url)) $payload['image'] = $rule->image_url;
+                        $r = $push->sendToUser((int)$user->user_id, $wid, $payload);
+                        $ok = ($r['sent'] ?? 0) > 0;
+                        break;
+                    case 'chat':
+                        $this->db->insert(
+                            "INSERT INTO chat_messages (webapp_id, user_id, role, content, model, created_at) VALUES (?, ?, 'assistant', ?, 'behavioral-engine', NOW())",
+                            [$wid, $user->user_id, $msg]
+                        );
+                        $ok = true;
+                        break;
+                    case 'email':
+                        $mail = new MailService();
+                        $subject = $this->personalize($rule->title, $user);
+                        $mail->sendRaw($user->email, $name, $subject, "<p>{$msg}</p>", $wid);
+                        $ok = true;
+                        break;
+                }
             }
         } catch (\Throwable $e) {
             echo "  Behavioral #{$rule->id} user {$user->user_id}: " . $e->getMessage() . "\n";
             return false;
         }
+
         if ($ok) {
             $ctx = json_encode(['name' => $name, 'course' => $user->course_title ?? null, 'progress' => $user->progress ?? null], JSON_UNESCAPED_UNICODE);
             $this->db->insert(
@@ -259,6 +276,12 @@ class BehavioralEngineService
             );
         }
         return $ok;
+    }
+
+    private function getReferralSvc(): ReferralAutomationService
+    {
+        if (!$this->referralSvc) $this->referralSvc = new ReferralAutomationService();
+        return $this->referralSvc;
     }
 
     private function personalize(string $tpl, object $u): string
@@ -292,6 +315,9 @@ class BehavioralEngineService
             ['never_bought','credits','Noch nie Credits gekauft','Sanfter Upsell fuer aktive Free-User','never_bought_active','{}','chat','Du nutzt die Plattform richtig gut, {name}! Mit Credits koenntest du noch viel mehr rausholen.',336],
             ['streak_7d','positive','7-Tage Login-Streak','Positive Verstaerkung fuer Disziplin','login_streak','{"days":7}','push','{name}, 7 Tage am Stueck dabei! Deine Disziplin zahlt sich aus.',168],
             ['first_course','positive','Erster Kurs gestartet','Motivation beim Kurs-Start','first_course_started','{}','chat','Super, {name}! Du hast deinen ersten Kurs gestartet: "{course_title}". Ich begleite dich durch jede Lektion!',168],
+            ['referral_milestone','referral','Referral nach Meilenstein','Nach Kurs-Abschluss oder Streak Referral empfehlen','referral_milestone','{"min_courses_completed":1}','push','Hey {name}, du rockst das! Verdiene Credits durch Empfehlungen!',720],
+            ['referral_social_active','referral','Referral fuer aktive Poster','Aktive Community-Member als Empfehler','referral_social_active','{"min_posts":3,"days":14}','push','{name}, teile das Erlebnis und verdiene Credits!',720],
+            ['referral_happy_user','referral','Referral fuer Langzeit-User','Zufriedene User empfehlen gerne','referral_happy_user','{"min_days":14,"min_sessions":7}','push','{name}, kennst du jemanden der profitieren koennte?',720],
         ];
         $cnt = 0;
         foreach ($rules as $r) {
