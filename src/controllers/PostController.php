@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Post Controller v2.8
+ * glulando.de — Post Controller v2.9
+ * v2.9: + Credit-Check fuer Bild- und Video-Uploads in Posts
  * v2.8: + Space Auto-Reply Hook (KI antwortet auf Member-Fragen)
  * v2.7: + space_id support — posts can belong to a Space
  */
@@ -11,6 +12,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MemberActivityHooks;
 use Glulando\Services\SpaceAutoReplyService;
+use Glulando\Services\CreditService;
 
 class PostController
 {
@@ -29,7 +31,6 @@ class PostController
         $offset = ($page - 1) * $limit;
         $search = trim($_GET['search'] ?? '');
 
-        // Community feed shows only posts WITHOUT space_id
         $where = 'p.webapp_id = ? AND p.space_id IS NULL'; $binds = [$webapp->id];
         if ($search !== '') { $where .= ' AND p.content LIKE ?'; $binds[] = '%' . $search . '%'; }
 
@@ -143,6 +144,22 @@ class PostController
         if (!in_array($mediaType, ['image', 'video', 'none'])) $mediaType = 'none';
         if ($mediaType !== 'none' && empty($mediaUrl)) $mediaType = 'none';
 
+        // Credit-Check fuer Bild- und Video-Uploads
+        $credits = new CreditService();
+        $creditsUsed = 0;
+        if (!empty($imageUrl)) {
+            $cost = $credits->getCost('post_image_upload', $webapp->id);
+            if (!$credits->webappHasCredits($webapp->id, $cost)) {
+                Response::error("Nicht genug Credits fuer Bild-Upload ({$cost} benoetigt).", 402); return;
+            }
+        }
+        if ($mediaType === 'video' && !empty($mediaUrl)) {
+            $cost = $credits->getCost('post_video_upload', $webapp->id);
+            if (!$credits->webappHasCredits($webapp->id, $cost)) {
+                Response::error("Nicht genug Credits fuer Video-Upload ({$cost} benoetigt).", 402); return;
+            }
+        }
+
         // Validate space_id if provided
         if ($spaceId) {
             $space = $this->db->queryOne("SELECT id, access_type FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$spaceId, $webapp->id]);
@@ -157,6 +174,20 @@ class PostController
             [$webapp->id, $user->sub, $spaceId, $content, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]
         );
 
+        // Credits abziehen nach erfolgreichem Insert
+        try {
+            if (!empty($imageUrl)) {
+                $credits->deductWebapp($webapp->id, 'post_image_upload', "Bild-Upload Post #{$postId}");
+                $creditsUsed += $credits->getCost('post_image_upload', $webapp->id);
+            }
+            if ($mediaType === 'video' && !empty($mediaUrl)) {
+                $credits->deductWebapp($webapp->id, 'post_video_upload', "Video-Upload Post #{$postId}");
+                $creditsUsed += $credits->getCost('post_video_upload', $webapp->id);
+            }
+        } catch (\Throwable $e) {
+            error_log("Post #{$postId} credit deduct: " . $e->getMessage());
+        }
+
         if (!empty($content)) {
             MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content);
         }
@@ -167,7 +198,7 @@ class PostController
         }
 
         $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
-        Response::success(['post' => $this->formatPost($post, $user->sub, null, [])], 'Post erstellt', 201);
+        Response::success(['post' => $this->formatPost($post, $user->sub, null, []), 'credits_used' => $creditsUsed], 'Post erstellt', 201);
     }
 
     public function show(array $params): void
