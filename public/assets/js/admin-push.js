@@ -1,18 +1,20 @@
 /**
  * glulando — Admin Push Notifications UI
  * Route: /admin/push
- * 20260319-v002 — image + action buttons support
+ * 20260319-v003 — image upload button + action buttons
  */
 
 async function PageAdminPush(_, el) {
     Layout.setTitle('Push-Nachrichten');
+    let pushImageUrl = '';
+
     el.innerHTML = `
     <div class="flex justify-between items-center mb-4">
         <h1 class="page-title" style="margin:0">Push-Nachrichten</h1>
         <div id="push-stats-badge" class="badge badge-neutral">Lade...</div>
     </div>
 
-    <div class="kpi-grid mb-6" id="push-stats">
+    <div class="kpi-grid mb-6">
         <div class="card kpi-card"><div class="kpi-label">Abonnenten</div><div class="kpi-value" id="ps-total">-</div></div>
     </div>
 
@@ -42,13 +44,31 @@ async function PageAdminPush(_, el) {
                     <input class="form-input" id="push-url" placeholder="z.B. /webinars/5 oder https://...">
                 </div>
 
-                <!-- Bild -->
+                <!-- Bild-Upload -->
                 <div class="form-group">
-                    <label class="form-label">Bild-URL (optional)</label>
-                    <input class="form-input" id="push-image" placeholder="https://... (JPG/PNG, ideal 1350x900)">
-                    <div class="text-sm text-muted mt-1">Grosses Bild in der Notification (Chrome, Edge, Android)</div>
-                    <div id="push-image-preview" class="mt-2 hidden" style="border-radius:8px;overflow:hidden;max-width:300px;">
-                        <img id="push-image-img" src="" style="width:100%;display:block;" alt="Vorschau">
+                    <label class="form-label">Bild (optional)</label>
+                    <div id="push-img-upload-area">
+                        <input type="file" id="push-img-file" accept="image/jpeg,image/png,image/webp"
+                            style="display:none">
+                        <button class="btn btn-secondary btn-sm" id="push-img-btn" type="button"
+                            style="display:flex;align-items:center;gap:6px;">
+                            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                                viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline
+                                points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                            Bild hochladen
+                        </button>
+                        <div class="text-sm text-muted mt-1">JPG, PNG oder WebP — ideal 720×480px, max 2 MB</div>
+                    </div>
+                    <div id="push-img-preview" style="display:none;margin-top:8px;">
+                        <div style="position:relative;display:inline-block;max-width:280px;border-radius:8px;overflow:hidden;border:1px solid var(--border, #333);">
+                            <img id="push-img-thumb" src="" style="width:100%;display:block;" alt="Push-Bild">
+                            <button id="push-img-remove" type="button" style="
+                                position:absolute;top:6px;right:6px;
+                                background:rgba(0,0,0,.7);color:#fff;border:none;
+                                width:28px;height:28px;border-radius:50%;cursor:pointer;
+                                font-size:16px;display:flex;align-items:center;justify-content:center;
+                            ">&times;</button>
+                        </div>
                     </div>
                 </div>
 
@@ -58,21 +78,21 @@ async function PageAdminPush(_, el) {
                         <label class="form-label" style="margin:0">Action-Buttons (optional)</label>
                         <button class="btn btn-secondary btn-xs" id="push-toggle-actions" type="button">+ Buttons</button>
                     </div>
-                    <div id="push-actions-wrap" class="hidden" style="display:none;">
-                        <div class="text-sm text-muted mb-2">Max. 2 Buttons — funktioniert auf Chrome + Android</div>
-                        <div class="flex gap-2 mb-2">
-                            <input class="form-input" id="push-act1-title" placeholder="Button 1 Text" style="flex:1">
-                            <input class="form-input" id="push-act1-url" placeholder="Button 1 URL" style="flex:1">
+                    <div id="push-actions-wrap" style="display:none;">
+                        <div class="text-sm text-muted mb-2">Max. 2 Buttons (Chrome + Android)</div>
+                        <div class="flex gap-2 mb-2" style="flex-wrap:wrap;">
+                            <input class="form-input" id="push-act1-title" placeholder="Button 1 Text" style="flex:1;min-width:120px">
+                            <input class="form-input" id="push-act1-url" placeholder="Button 1 URL" style="flex:1;min-width:120px">
                         </div>
-                        <div class="flex gap-2">
-                            <input class="form-input" id="push-act2-title" placeholder="Button 2 Text" style="flex:1">
-                            <input class="form-input" id="push-act2-url" placeholder="Button 2 URL" style="flex:1">
+                        <div class="flex gap-2" style="flex-wrap:wrap;">
+                            <input class="form-input" id="push-act2-title" placeholder="Button 2 Text" style="flex:1;min-width:120px">
+                            <input class="form-input" id="push-act2-url" placeholder="Button 2 URL" style="flex:1;min-width:120px">
                         </div>
                     </div>
                 </div>
 
                 <button class="btn btn-primary btn-block" id="push-send-btn">Senden</button>
-                <div id="push-result" class="mt-3 hidden"></div>
+                <div id="push-result" class="mt-3"></div>
             </div>
         </div>
 
@@ -82,104 +102,122 @@ async function PageAdminPush(_, el) {
                 <button class="btn btn-secondary btn-sm push-tpl"
                     data-title="Neues Webinar"
                     data-body="Dein naechstes Webinar startet bald — sei dabei!"
-                    data-image=""
                     data-act1="Jetzt anmelden" data-act1url="/webinars">Webinar-Erinnerung</button>
                 <button class="btn btn-secondary btn-sm push-tpl"
                     data-title="Neuer Kurs verfuegbar"
                     data-body="Ein neuer Kurs wartet auf dich. Starte jetzt!"
-                    data-image=""
                     data-act1="Kurs ansehen" data-act1url="/courses">Neuer Kurs</button>
                 <button class="btn btn-secondary btn-sm push-tpl"
                     data-title="Dein Coach hat eine Nachricht"
-                    data-body="Dein KI-Coach hat einen Tipp fuer dich. Schau mal rein!"
-                    data-image="">Coach-Nachricht</button>
+                    data-body="Dein KI-Coach hat einen Tipp fuer dich. Schau mal rein!">Coach-Nachricht</button>
                 <button class="btn btn-secondary btn-sm push-tpl"
                     data-title="Credits fast leer"
                     data-body="Dein Credit-Guthaben ist niedrig. Sichere dir jetzt Nachschub!"
-                    data-image=""
                     data-act1="Credits kaufen" data-act1url="/credits">Credit-Warnung</button>
                 <button class="btn btn-secondary btn-sm push-tpl"
                     data-title="Community-Update"
-                    data-body="Es gibt neue Beitraege in der Community. Schau vorbei!"
-                    data-image="">Community-Update</button>
+                    data-body="Es gibt neue Beitraege in der Community. Schau vorbei!">Community-Update</button>
             </div>
             <div class="card-header mt-4"><h3>Tipps</h3></div>
             <div class="card-body text-sm text-muted">
                 <p style="margin-bottom:8px;">Kurze Titel (max. 40 Zeichen) funktionieren am besten.</p>
                 <p style="margin-bottom:8px;">Bilder erhoehen die Klickrate um bis zu 56% (Chrome/Android).</p>
-                <p style="margin-bottom:8px;">Optimale Bildgroesse: 1350×900px (2:1), JPG oder PNG.</p>
+                <p style="margin-bottom:8px;">Empfohlene Groesse: 720×480px (3:2), JPG oder PNG.</p>
                 <p>Sende nicht mehr als 1-2 Push pro Woche um Abmeldungen zu vermeiden.</p>
             </div>
         </div>
     </div>`;
 
-    // Stats laden
+    // --- Stats ---
     try {
         const stats = await GlPush.stats();
         document.getElementById('ps-total').textContent = stats.subscribers || 0;
         document.getElementById('push-stats-badge').textContent = (stats.subscribers || 0) + ' Abonnenten';
         document.getElementById('push-stats-badge').className = 'badge ' + (stats.subscribers > 0 ? 'badge-success' : 'badge-warning');
-    } catch (e) {
-        document.getElementById('ps-total').textContent = '?';
-    }
+    } catch (e) { document.getElementById('ps-total').textContent = '?'; }
 
-    // Zeichen-Counter
+    // --- Zeichen-Counter ---
     document.getElementById('push-body').addEventListener('input', e => {
         document.getElementById('push-chars').textContent = e.target.value.length;
     });
 
-    // Bild-Vorschau
-    document.getElementById('push-image').addEventListener('input', e => {
-        const url = e.target.value.trim();
-        const wrap = document.getElementById('push-image-preview');
-        const img = document.getElementById('push-image-img');
-        if (url && (url.startsWith('http') || url.startsWith('/'))) {
-            img.src = url;
-            img.onerror = () => { wrap.classList.add('hidden'); wrap.style.display = 'none'; };
-            img.onload = () => { wrap.classList.remove('hidden'); wrap.style.display = 'block'; };
-        } else {
-            wrap.classList.add('hidden'); wrap.style.display = 'none';
+    // --- Bild-Upload ---
+    const fileInput = document.getElementById('push-img-file');
+    document.getElementById('push-img-btn').addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', async () => {
+        const file = fileInput.files[0];
+        if (!file) return;
+        if (file.size > 2 * 1024 * 1024) { Toast.error('Max. 2 MB'); fileInput.value = ''; return; }
+
+        const btn = document.getElementById('push-img-btn');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-sm"></span> Hochladen...';
+
+        try {
+            const token = typeof State !== 'undefined' ? State.token : localStorage.getItem('gl_token');
+            const fd = new FormData();
+            fd.append('file', file);
+            fd.append('purpose', 'push');
+            const res = await fetch('/api/v1/upload/image', {
+                method: 'POST', headers: { 'Authorization': 'Bearer ' + token }, body: fd
+            });
+            const json = await res.json();
+            const url = json?.data?.url || json?.url;
+            if (!url) throw new Error(json?.message || 'Upload fehlgeschlagen');
+
+            pushImageUrl = url;
+            document.getElementById('push-img-thumb').src = url;
+            document.getElementById('push-img-preview').style.display = 'block';
+            document.getElementById('push-img-upload-area').style.display = 'none';
+            Toast.success('Bild hochgeladen');
+        } catch (e) {
+            Toast.error('Upload fehlgeschlagen: ' + e.message);
         }
+        btn.disabled = false;
+        btn.innerHTML = '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Bild hochladen';
+        fileInput.value = '';
     });
 
-    // Action-Buttons Toggle
+    document.getElementById('push-img-remove').addEventListener('click', () => {
+        pushImageUrl = '';
+        document.getElementById('push-img-thumb').src = '';
+        document.getElementById('push-img-preview').style.display = 'none';
+        document.getElementById('push-img-upload-area').style.display = 'block';
+    });
+
+    // --- Action-Buttons Toggle ---
     document.getElementById('push-toggle-actions').addEventListener('click', () => {
         const w = document.getElementById('push-actions-wrap');
         const btn = document.getElementById('push-toggle-actions');
-        if (w.style.display === 'none') {
-            w.style.display = 'block'; w.classList.remove('hidden'); btn.textContent = '− Buttons';
-        } else {
-            w.style.display = 'none'; w.classList.add('hidden'); btn.textContent = '+ Buttons';
-        }
+        const open = w.style.display === 'none';
+        w.style.display = open ? 'block' : 'none';
+        btn.textContent = open ? '− Buttons' : '+ Buttons';
     });
 
-    // Vorlagen
+    // --- Vorlagen ---
     document.getElementById('push-templates').addEventListener('click', e => {
         const btn = e.target.closest('.push-tpl');
         if (!btn) return;
         document.getElementById('push-title').value = btn.dataset.title || '';
         document.getElementById('push-body').value = btn.dataset.body || '';
         document.getElementById('push-chars').textContent = (btn.dataset.body || '').length;
-        document.getElementById('push-image').value = btn.dataset.image || '';
-        document.getElementById('push-image').dispatchEvent(new Event('input'));
         if (btn.dataset.act1) {
             document.getElementById('push-act1-title').value = btn.dataset.act1 || '';
             document.getElementById('push-act1-url').value = btn.dataset.act1url || '';
-            const w = document.getElementById('push-actions-wrap');
-            w.style.display = 'block'; w.classList.remove('hidden');
+            document.getElementById('push-actions-wrap').style.display = 'block';
             document.getElementById('push-toggle-actions').textContent = '− Buttons';
         }
     });
 
-    // Payload zusammenbauen
+    // --- Payload ---
     function buildPayload() {
         const payload = {
             title: document.getElementById('push-title').value.trim(),
             body:  document.getElementById('push-body').value.trim(),
             url:   document.getElementById('push-url').value.trim() || '/',
         };
-        const img = document.getElementById('push-image').value.trim();
-        if (img) payload.image = img;
+        if (pushImageUrl) payload.image = pushImageUrl;
 
         const act1t = document.getElementById('push-act1-title').value.trim();
         const act1u = document.getElementById('push-act1-url').value.trim();
@@ -192,16 +230,13 @@ async function PageAdminPush(_, el) {
         return payload;
     }
 
-    // Senden
+    // --- Senden ---
     document.getElementById('push-send-btn').addEventListener('click', async () => {
         const payload = buildPayload();
         const target = document.getElementById('push-target').value;
         const resultEl = document.getElementById('push-result');
 
-        if (!payload.title || !payload.body) {
-            Toast.error('Titel und Nachricht sind Pflichtfelder');
-            return;
-        }
+        if (!payload.title || !payload.body) { Toast.error('Titel und Nachricht sind Pflichtfelder'); return; }
 
         const btn = document.getElementById('push-send-btn');
         btn.disabled = true;
@@ -212,13 +247,11 @@ async function PageAdminPush(_, el) {
             if (target === 'self') {
                 result = await GlPush.testPush(payload);
             } else {
-                if (!confirm('Push an ALLE Abonnenten senden?')) {
-                    btn.disabled = false; btn.textContent = 'Senden'; return;
-                }
+                if (!confirm('Push an ALLE Abonnenten senden?')) { btn.disabled = false; btn.textContent = 'Senden'; return; }
                 result = await GlPush.broadcast(payload);
             }
 
-            resultEl.classList.remove('hidden');
+            resultEl.style.display = 'block';
             if (result.sent > 0) {
                 resultEl.innerHTML = `<div class="card" style="border-left:4px solid #22c55e;"><div class="card-body text-sm">${result.sent} Push gesendet${result.failed ? ', ' + result.failed + ' fehlgeschlagen' : ''}</div></div>`;
                 Toast.success(result.sent + ' Push gesendet!');
@@ -226,9 +259,7 @@ async function PageAdminPush(_, el) {
                 resultEl.innerHTML = `<div class="card" style="border-left:4px solid #f59e0b;"><div class="card-body text-sm">Keine Nachrichten gesendet. ${result.failed ? result.failed + ' fehlgeschlagen.' : 'Keine Abonnenten.'}</div></div>`;
                 Toast.error('Keine Push gesendet');
             }
-        } catch (e) {
-            Toast.error('Fehler beim Senden');
-        }
+        } catch (e) { Toast.error('Fehler beim Senden'); }
 
         btn.disabled = false; btn.textContent = 'Senden';
     });
