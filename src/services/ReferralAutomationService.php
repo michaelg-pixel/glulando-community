@@ -1,16 +1,13 @@
 <?php
 /**
- * glulando.de — ReferralAutomationService v1
- * KI-gesteuerte Referral-Empfehlungen via Push + Chat-Injection.
+ * glulando.de — ReferralAutomationService v2
+ * v2: Auto-Affiliate-Erstellung + Link direkt im Chat anzeigen
+ * v1: Basis Push+Chat Combo
  *
  * Flow: BehavioralEngine findet eligible Member → Push → /chat
- *       Gleichzeitig wird eine proaktive Chat-Nachricht injiziert,
- *       damit der KI-Agent sofort das Referral-Programm erklärt.
- *
- * Trigger:
- *   - referral_milestone:     Kurs abgeschlossen oder Login-Streak
- *   - referral_social_active: Aktive Community-Poster
- *   - referral_happy_user:    Langzeit-Nutzer mit regelmäßiger Aktivität
+ *       Service erstellt automatisch Affiliate-Eintrag (falls noetig)
+ *       Chat-Injection zeigt den persoenlichen Link direkt an.
+ *       KI-Agent kennt den Link und kann Follow-Up-Fragen beantworten.
  */
 
 namespace Glulando\Services;
@@ -28,13 +25,8 @@ class ReferralAutomationService
         $this->push = new PushService();
     }
 
-    /**
-     * Wird vom BehavioralEngineService aufgerufen.
-     * Gibt eligible User-Liste zurück basierend auf trigger_type.
-     */
     public function findEligible(int $wid, string $triggerType, array $cfg): array
     {
-        // Nur wenn Referral-Programm aktiv
         $rs = $this->db->query(
             "SELECT enabled FROM referral_settings WHERE webapp_id = ?", [$wid]
         );
@@ -49,22 +41,26 @@ class ReferralAutomationService
     }
 
     /**
-     * Combo-Send: Push-Nachricht + Chat-Injection.
-     * Push leitet zu /chat, dort wartet schon die KI-Nachricht.
+     * Combo-Send: Push → /chat + Chat-Injection MIT Link.
+     * Erstellt automatisch den Affiliate-Eintrag falls noetig.
      */
     public function sendReferralNudge(int $userId, int $wid, string $title, string $body, object $user): bool
     {
         $name = $user->first_name ?: $user->name ?: 'du';
 
-        // 1) Chat-Nachricht injizieren (KI-Agent erklärt Referral)
-        $chatMsg = $this->buildChatMessage($userId, $wid, $name);
+        // Auto-Affiliate erstellen + Link generieren
+        $linkData = $this->ensureAffiliateAndGetLink($userId, $wid);
+        if (!$linkData) return false;
+
+        // Chat-Nachricht MIT direktem Link injizieren
+        $chatMsg = $this->buildChatMessage($userId, $wid, $name, $linkData);
         $this->db->insert(
             "INSERT INTO chat_messages (webapp_id, user_id, agent_key, role, content, model, created_at)
              VALUES (?, ?, 'coach', 'assistant', ?, 'referral-automation', NOW())",
             [$wid, $userId, $chatMsg]
         );
 
-        // 2) Push-Nachricht mit Link zu /chat + Action-Buttons
+        // Push → /chat
         $payload = [
             'title'   => str_replace('{name}', $name, $title),
             'body'    => str_replace('{name}', $name, $body),
@@ -73,7 +69,7 @@ class ReferralAutomationService
             'tag'     => 'referral-nudge',
             'actions' => [
                 ['action' => 'open_chat', 'title' => 'Mehr erfahren'],
-                ['action' => 'later',     'title' => 'Später'],
+                ['action' => 'later',     'title' => 'Spaeter'],
             ],
             'actionUrls' => [
                 'open_chat' => '/chat',
@@ -86,8 +82,42 @@ class ReferralAutomationService
     }
 
     /**
-     * Prüft ob Member bereits am Referral-Programm teilnimmt.
+     * Erstellt Affiliate-Eintrag falls noetig, gibt Link-Daten zurueck.
      */
+    public function ensureAffiliateAndGetLink(int $userId, int $wid): ?array
+    {
+        $webapp = $this->db->query("SELECT subdomain FROM webapps WHERE id = ?", [$wid]);
+        $sub = $webapp[0]->subdomain ?? 'app';
+
+        // Bereits vorhanden?
+        $existing = $this->db->query(
+            "SELECT promo_code FROM affiliates WHERE user_id = ? AND webapp_id = ?",
+            [$userId, $wid]
+        );
+        if (!empty($existing)) {
+            $code = $existing[0]->promo_code;
+            return ['code' => $code, 'link' => "https://{$sub}.glulando.de/ref/{$code}"];
+        }
+
+        // Neuen Promo-Code generieren
+        $user = $this->db->query("SELECT first_name, last_name FROM users WHERE id = ?", [$userId]);
+        $base = strtolower(preg_replace('/[^a-z0-9]/', '', ($user[0]->first_name ?? '') . ($user[0]->last_name ?? '')));
+        $code = ($base ?: 'ref') . rand(100, 999);
+
+        for ($i = 0; $i < 10; $i++) {
+            $ex = $this->db->query("SELECT id FROM affiliates WHERE promo_code = ?", [$code]);
+            if (empty($ex)) break;
+            $code = ($base ?: 'ref') . rand(1000, 9999);
+        }
+
+        $this->db->insert(
+            "INSERT INTO affiliates (user_id, webapp_id, promo_code, status) VALUES (?, ?, ?, 'active')",
+            [$userId, $wid, $code]
+        );
+
+        return ['code' => $code, 'link' => "https://{$sub}.glulando.de/ref/{$code}"];
+    }
+
     public function isParticipating(int $userId, int $wid): bool
     {
         $r = $this->db->query(
@@ -97,9 +127,6 @@ class ReferralAutomationService
         return !empty($r);
     }
 
-    /**
-     * Holt Referral-Info für den KI-Agent System-Prompt.
-     */
     public function getReferralContext(int $userId, int $wid): ?array
     {
         $settings = $this->db->query(
@@ -134,7 +161,6 @@ class ReferralAutomationService
     // TRIGGER QUERIES
     // ════════════════════════════════════════════════
 
-    /** Kurs abgeschlossen oder 7+ Tage Streak */
     private function qMilestone(int $w, array $c): array
     {
         $minCourses = (int)($c['min_courses_completed'] ?? 1);
@@ -155,7 +181,6 @@ class ReferralAutomationService
         );
     }
 
-    /** Aktive Community-Poster */
     private function qSocialActive(int $w, array $c): array
     {
         $minPosts = (int)($c['min_posts'] ?? 3);
@@ -173,7 +198,6 @@ class ReferralAutomationService
         );
     }
 
-    /** Langzeit-Nutzer mit regelmäßiger Aktivität */
     private function qHappyUser(int $w, array $c): array
     {
         $minDays     = (int)($c['min_days'] ?? 14);
@@ -191,24 +215,27 @@ class ReferralAutomationService
     }
 
     // ════════════════════════════════════════════════
-    // CHAT MESSAGE BUILDER
+    // CHAT MESSAGE BUILDER — MIT DIREKTEM LINK
     // ════════════════════════════════════════════════
 
-    private function buildChatMessage(int $userId, int $wid, string $name): string
+    private function buildChatMessage(int $userId, int $wid, string $name, array $linkData): string
     {
         $settings = $this->db->query(
             "SELECT reward_credits, reward_xp FROM referral_settings WHERE webapp_id = ?", [$wid]
         );
         $credits = $settings[0]->reward_credits ?? 10;
         $xp      = $settings[0]->reward_xp ?? 50;
+        $link    = $linkData['link'];
 
         return "Hey {$name}! 🎉\n\n"
             . "Mir ist aufgefallen, dass du hier richtig gut vorankommst — das freut mich!\n\n"
-            . "Wusstest du, dass es ein **Empfehlungsprogramm** gibt? So funktioniert's:\n\n"
-            . "✅ Du teilst deinen persönlichen Link mit Freunden oder Kollegen\n"
-            . "✅ Für jede erfolgreiche Empfehlung bekommst du **{$credits} Credits** + **{$xp} XP**\n"
-            . "✅ Deinen Link findest du unter **Empfehlungen** im Menü\n\n"
-            . "Möchtest du, dass ich dir deinen persönlichen Empfehlungslink zeige? "
-            . "Oder hast du Fragen dazu, wie das genau funktioniert?";
+            . "Ich hab direkt deinen persoenlichen Empfehlungslink fuer dich erstellt:\n\n"
+            . "**Dein Link:** {$link}\n\n"
+            . "So funktioniert's:\n"
+            . "- Teile den Link per WhatsApp, Social Media oder E-Mail\n"
+            . "- Fuer jede Person die sich anmeldet bekommst du **{$credits} Credits** + **{$xp} XP**\n"
+            . "- Du kannst deine Stats jederzeit unter **Empfehlungen** im Menue sehen\n\n"
+            . "Der Link ist ab sofort aktiv — du kannst ihn direkt kopieren und teilen! "
+            . "Hast du Fragen dazu?";
     }
 }
