@@ -40,7 +40,7 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
 
         <!-- INFO -->
         <div class="card mb-4" style="border-left:4px solid var(--primary)"><div class="card-body" style="padding:14px 16px">
-            <p class="text-sm" style="margin:0">Die KI ist fester Bestandteil deiner Community. Deine Member koennen Posts mit KI verbessern, und du kannst mit dem 🤖-Button jederzeit KI-Kommentare auslösen. Hier steuerst du, <strong>wie</strong> die KI automatisch antwortet.</p>
+            <p class="text-sm" style="margin:0">Die KI ist fester Bestandteil deiner Community. Deine Member können Posts mit KI verbessern, und du kannst mit dem 🤖-Button jederzeit KI-Kommentare auslösen. Hier steuerst du, <strong>wie</strong> die KI automatisch antwortet.</p>
         </div></div>
 
         <!-- KPI -->
