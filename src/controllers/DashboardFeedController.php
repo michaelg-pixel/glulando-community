@@ -1,12 +1,7 @@
 <?php
 /**
- * glulando.de — DashboardFeedController v1.1
- * Liefert echte Coach-Daten statt KI-Tagesplan:
- * - Coach Welcome (Video/Text, einmalig)
- * - Nächster Kurs-Schritt (Continue where left off)
- * - Neueste Coach-Posts aus Spaces
- * - Nächstes Webinar
- * - Featured Content (vom Coach gepinnt)
+ * glulando.de — DashboardFeedController v1.2
+ * v1.2: Kein start_course mehr — nur continue_course wenn Member aktiv angefangen hat
  * v1.1: welcome_seen per DB-Query statt JWT
  */
 
@@ -57,8 +52,6 @@ class DashboardFeedController
         Response::success(null, 'OK');
     }
 
-    // ── Welcome (einmalig) ──────────────────────────
-
     private function getWelcome(int $uid, int $wid): ?array
     {
         $u = $this->db->queryOne("SELECT welcome_seen FROM users WHERE id = ?", [$uid]);
@@ -79,11 +72,12 @@ class DashboardFeedController
         ];
     }
 
-    // ── Nächster Kurs-Schritt ───────────────────────
-
+    /**
+     * Nur continue_course — kein erzwungener Kurs-Vorschlag.
+     * Zeigt nur etwas wenn der Member aktiv einen Kurs angefangen hat.
+     */
     private function getNextStep(int $uid, int $wid): ?array
     {
-        // Zuletzt bearbeiteten Kurs mit offenem Fortschritt
         $progress = $this->db->queryOne(
             "SELECT cp.course_id, cp.video_id, cp.progress_percent,
                     c.title as course_title, c.thumbnail_url
@@ -95,54 +89,32 @@ class DashboardFeedController
             [$uid, $wid]
         );
 
-        if ($progress) {
-            $nextVideo = $this->db->queryOne(
-                "SELECT cv.id, cv.title, cv.thumbnail_url
-                 FROM course_videos cv
-                 WHERE cv.course_id = ?
-                   AND cv.id NOT IN (
-                       SELECT CAST(video_id AS UNSIGNED) FROM course_progress
-                       WHERE user_id = ? AND course_id = ? AND completed = 1
-                   )
-                 ORDER BY cv.sort_order ASC LIMIT 1",
-                [$progress->course_id, $uid, $progress->course_id]
-            );
+        if (!$progress) return null;
 
-            return [
-                'type'          => 'continue_course',
-                'course_id'     => (int)$progress->course_id,
-                'course_title'  => $progress->course_title,
-                'thumbnail_url' => $progress->thumbnail_url,
-                'progress_pct'  => (float)$progress->progress_percent,
-                'next_video'    => $nextVideo ? [
-                    'id'    => (int)$nextVideo->id,
-                    'title' => $nextVideo->title,
-                ] : null,
-            ];
-        }
-
-        // Kein Fortschritt — ersten Kurs vorschlagen
-        $first = $this->db->queryOne(
-            "SELECT id, title, thumbnail_url, description
-             FROM courses WHERE webapp_id = ? AND status = 'published'
-             ORDER BY sort_order ASC, id ASC LIMIT 1",
-            [$wid]
+        $nextVideo = $this->db->queryOne(
+            "SELECT cv.id, cv.title
+             FROM course_videos cv
+             WHERE cv.course_id = ?
+               AND cv.id NOT IN (
+                   SELECT CAST(video_id AS UNSIGNED) FROM course_progress
+                   WHERE user_id = ? AND course_id = ? AND completed = 1
+               )
+             ORDER BY cv.sort_order ASC LIMIT 1",
+            [$progress->course_id, $uid, $progress->course_id]
         );
 
-        if ($first) {
-            return [
-                'type'          => 'start_course',
-                'course_id'     => (int)$first->id,
-                'course_title'  => $first->title,
-                'thumbnail_url' => $first->thumbnail_url,
-                'description'   => mb_substr($first->description ?? '', 0, 120),
-            ];
-        }
-
-        return null;
+        return [
+            'type'          => 'continue_course',
+            'course_id'     => (int)$progress->course_id,
+            'course_title'  => $progress->course_title,
+            'thumbnail_url' => $progress->thumbnail_url,
+            'progress_pct'  => (float)$progress->progress_percent,
+            'next_video'    => $nextVideo ? [
+                'id'    => (int)$nextVideo->id,
+                'title' => $nextVideo->title,
+            ] : null,
+        ];
     }
-
-    // ── Neueste Coach-Posts ─────────────────────────
 
     private function getRecentPosts(int $wid): array
     {
@@ -175,8 +147,6 @@ class DashboardFeedController
         }, $rows);
     }
 
-    // ── Nächstes Webinar ────────────────────────────
-
     private function getNextWebinar(int $wid): ?array
     {
         $w = $this->db->queryOne(
@@ -197,8 +167,6 @@ class DashboardFeedController
             'type'          => $w->type,
         ];
     }
-
-    // ── Featured Content ────────────────────────────
 
     private function getFeatured(int $wid): ?array
     {
