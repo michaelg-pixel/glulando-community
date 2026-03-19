@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v30
+ * glulando SPA — Sidebar Patches v31
+ * v31: + Behavioral AI Engine Link (/admin/behavioral)
  * v30: + Referral-Link (/admin/referral + /referral)
  */
 
@@ -49,6 +50,7 @@ const _sidebarPatchInterval = setInterval(() => {
             robot: s('<rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 11V3"/><circle cx="12" cy="3" r="1"/><path d="M7 15h.01M17 15h.01M7 19h10"/>'),
             bell: s('<path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/>'),
             link: s('<path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/>'),
+            brain: s('<path d="M12 2a7 7 0 00-7 7c0 3 2 5 4 6v3h6v-3c2-1 4-3 4-6a7 7 0 00-7-7z"/><line x1="9" y1="21" x2="15" y2="21"/>'),
         };
 
         sidebar.innerHTML = `
@@ -80,6 +82,7 @@ const _sidebarPatchInterval = setInterval(() => {
             ${nav('/admin', ic.chart, 'Admin-Panel')}
             ${nav('/admin/branding', brandingIcon(), 'Branding')}
             ${nav('/admin/push', ic.bell, 'Push-Nachrichten')}
+            ${nav('/admin/behavioral', ic.brain, 'KI-Verhalten')}
             ${nav('/admin/integrations', ic.plug, 'Integrationen')}
             ${nav('/admin/credits', ic.credit, 'Credits')}
             ${nav('/admin/referral', ic.link, 'Referral')}
@@ -100,6 +103,7 @@ const _sidebarPatchInterval = setInterval(() => {
     if (isAdmin && !sidebar.querySelector('a[href="/admin/upgrade"]')) { const r=sidebar.querySelector('a[href="/admin"]')||sidebar.querySelector('a[href="/admin/dashboard"]'); if(r)insertLink(r,'/admin/upgrade',upgradeIcon(),'Plan & Features',true); }
     if (isAdmin && !sidebar.querySelector('a[href="/admin/branding"]')) { const r=sidebar.querySelector('a[href="/admin/upgrade"]')||sidebar.querySelector('a[href="/admin"]'); if(r)insertLink(r,'/admin/branding',brandingIcon(),'Branding',true); }
     if (isAdmin && !sidebar.querySelector('a[href="/admin/push"]')) { const r=sidebar.querySelector('a[href="/admin/notifications"]')||sidebar.querySelector('a[href="/admin/settings"]'); if(r)insertLink(r,'/admin/push',bellIcon(),'Push-Nachrichten'); }
+    if (isAdmin && !sidebar.querySelector('a[href="/admin/behavioral"]')) { const r=sidebar.querySelector('a[href="/admin/push"]')||sidebar.querySelector('a[href="/admin/notifications"]'); if(r)insertLink(r,'/admin/behavioral',behavioralIcon(),'KI-Verhalten',true); }
     if (!sidebar.querySelector('a[href="/admin/landing-pages"]')) { const r=sidebar.querySelector('a[href="/admin/vsls"]')||sidebar.querySelector('a[href="/admin/webinars"]')||sidebar.querySelector('a[href="/admin/courses"]'); if(r)insertLink(r,'/admin/landing-pages',pageIcon(),'Landing Pages',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/quizzes"]')) { const r=sidebar.querySelector('a[href="/admin/courses"]'); if(r)insertLink(r,'/admin/quizzes',quizIcon(),'Quizze',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/gamification"]')) { const r=sidebar.querySelector('a[href="/admin/analytics"]')||sidebar.querySelector('a[href="/admin/support"]'); if(r)insertLink(r,'/admin/gamification',trophyIcon(),'Gamification',true); }
@@ -139,6 +143,7 @@ function calendarIcon(){return _s('<rect x="3" y="4" width="18" height="18" rx="
 function postCalIcon(){return _s('<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><circle cx="12" cy="15" r="2"/>');}
 function bellIcon(){return _s('<path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/>');}
 function brainIcon(){return _s('<path d="M12 2a7 7 0 0 0-7 7c0 3 2 5 4 6v3h6v-3c2-1 4-3 4-6a7 7 0 0 0-7-7z"/><line x1="9" y1="21" x2="15" y2="21"/>');}
+function behavioralIcon(){return _s('<path d="M12 2a7 7 0 0 0-7 7c0 3 2 5 4 6v3h6v-3c2-1 4-3 4-6a7 7 0 0 0-7-7z"/><line x1="9" y1="21" x2="15" y2="21"/><path d="M8 9h.01M12 9h.01M16 9h.01"/>');}
 function targetIcon(){return _s('<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>');}
 function pageIcon(){return _s('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>');}
 function creditIcon(){return _s('<circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><line x1="12" y1="6" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="18"/>');}
