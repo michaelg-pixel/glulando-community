@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — SuperAdmin Credit Cost Controller
+ * glulando.de — SuperAdmin Credit Cost Controller v1.1
+ * v1.1: bulkUpdate setzt min_credits = credits_required (Admin kann nie billiger)
  * GET  /superadmin/credit-costs       → Alle Feature-Kosten
  * PATCH /superadmin/credit-costs      → Bulk-Update Credits + active
  * POST /superadmin/credit-costs       → Neues Feature anlegen
@@ -49,6 +50,8 @@ class SuperAdminCreditCostController
 
     /**
      * PATCH /superadmin/credit-costs — Bulk-Update
+     * Setzt credits_required UND min_credits synchron.
+     * Admin kann nie unter SuperAdmin-Default gehen.
      */
     public function bulkUpdate(array $params = []): void
     {
@@ -68,11 +71,22 @@ class SuperAdminCreditCostController
             $credits = max(0, (int) ($item['credits_required'] ?? 0));
             $active  = !empty($item['active']) ? 1 : 0;
 
+            // min_credits = credits_required → Admin kann nie billiger machen
             $this->db->execute(
-                "UPDATE credit_costs SET credits_required = ?, active = ?, updated_at = NOW()
+                "UPDATE credit_costs
+                 SET credits_required = ?, min_credits = ?, active = ?, updated_at = NOW()
                  WHERE feature_key = ?",
-                [$credits, $active, $key]
+                [$credits, $credits, $active, $key]
             );
+
+            // Falls Admins ein Override haben das jetzt unter dem neuen Minimum liegt → korrigieren
+            $this->db->execute(
+                "UPDATE webapp_credit_costs
+                 SET credits_override = ?, min_credits = ?, margin_pct = ROUND((? * 0.09 - api_cost_eur) / (? * 0.09) * 100, 1)
+                 WHERE feature_key = ? AND credits_override < ?",
+                [$credits, $credits, $credits, $credits, $key, $credits]
+            );
+
             $updated++;
         }
 
@@ -88,7 +102,7 @@ class SuperAdminCreditCostController
 
         $key      = trim($data['feature_key'] ?? '');
         $category = trim($data['category'] ?? 'other');
-        $credits  = max(0, (int) ($data['credits_required'] ?? 1));
+        $credits  = max(1, (int) ($data['credits_required'] ?? 1));
         $apiCost  = max(0, (float) ($data['api_cost_eur'] ?? 0));
         $desc     = trim($data['description'] ?? '');
         $providers = trim($data['api_providers'] ?? '');
@@ -107,12 +121,11 @@ class SuperAdminCreditCostController
             return;
         }
 
-        $minCredits = max(1, (int) ceil($apiCost / 0.09));
-
+        // min_credits = credits_required
         $this->db->execute(
             "INSERT INTO credit_costs (feature_key, category, credits_required, api_cost_eur, min_credits, description, api_providers, active)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            [$key, $category, $credits, $apiCost, $minCredits, $desc, $providers, $active]
+            [$key, $category, $credits, $apiCost, $credits, $desc, $providers, $active]
         );
 
         Response::success(['message' => "Feature '{$key}' angelegt.", 'feature_key' => $key], 201);
