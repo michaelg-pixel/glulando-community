@@ -1,5 +1,5 @@
 {
-  "version": "20260319-v305",
+  "version": "20260319-v306",
   "scripts": [
     "impersonate-pickup.js",
     "app.js",
