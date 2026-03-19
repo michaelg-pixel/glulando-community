@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Behavioral AI Engine v1.1
- * v1.1: Umlaute in Seed-Daten korrigiert
+ * glulando.de — Behavioral AI Engine v1.2
+ * v1.2: Fix ambiguous user_id in qActiveWeek subquery
  * Proaktive KI-Reaktionen basierend auf Member-Verhalten.
  * Prüft: Inaktivität, Kurs-Abbruch, Community, Credits, Positive Verstärkung.
  */
@@ -29,7 +29,12 @@ class BehavioralEngineService
         $rules = $this->db->query("SELECT * FROM ai_reaction_rules WHERE webapp_id = ? AND active = 1", [$wid]);
         foreach ($rules as $rule) {
             $cfg = json_decode($rule->trigger_config ?? '{}', true) ?: [];
-            $users = $this->findUsers($wid, $rule->trigger_type, $cfg);
+            try {
+                $users = $this->findUsers($wid, $rule->trigger_type, $cfg);
+            } catch (\Throwable $e) {
+                echo "  Rule {$rule->rule_key}: query error — " . $e->getMessage() . "\n";
+                continue;
+            }
             foreach ($users as $u) {
                 $this->stats['checked']++;
                 if ($this->inCooldown((int)$u->user_id, $wid, $rule->rule_key, (int)$rule->cooldown_hours)) {
@@ -143,7 +148,7 @@ class BehavioralEngineService
                     (IFNULL(pc.cnt,0) + IFNULL(cc.cnt,0)) as activity
              FROM users u
              LEFT JOIN (SELECT user_id, COUNT(*) as cnt FROM posts WHERE webapp_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY user_id) pc ON pc.user_id = u.id
-             LEFT JOIN (SELECT user_id, COUNT(*) as cnt FROM comments c JOIN posts p ON p.id = c.post_id WHERE p.webapp_id = ? AND c.created_at > DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY c.user_id) cc ON cc.user_id = u.id
+             LEFT JOIN (SELECT c.user_id, COUNT(*) as cnt FROM comments c JOIN posts p ON p.id = c.post_id WHERE p.webapp_id = ? AND c.created_at > DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY c.user_id) cc ON cc.user_id = u.id
              WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)
                AND u.role = 'member'
              HAVING activity >= ?", [$w, $w, $w, $min]
