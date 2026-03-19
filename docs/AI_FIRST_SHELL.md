@@ -13,6 +13,42 @@ Kein Menü. Keine Kategorien. Nur die KI und ein `+` Button.
 
 ---
 
+## 🎨 Interaktive Demo (HTML-Prototyp)
+
+**Datei:** `docs/assets/wave-bubble-demo.html`
+
+Vollständig animierter HTML-Prototyp der Wave-Bubble mit allen Zuständen:
+
+```
+Was die Demo zeigt:
+├── Zustand 1: Große zentrale Bubble (Idle) + Input-Bar + Plus-Button
+├── Alle 7 Wave-Zustände nebeneinander animiert:
+│   Idle / Hört zu / Denkt / Antwortet / Aktion / Erfolg / Proaktiv
+├── Zustand 2: Quickstart-Widgets Grid um die Bubble
+└── Zustand 3: Bubble bottom-right im Feature-Bereich
+
+Technisch:
+├── Pure HTML + CSS (keine Abhängigkeiten)
+├── CSS-Animationen für alle Wave-Zustände
+├── Dark-Theme mit #07080f Hintergrund
+├── Sora + DM Sans Fonts (Google Fonts)
+└── Voll responsiv (Mobile + Desktop)
+```
+
+**Bubble-Zustände im Prototyp:**
+
+| Zustand | Wellen-Verhalten | Farbe |
+|---|---|---|
+| Idle | Langsam nach außen | Blau/Lila |
+| Hört zu | Pulsierend (in/out) | Cyan |
+| Denkt | Spiralring rotiert | Indigo |
+| Antwortet | Schnell nach außen + Glühen | Blau |
+| Aktion | Rotierend + Spin | Cyan |
+| Erfolg | Burst + Grün | Grün |
+| Proaktiv | Sanft + Gold-Badge | Gold |
+
+---
+
 ## Die pulsierende Wave-Bubble
 
 ### Visuelles Konzept
@@ -58,7 +94,7 @@ Option A: Eigenes Foto hochladen
 Option B: KI-Avatar hochladen
   → Generiertes oder erstelltes Avatar-Bild
   → Gleiche Anforderungen wie Foto
-  → Ideal für coaches die anonym bleiben wollen
+  → Ideal für Coaches die anonym bleiben wollen
 
 Option C: Initials-Fallback (Standard)
   → Wenn kein Foto → Initialen des Coach-Namens
@@ -66,64 +102,22 @@ Option C: Initials-Fallback (Standard)
   → z.B. "LC" für Lars Coach
 ```
 
-### Wie es für den Member aussieht
-
-```
-┌─────────────────────────────────┐
-│                                 │
-│         ≋≋≋≋≋≋≋≋≋              │
-│       ≋≋           ≋≋           │
-│      ≋   ┌───────┐   ≋          │
-│      ≋   │ 👤🏋️  │   ≋          │
-│      ≋   │ Lars  │   ≋          │
-│      ≋   └───────┘   ≋          │
-│       ≋≋           ≋≋           │
-│         ≋≋≋≋≋≋≋≋≋              │
-│                                 │
-│   "Hey! Wie kann ich dir        │
-│    heute helfen?" 🎙️            │
-│                                 │
-│   [Tippen oder Sprechen...]     │
-│              [+]                │
-└─────────────────────────────────┘
-```
-
 ### Wenn Voice aktiv ist
 
-Die Bubble reagiert auf die Sprache des Coaches:
-- Foto bleibt sichtbar
-- Wellen pulsieren mit der Lautstärke
-- Leichtes Glühen um das Foto während gesprochen wird
-
 ```
-Sprechend:
-  Foto + goldener Leuchtring + schnelle Wellen
-
-Zuhörend:
-  Foto + blauer Ring + reagierende Wellen
-
-Wartend:
-  Foto + langsame sanfte Wellen
+Sprechend:  Foto + goldener Leuchtring + schnelle Wellen
+Zuhörend:   Foto + blauer Ring + reagierende Wellen
+Wartend:    Foto + langsame sanfte Wellen
 ```
 
 ### Technische Umsetzung — Upload
 
 ```php
-// Admin-Einstellungen → POST /admin/agent/bubble-avatar
-
-// Validierung:
-// - Dateityp: JPG, PNG, WEBP
-// - Max. Größe: 5MB
-// - Min. Auflösung: 200×200px
-
-// Verarbeitung:
-// - Zuschneiden auf 400×400px (quadratisch, zentriert)
-// - Als bubble_avatar.jpg in /uploads/{webapp_id}/agent/ speichern
-// - URL in webapp_settings speichern: agent_bubble_avatar
-
-// DB:
-// webapp_settings: agent_bubble_avatar = '/uploads/42/agent/bubble_avatar.jpg'
-//                  agent_bubble_type   = 'photo' | 'avatar' | 'initials'
+// POST /admin/agent/bubble-avatar
+// Validierung: JPG, PNG, WEBP | Max. 5MB | Min. 200×200px
+// Verarbeitung: Zuschneiden auf 400×400px, kreisförmig
+// Storage: /uploads/{webapp_id}/agent/bubble_avatar.jpg
+// DB: webapp_settings → agent_bubble_avatar, agent_bubble_type
 ```
 
 ### UX — Upload-Flow im Admin
@@ -131,20 +125,13 @@ Wartend:
 ```
 ┌─────────────────────────────────────────┐
 │ 🫧 Bubble-Darstellung                  │
-│                                         │
-│  Vorschau:                              │
-│      ≋≋≋≋≋                             │
-│    ≋≋ 👤  ≋≋    ← Live-Vorschau        │
-│      ≋≋≋≋≋                             │
-│                                         │
+│  Vorschau:   ≋≋≋≋≋                     │
+│            ≋≋ 👤  ≋≋  ← Live-Vorschau  │
+│              ≋≋≋≋≋                     │
 │  [📷 Foto hochladen]                   │
 │  [🎨 Avatar hochladen]                 │
 │  [✏️ Initialen verwenden]              │
-│                                         │
 │  Rahmenfarbe: [●] Primärfarbe          │
-│               [○] Weiß                 │
-│               [○] Benutzerdefiniert    │
-│                                         │
 │  [Speichern]                            │
 └─────────────────────────────────────────┘
 ```
@@ -173,13 +160,11 @@ Wartend:
 
 ```
 ┌─────────────────────────────────┐
-│                                 │
 │         ≋≋≋≋≋≋≋≋≋              │
 │       ≋≋   ~~~~   ≋≋            │
 │      ≋   ~ [👤] ~   ≋           │
 │       ≋≋   ~~~~   ≋≋            │
 │         ≋≋≋≋≋≋≋≋≋              │
-│                                 │
 │    "Was möchtest du tun?"       │
 │    [Tippen oder Sprechen...]    │
 │              [+]                │
@@ -191,11 +176,9 @@ Wartend:
 ```
 ┌─────────────────────────────────┐
 │  [📹 Kurs]      [📡 Webinar]   │
-│                                 │
 │  [✍️ Post]   ≋≋≋≋≋≋≋≋≋         │
 │            ≋≋  [👤]  ≋≋         │
 │  [👥 CRM]  ≋         ≋  [📊]   │
-│            ≋≋       ≋≋          │
 │  [📅 Plan]   ≋≋≋≋≋≋≋≋≋         │
 │              [+]                │
 └─────────────────────────────────┘
@@ -206,9 +189,7 @@ Wartend:
 ```
 ┌─────────────────────────────────┐
 │ ← Zurück   Kurs-Editor          │
-│─────────────────────────────────│
 │   [Kurs-Inhalt hier...]         │
-│                                 │
 │                        ≋≋≋      │
 │                       ≋[👤]≋    │
 │                        ≋≋≋      │
@@ -221,15 +202,10 @@ Wartend:
 
 ```
 User: "Ich will ein Webinar erstellen"
+    ↓ KI erkennt Intent: webinar_creation
     ↓
-KI erkennt Intent: webinar_creation
-    ↓
-KI: "Manuell oder soll ich dir Vorschläge machen?"
-    ↓
-[Manuell]              [KI-Vorschläge]
-    ↓                       ↓
-Webinar-Wizard          KI fragt Schritt
-öffnet sich             für Schritt durch
+[Manuell] → Webinar-Wizard öffnet als Slide-in
+[KI]      → KI fragt Schritt für Schritt durch
     ↓
 Bubble wandert → bottom-right, Coach-Foto bleibt sichtbar
 ```
@@ -238,25 +214,8 @@ Bubble wandert → bottom-right, Coach-Foto bleibt sichtbar
 
 ## Quickstart Widgets
 
-### Admin-Widgets
-```
-📹 Neuen Kurs erstellen
-📡 Webinar planen
-✍️  Community-Post schreiben
-👥 CRM öffnen
-📊 Analytics ansehen
-📅 Content-Kalender
-🎯 Funnel Builder
-```
-
-### Member-Widgets
-```
-▶️  Weitermachen (letzter Kurs)
-💬 KI-Coach fragen
-📝 In Community posten
-📅 Coaching-Termin buchen
-🏆 Mein Fortschritt
-```
+### Admin: 📹 Kurs · 📡 Webinar · ✍️ Post · 👥 CRM · 📊 Analytics · 📅 Kalender · 🎯 Funnel
+### Member: ▶️ Weitermachen · 💬 KI-Coach · 📝 Posten · 📅 Buchen · 🏆 Fortschritt
 
 Max. 6 Widgets. Reihenfolge per Drag & Drop.
 
@@ -264,18 +223,7 @@ Max. 6 Widgets. Reihenfolge per Drag & Drop.
 
 ## DSGVO
 
-```
-┌─────────────────────────────────────────┐
-│ 🤖 Dein persönlicher KI-Assistent      │
-│                                         │
-│ Um dich optimal zu begleiten merkt      │
-│ sich die KI wo du gerade arbeitest.     │
-│                                         │
-│ ☐ Ich stimme der KI-Navigation zu      │
-│                                         │
-│ [Weiter]          [Klassische Ansicht]  │
-└─────────────────────────────────────────┘
-```
+Einwilligung beim ersten Login. Wer nicht zustimmt → klassische Navigation bleibt.
 
 ---
 
@@ -283,10 +231,10 @@ Max. 6 Widgets. Reihenfolge per Drag & Drop.
 
 ```
 Frontend:
-├── bubble.js          → Zustandsmaschine + Foto-Rendering
-├── wave-animation.js  → CSS-basierte Wellen
-├── intent-router.js   → Intent → View Navigation
-└── quickstart.js      → Widget-Konfiguration + Drag & Drop
+├── bubble.js              → Zustandsmaschine + Foto-Rendering
+├── wave-animation.js      → CSS-basierte Wellen (7 Zustände)
+├── intent-router.js       → Intent → View Navigation
+└── quickstart.js          → Widget-Grid + Drag & Drop
 
 Backend:
 ├── IntentService.php      → Intent-Erkennung via KI
@@ -294,8 +242,7 @@ Backend:
 ├── BubbleAvatarService.php → Foto-Upload + Verarbeitung
 └── Cron-Jobs              → Proaktive Meldungen
 
-Storage:
-└── /uploads/{webapp_id}/agent/bubble_avatar.jpg
+Storage: /uploads/{webapp_id}/agent/bubble_avatar.jpg
 ```
 
 ---
@@ -305,8 +252,8 @@ Storage:
 ```
 Phase 10+ (nach Launch):
 ├── Basis-Bubble mit Foto-Upload
-├── Wave-Animation (5 Zustände)
+├── Wave-Animation (7 Zustände) — Demo: docs/assets/wave-bubble-demo.html
 ├── Intent-Erkennung (Top 10 Intents)
-├── Quickstart-Widgets
-└── Voice + Echtzeit-Wellen
+├── Quickstart-Widgets (Admin + Member)
+└── Voice + Echtzeit-Wellen (ElevenLabs)
 ```
