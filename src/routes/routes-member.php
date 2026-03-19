@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v5.7 (Auth Required)
- * v5.7: + /referral/my (Member Referral-Dashboard mit Link)
+ * glulando — Member Routes v5.8 (Auth Required)
+ * v5.8: + /dashboard/feed + /dashboard/welcome-seen (Coach-curated Dashboard)
  */
 
 use Glulando\Controllers\AuthController;
@@ -49,6 +49,7 @@ use Glulando\Controllers\TelephonyController;
 use Glulando\Controllers\CommunityAiController;
 use Glulando\Controllers\MemberEngagementController;
 use Glulando\Controllers\SpacesController;
+use Glulando\Controllers\DashboardFeedController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -70,6 +71,10 @@ return function ($router) {
         $r->post('/upload/voice', [UploadController::class, 'uploadVoice']);
         $r->post('/upload/image', [UploadController::class, 'uploadImage']);
         $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
+
+        // Dashboard Feed (Coach-curated)
+        $r->get('/dashboard/feed', [DashboardFeedController::class, 'feed']);
+        $r->post('/dashboard/welcome-seen', [DashboardFeedController::class, 'welcomeSeen']);
 
         // Dashboard Widgets
         $r->get('/dashboard/widgets', [WebAppController::class, 'getWidgets']);
