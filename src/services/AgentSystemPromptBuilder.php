@@ -7,12 +7,14 @@
  * FIX 07.03.2026: Skills aus custom_skills laden
  * UPD 08.03.2026: NichePromptService als zweite Schicht
  * UPD 14.03.2026: SkillPromptHelper fuer zentrale Skill-Logik
+ * UPD 19.03.2026: Referral-Programm Kontext fuer KI-Agent
  *
  * Prompt-Schichten:
  *   1. Base-Prompt      — Rolle, App-Name, Grundverhalten
  *   2. Nischen-Prompt   — Zielgruppe, Kommunikationsstil, Grenzen
  *   3. Custom Skills    — via SkillPromptHelper::forAgent()
  *   4. Agent-Tools      — aktive Integrationen dieser WebApp
+ *   5. Referral-Kontext — Empfehlungsprogramm wenn aktiv
  */
 
 namespace Glulando\Services;
@@ -28,7 +30,7 @@ class AgentSystemPromptBuilder
         $this->db = Database::getInstance();
     }
 
-    public function build(int $webappId, string $agentType): string
+    public function build(int $webappId, string $agentType, ?int $userId = null): string
     {
         $prompt = $this->getBasePrompt($agentType, $webappId);
 
@@ -64,6 +66,11 @@ class AgentSystemPromptBuilder
             $prompt .= "\nPrüfe immer zuerst ob der User genug Credits hat bevor du eine kostenpflichtige Aktion ausführst.";
         }
 
+        // Referral-Programm Kontext (Coach + Support Agents)
+        if (in_array($agentType, ['coach', 'support', 'navigator'])) {
+            $prompt .= $this->buildReferralContext($webappId, $userId);
+        }
+
         return $prompt;
     }
 
@@ -83,6 +90,52 @@ class AgentSystemPromptBuilder
             if ($def && isset($def['name'])) $definitions[] = $def;
         }
         return $definitions;
+    }
+
+    /**
+     * Referral-Kontext: Gibt dem KI-Agent Wissen über das Empfehlungsprogramm.
+     * Wenn userId vorhanden: personalisierte Infos (Link, Stats, Status).
+     */
+    private function buildReferralContext(int $webappId, ?int $userId): string
+    {
+        $rs = $this->db->query(
+            "SELECT * FROM referral_settings WHERE webapp_id = ? AND enabled = 1", [$webappId]
+        );
+        if (empty($rs)) return '';
+
+        $s = $rs[0];
+        $block = "\n\n## Empfehlungsprogramm\n"
+            . "Diese Plattform hat ein aktives Empfehlungsprogramm. "
+            . "Members verdienen **{$s->reward_credits} Credits** und **{$s->reward_xp} XP** für jede erfolgreiche Empfehlung.\n"
+            . "Der Empfehlungslink ist unter 'Empfehlungen' im Menü zu finden.\n\n"
+            . "**Dein Verhalten zum Referral-Programm:**\n"
+            . "- Erwähne das Programm NICHT sofort oder bei jedem Gespräch\n"
+            . "- Empfehle es wenn der Member zufrieden ist, Erfolge teilt, oder danach fragt\n"
+            . "- Erkläre es natürlich und enthusiastisch, nicht wie Werbung\n"
+            . "- Wenn du es empfiehlst, verweise auf 'Empfehlungen' im Menü\n"
+            . "- Wenn der Member bereits teilnimmt, motiviere ihn gelegentlich und feiere seine Erfolge\n";
+
+        if ($userId) {
+            $aff = $this->db->query(
+                "SELECT promo_code, total_clicks, total_sales, credits_earned
+                 FROM affiliates WHERE user_id = ? AND webapp_id = ?", [$userId, $webappId]
+            );
+            if (!empty($aff)) {
+                $a = $aff[0];
+                $webapp = $this->db->query("SELECT subdomain FROM webapps WHERE id = ?", [$webappId]);
+                $sub = $webapp[0]->subdomain ?? 'app';
+                $link = "https://{$sub}.glulando.de/ref/{$a->promo_code}";
+                $block .= "\n**Dieser Member nimmt bereits teil:**\n"
+                    . "- Link: {$link}\n"
+                    . "- Klicks: {$a->total_clicks}, Empfehlungen: {$a->total_sales}, Credits verdient: {$a->credits_earned}\n"
+                    . "- Motiviere bei Erfolgen, biete Tipps zum Teilen an\n";
+            } else {
+                $block .= "\n**Dieser Member nimmt noch NICHT teil.** "
+                    . "Empfehle das Programm bei passender Gelegenheit.\n";
+            }
+        }
+
+        return $block;
     }
 
     private function getBasePrompt(string $agentType, int $webappId): string
