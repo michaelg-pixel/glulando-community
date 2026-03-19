@@ -2,6 +2,22 @@
 
 ---
 
+## 19. März 2026
+
+### ✅ Push Notifications — Rich Notifications (Bild + Action-Buttons)
+
+**Dateien:** `sw.js`, `PushController.php`, `push-notifications.js` v2.2, `admin-push.js` v2, `scripts.json` v303
+
+- **Service Worker:** Unterstützt jetzt `image` (großes Bild), `actions` (bis zu 2 Buttons), `actionUrls` (eigene URL pro Button), `renotify`
+- **PushController:** Neue `buildPayload()`-Methode — akzeptiert `image`, `actions`, `actionUrls`, `tag` zentral für `testPush()` und `broadcast()`
+- **Admin-UI `/admin/push`:** Bild-URL Feld mit Live-Vorschau, aufklappbare Action-Buttons (je Titel + URL), aktualisierte Tipps (Bildgröße, Klickrate)
+- **GlPush API:** `testPush()` und `broadcast()` akzeptieren jetzt volles Payload-Objekt (rückwärtskompatibel mit alten String-Aufrufen)
+- **Vorlagen:** Haben jetzt Action-Button-Daten (z.B. "Jetzt anmelden" → `/webinars`)
+- **Kompatibilität:** Image + Actions auf Chrome, Edge, Android. Firefox/Safari ignorieren die Felder graceful (kein Fehler)
+- **Optimale Bildgröße:** 1350×900px (2:1 Ratio), JPG/PNG
+
+---
+
 ## 18. März 2026
 
 ### ✅ GitHub Actions Deploy-Pipeline gefixt
