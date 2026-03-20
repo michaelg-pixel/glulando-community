@@ -1,14 +1,14 @@
 <?php
 /**
- * glulando.de — Funnel Controller v1.0
- * CRUD: list, show, create, update, delete, duplicate
- * Stats: stats, activate, pause
+ * glulando.de — Funnel Controller v1.1
+ * v1.1: Template-Service integriert — Vorlagen erstellen fertige Steps
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\FunnelTemplateService;
 
 class FunnelController
 {
@@ -19,37 +19,22 @@ class FunnelController
         $this->db = Database::getInstance();
     }
 
-    /** GET /funnels */
     public function index(array $params = []): void
     {
         $webapp = $this->webapp();
         $funnels = $this->db->query(
-            "SELECT f.*, 
-                    (SELECT COUNT(*) FROM funnel_steps WHERE funnel_id = f.id) AS step_count
-             FROM funnels f 
-             WHERE f.webapp_id = ? 
-             ORDER BY f.updated_at DESC",
+            "SELECT f.*, (SELECT COUNT(*) FROM funnel_steps WHERE funnel_id = f.id) AS step_count
+             FROM funnels f WHERE f.webapp_id = ? ORDER BY f.updated_at DESC",
             [$webapp->id]
         );
-        Response::success([
-            'funnels' => array_map([$this, 'fmt'], $funnels),
-            'count'   => count($funnels)
-        ]);
+        Response::success(['funnels' => array_map([$this, 'fmt'], $funnels), 'count' => count($funnels)]);
     }
 
-    /** GET /funnels/{id} */
     public function show(array $params = []): void
     {
         $funnel = $this->load($params);
-
-        $steps = $this->db->query(
-            "SELECT * FROM funnel_steps WHERE funnel_id = ? ORDER BY step_order ASC",
-            [$funnel->id]
-        );
-        $connections = $this->db->query(
-            "SELECT * FROM funnel_connections WHERE funnel_id = ?",
-            [$funnel->id]
-        );
+        $steps = $this->db->query("SELECT * FROM funnel_steps WHERE funnel_id = ? ORDER BY step_order ASC", [$funnel->id]);
+        $connections = $this->db->query("SELECT * FROM funnel_connections WHERE funnel_id = ?", [$funnel->id]);
 
         $data = $this->fmt($funnel);
         $data['steps'] = array_map([$this, 'fmtStep'], $steps);
@@ -62,56 +47,56 @@ class FunnelController
         Response::success(['funnel' => $data]);
     }
 
-    /** POST /funnels */
+    /** POST /funnels — erstellt Funnel + Template-Steps wenn template_type != custom */
     public function create(array $params = []): void
     {
         $webapp = $this->webapp();
+        $user = $this->user();
         $input = $this->json();
         $title = trim($input['title'] ?? '');
         if (empty($title)) { Response::error('Titel ist erforderlich.', 422); }
 
+        $templateType = $input['template_type'] ?? 'custom';
+
         $id = $this->db->insert(
             "INSERT INTO funnels (webapp_id, title, description, template_type, status, created_by)
              VALUES (?, ?, ?, ?, 'draft', ?)",
-            [
-                $webapp->id, $title,
-                $input['description'] ?? null,
-                $input['template_type'] ?? 'custom',
-                $this->user()->sub
-            ]
+            [$webapp->id, $title, $input['description'] ?? null, $templateType, $user->sub]
         );
-        Response::success(['id' => $id], 'Funnel erstellt.', 201);
+
+        $stepCount = 0;
+        if ($templateType !== 'custom') {
+            $tplService = new FunnelTemplateService();
+            $stepCount = $tplService->applyTemplate($id, $templateType, $webapp->id, $user->sub);
+        }
+
+        Response::success(['id' => $id, 'step_count' => $stepCount], 'Funnel erstellt.', 201);
     }
 
-    /** PATCH /funnels/{id} */
     public function update(array $params = []): void
     {
         $funnel = $this->load($params);
         $input = $this->json();
         $allowed = ['title','description','template_type','status','settings'];
-
         $fields = []; $values = [];
         foreach ($allowed as $f) {
             if (array_key_exists($f, $input)) {
                 $val = $input[$f];
-                if ($f === 'settings' && is_array($val)) { $val = json_encode($val); }
-                $fields[] = "{$f} = ?";
-                $values[] = $val;
+                if ($f === 'settings' && is_array($val)) $val = json_encode($val);
+                $fields[] = "{$f} = ?"; $values[] = $val;
             }
         }
         if (empty($fields)) { Response::error('Keine Aenderungen.', 422); }
-
         $values[] = $funnel->id;
-        $this->db->execute(
-            "UPDATE funnels SET " . implode(', ', $fields) . " WHERE id = ?", $values
-        );
+        $this->db->execute("UPDATE funnels SET " . implode(', ', $fields) . " WHERE id = ?", $values);
         Response::success(null, 'Funnel aktualisiert.');
     }
 
-    /** DELETE /funnels/{id} */
     public function delete(array $params = []): void
     {
         $funnel = $this->load($params);
+        // Verknuepfte Landing Pages aufloesen
+        $this->db->execute("UPDATE landing_pages SET funnel_id = NULL, funnel_step_id = NULL WHERE funnel_id = ?", [$funnel->id]);
         $this->db->execute("DELETE FROM funnel_connections WHERE funnel_id = ?", [$funnel->id]);
         $this->db->execute("DELETE FROM funnel_email_sequences WHERE funnel_id = ?", [$funnel->id]);
         $this->db->execute("DELETE FROM push_funnel_triggers WHERE funnel_id = ?", [$funnel->id]);
@@ -120,23 +105,15 @@ class FunnelController
         Response::success(null, 'Funnel geloescht.');
     }
 
-    /** POST /funnels/{id}/duplicate */
     public function duplicate(array $params = []): void
     {
         $funnel = $this->load($params);
         $webapp = $this->webapp();
-
         $newId = $this->db->insert(
             "INSERT INTO funnels (webapp_id, title, description, template_type, settings, status, created_by)
              VALUES (?, ?, ?, ?, ?, 'draft', ?)",
-            [
-                $webapp->id, $funnel->title . ' (Kopie)',
-                $funnel->description, $funnel->template_type,
-                $funnel->settings, $this->user()->sub
-            ]
+            [$webapp->id, $funnel->title . ' (Kopie)', $funnel->description, $funnel->template_type, $funnel->settings, $this->user()->sub]
         );
-
-        // Steps kopieren + Mapping fuer Connections
         $oldSteps = $this->db->query("SELECT * FROM funnel_steps WHERE funnel_id = ?", [$funnel->id]);
         $stepMap = [];
         foreach ($oldSteps as $s) {
@@ -147,8 +124,6 @@ class FunnelController
             );
             $stepMap[$s->id] = $newStepId;
         }
-
-        // Connections kopieren mit neuen Step-IDs
         $oldConns = $this->db->query("SELECT * FROM funnel_connections WHERE funnel_id = ?", [$funnel->id]);
         foreach ($oldConns as $c) {
             $fromNew = $stepMap[$c->from_step_id] ?? null;
@@ -161,11 +136,9 @@ class FunnelController
                 );
             }
         }
-
         Response::success(['id' => $newId], 'Funnel dupliziert.');
     }
 
-    /** POST /funnels/{id}/activate */
     public function activate(array $params = []): void
     {
         $funnel = $this->load($params);
@@ -173,7 +146,6 @@ class FunnelController
         Response::success(null, 'Funnel aktiviert.');
     }
 
-    /** POST /funnels/{id}/pause */
     public function pause(array $params = []): void
     {
         $funnel = $this->load($params);
@@ -181,65 +153,38 @@ class FunnelController
         Response::success(null, 'Funnel pausiert.');
     }
 
-    /** GET /funnels/{id}/stats */
     public function stats(array $params = []): void
     {
         $funnel = $this->load($params);
         $steps = $this->db->query(
-            "SELECT fs.id, fs.title, fs.step_type,
-                    lp.view_count, lp.conversion_count
-             FROM funnel_steps fs
-             LEFT JOIN landing_pages lp ON lp.funnel_step_id = fs.id
-             WHERE fs.funnel_id = ?
-             ORDER BY fs.step_order",
-            [$funnel->id]
-        );
-        $emails = $this->db->query(
-            "SELECT SUM(stats_sent) as sent, SUM(stats_opened) as opened, SUM(stats_clicked) as clicked
-             FROM funnel_email_sequences WHERE funnel_id = ?",
-            [$funnel->id]
-        );
-        Response::success([
-            'funnel_id'  => $funnel->id,
-            'steps'      => $steps,
-            'email_stats' => $emails[0] ?? null,
-            'total_views' => (int)$funnel->total_views,
-            'total_conversions' => (int)$funnel->total_conversions,
-        ]);
+            "SELECT fs.id, fs.title, fs.step_type, lp.view_count, lp.conversion_count
+             FROM funnel_steps fs LEFT JOIN landing_pages lp ON lp.funnel_step_id = fs.id
+             WHERE fs.funnel_id = ? ORDER BY fs.step_order", [$funnel->id]);
+        Response::success(['funnel_id' => $funnel->id, 'steps' => $steps, 'total_views' => (int)$funnel->total_views, 'total_conversions' => (int)$funnel->total_conversions]);
     }
-
-    // ─── Helpers ─────────────────────────────────────
 
     private function fmt(object $f): array
     {
         return [
-            'id' => $f->id, 'webapp_id' => $f->webapp_id,
-            'title' => $f->title, 'description' => $f->description,
+            'id' => $f->id, 'webapp_id' => $f->webapp_id, 'title' => $f->title, 'description' => $f->description,
             'template_type' => $f->template_type, 'status' => $f->status,
-            'health_score' => (int)($f->health_score ?? 0),
-            'total_views' => (int)($f->total_views ?? 0),
+            'health_score' => (int)($f->health_score ?? 0), 'total_views' => (int)($f->total_views ?? 0),
             'total_conversions' => (int)($f->total_conversions ?? 0),
             'settings' => json_decode($f->settings ?? '{}', true),
             'step_count' => (int)($f->step_count ?? 0),
-            'created_at' => $f->created_at,
-            'updated_at' => $f->updated_at ?? null,
+            'created_at' => $f->created_at, 'updated_at' => $f->updated_at ?? null,
         ];
     }
 
     private function fmtStep(object $s): array
     {
         return [
-            'id' => $s->id, 'funnel_id' => $s->funnel_id,
-            'title' => $s->title, 'step_type' => $s->step_type,
-            'step_order' => (int)$s->step_order,
+            'id' => $s->id, 'funnel_id' => $s->funnel_id, 'title' => $s->title,
+            'step_type' => $s->step_type, 'step_order' => (int)$s->step_order,
             'config' => json_decode($s->config ?? '{}', true),
-            'linked_page_id' => $s->linked_page_id,
-            'linked_webinar_id' => $s->linked_webinar_id,
-            'linked_vsl_id' => $s->linked_vsl_id,
-            'linked_course_id' => $s->linked_course_id,
-            'canvas_x' => (int)$s->canvas_x,
-            'canvas_y' => (int)$s->canvas_y,
-            'status' => $s->status,
+            'linked_page_id' => $s->linked_page_id, 'linked_webinar_id' => $s->linked_webinar_id ?? null,
+            'linked_vsl_id' => $s->linked_vsl_id ?? null, 'linked_course_id' => $s->linked_course_id ?? null,
+            'canvas_x' => (int)$s->canvas_x, 'canvas_y' => (int)$s->canvas_y, 'status' => $s->status,
         ];
     }
 
