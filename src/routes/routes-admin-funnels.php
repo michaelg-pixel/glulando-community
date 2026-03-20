@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Funnel Builder Routes v2.5
- * v2.5: + credit-preview Endpoint
+ * glulando — Funnel Builder Routes v2.6
+ * v2.6: + GET step Endpoint
  */
 
 use Glulando\Controllers\FunnelController;
@@ -38,6 +38,7 @@ return function ($r) {
     $r->post('/funnels/{id}/steps', [FunnelStepController::class, 'addStep']);
     $r->post('/funnels/{id}/steps/reorder', [FunnelStepController::class, 'reorder']);
     $r->post('/funnels/{id}/steps/positions', [FunnelStepController::class, 'savePositions']);
+    $r->get('/funnels/{id}/steps/{stepId}', [FunnelStepController::class, 'getStep']);
     $r->patch('/funnels/{id}/steps/{stepId}', [FunnelStepController::class, 'updateStep']);
     $r->delete('/funnels/{id}/steps/{stepId}', [FunnelStepController::class, 'deleteStep']);
 
