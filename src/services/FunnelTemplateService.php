@@ -1,7 +1,7 @@
 <?php
 /**
- * FunnelTemplateService v1.2
- * v1.2: FIX credit_transactions feature_key column
+ * FunnelTemplateService v2.0
+ * v2.0: 12 Templates mit Split-Test, variant-Connections, neue Node-Typen
  */
 
 namespace Glulando\Services;
@@ -18,67 +18,159 @@ class FunnelTemplateService
         'checkout' => 'funnel', 'upsell' => 'funnel',
     ];
 
+    // Connections: [from, to] oder [from, to, 'a'|'b'] fuer Split-Test variant
     private const TEMPLATES = [
         'webinar' => [
             'steps' => [
-                ['type' => 'optin',          'title' => 'Webinar Anmeldung',  'x' => 60,  'y' => 120],
-                ['type' => 'webinar',         'title' => 'Webinar',            'x' => 300, 'y' => 120],
-                ['type' => 'salespage',       'title' => 'Salespage',          'x' => 540, 'y' => 120],
-                ['type' => 'checkout',        'title' => 'Checkout',           'x' => 780, 'y' => 120],
-                ['type' => 'thankyou',        'title' => 'Danke + Bonus',      'x' => 640, 'y' => 300],
-                ['type' => 'email_sequence',  'title' => 'Follow-up E-Mails',  'x' => 100, 'y' => 300],
+                ['type' => 'optin',          'title' => 'Webinar Anmeldung',  'x' => 60,  'y' => 140],
+                ['type' => 'split_test',     'title' => 'A/B Anmeldeseite',   'x' => 280, 'y' => 140],
+                ['type' => 'webinar',        'title' => 'Webinar',            'x' => 500, 'y' => 80],
+                ['type' => 'salespage',      'title' => 'Salespage',          'x' => 720, 'y' => 140],
+                ['type' => 'checkout',       'title' => 'Checkout',           'x' => 940, 'y' => 140],
+                ['type' => 'thankyou',       'title' => 'Danke + Bonus',      'x' => 720, 'y' => 300],
+                ['type' => 'email_sequence', 'title' => 'Follow-up E-Mails',  'x' => 280, 'y' => 300],
             ],
-            'conns' => [[0,1],[1,2],[2,3],[3,4],[0,5]],
+            'conns' => [[0,1],[1,2,'a'],[1,2,'b'],[2,3],[3,4],[4,5],[0,6]],
+            'splits' => [1],
         ],
         'vsl' => [
             'steps' => [
-                ['type' => 'vsl',        'title' => 'VSL Landing',      'x' => 60,  'y' => 120],
-                ['type' => 'optin',      'title' => 'Opt-in',           'x' => 300, 'y' => 120],
-                ['type' => 'call_booking','title' => 'Call-Buchung',    'x' => 540, 'y' => 60],
-                ['type' => 'phone_call', 'title' => 'KI-Anruf',        'x' => 540, 'y' => 220],
-                ['type' => 'checkout',   'title' => 'Checkout',         'x' => 780, 'y' => 120],
-                ['type' => 'upsell',     'title' => 'Upsell',           'x' => 1020,'y' => 120],
+                ['type' => 'vsl',         'title' => 'VSL Landing',    'x' => 60,  'y' => 140],
+                ['type' => 'split_test',  'title' => 'A/B VSL-Hook',  'x' => 280, 'y' => 140],
+                ['type' => 'optin',       'title' => 'Opt-in',        'x' => 500, 'y' => 80],
+                ['type' => 'call_booking','title' => 'Call-Buchung',   'x' => 720, 'y' => 80],
+                ['type' => 'phone_call',  'title' => 'KI-Anruf',      'x' => 720, 'y' => 240],
+                ['type' => 'checkout',    'title' => 'Checkout',       'x' => 940, 'y' => 140],
+                ['type' => 'upsell',      'title' => 'Upsell',        'x' => 1160,'y' => 140],
             ],
-            'conns' => [[0,1],[1,2],[1,3],[2,4],[3,4],[4,5]],
+            'conns' => [[0,1],[1,2,'a'],[1,2,'b'],[2,3],[2,4],[3,5],[4,5],[5,6]],
+            'splits' => [1],
         ],
         'course' => [
             'steps' => [
-                ['type' => 'optin',          'title' => 'Freebie Opt-in',    'x' => 60,  'y' => 120],
-                ['type' => 'email_sequence',  'title' => 'Nurture-Mails',    'x' => 300, 'y' => 120],
-                ['type' => 'salespage',       'title' => 'Kurs-Salespage',   'x' => 540, 'y' => 120],
-                ['type' => 'checkout',        'title' => 'Checkout',          'x' => 780, 'y' => 120],
-                ['type' => 'thankyou',        'title' => 'Kurs-Zugang',      'x' => 1020,'y' => 120],
+                ['type' => 'optin',          'title' => 'Freebie Opt-in',   'x' => 60,  'y' => 140],
+                ['type' => 'split_test',     'title' => 'A/B Freebie',      'x' => 280, 'y' => 140],
+                ['type' => 'salespage',      'title' => 'Kurs-Salespage',   'x' => 500, 'y' => 140],
+                ['type' => 'checkout',       'title' => 'Checkout',         'x' => 720, 'y' => 140],
+                ['type' => 'thankyou',       'title' => 'Kurs-Zugang',     'x' => 940, 'y' => 140],
+                ['type' => 'email_sequence', 'title' => 'Nurture-Mails',   'x' => 280, 'y' => 300],
             ],
-            'conns' => [[0,1],[1,2],[2,3],[3,4]],
+            'conns' => [[0,1],[1,2,'a'],[1,2,'b'],[2,3],[3,4],[0,5]],
+            'splits' => [1],
         ],
         'optin' => [
             'steps' => [
-                ['type' => 'optin',          'title' => 'Lead-Magnet',       'x' => 60,  'y' => 120],
-                ['type' => 'thankyou',       'title' => 'Danke + Download',  'x' => 300, 'y' => 120],
-                ['type' => 'email_sequence',  'title' => 'Follow-up Serie',  'x' => 540, 'y' => 120],
-                ['type' => 'push',           'title' => 'Push Erinnerung',   'x' => 540, 'y' => 280],
+                ['type' => 'split_test',     'title' => 'A/B Opt-in',       'x' => 60,  'y' => 140],
+                ['type' => 'optin',          'title' => 'Lead-Magnet',      'x' => 280, 'y' => 80],
+                ['type' => 'optin',          'title' => 'Lead-Magnet B',    'x' => 280, 'y' => 240],
+                ['type' => 'thankyou',       'title' => 'Danke + Download', 'x' => 500, 'y' => 140],
+                ['type' => 'email_sequence', 'title' => 'Follow-up Serie',  'x' => 720, 'y' => 140],
+                ['type' => 'push',           'title' => 'Push Erinnerung',  'x' => 720, 'y' => 300],
             ],
-            'conns' => [[0,1],[1,2],[1,3]],
+            'conns' => [[0,1,'a'],[0,2,'b'],[1,3],[2,3],[3,4],[3,5]],
+            'splits' => [0],
         ],
         'challenge' => [
             'steps' => [
-                ['type' => 'optin',          'title' => 'Challenge-Anmeldung', 'x' => 60,  'y' => 120],
-                ['type' => 'email_sequence',  'title' => 'Tag 1-5 Mails',     'x' => 300, 'y' => 60],
-                ['type' => 'push',           'title' => 'Daily Push',          'x' => 300, 'y' => 220],
-                ['type' => 'salespage',       'title' => 'Abschluss-Salespage','x' => 540, 'y' => 120],
-                ['type' => 'checkout',        'title' => 'Checkout',           'x' => 780, 'y' => 120],
+                ['type' => 'optin',          'title' => 'Challenge-Anmeldung', 'x' => 60,  'y' => 140],
+                ['type' => 'split_test',     'title' => 'A/B Anmeldeseite',   'x' => 280, 'y' => 140],
+                ['type' => 'email_sequence', 'title' => 'Tag 1-5 Mails',      'x' => 500, 'y' => 80],
+                ['type' => 'push',           'title' => 'Daily Push',          'x' => 500, 'y' => 260],
+                ['type' => 'salespage',      'title' => 'Abschluss-Salespage', 'x' => 720, 'y' => 140],
+                ['type' => 'checkout',       'title' => 'Checkout',            'x' => 940, 'y' => 140],
             ],
-            'conns' => [[0,1],[0,2],[1,3],[2,3],[3,4]],
+            'conns' => [[0,1],[1,2,'a'],[1,2,'b'],[0,3],[2,4],[3,4],[4,5]],
+            'splits' => [1],
         ],
         'tripwire' => [
             'steps' => [
-                ['type' => 'optin',      'title' => 'Opt-in',             'x' => 60,  'y' => 120],
-                ['type' => 'checkout',   'title' => 'Tripwire (7-47 EUR)','x' => 300, 'y' => 120],
-                ['type' => 'upsell',     'title' => 'Upsell',             'x' => 540, 'y' => 60],
-                ['type' => 'downsell',   'title' => 'Downsell',           'x' => 540, 'y' => 240],
-                ['type' => 'thankyou',   'title' => 'Danke',              'x' => 780, 'y' => 120],
+                ['type' => 'optin',      'title' => 'Opt-in',              'x' => 60,  'y' => 140],
+                ['type' => 'split_test', 'title' => 'A/B Tripwire',       'x' => 280, 'y' => 140],
+                ['type' => 'checkout',   'title' => 'Tripwire (7-47 EUR)','x' => 500, 'y' => 140],
+                ['type' => 'upsell',     'title' => 'Upsell',             'x' => 720, 'y' => 60],
+                ['type' => 'downsell',   'title' => 'Downsell',           'x' => 720, 'y' => 260],
+                ['type' => 'thankyou',   'title' => 'Danke',              'x' => 940, 'y' => 140],
             ],
-            'conns' => [[0,1],[1,2],[1,3],[2,4],[3,4]],
+            'conns' => [[0,1],[1,2,'a'],[1,2,'b'],[2,3],[2,4],[3,5],[4,5]],
+            'splits' => [1],
+        ],
+        'coaching' => [
+            'steps' => [
+                ['type' => 'salespage',      'title' => 'Coaching Salespage', 'x' => 60,  'y' => 140],
+                ['type' => 'split_test',     'title' => 'A/B Salespage',     'x' => 280, 'y' => 140],
+                ['type' => 'call_booking',   'title' => 'Termin buchen',     'x' => 500, 'y' => 140],
+                ['type' => 'phone_call',     'title' => 'KI-Vorab-Call',     'x' => 720, 'y' => 80],
+                ['type' => 'email_sequence', 'title' => 'Erinnerung',        'x' => 720, 'y' => 260],
+                ['type' => 'thankyou',       'title' => 'Danke + Vorbereitung','x' => 940,'y' => 140],
+            ],
+            'conns' => [[0,1],[1,2,'a'],[1,2,'b'],[2,3],[2,4],[3,5],[4,5]],
+            'splits' => [1],
+        ],
+        'highticket' => [
+            'steps' => [
+                ['type' => 'optin',      'title' => 'Opt-in',           'x' => 60,  'y' => 140],
+                ['type' => 'vsl',        'title' => 'VSL',              'x' => 280, 'y' => 140],
+                ['type' => 'split_test', 'title' => 'A/B VSL',         'x' => 480, 'y' => 140],
+                ['type' => 'call_booking','title' => 'Call buchen',     'x' => 680, 'y' => 80],
+                ['type' => 'phone_call', 'title' => 'Closer-Call',     'x' => 680, 'y' => 260],
+                ['type' => 'checkout',   'title' => 'Checkout',         'x' => 880, 'y' => 140],
+                ['type' => 'upsell',     'title' => 'Upsell',           'x' => 1080,'y' => 80],
+                ['type' => 'downsell',   'title' => 'Downsell',         'x' => 1080,'y' => 260],
+            ],
+            'conns' => [[0,1],[1,2],[2,3,'a'],[2,4,'b'],[3,5],[4,5],[5,6],[5,7]],
+            'splits' => [2],
+        ],
+        'membership' => [
+            'steps' => [
+                ['type' => 'optin',          'title' => 'Gratis-Content',      'x' => 60,  'y' => 140],
+                ['type' => 'split_test',     'title' => 'A/B Gratis-Angebot', 'x' => 280, 'y' => 140],
+                ['type' => 'salespage',      'title' => '7-Tage Trial',        'x' => 500, 'y' => 140],
+                ['type' => 'checkout',       'title' => 'Membership Checkout', 'x' => 720, 'y' => 140],
+                ['type' => 'email_sequence', 'title' => 'Onboarding-Mails',   'x' => 940, 'y' => 80],
+                ['type' => 'push',           'title' => 'Engagement Push',     'x' => 940, 'y' => 260],
+            ],
+            'conns' => [[0,1],[1,2,'a'],[1,2,'b'],[2,3],[3,4],[3,5]],
+            'splits' => [1],
+        ],
+        'launch' => [
+            'steps' => [
+                ['type' => 'optin',          'title' => 'Warteliste',          'x' => 60,  'y' => 140],
+                ['type' => 'split_test',     'title' => 'A/B Warteliste',     'x' => 260, 'y' => 140],
+                ['type' => 'email_sequence', 'title' => 'Launch-Sequenz',     'x' => 460, 'y' => 80],
+                ['type' => 'push',           'title' => 'Push Countdown',     'x' => 460, 'y' => 260],
+                ['type' => 'salespage',      'title' => 'Salespage',          'x' => 660, 'y' => 140],
+                ['type' => 'checkout',       'title' => 'Checkout',           'x' => 860, 'y' => 140],
+                ['type' => 'upsell',         'title' => 'Upsell',             'x' => 1060,'y' => 80],
+                ['type' => 'thankyou',       'title' => 'Willkommen',         'x' => 1060,'y' => 260],
+            ],
+            'conns' => [[0,1],[1,2,'a'],[1,2,'b'],[0,3],[2,4],[3,4],[4,5],[5,6],[5,7]],
+            'splits' => [1],
+        ],
+        'replay' => [
+            'steps' => [
+                ['type' => 'optin',          'title' => 'Opt-in',          'x' => 60,  'y' => 140],
+                ['type' => 'salespage',      'title' => 'Replay-Seite',   'x' => 280, 'y' => 140],
+                ['type' => 'split_test',     'title' => 'A/B Replay',     'x' => 500, 'y' => 140],
+                ['type' => 'checkout',       'title' => 'Checkout',        'x' => 720, 'y' => 140],
+                ['type' => 'upsell',         'title' => 'Upsell',          'x' => 940, 'y' => 80],
+                ['type' => 'downsell',       'title' => 'Downsell',        'x' => 940, 'y' => 260],
+                ['type' => 'email_sequence', 'title' => 'Nachfass',        'x' => 500, 'y' => 300],
+            ],
+            'conns' => [[0,1],[1,2],[2,3,'a'],[2,3,'b'],[3,4],[3,5],[1,6]],
+            'splits' => [2],
+        ],
+        'application' => [
+            'steps' => [
+                ['type' => 'salespage',      'title' => 'Salespage',       'x' => 60,  'y' => 140],
+                ['type' => 'split_test',     'title' => 'A/B Salespage',  'x' => 280, 'y' => 140],
+                ['type' => 'optin',          'title' => 'Bewerbung',       'x' => 500, 'y' => 140],
+                ['type' => 'condition',      'title' => 'KI-Scoring',     'x' => 720, 'y' => 140],
+                ['type' => 'call_booking',   'title' => 'Termin buchen',  'x' => 940, 'y' => 80],
+                ['type' => 'phone_call',     'title' => 'Erstgespraech',  'x' => 940, 'y' => 260],
+                ['type' => 'email_sequence', 'title' => 'Follow-up',      'x' => 720, 'y' => 300],
+            ],
+            'conns' => [[0,1],[1,2,'a'],[1,2,'b'],[2,3],[3,4],[3,5],[3,6]],
+            'splits' => [1],
         ],
     ];
 
@@ -92,6 +184,7 @@ class FunnelTemplateService
         $tpl = self::TEMPLATES[$tplType] ?? null;
         if (!$tpl) return 0;
 
+        $this->ensureVariantColumn();
         $stepIds = [];
         foreach ($tpl['steps'] as $idx => $s) {
             $stepId = $this->db->insert(
@@ -106,7 +199,23 @@ class FunnelTemplateService
 
         foreach ($tpl['conns'] as $c) {
             if (isset($stepIds[$c[0]], $stepIds[$c[1]])) {
-                $this->db->insert("INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, condition_type) VALUES (?, ?, ?, 'default')", [$funnelId, $stepIds[$c[0]], $stepIds[$c[1]]]);
+                $variant = $c[2] ?? null;
+                $this->db->insert(
+                    "INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, condition_type, variant) VALUES (?, ?, ?, 'default', ?)",
+                    [$funnelId, $stepIds[$c[0]], $stepIds[$c[1]], $variant]
+                );
+            }
+        }
+
+        // Split-Test Configs erstellen
+        foreach (($tpl['splits'] ?? []) as $splitIdx) {
+            if (isset($stepIds[$splitIdx])) {
+                try {
+                    $this->db->insert(
+                        "INSERT INTO funnel_split_tests (step_id, variant_a_title, variant_b_title, traffic_split_a, status, winner) VALUES (?, 'Variante A', 'Variante B', 50, 'running', 'none')",
+                        [$stepIds[$splitIdx]]
+                    );
+                } catch (\Throwable $e) { /* table might not exist yet */ }
             }
         }
 
@@ -119,7 +228,6 @@ class FunnelTemplateService
         $pageType = self::PAGE_TYPES[$stepType] ?? 'custom';
         $slug = $this->generateSlug($title, $wid);
         $pageData = FunnelPageTemplates::generate($stepType, $niche, $title, $price);
-
         try {
             $pageId = $this->db->insert(
                 "INSERT INTO landing_pages (webapp_id, title, slug, page_type, page_data, status, funnel_id, funnel_step_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, NOW())",
@@ -140,9 +248,20 @@ class FunnelTemplateService
                 "INSERT INTO credit_transactions (webapp_id, user_id, amount, type, feature_key, description, created_at) VALUES (?, ?, ?, 'debit', 'funnel_template_create', ?, NOW())",
                 [$wid, $userId, -$amount, "Funnel-Vorlage ({$stepCount} Steps)"]
             );
-        } catch (\Throwable $e) {
-            error_log("FunnelTemplate deductCredits: " . $e->getMessage());
-        }
+        } catch (\Throwable $e) { error_log("FunnelTemplate deductCredits: " . $e->getMessage()); }
+    }
+
+    private function ensureVariantColumn(): void
+    {
+        static $done = false;
+        if ($done) return;
+        try {
+            $col = $this->db->queryOne("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'funnel_connections' AND COLUMN_NAME = 'variant'");
+            if (!$col) {
+                $this->db->execute("ALTER TABLE funnel_connections ADD COLUMN variant ENUM('a','b') NULL DEFAULT NULL");
+            }
+        } catch (\Throwable $e) {}
+        $done = true;
     }
 
     private function generateSlug(string $title, int $wid): string
