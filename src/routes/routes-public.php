@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando — Public Routes (kein Login nötig)
- * Auth, Guest, Webhooks, Legal, Landing Pages, SmartBooking, Webinar-Landing+Funnel+Chat, Health, Telephony
- * v5.2: + Public Login-Branding Endpoint
+ * glulando — Public Routes v5.3
+ * v5.3: + Funnel Step public tracking endpoint
  */
 
 use Glulando\Controllers\AuthController;
@@ -20,6 +19,7 @@ use Glulando\Controllers\WebinarLandingController;
 use Glulando\Controllers\WebinarFunnelController;
 use Glulando\Controllers\WebinarChatController;
 use Glulando\Controllers\TelephonyController;
+use Glulando\Controllers\FunnelStepStatsController;
 
 return function ($router) {
 
@@ -62,6 +62,9 @@ return function ($router) {
     // Guest Access
     $router->post('/api/v1/auth/guest', [GuestController::class, 'enter']);
 
+    // Funnel Step Tracking (oeffentlich, von Landing Pages aufgerufen)
+    $router->post('/api/v1/funnel-step-track', [FunnelStepStatsController::class, 'trackPublic']);
+
     // Webhooks — B2B (Plattform-Abos)
     $router->post('/api/v1/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
     $router->post('/api/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
@@ -95,12 +98,12 @@ return function ($router) {
     $router->get('/w/{slug}/replay', [WebinarFunnelController::class, 'replay']);
     $router->get('/w/{slug}/danke', [WebinarFunnelController::class, 'danke']);
 
-    // Webinar Landing Page (Anmeldung = Seite 1)
+    // Webinar Landing Page
     $router->get('/w/{slug}', [WebinarLandingController::class, 'page']);
     $router->post('/api/v1/webinar-reg/{id}/submit', [WebinarLandingController::class, 'submit']);
     $router->get('/api/v1/webinar-reg/confirm/{token}', [WebinarLandingController::class, 'confirm']);
 
-    // Webinar KI-Chat (oeffentlich, rate-limited per IP)
+    // Webinar KI-Chat
     $router->post('/api/v1/webinar-chat/{id}', [WebinarChatController::class, 'chat']);
 
     // SmartBooking public
