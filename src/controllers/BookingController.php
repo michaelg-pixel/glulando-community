@@ -79,8 +79,9 @@ class BookingController
         Response::success(['appointments' => $appts]);
     }
 
-    public function bookingUpdateSlot(string $id = ''): void
+    public function bookingUpdateSlot(array $params = []): void
     {
+        $id = $params['id'] ?? '';
         $wid = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
         $fields = []; $vals = [];
@@ -96,15 +97,17 @@ class BookingController
         Response::success(['updated' => true]);
     }
 
-    public function bookingDeleteSlot(string $id = ''): void
+    public function bookingDeleteSlot(array $params = []): void
     {
+        $id = $params['id'] ?? '';
         $wid = $GLOBALS['webapp_id'];
         $this->db->execute("DELETE FROM booking_slots WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         Response::success(['deleted' => true]);
     }
 
-    public function bookingUpdateAppointment(string $id = ''): void
+    public function bookingUpdateAppointment(array $params = []): void
     {
+        $id = $params['id'] ?? '';
         $wid = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
         $status = $data['status'] ?? '';
@@ -116,16 +119,18 @@ class BookingController
         Response::success(['updated' => true]);
     }
 
-    public function bookingCancelMember(string $id = ''): void
+    public function bookingCancelMember(array $params = []): void
     {
+        $id = $params['id'] ?? '';
         $uid = $GLOBALS['user_id'] ?? 0;
         $wid = $GLOBALS['webapp_id'];
         $this->db->execute("UPDATE bookings SET status = 'cancelled', cancelled_at = NOW() WHERE id = ? AND webapp_id = ? AND booker_user_id = ?", [$id, $wid, $uid]);
         Response::success(['cancelled' => true]);
     }
 
-    public function bookingAvailable(string $slug = ''): void
+    public function bookingAvailable(array $params = []): void
     {
+        $slug = $params['slug'] ?? '';
         $slot = $this->db->queryOne("SELECT * FROM booking_slots WHERE booking_page_slug = ? AND active = 1", [$slug]);
         if (!$slot) { Response::error('Slot nicht gefunden', 404); return; }
 
@@ -183,8 +188,9 @@ class BookingController
     // BOOKING + AUTO-ACCOUNT + COACHING SESSION BRIDGE
     // ═══════════════════════════════════════════════════════════
 
-    public function bookingBook(string $slug = ''): void
+    public function bookingBook(array $params = []): void
     {
+        $slug = $params['slug'] ?? '';
         $slot = $this->db->queryOne("SELECT * FROM booking_slots WHERE booking_page_slug = ? AND active = 1", [$slug]);
         if (!$slot) { Response::error('Slot nicht gefunden', 404); return; }
 
@@ -298,7 +304,7 @@ class BookingController
                 ], (int)$slot->webapp_id);
                 if (!$adminSent && $mail->isConfigured()) {
                     $mail->send($admin->email, $admin->name ?? 'Admin',
-                        "📅 Neue Buchung: {$slot->title} – {$dateFmt}" . $newBadge,
+                        "Neue Buchung: {$slot->title} - {$dateFmt}" . $newBadge,
                         $this->buildAdminNotifyHtml($name . $newBadge, $email, $slot->title, $dateFmt, $time, $timeEnd)
                     );
                 }
@@ -321,7 +327,6 @@ class BookingController
     private function sendWelcomeBookingEmail(MailService $mail, string $email, string $name, object $slot, string $date, string $time, string $timeEnd, int $duration, string $password, object $webapp): void
     {
         $dateFmt = date('d.m.Y', strtotime($date));
-        // Login-URL: Subdomain der WebApp
         $domain = $this->db->queryOne("SELECT subdomain, custom_domain FROM webapps WHERE id = ?", [$webapp->id]);
         $loginUrl = 'https://glulando.de';
         if ($domain) {
@@ -331,7 +336,7 @@ class BookingController
         $meetingBlock = '';
         if ($slot->meeting_url) {
             $label = match ($slot->meeting_type) {
-                'google_meet' => '🎥 Google Meet', 'zoom' => '📹 Zoom', default => '🔗 Meeting'
+                'google_meet' => 'Google Meet', 'zoom' => 'Zoom', default => 'Meeting'
             };
             $meetingBlock = "<tr><td style='padding:6px 0;font-size:14px;color:#64748b;'>Meeting:</td><td style='padding:6px 0;'><a href='" . htmlspecialchars($slot->meeting_url) . "' style='color:#1E40AF;font-weight:600;'>{$label} beitreten</a></td></tr>";
         }
@@ -341,30 +346,30 @@ class BookingController
 <table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'>
 <tr><td align='center'>
 <table width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'>
-    <tr><td style='background:#1E40AF;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>📅 Termin bestätigt + Dein Zugang</span></td></tr>
+    <tr><td style='background:#1E40AF;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>Termin best&#228;tigt + Dein Zugang</span></td></tr>
     <tr><td style='padding:32px 24px;'>
         <p style='font-size:16px;color:#1e293b;margin:0 0 16px;'>Hallo {$name},</p>
         <p style='font-size:15px;color:#475569;margin:0 0 20px;'>Dein Termin wurde gebucht und wir haben dir einen Zugang erstellt!</p>
 
         <table width='100%' cellspacing='0' cellpadding='0' style='background:#f0fdf4;border-radius:8px;border:1px solid #bbf7d0;margin:0 0 20px;'>
             <tr><td style='padding:20px;'>
-                <div style='font-weight:700;font-size:14px;color:#166534;margin:0 0 12px;'>🔑 Deine Zugangsdaten</div>
+                <div style='font-weight:700;font-size:14px;color:#166534;margin:0 0 12px;'>Deine Zugangsdaten</div>
                 <table width='100%' cellspacing='0' cellpadding='0'>
                     <tr><td style='padding:4px 0;font-size:14px;color:#64748b;width:80px;'>Login:</td><td style='padding:4px 0;font-size:14px;font-weight:600;color:#1e293b;'><a href='{$loginUrl}' style='color:#1E40AF;'>{$loginUrl}</a></td></tr>
                     <tr><td style='padding:4px 0;font-size:14px;color:#64748b;'>E-Mail:</td><td style='padding:4px 0;font-size:14px;font-weight:600;color:#1e293b;'>{$email}</td></tr>
                     <tr><td style='padding:4px 0;font-size:14px;color:#64748b;'>Passwort:</td><td style='padding:4px 0;font-size:14px;font-weight:600;color:#1e293b;font-family:monospace;letter-spacing:1px;'>{$password}</td></tr>
                 </table>
-                <div style='font-size:12px;color:#64748b;margin:8px 0 0;'>Bitte ändere dein Passwort nach dem ersten Login.</div>
+                <div style='font-size:12px;color:#64748b;margin:8px 0 0;'>Bitte &#228;ndere dein Passwort nach dem ersten Login.</div>
             </td></tr>
         </table>
 
         <table width='100%' cellspacing='0' cellpadding='0' style='background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;'>
             <tr><td style='padding:20px;'>
-                <div style='font-weight:700;font-size:14px;color:#1e293b;margin:0 0 12px;'>📅 Dein Termin</div>
+                <div style='font-weight:700;font-size:14px;color:#1e293b;margin:0 0 12px;'>Dein Termin</div>
                 <table width='100%' cellspacing='0' cellpadding='0'>
                     <tr><td style='padding:6px 0;font-size:14px;color:#64748b;width:80px;'>Termin:</td><td style='padding:6px 0;font-size:14px;font-weight:600;color:#1e293b;'>" . htmlspecialchars($slot->title) . "</td></tr>
                     <tr><td style='padding:6px 0;font-size:14px;color:#64748b;'>Datum:</td><td style='padding:6px 0;font-size:14px;font-weight:600;color:#1e293b;'>{$dateFmt}</td></tr>
-                    <tr><td style='padding:6px 0;font-size:14px;color:#64748b;'>Uhrzeit:</td><td style='padding:6px 0;font-size:14px;font-weight:600;color:#1e293b;'>{$time} – {$timeEnd} Uhr ({$duration} Min)</td></tr>
+                    <tr><td style='padding:6px 0;font-size:14px;color:#64748b;'>Uhrzeit:</td><td style='padding:6px 0;font-size:14px;font-weight:600;color:#1e293b;'>{$time} - {$timeEnd} Uhr ({$duration} Min)</td></tr>
                     {$meetingBlock}
                 </table>
             </td></tr>
@@ -372,14 +377,14 @@ class BookingController
 
         <table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'>
             <tr><td style='background-color:#1E40AF;border-radius:6px;padding:14px 28px;'>
-            <a href='{$loginUrl}' style='color:#fff;text-decoration:none;font-weight:600;font-size:15px;'>Jetzt einloggen →</a>
+            <a href='{$loginUrl}' style='color:#fff;text-decoration:none;font-weight:600;font-size:15px;'>Jetzt einloggen</a>
             </td></tr>
         </table>
     </td></tr>
     <tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>Powered by glulando.de</td></tr>
 </table></td></tr></table></body></html>";
 
-        $mail->send($email, $name, "✅ Dein Termin + Zugang: {$slot->title} am {$dateFmt}", $html);
+        $mail->send($email, $name, "Dein Termin + Zugang: {$slot->title} am {$dateFmt}", $html);
     }
 
     private function sendBookingConfirmFallback(MailService $mail, string $email, string $name, object $slot, string $date, string $time, string $timeEnd, int $duration): void
@@ -387,7 +392,7 @@ class BookingController
         $dateFmt = date('d.m.Y', strtotime($date));
         $meetingBlock = '';
         if ($slot->meeting_url) {
-            $label = match ($slot->meeting_type) { 'google_meet' => '🎥 Google Meet', 'zoom' => '📹 Zoom', default => '🔗 Meeting' };
+            $label = match ($slot->meeting_type) { 'google_meet' => 'Google Meet', 'zoom' => 'Zoom', default => 'Meeting' };
             $meetingBlock = "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:20px auto;'>
                 <tr><td style='background-color:#1E40AF;border-radius:6px;padding:12px 24px;'>
                 <a href='" . htmlspecialchars($slot->meeting_url) . "' style='color:#fff;text-decoration:none;font-weight:600;'>{$label} beitreten</a>
@@ -397,7 +402,7 @@ class BookingController
 <body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>
 <table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'>
 <tr><td align='center'><table width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'>
-    <tr><td style='background:#1E40AF;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>📅 Termin bestätigt</span></td></tr>
+    <tr><td style='background:#1E40AF;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>Termin best&#228;tigt</span></td></tr>
     <tr><td style='padding:32px 24px;'>
         <p style='font-size:16px;color:#1e293b;margin:0 0 16px;'>Hallo {$name},</p>
         <p style='font-size:15px;color:#475569;margin:0 0 20px;'>Dein Termin wurde erfolgreich gebucht!</p>
@@ -405,12 +410,12 @@ class BookingController
             <tr><td style='padding:20px;'><table width='100%' cellspacing='0' cellpadding='0'>
                 <tr><td style='padding:6px 0;font-size:14px;color:#64748b;width:100px;'>Termin:</td><td style='padding:6px 0;font-size:14px;font-weight:600;color:#1e293b;'>" . htmlspecialchars($slot->title) . "</td></tr>
                 <tr><td style='padding:6px 0;font-size:14px;color:#64748b;'>Datum:</td><td style='padding:6px 0;font-size:14px;font-weight:600;color:#1e293b;'>{$dateFmt}</td></tr>
-                <tr><td style='padding:6px 0;font-size:14px;color:#64748b;'>Uhrzeit:</td><td style='padding:6px 0;font-size:14px;font-weight:600;color:#1e293b;'>{$time} – {$timeEnd} Uhr</td></tr>
+                <tr><td style='padding:6px 0;font-size:14px;color:#64748b;'>Uhrzeit:</td><td style='padding:6px 0;font-size:14px;font-weight:600;color:#1e293b;'>{$time} - {$timeEnd} Uhr</td></tr>
             </table></td></tr></table>{$meetingBlock}
     </td></tr>
     <tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>Powered by glulando.de</td></tr>
 </table></td></tr></table></body></html>";
-        $mail->send($email, $name, "✅ Termin bestätigt: {$slot->title} am {$dateFmt}", $html);
+        $mail->send($email, $name, "Termin best&#228;tigt: {$slot->title} am {$dateFmt}", $html);
     }
 
     private function buildAdminNotifyHtml(string $name, string $email, string $title, string $date, string $time, string $timeEnd): string
@@ -419,7 +424,7 @@ class BookingController
 <body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>
 <table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'>
 <tr><td align='center'><table width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'>
-    <tr><td style='background:#059669;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>📅 Neue Buchung</span></td></tr>
+    <tr><td style='background:#059669;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>Neue Buchung</span></td></tr>
     <tr><td style='padding:32px 24px;'>
         <p style='font-size:15px;color:#475569;'>Neue Buchung erhalten:</p>
         <table width='100%' cellspacing='0' cellpadding='0' style='background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;margin:16px 0;'>
@@ -428,15 +433,16 @@ class BookingController
                 <tr><td style='padding:6px 0;font-size:14px;color:#64748b;'>Name:</td><td style='padding:6px 0;font-size:14px;font-weight:600;color:#1e293b;'>" . htmlspecialchars($name) . "</td></tr>
                 <tr><td style='padding:6px 0;font-size:14px;color:#64748b;'>E-Mail:</td><td style='padding:6px 0;font-size:14px;color:#1e293b;'>" . htmlspecialchars($email) . "</td></tr>
                 <tr><td style='padding:6px 0;font-size:14px;color:#64748b;'>Datum:</td><td style='padding:6px 0;font-size:14px;font-weight:600;color:#1e293b;'>{$date}</td></tr>
-                <tr><td style='padding:6px 0;font-size:14px;color:#64748b;'>Uhrzeit:</td><td style='padding:6px 0;font-size:14px;font-weight:600;color:#1e293b;'>{$time} – {$timeEnd} Uhr</td></tr>
+                <tr><td style='padding:6px 0;font-size:14px;color:#64748b;'>Uhrzeit:</td><td style='padding:6px 0;font-size:14px;font-weight:600;color:#1e293b;'>{$time} - {$timeEnd} Uhr</td></tr>
             </table></td></tr></table>
     </td></tr>
     <tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>Powered by glulando.de</td></tr>
 </table></td></tr></table></body></html>";
     }
 
-    public function bookingCancel(string $id = ''): void
+    public function bookingCancel(array $params = []): void
     {
+        $id = $params['id'] ?? '';
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $this->db->execute("UPDATE bookings SET status = 'cancelled', cancelled_at = NOW(), cancel_reason = ? WHERE id = ?", [$data['reason'] ?? null, $id]);
         $this->db->execute("UPDATE coaching_sessions SET status = 'cancelled' WHERE booking_id = ? AND status IN ('scheduled', 'active')", [$id]);
