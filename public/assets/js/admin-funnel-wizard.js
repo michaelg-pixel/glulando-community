@@ -1,5 +1,6 @@
 /**
- * admin-funnel-wizard.js v1.5
+ * admin-funnel-wizard.js v1.6
+ * v1.6: Mobile-Fix — Senden-Button immer sichtbar, Buttons scrollen
  * v1.5: Zeigt KI-Content-Pipeline Ergebnis (Texte + Bilder) im Chat
  * v1.4: Vollstaendig responsive
  * v1.3: Mikrofon-Button (Web Speech API)
@@ -31,7 +32,7 @@
                 </div>
                 <div class="fw-chat" id="wizard-chat"></div>
                 <div class="fw-btns" id="wizard-buttons"></div>
-                <div class="fw-input-row">
+                <div class="fw-input-row" id="wizard-input-row">
                     <input class="fw-input" id="wizard-input" placeholder="Nachricht eingeben..." />
                     <button class="fw-mic" id="wizard-mic" title="Spracheingabe">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -57,7 +58,12 @@
         });
         const inp = document.getElementById('wizard-input');
         if (inp) inp.addEventListener('focus', () => {
-            setTimeout(() => { const c = document.getElementById('wizard-chat'); if (c) c.scrollTop = c.scrollHeight; }, 300);
+            setTimeout(() => {
+                const c = document.getElementById('wizard-chat');
+                if (c) c.scrollTop = c.scrollHeight;
+                const ir = document.getElementById('wizard-input-row');
+                if (ir) ir.scrollIntoView({ block: 'end', behavior: 'smooth' });
+            }, 350);
         });
 
         wizardState = {};
@@ -66,7 +72,7 @@
         await sendToWizard('', null);
     });
 
-    /* ── Speech Recognition ─────────────────────── */
+    /* -- Speech Recognition -- */
 
     function initSpeech() {
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -95,7 +101,7 @@
     function stopRecUI() { isRecording = false; document.getElementById('wizard-mic')?.classList.remove('fw-mic-active'); }
     function hideMic() { const m = document.getElementById('wizard-mic'); if (m) m.style.display = 'none'; }
 
-    /* ── Chat Logic ─────────────────────────────── */
+    /* -- Chat Logic -- */
 
     function addMsg(text, isBot = true) {
         const chat = document.getElementById('wizard-chat');
@@ -210,14 +216,14 @@
         if (document.getElementById('fw-css')) return;
         const s = document.createElement('style'); s.id = 'fw-css';
         s.textContent = `
-.fw-wrap{display:flex;flex-direction:column;height:calc(100vh - 60px);max-width:680px;margin:0 auto;background:#fff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;position:relative}
+.fw-wrap{display:flex;flex-direction:column;height:calc(100vh - 60px);max-width:680px;margin:0 auto;background:#fff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;position:relative;box-sizing:border-box}
 .fw-header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid #e2e8f0;background:#fafbfc;flex-shrink:0}
 .fw-header-text{min-width:0}
 .fw-back{background:none;border:none;color:#64748b;cursor:pointer;font-size:14px;padding:6px 10px;border-radius:8px;flex-shrink:0;-webkit-tap-highlight-color:transparent}
 .fw-back:hover{background:#f1f5f9;color:#1e293b}
 .fw-title{font-size:16px;font-weight:700;color:#1e293b;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fw-phase{font-size:12px;color:#94a3b8;margin:2px 0 0}
-.fw-chat{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:16px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.fw-chat{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:16px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;min-height:0}
 .fw-msg{display:flex;gap:10px;align-items:flex-start;animation:fw-fadeIn .25s ease}
 .fw-msg-user{justify-content:flex-end}
 .fw-avatar{width:32px;height:32px;border-radius:50%;background:#ede9fe;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
@@ -245,25 +251,40 @@
 .fw-send:disabled{opacity:.5;cursor:not-allowed}
 @keyframes fw-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}
 @keyframes fw-fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+
 @media(max-width:768px){
-.fw-wrap{height:calc(100dvh - 52px);border-radius:0;border:none;max-width:100%}
-.fw-header{padding:12px 16px;gap:10px}.fw-title{font-size:15px}
-.fw-chat{padding:16px 14px;gap:14px}.fw-bubble{max-width:88%;font-size:14px;padding:10px 14px}
+.fw-wrap{height:calc(100dvh - 60px);border-radius:0;border:none;max-width:100%;margin:0}
+.fw-header{padding:10px 14px;gap:8px}
+.fw-title{font-size:15px}
+.fw-chat{padding:14px 12px;gap:12px;min-height:0}
+.fw-bubble{max-width:88%;font-size:14px;padding:10px 14px}
 .fw-avatar{width:28px;height:28px;font-size:14px}
-.fw-btns{padding:4px 14px 10px;gap:8px;flex-wrap:wrap}
-.fw-btn{padding:10px 16px;font-size:13px;min-height:44px;flex:0 1 auto}
-.fw-input-row{padding:10px 14px;gap:8px}.fw-input{padding:10px 12px;font-size:16px}
+.fw-btns{padding:4px 12px 8px;gap:6px;flex-shrink:0;max-height:130px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.fw-btn{padding:9px 14px;font-size:13px;min-height:42px;flex:0 1 auto}
+.fw-input-row{padding:10px 12px;gap:6px;padding-bottom:max(10px,calc(env(safe-area-inset-bottom) + 8px));flex-shrink:0;position:relative;z-index:2}
+.fw-input{padding:10px 12px;font-size:16px}
 .fw-mic,.fw-send{width:44px;height:44px}
 }
+
 @media(max-width:480px){
-.fw-wrap{height:calc(100dvh - 48px)}.fw-header{padding:10px 12px;gap:8px}.fw-title{font-size:14px}.fw-phase{font-size:11px}
-.fw-chat{padding:12px 10px;gap:10px}.fw-msg{gap:8px}.fw-avatar{width:26px;height:26px;font-size:13px}
-.fw-bubble{max-width:90%;padding:10px 12px;font-size:13px;border-radius:14px}
-.fw-btns{padding:4px 10px 8px;gap:6px}.fw-btn{padding:9px 14px;font-size:12px;min-height:42px;border-radius:8px}
-.fw-input-row{padding:8px 10px;gap:6px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
-.fw-input{padding:10px;font-size:16px;border-radius:8px}.fw-mic,.fw-send{width:42px;height:42px;border-radius:8px}
+.fw-wrap{height:calc(100dvh - 56px)}
+.fw-header{padding:8px 12px;gap:6px}
+.fw-title{font-size:14px}
+.fw-phase{font-size:11px}
+.fw-chat{padding:10px 10px;gap:10px}
+.fw-msg{gap:6px}
+.fw-avatar{width:26px;height:26px;font-size:13px}
+.fw-bubble{max-width:90%;padding:9px 12px;font-size:13px;border-radius:14px}
+.fw-btns{padding:4px 10px 6px;gap:5px;max-height:110px}
+.fw-btn{padding:8px 12px;font-size:12px;min-height:40px;border-radius:8px}
+.fw-input-row{padding:8px 10px;gap:5px;padding-bottom:max(8px,calc(env(safe-area-inset-bottom) + 6px))}
+.fw-input{padding:9px 10px;font-size:16px;border-radius:8px}
+.fw-mic,.fw-send{width:42px;height:42px;border-radius:8px}
 }
-@supports(padding-bottom:env(safe-area-inset-bottom)){.fw-input-row{padding-bottom:max(10px,env(safe-area-inset-bottom))}}
+
+@supports(padding-bottom:env(safe-area-inset-bottom)){
+.fw-input-row{padding-bottom:max(10px,calc(env(safe-area-inset-bottom) + 8px))}
+}
 `;
         document.head.appendChild(s);
     }
