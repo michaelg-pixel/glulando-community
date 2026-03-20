@@ -1,11 +1,16 @@
 /**
- * admin-funnel-split-test.js v1.0
+ * admin-funnel-split-test.js v1.1
+ * v1.1: funnelId() fix — checks both hash and pathname
  * A/B Split-Test Nodes: Dual-Ports (A/B), Panel mit Traffic-Slider, Live-Ergebnisse, Winner-Auswahl.
  */
 (function(){
 
 function dk(){return window.State?.darkMode||document.body.classList.contains('dark');}
-function funnelId(){const m=location.hash?.match(/\/admin\/funnels\/(\d+)/);return m?m[1]:null;}
+function funnelId(){
+  const url=(location.hash||'')+' '+(location.pathname||'');
+  const m=url.match(/\/admin\/funnels\/(\d+)/);
+  return m?m[1]:null;
+}
 
 // ─── CSS ─────────────────────────────────────────────────────────────────────
 (function injectCSS(){
@@ -42,11 +47,9 @@ const obs=new MutationObserver(()=>{
 obs.observe(document.body,{childList:true,subtree:true});
 
 function enhanceNode(node){
-  // Standard .fc2-port verstecken — A/B Ports übernehmen
   const std=node.querySelector('.fc2-port');
   if(std){std.style.display='none';}
 
-  // Body umbauen: A | pct vs pct | B
   const nn=node.querySelector('.fc2-nn');
   if(nn){
     const pA=parseInt(node.dataset.pctA||'50'),pB=100-pA;
@@ -59,7 +62,6 @@ function enhanceNode(node){
     </div>`;
   }
 
-  // Winner-Badge
   const winner=node.dataset.winner;
   if(winner&&winner!=='none'){
     const wb=document.createElement('div');
@@ -69,17 +71,14 @@ function enhanceNode(node){
     node.appendChild(wb);
   }
 
-  // Port A (oben rechts)
   const portA=document.createElement('div');
   portA.className='fst-port fst-port-a';portA.title='Variante A verbinden';portA.textContent='A';
   node.appendChild(portA);
 
-  // Port B (unten rechts)
   const portB=document.createElement('div');
   portB.className='fst-port fst-port-b';portB.title='Variante B verbinden';portB.textContent='B';
   node.appendChild(portB);
 
-  // Wire-Events über node._startWire vom Canvas
   portA.addEventListener('mousedown',e=>{e.stopPropagation();node._startWire&&node._startWire(e,'a');});
   portB.addEventListener('mousedown',e=>{e.stopPropagation();node._startWire&&node._startWire(e,'b');});
 }
@@ -90,13 +89,15 @@ document.addEventListener('click',e=>{
   const node=e.target.closest('[data-stype="split_test"]');
   if(!node)return;
   e.stopImmediatePropagation();
+  e.preventDefault();
   openSplitPanel(parseInt(node.dataset.sid),node);
 },true);
 
 // ─── Panel öffnen ─────────────────────────────────────────────────────────────
 async function openSplitPanel(stepId,node){
   const panel=document.getElementById('fc2-panel');if(!panel)return;
-  const fid=funnelId();if(!fid)return;
+  const fid=funnelId();
+  if(!fid){Toast.error('Funnel-ID nicht gefunden.');return;}
   const dm=dk();
   const c=dm
     ?{s1:'#222636',s2:'#2a2f45',bd:'#3a4060',tx:'#e8eaf0',tx2:'#c0c6d4',mu:'#8a9ab8',bg:'#1b1e2c',acc:'#6c63ff'}
@@ -130,11 +131,11 @@ function renderPanel(panel,fid,stepId,node,cfg,results,c){
   const body=panel.querySelector('#fst-body');if(!body)return;
   body.innerHTML=`
     <div style="display:flex;gap:6px;flex-wrap:wrap">
-      <span style="padding:3px 10px;border-radius:6px;font-size:10px;font-weight:700;background:${running?'#10b98120':'#f59e0b20'};color:${running?'#10b981':'#f59e0b'};border:1px solid ${running?'#10b98140':'#f59e0b40'}">${running?'Läuft':'Beendet'}</span>
+      <span style="padding:3px 10px;border-radius:6px;font-size:10px;font-weight:700;background:${running?'#10b98120':'#f59e0b20'};color:${running?'#10b981':'#f59e0b'};border:1px solid ${running?'#10b98140':'#f59e0b40'}">${running?'L\u00e4uft':'Beendet'}</span>
       ${winner!=='none'?`<span style="padding:3px 10px;border-radius:6px;font-size:10px;font-weight:700;background:${winner==='a'?'#3b82f620':'#f59e0b20'};color:${winner==='a'?'#3b82f6':'#f59e0b'};border:1px solid ${winner==='a'?'#3b82f640':'#f59e0b40'}">Gewinner: ${winner.toUpperCase()}</span>`:''}
     </div>
-    <div><label>Variante A — Name</label><input id="fst-va" value="${H.esc(cfg.variant_a_title)}" style="border-left:3px solid #3b82f6" /></div>
-    <div><label>Variante B — Name</label><input id="fst-vb" value="${H.esc(cfg.variant_b_title)}" style="border-left:3px solid #f59e0b" /></div>
+    <div><label>Variante A &mdash; Name</label><input id="fst-va" value="${H.esc(cfg.variant_a_title)}" style="border-left:3px solid #3b82f6" /></div>
+    <div><label>Variante B &mdash; Name</label><input id="fst-vb" value="${H.esc(cfg.variant_b_title)}" style="border-left:3px solid #f59e0b" /></div>
     <div>
       <label>Traffic-Split &nbsp;<span style="font-weight:400">A: <b id="fst-pa">${pA}</b>% / B: <b id="fst-pb">${pB}</b>%</span></label>
       <input class="fst-slider" type="range" id="fst-sl" min="10" max="90" step="5" value="${pA}" />
@@ -154,20 +155,18 @@ function renderPanel(panel,fid,stepId,node,cfg,results,c){
         <span style="color:${c.tx2};min-width:26px;font-size:11px">${results.b.views}</span>
         <span style="color:#10b981;font-weight:700;min-width:32px;font-size:11px">${cvB}%</span>
       </div>
-      <div style="font-size:9px;color:${c.mu};text-align:center">Besucher · Conversion</div>
+      <div style="font-size:9px;color:${c.mu};text-align:center">Besucher &middot; Conversion</div>
     </div>
     <button class="btn-s btn-p" id="fst-save">Speichern</button>
     ${running?`<div style="display:flex;gap:6px">
       <button class="btn-s" id="fst-wa" style="flex:1;background:#3b82f615;color:#3b82f6;border:1px solid #3b82f640;font-size:11px">A gewinnt \uD83C\uDFC6</button>
       <button class="btn-s" id="fst-wb" style="flex:1;background:#f59e0b15;color:#f59e0b;border:1px solid #f59e0b40;font-size:11px">B gewinnt \uD83C\uDFC6</button>
     </div>`:''}
-    <button class="btn-s btn-d" id="fst-del" style="margin-top:2px">&#128465; Step löschen</button>`;
+    <button class="btn-s btn-d" id="fst-del" style="margin-top:2px">&#128465; Step l&ouml;schen</button>`;
 
-  // Slider live
   const sl=body.querySelector('#fst-sl');
   sl?.addEventListener('input',()=>{const v=+sl.value;body.querySelector('#fst-pa').textContent=v;body.querySelector('#fst-pb').textContent=100-v;});
 
-  // Speichern
   body.querySelector('#fst-save').onclick=async()=>{
     const pct=parseInt(sl.value);
     await API.post(`/admin/funnels/${fid}/split-tests/${stepId}`,{
@@ -179,7 +178,6 @@ function renderPanel(panel,fid,stepId,node,cfg,results,c){
     Toast.success('Split-Test gespeichert.');
   };
 
-  // Winner
   body.querySelector('#fst-wa')?.addEventListener('click',async()=>{
     await API.post(`/admin/funnels/${fid}/split-tests/${stepId}/winner`,{winner:'a'});
     if(node){node.dataset.winner='a';node.dataset.fstPatched='';enhanceNode(node);}
@@ -191,11 +189,9 @@ function renderPanel(panel,fid,stepId,node,cfg,results,c){
     Toast.success('Variante B als Gewinner gesetzt!');panel.classList.remove('open');
   });
 
-  // Step löschen
   body.querySelector('#fst-del').onclick=async()=>{
     await API.del(`/admin/funnels/${fid}/steps/${stepId}`);
-    panel.classList.remove('open');Toast.success('Gelöscht.');
-    // Canvas re-render via step-stats Trigger nicht möglich von hier — Router reload
+    panel.classList.remove('open');Toast.success('Gel\u00f6scht.');
     setTimeout(()=>Router.navigate(location.hash.replace('#','')||'/admin/funnels/'+fid),200);
   };
 }
