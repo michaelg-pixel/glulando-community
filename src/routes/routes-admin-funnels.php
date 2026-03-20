@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Funnel Builder Routes v2.2
- * v2.2: + FunnelExtController fuer Stats/Conversion/Health
+ * glulando — Funnel Builder Routes v2.3
+ * v2.3: + FunnelStepStatsController (live tracking, KI drop-off insight)
  */
 
 use Glulando\Controllers\FunnelController;
@@ -12,6 +12,7 @@ use Glulando\Controllers\FunnelPhoneController;
 use Glulando\Controllers\FunnelPushController;
 use Glulando\Controllers\FunnelAnalysisController;
 use Glulando\Controllers\FunnelExtController;
+use Glulando\Controllers\FunnelStepStatsController;
 
 return function ($r) {
     $r->get('/funnels', [FunnelController::class, 'index']);
@@ -28,6 +29,9 @@ return function ($r) {
     $r->post('/funnels/{id}/pause', [FunnelController::class, 'pause']);
     $r->get('/funnels/{id}/stats', [FunnelController::class, 'stats']);
     $r->get('/funnels/{id}/health', [FunnelExtController::class, 'health']);
+
+    // Live Step-Tracking (statisch VOR {stepId}-Wildcard)
+    $r->get('/funnels/{id}/steps/live', [FunnelStepStatsController::class, 'liveStats']);
 
     $r->post('/funnels/{id}/steps', [FunnelStepController::class, 'addStep']);
     $r->post('/funnels/{id}/steps/reorder', [FunnelStepController::class, 'reorder']);
