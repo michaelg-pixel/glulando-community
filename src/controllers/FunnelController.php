@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Funnel Controller v1.5
- * v1.5: Alles GRATIS — Credits nur fuer Traffic (stuendlicher Cronjob)
+ * glulando.de — Funnel Controller v1.6
+ * v1.6: Entry-URL (erste Seite) in Funnel-Liste + show()
+ * v1.5: Alles GRATIS — Credits nur fuer Traffic
  */
 
 namespace Glulando\Controllers;
@@ -28,9 +29,24 @@ class FunnelController
              FROM funnels f WHERE f.webapp_id = ? ORDER BY f.updated_at DESC",
             [$webapp->id]
         );
+
+        // Entry-URL: erste Seite mit Slug pro Funnel laden
+        $entryMap = $this->loadEntryPages($webapp->id);
+        $baseUrl = $this->getBaseUrl($webapp);
+
         $cs = new FunnelCreditService();
         $balance = $cs->check($webapp->id, 0)['balance'];
-        Response::success(['funnels' => array_map([$this, 'fmt'], $funnels), 'count' => count($funnels), 'credits_balance' => $balance]);
+
+        $formatted = array_map(function($f) use ($entryMap, $baseUrl) {
+            $data = $this->fmt($f);
+            $entry = $entryMap[$f->id] ?? null;
+            $data['entry_slug'] = $entry->slug ?? null;
+            $data['entry_page_id'] = $entry->page_id ?? null;
+            $data['entry_url'] = $entry ? $baseUrl . '/p/' . $entry->slug : null;
+            return $data;
+        }, $funnels);
+
+        Response::success(['funnels' => $formatted, 'count' => count($funnels), 'credits_balance' => $balance]);
     }
 
     public function show(array $params = []): void
@@ -40,6 +56,14 @@ class FunnelController
         $steps = $this->db->query("SELECT * FROM funnel_steps WHERE funnel_id = ? ORDER BY step_order ASC", [$funnel->id]);
         $connections = $this->db->query("SELECT * FROM funnel_connections WHERE funnel_id = ?", [$funnel->id]);
         $data = $this->fmt($funnel);
+
+        // Entry-URL
+        $entryMap = $this->loadEntryPages($wid, $funnel->id);
+        $baseUrl = $this->getBaseUrl($this->webapp());
+        $entry = $entryMap[$funnel->id] ?? null;
+        $data['entry_slug'] = $entry->slug ?? null;
+        $data['entry_url'] = $entry ? $baseUrl . '/p/' . $entry->slug : null;
+
         $data['steps'] = array_map([$this, 'fmtStep'], $steps);
         $data['connections'] = array_map(fn($c) => [
             'id' => $c->id, 'from_step_id' => $c->from_step_id, 'to_step_id' => $c->to_step_id,
@@ -110,13 +134,11 @@ class FunnelController
         Response::success(null, 'Funnel geloescht.');
     }
 
-    /** POST /funnels/:id/duplicate — GRATIS */
     public function duplicate(array $params = []): void
     {
         $funnel = $this->load($params);
         $webapp = $this->webapp();
         $user = $this->user();
-
         $newId = $this->db->insert(
             "INSERT INTO funnels (webapp_id, title, description, template_type, settings, status, created_by) VALUES (?, ?, ?, ?, ?, 'draft', ?)",
             [$webapp->id, $funnel->title . ' (Kopie)', $funnel->description, $funnel->template_type, $funnel->settings, $user->sub]
@@ -147,7 +169,6 @@ class FunnelController
         Response::success(['id' => $newId, 'step_count' => count($stepMap)], 'Funnel dupliziert.');
     }
 
-    /** POST /funnels/:id/activate — GRATIS, Traffic kostet Credits */
     public function activate(array $params = []): void
     {
         $f = $this->load($params);
@@ -168,6 +189,65 @@ class FunnelController
         $steps = $this->db->query("SELECT fs.id, fs.title, fs.step_type, lp.view_count, lp.conversion_count FROM funnel_steps fs LEFT JOIN landing_pages lp ON lp.funnel_step_id = fs.id WHERE fs.funnel_id = ? ORDER BY fs.step_order", [$f->id]);
         Response::success(['funnel_id' => $f->id, 'steps' => $steps, 'total_views' => (int)$f->total_views, 'total_conversions' => (int)$f->total_conversions]);
     }
+
+    // ─── Entry-Page laden ─────────────────────────────────────────────────────
+
+    /**
+     * Laedt die erste Seite mit Slug fuer jeden Funnel (Skip split_test).
+     * Optional: nur fuer einen bestimmten Funnel.
+     */
+    private function loadEntryPages(int $wid, ?int $funnelId = null): array
+    {
+        $sql = "SELECT fs.funnel_id, lp.slug, lp.id AS page_id
+                FROM funnel_steps fs
+                JOIN landing_pages lp ON lp.id = fs.linked_page_id
+                WHERE fs.step_type != 'split_test' AND lp.slug IS NOT NULL
+                AND fs.funnel_id IN (SELECT id FROM funnels WHERE webapp_id = ?)";
+        $params = [$wid];
+
+        if ($funnelId) {
+            $sql .= " AND fs.funnel_id = ?";
+            $params[] = $funnelId;
+        }
+
+        $sql .= " ORDER BY fs.funnel_id, fs.step_order ASC";
+        $rows = $this->db->query($sql, $params);
+
+        // Nur erste pro Funnel behalten
+        $map = [];
+        foreach ($rows as $r) {
+            $fid = (int)$r->funnel_id;
+            if (!isset($map[$fid])) {
+                $map[$fid] = $r;
+            }
+        }
+        return $map;
+    }
+
+    /**
+     * Baut die Base-URL fuer Landing Pages (Subdomain oder Custom Domain).
+     */
+    private function getBaseUrl(object $webapp): string
+    {
+        // Custom Domain pruefen
+        $cd = $this->db->queryOne(
+            "SELECT domain FROM custom_domains WHERE webapp_id = ? AND status = 'active' LIMIT 1",
+            [$webapp->id]
+        );
+        if ($cd && !empty($cd->domain)) {
+            return 'https://' . $cd->domain;
+        }
+
+        // Subdomain
+        $tenant = $this->db->queryOne(
+            "SELECT subdomain FROM tenants WHERE id = ?",
+            [$webapp->tenant_id]
+        );
+        $sub = $tenant->subdomain ?? 'app';
+        return 'https://' . $sub . '.glulando.de';
+    }
+
+    // ─── Formatierung ─────────────────────────────────────────────────────────
 
     private function fmt(object $f): array
     {
@@ -192,6 +272,11 @@ class FunnelController
         if (!$f) { Response::error('Funnel nicht gefunden.', 404); exit; } return $f;
     }
     private function user(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
-    private function webapp(): object { $u = $this->user(); $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$u->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
+    private function webapp(): object {
+        $u = $this->user();
+        $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$u->sub]);
+        if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; }
+        return $w;
+    }
     private function json(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
 }
