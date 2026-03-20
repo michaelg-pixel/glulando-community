@@ -1,5 +1,5 @@
 {
-  "version": "20260320-v367",
+  "version": "20260320-v368",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -50,6 +50,7 @@
     "admin-funnel-email-panel.js","admin-funnel-phone-panel.js","admin-funnel-analysis-widget.js",
     "admin-funnel-canvas-nodes-ext.js","admin-funnel-new-panels.js",
     "admin-funnel-webinar-patch.js","admin-funnel-vsl-patch.js","admin-funnel-panels-v2.js",
+    "admin-funnel-push-api-fix.js",
     "admin-funnel-credits-widget.js","admin-funnel-branding-patch.js",
     "admin-proactive-hooks.js","admin-patches.js","admin-members-v2.js","admin-member-actions.js",
     "admin-avatar-settings.js","admin-personal-avatar.js","settings-patches.js","sidebar-patches.js",
