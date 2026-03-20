@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v2.0
+ * glulando.de — Member Digistore24 Webhook Controller v2.1
+ * v2.1: + ProductDeliveryService fuer Kurs-Enrollment (course_enrollments Tabelle)
  * v2.0: + Credit-Paket-Kauf via DS24 (Credits automatisch gutschreiben)
  *
  * Handelt B2C-Kaeufe: Member kauft Kurs/Produkt/Credits eines Admins via Digistore24.
@@ -13,6 +14,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\CreditService;
 use Glulando\Services\MailService;
+use Glulando\Services\ProductDeliveryService;
 
 class MemberDigistoreController
 {
@@ -47,7 +49,6 @@ class MemberDigistoreController
 
         error_log("[MemberDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Webapp: {$webappId}");
 
-        // Duplikat-Check
         if ($orderId) {
             $dup = $this->db->queryOne(
                 "SELECT id FROM audit_log WHERE action = 'member_ds24_ipn' AND entity_id = ? AND old_value = ?",
@@ -62,7 +63,6 @@ class MemberDigistoreController
             default => error_log("[MemberDS24] Unbehandelter Event: {$event}"),
         };
 
-        // Audit
         $this->db->insert(
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, old_value, new_value, ip_address) VALUES (0, 'member_ds24_ipn', 'order', ?, ?, ?, ?)",
             [$webappId, $orderId, json_encode(['event'=>$event,'product_id'=>$productId,'email'=>$email]), $_SERVER['REMOTE_ADDR'] ?? '']
@@ -92,7 +92,7 @@ class MemberDigistoreController
             return;
         }
 
-        // === KURS-ZUGANG (bestehende Logik) ===
+        // === KURS-ZUGANG via ProductDeliveryService ===
         $course = $this->db->queryOne(
             "SELECT id, title, access_level FROM courses WHERE webapp_id = ? AND digistore_product_id = ? AND status = 'published'",
             [$webappId, $productId]
@@ -137,20 +137,16 @@ class MemberDigistoreController
             }
         }
 
+        // v2.1: ProductDeliveryService — Enrollment + product_user_purchases
         if ($course) {
-            $this->db->execute(
-                "INSERT IGNORE INTO product_user_purchases (webapp_id, user_id, product_id, source, purchased_at) VALUES (?, ?, ?, 'digistore24', NOW())",
-                [$webappId, $user->id, $course->id]
-            );
+            $delivery = new ProductDeliveryService();
+            $delivery->enrollCourse((int)$user->id, (int)$course->id, $webappId, 'digistore24', $orderId);
         }
 
         $this->sendAccessEmail($user, $webapp, $course, $tempPassword, $isNewUser);
         error_log("[MemberDS24] Zugang: User {$user->id}, Kurs " . ($course->id ?? 'mapping') . ", Webapp {$webappId}");
     }
 
-    /**
-     * Credit-Paket-Kauf via DS24 abwickeln
-     */
     private function handleCreditPurchase(object $pkg, string $email, int $webappId, string $orderId, string $firstName, string $lastName): void
     {
         $webapp = $this->db->queryOne("SELECT tenant_id, subdomain, name FROM webapps WHERE id = ?", [$webappId]);
@@ -159,7 +155,6 @@ class MemberDigistoreController
         $user = $this->db->queryOne("SELECT id, name FROM users WHERE email = ? AND tenant_id = ?", [$email, $webapp->tenant_id]);
 
         if (!$user) {
-            // Neuen User anlegen
             $tempPassword = $this->generatePassword();
             $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
             $userId = $this->db->insert(
@@ -167,7 +162,6 @@ class MemberDigistoreController
                 [$webapp->tenant_id, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName]
             );
 
-            // Zugangsdaten-Mail
             $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
             try {
                 $mail = new MailService();
@@ -177,7 +171,6 @@ class MemberDigistoreController
             $userId = $user->id;
         }
 
-        // Credits gutschreiben
         $credits = new CreditService();
         $credits->add($userId, $webappId, (int) $pkg->credits, 'purchase',
             "Digistore24: {$pkg->credits} Credits ({$pkg->name}, Order: {$orderId})"
@@ -192,7 +185,6 @@ class MemberDigistoreController
         $productId = $data['product_id'] ?? '';
         if (empty($email)) return;
 
-        // Credit-Paket Refund: Credits abziehen
         $creditPkg = $this->db->queryOne(
             "SELECT id, credits, name FROM credit_packages WHERE digistore_product_id = ? AND active = 1 AND (webapp_id = ? OR webapp_id IS NULL) ORDER BY webapp_id DESC LIMIT 1",
             [$productId, $webappId]
@@ -212,14 +204,11 @@ class MemberDigistoreController
             return;
         }
 
-        // Kurs-Refund (bestehende Logik)
+        // v2.1: Kurs-Refund via ProductDeliveryService
         $course = $this->db->queryOne("SELECT id FROM courses WHERE webapp_id = ? AND digistore_product_id = ?", [$webappId, $productId]);
         if ($course) {
-            $this->db->execute("DELETE FROM product_user_purchases WHERE webapp_id = ? AND user_id = ? AND product_id = ?", [$webappId, $user->id, $course->id]);
-        }
-        $remaining = $this->db->queryOne("SELECT COUNT(*) as cnt FROM product_user_purchases WHERE webapp_id = ? AND user_id = ?", [$webappId, $user->id]);
-        if (((int)($remaining->cnt ?? 0)) === 0) {
-            $this->db->execute("UPDATE users SET access_level = 'free' WHERE id = ?", [$user->id]);
+            $delivery = new ProductDeliveryService();
+            $delivery->revokeCourse((int)$user->id, (int)$course->id, $webappId);
         }
         error_log("[MemberDS24] Refund: User {$user->id}, Product {$productId}");
     }
