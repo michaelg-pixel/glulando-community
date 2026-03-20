@@ -1,6 +1,6 @@
 /**
- * admin-funnel-canvas.js v2.4 — Dark Mode verbessert, KI-Bubble
- * v2.4: Hellere Canvas-Stage, besser sichtbare Nodes, Footer/Zoom sichtbar, KI-Bubble rechts unten
+ * admin-funnel-canvas.js v2.5 — Hand-Cursor Panning
+ * v2.5: Canvas-Bühne mit grab/grabbing Cursor, Pan auf gesamter leerer Fläche
  */
 (function(){
 function dk(){return State?.darkMode || document.body.classList.contains('dark')}
@@ -33,6 +33,15 @@ const CATS=[{k:'pages',l:'SEITEN'},{k:'media',l:'MEDIA'},{k:'auto',l:'AUTOMATION
 
 let funnel,steps=[],conns=[],connectFrom=null,scale=1,px=40,py=40;
 
+// Prüft ob ein Element ein pan-fähiger Hintergrund ist (kein Node, kein Port, kein Button)
+function isPanTarget(el){
+  if(!el) return false;
+  const id = el.id;
+  if(id==='fc2-cv'||id==='fc2-inner'||id==='fc2-svg') return true;
+  if(el.classList.contains('fc2-grid')) return true;
+  return false;
+}
+
 function injectCSS(){
   document.getElementById('fc2-css')?.remove();
   const c=C();const dm=dk();
@@ -51,11 +60,14 @@ function injectCSS(){
 .fc2-si:hover{border-color:${c.acc};color:${c.acc};transform:translateX(2px)}
 .fc2-si span{font-size:14px;width:18px;text-align:center}
 .fc2-dv{height:1px;background:${c.bd};margin:5px 0}
-.fc2-cv{flex:1;position:relative;overflow:hidden;background:${c.bg}}
+.fc2-cv{flex:1;position:relative;overflow:hidden;background:${c.bg};cursor:grab}
+.fc2-cv.panning{cursor:grabbing!important}
+.fc2-cv.panning *{cursor:grabbing!important;pointer-events:none}
+.fc2-cv.panning .fc2-kibtn,.fc2-cv.panning .fc2-zoom,.fc2-cv.panning .fc2-hint{pointer-events:none}
 .fc2-grid{position:absolute;inset:0;pointer-events:none;
   background-image:radial-gradient(circle,${dm?'rgba(140,160,210,.45)':'rgba(100,116,139,.35)'} 1.2px,transparent 1.2px);
   background-size:24px 24px}
-.fc2-inner{position:absolute;top:0;left:0;width:4000px;height:4000px;transform-origin:0 0}
+.fc2-inner{position:absolute;top:0;left:0;width:4000px;height:4000px;transform-origin:0 0;cursor:inherit}
 .fc2-svg{position:absolute;top:0;left:0;width:4000px;height:4000px;pointer-events:none;overflow:visible;transform-origin:0 0}
 .fc2-node{position:absolute;width:${NW}px;border-radius:12px;background:${c.nodeBg};border:1.5px solid ${c.nodeBd};box-shadow:0 2px 14px ${c.shadow};cursor:pointer;user-select:none;transition:border-color .15s,box-shadow .15s}
 .fc2-node:hover{box-shadow:0 4px 22px ${dm?'rgba(108,99,255,.3)':'rgba(99,102,241,.15)'};border-color:${c.acc}90}
@@ -107,7 +119,7 @@ Router.add('/admin/funnels/:id', async (params) => {
   </div><div class="fc2-main">
     <div class="fc2-sb" id="fc2-sb"></div>
     <div class="fc2-cv" id="fc2-cv"><div class="fc2-grid"></div><svg class="fc2-svg" id="fc2-svg"></svg><div class="fc2-inner" id="fc2-inner"></div>
-      <div class="fc2-hint">\uD83D\uDCA1 Elemente links auf Canvas ziehen \u00b7 Klick = bearbeiten \u00b7 Scrollrad = Zoom</div>
+      <div class="fc2-hint">\uD83D\uDCA1 Ziehen = Bühne bewegen \u00b7 Klick auf Node = bearbeiten \u00b7 Scrollrad = Zoom</div>
       <div class="fc2-zoom"><button id="fc2-zo">\u2212</button><span id="fc2-zv">100%</span><button id="fc2-zi">+</button><button id="fc2-zf">1:1</button></div>
       <button class="fc2-kibtn" id="fc2-kibtn" title="KI-Wizard">\u2728</button>
       <div class="fc2-kibtn-tt">KI-Funnel erstellen</div>
@@ -153,12 +165,31 @@ function bindEvents(){
   document.getElementById('fc2-zo').onclick=()=>setZoom(scale-.15);
   document.getElementById('fc2-zf').onclick=()=>{scale=1;px=40;py=40;applyT();};
   document.getElementById('fc2-kibtn').onclick=()=>{closeCanvas();setTimeout(()=>Router.navigate('/admin/funnels/wizard'),100);};
+
   const cv=document.getElementById('fc2-cv');if(!cv)return;
   cv.addEventListener('wheel',e=>{e.preventDefault();setZoom(scale*(e.deltaY<0?1.08:.92),e.clientX-cv.getBoundingClientRect().left,e.clientY-cv.getBoundingClientRect().top);},{passive:false});
-  let pan=false,ps={x:0,y:0};
-  cv.addEventListener('mousedown',e=>{if(e.target===cv||e.target.classList.contains('fc2-grid')){pan=true;ps={x:e.clientX-px,y:e.clientY-py};cv.style.cursor='grabbing';}});
-  window.addEventListener('mousemove',e=>{if(!pan)return;px=e.clientX-ps.x;py=e.clientY-ps.y;applyT();});
-  window.addEventListener('mouseup',()=>{if(pan){pan=false;const c=document.getElementById('fc2-cv');if(c)c.style.cursor='';}});
+
+  let pan=false,hasMoved=false,ps={x:0,y:0},startX=0,startY=0;
+
+  cv.addEventListener('mousedown',e=>{
+    if(!isPanTarget(e.target))return;
+    pan=true;hasMoved=false;
+    startX=e.clientX;startY=e.clientY;
+    ps={x:e.clientX-px,y:e.clientY-py};
+  });
+
+  window.addEventListener('mousemove',e=>{
+    if(!pan)return;
+    const dx=Math.abs(e.clientX-startX),dy=Math.abs(e.clientY-startY);
+    if(!hasMoved&&(dx>3||dy>3)){hasMoved=true;cv.classList.add('panning');}
+    if(hasMoved){px=e.clientX-ps.x;py=e.clientY-ps.y;applyT();}
+  });
+
+  window.addEventListener('mouseup',e=>{
+    if(!pan)return;
+    pan=false;
+    cv.classList.remove('panning');
+  });
 }
 
 function setZoom(z,cx,cy){const nz=Math.max(.25,Math.min(2,z));if(cx!==undefined){px=cx-(cx-px)*(nz/scale);py=cy-(cy-py)*(nz/scale);}scale=nz;applyT();}
@@ -184,7 +215,8 @@ function renderNodes(){
     n.innerHTML=`<div class="fc2-nh" style="color:${t.c}"><span style="font-size:15px">${t.i}</span><span style="flex:1">${t.l}</span></div>
       <div class="fc2-nn">${H.esc(s.title)}</div><div class="fc2-port" title="Verbinden"></div><div class="fc2-porti"></div>`;
     n.addEventListener('mousedown',e=>{
-      if(e.target.classList.contains('fc2-port'))return;e.preventDefault();e.stopPropagation();
+      if(e.target.classList.contains('fc2-port'))return;
+      e.preventDefault();e.stopPropagation();
       const sx=e.clientX/scale-s.canvas_x,sy=e.clientY/scale-s.canvas_y;n.style.zIndex=10;
       const mv=ev=>{s.canvas_x=snap(ev.clientX/scale-sx);s.canvas_y=snap(Math.max(0,ev.clientY/scale-sy));n.style.left=s.canvas_x+'px';n.style.top=s.canvas_y+'px';drawConns();};
       const up=()=>{n.style.zIndex='';document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);};
