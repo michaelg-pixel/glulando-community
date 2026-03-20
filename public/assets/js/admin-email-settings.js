@@ -1,22 +1,41 @@
 /**
- * glulando SPA — Admin E-Mail Einstellungen
- * Seite: /admin/settings/email
+ * glulando SPA — Admin E-Mail Einstellungen v2.1
+ * Seite: /admin/settings/email — MOBILE OPTIMIERT
  *
  * Schicht 1: Mailjet (Transaktionale Mails)
  * Schicht 2: Externer Autoresponder (Marketing)
  * Schicht 3: KI-Benachrichtigungs-Mail
- *
- * REGEL: Unter 300 Zeilen!
  */
 
 async function PageAdminEmailSettings(_, el) {
     Layout.setTitle('E-Mail-Einstellungen');
     el.innerHTML = `
+    <style>
+      .ems-tabs{display:flex;gap:4px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px}
+      .ems-tabs::-webkit-scrollbar{display:none}
+      .ems-tabs .tab{white-space:nowrap;flex-shrink:0;font-size:13px;padding:8px 14px}
+      .ems-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+      .ems-header{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+      .ems-header-icon{font-size:28px;flex-shrink:0}
+      .ems-header-text{flex:1;min-width:140px}
+      .ems-header-badge{flex-shrink:0}
+      .ems-btns{display:flex;gap:10px;flex-wrap:wrap}
+      .ems-btns .btn{flex:1;min-width:120px;text-align:center}
+      @media(max-width:600px){
+        .ems-tabs .tab{font-size:12px;padding:7px 10px}
+        .ems-grid{grid-template-columns:1fr}
+        .ems-header-icon{font-size:24px}
+        .ems-header-text .font-semibold{font-size:15px}
+        .ems-header-text .text-sm{font-size:12px}
+        .ems-header-badge{width:100%;text-align:left;margin-top:2px}
+        .ems-btns .btn{flex:unset;width:100%}
+      }
+    </style>
     <h1 class="page-title">&#128231; E-Mail-Einstellungen</h1>
-    <div class="tabs mb-4" id="email-tabs">
-        <button class="tab active" data-tab="mailjet">&#128273; Mailjet (Transaktional)</button>
-        <button class="tab" data-tab="autoresponder">&#128203; Autoresponder (Marketing)</button>
-        <button class="tab" data-tab="ki">&#129302; KI-Benachrichtigung</button>
+    <div class="ems-tabs tabs mb-4" id="email-tabs">
+        <button class="tab active" data-tab="mailjet">&#128273; Mailjet</button>
+        <button class="tab" data-tab="autoresponder">&#128203; Autoresponder</button>
+        <button class="tab" data-tab="ki">&#129302; KI-Mail</button>
     </div>
     <div id="email-tab-content"><div class="skeleton" style="height:400px"></div></div>`;
 
@@ -45,27 +64,29 @@ async function renderMailjetTab(area) {
     const configured = s.mailjet_configured;
     area.innerHTML = `
     <div class="card mb-4"><div class="card-body">
-        <div class="flex items-center gap-3 mb-4">
-            <span style="font-size:32px;">&#128238;</span>
-            <div><div class="font-semibold text-lg">Mailjet Transaktions-E-Mails</div>
-                <div class="text-sm text-muted">Passwort-Reset, Willkommen, Zugangsdaten, Credit-Warnung</div></div>
-            <span class="badge badge-${configured ? 'success' : 'warning'} ml-auto">${configured ? '&#10004; Verbunden' : '&#9888; Nicht konfiguriert'}</span>
+        <div class="ems-header">
+            <span class="ems-header-icon">&#128238;</span>
+            <div class="ems-header-text">
+                <div class="font-semibold text-lg">Mailjet Transaktions-E-Mails</div>
+                <div class="text-sm text-muted">Passwort-Reset, Willkommen, Zugangsdaten</div>
+            </div>
+            <span class="ems-header-badge badge badge-${configured ? 'success' : 'warning'}">${configured ? '&#10004; Verbunden' : '&#9888; Nicht konfiguriert'}</span>
         </div>
-        <div class="alert alert-info mb-4" style="background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.2);border-radius:8px;padding:12px 16px;font-size:13px;">
+        <div class="alert alert-info mb-4" style="background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.2);border-radius:8px;padding:12px 16px;font-size:13px;line-height:1.5">
             &#128161; <strong>Mailjet = Transaktionale Mails:</strong> Passwort vergessen, Zugangsdaten, Willkommen, Credit-Warnungen.
-            Fuer Marketing-Mails (Sequenzen, Broadcasts) &rarr; Tab "Autoresponder".
+            Fuer Marketing-Mails &rarr; Tab "Autoresponder".
         </div>
-        <div class="grid-2 gap-3 mb-4">
+        <div class="ems-grid mb-4">
             <div class="form-group"><label class="form-label">Mailjet API-Key (Public)</label>
                 <input type="password" class="form-input" id="mj-key" placeholder="${configured ? '&#9679;&#9679;&#9679;&#9679;&#9679;&#9679; (gespeichert)' : 'z.B. abc123...'}"></div>
             <div class="form-group"><label class="form-label">Mailjet Secret Key</label>
                 <input type="password" class="form-input" id="mj-secret" placeholder="${configured ? '&#9679;&#9679;&#9679;&#9679;&#9679;&#9679; (gespeichert)' : 'z.B. def456...'}"></div>
         </div>
-        <div class="text-xs text-muted mb-4">&#128274; Keys werden AES-256-GCM verschluesselt gespeichert. Holen unter:
-            <a href="https://app.mailjet.com/account/api_keys" target="_blank" class="text-primary">app.mailjet.com/account/api_keys</a></div>
-        <div class="flex gap-3">
+        <div class="text-xs text-muted mb-4" style="line-height:1.5">&#128274; Keys werden AES-256-GCM verschluesselt gespeichert. Holen unter:
+            <a href="https://app.mailjet.com/account/api_keys" target="_blank" class="text-primary" style="word-break:break-all">app.mailjet.com/account/api_keys</a></div>
+        <div class="ems-btns">
             <button class="btn btn-primary" id="mj-save-btn">&#128190; Speichern</button>
-            <button class="btn btn-secondary" id="mj-test-btn" ${!configured ? 'disabled' : ''}>&#129514; Test-Mail senden</button>
+            <button class="btn btn-secondary" id="mj-test-btn" ${!configured ? 'disabled' : ''}>&#129514; Test-Mail</button>
         </div>
     </div></div>`;
 
@@ -83,7 +104,7 @@ async function renderMailjetTab(area) {
         const btn = document.getElementById('mj-test-btn');
         btn.disabled = true; btn.textContent = 'Sendet...';
         const res = await API.post('/admin/settings/email/test', {});
-        btn.disabled = false; btn.innerHTML = '&#129514; Test-Mail senden';
+        btn.disabled = false; btn.innerHTML = '&#129514; Test-Mail';
         if (res?.success) Toast.success(res.message || 'Test-Mail gesendet!');
         else Toast.error('Fehler beim Senden.');
     });
@@ -112,15 +133,17 @@ async function renderAutoresponderTab(area) {
 
     area.innerHTML = `
     <div class="card mb-4"><div class="card-body">
-        <div class="flex items-center gap-3 mb-4">
-            <span style="font-size:32px;">&#128203;</span>
-            <div><div class="font-semibold text-lg">Marketing-Autoresponder</div>
-                <div class="text-sm text-muted">Neue Member werden automatisch in deine Liste eingetragen</div></div>
-            <span class="badge badge-${ar.api_key_set ? 'success' : 'neutral'} ml-auto">${ar.api_key_set ? '&#10004; ' + (PROVIDER_INFO[currentProvider]?.name || currentProvider) : '&#9711; Nicht konfiguriert'}</span>
+        <div class="ems-header">
+            <span class="ems-header-icon">&#128203;</span>
+            <div class="ems-header-text">
+                <div class="font-semibold text-lg">Marketing-Autoresponder</div>
+                <div class="text-sm text-muted">Member automatisch in deine Liste eintragen</div>
+            </div>
+            <span class="ems-header-badge badge badge-${ar.api_key_set ? 'success' : 'neutral'}">${ar.api_key_set ? '&#10004; ' + (PROVIDER_INFO[currentProvider]?.name || currentProvider) : '&#9711; Nicht konfiguriert'}</span>
         </div>
-        <div class="alert mb-4" style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);border-radius:8px;padding:12px 16px;font-size:13px;">
-            &#128260; <strong>Automatischer Sync:</strong> Bei jeder Registrierung wird der neue Member direkt in deinen Anbieter eingetragen.
-            DSGVO: Du bist als Admin fuer die Einwilligung deiner Members verantwortlich.
+        <div class="alert mb-4" style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);border-radius:8px;padding:12px 16px;font-size:13px;line-height:1.5">
+            &#128260; <strong>Auto-Sync:</strong> Bei jeder Registrierung wird der Member in deinen Anbieter eingetragen.
+            DSGVO: Du bist fuer die Einwilligung deiner Members verantwortlich.
         </div>
         <div class="form-group mb-3">
             <label class="form-label">Anbieter *</label>
@@ -130,9 +153,9 @@ async function renderAutoresponderTab(area) {
             </select>
         </div>
         <div id="ar-fields">${renderArFields(currentProvider, ar)}</div>
-        <div class="flex gap-3 mt-4">
+        <div class="ems-btns mt-4">
             <button class="btn btn-primary" id="ar-save-btn">&#128190; Speichern</button>
-            <button class="btn btn-secondary" id="ar-test-btn" ${!ar.api_key_set ? 'disabled' : ''}>&#129514; Verbindung testen</button>
+            <button class="btn btn-secondary" id="ar-test-btn" ${!ar.api_key_set ? 'disabled' : ''}>&#129514; Testen</button>
         </div>
     </div></div>`;
 
@@ -158,7 +181,7 @@ async function renderAutoresponderTab(area) {
         const btn = document.getElementById('ar-test-btn');
         btn.disabled = true; btn.textContent = 'Testet...';
         const res = await API.post('/admin/settings/autoresponder/test', {});
-        btn.disabled = false; btn.innerHTML = '&#129514; Verbindung testen';
+        btn.disabled = false; btn.innerHTML = '&#129514; Testen';
         if (res?.success) Toast.success(res.message);
         else Toast.error(res?.message || 'Verbindung fehlgeschlagen.');
     });
@@ -183,31 +206,33 @@ async function renderKiNotificationTab(area) {
     const members = membersData?.members || [];
     area.innerHTML = `
     <div class="card mb-4"><div class="card-body">
-        <div class="flex items-center gap-3 mb-4">
-            <span style="font-size:32px;">&#129302;</span>
-            <div><div class="font-semibold text-lg">KI-Benachrichtigungs-E-Mail</div>
-                <div class="text-sm text-muted">Push-Alternative: KI-Agent sendet personalisierte Mails an Members</div></div>
+        <div class="ems-header">
+            <span class="ems-header-icon">&#129302;</span>
+            <div class="ems-header-text">
+                <div class="font-semibold text-lg">KI-Benachrichtigungs-E-Mail</div>
+                <div class="text-sm text-muted">KI-Agent sendet personalisierte Mails</div>
+            </div>
         </div>
-        <div class="alert mb-4" style="background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.2);border-radius:8px;padding:12px 16px;font-size:13px;">
-            &#129302; <strong>Anwendungsfall:</strong> KI-Coach hat etwas Wichtiges &mdash; er sendet eine personalisierte Mail als Alternative zu Push.
-            Die Mail wird ueber Mailjet versendet und als In-App-Notification gespeichert.
+        <div class="alert mb-4" style="background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.2);border-radius:8px;padding:12px 16px;font-size:13px;line-height:1.5">
+            &#129302; <strong>Anwendungsfall:</strong> KI-Coach sendet eine personalisierte Mail als Push-Alternative.
+            Wird ueber Mailjet versendet + als In-App-Notification gespeichert.
         </div>
-        <div class="grid-2 gap-3 mb-3">
+        <div class="ems-grid mb-3">
             <div class="form-group"><label class="form-label">Empfaenger</label>
                 <select class="form-select" id="ki-user-id"><option value="">-- Member waehlen --</option>
                     ${members.map(m => `<option value="${m.id}">${H.esc(m.name || m.email)} (${H.esc(m.email)})</option>`).join('')}</select></div>
             <div class="form-group"><label class="form-label">Betreff</label>
-                <input type="text" class="form-input" id="ki-subject" placeholder="z.B. Dein Coach hat eine wichtige Idee!"></div>
+                <input type="text" class="form-input" id="ki-subject" placeholder="z.B. Dein Coach hat eine Idee!"></div>
         </div>
         <div class="form-group mb-3"><label class="form-label">Nachricht</label>
-            <textarea class="form-input" id="ki-message" rows="5" placeholder="Die personalisierte Nachricht..."></textarea></div>
-        <div class="grid-2 gap-3 mb-4">
-            <div class="form-group"><label class="form-label">CTA-Button Text (optional)</label>
+            <textarea class="form-input" id="ki-message" rows="4" placeholder="Die personalisierte Nachricht..." style="resize:vertical"></textarea></div>
+        <div class="ems-grid mb-4">
+            <div class="form-group"><label class="form-label">CTA-Text (optional)</label>
                 <input type="text" class="form-input" id="ki-cta-text" placeholder="z.B. Jetzt ansehen"></div>
             <div class="form-group"><label class="form-label">CTA-URL (optional)</label>
                 <input type="text" class="form-input" id="ki-cta-url" placeholder="/chat"></div>
         </div>
-        <button class="btn btn-primary" id="ki-send-btn">&#128228; Benachrichtigung senden</button>
+        <button class="btn btn-primary" id="ki-send-btn" style="width:100%">&#128228; Benachrichtigung senden</button>
     </div></div>`;
 
     document.getElementById('ki-send-btn').addEventListener('click', async () => {
