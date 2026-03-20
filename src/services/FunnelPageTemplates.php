@@ -1,8 +1,8 @@
 <?php
 /**
- * FunnelPageTemplates v1.1
+ * FunnelPageTemplates v1.2
+ * v1.2: Footer-Sections entfernt — legal-footer.js übernimmt den Footer
  * v1.1: FIX — korrekte Builder-Struktur: sections[].columns[].elements[]
- * Fertige Marketing-Seiten pro Step-Typ.
  */
 
 namespace Glulando\Services;
@@ -34,7 +34,6 @@ class FunnelPageTemplates
         ], JSON_UNESCAPED_UNICODE);
     }
 
-    /** Wraps elements into a proper Builder section */
     private static function sec(array $elements, string $bg = '#ffffff', string $padding = '48px 0'): array
     {
         return [
@@ -71,28 +70,22 @@ class FunnelPageTemplates
             self::sec([
                 self::el('testimonial', ['quote' => "Der Guide hat mir geholfen, endlich Klarheit zu bekommen. Absolute Empfehlung!", 'author' => 'Lisa M.', 'role' => 'Kundin', 'rating' => 5]),
             ], '#f8fafc'),
-            self::sec([
-                self::el('text', ['html' => '<p style="text-align:center;font-size:12px;color:#94a3b8">Impressum | Datenschutz | AGB</p>']),
-            ], '#ffffff', '24px 0'),
         ];
     }
 
     private static function salespage(string $n, string $title, string $price): array
     {
         return [
-            // Hero
             self::sec([
                 self::el('headline', ['text' => "Erreiche dein Ziel in {$n} \u2014 schneller als du denkst", 'tag' => 'h1', 'html' => ''], ['fontSize' => '38px', 'fontWeight' => '800', 'textAlign' => 'center']),
                 self::el('text', ['html' => "<p style=\"text-align:center;font-size:18px;color:#64748b;max-width:640px;margin:0 auto\">Das System, das bereits hunderten Menschen geholfen hat. Kein Raten \u2014 nur Ergebnisse.</p>"]),
                 self::el('spacer', ['height' => '16px']),
                 self::el('button', ['text' => 'Ja, ich will dabei sein!', 'url' => '#checkout', 'subtext' => '30-Tage-Geld-zur\u00fcck-Garantie'], ['bgColor' => '#8b5cf6', 'fontSize' => '20px', 'padding' => '18px 40px', 'borderRadius' => '14px']),
             ]),
-            // Problem
             self::sec([
                 self::el('headline', ['text' => 'Kennst du das?', 'tag' => 'h2', 'html' => ''], ['fontSize' => '28px', 'textAlign' => 'left']),
                 self::el('text', ['html' => "<p>Du hast schon vieles versucht, aber nichts hat wirklich funktioniert. Du fragst dich: Gibt es nicht einen einfacheren Weg?</p><p><strong>Die gute Nachricht: Ja, den gibt es.</strong></p>"]),
             ], '#f8fafc'),
-            // Benefits
             self::sec([
                 self::el('headline', ['text' => 'Was du bekommst', 'tag' => 'h2', 'html' => ''], ['fontSize' => '28px', 'textAlign' => 'center']),
                 self::el('list', ['items' => [
@@ -103,18 +96,15 @@ class FunnelPageTemplates
                     'Bonus-Material und Updates',
                 ], 'icon' => "\u2705"]),
             ]),
-            // Social Proof
             self::sec([
                 self::el('headline', ['text' => 'Das sagen unsere Kunden', 'tag' => 'h2', 'html' => ''], ['fontSize' => '24px', 'textAlign' => 'center']),
                 self::el('testimonial', ['quote' => "Schon nach 2 Wochen habe ich erste Ergebnisse gesehen!", 'author' => 'Stefan K.', 'role' => 'Teilnehmer', 'rating' => 5]),
                 self::el('spacer', ['height' => '12px']),
                 self::el('testimonial', ['quote' => "Ich war skeptisch, aber die Ergebnisse sprechen f\u00fcr sich!", 'author' => 'Maria L.', 'role' => 'Teilnehmerin', 'rating' => 5]),
             ], '#f8fafc'),
-            // Price
             self::sec([
                 self::el('price_box', ['price' => $price, 'currency' => "\u20ac", 'label' => 'Einmalzahlung \u2014 lebenslanger Zugang', 'button_text' => 'Jetzt starten', 'features' => ['Sofortiger Zugang', 'Alle Module freigeschaltet', '30-Tage-Geld-zur\u00fcck-Garantie', 'Kostenlose Updates'], 'badge' => 'Beliebteste Wahl']),
             ]),
-            // FAQ
             self::sec([
                 self::el('headline', ['text' => "H\u00e4ufige Fragen", 'tag' => 'h2', 'html' => ''], ['fontSize' => '24px', 'textAlign' => 'center']),
                 self::el('faq', ['items' => [
@@ -124,14 +114,9 @@ class FunnelPageTemplates
                     ['q' => 'Brauche ich Vorkenntnisse?', 'a' => 'Nein! Du kannst von Null starten.'],
                 ], 'variant' => 'stacked_cards']),
             ], '#f8fafc'),
-            // Final CTA
             self::sec([
                 self::el('button', ['text' => "Jetzt f\u00fcr {$price}\u20ac starten", 'url' => '#checkout'], ['bgColor' => '#8b5cf6', 'fontSize' => '20px', 'padding' => '18px 40px', 'borderRadius' => '14px', 'btnWidth' => '100%']),
             ]),
-            // Footer
-            self::sec([
-                self::el('text', ['html' => '<p style="text-align:center;font-size:12px;color:#94a3b8">Impressum | Datenschutz | AGB | Widerrufsbelehrung</p>']),
-            ], '#ffffff', '24px 0'),
         ];
     }
 
@@ -149,9 +134,6 @@ class FunnelPageTemplates
                 self::el('spacer', ['height' => '20px']),
                 self::el('button', ['text' => 'Zur Community', 'url' => '/dashboard'], ['bgColor' => '#10b981', 'fontSize' => '18px', 'padding' => '14px 32px', 'borderRadius' => '12px']),
             ], '#f8fafc'),
-            self::sec([
-                self::el('text', ['html' => '<p style="text-align:center;font-size:12px;color:#94a3b8">Impressum | Datenschutz</p>']),
-            ], '#ffffff', '24px 0'),
         ];
     }
 
@@ -167,9 +149,6 @@ class FunnelPageTemplates
             self::sec([
                 self::el('list', ['items' => ["\uD83D\uDD12 256-Bit SSL Verschl\u00fcsselung", "\uD83D\uDCB3 Zahlung via Stripe oder Digistore24", "\uD83D\uDCE7 Sofortige Zugangsdaten per E-Mail", "\u2705 30-Tage-Geld-zur\u00fcck-Garantie"], 'icon' => '']),
             ], '#f8fafc'),
-            self::sec([
-                self::el('text', ['html' => '<p style="text-align:center;font-size:12px;color:#94a3b8">Impressum | Datenschutz | AGB | Widerrufsbelehrung</p>']),
-            ], '#ffffff', '24px 0'),
         ];
     }
 
@@ -185,9 +164,6 @@ class FunnelPageTemplates
             self::sec([
                 self::el('button', ['text' => 'Ja, ich will mehr erfahren!', 'url' => '#optin', 'subtext' => 'Kostenlos und unverbindlich'], ['bgColor' => '#dc2626', 'fontSize' => '20px', 'padding' => '18px 40px', 'borderRadius' => '14px', 'btnWidth' => '100%']),
             ], '#f8fafc'),
-            self::sec([
-                self::el('text', ['html' => '<p style="text-align:center;font-size:12px;color:#94a3b8">Impressum | Datenschutz</p>']),
-            ], '#ffffff', '24px 0'),
         ];
     }
 
@@ -239,7 +215,7 @@ class FunnelPageTemplates
             'id' => 'e_' . substr(md5(uniqid((string)mt_rand(), true)), 0, 8),
             'type' => $type,
             'content' => $content,
-            'styles' => (object)$styles, // force {} not [] in JSON
+            'styles' => (object)$styles,
         ];
     }
 }
