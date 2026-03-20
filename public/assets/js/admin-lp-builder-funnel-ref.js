@@ -1,64 +1,72 @@
 /**
- * admin-lp-builder-funnel-ref.js v1.1
- * Auto-detect: Wenn vom Funnel-Canvas zum Page Builder navigiert wird,
- * speichert es den Funnel-Kontext. Zur\u00fcck-Button navigiert zum Funnel.
+ * admin-lp-builder-funnel-ref.js v1.2
+ * Patcht LPBuilder._exit() — navigiert zum Funnel wenn von dort gekommen.
+ * Setzt Referrer wenn Canvas den Page Builder öffnet.
  */
 (function(){
-  // Intercept Router.navigate um Funnel-Referrer zu setzen
-  const origNav = Router.navigate;
-  Router.navigate = function(path, replace) {
-    // Erkennung: von /admin/funnels/:id kommend, zu /admin/page-builder/:pageId
-    const fromFunnel = location.pathname.match(/\/admin\/funnels\/(\d+)/);
-    const toBuilder = typeof path === 'string' && path.match(/\/admin\/page-builder\/(\d+)/);
-    if (fromFunnel && toBuilder) {
-      try { sessionStorage.setItem('gl_pb_funnel', fromFunnel[1]); } catch(e) {}
-    }
-    // Wenn Funnel-Overlay existiert, auch dessen ID speichern
-    if (document.getElementById('fc2') && toBuilder) {
-      const fid = document.getElementById('fc2-title')?.textContent?.match(/(\d+)/) || null;
-      // Besser: aus URL
-      const urlMatch = location.pathname.match(/\/admin\/funnels\/(\d+)/);
-      if (urlMatch) {
-        try { sessionStorage.setItem('gl_pb_funnel', urlMatch[1]); } catch(e) {}
-      }
-    }
-    return origNav.call(this, path, replace);
+  // ── Referrer Storage ───────────────────
+  const REF_KEY = 'gl_pb_funnel';
+  
+  window._funnelRef = {
+    set(id) { try { sessionStorage.setItem(REF_KEY, String(id)); } catch(e) {} },
+    get() { try { return sessionStorage.getItem(REF_KEY); } catch(e) { return null; } },
+    clear() { try { sessionStorage.removeItem(REF_KEY); } catch(e) {} },
   };
 
-  // Beobachte Page Builder Zur\u00fcck-Buttons
+  // ── Patch LPBuilder._exit ──────────────
+  function patchExit() {
+    if (typeof LPBuilder === 'undefined' || !LPBuilder._exit) return false;
+    if (LPBuilder._exitPatched) return true;
+    
+    const origExit = LPBuilder._exit;
+    LPBuilder._exit = function() {
+      const fid = _funnelRef.get();
+      if (fid) {
+        _funnelRef.clear();
+        // Dirty check
+        if (LPBuilder.getData && LPBuilder.getData().sections?.length) {
+          // Auto-save before leaving if dirty
+          if (typeof LPBuilder.save === 'function') {
+            LPBuilder.save(true); // silent save
+          }
+        }
+        // Cleanup builder fullscreen
+        if (Router._builderCleanup) { Router._builderCleanup(); Router._builderCleanup = null; }
+        Router.navigate('/admin/funnels/' + fid);
+        return;
+      }
+      origExit.call(LPBuilder);
+    };
+    LPBuilder._exitPatched = true;
+    return true;
+  }
+
+  // Versuche sofort zu patchen, oder warte
+  if (!patchExit()) {
+    const iv = setInterval(() => {
+      if (patchExit()) clearInterval(iv);
+    }, 500);
+    setTimeout(() => clearInterval(iv), 15000);
+  }
+
+  // ── Auch HTML Back-Buttons patchen ─────
   const mo = new MutationObserver(() => {
-    // Verschiedene Back-Button Selektoren die im Page Builder vorkommen
-    const btns = document.querySelectorAll('.lp-back-btn, [data-lp-back], #lp-builder-back, #btn-builder-back');
-    btns.forEach(btn => {
-      if (btn.dataset.funnelPatched) return;
-      btn.dataset.funnelPatched = '1';
-      
-      const funnelId = getFunnelRef();
-      if (!funnelId) return;
-      
-      const origClick = btn.onclick;
-      btn.onclick = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        clearFunnelRef();
-        Router.navigate('/admin/funnels/' + funnelId);
-        return false;
-      };
+    // Back buttons im Builder
+    document.querySelectorAll('#btn-builder-back, .lp-back-btn, [data-lp-back]').forEach(btn => {
+      if (btn.dataset.funnelRefPatched) return;
+      btn.dataset.funnelRefPatched = '1';
+      btn.addEventListener('click', (e) => {
+        const fid = _funnelRef.get();
+        if (fid) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          _funnelRef.clear();
+          if (Router._builderCleanup) { Router._builderCleanup(); Router._builderCleanup = null; }
+          Router.navigate('/admin/funnels/' + fid);
+        }
+      }, true); // capture phase — runs first
     });
   });
   mo.observe(document.body, { childList: true, subtree: true });
-
-  function getFunnelRef() {
-    try { return sessionStorage.getItem('gl_pb_funnel'); } catch(e) { return null; }
-  }
-  function clearFunnelRef() {
-    try { sessionStorage.removeItem('gl_pb_funnel'); } catch(e) {}
-  }
-
-  // Expose
-  window._funnelRef = {
-    set(id) { try { sessionStorage.setItem('gl_pb_funnel', id); } catch(e) {} },
-    get: getFunnelRef,
-    clear: clearFunnelRef,
-  };
 })();
