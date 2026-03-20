@@ -1,12 +1,10 @@
 /**
- * admin-funnel-conn-validate.js v1.0
- * KI-basierte Verbindungsprüfung + verbessertes Connection-Delete UX
- * Prüft ob Funnel-Verbindungen sinnvoll sind (Regel-basiert + optional KI)
+ * admin-funnel-conn-validate.js v1.1
+ * v1.1: FIX infinite MutationObserver loop that froze browser
+ * KI-basierte Verbindungsprüfung für Funnel-Connections
  */
 (function(){
 
-// ─── Regel-Matrix: welche Verbindungen sinnvoll sind ─────────────────────────
-// Key = from_type, Value = Set erlaubter to_types
 const VALID={
   optin:      new Set(['webinar','course','salespage','thankyou','email_sequence','wait','condition','vsl','split_test','tag']),
   vsl:        new Set(['salespage','checkout','thankyou','email_sequence','phone_call','call_booking','condition','split_test','tag']),
@@ -29,7 +27,6 @@ const VALID={
   tag:        new Set(['email_sequence','push','condition','wait','phone_call','sms']),
 };
 
-// Warnungen (erlaubt aber ungewöhnlich)
 const WARN={
   'checkout->optin':'Checkout \u2192 Opt-in: Kunden die gekauft haben brauchen normalerweise keinen Opt-in mehr.',
   'thankyou->checkout':'Danke-Seite \u2192 Checkout: Doppelter Checkout kann Kunden verwirren. Meinst du Upsell?',
@@ -38,7 +35,6 @@ const WARN={
   'email_sequence->email_sequence':'Sequenz \u2192 Sequenz: Zwei Sequenzen nacheinander kann zu Spam f\u00fchren.',
 };
 
-// Komplett blockiert (immer unsinnig)
 const BLOCK={
   'note->*':'Notizen haben keine ausgehenden Verbindungen.',
   'checkout->checkout':'Checkout \u2192 Checkout ergibt keinen Sinn.',
@@ -46,7 +42,6 @@ const BLOCK={
 };
 
 function getSteps(){
-  // Canvas-Steps aus globalem fc2 Scope lesen
   const inner=document.getElementById('fc2-inner');
   if(!inner)return[];
   const nodes=inner.querySelectorAll('.fc2-node[data-sid]');
@@ -59,42 +54,20 @@ function getTypeById(id){
 }
 
 function validate(fromType,toType){
-  // Check blockiert
   const blockKey=fromType+'->'+toType;
   const blockWild=fromType+'->*';
   if(BLOCK[blockKey])return{ok:false,level:'block',msg:BLOCK[blockKey]};
   if(BLOCK[blockWild])return{ok:false,level:'block',msg:BLOCK[blockWild]};
-  // Gleicher Typ Selbstverbindung
   if(fromType===toType&&!['condition','split_test','wait'].includes(fromType)){
-    return{ok:false,level:'warn',msg:`${fromType} \u2192 ${fromType}: Gleiche Typen direkt verbinden ist ungew\u00f6hnlich.`};
+    return{ok:false,level:'warn',msg:fromType+' \u2192 '+fromType+': Gleiche Typen direkt verbinden ist ungew\u00f6hnlich.'};
   }
-  // Check Warnungen
   const warnKey=fromType+'->'+toType;
   if(WARN[warnKey])return{ok:true,level:'warn',msg:WARN[warnKey]};
-  // Check erlaubte Verbindungen
   const allowed=VALID[fromType];
   if(!allowed)return{ok:true,level:'ok',msg:''};
   if(allowed.has(toType))return{ok:true,level:'ok',msg:''};
-  // Nicht explizit erlaubt — Warnung
-  return{ok:true,level:'warn',msg:`${fromType} \u2192 ${toType}: Ungew\u00f6hnliche Verbindung. Pr\u00fcfe ob das in deinem Funnel Sinn macht.`};
+  return{ok:true,level:'warn',msg:fromType+' \u2192 '+toType+': Ungew\u00f6hnliche Verbindung. Pr\u00fcfe ob das in deinem Funnel Sinn macht.'};
 }
-
-// ─── Patch: createConn intercepten ─────────────────────────────────────────
-// Wir überwachen neue Connections via MutationObserver auf SVG
-let lastConnCount=0;
-const connObs=new MutationObserver(()=>{
-  const svg=document.getElementById('fc2-svg');
-  if(!svg)return;
-  const paths=svg.querySelectorAll('g > path[stroke]:not([stroke="transparent"])');
-  if(paths.length>lastConnCount){lastConnCount=paths.length;}
-});
-// Observer nur starten wenn Canvas existiert
-const canvasObs=new MutationObserver(()=>{
-  if(document.getElementById('fc2-svg')){
-    connObs.observe(document.getElementById('fc2-svg'),{childList:true,subtree:true});
-  }
-});
-canvasObs.observe(document.body,{childList:true,subtree:true});
 
 // ─── API-Intercept: fetch wrappen um Connection-Creates abzufangen ──────────
 const origFetch=window.fetch;
@@ -105,15 +78,11 @@ if(origFetch&&!window._fcvPatched){
     try{
       const url=typeof args[0]==='string'?args[0]:(args[0]?.url||'');
       const opts=args[1]||{};
-      // Nur POST auf connections abfangen
       if(url.includes('/connections')&&(opts.method||'').toUpperCase()==='POST'&&!url.includes('validate')){
-        // Body parsen um from/to zu bekommen
         if(opts.body){
           const body=JSON.parse(opts.body);
-          const fromId=body.from_step_id;
-          const toId=body.to_step_id;
-          if(fromId&&toId){
-            setTimeout(()=>runValidation(fromId,toId),300);
+          if(body.from_step_id&&body.to_step_id){
+            setTimeout(()=>runValidation(body.from_step_id,body.to_step_id),300);
           }
         }
       }
@@ -130,43 +99,49 @@ function runValidation(fromId,toId){
   if(result.level==='block'){
     Toast.error('\u274C '+result.msg);
   }else if(result.level==='warn'){
-    showValidationToast(result.msg,fromType,toType);
+    showValidationToast(result.msg);
   }
-  // level==='ok' → kein extra Toast, "Verbunden!" Toast kommt schon vom Canvas
 }
 
-function showValidationToast(msg,fromType,toType){
-  // Custom styled Warnung statt Standard-Toast
+function showValidationToast(msg){
   const existing=document.getElementById('fcv-toast');
   if(existing)existing.remove();
   const dm=window.State?.darkMode||document.body.classList.contains('dark');
   const div=document.createElement('div');
   div.id='fcv-toast';
-  div.style.cssText=`position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:99999;
-    background:${dm?'#2a2f45':'#fff'};border:1px solid #f59e0b40;border-radius:12px;
-    padding:12px 18px;max-width:420px;box-shadow:0 8px 32px ${dm?'rgba(0,0,0,.5)':'rgba(0,0,0,.12)'};
-    display:flex;gap:10px;align-items:flex-start;animation:fcvIn .3s ease`;
-  div.innerHTML=`<div style="flex-shrink:0;font-size:18px">\u26A0\uFE0F</div>
-    <div style="flex:1">
-      <div style="font-size:11px;font-weight:700;color:#f59e0b;margin-bottom:3px">KI-Pr\u00fcfung</div>
-      <div style="font-size:12px;color:${dm?'#e8eaf0':'#1e293b'};line-height:1.5">${msg}</div>
-    </div>
-    <button onclick="this.parentElement.remove()" style="border:none;background:none;color:${dm?'#8a9ab8':'#94a3b8'};cursor:pointer;font-size:16px;padding:0 0 0 6px">&times;</button>`;
-  // Animation
-  const style=document.createElement('style');
-  style.textContent='@keyframes fcvIn{from{opacity:0;transform:translateX(-50%) translateY(-10px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}';
-  if(!document.getElementById('fcv-anim')){style.id='fcv-anim';document.head.appendChild(style);}
+  div.style.cssText='position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:99999;'
+    +'background:'+(dm?'#2a2f45':'#fff')+';border:1px solid #f59e0b40;border-radius:12px;'
+    +'padding:12px 18px;max-width:420px;box-shadow:0 8px 32px '+(dm?'rgba(0,0,0,.5)':'rgba(0,0,0,.12)')+';'
+    +'display:flex;gap:10px;align-items:flex-start;animation:fcvIn .3s ease';
+  div.innerHTML='<div style="flex-shrink:0;font-size:18px">\u26A0\uFE0F</div>'
+    +'<div style="flex:1">'
+    +'<div style="font-size:11px;font-weight:700;color:#f59e0b;margin-bottom:3px">KI-Pr\u00fcfung</div>'
+    +'<div style="font-size:12px;color:'+(dm?'#e8eaf0':'#1e293b')+';line-height:1.5">'+msg+'</div>'
+    +'</div>'
+    +'<button onclick="this.parentElement.remove()" style="border:none;background:none;color:'+(dm?'#8a9ab8':'#94a3b8')+';cursor:pointer;font-size:16px;padding:0 0 0 6px">&times;</button>';
+  if(!document.getElementById('fcv-anim')){
+    const style=document.createElement('style');style.id='fcv-anim';
+    style.textContent='@keyframes fcvIn{from{opacity:0;transform:translateX(-50%) translateY(-10px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}';
+    document.head.appendChild(style);
+  }
   document.body.appendChild(div);
-  setTimeout(()=>div.remove(),8000);
+  setTimeout(()=>{if(div.parentNode)div.remove();},8000);
 }
 
-// ─── Verbesserte Hint-Texte ──────────────────────────────────────────────────
-const hintObs=new MutationObserver(()=>{
+// ─── Hint-Upgrade: einmalig per Event, KEIN MutationObserver ────────────────
+// Der alte MutationObserver auf body+subtree verursachte einen Infinite Loop!
+document.addEventListener('fc2-hint-upgrade',function(){
   const hint=document.getElementById('fc2-hint');
-  if(hint&&hint.textContent.includes('Ziehen = Bewegen')){
+  if(hint){
     hint.textContent='\uD83D\uDCA1 Ziehen = Bewegen \u00b7 \u2295 = Verbinden \u00b7 Hover auf Linie = L\u00f6schen \u00b7 Scrollrad = Zoom';
   }
 });
-hintObs.observe(document.body,{childList:true,subtree:true});
+// Fallback: einmaliger Check nach Canvas-Load
+setTimeout(function(){
+  const hint=document.getElementById('fc2-hint');
+  if(hint&&hint.textContent.includes('Scrollrad = Zoom')&&!hint.textContent.includes('Hover')){
+    hint.textContent='\uD83D\uDCA1 Ziehen = Bewegen \u00b7 \u2295 = Verbinden \u00b7 Hover auf Linie = L\u00f6schen \u00b7 Scrollrad = Zoom';
+  }
+},2000);
 
 })();
