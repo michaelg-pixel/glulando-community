@@ -1,5 +1,6 @@
 /**
- * glulando — Public Landing Page v1.6
+ * glulando — Public Landing Page v1.7
+ * v1.7: Remove hardcoded footer — legal-footer.js handles it (configurable + mehrspaltig)
  * v1.6: Re-execute inline scripts instead of stripping (fixes counter/countdown in SPA)
  */
 
@@ -63,7 +64,7 @@ function _lpAnimateCounters(container) {
     var els = container.querySelectorAll('[data-cnt]');
     if (!els.length) return;
     els.forEach(function(el) {
-        if (el.dataset.cntDone) return; // already animated by inline script
+        if (el.dataset.cntDone) return;
         el.dataset.cntDone = '1';
         var target = parseFloat(el.dataset.cnt) || 0;
         var suffix = el.dataset.cntSuffix || '';
@@ -89,7 +90,7 @@ function _lpAnimateCounters(container) {
 /** Run [data-cd-el] countdown elements — skips already-running ones */
 function _lpRunCountdowns(container) {
     container.querySelectorAll('[data-cd-el]').forEach(function(w) {
-        if (w.dataset.cdRunning) return; // already started by inline script
+        if (w.dataset.cdRunning) return;
         w.dataset.cdRunning = '1';
         var dur = parseInt(w.dataset.cdDur) || 900;
         var ea = w.dataset.cdAction || 'text';
@@ -171,7 +172,6 @@ function _lpRender(p) {
             + '</div>'
             + '<div id="optin-success" style="display:none;padding:24px 0;"><div style="font-size:48px;margin-bottom:12px;">\ud83c\udf89</div><h3 style="font-size:20px;font-weight:700;margin:0 0 8px;">Du bist dabei!</h3><p style="opacity:.7;margin:0;">Du wirst gleich weitergeleitet...</p></div>'
             + '</div></div>' : '')
-        + '<div style="text-align:center;padding:24px;font-size:12px;opacity:.35;border-top:1px solid ' + fg + '11;">Powered by glulando</div>'
         + '</div>'
         + '<style>#lp-body img{max-width:100%;border-radius:8px}#lp-body h2,#lp-body h3{margin-top:28px}#lp-body p{line-height:1.7;margin-bottom:14px}.lp-cta-btn:hover{transform:translateY(-2px);box-shadow:0 8px 28px ' + cta + '77!important}@media(max-width:480px){#lp-optin{padding:24px 16px;border-radius:12px}}</style>';
 }
