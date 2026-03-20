@@ -1,7 +1,7 @@
 <?php
 /**
- * FunnelTemplateService v1.0
- * Erstellt fertige Steps + Connections + Landing Pages fuer Vorlagen.
+ * FunnelTemplateService v1.1
+ * v1.1: Rich page_data via FunnelPageTemplates, Nische+Preis durchreichen
  */
 
 namespace Glulando\Services;
@@ -12,14 +12,12 @@ class FunnelTemplateService
 {
     private Database $db;
 
-    // Step-Typen die eine Landing Page bekommen
     private const PAGE_TYPES = [
         'optin' => 'optin', 'vsl' => 'vsl_page', 'salespage' => 'salespage',
         'thankyou' => 'thankyou', 'downsell' => 'salespage',
         'checkout' => 'funnel', 'upsell' => 'funnel',
     ];
 
-    // Template-Definitionen: Steps mit Positionen + Connection-Map
     private const TEMPLATES = [
         'webinar' => [
             'steps' => [
@@ -74,11 +72,11 @@ class FunnelTemplateService
         ],
         'tripwire' => [
             'steps' => [
-                ['type' => 'optin',      'title' => 'Opt-in',          'x' => 60,  'y' => 120],
-                ['type' => 'checkout',   'title' => 'Tripwire (7-47 EUR)', 'x' => 300, 'y' => 120],
-                ['type' => 'upsell',     'title' => 'Upsell',          'x' => 540, 'y' => 60],
-                ['type' => 'downsell',   'title' => 'Downsell',        'x' => 540, 'y' => 240],
-                ['type' => 'thankyou',   'title' => 'Danke',           'x' => 780, 'y' => 120],
+                ['type' => 'optin',      'title' => 'Opt-in',             'x' => 60,  'y' => 120],
+                ['type' => 'checkout',   'title' => 'Tripwire (7-47 EUR)','x' => 300, 'y' => 120],
+                ['type' => 'upsell',     'title' => 'Upsell',             'x' => 540, 'y' => 60],
+                ['type' => 'downsell',   'title' => 'Downsell',           'x' => 540, 'y' => 240],
+                ['type' => 'thankyou',   'title' => 'Danke',              'x' => 780, 'y' => 120],
             ],
             'conns' => [[0,1],[1,2],[1,3],[2,4],[3,4]],
         ],
@@ -89,17 +87,12 @@ class FunnelTemplateService
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Erstellt alle Steps + Connections + Landing Pages fuer ein Template.
-     */
-    public function applyTemplate(int $funnelId, string $templateType, int $webappId, int $userId): int
+    public function applyTemplate(int $funnelId, string $templateType, int $webappId, int $userId, string $niche = '', string $price = '297'): int
     {
         $tpl = self::TEMPLATES[$templateType] ?? null;
         if (!$tpl) return 0;
 
         $stepIds = [];
-
-        // Steps erstellen
         foreach ($tpl['steps'] as $idx => $s) {
             $stepId = $this->db->insert(
                 "INSERT INTO funnel_steps (funnel_id, title, step_type, step_order, config, canvas_x, canvas_y)
@@ -108,37 +101,34 @@ class FunnelTemplateService
             );
             $stepIds[] = $stepId;
 
-            // Landing Page automatisch erstellen fuer Seiten-Nodes
             if (isset(self::PAGE_TYPES[$s['type']])) {
-                $this->createPage($funnelId, $stepId, $s['title'], $s['type'], $webappId, $userId);
+                $this->createRichPage($funnelId, $stepId, $s['title'], $s['type'], $webappId, $userId, $niche, $price);
             }
         }
 
-        // Connections erstellen
         foreach ($tpl['conns'] as $c) {
-            $fromIdx = $c[0];
-            $toIdx = $c[1];
-            if (isset($stepIds[$fromIdx], $stepIds[$toIdx])) {
+            if (isset($stepIds[$c[0]], $stepIds[$c[1]])) {
                 $this->db->insert(
                     "INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, condition_type)
                      VALUES (?, ?, ?, 'default')",
-                    [$funnelId, $stepIds[$fromIdx], $stepIds[$toIdx]]
+                    [$funnelId, $stepIds[$c[0]], $stepIds[$c[1]]]
                 );
             }
         }
 
+        // Credits abziehen (3 Basis + 2 pro Seiten-Step)
+        $this->deductCredits($webappId, $userId, count($stepIds));
+
         return count($stepIds);
     }
 
-    private function createPage(int $funnelId, int $stepId, string $title, string $stepType, int $webappId, int $userId): void
+    private function createRichPage(int $funnelId, int $stepId, string $title, string $stepType, int $webappId, int $userId, string $niche, string $price): void
     {
         $pageType = self::PAGE_TYPES[$stepType] ?? 'custom';
         $slug = $this->generateSlug($title, $webappId);
 
-        $pageData = json_encode([
-            'globalStyles' => ['maxWidth' => 'full', 'font' => 'system', 'bgColor' => '#ffffff', 'textColor' => '#1e293b'],
-            'sections' => [['id' => 'hero_' . time() . '_' . $stepId, 'type' => 'headline', 'content' => $title, 'settings' => ['size' => '2xl', 'align' => 'center']]],
-        ]);
+        // Rich page_data von FunnelPageTemplates
+        $pageData = FunnelPageTemplates::generate($stepType, $niche, $title, $price);
 
         try {
             $pageId = $this->db->insert(
@@ -148,7 +138,25 @@ class FunnelTemplateService
             );
             $this->db->execute("UPDATE funnel_steps SET linked_page_id = ? WHERE id = ?", [$pageId, $stepId]);
         } catch (\Throwable $e) {
-            error_log("FunnelTemplate createPage: " . $e->getMessage());
+            error_log("FunnelTemplate createRichPage: " . $e->getMessage());
+        }
+    }
+
+    private function deductCredits(int $webappId, int $userId, int $stepCount): void
+    {
+        $credits = 3 + ($stepCount * 2); // Basis + pro Step
+        try {
+            $this->db->execute(
+                "UPDATE webapp_credits SET balance = GREATEST(0, balance - ?) WHERE webapp_id = ?",
+                [$credits, $webappId]
+            );
+            $this->db->insert(
+                "INSERT INTO credit_transactions (webapp_id, user_id, amount, type, description, created_at)
+                 VALUES (?, ?, ?, 'debit', ?, NOW())",
+                [$webappId, $userId, -$credits, "Funnel-Vorlage erstellt ({$stepCount} Steps)"]
+            );
+        } catch (\Throwable $e) {
+            error_log("FunnelTemplate deductCredits: " . $e->getMessage());
         }
     }
 
