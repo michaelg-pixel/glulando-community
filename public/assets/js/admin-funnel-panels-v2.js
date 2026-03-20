@@ -1,9 +1,7 @@
 /**
- * admin-funnel-panels-v2.js v1.0
+ * admin-funnel-panels-v2.js v1.1
+ * v1.1: FIX WebinarWizard.open() statt Router.navigate
  * Dedizierte Editor-Panels fuer ALLE Canvas-Elemente.
- * Verdrahtet: email_sequence->FunnelEmailPanel, phone_call->FunnelPhonePanel,
- * call_booking, sms, push, wait, condition, checkout, webinar, course, note, tag
- * + Seiten-Typen (optin, vsl, salespage, thankyou, downsell)
  */
 (function(){
 'use strict';
@@ -47,7 +45,6 @@ async function go(type,sid,node){
   if(R[type])R[type](p,f,sid,step,cfg,c,node,type);
 }
 
-// ── Seiten-Typen ─────────────────────────────────────────────────────────────
 function pPg(p,f,sid,step,cfg,c,node,type){
   const L={optin:'\uD83D\uDCE7 Opt-in Seite',vsl:'\uD83C\uDFAC VSL Seite',salespage:'\uD83D\uDE80 Salespage',thankyou:'\uD83C\uDF89 Danke-Seite',downsell:'\u2198\uFE0F Downsell'};
   const hp=step.linked_page_id;
@@ -73,7 +70,6 @@ function pPg(p,f,sid,step,cfg,c,node,type){
   });
 }
 
-// ── Checkout ─────────────────────────────────────────────────────────────────
 function pCO(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDCB3 Checkout<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Checkout')}" /></div>
@@ -89,7 +85,6 @@ function pCO(p,f,sid,step,cfg,c){
   wire(p,f,sid);
 }
 
-// ── Push ─────────────────────────────────────────────────────────────────────
 function pPush(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDD14 Push-Nachricht<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Push')}" /></div>
@@ -103,7 +98,6 @@ function pPush(p,f,sid,step,cfg,c){
   wire(p,f,sid);
 }
 
-// ── Warten ───────────────────────────────────────────────────────────────────
 function pWait(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\u23F1\uFE0F Warten<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Warten')}" /></div>
@@ -117,7 +111,6 @@ function pWait(p,f,sid,step,cfg,c){
   wire(p,f,sid);
 }
 
-// ── Bedingung ────────────────────────────────────────────────────────────────
 function pCond(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDD00 Bedingung<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Bedingung')}" /></div>
@@ -129,7 +122,6 @@ function pCond(p,f,sid,step,cfg,c){
   wire(p,f,sid);
 }
 
-// ── SMS ──────────────────────────────────────────────────────────────────────
 function pSms(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDCF1 SMS<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'SMS')}" /></div>
@@ -144,7 +136,6 @@ function pSms(p,f,sid,step,cfg,c){
   if(ta&&ch){const u=()=>{ch.textContent=ta.value.length+'/160';};ta.oninput=u;u();}
 }
 
-// ── Call-Buchung ─────────────────────────────────────────────────────────────
 function pCB(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDCC5 Call-Buchung<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Call-Buchung')}" /></div>
@@ -161,7 +152,7 @@ function pCB(p,f,sid,step,cfg,c){
   }).catch(()=>{});
 }
 
-// ── Webinar ──────────────────────────────────────────────────────────────────
+// FIX v1.1: WebinarWizard.open() statt Router.navigate('/admin/webinar-wizard')
 function pWeb(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDCFA Webinar<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Webinar')}" /></div>
@@ -172,7 +163,13 @@ function pWeb(p,f,sid,step,cfg,c){
       <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button></div>`;
   wire(p,f,sid);
   p.querySelector('#pv2-wnew')?.addEventListener('click',()=>{
-    document.getElementById('fc2')?.remove();document.body.style.overflow='';Router.navigate('/admin/webinar-wizard');});
+    document.getElementById('fc2')?.remove();document.body.style.overflow='';
+    if(window.WebinarWizard&&typeof WebinarWizard.open==='function'){
+      setTimeout(()=>WebinarWizard.open(),150);
+    } else {
+      Router.navigate('/admin/webinars');
+    }
+  });
   API.get('/admin/webinars').then(r=>{
     const s=p.querySelector('#pv2-webid');if(!s)return;const list=r?.webinars||r?.data||[];
     s.innerHTML='<option value="">-- Webinar waehlen --</option>'+list.map(w=>
@@ -180,7 +177,6 @@ function pWeb(p,f,sid,step,cfg,c){
   }).catch(()=>{});
 }
 
-// ── Videokurs ────────────────────────────────────────────────────────────────
 function pCrs(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83C\uDF93 Videokurs<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Videokurs')}" /></div>
@@ -198,7 +194,6 @@ function pCrs(p,f,sid,step,cfg,c){
   }).catch(()=>{});
 }
 
-// ── Notiz ────────────────────────────────────────────────────────────────────
 function pNote(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDCDD Notiz<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Titel</label><input id="pv2-t" value="${H.esc(step.title||'Notiz')}" /></div>
@@ -209,7 +204,6 @@ function pNote(p,f,sid,step,cfg,c){
   wire(p,f,sid);
 }
 
-// ── Tag setzen ───────────────────────────────────────────────────────────────
 function pTag(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83C\uDFF7\uFE0F Tag setzen<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Tag')}" /></div>
@@ -221,7 +215,6 @@ function pTag(p,f,sid,step,cfg,c){
   wire(p,f,sid);
 }
 
-// ── Shared: Wire close/save/delete ──────────────────────────────────────────
 function wire(p,f,sid,node){
   p.classList.add('open');
   p.querySelector('#pv2-c').onclick=()=>p.classList.remove('open');
