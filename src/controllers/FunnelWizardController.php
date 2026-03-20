@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — Funnel Wizard Controller v1.0
- * Chat-basierter KI-Wizard: Ziel → Nische → Preis → Telefonie → Payment → Generate
- * 3 Modi: komplett-ki, vorlage-ki, manuell
+ * FunnelWizardController v2.0 — KI-Coach statt starrer Assistent
+ * - Echte KI-Antworten via AiService + RAG
+ * - Gesprächsverlauf (Memory) über State
+ * - Credits-System angebunden
+ * - Coaching-Persönlichkeit
  */
 
 namespace Glulando\Controllers;
@@ -11,7 +13,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
 use Glulando\Services\RagService;
-use Glulando\Services\SkillPromptHelper;
+use Glulando\Services\FunnelTemplateService;
 
 class FunnelWizardController
 {
@@ -33,26 +35,92 @@ class FunnelWizardController
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $input = $this->json();
         $msg = trim($input['message'] ?? '');
-        $phase = $input['phase'] ?? 'goal';
         $state = $input['state'] ?? [];
         $action = $input['action'] ?? null;
+        $history = $state['history'] ?? [];
 
-        if ($phase === 'goal' && empty($msg) && !$action) {
-            Response::success($this->greet());
+        // Erste Nachricht: Begruessung
+        if (empty($history) && empty($msg) && !$action) {
+            $greet = "Hey! Ich bin dein Funnel-Coach.\n\nErzaehl mir kurz: Was ist dein Business, was verkaufst du, und was willst du mit deinem Funnel erreichen? Je mehr du mir sagst, desto besser kann ich dir helfen.";
+            $history[] = ['role' => 'assistant', 'content' => $greet];
+            $state['history'] = $history;
+            $state['phase'] = 'discovery';
+            Response::success([
+                'reply' => $greet,
+                'phase' => 'discovery',
+                'state' => $state,
+                'buttons' => [
+                    ['label' => 'Kunden gewinnen', 'action' => 'goal:kunden'],
+                    ['label' => 'Produkt verkaufen', 'action' => 'goal:verkauf'],
+                    ['label' => 'E-Mail-Liste aufbauen', 'action' => 'goal:leads'],
+                    ['label' => 'Eigene Idee', 'action' => 'goal:custom'],
+                ],
+            ]);
             return;
         }
 
-        $result = match ($phase) {
-            'goal'      => $this->handleGoal($msg, $action, $state, $wid),
-            'niche'     => $this->handleNiche($msg, $action, $state, $wid),
-            'price'     => $this->handlePrice($msg, $action, $state, $wid),
-            'phone'     => $this->handlePhone($msg, $action, $state, $wid),
-            'payment'   => $this->handlePayment($msg, $action, $state, $wid),
-            'preview'   => $this->handlePreview($msg, $action, $state, $wid),
-            'confirm'   => $this->handleConfirm($msg, $action, $state, $wid),
-            default     => ['reply' => 'Phase nicht erkannt.', 'phase' => 'goal', 'state' => $state],
-        };
-        Response::success($result);
+        // Action-Buttons in Text umwandeln
+        if ($action && empty($msg)) {
+            $msg = match (true) {
+                str_starts_with($action, 'goal:') => match (substr($action, 5)) {
+                    'kunden' => 'Ich will neue Kunden gewinnen',
+                    'verkauf' => 'Ich will ein digitales Produkt verkaufen',
+                    'leads' => 'Ich will eine E-Mail-Liste aufbauen',
+                    default => 'Ich habe eine eigene Idee',
+                },
+                $action === 'create' => 'Ja, erstelle den Funnel!',
+                $action === 'adjust' => 'Ich moechte etwas anpassen',
+                default => $action,
+            };
+        }
+
+        if (empty($msg)) {
+            Response::success(['reply' => 'Was moechtest du mir sagen?', 'state' => $state, 'phase' => $state['phase'] ?? 'discovery']);
+            return;
+        }
+
+        // User-Nachricht zur History hinzufuegen
+        $history[] = ['role' => 'user', 'content' => $msg];
+
+        // RAG-Kontext holen (Nische, Funnel-Wissen)
+        $ragCtx = $this->getRagContext($wid, $msg, $state);
+
+        // Credits pruefen
+        $credits = $this->getCredits($wid);
+
+        // Phase ermitteln
+        $phase = $this->detectPhase($state, $msg);
+        $state['phase'] = $phase;
+
+        // KI-Antwort generieren
+        $aiReply = $this->coachReply($wid, $history, $state, $ragCtx, $credits, $phase);
+
+        // State aus KI-Antwort extrahieren
+        $this->extractState($state, $msg, $aiReply);
+
+        $history[] = ['role' => 'assistant', 'content' => $aiReply];
+        $state['history'] = $history;
+
+        // Buttons basierend auf Phase
+        $buttons = $this->phaseButtons($phase, $state);
+
+        // Trigger Create wenn Phase = confirm und User bestaetigt
+        $triggerCreate = false;
+        if ($phase === 'confirm' && $this->isConfirmation($msg)) {
+            $triggerCreate = true;
+        }
+
+        // Credit-Kosten (1 Credit pro Wizard-Nachricht)
+        $this->deductCredit($wid, $user->sub, 'funnel_wizard_chat');
+
+        Response::success([
+            'reply' => $aiReply,
+            'phase' => $phase,
+            'state' => $state,
+            'buttons' => $buttons,
+            'trigger_create' => $triggerCreate,
+            'credits_remaining' => $credits - 1,
+        ]);
     }
 
     /** POST /funnels/wizard/generate */
@@ -63,358 +131,199 @@ class FunnelWizardController
         $input = $this->json();
         $state = $input['state'] ?? [];
 
-        if (empty($state['goal']) || empty($state['niche'])) {
-            Response::error('Ziel und Nische erforderlich.', 422);
-        }
+        $tpl = $this->recommendTemplate($state);
+        $niche = $state['niche'] ?? '';
+        $price = $state['price_range'] ?? '297';
+        $title = $state['funnel_title'] ?? ($niche ? $niche . ' Funnel' : 'Mein Funnel');
 
-        $tpl = $state['template'] ?? 'webinar';
-        $structure = $this->resolveTemplate($tpl, $state);
-
-        // Funnel anlegen
         $funnelId = $this->db->insert(
-            "INSERT INTO funnels (webapp_id, title, description, template_type, status, settings, created_by)
-             VALUES (?, ?, ?, ?, 'draft', ?, ?)",
-            [
-                $wid,
-                $state['funnel_title'] ?? ($state['niche'] . ' Funnel'),
-                $state['goal'] ?? '',
-                $tpl,
-                json_encode(['wizard_state' => $state]),
-                $user->sub,
-            ]
+            "INSERT INTO funnels (webapp_id, title, description, template_type, status, settings, created_by) VALUES (?, ?, ?, ?, 'draft', ?, ?)",
+            [$wid, $title, $state['goal'] ?? '', $tpl, json_encode(['wizard_state' => $state, 'niche' => $niche, 'price' => $price]), $user->sub]
         );
 
-        // Steps anlegen
-        $stepIds = [];
-        $x = 100; $y = 80;
-        foreach ($structure as $idx => $step) {
-            $stepId = $this->db->insert(
-                "INSERT INTO funnel_steps (funnel_id, title, step_type, step_order, config, canvas_x, canvas_y)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [$funnelId, $step['title'], $step['type'], $idx + 1, json_encode($step['config'] ?? []), $x, $y]
-            );
-            $stepIds[] = $stepId;
-            $y += 120;
-        }
-
-        // Connections (linear)
-        for ($i = 0; $i < count($stepIds) - 1; $i++) {
-            $label = $structure[$i + 1]['conn_label'] ?? null;
-            $this->db->insert(
-                "INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, label, condition_type)
-                 VALUES (?, ?, ?, ?, 'default')",
-                [$funnelId, $stepIds[$i], $stepIds[$i + 1], $label]
-            );
-        }
-
-        // Credits berechnen
-        $credits = $this->estimateCredits($state, $structure);
+        $tplService = new FunnelTemplateService();
+        $stepCount = $tplService->applyTemplate($funnelId, $tpl, $wid, $user->sub, $niche, $price);
 
         Response::success([
-            'funnel_id'  => $funnelId,
-            'steps'      => count($stepIds),
-            'credits'    => $credits,
-            'template'   => $tpl,
+            'funnel_id' => $funnelId,
+            'steps' => $stepCount,
+            'credits' => 3 + ($stepCount * 2),
+            'template' => $tpl,
         ], 'Funnel erstellt!');
     }
 
-    // ─── Phase Handlers ────────────────────────────
+    // ── KI-Coach Antwort ─────────────────────────────
 
-    private function greet(): array
+    private function coachReply(int $wid, array $history, array $state, string $ragCtx, int $credits, string $phase): string
     {
-        return [
-            'reply' => "Hey! Ich bin dein Funnel-Assistent.\n\nSag mir einfach, was du erreichen willst — ich baue dir den kompletten Funnel.",
-            'phase' => 'goal',
-            'state' => [],
-            'buttons' => [
-                ['label' => 'Kunden gewinnen', 'action' => 'goal:kunden'],
-                ['label' => 'Produkt verkaufen', 'action' => 'goal:verkauf'],
-                ['label' => 'E-Mail-Liste aufbauen', 'action' => 'goal:leads'],
-                ['label' => 'Eigene Idee', 'action' => 'goal:custom'],
-            ],
-        ];
+        $phaseInstr = match ($phase) {
+            'discovery' => "Finde heraus: Was ist das Business? Nische? Zielgruppe? Was wird verkauft? Preis? Frage gezielt nach fehlenden Infos. Merke dir was der User sagt.",
+            'planning' => "Schlage einen konkreten Funnel-Typ vor (webinar/vsl/course/optin/challenge/tripwire). Erklaere WARUM dieser passt. Frage ob Telefonie oder spezielle Zahlungsanbieter gewuenscht.",
+            'preview' => "Fasse den Funnel-Plan zusammen: Steps, geschaetzte Credits, Funnel-Typ. Frage ob erstellt werden soll.",
+            'confirm' => "Bestaetigung einholen. Wenn User Ja sagt, antworte mit: 'Perfekt! Ich erstelle jetzt deinen Funnel...'",
+            default => "Fuehre das Gespraech weiter basierend auf dem Kontext.",
+        };
+
+        $system = <<<PROMPT
+Du bist ein erfahrener Funnel-Coach auf der Plattform Glulando. Du sprichst Deutsch, duzt, bist motivierend aber direkt.
+
+DEINE ROLLE:
+- Du bist ein Coach, kein Bot. Reagiere empathisch auf das was der User sagt.
+- Merke dir alles was der User gesagt hat und beziehe dich darauf.
+- Stelle gezielte Fragen um den perfekten Funnel zu planen.
+- Gib konkrete Empfehlungen basierend auf Nische und Preis.
+- Halte Antworten kurz (3-5 Saetze), praegnant, motivierend.
+- Verwende **Fettschrift** fuer wichtige Begriffe.
+
+AKTUELLE PHASE: {$phase}
+AUFGABE: {$phaseInstr}
+
+BISHERIGER KONTEXT:
+- Nische: {$state['niche']}
+- Ziel: {$state['goal']}
+- Preis: {$state['price_range']}
+- Empfohlener Funnel: {$state['template']}
+- Credits verfuegbar: {$credits}
+
+RAG-WISSEN:
+{$ragCtx}
+
+REGELN:
+- Maximal 5 Saetze pro Antwort
+- Immer eine Frage oder klaren naechsten Schritt anbieten
+- Credits-Info nur erwaehnen wenn relevant
+- Kein Englisch
+PROMPT;
+
+        // History auf letzte 10 Nachrichten kuerzen (Token sparen)
+        $shortHistory = array_slice($history, -10);
+        $messages = [];
+        foreach ($shortHistory as $h) {
+            $messages[] = ['role' => $h['role'], 'content' => $h['content']];
+        }
+
+        try {
+            $result = $this->ai->chat($system, $messages, '', $wid, 0.7, 300);
+            return trim($result['content'] ?? 'Entschuldigung, da ist etwas schiefgelaufen. Probier es nochmal.');
+        } catch (\Throwable $e) {
+            error_log("FunnelWizard AI error: " . $e->getMessage());
+            return "Hmm, da gab es ein technisches Problem. Erzaehl mir trotzdem mehr — was ist dein Ziel?";
+        }
     }
 
-    private function handleGoal(string $msg, ?string $action, array $s, int $wid): array
+    private function getRagContext(int $wid, string $msg, array $state): string
     {
-        if ($action && str_starts_with($action, 'goal:')) {
-            $goalMap = [
-                'kunden' => 'Neue Kunden gewinnen',
-                'verkauf' => 'Digitales Produkt verkaufen',
-                'leads'  => 'E-Mail-Liste aufbauen',
-                'custom' => '',
-            ];
-            $key = substr($action, 5);
-            $s['goal'] = $goalMap[$key] ?? '';
-            if ($key === 'custom') {
-                return ['reply' => 'Was genau moechtest du erreichen?', 'phase' => 'goal', 'state' => $s];
+        $query = implode(' ', array_filter([$state['niche'] ?? '', $state['goal'] ?? '', $msg]));
+        try {
+            $results = $this->rag->search($wid, $query, 3);
+            if (empty($results)) return 'Kein spezifisches Wissen gefunden.';
+            return implode("\n", array_map(fn($r) => $r['content'] ?? '', $results));
+        } catch (\Throwable $e) {
+            return '';
+        }
+    }
+
+    // ── Phase Detection ──────────────────────────────
+
+    private function detectPhase(array $state, string $msg): string
+    {
+        $has = fn($k) => !empty($state[$k]);
+        if ($this->isConfirmation($msg) && $has('template')) return 'confirm';
+        if ($has('niche') && $has('goal') && $has('price_range') && $has('template')) return 'preview';
+        if ($has('niche') && $has('goal') && $has('price_range')) return 'planning';
+        if ($has('niche') && $has('goal')) return 'planning';
+        return 'discovery';
+    }
+
+    private function isConfirmation(string $msg): bool
+    {
+        $lower = mb_strtolower($msg);
+        return preg_match('/\b(ja|erstell|los|mach|bitte|go|start|ok|perfekt)\b/', $lower) === 1;
+    }
+
+    // ── State Extraction ─────────────────────────────
+
+    private function extractState(array &$state, string $msg, string $reply): void
+    {
+        $lower = mb_strtolower($msg);
+
+        // Nische erkennen
+        if (empty($state['niche'])) {
+            $niches = ['fitness' => 'Fitness & Gesundheit', 'coaching' => 'Business-Coaching', 'marketing' => 'Online-Marketing', 'abnehm' => 'Fitness & Gesundheit', 'ernaehr' => 'Ernaehrung', 'business' => 'Business-Coaching', 'immobil' => 'Immobilien', 'finanzen' => 'Finanzen', 'yoga' => 'Yoga & Wellness'];
+            foreach ($niches as $k => $v) {
+                if (str_contains($lower, $k)) { $state['niche'] = $v; break; }
             }
         }
-        if (!empty($msg)) { $s['goal'] = $msg; }
 
-        if (empty($s['goal'])) {
-            return ['reply' => 'Was ist dein Ziel?', 'phase' => 'goal', 'state' => $s, 'buttons' => $this->greet()['buttons']];
+        // Ziel erkennen
+        if (empty($state['goal'])) {
+            if (str_contains($lower, 'kund')) $state['goal'] = 'Neue Kunden gewinnen';
+            elseif (str_contains($lower, 'verkauf') || str_contains($lower, 'kurs') || str_contains($lower, 'produkt')) $state['goal'] = 'Digitales Produkt verkaufen';
+            elseif (str_contains($lower, 'mail') || str_contains($lower, 'lead') || str_contains($lower, 'liste')) $state['goal'] = 'E-Mail-Liste aufbauen';
+            elseif (str_contains($lower, 'coaching') || str_contains($lower, 'beratung')) $state['goal'] = 'Coaching verkaufen';
         }
 
-        return [
-            'reply' => "**{$s['goal']}** — verstanden!\n\nIn welcher Nische bist du?",
-            'phase' => 'niche',
-            'state' => $s,
-            'buttons' => [
-                ['label' => 'Fitness/Gesundheit', 'action' => 'niche:fitness'],
-                ['label' => 'Business/Coaching', 'action' => 'niche:coaching'],
-                ['label' => 'Online-Marketing', 'action' => 'niche:marketing'],
-                ['label' => 'Andere', 'action' => 'niche:custom'],
-            ],
-        ];
-    }
-
-    private function handleNiche(string $msg, ?string $action, array $s, int $wid): array
-    {
-        if ($action && str_starts_with($action, 'niche:')) {
-            $nicheMap = ['fitness' => 'Fitness & Gesundheit', 'coaching' => 'Business-Coaching', 'marketing' => 'Online-Marketing', 'custom' => ''];
-            $key = substr($action, 6);
-            $s['niche'] = $nicheMap[$key] ?? '';
-            if ($key === 'custom') {
-                return ['reply' => 'In welchem Bereich arbeitest du?', 'phase' => 'niche', 'state' => $s];
+        // Preis erkennen
+        if (empty($state['price_range'])) {
+            if (preg_match('/(\d{2,5})\s*(eur|euro|\x{20ac})/iu', $msg, $m)) {
+                $p = (int)$m[1];
+                $state['price_range'] = $p < 50 ? 'Kostenlos/Guenstig' : ($p < 300 ? '47-297 EUR' : ($p < 1500 ? '500-1.500 EUR' : '1.500+ EUR'));
             }
-        }
-        if (!empty($msg)) { $s['niche'] = $msg; }
-        if (empty($s['niche'])) {
-            return ['reply' => 'In welcher Nische bist du?', 'phase' => 'niche', 'state' => $s];
+            if (str_contains($lower, 'kostenlos') || str_contains($lower, 'gratis') || str_contains($lower, 'freebie')) $state['price_range'] = 'Kostenlos';
         }
 
-        return [
-            'reply' => "**{$s['niche']}** — top!\n\nPreisrahmen deines Angebots?",
-            'phase' => 'price',
-            'state' => $s,
-            'buttons' => [
-                ['label' => 'Kostenlos / Freebie', 'action' => 'price:0'],
-                ['label' => '47-297 EUR', 'action' => 'price:low'],
-                ['label' => '500-1.500 EUR', 'action' => 'price:mid'],
-                ['label' => '1.500+ EUR', 'action' => 'price:high'],
-            ],
-        ];
+        // Template empfehlen
+        if (empty($state['template']) && !empty($state['goal']) && !empty($state['price_range'])) {
+            $state['template'] = $this->recommendTemplate($state);
+        }
+
+        // Funnel-Titel
+        if (empty($state['funnel_title']) && !empty($state['niche'])) {
+            $state['funnel_title'] = $state['niche'] . ' Funnel';
+        }
     }
-
-    private function handlePrice(string $msg, ?string $action, array $s, int $wid): array
-    {
-        if ($action && str_starts_with($action, 'price:')) {
-            $priceMap = ['0' => 'Kostenlos', 'low' => '47-297 EUR', 'mid' => '500-1.500 EUR', 'high' => '1.500+ EUR'];
-            $s['price_range'] = $priceMap[substr($action, 6)] ?? $msg;
-        }
-        if (!empty($msg) && empty($s['price_range'])) { $s['price_range'] = $msg; }
-        if (empty($s['price_range'])) {
-            return ['reply' => 'Was kostet dein Angebot?', 'phase' => 'price', 'state' => $s];
-        }
-
-        // Funnel-Typ empfehlen basierend auf Preis
-        $tpl = $this->recommendTemplate($s);
-        $s['template'] = $tpl;
-
-        return [
-            'reply' => "**{$s['price_range']}** — notiert.\n\nMoechtest du KI-Telefonie integrieren?",
-            'phase' => 'phone',
-            'state' => $s,
-            'buttons' => [
-                ['label' => 'Ja, KI-Anruf', 'action' => 'phone:ki'],
-                ['label' => 'Nur Call-Buchung', 'action' => 'phone:booking'],
-                ['label' => 'Kein Telefon', 'action' => 'phone:none'],
-            ],
-        ];
-    }
-
-    private function handlePhone(string $msg, ?string $action, array $s, int $wid): array
-    {
-        $phoneMap = ['phone:ki' => 'ki_call', 'phone:booking' => 'call_booking', 'phone:none' => 'none'];
-        if ($action && isset($phoneMap[$action])) { $s['phone_type'] = $phoneMap[$action]; }
-        elseif (!empty($msg)) { $s['phone_type'] = 'none'; }
-
-        return [
-            'reply' => "Zahlungsanbieter?",
-            'phase' => 'payment',
-            'state' => $s,
-            'buttons' => [
-                ['label' => 'Stripe', 'action' => 'pay:stripe'],
-                ['label' => 'Digistore24', 'action' => 'pay:digistore'],
-                ['label' => 'Eigener Link', 'action' => 'pay:custom'],
-                ['label' => 'Noch keinen', 'action' => 'pay:none'],
-            ],
-        ];
-    }
-
-    private function handlePayment(string $msg, ?string $action, array $s, int $wid): array
-    {
-        $payMap = ['pay:stripe' => 'stripe', 'pay:digistore' => 'digistore24', 'pay:custom' => 'custom_url', 'pay:none' => 'none'];
-        if ($action && isset($payMap[$action])) { $s['payment'] = $payMap[$action]; }
-        elseif (!empty($msg)) { $s['payment'] = $msg; }
-
-        // KI: Funnel-Struktur generieren
-        $preview = $this->generatePreview($s, $wid);
-        $s['preview_steps'] = $preview['steps'];
-        $s['funnel_title'] = $preview['title'];
-
-        $stepList = '';
-        foreach ($preview['steps'] as $i => $step) {
-            $stepList .= ($i + 1) . ". **{$step['title']}** ({$step['type']})\n";
-        }
-        $credits = $this->estimateCredits($s, $preview['steps']);
-
-        return [
-            'reply' => "Dein Funnel-Plan:\n\n{$stepList}\nGeschaetzte Credits: **{$credits} Credits**\n\nSoll ich ihn erstellen?",
-            'phase' => 'confirm',
-            'state' => $s,
-            'buttons' => [
-                ['label' => 'Erstellen!', 'action' => 'create', 'primary' => true],
-                ['label' => 'Anpassen', 'action' => 'adjust'],
-                ['label' => 'Zurueck', 'action' => 'back'],
-            ],
-        ];
-    }
-
-    private function handlePreview(string $msg, ?string $action, array $s, int $wid): array
-    {
-        return $this->handlePayment('', null, $s, $wid);
-    }
-
-    private function handleConfirm(string $msg, ?string $action, array $s, int $wid): array
-    {
-        if ($action === 'create') {
-            return [
-                'reply' => "Funnel wird erstellt...",
-                'phase' => 'creating',
-                'state' => $s,
-                'trigger_create' => true,
-            ];
-        }
-        if ($action === 'back') {
-            return [
-                'reply' => 'Was moechtest du aendern?',
-                'phase' => 'payment',
-                'state' => $s,
-                'buttons' => [
-                    ['label' => 'Nische aendern', 'action' => 'goto:niche'],
-                    ['label' => 'Preis aendern', 'action' => 'goto:price'],
-                    ['label' => 'Telefonie aendern', 'action' => 'goto:phone'],
-                ],
-            ];
-        }
-        if ($action === 'adjust') {
-            $reply = $this->aiRespond($wid, 'Admin will anpassen.', $msg ?: 'Was kann ich aendern?',
-                'Frage was genau angepasst werden soll. Kurz.', $s);
-            return ['reply' => $reply ?: 'Was moechtest du aendern?', 'phase' => 'confirm', 'state' => $s];
-        }
-        if ($action && str_starts_with($action, 'goto:')) {
-            $target = substr($action, 5);
-            return ['reply' => 'Alles klar, nochmal:', 'phase' => $target, 'state' => $s];
-        }
-
-        if (!empty($msg)) {
-            $reply = $this->aiRespond($wid, 'Funnel-Vorschau steht.', $msg,
-                'Erklaere kurz oder passe den Plan an. Dann frage ob erstellt werden soll.', $s);
-            return ['reply' => $reply ?: 'Soll ich erstellen?', 'phase' => 'confirm', 'state' => $s,
-                'buttons' => [['label' => 'Erstellen!', 'action' => 'create', 'primary' => true]]];
-        }
-
-        return ['reply' => 'Erstellen?', 'phase' => 'confirm', 'state' => $s,
-            'buttons' => [['label' => 'Erstellen!', 'action' => 'create', 'primary' => true]]];
-    }
-
-    // ─── Template Logic ────────────────────────────
 
     private function recommendTemplate(array $s): string
     {
         $price = $s['price_range'] ?? '';
-        $goal = strtolower($s['goal'] ?? '');
-        if (str_contains($goal, 'e-mail') || str_contains($goal, 'lead') || $price === 'Kostenlos') return 'optin';
-        if (str_contains($price, '1.500') || str_contains($price, 'high')) return 'vsl';
+        $goal = mb_strtolower($s['goal'] ?? '');
+        if (str_contains($goal, 'mail') || str_contains($goal, 'lead') || $price === 'Kostenlos') return 'optin';
+        if (str_contains($price, '1.500') || str_contains($goal, 'coaching') || str_contains($goal, 'high')) return 'vsl';
         if (str_contains($goal, 'kurs') || str_contains($goal, 'course')) return 'course';
+        if (str_contains($goal, 'challenge')) return 'challenge';
         return 'webinar';
     }
 
-    private function resolveTemplate(string $tpl, array $s): array
-    {
-        $hasPhone = ($s['phone_type'] ?? 'none') !== 'none';
-        $hasPay = ($s['payment'] ?? 'none') !== 'none';
+    // ── Phase Buttons ────────────────────────────────
 
-        return match ($tpl) {
-            'webinar' => array_filter([
-                ['title' => 'Registrierung', 'type' => 'optin', 'config' => [], 'conn_label' => 'Opt-in'],
-                ['title' => 'Webinar', 'type' => 'webinar', 'config' => [], 'conn_label' => 'Gesehen'],
-                ['title' => 'Salespage', 'type' => 'salespage', 'config' => [], 'conn_label' => 'Interesse'],
-                $hasPay ? ['title' => 'Checkout', 'type' => 'checkout', 'config' => ['provider' => $s['payment'] ?? ''], 'conn_label' => 'Kauf'] : null,
-                ['title' => 'Danke-Seite', 'type' => 'thankyou', 'config' => []],
-                ['title' => 'E-Mail Follow-up', 'type' => 'email_sequence', 'config' => ['count' => 5]],
-                $hasPhone ? ['title' => 'KI-Anruf', 'type' => $s['phone_type'] === 'ki_call' ? 'phone_call' : 'call_booking', 'config' => []] : null,
-            ]),
-            'vsl' => array_filter([
-                ['title' => 'VSL Landing', 'type' => 'vsl', 'config' => [], 'conn_label' => 'Video gesehen'],
-                ['title' => 'Opt-in', 'type' => 'optin', 'config' => [], 'conn_label' => 'Eingetragen'],
-                ['title' => 'Danke + Buchung', 'type' => 'thankyou', 'config' => []],
-                $hasPhone ? ['title' => 'KI-Anruf', 'type' => 'phone_call', 'config' => [], 'conn_label' => 'Qualifiziert'] : null,
-                $hasPay ? ['title' => 'Checkout', 'type' => 'checkout', 'config' => ['provider' => $s['payment'] ?? ''], 'conn_label' => 'Kauf'] : null,
-                ['title' => 'Upsell', 'type' => 'upsell', 'config' => []],
-                ['title' => 'Willkommen', 'type' => 'thankyou', 'config' => []],
-                ['title' => 'E-Mail Serie', 'type' => 'email_sequence', 'config' => ['count' => 5]],
-            ]),
-            'course' => array_filter([
-                ['title' => 'Freebie Opt-in', 'type' => 'optin', 'config' => [], 'conn_label' => 'Download'],
-                ['title' => 'Kurs-Salespage', 'type' => 'salespage', 'config' => [], 'conn_label' => 'Interesse'],
-                $hasPay ? ['title' => 'Checkout', 'type' => 'checkout', 'config' => ['provider' => $s['payment'] ?? ''], 'conn_label' => 'Kauf'] : null,
-                ['title' => 'Kurs-Zugang', 'type' => 'course', 'config' => []],
-                ['title' => 'Nurture-Mails', 'type' => 'email_sequence', 'config' => ['count' => 7]],
-            ]),
-            'optin' => [
-                ['title' => 'Lead-Magnet', 'type' => 'optin', 'config' => [], 'conn_label' => 'Eingetragen'],
-                ['title' => 'Danke + Download', 'type' => 'thankyou', 'config' => []],
-                ['title' => 'Follow-up Mails', 'type' => 'email_sequence', 'config' => ['count' => 5]],
-                ['title' => 'Push Erinnerung', 'type' => 'push', 'config' => ['delay_hours' => 24]],
+    private function phaseButtons(string $phase, array $state): array
+    {
+        return match ($phase) {
+            'preview', 'confirm' => [
+                ['label' => 'Ja, erstellen!', 'action' => 'create', 'primary' => true],
+                ['label' => 'Etwas anpassen', 'action' => 'adjust'],
             ],
-            default => [
-                ['title' => 'Start', 'type' => 'optin', 'config' => []],
-            ],
+            'planning' => [],  // KI fragt selbst
+            default => [],
         };
     }
 
-    private function generatePreview(array $s, int $wid): array
+    // ── Credits ──────────────────────────────────────
+
+    private function getCredits(int $wid): int
     {
-        $tpl = $s['template'] ?? 'webinar';
-        $steps = $this->resolveTemplate($tpl, $s);
-        $niche = $s['niche'] ?? '';
-        $title = $niche . ' ' . ucfirst($tpl) . '-Funnel';
-        return ['title' => $title, 'steps' => $steps];
+        $row = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$wid]);
+        return (int)($row->balance ?? 0);
     }
 
-    private function estimateCredits(array $s, array $steps): int
+    private function deductCredit(int $wid, int $userId, string $action): void
     {
-        $credits = 3; // Basis: Struktur + Texte
-        foreach ($steps as $step) {
-            $type = $step['type'] ?? '';
-            $credits += match ($type) {
-                'optin', 'salespage', 'thankyou', 'downsell', 'upsell' => 2,
-                'webinar' => 8,
-                'course' => 8,
-                'vsl' => 8,
-                'email_sequence' => 3,
-                'phone_call' => 3,
-                default => 0,
-            };
-        }
-        return $credits;
-    }
-
-    // ─── AI Helper ─────────────────────────────────
-
-    private function aiRespond(int $wid, string $ctx, string $msg, string $instr, array $s = []): string
-    {
-        $system = "Du bist der Funnel-Wizard-Assistent. Deutsch, duzen, kurz (2-3 Saetze).\n{$instr}";
-        $skillCtx = SkillPromptHelper::forWizard($wid, 'funnel');
-        if ($skillCtx) { $system .= "\n{$skillCtx}"; }
-        $userContent = "Kontext: {$ctx}\nUser: \"{$msg}\"";
         try {
-            $result = $this->ai->chat($system, [['role' => 'user', 'content' => $userContent]], '', $wid, 0.7, 200);
-            return trim($result['content'] ?? '');
-        } catch (\Throwable $e) { return ''; }
+            $cost = $this->db->queryOne("SELECT credits_per_use FROM credit_costs WHERE action_key = ?", [$action]);
+            $amount = (int)($cost->credits_per_use ?? 1);
+            $this->db->execute("UPDATE webapp_credits SET balance = GREATEST(0, balance - ?) WHERE webapp_id = ?", [$amount, $wid]);
+            $this->db->insert("INSERT INTO credit_transactions (webapp_id, user_id, amount, type, description, created_at) VALUES (?, ?, ?, 'debit', ?, NOW())", [$wid, $userId, -$amount, "Funnel-Wizard Chat"]);
+        } catch (\Throwable $e) { /* silent */ }
     }
 
     private function user(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
