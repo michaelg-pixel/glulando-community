@@ -47,7 +47,7 @@
     "admin-funnel-conn-delete-fix.js","admin-funnel-canvas.js","admin-funnel-split-test.js",
     "admin-funnel-upsell-panel.js","admin-funnel-step-stats.js","admin-funnel-conn-validate.js",
     "admin-funnel-email-panel.js","admin-funnel-phone-panel.js","admin-funnel-analysis-widget.js",
-    "admin-funnel-canvas-nodes-ext.js","admin-funnel-new-panels.js","admin-funnel-panels-v2.js",
+    "admin-funnel-canvas-nodes-ext.js","admin-funnel-new-panels.js","admin-funnel-credits-widget.js",
     "admin-funnel-branding-patch.js",
     "admin-proactive-hooks.js","admin-patches.js","admin-members-v2.js","admin-member-actions.js",
     "admin-avatar-settings.js","admin-personal-avatar.js","settings-patches.js","sidebar-patches.js",
