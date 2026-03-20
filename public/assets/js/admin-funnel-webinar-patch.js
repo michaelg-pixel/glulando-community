@@ -1,9 +1,6 @@
 /**
- * admin-funnel-webinar-patch.js v1.0
- * Erweitertes Webinar-Panel im Funnel-Canvas:
- * - Link zu /admin/webinars
- * - Webinar auswaehlen mit Details-Anzeige
- * - Webinarraum-Einstellungen (Chat, CTA, Replay, Sitze)
+ * admin-funnel-webinar-patch.js v1.1
+ * v1.1: FIX WebinarWizard.open() statt Router.navigate
  * MUSS vor admin-funnel-panels-v2.js geladen werden!
  */
 (function(){
@@ -14,6 +11,10 @@ function C(){
   return dk()
     ?{s1:'#222636',s2:'#2a2f45',bd:'#3a4060',tx:'#e8eaf0',mu:'#8a9ab8',bg:'#1b1e2c',acc:'#6c63ff',gr:'#43e5a0'}
     :{s1:'#fff',s2:'#f8fafc',bd:'#e2e8f0',tx:'#1e293b',mu:'#94a3b8',bg:'#f1f5f9',acc:'#6366f1',gr:'#10b981'};
+}
+function closeCanvas(){
+  document.getElementById('fc2')?.remove();
+  document.body.style.overflow='';
 }
 
 document.addEventListener('click', function(e){
@@ -40,7 +41,6 @@ async function openWebinarPanel(sid,node){
   try{var r=await API.get('/admin/funnels/'+f+'/steps/'+sid);
     step={...step,...(r?.step||r?.data?.step||r||{})};
   }catch(_){}
-  var cfg=typeof step.config==='string'?JSON.parse(step.config||'{}'):(step.config||{});
   var webinars=await loadWebinars();
   var opts=webinars.map(function(w){
     var st=w.status==='live'?' \uD83D\uDD34':w.status==='ended'?' \u2705':' \uD83D\uDCC5';
@@ -50,36 +50,39 @@ async function openWebinarPanel(sid,node){
   p.innerHTML='<h3>\uD83D\uDCFA Webinar<button class="close" id="fwp-c">&times;</button></h3>'
     +'<div class="fc2-pf">'
     +'<div><label>Name</label><input id="fwp-t" value="'+H.esc(step.title||'Webinar')+'" /></div>'
-
     +'<div><label>Webinar verkn\u00fcpfen</label>'
     +'<select id="fwp-wid" style="width:100%;padding:8px;background:'+c.s2+';border:1px solid '+c.bd+';border-radius:7px;color:'+c.tx+';font-size:12px">'
     +'<option value="">\u2014 Webinar w\u00e4hlen \u2014</option>'+opts+'</select></div>'
-
     +'<div id="fwp-details"></div>'
-
     +'<div style="display:flex;gap:6px">'
     +'<button class="btn-s btn-e" id="fwp-manage" style="flex:1">\uD83D\uDCFA Webinare verwalten</button>'
     +'<button class="btn-s btn-e" id="fwp-new" style="flex:1">\u2728 Neues erstellen</button></div>'
-
     +'<button class="btn-s btn-p" id="fwp-s">Speichern</button>'
     +'<button class="btn-s btn-d" id="fwp-d">&#128465; Step l\u00f6schen</button>'
     +'</div>';
 
   p.classList.add('open');
   p.querySelector('#fwp-c').onclick=function(){p.classList.remove('open');};
-  p.querySelector('#fwp-manage').onclick=function(){
-    document.getElementById('fc2')?.remove();document.body.style.overflow='';
-    Router.navigate('/admin/webinars');};
-  p.querySelector('#fwp-new').onclick=function(){
-    document.getElementById('fc2')?.remove();document.body.style.overflow='';
-    Router.navigate('/admin/webinar-wizard');};
 
-  // Detail-Anzeige bei Auswahl
+  p.querySelector('#fwp-manage').onclick=function(){
+    closeCanvas();Router.navigate('/admin/webinars');
+  };
+
+  // FIX: WebinarWizard ist ein Overlay, KEIN SPA-Route!
+  p.querySelector('#fwp-new').onclick=function(){
+    closeCanvas();
+    if(window.WebinarWizard&&typeof WebinarWizard.open==='function'){
+      setTimeout(function(){WebinarWizard.open();},150);
+    } else {
+      Toast.info('Webinar-Wizard wird geladen...');
+      Router.navigate('/admin/webinars');
+    }
+  };
+
   var selEl=p.querySelector('#fwp-wid');
   selEl.addEventListener('change',function(){showDetails(webinars,selEl.value,c);});
   if(step.linked_webinar_id)showDetails(webinars,step.linked_webinar_id,c);
 
-  // Speichern
   p.querySelector('#fwp-s').onclick=async function(){
     var title=p.querySelector('#fwp-t')?.value.trim()||'Webinar';
     var wid=selEl.value||null;
@@ -96,7 +99,6 @@ async function openWebinarPanel(sid,node){
     webCache=null;
   };
 
-  // Loeschen
   p.querySelector('#fwp-d').onclick=async function(){
     if(!confirm('Step wirklich l\u00f6schen?'))return;
     await API.del('/admin/funnels/'+f+'/steps/'+sid);
@@ -109,7 +111,7 @@ function showDetails(webinars,wid,c){
   var box=document.getElementById('fwp-details');if(!box)return;
   if(!wid){box.innerHTML='';return;}
   var w=webinars.find(function(x){return x.id==wid;});
-  if(!w){box.innerHTML='<div style="font-size:11px;color:'+c.mu+'">Webinar nicht gefunden.</div>';return;}
+  if(!w){box.innerHTML='';return;}
 
   var typeLabel=w.type==='live'?'Live':'Evergreen';
   var statusMap={upcoming:'\uD83D\uDCC5 Geplant',live:'\uD83D\uDD34 Live',ended:'\u2705 Beendet',draft:'\u270F\uFE0F Entwurf'};
@@ -117,7 +119,6 @@ function showDetails(webinars,wid,c){
   var date=w.scheduled_at?new Date(w.scheduled_at).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'Nicht geplant';
 
   box.innerHTML=''
-    // Info-Card
     +'<div style="background:'+c.bg+';border-radius:10px;padding:12px;margin-bottom:8px">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">'
     +'<span style="font-size:12px;font-weight:600;color:'+c.tx+'">'+H.esc(w.title)+'</span>'
@@ -128,42 +129,26 @@ function showDetails(webinars,wid,c){
     +'<span>\uD83D\uDCC5 '+date+'</span>'
     +'<span>\uD83D\uDCBA '+(w.seats_sold||0)+'/'+(w.seats_total||'\u221E')+' Pl\u00e4tze</span>'
     +'</div></div>'
-
-    // Webinarraum-Einstellungen
     +'<div style="font-size:10px;font-weight:700;color:'+c.mu+';text-transform:uppercase;letter-spacing:.5px;margin:8px 0 4px">Webinarraum-Einstellungen</div>'
-
     +'<div style="display:flex;flex-direction:column;gap:6px">'
-
     +'<label style="display:flex;align-items:center;gap:8px;font-size:11px;color:'+c.tx+';cursor:pointer">'
-    +'<input type="checkbox" data-key="chat_enabled" '+(w.chat_enabled!=0?'checked':'')+'>'
-    +'\uD83D\uDCAC Live-Chat anzeigen</label>'
-
+    +'<input type="checkbox" data-key="chat_enabled" '+(w.chat_enabled!=0?'checked':'')+'>\uD83D\uDCAC Live-Chat</label>'
     +'<label style="display:flex;align-items:center;gap:8px;font-size:11px;color:'+c.tx+';cursor:pointer">'
-    +'<input type="checkbox" data-key="replay_available" '+(w.replay_available!=0?'checked':'')+'>'
-    +'\uD83D\uDD01 Replay verf\u00fcgbar</label>'
-
+    +'<input type="checkbox" data-key="replay_available" '+(w.replay_available!=0?'checked':'')+'>\uD83D\uDD01 Replay</label>'
     +'<label style="display:flex;align-items:center;gap:8px;font-size:11px;color:'+c.tx+';cursor:pointer">'
-    +'<input type="checkbox" data-key="exit_popup_enabled" '+(w.exit_popup_enabled==1?'checked':'')+'>'
-    +'\uD83D\uDEAA Exit-Popup aktiv</label>'
-
+    +'<input type="checkbox" data-key="exit_popup_enabled" '+(w.exit_popup_enabled==1?'checked':'')+'>\uD83D\uDEAA Exit-Popup</label>'
     +'<label style="display:flex;align-items:center;gap:8px;font-size:11px;color:'+c.tx+';cursor:pointer">'
-    +'<input type="checkbox" data-key="registration_required" '+(w.registration_required==1?'checked':'')+'>'
-    +'\uD83D\uDD10 Anmeldung erforderlich</label>'
-
+    +'<input type="checkbox" data-key="registration_required" '+(w.registration_required==1?'checked':'')+'>\uD83D\uDD10 Anmeldepflicht</label>'
     +'</div>'
-
-    +'<div style="margin-top:8px"><label style="font-size:10px;font-weight:700;color:'+c.mu+';text-transform:uppercase">CTA-Button Text</label>'
+    +'<div style="margin-top:8px"><label style="font-size:10px;font-weight:700;color:'+c.mu+';text-transform:uppercase">CTA-Button</label>'
     +'<input data-key="cta_button_text" value="'+H.esc(w.cta_button_text||'Jetzt kaufen')+'" style="width:100%;padding:6px 8px;background:'+c.s2+';border:1px solid '+c.bd+';border-radius:6px;color:'+c.tx+';font-size:11px;box-sizing:border-box" /></div>'
-
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px">'
     +'<div><label style="font-size:10px;font-weight:700;color:'+c.mu+'">CTA nach Sek.</label>'
     +'<input data-key="cta_timestamp" type="number" min="0" value="'+(w.cta_timestamp||0)+'" style="width:100%;padding:6px 8px;background:'+c.s2+';border:1px solid '+c.bd+';border-radius:6px;color:'+c.tx+';font-size:11px;box-sizing:border-box" /></div>'
     +'<div><label style="font-size:10px;font-weight:700;color:'+c.mu+'">Fake Zuschauer</label>'
     +'<input data-key="fake_viewer_count" type="number" min="0" value="'+(w.fake_viewer_count||0)+'" style="width:100%;padding:6px 8px;background:'+c.s2+';border:1px solid '+c.bd+';border-radius:6px;color:'+c.tx+';font-size:11px;box-sizing:border-box" /></div>'
     +'</div>'
-
     +'<div style="margin-top:6px"><label style="font-size:10px;font-weight:700;color:'+c.mu+'">CTA Link</label>'
     +'<input data-key="cta_url" value="'+H.esc(w.cta_url||'')+'" placeholder="https://..." style="width:100%;padding:6px 8px;background:'+c.s2+';border:1px solid '+c.bd+';border-radius:6px;color:'+c.tx+';font-size:11px;box-sizing:border-box" /></div>';
 }
-
 })();
