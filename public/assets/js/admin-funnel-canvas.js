@@ -1,21 +1,15 @@
 /**
- * admin-funnel-canvas.js v2.5 — Hand-Cursor Panning
- * v2.5: Canvas-Bühne mit grab/grabbing Cursor, Pan auf gesamter leerer Fläche
+ * admin-funnel-canvas.js v2.6 — Live Wire Connection
+ * v2.6: Drag-to-connect mit Live-Bezier, Node-Highlight beim Hover, click-to-delete Connections
  */
 (function(){
 function dk(){return State?.darkMode || document.body.classList.contains('dark')}
 function C(){
-  return dk() ? {
-    bg:'#1b1e2c',s1:'#222636',s2:'#2a2f45',bd:'#3a4060',acc:'#6c63ff',gr:'#43e5a0',
-    tx:'#e8eaf0',tx2:'#c0c6d4',mu:'#8a9ab8',nodeBg:'#272d42',nodeBd:'#3d4668',
-    shadow:'rgba(0,0,0,.45)',gridDot:'#3a4060'
-  } : {
-    bg:'#f1f5f9',s1:'#ffffff',s2:'#f8fafc',bd:'#e2e8f0',acc:'#6366f1',gr:'#10b981',
-    tx:'#1e293b',tx2:'#475569',mu:'#94a3b8',nodeBg:'#ffffff',nodeBd:'#d1d5db',
-    shadow:'rgba(0,0,0,.08)',gridDot:'#cbd5e1'
-  };
+  return dk()?{bg:'#1b1e2c',s1:'#222636',s2:'#2a2f45',bd:'#3a4060',acc:'#6c63ff',gr:'#43e5a0',
+    tx:'#e8eaf0',tx2:'#c0c6d4',mu:'#8a9ab8',nodeBg:'#272d42',nodeBd:'#3d4668',shadow:'rgba(0,0,0,.45)',gridDot:'#3a4060'
+  }:{bg:'#f1f5f9',s1:'#ffffff',s2:'#f8fafc',bd:'#e2e8f0',acc:'#6366f1',gr:'#10b981',
+    tx:'#1e293b',tx2:'#475569',mu:'#94a3b8',nodeBg:'#ffffff',nodeBd:'#d1d5db',shadow:'rgba(0,0,0,.08)',gridDot:'#cbd5e1'};
 }
-
 const NW=190,NH=72,GRID=20,snap=v=>Math.round(v/GRID)*GRID;
 const TYPES={
   optin:{i:'\uD83D\uDCE7',l:'Opt-in Seite',c:'#8B5CF6',g:'pages'},vsl:{i:'\uD83C\uDFAC',l:'VSL Seite',c:'#8B5CF6',g:'pages'},
@@ -31,16 +25,16 @@ const TYPES={
 };
 const CATS=[{k:'pages',l:'SEITEN'},{k:'media',l:'MEDIA'},{k:'auto',l:'AUTOMATION'},{k:'pay',l:'ZAHLUNG'},{k:'phone',l:'TELEFONIE'},{k:'extra',l:'EXTRAS'}];
 
-let funnel,steps=[],conns=[],connectFrom=null,scale=1,px=40,py=40;
+let funnel,steps=[],conns=[],scale=1,px=40,py=40;
+let wireFrom=null; // { step, x1, y1 } — aktive Wire-Verbindung
 
-// Prüft ob ein Element ein pan-fähiger Hintergrund ist (kein Node, kein Port, kein Button)
 function isPanTarget(el){
-  if(!el) return false;
-  const id = el.id;
-  if(id==='fc2-cv'||id==='fc2-inner'||id==='fc2-svg') return true;
-  if(el.classList.contains('fc2-grid')) return true;
-  return false;
+  if(!el)return false;
+  return el.id==='fc2-cv'||el.id==='fc2-inner'||el.id==='fc2-svg'||el.classList.contains('fc2-grid');
 }
+
+function cvRect(){return document.getElementById('fc2-cv')?.getBoundingClientRect()||{left:0,top:0};}
+function screenToCanvas(sx,sy){const r=cvRect();return{x:(sx-r.left-px)/scale,y:(sy-r.top-py)/scale};}
 
 function injectCSS(){
   document.getElementById('fc2-css')?.remove();
@@ -63,20 +57,21 @@ function injectCSS(){
 .fc2-cv{flex:1;position:relative;overflow:hidden;background:${c.bg};cursor:grab}
 .fc2-cv.panning{cursor:grabbing!important}
 .fc2-cv.panning *{cursor:grabbing!important;pointer-events:none}
-.fc2-cv.panning .fc2-kibtn,.fc2-cv.panning .fc2-zoom,.fc2-cv.panning .fc2-hint{pointer-events:none}
-.fc2-grid{position:absolute;inset:0;pointer-events:none;
-  background-image:radial-gradient(circle,${dm?'rgba(140,160,210,.45)':'rgba(100,116,139,.35)'} 1.2px,transparent 1.2px);
-  background-size:24px 24px}
+.fc2-cv.wiring{cursor:crosshair!important}
+.fc2-cv.wiring .fc2-node{cursor:crosshair!important}
+.fc2-grid{position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(circle,${dm?'rgba(140,160,210,.45)':'rgba(100,116,139,.35)'} 1.2px,transparent 1.2px);background-size:24px 24px}
 .fc2-inner{position:absolute;top:0;left:0;width:4000px;height:4000px;transform-origin:0 0;cursor:inherit}
-.fc2-svg{position:absolute;top:0;left:0;width:4000px;height:4000px;pointer-events:none;overflow:visible;transform-origin:0 0}
-.fc2-node{position:absolute;width:${NW}px;border-radius:12px;background:${c.nodeBg};border:1.5px solid ${c.nodeBd};box-shadow:0 2px 14px ${c.shadow};cursor:pointer;user-select:none;transition:border-color .15s,box-shadow .15s}
-.fc2-node:hover{box-shadow:0 4px 22px ${dm?'rgba(108,99,255,.3)':'rgba(99,102,241,.15)'};border-color:${c.acc}90}
+.fc2-svg{position:absolute;top:0;left:0;width:4000px;height:4000px;overflow:visible;transform-origin:0 0}
+.fc2-node{position:absolute;width:${NW}px;border-radius:12px;background:${c.nodeBg};border:1.5px solid ${c.nodeBd};box-shadow:0 2px 14px ${c.shadow};cursor:pointer;user-select:none;transition:border-color .2s,box-shadow .2s}
+.fc2-node:hover .fc2-port{opacity:1;transform:translateY(-50%) scale(1)}
+.fc2-node.wire-target{border-color:${c.gr}!important;box-shadow:0 0 0 3px ${c.gr}40,0 4px 20px ${c.shadow}!important}
 .fc2-nh{display:flex;align-items:center;gap:7px;padding:9px 11px 7px;border-bottom:1px solid ${c.bd};font-size:11px;font-weight:600}
 .fc2-nn{padding:7px 11px 9px;font-size:11px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${c.tx2}}
-.fc2-port{position:absolute;right:-7px;top:50%;transform:translateY(-50%);width:13px;height:13px;border-radius:50%;background:${c.s2};border:1.5px solid ${c.bd};cursor:crosshair;z-index:5;transition:all .15s}
-.fc2-port:hover{background:${c.acc};border-color:${c.acc};transform:translateY(-50%) scale(1.3)}
-.fc2-porti{position:absolute;left:-7px;top:50%;transform:translateY(-50%);width:13px;height:13px;border-radius:50%;background:${c.s2};border:1.5px solid ${c.bd};z-index:5}
-.fc2-hint{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:${c.s1};border:1px solid ${c.bd};border-radius:14px;padding:6px 16px;font-size:11px;color:${c.tx2};pointer-events:none;white-space:nowrap;z-index:20;box-shadow:0 2px 10px ${c.shadow};opacity:.95}
+.fc2-port{position:absolute;right:-9px;top:50%;transform:translateY(-50%) scale(.8);width:18px;height:18px;border-radius:50%;background:${c.acc};border:2px solid ${c.s1};cursor:crosshair;z-index:6;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s,transform .15s,box-shadow .15s;box-shadow:0 0 0 2px ${c.acc}50}
+.fc2-port::after{content:'+';color:#fff;font-size:11px;font-weight:700;line-height:1;margin-top:-1px}
+.fc2-port:hover{opacity:1!important;transform:translateY(-50%) scale(1.2)!important;box-shadow:0 0 0 4px ${c.acc}40!important}
+.fc2-porti{position:absolute;left:-7px;top:50%;transform:translateY(-50%);width:12px;height:12px;border-radius:50%;background:${c.s2};border:1.5px solid ${c.bd};z-index:5;pointer-events:none}
+.fc2-hint{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:${c.s1};border:1px solid ${c.bd};border-radius:14px;padding:6px 16px;font-size:11px;color:${c.tx2};pointer-events:none;white-space:nowrap;z-index:20;box-shadow:0 2px 10px ${c.shadow};opacity:.95;transition:opacity .2s}
 .fc2-zoom{position:absolute;bottom:14px;right:68px;display:flex;gap:2px;align-items:center;background:${c.s1};border:1px solid ${c.bd};border-radius:10px;padding:3px 6px;z-index:20;box-shadow:0 2px 10px ${c.shadow}}
 .fc2-zoom button{width:28px;height:28px;border:none;background:transparent;color:${c.tx2};border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}
 .fc2-zoom button:hover{background:${c.s2};color:${c.tx}}
@@ -99,8 +94,7 @@ function injectCSS(){
 .fc2-pf .btn-e{background:${c.s2};color:${c.acc};border:1px solid ${c.acc}40;text-decoration:none}
 .fc2-kpi{display:flex;gap:4px;background:${c.bg};border-radius:8px;padding:6px}
 .fc2-kpi>div{flex:1;text-align:center;padding:4px}
-.fc2-kpi .kv{font-size:14px;font-weight:700}
-.fc2-kpi .kl{font-size:9px;color:${c.mu}}
+.fc2-kpi .kv{font-size:14px;font-weight:700}.fc2-kpi .kl{font-size:9px;color:${c.mu}}
 @media(max-width:768px){.fc2-sb{display:none}.fc2-panel{width:100%}}
 `;document.head.appendChild(s);
 }
@@ -108,8 +102,7 @@ function injectCSS(){
 Router.add('/admin/funnels/:id', async (params) => {
   Layout.setTitle('Funnel Editor');
   document.getElementById('fc2')?.remove();
-  injectCSS();
-  const c=C();
+  injectCSS();const c=C();
   const ov=document.createElement('div');ov.className='fc2';ov.id='fc2';
   ov.innerHTML=`<div class="fc2-tb">
     <button id="fc2-back">\u2190 Zur\u00fcck</button><div style="width:1px;height:26px;background:${c.bd}"></div>
@@ -118,10 +111,12 @@ Router.add('/admin/funnels/:id', async (params) => {
     <button id="fc2-save">\uD83D\uDCBE Speichern</button><button class="pri" id="fc2-pub">\uD83D\uDE80 Ver\u00f6ffentlichen</button>
   </div><div class="fc2-main">
     <div class="fc2-sb" id="fc2-sb"></div>
-    <div class="fc2-cv" id="fc2-cv"><div class="fc2-grid"></div><svg class="fc2-svg" id="fc2-svg"></svg><div class="fc2-inner" id="fc2-inner"></div>
-      <div class="fc2-hint">\uD83D\uDCA1 Ziehen = Bühne bewegen \u00b7 Klick auf Node = bearbeiten \u00b7 Scrollrad = Zoom</div>
+    <div class="fc2-cv" id="fc2-cv"><div class="fc2-grid"></div>
+      <svg class="fc2-svg" id="fc2-svg"></svg>
+      <div class="fc2-inner" id="fc2-inner"></div>
+      <div class="fc2-hint" id="fc2-hint">\uD83D\uDCA1 Ziehen = Bewegen \u00b7 \u2295 am Node-Rand = Verbinden \u00b7 Scrollrad = Zoom</div>
       <div class="fc2-zoom"><button id="fc2-zo">\u2212</button><span id="fc2-zv">100%</span><button id="fc2-zi">+</button><button id="fc2-zf">1:1</button></div>
-      <button class="fc2-kibtn" id="fc2-kibtn" title="KI-Wizard">\u2728</button>
+      <button class="fc2-kibtn" id="fc2-kibtn">\u2728</button>
       <div class="fc2-kibtn-tt">KI-Funnel erstellen</div>
     </div><div class="fc2-panel" id="fc2-panel"></div>
   </div>`;
@@ -130,17 +125,11 @@ Router.add('/admin/funnels/:id', async (params) => {
 });
 
 function closeCanvas(){document.getElementById('fc2')?.remove();document.body.style.overflow='';Router.navigate('/admin/funnels');}
-function goToPageBuilder(pageId){
-  if(window._funnelRef&&funnel)_funnelRef.set(funnel.id);
-  document.getElementById('fc2')?.remove();document.body.style.overflow='';
-  Router.navigate('/admin/page-builder/'+pageId);
-}
+function goToPageBuilder(pageId){if(window._funnelRef&&funnel)_funnelRef.set(funnel.id);document.getElementById('fc2')?.remove();document.body.style.overflow='';Router.navigate('/admin/page-builder/'+pageId);}
 
 function buildSidebar(){
-  const sb=document.getElementById('fc2-sb');if(!sb)return;
-  const c=C();
-  sb.innerHTML=CATS.map(cat=>{
-    const items=Object.entries(TYPES).filter(([,v])=>v.g===cat.k);
+  const sb=document.getElementById('fc2-sb');if(!sb)return;const c=C();
+  sb.innerHTML=CATS.map(cat=>{const items=Object.entries(TYPES).filter(([,v])=>v.g===cat.k);
     return `<div class="fc2-sc">${cat.l}</div>`+items.map(([k,v])=>`<div class="fc2-si" draggable="true" data-type="${k}"><span>${v.i}</span>${v.l}</div>`).join('')+'<div class="fc2-dv"></div>';
   }).join('')+`<div class="fc2-sc">KI</div><div class="fc2-si" style="border-color:${c.acc}40;color:${c.acc};cursor:pointer" id="fc2-ki"><span>\u2728</span>KI-Funnel</div>`;
   sb.querySelectorAll('[draggable]').forEach(el=>{el.addEventListener('dragstart',e=>e.dataTransfer.setData('ntype',el.dataset.type));});
@@ -165,36 +154,97 @@ function bindEvents(){
   document.getElementById('fc2-zo').onclick=()=>setZoom(scale-.15);
   document.getElementById('fc2-zf').onclick=()=>{scale=1;px=40;py=40;applyT();};
   document.getElementById('fc2-kibtn').onclick=()=>{closeCanvas();setTimeout(()=>Router.navigate('/admin/funnels/wizard'),100);};
-
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')cancelWire();});
   const cv=document.getElementById('fc2-cv');if(!cv)return;
-  cv.addEventListener('wheel',e=>{e.preventDefault();setZoom(scale*(e.deltaY<0?1.08:.92),e.clientX-cv.getBoundingClientRect().left,e.clientY-cv.getBoundingClientRect().top);},{passive:false});
+  cv.addEventListener('wheel',e=>{e.preventDefault();setZoom(scale*(e.deltaY<0?1.08:.92),e.clientX-cvRect().left,e.clientY-cvRect().top);},{passive:false});
 
+  // Pan
   let pan=false,hasMoved=false,ps={x:0,y:0},startX=0,startY=0;
-
   cv.addEventListener('mousedown',e=>{
-    if(!isPanTarget(e.target))return;
-    pan=true;hasMoved=false;
-    startX=e.clientX;startY=e.clientY;
-    ps={x:e.clientX-px,y:e.clientY-py};
+    if(wireFrom||!isPanTarget(e.target))return;
+    pan=true;hasMoved=false;startX=e.clientX;startY=e.clientY;ps={x:e.clientX-px,y:e.clientY-py};
   });
-
   window.addEventListener('mousemove',e=>{
+    if(wireFrom){updateWire(e);return;}
     if(!pan)return;
-    const dx=Math.abs(e.clientX-startX),dy=Math.abs(e.clientY-startY);
-    if(!hasMoved&&(dx>3||dy>3)){hasMoved=true;cv.classList.add('panning');}
+    if(!hasMoved&&(Math.abs(e.clientX-startX)>3||Math.abs(e.clientY-startY)>3)){hasMoved=true;cv.classList.add('panning');}
     if(hasMoved){px=e.clientX-ps.x;py=e.clientY-ps.y;applyT();}
   });
-
   window.addEventListener('mouseup',e=>{
-    if(!pan)return;
-    pan=false;
-    cv.classList.remove('panning');
+    if(wireFrom){finishWire(e);return;}
+    if(!pan)return;pan=false;cv.classList.remove('panning');
   });
 }
 
-function setZoom(z,cx,cy){const nz=Math.max(.25,Math.min(2,z));if(cx!==undefined){px=cx-(cx-px)*(nz/scale);py=cy-(cy-py)*(nz/scale);}scale=nz;applyT();}
-function applyT(){const t=`translate(${px}px,${py}px) scale(${scale})`;const i=document.getElementById('fc2-inner');if(i)i.style.transform=t;const s=document.getElementById('fc2-svg');if(s)s.style.transform=t;const z=document.getElementById('fc2-zv');if(z)z.textContent=Math.round(scale*100)+'%';}
+// ─── Wire-Verbindung ─────────────────────────────────────────────────────────
 
+function startWire(step,e){
+  e.preventDefault();e.stopPropagation();
+  wireFrom={step};
+  const cv=document.getElementById('fc2-cv');
+  cv?.classList.add('wiring');
+  setHint('\u2715 ESC = Abbrechen \u00b7 Auf Ziel-Node droppen zum Verbinden');
+}
+
+function updateWire(e){
+  const cv=document.getElementById('fc2-cv');if(!cv||!wireFrom)return;
+  const p=screenToCanvas(e.clientX,e.clientY);
+  const s=wireFrom.step;
+  const x1=(s.canvas_x||0)+NW, y1=(s.canvas_y||0)+NH/2;
+  const mx=(x1+p.x)/2;
+  const svg=document.getElementById('fc2-svg');if(!svg)return;
+  let live=svg.querySelector('#fc2-wire-live');
+  if(!live){
+    live=document.createElementNS('http://www.w3.org/2000/svg','path');
+    live.id='fc2-wire-live';
+    live.setAttribute('stroke',dk()?'#43e5a0':'#10b981');
+    live.setAttribute('stroke-width','2.5');
+    live.setAttribute('stroke-dasharray','6 3');
+    live.setAttribute('fill','none');
+    live.setAttribute('pointer-events','none');
+    svg.appendChild(live);
+  }
+  live.setAttribute('d',`M${x1},${y1} C${mx},${y1} ${mx},${p.y} ${p.x},${p.y}`);
+
+  // Ziel-Node highlighten
+  document.querySelectorAll('.fc2-node.wire-target').forEach(n=>n.classList.remove('wire-target'));
+  const inner=document.getElementById('fc2-inner');if(!inner)return;
+  const hit=steps.find(t=>{
+    if(t.id===wireFrom.step.id)return false;
+    const nx=t.canvas_x||0,ny=t.canvas_y||0;
+    return p.x>=nx-10&&p.x<=nx+NW+10&&p.y>=ny-10&&p.y<=ny+NH+10;
+  });
+  if(hit){const n=inner.querySelector(`[data-sid="${hit.id}"]`);n?.classList.add('wire-target');}
+  wireFrom.hoverId=hit?.id||null;
+}
+
+function finishWire(e){
+  const cv=document.getElementById('fc2-cv');
+  cv?.classList.remove('wiring');
+  document.querySelectorAll('.fc2-node.wire-target').forEach(n=>n.classList.remove('wire-target'));
+  svg_removeLive();
+  setHint('\uD83D\uDCA1 Ziehen = Bewegen \u00b7 \u2295 am Node-Rand = Verbinden \u00b7 Scrollrad = Zoom');
+  if(wireFrom?.hoverId){createConn(wireFrom.step.id,wireFrom.hoverId);}
+  wireFrom=null;
+}
+
+function cancelWire(){
+  if(!wireFrom)return;
+  wireFrom=null;
+  document.getElementById('fc2-cv')?.classList.remove('wiring');
+  document.querySelectorAll('.fc2-node.wire-target').forEach(n=>n.classList.remove('wire-target'));
+  svg_removeLive();
+  setHint('\uD83D\uDCA1 Ziehen = Bewegen \u00b7 \u2295 am Node-Rand = Verbinden \u00b7 Scrollrad = Zoom');
+}
+
+function svg_removeLive(){document.getElementById('fc2-wire-live')?.remove();}
+function setHint(t){const h=document.getElementById('fc2-hint');if(h)h.textContent=t;}
+
+// ─── Zoom / Transform ────────────────────────────────────────────────────────
+function setZoom(z,cx,cy){const nz=Math.max(.25,Math.min(2,z));if(cx!==undefined){px=cx-(cx-px)*(nz/scale);py=cy-(cy-py)*(nz/scale);}scale=nz;applyT();}
+function applyT(){const t=`translate(${px}px,${py}px) scale(${scale})`;const i=document.getElementById('fc2-inner');if(i)i.style.transform=t;const sg=document.getElementById('fc2-svg');if(sg)sg.style.transform=t;const z=document.getElementById('fc2-zv');if(z)z.textContent=Math.round(scale*100)+'%';}
+
+// ─── Funnel laden ─────────────────────────────────────────────────────────────
 async function loadFunnel(id){
   try{const res=await API.get('/admin/funnels/'+id);funnel=res?.funnel||res?.data?.funnel;if(!funnel)funnel=res;
     if(!funnel?.id){Toast.error('Funnel nicht gefunden.');closeCanvas();return;}
@@ -205,60 +255,89 @@ async function loadFunnel(id){
   }catch(e){Toast.error('Fehler beim Laden.');closeCanvas();}
 }
 
+// ─── Nodes rendern ───────────────────────────────────────────────────────────
 function renderNodes(){
   const inner=document.getElementById('fc2-inner');if(!inner)return;inner.innerHTML='';
-  const c=C();
   steps.forEach(s=>{
     const t=TYPES[s.step_type]||{i:'?',l:s.step_type,c:'#6B7280'};
     const n=document.createElement('div');n.className='fc2-node';
     n.style.left=(s.canvas_x||0)+'px';n.style.top=(s.canvas_y||0)+'px';n.dataset.sid=s.id;
     n.innerHTML=`<div class="fc2-nh" style="color:${t.c}"><span style="font-size:15px">${t.i}</span><span style="flex:1">${t.l}</span></div>
-      <div class="fc2-nn">${H.esc(s.title)}</div><div class="fc2-port" title="Verbinden"></div><div class="fc2-porti"></div>`;
+      <div class="fc2-nn">${H.esc(s.title)}</div>
+      <div class="fc2-port" title="Verbindung ziehen"></div>
+      <div class="fc2-porti"></div>`;
+    // Node verschieben
     n.addEventListener('mousedown',e=>{
-      if(e.target.classList.contains('fc2-port'))return;
+      if(e.target.classList.contains('fc2-port')||wireFrom)return;
       e.preventDefault();e.stopPropagation();
       const sx=e.clientX/scale-s.canvas_x,sy=e.clientY/scale-s.canvas_y;n.style.zIndex=10;
       const mv=ev=>{s.canvas_x=snap(ev.clientX/scale-sx);s.canvas_y=snap(Math.max(0,ev.clientY/scale-sy));n.style.left=s.canvas_x+'px';n.style.top=s.canvas_y+'px';drawConns();};
       const up=()=>{n.style.zIndex='';document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);};
       document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up);
     });
-    n.querySelector('.fc2-port').addEventListener('mousedown',e=>{e.stopPropagation();connectFrom=s.id;Toast.info('Klicke auf Ziel-Node...');});
-    n.addEventListener('click',e=>{
-      if(e.target.classList.contains('fc2-port'))return;
-      if(connectFrom&&connectFrom!==s.id){createConn(connectFrom,s.id);connectFrom=null;return;}
-      openPanel(s);
-    });
+    // Wire starten
+    n.querySelector('.fc2-port').addEventListener('mousedown',e=>{startWire(s,e);});
+    // Panel öffnen
+    n.addEventListener('click',e=>{if(e.target.classList.contains('fc2-port')||wireFrom)return;openPanel(s);});
     inner.appendChild(n);
   });
   drawConns();
 }
 
+// ─── Verbindungen zeichnen ───────────────────────────────────────────────────
 function drawConns(){
   const svg=document.getElementById('fc2-svg');if(!svg)return;
   const connColor=dk()?'#43e5a0':'#10b981';
-  svg.innerHTML=`<defs><marker id="arr2" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="${connColor}"/></marker></defs>`;
+  const live=svg.querySelector('#fc2-wire-live');
+  svg.innerHTML=`<defs>
+    <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,1 L9,5 L0,9 Z" fill="${connColor}"/>
+    </marker>
+  </defs>`;
+  if(live)svg.appendChild(live);
   conns.forEach(cn=>{
     const f=steps.find(s=>s.id===cn.from_step_id),t=steps.find(s=>s.id===cn.to_step_id);if(!f||!t)return;
     const x1=(f.canvas_x||0)+NW,y1=(f.canvas_y||0)+NH/2,x2=t.canvas_x||0,y2=(t.canvas_y||0)+NH/2,mx=(x1+x2)/2;
+    const g=document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.style.cursor='pointer';
+    // Hit-Bereich (unsichtbar, dicker)
+    const hit=document.createElementNS('http://www.w3.org/2000/svg','path');
+    hit.setAttribute('d',`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+    hit.setAttribute('stroke','transparent');hit.setAttribute('stroke-width','12');hit.setAttribute('fill','none');
+    // Sichtbare Linie
     const p=document.createElementNS('http://www.w3.org/2000/svg','path');
     p.setAttribute('d',`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
-    p.setAttribute('stroke',connColor);p.setAttribute('stroke-width','2');p.setAttribute('fill','none');p.setAttribute('marker-end','url(#arr2)');
-    svg.appendChild(p);
+    p.setAttribute('stroke',connColor);p.setAttribute('stroke-width','2.5');p.setAttribute('fill','none');
+    p.setAttribute('marker-end','url(#arr2)');p.setAttribute('pointer-events','none');
+    g.appendChild(hit);g.appendChild(p);
+    // Hover-Farbe & Delete-Klick
+    g.addEventListener('mouseenter',()=>p.setAttribute('stroke','#ff5c6c'));
+    g.addEventListener('mouseleave',()=>p.setAttribute('stroke',connColor));
+    g.addEventListener('click',()=>{if(confirm('Verbindung löschen?'))deleteConn(cn);});
+    svg.appendChild(g);
   });
 }
 
 async function createConn(from,to){
+  if(conns.find(c=>c.from_step_id===from&&c.to_step_id===to))return;
   try{const res=await API.post('/admin/funnels/'+funnel.id+'/connections',{from_step_id:from,to_step_id:to});
-    conns.push({id:res?.id||res?.data?.id,from_step_id:from,to_step_id:to});drawConns();Toast.success('Verbunden.');
+    conns.push({id:res?.id||res?.data?.id,from_step_id:from,to_step_id:to});drawConns();Toast.success('Verbunden!');
   }catch(e){Toast.error('Fehler.');}
 }
 
+async function deleteConn(cn){
+  try{await API.del('/admin/funnels/'+funnel.id+'/connections/'+cn.id);
+    conns=conns.filter(c=>c.id!==cn.id);drawConns();Toast.success('Verbindung gelöscht.');
+  }catch(e){Toast.error('Fehler.');}
+}
+
+// ─── Panel ───────────────────────────────────────────────────────────────────
 function openPanel(step){
   const p=document.getElementById('fc2-panel');if(!p)return;
   const c=C();const t=TYPES[step.step_type]||{i:'?',l:step.step_type};
   const hasPage=step.linked_page_id;
   const isPageType=['optin','vsl','salespage','thankyou','downsell','checkout','upsell'].includes(step.step_type);
-  p.innerHTML=`<h3>${t.i} ${H.esc(step.title)}<button class="close" id="fc2-pc">\u00d7</button></h3>
+  p.innerHTML=`<h3>${t.i} ${H.esc(step.title)}<button class="close" id="fc2-pc">&times;</button></h3>
     <div class="fc2-pf">
       <div><label>Name</label><input id="fc2-pt" value="${H.esc(step.title)}" /></div>
       <div><label>Typ</label><input value="${t.l}" disabled style="opacity:.5" /></div>
@@ -267,13 +346,13 @@ function openPanel(step){
         <div><div class="kv" style="color:${c.gr}">0%</div><div class="kl">Conv.</div></div>
         <div><div class="kv" style="color:${c.tx}">0</div><div class="kl">Leads</div></div>
       </div>
-      ${hasPage?`<button class="btn-s btn-e" id="fc2-pb">\u270F\uFE0F Im Page Builder bearbeiten</button>`:isPageType?`<div style="font-size:11px;color:${c.mu};text-align:center;padding:8px;background:${c.bg};border-radius:8px">\uD83D\uDCC4 Seite wird beim Speichern erstellt</div>`:''}
+      ${hasPage?`<button class="btn-s btn-e" id="fc2-pb">\u270F\uFE0F Im Page Builder bearbeiten</button>`:isPageType?`<div style="font-size:11px;color:${c.mu};text-align:center;padding:8px;background:${c.bg};border-radius:8px">Seite wird beim Speichern erstellt</div>`:''}
       <button class="btn-s btn-p" id="fc2-ps">Speichern</button>
-      <button class="btn-s btn-d" id="fc2-pd">\uD83D\uDDD1 Step l\u00f6schen</button>
+      <button class="btn-s btn-d" id="fc2-pd">&#128465; Step löschen</button>
     </div>`;
   p.classList.add('open');
   p.querySelector('#fc2-pc').onclick=()=>p.classList.remove('open');
-  const pbBtn=p.querySelector('#fc2-pb');if(pbBtn)pbBtn.onclick=()=>goToPageBuilder(step.linked_page_id);
+  p.querySelector('#fc2-pb')?.addEventListener('click',()=>goToPageBuilder(step.linked_page_id));
   p.querySelector('#fc2-ps').onclick=async()=>{
     const title=p.querySelector('#fc2-pt').value.trim();if(!title)return;
     await API.patch('/admin/funnels/'+funnel.id+'/steps/'+step.id,{title});
@@ -282,7 +361,7 @@ function openPanel(step){
   p.querySelector('#fc2-pd').onclick=async()=>{
     await API.del('/admin/funnels/'+funnel.id+'/steps/'+step.id);
     steps=steps.filter(s=>s.id!==step.id);conns=conns.filter(cn=>cn.from_step_id!==step.id&&cn.to_step_id!==step.id);
-    renderNodes();p.classList.remove('open');Toast.success('Gel\u00f6scht.');
+    renderNodes();p.classList.remove('open');Toast.success('Gelöscht.');
   };
 }
 
