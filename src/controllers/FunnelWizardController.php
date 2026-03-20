@@ -1,7 +1,8 @@
 <?php
 /**
- * FunnelWizardController v2.3 — Alle 12 Templates, kein doppelter Split-Test
- * v2.3: recommendTemplate kennt alle Templates, generate() kein extra split_test mehr
+ * FunnelWizardController v2.4
+ * v2.4: Content-Pipeline — KI-Texte + KI-Bilder fuer alle Funnel-Seiten
+ * v2.3: recommendTemplate kennt alle Templates, kein doppelter Split-Test
  */
 
 namespace Glulando\Controllers;
@@ -11,6 +12,7 @@ use Glulando\Core\Response;
 use Glulando\Services\AiService;
 use Glulando\Services\RagService;
 use Glulando\Services\FunnelTemplateService;
+use Glulando\Services\FunnelContentPipeline;
 
 class FunnelWizardController
 {
@@ -114,15 +116,29 @@ class FunnelWizardController
              $user->sub]
         );
 
-        // Split-Test ist bereits in JEDEM Template an Position 0 eingebaut
+        // 1) Struktur anlegen (Steps, Connections, Split-Tests, Platzhalter-Seiten)
         $tplService = new FunnelTemplateService();
         $stepCount  = $tplService->applyTemplate($funnelId, $tpl, $wid, $user->sub, $niche, $price);
 
+        // 2) KI-Content-Pipeline: Texte + Bilder fuer alle Seiten generieren
+        $enrichResult = ['pages_enriched' => 0, 'images_generated' => 0, 'credits_used' => 0];
+        try {
+            $pipeline = new FunnelContentPipeline();
+            $enrichResult = $pipeline->enrich($funnelId, $wid, $state);
+        } catch (\Throwable $e) {
+            error_log("FunnelWizard ContentPipeline: " . $e->getMessage());
+            // Funnel trotzdem zurueckgeben — Platzhalter-Seiten sind nutzbar
+        }
+
+        $totalCredits = 3 + $enrichResult['credits_used'];
+
         Response::success([
-            'funnel_id' => $funnelId,
-            'steps'     => $stepCount,
-            'credits'   => 3 + ($stepCount * 2),
-            'template'  => $tpl,
+            'funnel_id'        => $funnelId,
+            'steps'            => $stepCount,
+            'credits'          => $totalCredits,
+            'template'         => $tpl,
+            'pages_enriched'   => $enrichResult['pages_enriched'],
+            'images_generated' => $enrichResult['images_generated'],
         ], 'Funnel erstellt!');
     }
 
@@ -153,8 +169,8 @@ class FunnelWizardController
         $phaseInstr = match ($phase) {
             'discovery' => "Finde heraus: Was ist das Business? Nische? Zielgruppe? Was wird verkauft? Preis? Frage gezielt.",
             'planning'  => "Schlage einen konkreten Funnel-Typ vor aus dieser Liste:\n{$tplList}\nErklaere WARUM dieser Typ am besten passt. Nenne den Typ beim Namen (z.B. 'coaching-Funnel').",
-            'preview'   => "Fasse den Plan zusammen: Funnel-Typ '{$tpl}', Steps, Credits (~" . (3 + 14) . "), inklusive A/B Split-Test. Frage ob erstellt werden soll.",
-            'confirm'   => "User hat bestaetigt. Antworte: 'Perfekt! Ich erstelle jetzt deinen Funnel...'",
+            'preview'   => "Fasse den Plan zusammen: Funnel-Typ '{$tpl}', Steps, Credits (~" . (3 + 14) . "), inklusive A/B Split-Test. Sage: Die KI generiert perfekte Texte und Bilder fuer alle Seiten. Frage ob erstellt werden soll.",
+            'confirm'   => "User hat bestaetigt. Antworte: 'Perfekt! Ich erstelle jetzt deinen Funnel mit KI-optimierten Texten und Bildern...'",
             default     => "Fuehre das Gespraech weiter.",
         };
 
@@ -162,7 +178,7 @@ class FunnelWizardController
             . "PHASE: {$phase} — {$phaseInstr}\n"
             . "KONTEXT: Nische={$niche}, Ziel={$goal}, Preis={$price}, Template={$tpl}, Credits={$credits}\n"
             . "RAG: {$ragCtx}\n\n"
-            . "WICHTIG: Jeder Funnel hat automatisch einen A/B Split-Test am Anfang eingebaut!\n"
+            . "WICHTIG: Jeder Funnel hat A/B Split-Test + KI generiert perfekte Conversion-Texte + passende Bilder!\n"
             . "REGELN: Max 5 Saetze. **Fett** fuer Wichtiges. Immer Frage oder naechsten Schritt. Kein Englisch.";
 
         $messages = [];
@@ -233,7 +249,6 @@ class FunnelWizardController
             if (str_contains($l, 'high ticket') || str_contains($l, 'highticket') || str_contains($l, 'premium')) $state['price_range'] = '1.500+ EUR';
         }
 
-        // Template direkt erkennen wenn User explizit einen Typ nennt
         if (empty($state['template'])) {
             $tplMap = [
                 'webinar' => 'webinar', 'vsl' => 'vsl', 'video sales' => 'vsl',
@@ -252,7 +267,6 @@ class FunnelWizardController
             }
         }
 
-        // Automatische Template-Empfehlung wenn genug Infos da
         if (empty($state['template']) && !empty($state['goal']) && !empty($state['price_range'])) {
             $state['template'] = $this->recommendTemplate($state);
         }
@@ -262,37 +276,28 @@ class FunnelWizardController
         }
     }
 
-    // ─── Template-Empfehlung — kennt alle 12 Templates ───────────────────────
+    // ─── Template-Empfehlung ─────────────────────────────────────────────────
 
     private function recommendTemplate(array $s): string
     {
         $price = $s['price_range'] ?? '';
         $goal  = mb_strtolower($s['goal'] ?? '');
 
-        // Exakte Ziel-Matches zuerst
         if (str_contains($goal, 'membership') || str_contains($goal, 'abo'))        return 'membership';
         if (str_contains($goal, 'launch') || str_contains($goal, 'warteliste'))     return 'launch';
         if (str_contains($goal, 'challenge'))                                        return 'challenge';
         if (str_contains($goal, 'bewerbung') || str_contains($goal, 'qualifiz'))    return 'application';
         if (str_contains($goal, 'termin') || str_contains($goal, 'buchung'))        return 'coaching';
-
-        // Preis-basiert
         if (str_contains($price, '1.500'))                                           return 'highticket';
         if ($price === 'Kostenlos')                                                  return 'optin';
-
-        // Ziel + Preis Kombination
         if (str_contains($goal, 'mail') || str_contains($goal, 'lead'))              return 'optin';
         if (str_contains($goal, 'coaching') || str_contains($goal, 'beratung'))      return 'coaching';
         if (str_contains($goal, 'kurs') || str_contains($goal, 'verkauf')) {
             if (str_contains($price, '500'))                                         return 'vsl';
             return 'course';
         }
-
-        // Preis-Fallback
         if (str_contains($price, '47-297'))  return 'tripwire';
         if (str_contains($price, '500'))     return 'vsl';
-
-        // Default
         return 'webinar';
     }
 
