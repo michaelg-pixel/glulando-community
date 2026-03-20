@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS funnels (
     health_score INT DEFAULT 0,
     total_views INT DEFAULT 0,
     total_conversions INT DEFAULT 0,
+    billed_views INT NOT NULL DEFAULT 0,
     settings JSON NULL,
     created_by BIGINT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -59,6 +60,7 @@ CREATE TABLE IF NOT EXISTS funnel_connections (
     label VARCHAR(100) NULL,
     condition_type VARCHAR(50) DEFAULT 'default',
     condition_value VARCHAR(255) NULL,
+    variant VARCHAR(10) NULL,
     INDEX idx_funnel (funnel_id),
     INDEX idx_from (from_step_id),
     INDEX idx_to (to_step_id)
