@@ -1,5 +1,5 @@
 {
-  "version": "20260320-v325",
+  "version": "20260320-v326",
   "scripts": [
     "impersonate-pickup.js",
     "app.js",
@@ -155,6 +155,7 @@
     "admin-funnel-wizard-ext.js",
     "admin-funnel-canvas.js",
     "admin-funnel-canvas-enhance.js",
+    "admin-funnel-canvas-dark.js",
     "admin-funnel-email-panel.js",
     "admin-funnel-phone-panel.js",
     "admin-funnel-analysis-widget.js",
