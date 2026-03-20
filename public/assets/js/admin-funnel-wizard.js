@@ -1,7 +1,8 @@
 /**
- * admin-funnel-wizard.js v1.6
- * v1.6: Mobile-Fix — Senden-Button immer sichtbar, Buttons scrollen
- * v1.5: Zeigt KI-Content-Pipeline Ergebnis (Texte + Bilder) im Chat
+ * admin-funnel-wizard.js v1.7
+ * v1.7: Mobile-Fix — korrekte Height-Berechnung (header + padding)
+ * v1.6: Buttons-Scroll, Safe-Area
+ * v1.5: KI-Content-Pipeline Ergebnis im Chat
  * v1.4: Vollstaendig responsive
  * v1.3: Mikrofon-Button (Web Speech API)
  */
@@ -61,8 +62,6 @@
             setTimeout(() => {
                 const c = document.getElementById('wizard-chat');
                 if (c) c.scrollTop = c.scrollHeight;
-                const ir = document.getElementById('wizard-input-row');
-                if (ir) ir.scrollIntoView({ block: 'end', behavior: 'smooth' });
             }, 350);
         });
 
@@ -216,7 +215,8 @@
         if (document.getElementById('fw-css')) return;
         const s = document.createElement('style'); s.id = 'fw-css';
         s.textContent = `
-.fw-wrap{display:flex;flex-direction:column;height:calc(100vh - 60px);max-width:680px;margin:0 auto;background:#fff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;position:relative;box-sizing:border-box}
+/* Desktop */
+.fw-wrap{display:flex;flex-direction:column;height:calc(100vh - 60px);max-width:680px;margin:0 auto;background:#fff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;position:relative}
 .fw-header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid #e2e8f0;background:#fafbfc;flex-shrink:0}
 .fw-header-text{min-width:0}
 .fw-back{background:none;border:none;color:#64748b;cursor:pointer;font-size:14px;padding:6px 10px;border-radius:8px;flex-shrink:0;-webkit-tap-highlight-color:transparent}
@@ -252,22 +252,24 @@
 @keyframes fw-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}
 @keyframes fw-fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 
+/* Mobile: header=64px + page-padding=32px = 96px */
 @media(max-width:768px){
-.fw-wrap{height:calc(100dvh - 60px);border-radius:0;border:none;max-width:100%;margin:0}
+.fw-wrap{height:calc(100dvh - 96px);border-radius:0;border:none;max-width:100%;margin:0}
 .fw-header{padding:10px 14px;gap:8px}
 .fw-title{font-size:15px}
-.fw-chat{padding:14px 12px;gap:12px;min-height:0}
+.fw-chat{padding:14px 12px;gap:12px}
 .fw-bubble{max-width:88%;font-size:14px;padding:10px 14px}
 .fw-avatar{width:28px;height:28px;font-size:14px}
-.fw-btns{padding:4px 12px 8px;gap:6px;flex-shrink:0;max-height:130px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.fw-btns{padding:4px 12px 8px;gap:6px;max-height:120px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .fw-btn{padding:9px 14px;font-size:13px;min-height:42px;flex:0 1 auto}
-.fw-input-row{padding:10px 12px;gap:6px;padding-bottom:max(10px,calc(env(safe-area-inset-bottom) + 8px));flex-shrink:0;position:relative;z-index:2}
+.fw-input-row{padding:8px 12px;gap:6px;padding-bottom:max(8px,calc(env(safe-area-inset-bottom) + 8px))}
 .fw-input{padding:10px 12px;font-size:16px}
 .fw-mic,.fw-send{width:44px;height:44px}
 }
 
+/* Small Mobile: header=56px + page-padding=32px = 88px */
 @media(max-width:480px){
-.fw-wrap{height:calc(100dvh - 56px)}
+.fw-wrap{height:calc(100dvh - 88px)}
 .fw-header{padding:8px 12px;gap:6px}
 .fw-title{font-size:14px}
 .fw-phase{font-size:11px}
@@ -275,15 +277,11 @@
 .fw-msg{gap:6px}
 .fw-avatar{width:26px;height:26px;font-size:13px}
 .fw-bubble{max-width:90%;padding:9px 12px;font-size:13px;border-radius:14px}
-.fw-btns{padding:4px 10px 6px;gap:5px;max-height:110px}
+.fw-btns{padding:4px 10px 6px;gap:5px;max-height:100px}
 .fw-btn{padding:8px 12px;font-size:12px;min-height:40px;border-radius:8px}
-.fw-input-row{padding:8px 10px;gap:5px;padding-bottom:max(8px,calc(env(safe-area-inset-bottom) + 6px))}
+.fw-input-row{padding:6px 10px;gap:5px;padding-bottom:max(6px,calc(env(safe-area-inset-bottom) + 6px))}
 .fw-input{padding:9px 10px;font-size:16px;border-radius:8px}
 .fw-mic,.fw-send{width:42px;height:42px;border-radius:8px}
-}
-
-@supports(padding-bottom:env(safe-area-inset-bottom)){
-.fw-input-row{padding-bottom:max(10px,calc(env(safe-area-inset-bottom) + 8px))}
 }
 `;
         document.head.appendChild(s);
