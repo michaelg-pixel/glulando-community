@@ -1,6 +1,6 @@
 /**
- * glulando.de — Page Builder Start Wizard v2.2
- * FIX: Load Font Awesome for icons
+ * glulando.de — Page Builder Start Wizard v2.3
+ * v2.3: Umlaute via Unicode-Escapes, Webinar-Blueprint, erweiterte SEC_ICONS
  */
 (function() {
 if (typeof Router === 'undefined') return;
@@ -8,14 +8,14 @@ if (typeof Router === 'undefined') return;
 var TYPES = [
     { id:'landing',  icon:'fas fa-rocket',     label:'Landing Page',   desc:'Conversion-optimiert, volle Breite', color:'#8B5CF6' },
     { id:'website',  icon:'fas fa-globe',       label:'Custom Website', desc:'Navigation, Footer, Unterseiten',    color:'#3B82F6' },
-    { id:'funnel',   icon:'fas fa-filter',      label:'Funnel-Seite',   desc:'Mehrstufig: Lead → Sale',            color:'#F59E0B' },
+    { id:'funnel',   icon:'fas fa-filter',      label:'Funnel-Seite',   desc:'Mehrstufig: Lead \u2192 Sale',       color:'#F59E0B' },
     { id:'linkinbio',icon:'fas fa-link',        label:'Link-in-Bio',    desc:'Social Media Link-Hub',              color:'#EC4899' }
 ];
 var GOALS = [
-    { id:'leads',   icon:'fas fa-envelope',  label:'Leads sammeln',  desc:'Opt-in & Freebies' },
-    { id:'sales',   icon:'fas fa-shopping-cart', label:'Verkaufen',  desc:'Produkt oder Kurs' },
-    { id:'webinar', icon:'fas fa-video',     label:'Webinar/Event',  desc:'Anmeldungen' },
-    { id:'brand',   icon:'fas fa-star',      label:'Marke zeigen',   desc:'Vertrauen aufbauen' }
+    { id:'leads',   icon:'fas fa-envelope',      label:'Leads sammeln',  desc:'Opt-in & Freebies' },
+    { id:'sales',   icon:'fas fa-shopping-cart',  label:'Verkaufen',      desc:'Produkt oder Kurs' },
+    { id:'webinar', icon:'fas fa-video',          label:'Webinar/Event',  desc:'Anmeldungen & Replay' },
+    { id:'brand',   icon:'fas fa-star',           label:'Marke zeigen',   desc:'Vertrauen aufbauen' }
 ];
 var STYLES = [
     { id:'light',    label:'Clean Light',     bg:'#ffffff', text:'#1f2937', accent:'#8B5CF6', hero:'#f8fafc' },
@@ -28,14 +28,22 @@ var STYLES = [
     { id:'mono',     label:'Minimal Mono',    bg:'#ffffff', text:'#18181b', accent:'#18181b', hero:'#f4f4f5' }
 ];
 var BLUEPRINTS = [
-    { id:'fitness',   icon:'fas fa-dumbbell',       label:'Fitness-Coach',    sections:['hero','problem','video','benefits','testimonials','price_box','faq','cta'] },
-    { id:'business',  icon:'fas fa-briefcase',      label:'Business-Coach',   sections:['hero','video','benefits','chapters','testimonials','price_box','guarantee','faq','cta'] },
+    { id:'fitness',   icon:'fas fa-dumbbell',        label:'Fitness-Coach',    sections:['hero','problem','video','benefits','testimonials','price_box','faq','cta'] },
+    { id:'business',  icon:'fas fa-briefcase',       label:'Business-Coach',   sections:['hero','video','benefits','chapters','testimonials','price_box','guarantee','faq','cta'] },
+    { id:'webinar',   icon:'fas fa-broadcast-tower', label:'Webinar/Event',    sections:['hero','webinar_embed','countdown','benefits','testimonials','cta','faq'] },
     { id:'therapie',  icon:'fas fa-brain',           label:'Therapeut/Coach',  sections:['hero','about','benefits','testimonials','booking','faq'] },
     { id:'ecommerce', icon:'fas fa-shopping-bag',    label:'E-Commerce/Etsy',  sections:['hero','products','benefits','testimonials','cta'] },
     { id:'creator',   icon:'fas fa-palette',         label:'Content Creator',  sections:['hero','portfolio','about','cta'] },
     { id:'berater',   icon:'fas fa-handshake',       label:'Berater/Agentur',  sections:['hero','services','cases','testimonials','contact'] }
 ];
-var SEC_ICONS = {hero:'fa-image',problem:'fa-exclamation-circle',video:'fa-play-circle',benefits:'fa-check-circle',testimonials:'fa-quote-right',price_box:'fa-tag',faq:'fa-question-circle',cta:'fa-mouse-pointer',about:'fa-user',chapters:'fa-list-ol',guarantee:'fa-shield-alt',products:'fa-box',portfolio:'fa-th',services:'fa-cogs',cases:'fa-trophy',contact:'fa-envelope',booking:'fa-calendar-check'};
+var SEC_ICONS = {
+    hero:'fa-image',problem:'fa-exclamation-circle',video:'fa-play-circle',
+    benefits:'fa-check-circle',testimonials:'fa-quote-right',price_box:'fa-tag',
+    faq:'fa-question-circle',cta:'fa-mouse-pointer',about:'fa-user',
+    chapters:'fa-list-ol',guarantee:'fa-shield-alt',products:'fa-box',
+    portfolio:'fa-th',services:'fa-cogs',cases:'fa-trophy',contact:'fa-envelope',
+    booking:'fa-calendar-check',webinar_embed:'fa-broadcast-tower',countdown:'fa-clock'
+};
 
 var state = { type:null, goal:null, style:'light', blueprint:null };
 
@@ -53,9 +61,9 @@ Router.add('/admin/page-builder/new', function(_, el) {
     loadFA();
     state = { type:null, goal:null, style:'light', blueprint:null };
     el.innerHTML = '<div id="pb-start" class="pbs">'
-        + '<div class="pbs-head"><button class="btn btn-ghost btn-sm" onclick="Router.navigate(\'/admin/landing-pages\')"><i class="fas fa-arrow-left"></i> Zurueck</button>'
+        + '<div class="pbs-head"><button class="btn btn-ghost btn-sm" onclick="Router.navigate(\'/admin/landing-pages\')"><i class="fas fa-arrow-left"></i> Zur\u00fcck</button>'
         + '<h1 class="pbs-title">Neue Seite erstellen</h1>'
-        + '<p class="pbs-sub">Waehle Typ, Ziel und Design — oder starte mit einem Branchen-Blueprint.</p></div>'
+        + '<p class="pbs-sub">W\u00e4hle Typ, Ziel und Design \u2014 oder starte mit einem Branchen-Blueprint.</p></div>'
         + '<div id="pb-step-type" class="pbs-sec"></div>'
         + '<div id="pb-step-goal" class="pbs-sec pbs-hidden"></div>'
         + '<div id="pb-step-style" class="pbs-sec pbs-hidden"></div>'
