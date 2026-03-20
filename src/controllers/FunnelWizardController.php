@@ -1,7 +1,7 @@
 <?php
 /**
- * FunnelWizardController v2.2 — KI kennt A/B Split-Tests
- * v2.2: Split-Test Wissen in System-Prompt, extractState, Template-Empfehlung + Phase-Buttons
+ * FunnelWizardController v2.3 — Alle 12 Templates, kein doppelter Split-Test
+ * v2.3: recommendTemplate kennt alle Templates, generate() kein extra split_test mehr
  */
 
 namespace Glulando\Controllers;
@@ -42,10 +42,10 @@ class FunnelWizardController
             $state['phase'] = 'discovery';
             Response::success(['reply' => $greet, 'phase' => 'discovery', 'state' => $state,
                 'buttons' => [
-                    ['label' => 'Kunden gewinnen',     'action' => 'goal:kunden'],
-                    ['label' => 'Produkt verkaufen',    'action' => 'goal:verkauf'],
-                    ['label' => 'E-Mail-Liste aufbauen','action' => 'goal:leads'],
-                    ['label' => 'Eigene Idee',          'action' => 'goal:custom'],
+                    ['label' => 'Kunden gewinnen',      'action' => 'goal:kunden'],
+                    ['label' => 'Produkt verkaufen',     'action' => 'goal:verkauf'],
+                    ['label' => 'E-Mail-Liste aufbauen', 'action' => 'goal:leads'],
+                    ['label' => 'Eigene Idee',           'action' => 'goal:custom'],
                 ],
             ]);
             return;
@@ -59,10 +59,9 @@ class FunnelWizardController
                     'leads'   => 'Ich will eine E-Mail-Liste aufbauen',
                     default   => 'Ich habe eine eigene Idee',
                 },
+                str_starts_with($action, 'tpl:') => 'Ich moechte den ' . substr($action, 4) . '-Funnel',
                 $action === 'create'       => 'Ja, erstelle den Funnel!',
                 $action === 'adjust'       => 'Ich moechte etwas anpassen',
-                $action === 'add_split'    => 'Ja, bau einen A/B Split-Test ein!',
-                $action === 'skip_split'   => 'Nein, kein Split-Test',
                 default => $action,
             };
         }
@@ -83,8 +82,8 @@ class FunnelWizardController
         $history[] = ['role' => 'assistant', 'content' => $aiReply];
         $state['history'] = $history;
 
-        $buttons         = $this->phaseButtons($phase, $state);
-        $triggerCreate   = $phase === 'confirm' && $this->isConfirmation($msg);
+        $buttons       = $this->phaseButtons($phase, $state);
+        $triggerCreate = $phase === 'confirm' && $this->isConfirmation($msg);
         $this->deductCredit($wid, $user->sub, 'funnel_wizard_chat');
 
         Response::success([
@@ -102,7 +101,7 @@ class FunnelWizardController
         $user    = $this->user();
         $wid     = $GLOBALS['webapp_id'] ?? 0;
         $state   = ($this->json())['state'] ?? [];
-        $tpl     = $this->recommendTemplate($state);
+        $tpl     = $state['template'] ?? $this->recommendTemplate($state);
         $niche   = $state['niche'] ?? '';
         $price   = $state['price_range'] ?? '297';
         $title   = $state['funnel_title'] ?? ($niche ? $niche . ' Funnel' : 'Mein Funnel');
@@ -111,31 +110,19 @@ class FunnelWizardController
             "INSERT INTO funnels (webapp_id, title, description, template_type, status, settings, created_by)
              VALUES (?, ?, ?, ?, 'draft', ?, ?)",
             [$wid, $title, $state['goal'] ?? '', $tpl,
-             json_encode(['wizard_state' => $state, 'niche' => $niche, 'price' => $price, 'has_split_test' => $state['wants_split_test'] ?? false]),
+             json_encode(['wizard_state' => $state, 'niche' => $niche, 'price' => $price]),
              $user->sub]
         );
 
+        // Split-Test ist bereits in JEDEM Template an Position 0 eingebaut
         $tplService = new FunnelTemplateService();
         $stepCount  = $tplService->applyTemplate($funnelId, $tpl, $wid, $user->sub, $niche, $price);
 
-        // Split-Test Step automatisch hinzufügen wenn gewünscht
-        if (!empty($state['wants_split_test'])) {
-            $splitX = 240; // nach dem ersten Step
-            $splitY = 220;
-            $this->db->insert(
-                "INSERT INTO funnel_steps (funnel_id, step_type, title, canvas_x, canvas_y, created_at)
-                 VALUES (?, 'split_test', 'A/B Split-Test', ?, ?, NOW())",
-                [$funnelId, $splitX, $splitY]
-            );
-            $stepCount++;
-        }
-
         Response::success([
-            'funnel_id'   => $funnelId,
-            'steps'       => $stepCount,
-            'credits'     => 3 + ($stepCount * 2),
-            'template'    => $tpl,
-            'split_added' => !empty($state['wants_split_test']),
+            'funnel_id' => $funnelId,
+            'steps'     => $stepCount,
+            'credits'   => 3 + ($stepCount * 2),
+            'template'  => $tpl,
         ], 'Funnel erstellt!');
     }
 
@@ -143,30 +130,40 @@ class FunnelWizardController
 
     private function coachReply(int $wid, array $history, array $state, string $ragCtx, int $credits, string $phase): string
     {
-        $niche    = $state['niche']        ?? 'noch unbekannt';
-        $goal     = $state['goal']         ?? 'noch unbekannt';
-        $price    = $state['price_range']  ?? 'noch unbekannt';
-        $tpl      = $state['template']     ?? 'noch offen';
-        $hasSplit = !empty($state['wants_split_test']) ? 'Ja' : 'Nein';
+        $niche = $state['niche']       ?? 'noch unbekannt';
+        $goal  = $state['goal']        ?? 'noch unbekannt';
+        $price = $state['price_range'] ?? 'noch unbekannt';
+        $tpl   = $state['template']    ?? 'noch offen';
+
+        $tplList = implode("\n", [
+            '- webinar: Evergreen-Webinar mit Follow-up (Coaching, Kurse ab 297 EUR)',
+            '- vsl: Video Sales Letter mit KI-Telefonie (Premium 1.500+ EUR)',
+            '- course: Freebie > Salespage > Kurs-Zugang (47-497 EUR)',
+            '- optin: Lead-Magnet > Follow-up > Vertrauen (Listenaufbau, Gratis)',
+            '- challenge: 5-Tage Challenge > Upsell (Community, Fitness)',
+            '- tripwire: Guenstiges Einstiegsangebot > Upsell > Downsell (7-47 EUR Einstieg)',
+            '- coaching: Salespage > Terminbuchung > KI-Vorab-Call (Coaches, Berater)',
+            '- highticket: Opt-in > VSL > Call > Closer > Upsell/Downsell (2.000-10.000 EUR)',
+            '- membership: Gratis-Content > Trial > Bezahl-Mitgliedschaft (Abo 29-99 EUR/Monat)',
+            '- launch: Warteliste > Launch-Sequenz > Countdown > Salespage (Kurs-Launches)',
+            '- replay: Opt-in > Webinar-Replay mit Verknappung > Upsell-Kette (Evergreen 24/7)',
+            '- application: Salespage > Bewerbung > KI-Scoring > Termin (Agenturen, High-End)',
+        ]);
 
         $phaseInstr = match ($phase) {
             'discovery' => "Finde heraus: Was ist das Business? Nische? Zielgruppe? Was wird verkauft? Preis? Frage gezielt.",
-            'planning'  => "Schlage konkreten Funnel-Typ vor (webinar/vsl/course/optin/challenge/tripwire). Erklaere WARUM. Frage ob ein A/B Split-Test sinnvoll waere (z.B. zum Testen von Headlines oder Preisen).",
-            'split'     => "Frage: Moechte der User einen A/B Split-Test einbauen? Erklaere kurz den Nutzen (2 Varianten vergleichen, besser konvertierenden Weg finden). Gib 2 konkrete Beispiele was man testen koennte.",
-            'preview'   => "Fasse den Plan zusammen: Steps, Credits, Typ, ob Split-Test dabei. Frage ob erstellt werden soll.",
+            'planning'  => "Schlage einen konkreten Funnel-Typ vor aus dieser Liste:\n{$tplList}\nErklaere WARUM dieser Typ am besten passt. Nenne den Typ beim Namen (z.B. 'coaching-Funnel').",
+            'preview'   => "Fasse den Plan zusammen: Funnel-Typ '{$tpl}', Steps, Credits (~" . (3 + 14) . "), inklusive A/B Split-Test. Frage ob erstellt werden soll.",
             'confirm'   => "User hat bestaetigt. Antworte: 'Perfekt! Ich erstelle jetzt deinen Funnel...'",
             default     => "Fuehre das Gespraech weiter.",
         };
 
         $system = "Du bist ein erfahrener Funnel-Coach auf Glulando. Deutsch, duzen, motivierend, direkt.\n\n"
             . "PHASE: {$phase} — {$phaseInstr}\n"
-            . "KONTEXT: Nische={$niche}, Ziel={$goal}, Preis={$price}, Template={$tpl}, A/B Split-Test={$hasSplit}, Credits={$credits}\n"
+            . "KONTEXT: Nische={$niche}, Ziel={$goal}, Preis={$price}, Template={$tpl}, Credits={$credits}\n"
             . "RAG: {$ragCtx}\n\n"
-            . "VERFUEGBARE FUNNEL-STEPS: optin, vsl, salespage, thankyou, downsell, webinar, course, "
-            . "email_sequence, push, wait, condition, checkout, upsell, phone_call, call_booking, sms, "
-            . "**split_test** (A/B Testing — 2 Varianten eines Steps gegeneinander testen, Klick auf Node zeigt Traffic-Split-Slider und Live-Ergebnisse)\n\n"
-            . "REGELN: Max 5 Saetze. **Fett** fuer Wichtiges. Immer Frage oder naechsten Schritt. Kein Englisch. "
-            . "Erwaehn split_test aktiv wenn es Sinn macht (Salespage testen, Headline A vs B, Preis 97 vs 197 EUR).";
+            . "WICHTIG: Jeder Funnel hat automatisch einen A/B Split-Test am Anfang eingebaut!\n"
+            . "REGELN: Max 5 Saetze. **Fett** fuer Wichtiges. Immer Frage oder naechsten Schritt. Kein Englisch.";
 
         $messages = [];
         foreach (array_slice($history, -10) as $h) {
@@ -188,16 +185,14 @@ class FunnelWizardController
     {
         $has = fn($k) => !empty($state[$k]);
         if ($this->isConfirmation($msg) && $has('template')) return 'confirm';
-        // Wenn planning abgeschlossen aber Split-Test-Entscheidung noch offen
-        if ($has('niche') && $has('goal') && $has('price_range') && $has('template') && !isset($state['wants_split_test'])) return 'split';
-        if ($has('niche') && $has('goal') && $has('price_range') && $has('template') && isset($state['wants_split_test'])) return 'preview';
+        if ($has('niche') && $has('goal') && $has('price_range') && $has('template')) return 'preview';
         if ($has('niche') && $has('goal')) return 'planning';
         return 'discovery';
     }
 
     private function isConfirmation(string $msg): bool
     {
-        return preg_match('/\b(ja|erstell|los|mach|bitte|go|start|ok|perfekt)\b/i', $msg) === 1;
+        return preg_match('/\b(ja|erstell|los|mach|bitte|go|start|ok|perfekt|genau)\b/i', $msg) === 1;
     }
 
     // ─── State-Extraktion ─────────────────────────────────────────────────────
@@ -210,15 +205,23 @@ class FunnelWizardController
             $map = ['fitness'=>'Fitness','coaching'=>'Business-Coaching','marketing'=>'Online-Marketing',
                     'abnehm'=>'Fitness','ernaehr'=>'Ernaehrung','business'=>'Business-Coaching',
                     'immobil'=>'Immobilien','finanzen'=>'Finanzen','yoga'=>'Yoga',
-                    'personal'=>'Personal Training','mindset'=>'Mindset-Coaching'];
+                    'personal'=>'Personal Training','mindset'=>'Mindset-Coaching',
+                    'agentur'=>'Agentur','berater'=>'Beratung','therapeut'=>'Therapie',
+                    'software'=>'SaaS','saas'=>'SaaS','freelanc'=>'Freelancing',
+                    'e-commerce'=>'E-Commerce','shop'=>'E-Commerce'];
             foreach ($map as $k => $v) { if (str_contains($l, $k)) { $state['niche'] = $v; break; } }
         }
 
         if (empty($state['goal'])) {
-            if (str_contains($l, 'kund'))                                   $state['goal'] = 'Neue Kunden gewinnen';
-            elseif (str_contains($l, 'verkauf') || str_contains($l, 'kurs')) $state['goal'] = 'Produkt verkaufen';
-            elseif (str_contains($l, 'mail') || str_contains($l, 'lead'))    $state['goal'] = 'E-Mail-Liste aufbauen';
-            elseif (str_contains($l, 'coaching') || str_contains($l, 'beratung')) $state['goal'] = 'Coaching verkaufen';
+            if (str_contains($l, 'kund'))                                       $state['goal'] = 'Neue Kunden gewinnen';
+            elseif (str_contains($l, 'verkauf') || str_contains($l, 'kurs'))     $state['goal'] = 'Produkt verkaufen';
+            elseif (str_contains($l, 'mail') || str_contains($l, 'lead'))        $state['goal'] = 'E-Mail-Liste aufbauen';
+            elseif (str_contains($l, 'coaching') || str_contains($l, 'beratung'))$state['goal'] = 'Coaching verkaufen';
+            elseif (str_contains($l, 'termin') || str_contains($l, 'buch'))      $state['goal'] = 'Termine buchen';
+            elseif (str_contains($l, 'membership') || str_contains($l, 'abo'))   $state['goal'] = 'Membership aufbauen';
+            elseif (str_contains($l, 'launch') || str_contains($l, 'warteliste'))$state['goal'] = 'Produkt launchen';
+            elseif (str_contains($l, 'bewerbung') || str_contains($l, 'qualif')) $state['goal'] = 'Bewerber qualifizieren';
+            elseif (str_contains($l, 'challenge'))                               $state['goal'] = 'Challenge starten';
         }
 
         if (empty($state['price_range'])) {
@@ -227,8 +230,29 @@ class FunnelWizardController
                 $state['price_range'] = $p < 50 ? 'Kostenlos' : ($p < 300 ? '47-297 EUR' : ($p < 1500 ? '500-1.500 EUR' : '1.500+ EUR'));
             }
             if (str_contains($l, 'kostenlos') || str_contains($l, 'gratis')) $state['price_range'] = 'Kostenlos';
+            if (str_contains($l, 'high ticket') || str_contains($l, 'highticket') || str_contains($l, 'premium')) $state['price_range'] = '1.500+ EUR';
         }
 
+        // Template direkt erkennen wenn User explizit einen Typ nennt
+        if (empty($state['template'])) {
+            $tplMap = [
+                'webinar' => 'webinar', 'vsl' => 'vsl', 'video sales' => 'vsl',
+                'kurs' => 'course', 'course' => 'course', 'videokurs' => 'course',
+                'opt-in' => 'optin', 'optin' => 'optin', 'lead magnet' => 'optin',
+                'challenge' => 'challenge', 'tripwire' => 'tripwire',
+                'coaching' => 'coaching', 'termin' => 'coaching', 'buchung' => 'coaching',
+                'high ticket' => 'highticket', 'highticket' => 'highticket', 'closer' => 'highticket',
+                'membership' => 'membership', 'mitglied' => 'membership', 'abo' => 'membership',
+                'launch' => 'launch', 'warteliste' => 'launch',
+                'replay' => 'replay', 'evergreen' => 'replay',
+                'bewerbung' => 'application', 'application' => 'application', 'agentur' => 'application',
+            ];
+            foreach ($tplMap as $k => $v) {
+                if (str_contains($l, $k)) { $state['template'] = $v; break; }
+            }
+        }
+
+        // Automatische Template-Empfehlung wenn genug Infos da
         if (empty($state['template']) && !empty($state['goal']) && !empty($state['price_range'])) {
             $state['template'] = $this->recommendTemplate($state);
         }
@@ -236,28 +260,39 @@ class FunnelWizardController
         if (empty($state['funnel_title']) && !empty($state['niche'])) {
             $state['funnel_title'] = $state['niche'] . ' Funnel';
         }
-
-        // Split-Test Absicht erkennen
-        if (!isset($state['wants_split_test'])) {
-            $wantsSplit = str_contains($l, 'split') || str_contains($l, 'a/b') || str_contains($l, 'ab test')
-                || str_contains($l, 'testen') || str_contains($l, 'variante') || str_contains($l, 'vergleich');
-            $noSplit = preg_match('/\b(nein|kein|ohne|skip|nicht)\b.*split/i', $l)
-                || ($state['phase'] === 'split' && preg_match('/\b(nein|kein|ohne|skip|nee|nicht)\b/i', $l));
-
-            if ($wantsSplit && !$noSplit)  $state['wants_split_test'] = true;
-            if ($noSplit)                  $state['wants_split_test'] = false;
-        }
     }
 
-    // ─── Template-Empfehlung ──────────────────────────────────────────────────
+    // ─── Template-Empfehlung — kennt alle 12 Templates ───────────────────────
 
     private function recommendTemplate(array $s): string
     {
         $price = $s['price_range'] ?? '';
         $goal  = mb_strtolower($s['goal'] ?? '');
-        if (str_contains($goal, 'mail') || str_contains($goal, 'lead') || $price === 'Kostenlos') return 'optin';
-        if (str_contains($price, '1.500') || str_contains($goal, 'coaching')) return 'vsl';
-        if (str_contains($goal, 'kurs')) return 'course';
+
+        // Exakte Ziel-Matches zuerst
+        if (str_contains($goal, 'membership') || str_contains($goal, 'abo'))        return 'membership';
+        if (str_contains($goal, 'launch') || str_contains($goal, 'warteliste'))     return 'launch';
+        if (str_contains($goal, 'challenge'))                                        return 'challenge';
+        if (str_contains($goal, 'bewerbung') || str_contains($goal, 'qualifiz'))    return 'application';
+        if (str_contains($goal, 'termin') || str_contains($goal, 'buchung'))        return 'coaching';
+
+        // Preis-basiert
+        if (str_contains($price, '1.500'))                                           return 'highticket';
+        if ($price === 'Kostenlos')                                                  return 'optin';
+
+        // Ziel + Preis Kombination
+        if (str_contains($goal, 'mail') || str_contains($goal, 'lead'))              return 'optin';
+        if (str_contains($goal, 'coaching') || str_contains($goal, 'beratung'))      return 'coaching';
+        if (str_contains($goal, 'kurs') || str_contains($goal, 'verkauf')) {
+            if (str_contains($price, '500'))                                         return 'vsl';
+            return 'course';
+        }
+
+        // Preis-Fallback
+        if (str_contains($price, '47-297'))  return 'tripwire';
+        if (str_contains($price, '500'))     return 'vsl';
+
+        // Default
         return 'webinar';
     }
 
@@ -266,9 +301,11 @@ class FunnelWizardController
     private function phaseButtons(string $phase, array $state): array
     {
         return match ($phase) {
-            'split'           => [
-                ['label' => 'Ja, Split-Test einbauen ⚡', 'action' => 'add_split',  'primary' => true],
-                ['label' => 'Nein, ohne Split-Test',      'action' => 'skip_split'],
+            'planning' => [
+                ['label' => 'Webinar-Funnel',  'action' => 'tpl:webinar'],
+                ['label' => 'Coaching-Buchung', 'action' => 'tpl:coaching'],
+                ['label' => 'Videokurs',        'action' => 'tpl:course'],
+                ['label' => 'Mehr Optionen...',  'action' => 'tpl:mehr'],
             ],
             'preview', 'confirm' => [
                 ['label' => 'Ja, Funnel erstellen!', 'action' => 'create', 'primary' => true],
@@ -306,7 +343,7 @@ class FunnelWizardController
                 "INSERT INTO credit_transactions (webapp_id, user_id, amount, type, feature_key, description, created_at) VALUES (?, ?, ?, 'debit', ?, ?, NOW())",
                 [$wid, $userId, -$amount, $featureKey, 'Funnel-Wizard Chat']
             );
-        } catch (\Throwable $e) { /* silent */ }
+        } catch (\Throwable $e) {}
     }
 
     private function user(): object
