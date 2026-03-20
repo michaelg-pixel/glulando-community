@@ -1,15 +1,14 @@
 /**
- * admin-funnel-canvas.js v2.3 — Light/Dark Mode Canvas
- * v2.3: Respektiert User Dark-Mode Einstellung. Bessere Kontraste.
+ * admin-funnel-canvas.js v2.4 — Dark Mode verbessert, KI-Bubble
+ * v2.4: Hellere Canvas-Stage, besser sichtbare Nodes, Footer/Zoom sichtbar, KI-Bubble rechts unten
  */
 (function(){
-// Theme wird dynamisch gesetzt
 function dk(){return State?.darkMode || document.body.classList.contains('dark')}
 function C(){
   return dk() ? {
-    bg:'#0d0f14',s1:'#161922',s2:'#1e2330',bd:'#2a3040',acc:'#6c63ff',gr:'#43e5a0',
-    tx:'#e8eaf0',tx2:'#c0c6d4',mu:'#6b7890',nodeBg:'#1a1f2e',nodeBd:'#2e3650',
-    shadow:'rgba(0,0,0,.4)',gridDot:'#2a3040'
+    bg:'#1b1e2c',s1:'#222636',s2:'#2a2f45',bd:'#3a4060',acc:'#6c63ff',gr:'#43e5a0',
+    tx:'#e8eaf0',tx2:'#c0c6d4',mu:'#8a9ab8',nodeBg:'#272d42',nodeBd:'#3d4668',
+    shadow:'rgba(0,0,0,.45)',gridDot:'#3a4060'
   } : {
     bg:'#f1f5f9',s1:'#ffffff',s2:'#f8fafc',bd:'#e2e8f0',acc:'#6366f1',gr:'#10b981',
     tx:'#1e293b',tx2:'#475569',mu:'#94a3b8',nodeBg:'#ffffff',nodeBd:'#d1d5db',
@@ -36,7 +35,7 @@ let funnel,steps=[],conns=[],connectFrom=null,scale=1,px=40,py=40;
 
 function injectCSS(){
   document.getElementById('fc2-css')?.remove();
-  const c=C();
+  const c=C();const dm=dk();
   const s=document.createElement('style');s.id='fc2-css';s.textContent=`
 .fc2{display:flex;flex-direction:column;height:100vh;background:${c.bg};color:${c.tx};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;position:fixed;inset:0;z-index:9999}
 .fc2-tb{display:flex;align-items:center;gap:8px;padding:0 14px;height:48px;background:${c.s1};border-bottom:1px solid ${c.bd};flex-shrink:0}
@@ -53,21 +52,27 @@ function injectCSS(){
 .fc2-si span{font-size:14px;width:18px;text-align:center}
 .fc2-dv{height:1px;background:${c.bd};margin:5px 0}
 .fc2-cv{flex:1;position:relative;overflow:hidden;background:${c.bg}}
-.fc2-grid{position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(circle,${c.gridDot} 1px,transparent 1px);background-size:24px 24px;opacity:.5}
+.fc2-grid{position:absolute;inset:0;pointer-events:none;
+  background-image:radial-gradient(circle,${dm?'rgba(140,160,210,.45)':'rgba(100,116,139,.35)'} 1.2px,transparent 1.2px);
+  background-size:24px 24px}
 .fc2-inner{position:absolute;top:0;left:0;width:4000px;height:4000px;transform-origin:0 0}
 .fc2-svg{position:absolute;top:0;left:0;width:4000px;height:4000px;pointer-events:none;overflow:visible;transform-origin:0 0}
-.fc2-node{position:absolute;width:${NW}px;border-radius:12px;background:${c.nodeBg};border:1.5px solid ${c.nodeBd};box-shadow:0 2px 12px ${c.shadow};cursor:pointer;user-select:none;transition:border-color .15s,box-shadow .15s}
-.fc2-node:hover{box-shadow:0 4px 20px ${dk()?'rgba(108,99,255,.2)':'rgba(99,102,241,.15)'};border-color:${c.acc}80}
+.fc2-node{position:absolute;width:${NW}px;border-radius:12px;background:${c.nodeBg};border:1.5px solid ${c.nodeBd};box-shadow:0 2px 14px ${c.shadow};cursor:pointer;user-select:none;transition:border-color .15s,box-shadow .15s}
+.fc2-node:hover{box-shadow:0 4px 22px ${dm?'rgba(108,99,255,.3)':'rgba(99,102,241,.15)'};border-color:${c.acc}90}
 .fc2-nh{display:flex;align-items:center;gap:7px;padding:9px 11px 7px;border-bottom:1px solid ${c.bd};font-size:11px;font-weight:600}
 .fc2-nn{padding:7px 11px 9px;font-size:11px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${c.tx2}}
 .fc2-port{position:absolute;right:-7px;top:50%;transform:translateY(-50%);width:13px;height:13px;border-radius:50%;background:${c.s2};border:1.5px solid ${c.bd};cursor:crosshair;z-index:5;transition:all .15s}
 .fc2-port:hover{background:${c.acc};border-color:${c.acc};transform:translateY(-50%) scale(1.3)}
 .fc2-porti{position:absolute;left:-7px;top:50%;transform:translateY(-50%);width:13px;height:13px;border-radius:50%;background:${c.s2};border:1.5px solid ${c.bd};z-index:5}
-.fc2-hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:${c.s1};border:1px solid ${c.bd};border-radius:14px;padding:5px 14px;font-size:11px;color:${c.mu};pointer-events:none;white-space:nowrap;z-index:20}
-.fc2-zoom{position:absolute;bottom:12px;right:12px;display:flex;gap:2px;align-items:center;background:${c.s1};border:1px solid ${c.bd};border-radius:10px;padding:3px 6px;z-index:20}
-.fc2-zoom button{width:28px;height:28px;border:none;background:transparent;color:${c.mu};border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}
+.fc2-hint{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:${c.s1};border:1px solid ${c.bd};border-radius:14px;padding:6px 16px;font-size:11px;color:${c.tx2};pointer-events:none;white-space:nowrap;z-index:20;box-shadow:0 2px 10px ${c.shadow};opacity:.95}
+.fc2-zoom{position:absolute;bottom:14px;right:68px;display:flex;gap:2px;align-items:center;background:${c.s1};border:1px solid ${c.bd};border-radius:10px;padding:3px 6px;z-index:20;box-shadow:0 2px 10px ${c.shadow}}
+.fc2-zoom button{width:28px;height:28px;border:none;background:transparent;color:${c.tx2};border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}
 .fc2-zoom button:hover{background:${c.s2};color:${c.tx}}
-.fc2-zoom span{font-size:11px;color:${c.mu};min-width:40px;text-align:center;font-variant-numeric:tabular-nums}
+.fc2-zoom span{font-size:11px;color:${c.tx2};min-width:40px;text-align:center;font-variant-numeric:tabular-nums}
+.fc2-kibtn{position:absolute;bottom:14px;right:14px;width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,${c.acc},#a855f7);border:none;cursor:pointer;z-index:25;display:flex;align-items:center;justify-content:center;font-size:20px;box-shadow:0 4px 16px ${c.acc}60;transition:transform .15s,box-shadow .15s}
+.fc2-kibtn:hover{transform:scale(1.1);box-shadow:0 6px 24px ${c.acc}80}
+.fc2-kibtn-tt{position:absolute;bottom:56px;right:14px;background:${c.s1};border:1px solid ${c.bd};border-radius:8px;padding:5px 10px;font-size:11px;color:${c.tx};white-space:nowrap;z-index:25;box-shadow:0 2px 10px ${c.shadow};pointer-events:none;opacity:0;transition:opacity .15s}
+.fc2-kibtn:hover + .fc2-kibtn-tt{opacity:1}
 .fc2-panel{position:absolute;right:0;top:0;bottom:0;width:280px;background:${c.s1};border-left:1px solid ${c.bd};z-index:50;overflow-y:auto;transform:translateX(100%);transition:transform .25s}
 .fc2-panel.open{transform:translateX(0)}
 .fc2-panel h3{font-size:13px;font-weight:700;padding:14px 16px;border-bottom:1px solid ${c.bd};display:flex;align-items:center;gap:8px;margin:0;color:${c.tx}}
@@ -104,6 +109,8 @@ Router.add('/admin/funnels/:id', async (params) => {
     <div class="fc2-cv" id="fc2-cv"><div class="fc2-grid"></div><svg class="fc2-svg" id="fc2-svg"></svg><div class="fc2-inner" id="fc2-inner"></div>
       <div class="fc2-hint">\uD83D\uDCA1 Elemente links auf Canvas ziehen \u00b7 Klick = bearbeiten \u00b7 Scrollrad = Zoom</div>
       <div class="fc2-zoom"><button id="fc2-zo">\u2212</button><span id="fc2-zv">100%</span><button id="fc2-zi">+</button><button id="fc2-zf">1:1</button></div>
+      <button class="fc2-kibtn" id="fc2-kibtn" title="KI-Wizard">\u2728</button>
+      <div class="fc2-kibtn-tt">KI-Funnel erstellen</div>
     </div><div class="fc2-panel" id="fc2-panel"></div>
   </div>`;
   document.body.appendChild(ov);document.body.style.overflow='hidden';
@@ -145,6 +152,7 @@ function bindEvents(){
   document.getElementById('fc2-zi').onclick=()=>setZoom(scale+.15);
   document.getElementById('fc2-zo').onclick=()=>setZoom(scale-.15);
   document.getElementById('fc2-zf').onclick=()=>{scale=1;px=40;py=40;applyT();};
+  document.getElementById('fc2-kibtn').onclick=()=>{closeCanvas();setTimeout(()=>Router.navigate('/admin/funnels/wizard'),100);};
   const cv=document.getElementById('fc2-cv');if(!cv)return;
   cv.addEventListener('wheel',e=>{e.preventDefault();setZoom(scale*(e.deltaY<0?1.08:.92),e.clientX-cv.getBoundingClientRect().left,e.clientY-cv.getBoundingClientRect().top);},{passive:false});
   let pan=false,ps={x:0,y:0};
@@ -195,7 +203,7 @@ function renderNodes(){
 
 function drawConns(){
   const svg=document.getElementById('fc2-svg');if(!svg)return;
-  const c=C();const connColor=dk()?'#43e5a0':'#10b981';
+  const connColor=dk()?'#43e5a0':'#10b981';
   svg.innerHTML=`<defs><marker id="arr2" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="${connColor}"/></marker></defs>`;
   conns.forEach(cn=>{
     const f=steps.find(s=>s.id===cn.from_step_id),t=steps.find(s=>s.id===cn.to_step_id);if(!f||!t)return;
