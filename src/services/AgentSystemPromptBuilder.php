@@ -8,6 +8,7 @@
  * UPD 08.03.2026: NichePromptService als zweite Schicht
  * UPD 14.03.2026: SkillPromptHelper fuer zentrale Skill-Logik
  * UPD 19.03.2026: Referral-Programm Kontext fuer KI-Agent
+ * UPD 20.03.2026: Funnel-Kontext fuer KI-Agent (FunnelAgentContext)
  *
  * Prompt-Schichten:
  *   1. Base-Prompt      — Rolle, App-Name, Grundverhalten
@@ -15,6 +16,7 @@
  *   3. Custom Skills    — via SkillPromptHelper::forAgent()
  *   4. Agent-Tools      — aktive Integrationen dieser WebApp
  *   5. Referral-Kontext — Empfehlungsprogramm wenn aktiv
+ *   6. Funnel-Kontext   — aktive Funnels mit Metriken + Analyse
  */
 
 namespace Glulando\Services;
@@ -70,6 +72,9 @@ class AgentSystemPromptBuilder
         if (in_array($agentType, ['coach', 'support', 'navigator'])) {
             $prompt .= $this->buildReferralContext($webappId, $userId);
         }
+
+        // Funnel-Kontext (Coach, Sales, Navigator, Content)
+        $prompt .= FunnelAgentContext::forAgent($webappId, $agentType);
 
         return $prompt;
     }
@@ -147,7 +152,7 @@ class AgentSystemPromptBuilder
 
         $nichePrompt = NichePromptService::get($webapp->niche ?? '');
 
-        // ★ Skills jetzt via zentralem Helper
+        // Skills via zentralem Helper
         $skillBlock = SkillPromptHelper::forAgent($webappId);
 
         switch ($agentType) {
