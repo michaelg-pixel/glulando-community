@@ -1,9 +1,8 @@
 /**
- * admin-funnel-wizard.js v1.7
- * v1.7: Mobile-Fix — korrekte Height-Berechnung (header + padding)
- * v1.6: Buttons-Scroll, Safe-Area
+ * admin-funnel-wizard.js v1.8
+ * v1.8: Mobile fullwidth — page-padding entfernt, korrekte Breite
+ * v1.7: Height-Berechnung Fix
  * v1.5: KI-Content-Pipeline Ergebnis im Chat
- * v1.4: Vollstaendig responsive
  * v1.3: Mikrofon-Button (Web Speech API)
  */
 (function () {
@@ -12,6 +11,7 @@
     let busy = false;
     let recognition = null;
     let isRecording = false;
+    let origPadding = '';
 
     function getMain() {
         return document.getElementById('page-content') || document.querySelector('.page-content');
@@ -22,10 +22,15 @@
         const main = getMain();
         if (!main) return;
         injectStyles();
+
+        /* Mobile: page-content padding entfernen fuer fullwidth */
+        origPadding = main.style.padding;
+        if (window.innerWidth <= 768) main.style.padding = '0';
+
         main.innerHTML = `
             <div class="fw-wrap">
                 <div class="fw-header">
-                    <button class="fw-back" onclick="Router.navigate('/admin/funnels')">&#8592; Zur&#252;ck</button>
+                    <button class="fw-back" id="fw-back-btn">&#8592; Zur&#252;ck</button>
                     <div class="fw-header-text">
                         <h2 class="fw-title">&#10024; Funnel-Wizard</h2>
                         <p class="fw-phase" id="wizard-phase-label">Ziel festlegen</p>
@@ -33,7 +38,7 @@
                 </div>
                 <div class="fw-chat" id="wizard-chat"></div>
                 <div class="fw-btns" id="wizard-buttons"></div>
-                <div class="fw-input-row" id="wizard-input-row">
+                <div class="fw-input-row">
                     <input class="fw-input" id="wizard-input" placeholder="Nachricht eingeben..." />
                     <button class="fw-mic" id="wizard-mic" title="Spracheingabe">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -52,6 +57,10 @@
                 </div>
             </div>`;
 
+        document.getElementById('fw-back-btn').onclick = () => {
+            const m = getMain(); if (m) m.style.padding = origPadding;
+            Router.navigate('/admin/funnels');
+        };
         document.getElementById('wizard-send').onclick = sendMessage;
         document.getElementById('wizard-mic').onclick = toggleVoice;
         document.getElementById('wizard-input').addEventListener('keydown', e => {
@@ -193,14 +202,18 @@
             const wrap = document.getElementById('wizard-buttons');
             if (wrap) {
                 const btns = wrap.querySelectorAll('button');
-                if (btns[0]) btns[0].onclick = () => Router.navigate('/admin/funnels/' + (d.funnel_id || d.id));
-                if (btns[1]) btns[1].onclick = () => Router.navigate('/admin/funnels');
+                if (btns[0]) btns[0].onclick = () => { restorePadding(); Router.navigate('/admin/funnels/' + (d.funnel_id || d.id)); };
+                if (btns[1]) btns[1].onclick = () => { restorePadding(); Router.navigate('/admin/funnels'); };
             }
         } catch (e) {
             if (progress) progress.remove();
             addMsg('Fehler beim Erstellen. Bitte erneut versuchen.', true);
             renderButtons([{ label: 'Nochmal', action: 'create', primary: true }]);
         }
+    }
+
+    function restorePadding() {
+        const m = getMain(); if (m) m.style.padding = origPadding;
     }
 
     function updatePhaseLabel() {
@@ -252,13 +265,13 @@
 @keyframes fw-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}
 @keyframes fw-fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 
-/* Mobile: header=64px + page-padding=32px = 96px */
+/* Mobile: padding=0 auf page-content, nur header abziehen */
 @media(max-width:768px){
-.fw-wrap{height:calc(100dvh - 96px);border-radius:0;border:none;max-width:100%;margin:0}
+.fw-wrap{height:calc(100dvh - 64px);width:100%;border-radius:0;border:none;max-width:100%;margin:0}
 .fw-header{padding:10px 14px;gap:8px}
 .fw-title{font-size:15px}
 .fw-chat{padding:14px 12px;gap:12px}
-.fw-bubble{max-width:88%;font-size:14px;padding:10px 14px}
+.fw-bubble{max-width:85%;font-size:14px;padding:10px 14px}
 .fw-avatar{width:28px;height:28px;font-size:14px}
 .fw-btns{padding:4px 12px 8px;gap:6px;max-height:120px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .fw-btn{padding:9px 14px;font-size:13px;min-height:42px;flex:0 1 auto}
@@ -267,16 +280,16 @@
 .fw-mic,.fw-send{width:44px;height:44px}
 }
 
-/* Small Mobile: header=56px + page-padding=32px = 88px */
+/* Small Mobile: header=56px */
 @media(max-width:480px){
-.fw-wrap{height:calc(100dvh - 88px)}
+.fw-wrap{height:calc(100dvh - 56px)}
 .fw-header{padding:8px 12px;gap:6px}
 .fw-title{font-size:14px}
 .fw-phase{font-size:11px}
 .fw-chat{padding:10px 10px;gap:10px}
 .fw-msg{gap:6px}
 .fw-avatar{width:26px;height:26px;font-size:13px}
-.fw-bubble{max-width:90%;padding:9px 12px;font-size:13px;border-radius:14px}
+.fw-bubble{max-width:88%;padding:9px 12px;font-size:13px;border-radius:14px}
 .fw-btns{padding:4px 10px 6px;gap:5px;max-height:100px}
 .fw-btn{padding:8px 12px;font-size:12px;min-height:40px;border-radius:8px}
 .fw-input-row{padding:6px 10px;gap:5px;padding-bottom:max(6px,calc(env(safe-area-inset-bottom) + 6px))}
