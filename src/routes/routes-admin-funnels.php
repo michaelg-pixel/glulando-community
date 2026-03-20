@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Funnel Builder Routes v2.1
- * v2.1: + Email Stats/Conversion + Health Check
+ * glulando — Funnel Builder Routes v2.2
+ * v2.2: + FunnelExtController fuer Stats/Conversion/Health
  */
 
 use Glulando\Controllers\FunnelController;
@@ -11,6 +11,7 @@ use Glulando\Controllers\FunnelEmailController;
 use Glulando\Controllers\FunnelPhoneController;
 use Glulando\Controllers\FunnelPushController;
 use Glulando\Controllers\FunnelAnalysisController;
+use Glulando\Controllers\FunnelExtController;
 
 return function ($r) {
     $r->get('/funnels', [FunnelController::class, 'index']);
@@ -26,7 +27,7 @@ return function ($r) {
     $r->post('/funnels/{id}/activate', [FunnelController::class, 'activate']);
     $r->post('/funnels/{id}/pause', [FunnelController::class, 'pause']);
     $r->get('/funnels/{id}/stats', [FunnelController::class, 'stats']);
-    $r->get('/funnels/{id}/health', [FunnelController::class, 'health']);
+    $r->get('/funnels/{id}/health', [FunnelExtController::class, 'health']);
 
     $r->post('/funnels/{id}/steps', [FunnelStepController::class, 'addStep']);
     $r->post('/funnels/{id}/steps/reorder', [FunnelStepController::class, 'reorder']);
@@ -40,8 +41,8 @@ return function ($r) {
     $r->get('/funnels/{id}/emails', [FunnelEmailController::class, 'list']);
     $r->post('/funnels/{id}/emails', [FunnelEmailController::class, 'create']);
     $r->post('/funnels/{id}/emails/generate', [FunnelEmailController::class, 'generate']);
-    $r->get('/funnels/{id}/emails/stats', [FunnelEmailController::class, 'fetchStats']);
-    $r->get('/funnels/{id}/emails/conversion', [FunnelEmailController::class, 'conversion']);
+    $r->get('/funnels/{id}/emails/stats', [FunnelExtController::class, 'emailStats']);
+    $r->get('/funnels/{id}/emails/conversion', [FunnelExtController::class, 'emailConversion']);
     $r->patch('/funnels/{id}/emails/{emailId}', [FunnelEmailController::class, 'update']);
     $r->delete('/funnels/{id}/emails/{emailId}', [FunnelEmailController::class, 'delete']);
     $r->post('/funnels/{id}/emails/{emailId}/optimize', [FunnelEmailController::class, 'optimize']);
