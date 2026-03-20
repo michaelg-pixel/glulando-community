@@ -1,8 +1,11 @@
 /**
- * admin-funnels.js v1.1 — Funnel Builder Liste
+ * admin-funnels.js v1.2 — Funnel Builder Liste
+ * v1.2: Branding-Farben (primary_color) auf Cards + Buttons anwenden
  * v1.1: KI-Wizard Button + Wizard-Option im Modal
  */
 (function () {
+    let brandColor = null;
+
     const TEMPLATES = [
         { id: 'webinar', icon: '&#x1F4FA;', label: 'Webinar-Funnel', desc: 'Registrierung &rarr; Webinar &rarr; Salespage &rarr; Checkout' },
         { id: 'vsl', icon: '&#x1F3AC;', label: 'VSL-Funnel', desc: 'VSL &rarr; Opt-in &rarr; Telefon &rarr; Checkout' },
@@ -11,8 +14,20 @@
         { id: 'custom', icon: '&#x1F3A8;', label: 'Leerer Canvas', desc: 'Starte komplett von Null' },
     ];
 
+    async function loadBranding() {
+        try {
+            const res = await API.get('/webapp/branding');
+            if (res?.primary_color) brandColor = res.primary_color;
+        } catch (e) { /* fallback to default */ }
+    }
+
+    function pc(fallback) { return brandColor || fallback || '#2563EB'; }
+    function pcLight() { return brandColor ? brandColor + '18' : '#2563EB18'; }
+
     Router.add('/admin/funnels', async () => {
         Layout.setTitle('Funnels');
+        await loadBranding();
+
         const main = document.getElementById('main-content');
         main.innerHTML = `
             <div class="p-4 max-w-6xl mx-auto">
@@ -22,10 +37,10 @@
                         <p class="text-sm text-gray-500 mt-1">Erstelle und verwalte deine Marketing-Funnels</p>
                     </div>
                     <div class="flex gap-2">
-                        <button id="btn-wizard" class="bg-gradient-to-r from-purple-600 to-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:opacity-90 transition flex items-center gap-1.5">
+                        <button id="btn-wizard" class="text-white px-4 py-2 rounded-lg text-sm font-medium hover:opacity-90 transition flex items-center gap-1.5" style="background:${pc()}">
                             &#x2728; KI-Wizard
                         </button>
-                        <button id="btn-new-funnel" class="border border-gray-300 px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 transition">
+                        <button id="btn-new-funnel" class="border px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 transition" style="border-color:${pc()};color:${pc()}">
                             + Manuell
                         </button>
                     </div>
@@ -35,7 +50,7 @@
                     <div class="text-5xl mb-4">&#x1F3AF;</div>
                     <p class="text-lg font-medium mb-2">Noch keine Funnels</p>
                     <p class="text-sm mb-4">Erstelle deinen ersten Funnel und gewinne Kunden.</p>
-                    <button onclick="Router.navigate('/admin/funnels/wizard')" class="bg-gradient-to-r from-purple-600 to-blue-600 text-white px-6 py-2.5 rounded-xl text-sm font-medium hover:opacity-90 transition">
+                    <button onclick="Router.navigate('/admin/funnels/wizard')" class="text-white px-6 py-2.5 rounded-xl text-sm font-medium hover:opacity-90 transition" style="background:${pc()}">
                         &#x2728; Mit KI-Wizard starten
                     </button>
                 </div>
@@ -70,7 +85,7 @@
     function funnelCard(f) {
         const statusColors = {
             draft: 'bg-gray-100 text-gray-600',
-            active: 'bg-green-100 text-green-700',
+            active: '',
             paused: 'bg-yellow-100 text-yellow-700',
             archived: 'bg-red-100 text-red-600',
         };
@@ -79,16 +94,21 @@
         const lbl = statusLabels[f.status] || f.status;
         const conv = f.total_views > 0 ? ((f.total_conversions / f.total_views) * 100).toFixed(1) + '%' : '&#x2014;';
 
-        return `<div data-funnel-id="${f.id}" class="bg-white rounded-xl border border-gray-200 p-5 cursor-pointer hover:shadow-md transition group">
+        // Active-Status bekommt Branding-Farbe
+        const activeStyle = f.status === 'active'
+            ? `background:${pcLight()};color:${pc()}`
+            : '';
+
+        return `<div data-funnel-id="${f.id}" class="bg-white rounded-xl border border-gray-200 p-5 cursor-pointer hover:shadow-md transition group" style="border-top:3px solid ${pc()}">
             <div class="flex items-start justify-between mb-3">
-                <h3 class="font-semibold text-gray-900 group-hover:text-blue-600 transition truncate pr-2">${H.esc(f.title)}</h3>
-                <span class="text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${cls}">${lbl}</span>
+                <h3 class="font-semibold text-gray-900 group-hover:text-blue-600 transition truncate pr-2" style="--tw-text-opacity:1" onmouseover="this.style.color='${pc()}'" onmouseout="this.style.color=''">${H.esc(f.title)}</h3>
+                <span class="text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${cls}" ${activeStyle ? `style="${activeStyle}"` : ''}>${lbl}</span>
             </div>
             ${f.description ? `<p class="text-xs text-gray-500 mb-3 line-clamp-2">${H.esc(f.description)}</p>` : ''}
             <div class="flex items-center gap-4 text-xs text-gray-500 mt-auto pt-3 border-t border-gray-100">
                 <span title="Steps">${icon('layers', 14)} ${f.step_count || 0} Steps</span>
                 <span title="Views">${icon('eye', 14)} ${f.total_views}</span>
-                <span title="Conversion">${icon('trending-up', 14)} ${conv}</span>
+                <span title="Conversion" style="color:${f.total_conversions > 0 ? pc() : ''};font-weight:${f.total_conversions > 0 ? '600' : ''}">${icon('trending-up', 14)} ${conv}</span>
             </div>
         </div>`;
     }
@@ -103,11 +123,11 @@
                     <p class="text-sm text-gray-500 mt-1">Waehle eine Vorlage oder starte leer</p>
                 </div>
                 <div class="p-5 space-y-2" id="tpl-list">
-                    <button data-tpl="wizard" class="w-full text-left p-4 rounded-xl border-2 border-purple-300 bg-purple-50 hover:border-purple-500 transition flex items-start gap-3">
+                    <button data-tpl="wizard" class="w-full text-left p-4 rounded-xl border-2 transition flex items-start gap-3" style="border-color:${pc()};background:${pcLight()}">
                         <span class="text-2xl">&#x2728;</span>
                         <div>
-                            <span class="font-medium text-sm text-purple-700">KI-Komplett-Wizard</span>
-                            <p class="text-xs text-purple-500 mt-0.5">Beschreib dein Ziel &mdash; KI baut alles in unter 2 Min</p>
+                            <span class="font-medium text-sm" style="color:${pc()}">KI-Komplett-Wizard</span>
+                            <p class="text-xs mt-0.5" style="color:${pc()}88">Beschreib dein Ziel &mdash; KI baut alles in unter 2 Min</p>
                         </div>
                     </button>
                     <div class="border-t my-3"></div>
@@ -123,10 +143,10 @@
                 </div>
                 <div class="p-5 border-t hidden" id="tpl-form">
                     <label class="block text-sm font-medium mb-1">Funnel-Name</label>
-                    <input id="new-funnel-title" class="w-full border rounded-lg px-3 py-2 text-sm" placeholder="z.B. Abnehm-Coaching Funnel" />
+                    <input id="new-funnel-title" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none" style="border-color:#d1d5db" onfocus="this.style.borderColor='${pc()}'" onblur="this.style.borderColor='#d1d5db'" placeholder="z.B. Abnehm-Coaching Funnel" />
                     <div class="flex gap-2 mt-4">
                         <button id="btn-back-tpl" class="px-4 py-2 text-sm border rounded-lg hover:bg-gray-50">Zurueck</button>
-                        <button id="btn-create-funnel" class="flex-1 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700">Erstellen</button>
+                        <button id="btn-create-funnel" class="flex-1 text-white px-4 py-2 rounded-lg text-sm font-medium hover:opacity-90" style="background:${pc()}">Erstellen</button>
                     </div>
                 </div>
             </div>`;
