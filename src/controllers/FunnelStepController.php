@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Funnel Step Controller v1.6
- * v1.6: Alle Elemente GRATIS hinzufuegen. Credits nur fuer Traffic.
+ * glulando.de — Funnel Step Controller v1.7
+ * v1.7: + getStep GET Endpoint fuer Panel-Daten
  */
 
 namespace Glulando\Controllers;
@@ -33,6 +33,37 @@ class FunnelStepController
     public function __construct()
     {
         $this->db = Database::getInstance();
+    }
+
+    /** GET /funnels/:id/steps/:stepId — Einzelnen Step laden */
+    public function getStep(array $params = []): void
+    {
+        $step = $this->loadStep($params);
+        Response::success(['step' => [
+            'id' => $step->id,
+            'funnel_id' => $step->funnel_id,
+            'title' => $step->title,
+            'step_type' => $step->step_type,
+            'step_order' => (int)$step->step_order,
+            'config' => json_decode($step->config ?? '{}', true),
+            'linked_page_id' => $step->linked_page_id,
+            'linked_webinar_id' => $step->linked_webinar_id ?? null,
+            'linked_vsl_id' => $step->linked_vsl_id ?? null,
+            'linked_course_id' => $step->linked_course_id ?? null,
+            'call_script' => $step->call_script ?? null,
+            'phone_provider' => $step->phone_provider ?? null,
+            'email_trigger' => $step->email_trigger ?? null,
+            'email_tag' => $step->email_tag ?? null,
+            'push_title' => $step->push_title ?? null,
+            'push_body' => $step->push_body ?? null,
+            'push_delay_hours' => (int)($step->push_delay_hours ?? 0),
+            'canvas_x' => (int)$step->canvas_x,
+            'canvas_y' => (int)$step->canvas_y,
+            'status' => $step->status,
+            'upsell_price' => $step->upsell_price ?? null,
+            'upsell_original_price' => $step->upsell_original_price ?? null,
+            'upsell_label' => $step->upsell_label ?? null,
+        ]]);
     }
 
     /** POST /funnels/:id/steps — Alle Elemente GRATIS */
@@ -71,7 +102,7 @@ class FunnelStepController
         Response::success(['id' => $stepId, 'linked_page_id' => $linkedPageId], 'Step hinzugefuegt.', 201);
     }
 
-    /** GET /funnels/:id/credit-preview — Traffic-basierte Kostenvorschau */
+    /** GET /funnels/:id/credit-preview */
     public function creditPreview(array $params = []): void
     {
         $funnel = $this->loadFunnel($params);
