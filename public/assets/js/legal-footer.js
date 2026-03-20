@@ -1,6 +1,5 @@
 /**
- * glulando — Legal Footer Injector v2.2
- * v2.2 — Only inject when explicit __GL_FOOTER_CONFIG__ exists (no auto-default on all pages)
+ * glulando — Legal Footer Injector v2.1
  * v2.1 — Fix: Footer immer am Seitenende (min-height + margin-top:auto)
  * v2.0 — Konfigurierbar: Layout, Farben, Spalten, Social, Mobile-Accordion
  */
@@ -145,8 +144,6 @@
 
     function injectFooter() {
         if (!shouldInject()) { removeFooter(); return; }
-        // v2.2: Nur injizieren wenn explizite Footer-Config vom Page Builder gesetzt wurde
-        if (!window.__GL_FOOTER_CONFIG__) { removeFooter(); return; }
         var cfg = getConfig();
         if (cfg.layout === 'hidden') { removeFooter(); return; }
 
