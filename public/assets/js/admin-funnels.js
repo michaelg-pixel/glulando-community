@@ -1,6 +1,6 @@
 /**
- * admin-funnels.js v1.6
- * v1.6: FIX Umlaute, Vorlagen immer sichtbar, besseres Layout
+ * admin-funnels.js v1.7
+ * v1.7: L\u00f6schen-Button, Inline-Formular statt prompt(), Vorlagen immer da
  */
 (function () {
     let brandColor = null;
@@ -19,42 +19,85 @@
         await loadBranding();
         const main = document.getElementById('page-content') || document.querySelector('.page-content');
         if (!main) return;
-
         main.innerHTML = '<div style="max-width:1100px;margin:0 auto;padding:20px 16px" id="fc-root"><div style="text-align:center;padding:40px 0;color:#94a3b8">Laden...</div></div>';
-        const root = document.getElementById('fc-root');
+        await loadPage();
+    });
 
+    async function loadPage() {
+        const root = document.getElementById('fc-root');
+        if (!root) return;
         try {
             const res = await API.get('/admin/funnels');
             const funnels = res?.funnels || res?.data?.funnels || [];
-            render(root, funnels);
-        } catch (e) {
-            render(root, []);
-        }
-    });
+            renderPage(root, funnels);
+        } catch (e) { renderPage(root, []); }
+    }
 
-    function render(root, funnels) {
-        const hasFunnels = funnels.length > 0;
+    function renderPage(root, funnels) {
+        const has = funnels.length > 0;
         root.innerHTML = `
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;flex-wrap:wrap;gap:12px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:12px">
                 <div>
-                    <h1 style="font-size:22px;font-weight:700;color:#1e293b;margin:0">${hasFunnels ? 'Meine Funnels' : 'Erstelle deinen ersten Funnel'}</h1>
-                    <p style="font-size:13px;color:#64748b;margin:4px 0 0">${hasFunnels ? funnels.length + ' Funnel' + (funnels.length !== 1 ? 's' : '') : 'W\u00e4hle eine Vorlage oder starte den KI-Wizard'}</p>
+                    <h1 style="font-size:22px;font-weight:700;color:#1e293b;margin:0">${has ? 'Meine Funnels' : 'Erstelle deinen ersten Funnel'}</h1>
+                    <p style="font-size:13px;color:#64748b;margin:4px 0 0">${has ? funnels.length + ' Funnel' + (funnels.length !== 1 ? 's' : '') : 'W\u00e4hle eine Vorlage oder starte den KI-Wizard'}</p>
                 </div>
                 <div style="display:flex;gap:8px">
-                    <button id="fc-btn-wizard" style="background:${pc()};color:#fff;border:none;padding:10px 20px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:6px">\u2728 KI-Wizard</button>
+                    <button id="fc-btn-wizard" style="background:${pc()};color:#fff;border:none;padding:10px 20px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">\u2728 KI-Wizard</button>
                     <button id="fc-btn-new" style="background:#fff;color:${pc()};border:2px solid ${pc()};padding:10px 20px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">+ Manuell</button>
                 </div>
             </div>
-            ${hasFunnels ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-bottom:32px" id="fc-grid">${funnels.map(f => cardHtml(f)).join('')}</div>` : ''}
+
+            <!-- Inline Create Form (hidden) -->
+            <div id="fc-create-form" style="display:none;margin-bottom:20px;background:#fff;border:2px solid ${pc()};border-radius:14px;padding:20px">
+                <h3 style="font-size:15px;font-weight:600;margin:0 0 12px;color:#1e293b">Neuer Funnel</h3>
+                <div style="display:flex;gap:10px;flex-wrap:wrap">
+                    <input id="fc-new-title" placeholder="Funnel-Name eingeben..." style="flex:1;min-width:200px;padding:10px 14px;border:1.5px solid #e2e8f0;border-radius:10px;font-size:13px;outline:none" />
+                    <button id="fc-create-btn" style="background:${pc()};color:#fff;border:none;padding:10px 20px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">Erstellen</button>
+                    <button id="fc-cancel-btn" style="background:none;border:1.5px solid #e2e8f0;padding:10px 16px;border-radius:10px;font-size:13px;cursor:pointer;color:#64748b">Abbrechen</button>
+                </div>
+            </div>
+
+            ${has ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-bottom:32px" id="fc-grid">${funnels.map(f => cardHtml(f)).join('')}</div>` : ''}
+
             <div style="border-top:1px solid #e2e8f0;padding-top:24px">
-                <h2 style="font-size:16px;font-weight:600;color:#1e293b;margin:0 0 4px;text-align:center">${hasFunnels ? 'Neuen Funnel aus Vorlage' : 'Oder w\u00e4hle eine Vorlage'}</h2>
+                <h2 style="font-size:16px;font-weight:600;color:#1e293b;margin:0 0 4px;text-align:center">${has ? 'Neuen Funnel aus Vorlage' : 'Oder w\u00e4hle eine Vorlage'}</h2>
                 <p style="font-size:13px;color:#94a3b8;text-align:center;margin:0 0 20px">Bew\u00e4hrte Funnel-Strukturen \u2014 direkt einsatzbereit</p>
                 <div id="fc-tpl-area"></div>
             </div>`;
 
+        // Events
         root.querySelector('#fc-btn-wizard').onclick = () => Router.navigate('/admin/funnels/wizard');
-        root.querySelector('#fc-btn-new').onclick = () => { const t = prompt('Funnel-Name:', 'Mein Funnel'); if (t) createFunnel(t, 'custom'); };
-        root.querySelectorAll('[data-fid]').forEach(c => { c.onclick = () => Router.navigate('/admin/funnels/' + c.dataset.fid); });
+        root.querySelector('#fc-btn-new').onclick = () => {
+            root.querySelector('#fc-create-form').style.display = 'block';
+            root.querySelector('#fc-new-title').focus();
+        };
+        root.querySelector('#fc-cancel-btn').onclick = () => {
+            root.querySelector('#fc-create-form').style.display = 'none';
+            root.querySelector('#fc-new-title').value = '';
+        };
+        root.querySelector('#fc-create-btn').onclick = () => {
+            const t = root.querySelector('#fc-new-title').value.trim();
+            if (!t) { Toast.error('Bitte Titel eingeben.'); return; }
+            createFunnel(t, 'custom');
+        };
+        root.querySelector('#fc-new-title').addEventListener('keydown', e => {
+            if (e.key === 'Enter') root.querySelector('#fc-create-btn').click();
+            if (e.key === 'Escape') root.querySelector('#fc-cancel-btn').click();
+        });
+
+        // Funnel cards: open + delete
+        root.querySelectorAll('[data-fid]').forEach(c => {
+            c.querySelector('.fc-card-open')?.addEventListener('click', e => {
+                e.stopPropagation();
+                Router.navigate('/admin/funnels/' + c.dataset.fid);
+            });
+            c.querySelector('.fc-card-del')?.addEventListener('click', e => {
+                e.stopPropagation();
+                deleteFunnel(c.dataset.fid, c.querySelector('.fc-card-title')?.textContent || 'Funnel');
+            });
+            c.addEventListener('click', () => Router.navigate('/admin/funnels/' + c.dataset.fid));
+        });
+
         renderTemplates(root.querySelector('#fc-tpl-area'));
     }
 
@@ -65,13 +108,13 @@
         const score = f.health_score || 0;
         const scoreColor = score >= 70 ? '#10b981' : score >= 40 ? '#f59e0b' : '#ef4444';
 
-        return `<div data-fid="${f.id}" style="background:#fff;border-radius:14px;border:1px solid #e2e8f0;padding:20px;cursor:pointer;transition:all .2s;position:relative;overflow:hidden" onmouseover="this.style.boxShadow='0 8px 25px rgba(0,0,0,.08)';this.style.transform='translateY(-2px)'" onmouseout="this.style.boxShadow='none';this.style.transform=''">
+        return `<div data-fid="${f.id}" style="background:#fff;border-radius:14px;border:1px solid #e2e8f0;padding:20px;cursor:pointer;transition:all .2s;position:relative;overflow:hidden" onmouseover="this.style.boxShadow='0 8px 25px rgba(0,0,0,.08)'" onmouseout="this.style.boxShadow='none'">
             <div style="position:absolute;top:0;left:0;right:0;height:3px;background:${pc()}"></div>
-            <div style="display:flex;align-items:start;justify-content:space-between;margin-bottom:12px">
-                <h3 style="font-size:15px;font-weight:600;color:#1e293b;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px">${H.esc(f.title)}</h3>
+            <div style="display:flex;align-items:start;justify-content:space-between;margin-bottom:10px">
+                <h3 class="fc-card-title" style="font-size:15px;font-weight:600;color:#1e293b;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px">${H.esc(f.title)}</h3>
                 <span style="font-size:11px;padding:3px 10px;border-radius:20px;background:${bg};color:${color};font-weight:600;white-space:nowrap">${label}</span>
             </div>
-            <div style="display:flex;align-items:center;gap:16px;padding-top:12px;border-top:1px solid #f1f5f9;font-size:12px;color:#64748b">
+            <div style="display:flex;align-items:center;gap:16px;padding-top:10px;border-top:1px solid #f1f5f9;font-size:12px;color:#64748b">
                 <span>${f.step_count || 0} Steps</span>
                 <span>${f.total_views || 0} Views</span>
                 <span>${conv}</span>
@@ -79,42 +122,84 @@
                     <span style="width:8px;height:8px;border-radius:50%;background:${scoreColor};display:inline-block"></span>${score}/100
                 </span>
             </div>
+            <div style="display:flex;gap:8px;margin-top:12px">
+                <button class="fc-card-open" style="flex:1;padding:7px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;font-size:12px;cursor:pointer;color:#334155">\u00d6ffnen</button>
+                <button class="fc-card-del" style="padding:7px 12px;border-radius:8px;border:1px solid #fecaca;background:#fff;font-size:12px;cursor:pointer;color:#ef4444" title="L\u00f6schen">\uD83D\uDDD1</button>
+            </div>
         </div>`;
+    }
+
+    async function deleteFunnel(id, title) {
+        // Inline-Confirm statt JS-Confirm
+        const card = document.querySelector('[data-fid="' + id + '"]');
+        if (!card) return;
+        const delBtn = card.querySelector('.fc-card-del');
+        if (delBtn.dataset.confirm === '1') {
+            delBtn.disabled = true;
+            delBtn.textContent = '...';
+            try {
+                await API.del('/admin/funnels/' + id);
+                Toast.success('Funnel gel\u00f6scht.');
+                card.style.opacity = '0';
+                card.style.transform = 'scale(.95)';
+                card.style.transition = 'all .3s';
+                setTimeout(() => { card.remove(); updateCount(); }, 300);
+            } catch (e) { Toast.error('Fehler beim L\u00f6schen.'); delBtn.disabled = false; delBtn.textContent = '\uD83D\uDDD1'; }
+            return;
+        }
+        delBtn.dataset.confirm = '1';
+        delBtn.textContent = 'Wirklich?';
+        delBtn.style.background = '#fef2f2';
+        setTimeout(() => {
+            if (delBtn.dataset.confirm === '1') {
+                delBtn.dataset.confirm = '0';
+                delBtn.textContent = '\uD83D\uDDD1';
+                delBtn.style.background = '#fff';
+            }
+        }, 3000);
+    }
+
+    function updateCount() {
+        const grid = document.getElementById('fc-grid');
+        if (!grid) return;
+        const count = grid.querySelectorAll('[data-fid]').length;
+        if (count === 0) loadPage(); // Reload to show empty state
     }
 
     function renderTemplates(area) {
         if (!area) return;
         if (typeof FunnelTemplateGallery !== 'undefined') {
             FunnelTemplateGallery.render(area, (key, tpl) => {
-                const title = prompt('Funnel-Name:', tpl.label);
-                if (title) createFunnel(title, key);
-            });
-        } else {
-            const tpls = [
-                { id: 'webinar', icon: '\uD83D\uDCFA', label: 'Webinar-Funnel', desc: 'Registrierung \u2192 Webinar \u2192 Salespage \u2192 Checkout', color: '#8B5CF6' },
-                { id: 'vsl', icon: '\uD83C\uDFAC', label: 'VSL-Funnel', desc: 'VSL \u2192 Opt-in \u2192 Telefon \u2192 Checkout', color: '#EC4899' },
-                { id: 'course', icon: '\uD83C\uDF93', label: 'Videokurs-Funnel', desc: 'Freebie \u2192 Salespage \u2192 Checkout \u2192 Kurs', color: '#F97316' },
-                { id: 'optin', icon: '\uD83D\uDCE7', label: 'Opt-in Funnel', desc: 'Lead-Magnet \u2192 Danke \u2192 Follow-up', color: '#10B981' },
-            ];
-            area.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">
-                ${tpls.map(t => `<div data-tpl="${t.id}" style="background:#fff;border:2px solid #e2e8f0;border-radius:14px;padding:20px;cursor:pointer;transition:all .2s" onmouseover="this.style.borderColor='${t.color}'" onmouseout="this.style.borderColor='#e2e8f0'">
-                    <div style="font-size:28px;margin-bottom:8px">${t.icon}</div>
-                    <div style="font-size:14px;font-weight:600;color:#1e293b;margin-bottom:4px">${t.label}</div>
-                    <div style="font-size:12px;color:#64748b;line-height:1.4">${t.desc}</div>
-                </div>`).join('')}
-            </div>`;
-            area.querySelectorAll('[data-tpl]').forEach(c => {
-                c.onclick = () => { const t = tpls.find(x => x.id === c.dataset.tpl); const title = prompt('Funnel-Name:', t?.label || 'Mein Funnel'); if (title) createFunnel(title, c.dataset.tpl); };
+                // Zeige Inline-Formular mit vorausgef\u00fclltem Namen
+                const form = document.getElementById('fc-create-form');
+                const input = document.getElementById('fc-new-title');
+                if (form && input) {
+                    form.style.display = 'block';
+                    input.value = tpl.label;
+                    input.focus();
+                    input.select();
+                    // Template-Typ merken
+                    form.dataset.tpl = key;
+                    const createBtn = document.getElementById('fc-create-btn');
+                    createBtn.onclick = () => {
+                        const t = input.value.trim();
+                        if (!t) return;
+                        createFunnel(t, key);
+                    };
+                }
             });
         }
     }
 
     async function createFunnel(title, template) {
+        const btn = document.getElementById('fc-create-btn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Wird erstellt...'; }
         try {
             const res = await API.post('/admin/funnels', { title, template_type: template });
             const id = res?.id || res?.data?.id;
             if (id) { Toast.success('Funnel erstellt!'); Router.navigate('/admin/funnels/' + id); }
             else Toast.error('Fehler beim Erstellen.');
         } catch (e) { Toast.error('Fehler beim Erstellen.'); }
+        if (btn) { btn.disabled = false; btn.textContent = 'Erstellen'; }
     }
 })();
