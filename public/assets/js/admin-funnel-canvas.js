@@ -1,6 +1,6 @@
 /**
- * admin-funnel-canvas.js v2.8 — + split_test node type
- * v2.8: A/B Split-Test als neuer Step-Typ, data-stype Attribut für externe Patches
+ * admin-funnel-canvas.js v2.9 — Split-Test eigene Kategorie + Wizard-Wissen
+ * v2.9: A/B Split-Test unter eigener Sidebar-Kategorie, nicht mehr unter EXTRAS versteckt
  */
 (function(){
 function dk(){return State?.darkMode || document.body.classList.contains('dark')}
@@ -12,19 +12,36 @@ function C(){
 }
 const NW=190,NH=80,GRID=20,snap=v=>Math.round(v/GRID)*GRID;
 const TYPES={
-  optin:{i:'\uD83D\uDCE7',l:'Opt-in Seite',c:'#8B5CF6',g:'pages'},vsl:{i:'\uD83C\uDFAC',l:'VSL Seite',c:'#8B5CF6',g:'pages'},
-  salespage:{i:'\uD83D\uDE80',l:'Salespage',c:'#8B5CF6',g:'pages'},thankyou:{i:'\uD83C\uDF89',l:'Danke-Seite',c:'#8B5CF6',g:'pages'},
+  optin:{i:'\uD83D\uDCE7',l:'Opt-in Seite',c:'#8B5CF6',g:'pages'},
+  vsl:{i:'\uD83C\uDFAC',l:'VSL Seite',c:'#8B5CF6',g:'pages'},
+  salespage:{i:'\uD83D\uDE80',l:'Salespage',c:'#8B5CF6',g:'pages'},
+  thankyou:{i:'\uD83C\uDF89',l:'Danke-Seite',c:'#8B5CF6',g:'pages'},
   downsell:{i:'\u2198\uFE0F',l:'Downsell',c:'#8B5CF6',g:'pages'},
-  webinar:{i:'\uD83D\uDCFA',l:'Webinar',c:'#F97316',g:'media'},course:{i:'\uD83C\uDF93',l:'Videokurs',c:'#F97316',g:'media'},
-  email_sequence:{i:'\u2709\uFE0F',l:'E-Mail Sequenz',c:'#10B981',g:'auto'},push:{i:'\uD83D\uDD14',l:'Push',c:'#10B981',g:'auto'},
-  wait:{i:'\u23F1\uFE0F',l:'Warten',c:'#10B981',g:'auto'},condition:{i:'\uD83D\uDD00',l:'Bedingung',c:'#10B981',g:'auto'},
-  checkout:{i:'\uD83D\uDCB3',l:'Checkout',c:'#EAB308',g:'pay'},upsell:{i:'\uD83D\uDCE6',l:'Upsell',c:'#EAB308',g:'pay'},
-  phone_call:{i:'\uD83D\uDCDE',l:'KI-Anruf',c:'#EC4899',g:'phone'},call_booking:{i:'\uD83D\uDCC5',l:'Call-Buchung',c:'#EC4899',g:'phone'},
+  webinar:{i:'\uD83D\uDCFA',l:'Webinar',c:'#F97316',g:'media'},
+  course:{i:'\uD83C\uDF93',l:'Videokurs',c:'#F97316',g:'media'},
+  email_sequence:{i:'\u2709\uFE0F',l:'E-Mail Sequenz',c:'#10B981',g:'auto'},
+  push:{i:'\uD83D\uDD14',l:'Push',c:'#10B981',g:'auto'},
+  wait:{i:'\u23F1\uFE0F',l:'Warten',c:'#10B981',g:'auto'},
+  condition:{i:'\uD83D\uDD00',l:'Bedingung',c:'#10B981',g:'auto'},
+  checkout:{i:'\uD83D\uDCB3',l:'Checkout',c:'#EAB308',g:'pay'},
+  upsell:{i:'\uD83D\uDCE6',l:'Upsell',c:'#EAB308',g:'pay'},
+  phone_call:{i:'\uD83D\uDCDE',l:'KI-Anruf',c:'#EC4899',g:'phone'},
+  call_booking:{i:'\uD83D\uDCC5',l:'Call-Buchung',c:'#EC4899',g:'phone'},
   sms:{i:'\uD83D\uDCF1',l:'SMS',c:'#EC4899',g:'phone'},
-  note:{i:'\uD83D\uDCDD',l:'Notiz',c:'#6B7280',g:'extra'},tag:{i:'\uD83C\uDFF7\uFE0F',l:'Tag',c:'#6B7280',g:'extra'},
-  split_test:{i:'\u26A1',l:'A/B Split-Test',c:'#F59E0B',g:'extra'},
+  split_test:{i:'\u26A1',l:'A/B Split-Test',c:'#F59E0B',g:'test'},
+  note:{i:'\uD83D\uDCDD',l:'Notiz',c:'#6B7280',g:'extra'},
+  tag:{i:'\uD83C\uDFF7\uFE0F',l:'Tag',c:'#6B7280',g:'extra'},
 };
-const CATS=[{k:'pages',l:'SEITEN'},{k:'media',l:'MEDIA'},{k:'auto',l:'AUTOMATION'},{k:'pay',l:'ZAHLUNG'},{k:'phone',l:'TELEFONIE'},{k:'extra',l:'EXTRAS'}];
+// Split-Test hat eigene prominent platzierte Kategorie direkt nach ZAHLUNG
+const CATS=[
+  {k:'pages',l:'SEITEN'},
+  {k:'media',l:'MEDIA'},
+  {k:'auto',l:'AUTOMATION'},
+  {k:'pay',l:'ZAHLUNG'},
+  {k:'phone',l:'TELEFONIE'},
+  {k:'test',l:'A/B TESTING'},
+  {k:'extra',l:'EXTRAS'},
+];
 
 let funnel,steps=[],conns=[],scale=1,px=40,py=40;
 let wireFrom=null;
@@ -53,6 +70,8 @@ function injectCSS(){
 .fc2-si{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:${c.s2};border:1px solid ${c.bd};cursor:grab;font-size:11px;color:${c.tx};margin-bottom:4px;user-select:none;transition:all .15s}
 .fc2-si:hover{border-color:${c.acc};color:${c.acc};transform:translateX(2px)}
 .fc2-si span{font-size:14px;width:18px;text-align:center}
+.fc2-si-ab{background:linear-gradient(135deg,#3b82f610,#f59e0b10)!important;border-color:#f59e0b60!important;color:#f59e0b!important}
+.fc2-si-ab:hover{border-color:#f59e0b!important;background:linear-gradient(135deg,#3b82f620,#f59e0b20)!important}
 .fc2-dv{height:1px;background:${c.bd};margin:5px 0}
 .fc2-cv{flex:1;position:relative;overflow:hidden;background:${c.bg};cursor:grab}
 .fc2-cv.panning{cursor:grabbing!important}
@@ -129,8 +148,9 @@ function goToPageBuilder(pageId){if(window._funnelRef&&funnel)_funnelRef.set(fun
 
 function buildSidebar(){
   const sb=document.getElementById('fc2-sb');if(!sb)return;const c=C();
-  sb.innerHTML=CATS.map(cat=>{const items=Object.entries(TYPES).filter(([,v])=>v.g===cat.k);
-    return `<div class="fc2-sc">${cat.l}</div>`+items.map(([k,v])=>`<div class="fc2-si" draggable="true" data-type="${k}"><span>${v.i}</span>${v.l}</div>`).join('')+'<div class="fc2-dv"></div>';
+  sb.innerHTML=CATS.map(cat=>{
+    const items=Object.entries(TYPES).filter(([,v])=>v.g===cat.k);
+    return `<div class="fc2-sc">${cat.l}</div>`+items.map(([k,v])=>`<div class="fc2-si${k==='split_test'?' fc2-si-ab':''}" draggable="true" data-type="${k}"><span>${v.i}</span>${v.l}</div>`).join('')+'<div class="fc2-dv"></div>';
   }).join('')+`<div class="fc2-sc">KI</div><div class="fc2-si" style="border-color:${c.acc}40;color:${c.acc};cursor:pointer" id="fc2-ki"><span>\u2728</span>KI-Funnel</div>`;
   sb.querySelectorAll('[draggable]').forEach(el=>{el.addEventListener('dragstart',e=>e.dataTransfer.setData('ntype',el.dataset.type));});
   document.getElementById('fc2-ki')?.addEventListener('click',()=>{closeCanvas();setTimeout(()=>Router.navigate('/admin/funnels/wizard'),100);});
@@ -225,7 +245,6 @@ function cancelWire(){
 
 function svg_removeLive(){document.getElementById('fc2-wire-live')?.remove();}
 function setHint(t){const h=document.getElementById('fc2-hint');if(h)h.textContent=t;}
-
 function setZoom(z,cx,cy){const nz=Math.max(.25,Math.min(2,z));if(cx!==undefined){px=cx-(cx-px)*(nz/scale);py=cy-(cy-py)*(nz/scale);}scale=nz;applyT();}
 function applyT(){const t=`translate(${px}px,${py}px) scale(${scale})`;const i=document.getElementById('fc2-inner');if(i)i.style.transform=t;const sg=document.getElementById('fc2-svg');if(sg)sg.style.transform=t;const z=document.getElementById('fc2-zv');if(z)z.textContent=Math.round(scale*100)+'%';}
 
@@ -261,10 +280,9 @@ function renderNodes(){
     n.querySelector('.fc2-port').addEventListener('mousedown',e=>{startWire(s,e,null);});
     n.addEventListener('click',e=>{
       if(e.target.classList.contains('fc2-port')||e.target.classList.contains('fst-port')||wireFrom)return;
-      if(s.step_type==='split_test')return; // handled by split-test patch
+      if(s.step_type==='split_test')return;
       openPanel(s);
     });
-    // Expose startWire globally für split-test patch
     n._startWire=(e,variant)=>startWire(s,e,variant);
     inner.appendChild(n);
   });
@@ -323,7 +341,7 @@ async function createConn(from,to,variant){
 
 async function deleteConn(cn){
   try{await API.del('/admin/funnels/'+funnel.id+'/connections/'+cn.id);
-    conns=conns.filter(c=>c.id!==cn.id);drawConns();Toast.success('Verbindung gelöscht.');
+    conns=conns.filter(c=>c.id!==cn.id);drawConns();Toast.success('Verbindung gel\u00f6scht.');
   }catch(e){Toast.error('Fehler.');}
 }
 
