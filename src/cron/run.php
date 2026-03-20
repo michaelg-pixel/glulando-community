@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Cron Runner v2.0
+ * glulando.de — Cron Runner v2.1
+ * v2.1: + Funnel Traffic Billing (hourly)
  * v2.0: + Funnel Analysis (daily)
  * v1.9: + Behavioral AI Engine (hourly), + cleanup (daily)
- * v1.8: + buildAiReply mit postId (Space-Config), Crontab-Hinweis
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -58,6 +58,7 @@ if ($mode === 'hourly') {
     processScheduledCalls($db);
     processAutoReplyQueue($db);
     runBehavioralEngine();
+    runFunnelTrafficBilling();
 }
 
 if ($mode === 'daily') {
@@ -76,6 +77,33 @@ if ($mode === 'daily') {
 
 if ($mode === 'weekly') { syncStripePayoutFees($db); }
 echo "  Fertig.\n";
+
+// ═══════════════════════════════════════════════════
+// v2.1: FUNNEL TRAFFIC BILLING (hourly)
+// ═══════════════════════════════════════════════════
+function runFunnelTrafficBilling(): void
+{
+    try {
+        // billed_views Spalte sicherstellen
+        $db = Database::getInstance();
+        $col = $db->queryOne("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'funnels' AND COLUMN_NAME = 'billed_views'");
+        if (!$col) {
+            $db->execute("ALTER TABLE funnels ADD COLUMN billed_views INT DEFAULT 0 AFTER total_views");
+        }
+
+        $svc = new \Glulando\Services\FunnelCreditService();
+        $results = $svc->billTraffic();
+
+        $billed = 0; $paused = 0;
+        foreach ($results as $r) {
+            if ($r['action'] === 'billed') $billed++;
+            if ($r['action'] === 'paused') $paused++;
+        }
+        echo "  Traffic-Billing: {$billed} abgerechnet, {$paused} pausiert\n";
+    } catch (\Throwable $e) {
+        echo "  Traffic-Billing Error: " . $e->getMessage() . "\n";
+    }
+}
 
 // ═══════════════════════════════════════════════════
 // v2.0: FUNNEL ANALYSIS (daily)
