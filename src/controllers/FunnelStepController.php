@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Funnel Step Controller v1.7
+ * glulando.de — Funnel Step Controller v1.8
+ * v1.8: + push_title/push_body/push_delay_hours in updateStep allowed
  * v1.7: + getStep GET Endpoint fuer Panel-Daten
  */
 
@@ -145,8 +146,12 @@ class FunnelStepController
     {
         $step  = $this->loadStep($params);
         $input = $this->json();
+
+        // v1.8: push_title, push_body, push_delay_hours hinzugefuegt
         $allowed = ['title','step_type','step_order','config','linked_page_id','linked_webinar_id',
                     'linked_vsl_id','linked_course_id','canvas_x','canvas_y','status',
+                    'call_script','phone_provider','email_trigger','email_tag',
+                    'push_title','push_body','push_delay_hours',
                     'upsell_price','upsell_original_price','upsell_label'];
         $fields = []; $values = [];
         foreach ($allowed as $f) {
