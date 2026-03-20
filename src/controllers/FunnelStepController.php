@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Funnel Step Controller v1.3
- * v1.3: + split_test in validTypes, + variant in addConnection, Upsell auto-page
+ * glulando.de — Funnel Step Controller v1.4
+ * v1.4: + exit_popup, countdown, utm_routing, whatsapp, booking Node-Typen
  */
 
 namespace Glulando\Controllers;
@@ -28,10 +28,11 @@ class FunnelStepController
         'optin','vsl','salespage','thankyou','downsell',
         'webinar','course','podcast',
         'email_sequence','push','wait','condition',
-        'checkout','upsell','downsell',
+        'checkout','upsell',
         'phone_call','call_booking','sms',
         'note','tag',
-        'split_test',   // A/B Testing
+        'split_test',
+        'exit_popup','countdown','utm_routing','whatsapp','booking',
     ];
 
     public function __construct()
@@ -81,7 +82,6 @@ class FunnelStepController
         $pageType = self::PAGE_TYPES[$stepType] ?? 'custom';
         $slug     = $this->generateSlug($title, $wid);
         $pageData = FunnelPageTemplates::generate($stepType, $niche, $title, $price);
-
         try {
             $pageId = $this->db->insert(
                 "INSERT INTO landing_pages (webapp_id, title, slug, page_type, page_data, status, funnel_id, funnel_step_id, created_by, created_at)
@@ -134,16 +134,13 @@ class FunnelStepController
     {
         $step = $this->loadStep($params);
         if ($step->linked_page_id) {
-            $this->db->execute(
-                "UPDATE landing_pages SET funnel_id = NULL, funnel_step_id = NULL WHERE id = ?",
-                [$step->linked_page_id]
-            );
+            $this->db->execute("UPDATE landing_pages SET funnel_id = NULL, funnel_step_id = NULL WHERE id = ?", [$step->linked_page_id]);
         }
-        $this->db->execute("DELETE FROM funnel_connections WHERE from_step_id = ? OR to_step_id = ?",    [$step->id, $step->id]);
-        $this->db->execute("DELETE FROM funnel_email_sequences WHERE step_id = ?",                        [$step->id]);
-        $this->db->execute("DELETE FROM push_funnel_triggers WHERE step_id = ?",                          [$step->id]);
-        $this->db->execute("DELETE FROM funnel_split_tests WHERE step_id = ?",                            [$step->id]);
-        $this->db->execute("DELETE FROM funnel_steps WHERE id = ?",                                       [$step->id]);
+        $this->db->execute("DELETE FROM funnel_connections WHERE from_step_id = ? OR to_step_id = ?", [$step->id, $step->id]);
+        $this->db->execute("DELETE FROM funnel_email_sequences WHERE step_id = ?", [$step->id]);
+        $this->db->execute("DELETE FROM push_funnel_triggers WHERE step_id = ?", [$step->id]);
+        $this->db->execute("DELETE FROM funnel_split_tests WHERE step_id = ?", [$step->id]);
+        $this->db->execute("DELETE FROM funnel_steps WHERE id = ?", [$step->id]);
         Response::success(null, 'Step geloescht.');
     }
 
@@ -153,10 +150,7 @@ class FunnelStepController
         $order  = ($this->json())['order'] ?? [];
         if (!is_array($order) || empty($order)) { Response::error('order Array erforderlich.', 422); return; }
         foreach ($order as $idx => $stepId) {
-            $this->db->execute(
-                "UPDATE funnel_steps SET step_order = ? WHERE id = ? AND funnel_id = ?",
-                [$idx + 1, (int)$stepId, $funnel->id]
-            );
+            $this->db->execute("UPDATE funnel_steps SET step_order = ? WHERE id = ? AND funnel_id = ?", [$idx + 1, (int)$stepId, $funnel->id]);
         }
         Response::success(null, 'Reihenfolge aktualisiert.');
     }
@@ -167,10 +161,8 @@ class FunnelStepController
         $positions = ($this->json())['positions'] ?? [];
         foreach ($positions as $pos) {
             $sid = (int)($pos['id'] ?? 0); if ($sid < 1) continue;
-            $this->db->execute(
-                "UPDATE funnel_steps SET canvas_x = ?, canvas_y = ? WHERE id = ? AND funnel_id = ?",
-                [(int)($pos['x'] ?? 0), (int)($pos['y'] ?? 0), $sid, $funnel->id]
-            );
+            $this->db->execute("UPDATE funnel_steps SET canvas_x = ?, canvas_y = ? WHERE id = ? AND funnel_id = ?",
+                [(int)($pos['x'] ?? 0), (int)($pos['y'] ?? 0), $sid, $funnel->id]);
         }
         Response::success(null, 'Positionen gespeichert.');
     }
@@ -183,33 +175,17 @@ class FunnelStepController
         $to     = (int)($input['to_step_id']   ?? 0);
         $variant = in_array($input['variant'] ?? '', ['a','b']) ? $input['variant'] : null;
 
-        if ($from < 1 || $to < 1 || $from === $to) {
-            Response::error('Ungueltige Step-IDs.', 422);
-            return;
-        }
+        if ($from < 1 || $to < 1 || $from === $to) { Response::error('Ungueltige Step-IDs.', 422); return; }
 
-        $check = $this->db->queryOne(
-            "SELECT COUNT(*) AS cnt FROM funnel_steps WHERE funnel_id = ? AND id IN (?, ?)",
-            [$funnel->id, $from, $to]
-        );
-        if (($check->cnt ?? 0) < 2) {
-            Response::error('Steps gehoeren nicht zu diesem Funnel.', 422);
-            return;
-        }
+        $check = $this->db->queryOne("SELECT COUNT(*) AS cnt FROM funnel_steps WHERE funnel_id = ? AND id IN (?, ?)", [$funnel->id, $from, $to]);
+        if (($check->cnt ?? 0) < 2) { Response::error('Steps gehoeren nicht zu diesem Funnel.', 422); return; }
 
-        // variant-Spalte nur schreiben wenn vorhanden — sicher per ALTER
         $this->ensureVariantColumn();
 
         $id = $this->db->insert(
-            "INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, label, condition_type, condition_value, variant)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [$funnel->id, $from, $to,
-             $input['label']           ?? null,
-             $input['condition_type']  ?? 'default',
-             $input['condition_value'] ?? null,
-             $variant]
+            "INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, label, condition_type, condition_value, variant) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [$funnel->id, $from, $to, $input['label'] ?? null, $input['condition_type'] ?? 'default', $input['condition_value'] ?? null, $variant]
         );
-
         Response::success(['id' => $id, 'variant' => $variant], 'Verbindung erstellt.', 201);
     }
 
@@ -217,71 +193,38 @@ class FunnelStepController
     {
         $funnel = $this->loadFunnel($params);
         $connId = (int)($params['connId'] ?? 0);
-        $this->db->execute(
-            "DELETE FROM funnel_connections WHERE id = ? AND funnel_id = ?",
-            [$connId, $funnel->id]
-        );
+        $this->db->execute("DELETE FROM funnel_connections WHERE id = ? AND funnel_id = ?", [$connId, $funnel->id]);
         Response::success(null, 'Verbindung geloescht.');
     }
-
-    // ─── Helpers ─────────────────────────────────────────────────────────────
 
     private function ensureVariantColumn(): void
     {
         static $done = false;
         if ($done) return;
         try {
-            $col = $this->db->queryOne(
-                "SELECT COLUMN_NAME FROM information_schema.COLUMNS
-                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'funnel_connections' AND COLUMN_NAME = 'variant'"
-            );
-            if (!$col) {
-                $this->db->execute(
-                    "ALTER TABLE funnel_connections ADD COLUMN variant ENUM('a','b') NULL DEFAULT NULL"
-                );
-            }
-        } catch (\Throwable $e) { /* ignore */ }
+            $col = $this->db->queryOne("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'funnel_connections' AND COLUMN_NAME = 'variant'");
+            if (!$col) { $this->db->execute("ALTER TABLE funnel_connections ADD COLUMN variant ENUM('a','b') NULL DEFAULT NULL"); }
+        } catch (\Throwable $e) {}
         $done = true;
     }
 
     private function loadFunnel(array $params): object
     {
-        $id = (int)($params['id'] ?? 0);
-        $w  = $this->webapp();
-        $f  = $this->db->queryOne("SELECT * FROM funnels WHERE id = ? AND webapp_id = ?", [$id, $w->id]);
+        $id = (int)($params['id'] ?? 0); $w = $this->webapp();
+        $f = $this->db->queryOne("SELECT * FROM funnels WHERE id = ? AND webapp_id = ?", [$id, $w->id]);
         if (!$f) { Response::error('Funnel nicht gefunden.', 404); exit; }
         return $f;
     }
 
     private function loadStep(array $params): object
     {
-        $funnel = $this->loadFunnel($params);
-        $sid    = (int)($params['stepId'] ?? 0);
-        $s      = $this->db->queryOne("SELECT * FROM funnel_steps WHERE id = ? AND funnel_id = ?", [$sid, $funnel->id]);
+        $funnel = $this->loadFunnel($params); $sid = (int)($params['stepId'] ?? 0);
+        $s = $this->db->queryOne("SELECT * FROM funnel_steps WHERE id = ? AND funnel_id = ?", [$sid, $funnel->id]);
         if (!$s) { Response::error('Step nicht gefunden.', 404); exit; }
         return $s;
     }
 
-    private function user(): object
-    {
-        $u = $GLOBALS['auth_user'] ?? null;
-        if (!$u) { Response::error('Nicht autorisiert', 401); exit; }
-        return $u;
-    }
-
-    private function webapp(): object
-    {
-        $u = $this->user();
-        $w = $this->db->queryOne(
-            "SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1",
-            [$u->sub]
-        );
-        if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; }
-        return $w;
-    }
-
-    private function json(): array
-    {
-        return json_decode(file_get_contents('php://input'), true) ?: [];
-    }
+    private function user(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
+    private function webapp(): object { $u = $this->user(); $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$u->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
+    private function json(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
 }
