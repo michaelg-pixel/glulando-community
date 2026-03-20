@@ -1,5 +1,5 @@
 {
-  "version": "20260320-v315",
+  "version": "20260320-v316",
   "scripts": [
     "impersonate-pickup.js",
     "app.js",
@@ -159,6 +159,7 @@
     "admin-personal-avatar.js",
     "settings-patches.js",
     "sidebar-patches.js",
+    "sidebar-funnel-patch.js",
     "sidebar-label-edit.js",
     "spaces-sidebar-patch.js",
     "admin-product-catalog-sidebar.js",
