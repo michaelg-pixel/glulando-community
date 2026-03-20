@@ -1,6 +1,6 @@
 /**
- * admin-funnels.js v1.4 — Funnel Builder Liste
- * v1.4: Komplettes Redesign — moderner Empty State, Template-Galerie inline
+ * admin-funnels.js v1.5 — Funnel Builder Liste
+ * v1.5: FIX response format (API returns data.data unwrapped)
  */
 (function () {
     let brandColor = null;
@@ -25,7 +25,8 @@
 
         try {
             const res = await API.get('/admin/funnels');
-            const funnels = res?.data?.funnels || [];
+            // API returns unwrapped: {funnels:[...]} or {data:{funnels:[...]}}
+            const funnels = res?.funnels || res?.data?.funnels || [];
 
             if (funnels.length) {
                 renderList(root, funnels);
@@ -108,7 +109,6 @@
         root.querySelector('#fc-btn-wizard').onclick = () => Router.navigate('/admin/funnels/wizard');
         root.querySelector('#fc-btn-empty').onclick = () => createFunnel('Mein Funnel', 'custom');
 
-        // Template-Galerie rendern
         const tplArea = root.querySelector('#fc-tpl-area');
         if (typeof FunnelTemplateGallery !== 'undefined') {
             FunnelTemplateGallery.render(tplArea, (key, tpl) => {
@@ -116,12 +116,11 @@
                 if (title) createFunnel(title, key);
             });
         } else {
-            // Fallback ohne Galerie
             const tpls = [
-                { id: 'webinar', icon: '&#x1F4FA;', label: 'Webinar-Funnel', desc: 'Registrierung → Webinar → Salespage → Checkout', color: '#8B5CF6' },
-                { id: 'vsl', icon: '&#x1F3AC;', label: 'VSL-Funnel', desc: 'VSL → Opt-in → Telefon → Checkout', color: '#EC4899' },
-                { id: 'course', icon: '&#x1F393;', label: 'Videokurs-Funnel', desc: 'Freebie → Salespage → Checkout → Kurs', color: '#F97316' },
-                { id: 'optin', icon: '&#x1F4E7;', label: 'Opt-in Funnel', desc: 'Lead-Magnet → Danke → Follow-up', color: '#10B981' },
+                { id: 'webinar', icon: '&#x1F4FA;', label: 'Webinar-Funnel', desc: 'Registrierung &rarr; Webinar &rarr; Salespage &rarr; Checkout', color: '#8B5CF6' },
+                { id: 'vsl', icon: '&#x1F3AC;', label: 'VSL-Funnel', desc: 'VSL &rarr; Opt-in &rarr; Telefon &rarr; Checkout', color: '#EC4899' },
+                { id: 'course', icon: '&#x1F393;', label: 'Videokurs-Funnel', desc: 'Freebie &rarr; Salespage &rarr; Checkout &rarr; Kurs', color: '#F97316' },
+                { id: 'optin', icon: '&#x1F4E7;', label: 'Opt-in Funnel', desc: 'Lead-Magnet &rarr; Danke &rarr; Follow-up', color: '#10B981' },
             ];
             tplArea.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">
                 ${tpls.map(t => `<div data-tpl="${t.id}" style="background:#fff;border:2px solid #e2e8f0;border-radius:14px;padding:20px;cursor:pointer;transition:all .2s" onmouseover="this.style.borderColor='${t.color}';this.style.boxShadow='0 4px 12px rgba(0,0,0,.06)'" onmouseout="this.style.borderColor='#e2e8f0';this.style.boxShadow=''">
@@ -143,16 +142,19 @@
     async function createFunnel(title, template) {
         try {
             const res = await API.post('/admin/funnels', { title, template_type: template });
-            if (res?.data?.id) {
+            // API unwraps: res = {id: X} or res = {data: {id: X}}
+            const id = res?.id || res?.data?.id;
+            if (id) {
                 Toast.success('Funnel erstellt!');
-                Router.navigate('/admin/funnels/' + res.data.id);
+                Router.navigate('/admin/funnels/' + id);
+            } else {
+                Toast.error('Fehler beim Erstellen.');
             }
         } catch (e) {
             Toast.error('Fehler beim Erstellen.');
         }
     }
 
-    // Legacy modal — kept for "+ Manuell" button when funnels exist
     function showNewModal() {
         const title = prompt('Funnel-Name:', 'Mein Funnel');
         if (!title) return;
