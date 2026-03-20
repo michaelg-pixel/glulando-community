@@ -1,7 +1,7 @@
 <?php
 /**
- * FunnelTemplateService v1.1
- * v1.1: Rich page_data via FunnelPageTemplates, Nische+Preis durchreichen
+ * FunnelTemplateService v1.2
+ * v1.2: FIX credit_transactions feature_key column
  */
 
 namespace Glulando\Services;
@@ -87,54 +87,43 @@ class FunnelTemplateService
         $this->db = Database::getInstance();
     }
 
-    public function applyTemplate(int $funnelId, string $templateType, int $webappId, int $userId, string $niche = '', string $price = '297'): int
+    public function applyTemplate(int $funnelId, string $tplType, int $wid, int $userId, string $niche = '', string $price = '297'): int
     {
-        $tpl = self::TEMPLATES[$templateType] ?? null;
+        $tpl = self::TEMPLATES[$tplType] ?? null;
         if (!$tpl) return 0;
 
         $stepIds = [];
         foreach ($tpl['steps'] as $idx => $s) {
             $stepId = $this->db->insert(
-                "INSERT INTO funnel_steps (funnel_id, title, step_type, step_order, config, canvas_x, canvas_y)
-                 VALUES (?, ?, ?, ?, '{}', ?, ?)",
+                "INSERT INTO funnel_steps (funnel_id, title, step_type, step_order, config, canvas_x, canvas_y) VALUES (?, ?, ?, ?, '{}', ?, ?)",
                 [$funnelId, $s['title'], $s['type'], $idx + 1, $s['x'], $s['y']]
             );
             $stepIds[] = $stepId;
-
             if (isset(self::PAGE_TYPES[$s['type']])) {
-                $this->createRichPage($funnelId, $stepId, $s['title'], $s['type'], $webappId, $userId, $niche, $price);
+                $this->createRichPage($funnelId, $stepId, $s['title'], $s['type'], $wid, $userId, $niche, $price);
             }
         }
 
         foreach ($tpl['conns'] as $c) {
             if (isset($stepIds[$c[0]], $stepIds[$c[1]])) {
-                $this->db->insert(
-                    "INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, condition_type)
-                     VALUES (?, ?, ?, 'default')",
-                    [$funnelId, $stepIds[$c[0]], $stepIds[$c[1]]]
-                );
+                $this->db->insert("INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, condition_type) VALUES (?, ?, ?, 'default')", [$funnelId, $stepIds[$c[0]], $stepIds[$c[1]]]);
             }
         }
 
-        // Credits abziehen (3 Basis + 2 pro Seiten-Step)
-        $this->deductCredits($webappId, $userId, count($stepIds));
-
+        $this->deductCredits($wid, $userId, count($stepIds));
         return count($stepIds);
     }
 
-    private function createRichPage(int $funnelId, int $stepId, string $title, string $stepType, int $webappId, int $userId, string $niche, string $price): void
+    private function createRichPage(int $funnelId, int $stepId, string $title, string $stepType, int $wid, int $userId, string $niche, string $price): void
     {
         $pageType = self::PAGE_TYPES[$stepType] ?? 'custom';
-        $slug = $this->generateSlug($title, $webappId);
-
-        // Rich page_data von FunnelPageTemplates
+        $slug = $this->generateSlug($title, $wid);
         $pageData = FunnelPageTemplates::generate($stepType, $niche, $title, $price);
 
         try {
             $pageId = $this->db->insert(
-                "INSERT INTO landing_pages (webapp_id, title, slug, page_type, page_data, status, funnel_id, funnel_step_id, created_by, created_at)
-                 VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, NOW())",
-                [$webappId, $title, $slug, $pageType, $pageData, $funnelId, $stepId, $userId]
+                "INSERT INTO landing_pages (webapp_id, title, slug, page_type, page_data, status, funnel_id, funnel_step_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, NOW())",
+                [$wid, $title, $slug, $pageType, $pageData, $funnelId, $stepId, $userId]
             );
             $this->db->execute("UPDATE funnel_steps SET linked_page_id = ? WHERE id = ?", [$pageId, $stepId]);
         } catch (\Throwable $e) {
@@ -142,31 +131,26 @@ class FunnelTemplateService
         }
     }
 
-    private function deductCredits(int $webappId, int $userId, int $stepCount): void
+    private function deductCredits(int $wid, int $userId, int $stepCount): void
     {
-        $credits = 3 + ($stepCount * 2); // Basis + pro Step
+        $amount = 3 + ($stepCount * 2);
         try {
-            $this->db->execute(
-                "UPDATE webapp_credits SET balance = GREATEST(0, balance - ?) WHERE webapp_id = ?",
-                [$credits, $webappId]
-            );
+            $this->db->execute("UPDATE webapp_credits SET balance = GREATEST(0, balance - ?) WHERE webapp_id = ?", [$amount, $wid]);
             $this->db->insert(
-                "INSERT INTO credit_transactions (webapp_id, user_id, amount, type, description, created_at)
-                 VALUES (?, ?, ?, 'debit', ?, NOW())",
-                [$webappId, $userId, -$credits, "Funnel-Vorlage erstellt ({$stepCount} Steps)"]
+                "INSERT INTO credit_transactions (webapp_id, user_id, amount, type, feature_key, description, created_at) VALUES (?, ?, ?, 'debit', 'funnel_template_create', ?, NOW())",
+                [$wid, $userId, -$amount, "Funnel-Vorlage ({$stepCount} Steps)"]
             );
         } catch (\Throwable $e) {
             error_log("FunnelTemplate deductCredits: " . $e->getMessage());
         }
     }
 
-    private function generateSlug(string $title, int $webappId): string
+    private function generateSlug(string $title, int $wid): string
     {
         $base = strtolower(trim(preg_replace('/[^a-z0-9]+/i', '-', $title), '-'));
         if (empty($base)) $base = 'page';
-        $slug = $base;
-        $i = 1;
-        while ($this->db->queryOne("SELECT id FROM landing_pages WHERE slug = ? AND webapp_id = ?", [$slug, $webappId])) {
+        $slug = $base; $i = 1;
+        while ($this->db->queryOne("SELECT id FROM landing_pages WHERE slug = ? AND webapp_id = ?", [$slug, $wid])) {
             $slug = $base . '-' . $i++;
         }
         return $slug;
