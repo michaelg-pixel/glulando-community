@@ -1,5 +1,5 @@
 {
-  "version": "20260320-v358",
+  "version": "20260320-v359",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -32,8 +32,7 @@
     "admin-lp-builder-video-preview.js","admin-lp-builder-preview-extended.js",
     "admin-lp-builder-cookie-v2.js","admin-lp-builder-preview-ext-patch.js","admin-lp-builder-image-fx.js",
     "admin-lp-builder-dnd-fix.js","admin-lp-builder-credits.js",
-    "admin-lp-builder-webinar.js",
-    "admin-lp-builder-webinar-optin.js",
+    "admin-lp-builder-webinar.js","admin-lp-builder-webinar-optin.js",
     "admin-quizzes.js","admin-quiz-wizard.js","admin-certificate.js","admin-contentflow-calendar.js",
     "admin-contentflow-autopilot.js","admin-contentflow-strategy.js","admin-contentflow.js",
     "member-contentflow.js","admin-community-calendar.js","admin-community-ai.js","admin-analytics.js",
@@ -50,8 +49,7 @@
     "admin-funnel-upsell-panel.js","admin-funnel-step-stats.js","admin-funnel-conn-validate.js",
     "admin-funnel-email-panel.js","admin-funnel-phone-panel.js","admin-funnel-analysis-widget.js",
     "admin-funnel-canvas-nodes-ext.js","admin-funnel-new-panels.js",
-    "admin-funnel-webinar-patch.js",
-    "admin-funnel-panels-v2.js",
+    "admin-funnel-webinar-patch.js","admin-funnel-panels-v2.js",
     "admin-funnel-credits-widget.js","admin-funnel-branding-patch.js",
     "admin-proactive-hooks.js","admin-patches.js","admin-members-v2.js","admin-member-actions.js",
     "admin-avatar-settings.js","admin-personal-avatar.js","settings-patches.js","sidebar-patches.js",
