@@ -1,8 +1,7 @@
 /**
- * admin-funnel-canvas.js v1.1 — Funnel Canvas Editor
+ * admin-funnel-canvas.js v1.2 — Funnel Canvas Editor
+ * v1.2: FIX page-content statt main-content
  * v1.1: Fullscreen-Modus wie LP Builder (Sidebar + Topbar weg)
- * Visueller Node-Editor: Drag, Connect, Side-Panel
- * Mobile: vertikale Step-Liste
  */
 (function () {
     let funnel = null, steps = [], conns = [];
@@ -29,7 +28,10 @@
         note: '&#x1F4DD;', tag: '&#x1F3F7;&#xFE0F;',
     };
 
-    // ─── Fullscreen Helpers ─────────────────────────
+    function getMain() {
+        return document.getElementById('page-content') || document.querySelector('.page-content') || document.getElementById('main-content');
+    }
+
     function enterFullscreen() {
         const sidebar = document.querySelector('.sidebar');
         const topbar = document.querySelector('.topbar');
@@ -54,11 +56,8 @@
 
     Router.add('/admin/funnels/:id', async (params) => {
         Layout.setTitle('Funnel Editor');
-
-        // Fullscreen aktivieren
         enterFullscreen();
 
-        // Cleanup bei Navigation
         if (Router._funnelCleanup) Router._funnelCleanup();
         Router._funnelCleanup = exitFullscreen;
         window.addEventListener('popstate', function onPop() {
@@ -67,7 +66,8 @@
             Router._funnelCleanup = null;
         }, { once: true });
 
-        const main = document.getElementById('main-content');
+        const main = getMain();
+        if (!main) { console.error('funnel-canvas: kein Container'); return; }
         main.innerHTML = `<div class="flex flex-col" style="height:100dvh" id="funnel-editor">
             <div id="funnel-toolbar" class="flex items-center gap-2 p-3 border-b bg-white flex-wrap" style="flex-shrink:0">
                 <button id="btn-funnel-back" class="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1">&larr; <span class="hidden sm:inline">Zurueck</span></button>
@@ -109,6 +109,7 @@
 
     function renderStatusSelect() {
         const sel = document.getElementById('funnel-status');
+        if (!sel) return;
         ['draft', 'active', 'paused', 'archived'].forEach(s => {
             const o = document.createElement('option');
             o.value = s; o.textContent = { draft: 'Entwurf', active: 'Aktiv', paused: 'Pausiert', archived: 'Archiviert' }[s];
@@ -126,12 +127,13 @@
         } catch (e) { Toast.error('Fehler.'); }
     }
 
-    // ─── Canvas Rendering ───────────────────────────
-
     function renderCanvas() {
-        document.getElementById('canvas-wrap').classList.remove('hidden');
-        document.getElementById('mobile-steps').classList.add('hidden');
+        const cw = document.getElementById('canvas-wrap');
+        const ms = document.getElementById('mobile-steps');
+        if (cw) cw.classList.remove('hidden');
+        if (ms) ms.classList.add('hidden');
         const container = document.getElementById('canvas-nodes');
+        if (!container) return;
         container.innerHTML = '';
         steps.forEach(s => {
             const node = document.createElement('div');
@@ -149,24 +151,17 @@
 
             node.addEventListener('mousedown', e => startDrag(e, s, node));
             node.addEventListener('touchstart', e => startDrag(e, s, node), { passive: false });
-
             node.querySelector('.conn-btn').addEventListener('click', e => {
                 e.stopPropagation();
                 if (connectFrom === s.id) { connectFrom = null; Toast.info('Verbindung abgebrochen.'); return; }
                 connectFrom = s.id;
                 Toast.info('Klicke auf Ziel-Node...');
             });
-
             node.addEventListener('click', e => {
                 if (e.target.closest('.conn-btn')) return;
-                if (connectFrom && connectFrom !== s.id) {
-                    createConnection(connectFrom, s.id);
-                    connectFrom = null;
-                    return;
-                }
+                if (connectFrom && connectFrom !== s.id) { createConnection(connectFrom, s.id); connectFrom = null; return; }
                 showStepPanel(s);
             });
-
             container.appendChild(node);
         });
         drawConnections();
@@ -177,45 +172,36 @@
         e.preventDefault();
         const pt = e.touches ? e.touches[0] : e;
         const wrap = document.getElementById('canvas-wrap');
+        if (!wrap) return;
         const rect = wrap.getBoundingClientRect();
         dragStep = step;
         dragOff = { x: pt.clientX - step.canvas_x + wrap.scrollLeft - rect.left, y: pt.clientY - step.canvas_y + wrap.scrollTop - rect.top };
-        node.style.zIndex = 10;
-        node.style.cursor = 'grabbing';
+        node.style.zIndex = 10; node.style.cursor = 'grabbing';
         const onMove = ev => {
             const p = ev.touches ? ev.touches[0] : ev;
             step.canvas_x = snap(p.clientX - rect.left + wrap.scrollLeft - dragOff.x);
             step.canvas_y = snap(Math.max(0, p.clientY - rect.top + wrap.scrollTop - dragOff.y));
-            node.style.left = step.canvas_x + 'px';
-            node.style.top = step.canvas_y + 'px';
+            node.style.left = step.canvas_x + 'px'; node.style.top = step.canvas_y + 'px';
             drawConnections();
         };
         const onUp = () => {
-            node.style.zIndex = ''; node.style.cursor = 'grab';
-            dragStep = null;
-            document.removeEventListener('mousemove', onMove);
-            document.removeEventListener('mouseup', onUp);
-            document.removeEventListener('touchmove', onMove);
-            document.removeEventListener('touchend', onUp);
+            node.style.zIndex = ''; node.style.cursor = 'grab'; dragStep = null;
+            document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp);
+            document.removeEventListener('touchmove', onMove); document.removeEventListener('touchend', onUp);
         };
-        document.addEventListener('mousemove', onMove);
-        document.addEventListener('mouseup', onUp);
-        document.addEventListener('touchmove', onMove, { passive: false });
-        document.addEventListener('touchend', onUp);
+        document.addEventListener('mousemove', onMove); document.addEventListener('mouseup', onUp);
+        document.addEventListener('touchmove', onMove, { passive: false }); document.addEventListener('touchend', onUp);
     }
 
     function drawConnections() {
         const svg = document.getElementById('conn-svg');
         if (!svg) return;
-        // Defs nur einmal
         if (!svg.querySelector('defs')) {
             const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
             defs.innerHTML = '<marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#94A3B8"/></marker>';
             svg.appendChild(defs);
         }
-        // Alte Pfade entfernen (nicht defs)
         svg.querySelectorAll('path, text').forEach(el => el.remove());
-
         conns.forEach(c => {
             const from = steps.find(s => s.id === c.from_step_id);
             const to = steps.find(s => s.id === c.to_step_id);
@@ -225,50 +211,38 @@
             const midY = (y1 + y2) / 2;
             const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
             path.setAttribute('d', `M${x1},${y1} C${x1},${midY} ${x2},${midY} ${x2},${y2}`);
-            path.setAttribute('stroke', '#94A3B8');
-            path.setAttribute('stroke-width', '2');
-            path.setAttribute('fill', 'none');
-            path.setAttribute('marker-end', 'url(#arrow)');
+            path.setAttribute('stroke', '#94A3B8'); path.setAttribute('stroke-width', '2');
+            path.setAttribute('fill', 'none'); path.setAttribute('marker-end', 'url(#arrow)');
             svg.appendChild(path);
             if (c.label) {
                 const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
                 txt.setAttribute('x', (x1 + x2) / 2); txt.setAttribute('y', midY - 6);
-                txt.setAttribute('text-anchor', 'middle');
-                txt.setAttribute('fill', '#94A3B8');
-                txt.setAttribute('font-size', '10');
-                txt.textContent = c.label;
-                svg.appendChild(txt);
+                txt.setAttribute('text-anchor', 'middle'); txt.setAttribute('fill', '#94A3B8'); txt.setAttribute('font-size', '10');
+                txt.textContent = c.label; svg.appendChild(txt);
             }
         });
     }
 
-    // ─── Mobile Step-Liste ──────────────────────────
-
     function renderMobileList() {
         const el = document.getElementById('mobile-steps');
+        if (!el) return;
         el.classList.remove('hidden');
-        document.getElementById('canvas-wrap').classList.add('hidden');
+        const cw = document.getElementById('canvas-wrap');
+        if (cw) cw.classList.add('hidden');
         el.className = 'flex-1 overflow-y-auto p-4 space-y-2';
         el.innerHTML = steps.length ? steps.map(s => `
             <div class="bg-white rounded-xl border p-3 flex items-center gap-3 active:bg-gray-50" data-sid="${s.id}">
                 <span class="text-xl">${NODE_ICONS[s.step_type] || ''}</span>
-                <div class="flex-1 min-w-0">
-                    <div class="text-sm font-medium truncate">${H.esc(s.title)}</div>
-                    <div class="text-xs text-gray-400">${s.step_type}</div>
-                </div>
+                <div class="flex-1 min-w-0"><div class="text-sm font-medium truncate">${H.esc(s.title)}</div><div class="text-xs text-gray-400">${s.step_type}</div></div>
                 <span class="text-gray-300">&rarr;</span>
-            </div>
-        `).join('') : '<p class="text-center text-gray-400 py-8">Noch keine Steps</p>';
+            </div>`).join('') : '<p class="text-center text-gray-400 py-8">Noch keine Steps</p>';
         el.querySelectorAll('[data-sid]').forEach(card => {
             card.onclick = () => { const s = steps.find(x => x.id == card.dataset.sid); if (s) showStepPanel(s); };
         });
     }
 
-    // ─── Side Panel ─────────────────────────────────
-
     function showStepPanel(step) {
-        let existing = document.getElementById('step-panel');
-        if (existing) existing.remove();
+        document.getElementById('step-panel')?.remove();
         const panel = document.createElement('div');
         panel.id = 'step-panel';
         panel.className = 'fixed right-0 top-0 h-full w-80 max-w-full bg-white shadow-2xl z-50 overflow-y-auto border-l';
@@ -278,14 +252,10 @@
                 <button id="close-panel" class="text-gray-400 hover:text-gray-700 text-lg">&times;</button>
             </div>
             <div class="p-4 space-y-4">
-                <div>
-                    <label class="block text-xs font-medium mb-1">Titel</label>
-                    <input id="panel-title" class="w-full border rounded-lg px-3 py-2 text-sm" value="${H.esc(step.title)}" />
-                </div>
-                <div>
-                    <label class="block text-xs font-medium mb-1">Typ</label>
-                    <input class="w-full border rounded-lg px-3 py-2 text-sm bg-gray-50" value="${step.step_type}" disabled />
-                </div>
+                <div><label class="block text-xs font-medium mb-1">Titel</label>
+                <input id="panel-title" class="w-full border rounded-lg px-3 py-2 text-sm" value="${H.esc(step.title)}" /></div>
+                <div><label class="block text-xs font-medium mb-1">Typ</label>
+                <input class="w-full border rounded-lg px-3 py-2 text-sm bg-gray-50" value="${step.step_type}" disabled /></div>
                 <button id="btn-save-step" class="w-full bg-blue-600 text-white py-2 rounded-lg text-sm font-medium">Speichern</button>
                 <button id="btn-delete-step" class="w-full border border-red-300 text-red-600 py-2 rounded-lg text-sm hover:bg-red-50">Step loeschen</button>
             </div>`;
@@ -296,10 +266,7 @@
             if (!title) return;
             try {
                 await API.patch(`/admin/funnels/${funnel.id}/steps/${step.id}`, { title });
-                step.title = title;
-                renderCanvas(); renderMobileList();
-                panel.remove();
-                Toast.success('Gespeichert.');
+                step.title = title; renderCanvas(); renderMobileList(); panel.remove(); Toast.success('Gespeichert.');
             } catch (e) { Toast.error('Fehler.'); }
         };
         panel.querySelector('#btn-delete-step').onclick = async () => {
@@ -308,14 +275,10 @@
                 await API.delete(`/admin/funnels/${funnel.id}/steps/${step.id}`);
                 steps = steps.filter(s => s.id !== step.id);
                 conns = conns.filter(c => c.from_step_id !== step.id && c.to_step_id !== step.id);
-                renderCanvas(); renderMobileList();
-                panel.remove();
-                Toast.success('Geloescht.');
+                renderCanvas(); renderMobileList(); panel.remove(); Toast.success('Geloescht.');
             } catch (e) { Toast.error('Fehler.'); }
         };
     }
-
-    // ─── Add Node Modal ─────────────────────────────
 
     function showAddNodeModal() {
         const types = [
@@ -349,23 +312,18 @@
                         canvas_x: maxX + NODE_W + 40, canvas_y: 80,
                     });
                     steps.push({ id: res.data.id, title: type.replace('_', ' '), step_type: type, canvas_x: maxX + NODE_W + 40, canvas_y: 80, config: {}, step_order: steps.length + 1 });
-                    renderCanvas(); renderMobileList();
-                    ov.remove();
-                    Toast.success('Node hinzugefuegt.');
+                    renderCanvas(); renderMobileList(); ov.remove(); Toast.success('Node hinzugefuegt.');
                 } catch (e) { Toast.error('Fehler.'); }
             };
         });
         document.body.appendChild(ov);
     }
 
-    // ─── Actions ────────────────────────────────────
-
     async function createConnection(fromId, toId) {
         try {
             const res = await API.post(`/admin/funnels/${funnel.id}/connections`, { from_step_id: fromId, to_step_id: toId });
             conns.push({ id: res.data.id, from_step_id: fromId, to_step_id: toId, label: null, condition_type: 'default' });
-            drawConnections();
-            Toast.success('Verbunden.');
+            drawConnections(); Toast.success('Verbunden.');
         } catch (e) { Toast.error('Verbindung fehlgeschlagen.'); }
     }
 
