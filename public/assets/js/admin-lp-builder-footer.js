@@ -1,6 +1,5 @@
 /**
- * glulando.de — Page Builder Footer Editor v1.8
- * v1.8: renderHtml only when explicit footer config exists (no auto-default)
+ * glulando.de — Page Builder Footer Editor v1.7
  * v1.7: Upload uses /admin/upload/image (proven working endpoint), key='file'
  * v1.6: Array→Object fix for social/about
  */
@@ -31,10 +30,6 @@
         if (!fc.social || Array.isArray(fc.social)) fc.social = {};
         if (!fc.about || Array.isArray(fc.about)) fc.about = {};
         return fc;
-    }
-    function hasExplicitFooter() {
-        var d = LPBuilder.getData();
-        return !!(d.globalStyles && d.globalStyles.footer);
     }
     function getDefaults() {
         return { layout:'inline', bgColor:'transparent', textColor:'#6B7280', borderTop:'1px solid #E5E7EB',
@@ -96,11 +91,7 @@
     }
 
     function renderHtml(cfg) {
-        // v1.8: Nur rendern wenn explizite Config existiert (kein Auto-Default)
-        if (!cfg) {
-            if (!hasExplicitFooter()) return '';
-            cfg = getFooterConfig();
-        }
+        if (!cfg) cfg = getFooterConfig();
         if (cfg.layout === 'hidden') return '';
         var tc = cfg.textColor||'#6B7280', fs = cfg.fontSize||12, pad = cfg.padding||12;
         var socialHtml = '', soc = cfg.social||{};
@@ -217,7 +208,6 @@
 
     window.LPBuilderFooter = {
         showPanel: showPanel, update: update, renderHtml: renderHtml, getDefaults: getDefaults,
-        hasExplicitFooter: hasExplicitFooter,
         applyPreset: function(i) { flushSocialDOM(); var p=PRESETS[i]; if(!p)return; var fc=getFooterConfig(); var pri=(LPBuilder.getData().globalStyles||{}).primaryColor||'#8b5cf6'; fc.layout=p.layout; fc.bgColor=p.bg==='__primary__'?pri:p.bg; fc.textColor=p.text; fc.borderTop=p.border; fc.columns=p.cols; save(fc); showPanel(); },
         updateLink: function(i,k,v) { flushSocialDOM(); var fc=getFooterConfig(); fc.links[i][k]=v; save(fc); },
         addLink: function() { flushSocialDOM(); var fc=getFooterConfig(); fc.links.push({label:'Neuer Link',url:'#'}); save(fc); showPanel(); },
