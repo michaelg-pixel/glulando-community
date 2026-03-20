@@ -1,5 +1,6 @@
 /**
- * admin-funnels.js v1.8
+ * admin-funnels.js v1.9
+ * v1.9: Dankeseite-URL unter Startseite in Funnel-Card
  * v1.8: Entry-URL sichtbar in Funnel-Card mit Copy-Button
  * v1.7: Loeschen-Button, Inline-Formular statt prompt(), Vorlagen immer da
  */
@@ -71,12 +72,25 @@
         root.querySelectorAll('[data-fid]').forEach(c => {
             c.querySelector('.fc-card-open')?.addEventListener('click', e => { e.stopPropagation(); Router.navigate('/admin/funnels/' + c.dataset.fid); });
             c.querySelector('.fc-card-del')?.addEventListener('click', e => { e.stopPropagation(); deleteFunnel(c.dataset.fid, c.querySelector('.fc-card-title')?.textContent || 'Funnel'); });
-            c.querySelector('.fc-url-copy')?.addEventListener('click', e => { e.stopPropagation(); copyUrl(e.currentTarget); });
-            c.querySelector('.fc-url-open')?.addEventListener('click', e => { e.stopPropagation(); window.open(e.currentTarget.dataset.href, '_blank'); });
+            c.querySelectorAll('.fc-url-copy').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); copyUrl(e.currentTarget); }));
+            c.querySelectorAll('.fc-url-open').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); window.open(e.currentTarget.dataset.href, '_blank'); }));
             c.addEventListener('click', () => Router.navigate('/admin/funnels/' + c.dataset.fid));
         });
 
         renderTemplates(root.querySelector('#fc-tpl-area'));
+    }
+
+    function urlRowHtml(label, url, cssClass) {
+        const shortUrl = url.replace('https://', '');
+        return '<div class="fc-url-row" style="display:flex;align-items:center;gap:6px;margin-bottom:6px;padding:7px 10px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0">'
+            + '<span style="font-size:10px;font-weight:600;color:#94a3b8;text-transform:uppercase;letter-spacing:.5px;flex-shrink:0;min-width:52px">' + label + '</span>'
+            + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" style="flex-shrink:0"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
+            + '<span style="flex:1;font-size:11px;color:#475569;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace">' + H.esc(shortUrl) + '</span>'
+            + '<button class="fc-url-copy" data-url="' + H.esc(url) + '" title="URL kopieren" style="background:none;border:none;cursor:pointer;padding:2px 4px;color:#64748b;flex-shrink:0;-webkit-tap-highlight-color:transparent">'
+            + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>'
+            + '<button class="fc-url-open" data-href="' + H.esc(url) + '" title="Im neuen Tab oeffnen" style="background:none;border:none;cursor:pointer;padding:2px 4px;color:#64748b;flex-shrink:0;-webkit-tap-highlight-color:transparent">'
+            + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></button>'
+            + '</div>';
     }
 
     function cardHtml(f) {
@@ -85,22 +99,19 @@
         const conv = f.total_views > 0 ? ((f.total_conversions / f.total_views) * 100).toFixed(1) + '%' : '&#8212;';
         const score = f.health_score || 0;
         const scoreColor = score >= 70 ? '#10b981' : score >= 40 ? '#f59e0b' : '#ef4444';
-        const url = f.entry_url || '';
-        const shortUrl = url ? url.replace('https://', '') : '';
+        const entryUrl = f.entry_url || '';
+        const tyUrl = f.thankyou_url || '';
+        const hasUrls = entryUrl || tyUrl;
 
         return '<div data-fid="' + f.id + '" style="background:#fff;border-radius:14px;border:1px solid #e2e8f0;padding:20px;cursor:pointer;transition:all .2s;position:relative;overflow:hidden" onmouseover="this.style.boxShadow=\'0 8px 25px rgba(0,0,0,.08)\'" onmouseout="this.style.boxShadow=\'none\'">'
             + '<div style="position:absolute;top:0;left:0;right:0;height:3px;background:' + pc() + '"></div>'
             + '<div style="display:flex;align-items:start;justify-content:space-between;margin-bottom:10px">'
             + '<h3 class="fc-card-title" style="font-size:15px;font-weight:600;color:#1e293b;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px">' + H.esc(f.title) + '</h3>'
             + '<span style="font-size:11px;padding:3px 10px;border-radius:20px;background:' + bg + ';color:' + color + ';font-weight:600;white-space:nowrap">' + label + '</span></div>'
-            + (url ? '<div class="fc-url-row" style="display:flex;align-items:center;gap:6px;margin-bottom:10px;padding:8px 10px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0">'
-                + '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" style="flex-shrink:0"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
-                + '<span style="flex:1;font-size:11px;color:#475569;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace">' + H.esc(shortUrl) + '</span>'
-                + '<button class="fc-url-copy" data-url="' + H.esc(url) + '" title="URL kopieren" style="background:none;border:none;cursor:pointer;padding:2px 4px;color:#64748b;flex-shrink:0;-webkit-tap-highlight-color:transparent">'
-                + '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>'
-                + '<button class="fc-url-open" data-href="' + H.esc(url) + '" title="Im neuen Tab oeffnen" style="background:none;border:none;cursor:pointer;padding:2px 4px;color:#64748b;flex-shrink:0;-webkit-tap-highlight-color:transparent">'
-                + '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></button>'
-                + '</div>' : '')
+            + (hasUrls ? '<div style="margin-bottom:10px">' : '')
+            + (entryUrl ? urlRowHtml('Start', entryUrl) : '')
+            + (tyUrl ? urlRowHtml('Danke', tyUrl) : '')
+            + (hasUrls ? '</div>' : '')
             + '<div style="display:flex;align-items:center;gap:16px;padding-top:10px;border-top:1px solid #f1f5f9;font-size:12px;color:#64748b">'
             + '<span>' + (f.step_count || 0) + ' Steps</span><span>' + (f.total_views || 0) + ' Views</span><span>' + conv + '</span>'
             + '<span style="margin-left:auto;display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:50%;background:' + scoreColor + ';display:inline-block"></span>' + score + '/100</span></div>'
@@ -114,12 +125,11 @@
         if (!url) return;
         navigator.clipboard.writeText(url).then(() => {
             Toast?.success?.('URL kopiert!');
-            btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>';
+            btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>';
             setTimeout(() => {
-                btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+                btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
             }, 2000);
         }).catch(() => {
-            // Fallback
             const ta = document.createElement('textarea');
             ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
             document.body.appendChild(ta); ta.select(); document.execCommand('copy');
