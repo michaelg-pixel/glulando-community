@@ -1,6 +1,6 @@
 /**
- * admin-funnel-canvas.js v2.6 — Live Wire Connection
- * v2.6: Drag-to-connect mit Live-Bezier, Node-Highlight beim Hover, click-to-delete Connections
+ * admin-funnel-canvas.js v2.7 — 1-Click Delete Connection
+ * v2.7: Verbindung löschen per ✕ direkt auf der Linie — kein confirm()
  */
 (function(){
 function dk(){return State?.darkMode || document.body.classList.contains('dark')}
@@ -26,13 +26,12 @@ const TYPES={
 const CATS=[{k:'pages',l:'SEITEN'},{k:'media',l:'MEDIA'},{k:'auto',l:'AUTOMATION'},{k:'pay',l:'ZAHLUNG'},{k:'phone',l:'TELEFONIE'},{k:'extra',l:'EXTRAS'}];
 
 let funnel,steps=[],conns=[],scale=1,px=40,py=40;
-let wireFrom=null; // { step, x1, y1 } — aktive Wire-Verbindung
+let wireFrom=null;
 
 function isPanTarget(el){
   if(!el)return false;
   return el.id==='fc2-cv'||el.id==='fc2-inner'||el.id==='fc2-svg'||el.classList.contains('fc2-grid');
 }
-
 function cvRect(){return document.getElementById('fc2-cv')?.getBoundingClientRect()||{left:0,top:0};}
 function screenToCanvas(sx,sy){const r=cvRect();return{x:(sx-r.left-px)/scale,y:(sy-r.top-py)/scale};}
 
@@ -71,7 +70,7 @@ function injectCSS(){
 .fc2-port::after{content:'+';color:#fff;font-size:11px;font-weight:700;line-height:1;margin-top:-1px}
 .fc2-port:hover{opacity:1!important;transform:translateY(-50%) scale(1.2)!important;box-shadow:0 0 0 4px ${c.acc}40!important}
 .fc2-porti{position:absolute;left:-7px;top:50%;transform:translateY(-50%);width:12px;height:12px;border-radius:50%;background:${c.s2};border:1.5px solid ${c.bd};z-index:5;pointer-events:none}
-.fc2-hint{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:${c.s1};border:1px solid ${c.bd};border-radius:14px;padding:6px 16px;font-size:11px;color:${c.tx2};pointer-events:none;white-space:nowrap;z-index:20;box-shadow:0 2px 10px ${c.shadow};opacity:.95;transition:opacity .2s}
+.fc2-hint{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:${c.s1};border:1px solid ${c.bd};border-radius:14px;padding:6px 16px;font-size:11px;color:${c.tx2};pointer-events:none;white-space:nowrap;z-index:20;box-shadow:0 2px 10px ${c.shadow};opacity:.95}
 .fc2-zoom{position:absolute;bottom:14px;right:68px;display:flex;gap:2px;align-items:center;background:${c.s1};border:1px solid ${c.bd};border-radius:10px;padding:3px 6px;z-index:20;box-shadow:0 2px 10px ${c.shadow}}
 .fc2-zoom button{width:28px;height:28px;border:none;background:transparent;color:${c.tx2};border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}
 .fc2-zoom button:hover{background:${c.s2};color:${c.tx}}
@@ -114,7 +113,7 @@ Router.add('/admin/funnels/:id', async (params) => {
     <div class="fc2-cv" id="fc2-cv"><div class="fc2-grid"></div>
       <svg class="fc2-svg" id="fc2-svg"></svg>
       <div class="fc2-inner" id="fc2-inner"></div>
-      <div class="fc2-hint" id="fc2-hint">\uD83D\uDCA1 Ziehen = Bewegen \u00b7 \u2295 am Node-Rand = Verbinden \u00b7 Scrollrad = Zoom</div>
+      <div class="fc2-hint" id="fc2-hint">\uD83D\uDCA1 Ziehen = Bewegen \u00b7 \u2295 rechts am Node = Verbinden \u00b7 Scrollrad = Zoom</div>
       <div class="fc2-zoom"><button id="fc2-zo">\u2212</button><span id="fc2-zv">100%</span><button id="fc2-zi">+</button><button id="fc2-zf">1:1</button></div>
       <button class="fc2-kibtn" id="fc2-kibtn">\u2728</button>
       <div class="fc2-kibtn-tt">KI-Funnel erstellen</div>
@@ -157,8 +156,6 @@ function bindEvents(){
   document.addEventListener('keydown',e=>{if(e.key==='Escape')cancelWire();});
   const cv=document.getElementById('fc2-cv');if(!cv)return;
   cv.addEventListener('wheel',e=>{e.preventDefault();setZoom(scale*(e.deltaY<0?1.08:.92),e.clientX-cvRect().left,e.clientY-cvRect().top);},{passive:false});
-
-  // Pan
   let pan=false,hasMoved=false,ps={x:0,y:0},startX=0,startY=0;
   cv.addEventListener('mousedown',e=>{
     if(wireFrom||!isPanTarget(e.target))return;
@@ -176,55 +173,46 @@ function bindEvents(){
   });
 }
 
-// ─── Wire-Verbindung ─────────────────────────────────────────────────────────
-
+// ─── Wire ────────────────────────────────────────────────────────────────────
 function startWire(step,e){
   e.preventDefault();e.stopPropagation();
   wireFrom={step};
-  const cv=document.getElementById('fc2-cv');
-  cv?.classList.add('wiring');
-  setHint('\u2715 ESC = Abbrechen \u00b7 Auf Ziel-Node droppen zum Verbinden');
+  document.getElementById('fc2-cv')?.classList.add('wiring');
+  setHint('ESC = Abbrechen \u00b7 Auf Ziel-Node loslassen zum Verbinden');
 }
 
 function updateWire(e){
-  const cv=document.getElementById('fc2-cv');if(!cv||!wireFrom)return;
+  if(!wireFrom)return;
   const p=screenToCanvas(e.clientX,e.clientY);
   const s=wireFrom.step;
-  const x1=(s.canvas_x||0)+NW, y1=(s.canvas_y||0)+NH/2;
-  const mx=(x1+p.x)/2;
+  const x1=(s.canvas_x||0)+NW,y1=(s.canvas_y||0)+NH/2,mx=(x1+p.x)/2;
   const svg=document.getElementById('fc2-svg');if(!svg)return;
   let live=svg.querySelector('#fc2-wire-live');
   if(!live){
     live=document.createElementNS('http://www.w3.org/2000/svg','path');
     live.id='fc2-wire-live';
     live.setAttribute('stroke',dk()?'#43e5a0':'#10b981');
-    live.setAttribute('stroke-width','2.5');
-    live.setAttribute('stroke-dasharray','6 3');
-    live.setAttribute('fill','none');
-    live.setAttribute('pointer-events','none');
+    live.setAttribute('stroke-width','2.5');live.setAttribute('stroke-dasharray','6 3');
+    live.setAttribute('fill','none');live.setAttribute('pointer-events','none');
     svg.appendChild(live);
   }
   live.setAttribute('d',`M${x1},${y1} C${mx},${y1} ${mx},${p.y} ${p.x},${p.y}`);
-
-  // Ziel-Node highlighten
   document.querySelectorAll('.fc2-node.wire-target').forEach(n=>n.classList.remove('wire-target'));
-  const inner=document.getElementById('fc2-inner');if(!inner)return;
   const hit=steps.find(t=>{
     if(t.id===wireFrom.step.id)return false;
     const nx=t.canvas_x||0,ny=t.canvas_y||0;
     return p.x>=nx-10&&p.x<=nx+NW+10&&p.y>=ny-10&&p.y<=ny+NH+10;
   });
-  if(hit){const n=inner.querySelector(`[data-sid="${hit.id}"]`);n?.classList.add('wire-target');}
+  if(hit)document.getElementById('fc2-inner')?.querySelector(`[data-sid="${hit.id}"]`)?.classList.add('wire-target');
   wireFrom.hoverId=hit?.id||null;
 }
 
 function finishWire(e){
-  const cv=document.getElementById('fc2-cv');
-  cv?.classList.remove('wiring');
+  document.getElementById('fc2-cv')?.classList.remove('wiring');
   document.querySelectorAll('.fc2-node.wire-target').forEach(n=>n.classList.remove('wire-target'));
   svg_removeLive();
-  setHint('\uD83D\uDCA1 Ziehen = Bewegen \u00b7 \u2295 am Node-Rand = Verbinden \u00b7 Scrollrad = Zoom');
-  if(wireFrom?.hoverId){createConn(wireFrom.step.id,wireFrom.hoverId);}
+  setHint('\uD83D\uDCA1 Ziehen = Bewegen \u00b7 \u2295 rechts am Node = Verbinden \u00b7 Scrollrad = Zoom');
+  if(wireFrom?.hoverId)createConn(wireFrom.step.id,wireFrom.hoverId);
   wireFrom=null;
 }
 
@@ -234,17 +222,16 @@ function cancelWire(){
   document.getElementById('fc2-cv')?.classList.remove('wiring');
   document.querySelectorAll('.fc2-node.wire-target').forEach(n=>n.classList.remove('wire-target'));
   svg_removeLive();
-  setHint('\uD83D\uDCA1 Ziehen = Bewegen \u00b7 \u2295 am Node-Rand = Verbinden \u00b7 Scrollrad = Zoom');
+  setHint('\uD83D\uDCA1 Ziehen = Bewegen \u00b7 \u2295 rechts am Node = Verbinden \u00b7 Scrollrad = Zoom');
 }
 
 function svg_removeLive(){document.getElementById('fc2-wire-live')?.remove();}
 function setHint(t){const h=document.getElementById('fc2-hint');if(h)h.textContent=t;}
 
-// ─── Zoom / Transform ────────────────────────────────────────────────────────
+// ─── Zoom ─────────────────────────────────────────────────────────────────────
 function setZoom(z,cx,cy){const nz=Math.max(.25,Math.min(2,z));if(cx!==undefined){px=cx-(cx-px)*(nz/scale);py=cy-(cy-py)*(nz/scale);}scale=nz;applyT();}
 function applyT(){const t=`translate(${px}px,${py}px) scale(${scale})`;const i=document.getElementById('fc2-inner');if(i)i.style.transform=t;const sg=document.getElementById('fc2-svg');if(sg)sg.style.transform=t;const z=document.getElementById('fc2-zv');if(z)z.textContent=Math.round(scale*100)+'%';}
 
-// ─── Funnel laden ─────────────────────────────────────────────────────────────
 async function loadFunnel(id){
   try{const res=await API.get('/admin/funnels/'+id);funnel=res?.funnel||res?.data?.funnel;if(!funnel)funnel=res;
     if(!funnel?.id){Toast.error('Funnel nicht gefunden.');closeCanvas();return;}
@@ -255,7 +242,6 @@ async function loadFunnel(id){
   }catch(e){Toast.error('Fehler beim Laden.');closeCanvas();}
 }
 
-// ─── Nodes rendern ───────────────────────────────────────────────────────────
 function renderNodes(){
   const inner=document.getElementById('fc2-inner');if(!inner)return;inner.innerHTML='';
   steps.forEach(s=>{
@@ -266,7 +252,6 @@ function renderNodes(){
       <div class="fc2-nn">${H.esc(s.title)}</div>
       <div class="fc2-port" title="Verbindung ziehen"></div>
       <div class="fc2-porti"></div>`;
-    // Node verschieben
     n.addEventListener('mousedown',e=>{
       if(e.target.classList.contains('fc2-port')||wireFrom)return;
       e.preventDefault();e.stopPropagation();
@@ -275,16 +260,14 @@ function renderNodes(){
       const up=()=>{n.style.zIndex='';document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);};
       document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up);
     });
-    // Wire starten
     n.querySelector('.fc2-port').addEventListener('mousedown',e=>{startWire(s,e);});
-    // Panel öffnen
     n.addEventListener('click',e=>{if(e.target.classList.contains('fc2-port')||wireFrom)return;openPanel(s);});
     inner.appendChild(n);
   });
   drawConns();
 }
 
-// ─── Verbindungen zeichnen ───────────────────────────────────────────────────
+// ─── Verbindungen zeichnen — ✕ Badge auf Linienmitte ──────────────────────────
 function drawConns(){
   const svg=document.getElementById('fc2-svg');if(!svg)return;
   const connColor=dk()?'#43e5a0':'#10b981';
@@ -295,25 +278,60 @@ function drawConns(){
     </marker>
   </defs>`;
   if(live)svg.appendChild(live);
+
   conns.forEach(cn=>{
-    const f=steps.find(s=>s.id===cn.from_step_id),t=steps.find(s=>s.id===cn.to_step_id);if(!f||!t)return;
-    const x1=(f.canvas_x||0)+NW,y1=(f.canvas_y||0)+NH/2,x2=t.canvas_x||0,y2=(t.canvas_y||0)+NH/2,mx=(x1+x2)/2;
+    const f=steps.find(s=>s.id===cn.from_step_id),t=steps.find(s=>s.id===cn.to_step_id);
+    if(!f||!t)return;
+    const x1=(f.canvas_x||0)+NW, y1=(f.canvas_y||0)+NH/2;
+    const x2=t.canvas_x||0,       y2=(t.canvas_y||0)+NH/2;
+    const mx=(x1+x2)/2;
+    // Mittelpunkt der Bezier-Kurve (t=0.5 Näherung)
+    const bx=0.125*x1+0.375*mx+0.375*mx+0.125*x2; // vereinfacht: mx
+    const by=0.125*y1+0.375*y1+0.375*y2+0.125*y2; // (y1+y2)/2
+    const midX=mx, midY=(y1+y2)/2;
+
     const g=document.createElementNS('http://www.w3.org/2000/svg','g');
-    g.style.cursor='pointer';
-    // Hit-Bereich (unsichtbar, dicker)
+    g.setAttribute('class','fc2-conn-g');
+
+    // Unsichtbarer dicker Hit-Bereich
     const hit=document.createElementNS('http://www.w3.org/2000/svg','path');
     hit.setAttribute('d',`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
-    hit.setAttribute('stroke','transparent');hit.setAttribute('stroke-width','12');hit.setAttribute('fill','none');
+    hit.setAttribute('stroke','transparent');hit.setAttribute('stroke-width','16');hit.setAttribute('fill','none');hit.style.cursor='pointer';
+
     // Sichtbare Linie
-    const p=document.createElementNS('http://www.w3.org/2000/svg','path');
-    p.setAttribute('d',`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
-    p.setAttribute('stroke',connColor);p.setAttribute('stroke-width','2.5');p.setAttribute('fill','none');
-    p.setAttribute('marker-end','url(#arr2)');p.setAttribute('pointer-events','none');
-    g.appendChild(hit);g.appendChild(p);
-    // Hover-Farbe & Delete-Klick
-    g.addEventListener('mouseenter',()=>p.setAttribute('stroke','#ff5c6c'));
-    g.addEventListener('mouseleave',()=>p.setAttribute('stroke',connColor));
-    g.addEventListener('click',()=>{if(confirm('Verbindung löschen?'))deleteConn(cn);});
+    const line=document.createElementNS('http://www.w3.org/2000/svg','path');
+    line.setAttribute('d',`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+    line.setAttribute('stroke',connColor);line.setAttribute('stroke-width','2.5');
+    line.setAttribute('fill','none');line.setAttribute('marker-end','url(#arr2)');
+    line.setAttribute('pointer-events','none');
+    line.style.transition='stroke .15s';
+
+    // ✕ Badge am Mittelpunkt — initial unsichtbar
+    const delBtn=document.createElementNS('http://www.w3.org/2000/svg','g');
+    delBtn.setAttribute('transform',`translate(${midX},${midY})`);
+    delBtn.style.cursor='pointer';delBtn.style.opacity='0';delBtn.style.transition='opacity .15s';
+    delBtn.innerHTML=`
+      <circle r="9" fill="#ff4d4f" stroke="${dk()?'#1b1e2c':'#fff'}" stroke-width="1.5"/>
+      <line x1="-4" y1="-4" x2="4" y2="4" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+      <line x1="4" y1="-4" x2="-4" y2="4" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+    `;
+
+    g.appendChild(hit);g.appendChild(line);g.appendChild(delBtn);
+
+    // Hover: Linie rot, Badge einblenden
+    g.addEventListener('mouseenter',()=>{
+      line.setAttribute('stroke','#ff4d4f');
+      delBtn.style.opacity='1';
+    });
+    g.addEventListener('mouseleave',()=>{
+      line.setAttribute('stroke',connColor);
+      delBtn.style.opacity='0';
+    });
+
+    // ✕ direkt löschen — kein confirm
+    delBtn.addEventListener('mousedown',e=>{e.stopPropagation();});
+    delBtn.addEventListener('click',e=>{e.stopPropagation();deleteConn(cn);});
+
     svg.appendChild(g);
   });
 }
@@ -331,7 +349,6 @@ async function deleteConn(cn){
   }catch(e){Toast.error('Fehler.');}
 }
 
-// ─── Panel ───────────────────────────────────────────────────────────────────
 function openPanel(step){
   const p=document.getElementById('fc2-panel');if(!p)return;
   const c=C();const t=TYPES[step.step_type]||{i:'?',l:step.step_type};
