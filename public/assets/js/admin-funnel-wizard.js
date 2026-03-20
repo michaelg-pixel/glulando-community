@@ -1,6 +1,6 @@
 /**
- * admin-funnel-wizard.js v1.1 — Funnel KI-Wizard Chat-UI
- * v1.1: FIX page-content statt main-content
+ * admin-funnel-wizard.js v1.2
+ * v1.2: Komplett neues Design — Chat-Bubbles, styled Buttons, Umlaute
  */
 (function () {
     let wizardState = {};
@@ -8,27 +8,28 @@
     let busy = false;
 
     function getMain() {
-        return document.getElementById('page-content') || document.querySelector('.page-content') || document.getElementById('main-content');
+        return document.getElementById('page-content') || document.querySelector('.page-content');
     }
 
     Router.add('/admin/funnels/wizard', async () => {
         Layout.setTitle('Funnel-Wizard');
         const main = getMain();
         if (!main) return;
+        injectStyles();
         main.innerHTML = `
-            <div class="flex flex-col h-full max-w-2xl mx-auto">
-                <div class="flex items-center gap-3 p-4 border-b bg-white">
-                    <button onclick="Router.navigate('/admin/funnels')" class="text-gray-400 hover:text-gray-700">&larr;</button>
+            <div class="fw-wrap">
+                <div class="fw-header">
+                    <button class="fw-back" onclick="Router.navigate('/admin/funnels')">\u2190 Zur\u00fcck</button>
                     <div>
-                        <h2 class="font-semibold text-sm">Funnel-Wizard</h2>
-                        <p class="text-xs text-gray-400" id="wizard-phase-label">Ziel festlegen</p>
+                        <h2 class="fw-title">\u2728 Funnel-Wizard</h2>
+                        <p class="fw-phase" id="wizard-phase-label">Ziel festlegen</p>
                     </div>
                 </div>
-                <div id="wizard-chat" class="flex-1 overflow-y-auto p-4 space-y-4" style="min-height:300px"></div>
-                <div id="wizard-buttons" class="px-4 pb-2 flex flex-wrap gap-2"></div>
-                <div class="p-4 border-t bg-white flex gap-2">
-                    <input id="wizard-input" class="flex-1 border rounded-xl px-4 py-2.5 text-sm" placeholder="Nachricht eingeben..." />
-                    <button id="wizard-send" class="bg-blue-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium">Senden</button>
+                <div class="fw-chat" id="wizard-chat"></div>
+                <div class="fw-btns" id="wizard-buttons"></div>
+                <div class="fw-input-row">
+                    <input class="fw-input" id="wizard-input" placeholder="Nachricht eingeben..." />
+                    <button class="fw-send" id="wizard-send">Senden</button>
                 </div>
             </div>`;
 
@@ -46,14 +47,12 @@
         const chat = document.getElementById('wizard-chat');
         if (!chat) return;
         const div = document.createElement('div');
-        div.className = isBot ? 'flex gap-3 items-start' : 'flex gap-3 items-start justify-end';
-        const bubble = document.createElement('div');
-        bubble.className = isBot
-            ? 'bg-white border rounded-2xl rounded-tl-md px-4 py-3 text-sm max-w-[85%] shadow-sm'
-            : 'bg-blue-600 text-white rounded-2xl rounded-tr-md px-4 py-3 text-sm max-w-[85%]';
-        bubble.innerHTML = formatText(text);
-        if (isBot) div.innerHTML = '<div class="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-sm flex-shrink-0">&#x1F3AF;</div>';
-        div.appendChild(bubble);
+        div.className = isBot ? 'fw-msg fw-msg-bot' : 'fw-msg fw-msg-user';
+        if (isBot) {
+            div.innerHTML = '<div class="fw-avatar">\uD83C\uDFAF</div><div class="fw-bubble fw-bubble-bot">' + formatText(text) + '</div>';
+        } else {
+            div.innerHTML = '<div class="fw-bubble fw-bubble-user">' + formatText(text) + '</div>';
+        }
         chat.appendChild(div);
         chat.scrollTop = chat.scrollHeight;
     }
@@ -69,9 +68,7 @@
         if (!buttons || !buttons.length) return;
         buttons.forEach(b => {
             const btn = document.createElement('button');
-            btn.className = b.primary
-                ? 'bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-blue-700 transition'
-                : 'border border-gray-300 px-4 py-2 rounded-xl text-sm hover:bg-gray-50 transition';
+            btn.className = b.primary ? 'fw-btn fw-btn-primary' : 'fw-btn';
             btn.textContent = b.label;
             btn.onclick = () => { if (busy) return; addMsg(b.label, false); sendToWizard('', b.action); };
             wrap.appendChild(btn);
@@ -84,7 +81,7 @@
         if (!wrap) return;
         options.forEach(opt => {
             const btn = document.createElement('button');
-            btn.className = 'border border-gray-300 px-4 py-2 rounded-xl text-sm hover:bg-gray-50 transition';
+            btn.className = 'fw-btn';
             btn.textContent = typeof opt === 'string' ? opt : opt.label;
             btn.onclick = () => { if (busy) return; const val = typeof opt === 'string' ? opt : opt.value; addMsg(val, false); sendToWizard(val, null); };
             wrap.appendChild(btn);
@@ -113,7 +110,7 @@
             const res = await API.post('/admin/funnels/wizard/chat', {
                 message, action, phase: wizardPhase, state: wizardState,
             });
-            const d = res.data || res;
+            const d = res?.data || res || {};
             wizardState = d.state || wizardState;
             wizardPhase = d.phase || wizardPhase;
             updatePhaseLabel();
@@ -135,16 +132,16 @@
         addMsg('Funnel wird erstellt...', true);
         try {
             const res = await API.post('/admin/funnels/wizard/generate', { state: wizardState });
-            const d = res.data || res;
-            addMsg(`Fertig! Dein Funnel hat **${d.steps} Steps** und ist bereit.\n\nGeschaetzte Credits: **${d.credits} Credits**`, true);
+            const d = res?.data || res || {};
+            addMsg('Fertig! Dein Funnel hat **' + (d.steps||0) + ' Steps** und ist bereit.\n\nGesch\u00e4tzte Credits: **' + (d.credits||0) + ' Credits**', true);
             renderButtons([
-                { label: 'Canvas oeffnen', action: '_open', primary: true },
+                { label: 'Canvas \u00f6ffnen', action: '_open', primary: true },
                 { label: 'Zur Funnel-Liste', action: '_list' },
             ]);
             const wrap = document.getElementById('wizard-buttons');
             if (wrap) {
                 const btns = wrap.querySelectorAll('button');
-                if (btns[0]) btns[0].onclick = () => Router.navigate('/admin/funnels/' + d.funnel_id);
+                if (btns[0]) btns[0].onclick = () => Router.navigate('/admin/funnels/' + (d.funnel_id || d.id));
                 if (btns[1]) btns[1].onclick = () => Router.navigate('/admin/funnels');
             }
         } catch (e) {
@@ -155,11 +152,45 @@
 
     function updatePhaseLabel() {
         const labels = {
-            goal: 'Ziel festlegen', niche: 'Nische waehlen', price: 'Preisrahmen',
+            goal: 'Ziel festlegen', niche: 'Nische w\u00e4hlen', price: 'Preisrahmen',
             phone: 'Telefonie', payment: 'Zahlung', preview: 'Vorschau',
-            confirm: 'Bestaetigung', creating: 'Wird erstellt...',
+            confirm: 'Best\u00e4tigung', creating: 'Wird erstellt...',
         };
         const el = document.getElementById('wizard-phase-label');
         if (el) el.textContent = labels[wizardPhase] || wizardPhase;
+    }
+
+    function injectStyles() {
+        if (document.getElementById('fw-css')) return;
+        const s = document.createElement('style');
+        s.id = 'fw-css';
+        s.textContent = `
+.fw-wrap{display:flex;flex-direction:column;height:calc(100vh - 60px);max-width:680px;margin:0 auto;background:#fff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden}
+.fw-header{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid #e2e8f0;background:#fafbfc}
+.fw-back{background:none;border:none;color:#64748b;cursor:pointer;font-size:14px;padding:4px 8px;border-radius:6px}
+.fw-back:hover{background:#f1f5f9;color:#1e293b}
+.fw-title{font-size:16px;font-weight:700;color:#1e293b;margin:0}
+.fw-phase{font-size:12px;color:#94a3b8;margin:2px 0 0}
+.fw-chat{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:16px}
+.fw-msg{display:flex;gap:10px;align-items:flex-start}
+.fw-msg-user{justify-content:flex-end}
+.fw-avatar{width:32px;height:32px;border-radius:50%;background:#ede9fe;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
+.fw-bubble{max-width:85%;padding:12px 16px;border-radius:16px;font-size:13px;line-height:1.6}
+.fw-bubble-bot{background:#f8fafc;border:1px solid #e2e8f0;border-bottom-left-radius:4px;color:#1e293b}
+.fw-bubble-user{background:#6366f1;color:#fff;border-bottom-right-radius:4px}
+.fw-btns{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 12px}
+.fw-btn{padding:10px 18px;border-radius:10px;border:1.5px solid #e2e8f0;background:#fff;color:#334155;font-size:13px;font-weight:500;cursor:pointer;transition:all .15s}
+.fw-btn:hover{border-color:#6366f1;color:#6366f1;background:#f5f3ff}
+.fw-btn-primary{background:#6366f1;color:#fff;border-color:#6366f1}
+.fw-btn-primary:hover{background:#4f46e5;border-color:#4f46e5}
+.fw-input-row{display:flex;gap:8px;padding:16px 20px;border-top:1px solid #e2e8f0;background:#fafbfc}
+.fw-input{flex:1;padding:10px 16px;border:1.5px solid #e2e8f0;border-radius:10px;font-size:13px;outline:none;font-family:inherit}
+.fw-input:focus{border-color:#6366f1}
+.fw-send{padding:10px 20px;border-radius:10px;border:none;background:#6366f1;color:#fff;font-size:13px;font-weight:600;cursor:pointer}
+.fw-send:hover{background:#4f46e5}
+.fw-send:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:768px){.fw-wrap{height:calc(100vh - 52px);border-radius:0;border:none}}
+`;
+        document.head.appendChild(s);
     }
 })();
