@@ -1,5 +1,6 @@
 /**
- * admin-funnel-canvas.js v1.0 — Funnel Canvas Editor
+ * admin-funnel-canvas.js v1.1 — Funnel Canvas Editor
+ * v1.1: Fullscreen-Modus wie LP Builder (Sidebar + Topbar weg)
  * Visueller Node-Editor: Drag, Connect, Side-Panel
  * Mobile: vertikale Step-Liste
  */
@@ -28,23 +29,65 @@
         note: '&#x1F4DD;', tag: '&#x1F3F7;&#xFE0F;',
     };
 
+    // ─── Fullscreen Helpers ─────────────────────────
+    function enterFullscreen() {
+        const sidebar = document.querySelector('.sidebar');
+        const topbar = document.querySelector('.topbar');
+        const mainContent = document.querySelector('.main-content');
+        const pageContent = document.querySelector('.page-content');
+        if (sidebar) sidebar.style.display = 'none';
+        if (topbar) topbar.style.display = 'none';
+        if (mainContent) { mainContent.style.marginLeft = '0'; mainContent.style.width = '100%'; }
+        if (pageContent) { pageContent.style.padding = '0'; pageContent.style.maxWidth = 'none'; }
+    }
+
+    function exitFullscreen() {
+        const sidebar = document.querySelector('.sidebar');
+        const topbar = document.querySelector('.topbar');
+        const mainContent = document.querySelector('.main-content');
+        const pageContent = document.querySelector('.page-content');
+        if (sidebar) sidebar.style.display = '';
+        if (topbar) topbar.style.display = '';
+        if (mainContent) { mainContent.style.marginLeft = ''; mainContent.style.width = ''; }
+        if (pageContent) { pageContent.style.padding = ''; pageContent.style.maxWidth = ''; }
+    }
+
     Router.add('/admin/funnels/:id', async (params) => {
         Layout.setTitle('Funnel Editor');
+
+        // Fullscreen aktivieren
+        enterFullscreen();
+
+        // Cleanup bei Navigation
+        if (Router._funnelCleanup) Router._funnelCleanup();
+        Router._funnelCleanup = exitFullscreen;
+        window.addEventListener('popstate', function onPop() {
+            exitFullscreen();
+            window.removeEventListener('popstate', onPop);
+            Router._funnelCleanup = null;
+        }, { once: true });
+
         const main = document.getElementById('main-content');
-        main.innerHTML = `<div class="flex flex-col h-full" id="funnel-editor">
-            <div id="funnel-toolbar" class="flex items-center gap-2 p-3 border-b bg-white flex-wrap">
-                <button onclick="Router.navigate('/admin/funnels')" class="text-sm text-gray-500 hover:text-gray-700">&larr; Zurueck</button>
-                <h2 id="funnel-title" class="font-semibold text-sm truncate flex-1"></h2>
+        main.innerHTML = `<div class="flex flex-col" style="height:100dvh" id="funnel-editor">
+            <div id="funnel-toolbar" class="flex items-center gap-2 p-3 border-b bg-white flex-wrap" style="flex-shrink:0">
+                <button id="btn-funnel-back" class="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1">&larr; <span class="hidden sm:inline">Zurueck</span></button>
+                <h2 id="funnel-title" class="font-semibold text-sm truncate flex-1 min-w-0"></h2>
                 <button id="btn-add-step" class="bg-blue-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium">+ Node</button>
                 <button id="btn-save-pos" class="border px-3 py-1.5 rounded-lg text-xs hover:bg-gray-50">Speichern</button>
                 <select id="funnel-status" class="border rounded-lg text-xs px-2 py-1.5"></select>
             </div>
-            <div id="canvas-wrap" class="flex-1 relative overflow-auto bg-gray-50" style="min-height:400px">
+            <div id="canvas-wrap" class="flex-1 relative overflow-auto bg-gray-50" style="min-height:0">
                 <svg id="conn-svg" class="absolute inset-0 w-full h-full pointer-events-none" style="z-index:1"></svg>
                 <div id="canvas-nodes" class="absolute inset-0" style="z-index:2"></div>
             </div>
             <div id="mobile-steps" class="hidden"></div>
         </div>`;
+
+        document.getElementById('btn-funnel-back').onclick = () => {
+            exitFullscreen();
+            Router._funnelCleanup = null;
+            Router.navigate('/admin/funnels');
+        };
 
         await loadFunnel(params.id);
         document.getElementById('btn-add-step').onclick = showAddNodeModal;
@@ -60,9 +103,8 @@
             conns = funnel.connections || [];
             document.getElementById('funnel-title').textContent = funnel.title;
             renderStatusSelect();
-            renderCanvas();
-            renderMobileList();
-        } catch (e) { Toast.error('Funnel nicht gefunden.'); Router.navigate('/admin/funnels'); }
+            if (window.innerWidth <= 768) { renderMobileList(); } else { renderCanvas(); }
+        } catch (e) { Toast.error('Funnel nicht gefunden.'); exitFullscreen(); Router.navigate('/admin/funnels'); }
     }
 
     function renderStatusSelect() {
@@ -87,6 +129,8 @@
     // ─── Canvas Rendering ───────────────────────────
 
     function renderCanvas() {
+        document.getElementById('canvas-wrap').classList.remove('hidden');
+        document.getElementById('mobile-steps').classList.add('hidden');
         const container = document.getElementById('canvas-nodes');
         container.innerHTML = '';
         steps.forEach(s => {
@@ -103,11 +147,9 @@
                 <div class="px-3 py-2 text-xs font-medium text-gray-700 truncate">${H.esc(s.title)}</div>
                 <div class="absolute -bottom-3 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full border-2 border-white bg-gray-300 conn-target" data-step-id="${s.id}"></div>`;
 
-            // Drag
             node.addEventListener('mousedown', e => startDrag(e, s, node));
             node.addEventListener('touchstart', e => startDrag(e, s, node), { passive: false });
 
-            // Connect button
             node.querySelector('.conn-btn').addEventListener('click', e => {
                 e.stopPropagation();
                 if (connectFrom === s.id) { connectFrom = null; Toast.info('Verbindung abgebrochen.'); return; }
@@ -115,7 +157,6 @@
                 Toast.info('Klicke auf Ziel-Node...');
             });
 
-            // Click to select / connect
             node.addEventListener('click', e => {
                 if (e.target.closest('.conn-btn')) return;
                 if (connectFrom && connectFrom !== s.id) {
@@ -135,14 +176,16 @@
         if (e.target.closest('.conn-btn')) return;
         e.preventDefault();
         const pt = e.touches ? e.touches[0] : e;
+        const wrap = document.getElementById('canvas-wrap');
+        const rect = wrap.getBoundingClientRect();
         dragStep = step;
-        dragOff = { x: pt.clientX - step.canvas_x, y: pt.clientY - step.canvas_y };
+        dragOff = { x: pt.clientX - step.canvas_x + wrap.scrollLeft - rect.left, y: pt.clientY - step.canvas_y + wrap.scrollTop - rect.top };
         node.style.zIndex = 10;
         node.style.cursor = 'grabbing';
         const onMove = ev => {
             const p = ev.touches ? ev.touches[0] : ev;
-            step.canvas_x = snap(p.clientX - dragOff.x);
-            step.canvas_y = snap(Math.max(0, p.clientY - dragOff.y));
+            step.canvas_x = snap(p.clientX - rect.left + wrap.scrollLeft - dragOff.x);
+            step.canvas_y = snap(Math.max(0, p.clientY - rect.top + wrap.scrollTop - dragOff.y));
             node.style.left = step.canvas_x + 'px';
             node.style.top = step.canvas_y + 'px';
             drawConnections();
@@ -163,7 +206,16 @@
 
     function drawConnections() {
         const svg = document.getElementById('conn-svg');
-        svg.innerHTML = '';
+        if (!svg) return;
+        // Defs nur einmal
+        if (!svg.querySelector('defs')) {
+            const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+            defs.innerHTML = '<marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#94A3B8"/></marker>';
+            svg.appendChild(defs);
+        }
+        // Alte Pfade entfernen (nicht defs)
+        svg.querySelectorAll('path, text').forEach(el => el.remove());
+
         conns.forEach(c => {
             const from = steps.find(s => s.id === c.from_step_id);
             const to = steps.find(s => s.id === c.to_step_id);
@@ -182,29 +234,23 @@
                 const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
                 txt.setAttribute('x', (x1 + x2) / 2); txt.setAttribute('y', midY - 6);
                 txt.setAttribute('text-anchor', 'middle');
-                txt.setAttribute('class', 'text-[10px] fill-gray-400');
+                txt.setAttribute('fill', '#94A3B8');
+                txt.setAttribute('font-size', '10');
                 txt.textContent = c.label;
                 svg.appendChild(txt);
             }
         });
-        // Arrow marker
-        if (!svg.querySelector('defs')) {
-            const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
-            defs.innerHTML = '<marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#94A3B8"/></marker>';
-            svg.prepend(defs);
-        }
     }
 
     // ─── Mobile Step-Liste ──────────────────────────
 
     function renderMobileList() {
         const el = document.getElementById('mobile-steps');
-        if (window.innerWidth > 768) { el.classList.add('hidden'); return; }
         el.classList.remove('hidden');
         document.getElementById('canvas-wrap').classList.add('hidden');
-        el.className = 'p-4 space-y-2';
-        el.innerHTML = steps.map(s => `
-            <div class="bg-white rounded-xl border p-3 flex items-center gap-3" data-sid="${s.id}" onclick="window._showStepPanel && window._showStepPanel(${s.id})">
+        el.className = 'flex-1 overflow-y-auto p-4 space-y-2';
+        el.innerHTML = steps.length ? steps.map(s => `
+            <div class="bg-white rounded-xl border p-3 flex items-center gap-3 active:bg-gray-50" data-sid="${s.id}">
                 <span class="text-xl">${NODE_ICONS[s.step_type] || ''}</span>
                 <div class="flex-1 min-w-0">
                     <div class="text-sm font-medium truncate">${H.esc(s.title)}</div>
@@ -212,7 +258,10 @@
                 </div>
                 <span class="text-gray-300">&rarr;</span>
             </div>
-        `).join('');
+        `).join('') : '<p class="text-center text-gray-400 py-8">Noch keine Steps</p>';
+        el.querySelectorAll('[data-sid]').forEach(card => {
+            card.onclick = () => { const s = steps.find(x => x.id == card.dataset.sid); if (s) showStepPanel(s); };
+        });
     }
 
     // ─── Side Panel ─────────────────────────────────
@@ -265,7 +314,6 @@
             } catch (e) { Toast.error('Fehler.'); }
         };
     }
-    window._showStepPanel = id => { const s = steps.find(x => x.id === id); if (s) showStepPanel(s); };
 
     // ─── Add Node Modal ─────────────────────────────
 
