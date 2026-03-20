@@ -1,8 +1,8 @@
 /**
- * admin-funnel-wizard.js v1.4
- * v1.4: Vollstaendig responsive — Mobile-First, safe-area, Keyboard-Handling
+ * admin-funnel-wizard.js v1.5
+ * v1.5: Zeigt KI-Content-Pipeline Ergebnis (Texte + Bilder) im Chat
+ * v1.4: Vollstaendig responsive
  * v1.3: Mikrofon-Button (Web Speech API)
- * v1.2: Chat-Bubbles, styled Buttons, Umlaute
  */
 (function () {
     let wizardState = {};
@@ -55,17 +55,10 @@
         document.getElementById('wizard-input').addEventListener('keydown', e => {
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
         });
-
-        // Mobile: Scroll chat when keyboard opens
         const inp = document.getElementById('wizard-input');
-        if (inp) {
-            inp.addEventListener('focus', () => {
-                setTimeout(() => {
-                    const chat = document.getElementById('wizard-chat');
-                    if (chat) chat.scrollTop = chat.scrollHeight;
-                }, 300);
-            });
-        }
+        if (inp) inp.addEventListener('focus', () => {
+            setTimeout(() => { const c = document.getElementById('wizard-chat'); if (c) c.scrollTop = c.scrollHeight; }, 300);
+        });
 
         wizardState = {};
         wizardPhase = 'goal';
@@ -82,51 +75,25 @@
         recognition.lang = 'de-DE';
         recognition.continuous = false;
         recognition.interimResults = true;
-
         recognition.onresult = (e) => {
             const input = document.getElementById('wizard-input');
             if (!input) return;
-            let transcript = '';
-            for (let i = e.resultIndex; i < e.results.length; i++) {
-                transcript += e.results[i][0].transcript;
-            }
-            input.value = transcript;
+            let t = '';
+            for (let i = e.resultIndex; i < e.results.length; i++) t += e.results[i][0].transcript;
+            input.value = t;
         };
-        recognition.onend = () => { stopRecUI(); };
-        recognition.onerror = (e) => {
-            stopRecUI();
-            if (e.error === 'not-allowed') {
-                Toast?.show?.('Mikrofon-Zugriff nicht erlaubt', 'error');
-            }
-        };
+        recognition.onend = () => stopRecUI();
+        recognition.onerror = (e) => { stopRecUI(); if (e.error === 'not-allowed') Toast?.show?.('Mikrofon-Zugriff nicht erlaubt', 'error'); };
     }
 
     function toggleVoice() {
         if (!recognition) return;
-        if (isRecording) {
-            recognition.stop();
-            stopRecUI();
-            sendMessage();
-        } else {
-            try { recognition.start(); startRecUI(); }
-            catch (e) { stopRecUI(); }
-        }
+        if (isRecording) { recognition.stop(); stopRecUI(); sendMessage(); }
+        else { try { recognition.start(); startRecUI(); } catch(e) { stopRecUI(); } }
     }
-
-    function startRecUI() {
-        isRecording = true;
-        const mic = document.getElementById('wizard-mic');
-        if (mic) mic.classList.add('fw-mic-active');
-    }
-    function stopRecUI() {
-        isRecording = false;
-        const mic = document.getElementById('wizard-mic');
-        if (mic) mic.classList.remove('fw-mic-active');
-    }
-    function hideMic() {
-        const mic = document.getElementById('wizard-mic');
-        if (mic) mic.style.display = 'none';
-    }
+    function startRecUI() { isRecording = true; document.getElementById('wizard-mic')?.classList.add('fw-mic-active'); }
+    function stopRecUI() { isRecording = false; document.getElementById('wizard-mic')?.classList.remove('fw-mic-active'); }
+    function hideMic() { const m = document.getElementById('wizard-mic'); if (m) m.style.display = 'none'; }
 
     /* ── Chat Logic ─────────────────────────────── */
 
@@ -135,57 +102,44 @@
         if (!chat) return;
         const div = document.createElement('div');
         div.className = isBot ? 'fw-msg fw-msg-bot' : 'fw-msg fw-msg-user';
-        if (isBot) {
-            div.innerHTML = '<div class="fw-avatar">&#127919;</div><div class="fw-bubble fw-bubble-bot">' + formatText(text) + '</div>';
-        } else {
-            div.innerHTML = '<div class="fw-bubble fw-bubble-user">' + formatText(text) + '</div>';
-        }
+        div.innerHTML = isBot
+            ? '<div class="fw-avatar">&#127919;</div><div class="fw-bubble fw-bubble-bot">' + fmt(text) + '</div>'
+            : '<div class="fw-bubble fw-bubble-user">' + fmt(text) + '</div>';
         chat.appendChild(div);
         chat.scrollTop = chat.scrollHeight;
+        return div;
     }
 
-    function formatText(t) {
-        return (t || '').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
-    }
+    function fmt(t) { return (t||'').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>'); }
 
     function renderButtons(buttons) {
-        const wrap = document.getElementById('wizard-buttons');
-        if (!wrap) return;
-        wrap.innerHTML = '';
-        if (!buttons || !buttons.length) return;
+        const w = document.getElementById('wizard-buttons'); if (!w) return; w.innerHTML = '';
+        if (!buttons?.length) return;
         buttons.forEach(b => {
             const btn = document.createElement('button');
             btn.className = b.primary ? 'fw-btn fw-btn-primary' : 'fw-btn';
             btn.textContent = b.label;
             btn.onclick = () => { if (busy) return; addMsg(b.label, false); sendToWizard('', b.action); };
-            wrap.appendChild(btn);
+            w.appendChild(btn);
         });
     }
 
     function renderOptions(options) {
-        if (!options || !options.length) return;
-        const wrap = document.getElementById('wizard-buttons');
-        if (!wrap) return;
+        if (!options?.length) return;
+        const w = document.getElementById('wizard-buttons'); if (!w) return;
         options.forEach(opt => {
             const btn = document.createElement('button');
             btn.className = 'fw-btn';
             btn.textContent = typeof opt === 'string' ? opt : opt.label;
-            btn.onclick = () => {
-                if (busy) return;
-                const val = typeof opt === 'string' ? opt : opt.value;
-                addMsg(val, false);
-                sendToWizard(val, null);
-            };
-            wrap.appendChild(btn);
+            btn.onclick = () => { if (busy) return; const v = typeof opt === 'string' ? opt : opt.value; addMsg(v, false); sendToWizard(v, null); };
+            w.appendChild(btn);
         });
     }
 
     async function sendMessage() {
         if (busy) return;
-        const input = document.getElementById('wizard-input');
-        if (!input) return;
-        const msg = input.value.trim();
-        if (!msg) return;
+        const input = document.getElementById('wizard-input'); if (!input) return;
+        const msg = input.value.trim(); if (!msg) return;
         input.value = '';
         addMsg(msg, false);
         await sendToWizard(msg, null);
@@ -193,39 +147,40 @@
 
     async function sendToWizard(message, action) {
         busy = true;
-        const wb = document.getElementById('wizard-buttons');
-        if (wb) wb.innerHTML = '';
-        const sendBtn = document.getElementById('wizard-send');
-        if (sendBtn) sendBtn.disabled = true;
-
+        const wb = document.getElementById('wizard-buttons'); if (wb) wb.innerHTML = '';
+        const sb = document.getElementById('wizard-send'); if (sb) sb.disabled = true;
         try {
-            const res = await API.post('/admin/funnels/wizard/chat', {
-                message, action, phase: wizardPhase, state: wizardState,
-            });
+            const res = await API.post('/admin/funnels/wizard/chat', { message, action, phase: wizardPhase, state: wizardState });
             const d = res?.data || res || {};
             wizardState = d.state || wizardState;
             wizardPhase = d.phase || wizardPhase;
             updatePhaseLabel();
-
             if (d.reply) addMsg(d.reply, true);
             if (d.buttons) renderButtons(d.buttons);
             if (d.options) renderOptions(d.options);
             if (d.auto_action) { setTimeout(() => sendToWizard('', d.auto_action), 500); return; }
-            if (d.trigger_create) { await createFunnel(); }
+            if (d.trigger_create) await createFunnel();
         } catch (e) {
             addMsg('Etwas ist schiefgelaufen. Bitte versuch es nochmal.', true);
-        } finally {
-            busy = false;
-            if (sendBtn) sendBtn.disabled = false;
-        }
+        } finally { busy = false; if (sb) sb.disabled = false; }
     }
 
     async function createFunnel() {
-        addMsg('Funnel wird erstellt...', true);
+        addMsg('Funnel-Struktur wird erstellt...', true);
+        const progress = addMsg('KI generiert Texte und Bilder...', true);
+        if (progress) progress.querySelector('.fw-bubble')?.classList.add('fw-generating');
         try {
             const res = await API.post('/admin/funnels/wizard/generate', { state: wizardState });
             const d = res?.data || res || {};
-            addMsg('Fertig! Dein Funnel hat **' + (d.steps||0) + ' Steps** und ist bereit.\n\nCredits: **' + (d.credits||0) + ' Credits**', true);
+            if (progress) progress.remove();
+            const pages = d.pages_enriched || 0;
+            const imgs = d.images_generated || 0;
+            let summary = 'Dein Funnel ist fertig!\n\n';
+            summary += '**' + (d.steps||0) + ' Steps** erstellt\n';
+            if (pages > 0) summary += '**' + pages + ' Seiten** mit KI-Texten optimiert\n';
+            if (imgs > 0) summary += '**' + imgs + ' Bilder** von der KI generiert\n';
+            summary += '\nCredits: **' + (d.credits||0) + '**';
+            addMsg(summary, true);
             renderButtons([
                 { label: 'Canvas oeffnen', action: '_open', primary: true },
                 { label: 'Zur Funnel-Liste', action: '_list' },
@@ -237,27 +192,24 @@
                 if (btns[1]) btns[1].onclick = () => Router.navigate('/admin/funnels');
             }
         } catch (e) {
+            if (progress) progress.remove();
             addMsg('Fehler beim Erstellen. Bitte erneut versuchen.', true);
             renderButtons([{ label: 'Nochmal', action: 'create', primary: true }]);
         }
     }
 
     function updatePhaseLabel() {
-        const labels = {
-            goal: 'Ziel festlegen', niche: 'Nische waehlen', price: 'Preisrahmen',
-            phone: 'Telefonie', payment: 'Zahlung', preview: 'Vorschau',
-            confirm: 'Bestaetigung', creating: 'Wird erstellt...',
-        };
+        const labels = { goal:'Ziel festlegen', niche:'Nische waehlen', price:'Preisrahmen',
+            phone:'Telefonie', payment:'Zahlung', preview:'Vorschau',
+            confirm:'Bestaetigung', creating:'Wird erstellt...' };
         const el = document.getElementById('wizard-phase-label');
         if (el) el.textContent = labels[wizardPhase] || wizardPhase;
     }
 
     function injectStyles() {
         if (document.getElementById('fw-css')) return;
-        const s = document.createElement('style');
-        s.id = 'fw-css';
+        const s = document.createElement('style'); s.id = 'fw-css';
         s.textContent = `
-/* ── Base (Desktop) ──────────────────── */
 .fw-wrap{display:flex;flex-direction:column;height:calc(100vh - 60px);max-width:680px;margin:0 auto;background:#fff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;position:relative}
 .fw-header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid #e2e8f0;background:#fafbfc;flex-shrink:0}
 .fw-header-text{min-width:0}
@@ -272,6 +224,9 @@
 .fw-bubble{max-width:80%;padding:12px 16px;border-radius:16px;font-size:14px;line-height:1.6;word-break:break-word}
 .fw-bubble-bot{background:#f8fafc;border:1px solid #e2e8f0;border-bottom-left-radius:4px;color:#1e293b}
 .fw-bubble-user{background:#6366f1;color:#fff;border-bottom-right-radius:4px}
+.fw-generating{position:relative;overflow:hidden}
+.fw-generating::after{content:'';position:absolute;bottom:0;left:0;width:40%;height:2px;background:linear-gradient(90deg,transparent,#6366f1,transparent);animation:fw-gen 1.5s ease infinite}
+@keyframes fw-gen{0%{left:-40%}100%{left:100%}}
 .fw-btns{display:flex;flex-wrap:wrap;gap:8px;padding:4px 20px 12px;flex-shrink:0}
 .fw-btn{padding:10px 18px;border-radius:10px;border:1.5px solid #e2e8f0;background:#fff;color:#334155;font-size:13px;font-weight:500;cursor:pointer;transition:all .15s;-webkit-tap-highlight-color:transparent;line-height:1.3}
 .fw-btn:hover{border-color:#6366f1;color:#6366f1;background:#f5f3ff}
@@ -290,43 +245,25 @@
 .fw-send:disabled{opacity:.5;cursor:not-allowed}
 @keyframes fw-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}
 @keyframes fw-fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-
-/* ── Tablet ──────────────────────────── */
 @media(max-width:768px){
 .fw-wrap{height:calc(100dvh - 52px);border-radius:0;border:none;max-width:100%}
-.fw-header{padding:12px 16px;gap:10px}
-.fw-title{font-size:15px}
-.fw-chat{padding:16px 14px;gap:14px}
-.fw-bubble{max-width:88%;font-size:14px;padding:10px 14px}
+.fw-header{padding:12px 16px;gap:10px}.fw-title{font-size:15px}
+.fw-chat{padding:16px 14px;gap:14px}.fw-bubble{max-width:88%;font-size:14px;padding:10px 14px}
 .fw-avatar{width:28px;height:28px;font-size:14px}
 .fw-btns{padding:4px 14px 10px;gap:8px;flex-wrap:wrap}
 .fw-btn{padding:10px 16px;font-size:13px;min-height:44px;flex:0 1 auto}
-.fw-input-row{padding:10px 14px;gap:8px}
-.fw-input{padding:10px 12px;font-size:16px}
+.fw-input-row{padding:10px 14px;gap:8px}.fw-input{padding:10px 12px;font-size:16px}
 .fw-mic,.fw-send{width:44px;height:44px}
 }
-
-/* ── Mobile Small (< 480px) ─────────── */
 @media(max-width:480px){
-.fw-wrap{height:calc(100dvh - 48px)}
-.fw-header{padding:10px 12px;gap:8px}
-.fw-title{font-size:14px}
-.fw-phase{font-size:11px}
-.fw-chat{padding:12px 10px;gap:10px}
-.fw-msg{gap:8px}
-.fw-avatar{width:26px;height:26px;font-size:13px}
+.fw-wrap{height:calc(100dvh - 48px)}.fw-header{padding:10px 12px;gap:8px}.fw-title{font-size:14px}.fw-phase{font-size:11px}
+.fw-chat{padding:12px 10px;gap:10px}.fw-msg{gap:8px}.fw-avatar{width:26px;height:26px;font-size:13px}
 .fw-bubble{max-width:90%;padding:10px 12px;font-size:13px;border-radius:14px}
-.fw-btns{padding:4px 10px 8px;gap:6px}
-.fw-btn{padding:9px 14px;font-size:12px;min-height:42px;border-radius:8px}
+.fw-btns{padding:4px 10px 8px;gap:6px}.fw-btn{padding:9px 14px;font-size:12px;min-height:42px;border-radius:8px}
 .fw-input-row{padding:8px 10px;gap:6px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
-.fw-input{padding:10px;font-size:16px;border-radius:8px}
-.fw-mic,.fw-send{width:42px;height:42px;border-radius:8px}
+.fw-input{padding:10px;font-size:16px;border-radius:8px}.fw-mic,.fw-send{width:42px;height:42px;border-radius:8px}
 }
-
-/* ── iPhone safe area ────────────────── */
-@supports(padding-bottom:env(safe-area-inset-bottom)){
-.fw-input-row{padding-bottom:max(10px,env(safe-area-inset-bottom))}
-}
+@supports(padding-bottom:env(safe-area-inset-bottom)){.fw-input-row{padding-bottom:max(10px,env(safe-area-inset-bottom))}}
 `;
         document.head.appendChild(s);
     }
