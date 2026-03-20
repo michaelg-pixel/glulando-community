@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Funnel Controller v1.6.1
+ * glulando.de — Funnel Controller v1.7
+ * v1.7: Dankeseite-URL (thankyou_url) in Funnel-Liste + show()
  * v1.6.1: FIX custom_domains hat 'verified' statt 'status'
  * v1.6: Entry-URL (erste Seite) in Funnel-Liste + show()
  */
@@ -31,17 +32,22 @@ class FunnelController
         );
 
         $entryMap = $this->loadEntryPages($webapp->id);
+        $tyMap = $this->loadThankYouPages($webapp->id);
         $baseUrl = $this->getBaseUrl($webapp);
 
         $cs = new FunnelCreditService();
         $balance = $cs->check($webapp->id, 0)['balance'];
 
-        $formatted = array_map(function($f) use ($entryMap, $baseUrl) {
+        $formatted = array_map(function($f) use ($entryMap, $tyMap, $baseUrl) {
             $data = $this->fmt($f);
             $entry = $entryMap[$f->id] ?? null;
             $data['entry_slug'] = $entry->slug ?? null;
             $data['entry_page_id'] = $entry->page_id ?? null;
             $data['entry_url'] = $entry ? $baseUrl . '/p/' . $entry->slug : null;
+            $ty = $tyMap[$f->id] ?? null;
+            $data['thankyou_slug'] = $ty->slug ?? null;
+            $data['thankyou_page_id'] = $ty->page_id ?? null;
+            $data['thankyou_url'] = $ty ? $baseUrl . '/p/' . $ty->slug : null;
             return $data;
         }, $funnels);
 
@@ -57,10 +63,14 @@ class FunnelController
         $data = $this->fmt($funnel);
 
         $entryMap = $this->loadEntryPages($wid, $funnel->id);
+        $tyMap = $this->loadThankYouPages($wid, $funnel->id);
         $baseUrl = $this->getBaseUrl($this->webapp());
         $entry = $entryMap[$funnel->id] ?? null;
         $data['entry_slug'] = $entry->slug ?? null;
         $data['entry_url'] = $entry ? $baseUrl . '/p/' . $entry->slug : null;
+        $ty = $tyMap[$funnel->id] ?? null;
+        $data['thankyou_slug'] = $ty->slug ?? null;
+        $data['thankyou_url'] = $ty ? $baseUrl . '/p/' . $ty->slug : null;
 
         $data['steps'] = array_map([$this, 'fmtStep'], $steps);
         $data['connections'] = array_map(fn($c) => [
@@ -202,6 +212,29 @@ class FunnelController
         $map = [];
         foreach ($rows as $r) {
             $fid = (int)$r->funnel_id;
+            if (!isset($map[$fid])) $map[$fid] = $r;
+        }
+        return $map;
+    }
+
+    /**
+     * Dankeseiten laden — sucht Steps mit step_type 'thankyou' und deren verknuepfte Landing Pages
+     */
+    private function loadThankYouPages(int $wid, ?int $funnelId = null): array
+    {
+        $sql = "SELECT fs.funnel_id, lp.slug, lp.id AS page_id
+                FROM funnel_steps fs
+                JOIN landing_pages lp ON lp.id = fs.linked_page_id
+                WHERE fs.step_type = 'thankyou' AND lp.slug IS NOT NULL
+                AND fs.funnel_id IN (SELECT id FROM funnels WHERE webapp_id = ?)";
+        $params = [$wid];
+        if ($funnelId) { $sql .= " AND fs.funnel_id = ?"; $params[] = $funnelId; }
+        $sql .= " ORDER BY fs.funnel_id, fs.step_order ASC";
+        $rows = $this->db->query($sql, $params);
+        $map = [];
+        foreach ($rows as $r) {
+            $fid = (int)$r->funnel_id;
+            // Erste Dankeseite pro Funnel nehmen
             if (!isset($map[$fid])) $map[$fid] = $r;
         }
         return $map;
