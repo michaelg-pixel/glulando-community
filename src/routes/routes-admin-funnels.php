@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Funnel Builder Routes v2.3
- * v2.3: + FunnelStepStatsController (live tracking, KI drop-off insight)
+ * glulando — Funnel Builder Routes v2.4
+ * v2.4: + FunnelSplitTestController (A/B Split-Test)
  */
 
 use Glulando\Controllers\FunnelController;
@@ -13,6 +13,7 @@ use Glulando\Controllers\FunnelPushController;
 use Glulando\Controllers\FunnelAnalysisController;
 use Glulando\Controllers\FunnelExtController;
 use Glulando\Controllers\FunnelStepStatsController;
+use Glulando\Controllers\FunnelSplitTestController;
 
 return function ($r) {
     $r->get('/funnels', [FunnelController::class, 'index']);
@@ -30,7 +31,7 @@ return function ($r) {
     $r->get('/funnels/{id}/stats', [FunnelController::class, 'stats']);
     $r->get('/funnels/{id}/health', [FunnelExtController::class, 'health']);
 
-    // Live Step-Tracking (statisch VOR {stepId}-Wildcard)
+    // Live Step-Tracking
     $r->get('/funnels/{id}/steps/live', [FunnelStepStatsController::class, 'liveStats']);
 
     $r->post('/funnels/{id}/steps', [FunnelStepController::class, 'addStep']);
@@ -41,6 +42,11 @@ return function ($r) {
 
     $r->post('/funnels/{id}/connections', [FunnelStepController::class, 'addConnection']);
     $r->delete('/funnels/{id}/connections/{connId}', [FunnelStepController::class, 'deleteConnection']);
+
+    // A/B Split-Test — statisch VOR Wildcard
+    $r->post('/funnels/{id}/split-tests/{stepId}/winner', [FunnelSplitTestController::class, 'setWinner']);
+    $r->get('/funnels/{id}/split-tests/{stepId}', [FunnelSplitTestController::class, 'get']);
+    $r->post('/funnels/{id}/split-tests/{stepId}', [FunnelSplitTestController::class, 'save']);
 
     $r->get('/funnels/{id}/emails', [FunnelEmailController::class, 'list']);
     $r->post('/funnels/{id}/emails', [FunnelEmailController::class, 'create']);
