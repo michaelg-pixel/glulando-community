@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Funnel Builder Routes v2.7
+ * glulando — Funnel Builder Routes v2.8
+ * v2.8: + Autoresponder-Data Endpoint, Step Email-Config
  * v2.7: + Automation Engine (trigger, leads, cron)
- * v2.6: + GET step Endpoint
  */
 
 use Glulando\Controllers\FunnelController;
@@ -20,6 +20,9 @@ use Glulando\Controllers\FunnelAutomationController;
 return function ($r) {
     $r->get('/funnels', [FunnelController::class, 'index']);
     $r->post('/funnels', [FunnelController::class, 'create']);
+
+    // Autoresponder-Daten (statisch VOR Wildcard!)
+    $r->get('/autoresponder/data', [FunnelEmailController::class, 'autoresponderData']);
 
     $r->post('/funnels/wizard/chat', [FunnelWizardController::class, 'chat']);
     $r->post('/funnels/wizard/generate', [FunnelWizardController::class, 'generate']);
@@ -46,6 +49,11 @@ return function ($r) {
     $r->post('/funnels/{id}/steps', [FunnelStepController::class, 'addStep']);
     $r->post('/funnels/{id}/steps/reorder', [FunnelStepController::class, 'reorder']);
     $r->post('/funnels/{id}/steps/positions', [FunnelStepController::class, 'savePositions']);
+
+    // Email-Config pro Step (statisch VOR Wildcard stepId!)
+    $r->get('/funnels/{id}/steps/{stepId}/email-config', [FunnelEmailController::class, 'getStepConfig']);
+    $r->patch('/funnels/{id}/steps/{stepId}/email-config', [FunnelEmailController::class, 'saveStepConfig']);
+
     $r->get('/funnels/{id}/steps/{stepId}', [FunnelStepController::class, 'getStep']);
     $r->patch('/funnels/{id}/steps/{stepId}', [FunnelStepController::class, 'updateStep']);
     $r->delete('/funnels/{id}/steps/{stepId}', [FunnelStepController::class, 'deleteStep']);
