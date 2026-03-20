@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Funnel Controller v1.3
- * v1.3: variant in connection output, duplicate copies variant, stats improved
+ * glulando.de — Funnel Controller v1.4
+ * v1.4: Credit-Check bei activate + duplicate
  */
 
 namespace Glulando\Controllers;
@@ -9,6 +9,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\FunnelTemplateService;
+use Glulando\Services\FunnelCreditService;
 
 class FunnelController
 {
@@ -27,12 +28,16 @@ class FunnelController
              FROM funnels f WHERE f.webapp_id = ? ORDER BY f.updated_at DESC",
             [$webapp->id]
         );
-        Response::success(['funnels' => array_map([$this, 'fmt'], $funnels), 'count' => count($funnels)]);
+        // Balance mitliefern fuer Frontend
+        $cs = new FunnelCreditService();
+        $balance = $cs->check($webapp->id, 0)['balance'];
+        Response::success(['funnels' => array_map([$this, 'fmt'], $funnels), 'count' => count($funnels), 'credits_balance' => $balance]);
     }
 
     public function show(array $params = []): void
     {
         $funnel = $this->load($params);
+        $wid = $this->webapp()->id;
         $steps = $this->db->query("SELECT * FROM funnel_steps WHERE funnel_id = ? ORDER BY step_order ASC", [$funnel->id]);
         $connections = $this->db->query("SELECT * FROM funnel_connections WHERE funnel_id = ?", [$funnel->id]);
         $data = $this->fmt($funnel);
@@ -42,6 +47,9 @@ class FunnelController
             'label' => $c->label, 'condition_type' => $c->condition_type, 'condition_value' => $c->condition_value,
             'variant' => $c->variant ?? null,
         ], $connections);
+        // Credit-Info mitliefern
+        $cs = new FunnelCreditService();
+        $data['credits'] = $cs->preview($funnel->id, $wid);
         Response::success(['funnel' => $data]);
     }
 
@@ -60,13 +68,8 @@ class FunnelController
         $id = $this->db->insert(
             "INSERT INTO funnels (webapp_id, title, description, template_type, status, settings, created_by)
              VALUES (?, ?, ?, ?, 'draft', ?, ?)",
-            [
-                $webapp->id, $title,
-                $input['description'] ?? null,
-                $templateType, 
-                json_encode(['niche' => $niche, 'price' => $price]),
-                $user->sub
-            ]
+            [$webapp->id, $title, $input['description'] ?? null, $templateType,
+             json_encode(['niche' => $niche, 'price' => $price]), $user->sub]
         );
 
         $stepCount = 0;
@@ -109,13 +112,27 @@ class FunnelController
         Response::success(null, 'Funnel geloescht.');
     }
 
+    /** POST /funnels/:id/duplicate — Credits pro Seiten-Step */
     public function duplicate(array $params = []): void
     {
         $funnel = $this->load($params);
         $webapp = $this->webapp();
+        $user = $this->user();
+        $cs = new FunnelCreditService();
+
+        // Credit-Check
+        $cost = $cs->getDuplicateCost($funnel->id, $webapp->id);
+        if ($cost > 0) {
+            $check = $cs->check($webapp->id, $cost);
+            if (!$check['ok']) {
+                Response::error('Nicht genug Credits zum Duplizieren. Benoetigt: ' . $check['cost'] . ', Vorhanden: ' . $check['balance'], 402);
+                return;
+            }
+        }
+
         $newId = $this->db->insert(
             "INSERT INTO funnels (webapp_id, title, description, template_type, settings, status, created_by) VALUES (?, ?, ?, ?, ?, 'draft', ?)",
-            [$webapp->id, $funnel->title . ' (Kopie)', $funnel->description, $funnel->template_type, $funnel->settings, $this->user()->sub]
+            [$webapp->id, $funnel->title . ' (Kopie)', $funnel->description, $funnel->template_type, $funnel->settings, $user->sub]
         );
         $oldSteps = $this->db->query("SELECT * FROM funnel_steps WHERE funnel_id = ?", [$funnel->id]);
         $stepMap = [];
@@ -123,45 +140,71 @@ class FunnelController
             $sid = $this->db->insert("INSERT INTO funnel_steps (funnel_id, title, step_type, step_order, config, canvas_x, canvas_y, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 [$newId, $s->title, $s->step_type, $s->step_order, $s->config, $s->canvas_x, $s->canvas_y, $s->status]);
             $stepMap[$s->id] = $sid;
-            // Linked pages kopieren als Referenz
-            if ($s->linked_page_id) {
-                $this->db->execute("UPDATE funnel_steps SET linked_page_id = NULL WHERE id = ?", [$sid]);
-            }
         }
         $oldConns = $this->db->query("SELECT * FROM funnel_connections WHERE funnel_id = ?", [$funnel->id]);
         foreach ($oldConns as $c) {
             $f = $stepMap[$c->from_step_id] ?? null; $t = $stepMap[$c->to_step_id] ?? null;
             if ($f && $t) {
-                $variant = $c->variant ?? null;
-                $this->db->insert(
-                    "INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, label, condition_type, condition_value, variant) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    [$newId, $f, $t, $c->label, $c->condition_type, $c->condition_value, $variant]
-                );
+                $this->db->insert("INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, label, condition_type, condition_value, variant) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [$newId, $f, $t, $c->label, $c->condition_type, $c->condition_value, $c->variant ?? null]);
             }
         }
-        // Split-Test Configs kopieren
         $oldSplits = $this->db->query("SELECT * FROM funnel_split_tests WHERE step_id IN (SELECT id FROM funnel_steps WHERE funnel_id = ?)", [$funnel->id]);
         foreach ($oldSplits as $sp) {
             $newSid = $stepMap[$sp->step_id] ?? null;
             if ($newSid) {
-                $this->db->insert(
-                    "INSERT INTO funnel_split_tests (step_id, variant_a_title, variant_b_title, traffic_split_a, status, winner) VALUES (?, ?, ?, ?, ?, ?)",
-                    [$newSid, $sp->variant_a_title, $sp->variant_b_title, $sp->traffic_split_a, 'running', 'none']
-                );
+                $this->db->insert("INSERT INTO funnel_split_tests (step_id, variant_a_title, variant_b_title, traffic_split_a, status, winner) VALUES (?, ?, ?, ?, 'running', 'none')",
+                    [$newSid, $sp->variant_a_title, $sp->variant_b_title, $sp->traffic_split_a]);
             }
         }
-        Response::success(['id' => $newId, 'step_count' => count($stepMap)], 'Funnel dupliziert.');
+
+        // Credits abziehen
+        if ($cost > 0) {
+            try { $cs->charge($webapp->id, $user->sub, 'funnel_duplicate_step', 'Funnel dupliziert: ' . $funnel->title . ' (' . count($stepMap) . ' Steps)', $cost);
+            } catch (\Throwable $e) {}
+        }
+
+        $newBalance = $cs->check($webapp->id, 0)['balance'];
+        Response::success(['id' => $newId, 'step_count' => count($stepMap), 'credits_used' => $cost, 'credits_balance' => $newBalance], 'Funnel dupliziert.');
     }
 
-    public function activate(array $params = []): void { $f = $this->load($params); $this->db->execute("UPDATE funnels SET status = 'active' WHERE id = ?", [$f->id]); Response::success(null, 'Funnel aktiviert.'); }
-    public function pause(array $params = []): void { $f = $this->load($params); $this->db->execute("UPDATE funnels SET status = 'paused' WHERE id = ?", [$f->id]); Response::success(null, 'Funnel pausiert.'); }
+    /** POST /funnels/:id/activate — 1 Credit */
+    public function activate(array $params = []): void
+    {
+        $f = $this->load($params);
+        $wid = $this->webapp()->id;
+        $user = $this->user();
+        $cs = new FunnelCreditService();
+
+        // Nur beim ersten Aktivieren Credits abziehen
+        if ($f->status === 'draft') {
+            $cost = $cs->getActivateCost($wid);
+            $check = $cs->check($wid, $cost);
+            if (!$check['ok']) {
+                Response::error('Nicht genug Credits. Benoetigt: ' . $check['cost'] . ', Vorhanden: ' . $check['balance'], 402);
+                return;
+            }
+            try { $cs->charge($wid, $user->sub, 'funnel_activate', 'Funnel aktiviert: ' . $f->title, $cost);
+            } catch (\Throwable $e) {}
+        }
+
+        $this->db->execute("UPDATE funnels SET status = 'active' WHERE id = ?", [$f->id]);
+        $newBalance = $cs->check($wid, 0)['balance'];
+        Response::success(['credits_balance' => $newBalance], 'Funnel aktiviert.');
+    }
+
+    public function pause(array $params = []): void
+    {
+        $f = $this->load($params);
+        $this->db->execute("UPDATE funnels SET status = 'paused' WHERE id = ?", [$f->id]);
+        Response::success(null, 'Funnel pausiert.');
+    }
 
     public function stats(array $params = []): void
     {
         $f = $this->load($params);
         $steps = $this->db->query("SELECT fs.id, fs.title, fs.step_type, lp.view_count, lp.conversion_count FROM funnel_steps fs LEFT JOIN landing_pages lp ON lp.funnel_step_id = fs.id WHERE fs.funnel_id = ? ORDER BY fs.step_order", [$f->id]);
-        $revenue = $this->db->queryOne("SELECT COALESCE(SUM(ct.amount), 0) AS total FROM credit_transactions ct WHERE ct.feature_key LIKE ? AND ct.webapp_id = ?", ['funnel_%_' . $f->id, $this->webapp()->id]);
-        Response::success(['funnel_id' => $f->id, 'steps' => $steps, 'total_views' => (int)$f->total_views, 'total_conversions' => (int)$f->total_conversions, 'revenue' => (float)($revenue->total ?? 0)]);
+        Response::success(['funnel_id' => $f->id, 'steps' => $steps, 'total_views' => (int)$f->total_views, 'total_conversions' => (int)$f->total_conversions]);
     }
 
     private function fmt(object $f): array
@@ -172,7 +215,6 @@ class FunnelController
             'settings' => json_decode($f->settings ?? '{}', true), 'step_count' => (int)($f->step_count ?? 0),
             'created_at' => $f->created_at, 'updated_at' => $f->updated_at ?? null];
     }
-
     private function fmtStep(object $s): array
     {
         return ['id' => $s->id, 'funnel_id' => $s->funnel_id, 'title' => $s->title, 'step_type' => $s->step_type,
@@ -181,15 +223,12 @@ class FunnelController
             'linked_vsl_id' => $s->linked_vsl_id ?? null, 'linked_course_id' => $s->linked_course_id ?? null,
             'canvas_x' => (int)$s->canvas_x, 'canvas_y' => (int)$s->canvas_y, 'status' => $s->status];
     }
-
     private function load(array $params): object
     {
         $id = (int)($params['id'] ?? 0); $w = $this->webapp();
         $f = $this->db->queryOne("SELECT * FROM funnels WHERE id = ? AND webapp_id = ?", [$id, $w->id]);
-        if (!$f) { Response::error('Funnel nicht gefunden.', 404); exit; }
-        return $f;
+        if (!$f) { Response::error('Funnel nicht gefunden.', 404); exit; } return $f;
     }
-
     private function user(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
     private function webapp(): object { $u = $this->user(); $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$u->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
     private function json(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
