@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Funnel Step Controller v1.4
- * v1.4: + exit_popup, countdown, utm_routing, whatsapp, booking Node-Typen
+ * glulando.de — Funnel Step Controller v1.5
+ * v1.5: Credit-Check bei Seiten-Steps + credit_preview Endpoint
  */
 
 namespace Glulando\Controllers;
@@ -9,19 +9,16 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\FunnelPageTemplates;
+use Glulando\Services\FunnelCreditService;
 
 class FunnelStepController
 {
     private Database $db;
 
     private const PAGE_TYPES = [
-        'optin'     => 'optin',
-        'vsl'       => 'vsl_page',
-        'salespage' => 'salespage',
-        'thankyou'  => 'thankyou',
-        'downsell'  => 'salespage',
-        'checkout'  => 'funnel',
-        'upsell'    => 'funnel',
+        'optin' => 'optin', 'vsl' => 'vsl_page', 'salespage' => 'salespage',
+        'thankyou' => 'thankyou', 'downsell' => 'salespage',
+        'checkout' => 'funnel', 'upsell' => 'funnel',
     ];
 
     private const VALID_TYPES = [
@@ -29,10 +26,8 @@ class FunnelStepController
         'webinar','course','podcast',
         'email_sequence','push','wait','condition',
         'checkout','upsell',
-        'phone_call','call_booking','sms',
-        'note','tag',
-        'split_test',
-        'exit_popup','countdown','utm_routing','whatsapp','booking',
+        'phone_call','call_booking','sms','note','tag',
+        'split_test','exit_popup','countdown','utm_routing','whatsapp','booking',
     ];
 
     public function __construct()
@@ -45,12 +40,25 @@ class FunnelStepController
         $funnel = $this->loadFunnel($params);
         $input  = $this->json();
         $wid    = $GLOBALS['webapp_id'] ?? 0;
+        $user   = $this->user();
         $title  = trim($input['title'] ?? 'Neuer Step');
         $type   = trim($input['step_type'] ?? '');
 
         if (!in_array($type, self::VALID_TYPES)) {
             Response::error('Ungueltiger Step-Typ: ' . $type, 422);
             return;
+        }
+
+        // Credit-Check fuer Seiten-Steps
+        $creditCost = 0;
+        if (isset(self::PAGE_TYPES[$type])) {
+            $cs = new FunnelCreditService();
+            $creditCost = $cs->getStepCost($type, $wid);
+            $check = $cs->check($wid, $creditCost);
+            if (!$check['ok']) {
+                Response::error('Nicht genug Credits. Benoetigt: ' . $check['cost'] . ', Vorhanden: ' . $check['balance'], 402);
+                return;
+            }
         }
 
         $maxOrder = $this->db->queryOne(
@@ -68,13 +76,32 @@ class FunnelStepController
 
         $linkedPageId = null;
         if (isset(self::PAGE_TYPES[$type])) {
-            $settings     = json_decode($funnel->settings ?? '{}', true);
-            $niche        = $settings['niche'] ?? '';
-            $price        = $settings['price'] ?? '297';
-            $linkedPageId = $this->autoCreatePage($funnel, $stepId, $title, $type, $wid, $niche, $price);
+            $settings = json_decode($funnel->settings ?? '{}', true);
+            $linkedPageId = $this->autoCreatePage($funnel, $stepId, $title, $type, $wid, $settings['niche'] ?? '', $settings['price'] ?? '297');
+
+            // Credits abziehen
+            if ($creditCost > 0) {
+                $cs = new FunnelCreditService();
+                try {
+                    $cs->charge($wid, $user->sub, 'funnel_add_page_step', $type . '-Step: ' . $title, $creditCost);
+                } catch (\Throwable $e) { /* already checked above */ }
+            }
         }
 
-        Response::success(['id' => $stepId, 'linked_page_id' => $linkedPageId], 'Step hinzugefuegt.', 201);
+        $newBalance = (new FunnelCreditService())->check($wid, 0)['balance'];
+        Response::success([
+            'id' => $stepId, 'linked_page_id' => $linkedPageId,
+            'credits_used' => $creditCost, 'credits_balance' => $newBalance,
+        ], 'Step hinzugefuegt.', 201);
+    }
+
+    /** GET /funnels/:id/credit-preview — Kostenvorschau */
+    public function creditPreview(array $params = []): void
+    {
+        $funnel = $this->loadFunnel($params);
+        $wid    = $GLOBALS['webapp_id'] ?? 0;
+        $cs     = new FunnelCreditService();
+        Response::success($cs->preview($funnel->id, $wid));
     }
 
     private function autoCreatePage(object $funnel, int $stepId, string $title, string $stepType, int $wid, string $niche = '', string $price = '297'): ?int
@@ -109,12 +136,12 @@ class FunnelStepController
 
     public function updateStep(array $params = []): void
     {
-        $step    = $this->loadStep($params);
-        $input   = $this->json();
+        $step  = $this->loadStep($params);
+        $input = $this->json();
         $allowed = ['title','step_type','step_order','config','linked_page_id','linked_webinar_id',
                     'linked_vsl_id','linked_course_id','canvas_x','canvas_y','status',
                     'upsell_price','upsell_original_price','upsell_label'];
-        $fields  = []; $values = [];
+        $fields = []; $values = [];
         foreach ($allowed as $f) {
             if (!array_key_exists($f, $input)) continue;
             $val = $input[$f];
@@ -174,14 +201,10 @@ class FunnelStepController
         $from   = (int)($input['from_step_id'] ?? 0);
         $to     = (int)($input['to_step_id']   ?? 0);
         $variant = in_array($input['variant'] ?? '', ['a','b']) ? $input['variant'] : null;
-
         if ($from < 1 || $to < 1 || $from === $to) { Response::error('Ungueltige Step-IDs.', 422); return; }
-
         $check = $this->db->queryOne("SELECT COUNT(*) AS cnt FROM funnel_steps WHERE funnel_id = ? AND id IN (?, ?)", [$funnel->id, $from, $to]);
         if (($check->cnt ?? 0) < 2) { Response::error('Steps gehoeren nicht zu diesem Funnel.', 422); return; }
-
         $this->ensureVariantColumn();
-
         $id = $this->db->insert(
             "INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, label, condition_type, condition_value, variant) VALUES (?, ?, ?, ?, ?, ?, ?)",
             [$funnel->id, $from, $to, $input['label'] ?? null, $input['condition_type'] ?? 'default', $input['condition_value'] ?? null, $variant]
@@ -199,31 +222,24 @@ class FunnelStepController
 
     private function ensureVariantColumn(): void
     {
-        static $done = false;
-        if ($done) return;
-        try {
-            $col = $this->db->queryOne("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'funnel_connections' AND COLUMN_NAME = 'variant'");
+        static $done = false; if ($done) return;
+        try { $col = $this->db->queryOne("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'funnel_connections' AND COLUMN_NAME = 'variant'");
             if (!$col) { $this->db->execute("ALTER TABLE funnel_connections ADD COLUMN variant ENUM('a','b') NULL DEFAULT NULL"); }
-        } catch (\Throwable $e) {}
-        $done = true;
+        } catch (\Throwable $e) {} $done = true;
     }
 
     private function loadFunnel(array $params): object
     {
         $id = (int)($params['id'] ?? 0); $w = $this->webapp();
         $f = $this->db->queryOne("SELECT * FROM funnels WHERE id = ? AND webapp_id = ?", [$id, $w->id]);
-        if (!$f) { Response::error('Funnel nicht gefunden.', 404); exit; }
-        return $f;
+        if (!$f) { Response::error('Funnel nicht gefunden.', 404); exit; } return $f;
     }
-
     private function loadStep(array $params): object
     {
         $funnel = $this->loadFunnel($params); $sid = (int)($params['stepId'] ?? 0);
         $s = $this->db->queryOne("SELECT * FROM funnel_steps WHERE id = ? AND funnel_id = ?", [$sid, $funnel->id]);
-        if (!$s) { Response::error('Step nicht gefunden.', 404); exit; }
-        return $s;
+        if (!$s) { Response::error('Step nicht gefunden.', 404); exit; } return $s;
     }
-
     private function user(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
     private function webapp(): object { $u = $this->user(); $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$u->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
     private function json(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
