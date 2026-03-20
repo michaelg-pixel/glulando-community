@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Funnel Step Controller v1.5
- * v1.5: Credit-Check bei Seiten-Steps + credit_preview Endpoint
+ * glulando.de — Funnel Step Controller v1.6
+ * v1.6: Alle Elemente GRATIS hinzufuegen. Credits nur fuer Traffic.
  */
 
 namespace Glulando\Controllers;
@@ -35,30 +35,18 @@ class FunnelStepController
         $this->db = Database::getInstance();
     }
 
+    /** POST /funnels/:id/steps — Alle Elemente GRATIS */
     public function addStep(array $params = []): void
     {
         $funnel = $this->loadFunnel($params);
         $input  = $this->json();
         $wid    = $GLOBALS['webapp_id'] ?? 0;
-        $user   = $this->user();
         $title  = trim($input['title'] ?? 'Neuer Step');
         $type   = trim($input['step_type'] ?? '');
 
         if (!in_array($type, self::VALID_TYPES)) {
             Response::error('Ungueltiger Step-Typ: ' . $type, 422);
             return;
-        }
-
-        // Credit-Check fuer Seiten-Steps
-        $creditCost = 0;
-        if (isset(self::PAGE_TYPES[$type])) {
-            $cs = new FunnelCreditService();
-            $creditCost = $cs->getStepCost($type, $wid);
-            $check = $cs->check($wid, $creditCost);
-            if (!$check['ok']) {
-                Response::error('Nicht genug Credits. Benoetigt: ' . $check['cost'] . ', Vorhanden: ' . $check['balance'], 402);
-                return;
-            }
         }
 
         $maxOrder = $this->db->queryOne(
@@ -78,24 +66,12 @@ class FunnelStepController
         if (isset(self::PAGE_TYPES[$type])) {
             $settings = json_decode($funnel->settings ?? '{}', true);
             $linkedPageId = $this->autoCreatePage($funnel, $stepId, $title, $type, $wid, $settings['niche'] ?? '', $settings['price'] ?? '297');
-
-            // Credits abziehen
-            if ($creditCost > 0) {
-                $cs = new FunnelCreditService();
-                try {
-                    $cs->charge($wid, $user->sub, 'funnel_add_page_step', $type . '-Step: ' . $title, $creditCost);
-                } catch (\Throwable $e) { /* already checked above */ }
-            }
         }
 
-        $newBalance = (new FunnelCreditService())->check($wid, 0)['balance'];
-        Response::success([
-            'id' => $stepId, 'linked_page_id' => $linkedPageId,
-            'credits_used' => $creditCost, 'credits_balance' => $newBalance,
-        ], 'Step hinzugefuegt.', 201);
+        Response::success(['id' => $stepId, 'linked_page_id' => $linkedPageId], 'Step hinzugefuegt.', 201);
     }
 
-    /** GET /funnels/:id/credit-preview — Kostenvorschau */
+    /** GET /funnels/:id/credit-preview — Traffic-basierte Kostenvorschau */
     public function creditPreview(array $params = []): void
     {
         $funnel = $this->loadFunnel($params);
