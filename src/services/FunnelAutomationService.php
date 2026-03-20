@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Funnel Automation Service v1.0
- * Kern-Engine: Events empfangen, Steps ausführen, Credits abziehen.
+ * glulando.de — Funnel Automation Service v1.1
+ * v1.1: FIX execPush payload (array statt string), calcDelay fuer push_delay_hours
+ * v1.0: Kern-Engine: Events empfangen, Steps ausfuehren, Credits abziehen.
  * 
- * Flow: Event → Entry-Step finden → Step verarbeiten → Nächsten Step folgen
+ * Flow: Event → Entry-Step finden → Step verarbeiten → Naechsten Step folgen
  */
 namespace Glulando\Services;
 
@@ -14,12 +15,12 @@ class FunnelAutomationService
     private Database $db;
     private CreditService $credits;
 
-    /** Step-Typ → Feature-Key Mapping für Credit-Abzug */
+    /** Step-Typ → Feature-Key Mapping fuer Credit-Abzug */
     private const CREDIT_MAP = [
         'phone_call'     => 'phone_call_3min',
         'sms'            => 'phone_call_min',
         'push'           => null, // kostenlos
-        'email_sequence' => null, // kostenlos (Mailjet-Kosten über Ebene 1)
+        'email_sequence' => null, // kostenlos (Mailjet-Kosten ueber Ebene 1)
         'tag'            => null,
         'note'           => null,
         'wait'           => null,
@@ -46,7 +47,7 @@ class FunnelAutomationService
         $wid = (int)($data['webapp_id'] ?? 0);
         if (!$wid) return ['error' => 'webapp_id fehlt'];
 
-        // Alle aktiven Funnels für diese WebApp finden
+        // Alle aktiven Funnels fuer diese WebApp finden
         $funnels = $this->db->query(
             "SELECT f.id FROM funnels f WHERE f.webapp_id = ? AND f.status = 'active'", [$wid]
         ) ?: [];
@@ -162,7 +163,7 @@ class FunnelAutomationService
     private function scheduleStep(int $leadId, int $funnelId, int $stepId, int $wid, object $step): void
     {
         $cfg = json_decode($step->config ?? '{}', true) ?: [];
-        $delay = $this->calcDelay($cfg);
+        $delay = $this->calcDelay($step, $cfg);
         $scheduledAt = $delay > 0 ? date('Y-m-d H:i:s', time() + $delay) : null;
         $status = $delay > 0 ? 'scheduled' : 'pending';
 
@@ -180,10 +181,20 @@ class FunnelAutomationService
         }
     }
 
-    private function calcDelay(array $cfg): int
+    /**
+     * v1.1: Beruecksichtigt push_delay_hours (DB-Feld) und delayhours (config)
+     */
+    private function calcDelay(object $step, array $cfg): int
     {
-        $val = (int)($cfg['delay_value'] ?? $cfg['delayval'] ?? 0);
-        $unit = $cfg['delay_unit'] ?? $cfg['delayunit'] ?? 'minutes';
+        // Push-Steps: Delay in Stunden (DB-Feld oder Config)
+        if ($step->step_type === 'push') {
+            $hours = (int)($step->push_delay_hours ?? $cfg['delayhours'] ?? $cfg['delay_hours'] ?? 0);
+            return $hours * 3600;
+        }
+
+        // Wait-Steps: Eigene delay_value/delay_unit
+        $val = (int)($cfg['delay_value'] ?? $cfg['delayval'] ?? $cfg['waitval'] ?? 0);
+        $unit = $cfg['delay_unit'] ?? $cfg['delayunit'] ?? $cfg['waitunit'] ?? 'minutes';
         return match($unit) {
             'hours' => $val * 3600,
             'days'  => $val * 86400,
@@ -230,7 +241,7 @@ class FunnelAutomationService
                 [(int)($result['credits_used'] ?? 0), json_encode($result), $leadId, $stepId]
             );
 
-            // Nächste Steps folgen (bei condition: variant-basiert)
+            // Naechste Steps folgen (bei condition: variant-basiert)
             $variant = $result['variant'] ?? null;
             $this->advanceToNext($leadId, (int)$step->funnel_id, $stepId, $wid, $variant);
 
@@ -298,7 +309,7 @@ class FunnelAutomationService
         // Credit abziehen
         $this->credits->deduct($ownerId, $wid, $featureKey, "Funnel-Call: {$lead->name} ({$phone})");
 
-        // Call über TelephonyController-Logik initiieren
+        // Call ueber TelephonyController-Logik initiieren
         $this->db->insert(
             "INSERT INTO telephony_calls (webapp_id, user_id, to_number, lead_name, purpose, status, credits_used, provider, direction, call_type, created_at)
              VALUES (?, ?, ?, ?, 'funnel_automation', 'queued', ?, ?, 'outbound', ?, NOW())",
@@ -344,18 +355,59 @@ class FunnelAutomationService
         return ['success' => true, 'action' => 'email_queued', 'count' => $queued];
     }
 
+    /**
+     * v1.1 FIX: PushService::sendToUser erwartet array-Payload, nicht einzelne Strings.
+     * Liest Titel/Body aus: 1) config-Keys 2) DB-Spalten 3) Fallback
+     * Ersetzt Platzhalter {name}, {email} im Body.
+     */
     private function execPush(object $lead, object $step, array $cfg, int $wid): array
     {
-        if (!$lead->user_id) return ['success' => false, 'error' => 'Kein User für Push'];
+        if (!$lead->user_id) {
+            return ['success' => false, 'error' => 'Kein User fuer Push'];
+        }
 
-        $title = $cfg['push_title'] ?? $cfg['pushtitle'] ?? $step->push_title ?? 'Neue Nachricht';
-        $body = $cfg['push_body'] ?? $cfg['pushbody'] ?? $step->push_body ?? '';
-        $body = str_replace(['{name}','{email}'], [$lead->name ?? '', $lead->email ?? ''], $body);
+        // Titel: config (Panel-Keys) → DB-Spalte → Fallback
+        $title = $cfg['pushtitle'] ?? $cfg['push_title'] ?? $step->push_title ?? 'Neue Nachricht';
+        $body  = $cfg['pushbody']  ?? $cfg['push_body']  ?? $step->push_body  ?? '';
+        $url   = $cfg['pushurl']   ?? $cfg['push_url']   ?? null;
 
-        $push = new PushService();
-        $push->sendToUser((int)$lead->user_id, $wid, $title, $body, $cfg['push_url'] ?? $cfg['pushurl'] ?? null);
+        // Platzhalter ersetzen
+        $replacements = [
+            '{name}'  => $lead->name  ?? '',
+            '{email}' => $lead->email ?? '',
+            '{phone}' => $lead->phone ?? '',
+        ];
+        $title = str_replace(array_keys($replacements), array_values($replacements), $title);
+        $body  = str_replace(array_keys($replacements), array_values($replacements), $body);
 
-        return ['success' => true, 'action' => 'push_sent'];
+        try {
+            $push = new PushService();
+            // v1.1 FIX: Korrekter Array-Payload statt einzelne String-Argumente
+            $result = $push->sendToUser((int)$lead->user_id, $wid, [
+                'title' => $title,
+                'body'  => $body,
+                'url'   => $url ?: '/',
+                'icon'  => '/assets/img/icon-192.png',
+            ]);
+
+            $sent = $result['sent'] ?? 0;
+
+            // Stats in push_funnel_triggers aktualisieren (falls vorhanden)
+            $this->db->execute(
+                "UPDATE push_funnel_triggers SET stats_sent = stats_sent + ? WHERE step_id = ? AND funnel_id = ?",
+                [$sent, (int)$step->id, (int)$step->funnel_id]
+            );
+
+            return [
+                'success' => true,
+                'action'  => 'push_sent',
+                'sent'    => $sent,
+                'failed'  => $result['failed'] ?? 0,
+                'title'   => $title,
+            ];
+        } catch (\Throwable $e) {
+            return ['success' => false, 'error' => 'Push fehlgeschlagen: ' . $e->getMessage()];
+        }
     }
 
     private function execSms(object $lead, object $step, array $cfg, int $wid): array
