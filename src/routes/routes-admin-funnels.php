@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Funnel Builder Routes v2.6
+ * glulando — Funnel Builder Routes v2.7
+ * v2.7: + Automation Engine (trigger, leads, cron)
  * v2.6: + GET step Endpoint
  */
 
@@ -14,6 +15,7 @@ use Glulando\Controllers\FunnelAnalysisController;
 use Glulando\Controllers\FunnelExtController;
 use Glulando\Controllers\FunnelStepStatsController;
 use Glulando\Controllers\FunnelSplitTestController;
+use Glulando\Controllers\FunnelAutomationController;
 
 return function ($r) {
     $r->get('/funnels', [FunnelController::class, 'index']);
@@ -31,6 +33,12 @@ return function ($r) {
     $r->get('/funnels/{id}/stats', [FunnelController::class, 'stats']);
     $r->get('/funnels/{id}/health', [FunnelExtController::class, 'health']);
     $r->get('/funnels/{id}/credit-preview', [FunnelStepController::class, 'creditPreview']);
+
+    // Automation Engine
+    $r->post('/funnels/{id}/trigger', [FunnelAutomationController::class, 'trigger']);
+    $r->get('/funnels/{id}/leads', [FunnelAutomationController::class, 'listLeads']);
+    $r->post('/funnels/{id}/leads', [FunnelAutomationController::class, 'addLead']);
+    $r->get('/funnels/{id}/leads/{leadId}/progress', [FunnelAutomationController::class, 'leadProgress']);
 
     // Live Step-Tracking
     $r->get('/funnels/{id}/steps/live', [FunnelStepStatsController::class, 'liveStats']);
