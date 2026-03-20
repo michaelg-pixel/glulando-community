@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Public Routes v5.3
- * v5.3: + Funnel Step public tracking endpoint
+ * glulando — Public Routes v5.4
+ * v5.4: + A/B Split-Test public hit + conversion tracking
  */
 
 use Glulando\Controllers\AuthController;
@@ -20,6 +20,7 @@ use Glulando\Controllers\WebinarFunnelController;
 use Glulando\Controllers\WebinarChatController;
 use Glulando\Controllers\TelephonyController;
 use Glulando\Controllers\FunnelStepStatsController;
+use Glulando\Controllers\FunnelSplitTestController;
 
 return function ($router) {
 
@@ -33,49 +34,37 @@ return function ($router) {
     $router->post('/api/v1/auth/signup-admin', [AuthController::class, 'signupAdmin']);
     $router->get('/api/v1/auth/check-subdomain', [AuthController::class, 'checkSubdomain']);
 
-    // Public Login-Branding (kein Auth noetig, Tenant ueber Subdomain)
+    // Public Login-Branding
     $router->get('/api/v1/webapp/login-branding', function () {
         $wid = $GLOBALS['webapp_id'] ?? null;
-        if (!$wid) {
-            \Glulando\Core\Response::success(['name' => 'glulando', 'has_branding' => false]);
-            return;
-        }
+        if (!$wid) { \Glulando\Core\Response::success(['name' => 'glulando', 'has_branding' => false]); return; }
         $db = \Glulando\Core\Database::getInstance();
-        $b = $db->queryOne(
-            "SELECT name, logo_url, login_bg_url, primary_color, favicon_url FROM webapps WHERE id = ?",
-            [$wid]
-        );
-        if (!$b) {
-            \Glulando\Core\Response::success(['name' => 'glulando', 'has_branding' => false]);
-            return;
-        }
-        \Glulando\Core\Response::success([
-            'has_branding' => true,
-            'name' => $b->name ?: 'Community',
-            'logo_url' => $b->logo_url,
-            'login_bg_url' => $b->login_bg_url,
-            'primary_color' => $b->primary_color ?: '#1E40AF',
-            'favicon_url' => $b->favicon_url,
-        ]);
+        $b = $db->queryOne("SELECT name, logo_url, login_bg_url, primary_color, favicon_url FROM webapps WHERE id = ?", [$wid]);
+        if (!$b) { \Glulando\Core\Response::success(['name' => 'glulando', 'has_branding' => false]); return; }
+        \Glulando\Core\Response::success(['has_branding'=>true,'name'=>$b->name?:'Community','logo_url'=>$b->logo_url,'login_bg_url'=>$b->login_bg_url,'primary_color'=>$b->primary_color?:'#1E40AF','favicon_url'=>$b->favicon_url]);
     });
 
     // Guest Access
     $router->post('/api/v1/auth/guest', [GuestController::class, 'enter']);
 
-    // Funnel Step Tracking (oeffentlich, von Landing Pages aufgerufen)
+    // Funnel Step Tracking
     $router->post('/api/v1/funnel-step-track', [FunnelStepStatsController::class, 'trackPublic']);
 
-    // Webhooks — B2B (Plattform-Abos)
+    // A/B Split-Test public tracking
+    $router->post('/api/v1/funnel-split-hit', [FunnelSplitTestController::class, 'recordHit']);
+    $router->post('/api/v1/funnel-split-convert', [FunnelSplitTestController::class, 'recordConversion']);
+
+    // Webhooks — B2B
     $router->post('/api/v1/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
     $router->post('/api/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
     $router->post('/api/v1/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
     $router->post('/api/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
 
-    // Webhooks — B2C (Member kauft Kurs des Admins via DS24)
+    // Webhooks — B2C
     $router->post('/api/v1/webhooks/digistore24/member', [MemberDigistoreController::class, 'memberWebhook']);
     $router->post('/webhooks/digistore24', [MemberDigistoreController::class, 'memberWebhook']);
 
-    // Webhooks — Telephony (Provider-Callbacks)
+    // Webhooks — Telephony
     $router->post('/api/v1/webhooks/retell', [TelephonyController::class, 'webhook']);
     $router->post('/api/v1/webhooks/vapi', [TelephonyController::class, 'webhook']);
     $router->post('/api/v1/webhooks/bland', [TelephonyController::class, 'webhook']);
@@ -93,20 +82,16 @@ return function ($router) {
     $router->get('/api/v1/p/{slug}', [LandingPageController::class, 'showPublic']);
     $router->post('/api/v1/p/{slug}/optin', [LandingPageController::class, 'optinSubmit']);
 
-    // Webinar Funnel — statische Subrouten VOR Wildcard-Slug
+    // Webinar Funnel
     $router->get('/w/{slug}/live', [WebinarFunnelController::class, 'live']);
     $router->get('/w/{slug}/replay', [WebinarFunnelController::class, 'replay']);
     $router->get('/w/{slug}/danke', [WebinarFunnelController::class, 'danke']);
-
-    // Webinar Landing Page
     $router->get('/w/{slug}', [WebinarLandingController::class, 'page']);
     $router->post('/api/v1/webinar-reg/{id}/submit', [WebinarLandingController::class, 'submit']);
     $router->get('/api/v1/webinar-reg/confirm/{token}', [WebinarLandingController::class, 'confirm']);
-
-    // Webinar KI-Chat
     $router->post('/api/v1/webinar-chat/{id}', [WebinarChatController::class, 'chat']);
 
-    // SmartBooking public
+    // SmartBooking
     $router->get('/api/v1/booking/{slug}/available', [BookingController::class, 'bookingAvailable']);
     $router->post('/api/v1/booking/{slug}/book', [BookingController::class, 'bookingBook']);
     $router->post('/api/v1/booking/{slug}/checkout', [BookingCheckoutController::class, 'createCheckout']);
@@ -114,16 +99,12 @@ return function ($router) {
     $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
 
     // Health
-    $router->get('/api/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '4.0.0', 'time' => date('c')]);
-    });
-    $router->get('/api/v1/health', function () {
-        \Glulando\Core\Response::success(['status' => 'ok', 'version' => '4.0.0', 'time' => date('c')]);
-    });
+    $router->get('/api/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.0.0','time'=>date('c')]); });
+    $router->get('/api/v1/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.0.0','time'=>date('c')]); });
     $router->get('/api/v1/platform/info', function () {
-        $db = \Glulando\Core\Database::getInstance();
-        $s = $db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
-        $i = []; foreach ($s as $r) { $i[$r->key] = $r->value; }
+        $db=\Glulando\Core\Database::getInstance();
+        $s=$db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
+        $i=[];foreach($s as $r){$i[$r->key]=$r->value;}
         \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'4.0.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
