@@ -1,5 +1,6 @@
 /**
- * glulando — Legal Footer Injector v2.1
+ * glulando — Legal Footer Injector v2.2
+ * v2.2 — Only inject when explicit __GL_FOOTER_CONFIG__ exists (no auto-default on all pages)
  * v2.1 — Fix: Footer immer am Seitenende (min-height + margin-top:auto)
  * v2.0 — Konfigurierbar: Layout, Farben, Spalten, Social, Mobile-Accordion
  */
@@ -129,13 +130,11 @@
     function ensureFullHeight(parent) {
         if (!parent) return;
         var cs = window.getComputedStyle(parent);
-        // Only set if not already flex column
         if (cs.display !== 'flex' || cs.flexDirection !== 'column') {
             parent.style.display = 'flex';
             parent.style.flexDirection = 'column';
             parent.style.minHeight = '100vh';
         }
-        // Ensure all direct children before footer grow
         var kids = parent.children;
         for (var i = 0; i < kids.length; i++) {
             if (kids[i].id !== FOOTER_ID && kids[i].tagName === 'SECTION') {
@@ -146,6 +145,8 @@
 
     function injectFooter() {
         if (!shouldInject()) { removeFooter(); return; }
+        // v2.2: Nur injizieren wenn explizite Footer-Config vom Page Builder gesetzt wurde
+        if (!window.__GL_FOOTER_CONFIG__) { removeFooter(); return; }
         var cfg = getConfig();
         if (cfg.layout === 'hidden') { removeFooter(); return; }
 
@@ -154,7 +155,6 @@
 
         var footer = document.createElement('div');
         footer.id = FOOTER_ID;
-        // margin-top:auto pushes footer to bottom in flex container
         footer.style.cssText = 'position:relative;z-index:10;width:100%;margin-top:auto;';
 
         if (cfg.layout === 'columns') {
@@ -163,12 +163,10 @@
             footer.innerHTML = buildInlineFooter(cfg);
         }
 
-        // Append to page wrapper or body
         var lpWrap = document.getElementById('lp-wrap');
         var parent = lpWrap || document.body;
         parent.appendChild(footer);
 
-        // Make parent a flex-column so margin-top:auto works
         ensureFullHeight(parent);
 
         adjustElements(cfg);
