@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v5.2
+ * glulando.de — Route Loader v5.3
+ * v5.3: + routes-proactive.php (Proactive Agent Messages)
  * v5.2: + routes-push.php (Web Push Notifications)
  */
 
@@ -11,6 +12,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-member.php')($router);
     (require $dir . '/routes-member-upload.php')($router);
     (require $dir . '/routes-push.php')($router);
+    (require $dir . '/routes-proactive.php')($router);
     (require $dir . '/routes-admin.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-tools.php')($router);
