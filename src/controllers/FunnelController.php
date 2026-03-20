@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Funnel Controller v1.4
- * v1.4: Credit-Check bei activate + duplicate
+ * glulando.de — Funnel Controller v1.5
+ * v1.5: Alles GRATIS — Credits nur fuer Traffic (stuendlicher Cronjob)
  */
 
 namespace Glulando\Controllers;
@@ -28,7 +28,6 @@ class FunnelController
              FROM funnels f WHERE f.webapp_id = ? ORDER BY f.updated_at DESC",
             [$webapp->id]
         );
-        // Balance mitliefern fuer Frontend
         $cs = new FunnelCreditService();
         $balance = $cs->check($webapp->id, 0)['balance'];
         Response::success(['funnels' => array_map([$this, 'fmt'], $funnels), 'count' => count($funnels), 'credits_balance' => $balance]);
@@ -47,7 +46,6 @@ class FunnelController
             'label' => $c->label, 'condition_type' => $c->condition_type, 'condition_value' => $c->condition_value,
             'variant' => $c->variant ?? null,
         ], $connections);
-        // Credit-Info mitliefern
         $cs = new FunnelCreditService();
         $data['credits'] = $cs->preview($funnel->id, $wid);
         Response::success(['funnel' => $data]);
@@ -112,23 +110,12 @@ class FunnelController
         Response::success(null, 'Funnel geloescht.');
     }
 
-    /** POST /funnels/:id/duplicate — Credits pro Seiten-Step */
+    /** POST /funnels/:id/duplicate — GRATIS */
     public function duplicate(array $params = []): void
     {
         $funnel = $this->load($params);
         $webapp = $this->webapp();
         $user = $this->user();
-        $cs = new FunnelCreditService();
-
-        // Credit-Check
-        $cost = $cs->getDuplicateCost($funnel->id, $webapp->id);
-        if ($cost > 0) {
-            $check = $cs->check($webapp->id, $cost);
-            if (!$check['ok']) {
-                Response::error('Nicht genug Credits zum Duplizieren. Benoetigt: ' . $check['cost'] . ', Vorhanden: ' . $check['balance'], 402);
-                return;
-            }
-        }
 
         $newId = $this->db->insert(
             "INSERT INTO funnels (webapp_id, title, description, template_type, settings, status, created_by) VALUES (?, ?, ?, ?, ?, 'draft', ?)",
@@ -157,47 +144,22 @@ class FunnelController
                     [$newSid, $sp->variant_a_title, $sp->variant_b_title, $sp->traffic_split_a]);
             }
         }
-
-        // Credits abziehen
-        if ($cost > 0) {
-            try { $cs->charge($webapp->id, $user->sub, 'funnel_duplicate_step', 'Funnel dupliziert: ' . $funnel->title . ' (' . count($stepMap) . ' Steps)', $cost);
-            } catch (\Throwable $e) {}
-        }
-
-        $newBalance = $cs->check($webapp->id, 0)['balance'];
-        Response::success(['id' => $newId, 'step_count' => count($stepMap), 'credits_used' => $cost, 'credits_balance' => $newBalance], 'Funnel dupliziert.');
+        Response::success(['id' => $newId, 'step_count' => count($stepMap)], 'Funnel dupliziert.');
     }
 
-    /** POST /funnels/:id/activate — 1 Credit */
+    /** POST /funnels/:id/activate — GRATIS, Traffic kostet Credits */
     public function activate(array $params = []): void
     {
         $f = $this->load($params);
-        $wid = $this->webapp()->id;
-        $user = $this->user();
-        $cs = new FunnelCreditService();
-
-        // Nur beim ersten Aktivieren Credits abziehen
-        if ($f->status === 'draft') {
-            $cost = $cs->getActivateCost($wid);
-            $check = $cs->check($wid, $cost);
-            if (!$check['ok']) {
-                Response::error('Nicht genug Credits. Benoetigt: ' . $check['cost'] . ', Vorhanden: ' . $check['balance'], 402);
-                return;
-            }
-            try { $cs->charge($wid, $user->sub, 'funnel_activate', 'Funnel aktiviert: ' . $f->title, $cost);
-            } catch (\Throwable $e) {}
-        }
-
         $this->db->execute("UPDATE funnels SET status = 'active' WHERE id = ?", [$f->id]);
-        $newBalance = $cs->check($wid, 0)['balance'];
-        Response::success(['credits_balance' => $newBalance], 'Funnel aktiviert.');
+        Response::success(null, 'Funnel aktiviert. Traffic-Credits werden stuendlich abgerechnet.');
     }
 
     public function pause(array $params = []): void
     {
         $f = $this->load($params);
         $this->db->execute("UPDATE funnels SET status = 'paused' WHERE id = ?", [$f->id]);
-        Response::success(null, 'Funnel pausiert.');
+        Response::success(null, 'Funnel pausiert. Kein Traffic-Verbrauch.');
     }
 
     public function stats(array $params = []): void
