@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Funnel Controller v1.2
- * v1.2: Nische+Preis an Templates, Credits bei Erstellung
+ * glulando.de — Funnel Controller v1.3
+ * v1.3: variant in connection output, duplicate copies variant, stats improved
  */
 
 namespace Glulando\Controllers;
@@ -40,11 +40,11 @@ class FunnelController
         $data['connections'] = array_map(fn($c) => [
             'id' => $c->id, 'from_step_id' => $c->from_step_id, 'to_step_id' => $c->to_step_id,
             'label' => $c->label, 'condition_type' => $c->condition_type, 'condition_value' => $c->condition_value,
+            'variant' => $c->variant ?? null,
         ], $connections);
         Response::success(['funnel' => $data]);
     }
 
-    /** POST /funnels — Nische + Preis fuer Rich Templates */
     public function create(array $params = []): void
     {
         $webapp = $this->webapp();
@@ -103,6 +103,7 @@ class FunnelController
         $this->db->execute("DELETE FROM funnel_connections WHERE funnel_id = ?", [$funnel->id]);
         $this->db->execute("DELETE FROM funnel_email_sequences WHERE funnel_id = ?", [$funnel->id]);
         $this->db->execute("DELETE FROM push_funnel_triggers WHERE funnel_id = ?", [$funnel->id]);
+        $this->db->execute("DELETE FROM funnel_split_tests WHERE step_id IN (SELECT id FROM funnel_steps WHERE funnel_id = ?)", [$funnel->id]);
         $this->db->execute("DELETE FROM funnel_steps WHERE funnel_id = ?", [$funnel->id]);
         $this->db->execute("DELETE FROM funnels WHERE id = ?", [$funnel->id]);
         Response::success(null, 'Funnel geloescht.');
@@ -122,13 +123,34 @@ class FunnelController
             $sid = $this->db->insert("INSERT INTO funnel_steps (funnel_id, title, step_type, step_order, config, canvas_x, canvas_y, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 [$newId, $s->title, $s->step_type, $s->step_order, $s->config, $s->canvas_x, $s->canvas_y, $s->status]);
             $stepMap[$s->id] = $sid;
+            // Linked pages kopieren als Referenz
+            if ($s->linked_page_id) {
+                $this->db->execute("UPDATE funnel_steps SET linked_page_id = NULL WHERE id = ?", [$sid]);
+            }
         }
         $oldConns = $this->db->query("SELECT * FROM funnel_connections WHERE funnel_id = ?", [$funnel->id]);
         foreach ($oldConns as $c) {
             $f = $stepMap[$c->from_step_id] ?? null; $t = $stepMap[$c->to_step_id] ?? null;
-            if ($f && $t) $this->db->insert("INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, label, condition_type, condition_value) VALUES (?, ?, ?, ?, ?, ?)", [$newId, $f, $t, $c->label, $c->condition_type, $c->condition_value]);
+            if ($f && $t) {
+                $variant = $c->variant ?? null;
+                $this->db->insert(
+                    "INSERT INTO funnel_connections (funnel_id, from_step_id, to_step_id, label, condition_type, condition_value, variant) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [$newId, $f, $t, $c->label, $c->condition_type, $c->condition_value, $variant]
+                );
+            }
         }
-        Response::success(['id' => $newId], 'Funnel dupliziert.');
+        // Split-Test Configs kopieren
+        $oldSplits = $this->db->query("SELECT * FROM funnel_split_tests WHERE step_id IN (SELECT id FROM funnel_steps WHERE funnel_id = ?)", [$funnel->id]);
+        foreach ($oldSplits as $sp) {
+            $newSid = $stepMap[$sp->step_id] ?? null;
+            if ($newSid) {
+                $this->db->insert(
+                    "INSERT INTO funnel_split_tests (step_id, variant_a_title, variant_b_title, traffic_split_a, status, winner) VALUES (?, ?, ?, ?, ?, ?)",
+                    [$newSid, $sp->variant_a_title, $sp->variant_b_title, $sp->traffic_split_a, 'running', 'none']
+                );
+            }
+        }
+        Response::success(['id' => $newId, 'step_count' => count($stepMap)], 'Funnel dupliziert.');
     }
 
     public function activate(array $params = []): void { $f = $this->load($params); $this->db->execute("UPDATE funnels SET status = 'active' WHERE id = ?", [$f->id]); Response::success(null, 'Funnel aktiviert.'); }
@@ -138,7 +160,8 @@ class FunnelController
     {
         $f = $this->load($params);
         $steps = $this->db->query("SELECT fs.id, fs.title, fs.step_type, lp.view_count, lp.conversion_count FROM funnel_steps fs LEFT JOIN landing_pages lp ON lp.funnel_step_id = fs.id WHERE fs.funnel_id = ? ORDER BY fs.step_order", [$f->id]);
-        Response::success(['funnel_id' => $f->id, 'steps' => $steps, 'total_views' => (int)$f->total_views, 'total_conversions' => (int)$f->total_conversions]);
+        $revenue = $this->db->queryOne("SELECT COALESCE(SUM(ct.amount), 0) AS total FROM credit_transactions ct WHERE ct.feature_key LIKE ? AND ct.webapp_id = ?", ['funnel_%_' . $f->id, $this->webapp()->id]);
+        Response::success(['funnel_id' => $f->id, 'steps' => $steps, 'total_views' => (int)$f->total_views, 'total_conversions' => (int)$f->total_conversions, 'revenue' => (float)($revenue->total ?? 0)]);
     }
 
     private function fmt(object $f): array
