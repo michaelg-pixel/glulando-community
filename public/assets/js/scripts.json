@@ -1,5 +1,5 @@
 {
-  "version": "20260320-v333",
+  "version": "20260320-v334",
   "scripts": [
     "impersonate-pickup.js",
     "app.js",
@@ -71,6 +71,7 @@
     "admin-webinar-ai-btn.js",
     "admin-webinar-ai-enhance.js",
     "admin-landing-wizard.js",
+    "admin-lp-builder-funnel-ref.js",
     "admin-lp-builder-core.js",
     "admin-lp-builder-sidebar.js",
     "admin-lp-builder-elements.js",
