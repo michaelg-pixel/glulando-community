@@ -1,21 +1,23 @@
 <?php
 /**
- * glulando — Funnel Builder Routes v1.0
- * Alle Funnel-Endpunkte unter /api/v1/admin/funnels
+ * glulando — Funnel Builder Routes v1.1
+ * v1.1: + Wizard-Routes (chat, generate)
  */
 
 use Glulando\Controllers\FunnelController;
 use Glulando\Controllers\FunnelStepController;
+use Glulando\Controllers\FunnelWizardController;
 
 return function ($r) {
     // ─── Funnels CRUD ───────────────────────────────
     $r->get('/funnels', [FunnelController::class, 'index']);
     $r->post('/funnels', [FunnelController::class, 'create']);
 
-    // Static routes FIRST
-    // (keine noetig aktuell)
+    // ─── Wizard (static routes BEFORE {id}) ────────
+    $r->post('/funnels/wizard/chat', [FunnelWizardController::class, 'chat']);
+    $r->post('/funnels/wizard/generate', [FunnelWizardController::class, 'generate']);
 
-    // Parameterized routes
+    // ─── Parameterized routes ───────────────────────
     $r->get('/funnels/{id}', [FunnelController::class, 'show']);
     $r->patch('/funnels/{id}', [FunnelController::class, 'update']);
     $r->delete('/funnels/{id}', [FunnelController::class, 'delete']);
@@ -26,10 +28,10 @@ return function ($r) {
 
     // ─── Steps ──────────────────────────────────────
     $r->post('/funnels/{id}/steps', [FunnelStepController::class, 'addStep']);
-    $r->patch('/funnels/{id}/steps/{stepId}', [FunnelStepController::class, 'updateStep']);
-    $r->delete('/funnels/{id}/steps/{stepId}', [FunnelStepController::class, 'deleteStep']);
     $r->post('/funnels/{id}/steps/reorder', [FunnelStepController::class, 'reorder']);
     $r->post('/funnels/{id}/steps/positions', [FunnelStepController::class, 'savePositions']);
+    $r->patch('/funnels/{id}/steps/{stepId}', [FunnelStepController::class, 'updateStep']);
+    $r->delete('/funnels/{id}/steps/{stepId}', [FunnelStepController::class, 'deleteStep']);
 
     // ─── Connections ────────────────────────────────
     $r->post('/funnels/{id}/connections', [FunnelStepController::class, 'addConnection']);
