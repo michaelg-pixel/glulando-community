@@ -1,6 +1,7 @@
 <?php
 /**
  * glulando.de — KundenAdmin Controller
+ * UPDATE 20.03.2026: Autoresponder + Quentn, CleverReach, Mailgun, rapidmail
  * UPDATE 18.03.2026: Fix digistore_product_id column mismatch in product mappings
  * UPDATE 07.03.2026: Router-kompatible Signaturen (array $params)
  */
@@ -34,6 +35,9 @@ class CustomerAdminController
         'digistore_vendor_id', 'email_provider', 'email_api_url',
         'email_list_id', 'google_analytics_id',
     ];
+
+    /** Alle unterstuetzten Autoresponder-Provider — zentral definiert */
+    private const AR_PROVIDERS = ['mailjet','klicktipp','activecampaign','getresponse','mailchimp','sendinblue','quentn','cleverreach','mailgun','rapidmail','custom'];
 
     public function __construct()
     {
@@ -273,10 +277,6 @@ class CustomerAdminController
         Response::success(['message' => 'Digistore24-Einstellungen verschluesselt gespeichert.']);
     }
 
-    /**
-     * FIX 18.03.2026: Schreibt jetzt BEIDE Spalten (product_id + digistore_product_id),
-     * damit der Webhook in MemberDigistoreController das Mapping auch findet.
-     */
     public function addDigistoreProduct(): void
     {
         $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
@@ -289,10 +289,6 @@ class CustomerAdminController
         Response::success(['message' => 'Produkt-Mapping gespeichert.'], 201);
     }
 
-    /**
-     * FIX 18.03.2026: Sucht jetzt in BEIDEN Spalten (product_id OR digistore_product_id),
-     * damit auch alte Mappings korrekt gefunden und geloescht werden.
-     */
     public function deleteDigistoreProduct(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -366,16 +362,22 @@ class CustomerAdminController
         $webappId = $GLOBALS['webapp_id']; $enc = EncryptionService::getInstance();
         $config = $this->db->queryOne("SELECT email_provider, email_api_key, email_api_url, email_list_id FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         $apiKeyDecrypted = $config ? $enc->decryptSafe($config->email_api_key ?? '') : null;
-        Response::success(['autoresponder' => ['provider' => $config->email_provider ?? null, 'api_key' => $apiKeyDecrypted ? EncryptionService::mask($apiKeyDecrypted) : null, 'api_key_set' => !empty($apiKeyDecrypted), 'api_url' => $config->email_api_url ?? '', 'list_id' => $config->email_list_id ?? '', 'supported' => ['mailjet', 'klicktipp', 'activecampaign', 'getresponse', 'mailchimp', 'sendinblue', 'custom']]]);
+        Response::success(['autoresponder' => [
+            'provider' => $config->email_provider ?? null,
+            'api_key' => $apiKeyDecrypted ? EncryptionService::mask($apiKeyDecrypted) : null,
+            'api_key_set' => !empty($apiKeyDecrypted),
+            'api_url' => $config->email_api_url ?? '',
+            'list_id' => $config->email_list_id ?? '',
+            'supported' => self::AR_PROVIDERS,
+        ]]);
     }
 
     public function updateAutoresponderSettings(): void
     {
         $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
         $enc = EncryptionService::getInstance();
-        $validProviders = ['mailjet', 'klicktipp', 'activecampaign', 'getresponse', 'mailchimp', 'sendinblue', 'custom'];
         $provider = $data['provider'] ?? '';
-        if (!in_array($provider, $validProviders)) { Response::error('Unbekannter Provider.', 422); return; }
+        if (!in_array($provider, self::AR_PROVIDERS)) { Response::error('Unbekannter Provider.', 422); return; }
         $this->db->query("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
         $updates = ["email_provider = ?"]; $params = [$provider];
         if (!empty($data['api_key']) && !str_contains($data['api_key'], '•')) { $updates[] = "email_api_key = ?"; $params[] = $enc->encrypt($data['api_key']); }
