@@ -1,7 +1,7 @@
 /**
- * admin-funnels.js v1.2 — Funnel Builder Liste
+ * admin-funnels.js v1.3 — Funnel Builder Liste
+ * v1.3: FIX page-content statt main-content
  * v1.2: Branding-Farben (primary_color) auf Cards + Buttons anwenden
- * v1.1: KI-Wizard Button + Wizard-Option im Modal
  */
 (function () {
     let brandColor = null;
@@ -24,11 +24,16 @@
     function pc(fallback) { return brandColor || fallback || '#2563EB'; }
     function pcLight() { return brandColor ? brandColor + '18' : '#2563EB18'; }
 
+    function getMain() {
+        return document.getElementById('page-content') || document.getElementById('main-content') || document.querySelector('.page-content');
+    }
+
     Router.add('/admin/funnels', async () => {
         Layout.setTitle('Funnels');
         await loadBranding();
 
-        const main = document.getElementById('main-content');
+        const main = getMain();
+        if (!main) { console.error('admin-funnels: kein Container gefunden'); return; }
         main.innerHTML = `
             <div class="p-4 max-w-6xl mx-auto">
                 <div class="flex items-center justify-between mb-6 flex-wrap gap-3">
@@ -66,6 +71,7 @@
             const res = await API.get('/admin/funnels');
             const list = document.getElementById('funnel-list');
             const empty = document.getElementById('funnel-empty');
+            if (!list || !empty) return;
             if (!res?.data?.funnels?.length) {
                 list.classList.add('hidden');
                 empty.classList.remove('hidden');
@@ -94,14 +100,13 @@
         const lbl = statusLabels[f.status] || f.status;
         const conv = f.total_views > 0 ? ((f.total_conversions / f.total_views) * 100).toFixed(1) + '%' : '&#x2014;';
 
-        // Active-Status bekommt Branding-Farbe
         const activeStyle = f.status === 'active'
             ? `background:${pcLight()};color:${pc()}`
             : '';
 
         return `<div data-funnel-id="${f.id}" class="bg-white rounded-xl border border-gray-200 p-5 cursor-pointer hover:shadow-md transition group" style="border-top:3px solid ${pc()}">
             <div class="flex items-start justify-between mb-3">
-                <h3 class="font-semibold text-gray-900 group-hover:text-blue-600 transition truncate pr-2" style="--tw-text-opacity:1" onmouseover="this.style.color='${pc()}'" onmouseout="this.style.color=''">${H.esc(f.title)}</h3>
+                <h3 class="font-semibold text-gray-900 group-hover:text-blue-600 transition truncate pr-2" onmouseover="this.style.color='${pc()}'" onmouseout="this.style.color=''">${H.esc(f.title)}</h3>
                 <span class="text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${cls}" ${activeStyle ? `style="${activeStyle}"` : ''}>${lbl}</span>
             </div>
             ${f.description ? `<p class="text-xs text-gray-500 mb-3 line-clamp-2">${H.esc(f.description)}</p>` : ''}
