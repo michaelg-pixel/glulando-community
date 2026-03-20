@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Funnel Controller v1.6
+ * glulando.de — Funnel Controller v1.6.1
+ * v1.6.1: FIX custom_domains hat 'verified' statt 'status'
  * v1.6: Entry-URL (erste Seite) in Funnel-Liste + show()
- * v1.5: Alles GRATIS — Credits nur fuer Traffic
  */
 
 namespace Glulando\Controllers;
@@ -30,7 +30,6 @@ class FunnelController
             [$webapp->id]
         );
 
-        // Entry-URL: erste Seite mit Slug pro Funnel laden
         $entryMap = $this->loadEntryPages($webapp->id);
         $baseUrl = $this->getBaseUrl($webapp);
 
@@ -57,7 +56,6 @@ class FunnelController
         $connections = $this->db->query("SELECT * FROM funnel_connections WHERE funnel_id = ?", [$funnel->id]);
         $data = $this->fmt($funnel);
 
-        // Entry-URL
         $entryMap = $this->loadEntryPages($wid, $funnel->id);
         $baseUrl = $this->getBaseUrl($this->webapp());
         $entry = $entryMap[$funnel->id] ?? null;
@@ -173,14 +171,14 @@ class FunnelController
     {
         $f = $this->load($params);
         $this->db->execute("UPDATE funnels SET status = 'active' WHERE id = ?", [$f->id]);
-        Response::success(null, 'Funnel aktiviert. Traffic-Credits werden stuendlich abgerechnet.');
+        Response::success(null, 'Funnel aktiviert.');
     }
 
     public function pause(array $params = []): void
     {
         $f = $this->load($params);
         $this->db->execute("UPDATE funnels SET status = 'paused' WHERE id = ?", [$f->id]);
-        Response::success(null, 'Funnel pausiert. Kein Traffic-Verbrauch.');
+        Response::success(null, 'Funnel pausiert.');
     }
 
     public function stats(array $params = []): void
@@ -190,12 +188,6 @@ class FunnelController
         Response::success(['funnel_id' => $f->id, 'steps' => $steps, 'total_views' => (int)$f->total_views, 'total_conversions' => (int)$f->total_conversions]);
     }
 
-    // ─── Entry-Page laden ─────────────────────────────────────────────────────
-
-    /**
-     * Laedt die erste Seite mit Slug fuer jeden Funnel (Skip split_test).
-     * Optional: nur fuer einen bestimmten Funnel.
-     */
     private function loadEntryPages(int $wid, ?int $funnelId = null): array
     {
         $sql = "SELECT fs.funnel_id, lp.slug, lp.id AS page_id
@@ -204,50 +196,37 @@ class FunnelController
                 WHERE fs.step_type != 'split_test' AND lp.slug IS NOT NULL
                 AND fs.funnel_id IN (SELECT id FROM funnels WHERE webapp_id = ?)";
         $params = [$wid];
-
-        if ($funnelId) {
-            $sql .= " AND fs.funnel_id = ?";
-            $params[] = $funnelId;
-        }
-
+        if ($funnelId) { $sql .= " AND fs.funnel_id = ?"; $params[] = $funnelId; }
         $sql .= " ORDER BY fs.funnel_id, fs.step_order ASC";
         $rows = $this->db->query($sql, $params);
-
-        // Nur erste pro Funnel behalten
         $map = [];
         foreach ($rows as $r) {
             $fid = (int)$r->funnel_id;
-            if (!isset($map[$fid])) {
-                $map[$fid] = $r;
-            }
+            if (!isset($map[$fid])) $map[$fid] = $r;
         }
         return $map;
     }
 
-    /**
-     * Baut die Base-URL fuer Landing Pages (Subdomain oder Custom Domain).
-     */
     private function getBaseUrl(object $webapp): string
     {
-        // Custom Domain pruefen
-        $cd = $this->db->queryOne(
-            "SELECT domain FROM custom_domains WHERE webapp_id = ? AND status = 'active' LIMIT 1",
-            [$webapp->id]
-        );
-        if ($cd && !empty($cd->domain)) {
-            return 'https://' . $cd->domain;
+        // Custom Domain pruefen (verified = 1)
+        try {
+            $cd = $this->db->queryOne(
+                "SELECT domain FROM custom_domains WHERE webapp_id = ? AND verified = 1 LIMIT 1",
+                [$webapp->id]
+            );
+            if ($cd && !empty($cd->domain)) {
+                return 'https://' . $cd->domain;
+            }
+        } catch (\Throwable $e) {
+            // Tabelle/Spalte nicht vorhanden — ignorieren
         }
 
-        // Subdomain
-        $tenant = $this->db->queryOne(
-            "SELECT subdomain FROM tenants WHERE id = ?",
-            [$webapp->tenant_id]
-        );
+        // Subdomain Fallback
+        $tenant = $this->db->queryOne("SELECT subdomain FROM tenants WHERE id = ?", [$webapp->tenant_id]);
         $sub = $tenant->subdomain ?? 'app';
         return 'https://' . $sub . '.glulando.de';
     }
-
-    // ─── Formatierung ─────────────────────────────────────────────────────────
 
     private function fmt(object $f): array
     {
