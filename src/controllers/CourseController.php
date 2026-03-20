@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Controller v5.3
+ * glulando.de — Course Controller v5.4
+ * v5.4: + ProductDeliveryService — Kurs-Zugang via Kauf (Enrollment-Check)
  * v5.3: + MemberActivityHooks — Kurs-Fortschritt als Memory speichern
  * v5.2: Background-Transkription via CLI exec (zuverlaessig)
  */
@@ -10,6 +11,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MemberActivityHooks;
+use Glulando\Services\ProductDeliveryService;
 
 class CourseController
 {
@@ -33,8 +35,10 @@ class CourseController
             : $this->db->query("SELECT * FROM courses WHERE webapp_id = ? AND status = 'published' ORDER BY sort_order ASC, created_at DESC", [$webapp->id]);
 
         $unlockedCourseIds = [];
+        $enrolledCourseIds = [];
         $courseRewards = [];
         if (!$isAdmin) {
+            // Gamification-Unlocks
             $redeemed = $this->db->query(
                 "SELECT gr.reward_reference_id FROM gamification_redemptions grd
                  JOIN gamification_rewards gr ON gr.id = grd.reward_id
@@ -48,6 +52,10 @@ class CourseController
                  AND reward_reference_id IS NOT NULL", [$webapp->id]
             );
             foreach ($rewards as $rw) $courseRewards[(int) $rw->reward_reference_id] = $rw;
+
+            // Kauf-Enrollments (Stripe, Digistore24, Funnel, manuell)
+            $delivery = new ProductDeliveryService();
+            $enrolledCourseIds = $delivery->getEnrolledCourseIds((int) $user->sub, (int) $webapp->id);
         }
 
         $items = [];
@@ -59,8 +67,12 @@ class CourseController
                 $completed = $this->db->queryOne("SELECT COUNT(*) as cnt FROM course_progress WHERE user_id = ? AND course_id = ? AND completed = 1", [$user->sub, $c->id]);
                 $completedCount = (int) $completed->cnt;
             }
+            $cid = (int) $c->id;
             $hasAccess = $isAdmin || in_array($c->access_level, ['free', 'member']);
-            if (!$hasAccess && in_array((int) $c->id, $unlockedCourseIds)) $hasAccess = true;
+            if (!$hasAccess && in_array($cid, $unlockedCourseIds)) $hasAccess = true;
+            if (!$hasAccess && in_array($cid, $enrolledCourseIds)) $hasAccess = true;
+
+            $purchasedVia = in_array($cid, $enrolledCourseIds) ? true : false;
 
             $item = [
                 'id' => $c->id, 'title' => $c->title, 'description' => $c->description,
@@ -71,15 +83,16 @@ class CourseController
                 'progress_pct' => $totalVideos > 0 ? round(($completedCount / $totalVideos) * 100) : 0,
                 'sort_order' => (int) ($c->sort_order ?? 0), 'created_at' => $c->created_at,
                 'has_access' => $hasAccess,
-                'unlocked_via_reward' => in_array((int) $c->id, $unlockedCourseIds),
+                'unlocked_via_reward' => in_array($cid, $unlockedCourseIds),
+                'unlocked_via_purchase' => $purchasedVia,
                 'gamification_points' => (int) ($c->gamification_points ?? 0),
                 'price' => $c->price ? (float) $c->price : null,
                 'payment_provider' => $c->payment_provider ?? 'none',
                 'stripe_price_id' => $c->stripe_price_id ?? null,
                 'digistore_product_id' => $c->digistore_product_id ?? null,
             ];
-            if (!$hasAccess && isset($courseRewards[(int) $c->id]))
-                $item['reward_points_cost'] = (int) $courseRewards[(int) $c->id]->points_cost;
+            if (!$hasAccess && isset($courseRewards[$cid]))
+                $item['reward_points_cost'] = (int) $courseRewards[$cid]->points_cost;
             $items[] = $item;
         }
         Response::success(['courses' => $items, 'count' => count($items)]);
@@ -99,6 +112,16 @@ class CourseController
         if (!$isAdmin && $course->status !== 'published') Response::error('Kurs nicht verfuegbar.', 403);
 
         $hasAccess = $isAdmin || in_array($course->access_level, ['free', 'member']);
+
+        // Kauf-Enrollment pruefen (Stripe, DS24, Funnel)
+        if (!$hasAccess) {
+            $delivery = new ProductDeliveryService();
+            if ($delivery->hasAccess((int) $user->sub, $courseId, (int) $webapp->id)) {
+                $hasAccess = true;
+            }
+        }
+
+        // Gamification-Reward pruefen
         if (!$hasAccess) {
             $unlocked = $this->db->queryOne(
                 "SELECT grd.id FROM gamification_redemptions grd JOIN gamification_rewards gr ON gr.id = grd.reward_id
@@ -189,7 +212,7 @@ class CourseController
         // v5.3: Kurs-Fortschritt als Memory speichern
         MemberActivityHooks::onVideoCompleted($user->sub, $webapp->id, $courseId);
 
-        Response::success(['video_id' => $videoId, 'completed' => true, 'progress_pct' => $pct, 'course_done' => $allDone], $allDone ? '🎉 Kurs abgeschlossen!' : 'Video abgeschlossen.');
+        Response::success(['video_id' => $videoId, 'completed' => true, 'progress_pct' => $pct, 'course_done' => $allDone], $allDone ? '&#127881; Kurs abgeschlossen!' : 'Video abgeschlossen.');
     }
 
     public function myProgress(array $params): void
@@ -281,6 +304,7 @@ class CourseController
         $course = $this->db->queryOne("SELECT id FROM courses WHERE id = ? AND webapp_id = ?", [$courseId, $webapp->id]);
         if (!$course) Response::error('Kurs nicht gefunden.', 404);
         $this->db->execute("DELETE FROM course_progress WHERE course_id = ?", [$courseId]);
+        $this->db->execute("DELETE FROM course_enrollments WHERE course_id = ? AND webapp_id = ?", [$courseId, $webapp->id]);
         $this->db->execute("DELETE FROM courses WHERE id = ?", [$courseId]);
         Response::success(null, 'Kurs geloescht.');
     }
