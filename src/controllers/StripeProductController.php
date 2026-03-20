@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando — Stripe Products Controller v1.1
- * FIX 07.03.2026: Router v2.3 compat (array $params)
+ * glulando — Stripe Products Controller v1.2
+ * v1.2: + ProductDeliveryService fuer Kurs-Enrollment nach Stripe-Kauf
+ * v1.1: Router v2.3 compat (array $params)
  */
 
 namespace Glulando\Controllers;
@@ -9,6 +10,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\StripeService;
+use Glulando\Services\ProductDeliveryService;
 
 class StripeProductController
 {
@@ -85,7 +87,7 @@ class StripeProductController
         if (isset($d['billing_interval'])) { $sets[] = "billing_interval = ?"; $vals[] = $d['billing_interval']; }
         if (isset($d['active'])) { $sets[] = "active = ?"; $vals[] = (int)$d['active']; }
         if (isset($d['sort_order'])) { $sets[] = "sort_order = ?"; $vals[] = (int)$d['sort_order']; }
-        if (empty($sets)) { Response::error('Keine Änderungen', 422); return; }
+        if (empty($sets)) { Response::error('Keine Aenderungen', 422); return; }
         $vals[] = $id; $vals[] = $wid;
         $this->db->execute("UPDATE stripe_products SET " . implode(',', $sets) . " WHERE id = ? AND webapp_id = ?", $vals);
         Response::success(null, 'Produkt aktualisiert.');
@@ -97,7 +99,7 @@ class StripeProductController
         $id = (int)($params['id'] ?? 0);
         $wid = $GLOBALS['webapp_id'] ?? null;
         $this->db->execute("DELETE FROM stripe_products WHERE id = ? AND webapp_id = ?", [$id, $wid]);
-        Response::success(null, 'Produkt gelöscht.');
+        Response::success(null, 'Produkt geloescht.');
     }
 
     /** POST /admin/stripe/products/{id}/checkout-link */
@@ -130,6 +132,9 @@ class StripeProductController
         Response::success(['checkout_url' => $session['url'], 'session_id' => $session['id']]);
     }
 
+    /**
+     * Statisch aufgerufen vom Stripe-Webhook nach erfolgreichem Checkout
+     */
     public static function handlePurchase(array $metadata, string $customerEmail = ''): void
     {
         $productId = (int)($metadata['product_id'] ?? 0);
@@ -155,32 +160,52 @@ class StripeProductController
         }
         if (!$user) return;
 
+        $orderId = $metadata['stripe_session_id'] ?? null;
+
         switch ($product->action_type) {
             case 'access_level':
                 $level = $product->action_value ?: 'premium';
                 $db->execute("UPDATE users SET access_level = ? WHERE id = ?", [$level, $user->id]);
                 break;
+
             case 'credits':
                 $amount = (int)$product->action_value ?: 100;
-                $db->execute("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE balance = balance + ?, total_purchased = total_purchased + ?", [$user->id, $webappId, $amount, $amount, $amount, $amount]);
+                $db->execute("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE balance = balance + ?, total_purchased = total_purchased + ?",
+                    [$user->id, $webappId, $amount, $amount, $amount, $amount]);
                 $bal = $db->queryOne("SELECT balance FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$user->id, $webappId]);
-                $db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at) VALUES (?,?,?,'purchase',?,?,NOW())", [$user->id, $webappId, $amount, "Kauf: {$product->name}", $bal->balance ?? $amount]);
+                $db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at) VALUES (?,?,?,'purchase',?,?,NOW())",
+                    [$user->id, $webappId, $amount, "Kauf: {$product->name}", $bal->balance ?? $amount]);
                 break;
+
             case 'coaching':
                 $coachId = (int)$product->action_value ?: 0;
-                if (!$coachId) { $admin = $db->queryOne("SELECT id FROM users WHERE tenant_id = ? AND role = 'admin' LIMIT 1", [$webapp->tenant_id]); $coachId = $admin->id ?? 0; }
+                if (!$coachId) {
+                    $admin = $db->queryOne("SELECT id FROM users WHERE tenant_id = ? AND role = 'admin' LIMIT 1", [$webapp->tenant_id]);
+                    $coachId = $admin->id ?? 0;
+                }
                 if ($coachId) {
-                    $sid = $db->insert("INSERT INTO coaching_sessions (webapp_id, coach_id, member_id, title, status, created_at) VALUES (?,?,?,?,'scheduled',NOW())", [$webappId, $coachId, $user->id, $product->name]);
-                    $db->insert("INSERT INTO coaching_messages (session_id, sender_id, content, message_type, created_at) VALUES (?,?,?,'system',NOW())", [$sid, $coachId, "✅ Bezahlt — {$product->name}"]);
+                    $sid = $db->insert("INSERT INTO coaching_sessions (webapp_id, coach_id, member_id, title, status, created_at) VALUES (?,?,?,?,'scheduled',NOW())",
+                        [$webappId, $coachId, $user->id, $product->name]);
+                    $db->insert("INSERT INTO coaching_messages (session_id, sender_id, content, message_type, created_at) VALUES (?,?,?,'system',NOW())",
+                        [$sid, $coachId, "Bezahlt: {$product->name}"]);
                 }
                 break;
+
             case 'course':
+                // v1.2: ProductDeliveryService — Enrollment + Access-Level-Upgrade
                 $courseId = (int)$product->action_value;
-                if ($courseId) $db->execute("INSERT IGNORE INTO course_enrollments (user_id, course_id, webapp_id, status, enrolled_at) VALUES (?,?,?,'active',NOW())", [$user->id, $courseId, $webappId]);
+                if ($courseId) {
+                    $delivery = new ProductDeliveryService();
+                    $delivery->enrollCourse((int)$user->id, $courseId, $webappId, 'stripe', $orderId);
+                }
                 break;
+
             case 'webinar':
                 $webinarId = (int)$product->action_value;
-                if ($webinarId) $db->execute("INSERT IGNORE INTO webinar_registrations (user_id, webinar_id, webapp_id, status, registered_at) VALUES (?,?,?,'confirmed',NOW())", [$user->id, $webinarId, $webappId]);
+                if ($webinarId) {
+                    $db->execute("INSERT IGNORE INTO webinar_registrations (user_id, webinar_id, webapp_id, status, registered_at) VALUES (?,?,?,'confirmed',NOW())",
+                        [$user->id, $webinarId, $webappId]);
+                }
                 break;
         }
 
