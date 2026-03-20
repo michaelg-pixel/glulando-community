@@ -1,5 +1,5 @@
 {
-  "version": "20260320-v321",
+  "version": "20260320-v322",
   "scripts": [
     "impersonate-pickup.js",
     "app.js",
@@ -158,6 +158,7 @@
     "admin-funnel-phone-panel.js",
     "admin-funnel-analysis-widget.js",
     "admin-funnel-canvas-panels.js",
+    "admin-proactive-hooks.js",
     "admin-patches.js",
     "admin-members-v2.js",
     "admin-member-actions.js",
@@ -192,6 +193,7 @@
     "member-engagement.js",
     "member-onboarding-v2.js",
     "member-agent-bubble.js",
+    "agent-proactive-poll.js",
     "member-avatar-settings.js",
     "member-credit-estimator.js"
   ]
