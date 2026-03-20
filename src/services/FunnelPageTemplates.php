@@ -1,8 +1,8 @@
 <?php
 /**
- * FunnelPageTemplates v1.2
- * v1.2: Footer-Sections entfernt — legal-footer.js übernimmt den Footer
- * v1.1: FIX — korrekte Builder-Struktur: sections[].columns[].elements[]
+ * FunnelPageTemplates v1.3
+ * v1.3: FIX Unicode — PHP braucht \u{XXXX} statt \uXXXX
+ * v1.2: Footer-Sections entfernt
  */
 
 namespace Glulando\Services;
@@ -59,16 +59,16 @@ class FunnelPageTemplates
             ]),
             self::sec([
                 self::el('list', ['items' => [
-                    "Sofort umsetzbare Tipps f\u00fcr {$n}",
-                    'Schritt-f\u00fcr-Schritt Anleitung',
+                    "Sofort umsetzbare Tipps f\u{00fc}r {$n}",
+                    "Schritt-f\u{00fc}r-Schritt Anleitung",
                     'Bonus: Checkliste zum Ausdrucken',
-                    '100% kostenlos \u2014 kein Risiko',
-                ], 'icon' => "\u2713"]),
+                    "100% kostenlos \u{2014} kein Risiko",
+                ], 'icon' => "\u{2713}"]),
                 self::el('spacer', ['height' => '20px']),
                 self::el('button', ['text' => 'Jetzt kostenlos herunterladen', 'url' => '#optin', 'subtext' => 'Kein Spam. Jederzeit abmelden.'], ['bgColor' => '#8b5cf6', 'fontSize' => '20px', 'padding' => '18px 40px', 'borderRadius' => '14px', 'btnWidth' => '100%']),
             ]),
             self::sec([
-                self::el('testimonial', ['quote' => "Der Guide hat mir geholfen, endlich Klarheit zu bekommen. Absolute Empfehlung!", 'author' => 'Lisa M.', 'role' => 'Kundin', 'rating' => 5]),
+                self::el('testimonial', ['quote' => 'Der Guide hat mir geholfen, endlich Klarheit zu bekommen. Absolute Empfehlung!', 'author' => 'Lisa M.', 'role' => 'Kundin', 'rating' => 5]),
             ], '#f8fafc'),
         ];
     }
@@ -77,45 +77,45 @@ class FunnelPageTemplates
     {
         return [
             self::sec([
-                self::el('headline', ['text' => "Erreiche dein Ziel in {$n} \u2014 schneller als du denkst", 'tag' => 'h1', 'html' => ''], ['fontSize' => '38px', 'fontWeight' => '800', 'textAlign' => 'center']),
-                self::el('text', ['html' => "<p style=\"text-align:center;font-size:18px;color:#64748b;max-width:640px;margin:0 auto\">Das System, das bereits hunderten Menschen geholfen hat. Kein Raten \u2014 nur Ergebnisse.</p>"]),
+                self::el('headline', ['text' => "Erreiche dein Ziel in {$n} \u{2014} schneller als du denkst", 'tag' => 'h1', 'html' => ''], ['fontSize' => '38px', 'fontWeight' => '800', 'textAlign' => 'center']),
+                self::el('text', ['html' => "<p style=\"text-align:center;font-size:18px;color:#64748b;max-width:640px;margin:0 auto\">Das System, das bereits hunderten Menschen geholfen hat. Kein Raten \u{2014} nur Ergebnisse.</p>"]),
                 self::el('spacer', ['height' => '16px']),
-                self::el('button', ['text' => 'Ja, ich will dabei sein!', 'url' => '#checkout', 'subtext' => '30-Tage-Geld-zur\u00fcck-Garantie'], ['bgColor' => '#8b5cf6', 'fontSize' => '20px', 'padding' => '18px 40px', 'borderRadius' => '14px']),
+                self::el('button', ['text' => 'Ja, ich will dabei sein!', 'url' => '#checkout', 'subtext' => "30-Tage-Geld-zur\u{00fc}ck-Garantie"], ['bgColor' => '#8b5cf6', 'fontSize' => '20px', 'padding' => '18px 40px', 'borderRadius' => '14px']),
             ]),
             self::sec([
                 self::el('headline', ['text' => 'Kennst du das?', 'tag' => 'h2', 'html' => ''], ['fontSize' => '28px', 'textAlign' => 'left']),
-                self::el('text', ['html' => "<p>Du hast schon vieles versucht, aber nichts hat wirklich funktioniert. Du fragst dich: Gibt es nicht einen einfacheren Weg?</p><p><strong>Die gute Nachricht: Ja, den gibt es.</strong></p>"]),
+                self::el('text', ['html' => '<p>Du hast schon vieles versucht, aber nichts hat wirklich funktioniert. Du fragst dich: Gibt es nicht einen einfacheren Weg?</p><p><strong>Die gute Nachricht: Ja, den gibt es.</strong></p>']),
             ], '#f8fafc'),
             self::sec([
                 self::el('headline', ['text' => 'Was du bekommst', 'tag' => 'h2', 'html' => ''], ['fontSize' => '28px', 'textAlign' => 'center']),
                 self::el('list', ['items' => [
                     "Komplettes {$n} Programm",
-                    "Wochenpl\u00e4ne und Vorlagen",
-                    "Pers\u00f6nlicher Support",
+                    "Wochenpl\u{00e4}ne und Vorlagen",
+                    "Pers\u{00f6}nlicher Support",
                     'Zugang zur Community',
                     'Bonus-Material und Updates',
-                ], 'icon' => "\u2705"]),
+                ], 'icon' => "\u{2705}"]),
             ]),
             self::sec([
                 self::el('headline', ['text' => 'Das sagen unsere Kunden', 'tag' => 'h2', 'html' => ''], ['fontSize' => '24px', 'textAlign' => 'center']),
-                self::el('testimonial', ['quote' => "Schon nach 2 Wochen habe ich erste Ergebnisse gesehen!", 'author' => 'Stefan K.', 'role' => 'Teilnehmer', 'rating' => 5]),
+                self::el('testimonial', ['quote' => 'Schon nach 2 Wochen habe ich erste Ergebnisse gesehen!', 'author' => 'Stefan K.', 'role' => 'Teilnehmer', 'rating' => 5]),
                 self::el('spacer', ['height' => '12px']),
-                self::el('testimonial', ['quote' => "Ich war skeptisch, aber die Ergebnisse sprechen f\u00fcr sich!", 'author' => 'Maria L.', 'role' => 'Teilnehmerin', 'rating' => 5]),
+                self::el('testimonial', ['quote' => "Ich war skeptisch, aber die Ergebnisse sprechen f\u{00fc}r sich!", 'author' => 'Maria L.', 'role' => 'Teilnehmerin', 'rating' => 5]),
             ], '#f8fafc'),
             self::sec([
-                self::el('price_box', ['price' => $price, 'currency' => "\u20ac", 'label' => 'Einmalzahlung \u2014 lebenslanger Zugang', 'button_text' => 'Jetzt starten', 'features' => ['Sofortiger Zugang', 'Alle Module freigeschaltet', '30-Tage-Geld-zur\u00fcck-Garantie', 'Kostenlose Updates'], 'badge' => 'Beliebteste Wahl']),
+                self::el('price_box', ['price' => $price, 'currency' => "\u{20ac}", 'label' => "Einmalzahlung \u{2014} lebenslanger Zugang", 'button_text' => 'Jetzt starten', 'features' => ['Sofortiger Zugang', 'Alle Module freigeschaltet', "30-Tage-Geld-zur\u{00fc}ck-Garantie", 'Kostenlose Updates'], 'badge' => 'Beliebteste Wahl']),
             ]),
             self::sec([
-                self::el('headline', ['text' => "H\u00e4ufige Fragen", 'tag' => 'h2', 'html' => ''], ['fontSize' => '24px', 'textAlign' => 'center']),
+                self::el('headline', ['text' => "H\u{00e4}ufige Fragen", 'tag' => 'h2', 'html' => ''], ['fontSize' => '24px', 'textAlign' => 'center']),
                 self::el('faq', ['items' => [
-                    ['q' => "F\u00fcr wen ist das geeignet?", 'a' => "F\u00fcr alle die im Bereich {$n} vorankommen wollen."],
-                    ['q' => 'Wie lange habe ich Zugang?', 'a' => 'Lebenslangen Zugang. Einmal kaufen, f\u00fcr immer nutzen.'],
-                    ['q' => "Was wenn es mir nicht gef\u00e4llt?", 'a' => '30-Tage-Geld-zur\u00fcck-Garantie. Ohne Wenn und Aber.'],
+                    ['q' => "F\u{00fc}r wen ist das geeignet?", 'a' => "F\u{00fc}r alle die im Bereich {$n} vorankommen wollen."],
+                    ['q' => 'Wie lange habe ich Zugang?', 'a' => "Lebenslangen Zugang. Einmal kaufen, f\u{00fc}r immer nutzen."],
+                    ['q' => "Was wenn es mir nicht gef\u{00e4}llt?", 'a' => "30-Tage-Geld-zur\u{00fc}ck-Garantie. Ohne Wenn und Aber."],
                     ['q' => 'Brauche ich Vorkenntnisse?', 'a' => 'Nein! Du kannst von Null starten.'],
                 ], 'variant' => 'stacked_cards']),
             ], '#f8fafc'),
             self::sec([
-                self::el('button', ['text' => "Jetzt f\u00fcr {$price}\u20ac starten", 'url' => '#checkout'], ['bgColor' => '#8b5cf6', 'fontSize' => '20px', 'padding' => '18px 40px', 'borderRadius' => '14px', 'btnWidth' => '100%']),
+                self::el('button', ['text' => "Jetzt f\u{00fc}r {$price}\u{20ac} starten", 'url' => '#checkout'], ['bgColor' => '#8b5cf6', 'fontSize' => '20px', 'padding' => '18px 40px', 'borderRadius' => '14px', 'btnWidth' => '100%']),
             ]),
         ];
     }
@@ -124,13 +124,13 @@ class FunnelPageTemplates
     {
         return [
             self::sec([
-                self::el('icon', ['icon' => "\u2705", 'size' => '64px', 'text' => ''], ['textAlign' => 'center']),
+                self::el('icon', ['icon' => "\u{2705}", 'size' => '64px', 'text' => ''], ['textAlign' => 'center']),
                 self::el('headline', ['text' => 'Vielen Dank!', 'tag' => 'h1', 'html' => ''], ['fontSize' => '36px', 'textAlign' => 'center']),
-                self::el('text', ['html' => "<p style=\"text-align:center;font-size:18px;color:#64748b\">Deine Anmeldung war erfolgreich. Pr\u00fcfe dein E-Mail-Postfach.</p>"]),
+                self::el('text', ['html' => "<p style=\"text-align:center;font-size:18px;color:#64748b\">Deine Anmeldung war erfolgreich. Pr\u{00fc}fe dein E-Mail-Postfach.</p>"]),
             ]),
             self::sec([
-                self::el('headline', ['text' => "N\u00e4chste Schritte", 'tag' => 'h2', 'html' => ''], ['fontSize' => '22px', 'textAlign' => 'center']),
-                self::el('list', ['items' => ["E-Mail pr\u00fcfen (auch Spam-Ordner)", 'Link in der E-Mail klicken', 'Zugang sofort nutzen'], 'icon' => "\u27A1\uFE0F"]),
+                self::el('headline', ['text' => "N\u{00e4}chste Schritte", 'tag' => 'h2', 'html' => ''], ['fontSize' => '22px', 'textAlign' => 'center']),
+                self::el('list', ['items' => ["E-Mail pr\u{00fc}fen (auch Spam-Ordner)", 'Link in der E-Mail klicken', 'Zugang sofort nutzen'], 'icon' => "\u{27A1}\u{FE0F}"]),
                 self::el('spacer', ['height' => '20px']),
                 self::el('button', ['text' => 'Zur Community', 'url' => '/dashboard'], ['bgColor' => '#10b981', 'fontSize' => '18px', 'padding' => '14px 32px', 'borderRadius' => '12px']),
             ], '#f8fafc'),
@@ -141,13 +141,13 @@ class FunnelPageTemplates
     {
         return [
             self::sec([
-                self::el('headline', ['text' => "Deine Bestellung abschlie\u00dfen", 'tag' => 'h1', 'html' => ''], ['fontSize' => '32px', 'textAlign' => 'center']),
+                self::el('headline', ['text' => "Deine Bestellung abschlie\u{00df}en", 'tag' => 'h1', 'html' => ''], ['fontSize' => '32px', 'textAlign' => 'center']),
             ], '#ffffff', '32px 0'),
             self::sec([
-                self::el('price_box', ['price' => $price, 'currency' => "\u20ac", 'label' => 'Einmalzahlung', 'button_text' => 'Jetzt sicher bestellen', 'features' => ['Sofortiger Zugang', '30-Tage-Geld-zur\u00fcck-Garantie', 'SSL-verschl\u00fcsselte Zahlung', 'Stripe / Digistore24'], 'badge' => '']),
+                self::el('price_box', ['price' => $price, 'currency' => "\u{20ac}", 'label' => 'Einmalzahlung', 'button_text' => 'Jetzt sicher bestellen', 'features' => ['Sofortiger Zugang', "30-Tage-Geld-zur\u{00fc}ck-Garantie", "SSL-verschl\u{00fc}sselte Zahlung", 'Stripe / Digistore24'], 'badge' => '']),
             ]),
             self::sec([
-                self::el('list', ['items' => ["\uD83D\uDD12 256-Bit SSL Verschl\u00fcsselung", "\uD83D\uDCB3 Zahlung via Stripe oder Digistore24", "\uD83D\uDCE7 Sofortige Zugangsdaten per E-Mail", "\u2705 30-Tage-Geld-zur\u00fcck-Garantie"], 'icon' => '']),
+                self::el('list', ['items' => ["\u{1F512} 256-Bit SSL Verschl\u{00fc}sselung", "\u{1F4B3} Zahlung via Stripe oder Digistore24", "\u{1F4E7} Sofortige Zugangsdaten per E-Mail", "\u{2705} 30-Tage-Geld-zur\u{00fc}ck-Garantie"], 'icon' => '']),
             ], '#f8fafc'),
         ];
     }
@@ -157,7 +157,7 @@ class FunnelPageTemplates
         return [
             self::sec([
                 self::el('headline', ['text' => "Das Geheimnis erfolgreicher {$n}-Experten", 'tag' => 'h1', 'html' => ''], ['fontSize' => '34px', 'fontWeight' => '800', 'textAlign' => 'center']),
-                self::el('text', ['html' => "<p style=\"text-align:center;font-size:17px;color:#64748b\">Schau dir dieses kurze Video an und erfahre, wie du dein Ziel erreichst.</p>"]),
+                self::el('text', ['html' => '<p style="text-align:center;font-size:17px;color:#64748b">Schau dir dieses kurze Video an und erfahre, wie du dein Ziel erreichst.</p>']),
                 self::el('spacer', ['height' => '12px']),
                 self::el('video', ['video_id' => '', 'video_type' => 'youtube', 'video_url' => '']),
             ]),
@@ -171,13 +171,13 @@ class FunnelPageTemplates
     {
         return [
             self::sec([
-                self::el('headline', ['text' => "Warte! Exklusives Angebot nur f\u00fcr dich", 'tag' => 'h1', 'html' => ''], ['fontSize' => '34px', 'textAlign' => 'center', 'color' => '#dc2626']),
+                self::el('headline', ['text' => "Warte! Exklusives Angebot nur f\u{00fc}r dich", 'tag' => 'h1', 'html' => ''], ['fontSize' => '34px', 'textAlign' => 'center', 'color' => '#dc2626']),
                 self::el('countdown', ['mode' => 'evergreen', 'variant' => 'urgent', 'duration_minutes' => 15, 'label' => 'Dieses Angebot endet in:']),
                 self::el('spacer', ['height' => '12px']),
-                self::el('text', ['html' => "<p style=\"text-align:center;font-size:18px\">Als Dankesch\u00f6n erh\u00e4ltst du <strong>50% Rabatt</strong> auf unser Premium-Paket.</p>"]),
+                self::el('text', ['html' => "<p style=\"text-align:center;font-size:18px\">Als Dankesch\u{00f6}n erh\u{00e4}ltst du <strong>50% Rabatt</strong> auf unser Premium-Paket.</p>"]),
             ]),
             self::sec([
-                self::el('price_box', ['price' => '149', 'currency' => "\u20ac", 'label' => "statt 297\u20ac \u2014 nur jetzt", 'button_text' => 'Ja, Upgrade sichern!', 'features' => ['Alle Premium-Inhalte', '1:1 Coaching-Call', 'VIP-Community Zugang', 'Lifetime Updates'], 'badge' => '50% RABATT']),
+                self::el('price_box', ['price' => '149', 'currency' => "\u{20ac}", 'label' => "statt 297\u{20ac} \u{2014} nur jetzt", 'button_text' => 'Ja, Upgrade sichern!', 'features' => ['Alle Premium-Inhalte', '1:1 Coaching-Call', 'VIP-Community Zugang', 'Lifetime Updates'], 'badge' => '50% RABATT']),
                 self::el('spacer', ['height' => '12px']),
                 self::el('text', ['html' => '<p style="text-align:center"><a href="#skip" style="color:#94a3b8;font-size:14px">Nein danke, weiter zum Zugang</a></p>']),
             ]),
@@ -188,11 +188,11 @@ class FunnelPageTemplates
     {
         return [
             self::sec([
-                self::el('headline', ['text' => 'Letzte Chance \u2014 Reduziertes Angebot', 'tag' => 'h1', 'html' => ''], ['fontSize' => '30px', 'textAlign' => 'center']),
-                self::el('text', ['html' => "<p style=\"text-align:center;font-size:17px;color:#64748b\">Hier eine g\u00fcnstigere Alternative:</p>"]),
+                self::el('headline', ['text' => "Letzte Chance \u{2014} Reduziertes Angebot", 'tag' => 'h1', 'html' => ''], ['fontSize' => '30px', 'textAlign' => 'center']),
+                self::el('text', ['html' => "<p style=\"text-align:center;font-size:17px;color:#64748b\">Hier eine g\u{00fc}nstigere Alternative:</p>"]),
             ]),
             self::sec([
-                self::el('price_box', ['price' => '47', 'currency' => "\u20ac", 'label' => 'Einmalzahlung', 'button_text' => "Ja, f\u00fcr 47\u20ac sichern!", 'features' => ['Basis-Inhalte', 'E-Mail-Support', '30-Tage Zugang'], 'badge' => 'Budget-Freundlich']),
+                self::el('price_box', ['price' => '47', 'currency' => "\u{20ac}", 'label' => 'Einmalzahlung', 'button_text' => "Ja, f\u{00fc}r 47\u{20ac} sichern!", 'features' => ['Basis-Inhalte', 'E-Mail-Support', '30-Tage Zugang'], 'badge' => 'Budget-Freundlich']),
                 self::el('spacer', ['height' => '12px']),
                 self::el('text', ['html' => '<p style="text-align:center"><a href="#skip" style="color:#94a3b8;font-size:14px">Nein danke, weiter</a></p>']),
             ]),
