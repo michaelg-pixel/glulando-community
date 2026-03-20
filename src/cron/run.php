@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v1.9
+ * glulando.de — Cron Runner v2.0
+ * v2.0: + Funnel Analysis (daily)
  * v1.9: + Behavioral AI Engine (hourly), + cleanup (daily)
  * v1.8: + buildAiReply mit postId (Space-Config), Crontab-Hinweis
  */
@@ -66,6 +67,7 @@ if ($mode === 'daily') {
     echo "  Buchungen completed: {$cb}\n";
     checkFalAiBalance($db);
     cleanupTelephonyData($db);
+    runFunnelAnalysis();
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
@@ -74,6 +76,20 @@ if ($mode === 'daily') {
 
 if ($mode === 'weekly') { syncStripePayoutFees($db); }
 echo "  Fertig.\n";
+
+// ═══════════════════════════════════════════════════
+// v2.0: FUNNEL ANALYSIS (daily)
+// ═══════════════════════════════════════════════════
+function runFunnelAnalysis(): void
+{
+    try {
+        $svc = new \Glulando\Services\FunnelAnalysisCronService();
+        $stats = $svc->run();
+        echo "  Funnel-Analyse: {$stats['analyzed']} analysiert, {$stats['pushed']} Alerts, {$stats['failed']} Fehler\n";
+    } catch (\Throwable $e) {
+        echo "  Funnel-Analyse Error: " . $e->getMessage() . "\n";
+    }
+}
 
 // ═══════════════════════════════════════════════════
 // v1.9: BEHAVIORAL AI ENGINE
