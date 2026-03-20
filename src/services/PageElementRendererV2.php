@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Page Element Renderer V2 v1.9
+ * glulando.de — Page Element Renderer V2 v2.0
+ * v2.0 — content_gate → ContentGateRenderer (timed content reveal)
  * v1.9 — cookie_banner → CookieBannerRenderer (6 variants)
  */
 namespace Glulando\Services;
@@ -29,6 +30,7 @@ class PageElementRendererV2
             'carousel'       => self::rCarousel($c),
             'alert_box'      => self::rAlert($c),
             'cookie_banner'  => CookieBannerRenderer::render($c),
+            'content_gate'   => ContentGateRenderer::render(array_merge($c, $s)),
             default          => null,
         };
     }
