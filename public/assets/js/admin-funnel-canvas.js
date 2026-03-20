@@ -1,6 +1,7 @@
 /**
- * admin-funnel-canvas.js v2.0 — Kompletter Funnel Canvas (Demo-Design)
- * Fullscreen, Dark Mode, Drag-Sidebar, Zoom/Pan, SVG Connections
+ * admin-funnel-canvas.js v2.1 — Fullscreen Funnel Canvas
+ * v2.1: FIX — Overlay statt app.innerHTML ersetzen (verhindert Router-Chain-Crash)
+ * Fullscreen Dark Mode, Drag-Sidebar, Zoom/Pan, SVG Connections
  */
 (function(){
 const C={bg:'#0d0f14',s1:'#161922',s2:'#1e2330',bd:'#2a3040',acc:'#6c63ff',tx:'#e8eaf0',mu:'#5a6278'};
@@ -19,17 +20,18 @@ const TYPES={
 };
 const CATS=[{k:'pages',l:'SEITEN'},{k:'media',l:'MEDIA'},{k:'auto',l:'AUTOMATION'},{k:'pay',l:'ZAHLUNG'},{k:'phone',l:'TELEFONIE'},{k:'extra',l:'EXTRAS'}];
 
-let funnel,steps=[],conns=[],connectFrom=null,scale=1,px=0,py=0;
+let funnel,steps=[],conns=[],connectFrom=null,scale=1,px=40,py=40;
 
-// ── CSS ──────────────────────────────────
+// CSS
 if(!document.getElementById('fc2-css')){const s=document.createElement('style');s.id='fc2-css';s.textContent=`
-.fc2{display:flex;flex-direction:column;height:100vh;background:${C.bg};color:${C.tx};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;position:fixed;inset:0;z-index:1000}
+.fc2{display:flex;flex-direction:column;height:100vh;background:${C.bg};color:${C.tx};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;position:fixed;inset:0;z-index:9999}
 .fc2-tb{display:flex;align-items:center;gap:8px;padding:0 14px;height:48px;background:${C.s1};border-bottom:1px solid ${C.bd};flex-shrink:0}
-.fc2-tb button{padding:5px 12px;border-radius:8px;border:1px solid ${C.bd};background:transparent;color:${C.mu};font-size:12px;cursor:pointer}
+.fc2-tb button{padding:5px 12px;border-radius:8px;border:1px solid ${C.bd};background:transparent;color:${C.mu};font-size:12px;cursor:pointer;font-family:inherit}
 .fc2-tb button:hover{background:${C.s2};color:${C.tx}}
 .fc2-tb .pri{background:${C.acc};color:#fff;border-color:${C.acc}}
-.fc2-tb select{background:${C.s2};border:1px solid ${C.bd};color:${C.tx};border-radius:8px;padding:4px 8px;font-size:12px}
-.fc2-tb h2{font-size:14px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fc2-tb .pri:hover{filter:brightness(1.15)}
+.fc2-tb select{background:${C.s2};border:1px solid ${C.bd};color:${C.tx};border-radius:8px;padding:5px 8px;font-size:12px;font-family:inherit}
+.fc2-tb h2{font-size:14px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
 .fc2-main{display:flex;flex:1;overflow:hidden}
 .fc2-sb{width:200px;flex-shrink:0;background:${C.s1};border-right:1px solid ${C.bd};overflow-y:auto;padding:10px 8px}
 .fc2-sc{font-size:9px;font-weight:700;color:${C.mu};letter-spacing:1px;text-transform:uppercase;padding:8px 4px 3px}
@@ -39,63 +41,79 @@ if(!document.getElementById('fc2-css')){const s=document.createElement('style');
 .fc2-dv{height:1px;background:${C.bd};margin:5px 0}
 .fc2-cv{flex:1;position:relative;overflow:hidden;background:${C.bg}}
 .fc2-grid{position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(circle,${C.bd} 1px,transparent 1px);background-size:24px 24px;opacity:.4}
-.fc2-inner{position:absolute;inset:0;transform-origin:0 0}
+.fc2-inner{position:absolute;top:0;left:0;width:4000px;height:4000px;transform-origin:0 0}
+.fc2-svg{position:absolute;top:0;left:0;width:4000px;height:4000px;pointer-events:none;overflow:visible;transform-origin:0 0}
 .fc2-node{position:absolute;width:${NW}px;border-radius:12px;background:${C.s1};border:1.5px solid ${C.bd};box-shadow:0 4px 20px rgba(0,0,0,.35);cursor:pointer;user-select:none;transition:border-color .15s,box-shadow .15s}
-.fc2-node:hover{box-shadow:0 4px 28px rgba(108,99,255,.2)}
+.fc2-node:hover{box-shadow:0 4px 28px rgba(108,99,255,.25);border-color:${C.acc}80}
 .fc2-nh{display:flex;align-items:center;gap:7px;padding:9px 11px 7px;border-bottom:1px solid ${C.bd};font-size:11px;font-weight:600}
-.fc2-nn{padding:7px 11px 9px;font-size:11px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fc2-port{position:absolute;right:-7px;top:50%;transform:translateY(-50%);width:12px;height:12px;border-radius:50%;background:${C.s2};border:1.5px solid ${C.bd};cursor:crosshair;z-index:5;transition:all .15s}
+.fc2-nn{padding:7px 11px 9px;font-size:11px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${C.tx}}
+.fc2-port{position:absolute;right:-7px;top:50%;transform:translateY(-50%);width:13px;height:13px;border-radius:50%;background:${C.s2};border:1.5px solid ${C.bd};cursor:crosshair;z-index:5;transition:all .15s}
 .fc2-port:hover{background:${C.acc};border-color:${C.acc};transform:translateY(-50%) scale(1.3)}
-.fc2-porti{position:absolute;left:-7px;top:50%;transform:translateY(-50%);width:12px;height:12px;border-radius:50%;background:${C.s2};border:1.5px solid ${C.bd};z-index:5}
+.fc2-porti{position:absolute;left:-7px;top:50%;transform:translateY(-50%);width:13px;height:13px;border-radius:50%;background:${C.s2};border:1.5px solid ${C.bd};z-index:5}
 .fc2-hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:${C.s2};border:1px solid ${C.bd};border-radius:14px;padding:5px 14px;font-size:11px;color:${C.mu};pointer-events:none;white-space:nowrap;z-index:20}
-.fc2-zoom{position:absolute;bottom:12px;right:12px;display:flex;gap:4px;background:${C.s1};border:1px solid ${C.bd};border-radius:10px;padding:4px 8px;z-index:20}
-.fc2-zoom button{width:28px;height:28px;border:none;background:transparent;color:${C.mu};border-radius:6px;cursor:pointer;font-size:13px}
+.fc2-zoom{position:absolute;bottom:12px;right:12px;display:flex;gap:2px;align-items:center;background:${C.s1};border:1px solid ${C.bd};border-radius:10px;padding:3px 6px;z-index:20}
+.fc2-zoom button{width:28px;height:28px;border:none;background:transparent;color:${C.mu};border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}
 .fc2-zoom button:hover{background:${C.s2};color:${C.tx}}
-.fc2-zoom span{font-size:11px;color:${C.mu};min-width:36px;text-align:center;line-height:28px;font-variant-numeric:tabular-nums}
+.fc2-zoom span{font-size:11px;color:${C.mu};min-width:40px;text-align:center;font-variant-numeric:tabular-nums}
 .fc2-panel{position:absolute;right:0;top:0;bottom:0;width:280px;background:${C.s1};border-left:1px solid ${C.bd};z-index:50;overflow-y:auto;transform:translateX(100%);transition:transform .25s}
 .fc2-panel.open{transform:translateX(0)}
-.fc2-panel h3{font-size:13px;font-weight:700;padding:14px 16px;border-bottom:1px solid ${C.bd};display:flex;align-items:center;gap:8px}
+.fc2-panel h3{font-size:13px;font-weight:700;padding:14px 16px;border-bottom:1px solid ${C.bd};display:flex;align-items:center;gap:8px;margin:0}
 .fc2-panel .close{margin-left:auto;background:none;border:none;color:${C.mu};cursor:pointer;font-size:16px}
 .fc2-pf{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
-.fc2-pf label{font-size:10px;font-weight:700;color:${C.mu};text-transform:uppercase;letter-spacing:.5px}
-.fc2-pf input,.fc2-pf select{width:100%;padding:7px 9px;background:${C.s2};border:1px solid ${C.bd};border-radius:7px;color:${C.tx};font-size:12px;outline:none}
+.fc2-pf label{font-size:10px;font-weight:700;color:${C.mu};text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:3px}
+.fc2-pf input,.fc2-pf select{width:100%;padding:8px 10px;background:${C.s2};border:1px solid ${C.bd};border-radius:7px;color:${C.tx};font-size:12px;outline:none;font-family:inherit;box-sizing:border-box}
 .fc2-pf input:focus{border-color:${C.acc}}
-.fc2-pf .btn-s{padding:8px;border-radius:8px;border:none;font-size:12px;cursor:pointer;font-weight:600;text-align:center}
+.fc2-pf .btn-s{display:block;width:100%;padding:9px;border-radius:8px;border:none;font-size:12px;cursor:pointer;font-weight:600;text-align:center;font-family:inherit;box-sizing:border-box}
 .fc2-pf .btn-p{background:${C.acc};color:#fff}
 .fc2-pf .btn-d{background:transparent;color:#ff5c6c;border:1px solid #ff5c6c40}
-.fc2-pf .btn-e{background:${C.s2};color:${C.acc};border:1px solid ${C.acc}40}
+.fc2-pf .btn-e{background:${C.s2};color:${C.acc};border:1px solid ${C.acc}40;text-decoration:none}
 @media(max-width:768px){.fc2-sb{display:none}.fc2-panel{width:100%}}
 `;document.head.appendChild(s);}
 
 // ── ROUTE ────────────────────────────────
 Router.add('/admin/funnels/:id', async (params) => {
   Layout.setTitle('Funnel Editor');
-  const app = document.getElementById('app');
-  app.innerHTML = `<div class="fc2" id="fc2">
+
+  // Remove previous overlay if any
+  document.getElementById('fc2')?.remove();
+
+  // Create overlay ON TOP of app (dont replace app.innerHTML!)
+  const overlay = document.createElement('div');
+  overlay.className = 'fc2';
+  overlay.id = 'fc2';
+  overlay.innerHTML = `
     <div class="fc2-tb">
       <button id="fc2-back">\u2190 Zur\u00fcck</button>
+      <div style="width:1px;height:26px;background:${C.bd}"></div>
       <h2 id="fc2-title">Laden...</h2>
       <select id="fc2-status"><option value="draft">Entwurf</option><option value="active">Aktiv</option><option value="paused">Pausiert</option></select>
-      <button id="fc2-save">Speichern</button>
+      <button id="fc2-save">\uD83D\uDCBE Speichern</button>
       <button class="pri" id="fc2-pub">\uD83D\uDE80 Ver\u00f6ffentlichen</button>
     </div>
     <div class="fc2-main">
       <div class="fc2-sb" id="fc2-sb"></div>
       <div class="fc2-cv" id="fc2-cv">
         <div class="fc2-grid"></div>
-        <svg id="fc2-svg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:1"></svg>
+        <svg class="fc2-svg" id="fc2-svg"></svg>
         <div class="fc2-inner" id="fc2-inner"></div>
         <div class="fc2-hint">\uD83D\uDCA1 Elemente links auf Canvas ziehen \u00b7 Klick = bearbeiten \u00b7 Scrollrad = Zoom</div>
         <div class="fc2-zoom"><button id="fc2-zo">\u2212</button><span id="fc2-zv">100%</span><button id="fc2-zi">+</button><button id="fc2-zf">1:1</button></div>
       </div>
       <div class="fc2-panel" id="fc2-panel"></div>
-    </div>
-  </div>`;
+    </div>`;
+  document.body.appendChild(overlay);
+  document.body.style.overflow = 'hidden';
 
   buildSidebar();
   bindEvents();
   await loadFunnel(params.id);
 });
+
+function closeCanvas(){
+  document.getElementById('fc2')?.remove();
+  document.body.style.overflow = '';
+  Router.navigate('/admin/funnels');
+}
 
 function buildSidebar(){
   const sb=document.getElementById('fc2-sb');if(!sb)return;
@@ -104,12 +122,13 @@ function buildSidebar(){
     return `<div class="fc2-sc">${c.l}</div>`+items.map(([k,v])=>
       `<div class="fc2-si" draggable="true" data-type="${k}"><span>${v.i}</span>${v.l}</div>`
     ).join('')+'<div class="fc2-dv"></div>';
-  }).join('')+`<div class="fc2-sc">KI</div><div class="fc2-si" style="border-color:${C.acc}40;color:${C.acc}" onclick="Router.navigate('/admin/funnels/wizard')"><span>\u2728</span>KI-Funnel</div>`;
+  }).join('')+`<div class="fc2-sc">KI</div><div class="fc2-si" style="border-color:${C.acc}40;color:${C.acc};cursor:pointer" id="fc2-ki"><span>\u2728</span>KI-Funnel</div>`;
 
   sb.querySelectorAll('[draggable]').forEach(el=>{
     el.addEventListener('dragstart',e=>e.dataTransfer.setData('ntype',el.dataset.type));
   });
-  const cv=document.getElementById('fc2-cv');
+  document.getElementById('fc2-ki')?.addEventListener('click',()=>{closeCanvas();setTimeout(()=>Router.navigate('/admin/funnels/wizard'),100);});
+  const cv=document.getElementById('fc2-cv');if(!cv)return;
   cv.addEventListener('dragover',e=>e.preventDefault());
   cv.addEventListener('drop',async e=>{
     e.preventDefault();const type=e.dataTransfer.getData('ntype');if(!type||!funnel)return;
@@ -119,83 +138,80 @@ function buildSidebar(){
     try{
       const res=await API.post('/admin/funnels/'+funnel.id+'/steps',{title:TYPES[type]?.l||type,step_type:type,canvas_x:x,canvas_y:y});
       const id=res?.id||res?.data?.id;
-      if(id){steps.push({id,title:TYPES[type]?.l||type,step_type:type,canvas_x:x,canvas_y:y,linked_page_id:res?.linked_page_id||null});render();}
+      if(id){steps.push({id,title:TYPES[type]?.l||type,step_type:type,canvas_x:x,canvas_y:y,linked_page_id:res?.linked_page_id||null});renderNodes();}
     }catch(err){Toast.error('Fehler');}
   });
 }
 
 function bindEvents(){
-  document.getElementById('fc2-back').onclick=()=>{document.getElementById('fc2')?.remove();Router.navigate('/admin/funnels');};
+  document.getElementById('fc2-back').onclick=closeCanvas;
   document.getElementById('fc2-save').onclick=savePositions;
   document.getElementById('fc2-pub').onclick=async()=>{if(!funnel)return;await API.patch('/admin/funnels/'+funnel.id,{status:'active'});Toast.success('Funnel aktiviert!');};
   document.getElementById('fc2-status').onchange=async function(){if(!funnel)return;await API.patch('/admin/funnels/'+funnel.id,{status:this.value});Toast.success('Status ge\u00e4ndert.');};
-  // Zoom
-  document.getElementById('fc2-zi').onclick=()=>setZoom(scale+.1);
-  document.getElementById('fc2-zo').onclick=()=>setZoom(scale-.1);
-  document.getElementById('fc2-zf').onclick=()=>{scale=1;px=0;py=0;applyT();};
-  const cv=document.getElementById('fc2-cv');
-  cv.addEventListener('wheel',e=>{e.preventDefault();const d=e.deltaY<0?1.08:.92;setZoom(scale*d,e.clientX-cv.getBoundingClientRect().left,e.clientY-cv.getBoundingClientRect().top);},{passive:false});
-  // Pan on empty area
+  document.getElementById('fc2-zi').onclick=()=>setZoom(scale+.15);
+  document.getElementById('fc2-zo').onclick=()=>setZoom(scale-.15);
+  document.getElementById('fc2-zf').onclick=()=>{scale=1;px=40;py=40;applyTransform();};
+  const cv=document.getElementById('fc2-cv');if(!cv)return;
+  cv.addEventListener('wheel',e=>{e.preventDefault();setZoom(scale*(e.deltaY<0?1.08:.92),e.clientX-cv.getBoundingClientRect().left,e.clientY-cv.getBoundingClientRect().top);},{passive:false});
   let panning=false,ps={x:0,y:0};
   cv.addEventListener('mousedown',e=>{if(e.target===cv||e.target.classList.contains('fc2-grid')){panning=true;ps={x:e.clientX-px,y:e.clientY-py};cv.style.cursor='grabbing';}});
-  window.addEventListener('mousemove',e=>{if(!panning)return;px=e.clientX-ps.x;py=e.clientY-ps.y;applyT();});
-  window.addEventListener('mouseup',()=>{if(panning){panning=false;document.getElementById('fc2-cv').style.cursor='';}});
+  window.addEventListener('mousemove',e=>{if(!panning)return;px=e.clientX-ps.x;py=e.clientY-ps.y;applyTransform();});
+  window.addEventListener('mouseup',()=>{if(panning){panning=false;const cv=document.getElementById('fc2-cv');if(cv)cv.style.cursor='';}});
 }
 
 function setZoom(z,cx,cy){
   const nz=Math.max(.25,Math.min(2,z));
   if(cx!==undefined){px=cx-(cx-px)*(nz/scale);py=cy-(cy-py)*(nz/scale);}
-  scale=nz;applyT();
+  scale=nz;applyTransform();
 }
-function applyT(){
-  const inner=document.getElementById('fc2-inner');
-  const svg=document.getElementById('fc2-svg');
-  if(inner)inner.style.transform=`translate(${px}px,${py}px) scale(${scale})`;
-  if(svg)svg.style.transform=`translate(${px}px,${py}px) scale(${scale})`;
-  const zv=document.getElementById('fc2-zv');
-  if(zv)zv.textContent=Math.round(scale*100)+'%';
+function applyTransform(){
+  const t=`translate(${px}px,${py}px) scale(${scale})`;
+  const inner=document.getElementById('fc2-inner');if(inner)inner.style.transform=t;
+  const svg=document.getElementById('fc2-svg');if(svg)svg.style.transform=t;
+  const zv=document.getElementById('fc2-zv');if(zv)zv.textContent=Math.round(scale*100)+'%';
 }
 
 async function loadFunnel(id){
   try{
     const res=await API.get('/admin/funnels/'+id);
-    funnel=res?.funnel||res?.data?.funnel||res;
-    if(!funnel?.id){Toast.error('Funnel nicht gefunden.');document.getElementById('fc2')?.remove();Router.navigate('/admin/funnels');return;}
+    funnel=res?.funnel||res?.data?.funnel;
+    if(!funnel){funnel=res;} // fallback: response IS the funnel
+    if(!funnel?.id){Toast.error('Funnel nicht gefunden.');closeCanvas();return;}
     steps=funnel.steps||[];conns=funnel.connections||[];
-    document.getElementById('fc2-title').textContent='\u270F\uFE0F '+funnel.title;
+    const el=document.getElementById('fc2-title');if(el)el.textContent='\u270F\uFE0F '+funnel.title;
     const sel=document.getElementById('fc2-status');if(sel)sel.value=funnel.status||'draft';
-    render();
-  }catch(e){Toast.error('Fehler beim Laden.');document.getElementById('fc2')?.remove();Router.navigate('/admin/funnels');}
+    renderNodes();
+  }catch(e){Toast.error('Fehler beim Laden.');closeCanvas();}
 }
 
-function render(){
+function renderNodes(){
   const inner=document.getElementById('fc2-inner');if(!inner)return;
   inner.innerHTML='';
   steps.forEach(s=>{
     const t=TYPES[s.step_type]||{i:'?',l:s.step_type,c:'#6B7280'};
     const n=document.createElement('div');n.className='fc2-node';
-    n.style.cssText=`left:${s.canvas_x||0}px;top:${s.canvas_y||0}px`;
+    n.style.left=(s.canvas_x||0)+'px';n.style.top=(s.canvas_y||0)+'px';
     n.dataset.sid=s.id;
     n.innerHTML=`<div class="fc2-nh" style="color:${t.c}"><span style="font-size:15px">${t.i}</span><span style="flex:1">${t.l}</span></div>
       <div class="fc2-nn">${H.esc(s.title)}</div>
-      <div class="fc2-port" data-sid="${s.id}" title="Verbinden"></div>
-      <div class="fc2-porti" data-sid="${s.id}"></div>`;
-
-    // Drag node
+      <div class="fc2-port" title="Verbinden"></div>
+      <div class="fc2-porti"></div>`;
+    // Drag
     n.addEventListener('mousedown',e=>{
       if(e.target.classList.contains('fc2-port'))return;
-      e.preventDefault();const rect=document.getElementById('fc2-cv').getBoundingClientRect();
-      const ox=e.clientX/scale-s.canvas_x+px/scale,oy=e.clientY/scale-s.canvas_y+py/scale;
-      n.style.zIndex=10;n.style.cursor='grabbing';
-      const mv=ev=>{s.canvas_x=snap(ev.clientX/scale-ox+px/scale);s.canvas_y=snap(Math.max(0,ev.clientY/scale-oy+py/scale));n.style.left=s.canvas_x+'px';n.style.top=s.canvas_y+'px';drawConns();};
-      const up=()=>{n.style.zIndex='';n.style.cursor='';document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);};
+      e.preventDefault();e.stopPropagation();
+      const startX=e.clientX/scale-s.canvas_x,startY=e.clientY/scale-s.canvas_y;
+      n.style.zIndex=10;
+      const mv=ev=>{
+        s.canvas_x=snap(ev.clientX/scale-startX);
+        s.canvas_y=snap(Math.max(0,ev.clientY/scale-startY));
+        n.style.left=s.canvas_x+'px';n.style.top=s.canvas_y+'px';
+        drawConns();
+      };
+      const up=()=>{n.style.zIndex='';document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);};
       document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up);
     });
-    // Connect port
-    n.querySelector('.fc2-port').addEventListener('mousedown',e=>{
-      e.stopPropagation();connectFrom=s.id;Toast.info('Klicke auf Ziel-Node...');
-    });
-    // Click = panel or connect
+    n.querySelector('.fc2-port').addEventListener('mousedown',e=>{e.stopPropagation();connectFrom=s.id;Toast.info('Klicke auf Ziel-Node...');});
     n.addEventListener('click',e=>{
       if(e.target.classList.contains('fc2-port'))return;
       if(connectFrom&&connectFrom!==s.id){createConn(connectFrom,s.id);connectFrom=null;return;}
@@ -208,13 +224,11 @@ function render(){
 
 function drawConns(){
   const svg=document.getElementById('fc2-svg');if(!svg)return;
-  if(!svg.querySelector('defs')){const d=document.createElementNS('http://www.w3.org/2000/svg','defs');d.innerHTML='<marker id="arr2" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#43e5a0"/></marker>';svg.appendChild(d);}
-  svg.querySelectorAll('path').forEach(p=>p.remove());
+  svg.innerHTML='<defs><marker id="arr2" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#43e5a0"/></marker></defs>';
   conns.forEach(c=>{
     const f=steps.find(s=>s.id===c.from_step_id),t=steps.find(s=>s.id===c.to_step_id);
     if(!f||!t)return;
-    const x1=(f.canvas_x||0)+NW,y1=(f.canvas_y||0)+NH/2;
-    const x2=t.canvas_x||0,y2=(t.canvas_y||0)+NH/2;
+    const x1=(f.canvas_x||0)+NW,y1=(f.canvas_y||0)+NH/2,x2=t.canvas_x||0,y2=(t.canvas_y||0)+NH/2;
     const mx=(x1+x2)/2;
     const p=document.createElementNS('http://www.w3.org/2000/svg','path');
     p.setAttribute('d',`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
@@ -235,8 +249,8 @@ function openPanel(step){
   p.innerHTML=`<h3>${t.i} ${H.esc(step.title)}<button class="close" id="fc2-pc">\u00d7</button></h3>
     <div class="fc2-pf">
       <div><label>Name</label><input id="fc2-pt" value="${H.esc(step.title)}" /></div>
-      <div><label>Typ</label><input value="${step.step_type}" disabled style="opacity:.6" /></div>
-      ${step.linked_page_id?`<button class="btn-s btn-e" onclick="document.getElementById('fc2').remove();Router.navigate('/admin/page-builder/${step.linked_page_id}')">\u270F\uFE0F Im Page Builder bearbeiten</button>`:''}
+      <div><label>Typ</label><input value="${step.step_type}" disabled style="opacity:.5" /></div>
+      ${step.linked_page_id?`<a class="btn-s btn-e" href="/admin/page-builder/${step.linked_page_id}" onclick="event.preventDefault();document.getElementById('fc2').remove();document.body.style.overflow='';Router.navigate('/admin/page-builder/${step.linked_page_id}')">\u270F\uFE0F Im Page Builder bearbeiten</a>`:''}
       <button class="btn-s btn-p" id="fc2-ps">Speichern</button>
       <button class="btn-s btn-d" id="fc2-pd">\uD83D\uDDD1 Step l\u00f6schen</button>
     </div>`;
@@ -245,18 +259,18 @@ function openPanel(step){
   p.querySelector('#fc2-ps').onclick=async()=>{
     const title=p.querySelector('#fc2-pt').value.trim();if(!title)return;
     await API.patch('/admin/funnels/'+funnel.id+'/steps/'+step.id,{title});
-    step.title=title;render();p.classList.remove('open');Toast.success('Gespeichert.');
+    step.title=title;renderNodes();p.classList.remove('open');Toast.success('Gespeichert.');
   };
   p.querySelector('#fc2-pd').onclick=async()=>{
     await API.del('/admin/funnels/'+funnel.id+'/steps/'+step.id);
     steps=steps.filter(s=>s.id!==step.id);conns=conns.filter(c=>c.from_step_id!==step.id&&c.to_step_id!==step.id);
-    render();p.classList.remove('open');Toast.success('Gel\u00f6scht.');
+    renderNodes();p.classList.remove('open');Toast.success('Gel\u00f6scht.');
   };
 }
 
 async function savePositions(){
-  const positions=steps.map(s=>({id:s.id,x:s.canvas_x,y:s.canvas_y}));
-  await API.post('/admin/funnels/'+funnel.id+'/steps/positions',{positions});
+  if(!funnel)return;
+  await API.post('/admin/funnels/'+funnel.id+'/steps/positions',{positions:steps.map(s=>({id:s.id,x:s.canvas_x,y:s.canvas_y}))});
   Toast.success('Positionen gespeichert.');
 }
 })();
