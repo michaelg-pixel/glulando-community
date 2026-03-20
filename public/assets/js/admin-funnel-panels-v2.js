@@ -1,5 +1,7 @@
 /**
- * admin-funnel-panels-v2.js v1.1
+ * admin-funnel-panels-v2.js v1.2
+ * v1.2: FIX Push-Panel speichert jetzt push_title/push_body/push_delay_hours
+ *        + Test-Push Button, Subscriber-Count, Platzhalter-Hinweise
  * v1.1: FIX WebinarWizard.open() statt Router.navigate
  * Dedizierte Editor-Panels fuer ALLE Canvas-Elemente.
  */
@@ -19,7 +21,7 @@ function sel(c,id,val,opts){
   return `<select id="${id}" style="width:100%;padding:8px;background:${c.s2};border:1px solid ${c.bd};border-radius:7px;color:${c.tx};font-size:12px">`+
     opts.map(([v,l])=>`<option value="${v}" ${val===v?'selected':''}>${l}</option>`).join('')+'</select>';
 }
-function hint(c,t){return `<div style="background:${c.bg};border-radius:8px;padding:8px;font-size:10px;color:${c.mu}">${t}</div>`;}
+function hint(c,t){return `<div style="background:${c.bg};border-radius:8px;padding:10px;font-size:11px;color:${c.mu};line-height:1.5">${t}</div>`;}
 
 document.addEventListener('click',e=>{
   if(e.target.classList.contains('fc2-port')||e.target.classList.contains('fst-port'))return;
@@ -85,17 +87,129 @@ function pCO(p,f,sid,step,cfg,c){
   wire(p,f,sid);
 }
 
+/**
+ * v1.2: Push-Panel komplett ueberarbeitet
+ * - Liest aus step.push_title (DB-Spalte) UND cfg.pushtitle (config)
+ * - Speichert in BEIDE: config JSON + dedizierte DB-Spalten
+ * - Test-Push Button mit Live-Feedback
+ * - Subscriber-Count Anzeige
+ * - Platzhalter-Hinweise
+ */
 function pPush(p,f,sid,step,cfg,c){
+  // Daten aus DB-Spalten ODER config lesen (Prioritaet: DB > config)
+  const pushTitle = step.push_title || cfg.pushtitle || cfg.push_title || '';
+  const pushBody  = step.push_body  || cfg.pushbody  || cfg.push_body  || '';
+  const pushDelay = step.push_delay_hours || cfg.delayhours || cfg.delay_hours || 0;
+  const pushTrigger = cfg.pushtrigger || cfg.trigger || 'step_reached';
+  const pushUrl   = cfg.pushurl || cfg.push_url || '';
+  const pushImage = cfg.pushimage || cfg.image || '';
+
   p.innerHTML=`<h3>\uD83D\uDD14 Push-Nachricht<button class="close" id="pv2-c">&times;</button></h3>
-    <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Push')}" /></div>
-      <div><label>Titel</label><input id="pv2-pushtitle" value="${H.esc(cfg.push_title||'')}" placeholder="Nicht verpassen!" /></div>
-      <div><label>Nachricht</label><textarea id="pv2-pushbody" rows="3" style="width:100%;padding:8px;background:${c.s2};border:1px solid ${c.bd};border-radius:7px;color:${c.tx};font-size:12px;resize:vertical">${H.esc(cfg.push_body||'')}</textarea></div>
-      <div><label>Verz\u00f6gerung (Std.)</label><input id="pv2-delayhours" type="number" min="0" value="${cfg.delay_hours||0}" /></div>
-      <div><label>Trigger</label>${sel(c,'pv2-pushtrigger',cfg.trigger||'step_reached',[['step_reached','Step erreicht'],['no_purchase','Kein Kauf'],['cart_abandon','Checkout-Abbruch'],['inactive','Inaktiv']])}</div>
-      <div><label>Link-URL</label><input id="pv2-pushurl" value="${H.esc(cfg.push_url||'')}" placeholder="https://..." /></div>
-      <button class="btn-s btn-p" id="pv2-s">Speichern</button>
-      <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button></div>`;
-  wire(p,f,sid);
+    <div class="fc2-pf">
+      <div id="pv2-push-stats" class="fc2-kpi" style="margin-bottom:12px">
+        <div><div class="kv" id="pv2-sub-count" style="color:${c.acc}">...</div><div class="kl">Abonnenten</div></div>
+        <div><div class="kv" style="color:${c.gr}">0</div><div class="kl">Gesendet</div></div>
+        <div><div class="kv" style="color:${c.tx}">0</div><div class="kl">Geklickt</div></div>
+      </div>
+      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Name</label><input id="pv2-t" value="${H.esc(step.title||'Push')}" /></div>
+      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Titel</label><input id="pv2-pushtitle" value="${H.esc(pushTitle)}" placeholder="Nicht verpassen!" /></div>
+      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Nachricht</label><textarea id="pv2-pushbody" rows="3" style="width:100%;padding:8px;background:${c.s2};border:1px solid ${c.bd};border-radius:7px;color:${c.tx};font-size:12px;resize:vertical">${H.esc(pushBody)}</textarea></div>
+      ${hint(c,'Platzhalter: <code>{name}</code>, <code>{email}</code>, <code>{phone}</code>')}
+      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Verz\u00f6gerung (Std.)</label><input id="pv2-delayhours" type="number" min="0" value="${pushDelay}" /></div>
+      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Trigger</label>${sel(c,'pv2-pushtrigger',pushTrigger,[['step_reached','Step erreicht'],['no_purchase','Kein Kauf'],['cart_abandon','Checkout-Abbruch'],['inactive','Inaktiv']])}</div>
+      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Link-URL</label><input id="pv2-pushurl" value="${H.esc(pushUrl)}" placeholder="https://..." /></div>
+      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Bild-URL (optional)</label><input id="pv2-pushimage" value="${H.esc(pushImage)}" placeholder="https://...jpg (1350x900)" /></div>
+
+      <div style="display:flex;gap:8px;margin-top:4px">
+        <button class="btn-s btn-p" id="pv2-push-save" style="flex:1">Speichern</button>
+        <button class="btn-s btn-e" id="pv2-push-test" style="flex:0 0 auto;white-space:nowrap">\uD83D\uDCE8 Test senden</button>
+      </div>
+      <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button>
+    </div>`;
+
+  p.classList.add('open');
+  p.querySelector('#pv2-c').onclick=()=>p.classList.remove('open');
+
+  // Subscriber-Count laden
+  API.get('/push/stats').then(r=>{
+    const el=p.querySelector('#pv2-sub-count');
+    if(el) el.textContent = (r?.subscribers ?? r?.data?.subscribers ?? 0);
+  }).catch(()=>{});
+
+  // ── Speichern: config + dedizierte Push-Felder ─────────────
+  p.querySelector('#pv2-push-save').onclick = async ()=>{
+    const title     = p.querySelector('#pv2-t')?.value.trim() || 'Push';
+    const pushTitle = p.querySelector('#pv2-pushtitle')?.value.trim() || '';
+    const pushBody  = p.querySelector('#pv2-pushbody')?.value.trim() || '';
+    const delayH    = parseInt(p.querySelector('#pv2-delayhours')?.value || '0', 10);
+    const trigger   = p.querySelector('#pv2-pushtrigger')?.value || 'step_reached';
+    const url       = p.querySelector('#pv2-pushurl')?.value.trim() || '';
+    const image     = p.querySelector('#pv2-pushimage')?.value.trim() || '';
+
+    // Config-JSON fuer Automation-Engine (Fallback-Keys)
+    const config = {
+      pushtitle: pushTitle,
+      pushbody: pushBody,
+      delayhours: delayH,
+      pushtrigger: trigger,
+      pushurl: url,
+      pushimage: image,
+    };
+
+    try {
+      await API.patch('/admin/funnels/'+f+'/steps/'+sid, {
+        title,
+        config,
+        // Dedizierte DB-Spalten (v1.8 Backend)
+        push_title: pushTitle,
+        push_body: pushBody,
+        push_delay_hours: delayH,
+      });
+      // Node-Label im Canvas aktualisieren
+      const allNodes = document.querySelectorAll(`.fc2-node[data-sid="${sid}"]`);
+      allNodes.forEach(n => {
+        const nn = n.querySelector('.fc2-nn');
+        if(nn) nn.textContent = title;
+      });
+      p.classList.remove('open');
+      Toast.success('Push-Step gespeichert.');
+    } catch(err) {
+      Toast.error('Fehler: ' + (err.message || 'Speichern fehlgeschlagen'));
+    }
+  };
+
+  // ── Test-Push senden ───────────────────────────────────────
+  p.querySelector('#pv2-push-test').onclick = async ()=>{
+    const btn = p.querySelector('#pv2-push-test');
+    const orig = btn.textContent;
+    btn.textContent = '\u23F3 Sende...';
+    btn.disabled = true;
+    try {
+      const title = p.querySelector('#pv2-pushtitle')?.value || 'Test Push';
+      const body  = p.querySelector('#pv2-pushbody')?.value || 'Push-Test vom Funnel Builder';
+      const url   = p.querySelector('#pv2-pushurl')?.value || '/';
+      const image = p.querySelector('#pv2-pushimage')?.value || '';
+      const payload = { title, body, url };
+      if(image) payload.image = image;
+      const r = await API.post('/push/test', payload);
+      const sent = r?.sent ?? r?.data?.sent ?? 0;
+      Toast.success(`\u2705 Test-Push gesendet (${sent} Geraet${sent!==1?'e':''}).`);
+    } catch(err) {
+      Toast.error('Push-Test fehlgeschlagen: ' + (err.message || 'Fehler'));
+    } finally {
+      btn.textContent = orig;
+      btn.disabled = false;
+    }
+  };
+
+  // ── Loeschen ───────────────────────────────────────────────
+  p.querySelector('#pv2-d').onclick = async ()=>{
+    if(!confirm('Push-Step wirklich l\u00f6schen?')) return;
+    await API.del('/admin/funnels/'+f+'/steps/'+sid);
+    p.classList.remove('open');
+    Toast.success('Gel\u00f6scht.');
+    setTimeout(()=>Router.navigate('/admin/funnels/'+f),200);
+  };
 }
 
 function pWait(p,f,sid,step,cfg,c){
