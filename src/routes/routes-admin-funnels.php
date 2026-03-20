@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Funnel Builder Routes v2.4
- * v2.4: + FunnelSplitTestController (A/B Split-Test)
+ * glulando — Funnel Builder Routes v2.5
+ * v2.5: + credit-preview Endpoint
  */
 
 use Glulando\Controllers\FunnelController;
@@ -30,6 +30,7 @@ return function ($r) {
     $r->post('/funnels/{id}/pause', [FunnelController::class, 'pause']);
     $r->get('/funnels/{id}/stats', [FunnelController::class, 'stats']);
     $r->get('/funnels/{id}/health', [FunnelExtController::class, 'health']);
+    $r->get('/funnels/{id}/credit-preview', [FunnelStepController::class, 'creditPreview']);
 
     // Live Step-Tracking
     $r->get('/funnels/{id}/steps/live', [FunnelStepStatsController::class, 'liveStats']);
