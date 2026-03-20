@@ -1,5 +1,6 @@
 /**
- * admin-funnel-dark-list.js v1.0
+ * admin-funnel-dark-list.js v1.1
+ * v1.1: Dark Mode fuer Mic-Button + Send-Button im Wizard
  * Dark Mode CSS fuer Funnel-Liste + Wizard + Page Builder Referrer
  */
 (function(){
@@ -41,6 +42,14 @@ body.dark .fw-btn-primary{background:#6c63ff!important;color:#fff!important;bord
 body.dark .fw-input-row{background:#0d0f14!important;border-color:#2a3040!important}
 body.dark .fw-input{background:#1e2330!important;border-color:#2a3040!important;color:#e8eaf0!important}
 body.dark .fw-chat{background:#161922!important}
+/* Mic + Send Buttons Dark */
+body.dark .fw-mic{background:#1e2330!important;color:#8892a8!important}
+body.dark .fw-mic:hover{background:#2a3040!important;color:#6c63ff!important}
+body.dark .fw-mic-active{background:#ef4444!important;color:#fff!important}
+body.dark .fw-send{background:#6c63ff!important;color:#fff!important}
+body.dark .fw-send:hover{background:#5a54e0!important}
+body.dark .fw-back{color:#8892a8!important}
+body.dark .fw-back:hover{background:#1e2330!important;color:#e8eaf0!important}
 `;
   document.head.appendChild(s);
 }
