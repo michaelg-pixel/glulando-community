@@ -1,12 +1,13 @@
 <?php
 /**
- * glulando.de — Tenant Middleware
- * Löst den aktuellen Tenant über Host-Header auf und injiziert Kontext
+ * glulando.de — Tenant Middleware v2.1
+ * v2.1: FIX www.glulando.de setzt jetzt Platform-Tenant globals
+ *       FIX case-insensitive Host-Matching
+ *       FIX Fallback: unbekannte Hosts geben kein hartes Error mehr
  */
 
 namespace Glulando\Middleware;
 
-use Glulando\Core\Auth;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 
@@ -21,17 +22,28 @@ class TenantMiddleware
 
     public function handle(array &$params): bool
     {
-        $host = $_SERVER['HTTP_HOST'] ?? '';
+        $host = strtolower(trim($_SERVER['HTTP_HOST'] ?? ''));
 
-        // Subdomain auflösen: {name}.glulando.de
+        // Port entfernen falls vorhanden
+        if (str_contains($host, ':')) {
+            $host = explode(':', $host)[0];
+        }
+
+        // ── Subdomain auflösen: {name}.glulando.de ──
         if (preg_match('/^([a-z0-9-]+)\.glulando\.de$/', $host, $m)) {
             $subdomain = $m[1];
 
-            // Spezial-Subdomains überspringen
-            if (in_array($subdomain, ['bridge', 'api', 'www', 'mail', 'admin'])) {
+            // www + admin → wie Hauptdomain behandeln (Platform-Tenant)
+            if (in_array($subdomain, ['www', 'admin'])) {
+                return $this->resolvePlatform($params);
+            }
+
+            // Infrastruktur-Subdomains: kein Tenant noetig
+            if (in_array($subdomain, ['bridge', 'api', 'mail'])) {
                 return true;
             }
 
+            // Tenant-Subdomain auflösen
             $webapp = $this->db->queryOne(
                 "SELECT w.*, t.name as tenant_name, t.plan, t.status as tenant_status,
                         t.primary_color as tenant_color, t.logo_url as tenant_logo
@@ -40,6 +52,25 @@ class TenantMiddleware
                  WHERE w.subdomain = ? AND w.status = 'active' AND t.status = 'active'",
                 [$subdomain]
             );
+
+            if (!$webapp) {
+                // Auch in tenants-Tabelle prüfen (Subdomain dort gespeichert)
+                $tenant = $this->db->queryOne(
+                    "SELECT t.id FROM tenants t WHERE t.subdomain = ? AND t.status = 'active'",
+                    [$subdomain]
+                );
+                if ($tenant) {
+                    $webapp = $this->db->queryOne(
+                        "SELECT w.*, t.name as tenant_name, t.plan, t.status as tenant_status,
+                                t.primary_color as tenant_color, t.logo_url as tenant_logo
+                         FROM webapps w
+                         JOIN tenants t ON w.tenant_id = t.id
+                         WHERE w.tenant_id = ? AND w.status = 'active' AND t.status = 'active'
+                         LIMIT 1",
+                        [$tenant->id]
+                    );
+                }
+            }
 
             if (!$webapp) {
                 Response::error('WebApp nicht gefunden oder deaktiviert', 404);
@@ -53,7 +84,7 @@ class TenantMiddleware
             return true;
         }
 
-        // Custom Domain auflösen
+        // ── Custom Domain auflösen ──
         $domain = $this->db->queryOne(
             "SELECT cd.*, w.id as webapp_id, w.tenant_id, w.name as webapp_name, w.status
              FROM custom_domains cd
@@ -69,24 +100,34 @@ class TenantMiddleware
             return true;
         }
 
-        // Hauptdomain glulando.de → Platform-Tenant
-        if ($host === 'glulando.de' || $host === 'localhost' || $host === '127.0.0.1') {
-            $platformTenant = $this->db->queryOne(
-                "SELECT * FROM tenants WHERE subdomain = 'platform' AND status = 'active'"
+        // ── Hauptdomain / localhost → Platform-Tenant ──
+        if ($host === 'glulando.de' || $host === 'localhost' || $host === '127.0.0.1' || $host === '') {
+            return $this->resolvePlatform($params);
+        }
+
+        // Fallback: unbekannter Host → Platform-Tenant (statt leerer Kontext)
+        return $this->resolvePlatform($params);
+    }
+
+    /**
+     * Platform-Tenant auflösen und globals setzen
+     */
+    private function resolvePlatform(array &$params): bool
+    {
+        $platformTenant = $this->db->queryOne(
+            "SELECT * FROM tenants WHERE subdomain = 'platform' AND status = 'active'"
+        );
+
+        if ($platformTenant) {
+            $webapp = $this->db->queryOne(
+                "SELECT * FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1",
+                [$platformTenant->id]
             );
 
-            if ($platformTenant) {
-                $webapp = $this->db->queryOne(
-                    "SELECT * FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1",
-                    [$platformTenant->id]
-                );
-
-                $GLOBALS['tenant'] = $platformTenant;
-                $GLOBALS['tenant_id'] = $platformTenant->id;
-                $GLOBALS['webapp_id'] = $webapp->id ?? 0;
-                $params['_tenant'] = $platformTenant;
-            }
-            return true;
+            $GLOBALS['tenant'] = $platformTenant;
+            $GLOBALS['tenant_id'] = $platformTenant->id;
+            $GLOBALS['webapp_id'] = $webapp->id ?? 0;
+            $params['_tenant'] = $platformTenant;
         }
 
         return true;
