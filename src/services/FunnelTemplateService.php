@@ -1,7 +1,7 @@
 <?php
 /**
- * FunnelTemplateService v2.1
- * v2.1: Split-Test IMMER an Position 0, breitere Canvas-Abstände (240px gap)
+ * FunnelTemplateService v2.2
+ * v2.2: Keine Credit-Abzuege mehr — alles GRATIS, Credits nur fuer Traffic
  */
 
 namespace Glulando\Services;
@@ -18,8 +18,6 @@ class FunnelTemplateService
         'checkout' => 'funnel', 'upsell' => 'funnel',
     ];
 
-    // X-Positionen: 60, 320, 580, 840, 1100, 1360, 1620 (gap ~260px)
-    // Y-Positionen: Hauptlinie 160, oben 60, unten 320
     private const TEMPLATES = [
         'webinar' => [
             'steps' => [
@@ -191,6 +189,7 @@ class FunnelTemplateService
         $this->db = Database::getInstance();
     }
 
+    /** Alles GRATIS — keine Credits beim Erstellen */
     public function applyTemplate(int $funnelId, string $tplType, int $wid, int $userId, string $niche = '', string $price = '297'): int
     {
         $tpl = self::TEMPLATES[$tplType] ?? null;
@@ -230,7 +229,6 @@ class FunnelTemplateService
             }
         }
 
-        $this->deductCredits($wid, $userId, count($stepIds));
         return count($stepIds);
     }
 
@@ -250,27 +248,13 @@ class FunnelTemplateService
         }
     }
 
-    private function deductCredits(int $wid, int $userId, int $stepCount): void
-    {
-        $amount = 3 + ($stepCount * 2);
-        try {
-            $this->db->execute("UPDATE webapp_credits SET balance = GREATEST(0, balance - ?) WHERE webapp_id = ?", [$amount, $wid]);
-            $this->db->insert(
-                "INSERT INTO credit_transactions (webapp_id, user_id, amount, type, feature_key, description, created_at) VALUES (?, ?, ?, 'debit', 'funnel_template_create', ?, NOW())",
-                [$wid, $userId, -$amount, "Funnel-Vorlage ({$stepCount} Steps)"]
-            );
-        } catch (\Throwable $e) { error_log("FunnelTemplate deductCredits: " . $e->getMessage()); }
-    }
-
     private function ensureVariantColumn(): void
     {
         static $done = false;
         if ($done) return;
         try {
             $col = $this->db->queryOne("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'funnel_connections' AND COLUMN_NAME = 'variant'");
-            if (!$col) {
-                $this->db->execute("ALTER TABLE funnel_connections ADD COLUMN variant ENUM('a','b') NULL DEFAULT NULL");
-            }
+            if (!$col) { $this->db->execute("ALTER TABLE funnel_connections ADD COLUMN variant ENUM('a','b') NULL DEFAULT NULL"); }
         } catch (\Throwable $e) {}
         $done = true;
     }
