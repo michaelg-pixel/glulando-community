@@ -1,11 +1,14 @@
 /**
- * admin-funnel-wizard.js v1.2
- * v1.2: Komplett neues Design — Chat-Bubbles, styled Buttons, Umlaute
+ * admin-funnel-wizard.js v1.3
+ * v1.3: Mikrofon-Button (Web Speech API) + Mobile-Optimierung
+ * v1.2: Chat-Bubbles, styled Buttons, Umlaute
  */
 (function () {
     let wizardState = {};
     let wizardPhase = 'goal';
     let busy = false;
+    let recognition = null;
+    let isRecording = false;
 
     function getMain() {
         return document.getElementById('page-content') || document.querySelector('.page-content');
@@ -19,9 +22,9 @@
         main.innerHTML = `
             <div class="fw-wrap">
                 <div class="fw-header">
-                    <button class="fw-back" onclick="Router.navigate('/admin/funnels')">\u2190 Zur\u00fcck</button>
+                    <button class="fw-back" onclick="Router.navigate('/admin/funnels')">&#8592; Zur&#252;ck</button>
                     <div>
-                        <h2 class="fw-title">\u2728 Funnel-Wizard</h2>
+                        <h2 class="fw-title">&#10024; Funnel-Wizard</h2>
                         <p class="fw-phase" id="wizard-phase-label">Ziel festlegen</p>
                     </div>
                 </div>
@@ -29,19 +32,91 @@
                 <div class="fw-btns" id="wizard-buttons"></div>
                 <div class="fw-input-row">
                     <input class="fw-input" id="wizard-input" placeholder="Nachricht eingeben..." />
-                    <button class="fw-send" id="wizard-send">Senden</button>
+                    <button class="fw-mic" id="wizard-mic" title="Spracheingabe">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                            <line x1="12" y1="19" x2="12" y2="23"/>
+                            <line x1="8" y1="23" x2="16" y2="23"/>
+                        </svg>
+                    </button>
+                    <button class="fw-send" id="wizard-send">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="22" y1="2" x2="11" y2="13"/>
+                            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                        </svg>
+                    </button>
                 </div>
             </div>`;
 
         document.getElementById('wizard-send').onclick = sendMessage;
+        document.getElementById('wizard-mic').onclick = toggleVoice;
         document.getElementById('wizard-input').addEventListener('keydown', e => {
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
         });
 
         wizardState = {};
         wizardPhase = 'goal';
+        initSpeech();
         await sendToWizard('', null);
     });
+
+    /* ── Speech Recognition ─────────────────────── */
+
+    function initSpeech() {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) { hideMic(); return; }
+        recognition = new SR();
+        recognition.lang = 'de-DE';
+        recognition.continuous = false;
+        recognition.interimResults = true;
+
+        recognition.onresult = (e) => {
+            const input = document.getElementById('wizard-input');
+            if (!input) return;
+            let transcript = '';
+            for (let i = e.resultIndex; i < e.results.length; i++) {
+                transcript += e.results[i][0].transcript;
+            }
+            input.value = transcript;
+        };
+        recognition.onend = () => { stopRecUI(); };
+        recognition.onerror = (e) => {
+            stopRecUI();
+            if (e.error === 'not-allowed') {
+                Toast?.show?.('Mikrofon-Zugriff nicht erlaubt', 'error');
+            }
+        };
+    }
+
+    function toggleVoice() {
+        if (!recognition) return;
+        if (isRecording) {
+            recognition.stop();
+            stopRecUI();
+            sendMessage();
+        } else {
+            try { recognition.start(); startRecUI(); }
+            catch (e) { stopRecUI(); }
+        }
+    }
+
+    function startRecUI() {
+        isRecording = true;
+        const mic = document.getElementById('wizard-mic');
+        if (mic) mic.classList.add('fw-mic-active');
+    }
+    function stopRecUI() {
+        isRecording = false;
+        const mic = document.getElementById('wizard-mic');
+        if (mic) mic.classList.remove('fw-mic-active');
+    }
+    function hideMic() {
+        const mic = document.getElementById('wizard-mic');
+        if (mic) mic.style.display = 'none';
+    }
+
+    /* ── Chat Logic ─────────────────────────────── */
 
     function addMsg(text, isBot = true) {
         const chat = document.getElementById('wizard-chat');
@@ -49,7 +124,7 @@
         const div = document.createElement('div');
         div.className = isBot ? 'fw-msg fw-msg-bot' : 'fw-msg fw-msg-user';
         if (isBot) {
-            div.innerHTML = '<div class="fw-avatar">\uD83C\uDFAF</div><div class="fw-bubble fw-bubble-bot">' + formatText(text) + '</div>';
+            div.innerHTML = '<div class="fw-avatar">&#127919;</div><div class="fw-bubble fw-bubble-bot">' + formatText(text) + '</div>';
         } else {
             div.innerHTML = '<div class="fw-bubble fw-bubble-user">' + formatText(text) + '</div>';
         }
@@ -83,7 +158,12 @@
             const btn = document.createElement('button');
             btn.className = 'fw-btn';
             btn.textContent = typeof opt === 'string' ? opt : opt.label;
-            btn.onclick = () => { if (busy) return; const val = typeof opt === 'string' ? opt : opt.value; addMsg(val, false); sendToWizard(val, null); };
+            btn.onclick = () => {
+                if (busy) return;
+                const val = typeof opt === 'string' ? opt : opt.value;
+                addMsg(val, false);
+                sendToWizard(val, null);
+            };
             wrap.appendChild(btn);
         });
     }
@@ -133,9 +213,9 @@
         try {
             const res = await API.post('/admin/funnels/wizard/generate', { state: wizardState });
             const d = res?.data || res || {};
-            addMsg('Fertig! Dein Funnel hat **' + (d.steps||0) + ' Steps** und ist bereit.\n\nGesch\u00e4tzte Credits: **' + (d.credits||0) + ' Credits**', true);
+            addMsg('Fertig! Dein Funnel hat **' + (d.steps||0) + ' Steps** und ist bereit.\n\nGesch&#228;tzte Credits: **' + (d.credits||0) + ' Credits**', true);
             renderButtons([
-                { label: 'Canvas \u00f6ffnen', action: '_open', primary: true },
+                { label: 'Canvas &#246;ffnen', action: '_open', primary: true },
                 { label: 'Zur Funnel-Liste', action: '_list' },
             ]);
             const wrap = document.getElementById('wizard-buttons');
@@ -152,9 +232,9 @@
 
     function updatePhaseLabel() {
         const labels = {
-            goal: 'Ziel festlegen', niche: 'Nische w\u00e4hlen', price: 'Preisrahmen',
+            goal: 'Ziel festlegen', niche: 'Nische w&#228;hlen', price: 'Preisrahmen',
             phone: 'Telefonie', payment: 'Zahlung', preview: 'Vorschau',
-            confirm: 'Best\u00e4tigung', creating: 'Wird erstellt...',
+            confirm: 'Best&#228;tigung', creating: 'Wird erstellt...',
         };
         const el = document.getElementById('wizard-phase-label');
         if (el) el.textContent = labels[wizardPhase] || wizardPhase;
@@ -171,25 +251,44 @@
 .fw-back:hover{background:#f1f5f9;color:#1e293b}
 .fw-title{font-size:16px;font-weight:700;color:#1e293b;margin:0}
 .fw-phase{font-size:12px;color:#94a3b8;margin:2px 0 0}
-.fw-chat{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:16px}
+.fw-chat{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:16px;-webkit-overflow-scrolling:touch}
 .fw-msg{display:flex;gap:10px;align-items:flex-start}
 .fw-msg-user{justify-content:flex-end}
 .fw-avatar{width:32px;height:32px;border-radius:50%;background:#ede9fe;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
-.fw-bubble{max-width:85%;padding:12px 16px;border-radius:16px;font-size:13px;line-height:1.6}
+.fw-bubble{max-width:85%;padding:12px 16px;border-radius:16px;font-size:14px;line-height:1.6;word-break:break-word}
 .fw-bubble-bot{background:#f8fafc;border:1px solid #e2e8f0;border-bottom-left-radius:4px;color:#1e293b}
 .fw-bubble-user{background:#6366f1;color:#fff;border-bottom-right-radius:4px}
 .fw-btns{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 12px}
-.fw-btn{padding:10px 18px;border-radius:10px;border:1.5px solid #e2e8f0;background:#fff;color:#334155;font-size:13px;font-weight:500;cursor:pointer;transition:all .15s}
+.fw-btn{padding:10px 18px;border-radius:10px;border:1.5px solid #e2e8f0;background:#fff;color:#334155;font-size:13px;font-weight:500;cursor:pointer;transition:all .15s;-webkit-tap-highlight-color:transparent}
 .fw-btn:hover{border-color:#6366f1;color:#6366f1;background:#f5f3ff}
+.fw-btn:active{transform:scale(.97)}
 .fw-btn-primary{background:#6366f1;color:#fff;border-color:#6366f1}
 .fw-btn-primary:hover{background:#4f46e5;border-color:#4f46e5}
-.fw-input-row{display:flex;gap:8px;padding:16px 20px;border-top:1px solid #e2e8f0;background:#fafbfc}
-.fw-input{flex:1;padding:10px 16px;border:1.5px solid #e2e8f0;border-radius:10px;font-size:13px;outline:none;font-family:inherit}
+.fw-input-row{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid #e2e8f0;background:#fafbfc}
+.fw-input{flex:1;padding:10px 14px;border:1.5px solid #e2e8f0;border-radius:10px;font-size:14px;outline:none;font-family:inherit;min-width:0}
 .fw-input:focus{border-color:#6366f1}
-.fw-send{padding:10px 20px;border-radius:10px;border:none;background:#6366f1;color:#fff;font-size:13px;font-weight:600;cursor:pointer}
+.fw-mic,.fw-send{width:42px;height:42px;border-radius:10px;border:none;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;transition:all .15s;-webkit-tap-highlight-color:transparent}
+.fw-mic{background:#f1f5f9;color:#64748b}
+.fw-mic:hover{background:#e2e8f0;color:#4f46e5}
+.fw-mic-active{background:#ef4444!important;color:#fff!important;animation:fw-pulse 1.2s ease infinite}
+.fw-send{background:#6366f1;color:#fff}
 .fw-send:hover{background:#4f46e5}
 .fw-send:disabled{opacity:.5;cursor:not-allowed}
-@media(max-width:768px){.fw-wrap{height:calc(100vh - 52px);border-radius:0;border:none}}
+@keyframes fw-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}
+@media(max-width:768px){
+.fw-wrap{height:calc(100dvh - 52px);border-radius:0;border:none;max-width:100%}
+.fw-header{padding:12px 16px;gap:10px}
+.fw-title{font-size:15px}
+.fw-chat{padding:14px 12px;gap:12px}
+.fw-bubble{max-width:90%;font-size:14px;padding:10px 14px}
+.fw-avatar{width:28px;height:28px;font-size:14px}
+.fw-btns{padding:0 12px 10px;gap:6px;overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.fw-btns::-webkit-scrollbar{display:none}
+.fw-btn{white-space:nowrap;padding:10px 16px;font-size:13px;min-height:44px}
+.fw-input-row{padding:10px 12px;gap:6px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+.fw-input{padding:10px 12px;font-size:16px}
+.fw-mic,.fw-send{width:44px;height:44px;border-radius:10px}
+}
 `;
         document.head.appendChild(s);
     }
