@@ -1,55 +1,51 @@
 # 🔧 GLULANDO — Vollständige TODO-Liste
-## Stand: 20. März 2026
+## Stand: 21. März 2026
 
-> Letztes Update: **Funnel Builder 3.0 vollständig umgesetzt** (20.03.2026)
+> Letztes Update: **KI-Bubble v3.2 — alle 15 Phasen komplett** (21.03.2026)
 
 ---
 
-## ✅ SEIT LETZTEM UPDATE ERLEDIGT (10.03 – 20.03.2026)
+## ✅ SEIT LETZTEM UPDATE ERLEDIGT (21.03.2026)
 
-### 🚀 Funnel Builder 3.0 — KOMPLETT (20.03.2026)
-- ✅ DB-Tabellen: funnels, funnel_steps, funnel_connections, funnel_email_sequences, push_funnel_triggers, funnel_analysis_results, funnel_phone_logs
-- ✅ Canvas-Frontend mit Drag & Drop, Snap-to-Grid (20px), Zoom, Pan, SVG-Connections
-- ✅ 19 Node-Typen: optin, vsl, salespage, thankyou, downsell, webinar, course, podcast, email_sequence, push, wait, condition, checkout, upsell, phone_call, call_booking, sms, split_test, note, tag
-- ✅ Dark Mode: hellere Stage, Rastermuster, sichtbare Footer/Zoom-Controls
-- ✅ KI-Verbindungsvalidierung (3-stufig: erlaubt / Warnung / blockiert) — admin-funnel-conn-validate.js
-- ✅ Verbindungen löschen per Hover → rotes X-Button
-- ✅ Split-Test System: Traffic-Slider, Varianten-Namen, Live-Ergebnisse
-- ✅ Page Builder Integration: Salespage-Template mit 7 Sections (Hero, Problem, Benefits, Social Proof, Preis, FAQ, CTA)
-- ✅ Editor-Panels für alle 19 Node-Typen (admin-funnel-panels-v2.js)
-- ✅ 9 Funnel-Vorlagen inkl. 6 neue: Coaching, High-Ticket, Membership, Launch, Replay, Downsell
-- ✅ Split-Test standardmäßig in jeder Vorlage
-- ✅ Traffic-Credit-Billing (stündlicher Cron, 100 Besucher/Monat gratis)
-- ✅ KI-Wizard Bubble (3 Modi: KI-Komplett, Vorlage+KI, Manuell)
-- ✅ FunnelStepController v1.7 + Route GET /admin/funnels/{id}/steps/{stepId}
-- ✅ Upsell-Panel mit Bump-Offer Toggle
-- ✅ scripts.json v356 mit allen Funnel-Dateien in korrekter Reihenfolge
+### 🤖 KI-Bubble v3.2 — KOMPLETT (15 Phasen)
 
-### Buchungssystem-Fix (20.03.2026)
-- ✅ BookingController + BookingCheckoutController: array $params = [] Pattern (Router v2.3) für alle Methoden
+- ✅ Phase 1: Bubble UI + Avatar + 8 States + 3 Modi + Admin-Settings
+- ✅ Phase 2: RAG-Anbindung (dedizierter BubbleChatController, 15-Schichten System-Prompt)
+- ✅ Phase 3: EditorBridge + Co-Editor (6 Tools: verbessern, erweitern, formulieren, zusammenfassen)
+- ✅ Phase 4: Mood-Detection (6 Moods) + Lernverhalten (Confidence-System)
+- ✅ Phase 5: Voice Clone TTS (ElevenLabs/OpenAI/Google, Play-Button an Antworten)
+- ✅ Phase 6: Push-Intelligence + Session-Memory (Streak-Warn, Inaktivität, Deferred Tasks)
+- ✅ Phase 7: Intent-Router (8 Intents: navigate, quiz, summarize, recommend etc.)
+- ✅ Phase 8: Widget-System (3x2 Grid, 6 Default-Widgets, 3 Aktionstypen)
+- ✅ Phase 9: Produkt-Empfehlungen + Revenue Dashboard (Relevanz-Scoring, ROI)
+- ✅ Phase 10: Micro-Content-Engine (Daily Nuggets, Quiz, Wochen-Report aus RAG)
+- ✅ Phase 11: 7-Tage Onboarding-Sequenz (Auto-Start, 5 Credits/Member)
+- ✅ Phase 12: Feed-Reactions (Coach-Kommentare) + Buddy-Match (Keyword-Scoring, DM-Erstellung)
+- ✅ Phase 13: Autopilot-Modus (Budget-Limits, Daily Report, Feed-Posts aus RAG)
+- ✅ Phase 14: SuperAdmin Revenue Dashboard (Plattform-weite Analytics, Margin)
+- ✅ Phase 15: Multi-Language (Auto-Detect DE/EN/ES/FR/TR/PT, on-the-fly Translation)
+
+**Neue DB-Tabellen:** agent_learnings, agent_context, agent_push_queue, agent_revenue_events, micro_content_log, agent_onboarding, agent_feed_reactions, buddy_matches, autopilot_config, autopilot_log
+
+**Neue Dateien:** ~30 PHP, ~14 JS, 1 CSS, 18 API-Endpoints, 5 Cron-Jobs
+
+**Admin-Seiten:** /admin/bubble-settings, /admin/bubble-revenue, /admin/autopilot
+
+**scripts.json:** v386 → v392
+
+---
+
+## ✅ VORHER ERLEDIGT (20.03.2026)
+
+### 🚀 Funnel Builder 3.0 — KOMPLETT
+- ✅ 19 Node-Typen, Canvas, KI-Wizard, 9 Templates, Split-Test, Traffic-Billing
+- ✅ scripts.json v305 → v356
 
 ### Behavioral AI Engine (19.03.2026)
-- ✅ BehavioralEngineService.php — 12 Trigger-Typen in 5 Kategorien
-- ✅ Admin-UI /admin/behavioral mit KPI-Dashboard
-- ✅ Cron stündlich, Cooldown-System gegen Spam
+- ✅ 12 Trigger-Typen, Admin-UI, Cron, Cooldown-System
 
 ### Push Notifications (19.03.2026)
-- ✅ Bild-Upload statt URL-Feld, Live-Vorschau
-
----
-
-## ✅ SEIT LETZTEM UPDATE ERLEDIGT (02.03 – 09.03.2026)
-
-### Wildcard & Infrastruktur
-- ✅ DNS von Hostinger zu Cloudflare migriert
-- ✅ acme.sh Wildcard-SSL mit auto-renewal via Cloudflare DNS-01
-- ✅ Nginx wildcard config → PHP-FPM 8.5 direkt (Port 20002)
-- ✅ Alle Subdomains live (z.B. lars-fitness.glulando.de)
-
-### Visual Page Builder (komplett)
-- ✅ Builder-Core: Drag & Drop, Sections, Columns, Elements
-- ✅ 32 Elemente in 7 Kategorien
-- ✅ Credit-System: Live Credit-Banner, Publish-Dialog, Re-Publish-Logik
+- ✅ Bild-Upload, Live-Vorschau
 
 ---
 
@@ -63,37 +59,22 @@
 ### 2. SuperAdmin Route-Absicherung
 **Problem:** Kein separates `superadmin`-Flag im Router — jeder Admin kann auf `/superadmin/*` zugreifen.
 **Lösung:** `{ superadmin: true }` Flag + Prüfung in `Router.resolve()`.
-**Datei:** `app.js` → `Router.resolve()`
 
 ### 3. Stripe Setup (Launch-Blocker!)
-**Aufwand:** `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` in `.env`, Webhook in Stripe Dashboard registrieren (`https://glulando.de/api/webhooks/stripe`)
+**Aufwand:** `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` in `.env`, Webhook registrieren
 
 ---
 
-## 🟠 FEHLENDE SEITEN — SuperAdmin
+## 🟠 FEHLENDE SEITEN
 
 | # | Seite | Status |
 |---|-------|--------|
 | 1 | /superadmin/webapps | ❌ TODO |
-| 2 | /superadmin/contracts | ✅ superadmin-contracts.js |
-| 3 | /superadmin/credits | ✅ superadmin-credit-costs.js |
-| 4 | /superadmin/revenue | ✅ superadmin-finance.js |
-| 5 | /superadmin/affiliates | ✅ superadmin-affiliates.js |
-| 6 | /superadmin/compliance | ✅ superadmin-compliance.js |
-| 7 | /superadmin/audit | ❌ TODO |
-| 8 | /superadmin/domains | ❌ TODO |
-
----
-
-## 🟡 FEHLENDE SEITEN — Admin + Member
-
-| # | Seite | Status |
-|---|-------|--------|
-| 9 | /admin/analytics | ❌ TODO |
-| 10 | /admin/domains | ❌ TODO |
-| 11 | /admin/funnels | ✅ KOMPLETT (20.03.2026) |
-| 12 | /member/onboarding | ❌ TODO |
-| 13 | /member/affiliate | ❌ TODO |
+| 2 | /superadmin/audit | ❌ TODO |
+| 3 | /superadmin/domains | ❌ TODO |
+| 4 | /admin/analytics | ❌ TODO |
+| 5 | /admin/domains | ❌ TODO |
+| 6 | /member/affiliate | ❌ TODO |
 
 ---
 
@@ -101,11 +82,12 @@
 
 | # | Aufgabe | Status |
 |---|---------|--------|
-| 14 | Stripe Setup (.env + Webhook) | ❌ TODO — Launch-Blocker |
-| 15 | Digistore24 Setup (Produkte + IPN) | ❌ TODO |
-| 16 | Cronjobs einrichten | ❌ TODO |
-| 17 | SSL Wildcard | ✅ ERLEDIGT |
-| 18 | Monitoring (UptimeRobot) | ❌ TODO |
+| 1 | Stripe Setup (.env + Webhook) | ❌ Launch-Blocker |
+| 2 | Digistore24 Setup (Produkte + IPN) | ❌ TODO |
+| 3 | Cronjobs einrichten (CloudPanel) | ❌ TODO |
+| 4 | composer dump-autoload (Glulando\Cron Namespace) | ❌ Nach Deploy |
+| 5 | SSL Wildcard | ✅ ERLEDIGT |
+| 6 | Monitoring (UptimeRobot) | ❌ TODO |
 
 ---
 
@@ -113,39 +95,41 @@
 
 | # | Feature | Status | Priorität |
 |---|---------|--------|-----------|
-| 19 | Avatar-Videos (MuseTalk + RunPod) | Geplant Q3 | 🔥 |
-| 20 | Live Avatar 1:1 (Tavus CVI) | Geplant Q4 | 🔥 |
-| 21 | AutoPilot Mode | Geplant Q3 | 🔮 |
-| 22 | Remotion Video-Generierung | Geplant Q2 | 🔮 |
-| 23 | Buddy System | Geplant Q3 | 🔮 |
-| 24 | Funnel-Marktplatz | Geplant Q2 | 🔮 |
+| 1 | Avatar-Videos (MuseTalk + RunPod) | Geplant Q3 | 🔥 |
+| 2 | Live Avatar 1:1 (Tavus CVI) | Geplant Q4 | 🔥 |
+| 3 | Remotion Video-Generierung | Geplant Q2 | 🔮 |
+| 4 | Funnel-Marktplatz | Geplant Q2 | 🔮 |
+| 5 | Custom Domains (White-Label) | Geplant Q3 | 🔮 |
+| 6 | API für Entwickler | Geplant Q4 | 🔮 |
 
 ---
 
-## 📊 ZUSAMMENFASSUNG (Stand 20.03.2026)
+## 📊 ZUSAMMENFASSUNG (Stand 21.03.2026)
 
 | Kategorie | Gesamt | Erledigt | Offen |
 |-----------|--------|----------|-------|
 | Kritische Fixes | 3 | 0 | 3 |
-| SuperAdmin-Seiten | 8 | 5 | 3 |
-| Admin/Member-Seiten | 5 | 3 | 2 |
-| Server/Deployment | 5 | 1 | 4 |
+| Fehlende Seiten | 6 | 0 | 6 |
+| Server/Deployment | 6 | 1 | 5 |
 | Nach Launch | 6 | 0 | 6 |
-| **GESAMT** | **27** | **9** | **18** |
+| **GESAMT** | **21** | **1** | **20** |
 
-**Geschätzte Restzeit bis Launch: ~8–10 Stunden**
+**Geschätzte Restzeit bis Launch: ~6–8 Stunden** (Stripe + Auth-Fix + Cron + Test)
 
 ---
 
 ## 🏗️ NÄCHSTE SCHRITTE (Priorität)
 
 ```
-1. Stripe Setup (.env + Webhook registrieren)     → 30 Min
-2. Auth-Fix (Token-Refresh Cookie)                → 30 Min
-3. SuperAdmin Route-Absicherung                   → 15 Min
-4. Cronjobs einrichten (CloudPanel)               → 15 Min
-5. Monitoring (UptimeRobot)                       → 15 Min
-6. Fehlende Admin-Seiten (Analytics, Domains)     → je 1 Std
-7. Member Onboarding + Affiliate                  → 1.5 Std
-8. Finaler Test                                   → 2 Std
+1. Deploy + composer dump-autoload                → 5 Min
+2. Stripe Setup (.env + Webhook)                  → 30 Min
+3. Auth-Fix (Token-Refresh Cookie)                → 30 Min
+4. SuperAdmin Route-Absicherung                   → 15 Min
+5. Cronjobs einrichten (CloudPanel)               → 15 Min
+   - minutely: /usr/bin/php .../cli/cron-minutely.php
+   - hourly:   /usr/bin/php .../cli/cron-hourly.php
+   - daily:    /usr/bin/php .../cli/cron-daily.php
+   - weekly:   /usr/bin/php .../cli/cron-weekly.php
+6. Monitoring (UptimeRobot)                       → 15 Min
+7. Finaler Test (Bubble, Autopilot, Onboarding)   → 2 Std
 ```
