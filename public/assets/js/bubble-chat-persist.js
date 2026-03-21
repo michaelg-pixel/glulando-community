@@ -1,127 +1,126 @@
 /**
- * bubble-chat-persist.js v3.0
- * Speichert Bubble-Home Chat beim Wegnavigieren,
- * stellt ihn zuverlaessig wieder her via MutationObserver.
+ * bubble-chat-persist.js v4.0
+ * Laedt den Chat-Verlauf vom Server wenn die Bubble-Home geoeffnet wird.
+ * Dadurch bleibt das Gespraech auch nach Browser-Neustart erhalten.
  *
- * v3: MutationObserver statt renderHome-Patch (zuverlaessig trotz Patch-Kette)
+ * v4: Server-basierte History (GET /bubble/history) + In-Memory Cache
  */
 (function(){
 if(typeof BubbleAgent==='undefined'||typeof Router==='undefined')return;
 
-var _cache = { html:'', compact:false };
-var _observer = null;
+var _memCache = { html:'', compact:false };
+var _historyLoaded = false;
 
-// ── Save ──
-function save(){
-    var el = document.getElementById('ba-home-messages');
-    if(!el||!el.querySelector('.ba-msg')) return;
-    el.querySelector('.ba-typing')?.remove();
-    _cache.html = el.innerHTML;
-    var top = document.querySelector('.ba-home-top');
-    _cache.compact = !!(top && top.classList.contains('ba-top-compact'));
+// ══════════════════════════════════════════
+// Server-History laden und rendern
+// ══════════════════════════════════════════
+async function loadServerHistory(){
+    if(_historyLoaded) return; // nur einmal pro Session
+    try {
+        var res = await API.get('/bubble/history?limit=20');
+        if(!res?.messages?.length) return;
+        var el = document.getElementById('ba-home-messages');
+        if(!el) return;
+
+        var html = '';
+        var renderFn = typeof renderMarkdown === 'function' ? renderMarkdown : H.esc;
+
+        res.messages.forEach(function(m){
+            if(m.role === 'user'){
+                html += '<div class="ba-msg ba-msg-user">' + H.esc(m.content) + '</div>';
+            } else {
+                html += '<div class="ba-msg ba-msg-ai">' + renderFn(m.content) + '</div>';
+            }
+        });
+
+        if(html){
+            el.innerHTML = html;
+            // Kompakt-Modus aktivieren (Greeting kleiner)
+            var top = document.querySelector('.ba-home-top');
+            if(top) top.classList.add('ba-top-compact');
+            BubbleAgent._scrollToBottom(el);
+        }
+        _historyLoaded = true;
+    } catch(e) {
+        // Silent — kein Toast
+    }
 }
 
-// ── Restore ──
-function restore(){
-    if(!_cache.html) return;
+// ══════════════════════════════════════════
+// In-Memory: Chat sichern bei Navigation
+// ══════════════════════════════════════════
+function saveToMemory(){
     var el = document.getElementById('ba-home-messages');
-    if(!el) return;
-    // Nur wiederherstellen wenn Container leer ist (frisch gerendert)
-    if(el.querySelector('.ba-msg')) return;
-    el.innerHTML = _cache.html;
-    if(_cache.compact){
+    if(!el || !el.querySelector('.ba-msg')) return;
+    el.querySelector('.ba-typing')?.remove();
+    _memCache.html = el.innerHTML;
+    var top = document.querySelector('.ba-home-top');
+    _memCache.compact = !!(top && top.classList.contains('ba-top-compact'));
+}
+
+function restoreFromMemory(){
+    if(!_memCache.html) return false;
+    var el = document.getElementById('ba-home-messages');
+    if(!el) return false;
+    el.innerHTML = _memCache.html;
+    if(_memCache.compact){
         var top = document.querySelector('.ba-home-top');
         if(top) top.classList.add('ba-top-compact');
     }
     BubbleAgent._scrollToBottom(el);
-    // Choice-Buttons reaktivieren
-    el.querySelectorAll('.ba-choice-btn').forEach(function(btn){
-        var cl = btn.cloneNode(true);
-        btn.parentNode.replaceChild(cl, btn);
-        cl.addEventListener('click', function(){
-            var a = cl.dataset.action;
-            var w = cl.closest('.ba-msg')?.querySelector('.ba-choice-btns');
-            if(w) w.innerHTML = '<span style="opacity:.5;font-size:12px">'
-                + (a==='ki'?'&#9889; KI':'&#9998; Manuell') + '</span>';
-            var txt = (cl.closest('.ba-msg')?.textContent||'').toLowerCase();
-            for(var k in BubbleAgent.CHOICES){
-                var ch = BubbleAgent.CHOICES[k];
-                if(txt.indexOf(ch.label.toLowerCase())===-1) continue;
-                var intent = a==='ki' ? ch.ki : ch.manual;
-                if(intent.type==='wizard'){
-                    BubbleAgent.setState('acting');
-                    setTimeout(function(){
-                        if(window[intent.fn]) window[intent.fn].open();
-                        BubbleAgent.setState('idle');
-                    },300);
-                } else {
-                    BubbleAgent.setState('acting');
-                    setTimeout(function(){ Router.navigate(intent.to); },400);
-                }
-                return;
-            }
-        });
-    });
+    return true;
 }
 
-// ── MutationObserver: reagiert wenn #ba-home-messages erscheint ──
-function startObserver(){
-    if(_observer) return;
-    _observer = new MutationObserver(function(mutations){
-        if(!_cache.html) return;
-        for(var i=0;i<mutations.length;i++){
-            var added = mutations[i].addedNodes;
-            for(var j=0;j<added.length;j++){
-                var node = added[j];
-                if(node.nodeType !== 1) continue;
-                // Entweder das Element selbst oder ein Kind davon
-                var target = node.id === 'ba-home-messages'
-                    ? node
-                    : (node.querySelector ? node.querySelector('#ba-home-messages') : null);
-                if(target){
-                    // Kurz warten bis alle renderHome-Patches fertig sind
-                    setTimeout(restore, 60);
+// ══════════════════════════════════════════
+// MutationObserver: reagiert auf #ba-home-messages
+// ══════════════════════════════════════════
+var _obs = new MutationObserver(function(muts){
+    for(var i = 0; i < muts.length; i++){
+        var added = muts[i].addedNodes;
+        for(var j = 0; j < added.length; j++){
+            var node = added[j];
+            if(node.nodeType !== 1) continue;
+            var target = (node.id === 'ba-home-messages')
+                ? node
+                : (node.querySelector ? node.querySelector('#ba-home-messages') : null);
+            if(!target) continue;
+            // Warten bis alle renderHome-Patches durch sind
+            setTimeout(function(){
+                // 1. Erst In-Memory-Cache versuchen (gleiche Session)
+                if(_memCache.html){
+                    restoreFromMemory();
                     return;
                 }
-            }
+                // 2. Sonst vom Server laden (nach Browser-Neustart)
+                loadServerHistory();
+            }, 80);
+            return;
         }
-    });
-    _observer.observe(document.body, { childList:true, subtree:true });
-}
-startObserver();
+    }
+});
+_obs.observe(document.body, { childList:true, subtree:true });
 
-// ── Router.navigate patchen: Chat sichern VOR Navigation ──
+// ══════════════════════════════════════════
+// Router.navigate patchen: Chat sichern VOR Navigation
+// ══════════════════════════════════════════
 var _origNav = Router.navigate;
 Router.navigate = function(path, replace){
-    // Wenn auf Bubble-Home: Chat sichern
-    if(BubbleAgent.mode === 'home'){
-        save();
-    }
+    if(BubbleAgent.mode === 'home') saveToMemory();
     return _origNav.call(Router, path, replace);
 };
 
-// ── Auch bei popstate (Browser-Back) sichern ──
+// popstate: auch bei Browser-Back sichern
 window.addEventListener('popstate', function(){
-    if(BubbleAgent.mode === 'home') save();
-}, true); // capture phase = VOR Router-Handler
+    if(BubbleAgent.mode === 'home') saveToMemory();
+}, true);
 
-// ── send() patchen: bei route-Intent Chat sichern ──
-var _origSend = BubbleAgent.send;
-BubbleAgent.send = async function(text){
-    // Vor dem Send: wenn Intent eine Navigation ausloest, Chat sichern
-    if(text?.trim() && BubbleAgent.mode === 'home'){
-        var intent = BubbleAgent.detectIntent(text);
-        if(intent && (intent.type==='route' || intent.type==='wizard')){
-            save();
-        }
-    }
-    return _origSend.call(this, text);
-};
-
-// ── Logout: Cache leeren ──
+// ══════════════════════════════════════════
+// Logout: alles leeren
+// ══════════════════════════════════════════
 var _origDestroy = BubbleAgent.destroy.bind(BubbleAgent);
 BubbleAgent.destroy = function(){
-    _cache = { html:'', compact:false };
+    _memCache = { html:'', compact:false };
+    _historyLoaded = false;
     _origDestroy();
 };
 
