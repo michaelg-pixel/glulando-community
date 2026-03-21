@@ -30,7 +30,7 @@ class WebAppController
         if (!$webapp) Response::error('WebApp nicht gefunden', 404);
 
         $agents = $this->db->query("SELECT agent_key, name, persona, active FROM ai_agents WHERE webapp_id = ? AND active = 1", [$webapp->id]);
-        $domains = $this->db->query("SELECT domain, verified, ssl_active, purpose FROM custom_domains WHERE webapp_id = ?", [$webapp->id]);
+        $domains = $this->db->query("SELECT domain, verified, ssl_status, use_case FROM custom_domains WHERE webapp_id = ?", [$webapp->id]);
         $features = $this->db->query("SELECT feature, enabled FROM feature_flags WHERE webapp_id = ?", [$webapp->id]);
         $featureMap = [];
         foreach ($features as $f) { $featureMap[$f->feature] = (bool) $f->enabled; }
