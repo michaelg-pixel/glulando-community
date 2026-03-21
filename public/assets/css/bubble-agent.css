@@ -1,4 +1,4 @@
-/* Bubble Agent CSS v6.4 — + Onboarding Highlights */
+/* Bubble Agent CSS v6.5 — Mobile-Optimiert */
 
 .ba-hide{display:none!important}
 .ba-hidden{display:none!important}
@@ -18,6 +18,7 @@
   background:radial-gradient(circle at 40% 35%,#1e2555,#080c22 75%);color:#7BA0FF;font-weight:700;letter-spacing:-1px}
 .ba-initials svg{stroke:#7BA0FF;filter:drop-shadow(0 0 10px rgba(100,150,255,0.5))}
 
+/* === States === */
 .ba-s-idle .ba-wave{--ba-wc:rgba(100,150,255,0.6);--ba-wg:rgba(100,150,255,0.2);--ba-speed:2.8s}
 .ba-s-idle .ba-inner{--ba-ring:rgba(100,150,255,0.6);--ba-glow:rgba(100,150,255,0.3);--ba-glow2:rgba(100,150,255,0.08)}
 .ba-s-listening .ba-wave{--ba-wc:rgba(61,214,245,0.8);--ba-wg:rgba(61,214,245,0.35);--ba-speed:.9s}
@@ -38,6 +39,7 @@
 .ba-s-success .ba-wave{--ba-wc:rgba(52,211,153,0.8);--ba-wg:rgba(52,211,153,0.3);--ba-speed:.7s}
 .ba-s-success .ba-inner{--ba-ring:rgba(52,211,153,0.9);--ba-glow:rgba(52,211,153,0.45);--ba-glow2:rgba(52,211,153,0.12)}
 
+/* === Home Layout === */
 .ba-home{display:flex;flex-direction:column;align-items:center;width:100%;height:100%;padding:0 16px;background:#07080f;position:relative;overflow:hidden}
 .ba-home::before{content:'';position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(rgba(100,150,255,0.04) 1px,transparent 1px),linear-gradient(90deg,rgba(100,150,255,0.04) 1px,transparent 1px);background-size:40px 40px}
 .ba-home>*{position:relative;z-index:2}
@@ -55,6 +57,7 @@
 .ba-qm-item:hover{background:rgba(100,150,255,0.06);border-color:rgba(100,150,255,0.12);color:#8BA5FF}
 .ba-qm-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:80px}
 
+/* Back Button */
 #ba-back-btn{position:fixed;top:14px;left:14px;z-index:9998;display:flex;align-items:center;gap:8px;padding:8px 16px 8px 12px;border-radius:999px;cursor:pointer;transition:all .3s;background:rgba(8,10,20,0.8);border:1px solid rgba(100,150,255,0.1);color:rgba(200,215,255,0.5);font-size:13px;font-weight:500;backdrop-filter:blur(12px);box-shadow:0 4px 16px rgba(0,0,0,0.3);animation:baBackIn .3s ease}
 @keyframes baBackIn{from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:none}}
 #ba-back-btn:hover{background:rgba(100,150,255,0.1);border-color:rgba(100,150,255,0.3);color:#8BA5FF}
@@ -62,16 +65,18 @@
 @keyframes baBackDot{0%,100%{box-shadow:0 0 4px rgba(100,150,255,0.2)}50%{box-shadow:0 0 12px rgba(100,150,255,0.6)}}
 body:not(.dark) #ba-back-btn{background:rgba(255,255,255,0.9);border-color:rgba(59,108,245,0.1);color:#3b6cf5}
 
+/* Home Top + Bubble */
 .ba-home-top{flex-shrink:0;display:flex;flex-direction:column;align-items:center;padding-top:6vh;gap:10px}
 .ba-circle-home{width:150px;height:150px;flex-shrink:0}
 .ba-circle-home .ba-initials{font-size:42px}
 .ba-circle-home .ba-initials svg{width:60px;height:60px}
 .ba-greet{font-size:28px;font-weight:700;color:#e8eaf6;text-align:center}
-.ba-sub{font-size:15px;color:#5c6080;text-align:center}
+.ba-sub{font-size:15px;color:#5c6080;text-align:center;max-width:360px}
 .ba-chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:440px;margin-top:6px}
 .ba-chip{padding:9px 18px;border-radius:22px;font-size:13px;font-weight:500;background:rgba(15,17,32,0.85);border:1px solid rgba(100,150,255,0.1);color:rgba(200,215,255,0.6);cursor:pointer;transition:all .25s;white-space:nowrap;backdrop-filter:blur(12px)}
 .ba-chip:hover{border-color:rgba(100,150,255,0.5);color:#fff;background:rgba(100,150,255,0.08);box-shadow:0 0 20px rgba(100,150,255,0.1)}
 
+/* Messages */
 #ba-home-messages{flex:1;width:440px;max-width:100%;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:16px 0;min-height:0;scrollbar-width:thin;scrollbar-color:rgba(100,150,255,0.1) transparent}
 #ba-home-messages:empty{flex:0;padding:0}
 .ba-msg{padding:12px 16px;border-radius:16px;font-size:13.5px;line-height:1.65;max-width:88%;word-wrap:break-word;flex-shrink:0}
@@ -80,6 +85,7 @@ body:not(.dark) #ba-back-btn{background:rgba(255,255,255,0.9);border-color:rgba(
 .ba-msg strong,.ba-msg em{color:#8BA5FF}
 .ba-msg em{font-style:normal;background:rgba(100,150,255,0.08);padding:1px 6px;border-radius:6px;font-size:12.5px}
 
+/* Choice Buttons */
 .ba-choice-btns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .ba-choice-btn{padding:10px 20px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;transition:all .25s;border:none}
 .ba-choice-ki{background:linear-gradient(135deg,#4060f5,#6040f5);color:#fff;box-shadow:0 2px 16px rgba(80,100,255,0.3)}
@@ -87,11 +93,13 @@ body:not(.dark) #ba-back-btn{background:rgba(255,255,255,0.9);border-color:rgba(
 .ba-choice-manual{background:rgba(100,150,255,0.08);color:#8BA5FF;border:1px solid rgba(100,150,255,0.2)}
 .ba-choice-manual:hover{background:rgba(100,150,255,0.15);border-color:rgba(100,150,255,0.4)}
 
+/* Typing */
 .ba-typing span{display:inline-block;width:7px;height:7px;background:rgba(100,150,255,.7);border-radius:50%;margin:0 3px;animation:baDot .6s ease-in-out infinite}
 .ba-typing span:nth-child(2){animation-delay:.15s}
 .ba-typing span:nth-child(3){animation-delay:.3s}
 @keyframes baDot{0%,100%{transform:translateY(0);opacity:.3}50%{transform:translateY(-6px);opacity:1}}
 
+/* Input Bar */
 .ba-input-wrap{flex-shrink:0;width:100%;display:flex;justify-content:center;padding:12px 0 max(16px,env(safe-area-inset-bottom))}
 .ba-input-bar{display:flex;align-items:center;gap:8px;background:rgba(15,17,32,0.85);border:1px solid rgba(100,150,255,0.1);border-radius:999px;padding:11px 18px;width:420px;max-width:100%;backdrop-filter:blur(12px);box-shadow:0 4px 24px rgba(0,0,0,0.3)}
 .ba-input-bar input{flex:1;background:none;border:none;outline:none;color:#e8eaf6;font-size:14px;font-family:inherit}
@@ -101,22 +109,15 @@ body:not(.dark) #ba-back-btn{background:rgba(255,255,255,0.9);border-color:rgba(
 .ba-mic.ba-recording{color:#ef4444;background:rgba(239,68,68,0.15);animation:baMicPulse 1s ease-in-out infinite}
 @keyframes baMicPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,0.4)}50%{box-shadow:0 0 0 12px rgba(239,68,68,0),0 0 24px rgba(239,68,68,0.15)}}
 
-/* ===== ONBOARDING HIGHLIGHTS ===== */
+/* === Onboarding Highlights === */
 .ba-onb-highlight{animation:baOnbGlow 1.5s ease-in-out infinite!important;position:relative;z-index:5}
-@keyframes baOnbGlow{
-  0%,100%{box-shadow:0 0 0 0 rgba(100,150,255,0),0 4px 24px rgba(0,0,0,0.3)}
-  50%{box-shadow:0 0 0 6px rgba(100,150,255,0.3),0 0 30px rgba(100,150,255,0.2),0 4px 24px rgba(0,0,0,0.3)}
-}
+@keyframes baOnbGlow{0%,100%{box-shadow:0 0 0 0 rgba(100,150,255,0),0 4px 24px rgba(0,0,0,0.3)}50%{box-shadow:0 0 0 6px rgba(100,150,255,0.3),0 0 30px rgba(100,150,255,0.2),0 4px 24px rgba(0,0,0,0.3)}}
 @keyframes baOnbIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .ba-onb-msg{animation:baOnbIn .4s ease!important}
-
 body:not(.dark) .ba-onb-highlight{animation:baOnbGlowLight 1.5s ease-in-out infinite!important}
-@keyframes baOnbGlowLight{
-  0%,100%{box-shadow:0 0 0 0 rgba(59,108,245,0),0 4px 20px rgba(0,0,0,0.04)}
-  50%{box-shadow:0 0 0 6px rgba(59,108,245,0.2),0 0 24px rgba(59,108,245,0.12),0 4px 20px rgba(0,0,0,0.04)}
-}
+@keyframes baOnbGlowLight{0%,100%{box-shadow:0 0 0 0 rgba(59,108,245,0),0 4px 20px rgba(0,0,0,0.04)}50%{box-shadow:0 0 0 6px rgba(59,108,245,0.2),0 0 24px rgba(59,108,245,0.12),0 4px 20px rgba(0,0,0,0.04)}}
 
-/* Feature */
+/* === Feature Bubble (bottom-right) === */
 #ba-feature-wrap{position:fixed;bottom:20px;right:20px;z-index:9999}
 .ba-circle-feat{width:54px;height:54px}
 .ba-circle-feat .ba-initials{font-size:17px}
@@ -133,7 +134,7 @@ body:not(.dark) .ba-onb-highlight{animation:baOnbGlowLight 1.5s ease-in-out infi
 .ba-panel-input input:focus{border-color:rgba(100,150,255,0.3)}
 .ba-panel-input input::placeholder{color:rgba(200,215,255,0.2)}
 
-/* Light */
+/* === Light Mode === */
 body:not(.dark) .ba-home{background:#f0f2f8}
 body:not(.dark) .ba-home::before{background-image:linear-gradient(rgba(59,108,245,0.06) 1px,transparent 1px),linear-gradient(90deg,rgba(59,108,245,0.06) 1px,transparent 1px)}
 body:not(.dark) .ba-fullscreen{background:#f0f2f8!important}
@@ -152,18 +153,75 @@ body:not(.dark) .ba-theme-toggle,body:not(.dark) .ba-quick-toggle{background:rgb
 body:not(.dark) .ba-quick-menu{background:rgba(255,255,255,0.95);border-color:rgba(59,108,245,0.08)}
 body:not(.dark) .ba-qm-item{color:#3b6cf5}
 
+/* ===== MOBILE OPTIMIERUNG ===== */
 @media(max-width:768px){
-  .ba-home-top{padding-top:4vh}
-  .ba-circle-home{width:120px;height:120px}
-  .ba-circle-home .ba-initials{font-size:34px}
-  .ba-circle-home .ba-initials svg{width:48px;height:48px}
-  .ba-greet{font-size:22px}
-  #ba-home-messages{width:100%}
-  .ba-input-bar{width:100%}
-  .ba-choice-btns{flex-direction:column}
-  .ba-quick-menu{right:12px;left:12px;max-width:none;grid-template-columns:repeat(3,1fr)}
-  .ba-circle-feat{width:48px;height:48px}
-  .ba-circle-feat .ba-initials{font-size:15px}
-  .ba-panel{width:calc(100vw - 20px);right:-6px;bottom:60px;max-height:70vh}
-  #ba-back-btn{padding:7px 12px 7px 10px;font-size:12px}
+  /* Home Layout: Scroll-Container statt fixed overflow */
+  .ba-home{padding:0 12px;overflow-y:auto;overflow-x:hidden}
+
+  /* Top-Bereich: kompakter */
+  .ba-home-top{padding-top:60px;gap:6px}
+  .ba-circle-home{width:100px;height:100px}
+  .ba-circle-home .ba-initials{font-size:28px}
+  .ba-circle-home .ba-initials svg{width:40px;height:40px}
+  /* Wave-Animation kleiner auf Mobile */
+  @keyframes baWave{0%{width:100%;height:100%;opacity:1;border-width:2px}30%{opacity:.5}70%{opacity:.2;border-width:1px}100%{width:280%;height:280%;opacity:0;border-width:.5px;box-shadow:none}}
+
+  /* Greeting kompakter */
+  .ba-greet{font-size:20px;margin-top:4px}
+  .ba-sub{font-size:13px;max-width:280px;line-height:1.4}
+
+  /* Chips: horizontale Scroll-Leiste statt Wrap */
+  .ba-chips{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%;justify-content:flex-start;padding:4px 0;gap:6px;
+    scrollbar-width:none;margin-top:8px}
+  .ba-chips::-webkit-scrollbar{display:none}
+  .ba-chip{padding:7px 14px;font-size:12px;flex-shrink:0}
+
+  /* Messages: kompakter + scroll */
+  #ba-home-messages{width:100%;padding:10px 0;gap:8px;flex:1;min-height:60px}
+  .ba-msg{padding:10px 14px;font-size:12.5px;line-height:1.55;max-width:92%;border-radius:14px}
+
+  /* Input Bar: bessere Position */
+  .ba-input-wrap{padding:8px 0 max(12px,env(safe-area-inset-bottom))}
+  .ba-input-bar{width:100%;padding:10px 14px;gap:6px}
+  .ba-input-bar input{font-size:14px}
+
+  /* Quick Menu: als Overlay mit besserem Layout */
+  .ba-quick-menu{position:fixed;top:auto;bottom:70px;right:12px;left:12px;max-width:none;
+    grid-template-columns:repeat(3,1fr);gap:4px;padding:10px;border-radius:14px;
+    max-height:50vh;overflow-y:auto;animation:baMenuMobileIn .25s ease}
+  @keyframes baMenuMobileIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+  .ba-qm-item{padding:8px 4px;font-size:10px;gap:3px}
+
+  /* Topbar */
+  .ba-topbar-home{padding:10px 12px}
+  .ba-theme-toggle,.ba-quick-toggle{width:36px;height:36px;font-size:14px}
+
+  /* Choice Buttons nebeneinander */
+  .ba-choice-btns{flex-direction:row;gap:6px}
+  .ba-choice-btn{padding:8px 16px;font-size:12px;flex:1;text-align:center}
+
+  /* Feature Bubble */
+  #ba-feature-wrap{bottom:16px;right:16px}
+  .ba-circle-feat{width:46px;height:46px}
+  .ba-circle-feat .ba-initials{font-size:14px}
+  .ba-circle-feat .ba-initials svg{width:22px;height:22px}
+  .ba-panel{width:calc(100vw - 24px);right:-8px;bottom:58px;max-height:65vh;border-radius:16px}
+  .ba-panel-msgs{max-height:45vh;padding:10px}
+  .ba-panel-input{padding:8px 10px}
+  .ba-panel-input input{padding:8px 14px;font-size:12px}
+
+  /* Back Button */
+  #ba-back-btn{padding:6px 10px 6px 8px;font-size:11px;top:10px;left:10px;gap:6px}
+}
+
+/* Extra-kleine Screens (iPhone SE etc.) */
+@media(max-width:380px){
+  .ba-circle-home{width:80px;height:80px}
+  .ba-circle-home .ba-initials{font-size:22px}
+  .ba-circle-home .ba-initials svg{width:32px;height:32px}
+  .ba-greet{font-size:18px}
+  .ba-sub{font-size:12px;max-width:240px}
+  .ba-home-top{padding-top:52px;gap:4px}
+  .ba-chip{padding:6px 12px;font-size:11px}
+  .ba-msg{font-size:12px;padding:8px 12px}
 }
