@@ -1,7 +1,5 @@
 /**
- * glulando — Agent Bubble v3.0 — KI-FIRST SHELL (wave-bubble-v2 Design)
- * v3.0: Home-Mode = Fullpage (Bubble + Greeting + Chips + Input inline)
- *       Feature-Mode = kleine Bubble bottom-right mit Panel
+ * glulando — Agent Bubble v3.1 — Fixed waves, scroll, fullscreen
  */
 
 const BubbleAgent = {
@@ -34,14 +32,13 @@ const BubbleAgent = {
         var bg = this.coach.color || '#4f7cff';
         if (this.coach.avatar) {
             return '<img src="' + H.esc(this.coach.avatar) + '" style="width:100%;height:100%;object-fit:cover;border-radius:50%" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'"/>' +
-                   '<div class="ba-initials" style="display:none;background:' + bg + '">' + H.esc(this.coach.initials) + '</div>';
+                   '<div class="ba-initials" style="display:none">' + H.esc(this.coach.initials) + '</div>';
         }
-        return '<div class="ba-initials" style="background:' + bg + '">' + H.esc(this.coach.initials) + '</div>';
+        return '<div class="ba-initials">' + H.esc(this.coach.initials) + '</div>';
     },
 
     isHomePage() { var p = location.pathname; return p === '/dashboard' || p === '/admin' || p === '/superadmin'; },
 
-    // ===== HOME MODE =====
     renderHome() {
         var content = document.getElementById('page-content');
         if (!content) return;
@@ -53,22 +50,28 @@ const BubbleAgent = {
         var hour = new Date().getHours();
         var greet = hour < 12 ? 'Guten Morgen' : hour < 18 ? 'Hallo' : 'Guten Abend';
         var hasSR = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
+
         content.innerHTML =
             '<div class="ba-home">' +
-                '<div class="ba-circle ba-circle-home ba-s-idle">' +
-                    '<div class="ba-wave"></div><div class="ba-wave"></div><div class="ba-wave"></div>' +
-                    '<div class="ba-inner">' + this.avatarInner() + '</div>' +
+                '<div class="ba-home-top">' +
+                    '<div class="ba-circle ba-circle-home ba-s-idle">' +
+                        '<div class="ba-wave"></div><div class="ba-wave"></div><div class="ba-wave"></div>' +
+                        '<div class="ba-inner">' + this.avatarInner() + '</div>' +
+                    '</div>' +
+                    '<div class="ba-greet">' + greet + (name ? ', ' + H.esc(name) : '') + '!</div>' +
+                    '<div class="ba-sub">Ich bin ' + H.esc(cn) + '. Was moechtest du tun?</div>' +
+                    '<div class="ba-chips" id="ba-home-chips"></div>' +
                 '</div>' +
-                '<div class="ba-greet">' + greet + (name ? ', ' + H.esc(name) : '') + '!</div>' +
-                '<div class="ba-sub">Ich bin ' + H.esc(cn) + '. Was moechtest du tun?</div>' +
-                '<div class="ba-chips" id="ba-home-chips"></div>' +
                 '<div id="ba-home-messages"></div>' +
-                '<div class="ba-input-bar">' +
-                    '<input id="ba-home-input" placeholder="Was soll ich tun?" autocomplete="off"/>' +
-                    (hasSR ? '<button class="ba-mic" id="ba-home-mic">&#127908;</button>' : '') +
-                    '<button class="ba-send" id="ba-home-send">&#10148;</button>' +
+                '<div class="ba-input-wrap">' +
+                    '<div class="ba-input-bar">' +
+                        '<input id="ba-home-input" placeholder="Was soll ich tun?" autocomplete="off"/>' +
+                        (hasSR ? '<button class="ba-mic" id="ba-home-mic">&#127908;</button>' : '') +
+                        '<button class="ba-send" id="ba-home-send">&#10148;</button>' +
+                    '</div>' +
                 '</div>' +
             '</div>';
+
         this.renderHomeChips(); this.bindHomeEvents(); this.mode = 'home';
         if (this.coach.color) content.querySelector('.ba-home')?.style.setProperty('--ba-color', this.coach.color);
     },
@@ -92,7 +95,6 @@ const BubbleAgent = {
         document.getElementById('ba-home-mic')?.addEventListener('click', function() { if (typeof BubbleVoice !== 'undefined') BubbleVoice.toggle(); });
     },
 
-    // ===== FEATURE MODE =====
     renderFeature() {
         document.querySelector('.sidebar')?.classList.remove('ba-hide');
         document.querySelector('.topbar')?.classList.remove('ba-hide');
@@ -124,7 +126,6 @@ const BubbleAgent = {
         else { panel?.classList.remove('open'); }
     },
 
-    // ===== UNIVERSAL SEND (dispatcht je nach Mode) =====
     async send(text) {
         if (!text?.trim() || this._sending) return;
         var isHome = this.mode === 'home';
@@ -134,7 +135,7 @@ const BubbleAgent = {
         var msgs = document.getElementById(isHome ? 'ba-home-messages' : 'ba-panel-msgs');
         if (msgs) msgs.innerHTML += '<div class="ba-msg ba-msg-user">' + H.esc(text) + '</div>';
         if (msgs) msgs.innerHTML += '<div class="ba-msg ba-msg-ai ba-typing" id="ba-typ"><span></span><span></span><span></span></div>';
-        if (isHome) msgs?.scrollIntoView({behavior:'smooth',block:'end'}); else if (msgs) msgs.scrollTop = msgs.scrollHeight;
+        if (msgs) msgs.scrollTop = msgs.scrollHeight;
         this.setState('thinking'); this._sending = true;
         try {
             var ctx = { type: isHome ? 'dashboard' : 'general', page: location.pathname, page_title: document.title, page_content: '' };
@@ -145,7 +146,7 @@ const BubbleAgent = {
                 var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
                 if (msgs) msgs.innerHTML += '<div class="ba-msg ba-msg-ai">' + html + '</div>';
                 if (res.mood && typeof BubbleMood !== 'undefined') BubbleMood.show(res.mood);
-                if (isHome) msgs?.scrollIntoView({behavior:'smooth',block:'end'}); else if (msgs) msgs.scrollTop = msgs.scrollHeight;
+                if (msgs) msgs.scrollTop = msgs.scrollHeight;
                 setTimeout(function() { BubbleAgent.setState('idle'); }, 2000);
             } else {
                 if (msgs) msgs.innerHTML += '<div class="ba-msg ba-msg-ai" style="opacity:.5">Keine Antwort.</div>';
