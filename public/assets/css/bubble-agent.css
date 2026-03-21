@@ -1,0 +1,137 @@
+/* Bubble Agent CSS v1 — 8 Zustaende, 3 UI-Modi, mobil-optimiert */
+
+:root {
+  --bubble-idle: #6366f1;
+  --bubble-listen: #06b6d4;
+  --bubble-think: #a855f7;
+  --bubble-plan: #8b5cf6;
+  --bubble-speak: #3b82f6;
+  --bubble-act: #06b6d4;
+  --bubble-success: #22c55e;
+  --bubble-proactive: #f59e0b;
+}
+
+/* === BUBBLE CONTAINER === */
+#gl-bubble-wrap{position:fixed;z-index:9999;transition:all .4s cubic-bezier(.4,0,.2,1)}
+#gl-bubble-wrap.mode-feature{bottom:20px;right:20px}
+#gl-bubble-wrap.mode-home{bottom:50%;right:50%;transform:translate(50%,50%)}
+
+/* === BUBBLE CIRCLE === */
+.bubble-circle{position:relative;cursor:pointer;border-radius:50%;display:flex;align-items:center;justify-content:center;transition:all .3s ease}
+.mode-feature .bubble-circle{width:52px;height:52px}
+.mode-home .bubble-circle{width:130px;height:130px}
+
+/* Avatar inside */
+.bubble-avatar{border-radius:50%;object-fit:cover;width:100%;height:100%;position:relative;z-index:2}
+.bubble-initials{width:100%;height:100%;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;position:relative;z-index:2}
+.mode-feature .bubble-initials{font-size:16px}
+.mode-home .bubble-initials{font-size:36px}
+
+/* === RINGS (animation layers) === */
+.bubble-ring{position:absolute;border-radius:50%;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none}
+.bubble-ring-1{width:120%;height:120%;border:2px solid var(--bubble-color,var(--bubble-idle));opacity:.5;animation:bubble-wave 3s ease-in-out infinite}
+.bubble-ring-2{width:140%;height:140%;border:1.5px solid var(--bubble-color,var(--bubble-idle));opacity:.3;animation:bubble-wave 3s ease-in-out infinite .5s}
+.bubble-ring-3{width:160%;height:160%;border:1px solid var(--bubble-color,var(--bubble-idle));opacity:.15;animation:bubble-wave 3s ease-in-out infinite 1s}
+
+@keyframes bubble-wave{0%,100%{transform:translate(-50%,-50%) scale(1);opacity:.4}50%{transform:translate(-50%,-50%) scale(1.08);opacity:.15}}
+
+/* === STATE OVERRIDES === */
+/* Idle — slow gentle pulse */
+.bubble-state-idle .bubble-ring-1{animation-duration:3s}
+
+/* Listening — fast pulse, cyan */
+.bubble-state-listening{--bubble-color:var(--bubble-listen)}
+.bubble-state-listening .bubble-ring-1{animation-duration:1s}
+.bubble-state-listening .bubble-ring-2{animation-duration:1s}
+
+/* Thinking — inward waves + spinner */
+.bubble-state-thinking{--bubble-color:var(--bubble-think)}
+.bubble-state-thinking .bubble-ring-1{animation:bubble-think-ring 1.5s ease-in-out infinite}
+.bubble-state-thinking::after{content:'';position:absolute;width:110%;height:110%;border-radius:50%;border:2px solid transparent;border-top-color:var(--bubble-think);animation:bubble-spin 1s linear infinite;z-index:1}
+@keyframes bubble-think-ring{0%,100%{transform:translate(-50%,-50%) scale(1.1)}50%{transform:translate(-50%,-50%) scale(.95)}}
+@keyframes bubble-spin{to{transform:rotate(360deg)}}
+
+/* Planning — gentle purple pulse */
+.bubble-state-planning{--bubble-color:var(--bubble-plan)}
+.bubble-state-planning .bubble-ring-1{animation-duration:2s}
+
+/* Speaking — strong blue glow */
+.bubble-state-speaking{--bubble-color:var(--bubble-speak)}
+.bubble-state-speaking .bubble-ring-1{animation:bubble-glow 1.2s ease-in-out infinite;border-width:3px;opacity:.7}
+@keyframes bubble-glow{0%,100%{box-shadow:0 0 8px var(--bubble-speak);opacity:.6}50%{box-shadow:0 0 24px var(--bubble-speak);opacity:.9}}
+
+/* Acting — fast rotating cyan */
+.bubble-state-acting{--bubble-color:var(--bubble-act)}
+.bubble-state-acting .bubble-ring-1{animation:bubble-spin 2s linear infinite}
+.bubble-state-acting .bubble-ring-2{animation:bubble-spin 2.5s linear infinite reverse}
+
+/* Success — green burst */
+.bubble-state-success{--bubble-color:var(--bubble-success)}
+.bubble-state-success .bubble-ring-1{animation:bubble-burst .8s ease-out forwards}
+@keyframes bubble-burst{0%{transform:translate(-50%,-50%) scale(1);opacity:.6}100%{transform:translate(-50%,-50%) scale(1.6);opacity:0}}
+
+/* Proactive — gold shimmer + badge */
+.bubble-state-proactive{--bubble-color:var(--bubble-proactive)}
+.bubble-state-proactive .bubble-ring-1{animation:bubble-shimmer 2s ease-in-out infinite;border-color:var(--bubble-proactive)}
+@keyframes bubble-shimmer{0%,100%{opacity:.3;border-color:var(--bubble-proactive)}50%{opacity:.7;border-color:#fbbf24}}
+.bubble-badge{position:absolute;top:-4px;right:-4px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;border-radius:50%;width:20px;height:20px;display:none;align-items:center;justify-content:center;z-index:5;border:2px solid var(--bg-primary,#0f172a)}
+.bubble-state-proactive .bubble-badge{display:flex}
+
+/* === PROACTIVE CHIPS (Home mode) === */
+.bubble-chips{position:absolute;bottom:-60px;left:50%;transform:translateX(-50%);display:flex;gap:8px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .3s}
+.mode-home .bubble-chips{opacity:1;pointer-events:auto}
+.bubble-chip{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);color:#e2e8f0;padding:6px 14px;border-radius:20px;font-size:13px;cursor:pointer;transition:all .2s;backdrop-filter:blur(8px)}
+.bubble-chip:hover{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.3)}
+
+/* === CHAT PANEL === */
+.bubble-panel{position:absolute;background:var(--bg-secondary,#1e293b);border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden;opacity:0;pointer-events:none;transition:all .3s cubic-bezier(.4,0,.2,1);transform:translateY(10px) scale(.95);box-shadow:0 20px 40px rgba(0,0,0,.4)}
+.bubble-panel.open{opacity:1;pointer-events:auto;transform:translateY(0) scale(1)}
+.mode-feature .bubble-panel{bottom:64px;right:0;width:340px;max-height:460px}
+.mode-home .bubble-panel{bottom:80px;left:50%;transform:translateX(-50%) translateY(10px) scale(.95);width:380px;max-height:500px}
+.mode-home .bubble-panel.open{transform:translateX(-50%) translateY(0) scale(1)}
+
+.bubble-panel-header{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid rgba(255,255,255,.08)}
+.bubble-panel-header img{width:32px;height:32px;border-radius:50%;object-fit:cover}
+.bubble-panel-header .coach-name{font-weight:600;font-size:14px;color:#f1f5f9}
+.bubble-panel-header .coach-status{font-size:11px;color:rgba(255,255,255,.4)}
+.bubble-panel-close{margin-left:auto;background:none;border:none;color:rgba(255,255,255,.4);cursor:pointer;font-size:18px;padding:4px}
+
+/* Messages */
+.bubble-messages{padding:12px;overflow-y:auto;max-height:300px;display:flex;flex-direction:column;gap:8px}
+.bubble-msg{padding:10px 14px;border-radius:14px;font-size:13px;line-height:1.5;max-width:85%;word-wrap:break-word}
+.bubble-msg-ai{background:rgba(255,255,255,.06);color:#e2e8f0;align-self:flex-start;border-bottom-left-radius:4px}
+.bubble-msg-user{background:var(--bubble-color,var(--bubble-idle));color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
+
+/* Typing dots */
+.bubble-typing span{display:inline-block;width:6px;height:6px;background:rgba(255,255,255,.4);border-radius:50%;margin:0 2px;animation:b-dot .6s ease-in-out infinite}
+.bubble-typing span:nth-child(2){animation-delay:.15s}
+.bubble-typing span:nth-child(3){animation-delay:.3s}
+@keyframes b-dot{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+
+/* Input row */
+.bubble-input-row{display:flex;gap:6px;padding:10px 12px;border-top:1px solid rgba(255,255,255,.08);align-items:center}
+.bubble-input-row input{flex:1;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:8px 14px;color:#f1f5f9;font-size:13px;outline:none}
+.bubble-input-row input:focus{border-color:var(--bubble-color,var(--bubble-idle))}
+.bubble-input-row input::placeholder{color:rgba(255,255,255,.3)}
+.bubble-send-btn,.bubble-mic-btn{background:none;border:none;color:rgba(255,255,255,.5);cursor:pointer;font-size:16px;padding:6px;border-radius:50%;transition:all .2s}
+.bubble-send-btn:hover,.bubble-mic-btn:hover{color:#fff;background:rgba(255,255,255,.1)}
+.bubble-mic-btn.recording{color:#ef4444;animation:mic-pulse 1s ease-in-out infinite}
+@keyframes mic-pulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}
+
+/* Quick actions in panel */
+.bubble-quick-actions{display:flex;gap:6px;padding:8px 12px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.bubble-quick-actions::-webkit-scrollbar{display:none}
+.bubble-quick-btn{flex-shrink:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:#cbd5e1;padding:5px 12px;border-radius:16px;font-size:12px;cursor:pointer;transition:all .2s;white-space:nowrap}
+.bubble-quick-btn:hover{background:rgba(255,255,255,.12);color:#f1f5f9}
+
+/* === MOBILE === */
+@media(max-width:768px){
+  .mode-feature .bubble-circle{width:46px;height:46px}
+  .mode-feature .bubble-initials{font-size:14px}
+  .mode-feature .bubble-panel{width:calc(100vw - 24px);right:-8px;bottom:58px;max-height:70vh}
+  .mode-home .bubble-circle{width:110px;height:110px}
+  .mode-home .bubble-initials{font-size:30px}
+  .mode-home .bubble-panel{width:calc(100vw - 32px);left:50%;max-height:65vh}
+  .bubble-chips{flex-wrap:wrap;justify-content:center;bottom:-70px;width:90vw}
+  .bubble-messages{max-height:calc(70vh - 140px)}
+}
