@@ -2,6 +2,101 @@
 
 ---
 
+## 21. März 2026 (Abend) — DSGVO-Pseudonymisierung + Chat-Aktionen + Memory-Fix
+
+> KI-Bubble v3.4: DSGVO-konformer API-Verkehr, Emoji-Reactions, Chat loeschen, Memory-Bug behoben.
+> 3 PHP-Dateien neu, 3 PHP-Dateien aktualisiert, 1 JS-Datei neu, 1 DB-Tabelle, 5 neue API-Endpoints.
+
+---
+
+### ✅ DSGVO: PromptAnonymizerService (Pseudonymisierung)
+
+**Dateien:** `PromptAnonymizerService.php` (NEU)
+
+- Personenbezogene Daten werden VOR jedem KI-API-Call pseudonymisiert
+- Geschuetzt: Vor-/Nachname → `[NUTZER]`, E-Mails → `[EMAIL_N]`, Telefonnummern → `[TELEFON]`, Member-Namen → `[PERSON_N]`
+- Nach der KI-Antwort: `restore()` setzt echte Daten wieder ein
+- Lokal gespeicherte Chat-Nachrichten bleiben unveraendert (nur API-Traffic anonymisiert)
+- Regex-basierte Erkennung fuer unbekannte E-Mails und DE-Telefonnummern
+- Wortgrenzen-Matching bei kurzen Namen (≤3 Zeichen) verhindert false positives
+- Response enthaelt `pii_protected: N` (Anzahl ersetzter PII-Felder)
+
+### ✅ Bug-Fix: KI lernt jetzt wirklich aus dem Chat
+
+**Dateien:** `BubbleChatController.php` (v3.3 → v3.4)
+
+- VORHER: `[MEMORY:]`-Tag-Extraction existierte im CoachMemoryService, aber der System-Prompt enthielt KEINE Anweisung dafuer → KI hat nie Tags gesetzt → Memory leer
+- NACHHER: Prompt enthaelt explizite Anweisung: "Merke dir wichtige Fakten mit `[MEMORY:Schluessel:Wert]`"
+- Gilt fuer Member-Chat UND Admin-Chat (unterschiedliche Formulierung)
+- Beispiele im Prompt: `[MEMORY:Beruf:Softwareentwickler]`
+
+### ✅ Stimmungs-Adaption im Prompt
+
+**Dateien:** `BubbleChatController.php` (v3.3 → v3.4)
+
+- KI passt Ton automatisch an erkannte Stimmung an
+- Frustriert → ruhig + loesungsorientiert
+- Motiviert → Energie mitgehen
+- Unsicher → ermutigend + kleine Schritte
+- Admin: Bei Stress ruhig, bei Erfolg mitfeiern
+
+### ✅ Emoji-Reactions auf Chat-Nachrichten
+
+**Dateien:** `BubbleChatManageController.php` (NEU), `bubble-chat-actions.js` (NEU)
+
+- 4 Quick-Reactions: 👍 ❤️ 🔥 👏 (auf KI-Antworten)
+- Tap auf Nachricht → schwebende Aktions-Bar (4s Auto-Close)
+- Max 3 Emojis pro Nachricht pro User
+- Alias-Support: `thumbs_up`, `heart`, `fire`, `clap` oder direkt Unicode
+- Reactions als Pills unter der Nachricht sichtbar
+- Toggle: erneut tippen entfernt Reaction
+- Mobil-optimiert: groessere Touch-Targets (20px)
+- DB: `chat_message_reactions` (message_id, user_id, webapp_id, emoji, UNIQUE)
+
+### ✅ Chat loeschen (Einzelnachricht + Komplett)
+
+**Dateien:** `BubbleChatManageController.php` (NEU), `bubble-chat-actions.js` (NEU)
+
+- Einzelne Nachricht: Tap → 🗑️ Icon → fade-out Animation → geloescht (inkl. Reactions)
+- Kompletter Chat: 🗑️ Button oben links in Home-Topbar
+  - Stufe 1: "Gesamten Chat-Verlauf loeschen?"
+  - Stufe 2: "Auch das Gedaechtnis (was die KI ueber dich weiss) loeschen?"
+  - Loescht optional: chat_messages + chat_message_reactions + coach_memory
+
+### ✅ Chat-History gibt jetzt IDs + Reactions zurueck
+
+**Dateien:** `BubbleConfigController.php` (v2.5 → v2.6)
+
+- `GET /bubble/history` liefert jetzt pro Nachricht: `id`, `role`, `content`, `time`, `reactions[]`
+- Reactions werden per JOIN geladen und nach message_id gruppiert
+- Frontend speichert `data-msg-id` am DOM fuer Loeschen/Reagieren
+
+### ✅ Neue API-Endpoints
+
+**Dateien:** `routes-bubble.php` (v12 → v13)
+
+| Methode | Endpoint | Beschreibung |
+|---------|----------|-------------|
+| DELETE | `/bubble/chat` | Kompletten Chat loeschen (+ optional Memory) |
+| DELETE | `/bubble/chat/message/{id}` | Einzelne Nachricht loeschen |
+| POST | `/bubble/chat/message/{id}/react` | Emoji-Reaction setzen |
+| DELETE | `/bubble/chat/message/{id}/react` | Emoji-Reaction entfernen |
+| GET | `/bubble/chat/reactions` | Alle Reactions laden |
+
+### 📦 Dateien-Uebersicht (21.03 Abend)
+
+**PHP Neu (2):** `PromptAnonymizerService.php`, `BubbleChatManageController.php`
+
+**PHP Aktualisiert (3):** `BubbleChatController.php` (v3.4), `BubbleConfigController.php` (v2.6), `routes-bubble.php` (v13)
+
+**JS Neu (1):** `bubble-chat-actions.js` (v1.1)
+
+**DB Neu (1):** `chat_message_reactions`
+
+**scripts.json:** v437 → v438
+
+---
+
 ## 21. März 2026 — KI-Bubble v3.2 (Autonome Coach-Bubble — 15 Phasen KOMPLETT)
 
 > Komplette Implementierung des Autonomen KI-Bubble Plans v3.2.
@@ -175,28 +270,6 @@
 - Prompt-Hint wenn Member nicht in Primärsprache schreibt
 - RAG-Content wird on-the-fly übersetzt, Coach-Stil bleibt erhalten
 - Topic-Extraktion jetzt auch mit englischen Keywords
-
----
-
-### 📦 Alle neuen Dateien (21.03.2026)
-
-**PHP Services (12):** `ProductRecommendationService.php`, `MicroContentService.php`, `OnboardingSequenceService.php`, `OnboardingAutoStart.php`, `OnboardingPromptHelper.php`, `FeedReactionService.php`, `BuddyMatchService.php`, `BubbleEnhancements.php`, `BubbleEditorBridge.php`, `AutopilotService.php`, `BubbleIntentRouter.php`, `MultiLanguageService.php`
-
-**PHP Controllers (8):** `BubbleChatController.php` (v2.7), `BubbleConfigController.php` (v2.2), `BubbleRevenueController.php`, `BubbleOnboardingController.php`, `BubbleVoiceController.php`, `BubbleEditorController.php`, `BuddyController.php`, `AutopilotController.php`, `MicroContentController.php`, `SuperAdminBubbleController.php`
-
-**PHP Cron (5):** `MicroContentCron.php`, `micro-content-runner.php`, `run-micro-content.php`, `onboarding-runner.php`, `feed-reactions-runner.php`, `autopilot-runner.php`
-
-**JS Member (7):** `member-agent-bubble-v2.js`, `member-agent-bubble-voice.js`, `member-agent-bubble-mood.js`, `member-agent-bubble-widgets.js`, `member-agent-bubble-micro.js`, `member-agent-bubble-buddy.js`, `member-agent-bubble-editor.js`, `member-agent-bubble-tts.js`
-
-**JS Admin (5):** `admin-bubble-settings.js`, `admin-bubble-revenue.js`, `admin-bubble-voice-patch.js`, `admin-autopilot.js`, `sidebar-bubble-patch.js` (v3)
-
-**CSS (1):** `bubble-agent.css`
-
-**DB-Tabellen (8):** `agent_learnings`, `agent_context`, `agent_push_queue`, `agent_revenue_events`, `micro_content_log`, `agent_onboarding`, `agent_feed_reactions`, `buddy_matches`, `autopilot_config`, `autopilot_log`
-
-**Routes:** `routes-bubble.php` v9 (18 Endpoints), `cron-hourly.php` v1.4
-
-**scripts.json:** v386 → v392
 
 ---
 
