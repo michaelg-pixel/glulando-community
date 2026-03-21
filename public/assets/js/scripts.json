@@ -1,5 +1,5 @@
 {
-  "version": "20260321-v382",
+  "version": "20260321-v383",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -39,7 +39,7 @@
     "admin-skills.js","admin-credit-packages.js","admin-credits.js","admin-credits-overview.js",
     "admin-crm.js","admin-telephony.js","admin-integrations.js","admin-agent-tools.js",
     "admin-group-coaching.js","admin-group-coaching-v2.js","admin-group-coaching-pricing.js",
-    "admin-rag.js","admin-plan.js","admin-feature-pages.js","admin-gamification.js","admin-referral.js",
+    "admin-rag.js","admin-bubble-settings.js","admin-plan.js","admin-feature-pages.js","admin-gamification.js","admin-referral.js",
     "admin-booking.js","admin-stripe-products.js","admin-product-catalog.js","admin-video-kurs.js",
     "admin-course-wizard.js","admin-tool-generator.js","admin-notifications.js","admin-push.js",
     "admin-behavioral.js","admin-email-templates.js","admin-onboarding-autoresponder.js",
