@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron: Hourly v1.3
+ * glulando.de — Cron: Hourly v1.4
+ * v1.4: + Autopilot (Feed-Posts, Reports, Budget)
  * v1.3: + Feed-Reactions + Buddy Cleanup
  * v1.2: + 7-Tage Onboarding-Sequenz
  * v1.1: + Micro-Content-Engine
@@ -26,3 +27,6 @@ runOnboardingSequence();
 
 require_once __DIR__ . '/../src/cron/feed-reactions-runner.php';
 runFeedReactions();
+
+require_once __DIR__ . '/../src/cron/autopilot-runner.php';
+runAutopilot();
