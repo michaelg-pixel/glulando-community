@@ -1,4 +1,4 @@
-/* Bubble Agent CSS v6 — STRONG visible waves */
+/* Bubble Agent CSS v6.1 — + Choice Buttons */
 
 .ba-hide{display:none!important}
 .ba-fullscreen{margin:0!important;padding:0!important;max-width:none!important;width:100vw!important;height:100vh!important;height:100dvh!important;position:fixed!important;inset:0!important;z-index:50;overflow:hidden!important;background:#07080f!important}
@@ -6,65 +6,47 @@
 
 .ba-circle{position:relative;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;overflow:visible}
 
-/* ===== WAVES — THICK + GLOWING ===== */
-.ba-wave{position:absolute;border-radius:50%;pointer-events:none;
-  top:50%;left:50%;transform:translate(-50%,-50%);
-  border:3px solid var(--ba-wc,rgba(100,150,255,0.6));
-  box-shadow:0 0 15px 2px var(--ba-wg,rgba(100,150,255,0.25)),inset 0 0 15px 2px var(--ba-wg,rgba(100,150,255,0.1));
+.ba-wave{position:absolute;border-radius:50%;pointer-events:none;top:50%;left:50%;transform:translate(-50%,-50%);
+  border:3px solid var(--ba-wc,rgba(100,150,255,0.6));box-shadow:0 0 15px 2px var(--ba-wg,rgba(100,150,255,0.25)),inset 0 0 15px 2px var(--ba-wg,rgba(100,150,255,0.1));
   animation:baWave var(--ba-speed,3s) ease-out infinite}
-.ba-wave:nth-child(2){animation-delay:calc(var(--ba-speed,3s) / 3)}
-.ba-wave:nth-child(3){animation-delay:calc(var(--ba-speed,3s) / 3 * 2)}
-@keyframes baWave{
-  0%{width:100%;height:100%;opacity:1;border-width:3px}
-  30%{opacity:.6;border-width:2.5px}
-  70%{opacity:.25;border-width:1.5px}
-  100%{width:360%;height:360%;opacity:0;border-width:.5px;box-shadow:none}
-}
+.ba-wave:nth-child(2){animation-delay:calc(var(--ba-speed,3s)/3)}
+.ba-wave:nth-child(3){animation-delay:calc(var(--ba-speed,3s)/3*2)}
+@keyframes baWave{0%{width:100%;height:100%;opacity:1;border-width:3px}30%{opacity:.6;border-width:2.5px}70%{opacity:.25;border-width:1.5px}100%{width:360%;height:360%;opacity:0;border-width:.5px;box-shadow:none}}
 
 .ba-inner{width:100%;height:100%;border-radius:50%;position:relative;z-index:10;display:flex;align-items:center;justify-content:center;overflow:hidden;
-  border:3px solid var(--ba-ring,rgba(100,150,255,0.7));
-  box-shadow:0 0 50px var(--ba-glow,rgba(100,150,255,0.35)),0 0 100px var(--ba-glow2,rgba(100,150,255,0.1)),inset 0 0 30px rgba(0,0,0,0.5);
-  transition:all .5s}
+  border:3px solid var(--ba-ring,rgba(100,150,255,0.7));box-shadow:0 0 50px var(--ba-glow,rgba(100,150,255,0.35)),0 0 100px var(--ba-glow2,rgba(100,150,255,0.1)),inset 0 0 30px rgba(0,0,0,0.5);transition:all .5s}
 
 .ba-initials{width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:50%;
   background:radial-gradient(circle at 40% 35%,#1e2555,#080c22 75%);color:#7BA0FF;font-weight:700;letter-spacing:-1px}
 .ba-initials svg{stroke:#7BA0FF;filter:drop-shadow(0 0 10px rgba(100,150,255,0.5))}
 
-/* ===== STATES ===== */
+/* States */
 .ba-s-idle .ba-wave{--ba-wc:rgba(100,150,255,0.6);--ba-wg:rgba(100,150,255,0.2);--ba-speed:2.8s}
 .ba-s-idle .ba-inner{--ba-ring:rgba(100,150,255,0.6);--ba-glow:rgba(100,150,255,0.3);--ba-glow2:rgba(100,150,255,0.08)}
-
 .ba-s-listening .ba-wave{--ba-wc:rgba(61,214,245,0.8);--ba-wg:rgba(61,214,245,0.35);--ba-speed:.9s}
 .ba-s-listening .ba-inner{--ba-ring:rgba(61,214,245,0.9);--ba-glow:rgba(61,214,245,0.5);--ba-glow2:rgba(61,214,245,0.15);animation:baPulse .9s ease-in-out infinite}
 @keyframes baPulse{0%,100%{box-shadow:0 0 35px rgba(61,214,245,0.25),inset 0 0 30px rgba(0,0,0,0.5)}50%{box-shadow:0 0 75px rgba(61,214,245,0.7),0 0 150px rgba(61,214,245,0.2),inset 0 0 30px rgba(0,0,0,0.5)}}
-
 .ba-s-thinking .ba-wave{--ba-wc:rgba(140,100,255,0.7);--ba-wg:rgba(140,100,255,0.3);--ba-speed:1.2s}
 .ba-s-thinking .ba-inner{--ba-ring:rgba(140,100,255,0.8);--ba-glow:rgba(140,100,255,0.4);--ba-glow2:rgba(140,100,255,0.12)}
 .ba-s-thinking .ba-inner::after{content:'';position:absolute;inset:-5px;border-radius:50%;border:3px solid transparent;border-top-color:rgba(140,100,255,1);animation:baSpin .5s linear infinite;z-index:11}
 @keyframes baSpin{to{transform:rotate(360deg)}}
-
 .ba-s-speaking .ba-wave{--ba-wc:rgba(100,150,255,0.8);--ba-wg:rgba(100,150,255,0.35);--ba-speed:.6s}
 .ba-s-speaking .ba-inner{--ba-ring:rgba(100,150,255,1);--ba-glow:rgba(100,150,255,0.55);--ba-glow2:rgba(100,150,255,0.18);animation:baSpeak .6s ease-in-out infinite alternate}
 @keyframes baSpeak{from{box-shadow:0 0 40px rgba(100,150,255,0.3),inset 0 0 30px rgba(0,0,0,0.5)}to{box-shadow:0 0 90px rgba(100,150,255,0.9),0 0 180px rgba(100,150,255,0.25),inset 0 0 30px rgba(0,0,0,0.5)}}
-
 .ba-s-acting .ba-wave{--ba-wc:rgba(61,214,245,0.8);--ba-wg:rgba(61,214,245,0.3);--ba-speed:.5s}
 .ba-s-acting .ba-inner{--ba-ring:rgba(61,214,245,0.9);--ba-glow:rgba(61,214,245,0.45);--ba-glow2:rgba(61,214,245,0.12)}
-
 .ba-s-proactive .ba-wave{--ba-wc:rgba(255,190,50,0.7);--ba-wg:rgba(255,190,50,0.25);--ba-speed:1.6s}
 .ba-s-proactive .ba-inner{--ba-ring:rgba(255,190,50,0.8);--ba-glow:rgba(255,190,50,0.4);--ba-glow2:rgba(255,190,50,0.12);animation:baShimmer 1.6s ease-in-out infinite}
 @keyframes baShimmer{0%,100%{box-shadow:0 0 30px rgba(255,190,50,0.15),inset 0 0 30px rgba(0,0,0,0.5)}50%{box-shadow:0 0 70px rgba(255,190,50,0.7),0 0 140px rgba(255,190,50,0.2),inset 0 0 30px rgba(0,0,0,0.5)}}
-
 .ba-s-success .ba-wave{--ba-wc:rgba(52,211,153,0.8);--ba-wg:rgba(52,211,153,0.3);--ba-speed:.7s}
 .ba-s-success .ba-inner{--ba-ring:rgba(52,211,153,0.9);--ba-glow:rgba(52,211,153,0.45);--ba-glow2:rgba(52,211,153,0.12)}
 
-/* ===== HOME ===== */
+/* Home */
 .ba-home{display:flex;flex-direction:column;align-items:center;width:100%;height:100%;padding:0 16px;background:#07080f;position:relative;overflow:hidden}
 .ba-home::before{content:'';position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(rgba(100,150,255,0.04) 1px,transparent 1px),linear-gradient(90deg,rgba(100,150,255,0.04) 1px,transparent 1px);background-size:40px 40px}
 .ba-home>*{position:relative;z-index:2}
-
 .ba-theme-toggle{position:absolute;top:16px;left:16px;z-index:10;width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,0.06);background:rgba(15,17,32,0.5);cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;transition:all .3s;backdrop-filter:blur(8px)}
 .ba-theme-toggle:hover{background:rgba(100,150,255,0.1);border-color:rgba(100,150,255,0.3);transform:scale(1.08)}
-
 .ba-home-top{flex-shrink:0;display:flex;flex-direction:column;align-items:center;padding-top:6vh;gap:10px}
 .ba-circle-home{width:150px;height:150px;flex-shrink:0}
 .ba-circle-home .ba-initials{font-size:42px}
@@ -84,6 +66,15 @@
 .ba-msg-ai{background:rgba(15,17,32,0.9);border:1px solid rgba(100,150,255,0.06);color:#cdd5e8;align-self:flex-start;border-bottom-left-radius:4px;box-shadow:0 2px 12px rgba(0,0,0,0.2)}
 .ba-msg-user{background:linear-gradient(135deg,#4060f5,#6040f5);color:#fff;align-self:flex-end;border-bottom-right-radius:4px;box-shadow:0 2px 20px rgba(80,100,255,0.3)}
 .ba-msg strong{color:#8BA5FF}
+
+/* Choice Buttons */
+.ba-choice-btns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.ba-choice-btn{padding:10px 20px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;transition:all .25s;border:none;display:flex;align-items:center;gap:6px}
+.ba-choice-ki{background:linear-gradient(135deg,#4060f5,#6040f5);color:#fff;box-shadow:0 2px 16px rgba(80,100,255,0.3)}
+.ba-choice-ki:hover{box-shadow:0 4px 24px rgba(80,100,255,0.5);transform:translateY(-1px)}
+.ba-choice-manual{background:rgba(100,150,255,0.08);color:#8BA5FF;border:1px solid rgba(100,150,255,0.2)}
+.ba-choice-manual:hover{background:rgba(100,150,255,0.15);border-color:rgba(100,150,255,0.4)}
+
 .ba-typing span{display:inline-block;width:7px;height:7px;background:rgba(100,150,255,.7);border-radius:50%;margin:0 3px;animation:baDot .6s ease-in-out infinite}
 .ba-typing span:nth-child(2){animation-delay:.15s}
 .ba-typing span:nth-child(3){animation-delay:.3s}
@@ -98,7 +89,7 @@
 .ba-mic.ba-recording{color:#ef4444;background:rgba(239,68,68,0.15);animation:baMicPulse 1s ease-in-out infinite}
 @keyframes baMicPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,0.4)}50%{box-shadow:0 0 0 12px rgba(239,68,68,0),0 0 24px rgba(239,68,68,0.15)}}
 
-/* ===== FEATURE ===== */
+/* Feature */
 #ba-feature-wrap{position:fixed;bottom:20px;right:20px;z-index:9999}
 .ba-circle-feat{width:54px;height:54px}
 .ba-circle-feat .ba-initials{font-size:17px}
@@ -115,7 +106,7 @@
 .ba-panel-input input:focus{border-color:rgba(100,150,255,0.3);box-shadow:0 0 12px rgba(100,150,255,0.06)}
 .ba-panel-input input::placeholder{color:rgba(200,215,255,0.2)}
 
-/* ===== LIGHT ===== */
+/* Light */
 body:not(.dark) .ba-home{background:#f0f2f8}
 body:not(.dark) .ba-home::before{background-image:linear-gradient(rgba(59,108,245,0.06) 1px,transparent 1px),linear-gradient(90deg,rgba(59,108,245,0.06) 1px,transparent 1px)}
 body:not(.dark) .ba-fullscreen{background:#f0f2f8!important}
@@ -126,12 +117,14 @@ body:not(.dark) .ba-wave{--ba-wc:rgba(59,108,245,0.5)!important;--ba-wg:rgba(59,
 body:not(.dark) .ba-greet{color:#1a1d2e}
 body:not(.dark) .ba-sub{color:#8891a5}
 body:not(.dark) .ba-chip{background:rgba(255,255,255,0.85);border-color:rgba(59,108,245,0.1);color:#3b6cf5}
-body:not(.dark) .ba-chip:hover{background:#fff;border-color:#3b6cf5;box-shadow:0 2px 12px rgba(59,108,245,0.1)}
+body:not(.dark) .ba-chip:hover{background:#fff;border-color:#3b6cf5}
 body:not(.dark) .ba-input-bar{background:rgba(255,255,255,0.9);border-color:rgba(59,108,245,0.08);box-shadow:0 4px 20px rgba(0,0,0,0.04)}
 body:not(.dark) .ba-input-bar input{color:#1a1d2e}
 body:not(.dark) .ba-input-bar input::placeholder{color:#8891a5}
 body:not(.dark) .ba-msg-ai{background:#fff;border-color:rgba(59,108,245,0.06);color:#2a2d3e;box-shadow:0 2px 8px rgba(0,0,0,0.04)}
 body:not(.dark) .ba-msg strong{color:#3b6cf5}
+body:not(.dark) .ba-choice-ki{background:linear-gradient(135deg,#3b6cf5,#5b4cf5)}
+body:not(.dark) .ba-choice-manual{background:rgba(59,108,245,0.06);color:#3b6cf5;border:1px solid rgba(59,108,245,0.15)}
 body:not(.dark) .ba-typing span{background:rgba(59,108,245,.5)}
 body:not(.dark) .ba-theme-toggle{background:rgba(255,255,255,0.8);border-color:rgba(0,0,0,0.06)}
 
@@ -143,6 +136,7 @@ body:not(.dark) .ba-theme-toggle{background:rgba(255,255,255,0.8);border-color:r
   .ba-greet{font-size:22px}
   #ba-home-messages{width:100%}
   .ba-input-bar{width:100%}
+  .ba-choice-btns{flex-direction:column}
   .ba-circle-feat{width:48px;height:48px}
   .ba-circle-feat .ba-initials{font-size:15px}
   .ba-panel{width:calc(100vw - 20px);right:-6px;bottom:60px;max-height:70vh}
