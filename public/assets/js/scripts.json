@@ -1,7 +1,7 @@
 {
-  "version": "20260321-v430",
+  "version": "20260321-v431",
   "scripts": [
-    "impersonate-pickup.js","app.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
+    "impersonate-pickup.js","app.js","boot-stubs.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
     "guest-mode.js","pages.js","registration-pages.js","public-landing.js","public-legal.js","legal-footer.js",
     "member-pages.js","member-quiz.js","member-course-quiz-patch.js","member-certificate.js","member-support.js",
