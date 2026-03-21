@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v2.4
- * v2.4: + OnboardingPromptHelper (7-Tage Onboarding-Kontext im Prompt)
+ * glulando.de — Bubble Chat Controller v2.5
+ * v2.5: + BuddyMatch check + pending buddies in prompt
+ * v2.4: + OnboardingPromptHelper
  * v2.3: + ProductRecommendation
  * v2.2: + SessionContext
- * v2.1: + AgentLearningService
  * v2.0: + Mood-Detection, Churn-Alert
  */
 
@@ -22,7 +22,7 @@ use Glulando\Services\AgentLearningService;
 use Glulando\Services\SessionContextService;
 use Glulando\Services\ProductRecommendationService;
 use Glulando\Services\OnboardingPromptHelper;
-use Glulando\Services\PushService;
+use Glulando\Services\BubbleEnhancements;
 
 class BubbleChatController
 {
@@ -53,43 +53,46 @@ class BubbleChatController
         $cost = $this->credits->getCost('chat_message');
         $balance = $this->credits->getBalance($user->sub, $wid);
         if ($cost > 0 && $balance < $cost) {
-            Response::error('Nicht genug Credits.', 402, ['required' => $cost, 'balance' => $balance]); return;
+            Response::error('Nicht genug Credits.', 402); return;
         }
 
         $mood = MoodDetectorService::detect($msg);
         $coach = $this->loadCoachConfig($wid);
 
+        // Buddy-Match Check (bei Fragen — spart Credits)
+        $buddyBlock = '';
+        try { $buddyBlock = BubbleEnhancements::checkBuddyMatch($wid, $user->sub, $msg); } catch (\Exception $e) {}
+
+        // Produkt-Empfehlung
         $recommendation = null;
         try {
-            $recSvc = new ProductRecommendationService();
             $history = $this->ai->getChatHistory($wid, $user->sub, 'coach', 10);
             $recentCtx = $msg . ' ' . implode(' ', array_map(fn($h) => $h['content'], array_slice($history, -4)));
-            $recommendation = $recSvc->getBestMatch($wid, $user->sub, $recentCtx);
+            $recommendation = (new ProductRecommendationService())->getBestMatch($wid, $user->sub, $recentCtx);
         } catch (\Exception $e) {}
 
-        $systemPrompt = $this->buildBubblePrompt($coach, $user->sub, $wid, $mood, $recommendation);
+        $systemPrompt = $this->buildPrompt($coach, $user->sub, $wid, $mood, $recommendation, $buddyBlock, $msg);
 
+        // RAG
         $ragUsed = false;
         try {
-            $rag = new RagService();
-            $chunks = $rag->retrieve($wid, $msg);
-            if (!empty($chunks)) { $systemPrompt .= "\n\n" . $rag->buildContextBlock($chunks); $ragUsed = true; }
+            $chunks = (new RagService())->retrieve($wid, $msg);
+            if (!empty($chunks)) { $systemPrompt .= "\n\n" . (new RagService())->buildContextBlock($chunks); $ragUsed = true; }
         } catch (\Exception $e) {}
 
+        // Seiten-Kontext
         $context = $input['context'] ?? [];
         if (!empty($context['page_content'])) {
-            $systemPrompt .= "\n\nAKTUELLE SEITE ({$context['type'] ?? 'unbekannt'}):\n" . mb_substr(strip_tags($context['page_content']), 0, 3000);
+            $systemPrompt .= "\n\nSEITE ({$context['type'] ?? '?'}):\n" . mb_substr(strip_tags($context['page_content']), 0, 3000);
         }
 
+        // AI-Call
         $fullHistory = $this->ai->getChatHistory($wid, $user->sub, 'coach', 20);
-        $messagesForAi = array_merge($fullHistory, [['role' => 'user', 'content' => $msg]]);
-
         try {
-            $result = $this->ai->chat($systemPrompt, $messagesForAi, $this->ai->resolveModel($wid, 'coaching'), $wid, 0.7);
-        } catch (\RuntimeException $e) {
-            Response::error('KI-Fehler: ' . $e->getMessage(), 502); return;
-        }
+            $result = $this->ai->chat($systemPrompt, array_merge($fullHistory, [['role'=>'user','content'=>$msg]]), $this->ai->resolveModel($wid, 'coaching'), $wid, 0.7);
+        } catch (\RuntimeException $e) { Response::error('KI-Fehler: ' . $e->getMessage(), 502); return; }
 
+        // Post-Processing
         $newBalance = $cost > 0 ? $this->credits->deduct($user->sub, $wid, 'chat_message', 'Bubble: ' . mb_substr($msg, 0, 50)) : $balance;
         $this->ai->saveMessage($wid, $user->sub, 'coach', 'user', $msg);
         $this->ai->saveMessage($wid, $user->sub, 'coach', 'assistant', $result['content'], $result['tokens_used'], $result['model']);
@@ -98,14 +101,8 @@ class BubbleChatController
         try { $responseText = (new CoachMemoryService())->extractAndSaveFromResponse($user->sub, $wid, $responseText); } catch (\Exception $e) {}
         if ($recommendation) { try { (new ProductRecommendationService())->trackRecommendationShown($wid, $user->sub, $recommendation['id'], $recommendation['relevance']); } catch (\Exception $e) {} }
         try { ProductRecommendationService::logEvent($wid, 'question_answered', $user->sub, null, 0, $cost); } catch (\Exception $e) {}
-
-        try {
-            $session = new SessionContextService();
-            $session->saveLastAction($user->sub, $wid, $context['page'] ?? '/', 'bubble_chat');
-            if ($this->isDeferSignal($msg)) { $task = $this->extractDeferredTask($msg); if ($task) $session->deferTask($user->sub, $wid, $task, 24); }
-        } catch (\Exception $e) {}
-
-        try { $learner = new AgentLearningService(); $topic = $this->extractTopic($msg); if ($topic) $learner->learnTopicPopularity($wid, $topic); $learner->learnMemberEngagement($wid, $user->sub, 'bubble_chat'); } catch (\Exception $e) {}
+        try { $s = new SessionContextService(); $s->saveLastAction($user->sub, $wid, $context['page'] ?? '/'); if ($this->isDeferSignal($msg)) { $t = $this->extractDeferredTask($msg); if ($t) $s->deferTask($user->sub, $wid, $t, 24); } } catch (\Exception $e) {}
+        try { $l = new AgentLearningService(); $tp = $this->extractTopic($msg); if ($tp) $l->learnTopicPopularity($wid, $tp); $l->learnMemberEngagement($wid, $user->sub, 'bubble_chat'); } catch (\Exception $e) {}
         if (MoodDetectorService::shouldAlertAdmin($mood['mood'], $mood['score'])) { $this->sendChurnAlert($wid, $user->sub, $msg); }
 
         Response::success([
@@ -118,78 +115,46 @@ class BubbleChatController
     private function loadCoachConfig(int $wid): array
     {
         $w = $this->db->queryOne("SELECT name, bubble_coach_name, coaching_style FROM webapps WHERE id = ?", [$wid]);
-        $name = 'KI-Coach'; $style = 'motivierend';
-        if ($w) { $name = $w->bubble_coach_name ?: $w->name ?: 'KI-Coach'; $style = $w->coaching_style ?: 'motivierend'; }
-        $settings = $this->ai->getWebappAiSettings($wid);
-        return [
-            'name' => $name, 'style' => $style,
-            'persona' => ($settings && !empty($settings->agent_persona)) ? $settings->agent_persona : '',
-            'base_prompt' => ($settings && !empty($settings->base_prompt)) ? $settings->base_prompt : '',
-        ];
+        $n = 'KI-Coach'; $st = 'motivierend';
+        if ($w) { $n = $w->bubble_coach_name ?: $w->name ?: 'KI-Coach'; $st = $w->coaching_style ?: 'motivierend'; }
+        $s = $this->ai->getWebappAiSettings($wid);
+        return ['name'=>$n,'style'=>$st,'persona'=>($s&&!empty($s->agent_persona))?$s->agent_persona:'','base_prompt'=>($s&&!empty($s->base_prompt))?$s->base_prompt:''];
     }
 
-    private function buildBubblePrompt(array $coach, int $userId, int $wid, array $mood, ?array $recommendation = null): string
+    private function buildPrompt(array $coach, int $userId, int $wid, array $mood, ?array $rec, string $buddyBlock, string $msg): string
     {
         $name = $coach['name'];
-        $styleInstr = match($coach['style']) {
-            'sachlich'=>'Sachlich, klar.','provokant'=>'Direkt, herausfordernd.','empathisch'=>'Zuhoeren, Verstaendnis.',
-            'direkt'=>'Zum Punkt, klare Anweisungen.',default=>'Motivierend, kleine Siege feiern.',
-        };
+        $styleI = match($coach['style']) { 'sachlich'=>'Sachlich, klar.','provokant'=>'Direkt, herausfordernd.','empathisch'=>'Zuhoeren, Verstaendnis.','direkt'=>'Zum Punkt.',default=>'Motivierend, kleine Siege feiern.' };
+        $p = [];
+        $p[] = "Du bist {$name} — persoenlicher Coach. Sprich als {$name}. Deutsch, du/dein.\nStil: {$styleI}";
+        if (!empty($coach['persona'])) $p[] = "PERSOENLICHKEIT:\n" . $coach['persona'];
+        if (!empty($coach['base_prompt'])) $p[] = $coach['base_prompt'];
+        if (!empty($mood['prompt_hint'])) $p[] = $mood['prompt_hint'];
 
-        $parts = [];
-        $parts[] = "Du bist {$name} — persoenlicher Coach. Sprich als {$name}. Deutsch, du/dein.\nStil: {$styleInstr}";
-        if (!empty($coach['persona'])) $parts[] = "PERSOENLICHKEIT:\n" . $coach['persona'];
-        if (!empty($coach['base_prompt'])) $parts[] = $coach['base_prompt'];
-        if (!empty($mood['prompt_hint'])) $parts[] = $mood['prompt_hint'];
+        // Buddy-Match (vor RAG — spart Credits wenn Match gefunden)
+        if (!empty($buddyBlock)) $p[] = $buddyBlock;
 
-        // Onboarding-Kontext (wenn Member in 7-Tage-Sequenz)
-        try { $ob = OnboardingPromptHelper::getPromptBlock($userId, $wid); if ($ob) $parts[] = $ob; } catch (\Exception $e) {}
+        // Pending Buddies
+        try { $pb = BubbleEnhancements::getPendingBuddies($wid, $userId); if ($pb) $p[] = $pb; } catch (\Exception $e) {}
 
-        try { $lb = (new AgentLearningService())->getPromptBlock($wid); if ($lb) $parts[] = $lb; } catch (\Exception $e) {}
-        try { $sb = (new SessionContextService())->getPromptBlock($userId, $wid); if ($sb) $parts[] = $sb; } catch (\Exception $e) {}
-        try { $mb = (new MemberContextService())->getContextBlock($userId, $wid); if ($mb) $parts[] = $mb; } catch (\Exception $e) {}
+        try { $ob = OnboardingPromptHelper::getPromptBlock($userId, $wid); if ($ob) $p[] = $ob; } catch (\Exception $e) {}
+        try { $lb = (new AgentLearningService())->getPromptBlock($wid); if ($lb) $p[] = $lb; } catch (\Exception $e) {}
+        try { $sb = (new SessionContextService())->getPromptBlock($userId, $wid); if ($sb) $p[] = $sb; } catch (\Exception $e) {}
+        try { $mb = (new MemberContextService())->getContextBlock($userId, $wid); if ($mb) $p[] = $mb; } catch (\Exception $e) {}
 
-        if ($recommendation && !in_array($mood['mood'], ['churn', 'frustration'])) {
-            $parts[] = (new ProductRecommendationService())->getRecommendationPromptBlock($recommendation);
+        if ($rec && !in_array($mood['mood'], ['churn','frustration'])) {
+            $p[] = (new ProductRecommendationService())->getRecommendationPromptBlock($rec);
         }
 
         $un = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$userId]);
-        $parts[] = "Sprichst mit: " . ($un->first_name ?? $un->name ?? 'User') . ". Mit Namen ansprechen.";
-        $parts[] = "Credits: " . $this->credits->getBalance($userId, $wid);
-        $parts[] = "BUBBLE-REGELN:\n- Kurz (100-250 Woerter), Chat-Format.\n- Konkrete naechste Schritte.\n- Lektionen mit Titel empfehlen.\n- Ehrlich wenn du es nicht weisst.\n- Credits nur erwaehnen wenn gefragt oder <5.";
-
-        return implode("\n\n---\n\n", $parts);
+        $p[] = "Sprichst mit: " . ($un->first_name ?? $un->name ?? 'User') . ". Mit Namen ansprechen.";
+        $p[] = "Credits: " . $this->credits->getBalance($userId, $wid);
+        $p[] = "REGELN:\n- Kurz (100-250 Woerter), Chat.\n- Konkrete naechste Schritte.\n- Lektionen mit Titel.\n- Ehrlich.\n- Credits nur wenn gefragt oder <5.";
+        return implode("\n\n---\n\n", $p);
     }
 
-    private function isDeferSignal(string $msg): bool
-    {
-        $lower = mb_strtolower($msg);
-        foreach (['spaeter','morgen','naechste woche','mach ich noch','hab gerade keine zeit','nicht jetzt','ein andermal','gleich','irgendwann'] as $s) { if (mb_strpos($lower, $s) !== false) return true; }
-        return false;
-    }
-
-    private function extractDeferredTask(string $msg): ?string
-    {
-        $clean = preg_replace('/\b(spaeter|morgen|naechste woche|mach ich noch|gleich|irgendwann)\b/i', '', $msg);
-        $clean = trim(preg_replace('/\s+/', ' ', $clean));
-        return mb_strlen($clean) > 5 ? mb_substr($clean, 0, 200) : null;
-    }
-
-    private function extractTopic(string $msg): ?string
-    {
-        $lower = mb_strtolower($msg);
-        $topics = ['ernaehrung'=>['ernaehrung','essen','kalorien','protein','abnehmen'],'training'=>['training','workout','sport','fitness'],'mindset'=>['mindset','motivation','angst','zweifel'],'business'=>['business','umsatz','kunden','marketing','funnel'],'technik'=>['technik','tool','software','website']];
-        foreach ($topics as $topic => $kws) { foreach ($kws as $kw) { if (mb_strpos($lower, $kw) !== false) return $topic; } }
-        return null;
-    }
-
-    private function sendChurnAlert(int $wid, int $userId, string $msg): void
-    {
-        try {
-            $member = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$userId]);
-            $mn = $member->first_name ?? $member->name ?? 'Unbekannt';
-            $admins = $this->db->query("SELECT u.id FROM users u WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND u.role = 'admin' LIMIT 3", [$wid]);
-            foreach ($admins as $a) { $this->db->insert("INSERT INTO notifications (webapp_id, user_id, type, title, message, created_at) VALUES (?, ?, 'churn_alert', ?, ?, NOW())", [$wid, $a->id, "Churn: {$mn}", mb_substr($msg, 0, 120)]); }
-        } catch (\Exception $e) {}
-    }
+    private function isDeferSignal(string $m): bool { $l = mb_strtolower($m); foreach (['spaeter','morgen','naechste woche','mach ich noch','nicht jetzt','ein andermal','irgendwann'] as $s) { if (mb_strpos($l, $s) !== false) return true; } return false; }
+    private function extractDeferredTask(string $m): ?string { $c = trim(preg_replace('/\s+/', ' ', preg_replace('/\b(spaeter|morgen|naechste woche|mach ich noch|gleich|irgendwann)\b/i', '', $m))); return mb_strlen($c) > 5 ? mb_substr($c, 0, 200) : null; }
+    private function extractTopic(string $m): ?string { $l = mb_strtolower($m); $t = ['ernaehrung'=>['ernaehrung','essen','kalorien','protein','abnehmen'],'training'=>['training','workout','sport','fitness'],'mindset'=>['mindset','motivation','angst','zweifel'],'business'=>['business','umsatz','kunden','marketing','funnel'],'technik'=>['technik','tool','software','website']]; foreach ($t as $tp => $ks) { foreach ($ks as $k) { if (mb_strpos($l, $k) !== false) return $tp; } } return null; }
+    private function sendChurnAlert(int $w, int $u, string $m): void { try { $mb = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$u]); $n = $mb->first_name ?? $mb->name ?? '?'; $as = $this->db->query("SELECT u.id FROM users u WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND u.role = 'admin' LIMIT 3", [$w]); foreach ($as as $a) { $this->db->insert("INSERT INTO notifications (webapp_id, user_id, type, title, message, created_at) VALUES (?, ?, 'churn_alert', ?, ?, NOW())", [$w, $a->id, "Churn: {$n}", mb_substr($m, 0, 120)]); } } catch (\Exception $e) {} }
 }
