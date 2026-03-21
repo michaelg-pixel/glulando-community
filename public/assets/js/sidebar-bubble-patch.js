@@ -1,5 +1,6 @@
 /**
- * glulando — Sidebar Bubble Patch v2
+ * glulando — Sidebar Bubble Patch v3
+ * v3: + Autopilot Link
  * v2: + Revenue Dashboard Link
  * v1: KI-Bubble Einstellungen
  */
@@ -15,6 +16,22 @@
             '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/>' +
             '<line x1="6" y1="20" x2="6" y2="14"/></svg>';
     }
+    function autopilotIcon() {
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
+            '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
+    }
+
+    function addLink(sidebar, href, icon, label, afterHref) {
+        if (sidebar.querySelector('a[href="' + href + '"]')) return;
+        const ref = sidebar.querySelector('a[href="' + afterHref + '"]');
+        if (!ref) return;
+        const a = document.createElement('a');
+        a.href = href;
+        a.setAttribute('data-link', '');
+        a.innerHTML = '<span class="icon">' + icon + '</span> ' + label;
+        if (location.pathname === href) a.classList.add('active');
+        ref.parentNode.insertBefore(a, ref.nextSibling);
+    }
 
     const iv = setInterval(() => {
         const sidebar = document.querySelector('.sidebar-nav');
@@ -22,34 +39,13 @@
         const isAdmin = typeof State !== 'undefined' && (State.user?.role === 'admin' || State.user?.role === 'superadmin');
         if (!isAdmin) return;
 
-        const cur = location.pathname;
+        const refBase = 'a[href="/admin/behavioral"]';
+        const refFallback = 'a[href="/admin/rag"]';
+        const baseRef = sidebar.querySelector(refBase) || sidebar.querySelector(refFallback) || sidebar.querySelector('a[href="/admin/agent-tools"]');
+        if (!baseRef) return;
 
-        // KI-Bubble Settings
-        if (!sidebar.querySelector('a[href="/admin/bubble-settings"]')) {
-            const ref = sidebar.querySelector('a[href="/admin/behavioral"]')
-                || sidebar.querySelector('a[href="/admin/rag"]')
-                || sidebar.querySelector('a[href="/admin/agent-tools"]');
-            if (ref) {
-                const a = document.createElement('a');
-                a.href = '/admin/bubble-settings';
-                a.setAttribute('data-link', '');
-                a.innerHTML = '<span class="icon">' + bubbleIcon() + '</span> KI-Bubble';
-                if (cur === '/admin/bubble-settings') a.classList.add('active');
-                ref.parentNode.insertBefore(a, ref.nextSibling);
-            }
-        }
-
-        // Bubble Revenue
-        if (!sidebar.querySelector('a[href="/admin/bubble-revenue"]')) {
-            const ref2 = sidebar.querySelector('a[href="/admin/bubble-settings"]');
-            if (ref2) {
-                const a2 = document.createElement('a');
-                a2.href = '/admin/bubble-revenue';
-                a2.setAttribute('data-link', '');
-                a2.innerHTML = '<span class="icon">' + revenueIcon() + '</span> Bubble Revenue';
-                if (cur === '/admin/bubble-revenue') a2.classList.add('active');
-                ref2.parentNode.insertBefore(a2, ref2.nextSibling);
-            }
-        }
+        addLink(sidebar, '/admin/bubble-settings', bubbleIcon(), 'KI-Bubble', baseRef.getAttribute('href'));
+        addLink(sidebar, '/admin/bubble-revenue', revenueIcon(), 'Bubble Revenue', '/admin/bubble-settings');
+        addLink(sidebar, '/admin/autopilot', autopilotIcon(), 'Autopilot', '/admin/bubble-revenue');
     }, 600);
 })();
