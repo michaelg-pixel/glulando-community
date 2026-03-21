@@ -1,5 +1,7 @@
 /**
- * glulando — Admin Bubble Settings v1.1
+ * glulando — Admin Bubble Settings v1.2
+ * v1.2: FIX Save-Handler prüft API-Response, Reload nach Save,
+ *       BubbleAgent-Cache invalidieren, bessere Fehlerbehandlung
  * v1.1: Dark-Mode Fix, richtiges page-content Target, Color-Picker sichtbar
  * Route: /admin/bubble-settings
  */
@@ -8,9 +10,9 @@ Router.add('/admin/bubble-settings', async function(_, el) {
     Layout.setTitle('KI-Bubble Einstellungen');
     el.innerHTML = '<div style="max-width:720px;margin:0 auto;padding:24px 16px;" id="bs-wrap"><p style="text-align:center;padding:40px;opacity:.5">Lade...</p></div>';
 
-    var data = {};
-    try { var res = await API.get('/admin/bubble/settings'); data = res || {}; } catch(e) {
-        document.getElementById('bs-wrap').innerHTML = '<p style="color:#ef4444;text-align:center;padding:40px;">Fehler beim Laden.</p>';
+    var data = await API.get('/admin/bubble/settings');
+    if (!data) {
+        document.getElementById('bs-wrap').innerHTML = '<p style="color:#ef4444;text-align:center;padding:40px;">Fehler beim Laden der Einstellungen.</p>';
         return;
     }
 
@@ -54,7 +56,7 @@ Router.add('/admin/bubble-settings', async function(_, el) {
                 '<h3 style="margin:0;font-size:15px;font-weight:600;color:'+txt+'">Coach-Name</h3>'+
             '</div>'+
             '<div style="padding:20px;">'+
-                '<input type="text" id="bs-coach-name" value="'+H.esc(data.coach_name||'')+'" placeholder="'+H.esc(data.webapp_name||'z.B. Coach Lars')+'" maxlength="100" style="width:100%;padding:10px 14px;background:'+bgSec+';border:1px solid '+border+';border-radius:8px;color:'+txt+';font-size:14px;outline:none;"/>'+
+                '<input type="text" id="bs-coach-name" value="'+H.esc(data.coach_name||'')+'" placeholder="'+H.esc(data.webapp_name||'z.B. Coach Lars')+'" maxlength="100" style="width:100%;padding:10px 14px;background:'+bgSec+';border:1px solid '+border+';border-radius:8px;color:'+txt+';font-size:14px;outline:none;box-sizing:border-box;"/>'+
                 '<div style="margin-top:6px;font-size:11px;color:'+txtMuted+'">Leer = Community-Name ("'+H.esc(data.webapp_name||'Deine Community')+'")</div>'+
             '</div>'+
         '</div>'+
@@ -140,6 +142,11 @@ function _bsBindEvents(data) {
                 document.getElementById('bs-avatar-preview').innerHTML = '<img src="'+json.data.avatar_url+'" style="width:100%;height:100%;object-fit:cover"/>';
                 document.getElementById('bs-avatar-remove').style.display = '';
                 _bsUpdatePreview();
+                // BubbleAgent-Cache invalidieren
+                if (typeof BubbleAgent !== 'undefined') {
+                    BubbleAgent.coach.avatar = json.data.avatar_url;
+                    BubbleAgent.initialized = false;
+                }
                 Toast.success('Avatar hochgeladen!');
             } else { Toast.error(json.message || 'Fehler'); }
         } catch(_) { Toast.error('Upload-Fehler'); }
@@ -148,14 +155,18 @@ function _bsBindEvents(data) {
 
     document.getElementById('bs-avatar-remove')?.addEventListener('click', async function() {
         if (!confirm('Avatar entfernen?')) return;
-        try {
-            await API.del('/admin/bubble/avatar');
+        var res = await API.del('/admin/bubble/avatar');
+        if (res !== null) {
             var isDark = document.body.classList.contains('dark');
             document.getElementById('bs-avatar-preview').innerHTML = '<span style="font-size:28px;color:'+(isDark?'#94A3B8':'#64748B')+'">&#128100;</span>';
             document.getElementById('bs-avatar-remove').style.display = 'none';
             _bsUpdatePreview();
+            if (typeof BubbleAgent !== 'undefined') {
+                BubbleAgent.coach.avatar = null;
+                BubbleAgent.initialized = false;
+            }
             Toast.success('Avatar entfernt');
-        } catch(_) { Toast.error('Fehler'); }
+        }
     });
 
     document.getElementById('bs-color-presets')?.addEventListener('click', function(e) {
@@ -176,13 +187,30 @@ function _bsBindEvents(data) {
     document.getElementById('bs-save-btn')?.addEventListener('click', async function() {
         var btn = document.getElementById('bs-save-btn');
         btn.disabled = true; btn.style.opacity = '.6'; btn.textContent = 'Speichern...';
-        try {
-            await API.patch('/admin/bubble/settings', {
-                coach_name: document.getElementById('bs-coach-name')?.value?.trim() || '',
-                bubble_color: document.getElementById('bs-bubble-color')?.value || '#6366f1',
-            });
+
+        var coachName = document.getElementById('bs-coach-name')?.value?.trim() || '';
+        var bubbleColor = document.getElementById('bs-bubble-color')?.value || '#6366f1';
+
+        var result = await API.patch('/admin/bubble/settings', {
+            coach_name: coachName,
+            bubble_color: bubbleColor,
+        });
+
+        if (result !== null) {
+            // BubbleAgent-Cache sofort aktualisieren
+            if (typeof BubbleAgent !== 'undefined') {
+                BubbleAgent.coach.name = coachName || data.webapp_name || 'KI-Coach';
+                BubbleAgent.coach.color = bubbleColor;
+                var p = BubbleAgent.coach.name.trim().split(/\s+/);
+                BubbleAgent.coach.initials = p.length > 1
+                    ? (p[0][0] + p[p.length-1][0]).toUpperCase()
+                    : p[0].substring(0,2).toUpperCase();
+                BubbleAgent.initialized = false;
+            }
             Toast.success('Gespeichert!');
-        } catch(_) { Toast.error('Fehler'); }
+        }
+        // Bei Fehler zeigt API.patch bereits Toast.error
+
         btn.disabled = false; btn.style.opacity = '1'; btn.textContent = 'Speichern';
     });
 }
