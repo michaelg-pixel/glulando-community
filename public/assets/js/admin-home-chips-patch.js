@@ -3,10 +3,12 @@
  * Entfernt die redundanten Quick-Chips (Webinar, Kurs, Analytics, Members)
  * fuer Admins auf der Bubble-Home — das Widget/Pin-System ersetzt diese.
  * Fuer Members bleiben die Chips erhalten.
+ * + Onboarding-Key bumpen damit Tour erneut angezeigt wird.
  */
 (function(){
     if(typeof BubbleAgent==='undefined') return;
 
+    // --- Admin-Chips entfernen ---
     BubbleAgent.renderHomeChips = function(){
         var el = document.getElementById('ba-home-chips');
         if(!el) return;
@@ -32,8 +34,8 @@
         }).join('');
     };
 
-    // Onboarding-Reset: localStorage-Key entfernen damit Tour erneut laeuft
+    // --- Onboarding-Tour Key bumpen (v1 -> v2) damit Tour erneut laeuft ---
     if(typeof BubbleOnboarding !== 'undefined'){
-        BubbleOnboarding.reset();
+        BubbleOnboarding.KEY = 'ba_onboarded_v2';
     }
 })();
