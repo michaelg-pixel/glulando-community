@@ -1,5 +1,6 @@
 /**
- * glulando — Agent Bubble v2.2
+ * glulando — Agent Bubble v2.3
+ * v2.3: + Bubble auf /dashboard sichtbar, Dashboard Quick Actions
  * v2.2: + Mood visual feedback (BubbleMood.show)
  * v2.1: /bubble/message (Coach-Persona + RAG), page_content scraping
  * v2.0: State Machine, Coach Avatar, 8 Zustaende, 3 UI-Modi
@@ -135,6 +136,7 @@ const BubbleAgent = {
 
     getPageContext() {
         const p = location.pathname;
+        if (p === '/dashboard') return { type:'dashboard' };
         if (p.startsWith('/courses/')) return { type:'course' };
         if (p === '/courses') return { type:'courses' };
         if (p.startsWith('/webinars/')) return { type:'webinar' };
@@ -180,6 +182,11 @@ const BubbleAgent = {
             { label:'&#128161; Tipp', msg:'Gib mir einen Tipp fuer heute' }
         ];
         switch(type) {
+            case 'dashboard': return [
+                { label:'&#127919; Heute', msg:'Was sollte ich heute als erstes machen?' },
+                { label:'&#128200; Fortschritt', msg:'Wie ist mein aktueller Fortschritt?' },
+                ...base
+            ];
             case 'course': return [
                 { label:'&#10067; Zusammenfassung', msg:'Fasse die aktuelle Lektion zusammen' },
                 { label:'&#128221; Aufgabe', msg:'Gib mir eine Aufgabe zu dieser Lektion' }, ...base
@@ -219,7 +226,6 @@ const BubbleAgent = {
                 this.setState('speaking');
                 const html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
                 this.addMessage(html, 'ai');
-                // Mood visual feedback
                 if (res.mood && typeof BubbleMood !== 'undefined') BubbleMood.show(res.mood);
                 setTimeout(() => this.setState('idle'), 2000);
             } else {
@@ -263,7 +269,7 @@ const BubbleAgent = {
         const isAdmin = path.startsWith('/admin') || path.startsWith('/superadmin');
         const isPublic = ['/login','/register','/signup','/forgot-password','/reset-password','/guest'].includes(path);
         const isMember = State.user?.role === 'member' || (!isAdmin && isAuth);
-        const isHidden = ['/dashboard','/onboarding','/chat'].includes(path) || path.startsWith('/spaces');
+        const isHidden = ['/onboarding','/chat'].includes(path) || path.startsWith('/spaces');
         if (isAuth && isMember && !isPublic && !isAdmin && !isHidden) {
             if (!this.initialized) { await this.loadCoach(); this.render(); }
             this.updateQuickActions();
