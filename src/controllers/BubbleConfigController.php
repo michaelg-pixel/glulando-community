@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Bubble Config Controller v2.4
+ * glulando.de — Bubble Config Controller v2.5
+ * v2.5: + GET /bubble/history — Chat-Verlauf laden (persistente Erinnerung)
  * v2.4: + Keyword-Gedaechtnis (GET/POST /bubble/keywords)
  * v2.3: + Voice-Felder in getSettings/updateSettings
  */
@@ -44,6 +45,34 @@ class BubbleConfigController
         ]);
     }
 
+    /** GET /bubble/history — Letzte Bubble-Chat-Nachrichten */
+    public function getHistory(array $params = []): void
+    {
+        $user = $GLOBALS['auth_user'] ?? null;
+        $wid = $GLOBALS['webapp_id'] ?? null;
+        if (!$user || !$wid) { Response::error('Nicht autorisiert.', 401); return; }
+
+        $limit = min((int)($_GET['limit'] ?? 20), 50);
+
+        $rows = $this->db->query(
+            "SELECT role, content, created_at 
+             FROM chat_messages 
+             WHERE webapp_id = ? AND user_id = ? AND agent_key = 'coach'
+             ORDER BY created_at DESC 
+             LIMIT ?",
+            [$wid, $user->sub, $limit]
+        );
+
+        // Umkehren: aelteste zuerst
+        $messages = array_reverse(array_map(fn($r) => [
+            'role'    => $r->role,
+            'content' => $r->content,
+            'time'    => $r->created_at,
+        ], $rows));
+
+        Response::success(['messages' => $messages]);
+    }
+
     /** POST /bubble/track-click */
     public function trackProductClick(array $params = []): void
     {
@@ -57,7 +86,7 @@ class BubbleConfigController
         Response::success(null, 'Klick getrackt.');
     }
 
-    /** GET /bubble/keywords — Gelernte Keyword-Route-Mappings laden */
+    /** GET /bubble/keywords */
     public function getKeywords(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? null;
@@ -87,7 +116,7 @@ class BubbleConfigController
         Response::success(['keywords' => $keywords]);
     }
 
-    /** POST /bubble/keywords/learn — Neues Keyword-Route-Mapping lernen */
+    /** POST /bubble/keywords/learn */
     public function learnKeyword(array $params = []): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
