@@ -1,64 +1,45 @@
-# GLULANDO — Autonome KI-Bubble: Finaler Plan v3.1
+# GLULANDO — Autonome KI-Bubble: Finaler Plan v3.2
 
 ## Vision
 
-Die KI-Bubble ist der **persoenliche Coach-Clone** des Admins. Sie kennt sein gesamtes Wissen (RAG), spricht in seiner Stimme (ElevenLabs Voice Clone), zeigt sein Foto als Avatar, lernt aus seinem Verhalten und dem seiner Community, handelt autonom als Navigator, Ueberwacher und Co-Editor, sendet intelligente Push-Nachrichten und empfiehlt passende Produkte. Jede Aktion laeuft ueber das Credit-System.
+Die KI-Bubble ist der **persoenliche Coach-Clone** des Admins. Sie kennt sein gesamtes Wissen (RAG), spricht in seiner Stimme (Voice Clone), zeigt sein Foto als Avatar, lernt aus Verhalten, handelt autonom als Navigator, Ueberwacher, Co-Editor, sendet intelligente Push-Nachrichten, empfiehlt Produkte, erkennt Emotionen, erstellt Micro-Content, reagiert im Feed und kann im Autopilot-Modus die komplette Community managen.
 
-**Kein Chatbot. Ein lernender, sprechender, verkaufender Coach-Klon.**
+**Kein Chatbot. Ein lernender, sprechender, verkaufender, empathischer Coach-Klon.**
 
 ---
 
-## Die 7 Kernfaehigkeiten
+## Die 11 Kernfaehigkeiten
 
-### 1. NAVIGATOR — Einzige Navigation
-Kein Menue. User sagt was er will. Bubble oeffnet das richtige Feature.
-
-### 2. UEBERWACHER — Sieht alles, weiss alles
-Liest den DOM, kennt den Kontext, erkennt Fehler und Chancen in Echtzeit.
-
-### 3. CO-EDITOR — Greift direkt in Editoren ein
-Sections einfuegen, Texte schreiben, Bilder generieren, Elemente umordnen.
-
-### 4. WISSENS-COACH — RAG-gestuetzt
-Greift auf die komplette Wissensbasis des Admins zu (Qdrant). Beantwortet Fragen im Stil und mit dem Wissen des Coaches.
-
-### 5. SPRECHENDER AVATAR — Voice Clone
-Spricht in der geklonten Stimme des Coaches (ElevenLabs). Zeigt sein Foto als Avatar in der Bubble.
-
-### 6. PUSH-INTELLIGENCE — Erinnert, motiviert, begleitet
-Sendet intelligente Push-Nachrichten basierend auf Session-Gedaechtnis, Verhalten und Kontext. Nicht aufdringlich, aber zur richtigen Zeit.
-
-### 7. PRODUKT-BERATER — Empfiehlt passende Produkte
-Kennt den gesamten product_catalog (eigene + Affiliate-Produkte) und empfiehlt sie kontextbezogen wenn es Sinn macht.
+| # | Faehigkeit | Beschreibung |
+|---|-----------|-------------|
+| 1 | **NAVIGATOR** | Einzige Navigation. Kein Menue. User sagt was er will. |
+| 2 | **UEBERWACHER** | Liest DOM, kennt Kontext, erkennt Fehler in Echtzeit. |
+| 3 | **CO-EDITOR** | Greift direkt in Editoren ein. Sections einfuegen, Texte schreiben. |
+| 4 | **WISSENS-COACH** | RAG-gestuetzt. Beantwortet im Stil des Coaches. |
+| 5 | **SPRECHENDER AVATAR** | Voice Clone (ElevenLabs). Coach-Foto als Avatar. |
+| 6 | **PUSH-INTELLIGENCE** | Erinnert, motiviert, begleitet — zur richtigen Zeit. |
+| 7 | **PRODUKT-BERATER** | Empfiehlt eigene + Affiliate-Produkte kontextbezogen. |
+| 8 | **MOOD-DETECTOR** | Erkennt Frustration, Motivation, Unsicherheit — passt Ton an. |
+| 9 | **MICRO-CONTENT-ENGINE** | Generiert Daily Nuggets, Quiz, Zusammenfassungen aus RAG. |
+| 10 | **AUTOPILOT** | Admin uebergibt — Bubble managed die Community autonom. |
+| 11 | **COMMUNITY-PERSONA** | Reagiert im Feed, begruesst neue Members, matched Buddys. |
 
 ---
 
 ## Bubble-Avatar und Erscheinung
 
-### Coach-Foto als Avatar
-
 ```
-Admin-Einstellungen -> KI-Bubble Konfiguration:
+Admin-Einstellungen -> KI-Bubble:
 
-  [Bubble-Avatar hochladen]
-  -> JPG/PNG, mind. 200x200px
-  -> Wird rund zugeschnitten im Bubble-Zentrum
-  -> Fallback: Initialen des Coach-Namens
-
-  [Coach-Name fuer die Bubble]
-  -> "Hey, ich bin Lars! Was kann ich fuer dich tun?"
-
-  [Bubble-Farbe]
-  -> Primaerfarbe der Bubble-Ringe (aus Branding oder manuell)
+  [Bubble-Avatar hochladen] JPG/PNG, mind. 200x200px
+  [Coach-Name]              Wird in allen Nachrichten verwendet
+  [Bubble-Farbe]            Primaerfarbe der Ringe (aus Branding)
+  
+  Fallback: Initialen des Coach-Namens (z.B. "LC")
 ```
 
-### Was Members sehen
-
-Members sehen NICHT eine generische KI. Sie sehen:
-- Das Foto ihres Coaches in der Bubble
-- Seinen Namen in den Nachrichten
-- Seinen Schreibstil (aus RAG gelernt)
-- Optional: seine Stimme (Voice Clone)
+Members sehen: Coach-Foto, Coach-Name, Coach-Schreibstil, Coach-Stimme.
+Nicht eine generische KI.
 
 ---
 
@@ -66,413 +47,543 @@ Members sehen NICHT eine generische KI. Sie sehen:
 
 | Zustand | Farbe | Animation | Bedeutung |
 |---------|-------|-----------|-----------|
-| Idle | Blau (sanft) | Langsame Wellen | Wartet, beobachtet still |
-| Listening | Cyan | Schnelles Pulsieren | Hoert Sprache/Text |
+| Idle | Blau (sanft) | Langsame Wellen | Beobachtet still |
+| Listening | Cyan | Schnelles Pulsieren | Hoert zu |
 | Thinking | Lila | Wellen nach innen + Spinner | Verarbeitet |
-| Planning | Lila (sanft) | Sanftes Pulsieren | Zeigt WAS sie vorhat |
-| Speaking | Blau (intensiv) | Starkes Glow | Antwortet (Text oder Stimme) |
-| Acting | Cyan (schnell) | Rotierende Wellen | Fuehrt Aktion aus |
-| Success | Gruen | Burst-Effekt | Aktion abgeschlossen |
-| Proactive | Gold | Shimmer + Badge | Hat eigenstaendig etwas erkannt |
+| Planning | Lila (sanft) | Sanftes Pulsieren | Zeigt Plan |
+| Speaking | Blau (intensiv) | Starkes Glow | Antwortet |
+| Acting | Cyan (schnell) | Rotierende Wellen | Fuehrt aus |
+| Success | Gruen | Burst-Effekt | Erledigt |
+| Proactive | Gold | Shimmer + Badge | Hat etwas erkannt |
 
 ---
 
 ## 3 UI-Zustaende
 
-**Zustand 1 — Home (Bubble zentral, 150px)**
-Grosses Coach-Foto in der Mitte. Proaktive Nachricht + Kontext-Chips + Input-Bar.
-
-**Zustand 2 — Quickstart (Widgets um Bubble)**
-3x3 Grid mit Schnellzugriffen. Konfigurierbar per Drag und Drop.
-
-**Zustand 3 — Im Feature (Bubble bottom-right, 46px)**
-Coach-Foto klein unten-rechts. Liest mit. Greift ein wenn noetig.
+**Zustand 1 — Home (zentral, 150px):** Coach-Foto gross, Proaktive Chips, Input-Bar
+**Zustand 2 — Quickstart (Widgets):** 3x3 Grid um Bubble, konfigurierbar
+**Zustand 3 — Im Feature (bottom-right, 46px):** Liest mit, greift ein
 
 ---
 
-## Intelligente Push-Nachrichten
+## NEU: Mood-Detection — Emotionale Intelligenz
 
-### Das Prinzip
+### Wie es funktioniert
 
-Die Bubble vergisst nichts. Was in der Session besprochen wurde, wird gespeichert. Wenn der User die Plattform verlaesst, uebernimmt Push. Nicht aufdringlich, aber zur richtigen Zeit, am richtigen Ort.
-
-### Session-Gedaechtnis + Push
+Die Bubble analysiert den Ton jeder Member-Nachricht und passt ihre Reaktion an:
 
 ```
-SESSION 1 (Montag 14:00):
-  Admin: "Ich will einen Fitness-Kurs mit 5 Kapiteln machen"
-  Bubble: "Super! Soll ich gleich starten?"
-  Admin: "Morgen, heute keine Zeit"
+FRUSTRATION erkannt:
+  Member: "Ich schaff das nicht, das ist viel zu kompliziert"
   
-  -> agent_context speichert:
-     { key: "pending_task", value: {
-         type: "course_creation",
-         title: "Fitness-Kurs",
-         chapters: 5,
-         postponed_to: "tomorrow",
-         original_session: "2026-03-23T14:00:00"
-     }}
+  Bubble (empathisch, im Coach-Stil aus RAG):
+  "Hey, ich versteh dich total. Kapitel 3 ist wirklich der haerteste Teil.
+   80% meiner Kunden hatten hier einen Durchhaenger. Aber weisst du was?
+   Danach wird's deutlich leichter. Soll ich dir eine Kurzversion machen?"
   
-  -> Push geplant fuer Dienstag 10:00:
-     "Hey [Name]! Gestern wolltest du den Fitness-Kurs starten.
-      Ich hab schon 5 Kapitel-Ideen vorbereitet. Soll ich loslegen?"
-     [Button: Kurs starten]
+  -> Ton: warm, motivierend, nicht belehrend
+  -> Bietet konkrete Hilfe an (Kurzversion = 1 Credit)
+  -> Referenziert echte Coach-Daten aus RAG
 
-SESSION 2 (Dienstag — User oeffnet Push):
-  Bubble (proaktiv, Gold-Shimmer):
-  "Willkommen zurueck! Dein Fitness-Kurs wartet.
-   Ich habe 5 Kapitel vorbereitet:
-   1. Grundlagen der Ernaehrung
-   2. Makronaehrstoffe verstehen
-   3. Dein persoenlicher Plan
-   4. Meal Prep
-   5. Langfristig dranbleiben
-   Soll ich den Editor oeffnen und die Kapitel einfuegen? (5 Credits)"
-
-SESSION 3 (Mittwoch — Admin im Page Builder):
-  Bubble erkennt: Salespage wird fuer den Fitness-Kurs erstellt
-  "Die Salespage ist fuer deinen Fitness-Kurs, richtig?
-   Ich nutze den gleichen Schreibstil wie in Kapitel 1."
-```
-
-### Push-Nachrichten-Typen
-
-#### Fuer Members (Admin-Credits)
-
-| Trigger | Timing | Push-Text (im Coach-Stil) | Aktion |
-|---------|--------|--------------------------|--------|
-| Kurs angefangen, nicht beendet | Nach 48h Inaktivitaet | "Hey! Lektion 4 wartet — nur 12 Min. Du schaffst das!" | Oeffnet Kurs |
-| Webinar in 2h | 2h + 15min vorher | "In 2 Stunden geht's los! Dein Platz ist reserviert." | Oeffnet Webinar-Room |
-| Streak droht zu brechen | 3h vor Mitternacht | "Noch 3h bis dein 7-Tage-Streak bricht! Eine Lektion reicht." | Oeffnet naechste Lektion |
-| Neuer Post vom Coach | Sofort | "[Coach] hat einen neuen Post: 'Die 3 groessten Fehler beim...'" | Oeffnet Feed |
-| Neues Kapitel freigeschaltet | Sofort | "Kapitel 5 ist jetzt fuer dich verfuegbar!" | Oeffnet Kurs |
-| Gruppen-Coaching Session | 1h vorher | "Heute Live-Coaching um 19h! 14 Teilnehmer sind dabei." | Oeffnet Booking |
-| Member war 7+ Tage inaktiv | Tag 7 um 10:00 | "Ich vermisse dich! Hier ist dein Wiedereinstiegsplan." | Oeffnet Dashboard |
-| Quiz bestanden | Sofort | "Glueckwunsch! Kapitel 3 bestanden. Weiter zu Kapitel 4?" | Oeffnet naechstes Kapitel |
-| Zertifikat verdient | Sofort | "Du hast es geschafft! Dein Zertifikat ist fertig." | Oeffnet PDF |
-
-#### Fuer Admins (Admin-Credits)
-
-| Trigger | Timing | Push-Text | Aktion |
-|---------|--------|-----------|--------|
-| Aufgeschobene Aufgabe | Naechster Tag 10:00 | "Gestern wolltest du [X] machen. Soll ich starten?" | Oeffnet Feature |
-| Neue Leads ueber Nacht | Morgens 09:00 | "12 neue Opt-ins seit gestern! 3 davon Premium-Leads." | Oeffnet CRM |
-| Conversion-Alert | Taeglich 18:00 | "Deine Salespage hat heute nur 1.2% Conversion. Optimieren?" | Oeffnet Page Builder |
-| Credits fast leer | Bei < 20 Credits | "Noch 18 Credits. Reicht fuer ca. 2 Tage. Nachkaufen?" | Oeffnet Credit-Shop |
-| Member-Churn-Warnung | Woechtl. Mo 09:00 | "4 Members waren letzte Woche inaktiv. Soll ich sie anschreiben?" | Oeffnet Member-Liste |
-| Umsatz-Update | Woechtl. So 20:00 | "Diese Woche: 3 Verkaeufe, 847 EUR. +23% vs. letzte Woche." | Oeffnet Analytics |
-
-### Push-Intelligenz-Regeln
-
-```
-TIMING:
-  - Nie zwischen 22:00 und 08:00 (Zeitzone des Users)
-  - Max 2 Push pro Tag pro User (Members)
-  - Max 3 Push pro Tag pro Admin
-  - Aufgeschobene Tasks: naechster Werktag 10:00
-  - Streak-Warnungen: 3h vor Mitternacht
-  - Webinar-Erinnerungen: 2h + 15min vorher
-
-NICHT SENDEN WENN:
-  - User ist gerade online (dann In-App Bubble statt Push)
-  - User hat Push-Typ deaktiviert
-  - Gleiche Nachricht wurde in letzten 24h schon gesendet
-  - Admin hat < 5 Credits (Member-Pushs kosten Credits)
-
-PERSONALISIERUNG:
-  - Push-Text wird im Stil des Coaches geschrieben (RAG)
-  - Coach-Name + Avatar im Push-Header
-  - Direkte Anrede mit Vornamen des Members
-  - Bezug auf letzten Fortschritt / letzte Aktion
-```
-
-### Push-Einstellungen fuer Admin
-
-```
-Admin-Einstellungen -> Push-Nachrichten:
-
-MEMBER-PUSH
-  Kurs-Erinnerungen          [ON]  — nach 48h Inaktivitaet
-  Streak-Warnungen           [ON]  — 3h vor Mitternacht
-  Webinar-Erinnerungen       [ON]  — 2h + 15min vorher
-  Community-Updates           [ON]  — neue Posts vom Coach
-  Inaktivitaets-Rueckholung  [ON]  — nach 7 Tagen
-  Produkt-Empfehlungen       [ON]  — kontextbasiert (siehe unten)
+BEGEISTERUNG erkannt:
+  Member: "Wow, das hat echt funktioniert! 3kg in einer Woche!"
   
-  Max Push pro Tag/Member    [2]
-  Ruhezeiten                 [22:00 - 08:00]
+  Bubble: "Das ist mega! Genau so soll es laufen. Soll ich dir 
+   zeigen was als naechstes kommt? Kapitel 4 baut genau darauf auf."
+  
+  -> Verstaerkt positive Emotion
+  -> Nutzt Momentum fuer naechsten Schritt
+  -> Optional: Produkt-Empfehlung wenn passend
 
-ADMIN-PUSH (fuer mich)
-  Aufgeschobene Tasks        [ON]
-  Lead-Benachrichtigungen    [ON]
-  Conversion-Alerts          [ON]  — unter 3%
-  Credit-Warnungen           [ON]  — unter 20 Credits
-  Wochen-Report              [ON]  — Sonntag 20:00
+UNSICHERHEIT erkannt:
+  Member: "Ich weiss nicht ob das richtig ist was ich mache..."
+  
+  Bubble: "Lass mich mal schauen was du bisher gemacht hast...
+   [analysiert Kurs-Fortschritt]
+   Du bist auf einem guten Weg! 73% richtig im letzten Quiz.
+   Bei Frage 4 lag ein kleiner Fehler — soll ich das erklaeren?"
+  
+  -> Gibt konkrete Daten statt leere Motivation
+  -> Bietet gezielte Hilfe an
+
+ABWANDERUNGS-SIGNAL erkannt:
+  Member: "Ich glaube das ist nichts fuer mich"
+  
+  Bubble: "Das hoere ich oefter am Anfang. Darf ich fragen was 
+   dich stoert? Vielleicht kann ich dir einen anderen Einstieg zeigen."
+  
+  -> Nicht aufdringlich, aber haltend
+  -> Meldet dem Admin: Churn-Risiko bei User X
+  -> Optional: Push am naechsten Tag mit Motivations-Nachricht
 ```
 
-### DB-Schema fuer Push-Queue
+### Mood-Kategorien
+
+| Mood | Erkennung | Bubble-Reaktion |
+|------|-----------|----------------|
+| Frustration | "schaff nicht", "zu schwer", "versteh nicht" | Empathie + konkrete Hilfe |
+| Begeisterung | "wow", "funktioniert", "geschafft" | Verstaerken + naechster Schritt |
+| Unsicherheit | "weiss nicht", "richtig?", "vielleicht" | Daten zeigen + ermutigen |
+| Langeweile | Kurze Antworten, wenig Engagement | Tempo aendern + interaktiver |
+| Abwanderung | "nichts fuer mich", "kuendigen", "aufhoeren" | Halten + Admin benachrichtigen |
+| Neutral | Normale Fragen | Standard Coach-Stil |
+
+### Mood wird NICHT gespeichert (DSGVO)
+Mood wird pro Nachricht erkannt und beeinflusst nur die aktuelle Antwort. Keine dauerhafte Speicherung von emotionalen Zustaenden.
+
+---
+
+## NEU: Micro-Content-Engine — Automatischer Content aus RAG
+
+### Daily Nuggets
+
+Jeden Morgen generiert die Bubble einen kurzen Tipp aus dem Kurs-Content des Members:
+
+```
+Push 08:30:
+  "Tipp des Tages von [Coach]:
+   Wusstest du? Intervallfasten wirkt am besten wenn du 
+   dein Essensfenster auf 8 Stunden begrenzt. 
+   Mehr dazu in Lektion 3. [Oeffnen]"
+```
+
+- Generiert aus RAG (Kurs-Chunks die der Member noch nicht gesehen hat)
+- Im Stil des Coaches
+- Immer mit Link zur passenden Lektion
+- 1 Credit pro generiertem Nugget
+
+### Quiz des Tages
+
+```
+Push 12:00:
+  "Quick-Quiz von [Coach]:
+   Was ist der optimale Proteinbedarf pro kg Koerpergewicht?
+   A) 0.8g  B) 1.2g  C) 1.6g  D) 2.0g
+   [Antworten]"
+```
+
+- 1 Frage aus der letzten abgeschlossenen Lektion
+- Richtige Antwort -> Streak + Gamification-Punkte
+- Falsche Antwort -> Link zur Lektion als Auffrischung
+- 1 Credit fuer KI-generierte Frage
+
+### Wochen-Zusammenfassung (fuer Members)
+
+```
+Push Sonntag 18:00:
+  "Deine Woche mit [Coach]:
+   - 3 Lektionen abgeschlossen
+   - Quiz-Score: 85% (besser als letzte Woche!)
+   - 7-Tage-Streak! 
+   - Naechste Woche: Kapitel 4 'Meal Prep'
+   Weiter so!"
+```
+
+- Automatisch generiert aus Fortschritts-Daten
+- Motivierend, im Coach-Stil
+- 1 Credit
+
+### Content-Kalender (fuer Admin)
+
+Die Bubble plant automatisch welcher Micro-Content wann rausgeht:
+
+```
+Mo 08:30  Daily Nugget (aus Lektion die Member gerade macht)
+Di 12:00  Quiz des Tages (letzte Lektion)
+Mi 08:30  Daily Nugget
+Do 12:00  Quiz des Tages
+Fr 08:30  Motivations-Zitat (aus Coach-Content)
+So 18:00  Wochen-Zusammenfassung
+```
+
+Admin kann den Kalender anpassen oder der Bubble komplett ueberlassen.
+
+---
+
+## NEU: Admin-Autopilot-Modus
+
+### Was ist Autopilot?
+
+Der Admin sagt: "Kuemmere dich diese Woche um alles."
+Die Bubble uebernimmt autonom die Community-Verwaltung.
+
+### Was die Bubble im Autopilot kann
+
+```
+CONTENT:
+  - Postet 2-3x pro Woche im Feed (aus RAG, im Coach-Stil)
+  - Erstellt Daily Nuggets + Quiz automatisch
+  - Teilt Kurs-Highlights als Feed-Posts
+
+COMMUNITY:
+  - Beantwortet Member-Fragen im Chat (RAG-basiert)
+  - Reagiert auf Feed-Posts (Likes, Kommentare im Coach-Stil)
+  - Begruesst neue Members mit personalisierter Nachricht
+  - Matched Buddys bei aehnlichen Fragen
+
+RETENTION:
+  - Sendet Push-Erinnerungen an inaktive Members
+  - Erkennt Churn-Risiko und greift ein
+  - Empfiehlt Produkte wenn passend
+
+REPORTING:
+  - Taeglicher Report an Admin (Push oder Email):
+    "Heute: 8 Member-Chats beantwortet, 1 Post erstellt,
+     2 Members per Push zurueckgeholt, 3 Produkt-Empfehlungen.
+     12 Credits verbraucht."
+```
+
+### Autopilot-Grenzen (was die Bubble NICHT autonom macht)
+
+```
+NIE ohne Admin-Bestaetigung:
+  - Preise aendern
+  - Kurse loeschen oder veroeffentlichen
+  - Emails an ALLE Members senden (Broadcast)
+  - Produkte erstellen oder aendern
+  - Members sperren oder loeschen
+  - Geld-Transaktionen ausloesen
+  
+  -> Bei solchen Aktionen: Push an Admin mit Vorschlag
+     "3 Members sind seit 30 Tagen inaktiv. Soll ich sie entfernen?
+      [Ja] [Nein] [Spaeter]"
+```
+
+### Autopilot-Budget
+
+```
+Admin legt fest:
+  Max Credits pro Tag im Autopilot: [25]
+  Max Credits pro Woche:            [120]
+  
+  Wenn Budget erreicht:
+  -> Bubble stoppt autonome Aktionen
+  -> Push an Admin: "Autopilot-Budget erreicht. Aufstocken?"
+```
+
+### Autopilot-Einstellungen
+
+```
+Admin-Einstellungen -> Autopilot:
+
+  Autopilot aktivieren     [OFF] <-> [ON]
+  
+  CONTENT
+    Feed-Posts erstellen       [ON]  Max [3] pro Woche
+    Daily Nuggets              [ON]
+    Quiz des Tages             [ON]
+  
+  COMMUNITY
+    Member-Fragen beantworten  [ON]
+    Feed-Reaktionen            [ON]  Max [5] pro Tag
+    Neue Members begrüssen     [ON]
+    Buddy-Matching             [ON]
+  
+  RETENTION
+    Inaktivitaets-Push         [ON]
+    Churn-Intervention         [ON]
+    Produkt-Empfehlungen       [ON]
+  
+  BUDGET
+    Max Credits/Tag            [25]
+    Max Credits/Woche          [120]
+  
+  REPORTING
+    Taeglicher Report          [ON]  Per [Push]
+    Woechentlicher Report      [ON]  Per [Email]
+```
+
+---
+
+## NEU: 7-Tage Onboarding-Sequenz
+
+### Automatische Begleitung neuer Members
+
+```
+TAG 1 (Sofort nach Registrierung):
+  Bubble: "Willkommen bei [Community]! Ich bin [Coach-Name].
+   Lass uns kurz kennenlernen — 3 Fragen, dauert 1 Minute."
+  -> Ziel, Erfahrung, Erwartung abfragen
+  -> Profil in user_intent_profiles speichern
+  -> Personalisierte Startseite einrichten
+
+TAG 2 (10:00 Push):
+  "Hey [Name]! Bereit fuer deine erste Lektion?
+   Basierend auf deinem Ziel empfehle ich: '[Lektion 1 Titel]'
+   Nur 8 Minuten. [Starten]"
+
+TAG 3 (10:00 Push):
+  "Du bist jetzt 2 Tage dabei! Zeit die Community kennenzulernen.
+   Stell dich kurz vor — ich hab dir einen Text vorbereitet:
+   '[KI-generierter Vorstellungstext im Stil des Members]'
+   [Posten] [Anpassen]"
+
+TAG 4 (12:00 Push):
+  "Quick-Quiz zu Lektion 1! Teste dein Wissen.
+   [Quiz starten]"
+
+TAG 5 (10:00 Push):
+  "5 Tage Streak! Du bist auf Kurs.
+   Heute: Lektion 2. Baut direkt auf gestern auf.
+   [Weiter]"
+
+TAG 6 (14:00 Push):
+  "Hast du schon [Member X] kennengelernt?
+   Ihr habt das gleiche Ziel. Tauscht euch aus!
+   [Nachricht schreiben]"
+  -> Buddy-Matching aus dem Buddy-System
+
+TAG 7 (18:00 Push):
+  "Erste Woche geschafft! Hier dein Report:
+   - 4 Lektionen abgeschlossen
+   - 1 Community-Post
+   - 1 Buddy gefunden
+   - Quiz-Score: 88%
+   Weiter so! Die naechste Woche wird noch besser."
+  -> Optional: Produkt-Empfehlung wenn passend
+```
+
+### Onboarding-Einstellungen
+
+```
+Admin -> KI-Onboarding:
+
+  7-Tage-Sequenz aktivieren    [ON]
+  Sequenz anpassen             [-> Editor]
+  Buddy-Matching in Tag 6      [ON]
+  Produkt-Empfehlung in Tag 7  [ON]
+  Onboarding-Sprache           [Auto-detect]
+```
+
+### Credit-Kosten Onboarding
+
+| Tag | Aktion | Credits |
+|-----|--------|---------|
+| 1 | Begruessung + 3 Fragen | 1 |
+| 2 | Personalisierte Lektion-Empfehlung | 1 |
+| 3 | Vorstellungstext generieren | 1 |
+| 4 | Quiz generieren | 1 |
+| 5 | Motivations-Push | 0 |
+| 6 | Buddy-Match finden | 0 |
+| 7 | Wochen-Report generieren | 1 |
+| **Gesamt pro Member** | | **5** |
+
+---
+
+## NEU: Bubble-to-Bubble — Buddy-Matching
+
+### Members helfen sich gegenseitig
+
+```
+Member A fragt: "Wie berechne ich meinen Kalorienbedarf?"
+
+Bubble checkt:
+  1. Hat ein anderer Member diese Frage schon beantwortet? -> JA
+  2. Member B hat letzte Woche eine aehnliche Frage gestellt UND geloest
+
+Bubble an Member A:
+  "Gute Frage! [Member B] hatte genau das gleiche Thema 
+   und hat eine super Loesung gefunden. Soll ich euch verbinden?
+   [Ja, verbinden] [Nein, KI soll antworten (1 Credit)]"
+  
+  Bei "Ja": Bubble erstellt eine Gruppen-Nachricht
+  Bei "Nein": Bubble antwortet selbst aus RAG
+```
+
+### Vorteile
+
+- Staerkt die Community (Members interagieren)
+- Spart Admin-Credits (keine KI-Antwort noetig)
+- Nutzt das bestehende Buddy-System
+- Members fuehlen sich wertgeschaetzt ("Ich konnte jemandem helfen")
+
+### Buddy-Matching-Logik
+
+```
+Match-Kriterien:
+  1. Gleiches Kurs-Kapitel (+-1)
+  2. Aehnliche Fragen gestellt
+  3. Aehnliches Ziel (aus Onboarding)
+  4. Beide aktiv in letzten 7 Tagen
+  5. Noch nicht gematched
+  
+  Score > 0.7 -> Vorschlag an beide Members
+```
+
+---
+
+## NEU: Revenue-Dashboard fuer die Bubble
+
+### Was der Admin sieht
+
+```
+/admin/bubble-analytics
+
+DIESE WOCHE:
+  ┌──────────────────────────────────────────────┐
+  │  Bubble-ROI                                  │
+  │                                              │
+  │  Credits verbraucht:  47    (€4,23)          │
+  │  ─────────────────────────────────────       │
+  │  Verkaeufe durch Empfehlungen:  4   (€396)   │
+  │  Affiliate-Klicks:             23   (~€69)    │
+  │  Members reaktiviert:           8             │
+  │  Member-Fragen beantwortet:    34             │
+  │  Arbeitszeit gespart:         ~12h            │
+  │  ─────────────────────────────────────       │
+  │  ROI:  93x                                   │
+  └──────────────────────────────────────────────┘
+
+MEMBER-ENGAGEMENT:
+  Bubble-Interaktionen:     142 diese Woche
+  Durchschnittl. Mood:      78% positiv
+  Onboarding-Completion:    89% (7-Tage)
+  Streak-Rettungen:         12
+  Buddy-Matches:            3
+
+TOP PRODUKT-EMPFEHLUNGEN:
+  1. "Fitness Masterclass"  — 3 Verkaeufe (€297)
+  2. "1:1 Coaching"         — 1 Verkauf (€99)
+  3. "Protein-App" (Affi)   — 14 Klicks (~€42)
+
+AUTOPILOT-REPORT:
+  Posts erstellt:     3
+  Fragen beantwortet: 21
+  Push gesendet:      47
+  Credits verbraucht: 34
+```
+
+### Tracking
 
 ```sql
-CREATE TABLE agent_push_queue (
+CREATE TABLE agent_revenue_events (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     webapp_id BIGINT NOT NULL,
-    user_id BIGINT NOT NULL,
-    push_type VARCHAR(50) NOT NULL,
-    title VARCHAR(200),
-    body TEXT,
-    action_url VARCHAR(500),
-    action_data JSON,
-    scheduled_at TIMESTAMP NOT NULL,
-    sent_at TIMESTAMP NULL,
-    clicked_at TIMESTAMP NULL,
-    status ENUM('scheduled','sent','clicked','expired','cancelled') DEFAULT 'scheduled',
-    credit_cost INT DEFAULT 0,
-    source_context JSON,
+    event_type ENUM('product_recommendation_shown','product_recommendation_clicked',
+                    'product_sold_via_bubble','affiliate_click','member_reactivated',
+                    'question_answered','content_generated','streak_saved') NOT NULL,
+    user_id BIGINT,
+    product_id BIGINT,
+    revenue_eur DECIMAL(10,2) DEFAULT 0,
+    credits_used INT DEFAULT 0,
+    metadata JSON,
     created_at TIMESTAMP DEFAULT NOW(),
-    INDEX idx_scheduled (status, scheduled_at),
-    INDEX idx_user (user_id, webapp_id)
+    INDEX idx_webapp_date (webapp_id, created_at)
 );
 ```
 
 ---
 
-## Intelligente Produkt-Empfehlungen
+## NEU: Multi-Language
 
-### Das Prinzip
-
-Die Bubble kennt den gesamten product_catalog des Admins — eigene Produkte, Coaching-Angebote, Credit-Pakete UND Affiliate-Produkte. Sie empfiehlt sie genau dann wenn es passt, nie aufdringlich, immer im Kontext.
-
-### Wie die Bubble Produkte empfiehlt
-
-Die Bubble nutzt die Felder aus product_catalog:
-- `target_audience` — fuer wen ist das Produkt?
-- `pain_points` — welches Problem loest es?
-- `benefits` — was bringt es dem Kaeufer?
-- `ai_pitch_hint` — wie soll die KI es pitchen?
-- `category` — product / coaching / credit_pack / affiliate
-- `upsell_product_id` — was kommt danach?
-- `priority` — welches Produkt bevorzugt der Admin?
-
-### Empfehlungs-Trigger (fuer Members)
-
-| Kontext | Was die Bubble empfiehlt | Beispiel |
-|---------|------------------------|---------|
-| Member schliesst Kurs ab | Upsell: naechster Kurs oder Coaching | "Glueckwunsch! Fuer den naechsten Level empfehle ich 'Advanced Fitness'. [Mehr erfahren]" |
-| Member stellt Frage die ueber Kursinhalt hinausgeht | Coaching-Buchung | "Das ist eine super Frage. Am besten klaerst du das direkt mit [Coach] im 1:1 Coaching. [Termin buchen]" |
-| Member fragt nach spezifischem Thema | Passender Kurs/Produkt aus Katalog | "Dazu gibt es den Kurs 'Ernaehrungsplan-Masterclass'. Genau dein Thema! [Ansehen]" |
-| Member ist seit 30+ Tagen aktiv, kein Premium | Premium-Upgrade | "Du bist seit einem Monat dabei und machst super Fortschritte. Mit Premium bekommst du Zugang zu allen Kursen. [Upgrade]" |
-| Member erwaehnt Tool/Software | Affiliate-Produkt | "Fuer Meal-Prep nutzen viele meiner Kunden [Affiliate-App]. Hier ist ein Link mit Rabatt. [Ansehen]" |
-| Member hat Kurs gekauft | Upsell-Produkt (upsell_product_id) | "Passend zu deinem Kurs: Das Workbook als Download. [Zum Workbook]" |
-| Saisonaler Kontext (Neujahr, Sommer) | Passendes saisonales Angebot | "Neues Jahr, neues Ziel? Mein '12-Wochen-Challenge' startet am 7. Januar. [Anmelden]" |
-
-### Empfehlungs-Trigger (fuer Admins)
-
-| Kontext | Was die Bubble empfiehlt | Beispiel |
-|---------|------------------------|---------|
-| Admin hat Produkt ohne Upsell | Upsell-Kette einrichten | "Dein Kurs 'Fitness Basics' hat kein Upsell-Produkt. Soll ich die 'Advanced' Version als Upsell verknuepfen?" |
-| Affiliate-Produkte passen zu Community | Affiliate bewerben | "Deine Members fragen oft nach Protein-Shakes. Du hast ein Affiliate-Produkt dafuer. Soll ich es in die Empfehlungen aufnehmen?" |
-| Produkt hat keine Verkaeufe | Promotion vorschlagen | "'Coaching Premium' hat 0 Verkaeufe. Soll ich eine Push-Kampagne an deine aktivsten Members starten? (3 Credits)" |
-| Neues Produkt erstellt | Funnel vorschlagen | "Neues Produkt! Soll ich einen Verkaufsfunnel dafuer aufbauen? (8 Credits)" |
-
-### Empfehlungs-Intelligenz
+### Automatische Spracherkennung
 
 ```
-REGELN:
-  - Max 1 Produktempfehlung pro Tag pro Member
-  - Nie direkt nach dem Login (erst nach 5+ Minuten Aktivitaet)
-  - Nie waehrend aktiver Arbeit (Kurs schauen, Post schreiben)
-  - Affiliate-Produkte NUR wenn thematisch 100% passend
-  - Bereits gekaufte Produkte NIE erneut empfehlen
-  - Empfehlung immer als hilfreicher Tipp, nie als Werbung
+Member schreibt auf Englisch:
+  "How does intermittent fasting work?"
 
-PRIORISIERUNG:
-  1. Eigene Produkte des Admins (category = 'product')
-  2. Coaching-Angebote (category = 'coaching')
-  3. Affiliate-Produkte (category = 'affiliate')
-  4. Credit-Pakete nur wenn Credits fast leer
-
-KONTEXT-MATCHING:
-  KI vergleicht:
-  - Member-Verhalten (was schaut er, was fragt er)
-  - product_catalog.target_audience
-  - product_catalog.pain_points
-  - Aktueller Kurs-Fortschritt
-  - Bisherige Kaeufe (nicht doppelt empfehlen)
-  
-  Nur wenn Relevanz-Score > 0.7 wird empfohlen.
+Bubble:
+  1. Sprache erkennt: Englisch
+  2. RAG-Search auf Deutsch (Coach-Content ist Deutsch)
+  3. KI uebersetzt Antwort ins Englische — im Stil des Coaches
+  4. Antwortet auf Englisch:
+     "Great question! Intermittent fasting is super simple —
+      and let me tell you why 80% of my clients have seen results..."
 ```
 
-### Empfehlungs-Darstellung
+### Unterstuetzte Sprachen
+
+Alle Sprachen die Claude/Gemini unterstuetzen. Kernsprachen:
+Deutsch, Englisch, Spanisch, Franzoesisch, Tuerkisch, Portugiesisch
+
+### Voice-Ausgabe bei Multi-Language
+
+ElevenLabs Voice Clone spricht IMMER in der Original-Sprache des Coaches.
+Bei fremdsprachigen Members: Text-Antwort in Member-Sprache, Audio in Coach-Sprache mit Hinweis.
+
+### Admin-Einstellung
 
 ```
-IN-APP (Bubble bottom-right):
-  Bubble zeigt Gold-Badge mit Produkticon
-  Bei Klick: "Passend zu deinem Fortschritt: [Produktname]
-              [Kurze Beschreibung aus ai_pitch_hint]
-              [Button: Mehr erfahren -> purchase_url]"
-
-PUSH-NACHRICHT:
-  "Hey [Name]! Du hast gerade Kapitel 3 abgeschlossen.
-   Fuer den naechsten Schritt empfehle ich dir: [Produktname].
-   [Button: Ansehen]"
-
-IM CHAT (wenn Member fragt):
-  Member: "Hast du was zum Thema Ernaehrungsplaene?"
-  Bubble: "Ja! [Coach] hat den Kurs 'Meal Prep Masterclass' 
-           — genau dein Thema. 12 Lektionen, sofort verfuegbar.
-           [Button: Zum Kurs -> purchase_url]
-           
-           Ausserdem nutzen viele aus der Community die App
-           '[Affiliate-Produkt]' fuer ihre Plaene.
-           [Button: App ansehen -> affiliate_promo_url]"
-```
-
-### Produkt-Empfehlungs-Engine
-
-```
-ProactiveEngine (Cron alle 15 Min):
-  -> Fuer jeden Member mit Push-Abo:
-    -> Letzte Aktivitaet pruefen
-    -> Kurs-Fortschritt laden
-    -> Bisherige Kaeufe laden
-    -> product_catalog laden (active=1, im Gueltigkeitszeitraum)
-    -> KI: Relevanz-Matching (Member-Profil vs. target_audience + pain_points)
-    -> Score > 0.7 UND noch nicht empfohlen? -> Push planen
-    -> Score > 0.85? -> In-App Bubble-Badge setzen
-```
-
-### Credit-Kosten fuer Empfehlungen
-
-| Aktion | Credits |
-|--------|---------|
-| Produkt-Empfehlung generieren (KI-Text) | 1 |
-| Produkt-Empfehlung per Push senden | 1 |
-| Produkt-Empfehlung In-App (Badge) | 0 |
-| Affiliate-Link-Klick tracken | 0 |
-
----
-
-## RAG-Integration
-
-### Wie die Bubble auf RAG zugreift
-
-Jeder Admin hat seine eigene Qdrant-Collection:
-- YouTube-Videos, PDFs, E-Books, eigene Texte
-- Kursinhalt, Webinar-Aufzeichnungen
-- Stil-Chunks (meta_type = 'style')
-
-Die Bubble durchsucht bei JEDER Interaktion das RAG.
-Antworten kommen im Stil des Coaches, basierend auf seinem echten Wissen.
-
-### RAG fuer Admin
-
-Greift zusaetzlich auf Community-Daten zu:
-- Posts mit meisten Likes
-- Meistbesuchte Lektionen
-- Haeufigste Fragen im Chat
-- Churn-Muster und Engagement-Peaks
-
----
-
-## Lernverhalten
-
-### Was die Bubble lernt
-
-**Vom Admin:** Schreibstil, Headline-Laenge, Emoji-Nutzung, bevorzugte Zeiten, Korrekturen an KI-Texten
-
-**Von der Community:** Drop-off-Punkte, Peak-Zeiten, haeufige Fragen, Produkt-Interesse, Engagement-Muster
-
-### Confidence-System
-
-- 0.50 — Neue Beobachtung (nur als Tipp)
-- 0.70 — 5+ Beobachtungen (in Vorschlaege eingebaut)
-- 0.85 — 10+ Beobachtungen (proaktiv angewendet)
-- 0.95 — 20+ Beobachtungen (automatisch, ohne Nachfrage)
-
-### Coaching-Vorschlaege fuer Members (dem Admin vorgeschlagen)
-
-```
-Bubble an Admin:
-"8 Members stecken bei Kapitel 3 fest. Vorschlaege:
- 1. Kapitel aufteilen (3 Credits)
- 2. Erklaervideo hinzufuegen (0 Credits)
- 3. Quiz vereinfachen (1 Credit)
- 4. Persoenliche Nachricht in deinem Stil (2 Credits)"
-```
-
-### Lern-Datenbank
-
-```sql
-CREATE TABLE agent_learnings (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    webapp_id BIGINT NOT NULL,
-    learning_type ENUM('admin_style','admin_preference','community_pattern',
-                       'member_behavior','product_affinity') NOT NULL,
-    learning_key VARCHAR(100) NOT NULL,
-    learning_value JSON NOT NULL,
-    confidence DECIMAL(3,2) DEFAULT 0.50,
-    sample_count INT DEFAULT 1,
-    last_observed_at TIMESTAMP DEFAULT NOW(),
-    created_at TIMESTAMP DEFAULT NOW(),
-    INDEX idx_webapp_type (webapp_id, learning_type)
-);
+Multi-Language         [OFF] <-> [ON]
+Primaersprache         [Deutsch]
+Auto-detect            [ON]
+Antwortsprache         [Sprache des Members] / [Immer Primaersprache]
 ```
 
 ---
 
-## Voice Clone
+## NEU: Bubble-Reactions im Feed
 
-### Setup
+### Die Bubble als Community-Persona
+
+Die Bubble reagiert im Feed als Coach-Persona — nicht als offensichtlicher Bot.
 
 ```
-Audio-Sample hochladen (min. 30 Sek, empfohlen 2-3 Min)
-Voice Clone erstellen -> ElevenLabs API (5 Credits)
-3 Modi: Immer vorlesen / Nur auf Anfrage / Nur proaktive Nachrichten
+NEUER MEMBER POSTET ZUM ERSTEN MAL:
+  Bubble (als Coach): "Willkommen [Name]! Schoen dass du hier bist. 
+   Erzaehl uns mehr ueber dein Ziel!"
+
+MEMBER POSTET FORTSCHRITTSFOTO:
+  Bubble: "Der Unterschied ist krass! Weiter so."
+
+MEMBER STELLT FRAGE IM FEED:
+  Bubble: "[Antwort aus RAG im Coach-Stil]
+   Mehr dazu findest du in Lektion 3."
+
+MEMBER FEIERT MEILENSTEIN:
+  Bubble: "100-Tage-Streak! Das schaffen weniger als 5% meiner Kunden.
+   Respekt."
 ```
 
-### Credit-Kosten
+### Regeln fuer Feed-Reactions
 
-| Aktion | Credits |
-|--------|---------|
-| Voice Clone erstellen | 5 |
-| Sprachausgabe kurz (< 30 Sek) | 1 |
-| Sprachausgabe lang (> 30 Sek) | 2 |
-| Voice Clone aktualisieren | 3 |
-| Spracheingabe (Web Speech API) | 0 |
+```
+- Max [5] Reaktionen pro Tag (Admin konfigurierbar)
+- Nie auf eigene Posts des Admins reagieren (waere seltsam)
+- Nie 2x auf den gleichen Post reagieren
+- Priorisierung: Neue Members > Meilensteine > Fragen > Normal
+- Ton: authentisch, kurz, im Coach-Stil
+- Nie Produkt-Empfehlungen in Feed-Kommentaren (nur via Chat/Push)
+- 1 Credit pro KI-generierter Reaktion
+```
+
+### Admin-Einstellung
+
+```
+Feed-Reactions            [OFF] <-> [ON]
+Max Reaktionen/Tag        [5]
+Neue Members begrüssen    [ON]
+Auf Fragen antworten      [ON]
+Meilensteine kommentieren [ON]
+Fortschritts-Posts loben  [ON]
+```
 
 ---
 
-## Co-Editor
+## Alle vorherigen Features (unveraendert)
 
-### EditorBridge pro Feature
+### RAG-Integration
+Jeder Admin hat eigene Qdrant-Collection. Bubble durchsucht bei jeder Interaktion.
 
-```
-EditorBridge (Interface)
-  |- PageBuilderBridge
-  |- FunnelCanvasBridge
-  |- CourseEditorBridge
-  |- WebinarWizardBridge
-  |- EmailEditorBridge
-  '- FeedBridge
-```
+### Lernverhalten
+Admin-Stil lernen, Community-Muster erkennen, Confidence-System (0.50 -> 0.95).
+
+### Voice Clone
+ElevenLabs, 3 Modi, Coach-Stimme.
+
+### Co-Editor + EditorBridge
+PageBuilder, Funnel, Kurs, Webinar, Email, Feed — live DOM-Manipulation.
+
+### Push-Intelligence
+Session-Gedaechtnis, aufgeschobene Tasks, Streak-Warnungen, Kontext-Pushs.
+
+### Produkt-Empfehlungen
+product_catalog (eigene + affiliate), Relevanz-Score > 0.7, max 1/Tag.
 
 ### Echtzeit-Ueberwachung
+Fehler sofort, Tipps als Badge, Silent-Mode.
 
-Fehler (sofort melden): Salespage ohne CTA, Kurs live mit 0 Lektionen, Funnel ohne Dankeseite
-Tipps (nur Badge, max alle 10 Min): Bessere Headlines, fehlende Testimonials
-Stille: User arbeitet fliessend -> still. "Lass mich in Ruhe" -> 30 Min Silent.
-
----
-
-## Handoff: Manuell vs. KI vs. Hybrid
-
-```
-"Ich will ein Webinar machen"
-
-  KI-Komplett — Ich erstelle alles (5 Credits)
-  Manuell — Wizard oeffnet, ich begleite still
-  Hybrid — Du machst Basics, ich generiere Texte (2 Credits)
-```
+### Handoff: Manuell / KI / Hybrid
 
 ---
 
@@ -496,69 +607,191 @@ Stille: User arbeitet fliessend -> still. "Lass mich in Ruhe" -> 30 Min Silent.
 | 5 Emails | 3 | Admin |
 | Funnel optimieren | 8 | Admin |
 | Community-Analyse | 2 | Admin |
-| Coaching umsetzen | 2-5 | Admin |
-| Push-Nachricht (KI-generiert) | 1 | Admin-Pool |
+| Push-Nachricht (KI) | 1 | Admin-Pool |
 | Produkt-Empfehlung generieren | 1 | Admin |
-| Produkt-Empfehlung per Push | 1 | Admin |
-| Produkt-Empfehlung In-App | 0 | Kostenlos |
+| Daily Nugget generieren | 1 | Admin-Pool |
+| Quiz des Tages generieren | 1 | Admin-Pool |
+| Wochen-Report generieren | 1 | Admin-Pool |
+| Feed-Reaktion (KI-Kommentar) | 1 | Admin-Pool |
+| Onboarding pro Member (7 Tage) | 5 | Admin-Pool |
+| Buddy-Match vorschlagen | 0 | Kostenlos |
+| Mood-angepasste Antwort | 0 | Kein Aufpreis |
+| Autopilot pro Tag (Durchschnitt) | 15-25 | Admin |
 
 ---
 
-## Admin-Einstellungen
+## Admin-Einstellungen (komplett)
 
 ```
 KI-Bubble Konfiguration:
 
 ERSCHEINUNG
-  Bubble-Avatar         [Bild hochladen]
-  Coach-Name            [____________]
-  Bubble-Primaerfarbe   [#6366f1]
+  Bubble-Avatar             [Bild hochladen]
+  Coach-Name                [____________]
+  Bubble-Primaerfarbe       [#6366f1]
 
 WISSENSBASIS (RAG)
-  RAG aktiviert                  [ON]
-  Auto-Indexierung neuer Kurse   [ON]
-  Quellen verwalten              [-> /admin/knowledge]
+  RAG aktiviert                    [ON]
+  Auto-Indexierung neuer Kurse     [ON]
 
 STIMME
-  Voice Clone            [Audio hochladen] [Erstellen: 5 Credits]
-  Voice aktiviert        [OFF] <-> [ON]
-  Sprachausgabe-Modus    [Nur auf Anfrage]
+  Voice Clone                [Audio hochladen] [Erstellen: 5 Credits]
+  Voice aktiviert            [OFF] <-> [ON]
+  Sprachausgabe-Modus        [Nur auf Anfrage]
 
 KI-FEATURES FUER MEMBERS
-  KI-Begruessung          [OFF] <-> [ON]
-  KI-Navigation (Bubble)  [OFF] <-> [ON]
-  KI-Chat                 [OFF] <-> [ON]
-  KI-Proaktiv             [OFF] <-> [ON]
-  KI-Co-Editor            [OFF] <-> [ON]
-  KI-Sprachausgabe        [OFF] <-> [ON]
+  KI-Navigation (Bubble)     [OFF] <-> [ON]
+  KI-Chat                    [OFF] <-> [ON]
+  KI-Proaktiv                [OFF] <-> [ON]
+  KI-Co-Editor               [OFF] <-> [ON]
+  KI-Sprachausgabe           [OFF] <-> [ON]
+  Mood-Detection             [OFF] <-> [ON]
 
 PUSH-NACHRICHTEN
-  Kurs-Erinnerungen            [ON]
-  Streak-Warnungen             [ON]
-  Webinar-Erinnerungen         [ON]
-  Community-Updates             [ON]
-  Inaktivitaets-Rueckholung    [ON]
-  Produkt-Empfehlungen         [ON]
-  Aufgeschobene-Task-Reminder  [ON] (nur Admin)
-  Max Push pro Tag/Member      [2]
-  Max Push pro Tag/Admin       [3]
-  Ruhezeiten                   [22:00 - 08:00]
+  Kurs-Erinnerungen          [ON]
+  Streak-Warnungen           [ON]
+  Webinar-Erinnerungen       [ON]
+  Inaktivitaets-Rueckholung  [ON]
+  Produkt-Empfehlungen       [ON]
+  Max Push/Tag/Member        [2]
+  Ruhezeiten                 [22:00 - 08:00]
+
+MICRO-CONTENT
+  Daily Nuggets              [ON]   Uhrzeit [08:30]
+  Quiz des Tages             [ON]   Uhrzeit [12:00]
+  Wochen-Report              [ON]   Tag [Sonntag 18:00]
+
+ONBOARDING
+  7-Tage-Sequenz             [ON]
+  Buddy-Match Tag 6          [ON]
+  Produkt-Empfehlung Tag 7   [ON]
+
+COMMUNITY
+  Feed-Reactions             [ON]   Max/Tag [5]
+  Neue Members begrüssen     [ON]
+  Buddy-Matching             [ON]
 
 PRODUKT-EMPFEHLUNGEN
-  Eigene Produkte empfehlen    [ON]
-  Coaching empfehlen           [ON]
-  Affiliate-Produkte empfehlen [ON]
-  Max 1 Empfehlung/Tag/Member  [ON]
-  Nie beim Login               [ON]
-  Nur wenn Relevanz > 70%      [ON]
+  Eigene Produkte            [ON]
+  Coaching                   [ON]
+  Affiliate-Produkte         [ON]
+  Max 1/Tag/Member           [ON]
+
+AUTOPILOT
+  Autopilot aktivieren       [OFF] <-> [ON]
+  Feed-Posts/Woche           [3]
+  Max Credits/Tag            [25]
+  Max Credits/Woche          [120]
+  Taeglicher Report          [ON]
 
 LERNVERHALTEN
-  Admin-Stil lernen            [ON]
-  Community-Muster erkennen    [ON]
-  Coaching-Vorschlaege         [ON]
-  Produkt-Affinitaet lernen    [ON]
+  Admin-Stil lernen          [ON]
+  Community-Muster           [ON]
+  Coaching-Vorschlaege       [ON]
+  Produkt-Affinitaet         [ON]
 
-Alle aktivierten Features verbrauchen Admin-Credits.
+SPRACHE
+  Multi-Language             [OFF] <-> [ON]
+  Primaersprache             [Deutsch]
+  Auto-detect                [ON]
+```
+
+---
+
+## Datenbank-Tabellen (neu)
+
+```sql
+-- Session-Gedaechtnis + aufgeschobene Tasks
+CREATE TABLE agent_context (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    webapp_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    context_key VARCHAR(100),
+    context_value JSON,
+    expires_at TIMESTAMP NULL,
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW() ON UPDATE NOW(),
+    INDEX idx_user_key (user_id, context_key)
+);
+
+-- Lernverhalten + Produkt-Affinitaet
+CREATE TABLE agent_learnings (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    webapp_id BIGINT NOT NULL,
+    learning_type ENUM('admin_style','admin_preference','community_pattern',
+                       'member_behavior','product_affinity') NOT NULL,
+    learning_key VARCHAR(100) NOT NULL,
+    learning_value JSON NOT NULL,
+    confidence DECIMAL(3,2) DEFAULT 0.50,
+    sample_count INT DEFAULT 1,
+    last_observed_at TIMESTAMP DEFAULT NOW(),
+    created_at TIMESTAMP DEFAULT NOW(),
+    INDEX idx_webapp_type (webapp_id, learning_type)
+);
+
+-- Push-Queue
+CREATE TABLE agent_push_queue (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    webapp_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    push_type VARCHAR(50) NOT NULL,
+    title VARCHAR(200),
+    body TEXT,
+    action_url VARCHAR(500),
+    action_data JSON,
+    scheduled_at TIMESTAMP NOT NULL,
+    sent_at TIMESTAMP NULL,
+    clicked_at TIMESTAMP NULL,
+    status ENUM('scheduled','sent','clicked','expired','cancelled') DEFAULT 'scheduled',
+    credit_cost INT DEFAULT 0,
+    source_context JSON,
+    created_at TIMESTAMP DEFAULT NOW(),
+    INDEX idx_scheduled (status, scheduled_at),
+    INDEX idx_user (user_id, webapp_id)
+);
+
+-- Proaktive Events
+CREATE TABLE proactive_events (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    webapp_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    trigger_type VARCHAR(50),
+    message TEXT,
+    action_type VARCHAR(50),
+    action_data JSON,
+    credit_cost INT DEFAULT 0,
+    status ENUM('pending','shown','acted','dismissed') DEFAULT 'pending',
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- Revenue-Tracking
+CREATE TABLE agent_revenue_events (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    webapp_id BIGINT NOT NULL,
+    event_type ENUM('product_recommendation_shown','product_recommendation_clicked',
+                    'product_sold_via_bubble','affiliate_click','member_reactivated',
+                    'question_answered','content_generated','streak_saved') NOT NULL,
+    user_id BIGINT,
+    product_id BIGINT,
+    revenue_eur DECIMAL(10,2) DEFAULT 0,
+    credits_used INT DEFAULT 0,
+    metadata JSON,
+    created_at TIMESTAMP DEFAULT NOW(),
+    INDEX idx_webapp_date (webapp_id, created_at)
+);
+
+-- Onboarding-Sequenz Tracking
+CREATE TABLE agent_onboarding (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    webapp_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    day_number INT NOT NULL,
+    step_type VARCHAR(50),
+    completed_at TIMESTAMP NULL,
+    skipped BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT NOW(),
+    UNIQUE KEY uq_onboarding (user_id, webapp_id, day_number)
+);
 ```
 
 ---
@@ -567,20 +800,26 @@ Alle aktivierten Features verbrauchen Admin-Credits.
 
 | Phase | Dauer | Abhaengigkeit |
 |-------|-------|--------------|
-| 1 — Bubble UI + Avatar | 3-4 Tage | Keine |
+| 1 — Bubble UI + Avatar + States | 3-4 Tage | Keine |
 | 2 — RAG-Anbindung | 3-4 Tage | Phase 1 |
-| 3 — EditorBridge | 5-6 Tage | Phase 1 |
-| 4 — Lernverhalten | 4-5 Tage | Phase 2 |
+| 3 — EditorBridge + Co-Editor | 5-6 Tage | Phase 1 |
+| 4 — Lernverhalten + Mood-Detection | 4-5 Tage | Phase 2 |
 | 5 — Voice Clone | 3-4 Tage | Phase 1 |
-| 6 — Proactive Engine + Push | 5-6 Tage | Phase 2+4 |
-| 7 — Intent + Monitor | 4-5 Tage | Phase 3 |
+| 6 — Push-Intelligence + Session-Memory | 5-6 Tage | Phase 2+4 |
+| 7 — Intent-Router + Echtzeit-Monitor | 4-5 Tage | Phase 3 |
 | 8 — Widget-System | 2-3 Tage | Phase 1 |
 | 9 — Produkt-Empfehlungen | 3-4 Tage | Phase 4+6 |
+| 10 — Micro-Content-Engine | 3-4 Tage | Phase 2+6 |
+| 11 — 7-Tage Onboarding-Sequenz | 3-4 Tage | Phase 6+9 |
+| 12 — Bubble-Reactions + Buddy-Match | 3-4 Tage | Phase 2+4 |
+| 13 — Autopilot-Modus | 4-5 Tage | Phase 6+9+10+12 |
+| 14 — Revenue-Dashboard | 2-3 Tage | Phase 9+13 |
+| 15 — Multi-Language | 2-3 Tage | Phase 2 |
 
-**Gesamt: 31-40 Tage**
+**Gesamt: 46-60 Tage**
 
-Parallel moeglich: Phase 2+3+5 nach Phase 1.
-Kritischer Pfad: Phase 1 -> Phase 2 -> Phase 4 -> Phase 6 -> Phase 9.
+Parallel moeglich: Phase 2+3+5 nach Phase 1. Phase 8+15 jederzeit.
+Kritischer Pfad: 1 -> 2 -> 4 -> 6 -> 9 -> 13 -> 14.
 
 ---
 
@@ -593,9 +832,14 @@ Kritischer Pfad: Phase 1 -> Phase 2 -> Phase 4 -> Phase 6 -> Phase 9.
 | Voice Clone des Coaches | Nein | Nein | Nein | Ja |
 | RAG aus Coach-Wissen | Nein | Nein | Nein | Ja |
 | Lernt Schreibstil | Nein | Nein | Nein | Ja |
-| Community-Muster erkennen | Nein | Nein | Nein | Ja |
-| Intelligente Push im Coach-Stil | Nein | Nein | Nein | Ja |
+| Mood-Detection | Nein | Nein | Nein | Ja |
+| Auto Micro-Content (Nuggets, Quiz) | Nein | Nein | Nein | Ja |
+| Autopilot-Modus | Nein | Nein | Nein | Ja |
+| 7-Tage KI-Onboarding | Nein | Nein | Nein | Ja |
+| Bubble-to-Bubble Buddy-Match | Nein | Nein | Nein | Ja |
+| Feed-Reactions als Coach-Persona | Nein | Nein | Nein | Ja |
+| Revenue-Dashboard fuer KI-ROI | Nein | Nein | Nein | Ja |
+| Multi-Language auto-detect | Nein | Nein | Nein | Ja |
 | Kontextbezogene Produkt-Empfehlungen | Nein | Nein | Nein | Ja |
-| Affiliate-Produkte KI-empfohlen | Nein | Nein | Nein | Ja |
-| Spricht in Coach-Stimme | Nein | Nein | Nein | Ja |
+| Intelligente Push im Coach-Stil | Nein | Nein | Nein | Ja |
 | Credit-basiert (pay per use) | Nein | Nein | Nein | Ja |
