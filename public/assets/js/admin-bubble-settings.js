@@ -1,8 +1,7 @@
 /**
- * glulando — Admin Bubble Settings v1.2
- * v1.2: FIX Save-Handler prüft API-Response, Reload nach Save,
- *       BubbleAgent-Cache invalidieren, bessere Fehlerbehandlung
- * v1.1: Dark-Mode Fix, richtiges page-content Target, Color-Picker sichtbar
+ * glulando — Admin Bubble Settings v1.3
+ * v1.3: Voice-Daten im Save mitschicken (ein PATCH fuer alles)
+ * v1.2: FIX Save-Handler, BubbleAgent-Cache invalidieren
  * Route: /admin/bubble-settings
  */
 
@@ -31,7 +30,6 @@ Router.add('/admin/bubble-settings', async function(_, el) {
             '<h1 style="font-size:22px;font-weight:700;margin:0;color:'+txt+'">KI-Bubble Einstellungen</h1>'+
             '<p style="color:'+txtMuted+';font-size:14px;margin-top:4px;">Konfiguriere Aussehen deiner KI-Bubble.</p>'+
         '</div>'+
-
         '<div style="margin-bottom:20px;background:'+bg+';border:1px solid '+border+';border-radius:14px;overflow:hidden;">'+
             '<div style="padding:14px 20px;border-bottom:1px solid '+borderLight+';">'+
                 '<h3 style="margin:0;font-size:15px;font-weight:600;color:'+txt+'">Coach-Avatar</h3>'+
@@ -50,7 +48,6 @@ Router.add('/admin/bubble-settings', async function(_, el) {
                 '</div>'+
             '</div>'+
         '</div>'+
-
         '<div style="margin-bottom:20px;background:'+bg+';border:1px solid '+border+';border-radius:14px;overflow:hidden;">'+
             '<div style="padding:14px 20px;border-bottom:1px solid '+borderLight+';">'+
                 '<h3 style="margin:0;font-size:15px;font-weight:600;color:'+txt+'">Coach-Name</h3>'+
@@ -60,7 +57,6 @@ Router.add('/admin/bubble-settings', async function(_, el) {
                 '<div style="margin-top:6px;font-size:11px;color:'+txtMuted+'">Leer = Community-Name ("'+H.esc(data.webapp_name||'Deine Community')+'")</div>'+
             '</div>'+
         '</div>'+
-
         '<div style="margin-bottom:20px;background:'+bg+';border:1px solid '+border+';border-radius:14px;overflow:hidden;">'+
             '<div style="padding:14px 20px;border-bottom:1px solid '+borderLight+';">'+
                 '<h3 style="margin:0;font-size:15px;font-weight:600;color:'+txt+'">Bubble-Farbe</h3>'+
@@ -79,7 +75,6 @@ Router.add('/admin/bubble-settings', async function(_, el) {
                 '<div id="bs-color-hex" style="margin-top:10px;font-size:12px;color:'+txtMuted+'">Aktuell: <strong style="color:'+txt+'">'+H.esc(curColor)+'</strong></div>'+
             '</div>'+
         '</div>'+
-
         '<div style="margin-bottom:20px;background:'+bg+';border:1px solid '+border+';border-radius:14px;overflow:hidden;">'+
             '<div style="padding:14px 20px;border-bottom:1px solid '+borderLight+';">'+
                 '<h3 style="margin:0;font-size:15px;font-weight:600;color:'+txt+'">Vorschau</h3>'+
@@ -96,7 +91,6 @@ Router.add('/admin/bubble-settings', async function(_, el) {
                 '</div>'+
             '</div>'+
         '</div>'+
-
         '<button id="bs-save-btn" style="width:100%;padding:13px;background:#6366f1;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;">Speichern</button>';
 
     _bsUpdatePreview();
@@ -113,7 +107,6 @@ function _bsUpdatePreview() {
     var ring2 = document.getElementById('bs-preview-ring2');
     var hexEl = document.getElementById('bs-color-hex');
     var avatarImg = document.querySelector('#bs-avatar-preview img');
-
     if (preview) {
         if (avatarImg) {
             preview.innerHTML = '<img src="'+avatarImg.src+'" style="width:100%;height:100%;object-fit:cover;border-radius:50%;"/>';
@@ -142,11 +135,7 @@ function _bsBindEvents(data) {
                 document.getElementById('bs-avatar-preview').innerHTML = '<img src="'+json.data.avatar_url+'" style="width:100%;height:100%;object-fit:cover"/>';
                 document.getElementById('bs-avatar-remove').style.display = '';
                 _bsUpdatePreview();
-                // BubbleAgent-Cache invalidieren
-                if (typeof BubbleAgent !== 'undefined') {
-                    BubbleAgent.coach.avatar = json.data.avatar_url;
-                    BubbleAgent.initialized = false;
-                }
+                if (typeof BubbleAgent !== 'undefined') { BubbleAgent.coach.avatar = json.data.avatar_url; BubbleAgent.initialized = false; }
                 Toast.success('Avatar hochgeladen!');
             } else { Toast.error(json.message || 'Fehler'); }
         } catch(_) { Toast.error('Upload-Fehler'); }
@@ -161,10 +150,7 @@ function _bsBindEvents(data) {
             document.getElementById('bs-avatar-preview').innerHTML = '<span style="font-size:28px;color:'+(isDark?'#94A3B8':'#64748B')+'">&#128100;</span>';
             document.getElementById('bs-avatar-remove').style.display = 'none';
             _bsUpdatePreview();
-            if (typeof BubbleAgent !== 'undefined') {
-                BubbleAgent.coach.avatar = null;
-                BubbleAgent.initialized = false;
-            }
+            if (typeof BubbleAgent !== 'undefined') { BubbleAgent.coach.avatar = null; BubbleAgent.initialized = false; }
             Toast.success('Avatar entfernt');
         }
     });
@@ -185,31 +171,33 @@ function _bsBindEvents(data) {
     document.getElementById('bs-coach-name')?.addEventListener('input', _bsUpdatePreview);
 
     document.getElementById('bs-save-btn')?.addEventListener('click', async function() {
-        var btn = document.getElementById('bs-save-btn');
+        var btn = this;
         btn.disabled = true; btn.style.opacity = '.6'; btn.textContent = 'Speichern...';
 
         var coachName = document.getElementById('bs-coach-name')?.value?.trim() || '';
         var bubbleColor = document.getElementById('bs-bubble-color')?.value || '#6366f1';
 
-        var result = await API.patch('/admin/bubble/settings', {
-            coach_name: coachName,
-            bubble_color: bubbleColor,
-        });
+        // Alle Daten in einem Payload — inkl. Voice falls vorhanden
+        var payload = { coach_name: coachName, bubble_color: bubbleColor };
+        if (typeof window._bsGetVoiceData === 'function') {
+            var voice = window._bsGetVoiceData();
+            payload.voice_enabled = voice.voice_enabled;
+            payload.voice_provider = voice.voice_provider;
+            payload.voice_id = voice.voice_id;
+        }
+
+        var result = await API.patch('/admin/bubble/settings', payload);
 
         if (result !== null) {
-            // BubbleAgent-Cache sofort aktualisieren
             if (typeof BubbleAgent !== 'undefined') {
                 BubbleAgent.coach.name = coachName || data.webapp_name || 'KI-Coach';
                 BubbleAgent.coach.color = bubbleColor;
                 var p = BubbleAgent.coach.name.trim().split(/\s+/);
-                BubbleAgent.coach.initials = p.length > 1
-                    ? (p[0][0] + p[p.length-1][0]).toUpperCase()
-                    : p[0].substring(0,2).toUpperCase();
+                BubbleAgent.coach.initials = p.length > 1 ? (p[0][0] + p[p.length-1][0]).toUpperCase() : p[0].substring(0,2).toUpperCase();
                 BubbleAgent.initialized = false;
             }
             Toast.success('Gespeichert!');
         }
-        // Bei Fehler zeigt API.patch bereits Toast.error
 
         btn.disabled = false; btn.style.opacity = '1'; btn.textContent = 'Speichern';
     });
