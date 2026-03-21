@@ -1,5 +1,6 @@
 /**
- * admin-funnels.js v1.9
+ * admin-funnels.js v2.0
+ * v2.0: Umlaute korrigiert (HTML-Entities + Unicode-Escapes)
  * v1.9: Dankeseite-URL unter Startseite in Funnel-Card
  * v1.8: Entry-URL sichtbar in Funnel-Card mit Copy-Button
  * v1.7: Loeschen-Button, Inline-Formular statt prompt(), Vorlagen immer da
@@ -41,7 +42,7 @@
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:12px">
                 <div>
                     <h1 style="font-size:22px;font-weight:700;color:#1e293b;margin:0">${has ? 'Meine Funnels' : 'Erstelle deinen ersten Funnel'}</h1>
-                    <p style="font-size:13px;color:#64748b;margin:4px 0 0">${has ? funnels.length + ' Funnel' + (funnels.length !== 1 ? 's' : '') : 'Waehle eine Vorlage oder starte den KI-Wizard'}</p>
+                    <p style="font-size:13px;color:#64748b;margin:4px 0 0">${has ? funnels.length + ' Funnel' + (funnels.length !== 1 ? 's' : '') : 'W&auml;hle eine Vorlage oder starte den KI-Wizard'}</p>
                 </div>
                 <div style="display:flex;gap:8px">
                     <button id="fc-btn-wizard" style="background:${pc()};color:#fff;border:none;padding:10px 20px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">&#10024; KI-Wizard</button>
@@ -58,8 +59,8 @@
             </div>
             ${has ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-bottom:32px" id="fc-grid">' + funnels.map(f => cardHtml(f)).join('') + '</div>' : ''}
             <div style="border-top:1px solid #e2e8f0;padding-top:24px">
-                <h2 style="font-size:16px;font-weight:600;color:#1e293b;margin:0 0 4px;text-align:center">${has ? 'Neuen Funnel aus Vorlage' : 'Oder waehle eine Vorlage'}</h2>
-                <p style="font-size:13px;color:#94a3b8;text-align:center;margin:0 0 20px">Bewaehrte Funnel-Strukturen &#8212; direkt einsatzbereit</p>
+                <h2 style="font-size:16px;font-weight:600;color:#1e293b;margin:0 0 4px;text-align:center">${has ? 'Neuen Funnel aus Vorlage' : 'Oder w&auml;hle eine Vorlage'}</h2>
+                <p style="font-size:13px;color:#94a3b8;text-align:center;margin:0 0 20px">Bew&auml;hrte Funnel-Strukturen &#8212; direkt einsatzbereit</p>
                 <div id="fc-tpl-area"></div>
             </div>`;
 
@@ -88,7 +89,7 @@
             + '<span style="flex:1;font-size:11px;color:#475569;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace">' + H.esc(shortUrl) + '</span>'
             + '<button class="fc-url-copy" data-url="' + H.esc(url) + '" title="URL kopieren" style="background:none;border:none;cursor:pointer;padding:2px 4px;color:#64748b;flex-shrink:0;-webkit-tap-highlight-color:transparent">'
             + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>'
-            + '<button class="fc-url-open" data-href="' + H.esc(url) + '" title="Im neuen Tab oeffnen" style="background:none;border:none;cursor:pointer;padding:2px 4px;color:#64748b;flex-shrink:0;-webkit-tap-highlight-color:transparent">'
+            + '<button class="fc-url-open" data-href="' + H.esc(url) + '" title="Im neuen Tab &ouml;ffnen" style="background:none;border:none;cursor:pointer;padding:2px 4px;color:#64748b;flex-shrink:0;-webkit-tap-highlight-color:transparent">'
             + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></button>'
             + '</div>';
     }
@@ -116,8 +117,8 @@
             + '<span>' + (f.step_count || 0) + ' Steps</span><span>' + (f.total_views || 0) + ' Views</span><span>' + conv + '</span>'
             + '<span style="margin-left:auto;display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:50%;background:' + scoreColor + ';display:inline-block"></span>' + score + '/100</span></div>'
             + '<div style="display:flex;gap:8px;margin-top:12px">'
-            + '<button class="fc-card-open" style="flex:1;padding:7px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;font-size:12px;cursor:pointer;color:#334155">Oeffnen</button>'
-            + '<button class="fc-card-del" style="padding:7px 12px;border-radius:8px;border:1px solid #fecaca;background:#fff;font-size:12px;cursor:pointer;color:#ef4444" title="Loeschen">&#128465;</button></div></div>';
+            + '<button class="fc-card-open" style="flex:1;padding:7px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;font-size:12px;cursor:pointer;color:#334155">&Ouml;ffnen</button>'
+            + '<button class="fc-card-del" style="padding:7px 12px;border-radius:8px;border:1px solid #fecaca;background:#fff;font-size:12px;cursor:pointer;color:#ef4444" title="L&ouml;schen">&#128465;</button></div></div>';
     }
 
     function copyUrl(btn) {
@@ -146,10 +147,10 @@
             delBtn.disabled = true; delBtn.textContent = '...';
             try {
                 await API.del('/admin/funnels/' + id);
-                Toast.success('Funnel geloescht.');
+                Toast.success('Funnel gel\u00f6scht.');
                 card.style.opacity = '0'; card.style.transform = 'scale(.95)'; card.style.transition = 'all .3s';
                 setTimeout(() => { card.remove(); updateCount(); }, 300);
-            } catch (e) { Toast.error('Fehler beim Loeschen.'); delBtn.disabled = false; delBtn.textContent = '&#128465;'; }
+            } catch (e) { Toast.error('Fehler beim L\u00f6schen.'); delBtn.disabled = false; delBtn.textContent = '&#128465;'; }
             return;
         }
         delBtn.dataset.confirm = '1'; delBtn.textContent = 'Wirklich?'; delBtn.style.background = '#fef2f2';
