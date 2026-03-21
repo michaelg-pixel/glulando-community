@@ -1,5 +1,5 @@
 {
-  "version": "20260321-v390",
+  "version": "20260321-v391",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -39,7 +39,7 @@
     "admin-skills.js","admin-credit-packages.js","admin-credits.js","admin-credits-overview.js",
     "admin-crm.js","admin-telephony.js","admin-integrations.js","admin-agent-tools.js",
     "admin-group-coaching.js","admin-group-coaching-v2.js","admin-group-coaching-pricing.js",
-    "admin-rag.js","admin-bubble-settings.js","admin-bubble-revenue.js","admin-autopilot.js",
+    "admin-rag.js","admin-bubble-settings.js","admin-bubble-voice-patch.js","admin-bubble-revenue.js","admin-autopilot.js",
     "admin-plan.js","admin-feature-pages.js","admin-gamification.js","admin-referral.js",
     "admin-booking.js","admin-stripe-products.js","admin-product-catalog.js","admin-video-kurs.js",
     "admin-course-wizard.js","admin-tool-generator.js","admin-notifications.js","admin-push.js",
@@ -63,7 +63,8 @@
     "credits-patch.js","member-action-renderer.js","member-enhancements.js","member-referral.js",
     "member-dashboard-v2.js","member-dashboard-widgets.js","member-engagement.js","member-onboarding-v2.js",
     "member-agent-bubble-voice.js","member-agent-bubble-mood.js","member-agent-bubble-v2.js",
-    "member-agent-bubble-micro.js","member-agent-bubble-buddy.js","agent-proactive-poll.js",
+    "member-agent-bubble-widgets.js","member-agent-bubble-micro.js","member-agent-bubble-buddy.js",
+    "member-agent-bubble-tts.js","agent-proactive-poll.js",
     "member-avatar-settings.js","member-credit-estimator.js"
   ]
 }
