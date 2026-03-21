@@ -1,12 +1,14 @@
 <?php
 /**
- * glulando — Bubble Routes v12
+ * glulando — Bubble Routes v13
+ * v13: + Chat loeschen + Emoji-Reaktionen
  * v12: + GET /bubble/history — Chat-Verlauf laden
  * v11: + /bubble/keywords (GET) + /bubble/keywords/learn (POST)
  */
 
 use Glulando\Controllers\BubbleConfigController;
 use Glulando\Controllers\BubbleChatController;
+use Glulando\Controllers\BubbleChatManageController;
 use Glulando\Controllers\BubbleRevenueController;
 use Glulando\Controllers\MicroContentController;
 use Glulando\Controllers\BubbleOnboardingController;
@@ -35,6 +37,14 @@ return function ($router) {
         $r->post('/bubble/editor', [BubbleEditorController::class, 'generate']);
         $r->get('/bubble/keywords', [BubbleConfigController::class, 'getKeywords']);
         $r->post('/bubble/keywords/learn', [BubbleConfigController::class, 'learnKeyword']);
+
+        // Chat-Verwaltung (loeschen + Reaktionen)
+        $r->delete('/bubble/chat', [BubbleChatManageController::class, 'deleteAll']);
+        $r->get('/bubble/chat/reactions', [BubbleChatManageController::class, 'getReactions']);
+        // Statische Routen VOR wildcard {id}
+        $r->delete('/bubble/chat/message/{id}', [BubbleChatManageController::class, 'deleteMessage']);
+        $r->post('/bubble/chat/message/{id}/react', [BubbleChatManageController::class, 'addReaction']);
+        $r->delete('/bubble/chat/message/{id}/react', [BubbleChatManageController::class, 'removeReaction']);
     }, [new AuthMiddleware()]);
 
     // Admin
