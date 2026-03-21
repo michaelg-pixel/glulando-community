@@ -1,5 +1,6 @@
 /**
- * glulando — Agent Bubble v2.3
+ * glulando — Agent Bubble v2.4
+ * v2.4: Bubble fuer ALLE Rollen sichtbar (Admin, Member, SuperAdmin)
  * v2.3: + Bubble auf /dashboard sichtbar, Dashboard Quick Actions
  * v2.2: + Mood visual feedback (BubbleMood.show)
  * v2.1: /bubble/message (Coach-Persona + RAG), page_content scraping
@@ -136,13 +137,14 @@ const BubbleAgent = {
 
     getPageContext() {
         const p = location.pathname;
-        if (p === '/dashboard') return { type:'dashboard' };
+        if (p === '/dashboard' || p === '/admin') return { type:'dashboard' };
         if (p.startsWith('/courses/')) return { type:'course' };
-        if (p === '/courses') return { type:'courses' };
+        if (p === '/courses' || p === '/admin/courses') return { type:'courses' };
         if (p.startsWith('/webinars/')) return { type:'webinar' };
         if (p === '/feed') return { type:'community' };
-        if (p === '/credits') return { type:'credits' };
+        if (p === '/credits' || p === '/admin/credits') return { type:'credits' };
         if (p.startsWith('/p/')) return { type:'landing_page', slug: p.replace('/p/','') };
+        if (p.startsWith('/admin')) return { type:'admin' };
         return { type:'general' };
     },
 
@@ -185,6 +187,11 @@ const BubbleAgent = {
             case 'dashboard': return [
                 { label:'&#127919; Heute', msg:'Was sollte ich heute als erstes machen?' },
                 { label:'&#128200; Fortschritt', msg:'Wie ist mein aktueller Fortschritt?' },
+                ...base
+            ];
+            case 'admin': return [
+                { label:'&#128202; Analyse', msg:'Analysiere meine Community-Statistiken' },
+                { label:'&#128161; Strategie', msg:'Gib mir eine Strategie fuer mehr Engagement' },
                 ...base
             ];
             case 'course': return [
@@ -266,11 +273,10 @@ const BubbleAgent = {
     async checkRoute() {
         const path = location.pathname;
         const isAuth = !!State.token;
-        const isAdmin = path.startsWith('/admin') || path.startsWith('/superadmin');
         const isPublic = ['/login','/register','/signup','/forgot-password','/reset-password','/guest'].includes(path);
-        const isMember = State.user?.role === 'member' || (!isAdmin && isAuth);
         const isHidden = ['/onboarding','/chat'].includes(path) || path.startsWith('/spaces');
-        if (isAuth && isMember && !isPublic && !isAdmin && !isHidden) {
+
+        if (isAuth && !isPublic && !isHidden) {
             if (!this.initialized) { await this.loadCoach(); this.render(); }
             this.updateQuickActions();
         } else { this.destroy(); }
