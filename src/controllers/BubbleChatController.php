@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v3.3
+ * glulando.de — Bubble Chat Controller v3.4
+ * v3.4: + PromptAnonymizerService (DSGVO: PII pseudonymisiert vor API-Call)
  * v3.3: + [MEMORY:] Anweisung im Prompt + Stimmungs-Adaption
  * v3.2: + Uhrzeit/Wochentag im Prompt + RAG-Wissenshinweis
  * v3.1: + Letzte Members, Landing Pages, Spaces im Admin-Block + Seiten-Kontext
@@ -23,6 +24,7 @@ use Glulando\Services\ProductRecommendationService;
 use Glulando\Services\OnboardingPromptHelper;
 use Glulando\Services\BubbleEnhancements;
 use Glulando\Services\MultiLanguageService;
+use Glulando\Services\PromptAnonymizerService;
 
 class BubbleChatController
 {
@@ -92,11 +94,24 @@ class BubbleChatController
         }
 
         $fullHistory = $this->ai->getChatHistory($wid, $user->sub, 'coach', 20);
+
+        // ═══ DSGVO: Pseudonymisierung vor API-Call ═══
+        $anon = new PromptAnonymizerService();
+        $anonPrompt   = $anon->anonymize($systemPrompt, $user->sub, $wid);
+        $anonMessages = $anon->anonymizeMessages(
+            array_merge($fullHistory, [['role' => 'user', 'content' => $msg]]),
+            $user->sub, $wid
+        );
+
         try {
-            $result = $this->ai->chat($systemPrompt, array_merge($fullHistory, [['role'=>'user','content'=>$msg]]), $this->ai->resolveModel($wid, 'coaching'), $wid, 0.7);
+            $result = $this->ai->chat($anonPrompt, $anonMessages, $this->ai->resolveModel($wid, 'coaching'), $wid, 0.7);
         } catch (\RuntimeException $e) { Response::error('KI-Fehler: ' . $e->getMessage(), 502); return; }
 
+        // ═══ DSGVO: Echte Daten in Antwort wiederherstellen ═══
+        $result['content'] = $anon->restore($result['content']);
+
         $newBalance = $cost > 0 ? $this->credits->deduct($user->sub, $wid, 'chat_message', 'Bubble: ' . mb_substr($msg, 0, 50)) : $balance;
+        // Originale (nicht-anonymisierte) Nachrichten lokal speichern
         $this->ai->saveMessage($wid, $user->sub, 'coach', 'user', $msg);
         $this->ai->saveMessage($wid, $user->sub, 'coach', 'assistant', $result['content'], $result['tokens_used'], $result['model']);
 
@@ -112,6 +127,7 @@ class BubbleChatController
             'message' => $responseText, 'model' => $result['model'], 'tokens' => $result['tokens_used'],
             'rag_used' => $ragUsed, 'mood' => $mood['mood'], 'lang' => $memberLang,
             'coach_name' => $coach['name'], 'credits' => ['used' => $cost, 'balance' => $newBalance],
+            'pii_protected' => $anon->getReplacementCount(),
         ]);
     }
 
@@ -151,7 +167,6 @@ class BubbleChatController
             $l[] = "Credits: ".(int)($cr->balance??0)." Guthaben, ".(int)($crUse->used??0)." verbraucht (30d)";
             $l[] = "24h-Aktivitaet: ".(int)($posts24->cnt??0)." Posts, ".(int)($chats24->cnt??0)." KI-Chats";
 
-            // Letzte 5 Members
             $recent = $this->db->query("SELECT name, email, access_level, created_at FROM users WHERE tenant_id=? AND role IN ('member','free') ORDER BY created_at DESC LIMIT 5", [$tid]);
             if (!empty($recent)) {
                 $ml = [];
@@ -159,7 +174,6 @@ class BubbleChatController
                 $l[] = "Neueste Members: " . implode('; ', $ml);
             }
 
-            // Top Kurse
             $tc = $this->db->query("SELECT c.title, COUNT(DISTINCT cp.user_id) as enrolled FROM courses c LEFT JOIN course_progress cp ON cp.course_id=c.id WHERE c.webapp_id=? GROUP BY c.id,c.title ORDER BY enrolled DESC LIMIT 5", [$wid]);
             if (!empty($tc)) {
                 $cl = [];
@@ -167,7 +181,6 @@ class BubbleChatController
                 $l[] = "Top-Kurse: ".implode(', ', $cl);
             }
 
-            // Letzte Landing Pages
             $rlp = $this->db->query("SELECT title, status FROM landing_pages WHERE webapp_id=? ORDER BY updated_at DESC LIMIT 5", [$wid]);
             if (!empty($rlp)) {
                 $ll = [];
@@ -228,7 +241,6 @@ class BubbleChatController
         if (!empty($mood['prompt_hint'])) $p[] = $mood['prompt_hint'];
         if (!empty($buddyBlock)) $p[] = $buddyBlock;
 
-        // Daten injizieren
         if ($isAdmin) {
             $db = $this->getAdminDashboardBlock($wid);
             if ($db) $p[] = $db;
@@ -251,7 +263,6 @@ class BubbleChatController
         $p[] = "Sprichst mit: " . $userName . ($isAdmin ? " (Admin)" : "") . ". Mit Namen ansprechen.";
         $p[] = "Credits: " . $this->credits->getBalance($userId, $wid);
 
-        // Uhrzeit + Wochentag
         $p[] = $this->getTimeBlock();
 
         if ($isAdmin) {
