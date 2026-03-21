@@ -1,12 +1,8 @@
 <?php
 /**
- * glulando — Bubble Routes v9 (FINAL)
+ * glulando — Bubble Routes v10
+ * v10: + /admin/bubble/avatar (POST + DELETE) — fehlte komplett!
  * v9: + /bubble/editor (Co-Editor), + /superadmin/bubble/analytics
- * v8: + /bubble/voice
- * v7: + /admin/autopilot/*
- * v6: + /bubble/buddies
- * v5: + /bubble/onboarding-status
- * v4: + /bubble/micro-content
  */
 
 use Glulando\Controllers\BubbleConfigController;
@@ -40,6 +36,10 @@ return function ($router) {
 
     // Admin
     $router->group('/api/v1/admin', function ($r) {
+        $r->get('/bubble/settings', [BubbleConfigController::class, 'getSettings']);
+        $r->patch('/bubble/settings', [BubbleConfigController::class, 'updateSettings']);
+        $r->post('/bubble/avatar', [BubbleConfigController::class, 'uploadAvatar']);
+        $r->delete('/bubble/avatar', [BubbleConfigController::class, 'removeAvatar']);
         $r->get('/bubble/revenue', [BubbleRevenueController::class, 'dashboard']);
         $r->get('/bubble/revenue/top-products', [BubbleRevenueController::class, 'topProducts']);
         $r->get('/bubble/onboarding-stats', [BubbleOnboardingController::class, 'adminStats']);
