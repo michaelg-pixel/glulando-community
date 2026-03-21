@@ -1,5 +1,6 @@
 /**
- * glulando — Bubble Voice Input v1.1
+ * glulando — Bubble Voice Input v1.2
+ * v1.2: Fix Leerzeichen zwischen Woertern bei continuous mode
  * v1.1: ba-recording CSS class fuer Mic-Animation
  */
 const BubbleVoice = {
@@ -26,9 +27,16 @@ const BubbleVoice = {
             var interim='';
             for(var i=e.resultIndex;i<e.results.length;i++){
                 var t=e.results[i][0].transcript;
-                e.results[i].isFinal?(BubbleVoice._final+=t):(interim=t);
+                if(e.results[i].isFinal){
+                    // Leerzeichen zwischen Chunks einfuegen
+                    if(BubbleVoice._final.length>0 && !BubbleVoice._final.endsWith(' '))
+                        BubbleVoice._final+=' ';
+                    BubbleVoice._final+=t.trim();
+                } else {
+                    interim=t;
+                }
             }
-            if(input)input.value=BubbleVoice._final+interim;
+            if(input)input.value=(BubbleVoice._final+(interim?' '+interim:'')).trim();
             BubbleVoice._resetTimer();
         };
         this.recognition.onerror=function(e){
