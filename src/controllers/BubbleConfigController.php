@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Bubble Config Controller v2.3
- * v2.3: + Voice-Felder (enabled/provider/voice_id) in getSettings/updateSettings
- * v2.2: + OnboardingAutoStart hook on first load
+ * glulando.de — Bubble Config Controller v2.4
+ * v2.4: + Keyword-Gedaechtnis (GET/POST /bubble/keywords)
+ * v2.3: + Voice-Felder in getSettings/updateSettings
  */
 
 namespace Glulando\Controllers;
@@ -11,6 +11,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\ProductRecommendationService;
 use Glulando\Services\OnboardingAutoStart;
+use Glulando\Services\AgentLearningService;
 
 class BubbleConfigController
 {
@@ -54,6 +55,69 @@ class BubbleConfigController
         if (!$productId) { Response::error('product_id fehlt.', 422); return; }
         try { (new ProductRecommendationService())->trackClick($wid, $user->sub, $productId); } catch (\Exception $e) {}
         Response::success(null, 'Klick getrackt.');
+    }
+
+    /** GET /bubble/keywords — Gelernte Keyword-Route-Mappings laden */
+    public function getKeywords(array $params = []): void
+    {
+        $wid = $GLOBALS['webapp_id'] ?? null;
+        if (!$wid) { Response::error('Keine WebApp.', 404); return; }
+
+        $rows = $this->db->query(
+            "SELECT learning_key, learning_value, confidence, sample_count 
+             FROM agent_learnings 
+             WHERE webapp_id = ? AND learning_type = 'nav_keyword' AND confidence >= 0.55
+             ORDER BY sample_count DESC LIMIT 200",
+            [$wid]
+        );
+
+        $keywords = [];
+        foreach ($rows as $r) {
+            $val = json_decode($r->learning_value, true);
+            if (!$val || empty($val['route'])) continue;
+            $keywords[] = [
+                'keyword'  => $r->learning_key,
+                'route'    => $val['route'],
+                'label'    => $val['label'] ?? '',
+                'hits'     => (int)$r->sample_count,
+                'conf'     => round((float)$r->confidence, 2),
+            ];
+        }
+
+        Response::success(['keywords' => $keywords]);
+    }
+
+    /** POST /bubble/keywords/learn — Neues Keyword-Route-Mapping lernen */
+    public function learnKeyword(array $params = []): void
+    {
+        $user = $GLOBALS['auth_user'] ?? null;
+        $wid = $GLOBALS['webapp_id'] ?? null;
+        if (!$user || !$wid) { Response::error('Nicht autorisiert.', 401); return; }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $keyword = mb_strtolower(trim($input['keyword'] ?? ''));
+        $route = trim($input['route'] ?? '');
+        $label = trim($input['label'] ?? '');
+
+        if (mb_strlen($keyword) < 2 || mb_strlen($keyword) > 100) {
+            Response::error('Keyword 2-100 Zeichen.', 422); return;
+        }
+        if (empty($route) || $route[0] !== '/') {
+            Response::error('Route muss mit / beginnen.', 422); return;
+        }
+
+        try {
+            $learning = new AgentLearningService();
+            $learning->observe($wid, 'nav_keyword', $keyword, [
+                'route' => $route,
+                'label' => $label,
+                'summary' => "Navigation: \"{$keyword}\" -> {$route}",
+            ]);
+        } catch (\Exception $e) {
+            Response::error('Speichern fehlgeschlagen.', 500); return;
+        }
+
+        Response::success(['learned' => $keyword, 'route' => $route]);
     }
 
     /** GET /admin/bubble/settings */
