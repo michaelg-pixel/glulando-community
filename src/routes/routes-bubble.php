@@ -1,9 +1,12 @@
 <?php
 /**
- * glulando — Bubble Routes v8
- * v8: + /bubble/voice (TTS synthesis + status)
+ * glulando — Bubble Routes v9 (FINAL)
+ * v9: + /bubble/editor (Co-Editor), + /superadmin/bubble/analytics
+ * v8: + /bubble/voice
  * v7: + /admin/autopilot/*
  * v6: + /bubble/buddies
+ * v5: + /bubble/onboarding-status
+ * v4: + /bubble/micro-content
  */
 
 use Glulando\Controllers\BubbleConfigController;
@@ -14,10 +17,13 @@ use Glulando\Controllers\BubbleOnboardingController;
 use Glulando\Controllers\BuddyController;
 use Glulando\Controllers\AutopilotController;
 use Glulando\Controllers\BubbleVoiceController;
+use Glulando\Controllers\BubbleEditorController;
+use Glulando\Controllers\SuperAdminBubbleController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
 return function ($router) {
+    // Member-facing
     $router->group('/api/v1', function ($r) {
         $r->get('/bubble/config', [BubbleConfigController::class, 'getConfig']);
         $r->post('/bubble/message', [BubbleChatController::class, 'message']);
@@ -29,8 +35,10 @@ return function ($router) {
         $r->post('/bubble/buddies/{id}/respond', [BuddyController::class, 'respond']);
         $r->post('/bubble/voice', [BubbleVoiceController::class, 'synthesize']);
         $r->get('/bubble/voice/status', [BubbleVoiceController::class, 'status']);
+        $r->post('/bubble/editor', [BubbleEditorController::class, 'generate']);
     }, [new AuthMiddleware()]);
 
+    // Admin
     $router->group('/api/v1/admin', function ($r) {
         $r->get('/bubble/revenue', [BubbleRevenueController::class, 'dashboard']);
         $r->get('/bubble/revenue/top-products', [BubbleRevenueController::class, 'topProducts']);
@@ -40,4 +48,9 @@ return function ($router) {
         $r->get('/autopilot/status', [AutopilotController::class, 'status']);
         $r->get('/autopilot/report', [AutopilotController::class, 'report']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
+
+    // SuperAdmin
+    $router->group('/api/v1/superadmin', function ($r) {
+        $r->get('/bubble/analytics', [SuperAdminBubbleController::class, 'analytics']);
+    }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 };
