@@ -1,6 +1,7 @@
 /**
- * glulando — Agent Bubble v4.1 — Auto-Scroll + Page-Content fix
- * v4.1: Smooth auto-scroll, page_content mitgesendet, compact bei Chat
+ * glulando — Agent Bubble v4.2 — Sofort-Upload ohne Nachfrage
+ * v4.2: File-Picker oeffnet direkt, Upload-Status inline
+ * v4.1: Smooth auto-scroll, page_content mitgesendet
  */
 const BubbleAgent = {
     state:'idle',mode:'feature',panelOpen:false,initialized:false,_sending:false,
@@ -22,6 +23,8 @@ const BubbleAgent = {
         {words:['bubble','bild'],action:{type:'action',fn:'uploadBubbleAvatar'}},
         {words:['bubble','foto'],action:{type:'action',fn:'uploadBubbleAvatar'}},
         {words:['profilbild'],action:{type:'action',fn:'uploadBubbleAvatar'}},
+        {words:['hochladen','upload'],action:{type:'action',fn:'uploadBubbleAvatar'}},
+        {words:['bild','hochladen'],action:{type:'action',fn:'uploadBubbleAvatar'}},
     ],
     DIRECT_INTENTS:[
         {keywords:['bubble einstellung'],action:{type:'route',to:'/admin/bubble-settings'}},
@@ -63,37 +66,72 @@ const BubbleAgent = {
         {icon:'&#128200;',label:'Fortschritt',msg:'Wie ist mein Fortschritt?'},
         {icon:'&#128172;',label:'Support',msg:'Ich brauche Hilfe'},
     ],
+
+    /** Sofort File-Upload ohne Nachfrage */
+    _uploadFile(accept,endpoint,onSuccess){
+        var self=this;
+        var inp=document.createElement('input');
+        inp.type='file';inp.accept=accept;
+        inp.onchange=async function(){
+            var file=inp.files[0];if(!file)return;
+            if(file.size>2*1024*1024){Toast?.error?.('Max 2 MB');return}
+            var msgs=self._getMsgs();
+            // Inline Upload-Status
+            var statusDiv=document.createElement('div');
+            statusDiv.className='ba-msg ba-msg-ai';
+            statusDiv.innerHTML='<span class="ba-typing"><span></span><span></span><span></span></span> Hochladen...';
+            if(msgs){msgs.appendChild(statusDiv);self._scrollToBottom(msgs)}
+            self.setState('acting');
+            var fd=new FormData();fd.append('file',file);
+            try{
+                var res=await fetch(API.base+endpoint,{method:'POST',headers:{'Authorization':'Bearer '+State.token},body:fd});
+                var j=await res.json();
+                if(res.ok&&j.data){
+                    statusDiv.innerHTML='&#9989; Hochgeladen!';
+                    if(onSuccess)onSuccess(j.data);
+                    self.setState('success');
+                    setTimeout(function(){self.setState('idle')},1500);
+                }else{
+                    statusDiv.innerHTML='&#10060; '+(j.message||'Upload fehlgeschlagen');
+                    self.setState('idle');
+                }
+            }catch(e){
+                statusDiv.innerHTML='&#10060; Verbindungsfehler';
+                self.setState('idle');
+            }
+            if(msgs)self._scrollToBottom(msgs);
+        };
+        // Sofort oeffnen!
+        inp.click();
+    },
+
     ACTIONS:{
         uploadBubbleAvatar:function(){
-            var msgs=BubbleAgent._getMsgs();
-            if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">Waehle ein Bild (max 2 MB):</div>';
-            var inp=document.createElement('input');inp.type='file';inp.accept='image/jpeg,image/png,image/gif,image/webp';
-            inp.onchange=async function(){
-                var file=inp.files[0];if(!file)return;
-                if(file.size>2*1024*1024){Toast?.error?.('Max 2 MB');return}
-                if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai" style="opacity:.7">Hochladen...</div>';
-                var fd=new FormData();fd.append('file',file);
-                try{var res=await fetch(API.base+'/admin/bubble/avatar',{method:'POST',headers:{'Authorization':'Bearer '+State.token},body:fd});var j=await res.json();
-                    if(res.ok&&j.data?.avatar_url){BubbleAgent.coach.avatar=j.data.avatar_url;if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">&#9989; Hochgeladen!</div>';setTimeout(function(){Router.navigate(location.pathname)},1000)}
-                    else{if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">&#10060; '+(j.message||'Fehler')+'</div>'}
-                }catch(e){if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">&#10060; Fehler</div>'}
-            };inp.click();
+            BubbleAgent._uploadFile(
+                'image/jpeg,image/png,image/gif,image/webp',
+                '/admin/bubble/avatar',
+                function(data){
+                    if(data.avatar_url){
+                        BubbleAgent.coach.avatar=data.avatar_url;
+                        // Avatar in Bubble sofort aktualisieren
+                        document.querySelectorAll('.ba-inner img').forEach(function(img){
+                            img.src=data.avatar_url;img.style.display='';
+                        });
+                    }
+                }
+            );
         }
     },
 
     _getMsgs(){return this.mode==='home'?document.getElementById('ba-home-messages'):document.getElementById('ba-panel-msgs')},
 
-    /** Smooth scroll to bottom after new message */
     _scrollToBottom(el){
         if(!el)return;
-        requestAnimationFrame(function(){
-            requestAnimationFrame(function(){
-                el.scrollTo({top:el.scrollHeight,behavior:'smooth'});
-            });
-        });
+        requestAnimationFrame(function(){requestAnimationFrame(function(){
+            el.scrollTo({top:el.scrollHeight,behavior:'smooth'});
+        })});
     },
 
-    /** Scrape visible page content for KI context */
     _getPageContent(){
         var MAX=3000,parts=[],seen=new Set();
         var add=function(label,text,maxLen){
@@ -102,42 +140,16 @@ const BubbleAgent = {
             if(seen.has(clean))return;seen.add(clean);
             parts.push(label+clean.substring(0,maxLen||250));
         };
-        // Ignore bubble elements
         var skip=function(el){return el.closest('#gl-agent-bubble-wrap,#ba-feature-wrap,.ba-home,.ba-panel')};
-        document.querySelectorAll('h1,h2,h3,.page-title').forEach(function(el){
-            if(!skip(el))add(el.tagName+': ',el.textContent,200);
-        });
-        // Cards, stats, values
-        document.querySelectorAll('.card,.stat-card,.widget,.bw-box').forEach(function(el){
-            if(!skip(el)){
-                var t=el.textContent?.replace(/\s+/g,' ').trim();
-                if(t&&t.length>5&&t.length<500)add('CARD: ',t,400);
-            }
-        });
-        // Tables
-        document.querySelectorAll('table').forEach(function(tbl){
-            if(skip(tbl))return;
-            var rows=[];
-            tbl.querySelectorAll('tr').forEach(function(tr,i){
-                if(i>15)return;
-                var cells=[];tr.querySelectorAll('th,td').forEach(function(c){cells.push(c.textContent?.trim())});
-                if(cells.length)rows.push(cells.join(' | '));
-            });
-            if(rows.length)add('TABELLE:\n',rows.join('\n'),800);
-        });
-        // Paragraphs
-        document.querySelectorAll('p,.text-content,.description,.form-hint').forEach(function(el){
-            if(!skip(el))add('',el.textContent,200);
-        });
-        // Badges, labels
-        document.querySelectorAll('.badge,.tag,.label,.status').forEach(function(el){
-            if(!skip(el)&&el.textContent?.trim().length>1)add('STATUS: ',el.textContent,60);
-        });
+        document.querySelectorAll('h1,h2,h3,.page-title').forEach(function(el){if(!skip(el))add(el.tagName+': ',el.textContent,200)});
+        document.querySelectorAll('.card,.stat-card,.widget,.bw-box').forEach(function(el){if(!skip(el)){var t=el.textContent?.replace(/\s+/g,' ').trim();if(t&&t.length>5&&t.length<500)add('CARD: ',t,400)}});
+        document.querySelectorAll('table').forEach(function(tbl){if(skip(tbl))return;var rows=[];tbl.querySelectorAll('tr').forEach(function(tr,i){if(i>15)return;var cells=[];tr.querySelectorAll('th,td').forEach(function(c){cells.push(c.textContent?.trim())});if(cells.length)rows.push(cells.join(' | '))});if(rows.length)add('TABELLE:\n',rows.join('\n'),800)});
+        document.querySelectorAll('p,.text-content,.description,.form-hint').forEach(function(el){if(!skip(el))add('',el.textContent,200)});
+        document.querySelectorAll('.badge,.tag,.label,.status').forEach(function(el){if(!skip(el)&&el.textContent?.trim().length>1)add('STATUS: ',el.textContent,60)});
         var result=parts.filter(function(p){return p.length>0}).join('\n');
         return result.length>MAX?result.substring(0,MAX)+'\n[...]':result;
     },
 
-    /** Detect page context type */
     _getPageType(){
         var p=location.pathname;
         if(p.startsWith('/admin/courses'))return'admin_courses';
@@ -275,9 +287,7 @@ const BubbleAgent = {
     },
 
     renderFeature(){
-        this._setFullscreen(false);
-        this._hideChrome();
-        this._addBackButton();
+        this._setFullscreen(false);this._hideChrome();this._addBackButton();
         if(document.getElementById('ba-feature-wrap'))return;
         var cn=this.coach.name||'KI-Coach',hasSR='SpeechRecognition' in window||'webkitSpeechRecognition' in window;
         var w=document.createElement('div');w.id='ba-feature-wrap';
@@ -299,8 +309,6 @@ const BubbleAgent = {
         var isHome=this.mode==='home';
         var input=document.getElementById(isHome?'ba-home-input':'ba-feat-input');
         if(input)input.value='';
-
-        // Compact mode bei Chat
         var top=document.querySelector('.ba-home-top');
         if(top&&isHome)top.classList.add('ba-top-compact');
 
@@ -310,7 +318,7 @@ const BubbleAgent = {
             if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-user">'+H.esc(text)+'</div>';
             this._scrollToBottom(msgs);
             if(intent.type==='choice'){this._showChoice(msgs,intent.choice);this._bindChoiceButtons(msgs,intent.choice);return}
-            if(intent.type==='action'){this.setState('acting');var fn=intent.fn;setTimeout(function(){if(BubbleAgent.ACTIONS[fn])BubbleAgent.ACTIONS[fn]();BubbleAgent.setState('idle')},200);return}
+            if(intent.type==='action'){this.setState('acting');var fn=intent.fn;setTimeout(function(){if(BubbleAgent.ACTIONS[fn])BubbleAgent.ACTIONS[fn]();BubbleAgent.setState('idle')},100);return}
             if(intent.type==='wizard'){if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">KI-Wizard oeffnet... &#9889;</div>';this._scrollToBottom(msgs);this.setState('acting');setTimeout(function(){if(typeof window[intent.fn]!=='undefined')window[intent.fn].open();BubbleAgent.setState('idle')},400);return}
             if(intent.type==='route'){if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">Navigiere... &#128640;</div>';this._scrollToBottom(msgs);this.setState('acting');setTimeout(function(){Router.navigate(intent.to)},500);return}
         }
@@ -332,10 +340,9 @@ const BubbleAgent = {
                 if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">'+html+'</div>';
                 this._scrollToBottom(msgs);
                 setTimeout(function(){BubbleAgent.setState('idle')},2000);
-            } else {
+            }else{
                 if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai" style="opacity:.5">Keine Antwort.</div>';
-                this._scrollToBottom(msgs);
-                this.setState('idle');
+                this._scrollToBottom(msgs);this.setState('idle');
             }
         }catch(e){document.getElementById('ba-typ')?.remove();this.setState('idle')}
         this._sending=false;
