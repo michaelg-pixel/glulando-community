@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Cron: Hourly v1.0
- * Sessions, Erinnerungen, Scheduled Posts, Auto-Reply Fallback.
+ * glulando.de — Cron: Hourly v1.1
+ * v1.1: + Micro-Content-Engine (Daily Nuggets, Quiz, Weekly Report)
+ * v1.0: Sessions, Erinnerungen, Scheduled Posts, Auto-Reply Fallback.
  *
  * CloudPanel Crontab (jede Stunde):
  *   /usr/bin/php /home/glulando/htdocs/glulando.de/cli/cron-hourly.php
@@ -17,3 +18,4 @@ file_put_contents($lockFile, getmypid());
 register_shutdown_function(fn() => @unlink($lockFile));
 
 require __DIR__ . '/../src/cron/run.php';
+require __DIR__ . '/../src/cron/run-micro-content.php';
