@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v1.3
+ * glulando — Admin Core Routes v1.4
+ * v1.4: + Bubble Settings (GET/PATCH /bubble/settings, avatar upload/remove)
  * v1.3: + Sidebar Labels (GET/POST /settings/sidebar-labels)
  * v1.2: Member Actions (credits, password, notes, mail)
  */
@@ -17,6 +18,7 @@ use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\NotificationController;
 use Glulando\Controllers\BrandingController;
 use Glulando\Controllers\SidebarLabelController;
+use Glulando\Controllers\BubbleConfigController;
 
 return function ($r) {
     // Tenants
@@ -74,6 +76,12 @@ return function ($r) {
     $r->get('/settings/autoresponder', [CustomerAdminController::class, 'getAutoresponderSettings']);
     $r->patch('/settings/autoresponder', [CustomerAdminController::class, 'updateAutoresponderSettings']);
     $r->post('/settings/autoresponder/test', [CustomerAdminController::class, 'testAutoresponder']);
+
+    // Bubble Settings (KI-Coach Konfiguration)
+    $r->get('/bubble/settings', [BubbleConfigController::class, 'getSettings']);
+    $r->patch('/bubble/settings', [BubbleConfigController::class, 'updateSettings']);
+    $r->post('/bubble/avatar', [BubbleConfigController::class, 'uploadAvatar']);
+    $r->delete('/bubble/avatar', [BubbleConfigController::class, 'removeAvatar']);
 
     // Branding
     $r->get('/branding', [BrandingController::class, 'get']);
