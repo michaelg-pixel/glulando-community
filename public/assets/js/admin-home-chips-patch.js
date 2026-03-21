@@ -1,9 +1,7 @@
 /**
- * glulando — Admin Home Chips Patch v1.0
- * Entfernt die redundanten Quick-Chips (Webinar, Kurs, Analytics, Members)
- * fuer Admins auf der Bubble-Home — das Widget/Pin-System ersetzt diese.
- * Fuer Members bleiben die Chips erhalten.
- * + Onboarding-Key bumpen damit Tour erneut angezeigt wird.
+ * glulando — Admin Home Chips Patch v1.1
+ * v1.1: KEY auf v3 (passend zu Onboarding v2.0)
+ * v1.0: Entfernt redundante Admin-Chips, Onboarding-Key bump
  */
 (function(){
     if(typeof BubbleAgent==='undefined') return;
@@ -14,14 +12,12 @@
         if(!el) return;
         var role = State.user?.role;
 
-        // Admins: keine Chips — Widgets + Pin-System reicht
         if(role === 'admin' || role === 'superadmin'){
             el.innerHTML = '';
             el.style.display = 'none';
             return;
         }
 
-        // Members: Chips beibehalten
         var chips = [
             {icon:'&#128218;', label:'Kurse',       msg:'Zeig mir meine Kurse'},
             {icon:'&#128101;', label:'Community',    msg:'Community &ouml;ffnen'},
@@ -34,8 +30,8 @@
         }).join('');
     };
 
-    // --- Onboarding-Tour Key bumpen (v1 -> v2) damit Tour erneut laeuft ---
+    // --- Onboarding KEY sync (v3 = neue umfassende Tour) ---
     if(typeof BubbleOnboarding !== 'undefined'){
-        BubbleOnboarding.KEY = 'ba_onboarded_v2';
+        BubbleOnboarding.KEY = 'ba_onboarded_v3';
     }
 })();
