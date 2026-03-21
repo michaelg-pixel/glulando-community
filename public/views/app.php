@@ -60,7 +60,7 @@
             <p>glulando wird geladen...</p>
         </div>
     </div>
-    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '4.0.0', env: 'production', debug: false };</script>
+    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '4.1.0', env: 'production', debug: false };</script>
     <script>
     (function(){
         fetch('/assets/js/scripts.json?_=' + Date.now())
