@@ -1,41 +1,33 @@
 /**
- * glulando — Agent Bubble v3.6 — Smart intents + direct actions
+ * glulando — Agent Bubble v3.7 — Choice prompts (KI vs Manuell)
  */
 const BubbleAgent = {
     state:'idle',mode:'feature',panelOpen:false,initialized:false,_sending:false,
     coach:{name:null,avatar:null,color:null,initials:'KI'},
     STATES:['idle','listening','thinking','planning','speaking','acting','success','proactive'],
 
-    // Intent rules — ORDER MATTERS (specific first, generic last)
-    INTENT_RULES:[
-        // Direct actions (popups, file uploads)
+    // Choice prompts — shown when user mentions keyword without "ki" or "manuell"
+    CHOICES:{
+        webinar:{label:'Webinar',ki:{type:'wizard',fn:'WebinarWizard'},manual:{type:'route',to:'/admin/webinars'}},
+        kurs:{label:'Videokurs',ki:{type:'wizard',fn:'CourseWizard'},manual:{type:'route',to:'/admin/courses'}},
+        videokurs:{label:'Videokurs',ki:{type:'wizard',fn:'CourseWizard'},manual:{type:'route',to:'/admin/courses'}},
+        course:{label:'Videokurs',ki:{type:'wizard',fn:'CourseWizard'},manual:{type:'route',to:'/admin/courses'}},
+        vsl:{label:'VSL',ki:{type:'wizard',fn:'VslWizard'},manual:{type:'route',to:'/admin/vsls'}},
+        'landing page':{label:'Landing Page',ki:{type:'wizard',fn:'LandingWizard'},manual:{type:'route',to:'/admin/landing-pages'}},
+        landingpage:{label:'Landing Page',ki:{type:'wizard',fn:'LandingWizard'},manual:{type:'route',to:'/admin/landing-pages'}},
+        funnel:{label:'Funnel',ki:{type:'route',to:'/admin/funnels'},manual:{type:'route',to:'/admin/funnels'}},
+    },
+
+    // Direct intents (no choice needed)
+    DIRECT_INTENTS:[
         {keywords:['avatar hochladen','bubble bild','profilbild hochladen','avatar aendern','bubble avatar'],action:{type:'action',fn:'uploadBubbleAvatar'}},
         {keywords:['bubble einstellung','bubble konfig'],action:{type:'route',to:'/admin/bubble-settings'}},
-
-        // Wizards (KI) — only when "ki" or no "manuell" specified
-        {keywords:['webinar mit ki','ki webinar','webinar ki erstellen'],action:{type:'wizard',fn:'WebinarWizard'}},
-        {keywords:['kurs mit ki','ki kurs','kurs ki erstellen'],action:{type:'wizard',fn:'CourseWizard'}},
-        {keywords:['vsl mit ki','ki vsl'],action:{type:'wizard',fn:'VslWizard'}},
-        {keywords:['landing page mit ki','ki landing'],action:{type:'wizard',fn:'LandingWizard'}},
-
-        // Manual create → go to list/create page
-        {keywords:['webinar manuell','manuelles webinar','webinar anlegen'],action:{type:'route',to:'/admin/webinars'}},
-        {keywords:['kurs manuell','manuellen kurs','kurs anlegen'],action:{type:'route',to:'/admin/courses'}},
-        {keywords:['vsl erstellen','vsl anlegen','neues vsl'],action:{type:'route',to:'/admin/vsls'}},
-        {keywords:['landing page erstellen','landingpage erstellen'],action:{type:'route',to:'/admin/landing-pages'}},
-
-        // Generic "erstellen" → opens wizard (KI default)
-        {keywords:['webinar erstellen','neues webinar'],action:{type:'wizard',fn:'WebinarWizard'}},
-        {keywords:['kurs erstellen','neuen kurs'],action:{type:'wizard',fn:'CourseWizard'}},
-        {keywords:['funnel erstellen','neuen funnel'],action:{type:'route',to:'/admin/funnels'}},
-
-        // Navigation
         {keywords:['mitglieder','member liste'],action:{type:'route',to:'/admin/members'}},
         {keywords:['analytics','statistik'],action:{type:'route',to:'/admin/analytics'}},
         {keywords:['meine kurse','kurse anzeigen'],action:{type:'route',to:'/admin/courses'}},
         {keywords:['meine webinare','webinare anzeigen'],action:{type:'route',to:'/admin/webinars'}},
         {keywords:['community','feed oeffnen'],action:{type:'route',to:'/feed'}},
-        {keywords:['wissensdatenbank','rag','knowledge'],action:{type:'route',to:'/admin/rag'}},
+        {keywords:['wissensdatenbank','rag'],action:{type:'route',to:'/admin/rag'}},
         {keywords:['contentflow','content plan'],action:{type:'route',to:'/admin/content'}},
         {keywords:['einstellung'],action:{type:'route',to:'/admin/settings'}},
         {keywords:['credit'],action:{type:'route',to:'/admin/credits'}},
@@ -50,31 +42,19 @@ const BubbleAgent = {
         {keywords:['telefonie'],action:{type:'route',to:'/admin/telephony'}},
         {keywords:['spaces'],action:{type:'route',to:'/admin/spaces'}},
         {keywords:['domain'],action:{type:'route',to:'/admin/domains'}},
-        {keywords:['funnel'],action:{type:'route',to:'/admin/funnels'}},
         {keywords:['dashboard','startseite','zurueck'],action:{type:'route',to:'/admin'}},
     ],
 
-    // Direct action handlers
     ACTIONS:{
         uploadBubbleAvatar:function(){
-            var inp=document.createElement('input');
-            inp.type='file';inp.accept='image/jpeg,image/png,image/gif,image/webp';
+            var inp=document.createElement('input');inp.type='file';inp.accept='image/jpeg,image/png,image/gif,image/webp';
             inp.onchange=async function(){
                 var file=inp.files[0];if(!file)return;
                 if(file.size>2*1024*1024){Toast?.error?.('Max 2 MB');return}
                 Toast?.info?.('Avatar wird hochgeladen...');
                 var fd=new FormData();fd.append('file',file);
-                try{
-                    var res=await fetch(API.base+'/admin/bubble/avatar',{method:'POST',headers:{'Authorization':'Bearer '+State.token},body:fd});
-                    var json=await res.json();
-                    if(res.ok&&json.data?.avatar_url){
-                        BubbleAgent.coach.avatar=json.data.avatar_url;
-                        Toast?.success?.('Avatar hochgeladen! Seite wird aktualisiert...');
-                        setTimeout(function(){Router.navigate(location.pathname)},800);
-                    }else{Toast?.error?.(json.message||'Upload fehlgeschlagen')}
-                }catch(e){Toast?.error?.('Upload-Fehler')}
-            };
-            inp.click();
+                try{var res=await fetch(API.base+'/admin/bubble/avatar',{method:'POST',headers:{'Authorization':'Bearer '+State.token},body:fd});var json=await res.json();if(res.ok&&json.data?.avatar_url){BubbleAgent.coach.avatar=json.data.avatar_url;Toast?.success?.('Avatar hochgeladen!');setTimeout(function(){Router.navigate(location.pathname)},800)}else{Toast?.error?.(json.message||'Fehler')}}catch(e){Toast?.error?.('Upload-Fehler')}
+            };inp.click();
         }
     },
 
@@ -83,20 +63,89 @@ const BubbleAgent = {
 
     avatarInner(){
         if(this.coach.avatar)return'<img src="'+H.esc(this.coach.avatar)+'" style="width:100%;height:100%;object-fit:cover;border-radius:50%" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'"/><div class="ba-initials" style="display:none">'+H.esc(this.coach.initials)+'</div>';
-        return'<div class="ba-initials"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="50%" height="50%"><path d="M12 2a7 7 0 00-7 7c0 3 2 5 4 6v3h6v-3c2-1 4-3 4-6a7 7 0 00-7-7z"/><path d="M9 21h6" stroke-linecap="round"/><path d="M10 17v-2M14 17v-2" stroke-linecap="round" opacity=".5"/></svg></div>';
+        return'<div class="ba-initials"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="50%" height="50%"><path d="M12 2a7 7 0 00-7 7c0 3 2 5 4 6v3h6v-3c2-1 4-3 4-6a7 7 0 00-7-7z"/><path d="M9 21h6" stroke-linecap="round"/></svg></div>';
     },
 
     isHomePage(){var p=location.pathname;return p==='/dashboard'||p==='/admin'||p==='/superadmin'},
 
     detectIntent(text){
         var lower=(text||'').toLowerCase().trim();
-        for(var i=0;i<this.INTENT_RULES.length;i++){
-            var rule=this.INTENT_RULES[i];
+        var isKi=lower.indexOf('mit ki')!==-1||lower.indexOf('ki ')===0||lower.indexOf(' ki ')!==-1;
+        var isManuell=lower.indexOf('manuell')!==-1||lower.indexOf('selbst')!==-1||lower.indexOf('ohne ki')!==-1;
+
+        // If explicitly KI or manual → resolve directly
+        if(isKi||isManuell){
+            for(var key in this.CHOICES){
+                if(lower.indexOf(key)!==-1){
+                    return isKi?this.CHOICES[key].ki:this.CHOICES[key].manual;
+                }
+            }
+        }
+
+        // Check if it's a create-intent for a choice topic
+        var createWords=['erstellen','anlegen','machen','bauen','create','neu'];
+        var hasCreateWord=createWords.some(function(w){return lower.indexOf(w)!==-1});
+        if(!hasCreateWord){
+            // Also match "ich will ein webinar", "webinar bitte" etc
+            hasCreateWord=lower.indexOf('will')!==-1||lower.indexOf('moechte')!==-1||lower.indexOf('brauche')!==-1;
+        }
+        if(hasCreateWord){
+            for(var key in this.CHOICES){
+                if(lower.indexOf(key)!==-1){
+                    return{type:'choice',key:key,choice:this.CHOICES[key]};
+                }
+            }
+        }
+
+        // Direct intents
+        for(var i=0;i<this.DIRECT_INTENTS.length;i++){
+            var rule=this.DIRECT_INTENTS[i];
             for(var k=0;k<rule.keywords.length;k++){
                 if(lower.indexOf(rule.keywords[k])!==-1)return rule.action;
             }
         }
         return null;
+    },
+
+    _showChoice(msgs,choice){
+        var cn=this.coach.name||'KI-Coach';
+        var label=choice.label;
+        var html='<div class="ba-msg ba-msg-ai">'+
+            '<div style="margin-bottom:10px">Wie moechtest du dein <strong>'+H.esc(label)+'</strong> erstellen?</div>'+
+            '<div class="ba-choice-btns">'+
+                '<button class="ba-choice-btn ba-choice-ki" data-action="ki">&#9889; Mit KI erstellen</button>'+
+                '<button class="ba-choice-btn ba-choice-manual" data-action="manual">&#9998; Manuell erstellen</button>'+
+            '</div></div>';
+        if(msgs)msgs.innerHTML+=html;
+        if(msgs)msgs.scrollTop=msgs.scrollHeight;
+    },
+
+    _bindChoiceButtons(msgs,choiceData){
+        var self=this;
+        if(!msgs)return;
+        var btns=msgs.querySelectorAll('.ba-choice-btn');
+        btns.forEach(function(btn){
+            btn.addEventListener('click',function(){
+                var action=btn.dataset.action;
+                // Remove choice buttons
+                var parent=btn.closest('.ba-msg');
+                var btnWrap=parent?.querySelector('.ba-choice-btns');
+                if(btnWrap)btnWrap.innerHTML='<span style="opacity:.5;font-size:12px">'+(action==='ki'?'&#9889; KI-Modus':'&#9998; Manuell')+'</span>';
+
+                var intent=action==='ki'?choiceData.ki:choiceData.manual;
+                if(intent.type==='wizard'){
+                    self.setState('acting');
+                    setTimeout(function(){
+                        if(typeof window[intent.fn]!=='undefined'&&typeof window[intent.fn].open==='function')window[intent.fn].open();
+                        else Toast?.error?.('Wizard noch nicht verfuegbar');
+                        self.setState('idle');
+                    },300);
+                }else if(intent.type==='route'){
+                    self.setState('acting');
+                    setTimeout(function(){Router.navigate(intent.to)},400);
+                }
+            });
+        });
     },
 
     _setFullscreen(on){
@@ -182,25 +231,22 @@ const BubbleAgent = {
             var msgs=document.getElementById(isHome?'ba-home-messages':'ba-panel-msgs');
             if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-user">'+H.esc(text)+'</div>';
 
+            // Choice prompt
+            if(intent.type==='choice'){
+                this._showChoice(msgs,intent.choice);
+                this._bindChoiceButtons(msgs,intent.choice);
+                return;
+            }
             if(intent.type==='action'){
                 if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">Wird ausgefuehrt... &#9889;</div>';
                 this.setState('acting');
-                var fn=intent.fn;
-                setTimeout(function(){
-                    if(BubbleAgent.ACTIONS[fn])BubbleAgent.ACTIONS[fn]();
-                    else Toast?.error?.('Aktion nicht verfuegbar');
-                    BubbleAgent.setState('idle');
-                },300);
+                var fn=intent.fn;setTimeout(function(){if(BubbleAgent.ACTIONS[fn])BubbleAgent.ACTIONS[fn]();BubbleAgent.setState('idle')},300);
                 return;
             }
             if(intent.type==='wizard'){
                 if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">KI-Wizard wird geoeffnet... &#9889;</div>';
                 this.setState('acting');
-                setTimeout(function(){
-                    if(typeof window[intent.fn]!=='undefined'&&typeof window[intent.fn].open==='function')window[intent.fn].open();
-                    else Toast?.error?.('Wizard noch nicht verfuegbar');
-                    BubbleAgent.setState('idle');
-                },400);
+                setTimeout(function(){if(typeof window[intent.fn]!=='undefined'&&typeof window[intent.fn].open==='function')window[intent.fn].open();BubbleAgent.setState('idle')},400);
                 return;
             }
             if(intent.type==='route'){
@@ -211,7 +257,6 @@ const BubbleAgent = {
             }
         }
 
-        // No intent matched → send to AI
         if(!isHome&&!this.panelOpen)this.togglePanel();
         var msgs=document.getElementById(isHome?'ba-home-messages':'ba-panel-msgs');
         if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-user">'+H.esc(text)+'</div>';
