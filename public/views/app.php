@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de" class="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -13,15 +13,15 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260321-v120">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260321-v120">
-    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260321-v120">
-    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260321-v120">
-    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260321-v120">
-    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260321-v120">
-    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260321-v120">
-    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260321-v120">
-    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260321-v120">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260321-v121">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260321-v121">
+    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260321-v121">
+    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260321-v121">
+    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260321-v121">
+    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260321-v121">
+    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260321-v121">
+    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260321-v121">
+    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260321-v121">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -44,16 +44,29 @@
         body.dark .modal-content{background:#1E293B;}
         .flex-row-reverse{flex-direction:row-reverse;}
     </style>
-    <script>if(localStorage.getItem('gl_dark')==='1'){document.documentElement.classList.add('dark');document.addEventListener('DOMContentLoaded',function(){document.body.classList.add('dark')})}</script>
+    <script>
+    // Dark mode default — only switch to light if explicitly set
+    (function(){
+        var pref = localStorage.getItem('gl_dark');
+        if (pref === '0') {
+            document.documentElement.classList.remove('dark');
+        } else {
+            // Default: dark
+            document.documentElement.classList.add('dark');
+            document.addEventListener('DOMContentLoaded', function(){ document.body.classList.add('dark'); });
+            if (pref === null) localStorage.setItem('gl_dark', '1');
+        }
+    })();
+    </script>
 </head>
-<body>
+<body class="dark">
     <div id="app">
         <div id="app-loading">
             <div class="spinner"></div>
             <p>glulando wird geladen...</p>
         </div>
     </div>
-    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.26.1', env: 'production', debug: false };</script>
+    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '3.27.0', env: 'production', debug: false };</script>
     <script>
     (function(){
         fetch('/assets/js/scripts.json?_=' + Date.now())
