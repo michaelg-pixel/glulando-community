@@ -1,37 +1,47 @@
 # 🔧 GLULANDO — Vollständige TODO-Liste
-## Stand: 21. März 2026
+## Stand: 21. März 2026 (Abend)
 
-> Letztes Update: **KI-Bubble v3.2 — alle 15 Phasen komplett** (21.03.2026)
+> Letztes Update: **DSGVO-Pseudonymisierung + Chat-Aktionen + Memory-Fix** (21.03.2026 Abend)
 
 ---
 
-## ✅ SEIT LETZTEM UPDATE ERLEDIGT (21.03.2026)
+## ✅ SEIT LETZTEM UPDATE ERLEDIGT (21.03.2026 Abend)
+
+### 🔒 DSGVO: PromptAnonymizerService
+- ✅ PII-Pseudonymisierung vor jedem KI-API-Call (Gemini/OpenAI/Anthropic)
+- ✅ Geschuetzt: Namen → `[NUTZER]`, E-Mails → `[EMAIL_N]`, Telefon → `[TELEFON]`, Member-Namen → `[PERSON_N]`
+- ✅ `restore()` setzt echte Daten in KI-Antwort wieder ein
+- ✅ Regex fuer unbekannte E-Mails + DE-Telefonnummern
+- ✅ Lokale DB-Speicherung bleibt unveraendert (nur API-Traffic anonymisiert)
+
+### 💬 Chat-Aktionen (Reactions + Loeschen)
+- ✅ Quick-Reactions: 4 Emojis (👍❤️🔥👏) auf KI-Nachrichten
+- ✅ Einzelne Nachricht loeschen (Tap → 🗑️ → fade-out)
+- ✅ Kompletten Chat leeren (2-stufig: Chat + optional Memory)
+- ✅ DB: `chat_message_reactions` Tabelle
+- ✅ 5 neue API-Endpoints (routes-bubble.php v13)
+- ✅ Frontend: `bubble-chat-actions.js` v1.1 (scripts.json v438)
+
+### 🧠 Memory-Bug behoben
+- ✅ `[MEMORY:]`-Anweisung fehlte im System-Prompt → KI hat nie Fakten gespeichert
+- ✅ Jetzt: Prompt enthaelt explizite Anweisung + Beispiel fuer Member UND Admin
+- ✅ Stimmungs-Adaption: KI passt Ton an Mood an (frustriert/motiviert/unsicher)
+
+### 📦 Aktualisierte Versionen
+- ✅ BubbleChatController v3.4 (Memory + Anonymizer + Stimmung)
+- ✅ BubbleConfigController v2.6 (History mit IDs + Reactions)
+- ✅ routes-bubble.php v13 (5 neue Endpoints)
+- ✅ scripts.json v438
+
+---
+
+## ✅ VORHER ERLEDIGT (21.03.2026 Vormittag)
 
 ### 🤖 KI-Bubble v3.2 — KOMPLETT (15 Phasen)
 
-- ✅ Phase 1: Bubble UI + Avatar + 8 States + 3 Modi + Admin-Settings
-- ✅ Phase 2: RAG-Anbindung (dedizierter BubbleChatController, 15-Schichten System-Prompt)
-- ✅ Phase 3: EditorBridge + Co-Editor (6 Tools: verbessern, erweitern, formulieren, zusammenfassen)
-- ✅ Phase 4: Mood-Detection (6 Moods) + Lernverhalten (Confidence-System)
-- ✅ Phase 5: Voice Clone TTS (ElevenLabs/OpenAI/Google, Play-Button an Antworten)
-- ✅ Phase 6: Push-Intelligence + Session-Memory (Streak-Warn, Inaktivität, Deferred Tasks)
-- ✅ Phase 7: Intent-Router (8 Intents: navigate, quiz, summarize, recommend etc.)
-- ✅ Phase 8: Widget-System (3x2 Grid, 6 Default-Widgets, 3 Aktionstypen)
-- ✅ Phase 9: Produkt-Empfehlungen + Revenue Dashboard (Relevanz-Scoring, ROI)
-- ✅ Phase 10: Micro-Content-Engine (Daily Nuggets, Quiz, Wochen-Report aus RAG)
-- ✅ Phase 11: 7-Tage Onboarding-Sequenz (Auto-Start, 5 Credits/Member)
-- ✅ Phase 12: Feed-Reactions (Coach-Kommentare) + Buddy-Match (Keyword-Scoring, DM-Erstellung)
-- ✅ Phase 13: Autopilot-Modus (Budget-Limits, Daily Report, Feed-Posts aus RAG)
-- ✅ Phase 14: SuperAdmin Revenue Dashboard (Plattform-weite Analytics, Margin)
-- ✅ Phase 15: Multi-Language (Auto-Detect DE/EN/ES/FR/TR/PT, on-the-fly Translation)
-
-**Neue DB-Tabellen:** agent_learnings, agent_context, agent_push_queue, agent_revenue_events, micro_content_log, agent_onboarding, agent_feed_reactions, buddy_matches, autopilot_config, autopilot_log
-
-**Neue Dateien:** ~30 PHP, ~14 JS, 1 CSS, 18 API-Endpoints, 5 Cron-Jobs
-
-**Admin-Seiten:** /admin/bubble-settings, /admin/bubble-revenue, /admin/autopilot
-
-**scripts.json:** v386 → v392
+- ✅ Phase 1–15 komplett (siehe CHANGELOG fuer Details)
+- ✅ ~30 PHP, ~14 JS, 1 CSS, 18 API-Endpoints, 5 Cron-Jobs, 8 DB-Tabellen
+- ✅ scripts.json v386 → v392
 
 ---
 
@@ -39,7 +49,6 @@
 
 ### 🚀 Funnel Builder 3.0 — KOMPLETT
 - ✅ 19 Node-Typen, Canvas, KI-Wizard, 9 Templates, Split-Test, Traffic-Billing
-- ✅ scripts.json v305 → v356
 
 ### Behavioral AI Engine (19.03.2026)
 - ✅ 12 Trigger-Typen, Admin-UI, Cron, Cooldown-System
@@ -63,6 +72,25 @@
 ### 3. Stripe Setup (Launch-Blocker!)
 **Aufwand:** `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` in `.env`, Webhook registrieren
 
+### 4. DSGVO: DPAs mit KI-Providern (NEU)
+**Problem:** Keine Auftragsverarbeitungsvertraege mit Google (Gemini), OpenAI, Anthropic abgeschlossen.
+**Loesung:** DPAs abschliessen (alle bieten kostenlos an) + Datenschutzerklaerung erweitern.
+**Status:** Pseudonymisierung technisch umgesetzt ✅, rechtliche Vertraege noch offen ❌
+
+---
+
+## 🟡 DSGVO-MASSNAHMEN
+
+| # | Massnahme | Status |
+|---|-----------|--------|
+| 1 | PromptAnonymizerService (PII-Pseudonymisierung) | ✅ Implementiert |
+| 2 | DPA mit Google (Gemini API) abschliessen | ❌ TODO |
+| 3 | DPA mit OpenAI abschliessen | ❌ TODO |
+| 4 | DPA mit Anthropic (Claude API) abschliessen | ❌ TODO |
+| 5 | Datenschutzerklaerung: KI-Hinweis-Textbaustein | ❌ TODO |
+| 6 | Consent-Banner beim ersten Chat-Oeffnen | ❌ TODO |
+| 7 | EU-gehostete Modelle als Option (Mistral EU) | 🔮 Spaeter |
+
 ---
 
 ## 🟠 FEHLENDE SEITEN
@@ -85,7 +113,7 @@
 | 1 | Stripe Setup (.env + Webhook) | ❌ Launch-Blocker |
 | 2 | Digistore24 Setup (Produkte + IPN) | ❌ TODO |
 | 3 | Cronjobs einrichten (CloudPanel) | ❌ TODO |
-| 4 | composer dump-autoload (Glulando\Cron Namespace) | ❌ Nach Deploy |
+| 4 | composer dump-autoload (neue Services) | ❌ Nach Deploy |
 | 5 | SSL Wildcard | ✅ ERLEDIGT |
 | 6 | Monitoring (UptimeRobot) | ❌ TODO |
 
@@ -101,20 +129,22 @@
 | 4 | Funnel-Marktplatz | Geplant Q2 | 🔮 |
 | 5 | Custom Domains (White-Label) | Geplant Q3 | 🔮 |
 | 6 | API für Entwickler | Geplant Q4 | 🔮 |
+| 7 | EU-Modelle (Mistral/Aleph Alpha) | Geplant Q2 | 🔮 |
 
 ---
 
-## 📊 ZUSAMMENFASSUNG (Stand 21.03.2026)
+## 📊 ZUSAMMENFASSUNG (Stand 21.03.2026 Abend)
 
 | Kategorie | Gesamt | Erledigt | Offen |
 |-----------|--------|----------|-------|
-| Kritische Fixes | 3 | 0 | 3 |
+| Kritische Fixes | 4 | 0 | 4 |
+| DSGVO-Massnahmen | 7 | 1 | 6 |
 | Fehlende Seiten | 6 | 0 | 6 |
 | Server/Deployment | 6 | 1 | 5 |
-| Nach Launch | 6 | 0 | 6 |
-| **GESAMT** | **21** | **1** | **20** |
+| Nach Launch | 7 | 0 | 7 |
+| **GESAMT** | **30** | **2** | **28** |
 
-**Geschätzte Restzeit bis Launch: ~6–8 Stunden** (Stripe + Auth-Fix + Cron + Test)
+**Geschätzte Restzeit bis Launch: ~6–8 Stunden** (Stripe + Auth-Fix + DPAs + Cron + Test)
 
 ---
 
@@ -125,11 +155,10 @@
 2. Stripe Setup (.env + Webhook)                  → 30 Min
 3. Auth-Fix (Token-Refresh Cookie)                → 30 Min
 4. SuperAdmin Route-Absicherung                   → 15 Min
-5. Cronjobs einrichten (CloudPanel)               → 15 Min
-   - minutely: /usr/bin/php .../cli/cron-minutely.php
-   - hourly:   /usr/bin/php .../cli/cron-hourly.php
-   - daily:    /usr/bin/php .../cli/cron-daily.php
-   - weekly:   /usr/bin/php .../cli/cron-weekly.php
-6. Monitoring (UptimeRobot)                       → 15 Min
-7. Finaler Test (Bubble, Autopilot, Onboarding)   → 2 Std
+5. DPAs abschliessen (Google/OpenAI/Anthropic)    → 1 Std (Papierkram)
+6. DSGVO-Textbaustein fuer Admin-Datenschutz      → 15 Min
+7. Consent-Banner beim ersten Chat                → 30 Min
+8. Cronjobs einrichten (CloudPanel)               → 15 Min
+9. Monitoring (UptimeRobot)                       → 15 Min
+10. Finaler Test (Bubble, Chat, Anonymizer)       → 2 Std
 ```
