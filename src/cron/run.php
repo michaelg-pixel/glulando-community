@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v2.2
+ * glulando.de — Cron Runner v2.3
+ * v2.3: + Night Tasks (hourly) + Morning Briefings (daily)
  * v2.2: + Smart Push Queue (minutely) + Streak/Inaktivitaet/Deferred (hourly) + Context Cleanup (daily)
  * v2.1: + Funnel Traffic Billing (hourly)
  * v2.0: + Funnel Analysis (daily)
@@ -8,6 +9,7 @@
  */
 
 require_once __DIR__ . '/micro-content-runner.php';
+require_once __DIR__ . '/night-task-cron.php';
 
 use Glulando\Core\Database;
 
@@ -64,7 +66,8 @@ if ($mode === 'hourly') {
     runBehavioralEngine();
     runFunnelTrafficBilling();
     runSmartPushRetention($db);
-	runMicroContent();
+    runMicroContent();
+    runNightTasks();
 }
 
 if ($mode === 'daily') {
@@ -80,6 +83,9 @@ if ($mode === 'daily') {
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
     echo "  Behavioral Cleanup: {$bClean} alte Eintraege\n";
     runSmartPushCleanup($db);
+    scheduleMorningBriefings();
+    $oldTasks = $db->execute("DELETE FROM agent_tasks WHERE status IN ('completed','failed') AND completed_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
+    echo "  Night-Task Cleanup: {$oldTasks} alte Eintraege\n";
 }
 
 if ($mode === 'weekly') { syncStripePayoutFees($db); }
@@ -113,7 +119,6 @@ function runSmartPushRetention(Database $db): void
     foreach ($webapps as $wa) {
         $coachName = $wa->bubble_coach_name ?: $wa->name ?: 'Coach';
 
-        // Streak-Warnungen: um 17-18 Uhr fuer Members mit Streak die heute nicht da waren
         if ($hour >= 17 && $hour <= 18) {
             try {
                 $atRisk = $db->query(
@@ -134,7 +139,6 @@ function runSmartPushRetention(Database $db): void
             } catch (\Throwable $e) {}
         }
 
-        // Inaktivitaets-Nudges: um 10 Uhr
         if ($hour === 10) {
             foreach ([3, 7, 14] as $days) {
                 try {
@@ -154,7 +158,6 @@ function runSmartPushRetention(Database $db): void
             }
         }
 
-        // Aufgeschobene Tasks erinnern
         try {
             $due = $db->query(
                 "SELECT user_id, context_value FROM agent_context
@@ -179,11 +182,8 @@ function runSmartPushRetention(Database $db): void
 // ═══════════════════════════════════════════════════
 function runSmartPushCleanup(Database $db): void
 {
-    // Abgelaufene Push-Queue Eintraege
     $pq = $db->execute("DELETE FROM agent_push_queue WHERE status IN ('sent','expired','cancelled') AND created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
     echo "  Push-Queue Cleanup: {$pq} Eintraege\n";
-
-    // Abgelaufene Session-Kontexte
     try {
         $sc = \Glulando\Services\SessionContextService::cleanup();
         echo "  Session-Context Cleanup: {$sc} Eintraege\n";
@@ -198,16 +198,13 @@ function runSmartPushCleanup(Database $db): void
 function runFunnelTrafficBilling(): void
 {
     try {
-        // billed_views Spalte sicherstellen
         $db = Database::getInstance();
         $col = $db->queryOne("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'funnels' AND COLUMN_NAME = 'billed_views'");
         if (!$col) {
             $db->execute("ALTER TABLE funnels ADD COLUMN billed_views INT DEFAULT 0 AFTER total_views");
         }
-
         $svc = new \Glulando\Services\FunnelCreditService();
         $results = $svc->billTraffic();
-
         $billed = 0; $paused = 0;
         foreach ($results as $r) {
             if ($r['action'] === 'billed') $billed++;
@@ -248,7 +245,7 @@ function runBehavioralEngine(): void
 }
 
 // ═══════════════════════════════════════════════════
-// v1.8: AUTO-REPLY mit postId fuer Space-Config
+// v1.8: AUTO-REPLY
 // ═══════════════════════════════════════════════════
 function processAutoReplyQueue(Database $db): void
 {
