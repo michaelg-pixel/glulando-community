@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Bubble Config Controller v2.5
+ * glulando.de — Bubble Config Controller v2.6
+ * v2.6: + Message-ID in getHistory (fuer Loeschen + Reaktionen)
  * v2.5: + GET /bubble/history — Chat-Verlauf laden (persistente Erinnerung)
  * v2.4: + Keyword-Gedaechtnis (GET/POST /bubble/keywords)
  * v2.3: + Voice-Felder in getSettings/updateSettings
@@ -55,7 +56,7 @@ class BubbleConfigController
         $limit = min((int)($_GET['limit'] ?? 20), 50);
 
         $rows = $this->db->query(
-            "SELECT role, content, created_at 
+            "SELECT id, role, content, created_at 
              FROM chat_messages 
              WHERE webapp_id = ? AND user_id = ? AND agent_key = 'coach'
              ORDER BY created_at DESC 
@@ -63,11 +64,29 @@ class BubbleConfigController
             [$wid, $user->sub, $limit]
         );
 
+        // Reaktionen fuer diese Nachrichten laden
+        $msgIds = array_map(fn($r) => (int)$r->id, $rows);
+        $reactions = [];
+        if (!empty($msgIds)) {
+            $placeholders = implode(',', array_fill(0, count($msgIds), '?'));
+            $reactionRows = $this->db->query(
+                "SELECT message_id, emoji, user_id FROM chat_message_reactions WHERE message_id IN ({$placeholders})",
+                $msgIds
+            );
+            foreach ($reactionRows as $rr) {
+                $mid = (int)$rr->message_id;
+                if (!isset($reactions[$mid])) $reactions[$mid] = [];
+                $reactions[$mid][] = ['emoji' => $rr->emoji, 'user_id' => (int)$rr->user_id];
+            }
+        }
+
         // Umkehren: aelteste zuerst
         $messages = array_reverse(array_map(fn($r) => [
-            'role'    => $r->role,
-            'content' => $r->content,
-            'time'    => $r->created_at,
+            'id'        => (int)$r->id,
+            'role'      => $r->role,
+            'content'   => $r->content,
+            'time'      => $r->created_at,
+            'reactions' => $reactions[(int)$r->id] ?? [],
         ], $rows));
 
         Response::success(['messages' => $messages]);
