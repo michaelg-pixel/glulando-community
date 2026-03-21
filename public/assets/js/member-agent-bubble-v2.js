@@ -1,6 +1,6 @@
 /**
- * glulando — Agent Bubble v4.3 — Umlaut-Fix + Upload User-Gesture Fix
- * v4.3: HTML entities statt UTF-8, kein setTimeout bei Actions (Mobile file-picker)
+ * glulando — Agent Bubble v4.4 — Upload navigiert zur Settings-Seite
+ * v4.4: Avatar/Bild/Upload Intents navigieren zu /admin/bubble-settings
  */
 const BubbleAgent = {
     state:'idle',mode:'feature',panelOpen:false,initialized:false,_sending:false,
@@ -18,16 +18,16 @@ const BubbleAgent = {
         funnel:{label:'Funnel',ki:{type:'route',to:'/admin/funnels'},manual:{type:'route',to:'/admin/funnels'}},
     },
     ACTION_INTENTS:[
-        {words:['avatar'],action:{type:'action',fn:'uploadBubbleAvatar'}},
-        {words:['profilbild'],action:{type:'action',fn:'uploadBubbleAvatar'}},
-        {words:['bubble','bild'],action:{type:'action',fn:'uploadBubbleAvatar'}},
-        {words:['bubble','foto'],action:{type:'action',fn:'uploadBubbleAvatar'}},
-        {words:['bild','hochladen'],action:{type:'action',fn:'uploadBubbleAvatar'}},
-        {words:['foto','hochladen'],action:{type:'action',fn:'uploadBubbleAvatar'}},
-        {words:['bild','upload'],action:{type:'action',fn:'uploadBubbleAvatar'}},
+        {words:['avatar'],action:{type:'route',to:'/admin/bubble-settings'}},
+        {words:['profilbild'],action:{type:'route',to:'/admin/bubble-settings'}},
+        {words:['bubble','bild'],action:{type:'route',to:'/admin/bubble-settings'}},
+        {words:['bubble','foto'],action:{type:'route',to:'/admin/bubble-settings'}},
+        {words:['bild','hochladen'],action:{type:'route',to:'/admin/bubble-settings'}},
+        {words:['foto','hochladen'],action:{type:'route',to:'/admin/bubble-settings'}},
+        {words:['bild','upload'],action:{type:'route',to:'/admin/bubble-settings'}},
+        {words:['bubble','einstellung'],action:{type:'route',to:'/admin/bubble-settings'}},
     ],
     DIRECT_INTENTS:[
-        {keywords:['bubble einstellung'],action:{type:'route',to:'/admin/bubble-settings'}},
         {keywords:['mitglieder','member'],action:{type:'route',to:'/admin/members'}},
         {keywords:['analytics','statistik'],action:{type:'route',to:'/admin/analytics'}},
         {keywords:['meine kurse','kurse anzeigen'],action:{type:'route',to:'/admin/courses'}},
@@ -67,63 +67,7 @@ const BubbleAgent = {
         {icon:'&#128172;',label:'Support',msg:'Ich brauche Hilfe'},
     ],
 
-    /** Sofort File-Upload — KEIN setTimeout, direkt im User-Gesture */
-    _uploadFile:function(accept,endpoint,onSuccess){
-        var self=this;
-        var inp=document.createElement('input');
-        inp.type='file';inp.accept=accept;
-        inp.style.display='none';
-        document.body.appendChild(inp);
-        inp.onchange=async function(){
-            var file=inp.files[0];
-            document.body.removeChild(inp);
-            if(!file)return;
-            if(file.size>2*1024*1024){Toast?.error?.('Max 2 MB');return}
-            var msgs=self._getMsgs();
-            var statusDiv=document.createElement('div');
-            statusDiv.className='ba-msg ba-msg-ai';
-            statusDiv.innerHTML='<span class="ba-typing"><span></span><span></span><span></span></span> Hochladen...';
-            if(msgs){msgs.appendChild(statusDiv);self._scrollToBottom(msgs)}
-            self.setState('acting');
-            var fd=new FormData();fd.append('file',file);
-            try{
-                var res=await fetch(API.base+endpoint,{method:'POST',headers:{'Authorization':'Bearer '+State.token},body:fd});
-                var j=await res.json();
-                if(res.ok&&j.data){
-                    statusDiv.innerHTML='&#9989; Hochgeladen!';
-                    if(onSuccess)onSuccess(j.data);
-                    self.setState('success');
-                    setTimeout(function(){self.setState('idle')},1500);
-                }else{
-                    statusDiv.innerHTML='&#10060; '+(j.message||'Upload fehlgeschlagen');
-                    self.setState('idle');
-                }
-            }catch(e){
-                statusDiv.innerHTML='&#10060; Verbindungsfehler';
-                self.setState('idle');
-            }
-            if(msgs)self._scrollToBottom(msgs);
-        };
-        // Muss SYNCHRON im User-Gesture aufgerufen werden!
-        inp.click();
-    },
-
-    ACTIONS:{
-        uploadBubbleAvatar:function(){
-            BubbleAgent._uploadFile(
-                'image/jpeg,image/png,image/gif,image/webp',
-                '/admin/bubble/avatar',
-                function(data){
-                    if(data.avatar_url){
-                        BubbleAgent.coach.avatar=data.avatar_url;
-                        document.querySelectorAll('.ba-inner img').forEach(function(img){
-                            img.src=data.avatar_url;img.style.display='';
-                        });
-                    }
-                }
-            );
-        }
-    },
+    ACTIONS:{},
 
     _getMsgs:function(){return this.mode==='home'?document.getElementById('ba-home-messages'):document.getElementById('ba-panel-msgs')},
 
@@ -136,12 +80,7 @@ const BubbleAgent = {
 
     _getPageContent:function(){
         var MAX=3000,parts=[],seen=new Set();
-        var add=function(label,text,maxLen){
-            if(!text||text.length<3)return;
-            var clean=text.replace(/\s+/g,' ').trim();
-            if(seen.has(clean))return;seen.add(clean);
-            parts.push(label+clean.substring(0,maxLen||250));
-        };
+        var add=function(label,text,maxLen){if(!text||text.length<3)return;var clean=text.replace(/\s+/g,' ').trim();if(seen.has(clean))return;seen.add(clean);parts.push(label+clean.substring(0,maxLen||250))};
         var skip=function(el){return el&&el.closest&&el.closest('#gl-agent-bubble-wrap,#ba-feature-wrap,.ba-home,.ba-panel')};
         document.querySelectorAll('h1,h2,h3,.page-title').forEach(function(el){if(!skip(el))add(el.tagName+': ',el.textContent,200)});
         document.querySelectorAll('.card,.stat-card,.widget,.bw-box').forEach(function(el){if(!skip(el)){var t=el.textContent?.replace(/\s+/g,' ').trim();if(t&&t.length>5&&t.length<500)add('CARD: ',t,400)}});
@@ -320,14 +259,9 @@ const BubbleAgent = {
             if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-user">'+H.esc(text)+'</div>';
             this._scrollToBottom(msgs);
             if(intent.type==='choice'){this._showChoice(msgs,intent.choice);this._bindChoiceButtons(msgs,intent.choice);return}
-            // KEIN setTimeout bei Actions — User-Gesture muss erhalten bleiben f&uuml;r File-Picker!
-            if(intent.type==='action'){
-                this.setState('acting');
-                if(this.ACTIONS[intent.fn])this.ACTIONS[intent.fn]();
-                return;
-            }
+            if(intent.type==='action'){this.setState('acting');if(this.ACTIONS[intent.fn])this.ACTIONS[intent.fn]();return}
             if(intent.type==='wizard'){if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">KI-Wizard &ouml;ffnet... &#9889;</div>';this._scrollToBottom(msgs);this.setState('acting');setTimeout(function(){if(typeof window[intent.fn]!=='undefined')window[intent.fn].open();BubbleAgent.setState('idle')},400);return}
-            if(intent.type==='route'){if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">Navigiere... &#128640;</div>';this._scrollToBottom(msgs);this.setState('acting');setTimeout(function(){Router.navigate(intent.to)},500);return}
+            if(intent.type==='route'){if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">&Ouml;ffne Seite... &#128640;</div>';this._scrollToBottom(msgs);this.setState('acting');setTimeout(function(){Router.navigate(intent.to)},500);return}
         }
         if(!isHome&&!this.panelOpen)this.togglePanel();
         var msgs=this._getMsgs();
