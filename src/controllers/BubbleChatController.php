@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v2.6
- * v2.6: + MultiLanguage auto-detect + translation hint
+ * glulando.de — Bubble Chat Controller v2.7
+ * v2.7: + Intent-Router (navigate, quiz, summarize, recommend etc.)
+ * v2.6: + MultiLanguage auto-detect
  * v2.5: + BuddyMatch + pending buddies
  * v2.4: + OnboardingPromptHelper
  * v2.3: + ProductRecommendation
@@ -57,6 +58,7 @@ class BubbleChatController
 
         $mood = MoodDetectorService::detect($msg);
         $memberLang = MultiLanguageService::detect($msg);
+        $intentHint = BubbleEnhancements::detectIntent($msg);
         $coach = $this->loadCoachConfig($wid);
 
         $buddyBlock = '';
@@ -69,7 +71,7 @@ class BubbleChatController
             $recommendation = (new ProductRecommendationService())->getBestMatch($wid, $user->sub, $recentCtx);
         } catch (\Exception $e) {}
 
-        $systemPrompt = $this->buildPrompt($coach, $user->sub, $wid, $mood, $recommendation, $buddyBlock, $msg, $memberLang);
+        $systemPrompt = $this->buildPrompt($coach, $user->sub, $wid, $mood, $recommendation, $buddyBlock, $msg, $memberLang, $intentHint);
 
         $ragUsed = false;
         try {
@@ -116,7 +118,7 @@ class BubbleChatController
         return ['name'=>$n,'style'=>$st,'persona'=>($s&&!empty($s->agent_persona))?$s->agent_persona:'','base_prompt'=>($s&&!empty($s->base_prompt))?$s->base_prompt:''];
     }
 
-    private function buildPrompt(array $coach, int $userId, int $wid, array $mood, ?array $rec, string $buddyBlock, string $msg, string $lang = 'de'): string
+    private function buildPrompt(array $coach, int $userId, int $wid, array $mood, ?array $rec, string $buddyBlock, string $msg, string $lang = 'de', string $intentHint = ''): string
     {
         $name = $coach['name'];
         $styleI = match($coach['style']) { 'sachlich'=>'Sachlich, klar.','provokant'=>'Direkt, herausfordernd.','empathisch'=>'Zuhoeren, Verstaendnis.','direkt'=>'Zum Punkt.',default=>'Motivierend, kleine Siege feiern.' };
@@ -125,7 +127,10 @@ class BubbleChatController
         if (!empty($coach['persona'])) $p[] = "PERSOENLICHKEIT:\n" . $coach['persona'];
         if (!empty($coach['base_prompt'])) $p[] = $coach['base_prompt'];
 
-        // Multi-Language Hint (vor Mood — Sprache hat Prioritaet)
+        // Intent-Router (hoechste Prioritaet nach Identitaet)
+        if (!empty($intentHint)) $p[] = $intentHint;
+
+        // Multi-Language
         $langHint = MultiLanguageService::getPromptHint($lang, 'de');
         if ($langHint) $p[] = $langHint;
 
