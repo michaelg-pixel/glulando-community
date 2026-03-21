@@ -63,6 +63,7 @@
     "credits-patch.js","member-action-renderer.js","member-enhancements.js","member-referral.js",
     "member-dashboard-v2.js","member-dashboard-widgets.js","member-engagement.js","member-onboarding-v2.js",
     "member-agent-bubble-voice.js","member-agent-bubble-mood.js","member-agent-bubble-v2.js",
+    "admin-home-widgets.js",
     "member-agent-bubble-widgets.js","member-agent-bubble-micro.js","member-agent-bubble-buddy.js",
     "member-agent-bubble-editor.js","member-agent-bubble-tts.js","agent-proactive-poll.js",
     "member-avatar-settings.js","member-credit-estimator.js"
