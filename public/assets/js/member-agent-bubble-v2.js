@@ -1,5 +1,6 @@
 /**
- * glulando — Agent Bubble v2.1
+ * glulando — Agent Bubble v2.2
+ * v2.2: + Mood visual feedback (BubbleMood.show)
  * v2.1: /bubble/message (Coach-Persona + RAG), page_content scraping
  * v2.0: State Machine, Coach Avatar, 8 Zustaende, 3 UI-Modi
  */
@@ -56,9 +57,8 @@ const BubbleAgent = {
 
     render() {
         if (document.getElementById('gl-bubble-wrap')) return;
-        const coachName = this.coach.name || 'KI-Coach';
+        const cn = this.coach.name || 'KI-Coach';
         const hasSR = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
-
         const wrap = document.createElement('div');
         wrap.id = 'gl-bubble-wrap';
         wrap.className = 'mode-feature';
@@ -75,14 +75,14 @@ const BubbleAgent = {
                 <div class="bubble-panel-header">
                     ${this.coach.avatar ? `<img src="${H.esc(this.coach.avatar)}" alt="" onerror="this.style.display='none'"/>` : ''}
                     <div>
-                        <div class="coach-name">${H.esc(coachName)}</div>
+                        <div class="coach-name">${H.esc(cn)}</div>
                         <div class="coach-status">Online</div>
                     </div>
                     <button class="bubble-panel-close" id="gl-bubble-close">&times;</button>
                 </div>
                 <div class="bubble-quick-actions" id="gl-bubble-actions"></div>
                 <div class="bubble-messages" id="gl-bubble-msgs">
-                    <div class="bubble-msg bubble-msg-ai">Hey! Ich bin ${H.esc(coachName)}. Wie kann ich dir helfen?</div>
+                    <div class="bubble-msg bubble-msg-ai">Hey! Ich bin ${H.esc(cn)}. Wie kann ich dir helfen?</div>
                 </div>
                 <div class="bubble-input-row">
                     <input id="gl-bubble-input" placeholder="Frag mich was..." autocomplete="off"/>
@@ -131,7 +131,6 @@ const BubbleAgent = {
     showTyping() {
         const div = this.addMessage('<span class="bubble-typing"><span></span><span></span><span></span></span>', 'ai');
         if (div) div.id = 'gl-bubble-typing';
-        return div;
     },
 
     getPageContext() {
@@ -145,7 +144,6 @@ const BubbleAgent = {
         return { type:'general' };
     },
 
-    /** Scrape visible page content for context */
     getPageContent() {
         const MAX = 3000, parts = [], seen = new Set();
         const add = (t, max) => {
@@ -197,7 +195,6 @@ const BubbleAgent = {
         }
     },
 
-    /** Send message to /bubble/message (Coach-Persona + RAG) */
     async send(text) {
         if (!text?.trim() || this._sending) return;
         const input = document.getElementById('gl-bubble-input');
@@ -211,12 +208,7 @@ const BubbleAgent = {
             const ctx = this.getPageContext();
             const body = {
                 message: text,
-                context: {
-                    type: ctx.type,
-                    page: location.pathname,
-                    page_title: document.title,
-                    page_content: this.getPageContent() || ''
-                }
+                context: { type: ctx.type, page: location.pathname, page_title: document.title, page_content: this.getPageContent() || '' }
             };
             if (ctx.slug) body.context.page_slug = ctx.slug;
 
@@ -227,6 +219,8 @@ const BubbleAgent = {
                 this.setState('speaking');
                 const html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
                 this.addMessage(html, 'ai');
+                // Mood visual feedback
+                if (res.mood && typeof BubbleMood !== 'undefined') BubbleMood.show(res.mood);
                 setTimeout(() => this.setState('idle'), 2000);
             } else {
                 this.addMessage('<span style="opacity:.5">Keine Antwort erhalten.</span>', 'ai');
@@ -270,21 +264,12 @@ const BubbleAgent = {
         const isPublic = ['/login','/register','/signup','/forgot-password','/reset-password','/guest'].includes(path);
         const isMember = State.user?.role === 'member' || (!isAdmin && isAuth);
         const isHidden = ['/dashboard','/onboarding','/chat'].includes(path) || path.startsWith('/spaces');
-
         if (isAuth && isMember && !isPublic && !isAdmin && !isHidden) {
-            if (!this.initialized) {
-                await this.loadCoach();
-                this.render();
-            }
+            if (!this.initialized) { await this.loadCoach(); this.render(); }
             this.updateQuickActions();
-        } else {
-            this.destroy();
-        }
+        } else { this.destroy(); }
     }
 };
 
 const _origResolve2 = Router.resolve.bind(Router);
-Router.resolve = async function() {
-    await _origResolve2();
-    BubbleAgent.checkRoute();
-};
+Router.resolve = async function() { await _origResolve2(); BubbleAgent.checkRoute(); };
