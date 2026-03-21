@@ -1,8 +1,10 @@
 /**
- * admin-funnel-panels-v2.js v1.3
+ * admin-funnel-panels-v2.js v1.4
+ * v1.4: FIX Key-Mismatch — Save nutzt kanonische Keys + Read mit Fallback
+ *        wire() mappt pv2-IDs auf saubere Config-Keys (z.B. condval→condition_value)
+ *        cv() Helper liest alte UND neue Keys zuverlaessig
  * v1.3: FIX "Slots verwalten" Link nutzt Router.navigate statt href
  * v1.2: FIX Push-Panel speichert jetzt push_title/push_body/push_delay_hours
- *        + Test-Push Button, Subscriber-Count, Platzhalter-Hinweise
  * v1.1: FIX WebinarWizard.open() statt Router.navigate
  * Dedizierte Editor-Panels fuer ALLE Canvas-Elemente.
  */
@@ -11,6 +13,27 @@
 const HANDLED=['email_sequence','phone_call','call_booking','sms','push','wait',
   'condition','checkout','webinar','course','note','tag',
   'optin','vsl','salespage','thankyou','downsell'];
+
+/** v1.4: Config-Value mit Fallback-Keys lesen */
+function cv(cfg){
+  for(let i=1;i<arguments.length;i++){const v=cfg[arguments[i]];if(v!==undefined&&v!==null&&v!=='')return v;}
+  return '';
+}
+
+/** v1.4: Field-ID → kanonischer Config-Key */
+const KEY_MAP={
+  condparam:'condition_param',condval:'condition_value',
+  waittype:'wait_type',waitval:'delay_value',waitunit:'delay_unit',waitevent:'wait_event',
+  product:'product_name',origprice:'original_price',extid:'product_id',
+  smsmsg:'message',smstrigger:'trigger',
+  slotid:'booking_slot_id',cbremind:'reminder',
+  webid:'linked_webinar_id',webtype:'webinar_type',
+  crsid:'linked_course_id',
+  notetext:'note_text',notecolor:'note_color',
+  tagname:'tag_name',tagaction:'tag_action',tagsync:'sync_autoresponder',
+  artag:'autoresponder_tag',ctadelay:'cta_delay',ctabtn:'cta_text',
+};
+
 function dk(){return window.State?.darkMode||document.body.classList.contains('dark');}
 function fid(){return((location.hash||'')+' '+(location.pathname||'')).match(/\/admin\/funnels\/(\d+)/)?.[1];}
 function C(){
@@ -52,10 +75,10 @@ function pPg(p,f,sid,step,cfg,c,node,type){
   const L={optin:'\uD83D\uDCE7 Opt-in Seite',vsl:'\uD83C\uDFAC VSL Seite',salespage:'\uD83D\uDE80 Salespage',thankyou:'\uD83C\uDF89 Danke-Seite',downsell:'\u2198\uFE0F Downsell'};
   const hp=step.linked_page_id;
   let extra='';
-  if(type==='optin')extra=`<div><label>Autoresponder-Tag</label><input id="pv2-artag" value="${H.esc(cfg.autoresponder_tag||'')}" placeholder="z.B. optin-funnel-1" /></div>
-    <div><label>Double-Opt-in</label>${sel(c,'pv2-doi',cfg.doi||'1',[['1','Ja (DSGVO)'],['0','Nein']])}</div>`;
-  if(type==='vsl')extra=`<div><label>CTA nach Sekunden</label><input id="pv2-ctadelay" type="number" min="0" value="${cfg.cta_delay||60}" /></div>
-    <div><label>CTA-Button Text</label><input id="pv2-ctabtn" value="${H.esc(cfg.cta_text||'Jetzt sichern!')}" /></div>`;
+  if(type==='optin')extra=`<div><label>Autoresponder-Tag</label><input id="pv2-artag" value="${H.esc(cv(cfg,'autoresponder_tag','artag'))}" placeholder="z.B. optin-funnel-1" /></div>
+    <div><label>Double-Opt-in</label>${sel(c,'pv2-doi',cv(cfg,'doi')||'1',[['1','Ja (DSGVO)'],['0','Nein']])}</div>`;
+  if(type==='vsl')extra=`<div><label>CTA nach Sekunden</label><input id="pv2-ctadelay" type="number" min="0" value="${cv(cfg,'cta_delay','ctadelay')||60}" /></div>
+    <div><label>CTA-Button Text</label><input id="pv2-ctabtn" value="${H.esc(cv(cfg,'cta_text','ctabtn')||'Jetzt sichern!')}" /></div>`;
   p.innerHTML=`<h3>${L[type]||type}<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'')}" /></div>
       <div class="fc2-kpi"><div><div class="kv" style="color:${c.acc}">0</div><div class="kl">Views</div></div>
@@ -76,126 +99,76 @@ function pPg(p,f,sid,step,cfg,c,node,type){
 function pCO(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDCB3 Checkout<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Checkout')}" /></div>
-      <div><label>Zahlungsanbieter</label>${sel(c,'pv2-provider',cfg.provider||'stripe',[['stripe','Stripe'],['digistore24','Digistore24'],['copecart','CopeCart'],['elopage','Elopage'],['invoice','Auf Rechnung'],['custom','Eigener Link']])}</div>
-      <div><label>Produkt-Name</label><input id="pv2-product" value="${H.esc(cfg.product_name||'')}" placeholder="Premium Coaching" /></div>
+      <div><label>Zahlungsanbieter</label>${sel(c,'pv2-provider',cv(cfg,'provider')||'stripe',[['stripe','Stripe'],['digistore24','Digistore24'],['copecart','CopeCart'],['elopage','Elopage'],['invoice','Auf Rechnung'],['custom','Eigener Link']])}</div>
+      <div><label>Produkt-Name</label><input id="pv2-product" value="${H.esc(cv(cfg,'product_name','product'))}" placeholder="Premium Coaching" /></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-        <div><label>Preis (\u20AC)</label><input id="pv2-price" type="number" min="0" step="0.01" value="${cfg.price||''}" /></div>
-        <div><label>Streichpreis</label><input id="pv2-origprice" type="number" min="0" step="0.01" value="${cfg.original_price||''}" /></div></div>
-      <div><label>Produkt-ID (extern)</label><input id="pv2-extid" value="${H.esc(cfg.product_id||'')}" placeholder="DS24/Stripe ID" /></div>
+        <div><label>Preis (\u20AC)</label><input id="pv2-price" type="number" min="0" step="0.01" value="${cv(cfg,'price')}" /></div>
+        <div><label>Streichpreis</label><input id="pv2-origprice" type="number" min="0" step="0.01" value="${cv(cfg,'original_price','origprice')}" /></div></div>
+      <div><label>Produkt-ID (extern)</label><input id="pv2-extid" value="${H.esc(cv(cfg,'product_id','extid'))}" placeholder="DS24/Stripe ID" /></div>
       ${hint(c,'API-Keys unter Einstellungen &rarr; Integrationen hinterlegen.')}
       <button class="btn-s btn-p" id="pv2-s">Speichern</button>
       <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button></div>`;
   wire(p,f,sid);
 }
 
-/**
- * v1.2: Push-Panel komplett ueberarbeitet
- */
 function pPush(p,f,sid,step,cfg,c){
-  const pushTitle = step.push_title || cfg.pushtitle || cfg.push_title || '';
-  const pushBody  = step.push_body  || cfg.pushbody  || cfg.push_body  || '';
-  const pushDelay = step.push_delay_hours || cfg.delayhours || cfg.delay_hours || 0;
-  const pushTrigger = cfg.pushtrigger || cfg.trigger || 'step_reached';
-  const pushUrl   = cfg.pushurl || cfg.push_url || '';
-  const pushImage = cfg.pushimage || cfg.image || '';
-
+  const pushTitle = step.push_title || cv(cfg,'pushtitle','push_title');
+  const pushBody  = step.push_body  || cv(cfg,'pushbody','push_body');
+  const pushDelay = step.push_delay_hours || cv(cfg,'delayhours','delay_hours') || 0;
+  const pushTrigger = cv(cfg,'pushtrigger','trigger') || 'step_reached';
+  const pushUrl   = cv(cfg,'pushurl','push_url');
+  const pushImage = cv(cfg,'pushimage','image');
   p.innerHTML=`<h3>\uD83D\uDD14 Push-Nachricht<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf">
-      <div id="pv2-push-stats" class="fc2-kpi" style="margin-bottom:12px">
+      <div class="fc2-kpi" style="margin-bottom:12px">
         <div><div class="kv" id="pv2-sub-count" style="color:${c.acc}">...</div><div class="kl">Abonnenten</div></div>
         <div><div class="kv" style="color:${c.gr}">0</div><div class="kl">Gesendet</div></div>
         <div><div class="kv" style="color:${c.tx}">0</div><div class="kl">Geklickt</div></div>
       </div>
-      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Name</label><input id="pv2-t" value="${H.esc(step.title||'Push')}" /></div>
-      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Titel</label><input id="pv2-pushtitle" value="${H.esc(pushTitle)}" placeholder="Nicht verpassen!" /></div>
-      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Nachricht</label><textarea id="pv2-pushbody" rows="3" style="width:100%;padding:8px;background:${c.s2};border:1px solid ${c.bd};border-radius:7px;color:${c.tx};font-size:12px;resize:vertical">${H.esc(pushBody)}</textarea></div>
+      <div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Push')}" /></div>
+      <div><label>Titel</label><input id="pv2-pushtitle" value="${H.esc(pushTitle)}" placeholder="Nicht verpassen!" /></div>
+      <div><label>Nachricht</label><textarea id="pv2-pushbody" rows="3" style="width:100%;padding:8px;background:${c.s2};border:1px solid ${c.bd};border-radius:7px;color:${c.tx};font-size:12px;resize:vertical">${H.esc(pushBody)}</textarea></div>
       ${hint(c,'Platzhalter: <code>{name}</code>, <code>{email}</code>, <code>{phone}</code>')}
-      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Verz\u00f6gerung (Std.)</label><input id="pv2-delayhours" type="number" min="0" value="${pushDelay}" /></div>
-      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Trigger</label>${sel(c,'pv2-pushtrigger',pushTrigger,[['step_reached','Step erreicht'],['no_purchase','Kein Kauf'],['cart_abandon','Checkout-Abbruch'],['inactive','Inaktiv']])}</div>
-      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Link-URL</label><input id="pv2-pushurl" value="${H.esc(pushUrl)}" placeholder="https://..." /></div>
-      <div><label style="color:${c.mu};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Bild-URL (optional)</label><input id="pv2-pushimage" value="${H.esc(pushImage)}" placeholder="https://...jpg (1350x900)" /></div>
-
+      <div><label>Verz\u00f6gerung (Std.)</label><input id="pv2-delayhours" type="number" min="0" value="${pushDelay}" /></div>
+      <div><label>Trigger</label>${sel(c,'pv2-pushtrigger',pushTrigger,[['step_reached','Step erreicht'],['no_purchase','Kein Kauf'],['cart_abandon','Checkout-Abbruch'],['inactive','Inaktiv']])}</div>
+      <div><label>Link-URL</label><input id="pv2-pushurl" value="${H.esc(pushUrl)}" placeholder="https://..." /></div>
+      <div><label>Bild-URL (optional)</label><input id="pv2-pushimage" value="${H.esc(pushImage)}" placeholder="https://...jpg (1350x900)" /></div>
       <div style="display:flex;gap:8px;margin-top:4px">
         <button class="btn-s btn-p" id="pv2-push-save" style="flex:1">Speichern</button>
         <button class="btn-s btn-e" id="pv2-push-test" style="flex:0 0 auto;white-space:nowrap">\uD83D\uDCE8 Test senden</button>
       </div>
       <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button>
     </div>`;
-
   p.classList.add('open');
   p.querySelector('#pv2-c').onclick=()=>p.classList.remove('open');
-
   API.get('/push/stats').then(r=>{
     const el=p.querySelector('#pv2-sub-count');
-    if(el) el.textContent = (r?.subscribers ?? r?.data?.subscribers ?? 0);
+    if(el) el.textContent=(r?.subscribers??r?.data?.subscribers??0);
   }).catch(()=>{});
-
-  p.querySelector('#pv2-push-save').onclick = async ()=>{
-    const title     = p.querySelector('#pv2-t')?.value.trim() || 'Push';
-    const pushTitle = p.querySelector('#pv2-pushtitle')?.value.trim() || '';
-    const pushBody  = p.querySelector('#pv2-pushbody')?.value.trim() || '';
-    const delayH    = parseInt(p.querySelector('#pv2-delayhours')?.value || '0', 10);
-    const trigger   = p.querySelector('#pv2-pushtrigger')?.value || 'step_reached';
-    const url       = p.querySelector('#pv2-pushurl')?.value.trim() || '';
-    const image     = p.querySelector('#pv2-pushimage')?.value.trim() || '';
-
-    const config = {
-      pushtitle: pushTitle,
-      pushbody: pushBody,
-      delayhours: delayH,
-      pushtrigger: trigger,
-      pushurl: url,
-      pushimage: image,
-    };
-
-    try {
-      await API.patch('/admin/funnels/'+f+'/steps/'+sid, {
-        title,
-        config,
-        push_title: pushTitle,
-        push_body: pushBody,
-        push_delay_hours: delayH,
-      });
-      const allNodes = document.querySelectorAll(`.fc2-node[data-sid="${sid}"]`);
-      allNodes.forEach(n => {
-        const nn = n.querySelector('.fc2-nn');
-        if(nn) nn.textContent = title;
-      });
-      p.classList.remove('open');
-      Toast.success('Push-Step gespeichert.');
-    } catch(err) {
-      Toast.error('Fehler: ' + (err.message || 'Speichern fehlgeschlagen'));
-    }
+  p.querySelector('#pv2-push-save').onclick=async()=>{
+    const title=p.querySelector('#pv2-t')?.value.trim()||'Push';
+    const pt=p.querySelector('#pv2-pushtitle')?.value.trim()||'';
+    const pb=p.querySelector('#pv2-pushbody')?.value.trim()||'';
+    const dh=parseInt(p.querySelector('#pv2-delayhours')?.value||'0',10);
+    const tr=p.querySelector('#pv2-pushtrigger')?.value||'step_reached';
+    const url=p.querySelector('#pv2-pushurl')?.value.trim()||'';
+    const img=p.querySelector('#pv2-pushimage')?.value.trim()||'';
+    const config={pushtitle:pt,pushbody:pb,delayhours:dh,pushtrigger:tr,pushurl:url,pushimage:img};
+    try{await API.patch('/admin/funnels/'+f+'/steps/'+sid,{title,config,push_title:pt,push_body:pb,push_delay_hours:dh});
+      document.querySelectorAll(`.fc2-node[data-sid="${sid}"] .fc2-nn`).forEach(n=>n.textContent=title);
+      p.classList.remove('open');Toast.success('Push-Step gespeichert.');
+    }catch(err){Toast.error('Fehler: '+(err.message||'Speichern fehlgeschlagen'));}
   };
-
-  p.querySelector('#pv2-push-test').onclick = async ()=>{
-    const btn = p.querySelector('#pv2-push-test');
-    const orig = btn.textContent;
-    btn.textContent = '\u23F3 Sende...';
-    btn.disabled = true;
-    try {
-      const title = p.querySelector('#pv2-pushtitle')?.value || 'Test Push';
-      const body  = p.querySelector('#pv2-pushbody')?.value || 'Push-Test vom Funnel Builder';
-      const url   = p.querySelector('#pv2-pushurl')?.value || '/';
-      const image = p.querySelector('#pv2-pushimage')?.value || '';
-      const payload = { title, body, url };
-      if(image) payload.image = image;
-      const r = await API.post('/push/test', payload);
-      const sent = r?.sent ?? r?.data?.sent ?? 0;
-      Toast.success(`\u2705 Test-Push gesendet (${sent} Geraet${sent!==1?'e':''}).`);
-    } catch(err) {
-      Toast.error('Push-Test fehlgeschlagen: ' + (err.message || 'Fehler'));
-    } finally {
-      btn.textContent = orig;
-      btn.disabled = false;
-    }
+  p.querySelector('#pv2-push-test').onclick=async()=>{
+    const btn=p.querySelector('#pv2-push-test');const orig=btn.textContent;btn.textContent='\u23F3 Sende...';btn.disabled=true;
+    try{const pl={title:p.querySelector('#pv2-pushtitle')?.value||'Test',body:p.querySelector('#pv2-pushbody')?.value||'Test',url:p.querySelector('#pv2-pushurl')?.value||'/'};
+      const img=p.querySelector('#pv2-pushimage')?.value;if(img)pl.image=img;
+      const r=await API.post('/push/test',pl);Toast.success('\u2705 Test-Push gesendet ('+(r?.sent??0)+' Geraet(e)).');
+    }catch(err){Toast.error('Push-Test fehlgeschlagen.');}finally{btn.textContent=orig;btn.disabled=false;}
   };
-
-  p.querySelector('#pv2-d').onclick = async ()=>{
-    if(!confirm('Push-Step wirklich l\u00f6schen?')) return;
-    await API.del('/admin/funnels/'+f+'/steps/'+sid);
-    p.classList.remove('open');
-    Toast.success('Gel\u00f6scht.');
+  p.querySelector('#pv2-d').onclick=async()=>{
+    if(!confirm('Push-Step wirklich l\u00f6schen?'))return;
+    await API.del('/admin/funnels/'+f+'/steps/'+sid);p.classList.remove('open');Toast.success('Gel\u00f6scht.');
     setTimeout(()=>Router.navigate('/admin/funnels/'+f),200);
   };
 }
@@ -203,11 +176,11 @@ function pPush(p,f,sid,step,cfg,c){
 function pWait(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\u23F1\uFE0F Warten<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Warten')}" /></div>
-      <div><label>Warte-Typ</label>${sel(c,'pv2-waittype',cfg.wait_type||'delay',[['delay','Feste Verz\u00f6gerung'],['event','Auf Event warten'],['date','Bis Datum']])}</div>
+      <div><label>Warte-Typ</label>${sel(c,'pv2-waittype',cv(cfg,'wait_type','waittype')||'delay',[['delay','Feste Verz\u00f6gerung'],['event','Auf Event warten'],['date','Bis Datum']])}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-        <div><label>Wert</label><input id="pv2-waitval" type="number" min="0" value="${cfg.delay_value||24}" /></div>
-        <div><label>Einheit</label>${sel(c,'pv2-waitunit',cfg.delay_unit||'hours',[['minutes','Minuten'],['hours','Stunden'],['days','Tage']])}</div></div>
-      <div><label>Event</label>${sel(c,'pv2-waitevent',cfg.wait_event||'',[['','-- kein --'],['purchase','Kauf'],['optin','Opt-in'],['webinar_end','Webinar Ende'],['call_done','Call fertig']])}</div>
+        <div><label>Wert</label><input id="pv2-waitval" type="number" min="0" value="${cv(cfg,'delay_value','waitval')||24}" /></div>
+        <div><label>Einheit</label>${sel(c,'pv2-waitunit',cv(cfg,'delay_unit','waitunit')||'hours',[['minutes','Minuten'],['hours','Stunden'],['days','Tage']])}</div></div>
+      <div><label>Event</label>${sel(c,'pv2-waitevent',cv(cfg,'wait_event','waitevent')||'',[['','-- kein --'],['purchase','Kauf'],['optin','Opt-in'],['webinar_end','Webinar Ende'],['call_done','Call fertig']])}</div>
       <button class="btn-s btn-p" id="pv2-s">Speichern</button>
       <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button></div>`;
   wire(p,f,sid);
@@ -216,8 +189,8 @@ function pWait(p,f,sid,step,cfg,c){
 function pCond(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDD00 Bedingung<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Bedingung')}" /></div>
-      <div><label>Wenn...</label>${sel(c,'pv2-condparam',cfg.condition_param||'tag',[['tag','Tag vorhanden'],['utm_source','UTM Source'],['purchased','Hat gekauft'],['watched','Video geschaut (%)'],['opened_email','E-Mail geoeffnet'],['device','Geraet']])}</div>
-      <div><label>Wert</label><input id="pv2-condval" value="${H.esc(cfg.condition_value||'')}" placeholder="z.B. facebook, buyer, 50" /></div>
+      <div><label>Wenn...</label>${sel(c,'pv2-condparam',cv(cfg,'condition_param','condparam')||'tag',[['tag','Tag vorhanden'],['utm_source','UTM Source'],['purchased','Hat gekauft'],['watched','Video geschaut (%)'],['opened_email','E-Mail geoeffnet'],['device','Geraet']])}</div>
+      <div><label>Wert</label><input id="pv2-condval" value="${H.esc(cv(cfg,'condition_value','condval'))}" placeholder="z.B. facebook, buyer, 50" /></div>
       ${hint(c,'Verbinde Port A (\u2713 Ja) und Port B (\u2717 Nein) mit Ziel-Nodes.')}
       <button class="btn-s btn-p" id="pv2-s">Speichern</button>
       <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button></div>`;
@@ -227,10 +200,10 @@ function pCond(p,f,sid,step,cfg,c){
 function pSms(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDCF1 SMS<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'SMS')}" /></div>
-      <div><label>Nachricht</label><textarea id="pv2-smsmsg" rows="3" maxlength="160" style="width:100%;padding:8px;background:${c.s2};border:1px solid ${c.bd};border-radius:7px;color:${c.tx};font-size:12px;resize:vertical">${H.esc(cfg.message||'')}</textarea>
+      <div><label>Nachricht</label><textarea id="pv2-smsmsg" rows="3" maxlength="160" style="width:100%;padding:8px;background:${c.s2};border:1px solid ${c.bd};border-radius:7px;color:${c.tx};font-size:12px;resize:vertical">${H.esc(cv(cfg,'message','smsmsg'))}</textarea>
         <div style="font-size:10px;color:${c.mu};text-align:right" id="pv2-ch">0/160</div></div>
       ${hint(c,'Platzhalter: {name}, {link}, {code}')}
-      <div><label>Trigger</label>${sel(c,'pv2-smstrigger',cfg.trigger||'after_call',[['after_call','Nach KI-Call'],['checkout_link','Checkout-Link'],['reminder','Erinnerung']])}</div>
+      <div><label>Trigger</label>${sel(c,'pv2-smstrigger',cv(cfg,'trigger','smstrigger')||'after_call',[['after_call','Nach KI-Call'],['checkout_link','Checkout-Link'],['reminder','Erinnerung']])}</div>
       <button class="btn-s btn-p" id="pv2-s">Speichern</button>
       <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button></div>`;
   wire(p,f,sid);
@@ -242,22 +215,19 @@ function pCB(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDCC5 Call-Buchung<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Call-Buchung')}" /></div>
       <div><label>Buchungsslot</label><select id="pv2-slotid" style="width:100%;padding:8px;background:${c.s2};border:1px solid ${c.bd};border-radius:7px;color:${c.tx};font-size:12px"><option>Laden...</option></select></div>
-      <div><label>Erinnerung</label>${sel(c,'pv2-cbremind',cfg.reminder||'60',[['15','15 Min.'],['60','1 Stunde'],['1440','1 Tag']])}</div>
+      <div><label>Erinnerung</label>${sel(c,'pv2-cbremind',cv(cfg,'reminder','cbremind')||'60',[['15','15 Min.'],['60','1 Stunde'],['1440','1 Tag']])}</div>
       ${hint(c,'Nutzt SmartBooking. <a href="javascript:void(0)" id="pv2-goto-booking" style="color:'+c.acc+'">Slots verwalten &rarr;</a>')}
       <button class="btn-s btn-p" id="pv2-s">Speichern</button>
       <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button></div>`;
   wire(p,f,sid);
-  // FIX v1.3: Router.navigate statt href="#/admin/booking"
   p.querySelector('#pv2-goto-booking')?.addEventListener('click',e=>{
-    e.preventDefault();
-    document.getElementById('fc2')?.remove();
-    document.body.style.overflow='';
-    Router.navigate('/admin/booking');
+    e.preventDefault();document.getElementById('fc2')?.remove();document.body.style.overflow='';Router.navigate('/admin/booking');
   });
+  const slotVal=cv(cfg,'booking_slot_id','slotid');
   API.get('/admin/booking/slots').then(r=>{
     const s=p.querySelector('#pv2-slotid');if(!s)return;const slots=r?.slots||[];
     s.innerHTML='<option value="">-- Slot w\u00e4hlen --</option>'+slots.map(x=>
-      `<option value="${x.id}" ${cfg.booking_slot_id==x.id?'selected':''}>${H.esc(x.title)} (${x.duration_minutes}m)</option>`).join('');
+      `<option value="${x.id}" ${slotVal==x.id?'selected':''}>${H.esc(x.title)} (${x.duration_minutes}m)</option>`).join('');
   }).catch(()=>{});
 }
 
@@ -265,23 +235,21 @@ function pWeb(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDCFA Webinar<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Webinar')}" /></div>
       <div><label>Webinar verkn\u00fcpfen</label><select id="pv2-webid" style="width:100%;padding:8px;background:${c.s2};border:1px solid ${c.bd};border-radius:7px;color:${c.tx};font-size:12px"><option>Laden...</option></select></div>
-      <div><label>Typ</label>${sel(c,'pv2-webtype',cfg.webinar_type||'evergreen',[['evergreen','Evergreen'],['live','Live']])}</div>
+      <div><label>Typ</label>${sel(c,'pv2-webtype',cv(cfg,'webinar_type','webtype')||'evergreen',[['evergreen','Evergreen'],['live','Live']])}</div>
       <button class="btn-s btn-e" id="pv2-wnew">\u2728 Neues Webinar erstellen</button>
       <button class="btn-s btn-p" id="pv2-s">Speichern</button>
       <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button></div>`;
   wire(p,f,sid);
   p.querySelector('#pv2-wnew')?.addEventListener('click',()=>{
     document.getElementById('fc2')?.remove();document.body.style.overflow='';
-    if(window.WebinarWizard&&typeof WebinarWizard.open==='function'){
-      setTimeout(()=>WebinarWizard.open(),150);
-    } else {
-      Router.navigate('/admin/webinars');
-    }
+    if(window.WebinarWizard&&typeof WebinarWizard.open==='function'){setTimeout(()=>WebinarWizard.open(),150);}
+    else{Router.navigate('/admin/webinars');}
   });
+  const webVal=cv(cfg,'linked_webinar_id','webid');
   API.get('/admin/webinars').then(r=>{
     const s=p.querySelector('#pv2-webid');if(!s)return;const list=r?.webinars||r?.data||[];
     s.innerHTML='<option value="">-- Webinar waehlen --</option>'+list.map(w=>
-      `<option value="${w.id}" ${cfg.linked_webinar_id==w.id?'selected':''}>${H.esc(w.title)}</option>`).join('');
+      `<option value="${w.id}" ${webVal==w.id?'selected':''}>${H.esc(w.title)}</option>`).join('');
   }).catch(()=>{});
 }
 
@@ -295,18 +263,19 @@ function pCrs(p,f,sid,step,cfg,c){
   wire(p,f,sid);
   p.querySelector('#pv2-cnew')?.addEventListener('click',()=>{
     document.getElementById('fc2')?.remove();document.body.style.overflow='';Router.navigate('/admin/course-wizard');});
+  const crsVal=cv(cfg,'linked_course_id','crsid');
   API.get('/admin/courses').then(r=>{
     const s=p.querySelector('#pv2-crsid');if(!s)return;const list=r?.courses||r?.data||[];
     s.innerHTML='<option value="">-- Kurs waehlen --</option>'+list.map(k=>
-      `<option value="${k.id}" ${cfg.linked_course_id==k.id?'selected':''}>${H.esc(k.title)}</option>`).join('');
+      `<option value="${k.id}" ${crsVal==k.id?'selected':''}>${H.esc(k.title)}</option>`).join('');
   }).catch(()=>{});
 }
 
 function pNote(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDCDD Notiz<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Titel</label><input id="pv2-t" value="${H.esc(step.title||'Notiz')}" /></div>
-      <div><label>Notiz</label><textarea id="pv2-notetext" rows="6" style="width:100%;padding:8px;background:${c.s2};border:1px solid ${c.bd};border-radius:7px;color:${c.tx};font-size:12px;resize:vertical">${H.esc(cfg.note_text||'')}</textarea></div>
-      <div><label>Farbe</label><input id="pv2-notecolor" type="color" value="${cfg.note_color||'#fbbf24'}" style="width:48px;height:32px;border:none;cursor:pointer;border-radius:6px" /></div>
+      <div><label>Notiz</label><textarea id="pv2-notetext" rows="6" style="width:100%;padding:8px;background:${c.s2};border:1px solid ${c.bd};border-radius:7px;color:${c.tx};font-size:12px;resize:vertical">${H.esc(cv(cfg,'note_text','notetext'))}</textarea></div>
+      <div><label>Farbe</label><input id="pv2-notecolor" type="color" value="${cv(cfg,'note_color','notecolor')||'#fbbf24'}" style="width:48px;height:32px;border:none;cursor:pointer;border-radius:6px" /></div>
       <button class="btn-s btn-p" id="pv2-s">Speichern</button>
       <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button></div>`;
   wire(p,f,sid);
@@ -315,24 +284,27 @@ function pNote(p,f,sid,step,cfg,c){
 function pTag(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83C\uDFF7\uFE0F Tag setzen<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Tag')}" /></div>
-      <div><label>Tag-Name</label><input id="pv2-tagname" value="${H.esc(cfg.tag_name||'')}" placeholder="buyer, interested, vip" /></div>
-      <div><label>Aktion</label>${sel(c,'pv2-tagaction',cfg.tag_action||'add',[['add','Tag hinzuf\u00fcgen'],['remove','Tag entfernen']])}</div>
-      <div><label>Autoresponder sync?</label>${sel(c,'pv2-tagsync',cfg.sync_autoresponder||'1',[['1','Ja (an KlickTipp/AC)'],['0','Nein (nur intern)']])}</div>
+      <div><label>Tag-Name</label><input id="pv2-tagname" value="${H.esc(cv(cfg,'tag_name','tagname'))}" placeholder="buyer, interested, vip" /></div>
+      <div><label>Aktion</label>${sel(c,'pv2-tagaction',cv(cfg,'tag_action','tagaction')||'add',[['add','Tag hinzuf\u00fcgen'],['remove','Tag entfernen']])}</div>
+      <div><label>Autoresponder sync?</label>${sel(c,'pv2-tagsync',cv(cfg,'sync_autoresponder','tagsync')||'1',[['1','Ja (an KlickTipp/AC)'],['0','Nein (nur intern)']])}</div>
       <button class="btn-s btn-p" id="pv2-s">Speichern</button>
       <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button></div>`;
   wire(p,f,sid);
 }
 
+/** v1.4: wire() nutzt KEY_MAP fuer kanonische Save-Keys */
 function wire(p,f,sid,node){
   p.classList.add('open');
   p.querySelector('#pv2-c').onclick=()=>p.classList.remove('open');
+  const SKIP=new Set(['t','s','d','c','pb','wnew','cnew','ch','goto-booking','sub-count','push-save','push-test','push-stats']);
   p.querySelector('#pv2-s').onclick=async()=>{
     const title=p.querySelector('#pv2-t')?.value.trim()||'Step';
     const config={};
     p.querySelectorAll('.fc2-pf input,.fc2-pf select,.fc2-pf textarea').forEach(el=>{
-      const id=el.id?.replace('pv2-','');
-      if(id&&id!=='t'&&id!=='s'&&id!=='d'&&id!=='c'&&id!=='pb'&&id!=='wnew'&&id!=='cnew'&&id!=='ch'&&id!=='goto-booking')
-        config[id]=el.type==='checkbox'?el.checked:el.value;
+      const raw=el.id?.replace('pv2-','');
+      if(!raw||SKIP.has(raw))return;
+      const key=KEY_MAP[raw]||raw;
+      config[key]=el.type==='checkbox'?el.checked:el.value;
     });
     await API.patch('/admin/funnels/'+f+'/steps/'+sid,{title,config});
     if(node){const nn=node.querySelector('.fc2-nn');if(nn)nn.textContent=title;}
