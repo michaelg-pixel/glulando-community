@@ -1,5 +1,5 @@
 {
-  "version": "20260321-v383",
+  "version": "20260321-v384",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -54,7 +54,7 @@
     "admin-funnel-credits-widget.js","admin-funnel-branding-patch.js",
     "admin-proactive-hooks.js","admin-patches.js","admin-members-v2.js","admin-member-actions.js",
     "admin-avatar-settings.js","admin-personal-avatar.js","settings-patches.js","sidebar-patches.js",
-    "sidebar-funnel-patch.js","sidebar-label-edit.js","spaces-sidebar-patch.js",
+    "sidebar-bubble-patch.js","sidebar-funnel-patch.js","sidebar-label-edit.js","spaces-sidebar-patch.js",
     "admin-product-catalog-sidebar.js","member-sidebar-minimal.js","superadmin-core.js",
     "superadmin-dashboard-v2.js","superadmin-tenants.js","superadmin-contracts.js","superadmin-finance.js",
     "superadmin-support.js","superadmin-settings.js","superadmin-providers.js","superadmin-credit-costs.js",
