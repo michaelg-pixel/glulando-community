@@ -1,5 +1,5 @@
 /**
- * glulando — Agent Bubble v3.1 — Fixed waves, scroll, fullscreen
+ * glulando — Agent Bubble v3.2
  */
 
 const BubbleAgent = {
@@ -29,7 +29,6 @@ const BubbleAgent = {
     },
 
     avatarInner() {
-        var bg = this.coach.color || '#4f7cff';
         if (this.coach.avatar) {
             return '<img src="' + H.esc(this.coach.avatar) + '" style="width:100%;height:100%;object-fit:cover;border-radius:50%" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'"/>' +
                    '<div class="ba-initials" style="display:none">' + H.esc(this.coach.initials) + '</div>';
@@ -39,13 +38,30 @@ const BubbleAgent = {
 
     isHomePage() { var p = location.pathname; return p === '/dashboard' || p === '/admin' || p === '/superadmin'; },
 
+    _setFullscreen(on) {
+        var els = [document.querySelector('.sidebar'), document.querySelector('.topbar')];
+        var layout = document.querySelector('.layout');
+        var main = document.querySelector('.main-content');
+        var app = document.getElementById('app');
+        if (on) {
+            els.forEach(function(e) { if(e) e.classList.add('ba-hide'); });
+            if (layout) layout.classList.add('ba-fullscreen');
+            if (main) main.classList.add('ba-fullscreen');
+            if (app) app.classList.add('ba-fullscreen');
+            document.body.style.overflow = 'hidden';
+        } else {
+            els.forEach(function(e) { if(e) e.classList.remove('ba-hide'); });
+            if (layout) layout.classList.remove('ba-fullscreen');
+            if (main) main.classList.remove('ba-fullscreen');
+            if (app) app.classList.remove('ba-fullscreen');
+            document.body.style.overflow = '';
+        }
+    },
+
     renderHome() {
         var content = document.getElementById('page-content');
         if (!content) return;
-        document.querySelector('.sidebar')?.classList.add('ba-hide');
-        document.querySelector('.topbar')?.classList.add('ba-hide');
-        var main = document.querySelector('.main-content');
-        if (main) main.classList.add('ba-fullscreen');
+        this._setFullscreen(true);
         var cn = this.coach.name || 'KI-Coach', name = H.userName(State.user) || '';
         var hour = new Date().getHours();
         var greet = hour < 12 ? 'Guten Morgen' : hour < 18 ? 'Hallo' : 'Guten Abend';
@@ -63,17 +79,14 @@ const BubbleAgent = {
                     '<div class="ba-chips" id="ba-home-chips"></div>' +
                 '</div>' +
                 '<div id="ba-home-messages"></div>' +
-                '<div class="ba-input-wrap">' +
-                    '<div class="ba-input-bar">' +
-                        '<input id="ba-home-input" placeholder="Was soll ich tun?" autocomplete="off"/>' +
-                        (hasSR ? '<button class="ba-mic" id="ba-home-mic">&#127908;</button>' : '') +
-                        '<button class="ba-send" id="ba-home-send">&#10148;</button>' +
-                    '</div>' +
-                '</div>' +
+                '<div class="ba-input-wrap"><div class="ba-input-bar">' +
+                    '<input id="ba-home-input" placeholder="Was soll ich tun?" autocomplete="off"/>' +
+                    (hasSR ? '<button class="ba-mic" id="ba-home-mic">&#127908;</button>' : '') +
+                    '<button class="ba-send" id="ba-home-send">&#10148;</button>' +
+                '</div></div>' +
             '</div>';
 
         this.renderHomeChips(); this.bindHomeEvents(); this.mode = 'home';
-        if (this.coach.color) content.querySelector('.ba-home')?.style.setProperty('--ba-color', this.coach.color);
     },
 
     renderHomeChips() {
@@ -96,9 +109,7 @@ const BubbleAgent = {
     },
 
     renderFeature() {
-        document.querySelector('.sidebar')?.classList.remove('ba-hide');
-        document.querySelector('.topbar')?.classList.remove('ba-hide');
-        document.querySelector('.main-content')?.classList.remove('ba-fullscreen');
+        this._setFullscreen(false);
         if (document.getElementById('ba-feature-wrap')) return;
         var cn = this.coach.name || 'KI-Coach';
         var hasSR = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
@@ -166,9 +177,7 @@ const BubbleAgent = {
     destroy() {
         if (typeof BubbleVoice !== 'undefined') BubbleVoice.stop?.();
         document.getElementById('ba-feature-wrap')?.remove();
-        document.querySelector('.sidebar')?.classList.remove('ba-hide');
-        document.querySelector('.topbar')?.classList.remove('ba-hide');
-        document.querySelector('.main-content')?.classList.remove('ba-fullscreen');
+        this._setFullscreen(false);
         this.initialized = false; this.panelOpen = false; this.mode = 'feature'; this.state = 'idle';
     },
 
