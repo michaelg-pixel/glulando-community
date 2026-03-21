@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando — Bubble Routes v7
- * v7: + /admin/autopilot/* (Autopilot config, status, report)
+ * glulando — Bubble Routes v8
+ * v8: + /bubble/voice (TTS synthesis + status)
+ * v7: + /admin/autopilot/*
  * v6: + /bubble/buddies
- * v5: + /bubble/onboarding-status
- * v4: + /bubble/micro-content
  */
 
 use Glulando\Controllers\BubbleConfigController;
@@ -14,6 +13,7 @@ use Glulando\Controllers\MicroContentController;
 use Glulando\Controllers\BubbleOnboardingController;
 use Glulando\Controllers\BuddyController;
 use Glulando\Controllers\AutopilotController;
+use Glulando\Controllers\BubbleVoiceController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -27,6 +27,8 @@ return function ($router) {
         $r->get('/bubble/onboarding-status', [BubbleOnboardingController::class, 'status']);
         $r->get('/bubble/buddies', [BuddyController::class, 'pending']);
         $r->post('/bubble/buddies/{id}/respond', [BuddyController::class, 'respond']);
+        $r->post('/bubble/voice', [BubbleVoiceController::class, 'synthesize']);
+        $r->get('/bubble/voice/status', [BubbleVoiceController::class, 'status']);
     }, [new AuthMiddleware()]);
 
     $router->group('/api/v1/admin', function ($r) {
