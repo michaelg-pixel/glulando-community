@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Bubble Config Controller v2.2
+ * glulando.de — Bubble Config Controller v2.3
+ * v2.3: + Voice-Felder (enabled/provider/voice_id) in getSettings/updateSettings
  * v2.2: + OnboardingAutoStart hook on first load
- * v2.1: + trackProductClick
- * v2: + Admin settings
  */
 
 namespace Glulando\Controllers;
@@ -32,7 +31,6 @@ class BubbleConfigController
         );
         if (!$w) { Response::error('WebApp nicht gefunden.', 404); return; }
 
-        // Auto-Start Onboarding fuer neue Members
         $user = $GLOBALS['auth_user'] ?? null;
         if ($user) {
             try { OnboardingAutoStart::checkAndStart($wid, $user->sub); } catch (\Exception $e) {}
@@ -64,14 +62,19 @@ class BubbleConfigController
         $wid = $GLOBALS['webapp_id'] ?? null;
         if (!$wid) { Response::error('Keine WebApp.', 404); return; }
         $w = $this->db->queryOne(
-            "SELECT name, agent_avatar_url, bubble_coach_name, primary_color FROM webapps WHERE id = ?", [$wid]
+            "SELECT name, agent_avatar_url, bubble_coach_name, primary_color,
+                    bubble_voice_enabled, bubble_voice_provider, bubble_voice_id
+             FROM webapps WHERE id = ?", [$wid]
         );
         if (!$w) { Response::error('WebApp nicht gefunden.', 404); return; }
         Response::success([
-            'coach_name'   => $w->bubble_coach_name ?: '',
-            'avatar_url'   => $w->agent_avatar_url ?: '',
-            'bubble_color' => $w->primary_color ?: '#6366f1',
-            'webapp_name'  => $w->name ?: '',
+            'coach_name'     => $w->bubble_coach_name ?: '',
+            'avatar_url'     => $w->agent_avatar_url ?: '',
+            'bubble_color'   => $w->primary_color ?: '#6366f1',
+            'webapp_name'    => $w->name ?: '',
+            'voice_enabled'  => (bool)$w->bubble_voice_enabled,
+            'voice_provider' => $w->bubble_voice_provider ?: 'elevenlabs',
+            'voice_id'       => $w->bubble_voice_id ?: '',
         ]);
     }
 
@@ -82,12 +85,30 @@ class BubbleConfigController
         if (!$wid) { Response::error('Keine WebApp.', 404); return; }
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
         $updates = []; $vals = [];
+
         if (isset($body['coach_name'])) {
-            $updates[] = 'bubble_coach_name = ?'; $vals[] = trim(substr($body['coach_name'], 0, 100)) ?: null;
+            $updates[] = 'bubble_coach_name = ?';
+            $vals[] = trim(substr($body['coach_name'], 0, 100)) ?: null;
         }
         if (isset($body['bubble_color']) && preg_match('/^#[0-9a-fA-F]{6}$/', $body['bubble_color'])) {
-            $updates[] = 'primary_color = ?'; $vals[] = $body['bubble_color'];
+            $updates[] = 'primary_color = ?';
+            $vals[] = $body['bubble_color'];
         }
+        if (isset($body['voice_enabled'])) {
+            $updates[] = 'bubble_voice_enabled = ?';
+            $vals[] = $body['voice_enabled'] ? 1 : 0;
+        }
+        if (isset($body['voice_provider'])) {
+            $allowed = ['elevenlabs', 'openai', 'google'];
+            $prov = in_array($body['voice_provider'], $allowed) ? $body['voice_provider'] : 'elevenlabs';
+            $updates[] = 'bubble_voice_provider = ?';
+            $vals[] = $prov;
+        }
+        if (isset($body['voice_id'])) {
+            $updates[] = 'bubble_voice_id = ?';
+            $vals[] = trim(substr($body['voice_id'], 0, 255)) ?: null;
+        }
+
         if (empty($updates)) { Response::error('Keine Aenderungen.', 400); return; }
         $vals[] = $wid;
         $this->db->execute("UPDATE webapps SET " . implode(', ', $updates) . " WHERE id = ?", $vals);
