@@ -1,5 +1,5 @@
 {
-  "version": "20260321-v381",
+  "version": "20260321-v382",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -61,6 +61,7 @@
     "superadmin-affiliates.js","superadmin-compliance.js","superadmin-tutorial-videos.js","admin-support.js",
     "credits-patch.js","member-action-renderer.js","member-enhancements.js","member-referral.js",
     "member-dashboard-v2.js","member-dashboard-widgets.js","member-engagement.js","member-onboarding-v2.js",
-    "member-agent-bubble.js","agent-proactive-poll.js","member-avatar-settings.js","member-credit-estimator.js"
+    "member-agent-bubble-voice.js","member-agent-bubble-v2.js","agent-proactive-poll.js",
+    "member-avatar-settings.js","member-credit-estimator.js"
   ]
 }
