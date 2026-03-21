@@ -1,5 +1,6 @@
 /**
- * glulando — Sidebar Bubble Patch v3
+ * glulando — Sidebar Bubble Patch v4
+ * v4: Robuste Referenz-Suche (multiple Fallbacks)
  * v3: + Autopilot Link
  * v2: + Revenue Dashboard Link
  * v1: KI-Bubble Einstellungen
@@ -33,19 +34,40 @@
         ref.parentNode.insertBefore(a, ref.nextSibling);
     }
 
+    function findBestRef(sidebar) {
+        // Mehrere Fallbacks - erste gefundene gewinnt
+        var selectors = [
+            'a[href="/admin/behavioral"]',
+            'a[href="/admin/rag"]',
+            'a[href="/admin/agent-tools"]',
+            'a[href="/admin/integrations"]',
+            'a[href="/admin/skills"]',
+            'a[href="/admin/credits"]',
+            'a[href="/admin/analytics"]',
+            'a[href="/admin/support"]',
+            'a[href="/admin/settings"]',
+            'a[href="/admin/members"]',
+            'a[href="/admin"]'
+        ];
+        for (var i = 0; i < selectors.length; i++) {
+            var el = sidebar.querySelector(selectors[i]);
+            if (el) return el.getAttribute('href');
+        }
+        return null;
+    }
+
     const iv = setInterval(() => {
         const sidebar = document.querySelector('.sidebar-nav');
         if (!sidebar) return;
         const isAdmin = typeof State !== 'undefined' && (State.user?.role === 'admin' || State.user?.role === 'superadmin');
         if (!isAdmin) return;
+        if (sidebar.querySelector('a[href="/admin/bubble-settings"]')) return;
 
-        const refBase = 'a[href="/admin/behavioral"]';
-        const refFallback = 'a[href="/admin/rag"]';
-        const baseRef = sidebar.querySelector(refBase) || sidebar.querySelector(refFallback) || sidebar.querySelector('a[href="/admin/agent-tools"]');
-        if (!baseRef) return;
+        var refHref = findBestRef(sidebar);
+        if (!refHref) return;
 
-        addLink(sidebar, '/admin/bubble-settings', bubbleIcon(), 'KI-Bubble', baseRef.getAttribute('href'));
+        addLink(sidebar, '/admin/bubble-settings', bubbleIcon(), 'KI-Bubble', refHref);
         addLink(sidebar, '/admin/bubble-revenue', revenueIcon(), 'Bubble Revenue', '/admin/bubble-settings');
         addLink(sidebar, '/admin/autopilot', autopilotIcon(), 'Autopilot', '/admin/bubble-revenue');
-    }, 600);
+    }, 800);
 })();
