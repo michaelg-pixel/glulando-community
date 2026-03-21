@@ -1,64 +1,51 @@
 <?php
 /**
- * glulando.de — Bubble Enhancements v1.1
- * v1.1: + Intent-Router (erkennt Navigation, Quiz, Zusammenfassung etc.)
- * v1.0: Buddy-Match Check + pending buddies
- *
- * Aufgerufen in BubbleChatController::buildPrompt().
+ * glulando.de — Bubble Enhancements v1.2 (FINAL)
+ * v1.2: + Editor context hint fuer Content-Seiten
+ * v1.1: + Intent-Router
+ * v1.0: Buddy-Match + pending buddies
  */
 
 namespace Glulando\Services;
 
 class BubbleEnhancements
 {
-    /**
-     * Intent erkennen und Prompt-Hint liefern.
-     */
+    /** Intent erkennen */
     public static function detectIntent(string $message): string
     {
-        try {
-            $result = BubbleIntentRouter::detect($message);
-            return $result['hint'] ?? '';
-        } catch (\Exception $e) {
-            return '';
-        }
+        try { return BubbleIntentRouter::detect($message)['hint'] ?? ''; }
+        catch (\Exception $e) { return ''; }
     }
 
-    /**
-     * Prueft ob ein Buddy-Match vorgeschlagen werden kann.
-     */
+    /** Editor-Kontext Hint (wenn User auf Content-Seiten ist) */
+    public static function getEditorHint(string $pageType): string
+    {
+        try { return BubbleEditorBridge::getEditorContextHint($pageType); }
+        catch (\Exception $e) { return ''; }
+    }
+
+    /** Buddy-Match Check */
     public static function checkBuddyMatch(int $wid, int $userId, string $message): string
     {
         if (mb_strpos($message, '?') === false) return '';
-
         try {
-            $svc = new BuddyMatchService();
-            $match = $svc->findMatch($wid, $userId, $message);
-            if ($match) return $svc->getMatchPromptBlock($match);
-        } catch (\Exception $e) {}
-
-        return '';
+            $match = (new BuddyMatchService())->findMatch($wid, $userId, $message);
+            return $match ? (new BuddyMatchService())->getMatchPromptBlock($match) : '';
+        } catch (\Exception $e) { return ''; }
     }
 
-    /**
-     * Pending Buddy-Suggestions als Kontext.
-     */
+    /** Pending Buddy-Suggestions */
     public static function getPendingBuddies(int $wid, int $userId): string
     {
         try {
-            $svc = new BuddyMatchService();
-            $pending = $svc->getPendingSuggestions($wid, $userId);
+            $pending = (new BuddyMatchService())->getPendingSuggestions($wid, $userId);
             if (empty($pending)) return '';
-
             $lines = ["OFFENE BUDDY-VORSCHLAEGE:"];
             foreach ($pending as $p) {
-                $name = $p->buddy_first_name ?: $p->buddy_name;
-                $lines[] = "- {$name} (Thema: " . mb_substr($p->match_reason, 0, 80) . ")";
+                $lines[] = "- " . ($p->buddy_first_name ?: $p->buddy_name) . " (" . mb_substr($p->match_reason, 0, 80) . ")";
             }
-            $lines[] = "Erwaehne diese NUR wenn der User nach Community/Austausch/Hilfe fragt.";
+            $lines[] = "Erwaehne NUR wenn User nach Community/Austausch fragt.";
             return implode("\n", $lines);
-        } catch (\Exception $e) {
-            return '';
-        }
+        } catch (\Exception $e) { return ''; }
     }
 }
