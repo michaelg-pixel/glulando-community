@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v2.1
+ * glulando.de — Bubble Chat Controller v2.2
+ * v2.2: + SessionContext (aufgeschobene Tasks, letzte Seite im Prompt)
  * v2.1: + AgentLearningService (Learnings im Prompt + Topic-Tracking)
  * v2.0: + Mood-Detection, Churn-Alert an Admin
- * v1.0: Coach-Persona, RAG, Member-Kontext
  */
 
 namespace Glulando\Controllers;
@@ -17,6 +17,7 @@ use Glulando\Services\MemberContextService;
 use Glulando\Services\CoachMemoryService;
 use Glulando\Services\MoodDetectorService;
 use Glulando\Services\AgentLearningService;
+use Glulando\Services\SessionContextService;
 use Glulando\Services\PushService;
 
 class BubbleChatController
@@ -48,7 +49,6 @@ class BubbleChatController
             return;
         }
 
-        // Credits
         $cost = $this->credits->getCost('chat_message');
         $balance = $this->credits->getBalance($user->sub, $wid);
         if ($cost > 0 && $balance < $cost) {
@@ -56,9 +56,7 @@ class BubbleChatController
             return;
         }
 
-        // Mood Detection (NICHT gespeichert — nur fuer diesen Request)
         $mood = MoodDetectorService::detect($msg);
-
         $coach = $this->loadCoachConfig($wid);
         $systemPrompt = $this->buildBubblePrompt($coach, $user->sub, $wid, $mood);
 
@@ -71,9 +69,7 @@ class BubbleChatController
                 $systemPrompt .= "\n\n" . $rag->buildContextBlock($chunks);
                 $ragUsed = true;
             }
-        } catch (\Exception $e) {
-            error_log("BubbleChat RAG Error: " . $e->getMessage());
-        }
+        } catch (\Exception $e) {}
 
         // Seiten-Kontext
         $context = $input['context'] ?? [];
@@ -90,28 +86,36 @@ class BubbleChatController
         try {
             $result = $this->ai->chat($systemPrompt, $messagesForAi, $model, $wid, 0.7);
         } catch (\RuntimeException $e) {
-            error_log("BubbleChat AI Error: " . $e->getMessage());
             Response::error('KI-Fehler: ' . $e->getMessage(), 502);
             return;
         }
 
-        // Credits abziehen
         $newBalance = $cost > 0
             ? $this->credits->deduct($user->sub, $wid, 'chat_message', 'Bubble: ' . mb_substr($msg, 0, 50))
             : $balance;
 
-        // Speichern
         $this->ai->saveMessage($wid, $user->sub, 'coach', 'user', $msg);
         $this->ai->saveMessage($wid, $user->sub, 'coach', 'assistant', $result['content'], $result['tokens_used'], $result['model']);
 
-        // Memory
         $responseText = $result['content'];
         try {
             $memory = new CoachMemoryService();
             $responseText = $memory->extractAndSaveFromResponse($user->sub, $wid, $responseText);
         } catch (\Exception $e) {}
 
-        // Lernverhalten: Thema tracken + Engagement
+        // Session-Kontext aktualisieren
+        try {
+            $session = new SessionContextService();
+            $session->saveLastAction($user->sub, $wid, $context['page'] ?? '/', 'bubble_chat');
+
+            // "Spaeter"-Erkennung: User schiebt etwas auf
+            if ($this->isDeferSignal($msg)) {
+                $task = $this->extractDeferredTask($msg);
+                if ($task) $session->deferTask($user->sub, $wid, $task, 24);
+            }
+        } catch (\Exception $e) {}
+
+        // Learning + Churn
         try {
             $learner = new AgentLearningService();
             $topic = $this->extractTopic($msg);
@@ -119,7 +123,6 @@ class BubbleChatController
             $learner->learnMemberEngagement($wid, $user->sub, 'bubble_chat');
         } catch (\Exception $e) {}
 
-        // Churn-Alert
         if (MoodDetectorService::shouldAlertAdmin($mood['mood'], $mood['score'])) {
             $this->sendChurnAlert($wid, $user->sub, $msg);
         }
@@ -143,89 +146,83 @@ class BubbleChatController
         );
         $name = 'KI-Coach'; $style = 'motivierend';
         if ($w) { $name = $w->bubble_coach_name ?: $w->name ?: 'KI-Coach'; $style = $w->coaching_style ?: 'motivierend'; }
-
         $settings = $this->ai->getWebappAiSettings($wid);
         return [
             'name'       => $name,
             'style'      => $style,
             'persona'    => ($settings && !empty($settings->agent_persona)) ? $settings->agent_persona : '',
             'base_prompt' => ($settings && !empty($settings->base_prompt)) ? $settings->base_prompt : '',
-            'avatar'     => $w->agent_avatar_url ?? null,
         ];
     }
 
     private function buildBubblePrompt(array $coach, int $userId, int $wid, array $mood): string
     {
         $name = $coach['name'];
-        $styleInstructions = match($coach['style']) {
-            'sachlich'   => 'Antworte sachlich, klar, auf den Punkt.',
-            'provokant'  => 'Sei direkt, stelle unbequeme Fragen, fordere heraus.',
-            'empathisch' => 'Hoere aktiv zu, zeige Verstaendnis, validiere Gefuehle.',
-            'direkt'     => 'Komm zum Punkt, klare Handlungsanweisungen.',
-            default      => 'Sei motivierend, feiere kleine Siege, ermutige bei Rueckschlaegen.',
+        $styleInstr = match($coach['style']) {
+            'sachlich'   => 'Sachlich, klar, auf den Punkt.',
+            'provokant'  => 'Direkt, unbequeme Fragen, herausfordernd.',
+            'empathisch' => 'Aktiv zuhoeren, Verstaendnis zeigen.',
+            'direkt'     => 'Schnell zum Punkt, klare Anweisungen.',
+            default      => 'Motivierend, kleine Siege feiern.',
         };
 
         $parts = [];
-
-        // 1. Coach-Identitaet
-        $parts[] = "Du bist {$name} — der persoenliche Coach in dieser Community. "
-            . "Kein generischer KI-Assistent. Ein echter Coach-Klon. "
-            . "Sprich als {$name} in der ersten Person. Deutsch, du/dein.\n\n"
-            . "Stil: {$styleInstructions}";
-
+        $parts[] = "Du bist {$name} — persoenlicher Coach in dieser Community. Kein generischer KI-Assistent. Sprich als {$name}. Deutsch, du/dein.\nStil: {$styleInstr}";
         if (!empty($coach['persona'])) $parts[] = "PERSOENLICHKEIT:\n" . $coach['persona'];
         if (!empty($coach['base_prompt'])) $parts[] = $coach['base_prompt'];
-
-        // 4. Mood-Hint
         if (!empty($mood['prompt_hint'])) $parts[] = $mood['prompt_hint'];
 
-        // 5. Gelernte Muster
-        try {
-            $learner = new AgentLearningService();
-            $learnBlock = $learner->getPromptBlock($wid);
-            if ($learnBlock) $parts[] = $learnBlock;
-        } catch (\Exception $e) {}
+        // Gelernte Muster
+        try { $lb = (new AgentLearningService())->getPromptBlock($wid); if ($lb) $parts[] = $lb; } catch (\Exception $e) {}
 
-        // 6. Member-Kontext
-        try {
-            $memberCtx = new MemberContextService();
-            $ctxBlock = $memberCtx->getContextBlock($userId, $wid);
-            if ($ctxBlock) $parts[] = $ctxBlock;
-        } catch (\Exception $e) {}
+        // Session-Kontext (aufgeschobene Tasks etc.)
+        try { $sb = (new SessionContextService())->getPromptBlock($userId, $wid); if ($sb) $parts[] = $sb; } catch (\Exception $e) {}
 
-        // 7. User
-        $userName = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$userId]);
-        $parts[] = "Sprichst mit: " . ($userName->first_name ?? $userName->name ?? 'User') . ". Mit Namen ansprechen.";
+        // Member-Kontext
+        try { $mb = (new MemberContextService())->getContextBlock($userId, $wid); if ($mb) $parts[] = $mb; } catch (\Exception $e) {}
 
+        // User-Name
+        $un = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$userId]);
+        $parts[] = "Sprichst mit: " . ($un->first_name ?? $un->name ?? 'User') . ". Mit Namen ansprechen.";
         $parts[] = "Credits: " . $this->credits->getBalance($userId, $wid);
 
-        // 8. Regeln
-        $parts[] = "BUBBLE-REGELN:\n"
-            . "- Kurz (100-250 Woerter), Chat-Format.\n"
-            . "- Absaetze ja, uebertriebene Formatierung nein.\n"
-            . "- Konkrete naechste Schritte.\n"
-            . "- Lektionen mit Titel empfehlen.\n"
-            . "- Ehrlich wenn du es nicht weisst.\n"
-            . "- Credits nur erwaehnen wenn gefragt oder <5.";
+        $parts[] = "BUBBLE-REGELN:\n- Kurz (100-250 Woerter), Chat-Format.\n- Konkrete naechste Schritte.\n- Lektionen mit Titel empfehlen.\n- Ehrlich wenn du es nicht weisst.\n- Credits nur erwaehnen wenn gefragt oder <5.";
 
         return implode("\n\n---\n\n", $parts);
     }
 
-    /** Einfache Themen-Extraktion (Keywords) */
+    /** Erkennt ob User etwas aufschiebt */
+    private function isDeferSignal(string $msg): bool
+    {
+        $lower = mb_strtolower($msg);
+        $signals = ['spaeter','morgen','naechste woche','mach ich noch','hab gerade keine zeit','nicht jetzt','ein andermal','gleich','irgendwann','wenn ich zeit habe'];
+        foreach ($signals as $s) {
+            if (mb_strpos($lower, $s) !== false) return true;
+        }
+        return false;
+    }
+
+    /** Extrahiert die aufgeschobene Aufgabe */
+    private function extractDeferredTask(string $msg): ?string
+    {
+        // Einfache Extraktion: Nimm den Hauptsatz
+        $clean = preg_replace('/\b(spaeter|morgen|naechste woche|mach ich noch|gleich|irgendwann)\b/i', '', $msg);
+        $clean = trim(preg_replace('/\s+/', ' ', $clean));
+        return mb_strlen($clean) > 5 ? mb_substr($clean, 0, 200) : null;
+    }
+
     private function extractTopic(string $msg): ?string
     {
         $lower = mb_strtolower($msg);
         $topics = [
-            'ernaehrung' => ['ernaehrung','essen','kalorien','protein','diaet','abnehmen','zunehmen','mahlzeit'],
-            'training' => ['training','uebung','workout','sport','fitness','muskel','laufen','cardio'],
-            'mindset' => ['mindset','motivation','angst','zweifel','disziplin','gewohnheit','routine'],
-            'business' => ['business','umsatz','kunden','verkauf','marketing','funnel','launch','produkt'],
-            'technik' => ['technik','tool','software','website','einstellung','app','plugin','integration'],
+            'ernaehrung' => ['ernaehrung','essen','kalorien','protein','diaet','abnehmen'],
+            'training' => ['training','uebung','workout','sport','fitness','muskel'],
+            'mindset' => ['mindset','motivation','angst','zweifel','disziplin'],
+            'business' => ['business','umsatz','kunden','verkauf','marketing','funnel'],
+            'technik' => ['technik','tool','software','website','einstellung'],
         ];
         foreach ($topics as $topic => $keywords) {
-            foreach ($keywords as $kw) {
-                if (mb_strpos($lower, $kw) !== false) return $topic;
-            }
+            foreach ($keywords as $kw) { if (mb_strpos($lower, $kw) !== false) return $topic; }
         }
         return null;
     }
@@ -240,22 +237,13 @@ class BubbleChatController
                 [$wid]
             );
             $snippet = mb_substr($msg, 0, 120);
-            $title = "Churn-Risiko: {$memberName}";
-            $body = "Member \"{$memberName}\" zeigt Abwanderungssignale: \"{$snippet}...\"";
-
             foreach ($admins as $admin) {
                 $this->db->insert(
                     "INSERT INTO notifications (webapp_id, user_id, type, title, message, created_at) VALUES (?, ?, 'churn_alert', ?, ?, NOW())",
-                    [$wid, $admin->id, $title, $body]
+                    [$wid, $admin->id, "Churn-Risiko: {$memberName}", "\"{$memberName}\": \"{$snippet}...\""]
                 );
-                try {
-                    if (class_exists(PushService::class)) {
-                        (new PushService())->sendToUser($admin->id, $wid, $title, $body, '/admin/members');
-                    }
-                } catch (\Exception $e) {}
+                try { (new PushService())->sendToUser($admin->id, $wid, ['title' => "Churn: {$memberName}", 'body' => $snippet, 'data' => ['url' => '/admin/members']]); } catch (\Exception $e) {}
             }
-        } catch (\Exception $e) {
-            error_log("BubbleChat ChurnAlert Error: " . $e->getMessage());
-        }
+        } catch (\Exception $e) {}
     }
 }
