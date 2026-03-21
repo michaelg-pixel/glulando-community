@@ -13,15 +13,16 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260321-v127">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260321-v127">
-    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260321-v127">
-    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260321-v127">
-    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260321-v127">
-    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260321-v127">
-    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260321-v127">
-    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260321-v127">
-    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260321-v127">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260321-v128">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260321-v128">
+    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260321-v128">
+    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260321-v128">
+    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260321-v128">
+    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260321-v128">
+    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260321-v128">
+    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260321-v128">
+    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260321-v128">
+    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260321-v128">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
