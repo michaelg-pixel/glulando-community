@@ -1,5 +1,5 @@
 {
-  "version": "20260321-v418",
+  "version": "20260321-v419",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -65,6 +65,7 @@
     "member-agent-bubble-voice.js","member-agent-bubble-mood.js","member-agent-bubble-v2.js",
     "admin-home-widgets.js",
     "admin-bubble-commands.js",
+    "admin-pin-widgets.js",
     "member-agent-bubble-onboarding.js",
     "member-agent-bubble-widgets.js","member-agent-bubble-micro.js","member-agent-bubble-buddy.js",
     "member-agent-bubble-editor.js","member-agent-bubble-tts.js","agent-proactive-poll.js",
