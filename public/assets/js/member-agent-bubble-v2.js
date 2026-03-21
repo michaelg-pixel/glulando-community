@@ -1,5 +1,6 @@
 /**
- * glulando — Agent Bubble v4.0 — Full KI-First Shell (no sidebar anywhere)
+ * glulando — Agent Bubble v4.1 — Auto-Scroll + Page-Content fix
+ * v4.1: Smooth auto-scroll, page_content mitgesendet, compact bei Chat
  */
 const BubbleAgent = {
     state:'idle',mode:'feature',panelOpen:false,initialized:false,_sending:false,
@@ -81,6 +82,79 @@ const BubbleAgent = {
     },
 
     _getMsgs(){return this.mode==='home'?document.getElementById('ba-home-messages'):document.getElementById('ba-panel-msgs')},
+
+    /** Smooth scroll to bottom after new message */
+    _scrollToBottom(el){
+        if(!el)return;
+        requestAnimationFrame(function(){
+            requestAnimationFrame(function(){
+                el.scrollTo({top:el.scrollHeight,behavior:'smooth'});
+            });
+        });
+    },
+
+    /** Scrape visible page content for KI context */
+    _getPageContent(){
+        var MAX=3000,parts=[],seen=new Set();
+        var add=function(label,text,maxLen){
+            if(!text||text.length<3)return;
+            var clean=text.replace(/\s+/g,' ').trim();
+            if(seen.has(clean))return;seen.add(clean);
+            parts.push(label+clean.substring(0,maxLen||250));
+        };
+        // Ignore bubble elements
+        var skip=function(el){return el.closest('#gl-agent-bubble-wrap,#ba-feature-wrap,.ba-home,.ba-panel')};
+        document.querySelectorAll('h1,h2,h3,.page-title').forEach(function(el){
+            if(!skip(el))add(el.tagName+': ',el.textContent,200);
+        });
+        // Cards, stats, values
+        document.querySelectorAll('.card,.stat-card,.widget,.bw-box').forEach(function(el){
+            if(!skip(el)){
+                var t=el.textContent?.replace(/\s+/g,' ').trim();
+                if(t&&t.length>5&&t.length<500)add('CARD: ',t,400);
+            }
+        });
+        // Tables
+        document.querySelectorAll('table').forEach(function(tbl){
+            if(skip(tbl))return;
+            var rows=[];
+            tbl.querySelectorAll('tr').forEach(function(tr,i){
+                if(i>15)return;
+                var cells=[];tr.querySelectorAll('th,td').forEach(function(c){cells.push(c.textContent?.trim())});
+                if(cells.length)rows.push(cells.join(' | '));
+            });
+            if(rows.length)add('TABELLE:\n',rows.join('\n'),800);
+        });
+        // Paragraphs
+        document.querySelectorAll('p,.text-content,.description,.form-hint').forEach(function(el){
+            if(!skip(el))add('',el.textContent,200);
+        });
+        // Badges, labels
+        document.querySelectorAll('.badge,.tag,.label,.status').forEach(function(el){
+            if(!skip(el)&&el.textContent?.trim().length>1)add('STATUS: ',el.textContent,60);
+        });
+        var result=parts.filter(function(p){return p.length>0}).join('\n');
+        return result.length>MAX?result.substring(0,MAX)+'\n[...]':result;
+    },
+
+    /** Detect page context type */
+    _getPageType(){
+        var p=location.pathname;
+        if(p.startsWith('/admin/courses'))return'admin_courses';
+        if(p.startsWith('/admin/webinars'))return'admin_webinars';
+        if(p.startsWith('/admin/members'))return'admin_members';
+        if(p.startsWith('/admin/analytics'))return'admin_analytics';
+        if(p.startsWith('/admin/funnels'))return'admin_funnels';
+        if(p.startsWith('/admin/landing'))return'admin_landing_pages';
+        if(p.startsWith('/admin/credits'))return'admin_credits';
+        if(p.startsWith('/admin/settings'))return'admin_settings';
+        if(p.startsWith('/admin'))return'admin_dashboard';
+        if(p.startsWith('/courses'))return'course';
+        if(p==='/feed')return'community';
+        if(p==='/dashboard')return'member_dashboard';
+        return'general';
+    },
+
     setState(s){if(!this.STATES.includes(s))return;document.querySelectorAll('.ba-circle').forEach(function(c){BubbleAgent.STATES.forEach(function(st){c.classList.remove('ba-s-'+st)});c.classList.add('ba-s-'+s)});this.state=s},
     async loadCoach(){try{var r=await API.get('/bubble/config');if(r?.coach_name)this.coach.name=r.coach_name;if(r?.avatar_url)this.coach.avatar=r.avatar_url;if(r?.primary_color)this.coach.color=r.primary_color;if(this.coach.name){var p=this.coach.name.trim().split(/\s+/);this.coach.initials=p.length>1?(p[0][0]+p[p.length-1][0]).toUpperCase():p[0].substring(0,2).toUpperCase()}}catch(_){}},
 
@@ -107,7 +181,7 @@ const BubbleAgent = {
 
     _showChoice(msgs,ch){
         var html='<div class="ba-msg ba-msg-ai"><div style="margin-bottom:10px">Wie moechtest du dein <strong>'+H.esc(ch.label)+'</strong> erstellen?</div><div class="ba-choice-btns"><button class="ba-choice-btn ba-choice-ki" data-action="ki">&#9889; Mit KI</button><button class="ba-choice-btn ba-choice-manual" data-action="manual">&#9998; Manuell</button></div></div>';
-        if(msgs){msgs.innerHTML+=html;msgs.scrollTop=msgs.scrollHeight}
+        if(msgs){msgs.innerHTML+=html;this._scrollToBottom(msgs)}
     },
     _bindChoiceButtons(msgs,cd){
         var self=this;if(!msgs)return;
@@ -120,7 +194,6 @@ const BubbleAgent = {
         })});
     },
 
-    // ===== IMMERSIVE MODE — hide sidebar+topbar EVERYWHERE =====
     _hideChrome(){
         document.querySelectorAll('.sidebar,.topbar').forEach(function(e){e.classList.add('ba-hide')});
         var main=document.querySelector('.main-content');
@@ -137,7 +210,6 @@ const BubbleAgent = {
         else{fs.forEach(function(e){if(e)e.classList.remove('ba-fullscreen')});document.body.style.overflow=''}
     },
 
-    // Back button
     _addBackButton(){
         if(document.getElementById('ba-back-btn'))return;
         var btn=document.createElement('button');btn.id='ba-back-btn';
@@ -204,7 +276,7 @@ const BubbleAgent = {
 
     renderFeature(){
         this._setFullscreen(false);
-        this._hideChrome(); // Hide sidebar on feature pages too!
+        this._hideChrome();
         this._addBackButton();
         if(document.getElementById('ba-feature-wrap'))return;
         var cn=this.coach.name||'KI-Coach',hasSR='SpeechRecognition' in window||'webkitSpeechRecognition' in window;
@@ -227,32 +299,49 @@ const BubbleAgent = {
         var isHome=this.mode==='home';
         var input=document.getElementById(isHome?'ba-home-input':'ba-feat-input');
         if(input)input.value='';
+
+        // Compact mode bei Chat
+        var top=document.querySelector('.ba-home-top');
+        if(top&&isHome)top.classList.add('ba-top-compact');
+
         var intent=this.detectIntent(text);
         if(intent){
             var msgs=this._getMsgs();
             if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-user">'+H.esc(text)+'</div>';
+            this._scrollToBottom(msgs);
             if(intent.type==='choice'){this._showChoice(msgs,intent.choice);this._bindChoiceButtons(msgs,intent.choice);return}
             if(intent.type==='action'){this.setState('acting');var fn=intent.fn;setTimeout(function(){if(BubbleAgent.ACTIONS[fn])BubbleAgent.ACTIONS[fn]();BubbleAgent.setState('idle')},200);return}
-            if(intent.type==='wizard'){if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">KI-Wizard oeffnet... &#9889;</div>';this.setState('acting');setTimeout(function(){if(typeof window[intent.fn]!=='undefined')window[intent.fn].open();BubbleAgent.setState('idle')},400);return}
-            if(intent.type==='route'){if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">Navigiere... &#128640;</div>';this.setState('acting');setTimeout(function(){Router.navigate(intent.to)},500);return}
+            if(intent.type==='wizard'){if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">KI-Wizard oeffnet... &#9889;</div>';this._scrollToBottom(msgs);this.setState('acting');setTimeout(function(){if(typeof window[intent.fn]!=='undefined')window[intent.fn].open();BubbleAgent.setState('idle')},400);return}
+            if(intent.type==='route'){if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">Navigiere... &#128640;</div>';this._scrollToBottom(msgs);this.setState('acting');setTimeout(function(){Router.navigate(intent.to)},500);return}
         }
         if(!isHome&&!this.panelOpen)this.togglePanel();
         var msgs=this._getMsgs();
         if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-user">'+H.esc(text)+'</div>';
         if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai ba-typing" id="ba-typ"><span></span><span></span><span></span></div>';
-        if(msgs)msgs.scrollTop=msgs.scrollHeight;
+        this._scrollToBottom(msgs);
         this.setState('thinking');this._sending=true;
         try{
-            var ctx={type:isHome?'dashboard':'general',page:location.pathname,page_title:document.title,page_content:''};
+            var pageType=this._getPageType();
+            var pageContent=this._getPageContent();
+            var ctx={type:pageType,page:location.pathname,page_title:document.title||'',page_content:pageContent};
             var res=await API.post('/bubble/message',{message:text,context:ctx});
             document.getElementById('ba-typ')?.remove();
-            if(res?.message){this.setState('speaking');var html=typeof renderMarkdown==='function'?renderMarkdown(res.message):H.esc(res.message);if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">'+html+'</div>';if(msgs)msgs.scrollTop=msgs.scrollHeight;setTimeout(function(){BubbleAgent.setState('idle')},2000)}
-            else{if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai" style="opacity:.5">Keine Antwort.</div>';this.setState('idle')}
+            if(res?.message){
+                this.setState('speaking');
+                var html=typeof renderMarkdown==='function'?renderMarkdown(res.message):H.esc(res.message);
+                if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">'+html+'</div>';
+                this._scrollToBottom(msgs);
+                setTimeout(function(){BubbleAgent.setState('idle')},2000);
+            } else {
+                if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai" style="opacity:.5">Keine Antwort.</div>';
+                this._scrollToBottom(msgs);
+                this.setState('idle');
+            }
         }catch(e){document.getElementById('ba-typ')?.remove();this.setState('idle')}
         this._sending=false;
     },
 
-    addMessage(html,type){var msgs=this._getMsgs();if(!msgs)return null;var div=document.createElement('div');div.className='ba-msg ba-msg-'+type;div.innerHTML=html;msgs.appendChild(div);return div},
+    addMessage(html,type){var msgs=this._getMsgs();if(!msgs)return null;var div=document.createElement('div');div.className='ba-msg ba-msg-'+type;div.innerHTML=html;msgs.appendChild(div);this._scrollToBottom(msgs);return div},
     destroy(){if(typeof BubbleVoice!=='undefined')BubbleVoice.stop?.();document.getElementById('ba-feature-wrap')?.remove();this._removeBackButton();this._restoreChrome();this._setFullscreen(false);this.initialized=false;this.panelOpen=false;this.mode='feature';this.state='idle'},
 
     async checkRoute(){
