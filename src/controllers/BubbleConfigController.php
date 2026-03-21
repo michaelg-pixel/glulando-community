@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Bubble Config Controller v2.1
- * v2.1: + trackProductClick (Revenue-Tracking)
- * v2: + Admin settings (get/update/upload avatar)
- * v1: Member-facing config endpoint
+ * glulando.de — Bubble Config Controller v2.2
+ * v2.2: + OnboardingAutoStart hook on first load
+ * v2.1: + trackProductClick
+ * v2: + Admin settings
  */
 
 namespace Glulando\Controllers;
@@ -11,6 +11,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\ProductRecommendationService;
+use Glulando\Services\OnboardingAutoStart;
 
 class BubbleConfigController
 {
@@ -30,6 +31,13 @@ class BubbleConfigController
             "SELECT name, agent_avatar_url, bubble_coach_name, primary_color FROM webapps WHERE id = ?", [$wid]
         );
         if (!$w) { Response::error('WebApp nicht gefunden.', 404); return; }
+
+        // Auto-Start Onboarding fuer neue Members
+        $user = $GLOBALS['auth_user'] ?? null;
+        if ($user) {
+            try { OnboardingAutoStart::checkAndStart($wid, $user->sub); } catch (\Exception $e) {}
+        }
+
         Response::success([
             'coach_name'    => $w->bubble_coach_name ?: $w->name ?: 'KI-Coach',
             'avatar_url'    => $w->agent_avatar_url,
@@ -37,22 +45,16 @@ class BubbleConfigController
         ]);
     }
 
-    /** POST /bubble/track-click — Produkt-Klick tracken */
+    /** POST /bubble/track-click */
     public function trackProductClick(array $params = []): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
         $wid = $GLOBALS['webapp_id'] ?? null;
         if (!$user || !$wid) { Response::error('Nicht autorisiert.', 401); return; }
-
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $productId = (int)($input['product_id'] ?? 0);
         if (!$productId) { Response::error('product_id fehlt.', 422); return; }
-
-        try {
-            $recSvc = new ProductRecommendationService();
-            $recSvc->trackClick($wid, $user->sub, $productId);
-        } catch (\Exception $e) {}
-
+        try { (new ProductRecommendationService())->trackClick($wid, $user->sub, $productId); } catch (\Exception $e) {}
         Response::success(null, 'Klick getrackt.');
     }
 
