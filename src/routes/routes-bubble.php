@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Bubble Routes v10
- * v10: + /admin/bubble/avatar (POST + DELETE) — fehlte komplett!
- * v9: + /bubble/editor (Co-Editor), + /superadmin/bubble/analytics
+ * glulando — Bubble Routes v11
+ * v11: + /bubble/keywords (GET) + /bubble/keywords/learn (POST) — Keyword-Gedaechtnis
+ * v10: + /admin/bubble/avatar (POST + DELETE)
  */
 
 use Glulando\Controllers\BubbleConfigController;
@@ -32,6 +32,8 @@ return function ($router) {
         $r->post('/bubble/voice', [BubbleVoiceController::class, 'synthesize']);
         $r->get('/bubble/voice/status', [BubbleVoiceController::class, 'status']);
         $r->post('/bubble/editor', [BubbleEditorController::class, 'generate']);
+        $r->get('/bubble/keywords', [BubbleConfigController::class, 'getKeywords']);
+        $r->post('/bubble/keywords/learn', [BubbleConfigController::class, 'learnKeyword']);
     }, [new AuthMiddleware()]);
 
     // Admin
