@@ -1,93 +1,123 @@
 /**
- * agent-bubble-night-hints.js v1.0
- * Proaktive Hinweise auf Nacht-Aufgaben.
- * Die Bubble bietet kontextbezogen an, Aufgaben ueber Nacht zu erledigen.
+ * agent-bubble-night-hints.js v1.1
+ * v1.1: + Intercepted sendMessage fuer "ueber Nacht" — queued via Task-API
+ * v1.0: Proaktive Hinweise auf Nacht-Aufgaben
  */
 
 (function() {
     if (typeof AgentBubble === 'undefined') return;
 
-    // Abend-Check: zwischen 18-23 Uhr zeigt die Bubble Nacht-Hints
     const hour = new Date().getHours();
     const isEvening = hour >= 18 && hour <= 23;
 
-    // Night-Task Quick Actions pro Seiten-Kontext
-    const nightActions = {
-        landing_page: {
-            icon: '\uD83C\uDF19', label: 'Ueber Nacht analysieren',
-            msg: 'Analysiere diese Seite ueber Nacht und gib mir morgen frueh Optimierungsvorschlaege'
-        },
-        courses: {
-            icon: '\uD83C\uDF19', label: 'Churn-Check heute Nacht',
-            msg: 'Pruefe ueber Nacht welche Members inaktiv sind und schlage Rueckhol-Nachrichten vor'
-        },
-        community: {
-            icon: '\uD83C\uDF19', label: 'Content-Ideen ueber Nacht',
-            msg: 'Erstelle mir ueber Nacht 5 Content-Entwuerfe basierend auf den Themen meiner Community'
-        },
-        credits: {
-            icon: '\uD83C\uDF19', label: 'Credit-Prognose',
-            msg: 'Berechne ueber Nacht wie lange meine Credits noch reichen und zeig mir den Trend'
-        },
-        dashboard: {
-            icon: '\uD83C\uDF19', label: 'Wochen-Report erstellen',
-            msg: 'Erstelle mir ueber Nacht einen Wochen-Report mit allen wichtigen Kennzahlen'
-        },
-        general: {
-            icon: '\uD83C\uDF19', label: 'Wissensluecken finden',
-            msg: 'Scanne ueber Nacht welche Themen meine Members am meisten fragen und wo Inhalte fehlen'
+    // Pattern-Erkennung
+    const nightPatterns = ['ueber nacht','uber nacht','heute nacht','bis morgen','morgen frueh','morgen früh','im schlaf','overnight'];
+    const taskMap = {
+        'analysier': 'analyze_page', 'salespage': 'analyze_page', 'conversion': 'analyze_page', 'optimier': 'analyze_page', 'seite': 'analyze_page',
+        'content': 'content_draft', 'post': 'content_draft', 'entwuerf': 'content_draft', 'entwürf': 'content_draft', 'ideen': 'content_draft', 'texte': 'content_draft',
+        'inaktiv': 'churn_check', 'churn': 'churn_check', 'members pru': 'churn_check', 'rueckhol': 'churn_check', 'rückhol': 'churn_check',
+        'report': 'weekly_report', 'bericht': 'weekly_report', 'kennzahlen': 'weekly_report', 'zusammenfassung': 'weekly_report',
+        'credit': 'credit_forecast', 'guthaben': 'credit_forecast', 'prognose': 'credit_forecast',
+        'wissenslueck': 'rag_gap_scan', 'wissenslück': 'rag_gap_scan', 'rag': 'rag_gap_scan', 'fehlt': 'rag_gap_scan'
+    };
+    const taskLabels = {
+        'analyze_page': 'Seitenanalyse', 'content_draft': 'Content-Entwuerfe', 'churn_check': 'Churn-Check',
+        'weekly_report': 'Wochen-Report', 'credit_forecast': 'Credit-Prognose', 'rag_gap_scan': 'Wissensluecken-Scan'
+    };
+
+    function detectNightTask(text) {
+        const lower = text.toLowerCase();
+        const isNight = nightPatterns.some(p => lower.includes(p));
+        if (!isNight) return null;
+        for (const [kw, type] of Object.entries(taskMap)) {
+            if (lower.includes(kw)) return type;
         }
+        // Kontext-Fallback
+        const ctx = AgentBubble.getPageContext();
+        if (ctx.type === 'landing_page' || ctx.type === 'vsl') return 'analyze_page';
+        if (ctx.type === 'community') return 'content_draft';
+        if (ctx.type === 'courses') return 'churn_check';
+        if (ctx.type === 'credits') return 'credit_forecast';
+        return 'weekly_report';
+    }
+
+    // sendMessage intercepten
+    const origSend = AgentBubble.sendMessage.bind(AgentBubble);
+    AgentBubble.sendMessage = async function(text) {
+        if (!text?.trim()) return;
+        const taskType = detectNightTask(text);
+        if (!taskType) return origSend(text);
+
+        // Night-Task erkannt — direkt via Task-API queuen
+        const input = document.getElementById('gl-bubble-input');
+        if (input) input.value = '';
+        this.addMessage(H.esc(text), 'user');
+
+        const ctx = this.getPageContext();
+        const body = { task_type: taskType, input: { original_message: text, page_slug: ctx.page_slug || '' } };
+        if (taskType === 'content_draft') body.input.count = 3;
+        if (taskType === 'churn_check') body.input.inactive_days = 7;
+
+        try {
+            const res = await API.post('/agent/tasks', body);
+            if (res?.task_id) {
+                const label = taskLabels[taskType] || taskType;
+                const cr = res.estimated_credits || 0;
+                const crInfo = cr > 0 ? ` (${cr} Credits)` : ' (kostenlos)';
+                this.addMessage(`<div class="gl-night-hint">\uD83C\uDF19 <strong>Aufgabe eingeplant: ${label}</strong>${crInfo}<br><br>Ich arbeite daran und morgen frueh findest du das Ergebnis als Gold-Briefing hier in der Bubble.</div>`, 'ai');
+            } else {
+                this.addMessage(`<div class="gl-night-hint" style="border-color:rgba(239,68,68,.3)">\u26A0\uFE0F ${res?.error || 'Aufgabe konnte nicht erstellt werden. Pruefe dein Credit-Guthaben.'}</div>`, 'ai');
+            }
+        } catch(e) {
+            origSend(text); // Fallback: normal an Chat senden
+        }
+    };
+
+    // Night-Task Quick Actions pro Kontext
+    const nightActions = {
+        landing_page: { icon: '\uD83C\uDF19', label: 'Ueber Nacht analysieren', msg: 'Analysiere diese Seite ueber Nacht und gib mir morgen frueh Optimierungsvorschlaege' },
+        courses: { icon: '\uD83C\uDF19', label: 'Churn-Check heute Nacht', msg: 'Pruefe ueber Nacht welche Members inaktiv sind und schlage Rueckhol-Nachrichten vor' },
+        community: { icon: '\uD83C\uDF19', label: 'Content ueber Nacht', msg: 'Erstelle mir ueber Nacht 5 Content-Entwuerfe basierend auf meiner Community' },
+        credits: { icon: '\uD83C\uDF19', label: 'Credit-Prognose', msg: 'Berechne ueber Nacht wie lange meine Credits noch reichen' },
+        dashboard: { icon: '\uD83C\uDF19', label: 'Wochen-Report', msg: 'Erstelle mir ueber Nacht einen Wochen-Report mit allen Kennzahlen' },
+        general: { icon: '\uD83C\uDF19', label: 'Wissensluecken finden', msg: 'Scanne ueber Nacht welche Themen meine Members fragen und wo Inhalte fehlen' }
     };
 
     // Quick Actions erweitern
     const origGetActions = AgentBubble.getActionsForContext.bind(AgentBubble);
     AgentBubble.getActionsForContext = function(ctx) {
         const actions = origGetActions(ctx);
-
-        // Nacht-Hint hinzufuegen (abends priorisiert, sonst am Ende)
-        const nightHint = nightActions[ctx.type] || nightActions.general;
-        if (nightHint) {
-            const nightAction = { icon: nightHint.icon, label: nightHint.label, msg: nightHint.msg };
-            if (isEvening) {
-                actions.unshift(nightAction); // Abends ganz vorne
-            } else {
-                actions.push(nightAction); // Sonst am Ende
-            }
+        const hint = nightActions[ctx.type] || nightActions.general;
+        if (hint) {
+            const action = { icon: hint.icon, label: hint.label, msg: hint.msg };
+            isEvening ? actions.unshift(action) : actions.push(action);
         }
-
         return actions;
     };
 
-    // Abends: Proaktive Nachricht beim ersten Oeffnen
+    // Abends: Proaktive Nachricht
     if (isEvening) {
         const origToggle = AgentBubble.toggle.bind(AgentBubble);
-        let nightHintShown = false;
-
+        let shown = false;
         AgentBubble.toggle = function() {
             origToggle();
-            if (this.isOpen && !nightHintShown && !sessionStorage.getItem('gl_night_hint')) {
-                nightHintShown = true;
+            if (this.isOpen && !shown && !sessionStorage.getItem('gl_night_hint')) {
+                shown = true;
                 sessionStorage.setItem('gl_night_hint', '1');
-
                 setTimeout(() => {
-                    const ctx = this.getPageContext();
-                    const hint = nightActions[ctx.type] || nightActions.general;
                     const msgs = [
                         'Tipp: Ich kann auch ueber Nacht fuer dich arbeiten! Sag mir was du morgen frueh fertig haben willst.',
-                        'Bevor du Feierabend machst — soll ich ueber Nacht etwas fuer dich erledigen? Analyse, Content-Entwuerfe oder einen Report?',
-                        'Ich arbeite auch wenn du schlaefst. Gib mir eine Aufgabe und morgen frueh liegt das Ergebnis bereit.',
+                        'Bevor du Feierabend machst — soll ich ueber Nacht etwas erledigen? Analyse, Content oder Report?',
+                        'Ich arbeite auch wenn du schlaefst. Gib mir eine Aufgabe — morgen liegt das Ergebnis bereit.',
                     ];
-                    const msg = msgs[Math.floor(Math.random() * msgs.length)];
-                    this.addMessage(`<div class="gl-night-hint">\uD83C\uDF19 ${H.esc(msg)}</div>`, 'ai');
+                    this.addMessage(`<div class="gl-night-hint">\uD83C\uDF19 ${H.esc(msgs[Math.floor(Math.random() * msgs.length)])}</div>`, 'ai');
                 }, 1500);
             }
         };
     }
 
-    // Inject Night-Hint Styles
+    // Styles
     const style = document.createElement('style');
-    style.textContent = `
-.gl-night-hint{background:linear-gradient(135deg,rgba(99,102,241,.12),rgba(139,92,246,.08));border:1px solid rgba(139,92,246,.25);border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.5;color:var(--text,#e8eaf6)}`;
+    style.textContent = `.gl-night-hint{background:linear-gradient(135deg,rgba(99,102,241,.12),rgba(139,92,246,.08));border:1px solid rgba(139,92,246,.25);border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.5;color:var(--text,#e8eaf6)}`;
     document.head.appendChild(style);
-
 })();
