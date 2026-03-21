@@ -1,5 +1,6 @@
 /**
- * admin-funnel-panels-v2.js v1.2
+ * admin-funnel-panels-v2.js v1.3
+ * v1.3: FIX "Slots verwalten" Link nutzt Router.navigate statt href
  * v1.2: FIX Push-Panel speichert jetzt push_title/push_body/push_delay_hours
  *        + Test-Push Button, Subscriber-Count, Platzhalter-Hinweise
  * v1.1: FIX WebinarWizard.open() statt Router.navigate
@@ -89,14 +90,8 @@ function pCO(p,f,sid,step,cfg,c){
 
 /**
  * v1.2: Push-Panel komplett ueberarbeitet
- * - Liest aus step.push_title (DB-Spalte) UND cfg.pushtitle (config)
- * - Speichert in BEIDE: config JSON + dedizierte DB-Spalten
- * - Test-Push Button mit Live-Feedback
- * - Subscriber-Count Anzeige
- * - Platzhalter-Hinweise
  */
 function pPush(p,f,sid,step,cfg,c){
-  // Daten aus DB-Spalten ODER config lesen (Prioritaet: DB > config)
   const pushTitle = step.push_title || cfg.pushtitle || cfg.push_title || '';
   const pushBody  = step.push_body  || cfg.pushbody  || cfg.push_body  || '';
   const pushDelay = step.push_delay_hours || cfg.delayhours || cfg.delay_hours || 0;
@@ -130,13 +125,11 @@ function pPush(p,f,sid,step,cfg,c){
   p.classList.add('open');
   p.querySelector('#pv2-c').onclick=()=>p.classList.remove('open');
 
-  // Subscriber-Count laden
   API.get('/push/stats').then(r=>{
     const el=p.querySelector('#pv2-sub-count');
     if(el) el.textContent = (r?.subscribers ?? r?.data?.subscribers ?? 0);
   }).catch(()=>{});
 
-  // ── Speichern: config + dedizierte Push-Felder ─────────────
   p.querySelector('#pv2-push-save').onclick = async ()=>{
     const title     = p.querySelector('#pv2-t')?.value.trim() || 'Push';
     const pushTitle = p.querySelector('#pv2-pushtitle')?.value.trim() || '';
@@ -146,7 +139,6 @@ function pPush(p,f,sid,step,cfg,c){
     const url       = p.querySelector('#pv2-pushurl')?.value.trim() || '';
     const image     = p.querySelector('#pv2-pushimage')?.value.trim() || '';
 
-    // Config-JSON fuer Automation-Engine (Fallback-Keys)
     const config = {
       pushtitle: pushTitle,
       pushbody: pushBody,
@@ -160,12 +152,10 @@ function pPush(p,f,sid,step,cfg,c){
       await API.patch('/admin/funnels/'+f+'/steps/'+sid, {
         title,
         config,
-        // Dedizierte DB-Spalten (v1.8 Backend)
         push_title: pushTitle,
         push_body: pushBody,
         push_delay_hours: delayH,
       });
-      // Node-Label im Canvas aktualisieren
       const allNodes = document.querySelectorAll(`.fc2-node[data-sid="${sid}"]`);
       allNodes.forEach(n => {
         const nn = n.querySelector('.fc2-nn');
@@ -178,7 +168,6 @@ function pPush(p,f,sid,step,cfg,c){
     }
   };
 
-  // ── Test-Push senden ───────────────────────────────────────
   p.querySelector('#pv2-push-test').onclick = async ()=>{
     const btn = p.querySelector('#pv2-push-test');
     const orig = btn.textContent;
@@ -202,7 +191,6 @@ function pPush(p,f,sid,step,cfg,c){
     }
   };
 
-  // ── Loeschen ───────────────────────────────────────────────
   p.querySelector('#pv2-d').onclick = async ()=>{
     if(!confirm('Push-Step wirklich l\u00f6schen?')) return;
     await API.del('/admin/funnels/'+f+'/steps/'+sid);
@@ -255,18 +243,24 @@ function pCB(p,f,sid,step,cfg,c){
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Call-Buchung')}" /></div>
       <div><label>Buchungsslot</label><select id="pv2-slotid" style="width:100%;padding:8px;background:${c.s2};border:1px solid ${c.bd};border-radius:7px;color:${c.tx};font-size:12px"><option>Laden...</option></select></div>
       <div><label>Erinnerung</label>${sel(c,'pv2-cbremind',cfg.reminder||'60',[['15','15 Min.'],['60','1 Stunde'],['1440','1 Tag']])}</div>
-      ${hint(c,'Nutzt SmartBooking. <a href="#/admin/booking" style="color:'+c.acc+'" onclick="document.getElementById(\'fc2\')?.remove();document.body.style.overflow=\'\'">Slots verwalten &rarr;</a>')}
+      ${hint(c,'Nutzt SmartBooking. <a href="javascript:void(0)" id="pv2-goto-booking" style="color:'+c.acc+'">Slots verwalten &rarr;</a>')}
       <button class="btn-s btn-p" id="pv2-s">Speichern</button>
       <button class="btn-s btn-d" id="pv2-d">&#128465; Step l\u00f6schen</button></div>`;
   wire(p,f,sid);
+  // FIX v1.3: Router.navigate statt href="#/admin/booking"
+  p.querySelector('#pv2-goto-booking')?.addEventListener('click',e=>{
+    e.preventDefault();
+    document.getElementById('fc2')?.remove();
+    document.body.style.overflow='';
+    Router.navigate('/admin/booking');
+  });
   API.get('/admin/booking/slots').then(r=>{
     const s=p.querySelector('#pv2-slotid');if(!s)return;const slots=r?.slots||[];
-    s.innerHTML='<option value="">-- Slot waehlen --</option>'+slots.map(x=>
+    s.innerHTML='<option value="">-- Slot w\u00e4hlen --</option>'+slots.map(x=>
       `<option value="${x.id}" ${cfg.booking_slot_id==x.id?'selected':''}>${H.esc(x.title)} (${x.duration_minutes}m)</option>`).join('');
   }).catch(()=>{});
 }
 
-// FIX v1.1: WebinarWizard.open() statt Router.navigate('/admin/webinar-wizard')
 function pWeb(p,f,sid,step,cfg,c){
   p.innerHTML=`<h3>\uD83D\uDCFA Webinar<button class="close" id="pv2-c">&times;</button></h3>
     <div class="fc2-pf"><div><label>Name</label><input id="pv2-t" value="${H.esc(step.title||'Webinar')}" /></div>
@@ -337,7 +331,7 @@ function wire(p,f,sid,node){
     const config={};
     p.querySelectorAll('.fc2-pf input,.fc2-pf select,.fc2-pf textarea').forEach(el=>{
       const id=el.id?.replace('pv2-','');
-      if(id&&id!=='t'&&id!=='s'&&id!=='d'&&id!=='c'&&id!=='pb'&&id!=='wnew'&&id!=='cnew'&&id!=='ch')
+      if(id&&id!=='t'&&id!=='s'&&id!=='d'&&id!=='c'&&id!=='pb'&&id!=='wnew'&&id!=='cnew'&&id!=='ch'&&id!=='goto-booking')
         config[id]=el.type==='checkbox'?el.checked:el.value;
     });
     await API.patch('/admin/funnels/'+f+'/steps/'+sid,{title,config});
