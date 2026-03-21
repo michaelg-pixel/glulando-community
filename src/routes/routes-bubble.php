@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Bubble Routes v11
- * v11: + /bubble/keywords (GET) + /bubble/keywords/learn (POST) — Keyword-Gedaechtnis
- * v10: + /admin/bubble/avatar (POST + DELETE)
+ * glulando — Bubble Routes v12
+ * v12: + GET /bubble/history — Chat-Verlauf laden
+ * v11: + /bubble/keywords (GET) + /bubble/keywords/learn (POST)
  */
 
 use Glulando\Controllers\BubbleConfigController;
@@ -22,6 +22,7 @@ return function ($router) {
     // Member-facing
     $router->group('/api/v1', function ($r) {
         $r->get('/bubble/config', [BubbleConfigController::class, 'getConfig']);
+        $r->get('/bubble/history', [BubbleConfigController::class, 'getHistory']);
         $r->post('/bubble/message', [BubbleChatController::class, 'message']);
         $r->post('/bubble/track-click', [BubbleConfigController::class, 'trackProductClick']);
         $r->get('/bubble/micro-content', [MicroContentController::class, 'today']);
