@@ -1,4 +1,4 @@
-/* Bubble Agent CSS v6.5 — Mobile-Optimiert */
+/* Bubble Agent CSS v6.6 — Back-Button Mobile Fix */
 
 .ba-hide{display:none!important}
 .ba-hidden{display:none!important}
@@ -210,8 +210,15 @@ body:not(.dark) .ba-qm-item{color:#3b6cf5}
   .ba-panel-input{padding:8px 10px}
   .ba-panel-input input{padding:8px 14px;font-size:12px}
 
-  /* Back Button */
-  #ba-back-btn{padding:6px 10px 6px 8px;font-size:11px;top:10px;left:10px;gap:6px}
+  /* === Back Button: nicht ueber Content legen === */
+  #ba-back-btn{padding:5px 10px 5px 8px;font-size:11px;top:8px;left:8px;gap:5px}
+  /* Page-Content nach unten schieben wenn Back-Button da ist */
+  body:has(#ba-back-btn) .main-content{padding-top:42px!important}
+  body:has(#ba-back-btn) #page-content{padding-top:6px!important}
+  body:has(#ba-back-btn) .page-title{padding-left:0}
+  /* Fallback: fullscreen Home braucht KEIN extra padding */
+  body:has(#ba-back-btn) .ba-fullscreen .main-content{padding-top:0!important}
+  body:has(#ba-back-btn) .ba-fullscreen #page-content{padding-top:0!important}
 }
 
 /* Extra-kleine Screens (iPhone SE etc.) */
