@@ -1,7 +1,8 @@
 /**
- * bubble-chat-actions.js v1.0
+ * bubble-chat-actions.js v1.1
  * Quick-Reactions (Emojis) + Loeschen (einzeln + alles) fuer Bubble-Chat
  * Mobil-optimiert: Tap zeigt Aktions-Bar, kein Hover noetig
+ * v1.1: API.del() statt API.delete()
  */
 (function(){
 if(typeof BubbleAgent==='undefined'||typeof API==='undefined')return;
@@ -19,7 +20,6 @@ var REACTIONS = [
 var _origSend = BubbleAgent.send;
 BubbleAgent.send = async function(text){
     await _origSend.call(this, text);
-    // Nach dem Senden: letzte 2 Messages (user+ai) mit IDs versehen
     refreshMessageIds();
 };
 
@@ -30,13 +30,11 @@ async function refreshMessageIds(){
         var msgs = BubbleAgent._getMsgs();
         if(!msgs) return;
         var domMsgs = msgs.querySelectorAll('.ba-msg:not(.ba-typing)');
-        // Von hinten matchen (neueste)
         var apiMsgs = res.messages.slice().reverse();
         var domArr = Array.from(domMsgs).reverse();
         for(var i=0; i<Math.min(apiMsgs.length, domArr.length); i++){
             if(apiMsgs[i].id && !domArr[i].dataset.msgId){
                 domArr[i].dataset.msgId = apiMsgs[i].id;
-                // Reactions rendern
                 if(apiMsgs[i].reactions?.length){
                     renderReactions(domArr[i], apiMsgs[i].reactions);
                 }
@@ -46,7 +44,7 @@ async function refreshMessageIds(){
 }
 
 // ══════════════════════════════════════════
-// Aktions-Bar: Tap auf Nachricht zeigt Emojis + Delete
+// Aktions-Bar: Tap auf Nachricht
 // ══════════════════════════════════════════
 var activeBar = null;
 
@@ -54,17 +52,14 @@ function createActionBar(msgEl){
     closeActionBar();
     var msgId = msgEl.dataset.msgId;
     var isUser = msgEl.classList.contains('ba-msg-user');
-
     var bar = document.createElement('div');
     bar.className = 'ba-action-bar' + (isUser ? ' ba-action-bar-right' : '');
 
-    // Reactions (nur auf AI-Nachrichten)
     if(!isUser && msgId){
         REACTIONS.forEach(function(r){
             var btn = document.createElement('button');
             btn.className = 'ba-react-btn';
             btn.textContent = r.emoji;
-            btn.title = r.alias;
             btn.addEventListener('click', function(e){
                 e.stopPropagation();
                 toggleReaction(msgEl, msgId, r.alias, r.emoji);
@@ -74,12 +69,10 @@ function createActionBar(msgEl){
         });
     }
 
-    // Delete-Button
     if(msgId){
         var del = document.createElement('button');
         del.className = 'ba-react-btn ba-react-del';
         del.innerHTML = '\u{1F5D1}';
-        del.title = 'Loeschen';
         del.addEventListener('click', function(e){
             e.stopPropagation();
             deleteMessage(msgEl, msgId);
@@ -88,12 +81,10 @@ function createActionBar(msgEl){
         bar.appendChild(del);
     }
 
-    if(!bar.children.length){ return; }
+    if(!bar.children.length) return;
     msgEl.style.position = 'relative';
     msgEl.appendChild(bar);
     activeBar = bar;
-
-    // Auto-close nach 4s
     setTimeout(function(){ if(activeBar === bar) closeActionBar(); }, 4000);
 }
 
@@ -108,7 +99,7 @@ async function toggleReaction(msgEl, msgId, alias, emoji){
     var existing = msgEl.querySelector('.ba-reactions');
     var already = existing?.querySelector('[data-emoji="'+alias+'"]');
     if(already){
-        await API.delete('/bubble/chat/message/'+msgId+'/react', {emoji: alias});
+        await API.request('DELETE', '/bubble/chat/message/'+msgId+'/react', {emoji: alias});
         already.remove();
         if(existing && !existing.children.length) existing.remove();
     } else {
@@ -145,7 +136,7 @@ function renderReactions(msgEl, reactions){
 // ══════════════════════════════════════════
 async function deleteMessage(msgEl, msgId){
     try {
-        await API.delete('/bubble/chat/message/'+msgId);
+        await API.del('/bubble/chat/message/'+msgId);
         msgEl.style.transition = 'all .3s';
         msgEl.style.opacity = '0';
         msgEl.style.maxHeight = '0';
@@ -159,10 +150,9 @@ async function clearAllChat(){
     if(!confirm('Gesamten Chat-Verlauf loeschen?')) return;
     var clearMem = confirm('Auch das Gedaechtnis (was die KI ueber dich weiss) loeschen?');
     try {
-        await API.delete('/bubble/chat', { clear_memory: clearMem });
+        await API.request('DELETE', '/bubble/chat', { clear_memory: clearMem });
         var msgs = BubbleAgent._getMsgs();
         if(msgs) msgs.innerHTML = '';
-        // Greeting zurueck
         var top = document.querySelector('.ba-home-top');
         if(top) top.classList.remove('ba-top-compact');
         if(typeof Toast!=='undefined') Toast.success('Chat geloescht');
@@ -174,13 +164,10 @@ async function clearAllChat(){
 // ══════════════════════════════════════════
 document.addEventListener('click', function(e){
     var msg = e.target.closest('.ba-msg');
-    // Klick ausserhalb -> schliessen
     if(!msg || msg.classList.contains('ba-typing')){
         closeActionBar(); return;
     }
-    // Nicht auf Links/Buttons reagieren
     if(e.target.closest('a,button,.ba-react-btn,.ba-choice-btn,.ba-reactions')) return;
-    // Nur Messages mit ID
     if(msg.dataset.msgId) createActionBar(msg);
 }, true);
 
@@ -202,7 +189,7 @@ BubbleAgent.renderHome = function(){
 };
 
 // ══════════════════════════════════════════
-// History-Load-Patch: IDs aus Server-Response speichern
+// History-Load: IDs aus Server-Response
 // ══════════════════════════════════════════
 var _obs2 = new MutationObserver(function(muts){
     for(var i=0; i<muts.length; i++){
