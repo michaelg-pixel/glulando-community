@@ -1,12 +1,9 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v2.7
- * v2.7: + Intent-Router (navigate, quiz, summarize, recommend etc.)
+ * glulando.de — Bubble Chat Controller v2.8
+ * v2.8: Fix ?? in string interpolation (PHP syntax error)
+ * v2.7: + Intent-Router
  * v2.6: + MultiLanguage auto-detect
- * v2.5: + BuddyMatch + pending buddies
- * v2.4: + OnboardingPromptHelper
- * v2.3: + ProductRecommendation
- * v2.0: + Mood-Detection, Churn-Alert
  */
 
 namespace Glulando\Controllers;
@@ -82,7 +79,8 @@ class BubbleChatController
 
         $context = $input['context'] ?? [];
         if (!empty($context['page_content'])) {
-            $systemPrompt .= "\n\nSEITE ({$context['type'] ?? '?'}):\n" . mb_substr(strip_tags($context['page_content']), 0, 3000);
+            $ctxType = $context['type'] ?? '?';
+            $systemPrompt .= "\n\nSEITE ({$ctxType}):\n" . mb_substr(strip_tags($context['page_content']), 0, 3000);
         }
 
         $fullHistory = $this->ai->getChatHistory($wid, $user->sub, 'coach', 20);
@@ -126,14 +124,9 @@ class BubbleChatController
         $p[] = "Du bist {$name} — persoenlicher Coach. Sprich als {$name}. Deutsch, du/dein.\nStil: {$styleI}";
         if (!empty($coach['persona'])) $p[] = "PERSOENLICHKEIT:\n" . $coach['persona'];
         if (!empty($coach['base_prompt'])) $p[] = $coach['base_prompt'];
-
-        // Intent-Router (hoechste Prioritaet nach Identitaet)
         if (!empty($intentHint)) $p[] = $intentHint;
-
-        // Multi-Language
         $langHint = MultiLanguageService::getPromptHint($lang, 'de');
         if ($langHint) $p[] = $langHint;
-
         if (!empty($mood['prompt_hint'])) $p[] = $mood['prompt_hint'];
         if (!empty($buddyBlock)) $p[] = $buddyBlock;
         try { $pb = BubbleEnhancements::getPendingBuddies($wid, $userId); if ($pb) $p[] = $pb; } catch (\Exception $e) {}
@@ -141,13 +134,12 @@ class BubbleChatController
         try { $lb = (new AgentLearningService())->getPromptBlock($wid); if ($lb) $p[] = $lb; } catch (\Exception $e) {}
         try { $sb = (new SessionContextService())->getPromptBlock($userId, $wid); if ($sb) $p[] = $sb; } catch (\Exception $e) {}
         try { $mb = (new MemberContextService())->getContextBlock($userId, $wid); if ($mb) $p[] = $mb; } catch (\Exception $e) {}
-
         if ($rec && !in_array($mood['mood'], ['churn','frustration'])) {
             $p[] = (new ProductRecommendationService())->getRecommendationPromptBlock($rec);
         }
-
         $un = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$userId]);
-        $p[] = "Sprichst mit: " . ($un->first_name ?? $un->name ?? 'User') . ". Mit Namen ansprechen.";
+        $userName = $un->first_name ?? $un->name ?? 'User';
+        $p[] = "Sprichst mit: {$userName}. Mit Namen ansprechen.";
         $p[] = "Credits: " . $this->credits->getBalance($userId, $wid);
         $p[] = "REGELN:\n- Kurz (100-250 Woerter), Chat.\n- Konkrete naechste Schritte.\n- Lektionen mit Titel.\n- Ehrlich.\n- Credits nur wenn gefragt oder <5.";
         return implode("\n\n---\n\n", $p);
