@@ -1,4 +1,4 @@
-/* Bubble Agent CSS v6.2 — Quick Action Menu (+) */
+/* Bubble Agent CSS v6.3 — Dark + button, Back-to-Bubble */
 
 .ba-hide{display:none!important}
 .ba-hidden{display:none!important}
@@ -44,25 +44,41 @@
 .ba-home::before{content:'';position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(rgba(100,150,255,0.04) 1px,transparent 1px),linear-gradient(90deg,rgba(100,150,255,0.04) 1px,transparent 1px);background-size:40px 40px}
 .ba-home>*{position:relative;z-index:2}
 
-/* Top bar — theme + quick action */
+/* Topbar */
 .ba-topbar-home{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:14px 16px;z-index:10}
-.ba-theme-toggle,.ba-quick-toggle{width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,0.06);background:rgba(15,17,32,0.5);cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;transition:all .3s;backdrop-filter:blur(8px);color:rgba(200,215,255,0.5)}
-.ba-theme-toggle:hover,.ba-quick-toggle:hover{background:rgba(100,150,255,0.1);border-color:rgba(100,150,255,0.3);transform:scale(1.08);color:#fff}
+.ba-theme-toggle,.ba-quick-toggle{width:40px;height:40px;border-radius:50%;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;transition:all .3s;backdrop-filter:blur(8px);
+  border:1px solid rgba(100,150,255,0.08);background:rgba(8,10,20,0.7);color:rgba(100,150,255,0.4)}
+.ba-theme-toggle:hover,.ba-quick-toggle:hover{background:rgba(100,150,255,0.08);border-color:rgba(100,150,255,0.25);transform:scale(1.08);color:rgba(100,150,255,0.8)}
 .ba-quick-toggle{font-size:22px;font-weight:300;transition:transform .3s,background .3s}
-.ba-quick-toggle.ba-active{transform:rotate(45deg);background:rgba(100,150,255,0.15);border-color:rgba(100,150,255,0.4);color:#fff}
+.ba-quick-toggle.ba-active{transform:rotate(45deg);background:rgba(100,150,255,0.12);border-color:rgba(100,150,255,0.3);color:#7BA0FF}
 
-/* Quick Action Grid Menu */
+/* Quick Menu */
 .ba-quick-menu{position:absolute;top:64px;right:16px;z-index:20;
-  background:rgba(12,14,28,0.95);border:1px solid rgba(100,150,255,0.1);border-radius:16px;
+  background:rgba(8,10,20,0.95);border:1px solid rgba(100,150,255,0.08);border-radius:16px;
   padding:12px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;
-  max-width:320px;backdrop-filter:blur(16px);box-shadow:0 16px 40px rgba(0,0,0,0.5);
+  max-width:320px;backdrop-filter:blur(16px);box-shadow:0 16px 40px rgba(0,0,0,0.6);
   animation:baMenuIn .2s ease}
 @keyframes baMenuIn{from{opacity:0;transform:translateY(-8px) scale(.95)}to{opacity:1;transform:none}}
 .ba-qm-item{display:flex;flex-direction:column;align-items:center;gap:4px;
   padding:10px 6px;border-radius:12px;background:none;border:1px solid transparent;
-  cursor:pointer;transition:all .2s;color:rgba(200,215,255,0.6);font-size:11px;font-weight:500}
-.ba-qm-item:hover{background:rgba(100,150,255,0.08);border-color:rgba(100,150,255,0.15);color:#fff}
+  cursor:pointer;transition:all .2s;color:rgba(200,215,255,0.5);font-size:11px;font-weight:500}
+.ba-qm-item:hover{background:rgba(100,150,255,0.06);border-color:rgba(100,150,255,0.12);color:#8BA5FF}
 .ba-qm-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:80px}
+
+/* ===== BACK TO BUBBLE BUTTON (Feature pages) ===== */
+#ba-back-btn{position:fixed;top:14px;left:14px;z-index:9998;display:flex;align-items:center;gap:8px;
+  padding:8px 16px 8px 12px;border-radius:999px;cursor:pointer;transition:all .3s;
+  background:rgba(8,10,20,0.8);border:1px solid rgba(100,150,255,0.1);
+  color:rgba(200,215,255,0.5);font-size:13px;font-weight:500;backdrop-filter:blur(12px);
+  box-shadow:0 4px 16px rgba(0,0,0,0.3);animation:baBackIn .3s ease}
+@keyframes baBackIn{from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:none}}
+#ba-back-btn:hover{background:rgba(100,150,255,0.1);border-color:rgba(100,150,255,0.3);color:#8BA5FF;box-shadow:0 4px 24px rgba(100,150,255,0.1)}
+#ba-back-btn .ba-back-arrow{font-size:16px;line-height:1}
+#ba-back-btn .ba-back-dot{width:8px;height:8px;border-radius:50%;background:rgba(100,150,255,0.5);animation:baBackDot 2s ease-in-out infinite}
+@keyframes baBackDot{0%,100%{box-shadow:0 0 4px rgba(100,150,255,0.2)}50%{box-shadow:0 0 12px rgba(100,150,255,0.6)}}
+body:not(.dark) #ba-back-btn{background:rgba(255,255,255,0.9);border-color:rgba(59,108,245,0.1);color:#3b6cf5;box-shadow:0 4px 16px rgba(0,0,0,0.06)}
+body:not(.dark) #ba-back-btn:hover{background:#fff;border-color:rgba(59,108,245,0.3)}
+body:not(.dark) #ba-back-btn .ba-back-dot{background:rgba(59,108,245,0.5)}
 
 .ba-home-top{flex-shrink:0;display:flex;flex-direction:column;align-items:center;padding-top:6vh;gap:10px}
 .ba-circle-home{width:150px;height:150px;flex-shrink:0}
@@ -133,12 +149,12 @@ body:not(.dark) .ba-chip{background:rgba(255,255,255,0.85);border-color:rgba(59,
 body:not(.dark) .ba-input-bar{background:rgba(255,255,255,0.9);border-color:rgba(59,108,245,0.08);box-shadow:0 4px 20px rgba(0,0,0,0.04)}
 body:not(.dark) .ba-input-bar input{color:#1a1d2e}
 body:not(.dark) .ba-input-bar input::placeholder{color:#8891a5}
-body:not(.dark) .ba-msg-ai{background:#fff;border-color:rgba(59,108,245,0.06);color:#2a2d3e;box-shadow:0 2px 8px rgba(0,0,0,0.04)}
+body:not(.dark) .ba-msg-ai{background:#fff;border-color:rgba(59,108,245,0.06);color:#2a2d3e}
 body:not(.dark) .ba-msg strong{color:#3b6cf5}
 body:not(.dark) .ba-choice-ki{background:linear-gradient(135deg,#3b6cf5,#5b4cf5)}
 body:not(.dark) .ba-choice-manual{background:rgba(59,108,245,0.06);color:#3b6cf5;border:1px solid rgba(59,108,245,0.15)}
-body:not(.dark) .ba-theme-toggle,.ba-quick-toggle{background:rgba(255,255,255,0.8);border-color:rgba(0,0,0,0.06);color:#3b6cf5}
-body:not(.dark) .ba-quick-menu{background:rgba(255,255,255,0.95);border-color:rgba(59,108,245,0.1);box-shadow:0 16px 40px rgba(0,0,0,0.1)}
+body:not(.dark) .ba-theme-toggle,body:not(.dark) .ba-quick-toggle{background:rgba(255,255,255,0.85);border-color:rgba(59,108,245,0.08);color:#3b6cf5}
+body:not(.dark) .ba-quick-menu{background:rgba(255,255,255,0.95);border-color:rgba(59,108,245,0.08)}
 body:not(.dark) .ba-qm-item{color:#3b6cf5}
 body:not(.dark) .ba-qm-item:hover{background:rgba(59,108,245,0.06)}
 
@@ -155,4 +171,5 @@ body:not(.dark) .ba-qm-item:hover{background:rgba(59,108,245,0.06)}
   .ba-circle-feat{width:48px;height:48px}
   .ba-circle-feat .ba-initials{font-size:15px}
   .ba-panel{width:calc(100vw - 20px);right:-6px;bottom:60px;max-height:70vh}
+  #ba-back-btn{padding:7px 12px 7px 10px;font-size:12px}
 }
