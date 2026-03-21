@@ -1,7 +1,7 @@
 /**
- * glulando — Agent Bubble v2.0
- * State Machine, Coach Avatar, 8 Zustaende, 3 UI-Modi
- * Max 300 Zeilen — Chat-Logik in separater Datei
+ * glulando — Agent Bubble v2.1
+ * v2.1: /bubble/message (Coach-Persona + RAG), page_content scraping
+ * v2.0: State Machine, Coach Avatar, 8 Zustaende, 3 UI-Modi
  */
 
 const BubbleAgent = {
@@ -13,7 +13,6 @@ const BubbleAgent = {
 
     STATES: ['idle','listening','thinking','planning','speaking','acting','success','proactive'],
 
-    /** Set bubble state with animation */
     setState(s) {
         if (!this.STATES.includes(s)) return;
         const circle = document.querySelector('.bubble-circle');
@@ -23,7 +22,6 @@ const BubbleAgent = {
         this.state = s;
     },
 
-    /** Set UI mode: 'home' or 'feature' */
     setMode(m) {
         const wrap = document.getElementById('gl-bubble-wrap');
         if (!wrap) return;
@@ -32,7 +30,6 @@ const BubbleAgent = {
         this.mode = m;
     },
 
-    /** Load coach config from webapp data */
     async loadCoach() {
         try {
             const r = await API.get('/bubble/config');
@@ -48,7 +45,6 @@ const BubbleAgent = {
         } catch(_) {}
     },
 
-    /** Build avatar HTML */
     avatarHTML(size) {
         const bg = this.coach.color || 'var(--bubble-idle)';
         if (this.coach.avatar) {
@@ -58,7 +54,6 @@ const BubbleAgent = {
         return `<div class="bubble-initials" style="background:${bg};width:${size}px;height:${size}px">${H.esc(this.coach.initials)}</div>`;
     },
 
-    /** Render the full bubble DOM */
     render() {
         if (document.getElementById('gl-bubble-wrap')) return;
         const coachName = this.coach.name || 'KI-Coach';
@@ -87,7 +82,7 @@ const BubbleAgent = {
                 </div>
                 <div class="bubble-quick-actions" id="gl-bubble-actions"></div>
                 <div class="bubble-messages" id="gl-bubble-msgs">
-                    <div class="bubble-msg bubble-msg-ai">Hey! Ich bin ${H.esc(coachName)}. Wie kann ich dir helfen? 😊</div>
+                    <div class="bubble-msg bubble-msg-ai">Hey! Ich bin ${H.esc(coachName)}. Wie kann ich dir helfen?</div>
                 </div>
                 <div class="bubble-input-row">
                     <input id="gl-bubble-input" placeholder="Frag mich was..." autocomplete="off"/>
@@ -99,17 +94,6 @@ const BubbleAgent = {
         if (this.coach.color) wrap.style.setProperty('--bubble-color', this.coach.color);
         this.bindEvents();
         this.initialized = true;
-    },
-
-    /** Update avatar sizes when mode changes */
-    updateAvatarSize() {
-        const circle = document.getElementById('gl-bubble-circle');
-        if (!circle) return;
-        const imgs = circle.querySelectorAll('.bubble-avatar');
-        const inits = circle.querySelectorAll('.bubble-initials');
-        const size = this.mode === 'home' ? 130 : 52;
-        imgs.forEach(i => { i.style.width = size+'px'; i.style.height = size+'px'; });
-        inits.forEach(i => { i.style.width = size+'px'; i.style.height = size+'px'; });
     },
 
     togglePanel() {
@@ -126,7 +110,6 @@ const BubbleAgent = {
         }
     },
 
-    /** Show badge for proactive messages */
     showBadge(count) {
         const b = document.getElementById('gl-bubble-badge');
         if (!b) return;
@@ -134,11 +117,6 @@ const BubbleAgent = {
         this.setState('proactive');
     },
 
-    hideBadge() {
-        this.setState('idle');
-    },
-
-    /** Add message to chat */
     addMessage(html, type) {
         const msgs = document.getElementById('gl-bubble-msgs');
         if (!msgs) return;
@@ -156,19 +134,38 @@ const BubbleAgent = {
         return div;
     },
 
-    /** Get page context for the chat API */
     getPageContext() {
         const p = location.pathname;
-        if (p.startsWith('/courses/')) return { type:'course', icon:'&#128218;' };
-        if (p === '/courses') return { type:'courses', icon:'&#128218;' };
-        if (p.startsWith('/webinars/')) return { type:'webinar', icon:'&#127909;' };
-        if (p === '/feed') return { type:'community', icon:'&#128101;' };
-        if (p === '/credits') return { type:'credits', icon:'&#128142;' };
-        if (p.startsWith('/p/')) return { type:'landing_page', icon:'&#128196;', slug: p.replace('/p/','') };
-        return { type:'general', icon:'&#128172;' };
+        if (p.startsWith('/courses/')) return { type:'course' };
+        if (p === '/courses') return { type:'courses' };
+        if (p.startsWith('/webinars/')) return { type:'webinar' };
+        if (p === '/feed') return { type:'community' };
+        if (p === '/credits') return { type:'credits' };
+        if (p.startsWith('/p/')) return { type:'landing_page', slug: p.replace('/p/','') };
+        return { type:'general' };
     },
 
-    /** Update quick action chips */
+    /** Scrape visible page content for context */
+    getPageContent() {
+        const MAX = 3000, parts = [], seen = new Set();
+        const add = (t, max) => {
+            const c = (t||'').replace(/\s+/g,' ').trim();
+            if (c.length < 5 || seen.has(c)) return;
+            seen.add(c); parts.push(c.substring(0, max || 300));
+        };
+        const title = document.querySelector('h1,.hero-title,.page-title');
+        if (title && !title.closest('#gl-bubble-wrap')) add('TITEL: ' + title.textContent, 200);
+        document.querySelectorAll('h2,h3').forEach(h => {
+            if (!h.closest('#gl-bubble-wrap')) add(h.tagName + ': ' + h.textContent, 200);
+        });
+        document.querySelectorAll('p,.text-content,.description').forEach(el => {
+            if (!el.closest('#gl-bubble-wrap') && !el.closest('nav,footer'))
+                add(el.textContent, 300);
+        });
+        let result = parts.join('\n');
+        return result.length > MAX ? result.substring(0, MAX) : (result || null);
+    },
+
     updateQuickActions() {
         const el = document.getElementById('gl-bubble-actions');
         if (!el) return;
@@ -181,7 +178,7 @@ const BubbleAgent = {
 
     actionsFor(type) {
         const base = [
-            { label:'&#128172; Frage stellen', msg:'Ich habe eine Frage' },
+            { label:'&#128172; Frage', msg:'Ich habe eine Frage' },
             { label:'&#128161; Tipp', msg:'Gib mir einen Tipp fuer heute' }
         ];
         switch(type) {
@@ -191,13 +188,16 @@ const BubbleAgent = {
             ];
             case 'landing_page': return [
                 { label:'&#128269; Analyse', msg:'Analysiere diese Seite' },
-                { label:'&#127919; CTA verbessern', msg:'Wie kann ich den CTA verbessern?' }, ...base
+                { label:'&#127919; CTA', msg:'Wie kann ich den CTA verbessern?' }, ...base
+            ];
+            case 'community': return [
+                { label:'&#128172; Post-Idee', msg:'Hilf mir einen Community-Post zu schreiben' }, ...base
             ];
             default: return base;
         }
     },
 
-    /** Send a message */
+    /** Send message to /bubble/message (Coach-Persona + RAG) */
     async send(text) {
         if (!text?.trim() || this._sending) return;
         const input = document.getElementById('gl-bubble-input');
@@ -209,11 +209,20 @@ const BubbleAgent = {
 
         try {
             const ctx = this.getPageContext();
-            const body = { message: text, agent:'coach',
-                context: { type:ctx.type, page:location.pathname, page_title:document.title } };
+            const body = {
+                message: text,
+                context: {
+                    type: ctx.type,
+                    page: location.pathname,
+                    page_title: document.title,
+                    page_content: this.getPageContent() || ''
+                }
+            };
             if (ctx.slug) body.context.page_slug = ctx.slug;
-            const res = await API.post('/chat/message', body);
+
+            const res = await API.post('/bubble/message', body);
             document.getElementById('gl-bubble-typing')?.remove();
+
             if (res?.message) {
                 this.setState('speaking');
                 const html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
@@ -254,7 +263,6 @@ const BubbleAgent = {
         this.state = 'idle';
     },
 
-    /** Auto-init on route change */
     async checkRoute() {
         const path = location.pathname;
         const isAuth = !!State.token;
@@ -275,7 +283,6 @@ const BubbleAgent = {
     }
 };
 
-/* Hook into Router */
 const _origResolve2 = Router.resolve.bind(Router);
 Router.resolve = async function() {
     await _origResolve2();
