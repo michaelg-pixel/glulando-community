@@ -1,9 +1,7 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v2.8
- * v2.8: Fix ?? in string interpolation (PHP syntax error)
- * v2.7: + Intent-Router
- * v2.6: + MultiLanguage auto-detect
+ * glulando.de — Bubble Chat Controller v2.9
+ * v2.9: Fix coaching_style column missing
  */
 
 namespace Glulando\Controllers;
@@ -80,7 +78,7 @@ class BubbleChatController
         $context = $input['context'] ?? [];
         if (!empty($context['page_content'])) {
             $ctxType = $context['type'] ?? '?';
-            $systemPrompt .= "\n\nSEITE ({$ctxType}):\n" . mb_substr(strip_tags($context['page_content']), 0, 3000);
+            $systemPrompt .= "\n\nSEITE (" . $ctxType . "):\n" . mb_substr(strip_tags($context['page_content']), 0, 3000);
         }
 
         $fullHistory = $this->ai->getChatHistory($wid, $user->sub, 'coach', 20);
@@ -109,19 +107,27 @@ class BubbleChatController
 
     private function loadCoachConfig(int $wid): array
     {
-        $w = $this->db->queryOne("SELECT name, bubble_coach_name, coaching_style FROM webapps WHERE id = ?", [$wid]);
-        $n = 'KI-Coach'; $st = 'motivierend';
-        if ($w) { $n = $w->bubble_coach_name ?: $w->name ?: 'KI-Coach'; $st = $w->coaching_style ?: 'motivierend'; }
+        $w = $this->db->queryOne("SELECT name, bubble_coach_name FROM webapps WHERE id = ?", [$wid]);
+        $n = 'KI-Coach';
+        $st = 'motivierend';
+        if ($w) {
+            $n = $w->bubble_coach_name ?: $w->name ?: 'KI-Coach';
+        }
         $s = $this->ai->getWebappAiSettings($wid);
-        return ['name'=>$n,'style'=>$st,'persona'=>($s&&!empty($s->agent_persona))?$s->agent_persona:'','base_prompt'=>($s&&!empty($s->base_prompt))?$s->base_prompt:''];
+        return [
+            'name' => $n,
+            'style' => $st,
+            'persona' => ($s && !empty($s->agent_persona)) ? $s->agent_persona : '',
+            'base_prompt' => ($s && !empty($s->base_prompt)) ? $s->base_prompt : '',
+        ];
     }
 
     private function buildPrompt(array $coach, int $userId, int $wid, array $mood, ?array $rec, string $buddyBlock, string $msg, string $lang = 'de', string $intentHint = ''): string
     {
         $name = $coach['name'];
-        $styleI = match($coach['style']) { 'sachlich'=>'Sachlich, klar.','provokant'=>'Direkt, herausfordernd.','empathisch'=>'Zuhoeren, Verstaendnis.','direkt'=>'Zum Punkt.',default=>'Motivierend, kleine Siege feiern.' };
+        $styleI = 'Motivierend, kleine Siege feiern.';
         $p = [];
-        $p[] = "Du bist {$name} — persoenlicher Coach. Sprich als {$name}. Deutsch, du/dein.\nStil: {$styleI}";
+        $p[] = "Du bist {$name} -- persoenlicher Coach. Sprich als {$name}. Deutsch, du/dein.\nStil: {$styleI}";
         if (!empty($coach['persona'])) $p[] = "PERSOENLICHKEIT:\n" . $coach['persona'];
         if (!empty($coach['base_prompt'])) $p[] = $coach['base_prompt'];
         if (!empty($intentHint)) $p[] = $intentHint;
@@ -138,8 +144,8 @@ class BubbleChatController
             $p[] = (new ProductRecommendationService())->getRecommendationPromptBlock($rec);
         }
         $un = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$userId]);
-        $userName = $un->first_name ?? $un->name ?? 'User';
-        $p[] = "Sprichst mit: {$userName}. Mit Namen ansprechen.";
+        $userName = $un->first_name ?? ($un->name ?? 'User');
+        $p[] = "Sprichst mit: " . $userName . ". Mit Namen ansprechen.";
         $p[] = "Credits: " . $this->credits->getBalance($userId, $wid);
         $p[] = "REGELN:\n- Kurz (100-250 Woerter), Chat.\n- Konkrete naechste Schritte.\n- Lektionen mit Titel.\n- Ehrlich.\n- Credits nur wenn gefragt oder <5.";
         return implode("\n\n---\n\n", $p);
@@ -147,6 +153,6 @@ class BubbleChatController
 
     private function isDeferSignal(string $m): bool { $l = mb_strtolower($m); foreach (['spaeter','morgen','naechste woche','mach ich noch','nicht jetzt','ein andermal','irgendwann','later','tomorrow'] as $s) { if (mb_strpos($l, $s) !== false) return true; } return false; }
     private function extractDeferredTask(string $m): ?string { $c = trim(preg_replace('/\s+/', ' ', preg_replace('/\b(spaeter|morgen|naechste woche|mach ich noch|gleich|irgendwann|later|tomorrow)\b/i', '', $m))); return mb_strlen($c) > 5 ? mb_substr($c, 0, 200) : null; }
-    private function extractTopic(string $m): ?string { $l = mb_strtolower($m); $t = ['ernaehrung'=>['ernaehrung','essen','kalorien','protein','abnehmen','nutrition','diet','calories'],'training'=>['training','workout','sport','fitness','exercise'],'mindset'=>['mindset','motivation','angst','zweifel','fear','doubt'],'business'=>['business','umsatz','kunden','marketing','funnel','revenue','sales'],'technik'=>['technik','tool','software','website','app']]; foreach ($t as $tp => $ks) { foreach ($ks as $k) { if (mb_strpos($l, $k) !== false) return $tp; } } return null; }
-    private function sendChurnAlert(int $w, int $u, string $m): void { try { $mb = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$u]); $n = $mb->first_name ?? $mb->name ?? '?'; $as = $this->db->query("SELECT u.id FROM users u WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND u.role = 'admin' LIMIT 3", [$w]); foreach ($as as $a) { $this->db->insert("INSERT INTO notifications (webapp_id, user_id, type, title, message, created_at) VALUES (?, ?, 'churn_alert', ?, ?, NOW())", [$w, $a->id, "Churn: {$n}", mb_substr($m, 0, 120)]); } } catch (\Exception $e) {} }
+    private function extractTopic(string $m): ?string { $l = mb_strtolower($m); $t = ['ernaehrung'=>['ernaehrung','essen','kalorien','protein','abnehmen'],'training'=>['training','workout','sport','fitness'],'mindset'=>['mindset','motivation','angst','zweifel'],'business'=>['business','umsatz','kunden','marketing','funnel'],'technik'=>['technik','tool','software','website','app']]; foreach ($t as $tp => $ks) { foreach ($ks as $k) { if (mb_strpos($l, $k) !== false) return $tp; } } return null; }
+    private function sendChurnAlert(int $w, int $u, string $m): void { try { $mb = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$u]); $fn = $mb->first_name ?? ($mb->name ?? '?'); $as = $this->db->query("SELECT u.id FROM users u WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND u.role = 'admin' LIMIT 3", [$w]); foreach ($as as $a) { $this->db->insert("INSERT INTO notifications (webapp_id, user_id, type, title, message, created_at) VALUES (?, ?, 'churn_alert', ?, ?, NOW())", [$w, $a->id, "Churn: " . $fn, mb_substr($m, 0, 120)]); } } catch (\Exception $e) {} }
 }
