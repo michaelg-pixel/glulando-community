@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v3.1
+ * glulando.de — Bubble Chat Controller v3.2
+ * v3.2: + Uhrzeit/Wochentag im Prompt + RAG-Wissenshinweis
  * v3.1: + Letzte Members, Landing Pages, Spaces im Admin-Block + Seiten-Kontext
  * v3.0: Admin-Dashboard-Daten im System-Prompt
  */
@@ -197,6 +198,17 @@ class BubbleChatController
         } catch (\Exception $e) { return ''; }
     }
 
+    /** Aktuelle Uhrzeit + Wochentag (Europe/Berlin) */
+    private function getTimeBlock(): string
+    {
+        $days = ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'];
+        $months = ['Januar','Februar','Maerz','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+        $now = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
+        $day = $days[(int)$now->format('w')];
+        $month = $months[(int)$now->format('n') - 1];
+        return "AKTUELLE ZEIT: {$day}, " . $now->format('d') . ". {$month} " . $now->format('Y') . ", " . $now->format('H:i') . " Uhr (Europe/Berlin). Wenn jemand nach der Uhrzeit, dem Datum oder dem Wochentag fragt, nutze diese Info.";
+    }
+
     private function buildPrompt(array $coach, int $userId, int $wid, array $mood, ?array $rec, string $buddyBlock, string $msg, string $lang = 'de', string $intentHint = '', string $userRole = 'member'): string
     {
         $name = $coach['name'];
@@ -240,10 +252,13 @@ class BubbleChatController
         $p[] = "Sprichst mit: " . $userName . ($isAdmin ? " (Admin)" : "") . ". Mit Namen ansprechen.";
         $p[] = "Credits: " . $this->credits->getBalance($userId, $wid);
 
+        // Uhrzeit + Wochentag
+        $p[] = $this->getTimeBlock();
+
         if ($isAdmin) {
-            $p[] = "REGELN:\n- Kurz und praezise, Chat-Format.\n- Nutze Plattform-Daten + Seiteninhalt fuer konkrete Antworten.\n- Nenne exakte Zahlen bei Statistik-Fragen.\n- Analysiere den Seiteninhalt wenn der Admin fragt was er sieht.\n- Schlage proaktiv naechste Schritte vor.\n- Du kannst alles analysieren: Members, Kurse, Landing Pages, Funnels, Credits, Posts.";
+            $p[] = "REGELN:\n- Kurz und praezise, Chat-Format.\n- Nutze Plattform-Daten + Seiteninhalt fuer konkrete Antworten.\n- Nenne exakte Zahlen bei Statistik-Fragen.\n- Analysiere den Seiteninhalt wenn der Admin fragt was er sieht.\n- Schlage proaktiv naechste Schritte vor.\n- Du kannst alles analysieren: Members, Kurse, Landing Pages, Funnels, Credits, Posts.\n- Wenn Expertenwissen aus der Wissensdatenbank vorhanden ist, nutze es aktiv und bevorzugt.\n- Du lernst aus frueheren Gespraechen und merkst dir wichtige Infos.";
         } else {
-            $p[] = "REGELN:\n- Kurz (100-250 Woerter), Chat.\n- Konkrete naechste Schritte.\n- Lektionen mit Titel.\n- Ehrlich.\n- Credits nur wenn gefragt oder <5.";
+            $p[] = "REGELN:\n- Kurz (100-250 Woerter), Chat.\n- Konkrete naechste Schritte.\n- Lektionen mit Titel.\n- Ehrlich.\n- Credits nur wenn gefragt oder <5.\n- Wenn Expertenwissen aus der Wissensdatenbank vorhanden ist, nutze es als primaere Quelle fuer deine Antworten.\n- Du lernst aus jedem Gespraech dazu und passt dich an.";
         }
 
         return implode("\n\n---\n\n", $p);
