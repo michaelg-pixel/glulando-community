@@ -1,40 +1,82 @@
 /**
- * glulando — Agent Bubble v3.5 — Smart Intent Matching
+ * glulando — Agent Bubble v3.6 — Smart intents + direct actions
  */
 const BubbleAgent = {
     state:'idle',mode:'feature',panelOpen:false,initialized:false,_sending:false,
     coach:{name:null,avatar:null,color:null,initials:'KI'},
     STATES:['idle','listening','thinking','planning','speaking','acting','success','proactive'],
 
-    // Smart intent: keyword groups → action
+    // Intent rules — ORDER MATTERS (specific first, generic last)
     INTENT_RULES:[
-        {keywords:['webinar'],action:{type:'wizard',fn:'WebinarWizard'}},
-        {keywords:['kurs','course','videokurs'],action:{type:'wizard',fn:'CourseWizard'}},
-        {keywords:['vsl'],action:{type:'wizard',fn:'VslWizard'}},
-        {keywords:['landing page','landingpage'],action:{type:'wizard',fn:'LandingWizard'}},
-        {keywords:['funnel'],action:{type:'route',to:'/admin/funnels'}},
-        {keywords:['mitglieder','member'],action:{type:'route',to:'/admin/members'}},
+        // Direct actions (popups, file uploads)
+        {keywords:['avatar hochladen','bubble bild','profilbild hochladen','avatar aendern','bubble avatar'],action:{type:'action',fn:'uploadBubbleAvatar'}},
+        {keywords:['bubble einstellung','bubble konfig'],action:{type:'route',to:'/admin/bubble-settings'}},
+
+        // Wizards (KI) — only when "ki" or no "manuell" specified
+        {keywords:['webinar mit ki','ki webinar','webinar ki erstellen'],action:{type:'wizard',fn:'WebinarWizard'}},
+        {keywords:['kurs mit ki','ki kurs','kurs ki erstellen'],action:{type:'wizard',fn:'CourseWizard'}},
+        {keywords:['vsl mit ki','ki vsl'],action:{type:'wizard',fn:'VslWizard'}},
+        {keywords:['landing page mit ki','ki landing'],action:{type:'wizard',fn:'LandingWizard'}},
+
+        // Manual create → go to list/create page
+        {keywords:['webinar manuell','manuelles webinar','webinar anlegen'],action:{type:'route',to:'/admin/webinars'}},
+        {keywords:['kurs manuell','manuellen kurs','kurs anlegen'],action:{type:'route',to:'/admin/courses'}},
+        {keywords:['vsl erstellen','vsl anlegen','neues vsl'],action:{type:'route',to:'/admin/vsls'}},
+        {keywords:['landing page erstellen','landingpage erstellen'],action:{type:'route',to:'/admin/landing-pages'}},
+
+        // Generic "erstellen" → opens wizard (KI default)
+        {keywords:['webinar erstellen','neues webinar'],action:{type:'wizard',fn:'WebinarWizard'}},
+        {keywords:['kurs erstellen','neuen kurs'],action:{type:'wizard',fn:'CourseWizard'}},
+        {keywords:['funnel erstellen','neuen funnel'],action:{type:'route',to:'/admin/funnels'}},
+
+        // Navigation
+        {keywords:['mitglieder','member liste'],action:{type:'route',to:'/admin/members'}},
         {keywords:['analytics','statistik'],action:{type:'route',to:'/admin/analytics'}},
-        {keywords:['meine kurse','kurse anzeigen','kurse zeigen'],action:{type:'route',to:'/admin/courses'}},
-        {keywords:['community','feed'],action:{type:'route',to:'/feed'}},
-        {keywords:['wissensdatenbank','rag','knowledge'],action:{type:'route',to:'/admin/rag'}},
-        {keywords:['contentflow','content plan','content kalender'],action:{type:'route',to:'/admin/content'}},
+        {keywords:['meine kurse','kurse anzeigen'],action:{type:'route',to:'/admin/courses'}},
         {keywords:['meine webinare','webinare anzeigen'],action:{type:'route',to:'/admin/webinars'}},
+        {keywords:['community','feed oeffnen'],action:{type:'route',to:'/feed'}},
+        {keywords:['wissensdatenbank','rag','knowledge'],action:{type:'route',to:'/admin/rag'}},
+        {keywords:['contentflow','content plan'],action:{type:'route',to:'/admin/content'}},
         {keywords:['einstellung'],action:{type:'route',to:'/admin/settings'}},
         {keywords:['credit'],action:{type:'route',to:'/admin/credits'}},
-        {keywords:['bubble einstellung'],action:{type:'route',to:'/admin/bubble-settings'}},
         {keywords:['support','ticket'],action:{type:'route',to:'/admin/support'}},
         {keywords:['push','benachrichtigung'],action:{type:'route',to:'/admin/push'}},
         {keywords:['branding'],action:{type:'route',to:'/admin/branding'}},
         {keywords:['quiz'],action:{type:'route',to:'/admin/quizzes'}},
         {keywords:['coaching'],action:{type:'route',to:'/admin/coaching'}},
         {keywords:['booking','termin'],action:{type:'route',to:'/admin/booking'}},
-        {keywords:['referral','empfehlung'],action:{type:'route',to:'/admin/referral'}},
-        {keywords:['gamification','punkte'],action:{type:'route',to:'/admin/gamification'}},
-        {keywords:['telefonie','anruf'],action:{type:'route',to:'/admin/telephony'}},
+        {keywords:['referral'],action:{type:'route',to:'/admin/referral'}},
+        {keywords:['gamification'],action:{type:'route',to:'/admin/gamification'}},
+        {keywords:['telefonie'],action:{type:'route',to:'/admin/telephony'}},
         {keywords:['spaces'],action:{type:'route',to:'/admin/spaces'}},
         {keywords:['domain'],action:{type:'route',to:'/admin/domains'}},
+        {keywords:['funnel'],action:{type:'route',to:'/admin/funnels'}},
+        {keywords:['dashboard','startseite','zurueck'],action:{type:'route',to:'/admin'}},
     ],
+
+    // Direct action handlers
+    ACTIONS:{
+        uploadBubbleAvatar:function(){
+            var inp=document.createElement('input');
+            inp.type='file';inp.accept='image/jpeg,image/png,image/gif,image/webp';
+            inp.onchange=async function(){
+                var file=inp.files[0];if(!file)return;
+                if(file.size>2*1024*1024){Toast?.error?.('Max 2 MB');return}
+                Toast?.info?.('Avatar wird hochgeladen...');
+                var fd=new FormData();fd.append('file',file);
+                try{
+                    var res=await fetch(API.base+'/admin/bubble/avatar',{method:'POST',headers:{'Authorization':'Bearer '+State.token},body:fd});
+                    var json=await res.json();
+                    if(res.ok&&json.data?.avatar_url){
+                        BubbleAgent.coach.avatar=json.data.avatar_url;
+                        Toast?.success?.('Avatar hochgeladen! Seite wird aktualisiert...');
+                        setTimeout(function(){Router.navigate(location.pathname)},800);
+                    }else{Toast?.error?.(json.message||'Upload fehlgeschlagen')}
+                }catch(e){Toast?.error?.('Upload-Fehler')}
+            };
+            inp.click();
+        }
+    },
 
     setState(s){if(!this.STATES.includes(s))return;document.querySelectorAll('.ba-circle').forEach(function(c){BubbleAgent.STATES.forEach(function(st){c.classList.remove('ba-s-'+st)});c.classList.add('ba-s-'+s)});this.state=s},
     async loadCoach(){try{var r=await API.get('/bubble/config');if(r?.coach_name)this.coach.name=r.coach_name;if(r?.avatar_url)this.coach.avatar=r.avatar_url;if(r?.primary_color)this.coach.color=r.primary_color;if(this.coach.name){var p=this.coach.name.trim().split(/\s+/);this.coach.initials=p.length>1?(p[0][0]+p[p.length-1][0]).toUpperCase():p[0].substring(0,2).toUpperCase()}}catch(_){}},
@@ -139,8 +181,20 @@ const BubbleAgent = {
         if(intent){
             var msgs=document.getElementById(isHome?'ba-home-messages':'ba-panel-msgs');
             if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-user">'+H.esc(text)+'</div>';
+
+            if(intent.type==='action'){
+                if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">Wird ausgefuehrt... &#9889;</div>';
+                this.setState('acting');
+                var fn=intent.fn;
+                setTimeout(function(){
+                    if(BubbleAgent.ACTIONS[fn])BubbleAgent.ACTIONS[fn]();
+                    else Toast?.error?.('Aktion nicht verfuegbar');
+                    BubbleAgent.setState('idle');
+                },300);
+                return;
+            }
             if(intent.type==='wizard'){
-                if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">Wird geoeffnet... &#9889;</div>';
+                if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">KI-Wizard wird geoeffnet... &#9889;</div>';
                 this.setState('acting');
                 setTimeout(function(){
                     if(typeof window[intent.fn]!=='undefined'&&typeof window[intent.fn].open==='function')window[intent.fn].open();
@@ -157,6 +211,7 @@ const BubbleAgent = {
             }
         }
 
+        // No intent matched → send to AI
         if(!isHome&&!this.panelOpen)this.togglePanel();
         var msgs=document.getElementById(isHome?'ba-home-messages':'ba-panel-msgs');
         if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-user">'+H.esc(text)+'</div>';
