@@ -7,7 +7,7 @@
  * v1.9: + Behavioral AI Engine (hourly), + cleanup (daily)
  */
 
-require_once __DIR__ . '/../../vendor/autoload.php';
+require_once __DIR__ . '/micro-content-runner.php';
 
 use Glulando\Core\Database;
 
@@ -64,6 +64,7 @@ if ($mode === 'hourly') {
     runBehavioralEngine();
     runFunnelTrafficBilling();
     runSmartPushRetention($db);
+	runMicroContent();
 }
 
 if ($mode === 'daily') {
