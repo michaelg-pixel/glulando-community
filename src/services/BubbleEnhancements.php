@@ -1,11 +1,10 @@
 <?php
 /**
- * glulando.de — Bubble Enhancements v1.0
- * Zusaetzliche Logik die VOR dem AI-Call im BubbleChatController laeuft.
- * - Buddy-Match Check (spart Credits wenn Match gefunden)
- * - Feed-Reaction Kontext
+ * glulando.de — Bubble Enhancements v1.1
+ * v1.1: + Intent-Router (erkennt Navigation, Quiz, Zusammenfassung etc.)
+ * v1.0: Buddy-Match Check + pending buddies
  *
- * Aufgerufen in buildBubblePrompt() als zusaetzlicher Prompt-Block.
+ * Aufgerufen in BubbleChatController::buildPrompt().
  */
 
 namespace Glulando\Services;
@@ -13,23 +12,30 @@ namespace Glulando\Services;
 class BubbleEnhancements
 {
     /**
+     * Intent erkennen und Prompt-Hint liefern.
+     */
+    public static function detectIntent(string $message): string
+    {
+        try {
+            $result = BubbleIntentRouter::detect($message);
+            return $result['hint'] ?? '';
+        } catch (\Exception $e) {
+            return '';
+        }
+    }
+
+    /**
      * Prueft ob ein Buddy-Match vorgeschlagen werden kann.
-     * Returnt Prompt-Block oder leer.
      */
     public static function checkBuddyMatch(int $wid, int $userId, string $message): string
     {
-        // Nur bei Fragen (enthaelt ?)
         if (mb_strpos($message, '?') === false) return '';
 
         try {
             $svc = new BuddyMatchService();
             $match = $svc->findMatch($wid, $userId, $message);
-            if ($match) {
-                return $svc->getMatchPromptBlock($match);
-            }
-        } catch (\Exception $e) {
-            error_log("BubbleEnhancements BuddyMatch Error: " . $e->getMessage());
-        }
+            if ($match) return $svc->getMatchPromptBlock($match);
+        } catch (\Exception $e) {}
 
         return '';
     }
