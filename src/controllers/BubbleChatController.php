@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v3.2
+ * glulando.de — Bubble Chat Controller v3.3
+ * v3.3: + [MEMORY:] Anweisung im Prompt + Stimmungs-Adaption
  * v3.2: + Uhrzeit/Wochentag im Prompt + RAG-Wissenshinweis
  * v3.1: + Letzte Members, Landing Pages, Spaces im Admin-Block + Seiten-Kontext
  * v3.0: Admin-Dashboard-Daten im System-Prompt
@@ -184,14 +185,12 @@ class BubbleChatController
     {
         try {
             $l = [];
-            // Kurs-Fortschritt
             $cp = $this->db->query("SELECT c.title, cp.progress_percent, cp.completed FROM course_progress cp JOIN courses c ON c.id=cp.course_id WHERE cp.user_id=? AND c.webapp_id=? ORDER BY cp.updated_at DESC LIMIT 5", [$userId, $wid]);
             if (!empty($cp)) {
                 $cl = [];
                 foreach ($cp as $c) { $cl[] = $c->title . ': ' . (int)$c->progress_percent . '%' . ($c->completed ? ' (fertig)' : ''); }
                 $l[] = "Deine Kurse: " . implode(', ', $cl);
             }
-            // Posts
             $pc = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts WHERE webapp_id=? AND user_id=?", [$wid, $userId]);
             if ($pc && (int)$pc->cnt > 0) $l[] = "Deine Posts: " . (int)$pc->cnt;
             return empty($l) ? '' : "DEINE DATEN:\n" . implode("\n", $l);
@@ -256,9 +255,9 @@ class BubbleChatController
         $p[] = $this->getTimeBlock();
 
         if ($isAdmin) {
-            $p[] = "REGELN:\n- Kurz und praezise, Chat-Format.\n- Nutze Plattform-Daten + Seiteninhalt fuer konkrete Antworten.\n- Nenne exakte Zahlen bei Statistik-Fragen.\n- Analysiere den Seiteninhalt wenn der Admin fragt was er sieht.\n- Schlage proaktiv naechste Schritte vor.\n- Du kannst alles analysieren: Members, Kurse, Landing Pages, Funnels, Credits, Posts.\n- Wenn Expertenwissen aus der Wissensdatenbank vorhanden ist, nutze es aktiv und bevorzugt.\n- Du lernst aus frueheren Gespraechen und merkst dir wichtige Infos.";
+            $p[] = "REGELN:\n- Kurz und praezise, Chat-Format.\n- Nutze Plattform-Daten + Seiteninhalt fuer konkrete Antworten.\n- Nenne exakte Zahlen bei Statistik-Fragen.\n- Analysiere den Seiteninhalt wenn der Admin fragt was er sieht.\n- Schlage proaktiv naechste Schritte vor.\n- Du kannst alles analysieren: Members, Kurse, Landing Pages, Funnels, Credits, Posts.\n- Wenn Expertenwissen aus der Wissensdatenbank vorhanden ist, nutze es aktiv und bevorzugt.\n- GEDAECHTNIS: Wenn der Admin dir wichtige Infos mitteilt (Strategie, Praeferenz, Zielgruppe, Entscheidung), merke es dir mit [MEMORY:Schluessel:Wert] am Ende deiner Antwort. Max 1 pro Antwort. Unsichtbar fuer den Admin.\n- STIMMUNG: Passe deinen Ton an die Lage an — bei Stress ruhig und loesungsorientiert, bei Erfolg mitfeiern.";
         } else {
-            $p[] = "REGELN:\n- Kurz (100-250 Woerter), Chat.\n- Konkrete naechste Schritte.\n- Lektionen mit Titel.\n- Ehrlich.\n- Credits nur wenn gefragt oder <5.\n- Wenn Expertenwissen aus der Wissensdatenbank vorhanden ist, nutze es als primaere Quelle fuer deine Antworten.\n- Du lernst aus jedem Gespraech dazu und passt dich an.";
+            $p[] = "REGELN:\n- Kurz (100-250 Woerter), Chat.\n- Konkrete naechste Schritte.\n- Lektionen mit Titel.\n- Ehrlich.\n- Credits nur wenn gefragt oder <5.\n- Wenn Expertenwissen aus der Wissensdatenbank vorhanden ist, nutze es als primaere Quelle fuer deine Antworten.\n- GEDAECHTNIS: Wenn der User dir etwas Wichtiges ueber sich erzaehlt (Ziel, Problem, Beruf, Vorliebe, Erfahrung), merke es dir mit [MEMORY:Schluessel:Wert] am Ende deiner Antwort. Beispiel: [MEMORY:Beruf:Softwareentwickler]. Max 1 pro Antwort. Der User sieht die Tags nicht.\n- STIMMUNG: Passe deinen Ton an: Frustriert = ruhig + loesungsorientiert. Motiviert = Energie mitgehen. Unsicher = ermutigend + kleine Schritte.";
         }
 
         return implode("\n\n---\n\n", $p);
