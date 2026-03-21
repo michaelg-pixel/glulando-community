@@ -1,6 +1,7 @@
 /**
- * glulando — Pin-Widgets v1.0
- * + Button auf jeder Admin-Seite -> pinnt als Widget auf Bubble-Home
+ * glulando — Pin-Widgets v1.1
+ * v1.1: FIX pin button not removed on home render
+ * v1.0: + Button auf jeder Admin-Seite -> pinnt als Widget auf Bubble-Home
  * Horizontal scrollbar mit Pfeil-Buttons, max 4 sichtbar
  */
 (function(){
@@ -69,18 +70,22 @@ function injectPinButton(){
     var route=matchRoute(location.pathname);
     if(!route)return;
     var pinned=isPinned(route);
+    var isDark=document.body.classList.contains('dark');
+    var unpinnedBorder=isDark?'rgba(255,255,255,.2)':'rgba(0,0,0,.15)';
+    var unpinnedBg=isDark?'rgba(255,255,255,.06)':'rgba(0,0,0,.04)';
+    var unpinnedColor=isDark?'#94A3B8':'#64748B';
     var btn=document.createElement('button');
     btn.id='ba-pin-btn';
     btn.title=pinned?'Von Startseite entfernen':'Auf Startseite pinnen';
     btn.innerHTML=pinned?'&#10003;':'&#43;';
-    btn.style.cssText='position:fixed;top:10px;right:10px;z-index:9999;width:36px;height:36px;border-radius:10px;border:1.5px solid '+(pinned?'#22C55E':'rgba(255,255,255,.2)')+';background:'+(pinned?'rgba(34,197,94,.15)':'rgba(255,255,255,.06)')+';color:'+(pinned?'#22C55E':'#94A3B8')+';font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .25s;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);';
+    btn.style.cssText='position:fixed;top:10px;right:10px;z-index:9999;width:36px;height:36px;border-radius:10px;border:1.5px solid '+(pinned?'#22C55E':unpinnedBorder)+';background:'+(pinned?'rgba(34,197,94,.15)':unpinnedBg)+';color:'+(pinned?'#22C55E':unpinnedColor)+';font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .25s;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);';
     btn.addEventListener('click',function(){
         togglePin(route);
         var np=isPinned(route);
         btn.innerHTML=np?'&#10003;':'&#43;';
-        btn.style.borderColor=np?'#22C55E':'rgba(255,255,255,.2)';
-        btn.style.background=np?'rgba(34,197,94,.15)':'rgba(255,255,255,.06)';
-        btn.style.color=np?'#22C55E':'#94A3B8';
+        btn.style.borderColor=np?'#22C55E':unpinnedBorder;
+        btn.style.background=np?'rgba(34,197,94,.15)':unpinnedBg;
+        btn.style.color=np?'#22C55E':unpinnedColor;
         btn.title=np?'Von Startseite entfernen':'Auf Startseite pinnen';
         Toast?.success?.(np?'Auf Startseite gepinnt':'Von Startseite entfernt');
     });
@@ -109,7 +114,7 @@ function renderWidgetBar(){
         card.style.cssText='flex:0 0 auto;width:calc(25% - 8px);min-width:80px;max-width:100px;padding:10px 6px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.04);display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;transition:all .2s;color:inherit;';
         card.innerHTML='<span style="font-size:22px;line-height:1;">'+info.icon+'</span><span style="font-size:10px;color:#94A3B8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;text-align:center;">'+info.label+'</span>';
         card.addEventListener('click',function(){Router.navigate(route)});
-        card.addEventListener('mouseenter',function(){card.style.background='rgba(255,255,255,.1);card.style.borderColor=info.color'});
+        card.addEventListener('mouseenter',function(){card.style.background='rgba(255,255,255,.1)';card.style.borderColor=info.color});
         card.addEventListener('mouseleave',function(){card.style.background='rgba(255,255,255,.04)';card.style.borderColor='rgba(255,255,255,.08)'});
         scroll.appendChild(card);
     });
@@ -143,14 +148,15 @@ BubbleAgent.renderFeature=function(){
     setTimeout(injectPinButton,100);
 };
 
-// Home: Widget-Bar rendern
+// Home: Pin-Button ENTFERNEN + Widget-Bar rendern
 var _origRenderHomePW=BubbleAgent.renderHome.bind(BubbleAgent);
 BubbleAgent.renderHome=function(){
+    document.getElementById('ba-pin-btn')?.remove();
     _origRenderHomePW();
     setTimeout(renderWidgetBar,50);
 };
 
-// Pin-Button entfernen wenn Home
+// Destroy: alles aufraeumen
 var _origDestroyPW=BubbleAgent.destroy.bind(BubbleAgent);
 BubbleAgent.destroy=function(){
     document.getElementById('ba-pin-btn')?.remove();
