@@ -1,82 +1,73 @@
 /**
- * bubble-chat-persist.js v1.0
- * Speichert den Bubble-Home Chat-Verlauf wenn der User
- * zur Kategorie-Seite navigiert und stellt ihn wieder her
- * wenn er zurueck zur Bubble kommt.
+ * bubble-chat-persist.js v2.0
+ * Speichert Bubble-Home Chat-Verlauf beim Wegnavigieren,
+ * stellt ihn wieder her beim Zurueckkehren.
  *
- * Ladereihenfolge: NACH member-agent-bubble-v2.js + allen Bubble-Patches
- * Max 120 Zeilen, mobil optimiert
+ * v2.0: Router.navigate patchen statt checkRoute (Timing-Fix)
+ *       Content wird gesichert BEVOR innerHTML zerstoert wird
+ *
+ * Ladereihenfolge: NACH bubble-nav-fix.js, VOR member-agent-bubble-widgets
  */
 (function(){
-if(typeof BubbleAgent==='undefined')return;
+if(typeof BubbleAgent==='undefined'||typeof Router==='undefined')return;
 
-var _savedMessages = '';
+var _savedHTML = '';
 var _wasCompact = false;
-var MAX_PERSIST_MSGS = 50;
 
-// ── Nachrichten speichern ──
-function saveMessages(){
+// ── Save: Chat-Inhalt zwischenspeichern ──
+function saveHomeChat(){
     var el = document.getElementById('ba-home-messages');
     if(!el) return;
-    // Nur speichern wenn es tatsaechlich Nachrichten gibt
     var msgs = el.querySelectorAll('.ba-msg');
-    if(msgs.length === 0) return;
-    // Max begrenzen: nur die letzten N behalten
-    if(msgs.length > MAX_PERSIST_MSGS){
-        var arr = Array.from(msgs);
-        arr.slice(0, arr.length - MAX_PERSIST_MSGS).forEach(function(m){ m.remove(); });
-    }
-    // Typing-Indicator entfernen vor Speicherung
-    el.querySelector('.ba-typing')?.remove();
-    _savedMessages = el.innerHTML;
-    // Top-Compact State merken
+    if(!msgs.length) return;
+    // Typing-Indicator nicht mitspeichern
+    var typing = el.querySelector('.ba-typing');
+    if(typing) typing.remove();
+    _savedHTML = el.innerHTML;
     var top = document.querySelector('.ba-home-top');
-    _wasCompact = top ? top.classList.contains('ba-top-compact') : false;
+    _wasCompact = !!(top && top.classList.contains('ba-top-compact'));
 }
 
-// ── Nachrichten wiederherstellen ──
-function restoreMessages(){
-    if(!_savedMessages) return false;
+// ── Restore: Chat-Inhalt wiederherstellen ──
+function restoreHomeChat(){
+    if(!_savedHTML) return;
     var el = document.getElementById('ba-home-messages');
-    if(!el) return false;
-    el.innerHTML = _savedMessages;
-    // Compact-State wiederherstellen
+    if(!el) return;
+    el.innerHTML = _savedHTML;
     if(_wasCompact){
         var top = document.querySelector('.ba-home-top');
         if(top) top.classList.add('ba-top-compact');
     }
-    // Ans Ende scrollen
-    BubbleAgent._scrollToBottom(el);
-    // Choice-Buttons reaktivieren (falls vorhanden)
-    rebindChoiceButtons(el);
-    return true;
+    setTimeout(function(){
+        BubbleAgent._scrollToBottom(el);
+    }, 80);
+    rebindChoices(el);
 }
 
-// ── Choice-Buttons erneut binden ──
-function rebindChoiceButtons(container){
+// ── Choice-Buttons reaktivieren ──
+function rebindChoices(container){
     container.querySelectorAll('.ba-choice-btn').forEach(function(btn){
-        // Clone + Replace um alte Listener zu entfernen
-        var clone = btn.cloneNode(true);
-        btn.parentNode.replaceChild(clone, btn);
-        clone.addEventListener('click', function(){
-            var action = clone.dataset.action;
-            var wrap = clone.closest('.ba-msg')?.querySelector('.ba-choice-btns');
-            if(wrap) wrap.innerHTML = '<span style="opacity:.5;font-size:12px">'
-                + (action==='ki' ? '&#9889; KI' : '&#9998; Manuell') + '</span>';
-            // Intent aus dem Label rekonstruieren
-            var label = clone.closest('.ba-msg')?.textContent?.toLowerCase() || '';
+        var cl = btn.cloneNode(true);
+        btn.parentNode.replaceChild(cl, btn);
+        cl.addEventListener('click', function(){
+            var a = cl.dataset.action;
+            var w = cl.closest('.ba-msg')?.querySelector('.ba-choice-btns');
+            if(w) w.innerHTML = '<span style="opacity:.5;font-size:12px">'
+                + (a==='ki'?'&#9889; KI':'&#9998; Manuell') + '</span>';
+            var txt = (cl.closest('.ba-msg')?.textContent||'').toLowerCase();
             for(var k in BubbleAgent.CHOICES){
-                if(label.indexOf(BubbleAgent.CHOICES[k].label.toLowerCase()) !== -1){
-                    var intent = action==='ki' ? BubbleAgent.CHOICES[k].ki : BubbleAgent.CHOICES[k].manual;
+                var ch = BubbleAgent.CHOICES[k];
+                if(txt.indexOf(ch.label.toLowerCase()) !== -1){
+                    var intent = a==='ki' ? ch.ki : ch.manual;
                     if(intent.type==='wizard'){
                         BubbleAgent.setState('acting');
                         setTimeout(function(){
-                            if(typeof window[intent.fn]!=='undefined') window[intent.fn].open();
+                            if(window[intent.fn]) window[intent.fn].open();
                             BubbleAgent.setState('idle');
-                        }, 300);
+                        },300);
                     } else {
                         BubbleAgent.setState('acting');
-                        setTimeout(function(){ Router.navigate(intent.to); }, 400);
+                        setTimeout(function(){ Router.navigate(intent.to); },400);
                     }
                     return;
                 }
@@ -85,36 +76,34 @@ function rebindChoiceButtons(container){
     });
 }
 
-// ── Patch renderHome: Nachrichten wiederherstellen ──
+// ══════════════════════════════════════════
+// KERN-PATCH: Router.navigate — Chat sichern VOR Navigation
+// ══════════════════════════════════════════
+var _origNavigate = Router.navigate.bind(Router);
+Router.navigate = async function(path, replace){
+    // Wenn wir auf Bubble-Home sind → Chat sichern
+    if(BubbleAgent.mode === 'home' && BubbleAgent.isHomePage()){
+        saveHomeChat();
+    }
+    return _origNavigate(path, replace);
+};
+
+// ══════════════════════════════════════════
+// KERN-PATCH: renderHome — Chat wiederherstellen NACH Render
+// ══════════════════════════════════════════
 var _origRenderHome = BubbleAgent.renderHome.bind(BubbleAgent);
 BubbleAgent.renderHome = function(){
     _origRenderHome();
-    // Nach dem Rendern: gespeicherte Nachrichten einfuegen
-    restoreMessages();
+    // Nach komplettem Render (inkl. aller Patches): wiederherstellen
+    setTimeout(restoreHomeChat, 20);
 };
 
-// ── Patch renderFeature: Nachrichten vorher sichern ──
-var _origRenderFeature = BubbleAgent.renderFeature.bind(BubbleAgent);
-BubbleAgent.renderFeature = function(){
-    // Vor dem Wechsel: Home-Messages speichern
-    saveMessages();
-    _origRenderFeature();
-};
-
-// ── Patch checkRoute: auch bei Navigation speichern ──
-var _origCheckRoute = BubbleAgent.checkRoute.bind(BubbleAgent);
-BubbleAgent.checkRoute = async function(){
-    // Wenn wir gerade auf Home sind und gleich wechseln: speichern
-    if(BubbleAgent.mode === 'home' && !BubbleAgent.isHomePage()){
-        saveMessages();
-    }
-    await _origCheckRoute();
-};
-
-// ── Clear bei Logout ──
+// ══════════════════════════════════════════
+// Bei Logout: Cache leeren
+// ══════════════════════════════════════════
 var _origDestroy = BubbleAgent.destroy.bind(BubbleAgent);
 BubbleAgent.destroy = function(){
-    _savedMessages = '';
+    _savedHTML = '';
     _wasCompact = false;
     _origDestroy();
 };
