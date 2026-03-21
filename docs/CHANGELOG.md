@@ -2,6 +2,204 @@
 
 ---
 
+## 21. März 2026 — KI-Bubble v3.2 (Autonome Coach-Bubble — 15 Phasen KOMPLETT)
+
+> Komplette Implementierung des Autonomen KI-Bubble Plans v3.2.
+> 11 Kernfähigkeiten, 15 Phasen, ~30 PHP-Dateien, ~14 JS-Dateien, 8 DB-Tabellen, 18 API-Endpoints.
+
+---
+
+### ✅ Phase 1: Bubble UI + Avatar + States
+
+**Dateien:** `bubble-agent.css`, `member-agent-bubble-v2.js` (v2.2), `member-agent-bubble-voice.js`, `member-agent-bubble-mood.js`, `BubbleConfigController.php` (v2.2), `routes-bubble.php`, `admin-bubble-settings.js`, `sidebar-bubble-patch.js` (v3)
+
+- 8 visuelle Zustände: idle, listening, thinking, planning, speaking, acting, success, proactive
+- 3 UI-Modi: mode-home (130px), mode-feature (52px), mode-mini
+- Coach-Avatar/Initials-Fallback, Panel mit Chat
+- Admin Settings: Coach-Name, Avatar-Upload, 8 Farbpresets + Color-Picker, Live-Vorschau
+- DB: `webapps.bubble_coach_name`, `webapps.bubble_voice_enabled/provider/id`
+
+### ✅ Phase 2: RAG-Anbindung
+
+**Dateien:** `BubbleChatController.php` (v2.7)
+
+- Dedizierter Chat-Controller (getrennt vom allgemeinen ChatController)
+- System-Prompt-Schichten: Coach-Identität → Intent → Language → Mood → Buddy → Onboarding → Learnings → Session → Member → Produkt → User → Regeln → RAG → Seite
+- RagService::retrieve() + buildContextBlock() Integration
+
+### ✅ Phase 3: EditorBridge + Co-Editor
+
+**Dateien:** `BubbleEditorBridge.php`, `BubbleEditorController.php`, `member-agent-bubble-editor.js`
+
+- 6 Editor-Tools: improve_post, intro_text, comment_draft, summarize_notes, formulate_question, expand_idea
+- Bubble erkennt Editor-Kontext (Feed, Course-Editor, Chat-Room)
+- `/editor` Command in der Bubble öffnet Toolbar
+- Copy-to-Clipboard Button auf Ergebnissen
+- 1 Credit pro Generierung
+
+### ✅ Phase 4: Mood-Detection + Lernverhalten
+
+**Dateien:** `MoodDetectorService.php`, `AgentLearningService.php`
+
+- 6 Moods: frustration, excitement, uncertainty, boredom, churn, neutral
+- DSGVO-safe: Mood wird NICHT persistent gespeichert
+- Churn-Alert an Admins bei Score >= 1.2 (Push + Notification)
+- Lernverhalten mit Confidence-System (0.50 → 0.95 asymptotisch)
+- Learning-Types: admin_style, admin_preference, community_pattern, member_behavior, product_affinity
+- DB: `agent_learnings`
+
+### ✅ Phase 5: Voice Clone (TTS)
+
+**Dateien:** `BubbleVoiceController.php`, `member-agent-bubble-tts.js`, `admin-bubble-voice-patch.js`
+
+- TTS für Bubble-Antworten (On-Demand per Play-Button)
+- 3 Provider: ElevenLabs (Voice Clone), OpenAI TTS, Google TTS
+- Auto-Fallback wenn primärer Provider nicht verfügbar
+- Markdown/HTML-Stripping vor Synthese
+- Admin-Settings: Provider-Wahl, Custom Voice-ID (ElevenLabs)
+- DB: `webapps.bubble_voice_enabled`, `bubble_voice_provider`, `bubble_voice_id`
+- 1-2 Credits pro Vorlesen
+
+### ✅ Phase 6: Push-Intelligence + Session-Memory
+
+**Dateien:** `SessionContextService.php`, `SmartPushService.php`
+
+- Session-Gedächtnis mit TTL (aufgeschobene Tasks, letzte Seite, Kontext)
+- Intelligente Push-Orchestrierung: Ruhezeiten 22-08h, Max 2/Tag/User, Duplikat-Check 24h
+- Streak-Warnungen (17-18h), Inaktivitäts-Nudges (3/7/14 Tage), Deferred-Task-Reminders
+- Cron: minutely (Queue), hourly (Retention), daily (Cleanup)
+- DB: `agent_context`, `agent_push_queue`
+
+### ✅ Phase 7: Intent-Router
+
+**Dateien:** `BubbleIntentRouter.php`, `BubbleEnhancements.php` (v1.2)
+
+- 8 Intent-Typen: navigate, quiz, summarize, help, create, recommend, streak, credits
+- Keyword-basierte Erkennung mit Pattern-Matching
+- Navigation: automatische Route-Extraktion (Kurse, Feed, Dashboard, Credits etc.)
+- Prompt-Hints statt hartem Routing (KI entscheidet final)
+
+### ✅ Phase 8: Widget-System
+
+**Dateien:** `member-agent-bubble-widgets.js`
+
+- 3x2 Grid um die Bubble im Home-Modus
+- 6 Default-Widgets: Kurse, Community, Quiz, Tipp, Credits, Coach-Chat
+- 3 Aktionstypen: route (Navigation), message (Bubble-Nachricht), open_chat
+- Mobil-responsive (240px Grid auf Mobile)
+
+### ✅ Phase 9: Produkt-Empfehlungen + Revenue Dashboard
+
+**Dateien:** `ProductRecommendationService.php`, `BubbleRevenueController.php`, `admin-bubble-revenue.js`
+
+- Relevanz-Scoring: Keywords, Kontext, Mood, Credit-Balance, Duplikat-Filter (7 Tage)
+- Rate-Limiting: max 1 Empfehlung/Tag/Member, Min-Relevanz 0.5
+- Revenue-Event-Tracking: shown, clicked, sold, affiliate, reactivated, question_answered, content_generated, streak_saved
+- Admin Revenue Dashboard: ROI (Credits vs. Revenue), Sales, CTR, KPI-Grid, Period-Filter
+- DB: `agent_revenue_events`
+
+### ✅ Phase 10: Micro-Content-Engine
+
+**Dateien:** `MicroContentService.php`, `MicroContentCron.php`, `MicroContentController.php`, `member-agent-bubble-micro.js`
+
+- Daily Nuggets (08-09h): Kurzer Tipp aus RAG im Coach-Stil
+- Quiz des Tages (12-13h): MC-Frage aus Kurs-Content, interaktiv in der Bubble
+- Wochen-Report (Sonntag 18-19h): Fortschritts-Zusammenfassung mit Stats
+- Quiz-Gamification: +5 Punkte bei richtiger Antwort
+- 1 Credit pro generiertem Stück
+- DB: `micro_content_log`
+
+### ✅ Phase 11: 7-Tage Onboarding-Sequenz
+
+**Dateien:** `OnboardingSequenceService.php`, `OnboardingAutoStart.php`, `OnboardingPromptHelper.php`, `BubbleOnboardingController.php`
+
+| Tag | Was | Credits |
+|-----|-----|---------|
+| 1 | Begrüßung + "Was ist dein Ziel?" | 1 |
+| 2 | Personalisierte Lektion-Empfehlung | 1 |
+| 3 | KI-generierter Community-Vorstellungstext | 1 |
+| 4 | Quiz aus Kurs-Content | 1 |
+| 5 | Streak-Feier (kein KI-Call) | 0 |
+| 6 | Buddy-Match Vorschlag | 0 |
+| 7 | KI-Wochen-Report + Produkt-Empfehlung | 1 |
+
+- Auto-Start bei erstem Bubble-Load (< 24h nach Registrierung)
+- Onboarding-Kontext im System-Prompt (welcher Tag, welcher Fokus)
+- Admin-Stats: Completion-Rate, Drop-offs pro Tag
+- DB: `agent_onboarding`
+
+### ✅ Phase 12: Feed-Reactions + Buddy-Match
+
+**Dateien:** `FeedReactionService.php`, `BuddyMatchService.php`, `BuddyController.php`, `BubbleEnhancements.php`, `member-agent-bubble-buddy.js`
+
+**Feed-Reactions:**
+- Coach-Persona kommentiert im Feed (max 5/Tag, 1 Credit/Reaktion)
+- Priorisierung: neue Members > Meilensteine > Fragen > Normal
+- Nie auf Admin-Posts, nie 2x gleicher Post, nie Produktwerbung
+- Cron: 10:00 + 16:00
+
+**Buddy-Match:**
+- Keyword-Matching aus Chat-History, Score aus: gleiches Kurs-Kapitel, gleiches Ziel, Keyword-Overlap
+- Min-Score 0.5, 7-Tage Cooldown, auto-expire nach 14 Tagen
+- Inline Buddy-Cards in der Bubble: Verbinden/Ablehnen
+- Bei Accept → DM-Chat wird automatisch erstellt
+
+- DB: `agent_feed_reactions`, `buddy_matches`
+
+### ✅ Phase 13: Autopilot-Modus
+
+**Dateien:** `AutopilotService.php`, `AutopilotController.php`, `admin-autopilot.js`, `autopilot-runner.php`
+
+- Admin-Seite `/admin/autopilot`: Master-Toggle, 4 Toggle-Gruppen, Budget-Balken, Live-Aktionen
+- Budget-Limits: max Credits/Tag (default 25) + max Credits/Woche (default 120)
+- Feed-Posts aus RAG (3x/Tag: 9h, 13h, 17h)
+- Daily Report an Admin (21h per Push)
+- Budget-Warnung bei >80% Tagesbudget
+- Grenzen: NIE Preise ändern, Kurse löschen, Broadcasts, Members sperren, Geld-Transaktionen
+
+- DB: `autopilot_config`, `autopilot_log`
+
+### ✅ Phase 14: Revenue Dashboard (SuperAdmin)
+
+**Dateien:** `SuperAdminBubbleController.php`
+
+- Plattform-weite Bubble-Analytics: Gesamt-Revenue, Top WebApps, Credit-Breakdown
+- Margin-Berechnung: Credit-Revenue (€0.09/Credit) vs. API-Kosten (€0.03/Credit)
+- Autopilot-Stats, Onboarding Completion Rate, Buddy-Match Accept Rate
+
+### ✅ Phase 15: Multi-Language
+
+**Dateien:** `MultiLanguageService.php`
+
+- Auto-Detect per Nachricht: DE, EN, ES, FR, TR, PT (Keyword-basiert, min 15% Match)
+- Prompt-Hint wenn Member nicht in Primärsprache schreibt
+- RAG-Content wird on-the-fly übersetzt, Coach-Stil bleibt erhalten
+- Topic-Extraktion jetzt auch mit englischen Keywords
+
+---
+
+### 📦 Alle neuen Dateien (21.03.2026)
+
+**PHP Services (12):** `ProductRecommendationService.php`, `MicroContentService.php`, `OnboardingSequenceService.php`, `OnboardingAutoStart.php`, `OnboardingPromptHelper.php`, `FeedReactionService.php`, `BuddyMatchService.php`, `BubbleEnhancements.php`, `BubbleEditorBridge.php`, `AutopilotService.php`, `BubbleIntentRouter.php`, `MultiLanguageService.php`
+
+**PHP Controllers (8):** `BubbleChatController.php` (v2.7), `BubbleConfigController.php` (v2.2), `BubbleRevenueController.php`, `BubbleOnboardingController.php`, `BubbleVoiceController.php`, `BubbleEditorController.php`, `BuddyController.php`, `AutopilotController.php`, `MicroContentController.php`, `SuperAdminBubbleController.php`
+
+**PHP Cron (5):** `MicroContentCron.php`, `micro-content-runner.php`, `run-micro-content.php`, `onboarding-runner.php`, `feed-reactions-runner.php`, `autopilot-runner.php`
+
+**JS Member (7):** `member-agent-bubble-v2.js`, `member-agent-bubble-voice.js`, `member-agent-bubble-mood.js`, `member-agent-bubble-widgets.js`, `member-agent-bubble-micro.js`, `member-agent-bubble-buddy.js`, `member-agent-bubble-editor.js`, `member-agent-bubble-tts.js`
+
+**JS Admin (5):** `admin-bubble-settings.js`, `admin-bubble-revenue.js`, `admin-bubble-voice-patch.js`, `admin-autopilot.js`, `sidebar-bubble-patch.js` (v3)
+
+**CSS (1):** `bubble-agent.css`
+
+**DB-Tabellen (8):** `agent_learnings`, `agent_context`, `agent_push_queue`, `agent_revenue_events`, `micro_content_log`, `agent_onboarding`, `agent_feed_reactions`, `buddy_matches`, `autopilot_config`, `autopilot_log`
+
+**Routes:** `routes-bubble.php` v9 (18 Endpoints), `cron-hourly.php` v1.4
+
+**scripts.json:** v386 → v392
+
+---
+
 ## 20. März 2026 — Funnel Builder 3.0 (Vollständige Umsetzung)
 
 ### ✅ Phase 1: Datenbank + Backend-Grundstruktur
@@ -12,239 +210,38 @@
 
 **Neue Controller:** `FunnelController.php`, `FunnelStepController.php` (v1.7), `FunnelSplitTestController.php`, `FunnelPageTemplates.php` (v1.1), `BookingCheckoutController.php`
 
-**Routen:** `routes-admin-funnels.php` — vollständige CRUD + neue Route `GET /admin/funnels/{id}/steps/{stepId}`
+---
+
+### ✅ Phase 2–9: Canvas, KI-Wizard, Templates, Split-Test, Traffic-Billing
+
+(Details siehe Changelog-Eintrag vom 20.03.2026)
 
 ---
 
-### ✅ Phase 2: Canvas-Frontend (Drag & Drop, Zoom, Pan, Verbindungen)
+## 19. März 2026
 
-**Dateien:** `admin-funnel-canvas.js` (v2.4), `admin-funnels.js`, `admin-funnel-wizard.js`, `admin-funnel-wizard-ext.js`
-
-- Vanilla-JS Canvas mit SVG-Connections, Snap-to-Grid (20px), Zoom + Pan
-- 19 Node-Typen: optin, vsl, salespage, thankyou, downsell, webinar, course, podcast, email_sequence, push, wait, condition, checkout, upsell, phone_call, call_booking, sms, split_test, note, tag
-- Dark Mode: hellere Stage (#1b1e2c), sichtbares Rastermuster (gridDot), hellere Node-Cards
-- Footer/Zoom-Controls sichtbar, KI-Wizard-Bubble rechts unten auf Canvas-Seite
-- Verbindungen mit grünen SVG-Linien, Hover zeigt roten X-Button zum Löschen
-- `admin-funnel-conn-delete-fix.js` — Verbindungen korrekt löschbar
-- `admin-funnel-canvas-nodes-ext.js` — erweiterte Node-Typen
-
----
-
-### ✅ Phase 3: KI-Wizard (3 Modi)
-
-**Dateien:** `admin-funnel-wizard.js`, `admin-funnel-wizard-ext.js`
-
-- Modus 1: KI-Komplett — Ziel in einem Satz → KI baut kompletten Funnel
-- Modus 2: Vorlage + KI — Template wählen → KI füllt Inhalte
-- Modus 3: Manueller Canvas — volle Drag & Drop Kontrolle
-
----
-
-### ✅ Phase 4: Page Builder Integration
-
-**Dateien:** `FunnelPageTemplates.php` (v1.1), `FunnelStepController.php` (v1.2+)
-
-- Korrekte Seitenstruktur: `sections[] → columns[] → elements[]`
-- Salespage-Template mit 7 vollständigen Sections: Hero, Problem, Benefits, Social Proof, Preis, FAQ, Final CTA
-- `autoCreatePage()` nutzt jetzt `FunnelPageTemplates::generate()` — einheitliches Format
-- "Im Page Builder bearbeiten" Button auf jedem Step-Node
-
----
-
-### ✅ Phase 5: Split-Test System
-
-**Dateien:** `admin-funnel-split-test.js` (v1.1), `FunnelSplitTestController.php`
-
-- Split-Test Node als Canvas-Element mit eigenem Editor-Panel
-- Traffic-Slider (0–100% zwischen Variante A/B), Varianten-Namen editierbar
-- Live-Ergebnisse: Impressionen, Klicks, Conversion pro Variante
-- Bug fix: `funnelId()` prüft jetzt `location.hash` und `location.pathname`
-- `variant`-Feld in `addConnection()` wird korrekt gespeichert
-
----
-
-### ✅ Phase 6: Element-Editor-Panels (alle 19 Node-Typen)
-
-**Dateien:** `admin-funnel-panels-v2.js` (NEU), `admin-funnel-email-panel.js`, `admin-funnel-phone-panel.js`, `admin-funnel-new-panels.js`, `admin-funnel-upsell-panel.js`
-
-- Vorher: 12 Node-Typen bekamen nur generischen "Name + Delete" Panel
-- Jetzt: Jeder Node-Typ hat passenden Editor
-
-| Node | Editor-Funktionen |
-|------|------------------|
-| email_sequence | Autoresponder-Verbindung, Sequenz-Auswahl, Preview |
-| phone_call | Provider (Retell/Vapi/Bland), Agent, Trigger-Logik |
-| call_booking | Slot-Auswahl aus Booking-System |
-| sms | Nachrichtentext, Versandzeitpunkt |
-| push | Titel, Text, Icon, URL |
-| wait | Wartezeit (Minuten/Stunden/Tage) |
-| condition | Bedingungstyp, Operator, Vergleichswert |
-| checkout | Produkt-Verknüpfung, Preis, Digistore/Stripe |
-| webinar | Webinar-Auswahl, Datum/Zeit, Reminder-Emails |
-| course | Kurs-Auswahl, Freischalt-Logik |
-| upsell | Preis, Originalpreis (durchgestrichen), Button-Text, Bump-Offer Toggle |
-| note | Freitext-Notiz für Admins |
-| tag | Tag-Name, Aktion (hinzufügen/entfernen) |
-
-- `FunnelStepController v1.7`: neue `getStep()` Methode liefert alle Felder inkl. `config`
-- Route `GET /admin/funnels/{id}/steps/{stepId}` für Panel-Datenladen
-
----
-
-### ✅ Phase 7: Funnel-Vorlagen (admin-funnel-templates.js v2.0)
-
-**6 neue Templates** (bisher: 3 → jetzt: 9 Templates):
-
-| Template | Beschreibung |
-|----------|-------------|
-| webinar | Evergreen-Webinar mit Email-Follow-up (vorher) |
-| vsl | Video Sales Letter (vorher) |
-| email | Email-Sequenz Funnel (vorher) |
-| coaching | Termin-Buchung für Coaches, direkte Session-Buchung |
-| high_ticket | High-Ticket mit Upsell + Downsell |
-| membership | Membership-Funnel mit Stripe-Abo |
-| launch | Produkt-Launch (3-Video-Serie) |
-| replay | Webinar-Replay Funnel |
-| downsell | Downsell-Funnel nach Checkout-Abbruch |
-
-- **Split-Test standardmäßig in JEDE Vorlage eingebaut** (Position nach Opt-in)
-- Benchmark-Metriken + "Best for"-Hinweise pro Template
-
----
-
-### ✅ Phase 8: KI-Verbindungsvalidierung
-
-**Dateien:** `admin-funnel-conn-validate.js` (v1.1)
-
-- Validierungsmatrix für alle 19 Node-Typen: erlaubt / Warnung / blockiert
-- Animierter Toast "KI-Prüfung" oben-mittig mit Erklärung
-- v1.0 Bug: MutationObserver Infinite Loop → Browser-Freeze → in v1.1 gefixt
-- Guard gegen doppelte Observer-Initialisierung
-
----
-
-### ✅ Phase 9: Funnel Traffic Billing (Credits)
-
-**Dateien:** `src/cron/run.php` (v2.1), `src/cron/funnel-traffic-billing.php`, `src/cron/migrate-funnel-credits.php`
-
-- Traffic-Credit-Kosten: 100 Besucher/Monat gratis → dann gestaffelt nach Visitor-Bändern
-- Billing läuft stündlich im bestehenden Hourly-Cron (kein neuer Cronjob)
-- `billed_views` Spalte in `funnels`-Tabelle (via Migration)
-- `funnel_traffic` Credit-Cost Eintrag in `credit_costs`
-
----
-
-### ✅ Bugfixes & Stabilitäts-Fixes
-
-- **BookingController + BookingCheckoutController** — `array $params = []` Pattern (Router v2.3) für alle 7 Methoden
-- **scripts.json v356** — korrekte Ladereihenfolge aller Funnel-JS-Dateien
-- **`admin-funnel-panels-v2.js` verschwunden** aus scripts.json → wieder eingefügt (v356)
-- **Browser-Freeze** durch 4 MutationObserver-heavy Files (v348 temporär entfernt, v349+ sauber neu)
-
----
-
-### 📦 Neue Dateien (20.03.2026)
-
-**JS:** `admin-funnel-canvas.js`, `admin-funnel-wizard.js`, `admin-funnel-wizard-ext.js`, `admin-funnel-conn-delete-fix.js`, `admin-funnel-canvas-nodes-ext.js`, `admin-funnel-templates.js`, `admin-funnels.js`, `admin-funnel-split-test.js`, `admin-funnel-upsell-panel.js`, `admin-funnel-step-stats.js`, `admin-funnel-conn-validate.js`, `admin-funnel-email-panel.js`, `admin-funnel-phone-panel.js`, `admin-funnel-analysis-widget.js`, `admin-funnel-new-panels.js`, `admin-funnel-panels-v2.js`, `admin-funnel-credits-widget.js`, `admin-funnel-branding-patch.js`
-
-**PHP:** `FunnelController.php`, `FunnelStepController.php`, `FunnelSplitTestController.php`, `FunnelPageTemplates.php`, `BookingCheckoutController.php`, `src/cron/funnel-traffic-billing.php`, `src/cron/migrate-funnel-credits.php`
-
-**DB:** 7 neue Tabellen + 5 ALTER auf bestehenden Tabellen
-
-**scripts.json:** v305 → v356 (51 Versionen in einem Tag)
-
----
-
-## 19. März 2026 (Session 2)
-
-### 📋 Strategie & Dokumentation — Finales Pricing + AI-First Shell
-
-**Dateien:** `docs/PRICING.md`, `docs/MEMBER_CREDITS.md`, `docs/AI_FIRST_SHELL.md` (NEU), `docs/AGENT_SKILLS.md` (NEU)
-
-#### Finales Pricing-Modell (PRICING.md + MEMBER_CREDITS.md)
-
-- **Neues Abo-Modell:** Community-Größen-basiert statt Feature-basiert
-  - Starter €19/M (bis 25 Members)
-  - Growth €39/M (bis 100 Members)
-  - Pro €69/M (bis 300 Members)
-  - Scale €119/M (bis 1.000 Members)
-- **KI ist vollständig optional** — kein Admin zahlt für KI die er nicht nutzt
-- **KI-Chat-Regelung:** 5 Nachrichten/Tag gratis, ab 6. = 1 Credit pro 5 Nachrichten (über Admin-Credits)
-- **Zwei Admin-Typen definiert:**
-  - Typ A: Nur Plattform (€19–€119, keine KI, kein Credit-Verbrauch)
-  - Typ B: KI-First Community (Abo + Credits nach Verbrauch)
-- **KI-Feature-Toggles:** Admin aktiviert/deaktiviert einzeln (Begrüßung, Navigation, Chat, Presence)
-- **Alle KI-Kosten laufen über Admin-Credits** — Member zahlt nie direkt
-
-#### AI-First Shell — Conversational OS (AI_FIRST_SHELL.md)
-
-- **Konzept:** Keine klassische Navigation — KI ist die UI, alles dahinter bleibt versteckt
-- **Wave-Bubble:** Pulsierende Bubble mit konzentrischen Wellen die sich nach Agent-Zustand ändern
-  - 9 Zustände: Idle, Hört zu, Denkt, Antwortet Text, Antwortet Voice, Aktion, Erfolg, Fehler, Proaktiv
-  - Jeder Zustand = eigene Farbe + Geschwindigkeit + Wave-Muster
-- **Coach-Foto/Avatar in der Bubble:** Admin lädt Foto oder Avatar hoch → erscheint im Bubble-Zentrum
-- **3 Zustände der Bubble:** Home, Quickstart, Im Feature
-- **Proaktive Meldungen:** nur Badge oder sanftes Pulsieren — niemals Popup
-- **DSGVO:** Einwilligung beim ersten Login, klassische Navigation als Alternative
-
-#### Agent Skills System (AGENT_SKILLS.md)
-
-- **Zwei Skill-Ebenen:** SuperAdmin (Basis-Skills) + Admin (Community-spezifisch)
-- **Hintergrund-Tasks:** Inaktivitäts-Erinnerungen, Begrüßungen, Kurs-Erinnerungen, monatliche Reports
-- **Credit-Schutz:** Credit-Check vor jeder autonomen Aktion
-- **Limits:** Max. 30 Skills, max. 500 Zeichen pro Skill, max. 4.000 Tokens gesamt
-
----
-
-## 19. März 2026 (Session 1)
-
-### ✅ Behavioral AI Engine — Proaktive KI-Reaktionen (5 Kategorien, 12 Trigger)
-
-**Dateien:** `BehavioralEngineService.php` (NEU), `BehavioralController.php` (NEU), `admin-behavioral.js` (NEU), `routes-admin-engagement.php` v2.5, `run.php` v1.9, `sidebar-patches.js` v31, `scripts.json` v305
-
-**DB-Tabellen:** `ai_reaction_rules`, `behavioral_notifications_sent`
-
-- Engine läuft stündlich via Cron, prüft 12 Trigger-Typen in 5 Kategorien
-- Kategorien: Inaktivität (3/7/14 Tage), Kurs-Verhalten, Community, Credits, Positive Verstärkung
-- Kanäle: Push-Notification, Chat-Nachricht, E-Mail — pro Regel konfigurierbar
-- Cooldown-System: individuelle Cooldowns gegen Spam
-- Admin-UI `/admin/behavioral`: KPI-Dashboard, Kategorien-Cards, Inline-Editing
-- One-Click Seeding: "12 Standard-Regeln aktivieren" für neue Admins
-
-### ✅ Push Notifications — Bild-Upload statt URL
-
-**Dateien:** `admin-push.js` v3, `scripts.json` v304
-
-- Upload-Button statt URL-Feld, Live-Vorschau nach Upload
+### Behavioral AI Engine + Push Notifications + Pricing-Modell + AI-First Shell
 
 ---
 
 ## 18. März 2026
 
-### ✅ GitHub Actions Deploy-Pipeline gefixt
-
-### ✅ Push Notifications — Komplett funktionsfähig
-
-### ✅ SuperAdmin Credit Costs — Neuer Controller + Margen-Dashboard
-
-### ✅ SuperAdmin Compliance, Contracts, Tenants — diverse Fixes
+### GitHub Actions, Push Notifications, SuperAdmin Credit Costs, Compliance
 
 ---
 
 ## 17. März 2026
 
-### ✅ Community Spaces + KI-Auto-Reply
-
-### ✅ Sidebar-Labels editierbar + Branding-Fixes
+### Community Spaces + KI-Auto-Reply, Sidebar-Labels
 
 ---
 
 ## 16. März 2026
 
-### ✅ Admin Branding, Members v2.1, Chat Rooms, KI-Agent Bubble
+### Admin Branding, Members v2.1, Chat Rooms, KI-Agent Bubble
 
 ---
 
 ## 13. März 2026
 
-### ✅ Course Wizard v3.1, Digistore24 B2C Webhook
+### Course Wizard v3.1, Digistore24 B2C Webhook
