@@ -1,5 +1,5 @@
 /**
- * glulando — Agent Bubble v3.8 — Robust intent + Quick Actions (+)
+ * glulando — Agent Bubble v3.9 — Back-to-Bubble button on feature pages
  */
 const BubbleAgent = {
     state:'idle',mode:'feature',panelOpen:false,initialized:false,_sending:false,
@@ -17,7 +17,6 @@ const BubbleAgent = {
         funnel:{label:'Funnel',ki:{type:'route',to:'/admin/funnels'},manual:{type:'route',to:'/admin/funnels'}},
     },
 
-    // Action intents — checked via word presence (not substring)
     ACTION_INTENTS:[
         {words:['avatar'],action:{type:'action',fn:'uploadBubbleAvatar'}},
         {words:['bubble','bild'],action:{type:'action',fn:'uploadBubbleAvatar'}},
@@ -49,7 +48,6 @@ const BubbleAgent = {
         {keywords:['dashboard','startseite','zurueck'],action:{type:'route',to:'/admin'}},
     ],
 
-    // Quick Action Menu items
     QUICK_ACTIONS_ADMIN:[
         {icon:'&#127916;',label:'Webinar',msg:'Webinar erstellen'},
         {icon:'&#128218;',label:'Kurs',msg:'Kurs erstellen'},
@@ -80,12 +78,11 @@ const BubbleAgent = {
                 var fd=new FormData();fd.append('file',file);
                 try{var res=await fetch(API.base+'/admin/bubble/avatar',{method:'POST',headers:{'Authorization':'Bearer '+State.token},body:fd});var json=await res.json();
                     if(res.ok&&json.data?.avatar_url){BubbleAgent.coach.avatar=json.data.avatar_url;
-                        if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">&#9989; Avatar hochgeladen! Seite wird aktualisiert...</div>';
+                        if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">&#9989; Avatar hochgeladen!</div>';
                         setTimeout(function(){Router.navigate(location.pathname)},1200);
-                    }else{if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">&#10060; '+(json.message||'Upload fehlgeschlagen')+'</div>'}
+                    }else{if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">&#10060; '+(json.message||'Fehler')+'</div>'}
                 }catch(e){if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-ai">&#10060; Upload-Fehler</div>'}
-            };
-            inp.click();
+            };inp.click();
         }
     },
 
@@ -97,41 +94,20 @@ const BubbleAgent = {
         return'<div class="ba-initials"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="50%" height="50%"><path d="M12 2a7 7 0 00-7 7c0 3 2 5 4 6v3h6v-3c2-1 4-3 4-6a7 7 0 00-7-7z"/><path d="M9 21h6" stroke-linecap="round"/></svg></div>';
     },
 
+    _homeRoute(){var r=State.user?.role;return r==='superadmin'?'/superadmin':r==='admin'?'/admin':'/dashboard'},
     isHomePage(){var p=location.pathname;return p==='/dashboard'||p==='/admin'||p==='/superadmin'},
 
-    // Word-based matching: ALL words must be present (not as substring)
-    _hasAllWords(text,words){
-        var tokens=text.split(/\s+/);
-        return words.every(function(w){return tokens.some(function(t){return t.indexOf(w)!==-1})});
-    },
+    _hasAllWords(text,words){var tokens=text.split(/\s+/);return words.every(function(w){return tokens.some(function(t){return t.indexOf(w)!==-1})})},
 
     detectIntent(text){
         var lower=(text||'').toLowerCase().trim();
         var isKi=lower.indexOf('mit ki')!==-1||lower.indexOf('ki ')===0;
         var isManuell=lower.indexOf('manuell')!==-1||lower.indexOf('selbst')!==-1||lower.indexOf('ohne ki')!==-1;
-
-        // 1. Action intents FIRST (avatar, uploads, etc.) — word-based
-        for(var i=0;i<this.ACTION_INTENTS.length;i++){
-            if(this._hasAllWords(lower,this.ACTION_INTENTS[i].words))return this.ACTION_INTENTS[i].action;
-        }
-
-        // 2. Explicit KI/manual + choice keyword
-        if(isKi||isManuell){
-            for(var key in this.CHOICES){if(lower.indexOf(key)!==-1)return isKi?this.CHOICES[key].ki:this.CHOICES[key].manual}
-        }
-
-        // 3. Create intent + choice keyword → show choice buttons
+        for(var i=0;i<this.ACTION_INTENTS.length;i++){if(this._hasAllWords(lower,this.ACTION_INTENTS[i].words))return this.ACTION_INTENTS[i].action}
+        if(isKi||isManuell){for(var key in this.CHOICES){if(lower.indexOf(key)!==-1)return isKi?this.CHOICES[key].ki:this.CHOICES[key].manual}}
         var createWords=['erstellen','anlegen','machen','bauen','create','neu','will','moechte','brauche'];
-        var hasCreate=createWords.some(function(w){return lower.indexOf(w)!==-1});
-        if(hasCreate){
-            for(var key in this.CHOICES){if(lower.indexOf(key)!==-1)return{type:'choice',key:key,choice:this.CHOICES[key]}}
-        }
-
-        // 4. Direct nav intents
-        for(var i=0;i<this.DIRECT_INTENTS.length;i++){
-            var rule=this.DIRECT_INTENTS[i];
-            for(var k=0;k<rule.keywords.length;k++){if(lower.indexOf(rule.keywords[k])!==-1)return rule.action}
-        }
+        if(createWords.some(function(w){return lower.indexOf(w)!==-1})){for(var key in this.CHOICES){if(lower.indexOf(key)!==-1)return{type:'choice',key:key,choice:this.CHOICES[key]}}}
+        for(var i=0;i<this.DIRECT_INTENTS.length;i++){var rule=this.DIRECT_INTENTS[i];for(var k=0;k<rule.keywords.length;k++){if(lower.indexOf(rule.keywords[k])!==-1)return rule.action}}
         return null;
     },
 
@@ -139,19 +115,15 @@ const BubbleAgent = {
         var html='<div class="ba-msg ba-msg-ai"><div style="margin-bottom:10px">Wie moechtest du dein <strong>'+H.esc(choice.label)+'</strong> erstellen?</div><div class="ba-choice-btns"><button class="ba-choice-btn ba-choice-ki" data-action="ki">&#9889; Mit KI erstellen</button><button class="ba-choice-btn ba-choice-manual" data-action="manual">&#9998; Manuell erstellen</button></div></div>';
         if(msgs){msgs.innerHTML+=html;msgs.scrollTop=msgs.scrollHeight}
     },
-
     _bindChoiceButtons(msgs,choiceData){
         var self=this;if(!msgs)return;
-        msgs.querySelectorAll('.ba-choice-btn').forEach(function(btn){
-            btn.addEventListener('click',function(){
-                var action=btn.dataset.action;
-                var parent=btn.closest('.ba-msg');var wrap=parent?.querySelector('.ba-choice-btns');
-                if(wrap)wrap.innerHTML='<span style="opacity:.5;font-size:12px">'+(action==='ki'?'&#9889; KI':'&#9998; Manuell')+'</span>';
-                var intent=action==='ki'?choiceData.ki:choiceData.manual;
-                if(intent.type==='wizard'){self.setState('acting');setTimeout(function(){if(typeof window[intent.fn]!=='undefined')window[intent.fn].open();self.setState('idle')},300)}
-                else if(intent.type==='route'){self.setState('acting');setTimeout(function(){Router.navigate(intent.to)},400)}
-            });
-        });
+        msgs.querySelectorAll('.ba-choice-btn').forEach(function(btn){btn.addEventListener('click',function(){
+            var action=btn.dataset.action;var wrap=btn.closest('.ba-msg')?.querySelector('.ba-choice-btns');
+            if(wrap)wrap.innerHTML='<span style="opacity:.5;font-size:12px">'+(action==='ki'?'&#9889; KI':'&#9998; Manuell')+'</span>';
+            var intent=action==='ki'?choiceData.ki:choiceData.manual;
+            if(intent.type==='wizard'){self.setState('acting');setTimeout(function(){if(typeof window[intent.fn]!=='undefined')window[intent.fn].open();self.setState('idle')},300)}
+            else if(intent.type==='route'){self.setState('acting');setTimeout(function(){Router.navigate(intent.to)},400)}
+        })});
     },
 
     _setFullscreen(on){
@@ -161,9 +133,19 @@ const BubbleAgent = {
         else{hide.forEach(function(e){if(e)e.classList.remove('ba-hide')});fs.forEach(function(e){if(e)e.classList.remove('ba-fullscreen')});document.body.style.overflow=''}
     },
 
+    // ===== BACK TO BUBBLE BUTTON =====
+    _addBackButton(){
+        if(document.getElementById('ba-back-btn'))return;
+        var btn=document.createElement('button');btn.id='ba-back-btn';
+        btn.innerHTML='<span class="ba-back-dot"></span><span class="ba-back-arrow">&larr;</span> Zur Bubble';
+        btn.addEventListener('click',function(){Router.navigate(BubbleAgent._homeRoute())});
+        document.body.appendChild(btn);
+    },
+    _removeBackButton(){document.getElementById('ba-back-btn')?.remove()},
+
     renderHome(){
         var content=document.getElementById('page-content');if(!content)return;
-        this._setFullscreen(true);
+        this._setFullscreen(true);this._removeBackButton();
         var cn=this.coach.name||'KI-Coach',name=H.userName(State.user)||'';
         var hour=new Date().getHours(),greet=hour<12?'Guten Morgen':hour<18?'Hallo':'Guten Abend';
         var hasSR='SpeechRecognition' in window||'webkitSpeechRecognition' in window;
@@ -200,11 +182,9 @@ const BubbleAgent = {
         }
         el.innerHTML=chips.map(function(c){return'<button class="ba-chip" data-msg="'+H.esc(c.msg)+'">'+c.icon+' '+c.label+'</button>'}).join('');
     },
-
     _renderQuickMenu(){
         var el=document.getElementById('ba-quick-menu');if(!el)return;
-        var role=State.user?.role;
-        var items=(role==='admin'||role==='superadmin')?this.QUICK_ACTIONS_ADMIN:this.QUICK_ACTIONS_MEMBER;
+        var role=State.user?.role;var items=(role==='admin'||role==='superadmin')?this.QUICK_ACTIONS_ADMIN:this.QUICK_ACTIONS_MEMBER;
         el.innerHTML=items.map(function(a){return'<button class="ba-qm-item" data-msg="'+H.esc(a.msg)+'">'+a.icon+'<span>'+H.esc(a.label)+'</span></button>'}).join('');
     },
 
@@ -215,21 +195,13 @@ const BubbleAgent = {
         document.getElementById('ba-home-chips')?.addEventListener('click',function(e){var btn=e.target.closest('.ba-chip');if(btn)self.send(btn.dataset.msg)});
         document.getElementById('ba-home-mic')?.addEventListener('click',function(){if(typeof BubbleVoice!=='undefined')BubbleVoice.toggle()});
         document.getElementById('ba-theme-toggle')?.addEventListener('click',function(){var d=document.body.classList.toggle('dark');document.documentElement.classList.toggle('dark',d);localStorage.setItem('gl_dark',d?'1':'0');this.textContent=d?'\u2600':'\uD83C\uDF19'});
-        document.getElementById('ba-quick-toggle')?.addEventListener('click',function(){
-            var menu=document.getElementById('ba-quick-menu');
-            menu?.classList.toggle('ba-hidden');
-            this.classList.toggle('ba-active');
-        });
-        document.getElementById('ba-quick-menu')?.addEventListener('click',function(e){
-            var btn=e.target.closest('.ba-qm-item');if(!btn)return;
-            document.getElementById('ba-quick-menu')?.classList.add('ba-hidden');
-            document.getElementById('ba-quick-toggle')?.classList.remove('ba-active');
-            self.send(btn.dataset.msg);
-        });
+        document.getElementById('ba-quick-toggle')?.addEventListener('click',function(){document.getElementById('ba-quick-menu')?.classList.toggle('ba-hidden');this.classList.toggle('ba-active')});
+        document.getElementById('ba-quick-menu')?.addEventListener('click',function(e){var btn=e.target.closest('.ba-qm-item');if(!btn)return;document.getElementById('ba-quick-menu')?.classList.add('ba-hidden');document.getElementById('ba-quick-toggle')?.classList.remove('ba-active');self.send(btn.dataset.msg)});
     },
 
     renderFeature(){
         this._setFullscreen(false);
+        this._addBackButton();
         if(document.getElementById('ba-feature-wrap'))return;
         var cn=this.coach.name||'KI-Coach',hasSR='SpeechRecognition' in window||'webkitSpeechRecognition' in window;
         var w=document.createElement('div');w.id='ba-feature-wrap';
@@ -279,7 +251,7 @@ const BubbleAgent = {
     },
 
     addMessage(html,type){var msgs=this.mode==='home'?document.getElementById('ba-home-messages'):document.getElementById('ba-panel-msgs');if(!msgs)return null;var div=document.createElement('div');div.className='ba-msg ba-msg-'+type;div.innerHTML=html;msgs.appendChild(div);return div},
-    destroy(){if(typeof BubbleVoice!=='undefined')BubbleVoice.stop?.();document.getElementById('ba-feature-wrap')?.remove();this._setFullscreen(false);this.initialized=false;this.panelOpen=false;this.mode='feature';this.state='idle'},
+    destroy(){if(typeof BubbleVoice!=='undefined')BubbleVoice.stop?.();document.getElementById('ba-feature-wrap')?.remove();this._removeBackButton();this._setFullscreen(false);this.initialized=false;this.panelOpen=false;this.mode='feature';this.state='idle'},
 
     async checkRoute(){
         var path=location.pathname,isAuth=!!State.token;
