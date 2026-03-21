@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando — Bubble Routes v5
- * v5: + /bubble/onboarding-status (7-Tage Onboarding)
+ * glulando — Bubble Routes v6
+ * v6: + /bubble/buddies (Buddy-Match suggestions + respond)
+ * v5: + /bubble/onboarding-status
  * v4: + /bubble/micro-content
  * v3: + /bubble/track-click, + /admin/bubble/revenue
  */
@@ -11,6 +12,7 @@ use Glulando\Controllers\BubbleChatController;
 use Glulando\Controllers\BubbleRevenueController;
 use Glulando\Controllers\MicroContentController;
 use Glulando\Controllers\BubbleOnboardingController;
+use Glulando\Controllers\BuddyController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -22,6 +24,8 @@ return function ($router) {
         $r->get('/bubble/micro-content', [MicroContentController::class, 'today']);
         $r->post('/bubble/micro-content/{id}/answer', [MicroContentController::class, 'answerQuiz']);
         $r->get('/bubble/onboarding-status', [BubbleOnboardingController::class, 'status']);
+        $r->get('/bubble/buddies', [BuddyController::class, 'pending']);
+        $r->post('/bubble/buddies/{id}/respond', [BuddyController::class, 'respond']);
     }, [new AuthMiddleware()]);
 
     $router->group('/api/v1/admin', function ($r) {
