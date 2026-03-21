@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando — Bubble Routes v6
- * v6: + /bubble/buddies (Buddy-Match suggestions + respond)
+ * glulando — Bubble Routes v7
+ * v7: + /admin/autopilot/* (Autopilot config, status, report)
+ * v6: + /bubble/buddies
  * v5: + /bubble/onboarding-status
  * v4: + /bubble/micro-content
- * v3: + /bubble/track-click, + /admin/bubble/revenue
  */
 
 use Glulando\Controllers\BubbleConfigController;
@@ -13,6 +13,7 @@ use Glulando\Controllers\BubbleRevenueController;
 use Glulando\Controllers\MicroContentController;
 use Glulando\Controllers\BubbleOnboardingController;
 use Glulando\Controllers\BuddyController;
+use Glulando\Controllers\AutopilotController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -32,5 +33,9 @@ return function ($router) {
         $r->get('/bubble/revenue', [BubbleRevenueController::class, 'dashboard']);
         $r->get('/bubble/revenue/top-products', [BubbleRevenueController::class, 'topProducts']);
         $r->get('/bubble/onboarding-stats', [BubbleOnboardingController::class, 'adminStats']);
+        $r->get('/autopilot/config', [AutopilotController::class, 'getConfig']);
+        $r->patch('/autopilot/config', [AutopilotController::class, 'updateConfig']);
+        $r->get('/autopilot/status', [AutopilotController::class, 'status']);
+        $r->get('/autopilot/report', [AutopilotController::class, 'report']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
