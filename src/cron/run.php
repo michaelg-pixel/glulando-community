@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v2.1
+ * glulando.de — Cron Runner v2.2
+ * v2.2: + Smart Push Queue (minutely) + Streak/Inaktivitaet/Deferred (hourly) + Context Cleanup (daily)
  * v2.1: + Funnel Traffic Billing (hourly)
  * v2.0: + Funnel Analysis (daily)
  * v1.9: + Behavioral AI Engine (hourly), + cleanup (daily)
@@ -24,7 +25,10 @@ $mode = $argv[1] ?? 'hourly';
 $db = Database::getInstance();
 echo "  Mode: {$mode}\n";
 
-if ($mode === 'minutely') { processAutoReplyQueue($db); }
+if ($mode === 'minutely') {
+    processAutoReplyQueue($db);
+    runSmartPushQueue();
+}
 
 if ($mode === 'hourly') {
     $activated = $db->execute(
@@ -59,6 +63,7 @@ if ($mode === 'hourly') {
     processAutoReplyQueue($db);
     runBehavioralEngine();
     runFunnelTrafficBilling();
+    runSmartPushRetention($db);
 }
 
 if ($mode === 'daily') {
@@ -73,10 +78,118 @@ if ($mode === 'daily') {
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
     echo "  Behavioral Cleanup: {$bClean} alte Eintraege\n";
+    runSmartPushCleanup($db);
 }
 
 if ($mode === 'weekly') { syncStripePayoutFees($db); }
 echo "  Fertig.\n";
+
+// ═══════════════════════════════════════════════════
+// v2.2: SMART PUSH — Queue verarbeiten (minutely)
+// ═══════════════════════════════════════════════════
+function runSmartPushQueue(): void
+{
+    try {
+        $stats = \Glulando\Services\SmartPushService::processPushQueue();
+        if ($stats['sent'] > 0 || $stats['failed'] > 0) {
+            echo "  SmartPush: {$stats['sent']} sent, {$stats['failed']} failed\n";
+        }
+    } catch (\Throwable $e) {
+        echo "  SmartPush Error: " . $e->getMessage() . "\n";
+    }
+}
+
+// ═══════════════════════════════════════════════════
+// v2.2: SMART PUSH — Retention Checks (hourly)
+// ═══════════════════════════════════════════════════
+function runSmartPushRetention(Database $db): void
+{
+    $hour = (int)date('G');
+    $push = new \Glulando\Services\SmartPushService();
+    $webapps = $db->query("SELECT id, bubble_coach_name, name FROM webapps WHERE status = 'active'");
+    $totalScheduled = 0;
+
+    foreach ($webapps as $wa) {
+        $coachName = $wa->bubble_coach_name ?: $wa->name ?: 'Coach';
+
+        // Streak-Warnungen: um 17-18 Uhr fuer Members mit Streak die heute nicht da waren
+        if ($hour >= 17 && $hour <= 18) {
+            try {
+                $atRisk = $db->query(
+                    "SELECT u.id, g.current_streak FROM users u
+                     JOIN gamification_balances g ON g.user_id = u.id AND g.webapp_id = ?
+                     WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)
+                     AND u.role = 'member' AND g.current_streak >= 2
+                     AND u.id NOT IN (
+                         SELECT DISTINCT user_id FROM chat_messages
+                         WHERE webapp_id = ? AND DATE(created_at) = CURDATE()
+                     )
+                     LIMIT 30",
+                    [$wa->id, $wa->id, $wa->id]
+                );
+                foreach ($atRisk as $m) {
+                    if ($push->scheduleStreakWarning($wa->id, $m->id, $coachName, $m->current_streak)) $totalScheduled++;
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        // Inaktivitaets-Nudges: um 10 Uhr
+        if ($hour === 10) {
+            foreach ([3, 7, 14] as $days) {
+                try {
+                    $inactive = $db->query(
+                        "SELECT u.id FROM users u
+                         WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)
+                         AND u.role = 'member' AND u.last_login_at IS NOT NULL
+                         AND u.last_login_at < DATE_SUB(NOW(), INTERVAL ? DAY)
+                         AND u.last_login_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+                         LIMIT 20",
+                        [$wa->id, $days, $days + 1]
+                    );
+                    foreach ($inactive as $m) {
+                        if ($push->scheduleInactivityNudge($wa->id, $m->id, $coachName, $days)) $totalScheduled++;
+                    }
+                } catch (\Throwable $e) {}
+            }
+        }
+
+        // Aufgeschobene Tasks erinnern
+        try {
+            $due = $db->query(
+                "SELECT user_id, context_value FROM agent_context
+                 WHERE webapp_id = ? AND context_key = 'deferred_task'
+                 AND expires_at IS NOT NULL AND expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 65 MINUTE)",
+                [$wa->id]
+            );
+            foreach ($due as $d) {
+                $val = json_decode($d->context_value, true);
+                if (!empty($val['task'])) {
+                    if ($push->scheduleDeferredReminder($wa->id, $d->user_id, $coachName, $val['task'])) $totalScheduled++;
+                }
+            }
+        } catch (\Throwable $e) {}
+    }
+
+    echo "  Retention: {$totalScheduled} Push scheduled\n";
+}
+
+// ═══════════════════════════════════════════════════
+// v2.2: SMART PUSH — Cleanup (daily)
+// ═══════════════════════════════════════════════════
+function runSmartPushCleanup(Database $db): void
+{
+    // Abgelaufene Push-Queue Eintraege
+    $pq = $db->execute("DELETE FROM agent_push_queue WHERE status IN ('sent','expired','cancelled') AND created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
+    echo "  Push-Queue Cleanup: {$pq} Eintraege\n";
+
+    // Abgelaufene Session-Kontexte
+    try {
+        $sc = \Glulando\Services\SessionContextService::cleanup();
+        echo "  Session-Context Cleanup: {$sc} Eintraege\n";
+    } catch (\Throwable $e) {
+        echo "  Context Cleanup Error: " . $e->getMessage() . "\n";
+    }
+}
 
 // ═══════════════════════════════════════════════════
 // v2.1: FUNNEL TRAFFIC BILLING (hourly)
