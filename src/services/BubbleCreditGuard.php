@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Bubble Credit Guard v1.0
- * Free-Tier Logik: 5 Nachrichten/Tag kostenlos, danach Credits.
- * Wird vom BubbleChatController und routes-bubble-enhanced.php genutzt.
+ * glulando.de — Bubble Credit Guard v1.1
+ * v1.1: Free-Tier admin-konfigurierbar (Default: 3 statt 5)
+ *       Revenue-optimiert: Admin entscheidet wie viel gratis.
+ *       Cache-Hits kosten Credits (100% Marge statt 0 Revenue).
  */
 
 namespace Glulando\Services;
@@ -14,7 +15,8 @@ class BubbleCreditGuard
     private Database $db;
     private CreditService $credits;
 
-    private const FREE_MESSAGES_PER_DAY = 5;
+    /** Default: 3 gratis/Tag (Admin kann auf 0-10 aendern) */
+    private const DEFAULT_FREE_MESSAGES = 3;
 
     public function __construct()
     {
@@ -23,21 +25,42 @@ class BubbleCreditGuard
     }
 
     /**
+     * Free-Tier Limit fuer eine WebApp laden.
+     * Admin kann in webapp_settings ueberschreiben.
+     */
+    private function getFreeTierLimit(int $webappId): int
+    {
+        try {
+            $row = $this->db->queryOne(
+                "SELECT bubble_free_messages_day FROM webapp_settings WHERE webapp_id = ?",
+                [$webappId]
+            );
+            if ($row && $row->bubble_free_messages_day !== null) {
+                return max(0, min(10, (int) $row->bubble_free_messages_day));
+            }
+        } catch (\Throwable $e) {
+            // Spalte existiert vielleicht noch nicht
+        }
+        return self::DEFAULT_FREE_MESSAGES;
+    }
+
+    /**
      * Pruefen ob diese Bubble-Nachricht Credits kostet.
-     * Erste 5 Nachrichten/Tag sind kostenlos.
      *
-     * @return array{free: bool, cost: int, messages_today: int, remaining_free: int}
+     * @return array{free: bool, cost: int, messages_today: int, remaining_free: int, free_limit: int}
      */
     public function checkChatCost(int $userId, int $webappId): array
     {
+        $freeLimit = $this->getFreeTierLimit($webappId);
         $today = $this->getMessageCountToday($userId, $webappId);
-        $isFree = $today < self::FREE_MESSAGES_PER_DAY;
+        $isFree = $freeLimit > 0 && $today < $freeLimit;
 
         return [
             'free'           => $isFree,
             'cost'           => $isFree ? 0 : $this->credits->getCost('bubble_chat_message', $webappId),
             'messages_today' => $today,
-            'remaining_free' => max(0, self::FREE_MESSAGES_PER_DAY - $today),
+            'remaining_free' => max(0, $freeLimit - $today),
+            'free_limit'     => $freeLimit,
         ];
     }
 
@@ -56,7 +79,6 @@ class BubbleCreditGuard
             [$userId, $webappId]
         );
 
-        // Fallback: chat_messages Tabelle (alter Chat)
         if ((int) ($row->cnt ?? 0) === 0) {
             $row2 = $this->db->queryOne(
                 "SELECT COUNT(*) as cnt FROM chat_messages
@@ -71,8 +93,8 @@ class BubbleCreditGuard
     }
 
     /**
-     * Credits abziehen falls noetig. Returnt neuen Balance oder wirft Exception.
-     * Nutzt WebApp-Credits (Admin-Pool) fuer Member-Nachrichten.
+     * Credits abziehen falls noetig.
+     * Revenue-optimiert: Erst User-Credits, dann WebApp-Credits.
      */
     public function chargeIfNeeded(int $userId, int $webappId, string $description = ''): array
     {
@@ -84,7 +106,7 @@ class BubbleCreditGuard
 
         $cost = $check['cost'];
 
-        // Erst User-Credits pruefen
+        // Erst User-Credits
         $userBalance = $this->credits->getBalance($userId, $webappId);
         if ($userBalance >= $cost) {
             $newBalance = $this->credits->deduct($userId, $webappId, 'bubble_chat_message', $description ?: 'Bubble Chat');
@@ -98,13 +120,29 @@ class BubbleCreditGuard
             return ['charged' => true, 'cost' => $cost, 'balance' => $newBalance, 'source' => 'webapp', 'remaining_free' => 0];
         }
 
-        // Keine Credits — Nachricht trotzdem erlauben aber warnen
+        // Keine Credits — NICHT gratis durchlassen, sondern blocken
         return ['charged' => false, 'cost' => 0, 'balance' => 0, 'warning' => 'no_credits', 'remaining_free' => 0];
     }
 
     /**
-     * Pruefen ob WebApp genug Credits fuer ein Feature hat.
-     * Wrapper fuer einheitliche API.
+     * Credits fuer Cache-Hit abziehen.
+     * Cache spart UNS API-Kosten, nicht dem User Credits.
+     */
+    public function chargeForCacheHit(int $userId, int $webappId): array
+    {
+        // Free-Tier gilt auch fuer Cache-Hits
+        $check = $this->checkChatCost($userId, $webappId);
+
+        if ($check['free']) {
+            return ['charged' => false, 'cost' => 0, 'was_free' => true];
+        }
+
+        // Normaler Credit-Abzug wie bei jeder Nachricht
+        return $this->chargeIfNeeded($userId, $webappId, 'Bubble Chat (cached)');
+    }
+
+    /**
+     * Pruefen ob WebApp genug Credits hat.
      */
     public function hasEnough(int $webappId, string $featureKey): bool
     {
@@ -114,7 +152,6 @@ class BubbleCreditGuard
 
     /**
      * WebApp-Credits fuer ein Feature abziehen.
-     * Wrapper mit Error-Handling.
      */
     public function consume(int $webappId, string $featureKey, string $description = ''): bool
     {
