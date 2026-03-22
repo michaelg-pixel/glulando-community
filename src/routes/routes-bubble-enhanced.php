@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Bubble Enhanced Features Routes v1
+ * glulando — Bubble Enhanced Features Routes v1.1
+ * v1.1: BubbleCreditGuard statt CreditService direkt (hasEnough/consume Fix)
  * Routes fuer: Habits, Escalations, Weekly Reports, Vision, Context, Preview
- * Registriert in api.php
  */
 
 use Glulando\Controllers\HabitController;
@@ -16,7 +16,6 @@ return function ($router) {
     $router->group('/api/v1/member', function ($r) {
         $r->get('/habits', [HabitController::class, 'index']);
         $r->post('/habits', [HabitController::class, 'create']);
-        // Statische Routen VOR {id} Wildcard
         $r->patch('/habits/{id}', [HabitController::class, 'update']);
         $r->delete('/habits/{id}', [HabitController::class, 'destroy']);
         $r->post('/habits/{id}/checkin', [HabitController::class, 'checkIn']);
@@ -38,7 +37,7 @@ return function ($router) {
             if (!$key || !is_array($value)) return \Glulando\Core\Response::error('context_key + context_value erforderlich.', 422);
 
             $service = new \Glulando\Services\AgentContextStackService();
-            if ($key === 'current_page' || $key === 'video_position' || $key === 'editor_state') {
+            if (in_array($key, ['current_page', 'video_position', 'editor_state'])) {
                 $service->pushFeatureContext($user->sub, $wid, array_merge($value, ['route' => $value['route'] ?? '']));
             } else {
                 $session = new \Glulando\Services\SessionContextService();
@@ -48,7 +47,6 @@ return function ($router) {
             \Glulando\Core\Response::success(null, 'ok');
         });
 
-        // Agent Chat History (DSGVO loeschen)
         $r->get('/chat/history', function () {
             $user = $GLOBALS['auth_user'] ?? null;
             $wid = $GLOBALS['webapp_id'] ?? null;
@@ -56,7 +54,6 @@ return function ($router) {
 
             $mem = new \Glulando\Services\AgentMemoryService();
             $recent = $mem->getRecentMessages($user->sub, $wid, 50);
-
             \Glulando\Core\Response::success(['messages' => $recent]);
         });
 
@@ -67,11 +64,10 @@ return function ($router) {
 
             $mem = new \Glulando\Services\AgentMemoryService();
             $count = $mem->deleteUserHistory($user->sub, $wid);
-
             \Glulando\Core\Response::success(['deleted' => $count], 'Chat-Verlauf geloescht.');
         });
 
-        // Agent Vision (Bild-Upload)
+        // Agent Vision (Bild-Upload) — mit BubbleCreditGuard
         $r->post('/chat/image', function () {
             $user = $GLOBALS['auth_user'] ?? null;
             $wid = $GLOBALS['webapp_id'] ?? null;
@@ -79,24 +75,24 @@ return function ($router) {
 
             $vision = new \Glulando\Services\AgentVisionService();
 
-            // Upload
             $file = $_FILES['image'] ?? null;
             if (!$file) return \Glulando\Core\Response::error('Kein Bild erhalten.', 422);
 
             $upload = $vision->uploadImage($file, $wid);
             if (!$upload['success']) return \Glulando\Core\Response::error($upload['error'], 422);
 
-            // Credit check
-            $credits = new \Glulando\Services\CreditService();
-            if (!$credits->hasEnough($wid, 'bubble_vision_analyze')) {
+            // Credit-Check via BubbleCreditGuard
+            $guard = new \Glulando\Services\BubbleCreditGuard();
+            if (!$guard->hasEnough($wid, 'bubble_vision_analyze')) {
                 return \Glulando\Core\Response::error('Nicht genug Credits fuer Bildanalyse.', 402);
             }
 
-            // Coach-Name + RAG
+            // Coach-Name laden
             $db = \Glulando\Core\Database::getInstance();
-            $settings = $db->queryOne("SELECT bubble_name FROM webapp_settings WHERE webapp_id = ?", [$wid]);
-            $coachName = $settings->bubble_name ?? 'Coach';
+            $webapp = $db->queryOne("SELECT bubble_coach_name, name FROM webapps WHERE id = ?", [$wid]);
+            $coachName = $webapp->bubble_coach_name ?? $webapp->name ?? 'Coach';
 
+            // RAG-Kontext
             $ragContext = '';
             try {
                 $rag = new \Glulando\Services\RagService();
@@ -106,17 +102,20 @@ return function ($router) {
             $result = $vision->analyzeImage($upload['path'], $_POST['message'] ?? '', $wid, $coachName, $ragContext);
 
             if ($result['success']) {
-                $credits->consume($wid, 'bubble_vision_analyze');
+                // Credits abziehen via Guard
+                $guard->consume($wid, 'bubble_vision_analyze', 'Bubble Bild-Analyse');
 
                 // Message speichern
                 $mem = new \Glulando\Services\AgentMemoryService();
                 $admin = $db->queryOne("SELECT user_id FROM webapps WHERE id = ?", [$wid]);
                 $sessionId = $mem->getOrCreateBubbleSession($user->sub, $wid, $admin->user_id ?? 0);
-                $mem->saveMessage($sessionId, $user->sub, '[Bild gesendet] ' . ($_POST['message'] ?? ''), false);
+                $mem->saveMessage($sessionId, $user->sub, '[Bild] ' . ($_POST['message'] ?? ''), false);
                 $mem->saveMessage($sessionId, $admin->user_id ?? 0, $result['response'], true);
-            }
 
-            \Glulando\Core\Response::success($result['success'] ? ['response' => $result['response']] : null, $result['error'] ?? 'ok');
+                \Glulando\Core\Response::success(['response' => $result['response']]);
+            } else {
+                \Glulando\Core\Response::error($result['error'] ?? 'Analyse fehlgeschlagen.', 502);
+            }
         });
     }, [new AuthMiddleware()]);
 
@@ -165,9 +164,7 @@ return function ($router) {
             if (!$user || !$wid) return \Glulando\Core\Response::error('Nicht autorisiert.', 401);
 
             $mem = new \Glulando\Services\AgentMemoryService();
-            $admin = $GLOBALS['auth_user'];
-            $sessionId = $mem->getOrCreateBubbleSession($admin->sub, $wid, $admin->sub);
-
+            $sessionId = $mem->getOrCreateBubbleSession($user->sub, $wid, $user->sub);
             \Glulando\Core\Response::success(['session_id' => $sessionId]);
         });
 
@@ -183,7 +180,6 @@ return function ($router) {
                  WHERE cs.webapp_id = ? AND cs.session_type = 'bubble' AND cm.is_test_mode = 1",
                 [$wid]
             );
-
             \Glulando\Core\Response::success(null, 'Test-Daten geloescht.');
         });
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
