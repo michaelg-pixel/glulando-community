@@ -1,7 +1,8 @@
 /**
- * glulando — Sidebar Auto-Pin v1.1
+ * glulando — Sidebar Auto-Pin v1.2
+ * v1.2: Patch immediately (no setTimeout), prevent flash of old sidebar
  * v1.1: Flag sidebar.dataset.autopinActive to prevent sidebar-patches override
- * v1.0: Dynamic sidebar: starts empty, auto-pins pages on navigation.
+ * v1.0: Dynamic sidebar with auto-pins
  */
 const SidebarAutoPin = {
     STORE_KEY: 'gl_sidebar_pins',
@@ -106,7 +107,7 @@ const SidebarAutoPin = {
         var cr = (data && data.credits) || {};
         var eng = (data && data.engagement) || {};
         var bal = cr.balance || 0;
-        var balStr = bal >= 1000 ? (bal / 1000).toFixed(1) + 'K' : bal;
+        var balStr = bal >= 1000 ? (bal / 1000).toFixed(1) + 'K' : String(bal);
         var usage = cr.usage_30d || 0;
         var rev = (usage * 0.09).toFixed(0);
         el.innerHTML =
@@ -173,7 +174,8 @@ const SidebarAutoPin = {
         if (role !== 'admin') return;
         var navEl = document.querySelector('.sidebar-nav');
         if (!navEl) return;
-        // Set flag BEFORE changing content — prevents sidebar-patches from overriding
+        // Already patched this render cycle
+        if (navEl.dataset.autopinActive) return;
         navEl.dataset.autopinActive = '1';
         navEl.innerHTML =
             '<div class="sidebar-stats" id="sp-stats"></div>' +
@@ -196,8 +198,9 @@ const SidebarAutoPin = {
                     self.trackVisit(path);
                 }
             }
+            // Patch IMMEDIATELY — no setTimeout to prevent old sidebar flash
             if (role === 'admin') {
-                setTimeout(function() { self.patchSidebar(); }, 50);
+                self.patchSidebar();
             }
         };
     },
@@ -236,6 +239,8 @@ const SidebarAutoPin = {
         this.hookRouter();
         if (role === 'admin') {
             this.hookPinButton();
+            // Patch immediately on init too
+            this.patchSidebar();
         }
     }
 };
