@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Bubble Guard Service v1.0
- * Sicherheitsschicht: Prompt-Injection, Spam, Rate-Limiting, Off-Topic.
- * Token-Budget pro User/Tag/Session.
- * Scheduled Messages ("Erinner mich morgen").
+ * glulando.de — Bubble Guard Service v1.1
+ * v1.1: Budget-Limits erhoeht (80/Tag, 30/Session) — Power-User nicht ausbremsen.
+ *       Budget-Limits admin-konfigurierbar via bubble_token_budgets.credits_limit_day.
+ * v1.0: Guard Rails + Token Budget + Scheduled Messages
  */
 
 namespace Glulando\Services;
@@ -14,7 +14,6 @@ class BubbleGuardService
 {
     private Database $db;
 
-    // Prompt-Injection Patterns
     private const INJECTION_PATTERNS = [
         '/ignore\s*(all|previous|your|the)\s*(instructions|prompts|rules)/iu',
         '/system\s*prompt/iu',
@@ -28,14 +27,18 @@ class BubbleGuardService
         '/pretend\s*(you|to\s*be)/iu',
     ];
 
-    // Toxische Patterns
     private const TOXIC_PATTERNS = [
         '/\b(fick|schei(ss|ß)|arsch(loch)?|hurensohn|wichser|missgeburt|behindert)\b/iu',
     ];
 
     private const RATE_LIMIT_PER_HOUR = 30;
-    private const DEFAULT_DAILY_BUDGET = 50;
-    private const DEFAULT_SESSION_BUDGET = 20;
+
+    /** v1.1: Erhoeht von 50 auf 80 — Power-User sollen Credits verbrennen duerfen */
+    private const DEFAULT_DAILY_BUDGET = 80;
+
+    /** v1.1: Erhoeht von 20 auf 30 — laengere Konversationen erlauben */
+    private const DEFAULT_SESSION_BUDGET = 30;
+
     private const BUDGET_WARN_PCT = 80;
 
     public function __construct()
@@ -47,13 +50,8 @@ class BubbleGuardService
     // GUARD RAILS
     // ══════════════════════════════════════════
 
-    /**
-     * Nachricht pruefen. Gibt Action zurueck.
-     * @return array{allowed: bool, violation?: string, action?: string, warning?: string}
-     */
     public function check(int $userId, int $webappId, string $message): array
     {
-        // 1. Prompt Injection
         foreach (self::INJECTION_PATTERNS as $p) {
             if (preg_match($p, $message)) {
                 $this->log($webappId, $userId, 'prompt_injection', $message, 'blocked');
@@ -62,7 +60,6 @@ class BubbleGuardService
             }
         }
 
-        // 2. Toxisch
         foreach (self::TOXIC_PATTERNS as $p) {
             if (preg_match($p, $message)) {
                 $this->log($webappId, $userId, 'toxic', $message, 'warned');
@@ -71,7 +68,6 @@ class BubbleGuardService
             }
         }
 
-        // 3. Spam (gleiche Nachricht 3x in 5 Min)
         $spamCount = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM coaching_messages cm
              JOIN coaching_sessions cs ON cs.id = cm.session_id
@@ -85,7 +81,6 @@ class BubbleGuardService
                 'reply' => 'Du hast diese Nachricht gerade mehrfach gesendet. Probier es mit einer anderen Frage.'];
         }
 
-        // 4. Rate-Limit (30/Stunde)
         $hourCount = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM coaching_messages cm
              JOIN coaching_sessions cs ON cs.id = cm.session_id
@@ -117,10 +112,6 @@ class BubbleGuardService
     // TOKEN BUDGET
     // ══════════════════════════════════════════
 
-    /**
-     * Budget pruefen und Credits tracken.
-     * @return array{allowed: bool, daily_used: int, daily_limit: int, warning?: string}
-     */
     public function checkBudget(int $userId, int $webappId, int $creditCost, ?int $sessionId = null): array
     {
         $today = date('Y-m-d');
@@ -132,9 +123,9 @@ class BubbleGuardService
 
         if (!$budget) {
             $this->db->insert(
-                "INSERT INTO bubble_token_budgets (webapp_id, user_id, budget_date, credits_used, credits_limit_day, last_session_id)
-                 VALUES (?, ?, ?, 0, ?, ?)",
-                [$webappId, $userId, $today, self::DEFAULT_DAILY_BUDGET, $sessionId]
+                "INSERT INTO bubble_token_budgets (webapp_id, user_id, budget_date, credits_used, credits_limit_day, credits_limit_session, last_session_id)
+                 VALUES (?, ?, ?, 0, ?, ?, ?)",
+                [$webappId, $userId, $today, self::DEFAULT_DAILY_BUDGET, self::DEFAULT_SESSION_BUDGET, $sessionId]
             );
             return ['allowed' => true, 'daily_used' => 0, 'daily_limit' => self::DEFAULT_DAILY_BUDGET];
         }
@@ -142,9 +133,8 @@ class BubbleGuardService
         $used = (int) $budget->credits_used;
         $limit = (int) $budget->credits_limit_day;
         $sessionUsed = (int) $budget->session_credits_used;
-        $sessionLimit = (int) $budget->credits_limit_session;
+        $sessionLimit = (int) ($budget->credits_limit_session ?: self::DEFAULT_SESSION_BUDGET);
 
-        // Session-Wechsel?
         if ($sessionId && (int) $budget->last_session_id !== $sessionId) {
             $sessionUsed = 0;
             $this->db->execute(
@@ -153,28 +143,24 @@ class BubbleGuardService
             );
         }
 
-        // Daily-Limit
         if ($used + $creditCost > $limit) {
             return ['allowed' => false, 'daily_used' => $used, 'daily_limit' => $limit,
                 'reply' => "Du hast dein Tages-Limit ({$limit} Credits) erreicht. Morgen geht's weiter!"];
         }
 
-        // Session-Limit
         if ($sessionUsed + $creditCost > $sessionLimit) {
             return ['allowed' => false, 'daily_used' => $used, 'daily_limit' => $limit,
                 'reply' => "Du hast das Session-Limit ({$sessionLimit} Credits) erreicht. Starte eine neue Konversation."];
         }
 
-        // Warnung bei 80%
         $warning = null;
-        $pct = ($used + $creditCost) / $limit * 100;
+        $pct = ($used + $creditCost) / max(1, $limit) * 100;
         if ($pct >= self::BUDGET_WARN_PCT && !$budget->warned_at) {
             $remaining = $limit - $used - $creditCost;
             $warning = "Hinweis: Du hast noch {$remaining} Credits fuer heute.";
             $this->db->execute("UPDATE bubble_token_budgets SET warned_at = NOW() WHERE id = ?", [$budget->id]);
         }
 
-        // Budget updaten
         $this->db->execute(
             "UPDATE bubble_token_budgets SET credits_used = credits_used + ?, session_credits_used = session_credits_used + ? WHERE id = ?",
             [$creditCost, $creditCost, $budget->id]
@@ -187,9 +173,6 @@ class BubbleGuardService
     // SCHEDULED MESSAGES
     // ══════════════════════════════════════════
 
-    /**
-     * Pruefen ob Nachricht ein Erinnerungs-Wunsch ist.
-     */
     public static function isReminderRequest(string $msg): bool
     {
         $lower = mb_strtolower($msg);
@@ -201,9 +184,6 @@ class BubbleGuardService
         return false;
     }
 
-    /**
-     * Erinnerung aus Text extrahieren und speichern.
-     */
     public function scheduleReminder(int $userId, int $webappId, string $message): ?array
     {
         $parsed = $this->parseReminderTime($message);
@@ -218,9 +198,6 @@ class BubbleGuardService
         return $parsed;
     }
 
-    /**
-     * Faellige Erinnerungen abrufen (fuer Cron).
-     */
     public function getDueReminders(): array
     {
         return $this->db->query(
@@ -230,9 +207,6 @@ class BubbleGuardService
         );
     }
 
-    /**
-     * Erinnerung als gesendet markieren.
-     */
     public function markSent(int $id, bool $pushSent = false): void
     {
         $this->db->execute(
@@ -241,9 +215,6 @@ class BubbleGuardService
         );
     }
 
-    /**
-     * Einfacher Zeit-Parser fuer Erinnerungen.
-     */
     private function parseReminderTime(string $msg): ?array
     {
         $lower = mb_strtolower($msg);
@@ -253,26 +224,20 @@ class BubbleGuardService
         $tz = new \DateTimeZone('Europe/Berlin');
         $now = new \DateTime('now', $tz);
 
-        // "morgen um HH:MM" oder "morgen um HH"
         if (preg_match('/morgen.*?(\d{1,2})(?::(\d{2}))?/i', $lower, $m)) {
-            $h = (int) $m[1];
-            $min = (int) ($m[2] ?? 0);
+            $h = (int) $m[1]; $min = (int) ($m[2] ?? 0);
             $dt = (clone $now)->modify('+1 day')->setTime($h, $min);
             return ['datetime' => $dt->format('Y-m-d H:i:s'), 'text' => $text ?: 'Erinnerung', 'label' => "morgen um {$h}:" . str_pad($min, 2, '0', STR_PAD_LEFT)];
         }
 
-        // "in X Stunden/Minuten"
         if (preg_match('/in\s+(\d+)\s*(stunde|minute|min|std|hour)/iu', $lower, $m)) {
-            $val = (int) $m[1];
-            $unit = str_contains($m[2], 'min') ? 'minutes' : 'hours';
+            $val = (int) $m[1]; $unit = str_contains($m[2], 'min') ? 'minutes' : 'hours';
             $dt = (clone $now)->modify("+{$val} {$unit}");
             return ['datetime' => $dt->format('Y-m-d H:i:s'), 'text' => $text ?: 'Erinnerung', 'label' => "in {$val} " . ($unit === 'minutes' ? 'Minuten' : 'Stunden')];
         }
 
-        // "heute um HH:MM"
         if (preg_match('/heute.*?(\d{1,2})(?::(\d{2}))?/i', $lower, $m)) {
-            $h = (int) $m[1];
-            $min = (int) ($m[2] ?? 0);
+            $h = (int) $m[1]; $min = (int) ($m[2] ?? 0);
             $dt = (clone $now)->setTime($h, $min);
             if ($dt <= $now) $dt->modify('+1 day');
             return ['datetime' => $dt->format('Y-m-d H:i:s'), 'text' => $text ?: 'Erinnerung', 'label' => "um {$h}:" . str_pad($min, 2, '0', STR_PAD_LEFT)];
@@ -281,9 +246,6 @@ class BubbleGuardService
         return null;
     }
 
-    /**
-     * Admin: Guard-Stats.
-     */
     public function getGuardStats(int $webappId, int $days = 30): array
     {
         $rows = $this->db->query(
