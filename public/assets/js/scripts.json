@@ -69,10 +69,13 @@
     "member-referral.js","member-dashboard-v2.js","member-dashboard-widgets.js",
     "member-engagement.js","member-onboarding-v2.js","member-habits.js",
     "member-agent-bubble-voice.js","member-agent-bubble-mood.js",
+
     "member-agent-bubble-v2.js",
+
     "core-intent-router.js",
     "core-intent-handlers.js",
     "core-send-pipeline.js",
+
     "admin-home-widgets.js",
     "bw-mobile-scroll-fix.js",
     "admin-bubble-commands.js",
@@ -80,12 +83,15 @@
     "member-bubble-actions.js",
     "superadmin-bubble-actions.js",
     "bubble-intent-test.js",
+
     "admin-pin-widgets.js","member-agent-bubble-onboarding.js",
     "admin-home-chips-patch.js","bubble-chips-nav-patch.js",
     "bubble-color-sync-patch.js","bubble-credit-patch.js",
     "bubble-light-patch.js","bubble-nav-patch.js","bubble-nav-fix.js",
     "bubble-chat-persist.js","bubble-chat-actions.js",
     "bubble-feedback.js","bubble-handoff.js",
+    "bubble-ui-polish.js",
+    "bubble-chat-enhance.js",
     "member-agent-chips.js","member-agent-vision.js","member-agent-context.js","member-offline.js",
     "member-agent-bubble-widgets.js","member-agent-bubble-micro.js","member-agent-bubble-buddy.js",
     "member-agent-bubble-editor.js","member-agent-bubble-tts.js","agent-proactive-poll.js",
