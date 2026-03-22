@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v5.5
+ * glulando.de — Route Loader v5.6
+ * v5.6: + routes-bubble-enhanced.php (Habits, Escalations, Reports, Vision, Context, Preview)
  * v5.5: + routes-tasks.php (Agent Night Tasks + Briefing)
  * v5.4: + routes-bubble.php (Agent Bubble Config)
  * v5.3: + routes-proactive.php (Proactive Agent Messages)
@@ -16,6 +17,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-push.php')($router);
     (require $dir . '/routes-proactive.php')($router);
     (require $dir . '/routes-bubble.php')($router);
+    (require $dir . '/routes-bubble-enhanced.php')($router);
     (require $dir . '/routes-tasks.php')($router);
     (require $dir . '/routes-admin.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
