@@ -1,18 +1,18 @@
 <?php
 /**
- * glulando.de — Bubble Enhanced Cron Jobs v1.0
+ * glulando.de — Bubble Enhanced Cron Jobs v2.0
+ * v2.0: + Semantic Cache Cleanup, Scheduled Messages, Analytics Cleanup, Guard Log Cleanup, Token Budget Reset
+ * v1.0: Habit Reminders, Vision Cleanup, Test-Mode Cleanup, Weekly Reports
+ *
  * Wird von run.php eingebunden.
- * 
- * Minutely: Habit Reminders (Push + Proaktive Queue)
- * Daily:    Vision Cleanup, Test-Mode Cleanup, Habit Missed-Checkins
- * Weekly:   Weekly Reports fuer alle aktiven WebApps
  */
 
 use Glulando\Core\Database;
 
-/**
- * MINUTELY: Habit Reminder Push-Notifications + Proaktive Bubble-Nachrichten
- */
+// ═══════════════════════════════════════════════════
+// MINUTELY
+// ═══════════════════════════════════════════════════
+
 function runHabitReminders(): void
 {
     try {
@@ -26,24 +26,56 @@ function runHabitReminders(): void
             $msg = $streak > 0
                 ? "Zeit fuer \"{$h->title}\"! Streak: {$streak} Tage"
                 : "Zeit fuer \"{$h->title}\"!";
-
             try {
                 $push->send($h->user_id, $h->webapp_id, $msg, 'Habit-Erinnerung', '/member/habits');
                 $sent++;
-            } catch (\Throwable $e) {
-                // Push optional
-            }
+            } catch (\Throwable $e) {}
         }
-
-        if ($sent > 0) echo "  Habits: {$sent} Reminders gesendet\n";
+        if ($sent > 0) echo "  Habits: {$sent} Reminders\n";
     } catch (\Throwable $e) {
         echo "  Habits Error: " . $e->getMessage() . "\n";
     }
 }
 
 /**
- * DAILY (09:00 Block): Verpasste Habit Check-ins -> Proaktive Queue
+ * MINUTELY: Scheduled Bubble Messages versenden.
  */
+function runScheduledMessages(): void
+{
+    try {
+        $guard = new \Glulando\Services\BubbleGuardService();
+        $push = new \Glulando\Services\PushService();
+        $db = Database::getInstance();
+        $sent = 0;
+
+        $due = $guard->getDueReminders();
+        foreach ($due as $r) {
+            try {
+                // Proaktive Queue fuer Bubble
+                $db->insert(
+                    "INSERT INTO agent_proactive_queue (webapp_id, user_id, trigger_type, message, priority, created_at)
+                     VALUES (?, ?, 'scheduled_reminder', ?, 3, NOW())",
+                    [$r->webapp_id, $r->user_id, $r->message]
+                );
+
+                // Push-Notification
+                $push->send($r->user_id, $r->webapp_id, $r->message, 'Erinnerung', '/dashboard');
+                $guard->markSent($r->id, true);
+                $sent++;
+            } catch (\Throwable $e) {
+                $guard->markSent($r->id, false);
+            }
+        }
+        if ($sent > 0) echo "  Scheduled Msgs: {$sent} gesendet\n";
+    } catch (\Throwable $e) {
+        echo "  Scheduled Msgs Error: " . $e->getMessage() . "\n";
+    }
+}
+
+// ═══════════════════════════════════════════════════
+// DAILY
+// ═══════════════════════════════════════════════════
+
 function runHabitMissedCheckins(): void
 {
     try {
@@ -62,21 +94,140 @@ function runHabitMissedCheckins(): void
                         [$wa->id, $m->user_id, "Du hast gestern \"{$m->title}\" nicht eingecheckt. Alles ok?"]
                     );
                     $queued++;
-                } catch (\Throwable $e) {
-                    // Duplikate ignorieren
-                }
+                } catch (\Throwable $e) {}
             }
         }
-
-        echo "  Habit-Missed: {$queued} proaktive Nachrichten gequeuet\n";
+        echo "  Habit-Missed: {$queued} gequeuet\n";
     } catch (\Throwable $e) {
         echo "  Habit-Missed Error: " . $e->getMessage() . "\n";
     }
 }
 
+function runVisionCleanup(): void
+{
+    try {
+        $count = \Glulando\Services\AgentVisionService::cleanup(30);
+        if ($count > 0) echo "  Vision Cleanup: {$count} Bilder\n";
+    } catch (\Throwable $e) {
+        echo "  Vision Cleanup Error: " . $e->getMessage() . "\n";
+    }
+}
+
+function runTestModeCleanup(): void
+{
+    try {
+        $db = Database::getInstance();
+        $deleted = $db->execute(
+            "DELETE cm FROM coaching_messages cm
+             JOIN coaching_sessions cs ON cs.id = cm.session_id
+             WHERE cm.is_test_mode = 1 AND cm.created_at < DATE_SUB(NOW(), INTERVAL 24 HOUR)"
+        );
+        if ($deleted > 0) echo "  Test-Mode Cleanup: {$deleted}\n";
+    } catch (\Throwable $e) {
+        echo "  Test-Mode Cleanup Error: " . $e->getMessage() . "\n";
+    }
+}
+
+function runEscalationCleanup(): void
+{
+    try {
+        $db = Database::getInstance();
+        $deleted = $db->execute(
+            "DELETE FROM agent_escalations WHERE status IN ('resolved','dismissed') AND created_at < DATE_SUB(NOW(), INTERVAL 90 DAY)"
+        );
+        if ($deleted > 0) echo "  Escalation Cleanup: {$deleted}\n";
+    } catch (\Throwable $e) {
+        echo "  Escalation Cleanup Error: " . $e->getMessage() . "\n";
+    }
+}
+
 /**
- * WEEKLY (Montag): Reports fuer alle aktiven WebApps generieren + Push
+ * DAILY: Semantic Cache — abgelaufene Eintraege loeschen.
  */
+function runSemanticCacheCleanup(): void
+{
+    try {
+        $count = \Glulando\Services\SemanticCacheService::cleanup();
+        if ($count > 0) echo "  Cache Cleanup: {$count} Eintraege\n";
+    } catch (\Throwable $e) {
+        echo "  Cache Cleanup Error: " . $e->getMessage() . "\n";
+    }
+}
+
+/**
+ * DAILY: Analytics > 90 Tage loeschen.
+ */
+function runAnalyticsCleanup(): void
+{
+    try {
+        $count = \Glulando\Services\ConversationAnalyticsService::cleanup();
+        if ($count > 0) echo "  Analytics Cleanup: {$count} Eintraege\n";
+    } catch (\Throwable $e) {
+        echo "  Analytics Cleanup Error: " . $e->getMessage() . "\n";
+    }
+}
+
+/**
+ * DAILY: Guard-Log > 60 Tage loeschen.
+ */
+function runGuardLogCleanup(): void
+{
+    try {
+        $db = Database::getInstance();
+        $deleted = $db->execute(
+            "DELETE FROM bubble_guard_log WHERE created_at < DATE_SUB(NOW(), INTERVAL 60 DAY)"
+        );
+        if ($deleted > 0) echo "  Guard Log Cleanup: {$deleted}\n";
+    } catch (\Throwable $e) {
+        echo "  Guard Log Cleanup Error: " . $e->getMessage() . "\n";
+    }
+}
+
+/**
+ * DAILY: Token-Budgets von gestern loeschen (Budget ist tagesaktuell).
+ */
+function runTokenBudgetCleanup(): void
+{
+    try {
+        $db = Database::getInstance();
+        $deleted = $db->execute(
+            "DELETE FROM bubble_token_budgets WHERE budget_date < DATE_SUB(CURDATE(), INTERVAL 7 DAY)"
+        );
+        if ($deleted > 0) echo "  Token Budget Cleanup: {$deleted}\n";
+    } catch (\Throwable $e) {
+        echo "  Token Budget Cleanup Error: " . $e->getMessage() . "\n";
+    }
+}
+
+/**
+ * DAILY: Expired Scheduled Messages bereinigen.
+ */
+function runScheduledMessagesCleanup(): void
+{
+    try {
+        $db = Database::getInstance();
+        // Abgelaufene pending Messages (> 24h ueberfaellig) -> expired
+        $expired = $db->execute(
+            "UPDATE bubble_scheduled_messages SET status = 'expired'
+             WHERE status = 'pending' AND scheduled_at < DATE_SUB(NOW(), INTERVAL 24 HOUR)"
+        );
+        // Alte sent/cancelled/expired > 30 Tage loeschen
+        $deleted = $db->execute(
+            "DELETE FROM bubble_scheduled_messages
+             WHERE status IN ('sent','cancelled','expired') AND created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)"
+        );
+        if ($expired > 0 || $deleted > 0) {
+            echo "  Scheduled Msgs Cleanup: {$expired} expired, {$deleted} geloescht\n";
+        }
+    } catch (\Throwable $e) {
+        echo "  Scheduled Msgs Cleanup Error: " . $e->getMessage() . "\n";
+    }
+}
+
+// ═══════════════════════════════════════════════════
+// WEEKLY
+// ═══════════════════════════════════════════════════
+
 function runWeeklyReports(): void
 {
     try {
@@ -100,56 +251,8 @@ function runWeeklyReports(): void
                 echo "  Report webapp#{$wa->id}: " . $e->getMessage() . "\n";
             }
         }
-
         echo "  Weekly Reports: {$generated} generiert\n";
     } catch (\Throwable $e) {
         echo "  Weekly Reports Error: " . $e->getMessage() . "\n";
-    }
-}
-
-/**
- * DAILY: Bubble-Bilder aelter als 30 Tage loeschen
- */
-function runVisionCleanup(): void
-{
-    try {
-        $count = \Glulando\Services\AgentVisionService::cleanup(30);
-        if ($count > 0) echo "  Vision Cleanup: {$count} Bilder geloescht\n";
-    } catch (\Throwable $e) {
-        echo "  Vision Cleanup Error: " . $e->getMessage() . "\n";
-    }
-}
-
-/**
- * DAILY: Test-Mode Nachrichten > 24h loeschen
- */
-function runTestModeCleanup(): void
-{
-    try {
-        $db = Database::getInstance();
-        $deleted = $db->execute(
-            "DELETE cm FROM coaching_messages cm
-             JOIN coaching_sessions cs ON cs.id = cm.session_id
-             WHERE cm.is_test_mode = 1 AND cm.created_at < DATE_SUB(NOW(), INTERVAL 24 HOUR)"
-        );
-        if ($deleted > 0) echo "  Test-Mode Cleanup: {$deleted} Nachrichten\n";
-    } catch (\Throwable $e) {
-        echo "  Test-Mode Cleanup Error: " . $e->getMessage() . "\n";
-    }
-}
-
-/**
- * DAILY: Escalations > 90 Tage (resolved/dismissed) loeschen
- */
-function runEscalationCleanup(): void
-{
-    try {
-        $db = Database::getInstance();
-        $deleted = $db->execute(
-            "DELETE FROM agent_escalations WHERE status IN ('resolved','dismissed') AND created_at < DATE_SUB(NOW(), INTERVAL 90 DAY)"
-        );
-        if ($deleted > 0) echo "  Escalation Cleanup: {$deleted} Eintraege\n";
-    } catch (\Throwable $e) {
-        echo "  Escalation Cleanup Error: " . $e->getMessage() . "\n";
     }
 }
