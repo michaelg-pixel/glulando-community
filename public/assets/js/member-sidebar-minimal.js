@@ -1,5 +1,6 @@
 /**
- * glulando — Member Sidebar Minimal v2.2
+ * glulando — Member Sidebar Minimal v2.3
+ * v2.3: /member/habits immer sichtbar (Accountability Tracker)
  * v2.2: /spaces immer sichtbar (Community Spaces)
  * v2.1: /messages (Chat Rooms) immer sichtbar
  * v2.0: KI-Agent-First — Member sieht nur freigeschaltete Features
@@ -13,7 +14,7 @@ const _memberMinInterval = setInterval(() => {
     if (!role || role === 'admin' || role === 'superadmin') return;
 
     // Immer sichtbar
-    const alwaysShow = ['/dashboard', '/chat', '/messages', '/spaces'];
+    const alwaysShow = ['/dashboard', '/chat', '/messages', '/spaces', '/member/habits'];
 
     // Feature-abhaengig
     const featureMap = {
