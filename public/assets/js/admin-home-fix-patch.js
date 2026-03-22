@@ -1,23 +1,25 @@
 /**
- * glulando — Admin Home Fix Patch v3.2
- * v3.2: Entfernt #ba-back-btn auf /admin/home (BubbleAgent hinterlässt ihn im DOM)
- * v3.1: Wave CSS, Voice, Actions, Rebind
+ * glulando — Admin Home Fix Patch v4.0
+ * v4.0: NUCLEAR FIX — setInterval killt #ba-back-btn + #ah-back-btn auf /admin/home
+ *       MutationObserver/Router-Hooks greifen nicht weil der Button auf document.body sitzt
+ * v3.2: Wave CSS, Voice, Actions, Rebind
  */
 (function(){
 
 // ═══════════════════════════════════════════
-// 0. Cleanup: Stale BubbleAgent back-button entfernen
+// 0. NUCLEAR: Aggressive Cleanup via setInterval
+//    #ba-back-btn sitzt auf document.body (nicht #app), ueberlebt Layout.shell()
 // ═══════════════════════════════════════════
-function cleanupStaleElements(){
+setInterval(function(){
     if(location.pathname !== '/admin/home') return;
-    var bb = document.getElementById('ba-back-btn');
-    if(bb) bb.remove();
-    var ahb = document.getElementById('ah-back-btn');
-    if(ahb) ahb.remove();
-}
+    var ba = document.getElementById('ba-back-btn');
+    if(ba) ba.remove();
+    var ah = document.getElementById('ah-back-btn');
+    if(ah) ah.remove();
+}, 150);
 
 // ═══════════════════════════════════════════
-// 1. CSS: Pulse fuer .ah-dot, Glow fuer Canvas, Recording, Action Chips
+// 1. CSS
 // ═══════════════════════════════════════════
 var css = document.createElement('style'); css.id = 'ah-fix-css';
 css.textContent = [
@@ -142,7 +144,7 @@ function toggleFallback(){
 }
 
 // ═══════════════════════════════════════════
-// 3. ##ACTIONS## Parser fuer .ah-msg-ai
+// 3. ##ACTIONS## Parser
 // ═══════════════════════════════════════════
 function parseActions(text){
     if(!text || text.indexOf('ACTIONS') === -1) return null;
@@ -171,11 +173,9 @@ function cleanActions(){
         if(msg.querySelector('.ah-action-chips')) return;
         var text = msg.textContent || '';
         if(text.indexOf('ACTIONS') === -1) return;
-
         var raw = msg.innerHTML.replace(/<[^>]+>/g,' ').replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/&#34;/g,'"');
         var actions = parseActions(raw);
         if(!actions) return;
-
         var bub = msg.querySelector('.ah-bub');
         if(bub){
             var h = bub.innerHTML;
@@ -187,7 +187,6 @@ function cleanActions(){
         }
     });
 }
-
 setInterval(cleanActions, 600);
 
 document.addEventListener('click', function(e){
@@ -204,7 +203,7 @@ document.addEventListener('click', function(e){
 });
 
 // ═══════════════════════════════════════════
-// 4. Rebind Buttons (el out-of-scope Fix)
+// 4. Rebind Buttons
 // ═══════════════════════════════════════════
 function rebind(){
     if(location.pathname !== '/admin/home') return;
@@ -225,14 +224,9 @@ function rebind(){
 // ═══════════════════════════════════════════
 var _obs = new MutationObserver(function(){
     if(location.pathname !== '/admin/home') return;
-    cleanupStaleElements();
-    attachVoice();
-    rebind();
+    attachVoice(); rebind();
 });
 _obs.observe(document.body, {childList:true, subtree:true});
+setTimeout(function(){ attachVoice(); rebind(); }, 400);
 
-setTimeout(function(){ cleanupStaleElements(); attachVoice(); rebind(); }, 400);
-setTimeout(function(){ cleanupStaleElements(); attachVoice(); rebind(); }, 1500);
-
-console.log('[AdminHomeFix] v3.2 — Stale back-btn cleanup');
 })();
