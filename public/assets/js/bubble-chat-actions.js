@@ -1,9 +1,10 @@
 /**
- * bubble-chat-actions.js v1.8
- * v1.8: FIX — Cache leeren nach Delete + ClearAll (kein stale Chat nach Refresh)
- *        "Chat leeren" loescht alles auf einmal (Server + DOM + Cache)
+ * bubble-chat-actions.js v1.9
+ * v1.9: FIX — refreshMessageIds nur fuer NEUE Messages ohne ID (von unten nach oben).
+ *        IDs werden NICHT mehr ueberschrieben — persist.js setzt sie beim Laden korrekt.
+ *        Das war der Root-Cause warum Loeschen nicht funktionierte.
+ * v1.8: Cache leeren nach Delete
  * v1.7: Action-Bar flippt nach unten
- * v1.6: limit 50, refreshIDs nach Delete
  */
 (function(){
 if(typeof BubbleAgent==='undefined'||typeof API==='undefined')return;
@@ -20,34 +21,46 @@ var REACTIONS = [
 var _origSend = BubbleAgent.send;
 BubbleAgent.send = async function(text){
     await _origSend.call(this, text);
-    refreshMessageIds();
+    // Kurz warten bis Server die Message gespeichert hat
+    setTimeout(refreshMessageIds, 500);
 };
 
+/**
+ * v1.9: Nur Messages OHNE bestehende ID taggen.
+ * Laedt die letzten 10 Messages und matched von UNTEN (neueste zuerst).
+ */
 async function refreshMessageIds(){
     try {
-        var res = await API.get('/bubble/history?limit=50');
+        var res = await API.get('/bubble/history?limit=10');
         if(!res?.messages?.length) return;
         var msgs = BubbleAgent._getMsgs();
         if(!msgs) return;
-        var domMsgs = msgs.querySelectorAll('.ba-msg:not(.ba-typing)');
-        var apiMsgs = res.messages.slice().reverse();
-        var domArr = Array.from(domMsgs);
+
+        // DOM: alle Messages ohne ID, von unten nach oben
+        var allDom = Array.from(msgs.querySelectorAll('.ba-msg:not(.ba-typing)'));
+        var untagged = allDom.filter(function(el){ return !el.dataset.msgId; });
+        if(!untagged.length) return;
+
+        // API: neueste zuerst (so wie sie kommen)
+        var apiMsgs = res.messages; // neueste zuerst
+
+        // Von unten (neueste) nach oben matchen
+        var untaggedReverse = untagged.slice().reverse();
         var apiIdx = 0;
-        for(var d = 0; d < domArr.length && apiIdx < apiMsgs.length; d++){
-            var isUser = domArr[d].classList.contains('ba-msg-user');
+
+        for(var i = 0; i < untaggedReverse.length && apiIdx < apiMsgs.length; i++){
+            var domEl = untaggedReverse[i];
+            var isUser = domEl.classList.contains('ba-msg-user');
             var apiIsUser = apiMsgs[apiIdx].role === 'user';
-            if(isUser === apiIsUser){
-                if(apiMsgs[apiIdx].id){
-                    domArr[d].dataset.msgId = apiMsgs[apiIdx].id;
-                    if(apiMsgs[apiIdx].reactions?.length) renderReactions(domArr[d], apiMsgs[apiIdx].reactions);
-                }
+
+            if(isUser === apiIsUser && apiMsgs[apiIdx].id){
+                domEl.dataset.msgId = apiMsgs[apiIdx].id;
                 apiIdx++;
             }
         }
     } catch(_){}
 }
 
-/** v1.8: In-Memory-Cache leeren damit Refresh frisch vom Server laedt */
 function invalidateCache(){
     if(window._bubbleChatCache && window._bubbleChatCache.clear){
         window._bubbleChatCache.clear();
@@ -94,7 +107,7 @@ function createActionBar(msgEl){
     msgEl.appendChild(bar);
     activeBar = bar;
 
-    // v1.7: Flip nach unten wenn oben kein Platz
+    // Flip nach unten wenn oben kein Platz
     requestAnimationFrame(function(){
         var barRect = bar.getBoundingClientRect();
         var scrollParent = msgEl.closest('#ba-home-messages, #ba-panel-msgs, .ba-home');
@@ -152,12 +165,10 @@ function renderReactions(msgEl, reactions){
     });
 }
 
-/**
- * v1.8: Einzelne Nachricht loeschen + Cache invalidieren
- */
 async function deleteMessage(msgEl, msgId){
     try {
-        await API.del('/bubble/chat/message/'+msgId);
+        var result = await API.del('/bubble/chat/message/'+msgId);
+        if(!result) return; // API-Fehler — nicht aus DOM entfernen
         msgEl.style.transition = 'all .3s';
         msgEl.style.opacity = '0';
         msgEl.style.maxHeight = '0';
@@ -165,41 +176,28 @@ async function deleteMessage(msgEl, msgId){
         msgEl.style.padding = '0';
         setTimeout(function(){
             msgEl.remove();
-            invalidateCache(); // v1.8: Cache leeren!
-            refreshMessageIds();
+            invalidateCache();
         }, 350);
     } catch(_){ if(typeof Toast!=='undefined') Toast.error('Loeschen fehlgeschlagen'); }
 }
 
-/**
- * v1.8: Gesamten Chat loeschen — Server + DOM + Cache
- */
 async function clearAllChat(){
     try {
-        // Server: Beide Tabellen loeschen
-        await API.request('DELETE', '/bubble/chat', {});
-
-        // DOM leeren
+        var result = await API.request('DELETE', '/bubble/chat', {});
+        if(!result) return;
         var msgs = BubbleAgent._getMsgs();
         if(msgs) msgs.innerHTML = '';
-
-        // Greeting zuruecksetzen
         var top = document.querySelector('.ba-home-top');
         if(top) top.classList.remove('ba-top-compact');
-
-        // v1.8: Cache leeren! Verhindert stale Daten nach Refresh
         invalidateCache();
-
         if(typeof Toast!=='undefined') Toast.success('Chat geloescht');
     } catch(_){ if(typeof Toast!=='undefined') Toast.error('Loeschen fehlgeschlagen'); }
 }
 
-// ══════════════════════════════════════════
-// Globale clearBubbleChat Funktion (fuer andere Scripts)
-// ══════════════════════════════════════════
 window.clearBubbleChat = async function(clearMemory){
     try {
-        await API.request('DELETE', '/bubble/chat', { clear_memory: !!clearMemory });
+        var result = await API.request('DELETE', '/bubble/chat', { clear_memory: !!clearMemory });
+        if(!result) return false;
         var msgs = BubbleAgent._getMsgs();
         if(msgs) msgs.innerHTML = '';
         var top = document.querySelector('.ba-home-top');
@@ -243,7 +241,7 @@ var _obs2 = new MutationObserver(function(muts){
             var node = muts[i].addedNodes[j];
             if(node.nodeType!==1) continue;
             if(node.id==='ba-home-messages' || node.querySelector?.('#ba-home-messages')){
-                setTimeout(refreshMessageIds, 200);
+                // v1.9: Kein refreshMessageIds mehr noetig — IDs kommen direkt aus persist.js
                 return;
             }
         }
