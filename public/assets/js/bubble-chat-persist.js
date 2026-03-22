@@ -1,7 +1,8 @@
 /**
- * bubble-chat-persist.js v4.1
- * v4.1: clearCache() global verfuegbar — wird nach Delete/ClearAll aufgerufen.
- *        Kein stale Cache mehr nach Loeschen.
+ * bubble-chat-persist.js v4.2
+ * v4.2: FIX — Message-IDs werden DIREKT beim Rendern gesetzt (kein nachträgliches Matching).
+ *        Das war der Grund warum Löschen nicht funktionierte: falsche IDs durch Offset-Mismatch.
+ * v4.1: clearCache() global
  * v4.0: Server-basierte History + In-Memory Cache
  */
 (function(){
@@ -13,7 +14,7 @@ var _historyLoaded = false;
 async function loadServerHistory(){
     if(_historyLoaded) return;
     try {
-        var res = await API.get('/bubble/history?limit=20');
+        var res = await API.get('/bubble/history?limit=50');
         if(!res?.messages?.length) return;
         var el = document.getElementById('ba-home-messages');
         if(!el) return;
@@ -21,11 +22,13 @@ async function loadServerHistory(){
         var html = '';
         var renderFn = typeof renderMarkdown === 'function' ? renderMarkdown : H.esc;
 
+        // v4.2: Message-IDs DIREKT im HTML setzen
         res.messages.forEach(function(m){
+            var idAttr = m.id ? ' data-msg-id="' + m.id + '"' : '';
             if(m.role === 'user'){
-                html += '<div class="ba-msg ba-msg-user">' + H.esc(m.content) + '</div>';
+                html += '<div class="ba-msg ba-msg-user"' + idAttr + '>' + H.esc(m.content) + '</div>';
             } else {
-                html += '<div class="ba-msg ba-msg-ai">' + renderFn(m.content) + '</div>';
+                html += '<div class="ba-msg ba-msg-ai"' + idAttr + '>' + renderFn(m.content) + '</div>';
             }
         });
 
@@ -61,16 +64,11 @@ function restoreFromMemory(){
     return true;
 }
 
-/**
- * v4.1: Cache komplett leeren.
- * Wird von bubble-chat-actions.js nach Delete/ClearAll aufgerufen.
- */
 function clearCache(){
     _memCache = { html:'', compact:false };
     _historyLoaded = false;
 }
 
-// v4.1: Global verfuegbar machen
 window._bubbleChatCache = {
     clear: clearCache,
     saveToMemory: saveToMemory,
