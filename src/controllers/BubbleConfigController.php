@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Bubble Config Controller v2.7
- * v2.7: FIX — getHistory ORDER BY id DESC statt created_at DESC (Reihenfolge-Bug bei gleichen Timestamps)
+ * glulando.de — Bubble Config Controller v2.8
+ * v2.8: + bubble_branding_image + bubble_chat_color in config/settings/update
+ * v2.7: FIX — getHistory ORDER BY id DESC statt created_at DESC
  * v2.6: + Message-ID in getHistory (fuer Loeschen + Reaktionen)
  * v2.5: + GET /bubble/history — Chat-Verlauf laden (persistente Erinnerung)
  * v2.4: + Keyword-Gedaechtnis (GET/POST /bubble/keywords)
@@ -31,7 +32,9 @@ class BubbleConfigController
         $wid = $GLOBALS['webapp_id'] ?? null;
         if (!$wid) { Response::error('Keine WebApp.', 404); return; }
         $w = $this->db->queryOne(
-            "SELECT name, agent_avatar_url, bubble_coach_name, primary_color FROM webapps WHERE id = ?", [$wid]
+            "SELECT name, agent_avatar_url, bubble_coach_name, primary_color,
+                    bubble_branding_image, bubble_chat_color, logo_url
+             FROM webapps WHERE id = ?", [$wid]
         );
         if (!$w) { Response::error('WebApp nicht gefunden.', 404); return; }
 
@@ -41,9 +44,12 @@ class BubbleConfigController
         }
 
         Response::success([
-            'coach_name'    => $w->bubble_coach_name ?: $w->name ?: 'KI-Coach',
-            'avatar_url'    => $w->agent_avatar_url,
-            'primary_color' => $w->primary_color ?: '#6366f1',
+            'coach_name'      => $w->bubble_coach_name ?: $w->name ?: 'KI-Coach',
+            'avatar_url'      => $w->agent_avatar_url,
+            'primary_color'   => $w->primary_color ?: '#6366f1',
+            'chat_color'      => $w->bubble_chat_color ?: null,
+            'branding_image'  => $w->bubble_branding_image ?: null,
+            'logo_url'        => $w->logo_url ?: null,
         ]);
     }
 
@@ -56,9 +62,6 @@ class BubbleConfigController
 
         $limit = min((int)($_GET['limit'] ?? 20), 50);
 
-        // v2.7 FIX: ORDER BY id DESC statt created_at DESC
-        // Bei gleichen Timestamps (User + AI in selber Sekunde gespeichert)
-        // war die Reihenfolge undefiniert. id ist immer korrekt aufsteigend.
         $rows = $this->db->query(
             "SELECT id, role, content, created_at 
              FROM chat_messages 
@@ -68,7 +71,6 @@ class BubbleConfigController
             [$wid, $user->sub, $limit]
         );
 
-        // Reaktionen fuer diese Nachrichten laden
         $msgIds = array_map(fn($r) => (int)$r->id, $rows);
         $reactions = [];
         if (!empty($msgIds)) {
@@ -84,7 +86,6 @@ class BubbleConfigController
             }
         }
 
-        // Umkehren: aelteste zuerst (chronologisch)
         $messages = array_reverse(array_map(fn($r) => [
             'id'        => (int)$r->id,
             'role'      => $r->role,
@@ -179,18 +180,21 @@ class BubbleConfigController
         if (!$wid) { Response::error('Keine WebApp.', 404); return; }
         $w = $this->db->queryOne(
             "SELECT name, agent_avatar_url, bubble_coach_name, primary_color,
-                    bubble_voice_enabled, bubble_voice_provider, bubble_voice_id
+                    bubble_voice_enabled, bubble_voice_provider, bubble_voice_id,
+                    bubble_branding_image, bubble_chat_color
              FROM webapps WHERE id = ?", [$wid]
         );
         if (!$w) { Response::error('WebApp nicht gefunden.', 404); return; }
         Response::success([
-            'coach_name'     => $w->bubble_coach_name ?: '',
-            'avatar_url'     => $w->agent_avatar_url ?: '',
-            'bubble_color'   => $w->primary_color ?: '#6366f1',
-            'webapp_name'    => $w->name ?: '',
-            'voice_enabled'  => (bool)$w->bubble_voice_enabled,
-            'voice_provider' => $w->bubble_voice_provider ?: 'elevenlabs',
-            'voice_id'       => $w->bubble_voice_id ?: '',
+            'coach_name'      => $w->bubble_coach_name ?: '',
+            'avatar_url'      => $w->agent_avatar_url ?: '',
+            'bubble_color'    => $w->primary_color ?: '#6366f1',
+            'chat_color'      => $w->bubble_chat_color ?: '',
+            'branding_image'  => $w->bubble_branding_image ?: '',
+            'webapp_name'     => $w->name ?: '',
+            'voice_enabled'   => (bool)$w->bubble_voice_enabled,
+            'voice_provider'  => $w->bubble_voice_provider ?: 'elevenlabs',
+            'voice_id'        => $w->bubble_voice_id ?: '',
         ]);
     }
 
@@ -209,6 +213,19 @@ class BubbleConfigController
         if (isset($body['bubble_color']) && preg_match('/^#[0-9a-fA-F]{6}$/', $body['bubble_color'])) {
             $updates[] = 'primary_color = ?';
             $vals[] = $body['bubble_color'];
+        }
+        if (isset($body['chat_color'])) {
+            if ($body['chat_color'] === '' || $body['chat_color'] === null) {
+                $updates[] = 'bubble_chat_color = NULL';
+            } elseif (preg_match('/^#[0-9a-fA-F]{6}$/', $body['chat_color'])) {
+                $updates[] = 'bubble_chat_color = ?';
+                $vals[] = $body['chat_color'];
+            }
+        }
+        if (isset($body['branding_image'])) {
+            $img = trim(substr($body['branding_image'], 0, 500));
+            $updates[] = 'bubble_branding_image = ?';
+            $vals[] = $img ?: null;
         }
         if (isset($body['voice_enabled'])) {
             $updates[] = 'bubble_voice_enabled = ?';
