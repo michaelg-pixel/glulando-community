@@ -1,20 +1,30 @@
 /**
- * glulando — Admin Home Widgets v2.1
- * v2.1: "Kurse" Widget entfernt (macht keinen Sinn auf Dashboard)
- * v2.0: Horizontales Scroll-Band statt 3x2 Grid
+ * glulando — Admin Home Widgets v3.0
+ * v3.0: Kurse + KI-Chats entfernt, 4 neue Widgets:
+ *        Umsatz, Online jetzt, Funnels, Neue Leads
+ * v2.1: Kurse entfernt
+ * v2.0: Horizontales Scroll-Band
  */
 
 const HomeWidgets = {
     TYPES:[
         {key:'credits',icon:'&#128142;',label:'Credits',fetchKey:'credits'},
         {key:'members',icon:'&#128101;',label:'Members',fetchKey:'members'},
+        {key:'revenue',icon:'&#128176;',label:'Umsatz',fetchKey:'credits'},
+        {key:'online',icon:'&#128994;',label:'Online',fetchKey:'members'},
+        {key:'funnels',icon:'&#128279;',label:'Funnels',fetchKey:'_funnels'},
+        {key:'leads',icon:'&#128200;',label:'Neue Leads',fetchKey:'members'},
         {key:'support',icon:'&#127915;',label:'Support',fetchKey:'engagement'},
         {key:'posts',icon:'&#128221;',label:'Posts',fetchKey:'engagement'},
-        {key:'chats',icon:'&#129302;',label:'KI-Chats',fetchKey:'engagement'},
     ],
-    data:null,dragging:null,
+    data:null,funnelCount:null,dragging:null,
 
-    getPlaced(){try{return JSON.parse(localStorage.getItem('gl_widgets')||'[]')}catch(_){return[]}},
+    getPlaced(){
+        try{
+            var arr=JSON.parse(localStorage.getItem('gl_widgets')||'[]');
+            return arr.filter(function(k){return k!=='courses'&&k!=='chats'});
+        }catch(_){return[]}
+    },
     setPlaced(arr){localStorage.setItem('gl_widgets',JSON.stringify(arr))},
 
     async fetchData(){
@@ -22,15 +32,31 @@ const HomeWidgets = {
         try{var d=await API.get('/admin/dashboard');this.data=d;return d}catch(_){return null}
     },
 
+    async fetchFunnelCount(){
+        if(this.funnelCount!==null)return this.funnelCount;
+        try{
+            var r=await API.get('/admin/funnels');
+            this.funnelCount=Array.isArray(r)?r.length:(r?.funnels?.length??0);
+        }catch(_){this.funnelCount=0}
+        return this.funnelCount;
+    },
+
     renderValue(type,data){
         if(!data)return{val:'&mdash;',sub:''};
-        var m=data.members||{},e=data.engagement||{},cr=data.credits||{};
+        var m=data.members||(Array.isArray(data.members)?data.members[0]:null)||{};
+        var e=data.engagement||{};
+        var cr=data.credits||{};
         switch(type){
             case'credits':return{val:cr.balance??0,sub:(cr.usage_30d??0)+' verbr.'};
             case'members':return{val:m.total??0,sub:'+'+(m.new_today??0)+' heute'};
+            case'revenue':
+                var rev=((cr.usage_30d??0)*0.09).toFixed(2);
+                return{val:rev+'&euro;',sub:'30 Tage'};
+            case'online':return{val:m.active_today??0,sub:'gerade aktiv'};
+            case'funnels':return{val:this.funnelCount??'&mdash;',sub:'aktiv'};
+            case'leads':return{val:m.new_today??0,sub:'heute neu'};
             case'support':return{val:e.posts_24h??0,sub:'Posts heute'};
             case'posts':return{val:e.posts_24h??0,sub:'24h'};
-            case'chats':return{val:e.chats_24h??0,sub:'heute'};
         }
         return{val:'&mdash;',sub:''};
     },
@@ -48,14 +74,15 @@ const HomeWidgets = {
     async renderGrid(){
         var wrap=document.getElementById('bw-grid-wrap');
         var grid=document.getElementById('bw-grid');if(!grid)return;
-        var placed=this.getPlaced().filter(function(k){return k!=='courses'});
-        this.setPlaced(placed);
+        var placed=this.getPlaced();
         if(!placed.length){
             if(wrap)wrap.style.display='none';
             grid.innerHTML='';return;
         }
         if(wrap)wrap.style.display='';
         var data=await this.fetchData();
+        // Funnels parallel laden falls noetig
+        if(placed.indexOf('funnels')!==-1) await this.fetchFunnelCount();
         var self=this;
         grid.innerHTML=placed.map(function(key){
             var t=self.TYPES.find(function(x){return x.key===key});
@@ -88,7 +115,11 @@ const HomeWidgets = {
         setTimeout(function(){HomeWidgets.updateArrows()},350);
     },
 
-    addWidget(key){if(key==='courses')return;var placed=this.getPlaced();if(placed.indexOf(key)!==-1)return;placed.push(key);this.setPlaced(placed);this.renderDrawer();this.renderGrid()},
+    addWidget(key){
+        if(key==='courses'||key==='chats')return;
+        var placed=this.getPlaced();if(placed.indexOf(key)!==-1)return;
+        placed.push(key);this.setPlaced(placed);this.renderDrawer();this.renderGrid();
+    },
     removeWidget(key){var placed=this.getPlaced().filter(function(k){return k!==key});this.setPlaced(placed);this.renderDrawer();this.renderGrid()},
 
     bindEvents(){
@@ -115,7 +146,7 @@ const HomeWidgets = {
         var btn=document.getElementById('ba-quick-toggle');if(btn)btn.classList.toggle('ba-active');
     },
 
-    init(){this.data=null;this.renderDrawer();this.renderGrid();this.bindEvents()}
+    init(){this.data=null;this.funnelCount=null;this.renderDrawer();this.renderGrid();this.bindEvents()}
 };
 
 // ══════════════════════════════════════════
@@ -158,64 +189,50 @@ var css=document.createElement('style');
 css.id='bw-widgets-css-v2';
 css.textContent=[
 
-/* ── Scroll-Band Wrapper ── */
 '.bw-grid-wrap{position:relative;margin:12px 0 8px;padding:0 28px}',
-
-/* ── Grid: horizontal scroll ── */
 '.bw-grid{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:4px 0}',
 '.bw-grid::-webkit-scrollbar{display:none}',
-
-/* ── Pfeil-Buttons ── */
 '.bw-arrow{position:absolute;top:50%;transform:translateY(-50%);z-index:10;width:28px;height:28px;border-radius:50%;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;padding:0}',
-'.bw-arrow-l{left:0}',
-'.bw-arrow-r{right:0}',
-
-/* Dark Pfeile */
+'.bw-arrow-l{left:0}','.bw-arrow-r{right:0}',
 '.dark .bw-arrow{background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.6)}',
 '.dark .bw-arrow:hover{background:rgba(255,255,255,0.2);color:#fff}',
-'.dark .bw-arrow svg{stroke:rgba(255,255,255,0.6)}',
-'.dark .bw-arrow:hover svg{stroke:#fff}',
-/* Light Pfeile */
+'.dark .bw-arrow svg{stroke:rgba(255,255,255,0.6)}','.dark .bw-arrow:hover svg{stroke:#fff}',
 'body:not(.dark) .bw-arrow{background:rgba(0,0,0,0.06);color:rgba(0,0,0,0.4)}',
 'body:not(.dark) .bw-arrow:hover{background:rgba(0,0,0,0.12);color:#1e293b}',
 
-/* ── Widget Box ── */
 '.bw-box{flex:0 0 auto;width:120px;scroll-snap-align:start;border-radius:14px;padding:12px;position:relative;text-align:center;transition:all .2s;cursor:grab}',
 '.bw-box:active{cursor:grabbing}',
-
-/* Dark Box — HELLER */
 '.dark .bw-box{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15)}',
 '.dark .bw-box:hover{background:rgba(255,255,255,0.12);border-color:rgba(255,255,255,0.25)}',
-/* Light Box */
 'body:not(.dark) .bw-box{background:rgba(255,255,255,0.9);border:1px solid #e2e8f0;box-shadow:0 1px 4px rgba(0,0,0,0.04)}',
 'body:not(.dark) .bw-box:hover{border-color:#3b82f6;background:#fff}',
 
-/* ── Box Content ── */
 '.bw-box-icon{font-size:20px;margin-bottom:2px}',
 '.bw-box-label{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px}',
-'.dark .bw-box-label{color:rgba(255,255,255,0.5)}',
-'body:not(.dark) .bw-box-label{color:#64748b}',
-
+'.dark .bw-box-label{color:rgba(255,255,255,0.5)}','body:not(.dark) .bw-box-label{color:#64748b}',
 '.bw-box-value{font-size:22px;font-weight:800;line-height:1.1}',
-'.dark .bw-box-value{color:#f1f5f9}',
-'body:not(.dark) .bw-box-value{color:#0f172a}',
-
+'.dark .bw-box-value{color:#f1f5f9}','body:not(.dark) .bw-box-value{color:#0f172a}',
 '.bw-box-sub{font-size:10px;margin-top:2px}',
-'.dark .bw-box-sub{color:rgba(255,255,255,0.4)}',
-'body:not(.dark) .bw-box-sub{color:#94a3b8}',
+'.dark .bw-box-sub{color:rgba(255,255,255,0.4)}','body:not(.dark) .bw-box-sub{color:#94a3b8}',
 
-/* ── Remove Button (X) — SICHTBAR ── */
+/* Widget-spezifische Farben */
+'.bw-box[data-type="revenue"] .bw-box-value{color:#22c55e}',
+'.bw-box[data-type="online"] .bw-box-value{color:#22d3ee}',
+'.bw-box[data-type="funnels"] .bw-box-value{color:#ec4899}',
+'.bw-box[data-type="leads"] .bw-box-value{color:#f59e0b}',
+'body:not(.dark) .bw-box[data-type="revenue"] .bw-box-value{color:#16a34a}',
+'body:not(.dark) .bw-box[data-type="online"] .bw-box-value{color:#0891b2}',
+'body:not(.dark) .bw-box[data-type="funnels"] .bw-box-value{color:#db2777}',
+'body:not(.dark) .bw-box[data-type="leads"] .bw-box-value{color:#d97706}',
+
 '.bw-box-remove{position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;border:none;cursor:pointer;font-size:12px;line-height:1;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s,background .15s}',
 '.bw-box:hover .bw-box-remove{opacity:1}',
 '.dark .bw-box-remove{background:rgba(255,255,255,0.15);color:rgba(255,255,255,0.7)}',
 '.dark .bw-box-remove:hover{background:rgba(239,68,68,0.3);color:#ff6b6b}',
 'body:not(.dark) .bw-box-remove{background:rgba(0,0,0,0.06);color:#64748b}',
 'body:not(.dark) .bw-box-remove:hover{background:rgba(239,68,68,0.15);color:#ef4444}',
-
-/* ── Dragging ── */
 '.bw-box.bw-dragging{opacity:0.4;transform:scale(0.95)}',
 
-/* ── Drawer (unveraendert) ── */
 '.bw-drawer{display:none;flex-wrap:wrap;gap:6px;padding:8px 16px}',
 '.bw-drawer.bw-open{display:flex}',
 '.bw-drawer-card{display:flex;align-items:center;gap:4px;padding:5px 10px;border-radius:10px;font-size:12px;cursor:pointer;transition:all .15s}',
@@ -223,19 +240,14 @@ css.textContent=[
 'body:not(.dark) .bw-drawer-card{background:#fff;border:1px solid #e2e8f0;color:#334155}',
 '.bw-drawer-card:hover{border-color:rgba(96,165,250,0.5)}',
 '.bw-drawer-card.bw-placed{opacity:0.35;pointer-events:none}',
-'.bw-ico{font-size:14px}',
-'.bw-lbl{font-size:11px}',
+'.bw-ico{font-size:14px}','.bw-lbl{font-size:11px}',
 
-/* ── Mobile: kompakter ── */
 '@media(max-width:640px){',
   '.bw-grid-wrap{margin:8px 0 4px;padding:0 24px}',
   '.bw-box{width:100px;padding:10px 8px}',
-  '.bw-box-icon{font-size:16px}',
-  '.bw-box-value{font-size:18px}',
-  '.bw-box-label{font-size:9px}',
-  '.bw-box-sub{font-size:9px}',
-  '.bw-arrow{width:22px;height:22px}',
-  '.bw-arrow svg{width:14px;height:14px}',
+  '.bw-box-icon{font-size:16px}','.bw-box-value{font-size:18px}',
+  '.bw-box-label{font-size:9px}','.bw-box-sub{font-size:9px}',
+  '.bw-arrow{width:22px;height:22px}','.bw-arrow svg{width:14px;height:14px}',
   '.bw-grid-wrap{max-height:90px}',
   '.bw-box-remove{opacity:1;width:18px;height:18px;font-size:11px}',
 '}'
