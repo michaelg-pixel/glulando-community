@@ -72,7 +72,6 @@
 
     "member-agent-bubble-v2.js",
     "superadmin-no-bubble.js",
-    "bubble-back-btn-patch.js",
     "bubble-capabilities-inject.js",
     "bubble-actions-global.js",
 
