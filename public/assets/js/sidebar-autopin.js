@@ -1,16 +1,16 @@
 /**
- * glulando — Sidebar Auto-Pin v2.0
- * v2.0: Aggressive polling (100ms) to win race against sidebar-patches (500ms)
- *        MutationObserver fallback, no Router.resolve hook dependency for first render
- * v1.x: Had timing issues on page refresh
+ * glulando — Sidebar Auto-Pin v2.1
+ * v2.1: NO Router.resolve hook — uses navigation listener instead
+ *        This prevents breaking BubbleAgent's own Router.resolve hook
+ * v2.0: Had Router.resolve hook that broke BubbleAgent rendering
  */
 const SidebarAutoPin = {
     STORE_KEY: 'gl_sidebar_pins',
     VISITS_KEY: 'gl_page_visits',
     MAX_PINS: 10,
     AUTO_THRESHOLD: 1,
-    _applied: false,
     _statsLoaded: false,
+    _lastPath: null,
 
     PIN_MAP: {
         '/admin':              {icon:'&#128202;',label:'Dashboard',color:'#f97316'},
@@ -129,7 +129,7 @@ const SidebarAutoPin = {
             return;
         }
 
-        area.innerHTML = pins.map(function(p, i) {
+        area.innerHTML = pins.map(function(p) {
             var info = self.PIN_MAP[p.route];
             if (!info) return '';
             var isActive = cur === p.route || (cur.startsWith(p.route) && p.route !== '/admin');
@@ -163,13 +163,10 @@ const SidebarAutoPin = {
         });
     },
 
-    /** Core: replace sidebar-nav content with stats + pins */
     applySidebar() {
         var navEl = document.querySelector('.sidebar-nav');
         if (!navEl) return false;
-        // Already applied in this DOM cycle
         if (navEl.dataset.autopinActive) return true;
-        // Set flag FIRST to block sidebar-patches
         navEl.dataset.autopinActive = '1';
         navEl.innerHTML =
             '<div class="sidebar-stats" id="sp-stats"></div>' +
@@ -177,7 +174,6 @@ const SidebarAutoPin = {
             '<div class="sidebar-pin-toast" id="sp-toast"></div>' +
             '<div class="sidebar-pin-area" id="sp-nav"></div>';
         this.renderNav();
-        // Load stats once
         if (!this._statsLoaded) {
             this._statsLoaded = true;
             API.get('/admin/dashboard').then(function(data) {
@@ -187,24 +183,33 @@ const SidebarAutoPin = {
         return true;
     },
 
-    /** Aggressive poll: runs every 100ms until applied, then every 500ms to guard */
+    onNavigate() {
+        var path = location.pathname;
+        if (path === this._lastPath) return;
+        this._lastPath = path;
+        if (path.startsWith('/admin/') && path !== '/admin') {
+            this.trackVisit(path);
+        }
+        this.renderNav();
+    },
+
     startPolling() {
         var self = this;
-        var fastInterval = setInterval(function() {
+        // Fast polling first 3 sec, then slow
+        var fast = setInterval(function() {
             var role = State.user && State.user.role;
             if (role !== 'admin') return;
             var navEl = document.querySelector('.sidebar-nav');
-            if (!navEl) return;
-            // If flag is gone (Layout.shell() re-rendered), reapply
-            if (!navEl.dataset.autopinActive) {
+            if (navEl && !navEl.dataset.autopinActive) {
                 self._statsLoaded = false;
                 self.applySidebar();
             }
+            // Track navigation changes
+            self.onNavigate();
         }, 100);
 
-        // After 3 seconds, slow down to 500ms
         setTimeout(function() {
-            clearInterval(fastInterval);
+            clearInterval(fast);
             setInterval(function() {
                 var role = State.user && State.user.role;
                 if (role !== 'admin') return;
@@ -213,39 +218,21 @@ const SidebarAutoPin = {
                     self._statsLoaded = false;
                     self.applySidebar();
                 }
+                self.onNavigate();
             }, 500);
         }, 3000);
-    },
-
-    /** Hook Router.resolve for auto-pin tracking */
-    hookRouter() {
-        var self = this;
-        var _origResolve = Router.resolve.bind(Router);
-        Router.resolve = async function() {
-            await _origResolve();
-            var role = State.user && State.user.role;
-            if ((role === 'admin' || role === 'superadmin') && location.pathname.startsWith('/admin/') && location.pathname !== '/admin') {
-                self.trackVisit(location.pathname);
-            }
-            // Re-apply after each navigation (Layout.shell rebuilds DOM)
-            if (role === 'admin') {
-                self.applySidebar();
-            }
-        };
     },
 
     init() {
         var role = State.user && State.user.role;
         if (!role || role === 'superadmin') return;
         if (role === 'admin') {
-            this.hookRouter();
             this.applySidebar();
             this.startPolling();
         }
     }
 };
 
-// Boot: poll for State.user, then init
 (function() {
     var _boot = setInterval(function() {
         if (typeof State === 'undefined' || !State.user) return;
