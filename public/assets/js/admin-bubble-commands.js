@@ -1,7 +1,8 @@
 /**
- * glulando — Bubble Command Executor v1.1
+ * glulando — Bubble Command Executor v1.2
+ * v1.2: + Chat loeschen Command (Text oder Button)
  * v1.1: Umlaut-Fix (HTML entities)
- * Erkennt und f&uuml;hrt Befehle direkt aus: Farbe, Name, Dark Mode
+ * Erkennt und fuehrt Befehle direkt aus: Farbe, Name, Dark Mode, Chat loeschen
  */
 (function(){
     if(typeof BubbleAgent==='undefined')return;
@@ -57,6 +58,24 @@
         return null;
     }
 
+    function isClearChatCommand(t){
+        var lower=t.toLowerCase().replace(/[?!.,]/g,'').trim();
+        var patterns=[
+            /chat\s*(loeschen|l[oö]schen|leeren|clearen|clear|reset|zur[uü]cksetzen)/,
+            /verlauf\s*(loeschen|l[oö]schen|leeren|clearen|clear|reset)/,
+            /(loesch|l[oö]sch)\s*(den\s+)?chat/,
+            /(leer|clear)\s*(den\s+)?chat/,
+            /clear\s*chat/,
+            /reset\s*chat/,
+            /chat\s*neu\s*starten/,
+            /neuer?\s*chat/,
+            /alles\s*(loeschen|l[oö]schen|leeren)/,
+            /nachrichten\s*(loeschen|l[oö]schen|leeren)/,
+            /gespra?e?ch\s*(loeschen|l[oö]schen|leeren|neu)/,
+        ];
+        return patterns.some(function(p){return p.test(lower)});
+    }
+
     function applyColorLive(hex){
         var r=parseInt(hex.slice(1,3),16),g=parseInt(hex.slice(3,5),16),b=parseInt(hex.slice(5,7),16);
         document.documentElement.style.setProperty('--ba-accent',hex);
@@ -80,6 +99,21 @@
         try{await API.patch('/admin/bubble/settings',{coach_name:name});return true}catch(_){return false}
     }
 
+    /** Chat loeschen: API + UI */
+    async function executeClearChat(withMemory){
+        try{
+            await API.request('DELETE','/bubble/chat',{clear_memory:!!withMemory});
+            var msgs=BubbleAgent._getMsgs();
+            if(msgs)msgs.innerHTML='';
+            var top=document.querySelector('.ba-home-top');
+            if(top)top.classList.remove('ba-top-compact');
+            return true;
+        }catch(_){return false}
+    }
+
+    // Global verfuegbar fuer andere Scripts
+    window.clearBubbleChat=executeClearChat;
+
     function showMsg(text){
         var msgs=BubbleAgent._getMsgs();if(!msgs)return;
         var div=document.createElement('div');
@@ -100,6 +134,8 @@
     BubbleAgent.detectIntent=function(text){
         if(!text)return null;
         var isAdmin=State.user?.role==='admin'||State.user?.role==='superadmin';
+        // Chat loeschen (fuer alle Rollen)
+        if(isClearChatCommand(text))return{type:'command',fn:'clearChat',data:{}};
         if(isAdmin&&isColorCommand(text)){var hex=detectColor(text);if(hex)return{type:'command',fn:'changeColor',data:{hex:hex}}}
         if(isAdmin&&isNameCommand(text)){var name=detectName(text);if(name)return{type:'command',fn:'changeName',data:{name:name}}}
         var dm=isDarkModeCommand(text);
@@ -118,6 +154,26 @@
             if(top&&this.mode==='home')top.classList.add('ba-top-compact');
             if(msgs)msgs.innerHTML+='<div class="ba-msg ba-msg-user">'+H.esc(text)+'</div>';
             this._scrollToBottom(msgs);
+
+            if(intent.fn==='clearChat'){
+                showMsg('M&ouml;chtest du auch mein Ged&auml;chtnis l&ouml;schen?<div style="display:flex;gap:8px;margin-top:10px"><button class="ba-chip ba-clr-yes" style="background:rgba(239,68,68,.2);border-color:rgba(239,68,68,.5)">&#128293; Alles l&ouml;schen</button><button class="ba-chip ba-clr-no" style="background:rgba(59,130,246,.2);border-color:rgba(59,130,246,.5)">&#128172; Nur Chat</button></div>');
+                // Bind buttons
+                setTimeout(function(){
+                    document.querySelector('.ba-clr-yes')?.addEventListener('click',async function(){
+                        var ok=await executeClearChat(true);
+                        showMsg(ok?'&#9989; Chat + Ged&auml;chtnis gel&ouml;scht!':'&#9888; Fehler beim L&ouml;schen');
+                        BubbleAgent.setState(ok?'success':'idle');
+                        if(ok)setTimeout(function(){BubbleAgent.setState('idle')},1500);
+                    });
+                    document.querySelector('.ba-clr-no')?.addEventListener('click',async function(){
+                        var ok=await executeClearChat(false);
+                        showMsg(ok?'&#9989; Chat gel&ouml;scht! Ged&auml;chtnis bleibt.':'&#9888; Fehler beim L&ouml;schen');
+                        BubbleAgent.setState(ok?'success':'idle');
+                        if(ok)setTimeout(function(){BubbleAgent.setState('idle')},1500);
+                    });
+                },50);
+                return;
+            }
 
             if(intent.fn==='changeColor'){
                 var hex=intent.data.hex;
