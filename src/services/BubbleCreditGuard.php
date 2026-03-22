@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Bubble Credit Guard v1.2
- * v1.2: FIX — webapp_settings ist Key-Value (nicht Spalten-basiert)
- * v1.1: Free-Tier admin-konfigurierbar (Default: 3 statt 5)
- *       Revenue-optimiert: Cache-Hits kosten Credits.
+ * glulando.de — Bubble Credit Guard v1.3
+ * v1.3: FIX — chat_messages hat agent_key, nicht chat_type (SQL Error 1054)
+ * v1.2: webapp_settings Key-Value Query korrekt
+ * v1.1: Free-Tier admin-konfigurierbar (Default: 3)
  */
 
 namespace Glulando\Services;
@@ -15,7 +15,6 @@ class BubbleCreditGuard
     private Database $db;
     private CreditService $credits;
 
-    /** Default: 3 gratis/Tag. Admin kann 0-10 setzen in webapp_settings. */
     private const DEFAULT_FREE_MESSAGES = 3;
 
     public function __construct()
@@ -24,11 +23,6 @@ class BubbleCreditGuard
         $this->credits = new CreditService();
     }
 
-    /**
-     * Free-Tier Limit fuer eine WebApp laden.
-     * Admin setzt via: webapp_settings (key = 'bubble_free_messages_day', value = '0'-'10')
-     * 0 = kein Free-Tier (jede Nachricht kostet Credits)
-     */
     private function getFreeTierLimit(int $webappId): int
     {
         try {
@@ -43,9 +37,6 @@ class BubbleCreditGuard
         return self::DEFAULT_FREE_MESSAGES;
     }
 
-    /**
-     * Pruefen ob diese Bubble-Nachricht Credits kostet.
-     */
     public function checkChatCost(int $userId, int $webappId): array
     {
         $freeLimit = $this->getFreeTierLimit($webappId);
@@ -63,9 +54,12 @@ class BubbleCreditGuard
 
     /**
      * Heutige User-Nachrichten zaehlen.
+     * Primaer: coaching_messages (Bubble-Sessions).
+     * Fallback: chat_messages (alter Chat, Spalte = agent_key).
      */
     public function getMessageCountToday(int $userId, int $webappId): int
     {
+        // Primaer: coaching_messages mit session_type = 'bubble'
         $row = $this->db->queryOne(
             "SELECT COUNT(*) as cnt
              FROM coaching_messages cm
@@ -76,22 +70,26 @@ class BubbleCreditGuard
             [$userId, $webappId]
         );
 
-        if ((int) ($row->cnt ?? 0) === 0) {
-            $row2 = $this->db->queryOne(
-                "SELECT COUNT(*) as cnt FROM chat_messages
-                 WHERE user_id = ? AND webapp_id = ? AND role = 'user' AND chat_type = 'coach'
-                   AND DATE(created_at) = CURDATE()",
-                [$userId, $webappId]
-            );
-            return (int) ($row2->cnt ?? 0);
+        $count = (int) ($row->cnt ?? 0);
+
+        // Fallback: chat_messages (agent_key = 'coach', NICHT chat_type!)
+        if ($count === 0) {
+            try {
+                $row2 = $this->db->queryOne(
+                    "SELECT COUNT(*) as cnt FROM chat_messages
+                     WHERE user_id = ? AND webapp_id = ? AND role = 'user' AND agent_key = 'coach'
+                       AND DATE(created_at) = CURDATE()",
+                    [$userId, $webappId]
+                );
+                $count = (int) ($row2->cnt ?? 0);
+            } catch (\Throwable $e) {
+                // Tabelle/Spalte existiert evtl. nicht — ignorieren
+            }
         }
 
-        return (int) ($row->cnt ?? 0);
+        return $count;
     }
 
-    /**
-     * Credits abziehen falls noetig.
-     */
     public function chargeIfNeeded(int $userId, int $webappId, string $description = ''): array
     {
         $check = $this->checkChatCost($userId, $webappId);
@@ -102,14 +100,12 @@ class BubbleCreditGuard
 
         $cost = $check['cost'];
 
-        // Erst User-Credits
         $userBalance = $this->credits->getBalance($userId, $webappId);
         if ($userBalance >= $cost) {
             $newBalance = $this->credits->deduct($userId, $webappId, 'bubble_chat_message', $description ?: 'Bubble Chat');
             return ['charged' => true, 'cost' => $cost, 'balance' => $newBalance, 'source' => 'user', 'remaining_free' => 0];
         }
 
-        // Dann WebApp-Credits (Admin-Pool)
         $webappBalance = $this->credits->getWebappBalance($webappId);
         if ($webappBalance >= $cost) {
             $newBalance = $this->credits->deductWebapp($webappId, 'bubble_chat_message', $description ?: 'Bubble Chat Member');
@@ -119,10 +115,6 @@ class BubbleCreditGuard
         return ['charged' => false, 'cost' => 0, 'balance' => 0, 'warning' => 'no_credits', 'remaining_free' => 0];
     }
 
-    /**
-     * Credits fuer Cache-Hit abziehen.
-     * Cache spart UNS API-Kosten, nicht dem User Credits.
-     */
     public function chargeForCacheHit(int $userId, int $webappId): array
     {
         $check = $this->checkChatCost($userId, $webappId);
