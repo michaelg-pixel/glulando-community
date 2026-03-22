@@ -1,9 +1,9 @@
 /**
- * bubble-chat-actions.js v1.3
+ * bubble-chat-actions.js v1.4
  * Quick-Reactions (Emojis) + Loeschen (einzeln + alles) fuer Bubble-Chat
  * Mobil-optimiert: Tap zeigt Aktions-Bar, kein Hover noetig
+ * v1.4: Fix — Muelleimer in Dark + Light Mode gut sichtbar (kräftige Farben)
  * v1.3: Dark-Mode Fix — deutlich sichtbarerer Button
- * v1.2: Sichtbarer Muelleimer-Button + nutzt globale clearBubbleChat
  */
 (function(){
 if(typeof BubbleAgent==='undefined'||typeof API==='undefined')return;
@@ -15,9 +15,6 @@ var REACTIONS = [
     {alias:'clap',emoji:'\u{1F44F}'}
 ];
 
-// ══════════════════════════════════════════
-// History-Patch: Message-IDs in DOM speichern
-// ══════════════════════════════════════════
 var _origSend = BubbleAgent.send;
 BubbleAgent.send = async function(text){
     await _origSend.call(this, text);
@@ -44,9 +41,6 @@ async function refreshMessageIds(){
     } catch(_){}
 }
 
-// ══════════════════════════════════════════
-// Aktions-Bar: Tap auf Nachricht
-// ══════════════════════════════════════════
 var activeBar = null;
 
 function createActionBar(msgEl){
@@ -93,9 +87,6 @@ function closeActionBar(){
     if(activeBar){ activeBar.remove(); activeBar = null; }
 }
 
-// ══════════════════════════════════════════
-// Reactions API
-// ══════════════════════════════════════════
 async function toggleReaction(msgEl, msgId, alias, emoji){
     var existing = msgEl.querySelector('.ba-reactions');
     var already = existing?.querySelector('[data-emoji="'+alias+'"]');
@@ -132,9 +123,6 @@ function renderReactions(msgEl, reactions){
     });
 }
 
-// ══════════════════════════════════════════
-// Delete API
-// ══════════════════════════════════════════
 async function deleteMessage(msgEl, msgId){
     try {
         await API.del('/bubble/chat/message/'+msgId);
@@ -163,9 +151,6 @@ async function clearAllChat(){
     } catch(_){ if(typeof Toast!=='undefined') Toast.error('Loeschen fehlgeschlagen'); }
 }
 
-// ══════════════════════════════════════════
-// Event Delegation: Tap auf Nachricht
-// ══════════════════════════════════════════
 document.addEventListener('click', function(e){
     var msg = e.target.closest('.ba-msg');
     if(!msg || msg.classList.contains('ba-typing')){
@@ -175,9 +160,6 @@ document.addEventListener('click', function(e){
     if(msg.dataset.msgId) createActionBar(msg);
 }, true);
 
-// ══════════════════════════════════════════
-// "Chat leeren" Button in Home-Topbar
-// ══════════════════════════════════════════
 var _origRenderHome = BubbleAgent.renderHome;
 BubbleAgent.renderHome = function(){
     _origRenderHome.call(this);
@@ -197,9 +179,6 @@ BubbleAgent.renderHome = function(){
     else topbar.appendChild(btn);
 };
 
-// ══════════════════════════════════════════
-// History-Load: IDs aus Server-Response
-// ══════════════════════════════════════════
 var _obs2 = new MutationObserver(function(muts){
     for(var i=0; i<muts.length; i++){
         for(var j=0; j<muts[i].addedNodes.length; j++){
@@ -215,7 +194,7 @@ var _obs2 = new MutationObserver(function(muts){
 _obs2.observe(document.body, {childList:true, subtree:true});
 
 // ══════════════════════════════════════════
-// Styles
+// Styles v1.4 — Dark + Light Mode sichtbar
 // ══════════════════════════════════════════
 var css = document.createElement('style');
 css.id = 'ba-chat-actions-css';
@@ -224,18 +203,22 @@ css.textContent = [
 '.ba-action-bar-right{left:auto;right:0}',
 '.ba-react-btn{background:none;border:none;font-size:18px;cursor:pointer;padding:4px 6px;border-radius:50%;transition:transform .15s,background .15s;line-height:1}',
 '.ba-react-btn:hover,.ba-react-btn:active{transform:scale(1.25);background:rgba(255,255,255,.12)}',
-'.ba-react-del{opacity:.6}',
+'.ba-react-del{opacity:.7}',
 '.ba-react-del:hover,.ba-react-del:active{opacity:1;background:rgba(239,68,68,.25)}',
 '.ba-reactions{display:flex;gap:3px;margin-top:6px;flex-wrap:wrap}',
 '.ba-reaction-pill{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:2px 7px;font-size:14px;cursor:pointer;transition:background .15s}',
 '.ba-reaction-pill:hover{background:rgba(255,255,255,.2)}',
-'.ba-clear-chat-btn{display:flex;align-items:center;gap:6px;background:rgba(239,68,68,.25);border:1px solid rgba(239,68,68,.5);color:#f87171;font-size:12px;font-weight:600;cursor:pointer;padding:6px 14px;border-radius:20px;transition:all .2s;white-space:nowrap}',
-'.ba-clear-chat-btn:hover,.ba-clear-chat-btn:active{background:rgba(239,68,68,.4);color:#fca5a5;border-color:rgba(239,68,68,.7);transform:scale(1.03)}',
-'.ba-clear-chat-btn svg{flex-shrink:0;stroke:#f87171}',
-'.ba-clear-chat-btn:hover svg{stroke:#fca5a5}',
+
+/* ══ v1.4: Chat-leeren Button — BEIDE Modi kräftig sichtbar ══ */
+'.ba-clear-chat-btn{display:flex;align-items:center;gap:6px;background:#ef4444;border:none;color:#fff;font-size:12px;font-weight:600;cursor:pointer;padding:6px 14px;border-radius:20px;transition:all .2s;white-space:nowrap;box-shadow:0 2px 8px rgba(239,68,68,.3)}',
+'.ba-clear-chat-btn:hover,.ba-clear-chat-btn:active{background:#dc2626;color:#fff;transform:scale(1.03);box-shadow:0 2px 12px rgba(239,68,68,.5)}',
+'.ba-clear-chat-btn svg{flex-shrink:0;stroke:#fff}',
+'.ba-clear-chat-btn:hover svg{stroke:#fff}',
+
 '@keyframes ba-bar-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}',
 '@media(max-width:640px){.ba-react-btn{font-size:20px;padding:6px 8px}.ba-action-bar{top:-40px;padding:5px 8px}.ba-clear-chat-btn{padding:8px 10px}.ba-clear-chat-btn span{display:none}}'
 ].join('\n');
-if(!document.getElementById('ba-chat-actions-css')) document.head.appendChild(css);
+if(document.getElementById('ba-chat-actions-css')) document.getElementById('ba-chat-actions-css').remove();
+document.head.appendChild(css);
 
 })();
