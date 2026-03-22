@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Bubble Config Controller v2.6
+ * glulando.de — Bubble Config Controller v2.7
+ * v2.7: FIX — getHistory ORDER BY id DESC statt created_at DESC (Reihenfolge-Bug bei gleichen Timestamps)
  * v2.6: + Message-ID in getHistory (fuer Loeschen + Reaktionen)
  * v2.5: + GET /bubble/history — Chat-Verlauf laden (persistente Erinnerung)
  * v2.4: + Keyword-Gedaechtnis (GET/POST /bubble/keywords)
@@ -55,11 +56,14 @@ class BubbleConfigController
 
         $limit = min((int)($_GET['limit'] ?? 20), 50);
 
+        // v2.7 FIX: ORDER BY id DESC statt created_at DESC
+        // Bei gleichen Timestamps (User + AI in selber Sekunde gespeichert)
+        // war die Reihenfolge undefiniert. id ist immer korrekt aufsteigend.
         $rows = $this->db->query(
             "SELECT id, role, content, created_at 
              FROM chat_messages 
              WHERE webapp_id = ? AND user_id = ? AND agent_key = 'coach'
-             ORDER BY created_at DESC 
+             ORDER BY id DESC 
              LIMIT ?",
             [$wid, $user->sub, $limit]
         );
@@ -80,7 +84,7 @@ class BubbleConfigController
             }
         }
 
-        // Umkehren: aelteste zuerst
+        // Umkehren: aelteste zuerst (chronologisch)
         $messages = array_reverse(array_map(fn($r) => [
             'id'        => (int)$r->id,
             'role'      => $r->role,
