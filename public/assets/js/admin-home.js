@@ -1,224 +1,174 @@
 /**
- * glulando — Admin Home (Chat-First) v2.0
- * v2.0: Own chat UI in page-content — no BubbleAgent.renderHome() conflict
- *        Uses BubbleAgent.send() pipeline for AI, own rendering for UI
- * Route: /admin/home — KI chat as regular page (sidebar stays visible)
+ * glulando — Admin Home (Chat-First) v3.0
+ * v3.0: Matches mockup — topbar, chat area, wave-bubble + chips in input bar
+ * Route: /admin/home
  */
 (function() {
-    if (typeof Router === 'undefined') return;
+if (typeof Router === 'undefined') return;
 
-    Router.add('/admin/home', async function(params, el) {
-        Layout.setTitle('KI-Home');
+Router.add('/admin/home', async function(params, el) {
+    Layout.setTitle('KI-Home');
+    var coach = {name:'KI-Assistent',avatar:null,initials:'KI'};
+    if (typeof BubbleAgent !== 'undefined') {
+        if (!BubbleAgent.initialized) { await BubbleAgent.loadCoach(); BubbleAgent.initialized = true; }
+        if (BubbleAgent.coach.name) coach.name = BubbleAgent.coach.name;
+        if (BubbleAgent.coach.avatar) coach.avatar = BubbleAgent.coach.avatar;
+        if (BubbleAgent.coach.initials) coach.initials = BubbleAgent.coach.initials;
+    }
+    var userName = H.userName(State.user) || '';
+    var role = State.user?.role;
+    var chips = (role==='admin'||role==='superadmin')
+        ? [{l:'Starten',m:'Was kann ich alles machen?'},{l:'Kurs erstellen',m:'Kurs erstellen'},{l:'Member einladen',m:'Member einladen'},{l:'Funnel bauen',m:'Funnel erstellen'},{l:'Analytics',m:'Analytics anzeigen'}]
+        : [{l:'Meine Kurse',m:'Zeig mir meine Kurse'},{l:'Community',m:'Community oeffnen'},{l:'Fortschritt',m:'Wie ist mein Fortschritt?'}];
 
-        // Load coach info
-        var coach = {name:'KI-Coach',avatar:null,initials:'KI'};
+    el.innerHTML =
+        '<div id="ah-wrap">' +
+            '<div id="ah-bar"><span id="ah-title">' + H.esc(coach.name) + '</span><span id="ah-status">Online</span></div>' +
+            '<div id="ah-msgs">' +
+                '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">Willkommen ' + H.esc(userName) + '! Ich bin dein KI-Assistent. Was moechtest du als erstes machen?' +
+                '<div class="ah-actions"><button class="ah-act ah-act-p" data-msg="Ersten Kurs erstellen">Ersten Kurs erstellen</button><button class="ah-act" data-msg="Plattform erkunden">Plattform erkunden</button></div></div></div>' +
+            '</div>' +
+            '<div id="ah-bottom">' +
+                '<canvas id="ah-wave" width="80" height="80"></canvas>' +
+                '<div id="ah-chips">' + chips.map(function(c){ return '<button class="ah-chip" data-msg="'+c.m+'">'+c.l+'</button>'; }).join('') + '</div>' +
+                '<input id="ah-input" placeholder="Was soll ich tun?" autocomplete="off">' +
+                '<button id="ah-send">&#10148;</button>' +
+            '</div>' +
+        '</div>';
+
+    injectCSS();
+    startWave();
+    bindEvents(coach);
+    hideBubble();
+    document.getElementById('ah-input')?.focus();
+}, { auth: true, admin: true });
+
+function injectCSS() {
+    if (document.getElementById('ah-css')) return;
+    var s = document.createElement('style'); s.id = 'ah-css';
+    s.textContent = [
+        '#ah-wrap{display:flex;flex-direction:column;height:calc(100vh - 64px);height:calc(100dvh - 64px);overflow:hidden}',
+        '#ah-bar{display:flex;align-items:center;gap:10px;padding:12px 20px;flex-shrink:0}',
+        '.dark #ah-bar{border-bottom:1px solid rgba(255,255,255,0.06)}',
+        'body:not(.dark) #ah-bar{border-bottom:1px solid #e2e8f0}',
+        '#ah-title{font-size:15px;font-weight:600;flex:1}',
+        '.dark #ah-title{color:#fff}body:not(.dark) #ah-title{color:#1e293b}',
+        '#ah-status{font-size:11px;padding:3px 10px;border-radius:10px}',
+        '.dark #ah-status{background:rgba(34,197,94,0.12);color:#4ade80}',
+        'body:not(.dark) #ah-status{background:rgba(22,163,74,0.08);color:#16a34a}',
+        '#ah-msgs{flex:1;overflow-y:auto;padding:16px 20px}',
+        '.ah-msg{display:flex;gap:10px;margin-bottom:16px;animation:ahIn .3s ease}',
+        '.ah-msg-u{justify-content:flex-end}',
+        '.ah-dot{width:32px;height:32px;border-radius:50%;flex-shrink:0}',
+        '.dark .ah-dot{background:radial-gradient(circle at 35% 35%,#c084fc,#7c3aed)}',
+        'body:not(.dark) .ah-dot{background:radial-gradient(circle at 35% 35%,#818cf8,#4f46e5)}',
+        '.ah-bub{border-radius:16px;padding:12px 16px;max-width:70%;font-size:13px;line-height:1.6}',
+        '.ah-msg-ai .ah-bub{border-top-left-radius:4px}',
+        '.dark .ah-msg-ai .ah-bub{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08);color:#e0e0e0}',
+        'body:not(.dark) .ah-msg-ai .ah-bub{background:#fff;border:1px solid #e2e8f0;color:#334155}',
+        '.ah-msg-u .ah-bub{border-top-right-radius:4px;color:#fff}',
+        '.dark .ah-msg-u .ah-bub{background:#f97316}',
+        'body:not(.dark) .ah-msg-u .ah-bub{background:#1E40AF}',
+        '.ah-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}',
+        '.ah-act{padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;border:none;transition:all .2s}',
+        '.ah-act-p{color:#fff}.dark .ah-act-p{background:#f97316}body:not(.dark) .ah-act-p{background:#1E40AF}',
+        '.dark .ah-act:not(.ah-act-p){background:rgba(255,255,255,0.08);color:#ccc;border:1px solid rgba(255,255,255,0.12)}',
+        'body:not(.dark) .ah-act:not(.ah-act-p){background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}',
+        '.ah-act:hover{transform:scale(1.03)}',
+        '.ah-typing span{display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 2px;animation:ahBnc 1.2s ease-in-out infinite}',
+        '.dark .ah-typing span{background:#a78bfa}body:not(.dark) .ah-typing span{background:#818cf8}',
+        '.ah-typing span:nth-child(2){animation-delay:.15s}.ah-typing span:nth-child(3){animation-delay:.3s}',
+        '@keyframes ahBnc{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-5px)}}',
+        '@keyframes ahIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}',
+        '#ah-bottom{display:flex;align-items:center;gap:10px;padding:10px 16px;flex-shrink:0}',
+        '.dark #ah-bottom{border-top:1px solid rgba(255,255,255,0.06);background:rgba(10,12,24,0.5)}',
+        'body:not(.dark) #ah-bottom{border-top:1px solid #e2e8f0;background:#f8fafc}',
+        '#ah-wave{width:40px;height:40px;border-radius:50%;flex-shrink:0;cursor:pointer}',
+        '#ah-chips{display:flex;gap:6px;flex-shrink:0;overflow-x:auto}',
+        '#ah-chips::-webkit-scrollbar{display:none}',
+        '.ah-chip{padding:5px 12px;border-radius:14px;font-size:11px;cursor:pointer;border:none;white-space:nowrap;transition:all .2s}',
+        '.dark .ah-chip{background:rgba(255,255,255,0.06);color:#999;border:1px solid rgba(255,255,255,0.1)}',
+        'body:not(.dark) .ah-chip{background:#fff;color:#64748b;border:1px solid #e2e8f0}',
+        '.ah-chip:hover{border-color:#f97316;color:#f97316}',
+        '#ah-input{flex:1;border-radius:22px;padding:10px 16px;font-size:13px;outline:none;border:none;min-width:0}',
+        '.dark #ah-input{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);color:#fff}',
+        'body:not(.dark) #ah-input{background:#fff;border:1px solid #e2e8f0;color:#1e293b}',
+        '#ah-input:focus{border-color:#f97316}',
+        '#ah-send{width:38px;height:38px;border-radius:50%;border:none;cursor:pointer;font-size:16px;color:#fff;flex-shrink:0}',
+        '.dark #ah-send{background:#f97316}body:not(.dark) #ah-send{background:#1E40AF}',
+        '#ah-send:hover{transform:scale(1.05)}',
+        '@media(max-width:768px){.ah-bub{max-width:85%}#ah-chips{max-width:40%}}'
+    ].join('\n');
+    document.head.appendChild(s);
+}
+
+var _waveT = 0, _waveRaf = null;
+function startWave() {
+    if (_waveRaf) cancelAnimationFrame(_waveRaf);
+    var cv = document.getElementById('ah-wave');
+    if (!cv) return;
+    var ctx = cv.getContext('2d');
+    var isDark = document.body.classList.contains('dark');
+    (function draw() {
+        ctx.clearRect(0,0,80,80);ctx.save();ctx.beginPath();ctx.arc(40,40,38,0,Math.PI*2);ctx.clip();
+        var g = ctx.createRadialGradient(30,30,5,40,40,40);
+        if (isDark){g.addColorStop(0,'#c084fc');g.addColorStop(.5,'#7c3aed');g.addColorStop(1,'#4c1d95')}
+        else{g.addColorStop(0,'#e0e7ff');g.addColorStop(.5,'#a5b4fc');g.addColorStop(1,'#4f46e5')}
+        ctx.fillStyle=g;ctx.fillRect(0,0,80,80);
+        for(var i=0;i<3;i++){ctx.beginPath();ctx.strokeStyle='rgba(255,255,255,'+(0.1+i*0.05)+')';ctx.lineWidth=1.5;
+        for(var x=0;x<80;x++){var y=40+Math.sin(x*0.08+_waveT+i*1.2)*5+Math.cos(x*0.05+_waveT*0.7+i)*2.5;ctx.lineTo(x,y)}ctx.stroke()}
+        ctx.restore();
+        var a=0.3+Math.sin(_waveT)*0.12;
+        ctx.beginPath();ctx.arc(40,40,39+Math.sin(_waveT*0.8),0,Math.PI*2);
+        ctx.strokeStyle='rgba(124,92,255,'+a+')';ctx.lineWidth=1.5;ctx.stroke();
+        _waveT+=0.03;_waveRaf=requestAnimationFrame(draw);
+    })();
+}
+
+function hideBubble() {
+    var fw = document.getElementById('ba-feature-wrap'); if (fw) fw.style.display='none';
+    var bt = document.querySelector('.bubble-toggle'); if (bt) bt.style.display='none';
+}
+
+var _sending = false;
+function bindEvents(coach) {
+    var sendMsg = async function(text) {
+        if (!text?.trim() || _sending) return;
+        _sending = true;
+        var input = document.getElementById('ah-input'); if (input) input.value='';
+        var msgs = document.getElementById('ah-msgs');
+        msgs.innerHTML += '<div class="ah-msg ah-msg-u"><div class="ah-bub">'+H.esc(text)+'</div></div>';
+        msgs.innerHTML += '<div class="ah-msg ah-msg-ai" id="ah-typ"><div class="ah-dot"></div><div class="ah-bub"><span class="ah-typing"><span></span><span></span><span></span></span></div></div>';
+        msgs.scrollTop = msgs.scrollHeight;
+
         if (typeof BubbleAgent !== 'undefined') {
-            if (!BubbleAgent.initialized) { await BubbleAgent.loadCoach(); BubbleAgent.initialized = true; }
-            if (BubbleAgent.coach.name) coach.name = BubbleAgent.coach.name;
-            if (BubbleAgent.coach.avatar) coach.avatar = BubbleAgent.coach.avatar;
-            if (BubbleAgent.coach.initials) coach.initials = BubbleAgent.coach.initials;
-        }
-
-        var userName = typeof H !== 'undefined' ? H.userName(State.user) : '';
-        var hour = new Date().getHours();
-        var greet = hour < 12 ? 'Guten Morgen' : hour < 18 ? 'Hallo' : 'Guten Abend';
-        var avatarHtml = coach.avatar
-            ? '<img src="' + coach.avatar + '" style="width:100%;height:100%;object-fit:cover;border-radius:50%">'
-            : '<span style="font-size:24px;font-weight:700;color:#a78bfa">' + coach.initials + '</span>';
-
-        var role = State.user?.role;
-        var chips = (role === 'admin' || role === 'superadmin')
-            ? [{i:'&#127916;',l:'Webinar',m:'Webinar erstellen'},{i:'&#128218;',l:'Kurs',m:'Kurs erstellen'},{i:'&#128202;',l:'Analytics',m:'Analytics anzeigen'},{i:'&#128101;',l:'Members',m:'Mitglieder anzeigen'},{i:'&#128279;',l:'Funnel',m:'Funnel erstellen'},{i:'&#128196;',l:'Landing Page',m:'Landing Page erstellen'}]
-            : [{i:'&#128218;',l:'Kurse',m:'Zeig mir meine Kurse'},{i:'&#128101;',l:'Community',m:'Community oeffnen'},{i:'&#128200;',l:'Fortschritt',m:'Wie ist mein Fortschritt?'},{i:'&#128161;',l:'Tipp',m:'Gib mir einen Tipp'}];
-
-        el.innerHTML =
-            '<div id="ah-wrap">' +
-                '<div id="ah-top">' +
-                    '<div id="ah-avatar">' + avatarHtml + '</div>' +
-                    '<div id="ah-greet">' + greet + (userName ? ', ' + userName : '') + '!</div>' +
-                    '<div id="ah-sub">Ich bin ' + coach.name + '. Was moechtest du tun?</div>' +
-                '</div>' +
-                '<div id="ah-chips">' + chips.map(function(c) {
-                    return '<button class="ah-chip" data-msg="' + c.m + '">' + c.i + ' ' + c.l + '</button>';
-                }).join('') + '</div>' +
-                '<div id="ah-msgs"></div>' +
-                '<div id="ah-input-wrap">' +
-                    '<input id="ah-input" placeholder="Was soll ich tun?" autocomplete="off">' +
-                    '<button id="ah-send">&#10148;</button>' +
-                '</div>' +
-            '</div>';
-
-        // Inject CSS
-        if (!document.getElementById('ah-css')) {
-            var s = document.createElement('style');
-            s.id = 'ah-css';
-            s.textContent = [
-                '#ah-wrap{display:flex;flex-direction:column;height:calc(100vh - 64px);height:calc(100dvh - 64px);overflow:hidden}',
-                '#ah-top{text-align:center;padding:24px 16px 8px;flex-shrink:0;transition:all .3s}',
-                '#ah-top.compact{padding:10px 16px 4px}',
-                '#ah-top.compact #ah-avatar{width:40px;height:40px}',
-                '#ah-top.compact #ah-greet{font-size:14px;margin:4px 0 0}',
-                '#ah-top.compact #ah-sub{display:none}',
-                '#ah-avatar{width:80px;height:80px;border-radius:50%;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid #f97316}',
-                '.dark #ah-avatar{background:#1a1d2e}',
-                'body:not(.dark) #ah-avatar{background:#e0e7ff}',
-                '#ah-greet{font-size:20px;font-weight:600}',
-                '.dark #ah-greet{color:#fff}',
-                '#ah-sub{font-size:13px;margin-top:4px}',
-                '.dark #ah-sub{color:#888}',
-                'body:not(.dark) #ah-sub{color:#64748b}',
-                '#ah-chips{display:flex;gap:8px;padding:12px 16px;overflow-x:auto;flex-shrink:0;justify-content:center;flex-wrap:wrap}',
-                '#ah-chips::-webkit-scrollbar{display:none}',
-                '.ah-chip{padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;border:none;transition:all .2s;white-space:nowrap}',
-                '.dark .ah-chip{background:rgba(255,255,255,0.06);color:#ccc;border:1px solid rgba(255,255,255,0.1)}',
-                'body:not(.dark) .ah-chip{background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}',
-                '.ah-chip:hover{border-color:#f97316;color:#f97316}',
-                '#ah-msgs{flex:1;overflow-y:auto;padding:12px 16px}',
-                '.ah-msg{display:flex;gap:10px;margin-bottom:14px;animation:ahFade .3s ease}',
-                '.ah-msg-u{justify-content:flex-end}',
-                '.ah-bub{border-radius:14px;padding:10px 14px;max-width:70%;font-size:13px;line-height:1.6}',
-                '.ah-msg-ai .ah-bub{border-top-left-radius:3px}',
-                '.dark .ah-msg-ai .ah-bub{background:rgba(168,85,247,0.08);border:1px solid rgba(168,85,247,0.15);color:#e0e0e0}',
-                'body:not(.dark) .ah-msg-ai .ah-bub{background:rgba(124,58,237,0.05);border:1px solid rgba(124,58,237,0.1);color:#334155}',
-                '.ah-msg-u .ah-bub{border-top-right-radius:3px;color:#fff}',
-                '.dark .ah-msg-u .ah-bub{background:#f97316}',
-                'body:not(.dark) .ah-msg-u .ah-bub{background:#1E40AF}',
-                '.ah-ki-dot{width:28px;height:28px;border-radius:50%;flex-shrink:0}',
-                '.dark .ah-ki-dot{background:radial-gradient(circle at 35% 35%,#c084fc,#7c3aed)}',
-                'body:not(.dark) .ah-ki-dot{background:radial-gradient(circle at 35% 35%,#818cf8,#4f46e5)}',
-                '.ah-typing span{display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 2px;animation:ahDot 1.2s ease-in-out infinite}',
-                '.dark .ah-typing span{background:#a78bfa}',
-                'body:not(.dark) .ah-typing span{background:#818cf8}',
-                '.ah-typing span:nth-child(2){animation-delay:.15s}',
-                '.ah-typing span:nth-child(3){animation-delay:.3s}',
-                '@keyframes ahDot{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-5px)}}',
-                '@keyframes ahFade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}',
-                '#ah-input-wrap{display:flex;gap:8px;padding:12px 16px;flex-shrink:0}',
-                '.dark #ah-input-wrap{border-top:1px solid rgba(255,255,255,0.06)}',
-                'body:not(.dark) #ah-input-wrap{border-top:1px solid #e2e8f0}',
-                '#ah-input{flex:1;border-radius:22px;padding:10px 16px;font-size:13px;outline:none;border:none}',
-                '.dark #ah-input{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);color:#fff}',
-                'body:not(.dark) #ah-input{background:#f1f5f9;border:1px solid #e2e8f0;color:#1e293b}',
-                '#ah-input:focus{border-color:#f97316}',
-                '#ah-send{width:40px;height:40px;border-radius:50%;border:none;cursor:pointer;font-size:16px;color:#fff;flex-shrink:0}',
-                '.dark #ah-send{background:#f97316}',
-                'body:not(.dark) #ah-send{background:#1E40AF}',
-                '#ah-send:hover{transform:scale(1.05)}',
-                '@media(max-width:768px){#ah-top{padding:16px 12px 4px}#ah-avatar{width:60px;height:60px}#ah-greet{font-size:16px}#ah-chips{justify-content:flex-start;flex-wrap:nowrap;padding:8px 12px}.ah-bub{max-width:85%}}'
-            ].join('\n');
-            document.head.appendChild(s);
-        }
-
-        // Hide floating bubble on this page
-        var floatingBubble = document.getElementById('ba-feature-wrap');
-        if (floatingBubble) floatingBubble.style.display = 'none';
-        var bubbleToggle = document.querySelector('.bubble-toggle');
-        if (bubbleToggle) bubbleToggle.style.display = 'none';
-
-        // Bind events
-        var sending = false;
-        var sendMsg = async function(text) {
-            if (!text?.trim() || sending) return;
-            sending = true;
-            var input = document.getElementById('ah-input');
-            if (input) input.value = '';
-
-            // Compact header after first message
-            var top = document.getElementById('ah-top');
-            if (top) top.classList.add('compact');
-
-            var msgs = document.getElementById('ah-msgs');
-            // User message
-            msgs.innerHTML += '<div class="ah-msg ah-msg-u"><div class="ah-bub">' + H.esc(text) + '</div></div>';
-            // Typing indicator
-            msgs.innerHTML += '<div class="ah-msg ah-msg-ai" id="ah-typing"><div class="ah-ki-dot"></div><div class="ah-bub"><span class="ah-typing"><span></span><span></span><span></span></span></div></div>';
-            msgs.scrollTop = msgs.scrollHeight;
-
-            // Check intent first (local navigation)
-            if (typeof BubbleAgent !== 'undefined') {
-                var intent = BubbleAgent.detectIntent(text);
-                if (intent) {
-                    document.getElementById('ah-typing')?.remove();
-                    if (intent.type === 'route') {
-                        msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-ki-dot"></div><div class="ah-bub">Oeffne Seite... &#128640;</div></div>';
-                        msgs.scrollTop = msgs.scrollHeight;
-                        setTimeout(function() { Router.navigate(intent.to); }, 400);
-                        sending = false;
-                        return;
-                    }
-                    if (intent.type === 'wizard') {
-                        msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-ki-dot"></div><div class="ah-bub">KI-Wizard oeffnet... &#9889;</div></div>';
-                        msgs.scrollTop = msgs.scrollHeight;
-                        setTimeout(function() { if (window[intent.fn]) window[intent.fn].open(); }, 400);
-                        sending = false;
-                        return;
-                    }
-                    if (intent.type === 'choice') {
-                        msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-ki-dot"></div><div class="ah-bub">Wie moechtest du dein <strong>' + intent.choice.label + '</strong> erstellen?<div style="display:flex;gap:8px;margin-top:8px"><button class="ah-chip ah-choice" data-a="ki" style="background:#f97316;color:#fff;border-color:#f97316">&#9889; Mit KI</button><button class="ah-chip ah-choice" data-a="manual">&#9998; Manuell</button></div></div></div>';
-                        msgs.scrollTop = msgs.scrollHeight;
-                        msgs.querySelectorAll('.ah-choice').forEach(function(btn) {
-                            btn.addEventListener('click', function() {
-                                var act = btn.dataset.a === 'ki' ? intent.choice.ki : intent.choice.manual;
-                                if (act.type === 'wizard' && window[act.fn]) window[act.fn].open();
-                                else if (act.type === 'route') Router.navigate(act.to);
-                            });
-                        });
-                        sending = false;
-                        return;
-                    }
-                }
+            var intent = BubbleAgent.detectIntent(text);
+            if (intent) {
+                document.getElementById('ah-typ')?.remove();
+                if (intent.type==='route'){msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">Oeffne Seite... &#128640;</div></div>';msgs.scrollTop=msgs.scrollHeight;setTimeout(function(){Router.navigate(intent.to)},400);_sending=false;return}
+                if (intent.type==='wizard'){msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">KI-Wizard oeffnet... &#9889;</div></div>';msgs.scrollTop=msgs.scrollHeight;setTimeout(function(){if(window[intent.fn])window[intent.fn].open()},400);_sending=false;return}
+                if (intent.type==='choice'){msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">Wie moechtest du <strong>'+intent.choice.label+'</strong> erstellen?<div class="ah-actions"><button class="ah-act ah-act-p ah-ch" data-a="ki">&#9889; Mit KI</button><button class="ah-act ah-ch" data-a="manual">&#9998; Manuell</button></div></div></div>';msgs.scrollTop=msgs.scrollHeight;
+                msgs.querySelectorAll('.ah-ch').forEach(function(b){b.addEventListener('click',function(){var a=b.dataset.a==='ki'?intent.choice.ki:intent.choice.manual;if(a.type==='wizard'&&window[a.fn])window[a.fn].open();else if(a.type==='route')Router.navigate(a.to)})});_sending=false;return}
             }
-
-            // AI call
-            try {
-                var ctx = {type:'admin_dashboard',page:'/admin/home',page_title:'KI-Home',page_content:''};
-                if (typeof BubbleAgent !== 'undefined' && BubbleAgent._getPageContent) {
-                    ctx.page_content = BubbleAgent._getPageContent();
-                }
-                var res = await API.post('/bubble/message', {message: text, context: ctx});
-                document.getElementById('ah-typing')?.remove();
-                if (res?.message) {
-                    var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
-                    msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-ki-dot"></div><div class="ah-bub">' + html + '</div></div>';
-                } else {
-                    msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-ki-dot"></div><div class="ah-bub" style="opacity:.5">Keine Antwort erhalten.</div></div>';
-                }
-            } catch(e) {
-                document.getElementById('ah-typing')?.remove();
-                msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-ki-dot"></div><div class="ah-bub" style="opacity:.5">Fehler bei der Anfrage.</div></div>';
-            }
-            msgs.scrollTop = msgs.scrollHeight;
-            sending = false;
-        };
-
-        document.getElementById('ah-send')?.addEventListener('click', function() { sendMsg(document.getElementById('ah-input')?.value); });
-        document.getElementById('ah-input')?.addEventListener('keydown', function(e) { if (e.key === 'Enter') sendMsg(e.target.value); });
-        document.querySelectorAll('.ah-chip[data-msg]').forEach(function(c) { c.addEventListener('click', function() { sendMsg(c.dataset.msg); }); });
-        document.getElementById('ah-input')?.focus();
-
-    }, { auth: true, admin: true });
-
-    // Restore floating bubble when leaving /admin/home
-    var _wasOnHome = false;
-    setInterval(function() {
-        var onHome = location.pathname === '/admin/home';
-        if (!onHome && _wasOnHome) {
-            var fw = document.getElementById('ba-feature-wrap');
-            if (fw) fw.style.display = '';
-            var bt = document.querySelector('.bubble-toggle');
-            if (bt) bt.style.display = '';
         }
-        _wasOnHome = onHome;
-    }, 300);
+        try {
+            var ctx={type:'admin_dashboard',page:'/admin/home',page_title:'KI-Home',page_content:''};
+            var res = await API.post('/bubble/message',{message:text,context:ctx});
+            document.getElementById('ah-typ')?.remove();
+            if (res?.message){var html=typeof renderMarkdown==='function'?renderMarkdown(res.message):H.esc(res.message);msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">'+html+'</div></div>'}
+            else{msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Keine Antwort.</div></div>'}
+        }catch(e){document.getElementById('ah-typ')?.remove();msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Fehler.</div></div>'}
+        msgs.scrollTop=msgs.scrollHeight;_sending=false;
+    };
+    document.getElementById('ah-send')?.addEventListener('click',function(){sendMsg(document.getElementById('ah-input')?.value)});
+    document.getElementById('ah-input')?.addEventListener('keydown',function(e){if(e.key==='Enter')sendMsg(e.target.value)});
+    el.querySelectorAll('.ah-chip[data-msg],.ah-act[data-msg]').forEach(function(c){c.addEventListener('click',function(){sendMsg(c.dataset.msg)})});
+}
 
-    // Patch isHomePage so BubbleAgent doesn't render feature-wrap on /admin/home
-    var _p = setInterval(function() {
-        if (typeof BubbleAgent === 'undefined') return;
-        clearInterval(_p);
-        var _orig = BubbleAgent.isHomePage.bind(BubbleAgent);
-        BubbleAgent.isHomePage = function() {
-            if (location.pathname === '/admin/home') return true;
-            return _orig();
-        };
-    }, 50);
+// Restore bubble when leaving
+var _was=false;
+setInterval(function(){var on=location.pathname==='/admin/home';if(!on&&_was){var f=document.getElementById('ba-feature-wrap');if(f)f.style.display='';var b=document.querySelector('.bubble-toggle');if(b)b.style.display='';if(_waveRaf){cancelAnimationFrame(_waveRaf);_waveRaf=null}}_was=on},300);
+
+// Patch isHomePage
+var _p=setInterval(function(){if(typeof BubbleAgent==='undefined')return;clearInterval(_p);var _o=BubbleAgent.isHomePage.bind(BubbleAgent);BubbleAgent.isHomePage=function(){return location.pathname==='/admin/home'||_o()}},50);
 })();
