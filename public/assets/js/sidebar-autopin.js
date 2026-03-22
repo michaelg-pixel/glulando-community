@@ -1,8 +1,7 @@
 /**
- * glulando — Sidebar Auto-Pin v1.0
- * Dynamic sidebar: starts empty, auto-pins pages on navigation.
- * Admin: stats + dynamic pins. Member: feature-flag controlled.
- * SuperAdmin: unchanged (keeps static nav).
+ * glulando — Sidebar Auto-Pin v1.1
+ * v1.1: Flag sidebar.dataset.autopinActive to prevent sidebar-patches override
+ * v1.0: Dynamic sidebar: starts empty, auto-pins pages on navigation.
  */
 const SidebarAutoPin = {
     STORE_KEY: 'gl_sidebar_pins',
@@ -174,6 +173,8 @@ const SidebarAutoPin = {
         if (role !== 'admin') return;
         var navEl = document.querySelector('.sidebar-nav');
         if (!navEl) return;
+        // Set flag BEFORE changing content — prevents sidebar-patches from overriding
+        navEl.dataset.autopinActive = '1';
         navEl.innerHTML =
             '<div class="sidebar-stats" id="sp-stats"></div>' +
             '<div class="sidebar-pin-divider"></div>' +
@@ -203,9 +204,8 @@ const SidebarAutoPin = {
 
     hookPinButton() {
         var self = this;
-        var _origInject = null;
         if (typeof BubbleAgent !== 'undefined' && BubbleAgent.renderFeature) {
-            _origInject = BubbleAgent.renderFeature.bind(BubbleAgent);
+            var _origInject = BubbleAgent.renderFeature.bind(BubbleAgent);
             BubbleAgent.renderFeature = function() {
                 _origInject();
                 setTimeout(function() {
@@ -222,8 +222,7 @@ const SidebarAutoPin = {
                                 Toast.success('Shortcut hinzugefuegt');
                             }
                             self.renderNav();
-                            var pinned = self.isPinned(route);
-                            existing.innerHTML = pinned ? '&#10003;' : '&#43;';
+                            existing.innerHTML = self.isPinned(route) ? '&#10003;' : '&#43;';
                         };
                     }
                 }, 150);
