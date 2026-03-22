@@ -1,5 +1,5 @@
 {
-  "version": "20260322-v450",
+  "version": "20260322-v451",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-stubs.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -7,7 +7,8 @@
     "member-pages.js","member-quiz.js","member-course-quiz-patch.js","member-certificate.js","member-support.js",
     "member-video-player.js","member-webinar-player.js","missing-routes-patch.js","community-v2.js",
     "community-helpers.js","community-enhance.js","community-post-detail.js","community-voice.js",
-    "community-avatar-patch.js","chat-v2.js","chat-v3.js","chat-v3-enhance.js","member-telephony-chat.js",
+    "community-avatar-patch.js","chat-v2.js","chat-v3.js","chat-v3-enhance.js","chat-v3-ui-patch.js",
+    "member-telephony-chat.js",
     "member-telephony-consent.js","member-tool-chat.js","member-chat-rooms.js","member-chat-rooms-media.js",
     "member-chat-rooms-voice.js","member-chat-rooms-fix.js","member-chat-rooms-delete.js",
     "member-chat-rooms-mobile.js","member-chat-rooms-invite.js","member-chat-rooms-sidebar.js",
