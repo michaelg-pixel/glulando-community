@@ -1,10 +1,8 @@
 /**
- * glulando — Member Branding Patch v2.0
- * Vollstaendiges Branding: Alle CSS-Variablen + Font + Logo + Footer + Social
- * FIX: Korrekte CSS-Variable --bg-sidebar (nicht --sidebar-bg)
- * FIX: Alle Farbvarianten generieren (light, dark, 50, 100, 200)
- * FIX: font-family auch auf body setzen (nicht nur CSS-Variable)
- * 20260317-v004
+ * glulando — Member Branding Patch v2.1
+ * v2.1: Dark Mode respektiert User-Toggle (localStorage gl_dark)
+ *       Sidebar-Text light mode fix
+ * v2.0: Vollstaendiges Branding: CSS-Variablen + Font + Logo + Footer + Social
  */
 (function(){
 
@@ -39,7 +37,6 @@ function applyBranding(b){
     root.style.setProperty('--primary-100', hexToRgba(pc, 0.12));
     root.style.setProperty('--primary-200', hexToRgba(pc, 0.2));
     root.style.setProperty('--border-focus', lighten(pc, 15));
-    // Sidebar Hintergrund = dunkle Variante der Primaerfarbe
     root.style.setProperty('--bg-sidebar', darken(pc, 35));
   }
 
@@ -64,11 +61,19 @@ function applyBranding(b){
     document.body.style.fontFamily = ff;
   }
 
-  // 4. Dark Mode vom Admin
-  if(b.dark_mode){
+  // 4. Dark Mode — NUR als Default, User-Toggle hat Vorrang
+  //    gl_dark === null = User hat nie umgeschaltet -> Admin-Default anwenden
+  //    gl_dark === '0' = User hat explizit Light gewaehlt -> NICHT ueberschreiben
+  //    gl_dark === '1' = User hat explizit Dark gewaehlt -> bleibt dark
+  var userPref = localStorage.getItem('gl_dark');
+  if(b.dark_mode && userPref === null){
+    // Erster Besuch: Admin-Default setzen
     document.body.classList.add('dark');
     root.classList.add('dark');
+    State.darkMode = true;
+    localStorage.setItem('gl_dark', '1');
   }
+  // Wenn userPref existiert, wird es NICHT ueberschrieben
 
   // 5. Logo in Sidebar
   var sidebarLogo = document.querySelector('.sidebar-logo');
@@ -152,7 +157,6 @@ function renderSocialLinks(b){
   }).join('');
 }
 
-// Farb-Hilfsfunktionen
 function hexToRgb(hex){
   var r=parseInt(hex.slice(1,3),16), g=parseInt(hex.slice(3,5),16), b=parseInt(hex.slice(5,7),16);
   return {r:r,g:g,b:b};
@@ -181,7 +185,6 @@ Router.resolve = async function(){
   if(_brandingData && State.token) applyBranding(_brandingData);
 };
 
-// Sofort laden wenn Token da
 if(State.token) loadAndApplyBranding();
 
 })();
