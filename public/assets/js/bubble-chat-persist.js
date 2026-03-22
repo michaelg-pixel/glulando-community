@@ -1,7 +1,7 @@
 /**
- * bubble-chat-persist.js v4.2
- * v4.2: FIX — Message-IDs werden DIREKT beim Rendern gesetzt (kein nachträgliches Matching).
- *        Das war der Grund warum Löschen nicht funktionierte: falsche IDs durch Offset-Mismatch.
+ * bubble-chat-persist.js v4.3
+ * v4.3: FIX — ##ACTIONS## werden jetzt auch in History-Messages geparst
+ * v4.2: FIX — Message-IDs werden DIREKT beim Rendern gesetzt
  * v4.1: clearCache() global
  * v4.0: Server-basierte History + In-Memory Cache
  */
@@ -21,14 +21,16 @@ async function loadServerHistory(){
 
         var html = '';
         var renderFn = typeof renderMarkdown === 'function' ? renderMarkdown : H.esc;
+        var actionsFn = typeof window.parseAndRenderActions === 'function' ? window.parseAndRenderActions : null;
 
-        // v4.2: Message-IDs DIREKT im HTML setzen
         res.messages.forEach(function(m){
             var idAttr = m.id ? ' data-msg-id="' + m.id + '"' : '';
             if(m.role === 'user'){
                 html += '<div class="ba-msg ba-msg-user"' + idAttr + '>' + H.esc(m.content) + '</div>';
             } else {
-                html += '<div class="ba-msg ba-msg-ai"' + idAttr + '>' + renderFn(m.content) + '</div>';
+                var rendered = renderFn(m.content);
+                if(actionsFn) rendered = actionsFn(rendered);
+                html += '<div class="ba-msg ba-msg-ai"' + idAttr + '>' + rendered + '</div>';
             }
         });
 
