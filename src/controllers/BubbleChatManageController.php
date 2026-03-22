@@ -1,19 +1,16 @@
 <?php
 /**
- * glulando.de — Bubble Chat Manage Controller v2.0
- * v2.0: DSGVO-konform — Loeschen entfernt ALLE User-Daten:
- *       chat_messages, coaching_messages, coaching_sessions,
- *       coach_memory, agent_context, bubble_feedback, bubble_analytics,
- *       bubble_token_budgets, bubble_scheduled_messages.
- * v1.0: Nur chat_messages + optional coach_memory
+ * glulando.de — Bubble Chat Manage Controller v2.1
+ * v2.1: Chat loeschen = NUR sichtbare Nachrichten. Lernsystem bleibt KOMPLETT erhalten.
+ *       coach_memory, agent_learnings, analytics, feedback = NICHT geloescht.
+ * v2.0: (revertiert) DSGVO-Vollloeschung
+ * v1.0: Basis
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
-use Glulando\Services\CoachMemoryService;
-use Glulando\Services\AgentMemoryService;
 
 class BubbleChatManageController
 {
@@ -26,8 +23,8 @@ class BubbleChatManageController
     ];
 
     /**
-     * DELETE /bubble/chat — Kompletten Chat-Verlauf + ALLE zugehoerigen Daten loeschen.
-     * DSGVO Art. 17: Recht auf Loeschung.
+     * DELETE /bubble/chat — Sichtbaren Chat-Verlauf loeschen.
+     * Lerndaten (coach_memory, agent_learnings, analytics, feedback) bleiben erhalten.
      */
     public function deleteAll(array $params = []): void
     {
@@ -36,9 +33,8 @@ class BubbleChatManageController
         if (!$user || !$wid) { Response::error('Nicht autorisiert.', 401); return; }
 
         $uid = $user->sub;
-        $stats = [];
 
-        // 1) chat_message_reactions
+        // 1) Reaktionen loeschen
         $this->db()->execute(
             "DELETE r FROM chat_message_reactions r
              INNER JOIN chat_messages m ON r.message_id = m.id
@@ -46,81 +42,42 @@ class BubbleChatManageController
             [$uid, $wid]
         );
 
-        // 2) chat_messages (alter Chat)
-        $stats['chat_messages'] = $this->db()->execute(
+        // 2) chat_messages (sichtbarer Chat)
+        $deletedChat = $this->db()->execute(
             "DELETE FROM chat_messages WHERE user_id = ? AND webapp_id = ? AND agent_key = 'coach'",
             [$uid, $wid]
         );
 
-        // 3) coaching_messages (Bubble-Sessions) — IMMER loeschen
+        // 3) coaching_messages (Bubble-Sessions) — nur Nachrichten, nicht Sessions
         $sessions = $this->db()->query(
             "SELECT id FROM coaching_sessions WHERE member_id = ? AND webapp_id = ? AND session_type = 'bubble'",
             [$uid, $wid]
         );
-        $msgCount = 0;
+        $deletedCoaching = 0;
         foreach ($sessions as $s) {
-            $msgCount += $this->db()->execute("DELETE FROM coaching_messages WHERE session_id = ?", [$s->id]);
+            $deletedCoaching += $this->db()->execute(
+                "DELETE FROM coaching_messages WHERE session_id = ?", [$s->id]
+            );
         }
-        $stats['coaching_messages'] = $msgCount;
 
-        // 4) coaching_sessions (Bubble)
-        $stats['coaching_sessions'] = $this->db()->execute(
-            "DELETE FROM coaching_sessions WHERE member_id = ? AND webapp_id = ? AND session_type = 'bubble'",
+        // 4) Bubble-Sessions auf completed setzen (nicht loeschen — fuer Statistik)
+        $this->db()->execute(
+            "UPDATE coaching_sessions SET status = 'completed', ended_at = NOW()
+             WHERE member_id = ? AND webapp_id = ? AND session_type = 'bubble' AND status = 'active'",
             [$uid, $wid]
         );
 
-        // 5) coach_memory — IMMER loeschen (nicht optional!)
-        $stats['coach_memory'] = (new CoachMemoryService())->clearAll($uid, $wid);
-
-        // 6) agent_context
-        $stats['agent_context'] = $this->db()->execute(
-            "DELETE FROM agent_context WHERE user_id = ? AND webapp_id = ?",
-            [$uid, $wid]
-        );
-
-        // 7) bubble_feedback
-        try {
-            $stats['feedback'] = $this->db()->execute(
-                "DELETE FROM bubble_feedback WHERE user_id = ? AND webapp_id = ?",
-                [$uid, $wid]
-            );
-        } catch (\Throwable $e) { $stats['feedback'] = 0; }
-
-        // 8) bubble_conversation_analytics
-        try {
-            $stats['analytics'] = $this->db()->execute(
-                "DELETE FROM bubble_conversation_analytics WHERE user_id = ? AND webapp_id = ?",
-                [$uid, $wid]
-            );
-        } catch (\Throwable $e) { $stats['analytics'] = 0; }
-
-        // 9) bubble_token_budgets
-        try {
-            $this->db()->execute(
-                "DELETE FROM bubble_token_budgets WHERE user_id = ? AND webapp_id = ?",
-                [$uid, $wid]
-            );
-        } catch (\Throwable $e) {}
-
-        // 10) bubble_scheduled_messages
-        try {
-            $this->db()->execute(
-                "DELETE FROM bubble_scheduled_messages WHERE user_id = ? AND webapp_id = ?",
-                [$uid, $wid]
-            );
-        } catch (\Throwable $e) {}
-
-        // 11) agent_escalations
-        try {
-            $this->db()->execute(
-                "DELETE FROM agent_escalations WHERE user_id = ? AND webapp_id = ?",
-                [$uid, $wid]
-            );
-        } catch (\Throwable $e) {}
+        // NICHT geloescht (absichtlich):
+        // - coach_memory (gelerntes Wissen ueber den User)
+        // - agent_learnings (Community-Patterns, Admin-Stil)
+        // - agent_context (laeuft via TTL automatisch ab)
+        // - bubble_feedback (Qualitaetsdaten)
+        // - bubble_conversation_analytics (Nutzungsdaten)
+        // - bubble_scheduled_messages (offene Erinnerungen bleiben)
 
         Response::success([
-            'deleted' => $stats,
-            'gdpr_compliant' => true,
+            'deleted_messages' => $deletedChat + $deletedCoaching,
+            'learning_preserved' => true,
         ]);
     }
 
@@ -148,7 +105,7 @@ class BubbleChatManageController
         Response::success(['deleted' => true, 'id' => $msgId]);
     }
 
-    // ═══ Reactions (unveraendert) ═══
+    // ═══ Reactions ═══
 
     public function addReaction(array $params = []): void
     {
