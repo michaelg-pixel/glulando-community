@@ -1,16 +1,12 @@
 /**
- * glulando — Admin Home History v1.0
- * - Laed Chat-Verlauf aus /bubble/history in #ah-msgs
- * - "Verlauf loeschen" Button im Header (DELETE /bubble/chat)
- * - Lerndaten bleiben erhalten (learning_preserved = true)
- * - Einzel-Nachrichten loeschbar per Swipe / Long-Press
+ * glulando — Admin Home History v1.1
+ * v1.1: API.delete -> API.del (korrekte Methode in app.js)
  */
 (function(){
 
 var _loaded = false;
 var _rendering = false;
 
-// ── RENDER HELPER ────────────────────────────────────────────────
 function renderMsg(m){
     var idAttr = m.id ? ' data-msg-id="'+m.id+'"' : '';
     var ts = m.created_at ? '<span class="ahh-ts">'+fmtTime(m.created_at)+'</span>' : '';
@@ -41,35 +37,21 @@ function fmtTime(ts){
     }catch(e){ return ''; }
 }
 
-// ── LOAD HISTORY ─────────────────────────────────────────────────
 async function loadHistory(force){
     if((_loaded && !force) || _rendering) return;
     var msgs = document.getElementById('ah-msgs'); if(!msgs) return;
     _rendering = true;
-
     try{
         var res = await API.get('/bubble/history?limit=60');
         if(!res?.messages?.length){ _loaded = true; _rendering = false; return; }
-
-        // Nur laden wenn Container leer oder fast leer (nur Willkommensnachricht)
         var existing = msgs.querySelectorAll('.ahh-entry').length;
         if(existing > 0 && !force){ _loaded = true; _rendering = false; return; }
-
-        // Willkommensnachricht behalten
         var welcome = msgs.querySelector('.ah-msg-ai:first-child');
-
         var html = res.messages.map(renderMsg).join('');
-        if(welcome){
-            // Verlauf NACH der Willkommensnachricht einfuegen
-            welcome.insertAdjacentHTML('afterend', html);
-        } else {
-            msgs.innerHTML = html;
-        }
-
+        if(welcome){ welcome.insertAdjacentHTML('afterend', html); }
+        else { msgs.innerHTML = html; }
         msgs.scrollTop = msgs.scrollHeight;
         _loaded = true;
-
-        // Dot-Avatar patchen (wow-patch ggf. nicht da)
         patchDots();
     }catch(e){ console.warn('[HomeHistory] load error', e); }
     _rendering = false;
@@ -81,24 +63,19 @@ function patchDots(){
     document.querySelectorAll('.ah-dot:not([data-avp])').forEach(function(dot){
         dot.setAttribute('data-avp','1');
         dot.style.cssText += ';overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;';
-        if(coach.avatar){
-            dot.style.background = 'url('+coach.avatar+') center/cover no-repeat';
-        } else {
-            var ini = coach.initials || (coach.name ? coach.name.substring(0,2).toUpperCase() : 'KI');
-            dot.textContent = ini;
-        }
+        if(coach.avatar){ dot.style.background = 'url('+coach.avatar+') center/cover no-repeat'; }
+        else { dot.textContent = coach.initials || (coach.name ? coach.name.substring(0,2).toUpperCase() : 'KI'); }
     });
 }
 
 // ── DELETE ALL ───────────────────────────────────────────────────
 async function deleteAll(){
     if(!confirm('Chat-Verlauf wirklich l\u00f6schen?\n\nDeine Lerndaten (KI-Ged\u00e4chtnis) bleiben erhalten.')) return;
-
     var btn = document.getElementById('ahh-del-btn'); if(btn) btn.disabled = true;
     try{
-        await API.delete('/bubble/chat');
+        var res = await API.del('/bubble/chat');   // ← API.del, nicht API.delete
+        if(res === null){ throw new Error('del failed'); }
         var msgs = document.getElementById('ah-msgs'); if(!msgs) return;
-        // Alle History-Eintraege entfernen, Willkommensnachricht behalten
         msgs.querySelectorAll('.ahh-entry').forEach(function(el){ el.remove(); });
         _loaded = false;
         if(typeof Toast !== 'undefined') Toast.success('Verlauf gel\u00f6scht. KI-Ged\u00e4chtnis bleibt erhalten.');
@@ -111,7 +88,8 @@ async function deleteAll(){
 // ── DELETE SINGLE ────────────────────────────────────────────────
 async function deleteSingle(msgId, el){
     try{
-        await API.delete('/bubble/chat/message/'+msgId);
+        var res = await API.del('/bubble/chat/message/'+msgId);  // ← API.del
+        if(res === null){ throw new Error('del failed'); }
         el.style.transition = 'opacity 0.25s, transform 0.25s';
         el.style.opacity = '0'; el.style.transform = 'translateX(40px)';
         setTimeout(function(){ el.remove(); }, 260);
@@ -137,20 +115,17 @@ function injectDeleteBtn(){
     bar.appendChild(btn);
 }
 
-// ── SWIPE-TO-DELETE (mobile) / RIGHT-CLICK (desktop) ────────────
+// ── SWIPE-TO-DELETE ──────────────────────────────────────────────
 function bindSwipeDelete(){
     var msgs = document.getElementById('ah-msgs');
     if(!msgs || msgs._swipeDel) return;
     msgs._swipeDel = true;
-
     var _tx = 0, _ty = 0, _el = null;
-
     msgs.addEventListener('touchstart', function(e){
         var entry = e.target.closest('.ahh-entry[data-msg-id]');
         if(!entry) return;
         _tx = e.touches[0].clientX; _ty = e.touches[0].clientY; _el = entry;
     },{passive:true});
-
     msgs.addEventListener('touchend', function(e){
         if(!_el) return;
         var dx = e.changedTouches[0].clientX - _tx;
@@ -161,15 +136,11 @@ function bindSwipeDelete(){
         }
         _el = null;
     },{passive:true});
-
-    // Desktop: Rechtsklick -> Löschen
     msgs.addEventListener('contextmenu', function(e){
         var entry = e.target.closest('.ahh-entry[data-msg-id]');
         if(!entry) return;
         e.preventDefault();
-        if(confirm('Diese Nachricht l\u00f6schen?')){
-            deleteSingle(parseInt(entry.dataset.msgId,10), entry);
-        }
+        if(confirm('Diese Nachricht l\u00f6schen?')){ deleteSingle(parseInt(entry.dataset.msgId,10), entry); }
     });
 }
 
@@ -177,38 +148,22 @@ function bindSwipeDelete(){
 function injectCSS(){
     if(document.getElementById('ahh-css')) return;
     var s = document.createElement('style'); s.id = 'ahh-css';
-    s.textContent = [
-        '.ahh-ts{display:block;font-size:9px;opacity:0.38;margin-top:4px;text-align:right}',
-        '.ah-msg-u .ahh-ts{text-align:right}',
-        '.ah-msg-ai .ahh-ts{text-align:left}',
-        '.ahh-entry{position:relative}',
-        /* Swipe-Indikator */
-        '@media(max-width:768px){',
-        '.ahh-entry[data-msg-id]{transition:background .2s}',
-        '}',
-        /* Verlauf-Trennlinie */
-        '.ahh-divider{text-align:center;margin:8px 0;font-size:10px;opacity:0.32;',
-        'display:flex;align-items:center;gap:8px;padding:0 8px}',
-        '.ahh-divider::before,.ahh-divider::after{content:"";flex:1;height:1px;',
-        'background:currentColor;opacity:0.2}',
-    ].join('\n');
+    s.textContent = '.ahh-ts{display:block;font-size:9px;opacity:0.38;margin-top:4px}'
+        +'.ahh-entry{position:relative}'
+        +'.ahh-divider{text-align:center;margin:8px 0;font-size:10px;opacity:0.32;display:flex;align-items:center;gap:8px;padding:0 8px}'
+        +'.ahh-divider::before,.ahh-divider::after{content:"";flex:1;height:1px;background:currentColor;opacity:0.2}';
     document.head.appendChild(s);
 }
 
-// ── NEW MESSAGE OBSERVER — Geschichte ergaenzen ──────────────────
+// ── NEW MSG OBSERVER ─────────────────────────────────────────────
 function watchNewMessages(){
     var msgs = document.getElementById('ah-msgs');
-    if(!msgs || msgs._hhObs) return;
-    msgs._hhObs = true;
-    // Neue USER-Nachrichten mit .ahh-entry markieren (damit sie loeschbar sind)
+    if(!msgs || msgs._hhObs) return; msgs._hhObs = true;
     new MutationObserver(function(muts){
         muts.forEach(function(m){
             m.addedNodes.forEach(function(n){
                 if(!n.classList) return;
-                if(n.classList.contains('ah-msg') && !n.classList.contains('ahh-entry')){
-                    // IDs haben wir nicht real-time — aber Swipe geht trotzdem via Server
-                    n.classList.add('ahh-entry');
-                }
+                if(n.classList.contains('ah-msg') && !n.classList.contains('ahh-entry')) n.classList.add('ahh-entry');
                 patchDots();
             });
         });
@@ -219,12 +174,7 @@ function watchNewMessages(){
 function init(){
     if(location.pathname !== '/admin/home') return;
     injectCSS();
-    setTimeout(function(){
-        injectDeleteBtn();
-        loadHistory();
-        bindSwipeDelete();
-        watchNewMessages();
-    }, 500); // nach admin-home.js + wow-patch
+    setTimeout(function(){ injectDeleteBtn(); loadHistory(); bindSwipeDelete(); watchNewMessages(); }, 500);
 }
 
 var _lp = '';
@@ -235,5 +185,5 @@ setInterval(function(){
 }, 300);
 
 init();
-console.log('[HomeHistory] v1.0 — persist + delete + swipe');
+console.log('[HomeHistory] v1.1 — API.del fix');
 })();
