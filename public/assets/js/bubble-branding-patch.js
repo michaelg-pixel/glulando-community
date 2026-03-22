@@ -1,9 +1,8 @@
 /**
- * glulando — Bubble Branding Patch v1.1
+ * glulando — Bubble Branding Patch v1.2
+ * v1.2: Branding-Bild IN den Bubble-Kreis (ersetzt SVG-Icon), nicht darunter
  * v1.1: FIX async renderHome, Theme-Toggle in Input-Bar
- * Erweitert admin-bubble-settings um Branding-Bild + Chat-Farbe.
- * Wendet branding_image + chat_color in der Bubble-UI an.
- * 20260322-v002
+ * 20260322-v003
  */
 (function(){
 
@@ -42,15 +41,15 @@ function patchBubbleSettings(){
 
     html += '<div style="margin-bottom:20px;background:'+bg+';border:1px solid '+border+';border-radius:14px;overflow:hidden;">'
       +'<div style="padding:14px 20px;border-bottom:1px solid '+borderLight+';"><h3 style="margin:0;font-size:15px;font-weight:600;color:'+txt+'">Branding-Bild</h3>'
-      +'<p style="margin:3px 0 0;font-size:12px;color:'+txtMuted+'">Logo/Bild in der Bubble-Startseite (unter Avatar). Leer = Logo aus Branding.</p></div>'
+      +'<p style="margin:3px 0 0;font-size:12px;color:'+txtMuted+'">Wird im Bubble-Kreis angezeigt (ersetzt Standard-Icon). Leer = Logo aus Branding.</p></div>'
       +'<div style="padding:20px;"><div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">'
-      +'<div id="bsbp-brand-preview" style="width:100px;height:50px;border-radius:10px;background:'+bgSec+';display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid '+border+';flex-shrink:0;">'
-      +(brandingImg?'<img src="'+H.esc(brandingImg)+'" style="max-width:100%;max-height:100%;object-fit:contain"/>':'<span style="font-size:11px;color:'+txtMuted+'">Kein Bild</span>')
+      +'<div id="bsbp-brand-preview" style="width:80px;height:80px;border-radius:50%;background:'+bgSec+';display:flex;align-items:center;justify-content:center;overflow:hidden;border:2px solid '+border+';flex-shrink:0;">'
+      +(brandingImg?'<img src="'+H.esc(brandingImg)+'" style="width:100%;height:100%;object-fit:cover"/>':'<span style="font-size:11px;color:'+txtMuted+'">Kein Bild</span>')
       +'</div><div style="flex:1;min-width:160px;">'
       +'<label style="display:inline-flex;align-items:center;gap:6px;padding:8px 16px;background:#6366f1;color:#fff;border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;">'
       +'&#128247; Upload <input type="file" id="bsbp-brand-file" accept="image/*" style="display:none;"/></label>'
       +'<button id="bsbp-brand-remove" style="margin-left:8px;font-size:13px;padding:8px 12px;border-radius:8px;border:1px solid '+border+';background:none;color:'+txtMuted+';cursor:pointer;'+(brandingImg?'':'display:none;')+'">Entfernen</button>'
-      +'<div style="margin-top:6px;font-size:11px;color:'+txtMuted+'">Empfohlen: Querformat, transparent.</div>'
+      +'<div style="margin-top:6px;font-size:11px;color:'+txtMuted+'">Quadratisch empfohlen (z.B. 400x400). Wird rund zugeschnitten.</div>'
       +'</div></div></div></div>';
 
     saveBtn.insertAdjacentHTML('beforebegin', html);
@@ -84,7 +83,7 @@ function bindBrandingEvents(){
             if(res.ok&&json.data?.url){
                 window._bsbpBrandingImage=json.data.url;
                 var prev=document.getElementById('bsbp-brand-preview');
-                if(prev)prev.innerHTML='<img src="'+H.esc(json.data.url)+'" style="max-width:100%;max-height:100%;object-fit:contain"/>';
+                if(prev)prev.innerHTML='<img src="'+H.esc(json.data.url)+'" style="width:100%;height:100%;object-fit:cover"/>';
                 document.getElementById('bsbp-brand-remove').style.display='';
                 Toast.success('Hochgeladen!');
             }else{Toast.error(json.message||'Fehler')}
@@ -100,7 +99,7 @@ function bindBrandingEvents(){
     });
 }
 
-// API.patch interceptor: Branding-Daten mitschicken
+// API.patch interceptor
 var _origApiPatch=null;
 function patchApiForBranding(){
     if(_origApiPatch)return;
@@ -115,7 +114,6 @@ function patchApiForBranding(){
     };
 }
 
-// Observer fuer admin-bubble-settings
 var _bsbpObs=null;
 function startObserver(){
     if(_bsbpObs)return;
@@ -145,15 +143,14 @@ patchApiForBranding();
 startObserver();
 
 /* ============================================================
-   TEIL 2: Bubble-UI — Branding + Chat-Farbe + Theme-Toggle fix
+   TEIL 2: Bubble-UI — Branding IN Kreis + Chat-Farbe + Toggle
    ============================================================ */
 if(typeof BubbleAgent==='undefined')return;
 
-// loadCoach: Extra-Felder aus /bubble/config mitlesen
+// loadCoach: branding_image + chat_color mitlesen
 var _origLC=BubbleAgent.loadCoach.bind(BubbleAgent);
 BubbleAgent.loadCoach=async function(){
     await _origLC();
-    // Zweiter Call — klein, aber noetig da Original die neuen Felder ignoriert
     try{
         var r=await API.get('/bubble/config');
         if(r){
@@ -164,32 +161,34 @@ BubbleAgent.loadCoach=async function(){
     }catch(_){}
 };
 
-// renderHome: ASYNC + Branding-Bild + Theme-Toggle in Input-Bar
+// avatarInner patchen: Branding-Bild hat Vorrang vor Default-Icon
+var _origAI=BubbleAgent.avatarInner.bind(BubbleAgent);
+BubbleAgent.avatarInner=function(){
+    // 1) Echtes Coach-Avatar (Foto) hat hoechste Prio
+    if(this.coach.avatar) return _origAI();
+    // 2) Branding-Bild IN den Kreis
+    var img=this.coach.brandingImage;
+    if(img){
+        return '<img src="'+H.esc(img)+'" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'"/>'
+             + '<div class="ba-initials" style="display:none">'+H.esc(this.coach.initials)+'</div>';
+    }
+    // 3) Fallback: Original (SVG-Gluehbirne oder Initialen)
+    return _origAI();
+};
+
+// renderHome: async + Theme-Toggle in Input-Bar
 var _origRH=BubbleAgent.renderHome.bind(BubbleAgent);
 BubbleAgent.renderHome=async function(){
-    await _origRH(); // <-- WICHTIG: await! color-sync-patch ist async
+    await _origRH();
 
-    // 1) Branding-Bild unter dem Greeting einfuegen
-    var img=this.coach.brandingImage;
-    if(img&&!document.getElementById('ba-branding-img')){
-        var sub=document.querySelector('.ba-sub');
-        if(sub){
-            sub.insertAdjacentHTML('afterend',
-                '<div id="ba-branding-img" style="margin-top:10px;margin-bottom:4px;text-align:center;">'
-                +'<img src="'+H.esc(img)+'" style="max-height:40px;max-width:220px;object-fit:contain;opacity:.85;filter:brightness(1.15);" onerror="this.parentElement.remove()"/>'
-                +'</div>');
-        }
-    }
-
-    // 2) Theme-Toggle aus Topbar in Input-Bar verschieben (links vom Mic)
+    // Theme-Toggle aus Topbar in Input-Bar verschieben
     var themeBtn=document.getElementById('ba-theme-toggle');
     var inputBar=document.querySelector('.ba-input-bar');
     if(themeBtn&&inputBar){
         themeBtn.remove();
-        // Neuen kompakten Toggle erstellen
         var tb=document.createElement('button');
         tb.id='ba-theme-toggle';
-        tb.className='ba-mic'; // gleicher Style wie Mic-Button
+        tb.className='ba-mic';
         tb.title='Hell/Dunkel';
         var isDk=document.body.classList.contains('dark');
         tb.textContent=isDk?'\u2600':'\uD83C\uDF19';
@@ -199,12 +198,11 @@ BubbleAgent.renderHome=async function(){
             localStorage.setItem('gl_dark',d?'1':'0');
             tb.textContent=d?'\u2600':'\uD83C\uDF19';
         });
-        // Vor dem Input einfuegen (ganz links in der Bar)
         var input=inputBar.querySelector('input');
         if(input)inputBar.insertBefore(tb,input);
     }
 
-    // 3) Chat-Farbe anwenden
+    // Chat-Farbe anwenden
     applyChatColor();
 };
 
@@ -215,7 +213,7 @@ BubbleAgent.renderFeature=function(){
     setTimeout(applyChatColor,50);
 };
 
-// addMessage: Chat-Farbe auf neue User-Messages
+// addMessage: Chat-Farbe auf User-Messages
 var _origAM=BubbleAgent.addMessage.bind(BubbleAgent);
 BubbleAgent.addMessage=function(html,type){
     var el=_origAM(html,type);
@@ -226,7 +224,7 @@ BubbleAgent.addMessage=function(html,type){
     return el;
 };
 
-// send: Chat-Farbe nach Antwort nochmal anwenden
+// send: Chat-Farbe nach Antwort
 var _origSend=BubbleAgent.send.bind(BubbleAgent);
 BubbleAgent.send=async function(text){
     await _origSend(text);
