@@ -1,5 +1,5 @@
 {
-  "version": "20260322-v505",
+  "version": "20260322-v506",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-stubs.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -88,6 +88,7 @@
     "bubble-streaming.js",
 
     "admin-home-widgets.js",
+    "admin-home-bubble-guard.js",
     "bw-mobile-scroll-fix.js",
     "admin-bubble-commands.js",
     "bubble-admin-actions.js",
