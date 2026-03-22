@@ -1,5 +1,5 @@
 {
-  "version": "20260322-v492",
+  "version": "20260322-v493",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-stubs.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -72,6 +72,7 @@
 
     "member-agent-bubble-v2.js",
     "superadmin-no-bubble.js",
+    "bubble-back-btn-patch.js",
     "bubble-capabilities-inject.js",
     "bubble-actions-global.js",
 
