@@ -1,18 +1,17 @@
 /**
- * glulando — Sidebar Auto-Pin v2.1
- * v2.1: NO Router.resolve hook — uses navigation listener instead
- *        This prevents breaking BubbleAgent's own Router.resolve hook
- * v2.0: Had Router.resolve hook that broke BubbleAgent rendering
+ * glulando — Sidebar Auto-Pin v3.0
+ * v3.0: CLEAN — only patches sidebar-nav for admin role.
+ *        No Router.resolve hook. No page rendering.
+ *        Works with /admin/home (Chat-First) AND /admin (classic).
  */
 const SidebarAutoPin = {
     STORE_KEY: 'gl_sidebar_pins',
-    VISITS_KEY: 'gl_page_visits',
     MAX_PINS: 10,
-    AUTO_THRESHOLD: 1,
     _statsLoaded: false,
     _lastPath: null,
 
     PIN_MAP: {
+        '/admin/home':         {icon:'&#128172;',label:'KI-Home',color:'#7c3aed'},
         '/admin':              {icon:'&#128202;',label:'Dashboard',color:'#f97316'},
         '/admin/members':      {icon:'&#128101;',label:'Members',color:'#3B82F6'},
         '/admin/courses':      {icon:'&#128218;',label:'Kurse',color:'#8B5CF6'},
@@ -72,14 +71,8 @@ const SidebarAutoPin = {
 
     trackVisit(path) {
         var route = this.matchRoute(path);
-        if (!route || route === '/admin') return;
-        var visits = {};
-        try { visits = JSON.parse(localStorage.getItem(this.VISITS_KEY) || '{}'); } catch(_){}
-        if (!visits[route]) visits[route] = { count: 0, first: Date.now() };
-        visits[route].count++;
-        visits[route].last = Date.now();
-        localStorage.setItem(this.VISITS_KEY, JSON.stringify(visits));
-        if (visits[route].count >= this.AUTO_THRESHOLD && !this.isPinned(route)) {
+        if (!route || route === '/admin' || route === '/admin/home') return;
+        if (!this.isPinned(route)) {
             if (this.addPin(route, true)) {
                 this.renderNav();
                 this.showPinToast(this.PIN_MAP[route].label);
@@ -132,7 +125,9 @@ const SidebarAutoPin = {
         area.innerHTML = pins.map(function(p) {
             var info = self.PIN_MAP[p.route];
             if (!info) return '';
-            var isActive = cur === p.route || (cur.startsWith(p.route) && p.route !== '/admin');
+            var isActive = (p.route === '/admin')
+                ? cur === '/admin'
+                : cur === p.route || (cur.startsWith(p.route) && p.route !== '/admin');
             return '<div class="sidebar-pin-item' + (isActive ? ' active' : '') + '" data-route="' + p.route + '" style="--pin-color:' + info.color + '">' +
                 '<span class="sidebar-pin-dot" style="background:' + info.color + '"></span>' +
                 '<span class="sidebar-pin-label">' + info.label + '</span>' +
@@ -183,19 +178,8 @@ const SidebarAutoPin = {
         return true;
     },
 
-    onNavigate() {
-        var path = location.pathname;
-        if (path === this._lastPath) return;
-        this._lastPath = path;
-        if (path.startsWith('/admin/') && path !== '/admin') {
-            this.trackVisit(path);
-        }
-        this.renderNav();
-    },
-
     startPolling() {
         var self = this;
-        // Fast polling first 3 sec, then slow
         var fast = setInterval(function() {
             var role = State.user && State.user.role;
             if (role !== 'admin') return;
@@ -204,10 +188,14 @@ const SidebarAutoPin = {
                 self._statsLoaded = false;
                 self.applySidebar();
             }
-            // Track navigation changes
-            self.onNavigate();
-        }, 100);
-
+            // Track page visits for auto-pin
+            var path = location.pathname;
+            if (path !== self._lastPath) {
+                self._lastPath = path;
+                if (path.startsWith('/admin/')) self.trackVisit(path);
+                self.renderNav();
+            }
+        }, 120);
         setTimeout(function() {
             clearInterval(fast);
             setInterval(function() {
@@ -218,7 +206,12 @@ const SidebarAutoPin = {
                     self._statsLoaded = false;
                     self.applySidebar();
                 }
-                self.onNavigate();
+                var path = location.pathname;
+                if (path !== self._lastPath) {
+                    self._lastPath = path;
+                    if (path.startsWith('/admin/')) self.trackVisit(path);
+                    self.renderNav();
+                }
             }, 500);
         }, 3000);
     },
