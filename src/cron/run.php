@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v2.3
+ * glulando.de — Cron Runner v2.4
+ * v2.4: + Bubble Enhanced (Habits, Reports, Vision/TestMode/Escalation Cleanup)
  * v2.3: + Night Tasks (hourly) + Morning Briefings (daily)
  * v2.2: + Smart Push Queue (minutely) + Streak/Inaktivitaet/Deferred (hourly) + Context Cleanup (daily)
  * v2.1: + Funnel Traffic Billing (hourly)
@@ -10,6 +11,7 @@
 
 require_once __DIR__ . '/micro-content-runner.php';
 require_once __DIR__ . '/night-task-cron.php';
+require_once __DIR__ . '/bubble-enhanced-cron.php';
 
 use Glulando\Core\Database;
 
@@ -30,6 +32,7 @@ echo "  Mode: {$mode}\n";
 if ($mode === 'minutely') {
     processAutoReplyQueue($db);
     runSmartPushQueue();
+    runHabitReminders();
 }
 
 if ($mode === 'hourly') {
@@ -86,9 +89,18 @@ if ($mode === 'daily') {
     scheduleMorningBriefings();
     $oldTasks = $db->execute("DELETE FROM agent_tasks WHERE status IN ('completed','failed') AND completed_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
     echo "  Night-Task Cleanup: {$oldTasks} alte Eintraege\n";
+    // v2.4: Bubble Enhanced Daily
+    runHabitMissedCheckins();
+    runVisionCleanup();
+    runTestModeCleanup();
+    runEscalationCleanup();
 }
 
-if ($mode === 'weekly') { syncStripePayoutFees($db); }
+if ($mode === 'weekly') {
+    syncStripePayoutFees($db);
+    // v2.4: Weekly Reports generieren + Push
+    runWeeklyReports();
+}
 echo "  Fertig.\n";
 
 // ═══════════════════════════════════════════════════
