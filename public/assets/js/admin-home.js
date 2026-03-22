@@ -1,6 +1,7 @@
 /**
- * glulando — Admin Home (Chat-First) v3.0
- * v3.0: Matches mockup — topbar, chat area, wave-bubble + chips in input bar
+ * glulando — Admin Home (Chat-First) v3.1
+ * v3.1: Fix height — fill parent instead of viewport calc, override page-content padding
+ * v3.0: Matches mockup layout
  * Route: /admin/home
  */
 (function() {
@@ -20,6 +21,9 @@ Router.add('/admin/home', async function(params, el) {
     var chips = (role==='admin'||role==='superadmin')
         ? [{l:'Starten',m:'Was kann ich alles machen?'},{l:'Kurs erstellen',m:'Kurs erstellen'},{l:'Member einladen',m:'Member einladen'},{l:'Funnel bauen',m:'Funnel erstellen'},{l:'Analytics',m:'Analytics anzeigen'}]
         : [{l:'Meine Kurse',m:'Zeig mir meine Kurse'},{l:'Community',m:'Community oeffnen'},{l:'Fortschritt',m:'Wie ist mein Fortschritt?'}];
+
+    // Override page-content to fill height without padding
+    el.style.cssText = 'padding:0!important;margin:0!important;height:calc(100vh - 56px)!important;height:calc(100dvh - 56px)!important;overflow:hidden!important;display:flex!important;flex-direction:column!important;';
 
     el.innerHTML =
         '<div id="ah-wrap">' +
@@ -47,8 +51,8 @@ function injectCSS() {
     if (document.getElementById('ah-css')) return;
     var s = document.createElement('style'); s.id = 'ah-css';
     s.textContent = [
-        '#ah-wrap{display:flex;flex-direction:column;height:calc(100vh - 64px);height:calc(100dvh - 64px);overflow:hidden}',
-        '#ah-bar{display:flex;align-items:center;gap:10px;padding:12px 20px;flex-shrink:0}',
+        '#ah-wrap{display:flex;flex-direction:column;flex:1;overflow:hidden}',
+        '#ah-bar{display:flex;align-items:center;gap:10px;padding:10px 20px;flex-shrink:0}',
         '.dark #ah-bar{border-bottom:1px solid rgba(255,255,255,0.06)}',
         'body:not(.dark) #ah-bar{border-bottom:1px solid #e2e8f0}',
         '#ah-title{font-size:15px;font-weight:600;flex:1}',
@@ -165,9 +169,15 @@ function bindEvents(coach) {
     el.querySelectorAll('.ah-chip[data-msg],.ah-act[data-msg]').forEach(function(c){c.addEventListener('click',function(){sendMsg(c.dataset.msg)})});
 }
 
-// Restore bubble when leaving
+// Restore page-content + bubble when leaving
 var _was=false;
-setInterval(function(){var on=location.pathname==='/admin/home';if(!on&&_was){var f=document.getElementById('ba-feature-wrap');if(f)f.style.display='';var b=document.querySelector('.bubble-toggle');if(b)b.style.display='';if(_waveRaf){cancelAnimationFrame(_waveRaf);_waveRaf=null}}_was=on},300);
+setInterval(function(){var on=location.pathname==='/admin/home';
+if(!on&&_was){
+    var pc=document.getElementById('page-content');if(pc)pc.style.cssText='';
+    var f=document.getElementById('ba-feature-wrap');if(f)f.style.display='';
+    var b=document.querySelector('.bubble-toggle');if(b)b.style.display='';
+    if(_waveRaf){cancelAnimationFrame(_waveRaf);_waveRaf=null}
+}_was=on},300);
 
 // Patch isHomePage
 var _p=setInterval(function(){if(typeof BubbleAgent==='undefined')return;clearInterval(_p);var _o=BubbleAgent.isHomePage.bind(BubbleAgent);BubbleAgent.isHomePage=function(){return location.pathname==='/admin/home'||_o()}},50);
