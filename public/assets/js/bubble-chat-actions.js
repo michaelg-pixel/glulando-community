@@ -1,8 +1,8 @@
 /**
- * bubble-chat-actions.js v1.6
- * v1.6: FIX — refreshMessageIds laedt 50 statt 5, wird nach jedem Delete neu aufgerufen.
- *        Alle Messages bekommen IDs, nicht nur die letzten 5.
- * v1.5: SVG Muelleimer statt Emoji
+ * bubble-chat-actions.js v1.7
+ * v1.7: Action-Bar automatisch UNTEN wenn oben kein Platz (letzte Nachricht Fix)
+ * v1.6: limit 50, refreshIDs nach Delete
+ * v1.5: SVG Muelleimer
  */
 (function(){
 if(typeof BubbleAgent==='undefined'||typeof API==='undefined')return;
@@ -22,10 +22,6 @@ BubbleAgent.send = async function(text){
     refreshMessageIds();
 };
 
-/**
- * v1.6: Laedt bis zu 50 Messages und vergibt IDs an ALLE DOM-Nachrichten.
- * Wird nach jedem Send UND nach jedem Delete aufgerufen.
- */
 async function refreshMessageIds(){
     try {
         var res = await API.get('/bubble/history?limit=50');
@@ -33,28 +29,19 @@ async function refreshMessageIds(){
         var msgs = BubbleAgent._getMsgs();
         if(!msgs) return;
         var domMsgs = msgs.querySelectorAll('.ba-msg:not(.ba-typing)');
-        var apiMsgs = res.messages.slice().reverse(); // aelteste zuerst
+        var apiMsgs = res.messages.slice().reverse();
         var domArr = Array.from(domMsgs);
-
-        // Matching: DOM von oben nach unten, API von oben nach unten
         var apiIdx = 0;
         for(var d = 0; d < domArr.length && apiIdx < apiMsgs.length; d++){
-            var domEl = domArr[d];
-            var isUser = domEl.classList.contains('ba-msg-user');
-            var apiRole = apiMsgs[apiIdx].role;
-            var apiIsUser = apiRole === 'user';
-
-            // Rollen muessen matchen (user<->user, ai<->assistant)
+            var isUser = domArr[d].classList.contains('ba-msg-user');
+            var apiIsUser = apiMsgs[apiIdx].role === 'user';
             if(isUser === apiIsUser){
                 if(apiMsgs[apiIdx].id){
-                    domEl.dataset.msgId = apiMsgs[apiIdx].id;
-                    if(apiMsgs[apiIdx].reactions?.length){
-                        renderReactions(domEl, apiMsgs[apiIdx].reactions);
-                    }
+                    domArr[d].dataset.msgId = apiMsgs[apiIdx].id;
+                    if(apiMsgs[apiIdx].reactions?.length) renderReactions(domArr[d], apiMsgs[apiIdx].reactions);
                 }
                 apiIdx++;
             }
-            // Wenn Rollen nicht matchen, DOM-Element ueberspringen (z.B. System-Msg)
         }
     } catch(_){}
 }
@@ -98,6 +85,27 @@ function createActionBar(msgEl){
     msgEl.style.position = 'relative';
     msgEl.appendChild(bar);
     activeBar = bar;
+
+    // v1.7: Pruefen ob Bar sichtbar ist — wenn nicht, nach UNTEN flippen
+    requestAnimationFrame(function(){
+        var barRect = bar.getBoundingClientRect();
+        var scrollParent = msgEl.closest('#ba-home-messages, #ba-panel-msgs, .ba-home');
+
+        // Bar ragt oben raus?
+        var tooHigh = barRect.top < 0;
+
+        // Oder: Bar ist ueber dem Scroll-Container
+        if(!tooHigh && scrollParent){
+            var parentRect = scrollParent.getBoundingClientRect();
+            tooHigh = barRect.top < parentRect.top;
+        }
+
+        if(tooHigh){
+            bar.style.top = 'auto';
+            bar.style.bottom = '-40px';
+        }
+    });
+
     setTimeout(function(){ if(activeBar === bar) closeActionBar(); }, 4000);
 }
 
@@ -141,10 +149,6 @@ function renderReactions(msgEl, reactions){
     });
 }
 
-/**
- * v1.6: Nach dem Loeschen refreshMessageIds() aufrufen,
- * damit die verbleibenden Messages neue IDs bekommen.
- */
 async function deleteMessage(msgEl, msgId){
     try {
         await API.del('/bubble/chat/message/'+msgId);
@@ -155,7 +159,6 @@ async function deleteMessage(msgEl, msgId){
         msgEl.style.padding = '0';
         setTimeout(function(){
             msgEl.remove();
-            // v1.6: IDs neu vergeben nach Delete
             refreshMessageIds();
         }, 350);
     } catch(_){ if(typeof Toast!=='undefined') Toast.error('Loeschen fehlgeschlagen'); }
@@ -219,9 +222,6 @@ var _obs2 = new MutationObserver(function(muts){
 });
 _obs2.observe(document.body, {childList:true, subtree:true});
 
-/* ═════════════════════════════════════
-   STYLES v1.6
-   ═════════════════════════════════════ */
 var css = document.createElement('style');
 css.id = 'ba-chat-actions-css';
 css.textContent = [
