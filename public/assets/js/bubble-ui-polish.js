@@ -1,75 +1,14 @@
 /**
- * glulando — Bubble UI Polish v1.0
- * 1. Auto-Collapse Widgets beim Chatten (mehr Platz fuer Chat)
- * 2. Auto-Expand Textarea statt einzeiligem Input
- * 3. "Neue Nachricht" Scroll-Indicator
- * 4. Close-Button Kontrast im Dark Mode
- * 5. Dark-Mode-Zwang entfernt (User-Praeferenz bleibt)
+ * glulando — Bubble UI Polish v1.1
+ * v1.1: Widgets bleiben IMMER sichtbar (kein Auto-Collapse).
+ *        Theme-Toggle nach links neben Sound-Button verschoben.
+ * v1.0: Textarea, Scroll-Indicator, Close-Button, Dark-Mode-Fix
  */
 (function(){
 if(typeof BubbleAgent==='undefined') return;
 
 // ══════════════════════════════════════════
-// 1. AUTO-COLLAPSE WIDGETS beim Chatten
-// ══════════════════════════════════════════
-var _widgetsCollapsed = false;
-
-function collapseWidgets(){
-    if(_widgetsCollapsed) return;
-    var wrap = document.getElementById('bw-grid-wrap');
-    if(!wrap) return;
-    wrap.style.transition = 'all .3s ease';
-    wrap.style.maxHeight = '0';
-    wrap.style.opacity = '0';
-    wrap.style.margin = '0';
-    wrap.style.overflow = 'hidden';
-    _widgetsCollapsed = true;
-}
-
-function expandWidgets(){
-    if(!_widgetsCollapsed) return;
-    var wrap = document.getElementById('bw-grid-wrap');
-    if(!wrap) return;
-    wrap.style.maxHeight = '';
-    wrap.style.opacity = '';
-    wrap.style.margin = '';
-    wrap.style.overflow = '';
-    _widgetsCollapsed = false;
-}
-
-// Collapse wenn erste User-Message erscheint
-var _obsWidgets = new MutationObserver(function(muts){
-    for(var i=0;i<muts.length;i++){
-        for(var j=0;j<muts[i].addedNodes.length;j++){
-            var n = muts[i].addedNodes[j];
-            if(n.nodeType===1 && n.classList?.contains('ba-msg-user')){
-                collapseWidgets();
-                return;
-            }
-        }
-    }
-});
-
-// Observer starten wenn Messages-Container existiert
-function watchMessages(){
-    var el = document.getElementById('ba-home-messages');
-    if(el){
-        _obsWidgets.observe(el, {childList:true});
-        // Wenn schon Messages da → sofort collapen
-        if(el.querySelector('.ba-msg')) collapseWidgets();
-    }
-}
-
-// Beim Home-Rendern: Reset + Watch
-var _origRH = BubbleAgent.renderHome;
-BubbleAgent.renderHome = function(){
-    _widgetsCollapsed = false;
-    _origRH.call(this);
-    setTimeout(watchMessages, 100);
-};
-
-// ══════════════════════════════════════════
-// 2. AUTO-EXPAND TEXTAREA
+// 1. AUTO-EXPAND TEXTAREA
 // ══════════════════════════════════════════
 function upgradeInput(inputId){
     var input = document.getElementById(inputId);
@@ -109,7 +48,7 @@ BubbleAgent.bindFeatureEvents = function(){
 };
 
 // ══════════════════════════════════════════
-// 3. SCROLL-TO-BOTTOM INDICATOR
+// 2. SCROLL-TO-BOTTOM INDICATOR
 // ══════════════════════════════════════════
 function addScrollIndicator(containerId){
     var el = document.getElementById(containerId);
@@ -134,7 +73,6 @@ function addScrollIndicator(containerId){
         ind.style.display = 'none';
     });
 
-    // Check nach jeder neuen Nachricht
     new MutationObserver(function(){ setTimeout(checkScroll, 100); })
         .observe(el, {childList:true});
 }
@@ -146,13 +84,44 @@ BubbleAgent.renderHome = function(){
 };
 
 // ══════════════════════════════════════════
-// 5. DARK-MODE-ZWANG ENTFERNEN
+// 3. THEME-TOGGLE NACH LINKS VERSCHIEBEN
+// (neben Sound-Button, oben links)
+// ══════════════════════════════════════════
+var _origRH3 = BubbleAgent.renderHome;
+BubbleAgent.renderHome = function(){
+    _origRH3.call(this);
+    setTimeout(function(){
+        var themeBtn = document.getElementById('ba-theme-toggle');
+        var soundBtn = document.getElementById('ba-sound-toggle');
+        var topbar = document.querySelector('.ba-topbar-home');
+        if(!themeBtn || !topbar) return;
+
+        // Container links oben fuer Sound + Theme
+        var leftWrap = document.getElementById('ba-topbar-left');
+        if(!leftWrap){
+            leftWrap = document.createElement('div');
+            leftWrap.id = 'ba-topbar-left';
+            leftWrap.className = 'ba-topbar-left';
+            topbar.insertBefore(leftWrap, topbar.firstChild);
+        }
+
+        // Sound-Button nach links (falls vorhanden)
+        if(soundBtn && soundBtn.parentElement !== leftWrap){
+            leftWrap.appendChild(soundBtn);
+        }
+        // Theme-Button daneben
+        if(themeBtn.parentElement !== leftWrap){
+            leftWrap.appendChild(themeBtn);
+        }
+    }, 80);
+};
+
+// ══════════════════════════════════════════
+// 4. DARK-MODE-ZWANG ENTFERNEN
 // ══════════════════════════════════════════
 var _origFS = BubbleAgent._setFullscreen;
 BubbleAgent._setFullscreen = function(on){
-    // Original aufrufen
     _origFS.call(this, on);
-    // Aber Dark-Mode-Zwang rueckgaengig machen
     if(on){
         var userPref = localStorage.getItem('gl_dark');
         if(userPref === '0'){
@@ -168,6 +137,9 @@ BubbleAgent._setFullscreen = function(on){
 var css = document.createElement('style');
 css.id = 'ba-ui-polish-css';
 css.textContent = [
+/* Topbar Left Container */
+'.ba-topbar-left{display:flex;gap:6px;align-items:center}',
+
 /* Scroll Indicator */
 '.ba-scroll-ind{position:absolute;bottom:60px;left:50%;transform:translateX(-50%);width:36px;height:36px;border-radius:50%;border:none;cursor:pointer;font-size:18px;display:flex;align-items:center;justify-content:center;z-index:20;transition:all .2s;animation:ba-bounce .6s ease infinite alternate}',
 '.dark .ba-scroll-ind{background:rgba(255,255,255,0.15);color:#fff;backdrop-filter:blur(8px)}',
@@ -180,26 +152,28 @@ css.textContent = [
 '.ba-panel-close:hover{background:rgba(255,255,255,0.2)!important}',
 'body:not(.dark) .ba-panel-close{color:rgba(0,0,0,0.6)!important;background:rgba(0,0,0,0.05)!important;border-color:rgba(0,0,0,0.1)!important}',
 
-/* Theme Toggle + Quick Toggle besser sichtbar */
-'.ba-theme-toggle,.ba-quick-toggle{min-width:36px;min-height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center}',
-'.dark .ba-theme-toggle,.dark .ba-quick-toggle{background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.7)}',
-'body:not(.dark) .ba-theme-toggle,body:not(.dark) .ba-quick-toggle{background:rgba(0,0,0,0.05);border:1px solid rgba(0,0,0,0.1);color:#475569}',
+/* Theme Toggle + Sound Toggle + Quick Toggle */
+'.ba-theme-toggle,.ba-quick-toggle,#ba-sound-toggle{min-width:36px;min-height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;border:none;font-size:16px;transition:all .15s}',
+'.dark .ba-theme-toggle,.dark .ba-quick-toggle,.dark #ba-sound-toggle{background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.7)}',
+'body:not(.dark) .ba-theme-toggle,body:not(.dark) .ba-quick-toggle,body:not(.dark) #ba-sound-toggle{background:rgba(0,0,0,0.05);border:1px solid rgba(0,0,0,0.1);color:#475569}',
+'.ba-theme-toggle:hover,.ba-quick-toggle:hover,#ba-sound-toggle:hover{transform:scale(1.08)}',
 
 /* Textarea in Input-Bar */
 '.ba-input-bar textarea{scrollbar-width:none}',
 '.ba-input-bar textarea::-webkit-scrollbar{display:none}',
 
-/* Mobile: mehr Chat-Platz */
+/* Mobile */
 '@media(max-width:640px){',
   '.ba-home-top.ba-top-compact{padding:4px 0 0!important}',
   '.ba-home-top.ba-top-compact .ba-circle-home{width:40px!important;height:40px!important}',
   '.ba-home-top.ba-top-compact .ba-greet{font-size:14px!important;margin:2px 0 0!important}',
   '.ba-home-top.ba-top-compact .ba-sub,.ba-home-top.ba-top-compact .ba-chips{display:none!important}',
   '.ba-scroll-ind{bottom:55px;width:32px;height:32px;font-size:14px}',
+  '.ba-theme-toggle,.ba-quick-toggle,#ba-sound-toggle{min-width:32px;min-height:32px;font-size:14px}',
 '}'
 ].join('\n');
 if(document.getElementById('ba-ui-polish-css')) document.getElementById('ba-ui-polish-css').remove();
 document.head.appendChild(css);
 
-console.log('[UIPolish] v1.0 geladen');
+console.log('[UIPolish] v1.1 — Widgets bleiben, Theme links');
 })();
