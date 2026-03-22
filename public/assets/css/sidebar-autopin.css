@@ -1,0 +1,68 @@
+/* sidebar-autopin.css v1.0 — Dynamic sidebar for admin */
+
+/* Stats grid in sidebar top */
+.sidebar-stats{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px 12px 10px}
+.sidebar-stat{border-radius:8px;padding:8px 6px;text-align:center;transition:all .2s}
+.dark .sidebar-stat{background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08)}
+body:not(.dark) .sidebar-stat{background:#f1f5f9;border:1px solid #e2e8f0}
+.sidebar-stat:hover{transform:scale(1.02)}
+.sidebar-stat-label{font-size:8px;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px}
+.dark .sidebar-stat-label{color:#666}
+body:not(.dark) .sidebar-stat-label{color:#94a3b8}
+.sidebar-stat-value{font-size:17px;font-weight:700;line-height:1.2}
+.dark .sidebar-stat-value{color:#f1f5f9}
+body:not(.dark) .sidebar-stat-value{color:#0f172a}
+.sidebar-stat-value.stat-orange{color:#f97316!important}
+body:not(.dark) .sidebar-stat-value.stat-orange{color:#c2410c!important}
+.sidebar-stat-sub{font-size:8px;margin-top:1px}
+.dark .sidebar-stat-sub{color:#555}
+body:not(.dark) .sidebar-stat-sub{color:#94a3b8}
+
+/* Divider */
+.sidebar-pin-divider{height:1px;margin:0 12px}
+.dark .sidebar-pin-divider{background:rgba(255,255,255,0.06)}
+body:not(.dark) .sidebar-pin-divider{background:#e2e8f0}
+
+/* Pinned nav items */
+.sidebar-pin-area{flex:1;overflow-y:auto;padding:6px 0}
+.sidebar-pin-item{display:flex;align-items:center;gap:8px;padding:7px 14px;font-size:12px;cursor:pointer;transition:all .15s;border-left:3px solid transparent}
+.dark .sidebar-pin-item{color:#ccc}
+body:not(.dark) .sidebar-pin-item{color:#475569}
+.sidebar-pin-item:hover,.sidebar-pin-item.active{border-left-color:var(--pin-color,#f97316)}
+.dark .sidebar-pin-item:hover,.dark .sidebar-pin-item.active{background:rgba(255,255,255,0.05);color:#fff}
+body:not(.dark) .sidebar-pin-item:hover,body:not(.dark) .sidebar-pin-item.active{background:rgba(0,0,0,0.03);color:#0f172a}
+.sidebar-pin-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.sidebar-pin-label{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidebar-pin-badge{font-size:7px;padding:1px 5px;border-radius:4px}
+.dark .sidebar-pin-badge{background:rgba(34,197,94,0.15);color:#4ade80}
+body:not(.dark) .sidebar-pin-badge{background:rgba(22,163,74,0.1);color:#16a34a}
+.sidebar-pin-remove{margin-left:auto;font-size:10px;opacity:0;cursor:pointer;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;transition:all .15s}
+.sidebar-pin-item:hover .sidebar-pin-remove{opacity:.6}
+.dark .sidebar-pin-remove:hover{background:rgba(239,68,68,0.2);color:#f87171;opacity:1!important}
+body:not(.dark) .sidebar-pin-remove:hover{background:rgba(239,68,68,0.1);color:#ef4444;opacity:1!important}
+
+/* Slide-in animation for new pins */
+.sidebar-pin-item.pin-new{animation:pinSlideIn .4s cubic-bezier(.22,1,.36,1) both}
+@keyframes pinSlideIn{from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:translateX(0)}}
+
+/* Empty state */
+.sidebar-empty{padding:20px 14px;text-align:center}
+.sidebar-empty-icon{font-size:28px;opacity:.2;margin-bottom:8px}
+.sidebar-empty-text{font-size:11px;line-height:1.5}
+.dark .sidebar-empty-text{color:#555}
+body:not(.dark) .sidebar-empty-text{color:#94a3b8}
+.sidebar-empty-hint{margin-top:10px;padding:7px 10px;border-radius:8px;font-size:10px;line-height:1.4}
+.dark .sidebar-empty-hint{background:rgba(249,115,22,0.06);border:1px solid rgba(249,115,22,0.15);color:#f97316}
+body:not(.dark) .sidebar-empty-hint{background:rgba(30,64,175,0.05);border:1px solid rgba(30,64,175,0.12);color:#1E40AF}
+
+/* Toast for auto-pin */
+.sidebar-pin-toast{margin:6px 12px;padding:5px 10px;border-radius:8px;font-size:9px;display:flex;align-items:center;gap:6px;animation:pinToastIn .4s ease both;opacity:0}
+.sidebar-pin-toast.show{opacity:1}
+.dark .sidebar-pin-toast{background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.2);color:#4ade80}
+body:not(.dark) .sidebar-pin-toast{background:rgba(22,163,74,0.08);border:1px solid rgba(22,163,74,0.15);color:#16a34a}
+@keyframes pinToastIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+
+/* Mobile: hide stats badges in header when sidebar has stats */
+@media(max-width:768px){
+  .sidebar-stats{padding:10px 12px 8px}
+}
