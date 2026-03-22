@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v5.7
+ * glulando.de — Route Loader v5.8
+ * v5.8: + routes-member-actions.php (Member eigene Posts/Kommentare loeschen)
  * v5.7: + routes-bubble-intelligence.php (Feedback, Analytics, Gaps, Cache, Guard)
  * v5.6: + routes-bubble-enhanced.php (Habits, Escalations, Reports, Vision, Context, Preview)
- * v5.5: + routes-tasks.php (Agent Night Tasks + Briefing)
- * v5.4: + routes-bubble.php (Agent Bubble Config)
  */
 
 return function (\Glulando\Core\Router $router) {
@@ -13,6 +12,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-public.php')($router);
     (require $dir . '/routes-member.php')($router);
     (require $dir . '/routes-member-upload.php')($router);
+    (require $dir . '/routes-member-actions.php')($router);
     (require $dir . '/routes-push.php')($router);
     (require $dir . '/routes-proactive.php')($router);
     (require $dir . '/routes-bubble.php')($router);
