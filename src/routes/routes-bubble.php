@@ -1,15 +1,15 @@
 <?php
 /**
- * glulando — Bubble Routes v13
+ * glulando — Bubble Routes v14
+ * v14: + Admin Bubble Actions (Posts loeschen/pinnen, Kommentare loeschen)
  * v13: + Chat loeschen + Emoji-Reaktionen
- * v12: + GET /bubble/history — Chat-Verlauf laden
- * v11: + /bubble/keywords (GET) + /bubble/keywords/learn (POST)
  */
 
 use Glulando\Controllers\BubbleConfigController;
 use Glulando\Controllers\BubbleChatController;
 use Glulando\Controllers\BubbleChatManageController;
 use Glulando\Controllers\BubbleRevenueController;
+use Glulando\Controllers\BubbleAdminActionsController;
 use Glulando\Controllers\MicroContentController;
 use Glulando\Controllers\BubbleOnboardingController;
 use Glulando\Controllers\BuddyController;
@@ -38,10 +38,8 @@ return function ($router) {
         $r->get('/bubble/keywords', [BubbleConfigController::class, 'getKeywords']);
         $r->post('/bubble/keywords/learn', [BubbleConfigController::class, 'learnKeyword']);
 
-        // Chat-Verwaltung (loeschen + Reaktionen)
         $r->delete('/bubble/chat', [BubbleChatManageController::class, 'deleteAll']);
         $r->get('/bubble/chat/reactions', [BubbleChatManageController::class, 'getReactions']);
-        // Statische Routen VOR wildcard {id}
         $r->delete('/bubble/chat/message/{id}', [BubbleChatManageController::class, 'deleteMessage']);
         $r->post('/bubble/chat/message/{id}/react', [BubbleChatManageController::class, 'addReaction']);
         $r->delete('/bubble/chat/message/{id}/react', [BubbleChatManageController::class, 'removeReaction']);
@@ -60,6 +58,12 @@ return function ($router) {
         $r->patch('/autopilot/config', [AutopilotController::class, 'updateConfig']);
         $r->get('/autopilot/status', [AutopilotController::class, 'status']);
         $r->get('/autopilot/report', [AutopilotController::class, 'report']);
+
+        // v14: Admin Bubble Actions — Posts + Kommentare via Bubble verwalten
+        $r->get('/bubble/actions/posts', [BubbleAdminActionsController::class, 'listPosts']);
+        $r->delete('/bubble/actions/posts/{id}', [BubbleAdminActionsController::class, 'deletePost']);
+        $r->patch('/bubble/actions/posts/{id}/pin', [BubbleAdminActionsController::class, 'togglePin']);
+        $r->delete('/bubble/actions/comments/{id}', [BubbleAdminActionsController::class, 'deleteComment']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
     // SuperAdmin
