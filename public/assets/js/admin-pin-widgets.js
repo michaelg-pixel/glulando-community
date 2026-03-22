@@ -1,5 +1,6 @@
 /**
- * glulando — Pin-Widgets v1.2
+ * glulando — Pin-Widgets v1.3
+ * v1.3: Center widget bar when ≤4 items
  * v1.2: Delete-Button auf Widget-Cards (Home), CSS Light Mode
  * v1.1: FIX pin button not removed on home render
  * v1.0: + Button auf jeder Admin-Seite -> pinnt als Widget auf Bubble-Home
@@ -86,7 +87,7 @@ function renderWidgetBar(){
 
     var scroll=document.createElement('div');
     scroll.id='ba-widget-scroll';
-    scroll.style.cssText='display:flex;gap:10px;overflow-x:auto;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:4px 2px;';
+    scroll.style.cssText='display:flex;gap:10px;overflow-x:auto;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:4px 2px;'+(pinned.length<=4?'justify-content:center;':'');
 
     pinned.forEach(function(route){
         var info=PIN_MAP[route];if(!info)return;
@@ -99,20 +100,20 @@ function renderWidgetBar(){
         card.innerHTML='<span style="font-size:22px;line-height:1;">'+info.icon+'</span>'+
             '<span style="font-size:9px;line-height:1.2;color:'+(isDark?'#94A3B8':'#475569')+';text-align:center;word-break:break-word;">'+info.label+'</span>';
 
-        // Delete Button (×)
+        // Delete Button (x)
         var del=document.createElement('button');
         del.className='ba-wdel';
         del.innerHTML='&times;';
         del.title='Entfernen';
         del.style.cssText='position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:none;font-size:13px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .2s,transform .15s;z-index:3;'+
-            'background:'+(isDark?'#EF4444':'#EF4444')+';color:#fff;box-shadow:0 2px 6px rgba(0,0,0,0.25);';
+            'background:#EF4444;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,0.25);';
         card.appendChild(del);
 
-        // Show × on touch/hover
+        // Show x on touch/hover
         card.addEventListener('mouseenter',function(){del.style.opacity='1';del.style.pointerEvents='auto';card.style.borderColor=info.color});
         card.addEventListener('mouseleave',function(){del.style.opacity='0';del.style.pointerEvents='none';card.style.borderColor=isDark?'rgba(255,255,255,.08)':'#e2e8f0'});
 
-        // Mobile: Tap-and-hold zeigt ×, normaler Tap navigiert
+        // Mobile: Tap-and-hold zeigt x, normaler Tap navigiert
         var holdTimer=null;var didHold=false;
         card.addEventListener('touchstart',function(e){
             didHold=false;
@@ -126,7 +127,6 @@ function renderWidgetBar(){
         card.addEventListener('touchend',function(e){
             clearTimeout(holdTimer);
             if(didHold){didHold=false;return}
-            // Normaler Tap = navigieren (aber nicht wenn × getippt)
             if(e.target.closest('.ba-wdel'))return;
             Router.navigate(route);
         });
@@ -138,7 +138,7 @@ function renderWidgetBar(){
             Router.navigate(route);
         });
 
-        // × Click: Widget entfernen
+        // x Click: Widget entfernen
         del.addEventListener('click',function(e){
             e.stopPropagation();
             card.style.opacity='0';card.style.transform='scale(0.8)';
