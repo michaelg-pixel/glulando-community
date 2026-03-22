@@ -1,11 +1,26 @@
 /**
- * glulando — Bubble Chip Style v1.2
- * v1.2: FIX — In-Place-Styling statt replaceWith (alle Chips klickbar)
- *        FIX — Plus-Button z-index + visibility
- * 20260322-v003
+ * glulando — Bubble Chip Style v1.3
+ * v1.3: FIX — Capture-Phase Interceptor: Chip-Clicks vor chat-actions abfangen
+ * v1.2: In-Place-Styling statt replaceWith
+ * 20260322-v004
  */
 (function(){
 if(typeof BubbleAgent==='undefined')return;
+
+/**
+ * CRITICAL: Capture-Phase Interceptor.
+ * bubble-chat-actions.js hat einen capture-phase click handler auf document
+ * der action-bars erstellt. Dieser Handler hier muss VORHER registriert werden
+ * (gleiche Phase, fruehere Registrierung = fruehere Ausfuehrung).
+ * Stoppt Propagation fuer [data-chip] Klicks damit chat-actions sie nicht frisst.
+ */
+document.addEventListener('click',function(e){
+    var chip=e.target.closest('[data-chip]');
+    if(!chip)return;
+    e.stopImmediatePropagation(); // Stoppt ALLE weiteren capture-phase Handler
+    var text=chip.textContent.trim();
+    if(text&&typeof BubbleAgent!=='undefined')BubbleAgent.send(text);
+},true); // capture phase!
 
 function getColor(){
     return BubbleAgent.coach?.chatColor||BubbleAgent.coach?.color||'#6366f1';
@@ -25,24 +40,23 @@ function enhanceChips(msgEl){
     // 1) <a> Links
     msgEl.querySelectorAll('a').forEach(function(a){
         if(a.dataset.chip)return;
-        makeChip(a,color,a.textContent.trim());
+        makeChip(a,color);
     });
 
     // 2) Inline <code>
     msgEl.querySelectorAll('code').forEach(function(c){
         if(c.parentElement.tagName==='PRE'||c.dataset.chip)return;
-        makeChip(c,color,c.textContent.trim());
+        makeChip(c,color);
     });
 
-    // 3) <li> — ALLE sammeln, dann in-place stylen (kein replaceWith!)
+    // 3) <li> mit kurzem Text
     var allLi=Array.from(msgEl.querySelectorAll('li'));
     allLi.forEach(function(li){
         if(li.dataset.chip)return;
         var text=li.textContent.trim();
         if(text.length<3||text.length>100)return;
         if(li.querySelector('ul,ol,pre,table,img'))return;
-        makeChip(li,color,text);
-        // UL/OL Bullets entfernen
+        makeChip(li,color);
         li.style.listStyle='none';
         var parent=li.parentElement;
         if(parent&&(parent.tagName==='UL'||parent.tagName==='OL')){
@@ -54,12 +68,11 @@ function enhanceChips(msgEl){
 
     // 4) <button> (nicht schon gechipt)
     msgEl.querySelectorAll('button:not([data-chip])').forEach(function(btn){
-        makeChip(btn,color,btn.textContent.trim());
+        makeChip(btn,color);
     });
 }
 
-/** In-Place: Element wird NICHT ersetzt, nur gestylt + klickbar */
-function makeChip(el,color,text){
+function makeChip(el,color){
     el.dataset.chip='1';
     el.style.display='inline-block';
     el.style.padding='7px 16px';
@@ -76,7 +89,6 @@ function makeChip(el,color,text){
     el.style.fontFamily='inherit';
     el.style.textAlign='left';
     el.style.width='fit-content';
-
     el.addEventListener('mouseenter',function(){
         el.style.background=hexToRgba(color,0.25);
         el.style.transform='translateY(-1px)';
@@ -85,18 +97,13 @@ function makeChip(el,color,text){
         el.style.background=hexToRgba(color,0.1);
         el.style.transform='';
     });
-    el.addEventListener('click',function(e){
-        e.preventDefault();
-        e.stopPropagation();
-        if(text)BubbleAgent.send(text);
-    });
+    // Click wird vom Capture-Phase Interceptor oben gehandelt
 }
 
 function scanAll(){
     document.querySelectorAll('.ba-msg-ai:not([data-chips-enhanced]):not(.ba-typing)').forEach(enhanceChips);
 }
 
-// Observer
 var obs=new MutationObserver(function(muts){
     var shouldScan=false;
     for(var i=0;i<muts.length;i++){
@@ -115,14 +122,13 @@ var obs=new MutationObserver(function(muts){
 });
 obs.observe(document.body,{childList:true,subtree:true});
 
-// Periodisch scannen fuer History-Messages
 var _sc=0;
 var _si=setInterval(function(){scanAll();if(++_sc>=10)clearInterval(_si)},1000);
 
-// CSS: Plus-Button + Topbar fix
 var css=document.createElement('style');
 css.id='ba-chip-style-css';
 css.textContent=[
+    '[data-chip]{-webkit-tap-highlight-color:transparent}',
     '.ba-topbar-home{z-index:20!important;pointer-events:auto!important}',
     '.ba-topbar-home>*{pointer-events:auto!important}',
     '#ba-quick-toggle{position:relative!important;z-index:21!important;display:flex!important}',
