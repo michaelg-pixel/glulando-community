@@ -1,16 +1,13 @@
 /**
- * glulando — Admin Home Widgets v2.0
+ * glulando — Admin Home Widgets v2.1
+ * v2.1: "Kurse" Widget entfernt (macht keinen Sinn auf Dashboard)
  * v2.0: Horizontales Scroll-Band statt 3x2 Grid
- *        Transparente Pfeil-Buttons links/rechts
- *        Dark-Mode heller, Close-Button sichtbar
- *        Mobile: kompakt, Chat hat mehr Platz
  */
 
 const HomeWidgets = {
     TYPES:[
         {key:'credits',icon:'&#128142;',label:'Credits',fetchKey:'credits'},
         {key:'members',icon:'&#128101;',label:'Members',fetchKey:'members'},
-        {key:'courses',icon:'&#128218;',label:'Kurse',fetchKey:'content'},
         {key:'support',icon:'&#127915;',label:'Support',fetchKey:'engagement'},
         {key:'posts',icon:'&#128221;',label:'Posts',fetchKey:'engagement'},
         {key:'chats',icon:'&#129302;',label:'KI-Chats',fetchKey:'engagement'},
@@ -27,11 +24,10 @@ const HomeWidgets = {
 
     renderValue(type,data){
         if(!data)return{val:'&mdash;',sub:''};
-        var m=data.members||{},c=data.content||{},e=data.engagement||{},cr=data.credits||{};
+        var m=data.members||{},e=data.engagement||{},cr=data.credits||{};
         switch(type){
             case'credits':return{val:cr.balance??0,sub:(cr.usage_30d??0)+' verbr.'};
             case'members':return{val:m.total??0,sub:'+'+(m.new_today??0)+' heute'};
-            case'courses':return{val:c.courses??0,sub:(c.webinars??0)+' Webinare'};
             case'support':return{val:e.posts_24h??0,sub:'Posts heute'};
             case'posts':return{val:e.posts_24h??0,sub:'24h'};
             case'chats':return{val:e.chats_24h??0,sub:'heute'};
@@ -52,7 +48,8 @@ const HomeWidgets = {
     async renderGrid(){
         var wrap=document.getElementById('bw-grid-wrap');
         var grid=document.getElementById('bw-grid');if(!grid)return;
-        var placed=this.getPlaced();
+        var placed=this.getPlaced().filter(function(k){return k!=='courses'});
+        this.setPlaced(placed);
         if(!placed.length){
             if(wrap)wrap.style.display='none';
             grid.innerHTML='';return;
@@ -91,7 +88,7 @@ const HomeWidgets = {
         setTimeout(function(){HomeWidgets.updateArrows()},350);
     },
 
-    addWidget(key){var placed=this.getPlaced();if(placed.indexOf(key)!==-1)return;placed.push(key);this.setPlaced(placed);this.renderDrawer();this.renderGrid()},
+    addWidget(key){if(key==='courses')return;var placed=this.getPlaced();if(placed.indexOf(key)!==-1)return;placed.push(key);this.setPlaced(placed);this.renderDrawer();this.renderGrid()},
     removeWidget(key){var placed=this.getPlaced().filter(function(k){return k!==key});this.setPlaced(placed);this.renderDrawer();this.renderGrid()},
 
     bindEvents(){
@@ -239,14 +236,12 @@ css.textContent=[
   '.bw-box-sub{font-size:9px}',
   '.bw-arrow{width:22px;height:22px}',
   '.bw-arrow svg{width:14px;height:14px}',
-  /* Mehr Platz fuer Chat */
   '.bw-grid-wrap{max-height:90px}',
   '.bw-box-remove{opacity:1;width:18px;height:18px;font-size:11px}',
 '}'
 
 ].join('\n');
 if(document.getElementById('bw-widgets-css-v2'))document.getElementById('bw-widgets-css-v2').remove();
-// Altes CSS entfernen
 if(document.getElementById('bw-widgets-css'))document.getElementById('bw-widgets-css').remove();
 document.head.appendChild(css);
 })();
