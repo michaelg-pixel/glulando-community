@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Bubble Credit Guard v1.1
+ * glulando.de — Bubble Credit Guard v1.2
+ * v1.2: FIX — webapp_settings ist Key-Value (nicht Spalten-basiert)
  * v1.1: Free-Tier admin-konfigurierbar (Default: 3 statt 5)
- *       Revenue-optimiert: Admin entscheidet wie viel gratis.
- *       Cache-Hits kosten Credits (100% Marge statt 0 Revenue).
+ *       Revenue-optimiert: Cache-Hits kosten Credits.
  */
 
 namespace Glulando\Services;
@@ -15,7 +15,7 @@ class BubbleCreditGuard
     private Database $db;
     private CreditService $credits;
 
-    /** Default: 3 gratis/Tag (Admin kann auf 0-10 aendern) */
+    /** Default: 3 gratis/Tag. Admin kann 0-10 setzen in webapp_settings. */
     private const DEFAULT_FREE_MESSAGES = 3;
 
     public function __construct()
@@ -26,28 +26,25 @@ class BubbleCreditGuard
 
     /**
      * Free-Tier Limit fuer eine WebApp laden.
-     * Admin kann in webapp_settings ueberschreiben.
+     * Admin setzt via: webapp_settings (key = 'bubble_free_messages_day', value = '0'-'10')
+     * 0 = kein Free-Tier (jede Nachricht kostet Credits)
      */
     private function getFreeTierLimit(int $webappId): int
     {
         try {
             $row = $this->db->queryOne(
-                "SELECT bubble_free_messages_day FROM webapp_settings WHERE webapp_id = ?",
+                "SELECT setting_value FROM webapp_settings WHERE webapp_id = ? AND setting_key = 'bubble_free_messages_day'",
                 [$webappId]
             );
-            if ($row && $row->bubble_free_messages_day !== null) {
-                return max(0, min(10, (int) $row->bubble_free_messages_day));
+            if ($row && $row->setting_value !== null) {
+                return max(0, min(10, (int) $row->setting_value));
             }
-        } catch (\Throwable $e) {
-            // Spalte existiert vielleicht noch nicht
-        }
+        } catch (\Throwable $e) {}
         return self::DEFAULT_FREE_MESSAGES;
     }
 
     /**
      * Pruefen ob diese Bubble-Nachricht Credits kostet.
-     *
-     * @return array{free: bool, cost: int, messages_today: int, remaining_free: int, free_limit: int}
      */
     public function checkChatCost(int $userId, int $webappId): array
     {
@@ -65,7 +62,7 @@ class BubbleCreditGuard
     }
 
     /**
-     * Heutige User-Nachrichten in Bubble-Sessions zaehlen.
+     * Heutige User-Nachrichten zaehlen.
      */
     public function getMessageCountToday(int $userId, int $webappId): int
     {
@@ -94,7 +91,6 @@ class BubbleCreditGuard
 
     /**
      * Credits abziehen falls noetig.
-     * Revenue-optimiert: Erst User-Credits, dann WebApp-Credits.
      */
     public function chargeIfNeeded(int $userId, int $webappId, string $description = ''): array
     {
@@ -120,7 +116,6 @@ class BubbleCreditGuard
             return ['charged' => true, 'cost' => $cost, 'balance' => $newBalance, 'source' => 'webapp', 'remaining_free' => 0];
         }
 
-        // Keine Credits — NICHT gratis durchlassen, sondern blocken
         return ['charged' => false, 'cost' => 0, 'balance' => 0, 'warning' => 'no_credits', 'remaining_free' => 0];
     }
 
@@ -130,36 +125,24 @@ class BubbleCreditGuard
      */
     public function chargeForCacheHit(int $userId, int $webappId): array
     {
-        // Free-Tier gilt auch fuer Cache-Hits
         $check = $this->checkChatCost($userId, $webappId);
-
         if ($check['free']) {
             return ['charged' => false, 'cost' => 0, 'was_free' => true];
         }
-
-        // Normaler Credit-Abzug wie bei jeder Nachricht
         return $this->chargeIfNeeded($userId, $webappId, 'Bubble Chat (cached)');
     }
 
-    /**
-     * Pruefen ob WebApp genug Credits hat.
-     */
     public function hasEnough(int $webappId, string $featureKey): bool
     {
         $cost = $this->credits->getCost($featureKey, $webappId);
         return $this->credits->webappHasCredits($webappId, $cost);
     }
 
-    /**
-     * WebApp-Credits fuer ein Feature abziehen.
-     */
     public function consume(int $webappId, string $featureKey, string $description = ''): bool
     {
         try {
             $this->credits->deductWebapp($webappId, $featureKey, $description);
             return true;
-        } catch (\Throwable $e) {
-            return false;
-        }
+        } catch (\Throwable $e) { return false; }
     }
 }
