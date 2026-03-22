@@ -1,11 +1,20 @@
 /**
- * glulando — Admin Home Fix Patch v3.1
- * v3.1: 3 Fixes ohne Canvas-Konflikt:
- *   1. Wave-Animation auf .ah-dot (CSS Pulse) + Canvas-Glow via CSS
- *   2. Spracheingabe via Wave-Klick (mit Fallback)
- *   3. ##ACTIONS## Links als klickbare Chips rendern
+ * glulando — Admin Home Fix Patch v3.2
+ * v3.2: Entfernt #ba-back-btn auf /admin/home (BubbleAgent hinterlässt ihn im DOM)
+ * v3.1: Wave CSS, Voice, Actions, Rebind
  */
 (function(){
+
+// ═══════════════════════════════════════════
+// 0. Cleanup: Stale BubbleAgent back-button entfernen
+// ═══════════════════════════════════════════
+function cleanupStaleElements(){
+    if(location.pathname !== '/admin/home') return;
+    var bb = document.getElementById('ba-back-btn');
+    if(bb) bb.remove();
+    var ahb = document.getElementById('ah-back-btn');
+    if(ahb) ahb.remove();
+}
 
 // ═══════════════════════════════════════════
 // 1. CSS: Pulse fuer .ah-dot, Glow fuer Canvas, Recording, Action Chips
@@ -67,7 +76,6 @@ function patchBVInput(){
         return origGet.call(BubbleVoice);
     };
 
-    // Patch finish: auf admin-home via input+click senden
     var origFinish = BubbleVoice.finish;
     BubbleVoice.finish = function(){
         clearTimeout(BubbleVoice.silenceTimer);
@@ -103,7 +111,6 @@ function toggleFallback(){
     var input = document.getElementById('ah-input');
     if(!input) return;
 
-    // Stoppen falls aktiv
     if(_fbRec){ try{_fbRec.abort()}catch(_){} _fbRec=null; syncRecState(); return; }
 
     _fbRec = new SR();
@@ -183,7 +190,6 @@ function cleanActions(){
 
 setInterval(cleanActions, 600);
 
-// Click Handler
 document.addEventListener('click', function(e){
     var chip = e.target.closest('.ah-action-chip');
     if(!chip) return;
@@ -219,12 +225,14 @@ function rebind(){
 // ═══════════════════════════════════════════
 var _obs = new MutationObserver(function(){
     if(location.pathname !== '/admin/home') return;
-    attachVoice(); rebind();
+    cleanupStaleElements();
+    attachVoice();
+    rebind();
 });
 _obs.observe(document.body, {childList:true, subtree:true});
 
-setTimeout(function(){ attachVoice(); rebind(); }, 400);
-setTimeout(function(){ attachVoice(); rebind(); }, 1500);
+setTimeout(function(){ cleanupStaleElements(); attachVoice(); rebind(); }, 400);
+setTimeout(function(){ cleanupStaleElements(); attachVoice(); rebind(); }, 1500);
 
-console.log('[AdminHomeFix] v3.1 — Wave CSS, Voice, Actions');
+console.log('[AdminHomeFix] v3.2 — Stale back-btn cleanup');
 })();
