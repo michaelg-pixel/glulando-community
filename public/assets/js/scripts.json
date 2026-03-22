@@ -1,5 +1,5 @@
 {
-  "version": "20260322-v442",
+  "version": "20260322-v443",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-stubs.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -41,6 +41,7 @@
     "admin-group-coaching.js","admin-group-coaching-v2.js","admin-group-coaching-pricing.js",
     "admin-rag.js","admin-bubble-settings.js","admin-bubble-voice-patch.js","admin-bubble-revenue.js",
     "admin-bubble-preview.js",
+    "admin-bubble-analytics.js",
     "admin-weekly-report.js",
     "admin-escalations.js",
     "admin-autopilot.js",
@@ -80,6 +81,8 @@
     "bubble-nav-fix.js",
     "bubble-chat-persist.js",
     "bubble-chat-actions.js",
+    "bubble-feedback.js",
+    "bubble-handoff.js",
     "member-agent-chips.js",
     "member-agent-vision.js",
     "member-agent-context.js",
