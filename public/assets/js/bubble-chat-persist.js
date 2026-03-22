@@ -1,9 +1,8 @@
 /**
- * bubble-chat-persist.js v4.0
- * Laedt den Chat-Verlauf vom Server wenn die Bubble-Home geoeffnet wird.
- * Dadurch bleibt das Gespraech auch nach Browser-Neustart erhalten.
- *
- * v4: Server-basierte History (GET /bubble/history) + In-Memory Cache
+ * bubble-chat-persist.js v4.1
+ * v4.1: clearCache() global verfuegbar — wird nach Delete/ClearAll aufgerufen.
+ *        Kein stale Cache mehr nach Loeschen.
+ * v4.0: Server-basierte History + In-Memory Cache
  */
 (function(){
 if(typeof BubbleAgent==='undefined'||typeof Router==='undefined')return;
@@ -11,11 +10,8 @@ if(typeof BubbleAgent==='undefined'||typeof Router==='undefined')return;
 var _memCache = { html:'', compact:false };
 var _historyLoaded = false;
 
-// ══════════════════════════════════════════
-// Server-History laden und rendern
-// ══════════════════════════════════════════
 async function loadServerHistory(){
-    if(_historyLoaded) return; // nur einmal pro Session
+    if(_historyLoaded) return;
     try {
         var res = await API.get('/bubble/history?limit=20');
         if(!res?.messages?.length) return;
@@ -35,20 +31,14 @@ async function loadServerHistory(){
 
         if(html){
             el.innerHTML = html;
-            // Kompakt-Modus aktivieren (Greeting kleiner)
             var top = document.querySelector('.ba-home-top');
             if(top) top.classList.add('ba-top-compact');
             BubbleAgent._scrollToBottom(el);
         }
         _historyLoaded = true;
-    } catch(e) {
-        // Silent — kein Toast
-    }
+    } catch(e) {}
 }
 
-// ══════════════════════════════════════════
-// In-Memory: Chat sichern bei Navigation
-// ══════════════════════════════════════════
 function saveToMemory(){
     var el = document.getElementById('ba-home-messages');
     if(!el || !el.querySelector('.ba-msg')) return;
@@ -71,9 +61,21 @@ function restoreFromMemory(){
     return true;
 }
 
-// ══════════════════════════════════════════
-// MutationObserver: reagiert auf #ba-home-messages
-// ══════════════════════════════════════════
+/**
+ * v4.1: Cache komplett leeren.
+ * Wird von bubble-chat-actions.js nach Delete/ClearAll aufgerufen.
+ */
+function clearCache(){
+    _memCache = { html:'', compact:false };
+    _historyLoaded = false;
+}
+
+// v4.1: Global verfuegbar machen
+window._bubbleChatCache = {
+    clear: clearCache,
+    saveToMemory: saveToMemory,
+};
+
 var _obs = new MutationObserver(function(muts){
     for(var i = 0; i < muts.length; i++){
         var added = muts[i].addedNodes;
@@ -84,14 +86,11 @@ var _obs = new MutationObserver(function(muts){
                 ? node
                 : (node.querySelector ? node.querySelector('#ba-home-messages') : null);
             if(!target) continue;
-            // Warten bis alle renderHome-Patches durch sind
             setTimeout(function(){
-                // 1. Erst In-Memory-Cache versuchen (gleiche Session)
                 if(_memCache.html){
                     restoreFromMemory();
                     return;
                 }
-                // 2. Sonst vom Server laden (nach Browser-Neustart)
                 loadServerHistory();
             }, 80);
             return;
@@ -100,27 +99,19 @@ var _obs = new MutationObserver(function(muts){
 });
 _obs.observe(document.body, { childList:true, subtree:true });
 
-// ══════════════════════════════════════════
-// Router.navigate patchen: Chat sichern VOR Navigation
-// ══════════════════════════════════════════
 var _origNav = Router.navigate;
 Router.navigate = function(path, replace){
     if(BubbleAgent.mode === 'home') saveToMemory();
     return _origNav.call(Router, path, replace);
 };
 
-// popstate: auch bei Browser-Back sichern
 window.addEventListener('popstate', function(){
     if(BubbleAgent.mode === 'home') saveToMemory();
 }, true);
 
-// ══════════════════════════════════════════
-// Logout: alles leeren
-// ══════════════════════════════════════════
 var _origDestroy = BubbleAgent.destroy.bind(BubbleAgent);
 BubbleAgent.destroy = function(){
-    _memCache = { html:'', compact:false };
-    _historyLoaded = false;
+    clearCache();
     _origDestroy();
 };
 
