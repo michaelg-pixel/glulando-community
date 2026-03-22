@@ -1,5 +1,6 @@
 /**
- * glulando — Widget Click Navigation + Chips Hide v1.1
+ * glulando — Widget Click Navigation + Chips Hide v1.2
+ * v1.2: Kurse-Route entfernt (Widget existiert nicht mehr)
  * v1.1: Chips-Leiste komplett ausblenden, Widgets klickbar machen
  */
 (function(){
@@ -18,17 +19,14 @@
   var WIDGET_ROUTES = {
     credits:  '/admin/credits',
     members:  '/admin/members',
-    courses:  '/admin/courses',
     support:  '/admin/support',
     posts:    '/feed',
     chats:    '/chat'
   };
 
-  // Member-Routen (falls nicht Admin)
   var WIDGET_ROUTES_MEMBER = {
     credits:  '/credits',
     members:  '/feed',
-    courses:  '/courses',
     support:  '/support',
     posts:    '/feed',
     chats:    '/chat'
@@ -49,9 +47,7 @@
       var grid = document.getElementById('bw-grid');
       if(!grid) return;
 
-      // Click auf Widget-Box navigiert
       grid.addEventListener('click', function(e){
-        // Nicht bei Remove-Button
         if(e.target.closest('.bw-box-remove')) return;
         var box = e.target.closest('.bw-box');
         if(!box) return;
@@ -64,11 +60,9 @@
       });
     };
 
-    // Patch renderGrid: cursor pointer auf Widgets
     var _origRenderGrid = HomeWidgets.renderGrid.bind(HomeWidgets);
     HomeWidgets.renderGrid = async function(){
       await _origRenderGrid();
-      // Widgets als klickbar stylen
       var boxes = document.querySelectorAll('.bw-box');
       boxes.forEach(function(box){
         box.style.cursor = 'pointer';
