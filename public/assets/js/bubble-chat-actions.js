@@ -1,7 +1,8 @@
 /**
- * bubble-chat-actions.js v1.5
- * Quick-Reactions + Loeschen fuer Bubble-Chat
- * v1.5: Muelleimer = SVG statt Emoji (in Dark+Light IMMER sichtbar)
+ * bubble-chat-actions.js v1.6
+ * v1.6: FIX — refreshMessageIds laedt 50 statt 5, wird nach jedem Delete neu aufgerufen.
+ *        Alle Messages bekommen IDs, nicht nur die letzten 5.
+ * v1.5: SVG Muelleimer statt Emoji
  */
 (function(){
 if(typeof BubbleAgent==='undefined'||typeof API==='undefined')return;
@@ -21,20 +22,39 @@ BubbleAgent.send = async function(text){
     refreshMessageIds();
 };
 
+/**
+ * v1.6: Laedt bis zu 50 Messages und vergibt IDs an ALLE DOM-Nachrichten.
+ * Wird nach jedem Send UND nach jedem Delete aufgerufen.
+ */
 async function refreshMessageIds(){
     try {
-        var res = await API.get('/bubble/history?limit=5');
+        var res = await API.get('/bubble/history?limit=50');
         if(!res?.messages?.length) return;
         var msgs = BubbleAgent._getMsgs();
         if(!msgs) return;
         var domMsgs = msgs.querySelectorAll('.ba-msg:not(.ba-typing)');
-        var apiMsgs = res.messages.slice().reverse();
-        var domArr = Array.from(domMsgs).reverse();
-        for(var i=0; i<Math.min(apiMsgs.length, domArr.length); i++){
-            if(apiMsgs[i].id && !domArr[i].dataset.msgId){
-                domArr[i].dataset.msgId = apiMsgs[i].id;
-                if(apiMsgs[i].reactions?.length) renderReactions(domArr[i], apiMsgs[i].reactions);
+        var apiMsgs = res.messages.slice().reverse(); // aelteste zuerst
+        var domArr = Array.from(domMsgs);
+
+        // Matching: DOM von oben nach unten, API von oben nach unten
+        var apiIdx = 0;
+        for(var d = 0; d < domArr.length && apiIdx < apiMsgs.length; d++){
+            var domEl = domArr[d];
+            var isUser = domEl.classList.contains('ba-msg-user');
+            var apiRole = apiMsgs[apiIdx].role;
+            var apiIsUser = apiRole === 'user';
+
+            // Rollen muessen matchen (user<->user, ai<->assistant)
+            if(isUser === apiIsUser){
+                if(apiMsgs[apiIdx].id){
+                    domEl.dataset.msgId = apiMsgs[apiIdx].id;
+                    if(apiMsgs[apiIdx].reactions?.length){
+                        renderReactions(domEl, apiMsgs[apiIdx].reactions);
+                    }
+                }
+                apiIdx++;
             }
+            // Wenn Rollen nicht matchen, DOM-Element ueberspringen (z.B. System-Msg)
         }
     } catch(_){}
 }
@@ -121,6 +141,10 @@ function renderReactions(msgEl, reactions){
     });
 }
 
+/**
+ * v1.6: Nach dem Loeschen refreshMessageIds() aufrufen,
+ * damit die verbleibenden Messages neue IDs bekommen.
+ */
 async function deleteMessage(msgEl, msgId){
     try {
         await API.del('/bubble/chat/message/'+msgId);
@@ -129,7 +153,11 @@ async function deleteMessage(msgEl, msgId){
         msgEl.style.maxHeight = '0';
         msgEl.style.margin = '0';
         msgEl.style.padding = '0';
-        setTimeout(function(){ msgEl.remove(); }, 300);
+        setTimeout(function(){
+            msgEl.remove();
+            // v1.6: IDs neu vergeben nach Delete
+            refreshMessageIds();
+        }, 350);
     } catch(_){ if(typeof Toast!=='undefined') Toast.error('Loeschen fehlgeschlagen'); }
 }
 
@@ -192,27 +220,18 @@ var _obs2 = new MutationObserver(function(muts){
 _obs2.observe(document.body, {childList:true, subtree:true});
 
 /* ═════════════════════════════════════
-   STYLES v1.5 — SVG Trash, beide Modi
+   STYLES v1.6
    ═════════════════════════════════════ */
 var css = document.createElement('style');
 css.id = 'ba-chat-actions-css';
 css.textContent = [
-/* Action-Bar: Dark = dunkel, Light = hell */
 '.ba-action-bar{position:absolute;top:-40px;left:0;display:flex;gap:4px;border-radius:20px;padding:4px 6px;z-index:50;backdrop-filter:blur(12px);animation:ba-bar-in .15s ease}',
 '.ba-action-bar-right{left:auto;right:0}',
-
-/* Dark-Mode Action-Bar */
 '.dark .ba-action-bar, body:not(.light) .ba-action-bar{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.2)}',
-/* Light-Mode Action-Bar */
 '.light .ba-action-bar, body:not(.dark) .ba-action-bar{background:rgba(0,0,0,.08);border:1px solid rgba(0,0,0,.12)}',
-/* Fallback fuer Seiten ohne .light/.dark */
 '@media(prefers-color-scheme:dark){.ba-action-bar{background:rgba(255,255,255,.15)!important;border-color:rgba(255,255,255,.2)!important}}',
-
-/* Reaction Buttons */
 '.ba-react-btn{background:none;border:none;font-size:18px;cursor:pointer;padding:4px 6px;border-radius:50%;transition:transform .15s,background .15s;line-height:1;display:flex;align-items:center;justify-content:center}',
 '.ba-react-btn:hover,.ba-react-btn:active{transform:scale(1.25);background:rgba(255,255,255,.15)}',
-
-/* Muelleimer-Button im Action-Bar: IMMER sichtbar */
 '.ba-react-del{opacity:1}',
 '.ba-react-del svg{width:16px;height:16px}',
 '.dark .ba-react-del svg, body:not(.light) .ba-react-del svg{stroke:#ff6b6b}',
@@ -220,17 +239,12 @@ css.textContent = [
 '@media(prefers-color-scheme:dark){.ba-react-del svg{stroke:#ff6b6b!important}}',
 '.ba-react-del:hover,.ba-react-del:active{background:rgba(239,68,68,.25)}',
 '.ba-react-del:hover svg{stroke:#ff4444!important}',
-
-/* Reactions Pills */
 '.ba-reactions{display:flex;gap:3px;margin-top:6px;flex-wrap:wrap}',
 '.ba-reaction-pill{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:2px 7px;font-size:14px;cursor:pointer;transition:background .15s}',
 '.ba-reaction-pill:hover{background:rgba(255,255,255,.2)}',
-
-/* ═══ Chat-Leeren Button: kraeftiges Rot in BEIDEN Modi ═══ */
 '.ba-clear-chat-btn{display:flex;align-items:center;gap:6px;background:#ef4444;border:none;color:#fff;font-size:12px;font-weight:600;cursor:pointer;padding:6px 14px;border-radius:20px;transition:all .2s;white-space:nowrap;box-shadow:0 2px 8px rgba(239,68,68,.35)}',
 '.ba-clear-chat-btn:hover,.ba-clear-chat-btn:active{background:#dc2626;transform:scale(1.03);box-shadow:0 2px 14px rgba(239,68,68,.5)}',
 '.ba-clear-chat-btn svg{flex-shrink:0;width:16px;height:16px;stroke:#fff}',
-
 '@keyframes ba-bar-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}',
 '@media(max-width:640px){.ba-react-btn{font-size:20px;padding:6px 8px}.ba-action-bar{top:-44px;padding:5px 8px}.ba-clear-chat-btn{padding:8px 10px}.ba-clear-chat-btn span{display:none}}'
 ].join('\n');
