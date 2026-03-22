@@ -1,9 +1,9 @@
 /**
- * bubble-chat-actions.js v1.2
+ * bubble-chat-actions.js v1.3
  * Quick-Reactions (Emojis) + Loeschen (einzeln + alles) fuer Bubble-Chat
  * Mobil-optimiert: Tap zeigt Aktions-Bar, kein Hover noetig
+ * v1.3: Dark-Mode Fix — deutlich sichtbarerer Button
  * v1.2: Sichtbarer Muelleimer-Button + nutzt globale clearBubbleChat
- * v1.1: API.del() statt API.delete()
  */
 (function(){
 if(typeof BubbleAgent==='undefined'||typeof API==='undefined')return;
@@ -149,13 +149,11 @@ async function deleteMessage(msgEl, msgId){
 
 async function clearAllChat(){
     try {
-        // Nutze globale Funktion wenn verfuegbar
         if(typeof window.clearBubbleChat === 'function'){
             var ok = await window.clearBubbleChat(false);
             if(ok && typeof Toast!=='undefined') Toast.success('Chat geloescht');
             return;
         }
-        // Fallback
         await API.request('DELETE', '/bubble/chat', { clear_memory: false });
         var msgs = BubbleAgent._getMsgs();
         if(msgs) msgs.innerHTML = '';
@@ -188,13 +186,12 @@ BubbleAgent.renderHome = function(){
     var btn = document.createElement('button');
     btn.id = 'ba-clear-chat';
     btn.className = 'ba-clear-chat-btn';
-    btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg><span>Chat leeren</span>';
+    btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg><span>Chat leeren</span>';
     btn.title = 'Chat leeren';
     btn.addEventListener('click', function(e){
         e.stopPropagation();
         clearAllChat();
     });
-    // Einfuegen zwischen Theme-Toggle und Quick-Toggle
     var quickToggle = document.getElementById('ba-quick-toggle');
     if(quickToggle) topbar.insertBefore(btn, quickToggle);
     else topbar.appendChild(btn);
@@ -223,7 +220,7 @@ _obs2.observe(document.body, {childList:true, subtree:true});
 var css = document.createElement('style');
 css.id = 'ba-chat-actions-css';
 css.textContent = [
-'.ba-action-bar{position:absolute;top:-36px;left:0;display:flex;gap:4px;background:rgba(30,30,40,.92);border-radius:20px;padding:4px 6px;z-index:50;backdrop-filter:blur(8px);animation:ba-bar-in .15s ease}',
+'.ba-action-bar{position:absolute;top:-36px;left:0;display:flex;gap:4px;background:rgba(30,30,40,.95);border-radius:20px;padding:4px 6px;z-index:50;backdrop-filter:blur(8px);animation:ba-bar-in .15s ease;border:1px solid rgba(255,255,255,.1)}',
 '.ba-action-bar-right{left:auto;right:0}',
 '.ba-react-btn{background:none;border:none;font-size:18px;cursor:pointer;padding:4px 6px;border-radius:50%;transition:transform .15s,background .15s;line-height:1}',
 '.ba-react-btn:hover,.ba-react-btn:active{transform:scale(1.25);background:rgba(255,255,255,.12)}',
@@ -232,12 +229,12 @@ css.textContent = [
 '.ba-reactions{display:flex;gap:3px;margin-top:6px;flex-wrap:wrap}',
 '.ba-reaction-pill{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:2px 7px;font-size:14px;cursor:pointer;transition:background .15s}',
 '.ba-reaction-pill:hover{background:rgba(255,255,255,.2)}',
-'.ba-clear-chat-btn{display:flex;align-items:center;gap:6px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3);color:rgba(255,255,255,.75);font-size:12px;cursor:pointer;padding:6px 12px;border-radius:20px;transition:all .2s;white-space:nowrap}',
-'.ba-clear-chat-btn:hover,.ba-clear-chat-btn:active{background:rgba(239,68,68,.25);color:#fff;border-color:rgba(239,68,68,.5)}',
-'.ba-clear-chat-btn svg{opacity:.7;flex-shrink:0}',
-'.ba-clear-chat-btn:hover svg{opacity:1}',
+'.ba-clear-chat-btn{display:flex;align-items:center;gap:6px;background:rgba(239,68,68,.25);border:1px solid rgba(239,68,68,.5);color:#f87171;font-size:12px;font-weight:600;cursor:pointer;padding:6px 14px;border-radius:20px;transition:all .2s;white-space:nowrap}',
+'.ba-clear-chat-btn:hover,.ba-clear-chat-btn:active{background:rgba(239,68,68,.4);color:#fca5a5;border-color:rgba(239,68,68,.7);transform:scale(1.03)}',
+'.ba-clear-chat-btn svg{flex-shrink:0;stroke:#f87171}',
+'.ba-clear-chat-btn:hover svg{stroke:#fca5a5}',
 '@keyframes ba-bar-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}',
-'@media(max-width:640px){.ba-react-btn{font-size:20px;padding:6px 8px}.ba-action-bar{top:-40px;padding:5px 8px}.ba-clear-chat-btn span{display:none}.ba-clear-chat-btn{padding:6px 8px}}'
+'@media(max-width:640px){.ba-react-btn{font-size:20px;padding:6px 8px}.ba-action-bar{top:-40px;padding:5px 8px}.ba-clear-chat-btn{padding:8px 10px}.ba-clear-chat-btn span{display:none}}'
 ].join('\n');
 if(!document.getElementById('ba-chat-actions-css')) document.head.appendChild(css);
 
