@@ -1,14 +1,13 @@
 /**
- * glulando — Admin Home Fix Patch v4.0
+ * glulando — Admin Home Fix Patch v4.1
+ * v4.1: Hide #ah-chips (Starten, Kurs erstellen etc.) — cleaner bottom bar
  * v4.0: NUCLEAR FIX — setInterval killt #ba-back-btn + #ah-back-btn auf /admin/home
- *       MutationObserver/Router-Hooks greifen nicht weil der Button auf document.body sitzt
  * v3.2: Wave CSS, Voice, Actions, Rebind
  */
 (function(){
 
 // ═══════════════════════════════════════════
 // 0. NUCLEAR: Aggressive Cleanup via setInterval
-//    #ba-back-btn sitzt auf document.body (nicht #app), ueberlebt Layout.shell()
 // ═══════════════════════════════════════════
 setInterval(function(){
     if(location.pathname !== '/admin/home') return;
@@ -23,6 +22,7 @@ setInterval(function(){
 // ═══════════════════════════════════════════
 var css = document.createElement('style'); css.id = 'ah-fix-css';
 css.textContent = [
+'#ah-chips{display:none!important}',
 '@keyframes ahPulse{0%,100%{box-shadow:0 0 0 0 rgba(168,85,247,0.4)}50%{box-shadow:0 0 10px 4px rgba(168,85,247,0.18)}}',
 '@keyframes ahDotWave{0%{transform:scale(1)}50%{transform:scale(1.1)}100%{transform:scale(1)}}',
 '.ah-dot{animation:ahPulse 2.5s ease-in-out infinite,ahDotWave 3s ease-in-out infinite}',
@@ -229,4 +229,5 @@ var _obs = new MutationObserver(function(){
 _obs.observe(document.body, {childList:true, subtree:true});
 setTimeout(function(){ attachVoice(); rebind(); }, 400);
 
+console.log('[AdminHomeFix] v4.1');
 })();
