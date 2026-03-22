@@ -1,6 +1,7 @@
 /**
- * glulando — Bubble Send Pipeline v1.0
- * Ersetzt die fragmentierte send()-Hook-Kette.
+ * glulando — Bubble Send Pipeline v1.1
+ * v1.1: parseAndRenderActions global exposen fuer History/Persist
+ * v1.0: Ersetzt die fragmentierte send()-Hook-Kette.
  * 
  * Features:
  * - Event-basiert: before-send, after-send, on-error
@@ -35,11 +36,14 @@ function parseAndRenderActions(html){
                         '">'+((a.label||'').length > 0 ? a.label : 'Weiter')+'</button>';
                 }).join('');
                 return '<div class="ba-action-chips">'+chips+'</div>';
-            } catch(e){ return ''; } // Ungültiges JSON → entfernen
+            } catch(e){ return ''; }
         });
     }
     return html;
 }
+
+// Global exposen fuer bubble-chat-persist.js und andere
+window.parseAndRenderActions = parseAndRenderActions;
 
 // Action-Chip Clicks
 document.addEventListener('click', function(e){
@@ -108,7 +112,6 @@ BubbleAgent.send = async function(text){
             this.setState('idle');
             return;
         }
-        // Fallback: Choice/Wizard/Route die nicht vom Handler bearbeitet werden
         if(intent.type === 'choice' && intent.choice){
             this._showChoice(msgs, intent.choice);
             this._bindChoiceButtons(msgs, intent.choice);
@@ -125,11 +128,8 @@ BubbleAgent.send = async function(text){
             return;
         }
         if(intent.type === 'route' && intent.to){
-            // Navigation wird vom Handler ausgefuehrt
             return;
         }
-        // #5: FALLBACK ZU KI — Intent erkannt aber nicht handled
-        // Weiter zum KI-Call
     }
 
     // ── 3. KI-Call ──
@@ -145,7 +145,6 @@ BubbleAgent.send = async function(text){
             page_title: document.title || '',
             page_content: this._getPageContent()
         };
-        // Before-send middleware
         text = IntentRouter.runMiddleware('before', text, ctx);
 
         var res = await API.post('/bubble/message', {message:text, context:ctx});
@@ -154,7 +153,6 @@ BubbleAgent.send = async function(text){
         if(res?.message){
             this.setState('speaking');
             var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
-            // ##ACTIONS## parsen
             html = parseAndRenderActions(html);
             if(msgs){
                 var aiMsg = document.createElement('div');
@@ -202,5 +200,5 @@ css.textContent = [
 if(document.getElementById('ba-send-pipeline-css')) document.getElementById('ba-send-pipeline-css').remove();
 document.head.appendChild(css);
 
-console.log('[SendPipeline] Event-basiert + Actions-Parser + Undo + Fallback');
+console.log('[SendPipeline] v1.1 — Actions-Parser global + Undo + Fallback');
 })();
