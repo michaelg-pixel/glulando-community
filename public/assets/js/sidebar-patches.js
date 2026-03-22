@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v31
+ * glulando SPA — Sidebar Patches v32
+ * v32: Respect sidebar-autopin flag for admin (dataset.autopinActive)
  * v31: + Behavioral AI Engine Link (/admin/behavioral)
  * v30: + Referral-Link (/admin/referral + /referral)
  */
@@ -99,7 +100,17 @@ const _sidebarPatchInterval = setInterval(() => {
         return;
     }
 
-    // ADMIN + MEMBER patches
+    // ═══ v32: Skip admin link injection when autopin sidebar is active ═══
+    if (isAdmin && !isSuperAdmin && sidebar.dataset.autopinActive) {
+        // Update active states on pin items only
+        sidebar.querySelectorAll('.sidebar-pin-item').forEach(el => {
+            const href = el.dataset.route;
+            el.classList.toggle('active', href === cur || (href.length > 1 && cur.startsWith(href) && href !== '/admin'));
+        });
+        return;
+    }
+
+    // ADMIN + MEMBER patches (only if autopin is NOT active)
     if (isAdmin && !sidebar.querySelector('a[href="/admin/upgrade"]')) { const r=sidebar.querySelector('a[href="/admin"]')||sidebar.querySelector('a[href="/admin/dashboard"]'); if(r)insertLink(r,'/admin/upgrade',upgradeIcon(),'Plan & Features',true); }
     if (isAdmin && !sidebar.querySelector('a[href="/admin/branding"]')) { const r=sidebar.querySelector('a[href="/admin/upgrade"]')||sidebar.querySelector('a[href="/admin"]'); if(r)insertLink(r,'/admin/branding',brandingIcon(),'Branding',true); }
     if (isAdmin && !sidebar.querySelector('a[href="/admin/push"]')) { const r=sidebar.querySelector('a[href="/admin/notifications"]')||sidebar.querySelector('a[href="/admin/settings"]'); if(r)insertLink(r,'/admin/push',bellIcon(),'Push-Nachrichten'); }
