@@ -1,95 +1,87 @@
 /**
- * glulando — Admin Back-to-Bubble Button v2.0
- * v2.0: Fix — kein MutationObserver mehr (Timing-Bug), saubere Positionierung
- *       neben dem Hamburger-Menu, nicht davor. Kein Overlap mit Titel.
- * Zeigt auf /admin/* Unterseiten (NICHT /admin/home) einen
- * Back-Button in der Topbar der zu /admin/home navigiert.
+ * glulando — Admin Back-to-Bubble Button v3.0
+ * v3: Komplett neu — Hook in Router.resolve statt Interval/MutationObserver
+ *     Garantiert: NICHT auf /admin/home, korrekte Position, kein Overlap
  */
 (function(){
 
-var CSS_ID = 'ah-back-css';
-function injectCSS(){
-    if(document.getElementById(CSS_ID)) return;
-    var s = document.createElement('style'); s.id = CSS_ID;
-    s.textContent = [
-    '.ah-back{display:inline-flex;align-items:center;gap:5px;padding:4px 10px 4px 5px;border-radius:18px;cursor:pointer;transition:all .25s;text-decoration:none;flex-shrink:0;border:none;font-family:inherit;margin-right:8px;vertical-align:middle}',
-    '.dark .ah-back{background:rgba(124,58,237,0.1);border:1px solid rgba(124,58,237,0.2)}',
-    'body:not(.dark) .ah-back{background:rgba(79,70,229,0.06);border:1px solid rgba(79,70,229,0.15)}',
-    '.ah-back:hover{transform:translateX(-2px)}',
-    '.dark .ah-back:hover{background:rgba(124,58,237,0.18);border-color:rgba(124,58,237,0.35)}',
-    'body:not(.dark) .ah-back:hover{background:rgba(79,70,229,0.1);border-color:rgba(79,70,229,0.25)}',
-    '.ah-back-dot{width:20px;height:20px;border-radius:50%;position:relative;flex-shrink:0;overflow:hidden}',
-    '.dark .ah-back-dot{background:radial-gradient(circle at 35% 35%,#c084fc,#7c3aed)}',
-    'body:not(.dark) .ah-back-dot{background:radial-gradient(circle at 35% 35%,#a5b4fc,#4f46e5)}',
-    '.ah-back-dot::after{content:"";position:absolute;inset:-1px;border-radius:50%;border:1.5px solid rgba(124,92,255,0.3);animation:ahbPulse 2s ease-in-out infinite}',
-    '@keyframes ahbPulse{0%,100%{opacity:.3;transform:scale(1)}50%{opacity:.6;transform:scale(1.08)}}',
-    '.ah-back-arrow{font-size:10px;opacity:.6;transition:transform .2s}',
-    '.ah-back:hover .ah-back-arrow{transform:translateX(-2px);opacity:1}',
-    '.ah-back-label{font-size:11px;font-weight:500;line-height:1}',
-    '.dark .ah-back-label{color:#c4b5fd}',
-    'body:not(.dark) .ah-back-label{color:#4f46e5}',
-    '@media(max-width:480px){.ah-back-label{display:none}}'
-    ].join('\n');
-    document.head.appendChild(s);
+/* === CSS === */
+var s = document.createElement('style'); s.id = 'ah-back-css';
+s.textContent = [
+'#ah-back-btn{display:inline-flex;align-items:center;gap:5px;padding:4px 10px 4px 5px;border-radius:18px;cursor:pointer;transition:all .25s;text-decoration:none;flex-shrink:0;border:none;font-family:inherit;margin-left:4px}',
+'.dark #ah-back-btn{background:rgba(124,58,237,0.1);border:1px solid rgba(124,58,237,0.2)}',
+'body:not(.dark) #ah-back-btn{background:rgba(79,70,229,0.06);border:1px solid rgba(79,70,229,0.15)}',
+'#ah-back-btn:hover{transform:translateX(-2px)}',
+'.dark #ah-back-btn:hover{background:rgba(124,58,237,0.18)}',
+'body:not(.dark) #ah-back-btn:hover{background:rgba(79,70,229,0.1)}',
+'.ahb-dot{width:20px;height:20px;border-radius:50%;flex-shrink:0;overflow:hidden;background:radial-gradient(circle at 35% 35%,#c084fc,#7c3aed)}',
+'body:not(.dark) .ahb-dot{background:radial-gradient(circle at 35% 35%,#a5b4fc,#4f46e5)}',
+'.ahb-lbl{font-size:11px;font-weight:500}',
+'.dark .ahb-lbl{color:#c4b5fd}body:not(.dark) .ahb-lbl{color:#4f46e5}',
+'@media(max-width:480px){.ahb-lbl{display:none}}'
+].join('\n');
+document.head.appendChild(s);
+
+/* === Hook into Router === */
+function patchRouter(){
+    if(typeof Router === 'undefined') return false;
+    if(Router._backBtnPatched) return true;
+    Router._backBtnPatched = true;
+
+    var origResolve = Router.resolve.bind(Router);
+    Router.resolve = async function(){
+        await origResolve();
+        // Nach jedem Route-Resolve: Button pruefen
+        setTimeout(updateBackBtn, 50);
+    };
+    return true;
 }
 
-function isAdminSubPage(){
+function updateBackBtn(){
+    var existing = document.getElementById('ah-back-btn');
+
+    // Auf /admin/home: Button IMMER entfernen
     var p = location.pathname;
-    // Nicht auf /admin/home
-    if(p === '/admin/home') return false;
-    // Auf allen /admin und /admin/* Seiten
-    if(p === '/admin' || p.startsWith('/admin/')) return true;
-    return false;
-}
+    var show = (p === '/admin' || p.startsWith('/admin/')) && p !== '/admin/home';
 
-function remove(){
-    var el = document.getElementById('ah-back-btn');
-    if(el) el.remove();
-}
+    if(!show){
+        if(existing) existing.remove();
+        return;
+    }
 
-function inject(){
-    // Immer zuerst entfernen, dann ggf. neu einfuegen
-    remove();
-
-    if(!isAdminSubPage()) return;
-
-    // Finde die topbar-left div (enthaelt menu-toggle + page-title)
+    // Topbar-Left finden
     var topbarLeft = document.querySelector('.topbar-left');
     if(!topbarLeft) return;
 
-    var titleEl = document.getElementById('page-title');
-    if(!titleEl) return;
+    // Schon vorhanden und korrekt positioniert?
+    if(existing && existing.parentNode === topbarLeft) return;
+    if(existing) existing.remove();
 
     var btn = document.createElement('button');
     btn.id = 'ah-back-btn';
-    btn.className = 'ah-back';
     btn.title = 'Zurueck zur KI-Home';
-    btn.innerHTML = '<span class="ah-back-arrow">&#8592;</span>' +
-        '<div class="ah-back-dot"></div>' +
-        '<span class="ah-back-label">KI-Home</span>';
+    btn.innerHTML = '<span style="font-size:10px;opacity:.6">&#8592;</span><div class="ahb-dot"></div><span class="ahb-lbl">KI-Home</span>';
     btn.addEventListener('click', function(e){
         e.preventDefault();
         e.stopPropagation();
         Router.navigate('/admin/home');
     });
 
-    // NACH dem menu-toggle und VOR dem title einfuegen
-    topbarLeft.insertBefore(btn, titleEl);
+    // NACH page-title einfuegen (nicht davor!)
+    var title = document.getElementById('page-title');
+    if(title && title.nextSibling){
+        topbarLeft.insertBefore(btn, title.nextSibling);
+    } else {
+        topbarLeft.appendChild(btn);
+    }
 }
 
-injectCSS();
-
-// Nur Route-Wechsel ueberwachen — KEIN MutationObserver
-var _lastPath = '';
-setInterval(function(){
-    var p = location.pathname;
-    if(p === _lastPath) return;
-    _lastPath = p;
-    // Delay damit Layout.shell() fertig gerendert hat
-    setTimeout(inject, 150);
-}, 250);
-
-// Initial nach Boot
-setTimeout(inject, 500);
+/* === Init === */
+var poll = setInterval(function(){
+    if(patchRouter()){
+        clearInterval(poll);
+        updateBackBtn();
+    }
+}, 100);
 
 })();
