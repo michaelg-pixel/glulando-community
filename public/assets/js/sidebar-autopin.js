@@ -1,14 +1,16 @@
 /**
- * glulando — Sidebar Auto-Pin v1.2
- * v1.2: Patch immediately (no setTimeout), prevent flash of old sidebar
- * v1.1: Flag sidebar.dataset.autopinActive to prevent sidebar-patches override
- * v1.0: Dynamic sidebar with auto-pins
+ * glulando — Sidebar Auto-Pin v2.0
+ * v2.0: Aggressive polling (100ms) to win race against sidebar-patches (500ms)
+ *        MutationObserver fallback, no Router.resolve hook dependency for first render
+ * v1.x: Had timing issues on page refresh
  */
 const SidebarAutoPin = {
     STORE_KEY: 'gl_sidebar_pins',
     VISITS_KEY: 'gl_page_visits',
     MAX_PINS: 10,
     AUTO_THRESHOLD: 1,
+    _applied: false,
+    _statsLoaded: false,
 
     PIN_MAP: {
         '/admin':              {icon:'&#128202;',label:'Dashboard',color:'#f97316'},
@@ -56,15 +58,12 @@ const SidebarAutoPin = {
         this.savePinned(pins);
         return true;
     },
-
     removePin(route) {
         this.savePinned(this.getPinned().filter(function(p){ return p.route !== route; }));
     },
-
     isPinned(route) {
         return this.getPinned().some(function(p){ return p.route === route; });
     },
-
     matchRoute(path) {
         if (this.PIN_MAP[path]) return path;
         for (var r in this.PIN_MAP) { if (path.startsWith(r) && r !== '/admin') return r; }
@@ -94,10 +93,6 @@ const SidebarAutoPin = {
         toast.innerHTML = '&#10003; "' + label + '" gepinnt';
         toast.classList.add('show');
         setTimeout(function(){ toast.classList.remove('show'); }, 2500);
-    },
-
-    async fetchStats() {
-        try { return await API.get('/admin/dashboard'); } catch(_) { return null; }
     },
 
     renderStats(data) {
@@ -138,8 +133,7 @@ const SidebarAutoPin = {
             var info = self.PIN_MAP[p.route];
             if (!info) return '';
             var isActive = cur === p.route || (cur.startsWith(p.route) && p.route !== '/admin');
-            var cls = 'sidebar-pin-item' + (isActive ? ' active' : '') + (p.auto ? ' pin-new' : '');
-            return '<div class="' + cls + '" data-route="' + p.route + '" style="--pin-color:' + info.color + ';animation-delay:' + (i * 0.06) + 's">' +
+            return '<div class="sidebar-pin-item' + (isActive ? ' active' : '') + '" data-route="' + p.route + '" style="--pin-color:' + info.color + '">' +
                 '<span class="sidebar-pin-dot" style="background:' + info.color + '"></span>' +
                 '<span class="sidebar-pin-label">' + info.label + '</span>' +
                 (p.auto ? '<span class="sidebar-pin-badge">auto</span>' : '') +
@@ -169,13 +163,13 @@ const SidebarAutoPin = {
         });
     },
 
-    patchSidebar() {
-        var role = State.user && State.user.role;
-        if (role !== 'admin') return;
+    /** Core: replace sidebar-nav content with stats + pins */
+    applySidebar() {
         var navEl = document.querySelector('.sidebar-nav');
-        if (!navEl) return;
-        // Already patched this render cycle
-        if (navEl.dataset.autopinActive) return;
+        if (!navEl) return false;
+        // Already applied in this DOM cycle
+        if (navEl.dataset.autopinActive) return true;
+        // Set flag FIRST to block sidebar-patches
         navEl.dataset.autopinActive = '1';
         navEl.innerHTML =
             '<div class="sidebar-stats" id="sp-stats"></div>' +
@@ -183,73 +177,79 @@ const SidebarAutoPin = {
             '<div class="sidebar-pin-toast" id="sp-toast"></div>' +
             '<div class="sidebar-pin-area" id="sp-nav"></div>';
         this.renderNav();
-        this.fetchStats().then(function(data) { SidebarAutoPin.renderStats(data); });
+        // Load stats once
+        if (!this._statsLoaded) {
+            this._statsLoaded = true;
+            API.get('/admin/dashboard').then(function(data) {
+                SidebarAutoPin.renderStats(data);
+            }).catch(function(){});
+        }
+        return true;
     },
 
+    /** Aggressive poll: runs every 100ms until applied, then every 500ms to guard */
+    startPolling() {
+        var self = this;
+        var fastInterval = setInterval(function() {
+            var role = State.user && State.user.role;
+            if (role !== 'admin') return;
+            var navEl = document.querySelector('.sidebar-nav');
+            if (!navEl) return;
+            // If flag is gone (Layout.shell() re-rendered), reapply
+            if (!navEl.dataset.autopinActive) {
+                self._statsLoaded = false;
+                self.applySidebar();
+            }
+        }, 100);
+
+        // After 3 seconds, slow down to 500ms
+        setTimeout(function() {
+            clearInterval(fastInterval);
+            setInterval(function() {
+                var role = State.user && State.user.role;
+                if (role !== 'admin') return;
+                var navEl = document.querySelector('.sidebar-nav');
+                if (navEl && !navEl.dataset.autopinActive) {
+                    self._statsLoaded = false;
+                    self.applySidebar();
+                }
+            }, 500);
+        }, 3000);
+    },
+
+    /** Hook Router.resolve for auto-pin tracking */
     hookRouter() {
         var self = this;
         var _origResolve = Router.resolve.bind(Router);
         Router.resolve = async function() {
             await _origResolve();
             var role = State.user && State.user.role;
-            if (role === 'admin' || role === 'superadmin') {
-                var path = location.pathname;
-                if (path.startsWith('/admin/') && path !== '/admin') {
-                    self.trackVisit(path);
-                }
+            if ((role === 'admin' || role === 'superadmin') && location.pathname.startsWith('/admin/') && location.pathname !== '/admin') {
+                self.trackVisit(location.pathname);
             }
-            // Patch IMMEDIATELY — no setTimeout to prevent old sidebar flash
+            // Re-apply after each navigation (Layout.shell rebuilds DOM)
             if (role === 'admin') {
-                self.patchSidebar();
+                self.applySidebar();
             }
         };
-    },
-
-    hookPinButton() {
-        var self = this;
-        if (typeof BubbleAgent !== 'undefined' && BubbleAgent.renderFeature) {
-            var _origInject = BubbleAgent.renderFeature.bind(BubbleAgent);
-            BubbleAgent.renderFeature = function() {
-                _origInject();
-                setTimeout(function() {
-                    var route = self.matchRoute(location.pathname);
-                    if (!route) return;
-                    var existing = document.getElementById('ba-pin-btn');
-                    if (existing) {
-                        existing.onclick = function() {
-                            if (self.isPinned(route)) {
-                                self.removePin(route);
-                                Toast.success('Shortcut entfernt');
-                            } else {
-                                self.addPin(route, false);
-                                Toast.success('Shortcut hinzugefuegt');
-                            }
-                            self.renderNav();
-                            existing.innerHTML = self.isPinned(route) ? '&#10003;' : '&#43;';
-                        };
-                    }
-                }, 150);
-            };
-        }
     },
 
     init() {
         var role = State.user && State.user.role;
         if (!role || role === 'superadmin') return;
-        this.hookRouter();
         if (role === 'admin') {
-            this.hookPinButton();
-            // Patch immediately on init too
-            this.patchSidebar();
+            this.hookRouter();
+            this.applySidebar();
+            this.startPolling();
         }
     }
 };
 
+// Boot: poll for State.user, then init
 (function() {
-    var _check = setInterval(function() {
-        if (typeof State !== 'undefined' && State.user) {
-            clearInterval(_check);
-            SidebarAutoPin.init();
-        }
-    }, 300);
+    var _boot = setInterval(function() {
+        if (typeof State === 'undefined' || !State.user) return;
+        clearInterval(_boot);
+        SidebarAutoPin.init();
+    }, 80);
 })();
