@@ -1,5 +1,6 @@
 /**
- * glulando — Bubble WOW Effects v1.0
+ * glulando — Bubble WOW Effects v1.1
+ * v1.1: FIX AudioContext resume() — Browser blockiert Sound ohne User-Geste
  * #2 Stimmungs-Glow: Wellen-Farbe aendert sich je nach Mood
  * #3 Konfetti bei Meilensteinen (Kurs fertig, erster Post, etc.)
  * #4 Sound-Feedback (dezent, abschaltbar)
@@ -24,13 +25,11 @@ var _origSetState = BubbleAgent.setState;
 BubbleAgent.setState = function(s){
     _origSetState.call(this, s);
     var mc = MOOD_COLORS[s] || MOOD_COLORS.idle;
-    // Wellen-Farbe sanft aendern
     document.querySelectorAll('.ba-wave').forEach(function(w){
         w.style.transition = 'border-color 0.6s ease, box-shadow 0.6s ease';
         w.style.borderColor = mc.wave;
         w.style.boxShadow = '0 0 20px ' + mc.glow;
     });
-    // Inner-Ring Glow
     document.querySelectorAll('.ba-inner').forEach(function(i){
         i.style.transition = 'box-shadow 0.6s ease';
         i.style.boxShadow = '0 0 15px ' + mc.glow + ', inset 0 0 10px ' + mc.glow;
@@ -71,31 +70,22 @@ window.BubbleKonfetti = {
         var start = Date.now();
         function draw(){
             var elapsed = Date.now() - start;
-            if(elapsed > duration){
-                canvas.remove();
-                return;
-            }
+            if(elapsed > duration){ canvas.remove(); return; }
             ctx.clearRect(0,0,canvas.width,canvas.height);
             var fadeStart = duration * 0.7;
             particles.forEach(function(p){
                 p.x += p.vx;
                 p.y += p.vy;
-                p.vy += 0.08; // Gravity
+                p.vy += 0.08;
                 p.rot += p.rotV;
                 p.alpha = elapsed > fadeStart ? 1 - (elapsed-fadeStart)/(duration-fadeStart) : 1;
-
                 ctx.save();
                 ctx.translate(p.x, p.y);
                 ctx.rotate(p.rot * Math.PI/180);
                 ctx.globalAlpha = Math.max(0, p.alpha);
                 ctx.fillStyle = p.color;
-                if(p.shape === 'rect'){
-                    ctx.fillRect(-p.size/2, -p.size/4, p.size, p.size/2);
-                } else {
-                    ctx.beginPath();
-                    ctx.arc(0,0,p.size/2,0,Math.PI*2);
-                    ctx.fill();
-                }
+                if(p.shape === 'rect') ctx.fillRect(-p.size/2, -p.size/4, p.size, p.size/2);
+                else { ctx.beginPath(); ctx.arc(0,0,p.size/2,0,Math.PI*2); ctx.fill(); }
                 ctx.restore();
             });
             requestAnimationFrame(draw);
@@ -110,7 +100,6 @@ if(typeof IntentRouter !== 'undefined'){
         var res = ctx?.response;
         if(!res?.message) return;
         var lower = res.message.toLowerCase();
-        // Meilenstein-Keywords
         var triggers = ['kurs abgeschlossen','gratulation','herzlichen glueckwunsch',
             'super gemacht','ausgezeichnet','fantastisch','du hast es geschafft',
             'meilenstein','achievement','level up'];
@@ -121,10 +110,12 @@ if(typeof IntentRouter !== 'undefined'){
 
 // ══════════════════════════════════════════
 // #4 SOUND-FEEDBACK (abschaltbar)
+// v1.1: AudioContext resume() + Warmup
 // ══════════════════════════════════════════
 var BubbleSound = {
     enabled: localStorage.getItem('gl_bubble_sound') !== '0',
     _ctx: null,
+    _warmed: false,
 
     getCtx: function(){
         if(!this._ctx){
@@ -134,10 +125,28 @@ var BubbleSound = {
         return this._ctx;
     },
 
+    /** AudioContext aus suspended-State aufwecken (braucht User-Geste) */
+    warmup: function(){
+        if(this._warmed) return;
+        var ctx = this.getCtx();
+        if(ctx && ctx.state === 'suspended'){
+            ctx.resume().then(function(){
+                console.log('[Sound] AudioContext resumed');
+            });
+        }
+        this._warmed = true;
+    },
+
     play: function(type){
         if(!this.enabled) return;
         var ctx = this.getCtx();
         if(!ctx) return;
+
+        // Sicherstellen dass Context aktiv ist
+        if(ctx.state === 'suspended'){
+            ctx.resume();
+            return; // Beim naechsten Mal kommt Sound
+        }
 
         try {
             var osc = ctx.createOscillator();
@@ -167,7 +176,7 @@ var BubbleSound = {
                 gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime+0.35);
                 osc.stop(ctx.currentTime+0.35);
             }
-        } catch(e){}
+        } catch(e){ console.warn('[Sound] play error:', e); }
     },
 
     toggle: function(){
@@ -178,6 +187,17 @@ var BubbleSound = {
 };
 
 window.BubbleSound = BubbleSound;
+
+// ── Warmup bei erstem User-Klick irgendwo auf der Seite ──
+document.addEventListener('click', function _warmSound(){
+    BubbleSound.warmup();
+    document.removeEventListener('click', _warmSound);
+}, {once: true});
+// Auch bei Tastendruck (Enter zum Senden)
+document.addEventListener('keydown', function _warmKey(){
+    BubbleSound.warmup();
+    document.removeEventListener('keydown', _warmKey);
+}, {once: true});
 
 // Sound bei Send/Receive
 if(typeof IntentRouter !== 'undefined'){
@@ -209,6 +229,7 @@ BubbleAgent.renderHome = function(){
     btn.innerHTML = BubbleSound.enabled ? '&#128266;' : '&#128263;';
     btn.title = 'Sound ' + (BubbleSound.enabled ? 'an' : 'aus');
     btn.addEventListener('click', function(){
+        BubbleSound.warmup();
         var on = BubbleSound.toggle();
         btn.innerHTML = on ? '&#128266;' : '&#128263;';
         btn.title = 'Sound ' + (on ? 'an' : 'aus');
@@ -219,5 +240,5 @@ BubbleAgent.renderHome = function(){
     else topbar.appendChild(btn);
 };
 
-console.log('[WOW] Mood-Glow + Konfetti + Sound geladen');
+console.log('[WOW] v1.1 — Mood-Glow + Konfetti + Sound (AudioContext-Fix)');
 })();
