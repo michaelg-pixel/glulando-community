@@ -1,8 +1,9 @@
 /**
- * bubble-chat-actions.js v1.7
- * v1.7: Action-Bar automatisch UNTEN wenn oben kein Platz (letzte Nachricht Fix)
+ * bubble-chat-actions.js v1.8
+ * v1.8: FIX — Cache leeren nach Delete + ClearAll (kein stale Chat nach Refresh)
+ *        "Chat leeren" loescht alles auf einmal (Server + DOM + Cache)
+ * v1.7: Action-Bar flippt nach unten
  * v1.6: limit 50, refreshIDs nach Delete
- * v1.5: SVG Muelleimer
  */
 (function(){
 if(typeof BubbleAgent==='undefined'||typeof API==='undefined')return;
@@ -46,6 +47,13 @@ async function refreshMessageIds(){
     } catch(_){}
 }
 
+/** v1.8: In-Memory-Cache leeren damit Refresh frisch vom Server laedt */
+function invalidateCache(){
+    if(window._bubbleChatCache && window._bubbleChatCache.clear){
+        window._bubbleChatCache.clear();
+    }
+}
+
 var activeBar = null;
 
 function createActionBar(msgEl){
@@ -86,20 +94,15 @@ function createActionBar(msgEl){
     msgEl.appendChild(bar);
     activeBar = bar;
 
-    // v1.7: Pruefen ob Bar sichtbar ist — wenn nicht, nach UNTEN flippen
+    // v1.7: Flip nach unten wenn oben kein Platz
     requestAnimationFrame(function(){
         var barRect = bar.getBoundingClientRect();
         var scrollParent = msgEl.closest('#ba-home-messages, #ba-panel-msgs, .ba-home');
-
-        // Bar ragt oben raus?
         var tooHigh = barRect.top < 0;
-
-        // Oder: Bar ist ueber dem Scroll-Container
         if(!tooHigh && scrollParent){
             var parentRect = scrollParent.getBoundingClientRect();
             tooHigh = barRect.top < parentRect.top;
         }
-
         if(tooHigh){
             bar.style.top = 'auto';
             bar.style.bottom = '-40px';
@@ -149,6 +152,9 @@ function renderReactions(msgEl, reactions){
     });
 }
 
+/**
+ * v1.8: Einzelne Nachricht loeschen + Cache invalidieren
+ */
 async function deleteMessage(msgEl, msgId){
     try {
         await API.del('/bubble/chat/message/'+msgId);
@@ -159,26 +165,49 @@ async function deleteMessage(msgEl, msgId){
         msgEl.style.padding = '0';
         setTimeout(function(){
             msgEl.remove();
+            invalidateCache(); // v1.8: Cache leeren!
             refreshMessageIds();
         }, 350);
     } catch(_){ if(typeof Toast!=='undefined') Toast.error('Loeschen fehlgeschlagen'); }
 }
 
+/**
+ * v1.8: Gesamten Chat loeschen — Server + DOM + Cache
+ */
 async function clearAllChat(){
     try {
-        if(typeof window.clearBubbleChat === 'function'){
-            var ok = await window.clearBubbleChat(false);
-            if(ok && typeof Toast!=='undefined') Toast.success('Chat geloescht');
-            return;
-        }
-        await API.request('DELETE', '/bubble/chat', { clear_memory: false });
+        // Server: Beide Tabellen loeschen
+        await API.request('DELETE', '/bubble/chat', {});
+
+        // DOM leeren
+        var msgs = BubbleAgent._getMsgs();
+        if(msgs) msgs.innerHTML = '';
+
+        // Greeting zuruecksetzen
+        var top = document.querySelector('.ba-home-top');
+        if(top) top.classList.remove('ba-top-compact');
+
+        // v1.8: Cache leeren! Verhindert stale Daten nach Refresh
+        invalidateCache();
+
+        if(typeof Toast!=='undefined') Toast.success('Chat geloescht');
+    } catch(_){ if(typeof Toast!=='undefined') Toast.error('Loeschen fehlgeschlagen'); }
+}
+
+// ══════════════════════════════════════════
+// Globale clearBubbleChat Funktion (fuer andere Scripts)
+// ══════════════════════════════════════════
+window.clearBubbleChat = async function(clearMemory){
+    try {
+        await API.request('DELETE', '/bubble/chat', { clear_memory: !!clearMemory });
         var msgs = BubbleAgent._getMsgs();
         if(msgs) msgs.innerHTML = '';
         var top = document.querySelector('.ba-home-top');
         if(top) top.classList.remove('ba-top-compact');
-        if(typeof Toast!=='undefined') Toast.success('Chat geloescht');
-    } catch(_){ if(typeof Toast!=='undefined') Toast.error('Loeschen fehlgeschlagen'); }
-}
+        invalidateCache();
+        return true;
+    } catch(_){ return false; }
+};
 
 document.addEventListener('click', function(e){
     var msg = e.target.closest('.ba-msg');
@@ -198,7 +227,7 @@ BubbleAgent.renderHome = function(){
     btn.id = 'ba-clear-chat';
     btn.className = 'ba-clear-chat-btn';
     btn.innerHTML = TRASH_SVG + '<span>Chat leeren</span>';
-    btn.title = 'Chat leeren';
+    btn.title = 'Gesamten Chat loeschen';
     btn.addEventListener('click', function(e){
         e.stopPropagation();
         clearAllChat();
