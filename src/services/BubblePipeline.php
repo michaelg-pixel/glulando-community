@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando.de — Bubble Pipeline v1.0
- * Orchestriert alle Bubble-Intelligence-Services in einer sauberen Pipeline.
- * Wird vom BubbleChatController VOR und NACH dem KI-Call aufgerufen.
+ * glulando.de — Bubble Pipeline v1.1
+ * v1.1: FIX — Cache-Hit kostet trotzdem Credits (reduziert, nicht gratis!)
+ *       FIX — Budget-Limit auf 80 statt 50 (Power-User nicht ausbremsen)
  *
- * PRE-PIPELINE:  Guard -> Budget -> Cache -> ModelRouter -> Reminder-Check
+ * PRE-PIPELINE:  Guard -> Cache (MIT Credits!) -> Budget -> ModelRouter -> Reminder
  * POST-PIPELINE: Analytics -> Quality -> KnowledgeGap -> Cache-Store -> Handoff
  */
 
@@ -16,7 +16,6 @@ class BubblePipeline
     private SemanticCacheService $cache;
     private BubbleFeedbackService $feedback;
     private ConversationAnalyticsService $analytics;
-    private ?SmartModelRouter $router;
 
     private float $startTime;
 
@@ -31,7 +30,10 @@ class BubblePipeline
 
     /**
      * PRE-PIPELINE: Vor dem KI-Call.
-     * Kann den Call komplett abfangen (Cache-Hit, Guard-Block, Budget-Limit).
+     *
+     * WICHTIG: Cache-Hits kosten trotzdem Credits!
+     * Grund: Der User bekommt eine vollwertige Antwort.
+     * Wir sparen API-Kosten = hoeherer Gewinn, nicht weniger Umsatz.
      *
      * @return array{proceed: bool, ...extra_data}
      */
@@ -55,7 +57,45 @@ class BubblePipeline
             $result['guard_warning'] = $guardCheck['warning'];
         }
 
-        // ══ 2. TOKEN BUDGET ══
+        // ══ 2. SEMANTIC CACHE (VOR Budget — Cache-Hit kostet trotzdem!) ══
+        $cached = $this->cache->lookup($webappId, $message);
+        if ($cached) {
+            $elapsed = round((microtime(true) - $this->startTime) * 1000);
+
+            // ═══ KRITISCH: Cache-Hit = Credits werden trotzdem berechnet! ═══
+            // Der User bekommt eine Antwort → er muss zahlen.
+            // Der Unterschied: WIR haben 0 API-Kosten → 100% Marge auf Cache-Hits.
+            // Das ist der Sinn des Caches: Nicht dem User schenken, sondern UNSERE Kosten senken.
+
+            $sessionId = $options['session_id'] ?? null;
+
+            $this->analytics->log($webappId, $userId, [
+                'session_id'  => $sessionId,
+                'topic'       => $options['topic'] ?? null,
+                'model'       => $cached['model'],
+                'tier'        => 'cached',
+                'tokens_input' => 0, 'tokens_output' => 0,
+                'api_cost'    => 0,
+                'credits'     => 1, // Credit wird trotzdem berechnet
+                'cache_hit'   => true,
+                'response_ms' => $elapsed,
+                'quality_score' => null,
+            ]);
+
+            return [
+                'proceed'       => false,
+                'cached'        => true,
+                'reply'         => $cached['answer'],
+                'model'         => $cached['model'],
+                'tokens_saved'  => $cached['tokens_saved'],
+                'cache_id'      => $cached['cache_id'],
+                'response_ms'   => $elapsed,
+                'charge_credits' => true,  // Signal an Controller: Credits abziehen!
+                'credit_cost'   => 1,      // Voller Preis — wir sparen nur API-Kosten
+            ];
+        }
+
+        // ══ 3. TOKEN BUDGET ══
         $creditCost = $options['credit_cost'] ?? 1;
         $sessionId = $options['session_id'] ?? null;
         $budgetCheck = $this->guard->checkBudget($userId, $webappId, $creditCost, $sessionId);
@@ -74,34 +114,6 @@ class BubblePipeline
         }
         $result['budget'] = $budgetCheck;
 
-        // ══ 3. SEMANTIC CACHE ══
-        $cached = $this->cache->lookup($webappId, $message);
-        if ($cached) {
-            $elapsed = round((microtime(true) - $this->startTime) * 1000);
-            // Analytics loggen (als Cache-Hit)
-            $this->analytics->log($webappId, $userId, [
-                'session_id'  => $sessionId,
-                'topic'       => $options['topic'] ?? null,
-                'model'       => $cached['model'],
-                'tier'        => 'cached',
-                'tokens_input' => 0, 'tokens_output' => 0,
-                'api_cost'    => 0, 'credits' => 0,
-                'cache_hit'   => true,
-                'response_ms' => $elapsed,
-                'quality_score' => null,
-            ]);
-
-            return [
-                'proceed'      => false,
-                'cached'       => true,
-                'reply'        => $cached['answer'],
-                'model'        => $cached['model'],
-                'tokens_saved' => $cached['tokens_saved'],
-                'cache_id'     => $cached['cache_id'],
-                'response_ms'  => $elapsed,
-            ];
-        }
-
         // ══ 4. SMART MODEL ROUTER ══
         $userRole = $options['user_role'] ?? 'member';
         $routeResult = SmartModelRouter::route($message, $userRole, [
@@ -114,7 +126,6 @@ class BubblePipeline
             $reminder = $this->guard->scheduleReminder($userId, $webappId, $message);
             if ($reminder) {
                 $result['reminder'] = $reminder;
-                // Bubble soll trotzdem antworten, aber den Reminder bestaetigen
                 $result['inject_context'] = "Der User hat eine Erinnerung angefragt. "
                     . "Bestaetigung: Erinnerung fuer '{$reminder['text']}' ist gesetzt ({$reminder['label']}). "
                     . "Bestaetie das freundlich und kurz.";
@@ -126,9 +137,6 @@ class BubblePipeline
 
     /**
      * POST-PIPELINE: Nach dem KI-Call.
-     * Analytics, Quality, Knowledge Gaps, Cache-Store.
-     *
-     * @return array{quality_score: int, analytics_id: int, ...}
      */
     public function post(int $userId, int $webappId, string $question, string $response, array $meta = []): array
     {
@@ -179,14 +187,12 @@ class BubblePipeline
             $result['cached'] = true;
         }
 
-        // ══ 5. RESPONSE MS ══
         $result['response_ms'] = $elapsed;
-
         return $result;
     }
 
     /**
-     * Feedback verarbeiten (Thumbs Up/Down vom Frontend).
+     * Feedback verarbeiten.
      */
     public function handleFeedback(int $webappId, int $userId, string $rating, array $meta = []): void
     {
@@ -200,27 +206,20 @@ class BubblePipeline
             $meta['topic'] ?? null
         );
 
-        // Bei Thumbs-Down: Cache invalidieren
         if ($rating === 'down' && !empty($meta['cache_id'])) {
             $this->cache->invalidateById($meta['cache_id']);
         }
     }
 
     /**
-     * Alle Warnings/Hints als String fuer den System-Prompt.
+     * Warning-Block fuer System-Prompt.
      */
     public static function buildWarningBlock(array $preResult): string
     {
         $lines = [];
-        if (!empty($preResult['guard_warning'])) {
-            $lines[] = "WARNUNG: " . $preResult['guard_warning'];
-        }
-        if (!empty($preResult['budget_warning'])) {
-            $lines[] = $preResult['budget_warning'];
-        }
-        if (!empty($preResult['inject_context'])) {
-            $lines[] = $preResult['inject_context'];
-        }
+        if (!empty($preResult['guard_warning'])) $lines[] = "WARNUNG: " . $preResult['guard_warning'];
+        if (!empty($preResult['budget_warning'])) $lines[] = $preResult['budget_warning'];
+        if (!empty($preResult['inject_context'])) $lines[] = $preResult['inject_context'];
         return empty($lines) ? '' : implode("\n", $lines);
     }
 }
