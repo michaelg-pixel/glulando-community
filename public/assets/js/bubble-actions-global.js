@@ -1,51 +1,61 @@
 /**
- * glulando — Actions Renderer Global v1.0
- * Zentrale ##ACTIONS## Verarbeitung fuer ALLE Pfade:
- * - Streaming (nach Stream-Ende)
- * - History (beim Laden alter Nachrichten)
- * - POST-Fallback (core-send-pipeline)
- *
- * Nutzt Admin-Branding-Farbe statt hardcoded Lila.
+ * glulando — Actions Renderer Global v2.0
+ * v2.0: AGGRESSIVER — Periodischer DOM-Scan + robuste Regex.
+ *        Fängt JEDES Format ab das die KI produziert.
+ * v1.0: Zentraler Parser
  */
 (function(){
 
-var accentColor = 'var(--ba-accent, #6366f1)';
+// ══════════════════════════════════════════
+// PARSER: Robust gegen alle KI-Varianten
+// ══════════════════════════════════════════
+function tryParseActions(text){
+    if(!text || text.indexOf('ACTIONS') === -1) return null;
+    // Alles ab ##ACTIONS## bis Ende oder bis ##ACTIONS## extrahieren
+    var match = text.match(/##ACTIONS##\s*([\s\S]*?)(?:##ACTIONS##|$)/);
+    if(!match || !match[1]) return null;
+    var jsonStr = match[1].trim();
+    // Muss mit [ anfangen
+    if(jsonStr[0] !== '[') return null;
+    // Finde das Ende des JSON-Arrays (letztes ])
+    var depth = 0, endIdx = -1;
+    for(var i = 0; i < jsonStr.length; i++){
+        if(jsonStr[i] === '[') depth++;
+        if(jsonStr[i] === ']') depth--;
+        if(depth === 0){ endIdx = i; break; }
+    }
+    if(endIdx === -1) return null;
+    jsonStr = jsonStr.substring(0, endIdx + 1);
+    try {
+        var actions = JSON.parse(jsonStr);
+        if(!Array.isArray(actions) || !actions.length) return null;
+        return actions;
+    } catch(e){ return null; }
+}
+
+function buildChipsHtml(actions){
+    return '<div class="ba-action-chips">' + actions.map(function(a){
+        var label = (a.label || 'Weiter').replace(/</g, '&lt;');
+        var target = (a.target || '').replace(/"/g, '&quot;');
+        return '<button class="ba-action-chip" data-action="' +
+            (a.action || 'followup') + '" data-target="' + target + '">' + label + '</button>';
+    }).join('') + '</div>';
+}
 
 /**
- * Extrahiert ##ACTIONS## aus Rohtext VOR Markdown-Rendering.
- * Gibt {cleanText, chipsHtml} zurueck.
+ * Global: Aus Rohtext extrahieren VOR Markdown.
  */
 window.extractBubbleActions = function(rawText){
-    var chipsHtml = '';
-    if(!rawText || rawText.indexOf('ACTIONS') === -1) return {cleanText: rawText, chipsHtml: ''};
-
-    var patterns = [
-        /##ACTIONS##\s*(\[[\s\S]*?\])\s*##ACTIONS##/g,
-        /##ACTIONS##\s*(\[[\s\S]*?\])\s*$/gm,
-        /##ACTIONS##\s*\n?\s*(\[[\s\S]*?\])\s*\n?\s*/g,
-    ];
-
-    var clean = rawText;
-    for(var i=0; i<patterns.length; i++){
-        clean = clean.replace(patterns[i], function(match, json){
-            try {
-                var actions = JSON.parse(json);
-                if(!Array.isArray(actions) || !actions.length) return '';
-                chipsHtml = '<div class="ba-action-chips">' + actions.map(function(a){
-                    var label = (a.label || 'Weiter').replace(/</g, '&lt;');
-                    var target = (a.target || '').replace(/"/g, '&quot;');
-                    var action = a.action || 'followup';
-                    return '<button class="ba-action-chip" data-action="'+action+'" data-target="'+target+'">'+label+'</button>';
-                }).join('') + '</div>';
-                return '';
-            } catch(e){ return ''; }
-        });
-    }
-    return {cleanText: clean.trim(), chipsHtml: chipsHtml};
+    if(!rawText || rawText.indexOf('ACTIONS') === -1) return {cleanText:rawText, chipsHtml:''};
+    var actions = tryParseActions(rawText);
+    if(!actions) return {cleanText:rawText, chipsHtml:''};
+    // Alles ab ##ACTIONS## entfernen
+    var clean = rawText.replace(/##ACTIONS##[\s\S]*$/, '').trim();
+    return {cleanText:clean, chipsHtml:buildChipsHtml(actions)};
 };
 
 /**
- * Rendert Text sicher: extractActions → Markdown → Sanitize → Chips anhaengen.
+ * Global: Text rendern mit Actions-Extraktion.
  */
 window.renderBubbleMessage = function(rawText){
     if(!rawText) return '';
@@ -58,70 +68,57 @@ window.renderBubbleMessage = function(rawText){
 };
 
 // ══════════════════════════════════════════
-// MutationObserver: Alte Nachrichten mit ##ACTIONS## fixen
+// DOM-CLEANER: Periodisch + Observer
+// Fängt ALLES ab — History, Streaming, POST
 // ══════════════════════════════════════════
-var _fixObs = new MutationObserver(function(muts){
-    for(var i=0; i<muts.length; i++){
-        for(var j=0; j<muts[i].addedNodes.length; j++){
-            var n = muts[i].addedNodes[j];
-            if(n.nodeType !== 1) continue;
-            // KI-Nachrichten mit ##ACTIONS## im Text finden
-            var aiMsgs = [];
-            if(n.classList?.contains('ba-msg-ai')) aiMsgs.push(n);
-            else if(n.querySelectorAll) aiMsgs = n.querySelectorAll('.ba-msg-ai');
+function cleanActionsInDom(){
+    document.querySelectorAll('.ba-msg-ai').forEach(function(msg){
+        if(msg.classList.contains('ba-typing') || msg.classList.contains('ba-msg-streaming')) return;
+        if(msg.querySelector('.ba-action-chips')) return; // Schon clean
+        var text = msg.textContent || '';
+        if(text.indexOf('##ACTIONS##') === -1 && text.indexOf('ACTIONS##') === -1) return;
 
-            for(var k=0; k<aiMsgs.length; k++){
-                var msg = aiMsgs[k];
-                if(msg.classList.contains('ba-typing') || msg.classList.contains('ba-msg-streaming')) continue;
-                if(msg.querySelector('.ba-action-chips')) continue; // Schon gerendert
-                var text = msg.textContent || msg.innerText || '';
-                if(text.indexOf('##ACTIONS##') !== -1 || text.indexOf('ACTIONS') !== -1){
-                    // innerHTML hat evtl. schon HTML von renderMarkdown
-                    var rawHtml = msg.innerHTML;
-                    // Versuche aus dem HTML die Actions zu extrahieren
-                    var actionsMatch = rawHtml.match(/##ACTIONS##\s*(\[[\s\S]*?\])(?:\s*##ACTIONS##)?/);
-                    if(!actionsMatch){
-                        // Markdown hat ## zu <h2> gemacht — suche <h2>ACTIONS</h2>
-                        actionsMatch = rawHtml.match(/<h2>ACTIONS<\/h2>\s*(\[[\s\S]*?\])(?:\s*<h2>ACTIONS<\/h2>)?/i);
-                    }
-                    if(!actionsMatch){
-                        // Noch ein Pattern: ##ACTIONS## wurde teilweise escaped
-                        actionsMatch = rawHtml.match(/ACTIONS[#<\/h2>]*\s*(\[\{[\s\S]*?\}\])/);
-                    }
-                    if(actionsMatch && actionsMatch[1]){
-                        try {
-                            var actions = JSON.parse(actionsMatch[1]);
-                            if(Array.isArray(actions) && actions.length){
-                                // Alles ab ##ACTIONS## entfernen
-                                var cleanHtml = rawHtml.replace(/<h2>ACTIONS<\/h2>[\s\S]*/i, '');
-                                cleanHtml = cleanHtml.replace(/##ACTIONS##[\s\S]*/g, '');
-                                cleanHtml = cleanHtml.replace(/ACTIONS[#]*\s*\[[\s\S]*$/g, '');
-                                // Chips anhaengen
-                                var chips = '<div class="ba-action-chips">' + actions.map(function(a){
-                                    var label = (a.label||'Weiter').replace(/</g,'&lt;');
-                                    var target = (a.target||'').replace(/"/g,'&quot;');
-                                    return '<button class="ba-action-chip" data-action="'+(a.action||'followup')+'" data-target="'+target+'">'+label+'</button>';
-                                }).join('') + '</div>';
-                                msg.innerHTML = cleanHtml + chips;
-                            }
-                        } catch(e){}
-                    }
-                }
-            }
-        }
-    }
+        // Rohtext aus innerHTML extrahieren
+        var rawHtml = msg.innerHTML;
+        // HTML-Tags entfernen fuer sauberes Parsing
+        var rawText = rawHtml.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#34;/g, '"');
+        var actions = tryParseActions(rawText);
+        if(!actions) return;
+
+        // Alles ab ##ACTIONS## aus dem HTML entfernen
+        // Verschiedene Varianten die Markdown produziert
+        var cleanHtml = rawHtml;
+        // Pattern 1: ##ACTIONS## als Text
+        cleanHtml = cleanHtml.replace(/##ACTIONS##[\s\S]*$/i, '');
+        // Pattern 2: <h2>ACTIONS</h2> (Markdown wandelt ## zu h2)
+        cleanHtml = cleanHtml.replace(/<h[1-6]>ACTIONS<\/h[1-6]>[\s\S]*/i, '');
+        // Pattern 3: Innerhalb von <p> Tags
+        cleanHtml = cleanHtml.replace(/<p>[^<]*ACTIONS[^<]*<\/p>[\s\S]*/i, '');
+        // Pattern 4: Reste von JSON
+        cleanHtml = cleanHtml.replace(/\[\{&quot;label[\s\S]*$/i, '');
+        cleanHtml = cleanHtml.replace(/\[\{"label[\s\S]*$/i, '');
+
+        msg.innerHTML = cleanHtml.trim() + buildChipsHtml(actions);
+    });
+}
+
+// Periodischer Check alle 800ms (faengt alles ab)
+var _cleanInterval = setInterval(cleanActionsInDom, 800);
+
+// Observer fuer sofortige Reaktion
+var _obs = new MutationObserver(function(){
+    setTimeout(cleanActionsInDom, 150);
 });
-_fixObs.observe(document.body, {childList:true, subtree:true});
+_obs.observe(document.body, {childList:true, subtree:true});
 
 // ══════════════════════════════════════════
-// Action-Chip Click-Handler (zentral)
+// CLICK HANDLER
 // ══════════════════════════════════════════
 document.addEventListener('click', function(e){
     var chip = e.target.closest('.ba-action-chip');
     if(!chip) return;
     e.stopPropagation();
-    var action = chip.dataset.action;
-    var target = chip.dataset.target;
+    var action = chip.dataset.action, target = chip.dataset.target;
     if(action === 'navigate' && target && typeof Router !== 'undefined'){
         Router.navigate(target);
     } else if(target && typeof BubbleAgent !== 'undefined'){
@@ -130,22 +127,21 @@ document.addEventListener('click', function(e){
 });
 
 // ══════════════════════════════════════════
-// CSS: Chips nutzen Admin-Branding statt hardcoded Lila
+// CSS: Branding-Farbe (--ba-accent)
 // ══════════════════════════════════════════
 var css = document.createElement('style');
 css.id = 'ba-actions-global-css';
 css.textContent = [
 '.ba-action-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}',
-'.ba-action-chip{padding:6px 14px;border-radius:16px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid;transition:all .15s}',
-/* Branding-Farbe nutzen */
-'.dark .ba-action-chip{background:rgba(255,255,255,0.06);border-color:var(--ba-accent, #6366f1);color:var(--ba-accent, #a78bfa)}',
-'.dark .ba-action-chip:hover{background:rgba(255,255,255,0.12)}',
-'body:not(.dark) .ba-action-chip{background:rgba(0,0,0,0.03);border-color:var(--ba-accent, #6366f1);color:var(--ba-accent, #6366f1)}',
+'.ba-action-chip{padding:7px 16px;border-radius:20px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid;transition:all .15s;line-height:1.3}',
+'.dark .ba-action-chip{background:rgba(255,255,255,0.06);border-color:var(--ba-accent,#6366f1);color:var(--ba-accent,#a5b4fc)}',
+'.dark .ba-action-chip:hover{background:rgba(255,255,255,0.12);transform:translateY(-1px)}',
+'body:not(.dark) .ba-action-chip{background:rgba(0,0,0,0.02);border-color:var(--ba-accent,#6366f1);color:var(--ba-accent,#4f46e5)}',
 'body:not(.dark) .ba-action-chip:hover{background:rgba(0,0,0,0.06)}',
-'@media(max-width:640px){.ba-action-chip{padding:5px 10px;font-size:11px}}'
+'@media(max-width:640px){.ba-action-chip{padding:6px 12px;font-size:11px}}'
 ].join('\n');
 if(document.getElementById('ba-actions-global-css')) document.getElementById('ba-actions-global-css').remove();
 document.head.appendChild(css);
 
-console.log('[ActionsGlobal] Zentraler ##ACTIONS## Renderer geladen');
+console.log('[ActionsGlobal] v2.0 — Aggressiver DOM-Cleaner');
 })();
