@@ -1,5 +1,6 @@
 /**
- * glulando — Bubble Streaming v1.2
+ * glulando — Bubble Streaming v1.3
+ * v1.3: FIX — IntentRouter middleware (Sound-Hooks) im Streaming-Pfad ausfuehren.
  * v1.2: FIX — ##ACTIONS## wird VOR renderMarkdown extrahiert (## = MD H2 Bug).
  *        Proaktive Konfusions-Erkennung in KI-Antwort.
  * v1.1: Actions-Parser
@@ -156,12 +157,24 @@ BubbleAgent.send = async function(text){
     var msgs = this._getMsgs();
     if(msgs) msgs.innerHTML+='<div class="ba-msg ba-msg-user">'+H.esc(text)+'</div>';
     this._scrollToBottom(msgs);
+
+    // v1.3: Middleware BEFORE (triggert Sound-Hooks wie BubbleSound.play('send'))
+    if(typeof IntentRouter!=='undefined'){
+        IntentRouter.runMiddleware('before', text, {page:location.pathname});
+    }
+
     this.setState('thinking');
     this._sending = true;
 
     try {
-        await streamMessage(text, msgs);
+        var result = await streamMessage(text, msgs);
         this.setState('speaking');
+
+        // v1.3: Middleware AFTER (triggert Sound-Hooks wie BubbleSound.play('receive'))
+        if(typeof IntentRouter!=='undefined'){
+            IntentRouter.runMiddleware('after', text, {response:{message:result?.content||''}});
+        }
+
         setTimeout(function(){ BubbleAgent.setState('idle'); },1500);
     } catch(err){
         console.warn('[Stream] Fallback:', err.message);
@@ -204,5 +217,5 @@ document.addEventListener('click', function(e){
     else if(target) BubbleAgent.send(target);
 });
 
-console.log('[Streaming] v1.2 — Actions VOR Markdown');
+console.log('[Streaming] v1.3 — Middleware/Sound-Hooks im Stream-Pfad');
 })();
