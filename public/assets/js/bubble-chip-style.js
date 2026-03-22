@@ -1,8 +1,8 @@
 /**
- * glulando — Bubble Chip Style Patch v1.1
- * v1.1: FIX — History-Chips enhancen + Plus-Button z-index fix
- * Macht Vorschlags-Chips in KI-Antworten klickbar + Branding-Farbe.
- * 20260322-v002
+ * glulando — Bubble Chip Style v1.2
+ * v1.2: FIX — In-Place-Styling statt replaceWith (alle Chips klickbar)
+ *        FIX — Plus-Button z-index + visibility
+ * 20260322-v003
  */
 (function(){
 if(typeof BubbleAgent==='undefined')return;
@@ -10,7 +10,6 @@ if(typeof BubbleAgent==='undefined')return;
 function getColor(){
     return BubbleAgent.coach?.chatColor||BubbleAgent.coach?.color||'#6366f1';
 }
-
 function hexToRgba(hex,a){
     if(!hex||hex.length<7)return 'rgba(99,102,241,'+a+')';
     var n=parseInt(hex.replace('#',''),16);
@@ -25,69 +24,79 @@ function enhanceChips(msgEl){
 
     // 1) <a> Links
     msgEl.querySelectorAll('a').forEach(function(a){
-        styleAsChip(a,color);
-        if(!a.href||a.href.indexOf('http')!==0){
-            a.addEventListener('click',function(e){ e.preventDefault(); BubbleAgent.send(a.textContent.trim()); });
-        }
+        if(a.dataset.chip)return;
+        makeChip(a,color,a.textContent.trim());
     });
 
     // 2) Inline <code>
     msgEl.querySelectorAll('code').forEach(function(c){
-        if(c.parentElement.tagName==='PRE')return;
-        styleAsChip(c,color);c.style.cursor='pointer';
-        c.addEventListener('click',function(){ BubbleAgent.send(c.textContent.trim()); });
+        if(c.parentElement.tagName==='PRE'||c.dataset.chip)return;
+        makeChip(c,color,c.textContent.trim());
     });
 
-    // 3) <li> mit kurzem Text
-    msgEl.querySelectorAll('li').forEach(function(li){
+    // 3) <li> — ALLE sammeln, dann in-place stylen (kein replaceWith!)
+    var allLi=Array.from(msgEl.querySelectorAll('li'));
+    allLi.forEach(function(li){
+        if(li.dataset.chip)return;
         var text=li.textContent.trim();
-        if(text.length<3||text.length>80)return;
-        if(li.querySelector('ul,ol,pre,table'))return;
-        convertToChip(li,color);
+        if(text.length<3||text.length>100)return;
+        if(li.querySelector('ul,ol,pre,table,img'))return;
+        makeChip(li,color,text);
+        // UL/OL Bullets entfernen
+        li.style.listStyle='none';
+        var parent=li.parentElement;
+        if(parent&&(parent.tagName==='UL'||parent.tagName==='OL')){
+            parent.style.listStyle='none';
+            parent.style.padding='0';
+            parent.style.margin='0';
+        }
     });
 
-    // 4) <button> Elemente (die nicht schon Chip-Buttons sind)
+    // 4) <button> (nicht schon gechipt)
     msgEl.querySelectorAll('button:not([data-chip])').forEach(function(btn){
-        styleAsChip(btn,color); btn.dataset.chip='1';
-        if(!btn.onclick){
-            btn.addEventListener('click',function(e){ e.preventDefault(); BubbleAgent.send(btn.textContent.trim()); });
-        }
-    });
-
-    // 5) Kurze Paragraphen mit Emoji-Prefix (Vorschlaege)
-    var ps=msgEl.querySelectorAll('p');
-    Array.from(ps).slice(-4).forEach(function(p){
-        var text=p.textContent.trim();
-        if(text.length>=5&&text.length<=80&&!p.querySelector('img,table,pre')){
-            var isAction=/^[\u{1F300}-\u{1FAD6}\u{2600}-\u{27BF}\u{FE00}-\u{FEFF}\u{1F900}-\u{1F9FF}\u2022\u25CF\u25CB\u2713\u2714\u2611\u27A4\u25B6\uD83D]/u.test(text);
-            if(isAction) convertToChip(p,color);
-        }
+        makeChip(btn,color,btn.textContent.trim());
     });
 }
 
-function styleAsChip(el,color){
-    el.style.cssText='display:inline-block;padding:6px 14px;border-radius:20px;border:1px solid '+color+';background:'+hexToRgba(color,0.1)+';color:'+color+';font-size:13px;font-weight:500;cursor:pointer;transition:all .2s;text-decoration:none;margin:2px 0;';
-    el.addEventListener('mouseenter',function(){el.style.background=hexToRgba(color,0.22);});
-    el.addEventListener('mouseleave',function(){el.style.background=hexToRgba(color,0.1);});
+/** In-Place: Element wird NICHT ersetzt, nur gestylt + klickbar */
+function makeChip(el,color,text){
+    el.dataset.chip='1';
+    el.style.display='inline-block';
+    el.style.padding='7px 16px';
+    el.style.borderRadius='20px';
+    el.style.border='1px solid '+color;
+    el.style.background=hexToRgba(color,0.1);
+    el.style.color=color;
+    el.style.fontSize='13px';
+    el.style.fontWeight='500';
+    el.style.cursor='pointer';
+    el.style.transition='all .2s';
+    el.style.textDecoration='none';
+    el.style.margin='4px 0';
+    el.style.fontFamily='inherit';
+    el.style.textAlign='left';
+    el.style.width='fit-content';
+
+    el.addEventListener('mouseenter',function(){
+        el.style.background=hexToRgba(color,0.25);
+        el.style.transform='translateY(-1px)';
+    });
+    el.addEventListener('mouseleave',function(){
+        el.style.background=hexToRgba(color,0.1);
+        el.style.transform='';
+    });
+    el.addEventListener('click',function(e){
+        e.preventDefault();
+        e.stopPropagation();
+        if(text)BubbleAgent.send(text);
+    });
 }
 
-function convertToChip(el,color){
-    var text=el.textContent.trim();
-    var chip=document.createElement('button');
-    chip.textContent=text; chip.dataset.chip='1';
-    chip.style.cssText='display:block;width:fit-content;padding:7px 16px;border-radius:20px;border:1px solid '+color+';background:'+hexToRgba(color,0.1)+';color:'+color+';font-size:13px;font-weight:500;cursor:pointer;transition:all .2s;margin:4px 0;text-align:left;font-family:inherit;';
-    chip.addEventListener('mouseenter',function(){chip.style.background=hexToRgba(color,0.22);});
-    chip.addEventListener('mouseleave',function(){chip.style.background=hexToRgba(color,0.1);});
-    chip.addEventListener('click',function(){ BubbleAgent.send(text); });
-    el.replaceWith(chip);
-}
-
-/** Scannt alle noch nicht enhanceten AI-Messages */
 function scanAll(){
     document.querySelectorAll('.ba-msg-ai:not([data-chips-enhanced]):not(.ba-typing)').forEach(enhanceChips);
 }
 
-// Observer: Neue Nodes + innerHTML-Updates
+// Observer
 var obs=new MutationObserver(function(muts){
     var shouldScan=false;
     for(var i=0;i<muts.length;i++){
@@ -102,26 +111,22 @@ var obs=new MutationObserver(function(muts){
             }
         }
     }
-    if(shouldScan) setTimeout(scanAll,200);
+    if(shouldScan)setTimeout(scanAll,200);
 });
 obs.observe(document.body,{childList:true,subtree:true});
 
-// Wiederholtes Scannen: History-Messages kommen oft verzoegert
-var _scanCount=0;
-var _scanInterval=setInterval(function(){
-    scanAll();
-    _scanCount++;
-    if(_scanCount>=10) clearInterval(_scanInterval);
-},1000);
+// Periodisch scannen fuer History-Messages
+var _sc=0;
+var _si=setInterval(function(){scanAll();if(++_sc>=10)clearInterval(_si)},1000);
 
-// CSS: Plus-Button z-index fix + Light-Mode
+// CSS: Plus-Button + Topbar fix
 var css=document.createElement('style');
 css.id='ba-chip-style-css';
 css.textContent=[
-    '.ba-topbar-home{z-index:20!important;pointer-events:auto!important;position:absolute!important}',
+    '.ba-topbar-home{z-index:20!important;pointer-events:auto!important}',
     '.ba-topbar-home>*{pointer-events:auto!important}',
-    '#ba-quick-toggle{position:relative;z-index:21!important}',
-    'body:not(.dark) .ba-msg-ai button[data-chip]{color:var(--primary,#6366f1)!important}'
+    '#ba-quick-toggle{position:relative!important;z-index:21!important;display:flex!important}',
+    'body:not(.dark) [data-chip]{color:var(--primary,#6366f1)!important}'
 ].join('\n');
 if(document.getElementById('ba-chip-style-css'))document.getElementById('ba-chip-style-css').remove();
 document.head.appendChild(css);
