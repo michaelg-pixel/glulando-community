@@ -1,35 +1,36 @@
 /**
- * glulando — Widget Click Navigation + Chips Hide v1.2
- * v1.2: Kurse-Route entfernt (Widget existiert nicht mehr)
- * v1.1: Chips-Leiste komplett ausblenden, Widgets klickbar machen
+ * glulando — Widget Click Navigation + Chips Hide v1.3
+ * v1.3: Neue Widgets: revenue, online, funnels, leads
+ * v1.2: Kurse-Route entfernt
  */
 (function(){
   if(typeof BubbleAgent==='undefined') return;
 
-  // === 1. CHIPS KOMPLETT AUSBLENDEN ===
   BubbleAgent.renderHomeChips = function(){
     var el = document.getElementById('ba-home-chips');
-    if(el){
-      el.innerHTML = '';
-      el.style.display = 'none';
-    }
+    if(el){ el.innerHTML = ''; el.style.display = 'none'; }
   };
 
-  // === 2. WIDGET-KLICK-NAVIGATION ===
   var WIDGET_ROUTES = {
     credits:  '/admin/credits',
     members:  '/admin/members',
+    revenue:  '/admin/credits',
+    online:   '/admin/members',
+    funnels:  '/admin/funnels',
+    leads:    '/admin/members',
     support:  '/admin/support',
     posts:    '/feed',
-    chats:    '/chat'
   };
 
   var WIDGET_ROUTES_MEMBER = {
     credits:  '/credits',
     members:  '/feed',
+    revenue:  '/credits',
+    online:   '/feed',
+    funnels:  '/feed',
+    leads:    '/feed',
     support:  '/support',
     posts:    '/feed',
-    chats:    '/chat'
   };
 
   function getRoutes(){
@@ -38,15 +39,12 @@
       ? WIDGET_ROUTES : WIDGET_ROUTES_MEMBER;
   }
 
-  // Patch: Widget-Grid bekommt Click-Handler
   if(typeof HomeWidgets !== 'undefined'){
     var _origBindEvents = HomeWidgets.bindEvents.bind(HomeWidgets);
     HomeWidgets.bindEvents = function(){
       _origBindEvents();
-
       var grid = document.getElementById('bw-grid');
       if(!grid) return;
-
       grid.addEventListener('click', function(e){
         if(e.target.closest('.bw-box-remove')) return;
         var box = e.target.closest('.bw-box');
@@ -54,23 +52,19 @@
         var type = box.dataset.type;
         var routes = getRoutes();
         var route = routes[type];
-        if(route && typeof Router !== 'undefined'){
-          Router.navigate(route);
-        }
+        if(route && typeof Router !== 'undefined') Router.navigate(route);
       });
     };
 
     var _origRenderGrid = HomeWidgets.renderGrid.bind(HomeWidgets);
     HomeWidgets.renderGrid = async function(){
       await _origRenderGrid();
-      var boxes = document.querySelectorAll('.bw-box');
-      boxes.forEach(function(box){
+      document.querySelectorAll('.bw-box').forEach(function(box){
         box.style.cursor = 'pointer';
       });
     };
   }
 
-  // === 3. CSS: Widget Hover-Feedback ===
   var style = document.createElement('style');
   style.id = 'bw-click-nav-css';
   style.textContent = [
@@ -91,5 +85,4 @@
     '}'
   ].join('\n');
   document.head.appendChild(style);
-
 })();
