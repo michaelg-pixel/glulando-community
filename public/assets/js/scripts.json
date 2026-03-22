@@ -1,5 +1,5 @@
 {
-  "version": "20260322-v468",
+  "version": "20260322-v469",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-stubs.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -77,6 +77,8 @@
     "core-intent-router.js",
     "core-intent-handlers.js",
     "core-send-pipeline.js",
+
+    "bubble-auth-guard.js",
 
     "bubble-security.js",
     "bubble-wow-effects.js",
