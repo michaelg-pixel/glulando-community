@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Bubble Routes v14
+ * glulando — Bubble Routes v15
+ * v15: + createPost + listSpaces (KI postet direkt in Community)
  * v14: + Admin Bubble Actions (Posts loeschen/pinnen, Kommentare loeschen)
- * v13: + Chat loeschen + Emoji-Reaktionen
  */
 
 use Glulando\Controllers\BubbleConfigController;
@@ -59,8 +59,10 @@ return function ($router) {
         $r->get('/autopilot/status', [AutopilotController::class, 'status']);
         $r->get('/autopilot/report', [AutopilotController::class, 'report']);
 
-        // v14: Admin Bubble Actions — Posts + Kommentare via Bubble verwalten
+        // Admin Bubble Actions — Posts + Kommentare via Bubble verwalten
+        $r->get('/bubble/actions/spaces', [BubbleAdminActionsController::class, 'listSpaces']);
         $r->get('/bubble/actions/posts', [BubbleAdminActionsController::class, 'listPosts']);
+        $r->post('/bubble/actions/posts', [BubbleAdminActionsController::class, 'createPost']);
         $r->delete('/bubble/actions/posts/{id}', [BubbleAdminActionsController::class, 'deletePost']);
         $r->patch('/bubble/actions/posts/{id}/pin', [BubbleAdminActionsController::class, 'togglePin']);
         $r->delete('/bubble/actions/comments/{id}', [BubbleAdminActionsController::class, 'deleteComment']);
