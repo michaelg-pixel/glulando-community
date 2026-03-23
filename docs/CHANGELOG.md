@@ -2,6 +2,82 @@
 
 ---
 
+## 23. Maerz 2026 — Vision Dual-Provider + BubbleConfigController Restore + RAG-Speicherung
+
+> Bild-Upload im KI-Chat komplett repariert und erweitert: Dual-Provider (Gemini + OpenAI Fallback),
+> automatische RAG-Speicherung mit Schutzmechanismen, Client-Side Resize.
+> BubbleConfigController war zerstoert — komplett wiederhergestellt.
+> 3 PHP-Dateien neu, 2 PHP-Dateien wiederhergestellt/aktualisiert, 1 JS-Datei gefixt, scripts.json v558 → v560.
+
+---
+
+### Vision Dual-Provider (Gemini + OpenAI Fallback)
+
+**Dateien:** `VisionAnalysisService.php` (NEU), `BubbleVisionController.php` (NEU)
+
+- Neuer Service: versucht erst Gemini, bei Fehler/Quota automatisch OpenAI GPT-4o-mini
+- Keys werden ueber `webapp_api_integrations` + `EncryptionService` geladen
+- Fallback auf `.env` wenn DB-Keys fehlen
+- Detailliertes Error-Logging welcher Provider warum fehlschlug
+- Eigener schlanker Controller statt riesigem BubbleChatController
+
+### Vision → RAG: Bild-Analysen dauerhaft in Wissensdatenbank
+
+**Dateien:** `BubbleVisionController.php` (v1.0 → v1.2)
+
+- Jede Bild-Analyse wird automatisch in Qdrant/RAG indexiert
+- KI kann bei zukuenftigen Chats auf alle bisherigen Analysen zugreifen
+- **3 Schutzmechanismen gegen Datenmuell:**
+  - Nur Admin-Analysen (Member-Uploads = persoenlich, kein Wissen)
+  - Qualitaetsfilter: min 200 Zeichen, keine Fehler/Entschuldigungen
+  - Max 50 Vision-Eintraege pro Webapp (aelteste werden rotiert)
+- RAG-Limit: 100 Quellen gesamt pro Webapp (manuell + Vision zusammen)
+
+### BubbleConfigController RESTORED
+
+**Dateien:** `BubbleConfigController.php` (ZERSTOERT → v2.8 wiederhergestellt)
+
+- **Root Cause:** Datei war nur 542 Bytes — nur ein Code-Fragment ohne <?php, ohne class
+- Komplett aus Chat-History rekonstruiert (getConfig, getHistory, getSettings, updateSettings, uploadAvatar, removeAvatar, trackProductClick, getKeywords, learnKeyword)
+- Alle `/bubble/config`, `/bubble/history`, `/bubble/keywords` Endpoints wieder funktional
+
+### Frontend Vision Fix (member-agent-vision.js)
+
+**Dateien:** `member-agent-vision.js` (v1.0 → v1.2)
+
+- **Bug 1:** Falsche URL `/api/v1/agent/chat/image` → richtig: `/api/v1/bubble/message-with-image`
+- **Bug 2:** FormData gesendet, Backend erwartet JSON mit `image_base64` + `media_type`
+- **Bug 3:** Response-Feld `data.response` → richtig: `data.data.message`
+- v1.2: Client-Side Resize (max 1200px, JPEG 0.75 Qualitaet) gegen 502 Payload-Limit
+- Bessere Fehlerbehandlung — zeigt Server-Fehlermeldung statt "verschwindet einfach"
+
+### Bubble Routes v18
+
+**Dateien:** `routes-bubble.php` (v17 → v18)
+
+- Vision-Route von `BubbleChatController::messageWithImage` auf neuen `BubbleVisionController::messageWithImage` umgeleitet
+- Import fuer `BubbleVisionController` hinzugefuegt
+
+### Gemini Quota Problem identifiziert
+
+- Gemini Free Tier komplett aufgebraucht (Quota exceeded)
+- Durch Dual-Provider geloest: OpenAI uebernimmt automatisch
+- Bild-Analyse laeuft jetzt zuverlaessig ueber GPT-4o-mini
+
+### Dateien-Uebersicht (23.03.2026)
+
+**PHP Neu (2):** `VisionAnalysisService.php`, `BubbleVisionController.php`
+
+**PHP Wiederhergestellt (1):** `BubbleConfigController.php` (v2.8 — war zerstoert)
+
+**PHP Aktualisiert (1):** `routes-bubble.php` (v18)
+
+**JS Aktualisiert (1):** `member-agent-vision.js` (v1.2 — URL + Format + Resize Fix)
+
+**scripts.json:** v558 → v560
+
+---
+
 ## 22. Maerz 2026 — KI-Bubble UX Overhaul + Streaming + Security
 
 > Bubble Fullscreen UX komplett ueberarbeitet: Streaming-Antworten, Security-Layer,
