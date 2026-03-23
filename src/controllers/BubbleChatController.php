@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v3.6
+ * glulando.de — Bubble Chat Controller v3.7
+ * v3.7: FIX — buildPrompt() zeigt webapp_credits fuer Admins
+ *       Admin hat user_credits=0, Credits laufen ueber webapp_credits
  * v3.6: silent context types (admin_home_greeting, admin_explore) werden
  *       nicht in der Chat-History gespeichert — verhindert Prompt-Leak im UI
  */
@@ -302,7 +304,11 @@ class BubbleChatController
         $un       = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$userId]);
         $userName = $un->first_name ?? ($un->name ?? 'User');
         $p[] = "Sprichst mit: ".$userName.($isAdmin?" (Admin)":"").". Mit Namen ansprechen.";
-        $p[] = "Credits: ".$this->credits->getBalance($userId,$wid);
+        // v3.7: FIX — Admins haben user_credits=0, Credits laufen ueber webapp_credits
+        $creditBalance = $isAdmin
+            ? $this->credits->getWebappBalance($wid)
+            : $this->credits->getBalance($userId, $wid);
+        $p[] = "Credits verfuegbar: ".$creditBalance;
         $p[] = $this->getTimeBlock();
         $p[] = $isAdmin
             ? "REGELN:\n- Kurz, Chat-Format.\n- Nutze Plattform-Daten + Seiteninhalt.\n- Exakte Zahlen bei Statistik.\n- Proaktiv naechste Schritte vorschlagen.\n- GEDAECHTNIS: [MEMORY:Key:Value] max 1/Antwort.\n- AKTIONEN: ##ACTIONS##[{\"label\":\"...\",\"action\":\"navigate|followup\",\"target\":\"...\"}]##ACTIONS##"
