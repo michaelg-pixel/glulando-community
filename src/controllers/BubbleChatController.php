@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v3.7
+ * glulando.de — Bubble Chat Controller v3.8
+ * v3.8: FIX — getTimeBlock() liefert zeitgerechte Gruss-Anweisung (kein "Guten Morgen" am Mittag)
  * v3.7: FIX — buildPrompt() zeigt webapp_credits fuer Admins
  *       Admin hat user_credits=0, Credits laufen ueber webapp_credits
  * v3.6: silent context types (admin_home_greeting, admin_explore) werden
@@ -270,12 +271,23 @@ class BubbleChatController
         } catch (\Exception $e) { return ''; }
     }
 
+    /**
+     * v3.8: Liefert Zeitblock + explizite Gruss-Anweisung basierend auf Tageszeit
+     */
     private function getTimeBlock(): string
     {
         $days   = ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'];
         $months = ['Januar','Februar','Maerz','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
         $now    = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
-        return "ZEIT: ".$days[(int)$now->format('w')].", ".$now->format('d').". ".$months[(int)$now->format('n')-1]." ".$now->format('Y, H:i')." (Europe/Berlin)";
+        $h      = (int)$now->format('H');
+
+        if ($h >= 5 && $h < 11)       $greet = 'Guten Morgen';
+        elseif ($h >= 11 && $h < 14)  $greet = 'Guten Mittag';
+        elseif ($h >= 14 && $h < 18)  $greet = 'Guten Nachmittag';
+        elseif ($h >= 18 && $h < 23)  $greet = 'Guten Abend';
+        else                           $greet = 'Hallo';
+
+        return "ZEIT: ".$days[(int)$now->format('w')].", ".$now->format('d').". ".$months[(int)$now->format('n')-1]." ".$now->format('Y, H:i')." (Europe/Berlin)\nWenn du gruessen musst, verwende genau: \"{$greet}\"";
     }
 
     private function buildPrompt(array $coach, int $userId, int $wid, array $mood, ?array $rec, string $buddyBlock, string $msg, string $lang='de', string $intentHint='', string $userRole='member'): string
