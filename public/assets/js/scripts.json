@@ -1,5 +1,5 @@
 {
-  "version": "20260323-v566",
+  "version": "20260323-v567",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -137,6 +137,7 @@
     "sidebar-autopin.js",
     "sidebar-bubble-patch.js",
     "sidebar-funnel-patch.js",
+    "sidebar-help-patch.js",
     "sidebar-label-edit.js",
     "sidebar-patches.js",
     "space-debounce-patch.js",
