@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v1.6
+ * glulando — Admin Core Routes v1.7
+ * v1.7: + POST /members/{id}/ai-push (MemberInsightController::aiPush)
  * v1.6: + GET /members/{id}/insight (MemberInsightController)
  * v1.5: + GET /intelligence (AdminIntelligenceController)
  */
@@ -40,6 +41,7 @@ return function ($r) {
 
     $r->get('/members/{id}/detail', [MemberDetailController::class, 'detail']);
     $r->get('/members/{id}/insight', [MemberInsightController::class, 'insight']);
+    $r->post('/members/{id}/ai-push', [MemberInsightController::class, 'aiPush']);
     $r->get('/members/{id}/avv-download', [AdminMemberExtController::class, 'avvDownload']);
     $r->post('/members/{id}/login-as', [AdminMemberExtController::class, 'loginAsMember']);
     $r->post('/members/{id}/credits', [MemberActionsController::class, 'adjustCredits']);
