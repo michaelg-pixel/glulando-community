@@ -1,12 +1,9 @@
 <?php
 /**
- * glulando.de — Auth Controller v2.4
- * 
- * UPDATE 18.03.2026 (v2.4):
- * - register() + signupAdmin(): Referral-Tracking (gl_ref cookie → referred_by_affiliate_id + registration_ip)
- *
- * UPDATE 18.03.2026 (v2.3):
- * - signupAdmin() erstellt AV-Verträge (TOS + Data Processing) via ContractHelper
+ * glulando.de — Auth Controller v2.5
+ * v2.5: gender-Feld in updateMe() + sanitizeUser() + me()
+ * v2.4: Referral-Tracking (gl_ref cookie)
+ * v2.3: signupAdmin() AV-Verträge via ContractHelper
  */
 
 namespace Glulando\Controllers;
@@ -58,9 +55,7 @@ class AuthController
             [$webapp->tenant_id, strtolower(trim($input['email'])), $this->auth->hashPassword($input['password']), $name, $firstName, $lastName]
         );
 
-        // Referral-Tracking: gl_ref cookie → affiliate zuordnen
         $this->trackReferral($userId);
-
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, detected_via) VALUES (?, 'explorer', 'registration')", [$userId]);
         $this->db->insert("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, 10, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + 10", [$userId, $webapp->id]);
         $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at) VALUES (?, ?, 10, 'launch_bonus', 'Willkommens-Bonus: 10 Gratis-Credits', 10, NOW())", [$userId, $webapp->id]);
@@ -231,7 +226,6 @@ class AuthController
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, niche, detected_via) VALUES (?, 'business_builder', ?, 'registration')", [$userId, $niche]);
 
-        // Referral-Tracking: gl_ref cookie → affiliate zuordnen
         $this->trackReferral($userId);
 
         $signupCredits = 50;
@@ -277,38 +271,22 @@ class AuthController
         $features = $flags;
 
         if ($isMember && $webapp) {
-            $wid = $webapp->id;
-            $uid = $user->id;
-            $isPaid = ($user->access_level !== 'free');
-
+            $wid = $webapp->id; $uid = $user->id; $isPaid = ($user->access_level !== 'free');
             $hasCourses = false;
             if (!empty($flags['video_courses'])) {
-                if ($isPaid) {
-                    $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published'", [$wid]);
-                    $hasCourses = $cnt && (int)$cnt->cnt > 0;
-                } else {
-                    $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published' AND (access_level = 'free' OR access_level IS NULL)", [$wid]);
-                    $hasCourses = $cnt && (int)$cnt->cnt > 0;
-                }
+                $cnt = $isPaid
+                    ? $this->db->queryOne("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published'", [$wid])
+                    : $this->db->queryOne("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published' AND (access_level = 'free' OR access_level IS NULL)", [$wid]);
+                $hasCourses = $cnt && (int)$cnt->cnt > 0;
             }
-
             $hasWebinars = false;
-            if (!empty($flags['webinars'])) {
-                $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM webinars WHERE webapp_id = ? AND status = 'published'", [$wid]);
-                $hasWebinars = $cnt && (int)$cnt->cnt > 0;
-            }
-
+            if (!empty($flags['webinars'])) { $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM webinars WHERE webapp_id = ? AND status = 'published'", [$wid]); $hasWebinars = $cnt && (int)$cnt->cnt > 0; }
             $hasCommunity = false;
             if (!empty($flags['community_feed'])) {
                 if ($isPaid) { $hasCommunity = true; }
-                else {
-                    $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts WHERE user_id = ? AND webapp_id = ?", [$uid, $wid]);
-                    $hasCommunity = $cnt && (int)$cnt->cnt > 0;
-                }
+                else { $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts WHERE user_id = ? AND webapp_id = ?", [$uid, $wid]); $hasCommunity = $cnt && (int)$cnt->cnt > 0; }
             }
-
             $hasCredits = (int)($credits->balance ?? 0) > 0 || (int)($credits->total_purchased ?? 0) > 0;
-
             $features = [
                 'community' => $hasCommunity, 'courses' => $hasCourses, 'webinars' => $hasWebinars,
                 'member_credits' => $hasCredits, 'member_support' => !empty($flags['support_system']),
@@ -323,12 +301,12 @@ class AuthController
         }
 
         Response::success([
-            'user' => $this->sanitizeUser($user),
-            'tenant' => $tenant ? ['id' => $tenant->id, 'name' => $tenant->name, 'subdomain' => $tenant->subdomain, 'plan' => $tenant->plan, 'status' => $tenant->status, 'primary_color' => $tenant->primary_color, 'logo_url' => $tenant->logo_url ?? null, 'dark_mode' => (bool) ($tenant->dark_mode_default ?? false)] : null,
-            'webapp' => $webapp ? ['id' => $webapp->id, 'name' => $webapp->name, 'subdomain' => $webapp->subdomain, 'niche' => $webapp->niche, 'logo_url' => $webapp->logo_url ?? null, 'primary_color' => $webapp->primary_color ?? null] : null,
-            'credits' => ['balance' => (int) ($credits->balance ?? 0), 'total_purchased' => (int) ($credits->total_purchased ?? 0), 'total_used' => (int) ($credits->total_used ?? 0)],
-            'intent' => $intent ? ['type' => $intent->intent, 'niche' => $intent->niche, 'level' => $intent->experience_level, 'monthly_goal' => $intent->monthly_goal_eur, 'onboarding_done' => (bool) $intent->onboarding_completed, 'onboarding_step' => (int) $intent->onboarding_step, 'first_quick_win' => $intent->first_quick_win_at ? true : false] : null,
-            'features' => $features,
+            'user'    => $this->sanitizeUser($user),
+            'tenant'  => $tenant ? ['id'=>$tenant->id,'name'=>$tenant->name,'subdomain'=>$tenant->subdomain,'plan'=>$tenant->plan,'status'=>$tenant->status,'primary_color'=>$tenant->primary_color,'logo_url'=>$tenant->logo_url??null,'dark_mode'=>(bool)($tenant->dark_mode_default??false)] : null,
+            'webapp'  => $webapp ? ['id'=>$webapp->id,'name'=>$webapp->name,'subdomain'=>$webapp->subdomain,'niche'=>$webapp->niche,'logo_url'=>$webapp->logo_url??null,'primary_color'=>$webapp->primary_color??null] : null,
+            'credits' => ['balance'=>(int)($credits->balance??0),'total_purchased'=>(int)($credits->total_purchased??0),'total_used'=>(int)($credits->total_used??0)],
+            'intent'  => $intent ? ['type'=>$intent->intent,'niche'=>$intent->niche,'level'=>$intent->experience_level,'monthly_goal'=>$intent->monthly_goal_eur,'onboarding_done'=>(bool)$intent->onboarding_completed,'onboarding_step'=>(int)$intent->onboarding_step,'first_quick_win'=>$intent->first_quick_win_at?true:false] : null,
+            'features'=> $features,
         ]);
     }
 
@@ -345,6 +323,15 @@ class AuthController
         if (isset($input['last_name'])) { $updates[] = 'last_name = ?'; $values[] = trim($input['last_name']); }
         if (isset($input['avatar_url'])) { $updates[] = 'avatar_url = ?'; $values[] = $input['avatar_url']; }
         if (isset($input['dark_mode'])) { $updates[] = 'dark_mode = ?'; $values[] = $input['dark_mode'] ? 1 : 0; }
+
+        // v2.5: Gender-Update (male / female / diverse / '' = NULL)
+        if (array_key_exists('gender', $input)) {
+            $g = $input['gender'];
+            if (in_array($g, ['male', 'female', 'diverse', '', null], true)) {
+                $updates[] = 'gender = ?';
+                $values[] = (in_array($g, ['', null], true)) ? null : $g;
+            }
+        }
 
         if (!empty($input['new_password'])) {
             if (empty($input['current_password'])) Response::error('Aktuelles Passwort ist erforderlich', 422);
@@ -365,32 +352,17 @@ class AuthController
     // HELPERS
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * Track referral from gl_ref cookie.
-     * Sets referred_by_affiliate_id + registration_ip on user.
-     */
     private function trackReferral(int $userId): void
     {
         $promoCode = $_COOKIE['gl_ref'] ?? null;
         if (!$promoCode) return;
-
         try {
-            $affiliate = $this->db->query(
-                "SELECT id FROM affiliates WHERE promo_code = ? AND status = 'active'", [$promoCode]
-            );
+            $affiliate = $this->db->query("SELECT id FROM affiliates WHERE promo_code = ? AND status = 'active'", [$promoCode]);
             if (empty($affiliate)) return;
-
             $ip = $_SERVER['REMOTE_ADDR'] ?? '';
-            $this->db->execute(
-                "UPDATE users SET referred_by_affiliate_id = ?, registration_ip = ? WHERE id = ?",
-                [$affiliate[0]->id, $ip, $userId]
-            );
-
-            // Clear cookie after tracking (one-time use)
+            $this->db->execute("UPDATE users SET referred_by_affiliate_id = ?, registration_ip = ? WHERE id = ?", [$affiliate[0]->id, $ip, $userId]);
             setcookie('gl_ref', '', time() - 3600, '/', '.glulando.de', true, true);
-        } catch (\Exception $e) {
-            error_log("Referral tracking failed for user {$userId}: " . $e->getMessage());
-        }
+        } catch (\Exception $e) { error_log("Referral tracking failed for user {$userId}: " . $e->getMessage()); }
     }
 
     private function getJsonInput(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
@@ -402,9 +374,24 @@ class AuthController
         setcookie('gl_refresh', $token, ['expires' => time() + $cookieTtl, 'path' => $config['cookie']['path'], 'httponly' => $config['cookie']['httponly'], 'secure' => $config['cookie']['secure'], 'samesite' => $config['cookie']['samesite']]);
     }
 
+    // v2.5: gender-Feld in sanitizeUser
     private function sanitizeUser(object $user): array
     {
-        return ['id' => $user->id, 'name' => $user->name, 'first_name' => $user->first_name ?? null, 'last_name' => $user->last_name ?? null, 'email' => $user->email, 'role' => $user->role, 'access_level' => $user->access_level, 'status' => $user->status ?? 'active', 'avatar_url' => $user->avatar_url ?? null, 'dark_mode' => (bool) ($user->dark_mode ?? false), 'onboarding_completed' => (bool) ($user->onboarding_completed ?? false), 'created_at' => $user->created_at];
+        return [
+            'id'                   => $user->id,
+            'name'                 => $user->name,
+            'first_name'           => $user->first_name ?? null,
+            'last_name'            => $user->last_name ?? null,
+            'email'                => $user->email,
+            'role'                 => $user->role,
+            'access_level'         => $user->access_level,
+            'status'               => $user->status ?? 'active',
+            'avatar_url'           => $user->avatar_url ?? null,
+            'gender'               => $user->gender ?? null,
+            'dark_mode'            => (bool) ($user->dark_mode ?? false),
+            'onboarding_completed' => (bool) ($user->onboarding_completed ?? false),
+            'created_at'           => $user->created_at,
+        ];
     }
 
     private function buildResetEmailHtml(string $userName, string $resetUrl): string
