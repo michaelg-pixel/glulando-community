@@ -1,8 +1,8 @@
 /**
- * glulando — Admin Home (Chat-First) v3.1
- * v3.1: Fix height — fill parent instead of viewport calc, override page-content padding
- * v3.0: Matches mockup layout
- * Route: /admin/home
+ * glulando — Admin Home (Chat-First) v3.2
+ * v3.2: BUG FIX — sendMsg nutzt parseAndRenderActions() für ##ACTIONS##-Chips
+ *       + Credit-Feedback nach KI-Antwort
+ *       + IntentRouter.execute() für lokale Intents
  */
 (function() {
 if (typeof Router === 'undefined') return;
@@ -22,14 +22,13 @@ Router.add('/admin/home', async function(params, el) {
         ? [{l:'Starten',m:'Was kann ich alles machen?'},{l:'Kurs erstellen',m:'Kurs erstellen'},{l:'Member einladen',m:'Member einladen'},{l:'Funnel bauen',m:'Funnel erstellen'},{l:'Analytics',m:'Analytics anzeigen'}]
         : [{l:'Meine Kurse',m:'Zeig mir meine Kurse'},{l:'Community',m:'Community oeffnen'},{l:'Fortschritt',m:'Wie ist mein Fortschritt?'}];
 
-    // Override page-content to fill height without padding
     el.style.cssText = 'padding:0!important;margin:0!important;height:calc(100vh - 56px)!important;height:calc(100dvh - 56px)!important;overflow:hidden!important;display:flex!important;flex-direction:column!important;';
 
     el.innerHTML =
         '<div id="ah-wrap">' +
             '<div id="ah-bar"><span id="ah-title">' + H.esc(coach.name) + '</span><span id="ah-status">Online</span></div>' +
             '<div id="ah-msgs">' +
-                '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">Willkommen ' + H.esc(userName) + '! Ich bin dein KI-Assistent. Was moechtest du als erstes machen?' +
+                '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">Willkommen ' + H.esc(userName) + '! Ich bin dein KI-Assistent. Was m&ouml;chtest du als erstes machen?' +
                 '<div class="ah-actions"><button class="ah-act ah-act-p" data-msg="Ersten Kurs erstellen">Ersten Kurs erstellen</button><button class="ah-act" data-msg="Plattform erkunden">Plattform erkunden</button></div></div></div>' +
             '</div>' +
             '<div id="ah-bottom">' +
@@ -42,7 +41,7 @@ Router.add('/admin/home', async function(params, el) {
 
     injectCSS();
     startWave();
-    bindEvents(coach);
+    bindEvents();
     hideBubble();
     document.getElementById('ah-input')?.focus();
 }, { auth: true, admin: true });
@@ -74,7 +73,7 @@ function injectCSS() {
         '.dark .ah-msg-u .ah-bub{background:#f97316}',
         'body:not(.dark) .ah-msg-u .ah-bub{background:#1E40AF}',
         '.ah-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}',
-        '.ah-act{padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;border:none;transition:all .2s}',
+        '.ah-act{padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;border:none;transition:all .2s;touch-action:manipulation}',
         '.ah-act-p{color:#fff}.dark .ah-act-p{background:#f97316}body:not(.dark) .ah-act-p{background:#1E40AF}',
         '.dark .ah-act:not(.ah-act-p){background:rgba(255,255,255,0.08);color:#ccc;border:1px solid rgba(255,255,255,0.12)}',
         'body:not(.dark) .ah-act:not(.ah-act-p){background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}',
@@ -90,7 +89,7 @@ function injectCSS() {
         '#ah-wave{width:40px;height:40px;border-radius:50%;flex-shrink:0;cursor:pointer}',
         '#ah-chips{display:flex;gap:6px;flex-shrink:0;overflow-x:auto}',
         '#ah-chips::-webkit-scrollbar{display:none}',
-        '.ah-chip{padding:5px 12px;border-radius:14px;font-size:11px;cursor:pointer;border:none;white-space:nowrap;transition:all .2s}',
+        '.ah-chip{padding:5px 12px;border-radius:14px;font-size:11px;cursor:pointer;border:none;white-space:nowrap;transition:all .2s;touch-action:manipulation}',
         '.dark .ah-chip{background:rgba(255,255,255,0.06);color:#999;border:1px solid rgba(255,255,255,0.1)}',
         'body:not(.dark) .ah-chip{background:#fff;color:#64748b;border:1px solid #e2e8f0}',
         '.ah-chip:hover{border-color:#f97316;color:#f97316}',
@@ -98,7 +97,7 @@ function injectCSS() {
         '.dark #ah-input{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);color:#fff}',
         'body:not(.dark) #ah-input{background:#fff;border:1px solid #e2e8f0;color:#1e293b}',
         '#ah-input:focus{border-color:#f97316}',
-        '#ah-send{width:38px;height:38px;border-radius:50%;border:none;cursor:pointer;font-size:16px;color:#fff;flex-shrink:0}',
+        '#ah-send{width:38px;height:38px;border-radius:50%;border:none;cursor:pointer;font-size:16px;color:#fff;flex-shrink:0;touch-action:manipulation}',
         '.dark #ah-send{background:#f97316}body:not(.dark) #ah-send{background:#1E40AF}',
         '#ah-send:hover{transform:scale(1.05)}',
         '@media(max-width:768px){.ah-bub{max-width:85%}#ah-chips{max-width:40%}}'
@@ -135,50 +134,110 @@ function hideBubble() {
 }
 
 var _sending = false;
-function bindEvents(coach) {
+function bindEvents() {
     var sendMsg = async function(text) {
         if (!text?.trim() || _sending) return;
         _sending = true;
-        var input = document.getElementById('ah-input'); if (input) input.value='';
+        var input = document.getElementById('ah-input'); if (input) input.value = '';
         var msgs = document.getElementById('ah-msgs');
         msgs.innerHTML += '<div class="ah-msg ah-msg-u"><div class="ah-bub">'+H.esc(text)+'</div></div>';
         msgs.innerHTML += '<div class="ah-msg ah-msg-ai" id="ah-typ"><div class="ah-dot"></div><div class="ah-bub"><span class="ah-typing"><span></span><span></span><span></span></span></div></div>';
         msgs.scrollTop = msgs.scrollHeight;
 
-        if (typeof BubbleAgent !== 'undefined') {
-            var intent = BubbleAgent.detectIntent(text);
+        // ── Intent via IntentRouter (inkl. affirmative + explore) ──
+        if (typeof IntentRouter !== 'undefined') {
+            var intent = IntentRouter.detect(text);
             if (intent) {
-                document.getElementById('ah-typ')?.remove();
-                if (intent.type==='route'){msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">Oeffne Seite... &#128640;</div></div>';msgs.scrollTop=msgs.scrollHeight;setTimeout(function(){Router.navigate(intent.to)},400);_sending=false;return}
-                if (intent.type==='wizard'){msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">KI-Wizard oeffnet... &#9889;</div></div>';msgs.scrollTop=msgs.scrollHeight;setTimeout(function(){if(window[intent.fn])window[intent.fn].open()},400);_sending=false;return}
-                if (intent.type==='choice'){msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">Wie moechtest du <strong>'+intent.choice.label+'</strong> erstellen?<div class="ah-actions"><button class="ah-act ah-act-p ah-ch" data-a="ki">&#9889; Mit KI</button><button class="ah-act ah-ch" data-a="manual">&#9998; Manuell</button></div></div></div>';msgs.scrollTop=msgs.scrollHeight;
-                msgs.querySelectorAll('.ah-ch').forEach(function(b){b.addEventListener('click',function(){var a=b.dataset.a==='ki'?intent.choice.ki:intent.choice.manual;if(a.type==='wizard'&&window[a.fn])window[a.fn].open();else if(a.type==='route')Router.navigate(a.to)})});_sending=false;return}
+                var handled = await IntentRouter.execute(intent, text);
+                if (handled) { document.getElementById('ah-typ')?.remove(); _sending = false; return; }
+                if (intent.type === 'route' && intent.to) {
+                    document.getElementById('ah-typ')?.remove();
+                    msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">&Ouml;ffne Seite... &#128640;</div></div>';
+                    msgs.scrollTop = msgs.scrollHeight;
+                    setTimeout(function(){ Router.navigate(intent.to); }, 350);
+                    _sending = false; return;
+                }
+                if (intent.type === 'wizard' && intent.fn) {
+                    document.getElementById('ah-typ')?.remove();
+                    msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">KI-Wizard &ouml;ffnet... &#9889;</div></div>';
+                    msgs.scrollTop = msgs.scrollHeight;
+                    setTimeout(function(){ if(window[intent.fn]) window[intent.fn].open(); }, 400);
+                    _sending = false; return;
+                }
+                if (intent.type === 'choice' && intent.choice) {
+                    document.getElementById('ah-typ')?.remove();
+                    var cd = intent.choice;
+                    msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">Wie m&ouml;chtest du <strong>'+cd.label+'</strong> erstellen?<div class="ah-actions"><button class="ah-act ah-act-p ah-ch" data-a="ki">&#9889; Mit KI</button><button class="ah-act ah-ch" data-a="manual">&#9998; Manuell</button></div></div></div>';
+                    msgs.scrollTop = msgs.scrollHeight;
+                    msgs.querySelectorAll('.ah-ch').forEach(function(b){
+                        b.addEventListener('click', function(){
+                            var a = b.dataset.a === 'ki' ? cd.ki : cd.manual;
+                            if(a.type==='wizard'&&window[a.fn]) window[a.fn].open();
+                            else if(a.type==='route') Router.navigate(a.to);
+                        });
+                    });
+                    _sending = false; return;
+                }
             }
         }
+
+        // ── KI-Call ──
         try {
-            var ctx={type:'admin_dashboard',page:'/admin/home',page_title:'KI-Home',page_content:''};
-            var res = await API.post('/bubble/message',{message:text,context:ctx});
+            var ctx = {type:'admin_dashboard', page:'/admin/home', page_title:'KI-Home', page_content:''};
+            var res = await API.post('/bubble/message', {message:text, context:ctx});
             document.getElementById('ah-typ')?.remove();
-            if (res?.message){var html=typeof renderMarkdown==='function'?renderMarkdown(res.message):H.esc(res.message);msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">'+html+'</div></div>'}
-            else{msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Keine Antwort.</div></div>'}
-        }catch(e){document.getElementById('ah-typ')?.remove();msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Fehler.</div></div>'}
-        msgs.scrollTop=msgs.scrollHeight;_sending=false;
+            if (res?.message) {
+                var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
+                // v3.2: parseAndRenderActions für ##ACTIONS##-Chips
+                if (typeof window.parseAndRenderActions === 'function') html = window.parseAndRenderActions(html);
+                var aiDiv = document.createElement('div');
+                aiDiv.className = 'ah-msg ah-msg-ai';
+                aiDiv.innerHTML = '<div class="ah-dot"></div><div class="ah-bub">'+html+'</div>';
+                msgs.appendChild(aiDiv);
+                // v3.2: Credit-Feedback
+                if (res.credits && typeof res.credits.used === 'number' && res.credits.used > 0) {
+                    var costEl = document.createElement('div');
+                    costEl.className = 'ba-credit-cost';
+                    costEl.innerHTML = '-'+res.credits.used+' &#128142;';
+                    aiDiv.querySelector('.ah-bub')?.appendChild(costEl);
+                }
+            } else {
+                msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Keine Antwort.</div></div>';
+            }
+        } catch(e) {
+            document.getElementById('ah-typ')?.remove();
+            if(e && e.status === 402) {
+                msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub ba-credit-warn">&#9888; Nicht genug Credits. <a href="#" onclick="Router.navigate(\'/admin/credits\');return false;">Jetzt aufladen</a></div></div>';
+            } else {
+                msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Fehler.</div></div>';
+            }
+        }
+        msgs.scrollTop = msgs.scrollHeight;
+        _sending = false;
     };
-    document.getElementById('ah-send')?.addEventListener('click',function(){sendMsg(document.getElementById('ah-input')?.value)});
-    document.getElementById('ah-input')?.addEventListener('keydown',function(e){if(e.key==='Enter')sendMsg(e.target.value)});
-    el.querySelectorAll('.ah-chip[data-msg],.ah-act[data-msg]').forEach(function(c){c.addEventListener('click',function(){sendMsg(c.dataset.msg)})});
+
+    document.getElementById('ah-send')?.addEventListener('click', function(){ sendMsg(document.getElementById('ah-input')?.value); });
+    document.getElementById('ah-input')?.addEventListener('keydown', function(e){ if(e.key==='Enter') sendMsg(e.target.value); });
+    // Chips werden via delegiertem Handler in admin-home-touch-fix.js behandelt
 }
 
-// Restore page-content + bubble when leaving
-var _was=false;
-setInterval(function(){var on=location.pathname==='/admin/home';
-if(!on&&_was){
-    var pc=document.getElementById('page-content');if(pc)pc.style.cssText='';
-    var f=document.getElementById('ba-feature-wrap');if(f)f.style.display='';
-    var b=document.querySelector('.bubble-toggle');if(b)b.style.display='';
-    if(_waveRaf){cancelAnimationFrame(_waveRaf);_waveRaf=null}
-}_was=on},300);
+// Restore when leaving
+var _was = false;
+setInterval(function(){
+    var on = location.pathname === '/admin/home';
+    if(!on && _was){
+        var pc = document.getElementById('page-content'); if(pc) pc.style.cssText = '';
+        var f = document.getElementById('ba-feature-wrap'); if(f) f.style.display = '';
+        var b = document.querySelector('.bubble-toggle'); if(b) b.style.display = '';
+        if(_waveRaf){ cancelAnimationFrame(_waveRaf); _waveRaf = null; }
+    }
+    _was = on;
+}, 300);
 
-// Patch isHomePage
-var _p=setInterval(function(){if(typeof BubbleAgent==='undefined')return;clearInterval(_p);var _o=BubbleAgent.isHomePage.bind(BubbleAgent);BubbleAgent.isHomePage=function(){return location.pathname==='/admin/home'||_o()}},50);
+var _p = setInterval(function(){
+    if(typeof BubbleAgent === 'undefined') return;
+    clearInterval(_p);
+    var _o = BubbleAgent.isHomePage.bind(BubbleAgent);
+    BubbleAgent.isHomePage = function(){ return location.pathname === '/admin/home' || _o(); };
+}, 50);
 })();
