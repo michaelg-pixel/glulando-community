@@ -1,7 +1,8 @@
 {
-  "version": "20260323-v555",
+  "version": "20260323-v556",
   "scripts": [
     "app.js",
+    "api-resilience-patch.js",
     "boot-stubs.js",
     "boot-fix.js",
     "pages.js",
