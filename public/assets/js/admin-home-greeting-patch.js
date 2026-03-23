@@ -1,8 +1,8 @@
 /**
- * admin-home-greeting-patch.js v3.2
- * v3.2: FIX — parseAndRenderActions() aufgerufen nach KI-Antwort (##ACTIONS## sichtbar)
- *       PERF — buildContext() parallel statt sequentiell (Promise.all)
- *       PERF — setTimeout 200ms → 50ms
+ * admin-home-greeting-patch.js v3.3
+ * v3.3: dynamicGreeting als window.ahDynamicGreeting exponiert
+ *       + acceptiert optionalen Container-Parameter
+ * v3.2: parseAndRenderActions + parallel fetch
  */
 (function(){
 
@@ -28,7 +28,6 @@ function injectSkeletonCSS(){
     document.head.appendChild(s);
 }
 
-// v3.2: Alle Fetches PARALLEL mit Promise.all — spart ~400-800ms
 async function buildContext(){
     var wa = (typeof State !== 'undefined' && State.webapp) || {};
     var parts = ['Uhrzeit: ' + new Date().getHours() + ' Uhr'];
@@ -39,13 +38,11 @@ async function buildContext(){
         API.get('/admin/courses?limit=5')
     ]);
 
-    // Credits
     var crRes = results[0];
     if(crRes.status === 'fulfilled' && crRes.value && typeof crRes.value.balance === 'number'){
         parts.push('Credits: ' + crRes.value.balance);
     }
 
-    // Kurse
     var coRes = results[1];
     if(coRes.status === 'fulfilled'){
         var list = Array.isArray(coRes.value?.data) ? coRes.value.data : (Array.isArray(coRes.value) ? coRes.value : []);
@@ -60,42 +57,49 @@ async function buildContext(){
     };
 }
 
-async function dynamicGreeting(){
+/**
+ * Proaktive Begrüßung generieren.
+ * @param {HTMLElement} [targetBub] — optionale Bubble in die geschrieben wird.
+ *   Wenn null, wird die erste .ah-msg-ai .ah-bub im #ah-msgs verwendet.
+ */
+async function dynamicGreeting(targetBub){
     if(location.pathname !== '/admin/home') return;
     if(_running) return;
     _running = true;
 
-    var firstBub = document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
-    if(!firstBub){ _running = false; return; }
+    var bub = targetBub || document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
+    if(!bub){ _running = false; return; }
 
-    showSkeleton(firstBub);
+    showSkeleton(bub);
 
     var ctx;
     try { ctx = await buildContext(); }
     catch(_){ ctx = {type:'admin_home_greeting', page:'/admin/home', page_title:'KI-Home', page_content:''}; }
 
-    var prompt = 'Begrüsse mich kurz und persönlich (2-3 Sätze max). Schau dir meine aktuellen Daten an und nenne das Wichtigste was heute relevant ist. Dann gib mir 2-3 konkrete Vorschläge als ##ACTIONS##[{"label":"...","action":"navigate|followup","target":"..."}]##ACTIONS##. Sei präzise, nicht generisch.';
+    var prompt = 'Begr\u00fcsse mich kurz und pers\u00f6nlich (2-3 S\u00e4tze max). Schau dir meine aktuellen Daten an und nenne das Wichtigste was heute relevant ist. Dann gib mir 2-3 konkrete Vorschl\u00e4ge als ##ACTIONS##[{"label":"...","action":"navigate|followup","target":"..."}]##ACTIONS##. Sei pr\u00e4zise, nicht generisch.';
 
     try {
         var res = await API.post('/bubble/message', { message: prompt, context: ctx });
-        var bub = document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
-        if(bub && res?.message){
+        /* bub könnte inzwischen aus dem DOM entfernt worden sein */
+        var finalBub = targetBub || document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
+        if(finalBub && res?.message){
             var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : res.message;
-            // v3.2 FIX: ##ACTIONS## parsen
             if(typeof window.parseAndRenderActions === 'function') html = window.parseAndRenderActions(html);
-            bub.innerHTML = html;
-        } else if(bub){
-            bub.innerHTML = 'Hallo! Was m&ouml;chtest du heute angehen?';
+            finalBub.innerHTML = html;
+        } else if(finalBub){
+            finalBub.innerHTML = 'Hallo! Was m\u00f6chtest du heute angehen?';
         }
     } catch(_){
-        var bub = document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
-        if(bub) bub.innerHTML = 'Hallo! Was m&ouml;chtest du heute angehen?';
+        var fallBub = targetBub || document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
+        if(fallBub) fallBub.innerHTML = 'Hallo! Was m\u00f6chtest du heute angehen?';
     }
 
     _running = false;
 }
 
-// DOM-Observer — v3.2: 200ms → 50ms
+/* v3.3: Global exponieren damit andere Module (z.B. chat-delete-intent) aufrufen können */
+window.ahDynamicGreeting = dynamicGreeting;
+
 var _obsTriggered = false;
 var _obs = new MutationObserver(function(muts){
     if(_obsTriggered || location.pathname !== '/admin/home') return;
@@ -106,7 +110,7 @@ var _obs = new MutationObserver(function(muts){
             if(n.id === 'ah-wrap' || n.querySelector?.('#ah-wrap')){
                 _obsTriggered = true;
                 _obs.disconnect();
-                setTimeout(dynamicGreeting, 50); // v3.2: 200 → 50ms
+                setTimeout(dynamicGreeting, 50);
                 return;
             }
         }
@@ -127,5 +131,4 @@ setInterval(function(){
     }
 }, 400);
 
-console.log('[HomeGreetingPatch] v3.2 — parseActions + parallel fetch');
 })();
