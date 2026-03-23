@@ -1,151 +1,120 @@
 /**
- * glulando — Admin Home Mobile Fix v1.2
- * v1.2: Mic-Button entfernt (Bubble hat eigene Voice)
- * v1.1: touchend fuer action-chips, primary-btn Farbe erzwingen
+ * glulando — Admin Home Mobile Fix v3.0
+ * Fixes:
+ *   1. Chat-Bubbles breiter auf Mobile (max-width:95%)
+ *   2. Action-Chips/Buttons volle Breite + besseres Wrapping
+ *   3. Bottom-Bar: Chips ausblenden, Input-Row sauber
+ *   4. Nachrichten-Bereich mehr Platz
+ *   5. Safe-Area für Android Nav-Bar
  */
 (function(){
 if(window.innerWidth > 768) return;
+if(document.getElementById('ahm-fix3-css')) return;
 
-var CSS = [
-    '@media(max-width:768px){',
+var s = document.createElement('style');
+s.id = 'ahm-fix3-css';
+s.textContent = [
+'@media(max-width:768px){',
 
-    /* Canvas komplett weg */
-    '#ah-wave{display:none!important;width:0!important;height:0!important;',
-    'overflow:hidden!important;position:absolute!important;left:-9999px!important}',
+/* === Chat Bubbles breiter === */
+'  .ah-bub{max-width:95%!important;word-break:break-word}',
+'  .ah-msg-ai .ah-bub{max-width:95%!important}',
+'  .ah-msg-u .ah-bub{max-width:85%!important}',
 
-    /* Primary Action-Button Farbe erzwingen */
-    '#ah-msgs .ah-act.ah-act-p{background:#f97316!important;color:#fff!important}',
-    'body:not(.dark) #ah-msgs .ah-act.ah-act-p{background:#1E40AF!important;color:#fff!important}',
+/* === Action-Buttons in Bubbles: volle Breite, vertikal === */
+'  .ah-actions{flex-direction:column!important;gap:6px!important;width:100%!important}',
+'  .ah-act{width:100%!important;text-align:center!important;padding:10px 14px!important;font-size:12px!important;border-radius:12px!important;box-sizing:border-box!important}',
 
-    /* CSS-Wave Bubble */
-    '.ahm-wave{width:42px;height:42px;border-radius:50%;flex-shrink:0;',
-    'position:relative;overflow:hidden;cursor:default;display:flex;',
-    'align-items:center;justify-content:center}',
-    '.dark .ahm-wave{background:radial-gradient(circle at 38% 38%,#c084fc,#7c3aed)}',
-    'body:not(.dark) .ahm-wave{background:radial-gradient(circle at 38% 38%,#818cf8,#4f46e5)}',
-    '.ahm-wave::after{content:"";position:absolute;top:55%;left:-10%;width:120%;height:120%;',
-    'background:rgba(255,255,255,0.15);border-radius:40%;',
-    'animation:ahm-wv 2.2s ease-in-out infinite}',
-    '@keyframes ahm-wv{0%{transform:translateY(0%) rotate(0deg)}',
-    '50%{transform:translateY(-14%) rotate(180deg)}',
-    '100%{transform:translateY(0%) rotate(360deg)}}',
-    '.ahm-wave::before{content:"";position:absolute;inset:-5px;border-radius:50%;',
-    'border:2px solid rgba(168,85,247,0.5);',
-    'animation:ahm-ring 2.4s ease-in-out infinite}',
-    '@keyframes ahm-ring{0%,100%{transform:scale(1);opacity:0.5}50%{transform:scale(1.18);opacity:1}}',
-    '.ahm-wave.ahm-think{background:radial-gradient(circle at 38% 38%,#fcd34d,#d97706)!important;',
-    'animation:ahm-pulse-th 0.65s ease-in-out infinite}',
-    '@keyframes ahm-pulse-th{0%,100%{transform:scale(1)}50%{transform:scale(1.1)}}',
-    '.ahm-wave.ahm-speak{background:radial-gradient(circle at 38% 38%,#4ade80,#15803d)!important}',
+/* === Action-Chips (KI-Antwort Buttons) volle Breite === */
+'  .ah-action-chips,.ba-action-chips{flex-direction:column!important;gap:6px!important;width:100%!important}',
+'  .ah-action-chip,.ba-action-chip{width:100%!important;text-align:center!important;padding:10px 14px!important;font-size:12px!important;border-radius:12px!important;box-sizing:border-box!important}',
 
-    /* Mic/Panel-Mic global auf Mobile verstecken */
-    '#ahm-mic,#ba-panel-mic{display:none!important}',
+/* === Nachrichten-Bereich === */
+'  #ah-msgs{padding:10px 10px!important;gap:8px}',
+'  .ah-msg{gap:6px!important;margin-bottom:10px!important}',
+'  .ah-dot{width:26px!important;height:26px!important;min-width:26px!important;flex-shrink:0!important}',
 
-    /* irow Layout */
-    '.ahm-irow{display:flex;align-items:center;gap:8px;padding:4px 10px;width:100%;box-sizing:border-box}',
-    '#ah-input{flex:1;min-width:0;padding:9px 14px;font-size:13px;border-radius:20px}',
-    '#ah-send{width:34px;height:34px;border-radius:50%;flex-shrink:0;font-size:14px}',
+/* === Bottom Bar Fix === */
+'  #ah-bottom{padding:6px 8px 0!important;gap:4px!important;flex-wrap:wrap!important}',
 
-    /* Action Chips touch-freundlich */
-    '.ah-action-chip{min-height:38px;display:inline-flex;align-items:center;',
-    'touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer}',
-    '.ah-act{min-height:34px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}',
-    '}',
-].join('');
+/* Chips-Leiste: horizontal scrollbar, kompakt */
+'  #ah-chips{max-width:100%!important;width:100%!important;order:1!important;overflow-x:auto!important;padding:4px 2px!important;gap:5px!important;flex-shrink:0!important;-webkit-overflow-scrolling:touch}',
+'  .ah-chip{padding:5px 10px!important;font-size:10px!important;flex-shrink:0!important;white-space:nowrap!important}',
 
-function injectCSS(){
-    if(document.getElementById('ahm-fix2-css')) return;
-    var s = document.createElement('style'); s.id = 'ahm-fix2-css';
-    s.textContent = CSS;
-    document.head.appendChild(s);
-}
+/* Input-Row unter Chips */
+'  .ahm-irow{order:2!important;width:100%!important;gap:6px!important;padding:4px 2px 8px!important}',
+'  #ah-wave{width:34px!important;height:34px!important;flex-shrink:0!important}',
+'  #ah-input{flex:1!important;min-width:0!important;padding:9px 12px!important;font-size:13px!important}',
+'  #ah-send{width:34px!important;height:34px!important;flex-shrink:0!important;font-size:14px!important}',
 
-function injectWaveDiv(){
-    if(document.querySelector('.ahm-wave')) return;
-    var irow = document.querySelector('.ahm-irow'); if(!irow) return;
-    var div = document.createElement('div'); div.className = 'ahm-wave';
-    irow.insertBefore(div, irow.firstChild);
-}
+/* Falls ahm-irow nicht existiert: Wave+Input+Send direkt layouten */
+'  #ah-bottom:not(:has(.ahm-irow)){flex-wrap:wrap!important}',
+'  #ah-bottom:not(:has(.ahm-irow)) #ah-wave{order:2}',
+'  #ah-bottom:not(:has(.ahm-irow)) #ah-input{order:3;flex:1;min-width:0}',
+'  #ah-bottom:not(:has(.ahm-irow)) #ah-send{order:4}',
 
-/* ── ACTION CHIPS TOUCHEND ──────────────────────────────── */
-function bindChipTouch(){
+/* Safe-Area Android */
+'  #ah-bottom{padding-bottom:max(8px, env(safe-area-inset-bottom, 8px))!important}',
+
+/* Skeleton Fix */
+'  .ah-skel{margin:4px 0!important}',
+
+/* KI-Home Header kompakter */
+'  #ah-bar{padding:8px 10px!important;min-height:auto!important}',
+
+'}',
+
+/* === Extra kleine Phones === */
+'@media(max-width:380px){',
+'  .ah-bub{font-size:12px!important;padding:9px 11px!important}',
+'  .ah-act,.ah-action-chip,.ba-action-chip{font-size:11px!important;padding:9px 10px!important}',
+'  #ah-input{font-size:12px!important;padding:8px 10px!important}',
+'  #ah-wave{width:30px!important;height:30px!important}',
+'  #ah-send{width:30px!important;height:30px!important}',
+'}'
+].join('\n');
+
+document.head.appendChild(s);
+
+/* Sicherstellen: Input-Row existiert wenn mobile-patch nicht greift */
+function ensureInputRow(){
     if(location.pathname !== '/admin/home') return;
-    document.querySelectorAll('.ah-action-chip:not([data-tb])').forEach(function(chip){
-        chip.setAttribute('data-tb','1');
-        chip.addEventListener('touchend', function(e){
-            e.preventDefault(); e.stopPropagation();
-            var action = chip.dataset.action, target = chip.dataset.target;
-            if(action === 'navigate' && target){ Router.navigate(target); }
-            else if(target){
-                var inp = document.getElementById('ah-input');
-                if(inp){ inp.value = target; document.getElementById('ah-send')?.click(); }
-            }
-        }, {passive:false});
-    });
-    document.querySelectorAll('.ah-act[data-msg]:not([data-tb]),.ah-chip[data-msg]:not([data-tb])').forEach(function(btn){
-        btn.setAttribute('data-tb','1');
-        btn.addEventListener('touchend', function(e){
-            e.preventDefault();
-            var msg = btn.dataset.msg; if(!msg) return;
-            var inp = document.getElementById('ah-input');
-            if(inp){ inp.value = msg; document.getElementById('ah-send')?.click(); }
-        }, {passive:false});
-    });
+    var bottom = document.getElementById('ah-bottom');
+    if(!bottom) return;
+    /* Wenn kein .ahm-irow und Wave/Input/Send lose im Bottom */
+    if(!bottom.querySelector('.ahm-irow')){
+        var wave = document.getElementById('ah-wave');
+        var inp = document.getElementById('ah-input');
+        var send = document.getElementById('ah-send');
+        if(wave && inp && send && wave.parentElement === bottom){
+            var row = document.createElement('div');
+            row.className = 'ahm-irow';
+            row.style.cssText = 'display:flex;align-items:center;gap:6px;width:100%;order:2;padding:4px 2px 8px';
+            row.appendChild(wave);
+            row.appendChild(inp);
+            row.appendChild(send);
+            bottom.appendChild(row);
+        }
+    }
 }
 
-/* ── WAVE STATE ─────────────────────────────────────────── */
-function setWaveState(s){
-    var w = document.querySelector('.ahm-wave'); if(!w) return;
-    w.classList.remove('ahm-think','ahm-speak');
-    if(s === 'thinking') w.classList.add('ahm-think');
-    else if(s === 'speaking') w.classList.add('ahm-speak');
-}
-
-function watchMsgs(){
-    var msgs = document.getElementById('ah-msgs');
-    if(!msgs || msgs._mFix2) return; msgs._mFix2 = true;
-    new MutationObserver(function(muts){
-        muts.forEach(function(m){
-            m.addedNodes.forEach(function(n){
-                if(!n.classList) return;
-                if(n.classList.contains('ah-msg-u') || n.id === 'ah-typ') setWaveState('thinking');
-                if(n.classList.contains('ah-msg-ai') && n.id !== 'ah-typ'){
-                    setWaveState('speaking');
-                    setTimeout(function(){ setWaveState('idle'); }, 1800);
-                    setTimeout(bindChipTouch, 100);
-                }
-            });
-            m.removedNodes.forEach(function(n){
-                if(n.id === 'ah-typ') setWaveState('speaking');
-            });
-        });
-        bindChipTouch();
-    }).observe(msgs, {childList: true});
-}
-
-/* ── INIT ───────────────────────────────────────────────── */
-function init(){
+/* Init mit Retry */
+var tries = 0;
+var iv = setInterval(function(){
+    tries++;
+    if(tries > 30){ clearInterval(iv); return; }
     if(location.pathname !== '/admin/home') return;
-    injectCSS();
-    setTimeout(function(){
-        injectWaveDiv();
-        watchMsgs();
-        bindChipTouch();
-    }, 420);
-}
-
-new MutationObserver(function(){
-    if(location.pathname !== '/admin/home') return;
-    bindChipTouch();
-}).observe(document.body, {childList:true, subtree:true});
-
-var _lp = '';
-setInterval(function(){
-    var p = location.pathname;
-    if(p === _lp) return; _lp = p;
-    if(p === '/admin/home') init();
+    ensureInputRow();
+    if(document.querySelector('.ahm-irow') || tries > 10) clearInterval(iv);
 }, 300);
 
-init();
-console.log('[HomeMobileFix] v1.2 — mic removed, bubble handles voice');
+/* Route-Watcher */
+var lastP = '';
+setInterval(function(){
+    var p = location.pathname;
+    if(p === lastP) return;
+    lastP = p;
+    if(p === '/admin/home') setTimeout(ensureInputRow, 300);
+}, 500);
+
 })();
