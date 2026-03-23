@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Credit Controller v2.5
+ * glulando.de — Credit Controller v2.6
+ * v2.6: FIX — balance() gibt webapp_credits fuer Admins zurueck
+ *       Admin-User haben user_credits=0, Credits laufen ueber webapp_credits
  * v2.5: AffiliateRewardService v2 mit webapp_id (Zwei-Ebenen-Modell)
  */
 
@@ -61,12 +63,27 @@ class CreditController
         Response::success(['costs' => $this->credits->getAllCosts($webapp->id, $_GET['category'] ?? null), 'balance' => $this->credits->getBalance($user->sub, $webapp->id)]);
     }
 
+    /**
+     * v2.6: Admins bekommen webapp_credits — ihre user_credits sind immer 0.
+     * Members bekommen user_credits.
+     */
     public function balance(array $params): void
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
-        $balance = $this->credits->getBalance($user->sub, $webapp->id);
-        $lastTx = $this->db->queryOne("SELECT type, amount, description, created_at FROM credit_transactions WHERE user_id = ? AND webapp_id = ? ORDER BY created_at DESC LIMIT 1", [$user->sub, $webapp->id]);
-        Response::success(['balance' => $balance, 'last_transaction' => $lastTx ? ['type' => $lastTx->type, 'amount' => (int) $lastTx->amount, 'description' => $lastTx->description, 'date' => $lastTx->created_at] : null]);
+        $userRow = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
+        $isAdmin = in_array($userRow->role ?? '', ['admin', 'superadmin']);
+        $balance = $isAdmin
+            ? $this->credits->getWebappBalance($webapp->id)
+            : $this->credits->getBalance($user->sub, $webapp->id);
+        $lastTx = $this->db->queryOne(
+            "SELECT type, amount, description, created_at FROM credit_transactions WHERE user_id = ? AND webapp_id = ? ORDER BY created_at DESC LIMIT 1",
+            [$user->sub, $webapp->id]
+        );
+        Response::success([
+            'balance' => $balance,
+            'is_webapp_balance' => $isAdmin,
+            'last_transaction' => $lastTx ? ['type' => $lastTx->type, 'amount' => (int) $lastTx->amount, 'description' => $lastTx->description, 'date' => $lastTx->created_at] : null,
+        ]);
     }
 
     public function history(array $params): void
