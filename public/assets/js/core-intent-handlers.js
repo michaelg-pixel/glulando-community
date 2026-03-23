@@ -1,43 +1,42 @@
 /**
- * glulando — Intent Handlers Registration v1.1
- * v1.1: FIX — Navigation blockiert bei Fragen (warum, wieso, wie, was, wer, wann etc.)
- *       "Warum soll ich Mitglieder ansprechen?" darf NICHT navigieren.
- *       Nur explizite Navigate-Verben oder alleinstehendes Keyword loesen Navigation aus.
+ * glulando — Intent Handlers Registration v1.2
+ * v1.2: + createPost-Intent (Prio 100) — KI postet direkt in Community
+ * v1.1: FIX — Navigation blockiert bei Fragen
  */
 (function(){
 if(typeof IntentRouter==='undefined'||typeof BubbleAgent==='undefined') return;
 
-// ══════════════════════════════════════════
-// HILFSFUNKTION: Ist die Nachricht eine Frage oder erklaerend?
-// ══════════════════════════════════════════
 function isQuestion(lower){
-    // Fragewort am Anfang oder nach "aber/und/weil"
     return /^(warum|wieso|weshalb|wie|was|wer|wann|welche[rs]?|wo|wozu|woher|inwiefern|erklaer|erklaere|sag mir|kannst du|koennt|bitte erklaer|was bedeutet|was ist|was sind|was macht|was bringt|wie kommt|wie meinst|was genau|was heisst)/.test(lower)
         || /\b(warum|wieso|weshalb|inwiefern|erklaer|erklaere|was bringt|was nuetzt|wie hilft|wieso soll|warum soll|sollte ich|soll ich das)\b/.test(lower)
         || lower.endsWith('?');
 }
 
 // ══════════════════════════════════════════
-// PRIO 100: Admin Plattform-Actions (Posts loeschen, pinnen)
+// PRIO 100: Admin Plattform-Actions
 // ══════════════════════════════════════════
 IntentRouter.register('admin_actions', 100,
     function(text, role){
         if(role !== 'admin' && role !== 'superadmin') return null;
         var lower = text.toLowerCase().replace(/[?!.,]/g,'').trim();
+        // Post erstellen
+        var hasCreate = /\b(erstell|poste?|schreib|ver\u00f6ffentlich|publizier|teile?|share)\b/.test(lower);
+        var hasPost   = /\b(beitrag|beitr[aä]ge|post|posts|nachricht|ankuendigung|community.?beitrag)\b/.test(lower);
+        if(hasCreate && hasPost) return {type:'admin_action', fn:'createPost'};
+        // Post verwalten
         var hasDelete = /\b(loesch|l[oö]sch|entfern|delete|remove)\b/.test(lower);
-        var hasPin = /\b(pin|pinne|anpinn|anhefte|fixier)\b/.test(lower);
-        var hasUnpin = /\b(unpin|entpin|abhefte|abpinn)\b/.test(lower);
-        var hasList = /\b(zeig|list|show|welche)\b/.test(lower);
-        var hasPost = /\b(beitrag|beitr[aä]ge|post|posts|community.?beitrag)\b/.test(lower);
+        var hasPin    = /\b(pin|pinne|anpinn|anhefte|fixier)\b/.test(lower);
+        var hasUnpin  = /\b(unpin|entpin|abhefte|abpinn)\b/.test(lower);
+        var hasList   = /\b(zeig|list|show|welche)\b/.test(lower);
         var hasComment = /\b(kommentar|comment)\b/.test(lower);
-        if(hasDelete && hasPost) return {type:'admin_action', fn:'deletePost'};
+        if(hasDelete && hasPost)   return {type:'admin_action', fn:'deletePost'};
         if(hasDelete && hasComment) return {type:'admin_action', fn:'deleteComment'};
-        if(hasUnpin && hasPost) return {type:'admin_action', fn:'unpinPost'};
-        if(hasPin && hasPost) return {type:'admin_action', fn:'pinPost'};
-        if(hasList && hasPost) return {type:'admin_action', fn:'listPosts'};
+        if(hasUnpin && hasPost)    return {type:'admin_action', fn:'unpinPost'};
+        if(hasPin && hasPost)      return {type:'admin_action', fn:'pinPost'};
+        if(hasList && hasPost)     return {type:'admin_action', fn:'listPosts'};
         return null;
     },
-    async function(intent){ return false; }
+    async function(intent){ return false; } // Execute in bubble-admin-actions.js (Prio 101)
 );
 
 // ══════════════════════════════════════════
@@ -47,11 +46,11 @@ IntentRouter.register('member_actions', 90,
     function(text, role){
         if(role === 'admin' || role === 'superadmin') return null;
         var lower = text.toLowerCase().replace(/[?!.,]/g,'').trim();
-        var hasDelete = /\b(loesch|l[oö]sch|entfern|delete)\b/.test(lower);
-        var hasPost = /\b(beitrag|post|community.?beitrag)\b/.test(lower);
+        var hasDelete  = /\b(loesch|l[oö]sch|entfern|delete)\b/.test(lower);
+        var hasPost    = /\b(beitrag|post|community.?beitrag)\b/.test(lower);
         var hasComment = /\b(kommentar|comment)\b/.test(lower);
-        var hasMein = /\b(meinen?|mein)\b/.test(lower);
-        if(hasDelete && hasPost && hasMein) return {type:'member_action', fn:'deleteOwnPost'};
+        var hasMein    = /\b(meinen?|mein)\b/.test(lower);
+        if(hasDelete && hasPost && hasMein)    return {type:'member_action', fn:'deleteOwnPost'};
         if(hasDelete && hasComment && hasMein) return {type:'member_action', fn:'deleteOwnComment'};
         return null;
     },
@@ -59,7 +58,7 @@ IntentRouter.register('member_actions', 90,
 );
 
 // ══════════════════════════════════════════
-// PRIO 80: Commands (Farbe, Name, DarkMode, Chat loeschen)
+// PRIO 80: Commands
 // ══════════════════════════════════════════
 IntentRouter.register('commands', 80,
     function(text, role){
@@ -67,7 +66,7 @@ IntentRouter.register('commands', 80,
         var chatClear = [/chat\s*(loeschen|l[oö]schen|leeren|clear|reset)/,/(loesch|l[oö]sch|leer|clear)\s*(den\s+)?chat/,/neuer?\s*chat/,/nachrichten\s*(loeschen|l[oö]schen|leeren)/];
         if(chatClear.some(function(p){return p.test(lower);})) return {type:'command', fn:'clearChat'};
         if(/\b(dark\s*mode|dunkel|nachtmodus)\b/.test(lower)) return {type:'command', fn:'toggleDarkMode', data:{mode:'dark'}};
-        if(/\b(light\s*mode|hell|tagmodus)\b/.test(lower)) return {type:'command', fn:'toggleDarkMode', data:{mode:'light'}};
+        if(/\b(light\s*mode|hell|tagmodus)\b/.test(lower))    return {type:'command', fn:'toggleDarkMode', data:{mode:'light'}};
         if(role !== 'admin' && role !== 'superadmin') return null;
         if(/\b(farbe|color|bubble.?farbe|chat.?farbe)\b/.test(lower)){
             var hex = text.match(/#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/);
@@ -76,7 +75,7 @@ IntentRouter.register('commands', 80,
             if(!c){ for(var n in COLORS){ if(lower.indexOf(n)!==-1){c=COLORS[n];break;} } }
             if(c) return {type:'command', fn:'changeColor', data:{hex:c}};
         }
-        var namePatterns = [/(?:nenn|nenne)\s+(?:dich|die bubble)\s+(.+)/i,/(?:bubble.?name|coach.?name|dein name)\s+(?:ist|soll|zu|auf)?\s*(.+)/i];
+        var namePatterns=[/(?:nenn|nenne)\s+(?:dich|die bubble)\s+(.+)/i,/(?:bubble.?name|coach.?name|dein name)\s+(?:ist|soll|zu|auf)?\s*(.+)/i];
         for(var i=0;i<namePatterns.length;i++){var m=text.match(namePatterns[i]);if(m){var nm=(m[1]||m[2]).trim().replace(/[.!?"']+$/,'');if(nm.length>1&&nm.length<50)return{type:'command',fn:'changeName',data:{name:nm}};}}
         return null;
     },
@@ -84,28 +83,16 @@ IntentRouter.register('commands', 80,
 );
 
 // ══════════════════════════════════════════
-// PRIO 40: Navigation (Seiten oeffnen)
-// v1.1: BLOCK wenn Nachricht eine Frage ist — KI soll antworten, nicht navigieren.
-//       Navigation nur bei explizitem Navigations-Verb ODER alleinstehendem Keyword (1-3 Woerter).
+// PRIO 40: Navigation
 // ══════════════════════════════════════════
 IntentRouter.register('navigation', 40,
     function(text, role){
         var lower = text.toLowerCase().trim();
-
-        // BLOCK 1: Aktions-Verben die keine Navigation sind
-        if(/\b(loesch|l[oö]sch|entfern|delete|pin|erstell|anlegen|schreib)\b/.test(lower)) return null;
-
-        // BLOCK 2: Fragen → KI soll erklaeren, nicht navigieren
-        // "Warum soll ich Mitglieder ansprechen?" → KI-Antwort
+        if(/\b(loesch|l[oö]sch|entfern|delete|pin|erstell|anlegen|schreib|poste?|ver\u00f6ffentlich)\b/.test(lower)) return null;
         if(isQuestion(lower)) return null;
-
-        // BLOCK 3: Zu kurze Nachricht ohne Navigate-Signal und zu lang fuer reines Keyword
-        // Nachrichten mit 5+ Woertern brauchen explizites Navigate-Verb
         var wordCount = lower.split(/\s+/).filter(Boolean).length;
         var hasNavVerb = /\b(oeffne?|zeig|geh zu|navigier|oeffnen|zeigen|gehe?|go to|open|show me|take me|bring mich|wechsel zu)\b/.test(lower);
-
         if(wordCount >= 5 && !hasNavVerb) return null;
-
         var isAdmin = role === 'admin' || role === 'superadmin';
         var routes = [
             {kw:['mitglieder','members'], to:'/admin/members', admin:true},
@@ -132,13 +119,12 @@ IntentRouter.register('navigation', 40,
             {kw:['ki-bubble','bubble settings','bubble farbe'], to:'/admin/bubble-settings', admin:true},
             {kw:['chat','chatraum','chatroom'], to:'/chat'},
         ];
-
         for(var i=0;i<routes.length;i++){
             var r=routes[i];
             if(r.admin && !isAdmin) continue;
             for(var j=0;j<r.kw.length;j++){
                 if(r.kw[j].length < 5){
-                    var re = new RegExp('\\b'+r.kw[j].replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i');
+                    var re=new RegExp('\\b'+r.kw[j].replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i');
                     if(re.test(lower)) return {type:'route', to:r.to};
                 } else {
                     if(lower.indexOf(r.kw[j])!==-1) return {type:'route', to:r.to};
@@ -179,13 +165,11 @@ IntentRouter.register('wizards', 30,
                 }
             }
         }
-        if(isKi){
-            for(var k in CHOICES){if(lower.indexOf(k)!==-1) return CHOICES[k].ki;}
-        }
+        if(isKi){ for(var k in CHOICES){if(lower.indexOf(k)!==-1) return CHOICES[k].ki;} }
         return null;
     },
     async function(intent){ return false; }
 );
 
-console.log('[IntentHandlers] v1.1 — '+IntentRouter.getHandlers().length+' Handler registriert');
+console.log('[IntentHandlers] v1.2 — '+IntentRouter.getHandlers().length+' Handler, createPost aktiv');
 })();
