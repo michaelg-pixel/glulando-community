@@ -1,5 +1,5 @@
 {
-  "version": "20260323-v556",
+  "version": "20260323-v557",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -307,6 +307,8 @@
     "admin-webinar-schedule.js",
     "admin-webinar-wizard.js",
     "admin-weekly-report.js",
+    "admin-home-auto-tasks.js",
+    "admin-home-actions-fix.js",
     "superadmin-core.js",
     "superadmin-dashboard-v2.js",
     "superadmin-affiliates.js",
