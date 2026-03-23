@@ -1,6 +1,7 @@
 /**
- * admin-home-greeting-patch.js v4.1
- * v4.1: Besserer Fallback bei API-Fehler — zeigt echte Stats statt leerer Text
+ * admin-home-greeting-patch.js v5.0
+ * v5.0: Briefing-Label (Morgen/Mittag/Abend) + briefing_type Badge
+ * v4.1: Besserer Fallback bei API-Fehler
  * v4.0: /admin/intelligence statt /bubble/message
  */
 (function(){
@@ -27,6 +28,28 @@ function injectSkeletonCSS(){
     document.head.appendChild(s);
 }
 
+function injectBriefingCSS(){
+    if(document.getElementById('ah-brief-css')) return;
+    var s = document.createElement('style'); s.id = 'ah-brief-css';
+    s.textContent =
+        '.ah-brief-label{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:3px 10px;border-radius:10px;margin-bottom:8px}' +
+        '.dark .ah-brief-label{background:rgba(124,92,255,0.12);color:#a78bfa}' +
+        'body:not(.dark) .ah-brief-label{background:rgba(79,70,229,0.08);color:#6366f1}' +
+        '.ah-brief-icon{font-size:13px}' +
+        '.ah-intel-badge{display:inline-flex;align-items:center;gap:4px;margin-top:8px;padding:4px 10px;border-radius:10px;font-size:11px;cursor:pointer;border:none;transition:all .2s}' +
+        '.dark .ah-intel-badge{background:rgba(239,68,68,.15);color:#fca5a5}' +
+        'body:not(.dark) .ah-intel-badge{background:#fef2f2;color:#dc2626}' +
+        '.ah-intel-badge:hover{opacity:.8}';
+    document.head.appendChild(s);
+}
+
+function briefingIcon(type){
+    if(type === 'morning') return '&#9728;&#65039;';
+    if(type === 'midday')  return '&#9749;';
+    if(type === 'evening') return '&#127769;';
+    return '&#128202;';
+}
+
 /** v4.1: Fallback-Greeting mit echten Dashboard-Daten */
 async function buildFallbackGreeting(){
     var u = State.user || {};
@@ -35,7 +58,6 @@ async function buildFallbackGreeting(){
     var greet = hour < 12 ? 'Guten Morgen' : hour < 17 ? 'Hallo' : 'Guten Abend';
     var msg = greet + ', <strong>' + (typeof H !== 'undefined' ? H.esc(name) : name) + '</strong>! ';
 
-    /* Versuche Dashboard-Daten fuer sinnvollen Fallback */
     try {
         var dash = await API.get('/admin/dashboard');
         if(dash){
@@ -46,7 +68,6 @@ async function buildFallbackGreeting(){
             if(mb > 0) parts.push(mb + ' Members');
             if(parts.length) msg += 'Dein Status: ' + parts.join(' | ') + '. ';
             msg += 'Was m&ouml;chtest du heute angehen?';
-            /* Action-Chips */
             msg += '<div class="ah-actions" style="margin-top:10px">';
             msg += '<button class="ah-act ah-act-p" onclick="Router.navigate(\'/admin/analytics\')">&#128200; Analytics</button>';
             msg += '<button class="ah-act" onclick="Router.navigate(\'/admin/members\')">&#128101; Members</button>';
@@ -54,7 +75,7 @@ async function buildFallbackGreeting(){
             msg += '</div>';
             return msg;
         }
-    } catch(e){ /* Dashboard auch nicht erreichbar */ }
+    } catch(e){}
 
     msg += 'Was m&ouml;chtest du heute angehen?';
     return msg;
@@ -69,6 +90,7 @@ async function dynamicGreeting(targetBub){
     if(!bub){ _running = false; return; }
 
     showSkeleton(bub);
+    injectBriefingCSS();
 
     try {
         var res = await API.get('/admin/intelligence');
@@ -76,8 +98,17 @@ async function dynamicGreeting(targetBub){
         if(!finalBub){ _running = false; return; }
 
         if(res && res.message){
-            var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : res.message;
-            if(typeof window.parseAndRenderActions === 'function') html = window.parseAndRenderActions(html);
+            var html = '';
+
+            // v5.0: Briefing-Label anzeigen
+            if(res.briefing_label){
+                html += '<div class="ah-brief-label"><span class="ah-brief-icon">' + briefingIcon(res.briefing_type) + '</span> ' + res.briefing_label + '</div>';
+            }
+
+            var body = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : res.message;
+            if(typeof window.parseAndRenderActions === 'function') body = window.parseAndRenderActions(body);
+            html += body;
+
             finalBub.innerHTML = html;
             finalBub.dataset.intelLoaded = '1';
 
@@ -117,10 +148,7 @@ window._ahShowAnomalies = function(list){
             '.ah-ap-inner p{margin:6px 0;padding:8px 10px;border-radius:8px}' +
             '.dark .ah-ap-inner p{background:rgba(239,68,68,.1);color:#fca5a5} body:not(.dark) .ah-ap-inner p{background:#fef2f2;color:#dc2626}' +
             '.ah-ap-inner button{margin-top:12px;width:100%;padding:8px;border-radius:8px;border:none;cursor:pointer}' +
-            '.dark .ah-ap-inner button{background:rgba(255,255,255,.08);color:#ccc} body:not(.dark) .ah-ap-inner button{background:#f1f5f9;color:#475569}' +
-            '.ah-intel-badge{display:inline-flex;align-items:center;gap:4px;margin-top:8px;padding:4px 10px;border-radius:10px;font-size:11px;cursor:pointer;border:none;transition:all .2s}' +
-            '.dark .ah-intel-badge{background:rgba(239,68,68,.15);color:#fca5a5} body:not(.dark) .ah-intel-badge{background:#fef2f2;color:#dc2626}' +
-            '.ah-intel-badge:hover{opacity:.8}';
+            '.dark .ah-ap-inner button{background:rgba(255,255,255,.08);color:#ccc} body:not(.dark) .ah-ap-inner button{background:#f1f5f9;color:#475569}';
         document.head.appendChild(st);
     }
 };
