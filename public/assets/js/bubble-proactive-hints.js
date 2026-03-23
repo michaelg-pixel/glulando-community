@@ -1,13 +1,7 @@
 /**
- * glulando — Proaktive Bubble Intelligence v1.0
- * Die KI meldet sich SELBSTAENDIG wenn:
- * 1. User 30s+ idle auf einer Seite (Konfusion?)
- * 2. User schnell zwischen Seiten springt (orientierungslos)
- * 3. Tageszeit-basierte Tipps (Morgens Planung, Abends Reflexion)
- * 4. Fortschritts-Meilensteine (Kurs fast fertig, Credits niedrig)
- * 5. User tippt konfuse/kurze Nachrichten ("hä", "was", "hilfe")
- *
- * Zeigt Hinweise als sanfte Bubble-Nachricht — nicht aufdringlich.
+ * glulando — Proaktive Bubble Intelligence v1.1
+ * v1.1: FIX — ja/nein/ok/yes aus CONFUSED_PATTERNS entfernt (gueltige Antworten)
+ * v1.0: Idle + Konfusion + Tageszeit
  */
 (function(){
 if(typeof BubbleAgent==='undefined') return;
@@ -65,18 +59,23 @@ if(typeof Router !== 'undefined'){
 
 // ══════════════════════════════════════════
 // KONFUSE NACHRICHTEN ERKENNEN
+// v1.1: ja/nein/ok/yes ENTFERNT — diese sind gueltige Antworten auf KI-Fragen
 // ══════════════════════════════════════════
 var CONFUSED_PATTERNS = [
-    /^(h[aä]|huh|what|was|hilfe|help|hmm|ok|ja|nein|keine ahnung|weiss nicht|weis nicht|ich versteh|versteh nicht)\s*[.?!]*$/i,
-    /^.{1,5}$/,  // Sehr kurze Nachrichten (< 5 Zeichen)
+    /^(h[aä]|huh|what|was|hilfe|help|hmm|keine ahnung|weiss nicht|weis nicht|ich versteh|versteh nicht)\s*[.?!]*$/i,
+    /^.{1,4}$/,  // Sehr kurze Nachrichten (< 4 Zeichen) — "ja" hat 2, deshalb Grenze auf 1-4 angehoben
 ];
+
+// AUSNAHMEN: Diese kurzen Woerter sind gueltige Antworten
+var VALID_SHORT = /^(ja|nein|ok|yes|no|bitte|gerne|super|gut|danke|nope|yep|klar|sure)\s*[.!]*$/i;
 
 if(typeof IntentRouter !== 'undefined'){
     IntentRouter.onSend('before', function(text){
         if(!text || text.length > 20) return text;
+        // Erst pruefen ob es eine gueltige Kurzantwort ist
+        if(VALID_SHORT.test(text.trim())) return text;
         var isConfused = CONFUSED_PATTERNS.some(function(p){ return p.test(text.trim()); });
         if(isConfused){
-            // Konfusions-Flag an Context anhaengen
             window._bubbleConfusedFlag = true;
         }
         return text;
@@ -85,7 +84,6 @@ if(typeof IntentRouter !== 'undefined'){
     IntentRouter.onSend('after', function(text, ctx){
         if(window._bubbleConfusedFlag){
             window._bubbleConfusedFlag = false;
-            // Nach der KI-Antwort: Extra-Hilfe anbieten
             setTimeout(function(){
                 var msgs = BubbleAgent._getMsgs();
                 if(!msgs) return;
@@ -108,7 +106,7 @@ if(typeof IntentRouter !== 'undefined'){
 // ══════════════════════════════════════════
 function showProactiveHint(reason){
     if(Date.now() - _lastHint < HINT_COOLDOWN) return;
-    if(_hintShown[reason]) return; // Jeder Grund nur 1x pro Session
+    if(_hintShown[reason]) return;
     _lastHint = Date.now();
     _hintShown[reason] = true;
 
@@ -118,7 +116,6 @@ function showProactiveHint(reason){
     var hint = getHintForReason(reason);
     if(!hint) return;
 
-    // Sanfte Einblendung
     var div = document.createElement('div');
     div.className = 'ba-msg ba-msg-ai ba-proactive-msg';
     div.innerHTML = '<div class="ba-proactive-label">&#128161; Tipp</div>' + hint.text;
@@ -128,7 +125,6 @@ function showProactiveHint(reason){
     msgs.appendChild(div);
     BubbleAgent._scrollToBottom(msgs);
 
-    // Bubble kurz pulsieren
     BubbleAgent.setState('proactive');
     setTimeout(function(){ BubbleAgent.setState('idle'); }, 2000);
 }
@@ -188,7 +184,7 @@ if(!_greetingShown){
                     _greetObs.disconnect();
                     setTimeout(function(){
                         var msgs = document.getElementById('ba-home-messages');
-                        if(!msgs || msgs.querySelector('.ba-msg')) return; // Schon Nachrichten da
+                        if(!msgs || msgs.querySelector('.ba-msg')) return;
                         sessionStorage.setItem('ba_greeted','1');
                         var hour = new Date().getHours();
                         var isAdmin = State.user?.role==='admin'||State.user?.role==='superadmin';
@@ -207,7 +203,7 @@ if(!_greetingShown){
                         div.innerHTML = '<div class="ba-proactive-label">&#128161; Vorschlag</div>' + hint.text +
                             '<div class="ba-action-chips ba-proactive-chips">' + hint.chips + '</div>';
                         msgs.appendChild(div);
-                    }, 3000); // 3s nach Laden
+                    }, 3000);
                 }
             }
         }
@@ -233,5 +229,5 @@ css.textContent = [
 if(document.getElementById('ba-proactive-css')) document.getElementById('ba-proactive-css').remove();
 document.head.appendChild(css);
 
-console.log('[Proactive] Idle + Konfusion + Tageszeit geladen');
+console.log('[Proactive] v1.1 geladen — ja/nein/ok als gueltige Antworten');
 })();
