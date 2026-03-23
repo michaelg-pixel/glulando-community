@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v1.4
+ * glulando — Admin Core Routes v1.5
+ * v1.5: + GET /intelligence (AdminIntelligenceController)
  * v1.4: + Bubble Settings (GET/PATCH /bubble/settings, avatar upload/remove)
  * v1.3: + Sidebar Labels (GET/POST /settings/sidebar-labels)
  * v1.2: Member Actions (credits, password, notes, mail)
@@ -19,8 +20,12 @@ use Glulando\Controllers\NotificationController;
 use Glulando\Controllers\BrandingController;
 use Glulando\Controllers\SidebarLabelController;
 use Glulando\Controllers\BubbleConfigController;
+use Glulando\Controllers\AdminIntelligenceController;
 
 return function ($r) {
+    // Intelligence — datengetriebene KI-Analyse beim Login
+    $r->get('/intelligence', [AdminIntelligenceController::class, 'analyze']);
+
     // Tenants
     $r->get('/tenants', [AdminController::class, 'tenants']);
     $r->get('/tenants/{id}', [AdminController::class, 'tenant']);
