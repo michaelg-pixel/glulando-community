@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v2.5
+ * glulando.de — Cron Runner v2.6
+ * v2.6: + Space Auto-Reply Post-Queue Fix (Posts mit comment_id=0 werden verarbeitet)
  * v2.5: + Bubble Intelligence (Scheduled Messages, Cache/Analytics/Guard/Budget Cleanup)
  * v2.4: + Bubble Enhanced (Habits, Reports, Vision/TestMode/Escalation Cleanup)
  * v2.3: + Night Tasks (hourly) + Morning Briefings (daily)
@@ -13,6 +14,7 @@
 require_once __DIR__ . '/micro-content-runner.php';
 require_once __DIR__ . '/night-task-cron.php';
 require_once __DIR__ . '/bubble-enhanced-cron.php';
+require_once __DIR__ . '/space-autoreply-post-runner.php';
 
 use Glulando\Core\Database;
 
@@ -32,6 +34,7 @@ echo "  Mode: {$mode}\n";
 
 if ($mode === 'minutely') {
     processAutoReplyQueue($db);
+    runSpaceAutoReplyPosts();
     runSmartPushQueue();
     runHabitReminders();
     runScheduledMessages(); // v2.5
@@ -68,6 +71,7 @@ if ($mode === 'hourly') {
     publishScheduledPosts($db);
     processScheduledCalls($db);
     processAutoReplyQueue($db);
+    runSpaceAutoReplyPosts();
     runBehavioralEngine();
     runFunnelTrafficBilling();
     runSmartPushRetention($db);
