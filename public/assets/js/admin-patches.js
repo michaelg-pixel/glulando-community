@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Admin Button Patches v5
+ * glulando SPA — Admin Button Patches v6
+ * v6: homeForRole() Patch — Admins landen nach Login auf /admin/home
  * v5: Courses-Patch entfernt — wird jetzt von admin-course-wizard.js gehandelt
  */
 
@@ -14,6 +15,17 @@ function fixAdminButtons(selector, fixFn) {
             fixFn(newBtn);
         });
     }, 150);
+}
+
+// ═══════════════════════════════════════════════════
+// PATCH: homeForRole — Admins -> /admin/home
+// ═══════════════════════════════════════════════════
+if (typeof Router !== 'undefined') {
+    Router.homeForRole = function() {
+        if (State.user?.role === 'superadmin') return '/superadmin';
+        if (State.user?.role === 'admin')      return '/admin/home';
+        return '/dashboard';
+    };
 }
 
 // ═══════════════════════════════════════════════════
