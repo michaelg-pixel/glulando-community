@@ -89,11 +89,12 @@
     "bubble-footer-links.js","bubble-chip-style.js","bubble-credit-patch.js",
     "bubble-light-patch.js","bubble-nav-patch.js","bubble-nav-fix.js",
     "bubble-chat-persist.js","bubble-chat-actions.js","bubble-feedback.js","bubble-handoff.js",
+    "bubble-action-handoff.js",
     "bubble-ui-polish.js","bubble-chat-enhance.js","bubble-proactive-hints.js",
     "member-agent-chips.js","member-agent-vision.js","member-agent-context.js","member-offline.js",
     "member-agent-bubble-widgets.js","member-agent-bubble-micro.js","member-agent-bubble-buddy.js",
     "member-agent-bubble-editor.js","member-agent-bubble-tts.js","agent-proactive-poll.js",
     "agent-bubble-briefing.js","agent-bubble-night-hints.js",
-    "member-avatar-settings.js","gender-profile-patch.js","member-credit-estimator.js"
+    "member-avatar-settings.js","member-credit-estimator.js"
   ]
 }
