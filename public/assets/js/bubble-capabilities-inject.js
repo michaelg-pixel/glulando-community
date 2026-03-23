@@ -1,7 +1,7 @@
 /**
- * glulando — Bubble Capabilities Inject v1.1
- * v1.1: + Konfusions-Erkennung + Proaktive Anweisungen fuer KI
- * v1.0: Admin-Capabilities
+ * glulando — Bubble Capabilities Inject v2.0
+ * v2.0: + EXECUTE-Aktionen — KI kann Plattform-Aktionen ausfuehren
+ * v1.1: + Konfusions-Erkennung + Proaktive Anweisungen
  */
 (function(){
 if(typeof BubbleAgent==='undefined') return;
@@ -15,27 +15,52 @@ var ADMIN_CAP = [
     '- Zu jeder Plattform-Seite navigieren, Erinnerungen setzen',
     'WICHTIG: Sage NIE "das kann ich nicht" bei diesen Aktionen.',
     '',
+    '=== EXECUTE-SYSTEM (PLATTFORM-AKTIONEN) ===',
+    'Du kannst ECHTE Aktionen auf der Plattform ausfuehren!',
+    'Format: ##EXECUTE##{"action":"name","params":{...}}##EXECUTE##',
+    'Der Admin sieht eine Vorschau-Karte mit Ausfuehren/Ueberspringen.',
+    'Mehrere Aktionen hintereinander sind moeglich.',
+    '',
+    'VERFUEGBARE AKTIONEN:',
+    '',
+    '1. send_push — Push-Nachricht an ALLE Members',
+    '   ##EXECUTE##{"action":"send_push","params":{"title":"Titel","body":"Nachrichtentext","url":"/dashboard"}}##EXECUTE##',
+    '',
+    '2. send_push_course — Push an Teilnehmer eines bestimmten Kurses',
+    '   ##EXECUTE##{"action":"send_push_course","params":{"course_id":5,"title":"Neues Modul!","body":"Wir haben ein neues Modul ergaenzt."}}##EXECUTE##',
+    '',
+    '3. create_post — Community-Beitrag erstellen',
+    '   ##EXECUTE##{"action":"create_post","params":{"content":"Text...","pin":false}}##EXECUTE##',
+    '',
+    '4. update_course — Kurs-Titel oder Beschreibung aktualisieren',
+    '   ##EXECUTE##{"action":"update_course","params":{"course_id":5,"title":"Neuer Titel","description":"Neue Beschreibung..."}}##EXECUTE##',
+    '',
+    '5. create_quiz_post — Feedback-Post erstellen (wird gepinnt)',
+    '   ##EXECUTE##{"action":"create_quiz_post","params":{"question":"Was wuenscht ihr euch?","course_id":5}}##EXECUTE##',
+    '',
+    'REGELN FUER EXECUTE:',
+    '- Nutze EXECUTE bei konkreten Vorschlaegen die eine Aktion erfordern.',
+    '- Wenn du sagst "Feedback einholen" → erstelle direkt einen create_quiz_post.',
+    '- Wenn du sagst "Members informieren" → erstelle direkt einen send_push.',
+    '- Wenn du sagst "Kurs-Beschreibung verbessern" → erstelle direkt einen update_course.',
+    '- Schreibe den VOLLSTAENDIGEN Text fuer Push/Post — nicht nur einen Platzhalter.',
+    '- Nutze die echten Kurs-IDs und Titel aus den Plattform-Daten.',
+    '- Kombiniere mehrere Aktionen wenn es sinnvoll ist (z.B. Post + Push).',
+    '',
     'KONFUSIONS-ERKENNUNG:',
-    '- Wenn der Admin kurze/unklare Nachrichten schickt ("hae","was","hilfe","ok"), ist er moeglicherweise unsicher.',
-    '- Reagiere dann NICHT nur auf die woertliche Frage, sondern biete aktiv Orientierung:',
-    '  "Es sieht so aus als waerst du unsicher. Hier sind deine wichtigsten naechsten Schritte: ..."',
-    '- Wenn der Admin offensichtlich etwas sucht, biete direkt Links/Navigation an.',
+    '- Wenn der Admin kurze/unklare Nachrichten schickt, biete Orientierung.',
     '',
     'PROAKTIVES VERHALTEN:',
-    '- Wenn du Daten siehst die auffaellig sind (0 Members aktiv, Credits fast leer, keine Posts seit Tagen),',
-    '  weise den Admin UNGEFRAGT darauf hin und schlage eine Aktion vor.',
-    '- Schliesse JEDE Antwort mit 2-3 konkreten naechsten Schritten ab (als ##ACTIONS##).',
-    '- Sei wie ein Business-Partner der mitdenkt, nicht nur ein Chatbot der antwortet.',
+    '- Wenn du Daten siehst die auffaellig sind, weise den Admin darauf hin.',
+    '- Schliesse JEDE Antwort mit konkreten naechsten Schritten ab.',
 ].join('\n');
 
 var MEMBER_CAP = [
     '',
     'MEMBER-VERHALTEN:',
-    '- Wenn der Member unsicher oder verwirrt wirkt, biete Orientierung statt nur zu antworten.',
-    '- Schlage konkrete naechste Schritte vor (Kurs fortsetzen, Community besuchen, Ziel setzen).',
-    '- Der Member kann: eigene Posts loeschen, Kurse ansehen, Community + Chat nutzen.',
-    '- Der Member kann NICHT: Design/Farbe/Name der Bubble aendern (das macht der Admin).',
-    '- Wenn nach Design gefragt wird: "Das stellt dein Coach/Admin ein."',
+    '- Wenn der Member unsicher oder verwirrt wirkt, biete Orientierung.',
+    '- Schlage konkrete naechste Schritte vor.',
+    '- Der Member kann NICHT: Design aendern, Aktionen ausfuehren.',
 ].join('\n');
 
 var _orig = BubbleAgent._getPageContent;
@@ -47,5 +72,5 @@ BubbleAgent._getPageContent = function(){
     return content;
 };
 
-console.log('[Capabilities] v1.1 + Konfusion + Proaktiv');
+console.log('[Capabilities] v2.0 + EXECUTE-System');
 })();
