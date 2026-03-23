@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Bubble Vision Controller v1.1
+ * glulando.de — Bubble Vision Controller v1.2
+ * v1.2: RAG-Schutzmechanismen (nur Admins, max 50/Webapp, Qualitaetsfilter)
  * v1.1: Analyse-Ergebnis automatisch in RAG/Wissensdatenbank speichern
  * v1.0: Dual-Provider Bild-Analyse (Gemini -> OpenAI Fallback)
  */
@@ -21,6 +22,8 @@ class BubbleVisionController
     private CreditService $credits;
 
     private const COST = 3;
+    private const RAG_MAX_PER_WEBAPP = 50;
+    private const RAG_MIN_LENGTH = 200;
 
     public function __construct()
     {
@@ -45,7 +48,6 @@ class BubbleVisionController
         $allowed = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
         if (!in_array($mediaType, $allowed)) { Response::error('Ungueltiger Bildtyp.', 422); return; }
 
-        // Credit-Check
         $userBalance   = $this->credits->getBalance($user->sub, $wid);
         $webappBalance = $this->credits->getWebappBalance($wid);
         if ($userBalance < self::COST && $webappBalance < self::COST) {
@@ -53,7 +55,10 @@ class BubbleVisionController
             return;
         }
 
-        // Coach-Config + Username
+        // Rolle pruefen (fuer RAG-Speicherung)
+        $userRow = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
+        $isAdmin = in_array($userRow->role ?? '', ['admin', 'superadmin']);
+
         $w = $this->db->queryOne("SELECT name, bubble_coach_name FROM webapps WHERE id = ?", [$wid]);
         $coachName = $w->bubble_coach_name ?: ($w->name ?: 'KI-Coach');
         $un = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$user->sub]);
@@ -65,7 +70,6 @@ class BubbleVisionController
         $systemPrompt .= "geschaetzten CPM/CPC und gib konkrete Optimierungsvorschlaege.\n";
         $systemPrompt .= "Bei Screenshots: Beschreibe was du siehst und gib konkretes Feedback.";
 
-        // Vision-Analyse mit Dual-Provider
         try {
             $vision = new VisionAnalysisService();
             $result = $vision->analyze($wid, $imageB64, $mediaType, $msg, $systemPrompt);
@@ -74,22 +78,21 @@ class BubbleVisionController
             return;
         }
 
-        // Credits abbuchen
         $newBalance = $this->chargeCredits($user->sub, $wid, $userBalance, $webappBalance);
 
-        // Chat-History speichern
         $ai = new AiService();
         $ai->saveMessage($wid, $user->sub, 'coach', 'user', "[Bild hochgeladen] " . $msg);
         $ai->saveMessage($wid, $user->sub, 'coach', 'assistant', $result['text'], $result['tokens'], $result['model']);
 
-        // Memory extrahieren
         $text = $result['text'];
         try {
             $text = (new CoachMemoryService())->extractAndSaveFromResponse($user->sub, $wid, $text);
         } catch (\Exception $e) {}
 
-        // RAG: Analyse dauerhaft in Wissensdatenbank speichern
-        $this->saveToRag($wid, $msg, $text, $userName);
+        // RAG: Nur Admins, nur Qualitaet, mit Limit
+        if ($isAdmin) {
+            $this->saveToRag($wid, $msg, $text, $userName);
+        }
 
         Response::success([
             'message'    => $text,
@@ -101,19 +104,30 @@ class BubbleVisionController
     }
 
     /**
-     * Analyse-Ergebnis in RAG/Qdrant speichern.
-     * Laeuft non-blocking — Fehler werden nur geloggt, nie zum User.
+     * Analyse in RAG speichern — mit 3 Schutzmechanismen:
+     * 1. Nur Admins (Member-Uploads sind persoenlich, kein Wissen)
+     * 2. Qualitaetsfilter: min 200 Zeichen, keine Fehler/Entschuldigungen
+     * 3. Max 50 Vision-Eintraege pro Webapp (aelteste werden geloescht)
      */
     private function saveToRag(int $wid, string $userMsg, string $analysisText, string $userName): void
     {
         try {
-            // Nur speichern wenn Analyse substanziell ist (min 100 Zeichen)
-            if (mb_strlen($analysisText) < 100) return;
+            // Schutz 1: Mindest-Qualitaet
+            if (mb_strlen($analysisText) < self::RAG_MIN_LENGTH) return;
+
+            // Schutz 2: Muell-Filter — Fehler/Entschuldigungen nicht speichern
+            $lower = mb_strtolower(mb_substr($analysisText, 0, 80));
+            $junkPrefixes = ['entschuldigung', 'es tut mir leid', 'leider kann ich', 'ich kann das bild nicht', 'fehler', 'sorry'];
+            foreach ($junkPrefixes as $prefix) {
+                if (mb_strpos($lower, $prefix) !== false) return;
+            }
+
+            // Schutz 3: Max-Limit pro Webapp — aelteste loeschen
+            $this->enforceLimit($wid);
 
             $now   = date('Y-m-d H:i');
             $title = "Bild-Analyse: " . mb_substr($userMsg, 0, 80) . " ({$now})";
 
-            // Kontext fuer RAG aufbereiten
             $ragText  = "## Bild-Analyse vom {$now}\n";
             $ragText .= "Angefragt von: {$userName}\n";
             $ragText .= "Frage: {$userMsg}\n\n";
@@ -122,10 +136,32 @@ class BubbleVisionController
             $rag = new RagService();
             $rag->ingestText($wid, $title, $ragText);
 
-            error_log("[Vision-RAG] Analyse gespeichert fuer wid={$wid}: {$title}");
+            error_log("[Vision-RAG] Gespeichert wid={$wid}: {$title}");
         } catch (\Throwable $e) {
-            // Nicht kritisch — nur loggen
-            error_log("[Vision-RAG] Speichern fehlgeschlagen: " . $e->getMessage());
+            error_log("[Vision-RAG] Fehler: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Aelteste Vision-RAG-Eintraege loeschen wenn Limit erreicht.
+     */
+    private function enforceLimit(int $wid): void
+    {
+        $count = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM knowledge_sources WHERE webapp_id = ? AND title LIKE 'Bild-Analyse:%'",
+            [$wid]
+        );
+        if (!$count || (int)$count->cnt < self::RAG_MAX_PER_WEBAPP) return;
+
+        // Aelteste loeschen bis Platz frei ist
+        $oldest = $this->db->query(
+            "SELECT id FROM knowledge_sources WHERE webapp_id = ? AND title LIKE 'Bild-Analyse:%' ORDER BY created_at ASC LIMIT 5",
+            [$wid]
+        );
+
+        $rag = new RagService();
+        foreach ($oldest as $row) {
+            try { $rag->deleteSource($wid, (int)$row->id); } catch (\Throwable $e) {}
         }
     }
 
