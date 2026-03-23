@@ -3,6 +3,8 @@
  * ChatStreamController — SSE Streaming fuer KI-Chat
  * Token-fuer-Token Antwort via Server-Sent Events
  * Unterstuetzt: Gemini, Anthropic, OpenAI
+ * UPD 23.03.2026: Bug 1 — claude-sonnet-4-6 Model-ID fix
+ *                 Bug 2 — Webapp via $GLOBALS['webapp_id'] (TenantMiddleware)
  * UPD 19.03.2026: Referral-Kontext im System-Prompt
  */
 
@@ -38,9 +40,14 @@ class ChatStreamController
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) { $this->sseError('Nicht autorisiert'); return; }
 
+        // Bug 2 Fix: Webapp via TenantMiddleware ($GLOBALS['webapp_id']) auflösen,
+        // nicht per User-JOIN — verhindert falsche WebApp bei Multi-Tenant-Usern.
+        $wid = $GLOBALS['webapp_id'] ?? null;
+        if (!$wid) { $this->sseError('Keine aktive WebApp'); return; }
+
         $webapp = $this->db->queryOne(
-            "SELECT w.id, w.tenant_id, w.name, w.niche FROM webapps w JOIN users u ON u.tenant_id=w.tenant_id WHERE u.id=? AND w.status='active' LIMIT 1",
-            [$user->sub]
+            "SELECT id, tenant_id, name, niche FROM webapps WHERE id = ? AND status = 'active' LIMIT 1",
+            [$wid]
         );
         if (!$webapp) { $this->sseError('Keine aktive WebApp'); return; }
 
@@ -158,7 +165,8 @@ class ChatStreamController
     {
         $amsg = [];
         foreach ($msgs as $m) { if ($m['role']!=='system') $amsg[] = ['role'=>$m['role'],'content'=>$m['content']]; }
-        $modelId = $model === 'claude-haiku' ? 'claude-haiku-4-5-20251001' : 'claude-sonnet-4-20250514';
+        // Bug 1 Fix: korrekte Anthropic Model-IDs
+        $modelId = $model === 'claude-haiku' ? 'claude-haiku-4-5-20251001' : 'claude-sonnet-4-6';
         $payload = json_encode(['model'=>$modelId,'max_tokens'=>2048,'system'=>$prompt,'messages'=>$amsg,'temperature'=>0.7,'stream'=>true]);
         $this->curlStream('https://api.anthropic.com/v1/messages', $payload, [
             'Content-Type: application/json', "x-api-key: {$key}", 'anthropic-version: 2023-06-01'
