@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Bubble Routes v16
+ * glulando — Bubble Routes v17
+ * v17: + POST /bubble/feedback (Feature 2) + POST /bubble/pin (Feature 10)
  * v16: + POST /bubble/message-with-image (Vision-Analyse, 3 Credits)
  * v15: + createPost + listSpaces
  */
@@ -10,6 +11,7 @@ use Glulando\Controllers\BubbleChatController;
 use Glulando\Controllers\BubbleChatManageController;
 use Glulando\Controllers\BubbleRevenueController;
 use Glulando\Controllers\BubbleAdminActionsController;
+use Glulando\Controllers\BubbleFeedbackController;
 use Glulando\Controllers\MicroContentController;
 use Glulando\Controllers\BubbleOnboardingController;
 use Glulando\Controllers\BuddyController;
@@ -42,6 +44,10 @@ return function ($router) {
         $r->delete('/bubble/chat/message/{id}', [BubbleChatManageController::class, 'deleteMessage']);
         $r->post('/bubble/chat/message/{id}/react', [BubbleChatManageController::class, 'addReaction']);
         $r->delete('/bubble/chat/message/{id}/react', [BubbleChatManageController::class, 'removeReaction']);
+        // Feature 2: Feedback-Loop (👍/👎)
+        $r->post('/bubble/feedback', [BubbleFeedbackController::class, 'submitFeedback']);
+        // Feature 10: Pin to Knowledge Base
+        $r->post('/bubble/pin', [BubbleFeedbackController::class, 'pinToKnowledge']);
     }, [new AuthMiddleware()]);
 
     $router->group('/api/v1/admin', function ($r) {
