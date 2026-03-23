@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin Extended Pages v5.6
- * v5.6: VSL Wizard Button aktiv (VslWizard.open())
+ * glulando SPA — Admin Extended Pages v5.7
+ * v5.7: Removed duplicate PageAdminAnalytics (now in admin-analytics.js)
  */
 
 // ═══════════════════════════════════════════════════
@@ -187,23 +187,6 @@ async function PageAdminVSLs(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// ANALYTICS
-// ═══════════════════════════════════════════════════
-async function PageAdminAnalytics(_, el) {
-    Layout.setTitle('Analytics');
-    el.innerHTML = '<h1 class="page-title">📊 Analytics (30 Tage)</h1><div id="admin-analytics"><div class="skeleton" style="height:400px"></div></div>';
-    const data = await API.get('/admin/analytics');
-    const area = document.getElementById('admin-analytics');
-    const sparkline = (points, color) => {
-        if (!points?.length) return '<span class="text-muted text-sm">Keine Daten</span>';
-        const max = Math.max(...points.map(p => p.count), 1); const w = 200, h = 40;
-        const path = points.map((p, i) => { const x = (i / Math.max(points.length - 1, 1)) * w; const y = h - (p.count / max) * h; return (i === 0 ? 'M' : 'L') + x + ',' + y; }).join(' ');
-        return `<svg width="${w}" height="${h}" style="overflow:visible;"><path d="${path}" fill="none" stroke="${color}" stroke-width="2"/></svg>`;
-    };
-    area.innerHTML = `<div class="grid-2 mb-4"><div class="card"><div class="card-header"><h3>👥 Member-Wachstum</h3></div><div class="card-body">${sparkline(data?.member_growth, '#10B981')}</div></div><div class="card"><div class="card-header"><h3>📝 Post-Aktivitaet</h3></div><div class="card-body">${sparkline(data?.post_activity, '#3B82F6')}</div></div></div><div class="grid-2 mb-4"><div class="card"><div class="card-header"><h3>🤖 KI-Chat</h3></div><div class="card-body">${sparkline(data?.chat_activity, '#8B5CF6')}</div></div><div class="card"><div class="card-header"><h3>💰 Credits</h3></div><div class="card-body">${(data?.credits_by_feature || []).map(c => `<div class="flex justify-between items-center mb-2"><span class="text-sm">${H.esc(c.description || '-')}</span><span class="font-semibold text-sm">${c.total ?? 0}</span></div>`).join('') || '<span class="text-muted text-sm">Keine Daten</span>'}</div></div></div>`;
-}
-
-// ═══════════════════════════════════════════════════
 // SUPPORT v2
 // ═══════════════════════════════════════════════════
 async function PageAdminSupport(_, el) {
@@ -296,12 +279,12 @@ async function PageAdminLegal(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// ROUTES (Landing Pages Route ist in admin-landing-pages.js)
+// ROUTES
+// Analytics route is in admin-analytics.js (dedicated file with Canvas charts)
 // ═══════════════════════════════════════════════════
 Router.add('/admin/courses', PageAdminCourses, { auth: true, admin: true });
 Router.add('/admin/webinars', PageAdminWebinars, { auth: true, admin: true });
 Router.add('/admin/vsls', PageAdminVSLs, { auth: true, admin: true });
-Router.add('/admin/analytics', PageAdminAnalytics, { auth: true, admin: true });
 Router.add('/admin/support', PageAdminSupport, { auth: true, admin: true });
 Router.add('/admin/domains', PageAdminDomains, { auth: true, admin: true });
 Router.add('/admin/legal', PageAdminLegal, { auth: true, admin: true });
