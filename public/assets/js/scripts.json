@@ -1,5 +1,5 @@
 {
-  "version": "20260323-v564",
+  "version": "20260323-v565",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -35,6 +35,7 @@
     "member-certificate.js",
     "member-credit-estimator.js",
     "member-contentflow.js",
+    "member-community-intelligence.js",
     "member-video-player.js",
     "member-webinar-player.js",
     "member-action-renderer.js",
@@ -179,6 +180,7 @@
     "admin-coaching-setup.js",
     "admin-community-ai.js",
     "admin-community-calendar.js",
+    "admin-community-intelligence.js",
     "admin-contentflow.js",
     "admin-contentflow-autopilot.js",
     "admin-contentflow-calendar.js",
