@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Bubble Routes v15
- * v15: + createPost + listSpaces (KI postet direkt in Community)
- * v14: + Admin Bubble Actions (Posts loeschen/pinnen, Kommentare loeschen)
+ * glulando — Bubble Routes v16
+ * v16: + POST /bubble/message-with-image (Vision-Analyse, 3 Credits)
+ * v15: + createPost + listSpaces
  */
 
 use Glulando\Controllers\BubbleConfigController;
@@ -21,11 +21,11 @@ use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
 return function ($router) {
-    // Member-facing
     $router->group('/api/v1', function ($r) {
         $r->get('/bubble/config', [BubbleConfigController::class, 'getConfig']);
         $r->get('/bubble/history', [BubbleConfigController::class, 'getHistory']);
         $r->post('/bubble/message', [BubbleChatController::class, 'message']);
+        $r->post('/bubble/message-with-image', [BubbleChatController::class, 'messageWithImage']);
         $r->post('/bubble/track-click', [BubbleConfigController::class, 'trackProductClick']);
         $r->get('/bubble/micro-content', [MicroContentController::class, 'today']);
         $r->post('/bubble/micro-content/{id}/answer', [MicroContentController::class, 'answerQuiz']);
@@ -37,7 +37,6 @@ return function ($router) {
         $r->post('/bubble/editor', [BubbleEditorController::class, 'generate']);
         $r->get('/bubble/keywords', [BubbleConfigController::class, 'getKeywords']);
         $r->post('/bubble/keywords/learn', [BubbleConfigController::class, 'learnKeyword']);
-
         $r->delete('/bubble/chat', [BubbleChatManageController::class, 'deleteAll']);
         $r->get('/bubble/chat/reactions', [BubbleChatManageController::class, 'getReactions']);
         $r->delete('/bubble/chat/message/{id}', [BubbleChatManageController::class, 'deleteMessage']);
@@ -45,7 +44,6 @@ return function ($router) {
         $r->delete('/bubble/chat/message/{id}/react', [BubbleChatManageController::class, 'removeReaction']);
     }, [new AuthMiddleware()]);
 
-    // Admin
     $router->group('/api/v1/admin', function ($r) {
         $r->get('/bubble/settings', [BubbleConfigController::class, 'getSettings']);
         $r->patch('/bubble/settings', [BubbleConfigController::class, 'updateSettings']);
@@ -58,8 +56,6 @@ return function ($router) {
         $r->patch('/autopilot/config', [AutopilotController::class, 'updateConfig']);
         $r->get('/autopilot/status', [AutopilotController::class, 'status']);
         $r->get('/autopilot/report', [AutopilotController::class, 'report']);
-
-        // Admin Bubble Actions — Posts + Kommentare via Bubble verwalten
         $r->get('/bubble/actions/spaces', [BubbleAdminActionsController::class, 'listSpaces']);
         $r->get('/bubble/actions/posts', [BubbleAdminActionsController::class, 'listPosts']);
         $r->post('/bubble/actions/posts', [BubbleAdminActionsController::class, 'createPost']);
@@ -68,7 +64,6 @@ return function ($router) {
         $r->delete('/bubble/actions/comments/{id}', [BubbleAdminActionsController::class, 'deleteComment']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
-    // SuperAdmin
     $router->group('/api/v1/superadmin', function ($r) {
         $r->get('/bubble/analytics', [SuperAdminBubbleController::class, 'analytics']);
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
