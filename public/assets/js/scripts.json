@@ -1,5 +1,5 @@
 {
-  "version": "20260323-v522",
+  "version": "20260323-v523",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-stubs.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -81,6 +81,7 @@
     "bubble-mobile-width-fix.js",
     "bubble-capabilities-inject.js",
     "bubble-actions-global.js",
+    "bubble-route-guard.js",
 
     "core-intent-router.js",
     "core-intent-handlers.js",
