@@ -1,12 +1,12 @@
 /**
- * admin-home-greeting-patch.js v3.1
- * v3.1: FIX — Doppel-Fire verhindert (Observer + Route-Watcher feuerten beide)
- *       _lastPath wird mit aktuellem Pfad initialisiert, _done als Semaphore
- * v3.0: Echte KI-Begrüssung mit API-Call
+ * admin-home-greeting-patch.js v3.2
+ * v3.2: FIX — parseAndRenderActions() aufgerufen nach KI-Antwort (##ACTIONS## sichtbar)
+ *       PERF — buildContext() parallel statt sequentiell (Promise.all)
+ *       PERF — setTimeout 200ms → 50ms
  */
 (function(){
 
-var _running = false; // Semaphore — verhindert parallele Calls
+var _running = false;
 
 function showSkeleton(bub){
     bub.innerHTML =
@@ -28,22 +28,41 @@ function injectSkeletonCSS(){
     document.head.appendChild(s);
 }
 
+// v3.2: Alle Fetches PARALLEL mit Promise.all — spart ~400-800ms
 async function buildContext(){
-    var parts = [];
-    try { var cr = await API.get('/credits/balance'); if(cr && typeof cr.balance === 'number') parts.push('Credits: ' + cr.balance); } catch(_){}
-    try { var wa = (typeof State !== 'undefined' && State.webapp) || {}; if(wa.member_count !== undefined) parts.push('Members: ' + wa.member_count); } catch(_){}
-    try {
-        var courses = await API.get('/admin/courses?limit=5');
-        var list = Array.isArray(courses?.data) ? courses.data : (Array.isArray(courses) ? courses : []);
+    var wa = (typeof State !== 'undefined' && State.webapp) || {};
+    var parts = ['Uhrzeit: ' + new Date().getHours() + ' Uhr'];
+    if(wa.member_count !== undefined) parts.push('Members: ' + wa.member_count);
+
+    var results = await Promise.allSettled([
+        API.get('/credits/balance'),
+        API.get('/admin/courses?limit=5')
+    ]);
+
+    // Credits
+    var crRes = results[0];
+    if(crRes.status === 'fulfilled' && crRes.value && typeof crRes.value.balance === 'number'){
+        parts.push('Credits: ' + crRes.value.balance);
+    }
+
+    // Kurse
+    var coRes = results[1];
+    if(coRes.status === 'fulfilled'){
+        var list = Array.isArray(coRes.value?.data) ? coRes.value.data : (Array.isArray(coRes.value) ? coRes.value : []);
         parts.push('Kurse: ' + list.length + (list.length ? ' (' + list.slice(0,3).map(function(c){return c.title||'?';}).join(', ') + ')' : ''));
-    } catch(_){}
-    parts.push('Uhrzeit: ' + new Date().getHours() + ' Uhr');
-    return { type:'admin_home_greeting', page:'/admin/home', page_title:'KI-Home', page_content: parts.join(' | ') };
+    }
+
+    return {
+        type: 'admin_home_greeting',
+        page: '/admin/home',
+        page_title: 'KI-Home',
+        page_content: parts.join(' | ')
+    };
 }
 
 async function dynamicGreeting(){
     if(location.pathname !== '/admin/home') return;
-    if(_running) return; // Bereits ein Call läuft
+    if(_running) return;
     _running = true;
 
     var firstBub = document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
@@ -52,7 +71,8 @@ async function dynamicGreeting(){
     showSkeleton(firstBub);
 
     var ctx;
-    try { ctx = await buildContext(); } catch(_){ ctx = {type:'admin_home_greeting', page:'/admin/home', page_title:'KI-Home', page_content:''}; }
+    try { ctx = await buildContext(); }
+    catch(_){ ctx = {type:'admin_home_greeting', page:'/admin/home', page_title:'KI-Home', page_content:''}; }
 
     var prompt = 'Begrüsse mich kurz und persönlich (2-3 Sätze max). Schau dir meine aktuellen Daten an und nenne das Wichtigste was heute relevant ist. Dann gib mir 2-3 konkrete Vorschläge als ##ACTIONS##[{"label":"...","action":"navigate|followup","target":"..."}]##ACTIONS##. Sei präzise, nicht generisch.';
 
@@ -61,6 +81,8 @@ async function dynamicGreeting(){
         var bub = document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
         if(bub && res?.message){
             var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : res.message;
+            // v3.2 FIX: ##ACTIONS## parsen
+            if(typeof window.parseAndRenderActions === 'function') html = window.parseAndRenderActions(html);
             bub.innerHTML = html;
         } else if(bub){
             bub.innerHTML = 'Hallo! Was m&ouml;chtest du heute angehen?';
@@ -73,7 +95,7 @@ async function dynamicGreeting(){
     _running = false;
 }
 
-// ── DOM-Observer: nur einmal feuern sobald #ah-wrap erscheint ──
+// DOM-Observer — v3.2: 200ms → 50ms
 var _obsTriggered = false;
 var _obs = new MutationObserver(function(muts){
     if(_obsTriggered || location.pathname !== '/admin/home') return;
@@ -84,7 +106,7 @@ var _obs = new MutationObserver(function(muts){
             if(n.id === 'ah-wrap' || n.querySelector?.('#ah-wrap')){
                 _obsTriggered = true;
                 _obs.disconnect();
-                setTimeout(dynamicGreeting, 200);
+                setTimeout(dynamicGreeting, 50); // v3.2: 200 → 50ms
                 return;
             }
         }
@@ -92,8 +114,6 @@ var _obs = new MutationObserver(function(muts){
 });
 _obs.observe(document.body, {childList:true, subtree:true});
 
-// ── Route-Wechsel: _lastPath MIT aktuellem Pfad initialisieren ──
-// Verhindert sofortiges Feuern beim ersten Load
 var _lastPath = location.pathname;
 setInterval(function(){
     var p = location.pathname;
@@ -101,11 +121,11 @@ setInterval(function(){
         if(p === '/admin/home'){
             _obsTriggered = false;
             _running = false;
-            setTimeout(dynamicGreeting, 300);
+            setTimeout(dynamicGreeting, 100);
         }
         _lastPath = p;
     }
 }, 400);
 
-console.log('[HomeGreetingPatch] v3.1 — kein Doppel-Fire');
+console.log('[HomeGreetingPatch] v3.2 — parseActions + parallel fetch');
 })();
