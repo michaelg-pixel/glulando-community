@@ -1,18 +1,13 @@
 /**
- * admin-home-greeting-patch.js v3.0
- * v3.0: ECHTE KI-Begrüssung — kein hartcodiertes Denken mehr.
- *       Sammelt Kontext (Credits, Members, Kurse, Tageszeit, letzte Aktivität)
- *       und fragt die KI nach einer personalisierten Eröffnung inkl. ##ACTIONS##.
- *       Fallback: Skeleton → wird durch echte Antwort ersetzt.
- * v2.0: Sync Text+Buttons (hardcoded)
- * v1.0: Nur Buttons
+ * admin-home-greeting-patch.js v3.1
+ * v3.1: FIX — Doppel-Fire verhindert (Observer + Route-Watcher feuerten beide)
+ *       _lastPath wird mit aktuellem Pfad initialisiert, _done als Semaphore
+ * v3.0: Echte KI-Begrüssung mit API-Call
  */
 (function(){
 
-var SESSION_KEY = 'ah_greeting_' + new Date().toDateString(); // 1x pro Tag neu
-var _done = false;
+var _running = false; // Semaphore — verhindert parallele Calls
 
-// ── Skeleton während KI lädt ──
 function showSkeleton(bub){
     bub.innerHTML =
         '<span class="ah-skel ah-skel-l"></span>' +
@@ -33,98 +28,61 @@ function injectSkeletonCSS(){
     document.head.appendChild(s);
 }
 
-// ── Kontext für die KI aufbauen ──
 async function buildContext(){
-    var ctx = {
-        type: 'admin_home_greeting',
-        page: '/admin/home',
-        page_title: 'KI-Home',
-        page_content: ''
-    };
     var parts = [];
-
-    try {
-        var cr = await API.get('/credits/balance');
-        if(cr && typeof cr.balance === 'number') parts.push('Credits: ' + cr.balance);
-    } catch(_){}
-
-    try {
-        var wa = State.webapp || {};
-        if(wa.member_count !== undefined) parts.push('Members: ' + wa.member_count);
-    } catch(_){}
-
+    try { var cr = await API.get('/credits/balance'); if(cr && typeof cr.balance === 'number') parts.push('Credits: ' + cr.balance); } catch(_){}
+    try { var wa = (typeof State !== 'undefined' && State.webapp) || {}; if(wa.member_count !== undefined) parts.push('Members: ' + wa.member_count); } catch(_){}
     try {
         var courses = await API.get('/admin/courses?limit=5');
         var list = Array.isArray(courses?.data) ? courses.data : (Array.isArray(courses) ? courses : []);
         parts.push('Kurse: ' + list.length + (list.length ? ' (' + list.slice(0,3).map(function(c){return c.title||'?';}).join(', ') + ')' : ''));
     } catch(_){}
-
-    var hour = new Date().getHours();
-    parts.push('Uhrzeit: ' + hour + ' Uhr');
-
-    ctx.page_content = parts.join(' | ');
-    return ctx;
+    parts.push('Uhrzeit: ' + new Date().getHours() + ' Uhr');
+    return { type:'admin_home_greeting', page:'/admin/home', page_title:'KI-Home', page_content: parts.join(' | ') };
 }
 
-// ── KI-Antwort in erste Nachricht einsetzen ──
-function applyAIResponse(bub, text){
-    if(!bub) return;
-    // renderMarkdown falls verfügbar, sonst einfaches HTML
-    var html = typeof renderMarkdown === 'function' ? renderMarkdown(text) : text;
-    bub.innerHTML = html;
-    // ##ACTIONS## werden von admin-home-fix-patch.js cleanActions() automatisch geparst
-}
-
-// ── Hauptfunktion ──
 async function dynamicGreeting(){
     if(location.pathname !== '/admin/home') return;
-    if(_done) return;
-    _done = true;
+    if(_running) return; // Bereits ein Call läuft
+    _running = true;
 
     var firstBub = document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
-    if(!firstBub) return;
+    if(!firstBub){ _running = false; return; }
 
-    // Skeleton sofort zeigen
     showSkeleton(firstBub);
 
     var ctx;
-    try { ctx = await buildContext(); } catch(_){ ctx = {type:'admin_home_greeting',page:'/admin/home',page_title:'KI-Home',page_content:''}; }
+    try { ctx = await buildContext(); } catch(_){ ctx = {type:'admin_home_greeting', page:'/admin/home', page_title:'KI-Home', page_content:''}; }
 
-    // Prompt der die KI zu einer kurzen, relevanten Begrüssung + Actions auffordert
     var prompt = 'Begrüsse mich kurz und persönlich (2-3 Sätze max). Schau dir meine aktuellen Daten an und nenne das Wichtigste was heute relevant ist. Dann gib mir 2-3 konkrete Vorschläge als ##ACTIONS##[{"label":"...","action":"navigate|followup","target":"..."}]##ACTIONS##. Sei präzise, nicht generisch.';
 
     try {
         var res = await API.post('/bubble/message', { message: prompt, context: ctx });
         var bub = document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
         if(bub && res?.message){
-            applyAIResponse(bub, res.message);
-            // Touch-Events neu binden (für Mobile)
-            setTimeout(function(){
-                bub.querySelectorAll('[data-msg]').forEach(function(btn){
-                    if(btn._grB) return; btn._grB = true;
-                    btn.addEventListener('click', function(){
-                        var inp = document.getElementById('ah-input');
-                        if(inp){ inp.value = btn.dataset.msg; document.getElementById('ah-send')?.click(); }
-                    });
-                });
-            }, 100);
-        } else {
-            // Fallback bei leerer Antwort
-            if(bub) bub.innerHTML = 'Hallo! Was m&ouml;chtest du heute angehen?';
+            var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : res.message;
+            bub.innerHTML = html;
+        } else if(bub){
+            bub.innerHTML = 'Hallo! Was m&ouml;chtest du heute angehen?';
         }
     } catch(_){
         var bub = document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
         if(bub) bub.innerHTML = 'Hallo! Was m&ouml;chtest du heute angehen?';
     }
+
+    _running = false;
 }
 
-// ── DOM-Observer: reagiert sobald #ah-wrap gerendert ist ──
+// ── DOM-Observer: nur einmal feuern sobald #ah-wrap erscheint ──
+var _obsTriggered = false;
 var _obs = new MutationObserver(function(muts){
+    if(_obsTriggered || location.pathname !== '/admin/home') return;
     for(var i=0; i<muts.length; i++){
         for(var j=0; j<muts[i].addedNodes.length; j++){
             var n = muts[i].addedNodes[j];
             if(!n || n.nodeType !== 1) continue;
             if(n.id === 'ah-wrap' || n.querySelector?.('#ah-wrap')){
+                _obsTriggered = true;
                 _obs.disconnect();
                 setTimeout(dynamicGreeting, 200);
                 return;
@@ -134,20 +92,20 @@ var _obs = new MutationObserver(function(muts){
 });
 _obs.observe(document.body, {childList:true, subtree:true});
 
-// Fallback
-setTimeout(function(){
-    if(location.pathname === '/admin/home' && document.getElementById('ah-msgs')) dynamicGreeting();
-}, 700);
-
-// Route-Wechsel: _done zurücksetzen damit Greeting bei Navigation neu lädt
-var _lastPath = '';
+// ── Route-Wechsel: _lastPath MIT aktuellem Pfad initialisieren ──
+// Verhindert sofortiges Feuern beim ersten Load
+var _lastPath = location.pathname;
 setInterval(function(){
     var p = location.pathname;
     if(p !== _lastPath){
-        if(p === '/admin/home') { _done = false; setTimeout(dynamicGreeting, 300); }
+        if(p === '/admin/home'){
+            _obsTriggered = false;
+            _running = false;
+            setTimeout(dynamicGreeting, 300);
+        }
         _lastPath = p;
     }
-}, 300);
+}, 400);
 
-console.log('[HomeGreetingPatch] v3.0 — echte KI-Begruessung aktiv');
+console.log('[HomeGreetingPatch] v3.1 — kein Doppel-Fire');
 })();
