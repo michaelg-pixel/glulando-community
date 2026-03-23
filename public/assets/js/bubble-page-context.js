@@ -1,10 +1,9 @@
 /**
- * bubble-page-context.js v2.1
- * v2.1: FIX — BubbleAgent.open() existiert nicht → togglePanel() nutzen
- *       FIX — isOpen prüft panelOpen, nicht eine open()-Methode
- *       FIX — warten bis renderFeature() #ba-panel-msgs im DOM hat
+ * bubble-page-context.js v2.2
+ * v2.2: FIX — autoMsg enthielt Keywords die DIRECT_INTENTS triggerten → Router-Navigation
+ *       FIX — directSend() bypassed IntentRouter komplett
+ * v2.1: togglePanel() statt open(), ba-panel-msgs warten
  * v2.0: Auto-Open + Auto-Analyse
- * v1.0: Kontextkarte manuell
  */
 (function () {
     if (typeof BubbleAgent === 'undefined') return;
@@ -12,44 +11,45 @@
     var PAGE_CONTEXTS = {
         '/admin/members': {
             icon: '&#128101;',
-            autoMsg: 'Analysiere kurz meine Member-Basis: Wie viele sind aktiv, wie viele inaktiv, gibt es Churn-Risiken?',
+            // WICHTIG: keine Keywords aus DIRECT_INTENTS (member, mitglieder etc.)
+            autoMsg: 'Analysiere bitte meine gesamte Plattform: Aktivitätsrate, inaktive Nutzer, Churn-Risiken — kurze Übersicht.',
             chips: [
-                { label: '🔴 Churn-Risiken',       msg: 'Welche Member sind churn-gefährdet? Zeig mir inaktive Mitglieder.' },
-                { label: '📲 Push an Inaktive',     msg: 'Erstelle eine KI-Push-Nachricht für inaktive Member.' },
-                { label: '🏆 Aktivste Member',      msg: 'Wer sind meine aktivsten Mitglieder der letzten 7 Tage?' },
+                { label: '🔴 Churn-Risiken',       msg: 'Welche Nutzer sind churn-gefährdet? Zeig mir inaktive Personen.' },
+                { label: '📲 Push an Inaktive',     msg: 'Erstelle eine KI-Push-Nachricht für inaktive Nutzer.' },
+                { label: '🏆 Aktivste Nutzer',      msg: 'Wer sind die aktivsten Nutzer der letzten 7 Tage?' },
             ],
         },
         '/admin/analytics': {
             icon: '&#128200;',
-            autoMsg: 'Gib mir eine kurze Zusammenfassung der wichtigsten Zahlen heute: neue Member, Aktivität, Umsatz.',
+            autoMsg: 'Gib mir eine kurze Zusammenfassung der wichtigsten Zahlen heute: Neuzugänge, Aktivität, Umsatz.',
             chips: [
-                { label: '📈 Wachstum diese Woche', msg: 'Wie ist mein Wachstum diese Woche?' },
+                { label: '📈 Wachstum diese Woche', msg: 'Wie ist das Wachstum diese Woche?' },
                 { label: '🔥 Top-Content',          msg: 'Welcher Content performt am besten?' },
                 { label: '📉 Schwachstellen',       msg: 'Was läuft schlecht? Zeig mir Schwachstellen.' },
             ],
         },
         '/admin/funnels': {
             icon: '&#127914;',
-            autoMsg: 'Analysiere meine Funnels: Welcher performt am besten, wo verliere ich Leads?',
+            autoMsg: 'Gib mir eine kurze Übersicht meiner Verkaufstrichter: Welcher performt am besten, wo gehen Leads verloren?',
             chips: [
-                { label: '⚠️ Schwache Steps',       msg: 'Wo verliere ich Leads in meinen Funnels?' },
-                { label: '🤖 Funnel optimieren',    msg: 'Wie kann ich meinen besten Funnel optimieren?' },
+                { label: '⚠️ Schwache Steps',       msg: 'Wo gehen Leads in den Trichtern verloren?' },
+                { label: '🤖 Optimieren',           msg: 'Wie kann ich den besten Verkaufstrichter verbessern?' },
             ],
         },
         '/admin/courses': {
             icon: '&#127979;',
-            autoMsg: 'Analysiere meine Kurse kurz: Fortschrittsrate, stockende Member, welcher Kurs läuft am besten?',
+            autoMsg: 'Gib mir eine kurze Kurs-Übersicht: Fortschrittsrate, wer hat aufgehört, welcher Kurs läuft am besten?',
             chips: [
-                { label: '😴 Stockende Member',     msg: 'Welche Member stecken in Kursen fest?' },
+                { label: '😴 Aufgehört',            msg: 'Wer hat aufgehört Kurse zu belegen?' },
                 { label: '⭐ Top-Kurse',            msg: 'Welche Kurse werden am häufigsten abgeschlossen?' },
             ],
         },
         '/admin/community': {
             icon: '&#127963;',
-            autoMsg: 'Kurze Community-Analyse: Wie aktiv ist meine Community, trending Posts, stille Member?',
+            autoMsg: 'Kurze Community-Übersicht: Wie aktiv ist die Gemeinschaft, trending Beiträge, stille Nutzer?',
             chips: [
-                { label: '😶 Stille Member',        msg: 'Welche Member haben noch nie gepostet?' },
-                { label: '✍️ Post verfassen',       msg: 'Hilf mir einen motivierenden Community-Beitrag zu schreiben.' },
+                { label: '😶 Stille Nutzer',        msg: 'Wer hat noch nie einen Beitrag verfasst?' },
+                { label: '✍️ Beitrag verfassen',    msg: 'Hilf mir einen motivierenden Gemeinschafts-Beitrag zu schreiben.' },
             ],
         },
     };
@@ -91,21 +91,55 @@
     function autoEnabled() { return localStorage.getItem('bpc_auto_off') !== '1'; }
     function _esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-    /* ── Panel öffnen (korrekte BubbleAgent-API) ─────────────── */
-    function openPanel() {
-        // BubbleAgent nutzt togglePanel() — nur öffnen wenn noch zu
-        if (!BubbleAgent.panelOpen && BubbleAgent.togglePanel) {
-            BubbleAgent.togglePanel();
+    /* ── directSend: BubbleAgent-Send OHNE IntentRouter ─────── */
+    // Schickt direkt an die API — umgeht DIRECT_INTENTS-Navigation
+    async function directSend(text) {
+        var msgs = document.getElementById('ba-panel-msgs');
+        if (!msgs) return;
+
+        // Panel öffnen falls zu
+        if (!BubbleAgent.panelOpen && BubbleAgent.togglePanel) BubbleAgent.togglePanel();
+
+        // User-Message anzeigen
+        msgs.innerHTML += '<div class="ba-msg ba-msg-user">' + H.esc(text) + '</div>';
+        msgs.innerHTML += '<div class="ba-msg ba-msg-ai ba-typing" id="bpc-typing"><span></span><span></span><span></span></div>';
+        BubbleAgent._scrollToBottom(msgs);
+        BubbleAgent.setState('thinking');
+
+        try {
+            var ctx = {
+                type: BubbleAgent._getPageType ? BubbleAgent._getPageType() : 'admin_dashboard',
+                page: location.pathname,
+                page_title: document.title || '',
+                page_content: BubbleAgent._getPageContent ? BubbleAgent._getPageContent() : '',
+            };
+            var res = await API.post('/bubble/message', { message: text, context: ctx });
+            document.getElementById('bpc-typing')?.remove();
+            if (res?.message) {
+                BubbleAgent.setState('speaking');
+                var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
+                msgs.innerHTML += '<div class="ba-msg ba-msg-ai">' + html + '</div>';
+                BubbleAgent._scrollToBottom(msgs);
+                setTimeout(function () { BubbleAgent.setState('idle'); }, 2000);
+            } else {
+                BubbleAgent.setState('idle');
+            }
+        } catch (e) {
+            document.getElementById('bpc-typing')?.remove();
+            BubbleAgent.setState('idle');
         }
+    }
+
+    /* ── Panel öffnen ────────────────────────────────────────── */
+    function openPanel() {
+        if (!BubbleAgent.panelOpen && BubbleAgent.togglePanel) BubbleAgent.togglePanel();
     }
 
     /* ── Kontext-Chips injizieren ────────────────────────────── */
     function injectCard(ctx) {
         if (!ctx || document.getElementById('bpc-card')) return;
-        // Panel-Messages Container
         var msgs = document.getElementById('ba-panel-msgs');
         if (!msgs) return;
-        // Nur wenn Chat fast leer ist
         if (msgs.querySelectorAll('.ba-msg:not(.ba-typing)').length > 2) return;
 
         var card = document.createElement('div');
@@ -123,7 +157,7 @@
         card.querySelectorAll('.bpc-chip').forEach(function(btn) {
             btn.onclick = function() {
                 card.remove();
-                BubbleAgent.send && BubbleAgent.send(btn.dataset.msg);
+                directSend(btn.dataset.msg);
             };
         });
     }
@@ -137,37 +171,28 @@
         setTimeout(function() { t.remove(); }, 2800);
     }
 
-    /* ── AUTO-OPEN: warten bis #ba-panel-msgs im DOM ─────────── */
+    /* ── AUTO-OPEN ───────────────────────────────────────────── */
     function tryAutoOpen(ctx) {
         if (!ctx || !autoEnabled() || !isAdmin()) return;
-
         var key = 'bpc_' + location.pathname;
         if (sessionStorage.getItem(key)) return;
         sessionStorage.setItem(key, '1');
 
         showToast(ctx.icon);
 
-        // Poll bis #ba-feature-wrap und renderFeature() fertig sind
         var tries = 0;
         var poll = setInterval(function() {
             tries++;
             if (tries > 30) { clearInterval(poll); return; }
-
-            // renderFeature() muss #ba-panel-msgs gesetzt haben
             var panelMsgs = document.getElementById('ba-panel-msgs');
             if (!panelMsgs) return;
-
             clearInterval(poll);
 
-            // Panel öffnen
             openPanel();
-
-            // Kurz warten bis Panel-Animation fertig, dann senden
             setTimeout(function() {
                 injectCard(ctx);
-                if (BubbleAgent.send) BubbleAgent.send(ctx.autoMsg);
+                directSend(ctx.autoMsg); // directSend statt BubbleAgent.send!
             }, 350);
-
         }, 250);
     }
 
@@ -177,22 +202,16 @@
         var cur = location.pathname;
         if (cur === _last) return;
         _last = cur;
-
-        // Alte Karte entfernen
         document.getElementById('bpc-card')?.remove();
         document.getElementById('bpc-toast')?.remove();
-
         if (!isAdmin()) { setBadge(false); return; }
-
         var ctx = getCtx();
         setBadge(!!ctx);
         if (ctx) setTimeout(function() { tryAutoOpen(ctx); }, 1600);
-
     }, 400);
 
-    /* ── Badge auf Bubble-Circle ─────────────────────────────── */
+    /* ── Badge ───────────────────────────────────────────────── */
     function setBadge(on) {
-        // Warten bis ba-feat-circle gerendert
         setTimeout(function() {
             var circle = document.getElementById('ba-feat-circle');
             if (!circle) return;
