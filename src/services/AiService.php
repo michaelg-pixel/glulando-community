@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — AI Service v3.2
+ * glulando.de — AI Service v3.3
+ * v3.3 FIX: claude-sonnet-4 model_id → claude-sonnet-4-6 (Bug 1+3)
  * UPDATE 06.03.2026: Auto-Fallback über alle verfügbaren Provider
  *   Gemini 429? → OpenAI → Claude → Fehler
  * UPDATE 06.03.2026: 3-Stufen Key-Auflösung
@@ -20,7 +21,7 @@ class AiService
         'gemini-2.0-flash' => ['provider' => 'gemini', 'url' => 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent'],
         'gemini-1.5-flash' => ['provider' => 'gemini', 'url' => 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent'],
         'gemini-1.5-pro'   => ['provider' => 'gemini', 'url' => 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent'],
-        'claude-sonnet-4'  => ['provider' => 'anthropic', 'url' => 'https://api.anthropic.com/v1/messages'],
+        'claude-sonnet-4'  => ['provider' => 'anthropic', 'url' => 'https://api.anthropic.com/v1/messages', 'model_id' => 'claude-sonnet-4-6'],
         'claude-haiku'     => ['provider' => 'anthropic', 'url' => 'https://api.anthropic.com/v1/messages', 'model_id' => 'claude-haiku-4-5-20251001'],
         'gpt-4o'           => ['provider' => 'openai', 'url' => 'https://api.openai.com/v1/chat/completions', 'model_id' => 'gpt-4o'],
         'gpt-4o-mini'      => ['provider' => 'openai', 'url' => 'https://api.openai.com/v1/chat/completions', 'model_id' => 'gpt-4o-mini'],
@@ -249,7 +250,8 @@ class AiService
             if ($msg['role'] === 'system') continue;
             $anthropicMessages[] = ['role' => $msg['role'], 'content' => $msg['content']];
         }
-        $modelId = $config['model_id'] ?? 'claude-sonnet-4-20250514';
+        // Bug 1 Fix: model_id aus Config — korrekte Anthropic-Model-IDs
+        $modelId = $config['model_id'] ?? 'claude-sonnet-4-6';
         $payload = [
             'model'       => $modelId,
             'max_tokens'  => $maxTokens,
