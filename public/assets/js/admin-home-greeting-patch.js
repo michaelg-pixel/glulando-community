@@ -1,15 +1,12 @@
 /**
- * admin-home-greeting-patch.js v3.4
- * v3.4: Prompt enthält gültige Routen-Liste → KI generiert nur echte Pfade
- * v3.3: dynamicGreeting als window.ahDynamicGreeting exponiert
- * v3.2: parseAndRenderActions + parallel fetch
+ * admin-home-greeting-patch.js v4.0
+ * v4.0: /admin/intelligence statt /bubble/message
+ *       Echter Daten-Snapshot + rotierende Analyse-Perspektive
+ *       Kein Credit-Verbrauch fuer Greeting
  */
 (function(){
 
 var _running = false;
-
-/* Gültige Routen für ##ACTIONS## targets */
-var VALID_ROUTES = '/admin/courses,/admin/webinars,/admin/vsls,/admin/funnels,/admin/landing-pages,/admin/members,/admin/analytics,/admin/credits,/admin/branding,/admin/settings,/admin/support,/admin/push,/admin/rag,/admin/integrations,/admin/referral,/admin/gamification,/admin/telephony,/admin/spaces,/admin/booking,/admin/content,/admin/quizzes,/admin/coaching,/admin/behavioral,/feed,/dashboard';
 
 function showSkeleton(bub){
     bub.innerHTML =
@@ -31,34 +28,6 @@ function injectSkeletonCSS(){
     document.head.appendChild(s);
 }
 
-async function buildContext(){
-    var wa = (typeof State !== 'undefined' && State.webapp) || {};
-    var parts = ['Uhrzeit: ' + new Date().getHours() + ' Uhr'];
-    if(wa.member_count !== undefined) parts.push('Members: ' + wa.member_count);
-
-    var results = await Promise.allSettled([
-        API.get('/credits/balance'),
-        API.get('/admin/courses?limit=5')
-    ]);
-
-    var crRes = results[0];
-    if(crRes.status === 'fulfilled' && crRes.value && typeof crRes.value.balance === 'number')
-        parts.push('Credits: ' + crRes.value.balance);
-
-    var coRes = results[1];
-    if(coRes.status === 'fulfilled'){
-        var list = Array.isArray(coRes.value?.data) ? coRes.value.data : (Array.isArray(coRes.value) ? coRes.value : []);
-        parts.push('Kurse: ' + list.length + (list.length ? ' (' + list.slice(0,3).map(function(c){return c.title||'?';}).join(', ') + ')' : ''));
-    }
-
-    return {
-        type: 'admin_home_greeting',
-        page: '/admin/home',
-        page_title: 'KI-Home',
-        page_content: parts.join(' | ')
-    };
-}
-
 async function dynamicGreeting(targetBub){
     if(location.pathname !== '/admin/home') return;
     if(_running) return;
@@ -69,37 +38,65 @@ async function dynamicGreeting(targetBub){
 
     showSkeleton(bub);
 
-    var ctx;
-    try { ctx = await buildContext(); }
-    catch(_){ ctx = {type:'admin_home_greeting', page:'/admin/home', page_title:'KI-Home', page_content:''}; }
-
-    /* v3.4: Prompt mit g\u00fcltigen Routen */
-    var prompt = 'Begr\u00fc\u00dfe mich kurz (2-3 S\u00e4tze). Nenne relevante Daten. '
-        + 'Dann 2-3 Vorschl\u00e4ge als ##ACTIONS##[{"label":"...","action":"navigate","target":"ROUTE"}]##ACTIONS##. '
-        + 'WICHTIG: "target" MUSS exakt eine dieser Routen sein: ' + VALID_ROUTES + '. '
-        + 'Wenn action="followup", ist target der Text der als Nachricht gesendet wird. '
-        + 'Erfinde KEINE eigenen Pfade.';
-
     try {
-        var res = await API.post('/bubble/message', { message: prompt, context: ctx });
+        /* v4.0: Eigener Intelligence-Endpoint — echte DB-Daten + rotierende Perspektive */
+        var res = await API.get('/admin/intelligence');
         var finalBub = targetBub || document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
-        if(finalBub && res?.message){
+        if(!finalBub){ _running = false; return; }
+
+        if(res && res.message){
             var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : res.message;
             if(typeof window.parseAndRenderActions === 'function') html = window.parseAndRenderActions(html);
             finalBub.innerHTML = html;
-        } else if(finalBub){
-            finalBub.innerHTML = 'Hallo! Was m\u00f6chtest du heute angehen?';
+
+            /* Snapshot-Badge einblenden falls Anomalien vorhanden */
+            if(res.snapshot && res.snapshot.anomalies && res.snapshot.anomalies.length){
+                var badge = document.createElement('div');
+                badge.className = 'ah-intel-badge';
+                badge.innerHTML = '&#9888; ' + res.snapshot.anomalies.length + ' Priorit\u00e4t(en)';
+                badge.onclick = function(){ window._ahShowAnomalies && window._ahShowAnomalies(res.snapshot.anomalies); };
+                finalBub.appendChild(badge);
+            }
+        } else {
+            finalBub.innerHTML = 'Was m\u00f6chtest du heute angehen?';
         }
-    } catch(_){
+    } catch(e){
         var fallBub = targetBub || document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
         if(fallBub) fallBub.innerHTML = 'Hallo! Was m\u00f6chtest du heute angehen?';
+        console.warn('[Intelligence]', e);
     }
 
     _running = false;
 }
 
+/* Anomalie-Popup fuer Badge-Klick */
+window._ahShowAnomalies = function(list){
+    var old = document.getElementById('ah-anomaly-pop'); if(old) old.remove();
+    var pop = document.createElement('div'); pop.id = 'ah-anomaly-pop';
+    pop.innerHTML = '<div class="ah-ap-inner"><strong>&#9888; Offene Punkte</strong>' +
+        list.map(function(a){ return '<p>'+a+'</p>'; }).join('') +
+        '<button onclick="document.getElementById(\'ah-anomaly-pop\').remove()">Schliessen</button></div>';
+    document.body.appendChild(pop);
+    if(!document.getElementById('ah-ap-css')){
+        var st = document.createElement('style'); st.id = 'ah-ap-css';
+        st.textContent = '#ah-anomaly-pop{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center}' +
+            '.ah-ap-inner{max-width:380px;border-radius:14px;padding:20px;font-size:13px;line-height:1.6}' +
+            '.dark .ah-ap-inner{background:#1e2235;color:#e0e0e0} body:not(.dark) .ah-ap-inner{background:#fff;color:#1e293b}' +
+            '.ah-ap-inner strong{display:block;margin-bottom:10px;font-size:14px}' +
+            '.ah-ap-inner p{margin:6px 0;padding:8px 10px;border-radius:8px}' +
+            '.dark .ah-ap-inner p{background:rgba(239,68,68,.1);color:#fca5a5} body:not(.dark) .ah-ap-inner p{background:#fef2f2;color:#dc2626}' +
+            '.ah-ap-inner button{margin-top:12px;width:100%;padding:8px;border-radius:8px;border:none;cursor:pointer}' +
+            '.dark .ah-ap-inner button{background:rgba(255,255,255,.08);color:#ccc} body:not(.dark) .ah-ap-inner button{background:#f1f5f9;color:#475569}' +
+            '.ah-intel-badge{display:inline-flex;align-items:center;gap:4px;margin-top:8px;padding:4px 10px;border-radius:10px;font-size:11px;cursor:pointer;border:none;transition:all .2s}' +
+            '.dark .ah-intel-badge{background:rgba(239,68,68,.15);color:#fca5a5} body:not(.dark) .ah-intel-badge{background:#fef2f2;color:#dc2626}' +
+            '.ah-intel-badge:hover{opacity:.8}';
+        document.head.appendChild(st);
+    }
+};
+
 window.ahDynamicGreeting = dynamicGreeting;
 
+/* MutationObserver — startet sobald #ah-wrap da ist */
 var _obsTriggered = false;
 var _obs = new MutationObserver(function(muts){
     if(_obsTriggered || location.pathname !== '/admin/home') return;
@@ -107,10 +104,10 @@ var _obs = new MutationObserver(function(muts){
         for(var j=0; j<muts[i].addedNodes.length; j++){
             var n = muts[i].addedNodes[j];
             if(!n || n.nodeType !== 1) continue;
-            if(n.id === 'ah-wrap' || n.querySelector?.('#ah-wrap')){
+            if(n.id === 'ah-wrap' || n.querySelector && n.querySelector('#ah-wrap')){
                 _obsTriggered = true;
                 _obs.disconnect();
-                setTimeout(dynamicGreeting, 50);
+                setTimeout(dynamicGreeting, 80);
                 return;
             }
         }
@@ -118,6 +115,7 @@ var _obs = new MutationObserver(function(muts){
 });
 _obs.observe(document.body, {childList:true, subtree:true});
 
+/* Route-Change-Detection */
 var _lastPath = location.pathname;
 setInterval(function(){
     var p = location.pathname;
@@ -125,7 +123,7 @@ setInterval(function(){
         if(p === '/admin/home'){
             _obsTriggered = false;
             _running = false;
-            setTimeout(dynamicGreeting, 100);
+            setTimeout(dynamicGreeting, 120);
         }
         _lastPath = p;
     }
