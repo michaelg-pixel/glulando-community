@@ -1,60 +1,55 @@
 /**
- * bubble-page-context.js v2.0
- * v2.0: AUTO-OPEN + AUTO-ANALYSE — Bubble öffnet sich selbst nach Seitenlade
- *       und sendet automatisch die erste Analyse. Admin kann per localStorage
- *       "bpc_auto_off" die Auto-Funktion deaktivieren.
- * v1.0: Kontextkarte beim manuellen Öffnen
+ * bubble-page-context.js v2.1
+ * v2.1: FIX — BubbleAgent.open() existiert nicht → togglePanel() nutzen
+ *       FIX — isOpen prüft panelOpen, nicht eine open()-Methode
+ *       FIX — warten bis renderFeature() #ba-panel-msgs im DOM hat
+ * v2.0: Auto-Open + Auto-Analyse
+ * v1.0: Kontextkarte manuell
  */
 (function () {
     if (typeof BubbleAgent === 'undefined') return;
 
-    /* ── Seiten-Konfiguration ─────────────────────────────────── */
     var PAGE_CONTEXTS = {
         '/admin/members': {
             icon: '&#128101;',
-            title: 'Mitglieder-Übersicht',
             autoMsg: 'Analysiere kurz meine Member-Basis: Wie viele sind aktiv, wie viele inaktiv, gibt es Churn-Risiken?',
             chips: [
-                { label: '🔴 Churn-Risiken',          msg: 'Welche Member sind churn-gefährdet? Zeig mir inaktive Mitglieder.' },
-                { label: '📲 Push an Inaktive',        msg: 'Erstelle eine KI-Push-Nachricht für inaktive Member.' },
-                { label: '🏆 Aktivste Member',         msg: 'Wer sind meine aktivsten Mitglieder der letzten 7 Tage?' },
+                { label: '🔴 Churn-Risiken',       msg: 'Welche Member sind churn-gefährdet? Zeig mir inaktive Mitglieder.' },
+                { label: '📲 Push an Inaktive',     msg: 'Erstelle eine KI-Push-Nachricht für inaktive Member.' },
+                { label: '🏆 Aktivste Member',      msg: 'Wer sind meine aktivsten Mitglieder der letzten 7 Tage?' },
             ],
         },
         '/admin/analytics': {
             icon: '&#128200;',
-            title: 'Analytics',
-            autoMsg: 'Gib mir eine kurze Zusammenfassung meiner wichtigsten Zahlen heute: neue Member, Aktivität, Umsatz.',
+            autoMsg: 'Gib mir eine kurze Zusammenfassung der wichtigsten Zahlen heute: neue Member, Aktivität, Umsatz.',
             chips: [
-                { label: '📈 Wachstum diese Woche',    msg: 'Wie ist mein Wachstum diese Woche?' },
-                { label: '🔥 Top-Content',             msg: 'Welcher Content performt am besten?' },
-                { label: '📉 Schwachstellen',          msg: 'Was läuft bei mir schlecht? Zeig mir Schwachstellen.' },
+                { label: '📈 Wachstum diese Woche', msg: 'Wie ist mein Wachstum diese Woche?' },
+                { label: '🔥 Top-Content',          msg: 'Welcher Content performt am besten?' },
+                { label: '📉 Schwachstellen',       msg: 'Was läuft schlecht? Zeig mir Schwachstellen.' },
             ],
         },
         '/admin/funnels': {
             icon: '&#127914;',
-            title: 'Funnels',
-            autoMsg: 'Analysiere meine Funnels kurz: Welcher performt am besten, wo verliere ich Leads?',
+            autoMsg: 'Analysiere meine Funnels: Welcher performt am besten, wo verliere ich Leads?',
             chips: [
-                { label: '⚠️ Schwache Steps',          msg: 'Wo genau verliere ich Leads in meinen Funnels?' },
-                { label: '🤖 Funnel optimieren',       msg: 'Wie kann ich meinen besten Funnel optimieren?' },
+                { label: '⚠️ Schwache Steps',       msg: 'Wo verliere ich Leads in meinen Funnels?' },
+                { label: '🤖 Funnel optimieren',    msg: 'Wie kann ich meinen besten Funnel optimieren?' },
             ],
         },
         '/admin/courses': {
             icon: '&#127979;',
-            title: 'Kurse',
             autoMsg: 'Analysiere meine Kurse kurz: Fortschrittsrate, stockende Member, welcher Kurs läuft am besten?',
             chips: [
-                { label: '😴 Stockende Member',        msg: 'Welche Member stecken in Kursen fest oder haben aufgehört?' },
-                { label: '⭐ Top-Kurse',               msg: 'Welche meiner Kurse werden am häufigsten abgeschlossen?' },
+                { label: '😴 Stockende Member',     msg: 'Welche Member stecken in Kursen fest?' },
+                { label: '⭐ Top-Kurse',            msg: 'Welche Kurse werden am häufigsten abgeschlossen?' },
             ],
         },
         '/admin/community': {
             icon: '&#127963;',
-            title: 'Community',
             autoMsg: 'Kurze Community-Analyse: Wie aktiv ist meine Community, trending Posts, stille Member?',
             chips: [
-                { label: '😶 Stille Member',           msg: 'Welche Member haben noch nie gepostet?' },
-                { label: '✍️ Post verfassen',          msg: 'Hilf mir einen motivierenden Community-Beitrag zu schreiben.' },
+                { label: '😶 Stille Member',        msg: 'Welche Member haben noch nie gepostet?' },
+                { label: '✍️ Post verfassen',       msg: 'Hilf mir einen motivierenden Community-Beitrag zu schreiben.' },
             ],
         },
     };
@@ -66,198 +61,152 @@
         '#bpc-card{border-radius:12px;padding:12px 14px;margin-bottom:10px;}' +
         '.dark #bpc-card{background:rgba(99,102,241,.1);border:1px solid rgba(99,102,241,.2);}' +
         'body:not(.dark) #bpc-card{background:#eff6ff;border:1px solid #bfdbfe;}' +
-        '#bpc-head{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:6px;}' +
+        '#bpc-head{font-size:13px;font-weight:600;margin-bottom:6px;}' +
         '#bpc-chips{display:flex;flex-direction:column;gap:5px;margin-top:8px;}' +
-        '.bpc-chip{padding:7px 12px;border-radius:9px;font-size:12px;font-weight:500;cursor:pointer;' +
-        'border:none;text-align:left;transition:all .15s;touch-action:manipulation;}' +
+        '.bpc-chip{padding:8px 12px;border-radius:9px;font-size:12px;font-weight:500;cursor:pointer;' +
+        'border:none;text-align:left;transition:all .15s;touch-action:manipulation;width:100%;}' +
         '.dark .bpc-chip{background:rgba(255,255,255,.07);color:#d1d5db;border:1px solid rgba(255,255,255,.1);}' +
         'body:not(.dark) .bpc-chip{background:#fff;color:#374151;border:1px solid #e2e8f0;}' +
         '.bpc-chip:hover,.bpc-chip:active{border-color:#6366f1;color:#6366f1;}' +
-        '#bpc-dismiss{float:right;background:none;border:none;cursor:pointer;font-size:14px;' +
-        'color:var(--text-muted,#94a3b8);padding:0;line-height:1;}' +
-        /* Auto-open Toaster */
-        '#bpc-toast{position:fixed;bottom:90px;right:80px;z-index:9998;border-radius:10px;' +
-        'padding:8px 14px;font-size:12px;font-weight:600;pointer-events:none;' +
-        'animation:bpcToastIn .3s ease,bpcToastOut .4s ease 1.8s forwards;}' +
-        '.dark #bpc-toast{background:rgba(99,102,241,.9);color:#fff;}' +
-        'body:not(.dark) #bpc-toast{background:#6366f1;color:#fff;}' +
-        '@keyframes bpcToastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}' +
-        '@keyframes bpcToastOut{to{opacity:0;transform:translateY(-6px)}}' +
+        '#bpc-dismiss{float:right;background:none;border:none;cursor:pointer;font-size:15px;' +
+        'color:var(--text-muted,#94a3b8);padding:0;}' +
+        '#bpc-toast{position:fixed;bottom:86px;right:74px;z-index:9999;border-radius:10px;' +
+        'padding:7px 13px;font-size:12px;font-weight:600;pointer-events:none;white-space:nowrap;' +
+        'background:#6366f1;color:#fff;' +
+        'animation:bpcIn .3s ease,bpcOut .4s ease 2s forwards;}' +
+        '@keyframes bpcIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}' +
+        '@keyframes bpcOut{to{opacity:0}}' +
         '@keyframes bpcPulse{0%,100%{box-shadow:0 0 0 0 rgba(99,102,241,.55)}50%{box-shadow:0 0 0 7px rgba(99,102,241,0)}}' +
-        '@media(max-width:640px){#bpc-toast{right:70px;bottom:80px;font-size:11px;}}';
+        '@media(max-width:640px){#bpc-toast{right:68px;bottom:76px;font-size:11px;}}';
     document.head.appendChild(s);
 
     /* ── Helpers ─────────────────────────────────────────────── */
-    function getPageContext() {
-        var path = location.pathname;
-        if (PAGE_CONTEXTS[path]) return PAGE_CONTEXTS[path];
-        for (var prefix in PAGE_CONTEXTS) {
-            if (path.startsWith(prefix)) return PAGE_CONTEXTS[prefix];
-        }
+    function getCtx() {
+        var p = location.pathname;
+        if (PAGE_CONTEXTS[p]) return PAGE_CONTEXTS[p];
+        for (var k in PAGE_CONTEXTS) { if (p.startsWith(k)) return PAGE_CONTEXTS[k]; }
         return null;
     }
+    function isAdmin() { return location.pathname.startsWith('/admin/') && location.pathname !== '/admin/home'; }
+    function autoEnabled() { return localStorage.getItem('bpc_auto_off') !== '1'; }
+    function _esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-    function isAutoEnabled() {
-        return localStorage.getItem('bpc_auto_off') !== '1';
+    /* ── Panel öffnen (korrekte BubbleAgent-API) ─────────────── */
+    function openPanel() {
+        // BubbleAgent nutzt togglePanel() — nur öffnen wenn noch zu
+        if (!BubbleAgent.panelOpen && BubbleAgent.togglePanel) {
+            BubbleAgent.togglePanel();
+        }
     }
 
-    /* ── Kontext-Chips in offene Bubble injizieren ───────────── */
-    function injectContextCard(ctx) {
-        if (!ctx) return;
-        if (document.getElementById('bpc-card')) return;
-        var msgs = BubbleAgent._getMsgs ? BubbleAgent._getMsgs() : null;
+    /* ── Kontext-Chips injizieren ────────────────────────────── */
+    function injectCard(ctx) {
+        if (!ctx || document.getElementById('bpc-card')) return;
+        // Panel-Messages Container
+        var msgs = document.getElementById('ba-panel-msgs');
         if (!msgs) return;
-        var existing = msgs.querySelectorAll('.ba-msg:not(.ba-typing)');
-        if (existing.length > 2) return; // Nur wenn Chat noch frisch
+        // Nur wenn Chat fast leer ist
+        if (msgs.querySelectorAll('.ba-msg:not(.ba-typing)').length > 2) return;
 
         var card = document.createElement('div');
         card.id = 'bpc-card';
         card.innerHTML =
-            '<button id="bpc-dismiss" title="Ausblenden">&#10005;</button>' +
+            '<button id="bpc-dismiss">&#10005;</button>' +
             '<div id="bpc-head">' + ctx.icon + ' Weitere Aktionen</div>' +
             '<div id="bpc-chips">' +
-            ctx.chips.map(function (c) {
+            ctx.chips.map(function(c) {
                 return '<button class="bpc-chip" data-msg="' + _esc(c.msg) + '">' + c.label + '</button>';
-            }).join('') +
-            '</div>';
+            }).join('') + '</div>';
 
         msgs.appendChild(card);
-        card.querySelector('#bpc-dismiss').onclick = function () { card.remove(); };
-        card.querySelectorAll('.bpc-chip').forEach(function (btn) {
-            btn.onclick = function () {
+        card.querySelector('#bpc-dismiss').onclick = function() { card.remove(); };
+        card.querySelectorAll('.bpc-chip').forEach(function(btn) {
+            btn.onclick = function() {
                 card.remove();
                 BubbleAgent.send && BubbleAgent.send(btn.dataset.msg);
             };
         });
     }
 
-    /* ── Kurzer Toast als visueller Hinweis ──────────────────── */
-    function showToast(text) {
+    function showToast(icon) {
         document.getElementById('bpc-toast')?.remove();
         var t = document.createElement('div');
         t.id = 'bpc-toast';
-        t.textContent = text;
+        t.textContent = icon + ' Analyse läuft...';
         document.body.appendChild(t);
-        setTimeout(function () { t.remove(); }, 2500);
+        setTimeout(function() { t.remove(); }, 2800);
     }
 
-    /* ── AUTO-OPEN + AUTO-ANALYSE ────────────────────────────── */
+    /* ── AUTO-OPEN: warten bis #ba-panel-msgs im DOM ─────────── */
     function tryAutoOpen(ctx) {
-        if (!ctx || !isAutoEnabled()) return;
-        if (location.pathname === '/admin/home') return;
-        if (!location.pathname.startsWith('/admin/')) return;
+        if (!ctx || !autoEnabled() || !isAdmin()) return;
 
-        // Pro Seite nur 1x pro Session auto-öffnen
-        var key = 'bpc_done_' + location.pathname;
+        var key = 'bpc_' + location.pathname;
         if (sessionStorage.getItem(key)) return;
         sessionStorage.setItem(key, '1');
 
-        // Warten bis Bubble-Agent bereit und Seite geladen
-        var attempts = 0;
-        var waitReady = setInterval(function () {
-            attempts++;
-            if (attempts > 30) { clearInterval(waitReady); return; }
+        showToast(ctx.icon);
 
-            var isOpen = BubbleAgent.isOpen && BubbleAgent.isOpen();
-            var openFn = BubbleAgent.open;
-            if (!openFn) return;
+        // Poll bis #ba-feature-wrap und renderFeature() fertig sind
+        var tries = 0;
+        var poll = setInterval(function() {
+            tries++;
+            if (tries > 30) { clearInterval(poll); return; }
 
-            clearInterval(waitReady);
+            // renderFeature() muss #ba-panel-msgs gesetzt haben
+            var panelMsgs = document.getElementById('ba-panel-msgs');
+            if (!panelMsgs) return;
 
-            // Toast anzeigen
-            showToast(ctx.icon + ' Analyse läuft...');
+            clearInterval(poll);
 
-            // Bubble öffnen falls noch zu
-            if (!isOpen) {
-                openFn.call(BubbleAgent);
-            }
+            // Panel öffnen
+            openPanel();
 
-            // Kurz warten damit Panel gerendert ist, dann auto-Analyse senden
-            setTimeout(function () {
-                injectContextCard(ctx);
-                if (BubbleAgent.send) {
-                    BubbleAgent.send(ctx.autoMsg);
-                }
-            }, 400);
+            // Kurz warten bis Panel-Animation fertig, dann senden
+            setTimeout(function() {
+                injectCard(ctx);
+                if (BubbleAgent.send) BubbleAgent.send(ctx.autoMsg);
+            }, 350);
 
-        }, 300);
+        }, 250);
     }
 
-    /* ── Bubble-Open patchen (für manuelles Öffnen) ──────────── */
-    var _patchTries = 0;
-    var _patchInterval = setInterval(function () {
-        _patchTries++;
-        if (_patchTries > 40) { clearInterval(_patchInterval); return; }
-        if (!BubbleAgent.open || BubbleAgent._bpcPatched) {
-            if (BubbleAgent._bpcPatched) clearInterval(_patchInterval);
-            return;
-        }
-        var _origOpen = BubbleAgent.open.bind(BubbleAgent);
-        BubbleAgent.open = function () {
-            _origOpen();
-            var ctx = getPageContext();
-            setTimeout(function () { injectContextCard(ctx); }, 200);
-        };
-        BubbleAgent._bpcPatched = true;
-        clearInterval(_patchInterval);
-    }, 200);
+    /* ── Seitenwechsel-Loop ──────────────────────────────────── */
+    var _last = '';
+    setInterval(function() {
+        var cur = location.pathname;
+        if (cur === _last) return;
+        _last = cur;
 
-    /* ── Seitenwechsel-Erkennung ─────────────────────────────── */
-    var _lastPath = '';
-    function onPathChange(path) {
+        // Alte Karte entfernen
         document.getElementById('bpc-card')?.remove();
         document.getElementById('bpc-toast')?.remove();
-        var ctx = getPageContext();
-        if (ctx) {
-            // Badge auf Bubble-Button setzen
-            setTimeout(function () { setBubbleBadge(true); }, 800);
-            // Auto-Open nach kurzer Verzögerung (Seite soll erst rendern)
-            setTimeout(function () { tryAutoOpen(ctx); }, 1800);
-        } else {
-            setBubbleBadge(false);
-        }
-    }
 
-    setInterval(function () {
-        var cur = location.pathname;
-        if (cur !== _lastPath) {
-            _lastPath = cur;
-            onPathChange(cur);
-        }
+        if (!isAdmin()) { setBadge(false); return; }
+
+        var ctx = getCtx();
+        setBadge(!!ctx);
+        if (ctx) setTimeout(function() { tryAutoOpen(ctx); }, 1600);
+
     }, 400);
 
-    /* ── Badge auf Bubble-Button ─────────────────────────────── */
-    function setBubbleBadge(on) {
-        var toggle = document.querySelector('.ba-outer, .bubble-toggle, #ba-feature-wrap .ba-trigger');
-        if (!toggle) return;
-        var existing = toggle.querySelector('.bpc-badge');
-        if (!on) { existing?.remove(); return; }
-        if (existing) return;
-        var badge = document.createElement('div');
-        badge.className = 'bpc-badge';
-        badge.style.cssText =
-            'position:absolute;top:-3px;right:-3px;width:11px;height:11px;' +
-            'border-radius:50%;background:#6366f1;border:2px solid var(--bg-base,#0f1117);' +
-            'animation:bpcPulse 2s ease-in-out infinite;pointer-events:none;z-index:10;';
-        toggle.style.position = 'relative';
-        toggle.appendChild(badge);
-        if (!document.getElementById('bpc-badge-css')) {
-            var bs = document.createElement('style');
-            bs.id = 'bpc-badge-css';
-            bs.textContent = '@keyframes bpcPulse{0%,100%{box-shadow:0 0 0 0 rgba(99,102,241,.55)}50%{box-shadow:0 0 0 7px rgba(99,102,241,0)}}';
-            document.head.appendChild(bs);
-        }
-        // Badge weg wenn Bubble manuell geöffnet wird
-        document.addEventListener('click', function _rm(e) {
-            if (e.target.closest('.ba-outer, .bubble-toggle, .ba-trigger, #ba-feature-wrap')) {
-                badge.remove(); document.removeEventListener('click', _rm);
-            }
-        });
+    /* ── Badge auf Bubble-Circle ─────────────────────────────── */
+    function setBadge(on) {
+        // Warten bis ba-feat-circle gerendert
+        setTimeout(function() {
+            var circle = document.getElementById('ba-feat-circle');
+            if (!circle) return;
+            circle.querySelector('.bpc-badge')?.remove();
+            if (!on) return;
+            var b = document.createElement('div');
+            b.className = 'bpc-badge';
+            b.style.cssText =
+                'position:absolute;top:-2px;right:-2px;width:12px;height:12px;' +
+                'border-radius:50%;background:#6366f1;border:2px solid #0f1117;' +
+                'animation:bpcPulse 2s ease-in-out infinite;pointer-events:none;z-index:20;';
+            circle.style.position = 'relative';
+            circle.appendChild(b);
+        }, 1000);
     }
 
-    function _esc(s) {
-        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    }
-
-    console.log('[BubblePageContext] v2.0 — Auto-Open aktiv');
 })();
