@@ -1,12 +1,15 @@
 /**
- * admin-home-greeting-patch.js v3.3
+ * admin-home-greeting-patch.js v3.4
+ * v3.4: Prompt enthält gültige Routen-Liste → KI generiert nur echte Pfade
  * v3.3: dynamicGreeting als window.ahDynamicGreeting exponiert
- *       + acceptiert optionalen Container-Parameter
  * v3.2: parseAndRenderActions + parallel fetch
  */
 (function(){
 
 var _running = false;
+
+/* Gültige Routen für ##ACTIONS## targets */
+var VALID_ROUTES = '/admin/courses,/admin/webinars,/admin/vsls,/admin/funnels,/admin/landing-pages,/admin/members,/admin/analytics,/admin/credits,/admin/branding,/admin/settings,/admin/support,/admin/push,/admin/rag,/admin/integrations,/admin/referral,/admin/gamification,/admin/telephony,/admin/spaces,/admin/booking,/admin/content,/admin/quizzes,/admin/coaching,/admin/behavioral,/feed,/dashboard';
 
 function showSkeleton(bub){
     bub.innerHTML =
@@ -39,9 +42,8 @@ async function buildContext(){
     ]);
 
     var crRes = results[0];
-    if(crRes.status === 'fulfilled' && crRes.value && typeof crRes.value.balance === 'number'){
+    if(crRes.status === 'fulfilled' && crRes.value && typeof crRes.value.balance === 'number')
         parts.push('Credits: ' + crRes.value.balance);
-    }
 
     var coRes = results[1];
     if(coRes.status === 'fulfilled'){
@@ -57,11 +59,6 @@ async function buildContext(){
     };
 }
 
-/**
- * Proaktive Begrüßung generieren.
- * @param {HTMLElement} [targetBub] — optionale Bubble in die geschrieben wird.
- *   Wenn null, wird die erste .ah-msg-ai .ah-bub im #ah-msgs verwendet.
- */
 async function dynamicGreeting(targetBub){
     if(location.pathname !== '/admin/home') return;
     if(_running) return;
@@ -76,11 +73,15 @@ async function dynamicGreeting(targetBub){
     try { ctx = await buildContext(); }
     catch(_){ ctx = {type:'admin_home_greeting', page:'/admin/home', page_title:'KI-Home', page_content:''}; }
 
-    var prompt = 'Begr\u00fcsse mich kurz und pers\u00f6nlich (2-3 S\u00e4tze max). Schau dir meine aktuellen Daten an und nenne das Wichtigste was heute relevant ist. Dann gib mir 2-3 konkrete Vorschl\u00e4ge als ##ACTIONS##[{"label":"...","action":"navigate|followup","target":"..."}]##ACTIONS##. Sei pr\u00e4zise, nicht generisch.';
+    /* v3.4: Prompt mit g\u00fcltigen Routen */
+    var prompt = 'Begr\u00fc\u00dfe mich kurz (2-3 S\u00e4tze). Nenne relevante Daten. '
+        + 'Dann 2-3 Vorschl\u00e4ge als ##ACTIONS##[{"label":"...","action":"navigate","target":"ROUTE"}]##ACTIONS##. '
+        + 'WICHTIG: "target" MUSS exakt eine dieser Routen sein: ' + VALID_ROUTES + '. '
+        + 'Wenn action="followup", ist target der Text der als Nachricht gesendet wird. '
+        + 'Erfinde KEINE eigenen Pfade.';
 
     try {
         var res = await API.post('/bubble/message', { message: prompt, context: ctx });
-        /* bub könnte inzwischen aus dem DOM entfernt worden sein */
         var finalBub = targetBub || document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
         if(finalBub && res?.message){
             var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : res.message;
@@ -97,7 +98,6 @@ async function dynamicGreeting(targetBub){
     _running = false;
 }
 
-/* v3.3: Global exponieren damit andere Module (z.B. chat-delete-intent) aufrufen können */
 window.ahDynamicGreeting = dynamicGreeting;
 
 var _obsTriggered = false;
