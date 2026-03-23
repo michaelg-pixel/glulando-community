@@ -1,6 +1,8 @@
 /**
- * glulando — Admin Home History v1.1
- * v1.1: API.delete -> API.del (korrekte Methode in app.js)
+ * glulando — Admin Home History v2.0
+ * v2.0: Desktop UX — Hover-Delete pro Nachricht + klarer Alle-Löschen Button
+ *       Swipe-to-delete weiterhin auf Mobile
+ * v1.1: API.delete -> API.del
  */
 (function(){
 
@@ -10,18 +12,17 @@ var _rendering = false;
 function renderMsg(m){
     var idAttr = m.id ? ' data-msg-id="'+m.id+'"' : '';
     var ts = m.created_at ? '<span class="ahh-ts">'+fmtTime(m.created_at)+'</span>' : '';
+    var delBtn = m.id ? '<button class="ahh-del-single" data-del-id="'+m.id+'" title="L\u00f6schen">&times;</button>' : '';
     if(m.role === 'user'){
-        return '<div class="ah-msg ah-msg-u ahh-entry"'+idAttr+'>'
-            +'<div class="ah-bub">'+H.esc(m.content)+ts+'</div>'
-            +'</div>';
+        return '<div class="ah-msg ah-msg-u ahh-entry"'+idAttr+'>'+delBtn
+            +'<div class="ah-bub">'+H.esc(m.content)+ts+'</div></div>';
     }
     var html = typeof renderBubbleMessage === 'function'
         ? renderBubbleMessage(m.content)
         : (typeof renderMarkdown === 'function' ? renderMarkdown(m.content) : H.esc(m.content));
     return '<div class="ah-msg ah-msg-ai ahh-entry"'+idAttr+'>'
         +'<div class="ah-dot" data-av="1"></div>'
-        +'<div class="ah-bub">'+html+ts+'</div>'
-        +'</div>';
+        +'<div class="ah-bub">'+html+ts+'</div>'+delBtn+'</div>';
 }
 
 function fmtTime(ts){
@@ -64,33 +65,33 @@ function patchDots(){
         dot.setAttribute('data-avp','1');
         dot.style.cssText += ';overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;';
         if(coach.avatar){ dot.style.background = 'url('+coach.avatar+') center/cover no-repeat'; }
-        else { dot.textContent = coach.initials || (coach.name ? coach.name.substring(0,2).toUpperCase() : 'KI'); }
+        else { dot.textContent = coach.initials || 'KI'; }
     });
 }
 
-// ── DELETE ALL ───────────────────────────────────────────────────
+/* ── DELETE ALL ─────────────────────────────────────────────── */
 async function deleteAll(){
-    if(!confirm('Chat-Verlauf wirklich l\u00f6schen?\n\nDeine Lerndaten (KI-Ged\u00e4chtnis) bleiben erhalten.')) return;
+    if(!confirm('Chat-Verlauf wirklich l\u00f6schen?')) return;
     var btn = document.getElementById('ahh-del-btn'); if(btn) btn.disabled = true;
     try{
-        var res = await API.del('/bubble/chat');   // ← API.del, nicht API.delete
-        if(res === null){ throw new Error('del failed'); }
+        var res = await API.del('/bubble/chat');
+        if(res === null) throw new Error('del failed');
         var msgs = document.getElementById('ah-msgs'); if(!msgs) return;
         msgs.querySelectorAll('.ahh-entry').forEach(function(el){ el.remove(); });
         _loaded = false;
-        if(typeof Toast !== 'undefined') Toast.success('Verlauf gel\u00f6scht. KI-Ged\u00e4chtnis bleibt erhalten.');
+        if(typeof Toast !== 'undefined') Toast.success('Verlauf gel\u00f6scht.');
     }catch(e){
         if(typeof Toast !== 'undefined') Toast.error('Fehler beim L\u00f6schen.');
     }
     if(btn) btn.disabled = false;
 }
 
-// ── DELETE SINGLE ────────────────────────────────────────────────
+/* ── DELETE SINGLE ─────────────────────────────────────────── */
 async function deleteSingle(msgId, el){
     try{
-        var res = await API.del('/bubble/chat/message/'+msgId);  // ← API.del
-        if(res === null){ throw new Error('del failed'); }
-        el.style.transition = 'opacity 0.25s, transform 0.25s';
+        var res = await API.del('/bubble/chat/message/'+msgId);
+        if(res === null) throw new Error('del failed');
+        el.style.transition = 'opacity .25s, transform .25s';
         el.style.opacity = '0'; el.style.transform = 'translateX(40px)';
         setTimeout(function(){ el.remove(); }, 260);
     }catch(e){
@@ -98,24 +99,40 @@ async function deleteSingle(msgId, el){
     }
 }
 
-// ── DELETE BUTTON ────────────────────────────────────────────────
+/* ── DELEGATED CLICK for single delete buttons ─────────────── */
+function bindClickDelete(){
+    var msgs = document.getElementById('ah-msgs');
+    if(!msgs || msgs._clickDel) return;
+    msgs._clickDel = true;
+    msgs.addEventListener('click', function(e){
+        var btn = e.target.closest('.ahh-del-single');
+        if(!btn) return;
+        e.stopPropagation();
+        var id = parseInt(btn.dataset.delId, 10);
+        var entry = btn.closest('.ahh-entry');
+        if(id > 0 && entry) deleteSingle(id, entry);
+    });
+}
+
+/* ── DELETE-ALL BUTTON in header ───────────────────────────── */
 function injectDeleteBtn(){
     if(document.getElementById('ahh-del-btn')) return;
     var bar = document.getElementById('ah-bar'); if(!bar) return;
     var btn = document.createElement('button');
     btn.id = 'ahh-del-btn';
     btn.innerHTML = '&#128465;';
-    btn.title = 'Verlauf l\u00f6schen';
+    btn.title = 'Gesamten Verlauf l\u00f6schen';
     btn.setAttribute('type','button');
-    btn.style.cssText = 'background:none;border:none;cursor:pointer;font-size:16px;padding:4px 6px;border-radius:6px;opacity:0.55;transition:opacity .2s;flex-shrink:0;';
+    btn.style.cssText = 'background:none;border:none;cursor:pointer;font-size:16px;padding:4px 6px;'
+        +'border-radius:6px;opacity:0.5;transition:opacity .2s;flex-shrink:0;margin-left:auto;';
     btn.addEventListener('mouseenter',function(){ btn.style.opacity='1'; });
-    btn.addEventListener('mouseleave',function(){ btn.style.opacity='0.55'; });
+    btn.addEventListener('mouseleave',function(){ btn.style.opacity='0.5'; });
     btn.addEventListener('click', deleteAll);
     btn.addEventListener('touchend', function(e){ e.preventDefault(); deleteAll(); },{passive:false});
     bar.appendChild(btn);
 }
 
-// ── SWIPE-TO-DELETE ──────────────────────────────────────────────
+/* ── SWIPE-TO-DELETE (mobile) ──────────────────────────────── */
 function bindSwipeDelete(){
     var msgs = document.getElementById('ah-msgs');
     if(!msgs || msgs._swipeDel) return;
@@ -136,26 +153,32 @@ function bindSwipeDelete(){
         }
         _el = null;
     },{passive:true});
-    msgs.addEventListener('contextmenu', function(e){
-        var entry = e.target.closest('.ahh-entry[data-msg-id]');
-        if(!entry) return;
-        e.preventDefault();
-        if(confirm('Diese Nachricht l\u00f6schen?')){ deleteSingle(parseInt(entry.dataset.msgId,10), entry); }
-    });
 }
 
-// ── CSS ──────────────────────────────────────────────────────────
+/* ── CSS ───────────────────────────────────────────────────── */
 function injectCSS(){
     if(document.getElementById('ahh-css')) return;
     var s = document.createElement('style'); s.id = 'ahh-css';
-    s.textContent = '.ahh-ts{display:block;font-size:9px;opacity:0.38;margin-top:4px}'
-        +'.ahh-entry{position:relative}'
-        +'.ahh-divider{text-align:center;margin:8px 0;font-size:10px;opacity:0.32;display:flex;align-items:center;gap:8px;padding:0 8px}'
-        +'.ahh-divider::before,.ahh-divider::after{content:"";flex:1;height:1px;background:currentColor;opacity:0.2}';
+    s.textContent = [
+        '.ahh-ts{display:block;font-size:9px;opacity:0.38;margin-top:4px}',
+        '.ahh-entry{position:relative}',
+        /* Single delete button — hidden by default, visible on hover */
+        '.ahh-del-single{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;',
+        '  border:none;cursor:pointer;font-size:14px;line-height:1;display:flex;align-items:center;',
+        '  justify-content:center;opacity:0;transition:opacity .2s;z-index:2;padding:0}',
+        '.dark .ahh-del-single{background:rgba(255,255,255,0.1);color:#f87171}',
+        'body:not(.dark) .ahh-del-single{background:rgba(0,0,0,0.06);color:#dc2626}',
+        '.ahh-entry:hover .ahh-del-single{opacity:1}',
+        /* Auf user-msgs (rechts) den Button links positionieren */
+        '.ah-msg-u .ahh-del-single{right:auto;left:4px}',
+        /* Mobile: immer sichtbar wenn touch (kein hover) */
+        '@media(max-width:768px){.ahh-del-single{opacity:0.4;width:20px;height:20px;font-size:12px}}',
+        '@media(hover:none){.ahh-del-single{opacity:0.35}}',
+    ].join('\n');
     document.head.appendChild(s);
 }
 
-// ── NEW MSG OBSERVER ─────────────────────────────────────────────
+/* ── NEW MSG OBSERVER ──────────────────────────────────────── */
 function watchNewMessages(){
     var msgs = document.getElementById('ah-msgs');
     if(!msgs || msgs._hhObs) return; msgs._hhObs = true;
@@ -163,18 +186,22 @@ function watchNewMessages(){
         muts.forEach(function(m){
             m.addedNodes.forEach(function(n){
                 if(!n.classList) return;
-                if(n.classList.contains('ah-msg') && !n.classList.contains('ahh-entry')) n.classList.add('ahh-entry');
+                if(n.classList.contains('ah-msg') && !n.classList.contains('ahh-entry'))
+                    n.classList.add('ahh-entry');
                 patchDots();
             });
         });
     }).observe(msgs, {childList:true});
 }
 
-// ── INIT ─────────────────────────────────────────────────────────
+/* ── INIT ──────────────────────────────────────────────────── */
 function init(){
     if(location.pathname !== '/admin/home') return;
     injectCSS();
-    setTimeout(function(){ injectDeleteBtn(); loadHistory(); bindSwipeDelete(); watchNewMessages(); }, 500);
+    setTimeout(function(){
+        injectDeleteBtn(); loadHistory(); bindSwipeDelete();
+        bindClickDelete(); watchNewMessages();
+    }, 500);
 }
 
 var _lp = '';
@@ -185,5 +212,4 @@ setInterval(function(){
 }, 300);
 
 init();
-console.log('[HomeHistory] v1.1 — API.del fix');
 })();
