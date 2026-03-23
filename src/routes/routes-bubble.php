@@ -1,14 +1,15 @@
 <?php
 /**
- * glulando — Bubble Routes v17
+ * glulando — Bubble Routes v18
+ * v18: Vision-Route auf neuen BubbleVisionController (Dual-Provider: Gemini + OpenAI)
  * v17: + POST /bubble/feedback (Feature 2) + POST /bubble/pin (Feature 10)
  * v16: + POST /bubble/message-with-image (Vision-Analyse, 3 Credits)
- * v15: + createPost + listSpaces
  */
 
 use Glulando\Controllers\BubbleConfigController;
 use Glulando\Controllers\BubbleChatController;
 use Glulando\Controllers\BubbleChatManageController;
+use Glulando\Controllers\BubbleVisionController;
 use Glulando\Controllers\BubbleRevenueController;
 use Glulando\Controllers\BubbleAdminActionsController;
 use Glulando\Controllers\BubbleFeedbackController;
@@ -27,7 +28,7 @@ return function ($router) {
         $r->get('/bubble/config', [BubbleConfigController::class, 'getConfig']);
         $r->get('/bubble/history', [BubbleConfigController::class, 'getHistory']);
         $r->post('/bubble/message', [BubbleChatController::class, 'message']);
-        $r->post('/bubble/message-with-image', [BubbleChatController::class, 'messageWithImage']);
+        $r->post('/bubble/message-with-image', [BubbleVisionController::class, 'messageWithImage']);
         $r->post('/bubble/track-click', [BubbleConfigController::class, 'trackProductClick']);
         $r->get('/bubble/micro-content', [MicroContentController::class, 'today']);
         $r->post('/bubble/micro-content/{id}/answer', [MicroContentController::class, 'answerQuiz']);
@@ -44,9 +45,7 @@ return function ($router) {
         $r->delete('/bubble/chat/message/{id}', [BubbleChatManageController::class, 'deleteMessage']);
         $r->post('/bubble/chat/message/{id}/react', [BubbleChatManageController::class, 'addReaction']);
         $r->delete('/bubble/chat/message/{id}/react', [BubbleChatManageController::class, 'removeReaction']);
-        // Feature 2: Feedback-Loop (👍/👎)
         $r->post('/bubble/feedback', [BubbleFeedbackController::class, 'submitFeedback']);
-        // Feature 10: Pin to Knowledge Base
         $r->post('/bubble/pin', [BubbleFeedbackController::class, 'pinToKnowledge']);
     }, [new AuthMiddleware()]);
 
