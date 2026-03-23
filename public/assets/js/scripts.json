@@ -14,8 +14,8 @@
     "member-chat-rooms-invite.js","member-chat-rooms-sidebar.js","member-chat-rooms-feed.js",
     "member-spaces.js","member-spaces-enhance.js","space-debounce-patch.js",
     "coaching-room.js","admin-coaching-setup.js","admin-coaching-agent.js","group-coaching-room.js",
-    "admin-editors.js","admin-ai-generator.js","admin-course-editor-v2.js","admin-course-editor-bubble.js",
-    "admin-course-quiz-assign.js","admin-course-quiz-patch.js","admin-course-editor-enhance.js","admin-ai-integration.js",
+    "admin-editors.js","admin-ai-generator.js","admin-course-editor-v2.js","admin-course-quiz-assign.js",
+    "admin-course-quiz-patch.js","admin-course-editor-enhance.js","admin-ai-integration.js",
     "admin-email-settings.js","admin-pages.js","admin-home.js","admin-home-welcome-skeleton.js",
     "admin-home-fix-patch.js","action-chip-route-guard.js",
     "admin-home-touch-fix.js","admin-home-explore-intent.js","admin-home-greeting-patch.js",
@@ -62,7 +62,7 @@
     "admin-funnel-webinar-patch.js","admin-funnel-vsl-patch.js","admin-funnel-panels-v2.js",
     "admin-funnel-push-api-fix.js","admin-funnel-credits-widget.js","admin-funnel-branding-patch.js",
     "admin-proactive-hooks.js","admin-patches.js","admin-members-v2.js","admin-member-actions.js",
-    "admin-member-insight.js",
+    "admin-member-insight.js","admin-member-ai-push.js",
     "admin-avatar-settings.js","admin-personal-avatar.js","settings-patches.js","sidebar-patches.js",
     "sidebar-bubble-patch.js","sidebar-funnel-patch.js","sidebar-label-edit.js",
     "spaces-sidebar-patch.js","admin-product-catalog-sidebar.js","member-sidebar-minimal.js",
@@ -89,12 +89,11 @@
     "bubble-footer-links.js","bubble-chip-style.js","bubble-credit-patch.js",
     "bubble-light-patch.js","bubble-nav-patch.js","bubble-nav-fix.js",
     "bubble-chat-persist.js","bubble-chat-actions.js","bubble-feedback.js","bubble-handoff.js",
-    "bubble-action-handoff.js",
     "bubble-ui-polish.js","bubble-chat-enhance.js","bubble-proactive-hints.js",
     "member-agent-chips.js","member-agent-vision.js","member-agent-context.js","member-offline.js",
     "member-agent-bubble-widgets.js","member-agent-bubble-micro.js","member-agent-bubble-buddy.js",
     "member-agent-bubble-editor.js","member-agent-bubble-tts.js","agent-proactive-poll.js",
     "agent-bubble-briefing.js","agent-bubble-night-hints.js",
-    "member-avatar-settings.js","member-credit-estimator.js"
+    "member-avatar-settings.js","gender-profile-patch.js","member-credit-estimator.js"
   ]
 }
