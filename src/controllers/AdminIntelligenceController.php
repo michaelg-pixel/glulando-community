@@ -1,8 +1,8 @@
 <?php
 /**
- * AdminIntelligenceController v2.0
- * v2.0: Gespeichertes Nacht-Briefing hat Vorrang vor Live-KI-Call
- *       Fallback: Live-Analyse wenn kein Briefing vorhanden
+ * AdminIntelligenceController v3.0
+ * v3.0: Multi-Briefing (morning/midday/evening) + Zeitfenster-Erkennung
+ *       Gespeichertes Briefing hat Vorrang, Fallback: Live-Analyse
  */
 
 namespace Glulando\Controllers;
@@ -39,17 +39,21 @@ class AdminIntelligenceController
         $wid = $GLOBALS['webapp_id'] ?? null;
         if (!$wid) { Response::error('Keine WebApp.', 404); return; }
 
-        // v2.0: Gespeichertes Nacht-Briefing pruefen (heute oder gestern)
+        // v3.0: Neuestes Briefing des aktuellen Zeitfensters pruefen
         $briefing = $this->getStoredBriefing($wid);
         if ($briefing) {
             $snapshot = json_decode($briefing->snapshot_json, true) ?: [];
+            $typeLabels = ['morning' => 'Morgen-Briefing', 'midday' => 'Mittags-Update', 'evening' => 'Abend-Zusammenfassung'];
+            $label = $typeLabels[$briefing->briefing_type] ?? 'Briefing';
             Response::success([
-                'message'  => $briefing->briefing_text,
-                'focus'    => 'daily_briefing',
-                'snapshot' => $snapshot,
-                'model'    => $briefing->model_used,
-                'source'   => 'stored',
-                'credits'  => ['used' => 0, 'balance' => $this->getCredits($wid)],
+                'message'       => $briefing->briefing_text,
+                'focus'         => 'daily_briefing',
+                'briefing_type' => $briefing->briefing_type,
+                'briefing_label'=> $label,
+                'snapshot'      => $snapshot,
+                'model'         => $briefing->model_used,
+                'source'        => 'stored',
+                'credits'       => ['used' => 0, 'balance' => $this->getCredits($wid)],
             ]);
             return;
         }
@@ -58,16 +62,48 @@ class AdminIntelligenceController
         $this->liveAnalyze($user, $wid);
     }
 
+    /**
+     * Lade Briefing: aktuelles Zeitfenster zuerst, dann neuestes von heute, dann gestern
+     */
     private function getStoredBriefing(int $wid): ?object
     {
-        // Heute oder gestern (falls morgens vor dem Cronjob)
-        return $this->db->queryOne(
-            "SELECT briefing_text, snapshot_json, model_used
+        $currentType = $this->detectCurrentType();
+
+        // 1. Exaktes Zeitfenster heute
+        $exact = $this->db->queryOne(
+            "SELECT briefing_text, snapshot_json, model_used, briefing_type
              FROM admin_daily_briefings
-             WHERE webapp_id = ? AND briefing_date >= DATE_SUB(CURDATE(), INTERVAL 1 DAY)
-             ORDER BY briefing_date DESC LIMIT 1",
+             WHERE webapp_id = ? AND briefing_date = CURDATE() AND briefing_type = ?",
+            [$wid, $currentType]
+        );
+        if ($exact) return $exact;
+
+        // 2. Neuestes von heute (anderes Zeitfenster)
+        $todayAny = $this->db->queryOne(
+            "SELECT briefing_text, snapshot_json, model_used, briefing_type
+             FROM admin_daily_briefings
+             WHERE webapp_id = ? AND briefing_date = CURDATE()
+             ORDER BY FIELD(briefing_type, 'evening', 'midday', 'morning') LIMIT 1",
             [$wid]
         );
+        if ($todayAny) return $todayAny;
+
+        // 3. Gestern (falls morgens vor Cronjob)
+        return $this->db->queryOne(
+            "SELECT briefing_text, snapshot_json, model_used, briefing_type
+             FROM admin_daily_briefings
+             WHERE webapp_id = ? AND briefing_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)
+             ORDER BY FIELD(briefing_type, 'evening', 'midday', 'morning') LIMIT 1",
+            [$wid]
+        );
+    }
+
+    private function detectCurrentType(): string
+    {
+        $hour = (int) (new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('G');
+        if ($hour >= 17)     return 'evening';
+        if ($hour >= 11)     return 'midday';
+        return 'morning';
     }
 
     private function liveAnalyze(object $user, int $wid): void
@@ -85,26 +121,29 @@ class AdminIntelligenceController
                 $model, $wid, 0.75, 600
             );
             Response::success([
-                'message'  => $result['content'],
-                'focus'    => $focus['key'],
-                'snapshot' => $snapshot['summary'],
-                'model'    => $result['model'],
-                'source'   => 'live',
-                'credits'  => ['used' => 0, 'balance' => $this->getCredits($wid)],
+                'message'       => $result['content'],
+                'focus'         => $focus['key'],
+                'briefing_type' => $this->detectCurrentType(),
+                'briefing_label'=> 'Live-Analyse',
+                'snapshot'      => $snapshot['summary'],
+                'model'         => $result['model'],
+                'source'        => 'live',
+                'credits'       => ['used' => 0, 'balance' => $this->getCredits($wid)],
             ]);
         } catch (\Throwable $e) {
             error_log('AdminIntelligence error: ' . $e->getMessage());
-            // Fallback: Statisches Briefing aus Snapshot-Daten
             $s = $snapshot['summary'];
-            $msg = "Dein Status: {$s['members_total']} Members ({$s['members_active_7d']} aktiv), {$s['credits_balance']} Credits, {$s['courses']} Kurse, {$s['funnels']} Funnels.";
+            $msg = "Dein Status: {$s['members_total']} Members ({$s['members_active_7d']} aktiv), {$s['credits_balance']} Credits, {$s['courses']} Kurse.";
             if (!empty($s['anomalies'])) $msg .= " Prioritaeten: " . implode(', ', $s['anomalies']);
             Response::success([
-                'message'  => $msg,
-                'focus'    => 'fallback',
-                'snapshot' => $s,
-                'model'    => 'none',
-                'source'   => 'fallback',
-                'credits'  => ['used' => 0, 'balance' => $this->getCredits($wid)],
+                'message'       => $msg,
+                'focus'         => 'fallback',
+                'briefing_type' => $this->detectCurrentType(),
+                'briefing_label'=> 'Status',
+                'snapshot'      => $s,
+                'model'         => 'none',
+                'source'        => 'fallback',
+                'credits'       => ['used' => 0, 'balance' => $this->getCredits($wid)],
             ]);
         }
     }
@@ -142,17 +181,11 @@ class AdminIntelligenceController
              WHERE wc.webapp_id=? GROUP BY wc.balance", [$wid]
         );
 
-        $funnelLeads = $this->db->queryOne(
-            "SELECT SUM(CASE WHEN entered_at>=DATE_SUB(NOW(),INTERVAL 7 DAY) THEN 1 ELSE 0 END) as leads_7d
-             FROM funnel_leads WHERE webapp_id=?", [$wid]
-        );
-
         $anomalies = [];
         $balance = (int)($credits->balance ?? 0);
         if ($balance > 0 && $balance < 50) $anomalies[] = 'Nur ' . $balance . ' Credits!';
-        if ($balance === 0) $anomalies[] = '0 Credits — KI gesperrt.';
+        if ($balance === 0) $anomalies[] = '0 Credits.';
         if ((int)($activity->open_tickets ?? 0) > 0) $anomalies[] = (int)$activity->open_tickets . ' offene Tickets.';
-        if ((int)($content->courses ?? 0) === 0) $anomalies[] = 'Kein Kurs aktiv.';
         $inactive = (int)($members->inactive_14d ?? 0);
         if ($inactive > 0) $anomalies[] = $inactive . ' Members 14d+ inaktiv.';
 
@@ -169,7 +202,6 @@ class AdminIntelligenceController
             'open_tickets'      => (int)($activity->open_tickets ?? 0),
             'credits_balance'   => $balance,
             'credits_used_7d'   => (int)($credits->used_7d ?? 0),
-            'leads_7d'          => (int)($funnelLeads->leads_7d ?? 0),
             'anomalies'         => $anomalies,
         ]];
     }
@@ -193,14 +225,14 @@ class AdminIntelligenceController
             "=== LIVE DATEN ({$timeLabel}) ===",
             "Members: {$s['members_total']} gesamt | {$s['members_new_7d']} neu (7d) | {$s['members_active_7d']} aktiv (7d) | {$s['members_inactive_14d']} inaktiv (14d+)",
             "Content: {$s['courses']} Kurse | {$s['webinars']} Webinare | {$s['funnels']} Funnels",
-            "Aktivitaet (7d): {$s['posts_7d']} Posts | {$s['chats_7d']} KI-Chats | {$s['leads_7d']} Leads",
+            "Aktivitaet (7d): {$s['posts_7d']} Posts | {$s['chats_7d']} KI-Chats",
             "Credits: {$s['credits_balance']} Guthaben | {$s['credits_used_7d']} verbraucht (7d)",
             !empty($s['anomalies']) ? "PRIORITAETEN: " . implode(' | ', $s['anomalies']) : '',
         ];
 
         $dataBlock = implode("\n", array_filter($lines));
 
-        return "Du bist ein Business-Intelligence-Assistent. Kurze, personalisierte Analyse beim Admin-Login.\n"
+        return "Du bist ein Business-Intelligence-Assistent. Kurze, personalisierte Analyse.\n"
             . "Deutsch, du-Form. Konkrete Zahlen. Anomalien zuerst. {$focus['instruction']}\n"
             . "Max 4 kurze Abschnitte. Abschluss: 2-3 ##ACTIONS##-Chips.\n"
             . "Erlaubte Routen: /admin/members, /admin/courses, /admin/funnels, /admin/credits, /admin/analytics, /admin/support\n\n"
