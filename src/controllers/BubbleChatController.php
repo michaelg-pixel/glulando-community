@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v4.3
- * v4.3: Aktionen immer als followup — kein navigate im Panel (wuerde Panel schliessen)
+ * glulando.de — Bubble Chat Controller v4.4
+ * v4.4: PlatformSummaryService — KI kennt alle Seiten-Daten
+ * v4.3: Aktionen immer als followup
  * v4.2: messageWithImage() Vision + Ad-Memory
  * v4.1: balance-Fix Admins
  * v4.0: Gender-Erkennung
@@ -30,6 +31,7 @@ use Glulando\Services\BubbleEnhancements;
 use Glulando\Services\MultiLanguageService;
 use Glulando\Services\PromptAnonymizerService;
 use Glulando\Services\EncryptionService;
+use Glulando\Services\PlatformSummaryService;
 
 class BubbleChatController
 {
@@ -333,20 +335,19 @@ class BubbleChatController
         return "ZEIT: ".$days[(int)$now->format('w')].", ".$now->format('d').". ".$months[(int)$now->format('n')-1]." ".$now->format('Y, H:i')." (Europe/Berlin)\nGRUSS: {$g}";
     }
 
+    /**
+     * v4.4: Nutzt PlatformSummaryService fuer umfassende Plattform-Analyse
+     */
     private function getAdminDashboardBlock(int $wid): string
     {
-        $tid = $GLOBALS['tenant_id'] ?? null; if (!$tid) return '';
+        $tid = $GLOBALS['tenant_id'] ?? null;
+        if (!$tid) return '';
         try {
-            $m    = $this->db->queryOne("SELECT COUNT(*) as total, SUM(CASE WHEN created_at>=CURDATE() THEN 1 ELSE 0 END) as new_today, SUM(CASE WHEN last_login_at>=DATE_SUB(NOW(),INTERVAL 7 DAY) THEN 1 ELSE 0 END) as active_7d FROM users WHERE tenant_id=? AND role IN ('member','free')", [$tid]);
-            $cont = $this->db->queryOne("SELECT (SELECT COUNT(*) FROM courses WHERE webapp_id=?) as courses, (SELECT COUNT(*) FROM funnels WHERE webapp_id=?) as funnels, (SELECT COUNT(*) FROM landing_pages WHERE webapp_id=?) as lps", [$wid,$wid,$wid]);
-            $cr   = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id=?", [$wid]);
-            $l    = ["PLATTFORM (live): Members ".(int)($m->total??0)." gesamt, ".(int)($m->new_today??0)." heute, ".(int)($m->active_7d??0)." aktiv 7d"];
-            $l[]  = "Inhalte: ".(int)($cont->courses??0)." Kurse, ".(int)($cont->funnels??0)." Funnels, ".(int)($cont->lps??0)." LPs | Credits: ".(int)($cr->balance??0);
-            $recent = $this->db->query("SELECT name, email, access_level FROM users WHERE tenant_id=? AND role IN ('member','free') ORDER BY created_at DESC LIMIT 3", [$tid]);
-            if (!empty($recent)) { $ml=[]; foreach($recent as $r){$ml[]= ($r->name?:$r->email).' ('.$r->access_level.')';} $l[]="Neueste: ".implode(', ',$ml); }
-            $l[] = "Nutze diese Daten fuer konkrete Empfehlungen.";
-            return implode("\n", $l);
-        } catch (\Exception $e) { return ''; }
+            return (new PlatformSummaryService())->getSummary($wid, $tid);
+        } catch (\Throwable $e) {
+            error_log("[PlatformSummary] Error: " . $e->getMessage());
+            return '';
+        }
     }
 
     private function getMemberContextBlock(int $userId, int $wid): string
@@ -403,7 +404,6 @@ class BubbleChatController
         $p[] = "Credits verfuegbar: ".$creditBalance;
         $p[] = $this->getTimeBlock($toneHint);
 
-        // v4.3: Aktionen immer als followup — navigate wuerde das Panel schliessen und den Kontext unterbrechen
         $p[] = $isAdmin
             ? "REGELN:\n- Kurz, Chat-Format. Nutze Plattform-Daten mit konkreten Zahlen.\n- Nach der Analyse: IMMER eine Folgefrage stellen oder konkreten naechsten Schritt anbieten.\n- WICHTIG: Keine reinen Seitenlinks als Aktionen. Stattdessen konkrete Handlung beschreiben.\n- GEDAECHTNIS: [MEMORY:Key:Value] max 2/Antwort.\n- AKTIONEN (Pflicht nach jeder Analyse): ##ACTIONS##[{\"label\":\"...\",\"action\":\"followup\",\"target\":\"Konkrete Folgefrage oder Handlungsanweisung\"}]##ACTIONS##"
             : "REGELN:\n- Kurz (100-250 Woerter). Konkrete Schritte. Ehrlich, ermutigend.\n- GEDAECHTNIS: [MEMORY:Key:Value] max 1/Antwort.\n- AKTIONEN: ##ACTIONS##[{\"label\":\"...\",\"action\":\"followup\",\"target\":\"Folgefrage\"}]##ACTIONS##";
