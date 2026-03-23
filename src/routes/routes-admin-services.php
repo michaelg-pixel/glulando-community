@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando — Admin Services Routes v1.0
- * Credits, Billing, Stripe, Integrations, Tools, Skills, RAG, Legal, Compliance
+ * glulando — Admin Services Routes v1.1
+ * v1.1: + Help Center (Docs, Suche, Popular)
+ * Credits, Billing, Stripe, Integrations, Tools, Skills, RAG, Legal, Compliance, Help Center
  */
 
 use Glulando\Controllers\CreditSettingsController;
@@ -15,6 +16,7 @@ use Glulando\Controllers\RagController;
 use Glulando\Controllers\RagImageController;
 use Glulando\Controllers\LegalGeneratorController;
 use Glulando\Controllers\ComplianceController;
+use Glulando\Controllers\HelpCenterController;
 
 return function ($r) {
     // Credits
@@ -90,4 +92,10 @@ return function ($r) {
     $r->patch('/legal/{id}/publish', [ComplianceController::class, 'adminPublishLegalPage']);
     $r->get('/compliance/consents', [ComplianceController::class, 'adminConsentOverview']);
     $r->get('/compliance/opt-ins', [ComplianceController::class, 'adminOptInStatus']);
+
+    // Help Center (static routes before wildcard!)
+    $r->get('/help/articles', [HelpCenterController::class, 'index']);
+    $r->get('/help/search', [HelpCenterController::class, 'search']);
+    $r->get('/help/popular', [HelpCenterController::class, 'popular']);
+    $r->get('/help/articles/{slug}', [HelpCenterController::class, 'show']);
 };
