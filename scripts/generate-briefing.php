@@ -1,10 +1,11 @@
 <?php
 /**
- * generate-briefing.php — Naechtliche KI-Analyse fuer alle aktiven WebApps
- * Cronjob: 0 6 * * * php8.5 /home/glulando/htdocs/glulando.de/scripts/generate-briefing.php
- *
- * Sammelt 24h-Events, generiert personalisiertes Admin-Briefing, speichert in DB.
- * Wird morgens beim Login sofort angezeigt (kein Live-KI-Call noetig).
+ * generate-briefing.php — KI-Briefing fuer alle aktiven WebApps
+ * 
+ * Cronjobs:
+ *   0 6 * * *  php8.5 /home/glulando/htdocs/glulando.de/scripts/generate-briefing.php --type=morning
+ *   0 13 * * * php8.5 /home/glulando/htdocs/glulando.de/scripts/generate-briefing.php --type=midday
+ *   0 19 * * * php8.5 /home/glulando/htdocs/glulando.de/scripts/generate-briefing.php --type=evening
  */
 
 $envFile = dirname(__DIR__) . '/.env';
@@ -20,13 +21,32 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 use Glulando\Core\Database;
 use Glulando\Services\AiService;
+use Glulando\Services\PushService;
 
-$db = Database::getInstance();
-$ai = new AiService();
+$db   = Database::getInstance();
+$ai   = new AiService();
+$push = new PushService();
 
-echo "[Briefing] Start " . date('Y-m-d H:i:s') . "\n";
+// CLI-Argument: --type=morning|midday|evening
+$type = 'morning';
+foreach ($argv ?? [] as $arg) {
+    if (str_starts_with($arg, '--type=')) {
+        $t = substr($arg, 7);
+        if (in_array($t, ['morning', 'midday', 'evening'])) $type = $t;
+    }
+}
 
-// Alle aktiven WebApps mit Credits > 0
+// Auto-Erkennung falls kein Argument
+if (!isset($argv[1])) {
+    $hour = (int) date('G');
+    if ($hour >= 17)     $type = 'evening';
+    elseif ($hour >= 11) $type = 'midday';
+    else                 $type = 'morning';
+}
+
+$typeLabels = ['morning' => 'Morgen', 'midday' => 'Mittag', 'evening' => 'Abend'];
+echo "[Briefing:{$type}] Start " . date('Y-m-d H:i:s') . "\n";
+
 $webapps = $db->query(
     "SELECT w.id, w.name, w.tenant_id, wc.balance as credits
      FROM webapps w
@@ -48,21 +68,21 @@ foreach ($webapps as $wa) {
 
     // Bereits generiert?
     $existing = $db->queryOne(
-        "SELECT id FROM admin_daily_briefings WHERE webapp_id = ? AND briefing_date = ?",
-        [$wid, $today]
+        "SELECT id FROM admin_daily_briefings WHERE webapp_id = ? AND briefing_date = ? AND briefing_type = ?",
+        [$wid, $today, $type]
     );
     if ($existing) {
-        echo "[Briefing] WebApp {$wid} ({$wa->name}) — bereits vorhanden, skip.\n";
+        echo "[Briefing] WebApp {$wid} ({$wa->name}) — {$type} bereits vorhanden, skip.\n";
         continue;
     }
 
     echo "[Briefing] WebApp {$wid} ({$wa->name}) — sammle Daten...\n";
 
     try {
-        $snapshot = collectSnapshot($db, $wid, $tid);
-        $prompt   = buildBriefingPrompt($snapshot, $wa->name);
+        $snapshot = collectSnapshot($db, $wid, $tid, $type);
+        $prompt   = buildBriefingPrompt($snapshot, $wa->name, $type);
         $admin    = $db->queryOne(
-            "SELECT first_name, name FROM users WHERE tenant_id = ? AND role = 'admin' LIMIT 1",
+            "SELECT id, first_name, name FROM users WHERE tenant_id = ? AND role = 'admin' LIMIT 1",
             [$tid]
         );
         $adminName = $admin->first_name ?? ($admin->name ?? 'Admin');
@@ -70,49 +90,101 @@ foreach ($webapps as $wa) {
         $model  = $ai->resolveModel($wid, 'coaching');
         $result = $ai->chat(
             $prompt,
-            [['role' => 'user', 'content' => "Erstelle das Morgen-Briefing fuer {$adminName}."]],
+            [['role' => 'user', 'content' => "Erstelle das {$typeLabels[$type]}-Briefing fuer {$adminName}."]],
             $model, $wid, 0.75, 800
         );
 
         $db->insert(
-            "INSERT INTO admin_daily_briefings (webapp_id, briefing_date, snapshot_json, briefing_text, model_used, tokens_used)
-             VALUES (?, ?, ?, ?, ?, ?)",
-            [$wid, $today, json_encode($snapshot, JSON_UNESCAPED_UNICODE), $result['content'], $result['model'], $result['tokens_used']]
+            "INSERT INTO admin_daily_briefings (webapp_id, briefing_date, briefing_type, snapshot_json, briefing_text, model_used, tokens_used)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [$wid, $today, $type, json_encode($snapshot, JSON_UNESCAPED_UNICODE), $result['content'], $result['model'], $result['tokens_used']]
         );
 
-        echo "[OK] WebApp {$wid} — Briefing gespeichert ({$result['model']}, {$result['tokens_used']} Tokens)\n";
+        echo "[OK] WebApp {$wid} — {$type}-Briefing gespeichert ({$result['model']}, {$result['tokens_used']} Tokens)\n";
+
+        // Push-Notification senden wenn Admin nicht aktiv
+        sendBriefingPush($db, $push, $admin, $wid, $type, $typeLabels[$type], $result['content']);
 
     } catch (\Throwable $e) {
         echo "[FAIL] WebApp {$wid}: " . $e->getMessage() . "\n";
     }
 }
 
-echo "[Briefing] Fertig " . date('Y-m-d H:i:s') . "\n";
+echo "[Briefing:{$type}] Fertig " . date('Y-m-d H:i:s') . "\n";
+
+/* ── Push-Notification ───────────────────────────────────────── */
+
+function sendBriefingPush(Database $db, PushService $push, ?object $admin, int $wid, string $type, string $label, string $briefingText): void
+{
+    if (!$admin || empty($admin->id)) return;
+    $adminId = (int) $admin->id;
+
+    // Admin in letzten 2h aktiv? Dann kein Push
+    $recent = $db->queryOne(
+        "SELECT id FROM users WHERE id = ? AND last_login_at >= DATE_SUB(NOW(), INTERVAL 2 HOUR)",
+        [$adminId]
+    );
+    if ($recent) {
+        echo "[Push] Admin {$adminId} ist aktiv — kein Push.\n";
+        return;
+    }
+
+    // Ersten Satz des Briefings als Push-Body
+    $firstSentence = strtok(strip_tags($briefingText), ".\n");
+    $body = mb_substr(trim($firstSentence), 0, 120);
+
+    $payload = [
+        'title'   => "{$label}-Briefing bereit",
+        'body'    => $body,
+        'url'     => '/admin/home',
+        'icon'    => '/assets/img/icon-192.png',
+        'tag'     => "briefing-{$type}",
+        'actions' => [
+            ['action' => 'view', 'title' => 'Jetzt lesen'],
+        ],
+        'actionUrls' => ['view' => '/admin/home'],
+    ];
+
+    $result = $push->sendToUser($adminId, $wid, $payload);
+    $sent   = $result['sent'] ?? 0;
+    echo "[Push] Admin {$adminId}: {$sent} Push(es) gesendet.\n";
+
+    // Flag setzen
+    $db->execute(
+        "UPDATE admin_daily_briefings SET push_sent = 1 WHERE webapp_id = ? AND briefing_date = ? AND briefing_type = ?",
+        [$wid, date('Y-m-d'), $type]
+    );
+}
 
 /* ── Daten sammeln ───────────────────────────────────────────── */
 
-function collectSnapshot(Database $db, int $wid, int $tid): array
+function collectSnapshot(Database $db, int $wid, int $tid, string $type): array
 {
-    // Members
+    // Zeitfenster je nach Typ
+    $sinceHours = match($type) {
+        'morning' => 12, // Nacht: 19:00-06:00
+        'midday'  => 7,  // Morgen: 06:00-13:00
+        'evening' => 6,  // Nachmittag: 13:00-19:00
+    };
+
     $m = $db->queryOne(
         "SELECT COUNT(*) as total,
+                SUM(CASE WHEN created_at >= DATE_SUB(NOW(), INTERVAL {$sinceHours} HOUR) THEN 1 ELSE 0 END) as new_period,
                 SUM(CASE WHEN created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN 1 ELSE 0 END) as new_24h,
-                SUM(CASE WHEN created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) as new_7d,
+                SUM(CASE WHEN last_login_at >= DATE_SUB(NOW(), INTERVAL {$sinceHours} HOUR) THEN 1 ELSE 0 END) as active_period,
                 SUM(CASE WHEN last_login_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN 1 ELSE 0 END) as active_24h,
                 SUM(CASE WHEN last_login_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) as active_7d,
                 SUM(CASE WHEN last_login_at < DATE_SUB(NOW(), INTERVAL 14 DAY) OR last_login_at IS NULL THEN 1 ELSE 0 END) as inactive_14d
          FROM users WHERE tenant_id = ? AND role IN ('member','free')", [$tid]
     );
 
-    // Neue Members (Namen)
     $newMembers = $db->query(
-        "SELECT name, first_name, email, created_at FROM users
-         WHERE tenant_id = ? AND role IN ('member','free') AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+        "SELECT name, first_name, email FROM users
+         WHERE tenant_id = ? AND role IN ('member','free') AND created_at >= DATE_SUB(NOW(), INTERVAL {$sinceHours} HOUR)
          ORDER BY created_at DESC LIMIT 5", [$tid]
     );
     $newNames = array_map(fn($r) => ($r->first_name ?? $r->name ?? $r->email), $newMembers ?: []);
 
-    // Content
     $c = $db->queryOne(
         "SELECT (SELECT COUNT(*) FROM courses WHERE webapp_id=? AND status='published') as courses,
                 (SELECT COUNT(*) FROM webinars WHERE webapp_id=?) as webinars,
@@ -121,117 +193,136 @@ function collectSnapshot(Database $db, int $wid, int $tid): array
         [$wid, $wid, $wid, $wid]
     );
 
-    // Aktivitaet 24h
     $act = $db->queryOne(
-        "SELECT (SELECT COUNT(*) FROM posts WHERE webapp_id=? AND created_at>=DATE_SUB(NOW(),INTERVAL 24 HOUR)) as posts_24h,
-                (SELECT COUNT(*) FROM comments WHERE post_id IN (SELECT id FROM posts WHERE webapp_id=?) AND created_at>=DATE_SUB(NOW(),INTERVAL 24 HOUR)) as comments_24h,
-                (SELECT COUNT(*) FROM chat_messages WHERE webapp_id=? AND created_at>=DATE_SUB(NOW(),INTERVAL 24 HOUR)) as chats_24h,
+        "SELECT (SELECT COUNT(*) FROM posts WHERE webapp_id=? AND created_at>=DATE_SUB(NOW(),INTERVAL {$sinceHours} HOUR)) as posts,
+                (SELECT COUNT(*) FROM comments WHERE post_id IN (SELECT id FROM posts WHERE webapp_id=?) AND created_at>=DATE_SUB(NOW(),INTERVAL {$sinceHours} HOUR)) as comments,
+                (SELECT COUNT(*) FROM chat_messages WHERE webapp_id=? AND created_at>=DATE_SUB(NOW(),INTERVAL {$sinceHours} HOUR)) as chats,
                 (SELECT COUNT(*) FROM support_tickets WHERE webapp_id=? AND status='open') as open_tickets",
         [$wid, $wid, $wid, $wid]
     );
 
-    // Credits
     $cr = $db->queryOne(
         "SELECT wc.balance,
-                COALESCE(SUM(CASE WHEN ct.type='usage' AND ct.created_at>=DATE_SUB(NOW(),INTERVAL 24 HOUR) THEN ABS(ct.amount) ELSE 0 END),0) as used_24h,
-                COALESCE(SUM(CASE WHEN ct.type='usage' AND ct.created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY) THEN ABS(ct.amount) ELSE 0 END),0) as used_7d
+                COALESCE(SUM(CASE WHEN ct.type='usage' AND ct.created_at>=DATE_SUB(NOW(),INTERVAL {$sinceHours} HOUR) THEN ABS(ct.amount) ELSE 0 END),0) as used_period,
+                COALESCE(SUM(CASE WHEN ct.type='usage' AND ct.created_at>=DATE_SUB(NOW(),INTERVAL 24 HOUR) THEN ABS(ct.amount) ELSE 0 END),0) as used_24h
          FROM webapp_credits wc
          LEFT JOIN credit_transactions ct ON ct.webapp_id=wc.webapp_id
          WHERE wc.webapp_id=? GROUP BY wc.balance", [$wid]
     );
 
-    // Kurs-Fortschritt
-    $topCourses = $db->query(
-        "SELECT c.title, COUNT(DISTINCT cp.user_id) as enrolled,
-                ROUND(AVG(cp.progress_percent)) as avg_progress,
-                SUM(CASE WHEN cp.completed=1 THEN 1 ELSE 0 END) as completions
-         FROM courses c LEFT JOIN course_progress cp ON cp.course_id=c.id
-         WHERE c.webapp_id=? AND c.status='published'
-         GROUP BY c.id, c.title ORDER BY enrolled DESC LIMIT 5", [$wid]
-    );
-
-    // Funnel-Leads 24h
-    $fl = $db->queryOne(
-        "SELECT COUNT(*) as leads_24h FROM funnel_leads WHERE webapp_id=? AND entered_at>=DATE_SUB(NOW(),INTERVAL 24 HOUR)", [$wid]
-    );
-
-    // Credit-Transaktionen nach Feature (Top 5)
     $topFeatures = $db->query(
         "SELECT feature_key, SUM(ABS(amount)) as total_used, COUNT(*) as cnt
          FROM credit_transactions
-         WHERE webapp_id=? AND type='usage' AND created_at>=DATE_SUB(NOW(),INTERVAL 24 HOUR)
+         WHERE webapp_id=? AND type='usage' AND created_at>=DATE_SUB(NOW(),INTERVAL {$sinceHours} HOUR)
          GROUP BY feature_key ORDER BY total_used DESC LIMIT 5", [$wid]
     );
 
-    // Anomalien
+    $fl = $db->queryOne(
+        "SELECT COUNT(*) as leads FROM funnel_leads WHERE webapp_id=? AND entered_at>=DATE_SUB(NOW(),INTERVAL {$sinceHours} HOUR)", [$wid]
+    );
+
+    // Vorheriges Briefing zum Vergleich
+    $prevBriefing = $db->queryOne(
+        "SELECT snapshot_json FROM admin_daily_briefings WHERE webapp_id = ? AND NOT (briefing_date = ? AND briefing_type = ?) ORDER BY created_at DESC LIMIT 1",
+        [$wid, date('Y-m-d'), $type]
+    );
+    $prevSnapshot = $prevBriefing ? (json_decode($prevBriefing->snapshot_json, true) ?: []) : [];
+
     $anomalies = [];
     $bal = (int)($cr->balance ?? 0);
-    if ($bal > 0 && $bal < 50)  $anomalies[] = "Nur {$bal} Credits verbleibend!";
-    if ($bal === 0)             $anomalies[] = "DRINGEND: 0 Credits — KI-Features gesperrt.";
+    if ($bal === 0)            $anomalies[] = "DRINGEND: 0 Credits — KI-Features gesperrt.";
+    elseif ($bal > 0 && $bal < 50) $anomalies[] = "Nur {$bal} Credits verbleibend!";
     if ((int)($act->open_tickets ?? 0) > 0) $anomalies[] = (int)$act->open_tickets . " offene Support-Tickets.";
-    if ((int)($c->courses ?? 0) === 0)      $anomalies[] = "Kein Kurs veroeffentlicht.";
-    if ((int)($c->funnels ?? 0) === 0)      $anomalies[] = "Kein Funnel aktiv.";
     $inactive = (int)($m->inactive_14d ?? 0);
     if ($inactive > 0) $anomalies[] = "{$inactive} Members seit 14+ Tagen inaktiv.";
+    if ((int)($m->active_period ?? 0) === 0 && (int)($m->total ?? 0) > 0) $anomalies[] = "Keine Member-Aktivitaet im Zeitfenster.";
 
     return [
+        'type'              => $type,
+        'since_hours'       => $sinceHours,
         'members_total'     => (int)($m->total ?? 0),
+        'members_new'       => (int)($m->new_period ?? 0),
         'members_new_24h'   => (int)($m->new_24h ?? 0),
-        'members_new_7d'    => (int)($m->new_7d ?? 0),
+        'members_active'    => (int)($m->active_period ?? 0),
         'members_active_24h'=> (int)($m->active_24h ?? 0),
-        'members_active_7d' => (int)($m->active_7d ?? 0),
         'members_inactive'  => $inactive,
         'new_member_names'  => $newNames,
         'courses'           => (int)($c->courses ?? 0),
         'webinars'          => (int)($c->webinars ?? 0),
         'funnels'           => (int)($c->funnels ?? 0),
         'landing_pages'     => (int)($c->lps ?? 0),
-        'posts_24h'         => (int)($act->posts_24h ?? 0),
-        'comments_24h'      => (int)($act->comments_24h ?? 0),
-        'chats_24h'         => (int)($act->chats_24h ?? 0),
-        'leads_24h'         => (int)($fl->leads_24h ?? 0),
+        'posts'             => (int)($act->posts ?? 0),
+        'comments'          => (int)($act->comments ?? 0),
+        'chats'             => (int)($act->chats ?? 0),
+        'leads'             => (int)($fl->leads ?? 0),
         'open_tickets'      => (int)($act->open_tickets ?? 0),
         'credits_balance'   => $bal,
+        'credits_used'      => (int)($cr->used_period ?? 0),
         'credits_used_24h'  => (int)($cr->used_24h ?? 0),
-        'credits_used_7d'   => (int)($cr->used_7d ?? 0),
-        'top_courses'       => array_map(fn($tc) => $tc->title.': '.(int)$tc->enrolled.' Teilnehmer, '.$tc->avg_progress.'% Avg, '.(int)$tc->completions.' fertig', $topCourses ?: []),
-        'top_features'      => array_map(fn($f) => $f->feature_key.': '.(int)$f->total_used.' Credits ('.(int)$f->cnt.'x)', $topFeatures ?: []),
+        'top_features'      => array_map(fn($f) => $f->feature_key.': '.(int)$f->total_used.' Cr ('.(int)$f->cnt.'x)', $topFeatures ?: []),
         'anomalies'         => $anomalies,
+        'prev_members_total'=> (int)($prevSnapshot['members_total'] ?? 0),
+        'prev_credits'      => (int)($prevSnapshot['credits_balance'] ?? 0),
     ];
 }
 
-function buildBriefingPrompt(array $s, string $appName): string
+/* ── Prompt bauen ────────────────────────────────────────────── */
+
+function buildBriefingPrompt(array $s, string $appName, string $type): string
 {
-    $now = new DateTime('now', new DateTimeZone('Europe/Berlin'));
+    $now  = new DateTime('now', new DateTimeZone('Europe/Berlin'));
     $days = ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'];
     $timeLabel = $days[(int)$now->format('w')] . ', ' . $now->format('d.m.Y');
 
+    $periodLabel = match($type) {
+        'morning' => 'Ueber Nacht (letzte 12h)',
+        'midday'  => 'Heute Vormittag (letzte 7h)',
+        'evening' => 'Heute Nachmittag (letzte 6h)',
+    };
+
+    $typeInstruction = match($type) {
+        'morning' => 'Starte mit der wichtigsten Zahl. Was ist ueber Nacht passiert? 2-3 priorisierte Handlungsempfehlungen fuer den Tag.',
+        'midday'  => 'Wie laeuft der Tag bisher? Was wurde erreicht seit heute Morgen? Worauf soll der Admin heute Nachmittag fokussieren? Vergleiche mit den Morgendaten.',
+        'evening' => 'Tages-Zusammenfassung: Was lief gut, was nicht? Kennzahlen des Tages. Was sollte morgen angegangen werden? Kurze Anerkennung wenn etwas gut lief.',
+    };
+
+    $delta = '';
+    if ($s['prev_members_total'] > 0) {
+        $diff = $s['members_total'] - $s['prev_members_total'];
+        if ($diff !== 0) $delta .= "Members-Delta: " . ($diff > 0 ? "+{$diff}" : $diff) . " seit letztem Briefing. ";
+    }
+    if ($s['prev_credits'] > 0) {
+        $cdiff = $s['credits_balance'] - $s['prev_credits'];
+        if ($cdiff !== 0) $delta .= "Credits-Delta: " . ($cdiff > 0 ? "+{$cdiff}" : $cdiff) . ". ";
+    }
+
     $lines = [
-        "=== NACHT-ANALYSE fuer {$appName} ({$timeLabel}) ===",
+        "=== {$appName} — {$periodLabel} ({$timeLabel}) ===",
         "",
-        "MEMBERS: {$s['members_total']} gesamt | {$s['members_new_24h']} neu (24h) | {$s['members_active_24h']} aktiv (24h) | {$s['members_active_7d']} aktiv (7d) | {$s['members_inactive']} inaktiv (14d+)",
+        "MEMBERS: {$s['members_total']} gesamt | {$s['members_new']} neu | {$s['members_active']} aktiv (Zeitfenster) | {$s['members_active_24h']} aktiv (24h) | {$s['members_inactive']} inaktiv (14d+)",
     ];
     if (!empty($s['new_member_names'])) $lines[] = "Neue Members: " . implode(', ', $s['new_member_names']);
-    $lines[] = "CONTENT: {$s['courses']} Kurse | {$s['webinars']} Webinare | {$s['funnels']} Funnels | {$s['landing_pages']} Landing Pages";
-    $lines[] = "AKTIVITAET (24h): {$s['posts_24h']} Posts | {$s['comments_24h']} Kommentare | {$s['chats_24h']} KI-Chats | {$s['leads_24h']} Funnel-Leads";
-    $lines[] = "CREDITS: {$s['credits_balance']} Guthaben | {$s['credits_used_24h']} verbraucht (24h) | {$s['credits_used_7d']} verbraucht (7d)";
-    if (!empty($s['top_courses'])) $lines[] = "TOP-KURSE:\n- " . implode("\n- ", $s['top_courses']);
-    if (!empty($s['top_features'])) $lines[] = "CREDIT-VERBRAUCH NACH FEATURE (24h):\n- " . implode("\n- ", $s['top_features']);
-    if (!empty($s['anomalies'])) $lines[] = "!!! PRIORITAETEN !!!\n- " . implode("\n- ", $s['anomalies']);
+    $lines[] = "CONTENT: {$s['courses']} Kurse | {$s['webinars']} Webinare | {$s['funnels']} Funnels | {$s['landing_pages']} LPs";
+    $lines[] = "AKTIVITAET ({$periodLabel}): {$s['posts']} Posts | {$s['comments']} Kommentare | {$s['chats']} KI-Chats | {$s['leads']} Leads";
+    $lines[] = "CREDITS: {$s['credits_balance']} Guthaben | {$s['credits_used']} verbraucht (Zeitfenster) | {$s['credits_used_24h']} gesamt heute";
+    if (!empty($s['top_features'])) $lines[] = "TOP-FEATURES: " . implode(' | ', $s['top_features']);
+    if ($delta) $lines[] = "VERAENDERUNG: {$delta}";
+    if (!empty($s['anomalies'])) $lines[] = "!!! PRIORITAETEN: " . implode(' | ', $s['anomalies']);
 
     $dataBlock = implode("\n", $lines);
 
     return <<<PROMPT
 Du bist ein Business-Intelligence-Assistent fuer einen Online-Coach/Creator.
-Erstelle ein kurzes, priorisiertes Morgen-Briefing basierend auf den Nacht-Daten.
+Erstelle ein kurzes, priorisiertes Briefing basierend auf den aktuellen Daten.
+
+KONTEXT: Dies ist das {$periodLabel}-Briefing.
+{$typeInstruction}
 
 REGELN:
 - Deutsch, du-Form. Direkt, keine generischen Floskeln.
-- Starte mit der wichtigsten Zahl/Entwicklung des Tages.
-- Dann: Was ist ueber Nacht passiert? (Neue Members, Aktivitaet, Credit-Verbrauch)
-- Dann: 2-3 priorisierte Handlungsempfehlungen fuer den Tag.
 - Anomalien/Probleme ZUERST nennen.
 - Konkrete Zahlen verwenden, nicht vage sein.
+- Vergleiche mit vorherigen Daten wo moeglich.
 - Max 200 Woerter. Kein Markdown-Header-Spam.
 - Abschluss: 2-3 Aktions-Chips als ##ACTIONS##[{{"label":"...","action":"navigate","target":"ROUTE"}}]##ACTIONS##
 - Erlaubte Routen: /admin/members, /admin/courses, /admin/funnels, /admin/credits, /admin/analytics, /admin/support, /admin/webinars, /admin/push, /admin/contentflow
