@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v1.7
+ * glulando — Admin Core Routes v1.8
+ * v1.8: + KI-Autopilot Tasks (list, approve, approveAll, reject, history)
  * v1.7: + POST /members/{id}/ai-push (MemberInsightController::aiPush)
- * v1.6: + GET /members/{id}/insight (MemberInsightController)
- * v1.5: + GET /intelligence (AdminIntelligenceController)
  */
 
 use Glulando\Controllers\AdminController;
@@ -21,15 +20,22 @@ use Glulando\Controllers\BrandingController;
 use Glulando\Controllers\SidebarLabelController;
 use Glulando\Controllers\BubbleConfigController;
 use Glulando\Controllers\AdminIntelligenceController;
+use Glulando\Controllers\KiAutoTaskController;
 
 return function ($r) {
     $r->get('/intelligence', [AdminIntelligenceController::class, 'analyze']);
+
+    // KI-Autopilot Tasks
+    $r->get('/ki-tasks', [KiAutoTaskController::class, 'list']);
+    $r->get('/ki-tasks/history', [KiAutoTaskController::class, 'history']);
+    $r->post('/ki-tasks/approve-all', [KiAutoTaskController::class, 'approveAll']);
+    $r->post('/ki-tasks/{id}/approve', [KiAutoTaskController::class, 'approve']);
+    $r->post('/ki-tasks/{id}/reject', [KiAutoTaskController::class, 'reject']);
 
     $r->get('/tenants', [AdminController::class, 'tenants']);
     $r->get('/tenants/{id}', [AdminController::class, 'tenant']);
     $r->patch('/tenants/{id}', [AdminController::class, 'updateTenant']);
     $r->get('/stats', [AdminController::class, 'platformStats']);
-
     $r->get('/dashboard', [CustomerAdminController::class, 'dashboard']);
     $r->get('/analytics', [CustomerAdminController::class, 'analytics']);
 
@@ -38,7 +44,6 @@ return function ($r) {
     $r->get('/members/export', [CustomerAdminController::class, 'exportMembers']);
     $r->get('/members', [CustomerAdminController::class, 'members']);
     $r->post('/members', [CustomerAdminController::class, 'addMember']);
-
     $r->get('/members/{id}/detail', [MemberDetailController::class, 'detail']);
     $r->get('/members/{id}/insight', [MemberInsightController::class, 'insight']);
     $r->post('/members/{id}/ai-push', [MemberInsightController::class, 'aiPush']);
@@ -82,7 +87,6 @@ return function ($r) {
     $r->patch('/bubble/settings', [BubbleConfigController::class, 'updateSettings']);
     $r->post('/bubble/avatar', [BubbleConfigController::class, 'uploadAvatar']);
     $r->delete('/bubble/avatar', [BubbleConfigController::class, 'removeAvatar']);
-
     $r->get('/branding', [BrandingController::class, 'get']);
     $r->patch('/branding', [BrandingController::class, 'update']);
 
