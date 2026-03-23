@@ -1,65 +1,68 @@
 /**
- * glulando — Chat Delete Intent v1.0
- * Sprach- und Texterkennung für Chat-Löschbefehle.
- * Registriert sich mit PRIO 85 (über commands:80, unter admin_actions:100).
+ * glulando — Chat Delete Intent v1.1
+ * v1.1: Flexiblere Patterns — beliebige Füllwörter zwischen Verb und Objekt
+ * v1.0: Initial
  *
- * Trigger "alles löschen":
- *   lösch den chat, chat löschen, chat leeren, verlauf löschen,
- *   alles löschen, nachrichten löschen, konversation löschen,
- *   neuer chat, nochmal von vorn, chat zurücksetzen, chat resetten,
- *   clear chat, reset chat, lösch alles, alles weg, alles entfernen,
- *   unterhaltung löschen, gespräch löschen, chat aufräumen
- *
- * Trigger "letzte löschen":
- *   lösch die letzte nachricht, letzte nachricht löschen,
- *   letzten eintrag löschen, das letzte löschen, undo,
- *   rückgängig, letzte antwort löschen, letzte weg,
- *   letzte nachricht entfernen, letztes löschen
+ * Registriert sich mit PRIO 85 im IntentRouter.
  */
 (function(){
 if(typeof IntentRouter === 'undefined') return;
 
-/* ── Regex-Patterns ──────────────────────────────── */
-var PAT_CLEAR_ALL = [
-    /chat\s*(l[oö]sch|loesch|leeren?|clear|reset|neu|neustarten?|zur[uü]cksetzen|resetten|aufr[aä]umen)/i,
-    /(l[oö]sch|loesch|leer|clear|reset)\s*(den\s+|die\s+|das\s+)?chat/i,
-    /neuer?\s*chat/i,
-    /nachrichten\s*(l[oö]sch|loesch|leeren?|entfern|weg)/i,
-    /konversation\s*(l[oö]sch|loesch|leeren?|zur[uü]cksetzen|reset|entfern)/i,
-    /verlauf\s*(l[oö]sch|loesch|leeren?|entfern|weg)/i,
-    /unterhaltung\s*(l[oö]sch|loesch|leeren?|entfern)/i,
-    /gespr[aä]ch\s*(l[oö]sch|loesch|leeren?|entfern)/i,
-    /alles\s*(l[oö]sch|loesch|entfern|weg|leeren?)/i,
-    /(l[oö]sch|loesch|entfern)\s*alles/i,
-    /nochmal\s*(von\s*)?vorn/i,
-    /^clear\s*chat$/i,
-    /^reset\s*chat$/i,
-    /alles\s*weg/i,
-    /chat\s*history\s*(l[oö]sch|loesch|delete|clear|remove)/i,
-];
-
-var PAT_DELETE_LAST = [
-    /(l[oö]sch|loesch|entfern)\s*(die\s+|den\s+|das\s+)?(letzte[ns]?|vorige[ns]?)\s*(nachricht|eintrag|antwort|msg|message|chat.?nachricht)?/i,
-    /(letzte[ns]?|vorige[ns]?)\s*(nachricht|eintrag|antwort|msg|message)?\s*(l[oö]sch|loesch|entfern|weg)/i,
-    /das\s+letzte\s+(l[oö]sch|loesch|entfern|weg)/i,
-    /letztes?\s+(l[oö]sch|loesch|entfern|weg)/i,
-    /letzte\s+weg/i,
-    /^undo$/i,
-    /^r[uü]ckg[aä]ngig$/i,
-];
-
 /* ── Detect ──────────────────────────────────────── */
 function detect(text){
-    var lower = (text || '').toLowerCase().replace(/[?!.,;:]+/g, '').trim();
+    var lower = (text || '').toLowerCase()
+        .replace(/[?!.,;:]+/g, '')
+        .replace(/\u00fc/g,'ue').replace(/\u00f6/g,'oe').replace(/\u00e4/g,'ae')
+        .replace(/\u00df/g,'ss')
+        .trim();
     if(!lower) return null;
 
-    if(PAT_DELETE_LAST.some(function(p){ return p.test(lower); })){
+    /* ── Letzte Nachricht löschen ── */
+    if(hasDeleteVerb(lower) && hasLastWord(lower)){
         return { type: 'chat_delete', action: 'delete_last' };
     }
-    if(PAT_CLEAR_ALL.some(function(p){ return p.test(lower); })){
+    if(/^undo$/i.test(lower) || /^rueckgaengig$/i.test(lower)){
+        return { type: 'chat_delete', action: 'delete_last' };
+    }
+
+    /* ── Alles löschen ── */
+    if(hasDeleteVerb(lower) && hasChatWord(lower)){
         return { type: 'chat_delete', action: 'clear_all' };
     }
+    if(hasDeleteVerb(lower) && hasAllWord(lower)){
+        return { type: 'chat_delete', action: 'clear_all' };
+    }
+    if(hasChatWord(lower) && hasClearVerb(lower)){
+        return { type: 'chat_delete', action: 'clear_all' };
+    }
+    if(/neuer?\s*chat/i.test(lower)){
+        return { type: 'chat_delete', action: 'clear_all' };
+    }
+    if(/nochmal\s*(von\s*)?vorn/i.test(lower)){
+        return { type: 'chat_delete', action: 'clear_all' };
+    }
+    if(/^clear\s*chat$/i.test(lower) || /^reset\s*chat$/i.test(lower)){
+        return { type: 'chat_delete', action: 'clear_all' };
+    }
+
     return null;
+}
+
+/* ── Wort-Gruppen ────────────────────────────────── */
+function hasDeleteVerb(t){
+    return /\b(loesch|losch|entfern|delete|remove|weg\s*mach|beseitig|tilg|aufraeumen|bereinig|sauber\s*mach|raeum|raeume|putz|wisch|kill|vernicht|wegmach|loeschen|losche)\b/.test(t);
+}
+function hasClearVerb(t){
+    return /\b(leeren?|clear|reset|zuruecksetzen|resetten|neustarten?|bereinig|zurueck\s*setz)\b/.test(t);
+}
+function hasChatWord(t){
+    return /\b(chat|chatverlauf|verlauf|konversation|unterhaltung|gespraech|nachrichten|history|chat\s*history|messages|dialog|kommunikation|gesamten\s*chat)\b/.test(t);
+}
+function hasAllWord(t){
+    return /\b(alles|alle|gesamt|gesamten|komplett|saemtlich|vollstaendig|everything|all)\b/.test(t);
+}
+function hasLastWord(t){
+    return /\b(letzte[ns]?|vorige[ns]?|letzten|vorherige[ns]?|last|previous|eben|gerade)\b/.test(t);
 }
 
 /* ── Execute ─────────────────────────────────────── */
@@ -69,7 +72,6 @@ async function execute(intent){
     if(!msgs) return false;
 
     if(intent.action === 'clear_all'){
-        /* Bestätigung als KI-Nachricht statt confirm() */
         var existing = msgs.querySelector('.ahh-confirm-row');
         if(existing) existing.closest('.ah-msg')?.remove();
 
@@ -139,7 +141,5 @@ async function execute(intent){
     return false;
 }
 
-/* ── Register mit PRIO 85 ────────────────────────── */
 IntentRouter.register('chat_delete', 85, detect, execute);
-
 })();
