@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Home Mobile Fix v1.1
- * v1.1: touchend fuer action-chips, primary-btn Farbe erzwingen,
- *       Canvas vollstaendig verstecken, irow-Reihenfolge korrekt
+ * glulando — Admin Home Mobile Fix v1.2
+ * v1.2: Mic-Button entfernt (Bubble hat eigene Voice)
+ * v1.1: touchend fuer action-chips, primary-btn Farbe erzwingen
  */
 (function(){
 if(window.innerWidth > 768) return;
@@ -13,7 +13,7 @@ var CSS = [
     '#ah-wave{display:none!important;width:0!important;height:0!important;',
     'overflow:hidden!important;position:absolute!important;left:-9999px!important}',
 
-    /* Primary Action-Button Farbe erzwingen (Branding darf das nicht ueberschreiben) */
+    /* Primary Action-Button Farbe erzwingen */
     '#ah-msgs .ah-act.ah-act-p{background:#f97316!important;color:#fff!important}',
     'body:not(.dark) #ah-msgs .ah-act.ah-act-p{background:#1E40AF!important;color:#fff!important}',
 
@@ -23,38 +23,23 @@ var CSS = [
     'align-items:center;justify-content:center}',
     '.dark .ahm-wave{background:radial-gradient(circle at 38% 38%,#c084fc,#7c3aed)}',
     'body:not(.dark) .ahm-wave{background:radial-gradient(circle at 38% 38%,#818cf8,#4f46e5)}',
-
-    /* Welle */
     '.ahm-wave::after{content:"";position:absolute;top:55%;left:-10%;width:120%;height:120%;',
     'background:rgba(255,255,255,0.15);border-radius:40%;',
     'animation:ahm-wv 2.2s ease-in-out infinite}',
     '@keyframes ahm-wv{0%{transform:translateY(0%) rotate(0deg)}',
     '50%{transform:translateY(-14%) rotate(180deg)}',
     '100%{transform:translateY(0%) rotate(360deg)}}',
-
-    /* Puls-Ring */
     '.ahm-wave::before{content:"";position:absolute;inset:-5px;border-radius:50%;',
     'border:2px solid rgba(168,85,247,0.5);',
     'animation:ahm-ring 2.4s ease-in-out infinite}',
     '@keyframes ahm-ring{0%,100%{transform:scale(1);opacity:0.5}50%{transform:scale(1.18);opacity:1}}',
-
-    /* States */
     '.ahm-wave.ahm-think{background:radial-gradient(circle at 38% 38%,#fcd34d,#d97706)!important;',
     'animation:ahm-pulse-th 0.65s ease-in-out infinite}',
     '@keyframes ahm-pulse-th{0%,100%{transform:scale(1)}50%{transform:scale(1.1)}}',
     '.ahm-wave.ahm-speak{background:radial-gradient(circle at 38% 38%,#4ade80,#15803d)!important}',
-    '.ahm-wave.ahm-rec{background:radial-gradient(circle at 38% 38%,#f87171,#dc2626)!important}',
 
-    /* Mic Button */
-    '.ahm-mic{width:38px;height:38px;border-radius:50%;border:none;font-size:17px;',
-    'cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;',
-    'transition:transform .18s;-webkit-tap-highlight-color:transparent;',
-    'touch-action:manipulation;user-select:none}',
-    '.dark .ahm-mic{background:rgba(168,85,247,0.14);color:#c084fc;border:1px solid rgba(168,85,247,0.28)}',
-    'body:not(.dark) .ahm-mic{background:rgba(99,102,241,0.1);color:#4f46e5;border:1px solid rgba(99,102,241,0.22)}',
-    '.ahm-mic.ahm-rec{background:rgba(239,68,68,0.18)!important;color:#ef4444!important;',
-    'border-color:rgba(239,68,68,0.4)!important}',
-    '.ahm-mic:active{transform:scale(0.9)}',
+    /* Mic/Panel-Mic global auf Mobile verstecken */
+    '#ahm-mic,#ba-panel-mic{display:none!important}',
 
     /* irow Layout */
     '.ahm-irow{display:flex;align-items:center;gap:8px;padding:4px 10px;width:100%;box-sizing:border-box}',
@@ -75,65 +60,11 @@ function injectCSS(){
     document.head.appendChild(s);
 }
 
-/* ── CSS-WAVE DIV ───────────────────────────────────────── */
 function injectWaveDiv(){
     if(document.querySelector('.ahm-wave')) return;
     var irow = document.querySelector('.ahm-irow'); if(!irow) return;
     var div = document.createElement('div'); div.className = 'ahm-wave';
     irow.insertBefore(div, irow.firstChild);
-}
-
-/* ── MIC BUTTON ─────────────────────────────────────────── */
-var _mRec = null;
-
-function syncMicUI(rec){
-    var btn = document.getElementById('ahm-mic'); if(!btn) return;
-    btn.classList.toggle('ahm-rec', !!rec);
-    btn.innerHTML = rec ? '&#9209;' : '&#127908;';
-    var wave = document.querySelector('.ahm-wave'); if(wave) wave.classList.toggle('ahm-rec', !!rec);
-    var inp = document.getElementById('ah-input');
-    if(inp) inp.placeholder = rec ? 'Sprich jetzt...' : 'Was soll ich tun?';
-}
-
-function startVoice(){
-    if(_mRec){ try{ _mRec.abort(); }catch(_){} _mRec = null; syncMicUI(false); return; }
-    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if(!SR){
-        if(typeof Toast !== 'undefined') Toast.error('Spracherkennung nicht verf\u00fcgbar');
-        return;
-    }
-    var input = document.getElementById('ah-input'); if(!input) return;
-    _mRec = new SR();
-    _mRec.lang = 'de-DE'; _mRec.continuous = false; _mRec.interimResults = true;
-    var finalText = '';
-    _mRec.onstart  = function(){ syncMicUI(true); };
-    _mRec.onresult = function(e){
-        var last = e.results[e.results.length - 1];
-        if(last.isFinal) finalText += last[0].transcript + ' ';
-        input.value = (finalText + (last.isFinal ? '' : last[0].transcript)).trim();
-    };
-    _mRec.onend = function(){
-        _mRec = null; syncMicUI(false);
-        var text = (finalText || input.value).trim();
-        if(text){ input.value = text; document.getElementById('ah-send')?.click(); }
-    };
-    _mRec.onerror = function(){ _mRec = null; syncMicUI(false); };
-    try{ _mRec.start(); }catch(e){ _mRec = null; syncMicUI(false); }
-}
-
-function injectMicBtn(){
-    if(document.getElementById('ahm-mic')) return;
-    var irow = document.querySelector('.ahm-irow'); if(!irow) return;
-    var btn = document.createElement('button');
-    btn.id = 'ahm-mic'; btn.className = 'ahm-mic';
-    btn.innerHTML = '&#127908;';
-    btn.setAttribute('aria-label', 'Spracheingabe');
-    btn.setAttribute('type', 'button');
-    btn.addEventListener('touchend', function(e){ e.preventDefault(); e.stopPropagation(); startVoice(); }, {passive:false});
-    btn.addEventListener('click', function(e){ e.preventDefault(); startVoice(); });
-    var send = document.getElementById('ah-send');
-    if(send) irow.insertBefore(btn, send);
-    else irow.appendChild(btn);
 }
 
 /* ── ACTION CHIPS TOUCHEND ──────────────────────────────── */
@@ -151,7 +82,6 @@ function bindChipTouch(){
             }
         }, {passive:false});
     });
-    /* .ah-act und .ah-chip ebenfalls */
     document.querySelectorAll('.ah-act[data-msg]:not([data-tb]),.ah-chip[data-msg]:not([data-tb])').forEach(function(btn){
         btn.setAttribute('data-tb','1');
         btn.addEventListener('touchend', function(e){
@@ -166,7 +96,7 @@ function bindChipTouch(){
 /* ── WAVE STATE ─────────────────────────────────────────── */
 function setWaveState(s){
     var w = document.querySelector('.ahm-wave'); if(!w) return;
-    w.classList.remove('ahm-think','ahm-speak','ahm-rec');
+    w.classList.remove('ahm-think','ahm-speak');
     if(s === 'thinking') w.classList.add('ahm-think');
     else if(s === 'speaking') w.classList.add('ahm-speak');
 }
@@ -199,17 +129,11 @@ function init(){
     injectCSS();
     setTimeout(function(){
         injectWaveDiv();
-        injectMicBtn();
         watchMsgs();
         bindChipTouch();
     }, 420);
 }
 
-function cleanup(){
-    if(_mRec){ try{ _mRec.abort(); }catch(_){} _mRec = null; }
-}
-
-// MutationObserver fuer spaet gerenderte Chips
 new MutationObserver(function(){
     if(location.pathname !== '/admin/home') return;
     bindChipTouch();
@@ -220,9 +144,8 @@ setInterval(function(){
     var p = location.pathname;
     if(p === _lp) return; _lp = p;
     if(p === '/admin/home') init();
-    else cleanup();
 }, 300);
 
 init();
-console.log('[HomeMobileFix] v1.1 — touchend chips, primary-color fix, wave + mic');
+console.log('[HomeMobileFix] v1.2 — mic removed, bubble handles voice');
 })();
