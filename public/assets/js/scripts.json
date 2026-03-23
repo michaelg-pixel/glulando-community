@@ -1,5 +1,5 @@
 {
-  "version": "20260323-v541",
+  "version": "20260323-v542",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-stubs.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -81,8 +81,8 @@
     "core-send-pipeline.js","bubble-affirmative-intent.js",
     "bubble-auth-guard.js","bubble-security.js","bubble-wow-effects.js","bubble-streaming.js",
     "admin-home-widgets.js","admin-home-bubble-guard.js","bw-mobile-scroll-fix.js",
-    "admin-bubble-commands.js","bubble-admin-actions.js","member-bubble-actions.js",
-    "superadmin-bubble-actions.js","bubble-intent-test.js",
+    "admin-bubble-commands.js","bubble-admin-actions.js","bubble-page-context.js",
+    "member-bubble-actions.js","superadmin-bubble-actions.js","bubble-intent-test.js",
     "admin-pin-widgets.js","sidebar-autopin.js","member-agent-bubble-onboarding.js",
     "admin-home-chips-patch.js","admin-home-chips-hide.js","admin-home-wow-patch.js","admin-home-history.js",
     "bubble-chips-nav-patch.js","bubble-color-sync-patch.js","bubble-branding-patch.js",
