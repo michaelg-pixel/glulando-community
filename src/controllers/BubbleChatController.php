@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v3.9
- * v3.9: Ton-Erkennung (humorvoll/energisch/einfuehlsam/professionell) +
- *       DACH-Gruss-Varianten (Moin, Servus, Grueezi, Mahlzeit etc.)
- * v3.8: FIX — getTimeBlock() zeitgerechte Gruss-Anweisung
+ * glulando.de — Bubble Chat Controller v4.0
+ * v4.0: Gender-Erkennung — DB-Feld (male/female/diverse) + Vorname-Heuristik als Fallback.
+ *       KI bekommt konkreten Ansprache-Hint: weiblich/maennlich/divers/neutral.
+ * v3.9: Ton-Erkennung + DACH-Gruss-Varianten
+ * v3.8: Zeitgerechter Gruss
  * v3.7: webapp_credits fuer Admins
  * v3.6: silent context types
  */
@@ -39,6 +40,27 @@ class BubbleChatController
     private BubbleCreditGuard $guard;
 
     private const SILENT_TYPES = ['admin_home_greeting', 'admin_explore'];
+
+    // v4.0: Bekannte weibliche Vornamen (DACH, haeufig)
+    private const FEMALE_NAMES = [
+        'anna','lena','laura','maria','sarah','julia','lisa','sophie','hannah','lea','emma','nina',
+        'mia','claire','claudia','petra','sabine','monika','andrea','stefanie','katharina','jasmin',
+        'melanie','nadine','jessica','sandra','karin','jennifer','susanne','birgit','anja','tanja',
+        'eva','helga','brigitte','ursula','ingrid','margit','renate','hildegard','gertrude','elfriede',
+        'leonie','amelie','lara','nora','maja','johanna','luisa','alina','selina','valentina','vanessa',
+        'michelle','chantal','mandy','jacqueline','marina','elena','natalia','tatjana','olga','irina',
+    ];
+
+    // v4.0: Bekannte maennliche Vornamen (DACH, haeufig)
+    private const MALE_NAMES = [
+        'michael','thomas','andreas','stefan','christian','markus','peter','jan','daniel','tobias',
+        'sebastian','alex','alexander','florian','martin','oliver','matthias','max','maximilian',
+        'felix','simon','julian','lukas','tim','ben','noah','leon','paul','luca','nico','niklas',
+        'philipp','david','kevin','dennis','patrick','marc','marco','robert','christoph','hans',
+        'werner','dieter','helmut','manfred','rainer','juergen','horst','walter','heinz','gerhard',
+        'franz','karl','norbert','bernd','uwe','frank','joerg','holger','torsten','dirk','sven',
+        'luigi','giuseppe','giovanni','ibrahim','mehmet','mustafa','ali','hassan','ahmed','mohammed',
+    ];
 
     public function __construct()
     {
@@ -188,10 +210,10 @@ class BubbleChatController
     private function handleEscalation(int $userId, int $wid, string $msg, string $reason): void
     {
         try {
-            $esc       = new AgentEscalationService();
+            $esc        = new AgentEscalationService();
             $memService = new AgentMemoryService();
-            $admin     = $this->db->queryOne("SELECT user_id FROM webapps WHERE id = ?", [$wid]);
-            $sessionId = $memService->getOrCreateBubbleSession($userId, $wid, $admin->user_id ?? 0);
+            $admin      = $this->db->queryOne("SELECT user_id FROM webapps WHERE id = ?", [$wid]);
+            $sessionId  = $memService->getOrCreateBubbleSession($userId, $wid, $admin->user_id ?? 0);
             $esc->escalate($userId, $wid, $sessionId, $reason, mb_substr($msg, 0, 300));
         } catch (\Throwable $e) { error_log("Escalation failed: " . $e->getMessage()); }
     }
@@ -211,52 +233,70 @@ class BubbleChatController
     }
 
     /**
+     * v4.0: Gender-Erkennung.
+     * Prioritaet: 1) DB-Feld users.gender  2) Vorname-Heuristik  3) neutral
+     * Gibt Prompt-Anweisung fuer korrekte Ansprache zurueck.
+     */
+    private function buildGenderHint(?string $dbGender, string $firstName): string
+    {
+        $gender = $dbGender; // aus DB: 'male' | 'female' | 'diverse' | null
+
+        if (!$gender && $firstName) {
+            $fn = mb_strtolower(trim($firstName));
+            if (in_array($fn, self::FEMALE_NAMES, true))      $gender = 'female';
+            elseif (in_array($fn, self::MALE_NAMES, true))    $gender = 'male';
+        }
+
+        switch ($gender) {
+            case 'female':
+                return "GESCHLECHT: weiblich. Spreche die Person mit weiblicher Anrede an (z.B. 'du', kein generisches Maskulinum). Bei Berufen/Rollen feminine Form verwenden wo natuerlich (z.B. Unternehmerin, Administratorin). Warmer, empatischer Ton ist willkommen.";
+            case 'male':
+                return "GESCHLECHT: maennlich. Spreche die Person mit maennlicher Anrede an (z.B. 'du', maennliche Formen bei Rollen wo natuerlich). Direkt und klar.";
+            case 'diverse':
+                return "GESCHLECHT: divers/nicht-binaer. Verwende geschlechtsneutrale Sprache: kein Maskulinum, kein Femininum. Nutze neutrale Formulierungen (z.B. 'du als Person', 'deine Arbeit', keine genusierten Berufsbezeichnungen). Respektvoll und inklusiv.";
+            default:
+                return "GESCHLECHT: unbekannt. Verwende geschlechtsneutrale Sprache — keine Annahmen ueber das Geschlecht der Person treffen. 'Du' und neutrale Formulierungen bevorzugen.";
+        }
+    }
+
+    /**
      * v3.9: Ton-Erkennung aus der Nachricht des Users.
-     * Gibt einen Prompt-Hint zurueck der das LLM anweist den Ton anzupassen.
      */
     private function buildToneHint(string $msg): string
     {
         $l = mb_strtolower($msg);
         $scores = ['humor' => 0, 'energisch' => 0, 'einfuehlsam' => 0, 'professionell' => 0];
 
-        // Humor-Signale
         if (preg_match('/haha|hehe|hihi|lol|xd|😂|🤣|😄|😅|😁|witzig|lustig|spass|joke/', $l)) $scores['humor'] += 3;
         if (preg_match('/\?\?\?|!!!|:-\)|;\)|:D|xD/', $msg)) $scores['humor'] += 2;
         if (substr_count($msg, '!') >= 3) $scores['humor'] += 1;
 
-        // Energisch-Signale
         if (preg_match('/mega|krass|hammer|lets go|let\'s go|feuer|boom|🔥|💪|🚀|genial|brutal|bombe/', $l)) $scores['energisch'] += 3;
-        if (preg_match('/\b[A-Z]{3,}\b/', $msg)) $scores['energisch'] += 2; // CAPS LOCK
+        if (preg_match('/\b[A-Z]{3,}\b/', $msg)) $scores['energisch'] += 2;
         if (substr_count($msg, '!') >= 2 && !preg_match('/traurig|schwer|hilf/', $l)) $scores['energisch'] += 1;
 
-        // Einfuehlsam-Signale
         if (preg_match('/traurig|schwer|belastet|angst|sorge|stress|ueberfordert|erschoepft|muede|schlimm|weinen|😢|😭|💔|😔/', $l)) $scores['einfuehlsam'] += 3;
         if (preg_match('/ich fuehle|ich bin gerade|ehrlich gesagt|unter uns|vertrauen/', $l)) $scores['einfuehlsam'] += 2;
 
-        // Professionell-Signale
         if (preg_match('/bitte|koennte|wuerden|haetten|analyse|strategie|report|bericht|kpi|metrik|optimier/', $l)) $scores['professionell'] += 2;
         if (mb_strlen($msg) > 120 && substr_count($msg, '.') >= 2) $scores['professionell'] += 2;
         if (!preg_match('/!|😂|haha|krass|mega/', $l)) $scores['professionell'] += 1;
 
         arsort($scores);
         $top = array_key_first($scores);
-        $topScore = $scores[$top];
-
-        if ($topScore < 2) return ''; // kein klares Signal — kein Override
+        if ($scores[$top] < 2) return '';
 
         $hints = [
-            'humor'        => "TON DES USERS: locker und humorvoll. Antworte witzig, mit Leichtigkeit, gerne auch mit einem Augenzwinkern oder einer witzigen Bemerkung. Bleib dabei hilfreich.",
-            'energisch'    => "TON DES USERS: energisch und motiviert. Matche diese Energie! Antworte mitreissend, kraftvoll, mit kurzen knackigen Saetzen und Ausrufezeichen. Feuer zurueck!",
-            'einfuehlsam'  => "TON DES USERS: emotional oder belastet. Sei einfuehlsam, warmherzig und verstaendnisvoll. Erst Empathie zeigen, dann sachlich helfen. Nicht sofort Loesungen aufzwingen.",
-            'professionell'=> "TON DES USERS: sachlich und professionell. Antworte strukturiert, praezise, mit konkreten Zahlen und klaren Handlungsempfehlungen. Kein Small Talk.",
+            'humor'        => "TON DES USERS: locker und humorvoll. Antworte witzig, mit Leichtigkeit, gerne auch mit einem Augenzwinkern. Bleib dabei hilfreich.",
+            'energisch'    => "TON DES USERS: energisch und motiviert. Matche diese Energie! Kurze knackige Saetze, Ausrufezeichen. Feuer zurueck!",
+            'einfuehlsam'  => "TON DES USERS: emotional oder belastet. Sei einfuehlsam, warmherzig. Erst Empathie, dann sachlich helfen.",
+            'professionell'=> "TON DES USERS: sachlich und professionell. Strukturiert, praezise, konkrete Zahlen, klare Empfehlungen. Kein Small Talk.",
         ];
-
         return $hints[$top] ?? '';
     }
 
     /**
-     * v3.9: Zeitblock mit DACH-Gruss-Varianten je nach Tageszeit + Ton-Kontext.
-     * Das LLM waehlt den passenden Gruss selbst aus der Liste.
+     * v3.9: Zeitblock mit DACH-Gruss-Varianten.
      */
     private function getTimeBlock(string $toneHint = ''): string
     {
@@ -265,22 +305,14 @@ class BubbleChatController
         $now    = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
         $h      = (int)$now->format('H');
 
-        // DACH-Varianten je Tageszeit — LLM waehlt passend zum Ton
-        if ($h >= 5 && $h < 11) {
-            $greets = 'Moin, Moin Moin, Guten Morgen, Na du Frueher!, Servus (Bayern/Oesterreich), Hey';
-        } elseif ($h >= 11 && $h < 14) {
-            $greets = 'Moin (norddeutsch gilt auch mittags), Mahlzeit!, Hallo, Hey, Servus';
-        } elseif ($h >= 14 && $h < 18) {
-            $greets = 'Servus, Grueezi (Schweiz), Hallo, Hey, Moin';
-        } elseif ($h >= 18 && $h < 23) {
-            $greets = 'Guten Abend, Servus, Moin, N Abend!, Hey';
-        } else {
-            $greets = 'Hey, Hallo, Moin (gilt immer)';
-        }
+        if ($h >= 5 && $h < 11)       $greets = 'Moin, Moin Moin, Guten Morgen, Na du Frueher!, Servus, Hey';
+        elseif ($h >= 11 && $h < 14)  $greets = 'Mahlzeit!, Moin, Hallo, Hey, Servus';
+        elseif ($h >= 14 && $h < 18)  $greets = 'Servus, Grueezi, Hallo, Hey, Moin';
+        elseif ($h >= 18 && $h < 23)  $greets = 'N Abend!, Servus, Moin, Guten Abend, Hey';
+        else                           $greets = 'Hey, Hallo, Moin';
 
-        $timeStr = "ZEIT: ".$days[(int)$now->format('w')].", ".$now->format('d').". ".$months[(int)$now->format('n')-1]." ".$now->format('Y, H:i')." (Europe/Berlin)";
-        $greetStr = "GRUSS-OPTIONEN fuer diese Uhrzeit (waehle passend zum Ton des Users): {$greets}. Verwende KEINEN generischen Gruss wenn ein passenderer verfuegbar ist.";
-
+        $timeStr  = "ZEIT: ".$days[(int)$now->format('w')].", ".$now->format('d').". ".$months[(int)$now->format('n')-1]." ".$now->format('Y, H:i')." (Europe/Berlin)";
+        $greetStr = "GRUSS-OPTIONEN (passend zum Ton waehlen): {$greets}. Keinen generischen Gruss wenn ein passenderer verfuegbar ist.";
         return $timeStr . "\n" . $greetStr;
     }
 
@@ -331,12 +363,11 @@ class BubbleChatController
         $isAdmin = in_array($userRole, ['admin','superadmin']);
         $p       = [];
 
-        // v3.9: Ton-Erkennung
         $toneHint = $this->buildToneHint($msg);
 
         $p[] = $isAdmin
-            ? "Du bist {$name} -- KI-Business-Assistent fuer den Admin. Deutsch, du/dein.\nStil: Professionell, datengetrieben, proaktiv. Du kannst auch humorvoll, energisch oder einfuehlsam sein — pass dich dem Ton des Users an."
-            : "Du bist {$name} -- persoenlicher Coach. Deutsch, du/dein.\nStil: Motivierend, flexibel — pass dich dem Ton des Users an (locker, ernst, witzig, energisch).";
+            ? "Du bist {$name} -- KI-Business-Assistent fuer den Admin. Deutsch, du/dein.\nStil: Professionell, datengetrieben, proaktiv. Passe Ton und Ansprache dynamisch an."
+            : "Du bist {$name} -- persoenlicher Coach. Deutsch, du/dein.\nStil: Motivierend, flexibel — pass dich dem Ton des Users an.";
 
         if (!empty($coach['persona']))     $p[] = "PERSOENLICHKEIT:\n".$coach['persona'];
         if (!empty($coach['base_prompt'])) $p[] = $coach['base_prompt'];
@@ -359,14 +390,17 @@ class BubbleChatController
 
         if ($rec && !in_array($mood['mood'],['churn','frustration'])) $p[]=(new ProductRecommendationService())->getRecommendationPromptBlock($rec);
 
-        $un       = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$userId]);
-        $userName = $un->first_name ?? ($un->name ?? 'User');
+        // v4.0: Gender + Vorname aus DB laden
+        $un        = $this->db->queryOne("SELECT name, first_name, gender FROM users WHERE id = ?", [$userId]);
+        $userName  = $un->first_name ?? ($un->name ?? 'User');
+        $dbGender  = $un->gender ?? null;
+        $genderHint = $this->buildGenderHint($dbGender, $userName);
+
         $p[] = "Sprichst mit: ".$userName.($isAdmin?" (Admin)":"").". Mit Namen ansprechen.";
+        $p[] = $genderHint;
 
         $creditBalance = $isAdmin ? $this->credits->getWebappBalance($wid) : $this->credits->getBalance($userId, $wid);
         $p[] = "Credits verfuegbar: ".$creditBalance;
-
-        // v3.9: getTimeBlock bekommt toneHint fuer Kontext
         $p[] = $this->getTimeBlock($toneHint);
 
         $p[] = $isAdmin
