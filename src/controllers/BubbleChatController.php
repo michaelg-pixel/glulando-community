@@ -1,12 +1,10 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v4.0
- * v4.0: Gender-Erkennung — DB-Feld (male/female/diverse) + Vorname-Heuristik als Fallback.
- *       KI bekommt konkreten Ansprache-Hint: weiblich/maennlich/divers/neutral.
+ * glulando.de — Bubble Chat Controller v4.1
+ * v4.1: FIX — balance bei Free-Tier fuer Admins korrekt: webapp_credits statt user_credits=0
+ *       Frontend zeigte "Credits aufgebraucht" weil user_credits=0 als Balance zurueckgegeben wurde
+ * v4.0: Gender-Erkennung (DB + Vorname-Heuristik)
  * v3.9: Ton-Erkennung + DACH-Gruss-Varianten
- * v3.8: Zeitgerechter Gruss
- * v3.7: webapp_credits fuer Admins
- * v3.6: silent context types
  */
 
 namespace Glulando\Controllers;
@@ -41,7 +39,6 @@ class BubbleChatController
 
     private const SILENT_TYPES = ['admin_home_greeting', 'admin_explore'];
 
-    // v4.0: Bekannte weibliche Vornamen (DACH, haeufig)
     private const FEMALE_NAMES = [
         'anna','lena','laura','maria','sarah','julia','lisa','sophie','hannah','lea','emma','nina',
         'mia','claire','claudia','petra','sabine','monika','andrea','stefanie','katharina','jasmin',
@@ -51,7 +48,6 @@ class BubbleChatController
         'michelle','chantal','mandy','jacqueline','marina','elena','natalia','tatjana','olga','irina',
     ];
 
-    // v4.0: Bekannte maennliche Vornamen (DACH, haeufig)
     private const MALE_NAMES = [
         'michael','thomas','andreas','stefan','christian','markus','peter','jan','daniel','tobias',
         'sebastian','alex','alexander','florian','martin','oliver','matthias','max','maximilian',
@@ -106,13 +102,14 @@ class BubbleChatController
             Response::success([
                 'message'  => "Ich merke, hier braucht es persoenliche Betreuung. Ich leite das an {$coach['name']} weiter.",
                 'escalated'=> true,
-                'credits'  => ['used' => 0, 'balance' => $this->credits->getBalance($user->sub, $wid)],
+                'credits'  => ['used' => 0, 'balance' => $this->credits->getWebappBalance($wid)],
             ]);
             return;
         }
 
         $userRow  = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $userRole = $userRow->role ?? 'member';
+        $isAdmin  = in_array($userRole, ['admin', 'superadmin']);
 
         $buddyBlock     = '';
         $recommendation = null;
@@ -153,7 +150,21 @@ class BubbleChatController
 
         $result['content'] = $anon->restore($result['content']);
         $chargeResult = $this->guard->chargeIfNeeded($user->sub, $wid, 'Bubble: ' . mb_substr($msg, 0, 50));
-        $newBalance   = $chargeResult['balance'] ?? $this->credits->getBalance($user->sub, $wid);
+
+        /**
+         * v4.1 FIX: Korrekte Balance-Auswahl
+         * - chargeResult['balance'] ist gesetzt wenn tatsaechlich abgerechnet wurde
+         * - Bei Free-Tier (balance=null) Fallback:
+         *   Admin/Superadmin -> webapp_credits (nicht user_credits=0 !)
+         *   Member           -> user_credits
+         */
+        if ($chargeResult['balance'] !== null) {
+            $newBalance = (int) $chargeResult['balance'];
+        } elseif ($isAdmin) {
+            $newBalance = $this->credits->getWebappBalance($wid);
+        } else {
+            $newBalance = $this->credits->getBalance($user->sub, $wid);
+        }
 
         if (!$isSilent) {
             $this->ai->saveMessage($wid, $user->sub, 'coach', 'user', $msg);
@@ -232,88 +243,57 @@ class BubbleChatController
         ];
     }
 
-    /**
-     * v4.0: Gender-Erkennung.
-     * Prioritaet: 1) DB-Feld users.gender  2) Vorname-Heuristik  3) neutral
-     * Gibt Prompt-Anweisung fuer korrekte Ansprache zurueck.
-     */
     private function buildGenderHint(?string $dbGender, string $firstName): string
     {
-        $gender = $dbGender; // aus DB: 'male' | 'female' | 'diverse' | null
-
+        $gender = $dbGender;
         if (!$gender && $firstName) {
             $fn = mb_strtolower(trim($firstName));
-            if (in_array($fn, self::FEMALE_NAMES, true))      $gender = 'female';
-            elseif (in_array($fn, self::MALE_NAMES, true))    $gender = 'male';
+            if (in_array($fn, self::FEMALE_NAMES, true))   $gender = 'female';
+            elseif (in_array($fn, self::MALE_NAMES, true)) $gender = 'male';
         }
-
         switch ($gender) {
-            case 'female':
-                return "GESCHLECHT: weiblich. Spreche die Person mit weiblicher Anrede an (z.B. 'du', kein generisches Maskulinum). Bei Berufen/Rollen feminine Form verwenden wo natuerlich (z.B. Unternehmerin, Administratorin). Warmer, empatischer Ton ist willkommen.";
-            case 'male':
-                return "GESCHLECHT: maennlich. Spreche die Person mit maennlicher Anrede an (z.B. 'du', maennliche Formen bei Rollen wo natuerlich). Direkt und klar.";
-            case 'diverse':
-                return "GESCHLECHT: divers/nicht-binaer. Verwende geschlechtsneutrale Sprache: kein Maskulinum, kein Femininum. Nutze neutrale Formulierungen (z.B. 'du als Person', 'deine Arbeit', keine genusierten Berufsbezeichnungen). Respektvoll und inklusiv.";
-            default:
-                return "GESCHLECHT: unbekannt. Verwende geschlechtsneutrale Sprache — keine Annahmen ueber das Geschlecht der Person treffen. 'Du' und neutrale Formulierungen bevorzugen.";
+            case 'female':  return "GESCHLECHT: weiblich. Feminine Anrede, z.B. Unternehmerin, Administratorin.";
+            case 'male':    return "GESCHLECHT: maennlich. Maennliche Anrede und Formen.";
+            case 'diverse': return "GESCHLECHT: divers. Geschlechtsneutrale Sprache, keine genusierten Berufsbezeichnungen.";
+            default:        return "GESCHLECHT: unbekannt. Neutrale Sprache bevorzugen.";
         }
     }
 
-    /**
-     * v3.9: Ton-Erkennung aus der Nachricht des Users.
-     */
     private function buildToneHint(string $msg): string
     {
         $l = mb_strtolower($msg);
         $scores = ['humor' => 0, 'energisch' => 0, 'einfuehlsam' => 0, 'professionell' => 0];
-
-        if (preg_match('/haha|hehe|hihi|lol|xd|😂|🤣|😄|😅|😁|witzig|lustig|spass|joke/', $l)) $scores['humor'] += 3;
-        if (preg_match('/\?\?\?|!!!|:-\)|;\)|:D|xD/', $msg)) $scores['humor'] += 2;
-        if (substr_count($msg, '!') >= 3) $scores['humor'] += 1;
-
-        if (preg_match('/mega|krass|hammer|lets go|let\'s go|feuer|boom|🔥|💪|🚀|genial|brutal|bombe/', $l)) $scores['energisch'] += 3;
+        if (preg_match('/haha|hehe|hihi|lol|xd|😂|🤣|witzig|lustig|spass/', $l)) $scores['humor'] += 3;
+        if (preg_match('/mega|krass|hammer|lets go|feuer|boom|🔥|💪|🚀/', $l)) $scores['energisch'] += 3;
         if (preg_match('/\b[A-Z]{3,}\b/', $msg)) $scores['energisch'] += 2;
-        if (substr_count($msg, '!') >= 2 && !preg_match('/traurig|schwer|hilf/', $l)) $scores['energisch'] += 1;
-
-        if (preg_match('/traurig|schwer|belastet|angst|sorge|stress|ueberfordert|erschoepft|muede|schlimm|weinen|😢|😭|💔|😔/', $l)) $scores['einfuehlsam'] += 3;
-        if (preg_match('/ich fuehle|ich bin gerade|ehrlich gesagt|unter uns|vertrauen/', $l)) $scores['einfuehlsam'] += 2;
-
-        if (preg_match('/bitte|koennte|wuerden|haetten|analyse|strategie|report|bericht|kpi|metrik|optimier/', $l)) $scores['professionell'] += 2;
+        if (preg_match('/traurig|schwer|belastet|angst|sorge|stress|erschoepft|😢|😭|💔/', $l)) $scores['einfuehlsam'] += 3;
+        if (preg_match('/analyse|strategie|report|bericht|kpi|optimier/', $l)) $scores['professionell'] += 2;
         if (mb_strlen($msg) > 120 && substr_count($msg, '.') >= 2) $scores['professionell'] += 2;
         if (!preg_match('/!|😂|haha|krass|mega/', $l)) $scores['professionell'] += 1;
-
         arsort($scores);
         $top = array_key_first($scores);
         if ($scores[$top] < 2) return '';
-
         $hints = [
-            'humor'        => "TON DES USERS: locker und humorvoll. Antworte witzig, mit Leichtigkeit, gerne auch mit einem Augenzwinkern. Bleib dabei hilfreich.",
-            'energisch'    => "TON DES USERS: energisch und motiviert. Matche diese Energie! Kurze knackige Saetze, Ausrufezeichen. Feuer zurueck!",
-            'einfuehlsam'  => "TON DES USERS: emotional oder belastet. Sei einfuehlsam, warmherzig. Erst Empathie, dann sachlich helfen.",
-            'professionell'=> "TON DES USERS: sachlich und professionell. Strukturiert, praezise, konkrete Zahlen, klare Empfehlungen. Kein Small Talk.",
+            'humor'        => "TON: locker/humorvoll. Antworte witzig, mit Leichtigkeit.",
+            'energisch'    => "TON: energisch/motiviert. Kurze knackige Saetze, mitreissend!",
+            'einfuehlsam'  => "TON: emotional/belastet. Erst Empathie, dann sachlich helfen.",
+            'professionell'=> "TON: sachlich/professionell. Strukturiert, praezise, klare Empfehlungen.",
         ];
         return $hints[$top] ?? '';
     }
 
-    /**
-     * v3.9: Zeitblock mit DACH-Gruss-Varianten.
-     */
     private function getTimeBlock(string $toneHint = ''): string
     {
         $days   = ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'];
         $months = ['Januar','Februar','Maerz','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
         $now    = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
         $h      = (int)$now->format('H');
-
-        if ($h >= 5 && $h < 11)       $greets = 'Moin, Moin Moin, Guten Morgen, Na du Frueher!, Servus, Hey';
-        elseif ($h >= 11 && $h < 14)  $greets = 'Mahlzeit!, Moin, Hallo, Hey, Servus';
-        elseif ($h >= 14 && $h < 18)  $greets = 'Servus, Grueezi, Hallo, Hey, Moin';
-        elseif ($h >= 18 && $h < 23)  $greets = 'N Abend!, Servus, Moin, Guten Abend, Hey';
+        if ($h >= 5 && $h < 11)       $greets = 'Moin, Guten Morgen, Servus, Hey';
+        elseif ($h >= 11 && $h < 14)  $greets = 'Mahlzeit!, Moin, Hallo, Servus';
+        elseif ($h >= 14 && $h < 18)  $greets = 'Servus, Grueezi, Hallo, Hey';
+        elseif ($h >= 18 && $h < 23)  $greets = 'N Abend!, Servus, Guten Abend';
         else                           $greets = 'Hey, Hallo, Moin';
-
-        $timeStr  = "ZEIT: ".$days[(int)$now->format('w')].", ".$now->format('d').". ".$months[(int)$now->format('n')-1]." ".$now->format('Y, H:i')." (Europe/Berlin)";
-        $greetStr = "GRUSS-OPTIONEN (passend zum Ton waehlen): {$greets}. Keinen generischen Gruss wenn ein passenderer verfuegbar ist.";
-        return $timeStr . "\n" . $greetStr;
+        return "ZEIT: ".$days[(int)$now->format('w')].", ".$now->format('d').". ".$months[(int)$now->format('n')-1]." ".$now->format('Y, H:i')." (Europe/Berlin)\nGRUSS-OPTIONEN: {$greets}";
     }
 
     private function getAdminDashboardBlock(int $wid): string
@@ -362,51 +342,37 @@ class BubbleChatController
         $name    = $coach['name'];
         $isAdmin = in_array($userRole, ['admin','superadmin']);
         $p       = [];
-
         $toneHint = $this->buildToneHint($msg);
-
         $p[] = $isAdmin
-            ? "Du bist {$name} -- KI-Business-Assistent fuer den Admin. Deutsch, du/dein.\nStil: Professionell, datengetrieben, proaktiv. Passe Ton und Ansprache dynamisch an."
-            : "Du bist {$name} -- persoenlicher Coach. Deutsch, du/dein.\nStil: Motivierend, flexibel — pass dich dem Ton des Users an.";
-
+            ? "Du bist {$name} -- KI-Business-Assistent fuer den Admin. Deutsch, du/dein.\nStil: Professionell, datengetrieben, proaktiv. Passe Ton dynamisch an."
+            : "Du bist {$name} -- persoenlicher Coach. Deutsch, du/dein.\nStil: Motivierend, flexibel.";
         if (!empty($coach['persona']))     $p[] = "PERSOENLICHKEIT:\n".$coach['persona'];
         if (!empty($coach['base_prompt'])) $p[] = $coach['base_prompt'];
         if (!empty($toneHint))             $p[] = $toneHint;
         if (!empty($intentHint))           $p[] = $intentHint;
-
         $langHint = MultiLanguageService::getPromptHint($lang,'de');
         if ($langHint) $p[] = $langHint;
         if (!empty($mood['prompt_hint'])) $p[] = $mood['prompt_hint'];
         if (!empty($buddyBlock))          $p[] = $buddyBlock;
-
         if ($isAdmin) { $db=$this->getAdminDashboardBlock($wid); if($db) $p[]=$db; }
         else          { $mb=$this->getMemberContextBlock($userId,$wid); if($mb) $p[]=$mb; }
-
         try { $pb=BubbleEnhancements::getPendingBuddies($wid,$userId); if($pb) $p[]=$pb; } catch(\Exception $e){}
         try { $ob=OnboardingPromptHelper::getPromptBlock($userId,$wid); if($ob) $p[]=$ob; } catch(\Exception $e){}
         try { $lb=(new AgentLearningService())->getPromptBlock($wid); if($lb) $p[]=$lb; } catch(\Exception $e){}
         try { $sb=(new SessionContextService())->getPromptBlock($userId,$wid); if($sb) $p[]=$sb; } catch(\Exception $e){}
         try { $mcb=(new MemberContextService())->getContextBlock($userId,$wid); if($mcb) $p[]=$mcb; } catch(\Exception $e){}
-
         if ($rec && !in_array($mood['mood'],['churn','frustration'])) $p[]=(new ProductRecommendationService())->getRecommendationPromptBlock($rec);
-
-        // v4.0: Gender + Vorname aus DB laden
         $un        = $this->db->queryOne("SELECT name, first_name, gender FROM users WHERE id = ?", [$userId]);
         $userName  = $un->first_name ?? ($un->name ?? 'User');
-        $dbGender  = $un->gender ?? null;
-        $genderHint = $this->buildGenderHint($dbGender, $userName);
-
+        $genderHint = $this->buildGenderHint($un->gender ?? null, $userName);
         $p[] = "Sprichst mit: ".$userName.($isAdmin?" (Admin)":"").". Mit Namen ansprechen.";
         $p[] = $genderHint;
-
         $creditBalance = $isAdmin ? $this->credits->getWebappBalance($wid) : $this->credits->getBalance($userId, $wid);
         $p[] = "Credits verfuegbar: ".$creditBalance;
         $p[] = $this->getTimeBlock($toneHint);
-
         $p[] = $isAdmin
             ? "REGELN:\n- Kurz, Chat-Format.\n- Nutze Plattform-Daten + Seiteninhalt.\n- Exakte Zahlen bei Statistik.\n- Proaktiv naechste Schritte vorschlagen.\n- GEDAECHTNIS: [MEMORY:Key:Value] max 1/Antwort.\n- AKTIONEN: ##ACTIONS##[{\"label\":\"...\",\"action\":\"navigate|followup\",\"target\":\"...\"}]##ACTIONS##"
             : "REGELN:\n- Kurz (100-250 Woerter), Chat.\n- Konkrete naechste Schritte.\n- Ehrlich, ermutigend.\n- GEDAECHTNIS: [MEMORY:Key:Value] max 1/Antwort.\n- AKTIONEN: ##ACTIONS##[{\"label\":\"...\",\"action\":\"navigate|followup|habit\",\"target\":\"...\"}]##ACTIONS##";
-
         return implode("\n\n---\n\n", $p);
     }
 
