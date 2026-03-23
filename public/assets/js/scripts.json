@@ -1,5 +1,5 @@
 {
-  "version": "20260323-v540",
+  "version": "20260323-v541",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-stubs.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -14,8 +14,8 @@
     "member-chat-rooms-invite.js","member-chat-rooms-sidebar.js","member-chat-rooms-feed.js",
     "member-spaces.js","member-spaces-enhance.js","space-debounce-patch.js",
     "coaching-room.js","admin-coaching-setup.js","admin-coaching-agent.js","group-coaching-room.js",
-    "admin-editors.js","admin-ai-generator.js","admin-course-editor-v2.js","admin-course-quiz-assign.js",
-    "admin-course-quiz-patch.js","admin-course-editor-enhance.js","admin-ai-integration.js",
+    "admin-editors.js","admin-ai-generator.js","admin-course-editor-v2.js","admin-course-editor-bubble.js",
+    "admin-course-quiz-assign.js","admin-course-quiz-patch.js","admin-course-editor-enhance.js","admin-ai-integration.js",
     "admin-email-settings.js","admin-pages.js","admin-home.js","admin-home-welcome-skeleton.js",
     "admin-home-fix-patch.js","action-chip-route-guard.js",
     "admin-home-touch-fix.js","admin-home-explore-intent.js","admin-home-greeting-patch.js",
