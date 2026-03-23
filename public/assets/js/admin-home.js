@@ -1,8 +1,7 @@
 /**
- * glulando — Admin Home (Chat-First) v3.2
- * v3.2: BUG FIX — sendMsg nutzt parseAndRenderActions() für ##ACTIONS##-Chips
- *       + Credit-Feedback nach KI-Antwort
- *       + IntentRouter.execute() für lokale Intents
+ * glulando — Admin Home (Chat-First) v3.3
+ * v3.3: Skeleton statt statischer Willkommensnachricht (kein Flash mehr)
+ * v3.2: parseAndRenderActions + Credit-Feedback + IntentRouter
  */
 (function() {
 if (typeof Router === 'undefined') return;
@@ -16,7 +15,6 @@ Router.add('/admin/home', async function(params, el) {
         if (BubbleAgent.coach.avatar) coach.avatar = BubbleAgent.coach.avatar;
         if (BubbleAgent.coach.initials) coach.initials = BubbleAgent.coach.initials;
     }
-    var userName = H.userName(State.user) || '';
     var role = State.user?.role;
     var chips = (role==='admin'||role==='superadmin')
         ? [{l:'Starten',m:'Was kann ich alles machen?'},{l:'Kurs erstellen',m:'Kurs erstellen'},{l:'Member einladen',m:'Member einladen'},{l:'Funnel bauen',m:'Funnel erstellen'},{l:'Analytics',m:'Analytics anzeigen'}]
@@ -24,12 +22,16 @@ Router.add('/admin/home', async function(params, el) {
 
     el.style.cssText = 'padding:0!important;margin:0!important;height:calc(100vh - 56px)!important;height:calc(100dvh - 56px)!important;overflow:hidden!important;display:flex!important;flex-direction:column!important;';
 
+    /* v3.3: Skeleton statt statischer Text — greeting-patch füllt dynamisch */
     el.innerHTML =
         '<div id="ah-wrap">' +
             '<div id="ah-bar"><span id="ah-title">' + H.esc(coach.name) + '</span><span id="ah-status">Online</span></div>' +
             '<div id="ah-msgs">' +
-                '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">Willkommen ' + H.esc(userName) + '! Ich bin dein KI-Assistent. Was m&ouml;chtest du als erstes machen?' +
-                '<div class="ah-actions"><button class="ah-act ah-act-p" data-msg="Ersten Kurs erstellen">Ersten Kurs erstellen</button><button class="ah-act" data-msg="Plattform erkunden">Plattform erkunden</button></div></div></div>' +
+                '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">' +
+                '<span class="ah-skel ah-skel-l"></span>' +
+                '<span class="ah-skel ah-skel-m"></span>' +
+                '<span class="ah-skel ah-skel-s"></span>' +
+                '</div></div>' +
             '</div>' +
             '<div id="ah-bottom">' +
                 '<canvas id="ah-wave" width="80" height="80"></canvas>' +
@@ -100,6 +102,12 @@ function injectCSS() {
         '#ah-send{width:38px;height:38px;border-radius:50%;border:none;cursor:pointer;font-size:16px;color:#fff;flex-shrink:0;touch-action:manipulation}',
         '.dark #ah-send{background:#f97316}body:not(.dark) #ah-send{background:#1E40AF}',
         '#ah-send:hover{transform:scale(1.05)}',
+        /* v3.3: Skeleton CSS direkt hier */
+        '.ah-skel{display:block;border-radius:6px;margin:5px 0;animation:ahSk 1.4s ease-in-out infinite}',
+        '.dark .ah-skel{background:rgba(255,255,255,0.07)}',
+        'body:not(.dark) .ah-skel{background:rgba(0,0,0,0.07)}',
+        '.ah-skel-l{height:14px;width:92%}.ah-skel-m{height:14px;width:75%}.ah-skel-s{height:14px;width:55%}',
+        '@keyframes ahSk{0%,100%{opacity:.5}50%{opacity:1}}',
         '@media(max-width:768px){.ah-bub{max-width:85%}#ah-chips{max-width:40%}}'
     ].join('\n');
     document.head.appendChild(s);
@@ -144,7 +152,6 @@ function bindEvents() {
         msgs.innerHTML += '<div class="ah-msg ah-msg-ai" id="ah-typ"><div class="ah-dot"></div><div class="ah-bub"><span class="ah-typing"><span></span><span></span><span></span></span></div></div>';
         msgs.scrollTop = msgs.scrollHeight;
 
-        // ── Intent via IntentRouter (inkl. affirmative + explore) ──
         if (typeof IntentRouter !== 'undefined') {
             var intent = IntentRouter.detect(text);
             if (intent) {
@@ -181,20 +188,17 @@ function bindEvents() {
             }
         }
 
-        // ── KI-Call ──
         try {
             var ctx = {type:'admin_dashboard', page:'/admin/home', page_title:'KI-Home', page_content:''};
             var res = await API.post('/bubble/message', {message:text, context:ctx});
             document.getElementById('ah-typ')?.remove();
             if (res?.message) {
                 var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
-                // v3.2: parseAndRenderActions für ##ACTIONS##-Chips
                 if (typeof window.parseAndRenderActions === 'function') html = window.parseAndRenderActions(html);
                 var aiDiv = document.createElement('div');
                 aiDiv.className = 'ah-msg ah-msg-ai';
                 aiDiv.innerHTML = '<div class="ah-dot"></div><div class="ah-bub">'+html+'</div>';
                 msgs.appendChild(aiDiv);
-                // v3.2: Credit-Feedback
                 if (res.credits && typeof res.credits.used === 'number' && res.credits.used > 0) {
                     var costEl = document.createElement('div');
                     costEl.className = 'ba-credit-cost';
@@ -218,10 +222,8 @@ function bindEvents() {
 
     document.getElementById('ah-send')?.addEventListener('click', function(){ sendMsg(document.getElementById('ah-input')?.value); });
     document.getElementById('ah-input')?.addEventListener('keydown', function(e){ if(e.key==='Enter') sendMsg(e.target.value); });
-    // Chips werden via delegiertem Handler in admin-home-touch-fix.js behandelt
 }
 
-// Restore when leaving
 var _was = false;
 setInterval(function(){
     var on = location.pathname === '/admin/home';
