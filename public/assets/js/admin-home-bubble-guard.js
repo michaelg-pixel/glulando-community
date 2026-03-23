@@ -1,10 +1,9 @@
 /**
- * glulando — Admin Home Bubble Guard v3.0
+ * glulando — Admin Home Bubble Guard v4.0
  *
+ * v4.0: _restoreChrome() + ba-fullscreen cleanup beim Betreten von /admin/home
+ *       Behebt: Sidebar/Topbar bleiben nach Kategorie-Seite versteckt
  * v3.0: MutationObserver statt setTimeout-Chain
- *       Beobachtet #ah-bar direkt — reagiert sofort wenn es im DOM erscheint
- *       Eliminiert die 300ms+200ms Race-Condition von admin-home-mobile-patch.js
- *
  * v2.0: checkRoute + renderFeature + renderHome gepatcht
  * v1.0: Aggressiver Interval gegen ba-feature-wrap
  */
@@ -33,6 +32,11 @@ var _waitInit = setInterval(function(){
     var _origCR = BubbleAgent.checkRoute.bind(BubbleAgent);
     BubbleAgent.checkRoute = async function(){
         if(location.pathname === '/admin/home'){
+            /* v4.0: Chrome (Sidebar/Topbar) wiederherstellen,
+               falls renderFeature() auf vorheriger Seite _hideChrome() aufgerufen hat */
+            BubbleAgent._restoreChrome();
+            BubbleAgent._setFullscreen(false);
+
             var fw = document.getElementById('ba-feature-wrap');
             if(fw) fw.remove();
             var bb = document.getElementById('ba-back-btn');
@@ -44,25 +48,31 @@ var _waitInit = setInterval(function(){
         return _origCR();
     };
 
-    console.log('[AdminHomeBubbleGuard] v3.0 gepatcht');
+    console.log('[AdminHomeBubbleGuard] v4.0 gepatcht');
 }, 50);
 
-/* ═══ 2. Interval: ba-feature-wrap Reste entfernen ═══ */
+/* ═══ 2. Interval: Aufräumen auf /admin/home ═══ */
 setInterval(function(){
     if(location.pathname !== '/admin/home') return;
     var fw = document.getElementById('ba-feature-wrap');
     if(fw) fw.remove();
     var bb = document.getElementById('ba-back-btn');
     if(bb) bb.remove();
+    /* v4.0: ba-hide Reste entfernen falls noch vorhanden */
+    document.querySelectorAll('.sidebar.ba-hide,.topbar.ba-hide').forEach(function(e){
+        e.classList.remove('ba-hide');
+    });
+    /* ba-fullscreen Reste */
+    document.querySelectorAll('.ba-fullscreen').forEach(function(e){
+        e.classList.remove('ba-fullscreen');
+    });
 }, 250);
 
-/* ═══ 3. MutationObserver: reagiert sofort wenn #ah-bar erscheint ═══
-   Ersetzt die fehleranfällige 300ms+200ms-Chain aus admin-home-mobile-patch.js */
-if(window.innerWidth > 768) return; /* Desktop: nichts zu tun */
+/* ═══ 3. MutationObserver: reagiert sofort wenn #ah-bar erscheint ═══ */
+if(window.innerWidth > 768) return;
 
 function applyMobileHeader(bar){
     if(!bar || bar.dataset.mGuard) return;
-    /* Nur patchen wenn KEIN ahm-hb vorhanden (d.h. noch nicht gepacht) */
     if(bar.querySelector('.ahm-hb')) return;
     bar.dataset.mGuard = '1';
 
@@ -94,7 +104,6 @@ function applyMobileHeader(bar){
     }
 }
 
-/* MutationObserver: sofort reagieren wenn #ah-bar in den DOM kommt */
 var _obs = new MutationObserver(function(mutations){
     if(location.pathname !== '/admin/home') return;
     for(var i = 0; i < mutations.length; i++){
@@ -102,12 +111,10 @@ var _obs = new MutationObserver(function(mutations){
         for(var j = 0; j < nodes.length; j++){
             var node = nodes[j];
             if(!node || node.nodeType !== 1) continue;
-            /* Direkter Match */
             if(node.id === 'ah-bar'){
                 applyMobileHeader(node);
                 return;
             }
-            /* #ah-bar innerhalb des hinzugefügten Nodes */
             var bar = node.id === 'ah-wrap' ? node.querySelector('#ah-bar') :
                       (node.querySelector ? node.querySelector('#ah-bar') : null);
             if(bar){
@@ -119,7 +126,6 @@ var _obs = new MutationObserver(function(mutations){
 });
 _obs.observe(document.body, { childList: true, subtree: true });
 
-/* Fallback: einmalig prüfen beim Load (falls schon im DOM) */
 setTimeout(function(){
     if(location.pathname === '/admin/home'){
         var bar = document.getElementById('ah-bar');
