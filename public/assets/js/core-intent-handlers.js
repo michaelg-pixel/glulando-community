@@ -1,10 +1,21 @@
 /**
- * glulando — Intent Handlers Registration v1.0
- * Registriert alle bestehenden Intents im Central Intent Router.
- * Ersetzt: bubble-intent-fix.js, Teile von admin-bubble-commands.js, bubble-admin-actions.js
+ * glulando — Intent Handlers Registration v1.1
+ * v1.1: FIX — Navigation blockiert bei Fragen (warum, wieso, wie, was, wer, wann etc.)
+ *       "Warum soll ich Mitglieder ansprechen?" darf NICHT navigieren.
+ *       Nur explizite Navigate-Verben oder alleinstehendes Keyword loesen Navigation aus.
  */
 (function(){
 if(typeof IntentRouter==='undefined'||typeof BubbleAgent==='undefined') return;
+
+// ══════════════════════════════════════════
+// HILFSFUNKTION: Ist die Nachricht eine Frage oder erklaerend?
+// ══════════════════════════════════════════
+function isQuestion(lower){
+    // Fragewort am Anfang oder nach "aber/und/weil"
+    return /^(warum|wieso|weshalb|wie|was|wer|wann|welche[rs]?|wo|wozu|woher|inwiefern|erklaer|erklaere|sag mir|kannst du|koennt|bitte erklaer|was bedeutet|was ist|was sind|was macht|was bringt|wie kommt|wie meinst|was genau|was heisst)/.test(lower)
+        || /\b(warum|wieso|weshalb|inwiefern|erklaer|erklaere|was bringt|was nuetzt|wie hilft|wieso soll|warum soll|sollte ich|soll ich das)\b/.test(lower)
+        || lower.endsWith('?');
+}
 
 // ══════════════════════════════════════════
 // PRIO 100: Admin Plattform-Actions (Posts loeschen, pinnen)
@@ -26,7 +37,7 @@ IntentRouter.register('admin_actions', 100,
         if(hasList && hasPost) return {type:'admin_action', fn:'listPosts'};
         return null;
     },
-    async function(intent){ return false; } // Execute in bubble-admin-actions.js
+    async function(intent){ return false; }
 );
 
 // ══════════════════════════════════════════
@@ -34,7 +45,7 @@ IntentRouter.register('admin_actions', 100,
 // ══════════════════════════════════════════
 IntentRouter.register('member_actions', 90,
     function(text, role){
-        if(role === 'admin' || role === 'superadmin') return null; // Admin hat eigenen Handler
+        if(role === 'admin' || role === 'superadmin') return null;
         var lower = text.toLowerCase().replace(/[?!.,]/g,'').trim();
         var hasDelete = /\b(loesch|l[oö]sch|entfern|delete)\b/.test(lower);
         var hasPost = /\b(beitrag|post|community.?beitrag)\b/.test(lower);
@@ -53,13 +64,10 @@ IntentRouter.register('member_actions', 90,
 IntentRouter.register('commands', 80,
     function(text, role){
         var lower = text.toLowerCase().replace(/[?!.,]/g,'').trim();
-        // Chat loeschen — alle Rollen
         var chatClear = [/chat\s*(loeschen|l[oö]schen|leeren|clear|reset)/,/(loesch|l[oö]sch|leer|clear)\s*(den\s+)?chat/,/neuer?\s*chat/,/nachrichten\s*(loeschen|l[oö]schen|leeren)/];
         if(chatClear.some(function(p){return p.test(lower);})) return {type:'command', fn:'clearChat'};
-        // Dark/Light Mode — alle Rollen
         if(/\b(dark\s*mode|dunkel|nachtmodus)\b/.test(lower)) return {type:'command', fn:'toggleDarkMode', data:{mode:'dark'}};
         if(/\b(light\s*mode|hell|tagmodus)\b/.test(lower)) return {type:'command', fn:'toggleDarkMode', data:{mode:'light'}};
-        // Farbe + Name — nur Admin
         if(role !== 'admin' && role !== 'superadmin') return null;
         if(/\b(farbe|color|bubble.?farbe|chat.?farbe)\b/.test(lower)){
             var hex = text.match(/#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/);
@@ -72,18 +80,32 @@ IntentRouter.register('commands', 80,
         for(var i=0;i<namePatterns.length;i++){var m=text.match(namePatterns[i]);if(m){var nm=(m[1]||m[2]).trim().replace(/[.!?"']+$/,'');if(nm.length>1&&nm.length<50)return{type:'command',fn:'changeName',data:{name:nm}};}}
         return null;
     },
-    async function(intent){ return false; } // Execute in admin-bubble-commands.js
+    async function(intent){ return false; }
 );
 
 // ══════════════════════════════════════════
 // PRIO 40: Navigation (Seiten oeffnen)
-// Wichtig: Wortgrenzen! "Beitrag" darf nicht "rag" matchen.
+// v1.1: BLOCK wenn Nachricht eine Frage ist — KI soll antworten, nicht navigieren.
+//       Navigation nur bei explizitem Navigations-Verb ODER alleinstehendem Keyword (1-3 Woerter).
 // ══════════════════════════════════════════
 IntentRouter.register('navigation', 40,
     function(text, role){
         var lower = text.toLowerCase().trim();
-        // BLOCK: Wenn Aktions-Verben vorhanden → nicht navigieren
+
+        // BLOCK 1: Aktions-Verben die keine Navigation sind
         if(/\b(loesch|l[oö]sch|entfern|delete|pin|erstell|anlegen|schreib)\b/.test(lower)) return null;
+
+        // BLOCK 2: Fragen → KI soll erklaeren, nicht navigieren
+        // "Warum soll ich Mitglieder ansprechen?" → KI-Antwort
+        if(isQuestion(lower)) return null;
+
+        // BLOCK 3: Zu kurze Nachricht ohne Navigate-Signal und zu lang fuer reines Keyword
+        // Nachrichten mit 5+ Woertern brauchen explizites Navigate-Verb
+        var wordCount = lower.split(/\s+/).filter(Boolean).length;
+        var hasNavVerb = /\b(oeffne?|zeig|geh zu|navigier|oeffnen|zeigen|gehe?|go to|open|show me|take me|bring mich|wechsel zu)\b/.test(lower);
+
+        if(wordCount >= 5 && !hasNavVerb) return null;
+
         var isAdmin = role === 'admin' || role === 'superadmin';
         var routes = [
             {kw:['mitglieder','members'], to:'/admin/members', admin:true},
@@ -110,11 +132,11 @@ IntentRouter.register('navigation', 40,
             {kw:['ki-bubble','bubble settings','bubble farbe'], to:'/admin/bubble-settings', admin:true},
             {kw:['chat','chatraum','chatroom'], to:'/chat'},
         ];
+
         for(var i=0;i<routes.length;i++){
             var r=routes[i];
             if(r.admin && !isAdmin) continue;
             for(var j=0;j<r.kw.length;j++){
-                // Wortgrenzen-Check fuer kurze Keywords (< 5 Zeichen)
                 if(r.kw[j].length < 5){
                     var re = new RegExp('\\b'+r.kw[j].replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i');
                     if(re.test(lower)) return {type:'route', to:r.to};
@@ -145,6 +167,7 @@ IntentRouter.register('wizards', 30,
     function(text, role){
         if(role !== 'admin' && role !== 'superadmin') return null;
         var lower = text.toLowerCase().trim();
+        if(isQuestion(lower)) return null;
         var isKi = lower.indexOf('mit ki')!==-1;
         var CHOICES = BubbleAgent.CHOICES || {};
         var createWords = ['erstellen','anlegen','machen','bauen','create','neu'];
@@ -161,8 +184,8 @@ IntentRouter.register('wizards', 30,
         }
         return null;
     },
-    async function(intent){ return false; } // BubbleAgent.send handles choice/wizard
+    async function(intent){ return false; }
 );
 
-console.log('[IntentHandlers] '+IntentRouter.getHandlers().length+' Handler registriert');
+console.log('[IntentHandlers] v1.1 — '+IntentRouter.getHandlers().length+' Handler registriert');
 })();
