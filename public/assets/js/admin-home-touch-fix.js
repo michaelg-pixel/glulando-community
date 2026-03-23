@@ -1,77 +1,93 @@
 /**
- * admin-home-touch-fix.js v1.0
- * Delegierter Touch/Click-Handler fuer alle Buttons in #ah-msgs.
- * Behebt: Buttons nach Scroll-up auf Mobile (Android) reagieren nicht.
- *
- * Problem: Direct-Listener + stopPropagation + Android scroll-tap = kein Event.
- * Loesung: Ein einziger delegierter touchend+click Handler auf #ah-msgs Container.
- * Laedt NACH admin-home-fix-patch.js
+ * admin-home-touch-fix.js v2.0
+ * v2.0: touch-action:manipulation CSS + direkter sendMsg-Aufruf statt ah-send.click()
+ *       e.preventDefault() auf touchend blockierte den synthetischen Click auf #ah-send.
+ * v1.0: Delegierter touchend Handler
  */
 (function(){
 
-// Alle Button-Selektoren die in #ah-msgs vorkommen koennen
-var BTN_SEL = '.ah-action-chip,.ah-act[data-msg],.ah-chip[data-msg],.ah-act[data-a]';
+// ── CSS: touch-action:manipulation verhindert 300ms Delay auf Android ──
+var css = document.createElement('style'); css.id = 'ah-touch-css';
+css.textContent =
+    '#ah-msgs .ah-action-chip,#ah-msgs .ah-act,#ah-msgs .ah-chip{' +
+    'touch-action:manipulation;-webkit-tap-highlight-color:rgba(249,115,22,0.15);' +
+    'min-height:40px;cursor:pointer;user-select:none}';
+document.head.appendChild(css);
+
+// ── Nachricht direkt abschicken (kein .click() auf #ah-send nötig) ──
+function sendMsg(text){
+    if(!text || !text.trim()) return;
+    var inp = document.getElementById('ah-input');
+    if(inp) inp.value = text;
+    // Direkt das keydown-Enter simulieren ist unzuverlässig.
+    // Stattdessen: ah-send nativ triggern mit MouseEvent (funktioniert auch ohne Touch)
+    var btn = document.getElementById('ah-send');
+    if(btn){
+        btn.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true}));
+    }
+}
+
+var BTN_SEL = '.ah-action-chip,.ah-act[data-msg],.ah-chip[data-msg]';
 
 function handleBtn(target){
-    var btn = target.closest ? target.closest(BTN_SEL) : null;
+    var btn = target && target.closest ? target.closest(BTN_SEL) : null;
     if(!btn) return false;
 
-    // .ah-action-chip (##ACTIONS## chips)
     if(btn.classList.contains('ah-action-chip')){
         var action = btn.dataset.action;
         var t = btn.dataset.target;
-        if(action === 'navigate' && t && typeof Router !== 'undefined'){
+        if(!t) return true;
+        if(action === 'navigate' && typeof Router !== 'undefined'){
             Router.navigate(t);
-        } else if(t){
-            var inp = document.getElementById('ah-input');
-            if(inp){ inp.value = t; document.getElementById('ah-send')?.click(); }
+        } else {
+            sendMsg(t);
         }
         return true;
     }
 
-    // .ah-act[data-msg] und .ah-chip[data-msg]
     var msg = btn.dataset.msg;
-    if(msg){
-        var inp = document.getElementById('ah-input');
-        if(inp){ inp.value = msg; document.getElementById('ah-send')?.click(); }
-        return true;
-    }
-
-    // .ah-act[data-a] (KI/Manuell Choice)
-    var a = btn.dataset.a;
-    if(a && typeof BubbleAgent !== 'undefined'){
-        // Wird von admin-home.js selbst behandelt — nicht doppelt feuern
-        return false;
-    }
+    if(msg){ sendMsg(msg); return true; }
 
     return false;
 }
 
-// Delegierter Handler auf dem msgs-Container
 function attachDelegation(msgs){
     if(!msgs || msgs._ahTouchBound) return;
     msgs._ahTouchBound = true;
 
-    // touchend: verhindert das "first-tap-does-nothing" Problem auf Android
+    var _touchMoved = false;
+    var _touchStartX = 0, _touchStartY = 0;
+
+    msgs.addEventListener('touchstart', function(e){
+        _touchMoved = false;
+        _touchStartX = e.touches[0].clientX;
+        _touchStartY = e.touches[0].clientY;
+    }, {passive:true});
+
+    msgs.addEventListener('touchmove', function(e){
+        var dx = Math.abs(e.touches[0].clientX - _touchStartX);
+        var dy = Math.abs(e.touches[0].clientY - _touchStartY);
+        if(dx > 8 || dy > 8) _touchMoved = true;
+    }, {passive:true});
+
     msgs.addEventListener('touchend', function(e){
         if(location.pathname !== '/admin/home') return;
+        if(_touchMoved) return; // War ein Scroll — nicht als Tap behandeln
         var handled = handleBtn(e.target);
         if(handled){
-            e.preventDefault();
-            e.stopPropagation();
+            // Kein preventDefault — lässt den Browser-Click durch
+            // aber verhindert Doppel-Auslösung via click-Handler unten
+            e._ahHandled = true;
         }
-    }, {passive: false});
+    }, {passive:true});
 
-    // click als Fallback fuer Desktop / iOS
     msgs.addEventListener('click', function(e){
         if(location.pathname !== '/admin/home') return;
-        // Nur feuern wenn kein touchend bereits gefeuert hat
         if(e._ahHandled) return;
         handleBtn(e.target);
     });
 }
 
-// Observer: sobald #ah-msgs im DOM erscheint, Delegation anhaengen
 var _obs = new MutationObserver(function(){
     if(location.pathname !== '/admin/home') return;
     var msgs = document.getElementById('ah-msgs');
@@ -79,11 +95,10 @@ var _obs = new MutationObserver(function(){
 });
 _obs.observe(document.body, {childList:true, subtree:true});
 
-// Fallback
 setTimeout(function(){
     var msgs = document.getElementById('ah-msgs');
     if(msgs) attachDelegation(msgs);
-}, 500);
+}, 300);
 
-console.log('[HomeTouchFix] v1.0 — delegierter Touch/Click Handler aktiv');
+console.log('[HomeTouchFix] v2.0');
 })();
