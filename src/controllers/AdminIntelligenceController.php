@@ -1,10 +1,7 @@
 <?php
 /**
- * AdminIntelligenceController v1.0
- * GET /api/v1/admin/intelligence
- * Sammelt echte Plattform-Daten und generiert datengetriebene,
- * nie-wiederholende Analyse fuer den Admin beim Login.
- * Kein Credit-Verbrauch — Platform-Feature.
+ * AdminIntelligenceController v1.1
+ * fix: funnel_leads.created_at -> entered_at
  */
 
 namespace Glulando\Controllers;
@@ -18,7 +15,6 @@ class AdminIntelligenceController
     private Database $db;
     private AiService $ai;
 
-    /** Welche Perspektive wird heute eingenommen? Wechselt taeglich. */
     private const FOCUS_POOL = [
         'growth'     => 'Analysiere Wachstums-Potenziale: neue Members, Aktivierungsrate, Conversion.',
         'retention'  => 'Fokus auf Retention: Wer ist inaktiv? Welche Members drohen zu churnen?',
@@ -70,18 +66,14 @@ class AdminIntelligenceController
         }
     }
 
-    // ─── Daten sammeln ───────────────────────────────────────
-
     private function collectSnapshot(int $wid): array
     {
         $tid = $this->getTenantId($wid);
-        $now = date('Y-m-d H:i:s');
 
         // Members
         $members = $this->db->queryOne(
             "SELECT COUNT(*) as total,
                     SUM(CASE WHEN created_at >= DATE_SUB(NOW(),INTERVAL 7 DAY) THEN 1 ELSE 0 END) as new_7d,
-                    SUM(CASE WHEN created_at >= DATE_SUB(NOW(),INTERVAL 30 DAY) THEN 1 ELSE 0 END) as new_30d,
                     SUM(CASE WHEN last_login_at >= DATE_SUB(NOW(),INTERVAL 7 DAY) THEN 1 ELSE 0 END) as active_7d,
                     SUM(CASE WHEN last_login_at < DATE_SUB(NOW(),INTERVAL 14 DAY) OR last_login_at IS NULL THEN 1 ELSE 0 END) as inactive_14d
              FROM users WHERE tenant_id=? AND role IN ('member','free')",
@@ -93,10 +85,9 @@ class AdminIntelligenceController
             "SELECT
                 (SELECT COUNT(*) FROM courses WHERE webapp_id=? AND status='published') as courses,
                 (SELECT COUNT(*) FROM webinars WHERE webapp_id=?) as webinars,
-                (SELECT COUNT(*) FROM vsls WHERE webapp_id=?) as vsls,
                 (SELECT COUNT(*) FROM funnels WHERE webapp_id=?) as funnels,
                 (SELECT COUNT(*) FROM landing_pages WHERE webapp_id=?) as landing_pages",
-            [$wid,$wid,$wid,$wid,$wid]
+            [$wid,$wid,$wid,$wid]
         );
 
         // Activity (7 Tage)
@@ -112,8 +103,7 @@ class AdminIntelligenceController
         // Credits
         $credits = $this->db->queryOne(
             "SELECT wc.balance,
-                    COALESCE(SUM(CASE WHEN ct.type='usage' AND ct.created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY) THEN ABS(ct.amount) ELSE 0 END),0) as used_7d,
-                    COALESCE(SUM(CASE WHEN ct.type='usage' AND ct.created_at>=DATE_SUB(NOW(),INTERVAL 30 DAY) THEN ABS(ct.amount) ELSE 0 END),0) as used_30d
+                    COALESCE(SUM(CASE WHEN ct.type='usage' AND ct.created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY) THEN ABS(ct.amount) ELSE 0 END),0) as used_7d
              FROM webapp_credits wc
              LEFT JOIN credit_transactions ct ON ct.webapp_id=wc.webapp_id
              WHERE wc.webapp_id=?
@@ -121,10 +111,9 @@ class AdminIntelligenceController
             [$wid]
         );
 
-        // Top-Kurse Enrollment
+        // Top-Kurse
         $topCourses = $this->db->query(
-            "SELECT c.title, COUNT(DISTINCT cp.user_id) as enrolled,
-                    AVG(cp.progress_percent) as avg_progress
+            "SELECT c.title, COUNT(DISTINCT cp.user_id) as enrolled, AVG(cp.progress_percent) as avg_progress
              FROM courses c
              LEFT JOIN course_progress cp ON cp.course_id=c.id
              WHERE c.webapp_id=? AND c.status='published'
@@ -132,63 +121,58 @@ class AdminIntelligenceController
             [$wid]
         );
 
-        // Funnel-Leads
+        // Funnel-Leads — fix: entered_at statt created_at
         $funnelLeads = $this->db->queryOne(
             "SELECT COUNT(*) as total_leads,
-                    SUM(CASE WHEN created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY) THEN 1 ELSE 0 END) as leads_7d
+                    SUM(CASE WHEN entered_at>=DATE_SUB(NOW(),INTERVAL 7 DAY) THEN 1 ELSE 0 END) as leads_7d
              FROM funnel_leads WHERE webapp_id=?",
             [$wid]
         );
 
-        // Anomalien erkennen
+        // Anomalien
         $anomalies = [];
         $balance = (int)($credits->balance ?? 0);
-        if ($balance < 50)  $anomalies[] = 'Kritisch: Nur '.$balance.' Credits — bald keine KI-Features!';
-        if ($balance === 0) $anomalies[] = 'DRINGEND: 0 Credits — KI-Features gesperrt.';
-        if ((int)($activity->open_tickets ?? 0) > 0) $anomalies[] = (int)$activity->open_tickets.' offene Support-Tickets warten auf Antwort.';
-        if ((int)($content->courses ?? 0) === 0) $anomalies[] = 'Kein veroeffentlichter Kurs — Members haben nichts zu konsumieren.';
-        if ((int)($content->funnels ?? 0) === 0) $anomalies[] = 'Kein Funnel aktiv — kein automatischer Lead-Eingang.';
-        if ((int)($members->inactive_14d ?? 0) > 0) $anomalies[] = (int)$members->inactive_14d.' Members seit 14+ Tagen inaktiv.';
+        if ($balance > 0 && $balance < 50) $anomalies[] = 'Nur '.$balance.' Credits verbleibend — bald keine KI-Features!';
+        if ($balance === 0)                 $anomalies[] = 'DRINGEND: 0 Credits — KI-Features gesperrt.';
+        if ((int)($activity->open_tickets ?? 0) > 0) $anomalies[] = (int)$activity->open_tickets.' offene Support-Tickets.';
+        if ((int)($content->courses ?? 0) === 0)     $anomalies[] = 'Kein veroeffentlichter Kurs — Members haben nichts zu konsumieren.';
+        if ((int)($content->funnels ?? 0) === 0)     $anomalies[] = 'Kein Funnel aktiv — kein automatischer Lead-Eingang.';
+        $inactive = (int)($members->inactive_14d ?? 0);
+        if ($inactive > 0) $anomalies[] = $inactive.' Members seit 14+ Tagen inaktiv.';
 
         $courseLines = [];
         foreach (($topCourses ?: []) as $c) {
-            $courseLines[] = $c->title.': '.(int)$c->enrolled.' Teilnehmer, '.round((float)$c->avg_progress).'% Durchschnitt';
+            $courseLines[] = $c->title.': '.(int)$c->enrolled.' Teilnehmer, '.round((float)$c->avg_progress).'% Ø';
         }
 
         $summary = [
-            'members_total'       => (int)($members->total ?? 0),
-            'members_new_7d'      => (int)($members->new_7d ?? 0),
-            'members_active_7d'   => (int)($members->active_7d ?? 0),
-            'members_inactive_14d'=> (int)($members->inactive_14d ?? 0),
-            'courses'             => (int)($content->courses ?? 0),
-            'webinars'            => (int)($content->webinars ?? 0),
-            'funnels'             => (int)($content->funnels ?? 0),
-            'posts_7d'            => (int)($activity->posts_7d ?? 0),
-            'chats_7d'            => (int)($activity->chats_7d ?? 0),
-            'open_tickets'        => (int)($activity->open_tickets ?? 0),
-            'credits_balance'     => $balance,
-            'credits_used_7d'     => (int)($credits->used_7d ?? 0),
-            'leads_7d'            => (int)($funnelLeads->leads_7d ?? 0),
-            'top_courses'         => $courseLines,
-            'anomalies'           => $anomalies,
+            'members_total'        => (int)($members->total ?? 0),
+            'members_new_7d'       => (int)($members->new_7d ?? 0),
+            'members_active_7d'    => (int)($members->active_7d ?? 0),
+            'members_inactive_14d' => $inactive,
+            'courses'              => (int)($content->courses ?? 0),
+            'webinars'             => (int)($content->webinars ?? 0),
+            'funnels'              => (int)($content->funnels ?? 0),
+            'posts_7d'             => (int)($activity->posts_7d ?? 0),
+            'chats_7d'             => (int)($activity->chats_7d ?? 0),
+            'open_tickets'         => (int)($activity->open_tickets ?? 0),
+            'credits_balance'      => $balance,
+            'credits_used_7d'      => (int)($credits->used_7d ?? 0),
+            'leads_7d'             => (int)($funnelLeads->leads_7d ?? 0),
+            'top_courses'          => $courseLines,
+            'anomalies'            => $anomalies,
         ];
 
-        return ['summary' => $summary, 'raw_courses' => $topCourses];
+        return ['summary' => $summary];
     }
-
-    // ─── Fokus waehlen (taeglich rotierend) ─────────────────
 
     private function pickFocus(): array
     {
         $keys = array_keys(self::FOCUS_POOL);
-        $idx  = (int)date('N') % count($keys); // Mo-So rotiert
-        // Modifikator: Stunde fuegt Variation hinzu
-        $idx  = ($idx + (int)floor(date('G') / 6)) % count($keys);
+        $idx  = ((int)date('N') + (int)floor((int)date('G') / 6)) % count($keys);
         $key  = $keys[$idx];
         return ['key' => $key, 'instruction' => self::FOCUS_POOL[$key]];
     }
-
-    // ─── Prompt bauen ────────────────────────────────────────
 
     private function buildPrompt(array $snapshot, array $focus): string
     {
@@ -197,7 +181,7 @@ class AdminIntelligenceController
         $days = ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'];
         $timeLabel = $days[(int)$now->format('w')].', '.$now->format('d.m.Y H:i');
 
-        $dataBlock = implode("\n", [
+        $lines = [
             "=== LIVE PLATTFORM-DATEN ({$timeLabel}) ===",
             "Members: {$s['members_total']} gesamt | {$s['members_new_7d']} neu (7d) | {$s['members_active_7d']} aktiv (7d) | {$s['members_inactive_14d']} inaktiv (14d+)",
             "Content: {$s['courses']} Kurse | {$s['webinars']} Webinare | {$s['funnels']} Funnels",
@@ -205,31 +189,30 @@ class AdminIntelligenceController
             "Support: {$s['open_tickets']} offene Tickets",
             "Credits: {$s['credits_balance']} Guthaben | {$s['credits_used_7d']} verbraucht (7d)",
             !empty($s['top_courses']) ? "Top-Kurse:\n- ".implode("\n- ", $s['top_courses']) : 'Keine veroeffentlichten Kurse.',
-            !empty($s['anomalies']) ? "!!! PRIORITAETEN !!!\n- ".implode("\n- ", $s['anomalies']) : '',
-        ]);
+            !empty($s['anomalies'])   ? "!!! PRIORITAETEN !!!\n- ".implode("\n- ", $s['anomalies']) : '',
+        ];
 
+        $dataBlock        = implode("\n", array_filter($lines));
         $focusInstruction = $focus['instruction'];
 
         return <<<PROMPT
 Du bist ein Business-Intelligence-Assistent fuer einen Online-Coach/Creator.
-Deine Aufgabe: Eine kurze, personalisierte Analyse beim Admin-Login generieren.
+Deine Aufgabe: Kurze, personalisierte Analyse beim Admin-Login.
 
 REGELN:
-- Antworte auf Deutsch, du-Form.
-- KEINE generischen Floskeln wie "Willkommen zurueck!" oder immer dieselben Phrasen.
-- Beziehe dich KONKRET auf die Zahlen — nenne echte Werte aus den Daten.
-- Wenn Anomalien vorliegen, diese ZUERST nennen (direkt, ohne Drama).
+- Deutsch, du-Form.
+- Keine generischen Begruessungen — direkt zum Punkt.
+- Konkrete Zahlen aus den Daten verwenden.
+- Anomalien zuerst nennen (wenn vorhanden).
 - Danach: {$focusInstruction}
-- Schluss: 2-3 Aktions-Vorschlaege als ##ACTIONS##[{"label":"...","action":"navigate","target":"ROUTE"}]##ACTIONS##
+- Abschluss: 2-3 Aktions-Chips als ##ACTIONS##[{"label":"...","action":"navigate","target":"ROUTE"}]##ACTIONS##
 - Erlaubte Routen: /admin/members, /admin/courses, /admin/funnels, /admin/credits, /admin/analytics, /admin/support, /admin/webinars, /admin/push, /admin/rag, /admin/integrations, /admin/behavioral, /admin/contentflow
-- Wenn action="followup" statt navigate: target ist ein Folgeprompt-Text.
-- Laenge: max 4 kurze Absaetze + die Aktions-Zeile. Kein Markdown-Ueberschriften-Spam.
+- action="followup": target ist ein Folgeprompt-Text.
+- Max 4 kurze Abschnitte. Kein Markdown-Header-Spam.
 
 {$dataBlock}
 PROMPT;
     }
-
-    // ─── Helpers ─────────────────────────────────────────────
 
     private function getTenantId(int $wid): ?int
     {
