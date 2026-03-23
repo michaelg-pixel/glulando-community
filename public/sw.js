@@ -1,7 +1,7 @@
 /**
- * glulando — Service Worker fuer Web Push Notifications
+ * glulando — Service Worker v2.0 fuer Web Push Notifications
  * Wird pro Subdomain ausgeliefert (Scope: /)
- * Supports: image, action buttons, badge, vibrate, tag, renotify
+ * Supports: image, action buttons, badge, vibrate, tag, renotify, actionUrls
  */
 
 self.addEventListener('install', (e) => {
@@ -22,31 +22,33 @@ self.addEventListener('push', (e) => {
         data = { title: 'Neue Nachricht', body: e.data.text() };
     }
 
+    // URL + actionUrls aus verschachteltem data-Objekt oder Top-Level
+    const innerData = data.data || {};
+    const mainUrl = innerData.url || data.url || '/';
+    const actionUrls = innerData.actionUrls || data.actionUrls || {};
+
     const options = {
         body: data.body || '',
         icon: data.icon || '/assets/img/icon-192.png',
         badge: data.badge || '/assets/img/icon-72.png',
-        data: { url: data.url || '/' },
+        data: { url: mainUrl, actionUrls: actionUrls },
         vibrate: [100, 50, 100],
         requireInteraction: data.requireInteraction || false,
         tag: data.tag || 'glulando-' + Date.now(),
     };
 
-    // Grosses Bild (Chrome, Edge, Android)
     if (data.image) {
         options.image = data.image;
     }
 
-    // Action-Buttons (max 2, Chrome + Android)
     if (data.actions && Array.isArray(data.actions) && data.actions.length > 0) {
         options.actions = data.actions.slice(0, 2).map((a) => ({
             action: a.action || 'open',
-            title: a.title || 'Öffnen',
+            title: a.title || 'Oeffnen',
             icon: a.icon || undefined,
         }));
     }
 
-    // Bei gleichem Tag trotzdem erneut benachrichtigen
     if (data.renotify) {
         options.renotify = true;
     }
@@ -59,15 +61,12 @@ self.addEventListener('push', (e) => {
 self.addEventListener('notificationclick', (e) => {
     e.notification.close();
 
-    // Action-Button URL oder Fallback auf Standard-URL
-    let url = e.notification.data?.url || '/';
-    if (e.action) {
-        const actions = e.notification.actions || [];
-        const clicked = actions.find((a) => a.action === e.action);
-        // Wenn Action eigene URL hat (via data), nutze diese
-        if (e.notification.data?.actionUrls?.[e.action]) {
-            url = e.notification.data.actionUrls[e.action];
-        }
+    const nd = e.notification.data || {};
+    let url = nd.url || '/';
+
+    // Action-Button geklickt -> spezifische URL
+    if (e.action && nd.actionUrls && nd.actionUrls[e.action]) {
+        url = nd.actionUrls[e.action];
     }
 
     e.waitUntil(
