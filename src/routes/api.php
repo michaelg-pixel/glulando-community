@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v5.8
+ * glulando.de — Route Loader v5.9
+ * v5.9: + routes-agent-executor.php (KI-gesteuerte Plattform-Aktionen)
  * v5.8: + routes-member-actions.php (Member eigene Posts/Kommentare loeschen)
- * v5.7: + routes-bubble-intelligence.php (Feedback, Analytics, Gaps, Cache, Guard)
- * v5.6: + routes-bubble-enhanced.php (Habits, Escalations, Reports, Vision, Context, Preview)
  */
 
 return function (\Glulando\Core\Router $router) {
@@ -19,6 +18,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-bubble-enhanced.php')($router);
     (require $dir . '/routes-bubble-intelligence.php')($router);
     (require $dir . '/routes-tasks.php')($router);
+    (require $dir . '/routes-agent-executor.php')($router);
     (require $dir . '/routes-admin.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-tools.php')($router);
