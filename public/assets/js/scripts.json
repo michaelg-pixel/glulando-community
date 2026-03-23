@@ -1,5 +1,5 @@
 {
-  "version": "20260323-v514",
+  "version": "20260323-v515",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-stubs.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -17,6 +17,7 @@
     "admin-editors.js","admin-ai-generator.js","admin-course-editor-v2.js","admin-course-quiz-assign.js",
     "admin-course-quiz-patch.js","admin-course-editor-enhance.js","admin-ai-integration.js",
     "admin-email-settings.js","admin-pages.js","admin-home.js","admin-home-fix-patch.js",
+    "admin-home-greeting-patch.js",
     "admin-home-mobile-patch.js","admin-home-mobile-fix.js",
     "admin-home-light-patch.js","admin-home-branding-sync.js","admin-home-back-btn.js","admin-landing-pages.js","admin-legal-wizard.js",
     "admin-webinar-schedule.js","admin-webinar-landing.js","admin-webinar-wizard.js","admin-vsl-wizard.js",
