@@ -1,48 +1,64 @@
 /**
- * glulando — Chat Delete Intent v2.0
- * v2.0: Nutzt IU (IntentUtils) — Wortgruppen statt starre Regex
+ * glulando — Chat Delete Intent v2.1
+ * v2.1: Nach clear_all → Welcome-Bubble + ahDynamicGreeting() neu triggern
+ * v2.0: IU-basiert
  *
- * "lösche mir bitte den gesamten Chat"     → V_DELETE + O_CHAT → clear_all
- * "kannst du alles löschen"                → V_DELETE + O_ALL  → clear_all
- * "chat leeren"                            → V_CLEAR  + O_CHAT → clear_all
- * "lösch die letzte Nachricht"             → V_DELETE + O_LAST → delete_last
- * "undo" / "rückgängig"                    → Sonderwort        → delete_last
- * "neuer chat" / "nochmal von vorn"        → Sondermuster      → clear_all
- *
- * PRIO 85 — über commands:80, unter admin_actions:100
+ * PRIO 85 im IntentRouter
  */
 (function(){
 if(typeof IntentRouter === 'undefined' || typeof IU === 'undefined') return;
 
-/* ── Detect ──────────────────────────────── */
 function detect(text){
     var toks = IU.tok(text), n = IU.norm(text);
     if(!toks.length) return null;
 
-    /* Letzte Nachricht löschen */
     if(IU.hasAny(toks, IU.V_DELETE) && IU.hasAny(toks, IU.O_LAST))
         return { type:'chat_delete', action:'delete_last' };
     if(/^undo$/.test(n) || /^rueckgaengig$/.test(n))
         return { type:'chat_delete', action:'delete_last' };
 
-    /* Alles löschen — verschiedene Kombinationen */
-    // Lösch-Verb + Chat-Wort
     if(IU.hasAny(toks, IU.V_DELETE) && IU.hasAny(toks, IU.O_CHAT))
         return { type:'chat_delete', action:'clear_all' };
-    // Lösch-Verb + Alles-Wort
     if(IU.hasAny(toks, IU.V_DELETE) && IU.hasAny(toks, IU.O_ALL))
         return { type:'chat_delete', action:'clear_all' };
-    // Clear-Verb + Chat-Wort
     if(IU.hasAny(toks, IU.V_CLEAR) && IU.hasAny(toks, IU.O_CHAT))
         return { type:'chat_delete', action:'clear_all' };
-    // Sondermuster
     if(/neuer?\s*chat/.test(n) || /nochmal.*vorn/.test(n))
         return { type:'chat_delete', action:'clear_all' };
 
     return null;
 }
 
-/* ── Execute ─────────────────────────────── */
+/** Frische Welcome-Bubble einfügen + KI-Greeting triggern */
+function reinjectGreeting(msgs){
+    var welcomeDiv = document.createElement('div');
+    welcomeDiv.className = 'ah-msg ah-msg-ai';
+    welcomeDiv.innerHTML = '<div class="ah-dot" data-av="1"></div>'
+        + '<div class="ah-bub">'
+        + '<span class="ah-skel ah-skel-l"></span>'
+        + '<span class="ah-skel ah-skel-m"></span>'
+        + '<span class="ah-skel ah-skel-s"></span>'
+        + '</div>';
+    msgs.appendChild(welcomeDiv);
+
+    /* Avatar-Dot patchen */
+    var dot = welcomeDiv.querySelector('.ah-dot');
+    if(dot && typeof BubbleAgent !== 'undefined'){
+        var coach = BubbleAgent.coach || {};
+        dot.style.cssText += ';overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;';
+        if(coach.avatar) dot.style.background = 'url('+coach.avatar+') center/cover no-repeat';
+        else dot.textContent = coach.initials || 'KI';
+    }
+
+    /* Greeting triggern mit der neuen Bubble als Target */
+    var bub = welcomeDiv.querySelector('.ah-bub');
+    if(typeof window.ahDynamicGreeting === 'function'){
+        window.ahDynamicGreeting(bub);
+    } else {
+        bub.innerHTML = 'Hallo! Was m\u00f6chtest du heute angehen?';
+    }
+}
+
 async function execute(intent){
     if(intent.type !== 'chat_delete') return false;
     var msgs = document.getElementById('ah-msgs');
@@ -71,9 +87,11 @@ async function execute(intent){
                 = '<span style="opacity:.5;font-size:12px">L\u00f6sche...</span>';
             try {
                 await API.del('/bubble/chat');
+                /* Alles entfernen */
                 msgs.querySelectorAll('.ahh-entry').forEach(function(el){ el.remove(); });
-                div.querySelector('.ah-bub').innerHTML = '&#9989; Verlauf gel\u00f6scht.';
-                setTimeout(function(){ fade(div); }, 1500);
+                div.remove();
+                /* v2.1: Proaktive Begrüßung neu einfügen */
+                reinjectGreeting(msgs);
                 if(typeof Toast !== 'undefined') Toast.success('Verlauf gel\u00f6scht.');
             } catch(e){
                 div.querySelector('.ah-bub').innerHTML = '&#10060; Fehler beim L\u00f6schen.';
@@ -109,7 +127,6 @@ async function execute(intent){
     return false;
 }
 
-/* ── Animationen ─────────────────────────── */
 function fade(el){
     el.style.transition = 'opacity .3s';
     el.style.opacity = '0';
