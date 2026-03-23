@@ -1,9 +1,10 @@
 /**
- * admin-home-chips-hide.js v1.3
- * v1.3: + #ah-home-mic ausgeblendet (Mic in Input-Leiste, Wave-Kreis übernimmt das)
- * v1.2: + Klassen-Selektoren als Fallback
- * v1.1: #ba-quick-toggle + #ba-quick-menu ausgeblendet
- * v1.0: #ah-chips ausgeblendet
+ * admin-home-chips-hide.js v1.4
+ * v1.4: FIX — Mic-ID korrigiert: #ba-home-mic (nicht #ah-home-mic)
+ * v1.3: Mic-Button ausgeblendet
+ * v1.2: Klassen-Selektoren
+ * v1.1: ba-quick-toggle + ba-quick-menu
+ * v1.0: ah-chips
  */
 (function(){
     var s = document.createElement('style');
@@ -12,6 +13,6 @@
         '#ah-chips{display:none!important}' +
         '#ba-quick-toggle,.ba-quick-toggle{display:none!important}' +
         '#ba-quick-menu,.ba-quick-menu{display:none!important}' +
-        '#ah-home-mic,.ba-mic{display:none!important}';
+        '#ba-home-mic,#ah-home-mic,.ba-mic{display:none!important}';
     document.head.appendChild(s);
 })();
