@@ -1,8 +1,8 @@
 /**
- * glulando — Intent Handlers v2.0
+ * glulando — Intent Handlers v2.1
+ * v2.1: Navigation-Fix: V_SHOW-Verben ueberschreiben isQ-Sperre
+ *       "Kannst du mir die Push-Seite oeffnen" → navigiert jetzt korrekt
  * v2.0: Komplett auf IU (IntentUtils) umgestellt.
- *       Wortgruppen-Matching statt starre Regex.
- *       "lösche mir bitte den gesamten Beitrag" → matchAll([V_DELETE, O_POST]) ✓
  */
 (function(){
 if(typeof IntentRouter==='undefined'||typeof BubbleAgent==='undefined'||typeof IU==='undefined') return;
@@ -15,22 +15,16 @@ IntentRouter.register('admin_actions', 100,
         if(role !== 'admin' && role !== 'superadmin') return null;
         var n = IU.norm(text), toks = IU.tok(text);
 
-        // Erstellen + Post/Beitrag
         if(IU.hasAny(toks, IU.V_CREATE) && IU.hasAny(toks, IU.O_POST))
             return {type:'admin_action', fn:'createPost'};
-        // Löschen + Post
         if(IU.hasAny(toks, IU.V_DELETE) && IU.hasAny(toks, IU.O_POST))
             return {type:'admin_action', fn:'deletePost'};
-        // Löschen + Kommentar
         if(IU.hasAny(toks, IU.V_DELETE) && IU.hasAny(toks, IU.O_COMMENT))
             return {type:'admin_action', fn:'deleteComment'};
-        // Unpin + Post
         if(IU.hasAny(toks, IU.O_UNPIN) && IU.hasAny(toks, IU.O_POST))
             return {type:'admin_action', fn:'unpinPost'};
-        // Pin + Post
         if(IU.hasAny(toks, IU.O_PIN) && IU.hasAny(toks, IU.O_POST))
             return {type:'admin_action', fn:'pinPost'};
-        // Zeige/Liste + Posts
         if(IU.hasAny(toks, ['zeig','list','show','welche','alle']) && IU.hasAny(toks, IU.O_POST))
             return {type:'admin_action', fn:'listPosts'};
         return null;
@@ -39,7 +33,7 @@ IntentRouter.register('admin_actions', 100,
 );
 
 // ══════════════════════════════════════════
-// PRIO 90: Member eigene Posts löschen
+// PRIO 90: Member eigene Posts loeschen
 // ══════════════════════════════════════════
 IntentRouter.register('member_actions', 90,
     function(text, role){
@@ -56,22 +50,18 @@ IntentRouter.register('member_actions', 90,
 
 // ══════════════════════════════════════════
 // PRIO 80: Commands (Dark/Light, Farbe, Name)
-// Chat-Löschen wird von chat-delete-intent.js@85 abgefangen
 // ══════════════════════════════════════════
 IntentRouter.register('commands', 80,
     function(text, role){
         var toks = IU.tok(text), n = IU.norm(text);
 
-        // Dark Mode
         if(IU.hasAny(toks, ['dark','dunkel','nachtmodus','nacht']))
             return {type:'command', fn:'toggleDarkMode', data:{mode:'dark'}};
-        // Light Mode
         if(IU.hasAny(toks, ['light','hell','tagmodus','tag modus','helles']))
             return {type:'command', fn:'toggleDarkMode', data:{mode:'light'}};
 
         if(role !== 'admin' && role !== 'superadmin') return null;
 
-        // Farbe ändern
         if(IU.hasAny(toks, ['farbe','color','akzent'])){
             var hex = text.match(/#([0-9a-fA-F]{3,6})\b/);
             var COLORS = {rot:'#EF4444',blau:'#3B82F6',gruen:'#22C55E',lila:'#8B5CF6',
@@ -81,7 +71,6 @@ IntentRouter.register('commands', 80,
             if(!c){ for(var k in COLORS){ if(n.indexOf(k)!==-1){c=COLORS[k];break;} } }
             if(c) return {type:'command', fn:'changeColor', data:{hex:c}};
         }
-        // Name ändern
         var nameMatch = text.match(/(?:nenn|hei[sß]e?)\s+(?:dich|die bubble|du)\s+(.+)/i)
             || text.match(/(?:bubble.?name|coach.?name|dein name)\s+(?:ist|soll|zu|auf|jetzt)?\s*(.+)/i);
         if(nameMatch){
@@ -95,16 +84,23 @@ IntentRouter.register('commands', 80,
 
 // ══════════════════════════════════════════
 // PRIO 40: Navigation — Admin + Member
+// v2.1: V_SHOW-Verben ueberschreiben isQ + Token-Laenge-Sperre
 // ══════════════════════════════════════════
 IntentRouter.register('navigation', 40,
     function(text, role){
         var n = IU.norm(text), toks = IU.tok(text);
 
         // Actions/Wizards nicht als Navigation matchen
-        if(IU.hasAny(toks, IU.V_DELETE.concat(IU.O_PIN, IU.O_UNPIN, IU.V_CREATE))) return null;
-        if(IU.isQ(text)) return null;
-        // Lange Sätze ohne Nav-Verb → vermutlich KI-Frage
-        if(toks.length >= 5 && !IU.hasAny(toks, IU.V_SHOW)) return null;
+        if(IU.hasAny(toks, IU.V_DELETE.concat(IU.O_PIN, IU.O_UNPIN))) return null;
+        // V_CREATE nur blockieren wenn KEIN V_SHOW dabei ("erstelle" ≠ "oeffne die Seite wo ich erstellen kann")
+        if(IU.hasAny(toks, IU.V_CREATE) && !IU.hasAny(toks, IU.V_SHOW)) return null;
+
+        // v2.1: Wenn V_SHOW-Verb vorhanden → Navigation hat Vorrang (auch bei Frage-Syntax)
+        var hasNavVerb = IU.hasAny(toks, IU.V_SHOW) || IU.hasAny(toks, ['seite','bereich','menue','panel']);
+        if(!hasNavVerb){
+            if(IU.isQ(text)) return null;
+            if(toks.length >= 5) return null;
+        }
 
         var isAdmin = role === 'admin' || role === 'superadmin';
         var routes = isAdmin ? ADMIN_ROUTES.concat(SHARED_ROUTES) : MEMBER_ROUTES.concat(SHARED_ROUTES);
@@ -155,7 +151,7 @@ var ADMIN_ROUTES = [
     [['integrationen','integrations','schnittstellen','api keys','digistore','stripe'],'/admin/integrations'],
     [['email settings','autoresponder','mail einstellungen','smtp','mailjet'],'/admin/email-settings'],
     [['ki-bubble','bubble settings','bubble farbe','ki einstellungen'],'/admin/bubble-settings'],
-    [['push','push nachrichten','benachrichtigungen senden'],'/admin/push'],
+    [['push','push nachrichten','benachrichtigungen','benachrichtigung senden','notification'],'/admin/push'],
     [['crm','leads','kontakte','pipeline','kundenmanagement'],'/admin/crm'],
     [['produkte','produktkatalog','shop','angebote verwalten'],'/admin/products'],
     [['quizze','quiz','quizzes'],'/admin/quizzes'],
@@ -206,5 +202,5 @@ IntentRouter.register('wizards', 30,
     async function(){ return false; }
 );
 
-console.log('[IntentHandlers] v2.0 — IU-basiert, '+IntentRouter.getHandlers().length+' Handler');
+console.log('[IntentHandlers] v2.1 — Nav-Fix, '+IntentRouter.getHandlers().length+' Handler');
 })();
