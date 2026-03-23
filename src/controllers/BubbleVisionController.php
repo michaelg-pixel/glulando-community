@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Bubble Vision Controller v1.0
- * Bild-Upload + Analyse im Bubble-Chat.
- * Dual-Provider: Gemini -> OpenAI Fallback via VisionAnalysisService.
+ * glulando.de — Bubble Vision Controller v1.1
+ * v1.1: Analyse-Ergebnis automatisch in RAG/Wissensdatenbank speichern
+ * v1.0: Dual-Provider Bild-Analyse (Gemini -> OpenAI Fallback)
  */
 
 namespace Glulando\Controllers;
@@ -13,6 +13,7 @@ use Glulando\Services\AiService;
 use Glulando\Services\CreditService;
 use Glulando\Services\CoachMemoryService;
 use Glulando\Services\VisionAnalysisService;
+use Glulando\Services\RagService;
 
 class BubbleVisionController
 {
@@ -52,10 +53,8 @@ class BubbleVisionController
             return;
         }
 
-        // Coach-Config laden
-        $w = $this->db->queryOne(
-            "SELECT name, bubble_coach_name FROM webapps WHERE id = ?", [$wid]
-        );
+        // Coach-Config + Username
+        $w = $this->db->queryOne("SELECT name, bubble_coach_name FROM webapps WHERE id = ?", [$wid]);
         $coachName = $w->bubble_coach_name ?: ($w->name ?: 'KI-Coach');
         $un = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$user->sub]);
         $userName = $un->first_name ?? ($un->name ?? 'User');
@@ -89,6 +88,9 @@ class BubbleVisionController
             $text = (new CoachMemoryService())->extractAndSaveFromResponse($user->sub, $wid, $text);
         } catch (\Exception $e) {}
 
+        // RAG: Analyse dauerhaft in Wissensdatenbank speichern
+        $this->saveToRag($wid, $msg, $text, $userName);
+
         Response::success([
             'message'    => $text,
             'model'      => $result['model'],
@@ -96,6 +98,35 @@ class BubbleVisionController
             'coach_name' => $coachName,
             'credits'    => ['used' => self::COST, 'balance' => $newBalance],
         ]);
+    }
+
+    /**
+     * Analyse-Ergebnis in RAG/Qdrant speichern.
+     * Laeuft non-blocking — Fehler werden nur geloggt, nie zum User.
+     */
+    private function saveToRag(int $wid, string $userMsg, string $analysisText, string $userName): void
+    {
+        try {
+            // Nur speichern wenn Analyse substanziell ist (min 100 Zeichen)
+            if (mb_strlen($analysisText) < 100) return;
+
+            $now   = date('Y-m-d H:i');
+            $title = "Bild-Analyse: " . mb_substr($userMsg, 0, 80) . " ({$now})";
+
+            // Kontext fuer RAG aufbereiten
+            $ragText  = "## Bild-Analyse vom {$now}\n";
+            $ragText .= "Angefragt von: {$userName}\n";
+            $ragText .= "Frage: {$userMsg}\n\n";
+            $ragText .= "### Analyse-Ergebnis:\n{$analysisText}";
+
+            $rag = new RagService();
+            $rag->ingestText($wid, $title, $ragText);
+
+            error_log("[Vision-RAG] Analyse gespeichert fuer wid={$wid}: {$title}");
+        } catch (\Throwable $e) {
+            // Nicht kritisch — nur loggen
+            error_log("[Vision-RAG] Speichern fehlgeschlagen: " . $e->getMessage());
+        }
     }
 
     private function chargeCredits(int $userId, int $wid, int $userBal, int $webappBal): int
