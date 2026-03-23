@@ -1,5 +1,5 @@
 {
-  "version": "20260323-v529",
+  "version": "20260323-v530",
   "scripts": [
     "impersonate-pickup.js","app.js","boot-stubs.js","boot-fix.js","login-branding-patch.js","admin-signup.js",
     "push-notifications.js","timezone-fix.js","crm-admin-only-patch.js","member-branding.js","toast-fix.js",
@@ -75,7 +75,7 @@
     "member-agent-bubble-v2.js","superadmin-no-bubble.js",
     "bubble-back-btn-patch.js","bubble-mobile-width-fix.js","bubble-capabilities-inject.js",
     "bubble-actions-global.js","bubble-route-guard.js",
-    "core-intent-router.js","core-intent-handlers.js","core-send-pipeline.js","bubble-affirmative-intent.js",
+    "core-intent-router.js","core-intent-handlers.js","chat-delete-intent.js","core-send-pipeline.js","bubble-affirmative-intent.js",
     "bubble-auth-guard.js","bubble-security.js","bubble-wow-effects.js","bubble-streaming.js",
     "admin-home-widgets.js","admin-home-bubble-guard.js","bw-mobile-scroll-fix.js",
     "admin-bubble-commands.js","bubble-admin-actions.js","member-bubble-actions.js",
