@@ -1,8 +1,7 @@
 /**
- * admin-home-greeting-patch.js v4.0
+ * admin-home-greeting-patch.js v4.1
+ * v4.1: Besserer Fallback bei API-Fehler — zeigt echte Stats statt leerer Text
  * v4.0: /admin/intelligence statt /bubble/message
- *       Echter Daten-Snapshot + rotierende Analyse-Perspektive
- *       Kein Credit-Verbrauch fuer Greeting
  */
 (function(){
 
@@ -28,6 +27,39 @@ function injectSkeletonCSS(){
     document.head.appendChild(s);
 }
 
+/** v4.1: Fallback-Greeting mit echten Dashboard-Daten */
+async function buildFallbackGreeting(){
+    var u = State.user || {};
+    var name = u.first_name || u.name || 'Admin';
+    var hour = new Date().getHours();
+    var greet = hour < 12 ? 'Guten Morgen' : hour < 17 ? 'Hallo' : 'Guten Abend';
+    var msg = greet + ', <strong>' + (typeof H !== 'undefined' ? H.esc(name) : name) + '</strong>! ';
+
+    /* Versuche Dashboard-Daten fuer sinnvollen Fallback */
+    try {
+        var dash = await API.get('/admin/dashboard');
+        if(dash){
+            var cr = dash.credits_balance || dash.credits || 0;
+            var mb = dash.member_count || dash.members || 0;
+            var parts = [];
+            if(cr > 0) parts.push(cr.toLocaleString('de-DE') + ' Credits');
+            if(mb > 0) parts.push(mb + ' Members');
+            if(parts.length) msg += 'Dein Status: ' + parts.join(' | ') + '. ';
+            msg += 'Was m&ouml;chtest du heute angehen?';
+            /* Action-Chips */
+            msg += '<div class="ah-actions" style="margin-top:10px">';
+            msg += '<button class="ah-act ah-act-p" onclick="Router.navigate(\'/admin/analytics\')">&#128200; Analytics</button>';
+            msg += '<button class="ah-act" onclick="Router.navigate(\'/admin/members\')">&#128101; Members</button>';
+            msg += '<button class="ah-act" onclick="Router.navigate(\'/admin/courses\')">&#128218; Kurse</button>';
+            msg += '</div>';
+            return msg;
+        }
+    } catch(e){ /* Dashboard auch nicht erreichbar */ }
+
+    msg += 'Was m&ouml;chtest du heute angehen?';
+    return msg;
+}
+
 async function dynamicGreeting(targetBub){
     if(location.pathname !== '/admin/home') return;
     if(_running) return;
@@ -39,7 +71,6 @@ async function dynamicGreeting(targetBub){
     showSkeleton(bub);
 
     try {
-        /* v4.0: Eigener Intelligence-Endpoint — echte DB-Daten + rotierende Perspektive */
         var res = await API.get('/admin/intelligence');
         var finalBub = targetBub || document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
         if(!finalBub){ _running = false; return; }
@@ -48,8 +79,8 @@ async function dynamicGreeting(targetBub){
             var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : res.message;
             if(typeof window.parseAndRenderActions === 'function') html = window.parseAndRenderActions(html);
             finalBub.innerHTML = html;
+            finalBub.dataset.intelLoaded = '1';
 
-            /* Snapshot-Badge einblenden falls Anomalien vorhanden */
             if(res.snapshot && res.snapshot.anomalies && res.snapshot.anomalies.length){
                 var badge = document.createElement('div');
                 badge.className = 'ah-intel-badge';
@@ -58,18 +89,18 @@ async function dynamicGreeting(targetBub){
                 finalBub.appendChild(badge);
             }
         } else {
-            finalBub.innerHTML = 'Was m\u00f6chtest du heute angehen?';
+            finalBub.innerHTML = await buildFallbackGreeting();
         }
     } catch(e){
         var fallBub = targetBub || document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
-        if(fallBub) fallBub.innerHTML = 'Hallo! Was m\u00f6chtest du heute angehen?';
+        if(fallBub) fallBub.innerHTML = await buildFallbackGreeting();
         console.warn('[Intelligence]', e);
     }
 
     _running = false;
 }
 
-/* Anomalie-Popup fuer Badge-Klick */
+/* Anomalie-Popup */
 window._ahShowAnomalies = function(list){
     var old = document.getElementById('ah-anomaly-pop'); if(old) old.remove();
     var pop = document.createElement('div'); pop.id = 'ah-anomaly-pop';
@@ -96,7 +127,6 @@ window._ahShowAnomalies = function(list){
 
 window.ahDynamicGreeting = dynamicGreeting;
 
-/* MutationObserver — startet sobald #ah-wrap da ist */
 var _obsTriggered = false;
 var _obs = new MutationObserver(function(muts){
     if(_obsTriggered || location.pathname !== '/admin/home') return;
@@ -115,7 +145,6 @@ var _obs = new MutationObserver(function(muts){
 });
 _obs.observe(document.body, {childList:true, subtree:true});
 
-/* Route-Change-Detection */
 var _lastPath = location.pathname;
 setInterval(function(){
     var p = location.pathname;
