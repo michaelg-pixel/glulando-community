@@ -1,6 +1,7 @@
 /**
- * glulando — Admin Home Mobile v2.0
- * Matches mockup: header w/ avatar+badges+hamburger, drawer sidebar,
+ * glulando — Admin Home Mobile v2.1
+ * v2.1: Hamburger aus Header entfernt (Drawer nur noch via Swipe)
+ * v2.0: Matches mockup: header w/ avatar+badges, drawer sidebar,
  * swipe gesture, chips row, wave+input+send bottom bar
  */
 (function(){
@@ -124,9 +125,7 @@ function buildHeader(){
     bar.innerHTML='<div class="ahm-av">'+H.esc(init)+'</div>'+
         '<div class="ahm-name">'+H.esc(name)+'</div>'+
         '<div class="ahm-badge ahm-cr">'+H.esc(String(cr))+'</div>'+
-        '<div class="ahm-badge ahm-me">'+H.esc(String(me))+'</div>'+
-        '<div class="ahm-hb" onclick="void(0)">&#9776;</div>';
-    bar.querySelector('.ahm-hb').addEventListener('click',togDr);
+        '<div class="ahm-badge ahm-me">'+H.esc(String(me))+'</div>';
 }
 
 function buildDrawer(){
@@ -177,19 +176,11 @@ function addSwipe(){
     },{passive:true});
 }
 
-function showHint(msg){
-    var h=document.querySelector('.ahm-hint');
-    if(!h){h=document.createElement('div');h.className='ahm-hint';document.body.appendChild(h)}
-    h.textContent=msg;h.classList.add('show');
-    setTimeout(function(){h.classList.remove('show')},2500);
-}
-
 function init(){
     if(location.pathname!=='/admin/home') return;
     inject();
     setTimeout(function(){
         buildHeader();buildDrawer();wrapBottomInputs();addSwipe();
-        showHint('Swipe von links oder tippe \u2630 f\u00fcr Shortcuts');
     },200);
 }
 
