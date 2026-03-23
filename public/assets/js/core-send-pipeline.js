@@ -1,5 +1,8 @@
 /**
- * glulando — Bubble Send Pipeline v1.2
+ * glulando — Bubble Send Pipeline v1.3
+ * v1.3: FIX — ##ACTIONS## VOR renderMarkdown extrahieren (## = H2 in MD → Parser-Bug)
+ *       FIX — renderBubbleMessage global exponiert (fuer persist.js)
+ *       IMPROVE — Dark Mode Chip-CSS besser sichtbar
  * v1.2: BUG FIX — Route-Intent navigiert jetzt wirklich (war: nur return)
  *       AfterSend-Middleware bekommt vollständiges response-Objekt
  */
@@ -7,31 +10,55 @@
 if(typeof BubbleAgent==='undefined'||typeof IntentRouter==='undefined') return;
 
 // ══════════════════════════════════════════
-// ##ACTIONS## PARSER
+// ##ACTIONS## PARSER — VOR Markdown ausfuehren!
 // ══════════════════════════════════════════
-function parseAndRenderActions(html){
+
+/**
+ * Extrahiert ##ACTIONS## aus RAW-Text BEVOR renderMarkdown laeuft.
+ * Gibt {cleanText, chipsHtml} zurueck.
+ */
+function extractActionsFromRaw(rawText){
+    var chipsHtml = '';
     var patterns = [
         /##ACTIONS##\s*(\[[\s\S]*?\])\s*##ACTIONS##/g,
         /##ACTIONS##\s*(\[[\s\S]*?\])\s*$/gm,
         /\*\*ACTIONS\*\*\s*(\[[\s\S]*?\])/g,
     ];
+    var clean = rawText;
     for(var i=0; i<patterns.length; i++){
-        html = html.replace(patterns[i], function(match, json){
+        clean = clean.replace(patterns[i], function(match, json){
             try {
                 var actions = JSON.parse(json);
                 if(!Array.isArray(actions)||!actions.length) return '';
                 var chips = actions.map(function(a){
                     var cls = a.action === 'navigate' ? 'ba-achip-nav' : 'ba-achip-fu';
                     return '<button class="ba-action-chip '+cls+'" data-action="'+
-                        (a.action||'followup')+'" data-target="'+(a.target||'')+
-                        '">'+(a.label||'Weiter')+'</button>';
+                        (a.action||'followup')+'" data-target="'+(a.target||'').replace(/"/g,'&quot;')+
+                        '">'+(a.label||'Weiter').replace(/</g,'&lt;')+'</button>';
                 }).join('');
-                return '<div class="ba-action-chips">'+chips+'</div>';
+                chipsHtml += '<div class="ba-action-chips">'+chips+'</div>';
+                return '';
             } catch(e){ return ''; }
         });
     }
-    return html;
+    return { cleanText: clean.trim(), chipsHtml: chipsHtml };
 }
+
+/**
+ * Globale Renderfunktion fuer Bubble-Messages:
+ * Extrahiert ##ACTIONS## BEVOR Markdown rendert, haengt Chips an.
+ * Wird von bubble-chat-persist.js genutzt.
+ */
+window.renderBubbleMessage = function(rawText){
+    var extracted = extractActionsFromRaw(rawText);
+    var html = typeof renderMarkdown === 'function'
+        ? renderMarkdown(extracted.cleanText)
+        : (typeof H !== 'undefined' ? H.esc(extracted.cleanText) : extracted.cleanText);
+    return html + extracted.chipsHtml;
+};
+
+// Legacy-Kompatibilitaet: parseAndRenderActions bleibt erhalten
+function parseAndRenderActions(html){ return html; } // no-op: Chips sind jetzt im raw-Schritt
 window.parseAndRenderActions = parseAndRenderActions;
 
 // Action-Chip Clicks
@@ -104,7 +131,6 @@ BubbleAgent.send = async function(text){
             }, 400);
             return;
         }
-        // v1.2 FIX: Route-Intent navigiert jetzt wirklich
         if(intent.type === 'route' && intent.to){
             if(msgs) msgs.innerHTML += '<div class="ba-msg ba-msg-ai">&Ouml;ffne Seite... &#128640;</div>';
             this._scrollToBottom(msgs);
@@ -134,8 +160,9 @@ BubbleAgent.send = async function(text){
 
         if(res?.message){
             this.setState('speaking');
-            var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
-            html = parseAndRenderActions(html);
+            // v1.3 FIX: ##ACTIONS## VOR renderMarkdown extrahieren!
+            // ##ACTIONS## wuerde sonst zu <h2>ACTIONS</h2> werden → kein Match mehr
+            var html = window.renderBubbleMessage(res.message);
             if(msgs){
                 var aiMsg = document.createElement('div');
                 aiMsg.className = 'ba-msg ba-msg-ai';
@@ -143,7 +170,6 @@ BubbleAgent.send = async function(text){
                 msgs.appendChild(aiMsg);
             }
             this._scrollToBottom(msgs);
-            // v1.2: vollständiges response-Objekt an Middleware übergeben
             IntentRouter.runMiddleware('after', msgToSend, { response: res });
             setTimeout(function(){ BubbleAgent.setState('idle'); }, 2000);
         } else {
@@ -154,34 +180,39 @@ BubbleAgent.send = async function(text){
     } catch(e){
         document.getElementById('ba-typ')?.remove();
         this.setState('idle');
-        throw e; // weiterwerfen damit credit-patch 402 abfangen kann
+        throw e;
     }
     this._sending = false;
 };
 
 // ══════════════════════════════════════════
-// CSS
+// CSS — Dark Mode verbessert
 // ══════════════════════════════════════════
 var css = document.createElement('style');
 css.id = 'ba-send-pipeline-css';
 css.textContent = [
 '.ba-action-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}',
-'.ba-action-chip{padding:6px 14px;border-radius:16px;font-size:12px;font-weight:600;cursor:pointer;border:none;transition:all .15s;touch-action:manipulation}',
-'.ba-achip-nav{background:rgba(59,130,246,.15);color:#60a5fa}',
-'.ba-achip-nav:hover{background:rgba(59,130,246,.25)}',
-'.ba-achip-fu{background:rgba(139,92,246,.15);color:#a78bfa}',
-'.ba-achip-fu:hover{background:rgba(139,92,246,.25)}',
-'body:not(.dark) .ba-achip-nav{background:rgba(59,130,246,.08);color:#2563eb}',
-'body:not(.dark) .ba-achip-fu{background:rgba(139,92,246,.08);color:#7c3aed}',
+'.ba-action-chip{padding:7px 16px;border-radius:18px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid transparent;transition:all .15s;touch-action:manipulation;line-height:1.4}',
+
+// Dark Mode (Standard — Platform ist Dark-First)
+'.ba-achip-nav{background:rgba(59,130,246,.25);color:#93c5fd;border-color:rgba(59,130,246,.45)}',
+'.ba-achip-nav:hover,.ba-achip-nav:active{background:rgba(59,130,246,.4);color:#bfdbfe}',
+'.ba-achip-fu{background:rgba(139,92,246,.25);color:#c4b5fd;border-color:rgba(139,92,246,.45)}',
+'.ba-achip-fu:hover,.ba-achip-fu:active{background:rgba(139,92,246,.4);color:#ddd6fe}',
+
+// Light Mode Override
+'body.light .ba-achip-nav,body:not(.dark):not([data-theme]) .ba-achip-nav{background:rgba(59,130,246,.1);color:#2563eb;border-color:rgba(59,130,246,.3)}',
+'body.light .ba-achip-fu,body:not(.dark):not([data-theme]) .ba-achip-fu{background:rgba(139,92,246,.1);color:#7c3aed;border-color:rgba(139,92,246,.3)}',
+
 '.ba-undo-toast{position:fixed;bottom:-60px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 18px;border-radius:12px;z-index:9999;transition:bottom .3s;font-size:13px}',
 '.dark .ba-undo-toast{background:#1e293b;border:1px solid rgba(255,255,255,.15);color:#e2e8f0}',
 'body:not(.dark) .ba-undo-toast{background:#fff;border:1px solid #e2e8f0;color:#1e293b;box-shadow:0 4px 20px rgba(0,0,0,.1)}',
 '.ba-undo-visible{bottom:24px}',
 '.ba-undo-btn{background:#ef4444;color:#fff;border:none;padding:5px 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer}',
-'@media(max-width:640px){.ba-action-chip{padding:5px 10px;font-size:11px}.ba-undo-toast{left:12px;right:12px;transform:none}}'
+'@media(max-width:640px){.ba-action-chip{padding:8px 14px;font-size:12px}.ba-undo-toast{left:12px;right:12px;transform:none}}'
 ].join('\n');
 if(document.getElementById('ba-send-pipeline-css')) document.getElementById('ba-send-pipeline-css').remove();
 document.head.appendChild(css);
 
-console.log('[SendPipeline] v1.2 — Route-Fix + AfterSend response passthrough');
+console.log('[SendPipeline] v1.3 — ##ACTIONS## vor Markdown, renderBubbleMessage global, Dark Mode fix');
 })();
