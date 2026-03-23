@@ -1,14 +1,15 @@
 <?php
 /**
- * MemberInsightController v1.0
- * GET /api/v1/admin/members/{id}/insight
- * Liefert Verhaltens-Snapshot + KI-Analyse fuer einen Member.
+ * MemberInsightController v2.0
+ * v2.0: + aiPush() — KI generiert personalisierten Push-Text aus Analyse + sendet ihn
+ * v1.0: GET /admin/members/{id}/insight
  */
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
+use Glulando\Services\PushService;
 
 class MemberInsightController
 {
@@ -44,11 +45,111 @@ class MemberInsightController
         ]);
     }
 
+    /**
+     * v2.0: POST /admin/members/{id}/ai-push
+     * Body: { send: true|false, title?: string, body?: string }
+     *
+     * send=false (Preview) → KI generiert Vorschlag, kein Push
+     * send=true            → Push wird tatsaechlich gesendet
+     */
+    public function aiPush(array $params = []): void
+    {
+        $adminUser = $GLOBALS['auth_user'] ?? null;
+        $wid       = $GLOBALS['webapp_id'] ?? null;
+        $memberId  = (int)($params['id'] ?? 0);
+        if (!$adminUser || !$wid || !$memberId) { Response::error('Ungueltig.', 400); return; }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $doSend = !empty($input['send']);
+
+        $member = $this->db->queryOne(
+            "SELECT id, name, first_name, last_name, email, access_level, last_login_at FROM users WHERE id=?",
+            [$memberId]
+        );
+        if (!$member) { Response::error('Member nicht gefunden.', 404); return; }
+
+        $name = $member->first_name ?? $member->name ?? 'Mitglied';
+
+        // Falls Admin bereits einen genehmigten Text mitschickt → direkt senden
+        if ($doSend && !empty($input['title']) && !empty($input['body'])) {
+            $result = (new PushService())->sendToUser($memberId, $wid, [
+                'title' => $input['title'],
+                'body'  => $input['body'],
+                'url'   => $input['url'] ?? '/',
+                'tag'   => 'ai-push-' . $memberId,
+            ]);
+            Response::success([
+                'sent'   => true,
+                'result' => $result,
+                'title'  => $input['title'],
+                'body'   => $input['body'],
+            ]);
+            return;
+        }
+
+        // Behavior-Snapshot fuer KI-Kontext
+        $data = $this->collectBehavior($memberId, $wid);
+        $t    = $data['totals'];
+        $ds   = $member->last_login_at
+            ? (int)((time() - strtotime($member->last_login_at)) / 86400)
+            : 999;
+
+        $courseLines = array_map(fn($c) =>
+            $c->title . ': ' . (int)$c->progress_percent . '%' . ($c->completed ? ' ✓' : ''),
+            $data['courses']
+        );
+
+        $ctx = implode("\n", array_filter([
+            "Member: {$name}, Level: {$member->access_level}",
+            "Zuletzt online: " . ($ds < 999 ? "vor {$ds} Tagen" : "noch nie"),
+            "Posts: " . ($t->total_posts ?? 0) . " | KI-Chats: " . ($t->total_chats ?? 0) . " | Videos (14d): " . $data['videos_14d'],
+            !empty($courseLines) ? "Kurs-Fortschritt:\n- " . implode("\n- ", $courseLines) : "Keine Kurs-Einschreibungen.",
+        ]));
+
+        $prompt = <<<PROMPT
+Du bist ein Engagement-Coach-Assistent.
+Erstelle eine personalisierte Push-Benachrichtigung fuer den folgenden Community-Member.
+Die Nachricht soll ihn/sie motivieren, die Plattform wieder aktiv zu nutzen.
+
+{$ctx}
+
+Regeln:
+- Title: max 50 Zeichen, mitreissend, persoenlich
+- Body: max 100 Zeichen, konkrete Handlungsaufforderung, kein Spam-Ton
+- URL: passende interne Route (z.B. /courses, /community, /dashboard)
+- Ton: warm, motivierend, authentisch — kein Robotertext
+
+Antworte NUR mit JSON: {"title":"...","body":"...","url":"..."}
+PROMPT;
+
+        try {
+            $res = $this->ai->chat($prompt, [['role' => 'user', 'content' => 'Push erstellen.']], 'gemini-2.0-flash', $wid, 0.8, 200);
+            $json = json_decode(trim(preg_replace('/```json|```/', '', $res['content'])), true);
+            if (!$json || empty($json['title'])) throw new \RuntimeException('Kein valides JSON');
+        } catch (\Throwable $e) {
+            // Fallback
+            $json = [
+                'title' => "Hey {$name}, wir vermissen dich!",
+                'body'  => $ds > 7 ? 'Deine Community wartet auf dich. Schau mal rein!' : 'Mach da weiter, wo du aufgehoert hast.',
+                'url'   => '/community',
+            ];
+        }
+
+        if ($doSend) {
+            $result = (new PushService())->sendToUser($memberId, $wid, array_merge($json, [
+                'tag' => 'ai-push-' . $memberId,
+            ]));
+            Response::success(['sent' => true, 'result' => $result] + $json);
+        } else {
+            // Preview-Modus: nur Vorschlag zurueckgeben
+            Response::success(['sent' => false] + $json);
+        }
+    }
+
     // ─── Verhaltensdaten sammeln ──────────────────────────────
 
     private function collectBehavior(int $uid, int $wid): array
     {
-        // Kurs-Fortschritt
         $courses = $this->db->query(
             "SELECT c.title, cp.progress_percent, cp.completed, cp.updated_at
              FROM course_progress cp
@@ -58,7 +159,6 @@ class MemberInsightController
             [$uid, $wid]
         );
 
-        // Aktivitaet letzte 30 Tage (pro Woche aggregiert)
         $actWeekly = $this->db->query(
             "SELECT
                 FLOOR(DATEDIFF(NOW(), day_date) / 7) as week_ago,
@@ -81,13 +181,11 @@ class MemberInsightController
             [$wid,$uid,$wid,$uid,$uid]
         );
 
-        // Video-Watch (letzte 14 Tage)
         $videoWatched = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM video_watch_log WHERE user_id=? AND webapp_id=? AND created_at>=DATE_SUB(NOW(),INTERVAL 14 DAY)",
             [$uid, $wid]
         );
 
-        // Gesamtzahlen
         $totals = $this->db->queryOne(
             "SELECT
                 (SELECT COUNT(*) FROM posts WHERE webapp_id=? AND user_id=?) as total_posts,
@@ -100,25 +198,23 @@ class MemberInsightController
             [$wid,$uid,$wid,$uid,$uid,$uid,$uid,$wid,$uid,$wid,$uid]
         );
 
-        // Credits
         $credits = $this->db->queryOne(
             "SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id=? AND webapp_id=?",
             [$uid, $wid]
         );
 
-        // Letzten 5 Aktionen (Chat-Nachrichten als Stimmungsindikator)
         $lastChats = $this->db->query(
             "SELECT content, created_at FROM chat_messages WHERE webapp_id=? AND user_id=? AND role='user' ORDER BY created_at DESC LIMIT 5",
             [$wid, $uid]
         );
 
         return [
-            'courses'       => $courses ?: [],
-            'act_weekly'    => $actWeekly ?: [],
-            'totals'        => $totals,
-            'credits'       => $credits,
-            'videos_14d'    => (int)($videoWatched->cnt ?? 0),
-            'last_chats'    => $lastChats ?: [],
+            'courses'    => $courses ?: [],
+            'act_weekly' => $actWeekly ?: [],
+            'totals'     => $totals,
+            'credits'    => $credits,
+            'videos_14d' => (int)($videoWatched->cnt ?? 0),
+            'last_chats' => $lastChats ?: [],
         ];
     }
 
@@ -126,8 +222,8 @@ class MemberInsightController
 
     private function generateAnalysis(object $member, array $data, int $wid): array
     {
-        $t   = $data['totals'];
-        $cr  = $data['courses'];
+        $t    = $data['totals'];
+        $cr   = $data['courses'];
         $name = $member->first_name ?? $member->name ?? $member->email;
 
         $daysSince = $member->last_login_at
@@ -135,15 +231,15 @@ class MemberInsightController
             : 999;
 
         $courseLines = array_map(fn($c) =>
-            $c->title.': '.(int)$c->progress_percent.'%'.($c->completed ? ' ✓' : ''), $cr);
+            $c->title . ': ' . (int)$c->progress_percent . '%' . ($c->completed ? ' ✓' : ''), $cr);
 
         $dataText = implode("\n", array_filter([
             "Member: {$name} ({$member->email}), Level: {$member->access_level}",
-            "Zuletzt online: ".($member->last_login_at ? date('d.m.Y', strtotime($member->last_login_at))." ({$daysSince}d ago)" : "nie"),
-            "Posts: ".($t->total_posts??0)." | KI-Chats: ".($t->total_chats??0)." | Kommentare: ".($t->total_comments??0)." | Likes: ".($t->total_likes??0),
-            "Webinare: ".($t->webinars??0)." | Gamification-Punkte: ".($t->points??0),
-            "Videos (14d): ".($data['videos_14d']),
-            !empty($courseLines) ? "Kurse:\n- ".implode("\n- ", $courseLines) : "Keine Kurs-Einschreibungen.",
+            "Zuletzt online: " . ($member->last_login_at ? date('d.m.Y', strtotime($member->last_login_at)) . " ({$daysSince}d ago)" : "nie"),
+            "Posts: " . ($t->total_posts ?? 0) . " | KI-Chats: " . ($t->total_chats ?? 0) . " | Kommentare: " . ($t->total_comments ?? 0) . " | Likes: " . ($t->total_likes ?? 0),
+            "Webinare: " . ($t->webinars ?? 0) . " | Gamification-Punkte: " . ($t->points ?? 0),
+            "Videos (14d): " . ($data['videos_14d']),
+            !empty($courseLines) ? "Kurse:\n- " . implode("\n- ", $courseLines) : "Keine Kurs-Einschreibungen.",
         ]));
 
         $prompt = <<<PROMPT
@@ -164,18 +260,17 @@ Nur JSON, kein Markdown, keine Erklaerung.
 PROMPT;
 
         try {
-            $res = $this->ai->chat($prompt, [['role'=>'user','content'=>'Analyse starten.']], 'gemini-2.0-flash', $wid, 0.6, 500);
+            $res = $this->ai->chat($prompt, [['role' => 'user', 'content' => 'Analyse starten.']], 'gemini-2.0-flash', $wid, 0.6, 500);
             $json = json_decode(trim(preg_replace('/```json|```/', '', $res['content'])), true);
             if ($json && isset($json['profile'])) return $json;
         } catch (\Throwable $e) {
             error_log('MemberInsight AI error: ' . $e->getMessage());
         }
 
-        // Fallback-Analyse ohne KI
-        $profile = $daysSince > 14 ? 'Inaktiv seit '.$daysSince.' Tagen — Churn-Risiko.' : 'Aktiv — letzter Login vor '.$daysSince.' Tag(en).';
+        $profile = $daysSince > 14 ? 'Inaktiv seit ' . $daysSince . ' Tagen — Churn-Risiko.' : 'Aktiv — letzter Login vor ' . $daysSince . ' Tag(en).';
         return [
             'profile'   => $profile,
-            'strengths' => [(int)($t->total_chats??0) > 5 ? 'Nutzt KI-Chat aktiv' : 'Registriert'],
+            'strengths' => [(int)($t->total_chats ?? 0) > 5 ? 'Nutzt KI-Chat aktiv' : 'Registriert'],
             'risks'     => [$daysSince > 7 ? 'Laengere Inaktivitaet' : 'Keine akuten Risiken'],
             'actions'   => ['Engagement-Mail senden', 'Zu Kurs einladen'],
         ];
