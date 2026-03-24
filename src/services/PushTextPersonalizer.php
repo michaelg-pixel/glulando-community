@@ -1,14 +1,18 @@
 <?php
 /**
- * PushTextPersonalizer v1.0
+ * PushTextPersonalizer v1.1
  * Generiert persoenliche Push-Texte via Gemini Flash.
+ *
+ * v1.1: Budget-Limit pro Cron-Run (MAX_CALLS_PER_RUN).
+ *       Bei 500k Members: max 200 KI-Calls/Run = ~100s, Rest Fallback.
+ * v1.0: Initial.
  *
  * Wird NUR fuer 2 Faelle genutzt:
  *   1. Kurs-Empfehlungen (course_new, course_continue)
  *   2. Reactivation (inactive 7d+)
  *
- * 1 Gemini-Flash-Call pro Push = ~0.003 EUR.
- * Fallback: statisches Template wenn API fehlschlaegt.
+ * Kosten bei 200 Calls: ~$0.007/Run = quasi kostenlos.
+ * Fallback: statisches Template wenn Budget oder API fehlschlaegt.
  */
 
 namespace Glulando\Services;
@@ -19,15 +23,47 @@ class PushTextPersonalizer
 {
     private Database $db;
 
+    /**
+     * Max KI-Calls pro Cron-Run (global, alle WebApps zusammen).
+     * 200 × 0.5s = 100s — akzeptabel fuer Cron.
+     * Rest bekommt statisches Template (kein Qualitaetsverlust).
+     */
+    private const MAX_CALLS_PER_RUN = 200;
+
+    /** Globaler Call-Counter (lebt pro PHP-Prozess = pro Cron-Run) */
+    private static int $callCount = 0;
+
+    /** Gecachter Gemini-Key pro WebApp (verhindert wiederholte DB-Lookups) */
+    private static array $keyCache = [];
+
+    /** Gecachter Member-Kontext (verhindert doppelte Queries im selben Run) */
+    private static array $ctxCache = [];
+
     public function __construct()
     {
         $this->db = Database::getInstance();
     }
 
     /**
+     * Wie viele KI-Calls wurden in diesem Run gemacht?
+     */
+    public static function getCallCount(): int
+    {
+        return self::$callCount;
+    }
+
+    /**
+     * Budget noch verfuegbar?
+     */
+    public static function hasBudget(): bool
+    {
+        return self::$callCount < self::MAX_CALLS_PER_RUN;
+    }
+
+    /**
      * Generiert personalisierten Push-Text.
      * Gibt ['title' => ..., 'body' => ...] zurueck.
-     * Bei Fehler: null (Caller nutzt statisches Template).
+     * Bei Fehler oder Budget-Limit: null → Caller nutzt Template.
      */
     public function personalize(
         int    $wid,
@@ -37,6 +73,9 @@ class PushTextPersonalizer
         string $coachName,
         array  $context = []
     ): ?array {
+        // Budget-Check
+        if (!self::hasBudget()) return null;
+
         $apiKey = $this->resolveGeminiKey($wid);
         if (!$apiKey) return null;
 
@@ -46,6 +85,7 @@ class PushTextPersonalizer
         );
 
         try {
+            self::$callCount++;
             $result = $this->callGemini($apiKey, $prompt);
             if ($result) return $result;
         } catch (\Throwable $e) {
@@ -57,9 +97,14 @@ class PushTextPersonalizer
 
     private function buildMemberContext(int $wid, int $userId): string
     {
+        // Cache-Check
+        $cacheKey = "{$wid}:{$userId}";
+        if (isset(self::$ctxCache[$cacheKey])) {
+            return self::$ctxCache[$cacheKey];
+        }
+
         $lines = [];
 
-        // Abgeschlossene Kurse
         $completed = $this->db->query(
             "SELECT c.title FROM course_progress cp
              JOIN courses c ON c.id = cp.course_id
@@ -72,7 +117,6 @@ class PushTextPersonalizer
             $lines[] = "Abgeschlossene Kurse: " . implode(', ', $titles);
         }
 
-        // Laufende Kurse
         $inProg = $this->db->query(
             "SELECT c.title, ROUND(cp.progress_percent) as pct
              FROM course_progress cp
@@ -87,7 +131,6 @@ class PushTextPersonalizer
             $lines[] = "Laufende Kurse: " . implode(', ', $parts);
         }
 
-        // Letzte Community-Aktivitaet
         $posts = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM posts
              WHERE user_id = ? AND webapp_id = ?",
@@ -97,7 +140,6 @@ class PushTextPersonalizer
             $lines[] = "Community-Posts: " . (int)$posts->cnt;
         }
 
-        // Letzte Chat-Themen (Coach-Memory)
         $memory = $this->db->query(
             "SELECT key_name, value FROM coach_memory
              WHERE user_id = ? AND webapp_id = ?
@@ -109,7 +151,16 @@ class PushTextPersonalizer
             $lines[] = "Bekannte Infos: " . implode(', ', $parts);
         }
 
-        return empty($lines) ? 'Keine Daten vorhanden.' : implode("\n", $lines);
+        $result = empty($lines)
+            ? 'Keine Daten vorhanden.'
+            : implode("\n", $lines);
+
+        // Cache speichern (max 500 Eintraege um RAM zu schonen)
+        if (count(self::$ctxCache) < 500) {
+            self::$ctxCache[$cacheKey] = $result;
+        }
+
+        return $result;
     }
 
     private function buildPrompt(
@@ -124,36 +175,30 @@ class PushTextPersonalizer
             'course_recommend' => sprintf(
                 "AUFGABE: Empfiehl den Kurs \"%s\". Erklaere in 1 Satz "
                 . "WARUM dieser Kurs basierend auf dem bisherigen Fortschritt "
-                . "passt. Beziehe dich auf abgeschlossene Kurse oder Interessen.",
+                . "passt. Beziehe dich auf abgeschlossene Kurse.",
                 $context['course_title'] ?? ''
             ),
             'course_continue' => sprintf(
                 "AUFGABE: Motiviere weiterzumachen bei \"%s\" (%d%% geschafft). "
-                . "Erwaehne was als naechstes kommt oder warum sich das "
-                . "Abschliessen lohnt. Persoenlich und konkret.",
+                . "Persoenlich und konkret.",
                 $context['course_title'] ?? '',
                 $context['progress'] ?? 0
             ),
             'reactivation' => sprintf(
-                "AUFGABE: {$name} war %d Tage nicht da. Schreibe eine "
-                . "herzliche Rueckkehr-Nachricht. Erwaehne konkret was "
-                . "auf ihn/sie wartet (offene Kurse, neue Inhalte). "
-                . "Kein Vorwurf, nur Motivation.",
+                "AUFGABE: {$name} war %d Tage nicht da. Herzliche "
+                . "Rueckkehr-Nachricht. Erwaehne konkret was wartet. "
+                . "Kein Vorwurf.",
                 $context['days_inactive'] ?? 7
             ),
-            default => "AUFGABE: Schreibe eine motivierende Push-Nachricht.",
+            default => "AUFGABE: Motivierende Push-Nachricht.",
         };
 
         return $base . $typeInst . "\n\n"
-            . "FORMAT: Antworte NUR mit JSON, kein Markdown:\n"
-            . "{\"title\":\"Max 50 Zeichen, knackig\","
-            . "\"body\":\"Max 120 Zeichen, persoenlich und motivierend\"}\n\n"
-            . "REGELN:\n"
-            . "- Sprich mit du/dein\n"
-            . "- Nutze den Namen {$name}\n"
-            . "- Keine Emojis im Title, max 1 im Body\n"
-            . "- KEINE Werbung, kein Verkauf\n"
-            . "- Wie ein Coach der sich wirklich kuemmert";
+            . "FORMAT: NUR JSON:\n"
+            . "{\"title\":\"Max 50 Zeichen\","
+            . "\"body\":\"Max 120 Zeichen\"}\n\n"
+            . "REGELN: du/dein, Name nutzen, keine Emojis im Title, "
+            . "max 1 Emoji im Body, keine Werbung.";
     }
 
     private function callGemini(string $apiKey, string $prompt): ?array
@@ -165,7 +210,7 @@ class PushTextPersonalizer
             ]],
             'generationConfig' => [
                 'temperature' => 0.8,
-                'maxOutputTokens' => 150,
+                'maxOutputTokens' => 100,
             ],
         ];
 
@@ -178,7 +223,8 @@ class PushTextPersonalizer
             CURLOPT_POSTFIELDS     => json_encode($payload),
             CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 10,
+            CURLOPT_TIMEOUT        => 8,
+            CURLOPT_CONNECTTIMEOUT => 3,
         ]);
 
         $body     = curl_exec($ch);
@@ -192,7 +238,6 @@ class PushTextPersonalizer
             ?? null;
         if (!$text) return null;
 
-        // JSON aus Antwort extrahieren (Gemini liefert manchmal Backticks)
         $clean = preg_replace('/^```(?:json)?\s*/m', '',
             preg_replace('/\s*```$/m', '', trim($text)));
         $parsed = json_decode($clean, true);
@@ -201,7 +246,6 @@ class PushTextPersonalizer
             return null;
         }
 
-        // Laenge-Limits erzwingen
         $parsed['title'] = mb_substr($parsed['title'], 0, 60);
         $parsed['body']  = mb_substr($parsed['body'], 0, 140);
 
@@ -210,6 +254,12 @@ class PushTextPersonalizer
 
     private function resolveGeminiKey(int $wid): ?string
     {
+        // Key-Cache pro WebApp
+        if (isset(self::$keyCache[$wid])) {
+            return self::$keyCache[$wid] ?: null;
+        }
+
+        $key = null;
         try {
             $row = $this->db->queryOne(
                 "SELECT wai.api_key_enc
@@ -220,11 +270,16 @@ class PushTextPersonalizer
                 [$wid]
             );
             if ($row && !empty($row->api_key_enc)) {
-                return EncryptionService::getInstance()
+                $key = EncryptionService::getInstance()
                     ->decryptSafe($row->api_key_enc);
             }
         } catch (\Throwable $e) {}
 
-        return getenv('GEMINI_API_KEY') ?: null;
+        if (!$key) {
+            $key = getenv('GEMINI_API_KEY') ?: null;
+        }
+
+        self::$keyCache[$wid] = $key ?? '';
+        return $key;
     }
 }
