@@ -1,7 +1,8 @@
 /**
  * member-hub-wa.js — WhatsApp-Style Hub fuer /dashboard
- * Ersetzt die alte KI-Bubble-Startseite mit Chat-First Hub
- * 20260324-v001
+ * v2.0: Unified Channels (Spaces + Chats) im Chats-Tab
+ *       Spaces-Tab → Feed-Tab
+ * 20260324-v002
  */
 (function(){
 if(typeof Router==='undefined')return;
@@ -40,7 +41,7 @@ Router.add('/dashboard', async function HubWA(_, el){
             '</div>' +
             '<div class="wa-tabs" id="wa-tabs">' +
                 '<button class="wa-tab wa-tab-active" data-tab="chats">&#128172; Chats</button>' +
-                '<button class="wa-tab" data-tab="spaces">&#128101; Spaces</button>' +
+                '<button class="wa-tab" data-tab="feed">&#128240; Feed</button>' +
                 '<button class="wa-tab" data-tab="kurse">&#128218; Kurse</button>' +
                 '<button class="wa-tab" data-tab="coach">&#129302; Coach</button>' +
             '</div>' +
@@ -58,7 +59,6 @@ Router.add('/dashboard', async function HubWA(_, el){
         _loadTab(_tab);
     });
 
-    /* Bubble/Feature-Wrap verstecken */
     var fw = document.getElementById('ba-feature-wrap'); if(fw) fw.style.display='none';
     var bt = document.querySelector('.bubble-toggle'); if(bt) bt.style.display='none';
 
@@ -70,69 +70,128 @@ Router.add('/dashboard', async function HubWA(_, el){
 async function _loadTab(tab){
     var el = document.getElementById('wa-content');
     if(!el) return;
-    if(_loaded[tab]) { el.innerHTML = _loaded[tab]; return; }
+    if(_loaded[tab]) { el.innerHTML = _loaded[tab]; _bindChannelClicks(el); return; }
     el.innerHTML = '<div class="wa-loading"><span></span><span></span><span></span></div>';
 
-    if(tab==='chats') await _loadChats(el);
-    else if(tab==='spaces') await _loadSpaces(el);
+    if(tab==='chats') await _loadChannels(el);
+    else if(tab==='feed') await _loadFeed(el);
     else if(tab==='kurse') await _loadKurse(el);
     else if(tab==='coach') _loadCoach(el);
 }
 
-async function _loadChats(el){
-    var rooms = await API.get('/chat/rooms').catch(function(){ return null; });
-    var list = rooms?.rooms || rooms || [];
-    if(!Array.isArray(list)) list = [];
-    var html = '';
-    if(!list.length){
-        html = '<div class="wa-empty">&#128172;<br>Noch keine Chats.<br><a href="/spaces" data-link class="wa-link">Spaces beitreten</a></div>';
-    } else {
-        list.forEach(function(r){
-            var avatar = r.avatar_url
-                ? '<img src="'+H.esc(r.avatar_url)+'" class="wa-item-avatar">'
-                : '<div class="wa-item-avatar wa-avatar-placeholder">'+(H.esc(r.name||'?').charAt(0))+'</div>';
-            var time = r.last_message_at ? _timeAgo(r.last_message_at) : '';
-            var unread = r.unread_count || 0;
-            html += '<div class="wa-item" onclick="Router.navigate(\'/chat-rooms/'+r.id+'\')">' +
-                avatar +
-                '<div class="wa-item-body">' +
-                    '<div class="wa-item-row"><span class="wa-item-name">'+H.esc(r.name||'Chat')+'</span><span class="wa-item-time'+(unread?' wa-green':'')+'">'+time+'</span></div>' +
-                    '<div class="wa-item-row"><span class="wa-item-msg">'+H.esc((r.last_message||'').substring(0,60))+'</span>'+(unread?'<span class="wa-badge">'+unread+'</span>':'')+'</div>' +
-                '</div></div>';
-        });
+/* ── Unified Channels: Spaces + DMs + Gruppen ── */
+
+async function _loadChannels(el){
+    var data = await API.get('/hub/channels').catch(function(){ return null; });
+    var channels = data?.channels || [];
+
+    if(!channels.length){
+        var html = '<div class="wa-empty">&#128172;<br>Noch keine Kanaele.<br><small>Tritt einem Space bei oder starte einen Chat!</small></div>';
+        el.innerHTML = html;
+        _loaded['chats'] = html;
+        return;
     }
+
+    var html = '';
+    channels.forEach(function(ch){
+        var isSpace = ch.channel_type === 'space';
+        var isDM = ch.type === 'dm';
+        var route = isSpace ? '/spaces/' + ch.id : '/messages/' + ch.id;
+
+        var avatar;
+        if(isDM && ch.partner_avatar){
+            avatar = '<img src="'+H.esc(ch.partner_avatar)+'" class="wa-item-avatar">';
+        } else if(isSpace && ch.image_url){
+            avatar = '<img src="'+H.esc(ch.image_url)+'" class="wa-item-avatar">';
+        } else {
+            var ic = ch.icon || (isSpace ? '&#128101;' : isDM ? '&#128100;' : '&#128101;');
+            var cls = isSpace ? 'wa-avatar-space' : 'wa-avatar-placeholder';
+            avatar = '<div class="wa-item-avatar '+cls+'">'+ic+'</div>';
+        }
+
+        var cname = ch.name || (isDM ? 'Chat' : 'Kanal');
+        var badge = '';
+        if(isSpace) badge = '<span class="wa-ch-badge wa-ch-space">Space</span>';
+        else if(ch.type === 'group') badge = '<span class="wa-ch-badge wa-ch-group">Gruppe</span>';
+
+        var preview = '';
+        if(ch.last_message){
+            var sender = ch.last_sender ? ch.last_sender.split(' ')[0] + ': ' : '';
+            preview = sender + (ch.last_message || '').substring(0, 50);
+        } else {
+            preview = isSpace ? (ch.description||'').substring(0,50) || 'Noch keine Beitraege' : 'Noch keine Nachrichten';
+        }
+
+        var time = ch.last_message_at ? _timeAgo(ch.last_message_at) : '';
+        var unread = parseInt(ch.unread_count) || 0;
+
+        html += '<div class="wa-item wa-channel" data-route="'+route+'" data-type="'+(ch.channel_type||'')+'" data-id="'+ch.id+'">' +
+            avatar +
+            '<div class="wa-item-body">' +
+                '<div class="wa-item-row"><span class="wa-item-name">'+H.esc(cname)+' '+badge+'</span><span class="wa-item-time'+(unread?' wa-green':'')+'">'+time+'</span></div>' +
+                '<div class="wa-item-row"><span class="wa-item-msg">'+H.esc(preview)+'</span>'+(unread?'<span class="wa-badge">'+unread+'</span>':'')+'</div>' +
+            '</div></div>';
+    });
+
     el.innerHTML = html;
     _loaded['chats'] = html;
+    _bindChannelClicks(el);
 }
 
-async function _loadSpaces(el){
-    var data = await API.get('/spaces').catch(function(){ return null; });
-    var list = data?.spaces || data || [];
-    if(!Array.isArray(list)) list = [];
-    var html = '';
-    if(!list.length){
-        html = '<div class="wa-empty">&#128101;<br>Keine Spaces verfuegbar.</div>';
-    } else {
-        list.forEach(function(s){
-            var ic = s.icon || '&#128172;';
-            html += '<div class="wa-item" onclick="Router.navigate(\'/spaces/'+s.id+'\')">' +
-                '<div class="wa-item-avatar wa-avatar-space">'+ic+'</div>' +
-                '<div class="wa-item-body">' +
-                    '<div class="wa-item-row"><span class="wa-item-name">'+H.esc(s.name||'Space')+'</span></div>' +
-                    '<div class="wa-item-row"><span class="wa-item-msg">'+H.esc(s.description||'').substring(0,60)+'</span>'+(s.members_count?'<span class="wa-meta">'+s.members_count+'</span>':'')+'</div>' +
-                '</div></div>';
-        });
-    }
-    el.innerHTML = html;
-    _loaded['spaces'] = html;
+function _bindChannelClicks(el){
+    el.querySelectorAll('.wa-channel').forEach(function(item){
+        if(item.dataset.bound) return;
+        item.dataset.bound = '1';
+        item.onclick = function(){
+            if(item.dataset.type === 'space'){
+                API.post('/hub/space-seen/' + item.dataset.id).catch(function(){});
+            }
+            Router.navigate(item.dataset.route);
+        };
+    });
 }
+
+/* ── Feed (ehemals Spaces-Tab) ────────────── */
+
+async function _loadFeed(el){
+    var data = await API.get('/feed?page=1&limit=15').catch(function(){ return null; });
+    var posts = data?.posts || [];
+
+    if(!posts.length){
+        var html = '<div class="wa-empty">&#128240;<br>Noch keine Beitraege im Feed.</div>';
+        el.innerHTML = html; _loaded['feed'] = html; return;
+    }
+
+    var html = '';
+    posts.forEach(function(p){
+        var author = p.author?.name || '?';
+        var initial = author.charAt(0).toUpperCase();
+        var time = p.created_at ? _timeAgo(p.created_at) : '';
+        var preview = (p.content || '').substring(0, 80);
+        var comments = p.comments_count || 0;
+        var likes = p.likes_count || 0;
+        var stats = '';
+        if(likes || comments) stats = '<div class="wa-item-row" style="margin-top:2px"><span class="wa-feed-stats">'+(likes?'&#10084; '+likes+' ':'')+(comments?'&#128172; '+comments:'')+'</span></div>';
+
+        html += '<div class="wa-item" onclick="Router.navigate(\'/posts/'+p.id+'\')">' +
+            '<div class="wa-item-avatar wa-avatar-placeholder">'+initial+'</div>' +
+            '<div class="wa-item-body">' +
+                '<div class="wa-item-row"><span class="wa-item-name">'+H.esc(author)+'</span><span class="wa-item-time">'+time+'</span></div>' +
+                '<div class="wa-item-row"><span class="wa-item-msg">'+H.esc(preview)+'</span></div>' +
+                stats +
+            '</div></div>';
+    });
+
+    el.innerHTML = html;
+    _loaded['feed'] = html;
+}
+
+/* ── Kurse ────────────────────────────────── */
 
 async function _loadKurse(el){
     var data = await API.get('/courses/my/progress').catch(function(){ return null; });
     var list = data?.courses || data?.progress || [];
     if(!Array.isArray(list)) list = [];
-
-    /* Fallback: alle verfuegbaren Kurse laden */
     if(!list.length){
         var all = await API.get('/courses').catch(function(){ return null; });
         list = all?.courses || [];
@@ -151,9 +210,10 @@ async function _loadKurse(el){
                 '</div></div>';
         });
     }
-    el.innerHTML = html;
-    _loaded['kurse'] = html;
+    el.innerHTML = html; _loaded['kurse'] = html;
 }
+
+/* ── Coach ────────────────────────────────── */
 
 function _loadCoach(el){
     var coachName = 'KI-Coach';
@@ -187,15 +247,11 @@ function _sendCoach(){
     var inp = document.getElementById('wa-coach-msg');
     var msg = inp?.value?.trim();
     if(!msg) return;
-    /* Nachricht in SessionStorage speichern, dann zu /chat navigieren */
     try{ sessionStorage.setItem('gl_coach_msg', msg); }catch(_){}
     Router.navigate('/chat');
 }
 
-function _waSearch(){
-    /* Placeholder — spaeter Suchoverlay */
-    Toast?.info?.('Suche kommt bald!');
-}
+function _waSearch(){ Toast?.info?.('Suche kommt bald!'); }
 
 function _timeAgo(d){
     if(!d) return '';
@@ -269,15 +325,17 @@ function _injectCSS(){
         '.wa-loading{display:flex;gap:6px;justify-content:center;padding:40px}.wa-loading span{width:8px;height:8px;border-radius:50%;animation:waPulse 1.2s ease-in-out infinite}',
         '.dark .wa-loading span{background:rgba(255,255,255,.2)}body:not(.dark) .wa-loading span{background:#cbd5e1}',
         '.wa-loading span:nth-child(2){animation-delay:.15s}.wa-loading span:nth-child(3){animation-delay:.3s}',
-        '@keyframes waPulse{0%,60%,100%{transform:scale(1);opacity:.4}30%{transform:scale(1.3);opacity:1}}'
+        '@keyframes waPulse{0%,60%,100%{transform:scale(1);opacity:.4}30%{transform:scale(1.3);opacity:1}}',
+        '.wa-ch-badge{font-size:10px;font-weight:600;padding:1px 6px;border-radius:8px;margin-left:4px;vertical-align:middle}',
+        '.dark .wa-ch-space{background:rgba(99,102,241,.15);color:#818cf8}body:not(.dark) .wa-ch-space{background:#eef2ff;color:#6366f1}',
+        '.dark .wa-ch-group{background:rgba(37,211,102,.12);color:#25D366}body:not(.dark) .wa-ch-group{background:#dcfce7;color:#16a34a}',
+        '.wa-feed-stats{font-size:11px;opacity:.45}'
     ].join('\n');
     document.head.appendChild(s);
 }
 
-/* Expose for inline onclick */
 window._waSearch = _waSearch;
 
-/* Cleanup wenn man die Seite verlaesst */
 var _wasHub = false;
 setInterval(function(){
     var on = location.pathname === '/dashboard';
