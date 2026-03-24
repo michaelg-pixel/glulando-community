@@ -1,7 +1,8 @@
 <?php
 /**
- * MemberInsightController v2.0
- * v2.0: + aiPush() — KI generiert personalisierten Push-Text aus Analyse + sendet ihn
+ * MemberInsightController v3.0
+ * v3.0: + auto_actions from member_engagement_log in insight response
+ * v2.0: + aiPush()
  * v1.0: GET /admin/members/{id}/insight
  */
 namespace Glulando\Controllers;
@@ -37,21 +38,16 @@ class MemberInsightController
 
         $data = $this->collectBehavior($memberId, $wid);
         $ai   = $this->generateAnalysis($member, $data, $wid);
+        $auto = $this->getAutoActions($memberId, $wid);
 
         Response::success([
-            'member'   => $member,
-            'behavior' => $data,
-            'analysis' => $ai,
+            'member'       => $member,
+            'behavior'     => $data,
+            'analysis'     => $ai,
+            'auto_actions' => $auto,
         ]);
     }
 
-    /**
-     * v2.0: POST /admin/members/{id}/ai-push
-     * Body: { send: true|false, title?: string, body?: string }
-     *
-     * send=false (Preview) → KI generiert Vorschlag, kein Push
-     * send=true            → Push wird tatsaechlich gesendet
-     */
     public function aiPush(array $params = []): void
     {
         $adminUser = $GLOBALS['auth_user'] ?? null;
@@ -70,7 +66,6 @@ class MemberInsightController
 
         $name = $member->first_name ?? $member->name ?? 'Mitglied';
 
-        // Falls Admin bereits einen genehmigten Text mitschickt → direkt senden
         if ($doSend && !empty($input['title']) && !empty($input['body'])) {
             $result = (new PushService())->sendToUser($memberId, $wid, [
                 'title' => $input['title'],
@@ -78,26 +73,14 @@ class MemberInsightController
                 'url'   => $input['url'] ?? '/',
                 'tag'   => 'ai-push-' . $memberId,
             ]);
-            Response::success([
-                'sent'   => true,
-                'result' => $result,
-                'title'  => $input['title'],
-                'body'   => $input['body'],
-            ]);
+            Response::success(['sent' => true, 'result' => $result, 'title' => $input['title'], 'body' => $input['body']]);
             return;
         }
 
-        // Behavior-Snapshot fuer KI-Kontext
         $data = $this->collectBehavior($memberId, $wid);
         $t    = $data['totals'];
-        $ds   = $member->last_login_at
-            ? (int)((time() - strtotime($member->last_login_at)) / 86400)
-            : 999;
-
-        $courseLines = array_map(fn($c) =>
-            $c->title . ': ' . (int)$c->progress_percent . '%' . ($c->completed ? ' ✓' : ''),
-            $data['courses']
-        );
+        $ds   = $member->last_login_at ? (int)((time() - strtotime($member->last_login_at)) / 86400) : 999;
+        $courseLines = array_map(fn($c) => $c->title . ': ' . (int)$c->progress_percent . '%' . ($c->completed ? ' &#10003;' : ''), $data['courses']);
 
         $ctx = implode("\n", array_filter([
             "Member: {$name}, Level: {$member->access_level}",
@@ -127,7 +110,6 @@ PROMPT;
             $json = json_decode(trim(preg_replace('/```json|```/', '', $res['content'])), true);
             if (!$json || empty($json['title'])) throw new \RuntimeException('Kein valides JSON');
         } catch (\Throwable $e) {
-            // Fallback
             $json = [
                 'title' => "Hey {$name}, wir vermissen dich!",
                 'body'  => $ds > 7 ? 'Deine Community wartet auf dich. Schau mal rein!' : 'Mach da weiter, wo du aufgehoert hast.',
@@ -136,13 +118,27 @@ PROMPT;
         }
 
         if ($doSend) {
-            $result = (new PushService())->sendToUser($memberId, $wid, array_merge($json, [
-                'tag' => 'ai-push-' . $memberId,
-            ]));
+            $result = (new PushService())->sendToUser($memberId, $wid, array_merge($json, ['tag' => 'ai-push-' . $memberId]));
             Response::success(['sent' => true, 'result' => $result] + $json);
         } else {
-            // Preview-Modus: nur Vorschlag zurueckgeben
             Response::success(['sent' => false] + $json);
+        }
+    }
+
+    // ─── Auto-Aktionen aus Engagement-Log ─────────────────────
+
+    private function getAutoActions(int $uid, int $wid): array
+    {
+        try {
+            return $this->db->query(
+                "SELECT action_type, channel, title, body, ai_reasoning, status, created_at
+                 FROM member_engagement_log
+                 WHERE user_id = ? AND webapp_id = ?
+                 ORDER BY created_at DESC LIMIT 5",
+                [$uid, $wid]
+            ) ?: [];
+        } catch (\Throwable $e) {
+            return [];
         }
     }
 
@@ -152,31 +148,23 @@ PROMPT;
     {
         $courses = $this->db->query(
             "SELECT c.title, cp.progress_percent, cp.completed, cp.updated_at
-             FROM course_progress cp
-             JOIN courses c ON c.id = cp.course_id
-             WHERE cp.user_id=? AND c.webapp_id=?
-             ORDER BY cp.updated_at DESC",
+             FROM course_progress cp JOIN courses c ON c.id = cp.course_id
+             WHERE cp.user_id=? AND c.webapp_id=? ORDER BY cp.updated_at DESC",
             [$uid, $wid]
         );
 
         $actWeekly = $this->db->query(
-            "SELECT
-                FLOOR(DATEDIFF(NOW(), day_date) / 7) as week_ago,
-                SUM(posts) as posts,
-                SUM(chats) as chats,
-                SUM(comments) as comments
+            "SELECT FLOOR(DATEDIFF(NOW(), day_date) / 7) as week_ago,
+                    SUM(posts) as posts, SUM(chats) as chats, SUM(comments) as comments
              FROM (
                 SELECT DATE(created_at) as day_date, COUNT(*) as posts, 0 as chats, 0 as comments
-                FROM posts WHERE webapp_id=? AND user_id=? AND created_at >= DATE_SUB(NOW(),INTERVAL 28 DAY)
-                GROUP BY DATE(created_at)
+                FROM posts WHERE webapp_id=? AND user_id=? AND created_at >= DATE_SUB(NOW(),INTERVAL 28 DAY) GROUP BY DATE(created_at)
                 UNION ALL
                 SELECT DATE(created_at), 0, COUNT(*), 0
-                FROM chat_messages WHERE webapp_id=? AND user_id=? AND created_at >= DATE_SUB(NOW(),INTERVAL 28 DAY)
-                GROUP BY DATE(created_at)
+                FROM chat_messages WHERE webapp_id=? AND user_id=? AND created_at >= DATE_SUB(NOW(),INTERVAL 28 DAY) GROUP BY DATE(created_at)
                 UNION ALL
                 SELECT DATE(created_at), 0, 0, COUNT(*)
-                FROM comments WHERE user_id=? AND created_at >= DATE_SUB(NOW(),INTERVAL 28 DAY)
-                GROUP BY DATE(created_at)
+                FROM comments WHERE user_id=? AND created_at >= DATE_SUB(NOW(),INTERVAL 28 DAY) GROUP BY DATE(created_at)
              ) t GROUP BY week_ago ORDER BY week_ago DESC",
             [$wid,$uid,$wid,$uid,$uid]
         );
@@ -198,23 +186,12 @@ PROMPT;
             [$wid,$uid,$wid,$uid,$uid,$uid,$uid,$wid,$uid,$wid,$uid]
         );
 
-        $credits = $this->db->queryOne(
-            "SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id=? AND webapp_id=?",
-            [$uid, $wid]
-        );
-
-        $lastChats = $this->db->query(
-            "SELECT content, created_at FROM chat_messages WHERE webapp_id=? AND user_id=? AND role='user' ORDER BY created_at DESC LIMIT 5",
-            [$wid, $uid]
-        );
+        $credits = $this->db->queryOne("SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id=? AND webapp_id=?", [$uid, $wid]);
+        $lastChats = $this->db->query("SELECT content, created_at FROM chat_messages WHERE webapp_id=? AND user_id=? AND role='user' ORDER BY created_at DESC LIMIT 5", [$wid, $uid]);
 
         return [
-            'courses'    => $courses ?: [],
-            'act_weekly' => $actWeekly ?: [],
-            'totals'     => $totals,
-            'credits'    => $credits,
-            'videos_14d' => (int)($videoWatched->cnt ?? 0),
-            'last_chats' => $lastChats ?: [],
+            'courses' => $courses ?: [], 'act_weekly' => $actWeekly ?: [], 'totals' => $totals,
+            'credits' => $credits, 'videos_14d' => (int)($videoWatched->cnt ?? 0), 'last_chats' => $lastChats ?: [],
         ];
     }
 
@@ -222,16 +199,10 @@ PROMPT;
 
     private function generateAnalysis(object $member, array $data, int $wid): array
     {
-        $t    = $data['totals'];
-        $cr   = $data['courses'];
+        $t = $data['totals']; $cr = $data['courses'];
         $name = $member->first_name ?? $member->name ?? $member->email;
-
-        $daysSince = $member->last_login_at
-            ? (int)((time() - strtotime($member->last_login_at)) / 86400)
-            : 999;
-
-        $courseLines = array_map(fn($c) =>
-            $c->title . ': ' . (int)$c->progress_percent . '%' . ($c->completed ? ' ✓' : ''), $cr);
+        $daysSince = $member->last_login_at ? (int)((time() - strtotime($member->last_login_at)) / 86400) : 999;
+        $courseLines = array_map(fn($c) => $c->title . ': ' . (int)$c->progress_percent . '%' . ($c->completed ? ' &#10003;' : ''), $cr);
 
         $dataText = implode("\n", array_filter([
             "Member: {$name} ({$member->email}), Level: {$member->access_level}",
@@ -269,10 +240,10 @@ PROMPT;
 
         $profile = $daysSince > 14 ? 'Inaktiv seit ' . $daysSince . ' Tagen — Churn-Risiko.' : 'Aktiv — letzter Login vor ' . $daysSince . ' Tag(en).';
         return [
-            'profile'   => $profile,
+            'profile' => $profile,
             'strengths' => [(int)($t->total_chats ?? 0) > 5 ? 'Nutzt KI-Chat aktiv' : 'Registriert'],
-            'risks'     => [$daysSince > 7 ? 'Laengere Inaktivitaet' : 'Keine akuten Risiken'],
-            'actions'   => ['Engagement-Mail senden', 'Zu Kurs einladen'],
+            'risks' => [$daysSince > 7 ? 'Laengere Inaktivitaet' : 'Keine akuten Risiken'],
+            'actions' => ['Engagement-Mail senden', 'Zu Kurs einladen'],
         ];
     }
 }
