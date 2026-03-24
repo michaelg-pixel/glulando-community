@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v2.6
+ * glulando.de — Cron Runner v2.7
+ * v2.7: + Member Engagement (daily) — autonome KI-gesteuerte Member-Aktivierung
  * v2.6: + Space Auto-Reply Post-Queue Fix (Posts mit comment_id=0 werden verarbeitet)
  * v2.5: + Bubble Intelligence (Scheduled Messages, Cache/Analytics/Guard/Budget Cleanup)
  * v2.4: + Bubble Enhanced (Habits, Reports, Vision/TestMode/Escalation Cleanup)
@@ -15,6 +16,7 @@ require_once __DIR__ . '/micro-content-runner.php';
 require_once __DIR__ . '/night-task-cron.php';
 require_once __DIR__ . '/bubble-enhanced-cron.php';
 require_once __DIR__ . '/space-autoreply-post-runner.php';
+require_once __DIR__ . '/member-engagement-cron.php';
 
 use Glulando\Core\Database;
 
@@ -93,6 +95,7 @@ if ($mode === 'daily') {
     echo "  Behavioral Cleanup: {$bClean} alte Eintraege\n";
     runSmartPushCleanup($db);
     scheduleMorningBriefings();
+    runMemberEngagement();
     $oldTasks = $db->execute("DELETE FROM agent_tasks WHERE status IN ('completed','failed') AND completed_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
     echo "  Night-Task Cleanup: {$oldTasks} alte Eintraege\n";
     // v2.4: Bubble Enhanced Daily
@@ -106,6 +109,9 @@ if ($mode === 'daily') {
     runGuardLogCleanup();
     runTokenBudgetCleanup();
     runScheduledMessagesCleanup();
+    // v2.7: Engagement Log Cleanup
+    $engClean = $db->execute("DELETE FROM member_engagement_log WHERE created_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
+    echo "  Engagement Cleanup: {$engClean} alte Eintraege\n";
 }
 
 if ($mode === 'weekly') {
