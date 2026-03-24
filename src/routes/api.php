@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v6.1
+ * glulando.de — Route Loader v6.2
+ * v6.2: + routes-hub.php (Member WhatsApp-Style Hub)
  * v6.1: + routes-ki-editor.php (KI-Editor-Copilot fuer Landing Pages)
  * v6.0: + routes-community-intel-member.php (Community Intelligence Member Routes)
  */
@@ -13,6 +14,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-member-upload.php')($router);
     (require $dir . '/routes-member-actions.php')($router);
     (require $dir . '/routes-community-intel-member.php')($router);
+    (require $dir . '/routes-hub.php')($router);
     (require $dir . '/routes-push.php')($router);
     (require $dir . '/routes-proactive.php')($router);
     (require $dir . '/routes-bubble.php')($router);
