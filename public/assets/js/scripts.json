@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v610",
+  "version": "20260324-v611",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -19,7 +19,6 @@
     "member-sidebar-minimal.js",
     "member-branding.js",
     "member-enhancements.js",
-    "member-dashboard-patch.js",
     "member-engagement.js",
     "member-habits.js",
     "member-offline.js",
@@ -140,6 +139,7 @@
     "member-hub-wa-patch.js",
     "member-hub-wa.js",
     "member-hub-wa-enhance.js",
+    "member-dashboard-patch.js",
     "action-chip-route-guard.js",
     "bw-mobile-scroll-fix.js",
     "bw-reorder.js",
