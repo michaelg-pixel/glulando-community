@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Home Communities Panel v1.3
- * v1.3: Panel als position:fixed am rechten Rand, nicht im Flex-Flow
- * Abhaengig von: admin-home.js
+ * glulando — Admin Home Communities Panel v1.4
+ * v1.4: Edit-Button pro Community, kein margin-right auf ah-wrap
+ * Panel ist position:fixed, page-content bekommt padding-right via CSS
  */
 (function() {
 'use strict';
@@ -37,7 +37,6 @@ setInterval(function() {
 
 function injectPanel() {
     if (document.getElementById('ah-community-panel')) return;
-
     var panel = document.createElement('div');
     panel.id = 'ah-community-panel';
     panel.innerHTML =
@@ -45,10 +44,8 @@ function injectPanel() {
             '<span class="ahc-title">Communities</span>' +
             '<button class="ahc-add-btn" id="ahc-add" title="Neue Community">+</button>' +
         '</div>' +
-        '<div class="ahc-list" id="ahc-list"><div style="padding:20px;text-align:center;opacity:.4;font-size:13px">Lade...</div></div>' +
+        '<div class="ahc-list" id="ahc-list"><div style="padding:20px;text-align:center;opacity:.4;font-size:12px">Lade...</div></div>' +
         '<div class="ahc-footer" id="ahc-footer"></div>';
-
-    // Direkt an body haengen — CSS macht position:fixed right:0
     document.body.appendChild(panel);
 
     document.getElementById('ahc-add')?.addEventListener('click', function() {
@@ -72,8 +69,8 @@ async function loadCommunities() {
         injectContextBadge();
         setGlobalContext();
     } catch(e) {
-        console.error('[communities] API error:', e);
-        if (el) el.innerHTML = '<div class="ahc-error">Fehler: ' + (e.message || 'API nicht erreichbar') + '</div>';
+        console.error('[communities] error:', e);
+        if (el) el.innerHTML = '<div class="ahc-error">' + (e.message || 'Fehler') + '</div>';
     }
 }
 
@@ -81,10 +78,10 @@ function renderList() {
     var el = document.getElementById('ahc-list');
     if (!el) return;
     if (!_communities.length) {
-        el.innerHTML = '<div style="padding:30px 16px;text-align:center;">' +
-            '<div style="font-size:36px;margin-bottom:8px">&#x1F680;</div>' +
-            '<div style="font-size:15px;font-weight:600;margin-bottom:4px">Keine Communities</div>' +
-            '<div style="font-size:13px;opacity:.5">Klicke + um deine erste zu erstellen</div></div>';
+        el.innerHTML = '<div style="padding:24px 12px;text-align:center;">' +
+            '<div style="font-size:32px;margin-bottom:6px">&#x1F680;</div>' +
+            '<div style="font-size:14px;font-weight:600;margin-bottom:3px">Keine Communities</div>' +
+            '<div style="font-size:12px;opacity:.5">Klicke + oben</div></div>';
         return;
     }
     el.innerHTML = _communities.map(function(c) {
@@ -95,6 +92,7 @@ function renderList() {
             : (c.emoji || c.name.charAt(0));
         return '<div class="ahc-item' + (on ? ' active' : '') + '" data-id="' + c.id + '" ' +
             'style="--ahc-color:' + color + '44;--ahc-bg:' + color + (on ? '18' : '08') + '">' +
+            '<button class="ahc-edit-btn" data-edit="' + c.id + '" title="Bearbeiten">&#x270F;&#xFE0F;</button>' +
             '<div class="ahc-avatar" style="background:' + color + (on ? '30' : '15') + '">' + avatar + '</div>' +
             '<div style="flex:1;min-width:0;">' +
                 '<div class="ahc-name">' + H.esc(c.name) + '</div>' +
@@ -109,11 +107,32 @@ function renderList() {
         '</div>';
     }).join('');
 
+    // Klick auf Item = Community wechseln
     el.querySelectorAll('.ahc-item').forEach(function(item) {
-        item.addEventListener('click', function() {
+        item.addEventListener('click', function(e) {
+            // Nicht wenn Edit-Button geklickt
+            if (e.target.closest('.ahc-edit-btn')) return;
             var id = parseInt(item.dataset.id);
             var c = _communities.find(function(x) { return x.id === id; });
             if (c) switchCommunity(c);
+        });
+    });
+
+    // Klick auf Edit-Button = zur Branding-Seite
+    el.querySelectorAll('.ahc-edit-btn').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            var id = parseInt(btn.dataset.edit);
+            var c = _communities.find(function(x) { return x.id === id; });
+            if (!c) return;
+
+            // Erst Community aktivieren, dann zu Branding navigieren
+            if (!_active || _active.id !== id) switchCommunity(c);
+
+            // Zur Branding-Seite navigieren
+            if (typeof Router !== 'undefined') {
+                Router.navigate('/admin/branding');
+            }
         });
     });
 }
