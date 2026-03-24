@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Platform Summary Service v1.0
- * Aggregiert Daten aus ALLEN Plattform-Bereichen fuer den KI-Kontext.
- * Wird vom BubbleChatController in den System-Prompt injiziert,
- * damit die KI auf /admin/home alle Seiten analysieren kann.
+ * glulando.de — Platform Summary Service v1.1
+ * v1.1: KEINE einzelnen Member-Namen mehr — nur aggregierte Zahlen.
+ *       Neue Engagement-Metriken: Churn-Risiko, Aktivitaetsverteilung.
+ * v1.0: Initial
  */
 
 namespace Glulando\Services;
@@ -19,13 +19,11 @@ class PlatformSummaryService
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Liefert einen umfassenden Plattform-Ueberblick als Prompt-Block.
-     */
     public function getSummary(int $wid, int $tenantId): string
     {
         $blocks = [];
         $blocks[] = "=== PLATTFORM-ANALYSE (Live-Daten) ===";
+        $blocks[] = "WICHTIG: Nenne bei Member-Analysen KEINE einzelnen Namen. Nutze nur aggregierte Zahlen (z.B. '12 Members sind seit 14+ Tagen inaktiv'). Gib konkrete Handlungsempfehlungen mit Zahlen. Die Plattform kuemmert sich im Hintergrund bereits mit Push-Nachrichten um Reaktivierung.";
 
         $blocks[] = $this->members($wid, $tenantId);
         $blocks[] = $this->courses($wid);
@@ -40,7 +38,7 @@ class PlatformSummaryService
         $blocks[] = $this->support($wid);
         $blocks[] = $this->creditUsage($wid);
 
-        $blocks[] = "Nutze diese Daten fuer konkrete, datengetriebene Empfehlungen. Nenne echte Zahlen.";
+        $blocks[] = "Nutze diese Daten fuer konkrete, datengetriebene Empfehlungen. Nenne echte Zahlen, keine Namen.";
 
         return implode("\n", array_filter($blocks));
     }
@@ -52,31 +50,28 @@ class PlatformSummaryService
                 "SELECT COUNT(*) as total,
                  SUM(CASE WHEN created_at >= CURDATE() THEN 1 ELSE 0 END) as today,
                  SUM(CASE WHEN created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) as week,
+                 SUM(CASE WHEN last_login_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN 1 ELSE 0 END) as active24h,
                  SUM(CASE WHEN last_login_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) as active7,
-                 SUM(CASE WHEN last_login_at < DATE_SUB(NOW(), INTERVAL 14 DAY) OR last_login_at IS NULL THEN 1 ELSE 0 END) as inactive14
+                 SUM(CASE WHEN last_login_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) AND last_login_at < DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN 1 ELSE 0 END) as active7_not24,
+                 SUM(CASE WHEN (last_login_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND last_login_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)) THEN 1 ELSE 0 END) as cooling7_14,
+                 SUM(CASE WHEN last_login_at < DATE_SUB(NOW(), INTERVAL 14 DAY) OR last_login_at IS NULL THEN 1 ELSE 0 END) as inactive14,
+                 SUM(CASE WHEN last_login_at < DATE_SUB(NOW(), INTERVAL 30 DAY) OR last_login_at IS NULL THEN 1 ELSE 0 END) as inactive30
                  FROM users WHERE tenant_id = ? AND role IN ('member','free')", [$tid]
             );
-            $l = "[MEMBERS] Gesamt: " . (int)($m->total ?? 0) .
-                 " | Neu heute: " . (int)($m->today ?? 0) .
-                 " | Neu 7d: " . (int)($m->week ?? 0) .
-                 " | Aktiv 7d: " . (int)($m->active7 ?? 0) .
-                 " | Inaktiv 14d+: " . (int)($m->inactive14 ?? 0);
 
-            // Letzte 5 Members
-            $recent = $this->db->query(
-                "SELECT name, first_name, email, created_at, last_login_at
-                 FROM users WHERE tenant_id = ? AND role IN ('member','free')
-                 ORDER BY created_at DESC LIMIT 5", [$tid]
-            );
-            if (!empty($recent)) {
-                $names = [];
-                foreach ($recent as $r) {
-                    $n = $r->first_name ?: ($r->name ?: $r->email);
-                    $ago = $r->last_login_at ? $this->timeAgo($r->last_login_at) : 'nie eingeloggt';
-                    $names[] = $n . ' (' . $ago . ')';
-                }
-                $l .= "\nNeueste Members: " . implode(', ', $names);
-            }
+            $total = (int)($m->total ?? 0);
+            $active7 = (int)($m->active7 ?? 0);
+            $activeRate = $total > 0 ? round($active7 / $total * 100) : 0;
+
+            $l = "[MEMBERS] Gesamt: {$total}"
+                . " | Neu heute: " . (int)($m->today ?? 0)
+                . " | Neu 7d: " . (int)($m->week ?? 0)
+                . "\nAktivitaet: Aktiv 24h: " . (int)($m->active24h ?? 0)
+                . " | Aktiv 7d: {$active7} ({$activeRate}%)"
+                . " | Abkuehlend 7-14d: " . (int)($m->cooling7_14 ?? 0)
+                . " | Inaktiv 14d+: " . (int)($m->inactive14 ?? 0)
+                . " | Inaktiv 30d+: " . (int)($m->inactive30 ?? 0);
+
             return $l;
         } catch (\Throwable $e) { return ''; }
     }
@@ -259,17 +254,6 @@ class PlatformSummaryService
                     ": " . (int)$r->spent . " Credits (" . (int)$r->cnt . "x)";
             }
             return implode("\n", $lines);
-        } catch (\Throwable $e) { return ''; }
-    }
-
-    private function timeAgo(string $datetime): string
-    {
-        try {
-            $diff = time() - strtotime($datetime);
-            if ($diff < 60) return 'gerade';
-            if ($diff < 3600) return floor($diff / 60) . 'm';
-            if ($diff < 86400) return floor($diff / 3600) . 'h';
-            return floor($diff / 86400) . 'd';
         } catch (\Throwable $e) { return ''; }
     }
 }
