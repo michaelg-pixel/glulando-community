@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v576",
+  "version": "20260324-v577",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -207,6 +207,7 @@
     "admin-funnels.js",
     "admin-funnel-canvas.js",
     "admin-funnel-title-edit.js",
+    "admin-funnel-context-patch.js",
     "admin-funnel-canvas-nodes-ext.js",
     "admin-funnel-wizard.js",
     "admin-funnel-wizard-ext.js",
