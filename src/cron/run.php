@@ -1,19 +1,15 @@
 <?php
 /**
- * glulando.de — Cron Runner v2.8
+ * glulando.de — Cron Runner v2.9
+ * v2.9: + Content Push Services (Notifications, Webinar Reminders, Recommendations)
  * v2.8: Konsolidiertes Engagement — BehavioralEngine ist jetzt das einzige System.
- *   - MemberEngagementService entfernt (Behavioral deckt alles ab)
- *   - SmartPushRetention reduziert auf Deferred-Reminders only
- *   - Streak + Inaktivitaet laufen ueber Behavioral-Regeln
- * v2.7: + Member Engagement (daily)
- * v2.6: + Space Auto-Reply Post-Queue Fix
- * v2.5: + Bubble Intelligence
  */
 
 require_once __DIR__ . '/micro-content-runner.php';
 require_once __DIR__ . '/night-task-cron.php';
 require_once __DIR__ . '/bubble-enhanced-cron.php';
 require_once __DIR__ . '/space-autoreply-post-runner.php';
+require_once __DIR__ . '/content-push-runner.php';
 
 use Glulando\Core\Database;
 
@@ -76,6 +72,8 @@ if ($mode === 'hourly') {
     runDeferredReminders($db);
     runMicroContent();
     runNightTasks();
+    runContentNotifications();
+    runWebinarReminders();
 }
 
 if ($mode === 'daily') {
@@ -86,6 +84,7 @@ if ($mode === 'daily') {
     checkFalAiBalance($db);
     cleanupTelephonyData($db);
     runFunnelAnalysis();
+    runContentRecommendations();
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
@@ -121,7 +120,6 @@ function runSmartPushQueue(): void
     } catch (\Throwable $e) { echo "  SmartPush Error: " . $e->getMessage() . "\n"; }
 }
 
-/** v2.8: Nur noch Deferred-Reminders (Streak + Inaktivitaet ueber Behavioral) */
 function runDeferredReminders(Database $db): void
 {
     $push = new \Glulando\Services\SmartPushService();
