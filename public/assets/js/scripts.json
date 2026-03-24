@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v588",
+  "version": "20260324-v589",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -83,6 +83,9 @@
     "member-agent-context.js",
     "member-agent-vision.js",
     "member-bubble-actions.js",
+    "bubble-va-context.js",
+    "bubble-va-actions.js",
+    "bubble-va-integration.js",
     "core-intent-router.js",
     "intent-utils.js",
     "core-intent-handlers.js",
