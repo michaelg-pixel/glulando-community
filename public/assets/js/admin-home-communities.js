@@ -1,6 +1,7 @@
 /**
- * glulando — Admin Home Communities Panel v1.6
- * v1.6: FIX — Context-Badge UEBER #ah-msgs, nicht drin (zerstoerte :first-child Selector vom Greeting)
+ * glulando — Admin Home Communities Panel v1.7
+ * v1.7: switchCommunity ruft POST /admin/switch-context auf (server-seitig!)
+ *       Sidebar-Stats aktualisieren sich nach Switch
  */
 (function() {
 'use strict';
@@ -65,9 +66,17 @@ async function loadCommunities() {
     try {
         var data = await API.get('/admin/communities');
         _communities = data?.communities || [];
-        if (!_active && _communities.length) {
-            var cw = (typeof State !== 'undefined' && State.webapp) ? State.webapp.id : null;
-            _active = _communities.find(function(c) { return c.id == cw; }) || _communities[0];
+        var activeWid = data?.active_webapp_id;
+
+        if (_communities.length) {
+            // Aktive Community: Server-Wert hat Vorrang
+            if (activeWid) {
+                _active = _communities.find(function(c) { return c.id == activeWid; });
+            }
+            if (!_active) {
+                var cw = (typeof State !== 'undefined' && State.webapp) ? State.webapp.id : null;
+                _active = _communities.find(function(c) { return c.id == cw; }) || _communities[0];
+            }
         }
         renderList(); renderFooter(); injectContextBadge(); setGlobalContext();
     } catch(e) {
@@ -97,14 +106,20 @@ function renderList() {
         item.addEventListener('click', function(e) {
             if (e.target.closest('.ahc-edit-btn')) return;
             var c = _communities.find(function(x){return x.id===parseInt(item.dataset.id);});
-            if (c) switchCommunity(c);
+            if (c && (!_active || _active.id !== c.id)) switchCommunity(c);
         });
     });
     el.querySelectorAll('.ahc-edit-btn').forEach(function(btn) {
         btn.addEventListener('click', function(e) {
             e.stopPropagation();
             var c = _communities.find(function(x){return x.id===parseInt(btn.dataset.edit);});
-            if (c) { switchCommunity(c); if(typeof Router!=='undefined') Router.navigate('/admin/branding'); }
+            if (c) {
+                // Erst switchen, dann Branding oeffnen
+                var doNav = function() { if(typeof Router!=='undefined') Router.navigate('/admin/branding'); };
+                if (!_active || _active.id !== c.id) {
+                    switchCommunity(c).then(doNav);
+                } else { doNav(); }
+            }
         });
     });
 }
@@ -117,10 +132,6 @@ function renderFooter() {
     el.innerHTML = '<div class="ahc-stats-card"><div class="ahc-stats-label">'+H.esc((_active.emoji||'')+' '+_active.name)+'</div><div class="ahc-stats-grid"><div><div class="ahc-stat-val">'+(_active.member_count||0)+'</div><div class="ahc-stat-lbl">Members</div></div><div><div class="ahc-stat-val" style="color:#22c55e">'+bs+'</div><div class="ahc-stat-lbl">Credits</div></div></div></div>';
 }
 
-/**
- * KRITISCH: Badge wird VOR #ah-msgs eingefuegt, NICHT als Kind darin.
- * Sonst zerstoert es den :first-child Selector den greeting-patch braucht.
- */
 function injectContextBadge() {
     if (!_active) return;
     var msgs = document.getElementById('ah-msgs'); if (!msgs) return;
@@ -129,23 +140,60 @@ function injectContextBadge() {
     var b = document.createElement('div'); b.id = 'ahc-badge'; b.className = 'ahc-context-badge';
     b.style.cssText = 'background:'+color+'18;border:1px solid '+color+'44;color:'+color+';margin:8px 20px 0';
     b.textContent = (_active.emoji||'')+' Kontext: '+_active.name;
-    // VOR #ah-msgs einfuegen, nicht drin!
     msgs.parentNode.insertBefore(b, msgs);
 }
 
-function switchCommunity(c) {
-    _active = c; renderList(); renderFooter(); injectContextBadge(); setGlobalContext();
-    window.dispatchEvent(new CustomEvent('community-switch',{detail:{webapp_id:c.id,community:c}}));
+/** KERN: Server-seitiger Context-Switch */
+async function switchCommunity(c) {
+    // 1. Server informieren — ab jetzt liefern ALLE APIs Daten dieser Community
+    try {
+        await API.post('/admin/switch-context', { webapp_id: c.id });
+    } catch(e) {
+        console.error('[switch] API error:', e);
+        if (typeof Toast !== 'undefined') Toast.error('Switch fehlgeschlagen');
+        return;
+    }
+
+    // 2. Lokalen State aktualisieren
+    _active = c;
+    window.__activeWebappId = c.id;
+    window.__activeCommunity = c;
+    if (typeof State !== 'undefined' && State.webapp) State.webapp.id = c.id;
+
+    // 3. UI aktualisieren
+    renderList();
+    renderFooter();
+    injectContextBadge();
+    setGlobalContext();
+    updateSidebarStats(c);
+
+    // 4. Chat neu laden (community-switch Event)
+    window.dispatchEvent(new CustomEvent('community-switch', { detail: { webapp_id: c.id, community: c } }));
+
+    return Promise.resolve();
 }
 
 function setGlobalContext() {
     if (!_active) return;
-    window.__activeWebappId = _active.id;
-    window.__activeCommunity = _active;
     var t = document.getElementById('ah-title');
-    if (t) { var base=(typeof BubbleAgent!=='undefined'&&BubbleAgent.coach?.name)||'KI-Assistent'; t.innerHTML=H.esc(base)+' <span style="font-weight:400;font-size:12px;opacity:.5">&middot; '+H.esc(_active.name)+'</span>'; }
+    if (t) {
+        var base = (typeof BubbleAgent!=='undefined'&&BubbleAgent.coach?.name)||'KI-Assistent';
+        t.innerHTML = H.esc(base)+' <span style="font-weight:400;font-size:12px;opacity:.5">&middot; '+H.esc(_active.name)+'</span>';
+    }
+}
+
+/** Sidebar Stats (Credits, Members) aktualisieren */
+function updateSidebarStats(c) {
+    // Credits-Box
+    var creditsEls = document.querySelectorAll('.stat-value, .credits-value');
+    // Members-Box (suche nach dem Text)
+    var statBoxes = document.querySelectorAll('[style*="text-align:center"]');
+    // Einfacher Ansatz: Members-Zahl im Stats-Grid
+    var membersEl = document.getElementById('ah-stat-members');
+    if (membersEl) membersEl.textContent = c.member_count || 0;
 }
 
 window.__ahcReload = loadCommunities;
 window.__ahcGetActive = function(){return _active;};
+window.__ahcSwitch = switchCommunity;
 })();
