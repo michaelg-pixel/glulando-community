@@ -1,5 +1,7 @@
 /**
- * glulando — Intent Handlers v2.1
+ * glulando — Intent Handlers v2.2
+ * v2.2: FIX — Navigation ueberspringen wenn User BEREITS auf Zielseite ist.
+ *       Analyse-Nachrichten ("Analysiere meine Members") fallen jetzt an KI durch.
  * v2.1: Navigation-Fix: V_SHOW-Verben ueberschreiben isQ-Sperre
  *       "Kannst du mir die Push-Seite oeffnen" → navigiert jetzt korrekt
  * v2.0: Komplett auf IU (IntentUtils) umgestellt.
@@ -84,6 +86,7 @@ IntentRouter.register('commands', 80,
 
 // ══════════════════════════════════════════
 // PRIO 40: Navigation — Admin + Member
+// v2.2: Wenn User bereits auf Zielseite → skip (an KI weiterleiten)
 // v2.1: V_SHOW-Verben ueberschreiben isQ + Token-Laenge-Sperre
 // ══════════════════════════════════════════
 IntentRouter.register('navigation', 40,
@@ -92,10 +95,10 @@ IntentRouter.register('navigation', 40,
 
         // Actions/Wizards nicht als Navigation matchen
         if(IU.hasAny(toks, IU.V_DELETE.concat(IU.O_PIN, IU.O_UNPIN))) return null;
-        // V_CREATE nur blockieren wenn KEIN V_SHOW dabei ("erstelle" ≠ "oeffne die Seite wo ich erstellen kann")
+        // V_CREATE nur blockieren wenn KEIN V_SHOW dabei
         if(IU.hasAny(toks, IU.V_CREATE) && !IU.hasAny(toks, IU.V_SHOW)) return null;
 
-        // v2.1: Wenn V_SHOW-Verb vorhanden → Navigation hat Vorrang (auch bei Frage-Syntax)
+        // v2.1: Wenn V_SHOW-Verb vorhanden → Navigation hat Vorrang
         var hasNavVerb = IU.hasAny(toks, IU.V_SHOW) || IU.hasAny(toks, ['seite','bereich','menue','panel']);
         if(!hasNavVerb){
             if(IU.isQ(text)) return null;
@@ -104,15 +107,22 @@ IntentRouter.register('navigation', 40,
 
         var isAdmin = role === 'admin' || role === 'superadmin';
         var routes = isAdmin ? ADMIN_ROUTES.concat(SHARED_ROUTES) : MEMBER_ROUTES.concat(SHARED_ROUTES);
+        var curPath = location.pathname;
 
         for(var i=0;i<routes.length;i++){
             var r = routes[i];
             for(var j=0;j<r[0].length;j++){
                 var kw = r[0][j];
+                var matched = false;
                 if(kw.length < 5){
-                    if(new RegExp('\\b'+kw.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b').test(n)) return {type:'route', to:r[1]};
+                    matched = new RegExp('\\b'+kw.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b').test(n);
                 } else {
-                    if(n.indexOf(kw)!==-1) return {type:'route', to:r[1]};
+                    matched = n.indexOf(kw) !== -1;
+                }
+                if(matched){
+                    // v2.2: Nicht navigieren wenn User bereits auf dieser Seite ist
+                    if(curPath === r[1] || curPath.startsWith(r[1] + '/')) break;
+                    return {type:'route', to:r[1]};
                 }
             }
         }
@@ -202,5 +212,5 @@ IntentRouter.register('wizards', 30,
     async function(){ return false; }
 );
 
-console.log('[IntentHandlers] v2.1 — Nav-Fix, '+IntentRouter.getHandlers().length+' Handler');
+console.log('[IntentHandlers] v2.2 — Already-on-page fix, '+IntentRouter.getHandlers().length+' Handler');
 })();
