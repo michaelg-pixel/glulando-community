@@ -1,8 +1,7 @@
 /**
  * member-hub-wa.js — WhatsApp-Style Hub fuer /dashboard
- * v2.0: Unified Channels (Spaces + Chats) im Chats-Tab
- *       Spaces-Tab → Feed-Tab
- * 20260324-v002
+ * v2.1: Fallback — nutzt /spaces + /chat-rooms statt /hub/channels
+ * 20260324-v003
  */
 (function(){
 if(typeof Router==='undefined')return;
@@ -34,10 +33,6 @@ Router.add('/dashboard', async function HubWA(_, el){
                         '<button class="wa-icon-btn" onclick="Router.navigate(\'/settings\')">&#9881;</button>' +
                     '</div>' +
                 '</div>' +
-                '<div class="wa-search" onclick="_waSearch()">' +
-                    '<span class="wa-search-icon">&#128269;</span>' +
-                    '<span class="wa-search-text">Suchen...</span>' +
-                '</div>' +
             '</div>' +
             '<div class="wa-tabs" id="wa-tabs">' +
                 '<button class="wa-tab wa-tab-active" data-tab="chats">&#128172; Chats</button>' +
@@ -56,214 +51,189 @@ Router.add('/dashboard', async function HubWA(_, el){
         _tab = btn.dataset.tab;
         document.querySelectorAll('.wa-tab').forEach(function(t){ t.classList.remove('wa-tab-active'); });
         btn.classList.add('wa-tab-active');
+        _loaded[_tab] = null;
         _loadTab(_tab);
     });
 
     var fw = document.getElementById('ba-feature-wrap'); if(fw) fw.style.display='none';
     var bt = document.querySelector('.bubble-toggle'); if(bt) bt.style.display='none';
-
     _loadTab('chats');
 }, { auth: true });
-
-/* ── Tab Loader ─────────────────────────── */
 
 async function _loadTab(tab){
     var el = document.getElementById('wa-content');
     if(!el) return;
-    if(_loaded[tab]) { el.innerHTML = _loaded[tab]; _bindChannelClicks(el); return; }
+    if(_loaded[tab]) { el.innerHTML = _loaded[tab]; _bind(el); return; }
     el.innerHTML = '<div class="wa-loading"><span></span><span></span><span></span></div>';
-
     if(tab==='chats') await _loadChannels(el);
     else if(tab==='feed') await _loadFeed(el);
     else if(tab==='kurse') await _loadKurse(el);
     else if(tab==='coach') _loadCoach(el);
 }
 
-/* ── Unified Channels: Spaces + DMs + Gruppen ── */
-
+/* ── Unified Channels: /spaces + /chat-rooms parallel ── */
 async function _loadChannels(el){
-    var data = await API.get('/hub/channels').catch(function(){ return null; });
-    var channels = data?.channels || [];
+    var results = await Promise.all([
+        API.get('/spaces').catch(function(){ return null; }),
+        API.get('/chat-rooms').catch(function(){ return null; })
+    ]);
 
-    if(!channels.length){
-        var html = '<div class="wa-empty">&#128172;<br>Noch keine Kanaele.<br><small>Tritt einem Space bei oder starte einen Chat!</small></div>';
-        el.innerHTML = html;
-        _loaded['chats'] = html;
-        return;
+    var spaces = results[0]?.spaces || [];
+    var rooms = results[1]?.rooms || [];
+    var items = [];
+
+    spaces.forEach(function(s){
+        items.push({
+            id: s.id, type: 'space', name: s.name || 'Space',
+            icon: s.icon || '&#128101;', image: s.image_url,
+            desc: s.description || '', members: s.member_count || s.post_count || 0,
+            last: null, time: null, unread: 0,
+            route: '/spaces/' + s.id
+        });
+    });
+
+    rooms.forEach(function(r){
+        var name = r.type === 'dm' ? (r.partner?.name || 'Chat') : (r.emoji || r.avatar_emoji || '') + ' ' + (r.name || 'Gruppe');
+        items.push({
+            id: r.id, type: r.type === 'dm' ? 'dm' : 'group',
+            name: name.trim(), icon: null,
+            image: r.type === 'dm' ? r.partner?.avatar_url : null,
+            desc: '', members: r.member_count || 0,
+            last: r.last_message || null,
+            sender: r.last_sender ? r.last_sender.split(' ')[0] : null,
+            time: r.last_message_at, unread: r.unread || 0,
+            route: '/messages/' + r.id
+        });
+    });
+
+    /* Sort: items with last activity first */
+    items.sort(function(a, b){
+        var at = a.time ? new Date(a.time).getTime() : 0;
+        var bt = b.time ? new Date(b.time).getTime() : 0;
+        return bt - at;
+    });
+
+    if(!items.length){
+        var h = '<div class="wa-empty">&#128172;<br>Noch keine Kanaele.<br><small>Spaces und Chats erscheinen hier</small></div>';
+        el.innerHTML = h; _loaded['chats'] = h; return;
     }
 
     var html = '';
-    channels.forEach(function(ch){
-        var isSpace = ch.channel_type === 'space';
-        var isDM = ch.type === 'dm';
-        var route = isSpace ? '/spaces/' + ch.id : '/messages/' + ch.id;
-
+    items.forEach(function(ch){
         var avatar;
-        if(isDM && ch.partner_avatar){
-            avatar = '<img src="'+H.esc(ch.partner_avatar)+'" class="wa-item-avatar">';
-        } else if(isSpace && ch.image_url){
-            avatar = '<img src="'+H.esc(ch.image_url)+'" class="wa-item-avatar">';
+        if(ch.image){
+            avatar = '<img src="'+H.esc(ch.image)+'" class="wa-item-avatar">';
+        } else if(ch.icon){
+            var cls = ch.type === 'space' ? 'wa-avatar-space' : 'wa-avatar-placeholder';
+            avatar = '<div class="wa-item-avatar '+cls+'">'+ch.icon+'</div>';
         } else {
-            var ic = ch.icon || (isSpace ? '&#128101;' : isDM ? '&#128100;' : '&#128101;');
-            var cls = isSpace ? 'wa-avatar-space' : 'wa-avatar-placeholder';
-            avatar = '<div class="wa-item-avatar '+cls+'">'+ic+'</div>';
+            var letter = (ch.name || '?').charAt(0).toUpperCase();
+            avatar = '<div class="wa-item-avatar wa-avatar-placeholder">'+letter+'</div>';
         }
 
-        var cname = ch.name || (isDM ? 'Chat' : 'Kanal');
         var badge = '';
-        if(isSpace) badge = '<span class="wa-ch-badge wa-ch-space">Space</span>';
-        else if(ch.type === 'group') badge = '<span class="wa-ch-badge wa-ch-group">Gruppe</span>';
+        if(ch.type==='space') badge = '<span class="wa-ch-badge wa-ch-space">Space</span>';
+        else if(ch.type==='group') badge = '<span class="wa-ch-badge wa-ch-group">Gruppe</span>';
 
         var preview = '';
-        if(ch.last_message){
-            var sender = ch.last_sender ? ch.last_sender.split(' ')[0] + ': ' : '';
-            preview = sender + (ch.last_message || '').substring(0, 50);
+        if(ch.last){
+            preview = (ch.sender ? ch.sender + ': ' : '') + ch.last.substring(0,50);
+        } else if(ch.type==='space'){
+            preview = ch.desc.substring(0,50) || 'Beitraege ansehen';
         } else {
-            preview = isSpace ? (ch.description||'').substring(0,50) || 'Noch keine Beitraege' : 'Noch keine Nachrichten';
+            preview = 'Noch keine Nachrichten';
         }
 
-        var time = ch.last_message_at ? _timeAgo(ch.last_message_at) : '';
-        var unread = parseInt(ch.unread_count) || 0;
+        var time = ch.time ? _timeAgo(ch.time) : '';
+        var unread = ch.unread || 0;
 
-        html += '<div class="wa-item wa-channel" data-route="'+route+'" data-type="'+(ch.channel_type||'')+'" data-id="'+ch.id+'">' +
+        html += '<div class="wa-item wa-channel" data-route="'+ch.route+'">' +
             avatar +
             '<div class="wa-item-body">' +
-                '<div class="wa-item-row"><span class="wa-item-name">'+H.esc(cname)+' '+badge+'</span><span class="wa-item-time'+(unread?' wa-green':'')+'">'+time+'</span></div>' +
+                '<div class="wa-item-row"><span class="wa-item-name">'+H.esc(ch.name)+' '+badge+'</span><span class="wa-item-time'+(unread?' wa-green':'')+'">'+time+'</span></div>' +
                 '<div class="wa-item-row"><span class="wa-item-msg">'+H.esc(preview)+'</span>'+(unread?'<span class="wa-badge">'+unread+'</span>':'')+'</div>' +
             '</div></div>';
     });
 
     el.innerHTML = html;
     _loaded['chats'] = html;
-    _bindChannelClicks(el);
+    _bind(el);
 }
 
-function _bindChannelClicks(el){
+function _bind(el){
     el.querySelectorAll('.wa-channel').forEach(function(item){
-        if(item.dataset.bound) return;
-        item.dataset.bound = '1';
-        item.onclick = function(){
-            if(item.dataset.type === 'space'){
-                API.post('/hub/space-seen/' + item.dataset.id).catch(function(){});
-            }
-            Router.navigate(item.dataset.route);
-        };
+        if(item.dataset.b) return; item.dataset.b='1';
+        item.onclick = function(){ Router.navigate(item.dataset.route); };
     });
 }
-
-/* ── Feed (ehemals Spaces-Tab) ────────────── */
 
 async function _loadFeed(el){
     var data = await API.get('/feed?page=1&limit=15').catch(function(){ return null; });
     var posts = data?.posts || [];
-
     if(!posts.length){
-        var html = '<div class="wa-empty">&#128240;<br>Noch keine Beitraege im Feed.</div>';
-        el.innerHTML = html; _loaded['feed'] = html; return;
+        var h = '<div class="wa-empty">&#128240;<br>Noch keine Beitraege.</div>';
+        el.innerHTML = h; _loaded['feed'] = h; return;
     }
-
     var html = '';
     posts.forEach(function(p){
-        var author = p.author?.name || '?';
-        var initial = author.charAt(0).toUpperCase();
-        var time = p.created_at ? _timeAgo(p.created_at) : '';
-        var preview = (p.content || '').substring(0, 80);
-        var comments = p.comments_count || 0;
-        var likes = p.likes_count || 0;
-        var stats = '';
-        if(likes || comments) stats = '<div class="wa-item-row" style="margin-top:2px"><span class="wa-feed-stats">'+(likes?'&#10084; '+likes+' ':'')+(comments?'&#128172; '+comments:'')+'</span></div>';
-
+        var a = p.author?.name || '?', i = a.charAt(0).toUpperCase();
+        var t = p.created_at ? _timeAgo(p.created_at) : '';
+        var pr = (p.content||'').substring(0,80);
+        var c = p.comments_count||0, l = p.likes_count||0;
         html += '<div class="wa-item" onclick="Router.navigate(\'/posts/'+p.id+'\')">' +
-            '<div class="wa-item-avatar wa-avatar-placeholder">'+initial+'</div>' +
+            '<div class="wa-item-avatar wa-avatar-placeholder">'+i+'</div>' +
             '<div class="wa-item-body">' +
-                '<div class="wa-item-row"><span class="wa-item-name">'+H.esc(author)+'</span><span class="wa-item-time">'+time+'</span></div>' +
-                '<div class="wa-item-row"><span class="wa-item-msg">'+H.esc(preview)+'</span></div>' +
-                stats +
+                '<div class="wa-item-row"><span class="wa-item-name">'+H.esc(a)+'</span><span class="wa-item-time">'+t+'</span></div>' +
+                '<div class="wa-item-row"><span class="wa-item-msg">'+H.esc(pr)+'</span></div>' +
+                (l||c?'<div class="wa-item-row" style="margin-top:2px"><span class="wa-feed-stats">'+(l?'&#10084; '+l+' ':'')+(c?'&#128172; '+c:'')+'</span></div>':'') +
             '</div></div>';
     });
-
-    el.innerHTML = html;
-    _loaded['feed'] = html;
+    el.innerHTML = html; _loaded['feed'] = html;
 }
-
-/* ── Kurse ────────────────────────────────── */
 
 async function _loadKurse(el){
     var data = await API.get('/courses/my/progress').catch(function(){ return null; });
     var list = data?.courses || data?.progress || [];
     if(!Array.isArray(list)) list = [];
-    if(!list.length){
-        var all = await API.get('/courses').catch(function(){ return null; });
-        list = all?.courses || [];
-    }
+    if(!list.length){ var all = await API.get('/courses').catch(function(){return null;}); list = all?.courses || []; }
+    if(!list.length){ el.innerHTML = '<div class="wa-empty">&#128218;<br>Keine Kurse.</div>'; return; }
     var html = '';
-    if(!list.length){
-        html = '<div class="wa-empty">&#128218;<br>Noch keine Kurse verfuegbar.</div>';
-    } else {
-        list.forEach(function(c){
-            var pct = Math.round(c.progress_percent||c.progress_pct||0);
-            html += '<div class="wa-item" onclick="Router.navigate(\'/courses/'+c.id+'\')">' +
-                (c.thumbnail_url ? '<img src="'+H.esc(c.thumbnail_url)+'" class="wa-item-avatar wa-thumb">' : '<div class="wa-item-avatar wa-avatar-space">&#128218;</div>') +
-                '<div class="wa-item-body">' +
-                    '<div class="wa-item-row"><span class="wa-item-name">'+H.esc(c.title||'Kurs')+'</span><span class="wa-item-time">'+pct+'%</span></div>' +
-                    '<div class="wa-progress"><div class="wa-progress-bar" style="width:'+pct+'%"></div></div>' +
-                '</div></div>';
-        });
-    }
+    list.forEach(function(c){
+        var p = Math.round(c.progress_percent||c.progress_pct||0);
+        html += '<div class="wa-item" onclick="Router.navigate(\'/courses/'+c.id+'\')">' +
+            (c.thumbnail_url?'<img src="'+H.esc(c.thumbnail_url)+'" class="wa-item-avatar wa-thumb">':'<div class="wa-item-avatar wa-avatar-space">&#128218;</div>') +
+            '<div class="wa-item-body"><div class="wa-item-row"><span class="wa-item-name">'+H.esc(c.title||'Kurs')+'</span><span class="wa-item-time">'+p+'%</span></div>' +
+            '<div class="wa-progress"><div class="wa-progress-bar" style="width:'+p+'%"></div></div></div></div>';
+    });
     el.innerHTML = html; _loaded['kurse'] = html;
 }
 
-/* ── Coach ────────────────────────────────── */
-
 function _loadCoach(el){
-    var coachName = 'KI-Coach';
-    if(typeof BubbleAgent!=='undefined' && BubbleAgent.coach?.name) coachName = BubbleAgent.coach.name;
+    var cn = 'KI-Coach';
+    if(typeof BubbleAgent!=='undefined'&&BubbleAgent.coach?.name) cn = BubbleAgent.coach.name;
     el.innerHTML =
         '<div class="wa-coach">' +
-            '<div class="wa-coach-avatar">' +
-                (typeof BubbleAgent!=='undefined'&&BubbleAgent.coach?.avatar ? '<img src="'+H.esc(BubbleAgent.coach.avatar)+'" style="width:100%;height:100%;border-radius:50%;object-fit:cover">' : '&#129302;') +
-            '</div>' +
-            '<div class="wa-coach-name">'+H.esc(coachName)+'</div>' +
+            '<div class="wa-coach-avatar">'+(typeof BubbleAgent!=='undefined'&&BubbleAgent.coach?.avatar?'<img src="'+H.esc(BubbleAgent.coach.avatar)+'" style="width:100%;height:100%;border-radius:50%;object-fit:cover">':'&#129302;')+'</div>' +
+            '<div class="wa-coach-name">'+H.esc(cn)+'</div>' +
             '<div class="wa-coach-sub">Frag mich alles!</div>' +
             '<div class="wa-coach-chips" id="wa-coach-chips">' +
                 '<button class="wa-chip" data-r="/chat">&#128172; Chat starten</button>' +
-                '<button class="wa-chip" data-r="/courses">&#128218; Meine Kurse</button>' +
+                '<button class="wa-chip" data-r="/courses">&#128218; Kurse</button>' +
                 '<button class="wa-chip" data-r="/feed">&#128101; Community</button>' +
             '</div>' +
-            '<div class="wa-coach-input">' +
-                '<input id="wa-coach-msg" placeholder="Nachricht an '+H.esc(coachName)+'..." autocomplete="off">' +
-                '<button id="wa-coach-send">&#10148;</button>' +
-            '</div>' +
+            '<div class="wa-coach-input"><input id="wa-coach-msg" placeholder="Nachricht..." autocomplete="off"><button id="wa-coach-send">&#10148;</button></div>' +
         '</div>';
     document.getElementById('wa-coach-send')?.addEventListener('click', function(){ _sendCoach(); });
     document.getElementById('wa-coach-msg')?.addEventListener('keydown', function(e){ if(e.key==='Enter') _sendCoach(); });
     document.getElementById('wa-coach-chips')?.addEventListener('click', function(e){
         var btn = e.target.closest('.wa-chip');
-        if(btn && btn.dataset.r) Router.navigate(btn.dataset.r);
+        if(btn&&btn.dataset.r) Router.navigate(btn.dataset.r);
     });
 }
 
-function _sendCoach(){
-    var inp = document.getElementById('wa-coach-msg');
-    var msg = inp?.value?.trim();
-    if(!msg) return;
-    try{ sessionStorage.setItem('gl_coach_msg', msg); }catch(_){}
-    Router.navigate('/chat');
-}
-
+function _sendCoach(){ var inp=document.getElementById('wa-coach-msg'),msg=inp?.value?.trim(); if(!msg)return; try{sessionStorage.setItem('gl_coach_msg',msg);}catch(_){} Router.navigate('/chat'); }
 function _waSearch(){ Toast?.info?.('Suche kommt bald!'); }
-
-function _timeAgo(d){
-    if(!d) return '';
-    var diff = (Date.now() - new Date(d).getTime()) / 1000;
-    if(diff<60) return 'jetzt';
-    if(diff<3600) return Math.floor(diff/60)+'m';
-    if(diff<86400) return Math.floor(diff/3600)+'h';
-    if(diff<604800) return Math.floor(diff/86400)+'d';
-    return new Date(d).toLocaleDateString('de-DE',{day:'2-digit',month:'short'});
-}
-
-/* ── CSS ──────────────────────────────────── */
+function _timeAgo(d){ if(!d)return''; var x=(Date.now()-new Date(d).getTime())/1000; if(x<60)return'jetzt'; if(x<3600)return Math.floor(x/60)+'m'; if(x<86400)return Math.floor(x/3600)+'h'; if(x<604800)return Math.floor(x/86400)+'d'; return new Date(d).toLocaleDateString('de-DE',{day:'2-digit',month:'short'}); }
 
 function _injectCSS(){
     if(document.getElementById('wa-hub-css')) return;
@@ -272,12 +242,9 @@ function _injectCSS(){
         '.wa-hub{display:flex;flex-direction:column;height:calc(100vh - 56px);height:calc(100dvh - 56px);overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}',
         '.wa-header{padding:16px 16px 10px;flex-shrink:0}',
         '.dark .wa-header{background:rgba(10,15,25,.6)}body:not(.dark) .wa-header{background:#f8fafc}',
-        '.wa-header-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}',
+        '.wa-header-top{display:flex;justify-content:space-between;align-items:center}',
         '.wa-header-greet{font-size:22px;font-weight:700}.dark .wa-header-greet{color:#fff}body:not(.dark) .wa-header-greet{color:#1e293b}',
         '.wa-icon-btn{background:none;border:none;font-size:20px;cursor:pointer;padding:6px;border-radius:50%}.dark .wa-icon-btn{color:#8696a0}body:not(.dark) .wa-icon-btn{color:#64748b}',
-        '.wa-search{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:22px;cursor:pointer}',
-        '.dark .wa-search{background:rgba(255,255,255,.06)}body:not(.dark) .wa-search{background:#fff;border:1px solid #e2e8f0}',
-        '.wa-search-icon{font-size:16px;opacity:.5}.wa-search-text{font-size:14px;opacity:.4}',
         '.wa-tabs{display:flex;flex-shrink:0;border-bottom:1px solid rgba(255,255,255,.06);overflow-x:auto;-webkit-overflow-scrolling:touch}',
         'body:not(.dark) .wa-tabs{border-color:#e2e8f0}',
         '.wa-tab{flex:1;padding:12px 8px;font-size:13px;font-weight:600;border:none;background:none;cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap;transition:all .2s}',
@@ -301,11 +268,9 @@ function _injectCSS(){
         '.wa-green{color:#25D366!important}',
         '.wa-item-msg{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dark .wa-item-msg{color:#8696a0}body:not(.dark) .wa-item-msg{color:#64748b}',
         '.wa-badge{background:#25D366;color:#111;font-size:11px;font-weight:800;padding:2px 7px;border-radius:10px;flex-shrink:0}',
-        '.wa-meta{font-size:12px;opacity:.5;flex-shrink:0}',
         '.wa-progress{height:4px;border-radius:2px;margin-top:6px}.dark .wa-progress{background:rgba(255,255,255,.08)}body:not(.dark) .wa-progress{background:#e2e8f0}',
         '.wa-progress-bar{height:100%;border-radius:2px;background:#25D366;transition:width .3s}',
         '.wa-empty{text-align:center;padding:60px 20px;font-size:16px;line-height:1.8;opacity:.5}',
-        '.wa-link{color:#25D366;text-decoration:none;font-weight:600}',
         '.wa-coach{display:flex;flex-direction:column;align-items:center;padding:40px 20px 20px;text-align:center}',
         '.wa-coach-avatar{width:80px;height:80px;border-radius:50%;font-size:40px;display:flex;align-items:center;justify-content:center;margin-bottom:16px}',
         '.dark .wa-coach-avatar{background:rgba(37,211,102,.15)}body:not(.dark) .wa-coach-avatar{background:#dcfce7}',
@@ -335,16 +300,7 @@ function _injectCSS(){
 }
 
 window._waSearch = _waSearch;
-
 var _wasHub = false;
-setInterval(function(){
-    var on = location.pathname === '/dashboard';
-    if(!on && _wasHub){
-        var fw = document.getElementById('ba-feature-wrap'); if(fw) fw.style.display='';
-        var bt = document.querySelector('.bubble-toggle'); if(bt) bt.style.display='';
-        var pc = document.getElementById('page-content'); if(pc) pc.style.cssText='';
-    }
-    _wasHub = on;
-}, 300);
+setInterval(function(){ var on = location.pathname==='/dashboard'; if(!on&&_wasHub){ var fw=document.getElementById('ba-feature-wrap');if(fw)fw.style.display=''; var bt=document.querySelector('.bubble-toggle');if(bt)bt.style.display=''; } _wasHub=on; },300);
 
 })();
