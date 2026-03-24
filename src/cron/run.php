@@ -1,22 +1,19 @@
 <?php
 /**
- * glulando.de — Cron Runner v2.7
- * v2.7: + Member Engagement (daily) — autonome KI-gesteuerte Member-Aktivierung
- * v2.6: + Space Auto-Reply Post-Queue Fix (Posts mit comment_id=0 werden verarbeitet)
- * v2.5: + Bubble Intelligence (Scheduled Messages, Cache/Analytics/Guard/Budget Cleanup)
- * v2.4: + Bubble Enhanced (Habits, Reports, Vision/TestMode/Escalation Cleanup)
- * v2.3: + Night Tasks (hourly) + Morning Briefings (daily)
- * v2.2: + Smart Push Queue (minutely) + Streak/Inaktivitaet/Deferred (hourly) + Context Cleanup (daily)
- * v2.1: + Funnel Traffic Billing (hourly)
- * v2.0: + Funnel Analysis (daily)
- * v1.9: + Behavioral AI Engine (hourly), + cleanup (daily)
+ * glulando.de — Cron Runner v2.8
+ * v2.8: Konsolidiertes Engagement — BehavioralEngine ist jetzt das einzige System.
+ *   - MemberEngagementService entfernt (Behavioral deckt alles ab)
+ *   - SmartPushRetention reduziert auf Deferred-Reminders only
+ *   - Streak + Inaktivitaet laufen ueber Behavioral-Regeln
+ * v2.7: + Member Engagement (daily)
+ * v2.6: + Space Auto-Reply Post-Queue Fix
+ * v2.5: + Bubble Intelligence
  */
 
 require_once __DIR__ . '/micro-content-runner.php';
 require_once __DIR__ . '/night-task-cron.php';
 require_once __DIR__ . '/bubble-enhanced-cron.php';
 require_once __DIR__ . '/space-autoreply-post-runner.php';
-require_once __DIR__ . '/member-engagement-cron.php';
 
 use Glulando\Core\Database;
 
@@ -39,7 +36,7 @@ if ($mode === 'minutely') {
     runSpaceAutoReplyPosts();
     runSmartPushQueue();
     runHabitReminders();
-    runScheduledMessages(); // v2.5
+    runScheduledMessages();
 }
 
 if ($mode === 'hourly') {
@@ -76,7 +73,7 @@ if ($mode === 'hourly') {
     runSpaceAutoReplyPosts();
     runBehavioralEngine();
     runFunnelTrafficBilling();
-    runSmartPushRetention($db);
+    runDeferredReminders($db);
     runMicroContent();
     runNightTasks();
 }
@@ -95,23 +92,17 @@ if ($mode === 'daily') {
     echo "  Behavioral Cleanup: {$bClean} alte Eintraege\n";
     runSmartPushCleanup($db);
     scheduleMorningBriefings();
-    runMemberEngagement();
     $oldTasks = $db->execute("DELETE FROM agent_tasks WHERE status IN ('completed','failed') AND completed_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
     echo "  Night-Task Cleanup: {$oldTasks} alte Eintraege\n";
-    // v2.4: Bubble Enhanced Daily
     runHabitMissedCheckins();
     runVisionCleanup();
     runTestModeCleanup();
     runEscalationCleanup();
-    // v2.5: Bubble Intelligence Daily
     runSemanticCacheCleanup();
     runAnalyticsCleanup();
     runGuardLogCleanup();
     runTokenBudgetCleanup();
     runScheduledMessagesCleanup();
-    // v2.7: Engagement Log Cleanup
-    $engClean = $db->execute("DELETE FROM member_engagement_log WHERE created_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
-    echo "  Engagement Cleanup: {$engClean} alte Eintraege\n";
 }
 
 if ($mode === 'weekly') {
@@ -120,46 +111,30 @@ if ($mode === 'weekly') {
 }
 echo "  Fertig.\n";
 
-// ═══ v2.2+ Funktionen (bleiben unveraendert) ═══
+// ═══ Funktionen ═══
 
 function runSmartPushQueue(): void
 {
     try {
         $stats = \Glulando\Services\SmartPushService::processPushQueue();
-        if ($stats['sent'] > 0 || $stats['failed'] > 0) {
-            echo "  SmartPush: {$stats['sent']} sent, {$stats['failed']} failed\n";
-        }
+        if ($stats['sent'] > 0 || $stats['failed'] > 0) echo "  SmartPush: {$stats['sent']} sent, {$stats['failed']} failed\n";
     } catch (\Throwable $e) { echo "  SmartPush Error: " . $e->getMessage() . "\n"; }
 }
 
-function runSmartPushRetention(Database $db): void
+/** v2.8: Nur noch Deferred-Reminders (Streak + Inaktivitaet ueber Behavioral) */
+function runDeferredReminders(Database $db): void
 {
-    $hour = (int)date('G');
     $push = new \Glulando\Services\SmartPushService();
     $webapps = $db->query("SELECT id, bubble_coach_name, name FROM webapps WHERE status = 'active'");
-    $totalScheduled = 0;
+    $total = 0;
     foreach ($webapps as $wa) {
         $coachName = $wa->bubble_coach_name ?: $wa->name ?: 'Coach';
-        if ($hour >= 17 && $hour <= 18) {
-            try {
-                $atRisk = $db->query("SELECT u.id, g.current_streak FROM users u JOIN gamification_balances g ON g.user_id = u.id AND g.webapp_id = ? WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND u.role = 'member' AND g.current_streak >= 2 AND u.id NOT IN (SELECT DISTINCT user_id FROM chat_messages WHERE webapp_id = ? AND DATE(created_at) = CURDATE()) LIMIT 30", [$wa->id, $wa->id, $wa->id]);
-                foreach ($atRisk as $m) { if ($push->scheduleStreakWarning($wa->id, $m->id, $coachName, $m->current_streak)) $totalScheduled++; }
-            } catch (\Throwable $e) {}
-        }
-        if ($hour === 10) {
-            foreach ([3, 7, 14] as $days) {
-                try {
-                    $inactive = $db->query("SELECT u.id FROM users u WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND u.role = 'member' AND u.last_login_at IS NOT NULL AND u.last_login_at < DATE_SUB(NOW(), INTERVAL ? DAY) AND u.last_login_at >= DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT 20", [$wa->id, $days, $days + 1]);
-                    foreach ($inactive as $m) { if ($push->scheduleInactivityNudge($wa->id, $m->id, $coachName, $days)) $totalScheduled++; }
-                } catch (\Throwable $e) {}
-            }
-        }
         try {
             $due = $db->query("SELECT user_id, context_value FROM agent_context WHERE webapp_id = ? AND context_key = 'deferred_task' AND expires_at IS NOT NULL AND expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 65 MINUTE)", [$wa->id]);
-            foreach ($due as $d) { $val = json_decode($d->context_value, true); if (!empty($val['task'])) { if ($push->scheduleDeferredReminder($wa->id, $d->user_id, $coachName, $val['task'])) $totalScheduled++; } }
+            foreach ($due as $d) { $val = json_decode($d->context_value, true); if (!empty($val['task'])) { if ($push->scheduleDeferredReminder($wa->id, $d->user_id, $coachName, $val['task'])) $total++; } }
         } catch (\Throwable $e) {}
     }
-    echo "  Retention: {$totalScheduled} Push scheduled\n";
+    if ($total) echo "  Deferred: {$total} scheduled\n";
 }
 
 function runSmartPushCleanup(Database $db): void
