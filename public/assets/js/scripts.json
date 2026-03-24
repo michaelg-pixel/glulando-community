@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v619",
+  "version": "20260324-v620",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -170,6 +170,7 @@
     "admin-home-communities.js",
     "admin-home-community-create.js",
     "admin-home-community-switch.js",
+    "admin-home-community-mobile.js",
     "admin-agent-tools.js",
     "admin-ai-generator.js",
     "admin-ai-integration.js",
