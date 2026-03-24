@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v4.4
+ * glulando.de — Bubble Chat Controller v4.5
+ * v4.5: Action-Chip Prompt Fix — konkrete Beispiele statt Platzhalter, keine Endlos-Fragen
  * v4.4: PlatformSummaryService — KI kennt alle Seiten-Daten
  * v4.3: Aktionen immer als followup
  * v4.2: messageWithImage() Vision + Ad-Memory
@@ -183,7 +184,7 @@ class BubbleChatController
         $mediaType = $input['media_type'] ?? 'image/jpeg';
 
         if (empty($imageB64)) { Response::error('Kein Bild vorhanden.', 422); return; }
-        if (!in_array($mediaType, ['image/jpeg','image/png','image/gif','image/webp'])) { Response::error('Ungültiger Bildtyp.', 422); return; }
+        if (!in_array($mediaType, ['image/jpeg','image/png','image/gif','image/webp'])) { Response::error('Ungueltiger Bildtyp.', 422); return; }
 
         $cost = 3;
         $userBalance   = $this->credits->getBalance($user->sub, $wid);
@@ -197,7 +198,7 @@ class BubbleChatController
 
         $systemPrompt  = "Du bist {$coach['name']} — KI-Business-Assistent. Analysiere das hochgeladene Bild.\n";
         $systemPrompt .= "Admin: {$userName}. Antworte auf Deutsch, klar und praxisnah.\n";
-        $systemPrompt .= "Wenn es sich um eine Werbeanzeige handelt: Analysiere Zielgruppe, Hook, CTA, geschätzten CPM/CPC und gib konkrete Optimierungsvorschläge.\n";
+        $systemPrompt .= "Wenn es sich um eine Werbeanzeige handelt: Analysiere Zielgruppe, Hook, CTA, geschaetzten CPM/CPC und gib konkrete Optimierungsvorschlaege.\n";
         $systemPrompt .= "GEDAECHTNIS: Wenn der Admin Werbung macht, speichere: [MEMORY:marketing_channel:platform_name]";
 
         $apiKey = $this->resolveGeminiKey($wid);
@@ -404,11 +405,40 @@ class BubbleChatController
         $p[] = "Credits verfuegbar: ".$creditBalance;
         $p[] = $this->getTimeBlock($toneHint);
 
-        $p[] = $isAdmin
-            ? "REGELN:\n- Kurz, Chat-Format. Nutze Plattform-Daten mit konkreten Zahlen.\n- Nach der Analyse: IMMER eine Folgefrage stellen oder konkreten naechsten Schritt anbieten.\n- WICHTIG: Keine reinen Seitenlinks als Aktionen. Stattdessen konkrete Handlung beschreiben.\n- GEDAECHTNIS: [MEMORY:Key:Value] max 2/Antwort.\n- AKTIONEN (Pflicht nach jeder Analyse): ##ACTIONS##[{\"label\":\"...\",\"action\":\"followup\",\"target\":\"Konkrete Folgefrage oder Handlungsanweisung\"}]##ACTIONS##"
-            : "REGELN:\n- Kurz (100-250 Woerter). Konkrete Schritte. Ehrlich, ermutigend.\n- GEDAECHTNIS: [MEMORY:Key:Value] max 1/Antwort.\n- AKTIONEN: ##ACTIONS##[{\"label\":\"...\",\"action\":\"followup\",\"target\":\"Folgefrage\"}]##ACTIONS##";
+        $p[] = $this->buildRulesBlock($isAdmin);
 
         return implode("\n\n---\n\n", $p);
+    }
+
+    /**
+     * v4.5: Klare Regeln mit konkreten Beispielen statt Platzhalter.
+     * WICHTIG: Zuerst antworten, dann optional Aktionen anbieten.
+     */
+    private function buildRulesBlock(bool $isAdmin): string
+    {
+        if ($isAdmin) {
+            return "REGELN:\n"
+                . "- ZUERST die Frage vollstaendig beantworten. Keine Rueckfragen statt Antworten.\n"
+                . "- Kurz, Chat-Format. Nutze Plattform-Daten mit konkreten Zahlen.\n"
+                . "- GEDAECHTNIS: [MEMORY:Key:Value] max 2/Antwort.\n"
+                . "- AKTIONEN (optional, nur wenn sinnvoller naechster Schritt existiert):\n"
+                . "  Format: ##ACTIONS##[{\"label\":\"Kurzer Button-Text\",\"action\":\"followup\",\"target\":\"Exakte Nachricht die gesendet wird\"}]##ACTIONS##\n"
+                . "  Beispiele:\n"
+                . "  ##ACTIONS##[{\"label\":\"Funnel erstellen\",\"action\":\"followup\",\"target\":\"Erstelle mir einen Funnel fuer mein Angebot\"},{\"label\":\"Mitglieder analysieren\",\"action\":\"followup\",\"target\":\"Zeig mir eine Analyse meiner aktivsten Mitglieder\"}]##ACTIONS##\n"
+                . "  ##ACTIONS##[{\"label\":\"Landing Page bauen\",\"action\":\"followup\",\"target\":\"Hilf mir eine Landing Page zu erstellen\"},{\"label\":\"E-Mail Sequenz\",\"action\":\"followup\",\"target\":\"Erstelle eine E-Mail Sequenz fuer neue Leads\"}]##ACTIONS##\n"
+                . "  VERBOTEN: Generische Fragen wie 'Was moechtest du?' oder 'Welche Themen interessieren dich?' als Aktionen. Jede Aktion muss eine konkrete Handlung ausloesen.\n"
+                . "  VERBOTEN: Aktionen wenn die Antwort bereits vollstaendig ist und kein logischer naechster Schritt folgt.";
+        }
+
+        return "REGELN:\n"
+            . "- ZUERST die Frage vollstaendig beantworten. Keine Rueckfragen statt Antworten.\n"
+            . "- Kurz (100-250 Woerter). Konkrete Schritte. Ehrlich, ermutigend.\n"
+            . "- GEDAECHTNIS: [MEMORY:Key:Value] max 1/Antwort.\n"
+            . "- AKTIONEN (optional, nur wenn sinnvoller naechster Schritt existiert):\n"
+            . "  Format: ##ACTIONS##[{\"label\":\"Kurzer Button-Text\",\"action\":\"followup\",\"target\":\"Exakte Nachricht die gesendet wird\"}]##ACTIONS##\n"
+            . "  Beispiele:\n"
+            . "  ##ACTIONS##[{\"label\":\"Trainingsplan erstellen\",\"action\":\"followup\",\"target\":\"Erstelle mir einen Trainingsplan fuer diese Woche\"},{\"label\":\"Fortschritt checken\",\"action\":\"followup\",\"target\":\"Zeig mir meinen bisherigen Fortschritt\"}]##ACTIONS##\n"
+            . "  VERBOTEN: Generische Fragen wie 'Was moechtest du?' als Aktionen. Jede Aktion muss eine konkrete Handlung ausloesen.";
     }
 
     private function isDeferSignal(string $m): bool { $l=mb_strtolower($m); foreach(['spaeter','morgen','naechste woche','nicht jetzt','irgendwann'] as $s){if(mb_strpos($l,$s)!==false)return true;} return false; }
