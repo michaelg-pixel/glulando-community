@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v599",
+  "version": "20260324-v600",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -170,6 +170,7 @@
     "admin-home-wow-patch.js",
     "admin-home-communities.js",
     "admin-home-community-create.js",
+    "admin-home-community-switch.js",
     "admin-agent-tools.js",
     "admin-ai-generator.js",
     "admin-ai-integration.js",
