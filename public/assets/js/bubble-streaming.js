@@ -1,7 +1,9 @@
 /**
- * glulando — Bubble Streaming v1.5
- * v1.5: FIX vertikaler Text — einzelner <span> mit textContent statt viele TextNodes.
- *       Container bekommt feste Breite von Anfang an.
+ * glulando — Bubble Streaming v1.6
+ * v1.6: FIX doppelter Text — data-Attribut statt Klasse zum Finden des Stream-Div.
+ *       FIX vertikaler Text — white-space:normal statt pre-wrap.
+ *       FIX User-Nachricht wird bei Fallback nicht doppelt angezeigt.
+ * v1.5: einzelner span mit textContent statt viele TextNodes
  * v1.3: IntentRouter middleware
  */
 (function(){
@@ -37,9 +39,10 @@ function extractActions(rawText){
 
 async function streamMessage(text, msgs){
     return new Promise(function(resolve, reject){
-        // v1.5: Container + einzelner Text-Span statt viele Nodes
         var aiDiv = document.createElement('div');
         aiDiv.className = 'ba-msg ba-msg-ai ba-msg-streaming';
+        // v1.6: data-Attribut fuer sicheres Auffinden (auch nach finishStream)
+        aiDiv.dataset.streamActive = '1';
 
         var textSpan = document.createElement('span');
         textSpan.className = 'ba-stream-text';
@@ -95,7 +98,6 @@ async function streamMessage(text, msgs){
                             if(parsed.credits){ finishStream(); resolve({content:fullText,credits:parsed.credits,model:parsed.model||'stream'}); return; }
                         } catch(e){
                             fullText += data;
-                            // v1.5: textContent auf einzelnem Span updaten
                             if(fullText.indexOf('##ACTIONS##') === -1){
                                 displayText += data;
                                 textSpan.textContent = displayText;
@@ -113,14 +115,17 @@ async function streamMessage(text, msgs){
                 _finished = true;
                 cursor.remove();
                 aiDiv.classList.remove('ba-msg-streaming');
+                // v1.6: data-Attribut entfernen nach erfolgreichem Finish
+                delete aiDiv.dataset.streamActive;
 
                 if(fullText){
                     var extracted = extractActions(fullText);
-                    var html = typeof renderMarkdown === 'function'
-                        ? renderMarkdown(extracted.cleanText)
-                        : extracted.cleanText;
+                    var html = typeof renderBubbleMessage === 'function'
+                        ? renderBubbleMessage(fullText)
+                        : (typeof renderMarkdown === 'function'
+                            ? renderMarkdown(extracted.cleanText) + extracted.chipsHtml
+                            : extracted.cleanText + extracted.chipsHtml);
                     if(typeof sanitizeHtml === 'function') html = sanitizeHtml(html);
-                    html += extracted.chipsHtml;
                     aiDiv.innerHTML = html;
                     BubbleAgent._scrollToBottom(msgs);
                 }
@@ -149,7 +154,12 @@ BubbleAgent.send = async function(text){
     if(!isHome&&!this.panelOpen) this.togglePanel();
 
     var msgs = this._getMsgs();
-    if(msgs) msgs.innerHTML+='<div class="ba-msg ba-msg-user">'+H.esc(text)+'</div>';
+    // v1.6: User-Nachricht mit data-Attribut markieren
+    var userDiv = document.createElement('div');
+    userDiv.className = 'ba-msg ba-msg-user';
+    userDiv.dataset.streamUserMsg = '1';
+    userDiv.textContent = text;
+    if(msgs) msgs.appendChild(userDiv);
     this._scrollToBottom(msgs);
 
     if(typeof IntentRouter!=='undefined'){
@@ -162,13 +172,21 @@ BubbleAgent.send = async function(text){
     try {
         var result = await streamMessage(text, msgs);
         this.setState('speaking');
+        // v1.6: data-Attribut von User-Nachricht entfernen nach Erfolg
+        delete userDiv.dataset.streamUserMsg;
         if(typeof IntentRouter!=='undefined'){
             IntentRouter.runMiddleware('after', text, {response:{message:result?.content||''}});
         }
         setTimeout(function(){ BubbleAgent.setState('idle'); },1500);
     } catch(err){
         console.warn('[Stream] Fallback:', err.message);
-        msgs?.querySelector('.ba-msg-streaming')?.remove();
+        // v1.6: Stream-Div UND User-Nachricht entfernen via data-Attribut
+        if(msgs){
+            var streamDiv = msgs.querySelector('[data-stream-active]');
+            if(streamDiv) streamDiv.remove();
+            var streamUser = msgs.querySelector('[data-stream-user-msg]');
+            if(streamUser) streamUser.remove();
+        }
         this._sending = false;
         _streamEnabled = false;
         return _origSendPipeline.call(this, text);
@@ -176,24 +194,16 @@ BubbleAgent.send = async function(text){
     this._sending = false;
 };
 
-// v1.5: CSS — streaming div bekommt width statt min-width
+// v1.6: CSS — white-space:normal statt pre-wrap (behebt vertikalen Text)
 var css = document.createElement('style');
 css.id = 'ba-stream-css';
 css.textContent = [
-'.ba-stream-text{white-space:pre-wrap;word-break:break-word}',
+'.ba-stream-text{white-space:normal;word-break:break-word;line-height:1.5}',
 '.ba-stream-cursor{display:inline-block;width:2px;height:14px;margin-left:1px;animation:ba-blink .6s infinite;vertical-align:text-bottom}',
 '.dark .ba-stream-cursor{background:rgba(255,255,255,.6)}',
 'body:not(.dark) .ba-stream-cursor{background:rgba(0,0,0,.4)}',
 '@keyframes ba-blink{0%,100%{opacity:1}50%{opacity:0}}',
-'.ba-msg-streaming{min-height:20px;width:85%!important;max-width:88%!important;align-self:flex-start!important}',
-'.ba-action-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}',
-'.ba-action-chip{padding:6px 14px;border-radius:16px;font-size:12px;font-weight:600;cursor:pointer;border:none;transition:all .15s}',
-'.ba-achip-nav{background:rgba(59,130,246,.15);color:#60a5fa}',
-'.ba-achip-nav:hover{background:rgba(59,130,246,.25)}',
-'.ba-achip-fu{background:rgba(139,92,246,.15);color:#a78bfa}',
-'.ba-achip-fu:hover{background:rgba(139,92,246,.25)}',
-'body:not(.dark) .ba-achip-nav{background:rgba(59,130,246,.08);color:#2563eb}',
-'body:not(.dark) .ba-achip-fu{background:rgba(139,92,246,.08);color:#7c3aed}',
+'.ba-msg-streaming{min-height:20px;max-width:88%!important;align-self:flex-start!important}',
 '@media(max-width:640px){.ba-action-chip{padding:5px 10px;font-size:11px}}'
 ].join('\n');
 if(document.getElementById('ba-stream-css')) document.getElementById('ba-stream-css').remove();
