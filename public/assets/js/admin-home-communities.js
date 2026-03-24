@@ -1,5 +1,7 @@
 /**
- * glulando — Admin Home Communities Panel v1.7
+ * glulando — Admin Home Communities Panel v1.8
+ * v1.8: MOBILE FIX — Panel + adjustLayout nur auf Desktop (>768px)
+ *       Auf Mobile: Panel hidden, #ah-wrap behaelt volle Breite
  * v1.7: switchCommunity ruft POST /admin/switch-context auf (server-seitig!)
  *       Sidebar-Stats aktualisieren sich nach Switch
  */
@@ -9,6 +11,8 @@
 var _communities = [];
 var _active = null;
 var PANEL_W = 260;
+
+function isMobile(){ return window.innerWidth <= 768; }
 
 var _obs = new MutationObserver(function() {
     if (!document.getElementById('ah-wrap')) return;
@@ -40,21 +44,46 @@ function cleanup() {
 
 function adjustLayout() {
     var wrap = document.getElementById('ah-wrap');
-    if (wrap) { wrap.style.width = 'calc(100% - '+PANEL_W+'px)'; wrap.style.maxWidth = 'calc(100% - '+PANEL_W+'px)'; }
+    if (!wrap) return;
+    /* v1.8: Auf Mobile volle Breite, Panel ist hidden */
+    if (isMobile()) {
+        wrap.style.width = '';
+        wrap.style.maxWidth = '';
+        return;
+    }
+    wrap.style.width = 'calc(100% - '+PANEL_W+'px)';
+    wrap.style.maxWidth = 'calc(100% - '+PANEL_W+'px)';
 }
 
 var _lt = 0;
 var _li = setInterval(function() {
     if (location.pathname !== '/admin/home') return;
+    /* v1.8: Skip auf Mobile */
+    if (isMobile()) {
+        var w2 = document.getElementById('ah-wrap');
+        if (w2 && w2.style.width) { w2.style.width = ''; w2.style.maxWidth = ''; }
+        if (++_lt > 20) clearInterval(_li);
+        return;
+    }
     var w = document.getElementById('ah-wrap');
     if (w && (!w.style.width || !w.style.width.includes('calc'))) adjustLayout();
     if (++_lt > 20) clearInterval(_li);
 }, 200);
 
+/* v1.8: Resize-Listener — bei Wechsel Desktop/Mobile Layout korrigieren */
+window.addEventListener('resize', function(){
+    if (location.pathname !== '/admin/home') return;
+    adjustLayout();
+    var panel = document.getElementById('ah-community-panel');
+    if (panel) panel.style.display = isMobile() ? 'none' : '';
+});
+
 function injectPanel() {
     if (document.getElementById('ah-community-panel')) return;
     var panel = document.createElement('div');
     panel.id = 'ah-community-panel';
+    /* v1.8: Auf Mobile von Anfang an hidden */
+    if (isMobile()) panel.style.display = 'none';
     panel.innerHTML = '<div class="ahc-header"><span class="ahc-title">Communities</span><button class="ahc-add-btn" id="ahc-add" title="Neue Community">+</button></div><div class="ahc-list" id="ahc-list"></div><div class="ahc-footer" id="ahc-footer"></div>';
     document.body.appendChild(panel);
     document.getElementById('ahc-add')?.addEventListener('click', function() {
@@ -69,7 +98,6 @@ async function loadCommunities() {
         var activeWid = data?.active_webapp_id;
 
         if (_communities.length) {
-            // Aktive Community: Server-Wert hat Vorrang
             if (activeWid) {
                 _active = _communities.find(function(c) { return c.id == activeWid; });
             }
@@ -114,7 +142,6 @@ function renderList() {
             e.stopPropagation();
             var c = _communities.find(function(x){return x.id===parseInt(btn.dataset.edit);});
             if (c) {
-                // Erst switchen, dann Branding oeffnen
                 var doNav = function() { if(typeof Router!=='undefined') Router.navigate('/admin/branding'); };
                 if (!_active || _active.id !== c.id) {
                     switchCommunity(c).then(doNav);
@@ -138,14 +165,15 @@ function injectContextBadge() {
     var ex = document.getElementById('ahc-badge'); if (ex) ex.remove();
     var color = _active.primary_color || '#6b7280';
     var b = document.createElement('div'); b.id = 'ahc-badge'; b.className = 'ahc-context-badge';
-    b.style.cssText = 'background:'+color+'18;border:1px solid '+color+'44;color:'+color+';margin:8px 20px 0';
+    /* v1.8: Mobile-optimierte Margins */
+    var m = isMobile() ? '6px 10px 0' : '8px 20px 0';
+    b.style.cssText = 'background:'+color+'18;border:1px solid '+color+'44;color:'+color+';margin:'+m+';font-size:12px;padding:4px 10px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
     b.textContent = (_active.emoji||'')+' Kontext: '+_active.name;
     msgs.parentNode.insertBefore(b, msgs);
 }
 
 /** KERN: Server-seitiger Context-Switch */
 async function switchCommunity(c) {
-    // 1. Server informieren — ab jetzt liefern ALLE APIs Daten dieser Community
     try {
         await API.post('/admin/switch-context', { webapp_id: c.id });
     } catch(e) {
@@ -154,20 +182,17 @@ async function switchCommunity(c) {
         return;
     }
 
-    // 2. Lokalen State aktualisieren
     _active = c;
     window.__activeWebappId = c.id;
     window.__activeCommunity = c;
     if (typeof State !== 'undefined' && State.webapp) State.webapp.id = c.id;
 
-    // 3. UI aktualisieren
     renderList();
     renderFooter();
     injectContextBadge();
     setGlobalContext();
     updateSidebarStats(c);
 
-    // 4. Chat neu laden (community-switch Event)
     window.dispatchEvent(new CustomEvent('community-switch', { detail: { webapp_id: c.id, community: c } }));
 
     return Promise.resolve();
@@ -182,13 +207,7 @@ function setGlobalContext() {
     }
 }
 
-/** Sidebar Stats (Credits, Members) aktualisieren */
 function updateSidebarStats(c) {
-    // Credits-Box
-    var creditsEls = document.querySelectorAll('.stat-value, .credits-value');
-    // Members-Box (suche nach dem Text)
-    var statBoxes = document.querySelectorAll('[style*="text-align:center"]');
-    // Einfacher Ansatz: Members-Zahl im Stats-Grid
     var membersEl = document.getElementById('ah-stat-members');
     if (membersEl) membersEl.textContent = c.member_count || 0;
 }
