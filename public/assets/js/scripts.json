@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v571",
+  "version": "20260324-v572",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -95,6 +95,7 @@
     "bubble-back-btn-patch.js",
     "bubble-behavior-trigger.js",
     "bubble-branding-patch.js",
+    "bubble-branding-fix.js",
     "bubble-capabilities-inject.js",
     "bubble-agent-executor.js",
     "bubble-chat-actions.js",
