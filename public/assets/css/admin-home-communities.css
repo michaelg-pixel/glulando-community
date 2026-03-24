@@ -1,16 +1,27 @@
-/* glulando — Admin Home Communities Panel v1.2 */
+/* glulando — Admin Home Communities Panel v1.3 */
 
-/* Panel Container — am rechten Rand, Chat bekommt mehr Platz */
+/* Wenn auf /admin/home: page-content muss den vollen Platz nutzen */
+body.ah-active #page-content {
+    padding-right: 0 !important;
+    margin-right: 0 !important;
+    max-width: none !important;
+}
+
+/* Panel Container — ganz rechts, am Bildschirmrand */
 #ah-community-panel {
     width: 260px;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    margin-left: auto;
+    position: fixed;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 50;
 }
 .dark #ah-community-panel {
-    background: rgba(10, 15, 25, 0.6);
+    background: #0d1321;
     border-left: 1px solid rgba(255,255,255,0.06);
 }
 body:not(.dark) #ah-community-panel {
@@ -18,13 +29,15 @@ body:not(.dark) #ah-community-panel {
     border-left: 1px solid #e2e8f0;
 }
 
+/* ah-wrap braucht rechts Platz fuer das fixed Panel */
+body.ah-active #ah-wrap {
+    margin-right: 260px !important;
+}
+
 /* Header */
 .ahc-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 14px 16px;
-    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 16px; flex-shrink: 0;
 }
 .dark .ahc-header { border-bottom: 1px solid rgba(255,255,255,0.06); }
 body:not(.dark) .ahc-header { border-bottom: 1px solid #e2e8f0; }
@@ -104,4 +117,8 @@ body:not(.dark) .ahc-stat-lbl { color: #94a3b8; }
 .dark .ahc-error { background: rgba(239,68,68,0.1); color: #f87171; }
 body:not(.dark) .ahc-error { background: #fef2f2; color: #dc2626; }
 
-@media (max-width: 768px) { #ah-community-panel { display: none; } }
+/* Mobile: Panel weg */
+@media (max-width: 768px) {
+    #ah-community-panel { display: none; }
+    body.ah-active #ah-wrap { margin-right: 0 !important; }
+}
