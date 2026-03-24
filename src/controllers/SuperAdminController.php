@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller v4.6
- * 
+ * glulando.de — SuperAdmin Controller v4.7
+ *
+ * v4.7: tenants() enthält promo_code (Referral-Link) aus affiliates
  * v4.6: Fix Router-Kompatibilität — alle Methoden nutzen array $params
  * v4.5: + deleteTenant, impersonate gibt subdomain zurück
  * v4.4: Fix Welcome-Email — MailService (Mailjet)
@@ -52,7 +53,7 @@ class SuperAdminController
         $md = $this->db->query("SELECT COALESCE(SUM(monthly_price_eur),0) as mrr FROM tenants WHERE subscription_status='active' AND status='active'");
         $mrr = (float)($md[0]->mrr ?? 0);
         $eng = $this->db->query("SELECT (SELECT COUNT(*) FROM chat_messages WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) as messages_24h, (SELECT COUNT(*) FROM posts WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) as posts_24h, (SELECT COUNT(*) FROM comments WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) as comments_24h");
-        $cs = $this->db->query("SELECT COALESCE(SUM(balance),0) as total_balance, (SELECT COUNT(*) FROM webapp_credits WHERE balance < 50) as low_credit_webapps, (SELECT COUNT(*) FROM webapp_credits WHERE balance = 0) as zero_credit_webapps FROM webapp_credits");
+        $cs = $this->db->query("SELECT COALESCE(SUM(balance),0) as total_balance, COUNT(*) as total_webapps, SUM(CASE WHEN balance < 50 THEN 1 ELSE 0 END) as low_credit_webapps, SUM(CASE WHEN balance = 0 THEN 1 ELSE 0 END) as zero_credit_webapps FROM webapp_credits");
         $ot = $this->db->query("SELECT COUNT(*) as cnt FROM support_tickets WHERE status IN ('open','in_progress')");
         Response::success(['tenants'=>$ts[0]??null,'webapps'=>(int)($wc[0]->cnt??0),'users'=>['total'=>(int)($uc[0]->cnt??0),'active_7d'=>(int)($au[0]->cnt??0)],'revenue'=>['mrr'=>$mrr,'arr'=>$mrr*12],'engagement'=>$eng[0]??null,'credits'=>$cs[0]??null,'open_tickets'=>(int)($ot[0]->cnt??0)]);
     }
@@ -67,7 +68,18 @@ class SuperAdminController
         if ($search) { $where[] = "(t.name LIKE ? OR t.subdomain LIKE ? OR u.email LIKE ?)"; $p = array_merge($p, ["%{$search}%","%{$search}%","%{$search}%"]); }
         if ($status) { $where[] = "t.status = ?"; $p[] = $status; }
         $wc = !empty($where) ? "WHERE ".implode(' AND ',$where) : '';
-        $tenants = $this->db->query("SELECT t.id,t.name,t.subdomain,t.plan,t.plan_billing,t.member_limit,t.monthly_price_eur,t.subscription_status,t.status,t.created_at,t.contract_signed_at,t.tos_accepted_at,u.email,u.first_name,u.last_name,u.last_login_at,(SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND role NOT IN('admin','superadmin')) as member_count,(SELECT COUNT(*) FROM webapps WHERE tenant_id=t.id) as webapp_count,COALESCE((SELECT SUM(wc.balance) FROM webapp_credits wc JOIN webapps w ON w.id=wc.webapp_id WHERE w.tenant_id=t.id),0) as total_credits FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id {$wc} ORDER BY t.created_at DESC LIMIT 200", $p);
+        $tenants = $this->db->query(
+            "SELECT t.id,t.name,t.subdomain,t.plan,t.plan_billing,t.member_limit,t.monthly_price_eur,
+                    t.subscription_status,t.status,t.created_at,t.contract_signed_at,t.tos_accepted_at,
+                    u.email,u.first_name,u.last_name,u.last_login_at,
+                    (SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND role NOT IN('admin','superadmin')) as member_count,
+                    (SELECT COUNT(*) FROM webapps WHERE tenant_id=t.id) as webapp_count,
+                    COALESCE((SELECT SUM(wc2.balance) FROM webapp_credits wc2 JOIN webapps w2 ON w2.id=wc2.webapp_id WHERE w2.tenant_id=t.id),0) as total_credits,
+                    (SELECT a.promo_code FROM affiliates a WHERE a.user_id = t.owner_user_id AND a.status = 'active' LIMIT 1) as promo_code
+             FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id {$wc}
+             ORDER BY t.created_at DESC LIMIT 200",
+            $p
+        );
         Response::success(['tenants' => $tenants]);
     }
 
