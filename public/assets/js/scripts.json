@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v581",
+  "version": "20260324-v582",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -158,6 +158,7 @@
     "admin-home-light-patch.js",
     "admin-home-mobile-fix.js",
     "admin-home-mobile-patch.js",
+    "admin-home-scroll-fix.js",
     "admin-home-touch-fix.js",
     "admin-home-vision-voice.js",
     "admin-home-welcome-skeleton.js",
