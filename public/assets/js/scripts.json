@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v574",
+  "version": "20260324-v575",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -118,6 +118,7 @@
     "bubble-nav-patch.js",
     "bubble-offline-queue.js",
     "bubble-page-context.js",
+    "bubble-push-reminder.js",
     "bubble-panel-action-fix.js",
     "bubble-pin-answer.js",
     "bubble-proactive-hints.js",
