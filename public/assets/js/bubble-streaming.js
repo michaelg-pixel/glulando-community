@@ -1,10 +1,8 @@
 /**
- * glulando — Bubble Streaming v1.4
- * v1.4: FIX — Vertikaler Text-Bug: min-width auf streaming-msg + word-chunks statt chars
- * v1.3: FIX — IntentRouter middleware (Sound-Hooks) im Streaming-Pfad ausfuehren.
- * v1.2: FIX — ##ACTIONS## wird VOR renderMarkdown extrahiert (## = MD H2 Bug).
- * v1.1: Actions-Parser
- * v1.0: SSE Wort-fuer-Wort
+ * glulando — Bubble Streaming v1.5
+ * v1.5: FIX vertikaler Text — einzelner <span> mit textContent statt viele TextNodes.
+ *       Container bekommt feste Breite von Anfang an.
+ * v1.3: IntentRouter middleware
  */
 (function(){
 if(typeof BubbleAgent==='undefined'||typeof API==='undefined') return;
@@ -39,13 +37,23 @@ function extractActions(rawText){
 
 async function streamMessage(text, msgs){
     return new Promise(function(resolve, reject){
+        // v1.5: Container + einzelner Text-Span statt viele Nodes
         var aiDiv = document.createElement('div');
         aiDiv.className = 'ba-msg ba-msg-ai ba-msg-streaming';
-        aiDiv.innerHTML = '<span class="ba-stream-cursor"></span>';
+
+        var textSpan = document.createElement('span');
+        textSpan.className = 'ba-stream-text';
+        aiDiv.appendChild(textSpan);
+
+        var cursor = document.createElement('span');
+        cursor.className = 'ba-stream-cursor';
+        aiDiv.appendChild(cursor);
+
         msgs.appendChild(aiDiv);
         BubbleAgent._scrollToBottom(msgs);
 
         var fullText = '';
+        var displayText = '';
         var headers = {'Content-Type':'application/json','Accept':'text/event-stream'};
         if(State.token) headers['Authorization'] = 'Bearer ' + State.token;
 
@@ -87,13 +95,10 @@ async function streamMessage(text, msgs){
                             if(parsed.credits){ finishStream(); resolve({content:fullText,credits:parsed.credits,model:parsed.model||'stream'}); return; }
                         } catch(e){
                             fullText += data;
+                            // v1.5: textContent auf einzelnem Span updaten
                             if(fullText.indexOf('##ACTIONS##') === -1){
-                                var cursor = aiDiv.querySelector('.ba-stream-cursor');
-                                if(cursor){
-                                    // v1.4: Text direkt als TextNode, nicht als span
-                                    var tn = document.createTextNode(data);
-                                    aiDiv.insertBefore(tn, cursor);
-                                }
+                                displayText += data;
+                                textSpan.textContent = displayText;
                             }
                             BubbleAgent._scrollToBottom(msgs);
                         }
@@ -106,7 +111,7 @@ async function streamMessage(text, msgs){
             function finishStream(){
                 if(_finished) return;
                 _finished = true;
-                aiDiv.querySelector('.ba-stream-cursor')?.remove();
+                cursor.remove();
                 aiDiv.classList.remove('ba-msg-streaming');
 
                 if(fullText){
@@ -171,15 +176,16 @@ BubbleAgent.send = async function(text){
     this._sending = false;
 };
 
-// CSS v1.4: min-width + width fix fuer streaming
+// v1.5: CSS — streaming div bekommt width statt min-width
 var css = document.createElement('style');
 css.id = 'ba-stream-css';
 css.textContent = [
+'.ba-stream-text{white-space:pre-wrap;word-break:break-word}',
 '.ba-stream-cursor{display:inline-block;width:2px;height:14px;margin-left:1px;animation:ba-blink .6s infinite;vertical-align:text-bottom}',
 '.dark .ba-stream-cursor{background:rgba(255,255,255,.6)}',
 'body:not(.dark) .ba-stream-cursor{background:rgba(0,0,0,.4)}',
 '@keyframes ba-blink{0%,100%{opacity:1}50%{opacity:0}}',
-'.ba-msg-streaming{min-height:20px;min-width:60%;width:auto;max-width:88%;white-space:pre-wrap;word-break:break-word}',
+'.ba-msg-streaming{min-height:20px;width:85%!important;max-width:88%!important;align-self:flex-start!important}',
 '.ba-action-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}',
 '.ba-action-chip{padding:6px 14px;border-radius:16px;font-size:12px;font-weight:600;cursor:pointer;border:none;transition:all .15s}',
 '.ba-achip-nav{background:rgba(59,130,246,.15);color:#60a5fa}',
