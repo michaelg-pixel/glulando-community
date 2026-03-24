@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Community List Controller v1.0
+ * glulando — Community List Controller v1.1
+ * v1.1: Create erstellt Tenant mit allen Pflichtfeldern + owner_user_id
  * Admin sieht alle seine Communities + kann neue erstellen.
- * Wird vom Community-Panel rechts auf /admin/home verwendet.
  */
 
 namespace Glulando\Controllers;
@@ -23,32 +23,9 @@ class CommunityListController
     public function list(array $params = []): void
     {
         $user = $GLOBALS['auth_user'];
-        $tenantId = $user->tenant_id ?? null;
 
-        if (!$tenantId) {
-            Response::error('Kein Tenant zugeordnet.', 403);
-            return;
-        }
-
-        // Alle Webapps dieses Tenants (Admin kann mehrere haben)
-        $communities = $this->db->query(
-            "SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.favicon_url,
-                    w.primary_color, w.secondary_color, w.accent_color,
-                    w.status, w.created_at,
-                    (SELECT COUNT(*) FROM user_community_memberships ucm
-                     WHERE ucm.webapp_id = w.id AND ucm.role = 'member') as member_count,
-                    (SELECT COALESCE(wc.balance, 0) FROM webapp_credits wc
-                     WHERE wc.webapp_id = w.id LIMIT 1) as credit_balance,
-                    (SELECT MAX(crm.created_at) FROM chat_room_messages crm
-                     JOIN chat_rooms cr ON cr.id = crm.room_id
-                     WHERE cr.webapp_id = w.id) as last_activity_at
-             FROM webapps w
-             WHERE w.tenant_id = ?
-             ORDER BY w.id ASC",
-            [$tenantId]
-        );
-
-        // SuperAdmin sieht alle
+        // Admin: Alle Communities wo er Moderator/Owner ist
+        // SuperAdmin: Alle aktiven Communities
         if (($user->role ?? '') === 'superadmin') {
             $communities = $this->db->query(
                 "SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.favicon_url,
@@ -64,6 +41,24 @@ class CommunityListController
                  FROM webapps w
                  WHERE w.status = 'active'
                  ORDER BY w.id ASC"
+            );
+        } else {
+            $communities = $this->db->query(
+                "SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.favicon_url,
+                        w.primary_color, w.secondary_color, w.accent_color,
+                        w.status, w.created_at,
+                        (SELECT COUNT(*) FROM user_community_memberships ucm
+                         WHERE ucm.webapp_id = w.id AND ucm.role = 'member') as member_count,
+                        (SELECT COALESCE(wc.balance, 0) FROM webapp_credits wc
+                         WHERE wc.webapp_id = w.id LIMIT 1) as credit_balance,
+                        (SELECT MAX(crm.created_at) FROM chat_room_messages crm
+                         JOIN chat_rooms cr ON cr.id = crm.room_id
+                         WHERE cr.webapp_id = w.id) as last_activity_at
+                 FROM webapps w
+                 JOIN user_community_memberships ucm ON ucm.webapp_id = w.id
+                 WHERE ucm.user_id = ? AND ucm.role = 'moderator'
+                 ORDER BY w.id ASC",
+                [$user->id]
             );
         }
 
@@ -100,10 +95,11 @@ class CommunityListController
             return;
         }
 
-        // Neuen Tenant erstellen
+        // Neuen Tenant erstellen (jede Community = eigener Tenant)
         $tenantId = $this->db->insert(
-            "INSERT INTO tenants (name, created_at) VALUES (?, NOW())",
-            [$name]
+            "INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, created_at)
+             VALUES (?, ?, ?, 'active', 'starter', NOW())",
+            [$user->id, $name, $subdomain]
         );
 
         // Webapp erstellen
@@ -113,12 +109,8 @@ class CommunityListController
                                   status, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())",
             [
-                $tenantId,
-                $name,
-                $emoji ?: null,
-                $subdomain,
-                $d['logo_url'] ?? null,
-                $d['favicon_url'] ?? null,
+                $tenantId, $name, $emoji ?: null, $subdomain,
+                $d['logo_url'] ?? null, $d['favicon_url'] ?? null,
                 $d['primary_color'] ?? '#0d9488',
                 $d['secondary_color'] ?? '#64748b',
                 $d['accent_color'] ?? '#f59e0b',
@@ -148,10 +140,9 @@ class CommunityListController
     public function detail(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
-        $user = $GLOBALS['auth_user'];
 
         $community = $this->db->queryOne(
-            "SELECT w.*, 
+            "SELECT w.*,
                     (SELECT COUNT(*) FROM user_community_memberships ucm
                      WHERE ucm.webapp_id = w.id) as member_count,
                     (SELECT COALESCE(wc.balance, 0) FROM webapp_credits wc
