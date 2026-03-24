@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v578",
+  "version": "20260324-v579",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -281,6 +281,7 @@
     "admin-lp-builder-webinar-optin.js",
     "admin-lp-builder-webinar.js",
     "admin-lp-builder-wizard-apply.js",
+    "admin-ki-editor-copilot.js",
     "admin-member-actions.js",
     "admin-member-insight-v2.js",
     "admin-members-v2.js",
