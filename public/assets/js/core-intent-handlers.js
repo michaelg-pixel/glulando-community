@@ -122,7 +122,7 @@ IntentRouter.register('navigation', 40,
         if(!intent.to || typeof Router==='undefined') return false;
         BubbleAgent.setState('acting');
         var msgs = BubbleAgent._getMsgs();
-        if(msgs){var d=document.createElement('div');d.className='ba-msg ba-msg-ai';d.innerHTML='Oeffne Seite... &#128640;';msgs.appendChild(d);BubbleAgent._scrollToBottom(msgs);}
+        if(msgs){var d=document.createElement('div');d.className='ba-msg ba-msg-ai';d.innerHTML='\u00d6ffne Seite\u2026 &#128640;';msgs.appendChild(d);BubbleAgent._scrollToBottom(msgs);}
         setTimeout(function(){Router.navigate(intent.to);},400);
         return true;
     }
