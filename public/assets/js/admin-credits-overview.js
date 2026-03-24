@@ -1,8 +1,9 @@
 /**
- * glulando — Admin Credits-Übersicht v1.3
- * v1.3: Mobile-Optimierung komplett - kein Overflow, kein Button-Cutoff
- * Zeigt Admins: Guthaben, monatliche Credits, Stripe-Nachkauf, Historie
- * SuperAdmin wird auf /superadmin/credits weitergeleitet (Marge-Kalkulator)
+ * glulando — Admin Credits-&Uuml;bersicht v1.4
+ * v1.4: Umlaute als HTML-Entities, Abo-KPIs entfernt (reines Credit-Modell)
+ * v1.3: Mobile-Optimierung komplett
+ * Zeigt Admins: Guthaben, Verbrauch, Stripe-Nachkauf, Historie
+ * SuperAdmin wird auf /superadmin/credits weitergeleitet
  */
 
 if (typeof Router !== 'undefined') {
@@ -14,7 +15,7 @@ if (typeof Router !== 'undefined') {
         if (!document.getElementById('ac-mobile-style')) {
             const st = document.createElement('style'); st.id = 'ac-mobile-style';
             st.textContent = `
-.ac-kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
+.ac-kpi-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:20px}
 .ac-kpi{border-radius:10px;padding:16px;background:var(--card-bg,var(--bg-secondary));border:1px solid var(--border)}
 .ac-kpi-label{font-size:13px;color:var(--text-secondary);margin-bottom:6px}
 .ac-kpi-val{font-size:28px;font-weight:700}
@@ -28,7 +29,7 @@ if (typeof Router !== 'undefined') {
 .ac-pkg-card .btn{margin-top:auto;width:100%;padding:10px;font-size:14px;border-radius:8px}
 .ac-pkg-badge{display:inline-block;background:var(--warning,#F59E0B);color:#000;font-size:10px;font-weight:600;padding:2px 8px;border-radius:10px;margin-left:6px;vertical-align:middle}
 @media(max-width:768px){
-  .ac-kpi-grid{grid-template-columns:repeat(2,1fr);gap:8px}
+  .ac-kpi-grid{gap:8px}
   .ac-kpi{padding:12px}
   .ac-kpi-val{font-size:22px}
   .ac-kpi-label{font-size:12px}
@@ -67,31 +68,20 @@ if (typeof Router !== 'undefined') {
         ]);
 
         const bal = balance?.balance ?? 0;
-        const plan = balance?.plan || State.user?.plan || '';
-        const planData = typeof PLANS !== 'undefined' ? PLANS[plan] : null;
-        const monthly = planData?.credits_monthly || balance?.monthly_credits || 0;
         const totalUsed = balance?.total_used || 0;
-        const nextGrant = balance?.next_grant_date || null;
 
         const area = document.getElementById('ac-area');
         area.innerHTML = `
         <div class="ac-kpi-grid">
             <div class="ac-kpi" style="border-left:3px solid #3B82F6;">
-                <div class="ac-kpi-label">Verfuegbar</div>
+                <div class="ac-kpi-label">Verf&uuml;gbar</div>
                 <div class="ac-kpi-val">${bal} &#x1F48E;</div>
-            </div>
-            <div class="ac-kpi">
-                <div class="ac-kpi-label">Monatlich</div>
-                <div class="ac-kpi-val">+${monthly}</div>
-                <div class="ac-kpi-sub">${planData ? H.esc(planData.label) : plan || '&#8212;'}</div>
+                <div class="ac-kpi-sub">Credit-Guthaben</div>
             </div>
             <div class="ac-kpi">
                 <div class="ac-kpi-label">Verbraucht gesamt</div>
                 <div class="ac-kpi-val">${totalUsed}</div>
-            </div>
-            <div class="ac-kpi">
-                <div class="ac-kpi-label">Naechste Gutschrift</div>
-                <div class="ac-kpi-val" style="font-size:inherit">${nextGrant ? new Date(nextGrant).toLocaleDateString('de-DE') : '1. des Monats'}</div>
+                <div class="ac-kpi-sub">Credits bisher genutzt</div>
             </div>
         </div>
 
@@ -119,7 +109,7 @@ if (typeof Router !== 'undefined') {
                 </div>`;
             }).join('');
         } else {
-            pkgArea.innerHTML = '<div class="card" style="text-align:center;padding:32px;"><p class="text-muted">Keine Pakete verfuegbar.</p></div>';
+            pkgArea.innerHTML = '<div class="card" style="text-align:center;padding:32px;"><p class="text-muted">Keine Pakete verf&uuml;gbar.</p></div>';
         }
 
         // Kauf-Handler
@@ -142,9 +132,9 @@ if (typeof Router !== 'undefined') {
         const histArea = document.getElementById('ac-history');
         if (hist.length) {
             const typLabels = {
-                monthly_grant: 'Monatlich', launch_bonus: 'Bonus',
                 purchase: 'Zukauf', usage: 'Verbrauch',
                 refund: 'Erstattung', admin_adjustment: 'Anpassung',
+                launch_bonus: 'Bonus', monthly_grant: 'Gutschrift',
             };
             histArea.innerHTML = `<div class="table-wrap"><table class="ac-hist-table">
                 <thead><tr><th>Datum</th><th>Typ</th><th>Beschreibung</th><th style="text-align:right">Credits</th><th style="text-align:right">Saldo</th></tr></thead>
