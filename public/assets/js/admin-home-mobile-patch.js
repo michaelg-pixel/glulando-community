@@ -1,8 +1,8 @@
 /**
- * glulando — Admin Home Mobile v2.4
- * v2.4: Professionelle Mobile-Typografie nach Apple HIG / Material Design
- *       16px Basis, 44px Touch-Targets, iOS-Zoom-Prevention
- * v2.2: Swipe-Fix — Y-Tracking verhindert Drawer-Oeffnen beim Scrollen
+ * glulando — Admin Home Mobile v2.5
+ * v2.5: Chat-Schrift nochmal groesser (17px Bubbles, 16px Buttons)
+ * v2.4: Professionelle Mobile-Typografie
+ * v2.2: Swipe-Fix
  */
 (function(){
 if(window.innerWidth > 768) return;
@@ -14,9 +14,9 @@ var CSS = [
 '#ah-bar{display:flex;align-items:center;gap:10px;padding:12px 14px}',
 '#ah-title{display:none}#ah-status{display:none}',
 '.ahm-av{width:36px;height:36px;border-radius:50%;border:2px solid #f97316;background:rgba(255,255,255,0.08);color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;flex-shrink:0}',
-'.ahm-name{flex:1;font-size:15px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+'.ahm-name{flex:1;font-size:16px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
 'body:not(.dark) .ahm-name{color:#1e293b}',
-'.ahm-badge{padding:4px 8px;border-radius:10px;font-size:11px;font-weight:600;flex-shrink:0}',
+'.ahm-badge{padding:4px 8px;border-radius:10px;font-size:12px;font-weight:600;flex-shrink:0}',
 '.ahm-cr{background:rgba(249,115,22,0.12);color:#f97316;border:1px solid rgba(249,115,22,0.25)}',
 '.ahm-me{background:rgba(168,85,247,0.12);color:#a78bfa;border:1px solid rgba(168,85,247,0.25)}',
 'body:not(.dark) .ahm-cr{background:rgba(30,64,175,0.08);color:#1E40AF;border-color:rgba(30,64,175,0.2)}',
@@ -58,26 +58,26 @@ var CSS = [
 '.ahm-ab{font-size:11px;padding:2px 6px;border-radius:4px;margin-left:auto;background:rgba(34,197,94,0.15);color:#4ade80}',
 '.ahm-empty{padding:24px 16px;text-align:center}',
 '.ahm-empty-i{font-size:32px;opacity:.2;margin-bottom:10px}',
-'.ahm-empty-t{font-size:14px;line-height:1.6}',
+'.ahm-empty-t{font-size:15px;line-height:1.6}',
 '.dark .ahm-empty-t{color:#555}body:not(.dark) .ahm-empty-t{color:#94a3b8}',
-'.ahm-empty-h{margin-top:12px;padding:8px 12px;border-radius:8px;font-size:13px;line-height:1.5;background:rgba(249,115,22,0.06);border:1px solid rgba(249,115,22,0.15);color:#f97316}',
+'.ahm-empty-h{margin-top:12px;padding:8px 12px;border-radius:8px;font-size:14px;line-height:1.5;background:rgba(249,115,22,0.06);border:1px solid rgba(249,115,22,0.15);color:#f97316}',
 
 /* Chat */
 '#ah-msgs{padding:14px 14px}',
-'.ah-bub{max-width:88%;font-size:15px;line-height:1.55;padding:12px 16px;border-radius:16px}',
-'.ah-dot{width:32px;height:32px;font-size:16px}',
-'.ah-msg{gap:10px;margin-bottom:12px}',
+'.ah-bub{max-width:88%;font-size:17px;line-height:1.6;padding:14px 18px;border-radius:16px}',
+'.ah-dot{width:34px;height:34px;font-size:18px}',
+'.ah-msg{gap:10px;margin-bottom:14px}',
 '.ah-actions{gap:8px}',
-'.ah-act{padding:10px 16px;font-size:14px;border-radius:10px;min-height:44px;display:flex;align-items:center;justify-content:center}',
+'.ah-act{padding:11px 18px;font-size:16px;border-radius:10px;min-height:44px;display:flex;align-items:center;justify-content:center}',
 
 /* Bottom */
 '#ah-bottom{flex-wrap:wrap;padding:0 0 8px;gap:0}',
 '#ah-chips{order:1;width:100%;max-width:100%;overflow-x:auto;gap:6px;padding:8px 12px;-webkit-overflow-scrolling:touch}',
-'.ah-chip{padding:8px 14px;font-size:13px;border-radius:18px;min-height:36px;display:flex;align-items:center}',
+'.ah-chip{padding:8px 14px;font-size:14px;border-radius:18px;min-height:38px;display:flex;align-items:center}',
 '.ahm-irow{order:2;display:flex;align-items:center;gap:10px;padding:6px 12px;width:100%}',
 '#ah-wave{width:42px;height:42px}',
-'#ah-input{flex:1;min-width:0;padding:11px 16px;font-size:16px;border-radius:22px}',
-'#ah-send{width:38px;height:38px;font-size:16px;border-radius:50%}',
+'#ah-input{flex:1;min-width:0;padding:12px 16px;font-size:16px;border-radius:22px}',
+'#ah-send{width:40px;height:40px;font-size:17px;border-radius:50%}',
 
 /* Swipe Hint */
 '.ahm-hint{position:fixed;bottom:130px;left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:8px;font-size:12px;z-index:11;white-space:nowrap;background:rgba(249,115,22,0.1);border:1px solid rgba(249,115,22,0.2);color:#f97316;opacity:0;transition:opacity .3s;pointer-events:none}',
@@ -86,13 +86,13 @@ var CSS = [
 
 /* Small phones */
 '@media(max-width:400px){',
-'.ah-bub{max-width:92%;font-size:14px;padding:10px 14px}',
-'.ah-act{font-size:13px;padding:8px 14px}',
+'.ah-bub{max-width:92%;font-size:15px;padding:12px 14px}',
+'.ah-act{font-size:14px;padding:10px 14px}',
 '.ah-actions{flex-direction:column}.ah-act{width:100%;text-align:center}',
 '#ah-wave{width:38px;height:38px}',
 '#ah-input{font-size:16px}',
 '.ahm-dr{width:250px}',
-'.ah-chip{font-size:12px;padding:6px 12px}',
+'.ah-chip{font-size:13px;padding:6px 12px}',
 '}'
 ].join('\n');
 
