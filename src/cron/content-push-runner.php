@@ -1,6 +1,8 @@
 <?php
 /**
- * content-push-runner.php v1.0
+ * content-push-runner.php v1.1
+ * v1.1: KI-personalisierte Push-Stats im Log
+ *
  * Cron-Hook fuer Content-Push-Services:
  *   - ContentNotificationService (hourly) — Push bei neuen Kursen/Webinaren
  *   - WebinarReminderService (hourly) — 48h/24h/1h Reminder-Serie
@@ -39,7 +41,8 @@ function runContentRecommendations(): void
     try {
         $svc = new \Glulando\Services\ContentRecommendPushService();
         $s = $svc->run();
-        echo "  ContentRec: {$s['sent']} sent, {$s['skipped']} skip, {$s['checked']} checked\n";
+        $ki = $s['ki'] ?? 0;
+        echo "  ContentRec: {$s['sent']} sent ({$ki} KI), {$s['skipped']} skip, {$s['checked']} checked\n";
     } catch (\Throwable $e) {
         echo "  ContentRec Error: " . $e->getMessage() . "\n";
     }
