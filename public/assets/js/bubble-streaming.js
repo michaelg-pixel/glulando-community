@@ -1,10 +1,10 @@
 /**
- * glulando — Bubble Streaming v2.0
- * v2.0: KOMPLETT-FIX vertikaler Text + doppelter Text.
- *       Root Cause: align-self:flex-start in column-flex = width:auto.
- *       Streaming-Div bekommt sofort width:80%.
- *       finishStream() ersetzt NUR den Inhalt, nicht das ganze Element.
- *       Kein Fallback mehr auf non-stream (eliminiert Double-Send).
+ * glulando — Bubble Streaming v2.1
+ * v2.1: FINAL FIX — Text-Node VOR Cursor erstellt (textNode.nodeValue).
+ *       v2.0 Bug: textEl.firstChild war der CURSOR-SPAN (width:2px)
+ *       → Text wurde in 2px Span gequetscht → vertikaler Text.
+ *       Fix: Expliziter TextNode + Referenz, Cursor DANACH.
+ *       Kein Fallback auf non-stream (kein doppelter Text).
  */
 (function(){
 if(typeof BubbleAgent==='undefined'||typeof API==='undefined') return;
@@ -36,23 +36,18 @@ function extractActions(rawText){
     return { cleanText: clean.trim(), chipsHtml: chipsHtml };
 }
 
-/**
- * Kern: Stream-Nachricht anzeigen.
- * Das aiDiv bekommt sofort eine feste Breite (CSS-Klasse),
- * damit kein vertikaler Text entsteht.
- */
 async function streamMessage(text, msgs){
     return new Promise(function(resolve, reject){
         var aiDiv = document.createElement('div');
         aiDiv.className = 'ba-msg ba-msg-ai ba-msg-streaming';
 
-        var textEl = document.createElement('div');
-        textEl.className = 'ba-stream-block';
-        aiDiv.appendChild(textEl);
+        // v2.1: Expliziter TextNode ZUERST, dann Cursor DANACH
+        var textNode = document.createTextNode('');
+        aiDiv.appendChild(textNode);
 
         var cursor = document.createElement('span');
         cursor.className = 'ba-stream-cursor';
-        textEl.appendChild(cursor);
+        aiDiv.appendChild(cursor);
 
         msgs.appendChild(aiDiv);
         BubbleAgent._scrollToBottom(msgs);
@@ -113,9 +108,9 @@ async function streamMessage(text, msgs){
                             }
                         } catch(e){
                             fullText += data;
-                            // Zeige nur den sichtbaren Text (ohne ##ACTIONS##)
+                            // v2.1: TextNode updaten — NICHT den Cursor-Span!
                             if(fullText.indexOf('##ACTIONS##') === -1){
-                                textEl.firstChild.textContent = fullText;
+                                textNode.nodeValue = fullText;
                             }
                             BubbleAgent._scrollToBottom(msgs);
                         }
@@ -132,6 +127,8 @@ async function streamMessage(text, msgs){
                 if(_finished) return;
                 _finished = true;
                 aiDiv.classList.remove('ba-msg-streaming');
+                // v2.1: ba-enhanced entfernen damit bubble-chat-enhance.js Header neu setzt
+                aiDiv.classList.remove('ba-enhanced');
 
                 if(fullText){
                     var html = typeof renderBubbleMessage === 'function'
@@ -154,12 +151,10 @@ async function streamMessage(text, msgs){
     });
 }
 
-// Override: BubbleAgent.send mit Streaming
 var _origSend = BubbleAgent.send;
 BubbleAgent.send = async function(text){
     if(!text?.trim()||this._sending) return;
 
-    // Intent-Check: bei lokalen Intents den Original-Handler nutzen
     if(typeof IntentRouter!=='undefined'){
         var intent = IntentRouter.detect(text);
         if(intent) return _origSend.call(this, text);
@@ -197,22 +192,17 @@ BubbleAgent.send = async function(text){
         setTimeout(function(){ BubbleAgent.setState('idle'); },1500);
     } catch(err){
         console.warn('[Stream] Error:', err.message);
-        // Kein Fallback auf non-stream — Fehler wird im aiDiv angezeigt
         this.setState('idle');
     }
     this._sending = false;
 };
 
-// CSS v2.0
+// CSS v2.1
 var css = document.createElement('style');
 css.id = 'ba-stream-css';
 css.textContent = [
-/* v2.0: Streaming-Div bekommt sofort volle Breite */
 '.ba-msg-streaming{width:80%;max-width:88%;min-width:180px}',
-/* Block-Element fuer Text — kein inline shrink */
-'.ba-stream-block{display:block;line-height:1.6;min-height:18px}',
-/* Text-Node als erstes Kind — normaler Textfluss */
-'.ba-stream-block .ba-stream-cursor{display:inline-block;width:2px;height:14px;margin-left:2px;vertical-align:text-bottom;animation:ba-blink .6s infinite}',
+'.ba-stream-cursor{display:inline-block;width:2px;height:14px;margin-left:2px;vertical-align:text-bottom;animation:ba-blink .6s infinite}',
 '.dark .ba-stream-cursor{background:rgba(255,255,255,.5)}',
 'body:not(.dark) .ba-stream-cursor{background:rgba(0,0,0,.3)}',
 '@keyframes ba-blink{0%,100%{opacity:1}50%{opacity:0}}',
@@ -221,7 +211,6 @@ css.textContent = [
 if(document.getElementById('ba-stream-css')) document.getElementById('ba-stream-css').remove();
 document.head.appendChild(css);
 
-// Action-Chip Clicks
 document.addEventListener('click', function(e){
     var chip = e.target.closest('.ba-action-chip');
     if(!chip) return;
