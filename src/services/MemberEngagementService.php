@@ -1,12 +1,8 @@
 <?php
 /**
- * MemberEngagementService.php v2.0
- * v2.0: Skaliert auf 1000-5000+ Member pro Webapp
- *   - Dynamisches Limit (15% der Member/Tag, max 500)
- *   - Batch-KI: 1 Template pro Segment statt 1 Call pro Member
- *   - Priorisierung: reactivation > nudge > welcome > course_reminder > appreciation
- *   - Chunked Behavior-Queries (200er Batches)
- * v1.1: Credit-Abzug
+ * MemberEngagementService.php v3.0
+ * v3.0: Keine KI, keine Credits — reine Hardcoded-Templates, kostenloser Retention-Motor
+ * Daily cron: segments members → hardcoded push → logs.
  */
 namespace Glulando\Services;
 
@@ -15,83 +11,100 @@ use Glulando\Core\Database;
 class MemberEngagementService
 {
     private Database $db;
-    private AiService $ai;
     private PushService $push;
-    private CreditService $credits;
     private const COOLDOWN_DAYS = 3;
     private const MAX_PER_RUN = 2000;
-    private const FEATURE_KEY = 'auto_member_engagement';
     private const SEGMENT_PRIORITY = ['reactivation','nudge','welcome','course_reminder','appreciation'];
+
+    private const TEMPLATES = [
+        'welcome' => [
+            ['title' => 'Willkommen, {NAME}!', 'body' => 'Entdecke die Community und starte deinen ersten Kurs.', 'url' => '/dashboard'],
+            ['title' => 'Hey {NAME}, schoen dass du da bist!', 'body' => 'Schau dich um und lerne die Community kennen.', 'url' => '/community'],
+            ['title' => '{NAME}, dein Abenteuer beginnt!', 'body' => 'Starte jetzt mit deinem ersten Kurs.', 'url' => '/courses'],
+        ],
+        'reactivation' => [
+            ['title' => '{NAME}, wir vermissen dich!', 'body' => 'Es gibt Neues in deiner Community. Schau vorbei!', 'url' => '/community'],
+            ['title' => '{NAME}, es ist viel passiert!', 'body' => 'Neue Inhalte warten auf dich. Komm zurueck!', 'url' => '/community'],
+            ['title' => 'Hey {NAME}, alles klar bei dir?', 'body' => 'Deine Community wartet auf dich. Wir freuen uns!', 'url' => '/dashboard'],
+        ],
+        'nudge' => [
+            ['title' => 'Hey {NAME}, schon gesehen?', 'body' => 'Neue Inhalte warten auf dich. Mach weiter!', 'url' => '/community'],
+            ['title' => '{NAME}, bleib dran!', 'body' => 'Du warst auf einem guten Weg. Weitermachen!', 'url' => '/dashboard'],
+            ['title' => '{NAME}, kurz reinschauen?', 'body' => 'Es dauert nur 5 Minuten. Deine Community freut sich.', 'url' => '/community'],
+        ],
+        'course_reminder' => [
+            ['title' => '{NAME}, dein Kurs wartet!', 'body' => 'Mach da weiter, wo du aufgehoert hast.', 'url' => '/courses'],
+            ['title' => '{NAME}, fast geschafft!', 'body' => 'Dein Kurs-Fortschritt ist gespeichert. Weiter gehts!', 'url' => '/courses'],
+            ['title' => 'Nicht aufgeben, {NAME}!', 'body' => 'Jeder kleine Schritt zaehlt. Mach weiter!', 'url' => '/courses'],
+        ],
+        'appreciation' => [
+            ['title' => 'Danke, {NAME}!', 'body' => 'Du bist ein Vorbild in der Community. Weiter so!', 'url' => '/dashboard'],
+            ['title' => '{NAME}, du rockst das!', 'body' => 'Dein Engagement ist inspirierend. Danke dafuer!', 'url' => '/community'],
+            ['title' => 'Stark, {NAME}!', 'body' => 'So viel Einsatz sieht man selten. Chapeau!', 'url' => '/dashboard'],
+        ],
+    ];
+
+    private const SEGMENT_REASONS = [
+        'welcome' => 'Neues Mitglied, noch keine Aktivitaet.',
+        'reactivation' => 'Inaktiv seit 14+ Tagen — Churn-Risiko.',
+        'nudge' => 'Inaktiv seit 7-14 Tagen.',
+        'course_reminder' => 'Kurs begonnen, aber abgebrochen.',
+        'appreciation' => 'Sehr aktives Mitglied.',
+    ];
 
     public function __construct()
     {
-        $this->db      = Database::getInstance();
-        $this->ai      = new AiService();
-        $this->push    = new PushService();
-        $this->credits = new CreditService();
+        $this->db   = Database::getInstance();
+        $this->push = new PushService();
     }
 
     public function run(): array
     {
-        $stats = ['processed' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0, 'credits_used' => 0];
+        $stats = ['processed' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0];
 
         $webapps = $this->db->query(
-            "SELECT w.id, w.name, wc.balance,
+            "SELECT w.id, w.name,
                     (SELECT COUNT(*) FROM users u WHERE u.webapp_id = w.id AND u.role = 'member' AND u.active = 1) as member_count
-             FROM webapps w
-             JOIN webapp_credits wc ON wc.webapp_id = w.id
-             WHERE w.status = 'active' AND wc.balance >= 2"
+             FROM webapps w WHERE w.status = 'active'"
         );
 
         foreach ($webapps as $wa) {
             if ($stats['processed'] >= self::MAX_PER_RUN) break;
-            $r = $this->processWebapp((int)$wa->id, $wa->name, (int)$wa->balance, (int)$wa->member_count);
-            $stats['processed']    += $r['processed'];
-            $stats['sent']         += $r['sent'];
-            $stats['skipped']      += $r['skipped'];
-            $stats['failed']       += $r['failed'];
-            $stats['credits_used'] += $r['credits_used'];
+            $r = $this->processWebapp((int)$wa->id, (int)$wa->member_count);
+            $stats['processed'] += $r['processed'];
+            $stats['sent']      += $r['sent'];
+            $stats['skipped']   += $r['skipped'];
+            $stats['failed']    += $r['failed'];
         }
 
         return $stats;
     }
 
-    private function processWebapp(int $wid, string $appName, int $balance, int $memberCount): array
+    private function processWebapp(int $wid, int $memberCount): array
     {
-        $r = ['processed' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0, 'credits_used' => 0];
+        $r = ['processed' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0];
 
-        // Dynamisches Limit: 15% der Member, min 20, max 500
         $maxToday = max(20, min(500, (int)ceil($memberCount * 0.15)));
-        $cost = $this->credits->getCost(self::FEATURE_KEY, $wid) ?: 1;
-
-        // Max durch Credits begrenzen
-        $maxByCredits = (int)floor($balance / $cost);
-        $maxToday = min($maxToday, $maxByCredits);
-        if ($maxToday < 1) return $r;
-
         $recentIds = $this->getRecentlyContacted($wid);
-
-        // Alle Member laden und segmentieren (DB only, kein KI)
         $segmented = $this->segmentAllMembers($wid, $recentIds);
         if (empty($segmented)) return $r;
 
-        // KI-Templates pro Segment generieren (max 5 API-Calls)
-        $templates = $this->generateTemplates($wid, $segmented);
-
-        // Priorisiert abarbeiten
         $sent = 0;
-        $remainingCredits = $balance;
-
         foreach (self::SEGMENT_PRIORITY as $seg) {
-            if (!isset($segmented[$seg]) || empty($segmented[$seg])) continue;
-            $tpl = $templates[$seg] ?? $this->fallbackTemplate($seg);
+            if (!isset($segmented[$seg])) continue;
+            $templates = self::TEMPLATES[$seg] ?? self::TEMPLATES['nudge'];
+            $reason = self::SEGMENT_REASONS[$seg] ?? '';
 
             foreach ($segmented[$seg] as $m) {
                 if ($sent >= $maxToday) break 2;
-                if ($remainingCredits < $cost) break 2;
 
-                $name = $m['name'];
-                $push = $this->personalize($tpl, $name);
+                // Zufaelliges Template fuer Abwechslung
+                $tpl = $templates[array_rand($templates)];
+                $push = [
+                    'title' => str_replace('{NAME}', $m['name'], $tpl['title']),
+                    'body'  => str_replace('{NAME}', $m['name'], $tpl['body']),
+                    'url'   => $tpl['url'],
+                ];
 
                 try {
                     $ok = $this->push->sendToUser($m['id'], $wid, [
@@ -101,15 +114,7 @@ class MemberEngagementService
                         'tag'   => 'auto-engage-' . $m['id'],
                     ]);
 
-                    if ($ok) {
-                        try {
-                            $this->credits->deductWebapp($wid, self::FEATURE_KEY, "Auto-Push: {$seg} → {$name}");
-                            $remainingCredits -= $cost;
-                            $r['credits_used'] += $cost;
-                        } catch (\Throwable $e) { error_log("EngagementCredits: " . $e->getMessage()); }
-                    }
-
-                    $this->log($wid, $m['id'], $seg, 'push', $push, $ok ? 'sent' : 'failed', $tpl['reasoning'] ?? '');
+                    $this->log($wid, $m['id'], $seg, 'push', $push, $ok ? 'sent' : 'failed', $reason);
                     $ok ? $r['sent']++ : $r['failed']++;
                     $sent++;
                 } catch (\Throwable $e) {
@@ -118,21 +123,17 @@ class MemberEngagementService
                 }
 
                 $r['processed']++;
-                usleep(100000); // 100ms zwischen Sends
+                usleep(50000); // 50ms — schneller weil kein API-Call
             }
         }
 
         return $r;
     }
 
-    /**
-     * Alle Member laden, segmentieren, Cooldown filtern.
-     * Gibt Array zurück: ['reactivation' => [['id'=>1,'name'=>'Sarah',...], ...], ...]
-     */
     private function segmentAllMembers(int $wid, array $recentIds): array
     {
         $members = $this->db->query(
-            "SELECT u.id, u.name, u.first_name, u.email, u.last_login_at, u.created_at,
+            "SELECT u.id, u.name, u.first_name, u.last_login_at,
                     DATEDIFF(NOW(), u.created_at) as days_since_join,
                     DATEDIFF(NOW(), u.last_login_at) as days_inactive
              FROM users u
@@ -142,7 +143,6 @@ class MemberEngagementService
 
         if (empty($members)) return [];
 
-        // Behavior in Chunks laden (200er Batches)
         $allIds = array_column($members, 'id');
         $behaviorMap = $this->getBatchBehaviorChunked($wid, $allIds);
 
@@ -154,76 +154,10 @@ class MemberEngagementService
             $seg = $this->classify($m, $behaviorMap[$mid] ?? []);
             if ($seg === 'skip') continue;
 
-            $name = $m->first_name ?: $m->name ?: 'Mitglied';
-            $segmented[$seg][] = ['id' => $mid, 'name' => $name];
+            $segmented[$seg][] = ['id' => $mid, 'name' => $m->first_name ?: $m->name ?: 'Mitglied'];
         }
 
         return $segmented;
-    }
-
-    /**
-     * 1 KI-Call pro Segment — generiert Template mit {NAME} Platzhalter.
-     * Bei 5 Segmenten = max 5 API-Calls statt Hunderte.
-     */
-    private function generateTemplates(int $wid, array $segmented): array
-    {
-        $templates = [];
-        $segmentDescriptions = [
-            'welcome' => 'Neues Mitglied (1-3 Tage), noch keine Posts oder Chats',
-            'reactivation' => 'Seit 14+ Tagen inaktiv, Churn-Gefahr',
-            'nudge' => 'Seit 7-14 Tagen inaktiv, leichter Anstoss noetig',
-            'course_reminder' => 'Kurs angefangen aber seit 7+ Tagen nicht weitergemacht',
-            'appreciation' => 'Sehr aktives Mitglied, verdient Anerkennung',
-        ];
-
-        foreach (self::SEGMENT_PRIORITY as $seg) {
-            if (!isset($segmented[$seg])) continue;
-            $desc = $segmentDescriptions[$seg] ?? $seg;
-            $count = count($segmented[$seg]);
-
-            $prompt = <<<PROMPT
-Du bist ein Engagement-Coach fuer eine Online-Community.
-Erstelle eine Push-Nachricht fuer folgendes Segment:
-
-Segment: {$seg}
-Beschreibung: {$desc}
-Anzahl betroffene Member: {$count}
-
-Regeln:
-- title: max 50 Zeichen, verwende {NAME} als Platzhalter fuer den Vornamen
-- body: max 100 Zeichen, konkrete Handlungsaufforderung
-- url: passende Route (/community, /courses, /dashboard)
-- reasoning: 1 Satz warum (intern)
-- Ton: warm, persoenlich, kein Spam
-
-Antworte NUR mit JSON: {"title":"...","body":"...","url":"...","reasoning":"..."}
-PROMPT;
-
-            try {
-                $res = $this->ai->chat($prompt, [['role' => 'user', 'content' => 'Template erstellen.']], 'gemini-2.0-flash', $wid, 0.8, 200);
-                $json = json_decode(trim(preg_replace('/```json|```/', '', $res['content'])), true);
-                if ($json && !empty($json['title'])) {
-                    $templates[$seg] = $json;
-                    continue;
-                }
-            } catch (\Throwable $e) {
-                error_log("EngagementTemplate [{$seg}]: " . $e->getMessage());
-            }
-
-            $templates[$seg] = $this->fallbackTemplate($seg);
-        }
-
-        return $templates;
-    }
-
-    /** Ersetzt {NAME} im Template durch echten Namen */
-    private function personalize(array $tpl, string $name): array
-    {
-        return [
-            'title' => str_replace('{NAME}', $name, $tpl['title'] ?? ''),
-            'body'  => str_replace('{NAME}', $name, $tpl['body'] ?? ''),
-            'url'   => $tpl['url'] ?? '/community',
-        ];
     }
 
     private function classify(object $m, array $beh): string
@@ -242,18 +176,6 @@ PROMPT;
         return 'skip';
     }
 
-    private function fallbackTemplate(string $seg): array
-    {
-        return match ($seg) {
-            'welcome' => ['title' => 'Willkommen, {NAME}!', 'body' => 'Entdecke die Community und starte deinen ersten Kurs.', 'url' => '/dashboard', 'reasoning' => 'Neues Mitglied ohne Aktivitaet.'],
-            'reactivation' => ['title' => '{NAME}, wir vermissen dich!', 'body' => 'Es gibt Neues in deiner Community. Schau vorbei!', 'url' => '/community', 'reasoning' => 'Inaktiv seit 14+ Tagen.'],
-            'nudge' => ['title' => 'Hey {NAME}, schon gesehen?', 'body' => 'Neue Inhalte warten auf dich. Mach weiter!', 'url' => '/community', 'reasoning' => 'Inaktiv seit 7-14 Tagen.'],
-            'course_reminder' => ['title' => '{NAME}, dein Kurs wartet!', 'body' => 'Mach da weiter, wo du aufgehoert hast.', 'url' => '/courses', 'reasoning' => 'Kurs begonnen aber abgebrochen.'],
-            'appreciation' => ['title' => 'Danke, {NAME}!', 'body' => 'Du bist ein Vorbild in der Community. Weiter so!', 'url' => '/dashboard', 'reasoning' => 'Sehr aktives Mitglied.'],
-            default => ['title' => 'Hallo {NAME}!', 'body' => 'Schau mal in der Community vorbei.', 'url' => '/community', 'reasoning' => 'Standard.'],
-        };
-    }
-
     // ─── Helpers ─────────────────────────────────────────
 
     private function getRecentlyContacted(int $wid): array
@@ -269,17 +191,14 @@ PROMPT;
         return $map;
     }
 
-    /** Lädt Behavior in 200er Chunks statt alles auf einmal */
     private function getBatchBehaviorChunked(int $wid, array $allIds): array
     {
         $map = [];
         foreach ($allIds as $uid) {
-            $map[$uid] = ['posts' => 0, 'chats' => 0, 'courses_started' => 0,
-                          'courses_completed' => 0, 'courses_dropped' => 0, 'course_names' => []];
+            $map[$uid] = ['posts' => 0, 'chats' => 0, 'courses_dropped' => 0];
         }
 
-        $chunks = array_chunk($allIds, 200);
-        foreach ($chunks as $ids) {
+        foreach (array_chunk($allIds, 200) as $ids) {
             $ph = implode(',', array_fill(0, count($ids), '?'));
 
             $posts = $this->db->query("SELECT user_id, COUNT(*) as cnt FROM posts WHERE webapp_id = ? AND user_id IN ({$ph}) GROUP BY user_id", array_merge([$wid], $ids));
@@ -289,19 +208,12 @@ PROMPT;
             foreach ($chats as $c) $map[(int)$c->user_id]['chats'] = (int)$c->cnt;
 
             $courses = $this->db->query(
-                "SELECT cp.user_id, c.title, cp.completed,
-                        CASE WHEN cp.completed = 0 AND cp.progress_percent > 10 AND cp.updated_at < DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END as dropped
+                "SELECT cp.user_id, CASE WHEN cp.completed = 0 AND cp.progress_percent > 10 AND cp.updated_at < DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END as dropped
                  FROM course_progress cp JOIN courses c ON c.id = cp.course_id
                  WHERE c.webapp_id = ? AND cp.user_id IN ({$ph})",
                 array_merge([$wid], $ids)
             );
-            foreach ($courses as $c) {
-                $uid = (int)$c->user_id;
-                $map[$uid]['courses_started']++;
-                if ($c->completed) $map[$uid]['courses_completed']++;
-                if ($c->dropped) $map[$uid]['courses_dropped']++;
-                $map[$uid]['course_names'][] = $c->title;
-            }
+            foreach ($courses as $c) { if ($c->dropped) $map[(int)$c->user_id]['courses_dropped']++; }
         }
 
         return $map;
