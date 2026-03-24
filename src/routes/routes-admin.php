@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Routes Loader v5.2
+ * glulando — Admin Routes Loader v5.3
+ * v5.3: + routes-admin-communities.php (Community-Panel fuer Admin Home)
  * v5.2: + routes-admin-community-intel.php (Community Intelligence 8 KI-Features)
  * v5.1: + routes-admin-funnels.php (Funnel Builder 3.0)
  *
@@ -12,6 +13,7 @@
  *   routes-admin-engagement.php       → Coaching, Group Coaching, Support, Booking, Gamification, Catalog, Telephony
  *   routes-admin-funnels.php          → Funnel Builder: Funnels, Steps, Connections
  *   routes-admin-community-intel.php  → Community Intelligence: Health, Challenges, FAQ, Icebreaker, Spotlights, Peer Review, Learning Paths
+ *   routes-admin-communities.php      → Community-Panel: List, Create, Detail
  */
 
 use Glulando\Middleware\AuthMiddleware;
@@ -28,5 +30,6 @@ return function ($router) {
         (require $dir . '/routes-admin-engagement.php')($r);
         (require $dir . '/routes-admin-funnels.php')($r);
         (require $dir . '/routes-admin-community-intel.php')($r);
+        (require $dir . '/routes-admin-communities.php')($r);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
