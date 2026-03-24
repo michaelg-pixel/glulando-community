@@ -1,5 +1,6 @@
 /**
- * glulando — Proaktive Bubble Intelligence v1.1
+ * glulando — Proaktive Bubble Intelligence v1.2
+ * v1.2: Umlaute in sichtbaren Texten korrigiert
  * v1.1: FIX — ja/nein/ok/yes aus CONFUSED_PATTERNS entfernt (gueltige Antworten)
  * v1.0: Idle + Konfusion + Tageszeit
  */
@@ -89,7 +90,7 @@ if(typeof IntentRouter !== 'undefined'){
                 if(!msgs) return;
                 var helpChips = '<div class="ba-action-chips ba-proactive-chips">' +
                     '<button class="ba-action-chip ba-achip-fu" data-action="followup" data-target="Was kann ich auf dieser Plattform alles machen?">&#128161; Was kann ich hier tun?</button>' +
-                    '<button class="ba-action-chip ba-achip-fu" data-action="followup" data-target="Zeig mir den naechsten Schritt">&#128640; N&auml;chster Schritt</button>' +
+                    '<button class="ba-action-chip ba-achip-fu" data-action="followup" data-target="Zeig mir den n\u00E4chsten Schritt">&#128640; N&auml;chster Schritt</button>' +
                     '</div>';
                 var div = document.createElement('div');
                 div.className = 'ba-proactive-hint';
@@ -145,20 +146,20 @@ function getHintForReason(reason){
                 chips: chip('followup','Zusammenfassung heute','&#128200; Zusammenfassung')
             };
             return {
-                text: 'Du bist eine Weile hier — brauchst du Hilfe bei etwas?',
-                chips: chip('followup','Was sind die naechsten Schritte fuer mein Business?','&#128640; N&auml;chste Schritte') + chip('followup','Zeig mir Mitglieder-Aktivitaet','&#128101; Aktivit&auml;t')
+                text: 'Du bist eine Weile hier &mdash; brauchst du Hilfe bei etwas?',
+                chips: chip('followup','Was sind die n\u00E4chsten Schritte f\u00FCr mein Business?','&#128640; N&auml;chste Schritte') + chip('followup','Zeig mir Mitglieder-Aktivit\u00E4t','&#128101; Aktivit&auml;t')
             };
         } else {
             return {
                 text: 'Brauchst du Inspiration? Ich kann dir helfen.',
-                chips: chip('followup','Gib mir einen Tipp fuer heute','&#128161; Tipp') + chip('navigate','/courses','&#128218; Kurse')
+                chips: chip('followup','Gib mir einen Tipp f\u00FCr heute','&#128161; Tipp') + chip('navigate','/courses','&#128218; Kurse')
             };
         }
     }
 
     if(reason === 'confused_nav'){
         return {
-            text: 'Du scheinst nach etwas zu suchen — kann ich dir helfen die richtige Seite zu finden?',
+            text: 'Du scheinst nach etwas zu suchen &mdash; kann ich dir helfen die richtige Seite zu finden?',
             chips: chip('followup','Was kann ich auf dieser Plattform machen?','&#128270; &Uuml;bersicht') + chip('followup','Ich suche etwas bestimmtes','&#127919; Suche')
         };
     }
@@ -229,5 +230,5 @@ css.textContent = [
 if(document.getElementById('ba-proactive-css')) document.getElementById('ba-proactive-css').remove();
 document.head.appendChild(css);
 
-console.log('[Proactive] v1.1 geladen — ja/nein/ok als gueltige Antworten');
+console.log('[Proactive] v1.2 geladen');
 })();
