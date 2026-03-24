@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Home Mobile v2.1
+ * glulando — Admin Home Mobile v2.2
+ * v2.2: Swipe-Fix — Y-Tracking verhindert Drawer-Oeffnen beim Scrollen
  * v2.1: Hamburger aus Header entfernt (Drawer nur noch via Swipe)
  * v2.0: Matches mockup: header w/ avatar+badges, drawer sidebar,
  * swipe gesture, chips row, wave+input+send bottom bar
@@ -167,12 +168,18 @@ function addSwipe(){
     var phone=document.getElementById('ah-wrap');
     if(!phone||phone.dataset.swipe) return;
     phone.dataset.swipe='1';
-    var sx=0;
-    phone.addEventListener('touchstart',function(e){sx=e.touches[0].clientX},{passive:true});
+    var sx=0,sy=0;
+    phone.addEventListener('touchstart',function(e){
+        sx=e.touches[0].clientX;
+        sy=e.touches[0].clientY;
+    },{passive:true});
     phone.addEventListener('touchend',function(e){
         var dx=e.changedTouches[0].clientX-sx;
-        if(dx>60&&!_drOpen) togDr();
-        if(dx<-60&&_drOpen) closeDr();
+        var dy=e.changedTouches[0].clientY-sy;
+        /* Nur bei echtem horizontalen Swipe: |dx| muss groesser als |dy| sein */
+        if(Math.abs(dy)>Math.abs(dx)) return;
+        if(dx>80&&!_drOpen) togDr();
+        if(dx<-80&&_drOpen) closeDr();
     },{passive:true});
 }
 
