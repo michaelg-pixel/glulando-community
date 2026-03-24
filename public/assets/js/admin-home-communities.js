@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Home Communities Panel v1.1
- * v1.1: Create-Modal ausgelagert in admin-home-community-create.js
- *       Panel ganz rechts, volle Hoehe, kein #ah-wrap Nesting
+ * glulando — Admin Home Communities Panel v1.2
+ * v1.2: Besseres Error-Handling, Subdomain anzeigen, Debug-Info
+ * v1.1: Create-Modal ausgelagert
  * Abhaengig von: admin-home.js
  */
 (function() {
@@ -10,7 +10,6 @@
 var _communities = [];
 var _active = null;
 
-// ══ Init: Warte bis admin-home gerendert hat ══
 var _obs = new MutationObserver(function() {
     if (!document.getElementById('ah-wrap')) return;
     if (document.getElementById('ah-community-panel')) return;
@@ -30,22 +29,17 @@ setInterval(function() {
                 injectPanel();
                 loadCommunities();
             }
-        }, 200);
+        }, 300);
     } else {
-        // Cleanup wenn weg navigiert
         var p = document.getElementById('ah-community-panel');
         if (p) p.remove();
-        var pc = document.getElementById('page-content');
-        if (pc) { pc.style.flexDirection = ''; }
     }
 }, 300);
 
-// ══ Panel injizieren — ganz rechts neben ah-wrap ══
 function injectPanel() {
     var wrap = document.getElementById('ah-wrap');
     if (!wrap || document.getElementById('ah-community-panel')) return;
 
-    // page-content als flex-row
     var parent = wrap.parentElement;
     if (parent) {
         parent.style.display = 'flex';
@@ -60,29 +54,26 @@ function injectPanel() {
             '<span class="ahc-title">Communities</span>' +
             '<button class="ahc-add-btn" id="ahc-add" title="Neue Community">+</button>' +
         '</div>' +
-        '<div class="ahc-list" id="ahc-list"><div style="padding:20px;text-align:center;opacity:.4;font-size:13px">Lade...</div></div>' +
+        '<div class="ahc-list" id="ahc-list"><div style="padding:20px;text-align:center;opacity:.4;font-size:13px">Lade Communities...</div></div>' +
         '<div class="ahc-footer" id="ahc-footer"></div>';
-
-    // Nach ah-wrap einfuegen (ganz rechts)
     wrap.after(panel);
 
     document.getElementById('ahc-add')?.addEventListener('click', function() {
-        // Delegiert an admin-home-community-create.js
         if (typeof window.__ahcOpenCreate === 'function') {
             window.__ahcOpenCreate(function() { loadCommunities(); });
         } else {
-            Toast.error('Create-Modul nicht geladen');
+            if (typeof Toast !== 'undefined') Toast.error('Create-Modul wird geladen...');
         }
     });
 }
 
-// ══ Communities laden ══
 async function loadCommunities() {
+    var el = document.getElementById('ahc-list');
     try {
         var data = await API.get('/admin/communities');
         _communities = data?.communities || [];
         if (!_active && _communities.length) {
-            var currentWid = typeof State !== 'undefined' ? (State.webapp?.id || null) : null;
+            var currentWid = (typeof State !== 'undefined' && State.webapp) ? State.webapp.id : null;
             _active = _communities.find(function(c) { return c.id == currentWid; }) || _communities[0];
         }
         renderList();
@@ -90,20 +81,21 @@ async function loadCommunities() {
         injectContextBadge();
         setGlobalContext();
     } catch(e) {
-        var el = document.getElementById('ahc-list');
-        if (el) el.innerHTML = '<div style="padding:20px;text-align:center;opacity:.4;font-size:13px">Fehler beim Laden</div>';
+        console.error('[communities] API error:', e);
+        if (el) {
+            el.innerHTML = '<div class="ahc-error">API-Fehler: ' + (e.message || 'Unbekannt') + '<br><small>Endpoint: /admin/communities</small></div>';
+        }
     }
 }
 
-// ══ Liste rendern ══
 function renderList() {
     var el = document.getElementById('ahc-list');
     if (!el) return;
     if (!_communities.length) {
         el.innerHTML = '<div style="padding:30px 16px;text-align:center;">' +
             '<div style="font-size:36px;margin-bottom:8px">&#x1F680;</div>' +
-            '<div style="font-size:14px;font-weight:600;margin-bottom:4px">Keine Communities</div>' +
-            '<div style="font-size:12px;opacity:.5">Klicke + um deine erste zu erstellen</div></div>';
+            '<div style="font-size:15px;font-weight:600;margin-bottom:4px">Keine Communities</div>' +
+            '<div style="font-size:13px;opacity:.5">Klicke + um deine erste zu erstellen</div></div>';
         return;
     }
     el.innerHTML = _communities.map(function(c) {
@@ -112,13 +104,13 @@ function renderList() {
         var avatar = c.logo_url
             ? '<img src="' + H.esc(c.logo_url) + '">'
             : (c.emoji || c.name.charAt(0));
-        var ago = c.last_activity_at ? H.ago(c.last_activity_at) : '';
         return '<div class="ahc-item' + (on ? ' active' : '') + '" data-id="' + c.id + '" ' +
             'style="--ahc-color:' + color + '44;--ahc-bg:' + color + (on ? '18' : '08') + '">' +
             '<div class="ahc-avatar" style="background:' + color + (on ? '30' : '15') + '">' + avatar + '</div>' +
             '<div style="flex:1;min-width:0;">' +
                 '<div class="ahc-name">' + H.esc(c.name) + '</div>' +
-                '<div class="ahc-meta">' + (c.member_count || 0) + ' Members' + (ago ? ' &middot; ' + ago : '') + '</div>' +
+                '<div class="ahc-meta">' + (c.member_count || 0) + ' Members</div>' +
+                '<div class="ahc-subdomain">' + H.esc(c.subdomain || '') + '.glulando.de</div>' +
                 '<div class="ahc-colors">' +
                     '<div class="ahc-dot" style="background:' + (c.primary_color || '#6b7280') + '"></div>' +
                     '<div class="ahc-dot" style="background:' + (c.secondary_color || '#6b7280') + '"></div>' +
@@ -138,23 +130,20 @@ function renderList() {
     });
 }
 
-// ══ Footer Stats ══
 function renderFooter() {
     var el = document.getElementById('ahc-footer');
-    if (!el || !_active) return;
-    var bal = _active.credit_balance || 0;
+    if (!el || !_active) { if(el) el.innerHTML=''; return; }
+    var bal = parseInt(_active.credit_balance) || 0;
     var balStr = bal >= 1000 ? (bal / 1000).toFixed(1) + 'K' : String(bal);
     el.innerHTML = '<div class="ahc-stats-card">' +
-        '<div class="ahc-stats-label">' + H.esc(_active.emoji || '') + ' ' + H.esc(_active.name) + '</div>' +
+        '<div class="ahc-stats-label">' + H.esc((_active.emoji || '') + ' ' + _active.name) + '</div>' +
         '<div class="ahc-stats-grid">' +
             '<div><div class="ahc-stat-val">' + (_active.member_count || 0) + '</div><div class="ahc-stat-lbl">Members</div></div>' +
             '<div><div class="ahc-stat-val" style="color:#22c55e">' + balStr + '</div><div class="ahc-stat-lbl">Credits</div></div>' +
-            '<div><div class="ahc-stat-val">' + H.esc(_active.subdomain || '') + '</div><div class="ahc-stat-lbl">.glulando.de</div></div>' +
         '</div>' +
     '</div>';
 }
 
-// ══ Kontext-Badge im Chat ══
 function injectContextBadge() {
     if (!_active) return;
     var msgs = document.getElementById('ah-msgs');
@@ -170,7 +159,6 @@ function injectContextBadge() {
     msgs.insertBefore(badge, msgs.firstChild);
 }
 
-// ══ Community wechseln ══
 function switchCommunity(c) {
     _active = c;
     renderList();
@@ -180,7 +168,6 @@ function switchCommunity(c) {
     window.dispatchEvent(new CustomEvent('community-switch', { detail: { webapp_id: c.id, community: c } }));
 }
 
-// ══ Globalen Kontext setzen ══
 function setGlobalContext() {
     if (!_active) return;
     window.__activeWebappId = _active.id;
@@ -192,7 +179,6 @@ function setGlobalContext() {
     }
 }
 
-// ══ Expose ══
 window.__ahcReload = loadCommunities;
 window.__ahcGetActive = function() { return _active; };
 })();
