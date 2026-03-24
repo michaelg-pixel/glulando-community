@@ -1,8 +1,8 @@
 /**
- * glulando — Bubble Streaming v1.3
+ * glulando — Bubble Streaming v1.4
+ * v1.4: FIX — Vertikaler Text-Bug: min-width auf streaming-msg + word-chunks statt chars
  * v1.3: FIX — IntentRouter middleware (Sound-Hooks) im Streaming-Pfad ausfuehren.
  * v1.2: FIX — ##ACTIONS## wird VOR renderMarkdown extrahiert (## = MD H2 Bug).
- *        Proaktive Konfusions-Erkennung in KI-Antwort.
  * v1.1: Actions-Parser
  * v1.0: SSE Wort-fuer-Wort
  */
@@ -12,10 +12,6 @@ if(typeof BubbleAgent==='undefined'||typeof API==='undefined') return;
 var STREAM_URL = (window.__GLULANDO__?.apiBase || '/api/v1') + '/chat/stream';
 var _streamEnabled = true;
 
-/**
- * ##ACTIONS## aus Rohtext extrahieren BEVOR Markdown es zerstoert.
- * Gibt {cleanText, chipsHtml} zurueck.
- */
 function extractActions(rawText){
     var chipsHtml = '';
     var patterns = [
@@ -91,13 +87,12 @@ async function streamMessage(text, msgs){
                             if(parsed.credits){ finishStream(); resolve({content:fullText,credits:parsed.credits,model:parsed.model||'stream'}); return; }
                         } catch(e){
                             fullText += data;
-                            // Waehrend des Streams: ##ACTIONS## nicht anzeigen
                             if(fullText.indexOf('##ACTIONS##') === -1){
                                 var cursor = aiDiv.querySelector('.ba-stream-cursor');
                                 if(cursor){
-                                    var span = document.createElement('span');
-                                    span.textContent = data;
-                                    aiDiv.insertBefore(span, cursor);
+                                    // v1.4: Text direkt als TextNode, nicht als span
+                                    var tn = document.createTextNode(data);
+                                    aiDiv.insertBefore(tn, cursor);
                                 }
                             }
                             BubbleAgent._scrollToBottom(msgs);
@@ -115,16 +110,11 @@ async function streamMessage(text, msgs){
                 aiDiv.classList.remove('ba-msg-streaming');
 
                 if(fullText){
-                    // REIHENFOLGE WICHTIG:
-                    // 1. ##ACTIONS## aus Rohtext extrahieren (VOR Markdown!)
                     var extracted = extractActions(fullText);
-                    // 2. Sauberen Text durch Markdown rendern
                     var html = typeof renderMarkdown === 'function'
                         ? renderMarkdown(extracted.cleanText)
                         : extracted.cleanText;
-                    // 3. XSS sanitizen
                     if(typeof sanitizeHtml === 'function') html = sanitizeHtml(html);
-                    // 4. Action-Chips anhaengen
                     html += extracted.chipsHtml;
                     aiDiv.innerHTML = html;
                     BubbleAgent._scrollToBottom(msgs);
@@ -137,7 +127,6 @@ async function streamMessage(text, msgs){
     });
 }
 
-// Send-Pipeline
 var _origSendPipeline = BubbleAgent.send;
 BubbleAgent.send = async function(text){
     if(!text?.trim()||this._sending) return;
@@ -158,7 +147,6 @@ BubbleAgent.send = async function(text){
     if(msgs) msgs.innerHTML+='<div class="ba-msg ba-msg-user">'+H.esc(text)+'</div>';
     this._scrollToBottom(msgs);
 
-    // v1.3: Middleware BEFORE (triggert Sound-Hooks wie BubbleSound.play('send'))
     if(typeof IntentRouter!=='undefined'){
         IntentRouter.runMiddleware('before', text, {page:location.pathname});
     }
@@ -169,12 +157,9 @@ BubbleAgent.send = async function(text){
     try {
         var result = await streamMessage(text, msgs);
         this.setState('speaking');
-
-        // v1.3: Middleware AFTER (triggert Sound-Hooks wie BubbleSound.play('receive'))
         if(typeof IntentRouter!=='undefined'){
             IntentRouter.runMiddleware('after', text, {response:{message:result?.content||''}});
         }
-
         setTimeout(function(){ BubbleAgent.setState('idle'); },1500);
     } catch(err){
         console.warn('[Stream] Fallback:', err.message);
@@ -186,7 +171,7 @@ BubbleAgent.send = async function(text){
     this._sending = false;
 };
 
-// CSS
+// CSS v1.4: min-width + width fix fuer streaming
 var css = document.createElement('style');
 css.id = 'ba-stream-css';
 css.textContent = [
@@ -194,7 +179,7 @@ css.textContent = [
 '.dark .ba-stream-cursor{background:rgba(255,255,255,.6)}',
 'body:not(.dark) .ba-stream-cursor{background:rgba(0,0,0,.4)}',
 '@keyframes ba-blink{0%,100%{opacity:1}50%{opacity:0}}',
-'.ba-msg-streaming{min-height:20px}',
+'.ba-msg-streaming{min-height:20px;min-width:60%;width:auto;max-width:88%;white-space:pre-wrap;word-break:break-word}',
 '.ba-action-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}',
 '.ba-action-chip{padding:6px 14px;border-radius:16px;font-size:12px;font-weight:600;cursor:pointer;border:none;transition:all .15s}',
 '.ba-achip-nav{background:rgba(59,130,246,.15);color:#60a5fa}',
@@ -217,5 +202,4 @@ document.addEventListener('click', function(e){
     else if(target) BubbleAgent.send(target);
 });
 
-console.log('[Streaming] v1.3 — Middleware/Sound-Hooks im Stream-Pfad');
 })();
