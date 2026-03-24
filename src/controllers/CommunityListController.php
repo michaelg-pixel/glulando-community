@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Community List Controller v1.1
- * v1.1: Create erstellt Tenant mit allen Pflichtfeldern + owner_user_id
- * Admin sieht alle seine Communities + kann neue erstellen.
+ * glulando — Community List Controller v1.2
+ * v1.2: Robuster — Fallback auf tenant_id wenn memberships leer
+ * v1.1: Create mit Tenant-Pflichtfeldern
  */
 
 namespace Glulando\Controllers;
@@ -19,53 +19,69 @@ class CommunityListController
         $this->db = Database::getInstance();
     }
 
-    /** GET /admin/communities — Alle Communities des Admins */
+    /** GET /admin/communities */
     public function list(array $params = []): void
     {
         $user = $GLOBALS['auth_user'];
+        $userId = $user->id ?? 0;
+        $role = $user->role ?? '';
+        $tenantId = $user->tenant_id ?? null;
 
-        // Admin: Alle Communities wo er Moderator/Owner ist
+        $baseSelect = "SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.favicon_url,
+                w.primary_color, w.secondary_color, w.accent_color,
+                w.status, w.created_at,
+                (SELECT COUNT(*) FROM user_community_memberships ucm2
+                 WHERE ucm2.webapp_id = w.id AND ucm2.role = 'member') as member_count,
+                (SELECT COALESCE(wc.balance, 0) FROM webapp_credits wc
+                 WHERE wc.webapp_id = w.id LIMIT 1) as credit_balance";
+
         // SuperAdmin: Alle aktiven Communities
-        if (($user->role ?? '') === 'superadmin') {
+        if ($role === 'superadmin') {
             $communities = $this->db->query(
-                "SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.favicon_url,
-                        w.primary_color, w.secondary_color, w.accent_color,
-                        w.status, w.created_at,
-                        (SELECT COUNT(*) FROM user_community_memberships ucm
-                         WHERE ucm.webapp_id = w.id AND ucm.role = 'member') as member_count,
-                        (SELECT COALESCE(wc.balance, 0) FROM webapp_credits wc
-                         WHERE wc.webapp_id = w.id LIMIT 1) as credit_balance,
-                        (SELECT MAX(crm.created_at) FROM chat_room_messages crm
-                         JOIN chat_rooms cr ON cr.id = crm.room_id
-                         WHERE cr.webapp_id = w.id) as last_activity_at
-                 FROM webapps w
-                 WHERE w.status = 'active'
-                 ORDER BY w.id ASC"
+                $baseSelect . " FROM webapps w WHERE w.status = 'active' ORDER BY w.id ASC"
             );
         } else {
+            // Admin: Ueber memberships
             $communities = $this->db->query(
-                "SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.favicon_url,
-                        w.primary_color, w.secondary_color, w.accent_color,
-                        w.status, w.created_at,
-                        (SELECT COUNT(*) FROM user_community_memberships ucm
-                         WHERE ucm.webapp_id = w.id AND ucm.role = 'member') as member_count,
-                        (SELECT COALESCE(wc.balance, 0) FROM webapp_credits wc
-                         WHERE wc.webapp_id = w.id LIMIT 1) as credit_balance,
-                        (SELECT MAX(crm.created_at) FROM chat_room_messages crm
-                         JOIN chat_rooms cr ON cr.id = crm.room_id
-                         WHERE cr.webapp_id = w.id) as last_activity_at
-                 FROM webapps w
+                $baseSelect . " FROM webapps w
                  JOIN user_community_memberships ucm ON ucm.webapp_id = w.id
                  WHERE ucm.user_id = ? AND ucm.role = 'moderator'
+                 AND w.status = 'active'
                  ORDER BY w.id ASC",
-                [$user->id]
+                [$userId]
             );
+
+            // Fallback: Wenn memberships leer, ueber tenant_id suchen
+            if (empty($communities) && $tenantId) {
+                $communities = $this->db->query(
+                    $baseSelect . " FROM webapps w WHERE w.tenant_id = ? ORDER BY w.id ASC",
+                    [$tenantId]
+                );
+
+                // Fehlende memberships nachtragen
+                foreach ($communities as $c) {
+                    $exists = $this->db->queryOne(
+                        "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
+                        [$userId, $c->id]
+                    );
+                    if (!$exists) {
+                        $this->db->insert(
+                            "INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())",
+                            [$userId, $c->id]
+                        );
+                    }
+                }
+            }
         }
 
-        Response::success(['communities' => $communities]);
+        Response::success([
+            'communities' => $communities ?: [],
+            'debug_user_id' => $userId,
+            'debug_role' => $role,
+        ]);
     }
 
-    /** POST /admin/communities — Neue Community erstellen */
+    /** POST /admin/communities */
     public function create(array $params = []): void
     {
         $user = $GLOBALS['auth_user'];
@@ -80,29 +96,24 @@ class CommunityListController
             return;
         }
 
-        // Subdomain validieren
         $subdomain = strtolower(preg_replace('/[^a-z0-9\-]/', '', $subdomain));
         if (strlen($subdomain) < 3) {
             Response::error('Subdomain muss min. 3 Zeichen haben.', 422);
             return;
         }
 
-        // Subdomain-Duplikat pruefen
-        $exists = $this->db->queryOne(
-            "SELECT id FROM webapps WHERE subdomain = ?", [$subdomain]);
+        $exists = $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain]);
         if ($exists) {
             Response::error('Subdomain bereits vergeben.', 409);
             return;
         }
 
-        // Neuen Tenant erstellen (jede Community = eigener Tenant)
         $tenantId = $this->db->insert(
             "INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, created_at)
              VALUES (?, ?, ?, 'active', 'starter', NOW())",
             [$user->id, $name, $subdomain]
         );
 
-        // Webapp erstellen
         $webappId = $this->db->insert(
             "INSERT INTO webapps (tenant_id, name, emoji, subdomain, logo_url, favicon_url,
                                   primary_color, secondary_color, accent_color,
@@ -117,14 +128,12 @@ class CommunityListController
             ]
         );
 
-        // Admin als Moderator eintragen
         $this->db->insert(
             "INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at)
              VALUES (?, ?, 'moderator', NOW())",
             [$user->id, $webappId]
         );
 
-        // Credits-Konto anlegen
         $this->db->execute(
             "INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)",
             [$webappId]
@@ -136,7 +145,7 @@ class CommunityListController
         ], 'Community erstellt!', 201);
     }
 
-    /** GET /admin/communities/{id} — Einzelne Community Details */
+    /** GET /admin/communities/{id} */
     public function detail(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
