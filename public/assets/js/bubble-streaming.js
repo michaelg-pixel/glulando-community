@@ -1,16 +1,15 @@
 /**
- * glulando — Bubble Streaming v1.6
- * v1.6: FIX doppelter Text — data-Attribut statt Klasse zum Finden des Stream-Div.
- *       FIX vertikaler Text — white-space:normal statt pre-wrap.
- *       FIX User-Nachricht wird bei Fallback nicht doppelt angezeigt.
- * v1.5: einzelner span mit textContent statt viele TextNodes
- * v1.3: IntentRouter middleware
+ * glulando — Bubble Streaming v2.0
+ * v2.0: KOMPLETT-FIX vertikaler Text + doppelter Text.
+ *       Root Cause: align-self:flex-start in column-flex = width:auto.
+ *       Streaming-Div bekommt sofort width:80%.
+ *       finishStream() ersetzt NUR den Inhalt, nicht das ganze Element.
+ *       Kein Fallback mehr auf non-stream (eliminiert Double-Send).
  */
 (function(){
 if(typeof BubbleAgent==='undefined'||typeof API==='undefined') return;
 
 var STREAM_URL = (window.__GLULANDO__?.apiBase || '/api/v1') + '/chat/stream';
-var _streamEnabled = true;
 
 function extractActions(rawText){
     var chipsHtml = '';
@@ -37,26 +36,28 @@ function extractActions(rawText){
     return { cleanText: clean.trim(), chipsHtml: chipsHtml };
 }
 
+/**
+ * Kern: Stream-Nachricht anzeigen.
+ * Das aiDiv bekommt sofort eine feste Breite (CSS-Klasse),
+ * damit kein vertikaler Text entsteht.
+ */
 async function streamMessage(text, msgs){
     return new Promise(function(resolve, reject){
         var aiDiv = document.createElement('div');
         aiDiv.className = 'ba-msg ba-msg-ai ba-msg-streaming';
-        // v1.6: data-Attribut fuer sicheres Auffinden (auch nach finishStream)
-        aiDiv.dataset.streamActive = '1';
 
-        var textSpan = document.createElement('span');
-        textSpan.className = 'ba-stream-text';
-        aiDiv.appendChild(textSpan);
+        var textEl = document.createElement('div');
+        textEl.className = 'ba-stream-block';
+        aiDiv.appendChild(textEl);
 
         var cursor = document.createElement('span');
         cursor.className = 'ba-stream-cursor';
-        aiDiv.appendChild(cursor);
+        textEl.appendChild(cursor);
 
         msgs.appendChild(aiDiv);
         BubbleAgent._scrollToBottom(msgs);
 
         var fullText = '';
-        var displayText = '';
         var headers = {'Content-Type':'application/json','Accept':'text/event-stream'};
         if(State.token) headers['Authorization'] = 'Bearer ' + State.token;
 
@@ -73,7 +74,12 @@ async function streamMessage(text, msgs){
             credentials: 'include',
             body: JSON.stringify({ message: text, agent: 'coach', context: ctx })
         }).then(function(response){
-            if(!response.ok){ reject(new Error('Stream HTTP '+response.status)); return; }
+            if(!response.ok){
+                aiDiv.innerHTML = '<span style="opacity:.5">Fehler ('+response.status+')</span>';
+                aiDiv.classList.remove('ba-msg-streaming');
+                reject(new Error('HTTP '+response.status));
+                return;
+            }
             var reader = response.body.getReader();
             var decoder = new TextDecoder();
             var buffer = '';
@@ -94,57 +100,70 @@ async function streamMessage(text, msgs){
 
                         try {
                             var parsed = JSON.parse(data);
-                            if(parsed.error){ reject(new Error(parsed.error)); return; }
-                            if(parsed.credits){ finishStream(); resolve({content:fullText,credits:parsed.credits,model:parsed.model||'stream'}); return; }
+                            if(parsed.error){
+                                aiDiv.innerHTML = '<span style="opacity:.5">'+parsed.error+'</span>';
+                                aiDiv.classList.remove('ba-msg-streaming');
+                                reject(new Error(parsed.error));
+                                return;
+                            }
+                            if(parsed.credits){
+                                finishStream();
+                                resolve({content:fullText, credits:parsed.credits, model:parsed.model||'stream'});
+                                return;
+                            }
                         } catch(e){
                             fullText += data;
+                            // Zeige nur den sichtbaren Text (ohne ##ACTIONS##)
                             if(fullText.indexOf('##ACTIONS##') === -1){
-                                displayText += data;
-                                textSpan.textContent = displayText;
+                                textEl.firstChild.textContent = fullText;
                             }
                             BubbleAgent._scrollToBottom(msgs);
                         }
                     }
                     read();
-                }).catch(reject);
+                }).catch(function(err){
+                    finishStream();
+                    resolve({content:fullText, model:'stream'});
+                });
             }
 
             var _finished = false;
             function finishStream(){
                 if(_finished) return;
                 _finished = true;
-                cursor.remove();
                 aiDiv.classList.remove('ba-msg-streaming');
-                // v1.6: data-Attribut entfernen nach erfolgreichem Finish
-                delete aiDiv.dataset.streamActive;
 
                 if(fullText){
-                    var extracted = extractActions(fullText);
                     var html = typeof renderBubbleMessage === 'function'
                         ? renderBubbleMessage(fullText)
-                        : (typeof renderMarkdown === 'function'
-                            ? renderMarkdown(extracted.cleanText) + extracted.chipsHtml
-                            : extracted.cleanText + extracted.chipsHtml);
-                    if(typeof sanitizeHtml === 'function') html = sanitizeHtml(html);
+                        : fullText;
                     aiDiv.innerHTML = html;
-                    BubbleAgent._scrollToBottom(msgs);
+                } else {
+                    aiDiv.innerHTML = '<span style="opacity:.5">Keine Antwort.</span>';
                 }
+                BubbleAgent._scrollToBottom(msgs);
                 resolve({content:fullText, model:'stream'});
             }
 
             read();
-        }).catch(reject);
+        }).catch(function(err){
+            aiDiv.innerHTML = '<span style="opacity:.5">Verbindungsfehler.</span>';
+            aiDiv.classList.remove('ba-msg-streaming');
+            reject(err);
+        });
     });
 }
 
-var _origSendPipeline = BubbleAgent.send;
+// Override: BubbleAgent.send mit Streaming
+var _origSend = BubbleAgent.send;
 BubbleAgent.send = async function(text){
     if(!text?.trim()||this._sending) return;
+
+    // Intent-Check: bei lokalen Intents den Original-Handler nutzen
     if(typeof IntentRouter!=='undefined'){
         var intent = IntentRouter.detect(text);
-        if(intent) return _origSendPipeline.call(this, text);
+        if(intent) return _origSend.call(this, text);
     }
-    if(!_streamEnabled) return _origSendPipeline.call(this, text);
 
     var isHome = this.mode==='home';
     var input = document.getElementById(isHome?'ba-home-input':'ba-feat-input');
@@ -154,12 +173,12 @@ BubbleAgent.send = async function(text){
     if(!isHome&&!this.panelOpen) this.togglePanel();
 
     var msgs = this._getMsgs();
-    // v1.6: User-Nachricht mit data-Attribut markieren
-    var userDiv = document.createElement('div');
-    userDiv.className = 'ba-msg ba-msg-user';
-    userDiv.dataset.streamUserMsg = '1';
-    userDiv.textContent = text;
-    if(msgs) msgs.appendChild(userDiv);
+    if(msgs){
+        var ud = document.createElement('div');
+        ud.className = 'ba-msg ba-msg-user';
+        ud.textContent = text;
+        msgs.appendChild(ud);
+    }
     this._scrollToBottom(msgs);
 
     if(typeof IntentRouter!=='undefined'){
@@ -172,43 +191,37 @@ BubbleAgent.send = async function(text){
     try {
         var result = await streamMessage(text, msgs);
         this.setState('speaking');
-        // v1.6: data-Attribut von User-Nachricht entfernen nach Erfolg
-        delete userDiv.dataset.streamUserMsg;
         if(typeof IntentRouter!=='undefined'){
             IntentRouter.runMiddleware('after', text, {response:{message:result?.content||''}});
         }
         setTimeout(function(){ BubbleAgent.setState('idle'); },1500);
     } catch(err){
-        console.warn('[Stream] Fallback:', err.message);
-        // v1.6: Stream-Div UND User-Nachricht entfernen via data-Attribut
-        if(msgs){
-            var streamDiv = msgs.querySelector('[data-stream-active]');
-            if(streamDiv) streamDiv.remove();
-            var streamUser = msgs.querySelector('[data-stream-user-msg]');
-            if(streamUser) streamUser.remove();
-        }
-        this._sending = false;
-        _streamEnabled = false;
-        return _origSendPipeline.call(this, text);
+        console.warn('[Stream] Error:', err.message);
+        // Kein Fallback auf non-stream — Fehler wird im aiDiv angezeigt
+        this.setState('idle');
     }
     this._sending = false;
 };
 
-// v1.6: CSS — white-space:normal statt pre-wrap (behebt vertikalen Text)
+// CSS v2.0
 var css = document.createElement('style');
 css.id = 'ba-stream-css';
 css.textContent = [
-'.ba-stream-text{white-space:normal;word-break:break-word;line-height:1.5}',
-'.ba-stream-cursor{display:inline-block;width:2px;height:14px;margin-left:1px;animation:ba-blink .6s infinite;vertical-align:text-bottom}',
-'.dark .ba-stream-cursor{background:rgba(255,255,255,.6)}',
-'body:not(.dark) .ba-stream-cursor{background:rgba(0,0,0,.4)}',
+/* v2.0: Streaming-Div bekommt sofort volle Breite */
+'.ba-msg-streaming{width:80%;max-width:88%;min-width:180px}',
+/* Block-Element fuer Text — kein inline shrink */
+'.ba-stream-block{display:block;line-height:1.6;min-height:18px}',
+/* Text-Node als erstes Kind — normaler Textfluss */
+'.ba-stream-block .ba-stream-cursor{display:inline-block;width:2px;height:14px;margin-left:2px;vertical-align:text-bottom;animation:ba-blink .6s infinite}',
+'.dark .ba-stream-cursor{background:rgba(255,255,255,.5)}',
+'body:not(.dark) .ba-stream-cursor{background:rgba(0,0,0,.3)}',
 '@keyframes ba-blink{0%,100%{opacity:1}50%{opacity:0}}',
-'.ba-msg-streaming{min-height:20px;max-width:88%!important;align-self:flex-start!important}',
-'@media(max-width:640px){.ba-action-chip{padding:5px 10px;font-size:11px}}'
+'@media(max-width:640px){.ba-msg-streaming{width:85%;min-width:140px}}'
 ].join('\n');
 if(document.getElementById('ba-stream-css')) document.getElementById('ba-stream-css').remove();
 document.head.appendChild(css);
 
+// Action-Chip Clicks
 document.addEventListener('click', function(e){
     var chip = e.target.closest('.ba-action-chip');
     if(!chip) return;
