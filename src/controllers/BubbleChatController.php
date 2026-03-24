@@ -1,7 +1,7 @@
 <?php
 /**
  * glulando.de — Bubble Chat Controller v4.6
- * v4.6: VaPromptEnhancer — KI kann Aktionen auf Seiten AUSFUEHREN
+ * v4.6: VA-Integration — KI kann Aktionen auf Seiten ausfuehren via ##VA_ACTION##
  * v4.5: Action-Chip Prompt Fix — konkrete Beispiele statt Platzhalter, keine Endlos-Fragen
  * v4.4: PlatformSummaryService — KI kennt alle Seiten-Daten
  * v4.3: Aktionen immer als followup
@@ -34,7 +34,7 @@ use Glulando\Services\MultiLanguageService;
 use Glulando\Services\PromptAnonymizerService;
 use Glulando\Services\EncryptionService;
 use Glulando\Services\PlatformSummaryService;
-use Glulando\Services\VaPromptEnhancer;
+use Glulando\Services\VaPromptService;
 
 class BubbleChatController
 {
@@ -137,8 +137,11 @@ class BubbleChatController
             $systemPrompt .= "\n\nAKTUELLE SEITE ({$ctxType}, " . ($context['page'] ?? '') . "):\nTitel: " . ($context['page_title'] ?? '') . "\n" . mb_substr(strip_tags($context['page_content']), 0, 3000);
         }
 
-        /* v4.6: VA-Aktions-Faehigkeiten in den Prompt injizieren */
-        try { $vaBlock = VaPromptEnhancer::getPromptBlock($context); if ($vaBlock) $systemPrompt .= "\n\n---\n\n" . $vaBlock; } catch (\Throwable $e) {}
+        /* v4.6: VA-Aktionen — wenn Frontend can_do sendet, VA-Prompt hinzufuegen */
+        $canDo = $context['can_do'] ?? '';
+        if (!empty($canDo)) {
+            try { $vaBlock = VaPromptService::getPromptBlock($canDo); if ($vaBlock) $systemPrompt .= "\n\n" . $vaBlock; } catch (\Throwable $e) {}
+        }
 
         $fullHistory  = $isSilent ? [] : $this->ai->getChatHistory($wid, $user->sub, 'coach', 20);
         $anon         = new PromptAnonymizerService();
@@ -162,9 +165,6 @@ class BubbleChatController
         $responseText = $result['content'];
         if (!$isSilent) { try { $responseText = (new CoachMemoryService())->extractAndSaveFromResponse($user->sub, $wid, $responseText); } catch (\Exception $e) {} }
 
-        /* v4.6: VA-Aktionen aus Antwort extrahieren fuer Logging */
-        $vaActions = VaPromptEnhancer::extractActions($responseText);
-
         Response::success([
             'message'       => $responseText,
             'model'         => $result['model'],
@@ -176,7 +176,6 @@ class BubbleChatController
             'coach_name'    => $coach['name'],
             'credits'       => ['used' => $chargeResult['cost'] ?? 0, 'balance' => $newBalance, 'free_remaining' => $creditCheck['remaining_free'] ?? 0, 'was_free' => $chargeResult['charged'] === false && ($chargeResult['warning'] ?? '') !== 'no_credits'],
             'pii_protected' => $anon->getReplacementCount(),
-            'va_actions'    => count($vaActions),
         ]);
     }
 
@@ -345,6 +344,9 @@ class BubbleChatController
         return "ZEIT: ".$days[(int)$now->format('w')].", ".$now->format('d').". ".$months[(int)$now->format('n')-1]." ".$now->format('Y, H:i')." (Europe/Berlin)\nGRUSS: {$g}";
     }
 
+    /**
+     * v4.4: Nutzt PlatformSummaryService fuer umfassende Plattform-Analyse
+     */
     private function getAdminDashboardBlock(int $wid): string
     {
         $tid = $GLOBALS['tenant_id'] ?? null;
@@ -376,8 +378,8 @@ class BubbleChatController
         $toneHint = $this->buildToneHint($msg);
 
         $p[] = $isAdmin
-            ? "Du bist {$name} — KI-Business-Assistent und Virtueller Assistent. Deutsch, du/dein. Professionell, datengetrieben, proaktiv. Du kannst Dinge AUSFUEHREN, nicht nur darueber reden."
-            : "Du bist {$name} — persoenlicher Coach und Virtueller Assistent. Deutsch, du/dein. Motivierend, flexibel. Du kannst Dinge AUSFUEHREN, nicht nur darueber reden.";
+            ? "Du bist {$name} — KI-Business-Assistent. Deutsch, du/dein. Professionell, datengetrieben, proaktiv."
+            : "Du bist {$name} — persoenlicher Coach. Deutsch, du/dein. Motivierend, flexibel.";
 
         if (!empty($coach['persona']))     $p[] = "PERSOENLICHKEIT:\n".$coach['persona'];
         if (!empty($coach['base_prompt'])) $p[] = $coach['base_prompt'];
@@ -417,37 +419,34 @@ class BubbleChatController
     }
 
     /**
-     * v4.6: Regeln mit VA_ACTION und ACTIONS Formaten.
+     * v4.5: Klare Regeln mit konkreten Beispielen statt Platzhalter.
+     * WICHTIG: Zuerst antworten, dann optional Aktionen anbieten.
      */
     private function buildRulesBlock(bool $isAdmin): string
     {
-        $vaHint = "\n- VA-AKTIONEN (wenn du etwas AUSFUEHREN kannst laut VA-FAEHIGKEITEN):\n"
-            . "  Format: ##VA_ACTION##{\"action\":\"action_name\",\"data\":{\"key\":\"value\"}}##VA_ACTION##\n"
-            . "  WICHTIG: Frage vorher ob der User es moechte. Nenne Credit-Kosten.\n"
-            . "  Wenn du siehst dass etwas verbessert werden kann, biete die Aktion proaktiv an.\n"
-            . "  Beispiel: 'Die Headline ist schwach. Soll ich sie optimieren? (1 Credit)'";
-
         if ($isAdmin) {
             return "REGELN:\n"
                 . "- ZUERST die Frage vollstaendig beantworten. Keine Rueckfragen statt Antworten.\n"
                 . "- Kurz, Chat-Format. Nutze Plattform-Daten mit konkreten Zahlen.\n"
                 . "- GEDAECHTNIS: [MEMORY:Key:Value] max 2/Antwort.\n"
-                . "- CHAT-AKTIONEN (Folge-Buttons fuer weitere Gespraeche):\n"
-                . "  Format: ##ACTIONS##[{\"label\":\"Text\",\"action\":\"followup\",\"target\":\"Nachricht\"}]##ACTIONS##\n"
+                . "- AKTIONEN (optional, nur wenn sinnvoller naechster Schritt existiert):\n"
+                . "  Format: ##ACTIONS##[{\"label\":\"Kurzer Button-Text\",\"action\":\"followup\",\"target\":\"Exakte Nachricht die gesendet wird\"}]##ACTIONS##\n"
                 . "  Beispiele:\n"
                 . "  ##ACTIONS##[{\"label\":\"Funnel erstellen\",\"action\":\"followup\",\"target\":\"Erstelle mir einen Funnel fuer mein Angebot\"},{\"label\":\"Mitglieder analysieren\",\"action\":\"followup\",\"target\":\"Zeig mir eine Analyse meiner aktivsten Mitglieder\"}]##ACTIONS##\n"
-                . "  VERBOTEN: Generische Fragen als Aktionen. Jede Aktion = konkrete Handlung."
-                . $vaHint;
+                . "  ##ACTIONS##[{\"label\":\"Landing Page bauen\",\"action\":\"followup\",\"target\":\"Hilf mir eine Landing Page zu erstellen\"},{\"label\":\"E-Mail Sequenz\",\"action\":\"followup\",\"target\":\"Erstelle eine E-Mail Sequenz fuer neue Leads\"}]##ACTIONS##\n"
+                . "  VERBOTEN: Generische Fragen wie 'Was moechtest du?' oder 'Welche Themen interessieren dich?' als Aktionen. Jede Aktion muss eine konkrete Handlung ausloesen.\n"
+                . "  VERBOTEN: Aktionen wenn die Antwort bereits vollstaendig ist und kein logischer naechster Schritt folgt.";
         }
 
         return "REGELN:\n"
             . "- ZUERST die Frage vollstaendig beantworten. Keine Rueckfragen statt Antworten.\n"
             . "- Kurz (100-250 Woerter). Konkrete Schritte. Ehrlich, ermutigend.\n"
             . "- GEDAECHTNIS: [MEMORY:Key:Value] max 1/Antwort.\n"
-            . "- CHAT-AKTIONEN (Folge-Buttons):\n"
-            . "  Format: ##ACTIONS##[{\"label\":\"Text\",\"action\":\"followup\",\"target\":\"Nachricht\"}]##ACTIONS##\n"
-            . "  VERBOTEN: Generische Fragen als Aktionen. Jede Aktion = konkrete Handlung."
-            . $vaHint;
+            . "- AKTIONEN (optional, nur wenn sinnvoller naechster Schritt existiert):\n"
+            . "  Format: ##ACTIONS##[{\"label\":\"Kurzer Button-Text\",\"action\":\"followup\",\"target\":\"Exakte Nachricht die gesendet wird\"}]##ACTIONS##\n"
+            . "  Beispiele:\n"
+            . "  ##ACTIONS##[{\"label\":\"Trainingsplan erstellen\",\"action\":\"followup\",\"target\":\"Erstelle mir einen Trainingsplan fuer diese Woche\"},{\"label\":\"Fortschritt checken\",\"action\":\"followup\",\"target\":\"Zeig mir meinen bisherigen Fortschritt\"}]##ACTIONS##\n"
+            . "  VERBOTEN: Generische Fragen wie 'Was moechtest du?' als Aktionen. Jede Aktion muss eine konkrete Handlung ausloesen.";
     }
 
     private function isDeferSignal(string $m): bool { $l=mb_strtolower($m); foreach(['spaeter','morgen','naechste woche','nicht jetzt','irgendwann'] as $s){if(mb_strpos($l,$s)!==false)return true;} return false; }
