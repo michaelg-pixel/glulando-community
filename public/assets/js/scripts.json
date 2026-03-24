@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v585",
+  "version": "20260324-v586",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -173,6 +173,7 @@
     "admin-behavioral.js",
     "admin-booking.js",
     "admin-branding.js",
+    "admin-branding-upload-fix.js",
     "admin-bubble-analytics.js",
     "admin-bubble-commands.js",
     "admin-bubble-preview.js",
