@@ -1,5 +1,6 @@
 /**
- * glulando — SuperAdmin Tenants v5
+ * glulando — SuperAdmin Tenants v6
+ * v6: Referral-Link Spalte mit Copy-Button (promo_code aus affiliates)
  * v5: Impersonate öffnet neues Tab auf Subdomain, + Delete-Button
  * v4.1: Start-Credits Default 10
  * Abhängig von: superadmin-core.js (MEMBER_TIERS, getTier, tierBadge, tierPrice, memberBadge)
@@ -18,6 +19,15 @@ async function PageSATenants(_, el) {
         return '<span class="badge badge-danger">Fehlt</span>';
     };
 
+    const refLinkCell = (t) => {
+        if (!t.promo_code) return '<span class="text-muted text-xs">—</span>';
+        const url = `https://glulando.de/ref/${t.promo_code}`;
+        return `<div style="display:flex;align-items:center;gap:4px;">
+            <span class="text-xs" style="font-family:monospace;color:var(--text-muted);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${url}">/ref/${t.promo_code}</span>
+            <button class="btn btn-ghost btn-sm copy-ref-btn" data-url="${url}" title="Link kopieren" style="padding:2px 6px;font-size:12px;">📋</button>
+        </div>`;
+    };
+
     area.innerHTML = `
     <div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:8px;">
         <div class="flex gap-2 items-center flex-wrap">
@@ -32,7 +42,7 @@ async function PageSATenants(_, el) {
         </div>
     </div>
     <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Kunde</th><th>Subdomain</th><th>Tier</th><th>Members</th><th>Credits</th><th>Vertrag</th><th style="min-width:140px;">Aktionen</th></tr></thead>
+        <thead><tr><th>Kunde</th><th>Subdomain</th><th>Tier</th><th>Members</th><th>Credits</th><th>Referral-Link</th><th>Vertrag</th><th style="min-width:120px;">Aktionen</th></tr></thead>
         <tbody id="tenant-tbody">${tenants.map(t => {
             const mc = t.member_count ?? 0;
             return `<tr data-search="${((t.name||'')+(t.subdomain||'')+(t.email||'')).toLowerCase()}" data-status="${t.status||''}">
@@ -41,13 +51,14 @@ async function PageSATenants(_, el) {
                 <td>${tierBadge(mc)}</td>
                 <td>${memberBadge(mc)}</td>
                 <td class="text-sm">${t.total_credits??0}</td>
+                <td>${refLinkCell(t)}</td>
                 <td>${contractBadge(t)}</td>
                 <td><div class="flex gap-1">
                     <button class="btn btn-ghost btn-sm impersonate-btn" data-id="${t.id}" data-sub="${H.esc(t.subdomain||'')}" title="Als Kunde einloggen">👤</button>
                     <button class="btn btn-ghost btn-sm toggle-btn" data-id="${t.id}" data-status="${t.status}" title="${t.status==='active'?'Sperren':'Aktivieren'}">${t.status==='active'?'🔒':'🔓'}</button>
                     <button class="btn btn-ghost btn-sm delete-btn" data-id="${t.id}" data-name="${H.esc(t.name||t.subdomain||'')}" title="Löschen" style="color:var(--danger,#ef4444);">🗑️</button>
                 </div></td>
-            </tr>`}).join('')||'<tr><td colspan="7" class="text-muted" style="text-align:center;padding:32px;">Keine Kunden</td></tr>'}</tbody>
+            </tr>`}).join('')||'<tr><td colspan="8" class="text-muted" style="text-align:center;padding:32px;">Keine Kunden</td></tr>'}</tbody>
     </table></div></div>`;
 
     // Filter
@@ -61,7 +72,21 @@ async function PageSATenants(_, el) {
     document.getElementById('tenant-search')?.addEventListener('input', applyFilter);
     document.getElementById('tenant-filter-status')?.addEventListener('change', applyFilter);
 
-    // Impersonierung — öffnet neues Tab auf der Subdomain
+    // Copy Referral-Link
+    el.querySelectorAll('.copy-ref-btn').forEach(b => {
+        b.addEventListener('click', async () => {
+            const url = b.dataset.url;
+            try {
+                await navigator.clipboard.writeText(url);
+                b.textContent = '✅';
+                setTimeout(() => { b.textContent = '📋'; }, 1500);
+            } catch {
+                Toast.error('Kopieren fehlgeschlagen');
+            }
+        });
+    });
+
+    // Impersonierung
     el.querySelectorAll('.impersonate-btn').forEach(b => {
         b.addEventListener('click', async () => {
             const sub = b.dataset.sub;
@@ -108,10 +133,10 @@ async function PageSATenants(_, el) {
             <div class="form-row"><div class="form-group"><label class="form-label">Vorname *</label><input class="form-input" id="nt-firstname" placeholder="Max"></div><div class="form-group"><label class="form-label">Nachname</label><input class="form-input" id="nt-lastname" placeholder="Mustermann"></div></div>
             <div class="form-group"><label class="form-label">E-Mail *</label><input class="form-input" type="email" id="nt-email" placeholder="max@beispiel.de"></div>
             <div class="form-group"><label class="form-label">Subdomain *</label><div style="display:flex;align-items:center;gap:4px;"><input class="form-input" id="nt-subdomain" placeholder="max-mustermann" style="flex:1;"><span class="text-sm text-muted">.glulando.de</span></div></div>
-            <div class="form-group"><label class="form-label">Start-Credits 💎</label><input class="form-input" type="number" id="nt-credits" value="10" min="0" max="10000"></div>
+            <div class="form-group"><label class="form-label">Start-Credits &#x1F48E;</label><input class="form-input" type="number" id="nt-credits" value="10" min="0" max="10000"></div>
             <div class="form-group"><label class="form-label">Passwort (leer=auto)</label><input class="form-input" type="password" id="nt-password"></div>
             <div style="background:var(--bg-secondary);padding:14px;border-radius:10px;margin-bottom:12px;">
-                <div class="font-semibold text-sm mb-2">📊 Staffelpreis-Modell</div>
+                <div class="font-semibold text-sm mb-2">&#x1F4CA; Staffelpreis-Modell</div>
                 ${renderTierTable()}
             </div>
             <div class="form-group" style="background:#F0FDF4;padding:12px;border-radius:8px;border:1px solid #BBF7D0;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;"><input type="checkbox" id="nt-send-email" checked> Willkommens-E-Mail</label></div>
@@ -136,7 +161,7 @@ async function PageSATenants(_, el) {
             const pl={first_name:fn,last_name:ln,email:em,subdomain:sd,start_credits:credits,send_welcome_email:document.getElementById('nt-send-email').checked};
             const pw=document.getElementById('nt-password').value;if(pw)pl.password=pw;
             const res=await API.post('/superadmin/tenants',pl);
-            if(res){Toast.success(`Kunde ${fn} angelegt! 🎉`);closeModal();Router.navigate('/superadmin/tenants');}
+            if(res){Toast.success(`Kunde ${fn} angelegt!`);closeModal();Router.navigate('/superadmin/tenants');}
             else{btn.disabled=false;btn.textContent='Anlegen';}
         });
     });
@@ -144,7 +169,7 @@ async function PageSATenants(_, el) {
 
 async function PageSAWebApps(_, el) {
     Layout.setTitle('WebApps');
-    el.innerHTML = '<h1 class="page-title">🌐 WebApp-Verwaltung</h1><div id="sa-webapps"><div class="skeleton" style="height:400px"></div></div>';
+    el.innerHTML = '<h1 class="page-title">&#x1F310; WebApp-Verwaltung</h1><div id="sa-webapps"><div class="skeleton" style="height:400px"></div></div>';
     const data = await API.get('/superadmin/webapps');
     const area = document.getElementById('sa-webapps');
     const webapps = data?.webapps || [];
@@ -153,7 +178,7 @@ async function PageSAWebApps(_, el) {
         <tbody>${webapps.map(w=>{const mc=w.member_count??0;return `<tr>
             <td class="font-semibold">${H.esc(w.name||'')}</td>
             <td class="text-sm">${H.esc(w.tenant_name||'')}</td>
-            <td>${w.subdomain||w.slug?`<a href="https://${H.esc(w.subdomain||w.slug)}.glulando.de" target="_blank" class="badge badge-info" style="text-decoration:none;">${H.esc(w.subdomain||w.slug)} ↗</a>`:'—'}</td>
+            <td>${w.subdomain||w.slug?`<a href="https://${H.esc(w.subdomain||w.slug)}.glulando.de" target="_blank" class="badge badge-info" style="text-decoration:none;">${H.esc(w.subdomain||w.slug)} &#x2197;</a>`:'&#x2014;'}</td>
             <td>${tierBadge(mc)}</td>
             <td><span class="badge badge-${w.status==='active'?'success':'danger'}">${w.status}</span></td>
             <td class="text-sm">${mc}</td>
