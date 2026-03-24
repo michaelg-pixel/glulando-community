@@ -120,6 +120,70 @@ Deine Marge:                     ~€199 (89%)
 
 ---
 
+## 🎁 Empfehlungs-Bonus (Referral)
+
+Ein Admin bekommt **100 Credits** gutgeschrieben, wenn er einen neuen Admin
+auf die Plattform bringt — aber **erst beim ersten Credit-Kauf** des geworbenen Admins.
+
+```
+Flow:
+  Admin A teilt seinen Referral-Link
+  → Admin B registriert sich über diesen Link
+  → Admin B tätigt seinen ersten Credit-Kauf
+  → Admin A bekommt automatisch 100 Credits gutgeschrieben
+```
+
+### Warum erst bei erstem Kauf?
+
+```
+Keine Fake-Registrierungen ausnutzbar.
+Kein Bonus ohne echten Mehrwert für die Plattform.
+Implementiert in AffiliateRewardService::processAfterPurchase()
+  → Check 4 stellt sicher: reward_type = 'first_purchase', nur einmal pro User
+```
+
+### Werte & Konfiguration
+
+| Parameter | Wert | Speicherort |
+|---|---|---|
+| Bonus-Credits bei erstem Kauf | **100 Credits** | `platform_settings.affiliate_credit_reward_purchase` |
+| Registrierungs-Bonus (ohne Kauf) | 10 Credits | `platform_settings.affiliate_credit_reward_signup` |
+| Aktiv | ja | `platform_settings.affiliate_credit_reward_active = 1` |
+| Anpassbar pro Admin-Webapp | ja | Tabelle `referral_settings` überschreibt Plattform-Wert |
+
+### Wirtschaftlichkeit
+
+```
+100 Credits = €9 wahrgenommener Wert für den werbenden Admin
+Reale API-Kosten: ~€3 (nur bei Verbrauch, verteilt sich über Zeit)
+Gewonnener Admin: zahlt im Schnitt X €/Monat an Credits → langfristig positiv
+```
+
+### 6 Anti-Fraud-Checks (implementiert)
+
+```
+1. Email des neuen Admins muss verifiziert sein
+2. IP des Käufers darf nicht mit IP des Affiliate-Klicks übereinstimmen
+3. Max. 5 Rewards pro Tag pro Affiliate
+4. Nur einmal pro geworbenen User (first_purchase unique)
+5. Kein Self-Referral
+6. Mehr als 5 inaktive Referrals in 7 Tagen → pending_review
+```
+
+### DB-Eintrag bei Gutschrift
+
+```sql
+-- Typ in credit_transactions:
+type = 'referral_reward'
+description = 'Referral-Belohnung (User #XYZ)'
+amount = 100
+
+-- Bei Admin: geht direkt in webapp_credits
+-- Bei Member: geht in user_credits, wird aus Admin-Pool abgezogen
+```
+
+---
+
 ## Admin-Konfiguration (Optional: Member-Credit-System)
 
 Der Admin kann zusätzlich ein eigenes Member-Credit-System aktivieren,
