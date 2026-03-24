@@ -1,7 +1,6 @@
 /**
- * glulando — Admin Home Communities Panel v1.2
- * v1.2: Besseres Error-Handling, Subdomain anzeigen, Debug-Info
- * v1.1: Create-Modal ausgelagert
+ * glulando — Admin Home Communities Panel v1.3
+ * v1.3: Panel als position:fixed am rechten Rand, nicht im Flex-Flow
  * Abhaengig von: admin-home.js
  */
 (function() {
@@ -37,15 +36,7 @@ setInterval(function() {
 }, 300);
 
 function injectPanel() {
-    var wrap = document.getElementById('ah-wrap');
-    if (!wrap || document.getElementById('ah-community-panel')) return;
-
-    var parent = wrap.parentElement;
-    if (parent) {
-        parent.style.display = 'flex';
-        parent.style.flexDirection = 'row';
-        parent.style.overflow = 'hidden';
-    }
+    if (document.getElementById('ah-community-panel')) return;
 
     var panel = document.createElement('div');
     panel.id = 'ah-community-panel';
@@ -54,15 +45,15 @@ function injectPanel() {
             '<span class="ahc-title">Communities</span>' +
             '<button class="ahc-add-btn" id="ahc-add" title="Neue Community">+</button>' +
         '</div>' +
-        '<div class="ahc-list" id="ahc-list"><div style="padding:20px;text-align:center;opacity:.4;font-size:13px">Lade Communities...</div></div>' +
+        '<div class="ahc-list" id="ahc-list"><div style="padding:20px;text-align:center;opacity:.4;font-size:13px">Lade...</div></div>' +
         '<div class="ahc-footer" id="ahc-footer"></div>';
-    wrap.after(panel);
+
+    // Direkt an body haengen — CSS macht position:fixed right:0
+    document.body.appendChild(panel);
 
     document.getElementById('ahc-add')?.addEventListener('click', function() {
         if (typeof window.__ahcOpenCreate === 'function') {
             window.__ahcOpenCreate(function() { loadCommunities(); });
-        } else {
-            if (typeof Toast !== 'undefined') Toast.error('Create-Modul wird geladen...');
         }
     });
 }
@@ -82,9 +73,7 @@ async function loadCommunities() {
         setGlobalContext();
     } catch(e) {
         console.error('[communities] API error:', e);
-        if (el) {
-            el.innerHTML = '<div class="ahc-error">API-Fehler: ' + (e.message || 'Unbekannt') + '<br><small>Endpoint: /admin/communities</small></div>';
-        }
+        if (el) el.innerHTML = '<div class="ahc-error">Fehler: ' + (e.message || 'API nicht erreichbar') + '</div>';
     }
 }
 
@@ -109,8 +98,7 @@ function renderList() {
             '<div class="ahc-avatar" style="background:' + color + (on ? '30' : '15') + '">' + avatar + '</div>' +
             '<div style="flex:1;min-width:0;">' +
                 '<div class="ahc-name">' + H.esc(c.name) + '</div>' +
-                '<div class="ahc-meta">' + (c.member_count || 0) + ' Members</div>' +
-                '<div class="ahc-subdomain">' + H.esc(c.subdomain || '') + '.glulando.de</div>' +
+                '<div class="ahc-meta">' + (c.member_count || 0) + ' Members &middot; ' + H.esc(c.subdomain || '') + '</div>' +
                 '<div class="ahc-colors">' +
                     '<div class="ahc-dot" style="background:' + (c.primary_color || '#6b7280') + '"></div>' +
                     '<div class="ahc-dot" style="background:' + (c.secondary_color || '#6b7280') + '"></div>' +
@@ -140,8 +128,7 @@ function renderFooter() {
         '<div class="ahc-stats-grid">' +
             '<div><div class="ahc-stat-val">' + (_active.member_count || 0) + '</div><div class="ahc-stat-lbl">Members</div></div>' +
             '<div><div class="ahc-stat-val" style="color:#22c55e">' + balStr + '</div><div class="ahc-stat-lbl">Credits</div></div>' +
-        '</div>' +
-    '</div>';
+        '</div></div>';
 }
 
 function injectContextBadge() {
