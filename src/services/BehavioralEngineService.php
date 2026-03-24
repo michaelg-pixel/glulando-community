@@ -1,11 +1,9 @@
 <?php
 /**
- * glulando.de — Behavioral AI Engine v2.0
- * v2.0: UNIFIED — einziges Engagement-System. Ersetzt SmartPushRetention + MemberEngagement.
- *   + welcome_new, streak_at_risk Trigger
- *   + Globales Push-Limit (max 3/Tag/User)
- *   + Ruhezeiten (22-08 Uhr)
- *   + Title in context_data fuer Insight-Modal
+ * glulando.de — Behavioral AI Engine v2.1
+ * v2.1: KI-personalisierte Push-Texte fuer Reactivation (inactive_7d, inactive_14d)
+ *       via PushTextPersonalizer (Gemini Flash). Fallback auf Templates.
+ * v2.0: UNIFIED — einziges Engagement-System.
  * v1.4: Referral-Trigger
  */
 namespace Glulando\Services;
@@ -15,13 +13,15 @@ use Glulando\Core\Database;
 class BehavioralEngineService
 {
     private Database $db;
-    private array $stats = ['checked' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0];
+    private array $stats = ['checked' => 0, 'sent' => 0, 'skipped' => 0, 'failed' => 0, 'ki' => 0];
     private ?ReferralAutomationService $referralSvc = null;
+    private ?PushTextPersonalizer $personalizer = null;
     private array $pushCountCache = [];
 
     private const MAX_PUSH_PER_DAY = 3;
     private const QUIET_START = 22;
     private const QUIET_END = 8;
+    private const KI_RULES = ['inactive_7d', 'inactive_14d'];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -88,7 +88,6 @@ class BehavioralEngineService
         };
     }
 
-    // ═══ NEUE TRIGGER ═══
     private function qWelcomeNew(int $w, int $hours): array
     {
         return $this->db->query(
@@ -121,11 +120,11 @@ class BehavioralEngineService
         );
     }
 
-    // ═══ BESTEHENDE TRIGGER (unveraendert) ═══
     private function qInactive(int $w, int $days): array
     {
         return $this->db->query(
-            "SELECT u.id as user_id, u.name, u.first_name, u.email
+            "SELECT u.id as user_id, u.name, u.first_name, u.email,
+                    DATEDIFF(NOW(), u.last_login_at) as days_inactive
              FROM users u
              WHERE u.webapp_id = ? AND u.role = 'member' AND u.active = 1
                AND u.last_login_at < DATE_SUB(NOW(), INTERVAL ? DAY)
@@ -182,12 +181,38 @@ class BehavioralEngineService
         return !empty($r);
     }
 
+    /**
+     * v2.1: KI-Personalisierung fuer Reactivation-Regeln.
+     */
     private function send(object $rule, object $user, int $wid): bool
     {
-        $msg = $this->personalize($rule->message_template, $user);
-        $title = $this->personalize($rule->title ?? '', $user);
         $name = $user->first_name ?: $user->name ?: 'Member';
         $ok = false;
+
+        // v2.1: KI-personalisierter Text fuer Reactivation
+        $msg   = null;
+        $title = null;
+        $wasKi = false;
+
+        if (in_array($rule->rule_key, self::KI_RULES)
+            && $rule->action_type === 'push'
+        ) {
+            $kiResult = $this->tryReactivationKi(
+                $wid, (int)$user->user_id, $name, $user
+            );
+            if ($kiResult) {
+                $title = $kiResult['title'];
+                $msg   = $kiResult['body'];
+                $wasKi = true;
+                $this->stats['ki']++;
+            }
+        }
+
+        // Fallback: statisches Template
+        if (!$msg) {
+            $msg   = $this->personalize($rule->message_template, $user);
+            $title = $this->personalize($rule->title ?? '', $user);
+        }
 
         try {
             if ($rule->category === 'referral') {
@@ -218,10 +243,35 @@ class BehavioralEngineService
         }
 
         if ($ok) {
-            $ctx = json_encode(['name' => $name, 'title' => $title, 'body' => $msg, 'course' => $user->course_title ?? null, 'progress' => $user->progress ?? null, 'category' => $rule->category ?? ''], JSON_UNESCAPED_UNICODE);
+            $source = $wasKi ? 'ki-personalized' : 'template';
+            $ctx = json_encode(['name' => $name, 'title' => $title, 'body' => $msg, 'course' => $user->course_title ?? null, 'progress' => $user->progress ?? null, 'category' => $rule->category ?? '', 'source' => $source], JSON_UNESCAPED_UNICODE);
             $this->db->insert("INSERT INTO behavioral_notifications_sent (user_id, webapp_id, rule_key, action_type, context_data) VALUES (?, ?, ?, ?, ?)", [$user->user_id, $wid, $rule->rule_key, $rule->action_type, $ctx]);
         }
         return $ok;
+    }
+
+    /**
+     * v2.1: KI-personalisierter Reactivation-Push.
+     */
+    private function tryReactivationKi(
+        int $wid, int $userId, string $name, object $user
+    ): ?array {
+        if (!$this->personalizer) {
+            $this->personalizer = new PushTextPersonalizer();
+        }
+
+        // Coach-Name laden
+        $wa = $this->db->queryOne(
+            "SELECT bubble_coach_name, name FROM webapps WHERE id = ?", [$wid]
+        );
+        $coach = $wa->bubble_coach_name ?: $wa->name ?: 'Dein Coach';
+
+        $daysInactive = (int)($user->days_inactive ?? 7);
+
+        return $this->personalizer->personalize(
+            $wid, $userId, 'reactivation', $name, $coach,
+            ['days_inactive' => $daysInactive]
+        );
     }
 
     private function getReferralSvc(): ReferralAutomationService
@@ -239,7 +289,6 @@ class BehavioralEngineService
         );
     }
 
-    // ═══ DEFAULT-REGELN SEEDEN ═══
     public static function seedDefaults(int $wid): int
     {
         $db = Database::getInstance();
@@ -250,7 +299,7 @@ class BehavioralEngineService
             ['welcome','onboarding','Willkommen','Push fuer neue Member','welcome_new','{"hours":48}','push','Willkommen, {name}! Entdecke die Community und starte deinen ersten Kurs.',48],
             ['streak_warning','retention','Streak in Gefahr','Push wenn Streak zu brechen droht','streak_at_risk','{"min_streak":2}','push','{name}, dein {streak}-Tage-Streak bricht gleich ab! Kurz reinschauen und Streak retten.',24],
             ['inactive_3d','inactivity','Inaktiv 3 Tage','Sanfte Chat-Erinnerung','inactive_days','{"days":3}','chat','Hey {name}, alles klar? Du warst ein paar Tage nicht da. Schreib mir einfach!',72],
-            ['inactive_7d','inactivity','Inaktiv 7 Tage','Push nach einer Woche','inactive_days','{"days":7}','push','Dein Coach vermisst dich, {name}! Komm zurueck — dein naechster Schritt wartet!',168],
+            ['inactive_7d','inactivity','Inaktiv 7 Tage','Push nach einer Woche','inactive_days','{"days":7}','push','{name}, dein Coach vermisst dich! Komm zurueck — dein naechster Schritt wartet!',168],
             ['inactive_14d','inactivity','Inaktiv 14 Tage','E-Mail nach zwei Wochen','inactive_days','{"days":14}','email','Wir vermissen dich — dein persoenlicher Plan wartet',336],
             ['course_paused_3d','course','Kurs pausiert','Kurs bei 30-70% pausiert','course_paused','{"days":3,"min_pct":30,"max_pct":70}','push','Du bist bei {progress}% in "{course_title}" — nur noch ein kleines Stueck!',72],
             ['quiz_failed','course','Quiz nicht bestanden','Ermutigende Chat-Nachricht','quiz_failed','{}','chat','Kein Problem, {name}! Das Quiz war knifflig. Soll ich dir das Thema nochmal erklaeren?',24],
