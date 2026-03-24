@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Community List Controller v1.5
- * v1.5: getUserId mit allen Fallbacks (id, user_id, auth_user_id)
+ * glulando — Community List Controller v1.6
+ * v1.6: + switchContext() — Admin wechselt aktive Community server-seitig
  */
 
 namespace Glulando\Controllers;
@@ -23,12 +23,68 @@ class CommunityListController
         $user = $GLOBALS['auth_user'] ?? null;
         if ($user) {
             if (!empty($user->id)) return (int)$user->id;
-            if (!empty($user->user_id)) return (int)$user->user_id;
+            if (!empty($user->sub)) return (int)$user->sub;
             if (is_array($user) && !empty($user['id'])) return (int)$user['id'];
         }
         if (!empty($GLOBALS['auth_user_id'])) return (int)$GLOBALS['auth_user_id'];
-        if (!empty($GLOBALS['user_id'])) return (int)$GLOBALS['user_id'];
         return 0;
+    }
+
+    /** POST /admin/switch-context — Aktive Community wechseln */
+    public function switchContext(array $params = []): void
+    {
+        $userId = $this->getUserId();
+        if (!$userId) {
+            Response::error('Nicht authentifiziert.', 401);
+            return;
+        }
+
+        $d = json_decode(file_get_contents('php://input'), true) ?: [];
+        $webappId = (int)($d['webapp_id'] ?? 0);
+
+        if (!$webappId) {
+            Response::error('webapp_id erforderlich.', 422);
+            return;
+        }
+
+        // Webapp pruefen
+        $webapp = $this->db->queryOne(
+            "SELECT id, name, emoji, subdomain, primary_color FROM webapps WHERE id = ? AND status = 'active'",
+            [$webappId]
+        );
+        if (!$webapp) {
+            Response::error('Community nicht gefunden.', 404);
+            return;
+        }
+
+        // Zugriff pruefen (SuperAdmin darf alles)
+        $role = $GLOBALS['auth_user']->role ?? '';
+        if ($role !== 'superadmin') {
+            $access = $this->db->queryOne(
+                "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'",
+                [$userId, $webappId]
+            );
+            if (!$access) {
+                Response::error('Kein Zugriff auf diese Community.', 403);
+                return;
+            }
+        }
+
+        // active_webapp_id setzen
+        $this->db->execute(
+            "UPDATE users SET active_webapp_id = ? WHERE id = ?",
+            [$webappId, $userId]
+        );
+
+        // Sofort $GLOBALS aktualisieren fuer nachfolgende Requests
+        $GLOBALS['webapp_id'] = $webappId;
+
+        Response::success([
+            'active_webapp_id' => $webappId,
+            'community_name' => ($webapp->emoji ?? '') . ' ' . $webapp->name,
+            'subdomain' => $webapp->subdomain,
+            'primary_color' => $webapp->primary_color,
+        ], 'Kontext gewechselt zu: ' . $webapp->name);
     }
 
     /** GET /admin/communities */
@@ -36,7 +92,7 @@ class CommunityListController
     {
         $userId = $this->getUserId();
         $user = $GLOBALS['auth_user'] ?? null;
-        $role = is_object($user) ? ($user->role ?? '') : (is_array($user) ? ($user['role'] ?? '') : '');
+        $role = is_object($user) ? ($user->role ?? '') : '';
 
         try {
             if ($role === 'superadmin') {
@@ -55,8 +111,6 @@ class CommunityListController
                      ORDER BY w.id ASC",
                     [$userId]
                 );
-
-                // Fallback tenant_id
                 if (empty($communities)) {
                     $tenantId = is_object($user) ? (int)($user->tenant_id ?? 0) : 0;
                     if ($tenantId) {
@@ -76,8 +130,14 @@ class CommunityListController
                     }
                 }
             } else {
-                // Kein User — leere Liste
                 $communities = [];
+            }
+
+            // Aktive Community markieren
+            $activeWid = null;
+            if ($userId) {
+                $u = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$userId]);
+                $activeWid = $u->active_webapp_id ?? null;
             }
 
             foreach ($communities as &$c) {
@@ -86,15 +146,14 @@ class CommunityListController
                     [$c->id]
                 );
                 $c->member_count = (int)($cnt->cnt ?? 0);
-                $bal = $this->db->queryOne(
-                    "SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$c->id]
-                );
+                $bal = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$c->id]);
                 $c->credit_balance = (int)($bal->balance ?? 0);
+                $c->is_active = ($activeWid && (int)$activeWid === (int)$c->id);
             }
 
             Response::success([
                 'communities' => $communities ?: [],
-                '_debug' => ['user_id' => $userId, 'role' => $role],
+                'active_webapp_id' => $activeWid ? (int)$activeWid : null,
             ]);
         } catch (\Throwable $e) {
             Response::error('DB: ' . $e->getMessage(), 500);
@@ -105,71 +164,41 @@ class CommunityListController
     public function create(array $params = []): void
     {
         $userId = $this->getUserId();
-        if (!$userId) {
-            Response::error('User-ID = 0. Auth-Problem.', 401);
-            return;
-        }
+        if (!$userId) { Response::error('Auth-Problem.', 401); return; }
 
         $d = json_decode(file_get_contents('php://input'), true) ?: [];
         $name = trim($d['name'] ?? '');
         $subdomain = trim($d['subdomain'] ?? '');
-        $emoji = trim($d['emoji'] ?? '');
 
-        if (empty($name) || empty($subdomain)) {
-            Response::error('Name und Subdomain erforderlich.', 422);
-            return;
-        }
+        if (empty($name) || empty($subdomain)) { Response::error('Name + Subdomain noetig.', 422); return; }
 
         $subdomain = strtolower(preg_replace('/[^a-z0-9\-]/', '', $subdomain));
-        if (strlen($subdomain) < 3) {
-            Response::error('Subdomain min. 3 Zeichen.', 422);
-            return;
-        }
+        if (strlen($subdomain) < 3) { Response::error('Subdomain min. 3 Zeichen.', 422); return; }
 
         $exists = $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain]);
-        if ($exists) {
-            Response::error('Subdomain vergeben.', 409);
-            return;
-        }
+        if ($exists) { Response::error('Subdomain vergeben.', 409); return; }
 
         try {
             $tenantId = $this->db->insert(
-                "INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, created_at)
-                 VALUES (?, ?, ?, 'active', 'starter', NOW())",
+                "INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, created_at) VALUES (?, ?, ?, 'active', 'starter', NOW())",
                 [$userId, $name, $subdomain]
             );
-
             $webappId = $this->db->insert(
-                "INSERT INTO webapps (tenant_id, name, emoji, subdomain, logo_url,
-                                      primary_color, secondary_color, accent_color,
-                                      status, created_at)
+                "INSERT INTO webapps (tenant_id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, created_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())",
-                [
-                    $tenantId, $name, $emoji ?: null, $subdomain,
-                    $d['logo_url'] ?? null,
-                    $d['primary_color'] ?? '#0d9488',
-                    $d['secondary_color'] ?? '#64748b',
-                    $d['accent_color'] ?? '#f59e0b',
-                ]
+                [$tenantId, $name, trim($d['emoji'] ?? '') ?: null, $subdomain, $d['logo_url'] ?? null,
+                 $d['primary_color'] ?? '#0d9488', $d['secondary_color'] ?? '#64748b', $d['accent_color'] ?? '#f59e0b']
             );
-
             $this->db->insert(
-                "INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at)
-                 VALUES (?, ?, 'moderator', NOW())",
+                "INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())",
                 [$userId, $webappId]
             );
+            $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
 
-            $this->db->execute(
-                "INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)",
-                [$webappId]
-            );
+            // Automatisch zur neuen Community wechseln
+            $this->db->execute("UPDATE users SET active_webapp_id = ? WHERE id = ?", [$webappId, $userId]);
 
-            Response::success([
-                'webapp_id' => $webappId,
-                'subdomain' => $subdomain . '.glulando.de',
-                '_debug_uid' => $userId,
-            ], 'Community erstellt!', 201);
-
+            Response::success(['webapp_id' => $webappId, 'subdomain' => $subdomain . '.glulando.de'], 'Community erstellt!', 201);
         } catch (\Throwable $e) {
             Response::error('Fehler: ' . $e->getMessage(), 500);
         }
