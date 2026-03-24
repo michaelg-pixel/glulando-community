@@ -97,7 +97,7 @@ const AgentBubble = {
             </div>
             <div class="gl-bubble-actions" id="gl-bubble-actions"></div>
             <div class="gl-bubble-messages" id="gl-bubble-msgs">
-                <div class="gl-bmsg gl-bmsg-ai">Hey! Brauchst du Hilfe? Ich bin auf jeder Seite fuer dich da. 😊</div>
+                <div class="gl-bmsg gl-bmsg-ai">Hey! Brauchst du Hilfe? Ich bin auf jeder Seite f&uuml;r dich da. 😊</div>
             </div>
             <div class="gl-bubble-input-row">
                 <input id="gl-bubble-input" placeholder="Frag mich was…" autocomplete="off" />
@@ -150,7 +150,7 @@ const AgentBubble = {
         this.recognition.onstart = () => {
             this.isRecording = true;
             if (micBtn) { micBtn.classList.add('recording'); micBtn.textContent = '⏹'; }
-            if (input) input.placeholder = '🎤 Sprich... (5s Denkpause erlaubt)';
+            if (input) input.placeholder = '\uD83C\uDF99 Sprich... (5s Denkpause erlaubt)';
             this.resetSilenceTimer();
         };
 
@@ -180,7 +180,7 @@ const AgentBubble = {
             }
         };
 
-        try { this.recognition.start(); } catch(_) { Toast?.error?.('Mikrofon nicht verfuegbar'); }
+        try { this.recognition.start(); } catch(_) { Toast?.error?.('Mikrofon nicht verf\u00FCgbar'); }
     },
 
     finishVoice() {
@@ -212,14 +212,14 @@ const AgentBubble = {
 
     getActionsForContext(ctx) {
         const base = [
-            { icon: '📸', label: 'Instagram Post', msg: 'Erstelle mir einen Instagram-Post fuer meine Nische' },
-            { icon: '📧', label: 'E-Mail', msg: 'Schreibe mir eine Marketing-E-Mail fuer mein Angebot' },
+            { icon: '📸', label: 'Instagram Post', msg: 'Erstelle mir einen Instagram-Post f\u00FCr meine Nische' },
+            { icon: '📧', label: 'E-Mail', msg: 'Schreibe mir eine Marketing-E-Mail f\u00FCr mein Angebot' },
         ];
         switch (ctx.type) {
             case 'landing_page': return [
-                { icon: '🔍', label: 'Seite analysieren', msg: 'Analysiere diese Landing Page und gib mir konkrete Verbesserungsvorschlaege' },
-                { icon: '✍️', label: 'Texte verbessern', msg: 'Verbessere die Texte auf dieser Seite fuer mehr Conversions' },
-                { icon: '🎯', label: 'CTA optimieren', msg: 'Wie kann ich den Call-to-Action auf dieser Seite staerker machen?' },
+                { icon: '🔍', label: 'Seite analysieren', msg: 'Analysiere diese Landing Page und gib mir konkrete Verbesserungsvorschl\u00E4ge' },
+                { icon: '✍️', label: 'Texte verbessern', msg: 'Verbessere die Texte auf dieser Seite f\u00FCr mehr Conversions' },
+                { icon: '🎯', label: 'CTA optimieren', msg: 'Wie kann ich den Call-to-Action auf dieser Seite st\u00E4rker machen?' },
                 { icon: '📊', label: 'Conversion-Check', msg: 'Mach einen Conversion-Check: Was fehlt auf dieser Seite?' },
             ];
             case 'course': case 'courses': return [
@@ -232,14 +232,14 @@ const AgentBubble = {
             ];
             case 'vsl': return [
                 { icon: '🔍', label: 'VSL analysieren', msg: 'Analysiere diese VSL-Seite und gib mir Verbesserungstipps' },
-                { icon: '🎯', label: 'Hook verbessern', msg: 'Wie kann ich den Hook dieser VSL-Seite staerker machen?' }, ...base
+                { icon: '🎯', label: 'Hook verbessern', msg: 'Wie kann ich den Hook dieser VSL-Seite st\u00E4rker machen?' }, ...base
             ];
             case 'content': return [
-                { icon: '💡', label: '10 Ideen', msg: 'Gib mir 10 Content-Ideen fuer diese Woche' },
-                { icon: '📅', label: 'Wochenplan', msg: 'Erstelle mir einen Content-Plan fuer die naechste Woche' }, ...base
+                { icon: '💡', label: '10 Ideen', msg: 'Gib mir 10 Content-Ideen f\u00FCr diese Woche' },
+                { icon: '📅', label: 'Wochenplan', msg: 'Erstelle mir einen Content-Plan f\u00FCr die n\u00E4chste Woche' }, ...base
             ];
             case 'crm': return [
-                { icon: '✉️', label: 'Follow-up', msg: 'Schreibe eine Follow-up Nachricht fuer meine Leads' },
+                { icon: '✉️', label: 'Follow-up', msg: 'Schreibe eine Follow-up Nachricht f\u00FCr meine Leads' },
                 { icon: '🎯', label: 'Pitch', msg: 'Hilf mir meinen Elevator Pitch zu verbessern' }, ...base
             ];
             case 'credits': return [{ icon: '🧮', label: 'Was kann ich?', msg: 'Was kann ich alles mit meinen Credits machen?' }, ...base];
