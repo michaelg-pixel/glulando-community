@@ -1,5 +1,6 @@
 /**
- * bubble-page-context.js v2.5
+ * bubble-page-context.js v2.6
+ * v2.6: Umlaute korrigiert
  * v2.5: directSend holt echte DB-Daten via /admin/intelligence
  *       KI bekommt Snapshot als Kontext — keine leeren Analysen mehr
  * v2.4: AUTO-OPEN + Chips
@@ -10,20 +11,20 @@
     var PAGE_CONTEXTS = {
         '/admin/members': {
             icon: '&#128101;',
-            autoMsg: 'Analysiere meine Member-Daten: Aktivitaetsrate, inaktive Nutzer, Churn-Risiken. Gib konkrete Zahlen und Handlungsempfehlungen.',
+            autoMsg: 'Analysiere meine Member-Daten: Aktivit\u00e4tsrate, inaktive Nutzer, Churn-Risiken. Gib konkrete Zahlen und Handlungsempfehlungen.',
             chips: [
-                { label: '\uD83D\uDD34 Churn-Risiken',   msg: 'Welche Nutzer sind churn-gefaehrdet? Nenne konkrete Namen und Inaktivitaetsdauer.' },
-                { label: '\uD83D\uDCF2 Push an Inaktive', msg: 'Erstelle eine KI-Push-Nachricht fuer inaktive Nutzer.' },
+                { label: '\uD83D\uDD34 Churn-Risiken',   msg: 'Welche Nutzer sind churn-gef\u00e4hrdet? Nenne konkrete Namen und Inaktivit\u00e4tsdauer.' },
+                { label: '\uD83D\uDCF2 Push an Inaktive', msg: 'Erstelle eine KI-Push-Nachricht f\u00fcr inaktive Nutzer.' },
                 { label: '\uD83C\uDFC6 Aktivste Nutzer',  msg: 'Wer sind meine aktivsten Nutzer der letzten 7 Tage?' },
             ],
         },
         '/admin/analytics': {
             icon: '&#128200;',
-            autoMsg: 'Analysiere meine Plattform-Daten: Neuzugaenge, Aktivitaet, Credits, Kurse, Funnels. Gib konkrete Zahlen, Trends und 3 Handlungsempfehlungen.',
+            autoMsg: 'Analysiere meine Plattform-Daten: Neuzug\u00e4nge, Aktivit\u00e4t, Credits, Kurse, Funnels. Gib konkrete Zahlen, Trends und 3 Handlungsempfehlungen.',
             chips: [
                 { label: '\uD83D\uDCC8 Wachstum',    msg: 'Wie ist mein Member-Wachstum? Zeig Trends und Vergleich zur Vorwoche.' },
                 { label: '\uD83D\uDD25 Top-Content',  msg: 'Welcher Content performt am besten? Kurse, Posts, Webinare.' },
-                { label: '\uD83D\uDCC9 Schwachstellen', msg: 'Was laeuft schlecht? Wo verliere ich Nutzer?' },
+                { label: '\uD83D\uDCC9 Schwachstellen', msg: 'Was l\u00e4uft schlecht? Wo verliere ich Nutzer?' },
             ],
         },
         '/admin/funnels': {
@@ -36,10 +37,10 @@
         },
         '/admin/courses': {
             icon: '&#127979;',
-            autoMsg: 'Analysiere meine Kurse: Teilnehmerzahlen, Fortschrittsrate, Abbrueche. Welcher Kurs laeuft am besten?',
+            autoMsg: 'Analysiere meine Kurse: Teilnehmerzahlen, Fortschrittsrate, Abbr\u00fcche. Welcher Kurs l\u00e4uft am besten?',
             chips: [
-                { label: '\uD83D\uDE34 Abbrecher',  msg: 'Wer hat aufgehoert Kurse zu belegen?' },
-                { label: '\u2B50 Top-Kurse',         msg: 'Welche Kurse werden am haeufigsten abgeschlossen?' },
+                { label: '\uD83D\uDE34 Abbrecher',  msg: 'Wer hat aufgeh\u00f6rt Kurse zu belegen?' },
+                { label: '\u2B50 Top-Kurse',         msg: 'Welche Kurse werden am h\u00e4ufigsten abgeschlossen?' },
             ],
         },
         '/admin/community': {
@@ -117,11 +118,11 @@
         var lines = ['=== LIVE PLATTFORM-DATEN ==='];
         if (snap.members_total !== undefined) lines.push('Members: ' + snap.members_total + ' gesamt | ' + (snap.members_new_7d || 0) + ' neu (7d) | ' + (snap.members_active_7d || 0) + ' aktiv (7d) | ' + (snap.members_inactive_14d || 0) + ' inaktiv (14d+)');
         if (snap.courses !== undefined) lines.push('Content: ' + snap.courses + ' Kurse | ' + (snap.webinars || 0) + ' Webinare | ' + (snap.funnels || 0) + ' Funnels');
-        if (snap.posts_7d !== undefined) lines.push('Aktivitaet (7d): ' + snap.posts_7d + ' Posts | ' + (snap.chats_7d || 0) + ' KI-Chats | ' + (snap.leads_7d || 0) + ' Funnel-Leads');
+        if (snap.posts_7d !== undefined) lines.push('Aktivit\u00e4t (7d): ' + snap.posts_7d + ' Posts | ' + (snap.chats_7d || 0) + ' KI-Chats | ' + (snap.leads_7d || 0) + ' Funnel-Leads');
         if (snap.credits_balance !== undefined) lines.push('Credits: ' + snap.credits_balance + ' Guthaben | ' + (snap.credits_used_7d || 0) + ' verbraucht (7d)');
         if (snap.open_tickets) lines.push('Offene Tickets: ' + snap.open_tickets);
         if (snap.top_courses && snap.top_courses.length) lines.push('Top-Kurse: ' + snap.top_courses.join(', '));
-        if (snap.anomalies && snap.anomalies.length) lines.push('PRIORITAETEN: ' + snap.anomalies.join(' | '));
+        if (snap.anomalies && snap.anomalies.length) lines.push('PRIORIT\u00c4TEN: ' + snap.anomalies.join(' | '));
         return lines.join('\n');
     }
 
