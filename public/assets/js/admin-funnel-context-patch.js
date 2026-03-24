@@ -1,14 +1,12 @@
 /**
- * admin-funnel-context-patch.js v2.0
- * v2.0: BREAKING — Bubble auf Canvas-Seiten NICHT MEHR versteckt!
- *       KI bekommt vollen Funnel+Landing-Page-Kontext.
- *       Funnel-Analyse-Chips + Edit-Faehigkeit.
- * v1.2: Bubble war komplett hidden auf Canvas — das war falsch.
+ * admin-funnel-context-patch.js v2.1
+ * v2.1: FIX — Action-Name korrigiert (update_landing_page statt update_landing_section)
+ *       IMPROVE — Vollstaendige ##EXECUTE## Format-Beispiele im KI-Kontext
+ * v2.0: Bubble auf Canvas-Seiten sichtbar + Funnel-Edit-Faehigkeit
  */
 (function(){
 if(typeof BubbleAgent==='undefined') return;
 
-/* ── 1. Funnel-Kontext in Bubble injizieren ────────── */
 var origGetPageContent = BubbleAgent._getPageContent;
 var origGetPageType = BubbleAgent._getPageType;
 
@@ -42,48 +40,63 @@ BubbleAgent._getPageType = function(){
 
 BubbleAgent._getPageContent = function(){
     var funnel = getFunnelFromCanvas();
-    if(funnel){
-        var lines = [
-            '=== AKTUELLER FUNNEL ===',
-            'Funnel-ID: ' + (funnel.id || '?'),
-            'Name: ' + (funnel.title || '?'),
-            'Status: ' + funnel.status,
-            'Anzahl Steps: ' + funnel.stepCount,
-            'Steps:'
-        ];
-        funnel.steps.forEach(function(s, i){
-            lines.push('  ' + (i+1) + '. [ID:' + s.id + '] ' + s.type + ': ' + s.name);
-        });
-        lines.push('');
-        lines.push('WICHTIG: Du kannst Funnel-Steps und deren Landing Pages direkt analysieren und bearbeiten.');
-        lines.push('Nutze ##EXECUTE## mit action "analyze_funnel" oder "update_funnel_step" oder "update_landing_section".');
-        lines.push('Fuer Analyse: {action:"analyze_funnel", params:{funnel_id:' + funnel.id + '}}');
-        lines.push('Fuer Step-Edit: {action:"update_funnel_step", params:{step_id:X, title:"...", push_title:"...", push_body:"..."}}');
-        lines.push('Fuer Landing-Page-Edit: {action:"update_landing_section", params:{step_id:X, section_index:N, content:{heading:"...",text:"..."}}}');
-        return lines.join('\n');
-    }
-    return origGetPageContent.call(this);
+    if(!funnel) return origGetPageContent.call(this);
+
+    var lines = [
+        '=== AKTUELLER FUNNEL ===',
+        'Funnel-ID: ' + (funnel.id || '?'),
+        'Name: ' + (funnel.title || '?'),
+        'Status: ' + funnel.status,
+        'Anzahl Steps: ' + funnel.stepCount,
+        'Steps:'
+    ];
+    funnel.steps.forEach(function(s, i){
+        lines.push('  ' + (i+1) + '. [Step-ID:' + s.id + '] ' + s.type + ': ' + s.name);
+    });
+
+    lines.push('');
+    lines.push('=== FUNNEL-EDIT FAEHIGKEITEN ===');
+    lines.push('Du kannst diesen Funnel direkt analysieren und bearbeiten.');
+    lines.push('Nutze ##EXECUTE## Bloecke um Aenderungen vorzunehmen.');
+    lines.push('Der Admin sieht eine Vorschau und muss bestaetigen bevor die Aktion ausgefuehrt wird.');
+    lines.push('');
+    lines.push('VERFUEGBARE AKTIONEN:');
+    lines.push('');
+    lines.push('1) Funnel analysieren (laedt alle Steps + Landing Pages + Metriken):');
+    lines.push('##EXECUTE##{"action":"analyze_funnel","params":{"funnel_id":' + funnel.id + '}}##EXECUTE##');
+    lines.push('');
+    lines.push('2) Funnel-Step bearbeiten (Titel, Push-Texte, Email-Tags):');
+    lines.push('##EXECUTE##{"action":"update_funnel_step","params":{"step_id":STEP_ID,"title":"Neuer Titel","push_title":"Push-Titel","push_body":"Push-Text"}}##EXECUTE##');
+    lines.push('');
+    lines.push('3) Landing Page bearbeiten (Headline, Subheadline, CTA, Body, SEO):');
+    lines.push('##EXECUTE##{"action":"update_landing_page","params":{"step_id":STEP_ID,"headline":"Neue Headline","subheadline":"Neue Subheadline","cta_text":"Jetzt kaufen","meta_title":"SEO Titel","meta_description":"SEO Beschreibung"}}##EXECUTE##');
+    lines.push('');
+    lines.push('WORKFLOW:');
+    lines.push('- Bei "analysiere" oder "optimiere": Zuerst analyze_funnel ausfuehren, dann basierend auf den Ergebnissen konkrete ##EXECUTE## Bloecke fuer Verbesserungen vorschlagen.');
+    lines.push('- Mehrere ##EXECUTE## Bloecke pro Nachricht sind erlaubt (z.B. mehrere Steps gleichzeitig optimieren).');
+    lines.push('- Immer erst erklaeren WAS du aendern willst und WARUM, dann den ##EXECUTE## Block.');
+    lines.push('- Nutze die echten Step-IDs aus der Liste oben, nicht Platzhalter.');
+
+    return lines.join('\n');
 };
 
-/* ── 2. Doppelten Mic-Button verhindern ────────────── */
+/* ── Doppelten Mic-Button verhindern ────────────── */
 setInterval(function(){
     var featMic = document.getElementById('ba-feat-mic');
     var panelMic = document.getElementById('ba-panel-mic');
     if(featMic && panelMic) panelMic.remove();
 }, 1000);
 
-/* ── 3. CSS: Bubble auf Canvas SICHTBAR, aber richtig positioniert ── */
+/* ── CSS: Bubble auf Canvas sichtbar + positioniert ── */
 var s = document.createElement('style');
 s.id = 'fc2-bubble-pos';
 s.textContent = [
-    /* Bubble auf Canvas: NICHT verstecken, sondern positionieren */
     'body:has(#fc2) #ba-feature-wrap{',
     '  z-index:9999!important;',
     '  position:fixed!important;',
     '  bottom:16px!important;',
     '  right:16px!important;',
     '}',
-    /* Panel: fixiert, nicht vom Canvas ueberlagert */
     'body:has(#fc2) .ba-panel{',
     '  z-index:10000!important;',
     '  position:fixed!important;',
@@ -101,12 +114,11 @@ s.textContent = [
     '  }',
     '}',
 ].join('\n');
-/* Altes Style-Element entfernen falls vorhanden */
 var old = document.getElementById('fc2-bubble-hide');
 if(old) old.remove();
 document.head.appendChild(s);
 
-/* ── 4. Funnel-spezifische Chips wenn Canvas offen ── */
+/* ── Funnel-spezifische Chips ── */
 function injectFunnelChips(){
     var panel = document.getElementById('ba-panel-msgs');
     if(!panel || panel.dataset.funnelChips || !document.getElementById('fc2')) return;
@@ -114,12 +126,10 @@ function injectFunnelChips(){
     if(!funnel || !funnel.id) return;
     panel.dataset.funnelChips = '1';
 
-    /* Alten Page-Context-Card entfernen */
     var oldCard = document.getElementById('bpc-card');
     if(oldCard) oldCard.remove();
-
-    /* Funnel-Chips einfuegen */
     if(panel.querySelectorAll('.ba-msg:not(.ba-typing)').length > 0) return;
+
     var card = document.createElement('div');
     card.id = 'bpc-card';
     card.style.cssText = 'border-radius:12px;padding:12px 14px;margin-bottom:10px;background:rgba(99,102,241,.1);border:1px solid rgba(99,102,241,.2);';
@@ -142,7 +152,7 @@ function injectFunnelChips(){
 }
 setInterval(injectFunnelChips, 2000);
 
-/* ── 5. Chip-Styling fuer Funnel-Kontext ── */
+/* ── Chip-Styling ── */
 var chipCss = document.createElement('style');
 chipCss.id = 'fc2-chip-css';
 chipCss.textContent = [
@@ -156,5 +166,5 @@ chipCss.textContent = [
 ].join('\n');
 document.head.appendChild(chipCss);
 
-console.log('[FunnelContext] v2.0 — Bubble sichtbar + Funnel-Edit-Faehigkeit');
+console.log('[FunnelContext] v2.1 — Action-Name fix + vollstaendige ##EXECUTE## Beispiele');
 })();
