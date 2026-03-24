@@ -1,8 +1,8 @@
 <?php
 /**
- * AdminIntelligenceController v3.0
+ * AdminIntelligenceController v3.1
+ * v3.1: Akzeptiert ?webapp_id= Query-Parameter fuer Community-Switch
  * v3.0: Multi-Briefing (morning/midday/evening) + Zeitfenster-Erkennung
- *       Gespeichertes Briefing hat Vorrang, Fallback: Live-Analyse
  */
 
 namespace Glulando\Controllers;
@@ -36,40 +36,41 @@ class AdminIntelligenceController
     {
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) { Response::error('Nicht autorisiert.', 401); return; }
-        $wid = $GLOBALS['webapp_id'] ?? null;
+
+        // v3.1: webapp_id aus Query-Parameter oder Fallback auf Global
+        $wid = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : ($GLOBALS['webapp_id'] ?? null);
         if (!$wid) { Response::error('Keine WebApp.', 404); return; }
 
-        // v3.0: Neuestes Briefing des aktuellen Zeitfensters pruefen
+        // Community-Name fuer Kontext laden
+        $webapp = $this->db->queryOne("SELECT name, emoji FROM webapps WHERE id = ?", [$wid]);
+        $communityName = $webapp ? (($webapp->emoji ?? '') . ' ' . $webapp->name) : '';
+
         $briefing = $this->getStoredBriefing($wid);
         if ($briefing) {
             $snapshot = json_decode($briefing->snapshot_json, true) ?: [];
             $typeLabels = ['morning' => 'Morgen-Briefing', 'midday' => 'Mittags-Update', 'evening' => 'Abend-Zusammenfassung'];
             $label = $typeLabels[$briefing->briefing_type] ?? 'Briefing';
+            if ($communityName) $label .= ' — ' . trim($communityName);
             Response::success([
-                'message'       => $briefing->briefing_text,
-                'focus'         => 'daily_briefing',
-                'briefing_type' => $briefing->briefing_type,
-                'briefing_label'=> $label,
-                'snapshot'      => $snapshot,
-                'model'         => $briefing->model_used,
-                'source'        => 'stored',
-                'credits'       => ['used' => 0, 'balance' => $this->getCredits($wid)],
+                'message'        => $briefing->briefing_text,
+                'focus'          => 'daily_briefing',
+                'briefing_type'  => $briefing->briefing_type,
+                'briefing_label' => $label,
+                'snapshot'       => $snapshot,
+                'model'          => $briefing->model_used,
+                'source'         => 'stored',
+                'community_name' => trim($communityName),
+                'credits'        => ['used' => 0, 'balance' => $this->getCredits($wid)],
             ]);
             return;
         }
 
-        // Fallback: Live-Analyse
-        $this->liveAnalyze($user, $wid);
+        $this->liveAnalyze($user, $wid, $communityName);
     }
 
-    /**
-     * Lade Briefing: aktuelles Zeitfenster zuerst, dann neuestes von heute, dann gestern
-     */
     private function getStoredBriefing(int $wid): ?object
     {
         $currentType = $this->detectCurrentType();
-
-        // 1. Exaktes Zeitfenster heute
         $exact = $this->db->queryOne(
             "SELECT briefing_text, snapshot_json, model_used, briefing_type
              FROM admin_daily_briefings
@@ -77,8 +78,6 @@ class AdminIntelligenceController
             [$wid, $currentType]
         );
         if ($exact) return $exact;
-
-        // 2. Neuestes von heute (anderes Zeitfenster)
         $todayAny = $this->db->queryOne(
             "SELECT briefing_text, snapshot_json, model_used, briefing_type
              FROM admin_daily_briefings
@@ -87,8 +86,6 @@ class AdminIntelligenceController
             [$wid]
         );
         if ($todayAny) return $todayAny;
-
-        // 3. Gestern (falls morgens vor Cronjob)
         return $this->db->queryOne(
             "SELECT briefing_text, snapshot_json, model_used, briefing_type
              FROM admin_daily_briefings
@@ -101,49 +98,56 @@ class AdminIntelligenceController
     private function detectCurrentType(): string
     {
         $hour = (int) (new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('G');
-        if ($hour >= 17)     return 'evening';
-        if ($hour >= 11)     return 'midday';
+        if ($hour >= 17) return 'evening';
+        if ($hour >= 11) return 'midday';
         return 'morning';
     }
 
-    private function liveAnalyze(object $user, int $wid): void
+    private function liveAnalyze(object $user, int $wid, string $communityName = ''): void
     {
         $snapshot = $this->collectSnapshot($wid);
         $focus    = $this->pickFocus();
-        $prompt   = $this->buildPrompt($snapshot, $focus);
-        $userName = $this->resolveUserName($user->sub);
+        $prompt   = $this->buildPrompt($snapshot, $focus, $communityName);
+        $userName = $this->resolveUserName($user->sub ?? ($user->id ?? 0));
 
         try {
             $model  = $this->ai->resolveModel($wid, 'coaching');
             $result = $this->ai->chat(
                 $prompt,
-                [['role' => 'user', 'content' => 'Erstelle jetzt meine personalisierte Analyse fuer ' . $userName . '.']],
+                [['role' => 'user', 'content' => 'Erstelle jetzt meine personalisierte Analyse fuer ' . $userName . ($communityName ? ' (Community: ' . $communityName . ')' : '') . '.']],
                 $model, $wid, 0.75, 600
             );
+            $label = 'Live-Analyse';
+            if ($communityName) $label .= ' — ' . trim($communityName);
             Response::success([
-                'message'       => $result['content'],
-                'focus'         => $focus['key'],
-                'briefing_type' => $this->detectCurrentType(),
-                'briefing_label'=> 'Live-Analyse',
-                'snapshot'      => $snapshot['summary'],
-                'model'         => $result['model'],
-                'source'        => 'live',
-                'credits'       => ['used' => 0, 'balance' => $this->getCredits($wid)],
+                'message'        => $result['content'],
+                'focus'          => $focus['key'],
+                'briefing_type'  => $this->detectCurrentType(),
+                'briefing_label' => $label,
+                'snapshot'       => $snapshot['summary'],
+                'model'          => $result['model'],
+                'source'         => 'live',
+                'community_name' => trim($communityName),
+                'credits'        => ['used' => 0, 'balance' => $this->getCredits($wid)],
             ]);
         } catch (\Throwable $e) {
             error_log('AdminIntelligence error: ' . $e->getMessage());
             $s = $snapshot['summary'];
-            $msg = "Dein Status: {$s['members_total']} Members ({$s['members_active_7d']} aktiv), {$s['credits_balance']} Credits, {$s['courses']} Kurse.";
+            $msg = ($communityName ? trim($communityName) . ': ' : '') .
+                   "{$s['members_total']} Members ({$s['members_active_7d']} aktiv), {$s['credits_balance']} Credits, {$s['courses']} Kurse.";
             if (!empty($s['anomalies'])) $msg .= " Prioritaeten: " . implode(', ', $s['anomalies']);
+            $label = 'Status';
+            if ($communityName) $label .= ' — ' . trim($communityName);
             Response::success([
-                'message'       => $msg,
-                'focus'         => 'fallback',
-                'briefing_type' => $this->detectCurrentType(),
-                'briefing_label'=> 'Status',
-                'snapshot'      => $s,
-                'model'         => 'none',
-                'source'        => 'fallback',
-                'credits'       => ['used' => 0, 'balance' => $this->getCredits($wid)],
+                'message'        => $msg,
+                'focus'          => 'fallback',
+                'briefing_type'  => $this->detectCurrentType(),
+                'briefing_label' => $label,
+                'snapshot'       => $s,
+                'model'          => 'none',
+                'source'         => 'fallback',
+                'community_name' => trim($communityName),
+                'credits'        => ['used' => 0, 'balance' => $this->getCredits($wid)],
             ]);
         }
     }
@@ -151,7 +155,6 @@ class AdminIntelligenceController
     private function collectSnapshot(int $wid): array
     {
         $tid = $this->getTenantId($wid);
-
         $members = $this->db->queryOne(
             "SELECT COUNT(*) as total,
                     SUM(CASE WHEN created_at >= DATE_SUB(NOW(),INTERVAL 7 DAY) THEN 1 ELSE 0 END) as new_7d,
@@ -159,21 +162,18 @@ class AdminIntelligenceController
                     SUM(CASE WHEN last_login_at < DATE_SUB(NOW(),INTERVAL 14 DAY) OR last_login_at IS NULL THEN 1 ELSE 0 END) as inactive_14d
              FROM users WHERE tenant_id=? AND role IN ('member','free')", [$tid]
         );
-
         $content = $this->db->queryOne(
             "SELECT (SELECT COUNT(*) FROM courses WHERE webapp_id=? AND status='published') as courses,
                     (SELECT COUNT(*) FROM webinars WHERE webapp_id=?) as webinars,
                     (SELECT COUNT(*) FROM funnels WHERE webapp_id=?) as funnels",
             [$wid, $wid, $wid]
         );
-
         $activity = $this->db->queryOne(
             "SELECT (SELECT COUNT(*) FROM posts WHERE webapp_id=? AND created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)) as posts_7d,
                     (SELECT COUNT(*) FROM chat_messages WHERE webapp_id=? AND created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)) as chats_7d,
                     (SELECT COUNT(*) FROM support_tickets WHERE webapp_id=? AND status='open') as open_tickets",
             [$wid, $wid, $wid]
         );
-
         $credits = $this->db->queryOne(
             "SELECT wc.balance,
                     COALESCE(SUM(CASE WHEN ct.type='usage' AND ct.created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY) THEN ABS(ct.amount) ELSE 0 END),0) as used_7d
@@ -190,19 +190,19 @@ class AdminIntelligenceController
         if ($inactive > 0) $anomalies[] = $inactive . ' Members 14d+ inaktiv.';
 
         return ['summary' => [
-            'members_total'     => (int)($members->total ?? 0),
-            'members_new_7d'    => (int)($members->new_7d ?? 0),
-            'members_active_7d' => (int)($members->active_7d ?? 0),
+            'members_total'        => (int)($members->total ?? 0),
+            'members_new_7d'       => (int)($members->new_7d ?? 0),
+            'members_active_7d'    => (int)($members->active_7d ?? 0),
             'members_inactive_14d' => $inactive,
-            'courses'           => (int)($content->courses ?? 0),
-            'webinars'          => (int)($content->webinars ?? 0),
-            'funnels'           => (int)($content->funnels ?? 0),
-            'posts_7d'          => (int)($activity->posts_7d ?? 0),
-            'chats_7d'          => (int)($activity->chats_7d ?? 0),
-            'open_tickets'      => (int)($activity->open_tickets ?? 0),
-            'credits_balance'   => $balance,
-            'credits_used_7d'   => (int)($credits->used_7d ?? 0),
-            'anomalies'         => $anomalies,
+            'courses'              => (int)($content->courses ?? 0),
+            'webinars'             => (int)($content->webinars ?? 0),
+            'funnels'              => (int)($content->funnels ?? 0),
+            'posts_7d'             => (int)($activity->posts_7d ?? 0),
+            'chats_7d'             => (int)($activity->chats_7d ?? 0),
+            'open_tickets'         => (int)($activity->open_tickets ?? 0),
+            'credits_balance'      => $balance,
+            'credits_used_7d'      => (int)($credits->used_7d ?? 0),
+            'anomalies'            => $anomalies,
         ]];
     }
 
@@ -214,7 +214,7 @@ class AdminIntelligenceController
         return ['key' => $key, 'instruction' => self::FOCUS_POOL[$key]];
     }
 
-    private function buildPrompt(array $snapshot, array $focus): string
+    private function buildPrompt(array $snapshot, array $focus, string $communityName = ''): string
     {
         $s   = $snapshot['summary'];
         $now = new \DateTime('now', new \DateTimeZone('Europe/Berlin'));
@@ -222,7 +222,7 @@ class AdminIntelligenceController
         $timeLabel = $days[(int)$now->format('w')] . ', ' . $now->format('d.m.Y H:i');
 
         $lines = [
-            "=== LIVE DATEN ({$timeLabel}) ===",
+            "=== LIVE DATEN ({$timeLabel})" . ($communityName ? " — {$communityName}" : '') . " ===",
             "Members: {$s['members_total']} gesamt | {$s['members_new_7d']} neu (7d) | {$s['members_active_7d']} aktiv (7d) | {$s['members_inactive_14d']} inaktiv (14d+)",
             "Content: {$s['courses']} Kurse | {$s['webinars']} Webinare | {$s['funnels']} Funnels",
             "Aktivitaet (7d): {$s['posts_7d']} Posts | {$s['chats_7d']} KI-Chats",
@@ -231,8 +231,9 @@ class AdminIntelligenceController
         ];
 
         $dataBlock = implode("\n", array_filter($lines));
+        $communityCtx = $communityName ? " Du analysierst die Community '{$communityName}'." : '';
 
-        return "Du bist ein Business-Intelligence-Assistent. Kurze, personalisierte Analyse.\n"
+        return "Du bist ein Business-Intelligence-Assistent.{$communityCtx} Kurze, personalisierte Analyse.\n"
             . "Deutsch, du-Form. Konkrete Zahlen. Anomalien zuerst. {$focus['instruction']}\n"
             . "Max 4 kurze Abschnitte. Abschluss: 2-3 ##ACTIONS##-Chips.\n"
             . "Erlaubte Routen: /admin/members, /admin/courses, /admin/funnels, /admin/credits, /admin/analytics, /admin/support\n\n"
