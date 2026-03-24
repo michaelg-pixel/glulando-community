@@ -1,9 +1,9 @@
 /**
- * glulando — Bubble Branding Fix v1.0
+ * glulando — Bubble Branding Fix v1.1
  * Dauerhafte Loesung: loadCoach liest ALLE Felder in einem API-Call,
- * avatarInner zeigt Branding-Bild im Bubble-Kreis.
- * Ersetzt die fragile Patch-Kette aus bubble-branding-patch.js TEIL 2.
- * 20260324-v001
+ * avatarInner zeigt Logo/Branding-Bild im Bubble-Kreis.
+ * Prioritaet: 1) coach avatar, 2) logo_url (aktuelles Branding), 3) branding_image, 4) fallback
+ * 20260324-v002
  */
 (function(){
 if(typeof BubbleAgent==='undefined') return;
@@ -17,9 +17,8 @@ BubbleAgent.loadCoach = async function(){
         if(r.avatar_url) this.coach.avatar = r.avatar_url;
         if(r.primary_color) this.coach.color = r.primary_color;
         if(r.chat_color) this.coach.chatColor = r.chat_color;
-        // Branding-Bild: explizites Feld hat Vorrang, Fallback auf Logo
-        if(r.branding_image) this.coach.brandingImage = r.branding_image;
-        else if(r.logo_url) this.coach.brandingImage = r.logo_url;
+        // Branding-Bild: logo_url (aktuelles Branding) hat Vorrang
+        this.coach.brandingImage = r.logo_url || r.branding_image || null;
         // Initialen berechnen
         if(this.coach.name){
             var p = this.coach.name.trim().split(/\s+/);
@@ -40,7 +39,7 @@ BubbleAgent.avatarInner = function(){
     if(this.coach.avatar){
         return '<img src="' + H.esc(this.coach.avatar) + '" style="' + imgStyle + '"' + onerr + '/>' + hiddenIni;
     }
-    // 2) Branding-Bild im Kreis
+    // 2) Branding-Bild (logo_url oder branding_image)
     if(this.coach.brandingImage){
         return '<img src="' + H.esc(this.coach.brandingImage) + '" style="' + imgStyle + '"' + onerr + '/>' + hiddenIni;
     }
