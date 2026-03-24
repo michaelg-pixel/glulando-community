@@ -1,9 +1,10 @@
 /**
- * member-hub-wa-enhance.js — Hub Upgrades v1
+ * member-hub-wa-enhance.js — Hub Upgrades v1.1
  * 1. Credit-Balance Badge im Header
  * 2. FAB-Button (neuer Chat / Coach)
  * 3. Coach-Tab: Avatar-Puls, Typing-Dots, besseres Layout
- * 20260324-v001
+ *    (via MutationObserver — IIFE-safe override)
+ * 20260324-v002
  */
 (function(){
 if(typeof Router==='undefined') return;
@@ -13,6 +14,7 @@ var _enhReady = setInterval(function(){
     clearInterval(_enhReady);
     _enhanceHeader();
     _injectFAB();
+    _startCoachObserver();
     _enhanceCSS();
 }, 200);
 
@@ -89,7 +91,6 @@ function _showFABMenu(){
     var hub = document.querySelector('.wa-hub');
     if(hub) hub.appendChild(menu);
 
-    /* Close on outside click */
     setTimeout(function(){
         document.addEventListener('click', function _cls(e){
             if(!e.target.closest('#wa-fab-menu') && !e.target.closest('#wa-fab')){
@@ -101,13 +102,22 @@ function _showFABMenu(){
     }, 50);
 }
 
-/* ── 3. Coach-Tab Enhancement ─────────────── */
+/* ── 3. Coach-Tab Enhancement (MutationObserver) ── */
 
-/* Override _loadCoach if it exists globally */
-var _origLoadCoach = window._loadCoach;
+function _startCoachObserver(){
+    var content = document.getElementById('wa-content');
+    if(!content) return;
 
-window._loadCoach = function(el){
-    if(!el) return;
+    var obs = new MutationObserver(function(){
+        var coach = content.querySelector('.wa-coach');
+        if(!coach || coach.dataset.enhanced) return;
+        coach.dataset.enhanced = '1';
+        _upgradeCoach(coach);
+    });
+    obs.observe(content, { childList: true, subtree: true });
+}
+
+function _upgradeCoach(el){
     var coachName = 'KI-Coach';
     var coachAvatar = '';
     if(typeof BubbleAgent !== 'undefined' && BubbleAgent.coach){
@@ -115,48 +125,47 @@ window._loadCoach = function(el){
         if(BubbleAgent.coach.avatar) coachAvatar = BubbleAgent.coach.avatar;
     }
 
+    /* Replace content but keep parent */
+    el.classList.add('wa-coach-v2');
     el.innerHTML =
-        '<div class="wa-coach wa-coach-v2">' +
-            '<div class="wa-coach-avatar wa-coach-pulse">' +
-                (coachAvatar
-                    ? '<img src="'+H.esc(coachAvatar)+'" class="wa-coach-img">'
-                    : '<span class="wa-coach-emoji">&#129302;</span>') +
-            '</div>' +
-            '<div class="wa-coach-name">'+H.esc(coachName)+'</div>' +
-            '<div class="wa-coach-status">' +
-                '<span class="wa-online-dot"></span> Online' +
-            '</div>' +
-            '<div class="wa-coach-typing" id="wa-typing">' +
-                '<span></span><span></span><span></span>' +
-                '<em>Bereit zu helfen...</em>' +
-            '</div>' +
-            '<div class="wa-coach-chips" id="wa-coach-chips">' +
-                '<button class="wa-chip" data-r="/chat">&#128172; Chat starten</button>' +
-                '<button class="wa-chip" data-r="/courses">&#128218; Meine Kurse</button>' +
-                '<button class="wa-chip" data-r="/spaces">&#128101; Community</button>' +
-                '<button class="wa-chip" data-r="/credits">&#128142; Credits</button>' +
-            '</div>' +
-            '<div class="wa-coach-input">' +
-                '<input id="wa-coach-msg" placeholder="Nachricht an '+H.esc(coachName)+'..." autocomplete="off">' +
-                '<button id="wa-coach-send">&#10148;</button>' +
-            '</div>' +
+        '<div class="wa-coach-avatar wa-coach-pulse">' +
+            (coachAvatar
+                ? '<img src="'+H.esc(coachAvatar)+'" class="wa-coach-img">'
+                : '<span class="wa-coach-emoji">&#129302;</span>') +
+        '</div>' +
+        '<div class="wa-coach-name">'+H.esc(coachName)+'</div>' +
+        '<div class="wa-coach-status">' +
+            '<span class="wa-online-dot"></span> Online' +
+        '</div>' +
+        '<div class="wa-coach-typing" id="wa-typing">' +
+            '<span></span><span></span><span></span>' +
+            '<em>Bereit zu helfen...</em>' +
+        '</div>' +
+        '<div class="wa-coach-chips" id="wa-coach-chips">' +
+            '<button class="wa-chip" data-r="/chat">&#128172; Chat starten</button>' +
+            '<button class="wa-chip" data-r="/courses">&#128218; Meine Kurse</button>' +
+            '<button class="wa-chip" data-r="/spaces">&#128101; Community</button>' +
+            '<button class="wa-chip" data-r="/credits">&#128142; Credits</button>' +
+        '</div>' +
+        '<div class="wa-coach-input">' +
+            '<input id="wa-coach-msg" placeholder="Nachricht an '+H.esc(coachName)+'..." autocomplete="off">' +
+            '<button id="wa-coach-send">&#10148;</button>' +
         '</div>';
 
-    document.getElementById('wa-coach-send')?.addEventListener('click', function(){ _sendCoachMsg(); });
-    document.getElementById('wa-coach-msg')?.addEventListener('keydown', function(e){ if(e.key==='Enter') _sendCoachMsg(); });
+    document.getElementById('wa-coach-send')?.addEventListener('click', function(){ _sendMsg(); });
+    document.getElementById('wa-coach-msg')?.addEventListener('keydown', function(e){ if(e.key==='Enter') _sendMsg(); });
     document.getElementById('wa-coach-chips')?.addEventListener('click', function(e){
         var btn = e.target.closest('.wa-chip');
         if(btn && btn.dataset.r) Router.navigate(btn.dataset.r);
     });
 
-    /* Typing animation after 1.5s */
     setTimeout(function(){
         var t = document.getElementById('wa-typing');
         if(t) t.classList.add('wa-typing-active');
-    }, 1500);
-};
+    }, 1200);
+}
 
-function _sendCoachMsg(){
+function _sendMsg(){
     var inp = document.getElementById('wa-coach-msg');
     var msg = inp?.value?.trim();
     if(!msg) return;
@@ -170,27 +179,18 @@ function _enhanceCSS(){
     if(document.getElementById('wa-enhance-css')) return;
     var s = document.createElement('style'); s.id = 'wa-enhance-css';
     s.textContent = [
-        /* Credit badge */
         '.wa-credit-btn{display:flex;align-items:center;gap:4px;padding:5px 12px;border-radius:16px;border:none;font-size:13px;font-weight:700;cursor:pointer;transition:all .2s}',
         '.dark .wa-credit-btn{background:rgba(37,211,102,.12);color:#25D366}',
         'body:not(.dark) .wa-credit-btn{background:#dcfce7;color:#16a34a}',
         '.wa-credit-btn:active{transform:scale(.95)}',
-
-        /* FAB */
         '.wa-fab{position:absolute;bottom:20px;right:16px;width:56px;height:56px;border-radius:50%;border:none;font-size:24px;color:#fff;background:#25D366;box-shadow:0 4px 16px rgba(37,211,102,.4);cursor:pointer;z-index:50;transition:all .2s}',
         '.wa-fab:active{transform:scale(.9)}',
-        '.wa-fab:hover{box-shadow:0 6px 24px rgba(37,211,102,.5)}',
-
-        /* FAB Menu */
         '.wa-fab-menu{position:absolute;bottom:84px;right:16px;z-index:51;display:flex;flex-direction:column;gap:6px;animation:waSlideUp .2s ease}',
         '.wa-fab-item{display:flex;align-items:center;gap:10px;padding:10px 18px;border-radius:22px;border:none;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;transition:all .15s;box-shadow:0 2px 12px rgba(0,0,0,.15)}',
-        '.dark .wa-fab-item{background:#1f2c34;color:#e9edef}',
-        'body:not(.dark) .wa-fab-item{background:#fff;color:#1e293b}',
+        '.dark .wa-fab-item{background:#1f2c34;color:#e9edef}body:not(.dark) .wa-fab-item{background:#fff;color:#1e293b}',
         '.wa-fab-item:active{transform:scale(.96)}',
         '.wa-fab-ic{font-size:18px}',
         '@keyframes waSlideUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}',
-
-        /* Coach v2 */
         '.wa-coach-v2{gap:6px}',
         '.wa-coach-pulse{animation:waCoachPulse 2.5s ease-in-out infinite}',
         '@keyframes waCoachPulse{0%,100%{box-shadow:0 0 0 0 rgba(37,211,102,.3)}50%{box-shadow:0 0 0 14px rgba(37,211,102,0)}}',
@@ -199,8 +199,6 @@ function _enhanceCSS(){
         '.wa-coach-status{display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:4px}',
         '.dark .wa-coach-status{color:#8696a0}body:not(.dark) .wa-coach-status{color:#64748b}',
         '.wa-online-dot{width:8px;height:8px;border-radius:50%;background:#25D366;flex-shrink:0}',
-
-        /* Typing dots */
         '.wa-coach-typing{display:flex;align-items:center;gap:6px;padding:8px 16px;border-radius:18px;margin-bottom:16px;opacity:0;transform:translateY(8px);transition:all .4s ease}',
         '.dark .wa-coach-typing{background:rgba(255,255,255,.04)}body:not(.dark) .wa-coach-typing{background:#f1f5f9}',
         '.wa-typing-active{opacity:1;transform:translateY(0)}',
