@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v569",
+  "version": "20260324-v570",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -328,6 +328,7 @@
     "superadmin-support.js",
     "superadmin-telephony.js",
     "superadmin-tenants.js",
-    "superadmin-tutorial-videos.js"
+    "superadmin-tutorial-videos.js",
+    "boot-late-resolve.js"
   ]
 }
