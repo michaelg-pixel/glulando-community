@@ -86,6 +86,7 @@
     "bubble-va-context.js",
     "bubble-va-actions.js",
     "bubble-va-integration.js",
+    "bubble-va-dashboard-patch.js",
     "core-intent-router.js",
     "intent-utils.js",
     "core-intent-handlers.js",
