@@ -1,140 +1,256 @@
 /**
- * glulando — Member Dashboard Patch v1.1
- * - Kein Sidebar/Menü auf /dashboard (rendert OHNE Layout.shell)
- * - Einstellungen-Button → /profile
- * - Topbar nur mit Logout + Dark-Toggle
- * - Mobil optimiert
+ * member-dashboard-patch.js v2.0
+ * MUSS nach member-hub-wa-enhance.js laden!
+ * Override: /dashboard ohne Sidebar (auth:false + eigene Topbar)
+ * Behält WA-Hub Tabs (Chats, Spaces, Kurse, Coach)
  */
-(function() {
-if (typeof Router === 'undefined') return;
+(function(){
+if(typeof Router==='undefined') return;
 
-/* CSS */
-var style = document.createElement('style');
-style.id = 'member-dash-patch-css';
-style.textContent = [
-    '.gl-dash-wrap{min-height:100vh;min-height:100dvh;background:var(--bg,#F9FAFB)}',
-    '.dark .gl-dash-wrap{background:#0F172A}',
-    '.gl-dash-top{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border,#e2e8f0)}',
-    '.dark .gl-dash-top{border-color:rgba(255,255,255,0.06)}',
-    '.gl-dash-logo{font-size:18px;font-weight:700;color:var(--text,#111)}',
-    '.gl-dash-logo span{color:#1E40AF}',
-    '.dark .gl-dash-logo{color:#fff}',
-    '.gl-dash-top-right{display:flex;align-items:center;gap:8px}',
-    '.gl-dash-topbtn{padding:6px 12px;border-radius:8px;border:1px solid var(--border,#e2e8f0);background:transparent;color:var(--text,#334155);font-size:13px;cursor:pointer;display:flex;align-items:center;gap:4px;transition:all .15s}',
-    '.gl-dash-topbtn:hover{border-color:var(--primary,#1E40AF);color:var(--primary,#1E40AF)}',
-    '.dark .gl-dash-topbtn{border-color:rgba(255,255,255,0.1);color:#ccc}',
-    '.gl-dash-body{max-width:640px;margin:0 auto;padding:24px 16px}',
-    '.gl-dash-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:12px}',
-    '.gl-dash-greeting{font-size:22px;font-weight:700;margin:0;line-height:1.3}',
-    '.gl-dash-subtitle{font-size:14px;color:var(--text-muted,#6B7280);margin:4px 0 0}',
-    '.gl-dash-settings{display:flex;align-items:center;gap:6px;padding:8px 16px;border-radius:10px;border:1px solid var(--border,#e2e8f0);background:var(--bg-secondary,#f8fafc);color:var(--text,#334155);font-size:13px;font-weight:500;cursor:pointer;transition:all .2s;text-decoration:none}',
-    '.gl-dash-settings:hover{border-color:var(--primary,#1E40AF);color:var(--primary,#1E40AF);transform:translateY(-1px)}',
-    '.gl-dash-settings svg{width:16px;height:16px}',
-    '.dark .gl-dash-settings{background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.1);color:#ccc}',
-    '.gl-dash-quick{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:24px}',
-    '@media(max-width:400px){.gl-dash-quick{grid-template-columns:1fr}}',
-    '.gl-dash-qbtn{display:flex;align-items:center;gap:10px;padding:14px 16px;border-radius:12px;border:1px solid var(--border,#e2e8f0);background:var(--bg-card,#fff);cursor:pointer;transition:all .2s;text-decoration:none;color:var(--text,#334155)}',
-    '.gl-dash-qbtn:hover{border-color:var(--primary,#1E40AF);transform:translateY(-2px);box-shadow:0 4px 12px rgba(0,0,0,.08)}',
-    '.dark .gl-dash-qbtn{background:rgba(255,255,255,0.04);border-color:rgba(255,255,255,0.08);color:#e0e0e0}',
-    '.gl-dash-qicon{width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}',
-    '.gl-dash-qlabel{font-size:14px;font-weight:600}',
-    '.gl-dash-qdesc{font-size:12px;color:var(--text-muted,#6B7280);margin-top:2px}',
-    '.gl-dash-kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-bottom:24px}',
-    '.gl-dash-kpi-card{padding:16px;border-radius:12px;border:1px solid var(--border,#e2e8f0);background:var(--bg-card,#fff);text-align:center}',
-    '.dark .gl-dash-kpi-card{background:rgba(255,255,255,0.04);border-color:rgba(255,255,255,0.08)}',
-    '.gl-dash-kpi-val{font-size:28px;font-weight:700;line-height:1.2}',
-    '.gl-dash-kpi-lbl{font-size:12px;color:var(--text-muted,#6B7280);margin-top:4px}'
+/* CSS fuer eigene Topbar */
+var s = document.createElement('style'); s.id = 'dash-nosidebar-css';
+s.textContent = [
+    '.gl-dash-bar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--border,#e2e8f0)}',
+    '.dark .gl-dash-bar{border-color:rgba(255,255,255,0.06);background:rgba(10,15,25,.4)}',
+    'body:not(.dark) .gl-dash-bar{background:#f8fafc}',
+    '.gl-dash-bar-logo{font-size:17px;font-weight:700}',
+    '.gl-dash-bar-logo span{color:#1E40AF}',
+    '.dark .gl-dash-bar-logo{color:#fff}body:not(.dark) .gl-dash-bar-logo{color:#1e293b}',
+    '.gl-dash-bar-right{display:flex;align-items:center;gap:6px}',
+    '.gl-dash-bar-btn{padding:5px 10px;border-radius:8px;border:1px solid var(--border,#e2e8f0);background:transparent;font-size:13px;cursor:pointer;transition:all .15s}',
+    '.dark .gl-dash-bar-btn{border-color:rgba(255,255,255,0.1);color:#ccc}',
+    'body:not(.dark) .gl-dash-bar-btn{color:#475569}',
+    '.gl-dash-bar-btn:hover{border-color:var(--primary,#1E40AF);color:var(--primary,#1E40AF)}'
 ].join('\n');
-document.head.appendChild(style);
+document.head.appendChild(s);
 
-/* Eigene Topbar ohne Sidebar */
-function dashTopbar() {
-    return '<div class="gl-dash-top">' +
-        '<div class="gl-dash-logo"><span>glu</span>lando</div>' +
-        '<div class="gl-dash-top-right">' +
-            '<button class="gl-dash-topbtn" id="gl-dash-dark" title="Dark Mode">&#9681;</button>' +
-            '<button class="gl-dash-topbtn" id="gl-dash-logout">' + (State.isGuest ? 'Registrieren' : 'Logout') + '</button>' +
-        '</div>' +
-    '</div>';
-}
+/* Override /dashboard — auth:false = kein Layout.shell() */
+Router.add('/dashboard', async function(_, el){
+    /* Auth-Guard manuell */
+    if(!State.token){ Router.navigate('/login',true); return; }
 
-/* Route Override — auth:false damit kein Layout.shell() */
-Router.add('/dashboard', async function(params, el) {
-    /* Auth-Check manuell */
-    if (!State.token) { Router.navigate('/login', true); return; }
+    var role = State.user?.role;
+    if(role==='admin'){ Router.navigate('/admin/home',true); return; }
+    if(role==='superadmin'){ Router.navigate('/superadmin',true); return; }
 
-    var u = State.user;
-    var hour = new Date().getHours();
-    var greet = hour < 12 ? 'Guten Morgen' : hour < 18 ? 'Hallo' : 'Guten Abend';
-
+    /* Eigene Topbar rendern */
     el.innerHTML =
-        '<div class="gl-dash-wrap">' +
-            dashTopbar() +
-            '<div class="gl-dash-body">' +
-                '<div class="gl-dash-header">' +
-                    '<div>' +
-                        '<h1 class="gl-dash-greeting">' + greet + ', ' + H.esc(H.userName(u)) + '! &#128075;</h1>' +
-                        '<p class="gl-dash-subtitle">Was m&ouml;chtest du heute erreichen?</p>' +
-                    '</div>' +
-                    '<a href="/profile" data-link class="gl-dash-settings">' +
-                        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>' +
-                        'Einstellungen' +
-                    '</a>' +
-                '</div>' +
-                '<div id="gl-dash-kpis" class="gl-dash-kpi">' +
-                    '<div class="gl-dash-kpi-card" style="height:70px;opacity:.5"></div>' +
-                    '<div class="gl-dash-kpi-card" style="height:70px;opacity:.5"></div>' +
-                '</div>' +
-                '<div class="gl-dash-quick">' +
-                    '<a href="/chat" data-link class="gl-dash-qbtn">' +
-                        '<div class="gl-dash-qicon" style="background:linear-gradient(135deg,#3B82F6,#1E40AF);color:#fff;">&#129302;</div>' +
-                        '<div><div class="gl-dash-qlabel">KI-Coach</div><div class="gl-dash-qdesc">Chat starten</div></div>' +
-                    '</a>' +
-                    '<a href="/feed" data-link class="gl-dash-qbtn">' +
-                        '<div class="gl-dash-qicon" style="background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;">&#128101;</div>' +
-                        '<div><div class="gl-dash-qlabel">Community</div><div class="gl-dash-qdesc">Feed &amp; Austausch</div></div>' +
-                    '</a>' +
-                    '<a href="/courses" data-link class="gl-dash-qbtn">' +
-                        '<div class="gl-dash-qicon" style="background:linear-gradient(135deg,#10B981,#059669);color:#fff;">&#128218;</div>' +
-                        '<div><div class="gl-dash-qlabel">Kurse</div><div class="gl-dash-qdesc">Weiterlernen</div></div>' +
-                    '</a>' +
-                    '<a href="/credits" data-link class="gl-dash-qbtn">' +
-                        '<div class="gl-dash-qicon" style="background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;">&#128142;</div>' +
-                        '<div><div class="gl-dash-qlabel">Credits</div><div class="gl-dash-qdesc">Guthaben</div></div>' +
-                    '</a>' +
-                '</div>' +
+        '<div class="gl-dash-bar">' +
+            '<div class="gl-dash-bar-logo"><span>glu</span>lando</div>' +
+            '<div class="gl-dash-bar-right">' +
+                '<button class="gl-dash-bar-btn" id="gdb-dark" title="Dark Mode">&#9681;</button>' +
+                '<button class="gl-dash-bar-btn" id="gdb-settings" title="Einstellungen">&#9881;</button>' +
+                '<button class="gl-dash-bar-btn" id="gdb-logout">' +
+                    (State.isGuest ? 'Registrieren' : 'Logout') +
+                '</button>' +
             '</div>' +
-        '</div>';
+        '</div>' +
+        '<div id="gdb-content" style="flex:1;overflow:hidden;display:flex;flex-direction:column"></div>';
 
     /* Events */
-    document.getElementById('gl-dash-dark')?.addEventListener('click', function() {
+    document.getElementById('gdb-dark')?.addEventListener('click', function(){
         State.darkMode = !State.darkMode;
         document.body.classList.toggle('dark', State.darkMode);
         document.documentElement.classList.toggle('dark', State.darkMode);
         localStorage.setItem('gl_dark', State.darkMode ? '1' : '0');
     });
-    document.getElementById('gl-dash-logout')?.addEventListener('click', function() {
-        if (State.isGuest) { Auth.clearState(); Router.navigate('/register', true); }
+    document.getElementById('gdb-settings')?.addEventListener('click', function(){
+        Router.navigate('/profile');
+    });
+    document.getElementById('gdb-logout')?.addEventListener('click', function(){
+        if(State.isGuest){ Auth.clearState(); Router.navigate('/register',true); }
         else Auth.logout();
     });
 
-    /* KPIs laden */
-    try {
-        var res = await Promise.all([API.get('/credits/balance'), API.get('/webapp/stats')]);
-        var balance = res[0], stats = res[1];
-        var kpiArea = document.getElementById('gl-dash-kpis');
-        if (kpiArea) {
-            kpiArea.innerHTML =
-                '<div class="gl-dash-kpi-card"><div class="gl-dash-kpi-val">' + (balance?.balance ?? 0) + '</div><div class="gl-dash-kpi-lbl">Credits</div></div>' +
-                '<div class="gl-dash-kpi-card"><div class="gl-dash-kpi-val">' + (stats?.posts_count ?? 0) + '</div><div class="gl-dash-kpi-lbl">Beitr&auml;ge</div></div>';
+    /* WA-Hub Content in gdb-content rendern */
+    var content = document.getElementById('gdb-content');
+    if(!content) return;
+
+    /* WA-Hub Logik inline (aus member-hub-wa.js) */
+    var _tab = 'chats', _loaded = {};
+    var name = H.userName(State.user) || '';
+    var hour = new Date().getHours();
+    var greet = hour < 12 ? 'Guten Morgen' : hour < 18 ? 'Hallo' : 'Guten Abend';
+
+    if(typeof _injectWaCSS === 'undefined'){
+        /* CSS wird bereits von member-hub-wa.js injected */
+    }
+
+    content.innerHTML =
+        '<div class="wa-hub" style="height:100%;display:flex;flex-direction:column">' +
+            '<div class="wa-header">' +
+                '<div class="wa-header-top">' +
+                    '<div class="wa-header-greet">' + greet + (name ? ', ' + H.esc(name) : '') + '</div>' +
+                    '<div class="wa-header-actions" id="wa-header-actions"></div>' +
+                '</div>' +
+                '<div class="wa-search" id="wa-search-btn">' +
+                    '<span class="wa-search-icon">&#128269;</span>' +
+                    '<span class="wa-search-text">Suchen...</span>' +
+                '</div>' +
+            '</div>' +
+            '<div class="wa-tabs" id="wa-tabs">' +
+                '<button class="wa-tab wa-tab-active" data-tab="chats">&#128172; Chats</button>' +
+                '<button class="wa-tab" data-tab="spaces">&#128101; Spaces</button>' +
+                '<button class="wa-tab" data-tab="kurse">&#128218; Kurse</button>' +
+                '<button class="wa-tab" data-tab="coach">&#129302; Coach</button>' +
+            '</div>' +
+            '<div class="wa-content" id="wa-content" style="flex:1;overflow-y:auto">' +
+                '<div class="wa-loading"><span></span><span></span><span></span></div>' +
+            '</div>' +
+        '</div>';
+
+    document.getElementById('wa-search-btn')?.addEventListener('click', function(){
+        if(typeof Toast !== 'undefined') Toast.info('Suche kommt bald!');
+    });
+
+    document.getElementById('wa-tabs')?.addEventListener('click', function(e){
+        var btn = e.target.closest('.wa-tab');
+        if(!btn) return;
+        _tab = btn.dataset.tab;
+        document.querySelectorAll('.wa-tab').forEach(function(t){ t.classList.remove('wa-tab-active'); });
+        btn.classList.add('wa-tab-active');
+        _loadTab2(_tab);
+    });
+
+    /* Bubble verstecken */
+    var fw = document.getElementById('ba-feature-wrap'); if(fw) fw.style.display='none';
+    var bt = document.querySelector('.bubble-toggle'); if(bt) bt.style.display='none';
+
+    _loadTab2('chats');
+
+    /* ── Tab Loader ── */
+    async function _loadTab2(tab){
+        var el2 = document.getElementById('wa-content');
+        if(!el2) return;
+        if(_loaded[tab]){ el2.innerHTML = _loaded[tab]; return; }
+        el2.innerHTML = '<div class="wa-loading"><span></span><span></span><span></span></div>';
+        if(tab==='chats') await _loadChats2(el2);
+        else if(tab==='spaces') await _loadSpaces2(el2);
+        else if(tab==='kurse') await _loadKurse2(el2);
+        else if(tab==='coach') _loadCoach2(el2);
+    }
+
+    async function _loadChats2(el2){
+        var rooms = null;
+        try{ rooms = await API.get('/chat/rooms'); }catch(_){}
+        var list = rooms?.rooms || rooms || [];
+        if(!Array.isArray(list)) list = [];
+        var html = '';
+        if(!list.length){
+            html = '<div class="wa-empty">&#128172;<br>Noch keine Chats.<br><a href="/spaces" data-link class="wa-link">Spaces beitreten</a></div>';
+        } else {
+            list.forEach(function(r){
+                var av = r.avatar_url
+                    ? '<img src="'+H.esc(r.avatar_url)+'" class="wa-item-avatar">'
+                    : '<div class="wa-item-avatar wa-avatar-placeholder">'+(H.esc(r.name||'?').charAt(0))+'</div>';
+                var time = r.last_message_at ? _tAgo(r.last_message_at) : '';
+                var un = r.unread_count || 0;
+                html += '<div class="wa-item" onclick="Router.navigate(\'/chat-rooms/'+r.id+'\')">' + av +
+                    '<div class="wa-item-body"><div class="wa-item-row"><span class="wa-item-name">'+H.esc(r.name||'Chat')+'</span><span class="wa-item-time'+(un?' wa-green':'')+'">'+time+'</span></div>' +
+                    '<div class="wa-item-row"><span class="wa-item-msg">'+H.esc((r.last_message||'').substring(0,60))+'</span>'+(un?'<span class="wa-badge">'+un+'</span>':'')+'</div></div></div>';
+            });
         }
-    } catch(e) {}
+        el2.innerHTML = html; _loaded['chats'] = html;
+    }
 
-}, { auth: false }); /* auth:false → kein Layout.shell(), kein Sidebar */
+    async function _loadSpaces2(el2){
+        var data = null;
+        try{ data = await API.get('/spaces'); }catch(_){}
+        var list = data?.spaces || data || [];
+        if(!Array.isArray(list)) list = [];
+        var html = '';
+        if(!list.length){
+            html = '<div class="wa-empty">&#128101;<br>Keine Spaces verfuegbar.</div>';
+        } else {
+            list.forEach(function(sp){
+                html += '<div class="wa-item" onclick="Router.navigate(\'/spaces/'+sp.id+'\')">' +
+                    '<div class="wa-item-avatar wa-avatar-space">'+(sp.icon||'&#128172;')+'</div>' +
+                    '<div class="wa-item-body"><div class="wa-item-row"><span class="wa-item-name">'+H.esc(sp.name||'Space')+'</span></div>' +
+                    '<div class="wa-item-row"><span class="wa-item-msg">'+H.esc(sp.description||'').substring(0,60)+'</span>'+(sp.members_count?'<span class="wa-meta">'+sp.members_count+'</span>':'')+'</div></div></div>';
+            });
+        }
+        el2.innerHTML = html; _loaded['spaces'] = html;
+    }
 
-/* /settings Route → redirect zu /profile */
-Router.add('/settings', function() {
-    Router.navigate('/profile', true);
-}, { auth: true });
+    async function _loadKurse2(el2){
+        var data = null;
+        try{ data = await API.get('/courses'); }catch(_){}
+        var list = data?.courses || [];
+        if(!Array.isArray(list)) list = [];
+        var html = '';
+        if(!list.length){
+            html = '<div class="wa-empty">&#128218;<br>Noch keine Kurse.</div>';
+        } else {
+            list.forEach(function(c){
+                var pct = Math.round(c.progress_pct||0);
+                html += '<div class="wa-item" onclick="Router.navigate(\'/courses/'+c.id+'\')">' +
+                    (c.thumbnail_url ? '<img src="'+H.esc(c.thumbnail_url)+'" class="wa-item-avatar wa-thumb">' : '<div class="wa-item-avatar wa-avatar-space">&#128218;</div>') +
+                    '<div class="wa-item-body"><div class="wa-item-row"><span class="wa-item-name">'+H.esc(c.title||'Kurs')+'</span><span class="wa-item-time">'+pct+'%</span></div>' +
+                    '<div class="wa-progress"><div class="wa-progress-bar" style="width:'+pct+'%"></div></div></div></div>';
+            });
+        }
+        el2.innerHTML = html; _loaded['kurse'] = html;
+    }
+
+    function _loadCoach2(el2){
+        var cn = 'KI-Coach';
+        if(typeof BubbleAgent!=='undefined' && BubbleAgent.coach?.name) cn = BubbleAgent.coach.name;
+        el2.innerHTML =
+            '<div class="wa-coach">' +
+                '<div class="wa-coach-avatar">' +
+                    (typeof BubbleAgent!=='undefined'&&BubbleAgent.coach?.avatar ? '<img src="'+H.esc(BubbleAgent.coach.avatar)+'" style="width:100%;height:100%;border-radius:50%;object-fit:cover">' : '&#129302;') +
+                '</div>' +
+                '<div class="wa-coach-name">'+H.esc(cn)+'</div>' +
+                '<div class="wa-coach-sub">Frag mich alles!</div>' +
+                '<div class="wa-coach-chips" id="wa-coach-chips">' +
+                    '<button class="wa-chip" data-r="/chat">&#128172; Chat</button>' +
+                    '<button class="wa-chip" data-r="/courses">&#128218; Kurse</button>' +
+                    '<button class="wa-chip" data-r="/feed">&#128101; Community</button>' +
+                '</div>' +
+                '<div class="wa-coach-input">' +
+                    '<input id="wa-coach-msg" placeholder="Nachricht..." autocomplete="off">' +
+                    '<button id="wa-coach-send">&#10148;</button>' +
+                '</div>' +
+            '</div>';
+        document.getElementById('wa-coach-send')?.addEventListener('click', function(){ _sendC(); });
+        document.getElementById('wa-coach-msg')?.addEventListener('keydown', function(e){ if(e.key==='Enter') _sendC(); });
+        document.getElementById('wa-coach-chips')?.addEventListener('click', function(e){
+            var btn = e.target.closest('.wa-chip');
+            if(btn && btn.dataset.r) Router.navigate(btn.dataset.r);
+        });
+    }
+
+    function _sendC(){
+        var inp = document.getElementById('wa-coach-msg');
+        var msg = inp?.value?.trim(); if(!msg) return;
+        try{ sessionStorage.setItem('gl_coach_msg', msg); }catch(_){}
+        Router.navigate('/chat');
+    }
+
+    function _tAgo(d){
+        if(!d) return '';
+        var diff = (Date.now() - new Date(d).getTime()) / 1000;
+        if(diff<60) return 'jetzt';
+        if(diff<3600) return Math.floor(diff/60)+'m';
+        if(diff<86400) return Math.floor(diff/3600)+'h';
+        if(diff<604800) return Math.floor(diff/86400)+'d';
+        return new Date(d).toLocaleDateString('de-DE',{day:'2-digit',month:'short'});
+    }
+
+}, { auth: false });
+
+/* /settings → /profile */
+Router.add('/settings', function(){ Router.navigate('/profile',true); }, { auth: true });
+
+/* Cleanup Bubble wenn man Dashboard verlaesst */
+var _wasDash = false;
+setInterval(function(){
+    var on = location.pathname === '/dashboard';
+    if(!on && _wasDash){
+        var fw = document.getElementById('ba-feature-wrap'); if(fw) fw.style.display='';
+        var bt = document.querySelector('.bubble-toggle'); if(bt) bt.style.display='';
+    }
+    _wasDash = on;
+}, 300);
 
 })();
