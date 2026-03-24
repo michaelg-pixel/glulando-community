@@ -3,6 +3,7 @@
  * ChatStreamController — SSE Streaming fuer KI-Chat
  * Token-fuer-Token Antwort via Server-Sent Events
  * Unterstuetzt: Gemini, Anthropic, OpenAI
+ * UPD 24.03.2026: FIX — Admin-Credits (webapp_credits) werden jetzt korrekt geprueft
  * UPD 23.03.2026: Bug 1 — claude-sonnet-4-6 Model-ID fix
  *                 Bug 2 — Webapp via $GLOBALS['webapp_id'] (TenantMiddleware)
  * UPD 19.03.2026: Referral-Kontext im System-Prompt
@@ -40,8 +41,6 @@ class ChatStreamController
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) { $this->sseError('Nicht autorisiert'); return; }
 
-        // Bug 2 Fix: Webapp via TenantMiddleware ($GLOBALS['webapp_id']) auflösen,
-        // nicht per User-JOIN — verhindert falsche WebApp bei Multi-Tenant-Usern.
         $wid = $GLOBALS['webapp_id'] ?? null;
         if (!$wid) { $this->sseError('Keine aktive WebApp'); return; }
 
@@ -58,17 +57,26 @@ class ChatStreamController
         if (!$msg) { $this->sseError('Nachricht fehlt'); return; }
         if (!in_array($agentKey, self::AGENTS)) { $this->sseError('Unbekannter Agent'); return; }
 
+        // Rolle bestimmen
+        $userRow = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
+        $isAdmin = in_array($userRow->role ?? '', ['admin', 'superadmin']);
+
         $adminSettings = $this->ai->getWebappAiSettings($webapp->id);
         $usePro = !empty($input['use_pro']);
         $featureKey = $usePro ? 'chat_message_pro' : 'chat_message';
         $cost = $noSave ? 0 : $this->credits->getCost($featureKey);
 
-        if ($cost > 0 && !$this->credits->hasCredits($user->sub, $webapp->id, $cost)) {
-            $this->sseError('Nicht genug Credits'); return;
+        // FIX: Credit-Check fuer Admin UND Member
+        if ($cost > 0) {
+            $userBal = $this->credits->getBalance($user->sub, $webapp->id);
+            $webappBal = $this->credits->getWebappBalance($webapp->id);
+            if ($userBal < $cost && $webappBal < $cost) {
+                $this->sseError('Nicht genug Credits'); return;
+            }
         }
 
         $model = $usePro ? 'claude-sonnet-4' : $this->ai->resolveModel($webapp->id, 'coaching');
-        $prompt = $this->buildPrompt($agentKey, $user, $webapp, $adminSettings);
+        $prompt = $this->buildPrompt($agentKey, $user, $webapp, $adminSettings, $isAdmin);
 
         $ctx = $input['context'] ?? null;
         if ($ctx && !empty($ctx['page_content'])) {
@@ -122,9 +130,15 @@ class ChatStreamController
             $this->sse('error', json_encode(['error' => $e->getMessage()]));
         }
 
-        $balance = $cost > 0
-            ? $this->credits->deduct($user->sub, $webapp->id, $featureKey, "Chat stream ($agentKey)")
-            : $this->credits->getBalance($user->sub, $webapp->id);
+        // FIX: Credits von der richtigen Quelle abziehen
+        $balance = 0;
+        if ($cost > 0) {
+            $balance = $this->deductSmart($user->sub, $webapp->id, $isAdmin, $featureKey, "Chat stream ($agentKey)");
+        } else {
+            $balance = $isAdmin
+                ? $this->credits->getWebappBalance($webapp->id)
+                : $this->credits->getBalance($user->sub, $webapp->id);
+        }
 
         if (!$noSave && $fullText) {
             $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'user', $msg);
@@ -137,6 +151,30 @@ class ChatStreamController
 
         $this->sse('done', json_encode(['credits'=>['used'=>$cost,'balance'=>$balance],'tokens'=>$tokensUsed,'model'=>$model]));
         exit;
+    }
+
+    /**
+     * Credits smart abziehen: User-Credits zuerst, dann WebApp-Credits.
+     * Admins nutzen immer WebApp-Credits.
+     */
+    private function deductSmart(int $userId, int $webappId, bool $isAdmin, string $featureKey, string $desc): int
+    {
+        $costDetails = $this->credits->getCostDetails($featureKey, $webappId);
+        $cost = $costDetails['credits'];
+
+        if ($isAdmin) {
+            // Admin: immer von WebApp-Credits
+            return $this->credits->deductWebapp($webappId, $featureKey, $desc);
+        }
+
+        // Member: User-Credits zuerst, dann WebApp als Fallback
+        $userBal = $this->credits->getBalance($userId, $webappId);
+        if ($userBal >= $cost) {
+            return $this->credits->deduct($userId, $webappId, $featureKey, $desc);
+        }
+
+        // Fallback: WebApp-Credits (Admin-Pool)
+        return $this->credits->deductWebapp($webappId, $featureKey, $desc);
     }
 
     private function streamGemini(string $prompt, array $msgs, string $model, string $key, string &$full, int &$tokens): void
@@ -165,7 +203,6 @@ class ChatStreamController
     {
         $amsg = [];
         foreach ($msgs as $m) { if ($m['role']!=='system') $amsg[] = ['role'=>$m['role'],'content'=>$m['content']]; }
-        // Bug 1 Fix: korrekte Anthropic Model-IDs
         $modelId = $model === 'claude-haiku' ? 'claude-haiku-4-5-20251001' : 'claude-sonnet-4-6';
         $payload = json_encode(['model'=>$modelId,'max_tokens'=>2048,'system'=>$prompt,'messages'=>$amsg,'temperature'=>0.7,'stream'=>true]);
         $this->curlStream('https://api.anthropic.com/v1/messages', $payload, [
@@ -232,7 +269,7 @@ class ChatStreamController
         if ($httpCode >= 400) throw new \RuntimeException("API HTTP {$httpCode}");
     }
 
-    private function buildPrompt(string $agentKey, object $user, object $webapp, ?object $settings): string
+    private function buildPrompt(string $agentKey, object $user, object $webapp, ?object $settings, bool $isAdmin = false): string
     {
         $agentName = ($settings && !empty($settings->agent_name)) ? $settings->agent_name : 'KI-Coach';
         $persona = ($settings && !empty($settings->agent_persona)) ? $settings->agent_persona : '';
@@ -240,15 +277,19 @@ class ChatStreamController
         if ($settings && !empty($settings->base_prompt)) $parts[] = $settings->base_prompt;
         $skills = SkillPromptHelper::forAgent($webapp->id);
         if ($skills) $parts[] = $skills;
-        $balance = $this->credits->getBalance($user->sub, $webapp->id);
+
+        // FIX: Korrektes Balance je nach Rolle
+        $balance = $isAdmin
+            ? $this->credits->getWebappBalance($webapp->id)
+            : $this->credits->getBalance($user->sub, $webapp->id);
         $parts[] = "USER-CREDITS: {$balance} Credits verfuegbar.";
+
         $uname = $this->db->queryOne("SELECT name, first_name FROM users WHERE id=?", [$user->sub]);
         $dn = ($uname->first_name ?: $uname->name) ?: 'User';
         $parts[] = "USER-INFO:\n- Name: {$dn}\n- Sprich den User mit Namen an. Du/dein.";
         $intent = $this->db->queryOne("SELECT niche, experience_level, intent FROM user_intent_profiles WHERE user_id=?", [$user->sub]);
         if ($intent && $intent->niche) $parts[] = "USER-PROFIL: Nische={$intent->niche}, Level={$intent->experience_level}, Intent={$intent->intent}";
 
-        // Referral-Kontext (Coach + Support)
         if (in_array($agentKey, ['coach', 'support'])) {
             try {
                 $refSvc = new ReferralAutomationService();
