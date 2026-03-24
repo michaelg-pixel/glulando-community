@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v1.8
+ * glulando — Admin Core Routes v1.9
+ * v1.9: + Branding Presets (list, save, activate, overwrite, delete)
  * v1.8: + KI-Autopilot Tasks (list, approve, approveAll, reject, history)
- * v1.7: + POST /members/{id}/ai-push (MemberInsightController::aiPush)
  */
 
 use Glulando\Controllers\AdminController;
@@ -17,6 +17,7 @@ use Glulando\Controllers\UploadController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\NotificationController;
 use Glulando\Controllers\BrandingController;
+use Glulando\Controllers\BrandingPresetController;
 use Glulando\Controllers\SidebarLabelController;
 use Glulando\Controllers\BubbleConfigController;
 use Glulando\Controllers\AdminIntelligenceController;
@@ -89,6 +90,13 @@ return function ($r) {
     $r->delete('/bubble/avatar', [BubbleConfigController::class, 'removeAvatar']);
     $r->get('/branding', [BrandingController::class, 'get']);
     $r->patch('/branding', [BrandingController::class, 'update']);
+
+    // Branding Presets — statische Routes VOR {id}
+    $r->get('/branding/presets', [BrandingPresetController::class, 'list']);
+    $r->post('/branding/presets', [BrandingPresetController::class, 'save']);
+    $r->post('/branding/presets/{id}/activate', [BrandingPresetController::class, 'activate']);
+    $r->put('/branding/presets/{id}', [BrandingPresetController::class, 'overwrite']);
+    $r->delete('/branding/presets/{id}', [BrandingPresetController::class, 'delete']);
 
     $r->get('/plan/current', [PlanController::class, 'current']);
     $r->get('/plan/features', [PlanController::class, 'features']);
