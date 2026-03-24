@@ -1,10 +1,18 @@
 /**
- * glulando — Admin Home (Chat-First) v3.3
+ * glulando — Admin Home (Chat-First) v3.4
+ * v3.4: page_content mit Seitenbeschreibung — KI weiss jetzt wo sie sich befindet
  * v3.3: Skeleton statt statischer Willkommensnachricht (kein Flash mehr)
  * v3.2: parseAndRenderActions + Credit-Feedback + IntentRouter
  */
 (function() {
 if (typeof Router === 'undefined') return;
+
+/* v3.4: Seitenbeschreibung fuer KI-Kontext */
+var HOME_PAGE_CONTEXT = 'AKTUELLE SEITE: Admin-Startseite (KI-Home Dashboard) unter /admin/home. '
+    + 'Dies ist die zentrale Steuerung der glulando-Plattform. '
+    + 'Verfuegbare Bereiche in der Sidebar: Kurse, Landing Pages, Branding, Funnels, Members, Analytics, ContentFlow, Wissen (RAG). '
+    + 'Von hier kann der Admin alle Features steuern, Inhalte erstellen und die Plattform verwalten. '
+    + 'Dies ist NICHT die Members-Seite, NICHT die Analytics-Seite, sondern das Admin-Dashboard/Home.';
 
 Router.add('/admin/home', async function(params, el) {
     Layout.setTitle('KI-Home');
@@ -102,7 +110,6 @@ function injectCSS() {
         '#ah-send{width:38px;height:38px;border-radius:50%;border:none;cursor:pointer;font-size:16px;color:#fff;flex-shrink:0;touch-action:manipulation}',
         '.dark #ah-send{background:#f97316}body:not(.dark) #ah-send{background:#1E40AF}',
         '#ah-send:hover{transform:scale(1.05)}',
-        /* v3.3: Skeleton CSS direkt hier */
         '.ah-skel{display:block;border-radius:6px;margin:5px 0;animation:ahSk 1.4s ease-in-out infinite}',
         '.dark .ah-skel{background:rgba(255,255,255,0.07)}',
         'body:not(.dark) .ah-skel{background:rgba(0,0,0,0.07)}',
@@ -189,7 +196,8 @@ function bindEvents() {
         }
 
         try {
-            var ctx = {type:'admin_dashboard', page:'/admin/home', page_title:'KI-Home', page_content:''};
+            /* v3.4: Seitenbeschreibung statt leerem String */
+            var ctx = {type:'admin_dashboard', page:'/admin/home', page_title:'KI-Home Dashboard', page_content: HOME_PAGE_CONTEXT};
             var res = await API.post('/bubble/message', {message:text, context:ctx});
             document.getElementById('ah-typ')?.remove();
             if (res?.message) {
