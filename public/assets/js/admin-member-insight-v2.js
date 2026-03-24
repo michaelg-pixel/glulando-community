@@ -1,7 +1,7 @@
 /**
- * admin-member-insight-v2.js v1.0
+ * admin-member-insight-v2.js v1.1
+ * v1.1: + auto_actions timeline from daily KI engagement cron
  * Unified member insight modal — replaces insight + theme + ai-push
- * Clean layout, good contrast, integrated push, mobile-first
  */
 (function(){
 var CSS_ID='miv2-css';
@@ -71,6 +71,13 @@ body:not(.dark) .miv2-push-input{background:#fff;border:1px solid #e2e8f0;color:
 .dark .miv2-skel{background:rgba(255,255,255,.06)}body:not(.dark) .miv2-skel{background:#f1f5f9}
 @keyframes miv2-pulse{0%,100%{opacity:1}50%{opacity:.4}}
 .miv2-empty{font-size:13px}.dark .miv2-empty{color:#64748b}body:not(.dark) .miv2-empty{color:#94a3b8}
+.miv2-auto-item{display:flex;gap:10px;padding:8px 0;font-size:12px;border-bottom:1px solid rgba(128,128,128,.1)}
+.miv2-auto-item:last-child{border-bottom:none}
+.miv2-auto-icon{width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0}
+.dark .miv2-auto-icon{background:rgba(99,102,241,.12)}body:not(.dark) .miv2-auto-icon{background:rgba(99,102,241,.08)}
+.miv2-auto-title{font-weight:600;font-size:12px}.dark .miv2-auto-title{color:#e2e8f0}
+.miv2-auto-reason{font-size:11px;margin-top:1px}.dark .miv2-auto-reason{color:#64748b}body:not(.dark) .miv2-auto-reason{color:#94a3b8}
+.miv2-auto-date{font-size:10px;margin-left:auto;white-space:nowrap;align-self:center}.dark .miv2-auto-date{color:#475569}body:not(.dark) .miv2-auto-date{color:#94a3b8}
 @media(max-width:520px){.miv2-stats{grid-template-columns:repeat(2,1fr)}.miv2-stat-val{font-size:18px}.miv2-bars{height:40px}}
 `;
 document.head.appendChild(s);
@@ -78,8 +85,8 @@ document.head.appendChild(s);
 
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
 function daysSince(d){return d?Math.floor((Date.now()-new Date(d))/864e5):999}
+function fmtDate(d){if(!d)return '';try{var dt=new Date(d);return dt.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})}catch(e){return ''}}
 
-/* ── Inject insight buttons next to detail buttons ── */
 function injectBtns(root){
 (root||document).querySelectorAll('.member-detail-btn:not([data-miv2])').forEach(function(btn){
 btn.dataset.miv2='1';var id=btn.dataset.id;if(!id)return;
@@ -95,10 +102,9 @@ if(location.pathname==='/admin/members')injectBtns();
 
 document.addEventListener('click',function(e){
 var b=e.target.closest('[data-insight-id]')||e.target.closest('.mi-insight-btn');
-if(b&&(b.dataset.insightId||b.dataset.insightId))openInsight(b.dataset.insightId);
+if(b&&b.dataset.insightId)openInsight(b.dataset.insightId);
 });
 
-/* ── Open modal ── */
 async function openInsight(mid){
 document.getElementById('miv2-overlay')?.remove();
 injectCSS();
@@ -116,31 +122,26 @@ if(!d){ov.querySelector('.miv2-body').innerHTML='<p class="miv2-empty">Keine Dat
 render(d,ov,mid);
 }
 
-/* ── Render ── */
 function render(d,ov,mid){
-var m=d.member,beh=d.behavior,ai=d.analysis||{};
+var m=d.member,beh=d.behavior,ai=d.analysis||{},auto=d.auto_actions||[];
 var t=beh.totals||{},name=m.first_name||m.name||m.email;
 var ds=daysSince(m.last_login_at);
 var score=Math.min(100,Math.min((t.total_posts||0)*5,30)+Math.min((t.total_chats||0)*2,20)+Math.min((t.total_comments||0)*3,15)+Math.min((t.webinars||0)*10,20)+Math.min((beh.videos_14d||0)*3,15));
 var bc=score>=70?'green':score>=35?'yellow':'red';
 var bl=score>=70?'Aktiv':score>=35?'Moderat':'Inaktiv';
 
-// Header
 ov.querySelector('.miv2-head').innerHTML=
 '<div><h3 class="miv2-name">'+esc(name)+'</h3><p class="miv2-email">'+esc(m.email)+'</p></div>'+
 '<div style="display:flex;align-items:center;gap:8px"><span class="miv2-badge miv2-badge-'+bc+'">'+bl+'</span><button class="miv2-close">&#10005;</button></div>';
 ov.querySelector('.miv2-close').onclick=function(){ov.remove()};
 
 var body=ov.querySelector('.miv2-body');
-body.innerHTML=renderStats(score,t,ds)+renderChart(beh.act_weekly||[])+renderCourses(beh.courses||[])+renderAI(ai)+renderActions(ai,mid,name);
+body.innerHTML=renderStats(score,t,ds)+renderChart(beh.act_weekly||[])+renderCourses(beh.courses||[])+renderAI(ai)+renderAutoActions(auto)+renderActions(ai,mid,name);
 bindActions(body,mid,name,ov);
 }
 
 function renderStats(score,t,ds){
-return '<div class="miv2-stats">'+
-stat(score+'%','Engagement')+stat((t.total_posts||0)+(t.total_comments||0),'Posts/Komm.')+
-stat(t.total_chats||0,'KI-Chats')+stat(ds<999?ds+'d':'\u2013','Letzter Login')+
-'</div>';
+return '<div class="miv2-stats">'+stat(score+'%','Engagement')+stat((t.total_posts||0)+(t.total_comments||0),'Posts/Komm.')+stat(t.total_chats||0,'KI-Chats')+stat(ds<999?ds+'d':'\u2013','Letzter Login')+'</div>';
 }
 function stat(v,l){return '<div class="miv2-stat"><div class="miv2-stat-val">'+esc(v)+'</div><div class="miv2-stat-lbl">'+esc(l)+'</div></div>'}
 
@@ -173,6 +174,20 @@ return '<div class="miv2-sec"><p class="miv2-sec-title">KI-Einsch&auml;tzung</p>
 '</div>';
 }
 
+function renderAutoActions(auto){
+if(!auto||!auto.length)return '';
+var icons={welcome:'\uD83D\uDC4B',nudge:'\uD83D\uDCA1',reactivation:'\uD83D\uDD04',course_reminder:'\uD83D\uDCDA',appreciation:'\u2B50',custom:'\uD83E\uDD16'};
+var labels={welcome:'Willkommen',nudge:'Erinnerung',reactivation:'Reaktivierung',course_reminder:'Kurs-Reminder',appreciation:'Lob',custom:'KI-Aktion'};
+var items=auto.map(function(a){
+return '<div class="miv2-auto-item">'+
+'<div class="miv2-auto-icon">'+(icons[a.action_type]||'\uD83D\uDCE8')+'</div>'+
+'<div style="flex:1;min-width:0"><div class="miv2-auto-title">'+(labels[a.action_type]||a.action_type)+': '+esc(a.title)+'</div>'+
+'<div class="miv2-auto-reason">'+esc(a.ai_reasoning||a.body)+'</div></div>'+
+'<div class="miv2-auto-date">'+fmtDate(a.created_at)+'</div></div>';
+}).join('');
+return '<div class="miv2-sec"><p class="miv2-sec-title">&#9889; KI-Autopilot Aktionen</p>'+items+'</div>';
+}
+
 function renderActions(ai,mid,name){
 var acts=(ai.actions||[]).slice(0,3);
 var btns=acts.map(function(a,i){return '<button class="miv2-btn'+(i===0?' miv2-btn-primary':'')+'" data-act="'+esc(a)+'">'+esc(a)+'</button>'}).join('');
@@ -182,7 +197,6 @@ return '<div class="miv2-actions" id="miv2-acts">'+btns+
 '<button class="miv2-btn" data-act="__login">&#128273; Als Member einloggen</button></div>';
 }
 
-/* ── Actions ── */
 function bindActions(body,mid,name,ov){
 body.querySelectorAll('.miv2-btn').forEach(function(btn){btn.addEventListener('click',function(){
 var a=btn.dataset.act;
@@ -194,22 +208,18 @@ else Toast.info(a+' \u2014 wird umgesetzt.');
 })});
 }
 
-/* ── Push flow (compact) ── */
 async function startPush(mid,body){
 if(document.getElementById('miv2-push'))return;
 var wrap=document.createElement('div');wrap.id='miv2-push';wrap.className='miv2-push-preview';
 wrap.innerHTML='<p style="font-size:12px;font-weight:600;margin:0">&#9889; KI generiert Vorschlag...</p>';
 document.getElementById('miv2-acts').after(wrap);
-
 var s;try{s=await API.post('/admin/members/'+mid+'/ai-push',{send:false})}catch(e){wrap.innerHTML='<p style="color:#f87171;font-size:12px;margin:0">Fehler bei KI-Generierung.</p>';return}
-
 wrap.innerHTML=
 '<p class="miv2-push-lbl">Titel</p><input class="miv2-push-input" id="miv2-pt" maxlength="50" value="'+esc(s.title||'')+'">'+
 '<p class="miv2-push-lbl">Nachricht</p><input class="miv2-push-input" id="miv2-pb" maxlength="100" value="'+esc(s.body||'')+'">'+
 '<div style="display:flex;gap:8px;margin-top:10px">'+
 '<button class="miv2-btn miv2-btn-primary" id="miv2-ps" style="flex:1">&#128640; Senden</button>'+
 '<button class="miv2-btn" id="miv2-pc">Abbrechen</button></div>';
-
 document.getElementById('miv2-pc').onclick=function(){wrap.remove()};
 document.getElementById('miv2-ps').onclick=async function(){
 var ti=(document.getElementById('miv2-pt').value||'').trim();
