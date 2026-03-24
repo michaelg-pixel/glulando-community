@@ -89,11 +89,11 @@
     AgentBubble._taskLabel = function(type) {
         const map = {
             'analyze_page': '&#128269; Seitenanalyse',
-            'content_draft': '&#9997;&#65039; Content-Entwuerfe',
+            'content_draft': '&#9997;&#65039; Content-Entw&uuml;rfe',
             'churn_check': '&#128680; Churn-Check',
             'weekly_report': '&#128202; Wochen-Report',
             'credit_forecast': '&#128178; Credit-Prognose',
-            'rag_gap_scan': '&#128218; Wissensluecken',
+            'rag_gap_scan': '&#128218; Wissensl&uuml;cken',
             'morning_briefing': '&#9728;&#65039; Morgen-Briefing'
         };
         return map[type] || type;
