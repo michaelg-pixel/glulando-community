@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando.de — Simple Router v2.3
- * Maps HTTP methods + paths to controller actions
- * FIX v2.3: IMMER $params als Array übergeben — alle Controller nutzen array $params
- *           v2.1/v2.2 hatte ...$args genutzt was TypeError verursachte
- * FIX v2.2: Parameterlose Routen erhalten $params Array (statt leere Spread)
+ * glulando.de — Simple Router v2.4
+ * v2.4: + put() Method hinzugefügt (fehlte — crashte alle Routes beim Boot)
+ * v2.3: IMMER $params als Array übergeben — alle Controller nutzen array $params
  */
 
 namespace Glulando\Core;
@@ -22,6 +20,11 @@ class Router
     public function post(string $path, callable|array $handler, array $middleware = []): self
     {
         return $this->addRoute('POST', $path, $handler, $middleware);
+    }
+
+    public function put(string $path, callable|array $handler, array $middleware = []): self
+    {
+        return $this->addRoute('PUT', $path, $handler, $middleware);
     }
 
     public function patch(string $path, callable|array $handler, array $middleware = []): self
@@ -58,6 +61,12 @@ class Router
             public function post(string $path, callable|array $handler, array $mw = []): self
             {
                 $this->router->post($this->prefix . $path, $handler, $mw);
+                return $this;
+            }
+
+            public function put(string $path, callable|array $handler, array $mw = []): self
+            {
+                $this->router->put($this->prefix . $path, $handler, $mw);
                 return $this;
             }
 
@@ -113,8 +122,6 @@ class Router
                 }
 
                 // v2.3: IMMER $params als Array übergeben
-                // Alle Controller nutzen function xyz(array $params)
-                // und greifen auf $params['id'] etc. zu
                 if (is_array($route['handler'])) {
                     [$class, $handlerMethod] = $route['handler'];
                     $controller = new $class();
