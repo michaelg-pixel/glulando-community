@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v602",
+  "version": "20260324-v603",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -48,10 +48,11 @@
     "chat-v3-enhance.js",
     "chat-v3-ui-patch.js",
     "chat-delete-intent.js",
+    "community-helpers.js",
     "community-v2.js",
     "community-enhance.js",
-    "community-helpers.js",
     "community-post-detail.js",
+    "community-wa-feed.js",
     "community-avatar-patch.js",
     "community-voice.js",
     "member-chat-rooms.js",
