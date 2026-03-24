@@ -1,8 +1,8 @@
 /**
- * admin-funnel-context-patch.js v1.1
+ * admin-funnel-context-patch.js v1.2
  * 1. Funnel-Kontext fuer Bubble: KI weiss welcher Funnel offen ist
  * 2. Doppelten Mic-Button verhindern
- * 3. Bubble verstecken wenn Canvas offen (z-index Konflikt)
+ * 3. CSS-basiert: ALLE Bubbles verstecken wenn Canvas offen
  */
 (function(){
 
@@ -56,36 +56,27 @@
   };
 
   /* ── 2. Doppelten Mic-Button verhindern ────────────── */
-  var _micCleanup = setInterval(function(){
+  setInterval(function(){
     var featMic = document.getElementById('ba-feat-mic');
     var panelMic = document.getElementById('ba-panel-mic');
     if(featMic && panelMic) panelMic.remove();
   }, 1000);
 
-  /* ── 3. Bubble hide/show wenn Canvas oeffnet/schliesst ── */
-  var _bubbleHidden = false;
-
-  setInterval(function(){
-    var fc = document.getElementById('fc2');
-    var bubble = document.getElementById('ba-feature-wrap');
-    var backBtn = document.getElementById('ba-back-btn');
-
-    if(fc){
-      // Canvas offen -> Bubble + Back-Button verstecken
-      if(bubble && !_bubbleHidden){
-        bubble.style.display = 'none';
-        _bubbleHidden = true;
-      }
-      if(backBtn) backBtn.style.display = 'none';
-    } else {
-      // Canvas zu -> Bubble wieder zeigen
-      if(_bubbleHidden && bubble){
-        bubble.style.display = '';
-        _bubbleHidden = false;
-      }
-      if(backBtn) backBtn.style.display = '';
-    }
-  }, 300);
+  /* ── 3. CSS: Wenn #fc2 existiert, ALLE Bubbles verstecken ── */
+  // Das ist sofort wirksam, kein Flicker, kein Race mit checkRoute
+  var s = document.createElement('style');
+  s.id = 'fc2-bubble-hide';
+  s.textContent = [
+    // Neue Admin-Bubble (Avatar-KI)
+    'body:has(#fc2) #ba-feature-wrap{display:none!important}',
+    // Alte Member-Bubble
+    'body:has(#fc2) #gl-agent-bubble-wrap{display:none!important}',
+    // Back-Button
+    'body:has(#fc2) #ba-back-btn{display:none!important}',
+    // Page-Context Auto-Open Badge
+    'body:has(#fc2) .bpc-badge{display:none!important}',
+  ].join('\n');
+  document.head.appendChild(s);
 
   /* ── 4. Funnel-spezifische Chips ───────────────────── */
   function patchPageContextForFunnel(){
