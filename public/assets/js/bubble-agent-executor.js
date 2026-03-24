@@ -1,5 +1,7 @@
 /**
- * glulando — Agent Executor v1.0
+ * glulando — Agent Executor v1.1
+ * v1.1: Funnel-Actions hinzugefuegt (analyze, step-edit, landing-page-edit)
+ *       buildPreview erweitert fuer Funnel-Daten
  * Parst ##EXECUTE## Bloecke aus KI-Antworten,
  * zeigt Bestaetigungsdialog und fuehrt Aktionen aus.
  */
@@ -9,12 +11,15 @@ if(typeof BubbleAgent==='undefined'||typeof API==='undefined') return;
 var EXEC_RE = /##EXECUTE##([\s\S]*?)##EXECUTE##/g;
 
 var ACTION_META = {
-    send_push:        {icon:'&#128276;',label:'Push senden',color:'#3b82f6',confirm:'Push an alle Members senden?'},
-    send_push_course: {icon:'&#128276;',label:'Push an Kurs-Teilnehmer',color:'#6366f1',confirm:'Push an Kurs-Teilnehmer senden?'},
-    create_post:      {icon:'&#128172;',label:'Community-Post erstellen',color:'#10b981',confirm:'Beitrag veroeffentlichen?'},
-    update_course:    {icon:'&#128218;',label:'Kurs aktualisieren',color:'#f59e0b',confirm:'Kurs-Daten aktualisieren?'},
-    create_quiz_post: {icon:'&#128203;',label:'Feedback einholen',color:'#8b5cf6',confirm:'Feedback-Post erstellen und pinnen?'},
-    pin_post:         {icon:'&#128204;',label:'Post pinnen',color:'#ef4444',confirm:'Post anpinnen?'},
+    send_push:          {icon:'&#128276;',label:'Push senden',color:'#3b82f6',confirm:'Push an alle Members senden?'},
+    send_push_course:   {icon:'&#128276;',label:'Push an Kurs-Teilnehmer',color:'#6366f1',confirm:'Push an Kurs-Teilnehmer senden?'},
+    create_post:        {icon:'&#128172;',label:'Community-Post erstellen',color:'#10b981',confirm:'Beitrag veroeffentlichen?'},
+    update_course:      {icon:'&#128218;',label:'Kurs aktualisieren',color:'#f59e0b',confirm:'Kurs-Daten aktualisieren?'},
+    create_quiz_post:   {icon:'&#128203;',label:'Feedback einholen',color:'#8b5cf6',confirm:'Feedback-Post erstellen und pinnen?'},
+    pin_post:           {icon:'&#128204;',label:'Post pinnen',color:'#ef4444',confirm:'Post anpinnen?'},
+    analyze_funnel:     {icon:'&#128269;',label:'Funnel analysieren',color:'#06b6d4',confirm:'Funnel-Analyse starten?'},
+    update_funnel_step: {icon:'&#9997;',label:'Funnel-Step bearbeiten',color:'#f59e0b',confirm:'Step-Daten aktualisieren?'},
+    update_landing_page:{icon:'&#128196;',label:'Landing Page bearbeiten',color:'#8b5cf6',confirm:'Landing Page aktualisieren?'},
 };
 
 /** Haupt-Parser: Sucht ##EXECUTE## Bloecke im Response-HTML */
@@ -57,14 +62,21 @@ function buildPreview(a){
     var p = a.params || {};
     var lines = [];
     if(p.title) lines.push('<strong>Titel:</strong> ' + H.esc(p.title));
+    if(p.headline) lines.push('<strong>Headline:</strong> ' + H.esc(p.headline).substring(0,100));
+    if(p.subheadline) lines.push('<strong>Subheadline:</strong> ' + H.esc(p.subheadline).substring(0,100));
+    if(p.cta_text) lines.push('<strong>CTA:</strong> ' + H.esc(p.cta_text));
+    if(p.push_title) lines.push('<strong>Push:</strong> ' + H.esc(p.push_title));
+    if(p.push_body) lines.push('<strong>Push-Text:</strong> ' + H.esc(p.push_body).substring(0,120));
     if(p.body)  lines.push('<strong>Text:</strong> ' + H.esc(p.body).substring(0,120));
     if(p.content) lines.push(H.esc(p.content).substring(0,150));
     if(p.question) lines.push('<strong>Frage:</strong> ' + H.esc(p.question));
     if(p.description) lines.push('<strong>Beschreibung:</strong> ' + H.esc(p.description).substring(0,120) + '...');
+    if(p.optin_headline) lines.push('<strong>Opt-in:</strong> ' + H.esc(p.optin_headline));
+    if(p.meta_title) lines.push('<strong>SEO:</strong> ' + H.esc(p.meta_title));
     return lines.join('<br>');
 }
 
-/** Fuehrt die Aktion aus */
+/** Fuehrt die Aktion aus + Canvas-Refresh bei Funnel-Edits */
 async function executeAction(cardEl){
     var data;
     try { data = JSON.parse(cardEl.dataset.exec); } catch(e){ return; }
@@ -76,6 +88,12 @@ async function executeAction(cardEl){
         var res = await API.post('/admin/agent/execute', {action: data.action, params: data.params || {}});
         btns.innerHTML = '<span class="ba-exec-done">&#9989; ' + H.esc(res?.message || 'Erledigt!') + '</span>';
         BubbleAgent.setState('success');
+        // Bei Funnel-Edits: Canvas refreshen damit Aenderungen sichtbar sind
+        if(['update_funnel_step','update_landing_page','analyze_funnel'].indexOf(data.action) !== -1){
+            setTimeout(function(){
+                if(typeof window.FC2 !== 'undefined' && window.FC2.loadSteps) window.FC2.loadSteps();
+            }, 500);
+        }
         setTimeout(function(){ BubbleAgent.setState('idle'); }, 2000);
     } catch(e) {
         btns.innerHTML = '<span class="ba-exec-err">&#9888; Fehler</span>' +
@@ -109,7 +127,6 @@ document.addEventListener('click', function(e){
 var _origSend = BubbleAgent.send;
 BubbleAgent.send = async function(text){
     await _origSend.call(this, text);
-    // Nach dem Send: letzten AI-Message nach ##EXECUTE## scannen
     setTimeout(scanLastMessage, 300);
 };
 
@@ -123,7 +140,6 @@ function scanLastMessage(){
     });
 }
 
-// Auch fuer admin-home.js Chat-Nachrichten
 var _scanObs = new MutationObserver(function(muts){
     for(var i=0;i<muts.length;i++){
         for(var j=0;j<muts[i].addedNodes.length;j++){
@@ -171,5 +187,5 @@ if(document.getElementById('ba-exec-css')) document.getElementById('ba-exec-css'
 document.head.appendChild(css);
 
 window._agentExecutor = {parseAndInject:parseAndInject};
-console.log('[AgentExecutor] v1.0 geladen');
+console.log('[AgentExecutor] v1.1 — Funnel-Actions');
 })();
