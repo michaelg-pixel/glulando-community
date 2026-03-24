@@ -1,22 +1,25 @@
 /**
- * member-dashboard-patch.js v2.0
+ * member-dashboard-patch.js v3.0
  * MUSS nach member-hub-wa-enhance.js laden!
- * Override: /dashboard ohne Sidebar (auth:false + eigene Topbar)
- * Behält WA-Hub Tabs (Chats, Spaces, Kurse, Coach)
+ * - /dashboard ohne Sidebar (auth:false)
+ * - Branding vom Admin (Logo, Farben, Name, Favicon)
+ * - WA-Hub Tabs (Chats, Spaces, Kurse, Coach)
+ * - Einstellungen + Logout in eigener Topbar
  */
 (function(){
 if(typeof Router==='undefined') return;
 
-/* CSS fuer eigene Topbar */
+/* CSS */
 var s = document.createElement('style'); s.id = 'dash-nosidebar-css';
 s.textContent = [
     '.gl-dash-bar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--border,#e2e8f0)}',
     '.dark .gl-dash-bar{border-color:rgba(255,255,255,0.06);background:rgba(10,15,25,.4)}',
     'body:not(.dark) .gl-dash-bar{background:#f8fafc}',
-    '.gl-dash-bar-logo{font-size:17px;font-weight:700}',
-    '.gl-dash-bar-logo span{color:#1E40AF}',
+    '.gl-dash-bar-logo{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;min-width:0}',
+    '.gl-dash-bar-logo img{max-height:32px;border-radius:6px;flex-shrink:0}',
+    '.gl-dash-bar-logo-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.dark .gl-dash-bar-logo{color:#fff}body:not(.dark) .gl-dash-bar-logo{color:#1e293b}',
-    '.gl-dash-bar-right{display:flex;align-items:center;gap:6px}',
+    '.gl-dash-bar-right{display:flex;align-items:center;gap:6px;flex-shrink:0}',
     '.gl-dash-bar-btn{padding:5px 10px;border-radius:8px;border:1px solid var(--border,#e2e8f0);background:transparent;font-size:13px;cursor:pointer;transition:all .15s}',
     '.dark .gl-dash-bar-btn{border-color:rgba(255,255,255,0.1);color:#ccc}',
     'body:not(.dark) .gl-dash-bar-btn{color:#475569}',
@@ -24,19 +27,70 @@ s.textContent = [
 ].join('\n');
 document.head.appendChild(s);
 
-/* Override /dashboard — auth:false = kein Layout.shell() */
-Router.add('/dashboard', async function(_, el){
-    /* Auth-Guard manuell */
-    if(!State.token){ Router.navigate('/login',true); return; }
+/* ── Branding Helper ── */
+function _esc(v){ return (v||'').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
 
+function _applyBrandingVars(b){
+    if(!b) return;
+    var root = document.documentElement;
+    if(b.primary_color){
+        var pc = b.primary_color;
+        root.style.setProperty('--primary', pc);
+        /* WA-Tab active color anpassen */
+        var tabStyle = document.getElementById('dash-brand-tab-css');
+        if(!tabStyle){ tabStyle = document.createElement('style'); tabStyle.id='dash-brand-tab-css'; document.head.appendChild(tabStyle); }
+        tabStyle.textContent = '.wa-tab-active{border-bottom-color:'+pc+'!important;color:'+pc+'!important}'+
+            '.wa-avatar-placeholder{background:'+pc+'18!important;color:'+pc+'!important}'+
+            '.wa-link{color:'+pc+'!important}'+
+            '.wa-badge{background:'+pc+'!important}'+
+            '.wa-progress-bar{background:'+pc+'!important}'+
+            '.wa-coach-input button{background:'+pc+'!important}'+
+            '.wa-fab{background:'+pc+'!important;box-shadow:0 4px 16px '+pc+'66!important}'+
+            '.wa-credit-btn{background:'+pc+'18!important;color:'+pc+'!important}';
+    }
+    if(b.favicon_url){
+        var fav = document.querySelector('link[rel="icon"]');
+        if(fav) fav.href = b.favicon_url;
+    }
+    if(b.name) document.title = b.name;
+    if(b.font_family && b.font_family !== 'Inter'){
+        if(!document.getElementById('gl-branding-font')){
+            var link = document.createElement('link');
+            link.id = 'gl-branding-font'; link.rel = 'stylesheet';
+            link.href = 'https://fonts.googleapis.com/css2?family='+encodeURIComponent(b.font_family)+':wght@400;500;600;700&display=swap';
+            document.head.appendChild(link);
+        }
+        document.body.style.fontFamily = "'"+b.font_family+"', sans-serif";
+    }
+}
+
+function _renderLogo(b){
+    if(!b) return '<span class="gl-dash-bar-logo-text" style="color:var(--primary,#1E40AF)">glulando</span>';
+    if(b.logo_url) return '<img src="'+_esc(b.logo_url)+'" alt="'+_esc(b.name||'')+'">';
+    if(b.name) return '<span class="gl-dash-bar-logo-text">'+_esc(b.name)+'</span>';
+    return '<span class="gl-dash-bar-logo-text" style="color:var(--primary,#1E40AF)">glulando</span>';
+}
+
+/* ── Route Override ── */
+Router.add('/dashboard', async function(_, el){
+    if(!State.token){ Router.navigate('/login',true); return; }
     var role = State.user?.role;
     if(role==='admin'){ Router.navigate('/admin/home',true); return; }
     if(role==='superadmin'){ Router.navigate('/superadmin',true); return; }
 
-    /* Eigene Topbar rendern */
+    /* Branding laden */
+    var brand = null;
+    try{ brand = await API.get('/webapp/branding'); }catch(_){}
+    _applyBrandingVars(brand);
+
+    var name = H.userName(State.user) || '';
+    var hour = new Date().getHours();
+    var greet = hour < 12 ? 'Guten Morgen' : hour < 18 ? 'Hallo' : 'Guten Abend';
+    var communityName = brand?.name || '';
+
     el.innerHTML =
         '<div class="gl-dash-bar">' +
-            '<div class="gl-dash-bar-logo"><span>glu</span>lando</div>' +
+            '<div class="gl-dash-bar-logo" id="gdb-logo">' + _renderLogo(brand) + '</div>' +
             '<div class="gl-dash-bar-right">' +
                 '<button class="gl-dash-bar-btn" id="gdb-dark" title="Dark Mode">&#9681;</button>' +
                 '<button class="gl-dash-bar-btn" id="gdb-settings" title="Einstellungen">&#9881;</button>' +
@@ -62,19 +116,11 @@ Router.add('/dashboard', async function(_, el){
         else Auth.logout();
     });
 
-    /* WA-Hub Content in gdb-content rendern */
+    /* WA-Hub Content */
     var content = document.getElementById('gdb-content');
     if(!content) return;
 
-    /* WA-Hub Logik inline (aus member-hub-wa.js) */
     var _tab = 'chats', _loaded = {};
-    var name = H.userName(State.user) || '';
-    var hour = new Date().getHours();
-    var greet = hour < 12 ? 'Guten Morgen' : hour < 18 ? 'Hallo' : 'Guten Abend';
-
-    if(typeof _injectWaCSS === 'undefined'){
-        /* CSS wird bereits von member-hub-wa.js injected */
-    }
 
     content.innerHTML =
         '<div class="wa-hub" style="height:100%;display:flex;flex-direction:column">' +
@@ -83,6 +129,7 @@ Router.add('/dashboard', async function(_, el){
                     '<div class="wa-header-greet">' + greet + (name ? ', ' + H.esc(name) : '') + '</div>' +
                     '<div class="wa-header-actions" id="wa-header-actions"></div>' +
                 '</div>' +
+                (communityName ? '<div style="font-size:13px;opacity:.5;margin:-6px 0 8px">'+H.esc(communityName)+'</div>' : '') +
                 '<div class="wa-search" id="wa-search-btn">' +
                     '<span class="wa-search-icon">&#128269;</span>' +
                     '<span class="wa-search-text">Suchen...</span>' +
@@ -102,7 +149,6 @@ Router.add('/dashboard', async function(_, el){
     document.getElementById('wa-search-btn')?.addEventListener('click', function(){
         if(typeof Toast !== 'undefined') Toast.info('Suche kommt bald!');
     });
-
     document.getElementById('wa-tabs')?.addEventListener('click', function(e){
         var btn = e.target.closest('.wa-tab');
         if(!btn) return;
@@ -112,7 +158,6 @@ Router.add('/dashboard', async function(_, el){
         _loadTab2(_tab);
     });
 
-    /* Bubble verstecken */
     var fw = document.getElementById('ba-feature-wrap'); if(fw) fw.style.display='none';
     var bt = document.querySelector('.bubble-toggle'); if(bt) bt.style.display='none';
 
@@ -193,12 +238,13 @@ Router.add('/dashboard', async function(_, el){
     }
 
     function _loadCoach2(el2){
-        var cn = 'KI-Coach';
+        var cn = brand?.agent_name || 'KI-Coach';
         if(typeof BubbleAgent!=='undefined' && BubbleAgent.coach?.name) cn = BubbleAgent.coach.name;
+        var ca = (typeof BubbleAgent!=='undefined' && BubbleAgent.coach?.avatar) ? BubbleAgent.coach.avatar : (brand?.avatar_url || '');
         el2.innerHTML =
             '<div class="wa-coach">' +
                 '<div class="wa-coach-avatar">' +
-                    (typeof BubbleAgent!=='undefined'&&BubbleAgent.coach?.avatar ? '<img src="'+H.esc(BubbleAgent.coach.avatar)+'" style="width:100%;height:100%;border-radius:50%;object-fit:cover">' : '&#129302;') +
+                    (ca ? '<img src="'+H.esc(ca)+'" style="width:100%;height:100%;border-radius:50%;object-fit:cover">' : '&#129302;') +
                 '</div>' +
                 '<div class="wa-coach-name">'+H.esc(cn)+'</div>' +
                 '<div class="wa-coach-sub">Frag mich alles!</div>' +
@@ -208,7 +254,7 @@ Router.add('/dashboard', async function(_, el){
                     '<button class="wa-chip" data-r="/feed">&#128101; Community</button>' +
                 '</div>' +
                 '<div class="wa-coach-input">' +
-                    '<input id="wa-coach-msg" placeholder="Nachricht..." autocomplete="off">' +
+                    '<input id="wa-coach-msg" placeholder="Nachricht an '+H.esc(cn)+'..." autocomplete="off">' +
                     '<button id="wa-coach-send">&#10148;</button>' +
                 '</div>' +
             '</div>';
@@ -239,10 +285,10 @@ Router.add('/dashboard', async function(_, el){
 
 }, { auth: false });
 
-/* /settings → /profile */
+/* /settings redirect */
 Router.add('/settings', function(){ Router.navigate('/profile',true); }, { auth: true });
 
-/* Cleanup Bubble wenn man Dashboard verlaesst */
+/* Cleanup */
 var _wasDash = false;
 setInterval(function(){
     var on = location.pathname === '/dashboard';
