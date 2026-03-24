@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v607",
+  "version": "20260324-v608",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -138,6 +138,7 @@
     "agent-proactive-poll.js",
     "member-hub-wa-patch.js",
     "member-hub-wa.js",
+    "member-hub-wa-enhance.js",
     "action-chip-route-guard.js",
     "bw-mobile-scroll-fix.js",
     "bw-reorder.js",
