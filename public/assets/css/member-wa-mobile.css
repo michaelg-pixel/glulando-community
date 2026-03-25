@@ -1,0 +1,200 @@
+/* WhatsApp Mobile Optimization v1.0 */
+@media(max-width:768px){
+
+/* Shell — fullscreen, no gaps */
+.wa-shell{flex-direction:column;position:fixed;inset:0;z-index:40}
+
+/* Rail hidden on mobile */
+.wa-rail{display:none!important}
+
+/* List panel — fullscreen */
+.wa-list{width:100%!important;height:100%;border:none!important;display:flex;flex-direction:column}
+
+/* Header — WhatsApp style big title */
+.wa-lh{padding:12px 16px 6px!important;position:relative}
+.wa-lh h2{font-size:22px!important;font-weight:700!important;color:#111b21}
+.wa-lh-btns{gap:4px!important}
+.wa-lh-btns button{width:36px;height:36px;display:flex;align-items:center;justify-content:center;opacity:.5!important}
+
+/* Search bar — WhatsApp rounded pill */
+.wa-search{padding:0 12px 10px!important}
+.wa-search input{background:#f0f2f5!important;border-radius:24px!important;padding:10px 16px 10px 36px!important;font-size:15px!important}
+.wa-search-ico{left:12px!important;width:16px!important;height:16px!important}
+
+/* Filter pills — horizontal scroll */
+.wa-filters{padding:0 12px 10px!important;gap:8px!important}
+.wa-fb{padding:6px 14px!important;border-radius:18px!important;font-size:14px!important;font-weight:500}
+
+/* Chat list items — WhatsApp spacing */
+.wa-it{padding:10px 16px!important;gap:14px!important;border-bottom:none!important}
+.wa-it-av{width:52px!important;height:52px!important;font-size:22px!important}
+.wa-it-name{font-size:16px!important;font-weight:500!important}
+.wa-it-msg{font-size:14px!important;margin-top:3px!important}
+.wa-it-time{font-size:12px!important}
+.wa-it .wa-badge{font-size:12px!important;min-width:20px!important;padding:2px 7px!important}
+
+/* Community cards mobile */
+.wa-com-av{width:52px!important;height:52px!important}
+.wa-com-label{padding:14px 16px 8px!important;font-size:12px!important}
+.wa-com-join{padding:6px 16px!important;font-size:13px!important}
+.wa-com-members{font-size:12px!important}
+
+/* Items list — scroll with bottom padding for tabs */
+.wa-items{padding-bottom:80px!important;flex:1;overflow-y:auto}
+
+/* === BOTTOM TABS — WhatsApp style === */
+.wa-mob-tabs{
+ display:flex!important;
+ position:fixed;bottom:0;left:0;right:0;z-index:60;
+ padding:6px 0 env(safe-area-inset-bottom,6px)!important;
+ background:#fff!important;
+ border-top:1px solid #e2e8f0!important;
+ box-shadow:0 -1px 4px rgba(0,0,0,.04);
+}
+.wa-mob-tabs button{
+ flex:1;background:none;border:none;
+ padding:6px 0 4px!important;cursor:pointer;
+ font-size:11px!important;font-weight:500;
+ display:flex!important;flex-direction:column;
+ align-items:center;gap:3px!important;
+ color:#54656f!important;opacity:1!important;
+ position:relative;
+}
+.wa-mob-tabs button.active{color:#00a884!important}
+.wa-mob-tabs button span{font-size:22px!important}
+/* Active pill indicator */
+.wa-mob-tabs button.active::before{
+ content:'';position:absolute;top:0;left:50%;transform:translateX(-50%);
+ width:50%;height:3px;border-radius:0 0 3px 3px;background:#00a884;
+}
+
+/* === FAB Button (green +) === */
+.wa-fab{
+ position:fixed;bottom:76px;right:16px;
+ width:56px;height:56px;border-radius:16px;
+ background:#00a884;color:#fff;border:none;
+ box-shadow:0 4px 12px rgba(0,168,132,.35);
+ display:flex;align-items:center;justify-content:center;
+ font-size:28px;cursor:pointer;z-index:55;
+ transition:transform .15s;
+}
+.wa-fab:active{transform:scale(.92)}
+
+/* === CONTENT PANEL — fullscreen overlay on mobile === */
+.wa-ct{
+ display:none!important;
+ position:fixed!important;inset:0!important;
+ z-index:70!important;
+ flex-direction:column!important;
+ background:#efeae2!important;
+}
+.wa-shell.wa-show-ct .wa-ct{display:flex!important}
+.wa-shell.wa-show-ct .wa-list{display:none!important}
+.wa-shell.wa-show-ct .wa-mob-tabs{display:none!important}
+.wa-shell.wa-show-ct .wa-fab{display:none!important}
+
+/* Content header — WhatsApp chat header */
+.wa-ct-head{
+ padding:8px 12px!important;gap:10px!important;
+ background:#f0f2f5!important;
+ border-bottom:1px solid #e9edef!important;
+ min-height:56px;
+ position:sticky;top:0;z-index:5;
+}
+.wa-back{
+ display:flex!important;
+ background:none;border:none;font-size:22px;
+ cursor:pointer;padding:6px;margin-right:0!important;
+ color:#54656f;
+}
+.wa-ct-head-av{width:38px!important;height:38px!important}
+.wa-ct-head-name{font-size:16px!important;font-weight:600!important}
+.wa-ct-head-sub{font-size:12px!important}
+
+/* Chat body — full height minus header & input */
+.wa-ct-body{
+ flex:1!important;
+ padding:8px 12px 8px!important;
+ overflow-y:auto!important;
+ -webkit-overflow-scrolling:touch;
+}
+
+/* Chat input bar mobile */
+.wa-ct-foot{
+ padding:6px 8px env(safe-area-inset-bottom,6px)!important;
+ background:#f0f2f5!important;
+ border-top:1px solid #e9edef!important;
+ gap:4px!important;
+ position:sticky;bottom:0;z-index:5;
+}
+.wa-ct-foot #wa-input{
+ padding:10px 14px!important;
+ border-radius:22px!important;
+ font-size:16px!important; /* Prevents iOS zoom */
+}
+
+/* Bubbles mobile */
+.wa-mr{max-width:88%!important}
+.wa-bub{font-size:15px!important;padding:6px 10px 4px!important}
+.wa-bub img.wa-bub-img{max-width:240px!important}
+.wa-bub-menu{opacity:.4!important} /* Always visible on mobile */
+
+/* Emoji picker mobile */
+.wa-ep-wrap{
+ bottom:52px!important;
+ max-height:240px!important;
+ border-radius:12px 12px 0 0!important;
+}
+.wa-ep-grid{grid-template-columns:repeat(7,1fr)!important}
+
+/* Attach menu mobile */
+.wa-attach-menu{
+ bottom:52px!important;left:4px!important;right:4px!important;
+ border-radius:16px!important;
+}
+
+/* Settings mobile */
+.wa-settings-item{padding:14px 16px!important}
+
+/* Welcome screen mobile */
+.wa-welcome{padding:30px 24px!important}
+.wa-welcome-ico{font-size:60px!important}
+.wa-welcome h3{font-size:18px!important}
+
+/* Feed cards mobile */
+.wa-fc{padding:14px 16px!important}
+
+/* Media gallery mobile */
+.wa-mg-grid{grid-template-columns:repeat(3,1fr)!important;gap:2px!important}
+
+/* Bubble dropdown mobile */
+.wa-bub-dd{min-width:130px!important}
+
+/* Context menu mobile */
+.wa-ctx-menu{min-width:140px!important}
+
+/* Hide bubble toggle on mobile dashboard */
+.bubble-toggle{bottom:80px!important;right:12px!important}
+
+/* Hide scrollbars */
+.wa-items::-webkit-scrollbar,.wa-ct-body::-webkit-scrollbar{display:none}
+.wa-items,.wa-ct-body{scrollbar-width:none}
+}
+
+/* Extra small screens (< 380px) */
+@media(max-width:380px){
+ .wa-it-av{width:46px!important;height:46px!important}
+ .wa-it{padding:8px 12px!important;gap:10px!important}
+ .wa-it-name{font-size:15px!important}
+ .wa-mob-tabs button span{font-size:20px!important}
+ .wa-mob-tabs button{font-size:10px!important}
+}
+
+/* Landscape phone */
+@media(max-width:768px) and (max-height:500px){
+ .wa-ct-head{min-height:44px!important;padding:4px 12px!important}
+ .wa-ct-head-av{width:32px!important;height:32px!important}
+ .wa-mob-tabs{padding:2px 0!important}
+ .wa-mob-tabs button{padding:4px 0 2px!important}
+ .wa-mob-tabs button span{font-size:18px!important}
+}
