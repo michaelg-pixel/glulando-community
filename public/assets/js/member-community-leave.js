@@ -1,20 +1,22 @@
 /**
- * member-community-leave.js v1.0
+ * member-community-leave.js v2.0
  * Adds "Verlassen" option to joined communities on /dashboard
- * Uses 3-dot menu on each joined community item
+ * 3-dot menu positioned left of badge to avoid overlap
  */
 (function(){
 if(typeof Router==='undefined')return;
 
-/* --- Inline CSS --- */
 var sty=document.createElement('style');
 sty.textContent=`
 .wa-com-leave-btn{position:absolute;right:8px;top:50%;transform:translateY(-50%);
  width:28px;height:28px;border:none;background:transparent;cursor:pointer;
  border-radius:50%;display:flex;align-items:center;justify-content:center;
- color:#8696a0;font-size:18px;z-index:2;transition:background .15s}
+ color:#8696a0;font-size:18px;z-index:2;transition:background .15s;opacity:0}
+.wa-com-joined:hover .wa-com-leave-btn,.wa-com-leave-btn.show{opacity:1}
 .wa-com-leave-btn:hover{background:rgba(0,0,0,.06)}
 .wa-com-joined{position:relative}
+.wa-com-joined .wa-badge{z-index:3}
+.wa-com-joined.has-badge .wa-com-leave-btn{right:38px}
 .wa-leave-drop{position:absolute;right:8px;top:calc(50% + 18px);
  background:#fff;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,.15);
  z-index:20;overflow:hidden;min-width:160px;animation:waDropIn .15s ease}
@@ -35,10 +37,12 @@ sty.textContent=`
 .wa-leave-cancel{background:#f0f2f5;color:#333}
 .wa-leave-go{background:#e53935;color:#fff}
 .wa-leave-go:disabled{opacity:.5}
+@media(max-width:768px){
+ .wa-com-leave-btn{opacity:1}
+}
 `;document.head.appendChild(sty);
 
 var exitSvg='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>';
-var dotsSvg='&#8942;';
 
 function closeDrop(){document.querySelectorAll('.wa-leave-drop').forEach(function(d){d.remove();});}
 
@@ -71,11 +75,13 @@ function injectLeaveButtons(){
  var items=document.querySelectorAll('.wa-com-joined[data-id]');
  items.forEach(function(el){
   if(el.querySelector('.wa-com-leave-btn'))return;
+  if(el.querySelector('.wa-badge'))el.classList.add('has-badge');
   var wid=el.dataset.id.replace('com-','');
   var btn=document.createElement('button');
-  btn.className='wa-com-leave-btn';btn.innerHTML=dotsSvg;btn.title='Optionen';
+  btn.className='wa-com-leave-btn';btn.innerHTML='&#8942;';btn.title='Optionen';
   btn.addEventListener('click',function(e){
    e.stopPropagation();closeDrop();
+   btn.classList.add('show');
    var drop=document.createElement('div');drop.className='wa-leave-drop';
    drop.innerHTML='<div class="wa-leave-drop-item">'+exitSvg+' Verlassen</div>';
    el.appendChild(drop);
@@ -89,13 +95,11 @@ function injectLeaveButtons(){
  });
 }
 
-/* Observe #wa-items for changes and inject buttons */
 var obs=new MutationObserver(function(){
  if(location.pathname!=='/dashboard')return;
  injectLeaveButtons();
 });
 
-/* Poll for wa-items container */
 var poll=setInterval(function(){
  var box=document.getElementById('wa-items');
  if(!box)return;
@@ -104,7 +108,9 @@ var poll=setInterval(function(){
  injectLeaveButtons();
 },500);
 
-/* Close dropdowns on outside click */
-document.addEventListener('click',function(){closeDrop();});
+document.addEventListener('click',function(){
+ closeDrop();
+ document.querySelectorAll('.wa-com-leave-btn.show').forEach(function(b){b.classList.remove('show');});
+});
 
 })();
