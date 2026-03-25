@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v2.9
+ * glulando.de — Cron Runner v3.0
+ * v3.0: processAutoReplyQueueV3 mit Error-Logging + is_ai_reply
  * v2.9: + Content Push Services (Notifications, Webinar Reminders, Recommendations)
  * v2.8: Konsolidiertes Engagement — BehavioralEngine ist jetzt das einzige System.
  */
@@ -10,6 +11,7 @@ require_once __DIR__ . '/night-task-cron.php';
 require_once __DIR__ . '/bubble-enhanced-cron.php';
 require_once __DIR__ . '/space-autoreply-post-runner.php';
 require_once __DIR__ . '/content-push-runner.php';
+require_once __DIR__ . '/autoreply-queue-v3.php';
 
 use Glulando\Core\Database;
 
@@ -28,7 +30,7 @@ $db = Database::getInstance();
 echo "  Mode: {$mode}\n";
 
 if ($mode === 'minutely') {
-    processAutoReplyQueue($db);
+    processAutoReplyQueueV3($db);
     runSpaceAutoReplyPosts();
     runSmartPushQueue();
     runHabitReminders();
@@ -65,7 +67,7 @@ if ($mode === 'hourly') {
     echo "  Erinnerungen: " . count($reminders) . "\n";
     publishScheduledPosts($db);
     processScheduledCalls($db);
-    processAutoReplyQueue($db);
+    processAutoReplyQueueV3($db);
     runSpaceAutoReplyPosts();
     runBehavioralEngine();
     runFunnelTrafficBilling();
@@ -165,31 +167,10 @@ function runBehavioralEngine(): void
     try { $engine = new \Glulando\Services\BehavioralEngineService(); $stats = $engine->run(); echo "  Behavioral: {$stats['sent']} sent, {$stats['skipped']} skip, {$stats['failed']} fail\n"; } catch (\Throwable $e) { echo "  Behavioral Error: " . $e->getMessage() . "\n"; }
 }
 
+/* v3.0: Alt-Funktion bleibt als Fallback, wird aber nicht mehr aufgerufen */
 function processAutoReplyQueue(Database $db): void
 {
-    $pending = $db->query("SELECT q.*, c.content as comment_content, c.post_id, c.user_id as comment_user_id, u.name as author_name, u.first_name as author_first_name, p.content as post_content FROM comment_auto_reply_queue q JOIN comments c ON c.id = q.comment_id JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id WHERE q.status = 'pending' AND q.created_at <= DATE_SUB(NOW(), INTERVAL 45 SECOND) ORDER BY q.created_at ASC LIMIT 10");
-    if (empty($pending)) { echo "  Auto-Reply: Keine\n"; return; }
-    $ok = 0; $skip = 0; $fail = 0;
-    foreach ($pending as $item) {
-        $db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'", [$item->id]);
-        try {
-            $isPaid = \Glulando\Services\SpaceCreditHelper::isPaidSpace((int)$item->post_id);
-            $credits = null;
-            if (!$isPaid) { $credits = new \Glulando\Services\CreditService(); $cost = $credits->getCost('community_ai_comment', $item->webapp_id) ?: 1; if (!$credits->webappHasCredits($item->webapp_id, $cost)) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; } }
-            $displayName = $item->author_first_name ?: $item->author_name;
-            $reply = \Glulando\Controllers\CommunityAiController::buildAiReply($item->webapp_id, (int)$item->post_id, $item->post_content, $item->comment_content, $displayName, (int)$item->comment_user_id);
-            if (!$reply) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]); $fail++; continue; }
-            $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
-            if (!$adminId) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
-            $db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, created_at) VALUES (?, ?, ?, ?, NOW())", [$item->post_id, $adminId, $item->comment_id, $reply]);
-            $db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$item->post_id]);
-            if (!$isPaid && $credits) { $credits->deductWebapp($item->webapp_id, 'community_ai_comment', "Auto-Reply #{$item->comment_id}"); }
-            $db->execute("UPDATE comment_auto_reply_queue SET status = 'done', processed_at = NOW() WHERE id = ?", [$item->id]);
-            $ok++;
-        } catch (\Throwable $e) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]); $fail++; }
-        usleep(300000);
-    }
-    echo "  Auto-Reply: {$ok} ok, {$skip} skip, {$fail} fail\n";
+    processAutoReplyQueueV3($db);
 }
 
 function publishScheduledPosts(Database $db): void
