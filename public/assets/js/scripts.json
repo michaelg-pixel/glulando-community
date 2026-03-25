@@ -1,5 +1,5 @@
 {
-  "version": "20260325-v627",
+  "version": "20260325-v628",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -30,6 +30,7 @@
     "member-support.js",
     "member-spaces.js",
     "member-spaces-enhance.js",
+    "member-spaces-layout-patch.js",
     "member-avatar-settings.js",
     "member-certificate.js",
     "member-credit-estimator.js",
