@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Comment Controller v1.3
+ * glulando.de — Comment Controller v1.4
+ * v1.4: Duplikat-Schutz (gleicher User, Post, Content innerhalb 5 Sek)
  * v1.3: Queue-basiert mit Verzoegerung statt synchron + Space-Config Support
- * v1.2: Synchroner Space Auto-Reply
  */
 
 namespace Glulando\Controllers;
@@ -39,6 +39,30 @@ class CommentController
             if (!$parentExists) { Response::error('Eltern-Kommentar nicht gefunden.', 404); }
         }
 
+        // v1.4: Duplikat-Check — gleicher User, Post, Content innerhalb 5 Sekunden
+        $dup = $this->db->queryOne(
+            "SELECT id FROM comments WHERE post_id = ? AND user_id = ? AND content = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 SECOND) LIMIT 1",
+            [$postId, $user->sub, $content]
+        );
+        if ($dup) {
+            // Duplikat — bestehenden Kommentar zurueckgeben statt neuen erstellen
+            $comment = $this->db->queryOne(
+                "SELECT c.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
+                 FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id = ?", [$dup->id]
+            );
+            Response::success([
+                'comment' => [
+                    'id' => $comment->id, 'parent_id' => $comment->parent_id,
+                    'content' => $comment->content, 'is_mine' => true,
+                    'author' => ['id' => $comment->user_id, 'name' => $comment->author_name,
+                        'avatar' => $comment->author_avatar, 'role' => $comment->author_role],
+                    'created_at' => $comment->created_at,
+                ],
+                'ai_queued' => false, 'duplicate' => true,
+            ], 'Kommentar bereits vorhanden', 200);
+            return;
+        }
+
         $commentId = $this->db->insert(
             "INSERT INTO comments (post_id, user_id, parent_id, content, created_at) VALUES (?, ?, ?, ?, NOW())",
             [$postId, $user->sub, $parentId, $content]
@@ -53,7 +77,7 @@ class CommentController
              FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id = ?", [$commentId]
         );
 
-        $responseData = [
+        Response::success([
             'comment' => [
                 'id' => $comment->id, 'parent_id' => $comment->parent_id,
                 'content' => $comment->content, 'is_mine' => true,
@@ -62,9 +86,7 @@ class CommentController
                 'created_at' => $comment->created_at,
             ],
             'ai_queued' => $aiQueued,
-        ];
-
-        Response::success($responseData, 'Kommentar erstellt', 201);
+        ], 'Kommentar erstellt', 201);
     }
 
     /** PATCH /api/v1/comments/{id} */
@@ -73,15 +95,12 @@ class CommentController
         $user = $this->getAuthUser();
         $input = $this->getJsonInput();
         $commentId = (int) ($params['id'] ?? 0);
-
         $comment = $this->db->queryOne("SELECT id, user_id FROM comments WHERE id = ?", [$commentId]);
         if (!$comment) { Response::error('Kommentar nicht gefunden.', 404); }
         if ((int) $comment->user_id !== (int) $user->sub) { Response::error('Nur eigene Kommentare.', 403); }
-
         $content = trim($input['content'] ?? '');
         if (empty($content)) { Response::error('Kommentar darf nicht leer sein.', 422); }
         if (mb_strlen($content) > self::MAX_COMMENT_LENGTH) { Response::error('Max ' . self::MAX_COMMENT_LENGTH . ' Zeichen.', 422); }
-
         $this->db->execute("UPDATE comments SET content = ? WHERE id = ?", [$content, $commentId]);
         Response::success(null, 'Kommentar aktualisiert.');
     }
@@ -91,36 +110,25 @@ class CommentController
     {
         $user = $this->getAuthUser();
         $commentId = (int) ($params['id'] ?? 0);
-
         $comment = $this->db->queryOne("SELECT id, user_id, post_id FROM comments WHERE id = ?", [$commentId]);
         if (!$comment) { Response::error('Kommentar nicht gefunden.', 404); }
-
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
         if ((int) $comment->user_id !== (int) $user->sub && !$isAdmin) { Response::error('Keine Berechtigung.', 403); }
-
         $childCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comments WHERE parent_id = ?", [$commentId]);
         $this->db->execute("DELETE FROM comments WHERE parent_id = ?", [$commentId]);
         $this->db->execute("DELETE FROM comments WHERE id = ?", [$commentId]);
-
         $totalDeleted = 1 + (int) ($childCount->cnt ?? 0);
         $this->db->execute("UPDATE posts SET comments_count = GREATEST(comments_count - ?, 0) WHERE id = ?", [$totalDeleted, $comment->post_id]);
         Response::success(null, 'Kommentar geloescht.');
     }
 
-    // ─── Auto-Reply Queue mit Verzoegerung ─────────────────
     private function queueAutoReply(int $webappId, int $postId, int $commentId, int $userId, string $content, ?int $spaceId): bool
     {
         try {
-            // Admin-Check: nicht auf eigene Posts antworten
             $author = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$userId]);
             if (in_array($author->role ?? '', ['admin', 'superadmin'])) return false;
-
-            // Config: Space-Config oder Webapp-Config
-            $mode = 'off';
-            $delayMin = 2;
-            $maxPerDay = 10;
-
+            $mode = 'off'; $delayMin = 2; $maxPerDay = 10;
             if ($spaceId) {
                 $spaceCfg = SpaceAiConfigService::getConfig($webappId, $postId);
                 if (!$spaceCfg->enabled) return false;
@@ -133,10 +141,7 @@ class CommentController
                 $mode = $cfg->auto_reply_mode ?? 'off';
                 $maxPerDay = (int)($cfg->max_comments_per_day ?? 10);
             }
-
             if ($mode === 'off') return false;
-
-            // Trigger pruefen
             $reason = null;
             if ($mode === 'tagged') {
                 if (preg_match('/@(coach|ki|agent|bot)\b/i', $content)) $reason = 'tagged';
@@ -146,22 +151,24 @@ class CommentController
                 $reason = 'all';
             }
             if (!$reason) return false;
-
-            // Tageslimit
             $todayCount = $this->db->queryOne(
                 "SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')",
                 [$webappId]
             );
             if (($todayCount->cnt ?? 0) >= $maxPerDay) return false;
-
-            // Default-Delay: mindestens 2 Minuten wenn nicht gesetzt
             if ($delayMin < 1) $delayMin = 2;
+
+            // v1.4: Duplikat-Queue verhindern (gleicher Comment darf nicht 2x queued werden)
+            $queueDup = $this->db->queryOne(
+                "SELECT id FROM comment_auto_reply_queue WHERE comment_id = ? AND status = 'pending'",
+                [$commentId]
+            );
+            if ($queueDup) return true;
 
             $this->db->insert(
                 "INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, ?, ?, ?, ?, 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
                 [$webappId, $commentId, $postId, $userId, $reason, $delayMin]
             );
-
             return true;
         } catch (\Throwable $e) {
             error_log("CommentController queueAutoReply: " . $e->getMessage());
