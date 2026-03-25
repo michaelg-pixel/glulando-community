@@ -13,23 +13,23 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/chat-v3-ui.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/sidebar-autopin.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/mobile-bottom-fix.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/mobile-responsive-patch.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/admin-home-communities.css?v=20260325-v146">
-    <link rel="stylesheet" href="/assets/css/member-dashboard-mobile.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/chat-v3-ui.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/sidebar-autopin.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/mobile-bottom-fix.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/mobile-responsive-patch.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/admin-home-communities.css?v=20260325-v147">
+    <link rel="stylesheet" href="/assets/css/member-dashboard-mobile.css?v=20260325-v147">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -51,10 +51,19 @@
         .modal-content{background:var(--bg-card,#fff);border-radius:16px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto;box-shadow:0 25px 50px rgba(0,0,0,0.25);}
         body.dark .modal-content{background:#1E293B;}
         .flex-row-reverse{flex-direction:row-reverse;}
+        /* v147: Admin Home — Back-Button verstecken */
         body.ah-active #ba-back-btn,
         body.ah-active #ah-back-btn{display:none!important;visibility:hidden!important;width:0!important;height:0!important;overflow:hidden!important;position:absolute!important;left:-9999px!important;pointer-events:none!important;}
-        /* v146: Member Home-Button Hide + Compose pointer-events fix */
-        body.gl-member #ah-back-btn{display:none!important;}
+        /* v147: Dashboard — Topbar+Sidebar sofort verstecken (Flash-Fix) */
+        body.gl-dash .topbar{display:none!important;}
+        body.gl-dash .sidebar{display:none!important;}
+        body.gl-dash .sidebar-backdrop{display:none!important;}
+        body.gl-dash #ah-back-btn{display:none!important;}
+        body.gl-dash #ba-back-btn{display:none!important;}
+        body.gl-dash #ba-feature-wrap{display:none!important;}
+        body.gl-dash .page-content{padding:0!important;margin:0!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;}
+        body.gl-dash .main-content{margin:0!important;padding:0!important;}
+        /* v147: Compose pointer-events fix */
         .wfc-compose,.wfc-compose *{pointer-events:auto!important;}
     </style>
     <script>
@@ -65,7 +74,16 @@
     })();
     </script>
     <script>
-    setInterval(function(){document.body.classList.toggle('ah-active',location.pathname==='/admin/home')},80);
+    /* v147: Body-Klassen sofort setzen — verhindert Topbar-Flash */
+    (function(){
+        function sync(){
+            var p=location.pathname;
+            document.body.classList.toggle('ah-active',p==='/admin/home');
+            document.body.classList.toggle('gl-dash',p==='/dashboard');
+        }
+        sync();
+        setInterval(sync,80);
+    })();
     </script>
 </head>
 <body class="dark">
@@ -90,50 +108,6 @@
                 });
             })
             .catch(function(err){ console.error('Script-Manifest konnte nicht geladen werden:', err); });
-    })();
-    </script>
-    <script>
-    /* INLINE FIX v146: Home-Button hide fuer Members + Compose-Toggle */
-    (function(){
-        setInterval(function(){
-            if(typeof State==='undefined'||!State.user)return;
-            var role=State.user.role;
-            var isMember=role!=='admin'&&role!=='superadmin';
-
-            /* Body-Klasse fuer CSS */
-            document.body.classList.toggle('gl-member',isMember);
-
-            if(location.pathname!=='/dashboard')return;
-
-            /* 1) Home-Button: ALLES mit "Home" im Text entfernen fuer Members */
-            if(isMember){
-                document.querySelectorAll('#ah-back-btn').forEach(function(el){el.remove();});
-                document.querySelectorAll('button,a').forEach(function(el){
-                    if(el.closest('.wa-shell')||el.closest('.wfc-card')||el.closest('.wfc-comp-full'))return;
-                    var t=el.textContent.trim();
-                    if(t==='Home'||t.indexOf('Home')===0||t.indexOf('KI-Home')>=0){
-                        el.style.display='none';
-                    }
-                });
-            }
-
-            /* 2) Compose: sicherstellen dass #wfc-compose-btn klickbar ist */
-            var btn=document.getElementById('wfc-compose-btn');
-            if(btn&&!btn.dataset.inlineFix){
-                btn.dataset.inlineFix='1';
-                btn.addEventListener('click',function(e){
-                    e.preventDefault();
-                    var comp=document.getElementById('wfc-composer');
-                    if(!comp)return;
-                    var isOpen=comp.style.display==='block';
-                    comp.style.display=isOpen?'none':'block';
-                    if(!isOpen){
-                        var ta=document.getElementById('wfc-ta');
-                        if(ta)setTimeout(function(){ta.focus();},50);
-                    }
-                });
-            }
-        },250);
     })();
     </script>
 </body>
