@@ -1,22 +1,18 @@
 /**
- * member-wa-fixes.js v1.0 — Critical fixes for WA Dashboard
- * Fix 1: Chat send uses wrong field name (message→content)
- * Fix 2: Upload posts not persisting (reload after API confirms)
- * Fix 3: State restoration on re-enter (localStorage)
- * Fix 4: KI Bubble white theme on dashboard
+ * member-wa-fixes.js v2.0
+ * v2.0: FIX — Bei _lastItem===null NICHT blockieren, sondern Original aufrufen
+ *       (Coach setzt nur interne _ctx, nie _lastItem)
+ * v1.0: Chat send field names, upload reload, state restore, bubble theme
  */
 (function(){
 
-/* ── FIX 1: Patch WaContent send methods to use correct field names ── */
+/* ── FIX 1: Patch WaContent send methods ── */
 var _waitContent=setInterval(function(){
  if(typeof WaContent==='undefined')return;
  clearInterval(_waitContent);
 
- /* sendRoom: controller expects {content:...} not {message:...} */
- WaContent._origSendRoom=null;
  var _origDoSend=WaContent.doSend;
 
- /* Monkey-patch the input handler to route chat-room sends correctly */
  WaContent.doSend=function(){
   var inp=document.getElementById('wa-input');
   if(!inp)return;
@@ -26,14 +22,19 @@ var _waitContent=setInterval(function(){
   inp.dispatchEvent(new Event('input'));
 
   var ctx=WaContent._lastItem||null;
-  if(!ctx)return;
+
+  /* v2.0: Wenn _lastItem null → Original aufrufen (Coach nutzt interne _ctx) */
+  if(!ctx){
+   inp.value=msg;
+   if(_origDoSend)_origDoSend.call(WaContent);
+   return;
+  }
 
   if(ctx.type==='room'){
    sendRoomFixed(msg,ctx);
   }else if(ctx.type==='channel'){
    sendChannelFixed(msg,ctx);
   }else{
-   /* For community/coach/space, restore value and call original */
    inp.value=msg;
    if(_origDoSend)_origDoSend.call(WaContent);
   }
@@ -57,7 +58,6 @@ async function sendChannelFixed(msg,ctx){
 function appendQuick(text,dir){
  var m=document.getElementById('wa-msgs');if(!m)return;
  var empty=m.querySelector('.wa-empty');if(empty)empty.remove();
- /* Use WaChatRender style if available */
  var row=document.createElement('div');
  row.className='wa-mr wa-mr-'+dir;
  var bub=document.createElement('div');
@@ -70,9 +70,7 @@ function appendQuick(text,dir){
  requestAnimationFrame(function(){m.scrollTop=m.scrollHeight;});
 }
 
-/* ── FIX 2: Upload → post → wait → reload (no visual flash) ── */
-/* Handled by input-bar v1.4 calling reloadCurrent after 600ms */
-/* But we also need to make sure reloadCurrent exists and works */
+/* ── FIX 2: reloadCurrent Fallback ── */
 var _waitReload=setInterval(function(){
  if(typeof WaContent==='undefined')return;
  clearInterval(_waitReload);
@@ -111,84 +109,41 @@ function saveState(){
  try{
   var item=WaContent?._lastItem;
   var sec=document.querySelector('.wa-rb.active')?.dataset?.s||'community';
-  localStorage.setItem(_stateKey,JSON.stringify({
-   sec:sec,
-   itemId:item?.id||null,
-   itemType:item?.type||null,
-   itemName:item?.name||null,
-   rawId:item?.raw?.id||item?.raw?.webapp_id||null,
-   ts:Date.now()
-  }));
+  localStorage.setItem(_stateKey,JSON.stringify({sec:sec,itemId:item?.id||null,itemType:item?.type||null,ts:Date.now()}));
  }catch(e){}
 }
+setInterval(function(){if(location.pathname!=='/dashboard')return;if(typeof WaContent==='undefined')return;saveState();},3000);
 
-/* Save state periodically while on dashboard */
-setInterval(function(){
- if(location.pathname!=='/dashboard')return;
- if(typeof WaContent==='undefined')return;
- saveState();
-},3000);
-
-/* Restore state when dashboard loads */
-var _origAdd=null;
 var _waitRouter=setInterval(function(){
  if(typeof WaDash==='undefined')return;
  clearInterval(_waitRouter);
-
- var _origSwitch=WaDash.switchSection;
  WaDash._stateRestored=false;
-
- /* After initial load, try to restore state */
  setTimeout(function(){
   if(WaDash._stateRestored)return;
   WaDash._stateRestored=true;
   try{
    var s=JSON.parse(localStorage.getItem(_stateKey)||'{}');
-   if(!s.sec||Date.now()-s.ts>86400000)return; /* Max 24h old */
-   if(s.sec&&s.sec!=='community'){
-    WaDash.switchSection(s.sec);
-   }
+   if(!s.sec||Date.now()-s.ts>86400000)return;
+   if(s.sec&&s.sec!=='community') WaDash.switchSection(s.sec);
   }catch(e){}
  },800);
 },300);
 
-/* ── FIX 4: KI Bubble white theme on dashboard ── */
+/* ── FIX 4: KI Bubble white theme ── */
 function patchBubble(){
  if(location.pathname!=='/dashboard')return;
  var toggle=document.querySelector('.bubble-toggle');
  if(!toggle)return;
- /* Show it instead of hiding */
  toggle.style.display='';
- toggle.style.background='#fff';
- toggle.style.color='#111';
+ toggle.style.background='#fff';toggle.style.color='#111';
  toggle.style.boxShadow='0 2px 12px rgba(0,0,0,.12)';
  toggle.style.border='1px solid #e2e8f0';
-
- /* Also style the bubble panel if open */
- var panel=document.querySelector('.cb');
- if(panel){
-  panel.style.background='#fff';
-  panel.style.color='#111';
- }
 }
+setInterval(function(){if(location.pathname!=='/dashboard')return;patchBubble();},1000);
 
-/* Check bubble periodically on dashboard */
-setInterval(function(){
- if(location.pathname!=='/dashboard')return;
- patchBubble();
-},1000);
-
-/* Initial run after short delay */
-setTimeout(patchBubble,1500);
-
-/* ── Inject bubble-override CSS ── */
 if(!document.getElementById('wa-bubble-css')){
  var s=document.createElement('style');s.id='wa-bubble-css';
- s.textContent=
-  'body:not(.dark) .bubble-toggle.wa-light{background:#fff!important;color:#111!important;box-shadow:0 2px 12px rgba(0,0,0,.12)!important;border:1px solid #e2e8f0!important}'+
-  'body:not(.dark) .cb.wa-light-panel{background:#fff!important;color:#111!important;border:1px solid #e2e8f0!important}'+
-  'body:not(.dark) .cb.wa-light-panel .cb-header{background:#f8f9fa!important;border-bottom:1px solid #e9edef!important}'+
-  'body:not(.dark) .cb.wa-light-panel .cb-input{background:#f0f2f5!important;color:#111!important}';
+ s.textContent='body:not(.dark) .bubble-toggle.wa-light{background:#fff!important;color:#111!important;box-shadow:0 2px 12px rgba(0,0,0,.12)!important;border:1px solid #e2e8f0!important}';
  document.head.appendChild(s);
 }
 
