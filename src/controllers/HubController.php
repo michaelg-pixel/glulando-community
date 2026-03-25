@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Hub Controller v1.2
- * v1.2: FIX getUserId() konsistent ->id ?? ->sub, + Feed-Channel
+ * glulando — Hub Controller v1.3
+ * v1.3: discover filtert is_discoverable, communities inkl. niche
  */
 
 namespace Glulando\Controllers;
@@ -21,7 +21,10 @@ class HubController
     private function getUserId(): int
     {
         $u = $GLOBALS['auth_user'] ?? null;
-        return (int)($u->id ?? $u->sub ?? 0);
+        if (!$u) return 0;
+        if (is_object($u)) return (int)($u->id ?? $u->sub ?? 0);
+        if (is_array($u)) return (int)($u['id'] ?? $u['sub'] ?? 0);
+        return 0;
     }
 
     public function channels(array $params = []): void
@@ -94,27 +97,53 @@ class HubController
     public function communities(array $params = []): void
     {
         $userId = $this->getUserId();
+        if (!$userId) { Response::error('Nicht autorisiert', 401); return; }
+
         $coms = $this->db->query(
-            "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain, w.primary_color, w.primary_color as color, ucm.role as membership_role, ucm.pinned, ucm.muted, ucm.joined_at, ucm.last_seen_at,
-                    (SELECT COUNT(*) FROM user_community_memberships m2 WHERE m2.webapp_id = w.id) as member_count,
-                    (SELECT COUNT(*) FROM user_community_memberships m3 WHERE m3.webapp_id = w.id AND m3.last_seen_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)) as online_count,
-                    (SELECT crm.content FROM chat_room_messages crm JOIN chat_rooms cr ON cr.id = crm.room_id WHERE cr.webapp_id = w.id ORDER BY crm.created_at DESC LIMIT 1) as last_message,
-                    (SELECT crm.created_at FROM chat_room_messages crm JOIN chat_rooms cr ON cr.id = crm.room_id WHERE cr.webapp_id = w.id ORDER BY crm.created_at DESC LIMIT 1) as last_message_at
-             FROM user_community_memberships ucm JOIN webapps w ON w.id = ucm.webapp_id
-             WHERE ucm.user_id = ? AND w.status = 'active' ORDER BY ucm.pinned DESC, last_message_at DESC", [$userId]);
+            "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
+                    w.primary_color, w.niche, w.description, w.cover_image_url,
+                    ucm.role as membership_role, ucm.pinned, ucm.muted, ucm.joined_at, ucm.last_seen_at,
+                    w.members_count as member_count,
+                    0 as online_count
+             FROM user_community_memberships ucm
+             JOIN webapps w ON w.id = ucm.webapp_id
+             WHERE ucm.user_id = ? AND w.status = 'active'
+             ORDER BY ucm.pinned DESC, ucm.joined_at DESC",
+            [$userId]
+        );
+
+        if (!$coms) $coms = [];
+
+        // Unread count per community
         foreach ($coms as &$c) {
             $ls = $c->last_seen_at ?: '2000-01-01';
-            $u = $this->db->queryOne("SELECT COUNT(*) as cnt FROM chat_room_messages crm JOIN chat_rooms cr ON cr.id = crm.room_id WHERE cr.webapp_id = ? AND crm.created_at > ? AND crm.user_id != ?", [$c->webapp_id, $ls, $userId]);
+            // Count unread posts
+            $u = $this->db->queryOne(
+                "SELECT COUNT(*) as cnt FROM posts WHERE webapp_id = ? AND created_at > ? AND user_id != ?",
+                [$c->webapp_id, $ls, $userId]
+            );
             $c->unread_count = (int)($u->cnt ?? 0);
         }
+
         Response::success(['communities' => $coms]);
     }
 
     public function discover(array $params = []): void
     {
         $userId = $this->getUserId();
-        $coms = $this->db->query("SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain, w.primary_color, w.description, (SELECT COUNT(*) FROM user_community_memberships m WHERE m.webapp_id = w.id) as member_count FROM webapps w WHERE w.status = 'active' AND w.id NOT IN (SELECT ucm.webapp_id FROM user_community_memberships ucm WHERE ucm.user_id = ?) ORDER BY member_count DESC LIMIT 20", [$userId]);
-        Response::success(['communities' => $coms]);
+        $coms = $this->db->query(
+            "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
+                    w.primary_color, w.description, w.niche, w.cover_image_url,
+                    w.members_count as member_count
+             FROM webapps w
+             WHERE w.status = 'active'
+               AND w.is_discoverable = 1
+               AND w.id NOT IN (SELECT ucm.webapp_id FROM user_community_memberships ucm WHERE ucm.user_id = ?)
+             ORDER BY w.members_count DESC
+             LIMIT 20",
+            [$userId]
+        );
+        Response::success(['communities' => $coms ?: []]);
     }
 
     public function join(array $params = []): void
@@ -127,6 +156,8 @@ class HubController
         $ex = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$userId, $wid]);
         if ($ex) { Response::error('Bereits beigetreten.', 409); return; }
         $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$userId, $wid]);
+        // Update member count
+        $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$wid]);
         Response::success(['webapp_id' => $wid], 'Willkommen bei ' . $wa->name . '!');
     }
 
