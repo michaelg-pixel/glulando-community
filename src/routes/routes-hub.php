@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando — Hub Routes v1.1
- * v1.1: + /channels (unified Spaces + ChatRooms), + /space-seen/{spaceId}
- * Member WhatsApp-Style Hub: Multi-Community, Discover, Join
+ * glulando — Hub Routes v1.2
+ * v1.2: + /leave/{webappId} — Member kann Community verlassen
  */
 
 use Glulando\Controllers\HubController;
@@ -15,6 +14,7 @@ return function ($router) {
         $r->get('/communities', [HubController::class, 'communities']);
         $r->get('/discover', [HubController::class, 'discover']);
         $r->post('/join/{webappId}', [HubController::class, 'join']);
+        $r->post('/leave/{webappId}', [HubController::class, 'leave']);
         $r->post('/seen/{webappId}', [HubController::class, 'seen']);
     }, [new AuthMiddleware()]);
 };
