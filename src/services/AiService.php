@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — AiService v2.1 (Auto-Fallback)
+ * glulando.de — AiService v2.2 (Auto-Fallback + getAgent)
+ * v2.2: getAgent() + getAvailableModels() hinzugefuegt
  * v2.1: Automatischer Fallback bei Quota/Rate-Limit-Fehlern
  * Unterstuetzt: Gemini, OpenAI, Anthropic Claude
  */
@@ -30,6 +31,39 @@ class AiService
     public function getWebappAiSettings(int $wid): ?object
     {
         return $this->db->queryOne("SELECT * FROM webapp_ai_settings WHERE webapp_id = ?", [$wid]);
+    }
+
+    /**
+     * Agent aus ai_agents laden (webapp-spezifisch hat Vorrang vor global)
+     */
+    public function getAgent(string $agentKey, int $webappId): ?object
+    {
+        return $this->db->queryOne(
+            "SELECT * FROM ai_agents WHERE agent_key = ? AND (webapp_id = ? OR webapp_id IS NULL) AND active = 1 ORDER BY webapp_id DESC LIMIT 1",
+            [$agentKey, $webappId]
+        );
+    }
+
+    /**
+     * Verfuegbare Modelle basierend auf konfigurierten API-Keys
+     */
+    public function getAvailableModels(int $wid): array
+    {
+        $keys = AiKeyResolver::resolve($wid);
+        $models = [];
+        if (!empty($keys->gemini_api_key)) {
+            $models[] = ['id' => 'gemini-2.0-flash', 'name' => 'Gemini 2.0 Flash', 'provider' => 'gemini'];
+            $models[] = ['id' => 'gemini-2.5-pro-preview-05-06', 'name' => 'Gemini 2.5 Pro', 'provider' => 'gemini'];
+        }
+        if (!empty($keys->openai_api_key)) {
+            $models[] = ['id' => 'gpt-4o-mini', 'name' => 'GPT-4o Mini', 'provider' => 'openai'];
+            $models[] = ['id' => 'gpt-4o', 'name' => 'GPT-4o', 'provider' => 'openai'];
+        }
+        if (!empty($keys->claude_api_key)) {
+            $models[] = ['id' => 'claude-haiku-4-5-20251001', 'name' => 'Claude Haiku 4.5', 'provider' => 'anthropic'];
+            $models[] = ['id' => 'claude-sonnet-4', 'name' => 'Claude Sonnet 4', 'provider' => 'anthropic'];
+        }
+        return $models;
     }
 
     /* ── Chat mit Auto-Fallback ──────────────────────────────── */
