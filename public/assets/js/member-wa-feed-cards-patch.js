@@ -1,12 +1,34 @@
 /**
- * member-wa-feed-cards-patch.js v2.2
- * v2.2: Robust compose toggle with boolean flag, stopPropagation on icon btns
- * Card-Feed mit erweiterter Compose-Bar (Medien, Voice, KI)
+ * member-wa-feed-cards-patch.js v3.0
+ * v3.0: FIX — _prev.call() VOR openCardFeed() damit _ctx gesetzt wird
+ *       + Eigene Zeitformatierung (exakte Uhrzeit statt H.ago relative Zeit)
+ * v2.2: Robust compose toggle with boolean flag
  * Abhaengig von: member-wa-chat-patch.js, community-helpers.js
  */
 (function(){
 'use strict';
 var CSS_ID='wfc-css',_mediaUrl=null,_mediaType=null,_composerOpen=false;
+
+/* ═══ Eigene Zeitformatierung ═══ */
+function formatTime(dateStr){
+ if(!dateStr) return '-';
+ var d=new Date(dateStr);
+ if(typeof dateStr==='string' && !dateStr.endsWith('Z') && dateStr.indexOf('+')===- 1){
+  d=new Date(dateStr.replace(' ','T')+'Z');
+ }
+ if(isNaN(d.getTime())) return '-';
+ var now=new Date();
+ var zeit=d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+ if(d.toDateString()===now.toDateString()) return zeit;
+ var g=new Date(now);g.setDate(g.getDate()-1);
+ if(d.toDateString()===g.toDateString()) return 'gestern, '+zeit;
+ var diff=Math.floor((now-d)/1000);
+ if(diff<604800){
+  var tage=['So','Mo','Di','Mi','Do','Fr','Sa'];
+  return tage[d.getDay()]+', '+zeit;
+ }
+ return d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})+', '+zeit;
+}
 
 function injectCSS(){
  if(document.getElementById(CSS_ID))return;
@@ -23,7 +45,13 @@ function patchWaContent(){
  var _prev=WaContent.open;
  WaContent.open=function(item){
   WaContent._lastItem=item;
-  if(item&&item.type==='community'){openCardFeed(item);return;}
+  if(item&&item.type==='community'){
+   /* v3.0 FIX: Original ZUERST aufrufen damit _ctx gesetzt wird */
+   _prev.call(WaContent,item);
+   /* Dann Panel mit Card-Feed ueberschreiben */
+   openCardFeed(item);
+   return;
+  }
   _prev.call(WaContent,item);
  };
  var _prevReload=WaContent.reloadCurrent;
@@ -80,20 +108,12 @@ function openCardFeed(item){
    '<div id="wfc-cards"></div>'+
   '</div>';
 
- /* ── Event Binding ── */
  var $=function(id){return document.getElementById(id);};
  $('wa-back-btn')?.addEventListener('click',function(){document.getElementById('wa-shell')?.classList.remove('wa-show-ct');});
-
- /* Compose toggle — einfacher Boolean, kein CSS-Check */
- $('wfc-compose-btn')?.addEventListener('click',function(e){
-  e.preventDefault();e.stopPropagation();
-  toggleComposer();
- });
+ $('wfc-compose-btn')?.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();toggleComposer();});
  $('wfc-cancel')?.addEventListener('click',function(){toggleComposer(false);resetMedia();});
-
  var ta=$('wfc-ta');
  if(ta)ta.addEventListener('input',function(){$('wfc-char').textContent=ta.value.length+'/5000';});
-
  $('wfc-rm-media')?.addEventListener('click',resetMedia);
  $('wfc-img')?.addEventListener('change',function(e){uploadFile(e.target.files[0],'image','post');e.target.value='';});
  $('wfc-vid')?.addEventListener('change',function(e){uploadFile(e.target.files[0],'video','post_video');e.target.value='';});
@@ -171,7 +191,8 @@ function renderCard(p){
  var acts=[];if(p.is_mine)acts.push('<button class="delete-post" data-id="'+p.id+'">&#128465;</button>');
  acts.push('<button class="bookmark-btn" data-id="'+p.id+'" style="'+(p.bookmarked_by_me?'color:#00a884':'')+'">'+(p.bookmarked_by_me?'&#128278;':'&#127991;')+'</button>');
  var rHtml=(typeof REACTIONS!=='undefined')?Object.entries(REACTIONS).map(function(e){var k=e[0],v=e[1],c=(rc[k]||0),a=myR===k;return '<button class="react-btn'+(a?' active':'')+'" data-id="'+p.id+'" data-type="'+k+'">'+v+(c?' '+c:'')+'</button>';}).join(''):'';
- return '<div class="wfc-card feed-post" data-post-id="'+p.id+'" data-author-id="'+(p.author?.id||'')+'"><div class="wfc-head"><div class="wfc-av" style="background:'+avBg+'">'+avHtml+'</div><div style="flex:1;min-width:0"><div class="wfc-name">'+aName+' '+badge+' '+pin+'</div><div class="wfc-time">'+H.ago(p.created_at)+'</div></div><div class="wfc-menu">'+acts.join('')+'</div></div><div class="wfc-body post-content" data-raw="'+H.esc(p.content)+'" data-role="'+aRole+'">'+(typeof renderContent==='function'?renderContent(p.content,aRole):H.esc(p.content||''))+'</div>'+(media?'<div class="wfc-media">'+media+'</div>':'')+link+'<div class="wfc-stats"><span>'+(totalR>0?rSummary(rc,totalR):'')+'</span><span class="comment-toggle" data-id="'+p.id+'" style="cursor:pointer">'+cCount+' Kommentar'+(cCount!==1?'e':'')+'</span></div><div class="wfc-actions">'+rHtml+'<button class="comment-toggle" data-id="'+p.id+'">&#128172; Kommentar</button></div><div class="wfc-comments comments-section" id="comments-'+p.id+'" style="display:none"></div></div>';
+ /* v3.0: formatTime() statt H.ago() */
+ return '<div class="wfc-card feed-post" data-post-id="'+p.id+'" data-author-id="'+(p.author?.id||'')+'"><div class="wfc-head"><div class="wfc-av" style="background:'+avBg+'">'+avHtml+'</div><div style="flex:1;min-width:0"><div class="wfc-name">'+aName+' '+badge+' '+pin+'</div><div class="wfc-time">'+formatTime(p.created_at)+'</div></div><div class="wfc-menu">'+acts.join('')+'</div></div><div class="wfc-body post-content" data-raw="'+H.esc(p.content)+'" data-role="'+aRole+'">'+(typeof renderContent==='function'?renderContent(p.content,aRole):H.esc(p.content||''))+'</div>'+(media?'<div class="wfc-media">'+media+'</div>':'')+link+'<div class="wfc-stats"><span>'+(totalR>0?rSummary(rc,totalR):'')+'</span><span class="comment-toggle" data-id="'+p.id+'" style="cursor:pointer">'+cCount+' Kommentar'+(cCount!==1?'e':'')+'</span></div><div class="wfc-actions">'+rHtml+'<button class="comment-toggle" data-id="'+p.id+'">&#128172; Kommentar</button></div><div class="wfc-comments comments-section" id="comments-'+p.id+'" style="display:none"></div></div>';
 }
 function rSummary(rc,total){if(typeof REACTIONS==='undefined')return total;return Object.entries(rc).filter(function(e){return e[1]>0;}).sort(function(a,b){return b[1]-a[1];}).slice(0,3).map(function(e){return REACTIONS[e[0]]||'';}).join('')+' '+total;}
 
