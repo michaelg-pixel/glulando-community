@@ -1,11 +1,12 @@
 /**
- * member-wa-feed-cards-patch.js v5.0
+ * member-wa-feed-cards-patch.js v5.1
+ * v5.1: Cross-Community Feed — webapp_id an /feed und /posts senden
+ *       Beim Klick auf eine andere Community wird deren Feed geladen
  * v5.0: Debounce-Handler ENTFERNT — community-helpers v3.0 hat eigenen.
- *       Kein loadCards() nach Kommentar mehr → Fenster bleibt offen.
  */
 (function(){
 'use strict';
-var CSS_ID='wfc-css',_mediaUrl=null,_mediaType=null,_composerOpen=false;
+var CSS_ID='wfc-css',_mediaUrl=null,_mediaType=null,_composerOpen=false,_activeWid=null;
 
 function formatTime(dateStr){
  if(!dateStr)return '-';
@@ -54,6 +55,8 @@ function toggleComposer(forceOpen){
 
 function openCardFeed(item){
  injectCSS();_mediaUrl=null;_mediaType=null;_composerOpen=false;
+ /* v5.1: webapp_id der angeklickten Community merken */
+ _activeWid=item.raw?.webapp_id||null;
  var ct=document.getElementById('wa-ct');if(!ct)return;
  var c=item.raw,col=c.primary_color||'#00a884';
  var avC=c.logo_url?'<img src="'+H.esc(c.logo_url)+'" style="width:40px;height:40px;border-radius:14px;object-fit:cover">':'<span style="color:'+col+';font-weight:700;font-size:18px">'+(c.name||'?')[0].toUpperCase()+'</span>';
@@ -86,7 +89,10 @@ function openCardFeed(item){
   var val=ta?ta.value.trim():'';
   if(!val&&!_mediaUrl){Toast.error('Beitrag darf nicht leer sein');return;}
   var btn=$('wfc-send');btn.disabled=true;btn.textContent='...';
-  var body={content:val};if(_mediaUrl){body.media_url=_mediaUrl;body.media_type=_mediaType||'image';}
+  var body={content:val};
+  if(_mediaUrl){body.media_url=_mediaUrl;body.media_type=_mediaType||'image';}
+  /* v5.1: webapp_id mitsenden fuer Cross-Community Posts */
+  if(_activeWid)body.webapp_id=_activeWid;
   var res=await API.post('/posts',body);
   if(res){Toast.success('Gepostet!');ta.value='';$('wfc-char').textContent='0/5000';_mediaUrl=null;_mediaType=null;toggleComposer(false);loadCards();}
   btn.disabled=false;btn.textContent='Posten';
@@ -109,7 +115,10 @@ async function uploadFile(file,type,purpose){
 async function loadCards(){
  var box=document.getElementById('wfc-cards');if(!box)return;
  box.innerHTML='<div class="wfc-empty">Lade...</div>';
- try{var r=await API.get('/feed?limit=30');var posts=r?.posts||[];
+ /* v5.1: webapp_id als Query-Param fuer Cross-Community Feed */
+ var url='/feed?limit=30';
+ if(_activeWid)url+='&webapp_id='+_activeWid;
+ try{var r=await API.get(url);var posts=r?.posts||[];
   if(!posts.length){box.innerHTML='<div class="wfc-empty"><div style="font-size:32px;margin-bottom:6px">&#128221;</div>Noch keine Beitraege</div>';return;}
   box.innerHTML=posts.map(renderCard).join('');bindCardEvents(box);
  }catch(e){box.innerHTML='<div class="wfc-empty">Fehler beim Laden</div>';}
@@ -129,7 +138,6 @@ function renderCard(p){
 }
 function rSummary(rc,total){if(typeof REACTIONS==='undefined')return total;return Object.entries(rc).filter(function(e){return e[1]>0;}).sort(function(a,b){return b[1]-a[1];}).slice(0,3).map(function(e){return REACTIONS[e[0]]||'';}).join('')+' '+total;}
 
-/* v5.0: KEIN eigener Debounce — community-helpers v3.0 hat eigenen */
 function bindCardEvents(container){
  if(typeof bindSharedPostEvents==='function')bindSharedPostEvents(container,loadCards,false);
  container.querySelectorAll('.comment-toggle').forEach(function(b){b.addEventListener('click',async function(){
