@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — AiService v2.2 (Auto-Fallback + getAgent)
- * v2.2: getAgent() + getAvailableModels() hinzugefuegt
+ * glulando.de — AiService v2.3 (Robust Fallback)
+ * v2.3: FIX — Fallback bei ALLEN Fehlern, nicht nur Quota
+ *       Jeder Provider wird versucht bevor aufgegeben wird
+ * v2.2: getAgent() + getAvailableModels()
  * v2.1: Automatischer Fallback bei Quota/Rate-Limit-Fehlern
- * Unterstuetzt: Gemini, OpenAI, Anthropic Claude
  */
 
 namespace Glulando\Services;
@@ -33,9 +34,6 @@ class AiService
         return $this->db->queryOne("SELECT * FROM webapp_ai_settings WHERE webapp_id = ?", [$wid]);
     }
 
-    /**
-     * Agent aus ai_agents laden (webapp-spezifisch hat Vorrang vor global)
-     */
     public function getAgent(string $agentKey, int $webappId): ?object
     {
         return $this->db->queryOne(
@@ -44,9 +42,6 @@ class AiService
         );
     }
 
-    /**
-     * Verfuegbare Modelle basierend auf konfigurierten API-Keys
-     */
     public function getAvailableModels(int $wid): array
     {
         $keys = AiKeyResolver::resolve($wid);
@@ -66,13 +61,11 @@ class AiService
         return $models;
     }
 
-    /* ── Chat mit Auto-Fallback ──────────────────────────────── */
+    /* ── Chat mit robustem Fallback ──────────────────────────── */
 
     public function chat(string $systemPrompt, array $messages, string $model, int $wid, float $temp = 0.7, int $maxTokens = 1500): array
     {
         $keys = AiKeyResolver::resolve($wid);
-
-        // Primaerer Provider + Fallback-Kette aufbauen
         $chain = $this->buildProviderChain($model, $keys);
 
         if (empty($chain)) {
@@ -83,26 +76,21 @@ class AiService
         foreach ($chain as $provider) {
             try {
                 return $this->callProvider($provider['type'], $systemPrompt, $messages, $provider['model'], $provider['key'], $temp, $maxTokens);
-            } catch (\RuntimeException $e) {
+            } catch (\Throwable $e) {
                 $lastError = $e->getMessage();
-                // Quota/Rate-Limit -> naechsten Provider versuchen
-                if ($this->isRetryableError($lastError)) {
-                    error_log("[AiService] {$provider['type']}/{$provider['model']} failed (quota), trying next: {$lastError}");
-                    continue;
-                }
-                // Anderer Fehler -> direkt werfen
-                throw $e;
+                /* v2.3: IMMER naechsten Provider versuchen, nicht nur bei Quota */
+                error_log("[AiService] {$provider['type']}/{$provider['model']} failed: {$lastError}");
+                continue;
             }
         }
 
-        throw new \RuntimeException('Alle KI-Provider fehlgeschlagen. Letzter Fehler: ' . $lastError);
+        throw new \RuntimeException('Alle KI-Provider fehlgeschlagen. Letzter: ' . $lastError);
     }
 
     private function buildProviderChain(string $model, object $keys): array
     {
         $chain = [];
 
-        // 1. Angefordertes Model
         if (str_starts_with($model, 'gemini') && !empty($keys->gemini_api_key)) {
             $chain[] = ['type' => 'gemini', 'model' => $model, 'key' => $keys->gemini_api_key];
         } elseif (str_starts_with($model, 'claude') && !empty($keys->claude_api_key)) {
@@ -111,7 +99,6 @@ class AiService
             $chain[] = ['type' => 'openai', 'model' => $model, 'key' => $keys->openai_api_key];
         }
 
-        // 2. Fallbacks (andere Provider die nicht schon in der Chain sind)
         $usedTypes = array_column($chain, 'type');
 
         if (!in_array('openai', $usedTypes) && !empty($keys->openai_api_key)) {
@@ -127,16 +114,6 @@ class AiService
         return $chain;
     }
 
-    private function isRetryableError(string $msg): bool
-    {
-        $patterns = ['quota', 'rate limit', 'rate_limit', 'exceeded', 'too many requests', '429', 'overloaded', 'capacity'];
-        $lower = strtolower($msg);
-        foreach ($patterns as $p) {
-            if (str_contains($lower, $p)) return true;
-        }
-        return false;
-    }
-
     private function callProvider(string $type, string $system, array $messages, string $model, string $key, float $temp, int $max): array
     {
         return match ($type) {
@@ -146,8 +123,6 @@ class AiService
             default  => throw new \RuntimeException("Unbekannter Provider: {$type}"),
         };
     }
-
-    /* ── Gemini ──────────────────────────────────────────────── */
 
     private function callGemini(string $system, array $messages, string $model, string $key, float $temp, int $max): array
     {
@@ -166,13 +141,11 @@ class AiService
         $data = json_decode($body, true);
 
         if (empty($data['candidates'][0]['content']['parts'][0]['text'])) {
-            throw new \RuntimeException('Gemini: ' . ($data['error']['message'] ?? 'Keine Antwort'));
+            throw new \RuntimeException('Gemini: ' . ($data['error']['message'] ?? json_encode($data['candidates'][0]['finishReason'] ?? 'Keine Antwort')));
         }
         $tokens = ($data['usageMetadata']['promptTokenCount'] ?? 0) + ($data['usageMetadata']['candidatesTokenCount'] ?? 0);
         return ['content' => $data['candidates'][0]['content']['parts'][0]['text'], 'model' => $model, 'tokens_used' => $tokens];
     }
-
-    /* ── Claude ──────────────────────────────────────────────── */
 
     private function callClaude(string $system, array $messages, string $model, string $key, float $temp, int $max): array
     {
@@ -196,8 +169,6 @@ class AiService
         return ['content' => $text, 'model' => $data['model'] ?? $model, 'tokens_used' => $tokens];
     }
 
-    /* ── OpenAI ──────────────────────────────────────────────── */
-
     private function callOpenAI(string $system, array $messages, string $model, string $key, float $temp, int $max): array
     {
         $msgs = [['role' => 'system', 'content' => $system]];
@@ -217,8 +188,6 @@ class AiService
         return ['content' => $text, 'model' => $data['model'] ?? $model, 'tokens_used' => $tokens];
     }
 
-    /* ── cURL ────────────────────────────────────────────────── */
-
     private function curlPost(string $url, array $payload, array $headers = []): string
     {
         if (empty($headers)) $headers = ['Content-Type: application/json'];
@@ -236,8 +205,6 @@ class AiService
         if ($code >= 500) throw new \RuntimeException('API HTTP ' . $code);
         return $body;
     }
-
-    /* ── Chat History + Save ─────────────────────────────────── */
 
     public function getChatHistory(int $webappId, int $userId, string $agentKey, int $limit = 20): array
     {
