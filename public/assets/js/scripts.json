@@ -1,5 +1,5 @@
 {
-  "version": "20260324-v624",
+  "version": "20260325-v625",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -17,6 +17,7 @@
     "impersonate-pickup.js",
     "push-notifications.js",
     "member-sidebar-minimal.js",
+    "member-dashboard-wa.js",
     "member-branding.js",
     "member-enhancements.js",
     "member-engagement.js",
