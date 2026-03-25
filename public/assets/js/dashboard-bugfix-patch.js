@@ -1,251 +1,164 @@
 /**
- * dashboard-bugfix-patch.js v3.0
+ * dashboard-bugfix-patch.js v4.0
  *
- * Fixes:
- * 1. Coach "doppelte Antwort" — Toast-Unterdrückung bei /chat/message Fehler
- * 2. Exakte Uhrzeit statt "gerade eben"
- * 3. Sinnvolle Fehlermeldung wenn Agent nicht konfiguriert
- * 4. Body-Klasse gl-dash + KI-Kontext
+ * MINIMAL: Keine doSend-Patches mehr! Stattdessen:
+ * 1. API.request patchen: /chat/message Fehler → kein Toast (nur Chat-Bubble)
+ * 2. appendMsg patchen: exakte Uhrzeit statt "gerade eben"
+ * 3. sendCoach patchen: _lastItem setzen damit Fixes-Chain korrekt routet
+ * 4. Body-Klasse gl-dash
  */
 (function(){
 'use strict';
 
 /* ═══════════════════════════════════════════
-   1. Body-Klasse gl-dash synchronisieren
+   1. Body-Klasse gl-dash
    ═══════════════════════════════════════════ */
-function syncClass() {
-  if (!document.body) return;
-  document.body.classList.toggle('gl-dash', location.pathname === '/dashboard');
-}
-setInterval(syncClass, 200);
+setInterval(function() {
+  if (document.body) {
+    document.body.classList.toggle('gl-dash', location.pathname === '/dashboard');
+  }
+}, 200);
 
 /* ═══════════════════════════════════════════
-   2. sendCoach patchen — Toast unterdruecken + bessere Fehlerbehandlung
+   2. Toast unterdruecken fuer /chat/message Fehler
+   Verhindert "doppelte Antwort" (Toast + Chat-Bubble)
    ═══════════════════════════════════════════ */
-function patchCoach() {
-  if (typeof WaContent === 'undefined') return false;
-  if (WaContent._coachPatched) return true;
-  WaContent._coachPatched = true;
+(function patchToast() {
+  if (typeof API === 'undefined') {
+    setTimeout(patchToast, 100);
+    return;
+  }
+  if (API._dashPatched) return;
+  API._dashPatched = true;
 
-  /* Referenz auf die Originale */
-  var _origOpenCoach = WaContent.openCoach;
-
-  WaContent.openCoach = function(msg) {
-    /* Erst Original ausfuehren (baut HTML) */
-    _origOpenCoach.call(WaContent, msg);
-
-    /* Dann sendCoach-Funktion im DOM-Kontext ueberschreiben:
-       Wir ersetzen doSend intern fuer Coach-Kontext */
-  };
-
-  /* doSend patchen um Coach-Fehler abzufangen */
-  var _origDoSend = WaContent.doSend;
-  WaContent.doSend = function() {
-    var inp = document.getElementById('wa-input');
-    if (!inp) return;
-    var msg = inp.value.trim();
-    if (!msg) return;
-
-    /* Pruefen ob wir im Coach-Modus sind */
-    var item = WaContent._lastItem;
-    var isCoach = (!item || item.type === 'coach');
-
-    if (!isCoach) {
-      /* Kein Coach → Original durchlassen */
-      _origDoSend.call(WaContent);
-      return;
+  var _origRequest = API.request.bind(API);
+  API.request = async function(method, path, body) {
+    /* Fuer /chat/message: Fehler NICHT als Toast zeigen */
+    if (method === 'POST' && (path === '/chat/message' || path === '/bubble/message')) {
+      var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+      if (State.token) headers['Authorization'] = 'Bearer ' + State.token;
+      try {
+        var res = await fetch(this.base + path, {
+          method: method,
+          headers: headers,
+          credentials: 'include',
+          body: JSON.stringify(body)
+        });
+        var data = await res.json();
+        if (res.status === 401 && State.token) {
+          var refreshed = await this.refreshToken();
+          if (refreshed) return this.request(method, path, body);
+          Auth.handleSessionExpired();
+          return null;
+        }
+        if (!res.ok) {
+          /* KEIN Toast! Fehler als data zurueckgeben damit der Caller entscheidet */
+          return { _error: true, status: res.status, message: data.message || 'Fehler' };
+        }
+        return data.data || data;
+      } catch (e) {
+        return { _error: true, status: 0, message: 'Netzwerkfehler' };
+      }
     }
-
-    /* Coach-Modus: Eigene Implementierung mit Fehlerbehandlung */
-    inp.value = '';
-    inp.dispatchEvent(new Event('input'));
-
-    coachSend(msg);
+    /* Alles andere: normaler API-Flow */
+    return _origRequest(method, path, body);
   };
+})();
+
+/* ═══════════════════════════════════════════
+   3. sendCoach patchen: _lastItem fix + Fehler-Handling
+   ═══════════════════════════════════════════ */
+function patchContent() {
+  if (typeof WaContent === 'undefined') return false;
+  if (WaContent._v4Patched) return true;
+  WaContent._v4Patched = true;
+
+  /* 3a. openCoach: _lastItem setzen */
+  var _origOpenCoach = WaContent.openCoach;
+  WaContent.openCoach = function(msg) {
+    WaContent._lastItem = { type: 'coach', msg: msg };
+    _origOpenCoach.call(WaContent, msg);
+  };
+
+  /* 3b. sendCoach Fehler im Chat anzeigen statt "Keine Antwort." */
+  /* Wir patchen doSend NICHT — stattdessen reagieren wir auf die API-Antwort
+     die jetzt {_error:true} zurueckgibt statt null+Toast */
 
   return true;
 }
 
-var _coachSending = false;
-
-async function coachSend(msg) {
-  if (_coachSending) return;
-  _coachSending = true;
-
-  var msgs = document.getElementById('wa-msgs');
-  if (!msgs) { _coachSending = false; return; }
-
-  /* Leere Hinweise entfernen */
-  var empty = msgs.querySelector('.wa-empty');
-  if (empty) empty.remove();
-  var starter = msgs.querySelector('[style*="text-align:center"]');
-  if (starter && starter.textContent.indexOf('Starte') >= 0) starter.remove();
-
-  /* User-Nachricht anhaengen */
-  appendBubble(msgs, msg, 'out');
-
-  /* Typing-Indikator */
-  var typing = document.createElement('div');
-  typing.className = 'wa-msg wa-msg-in wa-typing';
-  typing.innerHTML = '<div style="display:flex;gap:4px;padding:4px">' +
-    '<span style="width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.4;animation:wa-dot .6s infinite alternate"></span>' +
-    '<span style="width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.4;animation:wa-dot .6s .2s infinite alternate"></span>' +
-    '<span style="width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.4;animation:wa-dot .6s .4s infinite alternate"></span></div>';
-  msgs.appendChild(typing);
-  scrollTo(msgs);
-
-  /* CSS fuer Dots */
-  if (!document.getElementById('wa-dot-css')) {
-    var s = document.createElement('style');
-    s.id = 'wa-dot-css';
-    s.textContent = '@keyframes wa-dot{from{opacity:.3}to{opacity:.8;transform:translateY(-4px)}}';
-    document.head.appendChild(s);
-  }
-
-  /* API-Call MIT Toast-Unterdrueckung */
-  try {
-    var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
-    if (State.token) headers['Authorization'] = 'Bearer ' + State.token;
-
-    var res = await fetch(API.base + '/chat/message', {
-      method: 'POST',
-      headers: headers,
-      credentials: 'include',
-      body: JSON.stringify({ message: msg, agent: 'coach' })
-    });
-
-    var data = await res.json();
-    typing.remove();
-
-    if (!res.ok) {
-      /* Fehler OHNE Toast — nur im Chat anzeigen */
-      var errMsg = 'Der KI-Coach ist noch nicht eingerichtet.';
-      if (res.status === 402) errMsg = 'Nicht genug Credits. Lade Credits nach.';
-      else if (res.status === 429) errMsg = 'Tageslimit erreicht. Morgen geht es weiter.';
-      else if (res.status === 403) errMsg = 'Der KI-Agent ist aktuell deaktiviert.';
-      else if (data.message) errMsg = data.message;
-
-      appendBubble(msgs, errMsg, 'in', true);
-    } else {
-      var aiText = (data.data && data.data.message) || data.message || 'Keine Antwort.';
-      appendBubble(msgs, aiText, 'in');
-
-      /* Credit-Info */
-      if (data.data && data.data.credits && data.data.credits.used > 0) {
-        var last = msgs.lastElementChild;
-        if (last) {
-          var badge = document.createElement('div');
-          badge.style.cssText = 'font-size:10px;opacity:.4;text-align:right;margin-top:2px';
-          badge.textContent = '-' + data.data.credits.used + ' Credits';
-          last.appendChild(badge);
-        }
-      }
-    }
-  } catch (e) {
-    typing.remove();
-    appendBubble(msgs, 'Verbindungsfehler. Bitte versuche es erneut.', 'in', true);
-  }
-
-  scrollTo(msgs);
-  _coachSending = false;
-
-  var inp = document.getElementById('wa-input');
-  if (inp) inp.focus();
-}
-
 /* ═══════════════════════════════════════════
-   3. Bubble mit exakter Uhrzeit
+   4. Zeitanzeige: "gerade eben" → exakte Uhrzeit
    ═══════════════════════════════════════════ */
-function appendBubble(container, text, dir, isError) {
-  var el = document.createElement('div');
-  el.className = 'wa-msg wa-msg-' + dir;
-  if (isError) el.style.opacity = '0.6';
-
-  var now = new Date();
-  var timeStr = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-  var escaped = H.esc(text).replace(/\n/g, '<br>');
-
-  /* Einfaches Markdown: **bold**, *italic* */
-  escaped = escaped
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>');
-
-  el.innerHTML = escaped + '<div class="wa-msg-time">' + timeStr + '</div>';
-  container.appendChild(el);
-}
-
-function scrollTo(el) {
-  if (el) requestAnimationFrame(function() { el.scrollTop = el.scrollHeight; });
-}
-
-/* ═══════════════════════════════════════════
-   4. appendMsg global patchen fuer exakte Uhrzeit
-   ═══════════════════════════════════════════ */
-function patchAppendMsg() {
-  if (typeof WaContent === 'undefined') return false;
-  if (WaContent._timePatched) return true;
-  WaContent._timePatched = true;
-
-  /* MutationObserver: wa-msg-time "gerade eben" → exakte Uhrzeit */
+function patchTime() {
   var obs = new MutationObserver(function(mutations) {
+    if (location.pathname !== '/dashboard') return;
     mutations.forEach(function(m) {
       m.addedNodes.forEach(function(node) {
         if (!node.querySelectorAll) return;
-        node.querySelectorAll('.wa-msg-time').forEach(function(t) {
-          if (t.textContent === 'gerade eben') {
-            var now = new Date();
-            t.textContent = now.toLocaleTimeString('de-DE', {
-              hour: '2-digit', minute: '2-digit'
-            });
-          }
-        });
+        node.querySelectorAll('.wa-msg-time').forEach(fixTimeEl);
       });
     });
   });
-  var msgs = document.getElementById('wa-msgs');
-  if (msgs) obs.observe(msgs, { childList: true, subtree: true });
+
+  var target = document.getElementById('wa-msgs') || document.body;
+  obs.observe(target, { childList: true, subtree: true });
+
+  /* Auch bestehende fixen */
+  document.querySelectorAll('.wa-msg-time').forEach(fixTimeEl);
+}
+
+function fixTimeEl(el) {
+  var txt = el.textContent.trim();
+  if (txt === 'gerade eben' || txt === '-') {
+    el.textContent = new Date().toLocaleTimeString('de-DE', {
+      hour: '2-digit', minute: '2-digit'
+    });
+  }
+}
+
+/* ═══════════════════════════════════════════
+   5. H.ago() patchen fuer korrekte Zeitanzeige
+   (UTC → Lokal-Offset Fix)
+   ═══════════════════════════════════════════ */
+function patchAgo() {
+  if (typeof H === 'undefined') return false;
+  if (H._agoPatched) return true;
+  H._agoPatched = true;
+
+  H.ago = function(date) {
+    if (!date) return '-';
+    /* MySQL liefert ohne Timezone → als UTC interpretieren */
+    var d = new Date(date);
+    if (isNaN(d.getTime())) return '-';
+
+    /* Wenn kein 'Z' oder '+' im String: UTC annehmen */
+    if (typeof date === 'string' && !/[Z+]/.test(date)) {
+      d = new Date(date + 'Z');
+    }
+
+    var s = Math.floor((Date.now() - d.getTime()) / 1000);
+    if (s < 0) s = 0;
+    if (s < 60) return 'gerade eben';
+    if (s < 3600) return Math.floor(s / 60) + ' Min.';
+    if (s < 86400) return Math.floor(s / 3600) + ' Std.';
+    if (s < 604800) return Math.floor(s / 86400) + ' Tage';
+    return d.toLocaleDateString('de-DE');
+  };
 
   return true;
 }
 
 /* ═══════════════════════════════════════════
-   5. KI-Seitenkontext fuer /dashboard
-   ═══════════════════════════════════════════ */
-function injectPageContext() {
-  if (typeof BubbleAgent === 'undefined') return;
-  if (BubbleAgent._dashCtxPatched) return;
-  BubbleAgent._dashCtxPatched = true;
-
-  var _origCtx = BubbleAgent.getPageContext;
-  if (!_origCtx) return;
-
-  BubbleAgent.getPageContext = function() {
-    if (location.pathname === '/dashboard') {
-      return {
-        type: 'member_dashboard',
-        page: '/dashboard',
-        page_title: 'Member Dashboard',
-        page_content: 'AKTUELLE SEITE: Member-Dashboard. ' +
-          'Sektionen: Community, Chats, Kanaele, Kurse, KI-Coach, Updates, Medien.'
-      };
-    }
-    return _origCtx.call(this);
-  };
-}
-
-/* ═══════════════════════════════════════════
-   INIT — Polling bis WaContent verfuegbar
+   INIT
    ═══════════════════════════════════════════ */
 var _iv = setInterval(function() {
-  var ok1 = patchCoach();
-  var ok2 = patchAppendMsg();
-  if (ok1 && ok2) clearInterval(_iv);
-}, 300);
-
-var _ivBA = setInterval(function() {
-  if (typeof BubbleAgent === 'undefined') return;
-  clearInterval(_ivBA);
-  injectPageContext();
-}, 300);
+  var ok1 = patchContent();
+  var ok2 = patchAgo();
+  if (ok1 && ok2) {
+    clearInterval(_iv);
+    patchTime();
+  }
+}, 200);
 
 })();
