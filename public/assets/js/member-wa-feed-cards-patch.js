@@ -1,5 +1,6 @@
 /**
- * member-wa-feed-cards-patch.js v2.0
+ * member-wa-feed-cards-patch.js v2.1
+ * v2.1: Fix compose toggle bug (CSS display vs inline style)
  * Card-Feed mit erweiterter Compose-Bar (Medien, Voice, KI)
  * Abhaengig von: member-wa-chat-patch.js, community-helpers.js
  */
@@ -41,10 +42,10 @@ function injectCSS(){
 .wfc-menu{display:flex;gap:2px}
 .wfc-menu button{background:none;border:none;cursor:pointer;padding:2px;color:#8696a0;font-size:14px;line-height:1}
 .wfc-empty{text-align:center;padding:40px 20px;opacity:.4}
-.wfc-comp-full{background:var(--bg-card,#fff);border-radius:12px;border:1px solid #e5e7eb;overflow:hidden;display:none}
+.wfc-comp-full{background:var(--bg-card,#fff);border-radius:12px;border:1px solid #e5e7eb;overflow:hidden}
 .wfc-comp-full textarea{width:100%;border:none;border-bottom:1px solid #e5e7eb;padding:12px 14px;font-size:14px;resize:vertical;min-height:70px;font-family:inherit;outline:none}
 .wfc-comp-toolbar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;flex-wrap:wrap;gap:6px}
-.wfc-comp-btns{display:flex;gap:4px}
+.wfc-comp-btns{display:flex;gap:4px;flex-wrap:wrap}
 .wfc-comp-btns label,.wfc-comp-btns button{display:flex;align-items:center;gap:4px;padding:5px 10px;border-radius:8px;border:none;background:#f3f4f6;cursor:pointer;font-size:12px;color:#374151;font-family:inherit;transition:background .15s}
 .wfc-comp-btns label:hover,.wfc-comp-btns button:hover{background:#e5e7eb}
 .wfc-comp-btns input[type=file]{display:none}
@@ -79,6 +80,8 @@ function patchWaContent(){
 
 var _mediaUrl=null,_mediaType=null;
 
+function isHidden(el){return !el||getComputedStyle(el).display==='none';}
+
 function openCardFeed(item){
  injectCSS();_mediaUrl=null;_mediaType=null;
  var ct=document.getElementById('wa-ct');if(!ct)return;
@@ -95,7 +98,7 @@ function openCardFeed(item){
     '<div style="flex:1"><div class="wfc-compose-text">&#9998; Neuen Beitrag erstellen</div><div class="wfc-compose-hint">Text, Bilder, Videos oder Sprachnachricht teilen</div></div>'+
     '<div class="wfc-compose-icons"><button title="Bild">&#128247;</button><button title="KI">&#10024;</button></div>'+
    '</div>'+
-   '<div class="wfc-comp-full" id="wfc-composer">'+
+   '<div class="wfc-comp-full" id="wfc-composer" style="display:none">'+
     '<textarea id="wfc-ta" placeholder="Was beschaeftigt dich gerade?" rows="3"></textarea>'+
     '<div class="wfc-media-prev" id="wfc-media-prev"><img id="wfc-prev-img"><video id="wfc-prev-vid" controls style="display:none"></video><button class="wfc-rm" id="wfc-rm-media">&#10005;</button></div>'+
     '<div class="wfc-comp-toolbar">'+
@@ -118,27 +121,27 @@ function openCardFeed(item){
 
  // Events
  document.getElementById('wa-back-btn')?.addEventListener('click',function(){document.getElementById('wa-shell')?.classList.remove('wa-show-ct');});
- document.getElementById('wfc-compose-btn')?.addEventListener('click',function(){var c=document.getElementById('wfc-composer');c.style.display=c.style.display==='none'?'block':'none';if(c.style.display==='block')document.getElementById('wfc-ta')?.focus();});
+
+ // v2.1 FIX: Use isHidden() instead of checking inline style
+ document.getElementById('wfc-compose-btn')?.addEventListener('click',function(){
+  var comp=document.getElementById('wfc-composer');
+  if(isHidden(comp)){comp.style.display='block';document.getElementById('wfc-ta')?.focus();}
+  else{comp.style.display='none';}
+ });
+
  document.getElementById('wfc-cancel')?.addEventListener('click',function(){document.getElementById('wfc-composer').style.display='none';resetMedia();});
  document.getElementById('wfc-ta').oninput=function(e){document.getElementById('wfc-char').textContent=e.target.value.length+'/5000';};
  document.getElementById('wfc-rm-media')?.addEventListener('click',resetMedia);
-
- // Image upload
  document.getElementById('wfc-img').onchange=function(e){uploadFile(e.target.files[0],'image','post');e.target.value='';};
- // Video upload
  document.getElementById('wfc-vid').onchange=function(e){uploadFile(e.target.files[0],'video','post_video');e.target.value='';};
- // Doc upload
  document.getElementById('wfc-doc').onchange=function(e){uploadFile(e.target.files[0],'document','post_document');e.target.value='';};
- // Voice
  document.getElementById('wfc-voice')?.addEventListener('click',startVoice);
- // KI
  document.getElementById('wfc-ai')?.addEventListener('click',async function(){
   var ta=document.getElementById('wfc-ta'),t=ta.value.trim();if(!t){Toast.error('Schreib zuerst etwas');return;}
   var btn=document.getElementById('wfc-ai');btn.disabled=true;btn.textContent='...';
   try{var r=await API.post('/community/improve-text',{text:t});if(r?.improved_text){ta.value=r.improved_text;ta.dispatchEvent(new Event('input'));Toast.success('Verbessert! ('+((r.credits_used)||1)+' Cr.)');}}catch(ex){Toast.error('KI-Fehler');}
   btn.disabled=false;btn.innerHTML='&#10024; KI';
  });
- // Send
  document.getElementById('wfc-send')?.addEventListener('click',async function(){
   var ta=document.getElementById('wfc-ta'),val=ta.value.trim();
   if(!val&&!_mediaUrl){Toast.error('Beitrag darf nicht leer sein');return;}
@@ -152,8 +155,7 @@ function openCardFeed(item){
 }
 
 async function uploadFile(file,type,purpose){
- if(!file)return;
- var maxMB=type==='video'?50:5;
+ if(!file)return;var maxMB=type==='video'?50:5;
  if(file.size>maxMB*1024*1024){Toast.error('Max '+maxMB+' MB');return;}
  Toast.info('Hochladen...');
  var fd=new FormData();fd.append('file',file);fd.append('purpose',purpose);
@@ -165,12 +167,10 @@ async function uploadFile(file,type,purpose){
 }
 
 function showPreview(type){
- var prev=document.getElementById('wfc-media-prev');if(!prev)return;
- prev.style.display='block';
+ var prev=document.getElementById('wfc-media-prev');if(!prev)return;prev.style.display='block';
  if(type==='video'){document.getElementById('wfc-prev-img').style.display='none';var v=document.getElementById('wfc-prev-vid');v.style.display='block';v.src=_mediaUrl;}
  else{document.getElementById('wfc-prev-vid').style.display='none';var im=document.getElementById('wfc-prev-img');im.style.display='block';im.src=_mediaUrl;}
 }
-
 function resetMedia(){_mediaUrl=null;_mediaType=null;var p=document.getElementById('wfc-media-prev');if(p)p.style.display='none';}
 
 function startVoice(){
@@ -184,9 +184,7 @@ function startVoice(){
   rec.ondataavailable=function(e){if(e.data.size>0)chunks.push(e.data);};
   rec.onstop=function(){stream.getTracks().forEach(function(t){t.stop();});
    btn.dataset.rec='';btn.innerHTML='&#127908; Voice';btn.style.color='';
-   var blob=new Blob(chunks,{type:'audio/webm'});
-   var file=new File([blob],'voice.webm',{type:'audio/webm'});
-   uploadFile(file,'voice','post_voice');
+   var blob=new Blob(chunks,{type:'audio/webm'});uploadFile(new File([blob],'voice.webm',{type:'audio/webm'}),'voice','post_voice');
   };
   rec.start();btn._stop=function(){rec.stop();};
  }).catch(function(){Toast.error('Mikrofon-Zugriff verweigert');btn.dataset.rec='';btn.innerHTML='&#127908; Voice';btn.style.color='';});
