@@ -1,6 +1,6 @@
 /**
- * member-wa-content.js v1.4 — WhatsApp Desktop Right Panel
- * v1.4: Expose doSend for input bar patch
+ * member-wa-content.js v1.5 — WhatsApp Desktop Right Panel
+ * v1.5: sendFeedPost uses reloadCurrent (WaChatRender), not old cards
  */
 (function(){
 var WaContent={},_sending=false,_ctx=null;
@@ -21,7 +21,6 @@ WaContent.openCoach=function(msg){
   '<div class="wa-ct-body" id="wa-msgs"></div>'+inputBar('Nachricht eingeben...');
  bindInput();loadCoachHistory().then(function(){if(msg)sendCoach(msg);});
 };
-/* Expose doSend for input bar patch */
 WaContent.doSend=function(){doSend();};
 WaContent.appendMedia=function(url,type){appendMedia(url,type);};
 
@@ -40,47 +39,12 @@ function openCommunityFeed(ct,item){
  ct.innerHTML='<div class="wa-ct-head">'+backBtn()+'<div class="wa-ct-head-av" style="border-radius:14px;background:'+col+'18">'+av+'</div><div class="wa-ct-head-info"><div class="wa-ct-head-name">'+H.esc(c.name)+'</div><div class="wa-ct-head-sub">'+(c.member_count||0)+' Mitglieder</div></div></div>'+
   '<div class="wa-ct-body" id="wa-msgs" style="padding:0"><div class="wa-empty">Lade Feed...</div></div>'+
   inputBar('Schreib etwas in '+H.esc(c.name)+'...');
- bindInput();loadCommunityFeed(c);
+ bindInput();
+ /* Don't render old cards — chat-patch will take over via WaContent.open override */
 }
 
-async function loadCommunityFeed(com){
- var box=document.getElementById('wa-msgs');if(!box)return;
- try{
-  var r=await API.get('/feed?limit=30');var posts=r?.posts||[];
-  if(!posts.length){box.innerHTML='<div style="text-align:center;padding:60px 20px"><div style="font-size:48px;margin-bottom:12px">&#128075;</div><div style="font-size:16px;font-weight:600">Willkommen!</div><div style="font-size:13px;opacity:.5;margin-top:4px">Schreib den ersten Beitrag.</div></div>';return;}
-  box.innerHTML='';var uid=State.user?.id;
-  posts.forEach(function(p){box.appendChild(buildFeedCard(p,uid));});
- }catch(e){box.innerHTML='<div class="wa-empty">Fehler beim Laden</div>';}
-}
-
-function buildFeedCard(p,uid){
- var isOwn=p.user_id==uid,text=p.content||'',collapsed=text.length>200;
- var card=document.createElement('div');card.className='wa-fc';card.dataset.pid=p.id;
- card.innerHTML=
-  '<div class="wa-fc-head"><div class="wa-fc-av">'+(p.avatar_url?'<img src="'+H.esc(p.avatar_url)+'">':H.initials(p))+'</div><div class="wa-fc-meta"><div class="wa-fc-name">'+H.esc(H.fullName(p))+'</div><div class="wa-fc-time">'+H.ago(p.created_at)+'</div></div>'+(isOwn?'<button class="wa-fc-menu" data-pid="'+p.id+'">&#8942;</button>':'')+'</div>'+
-  '<div class="wa-fc-text" data-full="'+H.esc(text)+'">'+H.esc(collapsed?text.substring(0,200)+'...':text).replace(/\n/g,'<br>')+'</div>'+
-  (collapsed?'<button class="wa-fc-more">Mehr anzeigen</button>':'')+
-  (p.image_url?'<img class="wa-fc-img" src="'+H.esc(p.image_url)+'">':'')+
-  '<div class="wa-fc-bar"><button class="wa-fc-btn wa-like-btn" data-pid="'+p.id+'"><span style="color:#e74c3c">&#9829;</span> '+(p.likes_count||0)+'</button><button class="wa-fc-btn wa-cmt-btn" data-pid="'+p.id+'">&#128172; '+(p.comments_count||0)+'</button><button class="wa-fc-btn">&#8599; Teilen</button></div>'+
-  '<div class="wa-fc-comments" id="cmt-'+p.id+'" style="display:none"></div>';
- var mb=card.querySelector('.wa-fc-more');if(mb)mb.onclick=function(){var t=card.querySelector('.wa-fc-text');t.innerHTML=H.esc(t.dataset.full).replace(/\n/g,'<br>');mb.remove();};
- card.querySelector('.wa-like-btn')?.addEventListener('click',async function(){await API.post('/posts/'+p.id+'/like');var e=card.querySelector('.wa-like-btn');p.likes_count=(p.likes_count||0)+1;e.innerHTML='<span style="color:#e74c3c">&#9829;</span> '+p.likes_count;});
- card.querySelector('.wa-cmt-btn')?.addEventListener('click',function(){toggleComments(p.id);});
- if(isOwn)card.querySelector('.wa-fc-menu')?.addEventListener('click',function(e){e.stopPropagation();showPostMenu(p,card);});
- return card;
-}
-
-function showPostMenu(p,card){var old=document.querySelector('.wa-fc-dropdown');if(old)old.remove();var dd=document.createElement('div');dd.className='wa-fc-dropdown';dd.innerHTML='<button data-act="edit">&#9998; Bearbeiten</button><button data-act="delete" style="color:#e74c3c">&#128465; L&ouml;schen</button>';card.querySelector('.wa-fc-head').appendChild(dd);dd.querySelector('[data-act="edit"]').onclick=function(){dd.remove();editPost(p,card);};dd.querySelector('[data-act="delete"]').onclick=async function(){dd.remove();if(!confirm('Post l\u00f6schen?'))return;await API.del('/posts/'+p.id);card.remove();Toast.success('Gel\u00f6scht');};setTimeout(function(){document.addEventListener('click',function rm(){dd.remove();document.removeEventListener('click',rm);},{once:true});},10);}
-
-function editPost(p,card){var tx=card.querySelector('.wa-fc-text'),orig=p.content||'';tx.innerHTML='<textarea style="width:100%;min-height:60px;border:1px solid #00a884;border-radius:8px;padding:8px;font-size:14px;resize:vertical;outline:none;font-family:inherit">'+H.esc(orig)+'</textarea><div style="display:flex;gap:6px;margin-top:6px"><button class="wa-fc-save" style="background:#00a884;color:#fff;border:none;padding:6px 16px;border-radius:16px;font-size:13px;cursor:pointer">Speichern</button><button class="wa-fc-cancel" style="background:none;border:1px solid #ddd;padding:6px 16px;border-radius:16px;font-size:13px;cursor:pointer">Abbrechen</button></div>';tx.querySelector('.wa-fc-cancel').onclick=function(){tx.innerHTML=H.esc(orig).replace(/\n/g,'<br>');};tx.querySelector('.wa-fc-save').onclick=async function(){var v=tx.querySelector('textarea').value.trim();if(!v)return;await API.patch('/posts/'+p.id,{content:v});p.content=v;tx.innerHTML=H.esc(v).replace(/\n/g,'<br>');Toast.success('Gespeichert');};}
-
-async function toggleComments(pid){var box=document.getElementById('cmt-'+pid);if(!box)return;if(box.style.display!=='none'){box.style.display='none';return;}box.style.display='block';box.innerHTML='<div style="padding:8px;opacity:.5;font-size:13px">Lade...</div>';try{var r=await API.get('/posts/'+pid+'/comments');var c=r?.comments||[];box.innerHTML='<div class="wa-fc-cmt-list">'+(c.length?c.map(function(x){return '<div class="wa-fc-cmt"><span class="wa-fc-cmt-name">'+H.esc(x.first_name||x.name||'Anonym')+'</span>'+H.esc(x.content)+'<span class="wa-fc-cmt-time">'+H.ago(x.created_at)+'</span></div>';}).join(''):'<div style="padding:8px;opacity:.4;font-size:13px">Keine Kommentare</div>')+'</div><div class="wa-fc-cmt-input"><input placeholder="Kommentar..." id="cmt-in-'+pid+'"><button data-pid="'+pid+'">&#10148;</button></div>';box.querySelector('button[data-pid]').onclick=async function(){var i=document.getElementById('cmt-in-'+pid);if(!i)return;var v=i.value.trim();if(!v)return;i.value='';await API.post('/posts/'+pid+'/comments',{content:v});toggleComments(pid);toggleComments(pid);};}catch(e){box.innerHTML='<div style="padding:8px;color:#e74c3c">Fehler</div>';}}
-
-function openChat(ct,item){ct.innerHTML=panelHead(item.ico,item.avatar,item.name,item.type==='room'?'Gruppe':'Online')+'<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>'+inputBar('Nachricht...');bindInput();loadChatMessages(item);}
-async function loadChatMessages(item){var m=document.getElementById('wa-msgs');if(!m)return;var raw=item.raw;if(!raw){m.innerHTML='<div class="wa-empty">Keine Daten</div>';return;}try{var r=await API.get((item.type==='room'?'/chat-rooms/':'/hub/channels/')+raw.id+'/messages');var items=r?.messages||[];if(!items.length){m.innerHTML='<div class="wa-empty">Schreib die erste Nachricht!</div>';return;}m.innerHTML='';var uid=State.user?.id;items.forEach(function(x){var d=(x.user_id==uid||x.sender_id==uid)?'out':'in';var el=document.createElement('div');el.className='wa-msg wa-msg-'+d;el.innerHTML=(d==='in'&&x.sender_name?'<div style="font-size:11px;color:#00a884;font-weight:600">'+H.esc(x.sender_name)+'</div>':'')+H.esc(x.content||x.message||'').replace(/\n/g,'<br>')+'<div class="wa-msg-time">'+H.ago(x.created_at)+'</div>';m.appendChild(el);});scrollBottom();}catch(e){m.innerHTML='<div class="wa-empty">Fehler</div>';}}
-
-function openSpace(ct,item){ct.innerHTML=panelHead(item.ico,null,item.name,item.raw?.description||'Space')+'<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>'+inputBar();bindInput();loadSpacePosts(item.raw);}
-async function loadSpacePosts(s){var m=document.getElementById('wa-msgs');if(!m)return;try{var r=await API.get('/spaces/'+s.id+'/posts?limit=30');var p=r?.posts||[];if(!p.length){m.innerHTML='<div class="wa-empty">Keine Beitr&auml;ge</div>';return;}m.innerHTML='';var uid=State.user?.id;p.forEach(function(x){var d=x.user_id==uid?'out':'in';var el=document.createElement('div');el.className='wa-msg wa-msg-'+d;el.innerHTML=(d==='in'?'<div style="font-size:11px;color:#00a884;font-weight:600">'+H.esc(H.fullName(x))+'</div>':'')+H.esc(x.content||'').replace(/\n/g,'<br>')+'<div class="wa-msg-time">'+H.ago(x.created_at)+'</div>';m.appendChild(el);});scrollBottom();}catch(e){m.innerHTML='<div class="wa-empty">Fehler</div>';}}
+function openChat(ct,item){ct.innerHTML=panelHead(item.ico,item.avatar,item.name,item.type==='room'?'Gruppe':'Online')+'<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>'+inputBar('Nachricht...');bindInput();}
+function openSpace(ct,item){ct.innerHTML=panelHead(item.ico,null,item.name,item.raw?.description||'Space')+'<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>'+inputBar();bindInput();}
 function openCourse(ct,item){var c=item.raw;ct.innerHTML=panelHead(item.ico,c?.thumbnail_url,item.name,(c?.video_count||0)+' Videos')+'<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>';bindBack();API.get('/courses/'+c.id).then(function(r){var l=r?.lessons||r?.videos||[];var m=document.getElementById('wa-msgs');if(!m)return;if(!l.length){m.innerHTML='<div style="text-align:center;padding:30px"><a href="/courses/'+c.id+'" data-link style="color:#00a884;font-weight:600">Kurs &ouml;ffnen</a></div>';return;}m.innerHTML='<div style="padding:8px">'+l.map(function(x,i){var d=x.completed||x.watched;return '<div style="display:flex;align-items:center;gap:12px;padding:10px;border-radius:10px;margin-bottom:4px;background:'+(d?'rgba(0,168,132,.06)':'#f0f2f5')+';cursor:pointer" onclick="Router.navigate(\'/courses/'+c.id+'\')"><div style="width:32px;height:32px;border-radius:50%;background:'+(d?'#00a884':'#dfe5e7')+';color:'+(d?'#fff':'#54656f')+';display:flex;align-items:center;justify-content:center;font-size:14px">'+(d?'&#10003;':(i+1))+'</div><div style="flex:1"><div style="font-weight:600;font-size:14px">'+H.esc(x.title||'Lektion '+(i+1))+'</div></div></div>';}).join('')+'</div>';}).catch(function(){});}
 async function loadCoachHistory(){var m=document.getElementById('wa-msgs');if(!m)return;try{var r=await API.get('/chat/history');var items=r?.messages||[];if(!items.length){m.innerHTML='<div style="text-align:center;padding:40px;opacity:.4"><div style="font-size:48px;margin-bottom:8px">&#129302;</div><div>Starte eine Unterhaltung!</div></div>';return;}m.innerHTML='';items.forEach(function(x){appendMsg(x.content,x.role==='user'?'out':'in',false);});scrollBottom();}catch(e){m.innerHTML='<div class="wa-empty">Fehler</div>';}}
 
@@ -88,10 +52,24 @@ function bindInput(){bindBack();var i=document.getElementById('wa-input'),b=docu
 function bindBack(){document.getElementById('wa-back-btn')?.addEventListener('click',function(){document.getElementById('wa-shell')?.classList.remove('wa-show-ct');});}
 function doSend(){var i=document.getElementById('wa-input');if(!i)return;var m=i.value.trim();if(!m||_sending)return;i.value='';i.dispatchEvent(new Event('input'));if(!_ctx||_ctx.type==='coach')sendCoach(m);else if(_ctx.type==='room')sendRoom(m);else if(_ctx.type==='channel')sendChannel(m);else if(_ctx.type==='space')sendSpacePost(m);else if(_ctx.type==='community')sendFeedPost(m);else sendCoach(m);}
 async function sendCoach(m){if(_sending)return;_sending=true;appendMsg(m,'out');appendTyping();try{var r=await API.post('/chat/message',{message:m,agent_type:'coach'});removeTyping();appendMsg(r?.response||'Keine Antwort.','in');}catch(e){removeTyping();appendMsg('Fehler.','in');}_sending=false;focusInput();}
-async function sendRoom(m){if(_sending)return;_sending=true;appendMsg(m,'out');try{await API.post('/chat-rooms/'+_ctx.raw.id+'/messages',{message:m});}catch(e){}_sending=false;focusInput();}
+async function sendRoom(m){if(_sending)return;_sending=true;appendMsg(m,'out');try{await API.post('/chat-rooms/'+_ctx.raw.id+'/messages',{content:m,message_type:'text'});}catch(e){}_sending=false;focusInput();}
 async function sendChannel(m){if(_sending)return;_sending=true;appendMsg(m,'out');try{await API.post('/hub/channels/'+_ctx.raw.id+'/messages',{content:m});}catch(e){}_sending=false;focusInput();}
 async function sendSpacePost(m){if(_sending)return;_sending=true;appendMsg(m,'out');try{await API.post('/spaces/'+_ctx.raw.id+'/posts',{content:m});}catch(e){}_sending=false;focusInput();}
-async function sendFeedPost(m){if(_sending)return;_sending=true;try{await API.post('/posts',{content:m});Toast.success('Gepostet!');loadCommunityFeed(_ctx.raw);}catch(e){Toast.error('Fehler');}_sending=false;focusInput();}
+
+/* KEY FIX: After posting, use reloadCurrent (WaChatRender) not old card renderer */
+async function sendFeedPost(m){
+ if(_sending)return;_sending=true;
+ try{
+  await API.post('/posts',{content:m});
+  Toast.success('Gepostet!');
+  /* Use reloadCurrent which renders via WaChatRender (chat bubbles) */
+  setTimeout(function(){
+   if(WaContent.reloadCurrent)WaContent.reloadCurrent();
+  },400);
+ }catch(e){Toast.error('Fehler');}
+ _sending=false;focusInput();
+}
+
 function focusInput(){var i=document.getElementById('wa-input');if(i)i.focus();}
 
 function appendMsg(t,d,s){var m=document.getElementById('wa-msgs');if(!m)return;var e=m.querySelector('.wa-empty');if(e)e.remove();var el=document.createElement('div');el.className='wa-msg wa-msg-'+d;el.innerHTML=H.esc(t).replace(/\n/g,'<br>')+'<div class="wa-msg-time">gerade eben</div>';m.appendChild(el);if(s!==false)scrollBottom();}
