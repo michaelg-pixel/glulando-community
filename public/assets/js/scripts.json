@@ -1,5 +1,5 @@
 {
-  "version": "20260325-v649",
+  "version": "20260325-v650",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
