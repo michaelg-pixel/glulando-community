@@ -13,23 +13,23 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/chat-v3-ui.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/sidebar-autopin.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/mobile-bottom-fix.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/mobile-responsive-patch.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/admin-home-communities.css?v=20260325-v145">
-    <link rel="stylesheet" href="/assets/css/member-dashboard-mobile.css?v=20260325-v145">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/chat-v3-ui.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/sidebar-autopin.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/mobile-bottom-fix.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/mobile-responsive-patch.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/admin-home-communities.css?v=20260325-v146">
+    <link rel="stylesheet" href="/assets/css/member-dashboard-mobile.css?v=20260325-v146">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -53,6 +53,9 @@
         .flex-row-reverse{flex-direction:row-reverse;}
         body.ah-active #ba-back-btn,
         body.ah-active #ah-back-btn{display:none!important;visibility:hidden!important;width:0!important;height:0!important;overflow:hidden!important;position:absolute!important;left:-9999px!important;pointer-events:none!important;}
+        /* v146: Member Home-Button Hide + Compose pointer-events fix */
+        body.gl-member #ah-back-btn{display:none!important;}
+        .wfc-compose,.wfc-compose *{pointer-events:auto!important;}
     </style>
     <script>
     (function(){
@@ -87,6 +90,50 @@
                 });
             })
             .catch(function(err){ console.error('Script-Manifest konnte nicht geladen werden:', err); });
+    })();
+    </script>
+    <script>
+    /* INLINE FIX v146: Home-Button hide fuer Members + Compose-Toggle */
+    (function(){
+        setInterval(function(){
+            if(typeof State==='undefined'||!State.user)return;
+            var role=State.user.role;
+            var isMember=role!=='admin'&&role!=='superadmin';
+
+            /* Body-Klasse fuer CSS */
+            document.body.classList.toggle('gl-member',isMember);
+
+            if(location.pathname!=='/dashboard')return;
+
+            /* 1) Home-Button: ALLES mit "Home" im Text entfernen fuer Members */
+            if(isMember){
+                document.querySelectorAll('#ah-back-btn').forEach(function(el){el.remove();});
+                document.querySelectorAll('button,a').forEach(function(el){
+                    if(el.closest('.wa-shell')||el.closest('.wfc-card')||el.closest('.wfc-comp-full'))return;
+                    var t=el.textContent.trim();
+                    if(t==='Home'||t.indexOf('Home')===0||t.indexOf('KI-Home')>=0){
+                        el.style.display='none';
+                    }
+                });
+            }
+
+            /* 2) Compose: sicherstellen dass #wfc-compose-btn klickbar ist */
+            var btn=document.getElementById('wfc-compose-btn');
+            if(btn&&!btn.dataset.inlineFix){
+                btn.dataset.inlineFix='1';
+                btn.addEventListener('click',function(e){
+                    e.preventDefault();
+                    var comp=document.getElementById('wfc-composer');
+                    if(!comp)return;
+                    var isOpen=comp.style.display==='block';
+                    comp.style.display=isOpen?'none':'block';
+                    if(!isOpen){
+                        var ta=document.getElementById('wfc-ta');
+                        if(ta)setTimeout(function(){ta.focus();},50);
+                    }
+                });
+            }
+        },250);
     })();
     </script>
 </body>
