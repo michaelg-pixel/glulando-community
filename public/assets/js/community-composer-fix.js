@@ -1,134 +1,120 @@
 /**
- * community-composer-fix.js v1.0
- * Fixes: Upload-Endpoint (/upload/image statt /admin/upload/image)
- * + Medien-Vorschau mit Thumbnail + Loeschen im Composer
- * Abhaengig von: community-feed-cards.js
+ * community-composer-fix.js v2.0
+ * Fix: Upload-Endpoint + Medien-Vorschau Thumbnail + Loeschen
+ * Strategie: .onchange/.onclick direkt ueberschreiben (kein cloneNode)
+ * + Delay damit Original-Handler zuerst gesetzt wird
+ * Abhaengig von: community-feed-cards.js, community-wa-feed.js
  */
 (function(){
 'use strict';
 
-/* Richtiger Upload-Endpoint fuer alle Rollen */
-function uploadEndpoint(purpose){
-    if(purpose === 'post_video') return API.base + '/upload/media';
-    return API.base + '/upload/image';
-}
+var _lastPatchId = 0;
 
-/* Medien-Preview mit Thumbnail + Loeschen */
-function showMediaPreview(container, url, type){
+/* Thumbnail-Preview rendern */
+function showThumb(container, url, type, onRemove){
     if(!container) return;
     container.innerHTML = '';
-    container.style.display = 'flex';
-    container.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;';
+    container.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding:8px;background:var(--bg-hover,rgba(0,0,0,.04));border-radius:10px;';
 
-    var item = document.createElement('div');
-    item.style.cssText = 'position:relative;display:inline-block;border-radius:10px;overflow:hidden;border:1px solid var(--border);';
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'position:relative;display:inline-block;border-radius:8px;overflow:hidden;border:1px solid var(--border);';
 
     if(type === 'video'){
-        var vid = document.createElement('video');
-        vid.src = url; vid.controls = true; vid.muted = true;
-        vid.style.cssText = 'height:100px;max-width:160px;display:block;border-radius:10px;object-fit:cover;';
-        item.appendChild(vid);
+        var v = document.createElement('video');
+        v.src = url; v.controls = true; v.muted = true;
+        v.style.cssText = 'height:90px;max-width:150px;display:block;object-fit:cover;';
+        wrap.appendChild(v);
     } else {
-        var img = document.createElement('img');
-        img.src = url; img.loading = 'lazy';
-        img.style.cssText = 'height:100px;max-width:160px;display:block;border-radius:10px;object-fit:cover;cursor:zoom-in;';
-        img.onclick = function(){ window.open(url, '_blank'); };
-        item.appendChild(img);
+        var im = document.createElement('img');
+        im.src = url; im.loading = 'lazy';
+        im.style.cssText = 'height:90px;max-width:150px;display:block;object-fit:cover;';
+        wrap.appendChild(im);
     }
 
     var del = document.createElement('button');
-    del.innerHTML = '&#x2715;';
+    del.textContent = '\u2715';
     del.title = 'Entfernen';
-    del.style.cssText = 'position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;border:none;cursor:pointer;font-size:11px;display:flex;align-items:center;justify-content:center;line-height:1;';
-    del.className = 'cf-media-del';
-    item.appendChild(del);
+    del.style.cssText = 'position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.7);color:#fff;border:none;cursor:pointer;font-size:11px;display:flex;align-items:center;justify-content:center;';
+    del.onclick = function(e){
+        e.preventDefault(); e.stopPropagation();
+        container.innerHTML = '';
+        container.style.display = 'none';
+        if(typeof onRemove === 'function') onRemove();
+    };
+    wrap.appendChild(del);
 
-    var label = document.createElement('div');
-    label.style.cssText = 'position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.5);color:#fff;font-size:10px;padding:2px 6px;text-align:center;';
-    label.textContent = type === 'video' ? 'Video' : 'Bild';
-    item.appendChild(label);
+    var lbl = document.createElement('div');
+    lbl.style.cssText = 'position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.55);color:#fff;font-size:10px;padding:2px 6px;text-align:center;';
+    lbl.textContent = type === 'video' ? 'Video' : 'Bild';
+    wrap.appendChild(lbl);
 
-    container.appendChild(item);
+    container.appendChild(wrap);
 }
 
-/* Upload-Handler patchen bei Card Feed */
-function patchCardFeedComposer(){
-    var imgInput = document.getElementById('cf-img-input');
-    if(!imgInput || imgInput.dataset.patched) return;
-    imgInput.dataset.patched = '1';
+/* Upload ausfuehren */
+async function doUpload(file, purpose){
+    var endpoint = purpose === 'post_video'
+        ? API.base + '/upload/media'
+        : API.base + '/upload/image';
 
-    /* Alten Handler entfernen, neuen setzen */
-    var newInput = imgInput.cloneNode(true);
-    imgInput.parentNode.replaceChild(newInput, imgInput);
-    newInput.dataset.patched = '1';
+    var fd = new FormData();
+    fd.append('file', file);
+    fd.append('purpose', purpose || 'post');
 
-    newInput.addEventListener('change', async function(e){
+    var res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + State.token },
+        credentials: 'include',
+        body: fd
+    });
+    var d = await res.json();
+    if(res.ok && d.data && d.data.url) return d.data.url;
+    throw new Error(d.message || 'Upload fehlgeschlagen');
+}
+
+/* ══ Card Feed Patch ══ */
+function patchCardFeed(){
+    var inp = document.getElementById('cf-img-input');
+    var sendBtn = document.getElementById('cf-send');
+    if(!inp || !sendBtn) return;
+
+    /* Schon gepatcht? (Eindeutige ID pro Render-Zyklus) */
+    var uid = inp.closest('.cf-wrap')?.dataset?.patchId;
+    if(uid && uid === String(_lastPatchId)) return;
+    if(inp.closest('.cf-wrap')) inp.closest('.cf-wrap').dataset.patchId = String(++_lastPatchId);
+
+    var mediaUrl = null;
+    var mediaType = null;
+
+    /* Upload-Handler ueberschreiben */
+    inp.onchange = async function(e){
         var file = e.target.files[0];
         if(!file) return;
         if(file.size > 5*1024*1024){ Toast.error('Max 5 MB'); return; }
-
         Toast.info('Bild wird hochgeladen...');
-        var fd = new FormData();
-        fd.append('file', file);
-        fd.append('purpose', 'post');
-
         try {
-            var res = await fetch(uploadEndpoint('post'), {
-                method: 'POST',
-                headers: { 'Authorization': 'Bearer ' + State.token },
-                credentials: 'include',
-                body: fd
+            var url = await doUpload(file, 'post');
+            mediaUrl = url;
+            mediaType = 'image';
+            var prev = document.getElementById('cf-media-prev');
+            showThumb(prev, url, 'image', function(){
+                mediaUrl = null; mediaType = null;
             });
-            var d = await res.json();
-            if(res.ok && d.data && d.data.url){
-                /* mediaUrl in uebergeordnetem Scope setzen */
-                window.__cfMediaUrl = d.data.url;
-                window.__cfMediaType = 'image';
-                var prev = document.getElementById('cf-media-prev');
-                showMediaPreview(prev, d.data.url, 'image');
-                bindDeleteBtn(prev);
-                Toast.success('Bereit!');
-            } else {
-                Toast.error(d.message || 'Upload fehlgeschlagen');
-            }
-        } catch(err){ Toast.error('Upload-Fehler'); }
+            Toast.success('Bereit!');
+        } catch(err){
+            Toast.error(err.message || 'Upload-Fehler');
+        }
         e.target.value = '';
-    });
-}
+    };
 
-function bindDeleteBtn(prev){
-    if(!prev) return;
-    prev.querySelectorAll('.cf-media-del').forEach(function(btn){
-        btn.onclick = function(e){
-            e.stopPropagation();
-            window.__cfMediaUrl = null;
-            window.__cfMediaType = null;
-            prev.innerHTML = '';
-            prev.style.display = 'none';
-            Toast.info('Medien entfernt');
-        };
-    });
-}
-
-/* Submit patchen um __cfMediaUrl zu verwenden */
-function patchCardFeedSubmit(){
-    var btn = document.getElementById('cf-send');
-    if(!btn || btn.dataset.patched) return;
-    btn.dataset.patched = '1';
-
-    var newBtn = btn.cloneNode(true);
-    btn.parentNode.replaceChild(newBtn, btn);
-    newBtn.dataset.patched = '1';
-    newBtn.id = 'cf-send';
-
-    newBtn.addEventListener('click', async function(){
-        var content = (document.getElementById('cf-post-ta')?.value || '').trim();
-        var mediaUrl = window.__cfMediaUrl;
-        var mediaType = window.__cfMediaType;
+    /* Submit-Handler ueberschreiben */
+    sendBtn.onclick = async function(){
+        var ta = document.getElementById('cf-post-ta');
+        var content = (ta?.value || '').trim();
         if(!content && !mediaUrl){ Toast.error('Beitrag darf nicht leer sein'); return; }
 
-        newBtn.disabled = true;
-        newBtn.textContent = '...';
+        sendBtn.disabled = true;
+        sendBtn.textContent = '...';
 
         var body = { content: content };
         if(mediaUrl){
@@ -139,87 +125,121 @@ function patchCardFeedSubmit(){
         var res = await API.post('/posts', body);
         if(res){
             Toast.success('Gepostet!');
-            var ta = document.getElementById('cf-post-ta');
             if(ta) ta.value = '';
             var chars = document.getElementById('cf-char');
             if(chars) chars.textContent = '0/5000';
-            window.__cfMediaUrl = null;
-            window.__cfMediaType = null;
+            mediaUrl = null; mediaType = null;
             var prev = document.getElementById('cf-media-prev');
             if(prev){ prev.innerHTML = ''; prev.style.display = 'none'; }
             var comp = document.getElementById('cf-composer-full');
             if(comp) comp.style.display = 'none';
-
-            /* Feed neuladen via Seiten-Refresh */
+            /* Feed neuladen */
             if(typeof Router !== 'undefined') Router.navigate('/feed', true);
         }
-        newBtn.disabled = false;
-        newBtn.textContent = 'Posten';
-    });
+        sendBtn.disabled = false;
+        sendBtn.textContent = 'Posten';
+    };
 }
 
-/* Auch fuer WA-Feed und Enhanced-Feed patchen */
-function patchWaFeedComposer(){
+/* ══ WA Feed Patch ══ */
+function patchWaFeed(){
     var inp = document.getElementById('wa-img-input');
-    if(!inp || inp.dataset.patched) return;
-    inp.dataset.patched = '1';
+    var sendBtn = document.getElementById('wa-send');
+    if(!inp || !sendBtn) return;
+    if(inp.dataset.cfFixed) return;
+    inp.dataset.cfFixed = '1';
 
-    var newInp = inp.cloneNode(true);
-    inp.parentNode.replaceChild(newInp, inp);
-    newInp.dataset.patched = '1';
-    newInp.id = 'wa-img-input';
+    var mediaUrl = null;
 
-    newInp.addEventListener('change', async function(e){
+    inp.onchange = async function(e){
         var file = e.target.files[0];
         if(!file) return;
         if(file.size > 5*1024*1024){ Toast.error('Max 5 MB'); return; }
-
-        var fd = new FormData();
-        fd.append('file', file);
-        fd.append('purpose', 'post');
         Toast.info('Hochladen...');
-
         try {
-            var res = await fetch(uploadEndpoint('post'), {
-                method: 'POST',
-                headers: { 'Authorization': 'Bearer ' + State.token },
-                credentials: 'include',
-                body: fd
+            var url = await doUpload(file, 'post');
+            mediaUrl = url;
+            var prev = document.getElementById('wa-media-prev');
+            showThumb(prev, url, 'image', function(){
+                mediaUrl = null;
             });
-            var d = await res.json();
-            if(res.ok && d.data && d.data.url){
-                window.__waMediaUrl = d.data.url;
-                var prev = document.getElementById('wa-media-prev');
-                if(prev){
-                    showMediaPreview(prev, d.data.url, 'image');
-                    prev.querySelectorAll('.cf-media-del').forEach(function(b){
-                        b.onclick = function(){
-                            window.__waMediaUrl = null;
-                            prev.innerHTML = '';
-                            prev.style.display = 'none';
-                        };
-                    });
-                }
-                Toast.success('Bereit!');
-            } else Toast.error('Upload fehlgeschlagen');
-        } catch(err){ Toast.error('Upload-Fehler'); }
+            Toast.success('Bereit!');
+        } catch(err){
+            Toast.error(err.message || 'Upload-Fehler');
+        }
         e.target.value = '';
-    });
+    };
+
+    /* WA Send ueberschreiben */
+    sendBtn.onclick = async function(){
+        var ta = document.getElementById('wa-post-ta');
+        var content = (ta?.value || '').trim();
+        if(!content && !mediaUrl){ Toast.error('Leer'); return; }
+        sendBtn.disabled = true;
+        var body = { content: content };
+        if(mediaUrl){ body.media_url = mediaUrl; body.media_type = 'image'; }
+        var res = await API.post('/posts', body);
+        if(res){
+            Toast.success('Gepostet!');
+            if(ta) ta.value = '';
+            var ch = document.getElementById('wa-char');
+            if(ch) ch.textContent = '0/5000';
+            mediaUrl = null;
+            var prev = document.getElementById('wa-media-prev');
+            if(prev){ prev.innerHTML = ''; prev.style.display = 'none'; }
+            var comp = document.getElementById('wa-composer');
+            if(comp) comp.classList.remove('open');
+            var fab = document.getElementById('wa-fab');
+            if(fab) fab.style.display = 'flex';
+            if(typeof Router !== 'undefined') Router.navigate('/feed', true);
+        }
+        sendBtn.disabled = false;
+    };
 }
 
-/* MutationObserver fuer alle Feed-Varianten */
-var obs = new MutationObserver(function(){
-    patchCardFeedComposer();
-    patchCardFeedSubmit();
-    patchWaFeedComposer();
-});
-obs.observe(document.body, { childList: true, subtree: true });
+/* ══ Enhanced Feed Patch ══ */
+function patchEnhancedFeed(){
+    var inp = document.getElementById('post-image-input');
+    var sendBtn = document.getElementById('submit-post');
+    if(!inp || !sendBtn) return;
+    if(inp.dataset.cfFixed) return;
+    inp.dataset.cfFixed = '1';
 
-/* Auch direkt nach kurzer Verzoegerung */
-setTimeout(function(){
-    patchCardFeedComposer();
-    patchCardFeedSubmit();
-    patchWaFeedComposer();
-}, 500);
+    var mediaUrl = null;
+
+    inp.onchange = async function(e){
+        var file = e.target.files[0];
+        if(!file) return;
+        if(file.size > 5*1024*1024){ Toast.error('Max 5 MB'); return; }
+        Toast.info('Hochladen...');
+        try {
+            var url = await doUpload(file, 'post');
+            mediaUrl = url;
+            var prev = document.getElementById('post-media-preview');
+            showThumb(prev, url, 'image', function(){
+                mediaUrl = null;
+            });
+            Toast.success('Bereit!');
+        } catch(err){
+            Toast.error(err.message || 'Upload-Fehler');
+        }
+        e.target.value = '';
+    };
+}
+
+/* ══ Observer: nach jedem DOM-Update patchen (mit Delay) ══ */
+var _timer = null;
+function schedPatch(){
+    clearTimeout(_timer);
+    _timer = setTimeout(function(){
+        patchCardFeed();
+        patchWaFeed();
+        patchEnhancedFeed();
+    }, 200);
+}
+
+var obs = new MutationObserver(schedPatch);
+obs.observe(document.body, { childList: true, subtree: true });
+setTimeout(schedPatch, 600);
 
 })();
