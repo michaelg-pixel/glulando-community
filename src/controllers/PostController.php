@@ -1,9 +1,7 @@
 <?php
 /**
- * glulando.de — Post Controller v2.9
- * v2.9: + Credit-Check fuer Bild- und Video-Uploads in Posts
- * v2.8: + Space Auto-Reply Hook (KI antwortet auf Member-Fragen)
- * v2.7: + space_id support — posts can belong to a Space
+ * glulando.de — Post Controller v3.0
+ * v3.0: Credit-Check wrapped in try-catch (no blocking on member uploads)
  */
 
 namespace Glulando\Controllers;
@@ -139,63 +137,61 @@ class PostController
         $imageUrl = $input['image_url'] ?? null;
         $spaceId = isset($input['space_id']) ? (int)$input['space_id'] : null;
 
-        if (empty($content) && empty($mediaUrl) && empty($imageUrl)) Response::error('Post braucht Text, Bild oder Video.', 422);
-        if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) Response::error('Max ' . self::MAX_CONTENT_LENGTH . ' Zeichen.', 422);
+        if (empty($content) && empty($mediaUrl) && empty($imageUrl)) {
+            Response::error('Post braucht Text, Bild oder Video.', 422);
+            return;
+        }
+        if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) {
+            Response::error('Max ' . self::MAX_CONTENT_LENGTH . ' Zeichen.', 422);
+            return;
+        }
         if (!in_array($mediaType, ['image', 'video', 'none'])) $mediaType = 'none';
         if ($mediaType !== 'none' && empty($mediaUrl)) $mediaType = 'none';
 
-        // Credit-Check fuer Bild- und Video-Uploads
-        $credits = new CreditService();
-        $creditsUsed = 0;
-        if (!empty($imageUrl)) {
-            $cost = $credits->getCost('post_image_upload', $webapp->id);
-            if (!$credits->webappHasCredits($webapp->id, $cost)) {
-                Response::error("Nicht genug Credits fuer Bild-Upload ({$cost} benoetigt).", 402); return;
-            }
-        }
-        if ($mediaType === 'video' && !empty($mediaUrl)) {
-            $cost = $credits->getCost('post_video_upload', $webapp->id);
-            if (!$credits->webappHasCredits($webapp->id, $cost)) {
-                Response::error("Nicht genug Credits fuer Video-Upload ({$cost} benoetigt).", 402); return;
-            }
-        }
-
-        // Validate space_id if provided
+        // Validate space_id
         if ($spaceId) {
-            $space = $this->db->queryOne("SELECT id, access_type FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$spaceId, $webapp->id]);
-            if (!$space) { $spaceId = null; }
+            $space = $this->db->queryOne("SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$spaceId, $webapp->id]);
+            if (!$space) $spaceId = null;
         }
 
         $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl','coaching']) ? $input['linked_type'] : null;
         $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
 
+        // Insert post (credits handled by member JS, not here)
         $postId = $this->db->insert(
             "INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
-            [$webapp->id, $user->sub, $spaceId, $content, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]
+            [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]
         );
 
-        // Credits abziehen nach erfolgreichem Insert
+        // Optionally deduct webapp credits (non-blocking)
+        $creditsUsed = 0;
         try {
+            $credits = new CreditService();
             if (!empty($imageUrl)) {
-                $credits->deductWebapp($webapp->id, 'post_image_upload', "Bild-Upload Post #{$postId}");
-                $creditsUsed += $credits->getCost('post_image_upload', $webapp->id);
+                $cost = $credits->getCost('post_image_upload', $webapp->id);
+                if ($credits->webappHasCredits($webapp->id, $cost)) {
+                    $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}");
+                    $creditsUsed += $cost;
+                }
             }
             if ($mediaType === 'video' && !empty($mediaUrl)) {
-                $credits->deductWebapp($webapp->id, 'post_video_upload', "Video-Upload Post #{$postId}");
-                $creditsUsed += $credits->getCost('post_video_upload', $webapp->id);
+                $cost = $credits->getCost('post_video_upload', $webapp->id);
+                if ($credits->webappHasCredits($webapp->id, $cost)) {
+                    $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}");
+                    $creditsUsed += $cost;
+                }
             }
         } catch (\Throwable $e) {
-            error_log("Post #{$postId} credit deduct: " . $e->getMessage());
+            error_log("Post #{$postId} credit: " . $e->getMessage());
         }
 
-        if (!empty($content)) {
-            MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content);
-        }
+        try {
+            if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content);
+        } catch (\Throwable $e) {}
 
-        // Space Auto-Reply: KI antwortet auf Fragen im Space
-        if ($spaceId && !empty($content)) {
-            (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub);
-        }
+        try {
+            if ($spaceId && !empty($content)) (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub);
+        } catch (\Throwable $e) {}
 
         $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
         Response::success(['post' => $this->formatPost($post, $user->sub, null, []), 'credits_used' => $creditsUsed], 'Post erstellt', 201);
@@ -216,12 +212,6 @@ class PostController
         $postData = $this->formatPost($post, $user->sub, $myLike->reaction_type ?? null, $counts);
         $bm = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
         $postData['bookmarked_by_me'] = !!$bm;
-        if ($post->linked_type && $post->linked_id) {
-            $urls = $this->resolveSalespageUrls([$post], $webapp->id);
-            $postData['linked_type'] = $post->linked_type;
-            $postData['linked_id'] = $post->linked_id;
-            $postData['salespage_url'] = $urls[$post->linked_type . ':' . $post->linked_id] ?? null;
-        }
         Response::success(['post' => $postData, 'comments' => $commentItems]);
     }
 
@@ -231,12 +221,11 @@ class PostController
         $input = $this->getJsonInput(); $postId = (int) ($params['id'] ?? 0);
         $post = $this->db->queryOne("SELECT id, user_id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
         if (!$post) Response::error('Post nicht gefunden.', 404);
-        if ((int) $post->user_id !== (int) $user->sub) Response::error('Nur eigene Posts bearbeiten.', 403);
+        if ((int) $post->user_id !== (int) $user->sub) Response::error('Nur eigene Posts.', 403);
         $content = trim($input['content'] ?? '');
-        if (empty($content)) Response::error('Content darf nicht leer sein.', 422);
-        if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) Response::error('Max ' . self::MAX_CONTENT_LENGTH . ' Zeichen.', 422);
+        if (empty($content)) Response::error('Content leer.', 422);
         $this->db->execute("UPDATE posts SET content = ? WHERE id = ?", [$content, $postId]);
-        Response::success(null, 'Post aktualisiert.');
+        Response::success(null, 'Aktualisiert.');
     }
 
     public function delete(array $params): void
@@ -244,7 +233,7 @@ class PostController
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $postId = (int) ($params['id'] ?? 0);
         $post = $this->db->queryOne("SELECT id, user_id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
-        if (!$post) Response::error('Post nicht gefunden.', 404);
+        if (!$post) Response::error('Nicht gefunden.', 404);
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
         if ((int) $post->user_id !== (int) $user->sub && !$isAdmin) Response::error('Keine Berechtigung.', 403);
@@ -252,7 +241,7 @@ class PostController
         $this->db->execute("DELETE FROM comments WHERE post_id = ?", [$postId]);
         $this->db->execute("DELETE FROM likes WHERE post_id = ?", [$postId]);
         $this->db->execute("DELETE FROM posts WHERE id = ?", [$postId]);
-        Response::success(null, 'Post geloescht.');
+        Response::success(null, 'Geloescht.');
     }
 
     public function pin(array $params): void
@@ -262,10 +251,10 @@ class PostController
         if (!in_array($userRecord->role ?? '', ['admin', 'superadmin'])) Response::error('Nur Admins.', 403);
         $postId = (int) ($params['id'] ?? 0);
         $post = $this->db->queryOne("SELECT id, is_pinned FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
-        if (!$post) Response::error('Post nicht gefunden.', 404);
-        $newPinned = $post->is_pinned ? 0 : 1;
-        $this->db->execute("UPDATE posts SET is_pinned = ? WHERE id = ?", [$newPinned, $postId]);
-        Response::success(['is_pinned' => (bool) $newPinned], $newPinned ? 'Angepinnt.' : 'Losgelost.');
+        if (!$post) Response::error('Nicht gefunden.', 404);
+        $new = $post->is_pinned ? 0 : 1;
+        $this->db->execute("UPDATE posts SET is_pinned = ? WHERE id = ?", [$new, $postId]);
+        Response::success(['is_pinned' => (bool) $new]);
     }
 
     private function formatPost(object $post, int $currentUserId, ?string $myReaction, array $reactionCounts): array
