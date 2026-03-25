@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Post Controller v3.0
+ * glulando.de — Post Controller v3.1
+ * v3.1: Cross-Community Feed — webapp_id param in feed() + create()
+ *       Members can view/post in communities they joined via user_community_memberships
  * v3.0: Credit-Check wrapped in try-catch (no blocking on member uploads)
  */
 
@@ -20,10 +22,34 @@ class PostController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
+    /**
+     * Resolve webapp — supports cross-community via ?webapp_id= or JSON webapp_id
+     * Falls webapp_id gesetzt und User dort Mitglied ist, wird diese WebApp genutzt
+     */
+    private function resolveWebApp(object $user, ?int $requestedWid = null): object
+    {
+        $ownWebapp = $this->getWebApp($user);
+        if (!$requestedWid || $requestedWid === (int)$ownWebapp->id) return $ownWebapp;
+
+        // Check: ist die angeforderte WebApp aktiv?
+        $wa = $this->db->queryOne("SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$requestedWid]);
+        if (!$wa) return $ownWebapp;
+
+        // Check: ist der User Mitglied dieser Community?
+        $mem = $this->db->queryOne(
+            "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
+            [$user->sub, $requestedWid]
+        );
+        if (!$mem) return $ownWebapp;
+
+        return $wa;
+    }
+
     public function feed(array $params): void
     {
         $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
+        $requestedWid = isset($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : 0;
+        $webapp = $this->resolveWebApp($user, $requestedWid ?: null);
         $page = max(1, (int) ($_GET['page'] ?? 1));
         $limit = min((int) ($_GET['limit'] ?? self::FEED_LIMIT), 50);
         $offset = ($page - 1) * $limit;
@@ -102,8 +128,13 @@ class PostController
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $postId = (int) ($params['id'] ?? 0);
-        $post = $this->db->queryOne("SELECT id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
+        $post = $this->db->queryOne("SELECT id, webapp_id FROM posts WHERE id = ?", [$postId]);
         if (!$post) Response::error('Post nicht gefunden.', 404);
+        // Cross-community: erlaube Bookmark wenn User Mitglied ist
+        if ((int)$post->webapp_id !== (int)$webapp->id) {
+            $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]);
+            if (!$mem) Response::error('Kein Zugang.', 403);
+        }
         $existing = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
         if ($existing) {
             $this->db->execute("DELETE FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
@@ -129,8 +160,13 @@ class PostController
 
     public function create(array $params): void
     {
-        $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
+        $user = $this->getAuthUser();
         $input = $this->getJsonInput();
+
+        // v3.1: Cross-community posting
+        $targetWid = isset($input['webapp_id']) ? (int)$input['webapp_id'] : 0;
+        $webapp = $this->resolveWebApp($user, $targetWid ?: null);
+
         $content = trim($input['content'] ?? '');
         $mediaUrl = $input['media_url'] ?? null;
         $mediaType = $input['media_type'] ?? 'none';
@@ -148,7 +184,6 @@ class PostController
         if (!in_array($mediaType, ['image', 'video', 'none'])) $mediaType = 'none';
         if ($mediaType !== 'none' && empty($mediaUrl)) $mediaType = 'none';
 
-        // Validate space_id
         if ($spaceId) {
             $space = $this->db->queryOne("SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$spaceId, $webapp->id]);
             if (!$space) $spaceId = null;
@@ -157,13 +192,11 @@ class PostController
         $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl','coaching']) ? $input['linked_type'] : null;
         $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
 
-        // Insert post (credits handled by member JS, not here)
         $postId = $this->db->insert(
             "INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
             [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]
         );
 
-        // Optionally deduct webapp credits (non-blocking)
         $creditsUsed = 0;
         try {
             $credits = new CreditService();
@@ -201,8 +234,13 @@ class PostController
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $postId = (int) ($params['id'] ?? 0);
-        $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND p.webapp_id = ?", [$postId, $webapp->id]);
+        // Cross-community: Post in jeder Community finden wo User Mitglied ist
+        $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
         if (!$post) Response::error('Post nicht gefunden.', 404);
+        if ((int)$post->webapp_id !== (int)$webapp->id) {
+            $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]);
+            if (!$mem) Response::error('Kein Zugang.', 403);
+        }
         $myLike = $this->db->queryOne("SELECT reaction_type FROM likes WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
         $counts = [];
         $rows = $this->db->query("SELECT reaction_type, COUNT(*) as cnt FROM likes WHERE post_id = ? GROUP BY reaction_type", [$postId]);
@@ -219,7 +257,7 @@ class PostController
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $input = $this->getJsonInput(); $postId = (int) ($params['id'] ?? 0);
-        $post = $this->db->queryOne("SELECT id, user_id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
+        $post = $this->db->queryOne("SELECT id, user_id, webapp_id FROM posts WHERE id = ?", [$postId]);
         if (!$post) Response::error('Post nicht gefunden.', 404);
         if ((int) $post->user_id !== (int) $user->sub) Response::error('Nur eigene Posts.', 403);
         $content = trim($input['content'] ?? '');
@@ -232,8 +270,9 @@ class PostController
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $postId = (int) ($params['id'] ?? 0);
-        $post = $this->db->queryOne("SELECT id, user_id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
+        $post = $this->db->queryOne("SELECT id, user_id, webapp_id FROM posts WHERE id = ?", [$postId]);
         if (!$post) Response::error('Nicht gefunden.', 404);
+        // Cross-community: erlaube Delete wenn eigener Post oder Admin der eigenen Community
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
         if ((int) $post->user_id !== (int) $user->sub && !$isAdmin) Response::error('Keine Berechtigung.', 403);
