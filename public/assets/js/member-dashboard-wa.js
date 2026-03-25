@@ -1,39 +1,37 @@
 /**
- * member-dashboard-wa.js v2.1 — WhatsApp Desktop Layout
- * v2.1: Light-only, all items open in content panel
+ * member-dashboard-wa.js v2.2 — WhatsApp Desktop Layout
+ * v2.2: More rail icons like WA, auto-open community chat on login
  */
 (function(){
 if(typeof Router==='undefined')return;
-var SEC='chats',ITEMS={},SEL=null,_filter='all',_wasDarkBefore=false;
+var SEC='chats',ITEMS={},SEL=null,_filter='all',_wasDarkBefore=false,_autoOpened=false;
 
 function injectCSS(){
  if(document.getElementById('wa-desk-css'))return;
  var l=document.createElement('link');l.id='wa-desk-css';l.rel='stylesheet';
- l.href='/assets/css/member-wa-desktop.css?v=20260325b';document.head.appendChild(l);
+ l.href='/assets/css/member-wa-desktop.css?v=20260325c';document.head.appendChild(l);
 }
-
 function forceLightMode(){
  _wasDarkBefore=document.body.classList.contains('dark');
  document.body.classList.remove('dark');
  document.documentElement.classList.remove('dark');
 }
 function restoreDarkMode(){
- if(_wasDarkBefore){
-  document.body.classList.add('dark');
-  document.documentElement.classList.add('dark');
- }
+ if(_wasDarkBefore){document.body.classList.add('dark');document.documentElement.classList.add('dark');}
 }
 
+/* WhatsApp-style nav — 6 top, 2 bottom */
 var NAV=[
- {id:'chats',ico:'&#128172;',label:'Chats'},
- {id:'community',ico:'&#128101;',label:'Community'},
- {id:'courses',ico:'&#128218;',label:'Kurse'},
- {id:'coach',ico:'&#129302;',label:'Coach'},
+ {id:'chats',  ico:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>', label:'Chats'},
+ {id:'groups', ico:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>', label:'Gruppen'},
+ {id:'channels',ico:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>', label:'Kan\u00e4le'},
+ {id:'courses',ico:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>', label:'Kurse'},
+ {id:'coach',  ico:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 11V3"/><circle cx="12" cy="3" r="1"/><path d="M7 15h.01M17 15h.01M7 19h10"/></svg>', label:'Coach'},
+ {id:'feed',   ico:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>', label:'Updates'},
 ];
-var NAV_BOT=[{id:'settings',ico:'&#9881;',label:'Mehr'}];
 
 Router.add('/dashboard',async function(_,el){
- injectCSS();Layout.setTitle('');forceLightMode();
+ injectCSS();Layout.setTitle('');forceLightMode();_autoOpened=false;
  var sb=document.querySelector('.sidebar');if(sb)sb.style.display='none';
  var tb=document.querySelector('.topbar');if(tb)tb.style.display='none';
  var pc=document.getElementById('page-content');if(pc)pc.style.padding='0';
@@ -50,14 +48,15 @@ Router.add('/dashboard',async function(_,el){
   '<div class="wa-rail"><div class="wa-rail-top">'+
    NAV.map(function(n){return '<button class="wa-rb'+(n.id===SEC?' active':'')+'" data-s="'+n.id+'" title="'+n.label+'">'+n.ico+'</button>';}).join('')+
   '</div><div class="wa-rail-bot">'+
-   NAV_BOT.map(function(n){return '<button class="wa-rb" data-s="'+n.id+'" title="'+n.label+'">'+n.ico+'</button>';}).join('')+
+   '<button class="wa-rb" data-s="settings" title="Einstellungen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg></button>'+
    '<button class="wa-rb" id="wa-prof" title="Profil">'+avHtml+'</button>'+
   '</div></div>'+
   '<div class="wa-list" id="wa-list">'+
    '<div class="wa-lh"><h2 id="wa-lh-title">Chats</h2><div class="wa-lh-btns">'+
-    '<button id="wa-new-btn" title="Neu" style="font-size:18px">&#43;</button>'+
+    '<button id="wa-new-btn" title="Neu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg></button>'+
+    '<button id="wa-menu-btn" title="Men\u00fc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>'+
    '</div></div>'+
-   '<div class="wa-search"><div class="wa-search-wrap"><input id="wa-search" placeholder="Suchen oder starten..."></div></div>'+
+   '<div class="wa-search"><div class="wa-search-wrap"><input id="wa-search" placeholder="Suchen oder neuen Chat beginnen"></div></div>'+
    '<div class="wa-filters" id="wa-filters"></div>'+
    '<div class="wa-items" id="wa-items"></div>'+
   '</div>'+
@@ -65,13 +64,16 @@ Router.add('/dashboard',async function(_,el){
    '<div class="wa-welcome" id="wa-welcome"><div class="wa-welcome-ico">'+(logo?'<img src="'+H.esc(logo)+'" style="width:80px;border-radius:20px">':'&#128172;')+'</div><h3>'+H.esc(bname)+'</h3><p>W&auml;hle einen Chat oder starte etwas Neues.</p></div>'+
   '</div>'+
   '<div class="wa-mob-tabs" id="wa-mob-tabs">'+
-   NAV.map(function(n){return '<button data-s="'+n.id+'"'+(n.id===SEC?' class="active"':'')+'><span>'+n.ico+'</span>'+n.label+'</button>';}).join('')+
+   '<button data-s="chats" class="active"><span>&#128172;</span>Chats</button>'+
+   '<button data-s="groups"><span>&#128101;</span>Gruppen</button>'+
+   '<button data-s="channels"><span>&#127760;</span>Kan&auml;le</button>'+
+   '<button data-s="courses"><span>&#128218;</span>Kurse</button>'+
    '<button data-s="settings"><span>&#9881;</span>Mehr</button>'+
   '</div>'+
  '</div>';
 
  bindEvents();
- switchSection(SEC);
+ switchSection('chats',true);
 },{auth:true});
 
 function bindEvents(){
@@ -82,25 +84,28 @@ function bindEvents(){
  document.getElementById('wa-search')?.addEventListener('input',function(e){filterItems(e.target.value);});
 }
 
-function switchSection(s){
+function switchSection(s,isInit){
  SEC=s;SEL=null;_filter='all';
  document.querySelectorAll('.wa-rb[data-s]').forEach(function(b){b.classList.toggle('active',b.dataset.s===s);});
  document.querySelectorAll('.wa-mob-tabs button').forEach(function(b){b.classList.toggle('active',b.dataset.s===s);});
- var titles={chats:'Chats',community:'Community',courses:'Kurse',coach:'KI-Coach',settings:'Einstellungen'};
+ var titles={chats:'Chats',groups:'Gruppen',channels:'Kan\u00e4le',courses:'Kurse',coach:'KI-Coach',feed:'Updates',settings:'Einstellungen'};
  var t=document.getElementById('wa-lh-title');if(t)t.textContent=titles[s]||s;
- renderFilters();loadSection(s);showWelcome();
- document.getElementById('wa-shell')?.classList.remove('wa-show-ct');
+ renderFilters();loadSection(s,!!isInit);
+ if(!isInit){showWelcome();document.getElementById('wa-shell')?.classList.remove('wa-show-ct');}
 }
 
 function renderFilters(){
  var fl=document.getElementById('wa-filters');if(!fl)return;
  var fMap={
-  chats:[['all','Alle'],['unread','Ungelesen'],['rooms','Gruppen'],['dm','Direkt']],
-  community:[['all','Alle'],['spaces','Spaces'],['feed','Feed']],
+  chats:[['all','Alle'],['unread','Ungelesen'],['favorites','Favoriten'],['groups','Gruppen']],
+  groups:[['all','Alle'],['unread','Ungelesen']],
+  channels:[['all','Alle'],['spaces','Spaces']],
   courses:[['all','Alle'],['progress','Gestartet'],['new','Neu']],
+  feed:[['all','Alle']],
   coach:[],settings:[]
  };
  var items=fMap[SEC]||[];
+ if(!items.length){fl.innerHTML='';return;}
  fl.innerHTML=items.map(function(f){return '<button class="wa-fb'+(f[0]===_filter?' active':'')+'" data-f="'+f[0]+'">'+f[1]+'</button>';}).join('');
  fl.querySelectorAll('.wa-fb').forEach(function(b){
   b.addEventListener('click',function(){_filter=b.dataset.f;
@@ -110,75 +115,100 @@ function renderFilters(){
  });
 }
 
-async function loadSection(s){
+async function loadSection(s,isInit){
  var box=document.getElementById('wa-items');if(!box)return;
  box.innerHTML='<div class="wa-empty">Lade...</div>';
  try{
   if(s==='chats'){
    var r=await API.get('/hub/channels');ITEMS.chats=(r?.channels||[]);
    var r2=await API.get('/chat-rooms');ITEMS.rooms=(r2?.rooms||r2||[]);
-  }else if(s==='community'){
+  }else if(s==='groups'){
+   var r=await API.get('/chat-rooms');ITEMS.rooms=(r?.rooms||r||[]);
+  }else if(s==='channels'){
    var r=await API.get('/spaces');ITEMS.spaces=(r?.spaces||r||[]);
-   var r2=await API.get('/feed?limit=20');ITEMS.feed=(r2?.posts||[]);
   }else if(s==='courses'){
    var r=await API.get('/courses');ITEMS.courses=(r?.courses||[]);
+  }else if(s==='feed'){
+   var r=await API.get('/feed?limit=30');ITEMS.feed=(r?.posts||[]);
   }else if(s==='coach'){ITEMS.coach=true;
   }else if(s==='settings'){ITEMS.settings=true;}
- }catch(e){ITEMS[s]=[];}
+ }catch(e){}
  renderItems();
+ /* Auto-open first chat on initial load */
+ if(isInit&&!_autoOpened){_autoOpened=true;autoOpenChat();}
+}
+
+function autoOpenChat(){
+ var lastId=null;
+ try{lastId=localStorage.getItem('gl_last_chat');}catch(e){}
+ var all=buildChatList();
+ if(!all.length)return;
+ var target=null;
+ if(lastId)target=all.find(function(x){return x.id===lastId;});
+ if(!target)target=all[0];
+ if(target){
+  setTimeout(function(){selectItem(target.id,target);},100);
+ }
+}
+
+function buildChatList(){
+ var all=[];
+ (ITEMS.chats||[]).forEach(function(c){all.push({id:'ch-'+c.id,type:'channel',name:c.name||'Chat',msg:c.last_message||'',time:c.last_message_at,unread:c.unread_count||0,avatar:c.partner_avatar,ico:c.channel_type==='feed'?'&#128101;':'&#128172;',raw:c});});
+ (ITEMS.rooms||[]).forEach(function(r){all.push({id:'rm-'+r.id,type:'room',name:r.name||'Raum',msg:r.last_message||'',time:r.last_message_at||r.updated_at,unread:r.unread_count||0,avatar:r.avatar_url,ico:'&#128101;',raw:r});});
+ all.sort(function(a,b){return new Date(b.time||0)-new Date(a.time||0);});
+ return all;
 }
 
 function renderItems(){
  var box=document.getElementById('wa-items');if(!box)return;
  if(SEC==='chats')renderChats(box);
- else if(SEC==='community')renderCommunity(box);
+ else if(SEC==='groups')renderGroups(box);
+ else if(SEC==='channels')renderChannels(box);
  else if(SEC==='courses')renderCourses(box);
  else if(SEC==='coach')renderCoachList(box);
+ else if(SEC==='feed')renderFeed(box);
  else if(SEC==='settings')renderSettings(box);
 }
 
 function renderChats(box){
- var all=[];
- (ITEMS.chats||[]).forEach(function(c){all.push({id:'ch-'+c.id,type:'channel',name:c.name||'Chat',msg:c.last_message||'',time:c.last_message_at,unread:c.unread_count||0,avatar:c.partner_avatar,ico:c.channel_type==='feed'?'&#128101;':'&#128172;',raw:c});});
- (ITEMS.rooms||[]).forEach(function(r){all.push({id:'rm-'+r.id,type:'room',name:r.name||'Raum',msg:r.last_message||'',time:r.last_message_at||r.updated_at,unread:r.unread_count||0,avatar:r.avatar_url,ico:'&#128101;',raw:r});});
+ var all=buildChatList();
  if(_filter==='unread')all=all.filter(function(x){return x.unread>0;});
- else if(_filter==='rooms')all=all.filter(function(x){return x.type==='room';});
- else if(_filter==='dm')all=all.filter(function(x){return x.type==='channel';});
- all.sort(function(a,b){return new Date(b.time||0)-new Date(a.time||0);});
- if(!all.length){box.innerHTML='<div class="wa-empty">Noch keine Chats</div>';return;}
- box.innerHTML=all.map(function(c){
-  return '<div class="wa-it" data-id="'+c.id+'"><div class="wa-it-av">'+(c.avatar?'<img src="'+H.esc(c.avatar)+'">':c.ico)+'</div><div class="wa-it-info"><div class="wa-it-row"><span class="wa-it-name">'+H.esc(c.name)+'</span><span class="wa-it-time">'+(c.time?H.ago(c.time):'')+'</span></div><div class="wa-it-row"><span class="wa-it-msg">'+H.esc(H.truncate(c.msg,50))+'</span>'+(c.unread?'<span class="wa-badge">'+c.unread+'</span>':'')+'</div></div></div>';
- }).join('');
- box.querySelectorAll('.wa-it').forEach(function(el){
-  el.addEventListener('click',function(){
-   var item=all.find(function(x){return x.id===el.dataset.id;});
-   selectItem(el.dataset.id,item);
-  });
- });
+ else if(_filter==='groups')all=all.filter(function(x){return x.type==='room';});
+ if(!all.length){box.innerHTML='<div class="wa-empty">Keine Chats</div>';return;}
+ box.innerHTML=all.map(chatItemHtml).join('');
+ bindChatClicks(box,all);
 }
 
-function renderCommunity(box){
+function renderGroups(box){
  var all=[];
- if(_filter==='all'||_filter==='spaces'){
-  (ITEMS.spaces||[]).forEach(function(s){
-   all.push({id:'sp-'+s.id,type:'space',name:s.name||'Space',msg:s.description?H.truncate(s.description,50):'Space',time:null,unread:0,avatar:null,ico:s.icon||'&#127760;',raw:s});
-  });
- }
- if(_filter==='all'||_filter==='feed'){
-  (ITEMS.feed||[]).forEach(function(p){
-   all.push({id:'fp-'+p.id,type:'feed',name:H.fullName(p)||'Post',msg:H.truncate(p.content,60),time:p.created_at,unread:0,avatar:null,ico:'&#128172;',raw:p});
-  });
- }
- if(!all.length){box.innerHTML='<div class="wa-empty">Keine Eintr&auml;ge</div>';return;}
- box.innerHTML=all.map(function(c){
-  return '<div class="wa-it" data-id="'+c.id+'"><div class="wa-it-av"'+(c.type==='space'?' style="border-radius:12px"':'')+'>'+(c.avatar?'<img src="'+H.esc(c.avatar)+'">':c.ico)+'</div><div class="wa-it-info"><div class="wa-it-row"><span class="wa-it-name">'+H.esc(c.name)+'</span>'+(c.time?'<span class="wa-it-time">'+H.ago(c.time)+'</span>':'')+'</div><div class="wa-it-msg">'+H.esc(c.msg)+'</div></div></div>';
- }).join('');
- box.querySelectorAll('.wa-it').forEach(function(el){
-  el.addEventListener('click',function(){
-   var item=all.find(function(x){return x.id===el.dataset.id;});
-   selectItem(el.dataset.id,item);
-  });
+ (ITEMS.rooms||[]).forEach(function(r){all.push({id:'rm-'+r.id,type:'room',name:r.name||'Gruppe',msg:r.last_message||'',time:r.last_message_at||r.updated_at,unread:r.unread_count||0,avatar:r.avatar_url,ico:'&#128101;',raw:r});});
+ all.sort(function(a,b){return new Date(b.time||0)-new Date(a.time||0);});
+ if(_filter==='unread')all=all.filter(function(x){return x.unread>0;});
+ if(!all.length){box.innerHTML='<div class="wa-empty">Keine Gruppen</div>';return;}
+ box.innerHTML=all.map(chatItemHtml).join('');
+ bindChatClicks(box,all);
+}
+
+function renderChannels(box){
+ var all=[];
+ (ITEMS.spaces||[]).forEach(function(s){
+  all.push({id:'sp-'+s.id,type:'space',name:s.name||'Space',msg:s.description?H.truncate(s.description,50):'Kanal',time:null,unread:0,avatar:null,ico:s.icon||'&#127760;',raw:s});
  });
+ if(!all.length){box.innerHTML='<div class="wa-empty">Keine Kan&auml;le</div>';return;}
+ box.innerHTML=all.map(function(c){
+  return '<div class="wa-it" data-id="'+c.id+'"><div class="wa-it-av" style="border-radius:12px">'+c.ico+'</div><div class="wa-it-info"><div class="wa-it-name">'+H.esc(c.name)+'</div><div class="wa-it-msg">'+H.esc(c.msg)+'</div></div></div>';
+ }).join('');
+ bindChatClicks(box,all);
+}
+
+function renderFeed(box){
+ var posts=ITEMS.feed||[];
+ if(!posts.length){box.innerHTML='<div class="wa-empty">Keine Updates</div>';return;}
+ var all=posts.map(function(p){
+  return {id:'fp-'+p.id,type:'feed',name:H.fullName(p)||'Mitglied',msg:H.truncate(p.content,60),time:p.created_at,unread:0,avatar:p.avatar_url,ico:'&#128172;',raw:p};
+ });
+ box.innerHTML=all.map(chatItemHtml).join('');
+ bindChatClicks(box,all);
 }
 
 function renderCourses(box){
@@ -192,12 +222,7 @@ function renderCourses(box){
  box.innerHTML=all.map(function(c){
   return '<div class="wa-it" data-id="'+c.id+'"><div class="wa-it-av" style="border-radius:10px">'+(c.avatar?'<img src="'+H.esc(c.avatar)+'" style="border-radius:10px">':c.ico)+'</div><div class="wa-it-info"><div class="wa-it-name">'+H.esc(c.name)+'</div><div class="wa-it-msg">'+H.esc(c.msg)+'</div>'+(c.pct?'<div class="wa-pbar" style="background:rgba(0,168,132,.15)"><div style="height:4px;width:'+c.pct+'%;background:#00a884;border-radius:2px"></div></div>':'')+'</div></div>';
  }).join('');
- box.querySelectorAll('.wa-it').forEach(function(el){
-  el.addEventListener('click',function(){
-   var item=all.find(function(x){return x.id===el.dataset.id;});
-   selectItem(el.dataset.id,item);
-  });
- });
+ bindChatClicks(box,all);
 }
 
 function renderCoachList(box){
@@ -226,10 +251,24 @@ function renderSettings(box){
  box.querySelector('[data-act="logout"]')?.addEventListener('click',function(){Auth.logout();});
 }
 
+/* Shared helpers */
+function chatItemHtml(c){
+ return '<div class="wa-it" data-id="'+c.id+'"><div class="wa-it-av">'+(c.avatar?'<img src="'+H.esc(c.avatar)+'">':c.ico)+'</div><div class="wa-it-info"><div class="wa-it-row"><span class="wa-it-name">'+H.esc(c.name)+'</span>'+(c.time?'<span class="wa-it-time">'+H.ago(c.time)+'</span>':'')+'</div><div class="wa-it-row"><span class="wa-it-msg">'+H.esc(H.truncate(c.msg,50))+'</span>'+(c.unread?'<span class="wa-badge">'+c.unread+'</span>':'')+'</div></div></div>';
+}
+function bindChatClicks(box,all){
+ box.querySelectorAll('.wa-it').forEach(function(el){
+  el.addEventListener('click',function(){
+   var item=all.find(function(x){return x.id===el.dataset.id;});
+   selectItem(el.dataset.id,item);
+  });
+ });
+}
+
 function selectItem(id,item){
  SEL=item;
  document.querySelectorAll('#wa-items .wa-it').forEach(function(el){el.classList.toggle('active',el.dataset.id===id);});
  document.getElementById('wa-shell')?.classList.add('wa-show-ct');
+ try{localStorage.setItem('gl_last_chat',id);}catch(e){}
  if(typeof WaContent!=='undefined')WaContent.open(item);
 }
 
@@ -264,7 +303,6 @@ setInterval(function(){var on=location.pathname==='/dashboard';if(!on&&_wasDash)
  var bt=document.querySelector('.bubble-toggle');if(bt)bt.style.display='';
 }_wasDash=on;},400);
 
-/* Suppress BubbleAgent on dashboard */
 var _waitBA=setInterval(function(){if(typeof BubbleAgent==='undefined')return;clearInterval(_waitBA);var _o=BubbleAgent.isHomePage;BubbleAgent.isHomePage=function(){if(location.pathname==='/dashboard')return false;return _o.call(this);};},50);
 
 window.WaDash={switchSection:switchSection,selectItem:selectItem};
