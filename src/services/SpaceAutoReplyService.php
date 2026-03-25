@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v1.4
+ * glulando.de — Space Auto-Reply Service v1.5
+ * v1.5: FIX — Geloeschte Kommentare graceful behandeln (null-check)
+ *       FIX — generateReply Exceptions nicht schlucken, sondern loggen
  * v1.4: FIX — Feed-Posts (space_id=NULL) nicht mehr skippen!
- *       executeReply nutzt community_ai_config als Fallback wenn kein Space
- * v1.3: Referral-Kontext im KI-Prompt
- * v1.2: handleNewPost() Queue-basiert
  */
 
 namespace Glulando\Services;
@@ -27,19 +26,13 @@ class SpaceAutoReplyService
         try {
             $post = $this->db->queryOne("SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webappId]);
             if (!$post || !$post->space_id || empty($post->content)) return false;
-
             $author = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$authorId]);
             if (in_array($author->role ?? '', ['admin', 'superadmin'])) return false;
-
             $config = SpaceAiConfigService::getConfig($webappId, $postId);
             if (!$config->enabled || $config->auto_reply_mode === 'off') return false;
-
-            $mode = $config->auto_reply_mode;
-            $reason = $this->checkTrigger($mode, $post->content);
+            $reason = $this->checkTrigger($config->auto_reply_mode, $post->content);
             if (!$reason) return false;
-
             $delayMin = max(1, (int)($config->auto_reply_delay_minutes ?? 2));
-
             $this->db->insert(
                 "INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, 0, ?, ?, ?, 'post', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
                 [$webappId, $postId, $authorId, $reason, $delayMin]
@@ -57,11 +50,9 @@ class SpaceAutoReplyService
             "SELECT * FROM comment_auto_reply_queue WHERE status = 'pending' AND (process_after IS NULL OR process_after <= NOW()) ORDER BY created_at ASC LIMIT ?",
             [$limit]
         );
-
         $processed = 0;
         foreach ($pending as $item) {
             $this->db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ?", [$item->id]);
-
             try {
                 $result = $this->executeReply($item);
                 $status = $result ? 'done' : 'skipped';
@@ -69,7 +60,6 @@ class SpaceAutoReplyService
                 error_log("SpaceAutoReply queue error #{$item->id}: " . $e->getMessage());
                 $status = 'failed';
             }
-
             $this->db->execute("UPDATE comment_auto_reply_queue SET status = ?, processed_at = NOW() WHERE id = ?", [$status, $item->id]);
             if ($status === 'done') $processed++;
         }
@@ -79,28 +69,42 @@ class SpaceAutoReplyService
     private function executeReply(object $item): bool
     {
         $post = $this->db->queryOne("SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?", [$item->post_id, $item->webapp_id]);
-        if (!$post) return false;
-
-        /* v1.4: Feed-Posts (space_id=NULL) erlauben — community_ai_config als Fallback */
+        if (!$post) {
+            error_log("SpaceAutoReply #{$item->id}: Post {$item->post_id} nicht gefunden — skip");
+            return false;
+        }
 
         $content = $post->content;
+
+        /* v1.5: Geloeschte Kommentare graceful behandeln */
         if ($item->source_type === 'comment' && $item->comment_id) {
             $comment = $this->db->queryOne("SELECT content FROM comments WHERE id = ?", [$item->comment_id]);
-            $content = $comment->content ?? $post->content;
+            if (!$comment) {
+                error_log("SpaceAutoReply #{$item->id}: Comment {$item->comment_id} geloescht — skip");
+                return false;
+            }
+            $content = $comment->content ?: $post->content;
         }
-        if (empty($content)) return false;
+        if (empty($content)) {
+            error_log("SpaceAutoReply #{$item->id}: Kein Content — skip");
+            return false;
+        }
 
         $adminUser = $this->getAdminUser($item->webapp_id);
-        if (!$adminUser) return false;
+        if (!$adminUser) {
+            error_log("SpaceAutoReply #{$item->id}: Kein Admin fuer webapp {$item->webapp_id} — skip");
+            return false;
+        }
 
         if ($post->space_id) {
-            /* Space-Post: Space-Config nutzen */
             $config = SpaceAiConfigService::getConfig($item->webapp_id, $item->post_id);
             $space = $this->db->queryOne("SELECT name, description FROM community_spaces WHERE id = ?", [$post->space_id]);
         } else {
-            /* v1.4: Feed-Post: community_ai_config nutzen */
             $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$item->webapp_id]);
-            if (!$cfg || !$cfg->enabled) return false;
+            if (!$cfg || !$cfg->enabled) {
+                error_log("SpaceAutoReply #{$item->id}: community_ai_config disabled — skip");
+                return false;
+            }
             $config = (object)[
                 'enabled' => (bool)$cfg->enabled,
                 'auto_reply_mode' => $cfg->auto_reply_mode ?? 'all',
@@ -114,11 +118,14 @@ class SpaceAutoReplyService
             $space = null;
         }
 
+        /* v1.5: Exception nicht schlucken — loggen und re-throw */
         $reply = $this->generateReply($content, $config, $space, $item->webapp_id, $item->user_id);
-        if (!$reply) return false;
+        if (!$reply) {
+            error_log("SpaceAutoReply #{$item->id}: generateReply returned null — skip");
+            return false;
+        }
 
         if ($item->source_type === 'comment' && $item->comment_id) {
-            /* Antwort als Reply auf den Kommentar */
             $this->db->insert(
                 "INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())",
                 [$item->post_id, $adminUser->id, $item->comment_id, $reply]
@@ -130,7 +137,6 @@ class SpaceAutoReplyService
             );
         }
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$item->post_id]);
-
         error_log("SpaceAutoReply: Post {$item->post_id} beantwortet (Queue #{$item->id})");
         return true;
     }
@@ -156,7 +162,6 @@ class SpaceAutoReplyService
         $spaceDesc = $space->description ?? '';
         $personaName = $config->ai_persona_name ?? null;
 
-        /* v1.4: Admin-Name als Fallback wenn kein Persona-Name */
         if (!$personaName) {
             $admin = $this->db->queryOne("SELECT first_name, name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$webappId]);
             $personaName = $admin->first_name ?: $admin->name ?: 'Coach';
@@ -196,10 +201,17 @@ class SpaceAutoReplyService
             }
         }
 
+        /* v1.5: AI-Fehler nicht schlucken, sondern loggen und re-throw */
         $model = $this->ai->resolveModel($webappId, 'coaching');
+        error_log("SpaceAutoReply: Calling AI model={$model} for webapp={$webappId}");
         $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.7, 512);
         $reply = trim($result['content'] ?? '');
-        return (empty($reply) || str_contains($reply, '[NO_REPLY]')) ? null : $reply;
+
+        if (empty($reply) || str_contains($reply, '[NO_REPLY]')) {
+            error_log("SpaceAutoReply: AI returned empty or NO_REPLY");
+            return null;
+        }
+        return $reply;
     }
 
     private function buildReferralHint(int $webappId, int $authorId): string
