@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Chat Controller v5.1
+ * glulando.de — Chat Controller v5.2
+ * v5.2: deleteMessage, korrekte Member-Credit-Info, Credit-Low Action-Hint
  * v5.1: no_save = no credit charge (fuer Nudges + interne Anfragen)
- * v5.0: uploadImage — robusteres Error-Handling (mkdir, writable, move_uploaded_file)
- * v4.9: no_save Flag verhindert Speichern in chat_messages (fuer interne Anfragen)
  */
 
 namespace Glulando\Controllers;
@@ -96,7 +95,6 @@ class ChatController
             }
         }
 
-        // v5.1: no_save = keine Credits (Nudges, interne Anfragen)
         $cost = $noSave ? 0 : $this->credits->getCost($featureKey);
         if ($cost > 0 && !$this->credits->hasCredits($user->sub, $webapp->id, $cost)) {
             Response::error("Nicht genug Credits. Benoetigt: $cost.", 402, [
@@ -138,7 +136,6 @@ class ChatController
         }
 
         $history = $this->ai->getChatHistory($webapp->id, $user->sub, $agentKey, self::HISTORY_LIMIT);
-
         $aiUserMsg = $userMessage;
         if ($imageUrl) {
             $base = $userMessage ?: 'Bitte analysiere dieses Bild.';
@@ -155,7 +152,6 @@ class ChatController
             return;
         }
 
-        // v5.1: Credits nur abziehen wenn cost > 0
         $newBalance = $cost > 0
             ? $this->credits->deduct($user->sub, $webapp->id, $featureKey, "Chat ($agentKey): " . mb_substr($userMessage ?: '[Bild]', 0, 50))
             : $this->credits->getBalance($user->sub, $webapp->id);
@@ -213,6 +209,25 @@ class ChatController
         Response::success($result);
     }
 
+    /* ── v5.2: Einzelne Nachricht loeschen ────────────────── */
+
+    public function deleteMessage(array $params = []): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
+        $id = (int) ($params['id'] ?? 0);
+        if (!$id) { Response::error('Nachrichten-ID fehlt.', 422); return; }
+
+        $msg = $this->db->queryOne(
+            "SELECT id, role FROM chat_messages WHERE id = ? AND webapp_id = ? AND user_id = ?",
+            [$id, $webapp->id, $user->sub]
+        );
+        if (!$msg) { Response::error('Nachricht nicht gefunden.', 404); return; }
+
+        $this->db->execute("DELETE FROM chat_messages WHERE id = ?", [$id]);
+        Response::success(null, 'Nachricht geloescht.');
+    }
+
     public function uploadImage(array $params): void
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
@@ -229,16 +244,13 @@ class ChatController
         $uploadDir = $docRoot . "/uploads/chat/{$webapp->id}";
         if (!is_dir($uploadDir)) {
             if (!mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
-                error_log("ChatController::uploadImage mkdir failed: $uploadDir");
                 Response::error('Upload-Verzeichnis konnte nicht erstellt werden.', 500); return;
             }
         }
         if (!is_writable($uploadDir)) {
-            error_log("ChatController::uploadImage dir not writable: $uploadDir");
-            Response::error('Upload-Verzeichnis nicht beschreibbar (Berechtigungen).', 500); return;
+            Response::error('Upload-Verzeichnis nicht beschreibbar.', 500); return;
         }
         if (!move_uploaded_file($file['tmp_name'], "$uploadDir/$filename")) {
-            error_log("ChatController::uploadImage move_uploaded_file failed: $uploadDir/$filename");
             Response::error('Datei konnte nicht gespeichert werden.', 500); return;
         }
         Response::success(['url' => "/uploads/chat/{$webapp->id}/$filename", 'filename' => $filename, 'size' => $file['size'], 'type' => $file['type']]);
@@ -304,6 +316,8 @@ class ChatController
         Response::success(null, "Memory geloescht.");
     }
 
+    /* ── SYSTEM PROMPT ───────────────────────────────────────── */
+
     private function buildSystemPrompt(object $agent, object $user, object $webapp, ?object $adminSettings): string
     {
         $parts = [];
@@ -320,9 +334,6 @@ class ChatController
         $skillsBlock = $this->getCustomSkillsBlock($webapp->id, $agent->agent_key);
         if ($skillsBlock) { $parts[] = $skillsBlock; }
 
-        $apiBlock = $this->getApiIntegrationsBlock($webapp->id, $agent->agent_key);
-        if ($apiBlock) { $parts[] = $apiBlock; }
-
         $salesBlock = ProductAgentController::getAgentContext($webapp->id, $user->sub);
         if ($salesBlock) { $parts[] = $salesBlock; }
 
@@ -333,13 +344,22 @@ class ChatController
             try {
                 $engagementBlock = MemberEngagementController::getAgentContext($user->sub, $webapp->id);
                 if ($engagementBlock) { $parts[] = $engagementBlock; }
-            } catch (\Throwable $e) {
-                error_log("ChatController Engagement Context Error: " . $e->getMessage());
-            }
+            } catch (\Throwable $e) {}
         }
 
+        /* v5.2: Korrekte Member-Credit-Info */
         $balance = $this->credits->getBalance($user->sub, $webapp->id);
-        $parts[] = "USER-CREDITS: {$balance} Credits verfuegbar.";
+        $chatCost = $this->credits->getCost('chat_message');
+        $proCost = $this->credits->getCost('chat_message_pro');
+        $creditBlock = "CREDITS: {$balance} Credits verfuegbar.\n";
+        $creditBlock .= "Kosten: Standard-Chat = {$chatCost} Credit, Pro-Chat = {$proCost} Credits.\n";
+        $creditBlock .= "WICHTIG: Der User verbraucht Credits NUR durch Chat-Nachrichten. Erfinde KEINE anderen Credit-Kosten oder Features wie Blog-Artikel, Landing Pages etc.";
+        if ($balance <= 5 && $balance > 0) {
+            $creditBlock .= "\nCredits fast leer! Empfiehl dem User, Credits nachzuladen.";
+        } elseif ($balance <= 0) {
+            $creditBlock .= "\nKeine Credits mehr! Weise den User darauf hin, Credits zu kaufen.";
+        }
+        $parts[] = $creditBlock;
 
         if ($agent->agent_key === 'coach') {
             $this->memory->importFromOnboarding($user->sub, $webapp->id);
@@ -362,20 +382,17 @@ class ChatController
 
         if ($agent->agent_key === 'coach') {
             $parts[] = $this->getMemoryInstructions();
-            $parts[] = $this->getToolGeneratorInstructions();
             $parts[] = MemberVslHandler::getInstructions($webapp->id);
             $parts[] = IntentService::getCapabilitiesPrompt();
         }
 
-        $parts[] = $this->getBehaviorRules($agent->agent_key);
+        $parts[] = $this->getBehaviorRules($agent->agent_key, $balance);
         return implode("\n\n---\n\n", $parts);
     }
 
     private function getTelephonyInstructions(int $webappId, int $userId, string $agentKey): ?string
     {
-        try {
-            $config = $this->db->queryOne("SELECT setting_value FROM webapp_settings WHERE webapp_id = ? AND setting_key = 'telephony_config'", [$webappId]);
-        } catch (\Throwable $e) { return null; }
+        try { $config = $this->db->queryOne("SELECT setting_value FROM webapp_settings WHERE webapp_id = ? AND setting_key = 'telephony_config'", [$webappId]); } catch (\Throwable $e) { return null; }
         if (!$config || empty($config->setting_value)) { return null; }
         $settings = json_decode($config->setting_value, true);
         if (empty($settings['provider'])) { return null; }
@@ -401,10 +418,6 @@ class ChatController
         $lines = ["SEITEN-KONTEXT -- {$label}:"];
         if ($pageTitle) { $lines[] = "Titel: {$pageTitle}"; }
         $lines[] = "URL: {$path}\nInhalt:\n{$content}";
-        if ($type === 'landing_page' && !empty($context['page_slug'])) {
-            $lp = $this->db->queryOne("SELECT id, page_type, status FROM landing_pages WHERE slug = ? AND webapp_id = ? LIMIT 1", [$context['page_slug'], $webappId]);
-            if ($lp) { $lines[] = "DB: Typ={$lp->page_type}, Status={$lp->status}"; }
-        }
         $lines[] = "\nBeziehe dich aktiv auf den Seiteninhalt. Gib konkrete Tipps.";
         return implode("\n", $lines);
     }
@@ -451,68 +464,16 @@ class ChatController
         return implode("\n", $lines);
     }
 
-    private function getApiIntegrationsBlock(int $webappId, string $agentKey): ?string
-    {
-        $caps = array_merge($this->loadPredefinedIntegrations($webappId, $agentKey), $this->loadCustomIntegrations($webappId));
-        return empty($caps) ? null : $this->buildCapabilitiesPrompt($caps);
-    }
-
-    private function loadPredefinedIntegrations(int $wid, string $ak): array
-    {
-        $mt = match ($ak) { 'support' => 'support', 'sales' => 'sales', 'content' => 'content', default => 'coach' };
-        $rows = $this->db->query("SELECT DISTINCT ap.name AS pname, ap.category AS pcat, apf.name AS fname, apf.description AS fdesc, apf.function_key, apf.credits_suggested FROM webapp_api_integrations wai JOIN api_providers ap ON ap.id = wai.provider_id JOIN api_provider_functions apf ON apf.provider_id = ap.id AND apf.active = 1 JOIN provider_agent_mapping pam ON pam.provider_id = ap.id AND pam.agent_type = ? WHERE wai.webapp_id = ? AND wai.active = 1 AND wai.provider_id IS NOT NULL ORDER BY ap.category, apf.credits_suggested ASC", [$mt, $wid]);
-        return array_map(fn($r) => ['category' => $r->pcat, 'provider' => $r->pname, 'function' => $r->fname, 'description' => $r->fdesc ?: '', 'credits' => (int)$r->credits_suggested, 'function_key' => $r->function_key, 'source' => 'predefined'], $rows);
-    }
-
-    private function loadCustomIntegrations(int $wid): array
-    {
-        $rows = $this->db->query("SELECT custom_name, custom_category, config_json FROM webapp_api_integrations WHERE webapp_id = ? AND active = 1 AND provider_id IS NULL AND config_json IS NOT NULL", [$wid]);
-        $out = [];
-        foreach ($rows as $r) {
-            $config = json_decode($r->config_json, true); if (!$config) continue;
-            $pn = $r->custom_name ?: 'Unbekannt'; $cat = $r->custom_category ?: 'other';
-            if (!empty($config['capabilities']) && empty($config['functions'])) {
-                $out[] = ['category' => $cat, 'provider' => $pn, 'function' => $pn, 'description' => $config['capabilities'], 'credits' => (int)($config['credits'] ?? 0), 'function_key' => 'custom_' . strtolower(preg_replace('/[^a-z0-9]/i', '_', $pn)), 'source' => 'custom'];
-            }
-            foreach (($config['functions'] ?? []) as $fn) {
-                $out[] = ['category' => $cat, 'provider' => $pn, 'function' => $fn['name'] ?? $pn, 'description' => $fn['description'] ?? '', 'credits' => (int)($fn['credits'] ?? 0), 'function_key' => $fn['key'] ?? 'custom_fn', 'source' => 'custom'];
-            }
-        }
-        return $out;
-    }
-
-    private function buildCapabilitiesPrompt(array $caps): string
-    {
-        $catLabels = ['text' => 'Text/Chat', 'image' => 'Bild', 'video' => 'Video', 'voice' => 'Sprache', 'audio' => 'Audio', 'other' => 'Sonstiges'];
-        $byCategory = [];
-        foreach ($caps as $c) $byCategory[$c['category']][] = $c;
-        $lines = ["VERFUEGBARE FAEHIGKEITEN:"];
-        foreach ($byCategory as $cat => $items) {
-            $catLabel = $catLabels[$cat] ?? ucfirst($cat);
-            $lines[] = "\n" . $catLabel . ":";
-            $byKey = [];
-            foreach ($items as $c) $byKey[$c['function_key']][] = $c;
-            foreach ($byKey as $variants) {
-                usort($variants, fn($a, $b) => $a['credits'] - $b['credits']);
-                $b = $variants[0];
-                $cr = $b['credits'] > 0 ? " (" . $b['credits'] . " Cr)" : '';
-                $lines[] = "  - " . $b['function'] . " via " . $b['provider'] . $cr;
-            }
-        }
-        $lines[] = "\nEmpfehle guenstigste Option. Nenne Kosten VOR Ausfuehrung.";
-        return implode("\n", $lines);
-    }
-
     private function getMemoryInstructions(): string { return "GEDAECHTNIS: Markiere neue Fakten: [MEMORY:Key:Value]. Max 1-2 pro Antwort."; }
-    private function getToolGeneratorInstructions(): string { return "TOOL-GENERATOR: Erstelle Web-Tools (Rechner, Quiz, Tracker) im Chat.\nVorschlagen wenn User Lead-Magneten/Widgets braucht. Kosten: 5 Credits.\nBei Zustimmung: [TOOL_GENERATE]{\"prompt\":\"...\",\"category\":\"...\"}[/TOOL_GENERATE]"; }
 
-    private function getBehaviorRules(string $agentKey = 'coach'): string
+    private function getBehaviorRules(string $agentKey = 'coach', int $balance = 99): string
     {
         $r = "STIL: Deutsch, warm, empathisch, du/dein. Namen nutzen. 200-400 Woerter. Markdown.\n";
         $r .= "Immer: empathische Reaktion, konkrete Inhalte, Folgefrage/naechster Schritt.\n";
         if ($agentKey === 'coach') $r .= "COACHING: Fragen statt nur Antworten. Kleine Siege feiern. Bei Blockaden: Verstaendnis + erster Schritt.\n";
         elseif ($agentKey === 'support') $r .= "SUPPORT: Freundlich, Schritt fuer Schritt loesen.\n";
         elseif ($agentKey === 'sales') $r .= "SALES: Beduerfnis zuerst, dann Empfehlung. Nutzen vor Preis.\n";
+        $r .= "CREDITS: Erfinde NIEMALS Credit-Preise fuer Features. Nenne nur die echten Kosten aus dem Credits-Block.\n";
         $r .= "IMMER konkretes Ergebnis liefern.";
         return $r;
     }
