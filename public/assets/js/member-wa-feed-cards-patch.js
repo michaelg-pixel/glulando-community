@@ -1,9 +1,7 @@
 /**
- * member-wa-feed-cards-patch.js v4.0
- * v4.0: _prev.call() ENTFERNT! Verursachte Coach-Trigger.
- *       Stattdessen nur openCardFeed() + _lastItem setzen.
- *       + formatTime() fuer exakte Uhrzeiten
- *       + Kommentar-Debounce gegen Doppel-Submit
+ * member-wa-feed-cards-patch.js v5.0
+ * v5.0: Debounce-Handler ENTFERNT — community-helpers v3.0 hat eigenen.
+ *       Kein loadCards() nach Kommentar mehr → Fenster bleibt offen.
  */
 (function(){
 'use strict';
@@ -11,19 +9,11 @@ var CSS_ID='wfc-css',_mediaUrl=null,_mediaType=null,_composerOpen=false;
 
 function formatTime(dateStr){
  if(!dateStr)return '-';
+ if(typeof glTime==='function')return glTime(dateStr);
  var d=new Date(dateStr);
- if(typeof dateStr==='string'&&!dateStr.endsWith('Z')&&dateStr.indexOf('+')===-1){
-  d=new Date(dateStr.replace(' ','T')+'Z');
- }
+ if(typeof dateStr==='string'&&!dateStr.endsWith('Z')&&dateStr.indexOf('+')===-1){d=new Date(dateStr.replace(' ','T')+'Z');}
  if(isNaN(d.getTime()))return '-';
- var now=new Date();
- var zeit=d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
- if(d.toDateString()===now.toDateString())return zeit;
- var g=new Date(now);g.setDate(g.getDate()-1);
- if(d.toDateString()===g.toDateString())return 'gestern, '+zeit;
- var diff=Math.floor((now-d)/1000);
- if(diff<604800){var tage=['So','Mo','Di','Mi','Do','Fr','Sa'];return tage[d.getDay()]+', '+zeit;}
- return d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})+', '+zeit;
+ return d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
 }
 
 function injectCSS(){
@@ -41,13 +31,7 @@ function patchWaContent(){
  var _prev=WaContent.open;
  WaContent.open=function(item){
   WaContent._lastItem=item;
-  if(item&&item.type==='community'){
-   /* v4.0: KEIN _prev.call()! Das triggerte den Coach.
-      Nur openCardFeed aufrufen. _ctx bleibt ungesetzt,
-      aber das ist OK weil Card-Feed eigene Send-Handler hat. */
-   openCardFeed(item);
-   return;
-  }
+  if(item&&item.type==='community'){openCardFeed(item);return;}
   _prev.call(WaContent,item);
  };
  var _prevReload=WaContent.reloadCurrent;
@@ -79,25 +63,8 @@ function openCardFeed(item){
 
  ct.innerHTML='<div class="wa-ct-head"><button class="wa-back" id="wa-back-btn">&#8592;</button><div class="wa-ct-head-av" style="border-radius:14px;background:'+col+'18">'+avC+'</div><div class="wa-ct-head-info"><div class="wa-ct-head-name">'+H.esc(c.name)+'</div><div class="wa-ct-head-sub">'+(c.member_count||0)+' Mitglieder</div></div></div>'+
   '<div class="wa-ct-body wfc-scroll" id="wfc-feed" style="padding:10px 12px">'+
-   '<div class="wfc-compose" id="wfc-compose-btn">'+
-    '<div class="wfc-compose-av">'+uAv+'</div>'+
-    '<div style="flex:1"><div style="font-size:14px;color:#065f46;font-weight:500">&#9998; Neuen Beitrag erstellen</div><div style="font-size:11px;color:#6b7280">Text, Bilder, Videos oder Sprachnachricht</div></div>'+
-   '</div>'+
-   '<div class="wfc-comp-full" id="wfc-composer" style="display:none">'+
-    '<textarea id="wfc-ta" placeholder="Was beschaeftigt dich gerade?" rows="3"></textarea>'+
-    '<div class="wfc-comp-toolbar">'+
-     '<div class="wfc-comp-btns">'+
-      '<label>&#128247; Bild<input type="file" id="wfc-img" accept="image/*"></label>'+
-      '<label>&#127909; Video<input type="file" id="wfc-vid" accept="video/mp4,video/webm"></label>'+
-      '<button id="wfc-ai">&#10024; KI</button>'+
-     '</div>'+
-     '<div class="wfc-comp-right">'+
-      '<span style="font-size:11px;color:#9ca3af" id="wfc-char">0/5000</span>'+
-      '<button class="btn btn-ghost btn-sm" id="wfc-cancel">Abbrechen</button>'+
-      '<button class="btn btn-primary btn-sm" id="wfc-send" style="border-radius:8px;padding:6px 18px">Posten</button>'+
-     '</div>'+
-    '</div>'+
-   '</div>'+
+   '<div class="wfc-compose" id="wfc-compose-btn"><div class="wfc-compose-av">'+uAv+'</div><div style="flex:1"><div style="font-size:14px;color:#065f46;font-weight:500">&#9998; Neuen Beitrag erstellen</div><div style="font-size:11px;color:#6b7280">Text, Bilder, Videos oder Sprachnachricht</div></div></div>'+
+   '<div class="wfc-comp-full" id="wfc-composer" style="display:none"><textarea id="wfc-ta" placeholder="Was beschaeftigt dich gerade?" rows="3"></textarea><div class="wfc-comp-toolbar"><div class="wfc-comp-btns"><label>&#128247; Bild<input type="file" id="wfc-img" accept="image/*"></label><label>&#127909; Video<input type="file" id="wfc-vid" accept="video/mp4,video/webm"></label><button id="wfc-ai">&#10024; KI</button></div><div class="wfc-comp-right"><span style="font-size:11px;color:#9ca3af" id="wfc-char">0/5000</span><button class="btn btn-ghost btn-sm" id="wfc-cancel">Abbrechen</button><button class="btn btn-primary btn-sm" id="wfc-send" style="border-radius:8px;padding:6px 18px">Posten</button></div></div></div>'+
    '<div id="wfc-cards"></div>'+
   '</div>';
 
@@ -162,8 +129,7 @@ function renderCard(p){
 }
 function rSummary(rc,total){if(typeof REACTIONS==='undefined')return total;return Object.entries(rc).filter(function(e){return e[1]>0;}).sort(function(a,b){return b[1]-a[1];}).slice(0,3).map(function(e){return REACTIONS[e[0]]||'';}).join('')+' '+total;}
 
-/* v4.0: Debounce-Guard gegen doppelte Kommentare */
-var _commentSending={};
+/* v5.0: KEIN eigener Debounce — community-helpers v3.0 hat eigenen */
 function bindCardEvents(container){
  if(typeof bindSharedPostEvents==='function')bindSharedPostEvents(container,loadCards,false);
  container.querySelectorAll('.comment-toggle').forEach(function(b){b.addEventListener('click',async function(){
@@ -171,39 +137,6 @@ function bindCardEvents(container){
   if(sec.style.display!=='none'){sec.style.display='none';return;}
   sec.style.display='block';
   if(typeof loadAndRenderComments==='function')await loadAndRenderComments(id,sec,false);
-
-  /* v4.0: Debounce auf .send-c Button */
-  setTimeout(function(){
-   var sendBtn=sec.querySelector('.send-c');
-   if(!sendBtn||sendBtn.dataset.debounced)return;
-   sendBtn.dataset.debounced='1';
-   var origClick=sendBtn.onclick;
-   sendBtn.onclick=null;
-   sendBtn.addEventListener('click',function(e){
-    e.stopImmediatePropagation();
-    if(_commentSending[id])return;
-    _commentSending[id]=true;
-    var inp=sec.querySelector('.comment-input');
-    var val=inp?inp.value.trim():'';
-    if(!val){_commentSending[id]=false;return;}
-    inp.disabled=true;
-    API.post('/posts/'+id+'/comments',{content:val}).then(function(){
-     inp.value='';inp.disabled=false;
-     _commentSending[id]=false;
-     loadCards();
-    }).catch(function(){inp.disabled=false;_commentSending[id]=false;});
-   },true);
-   /* Enter-Key ebenfalls debounced */
-   var inp=sec.querySelector('.comment-input');
-   if(inp){
-    inp.addEventListener('keydown',function(e){
-     if(e.key==='Enter'&&!e.shiftKey){
-      e.preventDefault();e.stopImmediatePropagation();
-      sendBtn.click();
-     }
-    },true);
-   }
-  },100);
  });});
  container.querySelectorAll('.wfc-media img').forEach(function(img){img.addEventListener('click',function(){var ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out;padding:16px';ov.innerHTML='<img src="'+img.src+'" style="max-width:95%;max-height:90vh;border-radius:8px;object-fit:contain">';ov.onclick=function(){ov.remove();};document.body.appendChild(ov);});});
 }
