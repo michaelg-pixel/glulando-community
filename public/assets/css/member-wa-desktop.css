@@ -1,4 +1,4 @@
-/* WhatsApp Desktop Layout v1.0 */
+/* WhatsApp Desktop Layout v1.1 */
 .wa-shell{display:flex;height:100vh;height:100dvh;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .wa-rail{width:60px;display:flex;flex-direction:column;justify-content:space-between;padding:10px 0;flex-shrink:0;z-index:2}
 .wa-rail-top,.wa-rail-bot{display:flex;flex-direction:column;align-items:center;gap:4px}
@@ -14,7 +14,7 @@
 .wa-search{padding:0 12px 8px}
 .wa-search input{width:100%;padding:7px 12px 7px 32px;border-radius:8px;border:none;font-size:14px;outline:none;box-sizing:border-box}
 .wa-search-wrap{position:relative}
-.wa-search-wrap::before{content:"\\1F50D";position:absolute;left:10px;top:50%;transform:translateY(-50%);font-size:13px;opacity:.4;pointer-events:none}
+.wa-search-ico{position:absolute;left:10px;top:50%;transform:translateY(-50%);opacity:.4;pointer-events:none;width:14px;height:14px}
 .wa-filters{display:flex;gap:6px;padding:0 12px 8px;overflow-x:auto;flex-shrink:0;-webkit-overflow-scrolling:touch}
 .wa-filters::-webkit-scrollbar{display:none}
 .wa-fb{padding:5px 12px;border-radius:16px;border:none;font-size:13px;cursor:pointer;white-space:nowrap;transition:all .15s}
@@ -28,6 +28,15 @@
 .wa-it-time{font-size:11px;opacity:.5;flex-shrink:0;margin-left:8px}
 .wa-it-msg{font-size:13px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 .wa-it .wa-badge{background:#25D366;color:#111;border-radius:10px;font-size:11px;font-weight:700;padding:1px 6px;min-width:18px;text-align:center;flex-shrink:0;margin-left:8px}
+/* Community cards */
+.wa-com-joined{border-left:3px solid #00a884}
+.wa-com-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding:16px 16px 6px;opacity:.4}
+.wa-com-av{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;flex-shrink:0;overflow:hidden}
+.wa-com-av img{width:100%;height:100%;object-fit:cover;border-radius:14px}
+.wa-com-join{border:1px solid #00a884;border-radius:16px;padding:4px 14px;font-size:12px;font-weight:600;cursor:pointer;background:none;color:#00a884;flex-shrink:0;transition:all .15s}
+.wa-com-join:hover{background:#00a884;color:#fff}
+.wa-com-members{font-size:11px;opacity:.4;margin-top:1px}
+/* Content panel */
 .wa-ct{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
 .wa-ct-head{padding:10px 16px;display:flex;align-items:center;gap:12px;flex-shrink:0}
 .wa-ct-head-av{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}
@@ -42,38 +51,29 @@
 .wa-welcome-ico{font-size:80px;margin-bottom:16px}
 .wa-welcome h3{font-size:22px;font-weight:300;margin:0 0 8px}
 .wa-welcome p{font-size:14px;opacity:.6;max-width:400px}
+/* Feed post card in content panel */
+.wa-feed-card{border-radius:12px;padding:14px;margin-bottom:10px}
+.wa-feed-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.wa-feed-avatar{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex-shrink:0;overflow:hidden}
+.wa-feed-avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.wa-feed-author{font-weight:600;font-size:14px}
+.wa-feed-date{font-size:11px;opacity:.4}
+.wa-feed-text{font-size:14px;line-height:1.5;margin-bottom:8px}
+.wa-feed-actions{display:flex;gap:16px;padding-top:6px;border-top:1px solid rgba(0,0,0,.06)}
+.wa-feed-actions button{background:none;border:none;cursor:pointer;font-size:13px;opacity:.5;display:flex;align-items:center;gap:4px;padding:4px 0}
+.wa-feed-actions button:hover{opacity:.8}
+body:not(.dark) .wa-feed-card{background:#fff;border:1px solid #e9edef}
+body:not(.dark) .wa-feed-avatar{background:#dfe5e7;color:#54656f}
 .wa-msg{max-width:65%;padding:8px 12px;border-radius:8px;margin-bottom:4px;font-size:14px;line-height:1.4;word-wrap:break-word;position:relative}
 .wa-msg-out{margin-left:auto;border-radius:8px 0 8px 8px}
 .wa-msg-in{margin-right:auto;border-radius:0 8px 8px 8px}
 .wa-msg-time{font-size:10px;opacity:.45;text-align:right;margin-top:2px}
 .wa-empty{text-align:center;padding:40px 20px;opacity:.5;font-size:14px}
-.wa-course-card{display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;margin-bottom:8px;cursor:pointer;transition:background .1s}
-.wa-course-card:hover{opacity:.85}
 .wa-pbar{height:4px;border-radius:2px;overflow:hidden;margin-top:6px}
 .wa-settings-item{display:flex;align-items:center;gap:14px;padding:16px;cursor:pointer;transition:background .1s}
 .wa-settings-item:hover{opacity:.85}
-/* Mobile Back */
-.wa-back{display:none;background:none;border:none;font-size:20px;cursor:pointer;padding:6px;margin-right:4px}
-/* Dark */
-.dark .wa-shell{background:#0b141a;color:#e9edef}
-.dark .wa-rail{background:#1f2c34;border-right:1px solid #222d34}
-.dark .wa-rb{color:#aebac1}.dark .wa-rb.active{background:rgba(0,168,132,.18);color:#00a884}
-.dark .wa-list{background:#111b21;border-right:1px solid #222d34}
-.dark .wa-search input{background:#1f2c34;color:#e9edef}
-.dark .wa-fb{background:#1f2c34;color:#8696a0}.dark .wa-fb.active{background:#00a884;color:#111b21}
-.dark .wa-it{border-bottom:1px solid #1a2730}.dark .wa-it:hover,.dark .wa-it.active{background:#2a3942}
-.dark .wa-it-av{background:#2a3942;color:#8696a0}
-.dark .wa-ct{background:#0b141a}
-.dark .wa-ct-head{background:#1f2c34;border-bottom:1px solid #222d34}
-.dark .wa-ct-head-av{background:#2a3942;color:#8696a0}
-.dark .wa-ct-foot{background:#1f2c34;border-top:1px solid #222d34}
-.dark .wa-ct-foot input{background:#2a3942;color:#e9edef}
-.dark .wa-ct-foot .wa-send{background:#00a884;color:#111b21}
-.dark .wa-msg-out{background:#005c4b;color:#e9edef}
-.dark .wa-msg-in{background:#1f2c34;color:#e9edef}
-.dark .wa-course-card{background:#1f2c34}
-.dark .wa-settings-item{border-bottom:1px solid #1a2730}
-/* Light */
+.wa-back{display:none;background:none;border:none;font-size:20px;cursor:pointer;padding:6px;margin-right:4px;color:inherit}
+/* Light theme */
 body:not(.dark) .wa-shell{background:#f0f2f5;color:#111b21}
 body:not(.dark) .wa-rail{background:#fff;border-right:1px solid #e2e8f0}
 body:not(.dark) .wa-rb{color:#54656f}body:not(.dark) .wa-rb.active{background:rgba(0,168,132,.1);color:#00a884}
@@ -82,6 +82,7 @@ body:not(.dark) .wa-search input{background:#f0f2f5;color:#111b21}
 body:not(.dark) .wa-fb{background:#f0f2f5;color:#54656f}body:not(.dark) .wa-fb.active{background:#e7fce9;color:#008069}
 body:not(.dark) .wa-it{border-bottom:1px solid #f5f6f6}body:not(.dark) .wa-it:hover,body:not(.dark) .wa-it.active{background:#f0f2f5}
 body:not(.dark) .wa-it-av{background:#dfe5e7;color:#54656f}
+body:not(.dark) .wa-com-av{background:#dfe5e7;color:#54656f}
 body:not(.dark) .wa-ct{background:#efeae2}
 body:not(.dark) .wa-ct-head{background:#f0f2f5;border-bottom:1px solid #e9edef}
 body:not(.dark) .wa-ct-head-av{background:#dfe5e7;color:#54656f}
@@ -90,13 +91,11 @@ body:not(.dark) .wa-ct-foot input{background:#fff;color:#111b21}
 body:not(.dark) .wa-ct-foot .wa-send{background:#00a884;color:#fff}
 body:not(.dark) .wa-msg-out{background:#d9fdd3;color:#111b21}
 body:not(.dark) .wa-msg-in{background:#fff;color:#111b21}
-body:not(.dark) .wa-course-card{background:#fff;border:1px solid #e9edef}
 body:not(.dark) .wa-settings-item{border-bottom:1px solid #f0f2f5}
-/* Mobile tabs */
+/* Mobile */
 .wa-mob-tabs{display:none;position:fixed;bottom:0;left:0;right:0;z-index:50;padding:4px 0 env(safe-area-inset-bottom,4px)}
-.dark .wa-mob-tabs{background:#1f2c34;border-top:1px solid #222d34}
 body:not(.dark) .wa-mob-tabs{background:#fff;border-top:1px solid #e2e8f0}
-.wa-mob-tabs button{flex:1;background:none;border:none;padding:8px 0 4px;cursor:pointer;font-size:10px;display:flex;flex-direction:column;align-items:center;gap:2px;opacity:.5}
+.wa-mob-tabs button{flex:1;background:none;border:none;padding:8px 0 4px;cursor:pointer;font-size:10px;display:flex;flex-direction:column;align-items:center;gap:2px;opacity:.5;color:inherit}
 .wa-mob-tabs button.active{opacity:1;color:#00a884}
 .wa-mob-tabs button span{font-size:20px}
 @media(max-width:768px){
