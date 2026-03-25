@@ -1,5 +1,6 @@
 /**
- * member-wa-content.js v1.6 — WhatsApp Desktop Right Panel
+ * member-wa-content.js v1.7 — WhatsApp Desktop Right Panel
+ * v1.7: Fix sendCoach response key (message statt response), agent statt agent_type
  * v1.6: Fix space posts loading, sendFeedPost uses reloadCurrent
  */
 (function(){
@@ -76,7 +77,7 @@ async function loadSpacePosts(s){
 function openCourse(ct,item){var c=item.raw;ct.innerHTML=panelHead(item.ico,c?.thumbnail_url,item.name,(c?.video_count||0)+' Videos')+'<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>';bindBack();API.get('/courses/'+c.id).then(function(r){var l=r?.lessons||r?.videos||[];var m=document.getElementById('wa-msgs');if(!m)return;if(!l.length){m.innerHTML='<div style="text-align:center;padding:30px"><a href="/courses/'+c.id+'" data-link style="color:#00a884;font-weight:600">Kurs &ouml;ffnen</a></div>';return;}m.innerHTML='<div style="padding:8px">'+l.map(function(x,i){var d=x.completed||x.watched;return '<div style="display:flex;align-items:center;gap:12px;padding:10px;border-radius:10px;margin-bottom:4px;background:'+(d?'rgba(0,168,132,.06)':'#f0f2f5')+';cursor:pointer" onclick="Router.navigate(\'/courses/'+c.id+'\')"><div style="width:32px;height:32px;border-radius:50%;background:'+(d?'#00a884':'#dfe5e7')+';color:'+(d?'#fff':'#54656f')+';display:flex;align-items:center;justify-content:center;font-size:14px">'+(d?'&#10003;':(i+1))+'</div><div style="flex:1"><div style="font-weight:600;font-size:14px">'+H.esc(x.title||'Lektion '+(i+1))+'</div></div></div>';}).join('')+'</div>';}).catch(function(){});}
 
 /* Coach */
-async function loadCoachHistory(){var m=document.getElementById('wa-msgs');if(!m)return;try{var r=await API.get('/chat/history');var items=r?.messages||[];if(!items.length){m.innerHTML='<div style="text-align:center;padding:40px;opacity:.4"><div style="font-size:48px;margin-bottom:8px">&#129302;</div><div>Starte eine Unterhaltung!</div></div>';return;}m.innerHTML='';items.forEach(function(x){appendMsg(x.content,x.role==='user'?'out':'in',false);});scrollBottom();}catch(e){m.innerHTML='<div class="wa-empty">Fehler</div>';}}
+async function loadCoachHistory(){var m=document.getElementById('wa-msgs');if(!m)return;try{var r=await API.get('/chat/history?agent=coach');var items=r?.messages||[];if(!items.length){m.innerHTML='<div style="text-align:center;padding:40px;opacity:.4"><div style="font-size:48px;margin-bottom:8px">&#129302;</div><div>Starte eine Unterhaltung!</div></div>';return;}m.innerHTML='';items.forEach(function(x){appendMsg(x.content,x.role==='user'?'out':'in',false);});scrollBottom();}catch(e){m.innerHTML='<div class="wa-empty">Fehler</div>';}}
 
 /* Send */
 function bindInput(){bindBack();var i=document.getElementById('wa-input'),b=document.getElementById('wa-send-btn');if(i)i.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();doSend();}});if(b)b.addEventListener('click',doSend);}
@@ -84,7 +85,7 @@ function bindBack(){document.getElementById('wa-back-btn')?.addEventListener('cl
 
 function doSend(){var i=document.getElementById('wa-input');if(!i)return;var m=i.value.trim();if(!m||_sending)return;i.value='';i.dispatchEvent(new Event('input'));if(!_ctx||_ctx.type==='coach')sendCoach(m);else if(_ctx.type==='room')sendRoom(m);else if(_ctx.type==='channel')sendChannel(m);else if(_ctx.type==='space')sendSpacePost(m);else if(_ctx.type==='community')sendFeedPost(m);else sendCoach(m);}
 
-async function sendCoach(m){if(_sending)return;_sending=true;appendMsg(m,'out');appendTyping();try{var r=await API.post('/chat/message',{message:m,agent_type:'coach'});removeTyping();appendMsg(r?.response||'Keine Antwort.','in');}catch(e){removeTyping();appendMsg('Fehler.','in');}_sending=false;focusInput();}
+async function sendCoach(m){if(_sending)return;_sending=true;appendMsg(m,'out');appendTyping();try{var r=await API.post('/chat/message',{message:m,agent:'coach'});removeTyping();appendMsg(r?.message||'Keine Antwort.','in');}catch(e){removeTyping();appendMsg('Fehler.','in');}_sending=false;focusInput();}
 async function sendRoom(m){if(_sending)return;_sending=true;appendMsg(m,'out');try{await API.post('/chat-rooms/'+_ctx.raw.id+'/messages',{content:m,message_type:'text'});}catch(e){}_sending=false;focusInput();}
 async function sendChannel(m){if(_sending)return;_sending=true;appendMsg(m,'out');try{await API.post('/hub/channels/'+_ctx.raw.id+'/messages',{content:m});}catch(e){}_sending=false;focusInput();}
 async function sendSpacePost(m){if(_sending)return;_sending=true;appendMsg(m,'out');try{await API.post('/spaces/'+_ctx.raw.id+'/posts',{content:m});}catch(e){}_sending=false;focusInput();}
