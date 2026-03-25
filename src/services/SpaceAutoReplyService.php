@@ -1,11 +1,10 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v1.3
- * v1.3: Referral-Kontext im KI-Prompt fuer proaktive Empfehlungen
- * v1.2: handleNewPost() jetzt auch Queue-basiert mit Verzoegerung
- * v1.1: handleNewComment() fuer synchrone KI-Antwort
- * 
- * processQueue() wird vom Cronjob aufgerufen.
+ * glulando.de — Space Auto-Reply Service v1.4
+ * v1.4: FIX — Feed-Posts (space_id=NULL) nicht mehr skippen!
+ *       executeReply nutzt community_ai_config als Fallback wenn kein Space
+ * v1.3: Referral-Kontext im KI-Prompt
+ * v1.2: handleNewPost() Queue-basiert
  */
 
 namespace Glulando\Services;
@@ -23,9 +22,6 @@ class SpaceAutoReplyService
         $this->ai = new AiService();
     }
 
-    /**
-     * Nach Post-Erstellung: In Queue mit Verzoegerung einfuegen.
-     */
     public function handleNewPost(int $postId, int $webappId, int $authorId): bool
     {
         try {
@@ -55,9 +51,6 @@ class SpaceAutoReplyService
         }
     }
 
-    /**
-     * Cronjob: Faellige Queue-Eintraege verarbeiten.
-     */
     public function processQueue(int $limit = 5): int
     {
         $pending = $this->db->query(
@@ -86,7 +79,9 @@ class SpaceAutoReplyService
     private function executeReply(object $item): bool
     {
         $post = $this->db->queryOne("SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?", [$item->post_id, $item->webapp_id]);
-        if (!$post || !$post->space_id) return false;
+        if (!$post) return false;
+
+        /* v1.4: Feed-Posts (space_id=NULL) erlauben — community_ai_config als Fallback */
 
         $content = $post->content;
         if ($item->source_type === 'comment' && $item->comment_id) {
@@ -95,18 +90,45 @@ class SpaceAutoReplyService
         }
         if (empty($content)) return false;
 
-        $config = SpaceAiConfigService::getConfig($item->webapp_id, $item->post_id);
-        $space = $this->db->queryOne("SELECT name, description FROM community_spaces WHERE id = ?", [$post->space_id]);
         $adminUser = $this->getAdminUser($item->webapp_id);
         if (!$adminUser) return false;
+
+        if ($post->space_id) {
+            /* Space-Post: Space-Config nutzen */
+            $config = SpaceAiConfigService::getConfig($item->webapp_id, $item->post_id);
+            $space = $this->db->queryOne("SELECT name, description FROM community_spaces WHERE id = ?", [$post->space_id]);
+        } else {
+            /* v1.4: Feed-Post: community_ai_config nutzen */
+            $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$item->webapp_id]);
+            if (!$cfg || !$cfg->enabled) return false;
+            $config = (object)[
+                'enabled' => (bool)$cfg->enabled,
+                'auto_reply_mode' => $cfg->auto_reply_mode ?? 'all',
+                'comment_style' => $cfg->comment_style ?? 'freundlich, hilfsbereit',
+                'comment_prompt' => $cfg->comment_prompt ?? '',
+                'use_rag' => (bool)($cfg->use_rag ?? true),
+                'rag_collection' => null,
+                'ai_persona_name' => null,
+                'recommend_products' => (bool)($cfg->recommend_products ?? true),
+            ];
+            $space = null;
+        }
 
         $reply = $this->generateReply($content, $config, $space, $item->webapp_id, $item->user_id);
         if (!$reply) return false;
 
-        $this->db->insert(
-            "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
-            [$item->post_id, $adminUser->id, $reply]
-        );
+        if ($item->source_type === 'comment' && $item->comment_id) {
+            /* Antwort als Reply auf den Kommentar */
+            $this->db->insert(
+                "INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())",
+                [$item->post_id, $adminUser->id, $item->comment_id, $reply]
+            );
+        } else {
+            $this->db->insert(
+                "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
+                [$item->post_id, $adminUser->id, $reply]
+            );
+        }
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$item->post_id]);
 
         error_log("SpaceAutoReply: Post {$item->post_id} beantwortet (Queue #{$item->id})");
@@ -130,9 +152,16 @@ class SpaceAutoReplyService
 
     private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0): ?string
     {
-        $spaceName = $space->name ?? 'Community Space';
+        $spaceName = $space->name ?? 'Community';
         $spaceDesc = $space->description ?? '';
-        $personaName = $config->ai_persona_name ?? 'KI-Coach';
+        $personaName = $config->ai_persona_name ?? null;
+
+        /* v1.4: Admin-Name als Fallback wenn kein Persona-Name */
+        if (!$personaName) {
+            $admin = $this->db->queryOne("SELECT first_name, name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$webappId]);
+            $personaName = $admin->first_name ?: $admin->name ?: 'Coach';
+        }
+
         $style = $config->comment_style ?? 'freundlich, hilfsbereit, motivierend';
         $customPrompt = $config->comment_prompt ?? '';
 
@@ -143,20 +172,22 @@ class SpaceAutoReplyService
             default     => '[NO_REPLY]',
         };
 
-        $sys = "Du bist '{$personaName}', der KI-Assistent im Space '{$spaceName}'.";
-        if ($spaceDesc) $sys .= " Space-Beschreibung: {$spaceDesc}";
+        $sys = "Du bist '{$personaName}', der Coach dieser Community '{$spaceName}'.";
+        if ($spaceDesc) $sys .= " Beschreibung: {$spaceDesc}";
         $sys .= "\n\nDein Stil: {$style}";
         if ($customPrompt) $sys .= "\n\nAdmin-Anweisung: {$customPrompt}";
         $sys .= "\n\nREGEL: {$modeInstruction}";
         $sys .= "\n\nHalte deine Antwort kurz (max 3-4 Saetze). Du-Form, Deutsch.";
 
-        // Referral-Kontext: KI kann bei positiven Posts dezent empfehlen
         $sys .= $this->buildReferralHint($webappId, $authorId);
 
-        if ($config->use_rag) {
+        if ($config->use_rag ?? false) {
             try {
                 $rag = new RagService();
-                $chunks = $rag->retrieve($webappId, $content, $config->rag_collection ?? null);
+                $collection = $config->rag_collection ?? null;
+                $chunks = $collection
+                    ? $rag->retrieve($webappId, $content, $collection)
+                    : $rag->retrieve($webappId, $content);
                 if (!empty($chunks)) {
                     $sys .= "\n\n---\nRelevantes Wissen:\n" . $rag->buildContextBlock($chunks);
                 }
@@ -165,46 +196,27 @@ class SpaceAutoReplyService
             }
         }
 
-        $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], '', $webappId, 0.7, 512);
+        $model = $this->ai->resolveModel($webappId, 'coaching');
+        $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.7, 512);
         $reply = trim($result['content'] ?? '');
         return (empty($reply) || str_contains($reply, '[NO_REPLY]')) ? null : $reply;
     }
 
-    /**
-     * Referral-Hinweis fuer den Space-KI-Prompt.
-     * Nur wenn Programm aktiv + Member noch kein Affiliate.
-     * KI entscheidet selbst ob der Post ein guter Moment ist.
-     */
     private function buildReferralHint(int $webappId, int $authorId): string
     {
         if (!$authorId) return '';
-
-        $rs = $this->db->query(
-            "SELECT reward_credits, reward_xp FROM referral_settings WHERE webapp_id = ? AND enabled = 1",
-            [$webappId]
-        );
+        $rs = $this->db->query("SELECT reward_credits, reward_xp FROM referral_settings WHERE webapp_id = ? AND enabled = 1", [$webappId]);
         if (empty($rs)) return '';
-
-        $isAffiliate = $this->db->query(
-            "SELECT 1 FROM affiliates WHERE user_id = ? AND webapp_id = ? AND status = 'active'",
-            [$authorId, $webappId]
-        );
-
+        $isAffiliate = $this->db->query("SELECT 1 FROM affiliates WHERE user_id = ? AND webapp_id = ? AND status = 'active'", [$authorId, $webappId]);
         $credits = (int)$rs[0]->reward_credits;
         $xp = (int)$rs[0]->reward_xp;
-
         if (!empty($isAffiliate)) {
             return "\n\nEMPFEHLUNGSPROGRAMM: Dieser Member nimmt bereits teil. "
-                . "Wenn er Erfolge teilt oder die Plattform lobt, erwaehne kurz: "
-                . "'Teile doch deinen Empfehlungslink mit anderen die das auch brauchen koennen!' "
-                . "Aber NUR wenn es wirklich passt. Nicht bei normalen Fragen.";
+                . "Wenn er Erfolge teilt, erwaehne kurz den Empfehlungslink. Nur wenn es passt.";
         }
-
-        return "\n\nEMPFEHLUNGSPROGRAMM: Es gibt ein aktives Empfehlungsprogramm ({$credits} Credits + {$xp} XP pro Empfehlung). "
-            . "Dieser Member nimmt noch NICHT teil. "
-            . "Wenn sein Post sehr positiv ist (Erfolg, Lob, Begeisterung, Dank), "
-            . "erwaehne DEZENT am Ende: 'Uebrigens, unter Empfehlungen im Menue kannst du Credits verdienen, wenn du die Plattform weiterempfiehlst.' "
-            . "Bei Fragen, Problemen oder neutralen Posts: NICHT erwaehnen. Max 1 Satz dazu.";
+        return "\n\nEMPFEHLUNGSPROGRAMM: Es gibt ein Empfehlungsprogramm ({$credits} Credits + {$xp} XP). "
+            . "Dieser Member nimmt noch NICHT teil. Bei sehr positiven Posts dezent erwaehnen. "
+            . "Bei Fragen/Problemen: NICHT erwaehnen.";
     }
 
     private function getAdminUser(int $webappId): ?object
