@@ -1,5 +1,5 @@
 {
-  "version": "20260325-v646",
+  "version": "20260325-v647",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -62,6 +62,7 @@
     "community-enhance.js",
     "community-post-detail.js",
     "community-wa-feed.js",
+    "community-feed-cards.js",
     "community-avatar-patch.js",
     "community-voice.js",
     "member-chat-rooms.js",
