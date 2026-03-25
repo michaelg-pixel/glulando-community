@@ -1,6 +1,7 @@
 /**
- * member-wa-chat-patch.js v1.3 — Patches wa-content for WaChatRender
- * v1.3: Voice/doc detection from image_url extension, correct type mapping
+ * member-wa-chat-patch.js v2.0
+ * v2.0: Community-Chat-Bubbles ENTFERNT — nur noch Channels + Rooms
+ *       Community wird von member-wa-feed-cards-patch.js als Cards gerendert
  */
 (function(){
 function patch(){
@@ -13,40 +14,15 @@ function patch(){
   WaContent._lastItem=item;
   _origOpenFn.call(WaContent,item);
   if(!item)return;
+  /* NUR Channels + Rooms — NICHT Community */
   if(item.type==='channel'||item.type==='room')reloadChat(item);
-  else if(item.type==='community')reloadCommunity(item);
  };
 
  WaContent.reloadCurrent=function(){
   var ctx=WaContent._lastItem;if(!ctx)return;
-  if(ctx.type==='community')reloadCommunity(ctx);
-  else if(ctx.type==='channel'||ctx.type==='room')reloadChat(ctx);
+  if(ctx.type==='channel'||ctx.type==='room')reloadChat(ctx);
  };
  return true;
-}
-
-function detectType(p){
- var url=p.image_url||p.media_url||'';
- var content=p.content||'';
- /* Voice marker from input-bar */
- if(content.startsWith('[voice:'))return 'voice';
- /* Audio file extension */
- if(/\.(webm|ogg|mp3|wav|m4a)$/i.test(url))return 'voice';
- /* Video */
- if(p.media_type==='video'||/\.(mp4|mov)$/i.test(url))return 'video';
- /* Document */
- if(/\.(pdf|doc|docx|txt|zip)$/i.test(url))return 'document';
- /* Image */
- if(url&&/\.(jpg|jpeg|png|gif|webp|svg)$/i.test(url))return 'image';
- if(url)return 'image';
- return 'text';
-}
-
-function cleanContent(content){
- /* Remove [voice:...] marker, show nothing for voice */
- if(!content)return '';
- if(content.startsWith('[voice:'))return '';
- return content;
 }
 
 async function reloadChat(item){
@@ -70,36 +46,6 @@ async function reloadChat(item){
    };
   });
   WaChatRender.render(msgs,mapped,{isGroup:item.type==='room',myId:State.user?.id});
- }catch(e){}
-}
-
-async function reloadCommunity(item){
- await sleep(350);
- var msgs=document.getElementById('wa-msgs');if(!msgs)return;
- try{
-  var r=await API.get('/feed?limit=50');
-  var posts=r?.posts||[];
-  posts.reverse();
-
-  var mapped=posts.map(function(p){
-   var t=detectType(p);
-   var url=p.image_url||p.media_url||'';
-   return {
-    post_id:p.id,id:p.id,
-    content:cleanContent(p.content||''),
-    user_id:p.author?.id||p.user_id,
-    sender_name:p.author?.name||'Mitglied',
-    sender_avatar:p.author?.avatar||p.avatar_url||p.author_avatar,
-    created_at:p.created_at,
-    type:t,
-    file_url:url,
-    image_url:t==='image'?url:'',
-    media_url:url,
-    file_name:p.content&&!p.content.startsWith('[voice:')?p.content:'',
-    is_mine:p.is_mine
-   };
-  });
-  WaChatRender.render(msgs,mapped,{isGroup:true,myId:State.user?.id});
  }catch(e){}
 }
 
