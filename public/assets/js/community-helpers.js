@@ -1,7 +1,7 @@
 /**
- * glulando — Community Helpers v3.0
+ * glulando — Community Helpers v3.1
+ * v3.1: Senden-Button + Input sofort disabled bei Kommentar-Submit
  * v3.0: KI-Button nur unter fremden Kommentaren + Kommentar-Debounce
- * v2.0: glTime() exakte Uhrzeiten
  */
 
 function glTime(dateStr) {
@@ -84,7 +84,6 @@ function buildCommentTree(comments) {
     return roots;
 }
 
-/* v3.0: KI-Button NUR bei fremden Kommentaren */
 function renderCommentNode(c, postId, depth, isAdmin) {
     const indent = Math.min(depth, 2) * 24;
     const aInit = (c.author?.name||'?')[0].toUpperCase();
@@ -110,7 +109,7 @@ function renderCommentNode(c, postId, depth, isAdmin) {
     return html;
 }
 
-/* v3.0: Debounce-Guard + KI-Antwort nur Kommentar-Sektion neuladen */
+/* v3.1: Button + Input sofort disabled bei Kommentar-Submit */
 var _commentSending = {};
 function initCommentSection(sec, postId, reloadFn, isAdmin) {
     let replyParentId = null;
@@ -132,14 +131,23 @@ function initCommentSection(sec, postId, reloadFn, isAdmin) {
     });
     const sendFn = async () => {
         if (_commentSending[postId]) return;
-        const inp = sec.querySelector('.comment-input'); const val = inp.value.trim(); if (!val) return;
+        const inp = sec.querySelector('.comment-input');
+        const sendBtn = sec.querySelector('.send-c');
+        const val = inp?.value?.trim(); if (!val) return;
+        /* v3.1: Sofort alles sperren */
         _commentSending[postId] = true;
-        inp.disabled = true;
+        if (inp) inp.disabled = true;
+        if (sendBtn) { sendBtn.disabled = true; sendBtn.style.opacity = '.5'; }
         const body = { content: val }; if (replyParentId) body.parent_id = replyParentId;
-        await API.post(`/posts/${postId}/comments`, body);
-        inp.value = ''; inp.disabled = false; replyParentId = null;
+        try {
+            await API.post(`/posts/${postId}/comments`, body);
+        } catch(e) { /* ignore */ }
+        if (inp) { inp.value = ''; inp.disabled = false; }
+        if (sendBtn) { sendBtn.disabled = false; sendBtn.style.opacity = '1'; }
+        replyParentId = null;
         const indicator = sec.querySelector('.reply-indicator'); if (indicator) indicator.style.display = 'none';
-        _commentSending[postId] = false;
+        /* v3.1: 500ms Cooldown bevor neuer Kommentar moeglich */
+        setTimeout(() => { _commentSending[postId] = false; }, 500);
         reloadFn();
     };
     sec.querySelector('.send-c')?.addEventListener('click', sendFn);
@@ -200,7 +208,6 @@ async function loadAndRenderComments(postId, sec, isAdmin) {
         </div>
         <div class="flex gap-2 mt-3"><input class="form-input comment-input" style="flex:1" placeholder="Kommentar schreiben..."><button class="btn btn-primary btn-sm send-c" data-id="${postId}">Senden</button></div>`;
     initCommentSection(sec, postId, reloadComments, isAdmin);
-    /* v3.0: Kommentar-Count im Parent-Card aktualisieren */
     var countEl = document.querySelector('[data-post-id="'+postId+'"] .comment-toggle,[data-id="'+postId+'"].comment-toggle');
     if (countEl && data.comments) {
         var n = data.comments.length;
