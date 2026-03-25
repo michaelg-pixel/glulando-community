@@ -1,7 +1,36 @@
 /**
- * glulando — Community Helpers v1.0
+ * glulando — Community Helpers v2.0
+ * v2.0: glTime() — exakte Uhrzeiten statt "vor X Stunde"
+ *       MySQL-Timestamps korrekt als UTC lesen
  * Shared Functions fuer Feed, Post-Detail, Bookmarks
  */
+
+/* ═══ Exakte Zeitanzeige ═══ */
+function glTime(dateStr) {
+    if (!dateStr) return '-';
+    var raw = String(dateStr);
+    var d;
+    /* MySQL liefert "2026-03-25 18:05:38" OHNE Timezone → ist UTC */
+    if (raw.indexOf('Z') === -1 && raw.indexOf('+') === -1) {
+        d = new Date(raw.replace(' ', 'T') + 'Z');
+    } else {
+        d = new Date(raw);
+    }
+    if (isNaN(d.getTime())) return '-';
+    var now = new Date();
+    var zeit = d.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'});
+    if (d.toDateString() === now.toDateString()) return zeit;
+    var g = new Date(now); g.setDate(g.getDate() - 1);
+    if (d.toDateString() === g.toDateString()) return 'gestern, ' + zeit;
+    var diff = Math.floor((now - d) / 1000);
+    if (diff < 604800) {
+        var tage = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+        return tage[d.getDay()] + ', ' + zeit;
+    }
+    return d.toLocaleDateString('de-DE', {day:'2-digit', month:'2-digit'}) + ', ' + zeit;
+}
+/* H.ago global ueberschreiben */
+if (typeof H !== 'undefined') H.ago = glTime;
 
 const REACTIONS = {like:'\u2764\uFE0F', fire:'\uD83D\uDD25', lightbulb:'\uD83D\uDCA1', clap:'\uD83D\uDC4F', target:'\uD83C\uDFAF'};
 const LINKED_ICONS = {course:'\uD83C\uDF93',webinar:'\uD83C\uDF99\uFE0F',vsl:'\uD83C\uDFAC',coaching:'\uD83D\uDC65'};
@@ -69,7 +98,7 @@ function renderCommentNode(c, postId, depth, isAdmin) {
         <div class="flex gap-2">
             <div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${aInit}</div>
             <div style="flex:1;min-width:0">
-                <div class="text-sm"><strong>${aName}</strong> <span class="text-muted">${H.ago(c.created_at)}</span></div>
+                <div class="text-sm"><strong>${aName}</strong> <span class="text-muted">${glTime(c.created_at)}</span></div>
                 <div class="text-sm" style="white-space:pre-wrap;margin-top:2px">${renderContent(c.content,'member')}</div>
                 <div class="flex gap-3" style="margin-top:4px">
                     <button class="reply-btn" data-cid="${c.id}" data-name="${H.esc(nameSlug)}" data-post="${postId}" style="background:none;border:none;color:var(--primary-light);font-size:12px;cursor:pointer;padding:2px 0;font-weight:600">\u21A9 Antworten</button>
@@ -125,7 +154,6 @@ function initCommentSection(sec, postId, reloadFn, isAdmin) {
     });
 }
 
-/** Shared: Bind reaction + bookmark + image-zoom + pin + delete + edit */
 function bindSharedPostEvents(container, reloadFn, isAdmin) {
     container.querySelectorAll('.react-btn').forEach(b => { b.onclick = async () => {
         b.style.opacity = '.5';
@@ -155,7 +183,6 @@ function bindSharedPostEvents(container, reloadFn, isAdmin) {
     container.querySelectorAll('.post-img').forEach(img => { img.onclick = () => { const ov = document.createElement('div'); ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out;padding:16px'; ov.innerHTML = `<img src="${img.src}" style="max-width:95%;max-height:90vh;border-radius:8px;object-fit:contain">`; ov.onclick = () => ov.remove(); document.body.appendChild(ov); }; });
 }
 
-/** Shared: Load + render comments for a post section */
 async function loadAndRenderComments(postId, sec, isAdmin) {
     sec.innerHTML = '<div class="text-sm text-muted">Laden...</div>';
     const reloadComments = async () => await loadAndRenderComments(postId, sec, isAdmin);
