@@ -44,6 +44,8 @@ function injectCSS(){
 
 function patchWaContent(){
  if(typeof WaContent==='undefined')return false;
+ /* Warte bis chat-patch fertig ist */
+ if(!WaContent._chatPatched)return false;
  if(WaContent._cardPatched)return true;
  WaContent._cardPatched=true;
 
@@ -73,12 +75,12 @@ function openCardFeed(item){
  var avC=c.logo_url?'<img src="'+H.esc(c.logo_url)+'" style="width:40px;height:40px;border-radius:14px;object-fit:cover">':'<span style="color:'+col+';font-weight:700;font-size:18px">'+(c.name||'?')[0].toUpperCase()+'</span>';
  var w=document.getElementById('wa-welcome');if(w)w.style.display='none';
 
- var u=State.user,ini=H.initials(u);
+ var u=State.user,ini=(typeof H!=='undefined'&&H.initials)?H.initials(u):(u?.name||'?')[0].toUpperCase();
  var uAv=u?.avatar_url?'<img src="'+H.esc(u.avatar_url)+'">':ini;
 
  ct.innerHTML='<div class="wa-ct-head"><button class="wa-back" id="wa-back-btn">&#8592;</button><div class="wa-ct-head-av" style="border-radius:14px;background:'+col+'18">'+avC+'</div><div class="wa-ct-head-info"><div class="wa-ct-head-name">'+H.esc(c.name)+'</div><div class="wa-ct-head-sub">'+(c.member_count||0)+' Mitglieder</div></div></div>'+
   '<div class="wa-ct-body wfc-scroll" id="wfc-feed" style="padding:10px 12px">'+
-   '<div class="wfc-compose" id="wfc-compose-btn"><div class="wfc-compose-av">'+uAv+'</div><span>Teile etwas...</span></div>'+
+   '<div class="wfc-compose" id="wfc-compose-btn"><div class="wfc-compose-av">'+uAv+'</div><span>Teile etwas mit der Community...</span></div>'+
    '<div class="wfc-composer-full" id="wfc-composer"><textarea id="wfc-ta" placeholder="Was beschaeftigt dich?" rows="2"></textarea><div style="display:flex;justify-content:flex-end;gap:6px;margin-top:6px"><button class="btn btn-ghost btn-sm" id="wfc-cancel">Abbrechen</button><button class="btn btn-primary btn-sm" id="wfc-send">Posten</button></div></div>'+
    '<div id="wfc-cards"></div>'+
   '</div>';
@@ -118,7 +120,8 @@ function renderCard(p){
  var avHtml=p.author?.avatar?'<img src="'+H.esc(p.author.avatar)+'" loading="lazy">':aInit;
  var badge=isCoach?'<span class="wfc-badge">Coach</span>':'';
  var pin=p.is_pinned?'<span class="wfc-pin">&#128204; Angepinnt</span>':'';
- var media=renderMedia(p);
+ var media=(typeof renderMedia==='function')?renderMedia(p):'';
+ var link=(typeof renderSalespageBadge==='function')?renderSalespageBadge(p):'';
  var rc=p.reaction_counts||{},totalR=Object.values(rc).reduce(function(a,b){return a+b;},0);
  var myR=p.my_reaction;
  var cCount=p.comments_count||0;
@@ -126,21 +129,21 @@ function renderCard(p){
  if(p.is_mine)acts.push('<button class="delete-post" data-id="'+p.id+'" title="Loeschen">&#128465;</button>');
  acts.push('<button class="bookmark-btn" data-id="'+p.id+'" style="'+(p.bookmarked_by_me?'color:#00a884':'')+'">'+(p.bookmarked_by_me?'&#128278;':'&#127991;')+'</button>');
 
+ var rHtml=(typeof REACTIONS!=='undefined')?Object.entries(REACTIONS).map(function(e){var k=e[0],v=e[1],c=(rc[k]||0),a=myR===k;return '<button class="react-btn'+(a?' active':'')+'" data-id="'+p.id+'" data-type="'+k+'">'+v+(c?' '+c:'')+'</button>';}).join(''):'';
+
  return '<div class="wfc-card feed-post" data-post-id="'+p.id+'" data-author-id="'+(p.author?.id||'')+'">'+
   '<div class="wfc-head"><div class="wfc-av" style="background:'+avBg+'">'+avHtml+'</div><div style="flex:1;min-width:0"><div class="wfc-name">'+aName+' '+badge+' '+pin+'</div><div class="wfc-time">'+H.ago(p.created_at)+'</div></div><div class="wfc-menu">'+acts.join('')+'</div></div>'+
   '<div class="wfc-body post-content" data-raw="'+H.esc(p.content)+'" data-role="'+aRole+'">'+(typeof renderContent==='function'?renderContent(p.content,aRole):H.esc(p.content||''))+'</div>'+
-  (media?'<div class="wfc-media">'+media+'</div>':'')+
-  '<div class="wfc-stats"><span>'+(totalR>0?reactionSummary(rc,totalR):'')+'</span><span class="comment-toggle" data-id="'+p.id+'" style="cursor:pointer">'+cCount+' Kommentar'+(cCount!==1?'e':'')+'</span></div>'+
-  '<div class="wfc-actions">'+
-   Object.entries(REACTIONS).map(function(e){var k=e[0],v=e[1],c=(rc[k]||0),a=myR===k;return '<button class="react-btn'+(a?' active':'')+'" data-id="'+p.id+'" data-type="'+k+'">'+v+(c?' '+c:'')+'</button>';}).join('')+
-   '<button class="comment-toggle" data-id="'+p.id+'">&#128172; Kommentar</button>'+
-  '</div>'+
+  (media?'<div class="wfc-media">'+media+'</div>':'')+link+
+  '<div class="wfc-stats"><span>'+(totalR>0?rSummary(rc,totalR):'')+'</span><span class="comment-toggle" data-id="'+p.id+'" style="cursor:pointer">'+cCount+' Kommentar'+(cCount!==1?'e':'')+'</span></div>'+
+  '<div class="wfc-actions">'+rHtml+'<button class="comment-toggle" data-id="'+p.id+'">&#128172; Kommentar</button></div>'+
   '<div class="wfc-comments comments-section" id="comments-'+p.id+'" style="display:none"></div>'+
  '</div>';
 }
 
-function reactionSummary(rc,total){
- var top=Object.entries(rc).filter(function(e){return e[1]>0;}).sort(function(a,b){return b[1]-a[1];}).slice(0,3).map(function(e){return REACTIONS[e[0]];}).join('');
+function rSummary(rc,total){
+ if(typeof REACTIONS==='undefined')return total;
+ var top=Object.entries(rc).filter(function(e){return e[1]>0;}).sort(function(a,b){return b[1]-a[1];}).slice(0,3).map(function(e){return REACTIONS[e[0]]||'';}).join('');
  return top+' '+total;
 }
 
@@ -157,7 +160,7 @@ function bindCardEvents(container){
    if(typeof loadAndRenderComments==='function')await loadAndRenderComments(id,sec,false);
   });
  });
- container.querySelectorAll('.post-img,.wfc-media img').forEach(function(img){
+ container.querySelectorAll('.wfc-media img').forEach(function(img){
   img.addEventListener('click',function(){
    var ov=document.createElement('div');
    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out;padding:16px';
@@ -170,7 +173,7 @@ function bindCardEvents(container){
 
 var _tries=0;
 var _iv=setInterval(function(){
- _tries++;if(_tries>80){clearInterval(_iv);return;}
+ _tries++;if(_tries>120){clearInterval(_iv);return;}
  if(patchWaContent())clearInterval(_iv);
 },250);
 })();
