@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v5.8 (Auth Required)
- * v5.8: + /dashboard/feed + /dashboard/welcome-seen (Coach-curated Dashboard)
+ * glulando — Member Routes v5.9 (Auth Required)
+ * v5.9: + DELETE /chat/messages/{id} (einzelne Nachricht loeschen)
  */
 
 use Glulando\Controllers\AuthController;
@@ -72,17 +72,13 @@ return function ($router) {
         $r->post('/upload/image', [UploadController::class, 'uploadImage']);
         $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
 
-        // Dashboard Feed (Coach-curated)
         $r->get('/dashboard/feed', [DashboardFeedController::class, 'feed']);
         $r->post('/dashboard/welcome-seen', [DashboardFeedController::class, 'welcomeSeen']);
-
-        // Dashboard Widgets
         $r->get('/dashboard/widgets', [WebAppController::class, 'getWidgets']);
         $r->post('/dashboard/widgets', [WebAppController::class, 'addWidget']);
         $r->delete('/dashboard/widgets', [WebAppController::class, 'removeWidget']);
         $r->patch('/dashboard/widgets/reorder', [WebAppController::class, 'reorderWidgets']);
 
-        // Member Engagement
         $r->get('/engagement/achievements', [MemberEngagementController::class, 'achievements']);
         $r->get('/engagement/weekly-report', [MemberEngagementController::class, 'weeklyReport']);
         $r->get('/engagement/goals', [MemberEngagementController::class, 'getGoals']);
@@ -93,17 +89,13 @@ return function ($router) {
         $r->get('/engagement/tour-status', [MemberEngagementController::class, 'tourStatus']);
         $r->post('/engagement/tour-complete', [MemberEngagementController::class, 'tourComplete']);
 
-        // Referral (Member Dashboard mit Link)
         $r->get('/referral/my', [ReferralController::class, 'memberDashboard']);
-
-        // Legacy Affiliate (Digistore24)
         $r->get('/affiliate/dashboard', [AffiliateController::class, 'dashboard']);
         $r->post('/affiliate/register', [AffiliateController::class, 'register']);
         $r->patch('/affiliate/settings', [AffiliateController::class, 'updateSettings']);
         $r->get('/affiliate/links', [AffiliateController::class, 'generateLinks']);
         $r->get('/affiliate/assets', [AffiliateController::class, 'assets']);
 
-        // Onboarding
         $r->get('/onboarding/status', [OnboardingController::class, 'status']);
         $r->get('/onboarding/greeting', [OnboardingController::class, 'greeting']);
         $r->get('/onboarding/plan', [OnboardingController::class, 'plan']);
@@ -113,6 +105,7 @@ return function ($router) {
         $r->post('/onboarding/quick-win', [OnboardingController::class, 'quickWin']);
         $r->post('/onboarding/reset', [OnboardingController::class, 'reset']);
 
+        // Chat
         $r->post('/chat/stream', [ChatStreamController::class, 'stream']);
         $r->post('/chat/message', [ChatController::class, 'message']);
         $r->post('/chat/upload-image', [ChatController::class, 'uploadImage']);
@@ -120,10 +113,12 @@ return function ($router) {
         $r->get('/chat/agents', [ChatController::class, 'agents']);
         $r->get('/chat/models', [ChatController::class, 'availableModels']);
         $r->delete('/chat/history', [ChatController::class, 'clearHistory']);
+        $r->delete('/chat/messages/{id}', [ChatController::class, 'deleteMessage']);
         $r->get('/chat/memory', [ChatController::class, 'getMemory']);
         $r->delete('/chat/memory', [ChatController::class, 'clearMemory']);
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
 
+        // Chat Rooms
         $r->get('/chat-rooms/unread-count', [ChatRoomController::class, 'unreadCount']);
         $r->post('/chat-rooms/dm/{id}', [ChatRoomController::class, 'startDm']);
         $r->post('/chat-rooms/join/{id}', [ChatRoomInviteController::class, 'joinViaToken']);
@@ -252,7 +247,6 @@ return function ($router) {
         $r->post('/content-calendar/autopilot/plan', [ContentAutoPilotController::class, 'planStrategy']);
         $r->post('/content-calendar/autopilot/execute-item', [ContentAutoPilotController::class, 'executeItem']);
         $r->post('/content-calendar/autopilot/download', [ContentAutoPilotController::class, 'downloadPlan']);
-
         $r->get('/content-calendar/stats', [ContentCalendarController::class, 'stats']);
         $r->get('/content-calendar/media-formats', [ContentCalendarController::class, 'mediaFormats']);
         $r->post('/content-calendar/generate-media', [ContentCalendarController::class, 'generateMedia']);
