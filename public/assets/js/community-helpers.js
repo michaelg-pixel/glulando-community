@@ -1,16 +1,13 @@
 /**
- * glulando — Community Helpers v2.0
- * v2.0: glTime() — exakte Uhrzeiten statt "vor X Stunde"
- *       MySQL-Timestamps korrekt als UTC lesen
- * Shared Functions fuer Feed, Post-Detail, Bookmarks
+ * glulando — Community Helpers v3.0
+ * v3.0: KI-Button nur unter fremden Kommentaren + Kommentar-Debounce
+ * v2.0: glTime() exakte Uhrzeiten
  */
 
-/* ═══ Exakte Zeitanzeige ═══ */
 function glTime(dateStr) {
     if (!dateStr) return '-';
     var raw = String(dateStr);
     var d;
-    /* MySQL liefert "2026-03-25 18:05:38" OHNE Timezone → ist UTC */
     if (raw.indexOf('Z') === -1 && raw.indexOf('+') === -1) {
         d = new Date(raw.replace(' ', 'T') + 'Z');
     } else {
@@ -29,7 +26,6 @@ function glTime(dateStr) {
     }
     return d.toLocaleDateString('de-DE', {day:'2-digit', month:'2-digit'}) + ', ' + zeit;
 }
-/* H.ago global ueberschreiben */
 if (typeof H !== 'undefined') H.ago = glTime;
 
 const REACTIONS = {like:'\u2764\uFE0F', fire:'\uD83D\uDD25', lightbulb:'\uD83D\uDCA1', clap:'\uD83D\uDC4F', target:'\uD83C\uDFAF'};
@@ -88,12 +84,14 @@ function buildCommentTree(comments) {
     return roots;
 }
 
+/* v3.0: KI-Button NUR bei fremden Kommentaren */
 function renderCommentNode(c, postId, depth, isAdmin) {
     const indent = Math.min(depth, 2) * 24;
     const aInit = (c.author?.name||'?')[0].toUpperCase();
     const aName = H.esc(c.author?.name||'');
     const nameSlug = (c.author?.name||'').replace(/\s+/g,'').substring(0,20);
     const canDel = c.is_mine || isAdmin;
+    const showAiBtn = !c.is_mine;
     let html = `<div class="comment-node" data-cid="${c.id}" style="padding-left:${indent}px;margin-bottom:10px">
         <div class="flex gap-2">
             <div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${aInit}</div>
@@ -102,7 +100,7 @@ function renderCommentNode(c, postId, depth, isAdmin) {
                 <div class="text-sm" style="white-space:pre-wrap;margin-top:2px">${renderContent(c.content,'member')}</div>
                 <div class="flex gap-3" style="margin-top:4px">
                     <button class="reply-btn" data-cid="${c.id}" data-name="${H.esc(nameSlug)}" data-post="${postId}" style="background:none;border:none;color:var(--primary-light);font-size:12px;cursor:pointer;padding:2px 0;font-weight:600">\u21A9 Antworten</button>
-                    <button class="ai-reply-btn" data-cid="${c.id}" style="background:none;border:none;color:var(--text-muted);font-size:12px;cursor:pointer;padding:2px 0;font-weight:600" title="KI-Antwort (1 Cr.)">\uD83E\uDD16 KI</button>
+                    ${showAiBtn?`<button class="ai-reply-btn" data-cid="${c.id}" style="background:none;border:none;color:var(--text-muted);font-size:12px;cursor:pointer;padding:2px 0;font-weight:600" title="Coach antwortet per KI">\uD83E\uDD16 KI</button>`:''}
                     ${canDel?`<button class="del-comment" data-cid="${c.id}" data-pid="${postId}" style="background:none;border:none;color:var(--text-muted);font-size:12px;cursor:pointer;padding:2px 0">\uD83D\uDDD1\uFE0F</button>`:''}
                 </div>
             </div>
@@ -112,6 +110,8 @@ function renderCommentNode(c, postId, depth, isAdmin) {
     return html;
 }
 
+/* v3.0: Debounce-Guard + KI-Antwort nur Kommentar-Sektion neuladen */
+var _commentSending = {};
 function initCommentSection(sec, postId, reloadFn, isAdmin) {
     let replyParentId = null;
     sec.querySelectorAll('.reply-btn').forEach(b => {
@@ -131,12 +131,15 @@ function initCommentSection(sec, postId, reloadFn, isAdmin) {
         const indicator = sec.querySelector('.reply-indicator'); if (indicator) indicator.style.display = 'none';
     });
     const sendFn = async () => {
+        if (_commentSending[postId]) return;
         const inp = sec.querySelector('.comment-input'); const val = inp.value.trim(); if (!val) return;
+        _commentSending[postId] = true;
         inp.disabled = true;
         const body = { content: val }; if (replyParentId) body.parent_id = replyParentId;
         await API.post(`/posts/${postId}/comments`, body);
         inp.value = ''; inp.disabled = false; replyParentId = null;
         const indicator = sec.querySelector('.reply-indicator'); if (indicator) indicator.style.display = 'none';
+        _commentSending[postId] = false;
         reloadFn();
     };
     sec.querySelector('.send-c')?.addEventListener('click', sendFn);
@@ -146,7 +149,7 @@ function initCommentSection(sec, postId, reloadFn, isAdmin) {
         b.onclick = async () => {
             b.disabled = true; const orig = b.textContent; b.textContent = '\u23F3...';
             try { const res = await API.post(`/community/ai-reply/${b.dataset.cid}`);
-                if (res?.reply) { Toast.success(`\uD83E\uDD16 KI-Antwort gepostet! (${res.credits_used||1} Cr.)`); reloadFn(); }
+                if (res?.reply) { Toast.success(`\uD83E\uDD16 Coach hat geantwortet!`); reloadFn(); }
                 else Toast.error(res?.message || 'KI nicht verfuegbar');
             } catch (e) { Toast.error(e?.message || 'KI-Fehler'); }
             b.disabled = false; b.textContent = orig;
@@ -197,4 +200,10 @@ async function loadAndRenderComments(postId, sec, isAdmin) {
         </div>
         <div class="flex gap-2 mt-3"><input class="form-input comment-input" style="flex:1" placeholder="Kommentar schreiben..."><button class="btn btn-primary btn-sm send-c" data-id="${postId}">Senden</button></div>`;
     initCommentSection(sec, postId, reloadComments, isAdmin);
+    /* v3.0: Kommentar-Count im Parent-Card aktualisieren */
+    var countEl = document.querySelector('[data-post-id="'+postId+'"] .comment-toggle,[data-id="'+postId+'"].comment-toggle');
+    if (countEl && data.comments) {
+        var n = data.comments.length;
+        countEl.textContent = '\uD83D\uDCAC ' + n + ' Kommentar' + (n !== 1 ? 'e' : '');
+    }
 }
