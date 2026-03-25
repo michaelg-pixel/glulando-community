@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Hub Controller v1.3
- * v1.3: discover filtert is_discoverable, communities inkl. niche
+ * glulando — Hub Controller v1.4
+ * v1.4: + leave() — Member kann Community verlassen
  */
 
 namespace Glulando\Controllers;
@@ -117,7 +117,6 @@ class HubController
         // Unread count per community
         foreach ($coms as &$c) {
             $ls = $c->last_seen_at ?: '2000-01-01';
-            // Count unread posts
             $u = $this->db->queryOne(
                 "SELECT COUNT(*) as cnt FROM posts WHERE webapp_id = ? AND created_at > ? AND user_id != ?",
                 [$c->webapp_id, $ls, $userId]
@@ -156,9 +155,45 @@ class HubController
         $ex = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$userId, $wid]);
         if ($ex) { Response::error('Bereits beigetreten.', 409); return; }
         $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$userId, $wid]);
-        // Update member count
         $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$wid]);
         Response::success(['webapp_id' => $wid], 'Willkommen bei ' . $wa->name . '!');
+    }
+
+    public function leave(array $params = []): void
+    {
+        $userId = $this->getUserId();
+        if (!$userId) { Response::error('Nicht autorisiert', 401); return; }
+
+        $wid = (int)($params['webappId'] ?? 0);
+        if (!$wid) { Response::error('webapp_id erforderlich.', 422); return; }
+
+        // Aktuelle Community darf nicht verlassen werden
+        $currentWid = $GLOBALS['webapp_id'] ?? null;
+        if ($currentWid && (int)$currentWid === $wid) {
+            Response::error('Du kannst deine aktuelle Community nicht verlassen.', 403);
+            return;
+        }
+
+        // Pruefen ob Membership existiert
+        $mem = $this->db->queryOne(
+            "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
+            [$userId, $wid]
+        );
+        if (!$mem) { Response::error('Kein Mitglied dieser Community.', 404); return; }
+
+        // Membership loeschen
+        $this->db->execute(
+            "DELETE FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
+            [$userId, $wid]
+        );
+
+        // Member count aktualisieren
+        $this->db->execute(
+            "UPDATE webapps SET members_count = GREATEST(members_count - 1, 0) WHERE id = ?",
+            [$wid]
+        );
+
+        Response::success(['webapp_id' => $wid], 'Community verlassen.');
     }
 
     public function seen(array $params = []): void
