@@ -1,6 +1,6 @@
 /**
- * member-wa-content.js v1.5 — WhatsApp Desktop Right Panel
- * v1.5: sendFeedPost uses reloadCurrent (WaChatRender), not old cards
+ * member-wa-content.js v1.6 — WhatsApp Desktop Right Panel
+ * v1.6: Fix space posts loading, sendFeedPost uses reloadCurrent
  */
 (function(){
 var WaContent={},_sending=false,_ctx=null;
@@ -24,56 +24,84 @@ WaContent.openCoach=function(msg){
 WaContent.doSend=function(){doSend();};
 WaContent.appendMedia=function(url,type){appendMedia(url,type);};
 
-function panelHead(ico,avatar,name,sub,bg){
+function panelHead(ico,av,name,sub,bg){
  var s=bg?'background:'+bg+';color:#fff':'';
- var c=avatar?'<img src="'+H.esc(avatar)+'" style="width:40px;height:40px;border-radius:50%;object-fit:cover">':ico;
+ var c=av?'<img src="'+H.esc(av)+'" style="width:40px;height:40px;border-radius:50%;object-fit:cover">':ico;
  return '<div class="wa-ct-head">'+backBtn()+'<div class="wa-ct-head-av" style="'+s+'">'+c+'</div><div class="wa-ct-head-info"><div class="wa-ct-head-name">'+H.esc(name)+'</div><div class="wa-ct-head-sub">'+H.esc(sub||'')+'</div></div></div>';
 }
 function inputBar(ph){return '<div class="wa-ct-foot"><input id="wa-input" placeholder="'+(ph||'Nachricht...')+'" autocomplete="off"><button class="wa-send" id="wa-send-btn">&#10148;</button></div>';}
 function backBtn(){return '<button class="wa-back" id="wa-back-btn">&#8592;</button>';}
 function hideWelcome(){var w=document.getElementById('wa-welcome');if(w)w.style.display='none';}
 
+/* Community — just HTML, chat-patch handles rendering */
 function openCommunityFeed(ct,item){
  var c=item.raw,col=c.primary_color||'#00a884';
- var av=c.logo_url?'<img src="'+H.esc(c.logo_url)+'" style="width:40px;height:40px;border-radius:14px;object-fit:cover">':'<span style="color:'+col+';font-weight:700;font-size:18px">'+(c.name||'?')[0].toUpperCase()+'</span>';
- ct.innerHTML='<div class="wa-ct-head">'+backBtn()+'<div class="wa-ct-head-av" style="border-radius:14px;background:'+col+'18">'+av+'</div><div class="wa-ct-head-info"><div class="wa-ct-head-name">'+H.esc(c.name)+'</div><div class="wa-ct-head-sub">'+(c.member_count||0)+' Mitglieder</div></div></div>'+
-  '<div class="wa-ct-body" id="wa-msgs" style="padding:0"><div class="wa-empty">Lade Feed...</div></div>'+
+ var avC=c.logo_url?'<img src="'+H.esc(c.logo_url)+'" style="width:40px;height:40px;border-radius:14px;object-fit:cover">':'<span style="color:'+col+';font-weight:700;font-size:18px">'+(c.name||'?')[0].toUpperCase()+'</span>';
+ ct.innerHTML='<div class="wa-ct-head">'+backBtn()+'<div class="wa-ct-head-av" style="border-radius:14px;background:'+col+'18">'+avC+'</div><div class="wa-ct-head-info"><div class="wa-ct-head-name">'+H.esc(c.name)+'</div><div class="wa-ct-head-sub">'+(c.member_count||0)+' Mitglieder</div></div></div>'+
+  '<div class="wa-ct-body" id="wa-msgs" style="padding:0"><div class="wa-empty">Lade...</div></div>'+
   inputBar('Schreib etwas in '+H.esc(c.name)+'...');
  bindInput();
- /* Don't render old cards — chat-patch will take over via WaContent.open override */
 }
 
-function openChat(ct,item){ct.innerHTML=panelHead(item.ico,item.avatar,item.name,item.type==='room'?'Gruppe':'Online')+'<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>'+inputBar('Nachricht...');bindInput();}
-function openSpace(ct,item){ct.innerHTML=panelHead(item.ico,null,item.name,item.raw?.description||'Space')+'<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>'+inputBar();bindInput();}
+/* Chat — just HTML, chat-patch handles rendering */
+function openChat(ct,item){
+ ct.innerHTML=panelHead(item.ico,item.avatar,item.name,item.type==='room'?'Gruppe':'Online')+
+  '<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>'+inputBar('Nachricht...');
+ bindInput();
+}
+
+/* Space — loads posts internally (chat-patch doesn't handle spaces) */
+function openSpace(ct,item){
+ ct.innerHTML=panelHead(item.ico,null,item.name,item.raw?.description||'Space')+
+  '<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>'+inputBar();
+ bindInput();loadSpacePosts(item.raw);
+}
+async function loadSpacePosts(s){
+ var m=document.getElementById('wa-msgs');if(!m)return;
+ try{
+  var r=await API.get('/spaces/'+s.id+'/posts?limit=30');var p=r?.posts||[];
+  if(!p.length){m.innerHTML='<div class="wa-empty">Keine Beitr&auml;ge</div>';return;}
+  m.innerHTML='';var uid=State.user?.id;
+  p.forEach(function(x){
+   var d=x.user_id==uid?'out':'in';
+   var el=document.createElement('div');el.className='wa-msg wa-msg-'+d;
+   el.innerHTML=(d==='in'?'<div style="font-size:11px;color:#00a884;font-weight:600">'+H.esc(H.fullName(x))+'</div>':'')+
+    H.esc(x.content||'').replace(/\n/g,'<br>')+'<div class="wa-msg-time">'+H.ago(x.created_at)+'</div>';
+   m.appendChild(el);
+  });scrollBottom();
+ }catch(e){m.innerHTML='<div class="wa-empty">Fehler</div>';}
+}
+
+/* Course */
 function openCourse(ct,item){var c=item.raw;ct.innerHTML=panelHead(item.ico,c?.thumbnail_url,item.name,(c?.video_count||0)+' Videos')+'<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>';bindBack();API.get('/courses/'+c.id).then(function(r){var l=r?.lessons||r?.videos||[];var m=document.getElementById('wa-msgs');if(!m)return;if(!l.length){m.innerHTML='<div style="text-align:center;padding:30px"><a href="/courses/'+c.id+'" data-link style="color:#00a884;font-weight:600">Kurs &ouml;ffnen</a></div>';return;}m.innerHTML='<div style="padding:8px">'+l.map(function(x,i){var d=x.completed||x.watched;return '<div style="display:flex;align-items:center;gap:12px;padding:10px;border-radius:10px;margin-bottom:4px;background:'+(d?'rgba(0,168,132,.06)':'#f0f2f5')+';cursor:pointer" onclick="Router.navigate(\'/courses/'+c.id+'\')"><div style="width:32px;height:32px;border-radius:50%;background:'+(d?'#00a884':'#dfe5e7')+';color:'+(d?'#fff':'#54656f')+';display:flex;align-items:center;justify-content:center;font-size:14px">'+(d?'&#10003;':(i+1))+'</div><div style="flex:1"><div style="font-weight:600;font-size:14px">'+H.esc(x.title||'Lektion '+(i+1))+'</div></div></div>';}).join('')+'</div>';}).catch(function(){});}
+
+/* Coach */
 async function loadCoachHistory(){var m=document.getElementById('wa-msgs');if(!m)return;try{var r=await API.get('/chat/history');var items=r?.messages||[];if(!items.length){m.innerHTML='<div style="text-align:center;padding:40px;opacity:.4"><div style="font-size:48px;margin-bottom:8px">&#129302;</div><div>Starte eine Unterhaltung!</div></div>';return;}m.innerHTML='';items.forEach(function(x){appendMsg(x.content,x.role==='user'?'out':'in',false);});scrollBottom();}catch(e){m.innerHTML='<div class="wa-empty">Fehler</div>';}}
 
+/* Send */
 function bindInput(){bindBack();var i=document.getElementById('wa-input'),b=document.getElementById('wa-send-btn');if(i)i.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();doSend();}});if(b)b.addEventListener('click',doSend);}
 function bindBack(){document.getElementById('wa-back-btn')?.addEventListener('click',function(){document.getElementById('wa-shell')?.classList.remove('wa-show-ct');});}
+
 function doSend(){var i=document.getElementById('wa-input');if(!i)return;var m=i.value.trim();if(!m||_sending)return;i.value='';i.dispatchEvent(new Event('input'));if(!_ctx||_ctx.type==='coach')sendCoach(m);else if(_ctx.type==='room')sendRoom(m);else if(_ctx.type==='channel')sendChannel(m);else if(_ctx.type==='space')sendSpacePost(m);else if(_ctx.type==='community')sendFeedPost(m);else sendCoach(m);}
+
 async function sendCoach(m){if(_sending)return;_sending=true;appendMsg(m,'out');appendTyping();try{var r=await API.post('/chat/message',{message:m,agent_type:'coach'});removeTyping();appendMsg(r?.response||'Keine Antwort.','in');}catch(e){removeTyping();appendMsg('Fehler.','in');}_sending=false;focusInput();}
 async function sendRoom(m){if(_sending)return;_sending=true;appendMsg(m,'out');try{await API.post('/chat-rooms/'+_ctx.raw.id+'/messages',{content:m,message_type:'text'});}catch(e){}_sending=false;focusInput();}
 async function sendChannel(m){if(_sending)return;_sending=true;appendMsg(m,'out');try{await API.post('/hub/channels/'+_ctx.raw.id+'/messages',{content:m});}catch(e){}_sending=false;focusInput();}
 async function sendSpacePost(m){if(_sending)return;_sending=true;appendMsg(m,'out');try{await API.post('/spaces/'+_ctx.raw.id+'/posts',{content:m});}catch(e){}_sending=false;focusInput();}
 
-/* KEY FIX: After posting, use reloadCurrent (WaChatRender) not old card renderer */
 async function sendFeedPost(m){
  if(_sending)return;_sending=true;
  try{
   await API.post('/posts',{content:m});
   Toast.success('Gepostet!');
-  /* Use reloadCurrent which renders via WaChatRender (chat bubbles) */
-  setTimeout(function(){
-   if(WaContent.reloadCurrent)WaContent.reloadCurrent();
-  },400);
+  setTimeout(function(){if(WaContent.reloadCurrent)WaContent.reloadCurrent();},400);
  }catch(e){Toast.error('Fehler');}
  _sending=false;focusInput();
 }
 
 function focusInput(){var i=document.getElementById('wa-input');if(i)i.focus();}
-
 function appendMsg(t,d,s){var m=document.getElementById('wa-msgs');if(!m)return;var e=m.querySelector('.wa-empty');if(e)e.remove();var el=document.createElement('div');el.className='wa-msg wa-msg-'+d;el.innerHTML=H.esc(t).replace(/\n/g,'<br>')+'<div class="wa-msg-time">gerade eben</div>';m.appendChild(el);if(s!==false)scrollBottom();}
-function appendMedia(url,type){var m=document.getElementById('wa-msgs');if(!m)return;var el=document.createElement('div');el.className='wa-msg wa-msg-out';if(type==='image')el.innerHTML='<img src="'+H.esc(url)+'" style="max-width:280px;border-radius:8px;width:100%"><div class="wa-msg-time">gerade eben</div>';else if(type==='video')el.innerHTML='<video src="'+H.esc(url)+'" controls style="max-width:280px;border-radius:8px;width:100%"></video><div class="wa-msg-time">gerade eben</div>';else el.innerHTML='<a href="'+H.esc(url)+'" target="_blank" style="color:#00a884">&#128196; Datei</a><div class="wa-msg-time">gerade eben</div>';m.appendChild(el);scrollBottom();}
+function appendMedia(url,type){var m=document.getElementById('wa-msgs');if(!m)return;var el=document.createElement('div');el.className='wa-msg wa-msg-out';if(type==='image')el.innerHTML='<img src="'+H.esc(url)+'" style="max-width:280px;border-radius:8px;width:100%"><div class="wa-msg-time">gerade eben</div>';else if(type==='video')el.innerHTML='<video src="'+H.esc(url)+'" controls style="max-width:280px;border-radius:8px;width:100%"></video><div class="wa-msg-time">gerade eben</div>';else el.innerHTML='<a href="'+H.esc(url)+'" target="_blank" style="color:#00a884">Datei</a><div class="wa-msg-time">gerade eben</div>';m.appendChild(el);scrollBottom();}
 function appendTyping(){var m=document.getElementById('wa-msgs');if(!m)return;var e=document.createElement('div');e.className='wa-msg wa-msg-in wa-typing';e.innerHTML='<div style="display:flex;gap:4px;padding:4px"><span style="width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.4;animation:wa-dot .6s infinite alternate"></span><span style="width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.4;animation:wa-dot .6s .2s infinite alternate"></span><span style="width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.4;animation:wa-dot .6s .4s infinite alternate"></span></div>';m.appendChild(e);scrollBottom();if(!document.getElementById('wa-dot-css')){var s=document.createElement('style');s.id='wa-dot-css';s.textContent='@keyframes wa-dot{from{opacity:.3}to{opacity:.8;transform:translateY(-4px)}}';document.head.appendChild(s);}}
 function removeTyping(){var m=document.getElementById('wa-msgs');if(m){var t=m.querySelector('.wa-typing');if(t)t.remove();}}
 function scrollBottom(){var m=document.getElementById('wa-msgs');if(m)requestAnimationFrame(function(){m.scrollTop=m.scrollHeight;});}
