@@ -1,5 +1,5 @@
 {
-  "version": "20260325-v635",
+  "version": "20260325-v636",
   "scripts": [
     "app.js",
     "api-resilience-patch.js",
@@ -21,6 +21,8 @@
     "member-wa-content.js",
     "member-wa-plus-menu.js",
     "member-wa-input-bar.js",
+    "member-wa-chat-render.js",
+    "member-wa-chat-patch.js",
     "member-branding.js",
     "member-enhancements.js",
     "member-engagement.js",
