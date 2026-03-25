@@ -1,101 +1,47 @@
 /**
- * member-wa-feed-fix.js v2.0
- * v2.0: Robuster Home-Button-Hide + Compose-Toggle-Fix
- * Fixes: 1) Compose toggle, 2) Hide FAB, 3) Hide Home btn, 4) Hide bottom input bar
+ * member-wa-feed-fix.js v3.0
+ * v3.0: KEIN Compose-Handler mehr (Original in feed-cards-patch reicht)
+ *       Nur: Home-Button hide + FAB hide + Footer-Input hide
  */
 (function(){
 'use strict';
 
-/* ── 1) CSS: Home Button + Layout Fixes ── */
-var _fixCss = document.createElement('style');
-_fixCss.id = 'wa-feed-fix-css';
-_fixCss.textContent = [
- /* Hide Home/KI-Home button on /dashboard for ALL roles */
- '#ah-back-btn { display:none !important }',
- /* Hide topbar completely on /dashboard (backup) */
- 'body.wa-dashboard-active .topbar { display:none !important }',
- 'body.wa-dashboard-active .sidebar { display:none !important }',
- /* Compose button: ensure clickable */
- '.wfc-compose { cursor:pointer; position:relative; z-index:5; -webkit-tap-highlight-color:transparent }',
- '.wfc-compose * { pointer-events:none }',
- /* Composer panel */
- '.wfc-comp-full { position:relative; z-index:4 }',
- '.wfc-comp-full * { pointer-events:auto }',
-].join('\n');
-document.head.appendChild(_fixCss);
+/* ── CSS: Home Button komplett verstecken fuer Members ── */
+var s = document.createElement('style');
+s.id = 'wa-feed-fix-css-v3';
+s.textContent = '#ah-back-btn{display:none!important}';
+document.head.appendChild(s);
 
-/* ── 2) Compose Toggle — single delegated handler ── */
-document.addEventListener('click', function(e){
- /* Only on /dashboard */
- if(location.pathname !== '/dashboard') return;
-
- var trigger = e.target.closest('#wfc-compose-btn');
- if(!trigger) return;
-
- e.preventDefault();
- e.stopPropagation();
- e.stopImmediatePropagation();
-
- var comp = document.getElementById('wfc-composer');
- if(!comp) return;
-
- var isOpen = comp.style.display === 'block';
- comp.style.display = isOpen ? 'none' : 'block';
-
- if(!isOpen){
-  var ta = document.getElementById('wfc-ta');
-  if(ta) setTimeout(function(){ ta.focus(); }, 80);
- }
-}, true);
-
-/* Cancel button */
-document.addEventListener('click', function(e){
- if(!e.target.closest('#wfc-cancel')) return;
- var comp = document.getElementById('wfc-composer');
- if(comp) comp.style.display = 'none';
-}, true);
-
-/* ── 3) Runtime: body class + hide FAB/footer ── */
+/* ── Runtime: Dashboard-Layout-Fixes ── */
 setInterval(function(){
- var onDash = location.pathname === '/dashboard';
- document.body.classList.toggle('wa-dashboard-active', onDash);
+ if(location.pathname !== '/dashboard') return;
+ if(typeof State === 'undefined' || !State.user) return;
+ var role = State.user.role;
 
- if(!onDash) return;
+ /* Home-Button entfernen (fuer alle Rollen auf /dashboard) */
+ var hb = document.getElementById('ah-back-btn');
+ if(hb) hb.remove();
 
- /* Hide FAB */
+ /* Fuer Members: zusaetzlich alle Home-Links verstecken */
+ if(role !== 'admin' && role !== 'superadmin'){
+  document.querySelectorAll('a[data-link]').forEach(function(a){
+   var txt = a.textContent.trim();
+   var href = a.getAttribute('href') || '';
+   if(txt === 'Home' || txt.indexOf('Home') === 0 || href === '/admin/home'){
+    a.style.display = 'none';
+   }
+  });
+ }
+
+ /* FAB verstecken */
  var fab = document.getElementById('wa-fab');
  if(fab) fab.style.display = 'none';
 
- /* Hide bottom input bar when card feed is active */
- var cardFeed = document.getElementById('wfc-feed');
- if(cardFeed){
+ /* Bottom-Input-Bar verstecken wenn Card-Feed aktiv */
+ if(document.getElementById('wfc-feed')){
   var foot = document.querySelector('.wa-ct-foot');
   if(foot) foot.style.display = 'none';
  }
-
- /* Hide any Home button that might appear */
- var homeBtn = document.getElementById('ah-back-btn');
- if(homeBtn) homeBtn.style.display = 'none';
-
- /* Hide topbar + sidebar (belt and suspenders) */
- var tb = document.querySelector('.topbar');
- if(tb && tb.style.display !== 'none') tb.style.display = 'none';
- var sb = document.querySelector('.sidebar');
- if(sb && sb.style.display !== 'none') sb.style.display = 'none';
 }, 300);
-
-/* ── 4) Restore layout when leaving /dashboard ── */
-var _wasDash = false;
-setInterval(function(){
- var on = location.pathname === '/dashboard';
- if(!on && _wasDash){
-  document.body.classList.remove('wa-dashboard-active');
-  ['sidebar','topbar'].forEach(function(c){
-   var e = document.querySelector('.' + c);
-   if(e) e.style.display = '';
-  });
- }
- _wasDash = on;
-}, 400);
 
 })();
