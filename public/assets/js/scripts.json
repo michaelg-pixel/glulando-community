@@ -1,5 +1,5 @@
 {
-  "version": "20260326-v688",
+  "version": "20260326-v689",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
@@ -82,6 +82,7 @@
     "member-wa-mobile-fix.js",
     "member-wa-msg-actions.js",
     "member-wa-plus-menu.js",
+    "member-wa-bookmarks.js",
     "dashboard-bugfix-patch.js",
     "member-wa-media-gallery.js",
     "member-wa-media-section.js",
