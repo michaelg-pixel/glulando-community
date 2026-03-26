@@ -1,5 +1,5 @@
 {
-  "version": "20260326-v692",
+  "version": "20260326-v693",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
@@ -59,6 +59,7 @@
     "community-composer-fix.js",
     "community-avatar-patch.js",
     "community-voice.js",
+    "community-challenge-countdown.js",
     "member-chat-rooms.js",
     "member-chat-rooms-delete.js",
     "member-chat-rooms-feed.js",
