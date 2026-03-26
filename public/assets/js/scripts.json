@@ -1,5 +1,5 @@
 {
-  "version": "20260326-v684",
+  "version": "20260326-v685",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
@@ -76,7 +76,6 @@
     "member-wa-chat-patch.js",
     "member-wa-feed-cards-patch.js",
     "member-wa-feed-fix.js",
-    "compose-debug.js",
     "member-wa-fixes.js",
     "member-wa-input-bar.js",
     "member-wa-mobile-fix.js",
@@ -217,6 +216,7 @@
     "admin-coaching-agent.js",
     "admin-coaching-setup.js",
     "admin-community-ai.js",
+    "admin-community-autopost.js",
     "admin-community-calendar.js",
     "admin-community-intelligence.js",
     "admin-contentflow.js",
