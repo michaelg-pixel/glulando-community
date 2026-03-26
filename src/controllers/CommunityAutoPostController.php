@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v2.0
- * v2.0: + RAG immer aktiv (auch ohne Topic), + Webinare/VSLs als Kontext,
- *       + Push-Benachrichtigung an alle Members nach AutoPost
- * v1.0: KI generiert automatisch Community-Posts
+ * glulando.de — Community AutoPost Controller v2.1
+ * v2.1: FIX — vsls hat headline statt description
+ * v2.0: + RAG immer aktiv, + Webinare/VSLs, + Push
  */
 
 namespace Glulando\Controllers;
@@ -19,7 +18,6 @@ class CommunityAutoPostController
     private Database $db;
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** GET /admin/community-autopost/config */
     public function getConfig(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
@@ -31,7 +29,6 @@ class CommunityAutoPostController
         ]]);
     }
 
-    /** POST /admin/community-autopost/config */
     public function saveConfig(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
@@ -53,7 +50,6 @@ class CommunityAutoPostController
         Response::success(null, 'AutoPost-Einstellungen gespeichert.');
     }
 
-    /** POST /admin/community-autopost/preview */
     public function preview(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
@@ -63,7 +59,6 @@ class CommunityAutoPostController
         Response::success(['content' => $post]);
     }
 
-    /** POST /admin/community-autopost/generate */
     public function generate(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
@@ -92,7 +87,6 @@ class CommunityAutoPostController
         Response::success(['posts' => $ids, 'count' => count($ids)], count($ids) . ' Posts geplant.');
     }
 
-    /** Cron: Wird stuendlich aufgerufen */
     public static function cronAutoPost(): int
     {
         $db = Database::getInstance();
@@ -117,7 +111,6 @@ class CommunityAutoPostController
             if (!$adminId) continue;
             $postId = $db->insert("INSERT INTO posts (webapp_id, user_id, content, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, 0, 0, 0, NOW())", [(int)$cfg->webapp_id, $adminId, $content]);
             $db->execute("UPDATE community_ai_config SET autopost_last_run = NOW() WHERE webapp_id = ?", [(int)$cfg->webapp_id]);
-            // v2.0: Push an alle Members
             self::notifyMembers((int)$cfg->webapp_id, $content, $adminId);
             $count++;
             error_log("[AutoPost] Post #{$postId} fuer webapp {$cfg->webapp_id}");
@@ -125,7 +118,6 @@ class CommunityAutoPostController
         return $count;
     }
 
-    /** v2.0: Push-Benachrichtigung an alle Members senden */
     private static function notifyMembers(int $wid, string $postContent, int $adminId): void
     {
         try {
@@ -167,9 +159,9 @@ class CommunityAutoPostController
         $webinars = $this->db->query("SELECT title, description FROM webinars WHERE webapp_id = ? AND status IN ('active','published','live') LIMIT 5", [$wid]);
         if (!empty($webinars)) $context[] = "DEINE WEBINARE (empfehle wenn thematisch passend):\n" . implode("\n", array_map(fn($w) => "- {$w->title}: " . mb_substr($w->description ?? '', 0, 80), $webinars));
 
-        // 4) VSLs
-        $vsls = $this->db->query("SELECT title, description FROM vsls WHERE webapp_id = ? AND status IN ('active','published') LIMIT 5", [$wid]);
-        if (!empty($vsls)) $context[] = "DEINE VIDEOS/VSLs (empfehle wenn passend):\n" . implode("\n", array_map(fn($v) => "- {$v->title}: " . mb_substr($v->description ?? '', 0, 80), $vsls));
+        // 4) VSLs — v2.1: headline statt description
+        $vsls = $this->db->query("SELECT title, headline FROM vsls WHERE webapp_id = ? AND status IN ('active','published') LIMIT 5", [$wid]);
+        if (!empty($vsls)) $context[] = "DEINE VIDEOS/VSLs (empfehle wenn passend):\n" . implode("\n", array_map(fn($v) => "- {$v->title}: " . mb_substr($v->headline ?? '', 0, 80), $vsls));
 
         // 5) Produkte
         if (!$cfg || $cfg->autopost_use_products) {
@@ -177,7 +169,7 @@ class CommunityAutoPostController
             if (!empty($products)) $context[] = "DEINE PRODUKTE (empfehle wenn passend):\n" . implode("\n", array_map(fn($p) => "- {$p->name}: " . mb_substr($p->description ?? '', 0, 60), $products));
         }
 
-        // 6) RAG — v2.0: IMMER aktiv, nicht nur bei Topic
+        // 6) RAG — immer aktiv
         if (!$cfg || $cfg->use_rag) {
             try {
                 $rag = new RagService();
@@ -187,11 +179,11 @@ class CommunityAutoPostController
             } catch (\Throwable $e) { error_log("[AutoPost] RAG: " . $e->getMessage()); }
         }
 
-        // 7) Member-Aktivitaet als Kontext
+        // 7) Member-Aktivitaet
         $activeMembers = $this->db->queryOne("SELECT COUNT(*) as cnt FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'member' AND last_login_at > DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]);
         $totalMembers = $this->db->queryOne("SELECT COUNT(*) as cnt FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'member'", [$wid]);
         if ($totalMembers && (int)$totalMembers->cnt > 0) {
-            $context[] = "COMMUNITY-STATUS: {$totalMembers->cnt} Members, davon {$activeMembers->cnt} in letzten 7 Tagen aktiv.";
+            $context[] = "COMMUNITY-STATUS: {$totalMembers->cnt} Members, davon " . ($activeMembers->cnt ?? 0) . " in letzten 7 Tagen aktiv.";
         }
 
         // Topic-Hinweis
@@ -202,7 +194,6 @@ class CommunityAutoPostController
             if (!empty($topics)) $topicHint = "THEMA (waehle eins): " . implode(', ', array_map('trim', $topics));
         }
 
-        // Coach-Name
         $admin = $this->db->queryOne("SELECT first_name, name FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'admin' LIMIT 1", [$wid]);
         $coachName = $admin->first_name ?: $admin->name ?: 'Coach';
         $tone = ($cfg && !empty($cfg->autopost_tone)) ? $cfg->autopost_tone : 'motivierend, authentisch, nahbar';
@@ -229,7 +220,6 @@ class CommunityAutoPostController
         } catch (\Throwable $e) { error_log("[AutoPost] AI Error: " . $e->getMessage()); return null; }
     }
 
-    /** v2.0: Intelligenter RAG-Query wenn kein Topic angegeben */
     private function pickRagQuery(?object $cfg): string
     {
         $queries = ['Tipps fuer Erfolg', 'Motivation und Durchhaltevermoegen', 'Haeufige Fehler vermeiden', 'Mindset fuer Wachstum', 'Produktivitaet steigern'];
