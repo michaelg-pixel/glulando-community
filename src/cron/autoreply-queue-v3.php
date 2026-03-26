@@ -1,8 +1,9 @@
 <?php
 /**
- * processAutoReplyQueue v3.1 — MIT Notification + Push
+ * processAutoReplyQueue v3.2 — Duplikat-Schutz
+ * v3.2: FIX — Pruefe ob Kommentar bereits eine KI-Antwort hat (is_ai_reply=1)
+ *       + Atomarer Status-Wechsel mit AND status='pending'
  * v3.1: In-App-Notification + Web-Push an Member nach KI-Antwort
- * v3.0: Error-Logging + is_ai_reply + process_after
  */
 
 function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
@@ -15,6 +16,7 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
          JOIN users u ON u.id = c.user_id
          JOIN posts p ON p.id = c.post_id
          WHERE q.status = 'pending'
+           AND q.source_type = 'comment'
            AND (q.process_after IS NULL OR q.process_after <= NOW())
          ORDER BY q.created_at ASC LIMIT 10"
     );
@@ -24,9 +26,26 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
     $ok = 0; $skip = 0; $fail = 0;
 
     foreach ($pending as $item) {
-        $db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'", [$item->id]);
+        // v3.2: Atomarer Status-Wechsel — verhindert Doppelverarbeitung bei Cron-Overlap
+        $affected = $db->execute(
+            "UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'",
+            [$item->id]
+        );
+        if (!$affected) { $skip++; continue; }
 
         try {
+            // v3.2: Duplikat-Check — hat dieser Kommentar bereits eine KI-Antwort?
+            $existingReply = $db->queryOne(
+                "SELECT id FROM comments WHERE parent_id = ? AND is_ai_reply = 1 LIMIT 1",
+                [$item->comment_id]
+            );
+            if ($existingReply) {
+                $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+                echo "    Queue #{$item->id}: skip (already has AI reply)\n";
+                $skip++;
+                continue;
+            }
+
             // Credit-Check
             $isPaid = \Glulando\Services\SpaceCreditHelper::isPaidSpace((int)$item->post_id);
             $credits = null;
@@ -79,7 +98,7 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
                 $credits->deductWebapp($item->webapp_id, 'community_ai_comment', "Auto-Reply #{$item->comment_id}");
             }
 
-            // v3.1: Notification + Push an den Member
+            // Notification + Push an den Member
             notifyMemberOfReply($db, $item->webapp_id, (int)$item->comment_user_id, $adminId, (int)$item->post_id, $reply);
 
             $db->execute("UPDATE comment_auto_reply_queue SET status = 'done', processed_at = NOW() WHERE id = ?", [$item->id]);
@@ -106,21 +125,16 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
 function notifyMemberOfReply(\Glulando\Core\Database $db, int $webappId, int $memberId, int $adminId, int $postId, string $replyText): void
 {
     try {
-        // Coach-Name ermitteln
         $admin = $db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$adminId]);
         $coachName = $admin->first_name ?: $admin->name ?: 'Dein Coach';
-
-        // Antwort-Preview (max 80 Zeichen)
         $preview = mb_substr(strip_tags($replyText), 0, 80);
         if (mb_strlen($replyText) > 80) $preview .= '...';
 
-        // 1) In-App-Notification
         $db->insert(
             "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'coach_reply', ?, ?, ?, 0, NOW())",
             [$memberId, $webappId, "{$coachName} hat geantwortet", $preview, "/posts/{$postId}"]
         );
 
-        // 2) Web-Push
         $push = new \Glulando\Services\PushService();
         $push->sendToUser($memberId, $webappId, [
             'title' => "{$coachName} hat geantwortet",
@@ -132,7 +146,6 @@ function notifyMemberOfReply(\Glulando\Core\Database $db, int $webappId, int $me
         ]);
 
     } catch (\Throwable $e) {
-        // Notification-Fehler soll Auto-Reply nicht blockieren
         error_log("[AutoReply] Notification error: " . $e->getMessage());
     }
 }
