@@ -1,4 +1,8 @@
 <?php
+/**
+ * glulando.de — PushService v2.1
+ * v2.1: Auto-inject webapp push_icon_url into payloads missing 'icon'
+ */
 
 namespace Glulando\Services;
 
@@ -10,6 +14,7 @@ class PushService
 {
     private Database $db;
     private ?WebPush $webPush = null;
+    private static array $iconCache = [];
 
     public function __construct()
     {
@@ -43,6 +48,37 @@ class PushService
         ]);
         $this->webPush->setAutomaticPadding(false);
         return $this->webPush;
+    }
+
+    /**
+     * Resolve push icon for a webapp (cached per request).
+     */
+    private function resolveIcon(int $webappId): string
+    {
+        if (isset(self::$iconCache[$webappId])) return self::$iconCache[$webappId];
+
+        $row = $this->db->query(
+            "SELECT push_icon_url FROM webapps WHERE id = ? LIMIT 1",
+            [$webappId]
+        );
+        $url = '';
+        if (!empty($row)) {
+            $url = is_object($row[0]) ? ($row[0]->push_icon_url ?? '') : ($row[0]['push_icon_url'] ?? '');
+        }
+        $icon = ($url !== '' && $url !== null) ? $url : '/assets/img/icon-192.png';
+        self::$iconCache[$webappId] = $icon;
+        return $icon;
+    }
+
+    /**
+     * Auto-inject icon into payload if missing.
+     */
+    private function injectIcon(int $webappId, array $payload): array
+    {
+        if (empty($payload['icon']) || $payload['icon'] === '/assets/img/icon-192.png') {
+            $payload['icon'] = $this->resolveIcon($webappId);
+        }
+        return $payload;
     }
 
     public function getPublicKey(): string
@@ -84,6 +120,7 @@ class PushService
 
     public function sendToUser(int $userId, int $webappId, array $payload): array
     {
+        $payload = $this->injectIcon($webappId, $payload);
         $subs = $this->db->query(
             "SELECT * FROM push_subscriptions WHERE user_id = ? AND webapp_id = ?",
             [$userId, $webappId]
@@ -93,6 +130,7 @@ class PushService
 
     public function sendToWebApp(int $webappId, array $payload): array
     {
+        $payload = $this->injectIcon($webappId, $payload);
         $subs = $this->db->query(
             "SELECT * FROM push_subscriptions WHERE webapp_id = ?",
             [$webappId]
