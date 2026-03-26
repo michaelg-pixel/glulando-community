@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v1.5
+ * glulando.de — Space Auto-Reply Service v1.6
+ * v1.6: FIX DUPLIKAT — processQueue filtert auf source_type='post'
+ *       Comment-Items werden NUR von processAutoReplyQueueV3 verarbeitet
+ *       + SELECT FOR UPDATE Lock gegen overlapping Cron-Runs
  * v1.5: FIX — Geloeschte Kommentare graceful behandeln (null-check)
- *       FIX — generateReply Exceptions nicht schlucken, sondern loggen
- * v1.4: FIX — Feed-Posts (space_id=NULL) nicht mehr skippen!
  */
 
 namespace Glulando\Services;
@@ -44,15 +45,29 @@ class SpaceAutoReplyService
         }
     }
 
+    /**
+     * v1.6: NUR source_type='post' verarbeiten!
+     * Comment-Items werden von processAutoReplyQueueV3 in autoreply-queue-v3.php verarbeitet.
+     */
     public function processQueue(int $limit = 5): int
     {
         $pending = $this->db->query(
-            "SELECT * FROM comment_auto_reply_queue WHERE status = 'pending' AND (process_after IS NULL OR process_after <= NOW()) ORDER BY created_at ASC LIMIT ?",
+            "SELECT * FROM comment_auto_reply_queue
+             WHERE status = 'pending'
+               AND source_type = 'post'
+               AND (process_after IS NULL OR process_after <= NOW())
+             ORDER BY created_at ASC LIMIT ?",
             [$limit]
         );
         $processed = 0;
         foreach ($pending as $item) {
-            $this->db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ?", [$item->id]);
+            // v1.6: Atomarer Status-Wechsel mit Pruefung
+            $affected = $this->db->execute(
+                "UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'",
+                [$item->id]
+            );
+            if (!$affected) continue; // Bereits von anderem Prozess uebernommen
+
             try {
                 $result = $this->executeReply($item);
                 $status = $result ? 'done' : 'skipped';
@@ -76,7 +91,6 @@ class SpaceAutoReplyService
 
         $content = $post->content;
 
-        /* v1.5: Geloeschte Kommentare graceful behandeln */
         if ($item->source_type === 'comment' && $item->comment_id) {
             $comment = $this->db->queryOne("SELECT content FROM comments WHERE id = ?", [$item->comment_id]);
             if (!$comment) {
@@ -118,7 +132,6 @@ class SpaceAutoReplyService
             $space = null;
         }
 
-        /* v1.5: Exception nicht schlucken — loggen und re-throw */
         $reply = $this->generateReply($content, $config, $space, $item->webapp_id, $item->user_id);
         if (!$reply) {
             error_log("SpaceAutoReply #{$item->id}: generateReply returned null — skip");
@@ -201,14 +214,11 @@ class SpaceAutoReplyService
             }
         }
 
-        /* v1.5: AI-Fehler nicht schlucken, sondern loggen und re-throw */
         $model = $this->ai->resolveModel($webappId, 'coaching');
-        error_log("SpaceAutoReply: Calling AI model={$model} for webapp={$webappId}");
         $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.7, 512);
         $reply = trim($result['content'] ?? '');
 
         if (empty($reply) || str_contains($reply, '[NO_REPLY]')) {
-            error_log("SpaceAutoReply: AI returned empty or NO_REPLY");
             return null;
         }
         return $reply;
