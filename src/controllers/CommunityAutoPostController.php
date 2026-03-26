@@ -109,7 +109,7 @@ class CommunityAutoPostController
     {
         $db = Database::getInstance();
         $posts = $db->query("SELECT p.id, p.content, p.comments_count, p.likes_count, p.created_at,
-            (SELECT COUNT(*) FROM post_reactions WHERE post_id = p.id) as reaction_count
+            (SELECT COUNT(*) FROM likes WHERE post_id = p.id) as reaction_count
             FROM posts p WHERE p.webapp_id = ? ORDER BY p.created_at DESC LIMIT 50", [$wid]);
 
         if (empty($posts)) return ['total'=>0,'avg_reactions'=>0,'avg_comments'=>0,'top_posts'=>[],'low_posts'=>[],'trend'=>'keine Daten','recommendation'=>''];
