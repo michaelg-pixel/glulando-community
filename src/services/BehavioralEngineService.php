@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Behavioral AI Engine v2.1
+ * glulando.de — Behavioral AI Engine v2.2
+ * v2.2: Smart Push-URLs statt immer /dashboard — je nach rule_key wird
+ *       der User direkt zum relevanten Content verlinkt (/courses, /feed, /credits etc.)
  * v2.1: KI-personalisierte Push-Texte fuer Reactivation (inactive_7d, inactive_14d)
  *       via PushTextPersonalizer (Gemini Flash). Fallback auf Templates.
  * v2.0: UNIFIED — einziges Engagement-System.
@@ -135,10 +137,10 @@ class BehavioralEngineService
     private function qCoursePaused(int $w, int $days, int $minP, int $maxP): array
     {
         return $this->db->query(
-            "SELECT cp.user_id, u.name, u.first_name, u.email, c.title as course_title, ROUND(AVG(cp.progress_percent),0) as progress
+            "SELECT cp.user_id, u.name, u.first_name, u.email, c.title as course_title, c.id as course_id, ROUND(AVG(cp.progress_percent),0) as progress
              FROM course_progress cp JOIN users u ON u.id = cp.user_id JOIN courses c ON c.id = cp.course_id
              WHERE c.webapp_id = ? AND cp.completed = 0 AND cp.updated_at < DATE_SUB(NOW(), INTERVAL ? DAY) AND cp.updated_at > DATE_SUB(NOW(), INTERVAL 30 DAY)
-             GROUP BY cp.user_id, cp.course_id, u.name, u.first_name, u.email, c.title
+             GROUP BY cp.user_id, cp.course_id, u.name, u.first_name, u.email, c.title, c.id
              HAVING progress BETWEEN ? AND ?", [$w, $days, $minP, $maxP]);
     }
     private function qQuizFailed(int $w): array
@@ -147,11 +149,11 @@ class BehavioralEngineService
     }
     private function qCourseCompleted(int $w): array
     {
-        return $this->db->query("SELECT cp.user_id, u.name, u.first_name, u.email, c.title as course_title FROM course_progress cp JOIN users u ON u.id = cp.user_id JOIN courses c ON c.id = cp.course_id WHERE c.webapp_id = ? AND cp.completed = 1 AND cp.completed_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) GROUP BY cp.user_id, cp.course_id, u.name, u.first_name, u.email, c.title", [$w]);
+        return $this->db->query("SELECT cp.user_id, u.name, u.first_name, u.email, c.title as course_title, c.id as course_id FROM course_progress cp JOIN users u ON u.id = cp.user_id JOIN courses c ON c.id = cp.course_id WHERE c.webapp_id = ? AND cp.completed = 1 AND cp.completed_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) GROUP BY cp.user_id, cp.course_id, u.name, u.first_name, u.email, c.title, c.id", [$w]);
     }
     private function qFirstPost(int $w): array
     {
-        return $this->db->query("SELECT p.user_id, u.name, u.first_name, u.email FROM posts p JOIN users u ON u.id = p.user_id WHERE p.webapp_id = ? AND p.created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) AND (SELECT COUNT(*) FROM posts p2 WHERE p2.user_id = p.user_id AND p2.webapp_id = ?) = 1 GROUP BY p.user_id, u.name, u.first_name, u.email", [$w, $w]);
+        return $this->db->query("SELECT p.user_id, u.name, u.first_name, u.email, MAX(p.id) as post_id FROM posts p JOIN users u ON u.id = p.user_id WHERE p.webapp_id = ? AND p.created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) AND (SELECT COUNT(*) FROM posts p2 WHERE p2.user_id = p.user_id AND p2.webapp_id = ?) = 1 GROUP BY p.user_id, u.name, u.first_name, u.email", [$w, $w]);
     }
     private function qActiveWeek(int $w, int $min): array
     {
@@ -171,7 +173,7 @@ class BehavioralEngineService
     }
     private function qFirstCourse(int $w): array
     {
-        return $this->db->query("SELECT cp.user_id, u.name, u.first_name, u.email, c.title as course_title FROM course_progress cp JOIN users u ON u.id = cp.user_id JOIN courses c ON c.id = cp.course_id WHERE c.webapp_id = ? AND cp.updated_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) AND (SELECT COUNT(DISTINCT course_id) FROM course_progress cp2 WHERE cp2.user_id = cp.user_id) = 1 GROUP BY cp.user_id, u.name, u.first_name, u.email, c.title", [$w]);
+        return $this->db->query("SELECT cp.user_id, u.name, u.first_name, u.email, c.title as course_title, c.id as course_id FROM course_progress cp JOIN users u ON u.id = cp.user_id JOIN courses c ON c.id = cp.course_id WHERE c.webapp_id = ? AND cp.updated_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) AND (SELECT COUNT(DISTINCT course_id) FROM course_progress cp2 WHERE cp2.user_id = cp.user_id) = 1 GROUP BY cp.user_id, u.name, u.first_name, u.email, c.title, c.id", [$w]);
     }
 
     // ═══ COOLDOWN + SENDEN ═══
@@ -182,6 +184,42 @@ class BehavioralEngineService
     }
 
     /**
+     * v2.2: Smarte URL-Aufloesung je nach rule_key + User-Context.
+     */
+    private function resolveUrl(string $ruleKey, object $user): string
+    {
+        // Spezifische IDs wenn vorhanden
+        $postId = (int)($user->post_id ?? 0);
+        $courseId = (int)($user->course_id ?? 0);
+
+        return match ($ruleKey) {
+            // Post-bezogen: direkt zum Post
+            'first_post' => $postId ? "/post/{$postId}" : '/feed',
+
+            // Kurs-bezogen: direkt zum Kurs oder Kurs-Uebersicht
+            'course_paused_3d', 'course_done', 'first_course'
+                => $courseId ? "/courses/{$courseId}" : '/courses',
+            'quiz_failed' => '/courses',
+
+            // Credits
+            'credits_low', 'never_bought' => '/credits',
+
+            // Referral
+            'referral_milestone', 'referral_social_active', 'referral_happy_user'
+                => '/referral',
+
+            // Streak / Engagement → Dashboard
+            'streak_warning', 'streak_7d', 'active_week' => '/dashboard',
+
+            // Willkommen / Inaktiv → Dashboard
+            'welcome', 'inactive_3d', 'inactive_7d', 'inactive_14d' => '/dashboard',
+
+            default => '/dashboard',
+        };
+    }
+
+    /**
+     * v2.2: Push-URL nutzt resolveUrl() statt hardcoded /dashboard
      * v2.1: KI-Personalisierung fuer Reactivation-Regeln.
      */
     private function send(object $rule, object $user, int $wid): bool
@@ -214,6 +252,9 @@ class BehavioralEngineService
             $title = $this->personalize($rule->title ?? '', $user);
         }
 
+        // v2.2: Smarte URL statt /dashboard
+        $pushUrl = $this->resolveUrl($rule->rule_key, $user);
+
         try {
             if ($rule->category === 'referral') {
                 $ok = $this->getReferralSvc()->sendReferralNudge((int)$user->user_id, $wid, $title, $msg, $user);
@@ -221,7 +262,13 @@ class BehavioralEngineService
                 switch ($rule->action_type) {
                     case 'push':
                         $push = new PushService();
-                        $payload = ['title' => $title, 'body' => $msg, 'url' => '/dashboard', 'tag' => 'gl-' . $rule->rule_key . '-' . $wid, 'renotify' => true];
+                        $payload = [
+                            'title' => $title,
+                            'body' => $msg,
+                            'url' => $pushUrl,
+                            'tag' => 'gl-' . $rule->rule_key . '-' . $wid,
+                            'renotify' => true,
+                        ];
                         if (!empty($rule->image_url)) $payload['image'] = $rule->image_url;
                         $r = $push->sendToUser((int)$user->user_id, $wid, $payload);
                         $ok = ($r['sent'] ?? 0) > 0;
@@ -244,7 +291,7 @@ class BehavioralEngineService
 
         if ($ok) {
             $source = $wasKi ? 'ki-personalized' : 'template';
-            $ctx = json_encode(['name' => $name, 'title' => $title, 'body' => $msg, 'course' => $user->course_title ?? null, 'progress' => $user->progress ?? null, 'category' => $rule->category ?? '', 'source' => $source], JSON_UNESCAPED_UNICODE);
+            $ctx = json_encode(['name' => $name, 'title' => $title, 'body' => $msg, 'url' => $pushUrl, 'course' => $user->course_title ?? null, 'progress' => $user->progress ?? null, 'category' => $rule->category ?? '', 'source' => $source], JSON_UNESCAPED_UNICODE);
             $this->db->insert("INSERT INTO behavioral_notifications_sent (user_id, webapp_id, rule_key, action_type, context_data) VALUES (?, ?, ?, ?, ?)", [$user->user_id, $wid, $rule->rule_key, $rule->action_type, $ctx]);
         }
         return $ok;
