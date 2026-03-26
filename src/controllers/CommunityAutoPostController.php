@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v4.0
- * v4.0: + analyzeEngagement() — letzte 50 Posts analysieren
- *       + Engagement-Analyse als KI-Kontext fuer smartere Posts
- *       + getAnalytics() API fuer Dashboard-Widget + Bericht
- * v3.0: + Umfragen + Challenges
+ * glulando.de — Community AutoPost Controller v4.1
+ * v4.1: + Challenge-Tracking bei Posts + Budget-Felder in Config
+ * v4.0: + Engagement-Analyse (50 Posts)
  */
 
 namespace Glulando\Controllers;
@@ -14,6 +12,7 @@ use Glulando\Core\Response;
 use Glulando\Services\AiService;
 use Glulando\Services\RagService;
 use Glulando\Services\PushService;
+use Glulando\Services\ChallengeEvaluatorService;
 
 class CommunityAutoPostController
 {
@@ -23,33 +22,31 @@ class CommunityAutoPostController
     public function getConfig(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
-        $cfg = $this->db->queryOne("SELECT autopost_enabled, autopost_frequency, autopost_days, autopost_time, autopost_tone, autopost_topics, autopost_use_courses, autopost_use_products, autopost_allow_polls, autopost_allow_challenges, autopost_challenge_credits, autopost_last_run FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        Response::success(['config' => $cfg ? (array)$cfg : [
-            'autopost_enabled'=>0,'autopost_frequency'=>3,'autopost_days'=>'1,3,5',
-            'autopost_time'=>'09:00','autopost_tone'=>'','autopost_topics'=>'',
-            'autopost_use_courses'=>1,'autopost_use_products'=>1,
-            'autopost_allow_polls'=>1,'autopost_allow_challenges'=>1,'autopost_challenge_credits'=>5,
-            'autopost_last_run'=>null
-        ]]);
+        $cfg = $this->db->queryOne("SELECT autopost_enabled, autopost_frequency, autopost_days, autopost_time, autopost_tone, autopost_topics, autopost_use_courses, autopost_use_products, autopost_allow_polls, autopost_allow_challenges, autopost_challenge_credits, autopost_challenge_budget_weekly, autopost_challenge_max_participants, autopost_challenge_2nd_credits, autopost_challenge_participation_credits, autopost_last_run FROM community_ai_config WHERE webapp_id = ?", [$wid]);
+        $defaults = ['autopost_enabled'=>0,'autopost_frequency'=>3,'autopost_days'=>'1,3,5','autopost_time'=>'09:00','autopost_tone'=>'','autopost_topics'=>'','autopost_use_courses'=>1,'autopost_use_products'=>1,'autopost_allow_polls'=>1,'autopost_allow_challenges'=>1,'autopost_challenge_credits'=>5,'autopost_challenge_budget_weekly'=>20,'autopost_challenge_max_participants'=>10,'autopost_challenge_2nd_credits'=>2,'autopost_challenge_participation_credits'=>1,'autopost_last_run'=>null];
+        $data = $cfg ? (array)$cfg : $defaults;
+        // Aktive Challenge + Budget-Status
+        $active = $this->db->queryOne("SELECT id, post_id, deadline FROM community_challenges WHERE webapp_id = ? AND status = 'active' LIMIT 1", [$wid]);
+        $weeklySpent = $this->db->queryOne("SELECT COALESCE(SUM(credits_spent),0) as t FROM community_challenges WHERE webapp_id = ? AND status='completed' AND evaluated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]);
+        $data['challenge_active'] = $active ? true : false;
+        $data['challenge_deadline'] = $active->deadline ?? null;
+        $data['challenge_budget_spent'] = (int)($weeklySpent->t ?? 0);
+        Response::success(['config' => $data]);
     }
 
     public function saveConfig(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $fields = ['autopost_enabled','autopost_frequency','autopost_days','autopost_time','autopost_tone','autopost_topics','autopost_use_courses','autopost_use_products','autopost_allow_polls','autopost_allow_challenges','autopost_challenge_credits'];
+        $fields = ['autopost_enabled','autopost_frequency','autopost_days','autopost_time','autopost_tone','autopost_topics','autopost_use_courses','autopost_use_products','autopost_allow_polls','autopost_allow_challenges','autopost_challenge_credits','autopost_challenge_budget_weekly','autopost_challenge_max_participants','autopost_challenge_2nd_credits','autopost_challenge_participation_credits'];
         $existing = $this->db->queryOne("SELECT id FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         if ($existing) {
             $sets = []; $vals = [];
             foreach ($fields as $f) { if (array_key_exists($f, $input)) { $sets[] = "$f = ?"; $vals[] = $input[$f]; } }
             if (!empty($sets)) { $vals[] = $wid; $this->db->execute("UPDATE community_ai_config SET " . implode(', ', $sets) . ", updated_at = NOW() WHERE webapp_id = ?", $vals); }
         } else {
-            $this->db->insert("INSERT INTO community_ai_config (webapp_id, enabled, autopost_enabled, autopost_frequency, autopost_days, autopost_time, autopost_tone, autopost_topics, autopost_use_courses, autopost_use_products, autopost_allow_polls, autopost_allow_challenges, autopost_challenge_credits, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())", [
-                $wid, $input['autopost_enabled']??0, $input['autopost_frequency']??3,
-                $input['autopost_days']??'1,3,5', $input['autopost_time']??'09:00',
-                $input['autopost_tone']??'', $input['autopost_topics']??'',
-                $input['autopost_use_courses']??1, $input['autopost_use_products']??1,
-                $input['autopost_allow_polls']??1, $input['autopost_allow_challenges']??1, $input['autopost_challenge_credits']??5
+            $this->db->insert("INSERT INTO community_ai_config (webapp_id, enabled, autopost_enabled, autopost_frequency, autopost_days, autopost_time, autopost_tone, autopost_topics, autopost_use_courses, autopost_use_products, autopost_allow_polls, autopost_allow_challenges, autopost_challenge_credits, autopost_challenge_budget_weekly, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())", [
+                $wid, $input['autopost_enabled']??0, $input['autopost_frequency']??3, $input['autopost_days']??'1,3,5', $input['autopost_time']??'09:00', $input['autopost_tone']??'', $input['autopost_topics']??'', $input['autopost_use_courses']??1, $input['autopost_use_products']??1, $input['autopost_allow_polls']??1, $input['autopost_allow_challenges']??1, $input['autopost_challenge_credits']??5, $input['autopost_challenge_budget_weekly']??20
             ]);
         }
         Response::success(null, 'Gespeichert.');
@@ -72,6 +69,8 @@ class CommunityAutoPostController
         $adminId = (int)$user->sub;
         $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, content, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, 0, 0, 0, NOW())", [$wid, $adminId, $content]);
         $this->db->execute("UPDATE community_ai_config SET autopost_last_run = NOW() WHERE webapp_id = ?", [$wid]);
+        // v4.1: Challenge tracken wenn Post eine Challenge ist
+        ChallengeEvaluatorService::trackIfChallenge($wid, $postId, $content);
         $pushResult = self::notifyMembers($wid, $content, $adminId);
         Response::success(['content' => $content, 'post_id' => $postId, 'push_sent' => $pushResult]);
     }
@@ -96,78 +95,38 @@ class CommunityAutoPostController
         Response::success(['posts' => $ids, 'count' => count($ids)]);
     }
 
-    /** GET /admin/community-autopost/analytics — Engagement-Analyse der letzten 50 Posts */
     public function getAnalytics(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
-        $analytics = self::analyzeEngagement($wid);
-        Response::success($analytics);
+        Response::success(self::analyzeEngagement($wid));
     }
 
-    /** Statische Analyse — wird auch vom Weekly Report genutzt */
     public static function analyzeEngagement(int $wid): array
     {
         $db = Database::getInstance();
-        $posts = $db->query("SELECT p.id, p.content, p.comments_count, p.likes_count, p.created_at,
-            (SELECT COUNT(*) FROM likes WHERE post_id = p.id) as reaction_count
-            FROM posts p WHERE p.webapp_id = ? ORDER BY p.created_at DESC LIMIT 50", [$wid]);
-
-        if (empty($posts)) return ['total'=>0,'avg_reactions'=>0,'avg_comments'=>0,'top_posts'=>[],'low_posts'=>[],'trend'=>'keine Daten','recommendation'=>''];
-
-        $totalReactions = 0; $totalComments = 0;
-        $scored = [];
+        $posts = $db->query("SELECT p.id, p.content, p.comments_count, p.likes_count, p.created_at FROM posts p WHERE p.webapp_id = ? ORDER BY p.created_at DESC LIMIT 50", [$wid]);
+        if (empty($posts)) return ['total'=>0,'avg_reactions'=>0,'avg_comments'=>0,'top_posts'=>[],'low_posts'=>[],'trend'=>'keine Daten','recommendations'=>[]];
+        $totalR = 0; $totalC = 0; $scored = [];
         foreach ($posts as $p) {
-            $reactions = (int)($p->reaction_count ?? $p->likes_count ?? 0);
-            $comments = (int)($p->comments_count ?? 0);
-            $score = $reactions * 2 + $comments * 3;
-            $totalReactions += $reactions;
-            $totalComments += $comments;
-            $scored[] = ['id'=>$p->id, 'content'=>mb_substr($p->content, 0, 100), 'reactions'=>$reactions, 'comments'=>$comments, 'score'=>$score, 'date'=>$p->created_at];
+            $r = (int)($p->likes_count ?? 0); $c = (int)($p->comments_count ?? 0);
+            $totalR += $r; $totalC += $c;
+            $scored[] = ['id'=>$p->id,'content'=>mb_substr($p->content,0,100),'reactions'=>$r,'comments'=>$c,'score'=>$r*2+$c*3,'date'=>$p->created_at];
         }
-
         $cnt = count($posts);
-        $avgReactions = round($totalReactions / $cnt, 1);
-        $avgComments = round($totalComments / $cnt, 1);
-
-        usort($scored, fn($a,$b) => $b['score'] - $a['score']);
-        $top = array_slice($scored, 0, 5);
-        $low = array_slice(array_reverse($scored), 0, 5);
-
-        // Trend: letzte 10 vs. vorherige 10
-        $recent10 = array_slice($scored, 0, min(10, $cnt));
-        $prev10 = array_slice($scored, 10, 10);
-        $avgRecent = count($recent10) ? array_sum(array_column($recent10, 'score')) / count($recent10) : 0;
-        $avgPrev = count($prev10) ? array_sum(array_column($prev10, 'score')) / count($prev10) : 0;
+        usort($scored, fn($a,$b)=>$b['score']-$a['score']);
+        $top = array_slice($scored, 0, 5); $low = array_slice(array_reverse($scored), 0, 5);
+        $r10 = array_slice($scored,0,min(10,$cnt)); $p10 = array_slice($scored,10,10);
+        $avgR = count($r10) ? array_sum(array_column($r10,'score'))/count($r10) : 0;
+        $avgP = count($p10) ? array_sum(array_column($p10,'score'))/count($p10) : 0;
         $trend = 'stabil';
-        if ($avgPrev > 0) {
-            $change = (($avgRecent - $avgPrev) / $avgPrev) * 100;
-            if ($change > 15) $trend = 'steigend (+' . round($change) . '%)';
-            elseif ($change < -15) $trend = 'fallend (' . round($change) . '%)';
-        }
-
-        // Erkennung: enthalten Top-Posts bestimmte Muster?
-        $topContent = implode(' ', array_column($top, 'content'));
-        $hasChallenge = preg_match('/challenge|wettbewerb|gewinn|credits/i', $topContent);
-        $hasPoll = preg_match('/umfrage|abstimm|reagiert|option/i', $topContent);
-        $hasQuestion = preg_match('/\?/', $topContent);
-
+        if ($avgP > 0) { $ch = (($avgR-$avgP)/$avgP)*100; if($ch>15)$trend='steigend (+'.round($ch).'%)'; elseif($ch<-15)$trend='fallend ('.round($ch).'%)'; }
+        $tc = implode(' ', array_column($top, 'content'));
         $rec = [];
-        if ($hasChallenge) $rec[] = 'Challenges kommen gut an — weiter einsetzen';
-        if ($hasPoll) $rec[] = 'Umfragen erzeugen Engagement — Frequenz beibehalten';
-        if ($hasQuestion) $rec[] = 'Fragen generieren Kommentare — immer eine Frage am Ende';
-        if ($trend === 'fallend') $rec[] = 'Engagement sinkt — mehr interaktive Formate (Challenges, Umfragen) einsetzen';
-        if ($avgComments < 1) $rec[] = 'Wenig Kommentare — provokantere Fragen stellen';
-
-        return [
-            'total' => $cnt,
-            'avg_reactions' => $avgReactions,
-            'avg_comments' => $avgComments,
-            'trend' => $trend,
-            'top_posts' => $top,
-            'low_posts' => $low,
-            'recommendations' => $rec,
-            'patterns' => ['challenges_work' => $hasChallenge, 'polls_work' => $hasPoll, 'questions_work' => $hasQuestion],
-        ];
+        if (preg_match('/challenge|wettbewerb/i', $tc)) $rec[] = 'Challenges kommen gut an';
+        if (preg_match('/umfrage|abstimm/i', $tc)) $rec[] = 'Umfragen erzeugen Engagement';
+        if (preg_match('/\?/', $tc)) $rec[] = 'Fragen generieren Kommentare';
+        if (str_contains($trend, 'fallend')) $rec[] = 'Engagement sinkt — mehr interaktive Formate';
+        return ['total'=>$cnt,'avg_reactions'=>round($totalR/$cnt,1),'avg_comments'=>round($totalC/$cnt,1),'trend'=>$trend,'top_posts'=>$top,'low_posts'=>$low,'recommendations'=>$rec];
     }
 
     public static function cronAutoPost(): int
@@ -185,135 +144,96 @@ class CommunityAutoPostController
             if (!$content) continue;
             $adminId = $ctrl->getAdminId((int)$cfg->webapp_id);
             if (!$adminId) continue;
-            $db->insert("INSERT INTO posts (webapp_id, user_id, content, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, 0, 0, 0, NOW())", [(int)$cfg->webapp_id, $adminId, $content]);
+            $postId = $db->insert("INSERT INTO posts (webapp_id, user_id, content, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, 0, 0, 0, NOW())", [(int)$cfg->webapp_id, $adminId, $content]);
             $db->execute("UPDATE community_ai_config SET autopost_last_run = NOW() WHERE webapp_id = ?", [(int)$cfg->webapp_id]);
+            // v4.1: Challenge tracken
+            ChallengeEvaluatorService::trackIfChallenge((int)$cfg->webapp_id, $postId, $content);
             self::notifyMembers((int)$cfg->webapp_id, $content, $adminId);
             $count++;
         }
+        // v4.1: Abgelaufene Challenges bewerten
+        try { $eval = new ChallengeEvaluatorService(); $eval->evaluateExpired(); } catch (\Throwable $e) { error_log("[AutoPost] Challenge eval: " . $e->getMessage()); }
         return $count;
     }
 
-    private static function notifyMembers(int $wid, string $postContent, int $adminId): int
+    private static function notifyMembers(int $wid, string $content, int $adminId): int
     {
         try {
             $db = Database::getInstance();
             $admin = $db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$adminId]);
-            $coachName = $admin ? ($admin->first_name ?: $admin->name) : 'Coach';
-            $preview = mb_substr(strip_tags($postContent), 0, 80);
-            if (mb_strlen($postContent) > 80) $preview .= '...';
-            $push = new PushService();
-            $r = $push->sendToWebApp($wid, ['title'=>"{$coachName} hat etwas gepostet",'body'=>$preview,'url'=>'/dashboard','tag'=>'autopost-'.date('YmdH')]);
+            $name = $admin ? ($admin->first_name ?: $admin->name) : 'Coach';
+            $preview = mb_substr(strip_tags($content), 0, 80);
+            if (mb_strlen($content) > 80) $preview .= '...';
+            $r = (new PushService())->sendToWebApp($wid, ['title'=>"{$name} hat etwas gepostet",'body'=>$preview,'url'=>'/dashboard','tag'=>'autopost-'.date('YmdH')]);
             return $r['sent'] ?? 0;
         } catch (\Throwable $e) { return 0; }
     }
 
-    private function generatePost(int $wid, string $topic = '', array $existingPosts = []): ?string
+    private function generatePost(int $wid, string $topic = '', array $existing = []): ?string
     {
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        $context = [];
-
-        // v4.0: Engagement-Analyse der letzten 50 Posts als KI-Kontext
-        $analytics = self::analyzeEngagement($wid);
-        if ($analytics['total'] > 5) {
-            $engBlock = "ENGAGEMENT-ANALYSE (letzte {$analytics['total']} Posts):\n";
-            $engBlock .= "- Durchschnitt: {$analytics['avg_reactions']} Reaktionen, {$analytics['avg_comments']} Kommentare pro Post\n";
-            $engBlock .= "- Trend: {$analytics['trend']}\n";
-            if (!empty($analytics['top_posts'])) {
-                $engBlock .= "- TOP-POSTS (mache mehr davon):\n";
-                foreach (array_slice($analytics['top_posts'], 0, 3) as $tp) {
-                    $engBlock .= "  * \"{$tp['content']}\" ({$tp['reactions']}R, {$tp['comments']}K)\n";
-                }
-            }
-            if (!empty($analytics['low_posts'])) {
-                $engBlock .= "- SCHWACHE POSTS (vermeide diesen Stil):\n";
-                foreach (array_slice($analytics['low_posts'], 0, 2) as $lp) {
-                    $engBlock .= "  * \"{$lp['content']}\" ({$lp['reactions']}R, {$lp['comments']}K)\n";
-                }
-            }
-            if (!empty($analytics['recommendations'])) {
-                $engBlock .= "- EMPFEHLUNGEN: " . implode('; ', $analytics['recommendations']);
-            }
-            $context[] = $engBlock;
+        $ctx = [];
+        // Engagement-Analyse
+        $an = self::analyzeEngagement($wid);
+        if ($an['total'] > 5) {
+            $e = "ENGAGEMENT (letzte {$an['total']} Posts): {$an['avg_reactions']} Reaktionen, {$an['avg_comments']} Kommentare/Post. Trend: {$an['trend']}.";
+            if (!empty($an['top_posts'])) { $e .= "\nTOP: "; foreach(array_slice($an['top_posts'],0,3) as $t) $e .= "\"{$t['content']}\" ({$t['reactions']}R/{$t['comments']}K); "; }
+            if (!empty($an['recommendations'])) $e .= "\nTIPPS: " . implode('; ', $an['recommendations']);
+            $ctx[] = $e;
         }
-
-        // Letzte Posts (Duplikat-Vermeidung)
+        // Duplikat-Check
         $recent = $this->db->query("SELECT content FROM posts WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 15", [$wid]);
-        $recentTexts = array_map(fn($p) => mb_substr($p->content, 0, 80), $recent ?: []);
-        if (!empty($recentTexts)) $context[] = "LETZTE POSTS (NICHT wiederholen):\n- " . implode("\n- ", $recentTexts);
-        if (!empty($existingPosts)) $context[] = "BEREITS GENERIERT:\n- " . implode("\n- ", array_map(fn($p) => mb_substr($p, 0, 80), $existingPosts));
-
-        // Kurse, Webinare, VSLs, Produkte
-        if (!$cfg || $cfg->autopost_use_courses) {
-            $courses = $this->db->query("SELECT title, description FROM courses WHERE webapp_id = ? AND status = 'published' LIMIT 5", [$wid]);
-            if (!empty($courses)) $context[] = "KURSE:\n" . implode("\n", array_map(fn($c) => "- {$c->title}: " . mb_substr($c->description ?? '', 0, 80), $courses));
-        }
-        $webinars = $this->db->query("SELECT title, description FROM webinars WHERE webapp_id = ? AND status IN ('active','published','live') LIMIT 5", [$wid]);
-        if (!empty($webinars)) $context[] = "WEBINARE:\n" . implode("\n", array_map(fn($w) => "- {$w->title}: " . mb_substr($w->description ?? '', 0, 80), $webinars));
-        $vsls = $this->db->query("SELECT title, headline FROM vsls WHERE webapp_id = ? AND status IN ('active','published') LIMIT 5", [$wid]);
-        if (!empty($vsls)) $context[] = "VIDEOS:\n" . implode("\n", array_map(fn($v) => "- {$v->title}: " . mb_substr($v->headline ?? '', 0, 80), $vsls));
-        if (!$cfg || $cfg->autopost_use_products) {
-            $products = $this->db->query("SELECT name, description FROM product_catalog WHERE webapp_id = ? AND active = 1 LIMIT 5", [$wid]);
-            if (!empty($products)) $context[] = "PRODUKTE:\n" . implode("\n", array_map(fn($p) => "- {$p->name}: " . mb_substr($p->description ?? '', 0, 60), $products));
-        }
+        if (!empty($recent)) $ctx[] = "NICHT WIEDERHOLEN:\n- " . implode("\n- ", array_map(fn($p)=>mb_substr($p->content,0,80), $recent));
+        if (!empty($existing)) $ctx[] = "BEREITS GENERIERT:\n- " . implode("\n- ", array_map(fn($p)=>mb_substr($p,0,80), $existing));
+        // Content-Quellen
+        if (!$cfg || $cfg->autopost_use_courses) { $c = $this->db->query("SELECT title, description FROM courses WHERE webapp_id = ? AND status = 'published' LIMIT 5", [$wid]); if (!empty($c)) $ctx[] = "KURSE:\n" . implode("\n", array_map(fn($x)=>"- {$x->title}", $c)); }
+        $w = $this->db->query("SELECT title FROM webinars WHERE webapp_id = ? AND status IN ('active','published','live') LIMIT 5", [$wid]);
+        if (!empty($w)) $ctx[] = "WEBINARE: " . implode(', ', array_map(fn($x)=>$x->title, $w));
+        $v = $this->db->query("SELECT title FROM vsls WHERE webapp_id = ? AND status IN ('active','published') LIMIT 5", [$wid]);
+        if (!empty($v)) $ctx[] = "VIDEOS: " . implode(', ', array_map(fn($x)=>$x->title, $v));
+        if (!$cfg || $cfg->autopost_use_products) { $p = $this->db->query("SELECT name FROM product_catalog WHERE webapp_id = ? AND active = 1 LIMIT 5", [$wid]); if (!empty($p)) $ctx[] = "PRODUKTE: " . implode(', ', array_map(fn($x)=>$x->name, $p)); }
         // RAG
-        if (!$cfg || $cfg->use_rag) {
-            try { $rag = new RagService(); $chunks = $rag->retrieve($wid, $topic ?: $this->pickRagQuery($cfg));
-                if (!empty($chunks)) $context[] = "EXPERTENWISSEN:\n" . $rag->buildContextBlock($chunks);
-            } catch (\Throwable $e) {}
-        }
-        // Member-Stats
-        $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'member'", [$wid]);
-        $active = $this->db->queryOne("SELECT COUNT(*) as cnt FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'member' AND last_login_at > DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]);
-        if ($total && (int)$total->cnt > 0) $context[] = "COMMUNITY: {$total->cnt} Members, " . ($active->cnt ?? 0) . " aktiv.";
-
-        $topicHint = '';
-        if ($topic) { $topicHint = "THEMA: {$topic}"; }
-        elseif ($cfg && !empty($cfg->autopost_topics)) { $t = json_decode($cfg->autopost_topics, true) ?: explode(',', $cfg->autopost_topics); if (!empty($t)) $topicHint = "THEMA (waehle eins): " . implode(', ', array_map('trim', $t)); }
-
+        if (!$cfg || $cfg->use_rag) { try { $rag = new RagService(); $ch = $rag->retrieve($wid, $topic ?: $this->pickRagQuery($cfg)); if (!empty($ch)) $ctx[] = "WISSEN:\n" . $rag->buildContextBlock($ch); } catch (\Throwable $e) {} }
+        // Topic
+        $th = '';
+        if ($topic) $th = "THEMA: {$topic}";
+        elseif ($cfg && !empty($cfg->autopost_topics)) { $ts = json_decode($cfg->autopost_topics, true) ?: explode(',', $cfg->autopost_topics); if (!empty($ts)) $th = "THEMA (waehle eins): " . implode(', ', array_map('trim', $ts)); }
+        // Coach
         $admin = $this->db->queryOne("SELECT first_name, name FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'admin' LIMIT 1", [$wid]);
-        $coachName = $admin->first_name ?: $admin->name ?: 'Coach';
-        $tone = ($cfg && !empty($cfg->autopost_tone)) ? $cfg->autopost_tone : 'motivierend, authentisch, nahbar';
-
-        $allowPolls = $cfg->autopost_allow_polls ?? 1;
-        $allowChallenges = $cfg->autopost_allow_challenges ?? 1;
-        $challengeCredits = (int)($cfg->autopost_challenge_credits ?? 5);
-
-        $postTypes = ['einen normalen Post (Tipp, Erfahrung, Frage, Motivation)'];
-        if ($allowPolls) $postTypes[] = 'eine UMFRAGE';
-        if ($allowChallenges) $postTypes[] = 'eine CHALLENGE ({$challengeCredits} Credits Belohnung)';
-
-        $typeInst = count($postTypes) > 1 ? "POST-TYP (waehle basierend auf Engagement-Analyse):\n" . implode("\n", array_map(fn($t,$i)=>($i+1).") ".$t, $postTypes, array_keys($postTypes))) . "\nBevorzuge Formate die laut Analyse gut ankommen!" : '';
-
+        $coach = $admin->first_name ?: $admin->name ?: 'Coach';
+        $tone = ($cfg && !empty($cfg->autopost_tone)) ? $cfg->autopost_tone : 'motivierend, authentisch';
+        // Post-Typen
+        $allowP = $cfg->autopost_allow_polls ?? 1;
+        $allowC = $cfg->autopost_allow_challenges ?? 1;
+        $cr = (int)($cfg->autopost_challenge_credits ?? 5);
+        // v4.1: Challenge nur wenn Budget frei + keine aktive Challenge
+        $canChallenge = $allowC;
+        if ($canChallenge) {
+            $hasActive = $this->db->queryOne("SELECT id FROM community_challenges WHERE webapp_id = ? AND status = 'active'", [$wid]);
+            if ($hasActive) $canChallenge = false;
+            $spent = $this->db->queryOne("SELECT COALESCE(SUM(credits_spent),0) as t FROM community_challenges WHERE webapp_id = ? AND status='completed' AND evaluated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]);
+            $budget = (int)($cfg->autopost_challenge_budget_weekly ?? 20);
+            if ((int)($spent->t ?? 0) >= $budget) $canChallenge = false;
+        }
+        $types = ['normaler Post (Tipp, Erfahrung, Frage, Motivation)'];
+        if ($allowP) $types[] = 'UMFRAGE (2-4 Optionen, Reaktion-Voting)';
+        if ($canChallenge) $types[] = "CHALLENGE (Aufgabe + Deadline 5 Tage + {$cr} Credits Gewinn)";
+        $typeInst = count($types) > 1 ? "WAEHLE: " . implode(' ODER ', $types) . ". Abwechslung!" : '';
         $fmt = '';
-        if ($allowPolls) $fmt .= "\nUMFRAGE: Frage + 2-4 Optionen, Members stimmen per Reaktion ab.";
-        if ($allowChallenges) $fmt .= "\nCHALLENGE: Catchy Titel, klare Aufgabe, Deadline, {$challengeCredits} Credits Belohnung.";
+        if ($allowP) $fmt .= "\nUMFRAGE-FORMAT: Frage + Optionen, Members reagieren.";
+        if ($canChallenge) $fmt .= "\nCHALLENGE-FORMAT: Titel, Aufgabe, 'Deadline: in 5 Tagen', '{$cr} Credits fuer den Gewinner'. Die KI bewertet automatisch.";
 
-        $sys = "Du bist {$coachName}, Coach einer Online-Community.\n\nTONALITAET: {$tone}\n" .
-            ($topicHint ? "{$topicHint}\n" : '') . ($typeInst ? "\n{$typeInst}\n" : '') .
-            implode("\n\n", $context) .
-            "\n\nREGELN:\n- 3-8 Saetze, authentisch, Duzen\n- Orientiere dich an der Engagement-Analyse: mache mehr von dem was funktioniert\n- Kurs/Webinar/VSL erwaehnen wenn passend (kein harter Verkauf)\n- 1-3 Hashtags\n- Kein Marketing-Sprech\n- NUR Post-Text" . $fmt;
+        $sys = "Du bist {$coach}, Coach.\n\nTON: {$tone}\n" . ($th ? "{$th}\n" : '') . ($typeInst ? "{$typeInst}\n" : '') . implode("\n\n", $ctx) . "\n\nREGELN: 3-8 Saetze, authentisch, Duzen. Engagement-Analyse beachten. Kurs/Webinar erwaehnen wenn passend. 1-3 Hashtags. NUR Post-Text." . $fmt;
 
-        try { $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
-            $r = $ai->chat($sys, [['role'=>'user','content'=>'Schreibe einen neuen Community-Post.']], $model, $wid, 0.9);
-            $text = trim($r['content'] ?? ''); return !empty($text) ? $text : null;
+        try { $ai = new AiService(); $m = $ai->resolveModel($wid, 'coaching');
+            $r = $ai->chat($sys, [['role'=>'user','content'=>'Neuer Community-Post.']], $m, $wid, 0.9);
+            $t = trim($r['content'] ?? ''); return !empty($t) ? $t : null;
         } catch (\Throwable $e) { error_log("[AutoPost] AI: " . $e->getMessage()); return null; }
     }
 
-    private function pickRagQuery(?object $cfg): string
-    {
-        $q = ['Tipps fuer Erfolg', 'Motivation', 'Fehler vermeiden', 'Mindset', 'Produktivitaet'];
-        if ($cfg && !empty($cfg->autopost_topics)) { $t = json_decode($cfg->autopost_topics, true) ?: explode(',', $cfg->autopost_topics); if (!empty($t)) $q = array_map('trim', $t); }
-        return $q[array_rand($q)];
-    }
-
-    private function scheduleOnDays(array $posts, array $days, string $time): array
-    {
-        $r = []; $d = new \DateTime('tomorrow'); $i = 0;
-        for ($x = 0; $x < 30 && $i < count($posts); $x++) { if (in_array((int)$d->format('N'), $days)) { $r[] = ['content' => $posts[$i], 'date' => $d->format('Y-m-d').' '.$time.':00']; $i++; } $d->modify('+1 day'); }
-        return $r;
-    }
-
-    private function getAdminId(int $wid): ?int { $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]); return $a ? (int)$a->id : null; }
-    private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
-    private function webappId(object $user): int { $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine WebApp.', 404); exit; } return (int)$w->id; }
+    private function pickRagQuery(?object $cfg): string { $q = ['Erfolg','Motivation','Fehler vermeiden','Mindset','Produktivitaet']; if ($cfg && !empty($cfg->autopost_topics)) { $t = json_decode($cfg->autopost_topics,true)?:explode(',',$cfg->autopost_topics); if(!empty($t))$q=array_map('trim',$t); } return $q[array_rand($q)]; }
+    private function scheduleOnDays(array $p, array $d, string $t): array { $r=[]; $dt=new \DateTime('tomorrow'); $i=0; for($x=0;$x<30&&$i<count($p);$x++){if(in_array((int)$dt->format('N'),$d)){$r[]=['content'=>$p[$i],'date'=>$dt->format('Y-m-d').' '.$t.':00'];$i++;}$dt->modify('+1 day');}return $r; }
+    private function getAdminId(int $wid): ?int { $a=$this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id=u.tenant_id WHERE w.id=? AND u.role='admin' LIMIT 1",[$wid]); return $a?(int)$a->id:null; }
+    private function auth(): object { $u=$GLOBALS['auth_user']??null; if(!$u){Response::error('Auth',401);exit;}return $u; }
+    private function webappId(object $u): int { $w=$this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id=w.tenant_id WHERE u.id=? AND w.status='active' LIMIT 1",[$u->sub]); if(!$w){Response::error('WebApp',404);exit;}return(int)$w->id; }
 }
