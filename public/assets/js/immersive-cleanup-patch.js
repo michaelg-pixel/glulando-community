@@ -1,49 +1,72 @@
 /**
- * immersive-cleanup-patch.js v1.0
+ * immersive-cleanup-patch.js v2.0
  * Fix: Beim Browser-Zurueck von /courses/:id oder /webinars/:id
  * bleiben gl-immersive + Layout.hideShell() Inline-Styles haengen.
- * Dieser Patch raeumt bei jedem Router.resolve den immersiven Zustand auf,
- * wenn die Zielroute KEINE immersive Seite ist.
+ * v2.0: Robuster Ansatz — popstate-Listener + Intervall-Watcher statt
+ *       fragiler Router.resolve-Wrapper-Kette.
  */
 (function(){
 'use strict';
-if(typeof Router==='undefined') return;
 
-var IMMERSIVE_PATTERNS = [
-  /^\/courses\/\d+$/,
-  /^\/webinars\/\d+$/
-];
+var IMMERSIVE_RE = /^\/(courses|webinars)\/\d+$/;
+var _wasImmersive = false;
 
-function isImmersivePath(path){
-  for(var i=0;i<IMMERSIVE_PATTERNS.length;i++){
-    if(IMMERSIVE_PATTERNS[i].test(path)) return true;
-  }
-  return false;
+function isImmersive(path){
+  return IMMERSIVE_RE.test(path || location.pathname);
 }
 
-function cleanupImmersive(){
+function cleanup(){
+  /* Body-Klasse entfernen */
   document.body.classList.remove('gl-immersive');
-  if(typeof Layout!=='undefined' && Layout.showShell){
-    Layout.showShell();
-  }
-  /* Sicherheit: main-content Inline-Styles direkt zuruecksetzen */
+
+  /* main-content: position:fixed + inset:0 zuruecksetzen */
   var mc = document.querySelector('.main-content');
-  if(mc && mc.style.position === 'fixed'){
-    mc.style.cssText = '';
+  if(mc){
+    mc.style.position = '';
+    mc.style.inset = '';
+    mc.style.height = '';
+    mc.style.maxHeight = '';
+    mc.style.overflow = '';
+    mc.style.margin = '';
+    mc.style.padding = '';
   }
-  /* page-content padding wiederherstellen */
+
+  /* Sidebar + Topbar sichtbar machen (Dashboard versteckt sie spaeter selbst) */
+  var sb = document.querySelector('.sidebar');
+  if(sb) sb.style.display = '';
+  var tb = document.querySelector('.topbar');
+  if(tb) tb.style.display = '';
+
+  /* page-content padding zuruecksetzen */
   var pc = document.getElementById('page-content');
   if(pc) pc.style.padding = '';
 }
 
-var _origResolve = Router.resolve.bind(Router);
-Router.resolve = async function(){
-  var path = location.pathname;
-  /* Vor dem Resolve: immersiven Zustand aufraumen wenn Ziel nicht immersiv */
-  if(!isImmersivePath(path)){
-    cleanupImmersive();
+/* 1) popstate — greift SOFORT bei Browser-Zurueck */
+window.addEventListener('popstate', function(){
+  if(_wasImmersive && !isImmersive()){
+    cleanup();
   }
-  return _origResolve();
-};
+});
+
+/* 2) Intervall-Watcher — Sicherheitsnetz, greift auch bei SPA-Navigation */
+setInterval(function(){
+  var now = isImmersive();
+  if(_wasImmersive && !now){
+    /* Gerade von immersiver Seite weg navigiert */
+    if(document.body.classList.contains('gl-immersive')){
+      cleanup();
+    }
+    /* main-content noch fixed? */
+    var mc = document.querySelector('.main-content');
+    if(mc && mc.style.position === 'fixed'){
+      cleanup();
+    }
+  }
+  _wasImmersive = now;
+}, 300);
+
+/* 3) Initiale Erkennung */
+_wasImmersive = isImmersive();
 
 })();
