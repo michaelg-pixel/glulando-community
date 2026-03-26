@@ -1,14 +1,8 @@
 <?php
 /**
- * glulando.de — Smart Push Service v2.0
- * Conversionstarke Push-Nachrichten im Coach-Stil.
- *
- * v2 Verbesserungen:
- *   - Emojis in Title/Body (20-30% hoehere Oeffnungsrate)
- *   - Action-Buttons (Jetzt oeffnen / Spaeter)
- *   - Message-Varianten (kein Wiederholungs-Effekt)
- *   - Tags (gleicher Typ ersetzt alte statt zu stacken)
- *   - Urgency + FOMO fuer hoehere Klickrate
+ * glulando.de — Smart Push Service v2.1
+ * v2.1: Push-Icon aus webapp.push_icon_url statt hardcoded Fallback
+ * v2.0: Emojis, Action-Buttons, Varianten, Tags, Urgency/FOMO
  *
  * Ruhezeiten: 22:00 - 08:00 (konfigurierbar)
  * Max Push/Tag/User: 2 (konfigurierbar)
@@ -29,6 +23,24 @@ class SmartPushService
     public function __construct()
     {
         $this->db = Database::getInstance();
+    }
+
+    // ──────────────────────────────────────────────
+    // Push Icon Resolution
+    // ──────────────────────────────────────────────
+
+    private static function resolvePushIcon(int $webappId): string
+    {
+        $db = Database::getInstance();
+        $row = $db->query(
+            "SELECT push_icon_url FROM webapps WHERE id = ? LIMIT 1",
+            [$webappId]
+        );
+        if (!empty($row)) {
+            $url = is_object($row[0]) ? ($row[0]->push_icon_url ?? '') : ($row[0]['push_icon_url'] ?? '');
+            if ($url !== '' && $url !== null) return $url;
+        }
+        return '/assets/img/icon-192.png';
     }
 
     // ──────────────────────────────────────────────
@@ -148,13 +160,21 @@ class SmartPushService
             "SELECT * FROM agent_push_queue WHERE status = 'scheduled' AND scheduled_at <= NOW() ORDER BY scheduled_at ASC LIMIT 50"
         );
 
+        // Pre-load push icons per webapp to avoid N+1 queries
+        $iconCache = [];
+
         foreach ($due as $item) {
             $stats['processed']++;
+            $wid = (int)$item->webapp_id;
 
-            $payload = self::buildRichPayload($item);
+            if (!isset($iconCache[$wid])) {
+                $iconCache[$wid] = self::resolvePushIcon($wid);
+            }
+
+            $payload = self::buildRichPayload($item, $iconCache[$wid]);
 
             try {
-                $result = $push->sendToUser($item->user_id, $item->webapp_id, $payload);
+                $result = $push->sendToUser($item->user_id, $wid, $payload);
                 if (($result['sent'] ?? 0) > 0) {
                     $db->execute("UPDATE agent_push_queue SET status = 'sent', sent_at = NOW() WHERE id = ?", [$item->id]);
                     $stats['sent']++;
@@ -175,7 +195,7 @@ class SmartPushService
     /**
      * Rich Payload mit Action-Buttons, Tags und Urgency.
      */
-    private static function buildRichPayload(object $item): array
+    private static function buildRichPayload(object $item, string $iconUrl = '/assets/img/icon-192.png'): array
     {
         $url = $item->action_url ?? '/dashboard';
         $type = $item->push_type ?? 'generic';
@@ -183,7 +203,7 @@ class SmartPushService
         $payload = [
             'title' => $item->title ?? 'Neue Nachricht',
             'body'  => $item->body ?? '',
-            'icon'  => '/assets/img/icon-192.png',
+            'icon'  => $iconUrl,
             'badge' => '/assets/img/icon-72.png',
             'tag'   => 'gl-' . $type . '-' . $item->webapp_id,
             'renotify' => true,
