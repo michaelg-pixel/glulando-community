@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — ChallengeEvaluatorService v1.1
- * v1.1: FIX — Push-URL zeigt auf /post/{id} statt /dashboard
+ * glulando.de — ChallengeEvaluatorService v1.2
+ * v1.2: FIX — awardCredits nutzt korrekte CreditService-Methoden
+ *        (deduct vom Admin-Pool + add zum User)
+ * v1.1: Push-URL /post/{id}, alle Teilnehmer benachrichtigen
  */
 
 namespace Glulando\Services;
@@ -56,8 +58,7 @@ class ChallengeEvaluatorService
             return true;
         }
 
-        $adminBalance = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$ch->webapp_id]);
-        $balance = (int)($adminBalance->balance ?? 0);
+        $balance = $this->getWebappBalance($ch->webapp_id);
         if ($balance < $ch->credits_winner) {
             $this->db->execute("UPDATE community_challenges SET status = 'completed', evaluation_result = 'Admin-Credits nicht ausreichend', evaluated_at = NOW() WHERE id = ?", [$ch->id]);
             return true;
@@ -77,7 +78,8 @@ class ChallengeEvaluatorService
             elseif ($i === 1) { $credits = $ch->credits_2nd; $label = '2. Platz'; }
             else { $credits = $ch->credits_participation; $label = 'Teilnehmer'; }
 
-            if ($credits > 0 && ($totalSpent + $credits) <= ($weeklyBudget - $weeklySpent) && ($totalSpent + $credits) <= $balance) {
+            $remaining = min($weeklyBudget - $weeklySpent - $totalSpent, $balance - $totalSpent);
+            if ($credits > 0 && $credits <= $remaining) {
                 $this->awardCredits($ch->webapp_id, $entry['user_id'], $credits, "Challenge: {$label}");
                 $totalSpent += $credits;
                 $resultLines[] = "{$label}: {$entry['name']} (+{$credits} Credits)";
@@ -91,32 +93,28 @@ class ChallengeEvaluatorService
             "Danke an alle " . count($comments) . " Teilnehmer!";
         $this->postComment($ch->webapp_id, $ch->post_id, $commentText);
 
-        // v1.1: Push mit direktem Post-Link
-        if (!empty($ranking[0]['user_id'])) {
-            try {
-                $push = new PushService();
-                $push->sendToUser($ranking[0]['user_id'], $ch->webapp_id, [
-                    'title' => 'Du hast die Challenge gewonnen!',
-                    'body'  => "{$ch->credits_winner} Credits gutgeschrieben",
-                    'url'   => "/post/{$ch->post_id}",
-                ]);
-            } catch (\Throwable $e) {}
-        }
-
-        // v1.1: Push an alle Teilnehmer (nicht nur Gewinner)
-        $notifiedUsers = [$ranking[0]['user_id'] ?? 0];
+        // Push an alle bewerteten Teilnehmer
+        $notifiedUsers = [];
         foreach ($ranking as $i => $entry) {
-            if ($i === 0 || in_array($entry['user_id'], $notifiedUsers)) continue;
             if ($i >= $maxParticipants) break;
+            if (in_array($entry['user_id'], $notifiedUsers)) continue;
             try {
                 $push = new PushService();
-                $label = $i === 1 ? '2. Platz' : 'Teilnehmer';
-                $cr = $i === 1 ? $ch->credits_2nd : $ch->credits_participation;
-                $push->sendToUser($entry['user_id'], $ch->webapp_id, [
-                    'title' => "Challenge beendet — {$label}!",
-                    'body'  => $cr > 0 ? "{$cr} Credits gutgeschrieben" : "Schau dir die Ergebnisse an",
-                    'url'   => "/post/{$ch->post_id}",
-                ]);
+                if ($i === 0) {
+                    $push->sendToUser($entry['user_id'], $ch->webapp_id, [
+                        'title' => 'Du hast die Challenge gewonnen!',
+                        'body'  => "{$ch->credits_winner} Credits gutgeschrieben",
+                        'url'   => "/post/{$ch->post_id}",
+                    ]);
+                } else {
+                    $label = $i === 1 ? '2. Platz' : 'Teilnehmer';
+                    $cr = $i === 1 ? $ch->credits_2nd : $ch->credits_participation;
+                    $push->sendToUser($entry['user_id'], $ch->webapp_id, [
+                        'title' => "Challenge beendet - {$label}!",
+                        'body'  => $cr > 0 ? "{$cr} Credits gutgeschrieben" : "Schau dir die Ergebnisse an",
+                        'url'   => "/post/{$ch->post_id}",
+                    ]);
+                }
                 $notifiedUsers[] = $entry['user_id'];
             } catch (\Throwable $e) {}
         }
@@ -165,10 +163,34 @@ class ChallengeEvaluatorService
         } catch (\Throwable $e) { error_log("[Challenge] AI eval: " . $e->getMessage()); return []; }
     }
 
+    /**
+     * v1.2: Credits korrekt vergeben
+     * 1) Vom Admin-Pool (webapp_credits) abziehen
+     * 2) Dem User (user_credits) gutschreiben
+     */
     private function awardCredits(int $wid, int $userId, int $amount, string $reason): void
     {
+        // 1) Vom Admin-Pool abziehen
+        $this->db->execute(
+            "UPDATE webapp_credits SET balance = balance - ? WHERE webapp_id = ? AND balance >= ?",
+            [$amount, $wid, $amount]
+        );
+        $this->db->insert(
+            "INSERT INTO credit_transactions (webapp_id, user_id, amount, type, feature_key, description, created_at) VALUES (?, NULL, ?, 'usage', 'challenge_reward', ?, NOW())",
+            [$wid, -$amount, "Challenge-Belohnung: {$reason}"]
+        );
+
+        // 2) Dem User gutschreiben
         $creditSvc = new CreditService();
-        $creditSvc->transfer($wid, $userId, $amount, 'challenge_reward', $reason);
+        $creditSvc->add($userId, $wid, $amount, 'challenge_reward', $reason);
+
+        error_log("[Challenge] {$amount} Credits: webapp {$wid} -> user {$userId} ({$reason})");
+    }
+
+    private function getWebappBalance(int $wid): int
+    {
+        $r = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$wid]);
+        return (int)($r->balance ?? 0);
     }
 
     private function postComment(int $wid, int $postId, string $text): void
