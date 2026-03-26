@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Content Routes v1.2
+ * glulando — Admin Content Routes v1.3
+ * v1.3: + Community AutoPost (KI-generierte Posts)
  * + Community AI (KI-Kommentare) + Best-Time + Video Upload
  */
 
@@ -16,6 +17,7 @@ use Glulando\Controllers\QuizLinkController;
 use Glulando\Controllers\CertificateController;
 use Glulando\Controllers\ScheduledPostController;
 use Glulando\Controllers\CommunityAiController;
+use Glulando\Controllers\CommunityAutoPostController;
 
 return function ($r) {
     // Courses
@@ -74,6 +76,12 @@ return function ($r) {
     $r->post('/community-ai/config', [CommunityAiController::class, 'saveConfig']);
     $r->post('/community-ai/comment/{postId}', [CommunityAiController::class, 'generateComment']);
     $r->post('/community-ai/suggest-comment/{postId}', [CommunityAiController::class, 'suggestComment']);
+
+    // Community AutoPost (KI-generierte Posts)
+    $r->get('/community-autopost/config', [CommunityAutoPostController::class, 'getConfig']);
+    $r->post('/community-autopost/config', [CommunityAutoPostController::class, 'saveConfig']);
+    $r->post('/community-autopost/preview', [CommunityAutoPostController::class, 'preview']);
+    $r->post('/community-autopost/generate', [CommunityAutoPostController::class, 'generate']);
 
     // Quizzes
     $r->post('/quizzes/suggest-question', [QuizRagController::class, 'suggestQuestion']);
