@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Admin Content Routes v1.4
- * v1.4: + community-autopost/test-now (Sofort-Post)
+ * glulando — Admin Content Routes v1.5
+ * v1.5: + community-autopost/analytics
  */
 
 use Glulando\Controllers\CourseController;
@@ -19,19 +19,14 @@ use Glulando\Controllers\CommunityAiController;
 use Glulando\Controllers\CommunityAutoPostController;
 
 return function ($r) {
-    // Courses
     $r->get('/courses', [CourseController::class, 'index']);
     $r->post('/courses', [CourseController::class, 'create']);
     $r->patch('/courses/{id}', [CourseController::class, 'update']);
     $r->delete('/courses/{id}', [CourseController::class, 'delete']);
     $r->patch('/courses/{id}/publish', [CourseController::class, 'togglePublish']);
-
-    // Certificates
     $r->get('/courses/{courseId}/certificate', [CertificateController::class, 'getTemplate']);
     $r->post('/courses/{courseId}/certificate', [CertificateController::class, 'saveTemplate']);
     $r->get('/courses/{courseId}/certificate/issued', [CertificateController::class, 'listIssued']);
-
-    // Webinars
     $r->get('/webinars', [WebinarController::class, 'index']);
     $r->post('/webinars', [WebinarController::class, 'create']);
     $r->post('/webinars/{id}/fake-chats', [WebinarController::class, 'saveFakeChats']);
@@ -47,43 +42,32 @@ return function ($r) {
     $r->post('/webinars/{id}/enhance/scarcity', [WebinarEnhanceController::class, 'scarcity']);
     $r->post('/webinars/{id}/enhance/all', [WebinarEnhanceController::class, 'enhanceAll']);
     $r->post('/webinars/{id}/clone-enhance', [WebinarEnhanceController::class, 'cloneEnhance']);
-
-    // VSLs
     $r->get('/vsls', [VslController::class, 'index']);
     $r->post('/vsls', [VslController::class, 'create']);
     $r->patch('/vsls/{id}', [VslController::class, 'update']);
     $r->delete('/vsls/{id}', [VslController::class, 'delete']);
     $r->patch('/vsls/{id}/publish', [VslController::class, 'togglePublish']);
-
-    // Landing Pages
     $r->get('/landing-pages', [LandingPageController::class, 'index']);
     $r->post('/landing-pages', [LandingPageController::class, 'create']);
     $r->get('/landing-pages/{id}', [LandingPageController::class, 'show']);
     $r->patch('/landing-pages/{id}', [LandingPageController::class, 'update']);
     $r->delete('/landing-pages/{id}', [LandingPageController::class, 'delete']);
-
-    // Scheduled Posts (Community-Kalender)
     $r->get('/scheduled-posts', [ScheduledPostController::class, 'index']);
     $r->get('/scheduled-posts/best-time', [ScheduledPostController::class, 'bestTime']);
     $r->post('/scheduled-posts', [ScheduledPostController::class, 'store']);
     $r->patch('/scheduled-posts/{id}', [ScheduledPostController::class, 'update']);
     $r->delete('/scheduled-posts/{id}', [ScheduledPostController::class, 'destroy']);
     $r->post('/scheduled-posts/{id}/publish', [ScheduledPostController::class, 'publishNow']);
-
-    // Community AI (KI-Kommentare)
     $r->get('/community-ai/config', [CommunityAiController::class, 'getConfig']);
     $r->post('/community-ai/config', [CommunityAiController::class, 'saveConfig']);
     $r->post('/community-ai/comment/{postId}', [CommunityAiController::class, 'generateComment']);
     $r->post('/community-ai/suggest-comment/{postId}', [CommunityAiController::class, 'suggestComment']);
-
-    // Community AutoPost (KI-generierte Posts)
     $r->get('/community-autopost/config', [CommunityAutoPostController::class, 'getConfig']);
+    $r->get('/community-autopost/analytics', [CommunityAutoPostController::class, 'getAnalytics']);
     $r->post('/community-autopost/config', [CommunityAutoPostController::class, 'saveConfig']);
     $r->post('/community-autopost/preview', [CommunityAutoPostController::class, 'preview']);
     $r->post('/community-autopost/test-now', [CommunityAutoPostController::class, 'testNow']);
     $r->post('/community-autopost/generate', [CommunityAutoPostController::class, 'generate']);
-
-    // Quizzes
     $r->post('/quizzes/suggest-question', [QuizRagController::class, 'suggestQuestion']);
     $r->get('/quizzes', [QuizController::class, 'index']);
     $r->get('/quizzes/{id}', [QuizController::class, 'show']);
