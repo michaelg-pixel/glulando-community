@@ -1,5 +1,5 @@
 {
-  "version": "20260326-v679",
+  "version": "20260326-v680",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
@@ -205,6 +205,7 @@
     "admin-branding.js",
     "admin-branding-presets.js",
     "admin-branding-upload-fix.js",
+    "admin-branding-push-icon.js",
     "admin-bubble-analytics.js",
     "admin-bubble-commands.js",
     "admin-bubble-preview.js",
