@@ -1,17 +1,9 @@
 <?php
 /**
- * processAutoReplyQueue v3.0 — MIT Error-Logging + is_ai_reply
- * Wird von run.php included als Override
- * 
- * Aenderungen:
- * - catch loggt Fehler in cron.log UND error_log
- * - buildAiReply null → Fehler wird geloggt  
- * - INSERT setzt is_ai_reply = 1
- * - process_after wird respektiert (statt nur created_at)
+ * processAutoReplyQueue v3.1 — MIT Notification + Push
+ * v3.1: In-App-Notification + Web-Push an Member nach KI-Antwort
+ * v3.0: Error-Logging + is_ai_reply + process_after
  */
-
-// Ueberschreibt die Funktion wenn bereits definiert — muss VOR dem originalen Code geladen werden
-// Oder: run.php muss diese Datei nach der Funktionsdefinition includen
 
 function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
 {
@@ -75,8 +67,8 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
                 continue;
             }
 
-            // Kommentar einfuegen (mit is_ai_reply Flag)
-            $db->insert(
+            // Kommentar einfuegen
+            $newCommentId = $db->insert(
                 "INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())",
                 [$item->post_id, $adminId, $item->comment_id, $reply]
             );
@@ -86,6 +78,9 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
             if (!$isPaid && $credits) {
                 $credits->deductWebapp($item->webapp_id, 'community_ai_comment', "Auto-Reply #{$item->comment_id}");
             }
+
+            // v3.1: Notification + Push an den Member
+            notifyMemberOfReply($db, $item->webapp_id, (int)$item->comment_user_id, $adminId, (int)$item->post_id, $reply);
 
             $db->execute("UPDATE comment_auto_reply_queue SET status = 'done', processed_at = NOW() WHERE id = ?", [$item->id]);
             echo "    Queue #{$item->id}: OK -> Comment #{$item->comment_id} beantwortet\n";
@@ -103,4 +98,41 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
     }
 
     echo "  Auto-Reply: {$ok} ok, {$skip} skip, {$fail} fail\n";
+}
+
+/**
+ * v3.1: In-App-Notification + Web-Push an den Member senden
+ */
+function notifyMemberOfReply(\Glulando\Core\Database $db, int $webappId, int $memberId, int $adminId, int $postId, string $replyText): void
+{
+    try {
+        // Coach-Name ermitteln
+        $admin = $db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$adminId]);
+        $coachName = $admin->first_name ?: $admin->name ?: 'Dein Coach';
+
+        // Antwort-Preview (max 80 Zeichen)
+        $preview = mb_substr(strip_tags($replyText), 0, 80);
+        if (mb_strlen($replyText) > 80) $preview .= '...';
+
+        // 1) In-App-Notification
+        $db->insert(
+            "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'coach_reply', ?, ?, ?, 0, NOW())",
+            [$memberId, $webappId, "{$coachName} hat geantwortet", $preview, "/posts/{$postId}"]
+        );
+
+        // 2) Web-Push
+        $push = new \Glulando\Services\PushService();
+        $push->sendToUser($memberId, $webappId, [
+            'title' => "{$coachName} hat geantwortet",
+            'body'  => $preview,
+            'icon'  => '/assets/img/icon-192.png',
+            'badge' => '/assets/img/badge-72.png',
+            'tag'   => "coach-reply-{$postId}",
+            'data'  => ['url' => "/posts/{$postId}"],
+        ]);
+
+    } catch (\Throwable $e) {
+        // Notification-Fehler soll Auto-Reply nicht blockieren
+        error_log("[AutoReply] Notification error: " . $e->getMessage());
+    }
 }
