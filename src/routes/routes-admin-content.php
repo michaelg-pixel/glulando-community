@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando — Admin Content Routes v1.3
- * v1.3: + Community AutoPost (KI-generierte Posts)
- * + Community AI (KI-Kommentare) + Best-Time + Video Upload
+ * glulando — Admin Content Routes v1.4
+ * v1.4: + community-autopost/test-now (Sofort-Post)
  */
 
 use Glulando\Controllers\CourseController;
@@ -81,6 +80,7 @@ return function ($r) {
     $r->get('/community-autopost/config', [CommunityAutoPostController::class, 'getConfig']);
     $r->post('/community-autopost/config', [CommunityAutoPostController::class, 'saveConfig']);
     $r->post('/community-autopost/preview', [CommunityAutoPostController::class, 'preview']);
+    $r->post('/community-autopost/test-now', [CommunityAutoPostController::class, 'testNow']);
     $r->post('/community-autopost/generate', [CommunityAutoPostController::class, 'generate']);
 
     // Quizzes
