@@ -24,15 +24,34 @@ class PushController
     }
 
     /**
+     * Resolve push icon for current webapp (admin-uploaded or fallback)
+     */
+    private function resolveIcon(int $webappId): string
+    {
+        $db = Database::getInstance();
+        $row = $db->query(
+            "SELECT push_icon_url FROM webapps WHERE id = ? LIMIT 1",
+            [$webappId]
+        );
+        if (!empty($row)) {
+            $url = is_array($row[0]) ? ($row[0]['push_icon_url'] ?? '') : ($row[0]->push_icon_url ?? '');
+            if ($url !== '' && $url !== null) return $url;
+        }
+        return '/assets/img/icon-192.png';
+    }
+
+    /**
      * Build push payload from request data with image + actions support
      */
-    private function buildPayload(array $data, array $defaults = []): array
+    private function buildPayload(array $data, array $defaults = [], int $webappId = 0): array
     {
+        $iconFallback = $webappId ? $this->resolveIcon($webappId) : '/assets/img/icon-192.png';
+
         $payload = [
             'title' => $data['title'] ?? ($defaults['title'] ?? 'Neue Nachricht'),
             'body'  => $data['body']  ?? ($defaults['body'] ?? ''),
             'url'   => $data['url']   ?? ($defaults['url'] ?? '/'),
-            'icon'  => $data['icon']  ?? '/assets/img/icon-192.png',
+            'icon'  => $data['icon']  ?? $iconFallback,
         ];
 
         // Grosses Bild (URL zu JPG/PNG, ideal 1350x900px / 2:1)
@@ -124,7 +143,7 @@ class PushController
         $payload = $this->buildPayload($data, [
             'title' => 'Test Push',
             'body'  => 'Push-Benachrichtigung funktioniert!',
-        ]);
+        ], $webappId);
 
         $result = $this->push->sendToUser($userId, $webappId, $payload);
         echo json_encode($result);
@@ -141,7 +160,7 @@ class PushController
         }
 
         $data    = json_decode(file_get_contents('php://input'), true) ?? [];
-        $payload = $this->buildPayload($data);
+        $payload = $this->buildPayload($data, [], $webappId);
 
         $result = $this->push->sendToWebApp($webappId, $payload);
         echo json_encode($result);
