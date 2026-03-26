@@ -1,7 +1,9 @@
 /**
- * member-wa-feed-fix.js v4.0
- * Problem 1: Home-Button fuer Members ausblenden
- * Problem 2: Compose-Toggle delegiert (Fallback)
+ * member-wa-feed-fix.js v5.0
+ * v5.0: Compose-Toggle Delegation ENTFERNT — verhinderte Double-Toggle
+ *       Compose wird jetzt ausschliesslich von member-wa-feed-cards-patch.js gehandelt
+ *       (direkter Handler mit stopPropagation)
+ * v4.0: Home-Button, Compose-Toggle, FAB/Footer hide
  */
 (function(){
 
@@ -23,28 +25,7 @@ setInterval(function(){
  });
 },500);
 
-/* 2) Compose-Toggle: Delegiert auf document (bubble phase) */
-document.addEventListener('click',function(e){
- var btn=e.target.closest('#wfc-compose-btn');
- if(!btn)return;
- var comp=document.getElementById('wfc-composer');
- if(!comp)return;
- var open=comp.style.display==='block';
- comp.style.display=open?'none':'block';
- if(!open){
-  var ta=document.getElementById('wfc-ta');
-  if(ta)setTimeout(function(){ta.focus();},60);
- }
-});
-
-/* 3) Cancel */
-document.addEventListener('click',function(e){
- if(!e.target.closest('#wfc-cancel'))return;
- var c=document.getElementById('wfc-composer');
- if(c)c.style.display='none';
-});
-
-/* 4) FAB + Footer hide auf /dashboard */
+/* 2) FAB + Footer hide auf /dashboard */
 setInterval(function(){
  if(location.pathname!=='/dashboard')return;
  var fab=document.getElementById('wa-fab');
