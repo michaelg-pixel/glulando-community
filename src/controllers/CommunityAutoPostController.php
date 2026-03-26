@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v2.2
- * v2.2: + testNow() — Sofort-Post fuer Admin-Test
- * v2.1: FIX — vsls headline statt description
- * v2.0: + RAG immer aktiv, + Webinare/VSLs, + Push
+ * glulando.de — Community AutoPost Controller v3.0
+ * v3.0: + Umfragen + Challenges/Wettbewerbe mit Credit-Belohnungen
+ * v2.2: + testNow()
  */
 
 namespace Glulando\Controllers;
@@ -22,11 +21,13 @@ class CommunityAutoPostController
     public function getConfig(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
-        $cfg = $this->db->queryOne("SELECT autopost_enabled, autopost_frequency, autopost_days, autopost_time, autopost_tone, autopost_topics, autopost_use_courses, autopost_use_products, autopost_last_run FROM community_ai_config WHERE webapp_id = ?", [$wid]);
+        $cfg = $this->db->queryOne("SELECT autopost_enabled, autopost_frequency, autopost_days, autopost_time, autopost_tone, autopost_topics, autopost_use_courses, autopost_use_products, autopost_allow_polls, autopost_allow_challenges, autopost_challenge_credits, autopost_last_run FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         Response::success(['config' => $cfg ? (array)$cfg : [
             'autopost_enabled'=>0,'autopost_frequency'=>3,'autopost_days'=>'1,3,5',
             'autopost_time'=>'09:00','autopost_tone'=>'','autopost_topics'=>'',
-            'autopost_use_courses'=>1,'autopost_use_products'=>1,'autopost_last_run'=>null
+            'autopost_use_courses'=>1,'autopost_use_products'=>1,
+            'autopost_allow_polls'=>1,'autopost_allow_challenges'=>1,'autopost_challenge_credits'=>5,
+            'autopost_last_run'=>null
         ]]);
     }
 
@@ -34,18 +35,19 @@ class CommunityAutoPostController
     {
         $user = $this->auth(); $wid = $this->webappId($user);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $fields = ['autopost_enabled','autopost_frequency','autopost_days','autopost_time','autopost_tone','autopost_topics','autopost_use_courses','autopost_use_products'];
+        $fields = ['autopost_enabled','autopost_frequency','autopost_days','autopost_time','autopost_tone','autopost_topics','autopost_use_courses','autopost_use_products','autopost_allow_polls','autopost_allow_challenges','autopost_challenge_credits'];
         $existing = $this->db->queryOne("SELECT id FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         if ($existing) {
             $sets = []; $vals = [];
             foreach ($fields as $f) { if (array_key_exists($f, $input)) { $sets[] = "$f = ?"; $vals[] = $input[$f]; } }
             if (!empty($sets)) { $vals[] = $wid; $this->db->execute("UPDATE community_ai_config SET " . implode(', ', $sets) . ", updated_at = NOW() WHERE webapp_id = ?", $vals); }
         } else {
-            $this->db->insert("INSERT INTO community_ai_config (webapp_id, enabled, autopost_enabled, autopost_frequency, autopost_days, autopost_time, autopost_tone, autopost_topics, autopost_use_courses, autopost_use_products, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, NOW())", [
+            $this->db->insert("INSERT INTO community_ai_config (webapp_id, enabled, autopost_enabled, autopost_frequency, autopost_days, autopost_time, autopost_tone, autopost_topics, autopost_use_courses, autopost_use_products, autopost_allow_polls, autopost_allow_challenges, autopost_challenge_credits, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())", [
                 $wid, $input['autopost_enabled']??0, $input['autopost_frequency']??3,
                 $input['autopost_days']??'1,3,5', $input['autopost_time']??'09:00',
                 $input['autopost_tone']??'', $input['autopost_topics']??'',
-                $input['autopost_use_courses']??1, $input['autopost_use_products']??1
+                $input['autopost_use_courses']??1, $input['autopost_use_products']??1,
+                $input['autopost_allow_polls']??1, $input['autopost_allow_challenges']??1, $input['autopost_challenge_credits']??5
             ]);
         }
         Response::success(null, 'AutoPost-Einstellungen gespeichert.');
@@ -60,7 +62,6 @@ class CommunityAutoPostController
         Response::success(['content' => $post]);
     }
 
-    /** POST /admin/community-autopost/test-now — Sofort posten + Push */
     public function testNow(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
@@ -70,7 +71,7 @@ class CommunityAutoPostController
         $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, content, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, 0, 0, 0, NOW())", [$wid, $adminId, $content]);
         $this->db->execute("UPDATE community_ai_config SET autopost_last_run = NOW() WHERE webapp_id = ?", [$wid]);
         $pushResult = self::notifyMembers($wid, $content, $adminId);
-        Response::success(['content' => $content, 'post_id' => $postId, 'push_sent' => $pushResult], 'KI-Post veroeffentlicht!');
+        Response::success(['content' => $content, 'post_id' => $postId, 'push_sent' => $pushResult]);
     }
 
     public function generate(): void
@@ -79,16 +80,11 @@ class CommunityAutoPostController
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $count = min(7, max(1, (int)($input['count'] ?? 3)));
         $posts = [];
-        for ($i = 0; $i < $count; $i++) {
-            $content = $this->generatePost($wid, '', $posts);
-            if ($content) $posts[] = $content;
-        }
+        for ($i = 0; $i < $count; $i++) { $c = $this->generatePost($wid, '', $posts); if ($c) $posts[] = $c; }
         if (empty($posts)) { Response::error('KI konnte keine Posts generieren.', 500); return; }
         $adminId = $this->getAdminId($wid);
         $cfg = $this->db->queryOne("SELECT autopost_days, autopost_time FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        $days = $cfg ? explode(',', $cfg->autopost_days) : [1,3,5];
-        $time = $cfg->autopost_time ?? '09:00';
-        $scheduled = $this->scheduleOnDays($posts, $days, $time);
+        $scheduled = $this->scheduleOnDays($posts, explode(',', $cfg->autopost_days ?? '1,3,5'), $cfg->autopost_time ?? '09:00');
         $ids = [];
         foreach ($scheduled as $item) {
             $id = $this->db->insert("INSERT INTO scheduled_posts (webapp_id, user_id, content, status, scheduled_at, created_at) VALUES (?, ?, ?, 'scheduled', ?, NOW())", [$wid, $adminId, $item['content'], $item['date']]);
@@ -103,20 +99,13 @@ class CommunityAutoPostController
         $db = Database::getInstance();
         $configs = $db->query("SELECT c.webapp_id, c.autopost_days, c.autopost_time, c.autopost_last_run FROM community_ai_config c WHERE c.autopost_enabled = 1 AND c.autopost_frequency > 0");
         if (empty($configs)) return 0;
-        $now = new \DateTime(); $today = (int)$now->format('N');
-        $currentHour = (int)$now->format('H');
+        $now = new \DateTime(); $today = (int)$now->format('N'); $hour = (int)$now->format('H');
         $count = 0;
         foreach ($configs as $cfg) {
-            $days = array_map('intval', explode(',', $cfg->autopost_days ?: '1,3,5'));
-            if (!in_array($today, $days)) continue;
-            $postHour = (int)substr($cfg->autopost_time ?: '09:00', 0, 2);
-            if ($currentHour !== $postHour) continue;
-            if ($cfg->autopost_last_run) {
-                $lastRun = new \DateTime($cfg->autopost_last_run);
-                if ($lastRun->format('Y-m-d') === $now->format('Y-m-d')) continue;
-            }
-            $ctrl = new self();
-            $content = $ctrl->generatePost((int)$cfg->webapp_id);
+            if (!in_array($today, array_map('intval', explode(',', $cfg->autopost_days ?: '1,3,5')))) continue;
+            if ($hour !== (int)substr($cfg->autopost_time ?: '09:00', 0, 2)) continue;
+            if ($cfg->autopost_last_run && (new \DateTime($cfg->autopost_last_run))->format('Y-m-d') === $now->format('Y-m-d')) continue;
+            $ctrl = new self(); $content = $ctrl->generatePost((int)$cfg->webapp_id);
             if (!$content) continue;
             $adminId = $ctrl->getAdminId((int)$cfg->webapp_id);
             if (!$adminId) continue;
@@ -124,7 +113,6 @@ class CommunityAutoPostController
             $db->execute("UPDATE community_ai_config SET autopost_last_run = NOW() WHERE webapp_id = ?", [(int)$cfg->webapp_id]);
             self::notifyMembers((int)$cfg->webapp_id, $content, $adminId);
             $count++;
-            error_log("[AutoPost] Post #{$postId} fuer webapp {$cfg->webapp_id}");
         }
         return $count;
     }
@@ -140,73 +128,131 @@ class CommunityAutoPostController
             $push = new PushService();
             $result = $push->sendToWebApp($wid, [
                 'title' => "{$coachName} hat etwas gepostet",
-                'body'  => $preview,
-                'url'   => '/dashboard',
+                'body'  => $preview, 'url' => '/dashboard',
                 'tag'   => 'autopost-' . date('YmdH'),
             ]);
             return $result['sent'] ?? 0;
-        } catch (\Throwable $e) {
-            error_log("[AutoPost] Push error: " . $e->getMessage());
-            return 0;
-        }
+        } catch (\Throwable $e) { error_log("[AutoPost] Push: " . $e->getMessage()); return 0; }
     }
 
     private function generatePost(int $wid, string $topic = '', array $existingPosts = []): ?string
     {
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $context = [];
+
+        // Letzte Posts
         $recent = $this->db->query("SELECT content FROM posts WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 10", [$wid]);
         $recentTexts = array_map(fn($p) => mb_substr($p->content, 0, 80), $recent ?: []);
         if (!empty($recentTexts)) $context[] = "LETZTE POSTS (NICHT wiederholen):\n- " . implode("\n- ", $recentTexts);
         if (!empty($existingPosts)) $context[] = "BEREITS GENERIERT (NICHT wiederholen):\n- " . implode("\n- ", array_map(fn($p) => mb_substr($p, 0, 80), $existingPosts));
+
+        // Kurse
         if (!$cfg || $cfg->autopost_use_courses) {
             $courses = $this->db->query("SELECT title, description FROM courses WHERE webapp_id = ? AND status = 'published' LIMIT 5", [$wid]);
             if (!empty($courses)) $context[] = "DEINE KURSE (empfehle wenn passend):\n" . implode("\n", array_map(fn($c) => "- {$c->title}: " . mb_substr($c->description ?? '', 0, 80), $courses));
         }
+        // Webinare
         $webinars = $this->db->query("SELECT title, description FROM webinars WHERE webapp_id = ? AND status IN ('active','published','live') LIMIT 5", [$wid]);
-        if (!empty($webinars)) $context[] = "DEINE WEBINARE (empfehle wenn thematisch passend):\n" . implode("\n", array_map(fn($w) => "- {$w->title}: " . mb_substr($w->description ?? '', 0, 80), $webinars));
+        if (!empty($webinars)) $context[] = "DEINE WEBINARE:\n" . implode("\n", array_map(fn($w) => "- {$w->title}: " . mb_substr($w->description ?? '', 0, 80), $webinars));
+        // VSLs
         $vsls = $this->db->query("SELECT title, headline FROM vsls WHERE webapp_id = ? AND status IN ('active','published') LIMIT 5", [$wid]);
-        if (!empty($vsls)) $context[] = "DEINE VIDEOS/VSLs (empfehle wenn passend):\n" . implode("\n", array_map(fn($v) => "- {$v->title}: " . mb_substr($v->headline ?? '', 0, 80), $vsls));
+        if (!empty($vsls)) $context[] = "DEINE VIDEOS:\n" . implode("\n", array_map(fn($v) => "- {$v->title}: " . mb_substr($v->headline ?? '', 0, 80), $vsls));
+        // Produkte
         if (!$cfg || $cfg->autopost_use_products) {
             $products = $this->db->query("SELECT name, description FROM product_catalog WHERE webapp_id = ? AND active = 1 LIMIT 5", [$wid]);
-            if (!empty($products)) $context[] = "DEINE PRODUKTE (empfehle wenn passend):\n" . implode("\n", array_map(fn($p) => "- {$p->name}: " . mb_substr($p->description ?? '', 0, 60), $products));
+            if (!empty($products)) $context[] = "DEINE PRODUKTE:\n" . implode("\n", array_map(fn($p) => "- {$p->name}: " . mb_substr($p->description ?? '', 0, 60), $products));
         }
+        // RAG
         if (!$cfg || $cfg->use_rag) {
-            try { $rag = new RagService(); $ragQuery = $topic ?: $this->pickRagQuery($cfg);
-                $chunks = $rag->retrieve($wid, $ragQuery);
-                if (!empty($chunks)) $context[] = "DEIN EXPERTENWISSEN (nutze als Grundlage):\n" . $rag->buildContextBlock($chunks);
-            } catch (\Throwable $e) { error_log("[AutoPost] RAG: " . $e->getMessage()); }
+            try { $rag = new RagService(); $chunks = $rag->retrieve($wid, $topic ?: $this->pickRagQuery($cfg));
+                if (!empty($chunks)) $context[] = "DEIN EXPERTENWISSEN:\n" . $rag->buildContextBlock($chunks);
+            } catch (\Throwable $e) {}
         }
-        $activeMembers = $this->db->queryOne("SELECT COUNT(*) as cnt FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'member' AND last_login_at > DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]);
-        $totalMembers = $this->db->queryOne("SELECT COUNT(*) as cnt FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'member'", [$wid]);
-        if ($totalMembers && (int)$totalMembers->cnt > 0) $context[] = "COMMUNITY-STATUS: {$totalMembers->cnt} Members, davon " . ($activeMembers->cnt ?? 0) . " in letzten 7 Tagen aktiv.";
+        // Member-Stats
+        $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'member'", [$wid]);
+        $active = $this->db->queryOne("SELECT COUNT(*) as cnt FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'member' AND last_login_at > DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]);
+        if ($total && (int)$total->cnt > 0) $context[] = "COMMUNITY: {$total->cnt} Members, " . ($active->cnt ?? 0) . " aktiv (7 Tage).";
+
+        // Topic
         $topicHint = '';
         if ($topic) { $topicHint = "THEMA: {$topic}"; }
-        elseif ($cfg && !empty($cfg->autopost_topics)) { $topics = json_decode($cfg->autopost_topics, true) ?: explode(',', $cfg->autopost_topics); if (!empty($topics)) $topicHint = "THEMA (waehle eins): " . implode(', ', array_map('trim', $topics)); }
+        elseif ($cfg && !empty($cfg->autopost_topics)) {
+            $topics = json_decode($cfg->autopost_topics, true) ?: explode(',', $cfg->autopost_topics);
+            if (!empty($topics)) $topicHint = "THEMA (waehle eins): " . implode(', ', array_map('trim', $topics));
+        }
+
+        // Coach
         $admin = $this->db->queryOne("SELECT first_name, name FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'admin' LIMIT 1", [$wid]);
         $coachName = $admin->first_name ?: $admin->name ?: 'Coach';
         $tone = ($cfg && !empty($cfg->autopost_tone)) ? $cfg->autopost_tone : 'motivierend, authentisch, nahbar';
-        $sys = "Du bist {$coachName}, Coach einer Online-Community. Schreibe einen Community-Post.\n\nTONALITAET: {$tone}\n" .
-            ($topicHint ? "{$topicHint}\n" : '') . implode("\n\n", $context) .
-            "\n\nREGELN:\n- 3-8 Saetze, authentisch, Duzen\n- Nutze dein Expertenwissen aus dem RAG wenn vorhanden\n- Wenn ein Kurs, Webinar oder VSL thematisch passt, erwaehne es natuerlich (kein harter Verkauf)\n- Frage am Ende die Engagement foerdert\n- 1-3 passende Hashtags\n- KEIN Marketing-Sprech, keine Emojis am Anfang\n- Abwechslungsreich: Tipps, Erfahrungen, Fragen, Challenges, Motivation\n- NUR den Post-Text, sonst nichts.";
-        try { $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
+
+        // v3.0: Post-Typ Auswahl (normal, Umfrage, Challenge)
+        $allowPolls = $cfg->autopost_allow_polls ?? 1;
+        $allowChallenges = $cfg->autopost_allow_challenges ?? 1;
+        $challengeCredits = (int)($cfg->autopost_challenge_credits ?? 5);
+
+        $postTypes = ['einen normalen Community-Post (Tipp, Erfahrung, Frage, Motivation)'];
+        if ($allowPolls) $postTypes[] = 'eine UMFRAGE (mit Abstimmungs-Optionen die Members per Reaktion beantworten)';
+        if ($allowChallenges) $postTypes[] = 'eine CHALLENGE/WETTBEWERB (mit klarer Aufgabe, Deadline, und ' . $challengeCredits . ' Credits als Belohnung)';
+
+        $typeInstruction = count($postTypes) > 1
+            ? "WAEHLE ZUFAELLIG einen Post-Typ:\n" . implode("\n", array_map(fn($t, $i) => ($i+1) . ") " . $t, $postTypes, array_keys($postTypes))) . "\n\nWaehle abwechslungsreich — nicht immer den gleichen Typ!"
+            : '';
+
+        $formatRules = '';
+        if ($allowPolls) {
+            $formatRules .= "\n\nUMFRAGE-FORMAT (wenn du eine Umfrage erstellst):\n" .
+                "- Stelle eine spannende Frage\n" .
+                "- Biete 2-4 Antwort-Optionen mit Emoji-Nummern an\n" .
+                "- Beispiel: 'Reagiert mit dem passenden Emoji!'\n" .
+                "  1) Option A\n  2) Option B\n  3) Option C\n" .
+                "- Schreibe am Ende: 'Abstimmen: Reagiert mit dem passenden Emoji! &#10084; = Option 1, &#128293; = Option 2, &#128161; = Option 3'\n" .
+                "- So koennen Members ueber die Reaktions-Buttons abstimmen";
+        }
+        if ($allowChallenges) {
+            $formatRules .= "\n\nCHALLENGE-FORMAT (wenn du einen Wettbewerb erstellst):\n" .
+                "- Gib der Challenge einen catchy Titel\n" .
+                "- Beschreibe die Aufgabe klar und motivierend\n" .
+                "- Nenne eine Deadline (z.B. 'bis Freitag', 'diese Woche')\n" .
+                "- Erwaehne die Belohnung: '{$challengeCredits} Credits fuer den besten Beitrag!'\n" .
+                "- Fordere Members auf, ihre Ergebnisse als Kommentar zu posten\n" .
+                "- Beispiel-Themen: 30-Sekunden-Pitch, beste Idee, kreativstes Ergebnis, Fortschritt zeigen";
+        }
+
+        $sys = "Du bist {$coachName}, Coach einer Online-Community. Schreibe einen Community-Post.\n\n" .
+            "TONALITAET: {$tone}\n" .
+            ($topicHint ? "{$topicHint}\n" : '') .
+            ($typeInstruction ? "\n{$typeInstruction}\n" : '') .
+            implode("\n\n", $context) .
+            "\n\nREGELN:\n" .
+            "- 3-8 Saetze, authentisch, Duzen\n" .
+            "- Nutze dein Expertenwissen wenn vorhanden\n" .
+            "- Wenn Kurs/Webinar/VSL passt, erwaehne es natuerlich (kein harter Verkauf)\n" .
+            "- 1-3 passende Hashtags\n" .
+            "- KEIN Marketing-Sprech, keine Emojis am Satzanfang\n" .
+            "- NUR den Post-Text, sonst nichts." .
+            $formatRules;
+
+        try {
+            $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
             $result = $ai->chat($sys, [['role'=>'user','content'=>'Schreibe jetzt einen neuen Community-Post.']], $model, $wid, 0.9);
-            $text = trim($result['content'] ?? ''); return !empty($text) ? $text : null;
-        } catch (\Throwable $e) { error_log("[AutoPost] AI Error: " . $e->getMessage()); return null; }
+            $text = trim($result['content'] ?? '');
+            return !empty($text) ? $text : null;
+        } catch (\Throwable $e) { error_log("[AutoPost] AI: " . $e->getMessage()); return null; }
     }
 
     private function pickRagQuery(?object $cfg): string
     {
-        $queries = ['Tipps fuer Erfolg', 'Motivation', 'Haeufige Fehler vermeiden', 'Mindset', 'Produktivitaet'];
-        if ($cfg && !empty($cfg->autopost_topics)) { $topics = json_decode($cfg->autopost_topics, true) ?: explode(',', $cfg->autopost_topics); if (!empty($topics)) $queries = array_map('trim', $topics); }
-        return $queries[array_rand($queries)];
+        $q = ['Tipps fuer Erfolg', 'Motivation', 'Fehler vermeiden', 'Mindset', 'Produktivitaet'];
+        if ($cfg && !empty($cfg->autopost_topics)) { $t = json_decode($cfg->autopost_topics, true) ?: explode(',', $cfg->autopost_topics); if (!empty($t)) $q = array_map('trim', $t); }
+        return $q[array_rand($q)];
     }
 
     private function scheduleOnDays(array $posts, array $days, string $time): array
     {
-        $result = []; $date = new \DateTime('tomorrow'); $idx = 0;
-        for ($i = 0; $i < 30 && $idx < count($posts); $i++) { if (in_array((int)$date->format('N'), $days)) { $result[] = ['content' => $posts[$idx], 'date' => $date->format('Y-m-d') . ' ' . $time . ':00']; $idx++; } $date->modify('+1 day'); }
-        return $result;
+        $r = []; $d = new \DateTime('tomorrow'); $i = 0;
+        for ($x = 0; $x < 30 && $i < count($posts); $x++) { if (in_array((int)$d->format('N'), $days)) { $r[] = ['content' => $posts[$i], 'date' => $d->format('Y-m-d') . ' ' . $time . ':00']; $i++; } $d->modify('+1 day'); }
+        return $r;
     }
 
     private function getAdminId(int $wid): ?int { $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]); return $a ? (int)$a->id : null; }
