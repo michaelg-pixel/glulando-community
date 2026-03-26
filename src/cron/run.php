@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Cron Runner v3.1
+ * glulando.de — Cron Runner v3.2
+ * v3.2: + Community AutoPost (KI-generierte Posts)
  * v3.1: FIX — Composer Autoloader hinzugefuegt (fehlte!)
- * v3.0: processAutoReplyQueueV3 mit Error-Logging + is_ai_reply
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -77,6 +77,7 @@ if ($mode === 'hourly') {
     runNightTasks();
     runContentNotifications();
     runWebinarReminders();
+    runCommunityAutoPost();
 }
 
 if ($mode === 'daily') {
@@ -114,6 +115,14 @@ if ($mode === 'weekly') {
 echo "  Fertig.\n";
 
 // ═══ Funktionen ═══
+
+function runCommunityAutoPost(): void
+{
+    try {
+        $count = \Glulando\Controllers\CommunityAutoPostController::cronAutoPost();
+        if ($count > 0) echo "  AutoPost: {$count} Posts erstellt\n";
+    } catch (\Throwable $e) { echo "  AutoPost Error: " . $e->getMessage() . "\n"; }
+}
 
 function runSmartPushQueue(): void
 {
