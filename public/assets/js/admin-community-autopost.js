@@ -1,11 +1,12 @@
 /**
- * admin-community-autopost.js v1.0
- * KI-AutoPost Konfiguration + Vorschau + Generierung
+ * admin-community-autopost.js v1.1
+ * v1.1: + "Jetzt testen" Button (postet sofort), Stunden-Dropdown statt time-input
  */
 (function(){
 'use strict';
 
 var DAYS = {1:'Mo',2:'Di',3:'Mi',4:'Do',5:'Fr',6:'Sa',7:'So'};
+var HOURS = ['06:00','07:00','08:00','09:00','10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00','20:00','21:00'];
 
 Router.add('/admin/community-autopost', async function(_,el){
  Layout.setTitle('Community AutoPost');
@@ -13,12 +14,14 @@ Router.add('/admin/community-autopost', async function(_,el){
  var cfg = await API.get('/admin/community-autopost/config');
  var c = cfg?.config || {};
  var days = (c.autopost_days||'1,3,5').split(',').map(Number);
+ var savedHour = (c.autopost_time||'09:00').substring(0,5);
 
  el.innerHTML =
   '<div class="flex justify-between items-center mb-4 flex-wrap gap-2">'+
    '<h1 class="page-title" style="margin:0">Community AutoPost</h1>'+
-   '<div class="flex gap-2">'+
+   '<div class="flex gap-2 flex-wrap">'+
     '<button class="btn btn-ghost btn-sm" id="ap-preview">Vorschau</button>'+
+    '<button class="btn btn-secondary btn-sm" id="ap-test" style="background:#f59e0b;color:#fff;border-color:#f59e0b">Jetzt testen</button>'+
     '<button class="btn btn-primary btn-sm" id="ap-generate">Posts generieren</button>'+
    '</div>'+
   '</div>'+
@@ -52,8 +55,11 @@ Router.add('/admin/community-autopost', async function(_,el){
    '</div>'+
 
    '<div class="form-group mb-3">'+
-    '<label class="form-label">Uhrzeit</label>'+
-    '<input class="form-input" type="time" id="ap-time" value="'+(c.autopost_time||'09:00')+'" style="max-width:150px">'+
+    '<label class="form-label">Uhrzeit (volle Stunde)</label>'+
+    '<select class="form-input" id="ap-time" style="max-width:200px">'+
+     HOURS.map(function(h){return '<option value="'+h+'"'+(h===savedHour?' selected':'')+'>'+h+' Uhr</option>';}).join('')+
+    '</select>'+
+    '<div class="text-sm text-muted" style="margin-top:4px">Der Cron pr\u00fcft st\u00fcndlich — Post erscheint zur vollen Stunde</div>'+
    '</div>'+
 
    '<div class="form-group mb-3">'+
@@ -76,7 +82,7 @@ Router.add('/admin/community-autopost', async function(_,el){
      '<span class="text-sm">Produkte erw\u00e4hnen</span></label>'+
    '</div>'+
 
-   (c.autopost_last_run?'<div class="text-sm text-muted">Letzter AutoPost: '+H.ago(c.autopost_last_run)+'</div>':'')+
+   (c.autopost_last_run?'<div class="text-sm text-muted mb-3">Letzter AutoPost: '+H.ago(c.autopost_last_run)+'</div>':'')+
 
    '<button class="btn btn-primary mt-3" id="ap-save">Einstellungen speichern</button>'+
   '</div></div>'+
@@ -92,10 +98,7 @@ Router.add('/admin/community-autopost', async function(_,el){
 
  // Day buttons
  el.querySelectorAll('.ap-day').forEach(function(b){
-  b.onclick = function(){
-   b.classList.toggle('btn-primary');
-   b.classList.toggle('btn-ghost');
-  };
+  b.onclick = function(){ b.classList.toggle('btn-primary'); b.classList.toggle('btn-ghost'); };
  });
 
  // Save
@@ -116,6 +119,22 @@ Router.add('/admin/community-autopost', async function(_,el){
   });
   Toast.success('Gespeichert!');
   btn.disabled = false; btn.textContent = 'Einstellungen speichern';
+ };
+
+ // Jetzt testen — generiert Post und postet SOFORT
+ el.querySelector('#ap-test').onclick = async function(){
+  var btn = this; btn.disabled = true; btn.textContent = 'KI generiert...';
+  var res = await API.post('/admin/community-autopost/test-now');
+  btn.disabled = false; btn.textContent = 'Jetzt testen';
+  if(res?.content){
+   Toast.success('KI-Post ver\u00f6ffentlicht!');
+   var box = el.querySelector('#ap-result'); box.style.display = 'block';
+   el.querySelector('#ap-result-title').textContent = 'Soeben gepostet';
+   el.querySelector('#ap-result-body').innerHTML =
+    '<div style="white-space:pre-wrap;line-height:1.6;padding:12px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.2);border-radius:8px;font-size:14px">'+H.esc(res.content)+'</div>'+
+    '<div class="text-sm text-muted mt-2">Post-ID: #'+res.post_id+' &mdash; Push an '+(res.push_sent||0)+' Members gesendet</div>';
+   box.scrollIntoView({behavior:'smooth'});
+  }
  };
 
  // Preview
@@ -159,7 +178,7 @@ Router.add('/admin/community-autopost', async function(_,el){
       '<div class="text-sm text-muted" style="flex-shrink:0">'+H.esc(p.scheduled_at?.substring(0,16)||'-')+'</div>'+
      '</div>';
     }).join('')+
-    '<div class="text-sm text-muted mt-3" style="padding:0 12px">Die Posts erscheinen im <a href="/admin/community-calendar" data-link style="color:var(--primary)">Post-Kalender</a> und k\u00f6nnen dort bearbeitet werden.</div>';
+    '<div class="text-sm text-muted mt-3" style="padding:0 12px">Die Posts erscheinen im <a href="/admin/community-calendar" data-link style="color:var(--primary)">Post-Kalender</a></div>';
    box.scrollIntoView({behavior:'smooth'});
   }
  };
