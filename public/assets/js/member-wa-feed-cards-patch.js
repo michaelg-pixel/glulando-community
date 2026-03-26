@@ -1,9 +1,8 @@
 /**
- * member-wa-feed-cards-patch.js v5.2
- * v5.2: FIX — overflow:hidden auf .wfc-comp-full entfernt,
- *       verursachte Hoehen-Kollaps in Flex-Column (min-height:0)
- * v5.1: Cross-Community Feed — webapp_id an /feed und /posts senden
- * v5.0: Debounce-Handler ENTFERNT — community-helpers v3.0 hat eigenen.
+ * member-wa-feed-cards-patch.js v5.3
+ * v5.3: Umlaute fix + Upload-Endpoint /upload/media statt /admin/upload/image
+ * v5.2: FIX — overflow:hidden auf .wfc-comp-full entfernt
+ * v5.1: Cross-Community Feed
  */
 (function(){
 'use strict';
@@ -67,7 +66,7 @@ function openCardFeed(item){
  ct.innerHTML='<div class="wa-ct-head"><button class="wa-back" id="wa-back-btn">&#8592;</button><div class="wa-ct-head-av" style="border-radius:14px;background:'+col+'18">'+avC+'</div><div class="wa-ct-head-info"><div class="wa-ct-head-name">'+H.esc(c.name)+'</div><div class="wa-ct-head-sub">'+(c.member_count||0)+' Mitglieder</div></div></div>'+
   '<div class="wa-ct-body wfc-scroll" id="wfc-feed" style="padding:10px 12px">'+
    '<div class="wfc-compose" id="wfc-compose-btn"><div class="wfc-compose-av">'+uAv+'</div><div style="flex:1"><div style="font-size:14px;color:#065f46;font-weight:500">&#9998; Neuen Beitrag erstellen</div><div style="font-size:11px;color:#6b7280">Text, Bilder, Videos oder Sprachnachricht</div></div></div>'+
-   '<div class="wfc-comp-full" id="wfc-composer" style="display:none"><textarea id="wfc-ta" placeholder="Was beschaeftigt dich gerade?" rows="3"></textarea><div class="wfc-comp-toolbar"><div class="wfc-comp-btns"><label>&#128247; Bild<input type="file" id="wfc-img" accept="image/*"></label><label>&#127909; Video<input type="file" id="wfc-vid" accept="video/mp4,video/webm"></label><button id="wfc-ai">&#10024; KI</button></div><div class="wfc-comp-right"><span style="font-size:11px;color:#9ca3af" id="wfc-char">0/5000</span><button class="btn btn-ghost btn-sm" id="wfc-cancel">Abbrechen</button><button class="btn btn-primary btn-sm" id="wfc-send" style="border-radius:8px;padding:6px 18px">Posten</button></div></div></div>'+
+   '<div class="wfc-comp-full" id="wfc-composer" style="display:none"><textarea id="wfc-ta" placeholder="Was besch\u00e4ftigt dich gerade?" rows="3"></textarea><div class="wfc-comp-toolbar"><div class="wfc-comp-btns"><label>&#128247; Bild<input type="file" id="wfc-img" accept="image/*"></label><label>&#127909; Video<input type="file" id="wfc-vid" accept="video/mp4,video/webm"></label><button id="wfc-ai">&#10024; KI</button></div><div class="wfc-comp-right"><span style="font-size:11px;color:#9ca3af" id="wfc-char">0/5000</span><button class="btn btn-ghost btn-sm" id="wfc-cancel">Abbrechen</button><button class="btn btn-primary btn-sm" id="wfc-send" style="border-radius:8px;padding:6px 18px">Posten</button></div></div></div>'+
    '<div id="wfc-cards"></div>'+
   '</div>';
 
@@ -104,8 +103,8 @@ async function uploadFile(file,type,purpose){
  if(file.size>maxMB*1024*1024){Toast.error('Max '+maxMB+' MB');return;}
  Toast.info('Hochladen...');
  var fd=new FormData();fd.append('file',file);fd.append('purpose',purpose);
- var ep=type==='video'?'/admin/upload/media':'/admin/upload/image';
- try{var r=await fetch(API.base+ep,{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
+ /* v5.3: Universeller Endpoint /upload/media statt /admin/upload/image */
+ try{var r=await fetch(API.base+'/upload/media',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
   var d=await r.json();if(r.ok&&d.data?.url){_mediaUrl=d.data.url;_mediaType=type;Toast.success('Bereit!');}
   else Toast.error(d.message||'Upload fehlgeschlagen');
  }catch(ex){Toast.error('Upload-Fehler');}
@@ -117,7 +116,7 @@ async function loadCards(){
  var url='/feed?limit=30';
  if(_activeWid)url+='&webapp_id='+_activeWid;
  try{var r=await API.get(url);var posts=r?.posts||[];
-  if(!posts.length){box.innerHTML='<div class="wfc-empty"><div style="font-size:32px;margin-bottom:6px">&#128221;</div>Noch keine Beitraege</div>';return;}
+  if(!posts.length){box.innerHTML='<div class="wfc-empty"><div style="font-size:32px;margin-bottom:6px">&#128221;</div>Noch keine Beitr\u00e4ge</div>';return;}
   box.innerHTML=posts.map(renderCard).join('');bindCardEvents(box);
  }catch(e){box.innerHTML='<div class="wfc-empty">Fehler beim Laden</div>';}
 }
