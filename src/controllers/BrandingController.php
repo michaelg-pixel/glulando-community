@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Branding Controller v1.5
+ * glulando.de — Branding Controller v1.6
+ * v1.6: + Push Notification Icon (push_icon_url) fuer Admin-spezifisches Push-Icon
  * v1.5: + Dashboard Config (Welcome Video/Text, Featured Content)
  * v1.4: + Push-Banner Customization (Farben, Texte, Emoji, Bild)
  */
@@ -31,7 +32,7 @@ class BrandingController
                     push_banner_enabled, push_banner_title, push_banner_text,
                     push_banner_btn_text, push_banner_btn_emoji, push_banner_bg_color,
                     push_banner_text_color, push_banner_btn_color, push_banner_btn_text_color,
-                    push_banner_image_url, push_banner_icon,
+                    push_banner_image_url, push_banner_icon, push_icon_url,
                     dashboard_welcome_video, dashboard_welcome_text, dashboard_featured_json
              FROM webapps WHERE id = ?", [$wid]);
         if (empty($row)) { Response::error('WebApp nicht gefunden.', 404); return; }
@@ -64,7 +65,7 @@ class BrandingController
             $sets[] = "name = ?"; $vals[] = $name;
         }
 
-        foreach (['logo_url','favicon_url','login_bg_url','push_banner_image_url','dashboard_welcome_video'] as $f) {
+        foreach (['logo_url','favicon_url','login_bg_url','push_banner_image_url','dashboard_welcome_video','push_icon_url'] as $f) {
             if (isset($data[$f])) {
                 $v = trim($data[$f]);
                 if ($v !== '' && !$this->isValidMediaUrl($v)) {
@@ -185,7 +186,7 @@ class BrandingController
         return false;
     }
 
-    // Alias für Abwärtskompatibilität
+    // Alias fuer Abwaertskompatibilitaet
     private function isValidImageUrl(string $v): bool
     {
         return $this->isValidMediaUrl($v);
