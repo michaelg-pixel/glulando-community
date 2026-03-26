@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando.de — Cron Runner v3.0
+ * glulando.de — Cron Runner v3.1
+ * v3.1: FIX — Composer Autoloader hinzugefuegt (fehlte!)
  * v3.0: processAutoReplyQueueV3 mit Error-Logging + is_ai_reply
- * v2.9: + Content Push Services (Notifications, Webinar Reminders, Recommendations)
- * v2.8: Konsolidiertes Engagement — BehavioralEngine ist jetzt das einzige System.
  */
+
+require_once __DIR__ . '/../../vendor/autoload.php';
 
 require_once __DIR__ . '/micro-content-runner.php';
 require_once __DIR__ . '/night-task-cron.php';
@@ -167,7 +168,6 @@ function runBehavioralEngine(): void
     try { $engine = new \Glulando\Services\BehavioralEngineService(); $stats = $engine->run(); echo "  Behavioral: {$stats['sent']} sent, {$stats['skipped']} skip, {$stats['failed']} fail\n"; } catch (\Throwable $e) { echo "  Behavioral Error: " . $e->getMessage() . "\n"; }
 }
 
-/* v3.0: Alt-Funktion bleibt als Fallback, wird aber nicht mehr aufgerufen */
 function processAutoReplyQueue(Database $db): void
 {
     processAutoReplyQueueV3($db);
