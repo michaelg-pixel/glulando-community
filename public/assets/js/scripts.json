@@ -1,11 +1,12 @@
 {
-  "version": "20260326-v683",
+  "version": "20260326-v684",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
     "api-resilience-patch.js",
     "boot-stubs.js",
     "boot-fix.js",
+    "immersive-cleanup-patch.js",
     "pages.js",
     "toast-fix.js",
     "timezone-fix.js",
@@ -75,6 +76,7 @@
     "member-wa-chat-patch.js",
     "member-wa-feed-cards-patch.js",
     "member-wa-feed-fix.js",
+    "compose-debug.js",
     "member-wa-fixes.js",
     "member-wa-input-bar.js",
     "member-wa-mobile-fix.js",
