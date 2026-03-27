@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando — ChatRoom Controller v1.4
- * v1.4: create() — description, is_public, avatar_url (Gruppen-Bild Upload)
- * v1.3: fix credit_transactions INSERT (feature_key, type usage)
+ * glulando — ChatRoom Controller v1.5
+ * v1.5: leave() — Owner kann Gruppe per force_delete loeschen
+ * v1.4: create()/update() — description, is_public, avatar_url
+ * v1.3: fix credit_transactions INSERT
  * v1.2: credit_balance -> user_credits.balance fix
  * v1.1: MySQL NULLS LAST fix
  */
@@ -25,7 +26,7 @@ class ChatRoomController
         $this->db = Database::getInstance();
     }
 
-    /** GET /chat-rooms — Alle Raeume des Users */
+    /** GET /chat-rooms */
     public function index(array $params = []): void
     {
         $u = $this->auth();
@@ -84,7 +85,7 @@ class ChatRoomController
         Response::success(['rooms' => $result]);
     }
 
-    /** POST /chat-rooms — Raum erstellen */
+    /** POST /chat-rooms */
     public function create(array $params = []): void
     {
         $u = $this->auth();
@@ -99,14 +100,14 @@ class ChatRoomController
             }
             $bal = $this->db->queryOne("SELECT balance FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$u->sub, $wid]);
             if (((int) ($bal->balance ?? 0)) < self::GROUP_COST) {
-                Response::error('Nicht genug Credits (' . self::GROUP_COST . ' ben\u00f6tigt).', 422); return;
+                Response::error('Nicht genug Credits (' . self::GROUP_COST . ' benoetigt).', 422); return;
             }
 
-            $emoji      = mb_substr($in['emoji'] ?? '', 0, 10) ?: null;
-            $avatarUrl  = isset($in['avatar_url']) ? mb_substr(trim($in['avatar_url']), 0, 500) : null;
+            $emoji       = mb_substr($in['emoji'] ?? '', 0, 10) ?: null;
+            $avatarUrl   = isset($in['avatar_url']) ? mb_substr(trim($in['avatar_url']), 0, 500) : null;
             $description = isset($in['description']) ? mb_substr(trim($in['description']), 0, 500) : null;
-            $isPublic   = !empty($in['is_public']) ? 1 : 0;
-            $maxM       = min(max((int) ($in['max_members'] ?? 20), 3), self::MAX_GROUP);
+            $isPublic    = !empty($in['is_public']) ? 1 : 0;
+            $maxM        = min(max((int) ($in['max_members'] ?? 20), 3), self::MAX_GROUP);
 
             $roomId = $this->db->insert(
                 "INSERT INTO chat_rooms (webapp_id, type, name, avatar_emoji, avatar_url, description, is_public, created_by, max_members) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -127,7 +128,7 @@ class ChatRoomController
         }
     }
 
-    /** POST /chat-rooms/dm/{userId} — DM starten oder finden */
+    /** POST /chat-rooms/dm/{userId} */
     public function startDm(array $params = []): void
     {
         $u = $this->auth();
@@ -184,7 +185,10 @@ class ChatRoomController
         Response::success(null, 'Aktualisiert.');
     }
 
-    /** DELETE /chat-rooms/{id} */
+    /**
+     * DELETE /chat-rooms/{id}
+     * Normales Verlassen ODER Owner loescht Gruppe komplett (force_delete=true).
+     */
     public function leave(array $params = []): void
     {
         $u = $this->auth();
@@ -192,9 +196,30 @@ class ChatRoomController
         $room = $this->getRoomAsMember($roomId, $u->sub);
         if (!$room) { Response::error('Raum nicht gefunden.', 404); return; }
 
+        $in = $this->input();
+
+        // v1.5: Owner-Loeschung — alle Mitglieder raus, Gruppe deaktivieren
+        if (!empty($in['force_delete']) && $room->type === 'group') {
+            $membership = $this->db->queryOne(
+                "SELECT role FROM chat_room_members WHERE room_id = ? AND user_id = ?",
+                [$roomId, $u->sub]
+            );
+            if (($membership->role ?? '') !== 'owner') {
+                Response::error('Nur der Owner kann die Gruppe loeschen.', 403); return;
+            }
+            $this->db->execute("DELETE FROM chat_room_members WHERE room_id = ?", [$roomId]);
+            $this->db->execute("UPDATE chat_rooms SET is_active = 0 WHERE id = ?", [$roomId]);
+            Response::success(null, 'Gruppe geloescht.');
+            return;
+        }
+
+        // Normales Verlassen
         $this->db->execute("DELETE FROM chat_room_members WHERE room_id = ? AND user_id = ?", [$roomId, $u->sub]);
         $userName = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$u->sub]);
-        $this->db->insert("INSERT INTO chat_room_messages (room_id, sender_id, content, message_type) VALUES (?,?,?,'system')", [$roomId, $u->sub, ($userName->name ?? 'Jemand') . ' hat den Raum verlassen']);
+        $this->db->insert(
+            "INSERT INTO chat_room_messages (room_id, sender_id, content, message_type) VALUES (?,?,?,'system')",
+            [$roomId, $u->sub, ($userName->name ?? 'Jemand') . ' hat den Raum verlassen']
+        );
         $remaining = $this->db->queryOne("SELECT COUNT(*) as c FROM chat_room_members WHERE room_id = ?", [$roomId]);
         if (((int) ($remaining->c ?? 0)) === 0) {
             $this->db->execute("UPDATE chat_rooms SET is_active = 0 WHERE id = ?", [$roomId]);
@@ -239,7 +264,10 @@ class ChatRoomController
 
     public function getRoomAsMember(int $roomId, int $userId): ?object
     {
-        return $this->db->queryOne("SELECT cr.* FROM chat_rooms cr JOIN chat_room_members crm ON crm.room_id = cr.id AND crm.user_id = ? WHERE cr.id = ? AND cr.is_active = 1", [$userId, $roomId]);
+        return $this->db->queryOne(
+            "SELECT cr.* FROM chat_rooms cr JOIN chat_room_members crm ON crm.room_id = cr.id AND crm.user_id = ? WHERE cr.id = ? AND cr.is_active = 1",
+            [$userId, $roomId]
+        );
     }
 
     public function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
