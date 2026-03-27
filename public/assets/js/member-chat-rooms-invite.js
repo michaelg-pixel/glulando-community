@@ -1,6 +1,7 @@
 /**
- * glulando — Chat Rooms Invite Patch v1.0
- * Einlade-Link generieren, kopieren, widerrufen + Join-Route
+ * glulando — Chat Rooms Invite Patch v1.1
+ * v1.1: showGroupInfo — Owner sieht "Gruppe loeschen" statt "Verlassen"
+ * v1.0: Einlade-Link generieren, kopieren, widerrufen + Join-Route
  */
 (function(){
 'use strict';
@@ -30,39 +31,58 @@ Router.add('/messages/join/:id', async function(params, el){
     }
 }, { auth: true });
 
-// ── showGroupInfo Override: Einlade-Link Button hinzufuegen ──
-var _origShowGroupInfo = window.showGroupInfo;
+// ── showGroupInfo Override — v1.1: Owner-Check + Gruppe loeschen ──
 window.showGroupInfo = function(room){
-    if(!room.members) return;
+    if(!room || !room.members) return;
+    document.getElementById('cr-info-modal')?.remove();
 
-    var overlay = document.createElement('div');
-    overlay.className = 'modal-overlay';
-    overlay.id = 'cr-info-modal';
+    // Owner-Check
+    var myId = State.user && State.user.id;
+    var myMembership = room.members.find(function(m){
+        return String(m.id) === String(myId);
+    });
+    var isOwner = (myMembership && myMembership.role === 'owner');
 
     var memberHtml = (room.members || []).map(function(m){
         return '<div class="flex items-center gap-2 mb-2">'
             + '<div class="avatar" style="width:28px;height:28px;font-size:12px;">' + ((m.name && m.name[0]) || '?').toUpperCase() + '</div>'
-            + '<span class="text-sm">' + H.esc(m.name) + '</span>'
+            + '<span class="text-sm">' + H.esc(m.name || '') + '</span>'
             + (m.role === 'owner' ? '<span class="badge badge-warning" style="font-size:10px;">Owner</span>' : '')
             + '</div>';
     }).join('');
 
+    // Invite-Sektion nur fuer Owner anzeigen
+    var inviteSection = isOwner
+        ? '<div id="cr-invite-section" class="mb-3" style="padding:12px;background:var(--bg-hover,rgba(255,255,255,.05));border-radius:10px;">'
+          + '<div class="flex justify-between items-center mb-2"><span class="font-semibold text-sm">Einlade-Link</span></div>'
+          + '<div id="cr-invite-content"><button class="btn btn-primary btn-sm" id="cr-gen-invite" style="width:100%">Einlade-Link erstellen</button></div>'
+          + '</div>'
+        : '';
+
+    // Footer-Buttons: Owner loescht, andere verlassen
+    var footerBtn = isOwner
+        ? '<button class="btn btn-danger btn-sm" id="cr-delete-btn">&#128465; Gruppe l&ouml;schen</button>'
+        : '<button class="btn btn-secondary btn-sm" id="cr-leave-btn">Verlassen</button>';
+
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.id = 'cr-info-modal';
     overlay.innerHTML = '<div class="modal" style="max-width:400px;">'
         + '<div class="modal-header"><h3>' + H.esc((room.avatar_emoji || room.emoji || '') + ' ' + (room.name || 'Gruppe')) + '</h3>'
         + '<button class="btn btn-ghost btn-sm" onclick="document.getElementById(\'cr-info-modal\')?.remove()">&#10005;</button></div>'
         + '<div class="modal-body">'
-        + '<div id="cr-invite-section" class="mb-3" style="padding:12px;background:var(--bg-hover,rgba(255,255,255,.05));border-radius:10px;">'
-        + '<div class="flex justify-between items-center mb-2"><span class="font-semibold text-sm">Einlade-Link</span></div>'
-        + '<div id="cr-invite-content"><button class="btn btn-primary btn-sm" id="cr-gen-invite" style="width:100%">Einlade-Link erstellen</button></div>'
-        + '</div>'
+        + inviteSection
         + '<h4 class="text-sm font-semibold mb-2">' + (room.member_count || room.members.length) + ' Mitglieder</h4>'
         + memberHtml
         + '</div>'
-        + '<div class="modal-footer"><button class="btn btn-danger btn-sm" id="cr-leave-btn">Verlassen</button></div>'
+        + '<div class="modal-footer" style="gap:8px;">'
+        + footerBtn
+        + '<button class="btn btn-ghost btn-sm" onclick="document.getElementById(\'cr-info-modal\')?.remove()">Schlie&szlig;en</button>'
+        + '</div>'
         + '</div>';
     document.body.appendChild(overlay);
 
-    // Einlade-Link generieren
+    // Einlade-Link generieren (nur Owner)
     document.getElementById('cr-gen-invite')?.addEventListener('click', async function(){
         var btn = this;
         btn.disabled = true;
@@ -83,13 +103,59 @@ window.showGroupInfo = function(room){
         }
     });
 
-    // Verlassen
+    // Owner: Gruppe loeschen via dediziertem Endpoint
+    document.getElementById('cr-delete-btn')?.addEventListener('click', async function(){
+        var roomName = room.name || 'Gruppe';
+        if(!confirm('Gruppe "' + roomName + '" wirklich f\u00fcr alle Mitglieder l\u00f6schen?\n\nDies kann nicht r\u00fcckg\u00e4ngig gemacht werden.')) return;
+        var btn = document.getElementById('cr-delete-btn');
+        if(btn){ btn.disabled = true; btn.textContent = 'Wird gel\u00f6scht...'; }
+        try {
+            var res = await fetch(API.base + '/chat-rooms/' + room.id + '/delete-group', {
+                method: 'DELETE',
+                headers: { 'Authorization': 'Bearer ' + State.token, 'Content-Type': 'application/json' },
+                credentials: 'include'
+            });
+            var d = {};
+            try{ d = await res.json(); }catch(e){}
+            if(res.ok){
+                overlay.remove();
+                if(typeof _crPoll !== 'undefined') clearInterval(_crPoll);
+                Toast.success('Gruppe gel\u00f6scht');
+                Router.navigate('/messages');
+            } else {
+                if(btn){ btn.disabled = false; btn.textContent = '\uD83D\uDDD1\uFE0F Gruppe l\u00f6schen'; }
+                Toast.error(d.message || 'Fehler beim L\u00f6schen');
+            }
+        } catch(ex){
+            if(btn){ btn.disabled = false; btn.textContent = '\uD83D\uDDD1\uFE0F Gruppe l\u00f6schen'; }
+            Toast.error('Verbindungsfehler');
+        }
+    });
+
+    // Nicht-Owner: Verlassen
     document.getElementById('cr-leave-btn')?.addEventListener('click', async function(){
-        if(!confirm('Wirklich verlassen?')) return;
-        await API.del('/chat-rooms/' + room.id);
-        overlay.remove();
-        Toast.info('Verlassen');
-        Router.navigate('/messages');
+        if(!confirm('Gruppe wirklich verlassen?')) return;
+        var btn = document.getElementById('cr-leave-btn');
+        if(btn){ btn.disabled = true; btn.textContent = 'Verlasse...'; }
+        try {
+            var res = await fetch(API.base + '/chat-rooms/' + room.id, {
+                method: 'DELETE',
+                headers: { 'Authorization': 'Bearer ' + State.token },
+                credentials: 'include'
+            });
+            if(res.ok){
+                overlay.remove();
+                if(typeof _crPoll !== 'undefined') clearInterval(_crPoll);
+                Toast.info('Verlassen');
+                Router.navigate('/messages');
+            } else {
+                if(btn){ btn.disabled = false; btn.textContent = 'Verlassen'; }
+                Toast.error('Fehler beim Verlassen');
+            }
+        } catch(ex){
+            if(btn){ btn.disabled = false; btn.textContent = 'Verlassen'; }
+            Toast.error('Verbindungsfehler');
+        }
     });
 };
 
@@ -106,9 +172,7 @@ function showInviteLink(link, roomId){
         var input = document.getElementById('cr-invite-url');
         if(!input) return;
         if(navigator.clipboard){
-            navigator.clipboard.writeText(input.value).then(function(){
-                Toast.success('Link kopiert!');
-            });
+            navigator.clipboard.writeText(input.value).then(function(){ Toast.success('Link kopiert!'); });
         } else {
             input.select();
             document.execCommand('copy');
