@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v5.9 (Auth Required)
+ * glulando — Member Routes v6.0 (Auth Required)
+ * v6.0: + GET/POST /chat-rooms/{id}/feed (Gruppen-Feed)
  * v5.9: + DELETE /chat/messages/{id} (einzelne Nachricht loeschen)
  * + DELETE /chat-rooms/{id}/delete-group (v1.6 Owner-Loeschung ohne Body)
  */
@@ -16,6 +17,7 @@ use Glulando\Controllers\ChatStreamController;
 use Glulando\Controllers\ChatRoomController;
 use Glulando\Controllers\ChatRoomMessageController;
 use Glulando\Controllers\ChatRoomInviteController;
+use Glulando\Controllers\ChatRoomFeedController;
 use Glulando\Controllers\PostController;
 use Glulando\Controllers\CommentController;
 use Glulando\Controllers\LikeController;
@@ -127,6 +129,8 @@ return function ($router) {
         $r->post('/chat-rooms', [ChatRoomController::class, 'create']);
         // Statische Sub-Routen vor {id}-Wildcard
         $r->delete('/chat-rooms/{id}/delete-group', [ChatRoomController::class, 'deleteGroup']);
+        $r->get('/chat-rooms/{id}/feed', [ChatRoomFeedController::class, 'feed']);
+        $r->post('/chat-rooms/{id}/feed', [ChatRoomFeedController::class, 'createPost']);
         $r->get('/chat-rooms/{id}/messages', [ChatRoomMessageController::class, 'getMessages']);
         $r->post('/chat-rooms/{id}/messages', [ChatRoomMessageController::class, 'send']);
         $r->post('/chat-rooms/{id}/invite-link', [ChatRoomInviteController::class, 'generateLink']);
