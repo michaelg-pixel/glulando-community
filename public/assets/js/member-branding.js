@@ -1,8 +1,8 @@
 /**
- * glulando -- Member Branding Patch v2.2
+ * glulando -- Member Branding Patch v2.3
+ * v2.3: Auto-Kontrast: --primary-text + --accent-text (weiss/schwarz je nach Helligkeit)
  * v2.2: secondary_color -> --text-secondary + --text-muted CSS vars
  * v2.1: Dark Mode respektiert User-Toggle (localStorage gl_dark)
- *       Sidebar-Text light mode fix
  * v2.0: Vollstaendiges Branding: CSS-Variablen + Font + Logo + Footer + Social
  */
 (function(){
@@ -39,19 +39,21 @@ function applyBranding(b){
     root.style.setProperty('--primary-200', hexToRgba(pc, 0.2));
     root.style.setProperty('--border-focus', lighten(pc, 15));
     root.style.setProperty('--bg-sidebar', darken(pc, 35));
+    // Auto-Kontrast: weiss auf dunklem BG, schwarz auf hellem BG
+    root.style.setProperty('--primary-text', contrastText(pc));
   }
 
   // 2. Accent
   if(b.accent_color){
     root.style.setProperty('--accent', b.accent_color);
     root.style.setProperty('--accent-light', lighten(b.accent_color, 25));
+    root.style.setProperty('--accent-text', contrastText(b.accent_color));
   }
 
   // 2b. Secondary -> Textfarben
   if(b.secondary_color){
     var sc = b.secondary_color;
     root.style.setProperty('--text-secondary', sc);
-    // text-muted = hellere Variante der secondary color
     root.style.setProperty('--text-muted', lighten(sc, 20));
   }
 
@@ -161,6 +163,7 @@ function renderSocialLinks(b){
   }).join('');
 }
 
+// --- Farb-Hilfsfunktionen ---
 function hexToRgb(hex){
   var r=parseInt(hex.slice(1,3),16), g=parseInt(hex.slice(3,5),16), b=parseInt(hex.slice(5,7),16);
   return {r:r,g:g,b:b};
@@ -179,6 +182,19 @@ function lighten(hex, pct){
 function hexToRgba(hex, alpha){
   var c=hexToRgb(hex);
   return 'rgba('+c.r+','+c.g+','+c.b+','+alpha+')';
+}
+/** Relative Luminanz nach WCAG 2.0 */
+function luminance(hex){
+  var c=hexToRgb(hex);
+  var sR=c.r/255, sG=c.g/255, sB=c.b/255;
+  var R = sR<=0.03928 ? sR/12.92 : Math.pow((sR+0.055)/1.055, 2.4);
+  var G = sG<=0.03928 ? sG/12.92 : Math.pow((sG+0.055)/1.055, 2.4);
+  var B = sB<=0.03928 ? sB/12.92 : Math.pow((sB+0.055)/1.055, 2.4);
+  return 0.2126*R + 0.7152*G + 0.0722*B;
+}
+/** Gibt '#ffffff' oder '#1e293b' zurueck je nach Hintergrund-Helligkeit */
+function contrastText(hex){
+  return luminance(hex) > 0.35 ? '#1e293b' : '#ffffff';
 }
 function esc(s){
   return (s||'').replace(/["]/g,'\x26quot;').replace(/</g,'\x26lt;');
