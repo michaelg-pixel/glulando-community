@@ -1,8 +1,9 @@
 /**
- * glulando SPA — Extended Pages v1.9
+ * glulando SPA — Extended Pages v2.0
+ * v2.0: Bio-Feld in /profile (Textarea + Zeichenzaehler)
  * v1.9: Avatar-Upload in /profile (Foto-Upload statt URL-Feld)
  * v1.8: Telefonie-Consent-Panel im Profil (DSGVO)
- * v1.7: API-Keys + Digistore24 Tabs entfernt (→ /admin/integrations)
+ * v1.7: API-Keys + Digistore24 Tabs entfernt
  * Booking, Webinare, Admin Settings, Profile
  */
 
@@ -457,12 +458,14 @@ async function PageAdminBooking(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// PROFILE — v1.9: Avatar-Upload (Foto statt URL-Feld)
+// PROFILE — v2.0: + Bio-Feld
 // ═══════════════════════════════════════════════════
 async function PageProfile(_, el) {
     Layout.setTitle('Profil');
     const u = State.user;
     const hasAvatar = !!(u?.avatar_url && u.avatar_url.length > 4);
+    const bioVal = u?.bio || '';
+    const bioLen = bioVal.length;
 
     el.innerHTML = `
     <h1 class="page-title">👤 Mein Profil</h1>
@@ -500,6 +503,9 @@ async function PageProfile(_, el) {
             </div>
             <div class="form-group"><label class="form-label">E-Mail</label>
                 <input class="form-input" type="email" id="p-email" value="${H.esc(u?.email || '')}" disabled></div>
+            <div class="form-group"><label class="form-label">Bio</label>
+                <textarea class="form-textarea" id="p-bio" maxlength="500" rows="3" placeholder="Erzähle etwas über dich..." style="resize:vertical;">${H.esc(bioVal)}</textarea>
+                <div style="text-align:right;font-size:12px;color:var(--text-muted);margin-top:4px;"><span id="p-bio-cnt">${bioLen}</span>/500</div></div>
             <button class="btn btn-primary" id="save-profile">💾 Speichern</button>
         </div>
     </div>
@@ -526,6 +532,11 @@ async function PageProfile(_, el) {
             </div>
         </div>
     </div>`;
+
+    // Bio-Zeichenzaehler
+    document.getElementById('p-bio')?.addEventListener('input', function() {
+        document.getElementById('p-bio-cnt').textContent = this.value.length;
+    });
 
     // ── Avatar Upload ──
     document.getElementById('pp-av-file').addEventListener('change', async function(e) {
@@ -571,15 +582,20 @@ async function PageProfile(_, el) {
         } catch { Toast.error('Fehler'); }
     });
 
-    // ── Profil Speichern ──
+    // ── Profil Speichern (inkl. Bio) ──
     document.getElementById('save-profile')?.addEventListener('click', async () => {
         const payload = {
             first_name: document.getElementById('p-first').value.trim(),
-            last_name: document.getElementById('p-last').value.trim()
+            last_name: document.getElementById('p-last').value.trim(),
+            bio: document.getElementById('p-bio')?.value || ''
         };
         const res = await API.patch('/users/me', payload);
         if (res) {
-            if (State.user) { State.user.first_name = payload.first_name; State.user.last_name = payload.last_name; }
+            if (State.user) {
+                State.user.first_name = payload.first_name;
+                State.user.last_name = payload.last_name;
+                State.user.bio = payload.bio;
+            }
             Toast.success('Profil aktualisiert!');
         }
     });
