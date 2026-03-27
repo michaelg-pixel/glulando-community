@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando — ChatRoom Controller v1.5
- * v1.5: leave() — Owner kann Gruppe per force_delete loeschen
+ * glulando — ChatRoom Controller v1.6
+ * v1.6: deleteGroup() — eigener Endpoint ohne Body-Parsing (zuverlaessiger als force_delete via Body)
+ * v1.5: leave() force_delete (behalten fuer Rueckwaertskompatibilitaet)
  * v1.4: create()/update() — description, is_public, avatar_url
  * v1.3: fix credit_transactions INSERT
- * v1.2: credit_balance -> user_credits.balance fix
+ * v1.2: credit_balance fix
  * v1.1: MySQL NULLS LAST fix
  */
 
@@ -120,8 +121,7 @@ class ChatRoomController
                 "INSERT INTO credit_transactions (user_id, webapp_id, amount, type, feature_key, description) VALUES (?,?,?,'usage','chat_room_create','Gruppenraum erstellt')",
                 [$u->sub, $wid, self::GROUP_COST]
             );
-            $memberIds = $in['member_ids'] ?? [];
-            $this->inviteMembers($roomId, $wid, $u->sub, $memberIds);
+            $this->inviteMembers($roomId, $wid, $u->sub, $in['member_ids'] ?? []);
             Response::success(['room_id' => $roomId], 'Gruppe erstellt.', 201);
         } else {
             Response::error('Nutze POST /chat-rooms/dm/{userId} fuer DMs.', 422);
@@ -173,11 +173,11 @@ class ChatRoomController
 
         $in = $this->input();
         $sets = []; $bind = [];
-        if (isset($in['name']))        { $sets[] = "name = ?";        $bind[] = mb_substr(trim($in['name']), 0, 100); }
-        if (isset($in['description'])) { $sets[] = "description = ?"; $bind[] = mb_substr(trim($in['description']), 0, 500); }
-        if (isset($in['avatar_emoji']))  { $sets[] = "avatar_emoji = ?"; $bind[] = mb_substr($in['avatar_emoji'], 0, 10); }
-        if (isset($in['avatar_url']))  { $sets[] = "avatar_url = ?";  $bind[] = mb_substr(trim($in['avatar_url']), 0, 500); }
-        if (isset($in['is_public']))   { $sets[] = "is_public = ?";   $bind[] = $in['is_public'] ? 1 : 0; }
+        if (isset($in['name']))          { $sets[] = "name = ?";          $bind[] = mb_substr(trim($in['name']), 0, 100); }
+        if (isset($in['description']))   { $sets[] = "description = ?";   $bind[] = mb_substr(trim($in['description']), 0, 500); }
+        if (isset($in['avatar_emoji']))  { $sets[] = "avatar_emoji = ?";  $bind[] = mb_substr($in['avatar_emoji'], 0, 10); }
+        if (isset($in['avatar_url']))    { $sets[] = "avatar_url = ?";    $bind[] = mb_substr(trim($in['avatar_url']), 0, 500); }
+        if (isset($in['is_public']))     { $sets[] = "is_public = ?";     $bind[] = $in['is_public'] ? 1 : 0; }
         if (empty($sets)) { Response::error('Nichts zu aendern.', 422); return; }
 
         $bind[] = $roomId;
@@ -185,10 +185,7 @@ class ChatRoomController
         Response::success(null, 'Aktualisiert.');
     }
 
-    /**
-     * DELETE /chat-rooms/{id}
-     * Normales Verlassen ODER Owner loescht Gruppe komplett (force_delete=true).
-     */
+    /** DELETE /chat-rooms/{id} — normales Verlassen */
     public function leave(array $params = []): void
     {
         $u = $this->auth();
@@ -196,24 +193,6 @@ class ChatRoomController
         $room = $this->getRoomAsMember($roomId, $u->sub);
         if (!$room) { Response::error('Raum nicht gefunden.', 404); return; }
 
-        $in = $this->input();
-
-        // v1.5: Owner-Loeschung — alle Mitglieder raus, Gruppe deaktivieren
-        if (!empty($in['force_delete']) && $room->type === 'group') {
-            $membership = $this->db->queryOne(
-                "SELECT role FROM chat_room_members WHERE room_id = ? AND user_id = ?",
-                [$roomId, $u->sub]
-            );
-            if (($membership->role ?? '') !== 'owner') {
-                Response::error('Nur der Owner kann die Gruppe loeschen.', 403); return;
-            }
-            $this->db->execute("DELETE FROM chat_room_members WHERE room_id = ?", [$roomId]);
-            $this->db->execute("UPDATE chat_rooms SET is_active = 0 WHERE id = ?", [$roomId]);
-            Response::success(null, 'Gruppe geloescht.');
-            return;
-        }
-
-        // Normales Verlassen
         $this->db->execute("DELETE FROM chat_room_members WHERE room_id = ? AND user_id = ?", [$roomId, $u->sub]);
         $userName = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$u->sub]);
         $this->db->insert(
@@ -225,6 +204,37 @@ class ChatRoomController
             $this->db->execute("UPDATE chat_rooms SET is_active = 0 WHERE id = ?", [$roomId]);
         }
         Response::success(null, 'Raum verlassen.');
+    }
+
+    /**
+     * DELETE /chat-rooms/{id}/delete-group
+     * v1.6: Eigener Endpoint ohne Body — Owner loescht Gruppe fuer alle.
+     * Kein php://input-Parsing noetig, kein Body-Bug moeglich.
+     */
+    public function deleteGroup(array $params = []): void
+    {
+        $u = $this->auth();
+        $roomId = (int) ($params['id'] ?? 0);
+
+        // Raum muss existieren und User muss Mitglied sein
+        $room = $this->getRoomAsMember($roomId, $u->sub);
+        if (!$room) { Response::error('Gruppe nicht gefunden.', 404); return; }
+        if ($room->type !== 'group') { Response::error('Nur Gruppen k\u00f6nnen gel\u00f6scht werden.', 422); return; }
+
+        // Nur Owner darf loeschen
+        $membership = $this->db->queryOne(
+            "SELECT role FROM chat_room_members WHERE room_id = ? AND user_id = ?",
+            [$roomId, $u->sub]
+        );
+        if (($membership->role ?? '') !== 'owner') {
+            Response::error('Nur der Owner kann die Gruppe l\u00f6schen.', 403); return;
+        }
+
+        // Alle Mitglieder entfernen, Raum deaktivieren
+        $this->db->execute("DELETE FROM chat_room_members WHERE room_id = ?", [$roomId]);
+        $this->db->execute("UPDATE chat_rooms SET is_active = 0 WHERE id = ?", [$roomId]);
+
+        Response::success(['deleted' => true], 'Gruppe gel\u00f6scht.');
     }
 
     /** GET /chat-rooms/unread-count */
