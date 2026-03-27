@@ -1,5 +1,5 @@
 {
-  "version": "20260326-v694",
+  "version": "20260327-v695",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
@@ -77,6 +77,7 @@
     "member-wa-chat-render.js",
     "member-wa-chat-patch.js",
     "member-wa-feed-cards-patch.js",
+    "member-wa-feed-detail.js",
     "member-wa-feed-fix.js",
     "member-wa-fixes.js",
     "member-wa-input-bar.js",
