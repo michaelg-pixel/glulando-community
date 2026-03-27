@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v1.7
+ * glulando.de — Community Spaces Controller v1.8
+ * v1.8: Members no longer charged credits — credit spaces are free to join
  * v1.7: auth() accepts ?webapp_id= for multi-community filtering (membership verified)
- * v1.6: Revert — space feed shows ONLY space posts, not community feed
  */
 namespace Glulando\Controllers;
 
@@ -133,7 +133,7 @@ class SpacesController
         $daysSince = $memberSince ? (int)((time() - strtotime($memberSince->created_at)) / 86400) : 0;
         foreach ($spaces as &$s) {
             $s->has_access = false;
-            if ($s->access_type === 'free') $s->has_access = true;
+            if ($s->access_type === 'free' || $s->access_type === 'credits') $s->has_access = true;
             elseif ($s->my_membership) $s->has_access = true;
             elseif ($s->access_type === 'drip' && $daysSince >= $s->drip_days) $s->has_access = true;
         }
@@ -151,9 +151,8 @@ class SpacesController
         if ($space->access_type === 'invite') { $code = trim($d['invite_code'] ?? ''); if ($code !== $space->invite_code) Response::error('Ungueltiger Einladungscode.', 403); }
         if ($space->access_type === 'drip') { $ms = $this->db->queryOne("SELECT created_at FROM users WHERE id = ?", [$user->sub]); $days = $ms ? (int)((time() - strtotime($ms->created_at)) / 86400) : 0; if ($days < $space->drip_days) Response::error("Freischaltung nach {$space->drip_days} Tagen.", 403); }
         if ($space->access_type === 'paid') Response::error('Bezahlte Spaces noch nicht aktiviert.', 501);
-        if ($space->access_type === 'credits') { $bal = $this->db->queryOne("SELECT COALESCE(SUM(CASE WHEN type='add' THEN amount WHEN type='refund' THEN amount ELSE -amount END),0) as bal FROM credit_transactions WHERE user_id = ? AND webapp_id = ?", [$user->sub, $webapp->id]); if ((int)($bal->bal ?? 0) < $space->credit_cost) Response::error('Nicht genug Credits.', 422); $this->db->insert("INSERT INTO credit_transactions (webapp_id, user_id, amount, type, description) VALUES (?, ?, ?, 'use', ?)", [$webapp->id, $user->sub, $space->credit_cost, 'Space: ' . $space->name]); }
-        $expiresAt = ($space->access_type === 'credits' && $space->credit_interval === 'monthly') ? date('Y-m-d H:i:s', strtotime('+30 days')) : null;
-        $this->db->insert("INSERT INTO community_space_members (space_id, user_id, expires_at) VALUES (?, ?, ?)", [$id, $user->sub, $expiresAt]);
+        // v1.8: Credits-Spaces sind jetzt kostenlos — kein Abzug mehr
+        $this->db->insert("INSERT INTO community_space_members (space_id, user_id, expires_at) VALUES (?, ?, ?)", [$id, $user->sub, null]);
         Response::success(null, 'Willkommen im Space!');
     }
 
@@ -164,12 +163,11 @@ class SpacesController
         $space = $this->db->queryOne("SELECT * FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$id, $webapp->id]);
         if (!$space) Response::error('Space nicht gefunden.', 404);
         $isMember = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ?", [$id, $user->sub]);
-        if (!$isMember && $space->access_type === 'free') { $this->db->insert("INSERT INTO community_space_members (space_id, user_id) VALUES (?, ?)", [$id, $user->sub]); $isMember = true; }
+        if (!$isMember && ($space->access_type === 'free' || $space->access_type === 'credits')) { $this->db->insert("INSERT INTO community_space_members (space_id, user_id) VALUES (?, ?)", [$id, $user->sub]); $isMember = true; }
         if (!$isMember) Response::error('Kein Zugang.', 403);
 
         $page = max(1, (int)($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit;
 
-        // Only show posts that belong to THIS space
         $posts = $this->db->query(
             "SELECT p.*, u.name, u.first_name, u.last_name, u.avatar_url, u.role as author_role
              FROM posts p JOIN users u ON u.id = p.user_id
@@ -203,16 +201,11 @@ class SpacesController
         return $slug;
     }
 
-    /**
-     * Auth with optional ?webapp_id= override for multi-community members.
-     * Verifies membership before allowing cross-community access.
-     */
     private function auth(): array
     {
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) { Response::error('Nicht autorisiert', 401); exit; }
 
-        // Multi-community override: ?webapp_id=X with membership check
         $requestedWid = isset($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : 0;
         if ($requestedWid) {
             $membership = $this->db->queryOne(
