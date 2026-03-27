@@ -1,5 +1,5 @@
 {
-  "version": "20260327-v730",
+  "version": "20260327-v731",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
@@ -190,6 +190,7 @@
     "space-debounce-patch.js",
     "spaces-sidebar-patch.js",
     "crm-admin-only-patch.js",
+    "admin-layout-rail.js",
     "admin-home.js",
     "admin-home-back-btn.js",
     "admin-home-branding-sync.js",
