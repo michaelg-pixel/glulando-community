@@ -1,5 +1,6 @@
 /**
- * admin-layout-rail.js v1.2
+ * admin-layout-rail.js v1.3
+ * v1.3: FIX sidebar-backdrop blocks mobile clicks + scroll (pointer-events:none)
  * v1.2: FIX contentflow -> content, telephony -> settings
  * v1.1: +KI-Telefonie, 1:1 Coaching, Gruppen Coaching
  * Icon Rail sidebar on ALL /admin routes
@@ -98,7 +99,8 @@ function injectCSS(){
   ' #admin-rail{display:none}',
   ' body.admin-light .sidebar{display:block!important;transform:translateX(-100%);transition:transform .3s}',
   ' body.admin-light .sidebar.open{transform:translateX(0)}',
-  ' body.admin-light .sidebar-backdrop{display:block!important}',
+  ' body.admin-light .sidebar-backdrop{display:block!important;pointer-events:none;opacity:0}',
+  ' body.admin-light .sidebar-backdrop.visible{pointer-events:all;opacity:1}',
   '}'
  ].join('\n');
  document.head.appendChild(s);
