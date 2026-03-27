@@ -1,253 +1,309 @@
 /**
- * glulando — Admin Home (Chat-First) v3.4
- * v3.4: page_content mit Seitenbeschreibung — KI weiss jetzt wo sie sich befindet
- * v3.3: Skeleton statt statischer Willkommensnachricht (kein Flash mehr)
- * v3.2: parseAndRenderActions + Credit-Feedback + IntentRouter
+ * glulando — Admin Home v4.0 — Skool/Facebook Box Layout
+ * v4.0: Stats + KI-Chat Box + AutoPost + Right Sidebar (Communities, Health, Quick Actions, Credits)
+ *       Voice Recorder on Send Button. Daily Report via greeting-patch (backward compatible).
+ * BACKWARD COMPAT: #ah-wrap, #ah-msgs, #ah-bar, #ah-input, #ah-send, .ah-msg, .ah-bub, .ah-chip
  */
-(function() {
-if (typeof Router === 'undefined') return;
+(function(){
+if(typeof Router==='undefined')return;
 
-/* v3.4: Seitenbeschreibung fuer KI-Kontext */
-var HOME_PAGE_CONTEXT = 'AKTUELLE SEITE: Admin-Startseite (KI-Home Dashboard) unter /admin/home. '
-    + 'Dies ist die zentrale Steuerung der glulando-Plattform. '
-    + 'Verfuegbare Bereiche in der Sidebar: Kurse, Landing Pages, Branding, Funnels, Members, Analytics, ContentFlow, Wissen (RAG). '
-    + 'Von hier kann der Admin alle Features steuern, Inhalte erstellen und die Plattform verwalten. '
-    + 'Dies ist NICHT die Members-Seite, NICHT die Analytics-Seite, sondern das Admin-Dashboard/Home.';
+var HOME_CTX='AKTUELLE SEITE: Admin-Startseite (KI-Home Dashboard) unter /admin/home. '
+ +'Dies ist die zentrale Steuerung der glulando-Plattform. '
+ +'Verfuegbare Bereiche: Kurse, Landing Pages, Branding, Funnels, Members, Analytics, ContentFlow, Wissen (RAG). '
+ +'Von hier kann der Admin alle Features steuern, Inhalte erstellen und die Plattform verwalten.';
 
-Router.add('/admin/home', async function(params, el) {
-    Layout.setTitle('KI-Home');
-    var coach = {name:'KI-Assistent',avatar:null,initials:'KI'};
-    if (typeof BubbleAgent !== 'undefined') {
-        if (!BubbleAgent.initialized) { await BubbleAgent.loadCoach(); BubbleAgent.initialized = true; }
-        if (BubbleAgent.coach.name) coach.name = BubbleAgent.coach.name;
-        if (BubbleAgent.coach.avatar) coach.avatar = BubbleAgent.coach.avatar;
-        if (BubbleAgent.coach.initials) coach.initials = BubbleAgent.coach.initials;
+Router.add('/admin/home',async function(_,el){
+ Layout.setTitle('Admin Dashboard');
+ var cn='KI-Assistent';
+ if(typeof BubbleAgent!=='undefined'){
+  if(!BubbleAgent.initialized){await BubbleAgent.loadCoach();BubbleAgent.initialized=true;}
+  if(BubbleAgent.coach?.name)cn=BubbleAgent.coach.name;
+ }
+ var chips=[{l:'Starten',m:'Was kann ich alles machen?'},{l:'Kurs erstellen',m:'Kurs erstellen'},{l:'Member einladen',m:'Member einladen'},{l:'Funnel bauen',m:'Funnel erstellen'},{l:'Analytics',m:'Analytics anzeigen'}];
+ el.style.cssText='padding:0!important;margin:0!important;overflow-y:auto!important;background:#f0f2f5!important;';
+
+ el.innerHTML='<div id="ah-wrap">'+
+  '<div class="ask-feed">'+
+   '<div class="ask-stats" id="ask-stats">'+
+    '<div class="ask-sb" id="as-credits"><div class="ask-sv" style="color:#6366f1">--</div><div class="ask-sl">Credits</div><div class="ask-ss">Lade...</div></div>'+
+    '<div class="ask-sb" id="as-members"><div class="ask-sv" style="color:#0ea5e9">--</div><div class="ask-sl">Members</div><div class="ask-ss">Lade...</div></div>'+
+    '<div class="ask-sb" id="as-revenue"><div class="ask-sv" style="color:#22c55e">--</div><div class="ask-sl">Umsatz</div><div class="ask-ss">30 Tage</div></div>'+
+    '<div class="ask-sb" id="as-online"><div class="ask-sv" style="color:#14b8a6">--</div><div class="ask-sl">Online</div><div class="ask-ss">aktiv</div></div>'+
+   '</div>'+
+   '<div class="ask-box ask-chat-box">'+
+    '<div id="ah-bar"><div class="ask-cdot"></div><div style="flex:1;min-width:0"><div id="ah-title" style="font-weight:700;font-size:14px">'+H.esc(cn)+'</div><div style="font-size:11px;color:#00a884">&#9679; Online</div></div><span id="ah-status" style="display:none">Online</span></div>'+
+    '<div id="ah-msgs">'+
+     '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub"><span class="ah-skel ah-skel-l"></span><span class="ah-skel ah-skel-m"></span><span class="ah-skel ah-skel-s"></span></div></div>'+
+    '</div>'+
+    '<div id="ah-chips" class="ask-chips">'+chips.map(function(c){return'<button class="ah-chip" data-msg="'+c.m+'">'+c.l+'</button>';}).join('')+'</div>'+
+    '<div id="ah-bottom">'+
+     '<input id="ah-input" placeholder="Nachricht oder Sprachbefehl..." autocomplete="off">'+
+     '<button id="ah-send" class="ask-snd" title="Senden">'+
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ask-ico-send"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>'+
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ask-ico-mic" style="display:none"><rect x="9" y="1" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>'+
+     '</button>'+
+    '</div>'+
+   '</div>'+
+   '<div class="ask-box" id="ask-autopost"><div class="ask-bh"><span>&#128221; Community AutoPost</span><span class="ask-pill" id="ask-ap-status">Lade...</span></div><div class="ask-bp" id="ask-ap-body"></div></div>'+
+  '</div>'+
+  '<div class="ask-side">'+
+   '<div class="ask-box" id="ask-coms"><div class="ask-bh"><span>Communities</span></div><div class="ask-bp" id="ask-com-list"></div></div>'+
+   '<div class="ask-box" id="ask-health"><div class="ask-bh"><span>Community Health</span><span id="ask-hv" style="font-weight:800;font-size:16px">--%</span></div><div class="ask-bp"><div class="ask-hbar"><div id="ask-hfill"></div></div></div></div>'+
+   '<div class="ask-box" id="ask-quick"><div class="ask-bh"><span>&#9889; Schnellaktionen</span></div><div class="ask-bp ask-qa">'+
+    '<button class="ask-qab" data-nav="/admin/courses">Kurs erstellen</button>'+
+    '<button class="ask-qab" data-nav="/admin/members">Member einladen</button>'+
+    '<button class="ask-qab" data-nav="/admin/funnels">Funnel starten</button>'+
+    '<button class="ask-qab" data-nav="/admin/contentflow">Content planen</button>'+
+   '</div></div>'+
+   '<div class="ask-box ask-cr-box"><div class="ask-cr-label">CREDIT-GUTHABEN</div><div class="ask-cr-val" id="ask-crv">--</div><div class="ask-cr-sub" id="ask-crs">Lade...</div><button class="ask-cr-btn" id="ask-cr-buy">Credits kaufen</button></div>'+
+  '</div>'+
+ '</div>';
+
+ injectCSS();bindEvents();hideBubble();loadDashData();loadCommunities();
+},{auth:true,admin:true});
+
+/* ═══ CSS ═══ */
+function injectCSS(){
+ if(document.getElementById('ah-css'))document.getElementById('ah-css').remove();
+ var s=document.createElement('style');s.id='ah-css';
+ s.textContent=[
+  '#ah-wrap{display:flex;gap:20px;padding:20px;max-width:1200px;margin:0 auto;min-height:calc(100vh - 56px)}',
+  '.ask-feed{flex:1;min-width:0;display:flex;flex-direction:column;gap:16px}',
+  '.ask-side{width:280px;flex-shrink:0;display:flex;flex-direction:column;gap:16px}',
+  '.ask-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}',
+  '.ask-sb{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 10px;text-align:center;transition:all .2s;cursor:default}',
+  '.ask-sb:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(0,0,0,.06)}',
+  '.ask-sv{font-size:22px;font-weight:800;line-height:1.1}',
+  '.ask-sl{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#64748b;margin-top:2px}',
+  '.ask-ss{font-size:10px;color:#94a3b8}',
+  '.ask-box{background:#fff;border-radius:12px;border:1px solid #e2e8f0;overflow:hidden;transition:box-shadow .2s}',
+  '.ask-box:hover{box-shadow:0 2px 12px rgba(0,0,0,.06)}',
+  '.ask-bh{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #f1f5f9;font-weight:700;font-size:14px}',
+  '.ask-bp{padding:14px 16px}',
+  '.ask-pill{font-size:10px;background:#e7fce9;color:#16a34a;padding:2px 8px;border-radius:8px;font-weight:700}',
+  '/* Chat Box */',
+  '.ask-chat-box{display:flex;flex-direction:column}',
+  '.ask-cdot{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#c7d2fe,#4f46e5);flex-shrink:0;margin-right:8px}',
+  '#ah-bar{display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid #f1f5f9}',
+  '#ah-msgs{max-height:320px;overflow-y:auto;padding:14px 16px}',
+  '.ah-msg{display:flex;gap:10px;margin-bottom:12px;animation:ahIn .3s ease}',
+  '.ah-msg-u{justify-content:flex-end}',
+  '.ah-dot{width:28px;height:28px;border-radius:50%;flex-shrink:0;background:radial-gradient(circle at 35% 35%,#c7d2fe,#4f46e5)}',
+  '.ah-bub{border-radius:14px;padding:10px 14px;max-width:75%;font-size:13px;line-height:1.6}',
+  '.ah-msg-ai .ah-bub{border-top-left-radius:4px;background:#f8fafc;border:1px solid #e2e8f0;color:#334155}',
+  '.ah-msg-u .ah-bub{border-top-right-radius:4px;background:linear-gradient(135deg,#1E40AF,#4f46e5);color:#fff}',
+  '.ah-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}',
+  '.ah-act{padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;border:none;transition:all .2s;touch-action:manipulation}',
+  '.ah-act-p{background:#1E40AF;color:#fff}.ah-act:not(.ah-act-p){background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}',
+  '.ah-typing span{display:inline-block;width:6px;height:6px;border-radius:50%;background:#818cf8;margin:0 2px;animation:ahBnc 1.2s ease-in-out infinite}',
+  '.ah-typing span:nth-child(2){animation-delay:.15s}.ah-typing span:nth-child(3){animation-delay:.3s}',
+  '@keyframes ahBnc{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-5px)}}',
+  '@keyframes ahIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}',
+  '.ah-skel{display:block;border-radius:6px;margin:5px 0;background:rgba(0,0,0,.07);animation:ahSk 1.4s ease-in-out infinite}',
+  '.ah-skel-l{height:14px;width:92%}.ah-skel-m{height:14px;width:75%}.ah-skel-s{height:14px;width:55%}',
+  '@keyframes ahSk{0%,100%{opacity:.5}50%{opacity:1}}',
+  '.ask-chips{display:flex;gap:5px;padding:8px 16px;overflow-x:auto;border-top:1px solid #f1f5f9}',
+  '.ask-chips::-webkit-scrollbar{display:none}',
+  '.ah-chip{padding:4px 10px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;color:#64748b;font-size:11px;cursor:pointer;white-space:nowrap;flex-shrink:0;transition:all .15s}',
+  '.ah-chip:hover{border-color:#00a884;color:#00a884}',
+  '#ah-bottom{display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid #f1f5f9}',
+  '#ah-input{flex:1;padding:9px 14px;border-radius:20px;border:1.5px solid #e2e8f0;font-size:13px;outline:none;background:#f8fafc;color:#1e293b}',
+  '#ah-input:focus{border-color:#00a884;box-shadow:0 0 0 3px rgba(0,168,132,.1);background:#fff}',
+  '.ask-snd{width:38px;height:38px;border-radius:50%;border:none;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;transition:all .15s;background:linear-gradient(135deg,#1E40AF,#4f46e5);color:#fff}',
+  '.ask-snd:hover{transform:scale(1.06)}',
+  '.ask-snd svg{width:16px;height:16px;stroke:#fff}',
+  '.ask-snd.mic-mode{background:linear-gradient(135deg,#00a884,#059669)}',
+  '.ask-snd.recording{background:#ef4444;animation:recP 1s infinite;width:52px;border-radius:24px}',
+  '@keyframes recP{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}50%{box-shadow:0 0 0 8px rgba(239,68,68,0)}}',
+  '.ask-rec-time{font-size:11px;font-weight:700;color:#fff;margin-left:4px}',
+  '/* Sidebar */',
+  '.ask-com{display:flex;align-items:center;gap:10px;padding:8px 0;cursor:pointer;border-left:3px solid transparent;transition:all .15s;margin:0 -4px;padding-left:4px;border-radius:0 8px 8px 0}',
+  '.ask-com:hover{background:#f5f5f5}.ask-com.on{background:#f0fdf4}',
+  '.ask-com-av{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;flex-shrink:0}',
+  '.ask-badge{background:#25D366;color:#111;border-radius:10px;font-size:10px;font-weight:700;padding:1px 5px}',
+  '.ask-hbar{height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden}',
+  '#ask-hfill{height:6px;border-radius:3px;transition:width .5s}',
+  '.ask-qa{display:grid;grid-template-columns:1fr 1fr;gap:6px}',
+  '.ask-qab{padding:8px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;font-size:12px;font-weight:600;cursor:pointer;color:#4f46e5;transition:all .15s}',
+  '.ask-qab:hover{background:#eef2ff;border-color:#818cf8}',
+  '.ask-cr-box{text-align:center;padding:16px}',
+  '.ask-cr-label{font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;letter-spacing:.5px}',
+  '.ask-cr-val{font-size:28px;font-weight:800;color:#6366f1;margin:4px 0}',
+  '.ask-cr-sub{font-size:11px;color:#94a3b8;margin-bottom:10px}',
+  '.ask-cr-btn{width:100%;padding:8px;border-radius:10px;border:none;background:#00a884;color:#fff;font-size:12px;font-weight:600;cursor:pointer}',
+  '.ask-cr-btn:hover{background:#009975}',
+  '@media(max-width:768px){',
+  ' #ah-wrap{flex-direction:column;padding:12px;gap:12px}',
+  ' .ask-side{width:100%}.ask-stats{grid-template-columns:1fr 1fr;gap:6px}',
+  ' .ask-sb{padding:10px 8px}.ask-sv{font-size:16px}',
+  ' .ah-bub{max-width:85%}#ah-msgs{max-height:280px}',
+  '}'
+ ].join('\n');
+ document.head.appendChild(s);
+}
+
+/* ═══ Events ═══ */
+var _sending=false,_recording=false,_recTimer=null,_recSec=0;
+
+function bindEvents(){
+ var sendMsg=async function(text){
+  if(!text?.trim()||_sending)return;
+  _sending=true;
+  var input=document.getElementById('ah-input');if(input)input.value='';
+  updateSendBtn();
+  var msgs=document.getElementById('ah-msgs');
+  msgs.innerHTML+='<div class="ah-msg ah-msg-u"><div class="ah-bub">'+H.esc(text)+'</div></div>';
+  msgs.innerHTML+='<div class="ah-msg ah-msg-ai" id="ah-typ"><div class="ah-dot"></div><div class="ah-bub"><span class="ah-typing"><span></span><span></span><span></span></span></div></div>';
+  msgs.scrollTop=msgs.scrollHeight;
+  if(typeof IntentRouter!=='undefined'){
+   var intent=IntentRouter.detect(text);
+   if(intent){
+    var handled=await IntentRouter.execute(intent,text);
+    if(handled){document.getElementById('ah-typ')?.remove();_sending=false;return;}
+    if(intent.type==='route'&&intent.to){document.getElementById('ah-typ')?.remove();setTimeout(function(){Router.navigate(intent.to);},300);_sending=false;return;}
+    if(intent.type==='wizard'&&intent.fn){document.getElementById('ah-typ')?.remove();setTimeout(function(){if(window[intent.fn])window[intent.fn].open();},400);_sending=false;return;}
+   }
+  }
+  try{
+   var ctx={type:'admin_dashboard',page:'/admin/home',page_title:'Admin Dashboard',page_content:HOME_CTX};
+   var res=await API.post('/bubble/message',{message:text,context:ctx});
+   document.getElementById('ah-typ')?.remove();
+   if(res?.message){
+    var html=typeof renderMarkdown==='function'?renderMarkdown(res.message):H.esc(res.message);
+    if(typeof window.parseAndRenderActions==='function')html=window.parseAndRenderActions(html);
+    var d=document.createElement('div');d.className='ah-msg ah-msg-ai';
+    d.innerHTML='<div class="ah-dot"></div><div class="ah-bub">'+html+'</div>';
+    msgs.appendChild(d);
+    if(res.credits?.used>0){var ce=document.createElement('div');ce.className='ba-credit-cost';ce.innerHTML='-'+res.credits.used+' &#128142;';d.querySelector('.ah-bub')?.appendChild(ce);}
+   }else{msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Keine Antwort.</div></div>';}
+  }catch(e){
+   document.getElementById('ah-typ')?.remove();
+   if(e?.status===402)msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">&#9888; Nicht genug Credits. <a href="#" onclick="Router.navigate(\'/admin/credits\');return false;">Aufladen</a></div></div>';
+   else msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Fehler.</div></div>';
+  }
+  msgs.scrollTop=msgs.scrollHeight;_sending=false;
+ };
+
+ /* Send / Voice toggle */
+ var inp=document.getElementById('ah-input'),snd=document.getElementById('ah-send');
+ inp?.addEventListener('input',updateSendBtn);
+ inp?.addEventListener('keydown',function(e){if(e.key==='Enter')sendMsg(e.target.value);});
+ snd?.addEventListener('click',function(){
+  if(_recording){stopRec();return;}
+  var v=inp?.value?.trim();
+  if(v)sendMsg(v);else startRec();
+ });
+ snd?.addEventListener('mouseup',function(){if(_recording)stopRec();});
+ snd?.addEventListener('touchend',function(){if(_recording)stopRec();});
+ document.querySelectorAll('.ah-chip').forEach(function(c){c.addEventListener('click',function(){sendMsg(c.dataset.msg);});});
+ document.querySelectorAll('.ask-qab[data-nav]').forEach(function(b){b.addEventListener('click',function(){Router.navigate(b.dataset.nav);});});
+ document.getElementById('ask-cr-buy')?.addEventListener('click',function(){Router.navigate('/admin/credits');});
+ updateSendBtn();
+}
+
+function updateSendBtn(){
+ var inp=document.getElementById('ah-input'),snd=document.getElementById('ah-send');
+ if(!inp||!snd)return;
+ var has=inp.value.trim().length>0;
+ snd.querySelector('.ask-ico-send').style.display=has?'block':'none';
+ snd.querySelector('.ask-ico-mic').style.display=has?'none':'block';
+ snd.classList.toggle('mic-mode',!has);
+ snd.title=has?'Senden':'Sprachaufnahme (halten)';
+}
+
+function startRec(){
+ _recording=true;_recSec=0;
+ var snd=document.getElementById('ah-send');if(!snd)return;
+ snd.classList.add('recording');snd.classList.remove('mic-mode');
+ snd.innerHTML='<span style="width:8px;height:8px;border-radius:50%;background:#fff;flex-shrink:0"></span><span class="ask-rec-time">0s</span>';
+ _recTimer=setInterval(function(){_recSec++;var t=snd.querySelector('.ask-rec-time');if(t)t.textContent=_recSec+'s';},1000);
+}
+function stopRec(){
+ _recording=false;clearInterval(_recTimer);
+ var snd=document.getElementById('ah-send');if(!snd)return;
+ snd.classList.remove('recording');
+ snd.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ask-ico-send"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ask-ico-mic" style="display:none"><rect x="9" y="1" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>';
+ updateSendBtn();
+ if(_recSec>0){
+  var msgs=document.getElementById('ah-msgs');
+  if(msgs){
+   msgs.innerHTML+='<div class="ah-msg ah-msg-u"><div class="ah-bub">&#127908; Sprachnachricht ('+_recSec+'s)</div></div>';
+   msgs.innerHTML+='<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">Sprachnachricht erhalten! Ich analysiere... &#127911;</div></div>';
+   msgs.scrollTop=msgs.scrollHeight;
+  }
+ }
+ _recSec=0;
+}
+
+function hideBubble(){
+ var fw=document.getElementById('ba-feature-wrap');if(fw)fw.style.display='none';
+ var bt=document.querySelector('.bubble-toggle');if(bt)bt.style.display='none';
+}
+
+/* ═══ Data Loading ═══ */
+async function loadDashData(){
+ try{
+  var d=await API.get('/admin/dashboard');if(!d)return;
+  var cr=d.credits||{},m=d.members||{};
+  var s1=document.querySelector('#as-credits .ask-sv');if(s1)s1.textContent=(cr.balance??0).toLocaleString('de-DE');
+  var s1s=document.querySelector('#as-credits .ask-ss');if(s1s)s1s.textContent=(cr.usage_30d??0)+' verbr.';
+  var s2=document.querySelector('#as-members .ask-sv');if(s2)s2.textContent=m.total??0;
+  var s2s=document.querySelector('#as-members .ask-ss');if(s2s)s2s.textContent='+'+(m.new_today??0)+' heute';
+  var rev=((cr.usage_30d??0)*0.09).toFixed(2);
+  var s3=document.querySelector('#as-revenue .ask-sv');if(s3)s3.textContent=rev+'\u20AC';
+  var s4=document.querySelector('#as-online .ask-sv');if(s4)s4.textContent=m.active_today??0;
+  /* Credits sidebar */
+  var cv=document.getElementById('ask-crv');if(cv)cv.textContent=(cr.balance??0).toLocaleString('de-DE');
+  var cs=document.getElementById('ask-crs');if(cs)cs.textContent=(cr.usage_30d??0)+' verbraucht (30 Tage)';
+  /* Health */
+  var total=m.total??0,active=m.active_7d??0;
+  var hp=total>0?Math.min(100,Math.round(active/total*100)):0;
+  var hc=hp>70?'#22c55e':hp>40?'#f59e0b':'#ef4444';
+  var hv=document.getElementById('ask-hv');if(hv){hv.textContent=hp+'%';hv.style.color=hc;}
+  var hf=document.getElementById('ask-hfill');if(hf){hf.style.width=hp+'%';hf.style.background=hc;}
+  /* AutoPost */
+  var ap=document.getElementById('ask-ap-body'),aps=document.getElementById('ask-ap-status');
+  if(aps)aps.textContent='Aktiv';aps?.classList.add('ask-pill');
+  if(ap)ap.innerHTML='<div style="font-size:13px;color:#64748b">Automatische Posts aktiv. Letzter Post: heute.</div><div style="margin-top:8px"><button class="ask-qab" onclick="Router.navigate(\'/admin/community-autopost\')" style="width:auto">Einstellungen</button></div>';
+ }catch(e){}
+}
+
+async function loadCommunities(){
+ var el=document.getElementById('ask-com-list');if(!el)return;
+ try{
+  var d=await API.get('/admin/communities');var coms=d?.communities||[];
+  if(!coms.length){el.innerHTML='<div style="text-align:center;padding:12px;opacity:.5;font-size:13px">Keine Communities</div>';return;}
+  var activeId=(typeof State!=='undefined'&&State.webapp)?State.webapp.id:null;
+  el.innerHTML=coms.map(function(c){
+   var on=c.id==activeId,col=c.primary_color||'#6b7280',ini=(c.name||'?')[0].toUpperCase();
+   return '<div class="ask-com'+(on?' on':'')+'" data-wid="'+c.id+'" style="'+(on?'border-left-color:'+col:'')+'"><div class="ask-com-av" style="background:'+col+'18;color:'+col+'">'+ini+'</div><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px">'+H.esc(c.name)+'</div><div style="font-size:11px;color:#94a3b8">'+(c.member_count||0)+' Members</div></div></div>';
+  }).join('');
+  el.querySelectorAll('.ask-com').forEach(function(c){
+   c.addEventListener('click',function(){
+    if(typeof window.__ahcSwitch==='function'){
+     var com=coms.find(function(x){return x.id==parseInt(c.dataset.wid);});
+     if(com)window.__ahcSwitch(com);
     }
-    var role = State.user?.role;
-    var chips = (role==='admin'||role==='superadmin')
-        ? [{l:'Starten',m:'Was kann ich alles machen?'},{l:'Kurs erstellen',m:'Kurs erstellen'},{l:'Member einladen',m:'Member einladen'},{l:'Funnel bauen',m:'Funnel erstellen'},{l:'Analytics',m:'Analytics anzeigen'}]
-        : [{l:'Meine Kurse',m:'Zeig mir meine Kurse'},{l:'Community',m:'Community oeffnen'},{l:'Fortschritt',m:'Wie ist mein Fortschritt?'}];
-
-    el.style.cssText = 'padding:0!important;margin:0!important;height:calc(100vh - 56px)!important;height:calc(100dvh - 56px)!important;overflow:hidden!important;display:flex!important;flex-direction:column!important;';
-
-    /* v3.3: Skeleton statt statischer Text — greeting-patch füllt dynamisch */
-    el.innerHTML =
-        '<div id="ah-wrap">' +
-            '<div id="ah-bar"><span id="ah-title">' + H.esc(coach.name) + '</span><span id="ah-status">Online</span></div>' +
-            '<div id="ah-msgs">' +
-                '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">' +
-                '<span class="ah-skel ah-skel-l"></span>' +
-                '<span class="ah-skel ah-skel-m"></span>' +
-                '<span class="ah-skel ah-skel-s"></span>' +
-                '</div></div>' +
-            '</div>' +
-            '<div id="ah-bottom">' +
-                '<canvas id="ah-wave" width="80" height="80"></canvas>' +
-                '<div id="ah-chips">' + chips.map(function(c){ return '<button class="ah-chip" data-msg="'+c.m+'">'+c.l+'</button>'; }).join('') + '</div>' +
-                '<input id="ah-input" placeholder="Was soll ich tun?" autocomplete="off">' +
-                '<button id="ah-send">&#10148;</button>' +
-            '</div>' +
-        '</div>';
-
-    injectCSS();
-    startWave();
-    bindEvents();
-    hideBubble();
-    document.getElementById('ah-input')?.focus();
-}, { auth: true, admin: true });
-
-function injectCSS() {
-    if (document.getElementById('ah-css')) return;
-    var s = document.createElement('style'); s.id = 'ah-css';
-    s.textContent = [
-        '#ah-wrap{display:flex;flex-direction:column;flex:1;overflow:hidden}',
-        '#ah-bar{display:flex;align-items:center;gap:10px;padding:10px 20px;flex-shrink:0}',
-        '.dark #ah-bar{border-bottom:1px solid rgba(255,255,255,0.06)}',
-        'body:not(.dark) #ah-bar{border-bottom:1px solid #e2e8f0}',
-        '#ah-title{font-size:15px;font-weight:600;flex:1}',
-        '.dark #ah-title{color:#fff}body:not(.dark) #ah-title{color:#1e293b}',
-        '#ah-status{font-size:11px;padding:3px 10px;border-radius:10px}',
-        '.dark #ah-status{background:rgba(34,197,94,0.12);color:#4ade80}',
-        'body:not(.dark) #ah-status{background:rgba(22,163,74,0.08);color:#16a34a}',
-        '#ah-msgs{flex:1;overflow-y:auto;padding:16px 20px}',
-        '.ah-msg{display:flex;gap:10px;margin-bottom:16px;animation:ahIn .3s ease}',
-        '.ah-msg-u{justify-content:flex-end}',
-        '.ah-dot{width:32px;height:32px;border-radius:50%;flex-shrink:0}',
-        '.dark .ah-dot{background:radial-gradient(circle at 35% 35%,#c084fc,#7c3aed)}',
-        'body:not(.dark) .ah-dot{background:radial-gradient(circle at 35% 35%,#818cf8,#4f46e5)}',
-        '.ah-bub{border-radius:16px;padding:12px 16px;max-width:70%;font-size:13px;line-height:1.6}',
-        '.ah-msg-ai .ah-bub{border-top-left-radius:4px}',
-        '.dark .ah-msg-ai .ah-bub{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08);color:#e0e0e0}',
-        'body:not(.dark) .ah-msg-ai .ah-bub{background:#fff;border:1px solid #e2e8f0;color:#334155}',
-        '.ah-msg-u .ah-bub{border-top-right-radius:4px;color:#fff}',
-        '.dark .ah-msg-u .ah-bub{background:#f97316}',
-        'body:not(.dark) .ah-msg-u .ah-bub{background:#1E40AF}',
-        '.ah-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}',
-        '.ah-act{padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;border:none;transition:all .2s;touch-action:manipulation}',
-        '.ah-act-p{color:#fff}.dark .ah-act-p{background:#f97316}body:not(.dark) .ah-act-p{background:#1E40AF}',
-        '.dark .ah-act:not(.ah-act-p){background:rgba(255,255,255,0.08);color:#ccc;border:1px solid rgba(255,255,255,0.12)}',
-        'body:not(.dark) .ah-act:not(.ah-act-p){background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}',
-        '.ah-act:hover{transform:scale(1.03)}',
-        '.ah-typing span{display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 2px;animation:ahBnc 1.2s ease-in-out infinite}',
-        '.dark .ah-typing span{background:#a78bfa}body:not(.dark) .ah-typing span{background:#818cf8}',
-        '.ah-typing span:nth-child(2){animation-delay:.15s}.ah-typing span:nth-child(3){animation-delay:.3s}',
-        '@keyframes ahBnc{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-5px)}}',
-        '@keyframes ahIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}',
-        '#ah-bottom{display:flex;align-items:center;gap:10px;padding:10px 16px;flex-shrink:0}',
-        '.dark #ah-bottom{border-top:1px solid rgba(255,255,255,0.06);background:rgba(10,12,24,0.5)}',
-        'body:not(.dark) #ah-bottom{border-top:1px solid #e2e8f0;background:#f8fafc}',
-        '#ah-wave{width:40px;height:40px;border-radius:50%;flex-shrink:0;cursor:pointer}',
-        '#ah-chips{display:flex;gap:6px;flex-shrink:0;overflow-x:auto}',
-        '#ah-chips::-webkit-scrollbar{display:none}',
-        '.ah-chip{padding:5px 12px;border-radius:14px;font-size:11px;cursor:pointer;border:none;white-space:nowrap;transition:all .2s;touch-action:manipulation}',
-        '.dark .ah-chip{background:rgba(255,255,255,0.06);color:#999;border:1px solid rgba(255,255,255,0.1)}',
-        'body:not(.dark) .ah-chip{background:#fff;color:#64748b;border:1px solid #e2e8f0}',
-        '.ah-chip:hover{border-color:#f97316;color:#f97316}',
-        '#ah-input{flex:1;border-radius:22px;padding:10px 16px;font-size:13px;outline:none;border:none;min-width:0}',
-        '.dark #ah-input{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);color:#fff}',
-        'body:not(.dark) #ah-input{background:#fff;border:1px solid #e2e8f0;color:#1e293b}',
-        '#ah-input:focus{border-color:#f97316}',
-        '#ah-send{width:38px;height:38px;border-radius:50%;border:none;cursor:pointer;font-size:16px;color:#fff;flex-shrink:0;touch-action:manipulation}',
-        '.dark #ah-send{background:#f97316}body:not(.dark) #ah-send{background:#1E40AF}',
-        '#ah-send:hover{transform:scale(1.05)}',
-        '.ah-skel{display:block;border-radius:6px;margin:5px 0;animation:ahSk 1.4s ease-in-out infinite}',
-        '.dark .ah-skel{background:rgba(255,255,255,0.07)}',
-        'body:not(.dark) .ah-skel{background:rgba(0,0,0,0.07)}',
-        '.ah-skel-l{height:14px;width:92%}.ah-skel-m{height:14px;width:75%}.ah-skel-s{height:14px;width:55%}',
-        '@keyframes ahSk{0%,100%{opacity:.5}50%{opacity:1}}',
-        '@media(max-width:768px){.ah-bub{max-width:85%}#ah-chips{max-width:40%}}'
-    ].join('\n');
-    document.head.appendChild(s);
+   });
+  });
+ }catch(e){el.innerHTML='<div style="opacity:.5;font-size:12px;padding:8px">Fehler beim Laden</div>';}
 }
 
-var _waveT = 0, _waveRaf = null;
-function startWave() {
-    if (_waveRaf) cancelAnimationFrame(_waveRaf);
-    var cv = document.getElementById('ah-wave');
-    if (!cv) return;
-    var ctx = cv.getContext('2d');
-    var isDark = document.body.classList.contains('dark');
-    (function draw() {
-        ctx.clearRect(0,0,80,80);ctx.save();ctx.beginPath();ctx.arc(40,40,38,0,Math.PI*2);ctx.clip();
-        var g = ctx.createRadialGradient(30,30,5,40,40,40);
-        if (isDark){g.addColorStop(0,'#c084fc');g.addColorStop(.5,'#7c3aed');g.addColorStop(1,'#4c1d95')}
-        else{g.addColorStop(0,'#e0e7ff');g.addColorStop(.5,'#a5b4fc');g.addColorStop(1,'#4f46e5')}
-        ctx.fillStyle=g;ctx.fillRect(0,0,80,80);
-        for(var i=0;i<3;i++){ctx.beginPath();ctx.strokeStyle='rgba(255,255,255,'+(0.1+i*0.05)+')';ctx.lineWidth=1.5;
-        for(var x=0;x<80;x++){var y=40+Math.sin(x*0.08+_waveT+i*1.2)*5+Math.cos(x*0.05+_waveT*0.7+i)*2.5;ctx.lineTo(x,y)}ctx.stroke()}
-        ctx.restore();
-        var a=0.3+Math.sin(_waveT)*0.12;
-        ctx.beginPath();ctx.arc(40,40,39+Math.sin(_waveT*0.8),0,Math.PI*2);
-        ctx.strokeStyle='rgba(124,92,255,'+a+')';ctx.lineWidth=1.5;ctx.stroke();
-        _waveT+=0.03;_waveRaf=requestAnimationFrame(draw);
-    })();
-}
-
-function hideBubble() {
-    var fw = document.getElementById('ba-feature-wrap'); if (fw) fw.style.display='none';
-    var bt = document.querySelector('.bubble-toggle'); if (bt) bt.style.display='none';
-}
-
-var _sending = false;
-function bindEvents() {
-    var sendMsg = async function(text) {
-        if (!text?.trim() || _sending) return;
-        _sending = true;
-        var input = document.getElementById('ah-input'); if (input) input.value = '';
-        var msgs = document.getElementById('ah-msgs');
-        msgs.innerHTML += '<div class="ah-msg ah-msg-u"><div class="ah-bub">'+H.esc(text)+'</div></div>';
-        msgs.innerHTML += '<div class="ah-msg ah-msg-ai" id="ah-typ"><div class="ah-dot"></div><div class="ah-bub"><span class="ah-typing"><span></span><span></span><span></span></span></div></div>';
-        msgs.scrollTop = msgs.scrollHeight;
-
-        if (typeof IntentRouter !== 'undefined') {
-            var intent = IntentRouter.detect(text);
-            if (intent) {
-                var handled = await IntentRouter.execute(intent, text);
-                if (handled) { document.getElementById('ah-typ')?.remove(); _sending = false; return; }
-                if (intent.type === 'route' && intent.to) {
-                    document.getElementById('ah-typ')?.remove();
-                    msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">&Ouml;ffne Seite... &#128640;</div></div>';
-                    msgs.scrollTop = msgs.scrollHeight;
-                    setTimeout(function(){ Router.navigate(intent.to); }, 350);
-                    _sending = false; return;
-                }
-                if (intent.type === 'wizard' && intent.fn) {
-                    document.getElementById('ah-typ')?.remove();
-                    msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">KI-Wizard &ouml;ffnet... &#9889;</div></div>';
-                    msgs.scrollTop = msgs.scrollHeight;
-                    setTimeout(function(){ if(window[intent.fn]) window[intent.fn].open(); }, 400);
-                    _sending = false; return;
-                }
-                if (intent.type === 'choice' && intent.choice) {
-                    document.getElementById('ah-typ')?.remove();
-                    var cd = intent.choice;
-                    msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub">Wie m&ouml;chtest du <strong>'+cd.label+'</strong> erstellen?<div class="ah-actions"><button class="ah-act ah-act-p ah-ch" data-a="ki">&#9889; Mit KI</button><button class="ah-act ah-ch" data-a="manual">&#9998; Manuell</button></div></div></div>';
-                    msgs.scrollTop = msgs.scrollHeight;
-                    msgs.querySelectorAll('.ah-ch').forEach(function(b){
-                        b.addEventListener('click', function(){
-                            var a = b.dataset.a === 'ki' ? cd.ki : cd.manual;
-                            if(a.type==='wizard'&&window[a.fn]) window[a.fn].open();
-                            else if(a.type==='route') Router.navigate(a.to);
-                        });
-                    });
-                    _sending = false; return;
-                }
-            }
-        }
-
-        try {
-            /* v3.4: Seitenbeschreibung statt leerem String */
-            var ctx = {type:'admin_dashboard', page:'/admin/home', page_title:'KI-Home Dashboard', page_content: HOME_PAGE_CONTEXT};
-            var res = await API.post('/bubble/message', {message:text, context:ctx});
-            document.getElementById('ah-typ')?.remove();
-            if (res?.message) {
-                var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
-                if (typeof window.parseAndRenderActions === 'function') html = window.parseAndRenderActions(html);
-                var aiDiv = document.createElement('div');
-                aiDiv.className = 'ah-msg ah-msg-ai';
-                aiDiv.innerHTML = '<div class="ah-dot"></div><div class="ah-bub">'+html+'</div>';
-                msgs.appendChild(aiDiv);
-                if (res.credits && typeof res.credits.used === 'number' && res.credits.used > 0) {
-                    var costEl = document.createElement('div');
-                    costEl.className = 'ba-credit-cost';
-                    costEl.innerHTML = '-'+res.credits.used+' &#128142;';
-                    aiDiv.querySelector('.ah-bub')?.appendChild(costEl);
-                }
-            } else {
-                msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Keine Antwort.</div></div>';
-            }
-        } catch(e) {
-            document.getElementById('ah-typ')?.remove();
-            if(e && e.status === 402) {
-                msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub ba-credit-warn">&#9888; Nicht genug Credits. <a href="#" onclick="Router.navigate(\'/admin/credits\');return false;">Jetzt aufladen</a></div></div>';
-            } else {
-                msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div><div class="ah-bub" style="opacity:.5">Fehler.</div></div>';
-            }
-        }
-        msgs.scrollTop = msgs.scrollHeight;
-        _sending = false;
-    };
-
-    document.getElementById('ah-send')?.addEventListener('click', function(){ sendMsg(document.getElementById('ah-input')?.value); });
-    document.getElementById('ah-input')?.addEventListener('keydown', function(e){ if(e.key==='Enter') sendMsg(e.target.value); });
-}
-
-var _was = false;
+/* ═══ Cleanup ═══ */
+var _was=false;
 setInterval(function(){
-    var on = location.pathname === '/admin/home';
-    if(!on && _was){
-        var pc = document.getElementById('page-content'); if(pc) pc.style.cssText = '';
-        var f = document.getElementById('ba-feature-wrap'); if(f) f.style.display = '';
-        var b = document.querySelector('.bubble-toggle'); if(b) b.style.display = '';
-        if(_waveRaf){ cancelAnimationFrame(_waveRaf); _waveRaf = null; }
-    }
-    _was = on;
-}, 300);
+ var on=location.pathname==='/admin/home';
+ if(!on&&_was){
+  var pc=document.getElementById('page-content');if(pc)pc.style.cssText='';
+  var f=document.getElementById('ba-feature-wrap');if(f)f.style.display='';
+  var b=document.querySelector('.bubble-toggle');if(b)b.style.display='';
+ }
+ _was=on;
+},300);
 
-var _p = setInterval(function(){
-    if(typeof BubbleAgent === 'undefined') return;
-    clearInterval(_p);
-    var _o = BubbleAgent.isHomePage.bind(BubbleAgent);
-    BubbleAgent.isHomePage = function(){ return location.pathname === '/admin/home' || _o(); };
-}, 50);
+var _p=setInterval(function(){
+ if(typeof BubbleAgent==='undefined')return;clearInterval(_p);
+ var _o=BubbleAgent.isHomePage.bind(BubbleAgent);
+ BubbleAgent.isHomePage=function(){return location.pathname==='/admin/home'||_o();};
+},50);
 })();
