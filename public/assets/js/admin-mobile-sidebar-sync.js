@@ -1,41 +1,49 @@
 /**
- * admin-mobile-sidebar-sync.js v1.0
- * Replaces old sidebar-nav content on mobile admin routes
- * with the same navigation items as the desktop icon rail.
- * Light theme, clean WhatsApp-style look.
+ * admin-mobile-sidebar-sync.js v2.0
+ * v2.0: Robust rewrite — injects own nav AFTER original sidebar-nav,
+ *       hides original via CSS. Polling ensures persistence.
+ *       Uses correct Icons object keys.
  */
 (function(){
 'use strict';
-if(typeof Router==='undefined'&&typeof State==='undefined')return;
+
+var SVG_PAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1.5" fill="currentColor"/><circle cx="6.5" cy="12" r="1.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2v-.09c0-.9.7-1.6 1.5-1.6.4 0 .8.2 1.1.5A2 2 0 0020 20.5 10 10 0 0012 2z"/></svg>';
+var SVG_BRAIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9.5 2a6.5 6.5 0 00-2.7 12.4L9.5 22l2.7-7.6A6.5 6.5 0 009.5 2z"/><path d="M14.5 2a6.5 6.5 0 012.7 12.4L14.5 22l-2.7-7.6A6.5 6.5 0 0114.5 2z"/></svg>';
+var SVG_PHONE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>';
+var SVG_COACH='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
+var SVG_GROUP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
 
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
  {p:'/admin/courses',i:'book',l:'Kurse'},
  {p:'/admin/landing-pages',i:'globe',l:'Landing Pages'},
- {p:'/admin/branding',i:'palette',l:'Branding'},
+ {p:'/admin/branding',i:'_pal',l:'Branding'},
  {p:'/admin/members',i:'users',l:'Members'},
  {p:'/admin/analytics',i:'chart',l:'Analytics'},
  {p:'/admin/content',i:'zap',l:'ContentFlow'},
- {p:'/admin/rag',i:'brain',l:'Wissen (RAG)'},
+ {p:'/admin/rag',i:'_brain',l:'Wissen (RAG)'},
  {p:'/admin/funnels',i:'link',l:'Funnels'},
- {p:'/admin/telephony',i:'phone',l:'KI-Telefonie'},
- {p:'/admin/coaching',i:'coach',l:'1:1 Coaching'},
- {p:'/admin/group-coaching',i:'group',l:'Gruppen Coaching'},
+ {p:'/admin/telephony',i:'_phone',l:'KI-Telefonie'},
+ {p:'/admin/coaching',i:'_coach',l:'1:1 Coaching'},
+ {p:'/admin/group-coaching',i:'_group',l:'Gruppen Coaching'},
  {p:'/admin/integrations',i:'plug',l:'Integrationen'},
  {p:'/admin/credits',i:'credit',l:'Credits'},
  {p:'/admin/referral',i:'share',l:'Affiliate'},
- {p:'/admin/settings',i:'settings',l:'Einstellungen'}
+ {p:'/admin/settings',i:'settings',l:'Einstellungen'},
+ {p:'/admin/support',i:'support',l:'Support'}
 ];
 
-function getIcon(k){
+function ico(k){
+ if(k==='_pal')return SVG_PAL;
+ if(k==='_brain')return SVG_BRAIN;
+ if(k==='_phone')return SVG_PHONE;
+ if(k==='_coach')return SVG_COACH;
+ if(k==='_group')return SVG_GROUP;
  if(typeof Icons!=='undefined'&&Icons[k])return Icons[k];
  return '';
 }
 
-function isAdmin(){
- var p=location.pathname;
- return p==='/admin'||p.startsWith('/admin/');
-}
+function isAdm(){return location.pathname==='/admin'||location.pathname.startsWith('/admin/');}
 
 function injectCSS(){
  if(document.getElementById('ams-css'))return;
@@ -49,93 +57,95 @@ function injectCSS(){
   ' body.admin-light .sidebar-footer{border-top-color:#e2e8f0!important}',
   ' body.admin-light .sidebar-footer *{color:#1e293b!important}',
   ' body.admin-light .sidebar-footer .badge{color:#fff!important}',
-  ' .ams-nav{padding:8px 0}',
-  ' .ams-item{display:flex;align-items:center;gap:12px;padding:12px 20px;',
-  '  color:#475569;font-size:15px;font-weight:500;cursor:pointer;',
-  '  border-left:3px solid transparent;transition:all .15s;min-height:44px;',
-  '  text-decoration:none}',
-  ' .ams-item:hover{background:#f8fafc;color:#1e293b}',
-  ' .ams-item.active{background:rgba(0,168,132,.06);color:#00a884;',
+  ' body.admin-light .sidebar-nav{display:none!important}',
+  ' #ams-nav{flex:1;overflow-y:auto;padding:8px 0;-webkit-overflow-scrolling:touch}',
+  ' .ams-i{display:flex;align-items:center;gap:12px;padding:11px 20px;',
+  '  color:#475569;font-size:14px;font-weight:500;cursor:pointer;',
+  '  border-left:3px solid transparent;transition:all .15s;min-height:44px}',
+  ' .ams-i:active{background:#f1f5f9}',
+  ' .ams-i.on{background:rgba(0,168,132,.06);color:#00a884;',
   '  border-left-color:#00a884;font-weight:600}',
-  ' .ams-item .icon{width:18px;height:18px;opacity:.7;flex-shrink:0}',
-  ' .ams-item.active .icon{opacity:1}',
-  ' .ams-divider{height:1px;background:#e2e8f0;margin:8px 16px}',
+  ' .ams-i .icon{width:18px;height:18px;opacity:.6;flex-shrink:0}',
+  ' .ams-i svg{width:18px;height:18px}',
+  ' .ams-i.on .icon{opacity:1}',
+  ' .ams-i.on svg{opacity:1}',
   '}'
  ].join('\n');
  document.head.appendChild(s);
 }
 
-function syncSidebar(){
+function buildNav(){
  if(window.innerWidth>768)return;
- if(!isAdmin())return;
+ if(!isAdm())return;
+ var sidebar=document.getElementById('sidebar');
+ if(!sidebar)return;
 
- var nav=document.querySelector('.sidebar-nav');
- if(!nav)return;
- if(nav.dataset.amsSynced==='1'){
-  updateActive();
-  return;
- }
- nav.dataset.amsSynced='1';
+ /* Already injected? Just update active */
+ var existing=document.getElementById('ams-nav');
+ if(existing){updateActive();return;}
+
  injectCSS();
 
  var cur=location.pathname;
- var html='<div class="ams-nav">';
+ var el=document.createElement('div');
+ el.id='ams-nav';
+
  NAV.forEach(function(n){
+  var a=document.createElement('div');
+  a.className='ams-i';
+  a.dataset.path=n.p;
   var on=(cur===n.p)||(n.p==='/admin/home'&&cur==='/admin')||(n.p!=='/admin/home'&&n.p.length>6&&cur.startsWith(n.p));
-  html+='<a class="ams-item'+(on?' active':'')+'" data-path="'+n.p+'">';
-  html+='<span class="icon">'+getIcon(n.i)+'</span>';
-  html+=n.l+'</a>';
- });
- html+='<div class="ams-divider"></div>';
- html+='<a class="ams-item" data-path="/admin/support">';
- html+='<span class="icon">'+getIcon('support')+'</span>';
- html+='Support</a>';
- html+='</div>';
-
- nav.innerHTML=html;
-
- nav.querySelectorAll('.ams-item[data-path]').forEach(function(item){
-  item.addEventListener('click',function(e){
-   e.preventDefault();
+  if(on)a.classList.add('on');
+  a.innerHTML='<span class="icon">'+ico(n.i)+'</span>'+n.l;
+  a.addEventListener('click',function(){
    if(typeof Layout!=='undefined')Layout.closeSidebar();
    setTimeout(function(){
-    if(typeof Router!=='undefined')Router.navigate(item.dataset.path);
-   },150);
+    if(typeof Router!=='undefined')Router.navigate(n.p);
+   },120);
   });
+  el.appendChild(a);
  });
+
+ /* Insert after sidebar-nav, before sidebar-footer */
+ var sn=sidebar.querySelector('.sidebar-nav');
+ if(sn)sn.after(el);
+ else sidebar.insertBefore(el,sidebar.querySelector('.sidebar-footer'));
 }
 
 function updateActive(){
  var cur=location.pathname;
- document.querySelectorAll('.ams-item[data-path]').forEach(function(item){
-  var p=item.dataset.path;
+ document.querySelectorAll('#ams-nav .ams-i').forEach(function(a){
+  var p=a.dataset.path;
   var on=(cur===p)||(p==='/admin/home'&&cur==='/admin')||(p!=='/admin/home'&&p.length>6&&cur.startsWith(p));
-  item.classList.toggle('active',on);
+  a.classList.toggle('on',on);
  });
 }
 
-function resetSidebar(){
- var nav=document.querySelector('.sidebar-nav');
- if(nav)nav.dataset.amsSynced='';
+function cleanup(){
+ var el=document.getElementById('ams-nav');
+ if(el)el.remove();
 }
 
-/* Hook into Router.resolve */
-var _poll=setInterval(function(){
- if(typeof Router==='undefined')return;
- if(Router._amsSyncHooked)return;
- Router._amsSyncHooked=true;
- clearInterval(_poll);
+/* Polling: check every 400ms, rebuild if needed */
+var _lastP='';
+setInterval(function(){
+ var p=location.pathname;
+ if(p!==_lastP){
+  _lastP=p;
+  if(isAdm())setTimeout(buildNav,80);
+  else cleanup();
+ }
+ /* Ensure nav exists on admin pages */
+ if(isAdm()&&window.innerWidth<=768&&!document.getElementById('ams-nav')){
+  buildNav();
+ }
+},400);
 
- var _orig=Router.resolve.bind(Router);
- Router.resolve=async function(){
-  await _orig();
-  setTimeout(function(){
-   if(isAdmin())syncSidebar();
-   else resetSidebar();
-  },60);
- };
-
- if(isAdmin())setTimeout(syncSidebar,100);
-},80);
+/* Initial */
+var _boot=setInterval(function(){
+ if(typeof Router==='undefined'||typeof Icons==='undefined')return;
+ clearInterval(_boot);
+ if(isAdm())setTimeout(buildNav,150);
+},100);
 
 })();
