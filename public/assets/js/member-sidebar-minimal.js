@@ -1,5 +1,6 @@
 /**
- * glulando — Member Sidebar Minimal v2.4
+ * glulando — Member Sidebar Minimal v2.5
+ * v2.5: /profile immer sichtbar (Member-Profil)
  * v2.4: /challenges, /community-faq, /peer-reviews (Community Intelligence)
  * v2.3: /member/habits immer sichtbar (Accountability Tracker)
  * v2.2: /spaces immer sichtbar (Community Spaces)
@@ -16,7 +17,7 @@ const _memberMinInterval = setInterval(() => {
 
     // Immer sichtbar
     const alwaysShow = ['/dashboard', '/chat', '/messages', '/spaces', '/member/habits',
-        '/challenges', '/community-faq', '/peer-reviews'];
+        '/challenges', '/community-faq', '/peer-reviews', '/profile'];
 
     // Feature-abhaengig
     const featureMap = {
