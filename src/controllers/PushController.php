@@ -54,22 +54,18 @@ class PushController
             'icon'  => $data['icon']  ?? $iconFallback,
         ];
 
-        // Grosses Bild (URL zu JPG/PNG, ideal 1350x900px / 2:1)
         if (!empty($data['image'])) {
             $payload['image'] = $data['image'];
         }
 
-        // Action-Buttons: [{action: "view", title: "Ansehen"}, ...]
         if (!empty($data['actions']) && is_array($data['actions'])) {
             $payload['actions'] = array_slice($data['actions'], 0, 2);
         }
 
-        // URLs pro Action: {"view": "/courses/5", "later": "/dashboard"}
         if (!empty($data['actionUrls']) && is_array($data['actionUrls'])) {
             $payload['actionUrls'] = $data['actionUrls'];
         }
 
-        // Tag fuer Gruppierung (gleicher Tag = ersetzt vorherige)
         if (!empty($data['tag'])) {
             $payload['tag'] = $data['tag'];
         }
@@ -179,5 +175,55 @@ class PushController
         $total = $row ? (is_array($row) ? (int)$row['cnt'] : (int)$row->cnt) : 0;
 
         echo json_encode(['subscribers' => $total]);
+    }
+
+    /**
+     * POST /api/v1/push/invite-notify
+     * Member sendet Push-Gruppeneinladung an ein anderes Mitglied
+     */
+    public function inviteNotify(array $params = []): void
+    {
+        $senderId = $this->authUserId();
+        $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
+
+        if (!$senderId || !$webappId) {
+            http_response_code(401);
+            echo json_encode(['error' => 'Nicht autorisiert']);
+            return;
+        }
+
+        $data       = json_decode(file_get_contents('php://input'), true) ?? [];
+        $targetId   = (int)($data['user_id']     ?? 0);
+        $roomName   = trim($data['room_name']    ?? 'Gruppe');
+        $inviteLink = trim($data['invite_link']  ?? '/dashboard');
+        $senderName = trim($data['sender_name']  ?? 'Jemand');
+
+        if (!$targetId || $targetId === $senderId) {
+            http_response_code(400);
+            echo json_encode(['error' => 'Ungueltige user_id']);
+            return;
+        }
+
+        // Zieluser muss zum gleichen Tenant gehoeren
+        $db  = Database::getInstance();
+        $tid = (int)(($GLOBALS['auth_user']->tid ?? 0));
+        $ok  = $db->queryOne("SELECT id FROM users WHERE id = ? AND tenant_id = ?", [$targetId, $tid]);
+        if (!$ok) {
+            http_response_code(404);
+            echo json_encode(['error' => 'Benutzer nicht gefunden']);
+            return;
+        }
+
+        $payload = $this->buildPayload([
+            'title'      => $senderName . ' laedt dich ein',
+            'body'       => 'Du wurdest in die Gruppe "' . $roomName . '" eingeladen!',
+            'url'        => $inviteLink,
+            'tag'        => 'group-invite-' . $targetId,
+            'actions'    => [['action' => 'join', 'title' => 'Beitreten']],
+            'actionUrls' => ['join' => $inviteLink],
+        ], [], $webappId);
+
+        $result = $this->push->sendToUser($targetId, $webappId, $payload);
+        echo json_encode($result);
     }
 }
