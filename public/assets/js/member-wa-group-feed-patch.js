@@ -1,7 +1,7 @@
 /**
- * member-wa-group-feed-patch.js v2.0
- * Gruppen zeigen NUR Feed (Community-Style) — kein Chat, kein Tab
- * Selbes Layout wie Community Feed: Composer + Post-Karten + Like/Kommentar
+ * member-wa-group-feed-patch.js v2.1
+ * v2.1: + Video-Upload, Video-Rendering in Posts, media-type detect
+ * v2.0: Gruppen zeigen NUR Feed — kein Chat, kein Tab
  */
 (function(){
 var _patched=false,_activeRoom=null;
@@ -38,9 +38,7 @@ function tryPatch(){
  };
 
  WaContent.reloadCurrent=function(){
-  if(_activeRoom&&_activeRoom.type==='room'){
-   loadGroupFeed(_activeRoom.raw.id);
-  }
+  if(_activeRoom&&_activeRoom.type==='room') loadGroupFeed(_activeRoom.raw.id);
  };
  return true;
 }
@@ -70,7 +68,7 @@ function injectInfoBtn(item){
  });
 }
 
-// ── Feed laden ──
+// ── Feed ──
 var _gfPage=1;
 async function loadGroupFeed(roomId){
  var el=document.getElementById('wgf-feed');if(!el)return;
@@ -78,15 +76,21 @@ async function loadGroupFeed(roomId){
  el.innerHTML=
   '<div class="wgf-composer">'+
    '<textarea class="form-textarea" id="wgf-txt" placeholder="Was beschaeftigt dich gerade?" rows="3" style="resize:vertical;"></textarea>'+
-   '<div id="wgf-img-prev" style="display:none;margin-top:10px;position:relative;">'+
-    '<img id="wgf-prev-src" style="max-height:180px;border-radius:8px;">'+
-    '<button class="btn btn-ghost btn-sm" id="wgf-rm-img" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:26px;height:26px;padding:0;">&#10005;</button>'+
+   '<div id="wgf-media-prev" style="display:none;margin-top:10px;position:relative;">'+
+    '<div id="wgf-prev-content"></div>'+
+    '<button class="btn btn-ghost btn-sm" id="wgf-rm-media" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:26px;height:26px;padding:0;">&#10005;</button>'+
    '</div>'+
    '<div class="flex justify-between items-center mt-3">'+
-    '<label class="btn btn-ghost btn-sm" style="cursor:pointer">'+
-     '&#128444;&#65039; Bild'+
-     '<input type="file" id="wgf-img" accept="image/*" style="display:none;">'+
-    '</label>'+
+    '<div class="flex gap-2">'+
+     '<label class="btn btn-ghost btn-sm wgf-upload-btn" style="cursor:pointer" title="Bild anhaengen">'+
+      '&#128444;&#65039; Bild'+
+      '<input type="file" id="wgf-img" accept="image/*" style="display:none;">'+
+     '</label>'+
+     '<label class="btn btn-ghost btn-sm wgf-upload-btn" style="cursor:pointer" title="Video anhaengen">'+
+      '&#127910; Video'+
+      '<input type="file" id="wgf-vid" accept="video/mp4,video/webm" style="display:none;">'+
+     '</label>'+
+    '</div>'+
     '<div class="flex gap-2 items-center">'+
      '<span class="text-sm text-muted" id="wgf-chars">0/5000</span>'+
      '<button class="btn btn-primary btn-sm" id="wgf-post">Posten</button>'+
@@ -98,48 +102,77 @@ async function loadGroupFeed(roomId){
    '<button class="btn btn-ghost btn-sm" id="wgf-load-more">Mehr laden</button>'+
   '</div>';
 
- var mediaUrl=null;
+ var mediaUrl=null,mediaType='none';
 
- // Char count
  document.getElementById('wgf-txt')?.addEventListener('input',function(e){
   document.getElementById('wgf-chars').textContent=e.target.value.length+'/5000';
  });
 
- // Image upload
+ // ── Bild-Upload ──
  document.getElementById('wgf-img')?.addEventListener('change',async function(e){
   var f=e.target.files[0];if(!f)return;
-  if(f.size>5*1024*1024){Toast.error('Max 5 MB');return;}
-  var fd=new FormData();fd.append('file',f);fd.append('purpose','post');
-  Toast.info('Bild wird hochgeladen...');
-  try{
-   var r=await fetch(API.base+'/upload/image',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
-   var d=await r.json();
-   if(r.ok&&d.data?.url){
-    mediaUrl=d.data.url;
-    document.getElementById('wgf-prev-src').src=mediaUrl;
-    document.getElementById('wgf-img-prev').style.display='block';
-   } else Toast.error('Upload fehlgeschlagen');
-  }catch(err){Toast.error('Fehler');}
+  if(f.size>5*1024*1024){Toast.error('Bild max 5 MB');return;}
+  await doUpload(f,'image');
   e.target.value='';
  });
 
- document.getElementById('wgf-rm-img')?.addEventListener('click',function(){
-  mediaUrl=null;document.getElementById('wgf-img-prev').style.display='none';
+ // ── Video-Upload ──
+ document.getElementById('wgf-vid')?.addEventListener('change',async function(e){
+  var f=e.target.files[0];if(!f)return;
+  if(f.size>100*1024*1024){Toast.error('Video max 100 MB');return;}
+  await doUpload(f,'video');
+  e.target.value='';
  });
 
- // Submit
+ async function doUpload(f,type){
+  var fd=new FormData();fd.append('file',f);fd.append('purpose','post');fd.append('type',type);
+  var label=type==='video'?'Video':'Bild';
+  Toast.info(label+' wird hochgeladen...');
+  try{
+   var ep=type==='video'?'/upload/media':'/upload/image';
+   var r=await fetch(API.base+ep,{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
+   var d=await r.json();
+   if(r.ok&&d.data?.url){
+    mediaUrl=d.data.url;
+    mediaType=type;
+    showMediaPreview(mediaUrl,mediaType);
+    Toast.success(label+' bereit!');
+   } else Toast.error('Upload fehlgeschlagen');
+  }catch(err){Toast.error('Upload-Fehler');}
+ }
+
+ function showMediaPreview(url,type){
+  var prev=document.getElementById('wgf-prev-content');
+  if(!prev)return;
+  if(type==='video'){
+   prev.innerHTML='<video src="'+H.esc(url)+'" style="max-height:180px;border-radius:8px;max-width:100%;" controls></video>';
+  } else {
+   prev.innerHTML='<img src="'+H.esc(url)+'" style="max-height:180px;border-radius:8px;">';
+  }
+  document.getElementById('wgf-media-prev').style.display='block';
+ }
+
+ document.getElementById('wgf-rm-media')?.addEventListener('click',function(){
+  mediaUrl=null;mediaType='none';
+  document.getElementById('wgf-media-prev').style.display='none';
+  document.getElementById('wgf-prev-content').innerHTML='';
+ });
+
+ // ── Submit ──
  document.getElementById('wgf-post')?.addEventListener('click',async function(){
   var txt=document.getElementById('wgf-txt')?.value?.trim();
   if(!txt&&!mediaUrl){Toast.error('Beitrag darf nicht leer sein');return;}
   this.disabled=true;this.textContent='Wird gepostet...';
   var body={content:txt};
-  if(mediaUrl){body.media_url=mediaUrl;body.media_type='image';}
+  if(mediaUrl){body.media_url=mediaUrl;body.media_type=mediaType;}
   var res=await API.post('/chat-rooms/'+roomId+'/feed',body);
   if(res){
    Toast.success('Gepostet!');
    document.getElementById('wgf-txt').value='';
    document.getElementById('wgf-chars').textContent='0/5000';
-   mediaUrl=null;document.getElementById('wgf-img-prev').style.display='none';
+   mediaUrl=null;mediaType='none';
+   document.getElementById('wgf-media-prev').style.display='none';
+   document.getElementById('wgf-prev-content').innerHTML='';
    _gfPage=1;await fetchFeed(roomId);
   }
   this.disabled=false;this.textContent='Posten';
@@ -175,6 +208,8 @@ function renderPost(p){
  var media='';
  if(p.media_url&&p.media_type==='image'){
   media='<div style="margin:12px 0;"><img src="'+H.esc(p.media_url)+'" style="max-width:100%;max-height:400px;border-radius:8px;cursor:pointer;" onclick="window.open(\''+H.esc(p.media_url)+'\',\'_blank\')" loading="lazy"></div>';
+ } else if(p.media_url&&p.media_type==='video'){
+  media='<div style="margin:12px 0;"><video src="'+H.esc(p.media_url)+'" controls style="max-width:100%;max-height:400px;border-radius:8px;"></video></div>';
  }
  var likeIcon=p.liked_by_me?'&#10084;&#65039;':'&#128420;';
  var acts='';
@@ -182,7 +217,6 @@ function renderPost(p){
   acts='<button class="btn btn-ghost btn-sm wgf-edit" data-id="'+p.id+'">&#9999;&#65039;</button>'+
        '<button class="btn btn-ghost btn-sm wgf-del" data-id="'+p.id+'">&#128465;&#65039;</button>';
  }
-
  return '<div class="wgf-post" data-post-id="'+p.id+'">'+
   '<div class="flex items-center gap-3 mb-3">'+
    '<div class="avatar" style="width:40px;height:40px;font-size:16px;flex-shrink:0;">'+init+'</div>'+
@@ -211,10 +245,8 @@ function bindFeedEvents(ct,roomId){
  });
  ct.querySelectorAll('.wgf-edit').forEach(function(b){
   b.onclick=async function(){
-   var card=b.closest('.wgf-post');
-   var textEl=card?.querySelector('.wgf-post-text');
-   if(!textEl)return;
-   var old=textEl.textContent;
+   var card=b.closest('.wgf-post');var textEl=card?.querySelector('.wgf-post-text');
+   if(!textEl)return;var old=textEl.textContent;
    var nw=prompt('Post bearbeiten:',old);
    if(nw!==null&&nw.trim()!==old){
     await API.patch('/posts/'+b.dataset.id,{content:nw.trim()});
@@ -246,27 +278,20 @@ function bindFeedEvents(ct,roomId){
      '<input class="form-input" style="flex:1;" placeholder="Kommentar schreiben..." id="wgf-ci-'+b.dataset.id+'">'+
      '<button class="btn btn-primary btn-sm wgf-sc" data-id="'+b.dataset.id+'">Senden</button>'+
     '</div>';
-
    sec.querySelector('.wgf-sc')?.addEventListener('click',async function(){
     var inp=document.getElementById('wgf-ci-'+b.dataset.id);
-    if(!inp?.value?.trim())return;
-    inp.disabled=true;
+    if(!inp?.value?.trim())return;inp.disabled=true;
     await API.post('/posts/'+b.dataset.id+'/comments',{content:inp.value.trim()});
-    Toast.success('Kommentar gesendet!');
-    inp.value='';inp.disabled=false;
-    sec.style.display='none';
-    setTimeout(function(){b.onclick();},100);
-    fetchFeed(roomId);
+    Toast.success('Kommentar gesendet!');inp.value='';inp.disabled=false;
+    sec.style.display='none';setTimeout(function(){b.onclick();},100);fetchFeed(roomId);
    });
    var ci=document.getElementById('wgf-ci-'+b.dataset.id);
    if(ci)ci.onkeydown=function(e){if(e.key==='Enter')sec.querySelector('.wgf-sc')?.click();};
    sec.querySelectorAll('.wgf-dc').forEach(function(d){
     d.onclick=async function(){
      if(!confirm('Kommentar loeschen?'))return;
-     await API.del('/comments/'+d.dataset.cid);
-     Toast.success('Geloescht');sec.style.display='none';
-     setTimeout(function(){b.onclick();},100);
-     fetchFeed(roomId);
+     await API.del('/comments/'+d.dataset.cid);Toast.success('Geloescht');
+     sec.style.display='none';setTimeout(function(){b.onclick();},100);fetchFeed(roomId);
     };
    });
   };
@@ -280,6 +305,7 @@ function injectCSS(){
   '#wgf-feed{scrollbar-width:thin}'+
   '.wgf-composer{background:var(--bg-card,#fff);border:1px solid var(--border,#e9edef);border-radius:12px;padding:16px;margin-bottom:4px}'+
   '.wgf-composer textarea{min-height:70px;border-radius:8px}'+
+  '.wgf-upload-btn{font-size:13px;gap:4px}'+
   '.wgf-post{background:var(--bg-card,#fff);border:1px solid var(--border,#e9edef);border-radius:12px;padding:16px;margin-bottom:12px}'+
   '.wgf-post-text{white-space:pre-wrap;word-break:break-word;line-height:1.5}'+
   '.wgf-post-actions{display:flex;gap:12px;margin-top:12px;border-top:1px solid var(--border,#e9edef);padding-top:12px}'+
