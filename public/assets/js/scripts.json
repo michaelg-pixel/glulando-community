@@ -1,5 +1,5 @@
 {
-  "version": "20260327-v728",
+  "version": "20260327-v729",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
@@ -65,6 +65,7 @@
     "community-emoji-picker.js",
     "member-chat-rooms.js",
     "member-chat-rooms-create.js",
+    "member-chat-rooms-create-patch.js",
     "member-chat-rooms-delete.js",
     "member-chat-rooms-feed.js",
     "member-chat-rooms-fix.js",
