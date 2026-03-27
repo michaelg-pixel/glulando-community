@@ -1,5 +1,6 @@
 /**
- * admin-layout-rail.js v1.1
+ * admin-layout-rail.js v1.2
+ * v1.2: FIX contentflow -> content, telephony -> settings
  * v1.1: +KI-Telefonie, 1:1 Coaching, Gruppen Coaching
  * Icon Rail sidebar on ALL /admin routes
  * Forces light mode, hides default sidebar on desktop
@@ -12,7 +13,7 @@ var SVG_PAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 var SVG_BRAIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9.5 2a6.5 6.5 0 00-2.7 12.4L9.5 22l2.7-7.6A6.5 6.5 0 009.5 2z"/><path d="M14.5 2a6.5 6.5 0 012.7 12.4L14.5 22l-2.7-7.6A6.5 6.5 0 0114.5 2z"/></svg>';
 var SVG_PHONE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>';
 var SVG_COACH='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
-var SVG_GROUP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/><circle cx="9" cy="7" r="4"/></svg>';
+var SVG_GROUP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
 
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
@@ -21,7 +22,7 @@ var NAV=[
  {p:'/admin/branding',i:'_pal',l:'Branding'},
  {p:'/admin/members',i:'users',l:'Members'},
  {p:'/admin/analytics',i:'chart',l:'Analytics'},
- {p:'/admin/contentflow',i:'zap',l:'ContentFlow'},
+ {p:'/admin/content',i:'zap',l:'ContentFlow'},
  {p:'/admin/rag',i:'_brain',l:'Wissen'},
  {p:'/admin/funnels',i:'link',l:'Funnels'},
  {p:'/admin/telephony',i:'_phone',l:'KI-Telefonie'},
@@ -82,6 +83,13 @@ function injectCSS(){
   'body.admin-light .btn{color:#334155}',
   'body.admin-light #logout-btn{color:#64748b}',
   'body.admin-light #logout-btn .icon svg{stroke:#64748b}',
+  '/* Light mode for cards, tables, inputs */',
+  'body.admin-light .card{background:#fff!important;border-color:#e2e8f0!important;color:#1e293b!important}',
+  'body.admin-light .form-input,body.admin-light .form-select,body.admin-light .form-textarea{background:#fff!important;border-color:#e2e8f0!important;color:#1e293b!important}',
+  'body.admin-light .kpi-card{background:#fff!important}',
+  'body.admin-light .modal{background:#fff!important;color:#1e293b!important}',
+  'body.admin-light .empty-state{color:#64748b!important}',
+  'body.admin-light .auth-page{background:#f0f2f5!important}',
   '/* Hide old community panel + widget band */',
   'body.admin-light #ah-community-panel{display:none!important}',
   'body.admin-light #bw-grid-wrap{display:none!important}',
@@ -147,4 +155,16 @@ function hook(){
 var poll=setInterval(function(){
  if(hook()){clearInterval(poll);if(isA())setTimeout(injectRail,50);}
 },80);
+
+/* ═══ Telephony redirect: /admin/telephony -> /admin/settings (telephony tab) ═══ */
+var _tw=setInterval(function(){
+ if(typeof Router==='undefined')return;clearInterval(_tw);
+ Router.add('/admin/telephony',function(){
+  Router.navigate('/admin/settings');
+  setTimeout(function(){
+   var tab=document.querySelector('[data-tab="telephony"]');
+   if(tab)tab.click();
+  },600);
+ },{auth:true,admin:true});
+},100);
 })();
