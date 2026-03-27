@@ -1,6 +1,7 @@
 /**
- * member-wa-group-feed-patch.js v2.1
- * v2.1: + Video-Upload, Video-Rendering in Posts, media-type detect
+ * member-wa-group-feed-patch.js v2.2
+ * v2.2: Umlaut-Fix via JS Unicode-Escapes
+ * v2.1: + Video-Upload, Video-Rendering in Posts
  * v2.0: Gruppen zeigen NUR Feed — kein Chat, kein Tab
  */
 (function(){
@@ -75,18 +76,18 @@ async function loadGroupFeed(roomId){
  _gfPage=1;
  el.innerHTML=
   '<div class="wgf-composer">'+
-   '<textarea class="form-textarea" id="wgf-txt" placeholder="Was beschaeftigt dich gerade?" rows="3" style="resize:vertical;"></textarea>'+
+   '<textarea class="form-textarea" id="wgf-txt" placeholder="Was besch\u00e4ftigt dich gerade?" rows="3" style="resize:vertical;"></textarea>'+
    '<div id="wgf-media-prev" style="display:none;margin-top:10px;position:relative;">'+
     '<div id="wgf-prev-content"></div>'+
     '<button class="btn btn-ghost btn-sm" id="wgf-rm-media" style="position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:26px;height:26px;padding:0;">&#10005;</button>'+
    '</div>'+
    '<div class="flex justify-between items-center mt-3">'+
     '<div class="flex gap-2">'+
-     '<label class="btn btn-ghost btn-sm wgf-upload-btn" style="cursor:pointer" title="Bild anhaengen">'+
+     '<label class="btn btn-ghost btn-sm wgf-upload-btn" style="cursor:pointer" title="Bild anh\u00e4ngen">'+
       '&#128444;&#65039; Bild'+
       '<input type="file" id="wgf-img" accept="image/*" style="display:none;">'+
      '</label>'+
-     '<label class="btn btn-ghost btn-sm wgf-upload-btn" style="cursor:pointer" title="Video anhaengen">'+
+     '<label class="btn btn-ghost btn-sm wgf-upload-btn" style="cursor:pointer" title="Video anh\u00e4ngen">'+
       '&#127910; Video'+
       '<input type="file" id="wgf-vid" accept="video/mp4,video/webm" style="display:none;">'+
      '</label>'+
@@ -108,7 +109,6 @@ async function loadGroupFeed(roomId){
   document.getElementById('wgf-chars').textContent=e.target.value.length+'/5000';
  });
 
- // ── Bild-Upload ──
  document.getElementById('wgf-img')?.addEventListener('change',async function(e){
   var f=e.target.files[0];if(!f)return;
   if(f.size>5*1024*1024){Toast.error('Bild max 5 MB');return;}
@@ -116,7 +116,6 @@ async function loadGroupFeed(roomId){
   e.target.value='';
  });
 
- // ── Video-Upload ──
  document.getElementById('wgf-vid')?.addEventListener('change',async function(e){
   var f=e.target.files[0];if(!f)return;
   if(f.size>100*1024*1024){Toast.error('Video max 100 MB');return;}
@@ -158,7 +157,6 @@ async function loadGroupFeed(roomId){
   document.getElementById('wgf-prev-content').innerHTML='';
  });
 
- // ── Submit ──
  document.getElementById('wgf-post')?.addEventListener('click',async function(){
   var txt=document.getElementById('wgf-txt')?.value?.trim();
   if(!txt&&!mediaUrl){Toast.error('Beitrag darf nicht leer sein');return;}
@@ -190,7 +188,7 @@ async function fetchFeed(roomId,append){
  if(!append)list.innerHTML='<div class="wgf-skeleton"></div>';
  var data=await API.get('/chat-rooms/'+roomId+'/feed?page='+_gfPage+'&limit=20');
  if(!data?.posts?.length&&!append){
-  list.innerHTML='<div class="wgf-empty"><div style="font-size:40px;margin-bottom:8px">&#128221;</div><div>Noch keine Beitraege</div><div class="text-sm text-muted" style="margin-top:4px">Starte die Diskussion mit dem ersten Post!</div></div>';
+  list.innerHTML='<div class="wgf-empty"><div style="font-size:40px;margin-bottom:8px">&#128221;</div><div>Noch keine Beitr\u00e4ge</div><div class="text-sm text-muted" style="margin-top:4px">Starte die Diskussion mit dem ersten Post!</div></div>';
   var m=document.getElementById('wgf-more');if(m)m.style.display='none';return;
  }
  var html=(data.posts||[]).map(renderPost).join('');
@@ -241,7 +239,7 @@ function bindFeedEvents(ct,roomId){
   b.onclick=async function(){await API.post('/posts/'+b.dataset.id+'/like');fetchFeed(roomId);};
  });
  ct.querySelectorAll('.wgf-del').forEach(function(b){
-  b.onclick=async function(){if(!confirm('Post wirklich loeschen?'))return;await API.del('/posts/'+b.dataset.id);Toast.success('Geloescht');fetchFeed(roomId);};
+  b.onclick=async function(){if(!confirm('Post wirklich l\u00f6schen?'))return;await API.del('/posts/'+b.dataset.id);Toast.success('Gel\u00f6scht');fetchFeed(roomId);};
  });
  ct.querySelectorAll('.wgf-edit').forEach(function(b){
   b.onclick=async function(){
@@ -289,8 +287,8 @@ function bindFeedEvents(ct,roomId){
    if(ci)ci.onkeydown=function(e){if(e.key==='Enter')sec.querySelector('.wgf-sc')?.click();};
    sec.querySelectorAll('.wgf-dc').forEach(function(d){
     d.onclick=async function(){
-     if(!confirm('Kommentar loeschen?'))return;
-     await API.del('/comments/'+d.dataset.cid);Toast.success('Geloescht');
+     if(!confirm('Kommentar l\u00f6schen?'))return;
+     await API.del('/comments/'+d.dataset.cid);Toast.success('Gel\u00f6scht');
      sec.style.display='none';setTimeout(function(){b.onclick();},100);fetchFeed(roomId);
     };
    });
