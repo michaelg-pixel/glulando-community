@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — File Upload Controller v2.4
+ * glulando.de — File Upload Controller v2.5
+ * v2.5: + deleteAllMedia (alle Medien eines Users loeschen)
  * v2.4: + document types (PDF, DOC), + my-media endpoint, + delete media
  */
 
@@ -142,6 +143,45 @@ class UploadController
 
         $this->db->execute("DELETE FROM user_media WHERE id = ?", [$id]);
         Response::success(null, 'Geloescht.');
+    }
+
+    /**
+     * DELETE /upload/media/all
+     * Loescht alle Medien des eingeloggten Users (optional gefiltert nach type)
+     */
+    public function deleteAllMedia(array $params = []): void
+    {
+        $userId = $this->getUserId();
+        if (!$userId) { Response::error('Nicht autorisiert.', 401); return; }
+        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+
+        $data = json_decode(file_get_contents('php://input'), true) ?? [];
+        $type = trim($data['type'] ?? ''); // optional: 'image', 'video', 'document' — leer = alle
+
+        // Alle betroffenen Eintraege laden (nur eigene, nur diese WebApp)
+        $where = 'user_id = ? AND webapp_id = ?';
+        $binds = [$userId, $wid];
+        if ($type && in_array($type, ['image', 'video', 'voice', 'document'])) {
+            $where .= ' AND type = ?';
+            $binds[] = $type;
+        }
+
+        $rows = $this->db->query("SELECT id, url FROM user_media WHERE {$where}", $binds);
+
+        $deleted = 0;
+        foreach ($rows as $m) {
+            $url = is_object($m) ? $m->url : ($m['url'] ?? '');
+            $id  = is_object($m) ? $m->id  : ($m['id']  ?? 0);
+            // Datei loeschen wenn lokal gespeichert
+            if (str_starts_with($url, '/uploads/')) {
+                $path = $_SERVER['DOCUMENT_ROOT'] . $url;
+                if (file_exists($path)) unlink($path);
+            }
+            $this->db->execute("DELETE FROM user_media WHERE id = ?", [$id]);
+            $deleted++;
+        }
+
+        Response::success(['deleted' => $deleted], $deleted . ' Medium/Medien geloescht.');
     }
 
     private function storeFile(array $file, int $webappId, string $purpose): array
