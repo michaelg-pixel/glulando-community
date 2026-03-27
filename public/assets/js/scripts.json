@@ -1,5 +1,5 @@
 {
-  "version": "20260327-v737",
+  "version": "20260327-v738",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
@@ -216,6 +216,7 @@
     "admin-home-community-switch.js",
     "admin-home-community-mobile.js",
     "admin-home-autopost-widget.js",
+    "admin-home-mobile-autopost-hide.js",
     "admin-agent-tools.js",
     "admin-ai-generator.js",
     "admin-ai-integration.js",
