@@ -1,5 +1,6 @@
 /**
- * glulando — Member Sidebar Minimal v2.5
+ * glulando — Member Sidebar Minimal v2.6
+ * v2.6: /credits entfernt — Members kaufen keine Credits mehr
  * v2.5: /profile immer sichtbar (Member-Profil)
  * v2.4: /challenges, /community-faq, /peer-reviews (Community Intelligence)
  * v2.3: /member/habits immer sichtbar (Accountability Tracker)
@@ -19,7 +20,7 @@ const _memberMinInterval = setInterval(() => {
     const alwaysShow = ['/dashboard', '/chat', '/messages', '/spaces', '/member/habits',
         '/challenges', '/community-faq', '/peer-reviews', '/profile'];
 
-    // Feature-abhaengig
+    // Feature-abhaengig (Credits entfernt — Members zahlen keine Credits)
     const featureMap = {
         '/feed':           'community',
         '/courses':        'courses',
@@ -28,7 +29,6 @@ const _memberMinInterval = setInterval(() => {
         '/crm':            'smart_crm',
         '/affiliate':      'affiliate',
         '/booking':        'smart_booking',
-        '/credits':        'member_credits',
         '/support':        'member_support',
         '/rewards':        'gamification',
         '/coaching':       'coaching_1on1',
