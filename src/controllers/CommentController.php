@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Comment Controller v1.4
+ * glulando.de — Comment Controller v1.5
+ * v1.5: + media_url / media_type Support (Bild, Video, Dokument in Kommentaren)
  * v1.4: Duplikat-Schutz (gleicher User, Post, Content innerhalb 5 Sek)
- * v1.3: Queue-basiert mit Verzoegerung statt synchron + Space-Config Support
  */
 
 namespace Glulando\Controllers;
@@ -30,7 +30,12 @@ class CommentController
         if (!$post) { Response::error('Post nicht gefunden.', 404); }
 
         $content = trim($input['content'] ?? '');
-        if (empty($content)) { Response::error('Kommentar darf nicht leer sein.', 422); }
+        $mediaUrl = $input['media_url'] ?? null;
+        $mediaType = $input['media_type'] ?? 'none';
+        if (!in_array($mediaType, ['image', 'video', 'document', 'none'])) $mediaType = 'none';
+        if ($mediaType !== 'none' && empty($mediaUrl)) $mediaType = 'none';
+
+        if (empty($content) && empty($mediaUrl)) { Response::error('Kommentar darf nicht leer sein.', 422); }
         if (mb_strlen($content) > self::MAX_COMMENT_LENGTH) { Response::error('Max ' . self::MAX_COMMENT_LENGTH . ' Zeichen.', 422); }
 
         $parentId = !empty($input['parent_id']) ? (int) $input['parent_id'] : null;
@@ -39,37 +44,31 @@ class CommentController
             if (!$parentExists) { Response::error('Eltern-Kommentar nicht gefunden.', 404); }
         }
 
-        // v1.4: Duplikat-Check — gleicher User, Post, Content innerhalb 5 Sekunden
-        $dup = $this->db->queryOne(
-            "SELECT id FROM comments WHERE post_id = ? AND user_id = ? AND content = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 SECOND) LIMIT 1",
-            [$postId, $user->sub, $content]
-        );
-        if ($dup) {
-            // Duplikat — bestehenden Kommentar zurueckgeben statt neuen erstellen
-            $comment = $this->db->queryOne(
-                "SELECT c.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
-                 FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id = ?", [$dup->id]
+        // v1.4: Duplikat-Check
+        if (!empty($content)) {
+            $dup = $this->db->queryOne(
+                "SELECT id FROM comments WHERE post_id = ? AND user_id = ? AND content = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 SECOND) LIMIT 1",
+                [$postId, $user->sub, $content]
             );
-            Response::success([
-                'comment' => [
-                    'id' => $comment->id, 'parent_id' => $comment->parent_id,
-                    'content' => $comment->content, 'is_mine' => true,
-                    'author' => ['id' => $comment->user_id, 'name' => $comment->author_name,
-                        'avatar' => $comment->author_avatar, 'role' => $comment->author_role],
-                    'created_at' => $comment->created_at,
-                ],
-                'ai_queued' => false, 'duplicate' => true,
-            ], 'Kommentar bereits vorhanden', 200);
-            return;
+            if ($dup) {
+                $comment = $this->db->queryOne(
+                    "SELECT c.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
+                     FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id = ?", [$dup->id]
+                );
+                Response::success([
+                    'comment' => $this->formatComment($comment, $user->sub),
+                    'ai_queued' => false, 'duplicate' => true,
+                ], 'Kommentar bereits vorhanden', 200);
+                return;
+            }
         }
 
         $commentId = $this->db->insert(
-            "INSERT INTO comments (post_id, user_id, parent_id, content, created_at) VALUES (?, ?, ?, ?, NOW())",
-            [$postId, $user->sub, $parentId, $content]
+            "INSERT INTO comments (post_id, user_id, parent_id, content, media_url, media_type, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())",
+            [$postId, $user->sub, $parentId, $content ?: '', $mediaUrl, $mediaType]
         );
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$postId]);
 
-        // Auto-Reply Queue (verzoegert, Cron verarbeitet)
         $aiQueued = $this->queueAutoReply($webapp->id, $postId, $commentId, (int)$user->sub, $content, $post->space_id);
 
         $comment = $this->db->queryOne(
@@ -78,13 +77,7 @@ class CommentController
         );
 
         Response::success([
-            'comment' => [
-                'id' => $comment->id, 'parent_id' => $comment->parent_id,
-                'content' => $comment->content, 'is_mine' => true,
-                'author' => ['id' => $comment->user_id, 'name' => $comment->author_name,
-                    'avatar' => $comment->author_avatar, 'role' => $comment->author_role],
-                'created_at' => $comment->created_at,
-            ],
+            'comment' => $this->formatComment($comment, $user->sub),
             'ai_queued' => $aiQueued,
         ], 'Kommentar erstellt', 201);
     }
@@ -123,6 +116,22 @@ class CommentController
         Response::success(null, 'Kommentar geloescht.');
     }
 
+    private function formatComment(object $c, int $currentUserId): array
+    {
+        return [
+            'id' => $c->id, 'parent_id' => $c->parent_id,
+            'content' => $c->content,
+            'media_url' => $c->media_url ?? null,
+            'media_type' => $c->media_type ?? 'none',
+            'is_mine' => (int) $c->user_id === $currentUserId,
+            'author' => [
+                'id' => $c->user_id, 'name' => $c->author_name,
+                'avatar' => $c->author_avatar ?? null, 'role' => $c->author_role
+            ],
+            'created_at' => $c->created_at,
+        ];
+    }
+
     private function queueAutoReply(int $webappId, int $postId, int $commentId, int $userId, string $content, ?int $spaceId): bool
     {
         try {
@@ -157,14 +166,11 @@ class CommentController
             );
             if (($todayCount->cnt ?? 0) >= $maxPerDay) return false;
             if ($delayMin < 1) $delayMin = 2;
-
-            // v1.4: Duplikat-Queue verhindern (gleicher Comment darf nicht 2x queued werden)
             $queueDup = $this->db->queryOne(
                 "SELECT id FROM comment_auto_reply_queue WHERE comment_id = ? AND status = 'pending'",
                 [$commentId]
             );
             if ($queueDup) return true;
-
             $this->db->insert(
                 "INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, ?, ?, ?, ?, 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
                 [$webappId, $commentId, $postId, $userId, $reason, $delayMin]
