@@ -1,38 +1,63 @@
 /**
- * glulando — Missing Routes Patch v1.1
- * 04.03.2026
+ * glulando — Missing Routes Patch v1.2
+ * v1.2: PageProfile — Avatar-Upload statt URL-Textfeld
  * v1.1: PageCourses Override — Thumbnail-Karten, Zugangs-Status, Kauf-Links
  * v1.0: Profile, Webinar-Liste, VSL public, Audit-Log
  */
 
 // ═══════════════════════════════════════════════════
-// 1. PROFIL-SEITE (/profile)
+// 1. PROFIL-SEITE (/profile) — v1.2: Avatar-Upload
 // ═══════════════════════════════════════════════════
 async function PageProfile(_, el) {
     Layout.setTitle('Mein Profil');
     const u = State.user;
+    const hasAvatar = !!(u?.avatar_url && u.avatar_url.length > 4);
+
     el.innerHTML = `
     <div style="max-width:640px;margin:0 auto;padding:24px 16px;">
         <h1 style="font-size:22px;margin:0 0 24px;">👤 Mein Profil</h1>
+
+        <!-- Karte 1: Avatar + Basisfelder -->
         <div class="card" style="margin-bottom:16px;">
             <div class="card-body">
-                <div style="display:flex;align-items:center;gap:16px;margin-bottom:24px;">
-                    <div class="avatar" style="width:56px;height:56px;font-size:22px;flex-shrink:0;">${H.initials(u)}</div>
-                    <div>
-                        <div style="font-size:18px;font-weight:700;">${H.esc(H.fullName(u))}</div>
-                        <div style="color:var(--text-muted);font-size:14px;">${H.esc(u?.email || '')}</div>
-                        <span class="badge badge-info" style="margin-top:4px;">${u?.role || 'member'}</span>
+
+                <!-- Avatar-Upload -->
+                <div style="display:flex;align-items:center;gap:18px;margin-bottom:24px;padding-bottom:20px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
+                    <div style="position:relative;flex-shrink:0;">
+                        <div id="pp-av-wrap" style="width:72px;height:72px;border-radius:50%;overflow:hidden;background:var(--primary,#1E40AF);display:flex;align-items:center;justify-content:center;border:3px solid var(--border);">
+                            ${hasAvatar
+                                ? `<img src="${H.esc(u.avatar_url)}" style="width:100%;height:100%;object-fit:cover;">`
+                                : `<span style="font-size:24px;font-weight:700;color:#fff;">${H.initials(u)}</span>`
+                            }
+                        </div>
+                        <label for="pp-av-file" style="position:absolute;bottom:-2px;right:-2px;width:24px;height:24px;border-radius:50%;background:var(--primary,#1E40AF);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:11px;border:2px solid var(--bg-card,#fff);" title="Foto ändern">✏️</label>
+                        <input type="file" id="pp-av-file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none;">
+                    </div>
+                    <div style="flex:1;min-width:140px;">
+                        <div style="font-size:16px;font-weight:700;margin-bottom:2px;">${H.esc(H.fullName(u))}</div>
+                        <div style="font-size:13px;color:var(--text-muted);margin-bottom:6px;">${H.esc(u?.email || '')}</div>
+                        <span class="badge badge-info">${u?.role || 'member'}</span>
+                        <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                            <label for="pp-av-file" class="btn btn-primary btn-sm" style="cursor:pointer;margin:0;">📷 Foto hochladen</label>
+                            <button id="pp-av-rm" class="btn btn-ghost btn-sm" style="${hasAvatar ? '' : 'display:none;'}margin:0;">Entfernen</button>
+                        </div>
+                        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">JPG, PNG, WebP · Max 2 MB</div>
                     </div>
                 </div>
+
+                <!-- Felder -->
                 <div style="display:grid;gap:12px;">
                     <div class="form-group"><label class="form-label">Vorname</label><input class="form-input" id="prof-first" value="${H.esc(u?.first_name || '')}"></div>
                     <div class="form-group"><label class="form-label">Nachname</label><input class="form-input" id="prof-last" value="${H.esc(u?.last_name || '')}"></div>
                     <div class="form-group"><label class="form-label">E-Mail</label><input class="form-input" value="${H.esc(u?.email || '')}" disabled style="opacity:.6;"></div>
-                    <div class="form-group"><label class="form-label">Avatar-URL</label><input class="form-input" id="prof-avatar" value="${H.esc(u?.avatar_url || '')}" placeholder="https://..."></div>
                 </div>
-                <div style="display:flex;justify-content:flex-end;margin-top:16px;"><button class="btn btn-primary" id="prof-save">💾 Speichern</button></div>
+                <div style="display:flex;justify-content:flex-end;margin-top:16px;">
+                    <button class="btn btn-primary" id="prof-save">💾 Speichern</button>
+                </div>
             </div>
         </div>
+
+        <!-- Karte 2: Passwort -->
         <div class="card" style="margin-bottom:16px;">
             <div class="card-body">
                 <h3 style="font-size:16px;margin:0 0 16px;">🔒 Passwort ändern</h3>
@@ -40,9 +65,13 @@ async function PageProfile(_, el) {
                     <div class="form-group"><label class="form-label">Aktuelles Passwort</label><input class="form-input" type="password" id="prof-pw-current" placeholder="••••••••"></div>
                     <div class="form-group"><label class="form-label">Neues Passwort</label><input class="form-input" type="password" id="prof-pw-new" placeholder="Mind. 8 Zeichen"></div>
                 </div>
-                <div style="display:flex;justify-content:flex-end;margin-top:16px;"><button class="btn btn-secondary" id="prof-pw-save">🔑 Passwort ändern</button></div>
+                <div style="display:flex;justify-content:flex-end;margin-top:16px;">
+                    <button class="btn btn-secondary" id="prof-pw-save">🔑 Passwort ändern</button>
+                </div>
             </div>
         </div>
+
+        <!-- Karte 3: Einstellungen -->
         <div class="card"><div class="card-body">
             <h3 style="font-size:16px;margin:0 0 12px;">⚙️ Einstellungen</h3>
             <label style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;">
@@ -51,14 +80,64 @@ async function PageProfile(_, el) {
             </label>
         </div></div>
     </div>`;
+
+    // ── Avatar Upload ──
+    document.getElementById('pp-av-file').addEventListener('change', async function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        if (file.size > 2 * 1024 * 1024) { Toast.error('Max 2 MB'); e.target.value = ''; return; }
+        Toast.info('Wird hochgeladen...');
+        const fd = new FormData();
+        fd.append('file', file);
+        try {
+            const res = await fetch(API.base + '/avatar/upload', {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${State.token}` },
+                credentials: 'include',
+                body: fd
+            });
+            const d = await res.json();
+            const url = d?.data?.avatar_url || d?.avatar_url;
+            if (res.ok && url) {
+                const wrap = document.getElementById('pp-av-wrap');
+                if (wrap) wrap.innerHTML = `<img src="${H.esc(url)}" style="width:100%;height:100%;object-fit:cover;">`;
+                const rmBtn = document.getElementById('pp-av-rm');
+                if (rmBtn) rmBtn.style.display = 'inline-flex';
+                if (State.user) State.user.avatar_url = url;
+                Toast.success('Profilbild gespeichert! ✅');
+            } else {
+                Toast.error(d?.message || 'Upload fehlgeschlagen');
+            }
+        } catch (ex) { Toast.error('Upload-Fehler'); }
+        e.target.value = '';
+    });
+
+    // ── Avatar Entfernen ──
+    document.getElementById('pp-av-rm')?.addEventListener('click', async function() {
+        if (!confirm('Profilbild entfernen?')) return;
+        await API.patch('/users/me', { avatar_url: '' });
+        const wrap = document.getElementById('pp-av-wrap');
+        if (wrap) wrap.innerHTML = `<span style="font-size:24px;font-weight:700;color:#fff;">${H.initials(State.user)}</span>`;
+        this.style.display = 'none';
+        if (State.user) State.user.avatar_url = null;
+        Toast.success('Profilbild entfernt');
+    });
+
+    // ── Profil Speichern ──
     document.getElementById('prof-save').addEventListener('click', async () => {
         const btn = document.getElementById('prof-save'); btn.disabled = true;
-        const res = await API.patch('/users/me', { first_name: document.getElementById('prof-first').value.trim(), last_name: document.getElementById('prof-last').value.trim(), avatar_url: document.getElementById('prof-avatar').value.trim() });
+        const res = await API.patch('/users/me', {
+            first_name: document.getElementById('prof-first').value.trim(),
+            last_name: document.getElementById('prof-last').value.trim()
+        });
         btn.disabled = false;
-        if (res?.user) { State.user = res.user; Toast.success('Profil gespeichert!'); }
+        if (res) { if (State.user) { State.user.first_name = document.getElementById('prof-first').value.trim(); State.user.last_name = document.getElementById('prof-last').value.trim(); } Toast.success('Profil gespeichert!'); }
     });
+
+    // ── Passwort ──
     document.getElementById('prof-pw-save').addEventListener('click', async () => {
-        const current = document.getElementById('prof-pw-current').value, newPw = document.getElementById('prof-pw-new').value;
+        const current = document.getElementById('prof-pw-current').value;
+        const newPw = document.getElementById('prof-pw-new').value;
         if (!current || !newPw) { Toast.error('Beide Felder ausfüllen'); return; }
         if (newPw.length < 8) { Toast.error('Min. 8 Zeichen'); return; }
         const btn = document.getElementById('prof-pw-save'); btn.disabled = true;
@@ -66,9 +145,14 @@ async function PageProfile(_, el) {
         btn.disabled = false;
         if (res) { Toast.success('Passwort geändert!'); document.getElementById('prof-pw-current').value = ''; document.getElementById('prof-pw-new').value = ''; }
     });
+
+    // ── Dark Mode ──
     document.getElementById('prof-dark').addEventListener('change', (e) => {
-        State.darkMode = e.target.checked; document.body.classList.toggle('dark', State.darkMode); document.documentElement.classList.toggle('dark', State.darkMode);
-        localStorage.setItem('gl_dark', State.darkMode ? '1' : '0'); API.patch('/users/me', { dark_mode: State.darkMode });
+        State.darkMode = e.target.checked;
+        document.body.classList.toggle('dark', State.darkMode);
+        document.documentElement.classList.toggle('dark', State.darkMode);
+        localStorage.setItem('gl_dark', State.darkMode ? '1' : '0');
+        API.patch('/users/me', { dark_mode: State.darkMode });
     });
 }
 
@@ -183,64 +267,42 @@ async function PageCoursesV2(_, el) {
                     onclick="${hasAccess ? `Router.navigate('/courses/${c.id}')` : ''}"
                     onmouseenter="this.style.transform='translateY(-3px)';this.style.boxShadow='0 8px 24px rgba(0,0,0,.15)'"
                     onmouseleave="this.style.transform='';this.style.boxShadow=''">
-
-                    <!-- Thumbnail -->
                     <div style="position:relative;overflow:hidden;">
                         ${c.thumbnail_url
                             ? `<img src="${H.esc(c.thumbnail_url)}" alt="${H.esc(c.title)}" style="width:100%;height:160px;object-fit:cover;display:block;" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
                                <div style="width:100%;height:160px;background:linear-gradient(135deg,#1E40AF,#7C3AED);display:none;align-items:center;justify-content:center;font-size:48px;">📚</div>`
                             : `<div style="width:100%;height:160px;background:linear-gradient(135deg,#1E40AF,#7C3AED);display:flex;align-items:center;justify-content:center;font-size:48px;">📚</div>`}
-
-                        <!-- Access-Badge oben rechts -->
                         <div style="position:absolute;top:10px;right:10px;">
                             ${hasAccess
                                 ? (pct > 0 ? `<span style="background:#10B981;color:#fff;padding:4px 10px;border-radius:12px;font-size:11px;font-weight:600;">${pct}% erledigt</span>` : `<span style="background:#10B981;color:#fff;padding:4px 10px;border-radius:12px;font-size:11px;font-weight:600;">✅ Zugang</span>`)
                                 : `<span style="background:#F59E0B;color:#fff;padding:4px 10px;border-radius:12px;font-size:11px;font-weight:600;">🔒 Premium</span>`}
                         </div>
-
                         ${c.category ? `<div style="position:absolute;top:10px;left:10px;"><span style="background:rgba(0,0,0,.6);color:#fff;padding:3px 8px;border-radius:8px;font-size:11px;">${H.esc(c.category)}</span></div>` : ''}
-
-                        <!-- Fortschrittsbalken unten im Bild -->
                         ${hasAccess && pct > 0 ? `<div style="position:absolute;bottom:0;left:0;right:0;height:4px;background:rgba(255,255,255,.2);"><div style="height:100%;width:${pct}%;background:#10B981;"></div></div>` : ''}
                     </div>
-
-                    <!-- Content -->
                     <div style="padding:14px 16px;">
                         <h3 style="font-size:16px;font-weight:700;margin:0 0 6px;line-height:1.3;">${H.esc(c.title)}</h3>
                         ${c.description ? `<p style="font-size:13px;color:var(--text-muted);margin:0 0 12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${H.esc(c.description)}</p>` : '<div style="margin-bottom:12px;"></div>'}
-
                         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
                             <div style="display:flex;gap:6px;flex-wrap:wrap;">
                                 <span class="badge badge-neutral" style="font-size:11px;">🎬 ${videoCount} Videos</span>
                                 ${c.gamification_points > 0 ? `<span class="badge badge-neutral" style="font-size:11px;">🏆 ${c.gamification_points} XP</span>` : ''}
                             </div>
-                            ${!hasAccess ? `
-                                <div style="text-align:right;">
-                                    ${price ? `<div style="font-size:16px;font-weight:700;color:var(--primary);">${price}</div>` : ''}
-                                    ${c.reward_points_cost ? `<div style="font-size:11px;color:var(--text-muted);">oder ${c.reward_points_cost} XP</div>` : ''}
-                                </div>` : ''}
+                            ${!hasAccess ? `<div style="text-align:right;">${price ? `<div style="font-size:16px;font-weight:700;color:var(--primary);">${price}</div>` : ''}${c.reward_points_cost ? `<div style="font-size:11px;color:var(--text-muted);">oder ${c.reward_points_cost} XP</div>` : ''}</div>` : ''}
                         </div>
-
-                        <!-- CTA -->
                         <div style="margin-top:12px;">
                             ${hasAccess
-                                ? `<button class="btn btn-primary btn-block btn-sm" onclick="event.stopPropagation();Router.navigate('/courses/${c.id}')">
-                                    ${pct > 0 ? '▶ Fortsetzen' : '▶ Kurs starten'}</button>`
-                                : `<button class="btn btn-sm btn-block course-buy-btn" data-id="${c.id}" data-provider="${c.payment_provider || 'none'}"
-                                    style="background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;border:none;font-weight:600;"
-                                    onclick="event.stopPropagation()">
-                                    🔓 Jetzt freischalten</button>`}
+                                ? `<button class="btn btn-primary btn-block btn-sm" onclick="event.stopPropagation();Router.navigate('/courses/${c.id}')">${pct > 0 ? '▶ Fortsetzen' : '▶ Kurs starten'}</button>`
+                                : `<button class="btn btn-sm btn-block course-buy-btn" data-id="${c.id}" data-provider="${c.payment_provider || 'none'}" style="background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;border:none;font-weight:600;" onclick="event.stopPropagation()">🔓 Jetzt freischalten</button>`}
                         </div>
                     </div>
                 </div>`;
             }).join('')}
         </div>`;
 
-        // Buy-Buttons
         grid.querySelectorAll('.course-buy-btn').forEach(btn => {
             btn.addEventListener('click', async () => {
-                const cid = btn.dataset.id;
-                const provider = btn.dataset.provider;
+                const cid = btn.dataset.id, provider = btn.dataset.provider;
                 if (provider === 'stripe') {
                     btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
                     const res = await API.post('/credits/purchase', { course_id: cid });
@@ -257,7 +319,6 @@ async function PageCoursesV2(_, el) {
 
     renderCourses('all');
 
-    // Filter-Buttons
     el.querySelectorAll('.course-filter').forEach(btn => {
         btn.addEventListener('click', () => {
             el.querySelectorAll('.course-filter').forEach(b => { b.style.background = 'transparent'; b.style.color = 'var(--text)'; b.classList.remove('active'); });
@@ -272,6 +333,6 @@ async function PageCoursesV2(_, el) {
 // ═══════════════════════════════════════════════════
 Router.add('/profile',           PageProfile,          { auth: true });
 Router.add('/webinars',          PageWebinarList,       { auth: true });
-Router.add('/courses',           PageCoursesV2,         { auth: true });  // Override alte Kursseite
+Router.add('/courses',           PageCoursesV2,         { auth: true });
 Router.add('/vsl/:id',           PageVslViewer,         { auth: false });
 Router.add('/superadmin/audit',  PageSuperAdminAudit,   { auth: true, superadmin: true });
