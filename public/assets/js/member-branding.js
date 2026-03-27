@@ -1,5 +1,5 @@
 /**
- * glulando — Member Branding Patch v2.2
+ * glulando -- Member Branding Patch v2.2
  * v2.2: secondary_color -> --text-secondary + --text-muted CSS vars
  * v2.1: Dark Mode respektiert User-Toggle (localStorage gl_dark)
  *       Sidebar-Text light mode fix
@@ -70,7 +70,7 @@ function applyBranding(b){
     document.body.style.fontFamily = ff;
   }
 
-  // 4. Dark Mode — NUR als Default, User-Toggle hat Vorrang
+  // 4. Dark Mode -- NUR als Default, User-Toggle hat Vorrang
   var userPref = localStorage.getItem('gl_dark');
   if(b.dark_mode && userPref === null){
     document.body.classList.add('dark');
@@ -180,7 +180,9 @@ function hexToRgba(hex, alpha){
   var c=hexToRgb(hex);
   return 'rgba('+c.r+','+c.g+','+c.b+','+alpha+')';
 }
-function esc(s){return (s||'').replace(/"/g,'&amp;quot;').replace(/</g,'&amp;lt;');}
+function esc(s){
+  return (s||'').replace(/["]/g,'\x26quot;').replace(/</g,'\x26lt;');
+}
 
 // Patch Router.resolve
 var origResolve = Router.resolve.bind(Router);
