@@ -1,0 +1,139 @@
+/**
+ * admin-layout-rail.js v1.0
+ * Icon Rail sidebar on ALL /admin routes
+ * Forces light mode, hides default sidebar on desktop
+ * Mobile: keeps existing sidebar (hamburger)
+ */
+(function(){
+'use strict';
+
+var SVG_PAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1.5" fill="currentColor"/><circle cx="6.5" cy="12" r="1.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2v-.09c0-.9.7-1.6 1.5-1.6.4 0 .8.2 1.1.5A2 2 0 0020 20.5 10 10 0 0012 2z"/></svg>';
+var SVG_BRAIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9.5 2a6.5 6.5 0 00-2.7 12.4L9.5 22l2.7-7.6A6.5 6.5 0 009.5 2z"/><path d="M14.5 2a6.5 6.5 0 012.7 12.4L14.5 22l-2.7-7.6A6.5 6.5 0 0114.5 2z"/></svg>';
+
+var NAV=[
+ {p:'/admin/home',i:'home',l:'Home'},
+ {p:'/admin/courses',i:'book',l:'Kurse'},
+ {p:'/admin/landing-pages',i:'globe',l:'Landing Pages'},
+ {p:'/admin/branding',i:'_pal',l:'Branding'},
+ {p:'/admin/members',i:'users',l:'Members'},
+ {p:'/admin/analytics',i:'chart',l:'Analytics'},
+ {p:'/admin/contentflow',i:'zap',l:'ContentFlow'},
+ {p:'/admin/rag',i:'_brain',l:'Wissen'},
+ {p:'/admin/funnels',i:'link',l:'Funnels'},
+ {p:'/admin/integrations',i:'plug',l:'Integrationen'},
+ {p:'/admin/credits',i:'credit',l:'Credits'},
+ {p:'/admin/referral',i:'share',l:'Affiliate'},
+ {p:'/admin/settings',i:'settings',l:'Einstellungen'}
+];
+
+function ico(k){
+ if(k==='_pal')return SVG_PAL;
+ if(k==='_brain')return SVG_BRAIN;
+ return(typeof Icons!=='undefined'&&Icons[k])||'';
+}
+function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/');}
+var _wasDark=false;
+
+function forceLight(){
+ _wasDark=document.body.classList.contains('dark');
+ document.body.classList.remove('dark');
+ document.documentElement.classList.remove('dark');
+ document.body.classList.add('admin-light');
+}
+function restoreMode(){
+ document.body.classList.remove('admin-light');
+ if(_wasDark||localStorage.getItem('gl_dark')==='1'){
+  document.body.classList.add('dark');document.documentElement.classList.add('dark');
+ }
+}
+
+function injectCSS(){
+ if(document.getElementById('ar-css'))return;
+ var s=document.createElement('style');s.id='ar-css';
+ s.textContent=[
+  'body.admin-light .sidebar{display:none!important}',
+  'body.admin-light .sidebar-backdrop{display:none!important}',
+  'body.admin-light .main-content{margin-left:0!important}',
+  'body.admin-light .layout{display:flex}',
+  '#admin-rail{width:56px;background:#fff;border-right:1px solid #e2e8f0;display:flex;flex-direction:column;justify-content:space-between;padding:8px 0;flex-shrink:0;overflow-y:auto;height:100vh;height:100dvh;position:sticky;top:0;z-index:30}',
+  '.ar-top{display:flex;flex-direction:column;align-items:center;gap:1px}',
+  '.ar-bot{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0}',
+  '.ar-btn{width:42px;height:42px;border:none;background:none;border-radius:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#64748b;transition:all .15s;padding:0}',
+  '.ar-btn:hover{background:rgba(0,0,0,.04);color:#334155}',
+  '.ar-btn.on{background:rgba(0,168,132,.1);color:#00a884}',
+  '.ar-btn .icon{width:20px;height:20px}',
+  '.ar-btn .icon svg{width:100%;height:100%}',
+  '.ar-av{width:32px;height:32px;border-radius:50%;background:#e2e8f0;color:#64748b;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;cursor:pointer}',
+  'body.admin-light .dark-toggle{display:none!important}',
+  'body.admin-light .topbar{background:#fff!important;border-bottom:1px solid #e2e8f0!important;color:#1e293b!important}',
+  'body.admin-light #page-title{color:#1e293b!important}',
+  'body.admin-light .page-content{background:#f0f2f5!important;color:#111b21!important}',
+  'body.admin-light .btn{color:#334155}',
+  'body.admin-light #logout-btn{color:#64748b}',
+  'body.admin-light #logout-btn .icon svg{stroke:#64748b}',
+  '/* Hide old community panel + widget band */',
+  'body.admin-light #ah-community-panel{display:none!important}',
+  'body.admin-light #bw-grid-wrap{display:none!important}',
+  'body.admin-light .bw-drawer{display:none!important}',
+  '@media(max-width:768px){',
+  ' #admin-rail{display:none}',
+  ' body.admin-light .sidebar{display:block!important;transform:translateX(-100%);transition:transform .3s}',
+  ' body.admin-light .sidebar.open{transform:translateX(0)}',
+  ' body.admin-light .sidebar-backdrop{display:block!important}',
+  '}'
+ ].join('\n');
+ document.head.appendChild(s);
+}
+
+function injectRail(){
+ if(!isA())return;
+ forceLight();injectCSS();
+ if(document.getElementById('admin-rail')){updateActive();return;}
+ var rail=document.createElement('div');rail.id='admin-rail';
+ var top='<div class="ar-top">'+NAV.map(function(n){
+  return '<button class="ar-btn" data-path="'+n.p+'" title="'+n.l+'"><span class="icon">'+ico(n.i)+'</span></button>';
+ }).join('')+'</div>';
+ var u=(typeof State!=='undefined'&&State.user)||{};
+ var ini=(typeof H!=='undefined')?H.initials(u):'?';
+ var bot='<div class="ar-bot"><button class="ar-btn" data-path="/admin/support" title="Support"><span class="icon">'+((typeof Icons!=='undefined')?Icons.support:'')+'</span></button><div class="ar-av" id="ar-prof">'+ini+'</div></div>';
+ rail.innerHTML=top+bot;
+ var layout=document.querySelector('.layout');
+ var mc=document.querySelector('.main-content');
+ if(layout&&mc)layout.insertBefore(rail,mc);
+ rail.querySelectorAll('.ar-btn[data-path]').forEach(function(b){
+  b.addEventListener('click',function(){if(typeof Router!=='undefined')Router.navigate(b.dataset.path);});
+ });
+ document.getElementById('ar-prof')?.addEventListener('click',function(){if(typeof Router!=='undefined')Router.navigate('/profile');});
+ updateActive();
+}
+
+function removeRail(){
+ var r=document.getElementById('admin-rail');if(r)r.remove();
+ restoreMode();
+}
+
+function updateActive(){
+ var p=location.pathname;
+ document.querySelectorAll('#admin-rail .ar-btn[data-path]').forEach(function(b){
+  var m=b.dataset.path;
+  var on=(p===m)||(m==='/admin/home'&&p==='/admin')||(m!=='/admin/home'&&m.length>6&&p.startsWith(m));
+  b.classList.toggle('on',on);
+ });
+}
+
+function hook(){
+ if(typeof Router==='undefined')return false;
+ if(Router._railHooked)return true;
+ Router._railHooked=true;
+ var _o=Router.resolve.bind(Router);
+ Router.resolve=async function(){
+  await _o();
+  setTimeout(function(){if(isA())injectRail();else removeRail();},30);
+ };
+ return true;
+}
+
+var poll=setInterval(function(){
+ if(hook()){clearInterval(poll);if(isA())setTimeout(injectRail,50);}
+},80);
+})();
