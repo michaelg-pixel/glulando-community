@@ -13,10 +13,11 @@ return function ($router) {
     // VAPID Key — public (kein Auth noetig)
     $router->get('/api/v1/push/vapid-key', [PushController::class, 'vapidKey']);
 
-    // Member endpoints — MIT Auth (sonst user_id = 0)
+    // Member endpoints — MIT Auth
     $router->group('/api/v1/push', function ($r) {
         $r->post('/subscribe', [PushController::class, 'subscribe']);
         $r->post('/unsubscribe', [PushController::class, 'unsubscribe']);
+        $r->post('/invite-notify', [PushController::class, 'inviteNotify']);
     }, [new AuthMiddleware()]);
 
     // Admin endpoints
