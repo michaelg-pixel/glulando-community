@@ -1,5 +1,6 @@
 /**
- * glulando — Community Helpers v3.1
+ * glulando — Community Helpers v3.2
+ * v3.2: KI-Button aus Kommentaren entfernt (Cron antwortet automatisch)
  * v3.1: Senden-Button + Input sofort disabled bei Kommentar-Submit
  * v3.0: KI-Button nur unter fremden Kommentaren + Kommentar-Debounce
  */
@@ -90,7 +91,6 @@ function renderCommentNode(c, postId, depth, isAdmin) {
     const aName = H.esc(c.author?.name||'');
     const nameSlug = (c.author?.name||'').replace(/\s+/g,'').substring(0,20);
     const canDel = c.is_mine || isAdmin;
-    const showAiBtn = !c.is_mine;
     let html = `<div class="comment-node" data-cid="${c.id}" style="padding-left:${indent}px;margin-bottom:10px">
         <div class="flex gap-2">
             <div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${aInit}</div>
@@ -99,7 +99,6 @@ function renderCommentNode(c, postId, depth, isAdmin) {
                 <div class="text-sm" style="white-space:pre-wrap;margin-top:2px">${renderContent(c.content,'member')}</div>
                 <div class="flex gap-3" style="margin-top:4px">
                     <button class="reply-btn" data-cid="${c.id}" data-name="${H.esc(nameSlug)}" data-post="${postId}" style="background:none;border:none;color:var(--primary-light);font-size:12px;cursor:pointer;padding:2px 0;font-weight:600">\u21A9 Antworten</button>
-                    ${showAiBtn?`<button class="ai-reply-btn" data-cid="${c.id}" style="background:none;border:none;color:var(--text-muted);font-size:12px;cursor:pointer;padding:2px 0;font-weight:600" title="Coach antwortet per KI">\uD83E\uDD16 KI</button>`:''}
                     ${canDel?`<button class="del-comment" data-cid="${c.id}" data-pid="${postId}" style="background:none;border:none;color:var(--text-muted);font-size:12px;cursor:pointer;padding:2px 0">\uD83D\uDDD1\uFE0F</button>`:''}
                 </div>
             </div>
@@ -153,16 +152,6 @@ function initCommentSection(sec, postId, reloadFn, isAdmin) {
     sec.querySelector('.send-c')?.addEventListener('click', sendFn);
     sec.querySelector('.comment-input')?.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendFn(); } });
     sec.querySelectorAll('.del-comment').forEach(d => { d.onclick = async () => { if (!confirm('Kommentar loeschen?')) return; await API.del(`/comments/${d.dataset.cid}`); reloadFn(); }; });
-    sec.querySelectorAll('.ai-reply-btn').forEach(b => {
-        b.onclick = async () => {
-            b.disabled = true; const orig = b.textContent; b.textContent = '\u23F3...';
-            try { const res = await API.post(`/community/ai-reply/${b.dataset.cid}`);
-                if (res?.reply) { Toast.success(`\uD83E\uDD16 Coach hat geantwortet!`); reloadFn(); }
-                else Toast.error(res?.message || 'KI nicht verfuegbar');
-            } catch (e) { Toast.error(e?.message || 'KI-Fehler'); }
-            b.disabled = false; b.textContent = orig;
-        };
-    });
 }
 
 function bindSharedPostEvents(container, reloadFn, isAdmin) {
