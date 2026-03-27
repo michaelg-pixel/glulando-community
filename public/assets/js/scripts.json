@@ -1,5 +1,5 @@
 {
-  "version": "20260327-v696",
+  "version": "20260327-v697",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
@@ -8,6 +8,7 @@
     "boot-fix.js",
     "immersive-cleanup-patch.js",
     "pages.js",
+    "member-profile-avatar-patch.js",
     "toast-fix.js",
     "timezone-fix.js",
     "guest-mode.js",
