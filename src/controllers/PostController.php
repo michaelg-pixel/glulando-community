@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Post Controller v3.1
+ * glulando.de — Post Controller v3.2
+ * v3.2: feed() excludes chat_room_id posts (Gruppen-Feed Separation)
  * v3.1: Cross-Community Feed — webapp_id param in feed() + create()
  *       Members can view/post in communities they joined via user_community_memberships
  * v3.0: Credit-Check wrapped in try-catch (no blocking on member uploads)
@@ -55,7 +56,7 @@ class PostController
         $offset = ($page - 1) * $limit;
         $search = trim($_GET['search'] ?? '');
 
-        $where = 'p.webapp_id = ? AND p.space_id IS NULL'; $binds = [$webapp->id];
+        $where = 'p.webapp_id = ? AND p.space_id IS NULL AND p.chat_room_id IS NULL'; $binds = [$webapp->id];
         if ($search !== '') { $where .= ' AND p.content LIKE ?'; $binds[] = '%' . $search . '%'; }
 
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts p WHERE {$where}", $binds);
