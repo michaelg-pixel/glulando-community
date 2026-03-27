@@ -1,8 +1,8 @@
 /**
- * admin-mobile-sidebar-sync.js v2.0
+ * admin-mobile-sidebar-sync.js v2.1
+ * v2.1: +CRM in NAV
  * v2.0: Robust rewrite — injects own nav AFTER original sidebar-nav,
  *       hides original via CSS. Polling ensures persistence.
- *       Uses correct Icons object keys.
  */
 (function(){
 'use strict';
@@ -23,6 +23,7 @@ var NAV=[
  {p:'/admin/content',i:'zap',l:'ContentFlow'},
  {p:'/admin/rag',i:'_brain',l:'Wissen (RAG)'},
  {p:'/admin/funnels',i:'link',l:'Funnels'},
+ {p:'/admin/crm',i:'target',l:'SmartCRM'},
  {p:'/admin/telephony',i:'_phone',l:'KI-Telefonie'},
  {p:'/admin/coaching',i:'_coach',l:'1:1 Coaching'},
  {p:'/admin/group-coaching',i:'_group',l:'Gruppen Coaching'},
@@ -80,7 +81,6 @@ function buildNav(){
  var sidebar=document.getElementById('sidebar');
  if(!sidebar)return;
 
- /* Already injected? Just update active */
  var existing=document.getElementById('ams-nav');
  if(existing){updateActive();return;}
 
@@ -106,7 +106,6 @@ function buildNav(){
   el.appendChild(a);
  });
 
- /* Insert after sidebar-nav, before sidebar-footer */
  var sn=sidebar.querySelector('.sidebar-nav');
  if(sn)sn.after(el);
  else sidebar.insertBefore(el,sidebar.querySelector('.sidebar-footer'));
@@ -126,7 +125,6 @@ function cleanup(){
  if(el)el.remove();
 }
 
-/* Polling: check every 400ms, rebuild if needed */
 var _lastP='';
 setInterval(function(){
  var p=location.pathname;
@@ -135,13 +133,11 @@ setInterval(function(){
   if(isAdm())setTimeout(buildNav,80);
   else cleanup();
  }
- /* Ensure nav exists on admin pages */
  if(isAdm()&&window.innerWidth<=768&&!document.getElementById('ams-nav')){
   buildNav();
  }
 },400);
 
-/* Initial */
 var _boot=setInterval(function(){
  if(typeof Router==='undefined'||typeof Icons==='undefined')return;
  clearInterval(_boot);
