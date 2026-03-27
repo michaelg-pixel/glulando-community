@@ -1,7 +1,6 @@
 /**
- * member-wa-media-section.js v2.0
- * Medien-Galerie im WA-Hub — zeigt alle Bilder/Videos als Thumbnails
- * Eigene Medien koennen geloescht werden
+ * member-wa-media-section.js v2.1
+ * v2.1: + Toolbar mit "Alle loeschen" fuer eigene Medien
  * v2.0: Direkter Event-Capture auf media-Buttons (lokale switchSection umgehen)
  * Abhaengig von: member-dashboard-wa.js
  */
@@ -13,6 +12,10 @@ function injectMediaCSS(){
     var s = document.createElement('style');
     s.id = 'wm-css';
     s.textContent = [
+        '.wm-toolbar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px 4px;flex-shrink:0}',
+        '.wm-del-all{background:none;border:1px solid #ef4444;color:#ef4444;border-radius:8px;padding:4px 12px;font-size:12px;cursor:pointer;font-family:inherit;transition:all .15s}',
+        '.wm-del-all:hover{background:#ef4444;color:#fff}',
+        '.wm-del-all:disabled{opacity:.5;cursor:default}',
         '.wm-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:8px}',
         '.wm-item{position:relative;border-radius:6px;overflow:hidden;background:#f0f2f5;aspect-ratio:1;cursor:pointer}',
         '.wm-thumb{width:100%;height:100%;overflow:hidden}',
@@ -33,38 +36,26 @@ function injectMediaCSS(){
 document.addEventListener('click', function(e){
     var btn = e.target.closest('[data-s="media"]');
     if(!btn) return;
-
-    /* Nur im Dashboard (WA-Shell) */
     if(location.pathname !== '/dashboard') return;
     if(!document.getElementById('wa-shell')) return;
-
     e.stopImmediatePropagation();
     e.preventDefault();
-
     openMediaSection();
-}, true); /* true = capture phase */
+}, true);
 
 function openMediaSection(){
-    /* Rail-Buttons updaten */
     document.querySelectorAll('.wa-rb[data-s]').forEach(function(b){
         b.classList.toggle('active', b.dataset.s === 'media');
     });
     document.querySelectorAll('.wa-mob-tabs button[data-s]').forEach(function(b){
         b.classList.toggle('active', b.dataset.s === 'media');
     });
-
-    /* Titel */
     var t = document.getElementById('wa-lh-title');
     if(t) t.textContent = 'Medien';
-
-    /* Filter leeren */
     var fl = document.getElementById('wa-filters');
     if(fl) fl.innerHTML = '';
-
-    /* Content-Panel zurueck */
     var shell = document.getElementById('wa-shell');
     if(shell) shell.classList.remove('wa-show-ct');
-
     loadMediaGallery();
 }
 
@@ -72,16 +63,13 @@ async function loadMediaGallery(){
     var box = document.getElementById('wa-items');
     if(!box) return;
     box.innerHTML = '<div class="wa-empty">Medien werden geladen...</div>';
-
     injectMediaCSS();
 
     try {
         var r = await API.get('/feed?limit=100');
         var posts = (r && r.posts) ? r.posts : [];
-
-        var media = posts.filter(function(p){
-            return p.media_url || p.image_url;
-        });
+        var media = posts.filter(function(p){ return p.media_url || p.image_url; });
+        var myUid = State.user && State.user.id;
 
         if(!media.length){
             box.innerHTML = '<div class="wa-empty" style="padding:40px 20px">' +
@@ -92,13 +80,27 @@ async function loadMediaGallery(){
             return;
         }
 
-        box.innerHTML = '<div class="wm-grid" id="wm-grid"></div>';
+        // Eigene Medien ermitteln fuer Toolbar
+        var myMedia = media.filter(function(p){
+            return p.is_mine || (p.author && String(p.author.id) === String(myUid));
+        });
+
+        // Toolbar nur anzeigen wenn eigene Medien vorhanden
+        var toolbarHtml = '';
+        if(myMedia.length > 0){
+            toolbarHtml = '<div class="wm-toolbar">' +
+                '<span style="font-size:12px;color:#8696a0">' + myMedia.length + ' eigene Medien</span>' +
+                '<button class="wm-del-all" id="wm-del-all-btn">&#128465; Alle l\u00f6schen</button>' +
+                '</div>';
+        }
+
+        box.innerHTML = toolbarHtml + '<div class="wm-grid" id="wm-grid"></div>';
         var grid = document.getElementById('wm-grid');
 
         media.forEach(function(p){
             var url = p.image_url || p.media_url;
             var type = p.media_type || (url && /\.(mp4|webm)/i.test(url) ? 'video' : 'image');
-            var isMine = p.is_mine || (p.author && p.author.id == (State.user && State.user.id));
+            var isMine = p.is_mine || (p.author && String(p.author.id) === String(myUid));
             var author = (p.author && p.author.name) ? p.author.name : 'Unbekannt';
             var time = (typeof glTime === 'function') ? glTime(p.created_at) : H.ago(p.created_at);
 
@@ -129,7 +131,7 @@ async function loadMediaGallery(){
             grid.appendChild(item);
         });
 
-        /* Events */
+        // Einzel-Delete
         grid.querySelectorAll('.wm-item').forEach(function(el){
             var thumb = el.querySelector('.wm-thumb');
             if(thumb) thumb.addEventListener('click', function(){
@@ -149,7 +151,7 @@ async function loadMediaGallery(){
                     await API.del('/posts/' + el.dataset.postId);
                     el.style.transition = 'opacity .2s';
                     el.style.opacity = '0';
-                    setTimeout(function(){ el.remove(); }, 200);
+                    setTimeout(function(){ el.remove(); updateToolbarCount(); }, 200);
                     Toast.success('Gel\u00f6scht');
                 } catch(err){
                     Toast.error('Fehler');
@@ -159,8 +161,70 @@ async function loadMediaGallery(){
             });
         });
 
+        // Alle löschen Button
+        var delAllBtn = document.getElementById('wm-del-all-btn');
+        if(delAllBtn){
+            delAllBtn.addEventListener('click', async function(){
+                var count = myMedia.length;
+                if(!confirm('Wirklich alle ' + count + ' eigenen Medien unwiderruflich l\u00f6schen?\n\nDie zugeh\u00f6rigen Posts werden ebenfalls entfernt.')) return;
+
+                delAllBtn.disabled = true;
+                delAllBtn.textContent = 'L\u00f6sche...';
+
+                var deleted = 0;
+                var errors = 0;
+
+                // Sequenziell löschen um Server nicht zu überlasten
+                for(var i = 0; i < myMedia.length; i++){
+                    var p = myMedia[i];
+                    try{
+                        var res = await API.del('/posts/' + p.id);
+                        if(res !== null){
+                            deleted++;
+                            // Item aus DOM entfernen
+                            var el = grid.querySelector('[data-post-id="' + p.id + '"]');
+                            if(el) el.remove();
+                        }
+                    }catch(err){
+                        errors++;
+                    }
+                }
+
+                if(deleted > 0){
+                    Toast.success(deleted + ' Medium/Medien gel\u00f6scht');
+                }
+                if(errors > 0){
+                    Toast.error(errors + ' Fehler beim L\u00f6schen');
+                }
+
+                // Toolbar aktualisieren oder entfernen
+                var toolbar = box.querySelector('.wm-toolbar');
+                if(toolbar) toolbar.remove();
+
+                // Falls nichts mehr im Grid: leeren Zustand zeigen
+                if(!grid.children.length){
+                    box.innerHTML = '<div class="wa-empty" style="padding:40px 20px">' +
+                        '<div style="font-size:40px;margin-bottom:8px">&#128247;</div>' +
+                        '<div style="font-size:15px;font-weight:600;margin-bottom:4px">Keine Medien</div>' +
+                        '</div>';
+                }
+            });
+        }
+
     } catch(e){
         box.innerHTML = '<div class="wa-empty">Fehler beim Laden</div>';
+    }
+}
+
+function updateToolbarCount(){
+    var grid = document.getElementById('wm-grid');
+    if(!grid) return;
+    var remaining = grid.querySelectorAll('.wm-item .wm-del').length;
+    var span = document.querySelector('.wm-toolbar span');
+    if(span) span.textContent = remaining + ' eigene Medien';
+    if(remaining === 0){
+        var toolbar = document.querySelector('.wm-toolbar');
+        if(toolbar) toolbar.remove();
     }
 }
 
