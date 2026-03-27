@@ -1,5 +1,5 @@
 {
-  "version": "20260327-v697",
+  "version": "20260327-v698",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
@@ -8,7 +8,6 @@
     "boot-fix.js",
     "immersive-cleanup-patch.js",
     "pages.js",
-    "member-profile-avatar-patch.js",
     "toast-fix.js",
     "timezone-fix.js",
     "guest-mode.js",
@@ -73,6 +72,7 @@
     "member-chat-rooms-sidebar.js",
     "member-chat-rooms-voice.js",
     "member-dashboard-wa.js",
+    "member-wa-feed-avatar-fix.js",
     "member-community-leave.js",
     "member-wa-content.js",
     "member-wa-chat-render.js",
