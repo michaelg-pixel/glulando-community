@@ -1,5 +1,6 @@
 /**
- * glulando — Member Chat Rooms v1.2
+ * glulando — Member Chat Rooms v1.3
+ * v1.3: showGroupInfo — Owner sieht "Gruppe loeschen" statt "Verlassen"
  * v1.2: lastId nach Send aus Response updaten (verhindert Doppel-Append im Polling)
  *       window.__crUpdateLastId exposiert fuer Media/Voice Patch
  * v1.1: _crSending Flag mit finally verhindert Deadlock
@@ -101,7 +102,6 @@ async function PageChatRoom(params, el) {
     renderMessages(data.messages || []);
     await API.post(`/chat-rooms/${roomId}/read`);
 
-    // lastId tracken — von Patch-Dateien beschreibbar via __crUpdateLastId
     let lastId = (data.messages || []).length ? data.messages[data.messages.length - 1].id : 0;
     window.__crUpdateLastId = function(id) { if (id > lastId) lastId = id; };
 
@@ -120,7 +120,6 @@ async function PageChatRoom(params, el) {
             if (!res) {
                 inp.value = text;
             } else if (res.message?.id) {
-                // lastId aktualisieren → Polling doppelt nicht
                 lastId = Math.max(lastId, res.message.id);
             }
         } finally {
@@ -132,7 +131,6 @@ async function PageChatRoom(params, el) {
     document.getElementById('cr-input')?.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMsg(); } });
     document.getElementById('cr-input')?.focus();
 
-    // Polling alle 3s
     _crPoll = setInterval(async () => {
         const fresh = await API.get(`/chat-rooms/${roomId}/messages?limit=20`);
         if (!fresh?.messages?.length) return;
@@ -175,7 +173,7 @@ function msgHtml(m) {
     </div>`;
 }
 
-// ══ Gruppe erstellen ══
+// ══ Gruppe erstellen (wird durch member-chat-rooms-create.js ueberschrieben) ══
 async function showCreateGroupModal() {
     const members = await API.get('/users?limit=50');
     const users = (members?.users || members?.data || []).filter(u => u.id !== State.user?.id);
@@ -226,31 +224,72 @@ async function showCreateGroupModal() {
     });
 }
 
+// ══ Gruppen-Info Modal — v1.3: Owner kann Gruppe loeschen ══
 function showGroupInfo(room) {
     if (!room.members) return;
+    document.getElementById('cr-info-modal')?.remove();
+
+    // Pruefen ob aktueller User Owner ist
+    const myId = State.user?.id;
+    const myMembership = room.members.find(m => String(m.id) === String(myId));
+    const isOwner = myMembership?.role === 'owner';
+
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
     overlay.id = 'cr-info-modal';
     overlay.innerHTML = `<div class="modal" style="max-width:400px;">
-        <div class="modal-header"><h3>${H.esc((room.emoji || '') + ' ' + (room.name || 'Gruppe'))}</h3>
-            <button class="btn btn-ghost btn-sm" onclick="document.getElementById('cr-info-modal')?.remove()">&#10005;</button></div>
+        <div class="modal-header">
+            <h3>${H.esc((room.emoji || '') + ' ' + (room.name || 'Gruppe'))}</h3>
+            <button class="btn btn-ghost btn-sm" onclick="document.getElementById('cr-info-modal')?.remove()">&#10005;</button>
+        </div>
         <div class="modal-body">
             <h4 class="text-sm font-semibold mb-2">${room.member_count} Mitglieder</h4>
-            ${room.members.map(m => `<div class="flex items-center gap-2 mb-2">
-                <div class="avatar" style="width:28px;height:28px;font-size:12px;">${(m.name?.[0] || '?').toUpperCase()}</div>
-                <span class="text-sm">${H.esc(m.name)}</span>
-                ${m.role === 'owner' ? '<span class="badge badge-warning" style="font-size:10px;">Owner</span>' : ''}
-            </div>`).join('')}
+            ${room.members.map(m => `
+                <div class="flex items-center gap-2 mb-2">
+                    <div class="avatar" style="width:28px;height:28px;font-size:12px;">${(m.name?.[0] || '?').toUpperCase()}</div>
+                    <span class="text-sm">${H.esc(m.name)}</span>
+                    ${m.role === 'owner' ? '<span class="badge badge-warning" style="font-size:10px;">Owner</span>' : ''}
+                </div>`).join('')}
         </div>
-        <div class="modal-footer"><button class="btn btn-danger btn-sm" id="cr-leave-btn">Verlassen</button></div>
+        <div class="modal-footer" style="gap:8px;">
+            ${isOwner
+                ? `<button class="btn btn-danger btn-sm" id="cr-delete-btn">&#128465; Gruppe l&ouml;schen</button>`
+                : `<button class="btn btn-danger btn-sm" id="cr-leave-btn">Verlassen</button>`
+            }
+            <button class="btn btn-secondary btn-sm" onclick="document.getElementById('cr-info-modal')?.remove()">Schlie&szlig;en</button>
+        </div>
     </div>`;
     document.body.appendChild(overlay);
+
+    // Owner: Gruppe loeschen
+    document.getElementById('cr-delete-btn')?.addEventListener('click', async () => {
+        if (!confirm('Gruppe "' + (room.name || 'Gruppe') + '" wirklich f\u00fcr alle Mitglieder l\u00f6schen?\n\nDies kann nicht r\u00fcckg\u00e4ngig gemacht werden.')) return;
+        const btn = document.getElementById('cr-delete-btn');
+        btn.disabled = true;
+        btn.textContent = 'Wird gel\u00f6scht...';
+        // API.request unterstuetzt DELETE mit Body (via api-resilience-patch.js)
+        const res = await API.request('DELETE', '/chat-rooms/' + room.id, { force_delete: true });
+        if (res !== null) {
+            overlay.remove();
+            clearInterval(_crPoll);
+            Toast.success('Gruppe gel\u00f6scht');
+            Router.navigate('/messages');
+        } else {
+            btn.disabled = false;
+            btn.textContent = '\uD83D\uDDD1\uFE0F Gruppe l\u00f6schen';
+        }
+    });
+
+    // Nicht-Owner: Verlassen
     document.getElementById('cr-leave-btn')?.addEventListener('click', async () => {
-        if (!confirm('Wirklich verlassen?')) return;
-        await API.del('/chat-rooms/' + room.id);
-        overlay.remove();
-        Toast.info('Verlassen');
-        Router.navigate('/messages');
+        if (!confirm('Gruppe wirklich verlassen?')) return;
+        const res = await API.del('/chat-rooms/' + room.id);
+        if (res !== null) {
+            overlay.remove();
+            clearInterval(_crPoll);
+            Toast.info('Verlassen');
+            Router.navigate('/messages');
+        }
     });
 }
 
