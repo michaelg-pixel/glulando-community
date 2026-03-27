@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v6.0 (Auth Required)
+ * glulando — Member Routes v6.1 (Auth Required)
+ * v6.1: + GET /users/{id}/public-profile (oeffentliches Profil)
  * v6.0: + GET/POST /chat-rooms/{id}/feed (Gruppen-Feed)
  * v5.9: + DELETE /chat/messages/{id} (einzelne Nachricht loeschen)
  * + DELETE /chat-rooms/{id}/delete-group (v1.6 Owner-Loeschung ohne Body)
@@ -61,10 +62,11 @@ return function ($router) {
         $r->get('/users/me', [AuthController::class, 'me']);
         $r->patch('/users/me', [AuthController::class, 'updateMe']);
         $r->get('/users', [UserController::class, 'index']);
+        $r->get('/users/{id}/public-profile', [UserController::class, 'publicProfile']);
+        $r->get('/users/{id}/credits', [UserController::class, 'credits']);
         $r->get('/users/{id}', [UserController::class, 'show']);
         $r->patch('/users/{id}', [UserController::class, 'update']);
         $r->delete('/users/{id}', [UserController::class, 'delete']);
-        $r->get('/users/{id}/credits', [UserController::class, 'credits']);
         $r->get('/webapp', [WebAppController::class, 'current']);
         $r->patch('/webapp', [WebAppController::class, 'update']);
         $r->get('/webapp/stats', [WebAppController::class, 'stats']);
@@ -127,7 +129,6 @@ return function ($router) {
         $r->post('/chat-rooms/join/{id}', [ChatRoomInviteController::class, 'joinViaToken']);
         $r->get('/chat-rooms', [ChatRoomController::class, 'index']);
         $r->post('/chat-rooms', [ChatRoomController::class, 'create']);
-        // Statische Sub-Routen vor {id}-Wildcard
         $r->delete('/chat-rooms/{id}/delete-group', [ChatRoomController::class, 'deleteGroup']);
         $r->get('/chat-rooms/{id}/feed', [ChatRoomFeedController::class, 'feed']);
         $r->post('/chat-rooms/{id}/feed', [ChatRoomFeedController::class, 'createPost']);
