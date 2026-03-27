@@ -1,5 +1,5 @@
 {
-  "version": "20260327-v713",
+  "version": "20260327-v714",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
@@ -72,6 +72,7 @@
     "member-chat-rooms-mobile.js",
     "member-chat-rooms-sidebar.js",
     "member-chat-rooms-voice.js",
+    "member-chat-rooms-group-feed.js",
     "member-dashboard-wa.js",
     "member-wa-feed-avatar-fix.js",
     "member-community-leave.js",
