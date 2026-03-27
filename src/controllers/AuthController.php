@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Auth Controller v2.5
+ * glulando.de — Auth Controller v2.6
+ * v2.6: bio-Feld in updateMe() + sanitizeUser()
  * v2.5: gender-Feld in updateMe() + sanitizeUser() + me()
  * v2.4: Referral-Tracking (gl_ref cookie)
  * v2.3: signupAdmin() AV-Verträge via ContractHelper
@@ -333,6 +334,13 @@ class AuthController
             }
         }
 
+        // v2.6: Bio-Update (max 500 Zeichen)
+        if (array_key_exists('bio', $input)) {
+            $bio = $input['bio'];
+            $updates[] = 'bio = ?';
+            $values[] = ($bio === '' || $bio === null) ? null : mb_substr(trim($bio), 0, 500);
+        }
+
         if (!empty($input['new_password'])) {
             if (empty($input['current_password'])) Response::error('Aktuelles Passwort ist erforderlich', 422);
             $user = $this->auth->getUserById($authUser->sub);
@@ -374,7 +382,7 @@ class AuthController
         setcookie('gl_refresh', $token, ['expires' => time() + $cookieTtl, 'path' => $config['cookie']['path'], 'httponly' => $config['cookie']['httponly'], 'secure' => $config['cookie']['secure'], 'samesite' => $config['cookie']['samesite']]);
     }
 
-    // v2.5: gender-Feld in sanitizeUser
+    // v2.6: bio-Feld in sanitizeUser
     private function sanitizeUser(object $user): array
     {
         return [
@@ -388,6 +396,7 @@ class AuthController
             'status'               => $user->status ?? 'active',
             'avatar_url'           => $user->avatar_url ?? null,
             'gender'               => $user->gender ?? null,
+            'bio'                  => $user->bio ?? null,
             'dark_mode'            => (bool) ($user->dark_mode ?? false),
             'onboarding_completed' => (bool) ($user->onboarding_completed ?? false),
             'created_at'           => $user->created_at,
