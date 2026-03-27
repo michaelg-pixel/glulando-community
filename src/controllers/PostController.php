@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando.de — Post Controller v3.2
+ * glulando.de — Post Controller v3.3
+ * v3.3: show() returns media_url/media_type in comments
  * v3.2: feed() excludes chat_room_id posts (Gruppen-Feed Separation)
  * v3.1: Cross-Community Feed — webapp_id param in feed() + create()
- *       Members can view/post in communities they joined via user_community_memberships
- * v3.0: Credit-Check wrapped in try-catch (no blocking on member uploads)
  */
 
 namespace Glulando\Controllers;
@@ -23,26 +22,14 @@ class PostController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /**
-     * Resolve webapp — supports cross-community via ?webapp_id= or JSON webapp_id
-     * Falls webapp_id gesetzt und User dort Mitglied ist, wird diese WebApp genutzt
-     */
     private function resolveWebApp(object $user, ?int $requestedWid = null): object
     {
         $ownWebapp = $this->getWebApp($user);
         if (!$requestedWid || $requestedWid === (int)$ownWebapp->id) return $ownWebapp;
-
-        // Check: ist die angeforderte WebApp aktiv?
         $wa = $this->db->queryOne("SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$requestedWid]);
         if (!$wa) return $ownWebapp;
-
-        // Check: ist der User Mitglied dieser Community?
-        $mem = $this->db->queryOne(
-            "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
-            [$user->sub, $requestedWid]
-        );
+        $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $requestedWid]);
         if (!$mem) return $ownWebapp;
-
         return $wa;
     }
 
@@ -60,14 +47,8 @@ class PostController
         if ($search !== '') { $where .= ' AND p.content LIKE ?'; $binds[] = '%' . $search . '%'; }
 
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts p WHERE {$where}", $binds);
-
         $posts = $this->db->query(
-            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url,
-                    p.likes_count, p.comments_count, p.is_pinned, p.created_at,
-                    p.linked_type, p.linked_id,
-                    u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
-             FROM posts p JOIN users u ON u.id = p.user_id
-             WHERE {$where} ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?",
+            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE {$where} ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?",
             array_merge($binds, [$limit, $offset])
         );
 
@@ -99,10 +80,7 @@ class PostController
             return $item;
         }, $posts);
 
-        Response::success([
-            'posts' => $items, 'is_admin' => $isAdmin, 'search' => $search,
-            'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)],
-        ]);
+        Response::success(['posts' => $items, 'is_admin' => $isAdmin, 'search' => $search, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]);
     }
 
     private function resolveSalespageUrls(array $posts, int $webappId): array
@@ -131,7 +109,6 @@ class PostController
         $postId = (int) ($params['id'] ?? 0);
         $post = $this->db->queryOne("SELECT id, webapp_id FROM posts WHERE id = ?", [$postId]);
         if (!$post) Response::error('Post nicht gefunden.', 404);
-        // Cross-community: erlaube Bookmark wenn User Mitglied ist
         if ((int)$post->webapp_id !== (int)$webapp->id) {
             $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]);
             if (!$mem) Response::error('Kein Zugang.', 403);
@@ -151,10 +128,7 @@ class PostController
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit;
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ?", [$user->sub, $webapp->id]);
-        $posts = $this->db->query(
-            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? ORDER BY pb.created_at DESC LIMIT ? OFFSET ?",
-            [$user->sub, $webapp->id, $limit, $offset]
-        );
+        $posts = $this->db->query("SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? ORDER BY pb.created_at DESC LIMIT ? OFFSET ?", [$user->sub, $webapp->id, $limit, $offset]);
         $items = array_map(fn($p) => array_merge($this->formatPost($p, $user->sub, null, []), ['bookmarked_by_me' => true]), $posts);
         Response::success(['posts' => $items, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]);
     }
@@ -163,70 +137,25 @@ class PostController
     {
         $user = $this->getAuthUser();
         $input = $this->getJsonInput();
-
-        // v3.1: Cross-community posting
         $targetWid = isset($input['webapp_id']) ? (int)$input['webapp_id'] : 0;
         $webapp = $this->resolveWebApp($user, $targetWid ?: null);
-
         $content = trim($input['content'] ?? '');
         $mediaUrl = $input['media_url'] ?? null;
         $mediaType = $input['media_type'] ?? 'none';
         $imageUrl = $input['image_url'] ?? null;
         $spaceId = isset($input['space_id']) ? (int)$input['space_id'] : null;
-
-        if (empty($content) && empty($mediaUrl) && empty($imageUrl)) {
-            Response::error('Post braucht Text, Bild oder Video.', 422);
-            return;
-        }
-        if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) {
-            Response::error('Max ' . self::MAX_CONTENT_LENGTH . ' Zeichen.', 422);
-            return;
-        }
+        if (empty($content) && empty($mediaUrl) && empty($imageUrl)) { Response::error('Post braucht Text, Bild oder Video.', 422); return; }
+        if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) { Response::error('Max ' . self::MAX_CONTENT_LENGTH . ' Zeichen.', 422); return; }
         if (!in_array($mediaType, ['image', 'video', 'none'])) $mediaType = 'none';
         if ($mediaType !== 'none' && empty($mediaUrl)) $mediaType = 'none';
-
-        if ($spaceId) {
-            $space = $this->db->queryOne("SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$spaceId, $webapp->id]);
-            if (!$space) $spaceId = null;
-        }
-
+        if ($spaceId) { $space = $this->db->queryOne("SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$spaceId, $webapp->id]); if (!$space) $spaceId = null; }
         $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl','coaching']) ? $input['linked_type'] : null;
         $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
-
-        $postId = $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
-            [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]
-        );
-
+        $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]);
         $creditsUsed = 0;
-        try {
-            $credits = new CreditService();
-            if (!empty($imageUrl)) {
-                $cost = $credits->getCost('post_image_upload', $webapp->id);
-                if ($credits->webappHasCredits($webapp->id, $cost)) {
-                    $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}");
-                    $creditsUsed += $cost;
-                }
-            }
-            if ($mediaType === 'video' && !empty($mediaUrl)) {
-                $cost = $credits->getCost('post_video_upload', $webapp->id);
-                if ($credits->webappHasCredits($webapp->id, $cost)) {
-                    $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}");
-                    $creditsUsed += $cost;
-                }
-            }
-        } catch (\Throwable $e) {
-            error_log("Post #{$postId} credit: " . $e->getMessage());
-        }
-
-        try {
-            if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content);
-        } catch (\Throwable $e) {}
-
-        try {
-            if ($spaceId && !empty($content)) (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub);
-        } catch (\Throwable $e) {}
-
+        try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) { error_log("Post #{$postId} credit: " . $e->getMessage()); }
+        try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content); } catch (\Throwable $e) {}
+        try { if ($spaceId && !empty($content)) (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub); } catch (\Throwable $e) {}
         $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
         Response::success(['post' => $this->formatPost($post, $user->sub, null, []), 'credits_used' => $creditsUsed], 'Post erstellt', 201);
     }
@@ -235,7 +164,6 @@ class PostController
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $postId = (int) ($params['id'] ?? 0);
-        // Cross-community: Post in jeder Community finden wo User Mitglied ist
         $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
         if (!$post) Response::error('Post nicht gefunden.', 404);
         if ((int)$post->webapp_id !== (int)$webapp->id) {
@@ -246,8 +174,9 @@ class PostController
         $counts = [];
         $rows = $this->db->query("SELECT reaction_type, COUNT(*) as cnt FROM likes WHERE post_id = ? GROUP BY reaction_type", [$postId]);
         foreach ($rows as $r) $counts[$r->reaction_type] = (int) $r->cnt;
-        $comments = $this->db->query("SELECT c.id, c.user_id, c.parent_id, c.content, c.created_at, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.created_at ASC", [$postId]);
-        $commentItems = array_map(fn($c) => ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'is_mine' => (int) $c->user_id === (int) $user->sub, 'author' => ['id' => $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role], 'created_at' => $c->created_at], $comments);
+        // v3.3: + media_url, media_type in Kommentaren
+        $comments = $this->db->query("SELECT c.id, c.user_id, c.parent_id, c.content, c.media_url, c.media_type, c.created_at, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.created_at ASC", [$postId]);
+        $commentItems = array_map(fn($c) => ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'media_url' => $c->media_url ?? null, 'media_type' => $c->media_type ?? 'none', 'is_mine' => (int) $c->user_id === (int) $user->sub, 'author' => ['id' => $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role], 'created_at' => $c->created_at], $comments);
         $postData = $this->formatPost($post, $user->sub, $myLike->reaction_type ?? null, $counts);
         $bm = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
         $postData['bookmarked_by_me'] = !!$bm;
@@ -273,7 +202,6 @@ class PostController
         $postId = (int) ($params['id'] ?? 0);
         $post = $this->db->queryOne("SELECT id, user_id, webapp_id FROM posts WHERE id = ?", [$postId]);
         if (!$post) Response::error('Nicht gefunden.', 404);
-        // Cross-community: erlaube Delete wenn eigener Post oder Admin der eigenen Community
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
         if ((int) $post->user_id !== (int) $user->sub && !$isAdmin) Response::error('Keine Berechtigung.', 403);
@@ -299,16 +227,7 @@ class PostController
 
     private function formatPost(object $post, int $currentUserId, ?string $myReaction, array $reactionCounts): array
     {
-        return [
-            'id' => $post->id, 'content' => $post->content, 'media_url' => $post->media_url,
-            'media_type' => $post->media_type, 'image_url' => $post->image_url ?? null,
-            'likes_count' => (int) $post->likes_count,
-            'comments_count' => (int) $post->comments_count, 'is_pinned' => (bool) ($post->is_pinned ?? 0),
-            'liked_by_me' => $myReaction !== null, 'my_reaction' => $myReaction,
-            'reaction_counts' => $reactionCounts, 'is_mine' => (int) $post->user_id === $currentUserId,
-            'author' => ['id' => $post->user_id, 'name' => $post->author_name, 'avatar' => $post->author_avatar ?? null, 'role' => $post->author_role],
-            'created_at' => $post->created_at,
-        ];
+        return ['id' => $post->id, 'content' => $post->content, 'media_url' => $post->media_url, 'media_type' => $post->media_type, 'image_url' => $post->image_url ?? null, 'likes_count' => (int) $post->likes_count, 'comments_count' => (int) $post->comments_count, 'is_pinned' => (bool) ($post->is_pinned ?? 0), 'liked_by_me' => $myReaction !== null, 'my_reaction' => $myReaction, 'reaction_counts' => $reactionCounts, 'is_mine' => (int) $post->user_id === $currentUserId, 'author' => ['id' => $post->user_id, 'name' => $post->author_name, 'avatar' => $post->author_avatar ?? null, 'role' => $post->author_role], 'created_at' => $post->created_at];
     }
 
     private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
