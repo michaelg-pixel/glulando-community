@@ -2,6 +2,7 @@
 /**
  * glulando — Member Routes v5.9 (Auth Required)
  * v5.9: + DELETE /chat/messages/{id} (einzelne Nachricht loeschen)
+ * + DELETE /chat-rooms/{id}/delete-group (v1.6 Owner-Loeschung ohne Body)
  */
 
 use Glulando\Controllers\AuthController;
@@ -118,12 +119,14 @@ return function ($router) {
         $r->delete('/chat/memory', [ChatController::class, 'clearMemory']);
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
 
-        // Chat Rooms
+        // Chat Rooms — statische Routen ZUERST, dann Wildcards
         $r->get('/chat-rooms/unread-count', [ChatRoomController::class, 'unreadCount']);
         $r->post('/chat-rooms/dm/{id}', [ChatRoomController::class, 'startDm']);
         $r->post('/chat-rooms/join/{id}', [ChatRoomInviteController::class, 'joinViaToken']);
         $r->get('/chat-rooms', [ChatRoomController::class, 'index']);
         $r->post('/chat-rooms', [ChatRoomController::class, 'create']);
+        // Statische Sub-Routen vor {id}-Wildcard
+        $r->delete('/chat-rooms/{id}/delete-group', [ChatRoomController::class, 'deleteGroup']);
         $r->get('/chat-rooms/{id}/messages', [ChatRoomMessageController::class, 'getMessages']);
         $r->post('/chat-rooms/{id}/messages', [ChatRoomMessageController::class, 'send']);
         $r->post('/chat-rooms/{id}/invite-link', [ChatRoomInviteController::class, 'generateLink']);
