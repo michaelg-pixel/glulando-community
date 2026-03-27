@@ -1,5 +1,6 @@
 /**
- * glulando — Member Branding Patch v2.1
+ * glulando — Member Branding Patch v2.2
+ * v2.2: secondary_color -> --text-secondary + --text-muted CSS vars
  * v2.1: Dark Mode respektiert User-Toggle (localStorage gl_dark)
  *       Sidebar-Text light mode fix
  * v2.0: Vollstaendiges Branding: CSS-Variablen + Font + Logo + Footer + Social
@@ -46,6 +47,14 @@ function applyBranding(b){
     root.style.setProperty('--accent-light', lighten(b.accent_color, 25));
   }
 
+  // 2b. Secondary -> Textfarben
+  if(b.secondary_color){
+    var sc = b.secondary_color;
+    root.style.setProperty('--text-secondary', sc);
+    // text-muted = hellere Variante der secondary color
+    root.style.setProperty('--text-muted', lighten(sc, 20));
+  }
+
   // 3. Schriftart
   if(b.font_family && b.font_family !== 'Inter'){
     if(!document.getElementById('gl-branding-font')){
@@ -62,18 +71,13 @@ function applyBranding(b){
   }
 
   // 4. Dark Mode — NUR als Default, User-Toggle hat Vorrang
-  //    gl_dark === null = User hat nie umgeschaltet -> Admin-Default anwenden
-  //    gl_dark === '0' = User hat explizit Light gewaehlt -> NICHT ueberschreiben
-  //    gl_dark === '1' = User hat explizit Dark gewaehlt -> bleibt dark
   var userPref = localStorage.getItem('gl_dark');
   if(b.dark_mode && userPref === null){
-    // Erster Besuch: Admin-Default setzen
     document.body.classList.add('dark');
     root.classList.add('dark');
     State.darkMode = true;
     localStorage.setItem('gl_dark', '1');
   }
-  // Wenn userPref existiert, wird es NICHT ueberschrieben
 
   // 5. Logo in Sidebar
   var sidebarLogo = document.querySelector('.sidebar-logo');
@@ -176,7 +180,7 @@ function hexToRgba(hex, alpha){
   var c=hexToRgb(hex);
   return 'rgba('+c.r+','+c.g+','+c.b+','+alpha+')';
 }
-function esc(s){return (s||'').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
+function esc(s){return (s||'').replace(/"/g,'&amp;quot;').replace(/</g,'&amp;lt;');}
 
 // Patch Router.resolve
 var origResolve = Router.resolve.bind(Router);
