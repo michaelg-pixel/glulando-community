@@ -1,5 +1,5 @@
 {
-  "version": "20260327-v700",
+  "version": "20260327-v701",
   "scripts": [
     "app.js",
     "member-dashboard-override.js",
