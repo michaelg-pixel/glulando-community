@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Content Routes v1.5
+ * glulando — Admin Content Routes v1.6
+ * v1.6: + community-autopost/autopilot (analyze, toggle)
  * v1.5: + community-autopost/analytics
  */
 
@@ -17,6 +18,7 @@ use Glulando\Controllers\CertificateController;
 use Glulando\Controllers\ScheduledPostController;
 use Glulando\Controllers\CommunityAiController;
 use Glulando\Controllers\CommunityAutoPostController;
+use Glulando\Controllers\AutoPostAutopilotController;
 
 return function ($r) {
     $r->get('/courses', [CourseController::class, 'index']);
@@ -68,6 +70,8 @@ return function ($r) {
     $r->post('/community-autopost/preview', [CommunityAutoPostController::class, 'preview']);
     $r->post('/community-autopost/test-now', [CommunityAutoPostController::class, 'testNow']);
     $r->post('/community-autopost/generate', [CommunityAutoPostController::class, 'generate']);
+    $r->post('/community-autopost/autopilot/analyze', [AutoPostAutopilotController::class, 'analyze']);
+    $r->post('/community-autopost/autopilot/toggle', [AutoPostAutopilotController::class, 'toggle']);
     $r->post('/quizzes/suggest-question', [QuizRagController::class, 'suggestQuestion']);
     $r->get('/quizzes', [QuizController::class, 'index']);
     $r->get('/quizzes/{id}', [QuizController::class, 'show']);
