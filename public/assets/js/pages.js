@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Extended Pages v1.8
+ * glulando SPA — Extended Pages v1.9
+ * v1.9: Avatar-Upload in /profile (Foto-Upload statt URL-Feld)
  * v1.8: Telefonie-Consent-Panel im Profil (DSGVO)
  * v1.7: API-Keys + Digistore24 Tabs entfernt (→ /admin/integrations)
  * Booking, Webinare, Admin Settings, Profile
@@ -456,23 +457,41 @@ async function PageAdminBooking(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// PROFILE — v1.8: + Telefonie-Consent-Panel
+// PROFILE — v1.9: Avatar-Upload (Foto statt URL-Feld)
 // ═══════════════════════════════════════════════════
 async function PageProfile(_, el) {
     Layout.setTitle('Profil');
     const u = State.user;
+    const hasAvatar = !!(u?.avatar_url && u.avatar_url.length > 4);
+
     el.innerHTML = `
-    <h1 class="page-title">Profil bearbeiten</h1>
+    <h1 class="page-title">👤 Mein Profil</h1>
     <div class="card">
         <div class="card-body">
-            <div class="flex items-center gap-4 mb-6">
-                <div class="avatar" style="width:64px;height:64px;font-size:24px;">${H.initials(u)}</div>
-                <div>
-                    <div style="font-size:20px;font-weight:700;">${H.esc(u?.first_name || '')} ${H.esc(u?.last_name || u?.name || '')}</div>
-                    <div class="text-muted">${H.esc(u?.email || '')}</div>
-                    <span class="badge ${u?.role === 'superadmin' ? 'badge-warning' : u?.role === 'admin' ? 'badge-info' : 'badge-neutral'} mt-2">${u?.role || 'member'}</span>
+            <!-- Avatar Upload -->
+            <div style="display:flex;align-items:center;gap:20px;padding-bottom:20px;margin-bottom:20px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
+                <div style="position:relative;flex-shrink:0;">
+                    <div id="pp-av-wrap" style="width:80px;height:80px;border-radius:50%;overflow:hidden;background:var(--primary,#3b82f6);display:flex;align-items:center;justify-content:center;border:3px solid var(--border);">
+                        ${hasAvatar
+                            ? `<img id="pp-av-img" src="${H.esc(u.avatar_url)}" style="width:100%;height:100%;object-fit:cover;">`
+                            : `<span id="pp-av-img" style="font-size:28px;font-weight:700;color:#fff;">${H.initials(u)}</span>`
+                        }
+                    </div>
+                    <label for="pp-av-file" style="position:absolute;bottom:0;right:0;width:26px;height:26px;border-radius:50%;background:var(--primary,#3b82f6);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:12px;border:2px solid #fff;" title="Foto ändern">✏️</label>
+                    <input type="file" id="pp-av-file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none;">
+                </div>
+                <div style="flex:1;min-width:150px;">
+                    <div style="font-weight:700;font-size:17px;margin-bottom:2px;">${H.esc(u?.first_name || '')} ${H.esc(u?.last_name || u?.name || '')}</div>
+                    <div style="font-size:13px;color:var(--text-muted);margin-bottom:6px;">${H.esc(u?.email || '')}</div>
+                    <span class="badge ${u?.role === 'superadmin' ? 'badge-warning' : u?.role === 'admin' ? 'badge-info' : 'badge-neutral'}">${u?.role || 'member'}</span>
+                    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                        <label for="pp-av-file" class="btn btn-primary btn-sm" style="cursor:pointer;">📷 Foto hochladen</label>
+                        <button id="pp-av-rm" class="btn btn-ghost btn-sm" style="${hasAvatar ? '' : 'display:none'}">Entfernen</button>
+                    </div>
+                    <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">JPG, PNG, WebP · Max 2 MB</div>
                 </div>
             </div>
+            <!-- Felder -->
             <div class="form-row">
                 <div class="form-group"><label class="form-label">Vorname</label>
                     <input class="form-input" id="p-first" value="${H.esc(u?.first_name || u?.name?.split(' ')[0] || '')}"></div>
@@ -481,11 +500,22 @@ async function PageProfile(_, el) {
             </div>
             <div class="form-group"><label class="form-label">E-Mail</label>
                 <input class="form-input" type="email" id="p-email" value="${H.esc(u?.email || '')}" disabled></div>
-            <div class="form-group"><label class="form-label">Neues Passwort</label>
-                <input class="form-input" type="password" id="p-pw" placeholder="Leer lassen für keine Änderung"></div>
-            <button class="btn btn-primary" id="save-profile">Profil speichern</button>
+            <button class="btn btn-primary" id="save-profile">💾 Speichern</button>
         </div>
     </div>
+
+    <!-- Passwort -->
+    <div class="card mt-4">
+        <div class="card-body">
+            <h3 style="margin:0 0 16px;font-size:16px;">🔒 Passwort ändern</h3>
+            <div class="form-group"><label class="form-label">Aktuelles Passwort</label>
+                <input class="form-input" type="password" id="p-pw-old" placeholder="········"></div>
+            <div class="form-group"><label class="form-label">Neues Passwort</label>
+                <input class="form-input" type="password" id="p-pw" placeholder="Mind. 8 Zeichen"></div>
+            <button class="btn btn-secondary" id="save-pw">🔑 Passwort ändern</button>
+        </div>
+    </div>
+
     <div class="card mt-4" id="telephony-consent-panel"></div>
     <div class="card mt-4">
         <div class="card-header"><h3>Datenschutz (DSGVO)</h3></div>
@@ -497,13 +527,77 @@ async function PageProfile(_, el) {
         </div>
     </div>`;
 
-    document.getElementById('save-profile')?.addEventListener('click', async () => {
-        const payload = { first_name: document.getElementById('p-first').value, last_name: document.getElementById('p-last').value };
-        const pw = document.getElementById('p-pw').value;
-        if (pw) { payload.current_password = prompt('Aktuelles Passwort:'); payload.new_password = pw; }
-        const res = await API.patch('/users/me', payload);
-        if (res) { State.user = { ...State.user, first_name: payload.first_name, last_name: payload.last_name }; Toast.success('Profil aktualisiert!'); }
+    // ── Avatar Upload ──
+    document.getElementById('pp-av-file').addEventListener('change', async function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        if (file.size > 2 * 1024 * 1024) { Toast.error('Max 2 MB'); e.target.value = ''; return; }
+        Toast.info('Wird hochgeladen...');
+        const fd = new FormData();
+        fd.append('file', file);
+        try {
+            const res = await fetch(API.base + '/avatar/upload', {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${State.token}` },
+                credentials: 'include',
+                body: fd
+            });
+            const d = await res.json();
+            const url = d?.data?.avatar_url || d?.avatar_url;
+            if (res.ok && url) {
+                const wrap = document.getElementById('pp-av-wrap');
+                if (wrap) wrap.innerHTML = `<img id="pp-av-img" src="${H.esc(url)}" style="width:100%;height:100%;object-fit:cover;">`;
+                const rmBtn = document.getElementById('pp-av-rm');
+                if (rmBtn) rmBtn.style.display = 'inline-flex';
+                if (State.user) State.user.avatar_url = url;
+                Toast.success('Profilbild gespeichert! ✅');
+            } else {
+                Toast.error(d?.message || 'Upload fehlgeschlagen');
+            }
+        } catch (ex) { Toast.error('Upload-Fehler'); }
+        e.target.value = '';
     });
+
+    // ── Avatar Entfernen ──
+    document.getElementById('pp-av-rm')?.addEventListener('click', async function() {
+        if (!confirm('Profilbild entfernen?')) return;
+        try {
+            await API.patch('/users/me', { avatar_url: '' });
+            const wrap = document.getElementById('pp-av-wrap');
+            if (wrap) wrap.innerHTML = `<span id="pp-av-img" style="font-size:28px;font-weight:700;color:#fff;">${H.initials(State.user)}</span>`;
+            this.style.display = 'none';
+            if (State.user) State.user.avatar_url = null;
+            Toast.success('Profilbild entfernt');
+        } catch { Toast.error('Fehler'); }
+    });
+
+    // ── Profil Speichern ──
+    document.getElementById('save-profile')?.addEventListener('click', async () => {
+        const payload = {
+            first_name: document.getElementById('p-first').value.trim(),
+            last_name: document.getElementById('p-last').value.trim()
+        };
+        const res = await API.patch('/users/me', payload);
+        if (res) {
+            if (State.user) { State.user.first_name = payload.first_name; State.user.last_name = payload.last_name; }
+            Toast.success('Profil aktualisiert!');
+        }
+    });
+
+    // ── Passwort ──
+    document.getElementById('save-pw')?.addEventListener('click', async () => {
+        const oldPw = document.getElementById('p-pw-old')?.value;
+        const newPw = document.getElementById('p-pw')?.value;
+        if (!oldPw) { Toast.error('Bitte aktuelles Passwort eingeben'); return; }
+        if (!newPw || newPw.length < 8) { Toast.error('Neues Passwort: mind. 8 Zeichen'); return; }
+        const res = await API.patch('/users/me', { current_password: oldPw, new_password: newPw });
+        if (res) {
+            document.getElementById('p-pw-old').value = '';
+            document.getElementById('p-pw').value = '';
+            Toast.success('Passwort geändert!');
+        }
+    });
+
     document.getElementById('export-data')?.addEventListener('click', async () => {
         const data = await API.get('/privacy/my-data');
         if (data) { const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'meine-daten-export.json'; a.click(); Toast.success('Daten exportiert!'); }
@@ -514,18 +608,13 @@ async function PageProfile(_, el) {
         if (res) Toast.info('Löschanfrage eingereicht.');
     });
 
-    // v1.8: Telefonie-Consent-Panel laden (nur wenn Telefonie konfiguriert)
+    // Telefonie-Consent (optional)
     if (typeof MemberTelephonyConsent !== 'undefined') {
         try {
             const check = await API.get('/member/telephony/consents');
-            if (check && !check.error) {
-                MemberTelephonyConsent.init('telephony-consent-panel');
-            } else {
-                document.getElementById('telephony-consent-panel')?.remove();
-            }
-        } catch(e) {
-            document.getElementById('telephony-consent-panel')?.remove();
-        }
+            if (check && !check.error) { MemberTelephonyConsent.init('telephony-consent-panel'); }
+            else { document.getElementById('telephony-consent-panel')?.remove(); }
+        } catch(e) { document.getElementById('telephony-consent-panel')?.remove(); }
     } else {
         document.getElementById('telephony-consent-panel')?.remove();
     }
