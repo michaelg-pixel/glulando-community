@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — ChatRoomFeedController v1.0
+ * glulando.de — ChatRoomFeedController v1.1
+ * v1.1: Bugfix isMember — korrekte Spalte room_id, kein is_active
  * Feed-Posts innerhalb von Gruppen-Chatraeumen
- * Nutzt die posts/comments/likes Tabellen mit chat_room_id Filter
  */
 
 namespace Glulando\Controllers;
@@ -128,7 +128,6 @@ class ChatRoomFeedController
             [$room->webapp_id, $user->sub, $roomId, $content ?: null, $mediaUrl, $mediaType]
         );
 
-        // Update last_message_at for room sorting
         $this->db->execute("UPDATE chat_rooms SET last_message_at = NOW() WHERE id = ?", [$roomId]);
 
         $post = $this->db->queryOne(
@@ -152,7 +151,7 @@ class ChatRoomFeedController
     private function isMember(int $userId, int $roomId): bool
     {
         $m = $this->db->queryOne(
-            "SELECT id FROM chat_room_members WHERE user_id = ? AND chat_room_id = ? AND is_active = 1",
+            "SELECT id FROM chat_room_members WHERE user_id = ? AND room_id = ?",
             [$userId, $roomId]
         );
         return (bool) $m;
