@@ -1,9 +1,8 @@
 /**
- * member-chat-rooms-create-patch.js v1.0
- * Patches:
- * 1. Removes credits display from group creation modal
- * 2. Shows invite link for secret groups after creation
- * 3. Redirects to /dashboard instead of /messages/{id}
+ * member-chat-rooms-create-patch.js v1.1
+ * v1.1: Fix avatar upload — use /upload/image instead of /avatar/upload
+ *       to prevent overwriting user's personal avatar
+ * v1.0: Remove credits, invite link, dashboard redirect
  * Loads AFTER member-chat-rooms-create.js
  */
 (function(){
@@ -15,15 +14,69 @@ if(!_origShow) return;
 window.showCreateGroupModal = async function(){
  await _origShow();
 
- /* 1. Remove credits display */
  setTimeout(function(){
   var body = document.querySelector('#cg-modal .cg-body, #cg-modal-wrap .cg-body');
   if(!body) return;
+
+  /* 1. Remove credits display */
   body.querySelectorAll('div').forEach(function(d){
    if(d.textContent.indexOf('Credits') !== -1 && d.textContent.indexOf('kostet') !== -1){
     d.remove();
    }
   });
+
+  /* 4. Fix avatar upload — replace handler to use /upload/image */
+  var avFile = document.getElementById('cg-av-file');
+  if(avFile){
+   var newFile = avFile.cloneNode(true);
+   avFile.parentNode.replaceChild(newFile, avFile);
+   newFile.addEventListener('change', async function(e){
+    var file = e.target.files[0];
+    if(!file) return;
+    if(file.size > 2*1024*1024){ Toast.error('Max 2 MB'); e.target.value=''; return; }
+    Toast.info('Wird hochgeladen...');
+    var fd = new FormData();
+    fd.append('file', file);
+    fd.append('type', 'group_avatar');
+    try{
+     var res = await fetch(API.base + '/upload/image', {
+      method:'POST',
+      headers:{'Authorization':'Bearer '+State.token},
+      credentials:'include',
+      body:fd
+     });
+     var d = await res.json();
+     var url = d?.data?.url || d?.url;
+     if(res.ok && url){
+      var avCircle = document.getElementById('cg-av-circle');
+      var emoji = document.getElementById('cg-av-emoji');
+      if(emoji) emoji.style.display = 'none';
+      var existImg = avCircle?.querySelector('img.cg-av-preview');
+      if(!existImg && avCircle){
+       existImg = document.createElement('img');
+       existImg.className = 'cg-av-preview';
+       existImg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%;';
+       avCircle.insertBefore(existImg, avCircle.querySelector('.cg-av-edit'));
+      }
+      if(existImg) existImg.src = url;
+      Toast.success('Gruppenbild gesetzt!');
+     }else{
+      Toast.error(d?.message || 'Upload fehlgeschlagen');
+     }
+    }catch(ex){ Toast.error('Upload-Fehler'); }
+    e.target.value = '';
+   });
+   /* Re-bind click on circle to trigger new file input */
+   var avCircle = document.getElementById('cg-av-circle');
+   if(avCircle){
+    var newCircle = avCircle.cloneNode(true);
+    /* Move newFile into newCircle */
+    var oldFileInClone = newCircle.querySelector('#cg-av-file');
+    if(oldFileInClone) oldFileInClone.parentNode.replaceChild(newFile, oldFileInClone);
+    avCircle.parentNode.replaceChild(newCircle, avCircle);
+    newCircle.addEventListener('click', function(){ newFile.click(); });
+   }
+  }
 
   /* 2+3. Override submit button handler */
   var oldBtn = document.getElementById('cg-submit');
@@ -43,10 +96,8 @@ window.showCreateGroupModal = async function(){
     ? [].slice.call(cgMembers.querySelectorAll('.cg-check:checked')).map(function(c){ return parseInt(c.value); })
     : [];
 
-   /* Read visibility state */
    var isPublic = document.getElementById('cg-vis-public')?.classList.contains('active') || false;
 
-   /* Read avatar */
    var avImg = document.querySelector('.cg-av-preview');
    var avatarUrl = avImg ? avImg.src : null;
 
@@ -59,12 +110,10 @@ window.showCreateGroupModal = async function(){
    try{
     var res = await API.post('/chat-rooms', payload);
     if(res?.room_id){
-     /* Close create modal */
      var wrap = document.getElementById('cg-modal-wrap');
      if(wrap) wrap.remove();
      document.querySelectorAll('[id^="cg-modal"]').forEach(function(el){el.remove();});
 
-     /* 2. Show invite link for secret groups */
      if(!isPublic && res.invite_link){
       showInviteLinkModal(res.invite_link, name, res.room_id);
      }else{
@@ -131,7 +180,6 @@ function showInviteLinkModal(link, groupName, roomId){
 }
 
 function goToDashboardRoom(roomId){
- /* 3. Redirect to /dashboard and open the room in chat section */
  if(location.pathname === '/dashboard' && typeof WaDash !== 'undefined'){
   WaDash.switchSection('chats');
   setTimeout(function(){
