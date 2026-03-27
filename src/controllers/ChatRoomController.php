@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — ChatRoom Controller v1.3
+ * glulando — ChatRoom Controller v1.4
+ * v1.4: create() — description, is_public, avatar_url (Gruppen-Bild Upload)
  * v1.3: fix credit_transactions INSERT (feature_key, type usage)
  * v1.2: credit_balance -> user_credits.balance fix
  * v1.1: MySQL NULLS LAST fix
@@ -31,7 +32,7 @@ class ChatRoomController
         $wid = $this->webappId();
 
         $rooms = $this->db->query(
-            "SELECT cr.id, cr.type, cr.name, cr.avatar_emoji, cr.max_members, cr.last_message_at,
+            "SELECT cr.id, cr.type, cr.name, cr.avatar_emoji, cr.avatar_url, cr.is_public, cr.max_members, cr.last_message_at,
                     crm2.last_read_at, crm2.is_muted,
                     (SELECT COUNT(*) FROM chat_room_messages m
                      WHERE m.room_id = cr.id AND m.created_at > COALESCE(crm2.last_read_at, '1970-01-01')
@@ -55,7 +56,9 @@ class ChatRoomController
         foreach ($rooms as $r) {
             $item = [
                 'id' => $r->id, 'type' => $r->type, 'name' => $r->name,
-                'emoji' => $r->avatar_emoji, 'unread' => (int) $r->unread,
+                'emoji' => $r->avatar_emoji, 'avatar_url' => $r->avatar_url ?? null,
+                'is_public' => (bool) ($r->is_public ?? 0),
+                'unread' => (int) $r->unread,
                 'is_muted' => (bool) $r->is_muted,
                 'member_count' => (int) $r->member_count,
                 'last_message' => $r->last_msg ? mb_substr($r->last_msg, 0, 80) : null,
@@ -96,13 +99,18 @@ class ChatRoomController
             }
             $bal = $this->db->queryOne("SELECT balance FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$u->sub, $wid]);
             if (((int) ($bal->balance ?? 0)) < self::GROUP_COST) {
-                Response::error('Nicht genug Credits (' . self::GROUP_COST . ' benoetigt).', 422); return;
+                Response::error('Nicht genug Credits (' . self::GROUP_COST . ' ben\u00f6tigt).', 422); return;
             }
-            $emoji = mb_substr($in['emoji'] ?? '', 0, 10) ?: null;
-            $maxM = min(max((int) ($in['max_members'] ?? 20), 3), self::MAX_GROUP);
+
+            $emoji      = mb_substr($in['emoji'] ?? '', 0, 10) ?: null;
+            $avatarUrl  = isset($in['avatar_url']) ? mb_substr(trim($in['avatar_url']), 0, 500) : null;
+            $description = isset($in['description']) ? mb_substr(trim($in['description']), 0, 500) : null;
+            $isPublic   = !empty($in['is_public']) ? 1 : 0;
+            $maxM       = min(max((int) ($in['max_members'] ?? 20), 3), self::MAX_GROUP);
+
             $roomId = $this->db->insert(
-                "INSERT INTO chat_rooms (webapp_id, type, name, avatar_emoji, created_by, max_members) VALUES (?,?,?,?,?,?)",
-                [$wid, 'group', $name, $emoji, $u->sub, $maxM]
+                "INSERT INTO chat_rooms (webapp_id, type, name, avatar_emoji, avatar_url, description, is_public, created_by, max_members) VALUES (?,?,?,?,?,?,?,?,?)",
+                [$wid, 'group', $name, $emoji, $avatarUrl, $description, $isPublic, $u->sub, $maxM]
             );
             $this->db->insert("INSERT INTO chat_room_members (room_id, user_id, role) VALUES (?,?,'owner')", [$roomId, $u->sub]);
             $this->db->insert("INSERT INTO chat_room_messages (room_id, sender_id, content, message_type) VALUES (?,?,?,'system')", [$roomId, $u->sub, 'Gruppe erstellt']);
@@ -164,9 +172,11 @@ class ChatRoomController
 
         $in = $this->input();
         $sets = []; $bind = [];
-        if (isset($in['name'])) { $sets[] = "name = ?"; $bind[] = mb_substr(trim($in['name']), 0, 100); }
+        if (isset($in['name']))        { $sets[] = "name = ?";        $bind[] = mb_substr(trim($in['name']), 0, 100); }
         if (isset($in['description'])) { $sets[] = "description = ?"; $bind[] = mb_substr(trim($in['description']), 0, 500); }
-        if (isset($in['avatar_emoji'])) { $sets[] = "avatar_emoji = ?"; $bind[] = mb_substr($in['avatar_emoji'], 0, 10); }
+        if (isset($in['avatar_emoji']))  { $sets[] = "avatar_emoji = ?"; $bind[] = mb_substr($in['avatar_emoji'], 0, 10); }
+        if (isset($in['avatar_url']))  { $sets[] = "avatar_url = ?";  $bind[] = mb_substr(trim($in['avatar_url']), 0, 500); }
+        if (isset($in['is_public']))   { $sets[] = "is_public = ?";   $bind[] = $in['is_public'] ? 1 : 0; }
         if (empty($sets)) { Response::error('Nichts zu aendern.', 422); return; }
 
         $bind[] = $roomId;
