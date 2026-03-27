@@ -1,5 +1,6 @@
 /**
- * member-wa-feed-cards-patch.js v5.5
+ * member-wa-feed-cards-patch.js v5.6
+ * v5.6: Umlaut-Fix in Credit-Beschreibung (fuer -> f\u00fcr)
  * v5.5: Credit-Integration — Balance-Check, Kosten-Anzeige, Deduct nach Upload, Vorschau
  * v5.4: Upload-Fix — try/catch erweitert, content-type nicht setzen
  * v5.3: Umlaute fix + Upload-Endpoint /upload/media statt /admin/upload/image
@@ -142,7 +143,7 @@ async function handleUpload(file,type){
   var bal=await API.get('/credits/balance');
   var balance=bal?.balance||0;
   if(balance<cost){
-   Toast.error('Nicht genuegend Credits ('+cost+' benoetigt, '+balance+' vorhanden)');
+   Toast.error('Nicht gen\u00fcgend Credits ('+cost+' ben\u00f6tigt, '+balance+' vorhanden)');
    return;
   }
  }catch(e){
@@ -209,7 +210,7 @@ async function sendPost(){
       await API.post('/credits/deduct',{
        amount:cost,
        reason:_mediaType+'_upload',
-       description:(_mediaType==='video'?'Video':'Bild')+'-Upload fuer Post'
+       description:(_mediaType==='video'?'Video':'Bild')+'-Upload f\u00fcr Post'
       });
      }catch(e){}
     }
