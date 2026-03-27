@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v1.6
+ * glulando.de — Community Spaces Controller v1.7
+ * v1.7: auth() accepts ?webapp_id= for multi-community filtering (membership verified)
  * v1.6: Revert — space feed shows ONLY space posts, not community feed
  */
 namespace Glulando\Controllers;
@@ -202,10 +203,31 @@ class SpacesController
         return $slug;
     }
 
+    /**
+     * Auth with optional ?webapp_id= override for multi-community members.
+     * Verifies membership before allowing cross-community access.
+     */
     private function auth(): array
     {
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) { Response::error('Nicht autorisiert', 401); exit; }
+
+        // Multi-community override: ?webapp_id=X with membership check
+        $requestedWid = isset($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : 0;
+        if ($requestedWid) {
+            $membership = $this->db->queryOne(
+                "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
+                [$user->sub, $requestedWid]
+            );
+            if ($membership) {
+                $targetWebapp = $this->db->queryOne(
+                    "SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active'",
+                    [$requestedWid]
+                );
+                if ($targetWebapp) return [$user, $targetWebapp];
+            }
+        }
+
         $wid = $GLOBALS['webapp_id'] ?? null;
         $webapp = $wid ? $this->db->queryOne("SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$wid])
             : $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]);
