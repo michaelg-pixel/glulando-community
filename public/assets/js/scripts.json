@@ -1,5 +1,5 @@
 {
-  "version": "20260327-v740",
+  "version": "20260327-v741",
   "scripts": [
     "app.js",
     "admin-home-redirect.js",
