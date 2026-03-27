@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — User Controller
- * Angepasst an echte DB-Schemas.
+ * glulando.de — User Controller v1.1
+ * v1.1: + publicProfile() — oeffentliches Profil (Name, Avatar, Bio)
  */
 
 namespace Glulando\Controllers;
@@ -16,6 +16,34 @@ class UserController
     public function __construct()
     {
         $this->db = Database::getInstance();
+    }
+
+    /**
+     * GET /api/v1/users/{id}/public-profile
+     * Oeffentliches Profil — nur sichere Felder, kein E-Mail
+     */
+    public function publicProfile(array $params): void
+    {
+        $authUser = $GLOBALS['auth_user'] ?? null;
+        if (!$authUser) Response::error('Nicht autorisiert', 401);
+
+        $userId = (int) $params['id'];
+        $user = $this->db->queryOne(
+            "SELECT id, name, first_name, avatar_url, bio, role, created_at
+             FROM users WHERE id = ? AND tenant_id = ?",
+            [$userId, $authUser->tid]
+        );
+        if (!$user) Response::error('Benutzer nicht gefunden', 404);
+
+        Response::success([
+            'id'         => (int) $user->id,
+            'name'       => $user->name,
+            'first_name' => $user->first_name,
+            'avatar_url' => $user->avatar_url,
+            'bio'        => $user->bio,
+            'role'       => $user->role,
+            'member_since' => $user->created_at,
+        ]);
     }
 
     /**
