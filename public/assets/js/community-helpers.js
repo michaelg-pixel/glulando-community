@@ -1,5 +1,6 @@
 /**
- * glulando — Community Helpers v3.2
+ * glulando — Community Helpers v3.3
+ * v3.3: Avatar-Bild in Kommentaren (renderCommentNode nutzt c.author.avatar)
  * v3.2: KI-Button aus Kommentaren entfernt (Cron antwortet automatisch)
  * v3.1: Senden-Button + Input sofort disabled bei Kommentar-Submit
  * v3.0: KI-Button nur unter fremden Kommentaren + Kommentar-Debounce
@@ -91,9 +92,13 @@ function renderCommentNode(c, postId, depth, isAdmin) {
     const aName = H.esc(c.author?.name||'');
     const nameSlug = (c.author?.name||'').replace(/\s+/g,'').substring(0,20);
     const canDel = c.is_mine || isAdmin;
+    // v3.3: Avatar-Bild wenn vorhanden, sonst Initiale
+    const avatarHtml = (c.author?.avatar && c.author.avatar.length > 4)
+        ? `<img src="${H.esc(c.author.avatar)}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;display:block;" loading="lazy">`
+        : aInit;
     let html = `<div class="comment-node" data-cid="${c.id}" style="padding-left:${indent}px;margin-bottom:10px">
         <div class="flex gap-2">
-            <div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${aInit}</div>
+            <div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0;overflow:hidden;">${avatarHtml}</div>
             <div style="flex:1;min-width:0">
                 <div class="text-sm"><strong>${aName}</strong> <span class="text-muted">${glTime(c.created_at)}</span></div>
                 <div class="text-sm" style="white-space:pre-wrap;margin-top:2px">${renderContent(c.content,'member')}</div>
