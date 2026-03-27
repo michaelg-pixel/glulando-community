@@ -1,90 +1,67 @@
 # GLULANDO — Vollstaendige TODO-Liste
-## Stand: 22. Maerz 2026
+## Stand: 27. Maerz 2026
 
-> Letztes Update: **Bubble UX Overhaul + Streaming + Security + Actions-Fix** (22.03.2026)
-
----
-
-## SEIT LETZTEM UPDATE ERLEDIGT (22.03.2026)
-
-### Bubble Streaming (SSE)
-- Wort-fuer-Wort Antworten via Server-Sent Events
-- Fallback auf POST wenn SSE fehlschlaegt
-- `##ACTIONS##` werden nach Stream-Ende als Chips gerendert
-- `##ACTIONS##` Extraction VOR renderMarkdown (## = MD H2 Bug gefixt)
-
-### Bubble Security Layer
-- XSS-Schutz auf Eingaben
-- Client-seitiges Rate-Limiting
-- Delete-Confirm Dialog
-- Char-Counter mit visueller Warnung
-
-### Bubble WOW Effects
-- Mood-Glow (Bubble leuchtet je nach Stimmung)
-- Konfetti bei Erfolgs-Events
-- Sound-Feedback Toggle
-
-### Admin Home Widgets v3.0
-- Neue Widgets: Umsatz, Online, Funnels, Leads (statt Kurse+KI-Chats)
-- Click-Routes fuer alle Widgets
-
-### Bubble UI Polish v1.1
-- Auto-Expand Textarea (Shift+Enter Zeilenumbruch)
-- Scroll-to-Bottom Indicator
-- Widgets bleiben immer sichtbar
-- Theme-Toggle links neben Sound
-- Dark-Mode-Zwang entfernt
-
-### Bubble Chat Enhance
-- KI-Avatar + Name bei jeder Antwort
-- Zeitmarkierungen (Heute/Gestern/Datum)
-- Fade-In Animation
-
-### Widget Reorder + Mobile Scroll
-- Drag-and-Drop Reihenfolge (Desktop + Mobile Long-Press)
-- Mobile Scroll Fix (draggable + touch-action)
-
-### Actions Parser Fix
-- `parseAndRenderActions()` global exponiert
-- History-Messages werden jetzt korrekt geparst
-- Streaming-Actions Fix (## als H2 interpretiert)
-
-### Chat-History Reihenfolge Fix
-- ORDER BY id DESC statt created_at DESC
-
-### Nacht-Aufgaben + Proaktive Hints
-- "Ueber Nacht"-Tasks in Queue
-- Morgen-Briefing nach Cron-Verarbeitung
-- Proaktive Abend-Hints (18-23h)
-
-### Chat-Persist + Navigation Fix
-- Chat ueberlebt Navigation + Browser-Neustarts
-- Keyword-Learn API silent (kein Toast-Spam)
-- Konversationelle Fragen → direkt an KI
-
-### Dateien (22.03)
-- JS Neu (8): `bubble-streaming.js`, `bubble-security.js`, `bubble-wow-effects.js`, `bubble-ui-polish.js`, `bubble-chat-enhance.js`, `bw-reorder.js`, `bw-mobile-scroll-fix.js`, `bubble-nav-fix.js`
-- JS Aktualisiert (5): `core-send-pipeline.js` v1.1, `bubble-chat-persist.js` v4.3, `bubble-chat-actions.js` v1.2, `admin-home-widgets.js` v3.0, `scripts.json` v463
-- PHP Aktualisiert (1): `BubbleConfigController.php` v2.7
-- PHP Neu (4): `AgentTaskService.php`, `AgentTaskController.php`, `NightTaskDetector.php`, `night-task-cron.php`
+> Letztes Update: **Mobile Admin UX Fix + AutoPost KI-Autopilot** (27.03.2026)
 
 ---
 
-## VORHER ERLEDIGT (21.03.2026)
+## SEIT LETZTEM UPDATE ERLEDIGT (27.03.2026)
 
-### DSGVO-Pseudonymisierung + Chat-Aktionen + Memory-Fix
-- PromptAnonymizerService (PII vor KI-Calls pseudonymisiert)
-- Memory-Bug behoben (Prompt-Anweisung fehlte)
-- Stimmungs-Adaption im Prompt
-- Emoji-Reactions (4 Quick-Emojis)
-- Chat loeschen (Einzel + Komplett)
-- 5 neue API-Endpoints, DB: `chat_message_reactions`
+### Mobile Admin: Sidebar-Backdrop Bug-Fix
+- `.sidebar-backdrop` blockierte alle Klicks + Touch auf Mobile (unsichtbares Overlay z-index:45)
+- Fix: `pointer-events:none` default, nur bei `.visible` aktiv
+- `admin-layout-rail.js` v1.2 → v1.3
 
-### KI-Bubble v3.2 — 15 Phasen KOMPLETT
+### Mobile Admin: Neue Sidebar-Navigation
+- Altes Menue (Quizze, Webinare etc.) durch neue Rail-Navigation ersetzt
+- 18 Eintraege identisch zum Desktop-Rail + SmartCRM
+- Eigenes `#ams-nav` Element, originale `.sidebar-nav` per CSS versteckt
+- Weisses Light-Theme, gruener Active-State, Polling-Persistenz
+- `admin-mobile-sidebar-sync.js` v2.1 (NEU)
+
+### Mobile Admin Home: AutoPost-Box optimiert
+- Obere AutoPost-Box (`#ap-home-widget`) auf Mobile versteckt
+- Untere AutoPost-Box (`#ask-autopost`) bleibt sichtbar
+- Chat-Bereich 420px statt 280-320px Hoehe
+- `admin-home-mobile-autopost-hide.js` v1.1 (NEU)
+
+### AutoPost KI-Autopilot (NEUES FEATURE)
+- KI analysiert Community-Daten woechentlich und waehlt besten Kampagnen-Modus
+- Score-basierte Entscheidungslogik (7 Signale → 7 Kampagnen-Typen)
+- Toggle + KI-Reasoning-Display im Frontend
+- Kampagnen-Karten ausgegraut bei Autopilot
+- Backend: `AutoPostAutopilotController.php`, 2 neue API-Endpoints
+- Frontend: `admin-autopost-autopilot.js`
+- DB: 3 neue Spalten (`autopost_autopilot`, `autopost_autopilot_reason`, `autopost_autopilot_updated_at`)
+- Cron: `cronWeekly()` fuer automatische woechentliche Neuanalyse
+
+### Dateien (27.03.2026)
+- PHP Neu (1): `AutoPostAutopilotController.php`
+- PHP Aktualisiert (1): `routes-admin-content.php` v1.6
+- JS Neu (3): `admin-mobile-sidebar-sync.js` v2.1, `admin-home-mobile-autopost-hide.js` v1.1, `admin-autopost-autopilot.js` v1.0
+- JS Aktualisiert (1): `admin-layout-rail.js` v1.3
+- scripts.json: v733 → v740
+
+---
+
+## VORHER ERLEDIGT (22.–23.03.2026)
+
+### Vision Dual-Provider + RAG-Speicherung (23.03)
+- Gemini + OpenAI Fallback, BubbleConfigController restored
+- Bild-Analysen automatisch in RAG indexiert
+
+### Bubble UX Overhaul + Streaming + Security (22.03)
+- SSE Streaming, Security Layer, WOW Effects, Widget Reorder
+- Actions Parser Fix, Chat-History Fix, Nacht-Aufgaben
+
+### DSGVO + Chat-Aktionen + Memory-Fix (21.03)
+- PromptAnonymizerService, Emoji-Reactions, Chat loeschen
+
+### KI-Bubble v3.2 — 15 Phasen KOMPLETT (21.03)
 - ~30 PHP, ~14 JS, 8 DB-Tabellen, 18 API-Endpoints
 
-### Funnel Builder 3.0 (20.03.2026)
-- 19 Node-Typen, Canvas, KI-Wizard, 9 Templates, Split-Test
+### Funnel Builder 3.0 (20.03)
+- 19 Node-Typen, Canvas, KI-Wizard, 9 Templates
 
 ---
 
@@ -146,6 +123,7 @@
 | 4 | composer dump-autoload (neue Services) | Nach Deploy |
 | 5 | SSL Wildcard | ERLEDIGT |
 | 6 | Monitoring (UptimeRobot) | TODO |
+| 7 | AutoPost Autopilot Cron (woechentlich) | TODO |
 
 ---
 
@@ -163,16 +141,16 @@
 
 ---
 
-## ZUSAMMENFASSUNG (Stand 22.03.2026)
+## ZUSAMMENFASSUNG (Stand 27.03.2026)
 
 | Kategorie | Gesamt | Erledigt | Offen |
 |-----------|--------|----------|-------|
 | Kritische Fixes | 4 | 0 | 4 |
 | DSGVO-Massnahmen | 7 | 1 | 6 |
 | Fehlende Seiten | 6 | 0 | 6 |
-| Server/Deployment | 6 | 1 | 5 |
+| Server/Deployment | 7 | 1 | 6 |
 | Nach Launch | 7 | 0 | 7 |
-| **GESAMT** | **30** | **2** | **28** |
+| **GESAMT** | **31** | **2** | **29** |
 
 ---
 
@@ -180,13 +158,13 @@
 
 ```
 1. Deploy + composer dump-autoload                → 5 Min
-2. Stripe Setup (.env + Webhook)                  → 30 Min
-3. Auth-Fix (Token-Refresh Cookie)                → 30 Min
-4. SuperAdmin Route-Absicherung                   → 15 Min
-5. DPAs abschliessen (Google/OpenAI/Anthropic)    → 1 Std
-6. DSGVO-Textbaustein fuer Admin-Datenschutz      → 15 Min
-7. Consent-Banner beim ersten Chat                → 30 Min
-8. Cronjobs einrichten (CloudPanel)               → 15 Min
+2. scripts.json: admin-autopost-autopilot.js reg. → 2 Min
+3. Stripe Setup (.env + Webhook)                  → 30 Min
+4. Auth-Fix (Token-Refresh Cookie)                → 30 Min
+5. SuperAdmin Route-Absicherung                   → 15 Min
+6. Cronjobs einrichten (inkl. Autopilot weekly)   → 15 Min
+7. DPAs abschliessen (Google/OpenAI/Anthropic)    → 1 Std
+8. Consent-Banner beim ersten Chat                → 30 Min
 9. Monitoring (UptimeRobot)                       → 15 Min
-10. Finaler Test (Bubble, Chat, Streaming)        → 2 Std
+10. Finaler Mobile-Test (alle Admin-Seiten)       → 1 Std
 ```
