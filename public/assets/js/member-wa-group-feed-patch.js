@@ -1,10 +1,10 @@
 /**
- * member-wa-group-feed-patch.js v1.0
+ * member-wa-group-feed-patch.js v1.1
+ * v1.1: Eigenes sendRoom statt WaContent.doSend (private _ctx nicht erreichbar)
  * Injiziert Tab-Leiste (Chat | Feed) in WA-Desktop-Layout fuer Gruppen-Rooms
- * Patcht WaContent.open + member-wa-chat-patch reloadChat
  */
 (function(){
-var _patched=false;
+var _patched=false,_activeRoom=null;
 
 function tryPatch(){
  if(_patched) return true;
@@ -13,21 +13,21 @@ function tryPatch(){
 
  var _prevOpen=WaContent.open;
  WaContent.open=function(item){
-  // Nur Gruppen-Rooms bekommen Tabs
-  if(!item||item.type!=='room'){return _prevOpen.call(WaContent,item);}
+  if(!item||item.type!=='room'){_activeRoom=null;return _prevOpen.call(WaContent,item);}
   WaContent._lastItem=item;
+  _activeRoom=item;
   var ct=document.getElementById('wa-ct');if(!ct)return _prevOpen.call(WaContent,item);
   var w=document.getElementById('wa-welcome');if(w)w.style.display='none';
 
   var raw=item.raw||{};
   var name=H.esc(item.name||raw.name||'Gruppe');
-  var sub=(raw.member_count||'')+' Mitglieder';
+  var avHtml=item.avatar?'<img src="'+H.esc(item.avatar)+'" style="width:40px;height:40px;border-radius:50%;object-fit:cover">':(item.ico||'&#128101;');
 
   ct.innerHTML=
    '<div class="wa-ct-head">'+
     '<button class="wa-back" id="wa-back-btn">&#8592;</button>'+
-    '<div class="wa-ct-head-av">'+(item.ico||'&#128101;')+'</div>'+
-    '<div class="wa-ct-head-info"><div class="wa-ct-head-name">'+name+'</div><div class="wa-ct-head-sub">'+sub+'</div></div>'+
+    '<div class="wa-ct-head-av">'+avHtml+'</div>'+
+    '<div class="wa-ct-head-info"><div class="wa-ct-head-name">'+name+'</div><div class="wa-ct-head-sub">'+(raw.member_count||'')+' Mitglieder</div></div>'+
    '</div>'+
    '<div class="wgf-tabs">'+
     '<button class="wgf-tab wgf-active" data-t="chat">Chat</button>'+
@@ -43,15 +43,10 @@ function tryPatch(){
 
   injectCSS();
   bindBack();
-  bindInput();
-
-  // Chat laden via chat-patch
-  if(WaContent.reloadCurrent) setTimeout(function(){ WaContent.reloadCurrent(); },100);
-
-  // Info-Button
+  bindRoomInput(raw.id);
+  reloadRoomChat(item);
   setTimeout(function(){ injectInfoBtn(item); },150);
 
-  // Tab-Switching
   var activeTab='chat';
   ct.querySelectorAll('.wgf-tab').forEach(function(t){
    t.addEventListener('click',function(){
@@ -59,33 +54,22 @@ function tryPatch(){
     activeTab=t.dataset.t;
     ct.querySelectorAll('.wgf-tab').forEach(function(x){x.classList.remove('wgf-active');});
     t.classList.add('wgf-active');
-    var chatEl=document.getElementById('wgf-chat');
-    var feedEl=document.getElementById('wgf-feed');
-    if(activeTab==='chat'){
-     if(chatEl)chatEl.style.display='flex';
-     if(feedEl)feedEl.style.display='none';
-    } else {
-     if(chatEl)chatEl.style.display='none';
-     if(feedEl)feedEl.style.display='block';
-     loadGroupFeed(raw.id);
-    }
+    document.getElementById('wgf-chat').style.display=activeTab==='chat'?'flex':'none';
+    document.getElementById('wgf-feed').style.display=activeTab==='feed'?'block':'none';
+    if(activeTab==='feed') loadGroupFeed(raw.id);
    });
   });
  };
 
- // reloadCurrent auch patchen
  var _prevReload=WaContent.reloadCurrent;
  WaContent.reloadCurrent=function(){
-  var ctx=WaContent._lastItem;
-  if(ctx&&ctx.type==='room'){
-   reloadRoomChat(ctx);
-  } else if(_prevReload){
-   _prevReload.call(WaContent);
-  }
+  if(_activeRoom&&_activeRoom.type==='room') reloadRoomChat(_activeRoom);
+  else if(_prevReload) _prevReload.call(WaContent);
  };
  return true;
 }
 
+// ── Chat-Nachrichten laden ──
 function reloadRoomChat(item){
  var raw=item.raw;if(!raw)return;
  setTimeout(async function(){
@@ -103,15 +87,35 @@ function reloadRoomChat(item){
  },200);
 }
 
+// ── Eigenes Senden fuer Room (da _ctx privat ist) ──
+var _roomSending=false;
+function bindRoomInput(roomId){
+ bindBack();
+ var doSend=async function(){
+  var inp=document.getElementById('wa-input');if(!inp)return;
+  var txt=inp.value.trim();if(!txt||_roomSending)return;
+  inp.value='';_roomSending=true;
+  // Optimistic append
+  var msgs=document.getElementById('wa-msgs');
+  if(msgs){
+   var el=document.createElement('div');el.className='wa-mr wa-mr-out';
+   var bub=document.createElement('div');bub.className='wa-bub wa-bub-out wa-bub-tail-out';
+   bub.innerHTML='<div class="wa-bub-text">'+H.esc(txt)+'</div><span class="wa-bub-meta"><span class="wa-bub-time">'+new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+'</span><span class="wa-bub-check">&#10003;&#10003;</span></span>';
+   el.appendChild(bub);msgs.appendChild(el);
+   requestAnimationFrame(function(){msgs.scrollTop=msgs.scrollHeight;});
+  }
+  try{await API.post('/chat-rooms/'+roomId+'/messages',{content:txt,message_type:'text'});}catch(e){}
+  _roomSending=false;inp.focus();
+ };
+ var i=document.getElementById('wa-input'),b=document.getElementById('wa-send-btn');
+ if(i)i.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();doSend();}});
+ if(b)b.addEventListener('click',doSend);
+}
+
 function bindBack(){
  document.getElementById('wa-back-btn')?.addEventListener('click',function(){
   document.getElementById('wa-shell')?.classList.remove('wa-show-ct');
  });
-}
-function bindInput(){
- var i=document.getElementById('wa-input'),b=document.getElementById('wa-send-btn');
- if(i)i.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();WaContent.doSend();}});
- if(b)b.addEventListener('click',function(){WaContent.doSend();});
 }
 
 function injectInfoBtn(item){
@@ -133,7 +137,7 @@ function injectInfoBtn(item){
  });
 }
 
-// ── Gruppen-Feed laden ──
+// ── Gruppen-Feed ──
 var _gfPage=1;
 async function loadGroupFeed(roomId){
  var el=document.getElementById('wgf-feed');if(!el)return;
@@ -165,15 +169,14 @@ async function loadGroupFeed(roomId){
   e.target.value='';
  });
  document.getElementById('wgf-rm-img')?.addEventListener('click',function(){mediaUrl=null;document.getElementById('wgf-img-prev').style.display='none';});
-
  document.getElementById('wgf-post')?.addEventListener('click',async function(){
   var txt=document.getElementById('wgf-txt')?.value?.trim();
   if(!txt&&!mediaUrl){Toast.error('Beitrag darf nicht leer sein');return;}
-  var btn=this;btn.disabled=true;btn.textContent='Wird gepostet...';
+  this.disabled=true;this.textContent='Wird gepostet...';
   var body={content:txt};if(mediaUrl){body.media_url=mediaUrl;body.media_type='image';}
   var res=await API.post('/chat-rooms/'+roomId+'/feed',body);
   if(res){Toast.success('Gepostet!');document.getElementById('wgf-txt').value='';mediaUrl=null;document.getElementById('wgf-img-prev').style.display='none';_gfPage=1;await fetchFeed(roomId);}
-  btn.disabled=false;btn.textContent='Posten';
+  this.disabled=false;this.textContent='Posten';
  });
  document.getElementById('wgf-load-more')?.addEventListener('click',function(){_gfPage++;fetchFeed(roomId,true);});
  await fetchFeed(roomId);
@@ -195,35 +198,26 @@ async function fetchFeed(roomId,append){
 }
 
 function renderPost(p){
- var i=(p.author?.name||'?')[0].toUpperCase();
- var n=H.esc(p.author?.name||'Unbekannt');
+ var i=(p.author?.name||'?')[0].toUpperCase(),n=H.esc(p.author?.name||'Unbekannt');
  var badge=p.author?.role==='admin'?' <span style="background:#00a884;color:#fff;font-size:10px;padding:1px 6px;border-radius:8px;">Coach</span>':'';
  var media='';
  if(p.media_url&&p.media_type==='image')media='<div style="margin:8px 0;"><img src="'+H.esc(p.media_url)+'" style="max-width:100%;max-height:300px;border-radius:8px;" loading="lazy"></div>';
  var like=p.liked_by_me?'&#10084;&#65039;':'&#128420;';
  var del=p.is_mine?'<button class="btn btn-ghost btn-sm wgf-del" data-id="'+p.id+'" style="font-size:12px;">&#128465;</button>':'';
  return '<div class="card mb-3" style="border-radius:12px;" data-post-id="'+p.id+'"><div class="card-body" style="padding:12px;">'+
-  '<div class="flex items-center gap-3 mb-2">'+
-   '<div class="avatar" style="width:36px;height:36px;font-size:14px;flex-shrink:0;">'+i+'</div>'+
-   '<div style="flex:1;min-width:0;"><div class="font-semibold" style="font-size:14px;">'+n+badge+'</div><div class="text-sm text-muted">'+H.ago(p.created_at)+'</div></div>'+del+
-  '</div>'+
+  '<div class="flex items-center gap-3 mb-2"><div class="avatar" style="width:36px;height:36px;font-size:14px;flex-shrink:0;">'+i+'</div>'+
+  '<div style="flex:1;min-width:0;"><div class="font-semibold" style="font-size:14px;">'+n+badge+'</div><div class="text-sm text-muted">'+H.ago(p.created_at)+'</div></div>'+del+'</div>'+
   '<div style="white-space:pre-wrap;word-break:break-word;font-size:14px;">'+H.esc(p.content||'')+'</div>'+media+
   '<div class="flex gap-3 mt-2" style="border-top:1px solid var(--border);padding-top:8px;">'+
-   '<button class="btn btn-ghost btn-sm wgf-like" data-id="'+p.id+'" style="font-size:13px;">'+like+' '+(p.likes_count||0)+'</button>'+
-   '<button class="btn btn-ghost btn-sm wgf-cmt" data-id="'+p.id+'" style="font-size:13px;">&#128172; '+(p.comments_count||0)+'</button>'+
-  '</div>'+
-  '<div id="wgf-c-'+p.id+'" style="display:none;margin-top:8px;"></div>'+
- '</div></div>';
+   '<button class="btn btn-ghost btn-sm wgf-like" data-id="'+p.id+'">'+like+' '+(p.likes_count||0)+'</button>'+
+   '<button class="btn btn-ghost btn-sm wgf-cmt" data-id="'+p.id+'">&#128172; '+(p.comments_count||0)+'</button>'+
+  '</div><div id="wgf-c-'+p.id+'" style="display:none;margin-top:8px;"></div></div></div>';
 }
 
-function bindFeedEvents(container,roomId){
- container.querySelectorAll('.wgf-like').forEach(function(b){
-  b.onclick=async function(){await API.post('/posts/'+b.dataset.id+'/like');fetchFeed(roomId);};
- });
- container.querySelectorAll('.wgf-del').forEach(function(b){
-  b.onclick=async function(){if(!confirm('Post loeschen?'))return;await API.del('/posts/'+b.dataset.id);Toast.success('Geloescht');fetchFeed(roomId);};
- });
- container.querySelectorAll('.wgf-cmt').forEach(function(b){
+function bindFeedEvents(ct,roomId){
+ ct.querySelectorAll('.wgf-like').forEach(function(b){b.onclick=async function(){await API.post('/posts/'+b.dataset.id+'/like');fetchFeed(roomId);};});
+ ct.querySelectorAll('.wgf-del').forEach(function(b){b.onclick=async function(){if(!confirm('Post loeschen?'))return;await API.del('/posts/'+b.dataset.id);Toast.success('Geloescht');fetchFeed(roomId);};});
+ ct.querySelectorAll('.wgf-cmt').forEach(function(b){
   b.onclick=async function(){
    var sec=document.getElementById('wgf-c-'+b.dataset.id);if(!sec)return;
    if(sec.style.display!=='none'){sec.style.display='none';return;}
@@ -238,17 +232,15 @@ function bindFeedEvents(container,roomId){
     '</div>';
    }).join(''):'<div class="text-sm text-muted mb-2">Noch keine Kommentare</div>')+
    '<div class="flex gap-2 mt-2"><input class="form-input" style="flex:1;font-size:13px;" placeholder="Kommentar..." id="wgf-ci-'+b.dataset.id+'"><button class="btn btn-primary btn-sm wgf-sc" data-id="'+b.dataset.id+'">Senden</button></div>';
-
    sec.querySelector('.wgf-sc')?.addEventListener('click',async function(){
     var inp=document.getElementById('wgf-ci-'+b.dataset.id);if(!inp?.value?.trim())return;
     await API.post('/posts/'+b.dataset.id+'/comments',{content:inp.value.trim()});
-    Toast.success('Kommentar gesendet');inp.value='';sec.style.display='none';
-    setTimeout(function(){b.onclick();},100);fetchFeed(roomId);
+    Toast.success('Kommentar gesendet');inp.value='';sec.style.display='none';setTimeout(function(){b.onclick();},100);fetchFeed(roomId);
    });
    var ci=document.getElementById('wgf-ci-'+b.dataset.id);
    if(ci)ci.onkeydown=function(e){if(e.key==='Enter')sec.querySelector('.wgf-sc')?.click();};
    sec.querySelectorAll('.wgf-dc').forEach(function(d){
-    d.onclick=async function(){if(!confirm('Kommentar loeschen?'))return;await API.del('/comments/'+d.dataset.cid);Toast.success('Geloescht');sec.style.display='none';setTimeout(function(){b.onclick();},100);fetchFeed(roomId);};
+    d.onclick=async function(){if(!confirm('Loeschen?'))return;await API.del('/comments/'+d.dataset.cid);Toast.success('Geloescht');sec.style.display='none';setTimeout(function(){b.onclick();},100);fetchFeed(roomId);};
    });
   };
  });
@@ -265,7 +257,6 @@ function injectCSS(){
  document.head.appendChild(s);
 }
 
-// Warten bis chat-patch fertig ist
 var _t=0,_iv=setInterval(function(){
  _t++;if(_t>80){clearInterval(_iv);return;}
  if(tryPatch())clearInterval(_iv);
