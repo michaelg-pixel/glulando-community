@@ -1,5 +1,6 @@
 /**
- * admin-layout-rail.js v1.0
+ * admin-layout-rail.js v1.1
+ * v1.1: +KI-Telefonie, 1:1 Coaching, Gruppen Coaching
  * Icon Rail sidebar on ALL /admin routes
  * Forces light mode, hides default sidebar on desktop
  * Mobile: keeps existing sidebar (hamburger)
@@ -9,6 +10,9 @@
 
 var SVG_PAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1.5" fill="currentColor"/><circle cx="6.5" cy="12" r="1.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2v-.09c0-.9.7-1.6 1.5-1.6.4 0 .8.2 1.1.5A2 2 0 0020 20.5 10 10 0 0012 2z"/></svg>';
 var SVG_BRAIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9.5 2a6.5 6.5 0 00-2.7 12.4L9.5 22l2.7-7.6A6.5 6.5 0 009.5 2z"/><path d="M14.5 2a6.5 6.5 0 012.7 12.4L14.5 22l-2.7-7.6A6.5 6.5 0 0114.5 2z"/></svg>';
+var SVG_PHONE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>';
+var SVG_COACH='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
+var SVG_GROUP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/><circle cx="9" cy="7" r="4"/></svg>';
 
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
@@ -20,6 +24,9 @@ var NAV=[
  {p:'/admin/contentflow',i:'zap',l:'ContentFlow'},
  {p:'/admin/rag',i:'_brain',l:'Wissen'},
  {p:'/admin/funnels',i:'link',l:'Funnels'},
+ {p:'/admin/telephony',i:'_phone',l:'KI-Telefonie'},
+ {p:'/admin/coaching',i:'_coach',l:'1:1 Coaching'},
+ {p:'/admin/group-coaching',i:'_group',l:'Gruppen Coaching'},
  {p:'/admin/integrations',i:'plug',l:'Integrationen'},
  {p:'/admin/credits',i:'credit',l:'Credits'},
  {p:'/admin/referral',i:'share',l:'Affiliate'},
@@ -29,6 +36,9 @@ var NAV=[
 function ico(k){
  if(k==='_pal')return SVG_PAL;
  if(k==='_brain')return SVG_BRAIN;
+ if(k==='_phone')return SVG_PHONE;
+ if(k==='_coach')return SVG_COACH;
+ if(k==='_group')return SVG_GROUP;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
 function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/');}
@@ -56,6 +66,7 @@ function injectCSS(){
   'body.admin-light .main-content{margin-left:0!important}',
   'body.admin-light .layout{display:flex}',
   '#admin-rail{width:56px;background:#fff;border-right:1px solid #e2e8f0;display:flex;flex-direction:column;justify-content:space-between;padding:8px 0;flex-shrink:0;overflow-y:auto;height:100vh;height:100dvh;position:sticky;top:0;z-index:30}',
+  '#admin-rail::-webkit-scrollbar{width:0;display:none}',
   '.ar-top{display:flex;flex-direction:column;align-items:center;gap:1px}',
   '.ar-bot{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0}',
   '.ar-btn{width:42px;height:42px;border:none;background:none;border-radius:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#64748b;transition:all .15s;padding:0}',
