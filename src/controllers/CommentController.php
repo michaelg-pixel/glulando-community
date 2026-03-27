@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Comment Controller v1.5
+ * glulando.de — Comment Controller v1.6
+ * v1.6: Skip AI auto-reply for chat room posts (groups)
  * v1.5: + media_url / media_type Support (Bild, Video, Dokument in Kommentaren)
  * v1.4: Duplikat-Schutz (gleicher User, Post, Content innerhalb 5 Sek)
  */
@@ -26,7 +27,7 @@ class CommentController
         $input = $this->getJsonInput();
         $postId = (int) ($params['id'] ?? 0);
 
-        $post = $this->db->queryOne("SELECT id, webapp_id, user_id, space_id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
+        $post = $this->db->queryOne("SELECT id, webapp_id, user_id, space_id, chat_room_id FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]);
         if (!$post) { Response::error('Post nicht gefunden.', 404); }
 
         $content = trim($input['content'] ?? '');
@@ -69,7 +70,11 @@ class CommentController
         );
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$postId]);
 
-        $aiQueued = $this->queueAutoReply($webapp->id, $postId, $commentId, (int)$user->sub, $content, $post->space_id);
+        // v1.6: Skip AI for chat room posts
+        $aiQueued = false;
+        if (!$post->chat_room_id) {
+            $aiQueued = $this->queueAutoReply($webapp->id, $postId, $commentId, (int)$user->sub, $content, $post->space_id);
+        }
 
         $comment = $this->db->queryOne(
             "SELECT c.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
