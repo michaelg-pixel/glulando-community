@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberCronService v1.1
+ * glulando.de — FakeMemberCronService v2.0
+ * v2.0: Individual writing_style per member — unique posts/comments
  * v1.1: FIX — Posts/Comments use display_name_override + avatar_url_override
- * Hourly cron: Fake members post, comment, react, join challenges
- * Auto-retire when enough real members are active
  */
 namespace Glulando\Services;
 
@@ -15,7 +14,6 @@ class FakeMemberCronService
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** Main cron entry — called hourly */
     public function run(): array
     {
         $stats = ['posts' => 0, 'comments' => 0, 'reactions' => 0, 'retired' => 0];
@@ -81,24 +79,48 @@ class FakeMemberCronService
         return 'comment';
     }
 
+    /** Build persona-specific system prompt with writing style */
+    private function buildPersonaPrompt(object $m): string
+    {
+        $persona = match ($m->persona_type) {
+            'motivator' => 'Du motivierst andere, teilst Erfolge und ermutigst. Du feierst kleine Siege und pushst andere.',
+            'questioner' => 'Du stellst neugierige Fragen, bittest um Rat. Du willst immer dazulernen und hinterfragst Dinge.',
+            'expert' => 'Du teilst Fachwissen, gibst konkrete Tipps mit Beispielen. Du erklaerst geduldig und fundiert.',
+            'newbie' => 'Du bist neu, unsicher aber begeistert. Du teilst erste zaghafter Erfahrungen und fragst nach Basics.',
+            'storyteller' => 'Du erzaehlst persoenliche Geschichten und Erlebnisse. Du malst Bilder mit Worten, emotional.',
+            'challenger' => 'Du forderst andere heraus, provozierst (freundlich) Diskussionen, stellst den Status Quo in Frage.',
+            default => 'Du bist ein aktives Community-Mitglied.'
+        };
+
+        $style = $m->writing_style ?? '';
+        $styleBlock = !empty($style)
+            ? "\nDEIN SCHREIBSTIL (halte dich strikt daran): {$style}"
+            : '';
+
+        return "Du bist {$m->display_name}, ein echtes Community-Mitglied.\n"
+            . "PERSONA: {$persona}\n"
+            . "BIO: {$m->bio}\n"
+            . "INTERESSEN: {$m->interests}"
+            . $styleBlock;
+    }
+
     private function createPost(int $wid, object $m): int
     {
         $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $tone = $cfg->autopost_tone ?? 'locker, authentisch';
         $topics = $cfg->autopost_topics ?? '';
-        $persona = match ($m->persona_type) {
-            'motivator' => 'Du motivierst andere, teilst Erfolge und ermutigst.',
-            'questioner' => 'Du stellst neugierige Fragen, bittest um Rat und Erfahrungen.',
-            'expert' => 'Du teilst Fachwissen, gibst konkrete Tipps und Anleitungen.',
-            'newbie' => 'Du bist neu, teilst erste Erfahrungen und stellst Anfaengerfragen.',
-            'storyteller' => 'Du erzaehlst persoenliche Geschichten und Erlebnisse.',
-            'challenger' => 'Du forderst andere heraus, startest Mini-Challenges und Diskussionen.',
-            default => 'Du bist ein aktives Community-Mitglied.'
-        };
-        $sys = "Du bist {$m->display_name}, ein Community-Mitglied. {$persona}\n"
-            . "Bio: {$m->bio}\nInteressen: {$m->interests}\nTon: {$tone}\nThemen: {$topics}\n"
-            . "REGELN: 2-5 Saetze, authentisch, Duzen, wie ein echtes Community-Mitglied. "
-            . "KEIN Werbesprech, KEIN Coach-Ton. Persoenlich, natuerlich. 0-2 Emojis. NUR Post-Text.";
+
+        // Get recent posts to avoid repetition
+        $recent = $this->db->query("SELECT content FROM posts WHERE webapp_id = ? AND fake_member_id = ? ORDER BY created_at DESC LIMIT 5", [$wid, $m->id]);
+        $avoid = '';
+        if (!empty($recent)) {
+            $avoid = "\nDEINE LETZTEN POSTS (schreib was ANDERES!):\n- " . implode("\n- ", array_map(fn($p) => mb_substr($p->content, 0, 60), $recent));
+        }
+
+        $sys = $this->buildPersonaPrompt($m) . "\n"
+            . "COMMUNITY-TON: {$tone}\nTHEMEN: {$topics}{$avoid}\n\n"
+            . "REGELN:\n- 2-5 Saetze, authentisch, Duzen\n- KEIN Werbesprech, KEIN Coach-Ton\n"
+            . "- Schreibe wie ein ECHTES Mitglied, nicht wie eine KI\n- 0-2 Emojis\n- NUR Post-Text, kein Meta";
 
         $ai = new AiService();
         $model = $ai->resolveModel($wid, 'coaching');
@@ -120,16 +142,22 @@ class FakeMemberCronService
 
     private function createComment(int $wid, object $m): int
     {
-        $post = $this->db->queryOne("SELECT id, content FROM posts WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY) ORDER BY RAND() LIMIT 1", [$wid]);
+        // Don't comment on own posts
+        $post = $this->db->queryOne("SELECT id, content, display_name_override FROM posts WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY) AND (fake_member_id IS NULL OR fake_member_id != ?) ORDER BY RAND() LIMIT 1", [$wid, $m->id]);
         if (!$post) return 0;
 
-        $sys = "Du bist {$m->display_name}. Kommentiere diesen Community-Post als echtes Mitglied.\n"
-            . "Persona: {$m->persona_type}. Bio: {$m->bio}\n"
-            . "REGELN: 1-3 Saetze, natuerlich, Duzen. NUR Kommentar-Text.";
+        // Check if already commented on this post
+        $already = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ?", [$post->id, $m->id]);
+        if ($already) return 0;
+
+        $sys = $this->buildPersonaPrompt($m) . "\n\n"
+            . "Kommentiere diesen Community-Post als echtes Mitglied.\n"
+            . "REGELN:\n- 1-3 Saetze, natuerlich, Duzen\n- Reagiere auf den INHALT des Posts\n"
+            . "- Schreibe wie ein ECHTES Mitglied, nicht wie eine KI\n- NUR Kommentar-Text";
 
         $ai = new AiService();
         $model = $ai->resolveModel($wid, 'coaching');
-        $r = $ai->chat($sys, [['role' => 'user', 'content' => "Post: \"{$post->content}\"\n\nDein Kommentar:"]], $model, $wid, 0.95);
+        $r = $ai->chat($sys, [['role' => 'user', 'content' => "Post:\n\"{$post->content}\"\n\nDein Kommentar:"]], $model, $wid, 0.95);
         $comment = trim($r['content'] ?? '');
         if (empty($comment)) return 0;
 
@@ -168,10 +196,7 @@ class FakeMemberCronService
         if ($excess <= 0) return 0;
         $toRetire = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 ORDER BY last_activity_at ASC LIMIT ?", [$wid, $excess]);
         $count = 0;
-        foreach ($toRetire as $fm) {
-            $this->db->execute("UPDATE fake_community_members SET is_active = 0 WHERE id = ?", [$fm->id]);
-            $count++;
-        }
+        foreach ($toRetire as $fm) { $this->db->execute("UPDATE fake_community_members SET is_active = 0 WHERE id = ?", [$fm->id]); $count++; }
         return $count;
     }
 
