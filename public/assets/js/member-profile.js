@@ -1,6 +1,6 @@
 /**
- * member-profile.js v2.0 — Vollstaendige /profile Route mit Bio + Popup
- * Ueberschreibt pages.js PageProfile via spaeteres Router.add()
+ * member-profile.js v2.1 — Profil + Popup mit Fake-Member-Support
+ * v2.1: Fake-Member-Profile — Interessen anzeigen, DM-Button ausblenden
  */
 (function(){
 if(typeof Router==='undefined')return;
@@ -15,8 +15,11 @@ var sty=document.createElement('style');sty.textContent=`
 .mp-modal-av-ph{width:80px;height:80px;border-radius:50%;background:#e5e7eb;display:inline-flex;align-items:center;justify-content:center;font-size:28px;color:#9ca3af;margin-bottom:12px}
 .mp-modal-name{font-size:20px;font-weight:700;margin-bottom:4px}
 .mp-modal-role{font-size:13px;color:#64748b;margin-bottom:12px}
-.mp-modal-bio{font-size:14px;color:#475569;line-height:1.5;margin-bottom:16px;white-space:pre-wrap;word-break:break-word}
+.mp-modal-bio{font-size:14px;color:#475569;line-height:1.5;margin-bottom:12px;white-space:pre-wrap;word-break:break-word}
 .dark .mp-modal-bio{color:#94a3b8}
+.mp-modal-tags{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:16px}
+.mp-modal-tag{font-size:12px;padding:4px 12px;border-radius:20px;background:#f0f9ff;color:#0369a1;font-weight:500}
+.dark .mp-modal-tag{background:#1e3a5f;color:#7dd3fc}
 .mp-modal-since{font-size:12px;color:#94a3b8;margin-bottom:18px}
 .mp-modal-dm{display:inline-flex;align-items:center;gap:6px;padding:10px 24px;border-radius:10px;background:#00a884;color:#fff;border:none;font-size:14px;font-weight:600;cursor:pointer}
 .mp-modal-dm:hover{background:#009674}
@@ -79,102 +82,73 @@ Router.add('/profile',async function(_,el){
    '</div>'+
   '</div></div>';
 
- /* Bio Counter */
- document.getElementById('p-bio')?.addEventListener('input',function(){
-  document.getElementById('p-bio-cnt').textContent=this.value.length;
- });
-
- /* Avatar Upload */
- document.getElementById('pp-av-file')?.addEventListener('change',async function(e){
-  var file=e.target.files[0];if(!file)return;
-  if(file.size>2*1024*1024){Toast.error('Max 2 MB');e.target.value='';return;}
-  Toast.info('Hochladen...');var fd=new FormData();fd.append('file',file);
-  try{
-   var res=await fetch(API.base+'/avatar/upload',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
-   var d=await res.json();var url=d?.data?.avatar_url||d?.avatar_url;
-   if(res.ok&&url){
-    var w=document.getElementById('pp-av-wrap');
-    if(w)w.innerHTML='<img id="pp-av-img" src="'+H.esc(url)+'" style="width:100%;height:100%;object-fit:cover;">';
-    var rm=document.getElementById('pp-av-rm');if(rm)rm.style.display='inline-flex';
-    if(State.user)State.user.avatar_url=url;Toast.success('Profilbild gespeichert!');
-   }else Toast.error(d?.message||'Fehler');
-  }catch(ex){Toast.error('Upload-Fehler');}
-  e.target.value='';
- });
-
- /* Avatar entfernen */
- document.getElementById('pp-av-rm')?.addEventListener('click',async function(){
-  if(!confirm('Profilbild entfernen?'))return;
-  try{await API.patch('/users/me',{avatar_url:''});
-   var w=document.getElementById('pp-av-wrap');
-   if(w)w.innerHTML='<span id="pp-av-img" style="font-size:28px;font-weight:700;color:#fff;">'+ini+'</span>';
-   this.style.display='none';if(State.user)State.user.avatar_url=null;Toast.success('Entfernt');
-  }catch(ex){Toast.error('Fehler');}
- });
-
- /* Profil speichern (inkl. Bio) */
- document.getElementById('save-profile')?.addEventListener('click',async function(){
-  var p={first_name:(document.getElementById('p-first')?.value||'').trim(),
-   last_name:(document.getElementById('p-last')?.value||'').trim(),
-   bio:document.getElementById('p-bio')?.value||''};
-  var res=await API.patch('/users/me',p);
-  if(res){if(State.user){State.user.first_name=p.first_name;State.user.last_name=p.last_name;State.user.bio=p.bio;}
-   Toast.success('Profil aktualisiert!');}
- });
-
- /* Passwort */
- document.getElementById('save-pw')?.addEventListener('click',async function(){
-  var o=document.getElementById('p-pw-old')?.value,n=document.getElementById('p-pw')?.value;
-  if(!o){Toast.error('Aktuelles Passwort eingeben');return;}
-  if(!n||n.length<8){Toast.error('Mind. 8 Zeichen');return;}
-  var res=await API.patch('/users/me',{current_password:o,new_password:n});
-  if(res){document.getElementById('p-pw-old').value='';document.getElementById('p-pw').value='';Toast.success('Passwort ge&auml;ndert!');}
- });
-
- /* DSGVO */
- document.getElementById('export-data')?.addEventListener('click',async function(){
-  var d=await API.get('/privacy/my-data');
-  if(d){var b=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='meine-daten.json';a.click();Toast.success('Exportiert!');}
- });
- document.getElementById('delete-data')?.addEventListener('click',async function(){
-  if(!confirm('Alle Daten l&ouml;schen?'))return;
-  var res=await API.post('/privacy/delete-request');if(res)Toast.info('Anfrage eingereicht.');
- });
-
- /* Telefonie-Consent */
- if(typeof MemberTelephonyConsent!=='undefined'){
-  try{var ch=await API.get('/member/telephony/consents');
-   if(ch&&!ch.error)MemberTelephonyConsent.init('telephony-consent-panel');
-   else document.getElementById('telephony-consent-panel')?.remove();
-  }catch(e){document.getElementById('telephony-consent-panel')?.remove();}
- }else document.getElementById('telephony-consent-panel')?.remove();
+ document.getElementById('p-bio')?.addEventListener('input',function(){document.getElementById('p-bio-cnt').textContent=this.value.length;});
+ document.getElementById('pp-av-file')?.addEventListener('change',async function(e){var file=e.target.files[0];if(!file)return;if(file.size>2*1024*1024){Toast.error('Max 2 MB');e.target.value='';return;}Toast.info('Hochladen...');var fd=new FormData();fd.append('file',file);try{var res=await fetch(API.base+'/avatar/upload',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});var d=await res.json();var url=d?.data?.avatar_url||d?.avatar_url;if(res.ok&&url){var w=document.getElementById('pp-av-wrap');if(w)w.innerHTML='<img id="pp-av-img" src="'+H.esc(url)+'" style="width:100%;height:100%;object-fit:cover;">';var rm=document.getElementById('pp-av-rm');if(rm)rm.style.display='inline-flex';if(State.user)State.user.avatar_url=url;Toast.success('Profilbild gespeichert!');}else Toast.error(d?.message||'Fehler');}catch(ex){Toast.error('Upload-Fehler');}e.target.value='';});
+ document.getElementById('pp-av-rm')?.addEventListener('click',async function(){if(!confirm('Profilbild entfernen?'))return;try{await API.patch('/users/me',{avatar_url:''});var w=document.getElementById('pp-av-wrap');if(w)w.innerHTML='<span id="pp-av-img" style="font-size:28px;font-weight:700;color:#fff;">'+ini+'</span>';this.style.display='none';if(State.user)State.user.avatar_url=null;Toast.success('Entfernt');}catch(ex){Toast.error('Fehler');}});
+ document.getElementById('save-profile')?.addEventListener('click',async function(){var p={first_name:(document.getElementById('p-first')?.value||'').trim(),last_name:(document.getElementById('p-last')?.value||'').trim(),bio:document.getElementById('p-bio')?.value||''};var res=await API.patch('/users/me',p);if(res){if(State.user){State.user.first_name=p.first_name;State.user.last_name=p.last_name;State.user.bio=p.bio;}Toast.success('Profil aktualisiert!');}});
+ document.getElementById('save-pw')?.addEventListener('click',async function(){var o=document.getElementById('p-pw-old')?.value,n=document.getElementById('p-pw')?.value;if(!o){Toast.error('Aktuelles Passwort eingeben');return;}if(!n||n.length<8){Toast.error('Mind. 8 Zeichen');return;}var res=await API.patch('/users/me',{current_password:o,new_password:n});if(res){document.getElementById('p-pw-old').value='';document.getElementById('p-pw').value='';Toast.success('Passwort ge\u00e4ndert!');}});
+ document.getElementById('export-data')?.addEventListener('click',async function(){var d=await API.get('/privacy/my-data');if(d){var b=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='meine-daten.json';a.click();Toast.success('Exportiert!');}});
+ document.getElementById('delete-data')?.addEventListener('click',async function(){if(!confirm('Alle Daten l\u00f6schen?'))return;var res=await API.post('/privacy/delete-request');if(res)Toast.info('Anfrage eingereicht.');});
+ if(typeof MemberTelephonyConsent!=='undefined'){try{var ch=await API.get('/member/telephony/consents');if(ch&&!ch.error)MemberTelephonyConsent.init('telephony-consent-panel');else document.getElementById('telephony-consent-panel')?.remove();}catch(e){document.getElementById('telephony-consent-panel')?.remove();}}else document.getElementById('telephony-consent-panel')?.remove();
 },{auth:true});
 
-/* ═══ Profil-Popup ═══ */
+/* ═══ Profil-Popup v2.1 — Fake Member Support ═══ */
 window.showMemberProfile=async function(uid){
  if(!uid)return;
  if(State.user&&+uid===+State.user.id){Router.navigate('/profile');return;}
+
+ var isFake=parseInt(uid)>=900000;
  var ov=document.createElement('div');ov.className='mp-overlay';
  ov.innerHTML='<div class="mp-modal"><button class="mp-modal-close">&times;</button><div style="padding:20px 0;color:#94a3b8">Lade...</div></div>';
  document.body.appendChild(ov);
  ov.addEventListener('click',function(e){if(e.target===ov)ov.remove();});
  ov.querySelector('.mp-modal-close').onclick=function(){ov.remove();};
+
  try{
-  var r=await API.get('/users/'+uid+'/public-profile');var p=r?.data||r;
-  if(!p||!p.name){ov.querySelector('.mp-modal').innerHTML='<button class="mp-modal-close" onclick="this.closest(\'.mp-overlay\').remove()">&times;</button><div style="padding:20px;color:#94a3b8">Nicht gefunden</div>';return;}
-  var avH=p.avatar_url?'<img class="mp-modal-av" src="'+H.esc(p.avatar_url)+'">':'<div class="mp-modal-av-ph">&#128100;</div>';
-  var rl={admin:'Admin',member:'Mitglied',free:'Mitglied',superadmin:'Admin'};
+  var r=await API.get('/users/'+uid+'/public-profile');
+  var p=r?.data||r;
+  if(!p||!p.name){
+   ov.querySelector('.mp-modal').innerHTML='<button class="mp-modal-close" onclick="this.closest(\'.mp-overlay\').remove()">&times;</button><div style="padding:20px;color:#94a3b8">Nicht gefunden</div>';
+   return;
+  }
+
+  var avH=p.avatar_url
+   ?'<img class="mp-modal-av" src="'+H.esc(p.avatar_url)+'">'
+   :'<div class="mp-modal-av-ph">&#128100;</div>';
+
+  var rl={admin:'Coach',member:'Mitglied',free:'Mitglied',superadmin:'Admin'};
   var since=p.member_since?new Date(p.member_since).toLocaleDateString('de-DE',{month:'long',year:'numeric'}):'';
+
+  // v2.1: Interests as tags
+  var tagsH='';
+  if(p.interests){
+   var tags=p.interests.split(',').map(function(t){return t.trim();}).filter(Boolean);
+   if(tags.length){
+    tagsH='<div class="mp-modal-tags">'+tags.map(function(t){
+     return '<span class="mp-modal-tag">'+H.esc(t)+'</span>';
+    }).join('')+'</div>';
+   }
+  }
+
+  // v2.1: No DM button for fake members
+  var dmH=isFake?'':'<button class="mp-modal-dm" id="mp-dm-btn">&#128172; Nachricht</button>';
+
   ov.querySelector('.mp-modal').innerHTML='<button class="mp-modal-close">&times;</button>'+avH+
    '<div class="mp-modal-name">'+H.esc(p.name)+'</div>'+
    '<div class="mp-modal-role">'+(rl[p.role]||'Mitglied')+'</div>'+
    (p.bio?'<div class="mp-modal-bio">'+H.esc(p.bio)+'</div>':'')+
+   tagsH+
    (since?'<div class="mp-modal-since">Mitglied seit '+since+'</div>':'')+
-   '<button class="mp-modal-dm" id="mp-dm-btn">&#128172; Nachricht</button>';
+   dmH;
+
   ov.querySelector('.mp-modal-close').onclick=function(){ov.remove();};
-  document.getElementById('mp-dm-btn')?.addEventListener('click',async function(){
-   ov.remove();try{await API.post('/chat-rooms/dm/'+uid);}catch(e){}Router.navigate('/messages');
-  });
- }catch(er){ov.querySelector('.mp-modal').innerHTML='<button class="mp-modal-close" onclick="this.closest(\'.mp-overlay\').remove()">&times;</button><div style="padding:20px;color:#ef4444">Fehler</div>';}
+  if(!isFake){
+   document.getElementById('mp-dm-btn')?.addEventListener('click',async function(){
+    ov.remove();try{await API.post('/chat-rooms/dm/'+uid);}catch(e){}Router.navigate('/messages');
+   });
+  }
+ }catch(er){
+  ov.querySelector('.mp-modal').innerHTML='<button class="mp-modal-close" onclick="this.closest(\'.mp-overlay\').remove()">&times;</button><div style="padding:20px;color:#ef4444">Fehler</div>';
+ }
 };
 })();
