@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Public Routes v5.5
+ * glulando — Public Routes v5.6
+ * v5.6: + FunnelCheckoutController (POST /funnel/{funnelId}/step/{stepId}/checkout)
  * v5.5: + Funnel Automation Cron + Webhook Opt-in
  * v5.4: + A/B Split-Test public hit + conversion tracking
  */
@@ -23,6 +24,7 @@ use Glulando\Controllers\TelephonyController;
 use Glulando\Controllers\FunnelStepStatsController;
 use Glulando\Controllers\FunnelSplitTestController;
 use Glulando\Controllers\FunnelAutomationController;
+use Glulando\Controllers\FunnelCheckoutController;
 
 return function ($router) {
 
@@ -55,6 +57,9 @@ return function ($router) {
     // A/B Split-Test public tracking
     $router->post('/api/v1/funnel-split-hit', [FunnelSplitTestController::class, 'recordHit']);
     $router->post('/api/v1/funnel-split-convert', [FunnelSplitTestController::class, 'recordConversion']);
+
+    // Funnel Checkout (public — Besucher kauft ueber Funnel)
+    $router->post('/api/v1/funnel/{funnelId}/step/{stepId}/checkout', [FunnelCheckoutController::class, 'createCheckout']);
 
     // Funnel Automation — Cron + Webhook
     $router->post('/api/v1/cron/funnel-automation', [FunnelAutomationController::class, 'cronProcess']);
