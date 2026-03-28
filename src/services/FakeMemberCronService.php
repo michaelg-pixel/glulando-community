@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — FakeMemberCronService v1.0
+ * glulando.de — FakeMemberCronService v1.1
+ * v1.1: FIX — Posts/Comments use display_name_override + avatar_url_override
  * Hourly cron: Fake members post, comment, react, join challenges
  * Auto-retire when enough real members are active
  */
@@ -23,7 +24,6 @@ class FakeMemberCronService
 
         foreach ($configs as $cfg) {
             $wid = (int)$cfg->webapp_id;
-            // Auto-retire check
             if ($cfg->fake_members_auto_retire) {
                 $stats['retired'] += $this->autoRetire($wid, (int)$cfg->fake_members_count);
             }
@@ -48,10 +48,8 @@ class FakeMemberCronService
         return $stats;
     }
 
-    /** Decide if this member should act this hour based on time preference + activity level */
     private function shouldActNow(object $m, int $hour): bool
     {
-        // Time window check
         $ok = match ($m->preferred_time) {
             'morning' => $hour >= 7 && $hour <= 11,
             'afternoon' => $hour >= 12 && $hour <= 17,
@@ -59,18 +57,12 @@ class FakeMemberCronService
             default => $hour >= 7 && $hour <= 22
         };
         if (!$ok) return false;
-
-        // Activity level → probability per hour
         $chance = match ($m->activity_level) {
-            'high' => 40,   // 40% chance per eligible hour
-            'medium' => 20,
-            'low' => 8,
-            default => 15
+            'high' => 40, 'medium' => 20, 'low' => 8, default => 15
         };
         return rand(1, 100) <= $chance;
     }
 
-    /** Pick action weighted by persona */
     private function pickAction(int $wid, object $m): string
     {
         $weights = match ($m->persona_type) {
@@ -82,23 +74,18 @@ class FakeMemberCronService
             'challenger' => ['post' => 25, 'comment' => 45, 'reaction' => 30],
             default => ['post' => 25, 'comment' => 45, 'reaction' => 30]
         };
-        // If no posts exist yet, force a post
         $postCount = $this->db->queryOne("SELECT COUNT(*) as c FROM posts WHERE webapp_id = ?", [$wid]);
         if ((int)($postCount->c ?? 0) < 3) return 'post';
-
-        $r = rand(1, 100);
-        $acc = 0;
+        $r = rand(1, 100); $acc = 0;
         foreach ($weights as $action => $w) { $acc += $w; if ($r <= $acc) return $action; }
         return 'comment';
     }
 
-    /** AI generates a post as this fake member */
     private function createPost(int $wid, object $m): int
     {
         $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        $topics = $cfg->autopost_topics ?? '';
         $tone = $cfg->autopost_tone ?? 'locker, authentisch';
-
+        $topics = $cfg->autopost_topics ?? '';
         $persona = match ($m->persona_type) {
             'motivator' => 'Du motivierst andere, teilst Erfolge und ermutigst.',
             'questioner' => 'Du stellst neugierige Fragen, bittest um Rat und Erfahrungen.',
@@ -108,10 +95,8 @@ class FakeMemberCronService
             'challenger' => 'Du forderst andere heraus, startest Mini-Challenges und Diskussionen.',
             default => 'Du bist ein aktives Community-Mitglied.'
         };
-
         $sys = "Du bist {$m->display_name}, ein Community-Mitglied. {$persona}\n"
-            . "Bio: {$m->bio}\nInteressen: {$m->interests}\n"
-            . "Ton: {$tone}\nThemen: {$topics}\n"
+            . "Bio: {$m->bio}\nInteressen: {$m->interests}\nTon: {$tone}\nThemen: {$topics}\n"
             . "REGELN: 2-5 Saetze, authentisch, Duzen, wie ein echtes Community-Mitglied. "
             . "KEIN Werbesprech, KEIN Coach-Ton. Persoenlich, natuerlich. 0-2 Emojis. NUR Post-Text.";
 
@@ -124,20 +109,18 @@ class FakeMemberCronService
         $adminId = $this->getAdminId($wid);
         if (!$adminId) return 0;
 
-        // Insert post with fake member metadata
-        $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, content, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, 0, 0, 0, NOW())", [
-            $wid, $adminId, $content
-        ]);
-        // Log activity
+        $postId = $this->db->insert(
+            "INSERT INTO posts (webapp_id, user_id, content, fake_member_id, display_name_override, avatar_url_override, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, NOW())",
+            [$wid, $adminId, $content, $m->id, $m->display_name, $m->avatar_url]
+        );
         $this->logActivity($wid, $m->id, 'post', $postId, $content);
         $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]);
         return 1;
     }
 
-    /** AI generates a comment on a recent post */
     private function createComment(int $wid, object $m): int
     {
-        $post = $this->db->queryOne("SELECT id, content, user_id FROM posts WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY) ORDER BY RAND() LIMIT 1", [$wid]);
+        $post = $this->db->queryOne("SELECT id, content FROM posts WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY) ORDER BY RAND() LIMIT 1", [$wid]);
         if (!$post) return 0;
 
         $sys = "Du bist {$m->display_name}. Kommentiere diesen Community-Post als echtes Mitglied.\n"
@@ -153,24 +136,22 @@ class FakeMemberCronService
         $adminId = $this->getAdminId($wid);
         if (!$adminId) return 0;
 
-        $this->db->insert("INSERT INTO comments (webapp_id, post_id, user_id, content, created_at) VALUES (?, ?, ?, ?, NOW())", [
-            $wid, $post->id, $adminId, $comment
-        ]);
+        $this->db->insert(
+            "INSERT INTO comments (webapp_id, post_id, user_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())",
+            [$wid, $post->id, $adminId, $comment, $m->id, $m->display_name, $m->avatar_url]
+        );
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$post->id]);
         $this->logActivity($wid, $m->id, 'comment', $post->id, $comment);
         $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]);
         return 1;
     }
 
-    /** Add a reaction/like to a recent post */
     private function addReaction(int $wid, object $m): int
     {
         $adminId = $this->getAdminId($wid);
         if (!$adminId) return 0;
-
         $post = $this->db->queryOne("SELECT p.id FROM posts p LEFT JOIN likes l ON l.post_id = p.id AND l.user_id = ? WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 5 DAY) AND l.id IS NULL ORDER BY RAND() LIMIT 1", [$adminId, $wid]);
         if (!$post) return 0;
-
         $this->db->insert("INSERT INTO likes (post_id, user_id, created_at) VALUES (?, ?, NOW())", [$post->id, $adminId]);
         $this->db->execute("UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?", [$post->id]);
         $this->logActivity($wid, $m->id, 'reaction', $post->id);
@@ -178,17 +159,13 @@ class FakeMemberCronService
         return 1;
     }
 
-    /** Auto-retire fake members when real member count is high enough */
     private function autoRetire(int $wid, int $targetCount): int
     {
         $real = $this->db->queryOne("SELECT COUNT(*) as c FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'member' AND u.last_login >= DATE_SUB(NOW(), INTERVAL 14 DAY)", [$wid]);
         $realActive = (int)($real->c ?? 0);
-        if ($realActive < 10) return 0; // Not enough real members yet
-
-        // Retire 1 fake member per 5 real active members above threshold
+        if ($realActive < 10) return 0;
         $excess = max(0, (int)(($realActive - 10) / 5));
         if ($excess <= 0) return 0;
-
         $toRetire = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 ORDER BY last_activity_at ASC LIMIT ?", [$wid, $excess]);
         $count = 0;
         foreach ($toRetire as $fm) {
