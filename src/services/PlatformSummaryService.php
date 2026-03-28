@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Platform Summary Service v1.1
+ * glulando.de — Platform Summary Service v1.2
+ * v1.2: + Content-Performance Block (Kurse, Webinare, VSLs, Funnels)
  * v1.1: KEINE einzelnen Member-Namen mehr — nur aggregierte Zahlen.
- *       Neue Engagement-Metriken: Churn-Risiko, Aktivitaetsverteilung.
  * v1.0: Initial
  */
 
@@ -37,6 +37,7 @@ class PlatformSummaryService
         $blocks[] = $this->quizzes($wid);
         $blocks[] = $this->support($wid);
         $blocks[] = $this->creditUsage($wid);
+        $blocks[] = $this->contentPerformance($wid);
 
         $blocks[] = "Nutze diese Daten fuer konkrete, datengetriebene Empfehlungen. Nenne echte Zahlen, keine Namen.";
 
@@ -255,5 +256,17 @@ class PlatformSummaryService
             }
             return implode("\n", $lines);
         } catch (\Throwable $e) { return ''; }
+    }
+
+    /**
+     * v1.2: Content-Performance — zeigt der Bubble echte Metriken.
+     */
+    private function contentPerformance(int $wid): string
+    {
+        try {
+            return ContentPerformanceAgentContext::forAgent($wid, 'coach');
+        } catch (\Throwable $e) {
+            return '';
+        }
     }
 }
