@@ -1,6 +1,7 @@
 /**
- * member-profile-click.js v1.2 — Avatar-Klick auf Dashboard oeffnet Profil-Popup
- * v1.2: FIX — Allow fake member IDs (>= 900000), backend handles them now
+ * member-profile-click.js v1.3 — Avatar-Klick oeffnet Profil-Popup
+ * v1.3: FIX — Feed items: author ID aus raw data statt Post-ID
+ * v1.2: Allow fake member IDs (>= 900000)
  */
 (function(){
 var bound=false;
@@ -20,11 +21,18 @@ function bindClicks(){
   var item=av.closest('[data-uid]');
   var uid=item?item.dataset.uid:null;
 
+  // v1.3: For feed items, get author ID from the rendered item data
   if(!uid){
    var row=av.closest('.wa-it[data-id]');
    if(row){
     var did=row.dataset.id||'';
-    if(did.startsWith('fp-'))uid=did.substring(3);
+    // Feed posts: extract author ID, NOT post ID
+    if(did.startsWith('fp-')){
+     // Author ID is stored in data-author attribute
+     uid=row.dataset.author||null;
+    } else {
+     uid=did.substring(3);
+    }
    }
   }
 
