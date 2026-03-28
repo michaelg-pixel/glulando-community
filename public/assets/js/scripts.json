@@ -1,5 +1,5 @@
 {
-  "version": "20260328-v745",
+  "version": "20260328-v746",
   "scripts": [
     "app.js",
     "dark-mode-kill.js",
@@ -242,6 +242,7 @@
     "admin-coaching-setup.js",
     "admin-community-ai.js",
     "admin-community-autopost.js",
+    "admin-fake-members.js",
     "admin-community-calendar.js",
     "admin-community-intelligence.js",
     "admin-contentflow.js",
