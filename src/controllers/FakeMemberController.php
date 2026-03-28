@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v1.1
- * v1.1: Max 200 Members, generate up to 10 per batch
+ * glulando.de — Fake Community Members Controller v1.2
+ * v1.2: + deleteAll endpoint
  */
 namespace Glulando\Controllers;
 
@@ -111,6 +111,15 @@ class FakeMemberController
         $wid = $this->wid();
         $this->db->execute("DELETE FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         Response::success(null, 'Gel&ouml;scht.');
+    }
+
+    /** Delete all fake members for this webapp */
+    public function deleteAll(): void
+    {
+        $wid = $this->wid();
+        $this->db->execute("DELETE FROM fake_member_activities WHERE webapp_id = ?", [$wid]);
+        $this->db->execute("DELETE FROM fake_community_members WHERE webapp_id = ?", [$wid]);
+        Response::success(null, 'Alle Fake Members gel&ouml;scht.');
     }
 
     public function activities(): void
