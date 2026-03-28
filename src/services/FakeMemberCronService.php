@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberCronService v3.7
- * v3.7: STRICT duplicate guard — no fake member can comment twice on same post
- * v3.6: Expert reply service, @mentions, shorter comments
+ * glulando.de — FakeMemberCronService v3.8
+ * v3.8: Wave onboarding — hourly cron activates scheduled members
+ * v3.7: STRICT duplicate guard
  */
 namespace Glulando\Services;
 
@@ -51,14 +51,53 @@ class FakeMemberCronService
         return $stats;
     }
 
+    /**
+     * v3.8: Hourly maintenance — activate scheduled members + auto-retire
+     */
+    public function runHourlyMaintenance(): array
+    {
+        $stats = ['retired' => 0, 'fading' => 0, 'activated' => 0];
+        $configs = $this->db->query("SELECT webapp_id, fake_members_retire_threshold, fake_members_min_active, fake_members_auto_retire FROM community_ai_config WHERE fake_members_enabled = 1");
+        if (empty($configs)) return $stats;
+        foreach ($configs as $cfg) {
+            $wid = (int)$cfg->webapp_id;
+            // v3.8: Activate scheduled members whose join_after has passed
+            $stats['activated'] += $this->activateScheduledMembers($wid);
+            // Auto-retire if enabled
+            if ($cfg->fake_members_auto_retire ?? false) {
+                $r = $this->autoRetireGradual($wid, (int)($cfg->fake_members_retire_threshold ?: 10), (int)($cfg->fake_members_min_active ?? 5));
+                $stats['retired'] += $r['retired']; $stats['fading'] += $r['fading'];
+            }
+        }
+        return $stats;
+    }
+
+    /**
+     * v3.8: Activate members whose join_after date has passed
+     * Max 3 per hour per webapp — don't flood the community
+     */
+    private function activateScheduledMembers(int $wid): int
+    {
+        $pending = $this->db->query(
+            "SELECT id, display_name FROM fake_community_members
+             WHERE webapp_id = ? AND is_active = 0 AND join_after IS NOT NULL AND join_after <= NOW()
+             ORDER BY join_after ASC LIMIT 3", [$wid]
+        );
+        if (empty($pending)) return 0;
+        $count = 0;
+        foreach ($pending as $m) {
+            $this->db->execute("UPDATE fake_community_members SET is_active = 1, join_after = NULL WHERE id = ?", [$m->id]);
+            error_log("[FM] Wave activated: {$m->display_name} (#{$m->id}) for webapp {$wid}");
+            $count++;
+        }
+        return $count;
+    }
+
     private function seedNewMember(int $wid, object $m): array
     { $stats = ['posts' => 0, 'comments' => 0, 'reactions' => 0, 'seeded' => 0]; $roll = rand(1, 100); if ($roll <= 35) { $stats['posts'] += $this->createIntroPost($wid, $m); $stats['seeded'] = 1; } elseif ($roll <= 75) { $stats['posts'] += $this->createPost($wid, $m); $stats['seeded'] = 1; } else { $stats['reactions'] += $this->addReaction($wid, $m); $stats['seeded'] = 1; if (empty($m->last_activity_at)) $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]); } return $stats; }
 
     private function createIntroPost(int $wid, object $m): int
     { $cfg = $this->db->queryOne("SELECT autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]); $spaceId = $this->findIntroSpace($wid); $spaceName = null; if ($spaceId) { $s = $this->db->queryOne("SELECT name FROM community_spaces WHERE id = ?", [$spaceId]); $spaceName = $s->name ?? null; } $sys = $this->buildIntroPrompt($m, $cfg->autopost_tone ?? null, $spaceName); $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching'); $r = $ai->chat($sys, [['role' => 'user', 'content' => 'Stelle dich der Community vor.']], $model, $wid, 0.95); $content = trim($r['content'] ?? ''); if (empty($content)) return 0; $adminId = $this->getAdminId($wid); if (!$adminId) return 0; $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, content, space_id, fake_member_id, display_name_override, avatar_url_override, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, NOW())", [$wid, $adminId, $content, $spaceId, $m->id, $m->display_name, $m->avatar_url]); $this->logActivity($wid, $m->id, 'post', $postId, $content); $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]); return 1; }
-
-    public function runHourlyMaintenance(): array
-    { $stats = ['retired' => 0, 'fading' => 0]; $configs = $this->db->query("SELECT webapp_id, fake_members_retire_threshold, fake_members_min_active FROM community_ai_config WHERE fake_members_enabled = 1 AND fake_members_auto_retire = 1"); if (empty($configs)) return $stats; foreach ($configs as $cfg) { $r = $this->autoRetireGradual((int)$cfg->webapp_id, (int)($cfg->fake_members_retire_threshold ?: 10), (int)($cfg->fake_members_min_active ?? 5)); $stats['retired'] += $r['retired']; $stats['fading'] += $r['fading']; } return $stats; }
 
     private function isInTimeWindow(object $m, int $hour): bool
     { return match ($m->preferred_time) { 'morning' => $hour >= 7 && $hour <= 11, 'afternoon' => $hour >= 12 && $hour <= 17, 'evening' => $hour >= 18 && $hour <= 22, default => $hour >= 7 && $hour <= 22 }; }
@@ -75,23 +114,8 @@ class FakeMemberCronService
     private function replyToExistingComment(int $wid, object $m): int
     { $target = $this->db->queryOne("SELECT c.id, c.post_id, c.content, COALESCE(c.display_name_override, u.name) as author_name, p.content as post_content, (SELECT COUNT(*) FROM comments c2 WHERE c2.parent_id = c.id) as reply_count FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY) AND (c.fake_member_id IS NULL OR c.fake_member_id != ?) AND c.id NOT IN (SELECT parent_id FROM comments WHERE fake_member_id = ? AND parent_id IS NOT NULL) HAVING reply_count < ? ORDER BY RAND() LIMIT 1", [$wid, $m->id, $m->id, self::MAX_REPLIES_PER_THREAD]); if (!$target) return $this->commentOnPost($wid, $m); $maxC = $this->maxCommentsForPost((int)$target->post_id); $pc = $this->db->queryOne("SELECT comments_count FROM posts WHERE id = ?", [$target->post_id]); if (($pc->comments_count ?? 0) >= $maxC) return 0; $len = $this->randomLength('reply'); $sys = $this->buildPersonaPrompt($m) . "\n\nAntworte auf diesen Kommentar.\nSTIL: " . $this->getReplyInstruction($m) . "\nLAENGE: {$len}" . $this->humanizeRule() . "\nBEISPIELE: 'Sehe ich auch so!', 'Ja genau!', 'Cool, probier ich!'\nREGELN: Duzen. DIREKT. NUR Antwort."; $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching'); $r = $ai->chat($sys, [['role' => 'user', 'content' => "{$target->author_name}: \"{$target->content}\"\n\nDeine Antwort:"]], $model, $wid, 0.95, 150); $reply = trim($r['content'] ?? ''); if (empty($reply)) return 0; return $this->insertComment($wid, $m, $target->post_id, $target->id, $reply); }
 
-    /**
-     * v3.7: STRICT duplicate guard before INSERT
-     * No fake member can have more than 1 comment on the same post.
-     */
     private function insertComment(int $wid, object $m, int $postId, ?int $parentId, string $content): int
-    {
-        $adminId = $this->getAdminId($wid); if (!$adminId) return 0;
-        // v3.7: Final duplicate guard — abort if member already commented on this post
-        $dup = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $m->id]);
-        if ($dup) { error_log("[FM] BLOCKED duplicate: {$m->display_name} on post {$postId}"); return 0; }
-        $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$postId, $adminId, $parentId, $content, $m->id, $m->display_name, $m->avatar_url]);
-        $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$postId]);
-        $this->logActivity($wid, $m->id, 'comment', $postId, $content);
-        $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]);
-        $this->maybeQueueCoachReply($wid, $postId, $commentId, $adminId, $content);
-        return 1;
-    }
+    { $adminId = $this->getAdminId($wid); if (!$adminId) return 0; $dup = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $m->id]); if ($dup) return 0; $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$postId, $adminId, $parentId, $content, $m->id, $m->display_name, $m->avatar_url]); $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$postId]); $this->logActivity($wid, $m->id, 'comment', $postId, $content); $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]); $this->maybeQueueCoachReply($wid, $postId, $commentId, $adminId, $content); return 1; }
 
     private function maybeQueueCoachReply(int $wid, int $postId, int $commentId, int $adminId, string $ct): void
     { try { $cfg = $this->db->queryOne("SELECT enabled, auto_reply_mode, max_comments_per_day FROM community_ai_config WHERE webapp_id = ?", [$wid]); if (!$cfg || !$cfg->enabled || $cfg->auto_reply_mode === 'off') return; $post = $this->db->queryOne("SELECT comments_count FROM posts WHERE id = ?", [$postId]); $maxC = $this->maxCommentsForPost($postId); $cc = (int)($post->comments_count ?? 0); $hasQ = str_contains($ct, '?') || preg_match('/\b(wie|was|warum|wann|wo|wer|welche|kennt|hat jemand|weiss jemand|tipps|empfehl|hilfe|rat)\b/i', $ct); if ($hasQ) { if ($cc > $maxC + 1) return; } else { if ($cc >= $maxC) return; if (rand(1, 100) > 50) return; } $td = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')", [$wid]); if (($td->cnt ?? 0) >= (int)($cfg->max_comments_per_day ?? 15)) return; $delay = $hasQ ? rand(3, 12) : rand(8, 30); $this->db->insert("INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, ?, ?, ?, 'fake_member', 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())", [$wid, $commentId, $postId, $adminId, $delay]); } catch (\Throwable $e) {} }
