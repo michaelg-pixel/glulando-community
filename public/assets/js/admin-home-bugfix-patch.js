@@ -1,5 +1,5 @@
 /**
- * admin-home-bugfix-patch.js v2.0 — Unified Fix
+ * admin-home-bugfix-patch.js v2.1 — Unified Fix
  * Replaces v1.0 — clean, non-conflicting fixes for all admin-home issues.
  *
  * FIX-1: Revenue = purchase_30d via API intercept (no extra API call)
@@ -7,9 +7,9 @@
  * FIX-3: body.ah-active via Router/popstate (replaces setInterval 100ms)
  * FIX-4: Community-Switch double-dispatch removed (was capture handler)
  * FIX-5: Stats + sidebar credits refresh after community switch
- * FIX-6: AutoPost real status from API
+ * FIX-6: AutoPost real status from /admin/community-autopost/config
  * FIX-7: Interval cleanup
- * 20260328-v002
+ * 20260328-v003
  */
 (function(){
 'use strict';
@@ -213,6 +213,8 @@ window.addEventListener('community-switch', function(e){
 
 /* ══════════════════════════════════════════
    FIX-6: AutoPost — echten Status laden statt hardcoded
+   Endpoint: /admin/community-autopost/config
+   Response: { config: { autopost_enabled, autopost_last_run, ... } }
    ══════════════════════════════════════════ */
 (function(){
     function loadAutoPostStatus(){
@@ -223,18 +225,19 @@ window.addEventListener('community-switch', function(e){
         body._apLoaded = true;
 
         if(typeof API === 'undefined') return;
-        API.get('/admin/autopost/status').then(function(d){
-            if(!d) return;
-            var active = d.enabled || d.active || false;
-            var lastPost = d.last_post_at || null;
+        API.get('/admin/community-autopost/config').then(function(d){
+            var cfg = d && d.config ? d.config : d;
+            if(!cfg) return;
+            var active = !!(cfg.autopost_enabled == 1);
+            var lastRun = cfg.autopost_last_run || null;
             if(pill){
                 pill.textContent = active ? 'Aktiv' : 'Inaktiv';
                 pill.style.background = active ? '#e7fce9' : '#fef2f2';
                 pill.style.color = active ? '#16a34a' : '#dc2626';
             }
             var lastStr = 'Kein Post';
-            if(lastPost){
-                var dp = new Date(lastPost), today = new Date();
+            if(lastRun){
+                var dp = new Date(lastRun), today = new Date();
                 if(dp.toDateString() === today.toDateString()) lastStr = 'heute';
                 else{
                     var y = new Date(today); y.setDate(today.getDate()-1);
