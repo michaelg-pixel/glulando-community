@@ -1,6 +1,8 @@
 /**
- * admin-home-bugfix-patch.js v2.1 — Unified Fix
- * Replaces v1.0 — clean, non-conflicting fixes for all admin-home issues.
+ * admin-home-bugfix-patch.js v2.2 — Unified Fix
+ * v2.2: FIX-2 CRITICAL — cloneNode Endlosschleife behoben!
+ *       Guard nutzt jetzt data-attribute statt JS property
+ *       (cloneNode kopiert data-attributes, NICHT JS properties)
  *
  * FIX-1: Revenue = purchase_30d via API intercept (no extra API call)
  * FIX-2: Unified voice (single SpeechRecognition, replaces fake recording)
@@ -8,15 +10,13 @@
  * FIX-4: Community-Switch double-dispatch removed (was capture handler)
  * FIX-5: Stats + sidebar credits refresh after community switch
  * FIX-6: AutoPost real status from /admin/community-autopost/config
- * FIX-7: Interval cleanup
- * 20260328-v003
+ * 20260328-v004
  */
 (function(){
 'use strict';
 
 /* ══════════════════════════════════════════
    FIX-3: body.ah-active via Router + popstate
-   Ersetzt setInterval(100ms) aus fix-patch
    ══════════════════════════════════════════ */
 function syncAhActive(){
     document.body.classList.toggle('ah-active', location.pathname === '/admin/home');
@@ -35,7 +35,6 @@ syncAhActive();
 
 /* ══════════════════════════════════════════
    FIX-1: Revenue = purchase_30d
-   Interceptet API.get('/admin/dashboard') — kein zweiter Request
    ══════════════════════════════════════════ */
 (function(){
     if(typeof API === 'undefined') return;
@@ -62,7 +61,6 @@ syncAhActive();
         if(sub) sub.textContent = estimated ? '~gesch\u00e4tzt' : '30 Tage';
     }
 
-    /* HomeWidgets.renderValue patchen (wartet bis geladen) */
     var _hw = setInterval(function(){
         if(typeof HomeWidgets === 'undefined') return;
         clearInterval(_hw);
@@ -83,8 +81,8 @@ syncAhActive();
 
 /* ══════════════════════════════════════════
    FIX-2: Unified Voice Recording
-   Ersetzt fake startRec/stopRec + bugfix-patch v1 cloneNode
-   Ein sauberes SpeechRecognition-System
+   v2.2: Guard via data-voice-patched Attribut
+         cloneNode kopiert data-attributes → kein Loop
    ══════════════════════════════════════════ */
 (function(){
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -94,8 +92,9 @@ syncAhActive();
         if(location.pathname !== '/admin/home') return;
         var snd = document.getElementById('ah-send');
         var inp = document.getElementById('ah-input');
-        if(!snd || !inp || snd._unifiedVoice) return;
-        snd._unifiedVoice = true;
+        /* v2.2: data-attribute Guard — ueberlebt cloneNode */
+        if(!snd || !inp || snd.dataset.voicePatched) return;
+        snd.dataset.voicePatched = '1';
 
         var newSnd = snd.cloneNode(true);
         snd.parentNode.replaceChild(newSnd, snd);
@@ -184,7 +183,7 @@ syncAhActive();
         toggleIcon(btn, inp);
     }
 
-    /* DOM-Watch: einmalig patchen wenn Send-Button erscheint */
+    /* DOM-Watch: patchen wenn Send-Button erscheint */
     var _vObs = new MutationObserver(function(){
         if(location.pathname === '/admin/home') patchSendButton();
     });
@@ -192,29 +191,19 @@ syncAhActive();
 })();
 
 /* ══════════════════════════════════════════
-   FIX-4: KEIN capture-phase Click-Handler mehr
-   admin-home-communities.js dispatched community-switch
-   bereits korrekt ueber __ahcSwitch/switchCommunity.
-   Capture-Handler aus v1.0 entfernt = kein Double-Dispatch.
-   ══════════════════════════════════════════ */
-
-/* ══════════════════════════════════════════
-   FIX-5: Stats + Credits nach Community-Switch aktualisieren
+   FIX-5: Stats + Credits nach Community-Switch
    ══════════════════════════════════════════ */
 window.addEventListener('community-switch', function(e){
     if(location.pathname !== '/admin/home') return;
     var wid = (e.detail || {}).webapp_id;
     if(!wid) return;
-    /* Dashboard-Daten neu laden — API-Intercept aus FIX-1 fixt Revenue automatisch */
     setTimeout(function(){
         if(typeof API !== 'undefined') API.get('/admin/dashboard').catch(function(){});
     }, 300);
 });
 
 /* ══════════════════════════════════════════
-   FIX-6: AutoPost — echten Status laden statt hardcoded
-   Endpoint: /admin/community-autopost/config
-   Response: { config: { autopost_enabled, autopost_last_run, ... } }
+   FIX-6: AutoPost — echten Status laden
    ══════════════════════════════════════════ */
 (function(){
     function loadAutoPostStatus(){
@@ -248,7 +237,7 @@ window.addEventListener('community-switch', function(e){
                 + (active ? 'Automatische Posts aktiv.' : 'AutoPost ist deaktiviert.')
                 + ' Letzter Post: ' + lastStr + '.</div>'
                 + '<div style="margin-top:8px"><button class="ask-qab" onclick="Router.navigate(\'/admin/community-autopost\')" style="width:auto">Einstellungen</button></div>';
-        }).catch(function(){/* Fallback: bestehendes UI bleibt */});
+        }).catch(function(){});
     }
 
     var _apObs = new MutationObserver(function(){
