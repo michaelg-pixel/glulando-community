@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberCronService v2.4
- * v2.4: New members (last_activity_at=NULL) always act, first action = post, max 5 new/run
- * v2.3: FIX — last_login → last_login_at (correct column name)
- * v2.2: Admin-configurable retire threshold + min active from DB
+ * glulando.de — FakeMemberCronService v2.5
+ * v2.5: Queue auto-reply for fake member comments so admin AI responds
+ * v2.4: New members always act, first action = post, max 5 new/run
  */
 namespace Glulando\Services;
 
@@ -38,8 +37,6 @@ class FakeMemberCronService
             $newCount = 0;
             foreach ($members as $m) {
                 $isNew = empty($m->last_activity_at);
-
-                // New members: guaranteed first post, max N per run
                 if ($isNew) {
                     if ($newCount >= self::MAX_NEW_PER_RUN) continue;
                     try {
@@ -52,8 +49,6 @@ class FakeMemberCronService
                     }
                     continue;
                 }
-
-                // Existing members: probabilistic
                 if (!$this->shouldActNow($m, $hour)) continue;
                 $action = $this->pickAction($wid, $m);
                 try {
@@ -79,18 +74,14 @@ class FakeMemberCronService
         );
         $realActive = (int)($real->c ?? 0);
         if ($realActive < $threshold) return $result;
-
         $targetRetire = min(2, max(0, (int)(($realActive - $threshold) / 5)));
         if ($targetRetire <= 0) return $result;
-
         $activeCount = $this->db->queryOne("SELECT COUNT(*) as c FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$wid]);
         $canRetire = max(0, (int)($activeCount->c ?? 0) - $minActive);
         if ($canRetire <= 0) return $result;
         $targetRetire = min($targetRetire, $canRetire);
-
         $lowMembers = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND activity_level = 'low' ORDER BY last_activity_at ASC LIMIT ?", [$wid, $targetRetire]);
         foreach ($lowMembers as $fm) { $this->db->execute("UPDATE fake_community_members SET is_active = 0 WHERE id = ?", [$fm->id]); $result['retired']++; $targetRetire--; }
-
         if ($targetRetire > 0) {
             $medMembers = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND activity_level = 'medium' ORDER BY last_activity_at ASC LIMIT ?", [$wid, $targetRetire]);
             foreach ($medMembers as $fm) { $this->db->execute("UPDATE fake_community_members SET activity_level = 'low' WHERE id = ?", [$fm->id]); $result['fading']++; $targetRetire--; }
@@ -154,11 +145,42 @@ class FakeMemberCronService
         $r = $ai->chat($sys, [['role' => 'user', 'content' => "Post:\n\"{$post->content}\"\n\nDein Kommentar:"]], $model, $wid, 0.95);
         $comment = trim($r['content'] ?? ''); if (empty($comment)) return 0;
         $adminId = $this->getAdminId($wid); if (!$adminId) return 0;
-        $this->db->insert("INSERT INTO comments (webapp_id, post_id, user_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$wid, $post->id, $adminId, $comment, $m->id, $m->display_name, $m->avatar_url]);
+        $commentId = $this->db->insert("INSERT INTO comments (webapp_id, post_id, user_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$wid, $post->id, $adminId, $comment, $m->id, $m->display_name, $m->avatar_url]);
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$post->id]);
         $this->logActivity($wid, $m->id, 'comment', $post->id, $comment);
         $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]);
+
+        // v2.5: Queue auto-reply so admin AI responds to fake member comments
+        $this->queueCoachReply($wid, $post->id, $commentId, $adminId);
+
         return 1;
+    }
+
+    /**
+     * v2.5: Queue coach auto-reply for fake member comment
+     * Bypasses CommentController role-check (fake comments use adminId as user_id)
+     */
+    private function queueCoachReply(int $wid, int $postId, int $commentId, int $adminId): void
+    {
+        try {
+            $cfg = $this->db->queryOne("SELECT enabled, auto_reply_mode, max_comments_per_day FROM community_ai_config WHERE webapp_id = ?", [$wid]);
+            if (!$cfg || !$cfg->enabled || $cfg->auto_reply_mode === 'off') return;
+
+            $todayCount = $this->db->queryOne(
+                "SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')",
+                [$wid]
+            );
+            if (($todayCount->cnt ?? 0) >= (int)($cfg->max_comments_per_day ?? 10)) return;
+
+            // Random delay 3-15 min so it feels natural
+            $delay = rand(3, 15);
+            $this->db->insert(
+                "INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, ?, ?, ?, 'fake_member', 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
+                [$wid, $commentId, $postId, $adminId, $delay]
+            );
+        } catch (\Throwable $e) {
+            error_log("[FakeMember] queueCoachReply error: " . $e->getMessage());
+        }
     }
 
     private function addReaction(int $wid, object $m): int
