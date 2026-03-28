@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v3.2
+ * glulando.de — Cron Runner v3.3
+ * v3.3: + Fake Member Activity (Community Seeding)
  * v3.2: + Community AutoPost (KI-generierte Posts)
  * v3.1: FIX — Composer Autoloader hinzugefuegt (fehlte!)
  */
@@ -78,6 +79,7 @@ if ($mode === 'hourly') {
     runContentNotifications();
     runWebinarReminders();
     runCommunityAutoPost();
+    runFakeMemberActivity();
 }
 
 if ($mode === 'daily') {
@@ -106,6 +108,9 @@ if ($mode === 'daily') {
     runGuardLogCleanup();
     runTokenBudgetCleanup();
     runScheduledMessagesCleanup();
+    // Fake member activity log cleanup (keep 30 days)
+    $fmClean = $db->execute("DELETE FROM fake_member_activities WHERE created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
+    if ($fmClean) echo "  FakeMember Cleanup: {$fmClean} alte Eintraege\n";
 }
 
 if ($mode === 'weekly') {
@@ -122,6 +127,20 @@ function runCommunityAutoPost(): void
         $count = \Glulando\Controllers\CommunityAutoPostController::cronAutoPost();
         if ($count > 0) echo "  AutoPost: {$count} Posts erstellt\n";
     } catch (\Throwable $e) { echo "  AutoPost Error: " . $e->getMessage() . "\n"; }
+}
+
+function runFakeMemberActivity(): void
+{
+    try {
+        $svc = new \Glulando\Services\FakeMemberCronService();
+        $stats = $svc->run();
+        $total = $stats['posts'] + $stats['comments'] + $stats['reactions'];
+        if ($total > 0 || $stats['retired'] > 0) {
+            echo "  FakeMembers: {$stats['posts']}P {$stats['comments']}C {$stats['reactions']}R";
+            if ($stats['retired'] > 0) echo " | {$stats['retired']} retired";
+            echo "\n";
+        }
+    } catch (\Throwable $e) { echo "  FakeMember Error: " . $e->getMessage() . "\n"; }
 }
 
 function runSmartPushQueue(): void
