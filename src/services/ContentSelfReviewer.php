@@ -1,11 +1,9 @@
 <?php
 /**
- * ContentSelfReviewer v1.0
+ * ContentSelfReviewer v1.1
  * Step 4: KI bewertet ihr eigenes Ergebnis und iteriert automatisch.
  *
- * Nach jeder Generierung: Score 1-10 auf mehreren Dimensionen.
- * Bei Score < 7: automatische Ueberarbeitung mit konkretem Feedback.
- * Kostet 1 Extra-Credit — spart Muell-Output.
+ * v1.1: Nutzt AiServiceHelper statt nicht-existierendem callProviderRaw
  */
 
 namespace Glulando\Services;
@@ -23,17 +21,12 @@ class ContentSelfReviewer
         $this->webappId = $webappId;
     }
 
-    /**
-     * Bewertet generierte Kursstruktur.
-     * @return array{score: int, passed: bool, feedback: string, improved?: array}
-     */
     public function reviewCourseStructure(array $structure, array $context): array
     {
         $prompt = $this->buildReviewPrompt('course_structure', $structure, $context);
         $review = $this->callReview($prompt);
 
         if (!$review['passed'] && !empty($review['feedback'])) {
-            // Auto-Iteration: Struktur verbessern
             $improved = $this->iterateStructure($structure, $review['feedback'], $context);
             if ($improved) {
                 $review['improved'] = $improved;
@@ -45,9 +38,6 @@ class ContentSelfReviewer
         return $review;
     }
 
-    /**
-     * Bewertet generiertes Kurs-/Webinar-Skript.
-     */
     public function reviewScript(string $script, string $type, array $context): array
     {
         $prompt = $this->buildReviewPrompt($type . '_script', ['script' => $script], $context);
@@ -65,9 +55,6 @@ class ContentSelfReviewer
         return $review;
     }
 
-    /**
-     * Bewertet Webinar-Struktur auf Conversion-Tauglichkeit.
-     */
     public function reviewWebinarStructure(array $structure, array $context): array
     {
         $prompt = $this->buildReviewPrompt('webinar_structure', $structure, $context);
@@ -142,16 +129,13 @@ BEWERTUNGSKRITERIEN:
 
 JSON-FORMAT:
 {
-  \"scores\": {
-    \"kriterium_1\": 8,
-    \"kriterium_2\": 6
-  },
+  \"scores\": {\"kriterium_1\": 8, \"kriterium_2\": 6},
   \"average_score\": 7.0,
   \"passed\": true,
-  \"strengths\": [\"Staerke 1\", \"Staerke 2\"],
+  \"strengths\": [\"Staerke 1\"],
   \"weaknesses\": [\"Schwaeche 1\"],
-  \"specific_fixes\": [\"Konkreter Fix 1\", \"Konkreter Fix 2\"],
-  \"feedback_for_iteration\": \"Konkretes Feedback falls Score < 7\"
+  \"specific_fixes\": [\"Fix 1\"],
+  \"feedback_for_iteration\": \"Feedback falls Score < 7\"
 }";
 
         return ['system' => $system, 'user' => $user];
@@ -159,32 +143,22 @@ JSON-FORMAT:
 
     private function callReview(array $prompt): array
     {
-        $providers = $this->resolveProviders();
-        foreach ($providers as $p) {
-            $result = AiService::callProviderRaw(
-                $p['name'], $p['key'], $p['model'],
-                $prompt['system'], $prompt['user']
-            );
+        $parsed = AiServiceHelper::callJson($this->webappId, $prompt['system'], $prompt['user']);
 
-            if (!empty($result['content'])) {
-                $parsed = self::parseJson($result['content']);
-                if ($parsed) {
-                    $score = (float)($parsed['average_score'] ?? 5);
-                    return [
-                        'score' => $score,
-                        'passed' => $score >= 7.0,
-                        'scores' => $parsed['scores'] ?? [],
-                        'strengths' => $parsed['strengths'] ?? [],
-                        'weaknesses' => $parsed['weaknesses'] ?? [],
-                        'fixes' => $parsed['specific_fixes'] ?? [],
-                        'feedback' => $parsed['feedback_for_iteration'] ?? '',
-                        'iterated' => false,
-                    ];
-                }
-            }
+        if ($parsed) {
+            $score = (float)($parsed['average_score'] ?? 5);
+            return [
+                'score' => $score,
+                'passed' => $score >= 7.0,
+                'scores' => $parsed['scores'] ?? [],
+                'strengths' => $parsed['strengths'] ?? [],
+                'weaknesses' => $parsed['weaknesses'] ?? [],
+                'fixes' => $parsed['specific_fixes'] ?? [],
+                'feedback' => $parsed['feedback_for_iteration'] ?? '',
+                'iterated' => false,
+            ];
         }
 
-        // Fallback: bei API-Fehler durchlassen
         return ['score' => 7, 'passed' => true, 'feedback' => '', 'iterated' => false];
     }
 
@@ -196,15 +170,7 @@ Behalte alles Gute bei, fixe nur die Schwaechen. Antworte im selben JSON-Format.
         $user = "ORIGINAL:\n" . json_encode($original, JSON_UNESCAPED_UNICODE)
             . "\n\nFEEDBACK:\n{$feedback}\n\nVerbessere die Struktur. Nur JSON.";
 
-        $providers = $this->resolveProviders();
-        foreach ($providers as $p) {
-            $result = AiService::callProviderRaw($p['name'], $p['key'], $p['model'], $system, $user);
-            if (!empty($result['content'])) {
-                $parsed = self::parseJson($result['content']);
-                if ($parsed) return $parsed;
-            }
-        }
-        return null;
+        return AiServiceHelper::callJson($this->webappId, $system, $user);
     }
 
     private function iterateScript(string $script, string $feedback, string $type, array $ctx): ?string
@@ -215,12 +181,8 @@ Behalte Tonalitaet und Laenge bei. Antworte NUR mit dem verbesserten Skript.";
         $user = "SKRIPT:\n" . mb_substr($script, 0, 3000)
             . "\n\nFEEDBACK:\n{$feedback}\n\nVerbessere das Skript.";
 
-        $providers = $this->resolveProviders();
-        foreach ($providers as $p) {
-            $result = AiService::callProviderRaw($p['name'], $p['key'], $p['model'], $system, $user);
-            if (!empty($result['content'])) return $result['content'];
-        }
-        return null;
+        $result = AiServiceHelper::callRaw($this->webappId, $system, $user);
+        return $result['success'] ? $result['content'] : null;
     }
 
     private function logReview(string $type, array $review, array $ctx): void
@@ -233,24 +195,5 @@ Behalte Tonalitaet und Laenge bei. Antworte NUR mit dem verbesserten Skript.";
                  json_encode($review, JSON_UNESCAPED_UNICODE)]
             );
         } catch (\Throwable $e) {}
-    }
-
-    private function resolveProviders(): array
-    {
-        $providers = [];
-        $slugs = ['gemini' => 'gemini-2.0-flash', 'anthropic' => 'claude-sonnet-4-5-20250929', 'openai' => 'gpt-4o-mini'];
-        foreach ($slugs as $slug => $model) {
-            $key = IntegrationKeyHelper::getKeySafe($slug, $this->webappId);
-            if (!empty($key)) $providers[] = ['name' => $slug, 'key' => $key, 'model' => $model];
-        }
-        return $providers;
-    }
-
-    private static function parseJson(string $content): ?array
-    {
-        $clean = preg_replace('/^```(?:json)?\s*/m', '', preg_replace('/\s*```$/m', '', trim($content)));
-        $parsed = json_decode($clean, true);
-        if (!$parsed && preg_match('/\{[\s\S]*\}/m', $clean, $m)) $parsed = json_decode($m[0], true);
-        return $parsed;
     }
 }
