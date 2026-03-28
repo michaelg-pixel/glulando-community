@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando — Admin Content Routes v1.9
+ * glulando — Admin Content Routes v2.0
+ * v2.0: + fake-members/refresh-avatars
  * v1.9: + fake-members/{id} update (bio, name)
- * v1.8: + fake-members/delete-all
- * v1.7: + fake-members (community seeding)
  */
 
 use Glulando\Controllers\CourseController;
@@ -80,6 +79,7 @@ return function ($r) {
     $r->post('/fake-members/config', [FakeMemberController::class, 'saveConfig']);
     $r->post('/fake-members/generate', [FakeMemberController::class, 'generate']);
     $r->post('/fake-members/delete-all', [FakeMemberController::class, 'deleteAll']);
+    $r->post('/fake-members/refresh-avatars', [FakeMemberController::class, 'refreshAvatars']);
     $r->get('/fake-members/activities', [FakeMemberController::class, 'activities']);
     $r->patch('/fake-members/{id}', [FakeMemberController::class, 'update']);
     $r->patch('/fake-members/{id}/toggle', [FakeMemberController::class, 'toggle']);
