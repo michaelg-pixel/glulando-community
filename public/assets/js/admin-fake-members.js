@@ -1,7 +1,6 @@
 /**
- * admin-fake-members.js v4.4
- * v4.4: FIX — robust injection via pathname + getElementById, no closest() dependency
- * v4.3: robust refresh, _allMembers cache
+ * admin-fake-members.js v4.4b
+ * v4.4b: Added visible debug info if injection fails + console logs
  */
 (function(){
 'use strict';
@@ -9,7 +8,7 @@ var PERSONAS={motivator:{l:'Motivator',i:'&#128170;',c:'#22c55e'},questioner:{l:
 var COUNT_OPTIONS=[5,10,20,30,50,75,100,150,200];
 var creditCost=1;
 var _allMembers=[];
-var STATUS_MSGS=['&#129302; KI erstellt einzigartige Pers\u00f6nlichkeiten...','&#9998; Schreibstile werden generiert...','&#127912; Avatare werden zusammengestellt...','&#128100; Bios werden geschrieben...','&#127891; Personas werden zugewiesen...','&#128172; Jedes Profil bekommt seinen eigenen Charakter...','&#128640; Community-Mitglieder erwachen zum Leben...','&#127775; Fast geschafft...','&#128161; Interessen werden verteilt...','&#127793; Deine Community w\u00e4chst...'];
+var STATUS_MSGS=['&#129302; KI erstellt Pers\u00f6nlichkeiten...','&#9998; Schreibstile werden generiert...','&#127912; Avatare werden zusammengestellt...','&#128100; Bios werden geschrieben...','&#127891; Personas werden zugewiesen...','&#128172; Jedes Profil bekommt seinen eigenen Charakter...','&#128640; Community-Mitglieder erwachen zum Leben...','&#127775; Fast geschafft...','&#128161; Interessen werden verteilt...','&#127793; Deine Community w\u00e4chst...'];
 
 var sty=document.createElement('style');sty.textContent='.fm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;animation:fmFI .2s}.fm-modal{background:var(--bg-card,#fff);border-radius:16px;width:100%;max-width:400px;padding:24px 20px 20px;position:relative;animation:fmSU .25s;max-height:90vh;overflow-y:auto}.fm-modal-close{position:absolute;top:10px;right:14px;background:none;border:none;font-size:20px;color:#94a3b8;cursor:pointer}.fm-status{font-size:13px;color:var(--primary);margin-top:8px;min-height:20px;transition:opacity .3s}@keyframes fmFI{from{opacity:0}to{opacity:1}}@keyframes fmSU{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}@media(max-width:480px){.fm-modal{max-width:100%;border-radius:12px;padding:20px 16px 16px}}';
 document.head.appendChild(sty);
@@ -23,17 +22,16 @@ function memberCard(m){
 
 function openEditModal(memberId){
  var m=_allMembers.find(function(x){return String(x.id)===String(memberId);});if(!m)return;
- var id=m.id,name=m.display_name||'',bio=m.bio||'',wstyle=m.writing_style||'',persona=m.persona_type||'motivator',avatar=m.avatar_url||'';
  document.querySelector('.fm-overlay')?.remove();
  var ov=document.createElement('div');ov.className='fm-overlay';
- var pOpts=Object.entries(PERSONAS).map(function(e){return '<option value="'+e[0]+'"'+(e[0]===persona?' selected':'')+'>'+e[1].i+' '+e[1].l+'</option>';}).join('');
- ov.innerHTML='<div class="fm-modal"><button class="fm-modal-close">&times;</button><div style="text-align:center;margin-bottom:16px"><img id="fm-edit-av" src="'+H.esc(avatar)+'" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:3px solid var(--border)" onerror="this.style.display=\'none\'"><div style="margin-top:8px"><button class="btn btn-ghost btn-sm" id="fm-edit-refresh-av" style="font-size:12px">&#127922; Neues Avatar</button></div></div><div class="form-group" style="margin-bottom:10px"><label class="form-label">Name</label><input class="form-input" id="fm-edit-name" value="'+H.esc(name)+'" maxlength="100"></div><div class="form-group" style="margin-bottom:10px"><label class="form-label">Persona</label><select class="form-input" id="fm-edit-persona">'+pOpts+'</select></div><div class="form-group" style="margin-bottom:10px"><label class="form-label">Bio</label><textarea class="form-textarea" id="fm-edit-bio" rows="2" maxlength="500" placeholder="Kurze Bio..." style="resize:vertical">'+H.esc(bio)+'</textarea></div><div class="form-group" style="margin-bottom:12px"><label class="form-label">&#9998; Schreibstil</label><textarea class="form-textarea" id="fm-edit-style" rows="2" maxlength="500" placeholder="z.B. viele Emojis, kurz..." style="resize:vertical">'+H.esc(wstyle)+'</textarea><div class="text-sm text-muted" style="margin-top:2px">Bestimmt wie Posts &amp; Kommentare klingen</div></div><div style="display:flex;gap:8px"><button class="btn btn-primary" id="fm-edit-save" style="flex:1">Speichern</button><button class="btn btn-ghost" id="fm-edit-cancel">Abbrechen</button></div></div>';
+ var pOpts=Object.entries(PERSONAS).map(function(e){return '<option value="'+e[0]+'"'+(e[0]===(m.persona_type||'motivator')?' selected':'')+'>'+e[1].i+' '+e[1].l+'</option>';}).join('');
+ ov.innerHTML='<div class="fm-modal"><button class="fm-modal-close">&times;</button><div style="text-align:center;margin-bottom:16px"><img id="fm-edit-av" src="'+H.esc(m.avatar_url||'')+'" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:3px solid var(--border)" onerror="this.style.display=\'none\'"><div style="margin-top:8px"><button class="btn btn-ghost btn-sm" id="fm-edit-refresh-av" style="font-size:12px">&#127922; Neues Avatar</button></div></div><div class="form-group" style="margin-bottom:10px"><label class="form-label">Name</label><input class="form-input" id="fm-edit-name" value="'+H.esc(m.display_name||'')+'" maxlength="100"></div><div class="form-group" style="margin-bottom:10px"><label class="form-label">Persona</label><select class="form-input" id="fm-edit-persona">'+pOpts+'</select></div><div class="form-group" style="margin-bottom:10px"><label class="form-label">Bio</label><textarea class="form-textarea" id="fm-edit-bio" rows="2" maxlength="500" style="resize:vertical">'+H.esc(m.bio||'')+'</textarea></div><div class="form-group" style="margin-bottom:12px"><label class="form-label">&#9998; Schreibstil</label><textarea class="form-textarea" id="fm-edit-style" rows="2" maxlength="500" style="resize:vertical">'+H.esc(m.writing_style||'')+'</textarea></div><div style="display:flex;gap:8px"><button class="btn btn-primary" id="fm-edit-save" style="flex:1">Speichern</button><button class="btn btn-ghost" id="fm-edit-cancel">Abbrechen</button></div></div>';
  document.body.appendChild(ov);
  ov.addEventListener('click',function(e){if(e.target===ov)ov.remove();});
  ov.querySelector('.fm-modal-close').onclick=function(){ov.remove();};
  ov.querySelector('#fm-edit-cancel').onclick=function(){ov.remove();};
- ov.querySelector('#fm-edit-refresh-av').onclick=async function(){var btn=this;btn.disabled=true;btn.textContent='...';var r=await API.patch('/admin/fake-members/'+id,{refresh_avatar:true});if(r){Toast.success('Neues Avatar!');await refreshMembers();var fm=_allMembers.find(function(x){return String(x.id)===String(id);});if(fm){var img=ov.querySelector('#fm-edit-av');if(img){img.src=fm.avatar_url||'';img.style.display='';}}}btn.disabled=false;btn.textContent='&#127922; Neues Avatar';};
- ov.querySelector('#fm-edit-save').onclick=async function(){var btn=this;btn.disabled=true;btn.textContent='...';var payload={display_name:ov.querySelector('#fm-edit-name').value.trim(),bio:ov.querySelector('#fm-edit-bio').value,writing_style:ov.querySelector('#fm-edit-style').value,persona_type:ov.querySelector('#fm-edit-persona').value};if(!payload.display_name){Toast.error('Name darf nicht leer sein');btn.disabled=false;btn.textContent='Speichern';return;}var r=await API.patch('/admin/fake-members/'+id,payload);if(r){Toast.success('Aktualisiert!');ov.remove();refreshMembers();}else{btn.disabled=false;btn.textContent='Speichern';}};
+ ov.querySelector('#fm-edit-refresh-av').onclick=async function(){this.disabled=true;this.textContent='...';await API.patch('/admin/fake-members/'+m.id,{refresh_avatar:true});Toast.success('Neues Avatar!');await refreshMembers();this.disabled=false;this.textContent='&#127922; Neues Avatar';};
+ ov.querySelector('#fm-edit-save').onclick=async function(){var btn=this;btn.disabled=true;var payload={display_name:ov.querySelector('#fm-edit-name').value.trim(),bio:ov.querySelector('#fm-edit-bio').value,writing_style:ov.querySelector('#fm-edit-style').value,persona_type:ov.querySelector('#fm-edit-persona').value};if(!payload.display_name){Toast.error('Name leer');btn.disabled=false;return;}var r=await API.patch('/admin/fake-members/'+m.id,payload);if(r){Toast.success('Aktualisiert!');ov.remove();refreshMembers();}else btn.disabled=false;};
 }
 
 function renderMemberList(members){
@@ -42,7 +40,9 @@ function renderMemberList(members){
 }
 
 function injectSection(parentEl){
+ console.log('[FM] injectSection called, fetching API...');
  Promise.all([API.get('/admin/fake-members/config'),API.get('/admin/fake-members')]).then(function(res){
+  console.log('[FM] API response:', JSON.stringify({config:!!res[0],members:res[1]?.members?.length||0,total:res[1]?.total}));
   var cfg=res[0]?.config||{};var data=res[1]||{};var members=data.members||[];
   _allMembers=members;
   var total=data.total||0;var active=data.active||0;var realActive=data.real_active_members||0;
@@ -52,17 +52,25 @@ function injectSection(parentEl){
   var wrap=document.createElement('div');wrap.id='fm-section';wrap.style.marginTop='24px';
   wrap.innerHTML='<div class="card mb-4"><div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px"><h3 style="margin:0">&#129302; Community Seeding</h3><span class="text-sm text-muted" id="fm-stats">'+active+'/'+total+' aktiv &middot; '+realActive+' echte Members &middot; '+(data.activities_7d||0)+' Aktionen (7T)</span></div><div class="card-body">'+
    tog('fm-enabled','Fake Members aktivieren','KI-Phantom-Nutzer mit eigenem Schreibstil &amp; gemischten Avataren',cfg.fake_members_enabled)+
-   '<div id="fm-config" style="'+(cfg.fake_members_enabled?'':'display:none')+'"><div style="margin-top:14px"><label class="form-label">Wie viele Fake Members?</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="form-input" id="fm-count" style="max-width:160px">'+COUNT_OPTIONS.map(function(n){return '<option value="'+n+'"'+(n==(cfg.fake_members_count||5)?' selected':'')+'>'+n+' Members</option>';}).join('')+'</select><button class="btn btn-primary btn-sm" id="fm-generate" style="white-space:nowrap">&#9889; Generieren</button></div><div class="text-sm text-muted" style="margin-top:4px">&#128142; '+creditCost+' Credit pro Profil &middot; Jedes mit eigenem Schreibstil</div></div>'+
+   '<div id="fm-config" style="'+(cfg.fake_members_enabled?'':'display:none')+'"><div style="margin-top:14px"><label class="form-label">Wie viele Fake Members?</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="form-input" id="fm-count" style="max-width:160px">'+COUNT_OPTIONS.map(function(n){return '<option value="'+n+'"'+(n==(cfg.fake_members_count||5)?' selected':'')+'>'+n+' Members</option>';}).join('')+'</select><button class="btn btn-primary btn-sm" id="fm-generate" style="white-space:nowrap">&#9889; Generieren</button></div><div class="text-sm text-muted" style="margin-top:4px">&#128142; '+creditCost+' Credit pro Profil</div></div>'+
    '<div id="fm-progress" style="display:none;margin-top:12px"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span id="fm-prog-text">Generiere...</span><span id="fm-prog-pct">0%</span></div><div style="height:6px;background:var(--border);border-radius:3px;overflow:hidden"><div id="fm-prog-bar" style="height:100%;width:0%;background:var(--primary);border-radius:3px;transition:width .3s"></div></div><div class="fm-status" id="fm-status"></div></div>'+
-   '<div style="margin-top:14px">'+tog('fm-retire','Auto-R&uuml;ckzug','Fake Members ziehen sich graduell zur&uuml;ck wenn echte Members aktiv werden',cfg.fake_members_auto_retire)+'</div>'+
+   '<div style="margin-top:14px">'+tog('fm-retire','Auto-R&uuml;ckzug','Gradueller R&uuml;ckzug wenn echte Members aktiv werden',cfg.fake_members_auto_retire)+'</div>'+
    '<div id="fm-retire-opts" style="'+(cfg.fake_members_auto_retire?'':'display:none')+';margin-top:10px;padding:12px 14px;background:var(--bg,#f8fafc);border-radius:10px;border:1px solid var(--border)"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="form-group" style="margin:0"><label class="form-label" style="font-size:12px">R&uuml;ckzug ab ... echten Members</label><input class="form-input" type="number" id="fm-threshold" value="'+retireThreshold+'" min="3" max="100" style="font-size:13px"></div><div class="form-group" style="margin:0"><label class="form-label" style="font-size:12px">Mindestens ... Fakes behalten</label><input class="form-input" type="number" id="fm-min-active" value="'+minActive+'" min="0" max="50" style="font-size:13px"></div></div><div class="text-sm text-muted" style="margin-top:6px">Aktuell <strong>'+realActive+'</strong> echte aktive Members (Login &lt; 14 Tage).</div></div>'+
    '<button class="btn btn-ghost btn-sm" id="fm-save-cfg" style="margin-top:12px">Einstellungen speichern</button>'+
    '<div style="margin-top:14px;padding:10px 14px;background:rgba(59,130,246,.05);border:1px solid rgba(59,130,246,.12);border-radius:10px;font-size:13px;color:#3b82f6">&#128274; Keine Gruppenanfragen/private Gruppen. Klicke auf ein Profil zum Bearbeiten.</div>'+
    '<div id="fm-members" style="margin-top:16px">'+renderMemberList(members)+'</div>'+
    '</div></div></div>';
   parentEl.appendChild(wrap);
+  console.log('[FM] Section injected with '+members.length+' members');
   bindEvents(total);
- }).catch(function(e){console.error('[FakeMembers] inject error:',e);});
+ }).catch(function(e){
+  console.error('[FM] inject FAILED:',e);
+  // Show visible error on page
+  var errDiv=document.createElement('div');
+  errDiv.id='fm-section';
+  errDiv.innerHTML='<div style="margin-top:24px;padding:16px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;color:#991b1b;font-size:13px"><strong>&#9888; Community Seeding Fehler:</strong> '+String(e?.message||e)+'</div>';
+  parentEl.appendChild(errDiv);
+ });
 }
 
 function bindEvents(currentTotal){
@@ -84,7 +92,7 @@ function bindEvents(currentTotal){
   var statusIv=setInterval(function(){msgIdx=(msgIdx+1)%STATUS_MSGS.length;if(statusEl){statusEl.style.opacity='0';setTimeout(function(){statusEl.innerHTML=STATUS_MSGS[msgIdx];statusEl.style.opacity='1';},300);}},3000);
   var created=0,batches=Math.ceil(needed/10);
   for(var i=0;i<batches;i++){var bs=Math.min(10,needed-created);if(progText)progText.textContent='Batch '+(i+1)+'/'+batches+' ('+bs+' Profile)...';if(progPct)progPct.textContent=Math.round(created/needed*100)+'%';if(progBar)progBar.style.width=Math.round(created/needed*100)+'%';
-   try{var r=await API.post('/admin/fake-members/generate',{count:bs});if(r?.created?.length)created+=r.created.length;if(r?.error&&String(r.error).indexOf('Credits')!==-1){Toast.error('Nicht genug Credits');break;}}catch(e){if(String(e?.message||'').indexOf('402')!==-1){Toast.error('Nicht genug Credits');break;}if(progText)progText.textContent='Fehler Batch '+(i+1);await new Promise(function(resolve){setTimeout(resolve,1000);});}
+   try{var r=await API.post('/admin/fake-members/generate',{count:bs});if(r?.created?.length)created+=r.created.length;}catch(e){if(progText)progText.textContent='Fehler Batch '+(i+1);await new Promise(function(resolve){setTimeout(resolve,1000);});}
    if(i<batches-1)await new Promise(function(resolve){setTimeout(resolve,500);});}
   clearInterval(statusIv);if(progPct)progPct.textContent='100%';if(progBar)progBar.style.width='100%';if(progText)progText.textContent='\u2713 '+created+' Profile erstellt!';if(statusEl)statusEl.innerHTML='&#127881; Fertig!';
   if(created>0)Toast.success(created+' Fake Members generiert!');genBtn.disabled=false;currentTotal+=created;await refreshMembers();
@@ -110,18 +118,15 @@ async function refreshMembers(){
  }catch(e){console.error('[FM] refresh:',e);}
 }
 
-/* ═══ INJECTION — robust: pathname check + insert after #ap-save ═══ */
+/* ═══ INJECTION ═══ */
 setInterval(function(){
- // Only on autopost page
  if(location.pathname!=='/admin/community-autopost')return;
- // Already injected
  if(document.getElementById('fm-section'))return;
- // Wait for autopost page to render (ap-save = last button)
  var anchor=document.getElementById('ap-save');
- if(!anchor)return;
- // Find the page container: walk up to find the route element
+ if(!anchor){console.log('[FM] waiting for #ap-save...');return;}
  var container=anchor.parentElement;
- if(!container)return;
+ if(!container){console.log('[FM] no parent for #ap-save');return;}
+ console.log('[FM] Found #ap-save, injecting into',container.tagName,container.id||container.className);
  injectSection(container);
 },800);
 })();
