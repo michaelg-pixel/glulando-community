@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — FakeMemberCronService v2.3
+ * glulando.de — FakeMemberCronService v2.4
+ * v2.4: New members (last_activity_at=NULL) always act, first action = post, max 5 new/run
  * v2.3: FIX — last_login → last_login_at (correct column name)
  * v2.2: Admin-configurable retire threshold + min active from DB
  */
@@ -11,12 +12,13 @@ use Glulando\Core\Database;
 class FakeMemberCronService
 {
     private Database $db;
+    private const MAX_NEW_PER_RUN = 5;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
     public function run(): array
     {
-        $stats = ['posts' => 0, 'comments' => 0, 'reactions' => 0, 'retired' => 0, 'fading' => 0];
+        $stats = ['posts' => 0, 'comments' => 0, 'reactions' => 0, 'retired' => 0, 'fading' => 0, 'seeded' => 0];
         $configs = $this->db->query("SELECT webapp_id, fake_members_count, fake_members_auto_retire, fake_members_retire_threshold, fake_members_min_active FROM community_ai_config WHERE fake_members_enabled = 1");
         if (empty($configs)) return $stats;
 
@@ -33,7 +35,25 @@ class FakeMemberCronService
             if (empty($members)) continue;
 
             $hour = (int)date('H');
+            $newCount = 0;
             foreach ($members as $m) {
+                $isNew = empty($m->last_activity_at);
+
+                // New members: guaranteed first post, max N per run
+                if ($isNew) {
+                    if ($newCount >= self::MAX_NEW_PER_RUN) continue;
+                    try {
+                        $ok = $this->createPost($wid, $m);
+                        $stats['posts'] += $ok;
+                        $stats['seeded'] += $ok;
+                        $newCount++;
+                    } catch (\Throwable $e) {
+                        error_log("[FakeMember] seed error wid={$wid} mid={$m->id}: " . $e->getMessage());
+                    }
+                    continue;
+                }
+
+                // Existing members: probabilistic
                 if (!$this->shouldActNow($m, $hour)) continue;
                 $action = $this->pickAction($wid, $m);
                 try {
@@ -111,7 +131,9 @@ class FakeMemberCronService
         $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $recent = $this->db->query("SELECT content FROM posts WHERE webapp_id = ? AND fake_member_id = ? ORDER BY created_at DESC LIMIT 5", [$wid, $m->id]);
         $avoid = !empty($recent) ? "\nLETZTE POSTS (NICHT wiederholen!):\n- " . implode("\n- ", array_map(fn($p) => mb_substr($p->content, 0, 60), $recent)) : '';
-        $sys = $this->buildPersonaPrompt($m) . "\nTON: " . ($cfg->autopost_tone ?? 'locker') . "\nTHEMEN: " . ($cfg->autopost_topics ?? '') . $avoid . "\n\nREGELN: 2-5 Saetze, authentisch, Duzen. 0-2 Emojis. NUR Post-Text.";
+        $isFirst = empty($m->last_activity_at);
+        $intro = $isFirst ? "\nDies ist dein ERSTER Post! Stelle dich kurz vor und teile etwas Interessantes." : '';
+        $sys = $this->buildPersonaPrompt($m) . "\nTON: " . ($cfg->autopost_tone ?? 'locker') . "\nTHEMEN: " . ($cfg->autopost_topics ?? '') . $avoid . $intro . "\n\nREGELN: 2-5 Saetze, authentisch, Duzen. 0-2 Emojis. NUR Post-Text.";
         $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
         $r = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe einen Community-Post.']], $model, $wid, 0.95);
         $content = trim($r['content'] ?? ''); if (empty($content)) return 0;
