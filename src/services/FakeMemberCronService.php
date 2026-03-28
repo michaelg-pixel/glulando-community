@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberCronService v3.2
- * v3.2: Comment limits — max 4 per post, 40% posts stay uncommented,
- *        prefer newer posts, max 2 replies per thread, coach only 50%
- * v3.1: Higher probability, Europe/Berlin timezone, 15min cooldown
+ * glulando.de — FakeMemberCronService v3.3
+ * v3.3: Flexible comment limit (2-6 per post), coach checks for open questions
+ * v3.2: Comment limits, prefer newer posts, max replies per thread
  */
 namespace Glulando\Services;
 
@@ -13,10 +12,15 @@ class FakeMemberCronService
 {
     private Database $db;
     private const INTRO_KEYWORDS = ['vorstell', 'willkommen', 'begr', 'kennenlernen', 'intro', 'neu hier', 'stell dich', 'wer bist', 'about you', 'hello'];
-    private const MAX_COMMENTS_PER_POST = 4; // realistic cap
-    private const MAX_REPLIES_PER_THREAD = 2; // no endless reply chains
+    private const MAX_REPLIES_PER_THREAD = 2;
 
     public function __construct() { $this->db = Database::getInstance(); }
+
+    /** v3.3: Flexible comment cap per post — deterministic 2-6 based on post ID */
+    private function maxCommentsForPost(int $postId): int
+    {
+        return ($postId % 5) + 2; // gives 2,3,4,5,6 depending on post ID
+    }
 
     private function getLocalHour(): int
     { try { return (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('H'); } catch (\Throwable $e) { return (int)date('H'); } }
@@ -32,7 +36,6 @@ class FakeMemberCronService
             if (empty($members)) continue;
             $hour = $this->getLocalHour();
 
-            // Seed new members
             $newMembers = array_filter($members, fn($m) => empty($m->last_activity_at));
             if (!empty($newMembers)) {
                 $recentSeed = $this->db->queryOne("SELECT id FROM fake_member_activities WHERE webapp_id = ? AND activity_type = 'post' AND created_at > DATE_SUB(NOW(), INTERVAL 20 MINUTE) LIMIT 1", [$wid]);
@@ -43,7 +46,6 @@ class FakeMemberCronService
                 }
             }
 
-            // Existing members
             $eligible = array_filter($members, fn($m) => !empty($m->last_activity_at) && $this->isInTimeWindow($m, $hour));
             if (empty($eligible)) continue;
             $picked = null; $candidates = array_values($eligible); shuffle($candidates);
@@ -104,47 +106,31 @@ class FakeMemberCronService
     private function isInTimeWindow(object $m, int $hour): bool
     { return match ($m->preferred_time) { 'morning' => $hour >= 7 && $hour <= 11, 'afternoon' => $hour >= 12 && $hour <= 17, 'evening' => $hour >= 18 && $hour <= 22, default => $hour >= 7 && $hour <= 22 }; }
 
-    // ══════════════════════════════════════════════
-    // COMMENT v3.2 — Realistic limits
-    // ══════════════════════════════════════════════
-
+    // ══ COMMENT v3.3 ══
     private function createComment(int $wid, object $m): int
     { return rand(1, 100) <= 40 ? $this->replyToExistingComment($wid, $m) : $this->commentOnPost($wid, $m); }
 
-    /**
-     * v3.2: Find a commentable post with realistic constraints
-     * - Max 4 comments per post total
-     * - Prefer newer posts (weighted by age)
-     * - Post must be at least 10 min old (nobody comments instantly)
-     * - Skip posts by same member
-     */
     private function findCommentablePost(int $wid, int $fakeMemberId): ?object
     {
         $posts = $this->db->query(
-            "SELECT id, content, display_name_override, comments_count, created_at,
-                    TIMESTAMPDIFF(HOUR, created_at, NOW()) as hours_ago
+            "SELECT id, content, display_name_override, comments_count, created_at, TIMESTAMPDIFF(HOUR, created_at, NOW()) as hours_ago
              FROM posts WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY)
                AND created_at <= DATE_SUB(NOW(), INTERVAL 10 MINUTE)
                AND (fake_member_id IS NULL OR fake_member_id != ?)
-               AND comments_count < ?
-             ORDER BY created_at DESC LIMIT 15",
-            [$wid, $fakeMemberId, self::MAX_COMMENTS_PER_POST]
+             ORDER BY created_at DESC LIMIT 15", [$wid, $fakeMemberId]
         );
         if (empty($posts)) return null;
 
-        // Already commented on this post? Filter out
+        // v3.3: Filter by flexible per-post limit + already commented
         $posts = array_filter($posts, function ($p) use ($fakeMemberId) {
+            if ((int)$p->comments_count >= $this->maxCommentsForPost((int)$p->id)) return false;
             return !$this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ?", [$p->id, $fakeMemberId]);
         });
         if (empty($posts)) return null;
 
-        // v3.2: Weight newer posts higher — newer = more likely to get comments
+        // Weight newer posts higher
         $weighted = [];
-        foreach ($posts as $p) {
-            $age = max(1, (int)$p->hours_ago);
-            $weight = max(1, (int)(100 / $age)); // 1h old = weight 100, 24h = weight 4, 48h = weight 2
-            for ($i = 0; $i < $weight; $i++) $weighted[] = $p;
-        }
+        foreach ($posts as $p) { $w = max(1, (int)(100 / max(1, (int)$p->hours_ago))); for ($i = 0; $i < $w; $i++) $weighted[] = $p; }
         return $weighted[array_rand($weighted)];
     }
 
@@ -152,21 +138,17 @@ class FakeMemberCronService
     {
         $post = $this->findCommentablePost($wid, $m->id);
         if (!$post) return 0;
-
         $existing = $this->db->query("SELECT COALESCE(display_name_override, 'Jemand') as name, content FROM comments WHERE post_id = ? ORDER BY created_at ASC LIMIT 8", [$post->id]);
         $thread = '';
-        if (!empty($existing)) { $thread = "\n\nBEREITS GESCHRIEBEN (wiederhole NICHTS davon):\n"; foreach ($existing as $c) $thread .= "- {$c->name}: \"" . mb_substr($c->content, 0, 80) . "\"\n"; }
+        if (!empty($existing)) { $thread = "\n\nBEREITS GESCHRIEBEN (wiederhole NICHTS):\n"; foreach ($existing as $c) $thread .= "- {$c->name}: \"" . mb_substr($c->content, 0, 80) . "\"\n"; }
         $len = $this->randomLength('comment');
-        $sys = $this->buildPersonaPrompt($m) . "\n\nKommentiere diesen Post." . $thread . "\nDEIN STIL: " . $this->getCommentInstruction($m) . "\nLAENGE: {$len}" . $this->humanizeRule() . "\nREGELN: Duzen. Kein 'Toller Post!'. INHALTLICH. Sage etwas NEUES. NUR Kommentar-Text.";
+        $sys = $this->buildPersonaPrompt($m) . "\n\nKommentiere diesen Post." . $thread . "\nDEIN STIL: " . $this->getCommentInstruction($m) . "\nLAENGE: {$len}" . $this->humanizeRule() . "\nREGELN: Duzen. Kein 'Toller Post!'. INHALTLICH. NUR Kommentar-Text.";
         $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
         $r = $ai->chat($sys, [['role' => 'user', 'content' => "Post von " . ($post->display_name_override ?? 'Coach') . ":\n\"{$post->content}\"\n\nDein Kommentar:"]], $model, $wid, 0.95);
         $comment = trim($r['content'] ?? ''); if (empty($comment)) return 0;
         return $this->insertComment($wid, $m, $post->id, null, $comment);
     }
 
-    /**
-     * v3.2: Reply to existing comment — max 2 replies per thread
-     */
     private function replyToExistingComment(int $wid, object $m): int
     {
         $target = $this->db->queryOne(
@@ -177,14 +159,12 @@ class FakeMemberCronService
                AND (c.fake_member_id IS NULL OR c.fake_member_id != ?)
                AND c.id NOT IN (SELECT parent_id FROM comments WHERE fake_member_id = ? AND parent_id IS NOT NULL)
              HAVING reply_count < ?
-             ORDER BY RAND() LIMIT 1",
-            [$wid, $m->id, $m->id, self::MAX_REPLIES_PER_THREAD]
+             ORDER BY RAND() LIMIT 1", [$wid, $m->id, $m->id, self::MAX_REPLIES_PER_THREAD]
         );
         if (!$target) return $this->commentOnPost($wid, $m);
-
-        // Also check total comments on the post
+        $maxC = $this->maxCommentsForPost((int)$target->post_id);
         $postComments = $this->db->queryOne("SELECT comments_count FROM posts WHERE id = ?", [$target->post_id]);
-        if (($postComments->comments_count ?? 0) >= self::MAX_COMMENTS_PER_POST) return 0;
+        if (($postComments->comments_count ?? 0) >= $maxC) return 0;
 
         $len = $this->randomLength('reply');
         $sys = $this->buildPersonaPrompt($m) . "\n\nAntworte auf diesen Kommentar.\nDEIN STIL: " . $this->getReplyInstruction($m) . "\nLAENGE: {$len}" . $this->humanizeRule() . "\nREGELN: Duzen. DIREKT ansprechen. NUR Antwort-Text.";
@@ -201,11 +181,44 @@ class FakeMemberCronService
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$postId]);
         $this->logActivity($wid, $m->id, 'comment', $postId, $content);
         $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]);
-        // v3.2: Coach only replies 50% of the time to fake comments
-        if (rand(1, 100) <= 50) {
-            $this->queueCoachReply($wid, $postId, $commentId, $adminId);
-        }
+        $this->maybeQueueCoachReply($wid, $postId, $commentId, $adminId, $content);
         return 1;
+    }
+
+    /**
+     * v3.3: Smart coach reply — always reply if open question, else 50%
+     * Also checks if post already at comment limit
+     */
+    private function maybeQueueCoachReply(int $wid, int $postId, int $commentId, int $adminId, string $commentText): void
+    {
+        try {
+            $cfg = $this->db->queryOne("SELECT enabled, auto_reply_mode, max_comments_per_day FROM community_ai_config WHERE webapp_id = ?", [$wid]);
+            if (!$cfg || !$cfg->enabled || $cfg->auto_reply_mode === 'off') return;
+
+            // Check post comment limit — but allow +1 for coach if question
+            $post = $this->db->queryOne("SELECT comments_count FROM posts WHERE id = ?", [$postId]);
+            $maxC = $this->maxCommentsForPost($postId);
+            $currentCount = (int)($post->comments_count ?? 0);
+
+            // v3.3: Detect open question in the comment
+            $hasQuestion = str_contains($commentText, '?')
+                || preg_match('/\b(wie|was|warum|wann|wo|wer|welche|kennt|hat jemand|weiss jemand|tipps|empfehl|hilfe|rat)\b/i', $commentText);
+
+            if ($hasQuestion) {
+                // Always reply to questions, even if at limit (coach gets +1 slot)
+                if ($currentCount > $maxC + 1) return;
+            } else {
+                // Regular: 50% chance, strict limit
+                if ($currentCount >= $maxC) return;
+                if (rand(1, 100) > 50) return;
+            }
+
+            $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')", [$wid]);
+            if (($todayCount->cnt ?? 0) >= (int)($cfg->max_comments_per_day ?? 15)) return;
+
+            $delay = $hasQuestion ? rand(3, 12) : rand(8, 30);
+            $this->db->insert("INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, ?, ?, ?, 'fake_member', 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())", [$wid, $commentId, $postId, $adminId, $delay]);
+        } catch (\Throwable $e) {}
     }
 
     private function getCommentInstruction(object $m): string
@@ -236,28 +249,13 @@ class FakeMemberCronService
     { $all = ['Teile einen konkreten Erfolg', 'Beschreibe einen Aha-Moment', 'Stelle eine echte Frage', 'Gib einen Tipp mit Beispiel', 'Teile deine erste Erfahrung', 'Erzaehle persoenliche Geschichte', 'Hinterfrage eine Meinung', 'Fordere die Community heraus', 'Frage nach Erfahrungen anderer', 'Berichte von einem Rueckschlag', 'Teile Behind-the-Scenes', 'Gib eine Mini-Anleitung']; return $all[array_rand($all)]; }
 
     private function humanizeRule(): string
-    { $r = rand(1, 100); if ($r <= 15) return "\nSPRACHE: Umgangssprachlich, WhatsApp-Stil."; if ($r <= 25) return "\nSPRACHE: Abkuerzungen okay ('nen','vllt')."; if ($r <= 35) return "\nSPRACHE: Nutze 'mega','krass','echt so'."; return ''; }
+    { $r = rand(1, 100); if ($r <= 15) return "\nSPRACHE: Umgangssprachlich, WhatsApp-Stil."; if ($r <= 25) return "\nSPRACHE: Abkuerzungen okay."; if ($r <= 35) return "\nSPRACHE: Nutze Slang (mega, krass)."; return ''; }
 
     private function randomLength(string $type): string
     { if ($type === 'reply') return ['1 Satz.', '1-2 Saetze.', '2-3 Saetze.'][rand(0, 2)]; if ($type === 'comment') return ['1 Satz.', '1-2 Saetze.', '2-4 Saetze.'][rand(0, 2)]; return ['1-2 Saetze.', '2-3 Saetze.', '3-5 Saetze.', '5-8 Saetze mit Absaetzen.'][rand(0, 3)]; }
 
     private function randomEmojiRule(): string
     { return ['KEINE Emojis.', 'Max 1 Emoji.', '1-2 Emojis.', '2-3 Emojis.'][rand(0, 3)]; }
-
-    // ══ HELPERS ══
-    private function queueCoachReply(int $wid, int $postId, int $commentId, int $adminId): void
-    {
-        try {
-            $cfg = $this->db->queryOne("SELECT enabled, auto_reply_mode, max_comments_per_day FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-            if (!$cfg || !$cfg->enabled || $cfg->auto_reply_mode === 'off') return;
-            // v3.2: Check total comments on post — don't add coach reply if already at limit
-            $postComments = $this->db->queryOne("SELECT comments_count FROM posts WHERE id = ?", [$postId]);
-            if (($postComments->comments_count ?? 0) >= self::MAX_COMMENTS_PER_POST) return;
-            $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')", [$wid]);
-            if (($todayCount->cnt ?? 0) >= (int)($cfg->max_comments_per_day ?? 10)) return;
-            $this->db->insert("INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, ?, ?, ?, 'fake_member', 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())", [$wid, $commentId, $postId, $adminId, rand(5, 25)]);
-        } catch (\Throwable $e) {}
-    }
 
     private function addReaction(int $wid, object $m): int
     { $adminId = $this->getAdminId($wid); if (!$adminId) return 0; $post = $this->db->queryOne("SELECT p.id FROM posts p LEFT JOIN likes l ON l.post_id = p.id AND l.user_id = ? WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 5 DAY) AND l.id IS NULL ORDER BY RAND() LIMIT 1", [$adminId, $wid]); if (!$post) return 0; $types = ['like', 'fire', 'clap', 'lightbulb', 'target']; $this->db->insert("INSERT INTO likes (post_id, user_id, reaction_type, created_at) VALUES (?, ?, ?, NOW())", [$post->id, $adminId, $types[array_rand($types)]]); $this->db->execute("UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?", [$post->id]); $this->logActivity($wid, $m->id, 'reaction', $post->id); $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]); return 1; }
