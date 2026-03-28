@@ -1,6 +1,11 @@
 <?php
 /**
- * AdminIntelligenceController v3.1
+ * AdminIntelligenceController v3.2
+ * v3.2: BUG-FIXES aus ADMIN_HOME_BUGAUDIT_20260327:
+ *       KI-9:  Credit-Tracking bei Live-Analyse
+ *       KI-10: Smart Focus basierend auf Anomalien statt deterministisch
+ *       KI-11: Gestern-Hinweis bei altem Briefing
+ *       KI-12: COALESCE fuer NULL Credits bei LEFT JOIN
  * v3.1: Akzeptiert ?webapp_id= Query-Parameter fuer Community-Switch
  * v3.0: Multi-Briefing (morning/midday/evening) + Zeitfenster-Erkennung
  */
@@ -37,11 +42,9 @@ class AdminIntelligenceController
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) { Response::error('Nicht autorisiert.', 401); return; }
 
-        // v3.1: webapp_id aus Query-Parameter oder Fallback auf Global
         $wid = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : ($GLOBALS['webapp_id'] ?? null);
         if (!$wid) { Response::error('Keine WebApp.', 404); return; }
 
-        // Community-Name fuer Kontext laden
         $webapp = $this->db->queryOne("SELECT name, emoji FROM webapps WHERE id = ?", [$wid]);
         $communityName = $webapp ? (($webapp->emoji ?? '') . ' ' . $webapp->name) : '';
 
@@ -51,6 +54,12 @@ class AdminIntelligenceController
             $typeLabels = ['morning' => 'Morgen-Briefing', 'midday' => 'Mittags-Update', 'evening' => 'Abend-Zusammenfassung'];
             $label = $typeLabels[$briefing->briefing_type] ?? 'Briefing';
             if ($communityName) $label .= ' — ' . trim($communityName);
+
+            // KI-11 FIX: Gestern-Hinweis wenn Briefing von gestern
+            if (!empty($briefing->is_yesterday)) {
+                $label .= ' (Gestern)';
+            }
+
             Response::success([
                 'message'        => $briefing->briefing_text,
                 'focus'          => 'daily_briefing',
@@ -58,7 +67,7 @@ class AdminIntelligenceController
                 'briefing_label' => $label,
                 'snapshot'       => $snapshot,
                 'model'          => $briefing->model_used,
-                'source'         => 'stored',
+                'source'         => $briefing->is_yesterday ? 'stored_yesterday' : 'stored',
                 'community_name' => trim($communityName),
                 'credits'        => ['used' => 0, 'balance' => $this->getCredits($wid)],
             ]);
@@ -68,16 +77,21 @@ class AdminIntelligenceController
         $this->liveAnalyze($user, $wid, $communityName);
     }
 
+    /**
+     * KI-11 FIX: Markiert gestern-Briefings mit is_yesterday Flag
+     */
     private function getStoredBriefing(int $wid): ?object
     {
         $currentType = $this->detectCurrentType();
+
         $exact = $this->db->queryOne(
             "SELECT briefing_text, snapshot_json, model_used, briefing_type
              FROM admin_daily_briefings
              WHERE webapp_id = ? AND briefing_date = CURDATE() AND briefing_type = ?",
             [$wid, $currentType]
         );
-        if ($exact) return $exact;
+        if ($exact) { $exact->is_yesterday = false; return $exact; }
+
         $todayAny = $this->db->queryOne(
             "SELECT briefing_text, snapshot_json, model_used, briefing_type
              FROM admin_daily_briefings
@@ -85,14 +99,18 @@ class AdminIntelligenceController
              ORDER BY FIELD(briefing_type, 'evening', 'midday', 'morning') LIMIT 1",
             [$wid]
         );
-        if ($todayAny) return $todayAny;
-        return $this->db->queryOne(
+        if ($todayAny) { $todayAny->is_yesterday = false; return $todayAny; }
+
+        $yesterday = $this->db->queryOne(
             "SELECT briefing_text, snapshot_json, model_used, briefing_type
              FROM admin_daily_briefings
              WHERE webapp_id = ? AND briefing_date = DATE_SUB(CURDATE(), INTERVAL 1 DAY)
              ORDER BY FIELD(briefing_type, 'evening', 'midday', 'morning') LIMIT 1",
             [$wid]
         );
+        if ($yesterday) { $yesterday->is_yesterday = true; return $yesterday; }
+
+        return null;
     }
 
     private function detectCurrentType(): string
@@ -103,10 +121,13 @@ class AdminIntelligenceController
         return 'morning';
     }
 
+    /**
+     * KI-9 FIX: Credit-Verbrauch aus AiService::chat() Response durchreichen
+     */
     private function liveAnalyze(object $user, int $wid, string $communityName = ''): void
     {
         $snapshot = $this->collectSnapshot($wid);
-        $focus    = $this->pickFocus();
+        $focus    = $this->pickFocus($snapshot['summary']);
         $prompt   = $this->buildPrompt($snapshot, $focus, $communityName);
         $userName = $this->resolveUserName($user->sub ?? ($user->id ?? 0));
 
@@ -117,8 +138,13 @@ class AdminIntelligenceController
                 [['role' => 'user', 'content' => 'Erstelle jetzt meine personalisierte Analyse fuer ' . $userName . ($communityName ? ' (Community: ' . $communityName . ')' : '') . '.']],
                 $model, $wid, 0.75, 600
             );
+
+            // KI-9 FIX: Credits aus AiService-Response extrahieren
+            $creditsUsed = (int)($result['credits_used'] ?? $result['usage']['credits'] ?? 0);
+
             $label = 'Live-Analyse';
             if ($communityName) $label .= ' — ' . trim($communityName);
+
             Response::success([
                 'message'        => $result['content'],
                 'focus'          => $focus['key'],
@@ -128,7 +154,7 @@ class AdminIntelligenceController
                 'model'          => $result['model'],
                 'source'         => 'live',
                 'community_name' => trim($communityName),
-                'credits'        => ['used' => 0, 'balance' => $this->getCredits($wid)],
+                'credits'        => ['used' => $creditsUsed, 'balance' => $this->getCredits($wid)],
             ]);
         } catch (\Throwable $e) {
             error_log('AdminIntelligence error: ' . $e->getMessage());
@@ -152,6 +178,9 @@ class AdminIntelligenceController
         }
     }
 
+    /**
+     * KI-12 FIX: COALESCE fuer NULL-sichere Credits-Abfrage
+     */
     private function collectSnapshot(int $wid): array
     {
         $tid = $this->getTenantId($wid);
@@ -174,15 +203,23 @@ class AdminIntelligenceController
                     (SELECT COUNT(*) FROM support_tickets WHERE webapp_id=? AND status='open') as open_tickets",
             [$wid, $wid, $wid]
         );
-        $credits = $this->db->queryOne(
-            "SELECT wc.balance,
-                    COALESCE(SUM(CASE WHEN ct.type='usage' AND ct.created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY) THEN ABS(ct.amount) ELSE 0 END),0) as used_7d
-             FROM webapp_credits wc LEFT JOIN credit_transactions ct ON ct.webapp_id=wc.webapp_id
-             WHERE wc.webapp_id=? GROUP BY wc.balance", [$wid]
+
+        // KI-12 FIX: Separate Queries statt fragiler LEFT JOIN
+        $creditRow = $this->db->queryOne(
+            "SELECT COALESCE(balance, 0) as balance FROM webapp_credits WHERE webapp_id = ?",
+            [$wid]
+        );
+        $creditUsage = $this->db->queryOne(
+            "SELECT COALESCE(SUM(ABS(amount)), 0) as used_7d
+             FROM credit_transactions
+             WHERE webapp_id = ? AND type = 'usage' AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)",
+            [$wid]
         );
 
+        $balance = (int)($creditRow->balance ?? 0);
+        $used7d  = (int)($creditUsage->used_7d ?? 0);
+
         $anomalies = [];
-        $balance = (int)($credits->balance ?? 0);
         if ($balance > 0 && $balance < 50) $anomalies[] = 'Nur ' . $balance . ' Credits!';
         if ($balance === 0) $anomalies[] = '0 Credits.';
         if ((int)($activity->open_tickets ?? 0) > 0) $anomalies[] = (int)$activity->open_tickets . ' offene Tickets.';
@@ -201,13 +238,53 @@ class AdminIntelligenceController
             'chats_7d'             => (int)($activity->chats_7d ?? 0),
             'open_tickets'         => (int)($activity->open_tickets ?? 0),
             'credits_balance'      => $balance,
-            'credits_used_7d'      => (int)($credits->used_7d ?? 0),
+            'credits_used_7d'      => $used7d,
             'anomalies'            => $anomalies,
         ]];
     }
 
-    private function pickFocus(): array
+    /**
+     * KI-10 FIX: Smart Focus basierend auf echten Anomalien
+     * Prioritaet: Credits kritisch → Retention → Revenue → Content → Fallback rotierend
+     */
+    private function pickFocus(array $summary = []): array
     {
+        // Datenbasierte Priorisierung
+        if (!empty($summary)) {
+            $balance  = $summary['credits_balance'] ?? 999;
+            $inactive = $summary['members_inactive_14d'] ?? 0;
+            $total    = $summary['members_total'] ?? 0;
+            $courses  = $summary['courses'] ?? 0;
+            $funnels  = $summary['funnels'] ?? 0;
+            $posts    = $summary['posts_7d'] ?? 0;
+
+            // Credits kritisch → Revenue-Fokus
+            if ($balance < 20) {
+                return ['key' => 'revenue', 'instruction' => self::FOCUS_POOL['revenue']];
+            }
+
+            // Viele Inaktive (>30%) → Retention
+            if ($total > 0 && $inactive / $total > 0.3) {
+                return ['key' => 'retention', 'instruction' => self::FOCUS_POOL['retention']];
+            }
+
+            // Keine Kurse und keine Funnels → Content
+            if ($courses === 0 && $funnels === 0) {
+                return ['key' => 'content', 'instruction' => self::FOCUS_POOL['content']];
+            }
+
+            // Wenig Community-Aktivitaet → Activity
+            if ($total > 5 && $posts < 3) {
+                return ['key' => 'activity', 'instruction' => self::FOCUS_POOL['activity']];
+            }
+
+            // Keine Funnels → Funnel-Fokus
+            if ($funnels === 0 && $courses > 0) {
+                return ['key' => 'funnel', 'instruction' => self::FOCUS_POOL['funnel']];
+            }
+        }
+
+        // Fallback: Rotation (altes Verhalten)
         $keys = array_keys(self::FOCUS_POOL);
         $idx  = ((int)date('N') + (int)floor((int)date('G') / 6)) % count($keys);
         $key  = $keys[$idx];
@@ -254,7 +331,7 @@ class AdminIntelligenceController
 
     private function getCredits(int $wid): int
     {
-        $row = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$wid]);
+        $row = $this->db->queryOne("SELECT COALESCE(balance, 0) as balance FROM webapp_credits WHERE webapp_id = ?", [$wid]);
         return (int)($row->balance ?? 0);
     }
 }
