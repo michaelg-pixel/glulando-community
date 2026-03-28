@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando — Admin Content Routes v1.7
+ * glulando — Admin Content Routes v1.8
+ * v1.8: + fake-members/delete-all
  * v1.7: + fake-members (community seeding)
- * v1.6: + community-autopost/autopilot (analyze, toggle)
- * v1.5: + community-autopost/analytics
  */
 
 use Glulando\Controllers\CourseController;
@@ -74,11 +73,12 @@ return function ($r) {
     $r->post('/community-autopost/generate', [CommunityAutoPostController::class, 'generate']);
     $r->post('/community-autopost/autopilot/analyze', [AutoPostAutopilotController::class, 'analyze']);
     $r->post('/community-autopost/autopilot/toggle', [AutoPostAutopilotController::class, 'toggle']);
-    // Fake Community Members (Community Seeding)
+    // Fake Community Members — static routes BEFORE {id}
     $r->get('/fake-members', [FakeMemberController::class, 'index']);
     $r->get('/fake-members/config', [FakeMemberController::class, 'getConfig']);
     $r->post('/fake-members/config', [FakeMemberController::class, 'saveConfig']);
     $r->post('/fake-members/generate', [FakeMemberController::class, 'generate']);
+    $r->post('/fake-members/delete-all', [FakeMemberController::class, 'deleteAll']);
     $r->get('/fake-members/activities', [FakeMemberController::class, 'activities']);
     $r->patch('/fake-members/{id}/toggle', [FakeMemberController::class, 'toggle']);
     $r->delete('/fake-members/{id}', [FakeMemberController::class, 'destroy']);
