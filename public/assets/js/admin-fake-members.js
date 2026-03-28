@@ -1,5 +1,6 @@
 /**
- * admin-fake-members.js v1.0
+ * admin-fake-members.js v1.1
+ * v1.1: FIX — No Router.add override, use polling instead
  * Community Seeding — Fake Member Management on AutoPost page
  */
 (function(){
@@ -27,8 +28,7 @@ function memberCard(m){
    (m.interests?m.interests.split(',').slice(0,3).map(function(t){return '<span class="text-sm" style="padding:2px 8px;background:var(--bg);border-radius:4px">'+H.esc(t.trim())+'</span>';}).join(''):'')+'</div></div>';
 }
 
-function injectSection(el){
- // Load config + members
+function injectSection(container){
  Promise.all([API.get('/admin/fake-members/config'),API.get('/admin/fake-members')]).then(function(res){
   var cfg=res[0]?.config||{};
   var data=res[1]||{};
@@ -53,13 +53,12 @@ function injectSection(el){
      '</div>'+
     '</div>'+
    '</div></div>';
-  el.appendChild(wrap);
+  container.appendChild(wrap);
   bindEvents(wrap);
  });
 }
 
 function bindEvents(wrap){
- // Toggle enable
  var enCb=wrap.querySelector('#fm-enabled');
  if(enCb)enCb.onchange=function(){
   var bg=enCb.parentElement.querySelector('.tog-bg'),dot=enCb.parentElement.querySelector('.tog-dot');
@@ -68,14 +67,12 @@ function bindEvents(wrap){
   var cfg=wrap.querySelector('#fm-config');
   if(cfg)cfg.style.display=enCb.checked?'':'none';
  };
- // Auto-retire toggle
  var retCb=wrap.querySelector('#fm-retire');
  if(retCb)retCb.onchange=function(){
   var bg=retCb.parentElement.querySelector('.tog-bg'),dot=retCb.parentElement.querySelector('.tog-dot');
   if(bg)bg.style.background=retCb.checked?'var(--primary)':'#ccc';
   if(dot)dot.style.left=retCb.checked?'22px':'2px';
  };
- // Save config
  var saveBtn=wrap.querySelector('#fm-save-cfg');
  if(saveBtn)saveBtn.onclick=async function(){
   saveBtn.disabled=true;saveBtn.textContent='...';
@@ -86,7 +83,6 @@ function bindEvents(wrap){
   });
   Toast.success('Gespeichert!');saveBtn.disabled=false;saveBtn.textContent='Einstellungen speichern';
  };
- // Generate
  var genBtn=wrap.querySelector('#fm-generate');
  if(genBtn)genBtn.onclick=async function(){
   var count=parseInt(wrap.querySelector('#fm-count').value)||5;
@@ -98,7 +94,6 @@ function bindEvents(wrap){
    refreshMembers(wrap);
   }
  };
- // Delegate card events
  bindCardEvents(wrap);
 }
 
@@ -113,8 +108,8 @@ function bindCardEvents(wrap){
   if(!card)return;
   var id=card.dataset.id;
   if(togBtn){
-   var r=await API.patch('/admin/fake-members/'+id+'/toggle');
-   if(r)refreshMembers(wrap);
+   await API.patch('/admin/fake-members/'+id+'/toggle');
+   refreshMembers(wrap);
   }
   if(delBtn){
    if(!confirm('Dieses Profil l\u00f6schen?'))return;
@@ -140,20 +135,22 @@ async function refreshMembers(wrap){
  bindCardEvents(wrap);
 }
 
-// Hook into autopost page — inject after original renders
-var origAdd=Router.add;
-var hooked=false;
-Router.add('/admin/community-autopost',function(_,el){
- if(hooked)return;hooked=true;
- // Wait for original content to render
- var obs=new MutationObserver(function(muts,o){
-  if(el.querySelector('#ap-save')&&!el.querySelector('#fm-section')){
-   o.disconnect();
-   injectSection(el);
-  }
- });
- obs.observe(el,{childList:true,subtree:true});
- // Fallback
- setTimeout(function(){obs.disconnect();if(!el.querySelector('#fm-section'))injectSection(el);},2000);
-},{auth:true,admin:true});
+// v1.1 FIX: Poll for autopost page instead of Router.add (which would override)
+var _fmPoll=setInterval(function(){
+ var path=location.hash.replace('#','');
+ if(path!=='/admin/community-autopost'){return;}
+ var saveBtn=document.querySelector('#ap-save');
+ if(!saveBtn)return;
+ if(document.querySelector('#fm-section'))return;
+ // Find container — parent of the save button's card
+ var container=saveBtn.closest('[data-page]')||saveBtn.parentElement;
+ if(container)injectSection(container);
+},800);
+// Cleanup on navigation away
+window.addEventListener('hashchange',function(){
+ if(!location.hash.includes('/admin/community-autopost')){
+  var s=document.querySelector('#fm-section');
+  if(s)s.remove();
+ }
+});
 })();
