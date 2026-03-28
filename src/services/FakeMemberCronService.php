@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberCronService v3.8
- * v3.8: Wave onboarding — hourly cron activates scheduled members
- * v3.7: STRICT duplicate guard
+ * glulando.de — FakeMemberCronService v3.9
+ * v3.9: CommentNotificationService — push + in-app for post/comment authors
+ * v3.8: Wave onboarding, v3.7: duplicate guard
  */
 namespace Glulando\Services;
 
@@ -27,23 +27,15 @@ class FakeMemberCronService
             $wid = (int)$cfg->webapp_id;
             try { $stats['mentions'] += (new FakeMemberMentionService())->handleMentions($wid); } catch (\Throwable $e) { error_log("[FM] mentions: " . $e->getMessage()); }
             try { $stats['expert_replies'] += (new FakeMemberExpertReplyService())->handleExpertReplies($wid); } catch (\Throwable $e) { error_log("[FM] experts: " . $e->getMessage()); }
-
             $members = $this->db->query("SELECT * FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$wid]);
             if (empty($members)) continue;
             $hour = $this->getLocalHour();
             $newMembers = array_filter($members, fn($m) => empty($m->last_activity_at));
-            if (!empty($newMembers)) {
-                $recentSeed = $this->db->queryOne("SELECT id FROM fake_member_activities WHERE webapp_id = ? AND activity_type = 'post' AND created_at > DATE_SUB(NOW(), INTERVAL 20 MINUTE) LIMIT 1", [$wid]);
-                if (!$recentSeed) { $eligible = []; foreach ($newMembers as $m) { $dH = ($m->id * 7 + 13) % 72; if (time() >= strtotime($m->created_at) + ($dH * 3600)) $eligible[] = $m; } if (!empty($eligible)) { $m = $eligible[array_rand($eligible)]; try { $ok = $this->seedNewMember($wid, $m); foreach ($ok as $k => $v) $stats[$k] += $v; } catch (\Throwable $e) {} return $stats; } }
-            }
+            if (!empty($newMembers)) { $recentSeed = $this->db->queryOne("SELECT id FROM fake_member_activities WHERE webapp_id = ? AND activity_type = 'post' AND created_at > DATE_SUB(NOW(), INTERVAL 20 MINUTE) LIMIT 1", [$wid]); if (!$recentSeed) { $eligible = []; foreach ($newMembers as $m) { $dH = ($m->id * 7 + 13) % 72; if (time() >= strtotime($m->created_at) + ($dH * 3600)) $eligible[] = $m; } if (!empty($eligible)) { $m = $eligible[array_rand($eligible)]; try { $ok = $this->seedNewMember($wid, $m); foreach ($ok as $k => $v) $stats[$k] += $v; } catch (\Throwable $e) {} return $stats; } } }
             $eligible = array_filter($members, fn($m) => !empty($m->last_activity_at) && $this->isInTimeWindow($m, $hour));
             if (empty($eligible)) continue;
             $picked = null; $candidates = array_values($eligible); shuffle($candidates);
-            foreach ($candidates as $m) {
-                if ($m->last_activity_at && (time() - strtotime($m->last_activity_at)) < 900) continue;
-                $chance = match ($m->activity_level) { 'high' => 4.0, 'medium' => 2.5, 'low' => 1.0, default => 2.0 };
-                if ((rand(1, 1000) / 10) <= $chance) { $picked = $m; break; }
-            }
+            foreach ($candidates as $m) { if ($m->last_activity_at && (time() - strtotime($m->last_activity_at)) < 900) continue; $chance = match ($m->activity_level) { 'high' => 4.0, 'medium' => 2.5, 'low' => 1.0, default => 2.0 }; if ((rand(1, 1000) / 10) <= $chance) { $picked = $m; break; } }
             if (!$picked) continue;
             $action = $this->pickAction($wid, $picked);
             try { match ($action) { 'post' => $stats['posts'] += $this->createPost($wid, $picked), 'comment' => $stats['comments'] += $this->createComment($wid, $picked), 'reaction' => $stats['reactions'] += $this->addReaction($wid, $picked) }; } catch (\Throwable $e) { error_log("[FM] {$action}: " . $e->getMessage()); }
@@ -51,47 +43,11 @@ class FakeMemberCronService
         return $stats;
     }
 
-    /**
-     * v3.8: Hourly maintenance — activate scheduled members + auto-retire
-     */
     public function runHourlyMaintenance(): array
-    {
-        $stats = ['retired' => 0, 'fading' => 0, 'activated' => 0];
-        $configs = $this->db->query("SELECT webapp_id, fake_members_retire_threshold, fake_members_min_active, fake_members_auto_retire FROM community_ai_config WHERE fake_members_enabled = 1");
-        if (empty($configs)) return $stats;
-        foreach ($configs as $cfg) {
-            $wid = (int)$cfg->webapp_id;
-            // v3.8: Activate scheduled members whose join_after has passed
-            $stats['activated'] += $this->activateScheduledMembers($wid);
-            // Auto-retire if enabled
-            if ($cfg->fake_members_auto_retire ?? false) {
-                $r = $this->autoRetireGradual($wid, (int)($cfg->fake_members_retire_threshold ?: 10), (int)($cfg->fake_members_min_active ?? 5));
-                $stats['retired'] += $r['retired']; $stats['fading'] += $r['fading'];
-            }
-        }
-        return $stats;
-    }
+    { $stats = ['retired' => 0, 'fading' => 0, 'activated' => 0]; $configs = $this->db->query("SELECT webapp_id, fake_members_retire_threshold, fake_members_min_active, fake_members_auto_retire FROM community_ai_config WHERE fake_members_enabled = 1"); if (empty($configs)) return $stats; foreach ($configs as $cfg) { $wid = (int)$cfg->webapp_id; $stats['activated'] += $this->activateScheduledMembers($wid); if ($cfg->fake_members_auto_retire ?? false) { $r = $this->autoRetireGradual($wid, (int)($cfg->fake_members_retire_threshold ?: 10), (int)($cfg->fake_members_min_active ?? 5)); $stats['retired'] += $r['retired']; $stats['fading'] += $r['fading']; } } return $stats; }
 
-    /**
-     * v3.8: Activate members whose join_after date has passed
-     * Max 3 per hour per webapp — don't flood the community
-     */
     private function activateScheduledMembers(int $wid): int
-    {
-        $pending = $this->db->query(
-            "SELECT id, display_name FROM fake_community_members
-             WHERE webapp_id = ? AND is_active = 0 AND join_after IS NOT NULL AND join_after <= NOW()
-             ORDER BY join_after ASC LIMIT 3", [$wid]
-        );
-        if (empty($pending)) return 0;
-        $count = 0;
-        foreach ($pending as $m) {
-            $this->db->execute("UPDATE fake_community_members SET is_active = 1, join_after = NULL WHERE id = ?", [$m->id]);
-            error_log("[FM] Wave activated: {$m->display_name} (#{$m->id}) for webapp {$wid}");
-            $count++;
-        }
-        return $count;
-    }
+    { $pending = $this->db->query("SELECT id, display_name FROM fake_community_members WHERE webapp_id = ? AND is_active = 0 AND join_after IS NOT NULL AND join_after <= NOW() ORDER BY join_after ASC LIMIT 3", [$wid]); if (empty($pending)) return 0; $c = 0; foreach ($pending as $m) { $this->db->execute("UPDATE fake_community_members SET is_active = 1, join_after = NULL WHERE id = ?", [$m->id]); $c++; } return $c; }
 
     private function seedNewMember(int $wid, object $m): array
     { $stats = ['posts' => 0, 'comments' => 0, 'reactions' => 0, 'seeded' => 0]; $roll = rand(1, 100); if ($roll <= 35) { $stats['posts'] += $this->createIntroPost($wid, $m); $stats['seeded'] = 1; } elseif ($roll <= 75) { $stats['posts'] += $this->createPost($wid, $m); $stats['seeded'] = 1; } else { $stats['reactions'] += $this->addReaction($wid, $m); $stats['seeded'] = 1; if (empty($m->last_activity_at)) $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]); } return $stats; }
@@ -114,46 +70,43 @@ class FakeMemberCronService
     private function replyToExistingComment(int $wid, object $m): int
     { $target = $this->db->queryOne("SELECT c.id, c.post_id, c.content, COALESCE(c.display_name_override, u.name) as author_name, p.content as post_content, (SELECT COUNT(*) FROM comments c2 WHERE c2.parent_id = c.id) as reply_count FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY) AND (c.fake_member_id IS NULL OR c.fake_member_id != ?) AND c.id NOT IN (SELECT parent_id FROM comments WHERE fake_member_id = ? AND parent_id IS NOT NULL) HAVING reply_count < ? ORDER BY RAND() LIMIT 1", [$wid, $m->id, $m->id, self::MAX_REPLIES_PER_THREAD]); if (!$target) return $this->commentOnPost($wid, $m); $maxC = $this->maxCommentsForPost((int)$target->post_id); $pc = $this->db->queryOne("SELECT comments_count FROM posts WHERE id = ?", [$target->post_id]); if (($pc->comments_count ?? 0) >= $maxC) return 0; $len = $this->randomLength('reply'); $sys = $this->buildPersonaPrompt($m) . "\n\nAntworte auf diesen Kommentar.\nSTIL: " . $this->getReplyInstruction($m) . "\nLAENGE: {$len}" . $this->humanizeRule() . "\nBEISPIELE: 'Sehe ich auch so!', 'Ja genau!', 'Cool, probier ich!'\nREGELN: Duzen. DIREKT. NUR Antwort."; $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching'); $r = $ai->chat($sys, [['role' => 'user', 'content' => "{$target->author_name}: \"{$target->content}\"\n\nDeine Antwort:"]], $model, $wid, 0.95, 150); $reply = trim($r['content'] ?? ''); if (empty($reply)) return 0; return $this->insertComment($wid, $m, $target->post_id, $target->id, $reply); }
 
+    /**
+     * v3.9: + CommentNotificationService for push + in-app
+     */
     private function insertComment(int $wid, object $m, int $postId, ?int $parentId, string $content): int
-    { $adminId = $this->getAdminId($wid); if (!$adminId) return 0; $dup = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $m->id]); if ($dup) return 0; $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$postId, $adminId, $parentId, $content, $m->id, $m->display_name, $m->avatar_url]); $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$postId]); $this->logActivity($wid, $m->id, 'comment', $postId, $content); $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]); $this->maybeQueueCoachReply($wid, $postId, $commentId, $adminId, $content); return 1; }
+    {
+        $adminId = $this->getAdminId($wid); if (!$adminId) return 0;
+        $dup = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $m->id]);
+        if ($dup) return 0;
+        $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$postId, $adminId, $parentId, $content, $m->id, $m->display_name, $m->avatar_url]);
+        $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$postId]);
+        $this->logActivity($wid, $m->id, 'comment', $postId, $content);
+        $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]);
+        $this->maybeQueueCoachReply($wid, $postId, $commentId, $adminId, $content);
+        // v3.9: Notify post/comment author
+        try { (new CommentNotificationService())->notify($postId, $commentId, $m->display_name, $adminId, $m->id); } catch (\Throwable $e) {}
+        return 1;
+    }
 
     private function maybeQueueCoachReply(int $wid, int $postId, int $commentId, int $adminId, string $ct): void
     { try { $cfg = $this->db->queryOne("SELECT enabled, auto_reply_mode, max_comments_per_day FROM community_ai_config WHERE webapp_id = ?", [$wid]); if (!$cfg || !$cfg->enabled || $cfg->auto_reply_mode === 'off') return; $post = $this->db->queryOne("SELECT comments_count FROM posts WHERE id = ?", [$postId]); $maxC = $this->maxCommentsForPost($postId); $cc = (int)($post->comments_count ?? 0); $hasQ = str_contains($ct, '?') || preg_match('/\b(wie|was|warum|wann|wo|wer|welche|kennt|hat jemand|weiss jemand|tipps|empfehl|hilfe|rat)\b/i', $ct); if ($hasQ) { if ($cc > $maxC + 1) return; } else { if ($cc >= $maxC) return; if (rand(1, 100) > 50) return; } $td = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')", [$wid]); if (($td->cnt ?? 0) >= (int)($cfg->max_comments_per_day ?? 15)) return; $delay = $hasQ ? rand(3, 12) : rand(8, 30); $this->db->insert("INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, ?, ?, ?, 'fake_member', 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())", [$wid, $commentId, $postId, $adminId, $delay]); } catch (\Throwable $e) {} }
 
-    private function getCommentInstruction(object $m): string
-    { return match ($m->persona_type) { 'motivator' => 'Ermutige oder teile Erfahrung.', 'questioner' => 'Stelle eine Folgefrage.', 'expert' => 'Gib einen konkreten Tipp.', 'newbie' => 'Zeig Begeisterung.', 'storyteller' => '"Bei mir war das so..."', 'challenger' => 'Alternative Perspektive.', default => 'Ehrliche Reaktion.' }; }
-    private function getReplyInstruction(object $m): string
-    { return match ($m->persona_type) { 'motivator' => 'Bestaetige kurz.', 'questioner' => 'Hake nach.', 'expert' => 'Ergaenze Tipp.', 'newbie' => 'Dankbar.', 'storyteller' => 'Eigene Erfahrung.', 'challenger' => 'Gegengedanke.', default => 'Natuerlich.' }; }
+    private function getCommentInstruction(object $m): string { return match ($m->persona_type) { 'motivator' => 'Ermutige oder teile Erfahrung.', 'questioner' => 'Stelle eine Folgefrage.', 'expert' => 'Gib einen konkreten Tipp.', 'newbie' => 'Zeig Begeisterung.', 'storyteller' => '"Bei mir war das so..."', 'challenger' => 'Alternative Perspektive.', default => 'Ehrliche Reaktion.' }; }
+    private function getReplyInstruction(object $m): string { return match ($m->persona_type) { 'motivator' => 'Bestaetige kurz.', 'questioner' => 'Hake nach.', 'expert' => 'Ergaenze Tipp.', 'newbie' => 'Dankbar.', 'storyteller' => 'Eigene Erfahrung.', 'challenger' => 'Gegengedanke.', default => 'Natuerlich.' }; }
 
     private function createPost(int $wid, object $m): int
     { $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]); $recent = $this->db->query("SELECT content FROM posts WHERE webapp_id = ? AND fake_member_id = ? ORDER BY created_at DESC LIMIT 5", [$wid, $m->id]); $avoid = !empty($recent) ? "\nNICHT WIEDERHOLEN:\n- " . implode("\n- ", array_map(fn($p) => mb_substr($p->content, 0, 60), $recent)) : ''; $len = $this->randomLength('post'); $emoji = $this->randomEmojiRule(); $sys = $this->buildPersonaPrompt($m) . "\nTON: " . ($cfg->autopost_tone ?? 'locker') . "\nTHEMEN: " . ($cfg->autopost_topics ?? '') . $avoid . "\nSTIL: " . $this->getPostInstruction($m) . "\nLAENGE: {$len}\nEMOJIS: {$emoji}" . $this->humanizeRule() . "\nREGELN: Authentisch. Duzen. KONKRET. NUR Post-Text."; $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching'); $r = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe einen Community-Post.']], $model, $wid, 0.95); $content = trim($r['content'] ?? ''); if (empty($content)) return 0; $adminId = $this->getAdminId($wid); if (!$adminId) return 0; $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, content, fake_member_id, display_name_override, avatar_url_override, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, NOW())", [$wid, $adminId, $content, $m->id, $m->display_name, $m->avatar_url]); $this->logActivity($wid, $m->id, 'post', $postId, $content); $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]); return 1; }
 
-    private function getPostInstruction(object $m): string
-    { $all = ['Teile einen konkreten Erfolg', 'Beschreibe einen Aha-Moment', 'Stelle eine echte Frage', 'Gib einen Tipp mit Beispiel', 'Teile deine erste Erfahrung', 'Erzaehle persoenliche Geschichte', 'Hinterfrage eine Meinung', 'Fordere die Community heraus', 'Frage nach Erfahrungen anderer', 'Berichte von einem Rueckschlag', 'Teile Behind-the-Scenes', 'Gib eine Mini-Anleitung']; return $all[array_rand($all)]; }
+    private function getPostInstruction(object $m): string { $all = ['Teile einen konkreten Erfolg', 'Beschreibe einen Aha-Moment', 'Stelle eine echte Frage', 'Gib einen Tipp mit Beispiel', 'Erzaehle persoenliche Geschichte', 'Hinterfrage eine Meinung', 'Fordere die Community heraus', 'Frage nach Erfahrungen anderer', 'Berichte von einem Rueckschlag', 'Gib eine Mini-Anleitung']; return $all[array_rand($all)]; }
     private function humanizeRule(): string { $r = rand(1, 100); if ($r <= 15) return "\nSPRACHE: WhatsApp-Stil."; if ($r <= 25) return "\nSPRACHE: Abkuerzungen."; if ($r <= 35) return "\nSPRACHE: Slang (mega, krass)."; return ''; }
     private function randomLength(string $type): string { if ($type === 'reply') { $r = rand(1, 10); if ($r <= 5) return 'MAXIMAL 3-6 Worte.'; if ($r <= 8) return '1 Satz, max 10 Worte.'; return '1-2 Saetze.'; } if ($type === 'comment') { $r = rand(1, 10); if ($r <= 4) return 'MAXIMAL 5-10 Worte.'; if ($r <= 7) return '1 Satz, max 15 Worte.'; return '1-2 Saetze.'; } return ['1-2 Saetze.', '2-3 Saetze.', '3-5 Saetze.', '5-8 Saetze.'][rand(0, 3)]; }
     private function randomEmojiRule(): string { return ['KEINE Emojis.', 'Max 1 Emoji.', '1-2 Emojis.', '2-3 Emojis.'][rand(0, 3)]; }
-
-    private function addReaction(int $wid, object $m): int
-    { $adminId = $this->getAdminId($wid); if (!$adminId) return 0; $post = $this->db->queryOne("SELECT p.id FROM posts p LEFT JOIN likes l ON l.post_id = p.id AND l.user_id = ? WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 5 DAY) AND l.id IS NULL ORDER BY RAND() LIMIT 1", [$adminId, $wid]); if (!$post) return 0; $types = ['like', 'fire', 'clap', 'lightbulb', 'target']; $this->db->insert("INSERT INTO likes (post_id, user_id, reaction_type, created_at) VALUES (?, ?, ?, NOW())", [$post->id, $adminId, $types[array_rand($types)]]); $this->db->execute("UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?", [$post->id]); $this->logActivity($wid, $m->id, 'reaction', $post->id); $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]); return 1; }
-
-    private function pickAction(int $wid, object $m): string
-    { $weights = match ($m->persona_type) { 'motivator' => ['post' => 25, 'comment' => 55, 'reaction' => 20], 'questioner' => ['post' => 35, 'comment' => 45, 'reaction' => 20], 'expert' => ['post' => 30, 'comment' => 50, 'reaction' => 20], 'newbie' => ['post' => 15, 'comment' => 35, 'reaction' => 50], 'storyteller' => ['post' => 40, 'comment' => 40, 'reaction' => 20], 'challenger' => ['post' => 20, 'comment' => 55, 'reaction' => 25], default => ['post' => 25, 'comment' => 45, 'reaction' => 30] }; $r = rand(1, 100); $acc = 0; foreach ($weights as $action => $w) { $acc += $w; if ($r <= $acc) return $action; } return 'comment'; }
-
-    private function buildPersonaPrompt(object $m): string
-    { $persona = match ($m->persona_type) { 'motivator' => 'Du motivierst andere ehrlich.', 'questioner' => 'Du stellst durchdachte Fragen.', 'expert' => 'Du teilst Fachwissen konkret.', 'newbie' => 'Du bist neu und enthusiastisch.', 'storyteller' => 'Du erzaehlst persoenliche Geschichten.', 'challenger' => 'Du hinterfragst respektvoll.', default => 'Du bist ein aktives Community-Mitglied.' }; $style = $m->writing_style ?? ''; return "Du bist {$m->display_name}, ein ECHTES Community-Mitglied.\nPERSONA: {$persona}\nBIO: {$m->bio}\nINTERESSEN: {$m->interests}" . (!empty($style) ? "\nSCHREIBSTIL: {$style}" : '') . "\nWICHTIG: Echter Mensch. Keine Floskeln. Kein 'Hey [Name]!' am Anfang."; }
-
-    private function findIntroSpace(int $wid): ?int
-    { $spaces = $this->db->query("SELECT id, name, description FROM community_spaces WHERE webapp_id = ? AND status = 'active'", [$wid]); if (empty($spaces)) return null; foreach ($spaces as $s) { $h = mb_strtolower(($s->name ?? '') . ' ' . ($s->description ?? '')); foreach (self::INTRO_KEYWORDS as $kw) { if (str_contains($h, $kw)) return (int)$s->id; } } return null; }
-
-    private function buildIntroPrompt(object $m, ?string $tone, ?string $spaceName): string
-    { $persona = $this->buildPersonaPrompt($m); $task = ["Vorstellungs-Post: wer du bist, was du machst.", "Erzaehle ueber dich und stelle eine Frage.", "Stelle dich kreativ vor."][rand(0, 2)]; $styles = match ($m->persona_type) { 'motivator' => 'Enthusiastisch.', 'questioner' => 'Frage am Ende.', 'expert' => 'Bescheiden.', 'newbie' => 'Begeistert.', 'storyteller' => 'Geschichte.', 'challenger' => 'Provokant.', default => 'Authentisch.' }; $len = $this->randomLength('post'); $emoji = $this->randomEmojiRule(); $spaceHint = $spaceName ? "KATEGORIE: \"{$spaceName}\"." : ''; return "{$persona}\nTON: " . ($tone ?? 'locker') . "\n{$spaceHint}\nAUFGABE: {$task}\nSTIL: {$styles}\nLAENGE: {$len}\nEMOJIS: {$emoji}" . $this->humanizeRule() . "\nREGELN: Duzen. KREATIV. NUR Post-Text."; }
-
-    private function autoRetireGradual(int $wid, int $threshold, int $minActive): array
-    { $result = ['retired' => 0, 'fading' => 0]; $real = $this->db->queryOne("SELECT COUNT(*) as c FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'member' AND u.last_login_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)", [$wid]); if ((int)($real->c ?? 0) < $threshold) return $result; $tr = min(2, max(0, (int)(((int)$real->c - $threshold) / 5))); if ($tr <= 0) return $result; $ac = $this->db->queryOne("SELECT COUNT(*) as c FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$wid]); $can = max(0, (int)($ac->c ?? 0) - $minActive); if ($can <= 0) return $result; $tr = min($tr, $can); $low = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND activity_level = 'low' ORDER BY last_activity_at ASC LIMIT ?", [$wid, $tr]); foreach ($low as $fm) { $this->db->execute("UPDATE fake_community_members SET is_active = 0 WHERE id = ?", [$fm->id]); $result['retired']++; $tr--; } if ($tr > 0) { $med = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND activity_level = 'medium' ORDER BY last_activity_at ASC LIMIT ?", [$wid, $tr]); foreach ($med as $fm) { $this->db->execute("UPDATE fake_community_members SET activity_level = 'low' WHERE id = ?", [$fm->id]); $result['fading']++; } } return $result; }
-
-    private function logActivity(int $wid, int $fmId, string $type, ?int $postId = null, ?string $content = null): void
-    { $this->db->insert("INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at) VALUES (?, ?, ?, ?, ?, NOW())", [$wid, $fmId, $type, $postId, $content ? mb_substr($content, 0, 200) : null]); }
-    private function getAdminId(int $wid): ?int
-    { $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]); return $a ? (int)$a->id : null; }
+    private function addReaction(int $wid, object $m): int { $adminId = $this->getAdminId($wid); if (!$adminId) return 0; $post = $this->db->queryOne("SELECT p.id FROM posts p LEFT JOIN likes l ON l.post_id = p.id AND l.user_id = ? WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 5 DAY) AND l.id IS NULL ORDER BY RAND() LIMIT 1", [$adminId, $wid]); if (!$post) return 0; $types = ['like', 'fire', 'clap', 'lightbulb', 'target']; $this->db->insert("INSERT INTO likes (post_id, user_id, reaction_type, created_at) VALUES (?, ?, ?, NOW())", [$post->id, $adminId, $types[array_rand($types)]]); $this->db->execute("UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?", [$post->id]); $this->logActivity($wid, $m->id, 'reaction', $post->id); $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]); return 1; }
+    private function pickAction(int $wid, object $m): string { $weights = match ($m->persona_type) { 'motivator' => ['post' => 25, 'comment' => 55, 'reaction' => 20], 'questioner' => ['post' => 35, 'comment' => 45, 'reaction' => 20], 'expert' => ['post' => 30, 'comment' => 50, 'reaction' => 20], 'newbie' => ['post' => 15, 'comment' => 35, 'reaction' => 50], 'storyteller' => ['post' => 40, 'comment' => 40, 'reaction' => 20], 'challenger' => ['post' => 20, 'comment' => 55, 'reaction' => 25], default => ['post' => 25, 'comment' => 45, 'reaction' => 30] }; $r = rand(1, 100); $acc = 0; foreach ($weights as $action => $w) { $acc += $w; if ($r <= $acc) return $action; } return 'comment'; }
+    private function buildPersonaPrompt(object $m): string { $persona = match ($m->persona_type) { 'motivator' => 'Du motivierst andere ehrlich.', 'questioner' => 'Du stellst durchdachte Fragen.', 'expert' => 'Du teilst Fachwissen konkret.', 'newbie' => 'Du bist neu und enthusiastisch.', 'storyteller' => 'Du erzaehlst persoenliche Geschichten.', 'challenger' => 'Du hinterfragst respektvoll.', default => 'Du bist ein aktives Community-Mitglied.' }; $style = $m->writing_style ?? ''; return "Du bist {$m->display_name}, ein ECHTES Community-Mitglied.\nPERSONA: {$persona}\nBIO: {$m->bio}\nINTERESSEN: {$m->interests}" . (!empty($style) ? "\nSCHREIBSTIL: {$style}" : '') . "\nWICHTIG: Echter Mensch. Keine Floskeln. Kein 'Hey [Name]!' am Anfang."; }
+    private function findIntroSpace(int $wid): ?int { $spaces = $this->db->query("SELECT id, name, description FROM community_spaces WHERE webapp_id = ? AND status = 'active'", [$wid]); if (empty($spaces)) return null; foreach ($spaces as $s) { $h = mb_strtolower(($s->name ?? '') . ' ' . ($s->description ?? '')); foreach (self::INTRO_KEYWORDS as $kw) { if (str_contains($h, $kw)) return (int)$s->id; } } return null; }
+    private function buildIntroPrompt(object $m, ?string $tone, ?string $spaceName): string { $persona = $this->buildPersonaPrompt($m); $task = ["Vorstellungs-Post: wer du bist, was du machst.", "Erzaehle ueber dich und stelle eine Frage.", "Stelle dich kreativ vor."][rand(0, 2)]; $styles = match ($m->persona_type) { 'motivator' => 'Enthusiastisch.', 'questioner' => 'Frage am Ende.', 'expert' => 'Bescheiden.', 'newbie' => 'Begeistert.', 'storyteller' => 'Geschichte.', 'challenger' => 'Provokant.', default => 'Authentisch.' }; $len = $this->randomLength('post'); $emoji = $this->randomEmojiRule(); $spaceHint = $spaceName ? "KATEGORIE: \"{$spaceName}\"." : ''; return "{$persona}\nTON: " . ($tone ?? 'locker') . "\n{$spaceHint}\nAUFGABE: {$task}\nSTIL: {$styles}\nLAENGE: {$len}\nEMOJIS: {$emoji}" . $this->humanizeRule() . "\nREGELN: Duzen. KREATIV. NUR Post-Text."; }
+    private function autoRetireGradual(int $wid, int $threshold, int $minActive): array { $result = ['retired' => 0, 'fading' => 0]; $real = $this->db->queryOne("SELECT COUNT(*) as c FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'member' AND u.last_login_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)", [$wid]); if ((int)($real->c ?? 0) < $threshold) return $result; $tr = min(2, max(0, (int)(((int)$real->c - $threshold) / 5))); if ($tr <= 0) return $result; $ac = $this->db->queryOne("SELECT COUNT(*) as c FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$wid]); $can = max(0, (int)($ac->c ?? 0) - $minActive); if ($can <= 0) return $result; $tr = min($tr, $can); $low = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND activity_level = 'low' ORDER BY last_activity_at ASC LIMIT ?", [$wid, $tr]); foreach ($low as $fm) { $this->db->execute("UPDATE fake_community_members SET is_active = 0 WHERE id = ?", [$fm->id]); $result['retired']++; $tr--; } if ($tr > 0) { $med = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND activity_level = 'medium' ORDER BY last_activity_at ASC LIMIT ?", [$wid, $tr]); foreach ($med as $fm) { $this->db->execute("UPDATE fake_community_members SET activity_level = 'low' WHERE id = ?", [$fm->id]); $result['fading']++; } } return $result; }
+    private function logActivity(int $wid, int $fmId, string $type, ?int $postId = null, ?string $content = null): void { $this->db->insert("INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at) VALUES (?, ?, ?, ?, ?, NOW())", [$wid, $fmId, $type, $postId, $content ? mb_substr($content, 0, 200) : null]); }
+    private function getAdminId(int $wid): ?int { $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]); return $a ? (int)$a->id : null; }
 }
