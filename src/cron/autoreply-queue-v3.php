@@ -1,8 +1,8 @@
 <?php
 /**
- * processAutoReplyQueue v3.2 — Duplikat-Schutz
- * v3.2: FIX — Pruefe ob Kommentar bereits eine KI-Antwort hat (is_ai_reply=1)
- *       + Atomarer Status-Wechsel mit AND status='pending'
+ * processAutoReplyQueue v3.3 — Fake Member Support
+ * v3.3: FIX — Use display_name_override for fake member comments
+ * v3.2: Duplikat-Schutz + Atomarer Status-Wechsel
  * v3.1: In-App-Notification + Web-Push an Member nach KI-Antwort
  */
 
@@ -10,6 +10,7 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
 {
     $pending = $db->query(
         "SELECT q.*, c.content as comment_content, c.post_id, c.user_id as comment_user_id,
+                c.fake_member_id, c.display_name_override,
                 u.name as author_name, u.first_name as author_first_name, p.content as post_content
          FROM comment_auto_reply_queue q
          JOIN comments c ON c.id = q.comment_id
@@ -26,7 +27,6 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
     $ok = 0; $skip = 0; $fail = 0;
 
     foreach ($pending as $item) {
-        // v3.2: Atomarer Status-Wechsel — verhindert Doppelverarbeitung bei Cron-Overlap
         $affected = $db->execute(
             "UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'",
             [$item->id]
@@ -34,19 +34,16 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
         if (!$affected) { $skip++; continue; }
 
         try {
-            // v3.2: Duplikat-Check — hat dieser Kommentar bereits eine KI-Antwort?
             $existingReply = $db->queryOne(
                 "SELECT id FROM comments WHERE parent_id = ? AND is_ai_reply = 1 LIMIT 1",
                 [$item->comment_id]
             );
             if ($existingReply) {
                 $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
-                echo "    Queue #{$item->id}: skip (already has AI reply)\n";
                 $skip++;
                 continue;
             }
 
-            // Credit-Check
             $isPaid = \Glulando\Services\SpaceCreditHelper::isPaidSpace((int)$item->post_id);
             $credits = null;
             if (!$isPaid) {
@@ -54,14 +51,17 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
                 $cost = $credits->getCost('community_ai_comment', $item->webapp_id) ?: 1;
                 if (!$credits->webappHasCredits($item->webapp_id, $cost)) {
                     $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
-                    echo "    Queue #{$item->id}: skip (no credits)\n";
                     $skip++;
                     continue;
                 }
             }
 
-            // KI-Antwort generieren
-            $displayName = $item->author_first_name ?: $item->author_name;
+            // v3.3: Use fake member display name if available
+            $isFake = !empty($item->fake_member_id);
+            $displayName = $isFake
+                ? ($item->display_name_override ?: 'Mitglied')
+                : ($item->author_first_name ?: $item->author_name);
+
             $reply = \Glulando\Controllers\CommunityAiController::buildAiReply(
                 $item->webapp_id, (int)$item->post_id,
                 $item->post_content, $item->comment_content,
@@ -70,39 +70,34 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
 
             if (!$reply) {
                 $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]);
-                $msg = "Queue #{$item->id}: buildAiReply returned null for comment #{$item->comment_id}";
-                echo "    {$msg}\n";
-                error_log("[AutoReply] {$msg}");
                 $fail++;
                 continue;
             }
 
-            // Admin-User finden
             $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
             if (!$adminId) {
                 $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
-                echo "    Queue #{$item->id}: skip (no admin)\n";
                 $skip++;
                 continue;
             }
 
-            // Kommentar einfuegen
             $newCommentId = $db->insert(
                 "INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())",
                 [$item->post_id, $adminId, $item->comment_id, $reply]
             );
             $db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$item->post_id]);
 
-            // Credits abziehen
             if (!$isPaid && $credits) {
                 $credits->deductWebapp($item->webapp_id, 'community_ai_comment', "Auto-Reply #{$item->comment_id}");
             }
 
-            // Notification + Push an den Member
-            notifyMemberOfReply($db, $item->webapp_id, (int)$item->comment_user_id, $adminId, (int)$item->post_id, $reply);
+            // v3.3: Skip notification for fake members (no real user to notify)
+            if (!$isFake) {
+                notifyMemberOfReply($db, $item->webapp_id, (int)$item->comment_user_id, $adminId, (int)$item->post_id, $reply);
+            }
 
             $db->execute("UPDATE comment_auto_reply_queue SET status = 'done', processed_at = NOW() WHERE id = ?", [$item->id]);
-            echo "    Queue #{$item->id}: OK -> Comment #{$item->comment_id} beantwortet\n";
+            echo "    Queue #{$item->id}: OK -> Comment #{$item->comment_id} beantwortet" . ($isFake ? ' (fake)' : '') . "\n";
             $ok++;
 
         } catch (\Throwable $e) {
