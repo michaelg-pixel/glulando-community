@@ -1,9 +1,8 @@
 <?php
 /**
- * processAutoReplyQueue v3.3 — Fake Member Support
+ * processAutoReplyQueue v3.4 — CommentNotificationService integration
+ * v3.4: + CommentNotificationService for post author notification
  * v3.3: FIX — Use display_name_override for fake member comments
- * v3.2: Duplikat-Schutz + Atomarer Status-Wechsel
- * v3.1: In-App-Notification + Web-Push an Member nach KI-Antwort
  */
 
 function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
@@ -23,78 +22,43 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
     );
 
     if (empty($pending)) { echo "  Auto-Reply: Keine pending\n"; return; }
-
     $ok = 0; $skip = 0; $fail = 0;
 
     foreach ($pending as $item) {
-        $affected = $db->execute(
-            "UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'",
-            [$item->id]
-        );
+        $affected = $db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'", [$item->id]);
         if (!$affected) { $skip++; continue; }
 
         try {
-            $existingReply = $db->queryOne(
-                "SELECT id FROM comments WHERE parent_id = ? AND is_ai_reply = 1 LIMIT 1",
-                [$item->comment_id]
-            );
-            if ($existingReply) {
-                $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
-                $skip++;
-                continue;
-            }
+            $existingReply = $db->queryOne("SELECT id FROM comments WHERE parent_id = ? AND is_ai_reply = 1 LIMIT 1", [$item->comment_id]);
+            if ($existingReply) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
 
             $isPaid = \Glulando\Services\SpaceCreditHelper::isPaidSpace((int)$item->post_id);
             $credits = null;
-            if (!$isPaid) {
-                $credits = new \Glulando\Services\CreditService();
-                $cost = $credits->getCost('community_ai_comment', $item->webapp_id) ?: 1;
-                if (!$credits->webappHasCredits($item->webapp_id, $cost)) {
-                    $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
-                    $skip++;
-                    continue;
-                }
-            }
+            if (!$isPaid) { $credits = new \Glulando\Services\CreditService(); $cost = $credits->getCost('community_ai_comment', $item->webapp_id) ?: 1; if (!$credits->webappHasCredits($item->webapp_id, $cost)) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; } }
 
-            // v3.3: Use fake member display name if available
             $isFake = !empty($item->fake_member_id);
-            $displayName = $isFake
-                ? ($item->display_name_override ?: 'Mitglied')
-                : ($item->author_first_name ?: $item->author_name);
+            $displayName = $isFake ? ($item->display_name_override ?: 'Mitglied') : ($item->author_first_name ?: $item->author_name);
 
-            $reply = \Glulando\Controllers\CommunityAiController::buildAiReply(
-                $item->webapp_id, (int)$item->post_id,
-                $item->post_content, $item->comment_content,
-                $displayName, (int)$item->comment_user_id
-            );
-
-            if (!$reply) {
-                $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]);
-                $fail++;
-                continue;
-            }
+            $reply = \Glulando\Controllers\CommunityAiController::buildAiReply($item->webapp_id, (int)$item->post_id, $item->post_content, $item->comment_content, $displayName, (int)$item->comment_user_id);
+            if (!$reply) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]); $fail++; continue; }
 
             $adminId = \Glulando\Controllers\CommunityAiController::getAdminId($item->webapp_id);
-            if (!$adminId) {
-                $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
-                $skip++;
-                continue;
-            }
+            if (!$adminId) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
 
-            $newCommentId = $db->insert(
-                "INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())",
-                [$item->post_id, $adminId, $item->comment_id, $reply]
-            );
+            $newCommentId = $db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())", [$item->post_id, $adminId, $item->comment_id, $reply]);
             $db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$item->post_id]);
 
-            if (!$isPaid && $credits) {
-                $credits->deductWebapp($item->webapp_id, 'community_ai_comment', "Auto-Reply #{$item->comment_id}");
-            }
+            if (!$isPaid && $credits) { $credits->deductWebapp($item->webapp_id, 'community_ai_comment', "Auto-Reply #{$item->comment_id}"); }
 
-            // v3.3: Skip notification for fake members (no real user to notify)
-            if (!$isFake) {
-                notifyMemberOfReply($db, $item->webapp_id, (int)$item->comment_user_id, $adminId, (int)$item->post_id, $reply);
-            }
+            // v3.3: Notify commenter (real users only)
+            if (!$isFake) { notifyMemberOfReply($db, $item->webapp_id, (int)$item->comment_user_id, $adminId, (int)$item->post_id, $reply); }
+
+            // v3.4: Notify post author via CommentNotificationService (push + in-app)
+            try {
+                $adminUser = $db->queryOne("SELECT name FROM users WHERE id = ?", [$adminId]);
+                $coachName = $adminUser->name ?? 'Coach';
+                (new \Glulando\Services\CommentNotificationService())->notify((int)$item->post_id, $newCommentId, $coachName, $adminId);
+            } catch (\Throwable $e) {}
 
             $db->execute("UPDATE comment_auto_reply_queue SET status = 'done', processed_at = NOW() WHERE id = ?", [$item->id]);
             echo "    Queue #{$item->id}: OK -> Comment #{$item->comment_id} beantwortet" . ($isFake ? ' (fake)' : '') . "\n";
@@ -102,21 +66,15 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
 
         } catch (\Throwable $e) {
             $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]);
-            $msg = "Queue #{$item->id}: EXCEPTION: " . $e->getMessage() . " in " . basename($e->getFile()) . ":" . $e->getLine();
-            echo "    {$msg}\n";
-            error_log("[AutoReply] {$msg}");
+            echo "    Queue #{$item->id}: EXCEPTION: " . $e->getMessage() . "\n";
+            error_log("[AutoReply] Queue #{$item->id}: " . $e->getMessage());
             $fail++;
         }
-
         usleep(300000);
     }
-
     echo "  Auto-Reply: {$ok} ok, {$skip} skip, {$fail} fail\n";
 }
 
-/**
- * v3.1: In-App-Notification + Web-Push an den Member senden
- */
 function notifyMemberOfReply(\Glulando\Core\Database $db, int $webappId, int $memberId, int $adminId, int $postId, string $replyText): void
 {
     try {
@@ -124,23 +82,8 @@ function notifyMemberOfReply(\Glulando\Core\Database $db, int $webappId, int $me
         $coachName = $admin->first_name ?: $admin->name ?: 'Dein Coach';
         $preview = mb_substr(strip_tags($replyText), 0, 80);
         if (mb_strlen($replyText) > 80) $preview .= '...';
-
-        $db->insert(
-            "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'coach_reply', ?, ?, ?, 0, NOW())",
-            [$memberId, $webappId, "{$coachName} hat geantwortet", $preview, "/posts/{$postId}"]
-        );
-
+        $db->insert("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'coach_reply', ?, ?, ?, 0, NOW())", [$memberId, $webappId, "{$coachName} hat geantwortet", $preview, "/posts/{$postId}"]);
         $push = new \Glulando\Services\PushService();
-        $push->sendToUser($memberId, $webappId, [
-            'title' => "{$coachName} hat geantwortet",
-            'body'  => $preview,
-            'icon'  => '/assets/img/icon-192.png',
-            'badge' => '/assets/img/badge-72.png',
-            'tag'   => "coach-reply-{$postId}",
-            'data'  => ['url' => "/posts/{$postId}"],
-        ]);
-
-    } catch (\Throwable $e) {
-        error_log("[AutoReply] Notification error: " . $e->getMessage());
-    }
+        $push->sendToUser($memberId, $webappId, ['title' => "{$coachName} hat geantwortet", 'body' => $preview, 'icon' => '/assets/img/icon-192.png', 'badge' => '/assets/img/badge-72.png', 'tag' => "coach-reply-{$postId}", 'data' => ['url' => "/posts/{$postId}"]]);
+    } catch (\Throwable $e) { error_log("[AutoReply] Notification: " . $e->getMessage()); }
 }
