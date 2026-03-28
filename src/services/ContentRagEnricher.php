@@ -1,10 +1,16 @@
 <?php
 /**
- * ContentRagEnricher v1.0
- * Step 2: Nischen-RAG — Admin-eigener Content als Kontext.
+ * ContentRagEnricher v1.1
+ * Step 2: Nischen-RAG — Admin-eigener Content + Plattform-Learnings.
  *
- * Zieht aus Qdrant: Blog-Posts, PDFs, bisherige Kurse, Social-Posts.
- * Ergebnis: Die KI schreibt in der Sprache und Tonalitaet des Admins.
+ * v1.1: + Plattform-Learnings aus Qdrant (Gewinner-Muster aller Admins)
+ *
+ * Quellen:
+ *   1. Qdrant Admin-Dokumente (PDFs, Texte)
+ *   2. Bestehende Kurs-/Webinar-Skripte
+ *   3. Community-Posts (Tonalitaet)
+ *   4. WebApp-Profil (Nische)
+ *   5. NEU: Plattform-Learnings (was funktioniert in dieser Nische?)
  */
 
 namespace Glulando\Services;
@@ -22,10 +28,6 @@ class ContentRagEnricher
         $this->webappId = $webappId;
     }
 
-    /**
-     * Holt relevanten Admin-Content aus Qdrant + DB fuer ein Thema.
-     * Kombiniert: RAG-Vektoren + bestehende Kurse + Community-Posts.
-     */
     public function enrich(string $topic, string $contentType = 'course', int $maxChunks = 5): array
     {
         $ragText = '';
@@ -38,25 +40,33 @@ class ContentRagEnricher
             $sources = array_merge($sources, $qdrantCtx['sources']);
         }
 
-        // 2. Bestehende Kurs-Skripte (wenn Admin schon Kurse hat)
+        // 2. Bestehende Kurs-Skripte
         $existingContent = $this->getExistingContent($topic, $contentType);
         if (!empty($existingContent)) {
             $ragText .= "=== BESTEHENDER CONTENT DES ADMINS ===\n" . $existingContent . "\n\n";
             $sources[] = 'existing_courses';
         }
 
-        // 3. Community-Posts des Admins (Tonalitaet lernen)
+        // 3. Community-Posts des Admins (Tonalitaet)
         $posts = $this->getAdminPosts($topic, 3);
         if (!empty($posts)) {
             $ragText .= "=== ADMIN-SCHREIBSTIL (Community-Posts) ===\n" . $posts . "\n\n";
             $sources[] = 'community_posts';
         }
 
-        // 4. WebApp-Profil (Nische, Beschreibung, Branding-Texte)
+        // 4. WebApp-Profil
         $profile = $this->getWebappProfile();
         if (!empty($profile)) {
             $ragText .= "=== COMMUNITY-PROFIL ===\n" . $profile . "\n\n";
             $sources[] = 'webapp_profile';
+        }
+
+        // 5. Plattform-Learnings (was funktioniert in dieser Nische?)
+        $niche = $this->resolveNiche();
+        $learnings = $this->getPlatformLearnings($topic, $contentType, $niche);
+        if (!empty($learnings)) {
+            $ragText .= "=== DATENBASIERTE PLATTFORM-LEARNINGS ===\n" . $learnings . "\n\n";
+            $sources[] = 'platform_learnings';
         }
 
         return [
@@ -64,22 +74,48 @@ class ContentRagEnricher
             'sources' => $sources,
             'chunks_found' => count($sources),
             'has_own_content' => !empty($qdrantCtx['text']) || !empty($existingContent),
+            'has_learnings' => !empty($learnings),
         ];
     }
 
     /**
-     * Qdrant-Suche nach Admin-Dokumenten.
+     * Plattform-Learnings: Was funktioniert in dieser Nische?
+     * Zieht aus 2 Quellen:
+     *   A) Qdrant "glulando_learnings" Collection (RAG-indexierte Gewinner)
+     *   B) content_performance DB (direkte Statistiken)
      */
+    private function getPlatformLearnings(string $topic, string $type, string $niche): string
+    {
+        $parts = [];
+
+        // A) RAG-Learnings aus Qdrant
+        $ragLearnings = PerformanceLearningService::getLearnings(
+            "{$type} {$topic} {$niche}", $niche, 3
+        );
+        if (!empty($ragLearnings)) $parts[] = $ragLearnings;
+
+        // B) Direkte DB-Insights
+        $tracker = new ContentConversionTracker();
+        $dbInsights = $tracker->getInsightsForPrompt($niche, $type);
+        if (!empty($dbInsights)) $parts[] = $dbInsights;
+
+        // C) Cross-Niche-Learnings (globale Erkenntnisse)
+        $globalLearnings = PerformanceLearningService::getLearnings(
+            "best practices {$type}", '', 2
+        );
+        if (!empty($globalLearnings)) $parts[] = $globalLearnings;
+
+        return implode("\n\n", $parts);
+    }
+
     private function searchQdrant(string $query, int $limit): array
     {
         try {
             $rag = new RagService($this->webappId);
             $results = $rag->search($query, $limit);
-
             if (empty($results)) return ['text' => '', 'sources' => []];
 
-            $texts = [];
-            $sources = [];
+            $texts = []; $sources = [];
             foreach ($results as $r) {
                 $text = $r['text'] ?? $r['payload']['text'] ?? '';
                 if (empty($text)) continue;
@@ -87,16 +123,12 @@ class ContentRagEnricher
                 $texts[] = "({$source}): " . mb_substr($text, 0, 800);
                 $sources[] = $source;
             }
-
             return ['text' => implode("\n\n", $texts), 'sources' => $sources];
         } catch (\Throwable $e) {
             return ['text' => '', 'sources' => []];
         }
     }
 
-    /**
-     * Bestehende Kurs-/Webinar-Skripte des Admins als Tonalitaets-Referenz.
-     */
     private function getExistingContent(string $topic, string $type): string
     {
         if ($type === 'webinar') {
@@ -108,7 +140,6 @@ class ContentRagEnricher
                 [$this->webappId]
             );
         } else {
-            // Kurs-Skripte aus content_generation_jobs
             $scripts = $this->db->query(
                 "SELECT result, prompt FROM content_generation_jobs
                  WHERE webapp_id = ? AND content_type = 'course_complete' AND status = 'completed'
@@ -116,23 +147,17 @@ class ContentRagEnricher
                 [$this->webappId]
             );
         }
-
         if (empty($scripts)) return '';
 
         $excerpts = [];
         foreach ($scripts as $s) {
             $text = $s->script_text ?? $s->result ?? '';
             if (empty($text)) continue;
-            // Nur Anfang fuer Tonalitaet — nicht alles
             $excerpts[] = mb_substr($text, 0, 600) . '...';
         }
-
         return implode("\n---\n", $excerpts);
     }
 
-    /**
-     * Community-Posts des Admins — wie schreibt er/sie?
-     */
     private function getAdminPosts(string $topic, int $limit): string
     {
         $webapp = $this->db->queryOne(
@@ -147,19 +172,13 @@ class ContentRagEnricher
              ORDER BY created_at DESC LIMIT ?",
             [$this->webappId, $webapp->owner_user_id, $limit]
         );
-
         if (empty($posts)) return '';
 
         $texts = [];
-        foreach ($posts as $p) {
-            $texts[] = mb_substr($p->content, 0, 400);
-        }
+        foreach ($posts as $p) $texts[] = mb_substr($p->content, 0, 400);
         return implode("\n---\n", $texts);
     }
 
-    /**
-     * WebApp-Profil fuer Nischen-Kontext.
-     */
     private function getWebappProfile(): string
     {
         $wa = $this->db->queryOne(
@@ -173,13 +192,15 @@ class ContentRagEnricher
         if (!empty($wa->niche)) $parts[] = "Nische: {$wa->niche}";
         if (!empty($wa->description)) $parts[] = "Beschreibung: " . mb_substr($wa->description, 0, 300);
         if (!empty($wa->welcome_message)) $parts[] = "Willkommensnachricht: " . mb_substr($wa->welcome_message, 0, 200);
-
         return implode("\n", $parts);
     }
 
-    /**
-     * Convenience: Alles in einem Aufruf fuer die Prompt-Templates.
-     */
+    private function resolveNiche(): string
+    {
+        $wa = $this->db->queryOne("SELECT niche FROM webapps WHERE id = ?", [$this->webappId]);
+        return strtolower(trim($wa->niche ?? 'general'));
+    }
+
     public static function getContextForPrompt(int $webappId, string $topic, string $type = 'course'): string
     {
         $enricher = new self($webappId);
