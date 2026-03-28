@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v1.8
+ * glulando.de — Fake Community Members Controller v1.9
+ * v1.9: FIX — destroy/deleteAll cleanup posts, comments, likes, bookmarks
  * v1.8: FIX — last_login → last_login_at (correct column name)
  * v1.7: Configurable retire threshold + min active count
  */
@@ -147,8 +148,72 @@ class FakeMemberController
         Response::success(['is_active' => $m->is_active ? 0 : 1]);
     }
 
-    public function destroy(int $id): void { $wid = $this->wid(); $this->db->execute("DELETE FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]); Response::success(null, 'Gel&ouml;scht.'); }
-    public function deleteAll(): void { $wid = $this->wid(); $this->db->execute("DELETE FROM fake_member_activities WHERE webapp_id = ?", [$wid]); $this->db->execute("DELETE FROM fake_community_members WHERE webapp_id = ?", [$wid]); Response::success(null, 'Alle gel&ouml;scht.'); }
+    /**
+     * v1.9: Cleanup — delete posts, comments, likes, bookmarks, activities
+     */
+    public function destroy(int $id): void
+    {
+        $wid = $this->wid();
+        // 1) Posts by this fake member → delete bookmarks, comments, likes first
+        $posts = $this->db->query("SELECT id FROM posts WHERE fake_member_id = ? AND webapp_id = ?", [$id, $wid]);
+        if ($posts) {
+            $pids = array_map(fn($p) => (int)$p->id, $posts);
+            $ph = implode(',', array_fill(0, count($pids), '?'));
+            $this->db->execute("DELETE FROM post_bookmarks WHERE post_id IN ({$ph})", $pids);
+            $this->db->execute("DELETE FROM comments WHERE post_id IN ({$ph})", $pids);
+            $this->db->execute("DELETE FROM likes WHERE post_id IN ({$ph})", $pids);
+            $this->db->execute("DELETE FROM posts WHERE fake_member_id = ? AND webapp_id = ?", [$id, $wid]);
+        }
+        // 2) Comments by this fake member on other posts (update counts)
+        $fakeComments = $this->db->query("SELECT id, post_id FROM comments WHERE fake_member_id = ?", [$id]);
+        if ($fakeComments) {
+            $this->db->execute("DELETE FROM comments WHERE fake_member_id = ?", [$id]);
+            $affectedPosts = array_unique(array_map(fn($c) => (int)$c->post_id, $fakeComments));
+            foreach ($affectedPosts as $pid) {
+                $this->db->execute("UPDATE posts SET comments_count = (SELECT COUNT(*) FROM comments WHERE post_id = ?) WHERE id = ?", [$pid, $pid]);
+            }
+        }
+        // 3) Activities + member record
+        $this->db->execute("DELETE FROM fake_member_activities WHERE fake_member_id = ? AND webapp_id = ?", [$id, $wid]);
+        $this->db->execute("DELETE FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]);
+        Response::success(null, 'Gel&ouml;scht.');
+    }
+
+    /**
+     * v1.9: Cleanup all — delete all fake content for this webapp
+     */
+    public function deleteAll(): void
+    {
+        $wid = $this->wid();
+        // 1) All posts by fake members
+        $posts = $this->db->query("SELECT id FROM posts WHERE fake_member_id IS NOT NULL AND webapp_id = ?", [$wid]);
+        if ($posts) {
+            $pids = array_map(fn($p) => (int)$p->id, $posts);
+            $ph = implode(',', array_fill(0, count($pids), '?'));
+            $this->db->execute("DELETE FROM post_bookmarks WHERE post_id IN ({$ph})", $pids);
+            $this->db->execute("DELETE FROM comments WHERE post_id IN ({$ph})", $pids);
+            $this->db->execute("DELETE FROM likes WHERE post_id IN ({$ph})", $pids);
+            $this->db->execute("DELETE FROM posts WHERE fake_member_id IS NOT NULL AND webapp_id = ?", [$wid]);
+        }
+        // 2) Comments by fake members on other posts
+        $fakeIds = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ?", [$wid]);
+        if ($fakeIds) {
+            $ids = array_map(fn($f) => (int)$f->id, $fakeIds);
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $affectedPosts = $this->db->query("SELECT DISTINCT post_id FROM comments WHERE fake_member_id IN ({$ph})", $ids);
+            $this->db->execute("DELETE FROM comments WHERE fake_member_id IN ({$ph})", $ids);
+            if ($affectedPosts) {
+                foreach ($affectedPosts as $ap) {
+                    $this->db->execute("UPDATE posts SET comments_count = (SELECT COUNT(*) FROM comments WHERE post_id = ?) WHERE id = ?", [$ap->post_id, $ap->post_id]);
+                }
+            }
+        }
+        // 3) Activities + members
+        $this->db->execute("DELETE FROM fake_member_activities WHERE webapp_id = ?", [$wid]);
+        $this->db->execute("DELETE FROM fake_community_members WHERE webapp_id = ?", [$wid]);
+        Response::success(null, 'Alle gel&ouml;scht.');
+    }
+
     public function activities(): void { $wid = $this->wid(); $acts = $this->db->query("SELECT a.*, f.display_name, f.avatar_url FROM fake_member_activities a JOIN fake_community_members f ON f.id = a.fake_member_id WHERE a.webapp_id = ? ORDER BY a.created_at DESC LIMIT 50", [$wid]); Response::success(['activities' => $acts ?: []]); }
 
     private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Auth', 401); exit; } return $u; }
