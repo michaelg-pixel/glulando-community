@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v1.1
+ * glulando — Admin Generator & Wizard Routes v1.2
+ * v1.2: + Content V2 Pipeline (6-Step-System mit RAG, Self-Review, Preview)
  * v1.1: + Course Coach (flexibler KI-Coach)
  */
 
@@ -16,9 +17,20 @@ use Glulando\Controllers\LandingPageWizardController;
 use Glulando\Controllers\LandingPageBuilderController;
 use Glulando\Controllers\WebinarLandingGeneratorController;
 use Glulando\Controllers\TranscribeController;
+use Glulando\Controllers\ContentGeneratorV2Controller;
 
 return function ($r) {
-    // Content Generation
+    // ═══ Content V2 Pipeline (6-Step-System) ═══
+    $r->post('/content-v2/course/structure', [ContentGeneratorV2Controller::class, 'courseStructure']);
+    $r->post('/content-v2/course/lesson', [ContentGeneratorV2Controller::class, 'courseLesson']);
+    $r->post('/content-v2/course/render', [ContentGeneratorV2Controller::class, 'courseRender']);
+    $r->post('/content-v2/webinar/structure', [ContentGeneratorV2Controller::class, 'webinarStructure']);
+    $r->post('/content-v2/webinar/section', [ContentGeneratorV2Controller::class, 'webinarSection']);
+    $r->post('/content-v2/webinar/render', [ContentGeneratorV2Controller::class, 'webinarRender']);
+    $r->post('/content-v2/preview/action', [ContentGeneratorV2Controller::class, 'previewAction']);
+    $r->get('/content-v2/preview/{id}', [ContentGeneratorV2Controller::class, 'previewState']);
+
+    // ═══ Content Generation (V1) ═══
     $r->post('/generate/webinar', [ContentGeneratorController::class, 'generateWebinar']);
     $r->post('/generate/webinar-landing', [WebinarLandingGeneratorController::class, 'generate']);
     $r->post('/generate/course', [ContentGeneratorController::class, 'generateCourse']);
