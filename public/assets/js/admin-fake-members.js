@@ -1,12 +1,21 @@
 /**
- * admin-fake-members.js v2.0
+ * admin-fake-members.js v3.0
+ * v3.0: Edit-Modal (Bio, Name, Persona), Gruppen-Schutz-Badge
  * v2.0: Auto-batch generate to target count, unified UX
  */
 (function(){
 'use strict';
 var PERSONAS={motivator:{l:'Motivator',i:'&#128170;',c:'#22c55e'},questioner:{l:'Fragensteller',i:'&#10067;',c:'#3b82f6'},expert:{l:'Experte',i:'&#127891;',c:'#8b5cf6'},newbie:{l:'Neuling',i:'&#128075;',c:'#f59e0b'},storyteller:{l:'Erz&auml;hler',i:'&#128214;',c:'#ec4899'},challenger:{l:'Challenger',i:'&#127942;',c:'#ef4444'}};
-var ACTIVITY={low:'Niedrig',medium:'Mittel',high:'Hoch'};
 var COUNT_OPTIONS=[5,10,20,30,50,75,100,150,200];
+
+/* ─── Edit-Modal CSS ─── */
+var sty=document.createElement('style');sty.textContent=
+'.fm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;animation:fmFI .2s}'+
+'.fm-modal{background:var(--bg-card,#fff);border-radius:16px;width:100%;max-width:400px;padding:24px 20px 20px;position:relative;animation:fmSU .25s}'+
+'.fm-modal-close{position:absolute;top:10px;right:14px;background:none;border:none;font-size:20px;color:#94a3b8;cursor:pointer}'+
+'@keyframes fmFI{from{opacity:0}to{opacity:1}}@keyframes fmSU{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}'+
+'@media(max-width:480px){.fm-modal{max-width:100%;border-radius:12px;padding:20px 16px 16px}}';
+document.head.appendChild(sty);
 
 function tog(id,label,sub,checked){
  return '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border)"><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+label+'</div><div class="text-sm text-muted">'+sub+'</div></div><label style="position:relative;width:44px;height:24px;cursor:pointer;flex-shrink:0"><input type="checkbox" id="'+id+'" style="opacity:0;width:0;height:0"'+(checked?' checked':'')+'><span class="tog-bg" style="position:absolute;inset:0;background:'+(checked?'var(--primary)':'#ccc')+';border-radius:12px;transition:.3s"></span><span class="tog-dot" style="position:absolute;top:2px;left:'+(checked?'22px':'2px')+';width:20px;height:20px;background:#fff;border-radius:50%;transition:.3s;box-shadow:0 1px 3px rgba(0,0,0,.2)"></span></label></div>';
@@ -15,15 +24,45 @@ function tog(id,label,sub,checked){
 function memberCard(m){
  var p=PERSONAS[m.persona_type]||PERSONAS.motivator;
  var initials=H.esc((m.display_name||'??').substring(0,2));
- return '<div class="fm-card" data-id="'+m.id+'" style="padding:10px;border:1px solid var(--border);border-radius:10px;background:'+(m.is_active?'transparent':'rgba(0,0,0,.03)')+';opacity:'+(m.is_active?'1':'.5')+';display:flex;align-items:center;gap:8px">'+
+ return '<div class="fm-card" data-id="'+m.id+'" data-name="'+H.esc(m.display_name||'')+'" data-bio="'+H.esc(m.bio||'')+'" data-persona="'+H.esc(m.persona_type||'motivator')+'" style="padding:10px;border:1px solid var(--border);border-radius:10px;background:'+(m.is_active?'transparent':'rgba(0,0,0,.03)')+';opacity:'+(m.is_active?'1':'.5')+';display:flex;align-items:center;gap:8px;cursor:pointer;transition:box-shadow .2s" onmouseover="this.style.boxShadow=\'0 2px 8px rgba(0,0,0,.08)\'" onmouseout="this.style.boxShadow=\'none\'">'+
   '<img src="'+H.esc(m.avatar_url||'')+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0" onerror="this.outerHTML=\'<div style=\\\'width:36px;height:36px;border-radius:50%;background:'+p.c+';display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:13px;flex-shrink:0\\\'>'+initials+'</div>\'">'+
   '<div style="flex:1;min-width:0">'+
    '<div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+H.esc(m.display_name)+' <span style="font-size:10px;padding:1px 5px;border-radius:3px;background:'+p.c+'18;color:'+p.c+';font-weight:600;vertical-align:middle">'+p.l+'</span></div>'+
-   '<div class="text-sm text-muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+H.esc(m.bio||'')+'</div>'+
+   '<div class="text-sm text-muted" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">'+(m.bio?H.esc(m.bio):'<em style="color:#ccc">Keine Bio</em>')+'</div>'+
   '</div>'+
   '<button class="btn btn-ghost btn-sm fm-toggle" style="padding:2px 6px;font-size:12px" title="'+(m.is_active?'Deaktivieren':'Aktivieren')+'">'+(m.is_active?'&#9899;':'&#9898;')+'</button>'+
   '<button class="btn btn-ghost btn-sm fm-delete" style="padding:2px 6px;font-size:12px;color:#ef4444" title="L&ouml;schen">&#128465;</button>'+
  '</div>';
+}
+
+/* ═══ Edit-Modal ═══ */
+function openEditModal(card,wrap){
+ var id=card.dataset.id,name=card.dataset.name,bio=card.dataset.bio,persona=card.dataset.persona;
+ document.querySelector('.fm-overlay')?.remove();
+ var ov=document.createElement('div');ov.className='fm-overlay';
+ var pOpts=Object.entries(PERSONAS).map(function(e){return '<option value="'+e[0]+'"'+(e[0]===persona?' selected':'')+'>'+e[1].i+' '+e[1].l+'</option>';}).join('');
+ ov.innerHTML='<div class="fm-modal"><button class="fm-modal-close">&times;</button>'+
+  '<h3 style="margin:0 0 16px;font-size:16px">&#9998; Profil bearbeiten</h3>'+
+  '<div class="form-group" style="margin-bottom:12px"><label class="form-label">Name</label><input class="form-input" id="fm-edit-name" value="'+H.esc(name)+'" maxlength="100"></div>'+
+  '<div class="form-group" style="margin-bottom:12px"><label class="form-label">Persona</label><select class="form-input" id="fm-edit-persona">'+pOpts+'</select></div>'+
+  '<div class="form-group" style="margin-bottom:12px"><label class="form-label">Bio</label><textarea class="form-textarea" id="fm-edit-bio" rows="3" maxlength="500" placeholder="Kurze Bio..." style="resize:vertical">'+H.esc(bio)+'</textarea><div style="text-align:right;font-size:11px;color:var(--text-muted);margin-top:2px"><span id="fm-bio-cnt">'+(bio||'').length+'</span>/500</div></div>'+
+  '<div style="padding:8px 12px;background:rgba(59,130,246,.06);border:1px solid rgba(59,130,246,.15);border-radius:8px;font-size:12px;color:#3b82f6;margin-bottom:16px">&#128274; Fake Members k&ouml;nnen keine Gruppenanfragen senden oder privaten Gruppen beitreten.</div>'+
+  '<div style="display:flex;gap:8px"><button class="btn btn-primary" id="fm-edit-save" style="flex:1">Speichern</button><button class="btn btn-ghost" id="fm-edit-cancel">Abbrechen</button></div>'+
+ '</div>';
+ document.body.appendChild(ov);
+ ov.addEventListener('click',function(e){if(e.target===ov)ov.remove();});
+ ov.querySelector('.fm-modal-close').onclick=function(){ov.remove();};
+ ov.querySelector('#fm-edit-cancel').onclick=function(){ov.remove();};
+ ov.querySelector('#fm-edit-bio').addEventListener('input',function(){ov.querySelector('#fm-bio-cnt').textContent=this.value.length;});
+
+ ov.querySelector('#fm-edit-save').onclick=async function(){
+  var btn=this;btn.disabled=true;btn.textContent='...';
+  var payload={display_name:ov.querySelector('#fm-edit-name').value.trim(),bio:ov.querySelector('#fm-edit-bio').value,persona_type:ov.querySelector('#fm-edit-persona').value};
+  if(!payload.display_name){Toast.error('Name darf nicht leer sein');btn.disabled=false;btn.textContent='Speichern';return;}
+  var r=await API.patch('/admin/fake-members/'+id,payload);
+  if(r){Toast.success('Profil aktualisiert!');ov.remove();refreshMembers(wrap);}
+  else{btn.disabled=false;btn.textContent='Speichern';}
+ };
 }
 
 function injectSection(container){
@@ -43,8 +82,6 @@ function injectSection(container){
    '<div class="card-body">'+
     tog('fm-enabled','Fake Members aktivieren','KI-Phantom-Nutzer beleben deine Community automatisch',cfg.fake_members_enabled)+
     '<div id="fm-config" style="'+(cfg.fake_members_enabled?'':'display:none')+'">'+
-
-     // Anzahl + Generate
      '<div style="margin-top:14px"><label class="form-label">Wie viele Fake Members?</label>'+
      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
       '<select class="form-input" id="fm-count" style="max-width:160px">'+COUNT_OPTIONS.map(function(n){return '<option value="'+n+'"'+(n==(cfg.fake_members_count||5)?' selected':'')+'>'+n+' Members</option>';}).join('')+'</select>'+
@@ -52,20 +89,13 @@ function injectSection(container){
      '</div>'+
      '<div class="text-sm text-muted" style="margin-top:4px">Fehlende Profile werden automatisch per KI erstellt (10er Batches).</div>'+
      '</div>'+
-
-     // Progress
      '<div id="fm-progress" style="display:none;margin-top:12px">'+
       '<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span id="fm-prog-text">Generiere...</span><span id="fm-prog-pct">0%</span></div>'+
       '<div style="height:6px;background:var(--border);border-radius:3px;overflow:hidden"><div id="fm-prog-bar" style="height:100%;width:0%;background:var(--primary);border-radius:3px;transition:width .3s"></div></div>'+
      '</div>'+
-
-     // Auto-Retire
      '<div style="margin-top:12px">'+tog('fm-retire','Auto-R&uuml;ckzug','Reduziert Fakes automatisch wenn genug echte Members aktiv sind',cfg.fake_members_auto_retire)+'</div>'+
-
-     // Save
      '<button class="btn btn-ghost btn-sm" id="fm-save-cfg" style="margin-top:12px">Einstellungen speichern</button>'+
-
-     // Members Grid
+     '<div style="margin-top:14px;padding:10px 14px;background:rgba(59,130,246,.05);border:1px solid rgba(59,130,246,.12);border-radius:10px;font-size:13px;color:#3b82f6">&#128274; Fake Members k&ouml;nnen <strong>keine</strong> Gruppenanfragen beantworten oder privaten Gruppen beitreten. Klicke auf ein Profil, um Bio &amp; Details zu bearbeiten.</div>'+
      '<div id="fm-members" style="margin-top:16px">'+renderMemberList(members)+'</div>'+
     '</div>'+
    '</div></div>';
@@ -77,12 +107,11 @@ function injectSection(container){
 
 function renderMemberList(members){
  if(!members.length)return '<div class="text-sm text-muted" style="text-align:center;padding:20px">Noch keine Fake Members. Klicke &quot;Generieren &amp; Aktivieren&quot;.</div>';
- return '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span style="font-weight:600;font-size:14px">'+members.length+' Profile</span><button class="btn btn-ghost btn-sm" id="fm-delete-all" style="color:#ef4444;font-size:12px">Alle l&ouml;schen</button></div>'+
+ return '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span style="font-weight:600;font-size:14px">'+members.length+' Profile <span class="text-sm text-muted" style="font-weight:400">(Klick = bearbeiten)</span></span><button class="btn btn-ghost btn-sm" id="fm-delete-all" style="color:#ef4444;font-size:12px">Alle l&ouml;schen</button></div>'+
   '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:6px" id="fm-grid">'+members.map(memberCard).join('')+'</div>';
 }
 
 function bindEvents(wrap,currentTotal){
- // Toggle enable
  var enCb=wrap.querySelector('#fm-enabled');
  if(enCb)enCb.onchange=function(){
   var bg=enCb.parentElement.querySelector('.tog-bg'),dot=enCb.parentElement.querySelector('.tog-dot');
@@ -90,76 +119,40 @@ function bindEvents(wrap,currentTotal){
   if(dot)dot.style.left=enCb.checked?'22px':'2px';
   wrap.querySelector('#fm-config').style.display=enCb.checked?'':'none';
  };
- // Auto-retire toggle
  var retCb=wrap.querySelector('#fm-retire');
  if(retCb)retCb.onchange=function(){
   var bg=retCb.parentElement.querySelector('.tog-bg'),dot=retCb.parentElement.querySelector('.tog-dot');
   if(bg)bg.style.background=retCb.checked?'var(--primary)':'#ccc';
   if(dot)dot.style.left=retCb.checked?'22px':'2px';
  };
- // Save config (without generating)
  var saveBtn=wrap.querySelector('#fm-save-cfg');
  if(saveBtn)saveBtn.onclick=async function(){
   saveBtn.disabled=true;saveBtn.textContent='...';
-  await API.post('/admin/fake-members/config',{
-   fake_members_enabled:wrap.querySelector('#fm-enabled').checked?1:0,
-   fake_members_count:parseInt(wrap.querySelector('#fm-count').value)||5,
-   fake_members_auto_retire:wrap.querySelector('#fm-retire').checked?1:0
-  });
-  Toast.success('Einstellungen gespeichert!');
-  saveBtn.disabled=false;saveBtn.textContent='Einstellungen speichern';
+  await API.post('/admin/fake-members/config',{fake_members_enabled:wrap.querySelector('#fm-enabled').checked?1:0,fake_members_count:parseInt(wrap.querySelector('#fm-count').value)||5,fake_members_auto_retire:wrap.querySelector('#fm-retire').checked?1:0});
+  Toast.success('Einstellungen gespeichert!');saveBtn.disabled=false;saveBtn.textContent='Einstellungen speichern';
  };
-
- // Generate & Activate — auto-batch to target
  var genBtn=wrap.querySelector('#fm-generate');
  if(genBtn)genBtn.onclick=async function(){
   var target=parseInt(wrap.querySelector('#fm-count').value)||5;
   var needed=Math.max(0,target-currentTotal);
   if(needed===0){Toast.success('Bereits '+currentTotal+' Profile vorhanden!');return;}
-
-  // Save config first
-  await API.post('/admin/fake-members/config',{
-   fake_members_enabled:1,
-   fake_members_count:target,
-   fake_members_auto_retire:wrap.querySelector('#fm-retire').checked?1:0
-  });
-
+  await API.post('/admin/fake-members/config',{fake_members_enabled:1,fake_members_count:target,fake_members_auto_retire:wrap.querySelector('#fm-retire').checked?1:0});
   genBtn.disabled=true;
-  var prog=wrap.querySelector('#fm-progress');
-  var progText=wrap.querySelector('#fm-prog-text');
-  var progPct=wrap.querySelector('#fm-prog-pct');
-  var progBar=wrap.querySelector('#fm-prog-bar');
+  var prog=wrap.querySelector('#fm-progress'),progText=wrap.querySelector('#fm-prog-text'),progPct=wrap.querySelector('#fm-prog-pct'),progBar=wrap.querySelector('#fm-prog-bar');
   prog.style.display='block';
-
-  var created=0;
-  var batches=Math.ceil(needed/10);
+  var created=0,batches=Math.ceil(needed/10);
   for(var i=0;i<batches;i++){
    var batchSize=Math.min(10,needed-created);
    progText.textContent='Batch '+(i+1)+'/'+batches+' ('+batchSize+' Profile)...';
-   progPct.textContent=Math.round(created/needed*100)+'%';
-   progBar.style.width=Math.round(created/needed*100)+'%';
-
-   try{
-    var r=await API.post('/admin/fake-members/generate',{count:batchSize});
-    if(r?.created?.length)created+=r.created.length;
-   }catch(e){
-    progText.textContent='Fehler bei Batch '+(i+1)+' — weiter...';
-    await new Promise(function(r){setTimeout(r,1000);});
-   }
-   // Small delay between batches
+   progPct.textContent=Math.round(created/needed*100)+'%';progBar.style.width=Math.round(created/needed*100)+'%';
+   try{var r=await API.post('/admin/fake-members/generate',{count:batchSize});if(r?.created?.length)created+=r.created.length;}
+   catch(e){progText.textContent='Fehler bei Batch '+(i+1)+' \u2014 weiter...';await new Promise(function(r){setTimeout(r,1000);});}
    if(i<batches-1)await new Promise(function(r){setTimeout(r,500);});
   }
-
-  progPct.textContent='100%';
-  progBar.style.width='100%';
-  progText.textContent='&#10003; '+created+' neue Profile erstellt!';
-  Toast.success(created+' Fake Members generiert!');
-  genBtn.disabled=false;
-  currentTotal+=created;
-  refreshMembers(wrap);
-  setTimeout(function(){prog.style.display='none';},4000);
+  progPct.textContent='100%';progBar.style.width='100%';progText.textContent='\u2713 '+created+' neue Profile erstellt!';
+  Toast.success(created+' Fake Members generiert!');genBtn.disabled=false;currentTotal+=created;
+  refreshMembers(wrap);setTimeout(function(){prog.style.display='none';},4000);
  };
-
  bindCardEvents(wrap);
 }
 
@@ -168,25 +161,24 @@ function bindCardEvents(wrap){
  if(grid)grid.onclick=async function(e){
   var togBtn=e.target.closest('.fm-toggle');
   var delBtn=e.target.closest('.fm-delete');
-  if(!togBtn&&!delBtn)return;
   var card=e.target.closest('.fm-card');
   if(!card)return;
   var id=card.dataset.id;
-  if(togBtn){await API.patch('/admin/fake-members/'+id+'/toggle');refreshMembers(wrap);}
-  if(delBtn){if(!confirm('Profil l\u00f6schen?'))return;await API.delete('/admin/fake-members/'+id);refreshMembers(wrap);}
+  if(togBtn){e.stopPropagation();await API.patch('/admin/fake-members/'+id+'/toggle');refreshMembers(wrap);return;}
+  if(delBtn){e.stopPropagation();if(!confirm('Profil l\u00f6schen?'))return;await API.delete('/admin/fake-members/'+id);refreshMembers(wrap);return;}
+  // Klick auf Card = Edit-Modal
+  openEditModal(card,wrap);
  };
  var delAll=wrap.querySelector('#fm-delete-all');
  if(delAll)delAll.onclick=async function(){
-  if(!confirm('ALLE Fake-Profile l\u00f6schen? Das kann nicht r\u00fcckg\u00e4ngig gemacht werden.'))return;
+  if(!confirm('ALLE Fake-Profile l\u00f6schen?'))return;
   delAll.disabled=true;delAll.textContent='L\u00f6sche...';
-  await API.post('/admin/fake-members/delete-all');
-  refreshMembers(wrap);
+  await API.post('/admin/fake-members/delete-all');refreshMembers(wrap);
  };
 }
 
 async function refreshMembers(wrap){
- var r=await API.get('/admin/fake-members');
- if(!r)return;
+ var r=await API.get('/admin/fake-members');if(!r)return;
  var members=r.members||[];
  var mDiv=wrap.querySelector('#fm-members');
  if(mDiv){mDiv.innerHTML=renderMemberList(members);bindCardEvents(wrap);}
@@ -194,7 +186,6 @@ async function refreshMembers(wrap){
  if(stats)stats.innerHTML=(r.active||0)+'/'+(r.total||0)+' aktiv &middot; '+(r.activities_7d||0)+' Aktionen (7T)';
 }
 
-// Poll for autopost page
 setInterval(function(){
  if(!document.querySelector('#ap-save')||document.querySelector('#fm-section'))return;
  var container=document.querySelector('#ap-save').closest('[data-page]')||document.querySelector('#ap-save').closest('.page-content')||document.querySelector('#ap-save').parentElement;
