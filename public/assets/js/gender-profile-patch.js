@@ -1,23 +1,22 @@
 /**
- * gender-profile-patch.js v1.0
- * Injiziert ein Gender-Dropdown in Member-Settings (/settings)
- * und Admin-Settings (/admin/settings).
- * Speichert via PATCH /users/me { gender: 'male'|'female'|'diverse'|'' }
+ * gender-profile-patch.js v1.1
+ * v1.1: FIX — Active cleanup on route change, prevent ghost injection on other pages
+ * Injiziert Gender-Dropdown in /settings und /admin/settings
  */
 (function () {
 
     var GENDER_OPTIONS = [
         { value: '',        label: 'Keine Angabe' },
-        { value: 'male',    label: 'Männlich' },
+        { value: 'male',    label: 'M\u00e4nnlich' },
         { value: 'female',  label: 'Weiblich' },
-        { value: 'diverse', label: 'Divers / Non-binär' },
+        { value: 'diverse', label: 'Divers / Non-bin\u00e4r' },
     ];
 
     var _injected = false;
 
     function isTargetPage() {
         var p = location.pathname;
-        return p === '/settings' || p === '/admin/settings' || p.startsWith('/admin/settings');
+        return p === '/settings' || p === '/admin/settings';
     }
 
     function buildWidget(currentGender) {
@@ -51,17 +50,16 @@
         if (_injected) return;
         if (!isTargetPage()) return;
 
-        var container = document.querySelector(
-            '.card-body, .settings-content, [data-page="settings"], .page-content'
-        );
+        var container = document.querySelector('[data-page="settings"]') || document.querySelector('.page-content');
         if (!container) return;
+        var target = container.querySelector('.card-body, .card');
+        if (!target) return;
 
         _injected = true;
         var currentGender = State?.user?.gender || '';
         var widget = buildWidget(currentGender);
 
-        // Vor der ersten Card einfuegen
-        var firstCard = container.closest('.card');
+        var firstCard = target.closest('.card');
         if (firstCard && firstCard.parentNode) {
             firstCard.parentNode.insertBefore(widget, firstCard);
         } else {
@@ -71,19 +69,23 @@
         document.getElementById('gl-gender-save').addEventListener('click', saveGender);
     }
 
+    function cleanup() {
+        var el = document.getElementById('gl-gender-section');
+        if (el) el.remove();
+        _injected = false;
+    }
+
     async function saveGender() {
         var sel = document.getElementById('gl-gender-select');
-        var status = document.getElementById('gl-gender-status');
         var btn = document.getElementById('gl-gender-save');
         if (!sel) return;
 
-        var val = sel.value; // '' | 'male' | 'female' | 'diverse'
+        var val = sel.value;
         btn.disabled = true;
         try {
             var res = await API.patch('/users/me', { gender: val });
             if (res?.user) {
                 if (State.user) State.user.gender = res.user.gender;
-                if (status) { status.style.display = 'inline'; setTimeout(function () { status.style.display = 'none'; }, 2500); }
                 if (typeof Toast !== 'undefined') Toast.success('Gespeichert');
             } else {
                 if (typeof Toast !== 'undefined') Toast.error('Speichern fehlgeschlagen');
@@ -94,16 +96,12 @@
         btn.disabled = false;
     }
 
-    // Polling-basierte Erkennung (SPA-Router)
-    var _last = '';
     setInterval(function () {
-        var cur = location.pathname;
-        if (cur !== _last) {
-            _last = cur;
-            _injected = false;
-        }
-        if (isTargetPage() && !_injected) {
-            setTimeout(inject, 400);
+        if (isTargetPage()) {
+            if (!_injected) setTimeout(inject, 400);
+        } else {
+            // Active cleanup: remove element when navigating away
+            if (_injected || document.getElementById('gl-gender-section')) cleanup();
         }
     }, 500);
 
