@@ -1,6 +1,6 @@
 /**
- * member-profile-click.js v1.1 — Avatar-Klick auf Dashboard oeffnet Profil-Popup
- * v1.1: Skip virtual fake member IDs (>= 900000)
+ * member-profile-click.js v1.2 — Avatar-Klick auf Dashboard oeffnet Profil-Popup
+ * v1.2: FIX — Allow fake member IDs (>= 900000), backend handles them now
  */
 (function(){
 var bound=false;
@@ -29,8 +29,6 @@ function bindClicks(){
   }
 
   if(uid){
-   // v1.1: Skip fake member virtual IDs
-   if(parseInt(uid)>=900000)return;
    e.preventDefault();
    e.stopPropagation();
    showMemberProfile(uid);
