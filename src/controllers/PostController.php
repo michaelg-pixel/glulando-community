@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Post Controller v3.3
+ * glulando.de — Post Controller v3.4
+ * v3.4: Fake Member support — COALESCE display_name_override, avatar_url_override
  * v3.3: show() returns media_url/media_type in comments
  * v3.2: feed() excludes chat_room_id posts (Gruppen-Feed Separation)
  * v3.1: Cross-Community Feed — webapp_id param in feed() + create()
@@ -48,7 +49,7 @@ class PostController
 
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts p WHERE {$where}", $binds);
         $posts = $this->db->query(
-            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE {$where} ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?",
+            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, p.fake_member_id, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE {$where} ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?",
             array_merge($binds, [$limit, $offset])
         );
 
@@ -128,7 +129,7 @@ class PostController
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit;
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ?", [$user->sub, $webapp->id]);
-        $posts = $this->db->query("SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? ORDER BY pb.created_at DESC LIMIT ? OFFSET ?", [$user->sub, $webapp->id, $limit, $offset]);
+        $posts = $this->db->query("SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, p.fake_member_id, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? ORDER BY pb.created_at DESC LIMIT ? OFFSET ?", [$user->sub, $webapp->id, $limit, $offset]);
         $items = array_map(fn($p) => array_merge($this->formatPost($p, $user->sub, null, []), ['bookmarked_by_me' => true]), $posts);
         Response::success(['posts' => $items, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]);
     }
@@ -156,7 +157,7 @@ class PostController
         try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) { error_log("Post #{$postId} credit: " . $e->getMessage()); }
         try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content); } catch (\Throwable $e) {}
         try { if ($spaceId && !empty($content)) (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub); } catch (\Throwable $e) {}
-        $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
+        $post = $this->db->queryOne("SELECT p.*, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
         Response::success(['post' => $this->formatPost($post, $user->sub, null, []), 'credits_used' => $creditsUsed], 'Post erstellt', 201);
     }
 
@@ -164,7 +165,7 @@ class PostController
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $postId = (int) ($params['id'] ?? 0);
-        $post = $this->db->queryOne("SELECT p.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
+        $post = $this->db->queryOne("SELECT p.*, p.fake_member_id, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
         if (!$post) Response::error('Post nicht gefunden.', 404);
         if ((int)$post->webapp_id !== (int)$webapp->id) {
             $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]);
@@ -174,8 +175,7 @@ class PostController
         $counts = [];
         $rows = $this->db->query("SELECT reaction_type, COUNT(*) as cnt FROM likes WHERE post_id = ? GROUP BY reaction_type", [$postId]);
         foreach ($rows as $r) $counts[$r->reaction_type] = (int) $r->cnt;
-        // v3.3: + media_url, media_type in Kommentaren
-        $comments = $this->db->query("SELECT c.id, c.user_id, c.parent_id, c.content, c.media_url, c.media_type, c.created_at, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.created_at ASC", [$postId]);
+        $comments = $this->db->query("SELECT c.id, c.user_id, c.parent_id, c.content, c.media_url, c.media_type, c.created_at, c.fake_member_id, COALESCE(c.display_name_override, u.name) as author_name, COALESCE(c.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN c.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.created_at ASC", [$postId]);
         $commentItems = array_map(fn($c) => ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'media_url' => $c->media_url ?? null, 'media_type' => $c->media_type ?? 'none', 'is_mine' => (int) $c->user_id === (int) $user->sub, 'author' => ['id' => $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role], 'created_at' => $c->created_at], $comments);
         $postData = $this->formatPost($post, $user->sub, $myLike->reaction_type ?? null, $counts);
         $bm = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]);
@@ -227,7 +227,7 @@ class PostController
 
     private function formatPost(object $post, int $currentUserId, ?string $myReaction, array $reactionCounts): array
     {
-        return ['id' => $post->id, 'content' => $post->content, 'media_url' => $post->media_url, 'media_type' => $post->media_type, 'image_url' => $post->image_url ?? null, 'likes_count' => (int) $post->likes_count, 'comments_count' => (int) $post->comments_count, 'is_pinned' => (bool) ($post->is_pinned ?? 0), 'liked_by_me' => $myReaction !== null, 'my_reaction' => $myReaction, 'reaction_counts' => $reactionCounts, 'is_mine' => (int) $post->user_id === $currentUserId, 'author' => ['id' => $post->user_id, 'name' => $post->author_name, 'avatar' => $post->author_avatar ?? null, 'role' => $post->author_role], 'created_at' => $post->created_at];
+        return ['id' => $post->id, 'content' => $post->content, 'media_url' => $post->media_url, 'media_type' => $post->media_type, 'image_url' => $post->image_url ?? null, 'likes_count' => (int) $post->likes_count, 'comments_count' => (int) $post->comments_count, 'is_pinned' => (bool) ($post->is_pinned ?? 0), 'liked_by_me' => $myReaction !== null, 'my_reaction' => $myReaction, 'reaction_counts' => $reactionCounts, 'is_mine' => (int) $post->user_id === $currentUserId, 'fake_member_id' => $post->fake_member_id ?? null, 'author' => ['id' => $post->user_id, 'name' => $post->author_name, 'avatar' => $post->author_avatar ?? null, 'role' => $post->author_role], 'created_at' => $post->created_at];
     }
 
     private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
