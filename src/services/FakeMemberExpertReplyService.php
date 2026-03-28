@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v1.0
- * Matches unanswered questions to fake members with relevant expertise.
- * Expert/motivator/storyteller members jump in when their bio/interests match.
+ * glulando.de — FakeMemberExpertReplyService v1.1
+ * v1.1: STRICT duplicate guard — expert can't comment if already on same post
+ * v1.0: Matches questions to experts by bio/interests
  */
 namespace Glulando\Services;
 
@@ -11,11 +11,9 @@ use Glulando\Core\Database;
 class FakeMemberExpertReplyService
 {
     private Database $db;
-    private const QUESTION_WORDS = ['tool','tools','strategie','strategien','empfehl','tipp','tipps','methode','software','app','plattform','anbieter','kurs','buch','ressource','programm','anleitung','workflow','technik','trick','hack','erfahrung','vorgehen','wie macht','wie geht','wie kann','welche','was nutzt','was verwendet','womit','kennt jemand','hat jemand'];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** Called from minutely cron — find questions, match experts, reply */
     public function handleExpertReplies(int $wid): int
     {
         $members = $this->db->query(
@@ -25,11 +23,9 @@ class FakeMemberExpertReplyService
         );
         if (empty($members)) return 0;
 
-        // Find recent comments with questions that lack expert replies
         $questions = $this->db->query(
             "SELECT c.id, c.post_id, c.content, c.fake_member_id as asker_fm_id,
-                    COALESCE(c.display_name_override, u.name) as asker_name,
-                    p.content as post_content
+                    COALESCE(c.display_name_override, u.name) as asker_name
              FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id
              WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR)
                AND c.created_at <= DATE_SUB(NOW(), INTERVAL 5 MINUTE)
@@ -43,11 +39,8 @@ class FakeMemberExpertReplyService
         $replied = 0;
 
         foreach ($questions as $q) {
-            // Skip if already has a fake-member reply
-            $hasReply = $this->db->queryOne(
-                "SELECT id FROM comments WHERE post_id = ? AND parent_id = ? AND fake_member_id IS NOT NULL",
-                [$q->post_id, $q->id]
-            );
+            // Skip if this comment already has a fake-member reply
+            $hasReply = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND parent_id = ? AND fake_member_id IS NOT NULL", [$q->post_id, $q->id]);
             if ($hasReply) continue;
 
             // Check post comment limit
@@ -55,52 +48,50 @@ class FakeMemberExpertReplyService
             $maxC = ($q->post_id % 5) + 2;
             if (($post->comments_count ?? 0) >= $maxC + 1) continue;
 
-            // Find best matching expert
-            $expert = $this->findMatchingExpert($q->content, $members, (int)($q->asker_fm_id ?? 0));
+            $expert = $this->findMatchingExpert($q->content, $q->post_id, $members, (int)($q->asker_fm_id ?? 0));
             if (!$expert) continue;
 
-            // Cooldown — expert must not have posted in last 10 min
             if ($expert->last_activity_at && (time() - strtotime($expert->last_activity_at)) < 600) continue;
 
-            // Generate expert reply
             $reply = $this->generateExpertReply($wid, $expert, $q);
             if (!$reply) continue;
 
-            $this->db->insert(
-                "INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())",
-                [$q->post_id, $adminId, $q->id, $reply, $expert->id, $expert->display_name, $expert->avatar_url]
-            );
+            // v1.1: Final duplicate guard before INSERT
+            $dup = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$q->post_id, $expert->id]);
+            if ($dup) continue;
+
+            $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$q->post_id, $adminId, $q->id, $reply, $expert->id, $expert->display_name, $expert->avatar_url]);
             $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$q->post_id]);
             $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$expert->id]);
             $this->db->insert("INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at) VALUES (?, ?, 'comment', ?, ?, NOW())", [$wid, $expert->id, $q->post_id, mb_substr($reply, 0, 200)]);
             $replied++;
-            if ($replied >= 2) break; // max 2 expert replies per cron run
+            if ($replied >= 2) break;
         }
         return $replied;
     }
 
-    /** Score each expert by keyword overlap with the question */
-    private function findMatchingExpert(string $question, array $members, int $excludeFmId): ?object
+    /**
+     * v1.1: Also exclude experts who already commented on this post
+     */
+    private function findMatchingExpert(string $question, int $postId, array $members, int $excludeFmId): ?object
     {
         $qLower = mb_strtolower($question);
         $qWords = preg_split('/[\s,;.!?]+/', $qLower);
 
         $scored = [];
         foreach ($members as $m) {
-            if ((int)$m->id === $excludeFmId) continue; // don't reply to yourself
+            if ((int)$m->id === $excludeFmId) continue;
+            // v1.1: Skip if already commented on this post
+            $already = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $m->id]);
+            if ($already) continue;
+
             $pool = mb_strtolower($m->bio . ' ' . $m->interests);
             $score = 0;
-            foreach ($qWords as $w) {
-                if (mb_strlen($w) < 3) continue;
-                if (str_contains($pool, $w)) $score += 2;
-            }
-            // Bonus for expert persona
+            foreach ($qWords as $w) { if (mb_strlen($w) < 3) continue; if (str_contains($pool, $w)) $score += 2; }
             if ($m->persona_type === 'expert') $score += 3;
             if ($score >= 4) $scored[] = ['member' => $m, 'score' => $score];
         }
         if (empty($scored)) return null;
-
-        // Pick best match (with slight randomness)
         usort($scored, fn($a, $b) => $b['score'] - $a['score']);
         $top = array_slice($scored, 0, min(3, count($scored)));
         return $top[array_rand($top)]['member'];
@@ -108,28 +99,11 @@ class FakeMemberExpertReplyService
 
     private function generateExpertReply(int $wid, object $expert, object $question): ?string
     {
-        $persona = match ($expert->persona_type) {
-            'expert' => 'Du bist Experte und gibst KONKRETE Tipps mit Tool-Namen und Beispielen.',
-            'motivator' => 'Du teilst eigene Erfahrungen und ermutigst mit konkreten Empfehlungen.',
-            'storyteller' => 'Du erzaehlst kurz von deiner Erfahrung mit dem Thema.',
-            default => 'Du gibst hilfreiche Tipps.'
-        };
-
-        $sys = "Du bist {$expert->display_name}, Community-Mitglied (kein Bot)."
-            . "\n{$persona}\nBIO: {$expert->bio}\nINTERESSEN: {$expert->interests}"
-            . (!empty($expert->writing_style) ? "\nSCHREIBSTIL: {$expert->writing_style}" : '')
-            . "\n\nJemand hat eine Frage gestellt die zu deinem Fachwissen passt. Antworte hilfreich."
-            . "\n\nREGELN:"
-            . "\n- 1-3 Saetze. Nenne KONKRETE Tools/Strategien/Namen."
-            . "\n- Schreibe wie ein echter Mensch, nicht wie ein Berater."
-            . "\n- Beispiel: 'Ich nutz dafuer Canva und CapCut — mega einfach!' oder 'Probier mal Notion, das hat bei mir alles veraendert.'"
-            . "\n- KEIN 'Hey [Name]!' am Anfang. Direkt einsteigen."
-            . "\n- Du-Form. NUR den Antwort-Text.";
-
+        $persona = match ($expert->persona_type) { 'expert' => 'Du bist Experte und gibst KONKRETE Tipps mit Tool-Namen.', 'motivator' => 'Du teilst Erfahrungen und ermutigst konkret.', 'storyteller' => 'Du erzaehlst kurz von deiner Erfahrung.', default => 'Du gibst hilfreiche Tipps.' };
+        $sys = "Du bist {$expert->display_name}, Community-Mitglied (kein Bot).\n{$persona}\nBIO: {$expert->bio}\nINTERESSEN: {$expert->interests}" . (!empty($expert->writing_style) ? "\nSCHREIBSTIL: {$expert->writing_style}" : '') . "\n\nJemand hat eine Frage die zu deinem Fachwissen passt.\nREGELN: 1-3 Saetze. KONKRETE Tools/Namen. Wie ein Mensch. KEIN 'Hey Name!' am Anfang. Du-Form. NUR Antwort-Text.";
         try {
-            $ai = new AiService();
-            $model = $ai->resolveModel($wid, 'coaching');
-            $r = $ai->chat($sys, [['role' => 'user', 'content' => "{$question->asker_name} fragt: \"{$question->content}\"\n\nDeine Antwort als Experte:"]], $model, $wid, 0.9, 200);
+            $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
+            $r = $ai->chat($sys, [['role' => 'user', 'content' => "{$question->asker_name} fragt: \"{$question->content}\"\n\nDeine Antwort:"]], $model, $wid, 0.9, 200);
             $reply = trim($r['content'] ?? '');
             return !empty($reply) ? $reply : null;
         } catch (\Throwable $e) { return null; }
