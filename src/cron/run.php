@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Cron Runner v3.6
+ * glulando.de — Cron Runner v3.7
+ * v3.7: + ContentMetricsCollector (daily) + PerformanceLearningService (weekly)
  * v3.6: FakeMember activity → minutely (natural timestamps), maintenance → hourly
- * v3.5: FakeMember seeded stat in log output
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -91,6 +91,7 @@ if ($mode === 'daily') {
     cleanupTelephonyData($db);
     runFunnelAnalysis();
     runContentRecommendations();
+    runContentMetricsCollector(); // v3.7: Echte Nutzungsmetriken sammeln
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
@@ -115,10 +116,35 @@ if ($mode === 'daily') {
 if ($mode === 'weekly') {
     syncStripePayoutFees($db);
     runWeeklyReports();
+    runPerformanceLearning(); // v3.7: Gewinner-Muster in Qdrant indexieren
 }
 echo "  Fertig.\n";
 
 // ═══ Funktionen ═══
+
+/** v3.7: Sammelt echte Nutzungsmetriken fuer alle Content-Typen */
+function runContentMetricsCollector(): void
+{
+    try {
+        $svc = new \Glulando\Services\ContentMetricsCollector();
+        $stats = $svc->run();
+        echo "  Content-Metriken: {$stats['updated']} aktualisiert, {$stats['tracked_new']} neu getrackt, {$stats['skipped']} uebersprungen\n";
+    } catch (\Throwable $e) {
+        echo "  Content-Metriken Error: " . $e->getMessage() . "\n";
+    }
+}
+
+/** v3.7: Lernt aus Ergebnissen und indexiert Gewinner-Muster in Qdrant */
+function runPerformanceLearning(): void
+{
+    try {
+        $svc = new \Glulando\Services\PerformanceLearningService();
+        $stats = $svc->run();
+        echo "  Performance-Learning: {$stats['patterns_found']} Muster, {$stats['indexed']} indexiert, {$stats['insights_updated']} Insights\n";
+    } catch (\Throwable $e) {
+        echo "  Performance-Learning Error: " . $e->getMessage() . "\n";
+    }
+}
 
 function runCommunityAutoPost(): void
 {
