@@ -1,12 +1,13 @@
 /**
- * admin-fake-members.js v1.1
+ * admin-fake-members.js v1.2
+ * v1.2: Dropdown bis 200, Batch-Generate (10er Schritte)
  * v1.1: FIX — No Router.add override, use polling instead
- * Community Seeding — Fake Member Management on AutoPost page
  */
 (function(){
 'use strict';
 var PERSONAS={motivator:{l:'Motivator',i:'&#128170;',c:'#22c55e'},questioner:{l:'Fragensteller',i:'&#10067;',c:'#3b82f6'},expert:{l:'Experte',i:'&#127891;',c:'#8b5cf6'},newbie:{l:'Neuling',i:'&#128075;',c:'#f59e0b'},storyteller:{l:'Erz&auml;hler',i:'&#128214;',c:'#ec4899'},challenger:{l:'Challenger',i:'&#127942;',c:'#ef4444'}};
 var ACTIVITY={low:'Niedrig',medium:'Mittel',high:'Hoch'};
+var COUNT_OPTIONS=[3,5,10,15,20,30,50,75,100,150,200];
 
 function tog(id,label,sub,checked){
  return '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border)"><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+label+'</div><div class="text-sm text-muted">'+sub+'</div></div><label style="position:relative;width:44px;height:24px;cursor:pointer;flex-shrink:0"><input type="checkbox" id="'+id+'" style="opacity:0;width:0;height:0"'+(checked?' checked':'')+'><span class="tog-bg" style="position:absolute;inset:0;background:'+(checked?'var(--primary)':'#ccc')+';border-radius:12px;transition:.3s"></span><span class="tog-dot" style="position:absolute;top:2px;left:'+(checked?'22px':'2px')+';width:20px;height:20px;background:#fff;border-radius:50%;transition:.3s;box-shadow:0 1px 3px rgba(0,0,0,.2)"></span></label></div>';
@@ -42,14 +43,15 @@ function injectSection(container){
    '<div class="card-body">'+
     tog('fm-enabled','Fake Members aktivieren','KI-gesteuerte Phantom-Nutzer beleben die Community',cfg.fake_members_enabled)+
     '<div id="fm-config" style="'+(cfg.fake_members_enabled?'':'display:none')+'">'+
-     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px">'+
-      '<div class="form-group"><label class="form-label">Anzahl aktiver Members</label><select class="form-input" id="fm-count">'+[3,5,8,10,15,20].map(function(n){return '<option value="'+n+'"'+(n==(cfg.fake_members_count||5)?' selected':'')+'>'+n+' Members</option>';}).join('')+'</select></div>'+
-      '<div class="form-group"><label class="form-label">&nbsp;</label><button class="btn btn-primary btn-sm" id="fm-generate" style="width:100%;margin-top:2px">KI-Profile generieren</button></div>'+
+     '<div style="display:grid;grid-template-columns:1fr auto;gap:12px;margin-top:14px">'+
+      '<div class="form-group"><label class="form-label">Anzahl aktiver Members</label><select class="form-input" id="fm-count">'+COUNT_OPTIONS.map(function(n){return '<option value="'+n+'"'+(n==(cfg.fake_members_count||5)?' selected':'')+'>'+n+' Members</option>';}).join('')+'</select></div>'+
+      '<div class="form-group"><label class="form-label">Generieren</label><div style="display:flex;gap:6px"><input type="number" class="form-input" id="fm-gen-count" value="10" min="1" max="10" style="width:60px"><button class="btn btn-primary btn-sm" id="fm-generate" style="white-space:nowrap">KI generieren</button></div></div>'+
      '</div>'+
      tog('fm-retire','Auto-R&uuml;ckzug','Bei gen&uuml;gend echten Members automatisch reduzieren',cfg.fake_members_auto_retire)+
      '<button class="btn btn-primary btn-sm" id="fm-save-cfg" style="margin-top:12px">Einstellungen speichern</button>'+
+     '<div id="fm-progress" style="display:none;margin-top:12px;padding:10px;background:rgba(34,197,94,.08);border-radius:8px;font-size:13px"></div>'+
      '<div id="fm-members" style="margin-top:16px">'+
-      (members.length?'<div style="font-weight:600;font-size:14px;margin-bottom:10px">'+members.length+' Profile</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px" id="fm-grid">'+members.map(memberCard).join('')+'</div>':'<div class="text-sm text-muted" style="text-align:center;padding:24px">Noch keine Fake Members. Klicke &quot;KI-Profile generieren&quot; um zu starten.</div>')+
+      (members.length?'<div style="font-weight:600;font-size:14px;margin-bottom:10px">'+members.length+' Profile</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px" id="fm-grid">'+members.map(memberCard).join('')+'</div>':'<div class="text-sm text-muted" style="text-align:center;padding:24px">Noch keine Fake Members. Klicke &quot;KI generieren&quot; um zu starten.</div>')+
      '</div>'+
     '</div>'+
    '</div></div>';
@@ -85,13 +87,19 @@ function bindEvents(wrap){
  };
  var genBtn=wrap.querySelector('#fm-generate');
  if(genBtn)genBtn.onclick=async function(){
-  var count=parseInt(wrap.querySelector('#fm-count').value)||5;
+  var count=Math.min(10,Math.max(1,parseInt(wrap.querySelector('#fm-gen-count').value)||10));
   genBtn.disabled=true;genBtn.innerHTML='&#9889; KI generiert...';
+  var prog=wrap.querySelector('#fm-progress');
+  if(prog){prog.style.display='block';prog.textContent='Generiere '+count+' Profile...';}
   var r=await API.post('/admin/fake-members/generate',{count:count});
-  genBtn.disabled=false;genBtn.textContent='KI-Profile generieren';
+  genBtn.disabled=false;genBtn.textContent='KI generieren';
   if(r?.created?.length){
+   if(prog)prog.innerHTML='&#10003; '+r.count+' Profile erstellt!';
    Toast.success(r.count+' Profile erstellt!');
    refreshMembers(wrap);
+   setTimeout(function(){if(prog)prog.style.display='none';},3000);
+  } else {
+   if(prog){prog.innerHTML='&#10060; Fehler bei der Generierung';setTimeout(function(){prog.style.display='none';},3000);}
   }
  };
  bindCardEvents(wrap);
@@ -135,18 +143,15 @@ async function refreshMembers(wrap){
  bindCardEvents(wrap);
 }
 
-// v1.1 FIX: Poll for autopost page instead of Router.add (which would override)
 var _fmPoll=setInterval(function(){
  var path=location.hash.replace('#','');
  if(path!=='/admin/community-autopost'){return;}
  var saveBtn=document.querySelector('#ap-save');
  if(!saveBtn)return;
  if(document.querySelector('#fm-section'))return;
- // Find container — parent of the save button's card
  var container=saveBtn.closest('[data-page]')||saveBtn.parentElement;
  if(container)injectSection(container);
 },800);
-// Cleanup on navigation away
 window.addEventListener('hashchange',function(){
  if(!location.hash.includes('/admin/community-autopost')){
   var s=document.querySelector('#fm-section');
