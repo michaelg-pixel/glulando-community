@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v2.0
- * v2.0: Better avatars — 70% real faces, 8 DiceBear styles, no initials
- * v1.9: destroy/deleteAll cleanup posts, comments, likes, bookmarks
+ * glulando.de — Fake Community Members Controller v2.1
+ * v2.1: Natural avatar mix — 60% faces, 25% DiceBear, 15% initials
+ * v2.0: Better avatars, refreshAvatars endpoint, gender detection
  */
 namespace Glulando\Controllers;
 
@@ -15,22 +15,34 @@ class FakeMemberController
 {
     private Database $db;
     private static array $DICEBEAR_STYLES = ['notionists-neutral','avataaars-neutral','glass','personas','adventurer-neutral','big-smile','lorelei-neutral','micah'];
+    private static array $COLORS = ['0ea5e9','6366f1','8b5cf6','ec4899','f59e0b','22c55e','14b8a6','ef4444','3b82f6','a855f7','06b6d4','d946ef','f97316','84cc16','10b981'];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
+    /** v2.1: 60% faces, 25% DiceBear, 15% initials */
     private function generateAvatar(string $name, string $gender = 'male', array $usedPortraits = []): string
     {
-        $folder = ($gender === 'female') ? 'women' : 'men';
-        $available = array_diff(range(0, 99), $usedPortraits[$folder] ?? []);
-        // 70% real faces if available
-        if (!empty($available) && rand(1, 100) <= 70) {
-            $num = $available[array_rand($available)];
-            return "https://randomuser.me/api/portraits/{$folder}/{$num}.jpg";
+        $roll = rand(1, 100);
+        // 60% real faces
+        if ($roll <= 60) {
+            $folder = ($gender === 'female') ? 'women' : 'men';
+            $available = array_diff(range(0, 99), $usedPortraits[$folder] ?? []);
+            if (!empty($available)) {
+                $num = $available[array_rand($available)];
+                return "https://randomuser.me/api/portraits/{$folder}/{$num}.jpg";
+            }
         }
-        // 30% DiceBear (8 diverse styles)
-        $style = self::$DICEBEAR_STYLES[array_rand(self::$DICEBEAR_STYLES)];
-        $seed = urlencode($name . '-' . rand(1000, 9999));
-        return "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128";
+        // 25% DiceBear (various styles)
+        if ($roll <= 85) {
+            $style = self::$DICEBEAR_STYLES[array_rand(self::$DICEBEAR_STYLES)];
+            $seed = urlencode($name . '-' . rand(1000, 9999));
+            return "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128";
+        }
+        // 15% Initialen (verschiedene Farben)
+        $bg = self::$COLORS[array_rand(self::$COLORS)];
+        $short = explode(' ', $name);
+        $initials = mb_substr($short[0], 0, 1) . (isset($short[1]) ? mb_substr($short[1], 0, 1) : '');
+        return 'https://ui-avatars.com/api/?name=' . urlencode($initials) . '&background=' . $bg . '&color=fff&size=128&bold=true&format=svg';
     }
 
     private function getUsedPortraits(int $wid): array
@@ -43,14 +55,12 @@ class FakeMemberController
         return $used;
     }
 
-    /** POST /api/v1/admin/fake-members/refresh-avatars — regenerate all avatars */
     public function refreshAvatars(): void
     {
         $wid = $this->wid();
-        $members = $this->db->query("SELECT id, display_name, persona_type FROM fake_community_members WHERE webapp_id = ?", [$wid]);
+        $members = $this->db->query("SELECT id, display_name FROM fake_community_members WHERE webapp_id = ?", [$wid]);
         if (empty($members)) { Response::success(['refreshed' => 0]); return; }
-        $usedPortraits = ['men' => [], 'women' => []];
-        $count = 0;
+        $usedPortraits = ['men' => [], 'women' => []]; $count = 0;
         foreach ($members as $m) {
             $gender = $this->guessGender($m->display_name);
             $url = $this->generateAvatar($m->display_name, $gender, $usedPortraits);
@@ -58,6 +68,9 @@ class FakeMemberController
             $this->db->execute("UPDATE fake_community_members SET avatar_url = ? WHERE id = ?", [$url, $m->id]);
             $count++;
         }
+        // Sync posts + comments
+        $this->db->execute("UPDATE posts p JOIN fake_community_members f ON p.fake_member_id = f.id SET p.avatar_url_override = f.avatar_url WHERE p.fake_member_id IS NOT NULL AND p.webapp_id = ?", [$wid]);
+        $this->db->execute("UPDATE comments c JOIN fake_community_members f ON c.fake_member_id = f.id SET c.avatar_url_override = f.avatar_url WHERE c.fake_member_id IS NOT NULL");
         Response::success(['refreshed' => $count]);
     }
 
