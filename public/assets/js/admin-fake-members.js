@@ -1,13 +1,14 @@
 /**
- * admin-fake-members.js v4.2
- * v4.2: Rotating status messages during generation
- * v4.1: Admin-configurable retire threshold + min active
+ * admin-fake-members.js v4.3
+ * v4.3: FIX — robust refresh via document.getElementById, safe data attrs, auto-scroll
+ * v4.2: Rotating status messages
  */
 (function(){
 'use strict';
 var PERSONAS={motivator:{l:'Motivator',i:'&#128170;',c:'#22c55e'},questioner:{l:'Fragensteller',i:'&#10067;',c:'#3b82f6'},expert:{l:'Experte',i:'&#127891;',c:'#8b5cf6'},newbie:{l:'Neuling',i:'&#128075;',c:'#f59e0b'},storyteller:{l:'Erz&auml;hler',i:'&#128214;',c:'#ec4899'},challenger:{l:'Challenger',i:'&#127942;',c:'#ef4444'}};
 var COUNT_OPTIONS=[5,10,20,30,50,75,100,150,200];
 var creditCost=1;
+var _allMembers=[];// Cache for edit modal
 var STATUS_MSGS=[
  '&#129302; KI erstellt einzigartige Pers\u00f6nlichkeiten...',
  '&#9998; Schreibstile werden generiert...',
@@ -36,7 +37,8 @@ function tog(id,label,sub,checked){
 
 function memberCard(m){
  var p=PERSONAS[m.persona_type]||PERSONAS.motivator;var ini=H.esc((m.display_name||'??').substring(0,2));var avUrl=H.esc(m.avatar_url||'');
- return '<div class="fm-card" data-id="'+m.id+'" data-name="'+H.esc(m.display_name||'')+'" data-bio="'+H.esc(m.bio||'')+'" data-style="'+H.esc(m.writing_style||'')+'" data-persona="'+H.esc(m.persona_type||'motivator')+'" data-avatar="'+avUrl+'" style="padding:10px;border:1px solid var(--border);border-radius:10px;background:'+(m.is_active?'transparent':'rgba(0,0,0,.03)')+';opacity:'+(m.is_active?'1':'.5')+';display:flex;align-items:center;gap:8px;cursor:pointer;transition:box-shadow .2s" onmouseover="this.style.boxShadow=\'0 2px 8px rgba(0,0,0,.08)\'" onmouseout="this.style.boxShadow=\'none\'">'+
+ // Use only data-id, fetch full data from _allMembers cache on click
+ return '<div class="fm-card" data-id="'+m.id+'" style="padding:10px;border:1px solid var(--border);border-radius:10px;background:'+(m.is_active?'transparent':'rgba(0,0,0,.03)')+';opacity:'+(m.is_active?'1':'.5')+';display:flex;align-items:center;gap:8px;cursor:pointer;transition:box-shadow .2s" onmouseover="this.style.boxShadow=\'0 2px 8px rgba(0,0,0,.08)\'" onmouseout="this.style.boxShadow=\'none\'">'+
   '<img src="'+avUrl+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0" onerror="this.outerHTML=\'<div style=\\\'width:36px;height:36px;border-radius:50%;background:'+p.c+';display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:13px;flex-shrink:0\\\'>'+ini+'</div>\'">'+
   '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+H.esc(m.display_name)+' <span style="font-size:10px;padding:1px 5px;border-radius:3px;background:'+p.c+'18;color:'+p.c+';font-weight:600;vertical-align:middle">'+p.l+'</span></div>'+
    '<div class="text-sm text-muted" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">'+(m.bio?H.esc(m.bio):'<em style="color:#ccc">Keine Bio</em>')+'</div>'+
@@ -46,8 +48,10 @@ function memberCard(m){
   '<button class="btn btn-ghost btn-sm fm-delete" style="padding:2px 6px;font-size:12px;color:#ef4444">&#128465;</button></div>';
 }
 
-function openEditModal(card,wrap){
- var id=card.dataset.id,name=card.dataset.name,bio=card.dataset.bio,wstyle=card.dataset.style||'',persona=card.dataset.persona,avatar=card.dataset.avatar;
+function openEditModal(memberId){
+ var m=_allMembers.find(function(x){return String(x.id)===String(memberId);});
+ if(!m)return;
+ var id=m.id,name=m.display_name||'',bio=m.bio||'',wstyle=m.writing_style||'',persona=m.persona_type||'motivator',avatar=m.avatar_url||'';
  document.querySelector('.fm-overlay')?.remove();
  var ov=document.createElement('div');ov.className='fm-overlay';
  var pOpts=Object.entries(PERSONAS).map(function(e){return '<option value="'+e[0]+'"'+(e[0]===persona?' selected':'')+'>'+e[1].i+' '+e[1].l+'</option>';}).join('');
@@ -65,19 +69,22 @@ function openEditModal(card,wrap){
  ov.querySelector('#fm-edit-refresh-av').onclick=async function(){
   var btn=this;btn.disabled=true;btn.textContent='...';
   var r=await API.patch('/admin/fake-members/'+id,{refresh_avatar:true});
-  if(r){Toast.success('Neues Avatar!');refreshMembers(wrap);var fresh=await API.get('/admin/fake-members');var fm=(fresh?.members||[]).find(function(m){return String(m.id)===String(id);});if(fm){var img=ov.querySelector('#fm-edit-av');if(img){img.src=fm.avatar_url||'';img.style.display='';}}}
+  if(r){Toast.success('Neues Avatar!');await refreshMembers();
+   var fm=_allMembers.find(function(x){return String(x.id)===String(id);});
+   if(fm){var img=ov.querySelector('#fm-edit-av');if(img){img.src=fm.avatar_url||'';img.style.display='';}}}
   btn.disabled=false;btn.textContent='&#127922; Neues Avatar';};
  ov.querySelector('#fm-edit-save').onclick=async function(){
   var btn=this;btn.disabled=true;btn.textContent='...';
   var payload={display_name:ov.querySelector('#fm-edit-name').value.trim(),bio:ov.querySelector('#fm-edit-bio').value,writing_style:ov.querySelector('#fm-edit-style').value,persona_type:ov.querySelector('#fm-edit-persona').value};
   if(!payload.display_name){Toast.error('Name darf nicht leer sein');btn.disabled=false;btn.textContent='Speichern';return;}
   var r=await API.patch('/admin/fake-members/'+id,payload);
-  if(r){Toast.success('Aktualisiert!');ov.remove();refreshMembers(wrap);}else{btn.disabled=false;btn.textContent='Speichern';}};
+  if(r){Toast.success('Aktualisiert!');ov.remove();refreshMembers();}else{btn.disabled=false;btn.textContent='Speichern';}};
 }
 
 function injectSection(container){
  Promise.all([API.get('/admin/fake-members/config'),API.get('/admin/fake-members')]).then(function(res){
   var cfg=res[0]?.config||{};var data=res[1]||{};var members=data.members||[];
+  _allMembers=members;
   var total=data.total||0;var active=data.active||0;var realActive=data.real_active_members||0;
   creditCost=cfg.credit_cost_per_member||1;
   var retireThreshold=cfg.fake_members_retire_threshold||10;
@@ -105,7 +112,7 @@ function injectSection(container){
        '<div class="form-group" style="margin:0"><label class="form-label" style="font-size:12px">R&uuml;ckzug ab ... echten Members</label><input class="form-input" type="number" id="fm-threshold" value="'+retireThreshold+'" min="3" max="100" style="font-size:13px"></div>'+
        '<div class="form-group" style="margin:0"><label class="form-label" style="font-size:12px">Mindestens ... Fakes behalten</label><input class="form-input" type="number" id="fm-min-active" value="'+minActive+'" min="0" max="50" style="font-size:13px"></div>'+
       '</div>'+
-      '<div class="text-sm text-muted" style="margin-top:6px">Aktuell <strong>'+realActive+'</strong> echte aktive Members (Login &lt; 14 Tage). R&uuml;ckzug erfolgt graduell: erst weniger posten, dann inaktiv.</div>'+
+      '<div class="text-sm text-muted" style="margin-top:6px">Aktuell <strong>'+realActive+'</strong> echte aktive Members (Login &lt; 14 Tage).</div>'+
      '</div>'+
      '<button class="btn btn-ghost btn-sm" id="fm-save-cfg" style="margin-top:12px">Einstellungen speichern</button>'+
      '<div style="margin-top:14px;padding:10px 14px;background:rgba(59,130,246,.05);border:1px solid rgba(59,130,246,.12);border-radius:10px;font-size:13px;color:#3b82f6">&#128274; Keine Gruppenanfragen/private Gruppen. Klicke auf ein Profil zum Bearbeiten.</div>'+
@@ -126,75 +133,84 @@ function bindEvents(wrap,currentTotal){
  if(enCb)enCb.onchange=function(){var bg=enCb.parentElement.querySelector('.tog-bg'),dot=enCb.parentElement.querySelector('.tog-dot');if(bg)bg.style.background=enCb.checked?'var(--primary)':'#ccc';if(dot)dot.style.left=enCb.checked?'22px':'2px';wrap.querySelector('#fm-config').style.display=enCb.checked?'':'none';};
  var retCb=wrap.querySelector('#fm-retire');
  if(retCb)retCb.onchange=function(){var bg=retCb.parentElement.querySelector('.tog-bg'),dot=retCb.parentElement.querySelector('.tog-dot');if(bg)bg.style.background=retCb.checked?'var(--primary)':'#ccc';if(dot)dot.style.left=retCb.checked?'22px':'2px';
-  var opts=wrap.querySelector('#fm-retire-opts');if(opts)opts.style.display=retCb.checked?'':'none';};
+  var opts=document.getElementById('fm-retire-opts');if(opts)opts.style.display=retCb.checked?'':'none';};
  var saveBtn=wrap.querySelector('#fm-save-cfg');
  if(saveBtn)saveBtn.onclick=async function(){saveBtn.disabled=true;saveBtn.textContent='...';
   await API.post('/admin/fake-members/config',{
-   fake_members_enabled:wrap.querySelector('#fm-enabled').checked?1:0,
-   fake_members_count:parseInt(wrap.querySelector('#fm-count').value)||5,
-   fake_members_auto_retire:wrap.querySelector('#fm-retire').checked?1:0,
-   fake_members_retire_threshold:parseInt(wrap.querySelector('#fm-threshold')?.value)||10,
-   fake_members_min_active:parseInt(wrap.querySelector('#fm-min-active')?.value??5)
+   fake_members_enabled:document.getElementById('fm-enabled')?.checked?1:0,
+   fake_members_count:parseInt(document.getElementById('fm-count')?.value)||5,
+   fake_members_auto_retire:document.getElementById('fm-retire')?.checked?1:0,
+   fake_members_retire_threshold:parseInt(document.getElementById('fm-threshold')?.value)||10,
+   fake_members_min_active:parseInt(document.getElementById('fm-min-active')?.value??5)
   });
   Toast.success('Gespeichert!');saveBtn.disabled=false;saveBtn.textContent='Einstellungen speichern';};
  var genBtn=wrap.querySelector('#fm-generate');
  if(genBtn)genBtn.onclick=async function(){
-  var target=parseInt(wrap.querySelector('#fm-count').value)||5;var needed=Math.max(0,target-currentTotal);
+  var target=parseInt(document.getElementById('fm-count')?.value)||5;var needed=Math.max(0,target-currentTotal);
   if(needed===0){Toast.success('Bereits '+currentTotal+' Profile vorhanden!');return;}
   if(!confirm(needed+' Profile generieren?\nKosten: '+(needed*creditCost)+' Credits'))return;
-  await API.post('/admin/fake-members/config',{fake_members_enabled:1,fake_members_count:target,fake_members_auto_retire:wrap.querySelector('#fm-retire').checked?1:0,fake_members_retire_threshold:parseInt(wrap.querySelector('#fm-threshold')?.value)||10,fake_members_min_active:parseInt(wrap.querySelector('#fm-min-active')?.value??5)});
   genBtn.disabled=true;
-  var prog=wrap.querySelector('#fm-progress'),progText=wrap.querySelector('#fm-prog-text'),progPct=wrap.querySelector('#fm-prog-pct'),progBar=wrap.querySelector('#fm-prog-bar'),statusEl=wrap.querySelector('#fm-status');
-  prog.style.display='block';
-  // Rotating status messages
+  var prog=document.getElementById('fm-progress'),progText=document.getElementById('fm-prog-text'),progPct=document.getElementById('fm-prog-pct'),progBar=document.getElementById('fm-prog-bar'),statusEl=document.getElementById('fm-status');
+  if(prog)prog.style.display='block';
   var msgIdx=0;
   if(statusEl)statusEl.innerHTML=STATUS_MSGS[0];
-  var statusIv=setInterval(function(){
-   msgIdx=(msgIdx+1)%STATUS_MSGS.length;
-   if(statusEl){statusEl.style.opacity='0';setTimeout(function(){statusEl.innerHTML=STATUS_MSGS[msgIdx];statusEl.style.opacity='1';},300);}
-  },3000);
+  var statusIv=setInterval(function(){msgIdx=(msgIdx+1)%STATUS_MSGS.length;if(statusEl){statusEl.style.opacity='0';setTimeout(function(){statusEl.innerHTML=STATUS_MSGS[msgIdx];statusEl.style.opacity='1';},300);}},3000);
 
   var created=0,batches=Math.ceil(needed/10);
   for(var i=0;i<batches;i++){
    var bs=Math.min(10,needed-created);
-   progText.textContent='Batch '+(i+1)+'/'+batches+' ('+bs+' Profile)...';
-   progPct.textContent=Math.round(created/needed*100)+'%';
-   progBar.style.width=Math.round(created/needed*100)+'%';
-   try{var r=await API.post('/admin/fake-members/generate',{count:bs});if(r?.created?.length)created+=r.created.length;if(r?.error&&r.error.indexOf('Credits')!==-1){Toast.error('Nicht genug Credits');break;}}
-   catch(e){if((e?.message||'').indexOf('402')!==-1){Toast.error('Nicht genug Credits');break;}progText.textContent='Fehler Batch '+(i+1);await new Promise(function(r){setTimeout(r,1000);});}
-   if(i<batches-1)await new Promise(function(r){setTimeout(r,500);});
+   if(progText)progText.textContent='Batch '+(i+1)+'/'+batches+' ('+bs+' Profile)...';
+   if(progPct)progPct.textContent=Math.round(created/needed*100)+'%';
+   if(progBar)progBar.style.width=Math.round(created/needed*100)+'%';
+   try{var r=await API.post('/admin/fake-members/generate',{count:bs});if(r?.created?.length)created+=r.created.length;if(r?.error&&String(r.error).indexOf('Credits')!==-1){Toast.error('Nicht genug Credits');break;}}
+   catch(e){if(String(e?.message||'').indexOf('402')!==-1){Toast.error('Nicht genug Credits');break;}if(progText)progText.textContent='Fehler Batch '+(i+1);await new Promise(function(resolve){setTimeout(resolve,1000);});}
+   if(i<batches-1)await new Promise(function(resolve){setTimeout(resolve,500);});
   }
   clearInterval(statusIv);
-  progPct.textContent='100%';progBar.style.width='100%';
-  progText.textContent='\u2713 '+created+' Profile erstellt! ('+(created*creditCost)+' Credits)';
+  if(progPct)progPct.textContent='100%';
+  if(progBar)progBar.style.width='100%';
+  if(progText)progText.textContent='\u2713 '+created+' Profile erstellt! ('+(created*creditCost)+' Credits)';
   if(statusEl)statusEl.innerHTML='&#127881; Fertig \u2014 deine Community ist bereit!';
   if(created>0)Toast.success(created+' Fake Members generiert!');
-  genBtn.disabled=false;currentTotal+=created;refreshMembers(wrap);
-  setTimeout(function(){prog.style.display='none';},6000);
+  genBtn.disabled=false;currentTotal+=created;
+  await refreshMembers();
+  // Auto-scroll to members grid
+  var grid=document.getElementById('fm-grid');
+  if(grid)grid.scrollIntoView({behavior:'smooth',block:'start'});
+  setTimeout(function(){if(prog)prog.style.display='none';},6000);
  };
- bindCardEvents(wrap);
+ bindCardEvents();
 }
 
-function bindCardEvents(wrap){
- var grid=wrap.querySelector('#fm-grid');
- if(grid)grid.onclick=async function(e){
+function bindCardEvents(){
+ var grid=document.getElementById('fm-grid');
+ if(!grid)return;
+ grid.onclick=async function(e){
   var togBtn=e.target.closest('.fm-toggle'),delBtn=e.target.closest('.fm-delete'),card=e.target.closest('.fm-card');if(!card)return;var id=card.dataset.id;
-  if(togBtn){e.stopPropagation();await API.patch('/admin/fake-members/'+id+'/toggle');refreshMembers(wrap);return;}
-  if(delBtn){e.stopPropagation();if(!confirm('L\u00f6schen?'))return;await API.delete('/admin/fake-members/'+id);refreshMembers(wrap);return;}
-  openEditModal(card,wrap);};
- var delAll=wrap.querySelector('#fm-delete-all');
- if(delAll)delAll.onclick=async function(){if(!confirm('ALLE l\u00f6schen?'))return;delAll.disabled=true;await API.post('/admin/fake-members/delete-all');refreshMembers(wrap);};
+  if(togBtn){e.stopPropagation();await API.patch('/admin/fake-members/'+id+'/toggle');refreshMembers();return;}
+  if(delBtn){e.stopPropagation();if(!confirm('L\u00f6schen?'))return;await API.delete('/admin/fake-members/'+id);refreshMembers();return;}
+  openEditModal(id);
+ };
+ var delAll=document.getElementById('fm-delete-all');
+ if(delAll)delAll.onclick=async function(){if(!confirm('ALLE l\u00f6schen?'))return;delAll.disabled=true;await API.post('/admin/fake-members/delete-all');refreshMembers();};
 }
 
-async function refreshMembers(wrap){
- var r=await API.get('/admin/fake-members');if(!r)return;
- var mDiv=wrap.querySelector('#fm-members');if(mDiv){mDiv.innerHTML=renderMemberList(r.members||[]);bindCardEvents(wrap);}
- var stats=wrap.querySelector('#fm-stats');
- if(stats)stats.innerHTML=(r.active||0)+'/'+(r.total||0)+' aktiv &middot; '+(r.real_active_members||0)+' echte &middot; '+(r.activities_7d||0)+' Aktionen (7T)';
+async function refreshMembers(){
+ try{
+  var r=await API.get('/admin/fake-members');
+  if(!r){console.warn('[FM] refresh: no data');return;}
+  var members=r.members||[];
+  _allMembers=members;
+  // Use document.getElementById for robustness
+  var mDiv=document.getElementById('fm-members');
+  if(mDiv){mDiv.innerHTML=renderMemberList(members);bindCardEvents();}
+  var stats=document.getElementById('fm-stats');
+  if(stats)stats.innerHTML=(r.active||0)+'/'+(r.total||0)+' aktiv &middot; '+(r.real_active_members||0)+' echte &middot; '+(r.activities_7d||0)+' Aktionen (7T)';
+ }catch(e){console.error('[FM] refresh error:',e);}
 }
 
 setInterval(function(){
- if(!document.querySelector('#ap-save')||document.querySelector('#fm-section'))return;
+ if(!document.querySelector('#ap-save')||document.getElementById('fm-section'))return;
  var c=document.querySelector('#ap-save').closest('[data-page]')||document.querySelector('#ap-save').closest('.page-content')||document.querySelector('#ap-save').parentElement;
  if(c)injectSection(c);
 },1000);
