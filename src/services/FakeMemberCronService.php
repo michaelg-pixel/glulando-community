@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberCronService v4.0
- * v4.0: Realistic pacing — daily limits, longer cooldowns, rest days
- * v3.9: Notifications, v3.8: wave onboarding, v3.7: duplicate guard
+ * glulando.de — FakeMemberCronService v4.1
+ * v4.1: KI-Bilder in Posts via FakeMemberImageService (fal.ai)
+ * v4.0: Realistic pacing — daily limits, cooldowns, rest days
  */
 namespace Glulando\Services;
 
@@ -13,63 +13,18 @@ class FakeMemberCronService
     private Database $db;
     private const INTRO_KEYWORDS = ['vorstell', 'willkommen', 'begr', 'kennenlernen', 'intro', 'neu hier', 'stell dich', 'wer bist', 'about you', 'hello'];
     private const MAX_REPLIES_PER_THREAD = 2;
-
-    /** v4.0: Daily limits per activity level — [max_posts, max_comments, max_total] */
-    private const DAILY_LIMITS = [
-        'high'   => ['posts' => 2, 'comments' => 3, 'total' => 6],
-        'medium' => ['posts' => 1, 'comments' => 2, 'total' => 4],
-        'low'    => ['posts' => 1, 'comments' => 1, 'total' => 2],
-    ];
-    /** v4.0: Min cooldown in seconds between activities */
-    private const COOLDOWNS = ['high' => 2700, 'medium' => 3600, 'low' => 5400]; // 45m, 60m, 90m
+    private const DAILY_LIMITS = ['high' => ['posts' => 2, 'comments' => 3, 'total' => 6], 'medium' => ['posts' => 1, 'comments' => 2, 'total' => 4], 'low' => ['posts' => 1, 'comments' => 1, 'total' => 2]];
+    private const COOLDOWNS = ['high' => 2700, 'medium' => 3600, 'low' => 5400];
 
     public function __construct() { $this->db = Database::getInstance(); }
     private function maxCommentsForPost(int $postId): int { return ($postId % 5) + 2; }
     private function getLocalHour(): int { try { return (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('H'); } catch (\Throwable $e) { return (int)date('H'); } }
 
-    /**
-     * v4.0: Check if member has hit daily limit or is on a rest day
-     */
     private function canAct(object $m, int $wid): bool
-    {
-        // Rest day: ~20% chance per member per day (deterministic by ID+dayOfYear)
-        $dayHash = crc32($m->id . '-' . date('Y-z'));
-        if (($dayHash % 100) < 20) return false;
+    { $dayHash = crc32($m->id . '-' . date('Y-z')); if (($dayHash % 100) < 20) return false; $cooldown = self::COOLDOWNS[$m->activity_level] ?? 3600; if ($m->last_activity_at && (time() - strtotime($m->last_activity_at)) < $cooldown) return false; $limits = self::DAILY_LIMITS[$m->activity_level] ?? self::DAILY_LIMITS['medium']; $today = $this->db->queryOne("SELECT COUNT(*) as total FROM fake_member_activities WHERE fake_member_id = ? AND webapp_id = ? AND DATE(created_at) = CURDATE()", [$m->id, $wid]); if ((int)($today->total ?? 0) >= $limits['total']) return false; return true; }
 
-        // Cooldown check
-        $cooldown = self::COOLDOWNS[$m->activity_level] ?? 3600;
-        if ($m->last_activity_at && (time() - strtotime($m->last_activity_at)) < $cooldown) return false;
-
-        // Daily limit check
-        $limits = self::DAILY_LIMITS[$m->activity_level] ?? self::DAILY_LIMITS['medium'];
-        $today = $this->db->queryOne(
-            "SELECT COUNT(*) as total,
-                    SUM(activity_type = 'post') as posts,
-                    SUM(activity_type = 'comment') as comments
-             FROM fake_member_activities
-             WHERE fake_member_id = ? AND webapp_id = ? AND DATE(created_at) = CURDATE()",
-            [$m->id, $wid]
-        );
-        if ((int)($today->total ?? 0) >= $limits['total']) return false;
-        return true;
-    }
-
-    /**
-     * v4.0: Check if specific action type is allowed
-     */
     private function canDoAction(object $m, int $wid, string $action): bool
-    {
-        $limits = self::DAILY_LIMITS[$m->activity_level] ?? self::DAILY_LIMITS['medium'];
-        if ($action === 'reaction') return true; // reactions don't count toward post/comment limits
-        $today = $this->db->queryOne(
-            "SELECT SUM(activity_type = 'post') as posts, SUM(activity_type = 'comment') as comments
-             FROM fake_member_activities WHERE fake_member_id = ? AND webapp_id = ? AND DATE(created_at) = CURDATE()",
-            [$m->id, $wid]
-        );
-        if ($action === 'post' && (int)($today->posts ?? 0) >= $limits['posts']) return false;
-        if ($action === 'comment' && (int)($today->comments ?? 0) >= $limits['comments']) return false;
-        return true;
-    }
+    { $limits = self::DAILY_LIMITS[$m->activity_level] ?? self::DAILY_LIMITS['medium']; if ($action === 'reaction') return true; $today = $this->db->queryOne("SELECT SUM(activity_type = 'post') as posts, SUM(activity_type = 'comment') as comments FROM fake_member_activities WHERE fake_member_id = ? AND webapp_id = ? AND DATE(created_at) = CURDATE()", [$m->id, $wid]); if ($action === 'post' && (int)($today->posts ?? 0) >= $limits['posts']) return false; if ($action === 'comment' && (int)($today->comments ?? 0) >= $limits['comments']) return false; return true; }
 
     public function run(): array
     {
@@ -83,31 +38,15 @@ class FakeMemberCronService
             $members = $this->db->query("SELECT * FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$wid]);
             if (empty($members)) continue;
             $hour = $this->getLocalHour();
-
-            // Seed new members (skip daily limits for first activity)
             $newMembers = array_filter($members, fn($m) => empty($m->last_activity_at));
             if (!empty($newMembers)) { $recentSeed = $this->db->queryOne("SELECT id FROM fake_member_activities WHERE webapp_id = ? AND activity_type = 'post' AND created_at > DATE_SUB(NOW(), INTERVAL 20 MINUTE) LIMIT 1", [$wid]); if (!$recentSeed) { $eligible = []; foreach ($newMembers as $m) { $dH = ($m->id * 7 + 13) % 72; if (time() >= strtotime($m->created_at) + ($dH * 3600)) $eligible[] = $m; } if (!empty($eligible)) { $m = $eligible[array_rand($eligible)]; try { $ok = $this->seedNewMember($wid, $m); foreach ($ok as $k => $v) $stats[$k] += $v; } catch (\Throwable $e) {} return $stats; } } }
-
-            // v4.0: Filter by time window + canAct (cooldown + daily limit + rest day)
             $eligible = array_filter($members, fn($m) => !empty($m->last_activity_at) && $this->isInTimeWindow($m, $hour) && $this->canAct($m, $wid));
             if (empty($eligible)) continue;
-
             $picked = null; $candidates = array_values($eligible); shuffle($candidates);
-            foreach ($candidates as $m) {
-                $chance = match ($m->activity_level) { 'high' => 3.0, 'medium' => 2.0, 'low' => 0.8, default => 1.5 };
-                if ((rand(1, 1000) / 10) <= $chance) { $picked = $m; break; }
-            }
+            foreach ($candidates as $m) { $chance = match ($m->activity_level) { 'high' => 3.0, 'medium' => 2.0, 'low' => 0.8, default => 1.5 }; if ((rand(1, 1000) / 10) <= $chance) { $picked = $m; break; } }
             if (!$picked) continue;
-
-            // v4.0: Pick action + check specific action limit
             $action = $this->pickAction($wid, $picked);
-            if (!$this->canDoAction($picked, $wid, $action)) {
-                // Try fallback: if post limit hit → comment, if comment limit hit → reaction
-                if ($action === 'post') $action = 'comment';
-                elseif ($action === 'comment') $action = 'reaction';
-                if (!$this->canDoAction($picked, $wid, $action)) continue;
-            }
-
+            if (!$this->canDoAction($picked, $wid, $action)) { if ($action === 'post') $action = 'comment'; elseif ($action === 'comment') $action = 'reaction'; if (!$this->canDoAction($picked, $wid, $action)) continue; }
             try { match ($action) { 'post' => $stats['posts'] += $this->createPost($wid, $picked), 'comment' => $stats['comments'] += $this->createComment($wid, $picked), 'reaction' => $stats['reactions'] += $this->addReaction($wid, $picked) }; } catch (\Throwable $e) { error_log("[FM] {$action}: " . $e->getMessage()); }
         }
         return $stats;
@@ -149,8 +88,39 @@ class FakeMemberCronService
     private function getCommentInstruction(object $m): string { return match ($m->persona_type) { 'motivator' => 'Ermutige oder teile Erfahrung.', 'questioner' => 'Stelle eine Folgefrage.', 'expert' => 'Gib einen konkreten Tipp.', 'newbie' => 'Zeig Begeisterung.', 'storyteller' => '"Bei mir war das so..."', 'challenger' => 'Alternative Perspektive.', default => 'Ehrliche Reaktion.' }; }
     private function getReplyInstruction(object $m): string { return match ($m->persona_type) { 'motivator' => 'Bestaetige kurz.', 'questioner' => 'Hake nach.', 'expert' => 'Ergaenze Tipp.', 'newbie' => 'Dankbar.', 'storyteller' => 'Eigene Erfahrung.', 'challenger' => 'Gegengedanke.', default => 'Natuerlich.' }; }
 
+    /**
+     * v4.1: KI-Bild via FakeMemberImageService wenn Admin es aktiviert hat
+     */
     private function createPost(int $wid, object $m): int
-    { $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]); $recent = $this->db->query("SELECT content FROM posts WHERE webapp_id = ? AND fake_member_id = ? ORDER BY created_at DESC LIMIT 5", [$wid, $m->id]); $avoid = !empty($recent) ? "\nNICHT WIEDERHOLEN:\n- " . implode("\n- ", array_map(fn($p) => mb_substr($p->content, 0, 60), $recent)) : ''; $len = $this->randomLength('post'); $emoji = $this->randomEmojiRule(); $sys = $this->buildPersonaPrompt($m) . "\nTON: " . ($cfg->autopost_tone ?? 'locker') . "\nTHEMEN: " . ($cfg->autopost_topics ?? '') . $avoid . "\nSTIL: " . $this->getPostInstruction($m) . "\nLAENGE: {$len}\nEMOJIS: {$emoji}" . $this->humanizeRule() . "\nREGELN: Authentisch. Duzen. KONKRET. NUR Post-Text."; $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching'); $r = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe einen Community-Post.']], $model, $wid, 0.95); $content = trim($r['content'] ?? ''); if (empty($content)) return 0; $adminId = $this->getAdminId($wid); if (!$adminId) return 0; $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, content, fake_member_id, display_name_override, avatar_url_override, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, NOW())", [$wid, $adminId, $content, $m->id, $m->display_name, $m->avatar_url]); $this->logActivity($wid, $m->id, 'post', $postId, $content); $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]); return 1; }
+    {
+        $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]);
+        $recent = $this->db->query("SELECT content FROM posts WHERE webapp_id = ? AND fake_member_id = ? ORDER BY created_at DESC LIMIT 5", [$wid, $m->id]);
+        $avoid = !empty($recent) ? "\nNICHT WIEDERHOLEN:\n- " . implode("\n- ", array_map(fn($p) => mb_substr($p->content, 0, 60), $recent)) : '';
+        $len = $this->randomLength('post'); $emoji = $this->randomEmojiRule();
+        $sys = $this->buildPersonaPrompt($m) . "\nTON: " . ($cfg->autopost_tone ?? 'locker') . "\nTHEMEN: " . ($cfg->autopost_topics ?? '') . $avoid . "\nSTIL: " . $this->getPostInstruction($m) . "\nLAENGE: {$len}\nEMOJIS: {$emoji}" . $this->humanizeRule() . "\nREGELN: Authentisch. Duzen. KONKRET. NUR Post-Text.";
+        $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
+        $r = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe einen Community-Post.']], $model, $wid, 0.95);
+        $content = trim($r['content'] ?? '');
+        if (empty($content)) return 0;
+        $adminId = $this->getAdminId($wid);
+        if (!$adminId) return 0;
+
+        // v4.1: Maybe generate a KI image for this post
+        $mediaUrl = null; $mediaType = 'none';
+        try {
+            $img = (new FakeMemberImageService())->maybeGenerateImage($wid, $content, $m);
+            if ($img) { $mediaUrl = $img['media_url']; $mediaType = $img['media_type']; }
+        } catch (\Throwable $e) { error_log("[FM] image: " . $e->getMessage()); }
+
+        $postId = $this->db->insert(
+            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, fake_member_id, display_name_override, avatar_url_override, likes_count, comments_count, is_pinned, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, NOW())",
+            [$wid, $adminId, $content, $mediaUrl, $mediaType, $m->id, $m->display_name, $m->avatar_url]
+        );
+        $this->logActivity($wid, $m->id, 'post', $postId, $content);
+        $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]);
+        if ($mediaUrl) error_log("[FM] Post #{$postId} by {$m->display_name} with KI image: {$mediaUrl}");
+        return 1;
+    }
 
     private function getPostInstruction(object $m): string { $all = ['Teile einen konkreten Erfolg', 'Beschreibe einen Aha-Moment', 'Stelle eine echte Frage', 'Gib einen Tipp mit Beispiel', 'Erzaehle persoenliche Geschichte', 'Hinterfrage eine Meinung', 'Fordere die Community heraus', 'Frage nach Erfahrungen anderer', 'Berichte von einem Rueckschlag', 'Gib eine Mini-Anleitung']; return $all[array_rand($all)]; }
     private function humanizeRule(): string { $r = rand(1, 100); if ($r <= 15) return "\nSPRACHE: WhatsApp-Stil."; if ($r <= 25) return "\nSPRACHE: Abkuerzungen."; if ($r <= 35) return "\nSPRACHE: Slang (mega, krass)."; return ''; }
