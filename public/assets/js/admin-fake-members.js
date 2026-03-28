@@ -1,7 +1,7 @@
 /**
- * admin-fake-members.js v1.2
- * v1.2: Dropdown bis 200, Batch-Generate (10er Schritte)
- * v1.1: FIX — No Router.add override, use polling instead
+ * admin-fake-members.js v1.3
+ * v1.3: FIX — path detection via pathname, not hash
+ * v1.2: Dropdown bis 200, Batch-Generate
  */
 (function(){
 'use strict';
@@ -51,13 +51,13 @@ function injectSection(container){
      '<button class="btn btn-primary btn-sm" id="fm-save-cfg" style="margin-top:12px">Einstellungen speichern</button>'+
      '<div id="fm-progress" style="display:none;margin-top:12px;padding:10px;background:rgba(34,197,94,.08);border-radius:8px;font-size:13px"></div>'+
      '<div id="fm-members" style="margin-top:16px">'+
-      (members.length?'<div style="font-weight:600;font-size:14px;margin-bottom:10px">'+members.length+' Profile</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px" id="fm-grid">'+members.map(memberCard).join('')+'</div>':'<div class="text-sm text-muted" style="text-align:center;padding:24px">Noch keine Fake Members. Klicke &quot;KI generieren&quot; um zu starten.</div>')+
+      (members.length?'<div style="font-weight:600;font-size:14px;margin-bottom:10px">'+members.length+' Profile</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px" id="fm-grid">'+members.map(memberCard).join('')+'</div>':'<div class="text-sm text-muted" style="text-align:center;padding:24px">Noch keine Fake Members. Klicke &quot;KI generieren&quot; um zu starten.</div>')+
      '</div>'+
     '</div>'+
    '</div></div>';
   container.appendChild(wrap);
   bindEvents(wrap);
- });
+ }).catch(function(e){console.error('[FakeMembers] load error',e);});
 }
 
 function bindEvents(wrap){
@@ -136,26 +136,20 @@ async function refreshMembers(wrap){
  var stats=wrap.querySelector('#fm-stats');
  if(stats)stats.innerHTML=(r.active||0)+' aktiv &middot; '+(r.activities_7d||0)+' Aktionen (7T)';
  if(members.length){
-  mDiv.innerHTML='<div style="font-weight:600;font-size:14px;margin-bottom:10px">'+members.length+' Profile</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px" id="fm-grid">'+members.map(memberCard).join('')+'</div>';
+  mDiv.innerHTML='<div style="font-weight:600;font-size:14px;margin-bottom:10px">'+members.length+' Profile</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px" id="fm-grid">'+members.map(memberCard).join('')+'</div>';
  } else {
   mDiv.innerHTML='<div class="text-sm text-muted" style="text-align:center;padding:24px">Noch keine Fake Members.</div>';
  }
  bindCardEvents(wrap);
 }
 
-var _fmPoll=setInterval(function(){
- var path=location.hash.replace('#','');
- if(path!=='/admin/community-autopost'){return;}
- var saveBtn=document.querySelector('#ap-save');
- if(!saveBtn)return;
- if(document.querySelector('#fm-section'))return;
- var container=saveBtn.closest('[data-page]')||saveBtn.parentElement;
+// v1.3: Simple DOM polling — if #ap-save exists, we're on the autopost page
+setInterval(function(){
+ // Only inject when #ap-save is in DOM (= autopost page rendered) and #fm-section not yet present
+ var apSave=document.querySelector('#ap-save');
+ if(!apSave||document.querySelector('#fm-section'))return;
+ // Find the page container — walk up from the save button
+ var container=apSave.closest('[data-page]')||apSave.closest('.page-content')||apSave.parentElement;
  if(container)injectSection(container);
-},800);
-window.addEventListener('hashchange',function(){
- if(!location.hash.includes('/admin/community-autopost')){
-  var s=document.querySelector('#fm-section');
-  if(s)s.remove();
- }
-});
+},1000);
 })();
