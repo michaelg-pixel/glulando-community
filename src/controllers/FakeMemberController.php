@@ -1,0 +1,131 @@
+<?php
+/**
+ * glulando.de — Fake Community Members Controller v1.0
+ * AI-powered community seeding with persona-based phantom members
+ */
+namespace Glulando\Controllers;
+
+use Glulando\Core\Database;
+use Glulando\Core\Response;
+use Glulando\Services\AiService;
+
+class FakeMemberController
+{
+    private Database $db;
+    public function __construct() { $this->db = Database::getInstance(); }
+
+    /** List all fake members for this webapp */
+    public function index(): void
+    {
+        $wid = $this->wid();
+        $members = $this->db->query("SELECT * FROM fake_community_members WHERE webapp_id = ? ORDER BY is_active DESC, created_at DESC", [$wid]);
+        $stats = $this->db->queryOne("SELECT COUNT(*) as total, SUM(is_active) as active FROM fake_community_members WHERE webapp_id = ?", [$wid]);
+        $actCount = $this->db->queryOne("SELECT COUNT(*) as c FROM fake_member_activities WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]);
+        Response::success([
+            'members' => $members ?: [],
+            'total' => (int)($stats->total ?? 0),
+            'active' => (int)($stats->active ?? 0),
+            'activities_7d' => (int)($actCount->c ?? 0)
+        ]);
+    }
+
+    /** Get config from community_ai_config */
+    public function getConfig(): void
+    {
+        $wid = $this->wid();
+        $cfg = $this->db->queryOne("SELECT fake_members_enabled, fake_members_count, fake_members_auto_retire FROM community_ai_config WHERE webapp_id = ?", [$wid]);
+        Response::success(['config' => $cfg ?: ['fake_members_enabled' => 0, 'fake_members_count' => 5, 'fake_members_auto_retire' => 1]]);
+    }
+
+    /** Save config */
+    public function saveConfig(): void
+    {
+        $wid = $this->wid();
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $this->db->execute("UPDATE community_ai_config SET fake_members_enabled = ?, fake_members_count = ?, fake_members_auto_retire = ?, updated_at = NOW() WHERE webapp_id = ?", [
+            (int)($input['fake_members_enabled'] ?? 0),
+            min(20, max(1, (int)($input['fake_members_count'] ?? 5))),
+            (int)($input['fake_members_auto_retire'] ?? 1),
+            $wid
+        ]);
+        Response::success(null, 'Gespeichert.');
+    }
+
+    /** AI generates fake members based on community niche */
+    public function generate(): void
+    {
+        $wid = $this->wid();
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $count = min(10, max(1, (int)($input['count'] ?? 5)));
+        $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]);
+        $existing = $this->db->query("SELECT display_name, persona_type FROM fake_community_members WHERE webapp_id = ?", [$wid]);
+        $existingNames = array_map(fn($m) => $m->display_name, $existing ?: []);
+
+        $sys = "Du generierst realistische deutsche Community-Mitglieder-Profile. Antworte NUR mit JSON-Array.\n"
+            . "Community-Themen: " . ($cfg->autopost_topics ?? 'allgemein') . "\n"
+            . "Bereits vorhanden (NICHT wiederholen): " . implode(', ', $existingNames) . "\n"
+            . "Persona-Typen: motivator, questioner, expert, newbie, storyteller, challenger\n"
+            . "Generiere {$count} Profile. Jedes Profil:\n"
+            . '{"name":"Vorname Nachname","persona":"typ","bio":"1-2 Saetze","interests":"kommagetrennt","activity":"low|medium|high","time":"morning|afternoon|evening|mixed"}'
+            . "\nNatuerliche deutsche Namen, diverse Altersgruppen, realistische Bios passend zum Thema.";
+
+        try {
+            $ai = new AiService();
+            $model = $ai->resolveModel($wid, 'coaching');
+            $r = $ai->chat($sys, [['role' => 'user', 'content' => "Generiere {$count} Community-Member-Profile als JSON-Array."]], $model, $wid, 0.9);
+            $text = trim($r['content'] ?? '');
+            // Extract JSON array
+            if (preg_match('/\[.*\]/s', $text, $m)) $text = $m[0];
+            $profiles = json_decode($text, true);
+            if (!is_array($profiles)) { Response::error('KI-Antwort konnte nicht geparst werden.', 500); return; }
+
+            $created = [];
+            foreach ($profiles as $p) {
+                if (empty($p['name'])) continue;
+                $avatarUrl = 'https://api.dicebear.com/7.x/avataaars/svg?seed=' . urlencode($p['name']);
+                $id = $this->db->insert("INSERT INTO fake_community_members (webapp_id, display_name, avatar_url, persona_type, bio, interests, activity_level, preferred_time, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)", [
+                    $wid, $p['name'], $avatarUrl,
+                    in_array($p['persona'] ?? '', ['motivator','questioner','expert','newbie','storyteller','challenger']) ? $p['persona'] : 'motivator',
+                    $p['bio'] ?? '', $p['interests'] ?? '',
+                    in_array($p['activity'] ?? '', ['low','medium','high']) ? $p['activity'] : 'medium',
+                    in_array($p['time'] ?? '', ['morning','afternoon','evening','mixed']) ? $p['time'] : 'mixed'
+                ]);
+                $created[] = ['id' => $id, 'name' => $p['name'], 'persona' => $p['persona'] ?? 'motivator'];
+            }
+            Response::success(['created' => $created, 'count' => count($created)]);
+        } catch (\Throwable $e) {
+            error_log("[FakeMember] generate: " . $e->getMessage());
+            Response::error('Fehler bei der Generierung.', 500);
+        }
+    }
+
+    /** Toggle active status */
+    public function toggle(int $id): void
+    {
+        $wid = $this->wid();
+        $m = $this->db->queryOne("SELECT id, is_active FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]);
+        if (!$m) { Response::error('Nicht gefunden.', 404); return; }
+        $new = $m->is_active ? 0 : 1;
+        $this->db->execute("UPDATE fake_community_members SET is_active = ? WHERE id = ?", [$new, $id]);
+        Response::success(['is_active' => $new]);
+    }
+
+    /** Delete a fake member */
+    public function destroy(int $id): void
+    {
+        $wid = $this->wid();
+        $this->db->execute("DELETE FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]);
+        Response::success(null, 'Gel&ouml;scht.');
+    }
+
+    /** Recent activities log */
+    public function activities(): void
+    {
+        $wid = $this->wid();
+        $acts = $this->db->query("SELECT a.*, f.display_name, f.avatar_url FROM fake_member_activities a JOIN fake_community_members f ON f.id = a.fake_member_id WHERE a.webapp_id = ? ORDER BY a.created_at DESC LIMIT 50", [$wid]);
+        Response::success(['activities' => $acts ?: []]);
+    }
+
+    private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Auth', 401); exit; } return $u; }
+    private function wid(): int { $u = $this->auth(); $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$u->sub]); if (!$w) { Response::error('WebApp', 404); exit; } return (int)$w->id; }
+}
