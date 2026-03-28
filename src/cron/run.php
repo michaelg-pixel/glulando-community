@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v3.4
+ * glulando.de — Cron Runner v3.5
+ * v3.5: FakeMember seeded stat in log output
  * v3.4: FakeMember fading stat in log output
  * v3.3: + Fake Member Activity (Community Seeding)
  */
@@ -133,8 +134,9 @@ function runFakeMemberActivity(): void
         $svc = new \Glulando\Services\FakeMemberCronService();
         $stats = $svc->run();
         $total = $stats['posts'] + $stats['comments'] + $stats['reactions'];
-        if ($total > 0 || $stats['retired'] > 0 || $stats['fading'] > 0) {
+        if ($total > 0 || $stats['retired'] > 0 || $stats['fading'] > 0 || ($stats['seeded'] ?? 0) > 0) {
             echo "  FakeMembers: {$stats['posts']}P {$stats['comments']}C {$stats['reactions']}R";
+            if (($stats['seeded'] ?? 0) > 0) echo " | {$stats['seeded']} seeded";
             if ($stats['fading'] > 0) echo " | {$stats['fading']} fading";
             if ($stats['retired'] > 0) echo " | {$stats['retired']} retired";
             echo "\n";
