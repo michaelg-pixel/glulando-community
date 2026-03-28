@@ -1,17 +1,24 @@
 /**
- * boot-late-resolve.js v1.0
- * FIX: Race Condition — Router.resolve() laeuft bevor spaete Scripts
- * (z.B. admin-home.js) ihre Routen registriert haben.
- * Dieses Script laeuft als LETZTES und re-resolved bei 404.
+ * boot-late-resolve.js v1.1
+ * v1.1: Prueft auch #app fuer auth-page 404, wiederholter Retry
+ * v1.0: Re-resolve bei 404 nach allen Scripts geladen
  */
 (function(){
-    var pc = document.getElementById('page-content');
-    var app = document.getElementById('app');
-    var target = pc || app;
-    if (!target) return;
+    function check404(){
+        var pc = document.getElementById('page-content');
+        var app = document.getElementById('app');
+        var html = (pc ? pc.innerHTML : '') + (app ? app.innerHTML : '');
+        return html.indexOf('nicht gefunden') !== -1;
+    }
 
-    var shows404 = target.innerHTML.indexOf('nicht gefunden') !== -1;
-    if (shows404 && State.token) {
+    if (check404() && State.token) {
         Router.resolve();
     }
+
+    /* Fallback: nochmal nach 600ms pruefen (fuer async Boot-IIFE) */
+    setTimeout(function(){
+        if (check404() && State.token) {
+            Router.resolve();
+        }
+    }, 600);
 })();
