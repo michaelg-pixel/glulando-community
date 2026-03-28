@@ -1,5 +1,6 @@
 /**
- * admin-fake-members.js v4.6
+ * admin-fake-members.js v4.7
+ * v4.7: FIX — Einstellungen speichern Button mit btn-primary statt btn-ghost
  * v4.6: KI-Bilder Toggle (fake_members_ai_images) + fal.ai key check
  * v4.5: Expose window._loadFakeMembers
  */
@@ -70,7 +71,6 @@ function bindEvents(currentTotal){
  var retCb=document.getElementById('fm-retire');
  if(retCb){var origHandler=retCb.onchange;retCb.onchange=function(){if(origHandler)origHandler.call(this);var opts=document.getElementById('fm-retire-opts');if(opts)opts.style.display=retCb.checked?'':'none';};}
 
- // v4.6: Save includes fake_members_ai_images
  var saveBtn=document.getElementById('fm-save-cfg');
  if(saveBtn)saveBtn.onclick=async function(){saveBtn.disabled=true;saveBtn.textContent='...';await API.post('/admin/fake-members/config',{fake_members_enabled:document.getElementById('fm-enabled')?.checked?1:0,fake_members_count:parseInt(document.getElementById('fm-count')?.value)||5,fake_members_auto_retire:document.getElementById('fm-retire')?.checked?1:0,fake_members_retire_threshold:parseInt(document.getElementById('fm-threshold')?.value)||10,fake_members_min_active:parseInt(document.getElementById('fm-min-active')?.value??5),fake_members_ai_images:document.getElementById('fm-ai-images')?.checked?1:0});Toast.success('Gespeichert!');saveBtn.disabled=false;saveBtn.textContent='Einstellungen speichern';};
  var genBtn=document.getElementById('fm-generate');
@@ -107,7 +107,6 @@ window._loadFakeMembers=function(parentEl){
   var minActive=cfg.fake_members_min_active??5;
   var wrap=document.createElement('div');wrap.id='fm-section';wrap.style.marginTop='24px';
 
-  // v4.6: KI-Bilder section
   var imgNote=falAvail?'&#128142; '+imgCost+' Credits pro Bild &middot; ~25% der Posts bekommen ein KI-Bild':'&#9888; Fal.ai Key fehlt &mdash; bitte unter Integrationen eintragen';
   var imgToggle=tog('fm-ai-images','KI-Bilder in Posts','Fake Members posten automatisch passende KI-generierte Bilder',cfg.fake_members_ai_images,!falAvail);
 
@@ -115,12 +114,11 @@ window._loadFakeMembers=function(parentEl){
    tog('fm-enabled','Fake Members aktivieren','KI-Phantom-Nutzer mit eigenem Schreibstil &amp; Avataren',cfg.fake_members_enabled)+
    '<div id="fm-config" style="'+(cfg.fake_members_enabled?'':'display:none')+'"><div style="margin-top:14px"><label class="form-label">Wie viele Fake Members?</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="form-input" id="fm-count" style="max-width:160px">'+COUNT_OPTIONS.map(function(n){return '<option value="'+n+'"'+(n==(cfg.fake_members_count||5)?' selected':'')+'>'+n+'</option>';}).join('')+'</select><button class="btn btn-primary btn-sm" id="fm-generate" style="white-space:nowrap">&#9889; Generieren</button></div><div class="text-sm text-muted" style="margin-top:4px">&#128142; '+creditCost+' Credit pro Profil</div></div>'+
    '<div id="fm-progress" style="display:none;margin-top:12px"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span id="fm-prog-text">Generiere...</span><span id="fm-prog-pct">0%</span></div><div style="height:6px;background:var(--border);border-radius:3px;overflow:hidden"><div id="fm-prog-bar" style="height:100%;width:0%;background:var(--primary);border-radius:3px;transition:width .3s"></div></div><div class="fm-status" id="fm-status"></div></div>'+
-   // v4.6: KI-Bilder Toggle
    '<div style="margin-top:14px">'+imgToggle+'</div>'+
    '<div class="text-sm text-muted" style="margin-top:4px;font-size:12px">'+imgNote+'</div>'+
    '<div style="margin-top:14px">'+tog('fm-retire','Auto-R&uuml;ckzug','Gradueller R&uuml;ckzug wenn echte Members aktiv werden',cfg.fake_members_auto_retire)+'</div>'+
    '<div id="fm-retire-opts" style="'+(cfg.fake_members_auto_retire?'':'display:none')+';margin-top:10px;padding:12px 14px;background:var(--bg,#f8fafc);border-radius:10px;border:1px solid var(--border)"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="form-group" style="margin:0"><label class="form-label" style="font-size:12px">R&uuml;ckzug ab ... echten Members</label><input class="form-input" type="number" id="fm-threshold" value="'+retireThreshold+'" min="3" max="100" style="font-size:13px"></div><div class="form-group" style="margin:0"><label class="form-label" style="font-size:12px">Mindestens ... Fakes behalten</label><input class="form-input" type="number" id="fm-min-active" value="'+minActive+'" min="0" max="50" style="font-size:13px"></div></div><div class="text-sm text-muted" style="margin-top:6px">Aktuell <strong>'+realActive+'</strong> echte aktive Members (Login &lt; 14 Tage).</div></div>'+
-   '<button class="btn btn-ghost btn-sm" id="fm-save-cfg" style="margin-top:12px">Einstellungen speichern</button>'+
+   '<button class="btn btn-primary btn-sm" id="fm-save-cfg" style="margin-top:12px">Einstellungen speichern</button>'+
    '<div id="fm-members" style="margin-top:16px">'+renderMemberList(members)+'</div>'+
    '</div></div></div>';
   parentEl.appendChild(wrap);
