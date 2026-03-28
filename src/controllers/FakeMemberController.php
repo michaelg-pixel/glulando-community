@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v1.2
+ * glulando.de — Fake Community Members Controller v1.3
+ * v1.3: Realistic avatars (ui-avatars.com), no cartoon DiceBear
  * v1.2: + deleteAll endpoint
  */
 namespace Glulando\Controllers;
@@ -12,6 +13,9 @@ use Glulando\Services\AiService;
 class FakeMemberController
 {
     private Database $db;
+    // Professional background colors for initials avatars
+    private static array $COLORS = ['0ea5e9','6366f1','8b5cf6','ec4899','f59e0b','22c55e','14b8a6','ef4444','3b82f6','a855f7','06b6d4','d946ef','f97316','84cc16','10b981'];
+
     public function __construct() { $this->db = Database::getInstance(); }
 
     public function index(): void
@@ -78,7 +82,8 @@ class FakeMemberController
             foreach ($profiles as $p) {
                 if (empty($p['name'])) continue;
                 if (in_array($p['name'], $existingNames)) continue;
-                $avatarUrl = 'https://api.dicebear.com/7.x/avataaars/svg?seed=' . urlencode($p['name']);
+                $bg = self::$COLORS[array_rand(self::$COLORS)];
+                $avatarUrl = 'https://ui-avatars.com/api/?name=' . urlencode($p['name']) . '&background=' . $bg . '&color=fff&size=128&bold=true&format=svg';
                 $id = $this->db->insert("INSERT INTO fake_community_members (webapp_id, display_name, avatar_url, persona_type, bio, interests, activity_level, preferred_time, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)", [
                     $wid, $p['name'], $avatarUrl,
                     in_array($p['persona'] ?? '', ['motivator','questioner','expert','newbie','storyteller','challenger']) ? $p['persona'] : 'motivator',
@@ -113,7 +118,6 @@ class FakeMemberController
         Response::success(null, 'Gel&ouml;scht.');
     }
 
-    /** Delete all fake members for this webapp */
     public function deleteAll(): void
     {
         $wid = $this->wid();
