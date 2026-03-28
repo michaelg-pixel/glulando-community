@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Personal Avatar v1.0
+ * glulando — Admin Personal Avatar v1.1
+ * v1.1: FIX — Active cleanup on route change, prevent ghost injection
  * Profilbild-Upload fuer Admin/Superadmin auf /admin/settings
- * Setzt users.avatar_url — wird in Community-Posts als Coach-Avatar angezeigt
  */
 (function(){
     let injected = false;
@@ -13,7 +13,11 @@
         const role = State.user.role;
         if(role !== 'admin' && role !== 'superadmin') return;
 
-        const target = document.querySelector('.card-body, .settings-content, .page-content');
+        // Only inject into settings page content — use specific selector
+        const page = document.querySelector('[data-page="settings"]') || document.querySelector('.page-content');
+        if(!page) return;
+        // Double-check: page must contain settings-related content
+        const target = page.querySelector('.card-body, .card');
         if(!target) return;
         injected = true;
 
@@ -48,6 +52,12 @@
 
         document.getElementById('adm-av-file').addEventListener('change', upload);
         document.getElementById('adm-av-remove').addEventListener('click', remove);
+    }
+
+    function cleanup(){
+        const el = document.getElementById('admin-personal-avatar');
+        if(el) el.remove();
+        injected = false;
     }
 
     function setPreview(url){
@@ -99,7 +109,11 @@
     }
 
     setInterval(()=>{
-        if(location.pathname==='/admin/settings' && !injected) setTimeout(inject,300);
-        if(location.pathname!=='/admin/settings') injected = false;
+        if(location.pathname==='/admin/settings'){
+            if(!injected) setTimeout(inject,300);
+        } else {
+            // Active cleanup: remove element when navigating away
+            if(injected || document.getElementById('admin-personal-avatar')) cleanup();
+        }
     },700);
 })();
