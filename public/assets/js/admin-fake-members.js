@@ -1,18 +1,31 @@
 /**
- * admin-fake-members.js v4.1
- * v4.1: Admin-configurable retire threshold + min active + real member count
- * v4.0: Writing-Style, Credit-Kosten
+ * admin-fake-members.js v4.2
+ * v4.2: Rotating status messages during generation
+ * v4.1: Admin-configurable retire threshold + min active
  */
 (function(){
 'use strict';
 var PERSONAS={motivator:{l:'Motivator',i:'&#128170;',c:'#22c55e'},questioner:{l:'Fragensteller',i:'&#10067;',c:'#3b82f6'},expert:{l:'Experte',i:'&#127891;',c:'#8b5cf6'},newbie:{l:'Neuling',i:'&#128075;',c:'#f59e0b'},storyteller:{l:'Erz&auml;hler',i:'&#128214;',c:'#ec4899'},challenger:{l:'Challenger',i:'&#127942;',c:'#ef4444'}};
 var COUNT_OPTIONS=[5,10,20,30,50,75,100,150,200];
 var creditCost=1;
+var STATUS_MSGS=[
+ '&#129302; KI erstellt einzigartige Pers\u00f6nlichkeiten...',
+ '&#9998; Schreibstile werden generiert...',
+ '&#127912; Avatare werden zusammengestellt...',
+ '&#128100; Bios werden geschrieben...',
+ '&#127891; Personas werden zugewiesen...',
+ '&#128172; Jedes Profil bekommt seinen eigenen Charakter...',
+ '&#128640; Community-Mitglieder erwachen zum Leben...',
+ '&#127775; Fast geschafft \u2014 letzte Profile werden erstellt...',
+ '&#128161; Interessen und Hobbys werden verteilt...',
+ '&#127793; Deine Community w\u00e4chst...'
+];
 
 var sty=document.createElement('style');sty.textContent=
 '.fm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;animation:fmFI .2s}'+
 '.fm-modal{background:var(--bg-card,#fff);border-radius:16px;width:100%;max-width:400px;padding:24px 20px 20px;position:relative;animation:fmSU .25s;max-height:90vh;overflow-y:auto}'+
 '.fm-modal-close{position:absolute;top:10px;right:14px;background:none;border:none;font-size:20px;color:#94a3b8;cursor:pointer}'+
+'.fm-status{font-size:13px;color:var(--primary);margin-top:8px;min-height:20px;transition:opacity .3s}'+
 '@keyframes fmFI{from{opacity:0}to{opacity:1}}@keyframes fmSU{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}'+
 '@media(max-width:480px){.fm-modal{max-width:100%;border-radius:12px;padding:20px 16px 16px}}';
 document.head.appendChild(sty);
@@ -76,15 +89,16 @@ function injectSection(container){
    '<div class="card-body">'+
     tog('fm-enabled','Fake Members aktivieren','KI-Phantom-Nutzer mit eigenem Schreibstil &amp; gemischten Avataren',cfg.fake_members_enabled)+
     '<div id="fm-config" style="'+(cfg.fake_members_enabled?'':'display:none')+'">'+
-     // Generate
      '<div style="margin-top:14px"><label class="form-label">Wie viele Fake Members?</label>'+
      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
       '<select class="form-input" id="fm-count" style="max-width:160px">'+COUNT_OPTIONS.map(function(n){return '<option value="'+n+'"'+(n==(cfg.fake_members_count||5)?' selected':'')+'>'+n+' Members</option>';}).join('')+'</select>'+
       '<button class="btn btn-primary btn-sm" id="fm-generate" style="white-space:nowrap">&#9889; Generieren</button></div>'+
      '<div class="text-sm text-muted" style="margin-top:4px">&#128142; '+creditCost+' Credit pro Profil &middot; Jedes mit eigenem Schreibstil</div></div>'+
-     // Progress
-     '<div id="fm-progress" style="display:none;margin-top:12px"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span id="fm-prog-text">Generiere...</span><span id="fm-prog-pct">0%</span></div><div style="height:6px;background:var(--border);border-radius:3px;overflow:hidden"><div id="fm-prog-bar" style="height:100%;width:0%;background:var(--primary);border-radius:3px;transition:width .3s"></div></div></div>'+
-     // Auto-Retire
+     '<div id="fm-progress" style="display:none;margin-top:12px">'+
+      '<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span id="fm-prog-text">Generiere...</span><span id="fm-prog-pct">0%</span></div>'+
+      '<div style="height:6px;background:var(--border);border-radius:3px;overflow:hidden"><div id="fm-prog-bar" style="height:100%;width:0%;background:var(--primary);border-radius:3px;transition:width .3s"></div></div>'+
+      '<div class="fm-status" id="fm-status"></div>'+
+     '</div>'+
      '<div style="margin-top:14px">'+tog('fm-retire','Auto-R&uuml;ckzug','Fake Members ziehen sich graduell zur&uuml;ck wenn echte Members aktiv werden',cfg.fake_members_auto_retire)+'</div>'+
      '<div id="fm-retire-opts" style="'+(cfg.fake_members_auto_retire?'':'display:none')+';margin-top:10px;padding:12px 14px;background:var(--bg,#f8fafc);border-radius:10px;border:1px solid var(--border)">'+
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">'+
@@ -93,7 +107,6 @@ function injectSection(container){
       '</div>'+
       '<div class="text-sm text-muted" style="margin-top:6px">Aktuell <strong>'+realActive+'</strong> echte aktive Members (Login &lt; 14 Tage). R&uuml;ckzug erfolgt graduell: erst weniger posten, dann inaktiv.</div>'+
      '</div>'+
-     // Save
      '<button class="btn btn-ghost btn-sm" id="fm-save-cfg" style="margin-top:12px">Einstellungen speichern</button>'+
      '<div style="margin-top:14px;padding:10px 14px;background:rgba(59,130,246,.05);border:1px solid rgba(59,130,246,.12);border-radius:10px;font-size:13px;color:#3b82f6">&#128274; Keine Gruppenanfragen/private Gruppen. Klicke auf ein Profil zum Bearbeiten.</div>'+
      '<div id="fm-members" style="margin-top:16px">'+renderMemberList(members)+'</div>'+
@@ -130,14 +143,35 @@ function bindEvents(wrap,currentTotal){
   if(needed===0){Toast.success('Bereits '+currentTotal+' Profile vorhanden!');return;}
   if(!confirm(needed+' Profile generieren?\nKosten: '+(needed*creditCost)+' Credits'))return;
   await API.post('/admin/fake-members/config',{fake_members_enabled:1,fake_members_count:target,fake_members_auto_retire:wrap.querySelector('#fm-retire').checked?1:0,fake_members_retire_threshold:parseInt(wrap.querySelector('#fm-threshold')?.value)||10,fake_members_min_active:parseInt(wrap.querySelector('#fm-min-active')?.value??5)});
-  genBtn.disabled=true;var prog=wrap.querySelector('#fm-progress'),progText=wrap.querySelector('#fm-prog-text'),progPct=wrap.querySelector('#fm-prog-pct'),progBar=wrap.querySelector('#fm-prog-bar');prog.style.display='block';
+  genBtn.disabled=true;
+  var prog=wrap.querySelector('#fm-progress'),progText=wrap.querySelector('#fm-prog-text'),progPct=wrap.querySelector('#fm-prog-pct'),progBar=wrap.querySelector('#fm-prog-bar'),statusEl=wrap.querySelector('#fm-status');
+  prog.style.display='block';
+  // Rotating status messages
+  var msgIdx=0;
+  if(statusEl)statusEl.innerHTML=STATUS_MSGS[0];
+  var statusIv=setInterval(function(){
+   msgIdx=(msgIdx+1)%STATUS_MSGS.length;
+   if(statusEl){statusEl.style.opacity='0';setTimeout(function(){statusEl.innerHTML=STATUS_MSGS[msgIdx];statusEl.style.opacity='1';},300);}
+  },3000);
+
   var created=0,batches=Math.ceil(needed/10);
-  for(var i=0;i<batches;i++){var bs=Math.min(10,needed-created);progText.textContent='Batch '+(i+1)+'/'+batches+' ('+bs+')...';progPct.textContent=Math.round(created/needed*100)+'%';progBar.style.width=Math.round(created/needed*100)+'%';
+  for(var i=0;i<batches;i++){
+   var bs=Math.min(10,needed-created);
+   progText.textContent='Batch '+(i+1)+'/'+batches+' ('+bs+' Profile)...';
+   progPct.textContent=Math.round(created/needed*100)+'%';
+   progBar.style.width=Math.round(created/needed*100)+'%';
    try{var r=await API.post('/admin/fake-members/generate',{count:bs});if(r?.created?.length)created+=r.created.length;if(r?.error&&r.error.indexOf('Credits')!==-1){Toast.error('Nicht genug Credits');break;}}
    catch(e){if((e?.message||'').indexOf('402')!==-1){Toast.error('Nicht genug Credits');break;}progText.textContent='Fehler Batch '+(i+1);await new Promise(function(r){setTimeout(r,1000);});}
-   if(i<batches-1)await new Promise(function(r){setTimeout(r,500);});}
-  progPct.textContent='100%';progBar.style.width='100%';progText.textContent='\u2713 '+created+' Profile! ('+(created*creditCost)+' Cr)';
-  if(created>0)Toast.success(created+' generiert!');genBtn.disabled=false;currentTotal+=created;refreshMembers(wrap);setTimeout(function(){prog.style.display='none';},5000);};
+   if(i<batches-1)await new Promise(function(r){setTimeout(r,500);});
+  }
+  clearInterval(statusIv);
+  progPct.textContent='100%';progBar.style.width='100%';
+  progText.textContent='\u2713 '+created+' Profile erstellt! ('+(created*creditCost)+' Credits)';
+  if(statusEl)statusEl.innerHTML='&#127881; Fertig \u2014 deine Community ist bereit!';
+  if(created>0)Toast.success(created+' Fake Members generiert!');
+  genBtn.disabled=false;currentTotal+=created;refreshMembers(wrap);
+  setTimeout(function(){prog.style.display='none';},6000);
+ };
  bindCardEvents(wrap);
 }
 
