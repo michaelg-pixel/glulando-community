@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando — Bubble Routes v18
+ * glulando — Bubble Routes v19
+ * v19: + Content-Actions (Kurs/Webinar/Funnel/VSL/Page direkt aus Bubble aendern)
  * v18: Vision-Route auf neuen BubbleVisionController (Dual-Provider: Gemini + OpenAI)
- * v17: + POST /bubble/feedback (Feature 2) + POST /bubble/pin (Feature 10)
- * v16: + POST /bubble/message-with-image (Vision-Analyse, 3 Credits)
  */
 
 use Glulando\Controllers\BubbleConfigController;
@@ -12,6 +11,7 @@ use Glulando\Controllers\BubbleChatManageController;
 use Glulando\Controllers\BubbleVisionController;
 use Glulando\Controllers\BubbleRevenueController;
 use Glulando\Controllers\BubbleAdminActionsController;
+use Glulando\Controllers\BubbleContentActionsController;
 use Glulando\Controllers\BubbleFeedbackController;
 use Glulando\Controllers\MicroContentController;
 use Glulando\Controllers\BubbleOnboardingController;
@@ -61,12 +61,15 @@ return function ($router) {
         $r->patch('/autopilot/config', [AutopilotController::class, 'updateConfig']);
         $r->get('/autopilot/status', [AutopilotController::class, 'status']);
         $r->get('/autopilot/report', [AutopilotController::class, 'report']);
+        // Community-Aktionen
         $r->get('/bubble/actions/spaces', [BubbleAdminActionsController::class, 'listSpaces']);
         $r->get('/bubble/actions/posts', [BubbleAdminActionsController::class, 'listPosts']);
         $r->post('/bubble/actions/posts', [BubbleAdminActionsController::class, 'createPost']);
         $r->delete('/bubble/actions/posts/{id}', [BubbleAdminActionsController::class, 'deletePost']);
         $r->patch('/bubble/actions/posts/{id}/pin', [BubbleAdminActionsController::class, 'togglePin']);
         $r->delete('/bubble/actions/comments/{id}', [BubbleAdminActionsController::class, 'deleteComment']);
+        // Content-Aktionen (Kurs/Webinar/Funnel/VSL/Page)
+        $r->post('/bubble/content-actions/execute', [BubbleContentActionsController::class, 'execute']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
     $router->group('/api/v1/superadmin', function ($r) {
