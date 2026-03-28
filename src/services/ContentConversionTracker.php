@@ -1,13 +1,9 @@
 <?php
 /**
- * ContentConversionTracker v1.0
+ * ContentConversionTracker v1.1
  * Step 6: Branchen-spezifische Conversion-Daten.
  *
- * Speichert anonymisiert welche Strukturen in welchen Nischen
- * die besten Ergebnisse liefern. Nach 50+ generierten Inhalten
- * hat das System echte Daten fuer Empfehlungen.
- *
- * Daten: Nische, Struktur-Typ, Conversion-Rate, Completion-Rate
+ * v1.1: + VSL + Funnel Tracking, erweiterte globalStats
  */
 
 namespace Glulando\Services;
@@ -23,41 +19,26 @@ class ContentConversionTracker
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Trackt die Performance eines generierten Kurses.
-     */
     public function trackCourse(int $courseId, int $webappId, array $structureData): void
     {
         $niche = $this->resolveNiche($webappId);
         $moduleCount = count($structureData['modules'] ?? []);
-        $hasMindet = false;
-        $types = [];
-
+        $hasMindet = false; $types = [];
         foreach ($structureData['modules'] ?? [] as $mod) {
-            $type = $mod['type'] ?? 'wissen';
-            $types[] = $type;
+            $type = $mod['type'] ?? 'wissen'; $types[] = $type;
             if ($type === 'mindset') $hasMindet = true;
         }
-
         try {
             $this->db->insert(
                 "INSERT INTO content_performance (webapp_id, content_type, content_id, niche,
-                 structure_signature, module_count, has_mindset_module, structure_types,
-                 created_at)
+                 structure_signature, module_count, has_mindset_module, structure_types, created_at)
                  VALUES (?, 'course', ?, ?, ?, ?, ?, ?, NOW())",
-                [
-                    $webappId, $courseId, $niche,
-                    $this->generateSignature($types),
-                    $moduleCount, $hasMindet ? 1 : 0,
-                    json_encode($types),
-                ]
+                [$webappId, $courseId, $niche, $this->generateSignature($types),
+                 $moduleCount, $hasMindet ? 1 : 0, json_encode($types)]
             );
         } catch (\Throwable $e) {}
     }
 
-    /**
-     * Trackt die Performance eines generierten Webinars.
-     */
     public function trackWebinar(int $webinarId, int $webappId, array $structureData): void
     {
         $niche = $this->resolveNiche($webappId);
@@ -65,70 +46,79 @@ class ContentConversionTracker
         $ctaMinute = (int)($structureData['cta_reveal_minute'] ?? 0);
         $duration = (int)($structureData['duration_min'] ?? 45);
         $ratio = $duration > 0 ? round($ctaMinute / $duration, 2) : 0.65;
-
         try {
             $this->db->insert(
                 "INSERT INTO content_performance (webapp_id, content_type, content_id, niche,
-                 structure_signature, module_count, content_pitch_ratio, cta_reveal_minute,
-                 created_at)
+                 structure_signature, module_count, content_pitch_ratio, cta_reveal_minute, created_at)
                  VALUES (?, 'webinar', ?, ?, ?, ?, ?, ?, NOW())",
-                [
-                    $webappId, $webinarId, $niche,
-                    'webinar_' . $sectionCount . 'sec',
-                    $sectionCount, $ratio, $ctaMinute,
-                ]
+                [$webappId, $webinarId, $niche, 'webinar_' . $sectionCount . 'sec',
+                 $sectionCount, $ratio, $ctaMinute]
             );
         } catch (\Throwable $e) {}
     }
 
     /**
-     * Aktualisiert Metriken wenn Daten verfuegbar werden.
-     * Wird per Cron aufgerufen (taeglich).
+     * Trackt eine VSL nach Erstellung.
      */
-    public function updateMetrics(int $contentId, string $type, array $metrics): void
+    public function trackVsl(int $vslId, int $webappId, array $data = []): void
     {
-        $sets = [];
-        $params = [];
-
-        if (isset($metrics['completion_rate'])) {
-            $sets[] = 'completion_rate = ?';
-            $params[] = (float)$metrics['completion_rate'];
-        }
-        if (isset($metrics['conversion_rate'])) {
-            $sets[] = 'conversion_rate = ?';
-            $params[] = (float)$metrics['conversion_rate'];
-        }
-        if (isset($metrics['avg_watch_percent'])) {
-            $sets[] = 'avg_watch_percent = ?';
-            $params[] = (float)$metrics['avg_watch_percent'];
-        }
-        if (isset($metrics['revenue'])) {
-            $sets[] = 'revenue_generated = ?';
-            $params[] = (float)$metrics['revenue'];
-        }
-
-        if (empty($sets)) return;
-
-        $params[] = $contentId;
-        $params[] = $type;
-
-        $this->db->execute(
-            "UPDATE content_performance SET " . implode(', ', $sets)
-            . ", updated_at = NOW() WHERE content_id = ? AND content_type = ?",
-            $params
-        );
+        $niche = $this->resolveNiche($webappId);
+        $style = $data['style'] ?? 'standard';
+        $ctaMin = isset($data['cta_timestamp']) ? (int)($data['cta_timestamp'] / 60) : null;
+        try {
+            $this->db->insert(
+                "INSERT INTO content_performance (webapp_id, content_type, content_id, niche,
+                 structure_signature, cta_reveal_minute, created_at)
+                 VALUES (?, 'vsl', ?, ?, ?, ?, NOW())",
+                [$webappId, $vslId, $niche, 'vsl_' . $style, $ctaMin]
+            );
+        } catch (\Throwable $e) {}
     }
 
     /**
-     * Holt die besten Strukturen fuer eine Nische.
-     * Wird in den Prompt-Templates als Empfehlung eingebaut.
+     * Trackt einen Funnel nach Erstellung.
      */
+    public function trackFunnel(int $funnelId, int $webappId, array $data = []): void
+    {
+        $niche = $this->resolveNiche($webappId);
+        $templateType = $data['template_type'] ?? 'custom';
+        $stepCount = (int)($data['step_count'] ?? 0);
+        try {
+            $this->db->insert(
+                "INSERT INTO content_performance (webapp_id, content_type, content_id, niche,
+                 structure_signature, funnel_template_type, funnel_step_count, created_at)
+                 VALUES (?, 'funnel', ?, ?, ?, ?, ?, NOW())",
+                [$webappId, $funnelId, $niche, 'funnel_' . $templateType,
+                 $templateType, $stepCount]
+            );
+        } catch (\Throwable $e) {}
+    }
+
+    public function updateMetrics(int $contentId, string $type, array $metrics): void
+    {
+        $sets = []; $params = [];
+        foreach (['completion_rate','conversion_rate','avg_watch_percent'] as $f) {
+            if (isset($metrics[$f])) { $sets[] = "{$f} = ?"; $params[] = (float)$metrics[$f]; }
+        }
+        if (isset($metrics['revenue'])) { $sets[] = 'revenue_generated = ?'; $params[] = (float)$metrics['revenue']; }
+        if (isset($metrics['total_views'])) { $sets[] = 'total_views = ?'; $params[] = (int)$metrics['total_views']; }
+        if (isset($metrics['total_leads'])) { $sets[] = 'total_leads = ?'; $params[] = (int)$metrics['total_leads']; }
+        if (empty($sets)) return;
+        $params[] = $contentId; $params[] = $type;
+        $this->db->execute(
+            "UPDATE content_performance SET " . implode(', ', $sets)
+            . ", updated_at = NOW() WHERE content_id = ? AND content_type = ?", $params
+        );
+    }
+
     public function getBestStructures(string $niche, string $type = 'course', int $limit = 3): array
     {
         $results = $this->db->query(
             "SELECT structure_signature, structure_types, module_count,
+                    funnel_template_type, funnel_step_count,
                     AVG(completion_rate) as avg_completion,
                     AVG(conversion_rate) as avg_conversion,
+                    AVG(revenue_generated) as avg_revenue,
                     COUNT(*) as sample_size
              FROM content_performance
              WHERE niche = ? AND content_type = ?
@@ -139,63 +129,72 @@ class ContentConversionTracker
              LIMIT ?",
             [$niche, $type, $limit]
         );
-
         if (empty($results)) return [];
 
         return array_map(fn($r) => [
             'signature' => $r->structure_signature,
             'types' => json_decode($r->structure_types ?: '[]', true),
             'modules' => (int)$r->module_count,
+            'template_type' => $r->funnel_template_type,
+            'step_count' => (int)($r->funnel_step_count ?? 0),
             'avg_completion' => round((float)$r->avg_completion, 1),
             'avg_conversion' => round((float)$r->avg_conversion, 1),
+            'avg_revenue' => round((float)($r->avg_revenue ?? 0), 2),
             'sample_size' => (int)$r->sample_size,
         ], $results);
     }
 
-    /**
-     * Gibt Nischen-Insights als Text fuer Prompt-Templates zurueck.
-     */
     public function getInsightsForPrompt(string $niche, string $type = 'course'): string
     {
         $best = $this->getBestStructures($niche, $type);
         if (empty($best)) return '';
 
-        $lines = ["DATENBASIERTE INSIGHTS FUER {$niche} ({$type}):"];
+        $label = match ($type) {
+            'funnel' => 'Funnels', 'vsl' => 'VSLs', 'webinar' => 'Webinare', default => 'Kurse',
+        };
+        $lines = ["DATENBASIERTE INSIGHTS FUER {$niche} ({$label}):"];
         foreach ($best as $b) {
-            $typeStr = implode(' → ', $b['types'] ?: []);
-            $lines[] = "- Struktur '{$b['signature']}' ({$b['modules']} Module: {$typeStr})"
-                . " | Completion: {$b['avg_completion']}% | Conversion: {$b['avg_conversion']}%"
-                . " | Basis: {$b['sample_size']} Kurse";
+            $detail = match ($type) {
+                'funnel' => "{$b['template_type']}, {$b['step_count']} Steps",
+                'vsl' => $b['signature'],
+                default => implode(' → ', $b['types'] ?: []),
+            };
+            $metrics = [];
+            if ($b['avg_completion'] > 0) $metrics[] = "Completion: {$b['avg_completion']}%";
+            if ($b['avg_conversion'] > 0) $metrics[] = "Conversion: {$b['avg_conversion']}%";
+            if ($b['avg_revenue'] > 0) $metrics[] = "Avg Revenue: EUR {$b['avg_revenue']}";
+            $lines[] = "- '{$b['signature']}' ({$detail}) | " . implode(' | ', $metrics)
+                . " | Basis: {$b['sample_size']} {$label}";
         }
         return implode("\n", $lines);
     }
 
-    /**
-     * Globale Stats fuer SuperAdmin-Dashboard.
-     */
     public function getGlobalStats(): array
     {
         $stats = $this->db->queryOne(
             "SELECT COUNT(*) as total,
                     COUNT(CASE WHEN content_type = 'course' THEN 1 END) as courses,
                     COUNT(CASE WHEN content_type = 'webinar' THEN 1 END) as webinars,
+                    COUNT(CASE WHEN content_type = 'vsl' THEN 1 END) as vsls,
+                    COUNT(CASE WHEN content_type = 'funnel' THEN 1 END) as funnels,
                     AVG(completion_rate) as avg_completion,
                     AVG(conversion_rate) as avg_conversion,
+                    SUM(revenue_generated) as total_revenue,
                     COUNT(DISTINCT niche) as niches
              FROM content_performance"
         );
-
         return [
             'total_generated' => (int)($stats->total ?? 0),
             'courses' => (int)($stats->courses ?? 0),
             'webinars' => (int)($stats->webinars ?? 0),
+            'vsls' => (int)($stats->vsls ?? 0),
+            'funnels' => (int)($stats->funnels ?? 0),
             'avg_completion' => round((float)($stats->avg_completion ?? 0), 1),
             'avg_conversion' => round((float)($stats->avg_conversion ?? 0), 1),
+            'total_revenue' => round((float)($stats->total_revenue ?? 0), 2),
             'niches_tracked' => (int)($stats->niches ?? 0),
         ];
     }
-
-    // ═══════════════════════════════════════════════════════════
 
     private function resolveNiche(int $webappId): string
     {
@@ -206,65 +205,5 @@ class ContentConversionTracker
     private function generateSignature(array $types): string
     {
         return implode('_', array_map(fn($t) => substr($t, 0, 3), $types));
-    }
-
-    /**
-     * DB-Migration — einmalig ausfuehren.
-     */
-    public static function migrate(): string
-    {
-        return "
-CREATE TABLE IF NOT EXISTS content_performance (
-    id                  BIGINT PRIMARY KEY AUTO_INCREMENT,
-    webapp_id           BIGINT NOT NULL,
-    content_type        ENUM('course','webinar') NOT NULL,
-    content_id          BIGINT NOT NULL,
-    niche               VARCHAR(100) NOT NULL DEFAULT 'general',
-    structure_signature VARCHAR(200) DEFAULT NULL,
-    module_count        INT DEFAULT 0,
-    has_mindset_module  TINYINT DEFAULT 0,
-    structure_types     JSON DEFAULT NULL,
-    content_pitch_ratio FLOAT DEFAULT NULL,
-    cta_reveal_minute   INT DEFAULT NULL,
-    completion_rate     FLOAT DEFAULT NULL,
-    conversion_rate     FLOAT DEFAULT NULL,
-    avg_watch_percent   FLOAT DEFAULT NULL,
-    revenue_generated   DECIMAL(10,2) DEFAULT NULL,
-    created_at          DATETIME NOT NULL,
-    updated_at          DATETIME DEFAULT NULL,
-    INDEX idx_niche_type (niche, content_type),
-    INDEX idx_webapp (webapp_id),
-    INDEX idx_content (content_type, content_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
-CREATE TABLE IF NOT EXISTS content_reviews (
-    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
-    webapp_id       BIGINT NOT NULL,
-    content_type    VARCHAR(50) NOT NULL,
-    score           FLOAT NOT NULL DEFAULT 0,
-    passed          TINYINT NOT NULL DEFAULT 0,
-    review_data     JSON DEFAULT NULL,
-    created_at      DATETIME NOT NULL,
-    INDEX idx_webapp_type (webapp_id, content_type)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
-CREATE TABLE IF NOT EXISTS content_generation_previews (
-    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
-    webapp_id       BIGINT NOT NULL,
-    content_type    VARCHAR(20) NOT NULL,
-    structure_data  JSON DEFAULT NULL,
-    context_data    JSON DEFAULT NULL,
-    sections        JSON DEFAULT NULL,
-    final_content   JSON DEFAULT NULL,
-    current_step    INT DEFAULT 0,
-    total_steps     INT DEFAULT 0,
-    status          ENUM('active','completed','finalized','cancelled') DEFAULT 'active',
-    created_at      DATETIME NOT NULL,
-    updated_at      DATETIME DEFAULT NULL,
-    finalized_at    DATETIME DEFAULT NULL,
-    INDEX idx_webapp (webapp_id),
-    INDEX idx_status (status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-";
     }
 }
