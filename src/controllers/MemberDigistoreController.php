@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v2.1
- * v2.1: + ProductDeliveryService fuer Kurs-Enrollment (course_enrollments Tabelle)
- * v2.0: + Credit-Paket-Kauf via DS24 (Credits automatisch gutschreiben)
+ * glulando.de — Member Digistore24 Webhook Controller v2.2
+ * v2.2: + signup_source_id = order_id bei User-Erstellung
+ *        + DigistoreTrackingService::confirmDelivery() nach Registrierung
+ * v2.1: + ProductDeliveryService fuer Kurs-Enrollment
+ * v2.0: + Credit-Paket-Kauf via DS24
  *
- * Handelt B2C-Kaeufe: Member kauft Kurs/Produkt/Credits eines Admins via Digistore24.
  * POST /api/v1/webhooks/digistore24/member
  */
 
@@ -15,6 +16,7 @@ use Glulando\Core\Response;
 use Glulando\Services\CreditService;
 use Glulando\Services\MailService;
 use Glulando\Services\ProductDeliveryService;
+use Glulando\Services\DigistoreTrackingService;
 
 class MemberDigistoreController
 {
@@ -29,18 +31,8 @@ class MemberDigistoreController
     {
         $data = $_POST;
         $webappId = $GLOBALS['webapp_id'] ?? 0;
-
-        if (!$webappId) {
-            error_log('[MemberDS24] Kein webapp_id');
-            Response::error('Tenant nicht erkannt.', 400);
-            return;
-        }
-
-        if (!$this->verifyIpn($data, $webappId)) {
-            error_log("[MemberDS24] Ungueltige IPN-Signatur fuer webapp {$webappId}");
-            Response::error('Ungueltige Signatur.', 403);
-            return;
-        }
+        if (!$webappId) { error_log('[MemberDS24] Kein webapp_id'); Response::error('Tenant nicht erkannt.', 400); return; }
+        if (!$this->verifyIpn($data, $webappId)) { error_log("[MemberDS24] Ungueltige IPN-Signatur"); Response::error('Ungueltige Signatur.', 403); return; }
 
         $event = $data['event'] ?? '';
         $email = trim($data['email'] ?? '');
@@ -50,10 +42,7 @@ class MemberDigistoreController
         error_log("[MemberDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Webapp: {$webappId}");
 
         if ($orderId) {
-            $dup = $this->db->queryOne(
-                "SELECT id FROM audit_log WHERE action = 'member_ds24_ipn' AND entity_id = ? AND old_value = ?",
-                [$webappId, $orderId]
-            );
+            $dup = $this->db->queryOne("SELECT id FROM audit_log WHERE action = 'member_ds24_ipn' AND entity_id = ? AND old_value = ?", [$webappId, $orderId]);
             if ($dup) { Response::success(['message' => 'Already processed']); return; }
         }
 
@@ -67,7 +56,6 @@ class MemberDigistoreController
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, old_value, new_value, ip_address) VALUES (0, 'member_ds24_ipn', 'order', ?, ?, ?, ?)",
             [$webappId, $orderId, json_encode(['event'=>$event,'product_id'=>$productId,'email'=>$email]), $_SERVER['REMOTE_ADDR'] ?? '']
         );
-
         Response::success(['message' => 'OK']);
     }
 
@@ -78,38 +66,20 @@ class MemberDigistoreController
         $firstName = $data['address_first_name'] ?? '';
         $lastName = $data['address_last_name'] ?? '';
         $orderId = $data['order_id'] ?? '';
-
         if (empty($email) || empty($productId)) return;
 
-        // === CREDIT-PAKET PRUEFEN (Prio 1) ===
+        // === CREDIT-PAKET PRUEFEN ===
         $creditPkg = $this->db->queryOne(
             "SELECT id, credits, name FROM credit_packages WHERE digistore_product_id = ? AND active = 1 AND (webapp_id = ? OR webapp_id IS NULL) ORDER BY webapp_id DESC LIMIT 1",
             [$productId, $webappId]
         );
+        if ($creditPkg) { $this->handleCreditPurchase($creditPkg, $email, $webappId, $orderId, $firstName, $lastName); return; }
 
-        if ($creditPkg) {
-            $this->handleCreditPurchase($creditPkg, $email, $webappId, $orderId, $firstName, $lastName);
-            return;
-        }
-
-        // === KURS-ZUGANG via ProductDeliveryService ===
-        $course = $this->db->queryOne(
-            "SELECT id, title, access_level FROM courses WHERE webapp_id = ? AND digistore_product_id = ? AND status = 'published'",
-            [$webappId, $productId]
-        );
-
+        // === KURS-ZUGANG ===
+        $course = $this->db->queryOne("SELECT id, title, access_level FROM courses WHERE webapp_id = ? AND digistore_product_id = ? AND status = 'published'", [$webappId, $productId]);
         $mapping = null;
-        if (!$course) {
-            $mapping = $this->db->queryOne(
-                "SELECT * FROM digistore_product_mappings WHERE webapp_id = ? AND digistore_product_id = ? AND active = 1",
-                [$webappId, $productId]
-            );
-        }
-
-        if (!$course && !$mapping) {
-            error_log("[MemberDS24] Unbekanntes Produkt {$productId} fuer webapp {$webappId}");
-            return;
-        }
+        if (!$course) { $mapping = $this->db->queryOne("SELECT * FROM digistore_product_mappings WHERE webapp_id = ? AND digistore_product_id = ? AND active = 1", [$webappId, $productId]); }
+        if (!$course && !$mapping) { error_log("[MemberDS24] Unbekanntes Produkt {$productId}"); return; }
 
         $webapp = $this->db->queryOne("SELECT tenant_id, subdomain, name FROM webapps WHERE id = ?", [$webappId]);
         if (!$webapp) return;
@@ -124,11 +94,16 @@ class MemberDigistoreController
             $tempPassword = $this->generatePassword();
             $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
             $accessLevel = $course ? $course->access_level : ($mapping->access_level ?? 'member');
+
+            // v2.2: signup_source_id = orderId fuer DS24 Tracking
             $userId = $this->db->insert(
-                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', ?, 'active', 'api', NOW(), NOW())",
-                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $accessLevel]
+                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', ?, 'active', 'digistore24', ?, NOW(), NOW())",
+                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $accessLevel, $orderId]
             );
             $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName, 'access_level' => $accessLevel];
+
+            // v2.2: DS24 Delivery-Bestaetigung
+            try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) { error_log("[MemberDS24] Delivery-Confirm Fehler: " . $e->getMessage()); }
         } else {
             $targetLevel = $course ? $course->access_level : ($mapping->access_level ?? 'member');
             $levelOrder = ['free' => 0, 'member' => 1, 'premium' => 2];
@@ -137,12 +112,7 @@ class MemberDigistoreController
             }
         }
 
-        // v2.1: ProductDeliveryService — Enrollment + product_user_purchases
-        if ($course) {
-            $delivery = new ProductDeliveryService();
-            $delivery->enrollCourse((int)$user->id, (int)$course->id, $webappId, 'digistore24', $orderId);
-        }
-
+        if ($course) { (new ProductDeliveryService())->enrollCourse((int)$user->id, (int)$course->id, $webappId, 'digistore24', $orderId); }
         $this->sendAccessEmail($user, $webapp, $course, $tempPassword, $isNewUser);
         error_log("[MemberDS24] Zugang: User {$user->id}, Kurs " . ($course->id ?? 'mapping') . ", Webapp {$webappId}");
     }
@@ -157,26 +127,26 @@ class MemberDigistoreController
         if (!$user) {
             $tempPassword = $this->generatePassword();
             $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
+
+            // v2.2: signup_source_id + signup_source_type
             $userId = $this->db->insert(
-                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'api', NOW(), NOW())",
-                [$webapp->tenant_id, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName]
+                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', ?, NOW(), NOW())",
+                [$webapp->tenant_id, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $orderId]
             );
+
+            // v2.2: DS24 Delivery-Bestaetigung
+            try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) {}
 
             $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
             try {
-                $mail = new MailService();
-                $mail->send($email, "Dein Zugang zu {$webapp->name}", "Hallo {$fullName},\n\nwillkommen! Dein Zugang + {$pkg->credits} Credits wurden freigeschaltet.\n\nLogin: https://{$host}/login\nE-Mail: {$email}\nPasswort: {$tempPassword}\n\nBitte aendere dein Passwort nach dem ersten Login.\n\n{$webapp->name}");
+                (new MailService())->send($email, "Dein Zugang zu {$webapp->name}", "Hallo {$fullName},\n\nwillkommen! Dein Zugang + {$pkg->credits} Credits wurden freigeschaltet.\n\nLogin: https://{$host}/login\nE-Mail: {$email}\nPasswort: {$tempPassword}\n\nBitte aendere dein Passwort nach dem ersten Login.\n\n{$webapp->name}");
             } catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
         } else {
             $userId = $user->id;
         }
 
-        $credits = new CreditService();
-        $credits->add($userId, $webappId, (int) $pkg->credits, 'purchase',
-            "Digistore24: {$pkg->credits} Credits ({$pkg->name}, Order: {$orderId})"
-        );
-
-        error_log("[MemberDS24] Credits: +{$pkg->credits} fuer User {$userId}, Webapp {$webappId}, Order {$orderId}");
+        (new CreditService())->add($userId, $webappId, (int) $pkg->credits, 'purchase', "Digistore24: {$pkg->credits} Credits ({$pkg->name}, Order: {$orderId})");
+        error_log("[MemberDS24] Credits: +{$pkg->credits} fuer User {$userId}, Webapp {$webappId}");
     }
 
     private function handleRefund(array $data, int $webappId): void
@@ -185,50 +155,34 @@ class MemberDigistoreController
         $productId = $data['product_id'] ?? '';
         if (empty($email)) return;
 
-        $creditPkg = $this->db->queryOne(
-            "SELECT id, credits, name FROM credit_packages WHERE digistore_product_id = ? AND active = 1 AND (webapp_id = ? OR webapp_id IS NULL) ORDER BY webapp_id DESC LIMIT 1",
-            [$productId, $webappId]
-        );
-
+        $creditPkg = $this->db->queryOne("SELECT id, credits, name FROM credit_packages WHERE digistore_product_id = ? AND active = 1 AND (webapp_id = ? OR webapp_id IS NULL) ORDER BY webapp_id DESC LIMIT 1", [$productId, $webappId]);
         $webapp = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]);
         if (!$webapp) return;
         $user = $this->db->queryOne("SELECT id FROM users WHERE email = ? AND tenant_id = ?", [$email, $webapp->tenant_id]);
         if (!$user) return;
 
         if ($creditPkg) {
-            $credits = new CreditService();
-            $credits->deduct($user->id, $webappId, (int) $creditPkg->credits, 'refund',
-                "Digistore24 Refund: -{$creditPkg->credits} Credits ({$creditPkg->name})"
-            );
+            (new CreditService())->deduct($user->id, $webappId, (int) $creditPkg->credits, 'refund', "Digistore24 Refund: -{$creditPkg->credits} Credits ({$creditPkg->name})");
             error_log("[MemberDS24] Refund Credits: -{$creditPkg->credits} User {$user->id}");
             return;
         }
-
-        // v2.1: Kurs-Refund via ProductDeliveryService
         $course = $this->db->queryOne("SELECT id FROM courses WHERE webapp_id = ? AND digistore_product_id = ?", [$webappId, $productId]);
-        if ($course) {
-            $delivery = new ProductDeliveryService();
-            $delivery->revokeCourse((int)$user->id, (int)$course->id, $webappId);
-        }
+        if ($course) { (new ProductDeliveryService())->revokeCourse((int)$user->id, (int)$course->id, $webappId); }
         error_log("[MemberDS24] Refund: User {$user->id}, Product {$productId}");
     }
 
     private function sendAccessEmail(object $user, object $webapp, ?object $course, ?string $tempPassword, bool $isNew): void
     {
         $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
-        $loginUrl = "https://{$host}/login";
         $courseName = $course->title ?? ($webapp->name ?? 'Mitgliederbereich');
-
         if ($isNew && $tempPassword) {
             $subject = "Dein Zugang zu: {$courseName}";
-            $body = "Hallo {$user->name},\n\nwillkommen! Dein Zugang wurde freigeschaltet.\n\nLogin-URL: {$loginUrl}\nE-Mail: {$user->email}\nPasswort: {$tempPassword}\n\nBitte aendere dein Passwort nach dem ersten Login.\n\n{$webapp->name}";
+            $body = "Hallo {$user->name},\n\nwillkommen! Dein Zugang wurde freigeschaltet.\n\nLogin-URL: https://{$host}/login\nE-Mail: {$user->email}\nPasswort: {$tempPassword}\n\nBitte aendere dein Passwort nach dem ersten Login.\n\n{$webapp->name}";
         } else {
             $subject = "Neuer Kurs freigeschaltet: {$courseName}";
-            $body = "Hallo {$user->name},\n\ndein Zugang zum Kurs \"{$courseName}\" wurde freigeschaltet!\n\nLogin: {$loginUrl}\n\n{$webapp->name}";
+            $body = "Hallo {$user->name},\n\ndein Zugang zum Kurs \"{$courseName}\" wurde freigeschaltet!\n\nLogin: https://{$host}/login\n\n{$webapp->name}";
         }
-
-        try { (new MailService())->send($user->email, $subject, $body); }
-        catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
+        try { (new MailService())->send($user->email, $subject, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
     }
 
     private function verifyIpn(array $data, int $webappId): bool
@@ -236,9 +190,7 @@ class MemberDigistoreController
         $ipnPassword = '';
         try {
             $row = $this->db->queryOne("SELECT api_value FROM webapp_api_integrations WHERE webapp_id = ? AND slug = 'digistore24_ipn'", [$webappId]);
-            if ($row && !empty($row->api_value)) {
-                $ipnPassword = \Glulando\Services\EncryptionService::decrypt($row->api_value);
-            }
+            if ($row && !empty($row->api_value)) { $ipnPassword = \Glulando\Services\EncryptionService::decrypt($row->api_value); }
         } catch (\Throwable $e) {}
         if (empty($ipnPassword)) $ipnPassword = getenv('DIGISTORE_IPN_PASSWORD') ?: '';
         if (empty($ipnPassword)) return true;
@@ -247,9 +199,7 @@ class MemberDigistoreController
         unset($data['sha_sign']);
         ksort($data);
         $signString = '';
-        foreach ($data as $key => $value) {
-            if ($value !== '') $signString .= strtoupper($key) . '=' . $value . $ipnPassword;
-        }
+        foreach ($data as $key => $value) { if ($value !== '') $signString .= strtoupper($key) . '=' . $value . $ipnPassword; }
         return hash_equals(strtoupper(sha1($signString)), strtoupper($shaSign));
     }
 
