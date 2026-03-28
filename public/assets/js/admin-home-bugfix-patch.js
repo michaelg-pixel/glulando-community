@@ -1,277 +1,257 @@
 /**
- * admin-home-bugfix-patch.js — Fixes aus ADMIN_HOME_BUGAUDIT_20260327
- * BUG-1: Umsatz-Berechnung (purchase statt usage)
- * BUG-2+5: Echte Spracherkennung statt Fake-Recording
- * BUG-4: Community-Switch CustomEvent dispatchen
- * BUG-6: setInterval 100ms → popstate/navigate
- * 20260328-v001
+ * admin-home-bugfix-patch.js v2.0 — Unified Fix
+ * Replaces v1.0 — clean, non-conflicting fixes for all admin-home issues.
+ *
+ * FIX-1: Revenue = purchase_30d via API intercept (no extra API call)
+ * FIX-2: Unified voice (single SpeechRecognition, replaces fake recording)
+ * FIX-3: body.ah-active via Router/popstate (replaces setInterval 100ms)
+ * FIX-4: Community-Switch double-dispatch removed (was capture handler)
+ * FIX-5: Stats + sidebar credits refresh after community switch
+ * FIX-6: AutoPost real status from API
+ * FIX-7: Interval cleanup
+ * 20260328-v002
  */
 (function(){
 'use strict';
 
-// ═══════════════════════════════════════════
-// BUG-6 FIX: body.ah-active per Router statt 100ms Interval
-// ═══════════════════════════════════════════
+/* ══════════════════════════════════════════
+   FIX-3: body.ah-active via Router + popstate
+   Ersetzt setInterval(100ms) aus fix-patch
+   ══════════════════════════════════════════ */
 function syncAhActive(){
-  document.body.classList.toggle('ah-active', location.pathname === '/admin/home');
+    document.body.classList.toggle('ah-active', location.pathname === '/admin/home');
 }
 window.addEventListener('popstate', syncAhActive);
-var _origNav = typeof Router !== 'undefined' && Router.navigate ? Router.navigate.bind(Router) : null;
-if(_origNav){
-  Router.navigate = async function(path, replace){
-    var result = await _origNav(path, replace);
-    syncAhActive();
-    return result;
-  };
+if(typeof Router !== 'undefined' && Router.navigate){
+    var _origNav = Router.navigate.bind(Router);
+    Router.navigate = function(path, replace){
+        var result = _origNav(path, replace);
+        if(result && typeof result.then === 'function') result.then(syncAhActive);
+        else syncAhActive();
+        return result;
+    };
 }
 syncAhActive();
 
-// ═══════════════════════════════════════════
-// BUG-1 FIX: Umsatz = purchase_30d statt usage_30d
-// Patcht loadDashData Stats-Rendering + HomeWidgets.renderValue
-// ═══════════════════════════════════════════
+/* ══════════════════════════════════════════
+   FIX-1: Revenue = purchase_30d
+   Interceptet API.get('/admin/dashboard') — kein zweiter Request
+   ══════════════════════════════════════════ */
 (function(){
-  // Warte auf Stats-DOM und patche die Werte nach dem originalen loadDashData
-  var obs = new MutationObserver(function(){
-    if(location.pathname !== '/admin/home') return;
-    var revEl = document.querySelector('#as-revenue .ask-sv');
-    if(!revEl || revEl._revFixed) return;
+    if(typeof API === 'undefined') return;
+    var _origGet = API.get.bind(API);
 
-    // Dashboard-Daten nochmal holen (cached durch Browser)
-    API.get('/admin/dashboard').then(function(d){
-      if(!d) return;
-      var cr = d.credits || {};
-      // purchase_30d bevorzugen, sonst Fallback auf balance-basiert
-      var purchaseCredits = cr.purchase_30d;
-      if(typeof purchaseCredits === 'undefined' || purchaseCredits === null){
-        // Fallback: usage ist NICHT korrekt f\u00fcr Umsatz
-        // Markiere als "gesch\u00e4tzt" bis Backend purchase_30d liefert
-        purchaseCredits = cr.usage_30d ?? 0;
-        var sub = document.querySelector('#as-revenue .ask-ss');
-        if(sub) sub.textContent = '~gesch\u00e4tzt';
-      }
-      var rev = (purchaseCredits * 0.09).toFixed(2);
-      revEl.textContent = rev + '\u20AC';
-      revEl._revFixed = true;
-    }).catch(function(){});
-  });
+    API.get = function(url){
+        return _origGet(url).then(function(data){
+            if(url === '/admin/dashboard' && data && location.pathname === '/admin/home'){
+                setTimeout(function(){ fixRevenueDisplay(data); }, 50);
+            }
+            return data;
+        });
+    };
 
-  var app = document.getElementById('app');
-  if(app) obs.observe(app, {childList: true, subtree: true});
-
-  // HomeWidgets.renderValue patchen
-  if(typeof HomeWidgets !== 'undefined'){
-    var origRV = HomeWidgets.renderValue.bind(HomeWidgets);
-    HomeWidgets.renderValue = function(type, data){
-      if(type === 'revenue' && data){
+    function fixRevenueDisplay(data){
         var cr = data.credits || {};
-        var purchaseCredits = cr.purchase_30d;
-        var estimated = false;
-        if(typeof purchaseCredits === 'undefined' || purchaseCredits === null){
-          purchaseCredits = cr.usage_30d ?? 0;
-          estimated = true;
-        }
-        var rev = (purchaseCredits * 0.09).toFixed(2);
-        return {val: rev + '&euro;', sub: estimated ? '~gesch\u00e4tzt' : '30 Tage'};
-      }
-      return origRV(type, data);
-    };
-  }
+        var purchase = cr.purchase_30d;
+        var estimated = (typeof purchase === 'undefined' || purchase === null);
+        if(estimated) purchase = cr.usage_30d || 0;
+        var rev = (purchase * 0.09).toFixed(2);
+        var el = document.querySelector('#as-revenue .ask-sv');
+        if(el) el.textContent = rev + '\u20AC';
+        var sub = document.querySelector('#as-revenue .ask-ss');
+        if(sub) sub.textContent = estimated ? '~gesch\u00e4tzt' : '30 Tage';
+    }
+
+    /* HomeWidgets.renderValue patchen (wartet bis geladen) */
+    var _hw = setInterval(function(){
+        if(typeof HomeWidgets === 'undefined') return;
+        clearInterval(_hw);
+        var _origRV = HomeWidgets.renderValue.bind(HomeWidgets);
+        HomeWidgets.renderValue = function(type, data){
+            if(type === 'revenue' && data){
+                var cr = data.credits || {};
+                var p = cr.purchase_30d;
+                var est = (typeof p === 'undefined' || p === null);
+                if(est) p = cr.usage_30d || 0;
+                return {val: (p * 0.09).toFixed(2) + '&euro;', sub: est ? '~gesch\u00e4tzt' : '30 Tage'};
+            }
+            return _origRV(type, data);
+        };
+    }, 200);
+    setTimeout(function(){ clearInterval(_hw); }, 5000);
 })();
 
-// ═══════════════════════════════════════════
-// BUG-4 FIX: Community-Switch Event dispatchen
-// Patcht den Click-Handler auf .ask-com Elemente
-// ═══════════════════════════════════════════
+/* ══════════════════════════════════════════
+   FIX-2: Unified Voice Recording
+   Ersetzt fake startRec/stopRec + bugfix-patch v1 cloneNode
+   Ein sauberes SpeechRecognition-System
+   ══════════════════════════════════════════ */
 (function(){
-  document.addEventListener('click', function(e){
-    var com = e.target.closest('.ask-com');
-    if(!com) return;
-    if(location.pathname !== '/admin/home') return;
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var activeRec = null, recSec = 0, recTimer = null;
 
-    var wid = parseInt(com.dataset.wid);
-    if(!wid) return;
+    function patchSendButton(){
+        if(location.pathname !== '/admin/home') return;
+        var snd = document.getElementById('ah-send');
+        var inp = document.getElementById('ah-input');
+        if(!snd || !inp || snd._unifiedVoice) return;
+        snd._unifiedVoice = true;
 
-    // Event dispatchen (admin-home-community-switch.js lauscht darauf)
-    // Community-Daten aus DOM extrahieren
-    var nameEl = com.querySelector('div[style*="font-weight:600"]');
-    var countEl = com.querySelector('div[style*="color:#94a3b8"]');
-    var detail = {
-      webapp_id: wid,
-      community: {
-        id: wid,
-        name: nameEl ? nameEl.textContent : '',
-        member_count: countEl ? parseInt(countEl.textContent) || 0 : 0
-      }
-    };
+        var newSnd = snd.cloneNode(true);
+        snd.parentNode.replaceChild(newSnd, snd);
 
-    window.dispatchEvent(new CustomEvent('community-switch', {detail: detail}));
-  }, true); // capture phase = vor dem originalen Handler
-})();
+        inp.addEventListener('input', function(){ toggleIcon(newSnd, inp); });
+        inp.addEventListener('keydown', function(e){
+            if(e.key === 'Enter'){
+                var v = inp.value.trim();
+                if(v) doSend(v, inp);
+            }
+        });
 
-// ═══════════════════════════════════════════
-// BUG-2+5 FIX: Echte Spracherkennung statt Fake-Recording
-// \u00dcberschreibt startRec/stopRec mit SpeechRecognition API
-// ═══════════════════════════════════════════
-(function(){
-  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var activeRec = null;
-  var recSec = 0;
-  var recTimer = null;
-
-  // Warte bis admin-home.js geladen hat
-  var checkInterval = setInterval(function(){
-    if(location.pathname !== '/admin/home') return;
-    var snd = document.getElementById('ah-send');
-    if(!snd || snd._voicePatched) return;
-    snd._voicePatched = true;
-    clearInterval(checkInterval);
-
-    // Click-Handler \u00fcberschreiben
-    var newSnd = snd.cloneNode(true);
-    snd.parentNode.replaceChild(newSnd, snd);
-
-    var inp = document.getElementById('ah-input');
-
-    // Input-Events neu binden
-    inp?.addEventListener('input', function(){
-      toggleIcon(newSnd, inp);
-    });
-    inp?.addEventListener('keydown', function(e){
-      if(e.key === 'Enter'){
-        var v = inp.value.trim();
-        if(v){
-          inp.value = '';
-          // Original sendMsg triggern via Chip-Trick
-          triggerSend(v);
-        }
-      }
-    });
-
-    newSnd.addEventListener('click', function(e){
-      e.preventDefault();
-      e.stopPropagation();
-
-      // Wenn gerade aufnimmt → stoppen
-      if(activeRec){
-        stopReal();
-        return;
-      }
-
-      // Wenn Input Text hat → senden
-      var v = inp?.value?.trim();
-      if(v){
-        inp.value = '';
-        triggerSend(v);
+        newSnd.addEventListener('click', function(e){
+            e.preventDefault(); e.stopPropagation();
+            if(activeRec){ stopVoice(); return; }
+            var v = inp.value.trim();
+            if(v){ doSend(v, inp); toggleIcon(newSnd, inp); return; }
+            if(!SR){
+                if(typeof Toast !== 'undefined') Toast.error('Spracherkennung nicht verf\u00fcgbar');
+                return;
+            }
+            startVoice(newSnd, inp);
+        });
         toggleIcon(newSnd, inp);
-        return;
-      }
+    }
 
-      // Kein Text → echte Spracherkennung starten
-      if(!SR){
-        if(typeof Toast !== 'undefined') Toast.error('Spracherkennung nicht verf\u00fcgbar');
-        return;
-      }
-      startReal(newSnd, inp);
+    function doSend(text, inp){
+        if(!inp) return;
+        inp.value = text;
+        inp.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+    }
+
+    function toggleIcon(btn, inp){
+        if(!btn || !inp) return;
+        var has = inp.value.trim().length > 0;
+        var si = btn.querySelector('.ask-ico-send');
+        var mi = btn.querySelector('.ask-ico-mic');
+        if(si) si.style.display = has ? 'block' : 'none';
+        if(mi) mi.style.display = has ? 'none' : 'block';
+        btn.classList.toggle('mic-mode', !has);
+    }
+
+    function startVoice(btn, inp){
+        activeRec = new SR();
+        activeRec.lang = 'de-DE';
+        activeRec.continuous = false;
+        activeRec.interimResults = true;
+        recSec = 0;
+        btn.classList.add('recording'); btn.classList.remove('mic-mode');
+        btn.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:#fff;flex-shrink:0"></span><span class="ask-rec-time">0s</span>';
+        recTimer = setInterval(function(){
+            recSec++;
+            var t = btn.querySelector('.ask-rec-time');
+            if(t) t.textContent = recSec + 's';
+        }, 1000);
+        if(inp) inp.placeholder = 'Sprich jetzt...';
+        var finalText = '';
+        activeRec.onresult = function(e){
+            var last = e.results[e.results.length - 1];
+            if(last.isFinal) finalText += last[0].transcript + ' ';
+            if(inp) inp.value = (finalText + (last.isFinal ? '' : last[0].transcript)).trim();
+        };
+        activeRec.onend = function(){
+            var text = (finalText || (inp ? inp.value : '')).trim();
+            resetBtn(btn, inp);
+            if(text) doSend(text, inp);
+        };
+        activeRec.onerror = function(e){
+            resetBtn(btn, inp);
+            if(e.error === 'not-allowed' && typeof Toast !== 'undefined')
+                Toast.error('Mikrofon-Zugriff verweigert');
+        };
+        try{ activeRec.start(); } catch(_){ resetBtn(btn, inp); }
+    }
+
+    function stopVoice(){ if(activeRec) try{ activeRec.stop(); } catch(_){} }
+
+    function resetBtn(btn, inp){
+        clearInterval(recTimer); activeRec = null; recSec = 0;
+        if(!btn) return;
+        btn.classList.remove('recording');
+        btn.innerHTML =
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ask-ico-send"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>'
+          + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ask-ico-mic" style="display:none"><rect x="9" y="1" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>';
+        if(inp) inp.placeholder = 'Nachricht oder Sprachbefehl...';
+        toggleIcon(btn, inp);
+    }
+
+    /* DOM-Watch: einmalig patchen wenn Send-Button erscheint */
+    var _vObs = new MutationObserver(function(){
+        if(location.pathname === '/admin/home') patchSendButton();
     });
+    _vObs.observe(document.body, {childList:true, subtree:true});
+})();
 
-    toggleIcon(newSnd, inp);
-  }, 200);
+/* ══════════════════════════════════════════
+   FIX-4: KEIN capture-phase Click-Handler mehr
+   admin-home-communities.js dispatched community-switch
+   bereits korrekt ueber __ahcSwitch/switchCommunity.
+   Capture-Handler aus v1.0 entfernt = kein Double-Dispatch.
+   ══════════════════════════════════════════ */
 
-  // Beim Seitenwechsel weg von /admin/home erneut patchen
-  window.addEventListener('popstate', function(){
-    if(location.pathname === '/admin/home'){
-      checkInterval = setInterval(arguments.callee, 200);
+/* ══════════════════════════════════════════
+   FIX-5: Stats + Credits nach Community-Switch aktualisieren
+   ══════════════════════════════════════════ */
+window.addEventListener('community-switch', function(e){
+    if(location.pathname !== '/admin/home') return;
+    var wid = (e.detail || {}).webapp_id;
+    if(!wid) return;
+    /* Dashboard-Daten neu laden — API-Intercept aus FIX-1 fixt Revenue automatisch */
+    setTimeout(function(){
+        if(typeof API !== 'undefined') API.get('/admin/dashboard').catch(function(){});
+    }, 300);
+});
+
+/* ══════════════════════════════════════════
+   FIX-6: AutoPost — echten Status laden statt hardcoded
+   ══════════════════════════════════════════ */
+(function(){
+    function loadAutoPostStatus(){
+        if(location.pathname !== '/admin/home') return;
+        var body = document.getElementById('ask-ap-body');
+        var pill = document.getElementById('ask-ap-status');
+        if(!body || body._apLoaded) return;
+        body._apLoaded = true;
+
+        if(typeof API === 'undefined') return;
+        API.get('/admin/autopost/status').then(function(d){
+            if(!d) return;
+            var active = d.enabled || d.active || false;
+            var lastPost = d.last_post_at || null;
+            if(pill){
+                pill.textContent = active ? 'Aktiv' : 'Inaktiv';
+                pill.style.background = active ? '#e7fce9' : '#fef2f2';
+                pill.style.color = active ? '#16a34a' : '#dc2626';
+            }
+            var lastStr = 'Kein Post';
+            if(lastPost){
+                var dp = new Date(lastPost), today = new Date();
+                if(dp.toDateString() === today.toDateString()) lastStr = 'heute';
+                else{
+                    var y = new Date(today); y.setDate(today.getDate()-1);
+                    lastStr = dp.toDateString() === y.toDateString() ? 'gestern' : dp.toLocaleDateString('de-DE');
+                }
+            }
+            body.innerHTML = '<div style="font-size:13px;color:#64748b">'
+                + (active ? 'Automatische Posts aktiv.' : 'AutoPost ist deaktiviert.')
+                + ' Letzter Post: ' + lastStr + '.</div>'
+                + '<div style="margin-top:8px"><button class="ask-qab" onclick="Router.navigate(\'/admin/community-autopost\')" style="width:auto">Einstellungen</button></div>';
+        }).catch(function(){/* Fallback: bestehendes UI bleibt */});
     }
-  });
 
-  function triggerSend(text){
-    // Tempor\u00e4ren Chip erstellen und klicken
-    var inp = document.getElementById('ah-input');
-    if(inp) inp.value = text;
-    // Simulate Enter
-    var evt = new KeyboardEvent('keydown', {key: 'Enter', bubbles: true});
-    inp?.dispatchEvent(evt);
-  }
-
-  function toggleIcon(btn, inp){
-    if(!btn || !inp) return;
-    var has = inp.value.trim().length > 0;
-    var sendIco = btn.querySelector('.ask-ico-send');
-    var micIco = btn.querySelector('.ask-ico-mic');
-    if(sendIco) sendIco.style.display = has ? 'block' : 'none';
-    if(micIco) micIco.style.display = has ? 'none' : 'block';
-    btn.classList.toggle('mic-mode', !has);
-    btn.title = has ? 'Senden' : 'Spracheingabe';
-  }
-
-  function startReal(btn, inp){
-    activeRec = new SR();
-    activeRec.lang = 'de-DE';
-    activeRec.continuous = false;
-    activeRec.interimResults = true;
-    recSec = 0;
-
-    // Button-UI: Recording-Anzeige
-    btn.classList.add('recording');
-    btn.classList.remove('mic-mode');
-    btn.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:#fff;flex-shrink:0"></span><span class="ask-rec-time">0s</span>';
-    recTimer = setInterval(function(){
-      recSec++;
-      var t = btn.querySelector('.ask-rec-time');
-      if(t) t.textContent = recSec + 's';
-    }, 1000);
-
-    if(inp) inp.placeholder = 'Sprich jetzt...';
-
-    var finalText = '';
-
-    activeRec.onresult = function(e){
-      var last = e.results[e.results.length - 1];
-      if(last.isFinal){
-        finalText += last[0].transcript + ' ';
-      }
-      if(inp) inp.value = (finalText + (last.isFinal ? '' : last[0].transcript)).trim();
-    };
-
-    activeRec.onend = function(){
-      var text = (finalText || (inp ? inp.value : '')).trim();
-      resetBtn(btn, inp);
-      if(text){
-        if(inp) inp.value = '';
-        triggerSend(text);
-      }
-    };
-
-    activeRec.onerror = function(e){
-      console.warn('[Voice] Error:', e.error);
-      resetBtn(btn, inp);
-      if(e.error === 'not-allowed'){
-        if(typeof Toast !== 'undefined') Toast.error('Mikrofon-Zugriff verweigert');
-      }
-    };
-
-    try{ activeRec.start(); }
-    catch(e){ resetBtn(btn, inp); }
-  }
-
-  function stopReal(){
-    if(activeRec){
-      try{ activeRec.stop(); } catch(_){}
-    }
-  }
-
-  function resetBtn(btn, inp){
-    clearInterval(recTimer);
-    activeRec = null;
-    recSec = 0;
-    if(!btn) return;
-    btn.classList.remove('recording');
-    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ask-ico-send"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>'
-      + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ask-ico-mic" style="display:none"><rect x="9" y="1" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>';
-    if(inp) inp.placeholder = 'Nachricht oder Sprachbefehl...';
-    toggleIcon(btn, inp);
-  }
+    var _apObs = new MutationObserver(function(){
+        if(location.pathname === '/admin/home') loadAutoPostStatus();
+    });
+    _apObs.observe(document.body, {childList:true, subtree:true});
 })();
 
 })();
