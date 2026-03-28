@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — User Controller v1.2
+ * glulando.de — User Controller v1.3
+ * v1.3: + searchMembers() — combined real + fake member search
  * v1.2: publicProfile() supports fake member IDs (>= 900000)
- * v1.1: + publicProfile() — oeffentliches Profil (Name, Avatar, Bio)
  */
 
 namespace Glulando\Controllers;
@@ -20,65 +20,71 @@ class UserController
     }
 
     /**
-     * GET /api/v1/users/{id}/public-profile
-     * v1.2: Fake member support — IDs >= 900000 lookup from fake_community_members
+     * GET /api/v1/members/search?q=...
+     * v1.3: Combined search — real users + fake community members
      */
-    public function publicProfile(array $params): void
+    public function searchMembers(array $params): void
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
         if (!$authUser) Response::error('Nicht autorisiert', 401);
 
-        $userId = (int) $params['id'];
+        $q = trim($_GET['q'] ?? '');
+        if (strlen($q) < 1) { Response::success(['members' => []]); return; }
 
-        // v1.2: Fake member virtual ID
-        if ($userId >= 900000) {
-            $fakeId = $userId - 900000;
-            $fm = $this->db->queryOne(
-                "SELECT id, display_name, avatar_url, bio, interests, persona_type, created_at
-                 FROM fake_community_members WHERE id = ?", [$fakeId]
-            );
-            if (!$fm) Response::error('Benutzer nicht gefunden', 404);
+        $wid = $GLOBALS['webapp_id'] ?? 0;
+        $results = [];
 
-            Response::success([
-                'id'           => $userId,
-                'name'         => $fm->display_name,
-                'first_name'   => explode(' ', $fm->display_name)[0],
-                'avatar_url'   => $fm->avatar_url,
-                'bio'          => $fm->bio,
-                'interests'    => $fm->interests,
-                'role'         => 'member',
-                'member_since' => $fm->created_at,
-            ]);
-            return;
+        // 1) Real users
+        $users = $this->db->query(
+            "SELECT u.id, u.name, u.first_name, u.avatar_url, u.role, u.bio
+             FROM users u WHERE u.tenant_id = ? AND (u.name LIKE ? OR u.first_name LIKE ?)
+             ORDER BY u.name ASC LIMIT 10",
+            [$authUser->tid, "%{$q}%", "%{$q}%"]
+        );
+        foreach ($users ?: [] as $u) {
+            $results[] = ['id' => (int)$u->id, 'name' => $u->name, 'avatar_url' => $u->avatar_url, 'role' => $u->role, 'bio' => $u->bio, 'is_fake' => false];
         }
 
-        $user = $this->db->queryOne(
-            "SELECT id, name, first_name, avatar_url, bio, role, created_at
-             FROM users WHERE id = ? AND tenant_id = ?",
-            [$userId, $authUser->tid]
-        );
-        if (!$user) Response::error('Benutzer nicht gefunden', 404);
+        // 2) Fake community members
+        if ($wid) {
+            $fakes = $this->db->query(
+                "SELECT id, display_name, avatar_url, bio, persona_type
+                 FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND display_name LIKE ?
+                 ORDER BY display_name ASC LIMIT 10",
+                [$wid, "%{$q}%"]
+            );
+            foreach ($fakes ?: [] as $f) {
+                $results[] = ['id' => 900000 + (int)$f->id, 'name' => $f->display_name, 'avatar_url' => $f->avatar_url, 'role' => 'member', 'bio' => $f->bio, 'is_fake' => true];
+            }
+        }
 
-        Response::success([
-            'id'         => (int) $user->id,
-            'name'       => $user->name,
-            'first_name' => $user->first_name,
-            'avatar_url' => $user->avatar_url,
-            'bio'        => $user->bio,
-            'role'       => $user->role,
-            'member_since' => $user->created_at,
-        ]);
+        // Sort by name
+        usort($results, fn($a, $b) => strcasecmp($a['name'], $b['name']));
+
+        Response::success(['members' => array_slice($results, 0, 15)]);
+    }
+
+    public function publicProfile(array $params): void
+    {
+        $authUser = $GLOBALS['auth_user'] ?? null;
+        if (!$authUser) Response::error('Nicht autorisiert', 401);
+        $userId = (int) $params['id'];
+        if ($userId >= 900000) {
+            $fakeId = $userId - 900000;
+            $fm = $this->db->queryOne("SELECT id, display_name, avatar_url, bio, interests, persona_type, created_at FROM fake_community_members WHERE id = ?", [$fakeId]);
+            if (!$fm) Response::error('Benutzer nicht gefunden', 404);
+            Response::success(['id' => $userId, 'name' => $fm->display_name, 'first_name' => explode(' ', $fm->display_name)[0], 'avatar_url' => $fm->avatar_url, 'bio' => $fm->bio, 'interests' => $fm->interests, 'role' => 'member', 'member_since' => $fm->created_at]);
+            return;
+        }
+        $user = $this->db->queryOne("SELECT id, name, first_name, avatar_url, bio, role, created_at FROM users WHERE id = ? AND tenant_id = ?", [$userId, $authUser->tid]);
+        if (!$user) Response::error('Benutzer nicht gefunden', 404);
+        Response::success(['id' => (int) $user->id, 'name' => $user->name, 'first_name' => $user->first_name, 'avatar_url' => $user->avatar_url, 'bio' => $user->bio, 'role' => $user->role, 'member_since' => $user->created_at]);
     }
 
     public function index(array $params): void
     {
-        $authUser = $GLOBALS['auth_user'];
-        $tenantId = $authUser->tid;
-        $page    = max(1, (int) ($_GET['page'] ?? 1));
-        $perPage = min(50, max(10, (int) ($_GET['per_page'] ?? 20)));
-        $search  = $_GET['search'] ?? '';
-        $role    = $_GET['role'] ?? '';
-        $offset  = ($page - 1) * $perPage;
+        $authUser = $GLOBALS['auth_user']; $tenantId = $authUser->tid;
+        $page = max(1, (int) ($_GET['page'] ?? 1)); $perPage = min(50, max(10, (int) ($_GET['per_page'] ?? 20))); $search = $_GET['search'] ?? ''; $role = $_GET['role'] ?? ''; $offset = ($page - 1) * $perPage;
         $where = ['u.tenant_id = ?']; $values = [$tenantId];
         if ($search) { $where[] = '(u.name LIKE ? OR u.email LIKE ?)'; $values[] = "%$search%"; $values[] = "%$search%"; }
         if ($role && in_array($role, ['superadmin', 'admin', 'member', 'free'])) { $where[] = 'u.role = ?'; $values[] = $role; }
