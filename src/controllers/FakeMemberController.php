@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v1.9
- * v1.9: FIX — destroy/deleteAll cleanup posts, comments, likes, bookmarks
- * v1.8: FIX — last_login → last_login_at (correct column name)
- * v1.7: Configurable retire threshold + min active count
+ * glulando.de — Fake Community Members Controller v2.0
+ * v2.0: Better avatars — 70% real faces, 8 DiceBear styles, no initials
+ * v1.9: destroy/deleteAll cleanup posts, comments, likes, bookmarks
  */
 namespace Glulando\Controllers;
 
@@ -15,27 +14,23 @@ use Glulando\Services\CreditService;
 class FakeMemberController
 {
     private Database $db;
-    private static array $COLORS = ['0ea5e9','6366f1','8b5cf6','ec4899','f59e0b','22c55e','14b8a6','ef4444','3b82f6','a855f7','06b6d4','d946ef','f97316','84cc16','10b981'];
-    private static array $DICEBEAR_STYLES = ['notionists-neutral','avataaars-neutral','glass','personas'];
+    private static array $DICEBEAR_STYLES = ['notionists-neutral','avataaars-neutral','glass','personas','adventurer-neutral','big-smile','lorelei-neutral','micah'];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
     private function generateAvatar(string $name, string $gender = 'male', array $usedPortraits = []): string
     {
-        $roll = rand(1, 100);
-        if ($roll <= 40) {
-            $folder = ($gender === 'female') ? 'women' : 'men';
-            $available = array_diff(range(0, 99), $usedPortraits[$folder] ?? []);
-            if (!empty($available)) { $num = $available[array_rand($available)]; return "https://randomuser.me/api/portraits/{$folder}/{$num}.jpg"; }
-            $roll = 60;
+        $folder = ($gender === 'female') ? 'women' : 'men';
+        $available = array_diff(range(0, 99), $usedPortraits[$folder] ?? []);
+        // 70% real faces if available
+        if (!empty($available) && rand(1, 100) <= 70) {
+            $num = $available[array_rand($available)];
+            return "https://randomuser.me/api/portraits/{$folder}/{$num}.jpg";
         }
-        if ($roll <= 75) {
-            $style = self::$DICEBEAR_STYLES[array_rand(self::$DICEBEAR_STYLES)];
-            $seed = urlencode($name . '-' . rand(100, 999));
-            return "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128";
-        }
-        $bg = self::$COLORS[array_rand(self::$COLORS)];
-        return 'https://ui-avatars.com/api/?name=' . urlencode($name) . '&background=' . $bg . '&color=fff&size=128&bold=true&format=svg';
+        // 30% DiceBear (8 diverse styles)
+        $style = self::$DICEBEAR_STYLES[array_rand(self::$DICEBEAR_STYLES)];
+        $seed = urlencode($name . '-' . rand(1000, 9999));
+        return "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128";
     }
 
     private function getUsedPortraits(int $wid): array
@@ -48,6 +43,31 @@ class FakeMemberController
         return $used;
     }
 
+    /** POST /api/v1/admin/fake-members/refresh-avatars — regenerate all avatars */
+    public function refreshAvatars(): void
+    {
+        $wid = $this->wid();
+        $members = $this->db->query("SELECT id, display_name, persona_type FROM fake_community_members WHERE webapp_id = ?", [$wid]);
+        if (empty($members)) { Response::success(['refreshed' => 0]); return; }
+        $usedPortraits = ['men' => [], 'women' => []];
+        $count = 0;
+        foreach ($members as $m) {
+            $gender = $this->guessGender($m->display_name);
+            $url = $this->generateAvatar($m->display_name, $gender, $usedPortraits);
+            if (preg_match('#portraits/(men|women)/(\d+)\.jpg#', $url, $match)) $usedPortraits[$match[1]][] = (int)$match[2];
+            $this->db->execute("UPDATE fake_community_members SET avatar_url = ? WHERE id = ?", [$url, $m->id]);
+            $count++;
+        }
+        Response::success(['refreshed' => $count]);
+    }
+
+    private function guessGender(string $name): string
+    {
+        $female = ['anna','clara','ella','emma','julia','klara','laura','lisa','marie','nina','sara','sophie','lena','mia','hannah','lea','johanna','katharina','stefanie','christina','sandra','petra','sabine','monika','andrea','martina','birgit','susanne','claudia','angelika'];
+        $first = mb_strtolower(explode(' ', $name)[0]);
+        return in_array($first, $female) ? 'female' : 'male';
+    }
+
     public function index(): void
     {
         $wid = $this->wid();
@@ -55,13 +75,7 @@ class FakeMemberController
         $stats = $this->db->queryOne("SELECT COUNT(*) as total, SUM(is_active) as active FROM fake_community_members WHERE webapp_id = ?", [$wid]);
         $actCount = $this->db->queryOne("SELECT COUNT(*) as c FROM fake_member_activities WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]);
         $realCount = $this->db->queryOne("SELECT COUNT(*) as c FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'member' AND u.last_login_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)", [$wid]);
-        Response::success([
-            'members' => $members ?: [],
-            'total' => (int)($stats->total ?? 0),
-            'active' => (int)($stats->active ?? 0),
-            'activities_7d' => (int)($actCount->c ?? 0),
-            'real_active_members' => (int)($realCount->c ?? 0)
-        ]);
+        Response::success(['members' => $members ?: [], 'total' => (int)($stats->total ?? 0), 'active' => (int)($stats->active ?? 0), 'activities_7d' => (int)($actCount->c ?? 0), 'real_active_members' => (int)($realCount->c ?? 0)]);
     }
 
     public function getConfig(): void
@@ -98,7 +112,7 @@ class FakeMemberController
         if (array_key_exists('bio', $input)) { $sets[] = 'bio = ?'; $vals[] = trim(mb_substr($input['bio'] ?? '', 0, 500)); }
         if (array_key_exists('writing_style', $input)) { $sets[] = 'writing_style = ?'; $vals[] = trim(mb_substr($input['writing_style'] ?? '', 0, 500)); }
         if (isset($input['persona_type']) && in_array($input['persona_type'], ['motivator','questioner','expert','newbie','storyteller','challenger'])) { $sets[] = 'persona_type = ?'; $vals[] = $input['persona_type']; }
-        if ($nameChanged || !empty($input['refresh_avatar'])) { $sets[] = 'avatar_url = ?'; $vals[] = $this->generateAvatar($newName, $input['gender'] ?? 'male', $this->getUsedPortraits($wid)); }
+        if ($nameChanged || !empty($input['refresh_avatar'])) { $sets[] = 'avatar_url = ?'; $vals[] = $this->generateAvatar($newName, $this->guessGender($newName), $this->getUsedPortraits($wid)); }
         if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; }
         $vals[] = $id;
         $this->db->execute("UPDATE fake_community_members SET " . implode(', ', $sets) . " WHERE id = ?", $vals);
@@ -116,7 +130,7 @@ class FakeMemberController
         $existing = $this->db->query("SELECT display_name FROM fake_community_members WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 200", [$wid]);
         $existingNames = array_map(fn($m) => $m->display_name, $existing ?: []);
         $usedPortraits = $this->getUsedPortraits($wid);
-        $sys = "Du generierst realistische deutsche Community-Mitglieder-Profile. Antworte NUR mit JSON-Array.\nCommunity-Themen: " . ($cfg->autopost_topics ?? 'allgemein') . "\nBereits vorhanden (NICHT wiederholen): " . implode(', ', array_slice($existingNames, 0, 50)) . "\nPersona-Typen: motivator, questioner, expert, newbie, storyteller, challenger\nGeneriere {$count} Profile. Jedes Profil:\n" . '{"name":"Vorname Nachname","persona":"typ","gender":"male|female","bio":"1-2 Saetze","writing_style":"Individueller Schreibstil","interests":"kommagetrennt","activity":"low|medium|high","time":"morning|afternoon|evening|mixed"}' . "\nWICHTIG: Jeder EINZIGARTIGER writing_style! Ca. 50/50 Geschlecht. Keine Duplikate!";
+        $sys = "Du generierst realistische deutsche Community-Mitglieder-Profile. Antworte NUR mit JSON-Array.\nCommunity-Themen: " . ($cfg->autopost_topics ?? 'allgemein') . "\nBereits vorhanden (NICHT wiederholen): " . implode(', ', array_slice($existingNames, 0, 50)) . "\nPersona-Typen: motivator, questioner, expert, newbie, storyteller, challenger\nGeneriere {$count} Profile. Jedes Profil:\n" . '{"name":"Vorname Nachname","persona":"typ","gender":"male|female","bio":"1-2 Saetze","writing_style":"Individueller Schreibstil","interests":"kommagetrennt","activity":"low|medium|high","time":"morning|afternoon|evening|mixed"}' . "\nWICHTIG: Jeder EINZIGARTIGER writing_style! Ca. 50/50 Geschlecht. Keine Duplikate! Verschiedene Nachnamen!";
         try {
             $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
             $r = $ai->chat($sys, [['role' => 'user', 'content' => "Generiere {$count} Profile als JSON-Array."]], $model, $wid, 0.9);
@@ -127,7 +141,7 @@ class FakeMemberController
             $created = [];
             foreach ($profiles as $p) {
                 if (empty($p['name']) || in_array($p['name'], $existingNames)) continue;
-                $gender = in_array($p['gender'] ?? '', ['male','female']) ? $p['gender'] : 'male';
+                $gender = in_array($p['gender'] ?? '', ['male','female']) ? $p['gender'] : $this->guessGender($p['name']);
                 $avatarUrl = $this->generateAvatar($p['name'], $gender, $usedPortraits);
                 if (preg_match('#portraits/(men|women)/(\d+)\.jpg#', $avatarUrl, $match)) $usedPortraits[$match[1]][] = (int)$match[2];
                 $id = $this->db->insert("INSERT INTO fake_community_members (webapp_id, display_name, avatar_url, persona_type, bio, writing_style, interests, activity_level, preferred_time, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)", [$wid, $p['name'], $avatarUrl, in_array($p['persona'] ?? '', ['motivator','questioner','expert','newbie','storyteller','challenger']) ? $p['persona'] : 'motivator', $p['bio'] ?? '', $p['writing_style'] ?? '', $p['interests'] ?? '', in_array($p['activity'] ?? '', ['low','medium','high']) ? $p['activity'] : 'medium', in_array($p['time'] ?? '', ['morning','afternoon','evening','mixed']) ? $p['time'] : 'mixed']);
@@ -148,74 +162,31 @@ class FakeMemberController
         Response::success(['is_active' => $m->is_active ? 0 : 1]);
     }
 
-    /**
-     * v1.9: Cleanup — delete posts, comments, likes, bookmarks, activities
-     */
     public function destroy(int $id): void
     {
         $wid = $this->wid();
-        // 1) Posts by this fake member → delete bookmarks, comments, likes first
         $posts = $this->db->query("SELECT id FROM posts WHERE fake_member_id = ? AND webapp_id = ?", [$id, $wid]);
-        if ($posts) {
-            $pids = array_map(fn($p) => (int)$p->id, $posts);
-            $ph = implode(',', array_fill(0, count($pids), '?'));
-            $this->db->execute("DELETE FROM post_bookmarks WHERE post_id IN ({$ph})", $pids);
-            $this->db->execute("DELETE FROM comments WHERE post_id IN ({$ph})", $pids);
-            $this->db->execute("DELETE FROM likes WHERE post_id IN ({$ph})", $pids);
-            $this->db->execute("DELETE FROM posts WHERE fake_member_id = ? AND webapp_id = ?", [$id, $wid]);
-        }
-        // 2) Comments by this fake member on other posts (update counts)
+        if ($posts) { $pids = array_map(fn($p) => (int)$p->id, $posts); $ph = implode(',', array_fill(0, count($pids), '?')); $this->db->execute("DELETE FROM post_bookmarks WHERE post_id IN ({$ph})", $pids); $this->db->execute("DELETE FROM comments WHERE post_id IN ({$ph})", $pids); $this->db->execute("DELETE FROM likes WHERE post_id IN ({$ph})", $pids); $this->db->execute("DELETE FROM posts WHERE fake_member_id = ? AND webapp_id = ?", [$id, $wid]); }
         $fakeComments = $this->db->query("SELECT id, post_id FROM comments WHERE fake_member_id = ?", [$id]);
-        if ($fakeComments) {
-            $this->db->execute("DELETE FROM comments WHERE fake_member_id = ?", [$id]);
-            $affectedPosts = array_unique(array_map(fn($c) => (int)$c->post_id, $fakeComments));
-            foreach ($affectedPosts as $pid) {
-                $this->db->execute("UPDATE posts SET comments_count = (SELECT COUNT(*) FROM comments WHERE post_id = ?) WHERE id = ?", [$pid, $pid]);
-            }
-        }
-        // 3) Activities + member record
+        if ($fakeComments) { $this->db->execute("DELETE FROM comments WHERE fake_member_id = ?", [$id]); foreach (array_unique(array_map(fn($c) => (int)$c->post_id, $fakeComments)) as $pid) { $this->db->execute("UPDATE posts SET comments_count = (SELECT COUNT(*) FROM comments WHERE post_id = ?) WHERE id = ?", [$pid, $pid]); } }
         $this->db->execute("DELETE FROM fake_member_activities WHERE fake_member_id = ? AND webapp_id = ?", [$id, $wid]);
         $this->db->execute("DELETE FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         Response::success(null, 'Gel&ouml;scht.');
     }
 
-    /**
-     * v1.9: Cleanup all — delete all fake content for this webapp
-     */
     public function deleteAll(): void
     {
         $wid = $this->wid();
-        // 1) All posts by fake members
         $posts = $this->db->query("SELECT id FROM posts WHERE fake_member_id IS NOT NULL AND webapp_id = ?", [$wid]);
-        if ($posts) {
-            $pids = array_map(fn($p) => (int)$p->id, $posts);
-            $ph = implode(',', array_fill(0, count($pids), '?'));
-            $this->db->execute("DELETE FROM post_bookmarks WHERE post_id IN ({$ph})", $pids);
-            $this->db->execute("DELETE FROM comments WHERE post_id IN ({$ph})", $pids);
-            $this->db->execute("DELETE FROM likes WHERE post_id IN ({$ph})", $pids);
-            $this->db->execute("DELETE FROM posts WHERE fake_member_id IS NOT NULL AND webapp_id = ?", [$wid]);
-        }
-        // 2) Comments by fake members on other posts
+        if ($posts) { $pids = array_map(fn($p) => (int)$p->id, $posts); $ph = implode(',', array_fill(0, count($pids), '?')); $this->db->execute("DELETE FROM post_bookmarks WHERE post_id IN ({$ph})", $pids); $this->db->execute("DELETE FROM comments WHERE post_id IN ({$ph})", $pids); $this->db->execute("DELETE FROM likes WHERE post_id IN ({$ph})", $pids); $this->db->execute("DELETE FROM posts WHERE fake_member_id IS NOT NULL AND webapp_id = ?", [$wid]); }
         $fakeIds = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ?", [$wid]);
-        if ($fakeIds) {
-            $ids = array_map(fn($f) => (int)$f->id, $fakeIds);
-            $ph = implode(',', array_fill(0, count($ids), '?'));
-            $affectedPosts = $this->db->query("SELECT DISTINCT post_id FROM comments WHERE fake_member_id IN ({$ph})", $ids);
-            $this->db->execute("DELETE FROM comments WHERE fake_member_id IN ({$ph})", $ids);
-            if ($affectedPosts) {
-                foreach ($affectedPosts as $ap) {
-                    $this->db->execute("UPDATE posts SET comments_count = (SELECT COUNT(*) FROM comments WHERE post_id = ?) WHERE id = ?", [$ap->post_id, $ap->post_id]);
-                }
-            }
-        }
-        // 3) Activities + members
+        if ($fakeIds) { $ids = array_map(fn($f) => (int)$f->id, $fakeIds); $ph = implode(',', array_fill(0, count($ids), '?')); $ap = $this->db->query("SELECT DISTINCT post_id FROM comments WHERE fake_member_id IN ({$ph})", $ids); $this->db->execute("DELETE FROM comments WHERE fake_member_id IN ({$ph})", $ids); if ($ap) { foreach ($ap as $a) $this->db->execute("UPDATE posts SET comments_count = (SELECT COUNT(*) FROM comments WHERE post_id = ?) WHERE id = ?", [$a->post_id, $a->post_id]); } }
         $this->db->execute("DELETE FROM fake_member_activities WHERE webapp_id = ?", [$wid]);
         $this->db->execute("DELETE FROM fake_community_members WHERE webapp_id = ?", [$wid]);
         Response::success(null, 'Alle gel&ouml;scht.');
     }
 
     public function activities(): void { $wid = $this->wid(); $acts = $this->db->query("SELECT a.*, f.display_name, f.avatar_url FROM fake_member_activities a JOIN fake_community_members f ON f.id = a.fake_member_id WHERE a.webapp_id = ? ORDER BY a.created_at DESC LIMIT 50", [$wid]); Response::success(['activities' => $acts ?: []]); }
-
     private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Auth', 401); exit; } return $u; }
     private function wid(): int { $u = $this->auth(); $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$u->sub]); if (!$w) { Response::error('WebApp', 404); exit; } return (int)$w->id; }
 }
