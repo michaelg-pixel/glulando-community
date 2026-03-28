@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Content Routes v1.8
+ * glulando — Admin Content Routes v1.9
+ * v1.9: + fake-members/{id} update (bio, name)
  * v1.8: + fake-members/delete-all
  * v1.7: + fake-members (community seeding)
  */
@@ -80,6 +81,7 @@ return function ($r) {
     $r->post('/fake-members/generate', [FakeMemberController::class, 'generate']);
     $r->post('/fake-members/delete-all', [FakeMemberController::class, 'deleteAll']);
     $r->get('/fake-members/activities', [FakeMemberController::class, 'activities']);
+    $r->patch('/fake-members/{id}', [FakeMemberController::class, 'update']);
     $r->patch('/fake-members/{id}/toggle', [FakeMemberController::class, 'toggle']);
     $r->delete('/fake-members/{id}', [FakeMemberController::class, 'destroy']);
     // Quizzes
