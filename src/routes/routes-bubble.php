@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Bubble Routes v19
+ * glulando — Bubble Routes v20
+ * v20: + Performance-Alerts Endpoint (proaktive Tipps)
  * v19: + Content-Actions (Kurs/Webinar/Funnel/VSL/Page direkt aus Bubble aendern)
- * v18: Vision-Route auf neuen BubbleVisionController (Dual-Provider: Gemini + OpenAI)
  */
 
 use Glulando\Controllers\BubbleConfigController;
@@ -12,6 +12,7 @@ use Glulando\Controllers\BubbleVisionController;
 use Glulando\Controllers\BubbleRevenueController;
 use Glulando\Controllers\BubbleAdminActionsController;
 use Glulando\Controllers\BubbleContentActionsController;
+use Glulando\Controllers\ContentPerformanceAlertsController;
 use Glulando\Controllers\BubbleFeedbackController;
 use Glulando\Controllers\MicroContentController;
 use Glulando\Controllers\BubbleOnboardingController;
@@ -61,6 +62,8 @@ return function ($router) {
         $r->patch('/autopilot/config', [AutopilotController::class, 'updateConfig']);
         $r->get('/autopilot/status', [AutopilotController::class, 'status']);
         $r->get('/autopilot/report', [AutopilotController::class, 'report']);
+        // Performance-Alerts (proaktive Tipps)
+        $r->get('/bubble/performance-alerts', [ContentPerformanceAlertsController::class, 'getAlerts']);
         // Community-Aktionen
         $r->get('/bubble/actions/spaces', [BubbleAdminActionsController::class, 'listSpaces']);
         $r->get('/bubble/actions/posts', [BubbleAdminActionsController::class, 'listPosts']);
