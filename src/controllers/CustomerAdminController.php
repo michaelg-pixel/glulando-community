@@ -1,6 +1,7 @@
 <?php
 /**
  * glulando.de — KundenAdmin Controller
+ * UPDATE 28.03.2026: BUG-1 purchase_30d + BUG-3 queryOne statt query
  * UPDATE 20.03.2026: Autoresponder + Quentn, CleverReach, Mailgun, rapidmail
  * UPDATE 18.03.2026: Fix digistore_product_id column mismatch in product mappings
  * UPDATE 07.03.2026: Router-kompatible Signaturen (array $params)
@@ -44,24 +45,59 @@ class CustomerAdminController
         $this->db = Database::getInstance();
     }
 
+    /**
+     * BUG-1 FIX: purchase_30d hinzugefuegt (echte Kaufmenge, nicht usage)
+     * BUG-3 FIX: queryOne() statt query()[0] fuer Single-Row-Queries
+     */
     public function dashboard(): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $tenantId = $GLOBALS['tenant_id'];
-        $members = $this->db->query("SELECT COUNT(*) as total, SUM(CASE WHEN created_at >= CURDATE() THEN 1 ELSE 0 END) as new_today, SUM(CASE WHEN last_login_at >= CURDATE() THEN 1 ELSE 0 END) as active_today, SUM(CASE WHEN last_login_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) as active_7d, SUM(CASE WHEN access_level = 'premium' THEN 1 ELSE 0 END) as premium FROM users WHERE tenant_id = ? AND role IN ('member','free')", [$tenantId]);
-        $courses   = $this->db->query("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ?", [$webappId]);
-        $webinars  = $this->db->query("SELECT COUNT(*) as cnt FROM webinars WHERE webapp_id = ?", [$webappId]);
-        $vsls      = $this->db->query("SELECT COUNT(*) as cnt FROM vsls WHERE webapp_id = ?", [$webappId]);
-        $posts24h  = $this->db->query("SELECT COUNT(*) as cnt FROM posts WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)", [$webappId]);
-        $comments24h = $this->db->query("SELECT COUNT(*) as cnt FROM comments WHERE post_id IN (SELECT id FROM posts WHERE webapp_id = ?) AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)", [$webappId]);
-        $credits   = $this->db->query("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webappId]);
-        $creditUsage30d = $this->db->query("SELECT COALESCE(SUM(ABS(amount)), 0) as used FROM credit_transactions WHERE webapp_id = ? AND type = 'usage' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)", [$webappId]);
-        $chatMessages24h = $this->db->query("SELECT COUNT(*) as cnt FROM chat_messages WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)", [$webappId]);
+
+        $members = $this->db->queryOne(
+            "SELECT COUNT(*) as total,
+                    SUM(CASE WHEN created_at >= CURDATE() THEN 1 ELSE 0 END) as new_today,
+                    SUM(CASE WHEN last_login_at >= CURDATE() THEN 1 ELSE 0 END) as active_today,
+                    SUM(CASE WHEN last_login_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) as active_7d,
+                    SUM(CASE WHEN access_level = 'premium' THEN 1 ELSE 0 END) as premium
+             FROM users WHERE tenant_id = ? AND role IN ('member','free')",
+            [$tenantId]
+        );
+
+        $courses = $this->db->queryOne("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ?", [$webappId]);
+        $webinars = $this->db->queryOne("SELECT COUNT(*) as cnt FROM webinars WHERE webapp_id = ?", [$webappId]);
+        $vsls = $this->db->queryOne("SELECT COUNT(*) as cnt FROM vsls WHERE webapp_id = ?", [$webappId]);
+        $posts24h = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)", [$webappId]);
+        $comments24h = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comments WHERE post_id IN (SELECT id FROM posts WHERE webapp_id = ?) AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)", [$webappId]);
+        $credits = $this->db->queryOne("SELECT COALESCE(balance, 0) as balance FROM webapp_credits WHERE webapp_id = ?", [$webappId]);
+        $creditUsage30d = $this->db->queryOne("SELECT COALESCE(SUM(ABS(amount)), 0) as used FROM credit_transactions WHERE webapp_id = ? AND type = 'usage' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)", [$webappId]);
+        $chatMessages24h = $this->db->queryOne("SELECT COUNT(*) as cnt FROM chat_messages WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)", [$webappId]);
+
+        // BUG-1 FIX: Echte Kauf-Credits fuer Umsatzberechnung
+        $creditPurchase30d = $this->db->queryOne(
+            "SELECT COALESCE(SUM(ABS(amount)), 0) as purchased
+             FROM credit_transactions
+             WHERE webapp_id = ? AND type = 'purchase' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)",
+            [$webappId]
+        );
+
         Response::success([
-            'members' => $members[0] ?? null,
-            'content' => ['courses' => (int)($courses[0]->cnt??0), 'webinars' => (int)($webinars[0]->cnt??0), 'vsls' => (int)($vsls[0]->cnt??0)],
-            'engagement' => ['posts_24h' => (int)($posts24h[0]->cnt??0), 'comments_24h' => (int)($comments24h[0]->cnt??0), 'chats_24h' => (int)($chatMessages24h[0]->cnt??0)],
-            'credits' => ['balance' => (int)($credits[0]->balance??0), 'usage_30d' => (int)($creditUsage30d[0]->used??0)],
+            'members' => $members ?? (object)['total' => 0, 'new_today' => 0, 'active_today' => 0, 'active_7d' => 0, 'premium' => 0],
+            'content' => [
+                'courses'  => (int)($courses->cnt ?? 0),
+                'webinars' => (int)($webinars->cnt ?? 0),
+                'vsls'     => (int)($vsls->cnt ?? 0),
+            ],
+            'engagement' => [
+                'posts_24h'    => (int)($posts24h->cnt ?? 0),
+                'comments_24h' => (int)($comments24h->cnt ?? 0),
+                'chats_24h'    => (int)($chatMessages24h->cnt ?? 0),
+            ],
+            'credits' => [
+                'balance'       => (int)($credits->balance ?? 0),
+                'usage_30d'     => (int)($creditUsage30d->used ?? 0),
+                'purchase_30d'  => (int)($creditPurchase30d->purchased ?? 0),
+            ],
         ]);
     }
 
@@ -75,8 +111,8 @@ class CustomerAdminController
         if ($level && in_array($level, ['free', 'member', 'premium'])) { $where[] = "u.access_level = ?"; $params[] = $level; }
         $wc = "WHERE " . implode(' AND ', $where);
         $members = $this->db->query("SELECT u.id, u.email, u.name, u.first_name, u.last_name, u.access_level, u.status, u.last_login_at, u.created_at, u.avatar_url FROM users u {$wc} ORDER BY u.created_at DESC LIMIT {$limit} OFFSET {$offset}", $params);
-        $total = $this->db->query("SELECT COUNT(*) as cnt FROM users u {$wc}", $params);
-        Response::success(['members' => $members, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int)($total[0]->cnt??0)]]);
+        $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM users u {$wc}", $params);
+        Response::success(['members' => $members, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int)($total->cnt ?? 0)]]);
     }
 
     public function addMemberInfo(): void
@@ -94,8 +130,8 @@ class CustomerAdminController
         $lastName = trim($data['last_name'] ?? ''); $level = $data['access_level'] ?? 'free';
         $name = trim($firstName . ' ' . $lastName);
         if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) { Response::error('Gueltige Email-Adresse erforderlich.', 422); return; }
-        $existing = $this->db->query("SELECT id FROM users WHERE email = ? AND tenant_id = ?", [$email, $tenantId]);
-        if (!empty($existing)) { Response::error('Diese Email ist bereits registriert.', 409); return; }
+        $existing = $this->db->queryOne("SELECT id FROM users WHERE email = ? AND tenant_id = ?", [$email, $tenantId]);
+        if ($existing) { Response::error('Diese Email ist bereits registriert.', 409); return; }
         $tempPassword = bin2hex(random_bytes(8));
         $this->db->query("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'free', ?, 'active', NOW(), NOW())", [$tenantId, $email, password_hash($tempPassword, PASSWORD_BCRYPT), $name, $firstName, $lastName, $level]);
         $userId = $this->db->lastInsertId();
@@ -135,9 +171,9 @@ class CustomerAdminController
     {
         $tenantId = $GLOBALS['tenant_id']; $webappId = $GLOBALS['webapp_id'];
         $id = (int) ($params['id'] ?? 0);
-        $member = $this->db->query("SELECT id, email FROM users WHERE id = ? AND tenant_id = ? AND role IN ('member','free')", [$id, $tenantId]);
-        if (empty($member)) { Response::error('Mitglied nicht gefunden.', 404); return; }
-        try { (new AutoresponderService())->unsubscribe($webappId, $member[0]->email); } catch (\Exception $e) {}
+        $member = $this->db->queryOne("SELECT id, email FROM users WHERE id = ? AND tenant_id = ? AND role IN ('member','free')", [$id, $tenantId]);
+        if (!$member) { Response::error('Mitglied nicht gefunden.', 404); return; }
+        try { (new AutoresponderService())->unsubscribe($webappId, $member->email); } catch (\Exception $e) {}
         $this->db->query("DELETE FROM users WHERE id = ?", [$id]);
         Response::success(['message' => 'Mitglied geloescht.']);
     }
@@ -152,12 +188,12 @@ class CustomerAdminController
     public function getApiKeys(): void
     {
         $webappId = $GLOBALS['webapp_id']; $enc = EncryptionService::getInstance();
-        $config = $this->db->query("SELECT * FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
-        if (empty($config)) { Response::success(['api_keys' => []]); return; }
-        $c = $config[0]; $masked = [];
+        $config = $this->db->queryOne("SELECT * FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
+        if (!$config) { Response::success(['api_keys' => []]); return; }
+        $masked = [];
         $allFields = array_merge(self::ENCRYPTED_FIELDS, self::PLAIN_FIELDS);
         foreach ($allFields as $field) {
-            $rawValue = $c->$field ?? null;
+            $rawValue = $config->$field ?? null;
             if (empty($rawValue)) { $masked[$field] = null; $masked[$field . '_configured'] = false; continue; }
             if (in_array($field, self::ENCRYPTED_FIELDS)) { $decrypted = $enc->decryptSafe($rawValue); $masked[$field] = EncryptionService::mask($decrypted); $masked[$field . '_configured'] = !empty($decrypted); }
             else { $masked[$field] = $rawValue; $masked[$field . '_configured'] = true; }
@@ -190,17 +226,16 @@ class CustomerAdminController
     {
         $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
         $provider = $data['provider'] ?? ''; $enc = EncryptionService::getInstance();
-        $config = $this->db->query("SELECT * FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
-        if (empty($config)) { Response::error('Keine API-Konfiguration vorhanden.', 404); return; }
-        $c = $config[0];
-        $decryptField = function(string $field) use ($c, $enc): ?string { $val = $c->$field ?? null; return $val ? $enc->decryptSafe($val) : null; };
+        $config = $this->db->queryOne("SELECT * FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
+        if (!$config) { Response::error('Keine API-Konfiguration vorhanden.', 404); return; }
+        $decryptField = function(string $field) use ($config, $enc): ?string { $val = $config->$field ?? null; return $val ? $enc->decryptSafe($val) : null; };
         $testResult = ['provider' => $provider, 'success' => false, 'message' => ''];
         switch ($provider) {
             case 'gemini': $testResult = $this->testGeminiKey($decryptField('gemini_api_key')); break;
             case 'openai': $testResult = $this->testOpenAiKey($decryptField('openai_api_key')); break;
             case 'claude': $testResult = $this->testClaudeKey($decryptField('claude_api_key')); break;
             case 'elevenlabs': $testResult = $this->testElevenLabsKey($decryptField('elevenlabs_api_key')); break;
-            case 'bunny': $testResult = $this->testBunnyKey($decryptField('bunny_api_key'), $c->bunny_library_id ?? null); break;
+            case 'bunny': $testResult = $this->testBunnyKey($decryptField('bunny_api_key'), $config->bunny_library_id ?? null); break;
             case 'mailjet': $testResult = $this->testMailjetKey($decryptField('mailjet_api_key'), $decryptField('mailjet_api_secret')); break;
             case 'stripe': $testResult = $this->testStripeKey($decryptField('stripe_secret_key')); break;
             default: $testResult['message'] = "Provider '{$provider}' nicht unterstuetzt.";
@@ -211,9 +246,9 @@ class CustomerAdminController
     public function getAiSettings(): void
     {
         $webappId = $GLOBALS['webapp_id'];
-        $settings = $this->db->query("SELECT * FROM webapp_ai_settings WHERE webapp_id = ?", [$webappId]);
-        if (empty($settings)) { Response::success(['ai_settings' => ['agent_enabled' => true, 'agent_name' => 'KI-Coach', 'agent_persona' => 'Freundlich, motivierend, ergebnisorientiert', 'base_prompt' => '', 'daily_message_limit' => 20, 'provider_coaching' => 'gemini', 'provider_content' => 'gemini', 'provider_image' => 'gemini', 'provider_voice' => 'elevenlabs', 'provider_support' => 'gemini', 'model_coaching' => 'gemini-1.5-flash', 'model_content' => 'gemini-1.5-flash']]); return; }
-        Response::success(['ai_settings' => $settings[0]]);
+        $settings = $this->db->queryOne("SELECT * FROM webapp_ai_settings WHERE webapp_id = ?", [$webappId]);
+        if (!$settings) { Response::success(['ai_settings' => ['agent_enabled' => true, 'agent_name' => 'KI-Coach', 'agent_persona' => 'Freundlich, motivierend, ergebnisorientiert', 'base_prompt' => '', 'daily_message_limit' => 20, 'provider_coaching' => 'gemini', 'provider_content' => 'gemini', 'provider_image' => 'gemini', 'provider_voice' => 'elevenlabs', 'provider_support' => 'gemini', 'model_coaching' => 'gemini-1.5-flash', 'model_content' => 'gemini-1.5-flash']]); return; }
+        Response::success(['ai_settings' => $settings]);
     }
 
     public function updateAiSettings(): void
@@ -232,10 +267,10 @@ class CustomerAdminController
     public function getGeneralSettings(): void
     {
         $webappId = $GLOBALS['webapp_id']; $tenantId = $GLOBALS['tenant_id'];
-        $tenant = $this->db->query("SELECT * FROM tenants WHERE id = ?", [$tenantId]);
+        $tenant = $this->db->queryOne("SELECT * FROM tenants WHERE id = ?", [$tenantId]);
         $features = $this->db->query("SELECT feature, enabled FROM feature_flags WHERE webapp_id = ?", [$webappId]);
         $featureMap = []; foreach ($features as $f) { $featureMap[$f->feature] = (bool) $f->enabled; }
-        Response::success(['general' => ['name' => $tenant[0]->name ?? '', 'subdomain' => $tenant[0]->subdomain ?? '', 'primary_color' => $tenant[0]->primary_color ?? '#1E40AF', 'logo_url' => $tenant[0]->logo_url ?? null, 'dark_mode' => (bool)($tenant[0]->dark_mode_default ?? false), 'plan' => $tenant[0]->plan ?? 'starter', 'status' => $tenant[0]->status ?? 'active'], 'features' => $featureMap]);
+        Response::success(['general' => ['name' => $tenant->name ?? '', 'subdomain' => $tenant->subdomain ?? '', 'primary_color' => $tenant->primary_color ?? '#1E40AF', 'logo_url' => $tenant->logo_url ?? null, 'dark_mode' => (bool)($tenant->dark_mode_default ?? false), 'plan' => $tenant->plan ?? 'starter', 'status' => $tenant->status ?? 'active'], 'features' => $featureMap]);
     }
 
     public function updateGeneralSettings(): void
@@ -254,12 +289,12 @@ class CustomerAdminController
     public function getDigistoreSettings(): void
     {
         $webappId = $GLOBALS['webapp_id']; $enc = EncryptionService::getInstance();
-        $config = $this->db->query("SELECT digistore_vendor_id, digistore_api_key, digistore_ipn_password FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
+        $config = $this->db->queryOne("SELECT digistore_vendor_id, digistore_api_key, digistore_ipn_password FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         $products = $this->db->query("SELECT * FROM digistore_product_mappings WHERE webapp_id = ? ORDER BY created_at DESC", [$webappId]);
         $ipnLog = $this->db->query("SELECT action, entity_type, old_value, new_value, created_at FROM audit_log WHERE action = 'digistore24_ipn' ORDER BY created_at DESC LIMIT 10");
-        $c = $config[0] ?? null; $vendorId = $c->digistore_vendor_id ?? null;
-        $apiKeyDecrypted = $c ? $enc->decryptSafe($c->digistore_api_key ?? '') : null;
-        Response::success(['digistore' => ['connected' => !empty($vendorId) && !empty($apiKeyDecrypted), 'vendor_id' => $vendorId, 'api_key_configured' => !empty($apiKeyDecrypted), 'ipn_password_set' => !empty($c->digistore_ipn_password ?? null), 'ipn_url' => "https://" . ($_SERVER['HTTP_HOST'] ?? 'glulando.de') . "/api/webhooks/digistore24", 'products' => $products, 'ipn_log' => $ipnLog]]);
+        $vendorId = $config->digistore_vendor_id ?? null;
+        $apiKeyDecrypted = $config ? $enc->decryptSafe($config->digistore_api_key ?? '') : null;
+        Response::success(['digistore' => ['connected' => !empty($vendorId) && !empty($apiKeyDecrypted), 'vendor_id' => $vendorId, 'api_key_configured' => !empty($apiKeyDecrypted), 'ipn_password_set' => !empty($config->digistore_ipn_password ?? null), 'ipn_url' => "https://" . ($_SERVER['HTTP_HOST'] ?? 'glulando.de') . "/api/webhooks/digistore24", 'products' => $products, 'ipn_log' => $ipnLog]]);
     }
 
     public function updateDigistoreSettings(): void
@@ -293,11 +328,11 @@ class CustomerAdminController
     {
         $webappId = $GLOBALS['webapp_id'];
         $productId = $params['id'] ?? '';
-        $existing = $this->db->query(
+        $existing = $this->db->queryOne(
             "SELECT id FROM digistore_product_mappings WHERE webapp_id = ? AND (product_id = ? OR digistore_product_id = ?)",
             [$webappId, $productId, $productId]
         );
-        if (empty($existing)) { Response::error('Produkt-Mapping nicht gefunden.', 404); return; }
+        if (!$existing) { Response::error('Produkt-Mapping nicht gefunden.', 404); return; }
         $this->db->query(
             "DELETE FROM digistore_product_mappings WHERE webapp_id = ? AND (product_id = ? OR digistore_product_id = ?)",
             [$webappId, $productId, $productId]
@@ -308,11 +343,11 @@ class CustomerAdminController
     public function getEmailSettings(): void
     {
         $webappId = $GLOBALS['webapp_id']; $enc = EncryptionService::getInstance();
-        $config = $this->db->query("SELECT email_provider, email_api_key, email_api_url, email_list_id, mailjet_api_key, mailjet_api_secret FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
+        $config = $this->db->queryOne("SELECT email_provider, email_api_key, email_api_url, email_list_id, mailjet_api_key, mailjet_api_secret FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         $templates = $this->db->query("SELECT * FROM email_templates WHERE webapp_id = ? ORDER BY type ASC", [$webappId]);
-        $tenant = $this->db->query("SELECT name FROM tenants WHERE id = ?", [$GLOBALS['tenant_id']]);
-        $c = $config[0] ?? null; $mjKeyDecrypted = $c ? $enc->decryptSafe($c->mailjet_api_key ?? '') : null;
-        Response::success(['email_settings' => ['sender_name' => $tenant[0]->name ?? '', 'sender_email' => '', 'mailjet_configured' => !empty($mjKeyDecrypted), 'provider' => $c->email_provider ?? 'mailjet'], 'templates' => $templates]);
+        $tenant = $this->db->queryOne("SELECT name FROM tenants WHERE id = ?", [$GLOBALS['tenant_id']]);
+        $mjKeyDecrypted = $config ? $enc->decryptSafe($config->mailjet_api_key ?? '') : null;
+        Response::success(['email_settings' => ['sender_name' => $tenant->name ?? '', 'sender_email' => '', 'mailjet_configured' => !empty($mjKeyDecrypted), 'provider' => $config->email_provider ?? 'mailjet'], 'templates' => $templates]);
     }
 
     public function updateEmailSettings(): void
@@ -332,12 +367,12 @@ class CustomerAdminController
     {
         $webappId = $GLOBALS['webapp_id']; $authUser = $GLOBALS['auth_user'] ?? null;
         $enc = EncryptionService::getInstance();
-        $config = $this->db->query("SELECT mailjet_api_key, mailjet_api_secret FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
-        if (empty($config)) { Response::error('Mailjet ist nicht konfiguriert.', 422); return; }
-        $c = $config[0]; $mjKey = $enc->decryptSafe($c->mailjet_api_key ?? ''); $mjSecret = $enc->decryptSafe($c->mailjet_api_secret ?? '');
+        $config = $this->db->queryOne("SELECT mailjet_api_key, mailjet_api_secret FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
+        if (!$config) { Response::error('Mailjet ist nicht konfiguriert.', 422); return; }
+        $mjKey = $enc->decryptSafe($config->mailjet_api_key ?? ''); $mjSecret = $enc->decryptSafe($config->mailjet_api_secret ?? '');
         if (empty($mjKey) || empty($mjSecret)) { Response::error('Mailjet API-Key oder Secret fehlt.', 422); return; }
-        $user = $this->db->query("SELECT email, first_name, name FROM users WHERE id = ?", [$authUser->sub ?? 0]);
-        $toEmail = $user[0]->email ?? ''; $toName = $user[0]->first_name ?? $user[0]->name ?? 'Admin';
+        $user = $this->db->queryOne("SELECT email, first_name, name FROM users WHERE id = ?", [$authUser->sub ?? 0]);
+        $toEmail = $user->email ?? ''; $toName = $user->first_name ?? $user->name ?? 'Admin';
         if (empty($toEmail)) { Response::error('Keine E-Mail-Adresse gefunden.', 422); return; }
         $payload = json_encode(['Messages' => [['From' => ['Email' => 'noreply@glulando.de', 'Name' => 'glulando'], 'To' => [['Email' => $toEmail, 'Name' => $toName]], 'Subject' => 'Test-Mail von glulando', 'HTMLPart' => '<h3>E-Mail-Zustellung funktioniert!</h3><p>Diese Test-Mail wurde erfolgreich ueber Mailjet versendet.</p><p style="color:#6B7280;font-size:13px;">glulando.de - ' . date('d.m.Y H:i') . '</p>']]]);
         $ch = curl_init('https://api.mailjet.com/v3.1/send');
