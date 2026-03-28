@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberCronService v3.9
- * v3.9: CommentNotificationService — push + in-app for post/comment authors
- * v3.8: Wave onboarding, v3.7: duplicate guard
+ * glulando.de — FakeMemberCronService v4.0
+ * v4.0: Realistic pacing — daily limits, longer cooldowns, rest days
+ * v3.9: Notifications, v3.8: wave onboarding, v3.7: duplicate guard
  */
 namespace Glulando\Services;
 
@@ -14,9 +14,62 @@ class FakeMemberCronService
     private const INTRO_KEYWORDS = ['vorstell', 'willkommen', 'begr', 'kennenlernen', 'intro', 'neu hier', 'stell dich', 'wer bist', 'about you', 'hello'];
     private const MAX_REPLIES_PER_THREAD = 2;
 
+    /** v4.0: Daily limits per activity level — [max_posts, max_comments, max_total] */
+    private const DAILY_LIMITS = [
+        'high'   => ['posts' => 2, 'comments' => 3, 'total' => 6],
+        'medium' => ['posts' => 1, 'comments' => 2, 'total' => 4],
+        'low'    => ['posts' => 1, 'comments' => 1, 'total' => 2],
+    ];
+    /** v4.0: Min cooldown in seconds between activities */
+    private const COOLDOWNS = ['high' => 2700, 'medium' => 3600, 'low' => 5400]; // 45m, 60m, 90m
+
     public function __construct() { $this->db = Database::getInstance(); }
     private function maxCommentsForPost(int $postId): int { return ($postId % 5) + 2; }
     private function getLocalHour(): int { try { return (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('H'); } catch (\Throwable $e) { return (int)date('H'); } }
+
+    /**
+     * v4.0: Check if member has hit daily limit or is on a rest day
+     */
+    private function canAct(object $m, int $wid): bool
+    {
+        // Rest day: ~20% chance per member per day (deterministic by ID+dayOfYear)
+        $dayHash = crc32($m->id . '-' . date('Y-z'));
+        if (($dayHash % 100) < 20) return false;
+
+        // Cooldown check
+        $cooldown = self::COOLDOWNS[$m->activity_level] ?? 3600;
+        if ($m->last_activity_at && (time() - strtotime($m->last_activity_at)) < $cooldown) return false;
+
+        // Daily limit check
+        $limits = self::DAILY_LIMITS[$m->activity_level] ?? self::DAILY_LIMITS['medium'];
+        $today = $this->db->queryOne(
+            "SELECT COUNT(*) as total,
+                    SUM(activity_type = 'post') as posts,
+                    SUM(activity_type = 'comment') as comments
+             FROM fake_member_activities
+             WHERE fake_member_id = ? AND webapp_id = ? AND DATE(created_at) = CURDATE()",
+            [$m->id, $wid]
+        );
+        if ((int)($today->total ?? 0) >= $limits['total']) return false;
+        return true;
+    }
+
+    /**
+     * v4.0: Check if specific action type is allowed
+     */
+    private function canDoAction(object $m, int $wid, string $action): bool
+    {
+        $limits = self::DAILY_LIMITS[$m->activity_level] ?? self::DAILY_LIMITS['medium'];
+        if ($action === 'reaction') return true; // reactions don't count toward post/comment limits
+        $today = $this->db->queryOne(
+            "SELECT SUM(activity_type = 'post') as posts, SUM(activity_type = 'comment') as comments
+             FROM fake_member_activities WHERE fake_member_id = ? AND webapp_id = ? AND DATE(created_at) = CURDATE()",
+            [$m->id, $wid]
+        );
+        if ($action === 'post' && (int)($today->posts ?? 0) >= $limits['posts']) return false;
+        if ($action === 'comment' && (int)($today->comments ?? 0) >= $limits['comments']) return false;
+        return true;
+    }
 
     public function run(): array
     {
@@ -30,14 +83,31 @@ class FakeMemberCronService
             $members = $this->db->query("SELECT * FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$wid]);
             if (empty($members)) continue;
             $hour = $this->getLocalHour();
+
+            // Seed new members (skip daily limits for first activity)
             $newMembers = array_filter($members, fn($m) => empty($m->last_activity_at));
             if (!empty($newMembers)) { $recentSeed = $this->db->queryOne("SELECT id FROM fake_member_activities WHERE webapp_id = ? AND activity_type = 'post' AND created_at > DATE_SUB(NOW(), INTERVAL 20 MINUTE) LIMIT 1", [$wid]); if (!$recentSeed) { $eligible = []; foreach ($newMembers as $m) { $dH = ($m->id * 7 + 13) % 72; if (time() >= strtotime($m->created_at) + ($dH * 3600)) $eligible[] = $m; } if (!empty($eligible)) { $m = $eligible[array_rand($eligible)]; try { $ok = $this->seedNewMember($wid, $m); foreach ($ok as $k => $v) $stats[$k] += $v; } catch (\Throwable $e) {} return $stats; } } }
-            $eligible = array_filter($members, fn($m) => !empty($m->last_activity_at) && $this->isInTimeWindow($m, $hour));
+
+            // v4.0: Filter by time window + canAct (cooldown + daily limit + rest day)
+            $eligible = array_filter($members, fn($m) => !empty($m->last_activity_at) && $this->isInTimeWindow($m, $hour) && $this->canAct($m, $wid));
             if (empty($eligible)) continue;
+
             $picked = null; $candidates = array_values($eligible); shuffle($candidates);
-            foreach ($candidates as $m) { if ($m->last_activity_at && (time() - strtotime($m->last_activity_at)) < 900) continue; $chance = match ($m->activity_level) { 'high' => 4.0, 'medium' => 2.5, 'low' => 1.0, default => 2.0 }; if ((rand(1, 1000) / 10) <= $chance) { $picked = $m; break; } }
+            foreach ($candidates as $m) {
+                $chance = match ($m->activity_level) { 'high' => 3.0, 'medium' => 2.0, 'low' => 0.8, default => 1.5 };
+                if ((rand(1, 1000) / 10) <= $chance) { $picked = $m; break; }
+            }
             if (!$picked) continue;
+
+            // v4.0: Pick action + check specific action limit
             $action = $this->pickAction($wid, $picked);
+            if (!$this->canDoAction($picked, $wid, $action)) {
+                // Try fallback: if post limit hit → comment, if comment limit hit → reaction
+                if ($action === 'post') $action = 'comment';
+                elseif ($action === 'comment') $action = 'reaction';
+                if (!$this->canDoAction($picked, $wid, $action)) continue;
+            }
+
             try { match ($action) { 'post' => $stats['posts'] += $this->createPost($wid, $picked), 'comment' => $stats['comments'] += $this->createComment($wid, $picked), 'reaction' => $stats['reactions'] += $this->addReaction($wid, $picked) }; } catch (\Throwable $e) { error_log("[FM] {$action}: " . $e->getMessage()); }
         }
         return $stats;
@@ -70,23 +140,8 @@ class FakeMemberCronService
     private function replyToExistingComment(int $wid, object $m): int
     { $target = $this->db->queryOne("SELECT c.id, c.post_id, c.content, COALESCE(c.display_name_override, u.name) as author_name, p.content as post_content, (SELECT COUNT(*) FROM comments c2 WHERE c2.parent_id = c.id) as reply_count FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY) AND (c.fake_member_id IS NULL OR c.fake_member_id != ?) AND c.id NOT IN (SELECT parent_id FROM comments WHERE fake_member_id = ? AND parent_id IS NOT NULL) HAVING reply_count < ? ORDER BY RAND() LIMIT 1", [$wid, $m->id, $m->id, self::MAX_REPLIES_PER_THREAD]); if (!$target) return $this->commentOnPost($wid, $m); $maxC = $this->maxCommentsForPost((int)$target->post_id); $pc = $this->db->queryOne("SELECT comments_count FROM posts WHERE id = ?", [$target->post_id]); if (($pc->comments_count ?? 0) >= $maxC) return 0; $len = $this->randomLength('reply'); $sys = $this->buildPersonaPrompt($m) . "\n\nAntworte auf diesen Kommentar.\nSTIL: " . $this->getReplyInstruction($m) . "\nLAENGE: {$len}" . $this->humanizeRule() . "\nBEISPIELE: 'Sehe ich auch so!', 'Ja genau!', 'Cool, probier ich!'\nREGELN: Duzen. DIREKT. NUR Antwort."; $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching'); $r = $ai->chat($sys, [['role' => 'user', 'content' => "{$target->author_name}: \"{$target->content}\"\n\nDeine Antwort:"]], $model, $wid, 0.95, 150); $reply = trim($r['content'] ?? ''); if (empty($reply)) return 0; return $this->insertComment($wid, $m, $target->post_id, $target->id, $reply); }
 
-    /**
-     * v3.9: + CommentNotificationService for push + in-app
-     */
     private function insertComment(int $wid, object $m, int $postId, ?int $parentId, string $content): int
-    {
-        $adminId = $this->getAdminId($wid); if (!$adminId) return 0;
-        $dup = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $m->id]);
-        if ($dup) return 0;
-        $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$postId, $adminId, $parentId, $content, $m->id, $m->display_name, $m->avatar_url]);
-        $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$postId]);
-        $this->logActivity($wid, $m->id, 'comment', $postId, $content);
-        $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]);
-        $this->maybeQueueCoachReply($wid, $postId, $commentId, $adminId, $content);
-        // v3.9: Notify post/comment author
-        try { (new CommentNotificationService())->notify($postId, $commentId, $m->display_name, $adminId, $m->id); } catch (\Throwable $e) {}
-        return 1;
-    }
+    { $adminId = $this->getAdminId($wid); if (!$adminId) return 0; $dup = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $m->id]); if ($dup) return 0; $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$postId, $adminId, $parentId, $content, $m->id, $m->display_name, $m->avatar_url]); $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$postId]); $this->logActivity($wid, $m->id, 'comment', $postId, $content); $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]); $this->maybeQueueCoachReply($wid, $postId, $commentId, $adminId, $content); try { (new CommentNotificationService())->notify($postId, $commentId, $m->display_name, $adminId, $m->id); } catch (\Throwable $e) {} return 1; }
 
     private function maybeQueueCoachReply(int $wid, int $postId, int $commentId, int $adminId, string $ct): void
     { try { $cfg = $this->db->queryOne("SELECT enabled, auto_reply_mode, max_comments_per_day FROM community_ai_config WHERE webapp_id = ?", [$wid]); if (!$cfg || !$cfg->enabled || $cfg->auto_reply_mode === 'off') return; $post = $this->db->queryOne("SELECT comments_count FROM posts WHERE id = ?", [$postId]); $maxC = $this->maxCommentsForPost($postId); $cc = (int)($post->comments_count ?? 0); $hasQ = str_contains($ct, '?') || preg_match('/\b(wie|was|warum|wann|wo|wer|welche|kennt|hat jemand|weiss jemand|tipps|empfehl|hilfe|rat)\b/i', $ct); if ($hasQ) { if ($cc > $maxC + 1) return; } else { if ($cc >= $maxC) return; if (rand(1, 100) > 50) return; } $td = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')", [$wid]); if (($td->cnt ?? 0) >= (int)($cfg->max_comments_per_day ?? 15)) return; $delay = $hasQ ? rand(3, 12) : rand(8, 30); $this->db->insert("INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, ?, ?, ?, 'fake_member', 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())", [$wid, $commentId, $postId, $adminId, $delay]); } catch (\Throwable $e) {} }
