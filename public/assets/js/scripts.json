@@ -1,7 +1,8 @@
 {
-  "version": "20260327-v743",
+  "version": "20260328-v744",
   "scripts": [
     "app.js",
+    "dark-mode-kill.js",
     "admin-home-redirect.js",
     "member-dashboard-override.js",
     "api-resilience-patch.js",
