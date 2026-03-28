@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — FakeMemberCronService v2.9
- * v2.9: Varied first action (35% intro, 40% normal post, 25% lurker/reaction),
- *        random post length, varied emoji usage
- * v2.8: Deep conversation — reply to comments, persona-specific styles
+ * glulando.de — FakeMemberCronService v3.0
+ * v3.0: Staggered seeding (1 per 20-40 min), 30min cooldown, Umgangssprache,
+ *        spread over days, no double-posts
+ * v2.9: Varied first action, random length, varied emoji
  */
 namespace Glulando\Services;
 
@@ -26,20 +26,37 @@ class FakeMemberCronService
             $members = $this->db->query("SELECT * FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$wid]);
             if (empty($members)) continue;
             $hour = (int)date('H');
+            $minute = (int)date('i');
 
-            // Seed new members
+            // v3.0: Seed new members — max 1 per 20-40 min, spread over days
             $newMembers = array_filter($members, fn($m) => empty($m->last_activity_at));
             if (!empty($newMembers)) {
-                $m = $newMembers[array_rand($newMembers)];
-                try { $ok = $this->seedNewMember($wid, $m); $stats = array_merge($stats, array_map('intval', array_map(fn($a, $b) => $a + $b, $stats, $ok))); } catch (\Throwable $e) { error_log("[FakeMember] seed: " . $e->getMessage()); }
-                return $stats;
+                // Check: was a member seeded in last 20 min?
+                $recentSeed = $this->db->queryOne("SELECT id FROM fake_member_activities WHERE webapp_id = ? AND activity_type = 'post' AND created_at > DATE_SUB(NOW(), INTERVAL 20 MINUTE) LIMIT 1", [$wid]);
+                if (!$recentSeed) {
+                    // v3.0: Only seed if this member's "slot" is due
+                    // Use member ID to create a deterministic delay (0-72h from creation)
+                    $eligible = [];
+                    foreach ($newMembers as $m) {
+                        $delayH = ($m->id * 7 + 13) % 72; // 0-71 hours pseudo-random
+                        $created = strtotime($m->created_at);
+                        if (time() >= $created + ($delayH * 3600)) $eligible[] = $m;
+                    }
+                    if (!empty($eligible)) {
+                        $m = $eligible[array_rand($eligible)];
+                        try { $ok = $this->seedNewMember($wid, $m); foreach ($ok as $k => $v) $stats[$k] += $v; } catch (\Throwable $e) { error_log("[FakeMember] seed: " . $e->getMessage()); }
+                        return $stats;
+                    }
+                }
             }
 
-            // Existing members
-            $eligible = array_filter($members, fn($m) => $this->isInTimeWindow($m, $hour));
+            // Existing members — max 1 action, 30min cooldown per member
+            $eligible = array_filter($members, fn($m) => !empty($m->last_activity_at) && $this->isInTimeWindow($m, $hour));
             if (empty($eligible)) continue;
             $picked = null; $candidates = array_values($eligible); shuffle($candidates);
             foreach ($candidates as $m) {
+                // v3.0: 30min cooldown — no double-posts
+                if ($m->last_activity_at && (time() - strtotime($m->last_activity_at)) < 1800) continue;
                 $chance = match ($m->activity_level) { 'high' => 1.5, 'medium' => 0.8, 'low' => 0.3, default => 0.6 };
                 if ((rand(1, 1000) / 10) <= $chance) { $picked = $m; break; }
             }
@@ -56,36 +73,21 @@ class FakeMemberCronService
         return $stats;
     }
 
-    /** v2.9: Varied first action — not everyone introduces themselves */
     private function seedNewMember(int $wid, object $m): array
     {
         $stats = ['posts' => 0, 'comments' => 0, 'reactions' => 0, 'seeded' => 0];
         $roll = rand(1, 100);
-        if ($roll <= 35) {
-            // 35%: Introduction post
-            $stats['posts'] += $this->createIntroPost($wid, $m);
-            $stats['seeded'] = 1;
-        } elseif ($roll <= 75) {
-            // 40%: Normal post (just jumps in)
-            $stats['posts'] += $this->createPost($wid, $m);
-            $stats['seeded'] = 1;
-        } else {
-            // 25%: Lurker — starts with reaction only
-            $stats['reactions'] += $this->addReaction($wid, $m);
-            $stats['seeded'] = 1;
-            // Mark as active even if just reacting
-            if (empty($m->last_activity_at)) {
-                $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]);
-            }
-        }
+        if ($roll <= 35) { $stats['posts'] += $this->createIntroPost($wid, $m); $stats['seeded'] = 1; }
+        elseif ($roll <= 75) { $stats['posts'] += $this->createPost($wid, $m); $stats['seeded'] = 1; }
+        else { $stats['reactions'] += $this->addReaction($wid, $m); $stats['seeded'] = 1;
+            if (empty($m->last_activity_at)) $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]); }
         return $stats;
     }
 
     private function createIntroPost(int $wid, object $m): int
     {
         $cfg = $this->db->queryOne("SELECT autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        $spaceId = $this->findIntroSpace($wid);
-        $spaceName = null;
+        $spaceId = $this->findIntroSpace($wid); $spaceName = null;
         if ($spaceId) { $s = $this->db->queryOne("SELECT name FROM community_spaces WHERE id = ?", [$spaceId]); $spaceName = $s->name ?? null; }
         $sys = $this->buildIntroPrompt($m, $cfg->autopost_tone ?? null, $spaceName);
         $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
@@ -123,7 +125,7 @@ class FakeMemberCronService
         $thread = '';
         if (!empty($existing)) { $thread = "\n\nBEREITS GESCHRIEBEN:\n"; foreach ($existing as $c) $thread .= "- {$c->name}: \"" . mb_substr($c->content, 0, 80) . "\"\n"; }
         $len = $this->randomLength('comment');
-        $sys = $this->buildPersonaPrompt($m) . "\n\nKommentiere diesen Post." . $thread . "\nDEIN STIL: " . $this->getCommentInstruction($m) . "\nLAENGE: {$len}\nREGELN: Duzen. Kein 'Toller Post!'. INHALTLICH. NUR Kommentar-Text.";
+        $sys = $this->buildPersonaPrompt($m) . "\n\nKommentiere diesen Post." . $thread . "\nDEIN STIL: " . $this->getCommentInstruction($m) . "\nLAENGE: {$len}" . $this->humanizeRule() . "\nREGELN: Duzen. Kein 'Toller Post!'. INHALTLICH. NUR Kommentar-Text.";
         $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
         $r = $ai->chat($sys, [['role' => 'user', 'content' => "Post von " . ($post->display_name_override ?? 'Coach') . ":\n\"{$post->content}\"\n\nDein Kommentar:"]], $model, $wid, 0.95);
         $comment = trim($r['content'] ?? ''); if (empty($comment)) return 0;
@@ -135,7 +137,7 @@ class FakeMemberCronService
         $target = $this->db->queryOne("SELECT c.id, c.post_id, c.content, COALESCE(c.display_name_override, u.name) as author_name, p.content as post_content FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 3 DAY) AND (c.fake_member_id IS NULL OR c.fake_member_id != ?) AND c.id NOT IN (SELECT parent_id FROM comments WHERE fake_member_id = ? AND parent_id IS NOT NULL) ORDER BY RAND() LIMIT 1", [$wid, $m->id, $m->id]);
         if (!$target) return $this->commentOnPost($wid, $m);
         $len = $this->randomLength('reply');
-        $sys = $this->buildPersonaPrompt($m) . "\n\nAntworte auf diesen Kommentar.\nDEIN STIL: " . $this->getReplyInstruction($m) . "\nLAENGE: {$len}\nREGELN: Duzen. Sprich die Person DIREKT an. INHALTLICH. NUR Antwort-Text.";
+        $sys = $this->buildPersonaPrompt($m) . "\n\nAntworte auf diesen Kommentar.\nDEIN STIL: " . $this->getReplyInstruction($m) . "\nLAENGE: {$len}" . $this->humanizeRule() . "\nREGELN: Duzen. DIREKT ansprechen. NUR Antwort-Text.";
         $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
         $r = $ai->chat($sys, [['role' => 'user', 'content' => "POST: \"" . mb_substr($target->post_content, 0, 150) . "\"\n\n{$target->author_name} schrieb:\n\"{$target->content}\"\n\nDeine Antwort:"]], $model, $wid, 0.95);
         $reply = trim($r['content'] ?? ''); if (empty($reply)) return 0;
@@ -154,10 +156,10 @@ class FakeMemberCronService
     }
 
     private function getCommentInstruction(object $m): string
-    { return match ($m->persona_type) { 'motivator' => 'Teile eine EIGENE Erfahrung. Ermutige mit einem konkreten Detail.', 'questioner' => 'Stelle eine TIEFGEHENDE Folgefrage. "Wie genau...?", "Was passiert wenn...?"', 'expert' => 'Ergaenze einen KONKRETEN Tipp, eine Methode oder ein Tool.', 'newbie' => 'Zeige Begeisterung. Frage nach einer KONKRETEN Anleitung.', 'storyteller' => 'Erzaehle eine KURZE Geschichte die zum Thema passt. "Bei mir war das so..."', 'challenger' => 'Hinterfrage KONSTRUKTIV. "Aber was ist mit...?". Alternative Perspektive.', default => 'Teile deine ehrliche Meinung.' }; }
+    { return match ($m->persona_type) { 'motivator' => 'Teile eine EIGENE Erfahrung. Ermutige mit konkretem Detail.', 'questioner' => 'Stelle eine TIEFGEHENDE Folgefrage.', 'expert' => 'Ergaenze einen KONKRETEN Tipp oder Tool.', 'newbie' => 'Zeige Begeisterung. Frage nach Anleitung.', 'storyteller' => 'Kurze Geschichte: "Bei mir war das so..."', 'challenger' => 'Hinterfrage KONSTRUKTIV. Alternative Perspektive.', default => 'Ehrliche Meinung.' }; }
 
     private function getReplyInstruction(object $m): string
-    { return match ($m->persona_type) { 'motivator' => 'Bestaetige und teile aehnliche Erfahrung.', 'questioner' => 'Hake bei einem Detail nach.', 'expert' => 'Ergaenze praktisches Wissen mit Tipp.', 'newbie' => 'Zeige Dankbarkeit, frage nach mehr Details.', 'storyteller' => 'Knuepfe mit eigener Erfahrung an.', 'challenger' => 'Bringe einen Gegengedanken.', default => 'Antworte natuerlich.' }; }
+    { return match ($m->persona_type) { 'motivator' => 'Bestaetige und teile aehnliche Erfahrung.', 'questioner' => 'Hake bei Detail nach.', 'expert' => 'Ergaenze Tipp.', 'newbie' => 'Dankbar, frage nach mehr.', 'storyteller' => 'Knuepfe mit eigener Erfahrung an.', 'challenger' => 'Gegengedanke.', default => 'Natuerlich antworten.' }; }
 
     // ══ POST ══
     private function createPost(int $wid, object $m): int
@@ -167,7 +169,7 @@ class FakeMemberCronService
         $avoid = !empty($recent) ? "\nNICHT WIEDERHOLEN:\n- " . implode("\n- ", array_map(fn($p) => mb_substr($p->content, 0, 60), $recent)) : '';
         $len = $this->randomLength('post');
         $emoji = $this->randomEmojiRule();
-        $sys = $this->buildPersonaPrompt($m) . "\nTON: " . ($cfg->autopost_tone ?? 'locker') . "\nTHEMEN: " . ($cfg->autopost_topics ?? '') . $avoid . "\nDEIN STIL: " . $this->getPostInstruction($m) . "\nLAENGE: {$len}\nEMOJIS: {$emoji}\nREGELN: Authentisch. Duzen. KONKRET und PERSOENLICH. NUR Post-Text.";
+        $sys = $this->buildPersonaPrompt($m) . "\nTON: " . ($cfg->autopost_tone ?? 'locker') . "\nTHEMEN: " . ($cfg->autopost_topics ?? '') . $avoid . "\nDEIN STIL: " . $this->getPostInstruction($m) . "\nLAENGE: {$len}\nEMOJIS: {$emoji}" . $this->humanizeRule() . "\nREGELN: Authentisch. Duzen. KONKRET. NUR Post-Text.";
         $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
         $r = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe einen Community-Post.']], $model, $wid, 0.95);
         $content = trim($r['content'] ?? ''); if (empty($content)) return 0;
@@ -180,30 +182,29 @@ class FakeMemberCronService
 
     private function getPostInstruction(object $m): string
     {
-        $types = match ($m->persona_type) {
-            'motivator' => ['Teile einen KONKRETEN Erfolg', 'Beschreibe einen Aha-Moment', 'Ermutige mit realer Erfahrung'],
-            'questioner' => ['Stelle eine ECHTE Frage', 'Frage nach Erfahrungen der Community', 'Starte eine Diskussion'],
-            'expert' => ['Teile einen KONKRETEN Tipp mit Schritten', 'Erklaere ein Konzept mit Beispiel', 'Gib eine Mini-Anleitung'],
-            'newbie' => ['Teile deine erste Erfahrung', 'Frage nach Hilfe bei Problem', 'Berichte von einem Fortschritt'],
-            'storyteller' => ['Erzaehle persoenliche Geschichte mit Lektion', 'Beschreibe einen Rueckschlag', 'Teile Behind-the-Scenes'],
-            'challenger' => ['Hinterfrage eine gaengige Meinung', 'Stelle kontroverse These', 'Fordere Community heraus'],
-            default => ['Teile etwas Interessantes']
-        };
-        return $types[array_rand($types)];
+        $all = ['Teile einen konkreten Erfolg oder Durchbruch', 'Beschreibe einen Aha-Moment', 'Stelle eine echte Frage', 'Gib einen konkreten Tipp mit Beispiel', 'Teile deine erste Erfahrung mit dem Thema', 'Erzaehle eine persoenliche Geschichte mit Lektion', 'Hinterfrage eine gaengige Meinung', 'Fordere die Community zu etwas heraus', 'Frage nach Erfahrungen anderer', 'Berichte von einem Rueckschlag und was du gelernt hast', 'Teile einen Behind-the-Scenes-Moment', 'Gib eine Mini-Anleitung'];
+        return $all[array_rand($all)];
     }
 
-    /** v2.9: Random length instruction */
+    /** v3.0: Humanize — occasional informal language for realism */
+    private function humanizeRule(): string
+    {
+        $roll = rand(1, 100);
+        if ($roll <= 15) return "\nSPRACHE: Schreibe etwas umgangssprachlich, wie in einer WhatsApp-Nachricht.";
+        if ($roll <= 25) return "\nSPRACHE: Ein kleiner Tippfehler oder Abkuerzung ist okay (z.B. 'nen' statt 'einen', 'vllt' statt 'vielleicht').";
+        if ($roll <= 35) return "\nSPRACHE: Nutze Umgangssprache (z.B. 'mega', 'krass', 'echt so').";
+        return ''; // 65%: normal/formal
+    }
+
     private function randomLength(string $type): string
     {
-        if ($type === 'reply') return ['1 Satz, knapp und direkt.', '1-2 Saetze.', '2-3 Saetze, ausfuehrlicher.'][rand(0, 2)];
-        if ($type === 'comment') return ['1 Satz, kurz und knackig.', '1-2 Saetze.', '2-4 Saetze, detailliert.'][rand(0, 2)];
-        // post
-        return ['1-2 Saetze, kurz und knapp. Quick-Thought.', '2-3 Saetze, kompakt.', '3-5 Saetze, ausfuehrlich.', '5-8 Saetze, sehr detailliert mit Absaetzen.'][rand(0, 3)];
+        if ($type === 'reply') return ['1 Satz, knapp.', '1-2 Saetze.', '2-3 Saetze.'][rand(0, 2)];
+        if ($type === 'comment') return ['1 Satz, kurz.', '1-2 Saetze.', '2-4 Saetze, detailliert.'][rand(0, 2)];
+        return ['1-2 Saetze, Quick-Thought.', '2-3 Saetze.', '3-5 Saetze.', '5-8 Saetze, ausfuehrlich mit Absaetzen.'][rand(0, 3)];
     }
 
-    /** v2.9: Random emoji usage */
     private function randomEmojiRule(): string
-    { return ['KEINE Emojis.', 'Maximal 1 Emoji.', '1-2 Emojis.', '2-3 Emojis, expressiv.'][rand(0, 3)]; }
+    { return ['KEINE Emojis.', 'Max 1 Emoji.', '1-2 Emojis.', '2-3 Emojis.'][rand(0, 3)]; }
 
     // ══ HELPERS ══
     private function queueCoachReply(int $wid, int $postId, int $commentId, int $adminId): void
@@ -214,7 +215,7 @@ class FakeMemberCronService
             $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')", [$wid]);
             if (($todayCount->cnt ?? 0) >= (int)($cfg->max_comments_per_day ?? 10)) return;
             $this->db->insert("INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, ?, ?, ?, 'fake_member', 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())", [$wid, $commentId, $postId, $adminId, rand(3, 15)]);
-        } catch (\Throwable $e) { error_log("[FakeMember] queueCoachReply: " . $e->getMessage()); }
+        } catch (\Throwable $e) {}
     }
 
     private function addReaction(int $wid, object $m): int
@@ -240,9 +241,9 @@ class FakeMemberCronService
 
     private function buildPersonaPrompt(object $m): string
     {
-        $persona = match ($m->persona_type) { 'motivator' => 'Du motivierst andere, teilst eigene Erfolge und Rueckschlaege ehrlich.', 'questioner' => 'Du stellst durchdachte Fragen, bist wissbegierig und hinterfragst.', 'expert' => 'Du teilst Fachwissen mit konkreten Beispielen und Anleitungen.', 'newbie' => 'Du bist neu, lernbegierig, manchmal unsicher aber enthusiastisch.', 'storyteller' => 'Du erzaehlst persoenliche Geschichten, emotional und authentisch.', 'challenger' => 'Du denkst anders, hinterfragst Status Quo, respektvoll provokant.', default => 'Du bist ein aktives Community-Mitglied.' };
+        $persona = match ($m->persona_type) { 'motivator' => 'Du motivierst andere, teilst eigene Erfolge und Rueckschlaege ehrlich.', 'questioner' => 'Du stellst durchdachte Fragen, bist wissbegierig.', 'expert' => 'Du teilst Fachwissen mit konkreten Beispielen.', 'newbie' => 'Du bist neu, lernbegierig, manchmal unsicher aber enthusiastisch.', 'storyteller' => 'Du erzaehlst persoenliche Geschichten, emotional und authentisch.', 'challenger' => 'Du denkst anders, hinterfragst Status Quo, respektvoll provokant.', default => 'Du bist ein aktives Community-Mitglied.' };
         $style = $m->writing_style ?? '';
-        return "Du bist {$m->display_name}, ein ECHTES Community-Mitglied (kein Bot!).\nPERSONA: {$persona}\nBIO: {$m->bio}\nINTERESSEN: {$m->interests}" . (!empty($style) ? "\nSCHREIBSTIL (halte dich strikt daran): {$style}" : '') . "\nWICHTIG: Schreibe wie ein echter Mensch. Keine Floskeln, kein Marketing-Sprech.";
+        return "Du bist {$m->display_name}, ein ECHTES Community-Mitglied (kein Bot!).\nPERSONA: {$persona}\nBIO: {$m->bio}\nINTERESSEN: {$m->interests}" . (!empty($style) ? "\nSCHREIBSTIL: {$style}" : '') . "\nWICHTIG: Schreibe wie ein echter Mensch. Keine Floskeln.";
     }
 
     private function findIntroSpace(int $wid): ?int
@@ -251,12 +252,11 @@ class FakeMemberCronService
     private function buildIntroPrompt(object $m, ?string $tone, ?string $spaceName): string
     {
         $persona = $this->buildPersonaPrompt($m);
-        $task = ["Vorstellungs-Post: wer du bist, was du machst, warum du hier bist.", "Erzaehle kurz ueber dich und stelle eine Frage an die Community.", "Stelle dich vor — variiere den Aufbau, sei kreativ."][rand(0, 2)];
-        $styles = match ($m->persona_type) { 'motivator' => 'Enthusiastisch.', 'questioner' => 'Frage am Ende.', 'expert' => 'Bescheiden, erwaehne Erfahrung.', 'newbie' => 'Begeistert, sag was du lernen willst.', 'storyteller' => 'Kleine persoenliche Geschichte.', 'challenger' => 'Direkt, provokante Frage.', default => 'Authentisch.' };
-        $len = $this->randomLength('post');
-        $emoji = $this->randomEmojiRule();
+        $task = ["Vorstellungs-Post: wer du bist, was du machst, warum du hier bist.", "Erzaehle ueber dich und stelle eine Frage.", "Stelle dich kreativ vor."][rand(0, 2)];
+        $styles = match ($m->persona_type) { 'motivator' => 'Enthusiastisch.', 'questioner' => 'Frage am Ende.', 'expert' => 'Bescheiden.', 'newbie' => 'Begeistert.', 'storyteller' => 'Geschichte.', 'challenger' => 'Provokant.', default => 'Authentisch.' };
+        $len = $this->randomLength('post'); $emoji = $this->randomEmojiRule();
         $spaceHint = $spaceName ? "KATEGORIE: \"{$spaceName}\"." : '';
-        return "{$persona}\nTON: " . ($tone ?? 'locker') . "\n{$spaceHint}\nAUFGABE: {$task}\nSTIL: {$styles}\nLAENGE: {$len}\nEMOJIS: {$emoji}\nREGELN: Duzen. Kein generisches 'Hallo zusammen, ich bin XY'. Sei KREATIV. NUR Post-Text.";
+        return "{$persona}\nTON: " . ($tone ?? 'locker') . "\n{$spaceHint}\nAUFGABE: {$task}\nSTIL: {$styles}\nLAENGE: {$len}\nEMOJIS: {$emoji}" . $this->humanizeRule() . "\nREGELN: Duzen. Kein 'Hallo zusammen, ich bin XY'. KREATIV. NUR Post-Text.";
     }
 
     private function autoRetireGradual(int $wid, int $threshold, int $minActive): array
