@@ -1,14 +1,15 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v1.5
- * v1.5: Mixed avatar sources (randomuser.me portraits, DiceBear v9, ui-avatars initials)
- * v1.4: + update() for bio/name/persona editing
+ * glulando.de — Fake Community Members Controller v1.6
+ * v1.6: + writing_style per member, credit costs per generation
+ * v1.5: Mixed avatar sources (randomuser.me, DiceBear v9, ui-avatars)
  */
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
+use Glulando\Services\CreditService;
 
 class FakeMemberController
 {
@@ -18,45 +19,30 @@ class FakeMemberController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** Generate a mixed avatar URL based on name and gender */
     private function generateAvatar(string $name, string $gender = 'male', array $usedPortraits = []): string
     {
         $roll = rand(1, 100);
-
-        // 40% — randomuser.me real portraits
         if ($roll <= 40) {
             $folder = ($gender === 'female') ? 'women' : 'men';
-            // Find unused portrait number (0-99)
             $available = array_diff(range(0, 99), $usedPortraits[$folder] ?? []);
-            if (!empty($available)) {
-                $num = $available[array_rand($available)];
-                return "https://randomuser.me/api/portraits/{$folder}/{$num}.jpg";
-            }
-            // Fallback to DiceBear if all portraits used
+            if (!empty($available)) { $num = $available[array_rand($available)]; return "https://randomuser.me/api/portraits/{$folder}/{$num}.jpg"; }
             $roll = 60;
         }
-
-        // 35% — DiceBear v9 modern styles
         if ($roll <= 75) {
             $style = self::$DICEBEAR_STYLES[array_rand(self::$DICEBEAR_STYLES)];
             $seed = urlencode($name . '-' . rand(100, 999));
             return "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128";
         }
-
-        // 25% — ui-avatars.com initials
         $bg = self::$COLORS[array_rand(self::$COLORS)];
         return 'https://ui-avatars.com/api/?name=' . urlencode($name) . '&background=' . $bg . '&color=fff&size=128&bold=true&format=svg';
     }
 
-    /** Parse used randomuser.me portrait numbers from existing members */
     private function getUsedPortraits(int $wid): array
     {
         $used = ['men' => [], 'women' => []];
         $members = $this->db->query("SELECT avatar_url FROM fake_community_members WHERE webapp_id = ? AND avatar_url LIKE '%randomuser.me%'", [$wid]);
         foreach ($members ?: [] as $m) {
-            if (preg_match('#portraits/(men|women)/(\d+)\.jpg#', $m->avatar_url, $match)) {
-                $used[$match[1]][] = (int)$match[2];
-            }
+            if (preg_match('#portraits/(men|women)/(\d+)\.jpg#', $m->avatar_url, $match)) $used[$match[1]][] = (int)$match[2];
         }
         return $used;
     }
@@ -67,19 +53,18 @@ class FakeMemberController
         $members = $this->db->query("SELECT * FROM fake_community_members WHERE webapp_id = ? ORDER BY is_active DESC, created_at DESC", [$wid]);
         $stats = $this->db->queryOne("SELECT COUNT(*) as total, SUM(is_active) as active FROM fake_community_members WHERE webapp_id = ?", [$wid]);
         $actCount = $this->db->queryOne("SELECT COUNT(*) as c FROM fake_member_activities WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]);
-        Response::success([
-            'members' => $members ?: [],
-            'total' => (int)($stats->total ?? 0),
-            'active' => (int)($stats->active ?? 0),
-            'activities_7d' => (int)($actCount->c ?? 0)
-        ]);
+        Response::success(['members' => $members ?: [], 'total' => (int)($stats->total ?? 0), 'active' => (int)($stats->active ?? 0), 'activities_7d' => (int)($actCount->c ?? 0)]);
     }
 
     public function getConfig(): void
     {
         $wid = $this->wid();
         $cfg = $this->db->queryOne("SELECT fake_members_enabled, fake_members_count, fake_members_auto_retire FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        Response::success(['config' => $cfg ?: ['fake_members_enabled' => 0, 'fake_members_count' => 5, 'fake_members_auto_retire' => 1]]);
+        // Credit cost info
+        $cost = $this->db->queryOne("SELECT credits_required FROM credit_costs WHERE feature_key = 'fake_member_generate' AND active = 1");
+        $data = $cfg ? (array)$cfg : ['fake_members_enabled' => 0, 'fake_members_count' => 5, 'fake_members_auto_retire' => 1];
+        $data['credit_cost_per_member'] = (int)($cost->credits_required ?? 1);
+        Response::success(['config' => $data]);
     }
 
     public function saveConfig(): void
@@ -87,46 +72,32 @@ class FakeMemberController
         $wid = $this->wid();
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $this->db->execute("UPDATE community_ai_config SET fake_members_enabled = ?, fake_members_count = ?, fake_members_auto_retire = ?, updated_at = NOW() WHERE webapp_id = ?", [
-            (int)($input['fake_members_enabled'] ?? 0),
-            min(200, max(1, (int)($input['fake_members_count'] ?? 5))),
-            (int)($input['fake_members_auto_retire'] ?? 1),
-            $wid
+            (int)($input['fake_members_enabled'] ?? 0), min(200, max(1, (int)($input['fake_members_count'] ?? 5))), (int)($input['fake_members_auto_retire'] ?? 1), $wid
         ]);
         Response::success(null, 'Gespeichert.');
     }
 
-    /** PATCH /admin/fake-members/{id} — Update name, bio, persona, avatar refresh */
     public function update(int $id): void
     {
         $wid = $this->wid();
         $m = $this->db->queryOne("SELECT id, display_name FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         if (!$m) { Response::error('Nicht gefunden.', 404); return; }
-
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $sets = []; $vals = [];
-
-        $nameChanged = false;
-        $newName = $m->display_name;
+        $nameChanged = false; $newName = $m->display_name;
         if (isset($input['display_name']) && trim($input['display_name']) !== '') {
-            $newName = trim(mb_substr($input['display_name'], 0, 100));
-            $sets[] = 'display_name = ?'; $vals[] = $newName;
-            $nameChanged = true;
+            $newName = trim(mb_substr($input['display_name'], 0, 100)); $sets[] = 'display_name = ?'; $vals[] = $newName; $nameChanged = true;
         }
-        if (array_key_exists('bio', $input)) {
-            $sets[] = 'bio = ?'; $vals[] = trim(mb_substr($input['bio'] ?? '', 0, 500));
-        }
+        if (array_key_exists('bio', $input)) { $sets[] = 'bio = ?'; $vals[] = trim(mb_substr($input['bio'] ?? '', 0, 500)); }
+        if (array_key_exists('writing_style', $input)) { $sets[] = 'writing_style = ?'; $vals[] = trim(mb_substr($input['writing_style'] ?? '', 0, 500)); }
         if (isset($input['persona_type']) && in_array($input['persona_type'], ['motivator','questioner','expert','newbie','storyteller','challenger'])) {
             $sets[] = 'persona_type = ?'; $vals[] = $input['persona_type'];
         }
-        // Regenerate avatar on name change or explicit request
         if ($nameChanged || !empty($input['refresh_avatar'])) {
             $gender = $input['gender'] ?? 'male';
-            $usedPortraits = $this->getUsedPortraits($wid);
-            $sets[] = 'avatar_url = ?'; $vals[] = $this->generateAvatar($newName, $gender, $usedPortraits);
+            $sets[] = 'avatar_url = ?'; $vals[] = $this->generateAvatar($newName, $gender, $this->getUsedPortraits($wid));
         }
-
         if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; }
-
         $vals[] = $id;
         $this->db->execute("UPDATE fake_community_members SET " . implode(', ', $sets) . " WHERE id = ?", $vals);
         Response::success(null, 'Aktualisiert.');
@@ -137,6 +108,16 @@ class FakeMemberController
         $wid = $this->wid();
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $count = min(10, max(1, (int)($input['count'] ?? 5)));
+
+        // Credit check
+        $credits = new CreditService();
+        $costPer = $credits->getCost('fake_member_generate', $wid);
+        $totalCost = $costPer * $count;
+        if (!$credits->webappHasCredits($wid, $totalCost)) {
+            Response::error("Nicht genug Credits. Benoetigt: {$totalCost} ({$count} x {$costPer})", 402);
+            return;
+        }
+
         $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $existing = $this->db->query("SELECT display_name FROM fake_community_members WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 200", [$wid]);
         $existingNames = array_map(fn($m) => $m->display_name, $existing ?: []);
@@ -147,8 +128,10 @@ class FakeMemberController
             . "Bereits vorhanden (NICHT wiederholen): " . implode(', ', array_slice($existingNames, 0, 50)) . "\n"
             . "Persona-Typen: motivator, questioner, expert, newbie, storyteller, challenger\n"
             . "Generiere {$count} Profile. Jedes Profil:\n"
-            . '{"name":"Vorname Nachname","persona":"typ","gender":"male|female","bio":"1-2 Saetze","interests":"kommagetrennt","activity":"low|medium|high","time":"morning|afternoon|evening|mixed"}'
-            . "\nNatuerliche deutsche Namen, diverse Altersgruppen, ca. 50/50 Geschlechterverteilung, realistische Bios passend zum Thema. Keine Duplikate!";
+            . '{"name":"Vorname Nachname","persona":"typ","gender":"male|female","bio":"1-2 Saetze ueber die Person",'
+            . '"writing_style":"Beschreibung des individuellen Schreibstils in 1-2 Saetzen, z.B. benutzt viele Emojis, schreibt kurz und motivierend ODER formuliert lange Fragen, eher formell ODER erzaehlt Geschichten, emotional, viele Ausrufezeichen",'
+            . '"interests":"kommagetrennt","activity":"low|medium|high","time":"morning|afternoon|evening|mixed"}'
+            . "\nWICHTIG:\n- Jeder Member muss einen EINZIGARTIGEN writing_style haben!\n- Schreibstile sollen UNTERSCHIEDLICH sein: manche kurz, manche lang, manche mit Emojis, manche ohne\n- Natuerliche deutsche Namen, diverse Altersgruppen, ca. 50/50 Geschlechterverteilung\n- Keine Duplikate!";
 
         try {
             $ai = new AiService();
@@ -165,21 +148,23 @@ class FakeMemberController
                 if (in_array($p['name'], $existingNames)) continue;
                 $gender = in_array($p['gender'] ?? '', ['male','female']) ? $p['gender'] : 'male';
                 $avatarUrl = $this->generateAvatar($p['name'], $gender, $usedPortraits);
-                // Track used portrait to avoid duplicates in same batch
-                if (preg_match('#portraits/(men|women)/(\d+)\.jpg#', $avatarUrl, $match)) {
-                    $usedPortraits[$match[1]][] = (int)$match[2];
-                }
-                $id = $this->db->insert("INSERT INTO fake_community_members (webapp_id, display_name, avatar_url, persona_type, bio, interests, activity_level, preferred_time, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)", [
+                if (preg_match('#portraits/(men|women)/(\d+)\.jpg#', $avatarUrl, $match)) $usedPortraits[$match[1]][] = (int)$match[2];
+
+                $id = $this->db->insert("INSERT INTO fake_community_members (webapp_id, display_name, avatar_url, persona_type, bio, writing_style, interests, activity_level, preferred_time, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)", [
                     $wid, $p['name'], $avatarUrl,
                     in_array($p['persona'] ?? '', ['motivator','questioner','expert','newbie','storyteller','challenger']) ? $p['persona'] : 'motivator',
-                    $p['bio'] ?? '', $p['interests'] ?? '',
+                    $p['bio'] ?? '', $p['writing_style'] ?? '',
+                    $p['interests'] ?? '',
                     in_array($p['activity'] ?? '', ['low','medium','high']) ? $p['activity'] : 'medium',
                     in_array($p['time'] ?? '', ['morning','afternoon','evening','mixed']) ? $p['time'] : 'mixed'
                 ]);
+                // Deduct 1 credit per member
+                try { $credits->deductWebapp($wid, 'fake_member_generate', "Fake Member: {$p['name']}"); } catch (\Throwable $e) {}
+
                 $created[] = ['id' => $id, 'name' => $p['name'], 'persona' => $p['persona'] ?? 'motivator'];
                 $existingNames[] = $p['name'];
             }
-            Response::success(['created' => $created, 'count' => count($created)]);
+            Response::success(['created' => $created, 'count' => count($created), 'credits_used' => count($created) * $costPer]);
         } catch (\Throwable $e) {
             error_log("[FakeMember] generate: " . $e->getMessage());
             Response::error('Fehler bei der Generierung.', 500);
@@ -191,9 +176,8 @@ class FakeMemberController
         $wid = $this->wid();
         $m = $this->db->queryOne("SELECT id, is_active FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         if (!$m) { Response::error('Nicht gefunden.', 404); return; }
-        $new = $m->is_active ? 0 : 1;
-        $this->db->execute("UPDATE fake_community_members SET is_active = ? WHERE id = ?", [$new, $id]);
-        Response::success(['is_active' => $new]);
+        $this->db->execute("UPDATE fake_community_members SET is_active = ? WHERE id = ?", [$m->is_active ? 0 : 1, $id]);
+        Response::success(['is_active' => $m->is_active ? 0 : 1]);
     }
 
     public function destroy(int $id): void
