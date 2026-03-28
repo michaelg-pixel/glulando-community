@@ -1,5 +1,5 @@
 {
-  "version": "20260328-v762",
+  "version": "20260328-v763",
   "scripts": [
     "app.js",
     "auth-umlaut-fix.js",
@@ -220,6 +220,7 @@
     "admin-home-community-mobile.js",
     "admin-home-autopost-widget.js",
     "admin-home-mobile-autopost-hide.js",
+    "admin-home-bugfix-patch.js",
     "admin-agent-tools.js",
     "admin-ai-generator.js",
     "admin-ai-integration.js",
