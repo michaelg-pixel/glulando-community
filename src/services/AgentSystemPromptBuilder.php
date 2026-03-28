@@ -9,14 +9,16 @@
  * UPD 14.03.2026: SkillPromptHelper fuer zentrale Skill-Logik
  * UPD 19.03.2026: Referral-Programm Kontext fuer KI-Agent
  * UPD 20.03.2026: Funnel-Kontext fuer KI-Agent (FunnelAgentContext)
+ * UPD 28.03.2026: Content-Performance Kontext (ContentPerformanceAgentContext)
  *
  * Prompt-Schichten:
- *   1. Base-Prompt      — Rolle, App-Name, Grundverhalten
- *   2. Nischen-Prompt   — Zielgruppe, Kommunikationsstil, Grenzen
- *   3. Custom Skills    — via SkillPromptHelper::forAgent()
- *   4. Agent-Tools      — aktive Integrationen dieser WebApp
- *   5. Referral-Kontext — Empfehlungsprogramm wenn aktiv
- *   6. Funnel-Kontext   — aktive Funnels mit Metriken + Analyse
+ *   1. Base-Prompt        — Rolle, App-Name, Grundverhalten
+ *   2. Nischen-Prompt     — Zielgruppe, Kommunikationsstil, Grenzen
+ *   3. Custom Skills      — via SkillPromptHelper::forAgent()
+ *   4. Agent-Tools        — aktive Integrationen dieser WebApp
+ *   5. Referral-Kontext   — Empfehlungsprogramm wenn aktiv
+ *   6. Funnel-Kontext     — aktive Funnels mit Metriken + Analyse
+ *   7. Performance-Kontext — Content-Performance, Benchmarks, Empfehlungen
  */
 
 namespace Glulando\Services;
@@ -76,6 +78,9 @@ class AgentSystemPromptBuilder
         // Funnel-Kontext (Coach, Sales, Navigator, Content)
         $prompt .= FunnelAgentContext::forAgent($webappId, $agentType);
 
+        // Content-Performance Kontext (Coach, Navigator, Content, Sales)
+        $prompt .= ContentPerformanceAgentContext::forAgent($webappId, $agentType);
+
         return $prompt;
     }
 
@@ -99,7 +104,6 @@ class AgentSystemPromptBuilder
 
     /**
      * Referral-Kontext: Gibt dem KI-Agent Wissen über das Empfehlungsprogramm.
-     * Wenn userId vorhanden: personalisierte Infos (Link, Stats, Status).
      */
     private function buildReferralContext(int $webappId, ?int $userId): string
     {
