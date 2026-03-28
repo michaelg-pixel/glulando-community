@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v1.3
+ * glulando.de — Fake Community Members Controller v1.4
+ * v1.4: + update() for bio/name/persona editing
  * v1.3: Realistic avatars (ui-avatars.com), no cartoon DiceBear
  * v1.2: + deleteAll endpoint
  */
@@ -13,7 +14,6 @@ use Glulando\Services\AiService;
 class FakeMemberController
 {
     private Database $db;
-    // Professional background colors for initials avatars
     private static array $COLORS = ['0ea5e9','6366f1','8b5cf6','ec4899','f59e0b','22c55e','14b8a6','ef4444','3b82f6','a855f7','06b6d4','d946ef','f97316','84cc16','10b981'];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -50,6 +50,38 @@ class FakeMemberController
             $wid
         ]);
         Response::success(null, 'Gespeichert.');
+    }
+
+    /** PATCH /admin/fake-members/{id} — Update name, bio, persona */
+    public function update(int $id): void
+    {
+        $wid = $this->wid();
+        $m = $this->db->queryOne("SELECT id, display_name FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]);
+        if (!$m) { Response::error('Nicht gefunden.', 404); return; }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $sets = []; $vals = [];
+
+        if (isset($input['display_name']) && trim($input['display_name']) !== '') {
+            $name = trim(mb_substr($input['display_name'], 0, 100));
+            $sets[] = 'display_name = ?'; $vals[] = $name;
+            // Update avatar URL with new name
+            $bg = self::$COLORS[array_rand(self::$COLORS)];
+            $sets[] = 'avatar_url = ?';
+            $vals[] = 'https://ui-avatars.com/api/?name=' . urlencode($name) . '&background=' . $bg . '&color=fff&size=128&bold=true&format=svg';
+        }
+        if (array_key_exists('bio', $input)) {
+            $sets[] = 'bio = ?'; $vals[] = trim(mb_substr($input['bio'] ?? '', 0, 500));
+        }
+        if (isset($input['persona_type']) && in_array($input['persona_type'], ['motivator','questioner','expert','newbie','storyteller','challenger'])) {
+            $sets[] = 'persona_type = ?'; $vals[] = $input['persona_type'];
+        }
+
+        if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; }
+
+        $vals[] = $id;
+        $this->db->execute("UPDATE fake_community_members SET " . implode(', ', $sets) . " WHERE id = ?", $vals);
+        Response::success(null, 'Aktualisiert.');
     }
 
     public function generate(): void
