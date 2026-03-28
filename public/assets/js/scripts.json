@@ -1,5 +1,5 @@
 {
-  "version": "20260328-v764",
+  "version": "20260328-v765",
   "scripts": [
     "app.js",
     "auth-umlaut-fix.js",
