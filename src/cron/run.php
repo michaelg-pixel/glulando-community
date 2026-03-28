@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Cron Runner v3.5
+ * glulando.de — Cron Runner v3.6
+ * v3.6: FakeMember activity → minutely (natural timestamps), maintenance → hourly
  * v3.5: FakeMember seeded stat in log output
- * v3.4: FakeMember fading stat in log output
- * v3.3: + Fake Member Activity (Community Seeding)
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -37,6 +36,7 @@ if ($mode === 'minutely') {
     runSmartPushQueue();
     runHabitReminders();
     runScheduledMessages();
+    runFakeMemberActivity(); // v3.6: moved here for natural timestamps
 }
 
 if ($mode === 'hourly') {
@@ -79,7 +79,7 @@ if ($mode === 'hourly') {
     runContentNotifications();
     runWebinarReminders();
     runCommunityAutoPost();
-    runFakeMemberActivity();
+    runFakeMemberMaintenance(); // v3.6: retire/fading only
 }
 
 if ($mode === 'daily') {
@@ -128,20 +128,37 @@ function runCommunityAutoPost(): void
     } catch (\Throwable $e) { echo "  AutoPost Error: " . $e->getMessage() . "\n"; }
 }
 
+/** v3.6: Minutely — posts/comments/reactions with natural timestamps */
 function runFakeMemberActivity(): void
 {
     try {
         $svc = new \Glulando\Services\FakeMemberCronService();
         $stats = $svc->run();
         $total = $stats['posts'] + $stats['comments'] + $stats['reactions'];
-        if ($total > 0 || $stats['retired'] > 0 || $stats['fading'] > 0 || ($stats['seeded'] ?? 0) > 0) {
-            echo "  FakeMembers: {$stats['posts']}P {$stats['comments']}C {$stats['reactions']}R";
-            if (($stats['seeded'] ?? 0) > 0) echo " | {$stats['seeded']} seeded";
-            if ($stats['fading'] > 0) echo " | {$stats['fading']} fading";
-            if ($stats['retired'] > 0) echo " | {$stats['retired']} retired";
+        if ($total > 0 || ($stats['seeded'] ?? 0) > 0) {
+            $parts = [];
+            if ($stats['posts']) $parts[] = "{$stats['posts']}P";
+            if ($stats['comments']) $parts[] = "{$stats['comments']}C";
+            if ($stats['reactions']) $parts[] = "{$stats['reactions']}R";
+            if ($stats['seeded'] ?? 0) $parts[] = "{$stats['seeded']} seeded";
+            echo "  FM: " . implode(' ', $parts) . "\n";
+        }
+    } catch (\Throwable $e) { echo "  FM Error: " . $e->getMessage() . "\n"; }
+}
+
+/** v3.6: Hourly — retire/fading maintenance only */
+function runFakeMemberMaintenance(): void
+{
+    try {
+        $svc = new \Glulando\Services\FakeMemberCronService();
+        $stats = $svc->runHourlyMaintenance();
+        if ($stats['retired'] > 0 || $stats['fading'] > 0) {
+            echo "  FM-Maintenance:";
+            if ($stats['fading'] > 0) echo " {$stats['fading']} fading";
+            if ($stats['retired'] > 0) echo " {$stats['retired']} retired";
             echo "\n";
         }
-    } catch (\Throwable $e) { echo "  FakeMember Error: " . $e->getMessage() . "\n"; }
+    } catch (\Throwable $e) { echo "  FM-Maintenance Error: " . $e->getMessage() . "\n"; }
 }
 
 function runSmartPushQueue(): void
