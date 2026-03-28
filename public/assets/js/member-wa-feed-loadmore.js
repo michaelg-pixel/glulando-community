@@ -1,101 +1,124 @@
 /**
- * member-wa-feed-loadmore.js v1.1
- * "Mehr laden" Button im Aktuelles-Tab — laedt weitere Posts per Pagination
- * Matched initial limit=30 aus member-dashboard-wa.js
+ * member-wa-feed-loadmore.js v2.0
+ * "Mehr laden" im Aktuelles-Tab — direkt per MutationObserver, kein fragiles setInterval
  */
 (function(){
 'use strict';
 
-var _page=1, _hasMore=true, _loading=false, _btnAdded=false;
+var _page=1, _hasMore=true, _loading=false;
 
-// Reset on section switch
-var _iv=setInterval(function(){
- if(typeof WaDash==='undefined')return;
- if(WaDash._loadMoreV11)return;
- WaDash._loadMoreV11=true;
- clearInterval(_iv);
- var _orig=WaDash.switchSection;
- WaDash.switchSection=function(s,init){
-  if(s==='feed'){_page=1;_hasMore=true;_loading=false;_btnAdded=false;}
-  _orig.call(WaDash,s,init);
- };
-},200);
-
-function isFeedTab(){
- return !!(document.querySelector('.wa-rb[data-s="feed"].active')||
-           document.querySelector('.wa-mob-tabs button[data-s="feed"].active'));
+// Watch for #wa-items changes — when feed items appear, add button
+var _obs=null;
+function startWatching(){
+ if(_obs)return;
+ var target=document.getElementById('wa-items');
+ if(!target)return;
+ _obs=new MutationObserver(function(){
+  setTimeout(tryAddButton,100);
+ });
+ _obs.observe(target,{childList:true});
 }
 
-setInterval(function(){
- if(location.pathname!=='/dashboard'||!isFeedTab()||_btnAdded||!_hasMore)return;
+function isFeedActive(){
+ var r=document.querySelector('.wa-rb[data-s="feed"].active');
+ var m=document.querySelector('.wa-mob-tabs button[data-s="feed"].active');
+ return !!(r||m);
+}
+
+function tryAddButton(){
+ if(!isFeedActive())return;
  var box=document.getElementById('wa-items');
  if(!box)return;
+ // Reset if section was switched (no button present but items exist)
+ var btn=document.getElementById('wlm-btn');
  var items=box.querySelectorAll('.wa-it');
- if(items.length<5)return; // wait for initial load
+ if(items.length<5)return;
+ if(btn)return; // already there
 
- _btnAdded=true;
- var btn=document.createElement('div');
- btn.id='wa-loadmore-btn';
- btn.style.cssText='text-align:center;padding:14px 0;cursor:pointer;color:#00a884;font-weight:600;font-size:14px;border-top:1px solid #e5e7eb;margin-top:4px';
- btn.innerHTML='\u2193 Mehr laden';
+ _page=1;_hasMore=true;_loading=false;
+ var el=document.createElement('div');
+ el.id='wlm-btn';
+ el.style.cssText='text-align:center;padding:16px 12px;cursor:pointer;color:#00a884;font-weight:600;font-size:14px;margin-top:2px';
+ el.textContent='\u2193 Mehr laden';
+ el.addEventListener('click',loadMore);
+ box.appendChild(el);
+}
 
- btn.addEventListener('click',async function(){
-  if(_loading||!_hasMore)return;
-  _loading=true;
-  btn.innerHTML='Laden...';btn.style.opacity='.5';
-  _page++;
-  try{
-   var r=await API.get('/feed?page='+_page+'&limit=30');
-   var posts=(r&&r.posts)||[];
-   if(!posts.length){
-    _hasMore=false;
-    btn.innerHTML='\u2713 Alle Posts geladen';
-    btn.style.cursor='default';btn.style.opacity='.4';
-    _loading=false;return;
-   }
-   // Check existing IDs to avoid duplicates
-   var existIds={};box.querySelectorAll('.wa-it[data-id]').forEach(function(el){existIds[el.dataset.id]=true;});
-
-   posts.forEach(function(p){
-    var key='fp-'+p.id;
-    if(existIds[key])return;
-    var name=(p.author&&p.author.name)||'Mitglied';
-    var avatar=(p.author&&p.author.avatar)||null;
-    var authorId=(p.author&&p.author.id)||null;
-    var ini=(name||'?')[0].toUpperCase();
-    var el=document.createElement('div');
-    el.className='wa-it';
-    el.dataset.id=key;
-    if(authorId)el.dataset.author=''+authorId;
-    el.innerHTML='<div class="wa-it-av">'+(avatar?'<img src="'+H.esc(avatar)+'">':ini)+'</div>'+
-     '<div class="wa-it-info"><div class="wa-it-row"><span class="wa-it-name">'+H.esc(name)+'</span>'+
-     '<span class="wa-it-time">'+H.ago(p.created_at)+'</span></div>'+
-     '<div class="wa-it-row"><span class="wa-it-msg">'+H.esc(H.truncate(p.content,50))+'</span></div></div>';
-    el.addEventListener('click',function(){
-     if(typeof WaContent!=='undefined'){
-      WaContent.open({id:key,type:'feed',name:name,raw:p});
-      document.getElementById('wa-shell')?.classList.add('wa-show-ct');
-     }
-    });
-    box.insertBefore(el,btn);
-   });
-
-   // More pages?
-   var tp=(r.pagination&&r.pagination.total_pages)||1;
-   if(_page>=tp){
-    _hasMore=false;
-    btn.innerHTML='\u2713 Alle Posts geladen';
-    btn.style.cursor='default';btn.style.opacity='.4';
-   }else{
-    btn.innerHTML='\u2193 Mehr laden';btn.style.opacity='1';
-   }
-  }catch(e){
-   btn.innerHTML='\u2193 Mehr laden';btn.style.opacity='1';
-   _page--; // retry same page
+async function loadMore(){
+ if(_loading||!_hasMore)return;
+ var btn=document.getElementById('wlm-btn');
+ if(!btn)return;
+ _loading=true;
+ btn.textContent='Laden...';btn.style.opacity='.5';
+ _page++;
+ try{
+  var r=await API.get('/feed?page='+_page+'&limit=30');
+  var posts=(r&&(r.posts||r.data&&r.data.posts))||[];
+  if(!posts.length){
+   _hasMore=false;
+   btn.textContent='\u2713 Alle geladen';
+   btn.style.cursor='default';_loading=false;return;
   }
-  _loading=false;
- });
- box.appendChild(btn);
-},800);
+  var box=document.getElementById('wa-items');
+  if(!box){_loading=false;return;}
+  var exist={};box.querySelectorAll('[data-id]').forEach(function(e){exist[e.dataset.id]=1;});
+
+  posts.forEach(function(p){
+   var key='fp-'+p.id;
+   if(exist[key])return;
+   var name=(p.author&&p.author.name)||'Mitglied';
+   var av=(p.author&&p.author.avatar)||null;
+   var aid=(p.author&&p.author.id)||null;
+   var ini=(name[0]||'?').toUpperCase();
+   var d=document.createElement('div');
+   d.className='wa-it';d.dataset.id=key;
+   if(aid)d.dataset.author=''+aid;
+   d.innerHTML='<div class="wa-it-av">'+(av?'<img src="'+H.esc(av)+'">':ini)+'</div><div class="wa-it-info"><div class="wa-it-row"><span class="wa-it-name">'+H.esc(name)+'</span><span class="wa-it-time">'+H.ago(p.created_at)+'</span></div><div class="wa-it-row"><span class="wa-it-msg">'+H.esc(H.truncate(p.content,50))+'</span></div></div>';
+   d.onclick=function(){
+    if(typeof WaContent!=='undefined'){
+     WaContent.open({id:key,type:'feed',name:name,raw:p});
+     document.getElementById('wa-shell')?.classList.add('wa-show-ct');
+    }
+   };
+   box.insertBefore(d,btn);
+  });
+
+  var tp=r.pagination?r.pagination.total_pages:1;
+  if(_page>=tp){_hasMore=false;btn.textContent='\u2713 Alle geladen';btn.style.cursor='default';}
+  else{btn.textContent='\u2193 Mehr laden';btn.style.opacity='1';}
+ }catch(e){
+  btn.textContent='\u2193 Mehr laden';btn.style.opacity='1';_page--;
+ }
+ _loading=false;
+}
+
+// Init: poll for #wa-items to exist, then attach observer
+var _poll=setInterval(function(){
+ if(location.pathname!=='/dashboard')return;
+ if(!document.getElementById('wa-items'))return;
+ startWatching();
+ // Also try immediately in case feed is already loaded
+ setTimeout(tryAddButton,500);
+ clearInterval(_poll);
+},300);
+
+// Re-init on SPA navigation
+var _lastPath='';
+setInterval(function(){
+ var p=location.pathname;
+ if(p===_lastPath)return;
+ _lastPath=p;
+ if(p==='/dashboard'){_obs=null;_poll=setInterval(function(){if(!document.getElementById('wa-items'))return;startWatching();setTimeout(tryAddButton,500);clearInterval(_poll);},300);}
+},500);
+
+// Also trigger on tab clicks (belt and suspenders)
+document.addEventListener('click',function(e){
+ var btn=e.target.closest('[data-s="feed"]');
+ if(!btn)return;
+ // Remove old button so it gets re-added fresh
+ var old=document.getElementById('wlm-btn');
+ if(old)old.remove();
+ setTimeout(tryAddButton,600);
+},true);
 
 })();
