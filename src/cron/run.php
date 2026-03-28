@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Cron Runner v3.3
+ * glulando.de — Cron Runner v3.4
+ * v3.4: FakeMember fading stat in log output
  * v3.3: + Fake Member Activity (Community Seeding)
- * v3.2: + Community AutoPost (KI-generierte Posts)
- * v3.1: FIX — Composer Autoloader hinzugefuegt (fehlte!)
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -108,7 +107,6 @@ if ($mode === 'daily') {
     runGuardLogCleanup();
     runTokenBudgetCleanup();
     runScheduledMessagesCleanup();
-    // Fake member activity log cleanup (keep 30 days)
     $fmClean = $db->execute("DELETE FROM fake_member_activities WHERE created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
     if ($fmClean) echo "  FakeMember Cleanup: {$fmClean} alte Eintraege\n";
 }
@@ -135,8 +133,9 @@ function runFakeMemberActivity(): void
         $svc = new \Glulando\Services\FakeMemberCronService();
         $stats = $svc->run();
         $total = $stats['posts'] + $stats['comments'] + $stats['reactions'];
-        if ($total > 0 || $stats['retired'] > 0) {
+        if ($total > 0 || $stats['retired'] > 0 || $stats['fading'] > 0) {
             echo "  FakeMembers: {$stats['posts']}P {$stats['comments']}C {$stats['reactions']}R";
+            if ($stats['fading'] > 0) echo " | {$stats['fading']} fading";
             if ($stats['retired'] > 0) echo " | {$stats['retired']} retired";
             echo "\n";
         }
