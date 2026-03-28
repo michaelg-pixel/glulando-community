@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberCronService v2.2
+ * glulando.de — FakeMemberCronService v2.3
+ * v2.3: FIX — last_login → last_login_at (correct column name)
  * v2.2: Admin-configurable retire threshold + min active from DB
- * v2.1: Gradual fadeout (activity_level step-down)
  */
 namespace Glulando\Services;
 
@@ -50,93 +50,48 @@ class FakeMemberCronService
         return $stats;
     }
 
-    /**
-     * Gradual retirement with admin-configurable threshold + minimum.
-     * high → medium → low → inactive (each step = 1 hour)
-     * Max 2 step-downs per hour for natural pace.
-     */
     private function autoRetireGradual(int $wid, int $threshold, int $minActive): array
     {
         $result = ['retired' => 0, 'fading' => 0];
-
         $real = $this->db->queryOne(
             "SELECT COUNT(*) as c FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id
-             WHERE w.id = ? AND u.role = 'member' AND u.last_login >= DATE_SUB(NOW(), INTERVAL 14 DAY)", [$wid]
+             WHERE w.id = ? AND u.role = 'member' AND u.last_login_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)", [$wid]
         );
         $realActive = (int)($real->c ?? 0);
-
         if ($realActive < $threshold) return $result;
 
         $targetRetire = min(2, max(0, (int)(($realActive - $threshold) / 5)));
         if ($targetRetire <= 0) return $result;
 
-        $activeCount = $this->db->queryOne(
-            "SELECT COUNT(*) as c FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$wid]
-        );
-        $currentActive = (int)($activeCount->c ?? 0);
-
-        $canRetire = max(0, $currentActive - $minActive);
+        $activeCount = $this->db->queryOne("SELECT COUNT(*) as c FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$wid]);
+        $canRetire = max(0, (int)($activeCount->c ?? 0) - $minActive);
         if ($canRetire <= 0) return $result;
         $targetRetire = min($targetRetire, $canRetire);
 
-        // Step 1: low → deactivate
-        $lowMembers = $this->db->query(
-            "SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND activity_level = 'low' ORDER BY last_activity_at ASC LIMIT ?",
-            [$wid, $targetRetire]
-        );
-        foreach ($lowMembers as $fm) {
-            $this->db->execute("UPDATE fake_community_members SET is_active = 0 WHERE id = ?", [$fm->id]);
-            $result['retired']++; $targetRetire--;
-        }
+        $lowMembers = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND activity_level = 'low' ORDER BY last_activity_at ASC LIMIT ?", [$wid, $targetRetire]);
+        foreach ($lowMembers as $fm) { $this->db->execute("UPDATE fake_community_members SET is_active = 0 WHERE id = ?", [$fm->id]); $result['retired']++; $targetRetire--; }
 
-        // Step 2: medium → low
         if ($targetRetire > 0) {
-            $medMembers = $this->db->query(
-                "SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND activity_level = 'medium' ORDER BY last_activity_at ASC LIMIT ?",
-                [$wid, $targetRetire]
-            );
-            foreach ($medMembers as $fm) {
-                $this->db->execute("UPDATE fake_community_members SET activity_level = 'low' WHERE id = ?", [$fm->id]);
-                $result['fading']++; $targetRetire--;
-            }
+            $medMembers = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND activity_level = 'medium' ORDER BY last_activity_at ASC LIMIT ?", [$wid, $targetRetire]);
+            foreach ($medMembers as $fm) { $this->db->execute("UPDATE fake_community_members SET activity_level = 'low' WHERE id = ?", [$fm->id]); $result['fading']++; $targetRetire--; }
         }
-
-        // Step 3: high → medium
         if ($targetRetire > 0) {
-            $highMembers = $this->db->query(
-                "SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND activity_level = 'high' ORDER BY last_activity_at ASC LIMIT ?",
-                [$wid, $targetRetire]
-            );
-            foreach ($highMembers as $fm) {
-                $this->db->execute("UPDATE fake_community_members SET activity_level = 'medium' WHERE id = ?", [$fm->id]);
-                $result['fading']++;
-            }
+            $highMembers = $this->db->query("SELECT id FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND activity_level = 'high' ORDER BY last_activity_at ASC LIMIT ?", [$wid, $targetRetire]);
+            foreach ($highMembers as $fm) { $this->db->execute("UPDATE fake_community_members SET activity_level = 'medium' WHERE id = ?", [$fm->id]); $result['fading']++; }
         }
-
         return $result;
     }
 
     private function shouldActNow(object $m, int $hour): bool
     {
-        $ok = match ($m->preferred_time) {
-            'morning' => $hour >= 7 && $hour <= 11, 'afternoon' => $hour >= 12 && $hour <= 17,
-            'evening' => $hour >= 18 && $hour <= 22, default => $hour >= 7 && $hour <= 22
-        };
+        $ok = match ($m->preferred_time) { 'morning' => $hour >= 7 && $hour <= 11, 'afternoon' => $hour >= 12 && $hour <= 17, 'evening' => $hour >= 18 && $hour <= 22, default => $hour >= 7 && $hour <= 22 };
         if (!$ok) return false;
         return rand(1, 100) <= match ($m->activity_level) { 'high' => 40, 'medium' => 20, 'low' => 8, default => 15 };
     }
 
     private function pickAction(int $wid, object $m): string
     {
-        $weights = match ($m->persona_type) {
-            'motivator' => ['post' => 30, 'comment' => 50, 'reaction' => 20],
-            'questioner' => ['post' => 40, 'comment' => 40, 'reaction' => 20],
-            'expert' => ['post' => 35, 'comment' => 45, 'reaction' => 20],
-            'newbie' => ['post' => 15, 'comment' => 35, 'reaction' => 50],
-            'storyteller' => ['post' => 50, 'comment' => 30, 'reaction' => 20],
-            'challenger' => ['post' => 25, 'comment' => 45, 'reaction' => 30],
-            default => ['post' => 25, 'comment' => 45, 'reaction' => 30]
-        };
+        $weights = match ($m->persona_type) { 'motivator' => ['post' => 30, 'comment' => 50, 'reaction' => 20], 'questioner' => ['post' => 40, 'comment' => 40, 'reaction' => 20], 'expert' => ['post' => 35, 'comment' => 45, 'reaction' => 20], 'newbie' => ['post' => 15, 'comment' => 35, 'reaction' => 50], 'storyteller' => ['post' => 50, 'comment' => 30, 'reaction' => 20], 'challenger' => ['post' => 25, 'comment' => 45, 'reaction' => 30], default => ['post' => 25, 'comment' => 45, 'reaction' => 30] };
         $postCount = $this->db->queryOne("SELECT COUNT(*) as c FROM posts WHERE webapp_id = ?", [$wid]);
         if ((int)($postCount->c ?? 0) < 3) return 'post';
         $r = rand(1, 100); $acc = 0;
@@ -146,18 +101,9 @@ class FakeMemberCronService
 
     private function buildPersonaPrompt(object $m): string
     {
-        $persona = match ($m->persona_type) {
-            'motivator' => 'Du motivierst andere, teilst Erfolge und ermutigst.',
-            'questioner' => 'Du stellst neugierige Fragen, bittest um Rat und hinterfragst.',
-            'expert' => 'Du teilst Fachwissen, gibst konkrete Tipps mit Beispielen.',
-            'newbie' => 'Du bist neu, unsicher aber begeistert. Zaghaft, fragend.',
-            'storyteller' => 'Du erzaehlst persoenliche Geschichten, emotional.',
-            'challenger' => 'Du forderst heraus, provozierst freundlich Diskussionen.',
-            default => 'Du bist ein aktives Community-Mitglied.'
-        };
+        $persona = match ($m->persona_type) { 'motivator' => 'Du motivierst andere, teilst Erfolge.', 'questioner' => 'Du stellst neugierige Fragen.', 'expert' => 'Du teilst Fachwissen mit Beispielen.', 'newbie' => 'Du bist neu, unsicher aber begeistert.', 'storyteller' => 'Du erzaehlst persoenliche Geschichten.', 'challenger' => 'Du forderst heraus, provozierst freundlich.', default => 'Du bist ein aktives Community-Mitglied.' };
         $style = $m->writing_style ?? '';
-        $styleBlock = !empty($style) ? "\nDEIN SCHREIBSTIL (strikt): {$style}" : '';
-        return "Du bist {$m->display_name}, echtes Community-Mitglied.\nPERSONA: {$persona}\nBIO: {$m->bio}\nINTERESSEN: {$m->interests}" . $styleBlock;
+        return "Du bist {$m->display_name}, echtes Community-Mitglied.\nPERSONA: {$persona}\nBIO: {$m->bio}\nINTERESSEN: {$m->interests}" . (!empty($style) ? "\nSCHREIBSTIL (strikt): {$style}" : '');
     }
 
     private function createPost(int $wid, object $m): int
@@ -165,8 +111,7 @@ class FakeMemberCronService
         $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $recent = $this->db->query("SELECT content FROM posts WHERE webapp_id = ? AND fake_member_id = ? ORDER BY created_at DESC LIMIT 5", [$wid, $m->id]);
         $avoid = !empty($recent) ? "\nLETZTE POSTS (NICHT wiederholen!):\n- " . implode("\n- ", array_map(fn($p) => mb_substr($p->content, 0, 60), $recent)) : '';
-        $sys = $this->buildPersonaPrompt($m) . "\nTON: " . ($cfg->autopost_tone ?? 'locker') . "\nTHEMEN: " . ($cfg->autopost_topics ?? '') . $avoid
-            . "\n\nREGELN: 2-5 Saetze, authentisch, Duzen. KEIN Werbesprech. 0-2 Emojis. NUR Post-Text.";
+        $sys = $this->buildPersonaPrompt($m) . "\nTON: " . ($cfg->autopost_tone ?? 'locker') . "\nTHEMEN: " . ($cfg->autopost_topics ?? '') . $avoid . "\n\nREGELN: 2-5 Saetze, authentisch, Duzen. 0-2 Emojis. NUR Post-Text.";
         $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
         $r = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe einen Community-Post.']], $model, $wid, 0.95);
         $content = trim($r['content'] ?? ''); if (empty($content)) return 0;
