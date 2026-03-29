@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Community AI Controller v2.0
- * v2.0: Natuerlichere Kommentare — Varianz-System, Zeichenlimit, besserer Prompt
- * v1.6: KI immer aktiv (enabled=1 forced), Default auto_reply_mode='questions'
+ * glulando.de — Community AI Controller v2.1
+ * v2.1: @mention Stil — direkte Ansprache mit @vorname
+ * v2.0: Natuerlichere Kommentare — Varianz-System, Zeichenlimit
  */
 
 namespace Glulando\Controllers;
@@ -20,20 +20,21 @@ class CommunityAiController
 {
     private Database $db;
 
-    /** v2.0: Max Zeichen + Varianz-Stile (identisch zu SpaceAutoReplyService) */
     private const MAX_REPLY_CHARS = 280;
+
+    /** v2.1: + direkte_ansprache */
     private const REPLY_STYLES = [
-        'zustimmung'  => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
-        'gegenfrage'  => 'Stelle eine kurze Gegenfrage die zum Nachdenken anregt. Nur die Frage.',
-        'tipp'        => 'Gib genau EINEN konkreten Tipp. Kein Aufzaehlen.',
-        'persoenlich' => 'Teile eine kurze persoenliche Anekdote. 1-2 Saetze.',
-        'emoji_react' => 'Reagiere sehr kurz (5-15 Woerter). Wie WhatsApp.',
-        'inhaltlich'  => 'Geh auf einen Punkt ein und ergaenze etwas Neues. Max 2 Saetze.',
+        'zustimmung'        => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
+        'gegenfrage'        => 'Stelle eine kurze Gegenfrage die zum Nachdenken anregt. Nur die Frage.',
+        'tipp'              => 'Gib genau EINEN konkreten Tipp. Kein Aufzaehlen.',
+        'persoenlich'       => 'Teile eine kurze persoenliche Anekdote. 1-2 Saetze.',
+        'emoji_react'       => 'Reagiere sehr kurz (5-15 Woerter). Wie WhatsApp.',
+        'inhaltlich'        => 'Geh auf einen Punkt ein und ergaenze etwas Neues. Max 2 Saetze.',
+        'direkte_ansprache' => 'Sprich den Autor direkt mit @AUTHOR_NAME an und bezieh dich auf seinen Kommentar. Wie "@max guter Punkt!" oder "@lisa probier mal X". Immer mit @ anfangen.',
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** GET /api/v1/admin/community-ai/config */
     public function getConfig(): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -45,7 +46,6 @@ class CommunityAiController
         ]]);
     }
 
-    /** POST /api/v1/admin/community-ai/config */
     public function saveConfig(): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -67,16 +67,13 @@ class CommunityAiController
         Response::success(null, 'Gespeichert.');
     }
 
-    /** GET /api/v1/admin/spaces/{id}/ai-config */
     public function getSpaceAiConfig(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
-        $spaceId = (int)($params['id'] ?? 0);
-        $cfg = SpaceAiConfigService::getSpaceConfig($spaceId);
+        $cfg = SpaceAiConfigService::getSpaceConfig((int)($params['id'] ?? 0));
         Response::success(['config' => $cfg ? (array)$cfg : null]);
     }
 
-    /** POST /api/v1/admin/spaces/{id}/ai-config */
     public function saveSpaceAiConfig(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -88,7 +85,6 @@ class CommunityAiController
         Response::success(null, 'Space-KI-Config gespeichert.');
     }
 
-    /** POST /api/v1/community/improve-text */
     public function improveText(): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -112,7 +108,6 @@ class CommunityAiController
         Response::success(['improved_text'=>$improved,'credits_used'=>$cost,'balance'=>$newBalance??null], 'Text verbessert.');
     }
 
-    /** POST /api/v1/community/ai-reply/{commentId} */
     public function replyToComment(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -125,8 +120,7 @@ class CommunityAiController
         );
         if (!$comment) { Response::error('Kommentar nicht gefunden.', 404); return; }
         if (!SpaceCreditHelper::canAfford($webapp->id, (int)$comment->post_id, 'community_ai_comment')) {
-            $credits = new CreditService();
-            $cost = $credits->getCost('community_ai_comment', $webapp->id) ?: 1;
+            $credits = new CreditService(); $cost = $credits->getCost('community_ai_comment', $webapp->id) ?: 1;
             Response::error("Credits: {$cost} noetig.", 402); return;
         }
         $displayName = $comment->author_first_name ?: $comment->author_name;
@@ -137,31 +131,26 @@ class CommunityAiController
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$comment->post_id]);
         SpaceCreditHelper::chargeIfNeeded($webapp->id, (int)$comment->post_id, 'community_ai_comment', "KI-Antwort #{$commentId}");
         $isPaid = SpaceCreditHelper::isPaidSpace((int)$comment->post_id);
-        $credits = new CreditService();
-        $cost = $credits->getCost('community_ai_comment', $webapp->id) ?: 1;
-        Response::success(['reply'=>$reply,'comment_id'=>$newId,'parent_id'=>$commentId,'post_id'=>$comment->post_id,'credits_used'=>$isPaid ? 0 : $cost], 'KI-Antwort erstellt.');
+        $credits = new CreditService(); $cost = $credits->getCost('community_ai_comment', $webapp->id) ?: 1;
+        Response::success(['reply'=>$reply,'comment_id'=>$newId,'parent_id'=>$commentId,'post_id'=>$comment->post_id,'credits_used'=>$isPaid ? 0 : $cost]);
     }
 
-    /** POST /api/v1/admin/community-ai/comment/{postId} */
     public function generateComment(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
         $postId = (int)($params['postId'] ?? 0);
         $post = $this->db->queryOne("SELECT p.*, u.name as author_name FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND p.webapp_id = ?", [$postId, $webapp->id]);
         if (!$post) Response::error('Post nicht gefunden.', 404);
-        if (!SpaceCreditHelper::canAfford($webapp->id, $postId, 'community_ai_comment')) {
-            Response::error('Nicht genug Credits.', 402);
-        }
+        if (!SpaceCreditHelper::canAfford($webapp->id, $postId, 'community_ai_comment')) Response::error('Nicht genug Credits.', 402);
         $comment = $this->buildAiComment($post, $webapp->id, $postId);
         if (!$comment) Response::error('KI konnte nicht generieren.', 500);
         $commenterId = self::getAdminId($webapp->id) ?? $user->sub;
         $this->db->insert("INSERT INTO comments (post_id, user_id, content, created_at) VALUES (?, ?, ?, NOW())", [$postId, $commenterId, $comment]);
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, ai_commented = 1 WHERE id = ?", [$postId]);
         SpaceCreditHelper::chargeIfNeeded($webapp->id, $postId, 'community_ai_comment', "KI-Kommentar Post #{$postId}");
-        Response::success(['comment'=>$comment,'post_id'=>$postId], 'KI-Kommentar erstellt.');
+        Response::success(['comment'=>$comment,'post_id'=>$postId]);
     }
 
-    /** POST /api/v1/admin/community-ai/suggest-comment/{postId} */
     public function suggestComment(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -172,7 +161,7 @@ class CommunityAiController
     }
 
     /**
-     * v2.0: Natuerlichere Kommentar-Antworten mit Varianz
+     * v2.1: @mention + Varianz-Stile
      */
     public static function buildAiReply(int $webappId, int $postId, string $postContent, string $commentContent, string $authorName, int $commentUserId = 0): ?string
     {
@@ -185,40 +174,36 @@ class CommunityAiController
             $coachName = $admin->first_name ?: $admin->name ?: 'Coach';
         }
 
-        // v2.0: Zufaelligen Stil waehlen
-        $styleKeys = array_keys(self::REPLY_STYLES);
-        $chosenStyle = self::REPLY_STYLES[$styleKeys[array_rand($styleKeys)]];
+        // v2.1: Stil waehlen + @mention einsetzen
+        $firstName = $authorName ? explode(' ', trim($authorName))[0] : '';
+        $chosenStyle = self::pickStyle($firstName);
 
         $sys = "Du bist {$coachName}, Coach dieser Community. Du antwortest auf einen Kommentar.";
         if (!empty($cfg->comment_style)) $sys .= "\nTonalitaet: {$cfg->comment_style}";
         if (!empty($cfg->comment_prompt)) $sys .= "\nAdmin-Vorgabe: {$cfg->comment_prompt}";
 
-        // Member-Kontext
         if ($commentUserId > 0) {
-            try {
-                $mcs = new MemberContextService();
-                $memberBlock = $mcs->getContextBlock($commentUserId, $webappId);
-                if ($memberBlock) $sys .= "\n\n" . $memberBlock;
-            } catch (\Throwable $e) {}
+            try { $mcs = new MemberContextService(); $mb = $mcs->getContextBlock($commentUserId, $webappId); if ($mb) $sys .= "\n\n" . $mb; } catch (\Throwable $e) {}
         }
-
-        // RAG
         if ($cfg->use_rag) {
-            try {
-                $rag = new RagService();
-                $collection = $cfg->rag_collection ?: null;
-                $chunks = $collection ? $rag->retrieve($webappId, $commentContent, $collection) : $rag->retrieve($webappId, $commentContent);
+            try { $rag = new RagService(); $col = $cfg->rag_collection ?: null;
+                $chunks = $col ? $rag->retrieve($webappId, $commentContent, $col) : $rag->retrieve($webappId, $commentContent);
                 if (!empty($chunks)) $sys .= "\n\nWissen (nur wenn relevant):\n" . $rag->buildContextBlock($chunks);
             } catch (\Throwable $e) {}
         }
 
-        // v2.0: Strikte Regeln
         $sys .= "\n\nDEINE AUFGABE: {$chosenStyle}";
         $sys .= "\n\nSTRIKTE REGELN:";
-        $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen. NIEMALS laenger.";
-        $sys .= "\n- Keine Aufzaehlungen, keine Tool-Listen, keine Bullet-Points.";
-        $sys .= "\n- Max 1 Emoji. Oft gar keins.";
-        $sys .= "\n- Wie WhatsApp, NICHT wie ein Blog. NUR Antwort-Text.";
+        $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen.";
+        $sys .= "\n- Keine Aufzaehlungen, keine Bullet-Points.";
+        $sys .= "\n- Max 1 Emoji. Wie WhatsApp, nicht Blog. NUR Antwort-Text.";
+        if ($firstName) {
+            $sys .= "\n\nBEISPIELE:";
+            $sys .= "\n- \"@{$firstName} das kenn ich, bei mir war das genauso!\"";
+            $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische meinst du genau?\"";
+            $sys .= "\n- \"@{$firstName} probier mal Buffer dafuer \xF0\x9F\x91\x8D\"";
+            $sys .= "\n- \"100% \xF0\x9F\x94\xA5\"";
+        }
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($webappId, 'coaching');
@@ -236,7 +221,7 @@ class CommunityAiController
     }
 
     /**
-     * v2.0: Natuerlichere Admin-Kommentare mit Varianz
+     * v2.1: Admin-Kommentar mit @mention auf Post-Autor
      */
     private function buildAiComment(object $post, int $webappId, int $postId): ?string
     {
@@ -247,38 +232,36 @@ class CommunityAiController
             $coachName = $admin->first_name ?: $admin->name ?: 'Coach';
         }
 
-        $styleKeys = array_keys(self::REPLY_STYLES);
-        $chosenStyle = self::REPLY_STYLES[$styleKeys[array_rand($styleKeys)]];
+        $postAuthorFirst = $post->author_name ? explode(' ', trim($post->author_name))[0] : '';
+        $chosenStyle = self::pickStyle($postAuthorFirst);
 
         $sys = "Du bist {$coachName}, Coach dieser Community. Du kommentierst einen Post.";
         if (!empty($cfg->comment_style)) $sys .= "\nTonalitaet: {$cfg->comment_style}";
         if (!empty($cfg->comment_prompt)) $sys .= "\nAdmin-Vorgabe: {$cfg->comment_prompt}";
 
-        try {
-            $mcs = new MemberContextService();
-            $memberBlock = $mcs->getContextBlock((int)$post->user_id, $webappId);
-            if ($memberBlock) $sys .= "\n\n" . $memberBlock;
-        } catch (\Throwable $e) {}
-
+        try { $mcs = new MemberContextService(); $mb = $mcs->getContextBlock((int)$post->user_id, $webappId); if ($mb) $sys .= "\n\n" . $mb; } catch (\Throwable $e) {}
         if ($cfg->use_rag) {
-            try {
-                $rag = new RagService();
-                $collection = $cfg->rag_collection ?: null;
-                $chunks = $collection ? $rag->retrieve($webappId, $post->content, $collection) : $rag->retrieve($webappId, $post->content);
+            try { $rag = new RagService(); $col = $cfg->rag_collection ?: null;
+                $chunks = $col ? $rag->retrieve($webappId, $post->content, $col) : $rag->retrieve($webappId, $post->content);
                 if (!empty($chunks)) $sys .= "\n\nWissen (nur wenn relevant):\n" . $rag->buildContextBlock($chunks);
             } catch (\Throwable $e) {}
         }
-
         if ($cfg->recommend_products ?? true) {
-            $products = $this->db->query("SELECT name, description, price_display FROM product_catalog WHERE webapp_id = ? AND active = 1 LIMIT 5", [$webappId]);
-            if (!empty($products)) $sys .= "\n\nProdukte (nur erwaehnen wenn wirklich passend):\n" . implode("\n", array_map(fn($p)=>"- {$p->name}: {$p->price_display}", $products));
+            $products = $this->db->query("SELECT name, price_display FROM product_catalog WHERE webapp_id = ? AND active = 1 LIMIT 5", [$webappId]);
+            if (!empty($products)) $sys .= "\n\nProdukte (nur wenn passend):\n" . implode(", ", array_map(fn($p)=>"{$p->name} ({$p->price_display})", $products));
         }
 
         $sys .= "\n\nDEINE AUFGABE: {$chosenStyle}";
         $sys .= "\n\nSTRIKTE REGELN:";
-        $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen. NIEMALS laenger.";
+        $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen.";
         $sys .= "\n- Keine Aufzaehlungen, keine Bullet-Points.";
-        $sys .= "\n- Max 1 Emoji. Wie WhatsApp, nicht wie ein Blog. NUR Text.";
+        $sys .= "\n- Max 1 Emoji. Wie WhatsApp. NUR Text.";
+        if ($postAuthorFirst) {
+            $sys .= "\n\nBEISPIELE:";
+            $sys .= "\n- \"@{$postAuthorFirst} mega Beitrag, das sehe ich genauso!\"";
+            $sys .= "\n- \"Spannende Frage! Kurz: ...\"";
+            $sys .= "\n- \"@{$postAuthorFirst} probier mal X \xF0\x9F\x91\x8D\"";
+        }
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($webappId, 'coaching');
@@ -289,7 +272,22 @@ class CommunityAiController
         } catch (\Throwable $e) { error_log("CommunityAI: " . $e->getMessage()); return null; }
     }
 
-    /** v2.0: Hartes Zeichenlimit */
+    /**
+     * v2.1: Stil waehlen + AUTHOR_NAME Placeholder ersetzen
+     */
+    private static function pickStyle(string $firstName): string
+    {
+        $styleKeys = array_keys(self::REPLY_STYLES);
+        $key = $styleKeys[array_rand($styleKeys)];
+        $style = self::REPLY_STYLES[$key];
+        if ($key === 'direkte_ansprache' && empty($firstName)) {
+            $style = self::REPLY_STYLES['inhaltlich'];
+        } elseif ($firstName) {
+            $style = str_replace('AUTHOR_NAME', $firstName, $style);
+        }
+        return $style;
+    }
+
     private static function enforceCharLimit(string $text): string
     {
         if (mb_strlen($text) <= self::MAX_REPLY_CHARS) return $text;
