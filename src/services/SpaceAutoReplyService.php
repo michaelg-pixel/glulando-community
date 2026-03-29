@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v2.1
+ * glulando.de — Space Auto-Reply Service v2.2
+ * v2.2: Bump last_activity_at bei Kommentar (Feed-Sortierung)
  * v2.1: @mention Stil + Autorenname an generateReply uebergeben
- * v2.0: Natuerlichere Kommentare — Varianz-System, Zeichenlimit, besserer Prompt
  */
 
 namespace Glulando\Services;
@@ -16,7 +16,6 @@ class SpaceAutoReplyService
 
     private const MAX_REPLY_CHARS = 280;
 
-    /** v2.1: + direkte_ansprache Stil */
     private const REPLY_STYLES = [
         'zustimmung'        => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
         'gegenfrage'        => 'Stelle eine kurze Gegenfrage die zum Nachdenken anregt. Nur die Frage.',
@@ -80,8 +79,6 @@ class SpaceAutoReplyService
         $post = $this->db->queryOne("SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?", [$item->post_id, $item->webapp_id]);
         if (!$post) return false;
         $content = $post->content;
-
-        // v2.1: Autorname ermitteln (fuer @mention)
         $authorName = '';
         $authorUser = $this->db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$item->user_id]);
         if ($authorUser) $authorName = $authorUser->first_name ?: $authorUser->name ?: '';
@@ -90,7 +87,6 @@ class SpaceAutoReplyService
             $comment = $this->db->queryOne("SELECT content, display_name_override, fake_member_id FROM comments WHERE id = ?", [$item->comment_id]);
             if (!$comment) return false;
             $content = $comment->content ?: $post->content;
-            // Fake-Member Name bevorzugen
             if (!empty($comment->display_name_override)) $authorName = $comment->display_name_override;
         }
         if (empty($content)) return false;
@@ -112,7 +108,6 @@ class SpaceAutoReplyService
             $space = null;
         }
 
-        // v2.1: Autorname uebergeben
         $reply = $this->generateReply($content, $config, $space, $item->webapp_id, $item->user_id, $authorName);
         if (!$reply) return false;
 
@@ -128,7 +123,8 @@ class SpaceAutoReplyService
                 [$item->post_id, $adminUser->id, $reply]
             );
         }
-        $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$item->post_id]);
+        // v2.2: + last_activity_at
+        $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$item->post_id]);
 
         if ($commentId) {
             $coachName = $adminUser->name ?? 'Coach';
@@ -149,9 +145,6 @@ class SpaceAutoReplyService
         return null;
     }
 
-    /**
-     * v2.1: + authorName Parameter fuer @mention Stil
-     */
     private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0, string $authorName = ''): ?string
     {
         $spaceName = $space->name ?? 'Community';
@@ -171,7 +164,6 @@ class SpaceAutoReplyService
             default     => '[NO_REPLY]',
         };
 
-        // v2.1: Stil waehlen + AUTHOR_NAME ersetzen
         $styleKeys = array_keys(self::REPLY_STYLES);
         $chosenKey = $styleKeys[array_rand($styleKeys)];
         $styleInstruction = self::REPLY_STYLES[$chosenKey];
@@ -179,9 +171,7 @@ class SpaceAutoReplyService
             $firstName = explode(' ', trim($authorName))[0];
             $styleInstruction = str_replace('AUTHOR_NAME', $firstName, $styleInstruction);
         } else {
-            // Kein Name verfuegbar → direkte_ansprache ersetzen
             if ($chosenKey === 'direkte_ansprache') {
-                $chosenKey = 'inhaltlich';
                 $styleInstruction = self::REPLY_STYLES['inhaltlich'];
             }
         }
@@ -195,7 +185,6 @@ class SpaceAutoReplyService
         $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen. NIEMALS laenger.";
         $sys .= "\n- Keine Aufzaehlungen, keine Bullet-Points, keine Tool-Listen.";
         $sys .= "\n- Max 1 Emoji. Oft gar keins. Wie WhatsApp, nicht wie ein Blog.";
-
         $sys .= "\n\nBEISPIELE guter Kommentare:";
         $sys .= "\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
         $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische hast du dir ausgeguckt?\"";
