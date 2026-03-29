@@ -1,10 +1,9 @@
 /**
- * glulando — Admin Home Fix Patch v7.0
- * v7.0: CLEANUP — Voice-Code + setInterval(100ms) entfernt
- *       (beides jetzt in admin-home-bugfix-patch.js v2.0 unified)
- *       Behaelt: CSS, ##ACTIONS## Fallback-Parsing, Chip-Clicks, Rebind
- * v6.0: cleanActions deaktiviert wenn parseAndRenderActions geladen
- * v5.0: CSS-ONLY Back-Button-Kill
+ * glulando — Admin Home Fix Patch v8.0
+ * v8.0: CLEANUP — Legacy ##ACTIONS## Parsing entfernt (600ms Interval)
+ *       bubble-actions-global.js ist die einzige Quelle fuer Actions-Parsing
+ *       Behaelt: CSS, ah-action-chip Clicks, Button-Rebind
+ * v7.0: Voice + setInterval(100ms) entfernt
  */
 (function(){
 
@@ -28,56 +27,11 @@ css.textContent = [
 if(document.getElementById('ah-fix-css')) document.getElementById('ah-fix-css').remove();
 document.head.appendChild(css);
 
-/* ═══ body.ah-active ENTFERNT — jetzt in bugfix-patch v2.0 via Router ═══ */
-/* ═══ Voice via #ah-wave ENTFERNT — jetzt in bugfix-patch v2.0 unified ═══ */
+/* v8.0: Legacy ##ACTIONS## Parsing ENTFERNT
+   bubble-actions-global.js (800ms Interval + Observer) ist die einzige Quelle.
+   Kein doppeltes Parsing + kein zweiter Interval mehr. */
 
-/* ═══ 1. ##ACTIONS## Fallback-Parsing ═══
-   Nur aktiv wenn window.parseAndRenderActions NICHT geladen ist */
-function parseActionsLegacy(text){
-    if(!text || text.indexOf('ACTIONS') === -1) return null;
-    var m = text.match(/##ACTIONS##\s*([\s\S]*?)(?:##ACTIONS##|$)/);
-    if(!m || !m[1]) return null;
-    var js = m[1].trim();
-    if(js[0] !== '[') return null;
-    var depth = 0, end = -1;
-    for(var i = 0; i < js.length; i++){
-        if(js[i] === '[') depth++;
-        if(js[i] === ']') depth--;
-        if(depth === 0){ end = i; break; }
-    }
-    if(end === -1) return null;
-    try{
-        var a = JSON.parse(js.substring(0, end + 1));
-        return Array.isArray(a) && a.length ? a : null;
-    } catch(_){ return null; }
-}
-
-function buildChipsLegacy(actions){
-    return '<div class="ah-action-chips">' + actions.map(function(a){
-        return '<button class="ah-action-chip" data-action="' + (a.action || 'followup')
-            + '" data-target="' + ((a.target || '').replace(/"/g, '&quot;'))
-            + '">' + (a.label || 'Weiter').replace(/</g, '&lt;') + '</button>';
-    }).join('') + '</div>';
-}
-
-var _cleanInterval = setInterval(function(){
-    if(typeof window.parseAndRenderActions === 'function'){
-        clearInterval(_cleanInterval);
-        return;
-    }
-    if(location.pathname !== '/admin/home') return;
-    document.querySelectorAll('.ah-msg-ai').forEach(function(msg){
-        if(msg.querySelector('.ah-action-chips')) return;
-        if((msg.textContent || '').indexOf('ACTIONS') === -1) return;
-        var raw = msg.innerHTML.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-        var actions = parseActionsLegacy(raw); if(!actions) return;
-        var bub = msg.querySelector('.ah-bub'); if(!bub) return;
-        var h = bub.innerHTML.replace(/##ACTIONS##[\s\S]*$/i, '').replace(/\[\{(&quot;|")label[\s\S]*$/i, '');
-        bub.innerHTML = h.trim() + buildChipsLegacy(actions);
-    });
-}, 600);
-
-/* ═══ 2. Unified Click-Handler fuer ah-action-chip ═══ */
+/* ═══ 1. Unified Click-Handler fuer ah-action-chip ═══ */
 document.addEventListener('click', function(e){
     var chip = e.target.closest('.ah-action-chip');
     if(!chip) return;
@@ -90,7 +44,7 @@ document.addEventListener('click', function(e){
     }
 });
 
-/* ═══ 3. Rebind Buttons ═══ */
+/* ═══ 2. Rebind Buttons ═══ */
 function rebind(){
     if(location.pathname !== '/admin/home') return;
     document.querySelectorAll('.ah-act[data-msg],.ah-chip[data-msg]').forEach(function(btn){
