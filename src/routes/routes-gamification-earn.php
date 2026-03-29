@@ -1,27 +1,30 @@
 <?php
 /**
- * glulando — Gamification Earn Rules Routes v1.0
- * Admin: Earn Rules CRUD + Seed
- * Member: Profile, Earn Rules, Leaderboard, Achievements
+ * glulando — Gamification Earn Rules Routes v1.1
+ * v1.1: AuthMiddleware + AdminMiddleware korrekt eingebunden
  */
 
 use Glulando\Controllers\GamificationEarnController;
+use Glulando\Middleware\AuthMiddleware;
+use Glulando\Middleware\AdminMiddleware;
 
 return function ($router) {
 
-    // ─── MEMBER ROUTES (Auth required, registered in api.php) ──
-    // Diese Routes werden im Member-Kontext registriert
+    // ─── MEMBER ROUTES (Auth required) ─────────────────────
+    $router->group('/api/v1', function ($r) {
+        $r->get('/gamification/profile', [GamificationEarnController::class, 'profile']);
+        $r->get('/gamification/earn-rules', [GamificationEarnController::class, 'earnRules']);
+        $r->get('/gamification/leaderboard', [GamificationEarnController::class, 'leaderboard']);
+        $r->get('/gamification/achievements', [GamificationEarnController::class, 'achievements']);
+    }, [new AuthMiddleware()]);
 
-    $router->get('/api/v1/gamification/profile', [GamificationEarnController::class, 'profile']);
-    $router->get('/api/v1/gamification/earn-rules', [GamificationEarnController::class, 'earnRules']);
-    $router->get('/api/v1/gamification/leaderboard', [GamificationEarnController::class, 'leaderboard']);
-    $router->get('/api/v1/gamification/achievements', [GamificationEarnController::class, 'achievements']);
-
-    // ─── ADMIN ROUTES ──────────────────────────────────────────
-    $router->get('/api/v1/admin/gamification/earn-rules', [GamificationEarnController::class, 'adminListRules']);
-    $router->post('/api/v1/admin/gamification/earn-rules', [GamificationEarnController::class, 'adminCreateRule']);
-    $router->patch('/api/v1/admin/gamification/earn-rules/{id}', [GamificationEarnController::class, 'adminUpdateRule']);
-    $router->delete('/api/v1/admin/gamification/earn-rules/{id}', [GamificationEarnController::class, 'adminDeleteRule']);
-    $router->post('/api/v1/admin/gamification/seed-rules', [GamificationEarnController::class, 'adminSeedRules']);
-    $router->post('/api/v1/admin/gamification/award-action', [GamificationEarnController::class, 'adminAwardAction']);
+    // ─── ADMIN ROUTES (Auth + Admin required) ──────────────
+    $router->group('/api/v1/admin', function ($r) {
+        $r->get('/gamification/earn-rules', [GamificationEarnController::class, 'adminListRules']);
+        $r->post('/gamification/earn-rules', [GamificationEarnController::class, 'adminCreateRule']);
+        $r->patch('/gamification/earn-rules/{id}', [GamificationEarnController::class, 'adminUpdateRule']);
+        $r->delete('/gamification/earn-rules/{id}', [GamificationEarnController::class, 'adminDeleteRule']);
+        $r->post('/gamification/seed-rules', [GamificationEarnController::class, 'adminSeedRules']);
+        $r->post('/gamification/award-action', [GamificationEarnController::class, 'adminAwardAction']);
+    }, [new AuthMiddleware(), new AdminMiddleware()]);
 };
