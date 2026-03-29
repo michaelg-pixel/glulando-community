@@ -1,14 +1,16 @@
 /**
- * admin-home-execute-prompt.js v3.0
- * v3.0: Business Builder mit Live-Progress-Polling + alle Pipeline-Schritte
- * Fuegt ##EXECUTE## Instruktionen zum Smart-Actions Prompt hinzu.
+ * admin-home-execute-prompt.js v3.1
+ * v3.1: EXECUTE_BLOCK wird bei ALLEN Admin-Home Nachrichten injiziert,
+ *        nicht nur bei admin_full_analysis. Admin kann einfach tippen
+ *        "Erstelle mir ein Fitness-Business" und die KI weiss Bescheid.
  * Laedt NACH admin-home-smart-actions.js + bubble-agent-executor.js
  */
 (function(){
 
 var EXECUTE_BLOCK = [
-'','AKTIVE AENDERUNGEN:',
+'','AKTIVE AENDERUNGEN (nur fuer Admins):',
 'FORMAT: ##EXECUTE##{"action":"...","params":{...}}##EXECUTE##',
+'Der Admin sieht Vorschau + Bestaetigen/Ueberspringen Buttons.',
 '',
 'AKTIONEN:',
 '- update_course: {course_id, title?, description?}',
@@ -22,19 +24,35 @@ var EXECUTE_BLOCK = [
 '- create_post: {content, pin?}',
 '- send_push: {title, body}',
 '',
-'BUSINESS BUILDER (komplett neues Business):',
+'BUSINESS BUILDER — KOMPLETTES BUSINESS AUF EINEN BEFEHL:',
+'Wenn der Admin sagt "erstelle mir ein Business/Funnel/Kurs komplett" oder',
+'"baue mir alles auf" oder aehnliches, nutze den Business Builder:',
 '##EXECUTE##{"action":"build_business","params":{"niche":"...","goal":"...","price":"297","chapters":5,"voice_provider":"google","description":"..."}}##EXECUTE##',
-'Erstellt: Videokurs (KI-vertont) + Webinar + Funnel (A/B Split) + Landing Pages (KI-Texte + Bilder) + Push + E-Mails.',
-'Frage vorher: Nische, Ziel, Preis, Anzahl Lektionen, Stimme (google/cartesia/elevenlabs).',
-'','REGELN: IDs aus Daten. Max 2 Bloecke. Erst erklaeren, dann vorschlagen.'
+'Erstellt ALLES: Videokurs (KI-vertont!) + Webinar + Funnel (A/B Split) + Landing Pages (KI-Texte + Bilder) + Push + E-Mails.',
+'Bevor du den Builder vorschlaegst, frage kurz:',
+'1. Nische/Thema (z.B. Fitness, Coaching, Marketing)',
+'2. Ziel (Kunden gewinnen, Produkt verkaufen, Leads sammeln)',
+'3. Preispunkt (z.B. 297 EUR)',
+'4. Anzahl Videolektionen (Standard: 5)',
+'5. Stimme (google=kostenguenstig, cartesia=premium, elevenlabs=beste)',
+'Dann schlage den Builder mit konkreten Parametern vor.',
+'','REGELN: Max 2 Execute-Bloecke. Erst erklaeren, dann vorschlagen.'
 ].join('\n');
 
-/* ── API.post patchen ── */
+/* ── API.post patchen — ALLE Admin-Home Nachrichten ── */
 var _origPost = API.post;
 API.post = function(url, data){
-    if(url === '/bubble/message' && data?.context?.type === 'admin_full_analysis'){
-        if(data.context.page_content) data.context.page_content += '\n\n' + EXECUTE_BLOCK;
-        if(data.message) data.message += '\n\n' + EXECUTE_BLOCK;
+    if(url === '/bubble/message' && location.pathname === '/admin/home'){
+        var ctxType = data?.context?.type || '';
+        /* Nur fuer Admin-Dashboard-Nachrichten (normaler Chat + Analyse) */
+        if(ctxType === 'admin_dashboard' || ctxType === 'admin_full_analysis' ||
+           ctxType === 'admin_explore' || ctxType === 'admin_analysis'){
+            if(data.context && data.context.page_content){
+                data.context.page_content += '\n\n' + EXECUTE_BLOCK;
+            } else if(data.context){
+                data.context.page_content = (data.context.page_content||'') + '\n\n' + EXECUTE_BLOCK;
+            }
+        }
     }
     return _origPost.apply(this, arguments);
 };
@@ -45,13 +63,13 @@ async function runBusinessBuilder(params){
     if(!msgs) return;
 
     var STEPS = [
-        {id:'plan',    icon:'&#128203;', text:'Blueprint wird erstellt (RAG + KI)...'},
-        {id:'course',  icon:'&#127909;', text:'Videokurs: KI-Skripte + Vertonung + Upload...'},
-        {id:'webinar', icon:'&#127908;', text:'Webinar mit CTA + Angebot...'},
-        {id:'funnel',  icon:'&#128640;', text:'Funnel: Template + A/B Split + Seiten...'},
-        {id:'content', icon:'&#127912;', text:'KI-Texte + Bilder f\u00fcr alle Seiten...'},
-        {id:'push',    icon:'&#128276;', text:'Push-Nachrichten...'},
-        {id:'emails',  icon:'&#128231;', text:'E-Mail-Sequenz...'}
+        {id:'plan',    text:'Blueprint (RAG + KI)...'},
+        {id:'course',  text:'Videokurs: Skripte + Vertonung + Upload...'},
+        {id:'webinar', text:'Webinar + CTA + Angebot...'},
+        {id:'funnel',  text:'Funnel: Template + A/B Split + Seiten...'},
+        {id:'content', text:'KI-Texte + Bilder f\u00fcr alle Seiten...'},
+        {id:'push',    text:'Push-Nachrichten...'},
+        {id:'emails',  text:'E-Mail-Sequenz...'}
     ];
 
     var prog = document.createElement('div');
@@ -91,30 +109,25 @@ async function runBusinessBuilder(params){
     }
 
     try {
-        /* ── Plan ── */
         activateStep('plan');
         var plan = await API.post('/admin/business-builder/plan', params);
         if(!plan?.job_id) throw new Error('Blueprint fehlgeschlagen');
         var bp = plan.blueprint || {};
-        var est = plan.credits?.estimated || 50;
-        markStep('plan', true, 'Blueprint: <b>'+H.esc(bp.business_name||bp.niche||'Business')+'</b> (~'+est+' Credits)');
+        markStep('plan', true, 'Blueprint: <b>'+H.esc(bp.business_name||bp.niche||'Business')+'</b> (~'+(plan.credits?.estimated||50)+' Credits)');
 
-        /* ── Execute (laeuft serverseitig, kann 2-5 Min dauern) ── */
         activateStep('course');
         var pollId = setInterval(async function(){
             try {
                 var p = await API.get('/admin/business-builder/progress/'+plan.job_id);
                 if(!p) return;
                 var r = p.results || {};
-                var d = p.detail || '';
-                if(r.course_id) markStep('course', true, r.videos_created+' Videos erstellt ('+H.esc(r.voice_provider||'google')+')');
-                if(r.webinar_id) markStep('webinar', true, 'Webinar erstellt');
-                if(r.funnel_id){ markStep('funnel', true, r.funnel_steps+' Steps ('+H.esc(r.funnel_type||'')+')'); activateStep('content'); }
-                if(r.pages_enriched) markStep('content', true, r.pages_enriched+' Seiten + '+r.images_generated+' Bilder');
-                if(r.push_created) markStep('push', true, 'Push-Nachrichten aktiv');
-                if(r.emails_created) markStep('emails', true, r.emails_created+' E-Mails erstellt');
+                if(r.course_id) markStep('course', true, (r.videos_created||'?')+' Videos ('+H.esc(r.voice_provider||'google')+')');
+                if(r.webinar_id){ markStep('webinar', true, 'Webinar erstellt'); activateStep('funnel'); }
+                if(r.funnel_id){ markStep('funnel', true, (r.funnel_steps||'?')+' Steps ('+H.esc(r.funnel_type||'')+')'); activateStep('content'); }
+                if(r.pages_enriched) markStep('content', true, r.pages_enriched+' Seiten + '+(r.images_generated||0)+' Bilder');
+                if(r.push_created){ markStep('push', true, 'Push aktiv'); activateStep('emails'); }
+                if(r.emails_created) markStep('emails', true, r.emails_created+' E-Mails');
                 if(r.course_error) markStep('course', false);
-                if(r.content_error) markStep('content', false);
                 msgs.scrollTop = msgs.scrollHeight;
             } catch(_){}
         }, 3000);
@@ -122,16 +135,14 @@ async function runBusinessBuilder(params){
         var result = await API.post('/admin/business-builder/execute', {job_id: plan.job_id});
         clearInterval(pollId);
 
-        /* Finale Marks */
         var r = result?.results || {};
         if(r.course_id) markStep('course', true, (r.videos_created||'?')+' Videos ('+H.esc(r.voice_provider||'google')+')');
         if(r.webinar_id) markStep('webinar', true, 'Webinar erstellt');
-        if(r.funnel_id) markStep('funnel', true, (r.funnel_steps||'?')+' Steps ('+H.esc(r.funnel_type||'')+')');
+        if(r.funnel_id) markStep('funnel', true, (r.funnel_steps||'?')+' Steps');
         if(r.pages_enriched) markStep('content', true, r.pages_enriched+' Seiten + '+(r.images_generated||0)+' Bilder');
         if(r.push_created) markStep('push', true, 'Push aktiv');
         if(r.emails_created) markStep('emails', true, r.emails_created+' E-Mails');
 
-        /* Ergebnis-Links */
         var links = '<div class="ah-bb-result">';
         links += '<div class="ah-bb-done">&#127881; Dein Business ist fertig!</div>';
         if(r.course_id) links += '<a href="#" onclick="Router.navigate(\'/admin/courses\');return false">&#128218; Kurs</a>';
@@ -208,5 +219,5 @@ css.textContent = [
 if(document.getElementById('ah-bb-css')) document.getElementById('ah-bb-css').remove();
 document.head.appendChild(css);
 
-console.log('[ExecutePrompt] v3.0 \u2014 Business Builder + Live Progress');
+console.log('[ExecutePrompt] v3.1 \u2014 Business Builder immer verf\u00fcgbar');
 })();
