@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Member Rewards Page v1.1
- * v1.1: Robuster Error-Handling, Fallback bei fehlenden APIs
+ * glulando SPA — Member Rewards Page v1.2
+ * v1.2: Button-Text fix, Light-Mode Kontrast, UX polish
  * 5 Tabs: Rewards | Verdienen | Verlauf | Ranking | Badges
  */
 
@@ -8,7 +8,6 @@ async function PageMemberRewards(_, el) {
     Layout.setTitle('Rewards');
     el.innerHTML = '<div class="skeleton" style="height:400px;border-radius:12px;margin:16px;"></div>';
 
-    // Beide Calls parallel, jeweils mit Fallback
     let profileRes = null, rewardsRes = null;
     try {
         [profileRes, rewardsRes] = await Promise.all([
@@ -29,6 +28,7 @@ async function PageMemberRewards(_, el) {
     el.innerHTML = `
     <div id="rw-root" style="max-width:600px;margin:0 auto;padding:12px 8px 80px;">
         <div class="rw-hero">
+            <div class="rw-hero-glow"></div>
             <div class="rw-hero-top">
                 <div>
                     <div class="rw-level-label">Level ${lvl} &mdash; ${H.esc(lvlName)}</div>
@@ -69,38 +69,43 @@ async function PageMemberRewards(_, el) {
             else if (tab === 'badges') await renderBadges(area);
         } catch(e) {
             console.error('Tab render error:', e);
-            area.innerHTML = '<div class="empty-state"><div class="icon">\u26A0\uFE0F</div><h3>Fehler beim Laden</h3><p class="text-muted">Bitte versuche es erneut.</p></div>';
+            area.innerHTML = '<div class="empty-state"><div class="icon">\u26A0\uFE0F</div><h3>Fehler beim Laden</h3></div>';
         }
     }
 
     async function renderShop(area) {
         if (!rewards.length) {
-            area.innerHTML = '<div class="empty-state"><div class="icon">\uD83C\uDF81</div><h3>Noch keine Rewards verf\u00fcgbar</h3><p class="text-muted">Dein Coach wird bald Rewards f\u00fcr dich einrichten.</p></div>';
+            area.innerHTML = '<div class="empty-state"><div class="icon">\uD83C\uDF81</div><h3>Noch keine Rewards</h3><p class="text-muted">Dein Coach richtet bald Rewards ein.</p></div>';
             return;
         }
         area.innerHTML = '<div class="rw-hint">L\u00f6se deine Punkte gegen exklusive Rewards ein</div>' +
             rewards.map(r => {
-                const can = balance >= r.points_cost && !parseInt(r.already_redeemed);
+                const cost = parseInt(r.points_cost) || 0;
+                const can = balance >= cost && !parseInt(r.already_redeemed);
                 const done = parseInt(r.already_redeemed) > 0;
-                const deficit = r.points_cost - balance;
-                return `<div class="rw-card ${done ? 'rw-done' : ''}">
+                const deficit = cost - balance;
+                return `<div class="rw-card ${done ? 'rw-done' : ''} ${can ? 'rw-affordable' : ''}">
                     <div class="rw-card-inner">
                         <div class="rw-card-icon">${r.image_url ? `<img src="${H.esc(r.image_url)}" alt="">` : '\uD83C\uDF81'}</div>
                         <div class="rw-card-info">
                             <div class="rw-card-title">${H.esc(r.title)}</div>
                             <div class="rw-card-meta">
-                                <span class="rw-coin">\uD83E\uDE99 ${r.points_cost}</span>
+                                <span class="rw-coin">\uD83E\uDE99 ${cost}</span>
                                 ${done ? '<span class="rw-unlocked">\u2705 Freigeschaltet</span>' : ''}
                             </div>
                         </div>
-                        ${!done ? `<button class="rw-redeem-btn ${can ? '' : 'disabled'}" data-id="${r.id}" ${can ? '' : 'disabled'}>
-                            ${can ? 'Einl\u00f6sen' : '\u2212' + deficit}
-                        </button>` : ''}
+                        ${!done ? (can
+                            ? `<button class="rw-redeem-btn" data-id="${r.id}">Einl\u00f6sen</button>`
+                            : `<div class="rw-deficit-info">Noch ${deficit}</div>`
+                        ) : ''}
                     </div>
+                    ${!done && !can ? `<div class="rw-progress-mini">
+                        <div class="rw-progress-mini-bar" style="width:${Math.round((balance / cost) * 100)}%"></div>
+                    </div>` : ''}
                 </div>`;
             }).join('');
 
-        area.querySelectorAll('.rw-redeem-btn:not(.disabled)').forEach(b => b.addEventListener('click', async () => {
+        area.querySelectorAll('.rw-redeem-btn').forEach(b => b.addEventListener('click', async () => {
             if (!confirm('Wirklich einl\u00f6sen? Die Punkte werden abgezogen.')) return;
             b.disabled = true; b.textContent = '...';
             const res = await API.post(`/gamification/redeem/${b.dataset.id}`);
@@ -191,7 +196,6 @@ async function PageMemberRewards(_, el) {
             </div>`).join('')}</div>`;
     }
 
-    // Tab-Handling
     document.getElementById('rw-tabs')?.addEventListener('click', (e) => {
         const tab = e.target.closest('.rw-tab');
         if (!tab) return;
@@ -203,5 +207,4 @@ async function PageMemberRewards(_, el) {
     renderTab('shop');
 }
 
-// Route registrieren (nach admin-gamification.js → überschreibt die alte)
 Router.add('/rewards', PageMemberRewards, { auth: true });
