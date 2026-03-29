@@ -1,7 +1,7 @@
 /**
- * member-course-mobile-patch.js v1.4
- * v1.4: Browser-Zurueck-Button Cleanup via popstate (sofortig, kein Polling-Delay)
- * v1.3: User-Bubble Farbe fix
+ * member-course-mobile-patch.js v1.5
+ * v1.5: Mobile Tab-Bar immer sichtbar (bottom:56px statt inset:0)
+ * v1.4: Browser-Zurueck-Button Cleanup via popstate
  */
 (function(){
 'use strict';
@@ -17,7 +17,11 @@ sty.textContent=
 'body.gl-immersive .bubble-agent-wrap,body.gl-immersive .ba-bubble,body.gl-immersive .ba-wrap,body.gl-immersive #ba-bubble,body.gl-immersive [class*="bubble-agent"],body.gl-immersive [id*="ba-bubble"]{display:none!important}'+
 'body.gl-immersive .topbar,body.gl-immersive .sidebar,body.gl-immersive #ba-feature-wrap,.gl-player-layout .gl-video-topbar,.gl-player-layout a[href="/courses"]{display:none!important}'+
 
-'.gl-player-layout{display:flex!important;flex-direction:column!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;position:fixed!important;inset:0!important;z-index:100!important;background:#1a1a2e!important}'+
+/* Mobile Tabs UEBER dem Kurs-Overlay */
+'body.gl-immersive #wa-mob-tabs{display:flex!important;position:fixed!important;bottom:0!important;left:0!important;right:0!important;z-index:200!important;background:#fff!important;border-top:1px solid #e5e7eb!important}'+
+
+/* Layout: Platz fuer Tab-Bar unten lassen (56px) */
+'.gl-player-layout{display:flex!important;flex-direction:column!important;position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:56px!important;z-index:100!important;background:#1a1a2e!important;overflow:hidden!important}'+
 '.gl-player-sidebar{display:none!important}'+
 '.gl-player-main{width:100%!important;display:flex!important;flex-direction:column!important;flex:1!important;overflow:hidden!important;min-height:0!important}'+
 
@@ -48,7 +52,7 @@ sty.textContent=
 
 '.gl-input-row .gl-mic-btn{display:none!important}'+
 '.gl-input-row .gl-send-btn{display:none!important}'+
-'.gl-input-row{padding:6px 10px!important;gap:6px!important;background:#fff!important;border-top:1px solid #e5e7eb!important;flex-shrink:0!important;padding-bottom:max(6px,env(safe-area-inset-bottom))!important;display:flex!important;align-items:center!important}'+
+'.gl-input-row{padding:6px 10px!important;gap:6px!important;background:#fff!important;border-top:1px solid #e5e7eb!important;flex-shrink:0!important;display:flex!important;align-items:center!important}'+
 '.gl-input-row input{font-size:14px!important;padding:9px 14px!important;border-radius:20px!important;border:1px solid #ddd!important;flex:1!important;min-width:0!important;color:#333!important;background:#fff!important}'+
 
 '.glm-combo-btn{width:42px!important;height:42px!important;min-width:42px!important;border-radius:50%!important;border:none!important;cursor:pointer!important;font-size:18px!important;display:flex!important;align-items:center!important;justify-content:center!important;transition:background .15s!important;flex-shrink:0!important}'+
@@ -60,7 +64,10 @@ sty.textContent=
 '.gl-subtitle-bar{padding:2px 10px!important;font-size:11px!important;flex-shrink:0!important}'+
 '}'+
 
+/* Querformat: Tabs verstecken, volle Hoehe */
 '@media(max-height:500px) and (orientation:landscape){'+
+'body.gl-immersive #wa-mob-tabs{display:none!important}'+
+'.gl-player-layout{bottom:0!important}'+
 '.gl-player-layout{flex-direction:row!important}'+
 '.gl-player-main{flex-direction:row!important}'+
 '.glm-land-left{display:flex!important;flex-direction:column!important;width:60%!important;flex-shrink:0!important;overflow:hidden!important}'+
@@ -79,32 +86,23 @@ sty.textContent=
 '}';
 document.head.appendChild(sty);
 
-// ═══ Zentrales Cleanup — wird von ALLEN Exit-Wegen aufgerufen ═══
 var _wasOnCourse=false;
 function cleanup(){
  if(!_wasOnCourse)return;
  _wasOnCourse=false;
  document.body.classList.remove('gl-immersive');
- // Sidebar + Topbar wiederherstellen
  var sb=document.querySelector('.sidebar'); if(sb) sb.style.display='';
  var tb=document.querySelector('.topbar'); if(tb) tb.style.display='';
  var fw=document.getElementById('ba-feature-wrap'); if(fw) fw.style.display='';
- // Bubble wiederherstellen
  showBubble();
- // Video pausieren (falls noch laufend)
  var vid=document.querySelector('#gl-course-player video');
  if(vid) try{ vid.pause(); }catch(e){}
 }
 
-// ═══ 3 Exit-Wege die ALLE cleanup() aufrufen ═══
-
-// 1. Browser-Zurueck-Button (popstate) — SOFORT
 window.addEventListener('popstate',function(){
  if(!location.pathname.startsWith('/courses/')) cleanup();
 });
 
-// 2. SPA-Router Navigation (hashchange / pushState)
-// Polling als Fallback (fuer custom Router.navigate Aufrufe)
 var _lp='';
 setInterval(function(){
  var p=location.pathname;
@@ -112,8 +110,6 @@ setInterval(function(){
  if(p.startsWith('/courses/')) _wasOnCourse=true;
  _lp=p;
 },300);
-
-// 3. "← Home" Button — wird in patchMobileLayout verdrahtet
 
 function init(){
  var root=document.getElementById('gl-course-player');
@@ -171,7 +167,6 @@ function patchMobileLayout(root){
  setupComboButton(root);
  setupLandscape(root, main);
 
- // Exit-Weg 3: "← Home" Button
  document.getElementById('glm-back')?.addEventListener('click',function(){
   cleanup();
   Router.navigate('/dashboard');
