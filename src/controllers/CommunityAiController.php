@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Community AI Controller v1.6
+ * glulando.de — Community AI Controller v2.0
+ * v2.0: Natuerlichere Kommentare — Varianz-System, Zeichenlimit, besserer Prompt
  * v1.6: KI immer aktiv (enabled=1 forced), Default auto_reply_mode='questions'
- * v1.5: + SpaceAiConfigService (per-Space Prompt, Persona, RAG)
  */
 
 namespace Glulando\Controllers;
@@ -19,6 +19,18 @@ use Glulando\Services\SpaceAiConfigService;
 class CommunityAiController
 {
     private Database $db;
+
+    /** v2.0: Max Zeichen + Varianz-Stile (identisch zu SpaceAutoReplyService) */
+    private const MAX_REPLY_CHARS = 280;
+    private const REPLY_STYLES = [
+        'zustimmung'  => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
+        'gegenfrage'  => 'Stelle eine kurze Gegenfrage die zum Nachdenken anregt. Nur die Frage.',
+        'tipp'        => 'Gib genau EINEN konkreten Tipp. Kein Aufzaehlen.',
+        'persoenlich' => 'Teile eine kurze persoenliche Anekdote. 1-2 Saetze.',
+        'emoji_react' => 'Reagiere sehr kurz (5-15 Woerter). Wie WhatsApp.',
+        'inhaltlich'  => 'Geh auf einen Punkt ein und ergaenze etwas Neues. Max 2 Saetze.',
+    ];
+
     public function __construct() { $this->db = Database::getInstance(); }
 
     /** GET /api/v1/admin/community-ai/config */
@@ -38,7 +50,6 @@ class CommunityAiController
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        // v1.6: enabled ist immer 1 — Admin kann KI nicht ausschalten
         $input['enabled'] = 1;
         $fields = ['enabled','auto_comment','comment_style','comment_prompt','max_comments_per_day','recommend_products','use_rag','auto_reply_mode','auto_reply_cooldown_minutes'];
         $existing = $this->db->queryOne("SELECT id FROM community_ai_config WHERE webapp_id = ?", [$webapp->id]);
@@ -48,8 +59,7 @@ class CommunityAiController
             if (!empty($sets)) { $vals[] = $webapp->id; $this->db->execute("UPDATE community_ai_config SET " . implode(', ', $sets) . " WHERE webapp_id = ?", $vals); }
         } else {
             $this->db->insert("INSERT INTO community_ai_config (webapp_id, enabled, auto_comment, comment_style, comment_prompt, max_comments_per_day, recommend_products, use_rag, auto_reply_mode, auto_reply_cooldown_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
-                $webapp->id, 1, $input['auto_comment']??1,
-                $input['comment_style']??'', $input['comment_prompt']??'',
+                $webapp->id, 1, $input['auto_comment']??1, $input['comment_style']??'', $input['comment_prompt']??'',
                 $input['max_comments_per_day']??50, $input['recommend_products']??1, $input['use_rag']??1,
                 $input['auto_reply_mode']??'questions', $input['auto_reply_cooldown_minutes']??60,
             ]);
@@ -161,52 +171,61 @@ class CommunityAiController
         Response::success(['suggestion' => $this->buildAiComment($post, $webapp->id, $postId)]);
     }
 
-    // ═══════════════════════════════════════════════════════
-    // v1.5: Space-aware buildAiReply mit Persona + RAG-Collection
-    // ═══════════════════════════════════════════════════════
+    /**
+     * v2.0: Natuerlichere Kommentar-Antworten mit Varianz
+     */
     public static function buildAiReply(int $webappId, int $postId, string $postContent, string $commentContent, string $authorName, int $commentUserId = 0): ?string
     {
         $db = Database::getInstance();
         $cfg = SpaceAiConfigService::getConfig($webappId, $postId);
 
-        if (!empty($cfg->ai_persona_name)) {
-            $coachName = $cfg->ai_persona_name;
-        } else {
+        $coachName = $cfg->ai_persona_name ?: null;
+        if (!$coachName) {
             $admin = $db->queryOne("SELECT u.name, u.first_name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$webappId]);
             $coachName = $admin->first_name ?: $admin->name ?: 'Coach';
         }
 
-        $sys = ["Du bist {$coachName}, Coach dieser Community.", "Du antwortest auf den Kommentar eines Mitglieds."];
-        if (!empty($cfg->comment_prompt)) $sys[] = "STIL:\n" . $cfg->comment_prompt;
-        if (!empty($cfg->comment_style)) $sys[] = "TONALITAET: " . $cfg->comment_style;
+        // v2.0: Zufaelligen Stil waehlen
+        $styleKeys = array_keys(self::REPLY_STYLES);
+        $chosenStyle = self::REPLY_STYLES[$styleKeys[array_rand($styleKeys)]];
 
+        $sys = "Du bist {$coachName}, Coach dieser Community. Du antwortest auf einen Kommentar.";
+        if (!empty($cfg->comment_style)) $sys .= "\nTonalitaet: {$cfg->comment_style}";
+        if (!empty($cfg->comment_prompt)) $sys .= "\nAdmin-Vorgabe: {$cfg->comment_prompt}";
+
+        // Member-Kontext
         if ($commentUserId > 0) {
             try {
                 $mcs = new MemberContextService();
                 $memberBlock = $mcs->getContextBlock($commentUserId, $webappId);
-                if ($memberBlock) $sys[] = $memberBlock;
-            } catch (\Throwable $e) {
-                error_log("AutoReply MemberContext: " . $e->getMessage());
-            }
+                if ($memberBlock) $sys .= "\n\n" . $memberBlock;
+            } catch (\Throwable $e) {}
         }
 
+        // RAG
         if ($cfg->use_rag) {
             try {
                 $rag = new RagService();
                 $collection = $cfg->rag_collection ?: null;
-                $chunks = $collection
-                    ? $rag->retrieve($webappId, $commentContent, $collection)
-                    : $rag->retrieve($webappId, $commentContent);
-                if (!empty($chunks)) $sys[] = "WISSEN:\n" . $rag->buildContextBlock($chunks);
-            } catch (\Throwable $e) { error_log("AutoReply RAG: " . $e->getMessage()); }
+                $chunks = $collection ? $rag->retrieve($webappId, $commentContent, $collection) : $rag->retrieve($webappId, $commentContent);
+                if (!empty($chunks)) $sys .= "\n\nWissen (nur wenn relevant):\n" . $rag->buildContextBlock($chunks);
+            } catch (\Throwable $e) {}
         }
 
-        $sys[] = "REGELN:\n- Warmherzig, kurz (2-4 Saetze). Konkret auf den Kommentar eingehen.\n- Wenn du den Kursfortschritt des Users kennst, beziehe dich darauf.\n- Tipp oder Folgefrage. Duzen. Kein Marketing. NUR Antwort-Text.";
+        // v2.0: Strikte Regeln
+        $sys .= "\n\nDEINE AUFGABE: {$chosenStyle}";
+        $sys .= "\n\nSTRIKTE REGELN:";
+        $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen. NIEMALS laenger.";
+        $sys .= "\n- Keine Aufzaehlungen, keine Tool-Listen, keine Bullet-Points.";
+        $sys .= "\n- Max 1 Emoji. Oft gar keins.";
+        $sys .= "\n- Wie WhatsApp, NICHT wie ein Blog. NUR Antwort-Text.";
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($webappId, 'coaching');
-            $result = $ai->chat(implode("\n\n", $sys), [['role'=>'user','content'=>"Post:\n{$postContent}\n\nKommentar von {$authorName}:\n{$commentContent}"]], $model, $webappId, 0.8);
-            return trim($result['content'] ?? '') ?: null;
+            $result = $ai->chat($sys, [['role'=>'user','content'=>"Post:\n{$postContent}\n\nKommentar von {$authorName}:\n{$commentContent}"]], $model, $webappId, 0.9, 120);
+            $reply = trim($result['content'] ?? '');
+            if (empty($reply)) return null;
+            return self::enforceCharLimit($reply);
         } catch (\Throwable $e) { error_log("AutoReply AI: " . $e->getMessage()); return null; }
     }
 
@@ -216,6 +235,9 @@ class CommunityAiController
         return $admin ? (int)$admin->id : null;
     }
 
+    /**
+     * v2.0: Natuerlichere Admin-Kommentare mit Varianz
+     */
     private function buildAiComment(object $post, int $webappId, int $postId): ?string
     {
         $cfg = SpaceAiConfigService::getConfig($webappId, $postId);
@@ -224,30 +246,56 @@ class CommunityAiController
             $admin = $this->db->queryOne("SELECT u.name, u.first_name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$webappId]);
             $coachName = $admin->first_name ?: $admin->name ?: 'Coach';
         }
-        $sys = ["Du bist {$coachName}, Coach dieser Community.", "Du antwortest auf einen Post."];
-        if (!empty($cfg->comment_prompt)) $sys[] = "STIL:\n" . $cfg->comment_prompt;
-        if (!empty($cfg->comment_style)) $sys[] = "TONALITAET: " . $cfg->comment_style;
+
+        $styleKeys = array_keys(self::REPLY_STYLES);
+        $chosenStyle = self::REPLY_STYLES[$styleKeys[array_rand($styleKeys)]];
+
+        $sys = "Du bist {$coachName}, Coach dieser Community. Du kommentierst einen Post.";
+        if (!empty($cfg->comment_style)) $sys .= "\nTonalitaet: {$cfg->comment_style}";
+        if (!empty($cfg->comment_prompt)) $sys .= "\nAdmin-Vorgabe: {$cfg->comment_prompt}";
+
         try {
             $mcs = new MemberContextService();
             $memberBlock = $mcs->getContextBlock((int)$post->user_id, $webappId);
-            if ($memberBlock) $sys[] = $memberBlock;
+            if ($memberBlock) $sys .= "\n\n" . $memberBlock;
         } catch (\Throwable $e) {}
+
         if ($cfg->use_rag) {
-            try { $rag = new RagService();
+            try {
+                $rag = new RagService();
                 $collection = $cfg->rag_collection ?: null;
                 $chunks = $collection ? $rag->retrieve($webappId, $post->content, $collection) : $rag->retrieve($webappId, $post->content);
-                if (!empty($chunks)) $sys[] = "WISSEN:\n" . $rag->buildContextBlock($chunks);
+                if (!empty($chunks)) $sys .= "\n\nWissen (nur wenn relevant):\n" . $rag->buildContextBlock($chunks);
             } catch (\Throwable $e) {}
         }
+
         if ($cfg->recommend_products ?? true) {
             $products = $this->db->query("SELECT name, description, price_display FROM product_catalog WHERE webapp_id = ? AND active = 1 LIMIT 5", [$webappId]);
-            if (!empty($products)) { $sys[] = "PRODUKTE:\n" . implode("\n", array_map(fn($p)=>"- {$p->name}: {$p->description} ({$p->price_display})", $products)); }
+            if (!empty($products)) $sys .= "\n\nProdukte (nur erwaehnen wenn wirklich passend):\n" . implode("\n", array_map(fn($p)=>"- {$p->name}: {$p->price_display}", $products));
         }
-        $sys[] = "REGELN:\n- Warmherzig, kurz (2-4 Saetze). Konkret auf den Post. Folgefrage/Tipp. Duzen. NUR Text.";
-        try { $ai = new AiService(); $model = $ai->resolveModel($webappId, 'coaching');
-            $result = $ai->chat(implode("\n\n", $sys), [['role'=>'user','content'=>"Post von {$post->author_name}:\n\n{$post->content}"]], $model, $webappId, 0.8);
-            return trim($result['content'] ?? '') ?: null;
+
+        $sys .= "\n\nDEINE AUFGABE: {$chosenStyle}";
+        $sys .= "\n\nSTRIKTE REGELN:";
+        $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen. NIEMALS laenger.";
+        $sys .= "\n- Keine Aufzaehlungen, keine Bullet-Points.";
+        $sys .= "\n- Max 1 Emoji. Wie WhatsApp, nicht wie ein Blog. NUR Text.";
+
+        try {
+            $ai = new AiService(); $model = $ai->resolveModel($webappId, 'coaching');
+            $result = $ai->chat($sys, [['role'=>'user','content'=>"Post von {$post->author_name}:\n\n{$post->content}"]], $model, $webappId, 0.9, 120);
+            $reply = trim($result['content'] ?? '');
+            if (empty($reply)) return null;
+            return self::enforceCharLimit($reply);
         } catch (\Throwable $e) { error_log("CommunityAI: " . $e->getMessage()); return null; }
+    }
+
+    /** v2.0: Hartes Zeichenlimit */
+    private static function enforceCharLimit(string $text): string
+    {
+        if (mb_strlen($text) <= self::MAX_REPLY_CHARS) return $text;
+        $cut = mb_substr($text, 0, self::MAX_REPLY_CHARS);
+        $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?'));
+        return $lastDot > 50 ? mb_substr($cut, 0, $lastDot + 1) : $cut;
     }
 
     private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
