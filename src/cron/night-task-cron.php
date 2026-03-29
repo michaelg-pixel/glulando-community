@@ -1,24 +1,29 @@
 <?php
 /**
- * night-task-cron.php v1.0
+ * night-task-cron.php v2.0
+ * v2.0: + Video-Queue, A/B Tests, SEO, E-Mail-Opt, Funnel Repair,
+ *         Content Planer, RAG Auto-Index, 3D-Thumbnails, Re-Engagement,
+ *         Kurs-Analyse, Umsatz-Prognose
  * Integration fuer den Cron-Runner (run.php).
- * Wird im hourly + daily Mode aufgerufen.
  */
 
 /**
- * Hourly: Offene Nacht-Tasks abarbeiten.
- * Laeuft stuendlich — reicht fuer Nacht-Aufgaben voellig aus.
+ * Hourly: Offene Nacht-Tasks + Video-Queue abarbeiten
  */
 function runNightTasks(): void
 {
     try {
+        // ── Video-Queue (fal.ai async) ──
+        $vq = new \Glulando\Services\NightVideoQueueService();
+        $vs = $vq->processQueue(5);
+        if ($vs['submitted'] + $vs['completed'] + $vs['failed'] > 0) {
+            echo "  VideoQueue: {$vs['submitted']} sub, {$vs['completed']} done, {$vs['failed']} fail\n";
+        }
+
+        // ── Standard Night-Tasks ──
         $svc = new \Glulando\Services\AgentTaskService();
         $tasks = $svc->getReadyTasks(5);
-
-        if (empty($tasks)) {
-            echo "  NightTasks: Keine offenen\n";
-            return;
-        }
+        if (empty($tasks)) { echo "  NightTasks: Keine offenen\n"; return; }
 
         $ai = new \Glulando\Services\AiService();
         $cs = new \Glulando\Services\CreditService();
@@ -32,6 +37,7 @@ function runNightTasks(): void
 
             try {
                 $result = match ($task->task_type) {
+                    // ── Bestehende Tasks ──
                     'analyze_page'    => nightAnalyzePage($ai, $db, $wid, $input),
                     'content_draft'   => nightContentDraft($ai, $wid, $input),
                     'churn_check'     => nightChurnCheck($ai, $db, $wid, $input),
@@ -39,17 +45,26 @@ function runNightTasks(): void
                     'credit_forecast' => nightCreditForecast($db, $wid),
                     'rag_gap_scan'    => nightRagGapScan($ai, $db, $wid),
                     'morning_briefing'=> nightMorningBriefing($ai, $db, $wid),
+                    // ── Neue Tasks v2.0 ──
+                    'ab_test_eval'    => nightAbTestEval($wid),
+                    'seo_optimize'    => nightSeoOptimize($wid),
+                    'email_optimize'  => nightEmailOptimize($wid),
+                    'funnel_repair'   => nightFunnelRepair($wid),
+                    'revenue_forecast'=> nightRevenueForecast($wid),
+                    'content_planner' => nightContentPlanner($wid),
+                    'rag_auto_index'  => nightRagAutoIndex($wid),
+                    'thumbnails'      => nightThumbnails($wid),
+                    'reengagement'    => nightReEngagement($wid),
+                    'course_analysis' => nightCourseAnalysis($wid),
                     default           => ['summary' => 'Unbekannter Task-Typ', '_credits' => 0],
                 };
 
                 $creditsUsed = $result['_credits'] ?? (int)$task->credits_estimated;
                 unset($result['_credits']);
-
                 if ($creditsUsed > 0) {
-                    try { $cs->deductWebapp($wid, "night_task_{$task->task_type}", "Nacht: {$task->task_type}"); }
-                    catch (\Throwable $e) { error_log("NightTask credit: {$e->getMessage()}"); }
+                    try { $cs->deductWebapp($wid, "night_{$task->task_type}", "Nacht: {$task->task_type}"); }
+                    catch (\Throwable $e) {}
                 }
-
                 $svc->complete($task->id, $result, $creditsUsed);
                 $ok++;
             } catch (\Throwable $e) {
@@ -57,15 +72,12 @@ function runNightTasks(): void
                 $fail++;
             }
         }
-
         echo "  NightTasks: {$ok} ok, {$fail} fail\n";
-    } catch (\Throwable $e) {
-        echo "  NightTasks Error: " . $e->getMessage() . "\n";
-    }
+    } catch (\Throwable $e) { echo "  NightTasks Error: " . $e->getMessage() . "\n"; }
 }
 
 /**
- * Daily (5-6 Uhr): Morgen-Briefings fuer alle aktiven Admins einplanen.
+ * Daily 5-6 Uhr: Nacht-Jobs fuer ALLE aktiven WebApps einplanen
  */
 function scheduleMorningBriefings(): void
 {
@@ -74,51 +86,98 @@ function scheduleMorningBriefings(): void
         $svc = new \Glulando\Services\AgentTaskService();
 
         $webapps = $db->query(
-            "SELECT w.id as wid, w.name, wc.balance,
+            "SELECT w.id as wid, wc.balance,
                     (SELECT u.id FROM users u WHERE u.webapp_id = w.id AND u.role = 'admin' LIMIT 1) as admin_id
-             FROM webapps w
-             JOIN webapp_credits wc ON wc.webapp_id = w.id
-             WHERE w.active = 1 AND wc.balance >= 1"
+             FROM webapps w JOIN webapp_credits wc ON wc.webapp_id = w.id
+             WHERE w.active = 1 AND wc.balance >= 5"
         );
 
         $queued = 0;
         foreach ($webapps as $wa) {
             if (!$wa->admin_id) continue;
+            $aid = (int)$wa->admin_id;
+            $wid = (int)$wa->wid;
+            $bal = (int)$wa->balance;
 
-            $exists = $db->queryOne(
-                "SELECT id FROM agent_tasks WHERE webapp_id = ? AND task_type = 'morning_briefing'
-                 AND DATE(created_at) = CURDATE() AND status IN ('queued','running','completed')",
-                [$wa->wid]
-            );
-            if ($exists) continue;
+            // Taeglich: Briefing + A/B + Funnel Repair + RAG Index
+            $daily = ['morning_briefing','ab_test_eval','funnel_repair','rag_auto_index'];
+            foreach ($daily as $type) {
+                if (!nightTaskExists($db, $wid, $type)) {
+                    $cr = match($type) { 'morning_briefing'=>1, 'ab_test_eval'=>1, 'funnel_repair'=>0, 'rag_auto_index'=>0, default=>1 };
+                    if ($bal >= $cr) { $svc->queue($wid, $aid, $type, ['auto'=>true], null, $cr); $queued++; }
+                }
+            }
 
-            $id = $svc->queue((int)$wa->wid, (int)$wa->admin_id, 'morning_briefing', ['auto' => true], null, 1);
-            if ($id) $queued++;
+            // Woechentlich (Montag): Content Planer + SEO + Revenue + Thumbnails + Re-Engagement + Kurs-Analyse
+            if ((int)date('N') === 1) {
+                $weekly = ['content_planner','seo_optimize','email_optimize','revenue_forecast','thumbnails','reengagement','course_analysis'];
+                foreach ($weekly as $type) {
+                    if (!nightTaskExists($db, $wid, $type)) {
+                        $cr = match($type) { 'content_planner'=>3, 'seo_optimize'=>3, 'email_optimize'=>2, 'thumbnails'=>5, 'reengagement'=>3, default=>1 };
+                        if ($bal >= $cr) { $svc->queue($wid, $aid, $type, ['auto'=>true], null, $cr); $queued++; }
+                    }
+                }
+            }
         }
-
-        echo "  Briefings: {$queued} eingeplant\n";
-    } catch (\Throwable $e) {
-        echo "  Briefings Error: " . $e->getMessage() . "\n";
-    }
+        echo "  Nacht-Jobs: {$queued} eingeplant\n";
+    } catch (\Throwable $e) { echo "  Nacht-Jobs Error: " . $e->getMessage() . "\n"; }
 }
 
-// ── Task-Runner Funktionen (kompakt) ─────────────
+function nightTaskExists(\Glulando\Core\Database $db, int $wid, string $type): bool
+{
+    return (bool)$db->queryOne(
+        "SELECT id FROM agent_tasks WHERE webapp_id = ? AND task_type = ?
+         AND DATE(created_at) = CURDATE() AND status IN ('queued','running','completed')", [$wid, $type]
+    );
+}
+
+// ═══ NEUE Task-Runner v2.0 ═══
+
+function nightAbTestEval(int $wid): array {
+    return (new \Glulando\Services\NightOptimizationService())->evaluateAbTests($wid);
+}
+function nightSeoOptimize(int $wid): array {
+    return (new \Glulando\Services\NightOptimizationService())->optimizeSeo($wid);
+}
+function nightEmailOptimize(int $wid): array {
+    return (new \Glulando\Services\NightOptimizationService())->optimizeEmails($wid);
+}
+function nightFunnelRepair(int $wid): array {
+    return (new \Glulando\Services\NightOptimizationService())->repairFunnels($wid);
+}
+function nightRevenueForecast(int $wid): array {
+    return (new \Glulando\Services\NightOptimizationService())->revenueForecast($wid);
+}
+function nightContentPlanner(int $wid): array {
+    return (new \Glulando\Services\NightContentService())->planWeeklyContent($wid);
+}
+function nightRagAutoIndex(int $wid): array {
+    return (new \Glulando\Services\NightContentService())->autoIndexRag($wid);
+}
+function nightThumbnails(int $wid): array {
+    return (new \Glulando\Services\NightContentService())->generateMissingThumbnails($wid);
+}
+function nightReEngagement(int $wid): array {
+    return (new \Glulando\Services\NightContentService())->reEngageMembers($wid);
+}
+function nightCourseAnalysis(int $wid): array {
+    return (new \Glulando\Services\NightContentService())->analyzeCoursePerformance($wid);
+}
+
+// ═══ BESTEHENDE Task-Runner (unveraendert) ═══
 
 function nightAnalyzePage(\Glulando\Services\AiService $ai, \Glulando\Core\Database $db, int $wid, array $in): array
 {
     $page = $db->queryOne("SELECT title, sections_json FROM landing_pages WHERE id = ? AND webapp_id = ?", [$in['page_id'] ?? 0, $wid]);
     if (!$page) return ['summary' => 'Seite nicht gefunden', '_credits' => 0];
-    $sections = json_decode($page->sections_json, true) ?: [];
-    $text = nightExtractText($sections);
+    $text = nightExtractText(json_decode($page->sections_json, true) ?: []);
     $r = $ai->chat("Du bist ein Conversion-Experte. Analysiere diese Salespage, gib 3-5 konkrete Optimierungsvorschlaege. Deutsch, kurz.", [['role' => 'user', 'content' => "Titel: {$page->title}\n{$text}"]], '', $wid, 0.4, 1024);
     return ['summary' => "Analyse \"{$page->title}\": " . mb_substr($r['content'], 0, 120) . '...', 'full_analysis' => $r['content'], '_credits' => 2];
 }
 
 function nightContentDraft(\Glulando\Services\AiService $ai, int $wid, array $in): array
 {
-    $topic = $in['topic'] ?? 'Community-Post';
-    $type = $in['content_type'] ?? 'post';
-    $count = min((int)($in['count'] ?? 3), 5);
+    $topic = $in['topic'] ?? 'Community-Post'; $type = $in['content_type'] ?? 'post'; $count = min((int)($in['count'] ?? 3), 5);
     $r = $ai->chat("Erstelle {$count} verschiedene {$type}-Entwuerfe zum Thema. Nummeriere sie. Deutsch, praxisnah.", [['role' => 'user', 'content' => "Thema: {$topic}"]], '', $wid, 0.8, 2048);
     return ['summary' => "{$count} {$type}-Entwuerfe zu \"{$topic}\"", 'drafts' => $r['content'], '_credits' => $count];
 }
@@ -130,7 +189,7 @@ function nightChurnCheck(\Glulando\Services\AiService $ai, \Glulando\Core\Databa
     if (empty($members)) return ['summary' => "Keine inaktiven Members seit {$days} Tagen", '_credits' => 1];
     $list = array_map(fn($m) => "{$m->name} ({$m->days_inactive}d)", $members);
     $r = $ai->chat("Fuer jeden inaktiven Member: kurze persoenliche Rueckhol-Nachricht. Deutsch, empathisch.", [['role' => 'user', 'content' => implode("\n", $list)]], '', $wid, 0.7, 1500);
-    return ['summary' => count($members) . " Members seit {$days}+ Tagen inaktiv", 'members' => array_map(fn($m) => ['id' => $m->id, 'name' => $m->name, 'days' => $m->days_inactive], $members), 'messages' => $r['content'], '_credits' => 2];
+    return ['summary' => count($members) . " Members seit {$days}+ Tagen inaktiv", 'messages' => $r['content'], '_credits' => 2];
 }
 
 function nightWeeklyReport(\Glulando\Services\AiService $ai, \Glulando\Core\Database $db, int $wid): array
@@ -143,7 +202,7 @@ function nightWeeklyReport(\Glulando\Services\AiService $ai, \Glulando\Core\Data
 
 function nightCreditForecast(\Glulando\Core\Database $db, int $wid): array
 {
-    $spent = $db->queryOne("SELECT COALESCE(SUM(ABS(amount)),0) as t FROM credit_transactions WHERE webapp_id=? AND type='usage' AND created_at>DATE_SUB(NOW(),INTERVAL 7 DAY)", [$wid]);
+    $spent = $db->queryOne("SELECT COALESCE(SUM(ABS(amount)),0) as t FROM credit_transactions WHERE webapp_id=? AND type IN ('usage','debit') AND created_at>DATE_SUB(NOW(),INTERVAL 7 DAY)", [$wid]);
     $bal = $db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id=?", [$wid]);
     $ws = max(1,(int)($spent->t??1)); $b = (int)($bal->balance??0); $dl = $ws > 0 ? round(($b/$ws)*7) : 999;
     return ['summary' => "Verbrauch {$ws} Cr/Woche, reicht ca. {$dl} Tage.", 'balance'=>$b, 'weekly_spend'=>$ws, 'days_remaining'=>$dl, '_credits'=>0];
@@ -162,7 +221,20 @@ function nightMorningBriefing(\Glulando\Services\AiService $ai, \Glulando\Core\D
 {
     $o = $db->queryOne("SELECT (SELECT COUNT(*) FROM users WHERE webapp_id=? AND created_at>DATE_SUB(NOW(),INTERVAL 12 HOUR)) as nm, (SELECT COUNT(*) FROM users WHERE webapp_id=? AND last_login_at>DATE_SUB(NOW(),INTERVAL 12 HOUR)) as ao", [$wid,$wid]);
     $bal = $db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id=?", [$wid]);
-    $r = $ai->chat("Kurzes Morgen-Briefing (3-5 Saetze, motivierend, deutsch). Zusammenfassung + Tipp.", [['role'=>'user','content'=>"12h: {$o->nm} neu, {$o->ao} aktiv. Balance: ".($bal->balance??0)]], '', $wid, 0.6, 600);
+
+    // v2.0: Nacht-Ergebnisse einfliessen lassen
+    $nightResults = $db->query("SELECT task_type, task_result FROM agent_tasks WHERE webapp_id = ? AND status = 'completed' AND completed_at > DATE_SUB(NOW(), INTERVAL 12 HOUR) AND task_type != 'morning_briefing' LIMIT 10", [$wid]) ?: [];
+    $nightSummary = '';
+    foreach ($nightResults as $nr) {
+        $res = json_decode($nr->task_result, true) ?: [];
+        $s = $res['summary'] ?? '';
+        if ($s) $nightSummary .= "\n- {$nr->task_type}: {$s}";
+    }
+
+    $prompt = "12h: {$o->nm} neu, {$o->ao} aktiv. Balance: ".($bal->balance??0);
+    if ($nightSummary) $prompt .= "\n\nNacht-KI hat folgendes erledigt:" . $nightSummary;
+
+    $r = $ai->chat("Kurzes Morgen-Briefing (5-8 Saetze, motivierend, deutsch). Zusammenfassung + was die Nacht-KI erledigt hat + Tipp fuer heute.", [['role'=>'user','content'=>$prompt]], '', $wid, 0.6, 800);
     return ['summary' => $r['content'], '_credits' => 1];
 }
 
