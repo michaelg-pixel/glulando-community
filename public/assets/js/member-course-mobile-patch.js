@@ -1,7 +1,7 @@
 /**
- * member-course-mobile-patch.js v1.2
+ * member-course-mobile-patch.js v1.3
+ * v1.3: User-Bubble Farbe fix (gruen + weisse Schrift wie WhatsApp)
  * v1.2: Send/Voice Kombi-Button + Querformat-Fix
- * v1.1: Bubble ausblenden + Chat-Input sichtbar
  */
 (function(){
 'use strict';
@@ -14,84 +14,64 @@ sty.id='course-mob-css';
 sty.textContent=
 '@media(max-width:767px),(max-height:500px){'+
 
-/* Bubble ausblenden */
 'body.gl-immersive .bubble-agent-wrap,body.gl-immersive .ba-bubble,body.gl-immersive .ba-wrap,body.gl-immersive #ba-bubble,body.gl-immersive [class*="bubble-agent"],body.gl-immersive [id*="ba-bubble"]{display:none!important}'+
 'body.gl-immersive .topbar,body.gl-immersive .sidebar,body.gl-immersive #ba-feature-wrap,.gl-player-layout .gl-video-topbar,.gl-player-layout a[href="/courses"]{display:none!important}'+
 
-/* Layout */
 '.gl-player-layout{display:flex!important;flex-direction:column!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;position:fixed!important;inset:0!important;z-index:100!important;background:#1a1a2e!important}'+
 '.gl-player-sidebar{display:none!important}'+
 '.gl-player-main{width:100%!important;display:flex!important;flex-direction:column!important;flex:1!important;overflow:hidden!important;min-height:0!important}'+
 
-/* Header */
 '.glm-course-head{display:flex;align-items:center;gap:6px;padding:6px 10px;background:#1a1a2e;flex-shrink:0}'+
 '.glm-course-head .glm-back{background:none;border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:20px;padding:4px 10px;font-size:11px;cursor:pointer;white-space:nowrap}'+
 '.glm-course-head .glm-title{flex:1;color:#fff;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'+
 '.glm-course-head .glm-next{background:#25d366;color:#fff;border:none;border-radius:20px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap}'+
 
-/* Lektion-Scroller */
 '.glm-lessons{display:flex;gap:5px;padding:4px 10px;background:#12122a;overflow-x:auto;-webkit-overflow-scrolling:touch;flex-shrink:0;scrollbar-width:none}'+
 '.glm-lessons::-webkit-scrollbar{display:none}'+
 '.glm-lesson-pill{flex-shrink:0;padding:4px 10px;border-radius:12px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid rgba(255,255,255,.15);color:rgba(255,255,255,.6);background:transparent;white-space:nowrap}'+
 '.glm-lesson-pill.active{background:#25d366;color:#fff;border-color:#25d366}'+
 '.glm-lesson-pill.done{color:#22c55e;border-color:rgba(34,197,94,.3)}'+
 
-/* Fortschritt */
 '.glm-progress{padding:2px 10px 4px;background:#12122a;flex-shrink:0}'+
 '.glm-progress-bar{height:2px;background:rgba(255,255,255,.1);border-radius:1px;overflow:hidden}'+
 '.glm-progress-fill{height:100%;background:#25d366;border-radius:1px;transition:width .3s}'+
 '.glm-progress-label{font-size:9px;color:rgba(255,255,255,.25);margin-top:1px;text-align:right}'+
 
-/* Video */
 '.gl-video-wrap{flex-shrink:0!important;border-radius:0!important;position:relative!important}'+
 '.gl-video-wrap video,.gl-video-wrap iframe{width:100%!important;height:auto!important;aspect-ratio:16/9!important;max-height:35vh!important;display:block!important;background:#000!important}'+
 
-/* Agent-Chat */
 '.gl-agent-box{flex:1!important;display:flex!important;flex-direction:column!important;overflow:hidden!important;border-radius:0!important;margin:0!important;border:none!important;background:#f8f9fa!important;min-height:0!important}'+
 '.gl-messages{flex:1!important;overflow-y:auto!important;padding:8px 10px!important;font-size:13px!important;min-height:0!important}'+
 '.gl-msg{margin-bottom:5px!important;padding:6px 10px!important;border-radius:10px!important;font-size:13px!important;line-height:1.4!important;max-width:88%!important}'+
-'.gl-msg-agent{background:#e8f5e9!important;border-radius:0 10px 10px 10px!important}'+
-'.gl-msg-user{background:#e3f2fd!important;margin-left:auto!important;border-radius:10px 0 10px 10px!important}'+
+/* v1.3: Agent = hellgruen, User = WhatsApp-gruen mit weisser Schrift */
+'.gl-msg-agent{background:#e8f5e9!important;color:#1a1a1a!important;border-radius:0 10px 10px 10px!important}'+
+'.gl-msg-user{background:#005c4b!important;color:#fff!important;margin-left:auto!important;border-radius:10px 0 10px 10px!important}'+
 
-/* Input-Row: originale Mic+Send verstecken, Kombi-Button nutzen */
 '.gl-input-row .gl-mic-btn{display:none!important}'+
 '.gl-input-row .gl-send-btn{display:none!important}'+
 '.gl-input-row{padding:6px 10px!important;gap:6px!important;background:#fff!important;border-top:1px solid #e5e7eb!important;flex-shrink:0!important;padding-bottom:max(6px,env(safe-area-inset-bottom))!important;display:flex!important;align-items:center!important}'+
-'.gl-input-row input{font-size:14px!important;padding:9px 14px!important;border-radius:20px!important;border:1px solid #ddd!important;flex:1!important;min-width:0!important}'+
+'.gl-input-row input{font-size:14px!important;padding:9px 14px!important;border-radius:20px!important;border:1px solid #ddd!important;flex:1!important;min-width:0!important;color:#333!important;background:#fff!important}'+
 
-/* Kombi-Button */
 '.glm-combo-btn{width:42px!important;height:42px!important;min-width:42px!important;border-radius:50%!important;border:none!important;cursor:pointer!important;font-size:18px!important;display:flex!important;align-items:center!important;justify-content:center!important;transition:background .15s!important;flex-shrink:0!important}'+
 '.glm-combo-btn.mic-mode{background:#f0f0f0!important;color:#555!important}'+
 '.glm-combo-btn.send-mode{background:#25d366!important;color:#fff!important}'+
 '.glm-combo-btn.recording{background:#ef4444!important;color:#fff!important;animation:glm-pulse 1s infinite!important}'+
 '@keyframes glm-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.1)}}'+
 
-/* Subtitle */
 '.gl-subtitle-bar{padding:2px 10px!important;font-size:11px!important;flex-shrink:0!important}'+
 '}'+
 
-/* ══ QUERFORMAT ══ */
 '@media(max-height:500px) and (orientation:landscape){'+
 '.gl-player-layout{flex-direction:row!important}'+
 '.gl-player-main{flex-direction:row!important}'+
-
-/* Links: Video (60%) */
 '.glm-land-left{display:flex!important;flex-direction:column!important;width:60%!important;flex-shrink:0!important;overflow:hidden!important}'+
 '.glm-land-left .gl-video-wrap video,.glm-land-left .gl-video-wrap iframe{max-height:100vh!important;max-height:100dvh!important;height:100%!important}'+
-
-/* Rechts: Chat (40%) */
 '.glm-land-right{display:flex!important;flex-direction:column!important;width:40%!important;overflow:hidden!important}'+
-
-/* Header + Pills + Progress im Querformat kompakter */
 '.glm-course-head{padding:4px 8px!important}'+
 '.glm-lessons{padding:3px 8px!important}'+
 '.glm-progress{padding:1px 8px 3px!important}'+
-
-/* Video volle Hoehe */
 '.gl-video-wrap{flex:1!important}'+
 '.gl-video-wrap video,.gl-video-wrap iframe{max-height:none!important;height:100%!important;aspect-ratio:auto!important;object-fit:contain!important}'+
-
-/* Chat kompakt */
 '.gl-messages{padding:6px 8px!important;font-size:12px!important}'+
 '.gl-msg{padding:5px 8px!important;font-size:12px!important}'+
 '.gl-input-row{padding:4px 8px!important}'+
@@ -118,7 +98,6 @@ function hideBubble(){
 function patchMobileLayout(root){
  var main=root.querySelector('.gl-player-main');
  if(!main)return;
-
  var sidebarItems=root.querySelectorAll('.gl-sidebar-item');
  var videos=[];
  sidebarItems.forEach(function(el,i){
@@ -129,12 +108,10 @@ function patchMobileLayout(root){
   });
  });
  if(!videos.length)return;
-
  var activeIdx=videos.findIndex(function(v){return v.active;})||0;
  var totalDone=videos.filter(function(v){return v.done;}).length;
  var pct=Math.round(totalDone/videos.length*100);
 
- // Header
  var head=document.createElement('div');
  head.className='glm-course-head';
  head.innerHTML='<button class="glm-back" id="glm-back">\u2190</button>'+
@@ -142,7 +119,6 @@ function patchMobileLayout(root){
   '<button class="glm-next" id="glm-next">Weiter \u203a</button>';
  main.insertBefore(head,main.firstChild);
 
- // Lektion-Scroller
  var scroll=document.createElement('div');
  scroll.className='glm-lessons';
  scroll.innerHTML=videos.map(function(v,i){
@@ -150,20 +126,15 @@ function patchMobileLayout(root){
  }).join('');
  head.after(scroll);
 
- // Fortschritt
  var prog=document.createElement('div');
  prog.className='glm-progress';
  prog.innerHTML='<div class="glm-progress-bar"><div class="glm-progress-fill" style="width:'+pct+'%"></div></div>'+
   '<div class="glm-progress-label">'+totalDone+'/'+videos.length+'</div>';
  scroll.after(prog);
 
- // ═══ Kombi-Button (Mic ↔ Send) ═══
  setupComboButton(root);
-
- // ═══ Querformat-Layout ═══
  setupLandscape(root, main);
 
- // Events
  document.getElementById('glm-back')?.addEventListener('click',function(){
   document.body.classList.remove('gl-immersive'); showBubble(); Router.navigate('/dashboard');
  });
@@ -187,113 +158,64 @@ function patchMobileLayout(root){
  }
 }
 
-/** Kombi-Button: Mic wenn leer, Send-Pfeil wenn Text */
 function setupComboButton(root){
  var inputRow=root.querySelector('.gl-input-row');
  var input=root.querySelector('#glAgentInput');
  var origSend=root.querySelector('#glSendBtn')||root.querySelector('.gl-send-btn');
  if(!inputRow||!input)return;
-
  var combo=document.createElement('button');
  combo.className='glm-combo-btn mic-mode';
- combo.innerHTML='\uD83C\uDFA4'; // 🎤
+ combo.innerHTML='\uD83C\uDFA4';
  combo.type='button';
  inputRow.appendChild(combo);
-
  var isRecording=false, recog=null;
  var hasSpeech=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
-
- // Toggle Mic ↔ Send bei Eingabe
  input.addEventListener('input',function(){
-  if(input.value.trim()){
-   combo.className='glm-combo-btn send-mode';
-   combo.innerHTML='\u27A4'; // ➤
-  } else {
-   combo.className='glm-combo-btn mic-mode';
-   combo.innerHTML='\uD83C\uDFA4'; // 🎤
-  }
+  if(input.value.trim()){ combo.className='glm-combo-btn send-mode'; combo.innerHTML='\u27A4'; }
+  else { combo.className='glm-combo-btn mic-mode'; combo.innerHTML='\uD83C\uDFA4'; }
  });
-
  combo.addEventListener('click',function(){
-  if(input.value.trim()){
-   // SEND
-   if(origSend) origSend.click();
-   setTimeout(function(){
-    combo.className='glm-combo-btn mic-mode';
-    combo.innerHTML='\uD83C\uDFA4';
-   },100);
-  } else if(isRecording){
-   // STOP Recording
-   try{ recog?.stop(); }catch(e){}
-   stopRec();
-  } else if(hasSpeech){
-   // START Recording
-   startRec();
-  }
+  if(input.value.trim()){ if(origSend) origSend.click(); setTimeout(function(){ combo.className='glm-combo-btn mic-mode'; combo.innerHTML='\uD83C\uDFA4'; },100); }
+  else if(isRecording){ try{ recog?.stop(); }catch(e){} stopRec(); }
+  else if(hasSpeech){ startRec(); }
  });
-
  input.addEventListener('keydown',function(e){
-  if(e.key==='Enter'&&!e.shiftKey){
-   e.preventDefault();
-   if(origSend) origSend.click();
-   setTimeout(function(){
-    combo.className='glm-combo-btn mic-mode';
-    combo.innerHTML='\uD83C\uDFA4';
-   },100);
-  }
+  if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); if(origSend) origSend.click(); setTimeout(function(){ combo.className='glm-combo-btn mic-mode'; combo.innerHTML='\uD83C\uDFA4'; },100); }
  });
-
  function startRec(){
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   recog=new SR(); recog.lang='de-DE'; recog.continuous=false; recog.interimResults=false;
   recog.onstart=function(){ isRecording=true; combo.className='glm-combo-btn recording'; combo.innerHTML='\u23F9'; };
-  recog.onresult=function(e){
-   var t=e.results[0][0].transcript.trim();
-   if(t){ input.value=t; input.dispatchEvent(new Event('input')); setTimeout(function(){ if(origSend) origSend.click(); stopRec(); },200); }
-  };
+  recog.onresult=function(e){ var t=e.results[0][0].transcript.trim(); if(t){ input.value=t; input.dispatchEvent(new Event('input')); setTimeout(function(){ if(origSend) origSend.click(); stopRec(); },200); } };
   recog.onerror=function(){ stopRec(); };
   recog.onend=function(){ stopRec(); };
   try{ recog.start(); }catch(e){ stopRec(); }
  }
  function stopRec(){
   isRecording=false; recog=null;
-  if(!input.value.trim()){
-   combo.className='glm-combo-btn mic-mode'; combo.innerHTML='\uD83C\uDFA4';
-  } else {
-   combo.className='glm-combo-btn send-mode'; combo.innerHTML='\u27A4';
-  }
+  if(!input.value.trim()){ combo.className='glm-combo-btn mic-mode'; combo.innerHTML='\uD83C\uDFA4'; }
+  else { combo.className='glm-combo-btn send-mode'; combo.innerHTML='\u27A4'; }
  }
 }
 
-/** Querformat: Video links, Chat rechts */
 function setupLandscape(root, main){
  function reflow(){
   var isLand=window.innerHeight<500 && window.innerWidth>window.innerHeight;
   var existLeft=main.querySelector('.glm-land-left');
-
   if(isLand && !existLeft){
-   // Wrap: Video-Bereich links, Chat rechts
    var videoWrap=main.querySelector('.gl-video-wrap');
    var subtitle=main.querySelector('.gl-subtitle-bar');
    var agentBox=main.querySelector('.gl-agent-box');
    if(!videoWrap||!agentBox)return;
-
    var left=document.createElement('div'); left.className='glm-land-left';
    var right=document.createElement('div'); right.className='glm-land-right';
-
-   // Elemente umhaengen
-   left.appendChild(videoWrap);
-   if(subtitle) left.appendChild(subtitle);
+   left.appendChild(videoWrap); if(subtitle) left.appendChild(subtitle);
    right.appendChild(agentBox);
-   main.appendChild(left);
-   main.appendChild(right);
-
+   main.appendChild(left); main.appendChild(right);
   } else if(!isLand && existLeft){
-   // Zurueck zum Portrait
    var left=main.querySelector('.glm-land-left');
    var right=main.querySelector('.glm-land-right');
    if(!left||!right)return;
-   // Kinder zurueck in main
    while(left.firstChild) main.appendChild(left.firstChild);
    while(right.firstChild) main.appendChild(right.firstChild);
    left.remove(); right.remove();
@@ -304,15 +226,9 @@ function setupLandscape(root, main){
  reflow();
 }
 
-function showBubble(){
- document.querySelectorAll('[class*="bubble-agent"],[class*="ba-bubble"],[id="ba-bubble"]').forEach(function(el){ el.style.display=''; });
-}
+function showBubble(){ document.querySelectorAll('[class*="bubble-agent"],[class*="ba-bubble"],[id="ba-bubble"]').forEach(function(el){ el.style.display=''; }); }
 function esc(s){return (s||'').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 setInterval(init,500);
 var _lp='';
-setInterval(function(){
- var p=location.pathname;
- if(_lp.startsWith('/courses/')&&!p.startsWith('/courses/')){ showBubble(); document.body.classList.remove('gl-immersive'); }
- _lp=p;
-},500);
+setInterval(function(){ var p=location.pathname; if(_lp.startsWith('/courses/')&&!p.startsWith('/courses/')){ showBubble(); document.body.classList.remove('gl-immersive'); } _lp=p; },500);
 })();
