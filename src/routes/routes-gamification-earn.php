@@ -1,12 +1,12 @@
 <?php
 /**
- * glulando — Gamification Earn Rules Routes v1.1
- * v1.1: AuthMiddleware + AdminMiddleware korrekt eingebunden
+ * glulando — Gamification Earn Rules Routes v1.2
+ * v1.2: Korrekte Middleware (AuthMiddleware + RoleMiddleware::admin())
  */
 
 use Glulando\Controllers\GamificationEarnController;
 use Glulando\Middleware\AuthMiddleware;
-use Glulando\Middleware\AdminMiddleware;
+use Glulando\Middleware\RoleMiddleware;
 
 return function ($router) {
 
@@ -26,5 +26,5 @@ return function ($router) {
         $r->delete('/gamification/earn-rules/{id}', [GamificationEarnController::class, 'adminDeleteRule']);
         $r->post('/gamification/seed-rules', [GamificationEarnController::class, 'adminSeedRules']);
         $r->post('/gamification/award-action', [GamificationEarnController::class, 'adminAwardAction']);
-    }, [new AuthMiddleware(), new AdminMiddleware()]);
+    }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
