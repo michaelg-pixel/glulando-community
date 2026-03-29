@@ -1,7 +1,7 @@
 /**
- * glulando — Booking Page Design v1.0
- * Erweitert Admin-Modal um Design-Felder (Video, Texte, Logo, Template, Legal, Cookie)
- * Erweitert Public-Buchungsseite um alle Design-Elemente
+ * glulando — Booking Page Design v2.0
+ * v2.0: Upload-Buttons f\u00fcr Logo/Bild/Video mit Credit-Berechnung
+ * v1.0: URL-Felder, Templates, Legal, Cookie
  */
 (function(){
 
@@ -14,7 +14,43 @@ const TEMPLATES = {
     ocean:    {label:'Ozean',      bg:'#F0FDFA', text:'#134e4a', accent:'#0d9488', card:'#fff',    border:'#99f6e4'}
 };
 
-/* ═══ 1. Admin Modal: Design-Sektion einf\u00fcgen ═══ */
+const UPLOAD_COSTS = {logo: 1, image: 2, video: 5};
+
+/* ═══ Upload Helper ═══ */
+async function uploadFile(file, type){
+    var fd = new FormData();
+    fd.append('file', file);
+    fd.append('type', 'booking_' + type);
+    var endpoint = (type === 'video') ? '/upload/media' : '/upload/image';
+    try {
+        var res = await fetch('/api/v1' + endpoint, {
+            method: 'POST', body: fd,
+            headers: {'Authorization': 'Bearer ' + (localStorage.getItem('gl_token') || '')}
+        });
+        var json = await res.json();
+        if(json.success || json.data?.url) return json.data?.url || json.url;
+        Toast.error(json.message || 'Upload fehlgeschlagen');
+        return null;
+    } catch(e){ Toast.error('Upload-Fehler'); return null; }
+}
+
+function buildUploadRow(id, label, accept, type, costKey){
+    var cost = UPLOAD_COSTS[costKey] || 1;
+    return '<div style="margin-bottom:2px">' +
+        '<label class="bkd-l">' + label + ' <span style="font-size:10px;color:#6366f1;font-weight:600">(' + cost + ' Credit' + (cost>1?'s':'') + ')</span></label>' +
+        '<div style="display:flex;gap:6px;align-items:center">' +
+            '<input id="' + id + '" class="form-input" style="flex:1;font-size:12px" placeholder="https://... oder hochladen" readonly>' +
+            '<label style="padding:7px 12px;border-radius:8px;background:var(--primary,#1E40AF);color:#fff;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:4px;transition:opacity .15s">' +
+                '<span style="font-size:13px">&#128228;</span> Upload' +
+                '<input type="file" accept="' + accept + '" data-target="' + id + '" data-type="' + type + '" data-cost="' + costKey + '" class="bkd-file-input" style="display:none">' +
+            '</label>' +
+            '<button type="button" class="bkd-clear-btn" data-target="' + id + '" style="width:28px;height:28px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:#ef4444;font-size:14px;cursor:pointer;display:none;align-items:center;justify-content:center" title="Entfernen">&times;</button>' +
+        '</div>' +
+        '<div id="' + id + '-preview" style="margin-top:4px;display:none"></div>' +
+    '</div>';
+}
+
+/* ═══ 1. Admin Modal: Design-Sektion ═══ */
 var _mObs = new MutationObserver(function(muts){
     for(var m of muts) for(var n of m.addedNodes){
         if(n.nodeType!==1) continue;
@@ -31,11 +67,6 @@ function injectDesignFields(modal){
     if(modal.querySelector('#bkd-section')) return;
     var body = modal.querySelector('.modal-body');
     if(!body) return;
-
-    // Slot-ID finden f\u00fcr Pre-fill
-    var saveBtn = modal.querySelector('#ms');
-    var slotId = null;
-    var editBtn = document.querySelector('.se.btn-editing');
 
     var sec = document.createElement('div');
     sec.id = 'bkd-section';
@@ -54,14 +85,16 @@ function injectDesignFields(modal){
                     return '<button type="button" class="bkd-tpl-btn" data-tpl="' + e[0] + '" style="padding:8px;border:2px solid var(--border);border-radius:8px;cursor:pointer;text-align:center;font-size:11px;font-weight:600;background:' + e[1].bg + ';color:' + e[1].text + ';transition:all .15s">' + e[1].label + '</button>';
                 }).join('') +
             '</div></div>' +
-            /* Logo */
-            '<div><label class="bkd-l">Logo-URL</label><input id="bkd-logo" class="form-input" placeholder="https://... (optional)"></div>' +
-            /* Video */
-            '<div><label class="bkd-l">Video-URL (YouTube/Vimeo/MP4)</label><input id="bkd-video" class="form-input" placeholder="https://youtube.com/watch?v=..."></div>' +
+            /* Logo Upload */
+            buildUploadRow('bkd-logo', 'Logo', 'image/png,image/jpeg,image/webp,image/svg+xml', 'image', 'logo') +
+            /* Cover Image Upload */
+            buildUploadRow('bkd-cover', 'Titelbild', 'image/png,image/jpeg,image/webp', 'image', 'image') +
+            /* Video Upload */
+            buildUploadRow('bkd-video', 'Video', 'video/mp4,video/webm', 'video', 'video') +
             /* Text oben */
-            '<div><label class="bkd-l">Text oberhalb (Headline/Intro)</label><textarea id="bkd-above" class="form-textarea" rows="2" placeholder="z.B. Buche jetzt dein kostenloses Erstgespr\u00e4ch!"></textarea></div>' +
+            '<div><label class="bkd-l">Text oberhalb (Headline)</label><textarea id="bkd-above" class="form-textarea" rows="2" placeholder="z.B. Buche jetzt dein kostenloses Erstgespr\u00e4ch!"></textarea></div>' +
             /* Text unten */
-            '<div><label class="bkd-l">Text unterhalb (CTA/Hinweis)</label><textarea id="bkd-below" class="form-textarea" rows="2" placeholder="z.B. Limitierte Pl\u00e4tze verf\u00fcgbar..."></textarea></div>' +
+            '<div><label class="bkd-l">Text unterhalb (CTA)</label><textarea id="bkd-below" class="form-textarea" rows="2" placeholder="z.B. Limitierte Pl\u00e4tze verf\u00fcgbar..."></textarea></div>' +
             /* Legal */
             '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
                 '<div><label class="bkd-l">Impressum-URL</label><input id="bkd-impr" class="form-input" placeholder="https://..."></div>' +
@@ -91,29 +124,86 @@ function injectDesignFields(modal){
         });
     });
 
-    // Label styling
-    if(!document.getElementById('bkd-css')){
-        var st = document.createElement('style'); st.id = 'bkd-css';
-        st.textContent = '.bkd-l{font-size:12px;font-weight:500;display:block;margin-bottom:3px;color:var(--text)}';
-        document.head.appendChild(st);
+    // File Upload Handlers
+    sec.querySelectorAll('.bkd-file-input').forEach(function(inp){
+        inp.addEventListener('change', async function(){
+            var file = inp.files[0];
+            if(!file) return;
+            var target = inp.dataset.target;
+            var type = inp.dataset.type;
+            var costKey = inp.dataset.cost;
+            var cost = UPLOAD_COSTS[costKey] || 1;
+            var maxSize = type === 'video' ? 100*1024*1024 : 5*1024*1024;
+
+            if(file.size > maxSize){
+                Toast.error(type === 'video' ? 'Max 100 MB f\u00fcr Videos' : 'Max 5 MB f\u00fcr Bilder');
+                inp.value = ''; return;
+            }
+
+            // Upload-Label als Loading
+            var label = inp.parentElement;
+            var origHtml = label.innerHTML;
+            label.innerHTML = '<span class="bkd-spinner"></span> L\u00e4dt...<input type="file" style="display:none">';
+            label.style.opacity = '0.6';
+            label.style.pointerEvents = 'none';
+
+            var url = await uploadFile(file, type === 'video' ? 'video' : (costKey === 'logo' ? 'logo' : 'image'));
+
+            label.innerHTML = origHtml;
+            label.style.opacity = '1';
+            label.style.pointerEvents = '';
+            // Re-bind change event on new input
+            var newInp = label.querySelector('input[type=file]');
+            if(newInp){ newInp.dataset.target = target; newInp.dataset.type = type; newInp.dataset.cost = costKey; newInp.addEventListener('change', arguments.callee); }
+
+            if(!url) return;
+
+            // Set URL
+            var urlField = document.getElementById(target);
+            if(urlField) urlField.value = url;
+
+            // Show preview
+            showPreview(target, url, type);
+
+            // Show clear button
+            var clearBtn = sec.querySelector('.bkd-clear-btn[data-target="' + target + '"]');
+            if(clearBtn) clearBtn.style.display = 'flex';
+
+            Toast.success('Hochgeladen! (-' + cost + ' Credit' + (cost>1?'s':'') + ')');
+        });
+    });
+
+    // Clear buttons
+    sec.querySelectorAll('.bkd-clear-btn').forEach(function(btn){
+        btn.addEventListener('click', function(){
+            var target = btn.dataset.target;
+            var urlField = document.getElementById(target);
+            if(urlField) urlField.value = '';
+            var preview = document.getElementById(target + '-preview');
+            if(preview){ preview.style.display = 'none'; preview.innerHTML = ''; }
+            btn.style.display = 'none';
+        });
+    });
+
+    // Pre-fill from existing cover_image_url in main modal
+    var existingImg = modal.querySelector('#sf-img');
+    if(existingImg && existingImg.value){
+        var cover = document.getElementById('bkd-cover');
+        if(cover){ cover.value = existingImg.value; showPreview('bkd-cover', existingImg.value, 'image'); }
+        var clearBtn = sec.querySelector('.bkd-clear-btn[data-target="bkd-cover"]');
+        if(clearBtn) clearBtn.style.display = 'flex';
     }
 
     // Patch save button
+    var saveBtn = modal.querySelector('#ms');
     if(saveBtn){
         var origClick = saveBtn.onclick;
         saveBtn.onclick = async function(){
-            // Inject design fields into the body before save
-            var mBody = modal.querySelector('.modal-body');
-            // Add hidden inputs that the original save reads
-            ['bkd-logo','bkd-video','bkd-above','bkd-below','bkd-impr','bkd-dsgvo'].forEach(function(id){
-                var existing = mBody.querySelector('#' + id + '-h');
-                if(existing) existing.remove();
-            });
-
-            // We need to intercept the API call — override API.post/patch temporarily
             var _origPost = API.post, _origPatch = API.patch;
+            var coverUrl = sec.querySelector('#bkd-cover')?.value || null;
             var designData = {
                 logo_url: sec.querySelector('#bkd-logo').value || null,
+                cover_image_url: coverUrl,
                 video_url: sec.querySelector('#bkd-video').value || null,
                 text_above: sec.querySelector('#bkd-above').value || null,
                 text_below: sec.querySelector('#bkd-below').value || null,
@@ -124,30 +214,49 @@ function injectDesignFields(modal){
             };
 
             API.post = function(url, body){
-                if(url === '/admin/booking/slots') Object.assign(body, designData);
+                if(url === '/admin/booking/slots'){
+                    Object.assign(body, designData);
+                    if(coverUrl) body.cover_image_url = coverUrl;
+                }
                 return _origPost.call(API, url, body);
             };
             API.patch = function(url, body){
-                if(url.startsWith('/admin/booking/slots/')) Object.assign(body, designData);
+                if(url.startsWith('/admin/booking/slots/')){
+                    Object.assign(body, designData);
+                    if(coverUrl) body.cover_image_url = coverUrl;
+                }
                 return _origPatch.call(API, url, body);
             };
 
             if(origClick) await origClick();
-
             API.post = _origPost;
             API.patch = _origPatch;
         };
     }
 }
 
-/* ═══ 2. Public Booking Page: Design-Elemente rendern ═══ */
+function showPreview(targetId, url, type){
+    var preview = document.getElementById(targetId + '-preview');
+    if(!preview) return;
+    preview.style.display = 'block';
+    if(type === 'video'){
+        if(url.includes('youtube') || url.includes('youtu.be')){
+            preview.innerHTML = '<div style="font-size:11px;color:#22c55e">&#9989; Video-URL gesetzt</div>';
+        } else {
+            preview.innerHTML = '<video src="' + H.esc(url) + '" style="width:100%;max-height:120px;border-radius:8px;object-fit:cover" controls></video>';
+        }
+    } else {
+        preview.innerHTML = '<img src="' + H.esc(url) + '" style="height:48px;border-radius:8px;object-fit:contain;border:1px solid var(--border)">';
+    }
+}
+
+/* ═══ 2. Public Booking Page: Design rendern ═══ */
 var _pubInt = setInterval(function(){
     if(!location.pathname.startsWith('/booking/')) return;
     var wrap = document.getElementById('bk-wrap');
     if(!wrap || wrap.dataset.designed) return;
     wrap.dataset.designed = '1';
 
-    // Slot-Info aus globalem Kontext holen (API-Response)
     var slug = location.pathname.split('/booking/')[1];
     if(!slug) return;
 
@@ -157,7 +266,6 @@ var _pubInt = setInterval(function(){
         var tpl = TEMPLATES[info.template] || TEMPLATES.classic;
         var page = wrap.closest('[style*="max-width"]') || wrap.parentElement;
 
-        // Template-Farben anwenden
         if(info.template && info.template !== 'classic'){
             page.style.background = tpl.bg;
             page.style.minHeight = '100vh';
@@ -166,7 +274,6 @@ var _pubInt = setInterval(function(){
             wrap.querySelectorAll('h1,h2,h3').forEach(function(h){ h.style.color = tpl.text; });
         }
 
-        // Logo oberhalb
         if(info.logo_url){
             var logo = document.createElement('div');
             logo.style.cssText = 'text-align:center;margin-bottom:16px';
@@ -174,7 +281,6 @@ var _pubInt = setInterval(function(){
             wrap.parentElement.insertBefore(logo, wrap);
         }
 
-        // Text oberhalb
         if(info.text_above){
             var above = document.createElement('div');
             above.style.cssText = 'text-align:center;margin-bottom:14px;font-size:18px;font-weight:700;line-height:1.4;color:' + tpl.text;
@@ -182,7 +288,6 @@ var _pubInt = setInterval(function(){
             wrap.parentElement.insertBefore(above, wrap);
         }
 
-        // Video
         if(info.video_url){
             var vidWrap = document.createElement('div');
             vidWrap.style.cssText = 'margin-bottom:16px;border-radius:12px;overflow:hidden;aspect-ratio:16/9;background:#000';
@@ -201,7 +306,6 @@ var _pubInt = setInterval(function(){
             wrap.parentElement.insertBefore(vidWrap, wrap);
         }
 
-        // Text unterhalb
         if(info.text_below){
             var below = document.createElement('div');
             below.style.cssText = 'text-align:center;margin-top:14px;font-size:14px;line-height:1.5;color:' + tpl.text + ';opacity:.8';
@@ -209,7 +313,6 @@ var _pubInt = setInterval(function(){
             wrap.parentElement.appendChild(below);
         }
 
-        // Legal Footer
         if(info.legal_impressum_url || info.legal_datenschutz_url){
             var footer = document.createElement('div');
             footer.style.cssText = 'text-align:center;margin-top:16px;padding:12px 0;font-size:11px;color:#94a3b8;border-top:1px solid ' + tpl.border;
@@ -220,56 +323,58 @@ var _pubInt = setInterval(function(){
             wrap.parentElement.appendChild(footer);
         }
 
-        // Cookie Banner (Cal.com / Boolabs Style)
         if(info.cookie_banner && !sessionStorage.getItem('bk_cookie_ok')){
             var cookie = document.createElement('div');
             cookie.id = 'bkd-cookie-banner';
-            cookie.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:9999;padding:0;animation:bkdSlideUp .4s ease';
+            cookie.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:9999;animation:bkdSlideUp .4s ease';
             cookie.innerHTML =
                 '<div style="max-width:520px;margin:0 auto 16px;padding:16px 20px;border-radius:14px;background:#fff;border:1px solid #e2e8f0;box-shadow:0 -4px 24px rgba(0,0,0,.1);display:flex;align-items:center;gap:14px">' +
                     '<div style="flex-shrink:0;font-size:22px">&#127850;</div>' +
                     '<div style="flex:1;min-width:0">' +
                         '<div style="font-size:13px;font-weight:600;color:#1e293b;margin-bottom:2px">Wir nutzen Cookies</div>' +
-                        '<div style="font-size:11px;color:#64748b;line-height:1.4">Diese Seite verwendet Cookies f\u00fcr die Terminbuchung. ' +
+                        '<div style="font-size:11px;color:#64748b;line-height:1.4">F\u00fcr die Terminbuchung. ' +
                         (info.legal_datenschutz_url ? '<a href="' + H.esc(info.legal_datenschutz_url) + '" target="_blank" style="color:#6366f1;text-decoration:underline">Mehr erfahren</a>' : '') +
                         '</div>' +
                     '</div>' +
                     '<div style="display:flex;gap:6px;flex-shrink:0">' +
-                        '<button id="bkd-ck-ok" style="padding:7px 16px;border-radius:8px;border:none;background:#1e293b;color:#fff;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s">OK</button>' +
-                        '<button id="bkd-ck-no" style="padding:7px 12px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;color:#64748b;font-size:12px;cursor:pointer;transition:all .15s">Ablehnen</button>' +
+                        '<button id="bkd-ck-ok" style="padding:7px 16px;border-radius:8px;border:none;background:#1e293b;color:#fff;font-size:12px;font-weight:600;cursor:pointer">OK</button>' +
+                        '<button id="bkd-ck-no" style="padding:7px 12px;border-radius:8px;border:1px solid #e2e8f0;background:#fff;color:#64748b;font-size:12px;cursor:pointer">Ablehnen</button>' +
                     '</div>' +
                 '</div>';
             document.body.appendChild(cookie);
-
             cookie.querySelector('#bkd-ck-ok').addEventListener('click', function(){
-                sessionStorage.setItem('bk_cookie_ok', '1');
-                cookie.style.animation = 'bkdSlideDown .3s ease forwards';
-                setTimeout(function(){ cookie.remove(); }, 350);
+                sessionStorage.setItem('bk_cookie_ok','1');
+                cookie.style.animation='bkdSlideDown .3s ease forwards';
+                setTimeout(function(){cookie.remove();},350);
             });
             cookie.querySelector('#bkd-ck-no').addEventListener('click', function(){
-                sessionStorage.setItem('bk_cookie_ok', '0');
-                cookie.style.animation = 'bkdSlideDown .3s ease forwards';
-                setTimeout(function(){ cookie.remove(); }, 350);
+                sessionStorage.setItem('bk_cookie_ok','0');
+                cookie.style.animation='bkdSlideDown .3s ease forwards';
+                setTimeout(function(){cookie.remove();},350);
             });
         }
     }).catch(function(){});
 }, 600);
 
-/* ═══ 3. CSS Animations ═══ */
+/* ═══ 3. CSS ═══ */
 if(!document.getElementById('bkd-anim-css')){
     var st = document.createElement('style'); st.id = 'bkd-anim-css';
     st.textContent = [
         '@keyframes bkdSlideUp{from{transform:translateY(100%);opacity:0}to{transform:translateY(0);opacity:1}}',
         '@keyframes bkdSlideDown{from{transform:translateY(0);opacity:1}to{transform:translateY(100%);opacity:0}}',
+        '.bkd-l{font-size:12px;font-weight:500;display:block;margin-bottom:3px;color:var(--text)}',
+        '.bkd-spinner{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .6s linear infinite}',
+        '@keyframes spin{to{transform:rotate(360deg)}}',
         '@media(max-width:640px){',
         '  #bkd-cookie-banner>div{margin:0 8px 8px!important;padding:14px 16px!important;flex-direction:column;text-align:center;gap:10px!important}',
         '  #bkd-cookie-banner>div>div:last-child{width:100%;justify-content:center}',
+        '  #bkd-tpl{grid-template-columns:repeat(2,1fr)!important}',
         '}'
     ].join('\n');
     document.head.appendChild(st);
 }
 
-/* ═══ 4. Cleanup bei Navigation ═══ */
+/* ═══ 4. Cleanup ═══ */
 var _lastP = '';
 setInterval(function(){
     var p = location.pathname;
