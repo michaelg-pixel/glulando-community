@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Controller v5.4
+ * glulando.de — Course Controller v5.5
+ * v5.5: + CourseRewardSync — auto-create reward when gamification_points set
  * v5.4: + ProductDeliveryService — Kurs-Zugang via Kauf (Enrollment-Check)
  * v5.3: + MemberActivityHooks — Kurs-Fortschritt als Memory speichern
  * v5.2: Background-Transkription via CLI exec (zuverlaessig)
@@ -12,6 +13,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MemberActivityHooks;
 use Glulando\Services\ProductDeliveryService;
+use Glulando\Services\CourseRewardSync;
 
 class CourseController
 {
@@ -38,7 +40,6 @@ class CourseController
         $enrolledCourseIds = [];
         $courseRewards = [];
         if (!$isAdmin) {
-            // Gamification-Unlocks
             $redeemed = $this->db->query(
                 "SELECT gr.reward_reference_id FROM gamification_redemptions grd
                  JOIN gamification_rewards gr ON gr.id = grd.reward_id
@@ -47,15 +48,25 @@ class CourseController
             );
             foreach ($redeemed as $r) $unlockedCourseIds[] = (int) $r->reward_reference_id;
             $rewards = $this->db->query(
-                "SELECT reward_reference_id, points_cost, title as reward_title
+                "SELECT reward_reference_id, points_cost, title as reward_title, id as reward_id
                  FROM gamification_rewards WHERE webapp_id = ? AND reward_type = 'course' AND status = 'active'
                  AND reward_reference_id IS NOT NULL", [$webapp->id]
             );
             foreach ($rewards as $rw) $courseRewards[(int) $rw->reward_reference_id] = $rw;
 
-            // Kauf-Enrollments (Stripe, Digistore24, Funnel, manuell)
             $delivery = new ProductDeliveryService();
             $enrolledCourseIds = $delivery->getEnrolledCourseIds((int) $user->sub, (int) $webapp->id);
+        }
+
+        // Member-Balance laden für Frontend
+        $memberBalance = 0;
+        if (!$isAdmin) {
+            $bal = $this->db->queryOne(
+                "SELECT COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) as total
+                 FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
+                [$user->sub, $webapp->id]
+            );
+            $memberBalance = (int) $bal->total;
         }
 
         $items = [];
@@ -72,8 +83,6 @@ class CourseController
             if (!$hasAccess && in_array($cid, $unlockedCourseIds)) $hasAccess = true;
             if (!$hasAccess && in_array($cid, $enrolledCourseIds)) $hasAccess = true;
 
-            $purchasedVia = in_array($cid, $enrolledCourseIds) ? true : false;
-
             $item = [
                 'id' => $c->id, 'title' => $c->title, 'description' => $c->description,
                 'thumbnail_url' => $c->thumbnail_url, 'access_level' => $c->access_level,
@@ -84,18 +93,20 @@ class CourseController
                 'sort_order' => (int) ($c->sort_order ?? 0), 'created_at' => $c->created_at,
                 'has_access' => $hasAccess,
                 'unlocked_via_reward' => in_array($cid, $unlockedCourseIds),
-                'unlocked_via_purchase' => $purchasedVia,
+                'unlocked_via_purchase' => in_array($cid, $enrolledCourseIds),
                 'gamification_points' => (int) ($c->gamification_points ?? 0),
                 'price' => $c->price ? (float) $c->price : null,
                 'payment_provider' => $c->payment_provider ?? 'none',
                 'stripe_price_id' => $c->stripe_price_id ?? null,
                 'digistore_product_id' => $c->digistore_product_id ?? null,
             ];
-            if (!$hasAccess && isset($courseRewards[$cid]))
+            if (!$hasAccess && isset($courseRewards[$cid])) {
                 $item['reward_points_cost'] = (int) $courseRewards[$cid]->points_cost;
+                $item['reward_id'] = (int) $courseRewards[$cid]->reward_id;
+            }
             $items[] = $item;
         }
-        Response::success(['courses' => $items, 'count' => count($items)]);
+        Response::success(['courses' => $items, 'count' => count($items), 'member_balance' => $memberBalance]);
     }
 
     public function show(array $params): void
@@ -113,7 +124,6 @@ class CourseController
 
         $hasAccess = $isAdmin || in_array($course->access_level, ['free', 'member']);
 
-        // Kauf-Enrollment pruefen (Stripe, DS24, Funnel)
         if (!$hasAccess) {
             $delivery = new ProductDeliveryService();
             if ($delivery->hasAccess((int) $user->sub, $courseId, (int) $webapp->id)) {
@@ -121,7 +131,6 @@ class CourseController
             }
         }
 
-        // Gamification-Reward pruefen
         if (!$hasAccess) {
             $unlocked = $this->db->queryOne(
                 "SELECT grd.id FROM gamification_redemptions grd JOIN gamification_rewards gr ON gr.id = grd.reward_id
@@ -132,7 +141,16 @@ class CourseController
         }
         if (!$hasAccess) {
             $reward = $this->db->queryOne("SELECT id, title, points_cost FROM gamification_rewards WHERE webapp_id = ? AND reward_type = 'course' AND reward_reference_id = ? AND status = 'active'", [$webapp->id, $courseId]);
-            Response::error('Kurs gesperrt.', 403, ['locked' => true, 'reward' => $reward ? ['id' => $reward->id, 'title' => $reward->title, 'points_cost' => (int) $reward->points_cost] : null]);
+            $bal = $this->db->queryOne(
+                "SELECT COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) as total
+                 FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
+                [$user->sub, $webapp->id]
+            );
+            Response::error('Kurs gesperrt.', 403, [
+                'locked' => true,
+                'reward' => $reward ? ['id' => $reward->id, 'title' => $reward->title, 'points_cost' => (int) $reward->points_cost] : null,
+                'member_balance' => (int) $bal->total
+            ]);
         }
 
         $videoIds = json_decode($course->video_ids ?? '[]', true) ?: [];
@@ -209,7 +227,6 @@ class CourseController
         $pct = $totalVideos > 0 ? round(((int) $completedCount->cnt / $totalVideos) * 100) : 0;
         $allDone = (int) $completedCount->cnt >= $totalVideos;
 
-        // v5.3: Kurs-Fortschritt als Memory speichern
         MemberActivityHooks::onVideoCompleted($user->sub, $webapp->id, $courseId);
 
         Response::success(['video_id' => $videoId, 'completed' => true, 'progress_pct' => $pct, 'course_done' => $allDone], $allDone ? '&#127881; Kurs abgeschlossen!' : 'Video abgeschlossen.');
@@ -245,11 +262,16 @@ class CourseController
         if (empty($title)) Response::error('Titel ist erforderlich.', 422);
         $videoIds = $input['video_ids'] ?? [];
         if (!is_array($videoIds)) $videoIds = [];
+        $points = (int) ($input['gamification_points'] ?? 0);
         $courseId = $this->db->insert(
             "INSERT INTO courses (webapp_id, title, description, thumbnail_url, video_ids, access_level, category, sort_order, status, gamification_points, price, payment_provider, stripe_price_id, digistore_product_id, created_by, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
-            [$webapp->id, $title, $input['description'] ?? '', $input['thumbnail_url'] ?? null, json_encode($videoIds), $input['access_level'] ?? 'member', $input['category'] ?? null, $input['sort_order'] ?? 0, $input['status'] ?? 'draft', (int) ($input['gamification_points'] ?? 0), !empty($input['price']) ? (float) $input['price'] : null, $input['payment_provider'] ?? 'none', $input['stripe_price_id'] ?? null, $input['digistore_product_id'] ?? null, $user->sub]
+            [$webapp->id, $title, $input['description'] ?? '', $input['thumbnail_url'] ?? null, json_encode($videoIds), $input['access_level'] ?? 'member', $input['category'] ?? null, $input['sort_order'] ?? 0, $input['status'] ?? 'draft', $points, !empty($input['price']) ? (float) $input['price'] : null, $input['payment_provider'] ?? 'none', $input['stripe_price_id'] ?? null, $input['digistore_product_id'] ?? null, $user->sub]
         );
+
+        // v5.5: Auto-Reward-Sync
+        CourseRewardSync::sync($webapp->id, (int) $courseId, $points, $title, $input['thumbnail_url'] ?? null);
+
         Response::success(['id' => $courseId, 'title' => $title], 'Kurs erstellt.', 201);
         $this->triggerBackgroundTranscribe((int) $courseId);
     }
@@ -260,7 +282,7 @@ class CourseController
         $webapp = $this->getWebApp($user);
         $input = $this->getJsonInput();
         $courseId = (int) ($params['id'] ?? 0);
-        $course = $this->db->queryOne("SELECT id FROM courses WHERE id = ? AND webapp_id = ?", [$courseId, $webapp->id]);
+        $course = $this->db->queryOne("SELECT * FROM courses WHERE id = ? AND webapp_id = ?", [$courseId, $webapp->id]);
         if (!$course) Response::error('Kurs nicht gefunden.', 404);
         $fields = []; $values = [];
         foreach (['title', 'description', 'thumbnail_url', 'access_level', 'category', 'status', 'payment_provider', 'stripe_price_id', 'digistore_product_id'] as $field) {
@@ -273,6 +295,13 @@ class CourseController
         if (empty($fields)) Response::error('Keine Aenderungen.', 422);
         $values[] = $courseId;
         $this->db->execute("UPDATE courses SET " . implode(', ', $fields) . " WHERE id = ?", $values);
+
+        // v5.5: Auto-Reward-Sync
+        $points = isset($input['gamification_points']) ? (int) $input['gamification_points'] : (int) $course->gamification_points;
+        $title = $input['title'] ?? $course->title;
+        $thumb = $input['thumbnail_url'] ?? $course->thumbnail_url;
+        CourseRewardSync::sync($webapp->id, $courseId, $points, $title, $thumb);
+
         Response::success(null, 'Kurs aktualisiert.');
         $this->triggerBackgroundTranscribe($courseId);
     }
