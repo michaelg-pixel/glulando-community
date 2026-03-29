@@ -1,6 +1,7 @@
 <?php
 /**
- * processAutoReplyQueue v3.4 — CommentNotificationService integration
+ * processAutoReplyQueue v3.5 — last_activity_at bump
+ * v3.5: Bump last_activity_at bei Coach-Reply (Feed-Sortierung)
  * v3.4: + CommentNotificationService for post author notification
  * v3.3: FIX — Use display_name_override for fake member comments
  */
@@ -46,14 +47,13 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
             if (!$adminId) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
 
             $newCommentId = $db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())", [$item->post_id, $adminId, $item->comment_id, $reply]);
-            $db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$item->post_id]);
+            // v3.5: + last_activity_at
+            $db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$item->post_id]);
 
             if (!$isPaid && $credits) { $credits->deductWebapp($item->webapp_id, 'community_ai_comment', "Auto-Reply #{$item->comment_id}"); }
 
-            // v3.3: Notify commenter (real users only)
             if (!$isFake) { notifyMemberOfReply($db, $item->webapp_id, (int)$item->comment_user_id, $adminId, (int)$item->post_id, $reply); }
 
-            // v3.4: Notify post author via CommentNotificationService (push + in-app)
             try {
                 $adminUser = $db->queryOne("SELECT name FROM users WHERE id = ?", [$adminId]);
                 $coachName = $adminUser->name ?? 'Coach';
