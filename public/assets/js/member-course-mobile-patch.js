@@ -1,7 +1,7 @@
 /**
- * member-course-mobile-patch.js v1.3
- * v1.3: User-Bubble Farbe fix (gruen + weisse Schrift wie WhatsApp)
- * v1.2: Send/Voice Kombi-Button + Querformat-Fix
+ * member-course-mobile-patch.js v1.4
+ * v1.4: Browser-Zurueck-Button Cleanup via popstate (sofortig, kein Polling-Delay)
+ * v1.3: User-Bubble Farbe fix
  */
 (function(){
 'use strict';
@@ -43,7 +43,6 @@ sty.textContent=
 '.gl-agent-box{flex:1!important;display:flex!important;flex-direction:column!important;overflow:hidden!important;border-radius:0!important;margin:0!important;border:none!important;background:#f8f9fa!important;min-height:0!important}'+
 '.gl-messages{flex:1!important;overflow-y:auto!important;padding:8px 10px!important;font-size:13px!important;min-height:0!important}'+
 '.gl-msg{margin-bottom:5px!important;padding:6px 10px!important;border-radius:10px!important;font-size:13px!important;line-height:1.4!important;max-width:88%!important}'+
-/* v1.3: Agent = hellgruen, User = WhatsApp-gruen mit weisser Schrift */
 '.gl-msg-agent{background:#e8f5e9!important;color:#1a1a1a!important;border-radius:0 10px 10px 10px!important}'+
 '.gl-msg-user{background:#005c4b!important;color:#fff!important;margin-left:auto!important;border-radius:10px 0 10px 10px!important}'+
 
@@ -80,10 +79,47 @@ sty.textContent=
 '}';
 document.head.appendChild(sty);
 
+// ═══ Zentrales Cleanup — wird von ALLEN Exit-Wegen aufgerufen ═══
+var _wasOnCourse=false;
+function cleanup(){
+ if(!_wasOnCourse)return;
+ _wasOnCourse=false;
+ document.body.classList.remove('gl-immersive');
+ // Sidebar + Topbar wiederherstellen
+ var sb=document.querySelector('.sidebar'); if(sb) sb.style.display='';
+ var tb=document.querySelector('.topbar'); if(tb) tb.style.display='';
+ var fw=document.getElementById('ba-feature-wrap'); if(fw) fw.style.display='';
+ // Bubble wiederherstellen
+ showBubble();
+ // Video pausieren (falls noch laufend)
+ var vid=document.querySelector('#gl-course-player video');
+ if(vid) try{ vid.pause(); }catch(e){}
+}
+
+// ═══ 3 Exit-Wege die ALLE cleanup() aufrufen ═══
+
+// 1. Browser-Zurueck-Button (popstate) — SOFORT
+window.addEventListener('popstate',function(){
+ if(!location.pathname.startsWith('/courses/')) cleanup();
+});
+
+// 2. SPA-Router Navigation (hashchange / pushState)
+// Polling als Fallback (fuer custom Router.navigate Aufrufe)
+var _lp='';
+setInterval(function(){
+ var p=location.pathname;
+ if(_lp.startsWith('/courses/')&&!p.startsWith('/courses/')) cleanup();
+ if(p.startsWith('/courses/')) _wasOnCourse=true;
+ _lp=p;
+},300);
+
+// 3. "← Home" Button — wird in patchMobileLayout verdrahtet
+
 function init(){
  var root=document.getElementById('gl-course-player');
  if(!root||!isMobile()||root.dataset.mobPatched)return;
  root.dataset.mobPatched='1';
+ _wasOnCourse=true;
  hideBubble();
  patchMobileLayout(root);
 }
@@ -135,8 +171,10 @@ function patchMobileLayout(root){
  setupComboButton(root);
  setupLandscape(root, main);
 
+ // Exit-Weg 3: "← Home" Button
  document.getElementById('glm-back')?.addEventListener('click',function(){
-  document.body.classList.remove('gl-immersive'); showBubble(); Router.navigate('/dashboard');
+  cleanup();
+  Router.navigate('/dashboard');
  });
  document.getElementById('glm-next')?.addEventListener('click',function(){
   if(activeIdx+1<videos.length) switchLesson(activeIdx+1);
@@ -229,6 +267,4 @@ function setupLandscape(root, main){
 function showBubble(){ document.querySelectorAll('[class*="bubble-agent"],[class*="ba-bubble"],[id="ba-bubble"]').forEach(function(el){ el.style.display=''; }); }
 function esc(s){return (s||'').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 setInterval(init,500);
-var _lp='';
-setInterval(function(){ var p=location.pathname; if(_lp.startsWith('/courses/')&&!p.startsWith('/courses/')){ showBubble(); document.body.classList.remove('gl-immersive'); } _lp=p; },500);
 })();
