@@ -1,7 +1,7 @@
 /**
- * agent-executor-ext.js v1.0
- * Erweitert den Agent Executor um neue Aktionen:
- * Lektionen, Webinare, Quizzes, Kurs-Status, Member-Mail
+ * agent-executor-ext.js v1.1
+ * v1.1: + build_business Action (Full Business Builder)
+ * Erweitert den Agent Executor um neue Aktionen.
  * Laedt NACH bubble-agent-executor.js
  */
 (function(){
@@ -17,12 +17,12 @@ var EXT_ACTIONS = {
     toggle_course_status: {icon:'&#128640;',label:'Kurs-Status aendern',color:'#22c55e',confirm:'Kurs-Status aendern?'},
     toggle_quiz_status:   {icon:'&#128161;',label:'Quiz-Status aendern',color:'#14b8a6',confirm:'Quiz-Status umschalten?'},
     send_member_mail:     {icon:'&#128231;',label:'Member anschreiben',color:'#3b82f6',confirm:'Nachricht senden?'},
+    build_business:       {icon:'&#128640;',label:'Komplettes Business erstellen',color:'#7c3aed',confirm:'Business Builder starten? Erstellt Kurs + Webinar + Funnel + Pages + Push + E-Mails (ca. 20 Credits)'},
 };
 
-/* Ext-Actions brauchen einen anderen Endpoint */
 var EXT_ACTION_NAMES = Object.keys(EXT_ACTIONS);
 
-/* ── Original executeAction patchen fuer ext-Endpoint ── */
+/* ── Click Handler fuer ext-Endpoint ── */
 document.addEventListener('click', function(e){
     var goBtn = e.target.closest('.ba-exec-go');
     if(!goBtn) return;
@@ -31,9 +31,12 @@ document.addEventListener('click', function(e){
 
     var data;
     try { data = JSON.parse(card.dataset.exec); } catch(_){ return; }
+
+    /* build_business → eigener Handler in execute-prompt.js */
+    if(data.action === 'build_business') return;
+
     if(EXT_ACTION_NAMES.indexOf(data.action) === -1) return;
 
-    /* Diesen Click abfangen — ext-Endpoint nutzen */
     e.stopImmediatePropagation();
     e.preventDefault();
 
@@ -50,29 +53,6 @@ document.addEventListener('click', function(e){
         });
 }, true);
 
-/* ── ACTION_META im Original-Parser erweitern ── */
-var origParse = window._agentExecutor.parseAndInject;
-window._agentExecutor.parseAndInject = function(html){
-    /* Ext-Actions ins globale META injizieren falls noetig */
-    return origParse(html);
-};
-
-/* ── Globales ACTION_META patchen (fuer renderCard) ── */
-var style = document.createElement('style');
-style.id = 'ba-exec-ext-css';
-style.textContent = '.ba-exec-card{animation:ba-exec-in .2s ease}' +
-    '@keyframes ba-exec-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}';
-document.head.appendChild(style);
-
-/* Preview-Builder fuer neue Aktionen erweitern */
-var _origBuildPreview = null;
-var obs = new MutationObserver(function(){
-    if(typeof BubbleAgent === 'undefined') return;
-    /* Warten bis Executor geladen ist, dann ACTION_META patchen */
-    var scripts = document.querySelectorAll('script');
-    Object.assign(window._agentExecutor, {EXT_ACTIONS: EXT_ACTIONS});
-});
-obs.observe(document.body, {childList:true, subtree:true});
-
-console.log('[ExecutorExt] v1.0 — +8 neue KI-Aktionen');
+window._agentExecutor.EXT_ACTIONS = EXT_ACTIONS;
+console.log('[ExecutorExt] v1.1 \u2014 +9 Aktionen inkl. Business Builder');
 })();
