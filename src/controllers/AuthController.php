@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Auth Controller v2.6
+ * glulando.de — Auth Controller v2.7
+ * v2.7: ReferralFraudService Hook bei Member-Registrierung
  * v2.6: bio-Feld in updateMe() + sanitizeUser()
  * v2.5: gender-Feld in updateMe() + sanitizeUser() + me()
  * v2.4: Referral-Tracking (gl_ref cookie)
@@ -14,6 +15,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MailService;
 use Glulando\Services\AutoresponderService;
+use Glulando\Services\ReferralFraudService;
 use Glulando\Helpers\ContractHelper;
 
 class AuthController
@@ -56,7 +58,7 @@ class AuthController
             [$webapp->tenant_id, strtolower(trim($input['email'])), $this->auth->hashPassword($input['password']), $name, $firstName, $lastName]
         );
 
-        $this->trackReferral($userId);
+        $this->trackReferral($userId, $webapp->id);
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, detected_via) VALUES (?, 'explorer', 'registration')", [$userId]);
         $this->db->insert("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, 10, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + 10", [$userId, $webapp->id]);
         $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at) VALUES (?, ?, 10, 'launch_bonus', 'Willkommens-Bonus: 10 Gratis-Credits', 10, NOW())", [$userId, $webapp->id]);
@@ -227,7 +229,7 @@ class AuthController
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, niche, detected_via) VALUES (?, 'business_builder', ?, 'registration')", [$userId, $niche]);
 
-        $this->trackReferral($userId);
+        $this->trackReferral($userId, $webappId);
 
         $signupCredits = 50;
         $setting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'signup_credits'");
@@ -325,7 +327,6 @@ class AuthController
         if (isset($input['avatar_url'])) { $updates[] = 'avatar_url = ?'; $values[] = $input['avatar_url']; }
         if (isset($input['dark_mode'])) { $updates[] = 'dark_mode = ?'; $values[] = $input['dark_mode'] ? 1 : 0; }
 
-        // v2.5: Gender-Update (male / female / diverse / '' = NULL)
         if (array_key_exists('gender', $input)) {
             $g = $input['gender'];
             if (in_array($g, ['male', 'female', 'diverse', '', null], true)) {
@@ -334,7 +335,6 @@ class AuthController
             }
         }
 
-        // v2.6: Bio-Update (max 500 Zeichen)
         if (array_key_exists('bio', $input)) {
             $bio = $input['bio'];
             $updates[] = 'bio = ?';
@@ -360,16 +360,32 @@ class AuthController
     // HELPERS
     // ═══════════════════════════════════════════════════════════
 
-    private function trackReferral(int $userId): void
+    /**
+     * v2.7: Referral-Tracking + ReferralFraudService für Member-Referral
+     */
+    private function trackReferral(int $userId, int $webappId): void
     {
         $promoCode = $_COOKIE['gl_ref'] ?? null;
         if (!$promoCode) return;
         try {
-            $affiliate = $this->db->query("SELECT id FROM affiliates WHERE promo_code = ? AND status = 'active'", [$promoCode]);
+            $affiliate = $this->db->query("SELECT id, webapp_id FROM affiliates WHERE promo_code = ? AND status = 'active'", [$promoCode]);
             if (empty($affiliate)) return;
+            $affiliateId = (int) $affiliate[0]->id;
+            $affWebappId = $affiliate[0]->webapp_id ? (int) $affiliate[0]->webapp_id : null;
             $ip = $_SERVER['REMOTE_ADDR'] ?? '';
-            $this->db->execute("UPDATE users SET referred_by_affiliate_id = ?, registration_ip = ? WHERE id = ?", [$affiliate[0]->id, $ip, $userId]);
+            $this->db->execute("UPDATE users SET referred_by_affiliate_id = ?, registration_ip = ? WHERE id = ?", [$affiliateId, $ip, $userId]);
             setcookie('gl_ref', '', time() - 3600, '/', '.glulando.de', true, true);
+
+            // v2.7: Member-Referral → Fraud-Check + pending_review (24h Verzögerung)
+            if ($affWebappId) {
+                try {
+                    $fraudService = new ReferralFraudService();
+                    $result = $fraudService->processJoinReferral($userId, $affiliateId, $affWebappId);
+                    error_log("[Referral] User #{$userId} via affiliate #{$affiliateId}: " . json_encode($result));
+                } catch (\Exception $e) {
+                    error_log("[Referral] Fraud check failed: " . $e->getMessage());
+                }
+            }
         } catch (\Exception $e) { error_log("Referral tracking failed for user {$userId}: " . $e->getMessage()); }
     }
 
@@ -382,7 +398,6 @@ class AuthController
         setcookie('gl_refresh', $token, ['expires' => time() + $cookieTtl, 'path' => $config['cookie']['path'], 'httponly' => $config['cookie']['httponly'], 'secure' => $config['cookie']['secure'], 'samesite' => $config['cookie']['samesite']]);
     }
 
-    // v2.6: bio-Feld in sanitizeUser
     private function sanitizeUser(object $user): array
     {
         return [
