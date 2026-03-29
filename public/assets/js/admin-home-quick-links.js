@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Home Quick Links Editor v1.3
- * v1.3: FIX — Kontinuierliche Kontrolle, verhindert dass andere Patches Buttons injizieren
- * v1.2: Keine Icons
+ * glulando — Admin Home Quick Links Editor v1.4
+ * v1.4: FIX — Content route /admin/content (nicht /admin/contentflow)
+ * v1.3: Kontinuierliche Kontrolle
  */
 (function(){
 
@@ -9,7 +9,7 @@ var ALL_LINKS = [
     {key:'courses',     label:'Kurs erstellen',    route:'/admin/courses'},
     {key:'members',     label:'Member einladen',   route:'/admin/members'},
     {key:'funnels',     label:'Funnel starten',    route:'/admin/funnels'},
-    {key:'content',     label:'Content planen',    route:'/admin/contentflow'},
+    {key:'content',     label:'Content planen',    route:'/admin/content'},
     {key:'booking',     label:'Termine',           route:'/admin/booking'},
     {key:'branding',    label:'Branding',          route:'/admin/branding'},
     {key:'analytics',   label:'Analytics',         route:'/admin/analytics'},
@@ -53,24 +53,15 @@ function renderQuickLinks(container){
     });
 }
 
-/* ═══ Kontinuierlicher Patch — pr\u00fcft IMMER ob Buttons korrekt sind ═══ */
 setInterval(function(){
     if(location.pathname !== '/admin/home') return;
     var qa = document.querySelector('#ask-quick .ask-qa');
     if(!qa) return;
-
     var selected = getSelected();
     var currentKeys = [];
     qa.querySelectorAll('.ask-qab').forEach(function(btn){ currentKeys.push(btn.dataset.qlKey || ''); });
-
-    // Pr\u00fcfen ob die Buttons mit der Auswahl \u00fcbereinstimmen
     var match = currentKeys.length === selected.length && selected.every(function(k, i){ return currentKeys[i] === k; });
-
-    if(!match){
-        renderQuickLinks(qa);
-    }
-
-    // Edit-Button sicherstellen
+    if(!match) renderQuickLinks(qa);
     var header = document.querySelector('#ask-quick .ask-bh');
     if(header && !header.querySelector('.ql-edit-btn')){
         var btn = document.createElement('button');
@@ -81,7 +72,6 @@ setInterval(function(){
     }
 }, 600);
 
-/* ═══ Editor Modal ═══ */
 function openEditor(){
     if(document.getElementById('ql-editor-overlay')) return;
     var selected = getSelected();
@@ -90,22 +80,15 @@ function openEditor(){
     ov.className = 'ql-overlay';
     ov.innerHTML =
         '<div class="ql-modal">' +
-            '<div class="ql-header">' +
-                '<h3>Schnellaktionen anpassen</h3>' +
-                '<button class="ql-close" id="ql-close">&times;</button>' +
-            '</div>' +
+            '<div class="ql-header"><h3>Schnellaktionen anpassen</h3><button class="ql-close" id="ql-close">&times;</button></div>' +
             '<p class="ql-hint">W\u00e4hle bis zu 8 Links. Ziehe zum Sortieren.</p>' +
             '<div class="ql-selected" id="ql-sel"></div>' +
             '<div class="ql-divider"></div>' +
             '<p class="ql-hint" style="margin-top:8px">Verf\u00fcgbar:</p>' +
             '<div class="ql-available" id="ql-avail"></div>' +
-            '<div class="ql-footer">' +
-                '<button class="ql-btn ql-btn-reset" id="ql-reset">Zur\u00fccksetzen</button>' +
-                '<button class="ql-btn ql-btn-save" id="ql-save">Speichern</button>' +
-            '</div>' +
+            '<div class="ql-footer"><button class="ql-btn ql-btn-reset" id="ql-reset">Zur\u00fccksetzen</button><button class="ql-btn ql-btn-save" id="ql-save">Speichern</button></div>' +
         '</div>';
     document.body.appendChild(ov);
-
     var currentSel = selected.slice();
 
     function render(){
@@ -113,55 +96,26 @@ function openEditor(){
         selEl.innerHTML = currentSel.length ? currentSel.map(function(key, i){
             var link = ALL_LINKS.find(function(l){ return l.key === key; });
             if(!link) return '';
-            return '<div class="ql-chip ql-chip-active" draggable="true" data-key="' + key + '" data-idx="' + i + '">' +
-                '<span class="ql-chip-label">' + link.label + '</span>' +
-                '<button class="ql-chip-rm" data-key="' + key + '">&times;</button>' +
-            '</div>';
+            return '<div class="ql-chip ql-chip-active" draggable="true" data-key="' + key + '" data-idx="' + i + '"><span class="ql-chip-label">' + link.label + '</span><button class="ql-chip-rm" data-key="' + key + '">&times;</button></div>';
         }).join('') : '<div class="ql-empty">Noch keine Links ausgew\u00e4hlt</div>';
 
         var availEl = document.getElementById('ql-avail');
         availEl.innerHTML = ALL_LINKS.filter(function(l){ return currentSel.indexOf(l.key) === -1; }).map(function(link){
-            return '<div class="ql-chip ql-chip-avail" data-key="' + link.key + '">' +
-                '<span class="ql-chip-label">' + link.label + '</span>' +
-                '<span class="ql-chip-add">+</span>' +
-            '</div>';
+            return '<div class="ql-chip ql-chip-avail" data-key="' + link.key + '"><span class="ql-chip-label">' + link.label + '</span><span class="ql-chip-add">+</span></div>';
         }).join('');
 
         selEl.querySelectorAll('.ql-chip-rm').forEach(function(btn){
-            btn.addEventListener('click', function(e){
-                e.stopPropagation();
-                currentSel = currentSel.filter(function(k){ return k !== btn.dataset.key; });
-                render();
-            });
+            btn.addEventListener('click', function(e){ e.stopPropagation(); currentSel = currentSel.filter(function(k){ return k !== btn.dataset.key; }); render(); });
         });
         availEl.querySelectorAll('.ql-chip-avail').forEach(function(chip){
-            chip.addEventListener('click', function(){
-                if(currentSel.length >= 8){ Toast.error('Max 8 Links'); return; }
-                currentSel.push(chip.dataset.key);
-                render();
-            });
+            chip.addEventListener('click', function(){ if(currentSel.length >= 8){ Toast.error('Max 8 Links'); return; } currentSel.push(chip.dataset.key); render(); });
         });
-        bindDragSort(selEl);
-    }
-
-    function bindDragSort(container){
         var dragIdx = null;
-        container.querySelectorAll('.ql-chip-active').forEach(function(chip){
-            chip.addEventListener('dragstart', function(e){
-                dragIdx = parseInt(chip.dataset.idx);
-                chip.classList.add('ql-dragging');
-                e.dataTransfer.effectAllowed = 'move';
-            });
+        selEl.querySelectorAll('.ql-chip-active').forEach(function(chip){
+            chip.addEventListener('dragstart', function(e){ dragIdx = parseInt(chip.dataset.idx); chip.classList.add('ql-dragging'); e.dataTransfer.effectAllowed = 'move'; });
             chip.addEventListener('dragend', function(){ chip.classList.remove('ql-dragging'); dragIdx = null; });
             chip.addEventListener('dragover', function(e){ e.preventDefault(); });
-            chip.addEventListener('drop', function(e){
-                e.preventDefault();
-                var dropIdx = parseInt(chip.dataset.idx);
-                if(dragIdx === null || dragIdx === dropIdx) return;
-                var item = currentSel.splice(dragIdx, 1)[0];
-                currentSel.splice(dropIdx, 0, item);
-                render();
-            });
+            chip.addEventListener('drop', function(e){ e.preventDefault(); var dropIdx = parseInt(chip.dataset.idx); if(dragIdx === null || dragIdx === dropIdx) return; var item = currentSel.splice(dragIdx, 1)[0]; currentSel.splice(dropIdx, 0, item); render(); });
         });
     }
 
@@ -170,9 +124,7 @@ function openEditor(){
     ov.addEventListener('click', function(e){ if(e.target === ov) ov.remove(); });
     ov.querySelector('#ql-reset').addEventListener('click', function(){ currentSel = DEFAULTS.slice(); render(); });
     ov.querySelector('#ql-save').addEventListener('click', function(){
-        setSelected(currentSel);
-        ov.remove();
-        // Sofort neu rendern
+        setSelected(currentSel); ov.remove();
         var qa = document.querySelector('#ask-quick .ask-qa');
         if(qa) renderQuickLinks(qa);
         Toast.success('Schnellaktionen gespeichert!');
@@ -196,26 +148,19 @@ st.textContent = [
     '.ql-chip{display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;transition:all .15s;user-select:none;-webkit-user-select:none}',
     '.ql-chip-active{background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe}',
     '.ql-chip-active:hover{background:#e0e7ff}',
-    '.ql-chip-active[draggable]{cursor:grab}',
-    '.ql-chip-active[draggable]:active{cursor:grabbing}',
+    '.ql-chip-active[draggable]{cursor:grab}.ql-chip-active[draggable]:active{cursor:grabbing}',
     '.ql-dragging{opacity:.4;transform:scale(.95)}',
     '.ql-chip-avail{background:#f8fafc;color:#475569;border:1px dashed #cbd5e1}',
     '.ql-chip-avail:hover{background:#f1f5f9;border-color:#94a3b8}',
     '.ql-chip-label{white-space:nowrap}',
-    '.ql-chip-rm{background:none;border:none;color:#ef4444;font-size:16px;cursor:pointer;padding:0 0 0 4px;line-height:1;opacity:.6}',
-    '.ql-chip-rm:hover{opacity:1}',
+    '.ql-chip-rm{background:none;border:none;color:#ef4444;font-size:16px;cursor:pointer;padding:0 0 0 4px;line-height:1;opacity:.6}.ql-chip-rm:hover{opacity:1}',
     '.ql-chip-add{color:#22c55e;font-weight:700;font-size:16px;margin-left:auto}',
     '.ql-empty{font-size:13px;color:#94a3b8;padding:12px 0;text-align:center;width:100%}',
     '.ql-footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid #f1f5f9}',
     '.ql-btn{padding:8px 18px;border-radius:8px;border:none;font-size:13px;font-weight:600;cursor:pointer;transition:all .15s}',
     '.ql-btn-save{background:#4f46e5;color:#fff}.ql-btn-save:hover{background:#4338ca}',
     '.ql-btn-reset{background:#f1f5f9;color:#64748b}.ql-btn-reset:hover{background:#e2e8f0}',
-    '@media(max-width:640px){',
-    '  .ql-modal{max-width:100%;border-radius:14px;margin:8px}',
-    '  .ql-chip{padding:7px 10px;font-size:12px}',
-    '  .ql-header{padding:14px 16px}.ql-selected,.ql-available{padding:8px 16px}',
-    '  .ql-footer{padding:10px 16px}',
-    '}'
+    '@media(max-width:640px){.ql-modal{max-width:100%;border-radius:14px;margin:8px}.ql-chip{padding:7px 10px;font-size:12px}.ql-header{padding:14px 16px}.ql-selected,.ql-available{padding:8px 16px}.ql-footer{padding:10px 16px}}'
 ].join('\n');
 if(document.getElementById('ql-css')) document.getElementById('ql-css').remove();
 document.head.appendChild(st);
