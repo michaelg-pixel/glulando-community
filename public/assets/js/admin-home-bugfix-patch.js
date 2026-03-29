@@ -1,16 +1,15 @@
 /**
- * admin-home-bugfix-patch.js v2.2 — Unified Fix
- * v2.2: FIX-2 CRITICAL — cloneNode Endlosschleife behoben!
- *       Guard nutzt jetzt data-attribute statt JS property
- *       (cloneNode kopiert data-attributes, NICHT JS properties)
+ * admin-home-bugfix-patch.js v3.0 — Unified Fix
+ * v3.0: FIX-2 REWRITE — kein cloneNode mehr!
+ *       Capture-Phase Listener statt Button-Austausch.
+ *       Behebt: Event-Verlust fuer Bild-Upload + andere Listener.
  *
- * FIX-1: Revenue = purchase_30d via API intercept (no extra API call)
- * FIX-2: Unified voice (single SpeechRecognition, replaces fake recording)
- * FIX-3: body.ah-active via Router/popstate (replaces setInterval 100ms)
- * FIX-4: Community-Switch double-dispatch removed (was capture handler)
+ * FIX-1: Revenue = purchase_30d via API intercept
+ * FIX-2: Unified voice (capture-phase, kein cloneNode)
+ * FIX-3: body.ah-active via Router/popstate
  * FIX-5: Stats + sidebar credits refresh after community switch
  * FIX-6: AutoPost real status from /admin/community-autopost/config
- * 20260328-v004
+ * 20260329-v001
  */
 (function(){
 'use strict';
@@ -80,9 +79,9 @@ syncAhActive();
 })();
 
 /* ══════════════════════════════════════════
-   FIX-2: Unified Voice Recording
-   v2.2: Guard via data-voice-patched Attribut
-         cloneNode kopiert data-attributes → kein Loop
+   FIX-2: Unified Voice — Capture-Phase
+   v3.0: KEIN cloneNode — andere Listener bleiben erhalten!
+         Bild-Upload-Hook von vision-voice.js ueberlebt.
    ══════════════════════════════════════════ */
 (function(){
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -92,49 +91,30 @@ syncAhActive();
         if(location.pathname !== '/admin/home') return;
         var snd = document.getElementById('ah-send');
         var inp = document.getElementById('ah-input');
-        /* v2.2: data-attribute Guard — ueberlebt cloneNode */
         if(!snd || !inp || snd.dataset.voicePatched) return;
         snd.dataset.voicePatched = '1';
 
-        var newSnd = snd.cloneNode(true);
-        snd.parentNode.replaceChild(newSnd, snd);
-
-        inp.addEventListener('input', function(){ toggleIcon(newSnd, inp); });
-        inp.addEventListener('keydown', function(e){
-            if(e.key === 'Enter'){
-                var v = inp.value.trim();
-                if(v) doSend(v, inp);
+        /** Capture-Phase: feuert VOR admin-home.js Bubble-Listener */
+        snd.addEventListener('click', function(e){
+            /* Aufnahme laeuft → stoppen, Bubble-Handler blockieren */
+            if(activeRec){
+                e.stopImmediatePropagation();
+                e.preventDefault();
+                stopVoice();
+                return;
             }
-        });
+            /* Text vorhanden → durchlassen, admin-home.js sendet */
+            if(inp.value.trim()) return;
 
-        newSnd.addEventListener('click', function(e){
-            e.preventDefault(); e.stopPropagation();
-            if(activeRec){ stopVoice(); return; }
-            var v = inp.value.trim();
-            if(v){ doSend(v, inp); toggleIcon(newSnd, inp); return; }
+            /* Kein Text → Voice starten, fake startRec() blockieren */
+            e.stopImmediatePropagation();
+            e.preventDefault();
             if(!SR){
                 if(typeof Toast !== 'undefined') Toast.error('Spracherkennung nicht verf\u00fcgbar');
                 return;
             }
-            startVoice(newSnd, inp);
-        });
-        toggleIcon(newSnd, inp);
-    }
-
-    function doSend(text, inp){
-        if(!inp) return;
-        inp.value = text;
-        inp.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
-    }
-
-    function toggleIcon(btn, inp){
-        if(!btn || !inp) return;
-        var has = inp.value.trim().length > 0;
-        var si = btn.querySelector('.ask-ico-send');
-        var mi = btn.querySelector('.ask-ico-mic');
-        if(si) si.style.display = has ? 'block' : 'none';
-        if(mi) mi.style.display = has ? 'none' : 'block';
-        btn.classList.toggle('mic-mode', !has);
+            startVoice(snd, inp);
+        }, true); /* true = capture phase! */
     }
 
     function startVoice(btn, inp){
@@ -160,7 +140,10 @@ syncAhActive();
         activeRec.onend = function(){
             var text = (finalText || (inp ? inp.value : '')).trim();
             resetBtn(btn, inp);
-            if(text) doSend(text, inp);
+            if(text){
+                inp.value = text;
+                inp.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+            }
         };
         activeRec.onerror = function(e){
             resetBtn(btn, inp);
@@ -180,7 +163,7 @@ syncAhActive();
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ask-ico-send"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>'
           + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ask-ico-mic" style="display:none"><rect x="9" y="1" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>';
         if(inp) inp.placeholder = 'Nachricht oder Sprachbefehl...';
-        toggleIcon(btn, inp);
+        /* Icon-State sync — admin-home updateSendBtn() uebernimmt */
     }
 
     /* DOM-Watch: patchen wenn Send-Button erscheint */
