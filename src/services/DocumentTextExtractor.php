@@ -1,14 +1,10 @@
 <?php
 /**
- * DocumentTextExtractor v1.0
- * Extrahiert Text aus verschiedenen Dokumentformaten:
- * - PDF (pdftotext, Fallback: Vision-Analyse fuer Bild-PDFs)
- * - PPTX (ZipArchive + XML-Parsing)
- * - DOCX (ZipArchive + XML-Parsing)
- * - TXT/MD/CSV (direkt lesen)
- *
- * Bei Bild-basierten Dokumenten (gescannte PDFs, PPTX mit nur Bildern)
- * wird automatisch Vision-Analyse als Fallback genutzt.
+ * DocumentTextExtractor v1.1
+ * v1.1: + JPG/PNG/WebP/GIF via Vision-Analyse (Gemini/GPT-4o)
+ * Extrahiert Text aus allen Formaten:
+ * - PDF, PPTX, DOCX, TXT/MD/CSV (wie v1.0)
+ * - JPG/PNG/WebP/GIF → Vision-Analyse → strukturierter Text
  */
 
 namespace Glulando\Services;
@@ -16,10 +12,9 @@ namespace Glulando\Services;
 class DocumentTextExtractor
 {
     /**
-     * Text aus beliebigem Dokument extrahieren
-     * @return array{text: string, method: string, slides?: int}
+     * Text aus beliebigem Dokument/Bild extrahieren
      */
-    public static function extract(string $filePath, int $wid = 0): array
+    public static function extract(string $filePath, int $wid = 0, string $purpose = 'general'): array
     {
         $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
 
@@ -28,169 +23,150 @@ class DocumentTextExtractor
             'pptx' => self::extractPptx($filePath),
             'docx' => self::extractDocx($filePath),
             'txt', 'md', 'csv', 'json' => self::extractPlainText($filePath),
-            default => throw new \RuntimeException("Dateityp .{$ext} nicht unterstuetzt. Erlaubt: PDF, PPTX, DOCX, TXT"),
+            'jpg', 'jpeg', 'png', 'webp', 'gif' => self::extractImage($filePath, $wid, $purpose),
+            default => throw new \RuntimeException("Dateityp .{$ext} nicht unterstuetzt."),
         };
     }
 
     /**
-     * PDF: pdftotext → Fallback Vision fuer Bild-PDFs
+     * Bild: Vision-Analyse → strukturierter Text
      */
+    private static function extractImage(string $fp, int $wid, string $purpose): array
+    {
+        if (!file_exists($fp)) throw new \RuntimeException("Datei nicht gefunden");
+        if ($wid <= 0) throw new \RuntimeException("Vision-Analyse benoetigt webapp_id");
+
+        $base64 = base64_encode(file_get_contents($fp));
+        $ext = strtolower(pathinfo($fp, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            default => 'image/png',
+        };
+
+        // RagVisionBridge hat die spezialisierten Prompts
+        $bridge = new RagVisionBridge();
+        $prompt = self::imagePrompt($purpose);
+
+        $vision = new VisionAnalysisService();
+        $result = $vision->analyze($wid, $base64, $mime, $prompt['user'], $prompt['system']);
+        $text = $result['text'] ?? '';
+
+        if (empty(trim($text))) {
+            throw new \RuntimeException("Bild-Analyse lieferte keinen verwertbaren Text.");
+        }
+
+        return ['text' => $text, 'method' => 'vision_analysis', 'model' => $result['model'] ?? ''];
+    }
+
+    private static function imagePrompt(string $purpose): array
+    {
+        $system = match ($purpose) {
+            'salespage_example' =>
+                "Du analysierst einen Screenshot einer Verkaufsseite. Extrahiere: "
+                . "Headline-Stil, CTA-Texte, Seitenaufbau, Preisdarstellung, Trust-Elemente, Farbschema. Deutsch, ausfuehrlich.",
+            'course_slide' =>
+                "Du analysierst einen Kurs-Slide. Extrahiere: "
+                . "Hauptthema, Kernaussagen, Fakten, Gliederung, Fachbegriffe. Deutsch, strukturiert.",
+            'funnel_screenshot' =>
+                "Du analysierst einen Funnel-Screenshot. Extrahiere: "
+                . "Funnel-Typ, Steps, Conversion-Elemente, CTAs. Deutsch.",
+            'landing_page' =>
+                "Du analysierst eine Landing Page. Extrahiere: "
+                . "Above-the-fold, Seitenstruktur, Texte, Design, Conversion-Optimierungen. Deutsch.",
+            default =>
+                "Analysiere dieses Bild ausfuehrlich. Extrahiere alle Texte, Strukturen und visuellen Elemente. Deutsch.",
+        };
+        $user = "Analysiere dieses Bild und extrahiere den kompletten Inhalt.";
+        return ['system' => $system, 'user' => $user];
+    }
+
+    // ── PDF ──
+
     private static function extractPdf(string $fp, int $wid): array
     {
         if (!file_exists($fp)) throw new \RuntimeException("Datei nicht gefunden");
-
-        // 1. pdftotext versuchen
-        $text = shell_exec("pdftotext -enc UTF-8 " . escapeshellarg($fp) . " - 2>&1") ?: '';
-        $text = trim($text);
-
-        // Genuegend Text? → fertig
-        if (mb_strlen($text) >= 100) {
-            return ['text' => $text, 'method' => 'pdftotext'];
-        }
-
-        // 2. Zu wenig Text = wahrscheinlich Bild-PDF (gescannt oder PPT-Export)
-        // Vision-Analyse als Fallback (erste 5 Seiten)
+        $text = trim(shell_exec("pdftotext -enc UTF-8 " . escapeshellarg($fp) . " - 2>&1") ?: '');
+        if (mb_strlen($text) >= 100) return ['text' => $text, 'method' => 'pdftotext'];
         if ($wid > 0) {
-            $visionText = self::pdfToVision($fp, $wid);
-            if (!empty($visionText)) {
-                return ['text' => $visionText, 'method' => 'vision_analysis'];
-            }
+            $vt = self::pdfToVision($fp, $wid);
+            if (!empty($vt)) return ['text' => $vt, 'method' => 'vision_analysis'];
         }
-
-        // 3. Auch Vision hat nichts → das was wir haben
         if (!empty($text)) return ['text' => $text, 'method' => 'pdftotext_partial'];
-        throw new \RuntimeException("PDF enthaelt keinen extrahierbaren Text (auch nicht als Bild).");
+        throw new \RuntimeException("PDF enthaelt keinen extrahierbaren Text.");
     }
 
-    /**
-     * PDF-Seiten als Bilder rendern und per Vision analysieren
-     */
     private static function pdfToVision(string $fp, int $wid): string
     {
         $tmpDir = sys_get_temp_dir() . '/rag_pdf_' . uniqid();
         @mkdir($tmpDir, 0755, true);
         $texts = [];
-
         try {
-            // pdftoppm: PDF → PNG (max 5 Seiten, 150dpi fuer Speed)
-            exec(sprintf(
-                'pdftoppm -png -r 150 -l 5 %s %s/slide 2>&1',
-                escapeshellarg($fp), escapeshellarg($tmpDir)
-            ), $output, $code);
-
+            exec(sprintf('pdftoppm -png -r 150 -l 5 %s %s/slide 2>&1', escapeshellarg($fp), escapeshellarg($tmpDir)), $output, $code);
             if ($code !== 0) return '';
-
-            $images = glob("{$tmpDir}/slide-*.png");
-            sort($images);
-
+            $images = glob("{$tmpDir}/slide-*.png"); sort($images);
             $vision = new VisionAnalysisService();
             foreach (array_slice($images, 0, 5) as $i => $imgPath) {
-                $base64 = base64_encode(file_get_contents($imgPath));
                 try {
-                    $result = $vision->analyze($wid, $base64, 'image/png',
-                        "Extrahiere ALLEN Text und Inhalt von Slide " . ($i + 1) . ". Deutsch.",
-                        "Du analysierst eine Praesentationsfolie/Dokumentseite. Extrahiere den kompletten Textinhalt, alle Aufzaehlungen, Ueberschriften, Zahlen und Fakten. Strukturiere den Output logisch."
-                    );
-                    if (!empty($result['text'])) {
-                        $texts[] = "--- Seite " . ($i + 1) . " ---\n" . $result['text'];
-                    }
-                } catch (\Throwable $e) {
-                    error_log("PDF Vision Seite " . ($i + 1) . ": " . $e->getMessage());
-                }
+                    $r = $vision->analyze($wid, base64_encode(file_get_contents($imgPath)), 'image/png',
+                        "Extrahiere ALLEN Text von Seite " . ($i + 1) . ". Deutsch.",
+                        "Extrahiere den kompletten Textinhalt dieser Dokumentseite. Alle Ueberschriften, Aufzaehlungen, Zahlen.");
+                    if (!empty($r['text'])) $texts[] = "--- Seite " . ($i + 1) . " ---\n" . $r['text'];
+                } catch (\Throwable $e) {}
             }
-        } finally {
-            // Cleanup
-            array_map('unlink', glob("{$tmpDir}/*"));
-            @rmdir($tmpDir);
-        }
-
+        } finally { array_map('unlink', glob("{$tmpDir}/*") ?: []); @rmdir($tmpDir); }
         return implode("\n\n", $texts);
     }
 
-    /**
-     * PPTX: ZipArchive → slide XML → Text extrahieren
-     */
+    // ── PPTX ──
+
     private static function extractPptx(string $fp): array
     {
         if (!file_exists($fp)) throw new \RuntimeException("Datei nicht gefunden");
-        if (!class_exists('ZipArchive')) throw new \RuntimeException("ZipArchive PHP-Extension nicht installiert");
-
         $zip = new \ZipArchive();
         if ($zip->open($fp) !== true) throw new \RuntimeException("PPTX konnte nicht geoeffnet werden");
-
         $slides = [];
-        $slideTexts = [];
-
-        // Alle Slide-Dateien finden
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $name = $zip->getNameIndex($i);
-            if (preg_match('/^ppt\/slides\/slide(\d+)\.xml$/', $name, $m)) {
-                $slides[(int)$m[1]] = $name;
-            }
+            if (preg_match('/^ppt\/slides\/slide(\d+)\.xml$/', $name, $m)) $slides[(int)$m[1]] = $name;
         }
         ksort($slides);
+        if (empty($slides)) { $zip->close(); throw new \RuntimeException("Keine Slides gefunden"); }
 
-        if (empty($slides)) {
-            $zip->close();
-            throw new \RuntimeException("Keine Slides in PPTX gefunden");
+        $slideTexts = [];
+        foreach ($slides as $num => $path) {
+            $xml = $zip->getFromName($path); if (!$xml) continue;
+            $t = self::extractTextFromXml($xml);
+            if (!empty(trim($t))) $slideTexts[] = "--- Slide {$num} ---\n{$t}";
         }
-
-        foreach ($slides as $num => $slidePath) {
-            $xml = $zip->getFromName($slidePath);
-            if (!$xml) continue;
-
-            $text = self::extractTextFromXml($xml);
-            if (!empty(trim($text))) {
-                $slideTexts[] = "--- Slide {$num} ---\n{$text}";
-            }
+        foreach ($slides as $num => $path) {
+            $notesXml = $zip->getFromName(str_replace('slides/slide', 'notesSlides/notesSlide', $path));
+            if ($notesXml) { $nt = self::extractTextFromXml($notesXml); if (!empty(trim($nt))) $slideTexts[] = "--- Notizen Slide {$num} ---\n{$nt}"; }
         }
-
-        // Speaker Notes extrahieren
-        foreach ($slides as $num => $slidePath) {
-            $notesPath = str_replace('slides/slide', 'notesSlides/notesSlide', $slidePath);
-            $notesXml = $zip->getFromName($notesPath);
-            if ($notesXml) {
-                $notesText = self::extractTextFromXml($notesXml);
-                if (!empty(trim($notesText))) {
-                    $slideTexts[] = "--- Notizen Slide {$num} ---\n{$notesText}";
-                }
-            }
-        }
-
         $zip->close();
-
         $fullText = implode("\n\n", $slideTexts);
-        if (empty(trim($fullText))) {
-            throw new \RuntimeException("PPTX enthaelt keinen extrahierbaren Text (nur Bilder?).");
-        }
-
+        if (empty(trim($fullText))) throw new \RuntimeException("PPTX enthaelt keinen Text.");
         return ['text' => $fullText, 'method' => 'pptx_xml', 'slides' => count($slides)];
     }
 
-    /**
-     * DOCX: ZipArchive → document.xml → Text extrahieren
-     */
+    // ── DOCX ──
+
     private static function extractDocx(string $fp): array
     {
         if (!file_exists($fp)) throw new \RuntimeException("Datei nicht gefunden");
-
         $zip = new \ZipArchive();
         if ($zip->open($fp) !== true) throw new \RuntimeException("DOCX konnte nicht geoeffnet werden");
-
-        $xml = $zip->getFromName('word/document.xml');
-        $zip->close();
-
-        if (!$xml) throw new \RuntimeException("Kein document.xml in DOCX gefunden");
-
+        $xml = $zip->getFromName('word/document.xml'); $zip->close();
+        if (!$xml) throw new \RuntimeException("Kein document.xml gefunden");
         $text = self::extractTextFromXml($xml);
         if (empty(trim($text))) throw new \RuntimeException("DOCX enthaelt keinen Text");
-
         return ['text' => $text, 'method' => 'docx_xml'];
     }
 
-    /**
-     * Plaintext-Dateien direkt lesen
-     */
+    // ── Plaintext ──
+
     private static function extractPlainText(string $fp): array
     {
         $text = file_get_contents($fp);
@@ -198,68 +174,45 @@ class DocumentTextExtractor
         return ['text' => $text, 'method' => 'plaintext'];
     }
 
-    /**
-     * Text aus Office-XML extrahieren (OOXML: pptx, docx)
-     * Liest alle <a:t> und <w:t> Elemente
-     */
+    // ── XML Parser ──
+
     private static function extractTextFromXml(string $xml): string
     {
-        // XML-Namespace-Probleme umgehen
         $xml = preg_replace('/xmlns[^=]*="[^"]*"/', '', $xml);
         $xml = preg_replace('/<[a-zA-Z0-9]+:/', '<', $xml);
         $xml = preg_replace('/<\/[a-zA-Z0-9]+:/', '</', $xml);
-
         libxml_use_internal_errors(true);
-        $doc = new \DOMDocument();
-        $doc->loadXML($xml);
-        libxml_clear_errors();
-
-        $texts = [];
-        $currentParagraph = '';
-
-        // Alle <t> Elemente (Text-Runs in OOXML)
-        $nodes = $doc->getElementsByTagName('t');
-        $prevParent = null;
-
-        foreach ($nodes as $node) {
-            $parent = $node->parentNode?->parentNode; // r → p
-
-            // Neuer Paragraph?
-            if ($parent !== $prevParent && !empty($currentParagraph)) {
-                $texts[] = trim($currentParagraph);
-                $currentParagraph = '';
-            }
-            $prevParent = $parent;
-
-            $currentParagraph .= $node->textContent;
+        $doc = new \DOMDocument(); $doc->loadXML($xml); libxml_clear_errors();
+        $texts = []; $cur = ''; $prev = null;
+        foreach ($doc->getElementsByTagName('t') as $node) {
+            $parent = $node->parentNode?->parentNode;
+            if ($parent !== $prev && !empty($cur)) { $texts[] = trim($cur); $cur = ''; }
+            $prev = $parent; $cur .= $node->textContent;
         }
-        if (!empty(trim($currentParagraph))) {
-            $texts[] = trim($currentParagraph);
-        }
-
+        if (!empty(trim($cur))) $texts[] = trim($cur);
         return implode("\n", array_filter($texts, fn($t) => !empty(trim($t))));
     }
 
-    /**
-     * Erlaubte Dateitypen fuer RAG-Import
-     */
+    // ── Erlaubte Formate ──
+
     public static function allowedExtensions(): array
     {
-        return ['pdf', 'pptx', 'docx', 'txt', 'md', 'csv'];
+        return ['pdf', 'pptx', 'docx', 'txt', 'md', 'csv', 'jpg', 'jpeg', 'png', 'webp', 'gif'];
     }
 
-    /**
-     * MIME-Type Validierung
-     */
     public static function allowedMimeTypes(): array
     {
         return [
             'application/pdf',
-            'application/vnd.openxmlformats-officedocument.presentationml.presentation', // pptx
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // docx
-            'text/plain',
-            'text/markdown',
-            'text/csv',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'text/plain', 'text/markdown', 'text/csv',
+            'image/jpeg', 'image/png', 'image/webp', 'image/gif',
         ];
+    }
+
+    public static function isImage(string $ext): bool
+    {
+        return in_array(strtolower($ext), ['jpg', 'jpeg', 'png', 'webp', 'gif']);
     }
 }
