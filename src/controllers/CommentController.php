@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Comment Controller v1.7
+ * glulando.de — Comment Controller v1.8
+ * v1.8: Bump last_activity_at auf Post bei neuem Kommentar (Feed-Sortierung)
  * v1.7: CommentNotificationService — push + in-app for post/comment authors
- * v1.6: Skip AI auto-reply for chat room posts (groups)
  */
 
 namespace Glulando\Controllers;
@@ -19,7 +19,6 @@ class CommentController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** POST /api/v1/posts/{id}/comments */
     public function create(array $params): void
     {
         $user = $this->getAuthUser();
@@ -45,53 +44,36 @@ class CommentController
             if (!$parentExists) { Response::error('Eltern-Kommentar nicht gefunden.', 404); }
         }
 
-        // v1.4: Duplikat-Check
         if (!empty($content)) {
-            $dup = $this->db->queryOne(
-                "SELECT id FROM comments WHERE post_id = ? AND user_id = ? AND content = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 SECOND) LIMIT 1",
-                [$postId, $user->sub, $content]
-            );
+            $dup = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND user_id = ? AND content = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 SECOND) LIMIT 1", [$postId, $user->sub, $content]);
             if ($dup) {
-                $comment = $this->db->queryOne(
-                    "SELECT c.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
-                     FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id = ?", [$dup->id]
-                );
+                $comment = $this->db->queryOne("SELECT c.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id = ?", [$dup->id]);
                 Response::success(['comment' => $this->formatComment($comment, $user->sub), 'ai_queued' => false, 'duplicate' => true], 'Kommentar bereits vorhanden', 200);
                 return;
             }
         }
 
-        $commentId = $this->db->insert(
-            "INSERT INTO comments (post_id, user_id, parent_id, content, media_url, media_type, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())",
-            [$postId, $user->sub, $parentId, $content ?: '', $mediaUrl, $mediaType]
-        );
-        $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$postId]);
+        $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, media_url, media_type, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())", [$postId, $user->sub, $parentId, $content ?: '', $mediaUrl, $mediaType]);
+        // v1.8: comments_count + last_activity_at bumpen
+        $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$postId]);
 
-        // v1.7: Notify post author + parent comment author
         try {
             $userName = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$user->sub]);
             (new CommentNotificationService())->notify($postId, $commentId, $userName->name ?? 'Jemand', (int)$user->sub);
         } catch (\Throwable $e) { error_log("CommentCtrl notify: " . $e->getMessage()); }
 
-        // v1.6: Skip AI for chat room posts
         $aiQueued = false;
         if (!$post->chat_room_id) {
             $aiQueued = $this->queueAutoReply($webapp->id, $postId, $commentId, (int)$user->sub, $content, $post->space_id);
         }
 
-        $comment = $this->db->queryOne(
-            "SELECT c.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role
-             FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id = ?", [$commentId]
-        );
-
+        $comment = $this->db->queryOne("SELECT c.*, u.name as author_name, u.avatar_url as author_avatar, u.role as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id = ?", [$commentId]);
         Response::success(['comment' => $this->formatComment($comment, $user->sub), 'ai_queued' => $aiQueued], 'Kommentar erstellt', 201);
     }
 
-    /** PATCH /api/v1/comments/{id} */
     public function update(array $params): void
     { $user = $this->getAuthUser(); $input = $this->getJsonInput(); $commentId = (int) ($params['id'] ?? 0); $comment = $this->db->queryOne("SELECT id, user_id FROM comments WHERE id = ?", [$commentId]); if (!$comment) { Response::error('Kommentar nicht gefunden.', 404); } if ((int) $comment->user_id !== (int) $user->sub) { Response::error('Nur eigene Kommentare.', 403); } $content = trim($input['content'] ?? ''); if (empty($content)) { Response::error('Kommentar darf nicht leer sein.', 422); } if (mb_strlen($content) > self::MAX_COMMENT_LENGTH) { Response::error('Max ' . self::MAX_COMMENT_LENGTH . ' Zeichen.', 422); } $this->db->execute("UPDATE comments SET content = ? WHERE id = ?", [$content, $commentId]); Response::success(null, 'Kommentar aktualisiert.'); }
 
-    /** DELETE /api/v1/comments/{id} */
     public function delete(array $params): void
     { $user = $this->getAuthUser(); $commentId = (int) ($params['id'] ?? 0); $comment = $this->db->queryOne("SELECT id, user_id, post_id FROM comments WHERE id = ?", [$commentId]); if (!$comment) { Response::error('Kommentar nicht gefunden.', 404); } $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]); $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']); if ((int) $comment->user_id !== (int) $user->sub && !$isAdmin) { Response::error('Keine Berechtigung.', 403); } $childCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comments WHERE parent_id = ?", [$commentId]); $this->db->execute("DELETE FROM comments WHERE parent_id = ?", [$commentId]); $this->db->execute("DELETE FROM comments WHERE id = ?", [$commentId]); $totalDeleted = 1 + (int) ($childCount->cnt ?? 0); $this->db->execute("UPDATE posts SET comments_count = GREATEST(comments_count - ?, 0) WHERE id = ?", [$totalDeleted, $comment->post_id]); Response::success(null, 'Kommentar geloescht.'); }
 
