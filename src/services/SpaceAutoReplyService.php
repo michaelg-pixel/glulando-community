@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v1.8
+ * glulando.de — Space Auto-Reply Service v2.0
+ * v2.0: Natuerlichere Kommentare — Varianz-System, Zeichenlimit, besserer Prompt
  * v1.8: CommentNotificationService — push + in-app for comment authors
  * v1.7: Better coach prompt — varied, shorter
  */
@@ -14,17 +15,67 @@ class SpaceAutoReplyService
     private Database $db;
     private AiService $ai;
 
+    /** v2.0: Max Zeichen fuer KI-Kommentare (Sicherheitsnetz) */
+    private const MAX_REPLY_CHARS = 280;
+
+    /** v2.0: Kommentar-Stile fuer natuerliche Varianz */
+    private const REPLY_STYLES = [
+        'zustimmung'  => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
+        'gegenfrage'  => 'Stelle eine kurze Gegenfrage die zum Nachdenken anregt. Nur die Frage, kein Vorgeplänkel.',
+        'tipp'        => 'Gib genau EINEN konkreten Tipp. Kein Aufzaehlen, kein "Ausserdem...".',
+        'persoenlich' => 'Teile eine kurze persoenliche Anekdote oder Erfahrung. 1-2 Saetze.',
+        'emoji_react' => 'Reagiere sehr kurz (5-15 Woerter) mit einer Emotion. Wie ein schneller WhatsApp-Kommentar.',
+        'inhaltlich'  => 'Geh auf einen spezifischen Punkt im Beitrag ein und ergaenze etwas Neues. Max 2 Saetze.',
+    ];
+
     public function __construct() { $this->db = Database::getInstance(); $this->ai = new AiService(); }
 
     public function handleNewPost(int $postId, int $webappId, int $authorId): bool
-    { try { $post = $this->db->queryOne("SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webappId]); if (!$post || !$post->space_id || empty($post->content)) return false; $author = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$authorId]); if (in_array($author->role ?? '', ['admin', 'superadmin'])) return false; $config = SpaceAiConfigService::getConfig($webappId, $postId); if (!$config->enabled || $config->auto_reply_mode === 'off') return false; $reason = $this->checkTrigger($config->auto_reply_mode, $post->content); if (!$reason) return false; $delayMin = max(1, (int)($config->auto_reply_delay_minutes ?? 2)); $this->db->insert("INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, 0, ?, ?, ?, 'post', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())", [$webappId, $postId, $authorId, $reason, $delayMin]); return true; } catch (\Throwable $e) { error_log("SpaceAutoReply::handleNewPost: " . $e->getMessage()); return false; } }
+    {
+        try {
+            $post = $this->db->queryOne("SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webappId]);
+            if (!$post || !$post->space_id || empty($post->content)) return false;
+            $author = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$authorId]);
+            if (in_array($author->role ?? '', ['admin', 'superadmin'])) return false;
+            $config = SpaceAiConfigService::getConfig($webappId, $postId);
+            if (!$config->enabled || $config->auto_reply_mode === 'off') return false;
+            $reason = $this->checkTrigger($config->auto_reply_mode, $post->content);
+            if (!$reason) return false;
+            $delayMin = max(1, (int)($config->auto_reply_delay_minutes ?? 2));
+            $this->db->insert(
+                "INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, 0, ?, ?, ?, 'post', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
+                [$webappId, $postId, $authorId, $reason, $delayMin]
+            );
+            return true;
+        } catch (\Throwable $e) {
+            error_log("SpaceAutoReply::handleNewPost: " . $e->getMessage());
+            return false;
+        }
+    }
 
     public function processQueue(int $limit = 5): int
-    { $pending = $this->db->query("SELECT * FROM comment_auto_reply_queue WHERE status = 'pending' AND source_type = 'post' AND (process_after IS NULL OR process_after <= NOW()) ORDER BY created_at ASC LIMIT ?", [$limit]); $processed = 0; foreach ($pending as $item) { $affected = $this->db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'", [$item->id]); if (!$affected) continue; try { $result = $this->executeReply($item); $status = $result ? 'done' : 'skipped'; } catch (\Throwable $e) { error_log("SpaceAutoReply queue #{$item->id}: " . $e->getMessage()); $status = 'failed'; } $this->db->execute("UPDATE comment_auto_reply_queue SET status = ?, processed_at = NOW() WHERE id = ?", [$status, $item->id]); if ($status === 'done') $processed++; } return $processed; }
+    {
+        $pending = $this->db->query(
+            "SELECT * FROM comment_auto_reply_queue WHERE status = 'pending' AND source_type = 'post' AND (process_after IS NULL OR process_after <= NOW()) ORDER BY created_at ASC LIMIT ?",
+            [$limit]
+        );
+        $processed = 0;
+        foreach ($pending as $item) {
+            $affected = $this->db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'", [$item->id]);
+            if (!$affected) continue;
+            try {
+                $result = $this->executeReply($item);
+                $status = $result ? 'done' : 'skipped';
+            } catch (\Throwable $e) {
+                error_log("SpaceAutoReply queue #{$item->id}: " . $e->getMessage());
+                $status = 'failed';
+            }
+            $this->db->execute("UPDATE comment_auto_reply_queue SET status = ?, processed_at = NOW() WHERE id = ?", [$status, $item->id]);
+            if ($status === 'done') $processed++;
+        }
+        return $processed;
+    }
 
-    /**
-     * v1.8: + CommentNotificationService after coach reply
-     */
     private function executeReply(object $item): bool
     {
         $post = $this->db->queryOne("SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?", [$item->post_id, $item->webapp_id]);
@@ -45,7 +96,16 @@ class SpaceAutoReplyService
         } else {
             $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$item->webapp_id]);
             if (!$cfg || !$cfg->enabled) return false;
-            $config = (object)['enabled' => (bool)$cfg->enabled, 'auto_reply_mode' => $cfg->auto_reply_mode ?? 'all', 'comment_style' => $cfg->comment_style ?? 'freundlich, hilfsbereit', 'comment_prompt' => $cfg->comment_prompt ?? '', 'use_rag' => (bool)($cfg->use_rag ?? true), 'rag_collection' => null, 'ai_persona_name' => null, 'recommend_products' => (bool)($cfg->recommend_products ?? true)];
+            $config = (object)[
+                'enabled' => (bool)$cfg->enabled,
+                'auto_reply_mode' => $cfg->auto_reply_mode ?? 'all',
+                'comment_style' => $cfg->comment_style ?? 'freundlich, hilfsbereit',
+                'comment_prompt' => $cfg->comment_prompt ?? '',
+                'use_rag' => (bool)($cfg->use_rag ?? true),
+                'rag_collection' => null,
+                'ai_persona_name' => null,
+                'recommend_products' => (bool)($cfg->recommend_products ?? true),
+            ];
             $space = null;
         }
 
@@ -54,52 +114,158 @@ class SpaceAutoReplyService
 
         $commentId = 0;
         if ($item->source_type === 'comment' && $item->comment_id) {
-            $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())", [$item->post_id, $adminUser->id, $item->comment_id, $reply]);
+            $commentId = $this->db->insert(
+                "INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())",
+                [$item->post_id, $adminUser->id, $item->comment_id, $reply]
+            );
         } else {
-            $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())", [$item->post_id, $adminUser->id, $reply]);
+            $commentId = $this->db->insert(
+                "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
+                [$item->post_id, $adminUser->id, $reply]
+            );
         }
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$item->post_id]);
 
-        // v1.8: Notify post/comment author about coach reply
         if ($commentId) {
             $coachName = $adminUser->name ?? 'Coach';
-            try { (new CommentNotificationService())->notify($item->post_id, $commentId, $coachName, (int)$adminUser->id); } catch (\Throwable $e) {}
+            try {
+                (new CommentNotificationService())->notify($item->post_id, $commentId, $coachName, (int)$adminUser->id);
+            } catch (\Throwable $e) {}
         }
         return true;
     }
 
     private function checkTrigger(string $mode, string $content): ?string
-    { if ($mode === 'questions') { if (str_contains($content, '?') || preg_match('/@(coach|ki|agent|bot)\b/i', $content) || preg_match('/\b(wie|was|wer|warum|wann|wo|kann|soll|hat|ist|gibt)\b/i', $content)) return 'question'; } elseif ($mode === 'tagged') { if (preg_match('/@(coach|ki|agent|bot)\b/i', $content)) return 'tagged'; } elseif ($mode === 'all') return 'all'; return null; }
+    {
+        if ($mode === 'questions') {
+            if (str_contains($content, '?') || preg_match('/@(coach|ki|agent|bot)\b/i', $content)
+                || preg_match('/\b(wie|was|wer|warum|wann|wo|kann|soll|hat|ist|gibt)\b/i', $content))
+                return 'question';
+        } elseif ($mode === 'tagged') {
+            if (preg_match('/@(coach|ki|agent|bot)\b/i', $content)) return 'tagged';
+        } elseif ($mode === 'all') {
+            return 'all';
+        }
+        return null;
+    }
 
+    /**
+     * v2.0: Komplett ueberarbeiteter Prompt mit Varianz-System
+     */
     private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0): ?string
     {
-        $spaceName = $space->name ?? 'Community'; $spaceDesc = $space->description ?? '';
+        $spaceName = $space->name ?? 'Community';
+        $spaceDesc = $space->description ?? '';
         $personaName = $config->ai_persona_name ?? null;
-        if (!$personaName) { $admin = $this->db->queryOne("SELECT first_name, name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$webappId]); $personaName = $admin->first_name ?: $admin->name ?: 'Coach'; }
+        if (!$personaName) {
+            $admin = $this->db->queryOne(
+                "SELECT first_name, name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1",
+                [$webappId]
+            );
+            $personaName = $admin->first_name ?: $admin->name ?: 'Coach';
+        }
+
         $style = $config->comment_style ?? 'freundlich, hilfsbereit, motivierend';
         $customPrompt = $config->comment_prompt ?? '';
-        $modeInstruction = match ($config->auto_reply_mode) { 'questions' => 'Antworte NUR bei echten Fragen. Bei reinen Aussagen: [NO_REPLY]', 'all' => 'Antworte auf jeden Beitrag.', 'tagged' => 'Antworte NUR wenn @ki/@bot enthalten. Sonst: [NO_REPLY]', default => '[NO_REPLY]' };
-        $sys = "Du bist '{$personaName}', Coach der Community '{$spaceName}'.";
-        if ($spaceDesc) $sys .= " Thema: {$spaceDesc}";
-        $sys .= "\nStil: {$style}";
+        $modeInstruction = match ($config->auto_reply_mode) {
+            'questions' => 'Antworte NUR bei echten Fragen. Bei reinen Aussagen: [NO_REPLY]',
+            'all'       => 'Antworte auf jeden Beitrag.',
+            'tagged'    => 'Antworte NUR wenn @ki/@bot enthalten. Sonst: [NO_REPLY]',
+            default     => '[NO_REPLY]',
+        };
+
+        // v2.0: Zufaelligen Kommentar-Stil waehlen
+        $styleKeys = array_keys(self::REPLY_STYLES);
+        $chosenKey = $styleKeys[array_rand($styleKeys)];
+        $styleInstruction = self::REPLY_STYLES[$chosenKey];
+
+        // v2.0: Kompakter, strenger Prompt
+        $sys = "Du bist '{$personaName}' in der Community '{$spaceName}'. Stil: {$style}";
+        if ($spaceDesc) $sys .= " | Thema: {$spaceDesc}";
         if ($customPrompt) $sys .= "\nAdmin-Vorgabe: {$customPrompt}";
-        $sys .= "\n\nREGEL: {$modeInstruction}";
-        $sys .= "\n\nWICHTIG — Antworte wie ein echter Coach:";
-        $sys .= "\n- VARIIERE den Anfang. NICHT immer 'Hey [Name]!' oder 'Hey [Name]! \xF0\x9F\x98\x8A'";
-        $sys .= "\n- Manchmal direkt inhaltlich einsteigen ohne Begruessung";
-        $sys .= "\n- KURZ: Max 3 Saetze. Weniger ist besser.";
-        $sys .= "\n- Du-Form, locker, wie in einer WhatsApp-Gruppe";
+        $sys .= "\n\n{$modeInstruction}";
+
+        $sys .= "\n\nDEINE AUFGABE: {$styleInstruction}";
+        $sys .= "\n\nSTRIKTE REGELN:";
+        $sys .= "\n- MAXIMAL " . self::MAX_REPLY_CHARS . " Zeichen. NIEMALS laenger.";
+        $sys .= "\n- Keine Aufzaehlungen, keine Bullet-Points, keine Tool-Listen.";
+        $sys .= "\n- Kein 'Hey [Name]! \xF0\x9F\x98\x8A' am Anfang. Variiere oder lass Begruessung weg.";
+        $sys .= "\n- Max 1 Emoji pro Kommentar. Oft gar keins.";
+        $sys .= "\n- Schreib wie ein Mensch in einer WhatsApp-Gruppe, NICHT wie ein Blog-Artikel.";
+        $sys .= "\n\nBEISPIELE guter Kommentare:";
+        $sys .= "\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
+        $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische hast du dir ausgeguckt?\"";
+        $sys .= "\n- \"Kenn ich! Die ersten 3 Monate waren bei mir auch chaotisch.\"";
+        $sys .= "\n- \"Probier mal Buffer fuer die Planung — hat mir viel Zeit gespart.\"";
+        $sys .= "\n- \"100% \xF0\x9F\x94\xA5\"";
+        $sys .= "\n- \"Das wuerde ich auch gern wissen!\"";
+
         $sys .= $this->buildReferralHint($webappId, $authorId);
-        if ($config->use_rag ?? false) { try { $rag = new RagService(); $collection = $config->rag_collection ?? null; $chunks = $collection ? $rag->retrieve($webappId, $content, $collection) : $rag->retrieve($webappId, $content); if (!empty($chunks)) $sys .= "\n\n---\nRelevantes Wissen:\n" . $rag->buildContextBlock($chunks); } catch (\Throwable $e) {} }
+
+        // RAG-Kontext
+        if ($config->use_rag ?? false) {
+            try {
+                $rag = new RagService();
+                $collection = $config->rag_collection ?? null;
+                $chunks = $collection
+                    ? $rag->retrieve($webappId, $content, $collection)
+                    : $rag->retrieve($webappId, $content);
+                if (!empty($chunks)) {
+                    $sys .= "\n\n---\nWissen (nutze nur wenn relevant, nicht erzwingen):\n" . $rag->buildContextBlock($chunks);
+                }
+            } catch (\Throwable $e) {}
+        }
+
         $model = $this->ai->resolveModel($webappId, 'coaching');
-        $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.8, 300);
+        // v2.0: max_tokens 120 statt 300
+        $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.9, 120);
         $reply = trim($result['content'] ?? '');
-        return (empty($reply) || str_contains($reply, '[NO_REPLY]')) ? null : $reply;
+
+        if (empty($reply) || str_contains($reply, '[NO_REPLY]')) return null;
+
+        // v2.0: Hartes Zeichenlimit als Sicherheitsnetz
+        $reply = $this->enforceCharLimit($reply);
+
+        return $reply;
+    }
+
+    /**
+     * v2.0: Schneidet am letzten Satzende vor MAX_REPLY_CHARS ab
+     */
+    private function enforceCharLimit(string $text): string
+    {
+        if (mb_strlen($text) <= self::MAX_REPLY_CHARS) return $text;
+
+        $cut = mb_substr($text, 0, self::MAX_REPLY_CHARS);
+        // Am letzten Satzzeichen abschneiden
+        $lastDot = max(
+            (int)mb_strrpos($cut, '.'),
+            (int)mb_strrpos($cut, '!'),
+            (int)mb_strrpos($cut, '?')
+        );
+        if ($lastDot > 50) {
+            return mb_substr($cut, 0, $lastDot + 1);
+        }
+        return $cut;
     }
 
     private function buildReferralHint(int $webappId, int $authorId): string
-    { if (!$authorId) return ''; $rs = $this->db->query("SELECT reward_credits, reward_xp FROM referral_settings WHERE webapp_id = ? AND enabled = 1", [$webappId]); if (empty($rs)) return ''; $isAffiliate = $this->db->query("SELECT 1 FROM affiliates WHERE user_id = ? AND webapp_id = ? AND status = 'active'", [$authorId, $webappId]); $credits = (int)$rs[0]->reward_credits; $xp = (int)$rs[0]->reward_xp; if (!empty($isAffiliate)) return "\n\nEMPFEHLUNGSPROGRAMM: Member nimmt teil. Bei Erfolgen Empfehlungslink erwaehnen."; return "\n\nEMPFEHLUNGSPROGRAMM: Programm vorhanden ({$credits} Credits + {$xp} XP). Bei positiven Posts dezent erwaehnen."; }
+    {
+        if (!$authorId) return '';
+        $rs = $this->db->query("SELECT reward_credits, reward_xp FROM referral_settings WHERE webapp_id = ? AND enabled = 1", [$webappId]);
+        if (empty($rs)) return '';
+        $isAffiliate = $this->db->query("SELECT 1 FROM affiliates WHERE user_id = ? AND webapp_id = ? AND status = 'active'", [$authorId, $webappId]);
+        $credits = (int)$rs[0]->reward_credits;
+        $xp = (int)$rs[0]->reward_xp;
+        if (!empty($isAffiliate)) return "\n\nEMPFEHLUNGSPROGRAMM: Member nimmt teil. Bei Erfolgen Empfehlungslink erwaehnen.";
+        return "\n\nEMPFEHLUNGSPROGRAMM: Programm vorhanden ({$credits} Credits + {$xp} XP). Bei positiven Posts dezent erwaehnen.";
+    }
 
     private function getAdminUser(int $webappId): ?object
-    { return $this->db->queryOne("SELECT u.id, u.name, u.avatar_url FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$webappId]); }
+    {
+        return $this->db->queryOne(
+            "SELECT u.id, u.name, u.avatar_url FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1",
+            [$webappId]
+        );
+    }
 }
