@@ -1,9 +1,10 @@
 /**
- * admin-home-smart-actions.js v2.0
- * Jeder KI-Chat Action-Button = enriched KI-Followup (kostet Credits).
+ * admin-home-smart-actions.js v2.1
+ * Jeder KI-Chat Action-Button auf /admin/home = enriched KI-Followup (Credits).
  * Laedt echte Dashboard-Daten und gibt sie als Kontext an die KI.
  * Keine Auto-Navigation — der User entscheidet selbst.
- * Laedt NACH admin-home-actions-fix.js
+ * Capture-Phase Handler — faengt BEIDE Chip-Klassen ab.
+ * Laedt NACH admin-home-actions-fix.js + bubble-actions-global.js
  */
 (function(){
 
@@ -17,11 +18,9 @@ async function loadContext(){
             ctx.members = 'Members gesamt: '+(m.total||0)+', heute neu: '+(m.new_today||0)+
                 ', aktiv (7d): '+(m.active_7d||0)+', heute online: '+(m.active_today||0);
             ctx.credits = 'Credits: '+(c.balance||0)+', verbraucht (30d): '+(c.usage_30d||0);
-            var rev = ((c.usage_30d||0)*0.09).toFixed(2);
-            ctx.revenue = 'Umsatz (30d): '+rev+'\u20AC';
+            ctx.revenue = 'Umsatz (30d): '+((c.usage_30d||0)*0.09).toFixed(2)+'\u20AC';
         }
     } catch(_){}
-
     try {
         var posts = await API.get('/admin/bubble/actions/posts?limit=3');
         if(posts?.posts?.length){
@@ -31,7 +30,6 @@ async function loadContext(){
             }).join('; ');
         }
     } catch(_){}
-
     return ctx;
 }
 
@@ -50,10 +48,12 @@ function buildPrompt(label, ctx){
 }
 
 /* ── Enriched Message senden ── */
+var _busy = false;
 async function sendEnriched(label){
-    if(location.pathname !== '/admin/home') return;
+    if(_busy) return;
+    _busy = true;
     var msgs = document.getElementById('ah-msgs');
-    if(!msgs) return;
+    if(!msgs){ _busy = false; return; }
 
     /* User-Bubble */
     var uDiv = document.createElement('div');
@@ -70,7 +70,6 @@ async function sendEnriched(label){
     msgs.appendChild(typDiv);
     msgs.scrollTop = msgs.scrollHeight;
 
-    /* Daten laden + KI-Call */
     var ctx = await loadContext();
     var prompt = buildPrompt(label, ctx);
 
@@ -114,26 +113,33 @@ async function sendEnriched(label){
         }
     }
     msgs.scrollTop = msgs.scrollHeight;
+    _busy = false;
 }
 
-/* ── Capture-Phase Click Handler ── */
+/* ── Capture-Phase Click Handler — MUSS vor allen anderen feuern ── */
 document.addEventListener('click', function(e){
     if(location.pathname !== '/admin/home') return;
-    var chip = e.target.closest('.ah-bub .ba-action-chip');
+
+    /* Beide Chip-Klassen abfangen */
+    var chip = e.target.closest('.ba-action-chip, .ah-action-chip');
     if(!chip) return;
 
-    var action = chip.dataset.action;
+    /* Nur innerhalb des KI-Chat-Bereichs */
+    var inChat = chip.closest('#ah-msgs, .ah-bub, .ah-msg');
+    if(!inChat) return;
+
+    var action = chip.dataset.action || 'followup';
     var target = chip.dataset.target || '';
     var label = chip.textContent?.trim() || target;
 
-    /* Navigate-Actions → action-chip-route-guard.js handelt das */
+    /* Navigate-Actions durchlassen → route-guard handelt das */
     if(action === 'navigate') return;
 
-    /* Alle Followups → enriched KI-Call */
+    /* ALLES andere: enriched KI-Call */
     e.stopImmediatePropagation();
     e.preventDefault();
     sendEnriched(label);
-}, true);
+}, true); /* capture: true — laeuft VOR bubble-phase handlers */
 
-console.log('[SmartActions] v2.0 — alle Followups = enriched KI-Call (Credits)');
+console.log('[SmartActions] v2.1 — enriched KI-Followups aktiv');
 })();
