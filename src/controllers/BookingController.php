@@ -47,14 +47,21 @@ class BookingController
 
         $id = $this->db->insert("INSERT INTO booking_slots (webapp_id, admin_user_id, title, description, duration_minutes, buffer_minutes,
             available_hours_start, available_hours_end, available_days, max_bookings_per_day, meeting_type, meeting_url,
-            color, cover_image_url, is_free, price_eur, booking_page_slug, questions, active)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)", [
+            color, cover_image_url, video_url, logo_url, text_above, text_below, template,
+            legal_impressum_url, legal_datenschutz_url, cookie_banner,
+            is_free, price_eur, booking_page_slug, questions, active)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)", [
             $wid, $uid, $title, $data['description'] ?? null,
             (int)($data['duration_minutes'] ?? 30), (int)($data['buffer_minutes'] ?? 15),
             $data['available_hours_start'] ?? '09:00', $data['available_hours_end'] ?? '18:00',
             $data['available_days'] ?? 'mon,tue,wed,thu,fri', (int)($data['max_bookings_per_day'] ?? 5),
             $data['meeting_type'] ?? 'google_meet', $data['meeting_url'] ?? null,
             $data['color'] ?? '#1E40AF', $data['cover_image_url'] ?? null,
+            $data['video_url'] ?? null, $data['logo_url'] ?? null,
+            $data['text_above'] ?? null, $data['text_below'] ?? null,
+            $data['template'] ?? 'classic',
+            $data['legal_impressum_url'] ?? null, $data['legal_datenschutz_url'] ?? null,
+            (int)($data['cookie_banner'] ?? 1),
             (int)($data['is_free'] ?? 1), (float)($data['price_eur'] ?? 0), $slug, $data['questions'] ?? '[]'
         ]);
         Response::success(['id' => $id, 'slug' => $slug]);
@@ -87,7 +94,9 @@ class BookingController
         $fields = []; $vals = [];
         $allowed = ['title','description','duration_minutes','buffer_minutes','available_hours_start',
             'available_hours_end','available_days','max_bookings_per_day','meeting_type','meeting_url',
-            'color','cover_image_url','is_free','price_eur','booking_page_slug','questions','active'];
+            'color','cover_image_url','video_url','logo_url','text_above','text_below','template',
+            'legal_impressum_url','legal_datenschutz_url','cookie_banner',
+            'is_free','price_eur','booking_page_slug','questions','active'];
         foreach ($allowed as $f) {
             if (array_key_exists($f, $data)) { $fields[] = "$f = ?"; $vals[] = $data[$f]; }
         }
@@ -178,7 +187,15 @@ class BookingController
                 'duration' => $duration, 'meeting_type' => $slot->meeting_type,
                 'is_free' => (bool)$slot->is_free, 'price' => (float)$slot->price_eur,
                 'color' => $slot->color, 'cover_image_url' => $slot->cover_image_url,
-                'timezone' => $slot->timezone ?? 'Europe/Berlin', 'questions' => $questions
+                'timezone' => $slot->timezone ?? 'Europe/Berlin', 'questions' => $questions,
+                'video_url' => $slot->video_url ?? null,
+                'logo_url' => $slot->logo_url ?? null,
+                'text_above' => $slot->text_above ?? null,
+                'text_below' => $slot->text_below ?? null,
+                'template' => $slot->template ?? 'classic',
+                'legal_impressum_url' => $slot->legal_impressum_url ?? null,
+                'legal_datenschutz_url' => $slot->legal_datenschutz_url ?? null,
+                'cookie_banner' => (bool)($slot->cookie_banner ?? 1),
             ],
             'available' => $available
         ]);
@@ -218,11 +235,8 @@ class BookingController
         if ($member) {
             $memberUserId = (int)$member->id;
         } else {
-            // Auto-Account erstellen
-            $tempPassword = bin2hex(random_bytes(4)); // 8 Zeichen z.B. "a3f9b2c1"
+            $tempPassword = bin2hex(random_bytes(4));
             $hashedPw = password_hash($tempPassword, PASSWORD_BCRYPT);
-
-            // Name aufteilen
             $nameParts = explode(' ', $name, 2);
             $firstName = $nameParts[0];
             $lastName = $nameParts[1] ?? '';
@@ -262,7 +276,6 @@ class BookingController
                 [$sessionId, $slot->admin_user_id, "Coaching-Session geplant für {$dateFmt} um {$time} Uhr"]
             );
 
-            // KI-Begrüßung
             $agentCfg = $this->db->queryOne("SELECT greeting_message FROM coaching_agent_config WHERE webapp_id = ? AND agent_enabled = 1", [$slot->webapp_id]);
             if ($agentCfg && !empty($agentCfg->greeting_message)) {
                 $this->db->insert(
@@ -279,7 +292,6 @@ class BookingController
             $mail = new MailService();
             $dateFmt = date('d.m.Y', strtotime($date));
 
-            // Bestätigung an Bucher (mit Login-Daten wenn neuer Account)
             if ($isNewAccount && $tempPassword) {
                 $this->sendWelcomeBookingEmail($mail, $email, $name, $slot, $date, $time, $timeEnd, $duration, $tempPassword, $webapp);
             } elseif ($slot->confirmation_email) {
@@ -293,7 +305,6 @@ class BookingController
                 }
             }
 
-            // Admin-Benachrichtigung
             $admin = $this->db->queryOne("SELECT email, name FROM users WHERE id = ?", [$slot->admin_user_id]);
             if ($admin) {
                 $newBadge = $isNewAccount ? ' (Neuer Account)' : '';
@@ -321,9 +332,6 @@ class BookingController
         ]);
     }
 
-    /**
-     * Willkommens-E-Mail mit Zugangsdaten + Terminbestätigung
-     */
     private function sendWelcomeBookingEmail(MailService $mail, string $email, string $name, object $slot, string $date, string $time, string $timeEnd, int $duration, string $password, object $webapp): void
     {
         $dateFmt = date('d.m.Y', strtotime($date));
@@ -350,7 +358,6 @@ class BookingController
     <tr><td style='padding:32px 24px;'>
         <p style='font-size:16px;color:#1e293b;margin:0 0 16px;'>Hallo {$name},</p>
         <p style='font-size:15px;color:#475569;margin:0 0 20px;'>Dein Termin wurde gebucht und wir haben dir einen Zugang erstellt!</p>
-
         <table width='100%' cellspacing='0' cellpadding='0' style='background:#f0fdf4;border-radius:8px;border:1px solid #bbf7d0;margin:0 0 20px;'>
             <tr><td style='padding:20px;'>
                 <div style='font-weight:700;font-size:14px;color:#166534;margin:0 0 12px;'>Deine Zugangsdaten</div>
@@ -362,7 +369,6 @@ class BookingController
                 <div style='font-size:12px;color:#64748b;margin:8px 0 0;'>Bitte &#228;ndere dein Passwort nach dem ersten Login.</div>
             </td></tr>
         </table>
-
         <table width='100%' cellspacing='0' cellpadding='0' style='background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;'>
             <tr><td style='padding:20px;'>
                 <div style='font-weight:700;font-size:14px;color:#1e293b;margin:0 0 12px;'>Dein Termin</div>
@@ -374,7 +380,6 @@ class BookingController
                 </table>
             </td></tr>
         </table>
-
         <table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'>
             <tr><td style='background-color:#1E40AF;border-radius:6px;padding:14px 28px;'>
             <a href='{$loginUrl}' style='color:#fff;text-decoration:none;font-weight:600;font-size:15px;'>Jetzt einloggen</a>
