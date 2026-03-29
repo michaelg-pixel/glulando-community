@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v1.2
+ * glulando.de — FakeMemberExpertReplyService v1.3
+ * v1.3: @name mentions, 200 char enforceLimit, WhatsApp-kurze Antworten
  * v1.2: CommentNotificationService — push + in-app for post/comment authors
  * v1.1: STRICT duplicate guard
  */
@@ -11,6 +12,15 @@ use Glulando\Core\Database;
 class FakeMemberExpertReplyService
 {
     private Database $db;
+    private const MAX_CHARS = 200;
+
+    private const REPLY_STYLES = [
+        'tipp'       => 'Nenne genau EIN Tool oder EINEN Tipp. Ein Satz reicht.',
+        'erfahrung'  => 'Teile kurz deine Erfahrung. 1 Satz. Wie WhatsApp.',
+        'zustimmung' => 'Stimme kurz zu und ergaenze einen Gedanken. Max 1 Satz.',
+        'mention'    => 'Sprich den Fragenden mit @AUTHOR_FIRST an. Z.B. "@lisa probier mal X, das hat bei mir super funktioniert"',
+        'emoji'      => 'Reagiere kurz mit maximal 10-15 Woertern. 1 Emoji erlaubt.',
+    ];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -43,7 +53,6 @@ class FakeMemberExpertReplyService
             $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$expert->id]);
             $this->db->insert("INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at) VALUES (?, ?, 'comment', ?, ?, NOW())", [$wid, $expert->id, $q->post_id, mb_substr($reply, 0, 200)]);
 
-            // v1.2: Notify post/comment author
             try { (new CommentNotificationService())->notify($q->post_id, $commentId, $expert->display_name, $adminId, $expert->id); } catch (\Throwable $e) {}
 
             $replied++;
@@ -53,11 +62,101 @@ class FakeMemberExpertReplyService
     }
 
     private function findMatchingExpert(string $question, int $postId, array $members, int $excludeFmId): ?object
-    { $qLower = mb_strtolower($question); $qWords = preg_split('/[\s,;.!?]+/', $qLower); $scored = []; foreach ($members as $m) { if ((int)$m->id === $excludeFmId) continue; $already = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $m->id]); if ($already) continue; $pool = mb_strtolower($m->bio . ' ' . $m->interests); $score = 0; foreach ($qWords as $w) { if (mb_strlen($w) < 3) continue; if (str_contains($pool, $w)) $score += 2; } if ($m->persona_type === 'expert') $score += 3; if ($score >= 4) $scored[] = ['member' => $m, 'score' => $score]; } if (empty($scored)) return null; usort($scored, fn($a, $b) => $b['score'] - $a['score']); $top = array_slice($scored, 0, min(3, count($scored))); return $top[array_rand($top)]['member']; }
+    {
+        $qLower = mb_strtolower($question);
+        $qWords = preg_split('/[\s,;.!?]+/', $qLower);
+        $scored = [];
+        foreach ($members as $m) {
+            if ((int)$m->id === $excludeFmId) continue;
+            $already = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $m->id]);
+            if ($already) continue;
+            $pool = mb_strtolower($m->bio . ' ' . $m->interests);
+            $score = 0;
+            foreach ($qWords as $w) {
+                if (mb_strlen($w) < 3) continue;
+                if (str_contains($pool, $w)) $score += 2;
+            }
+            if ($m->persona_type === 'expert') $score += 3;
+            if ($score >= 4) $scored[] = ['member' => $m, 'score' => $score];
+        }
+        if (empty($scored)) return null;
+        usort($scored, fn($a, $b) => $b['score'] - $a['score']);
+        $top = array_slice($scored, 0, min(3, count($scored)));
+        return $top[array_rand($top)]['member'];
+    }
 
     private function generateExpertReply(int $wid, object $expert, object $question): ?string
-    { $persona = match ($expert->persona_type) { 'expert' => 'Du bist Experte und gibst KONKRETE Tipps mit Tool-Namen.', 'motivator' => 'Du teilst Erfahrungen und ermutigst konkret.', 'storyteller' => 'Du erzaehlst kurz von deiner Erfahrung.', default => 'Du gibst hilfreiche Tipps.' }; $sys = "Du bist {$expert->display_name}, Community-Mitglied (kein Bot).\n{$persona}\nBIO: {$expert->bio}\nINTERESSEN: {$expert->interests}" . (!empty($expert->writing_style) ? "\nSCHREIBSTIL: {$expert->writing_style}" : '') . "\n\nJemand hat eine Frage die zu deinem Fachwissen passt.\nREGELN: 1-3 Saetze. KONKRETE Tools/Namen. Wie ein Mensch. KEIN 'Hey Name!' am Anfang. Du-Form. NUR Antwort-Text."; try { $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching'); $r = $ai->chat($sys, [['role' => 'user', 'content' => "{$question->asker_name} fragt: \"{$question->content}\"\n\nDeine Antwort:"]], $model, $wid, 0.9, 200); $reply = trim($r['content'] ?? ''); return !empty($reply) ? $reply : null; } catch (\Throwable $e) { return null; } }
+    {
+        $askerFirst = explode(' ', trim($question->asker_name))[0] ?? '';
+
+        // v1.3: Stil zufaellig waehlen + @name einsetzen
+        $styleKeys = array_keys(self::REPLY_STYLES);
+        $styleKey = $styleKeys[array_rand($styleKeys)];
+        $style = self::REPLY_STYLES[$styleKey];
+        if ($styleKey === 'mention' && empty($askerFirst)) {
+            $style = self::REPLY_STYLES['tipp'];
+        } elseif ($askerFirst) {
+            $style = str_replace('AUTHOR_FIRST', $askerFirst, $style);
+        }
+
+        $persona = match ($expert->persona_type) {
+            'expert'      => 'Experte, gibst kurze konkrete Tipps.',
+            'motivator'   => 'Motivator, ermutigst kurz.',
+            'storyteller' => 'Erzaehlst mini-Anekdoten.',
+            default       => 'Hilfreiches Mitglied.'
+        };
+
+        $sys = "Du bist {$expert->display_name}, Community-Mitglied (kein Bot). {$persona}";
+        if (!empty($expert->writing_style)) $sys .= "\nStil: {$expert->writing_style}";
+
+        $sys .= "\n\nAUFGABE: {$style}";
+        $sys .= "\n\nSTRIKTE REGELN:";
+        $sys .= "\n- MAX " . self::MAX_CHARS . " Zeichen. Das ist HART.";
+        $sys .= "\n- Max 1-2 Saetze. KEINE Aufzaehlungen.";
+        $sys .= "\n- Nenne hoechstens EIN Tool/Ressource.";
+        $sys .= "\n- Max 1 Emoji. Wie WhatsApp-Nachricht.";
+        $sys .= "\n- Du-Form. NUR Antwort-Text, kein Drumherum.";
+
+        if ($askerFirst) {
+            $sys .= "\n\nBEISPIELE guter Antworten:";
+            $sys .= "\n- \"@{$askerFirst} probier mal Canva dafuer, hat bei mir super funktioniert \xF0\x9F\x91\x8D\"";
+            $sys .= "\n- \"Ich nutz dafuer TubeBuddy, macht echt den Unterschied!\"";
+            $sys .= "\n- \"@{$askerFirst} 100%, genau so hab ich auch angefangen\"";
+            $sys .= "\n- \"Oh ja, kenn ich! Buffer hat mir da mega geholfen.\"";
+        }
+
+        try {
+            $ai = new AiService();
+            $model = $ai->resolveModel($wid, 'coaching');
+            $r = $ai->chat($sys, [
+                ['role' => 'user', 'content' => "{$question->asker_name} fragt: \"{$question->content}\"\n\nDeine kurze Antwort:"]
+            ], $model, $wid, 0.9, 100);
+            $reply = trim($r['content'] ?? '');
+            if (empty($reply)) return null;
+            return self::enforceCharLimit($reply);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /** v1.3: Harte Zeichenbegrenzung wie CommunityAiController */
+    private static function enforceCharLimit(string $text): string
+    {
+        // Anfuehrungszeichen entfernen falls KI die Antwort in Quotes wrapped
+        $text = trim($text, "\"'\xE2\x80\x9C\xE2\x80\x9D");
+        if (mb_strlen($text) <= self::MAX_CHARS) return $text;
+        $cut = mb_substr($text, 0, self::MAX_CHARS);
+        $lastDot = max(
+            (int)mb_strrpos($cut, '.'),
+            (int)mb_strrpos($cut, '!'),
+            (int)mb_strrpos($cut, '?')
+        );
+        return $lastDot > 40 ? mb_substr($cut, 0, $lastDot + 1) : $cut;
+    }
 
     private function getAdminId(int $wid): ?int
-    { $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]); return $a ? (int)$a->id : null; }
+    {
+        $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]);
+        return $a ? (int)$a->id : null;
+    }
 }
