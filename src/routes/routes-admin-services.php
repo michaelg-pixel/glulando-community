@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando — Admin Services Routes v1.2
- * v1.2: RAG importImage + importImageUrl via RagController (Vision-Analyse)
- * Credits, Billing, Stripe, Integrations, Tools, Skills, RAG, Legal, Compliance, Help Center
+ * glulando — Admin Services Routes v1.3
+ * v1.3: + RAG document import (PDF/PPTX/DOCX/TXT) via RagDocumentController
  */
 
 use Glulando\Controllers\CreditSettingsController;
@@ -13,6 +12,7 @@ use Glulando\Controllers\ApiIntegrationController;
 use Glulando\Controllers\AgentToolController;
 use Glulando\Controllers\SkillController;
 use Glulando\Controllers\RagController;
+use Glulando\Controllers\RagDocumentController;
 use Glulando\Controllers\LegalGeneratorController;
 use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\HelpCenterController;
@@ -70,11 +70,12 @@ return function ($r) {
     $r->get('/skills/analytics', [SkillController::class, 'analytics']);
     $r->get('/skills/gaps', [SkillController::class, 'gaps']);
 
-    // RAG (v1.2: + image + image-url)
+    // RAG (v1.3: + document für PDF/PPTX/DOCX)
     $r->get('/rag/stats', [RagController::class, 'stats']);
     $r->get('/rag/sources', [RagController::class, 'listSources']);
     $r->post('/rag/sources/text', [RagController::class, 'importText']);
     $r->post('/rag/sources/pdf', [RagController::class, 'importPdf']);
+    $r->post('/rag/sources/document', [RagDocumentController::class, 'importDocument']);
     $r->post('/rag/sources/youtube', [RagController::class, 'importYouTube']);
     $r->post('/rag/sources/url', [RagController::class, 'importUrl']);
     $r->post('/rag/sources/image', [RagController::class, 'importImage']);
