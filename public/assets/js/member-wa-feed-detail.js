@@ -1,7 +1,7 @@
 /**
- * member-wa-feed-detail.js v1.0
- * Patch: WaContent.open fuer type:'feed' — zeigt Post-Detail im rechten Panel
- * Abhaengig von: member-wa-content.js, community-helpers.js
+ * member-wa-feed-detail.js v1.1
+ * v1.1: FIX — Kommentare laden via /posts/{id} statt /posts/{id}/comments
+ *       + verschachtelte Antworten (parent_id) + Antwort-Button
  */
 (function(){
 'use strict';
@@ -17,8 +17,7 @@ function renderReactions(p){
 }
 
 function bindReactions(postId,p){
- var box=document.getElementById('wfd-reactions');
- if(!box)return;
+ var box=document.getElementById('wfd-reactions');if(!box)return;
  box.querySelectorAll('.wfd-react-btn').forEach(function(btn){
   btn.addEventListener('click',async function(){
    try{
@@ -30,29 +29,61 @@ function bindReactions(postId,p){
  });
 }
 
+function renderSingleComment(c,isReply){
+ var isCoach=c.author?.role==='admin'||c.author?.role==='superadmin';
+ var avBg=isCoach?'#00a884':'#6366f1';
+ var avInit=(c.author?.name||'?')[0].toUpperCase();
+ var avHtml=c.author?.avatar?'<img src="'+H.esc(c.author.avatar)+'" style="width:'+(isReply?'26':'30')+'px;height:'+(isReply?'26':'30')+'px;border-radius:50%;object-fit:cover">':avInit;
+ var ml=isReply?'margin-left:36px;':'';
+ return '<div style="display:flex;gap:8px;margin-bottom:10px;'+ml+'" data-cid="'+c.id+'">'+
+  '<div style="width:'+(isReply?'26':'30')+'px;height:'+(isReply?'26':'30')+'px;border-radius:50%;background:'+avBg+';color:#fff;display:flex;align-items:center;justify-content:center;font-size:'+(isReply?'10':'12')+'px;font-weight:700;flex-shrink:0">'+avHtml+'</div>'+
+  '<div style="flex:1;background:#f0f2f5;border-radius:0 10px 10px 10px;padding:8px 12px">'+
+   '<div style="font-size:12px;font-weight:700;color:#374151;margin-bottom:2px">'+H.esc(c.author?.name||'?')+(isCoach?' <span style="font-size:9px;background:rgba(0,168,132,.15);color:#00a884;padding:1px 5px;border-radius:3px">Coach</span>':'')+'</div>'+
+   '<div style="font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word">'+H.esc(c.content||'')+'</div>'+
+   '<div style="display:flex;align-items:center;gap:12px;margin-top:4px">'+
+    '<span style="font-size:10px;color:#8696a0">'+H.ago(c.created_at)+'</span>'+
+    (!isReply?'<button class="wfd-reply-btn" data-cid="'+c.id+'" data-name="'+H.esc(c.author?.name||'')+'" style="font-size:10px;color:#00a884;background:none;border:none;cursor:pointer;font-weight:600;padding:0">\u21a9 Antworten</button>':'')+'</div>'+
+  '</div></div>';
+}
+
 async function loadComments(postId){
  var box=document.getElementById('wfd-comments');if(!box)return;
  try{
-  var r=await API.get('/posts/'+postId+'/comments');
+  // v1.1: Lade ueber /posts/{id} — dort sind comments enthalten
+  var r=await API.get('/posts/'+postId);
   var comments=r?.comments||[];
   if(!comments.length){
    box.innerHTML='<div style="text-align:center;padding:20px;opacity:.4;font-size:13px">Noch keine Kommentare. Sei der Erste!</div>';
    return;
   }
-  box.innerHTML=comments.map(function(c){
-   var isCoach=c.author?.role==='admin'||c.author?.role==='superadmin';
-   var avBg=isCoach?'#00a884':'#6366f1';
-   var avInit=(c.author?.name||'?')[0].toUpperCase();
-   var avHtml=c.author?.avatar?'<img src="'+H.esc(c.author.avatar)+'" style="width:30px;height:30px;border-radius:50%;object-fit:cover">':avInit;
-   return '<div style="display:flex;gap:10px;margin-bottom:12px">'+
-    '<div style="width:30px;height:30px;border-radius:50%;background:'+avBg+';color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0">'+avHtml+'</div>'+
-    '<div style="flex:1;background:#f0f2f5;border-radius:0 10px 10px 10px;padding:8px 12px">'+
-     '<div style="font-size:12px;font-weight:700;color:#374151;margin-bottom:2px">'+H.esc(c.author?.name||'?')+(isCoach?' <span style="font-size:9px;background:rgba(0,168,132,.15);color:#00a884;padding:1px 5px;border-radius:3px">Coach</span>':'')+'</div>'+
-     '<div style="font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word">'+H.esc(c.content||'')+'</div>'+
-     '<div style="font-size:10px;color:#8696a0;margin-top:4px">'+H.ago(c.created_at)+'</div>'+
-    '</div>'+
-   '</div>';
-  }).join('');
+  // Sortiere: Top-Level zuerst, dann Replies unter ihrem Parent
+  var topLevel=comments.filter(function(c){return !c.parent_id;});
+  var replies=comments.filter(function(c){return !!c.parent_id;});
+  var html='';
+  topLevel.forEach(function(c){
+   html+=renderSingleComment(c,false);
+   replies.filter(function(r){return r.parent_id===c.id;}).forEach(function(r){
+    html+=renderSingleComment(r,true);
+   });
+  });
+  // Orphan replies (parent geloescht)
+  var usedIds=topLevel.map(function(c){return c.id;});
+  replies.filter(function(r){return !usedIds.includes(r.parent_id)&&!topLevel.find(function(t){return t.id===r.parent_id;});}).forEach(function(r){
+   html+=renderSingleComment(r,false);
+  });
+  box.innerHTML=html;
+
+  // Antwort-Buttons binden
+  box.querySelectorAll('.wfd-reply-btn').forEach(function(btn){
+   btn.addEventListener('click',function(){
+    var input=document.getElementById('wfd-input');
+    if(input){
+     input.value='@'+btn.dataset.name+' ';
+     input.focus();
+     input.dataset.parentId=btn.dataset.cid;
+    }
+   });
+  });
  }catch(e){
   box.innerHTML='<div style="text-align:center;padding:20px;opacity:.4;font-size:13px">Fehler beim Laden</div>';
  }
@@ -76,6 +107,9 @@ function openFeedPost(item){
    mediaHtml='<div style="margin-bottom:12px;border-radius:10px;overflow:hidden"><img src="'+H.esc(p.media_url)+'" id="wfd-img" style="width:100%;max-height:320px;object-fit:cover;border-radius:10px;cursor:zoom-in;display:block"></div>';
   }
  }
+ if(!mediaHtml&&p.image_url){
+  mediaHtml='<div style="margin-bottom:12px;border-radius:10px;overflow:hidden"><img src="'+H.esc(p.image_url)+'" id="wfd-img" style="width:100%;max-height:320px;object-fit:cover;border-radius:10px;cursor:zoom-in;display:block"></div>';
+ }
 
  ct.innerHTML=
   '<div class="wa-ct-head">'+
@@ -95,7 +129,7 @@ function openFeedPost(item){
    '<div id="wfd-reactions" style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 0;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb;margin-bottom:14px">'+
     renderReactions(p)+
    '</div>'+
-   '<div style="font-size:14px;font-weight:700;margin-bottom:10px;color:#374151">&#128172; Kommentare</div>'+
+   '<div style="font-size:14px;font-weight:700;margin-bottom:10px;color:#374151">&#128172; Kommentare <span id="wfd-cc" style="font-weight:400;color:#8696a0;font-size:12px">'+(p.comments_count?'('+p.comments_count+')':'')+'</span></div>'+
    '<div id="wfd-comments"><div style="text-align:center;padding:20px;opacity:.4">Lade...</div></div>'+
   '</div>'+
   '<div style="padding:10px 12px;border-top:1px solid #e5e7eb;display:flex;gap:8px;background:#fff;flex-shrink:0">'+
@@ -111,15 +145,8 @@ function openFeedPost(item){
   var btn=this;btn.disabled=true;
   try{
    var r=await API.post('/posts/'+p.id+'/bookmark');
-   if(r!=null){
-    var bm=r.bookmarked;
-    btn.innerHTML=bm?'&#128278;':'&#127991;';
-    btn.style.color=bm?'#00a884':'#8696a0';
-    Toast.success(bm?'&#128278; Gemerkt':'Entfernt');
-    p.bookmarked_by_me=bm;
-   }
-  }catch(e){}
-  btn.disabled=false;
+   if(r!=null){var bm=r.bookmarked;btn.innerHTML=bm?'&#128278;':'&#127991;';btn.style.color=bm?'#00a884':'#8696a0';p.bookmarked_by_me=bm;}
+  }catch(e){}btn.disabled=false;
  });
 
  document.getElementById('wfd-img')?.addEventListener('click',function(){
@@ -137,9 +164,15 @@ function openFeedPost(item){
  var csend=document.getElementById('wfd-send');
  function doComment(){
   var val=cinput?cinput.value.trim():'';if(!val)return;
+  var parentId=cinput.dataset.parentId||null;
   csend.disabled=true;csend.textContent='...';
-  API.post('/posts/'+p.id+'/comments',{content:val}).then(function(r){
-   if(r){cinput.value='';Toast.success('Kommentar gepostet!');loadComments(p.id);}
+  var body={content:val};
+  if(parentId) body.parent_id=parseInt(parentId);
+  API.post('/posts/'+p.id+'/comments',body).then(function(r){
+   if(r){cinput.value='';delete cinput.dataset.parentId;loadComments(p.id);
+    var cc=document.getElementById('wfd-cc');
+    if(cc){var n=parseInt(cc.textContent.replace(/\D/g,''))||0;cc.textContent='('+(n+1)+')';}
+   }
    csend.disabled=false;csend.textContent='Senden';
   }).catch(function(){csend.disabled=false;csend.textContent='Senden';});
  }
