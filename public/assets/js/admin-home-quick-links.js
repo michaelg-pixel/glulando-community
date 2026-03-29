@@ -1,8 +1,7 @@
 /**
- * glulando — Admin Home Quick Links Editor v1.2
- * v1.2: Keine Icons — nur Text
- * v1.1: SVG-Icons statt Emojis
- * v1.0: Admin kann Schnellaktionen selbst w\u00e4hlen, entfernen und sortieren
+ * glulando — Admin Home Quick Links Editor v1.3
+ * v1.3: FIX — Kontinuierliche Kontrolle, verhindert dass andere Patches Buttons injizieren
+ * v1.2: Keine Icons
  */
 (function(){
 
@@ -38,13 +37,40 @@ function getSelected(){
 }
 function setSelected(arr){ localStorage.setItem(STORAGE_KEY, JSON.stringify(arr)); }
 
-var _patchInt = setInterval(function(){
+function renderQuickLinks(container){
+    var selected = getSelected();
+    container.innerHTML = '';
+    container.dataset.qlManaged = '1';
+    selected.forEach(function(key){
+        var link = ALL_LINKS.find(function(l){ return l.key === key; });
+        if(!link) return;
+        var btn = document.createElement('button');
+        btn.className = 'ask-qab';
+        btn.dataset.qlKey = key;
+        btn.textContent = link.label;
+        btn.addEventListener('click', function(){ Router.navigate(link.route); });
+        container.appendChild(btn);
+    });
+}
+
+/* ═══ Kontinuierlicher Patch — pr\u00fcft IMMER ob Buttons korrekt sind ═══ */
+setInterval(function(){
     if(location.pathname !== '/admin/home') return;
     var qa = document.querySelector('#ask-quick .ask-qa');
-    if(!qa || qa.dataset.qlPatched) return;
-    qa.dataset.qlPatched = '1';
-    renderQuickLinks(qa);
+    if(!qa) return;
 
+    var selected = getSelected();
+    var currentKeys = [];
+    qa.querySelectorAll('.ask-qab').forEach(function(btn){ currentKeys.push(btn.dataset.qlKey || ''); });
+
+    // Pr\u00fcfen ob die Buttons mit der Auswahl \u00fcbereinstimmen
+    var match = currentKeys.length === selected.length && selected.every(function(k, i){ return currentKeys[i] === k; });
+
+    if(!match){
+        renderQuickLinks(qa);
+    }
+
+    // Edit-Button sicherstellen
     var header = document.querySelector('#ask-quick .ask-bh');
     if(header && !header.querySelector('.ql-edit-btn')){
         var btn = document.createElement('button');
@@ -53,22 +79,9 @@ var _patchInt = setInterval(function(){
         btn.addEventListener('click', openEditor);
         header.appendChild(btn);
     }
-}, 500);
+}, 600);
 
-function renderQuickLinks(container){
-    var selected = getSelected();
-    container.innerHTML = '';
-    selected.forEach(function(key){
-        var link = ALL_LINKS.find(function(l){ return l.key === key; });
-        if(!link) return;
-        var btn = document.createElement('button');
-        btn.className = 'ask-qab';
-        btn.textContent = link.label;
-        btn.addEventListener('click', function(){ Router.navigate(link.route); });
-        container.appendChild(btn);
-    });
-}
-
+/* ═══ Editor Modal ═══ */
 function openEditor(){
     if(document.getElementById('ql-editor-overlay')) return;
     var selected = getSelected();
@@ -159,20 +172,12 @@ function openEditor(){
     ov.querySelector('#ql-save').addEventListener('click', function(){
         setSelected(currentSel);
         ov.remove();
+        // Sofort neu rendern
         var qa = document.querySelector('#ask-quick .ask-qa');
-        if(qa){ qa.dataset.qlPatched = ''; renderQuickLinks(qa); qa.dataset.qlPatched = '1'; }
+        if(qa) renderQuickLinks(qa);
         Toast.success('Schnellaktionen gespeichert!');
     });
 }
-
-var _lastP = '';
-setInterval(function(){
-    if(location.pathname === '/admin/home' && _lastP !== '/admin/home'){
-        var qa = document.querySelector('#ask-quick .ask-qa');
-        if(qa){ qa.dataset.qlPatched = ''; }
-    }
-    _lastP = location.pathname;
-}, 400);
 
 var st = document.createElement('style'); st.id = 'ql-css';
 st.textContent = [
