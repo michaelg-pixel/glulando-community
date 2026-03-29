@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v3.7
+ * glulando.de — Cron Runner v3.8
+ * v3.8: + ReferralFraudService (hourly) — pending Member-Referrals prüfen
  * v3.7: + ContentMetricsCollector (daily) + PerformanceLearningService (weekly)
  * v3.6: FakeMember activity → minutely (natural timestamps), maintenance → hourly
  */
@@ -80,6 +81,7 @@ if ($mode === 'hourly') {
     runWebinarReminders();
     runCommunityAutoPost();
     runFakeMemberMaintenance(); // v3.6: retire/fading only
+    runReferralFraudCheck(); // v3.8: pending Member-Referrals nach 24h prüfen
 }
 
 if ($mode === 'daily') {
@@ -121,6 +123,20 @@ if ($mode === 'weekly') {
 echo "  Fertig.\n";
 
 // ═══ Funktionen ═══
+
+/** v3.8: Prüft pending Member-Referrals nach 24h + Aktivitäts-Check */
+function runReferralFraudCheck(): void
+{
+    try {
+        $svc = new \Glulando\Services\ReferralFraudService();
+        $stats = $svc->cronProcessPending();
+        if ($stats['granted'] > 0 || $stats['blocked'] > 0) {
+            echo "  Referral-Fraud: {$stats['granted']} granted, {$stats['blocked']} blocked\n";
+        }
+    } catch (\Throwable $e) {
+        echo "  Referral-Fraud Error: " . $e->getMessage() . "\n";
+    }
+}
 
 /** v3.7: Sammelt echte Nutzungsmetriken fuer alle Content-Typen */
 function runContentMetricsCollector(): void
