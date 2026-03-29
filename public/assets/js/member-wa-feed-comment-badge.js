@@ -1,7 +1,7 @@
 /**
- * member-wa-feed-comment-badge.js v1.1
- * Kommentar-Anzahl Badge am Avatar im Aktuelles-Feed.
- * v1.1: Groesseres Badge, nur Zahl, bessere Sichtbarkeit
+ * member-wa-feed-comment-badge.js v1.2
+ * Kommentar-Anzahl als Badge RECHTS in der Zeile (wie WhatsApp unread).
+ * v1.2: Badge neben Zeitstempel statt auf Avatar
  */
 (function(){
 'use strict';
@@ -9,13 +9,10 @@ if(typeof Router==='undefined')return;
 
 var sty=document.createElement('style');
 sty.textContent=
-'.wa-it-av{position:relative}'+
-'.wa-av-badge{position:absolute;bottom:-2px;right:-6px;min-width:22px;height:22px;'+
-'border-radius:11px;background:#e74c3c;color:#fff;font-size:12px;font-weight:700;'+
-'display:flex;align-items:center;justify-content:center;padding:0 5px;'+
-'border:2.5px solid #fff;line-height:1;pointer-events:none;z-index:2;'+
-'box-shadow:0 1px 3px rgba(0,0,0,.3)}'+
-'.wa-av-badge[data-c="0"]{display:none}';
+'.wa-comment-count{display:inline-flex;align-items:center;gap:3px;'+
+'min-width:20px;height:20px;border-radius:10px;background:#25d366;'+
+'color:#fff;font-size:11px;font-weight:700;padding:0 6px;'+
+'justify-content:center;line-height:1;margin-top:4px;flex-shrink:0}';
 document.head.appendChild(sty);
 
 var _iv=setInterval(function(){
@@ -47,17 +44,19 @@ function injectBadges(){
  var box=document.getElementById('wa-items');
  if(!box)return;
  box.querySelectorAll('.wa-it[data-id^="fp-"]').forEach(function(el){
-  if(el.querySelector('.wa-av-badge'))return;
-  var av=el.querySelector('.wa-it-av');
-  if(!av)return;
+  if(el.querySelector('.wa-comment-count'))return;
   var postId=el.dataset.id.replace('fp-','');
   var count=getCommentCount(postId);
   if(count>0){
-   var badge=document.createElement('span');
-   badge.className='wa-av-badge';
-   badge.setAttribute('data-c',count);
-   badge.textContent=count;
-   av.appendChild(badge);
+   // Finde die rechte Spalte (wo Zeit + unread badge sind)
+   var row=el.querySelector('.wa-it-row:last-child');
+   if(!row) row=el.querySelector('.wa-it-info');
+   if(row){
+    var badge=document.createElement('span');
+    badge.className='wa-comment-count';
+    badge.innerHTML='&#128172; '+count;
+    row.appendChild(badge);
+   }
   }
  });
 }
