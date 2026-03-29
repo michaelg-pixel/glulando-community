@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v2.0
+ * glulando.de — Space Auto-Reply Service v2.1
+ * v2.1: @mention Stil + Autorenname an generateReply uebergeben
  * v2.0: Natuerlichere Kommentare — Varianz-System, Zeichenlimit, besserer Prompt
- * v1.8: CommentNotificationService — push + in-app for comment authors
- * v1.7: Better coach prompt — varied, shorter
  */
 
 namespace Glulando\Services;
@@ -15,17 +14,17 @@ class SpaceAutoReplyService
     private Database $db;
     private AiService $ai;
 
-    /** v2.0: Max Zeichen fuer KI-Kommentare (Sicherheitsnetz) */
     private const MAX_REPLY_CHARS = 280;
 
-    /** v2.0: Kommentar-Stile fuer natuerliche Varianz */
+    /** v2.1: + direkte_ansprache Stil */
     private const REPLY_STYLES = [
-        'zustimmung'  => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
-        'gegenfrage'  => 'Stelle eine kurze Gegenfrage die zum Nachdenken anregt. Nur die Frage, kein Vorgeplänkel.',
-        'tipp'        => 'Gib genau EINEN konkreten Tipp. Kein Aufzaehlen, kein "Ausserdem...".',
-        'persoenlich' => 'Teile eine kurze persoenliche Anekdote oder Erfahrung. 1-2 Saetze.',
-        'emoji_react' => 'Reagiere sehr kurz (5-15 Woerter) mit einer Emotion. Wie ein schneller WhatsApp-Kommentar.',
-        'inhaltlich'  => 'Geh auf einen spezifischen Punkt im Beitrag ein und ergaenze etwas Neues. Max 2 Saetze.',
+        'zustimmung'        => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
+        'gegenfrage'        => 'Stelle eine kurze Gegenfrage die zum Nachdenken anregt. Nur die Frage.',
+        'tipp'              => 'Gib genau EINEN konkreten Tipp. Kein Aufzaehlen.',
+        'persoenlich'       => 'Teile eine kurze persoenliche Anekdote. 1-2 Saetze.',
+        'emoji_react'       => 'Reagiere sehr kurz (5-15 Woerter). Wie WhatsApp.',
+        'inhaltlich'        => 'Geh auf einen Punkt ein und ergaenze etwas Neues. Max 2 Saetze.',
+        'direkte_ansprache' => 'Sprich den Autor direkt mit @AUTHOR_NAME an und bezieh dich konkret auf seinen Kommentar. Wie "@max guter Punkt, das seh ich auch so!" oder "@lisa probier mal X dafuer". Immer mit @ anfangen.',
     ];
 
     public function __construct() { $this->db = Database::getInstance(); $this->ai = new AiService(); }
@@ -81,10 +80,18 @@ class SpaceAutoReplyService
         $post = $this->db->queryOne("SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?", [$item->post_id, $item->webapp_id]);
         if (!$post) return false;
         $content = $post->content;
+
+        // v2.1: Autorname ermitteln (fuer @mention)
+        $authorName = '';
+        $authorUser = $this->db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$item->user_id]);
+        if ($authorUser) $authorName = $authorUser->first_name ?: $authorUser->name ?: '';
+
         if ($item->source_type === 'comment' && $item->comment_id) {
-            $comment = $this->db->queryOne("SELECT content FROM comments WHERE id = ?", [$item->comment_id]);
+            $comment = $this->db->queryOne("SELECT content, display_name_override, fake_member_id FROM comments WHERE id = ?", [$item->comment_id]);
             if (!$comment) return false;
             $content = $comment->content ?: $post->content;
+            // Fake-Member Name bevorzugen
+            if (!empty($comment->display_name_override)) $authorName = $comment->display_name_override;
         }
         if (empty($content)) return false;
         $adminUser = $this->getAdminUser($item->webapp_id);
@@ -97,19 +104,16 @@ class SpaceAutoReplyService
             $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$item->webapp_id]);
             if (!$cfg || !$cfg->enabled) return false;
             $config = (object)[
-                'enabled' => (bool)$cfg->enabled,
-                'auto_reply_mode' => $cfg->auto_reply_mode ?? 'all',
+                'enabled' => (bool)$cfg->enabled, 'auto_reply_mode' => $cfg->auto_reply_mode ?? 'all',
                 'comment_style' => $cfg->comment_style ?? 'freundlich, hilfsbereit',
-                'comment_prompt' => $cfg->comment_prompt ?? '',
-                'use_rag' => (bool)($cfg->use_rag ?? true),
-                'rag_collection' => null,
-                'ai_persona_name' => null,
-                'recommend_products' => (bool)($cfg->recommend_products ?? true),
+                'comment_prompt' => $cfg->comment_prompt ?? '', 'use_rag' => (bool)($cfg->use_rag ?? true),
+                'rag_collection' => null, 'ai_persona_name' => null, 'recommend_products' => (bool)($cfg->recommend_products ?? true),
             ];
             $space = null;
         }
 
-        $reply = $this->generateReply($content, $config, $space, $item->webapp_id, $item->user_id);
+        // v2.1: Autorname uebergeben
+        $reply = $this->generateReply($content, $config, $space, $item->webapp_id, $item->user_id, $authorName);
         if (!$reply) return false;
 
         $commentId = 0;
@@ -128,9 +132,7 @@ class SpaceAutoReplyService
 
         if ($commentId) {
             $coachName = $adminUser->name ?? 'Coach';
-            try {
-                (new CommentNotificationService())->notify($item->post_id, $commentId, $coachName, (int)$adminUser->id);
-            } catch (\Throwable $e) {}
+            try { (new CommentNotificationService())->notify($item->post_id, $commentId, $coachName, (int)$adminUser->id); } catch (\Throwable $e) {}
         }
         return true;
     }
@@ -143,25 +145,20 @@ class SpaceAutoReplyService
                 return 'question';
         } elseif ($mode === 'tagged') {
             if (preg_match('/@(coach|ki|agent|bot)\b/i', $content)) return 'tagged';
-        } elseif ($mode === 'all') {
-            return 'all';
-        }
+        } elseif ($mode === 'all') return 'all';
         return null;
     }
 
     /**
-     * v2.0: Komplett ueberarbeiteter Prompt mit Varianz-System
+     * v2.1: + authorName Parameter fuer @mention Stil
      */
-    private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0): ?string
+    private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0, string $authorName = ''): ?string
     {
         $spaceName = $space->name ?? 'Community';
         $spaceDesc = $space->description ?? '';
         $personaName = $config->ai_persona_name ?? null;
         if (!$personaName) {
-            $admin = $this->db->queryOne(
-                "SELECT first_name, name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1",
-                [$webappId]
-            );
+            $admin = $this->db->queryOne("SELECT first_name, name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$webappId]);
             $personaName = $admin->first_name ?: $admin->name ?: 'Coach';
         }
 
@@ -174,79 +171,66 @@ class SpaceAutoReplyService
             default     => '[NO_REPLY]',
         };
 
-        // v2.0: Zufaelligen Kommentar-Stil waehlen
+        // v2.1: Stil waehlen + AUTHOR_NAME ersetzen
         $styleKeys = array_keys(self::REPLY_STYLES);
         $chosenKey = $styleKeys[array_rand($styleKeys)];
         $styleInstruction = self::REPLY_STYLES[$chosenKey];
+        if ($authorName) {
+            $firstName = explode(' ', trim($authorName))[0];
+            $styleInstruction = str_replace('AUTHOR_NAME', $firstName, $styleInstruction);
+        } else {
+            // Kein Name verfuegbar → direkte_ansprache ersetzen
+            if ($chosenKey === 'direkte_ansprache') {
+                $chosenKey = 'inhaltlich';
+                $styleInstruction = self::REPLY_STYLES['inhaltlich'];
+            }
+        }
 
-        // v2.0: Kompakter, strenger Prompt
         $sys = "Du bist '{$personaName}' in der Community '{$spaceName}'. Stil: {$style}";
         if ($spaceDesc) $sys .= " | Thema: {$spaceDesc}";
         if ($customPrompt) $sys .= "\nAdmin-Vorgabe: {$customPrompt}";
         $sys .= "\n\n{$modeInstruction}";
-
         $sys .= "\n\nDEINE AUFGABE: {$styleInstruction}";
         $sys .= "\n\nSTRIKTE REGELN:";
-        $sys .= "\n- MAXIMAL " . self::MAX_REPLY_CHARS . " Zeichen. NIEMALS laenger.";
+        $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen. NIEMALS laenger.";
         $sys .= "\n- Keine Aufzaehlungen, keine Bullet-Points, keine Tool-Listen.";
-        $sys .= "\n- Kein 'Hey [Name]! \xF0\x9F\x98\x8A' am Anfang. Variiere oder lass Begruessung weg.";
-        $sys .= "\n- Max 1 Emoji pro Kommentar. Oft gar keins.";
-        $sys .= "\n- Schreib wie ein Mensch in einer WhatsApp-Gruppe, NICHT wie ein Blog-Artikel.";
+        $sys .= "\n- Max 1 Emoji. Oft gar keins. Wie WhatsApp, nicht wie ein Blog.";
+
         $sys .= "\n\nBEISPIELE guter Kommentare:";
         $sys .= "\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
         $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische hast du dir ausgeguckt?\"";
-        $sys .= "\n- \"Kenn ich! Die ersten 3 Monate waren bei mir auch chaotisch.\"";
-        $sys .= "\n- \"Probier mal Buffer fuer die Planung — hat mir viel Zeit gespart.\"";
+        if ($authorName) {
+            $fn = explode(' ', trim($authorName))[0];
+            $sys .= "\n- \"@{$fn} das kenn ich, die ersten Monate waren bei mir auch wild.\"";
+            $sys .= "\n- \"@{$fn} probier mal Buffer dafuer \xF0\x9F\x91\x8D\"";
+        }
         $sys .= "\n- \"100% \xF0\x9F\x94\xA5\"";
         $sys .= "\n- \"Das wuerde ich auch gern wissen!\"";
 
         $sys .= $this->buildReferralHint($webappId, $authorId);
 
-        // RAG-Kontext
         if ($config->use_rag ?? false) {
             try {
                 $rag = new RagService();
                 $collection = $config->rag_collection ?? null;
-                $chunks = $collection
-                    ? $rag->retrieve($webappId, $content, $collection)
-                    : $rag->retrieve($webappId, $content);
-                if (!empty($chunks)) {
-                    $sys .= "\n\n---\nWissen (nutze nur wenn relevant, nicht erzwingen):\n" . $rag->buildContextBlock($chunks);
-                }
+                $chunks = $collection ? $rag->retrieve($webappId, $content, $collection) : $rag->retrieve($webappId, $content);
+                if (!empty($chunks)) $sys .= "\n\n---\nWissen (nur wenn relevant):\n" . $rag->buildContextBlock($chunks);
             } catch (\Throwable $e) {}
         }
 
         $model = $this->ai->resolveModel($webappId, 'coaching');
-        // v2.0: max_tokens 120 statt 300
         $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.9, 120);
         $reply = trim($result['content'] ?? '');
-
         if (empty($reply) || str_contains($reply, '[NO_REPLY]')) return null;
-
-        // v2.0: Hartes Zeichenlimit als Sicherheitsnetz
-        $reply = $this->enforceCharLimit($reply);
-
-        return $reply;
+        return $this->enforceCharLimit($reply);
     }
 
-    /**
-     * v2.0: Schneidet am letzten Satzende vor MAX_REPLY_CHARS ab
-     */
     private function enforceCharLimit(string $text): string
     {
         if (mb_strlen($text) <= self::MAX_REPLY_CHARS) return $text;
-
         $cut = mb_substr($text, 0, self::MAX_REPLY_CHARS);
-        // Am letzten Satzzeichen abschneiden
-        $lastDot = max(
-            (int)mb_strrpos($cut, '.'),
-            (int)mb_strrpos($cut, '!'),
-            (int)mb_strrpos($cut, '?')
-        );
-        if ($lastDot > 50) {
-            return mb_substr($cut, 0, $lastDot + 1);
-        }
-        return $cut;
+        $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?'));
+        return $lastDot > 50 ? mb_substr($cut, 0, $lastDot + 1) : $cut;
     }
 
     private function buildReferralHint(int $webappId, int $authorId): string
@@ -255,17 +239,13 @@ class SpaceAutoReplyService
         $rs = $this->db->query("SELECT reward_credits, reward_xp FROM referral_settings WHERE webapp_id = ? AND enabled = 1", [$webappId]);
         if (empty($rs)) return '';
         $isAffiliate = $this->db->query("SELECT 1 FROM affiliates WHERE user_id = ? AND webapp_id = ? AND status = 'active'", [$authorId, $webappId]);
-        $credits = (int)$rs[0]->reward_credits;
-        $xp = (int)$rs[0]->reward_xp;
+        $credits = (int)$rs[0]->reward_credits; $xp = (int)$rs[0]->reward_xp;
         if (!empty($isAffiliate)) return "\n\nEMPFEHLUNGSPROGRAMM: Member nimmt teil. Bei Erfolgen Empfehlungslink erwaehnen.";
         return "\n\nEMPFEHLUNGSPROGRAMM: Programm vorhanden ({$credits} Credits + {$xp} XP). Bei positiven Posts dezent erwaehnen.";
     }
 
     private function getAdminUser(int $webappId): ?object
     {
-        return $this->db->queryOne(
-            "SELECT u.id, u.name, u.avatar_url FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1",
-            [$webappId]
-        );
+        return $this->db->queryOne("SELECT u.id, u.name, u.avatar_url FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$webappId]);
     }
 }
