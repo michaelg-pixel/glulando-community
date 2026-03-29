@@ -1,10 +1,9 @@
 <?php
 /**
- * RagDocumentController v1.0
- * Universeller Dokument-Import ins RAG: PDF, PPTX, DOCX, TXT
- * Nutzt DocumentTextExtractor fuer automatische Format-Erkennung.
- * PPTX: Slide-Texte + Speaker Notes
- * PDF: pdftotext → Vision-Fallback fuer Bild-PDFs/PPT-Exporte
+ * RagDocumentController v1.1
+ * v1.1: + JPG/PNG/WebP/GIF Support (Vision-Analyse)
+ * Universeller Dokument-Import: PDF, PPTX, DOCX, TXT, JPG, PNG
+ * EIN Endpoint fuer ALLES — erkennt Format automatisch.
  */
 
 namespace Glulando\Controllers;
@@ -24,8 +23,10 @@ class RagDocumentController
 
     /**
      * POST /admin/rag/sources/document
-     * Akzeptiert: PDF, PPTX, DOCX, TXT, MD, CSV
-     * Bei Bild-PDFs (z.B. PPT→PDF Export): automatischer Vision-Fallback
+     * Akzeptiert: PDF, PPTX, DOCX, TXT, MD, CSV, JPG, PNG, WebP, GIF
+     * Bei Bildern: Vision-Analyse (Gemini/GPT-4o) → Text → Qdrant
+     * Bei Bild-PDFs: automatischer Vision-Fallback
+     * purpose: salespage_example, course_slide, funnel_screenshot, landing_page, general
      */
     public function importDocument(mixed $params = []): void
     {
@@ -42,16 +43,22 @@ class RagDocumentController
             $allowed = DocumentTextExtractor::allowedExtensions();
 
             if (!in_array($ext, $allowed)) {
-                $this->json(['success' => false, 'message' => 'Dateityp .' . $ext . ' nicht unterstuetzt. Erlaubt: ' . implode(', ', $allowed)], 422);
+                $this->json(['success' => false, 'message' => '.' . $ext . ' nicht unterstuetzt. Erlaubt: ' . implode(', ', $allowed)], 422);
                 return;
             }
-            if ($file['size'] > 50 * 1024 * 1024) {
-                $this->json(['success' => false, 'message' => 'Datei zu gross (max. 50 MB)'], 422);
+
+            $maxSize = DocumentTextExtractor::isImage($ext) ? 20 : 50;
+            if ($file['size'] > $maxSize * 1024 * 1024) {
+                $this->json(['success' => false, 'message' => "Max. {$maxSize} MB"], 422);
                 return;
             }
 
             $title = $_POST['title'] ?? pathinfo($file['name'], PATHINFO_FILENAME);
-            $dir = __DIR__ . '/../../storage/rag/docs/' . $wid;
+            $purpose = $_POST['purpose'] ?? 'general';
+
+            // Datei speichern
+            $subDir = DocumentTextExtractor::isImage($ext) ? 'images' : 'docs';
+            $dir = __DIR__ . '/../../storage/rag/' . $subDir . '/' . $wid;
             if (!is_dir($dir)) mkdir($dir, 0755, true);
 
             $safeName = time() . '_' . preg_replace('/[^a-zA-Z0-9._-]/', '', $file['name']);
@@ -61,38 +68,50 @@ class RagDocumentController
                 return;
             }
 
-            // ── Text extrahieren (automatisch: PPTX/DOCX/PDF/TXT) ──
-            $extracted = DocumentTextExtractor::extract($fp, $wid);
+            // ── Text extrahieren (ALLES automatisch) ──
+            $extracted = DocumentTextExtractor::extract($fp, $wid, $purpose);
             $text = $extracted['text'] ?? '';
             $method = $extracted['method'] ?? 'unknown';
             $slides = $extracted['slides'] ?? null;
 
             if (empty(trim($text)) || mb_strlen(trim($text)) < 30) {
                 @unlink($fp);
-                $this->json(['success' => false, 'message' => 'Kein Text extrahierbar. Bei reinen Bild-Dokumenten nutze den Screenshot-Import.'], 400);
+                $this->json(['success' => false, 'message' => 'Kein verwertbarer Text extrahierbar.'], 400);
                 return;
             }
 
-            // ── Source-Type bestimmen ──
-            $sourceType = match ($ext) {
-                'pptx' => 'powerpoint',
-                'docx' => 'word',
-                'pdf'  => 'pdf',
+            // ── Source-Type ──
+            $sourceType = match (true) {
+                DocumentTextExtractor::isImage($ext) => 'image_analysis',
+                $ext === 'pptx' => 'powerpoint',
+                $ext === 'docx' => 'word',
+                $ext === 'pdf'  => 'pdf',
                 default => 'text',
             };
 
+            // Label fuer den Titel
             $label = match ($method) {
-                'pptx_xml'        => $slides ? " ({$slides} Slides)" : '',
-                'vision_analysis' => ' (KI-Analyse)',
-                'pdftotext_partial' => ' (teilweise)',
-                default           => '',
+                'pptx_xml' => $slides ? " ({$slides} Slides)" : '',
+                'vision_analysis' => DocumentTextExtractor::isImage($ext) ? ' (KI-Analyse)' : ' (Bild-PDF, KI-Analyse)',
+                default => '',
             };
+
+            // Prefix bei Bild-Analysen (damit RAG den Kontext versteht)
+            if (DocumentTextExtractor::isImage($ext)) {
+                $prefix = match ($purpose) {
+                    'salespage_example' => "[BEISPIEL-SALESPAGE] ",
+                    'course_slide'      => "[KURS-SLIDE] ",
+                    'funnel_screenshot' => "[FUNNEL-BEISPIEL] ",
+                    'landing_page'      => "[LANDING-PAGE-BEISPIEL] ",
+                    default             => "[BILD-ANALYSE] ",
+                };
+                $text = $prefix . "Titel: {$title}\n\n" . $text;
+            }
 
             // ── In RAG importieren ──
             $rag = new RagService();
             $sourceId = $rag->ingestText($wid, $title . $label, $text);
 
-            // Source-Type + Dateipfad korrekt setzen
             $this->db->execute(
                 "UPDATE knowledge_sources SET source_type = ?, file_path = ?, file_size = ? WHERE id = ?",
                 [$sourceType, $fp, $file['size'], $sourceId]
@@ -100,19 +119,15 @@ class RagDocumentController
 
             $this->json([
                 'success' => true,
-                'message' => strtoupper($ext) . " importiert und indexiert{$label}",
+                'message' => strtoupper($ext) . " importiert{$label}",
                 'data' => $rag->getSource($wid, $sourceId),
-                'extraction' => [
-                    'method' => $method,
-                    'slides' => $slides,
-                    'characters' => mb_strlen($text),
-                ],
+                'extraction' => ['method' => $method, 'slides' => $slides, 'characters' => mb_strlen($text)],
             ], 201);
 
         } catch (\RuntimeException $e) {
             $this->json(['success' => false, 'message' => $e->getMessage()], 400);
         } catch (\Exception $e) {
-            error_log("RagDocument Import Error: " . $e->getMessage());
+            error_log("RagDocument Import: " . $e->getMessage());
             $this->json(['success' => false, 'message' => 'Import fehlgeschlagen: ' . $e->getMessage()], 500);
         }
     }
