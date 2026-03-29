@@ -1,25 +1,19 @@
 /**
- * glulando — Admin Home WOW Patch v1.1
- * v1.1: patchGreeting entfernt — Intelligence-Endpoint hat Vorrang
+ * glulando — Admin Home WOW Patch v1.2
+ * v1.2: CLEANUP — #ah-wave Dead Code entfernt (Element existiert nicht im DOM)
+ *       setWaveState() -> setDotState() (nur .ah-dot Klassen, kein Canvas)
+ * v1.1: patchGreeting entfernt
  * Fixes:
  *   1. Coach-Avatar / Initialen in .ah-dot einbauen
- *   2. Wave-Farbe je nach State (thinking=amber, speaking=green)
- *   3. BubbleSound + Konfetti in lokale sendMsg-Pipeline einklinken
+ *   2. Dot-States (thinking/speaking) bei Nachrichten
+ *   3. BubbleSound + Konfetti in sendMsg-Pipeline
  */
 (function(){
-
-var WS = {
-    idle:     {sh:'0 0 14px 3px rgba(99,102,241,0.35)',  fi:'none',                      an:'none'},
-    thinking: {sh:'0 0 22px 7px rgba(245,158,11,0.55)',  fi:'hue-rotate(28deg) brightness(1.18)', an:'ahw-pulse 0.65s ease-in-out infinite'},
-    speaking: {sh:'0 0 22px 7px rgba(34,197,94,0.5)',    fi:'hue-rotate(105deg)',         an:'none'},
-    error:    {sh:'0 0 18px 5px rgba(239,68,68,0.45)',   fi:'hue-rotate(195deg)',         an:'none'},
-};
 
 function injectCSS(){
     if(document.getElementById('ahw-css')) return;
     var s = document.createElement('style'); s.id = 'ahw-css';
     s.textContent = [
-        '@keyframes ahw-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.09)}}',
         '.ahw-pills{display:flex;gap:6px;margin:8px 0 4px;flex-wrap:wrap}',
         '.ahw-pill{padding:3px 10px;border-radius:12px;font-size:10px;font-weight:600;letter-spacing:.01em}',
         '.dark .ahw-pill-cr{background:rgba(249,115,22,0.13);color:#fb923c;border:1px solid rgba(249,115,22,0.28)}',
@@ -29,7 +23,6 @@ function injectCSS(){
         '.ah-dot{transition:box-shadow 0.4s ease}',
         '.ah-dot.ahw-thinking{box-shadow:0 0 10px rgba(245,158,11,0.6)!important}',
         '.ah-dot.ahw-speaking{box-shadow:0 0 10px rgba(34,197,94,0.55)!important}',
-        '#ah-wave{transition:box-shadow 0.5s ease,filter 0.5s ease}',
     ].join('\n');
     document.head.appendChild(s);
 }
@@ -59,12 +52,8 @@ function patchDots(){
     });
 }
 
-function setWaveState(state){
-    var cv = document.getElementById('ah-wave'); if(!cv) return;
-    var cfg = WS[state] || WS.idle;
-    cv.style.boxShadow = cfg.sh;
-    cv.style.filter = cfg.fi;
-    cv.style.animation = cfg.an;
+/** v1.2: Nur .ah-dot Klassen — kein #ah-wave mehr */
+function setDotState(state){
     document.querySelectorAll('.ah-dot').forEach(function(d){
         d.classList.remove('ahw-thinking','ahw-speaking');
         if(state === 'thinking') d.classList.add('ahw-thinking');
@@ -88,14 +77,14 @@ function watchMessages(){
             m.addedNodes.forEach(function(node){
                 if(!node.classList) return;
                 if(node.classList.contains('ah-msg-u')){
-                    setWaveState('thinking');
+                    setDotState('thinking');
                     playSound('send');
                 }
                 if(node.id === 'ah-typ'){
-                    setWaveState('thinking');
+                    setDotState('thinking');
                 }
                 if(node.classList.contains('ah-msg-ai') && node.id !== 'ah-typ'){
-                    setWaveState('speaking');
+                    setDotState('speaking');
                     playSound('receive');
                     patchDots();
                     var txt = (node.textContent || '').toLowerCase();
@@ -104,27 +93,21 @@ function watchMessages(){
                     if(milestones.some(function(t){ return txt.indexOf(t) !== -1; })){
                         if(typeof BubbleKonfetti !== 'undefined') BubbleKonfetti.fire(2500);
                     }
-                    setTimeout(function(){ setWaveState('idle'); }, 1800);
+                    setTimeout(function(){ setDotState('idle'); }, 1800);
                 }
             });
             m.removedNodes.forEach(function(node){
-                if(node.id === 'ah-typ') setWaveState('speaking');
+                if(node.id === 'ah-typ') setDotState('speaking');
             });
         });
     });
     _msgObs.observe(msgs, {childList:true});
 }
 
-/* v1.1: patchGreeting entfernt — greeting-patch + intelligence-endpoint uebernehmen */
-
 function init(){
     if(location.pathname !== '/admin/home') return;
     injectCSS();
-    setTimeout(function(){
-        patchDots();
-        watchMessages();
-        setWaveState('idle');
-    }, 380);
+    setTimeout(function(){ patchDots(); watchMessages(); }, 380);
 }
 
 function teardown(){
@@ -133,19 +116,16 @@ function teardown(){
 
 new MutationObserver(function(muts){
     if(location.pathname !== '/admin/home') return;
-    muts.forEach(function(m){
-        if(m.addedNodes.length) patchDots();
-    });
+    muts.forEach(function(m){ if(m.addedNodes.length) patchDots(); });
 }).observe(document.body, {childList:true, subtree:true});
 
 var _lp = '';
 setInterval(function(){
     var p = location.pathname;
     if(p === _lp) return; _lp = p;
-    if(p === '/admin/home') init();
-    else teardown();
+    if(p === '/admin/home') init(); else teardown();
 }, 300);
 
 init();
-console.log('[HomeWOW] v1.1 — Avatar + States + Sound (no greeting override)');
+console.log('[HomeWOW] v1.2 — Avatar + DotState + Sound (ah-wave removed)');
 })();
