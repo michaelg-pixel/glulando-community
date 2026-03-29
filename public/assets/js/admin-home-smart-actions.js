@@ -1,50 +1,158 @@
 /**
- * admin-home-smart-actions.js v2.1
- * Jeder KI-Chat Action-Button auf /admin/home = enriched KI-Followup (Credits).
- * Laedt echte Dashboard-Daten und gibt sie als Kontext an die KI.
- * Keine Auto-Navigation — der User entscheidet selbst.
- * Capture-Phase Handler — faengt BEIDE Chip-Klassen ab.
- * Laedt NACH admin-home-actions-fix.js + bubble-actions-global.js
+ * admin-home-smart-actions.js v3.0
+ * Jeder KI-Chat Followup-Button = enriched KI-Call mit ALLEN Plattform-Daten.
+ * Laedt parallel: Dashboard, Kurse, Webinare, Funnels, LPs, Posts,
+ * AutoPost, Quizzes, Scheduled Posts, Analytics.
+ * Credits aus Admin-Pool (wie jede KI-Nachricht).
+ * Laedt NACH admin-home-actions-fix.js
  */
 (function(){
 
-/* ── Dashboard-Daten laden fuer KI-Kontext ── */
-async function loadContext(){
+/* ── ALLE Plattform-Daten parallel laden ── */
+async function loadFullContext(){
     var ctx = {};
-    try {
-        var d = await API.get('/admin/dashboard');
-        if(d){
-            var m = d.members || {}, c = d.credits || {};
-            ctx.members = 'Members gesamt: '+(m.total||0)+', heute neu: '+(m.new_today||0)+
-                ', aktiv (7d): '+(m.active_7d||0)+', heute online: '+(m.active_today||0);
-            ctx.credits = 'Credits: '+(c.balance||0)+', verbraucht (30d): '+(c.usage_30d||0);
-            ctx.revenue = 'Umsatz (30d): '+((c.usage_30d||0)*0.09).toFixed(2)+'\u20AC';
-        }
-    } catch(_){}
-    try {
-        var posts = await API.get('/admin/bubble/actions/posts?limit=3');
-        if(posts?.posts?.length){
-            ctx.posts = 'Letzte Posts: ' + posts.posts.map(function(p,i){
-                return (i+1)+'. "'+(p.preview||'').substring(0,30)+'..." ('+
-                    (p.likes||0)+' Likes, '+(p.comments||0)+' Kommentare)';
-            }).join('; ');
-        }
-    } catch(_){}
+
+    var fetches = [
+        {key:'dashboard', url:'/admin/dashboard'},
+        {key:'courses',   url:'/admin/courses'},
+        {key:'webinars',  url:'/admin/webinars'},
+        {key:'funnels',   url:'/admin/funnels'},
+        {key:'pages',     url:'/admin/landing-pages'},
+        {key:'posts',     url:'/admin/bubble/actions/posts?limit=5'},
+        {key:'autopost',  url:'/admin/community-autopost/analytics'},
+        {key:'scheduled', url:'/admin/scheduled-posts'},
+        {key:'quizzes',   url:'/admin/quizzes'},
+        {key:'analytics', url:'/admin/analytics'}
+    ];
+
+    var promises = fetches.map(function(f){
+        return API.get(f.url).then(function(d){ return {key:f.key, data:d}; })
+            .catch(function(){ return {key:f.key, data:null}; });
+    });
+
+    var results = await Promise.all(promises);
+    results.forEach(function(r){ if(r.data) ctx[r.key] = r.data; });
     return ctx;
 }
 
+/* ── Kontext-String bauen ── */
 function buildPrompt(label, ctx){
-    var parts = ['Der Admin hat auf den Button "'+label+'" geklickt.'];
-    parts.push('ECHTE PLATTFORM-DATEN:');
-    if(ctx.members) parts.push('- '+ctx.members);
-    if(ctx.credits) parts.push('- '+ctx.credits);
-    if(ctx.revenue) parts.push('- '+ctx.revenue);
-    if(ctx.posts) parts.push('- '+ctx.posts);
-    parts.push('');
-    parts.push('Antworte konkret und datenbasiert auf "'+label+'". '+
-        'Nutze die echten Zahlen. Keine generischen Tipps. '+
-        'Wenn eine Aktion sinnvoll ist, schlage sie mit konkreten Schritten vor.');
-    return parts.join('\n');
+    var lines = ['Der Admin hat auf "'+label+'" geklickt.','','ECHTE PLATTFORM-DATEN:'];
+
+    /* Dashboard */
+    if(ctx.dashboard){
+        var m = ctx.dashboard.members||{}, c = ctx.dashboard.credits||{};
+        lines.push('MEMBERS: gesamt='+(m.total||0)+', neu heute='+(m.new_today||0)+
+            ', aktiv 7d='+(m.active_7d||0)+', online='+(m.active_today||0));
+        lines.push('CREDITS: Guthaben='+(c.balance||0)+', 30d verbraucht='+(c.usage_30d||0)+
+            ', Umsatz 30d='+((c.usage_30d||0)*0.09).toFixed(2)+'\u20AC');
+    }
+
+    /* Kurse */
+    if(ctx.courses){
+        var cl = ctx.courses.data||ctx.courses;
+        if(Array.isArray(cl)){
+            lines.push('KURSE: '+cl.length+' gesamt');
+            cl.slice(0,5).forEach(function(c){
+                lines.push('  - "'+((c.title||c.name||'?').substring(0,40))+'" ('+
+                    (c.published?'live':'Entwurf')+', '+(c.lesson_count||0)+' Lektionen, '+
+                    (c.enrolled_count||c.member_count||0)+' Teilnehmer)');
+            });
+        }
+    }
+
+    /* Webinare */
+    if(ctx.webinars){
+        var wl = ctx.webinars.data||ctx.webinars;
+        if(Array.isArray(wl)){
+            lines.push('WEBINARE: '+wl.length+' gesamt');
+            wl.slice(0,3).forEach(function(w){
+                lines.push('  - "'+((w.title||'?').substring(0,40))+'" ('+
+                    (w.status||'Entwurf')+', '+(w.registrations||0)+' Anmeldungen)');
+            });
+        }
+    }
+
+    /* Funnels */
+    if(ctx.funnels){
+        var fl = ctx.funnels.data||ctx.funnels;
+        if(Array.isArray(fl)){
+            lines.push('FUNNELS: '+fl.length+' gesamt');
+            fl.slice(0,3).forEach(function(f){
+                lines.push('  - "'+((f.name||f.title||'?').substring(0,40))+'" ('+
+                    (f.status||'Entwurf')+', '+(f.step_count||0)+' Steps, '+
+                    (f.leads_count||0)+' Leads)');
+            });
+        }
+    }
+
+    /* Landing Pages */
+    if(ctx.pages){
+        var pl = ctx.pages.data||ctx.pages;
+        if(Array.isArray(pl)){
+            lines.push('LANDING PAGES: '+pl.length+' gesamt');
+            pl.slice(0,3).forEach(function(p){
+                lines.push('  - "'+((p.title||p.name||'?').substring(0,40))+'" ('+
+                    (p.published?'live':'Entwurf')+', '+(p.views||0)+' Views)');
+            });
+        }
+    }
+
+    /* Community Posts */
+    if(ctx.posts?.posts?.length){
+        lines.push('LETZTE POSTS:');
+        ctx.posts.posts.forEach(function(p,i){
+            lines.push('  '+(i+1)+'. "'+(p.preview||'').substring(0,35)+'..." ('+
+                (p.likes||0)+' Likes, '+(p.comments||0)+' Kommentare, '+
+                (p.pinned?'gepinnt':'normal')+')');
+        });
+    }
+
+    /* AutoPost Analytics */
+    if(ctx.autopost){
+        var ap = ctx.autopost;
+        lines.push('AUTOPOST: '+(ap.enabled?'aktiv':'inaktiv')+
+            ', '+(ap.total_posts||0)+' Posts gesamt'+
+            (ap.avg_likes ? ', \u00d8 '+ap.avg_likes+' Likes' : '')+
+            (ap.avg_comments ? ', \u00d8 '+ap.avg_comments+' Kommentare' : ''));
+    }
+
+    /* Scheduled Posts */
+    if(ctx.scheduled){
+        var sp = ctx.scheduled.data||ctx.scheduled;
+        if(Array.isArray(sp)){
+            lines.push('GEPLANTE POSTS: '+sp.length+' in Warteschlange');
+        }
+    }
+
+    /* Quizzes */
+    if(ctx.quizzes){
+        var ql = ctx.quizzes.data||ctx.quizzes;
+        if(Array.isArray(ql)){
+            lines.push('QUIZZES: '+ql.length+' gesamt');
+            ql.slice(0,3).forEach(function(q){
+                lines.push('  - "'+((q.title||'?').substring(0,35))+'" ('+
+                    (q.question_count||0)+' Fragen, '+(q.published?'live':'Entwurf')+')');
+            });
+        }
+    }
+
+    /* Analytics Summary */
+    if(ctx.analytics){
+        var an = ctx.analytics;
+        if(an.page_views) lines.push('SEITENAUFRUFE 30d: '+an.page_views);
+        if(an.top_pages?.length){
+            lines.push('TOP SEITEN: '+an.top_pages.slice(0,3).map(function(p){
+                return p.path+' ('+p.views+')';
+            }).join(', '));
+        }
+    }
+
+    lines.push('');
+    lines.push('Antworte konkret und datenbasiert auf "'+label+'". '+
+        'Nutze die echten Zahlen oben. Keine generischen Tipps. '+
+        'Gib konkrete Handlungsempfehlungen mit Bezug auf die Daten.');
+    return lines.join('\n');
 }
 
 /* ── Enriched Message senden ── */
@@ -66,18 +174,24 @@ async function sendEnriched(label){
     typDiv.className = 'ah-msg ah-msg-ai';
     typDiv.id = 'ah-smart-typ';
     typDiv.innerHTML = '<div class="ah-dot"></div><div class="ah-bub">' +
-        '<span class="ah-typing"><span></span><span></span><span></span></span></div>';
+        '<span class="ah-typing"><span></span><span></span><span></span></span>' +
+        '<div style="font-size:10px;color:#94a3b8;margin-top:6px">' +
+        'Lade Plattform-Daten...</div></div>';
     msgs.appendChild(typDiv);
     msgs.scrollTop = msgs.scrollHeight;
 
-    var ctx = await loadContext();
+    var ctx = await loadFullContext();
     var prompt = buildPrompt(label, ctx);
+
+    /* Status update */
+    var statusEl = typDiv.querySelector('div[style]');
+    if(statusEl) statusEl.textContent = 'Analysiere...';
 
     try {
         var res = await API.post('/bubble/message', {
             message: prompt,
             context: {
-                type: 'admin_analysis',
+                type: 'admin_full_analysis',
                 page: '/admin/home',
                 page_title: label,
                 page_content: prompt
@@ -106,7 +220,8 @@ async function sendEnriched(label){
         if(e?.status === 402){
             msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div>' +
                 '<div class="ah-bub">&#9888; Nicht genug Credits. ' +
-                '<a href="#" onclick="Router.navigate(\'/admin/credits\');return false;">Aufladen</a></div></div>';
+                '<a href="#" onclick="Router.navigate(\'/admin/credits\');return false;">' +
+                'Aufladen</a></div></div>';
         } else {
             msgs.innerHTML += '<div class="ah-msg ah-msg-ai"><div class="ah-dot"></div>' +
                 '<div class="ah-bub" style="opacity:.5">Fehler bei der Analyse.</div></div>';
@@ -116,30 +231,20 @@ async function sendEnriched(label){
     _busy = false;
 }
 
-/* ── Capture-Phase Click Handler — MUSS vor allen anderen feuern ── */
+/* ── Capture-Phase Click Handler ── */
 document.addEventListener('click', function(e){
     if(location.pathname !== '/admin/home') return;
-
-    /* Beide Chip-Klassen abfangen */
     var chip = e.target.closest('.ba-action-chip, .ah-action-chip');
     if(!chip) return;
-
-    /* Nur innerhalb des KI-Chat-Bereichs */
     var inChat = chip.closest('#ah-msgs, .ah-bub, .ah-msg');
     if(!inChat) return;
-
     var action = chip.dataset.action || 'followup';
-    var target = chip.dataset.target || '';
-    var label = chip.textContent?.trim() || target;
-
-    /* Navigate-Actions durchlassen → route-guard handelt das */
     if(action === 'navigate') return;
 
-    /* ALLES andere: enriched KI-Call */
     e.stopImmediatePropagation();
     e.preventDefault();
-    sendEnriched(label);
-}, true); /* capture: true — laeuft VOR bubble-phase handlers */
+    sendEnriched(chip.textContent?.trim() || chip.dataset.target || 'Analyse');
+}, true);
 
-console.log('[SmartActions] v2.1 — enriched KI-Followups aktiv');
+console.log('[SmartActions] v3.0 \u2014 volle Plattform-Analyse bei jedem Followup');
 })();
