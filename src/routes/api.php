@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v6.4
+ * glulando.de — Route Loader v6.5
+ * v6.5: + routes-gamification-earn.php (Earn Rules, Profile, Leaderboard)
  * v6.4: + routes-community-challenges.php (Challenge Countdown)
  * v6.3: + routes-member-credits-ext.php
  */
@@ -15,6 +16,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-member-actions.php')($router);
     (require $dir . '/routes-community-intel-member.php')($router);
     (require $dir . '/routes-community-challenges.php')($router);
+    (require $dir . '/routes-gamification-earn.php')($router);
     (require $dir . '/routes-hub.php')($router);
     (require $dir . '/routes-push.php')($router);
     (require $dir . '/routes-proactive.php')($router);
