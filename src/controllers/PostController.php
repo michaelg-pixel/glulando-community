@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Post Controller v3.5
+ * glulando.de — Post Controller v3.6
+ * v3.6: Feed sortiert nach last_activity_at (Posts mit neuen Kommentaren rutschen hoch)
  * v3.5: Fake Members invisible — hide fake_member_id from members, fake author IDs
- * v3.4: Fake Member support — COALESCE display_name_override, avatar_url_override
  */
 
 namespace Glulando\Controllers;
@@ -46,8 +46,10 @@ class PostController
         if ($search !== '') { $where .= ' AND p.content LIKE ?'; $binds[] = '%' . $search . '%'; }
 
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts p WHERE {$where}", $binds);
+
+        // v3.6: Sortierung nach letzter Aktivitaet — Posts mit neuen Kommentaren rutschen nach oben
         $posts = $this->db->query(
-            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, p.fake_member_id, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE {$where} ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?",
+            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.last_activity_at, p.linked_type, p.linked_id, p.fake_member_id, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE {$where} ORDER BY p.is_pinned DESC, COALESCE(p.last_activity_at, p.created_at) DESC LIMIT ? OFFSET ?",
             array_merge($binds, [$limit, $offset])
         );
 
@@ -150,7 +152,8 @@ class PostController
         if ($spaceId) { $space = $this->db->queryOne("SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$spaceId, $webapp->id]); if (!$space) $spaceId = null; }
         $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl','coaching']) ? $input['linked_type'] : null;
         $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
-        $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]);
+        // v3.6: last_activity_at = NOW() bei Erstellung
+        $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW(), NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]);
         $creditsUsed = 0;
         try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) { error_log("Post #{$postId} credit: " . $e->getMessage()); }
         try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content); } catch (\Throwable $e) {}
@@ -184,9 +187,7 @@ class PostController
                 'is_mine' => !$isFake && (int)$c->user_id === (int)$user->sub,
                 'author' => [
                     'id' => $isFake ? (900000 + (int)$c->fake_member_id) : $c->user_id,
-                    'name' => $c->author_name,
-                    'avatar' => $c->author_avatar,
-                    'role' => $c->author_role
+                    'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role
                 ],
                 'created_at' => $c->created_at
             ];
@@ -239,10 +240,6 @@ class PostController
         Response::success(['is_pinned' => (bool) $new]);
     }
 
-    /**
-     * Format post for API response
-     * v3.5: $isAdmin controls visibility of fake_member_id + fake author IDs
-     */
     private function formatPost(object $post, int $currentUserId, ?string $myReaction, array $reactionCounts, bool $isAdmin = false): array
     {
         $isFake = !empty($post->fake_member_id ?? null);
@@ -258,18 +255,12 @@ class PostController
             'reaction_counts' => $reactionCounts,
             'is_mine' => !$isFake && (int) $post->user_id === $currentUserId,
             'author' => [
-                // Fake members get a virtual ID (900000+) so profile click doesn't reveal admin
                 'id' => $isFake ? (900000 + (int)$post->fake_member_id) : $post->user_id,
-                'name' => $post->author_name,
-                'avatar' => $post->author_avatar ?? null,
-                'role' => $post->author_role
+                'name' => $post->author_name, 'avatar' => $post->author_avatar ?? null, 'role' => $post->author_role
             ],
             'created_at' => $post->created_at
         ];
-        // Only expose fake_member_id to admins (for admin badge in their view)
-        if ($isAdmin && $isFake) {
-            $item['fake_member_id'] = (int)$post->fake_member_id;
-        }
+        if ($isAdmin && $isFake) $item['fake_member_id'] = (int)$post->fake_member_id;
         return $item;
     }
 
