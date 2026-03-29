@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Admin Services Routes v1.1
- * v1.1: + Help Center (Docs, Suche, Popular)
+ * glulando — Admin Services Routes v1.2
+ * v1.2: RAG importImage + importImageUrl via RagController (Vision-Analyse)
  * Credits, Billing, Stripe, Integrations, Tools, Skills, RAG, Legal, Compliance, Help Center
  */
 
@@ -13,7 +13,6 @@ use Glulando\Controllers\ApiIntegrationController;
 use Glulando\Controllers\AgentToolController;
 use Glulando\Controllers\SkillController;
 use Glulando\Controllers\RagController;
-use Glulando\Controllers\RagImageController;
 use Glulando\Controllers\LegalGeneratorController;
 use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\HelpCenterController;
@@ -71,14 +70,15 @@ return function ($r) {
     $r->get('/skills/analytics', [SkillController::class, 'analytics']);
     $r->get('/skills/gaps', [SkillController::class, 'gaps']);
 
-    // RAG
+    // RAG (v1.2: + image + image-url)
     $r->get('/rag/stats', [RagController::class, 'stats']);
     $r->get('/rag/sources', [RagController::class, 'listSources']);
     $r->post('/rag/sources/text', [RagController::class, 'importText']);
     $r->post('/rag/sources/pdf', [RagController::class, 'importPdf']);
     $r->post('/rag/sources/youtube', [RagController::class, 'importYouTube']);
     $r->post('/rag/sources/url', [RagController::class, 'importUrl']);
-    $r->post('/rag/sources/image', [RagImageController::class, 'importImage']);
+    $r->post('/rag/sources/image', [RagController::class, 'importImage']);
+    $r->post('/rag/sources/image-url', [RagController::class, 'importImageUrl']);
     $r->delete('/rag/sources/{id}', [RagController::class, 'deleteSource']);
     $r->post('/rag/sources/{id}/reindex', [RagController::class, 'reindexSource']);
     $r->get('/rag/settings', [RagController::class, 'getSettings']);
