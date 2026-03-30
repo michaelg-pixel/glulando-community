@@ -1,0 +1,127 @@
+<?php
+/**
+ * glulando.de — Join Page Controller v1.0
+ * Öffentliche Einladungs-Vorschauseite für Communities
+ * URL: {subdomain}.glulando.de/join
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Database;
+
+class JoinController
+{
+    private Database $db;
+
+    public function __construct()
+    {
+        $this->db = Database::getInstance();
+    }
+
+    public function show(): void
+    {
+        $host = $_SERVER['HTTP_HOST'] ?? '';
+        $subdomain = explode('.', $host)[0] ?? '';
+
+        $webapp = $this->db->queryOne(
+            "SELECT w.id, w.name, w.subdomain, w.description, w.niche, w.logo_url, w.primary_color,
+                    t.name as tenant_name
+             FROM webapps w
+             JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.subdomain = ? AND w.status = 'active'",
+            [$subdomain]
+        );
+
+        if (!$webapp) {
+            http_response_code(404);
+            echo '<!DOCTYPE html><html><body><h1>Community nicht gefunden</h1></body></html>';
+            return;
+        }
+
+        $memberCount = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role IN ('member','free')",
+            [$webapp->id]
+        );
+
+        $courseCount = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published'",
+            [$webapp->id]
+        );
+
+        $branding = $this->db->queryOne(
+            "SELECT primary_color, secondary_color, accent_color, bg_color, logo_url, emoji
+             FROM webapp_branding WHERE webapp_id = ?",
+            [$webapp->id]
+        );
+
+        $color = $branding->primary_color ?? $webapp->primary_color ?? '#1E40AF';
+        $logo = $branding->logo_url ?? $webapp->logo_url ?? '';
+        $emoji = $branding->emoji ?? '';
+        $name = $webapp->name;
+        $desc = $webapp->description ?: "Werde Teil von {$name}";
+        $niche = $webapp->niche ?: '';
+        $members = (int)($memberCount->cnt ?? 0);
+        $courses = (int)($courseCount->cnt ?? 0);
+        $registerUrl = "/register";
+
+        $this->renderPage($name, $desc, $niche, $color, $logo, $emoji, $members, $courses, $registerUrl, $subdomain);
+    }
+
+    private function renderPage(string $name, string $desc, string $niche, string $color, string $logo, string $emoji, int $members, int $courses, string $registerUrl, string $subdomain): void
+    {
+        $e = fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+        $memberLabel = $members === 1 ? '1 Member' : "{$members} Members";
+        $courseLabel = $courses > 0 ? "{$courses} Kurse" : '';
+        $logoHtml = $logo
+            ? '<img src="' . $e($logo) . '" alt="' . $e($name) . '" style="width:80px;height:80px;border-radius:20px;object-fit:cover">'
+            : '<div style="width:80px;height:80px;border-radius:20px;background:' . $e($color) . ';display:flex;align-items:center;justify-content:center;font-size:36px;color:#fff;font-weight:800">' . ($emoji ?: mb_substr($name, 0, 1)) . '</div>';
+
+        header('Content-Type: text/html; charset=UTF-8');
+        echo <<<HTML
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tritt bei — {$e($name)}</title>
+<meta name="description" content="{$e($desc)}">
+<meta property="og:title" content="Tritt bei — {$e($name)}">
+<meta property="og:description" content="{$e($desc)}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://{$e($subdomain)}.glulando.de/join">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Inter',sans-serif;background:#0F172A;color:#E2E8F0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px}
+.card{background:#1E293B;border-radius:24px;padding:40px 32px;max-width:420px;width:100%;text-align:center;box-shadow:0 25px 60px rgba(0,0,0,.4)}
+.logo{margin:0 auto 20px}
+h1{font-size:24px;font-weight:800;margin-bottom:8px}
+.desc{font-size:15px;color:#94A3B8;line-height:1.6;margin-bottom:20px}
+.niche{display:inline-block;background:{$e($color)}22;color:{$e($color)};font-size:12px;font-weight:600;padding:4px 12px;border-radius:20px;margin-bottom:16px}
+.stats{display:flex;justify-content:center;gap:24px;margin-bottom:28px}
+.stat-val{font-size:22px;font-weight:800}
+.stat-lbl{font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.5px}
+.btn{display:block;width:100%;padding:16px;background:{$e($color)};color:#fff;font-size:17px;font-weight:700;border:none;border-radius:14px;cursor:pointer;transition:transform .15s,opacity .15s;text-decoration:none}
+.btn:hover{opacity:.9;transform:translateY(-1px)}
+.foot{margin-top:16px;font-size:12px;color:#475569}
+.foot a{color:{$e($color)};text-decoration:none}
+@media(max-width:480px){.card{padding:28px 20px;border-radius:20px}h1{font-size:20px}.stat-val{font-size:18px}}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">{$logoHtml}</div>
+  <h1>{$e($name)}</h1>
+  <p class="desc">{$e($desc)}</p>
+HTML;
+        if ($niche) echo '<span class="niche">' . $e($niche) . '</span>';
+        echo '<div class="stats">';
+        echo '<div><div class="stat-val">' . $memberLabel . '</div><div class="stat-lbl">Community</div></div>';
+        if ($courseLabel) echo '<div><div class="stat-val">' . $courseLabel . '</div><div class="stat-lbl">Lerninhalte</div></div>';
+        echo '</div>';
+        echo '<a href="' . $e($registerUrl) . '" class="btn">Kostenlos beitreten</a>';
+        echo '<p class="foot">Powered by <a href="https://glulando.de">glulando</a></p>';
+        echo '</div></body></html>';
+    }
+}
