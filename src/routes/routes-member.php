@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v6.5 (Auth Required)
+ * glulando — Member Routes v6.6 (Auth Required)
+ * v6.6: + POST /referral/ai-text (KI-Einladungstext-Generator)
  * v6.5: + Kapitelmarken, Quiz-Generierung, Lesson-Diskussionen
  * v6.4: + POST /courses/search-content (Transkript-Suche)
  * v6.3: + lesson-chat persistence (GET/POST/DELETE)
@@ -95,6 +96,7 @@ return function ($router) {
         $r->get('/engagement/tour-status', [MemberEngagementController::class, 'tourStatus']);
         $r->post('/engagement/tour-complete', [MemberEngagementController::class, 'tourComplete']);
         $r->get('/referral/my', [ReferralController::class, 'memberDashboard']);
+        $r->post('/referral/ai-text', [ReferralController::class, 'aiText']);
         $r->get('/affiliate/dashboard', [AffiliateController::class, 'dashboard']);
         $r->post('/affiliate/register', [AffiliateController::class, 'register']);
         $r->patch('/affiliate/settings', [AffiliateController::class, 'updateSettings']);
@@ -190,7 +192,6 @@ return function ($router) {
         $r->get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
         $r->get('/courses', [CourseController::class, 'index']);
         $r->get('/courses/my/progress', [CourseController::class, 'myProgress']);
-        // v6.4: Transkript-Suche + v6.5: Kapitel, Quiz, Diskussionen
         $r->post('/courses/search-content', [CourseSearchController::class, 'searchContent']);
         $r->get('/courses/{id}/chapters/{videoId}', [CourseSearchController::class, 'chapters']);
         $r->post('/courses/{id}/generate-quiz', [CourseSearchController::class, 'generateQuiz']);
