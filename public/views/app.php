@@ -5,37 +5,38 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="description" content="glulando — Deine KI-Business-Community">
-    <meta name="theme-color" content="#07080f">
+    <meta name="theme-color" content="#1E40AF">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>glulando — KI Business Navigator</title>
     <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="apple-touch-icon" href="/assets/icons/icon-192.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260330-v153" onload="document.documentElement.style.opacity='1'">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/bubble-panel-light.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/chat-v3-ui.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/sidebar-autopin.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/mobile-bottom-fix.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/mobile-responsive-patch.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/admin-home-communities.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/member-dashboard-mobile.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/branding-contrast.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/member-rewards.css?v=20260330-v153">
-    <link rel="stylesheet" href="/assets/css/course-reward-lock.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260330-v154" onload="document.documentElement.style.opacity='1'">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/bubble-panel-light.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/chat-v3-ui.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/sidebar-autopin.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/mobile-bottom-fix.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/mobile-responsive-patch.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/admin-home-communities.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/member-dashboard-mobile.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/branding-contrast.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/member-rewards.css?v=20260330-v154">
+    <link rel="stylesheet" href="/assets/css/course-reward-lock.css?v=20260330-v154">
     <style>
-        /* FOUC-Schutz: Seite unsichtbar bis app.css geladen */
         html { opacity: 0; transition: opacity 0.12s ease; }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
@@ -58,23 +59,14 @@
         body.dark .modal-content{background:#1E293B;}
         .flex-row-reverse{flex-direction:row-reverse;}
         #ba-pin-btn{display:none!important;}
-        body.ah-active #ba-back-btn,
-        body.ah-active #ah-back-btn{display:none!important;visibility:hidden!important;width:0!important;height:0!important;overflow:hidden!important;position:absolute!important;left:-9999px!important;pointer-events:none!important;}
-        body.gl-dash .topbar{display:none!important;}
-        body.gl-dash .sidebar{display:none!important;}
-        body.gl-dash .sidebar-backdrop{display:none!important;}
-        body.gl-dash #ah-back-btn{display:none!important;}
-        body.gl-dash #ba-back-btn{display:none!important;}
-        body.gl-dash #ba-feature-wrap{display:none!important;}
-        body.gl-dash .page-content{padding:0!important;margin:0!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;}
-        body.gl-dash .main-content{margin:0!important;padding:0!important;}
+        body.ah-active #ba-back-btn,body.ah-active #ah-back-btn{display:none!important;visibility:hidden!important;width:0!important;height:0!important;overflow:hidden!important;position:absolute!important;left:-9999px!important;pointer-events:none!important;}
+        body.gl-dash .topbar{display:none!important;}body.gl-dash .sidebar{display:none!important;}body.gl-dash .sidebar-backdrop{display:none!important;}body.gl-dash #ah-back-btn{display:none!important;}body.gl-dash #ba-back-btn{display:none!important;}body.gl-dash #ba-feature-wrap{display:none!important;}body.gl-dash .page-content{padding:0!important;margin:0!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;}body.gl-dash .main-content{margin:0!important;padding:0!important;}
     </style>
     <script>
     (function(){
         var pref = localStorage.getItem('gl_dark');
         if (pref === '0') { document.documentElement.classList.remove('dark'); }
         else { document.documentElement.classList.add('dark'); document.addEventListener('DOMContentLoaded', function(){ document.body.classList.add('dark'); }); if (pref === null) localStorage.setItem('gl_dark', '1'); }
-        /* Fallback: Wenn CSS nach 3s nicht geladen, trotzdem anzeigen */
         setTimeout(function(){ document.documentElement.style.opacity = '1'; }, 3000);
     })();
     </script>
@@ -86,7 +78,7 @@
             document.body.classList.toggle('gl-dash',location.pathname==='/dashboard');
         }
         document.addEventListener('DOMContentLoaded', sync);
-        setInterval(sync, 100);
+        setInterval(sync, 500);
     })();
     </script>
 </head>
@@ -97,7 +89,7 @@
             <p>glulando wird geladen...</p>
         </div>
     </div>
-    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '4.1.0', env: 'production', debug: false };</script>
+    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '4.2.0', env: 'production', debug: false };</script>
     <script>
     (function(){
         fetch('/assets/js/scripts.json?_=' + Date.now())
@@ -112,6 +104,9 @@
                 });
             })
             .catch(function(err){ console.error('Script-Manifest konnte nicht geladen werden:', err); });
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw.js').catch(function(){});
+        }
     })();
     </script>
 </body>
