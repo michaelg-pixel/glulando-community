@@ -1,5 +1,6 @@
 /**
- * glulando.de — Preview V2 Core v3.0
+ * glulando.de — Preview V2 Core v3.1
+ * v3.1 — email_optin + star_rating inline in rEl() (kein externes window-Global nötig)
  * v3.0 — Refactored: heavy renderers → preview-renderers.js
  * v2.9 — Sticky footer via flex layout
  */
@@ -90,11 +91,11 @@ function rEl(e,p){
     case 'text':return '<div style="'+st+'">'+(c.html||esc(c.text||''))+'</div>';
     case 'image':var src=c.src||c.url||'';if(!src)return '';var mw=s.maxWidth||'100%',ih=s.height||'',fit=s.objectFit||'cover',align=s.textAlign||'center';var jc=align==='left'?'flex-start':align==='right'?'flex-end':'center';var ist='max-width:'+mw+';width:100%;display:block;border-radius:'+(c.borderRadius||'8px');if(ih&&ih!=='auto')ist+=';height:'+ih+';object-fit:'+fit;ist+=';'+imgFx(c,s);var hv=(s.hoverEffect&&s.hoverEffect!=='none')?' data-hover="'+s.hoverEffect+'"':'';var imgTag='<img src="'+esc(src)+'" alt="'+esc(c.alt||'')+'" style="'+ist+'"'+hv+'>';if(c.linkUrl)imgTag='<a href="'+esc(c.linkUrl)+'" target="'+(c.linkTarget||'_self')+'">'+imgTag+'</a>';return '<div style="display:flex;justify-content:'+jc+'">'+imgTag+'</div>';
     case 'button':var bBg=s.bgColor||p,bAlign=s.textAlign||'center';var bW=s.btnWidth==='100%'?'display:block;width:100%':'display:inline-block';var bOut=(bBg==='transparent')?';border:2px solid '+(s.color||p):'';var bFxSt=btnFx(s);var bAt='';if(s.btnHover&&s.btnHover!=='none')bAt+=' data-btn-hover="'+s.btnHover+'"';if(s.btnPulseRing)bAt+=' data-btn-pulse="1"';var bTxt=btnText(c);var badge=c.badgeText?'<span style="position:absolute;top:-10px;right:-10px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:20px;white-space:nowrap;box-shadow:0 2px 8px rgba(239,68,68,.4);animation:lp-btn-pulse 2s infinite">'+esc(c.badgeText)+'</span>':'';var sub=c.subtext?'<div style="font-size:13px;color:#94a3b8;margin-top:6px;text-align:'+bAlign+'">'+esc(c.subtext)+'</div>':'';return '<div style="text-align:'+bAlign+'"><a href="'+esc(c.url||'#')+'" style="'+bW+';background:'+bBg+';color:'+(s.color||'#fff')+';padding:'+(s.padding||'14px 32px')+';border-radius:'+(s.borderRadius||'12px')+';font-size:'+(s.fontSize||'18px')+';font-weight:700;text-decoration:none;text-align:center;position:relative'+bOut+';'+bFxSt+'"'+bAt+'>'+bTxt+badge+'</a>'+sub+'</div>';
-    case 'video':var u=c.embedUrl||'';return u?'<div style="position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden"><iframe src="'+esc(u)+'" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen></iframe></div>':'';
+    case 'video':var vu=c.embedUrl||'';return vu?'<div style="position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden"><iframe src="'+esc(vu)+'" style="position:absolute;inset:0;width:100%;height:100%" frameborder="0" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen></iframe></div>':'';
     case 'divider':return '<hr style="border:none;border-top:'+(s.thickness||'1')+'px solid '+(s.color||'#e2e8f0')+';margin:'+(s.margin||'24px 0')+'">';
     case 'spacer':return '<div style="height:'+(c.height||'40px')+'"></div>';
     case 'list':if(window.__lpListV2Render)return window.__lpListV2Render(c,s,p);return '<ul style="list-style:none;padding:0">'+(c.items||[]).map(function(i){var tx=typeof i==='string'?i:(i.text||'');return '<li style="display:flex;gap:10px;margin-bottom:10px"><span style="color:'+p+';font-weight:700">'+(c.icon||'\u2713')+'</span><span>'+esc(tx)+'</span></li>';}).join('')+'</ul>';
-    case 'testimonial':var stars='';for(var i=0;i<(c.rating||5);i++)stars+='\u2605';return '<div style="background:#f8fafc;border-radius:16px;padding:28px;'+st+'"><div style="color:#f59e0b;margin-bottom:10px;font-size:18px">'+stars+'</div><p style="font-style:italic;margin-bottom:14px">"'+esc(c.quote||c.text||'')+'"</p><div style="font-weight:700">'+esc(c.author||'')+'</div></div>';
+    case 'testimonial':var tstars='';for(var ti=0;ti<(c.rating||5);ti++)tstars+='\u2605';return '<div style="background:#f8fafc;border-radius:16px;padding:28px;'+st+'"><div style="color:#f59e0b;margin-bottom:10px;font-size:18px">'+tstars+'</div><p style="font-style:italic;margin-bottom:14px">"'+esc(c.quote||c.text||'')+'"</p><div style="font-weight:700">'+esc(c.author||'')+'</div></div>';
     case 'faq':if(window.__lpFaqV2Render)return window.__lpFaqV2Render(c,p);return (c.items||[]).map(function(f){return '<details style="background:#f8fafc;border-radius:12px;padding:18px;margin-bottom:10px"><summary style="font-weight:700">'+esc(f.question||f.q||'')+'</summary><p style="margin-top:12px;opacity:.75">'+esc(f.answer||f.a||'')+'</p></details>';}).join('');
     case 'countdown':if(window.__lpCountdownRender)return window.__lpCountdownRender(c,p);return '<div style="padding:16px;background:#f8fafc;border-radius:8px;text-align:center;color:#9ca3af">[countdown]</div>';
     case 'price_box':if(window.__lpPriceBoxRender)return window.__lpPriceBoxRender(c,p);return '<div style="background:#fff;border:2px solid #e2e8f0;border-radius:20px;padding:36px;text-align:center"><h3>'+esc(c.title||'')+'</h3><div style="font-size:42px;font-weight:800;color:'+p+';margin:12px 0">'+esc(c.price||'')+'</div><ul style="list-style:none;padding:0;margin:20px 0">'+(c.features||[]).map(function(f){return '<li style="padding:8px 0;border-bottom:1px solid #f3f4f6">\u2713 '+esc(typeof f==='string'?f:(f.text||''))+'</li>';}).join('')+'</ul><a href="'+esc(c.buttonUrl||'#')+'" style="display:inline-block;background:'+p+';color:#fff;padding:14px 32px;border-radius:12px;font-weight:700;text-decoration:none">'+esc(c.buttonText||c.button_text||'Kaufen')+'</a></div>';
@@ -102,7 +103,28 @@ function rEl(e,p){
     case 'html':return c.html||'';
     case 'popup_button':if(window.__lpPopupBtnRender)return window.__lpPopupBtnRender(c,s,p);return '<div style="text-align:center"><span style="background:'+p+';color:#fff;padding:14px 32px;border-radius:12px;font-weight:700;cursor:pointer">'+esc(c.text||'Button')+'</span></div>';
     case 'trust_badges':if(window.__lpTrustBadgesRender)return window.__lpTrustBadgesRender(c);return '<div style="text-align:center;color:#9ca3af">[trust badges]</div>';
-    case 'star_rating':if(window.__lpStarRatingRender)return window.__lpStarRatingRender(c);return '<div style="text-align:center;font-size:28px;color:#f59e0b">\u2605\u2605\u2605\u2605\u2605</div>';
+    /* v3.1: email_optin inline — kein externes Render-Global nötig */
+    case 'email_optin':
+        return '<div style="background:#f8fafc;border-radius:16px;padding:24px;text-align:center">'
+            +'<div style="font-size:20px;font-weight:700;margin-bottom:4px">'+esc(c.headline||'Jetzt eintragen!')+'</div>'
+            +'<div style="font-size:14px;color:#64748b;margin-bottom:16px">'+esc(c.subline||'')+'</div>'
+            +(c.name_field?'<input type="text" placeholder="Dein Name" style="width:100%;max-width:340px;padding:10px 14px;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:8px;font-size:14px;display:block;margin-left:auto;margin-right:auto">':'')
+            +'<div style="display:flex;gap:8px;max-width:400px;margin:0 auto">'
+            +'<input type="email" placeholder="'+esc(c.placeholder||'Deine E-Mail')+'" style="flex:1;padding:10px 14px;border:1px solid #e2e8f0;border-radius:8px;font-size:14px">'
+            +'<span style="background:'+(c.btn_color||'#8b5cf6')+';color:#fff;padding:10px 20px;border-radius:8px;font-weight:600;font-size:14px;white-space:nowrap;cursor:pointer">'+esc(c.btn_text||'Absenden')+'</span>'
+            +'</div></div>';
+    /* v3.1: star_rating inline — kein __lpStarRatingRender global nötig */
+    case 'star_rating':
+        var _sRating=parseFloat(c.rating)||4.9;
+        var _sFull=Math.floor(_sRating),_sHalf=(_sRating%1>=0.5)?1:0;
+        var _sStars='\u2605'.repeat(_sFull)+(_sHalf?'\u00bd':'')+'\u2606'.repeat(5-_sFull-_sHalf);
+        var _sCount=parseInt(c.count)||0;
+        return '<div style="text-align:center;padding:16px">'
+            +'<div style="font-size:28px;color:#f59e0b;letter-spacing:4px">'+_sStars+'</div>'
+            +(_sCount||c.label?'<div style="font-size:15px;color:#475569;margin-top:4px;font-weight:600">'+_sRating.toFixed(1)+'/5'
+                +(_sCount?' \u2014 '+_sCount.toLocaleString('de-DE')+(c.label?' '+esc(c.label):''):'')
+                +'</div>':'')
+            +'</div>';
     case 'counter':if(window.__lpCounterRender)return window.__lpCounterRender(c);return '<div style="text-align:center;color:#9ca3af">[counter]</div>';
     default:return '<div style="padding:16px;background:#f8fafc;border-radius:8px;text-align:center;color:#9ca3af;font-size:13px">['+t+']</div>';
     }
