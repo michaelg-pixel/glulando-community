@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Landing Page KI Controller v2.2
+ * glulando.de — Landing Page KI Controller v2.3
+ * v2.3: + Automatische Bildgenerierung via ImageService (Fal.ai / DALL-E)
  * v2.2: FIX — 'desc' reserved keyword → 'doc_desc' als Alias
  * v2.1: Credit-Abzug bei allen KI-Aktionen (webapp_credits)
  */
@@ -10,6 +11,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
 use Glulando\Services\CreditService;
+use Glulando\Services\ImageService;
 
 class LandingPageKiController
 {
@@ -45,6 +47,7 @@ class LandingPageKiController
         $content = $this->generateContent($ctx, $blueprint, $goal, $wid);
         $alt = in_array($bg, ['#ffffff','#fffbeb','#f0fdf4','#faf5ff']) ? '#f8fafc' : $bg;
         $sections = $this->buildSections($content, $blueprint, $pri, $bg, $txt, $alt);
+        $sections = $this->injectImages($sections, $ctx, $wid);
         $pageData = ['sections'=>$sections,'globalStyles'=>['primaryColor'=>$pri,'bgColor'=>$bg,'textColor'=>$txt,'fontFamily'=>'Inter']];
         $slug = 'ki-'.substr(md5(microtime()),0,8);
         $id = $this->db->insert("INSERT INTO landing_pages (webapp_id,title,slug,page_type,page_data,status,publish_count,created_by,created_at) VALUES (?,?,?,'salespage',?,'draft',0,?,NOW())",[$wid,$title,$slug,json_encode($pageData,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),$uid]);
@@ -62,6 +65,7 @@ class LandingPageKiController
         $ctx = $this->getAdminContext($wid);
         $content = $this->generateSectionContent($ctx, $secType, $wid);
         $section = $this->buildSection($secType, $content, $pri, $bg, $txt, $alt);
+        if ($section) $section = $this->injectImagesInSection($section, $secType, $ctx, $wid);
         Response::success(['section'=>$section,'credits_used'=>1]);
     }
 
@@ -131,11 +135,73 @@ class LandingPageKiController
         } catch (\Throwable $e) { Response::error('KI-Fehler', 500); }
     }
 
+    // ─── Bild-Injection ─────────────────────────────────────────────────────
+    private function injectImages(array $sections, string $ctx, int $wid): array
+    {
+        $imgService = new ImageService();
+        $typesWithImages = ['hero', 'about', 'portfolio', 'products'];
+        $generated = 0;
+
+        foreach ($sections as &$sec) {
+            if ($generated >= 2) break; // Max 2 Bilder pro Generate
+            foreach ($sec['columns'] ?? [] as &$col) {
+                foreach ($col['elements'] ?? [] as &$el) {
+                    if (($el['type'] ?? '') !== 'image') continue;
+                    if (!empty($el['content']['src'])) continue;
+
+                    $secType = $this->detectSectionType($sec);
+                    if (!in_array($secType, $typesWithImages)) continue;
+
+                    $prompt = $imgService->buildPromptForSection($secType, $ctx);
+                    $url = $imgService->generate($wid, $prompt);
+                    if ($url) {
+                        $el['content']['src'] = $url;
+                        $generated++;
+                    }
+                }
+            }
+        }
+        return $sections;
+    }
+
+    private function injectImagesInSection(array $section, string $secType, string $ctx, int $wid): array
+    {
+        $imgTypes = ['hero', 'about', 'portfolio', 'products'];
+        if (!in_array($secType, $imgTypes)) return $section;
+
+        $imgService = new ImageService();
+        foreach ($section['columns'] ?? [] as &$col) {
+            foreach ($col['elements'] ?? [] as &$el) {
+                if (($el['type'] ?? '') !== 'image') continue;
+                if (!empty($el['content']['src'])) continue;
+
+                $prompt = $imgService->buildPromptForSection($secType, $ctx);
+                $url = $imgService->generate($wid, $prompt);
+                if ($url) $el['content']['src'] = $url;
+                break 2; // Nur 1 Bild pro fillSection
+            }
+        }
+        return $section;
+    }
+
+    private function detectSectionType(array $sec): string
+    {
+        foreach ($sec['columns'] ?? [] as $col) {
+            foreach ($col['elements'] ?? [] as $el) {
+                $t = $el['type'] ?? '';
+                if ($t === 'image') return 'hero'; // Image-Element = visuell
+                if ($t === 'testimonial') return 'testimonials';
+                if ($t === 'faq') return 'faq';
+                if ($t === 'price_box') return 'price_box';
+            }
+        }
+        return 'generic';
+    }
+
     // ─── Helpers ─────────────────────────────────────────────────────────────
     private function getAdminContext(int $wid): string
     {
         $webapp = $this->db->queryOne("SELECT name FROM webapps WHERE id=? LIMIT 1", [$wid]);
-        // FIX v2.2: 'desc' ist reserviertes MySQL-Keyword → Alias 'doc_desc'
         $docs   = $this->db->query("SELECT title, COALESCE(description,'') AS doc_desc FROM webapp_documents WHERE webapp_id=? LIMIT 5", [$wid]);
         $skill  = $this->db->queryOne("SELECT name, description FROM webapp_skills WHERE webapp_id=? LIMIT 1", [$wid]);
         $ctx = '';
@@ -206,7 +272,7 @@ class LandingPageKiController
         $benefits=$c['benefits']??['Vorteil 1','Vorteil 2','Vorteil 3'];
         $faq=$c['faq']??[['q'=>'Frage?','a'=>'Antwort.']];
         return match($n) {
-            'hero'         => $this->sec($bg,[$this->col('1/2',[$this->el('headline',['text'=>$hl,'tag'=>'h1'],['fontSize'=>'42px','fontWeight'=>'800','color'=>$txt,'lineHeight'=>'1.15']),$tx($sub),$btn($cta)]),$this->col('1/2',[$this->el('image',['src'=>'','alt'=>'Bild','borderRadius'=>'16px'],['maxWidth'=>'100%'])])],'80px 0'),
+            'hero'         => $this->sec($bg,[$this->col('1/2',[$this->el('headline',['text'=>$hl,'tag'=>'h1'],['fontSize'=>'42px','fontWeight'=>'800','color'=>$txt,'lineHeight'=>'1.15']),$tx($sub),$btn($cta)]),$this->col('1/2',[$this->el('image',['src'=>'','alt'=>'Hero Bild','borderRadius'=>'16px'],['maxWidth'=>'100%'])])],'80px 0'),
             'problem'      => $this->sec($alt,[$this->col('1',[$h2($c['headline']??'Das Problem'),$tx($c['problem']??'Beschreibe das Problem.')])]),
             'benefits'     => $this->sec($alt,[$this->col('1',[$h2('Das bekommst du'),$this->el('list',['items'=>$benefits,'icon'=>'✓'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
             'testimonials' => $this->sec($bg,[$this->col('1',[$h2('Das sagen unsere Kunden'),$this->el('testimonial',['quote'=>$c['testimonial_quote']??'Super!','author'=>$c['testimonial_author']??'Max M.','rating'=>5],['maxWidth'=>'620px','margin'=>'0 auto'])])]),
