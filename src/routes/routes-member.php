@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v6.4 (Auth Required)
+ * glulando — Member Routes v6.5 (Auth Required)
+ * v6.5: + Kapitelmarken, Quiz-Generierung, Lesson-Diskussionen
  * v6.4: + POST /courses/search-content (Transkript-Suche)
  * v6.3: + lesson-chat persistence (GET/POST/DELETE)
  */
@@ -24,6 +25,7 @@ use Glulando\Controllers\CreditController;
 use Glulando\Controllers\NotificationController;
 use Glulando\Controllers\CourseController;
 use Glulando\Controllers\CourseSearchController;
+use Glulando\Controllers\LessonDiscussionController;
 use Glulando\Controllers\WebinarController;
 use Glulando\Controllers\VslController;
 use Glulando\Controllers\MemberVslController;
@@ -188,8 +190,14 @@ return function ($router) {
         $r->get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
         $r->get('/courses', [CourseController::class, 'index']);
         $r->get('/courses/my/progress', [CourseController::class, 'myProgress']);
-        // v6.4: Transkript-Suche
+        // v6.4: Transkript-Suche + v6.5: Kapitel, Quiz, Diskussionen
         $r->post('/courses/search-content', [CourseSearchController::class, 'searchContent']);
+        $r->get('/courses/{id}/chapters/{videoId}', [CourseSearchController::class, 'chapters']);
+        $r->post('/courses/{id}/generate-quiz', [CourseSearchController::class, 'generateQuiz']);
+        $r->get('/lessons/{courseId}/{videoId}/discussions', [LessonDiscussionController::class, 'index']);
+        $r->post('/lessons/{courseId}/{videoId}/discussions', [LessonDiscussionController::class, 'create']);
+        $r->post('/lessons/discussions/{id}/like', [LessonDiscussionController::class, 'like']);
+        $r->delete('/lessons/discussions/{id}', [LessonDiscussionController::class, 'delete']);
         $r->get('/courses/{id}', [CourseController::class, 'show']);
         $r->post('/courses/{id}/progress', [CourseController::class, 'saveProgress']);
         $r->post('/courses/{id}/complete', [CourseController::class, 'completeVideo']);
