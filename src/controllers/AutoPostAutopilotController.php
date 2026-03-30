@@ -1,7 +1,8 @@
 <?php
 /**
- * AutoPost Autopilot Controller v1.0
+ * AutoPost Autopilot Controller v1.1
  * KI analysiert Community-Daten und waehlt selbstaendig den besten Kampagnen-Modus.
+ * v1.1: Umlaut-Fix in Reason-Strings (laeuft→läuft, noetig→nötig)
  */
 
 namespace Glulando\Controllers;
@@ -172,7 +173,7 @@ class AutoPostAutopilotController
         // Signal 5: Engagement rising → value/sales
         if ($s['eng_trend_pct'] > 15) {
             $scores['value_8020'] += 30;
-            $reasons[] = 'Engagement +' . $s['eng_trend_pct'] . '% — guter Zeitpunkt fuer Mehrwert+Verkauf';
+            $reasons[] = 'Engagement +' . $s['eng_trend_pct'] . '% — guter Zeitpunkt für Mehrwert+Verkauf';
         }
 
         // Signal 6: Mature community → storytelling
@@ -183,7 +184,7 @@ class AutoPostAutopilotController
         // Signal 7: Very low engagement overall → engagement
         if ($s['eng_avg_reactions_7d'] < 1 && $s['eng_avg_comments_7d'] < 0.5 && $s['eng_posts_7d'] > 2) {
             $scores['engagement'] += 30;
-            $reasons[] = 'Sehr wenig Interaktion — Engagement-Boost noetig';
+            $reasons[] = 'Sehr wenig Interaktion — Engagement-Boost nötig';
         }
 
         // Avoid repeating same campaign for >2 weeks
@@ -191,7 +192,7 @@ class AutoPostAutopilotController
             $current = $s['current_campaign'];
             if (isset($scores[$current])) {
                 $scores[$current] -= 20;
-                $reasons[] = 'Kampagne laeuft >2 Wochen — Abwechslung';
+                $reasons[] = 'Kampagne läuft >2 Wochen — Abwechslung';
             }
         }
 
@@ -200,7 +201,7 @@ class AutoPostAutopilotController
         $winner = array_key_first($scores);
 
         if (empty($reasons)) {
-            $reasons[] = 'Standard-Mix — Community laeuft normal';
+            $reasons[] = 'Standard-Mix — Community läuft normal';
         }
 
         $labels = [
