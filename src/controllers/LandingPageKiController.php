@@ -1,16 +1,8 @@
 <?php
 /**
- * glulando.de — Landing Page KI Controller v2.1
+ * glulando.de — Landing Page KI Controller v2.2
+ * v2.2: FIX — 'desc' reserved keyword → 'doc_desc' als Alias
  * v2.1: Credit-Abzug bei allen KI-Aktionen (webapp_credits)
- * v2.0: fillSection, improveText, analyzeConversion, copilotChat
- * v1.0: generate() — KI-Blueprint mit Gemini + RAG
- *
- * Credits pro Aktion:
- *   lp_ki_generate   = 3 Credits (komplette Seite)
- *   lp_ki_fill       = 1 Credit  (eine Section)
- *   lp_ki_improve    = 1 Credit  (Text verbessern/Varianten)
- *   lp_ki_analyze    = 2 Credits (Conversion-Analyse)
- *   lp_ki_copilot    = 1 Credit  (Copilot-Nachricht)
  */
 namespace Glulando\Controllers;
 
@@ -30,19 +22,17 @@ class LandingPageKiController
         $this->credits = new CreditService();
     }
 
-    // ─── Credit-Check + Abzug ────────────────────────────────────────────────
-    private function chargeCredits(int $wid, string $featureKey, string $desc): void
+    private function chargeCredits(int $wid, string $featureKey, string $description): void
     {
         if (!$this->credits->webappHasCredits($wid, $this->credits->getCost($featureKey, $wid))) {
-            $bal = $this->credits->getWebappBalance($wid);
+            $bal  = $this->credits->getWebappBalance($wid);
             $need = $this->credits->getCost($featureKey, $wid);
             Response::error("Nicht genug Credits. Benötigt: {$need}, Vorhanden: {$bal}. Bitte Credits aufladen.", 402);
             exit;
         }
-        $this->credits->deductWebapp($wid, $featureKey, $desc);
+        $this->credits->deductWebapp($wid, $featureKey, $description);
     }
 
-    // ─── Blueprints ─────────────────────────────────────────────────────────
     public function generate(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0; $uid = $GLOBALS['auth_user']->sub ?? 0;
@@ -61,7 +51,6 @@ class LandingPageKiController
         Response::success(['id'=>$id,'slug'=>$slug,'ki'=>true,'credits_used'=>3]);
     }
 
-    // ─── Feature 1: Section befüllen ────────────────────────────────────────
     public function fillSection(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
@@ -76,7 +65,6 @@ class LandingPageKiController
         Response::success(['section'=>$section,'credits_used'=>1]);
     }
 
-    // ─── Feature 2: Text verbessern ─────────────────────────────────────────
     public function improveText(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
@@ -102,7 +90,6 @@ class LandingPageKiController
         } catch (\Throwable $e) { Response::error('KI-Fehler', 500); }
     }
 
-    // ─── Feature 3: Conversion-Analyse ──────────────────────────────────────
     public function analyzeConversion(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
@@ -122,7 +109,6 @@ class LandingPageKiController
         } catch (\Throwable $e) { Response::error('KI-Fehler', 500); }
     }
 
-    // ─── Feature 4: KI-Copilot Chat ─────────────────────────────────────────
     public function copilotChat(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
@@ -137,13 +123,9 @@ class LandingPageKiController
         try {
             $r = $ai->chat($sys,[['role'=>'user','content'=>$message]],$model,$wid,0.8,800);
             $reply = trim($r['content'] ?? 'Keine Antwort');
-            // Prüfen ob KI eine Aktion zurückgegeben hat
             $action = null;
             if (str_contains($reply, '"action"')) {
-                try {
-                    $decoded = json_decode($reply, true);
-                    if (is_array($decoded) && isset($decoded['action'])) { $action = $decoded; $reply = 'Änderung wird ausgeführt...'; }
-                } catch (\Throwable $ignore) {}
+                try { $decoded = json_decode($reply, true); if (is_array($decoded) && isset($decoded['action'])) { $action = $decoded; $reply = 'Änderung wird ausgeführt...'; } } catch (\Throwable $ignore) {}
             }
             Response::success(['reply'=>$reply,'action'=>$action,'credits_used'=>1]);
         } catch (\Throwable $e) { Response::error('KI-Fehler', 500); }
@@ -152,13 +134,14 @@ class LandingPageKiController
     // ─── Helpers ─────────────────────────────────────────────────────────────
     private function getAdminContext(int $wid): string
     {
-        $webapp = $this->db->queryOne("SELECT name FROM webapps WHERE id=? LIMIT 1",[$wid]);
-        $docs   = $this->db->query("SELECT title, COALESCE(description,'') AS d FROM webapp_documents WHERE webapp_id=? LIMIT 5",[$wid]);
-        $skill  = $this->db->queryOne("SELECT name, description FROM webapp_skills WHERE webapp_id=? LIMIT 1",[$wid]);
+        $webapp = $this->db->queryOne("SELECT name FROM webapps WHERE id=? LIMIT 1", [$wid]);
+        // FIX v2.2: 'desc' ist reserviertes MySQL-Keyword → Alias 'doc_desc'
+        $docs   = $this->db->query("SELECT title, COALESCE(description,'') AS doc_desc FROM webapp_documents WHERE webapp_id=? LIMIT 5", [$wid]);
+        $skill  = $this->db->queryOne("SELECT name, description FROM webapp_skills WHERE webapp_id=? LIMIT 1", [$wid]);
         $ctx = '';
         if ($webapp) $ctx .= "Business: {$webapp->name}. ";
         if ($skill)  $ctx .= "Nische: {$skill->name}. {$skill->description} ";
-        foreach ($docs as $d) { if ($d->title) $ctx .= "{$d->title}: {$d->d} "; }
+        foreach ($docs as $d) { if ($d->title) $ctx .= "{$d->title}: {$d->doc_desc} "; }
         return trim($ctx) ?: 'Online-Coaching';
     }
 
@@ -170,7 +153,7 @@ class LandingPageKiController
             foreach ($sec['columns'] ?? [] as $col) {
                 foreach ($col['elements'] ?? [] as $el) {
                     $t = $el['type'] ?? '?'; $pv = $el['content']['text'] ?? $el['content']['title'] ?? '';
-                    $types[] = $t.($pv?'("'.mb_substr($pv,0,30).'")':'');
+                    $types[] = $t.($pv ? '("'.mb_substr($pv,0,30).'")' : '');
                 }
             }
             $lines[] = 'Sec '.($i+1).': '.implode(', ',$types);
@@ -181,7 +164,7 @@ class LandingPageKiController
     private function generateSectionContent(string $ctx, string $secType, int $wid): array
     {
         $ai = new AiService(); $model = $ai->resolveModel($wid,'content');
-        $p = ["hero"=>"Headline (h1), Subheadline, CTA für: {$ctx}. JSON: {\"headline\":\"...\",\"subheadline\":\"...\",\"cta\":\"...\"}","benefits"=>"4 Vorteile für: {$ctx}. JSON: {\"benefits\":[...]}","faq"=>"5 Fragen+Antworten für: {$ctx}. JSON: {\"faq\":[{\"q\":\"?\",\"a\":\".\"},...]}","testimonials"=>"1 Testimonial für: {$ctx}. JSON: {\"quote\":\"...\",\"author\":\"...\"}","price_box"=>"Paket für: {$ctx}. JSON: {\"price_title\":\"...\",\"price\":\"€97\",\"price_features\":[...]}","cta"=>"CTA-Text für: {$ctx}. JSON: {\"cta\":\"...\",\"subheadline\":\"...\"}","problem"=>"Problem-Beschreibung für: {$ctx}. JSON: {\"headline\":\"...\",\"problem\":\"...\"}"];
+        $p = ["hero"=>"Headline, Subheadline, CTA für: {$ctx}. JSON: {\"headline\":\"...\",\"subheadline\":\"...\",\"cta\":\"...\"}","benefits"=>"4 Vorteile für: {$ctx}. JSON: {\"benefits\":[\"...\",\"...\",\"...\",\"...\"]}","faq"=>"5 Fragen+Antworten für: {$ctx}. JSON: {\"faq\":[{\"q\":\"?\",\"a\":\".\"}]}","testimonials"=>"1 Testimonial für: {$ctx}. JSON: {\"quote\":\"...\",\"author\":\"...\"}","price_box"=>"Paket für: {$ctx}. JSON: {\"price_title\":\"...\",\"price\":\"€97\",\"price_features\":[\"...\"]}","cta"=>"CTA für: {$ctx}. JSON: {\"cta\":\"...\",\"subheadline\":\"...\"}","problem"=>"Problem für: {$ctx}. JSON: {\"headline\":\"...\",\"problem\":\"...\"}"];
         try {
             $r = $ai->chat('Antworte AUSSCHLIESSLICH als valides JSON ohne Markdown.',[['role'=>'user','content'=>$p[$secType]??"Content für '{$secType}': {$ctx}"]],$model,$wid,0.7,600);
             $raw = preg_replace('/^```json|^```|```$/m','',trim($r['content']??''));
@@ -216,34 +199,38 @@ class LandingPageKiController
 
     private function buildSection(string $n, array $c, string $pri, string $bg, string $txt, string $alt): ?array
     {
-        $h2=fn($t)=>$this->el('headline',['text'=>$t,'tag'=>'h2'],['fontSize'=>'30px','fontWeight'=>'700','textAlign'=>'center','color'=>$txt,'margin'=>'0 0 24px']);
-        $tx=fn($t)=>$this->el('text',['text'=>$t],['fontSize'=>'16px','textAlign'=>'center','color'=>$txt.'aa','maxWidth'=>'640px','margin'=>'12px auto']);
-        $btn=fn($t,$b2=null,$c2='#fff')=>$this->el('button',['text'=>$t,'url'=>'#'],['bgColor'=>$b2??$pri,'color'=>$c2,'padding'=>'16px 36px','borderRadius'=>'12px','fontSize'=>'17px']);
-        $hl=$c['headline']??'Deine Überschrift';$sub=$c['subheadline']??'Beschreibe dein Angebot.';$cta=$c['cta']??'Jetzt starten';
-        $benefits=$c['benefits']??['Vorteil 1','Vorteil 2','Vorteil 3'];$faq=$c['faq']??[['q'=>'Frage?','a'=>'Antwort.']];
+        $h2 = fn($t) => $this->el('headline',['text'=>$t,'tag'=>'h2'],['fontSize'=>'30px','fontWeight'=>'700','textAlign'=>'center','color'=>$txt,'margin'=>'0 0 24px']);
+        $tx = fn($t) => $this->el('text',['text'=>$t],['fontSize'=>'16px','textAlign'=>'center','color'=>$txt.'aa','maxWidth'=>'640px','margin'=>'12px auto']);
+        $btn = fn($t,$b2=null,$c2='#fff') => $this->el('button',['text'=>$t,'url'=>'#'],['bgColor'=>$b2??$pri,'color'=>$c2,'padding'=>'16px 36px','borderRadius'=>'12px','fontSize'=>'17px']);
+        $hl=$c['headline']??'Deine Überschrift'; $sub=$c['subheadline']??'Beschreibe dein Angebot.'; $cta=$c['cta']??'Jetzt starten';
+        $benefits=$c['benefits']??['Vorteil 1','Vorteil 2','Vorteil 3'];
+        $faq=$c['faq']??[['q'=>'Frage?','a'=>'Antwort.']];
         return match($n) {
-            'hero'=>$this->sec($bg,[$this->col('1/2',[$this->el('headline',['text'=>$hl,'tag'=>'h1'],['fontSize'=>'42px','fontWeight'=>'800','color'=>$txt,'lineHeight'=>'1.15']),$tx($sub),$btn($cta)]),$this->col('1/2',[$this->el('image',['src'=>'','alt'=>'Bild','borderRadius'=>'16px'],['maxWidth'=>'100%'])])],'80px 0'),
-            'problem'=>$this->sec($alt,[$this->col('1',[$h2($c['headline']??'Das Problem'),$tx($c['problem']??'Beschreibe das Problem.')])]),
-            'benefits'=>$this->sec($alt,[$this->col('1',[$h2('Das bekommst du'),$this->el('list',['items'=>$benefits,'icon'=>'✓'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
-            'testimonials'=>$this->sec($bg,[$this->col('1',[$h2('Das sagen unsere Kunden'),$this->el('testimonial',['quote'=>$c['testimonial_quote']??'Super!','author'=>$c['testimonial_author']??'Max M.','rating'=>5],['maxWidth'=>'620px','margin'=>'0 auto'])])]),
-            'price_box'=>$this->sec($alt,[$this->col('1',[$this->el('price_box',['title'=>$c['price_title']??'Paket','price'=>$c['price']??'€97','features'=>$c['price_features']??['Feature 1','Feature 2'],'buttonText'=>$cta,'buttonUrl'=>'#'],['maxWidth'=>'420px','margin'=>'0 auto'])])]),
-            'faq'=>$this->sec($bg,[$this->col('1',[$h2('Häufige Fragen'),$this->el('faq',['items'=>array_map(fn($f)=>['q'=>$f['q']??'?','a'=>$f['a']??'.'],$faq)],['maxWidth'=>'700px','margin'=>'0 auto'])])]),
-            'cta'=>$this->sec($pri,[$this->col('1',[$this->el('headline',['text'=>'Bereit loszulegen?','tag'=>'h2'],['fontSize'=>'32px','fontWeight'=>'800','textAlign'=>'center','color'=>'#ffffff','margin'=>'0 0 24px']),$btn($cta,$pri,'#ffffff')])]),
-            'guarantee'=>$this->sec($bg,[$this->col('1',[$this->el('icon',['icon'=>'🛡️'],['fontSize'=>'48px','textAlign'=>'center']),$h2('100% Garantie'),$tx('14 Tage risikofrei.')])], '48px 0'),
-            'about'=>$this->sec($bg,[$this->col('1/2',[$this->el('image',['src'=>'','alt'=>'Über mich','borderRadius'=>'16px'],['maxWidth'=>'100%'])]),$this->col('1/2',[$h2('Über mich'),$tx('Stell dich vor.')])]),
-            'booking'=>$this->sec($alt,[$this->col('1',[$h2('Termin buchen'),$btn('Kostenloses Erstgespräch')])]),
-            'chapters'=>$this->sec($alt,[$this->col('1',[$h2('Kurs-Inhalte'),$this->el('list',['items'=>['Modul 1','Modul 2','Modul 3','Modul 4'],'icon'=>'📖'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
-            'countdown'=>$this->sec($alt,[$this->col('1',[$this->el('countdown',['label'=>'Angebot endet in:','mode'=>'evergreen','duration_hours'=>48,'duration_minutes'=>0],[])])],'48px 0'),
-            'services'=>$this->sec($alt,[$this->col('1',[$h2('Unsere Leistungen'),$this->el('list',['items'=>['Leistung 1','Leistung 2','Leistung 3'],'icon'=>'⚡'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
-            'cases'=>$this->sec($bg,[$this->col('1',[$h2('Erfolgsgeschichten'),$this->el('testimonial',['quote'=>'Messbare Ergebnisse.','author'=>'Firma GmbH','rating'=>5],['maxWidth'=>'620px','margin'=>'0 auto'])])]),
-            'products'=>$this->sec($alt,[$this->col('1',[$h2('Unsere Produkte'),$this->el('list',['items'=>['Produkt 1','Produkt 2','Produkt 3'],'icon'=>'🛍️'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
-            'portfolio'=>$this->sec($bg,[$this->col('1',[$h2('Meine Arbeiten'),$this->el('image',['src'=>'','alt'=>'Portfolio','borderRadius'=>'12px'],['maxWidth'=>'800px','margin'=>'0 auto'])])]),
-            'contact'=>$this->sec($alt,[$this->col('1',[$h2('Kontakt'),$btn('Jetzt Kontakt aufnehmen')])]),
-            'video','webinar_embed'=>$this->sec($bg,[$this->col('1',[$h2('Sieh selbst'),$this->el('video',['embedUrl'=>''],['maxWidth'=>'800px','margin'=>'0 auto'])])]),
-            default=>$this->sec($alt,[$this->col('1',[$h2(ucfirst($n))])])
+            'hero'         => $this->sec($bg,[$this->col('1/2',[$this->el('headline',['text'=>$hl,'tag'=>'h1'],['fontSize'=>'42px','fontWeight'=>'800','color'=>$txt,'lineHeight'=>'1.15']),$tx($sub),$btn($cta)]),$this->col('1/2',[$this->el('image',['src'=>'','alt'=>'Bild','borderRadius'=>'16px'],['maxWidth'=>'100%'])])],'80px 0'),
+            'problem'      => $this->sec($alt,[$this->col('1',[$h2($c['headline']??'Das Problem'),$tx($c['problem']??'Beschreibe das Problem.')])]),
+            'benefits'     => $this->sec($alt,[$this->col('1',[$h2('Das bekommst du'),$this->el('list',['items'=>$benefits,'icon'=>'✓'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
+            'testimonials' => $this->sec($bg,[$this->col('1',[$h2('Das sagen unsere Kunden'),$this->el('testimonial',['quote'=>$c['testimonial_quote']??'Super!','author'=>$c['testimonial_author']??'Max M.','rating'=>5],['maxWidth'=>'620px','margin'=>'0 auto'])])]),
+            'price_box'    => $this->sec($alt,[$this->col('1',[$this->el('price_box',['title'=>$c['price_title']??'Paket','price'=>$c['price']??'€97','features'=>$c['price_features']??['Feature 1','Feature 2'],'buttonText'=>$cta,'buttonUrl'=>'#'],['maxWidth'=>'420px','margin'=>'0 auto'])])]),
+            'faq'          => $this->sec($bg,[$this->col('1',[$h2('Häufige Fragen'),$this->el('faq',['items'=>array_map(fn($f)=>['q'=>$f['q']??'?','a'=>$f['a']??'.'],$faq)],['maxWidth'=>'700px','margin'=>'0 auto'])])]),
+            'cta'          => $this->sec($pri,[$this->col('1',[$this->el('headline',['text'=>'Bereit loszulegen?','tag'=>'h2'],['fontSize'=>'32px','fontWeight'=>'800','textAlign'=>'center','color'=>'#ffffff','margin'=>'0 0 24px']),$btn($cta,$pri,'#ffffff')])]),
+            'guarantee'    => $this->sec($bg,[$this->col('1',[$this->el('icon',['icon'=>'🛡️'],['fontSize'=>'48px','textAlign'=>'center']),$h2('100% Garantie'),$tx('14 Tage risikofrei.')])],'48px 0'),
+            'about'        => $this->sec($bg,[$this->col('1/2',[$this->el('image',['src'=>'','alt'=>'Über mich','borderRadius'=>'16px'],['maxWidth'=>'100%'])]),$this->col('1/2',[$h2('Über mich'),$tx('Stell dich vor.')])]),
+            'booking'      => $this->sec($alt,[$this->col('1',[$h2('Termin buchen'),$btn('Kostenloses Erstgespräch')])]),
+            'chapters'     => $this->sec($alt,[$this->col('1',[$h2('Kurs-Inhalte'),$this->el('list',['items'=>['Modul 1','Modul 2','Modul 3','Modul 4'],'icon'=>'📖'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
+            'countdown'    => $this->sec($alt,[$this->col('1',[$this->el('countdown',['label'=>'Angebot endet in:','mode'=>'evergreen','duration_hours'=>48,'duration_minutes'=>0],[])])],'48px 0'),
+            'services'     => $this->sec($alt,[$this->col('1',[$h2('Unsere Leistungen'),$this->el('list',['items'=>['Leistung 1','Leistung 2','Leistung 3'],'icon'=>'⚡'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
+            'cases'        => $this->sec($bg,[$this->col('1',[$h2('Erfolgsgeschichten'),$this->el('testimonial',['quote'=>'Messbare Ergebnisse.','author'=>'Firma GmbH','rating'=>5],['maxWidth'=>'620px','margin'=>'0 auto'])])]),
+            'products'     => $this->sec($alt,[$this->col('1',[$h2('Unsere Produkte'),$this->el('list',['items'=>['Produkt 1','Produkt 2','Produkt 3'],'icon'=>'🛍️'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
+            'portfolio'    => $this->sec($bg,[$this->col('1',[$h2('Meine Arbeiten'),$this->el('image',['src'=>'','alt'=>'Portfolio','borderRadius'=>'12px'],['maxWidth'=>'800px','margin'=>'0 auto'])])]),
+            'contact'      => $this->sec($alt,[$this->col('1',[$h2('Kontakt'),$btn('Jetzt Kontakt aufnehmen')])]),
+            'video','webinar_embed' => $this->sec($bg,[$this->col('1',[$h2('Sieh selbst'),$this->el('video',['embedUrl'=>''],['maxWidth'=>'800px','margin'=>'0 auto'])])]),
+            default        => $this->sec($alt,[$this->col('1',[$h2(ucfirst($n))])])
         };
     }
 
     private function defaultContent(string $bp): array
-    { $t=['fitness'=>'Deine Fitness-Transformation','business'=>'Skaliere dein Business','webinar'=>'Sichere deinen Platz'];return['headline'=>$t[$bp]??'Deine Überschrift','subheadline'=>'Professionelles Coaching.','problem'=>'Beschreibe das Problem.','benefits'=>['Vorteil 1','Vorteil 2','Vorteil 3'],'cta'=>'Jetzt starten','testimonial_quote'=>'Empfehlenswert!','testimonial_author'=>'Max M.','faq'=>[['q'=>'Für wen?','a'=>'Für alle.']],'price'=>'€97','price_title'=>'Paket','price_features'=>['Feature 1','Feature 2']]; }
+    {
+        $t = ['fitness'=>'Deine Fitness-Transformation','business'=>'Skaliere dein Business','webinar'=>'Sichere deinen Platz'];
+        return ['headline'=>$t[$bp]??'Deine Überschrift','subheadline'=>'Professionelles Coaching.','problem'=>'Beschreibe das Problem.','benefits'=>['Vorteil 1','Vorteil 2','Vorteil 3'],'cta'=>'Jetzt starten','testimonial_quote'=>'Empfehlenswert!','testimonial_author'=>'Max M.','faq'=>[['q'=>'Für wen?','a'=>'Für alle.']],'price'=>'€97','price_title'=>'Paket','price_features'=>['Feature 1','Feature 2']];
+    }
 }
