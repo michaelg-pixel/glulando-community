@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Extended Pages v2.2
+ * glulando SPA — Extended Pages v2.3
+ * v2.3: E-Mail tab — Mailjet keys only visible for superadmin, admins see status only
  * v2.2: Fix test-email handler — show server message + loading state
  * v2.1: Removed PageAdminBooking (replaced by admin-booking.js SmartBooking v2.0)
  * v2.0: Bio-Feld in /profile (Textarea + Zeichenzaehler)
@@ -21,7 +22,7 @@ async function PageMemberBooking(_, el) {
     const list = document.getElementById('my-bookings');
 
     if (!data?.appointments?.length) {
-        list.innerHTML = `<div class="empty-state"><div class="icon">📅</div><h3>Noch keine Termine</h3><p class="text-muted">Wenn dein Coach Buchungsseiten anbietet, findest du deine Termine hier.</p></div>`;
+        list.innerHTML = `<div class="empty-state"><div class="icon">&#128197;</div><h3>Noch keine Termine</h3><p class="text-muted">Wenn dein Coach Buchungsseiten anbietet, findest du deine Termine hier.</p></div>`;
         return;
     }
 
@@ -65,7 +66,7 @@ async function PageWebinars(_, el) {
     const list = document.getElementById('webinar-list');
 
     if (!data?.webinars?.length) {
-        list.innerHTML = '<div class="empty-state"><div class="icon">🎥</div><h3>Keine Webinare geplant</h3><p>Schau bald wieder vorbei!</p></div>';
+        list.innerHTML = '<div class="empty-state"><div class="icon">&#127909;</div><h3>Keine Webinare geplant</h3><p>Schau bald wieder vorbei!</p></div>';
         return;
     }
 
@@ -76,7 +77,7 @@ async function PageWebinars(_, el) {
                 <p class="text-sm text-muted mb-3">${H.truncate(w.description, 100)}</p>
                 <div class="flex items-center justify-between">
                     <span class="badge ${w.status === 'live' ? 'badge-danger' : w.status === 'upcoming' ? 'badge-warning' : 'badge-neutral'}">
-                        ${w.status === 'live' ? '🔴 LIVE' : w.status === 'upcoming' ? '📅 Geplant' : 'Replay'}
+                        ${w.status === 'live' ? '&#128308; LIVE' : w.status === 'upcoming' ? '&#128197; Geplant' : 'Replay'}
                     </span>
                     ${w.scheduled_at ? `<span class="text-sm text-muted">${new Date(w.scheduled_at).toLocaleDateString('de-DE')}</span>` : ''}
                 </div>
@@ -139,6 +140,8 @@ async function PageAdminSettings(_, el) {
     </div>
     <div id="tab-content"></div>`;
 
+    const isSuperAdmin = State.user?.role === 'superadmin';
+
     function renderTab(tab) {
         const tc = document.getElementById('tab-content');
         switch(tab) {
@@ -173,27 +176,52 @@ async function PageAdminSettings(_, el) {
                 break;
             case 'email':
                 const em = email?.email_settings || email || {};
-                tc.innerHTML = `<div class="card"><div class="card-body">
-                    <div class="form-group"><label class="form-label">Absender-Name</label><input class="form-input" id="s-sender" value="${H.esc(em.sender_name || '')}"></div>
-                    <div class="form-group"><label class="form-label">Absender-E-Mail</label><input class="form-input" id="s-sender-email" value="${H.esc(em.sender_email || '')}" placeholder="noreply@glulando.de"></div>
-                    <div class="form-group"><label class="form-label">Mailjet API Key</label><input class="form-input" id="s-mj-key" type="password" value="${em.mailjet_configured ? '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022' : ''}" placeholder="Mailjet API Key"></div>
-                    <div class="form-group"><label class="form-label">Mailjet Secret</label><input class="form-input" id="s-mj-secret" type="password" value="${em.mailjet_configured ? '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022' : ''}" placeholder="Mailjet Secret Key"></div>
-                    <div class="flex gap-2 flex-wrap"><button class="btn btn-primary" id="save-email">Speichern</button><button class="btn btn-secondary" id="test-email">&#129514; Test-Mail senden</button></div>
-                </div></div>`;
-                document.getElementById('save-email')?.addEventListener('click', async () => {
-                    const payload = { sender_name: document.getElementById('s-sender').value, sender_email: document.getElementById('s-sender-email').value };
-                    const mk = document.getElementById('s-mj-key').value, ms = document.getElementById('s-mj-secret').value;
-                    if (mk && !mk.startsWith('\u2022')) payload.mailjet_api_key = mk;
-                    if (ms && !ms.startsWith('\u2022')) payload.mailjet_secret_key = ms;
-                    await API.patch('/admin/settings/email', payload);
-                    Toast.success('E-Mail-Einstellungen gespeichert!');
-                });
+                if (isSuperAdmin) {
+                    // SuperAdmin: full Mailjet key management
+                    tc.innerHTML = `<div class="card"><div class="card-body">
+                        <div class="form-group"><label class="form-label">Absender-Name</label><input class="form-input" id="s-sender" value="${H.esc(em.sender_name || '')}"></div>
+                        <div class="form-group"><label class="form-label">Absender-E-Mail</label><input class="form-input" id="s-sender-email" value="${H.esc(em.sender_email || '')}" placeholder="noreply@glulando.de"></div>
+                        <div class="form-group"><label class="form-label">Mailjet API Key</label><input class="form-input" id="s-mj-key" type="password" value="${em.mailjet_configured ? '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022' : ''}" placeholder="Mailjet API Key"></div>
+                        <div class="form-group"><label class="form-label">Mailjet Secret</label><input class="form-input" id="s-mj-secret" type="password" value="${em.mailjet_configured ? '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022' : ''}" placeholder="Mailjet Secret Key"></div>
+                        <div class="flex gap-2 flex-wrap"><button class="btn btn-primary" id="save-email">Speichern</button><button class="btn btn-secondary" id="test-email">&#129514; Test-Mail senden</button></div>
+                    </div></div>`;
+                    document.getElementById('save-email')?.addEventListener('click', async () => {
+                        const payload = { sender_name: document.getElementById('s-sender').value, sender_email: document.getElementById('s-sender-email').value };
+                        const mk = document.getElementById('s-mj-key').value, ms = document.getElementById('s-mj-secret').value;
+                        if (mk && !mk.startsWith('\u2022')) payload.mailjet_api_key = mk;
+                        if (ms && !ms.startsWith('\u2022')) payload.mailjet_secret_key = ms;
+                        await API.patch('/admin/settings/email', payload);
+                        Toast.success('E-Mail-Einstellungen gespeichert!');
+                    });
+                } else {
+                    // Admin: read-only status, no Mailjet key access
+                    tc.innerHTML = `<div class="card"><div class="card-body">
+                        <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;flex-wrap:wrap">
+                            <span style="font-size:28px">&#128231;</span>
+                            <div style="flex:1;min-width:140px">
+                                <div class="font-semibold" style="font-size:16px">Transaktionale E-Mails</div>
+                                <div class="text-sm text-muted">Registrierung, Double-Opt-In, Passwort-Reset</div>
+                            </div>
+                            <span class="badge badge-success">&#10004; Aktiv</span>
+                        </div>
+                        <div style="background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.15);border-radius:10px;padding:14px 16px;font-size:13px;line-height:1.6;margin-bottom:16px">
+                            &#128274; Der E-Mail-Versand (Double-Opt-In, Willkommensmails, Passwort-Reset) wird &uuml;ber die <strong>glulando-Plattform</strong> bereitgestellt und ist automatisch aktiv. Eine Konfiguration ist nicht erforderlich.
+                        </div>
+                        <div class="form-group"><label class="form-label">Absender-Name</label><input class="form-input" id="s-sender" value="${H.esc(em.sender_name || '')}"></div>
+                        <button class="btn btn-primary" id="save-email">Absender-Name speichern</button>
+                        <button class="btn btn-secondary" id="test-email" style="margin-left:8px">&#129514; Test-Mail</button>
+                    </div></div>`;
+                    document.getElementById('save-email')?.addEventListener('click', async () => {
+                        await API.patch('/admin/settings/email', { sender_name: document.getElementById('s-sender').value });
+                        Toast.success('Absender-Name gespeichert!');
+                    });
+                }
                 document.getElementById('test-email')?.addEventListener('click', async () => {
                     const btn = document.getElementById('test-email');
                     btn.disabled = true; btn.textContent = 'Sende...';
                     Toast.info('Sende Test-Mail...');
                     const res = await API.post('/admin/settings/email/test');
-                    btn.disabled = false; btn.innerHTML = '&#129514; Test-Mail senden';
+                    btn.disabled = false; btn.innerHTML = '&#129514; Test-Mail';
                     if (res?.success) Toast.success(res.message || 'Test-Mail gesendet!');
                     else Toast.error(res?.message || res?.error || 'Test fehlgeschlagen');
                 });
@@ -300,7 +328,6 @@ async function PageProfile(_, el) {
 
 // ═══════════════════════════════════════════════════
 // REGISTER ROUTES
-// NOTE: /admin/booking is now handled by admin-booking.js (SmartBooking v2.0)
 // ═══════════════════════════════════════════════════
 Router.add('/booking', PageMemberBooking, { auth: true });
 Router.add('/webinars', PageWebinars, { auth: true });
