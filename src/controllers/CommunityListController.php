@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando — Community List Controller v1.7
+ * glulando — Community List Controller v1.8
+ * v1.8: + delete() — Soft-Delete mit Sicherheitsprüfungen
  * v1.7: member_count includes active fake members
- * v1.6: + switchContext() — Admin wechselt aktive Community
+ * v1.6: + switchContext()
  */
 
 namespace Glulando\Controllers;
@@ -76,7 +77,6 @@ class CommunityListController
             if ($userId) { $u = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$userId]); $activeWid = $u->active_webapp_id ?? null; }
 
             foreach ($communities as &$c) {
-                // v1.7: Real members + active fake members
                 $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM user_community_memberships WHERE webapp_id = ? AND role = 'member'", [$c->id]);
                 $fakeCnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$c->id]);
                 $c->member_count = (int)($cnt->cnt ?? 0) + (int)($fakeCnt->cnt ?? 0);
@@ -118,5 +118,66 @@ class CommunityListController
         $c = $this->db->queryOne("SELECT * FROM webapps WHERE id = ?", [$id]);
         if (!$c) { Response::error('Nicht gefunden.', 404); return; }
         Response::success(['community' => $c]);
+    }
+
+    public function delete(array $params = []): void
+    {
+        $userId = $this->getUserId();
+        if (!$userId) { Response::error('Nicht authentifiziert.', 401); return; }
+
+        $id = (int)($params['id'] ?? 0);
+        if (!$id) { Response::error('ID fehlt.', 422); return; }
+
+        $user = $GLOBALS['auth_user'] ?? null;
+        $role = is_object($user) ? ($user->role ?? '') : '';
+
+        // Prüfen ob Community existiert
+        $webapp = $this->db->queryOne("SELECT id, name, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$id]);
+        if (!$webapp) { Response::error('Community nicht gefunden.', 404); return; }
+
+        // Zugriffsprüfung (nur Moderator oder SuperAdmin)
+        if ($role !== 'superadmin') {
+            $access = $this->db->queryOne(
+                "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'",
+                [$userId, $id]
+            );
+            if (!$access) { Response::error('Kein Zugriff.', 403); return; }
+        }
+
+        // Sicherheit: mind. 1 Community muss verbleiben
+        $remaining = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM webapps w
+             JOIN user_community_memberships ucm ON ucm.webapp_id = w.id
+             WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active'",
+            [$userId]
+        );
+        if ($role !== 'superadmin' && (int)($remaining->cnt ?? 0) <= 1) {
+            Response::error('Die letzte Community kann nicht gelöscht werden.', 422);
+            return;
+        }
+
+        try {
+            // Soft-Delete: status = 'deleted'
+            $this->db->execute("UPDATE webapps SET status = 'deleted', updated_at = NOW() WHERE id = ?", [$id]);
+
+            // Wenn aktive Community gelöscht → auf andere umschalten
+            $u = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$userId]);
+            if ((int)($u->active_webapp_id ?? 0) === $id) {
+                $other = $this->db->queryOne(
+                    "SELECT w.id FROM webapps w
+                     JOIN user_community_memberships ucm ON ucm.webapp_id = w.id
+                     WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active' AND w.id != ?
+                     LIMIT 1",
+                    [$userId, $id]
+                );
+                if ($other) {
+                    $this->db->execute("UPDATE users SET active_webapp_id = ? WHERE id = ?", [$other->id, $userId]);
+                }
+            }
+
+            Response::success(['deleted_id' => $id], 'Community "' . $webapp->name . '" wurde entfernt.');
+        } catch (\Throwable $e) {
+            Response::error('Fehler: ' . $e->getMessage(), 500);
+        }
     }
 }
