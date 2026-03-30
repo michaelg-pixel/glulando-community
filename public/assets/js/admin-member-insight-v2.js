@@ -1,7 +1,7 @@
 /**
- * admin-member-insight-v2.js v2.1
- * v2.1: KI-Autopilot im Fokus — zeigt was die KI bereits gesendet hat
- *       Manuelle Aktionen nur als kleiner Link unten
+ * admin-member-insight-v2.js v2.2
+ * v2.2: FIX — Status-Badge ber\u00fccksichtigt Login-Recency + Score kombiniert
+ * v2.1: KI-Autopilot im Fokus
  */
 (function(){
 
@@ -23,7 +23,8 @@ body:not(.dark) .miv2-hd{background:#fff;border-bottom:1px solid #f1f5f9}
 .miv2-bg{background:rgba(34,197,94,.14);color:#16a34a}
 .miv2-by{background:rgba(234,179,8,.14);color:#ca8a04}
 .miv2-br{background:rgba(239,68,68,.14);color:#dc2626}
-.dark .miv2-bg{color:#4ade80}.dark .miv2-by{color:#facc15}.dark .miv2-br{color:#fca5a5}
+.miv2-bb{background:rgba(59,130,246,.14);color:#2563eb}
+.dark .miv2-bg{color:#4ade80}.dark .miv2-by{color:#facc15}.dark .miv2-br{color:#fca5a5}.dark .miv2-bb{color:#93c5fd}
 .miv2-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:18px}
 .miv2-st{border-radius:10px;padding:10px;text-align:center}
 body:not(.dark) .miv2-st{background:#f8fafc;border:1px solid #e2e8f0}
@@ -95,6 +96,21 @@ function esc(s){const d=document.createElement('div');d.textContent=s||'';return
 function daysSince(d){return d?Math.floor((Date.now()-new Date(d))/864e5):999}
 function fmtDate(d){if(!d)return '';try{var dt=new Date(d);return dt.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}catch(e){return ''}}
 
+/** v2.2: Status basiert auf Login + Score kombiniert */
+function getStatus(score, ds){
+    // Nie eingeloggt
+    if(ds>=999) return {c:'r',l:'Nie eingeloggt'};
+    // Aktiv: Score hoch ODER kuerzlich eingeloggt mit etwas Aktivitaet
+    if(score>=70) return {c:'g',l:'Sehr aktiv'};
+    if(score>=35) return {c:'g',l:'Aktiv'};
+    // Kuerzlich online aber wenig Engagement
+    if(ds<=3) return {c:'b',l:'Online'};
+    if(ds<=7) return {c:'y',l:'Wenig aktiv'};
+    if(ds<=14) return {c:'y',l:'Abnehmend'};
+    // Lange nicht mehr da
+    return {c:'r',l:'Inaktiv ('+ds+'d)'};
+}
+
 function injectBtns(root){
 (root||document).querySelectorAll('.member-detail-btn:not([data-miv2])').forEach(function(btn){
 btn.dataset.miv2='1';var id=btn.dataset.id;if(!id)return;
@@ -134,27 +150,21 @@ var score=Math.min(100,
     Math.min((t.total_posts||0)*5,30)+Math.min((t.total_chats||0)*2,20)+
     Math.min((t.total_comments||0)*3,15)+Math.min((t.webinars||0)*10,20)+
     Math.min((beh.videos_14d||0)*3,15));
-var bc=score>=70?'g':score>=35?'y':'r';
-var bl=score>=70?'Aktiv':score>=35?'Moderat':'Inaktiv';
+
+var status=getStatus(score,ds);
 
 ov.querySelector('.miv2-hd').innerHTML=
     '<div><h3 class="miv2-nm">'+esc(name)+'</h3><p class="miv2-em">'+esc(m.email)+'</p></div>'+
-    '<div style="display:flex;align-items:center;gap:8px"><span class="miv2-badge miv2-b'+bc+'">'+bl+'</span><button class="miv2-x">&#10005;</button></div>';
+    '<div style="display:flex;align-items:center;gap:8px"><span class="miv2-badge miv2-b'+status.c+'">'+status.l+'</span><button class="miv2-x">&#10005;</button></div>';
 ov.querySelector('.miv2-x').onclick=function(){ov.remove()};
 
 var bd=ov.querySelector('.miv2-bd');
 var html='';
 
-// Stats
 html+='<div class="miv2-grid">'+st(score+'%','Engagement')+st((t.total_posts||0)+(t.total_comments||0),'Beitr\u00e4ge')+st(t.total_chats||0,'KI-Chats')+st(ds<999?ds+'d':'\u2013','Letzter Login')+'</div>';
-
-// Chart
 html+=renderChart(beh.act_weekly||[]);
-
-// Kurse
 html+=renderCourses(beh.courses||[]);
 
-// KI-Einschaetzung
 if(ai&&ai.profile){
     html+='<div class="miv2-sec"><p class="miv2-sh">KI-Einsch\u00e4tzung</p>';
     html+='<div class="miv2-ai"><b>&#129302; '+esc(name)+'</b><p style="margin-top:6px">'+esc(ai.profile)+'</p>';
@@ -165,10 +175,8 @@ if(ai&&ai.profile){
     html+='</div></div>';
 }
 
-// KI-Autopilot — was wurde automatisch gesendet
 html+=renderAutopilot(auto);
 
-// Manuell eingreifen — klein, unten
 html+='<div class="miv2-manual" id="miv2-manual">'+
     '<button class="miv2-manual-link" id="miv2-manual-toggle">Manuell eingreifen</button>'+
     '<div class="miv2-manual-btns" id="miv2-manual-btns" style="display:none">'+
@@ -178,14 +186,11 @@ html+='<div class="miv2-manual" id="miv2-manual">'+
     '</div></div>';
 
 bd.innerHTML=html;
-
-// Toggle manuell
 document.getElementById('miv2-manual-toggle')?.addEventListener('click',function(){
     var btns=document.getElementById('miv2-manual-btns');
     btns.style.display=btns.style.display==='none'?'flex':'none';
     this.textContent=btns.style.display==='none'?'Manuell eingreifen':'Ausblenden';
 });
-
 bindActions(bd,mid,name,ov);
 }
 
