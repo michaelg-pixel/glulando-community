@@ -1,234 +1,244 @@
 /**
- * glulando.de — Page Builder Start Wizard v2.4
- * v2.4: FIX Race-Condition — buildPageData() + direktes /lp-builder/new/save statt sessionStorage
- *       NEU: startKI() → /lp-builder/ki-blueprint mit Gemini + RAG
- * v2.3: Umlaute via Unicode-Escapes, Webinar-Blueprint, erweiterte SEC_ICONS
+ * glulando.de — Page Builder Start Wizard v3.0
+ * v3.0: Neues 3-Modi-Design (Leer/Template/KI), Templates mit echten Inhalten, Credits-Info
+ * v2.4: Race-Condition behoben — direktes save statt sessionStorage
  */
 (function() {
 if (typeof Router === 'undefined') return;
 
-var TYPES = [
-    { id:'landing',  icon:'fas fa-rocket',     label:'Landing Page',   desc:'Conversion-optimiert, volle Breite', color:'#8B5CF6' },
-    { id:'website',  icon:'fas fa-globe',       label:'Custom Website', desc:'Navigation, Footer, Unterseiten',    color:'#3B82F6' },
-    { id:'funnel',   icon:'fas fa-filter',      label:'Funnel-Seite',   desc:'Mehrstufig: Lead \u2192 Sale',       color:'#F59E0B' },
-    { id:'linkinbio',icon:'fas fa-link',        label:'Link-in-Bio',    desc:'Social Media Link-Hub',              color:'#EC4899' }
-];
-var GOALS = [
-    { id:'leads',   icon:'fas fa-envelope',      label:'Leads sammeln',  desc:'Opt-in & Freebies' },
-    { id:'sales',   icon:'fas fa-shopping-cart',  label:'Verkaufen',      desc:'Produkt oder Kurs' },
-    { id:'webinar', icon:'fas fa-video',          label:'Webinar/Event',  desc:'Anmeldungen & Replay' },
-    { id:'brand',   icon:'fas fa-star',           label:'Marke zeigen',   desc:'Vertrauen aufbauen' }
-];
-var STYLES = [
-    { id:'light',    label:'Clean Light',     bg:'#ffffff', text:'#1f2937', accent:'#8B5CF6', hero:'#f8fafc' },
-    { id:'dark',     label:'Dark Mode',       bg:'#0f172a', text:'#f1f5f9', accent:'#38bdf8', hero:'#1e293b' },
-    { id:'warm',     label:'Warm Earth',      bg:'#fffbeb', text:'#422006', accent:'#d97706', hero:'#fef3c7' },
-    { id:'bold',     label:'Bold Violet',     bg:'#faf5ff', text:'#1e1b4b', accent:'#7c3aed', hero:'#ede9fe' },
-    { id:'gradient', label:'Gradient Modern', bg:'#ffffff', text:'#111827', accent:'#ec4899', hero:'linear-gradient(135deg,#667eea,#764ba2)' },
-    { id:'neon',     label:'Neon Night',      bg:'#030712', text:'#e5e7eb', accent:'#22d3ee', hero:'#111827' },
-    { id:'nature',   label:'Forest Green',    bg:'#f0fdf4', text:'#14532d', accent:'#16a34a', hero:'#dcfce7' },
-    { id:'mono',     label:'Minimal Mono',    bg:'#ffffff', text:'#18181b', accent:'#18181b', hero:'#f4f4f5' }
-];
 var BLUEPRINTS = [
-    { id:'fitness',   icon:'fas fa-dumbbell',        label:'Fitness-Coach',    sections:['hero','problem','video','benefits','testimonials','price_box','faq','cta'] },
-    { id:'business',  icon:'fas fa-briefcase',       label:'Business-Coach',   sections:['hero','video','benefits','chapters','testimonials','price_box','guarantee','faq','cta'] },
-    { id:'webinar',   icon:'fas fa-broadcast-tower', label:'Webinar/Event',    sections:['hero','webinar_embed','countdown','benefits','testimonials','cta','faq'] },
-    { id:'therapie',  icon:'fas fa-brain',           label:'Therapeut/Coach',  sections:['hero','about','benefits','testimonials','booking','faq'] },
-    { id:'ecommerce', icon:'fas fa-shopping-bag',    label:'E-Commerce/Etsy',  sections:['hero','products','benefits','testimonials','cta'] },
-    { id:'creator',   icon:'fas fa-palette',         label:'Content Creator',  sections:['hero','portfolio','about','cta'] },
-    { id:'berater',   icon:'fas fa-handshake',       label:'Berater/Agentur',  sections:['hero','services','cases','testimonials','contact'] }
+    { id:'fitness', icon:'fas fa-dumbbell', label:'Fitness-Coach', color:'#f97316',
+      headline:'Dein Körper. Dein Ziel. Dein Plan.', sub:'Individuelles Coaching für nachhaltige Ergebnisse.',
+      sections:['hero','problem','video','benefits','testimonials','price_box','faq','cta'] },
+    { id:'business', icon:'fas fa-briefcase', label:'Business-Coach', color:'#6366f1',
+      headline:'Skaliere dein Business. Systematisch.', sub:'Von der Selbständigkeit zum skalierbaren Unternehmen.',
+      sections:['hero','problem','benefits','chapters','testimonials','price_box','guarantee','faq','cta'] },
+    { id:'webinar', icon:'fas fa-broadcast-tower', label:'Webinar/Event', color:'#0ea5e9',
+      headline:'Sichere dir jetzt deinen Platz.', sub:'Live-Webinar für Coaches und Unternehmer.',
+      sections:['hero','countdown','benefits','testimonials','cta','faq'] },
+    { id:'therapie', icon:'fas fa-brain', label:'Therapeut/Coach', color:'#8b5cf6',
+      headline:'Finde zurück zu dir selbst.', sub:'Professionelle Begleitung auf deinem Weg.',
+      sections:['hero','about','benefits','testimonials','booking','faq'] },
+    { id:'ecommerce', icon:'fas fa-shopping-bag', label:'E-Commerce/Etsy', color:'#ec4899',
+      headline:'Dein Shop. Deine Marke. Dein Erfolg.', sub:'Von der Idee zum profitablen Online-Shop.',
+      sections:['hero','products','benefits','testimonials','cta'] },
+    { id:'creator', icon:'fas fa-palette', label:'Content Creator', color:'#14b8a6',
+      headline:'Content der begeistert.', sub:'Baue dir eine treue Community und monetarisiere.',
+      sections:['hero','portfolio','about','cta'] },
+    { id:'berater', icon:'fas fa-handshake', label:'Berater/Agentur', color:'#f59e0b',
+      headline:'Ergebnisse statt Theorie.', sub:'Datengetriebene Strategien für messbares Wachstum.',
+      sections:['hero','services','cases','testimonials','contact'] }
 ];
-var SEC_ICONS = {
-    hero:'fa-image',problem:'fa-exclamation-circle',video:'fa-play-circle',
-    benefits:'fa-check-circle',testimonials:'fa-quote-right',price_box:'fa-tag',
-    faq:'fa-question-circle',cta:'fa-mouse-pointer',about:'fa-user',
-    chapters:'fa-list-ol',guarantee:'fa-shield-alt',products:'fa-box',
-    portfolio:'fa-th',services:'fa-cogs',cases:'fa-trophy',contact:'fa-envelope',
-    booking:'fa-calendar-check',webinar_embed:'fa-broadcast-tower',countdown:'fa-clock'
-};
 
-var state = { type:null, goal:null, style:'light', blueprint:null };
+var STYLES = [
+    { id:'light',bg:'#ffffff',text:'#1f2937',primary:'#8B5CF6',name:'Clean Light' },
+    { id:'dark', bg:'#0f172a',text:'#f1f5f9',primary:'#38bdf8',name:'Dark Mode' },
+    { id:'warm', bg:'#fffbeb',text:'#422006',primary:'#d97706',name:'Warm Earth' },
+    { id:'bold', bg:'#faf5ff',text:'#1e1b4b',primary:'#7c3aed',name:'Bold Violet' },
+    { id:'nature',bg:'#f0fdf4',text:'#14532d',primary:'#16a34a',name:'Forest Green' },
+    { id:'mono', bg:'#ffffff',text:'#18181b',primary:'#18181b',name:'Minimal Mono' }
+];
 
-// ─── Section Builder ──────────────────────────────────────────────────────
-function buildPageData(bp, goal, colors) {
-    var p=colors.primary,b=colors.bg,t=colors.text;
-    var a=(b==='#ffffff'||b==='#fffbeb'||b==='#f0fdf4'||b==='#faf5ff')?'#f8fafc':b;
-    var bpObj=BLUEPRINTS.find(function(x){return x.id===bp;});
-    var GOALS_MAP={leads:['hero','benefits','cta'],webinar:['hero','video','benefits','cta'],brand:['hero','about','benefits','cta']};
-    var names=bpObj?bpObj.sections:(GOALS_MAP[goal]||['hero','benefits','price_box','faq','cta']);
-    var r=function(){return Math.random().toString(36).substr(2,6);};
-    var h2=function(tx){return{type:'headline',content:{text:tx,tag:'h2'},styles:{fontSize:'28px',fontWeight:'700',textAlign:'center',color:t,margin:'0 0 24px'}};};
-    var tx_=function(tx,mg){return{type:'text',content:{text:tx},styles:{fontSize:'16px',textAlign:'center',color:t+'aa',maxWidth:'620px',margin:mg||'12px auto'}};};
-    var btn=function(tx,bg_,co_){return{type:'button',content:{text:tx||'Jetzt starten',url:'#'},styles:{bgColor:bg_||p,color:co_||'#fff',padding:'16px 36px',borderRadius:'12px',fontSize:'17px'}};};
-    var img_=function(){return{type:'image',content:{src:'',alt:'Bild',borderRadius:'16px'},styles:{maxWidth:'100%'}};};
-    var lst=function(items,icon){return{type:'list',content:{items:items,icon:icon||'\u2713'},styles:{fontSize:'16px',maxWidth:'620px',margin:'0 auto'}};};
-    var c1=function(bg_,pad,els){return{bg:bg_,pad:pad||'60px 0',cols:[{w:'1',els:els}]};};
-    var c2=function(bg_,pad,els1,els2,w1,w2){return{bg:bg_,pad:pad||'60px 0',cols:[{w:w1||'1/2',els:els1},{w:w2||'1/2',els:els2}]};};
-    var E={
-        hero:c2(b,'80px 0',[{type:'headline',content:{text:'Deine Überschrift hier',tag:'h1'},styles:{fontSize:'42px',fontWeight:'800',color:t}},tx_('Beschreibe dein Angebot kurz und überzeugend.','16px 0 24px'),btn()],[img_()]),
-        problem:c1(a,null,[h2('Das Problem'),tx_('Beschreibe das Problem deiner Zielgruppe.')]),
-        video:c1(b,null,[h2('Sieh selbst'),{type:'video',content:{embedUrl:''},styles:{maxWidth:'800px',margin:'0 auto'}}]),
-        benefits:c1(a,null,[h2('Das bekommst du'),lst(['Vorteil 1 — Konkret benennen','Vorteil 2 — Nutzen beschreiben','Vorteil 3 — Was dich unterscheidet','Vorteil 4 — Konkretes Ergebnis'])]),
-        testimonials:c1(b,null,[h2('Das sagen unsere Kunden'),{type:'testimonial',content:{quote:'Super Ergebnisse — sehr empfehlenswert!',author:'Max M.',rating:5},styles:{maxWidth:'620px',margin:'0 auto'}}]),
-        price_box:c1(a,null,[{type:'price_box',content:{title:'Premium Paket',price:'\u20ac97',features:['Leistung 1','Leistung 2','Leistung 3'],buttonText:'Jetzt sichern',buttonUrl:'#'},styles:{maxWidth:'420px',margin:'0 auto'}}]),
-        faq:c1(b,null,[h2('H\u00e4ufige Fragen'),{type:'faq',content:{items:[{q:'F\u00fcr wen ist das?',a:'F\u00fcr alle, die ...'},{q:'Wie lange dauert es?',a:'Flexibel nach deinen Bed\u00fcrfnissen.'},{q:'Gibt es eine Garantie?',a:'Ja, 14 Tage Geld-zur\u00fcck-Garantie.'}]},styles:{maxWidth:'700px',margin:'0 auto'}}]),
-        cta:c1(p,null,[{type:'headline',content:{text:'Bereit loszulegen?',tag:'h2'},styles:{fontSize:'32px',fontWeight:'800',textAlign:'center',color:'#ffffff',margin:'0 0 24px'}},btn('Jetzt starten','#ffffff',p)]),
-        about:c2(b,null,[img_()],[h2('\u00dcber mich'),tx_('Stell dich vor \u2014 wer bist du, was treibt dich an?','12px 0')]),
-        guarantee:c1(b,'48px 0',[{type:'icon',content:{icon:'\uD83D\uDEE1\uFE0F'},styles:{fontSize:'48px',textAlign:'center'}},{type:'headline',content:{text:'100% Zufriedenheitsgarantie',tag:'h3'},styles:{fontSize:'22px',fontWeight:'700',textAlign:'center',color:t,margin:'12px 0 8px'}},tx_('14 Tage risikofrei testen. Nicht zufrieden? Geld zur\u00fcck.','0 auto')]),
-        booking:c1(a,null,[h2('Termin buchen'),btn('Kostenloses Erstgespr\u00e4ch')]),
-        chapters:c1(a,null,[h2('Kurs-Inhalte'),lst(['Modul 1 \u2014 Grundlagen','Modul 2 \u2014 Strategie','Modul 3 \u2014 Umsetzung','Modul 4 \u2014 Skalierung'],'\uD83D\uDCD8')]),
-        countdown:c1(a,'48px 0',[{type:'countdown',content:{label:'Angebot endet in:',mode:'evergreen',duration_days:0,duration_hours:48,duration_minutes:0},styles:{}}]),
-        services:c1(a,null,[h2('Unsere Leistungen'),lst(['Leistung 1','Leistung 2','Leistung 3','Leistung 4'],'\u26A1')]),
-        cases:c1(b,null,[h2('Erfolgsgeschichten'),{type:'testimonial',content:{quote:'Innerhalb von 3 Monaten messbare Ergebnisse.',author:'Firma GmbH',rating:5},styles:{maxWidth:'620px',margin:'0 auto'}}]),
-        products:c1(a,null,[h2('Unsere Produkte'),lst(['Produkt 1 \u2014 Bestseller','Produkt 2 \u2014 Neu','Produkt 3 \u2014 Bundle'],'\uD83D\uDECD\uFE0F')]),
-        portfolio:c1(b,null,[h2('Meine Arbeiten'),{type:'image',content:{src:'',alt:'Portfolio',borderRadius:'12px'},styles:{maxWidth:'800px',margin:'0 auto'}}]),
-        contact:c1(a,null,[h2('Kontakt aufnehmen'),btn('Jetzt Kontakt aufnehmen')]),
-        webinar_embed:c1(b,null,[h2('Webinar ansehen'),{type:'video',content:{embedUrl:''},styles:{maxWidth:'800px',margin:'0 auto'}}])
-    };
-    return {sections:names.map(function(n){var d=E[n]||c1(a,null,[h2(n)]);return{id:'s_'+r(),bg:d.bg,padding:d.pad,bgImage:'',columns:d.cols.map(function(col){return{id:'c_'+r(),width:col.w||'1',elements:col.els.map(function(e){return{id:'e_'+r(),type:e.type,content:e.content||{},styles:e.styles||{}};})};})};
-    }),globalStyles:{primaryColor:p,bgColor:b,textColor:t,fontFamily:'Inter'}};
-}
+var state = { mode:'', blueprint:null, style:'light' };
 
 function loadFA() {
     if (!document.querySelector('link[href*="font-awesome"]')) {
-        var fa = document.createElement('link'); fa.rel = 'stylesheet';
-        fa.href = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css';
-        document.head.appendChild(fa);
+        var l=document.createElement('link');l.rel='stylesheet';
+        l.href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css';
+        document.head.appendChild(l);
     }
 }
 
 Router.add('/admin/page-builder/new', function(_, el) {
-    Layout.setTitle('Neue Seite erstellen'); loadFA();
-    state = { type:null, goal:null, style:'light', blueprint:null };
-    el.innerHTML = '<div id="pb-start" class="pbs">'
-        + '<div class="pbs-head"><button class="btn btn-ghost btn-sm" onclick="Router.navigate(\'/admin/landing-pages\')"><i class="fas fa-arrow-left"></i> Zur\u00fcck</button>'
-        + '<h1 class="pbs-title">Neue Seite erstellen</h1>'
-        + '<p class="pbs-sub">W\u00e4hle Typ, Ziel und Design \u2014 oder starte mit einem Branchen-Blueprint.</p></div>'
-        + '<div id="pb-step-type" class="pbs-sec"></div>'
-        + '<div id="pb-step-goal" class="pbs-sec pbs-hidden"></div>'
-        + '<div id="pb-step-style" class="pbs-sec pbs-hidden"></div>'
-        + '<div id="pb-blueprints" class="pbs-sec"></div>'
-        + '<div id="pb-actions" class="pbs-bar pbs-hidden"></div></div>';
-    injectCSS(); renderTypes(); renderBlueprints();
-}, { auth: true, role: 'admin' });
+    Layout.setTitle('Neue Seite'); loadFA(); injectCSS();
+    state = { mode:'', blueprint:null, style:'light' };
+    el.innerHTML = '<div id="pb-root" class="pbr">'
+        + '<div class="pbr-head"><button class="btn btn-ghost btn-sm" onclick="Router.navigate(\'/admin/landing-pages\')"><i class="fas fa-arrow-left"></i> Zur\u00fcck</button>'
+        + '<h1 class="pbr-title">Neue Seite erstellen</h1></div>'
+        + '<div id="pb-modes" class="pbr-modes">'
+        + modeCard('empty','fas fa-square','Leere Seite beginnen','Starte mit leerem Canvas und baue selbst','#6b7280',false)
+        + modeCard('template','fas fa-th-large','Template ausw\u00e4hlen','Fertige Vorlage mit echten Inhalten — sofort bereit','#6366f1',false)
+        + modeCard('ki','fas fa-wand-magic-sparkles','Mit KI generieren','Gemini liest deinen RAG-Kontext und bef\u00fcllt die Seite','#8b5cf6',true)
+        + '</div>'
+        + '<div id="pb-step2" style="display:none"></div>'
+        + '<div id="pb-bar" class="pbr-bar" style="display:none">'
+        + '<div id="pb-style-row" style="display:none"><div class="pbr-style-label">Design-Style</div><div id="pb-styles" class="pbr-styles"></div></div>'
+        + '<div class="pbr-bar-btns"><button id="pb-go-btn" class="pbr-btn-pri" onclick="PBStart.go()" disabled><i class="fas fa-arrow-right"></i> Weiter</button></div>'
+        + '</div></div>';
+}, { auth:true, role:'admin' });
 
-function renderTypes() {
-    var h = '<h2 class="pbs-label"><span class="pbs-num">1</span> Seitentyp</h2><div class="pbs-grid pbs-grid-4">';
-    TYPES.forEach(function(t) { h += '<button class="pbs-card" data-id="'+t.id+'" onclick="PBStart.pickType(\''+t.id+'\')" style="--ac:'+t.color+'"><div class="pbs-card-ico"><i class="'+t.icon+'"></i></div><div class="pbs-card-label">'+t.label+'</div><div class="pbs-card-desc">'+t.desc+'</div></button>'; });
-    document.getElementById('pb-step-type').innerHTML = h + '</div>';
+function modeCard(id, icon, title, desc, color, badge) {
+    return '<button class="pbr-mode-card" data-id="'+id+'" onclick="PBStart.pickMode(\''+id+'\')" style="--mc:'+color+'">'
+        + (badge?'<span class="pbr-badge">KI ✦</span>':'')
+        + '<div class="pbr-mode-ico"><i class="'+icon+'"></i></div>'
+        + '<div class="pbr-mode-title">'+title+'</div>'
+        + '<div class="pbr-mode-desc">'+desc+'</div>'
+        + '</button>';
 }
-function pickType(id) { state.type=id; state.blueprint=null; toggle('#pb-step-type .pbs-card',id); show('pb-step-goal'); show('pb-step-style'); show('pb-actions'); renderGoals(); renderStyles(); renderActions(); }
-function renderGoals() {
-    var h = '<h2 class="pbs-label"><span class="pbs-num">2</span> Conversion-Ziel</h2><div class="pbs-grid pbs-grid-4">';
-    GOALS.forEach(function(g) { h += '<button class="pbs-card pbs-card-sm'+(state.goal===g.id?' sel':'')+'" data-id="'+g.id+'" onclick="PBStart.pickGoal(\''+g.id+'\')" style="--ac:#8B5CF6"><div class="pbs-card-ico pbs-card-ico-sm"><i class="'+g.icon+'"></i></div><div class="pbs-card-label">'+g.label+'</div><div class="pbs-card-desc">'+g.desc+'</div></button>'; });
-    document.getElementById('pb-step-goal').innerHTML = h + '</div>';
+
+function pickMode(id) {
+    state.mode = id; state.blueprint = null;
+    document.querySelectorAll('.pbr-mode-card').forEach(function(c){ c.classList.toggle('sel', c.dataset.id===id); });
+    var s2=document.getElementById('pb-step2'), bar=document.getElementById('pb-bar');
+    var styleRow=document.getElementById('pb-style-row'), btn=document.getElementById('pb-go-btn');
+    if (id==='empty') {
+        s2.style.display='none'; bar.style.display='flex'; styleRow.style.display='block';
+        renderStyles(); state.blueprint='empty'; btn.disabled=false;
+        btn.innerHTML='<i class="fas fa-arrow-right"></i> Leeren Builder \u00f6ffnen';
+    } else if (id==='template' || id==='ki') {
+        s2.style.display='block'; bar.style.display='flex'; styleRow.style.display='block';
+        btn.disabled=true;
+        btn.innerHTML = id==='ki'
+            ? '<i class="fas fa-wand-magic-sparkles"></i> Mit KI generieren <span class="pbr-cost">3 Credits</span>'
+            : '<i class="fas fa-arrow-right"></i> Template laden';
+        renderBlueprints(id); renderStyles();
+    }
 }
-function pickGoal(id) { state.goal=id; toggle('#pb-step-goal .pbs-card',id); renderActions(); }
+
+function renderBlueprints(mode) {
+    var s2=document.getElementById('pb-step2');
+    var label = mode==='ki'
+        ? '<div class="pbr-sec-label"><i class="fas fa-wand-magic-sparkles" style="color:#8b5cf6"></i> Blueprint w\u00e4hlen — KI bef\u00fcllt mit deinem RAG-Kontext</div>'
+        : '<div class="pbr-sec-label"><i class="fas fa-th-large" style="color:#6366f1"></i> Template w\u00e4hlen — fertige Inhalte direkt einsatzbereit</div>';
+    var cards = BLUEPRINTS.map(function(bp) {
+        var secBadges = bp.sections.slice(0,6).map(function(s){ return '<span class="pbr-sec-badge">'+s+'</span>'; }).join('');
+        return '<button class="pbr-bp-card" data-id="'+bp.id+'" onclick="PBStart.pickBP(\''+bp.id+'\')" style="--bpc:'+bp.color+'">'
+            + '<div class="pbr-bp-top"><div class="pbr-bp-ico" style="background:'+bp.color+'15"><i class="'+bp.icon+'" style="color:'+bp.color+'"></i></div>'
+            + '<div><div class="pbr-bp-name">'+bp.label+'</div><div class="pbr-bp-count">'+bp.sections.length+' Sections</div></div></div>'
+            + '<div class="pbr-bp-hl">"'+bp.headline+'"</div>'
+            + '<div class="pbr-bp-sub">'+bp.sub+'</div>'
+            + '<div class="pbr-bp-secs">'+secBadges+'</div>'
+            + '</button>';
+    }).join('');
+    s2.innerHTML = label + '<div class="pbr-bp-grid">'+cards+'</div>';
+}
+
+function pickBP(id) {
+    state.blueprint=id;
+    document.querySelectorAll('.pbr-bp-card').forEach(function(c){ c.classList.toggle('sel',c.dataset.id===id); });
+    var btn=document.getElementById('pb-go-btn'); if (!btn) return;
+    btn.disabled=false;
+    if (state.mode==='ki') btn.innerHTML='<i class="fas fa-wand-magic-sparkles"></i> KI startet jetzt <span class="pbr-cost">3 Credits</span>';
+    else btn.innerHTML='<i class="fas fa-arrow-right"></i> Template laden';
+}
+
 function renderStyles() {
-    var h = '<h2 class="pbs-label"><span class="pbs-num">3</span> Design-Style</h2><div class="pbs-styles">';
-    STYLES.forEach(function(s) {
-        var isGrad=s.hero.indexOf('gradient')>-1;
-        h += '<button class="pbs-style'+(state.style===s.id?' sel':'')+'" data-id="'+s.id+'" onclick="PBStart.pickStyle(\''+s.id+'\')">'
-           + '<div class="pbs-style-mock" style="background:'+s.bg+';color:'+s.text+'">'
-           + '<div class="pbs-mock-hero" style="'+(isGrad?s.hero:'background:'+s.hero)+'"><div class="pbs-mock-h" style="background:'+(isGrad?'#fff':s.text)+'"></div><div class="pbs-mock-btn" style="background:'+s.accent+'"></div></div>'
-           + '<div class="pbs-mock-body"><div class="pbs-mock-dots"><span style="background:'+s.accent+'"></span><span style="background:'+s.accent+'80"></span><span style="background:'+s.accent+'50"></span></div>'
-           + '<div class="pbs-mock-line" style="background:'+s.text+'18"></div><div class="pbs-mock-line pbs-mock-line-s" style="background:'+s.text+'12"></div></div></div>'
-           + '<span class="pbs-style-name">'+s.label+'</span></button>';
-    });
-    document.getElementById('pb-step-style').innerHTML = h + '</div>';
+    var c=document.getElementById('pb-styles'); if(!c) return;
+    c.innerHTML = STYLES.map(function(s){
+        return '<button class="pbr-sty'+(state.style===s.id?' sel':'')+'" data-id="'+s.id+'" onclick="PBStart.pickStyle(\''+s.id+'\')">'
+            + '<span class="pbr-sty-dot" style="background:'+s.primary+'"></span>'+s.name+'</button>';
+    }).join('');
 }
-function pickStyle(id) { state.style=id; toggle('.pbs-style',id); }
-function renderBlueprints() {
-    var h = '<div class="pbs-divider"><span>oder starte mit einem Branchen-Blueprint</span></div><div class="pbs-grid pbs-grid-3">';
-    BLUEPRINTS.forEach(function(b) {
-        var wire='<div class="pbs-wire">';
-        b.sections.forEach(function(s){wire+='<div class="pbs-wire-row" title="'+s+'"><i class="fas '+(SEC_ICONS[s]||'fa-square')+'"></i></div>';});
-        wire+='</div>';
-        h += '<button class="pbs-card pbs-card-bp" onclick="PBStart.pickBlueprint(\''+b.id+'\')" style="--ac:#8B5CF6">'
-           + '<div class="pbs-bp-top"><div class="pbs-card-ico"><i class="'+b.icon+'"></i></div><div class="pbs-card-label">'+b.label+'</div><div class="pbs-card-desc">'+b.sections.length+' Sections</div></div>'
-           + wire + '</button>';
-    });
-    document.getElementById('pb-blueprints').innerHTML = h + '</div>';
-}
-function pickBlueprint(id) { state.blueprint=id; state.type=state.type||'landing'; state.goal=state.goal||'sales'; startBuilder(); }
-function renderActions() {
-    var w=document.getElementById('pb-actions'); if(!state.type)return;
-    w.innerHTML='<button class="pbs-btn pbs-btn-sec" id="btn-leer" onclick="PBStart.startBuilder()"><i class="fas fa-palette"></i> Leerer Builder</button>'
-        +'<button class="pbs-btn pbs-btn-pri" id="btn-ki" onclick="PBStart.startKI()"><i class="fas fa-wand-magic-sparkles"></i> Mit KI generieren</button>';
-}
+function pickStyle(id) { state.style=id; document.querySelectorAll('.pbr-sty').forEach(function(c){ c.classList.toggle('sel',c.dataset.id===id); }); }
 
-// ─── v2.4: Direkte Section-Speicherung (kein sessionStorage) ──────────────
-async function startBuilder() {
-    var btn=document.getElementById('btn-leer');
-    if(btn){btn.disabled=true;btn.innerHTML='<i class="fas fa-spinner fa-spin"></i> Erstelle...';}
+async function go() {
+    var btn=document.getElementById('pb-go-btn'); if (btn) { btn.disabled=true; btn.innerHTML='<i class="fas fa-spinner fa-spin"></i> L\u00e4dt...'; }
+    var s=STYLES.find(function(x){return x.id===state.style;})||STYLES[0];
+    var colors={primary:s.primary,bg:s.bg,text:s.text};
     try {
-        var s=STYLES.find(function(x){return x.id===state.style;})||STYLES[0];
-        var pageData=buildPageData(state.blueprint, state.goal, {primary:s.accent,bg:s.bg,text:s.text});
-        var r=await API.post('/admin/lp-builder/new/save',{pageData:pageData,title:'Neue '+(state.type||'Landing')+' Page'});
-        if(r&&r.id){Router.navigate('/admin/page-builder/'+r.id);}
-        else{if(btn){btn.disabled=false;btn.innerHTML='<i class="fas fa-palette"></i> Leerer Builder';}Toast.error('Fehler beim Erstellen');}
-    } catch(e){console.error(e);if(btn){btn.disabled=false;btn.innerHTML='<i class="fas fa-palette"></i> Leerer Builder';}Toast.error('Fehler beim Erstellen');}
+        if (state.mode==='ki') {
+            var r=await API.post('/admin/lp-builder/ki-blueprint',{blueprint:state.blueprint,type:'landing',goal:'sales',colors:colors,title:'KI-Seite: '+(BLUEPRINTS.find(function(b){return b.id===state.blueprint;})||{label:'Seite'}).label});
+            if(r&&r.id) { Router.navigate('/admin/page-builder/'+r.id); return; }
+            Toast.error((r&&r.message)||'KI-Fehler');
+        } else {
+            var pageData = state.blueprint==='empty'?{sections:[],globalStyles:{primaryColor:colors.primary,bgColor:colors.bg,textColor:colors.text,fontFamily:'Inter'}}:buildPageData(state.blueprint,colors);
+            var title = state.blueprint==='empty'?'Neue Seite':((BLUEPRINTS.find(function(b){return b.id===state.blueprint;})||{label:'Seite'}).label+' Seite');
+            var r=await API.post('/admin/lp-builder/new/save',{pageData:pageData,title:title});
+            if(r&&r.id){Router.navigate('/admin/page-builder/'+r.id);return;}
+            Toast.error('Fehler beim Erstellen');
+        }
+    } catch(e){console.error(e);Toast.error('Fehler');}
+    if(btn){btn.disabled=false;btn.innerHTML='<i class="fas fa-arrow-right"></i> Wiederholen';}
 }
 
-// ─── v2.4: KI + RAG Template-Generierung ─────────────────────────────────
-async function startKI() {
-    var btn=document.getElementById('btn-ki');
-    if(btn){btn.disabled=true;btn.innerHTML='<i class="fas fa-spinner fa-spin"></i> KI generiert...';}
-    try {
-        var s=STYLES.find(function(x){return x.id===state.style;})||STYLES[0];
-        var bp=BLUEPRINTS.find(function(x){return x.id===state.blueprint;})||BLUEPRINTS[0];
-        var r=await API.post('/admin/lp-builder/ki-blueprint',{blueprint:state.blueprint||'landing',type:state.type||'landing',goal:state.goal||'sales',colors:{primary:s.accent,bg:s.bg,text:s.text},title:'KI-Seite: '+(bp?bp.label:'Landing Page')});
-        if(r&&r.id){Router.navigate('/admin/page-builder/'+r.id);}
-        else{Toast.error((r&&r.message)||'KI-Fehler');if(btn){btn.disabled=false;btn.innerHTML='<i class="fas fa-wand-magic-sparkles"></i> Mit KI generieren';}}
-    } catch(e){console.error(e);Toast.error('KI-Fehler');if(btn){btn.disabled=false;btn.innerHTML='<i class="fas fa-wand-magic-sparkles"></i> Mit KI generieren';}}
+function buildPageData(bp, colors) {
+    var p=colors.primary,b=colors.bg,t=colors.text;
+    var a=(b==='#ffffff'||b==='#fffbeb'||b==='#f0fdf4'||b==='#faf5ff')?'#f8fafc':lighten(b);
+    var bpObj=BLUEPRINTS.find(function(x){return x.id===bp;});
+    var names=bpObj?bpObj.sections:['hero','benefits','cta'];
+    var r=function(){return Math.random().toString(36).substr(2,6);};
+    var el=function(type,content,styles){return{id:'e_'+r(),type:type,content:content||{},styles:styles||{}};};
+    var col=function(w,els){return{id:'c_'+r(),width:w,elements:els};};
+    var sec=function(bg_,pad,cols){return{id:'s_'+r(),bg:bg_,padding:pad||'60px 0',bgImage:'',columns:cols};};
+    var h2=function(tx){return el('headline',{text:tx,tag:'h2'},{fontSize:'30px',fontWeight:'700',textAlign:'center',color:t,margin:'0 0 24px'});};
+    var tx_=function(tx,mg){return el('text',{text:tx},{fontSize:'16px',textAlign:'center',color:t+'bb',maxWidth:'640px',margin:mg||'12px auto'});};
+    var btn=function(tx,bg2,co2){return el('button',{text:tx,url:'#'},{bgColor:bg2||p,color:co2||'#fff',padding:'16px 36px',borderRadius:'12px',fontSize:'17px'});};
+    var BP_DATA={
+        fitness:{hl:'Dein Körper. Dein Ziel. Dein Plan.',sub:'Individuelles Coaching für nachhaltige Fitness-Ergebnisse — ohne Crash-Diäten.',cta:'Transformation starten',problem:'Warum scheitern 90% aller Fitness-Pläne?',prob_t:'Generische Pläne ignorieren deinen Körpertyp, Alltag und deine Ernährung.',benefits:['Individueller Trainingsplan','Ernährung ohne Verzicht','Wöchentliche Anpassungen','Community-Zugang'],price:'€97/Monat',price_title:'Fitness-Coaching',price_feats:['Individueller Plan','Ernährungsguide','Check-ins','Community'],q1:'Brauche ich ein Fitnessstudio?',a1:'Nein, alle Übungen funktionieren zuhause.',q2:'Wie schnell sehe ich Ergebnisse?',a2:'Die meisten spüren nach 2-3 Wochen erste Veränderungen.'},
+        business:{hl:'Skaliere dein Business. Systematisch.',sub:'Erprobte Strategien für Unternehmer, die wachsen wollen.',cta:'Business-Strategie starten',problem:'Du arbeitest IM Business statt AM Business',prob_t:'Zu viele Aufgaben, zu wenig System. Du bist der Flaschenhals.',benefits:['Skalierungs-Roadmap','Automatisierte Prozesse','Team-Aufbau Frameworks','Unternehmer-Netzwerk'],price:'€297/Monat',price_title:'Business-Coaching',price_feats:['1:1 Strategie-Sessions','Frameworks','Prozesse','Mastermind'],q1:'Für welche Branche?',a1:'Branchenübergreifend für jedes dienstleistungsbasierte Business.',q2:'Wieviel Zeit benötige ich?',a2:'3-5 Stunden pro Woche für maximale Ergebnisse.'},
+        webinar:{hl:'Sichere dir jetzt deinen Platz.',sub:'Das Live-Webinar für Coaches, die ihr Business skalieren wollen.',cta:'Jetzt kostenlos anmelden',problem:'Warum die meisten Coaches stagnieren',prob_t:'Kein System, keine Prozesse — immer wieder von vorne starten.',benefits:['Live-Strategie-Session','Bewährte Frameworks','Q&A Runde','Replay-Zugang'],price:'Kostenlos',price_title:'Webinar-Ticket',price_feats:['Live-Teilnahme','Workbook','Replay 30 Tage','Bonus-Material'],q1:'Ist das wirklich kostenlos?',a1:'Ja, 100% kostenlos — nur Plätze begrenzt.',q2:'Was passiert wenn ich verhindert bin?',a2:'Du erhältst den Replay-Link per E-Mail.'},
+        therapie:{hl:'Finde zurück zu dir selbst.',sub:'Professionelle Begleitung auf deinem Weg zu mehr Ruhe und Klarheit.',cta:'Erstgespräch buchen',problem:'Wenn der Alltag zur Belastung wird',prob_t:'Stress, Erschöpfung und innere Unruhe sind Signale — keine Schwäche.',benefits:['Geschützter Raum','Wissenschaftliche Methoden','Flexible Termine','Nachhaltige Strategien'],price:'€120/Session',price_title:'Coaching-Paket',price_feats:['50 Min. Session','Individuelle Übungen','E-Mail-Support'],q1:'Ist das Therapie?',a1:'Coaching für persönliches Wachstum, keine Therapie.',q2:'Online oder Vor-Ort?',a2:'Beide Optionen möglich — du wählst.'},
+        ecommerce:{hl:'Dein Shop. Deine Marke. Dein Erfolg.',sub:'Von der Produktidee zum profitablen Online-Shop.',cta:'Shop-Strategie starten',problem:'Produkte hochladen reicht nicht',prob_t:'Ohne Strategie für SEO, Bilder und Pricing verschwinden deine Produkte.',benefits:['Optimierte Listings','Preisstrategie','Fulfillment-Prozesse','Multi-Plattform-Skalierung'],price:'€197',price_title:'E-Commerce Kurs',price_feats:['12 Video-Module','Templates','Listing-Optimierung','Community'],q1:'Welche Plattform?',a1:'Wir finden gemeinsam die richtige für dein Produkt.',q2:'Startkapital nötig?',a2:'Für digitale Produkte unter €100 möglich.'},
+        creator:{hl:'Content der begeistert.',sub:'Baue eine treue Community und monetarisiere deine Kreativität.',cta:'Creator-Journey starten',problem:'Viele Follower, wenig Umsatz?',prob_t:'Reichweite allein zahlt keine Rechnungen. Dir fehlt die Monetarisierungs-Strategie.',benefits:['Content-Strategie','Monetarisierung','Community-Building','Passive Einnahmen'],price:'€147',price_title:'Creator Academy',price_feats:['8 Strategie-Module','Blueprints','Templates'],q1:'Ab wieviel Followern?',a1:'Schon ab 1.000 echten Fans profitabel.',q2:'Welche Plattform?',a2:'Plattform-unabhängige Strategie.'},
+        berater:{hl:'Ergebnisse statt Theorie.',sub:'Wir verwandeln deine größten Herausforderungen in messbaren Erfolg.',cta:'Erstberatung anfragen',problem:'Komplexität bremst Wachstum',prob_t:'Fragmentierte Prozesse und fehlende Daten kosten Millionen.',benefits:['Datengetriebene Analyse','Bewährte Frameworks','Hands-on Begleitung','KPIs ab Tag 1'],price:'Auf Anfrage',price_title:'Beratungspaket',price_feats:['Audit','Workshop','Umsetzung','Reporting'],q1:'Wie lange dauert es?',a1:'4-12 Wochen — Milestones vorab definiert.',q2:'Auch für Startups?',a2:'Ja, spezielle Startup-Pakete vorhanden.'}
+    };
+    var d=BP_DATA[bp]||BP_DATA.fitness;
+    var secMap={
+        hero:function(){return sec(b,[col('1/2',[el('headline',{text:d.hl,tag:'h1'},{fontSize:'42px',fontWeight:'800',color:t,lineHeight:'1.15'}),tx_(d.sub,'16px 0 24px'),btn(d.cta)]),col('1/2',[el('image',{src:'',alt:'Hero',borderRadius:'16px'},{maxWidth:'100%'})])],'80px 0');},
+        problem:function(){return sec(a,[col('1',[h2(d.problem||'Das Problem'),tx_(d.prob_t||'Beschreibe das Problem.')])]);},
+        benefits:function(){return sec(a,[col('1',[h2('Das bekommst du'),el('list',{items:d.benefits,icon:'✓'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})])]);},
+        testimonials:function(){return sec(b,[col('1',[h2('Das sagen unsere Kunden'),el('testimonial',{quote:'Super Ergebnisse — absolut empfehlenswert!',author:'Laura M.',rating:5},{maxWidth:'620px',margin:'0 auto'})])]);},
+        price_box:function(){return sec(a,[col('1',[el('price_box',{title:d.price_title,price:d.price,features:d.price_feats,buttonText:d.cta,buttonUrl:'#'},{maxWidth:'420px',margin:'0 auto'})])]);},
+        faq:function(){return sec(b,[col('1',[h2('Häufige Fragen'),el('faq',{items:[{q:d.q1||'Für wen ist das?',a:d.a1||'Für alle.'},{q:d.q2||'Gibt es Garantie?',a:d.a2||'14 Tage Geld-zurück.'}]},{maxWidth:'700px',margin:'0 auto'})])]);},
+        cta:function(){return sec(p,[col('1',[el('headline',{text:'Bereit loszulegen?',tag:'h2'},{fontSize:'32px',fontWeight:'800',textAlign:'center',color:'#ffffff',margin:'0 0 24px'}),btn(d.cta,'#ffffff',p)])]);},
+        video:function(){return sec(b,[col('1',[h2('Sieh selbst'),el('video',{embedUrl:''},{maxWidth:'800px',margin:'0 auto'})])]);},
+        about:function(){return sec(b,[col('1/2',[el('image',{src:'',alt:'Über mich',borderRadius:'16px'},{maxWidth:'100%'})]),col('1/2',[h2('Über mich'),tx_('Stell dich vor — was treibt dich an?','12px 0')])]);},
+        chapters:function(){return sec(a,[col('1',[h2('Kurs-Inhalte'),el('list',{items:['Modul 1 — Grundlagen','Modul 2 — Strategie','Modul 3 — Umsetzung','Modul 4 — Skalierung'],icon:'📖'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})])]);},
+        guarantee:function(){return sec(b,[col('1',[el('icon',{icon:'🛡️'},{fontSize:'48px',textAlign:'center'}),h2('100% Zufriedenheitsgarantie'),tx_('14 Tage risikofrei. Nicht zufrieden? Geld zurück.')])],'48px 0');},
+        countdown:function(){return sec(a,[col('1',[el('countdown',{label:'Angebot endet in:',mode:'evergreen',duration_hours:48,duration_minutes:0},{})])],'48px 0');},
+        booking:function(){return sec(a,[col('1',[h2('Termin buchen'),btn('Kostenloses Erstgespräch')])]);},
+        services:function(){return sec(a,[col('1',[h2('Unsere Leistungen'),el('list',{items:['Strategie & Analyse','Konzeption & Umsetzung','Optimierung & Reporting','Workshops & Schulungen'],icon:'⚡'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})])]);},
+        cases:function(){return sec(b,[col('1',[h2('Erfolgsgeschichten'),el('testimonial',{quote:'Umsatz in 3 Monaten verdoppelt.',author:'Firma GmbH',rating:5},{maxWidth:'620px',margin:'0 auto'})])]);},
+        products:function(){return sec(a,[col('1',[h2('Unsere Produkte'),el('list',{items:['Produkt 1 — Bestseller','Produkt 2 — Bundle','Produkt 3 — Digital'],icon:'🛍️'},{fontSize:'16px',maxWidth:'620px',margin:'0 auto'})])]);},
+        portfolio:function(){return sec(b,[col('1',[h2('Meine Arbeiten'),el('image',{src:'',alt:'Portfolio',borderRadius:'12px'},{maxWidth:'800px',margin:'0 auto'})])]);},
+        contact:function(){return sec(a,[col('1',[h2('Kontakt aufnehmen'),btn('Jetzt Kontakt aufnehmen')])]);},
+        webinar_embed:function(){return sec(b,[col('1',[h2('Webinar ansehen'),el('video',{embedUrl:''},{maxWidth:'800px',margin:'0 auto'})])]);},
+    };
+    var bpObj=BLUEPRINTS.find(function(x){return x.id===bp;});
+    return {sections:(bpObj?bpObj.sections:['hero','benefits','cta']).map(function(n){var fn=secMap[n];return fn?fn():sec(a,[col('1',[h2(n)])]);}),globalStyles:{primaryColor:p,bgColor:b,textColor:t,fontFamily:'Inter'}};
 }
 
-function toggle(sel,id){document.querySelectorAll(sel).forEach(function(c){c.classList.toggle('sel',c.dataset.id===id)});}
-function show(id){document.getElementById(id).classList.remove('pbs-hidden');}
+function lighten(hex){ try{var n=parseInt(hex.slice(1),16);return '#'+('000000'+((n+0x080808)&0xffffff).toString(16)).slice(-6);}catch(e){return '#f8fafc';} }
 
 function injectCSS() {
-    if(document.getElementById('pbs-css'))return;
-    var s=document.createElement('style');s.id='pbs-css';
-    s.textContent='.pbs{max-width:900px;margin:0 auto;padding:20px 16px 100px}'
-    +'.pbs-head{text-align:center;margin-bottom:28px}'
-    +'.pbs-title{font-size:26px;font-weight:800;margin:14px 0 6px;background:linear-gradient(135deg,#8B5CF6,#3B82F6);-webkit-background-clip:text;-webkit-text-fill-color:transparent}'
-    +'.pbs-sub{color:var(--text-secondary);font-size:14px}.pbs-sec{margin-bottom:24px}.pbs-hidden{display:none!important}'
-    +'.pbs-label{font-size:15px;font-weight:700;margin-bottom:12px;display:flex;align-items:center;gap:8px;color:var(--text)}'
-    +'.pbs-num{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0}'
-    +'.pbs-grid{display:grid;gap:10px}.pbs-grid-4{grid-template-columns:repeat(4,1fr)}.pbs-grid-3{grid-template-columns:repeat(3,1fr)}'
-    +'.pbs-card{background:var(--bg-card);border:2px solid var(--border);border-radius:14px;padding:16px 12px;text-align:center;cursor:pointer;transition:all .2s;display:flex;flex-direction:column;align-items:center;gap:4px}'
-    +'.pbs-card:hover{border-color:var(--ac);transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.12)}'
-    +'.pbs-card.sel{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 8%,var(--bg-card));box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 18%,transparent)}'
-    +'.pbs-card-ico{width:44px;height:44px;border-radius:12px;background:color-mix(in srgb,var(--ac) 12%,transparent);display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--ac);margin-bottom:4px}'
-    +'.pbs-card-ico-sm{width:36px;height:36px;font-size:15px}.pbs-card-label{font-size:13px;font-weight:700;color:var(--text)}'
-    +'.pbs-card-desc{font-size:11px;color:var(--text-secondary);line-height:1.3}.pbs-card-sm{padding:12px 8px}'
-    +'.pbs-styles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}'
-    +'.pbs-style{background:var(--bg-card);border:2px solid var(--border);border-radius:14px;padding:10px;cursor:pointer;transition:all .2s;text-align:center}'
-    +'.pbs-style:hover{border-color:#8B5CF6;transform:translateY(-1px)}.pbs-style.sel{border-color:#8B5CF6;box-shadow:0 0 0 3px rgba(139,92,246,.18)}'
-    +'.pbs-style-mock{border-radius:8px;overflow:hidden;height:80px;display:flex;flex-direction:column}'
-    +'.pbs-mock-hero{height:36px;padding:8px 10px;display:flex;flex-direction:column;justify-content:center;gap:4px}'
-    +'.pbs-mock-h{width:55%;height:5px;border-radius:2px;opacity:.85}.pbs-mock-btn{width:28%;height:6px;border-radius:3px}'
-    +'.pbs-mock-body{flex:1;padding:6px 10px;display:flex;flex-direction:column;gap:4px;justify-content:center}'
-    +'.pbs-mock-dots{display:flex;gap:6px}.pbs-mock-dots span{width:8px;height:8px;border-radius:50%}'
-    +'.pbs-mock-line{height:3px;border-radius:2px;width:80%}.pbs-mock-line-s{width:50%}'
-    +'.pbs-style-name{font-size:11px;font-weight:600;color:var(--text-secondary);margin-top:6px;display:block}'
-    +'.pbs-divider{text-align:center;margin:28px 0 16px;position:relative}'
-    +'.pbs-divider:before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--border)}'
-    +'.pbs-divider span{background:var(--bg);padding:0 14px;position:relative;color:var(--text-muted);font-size:12px;font-weight:600}'
-    +'.pbs-card-bp{padding:14px 10px;gap:6px}.pbs-bp-top{display:flex;flex-direction:column;align-items:center;gap:4px;margin-bottom:6px}'
-    +'.pbs-wire{display:flex;flex-wrap:wrap;gap:3px;justify-content:center}'
-    +'.pbs-wire-row{width:22px;height:16px;border-radius:3px;background:var(--border);display:flex;align-items:center;justify-content:center;font-size:8px;color:var(--text-muted)}'
-    +'.pbs-bar{position:fixed;bottom:0;left:0;right:0;background:var(--bg-card);border-top:1px solid var(--border);padding:12px 20px;display:flex;gap:10px;justify-content:center;z-index:50;box-shadow:0 -4px 16px rgba(0,0,0,.1)}'
-    +'.pbs-btn{padding:12px 24px;border-radius:12px;font-weight:700;font-size:14px;cursor:pointer;transition:all .2s;border:none}'
-    +'.pbs-btn:disabled{opacity:.6;cursor:not-allowed}'
-    +'.pbs-btn-sec{background:var(--bg-card);border:2px solid #8B5CF6;color:#8B5CF6}'
-    +'.pbs-btn-sec:hover:not(:disabled){background:#8B5CF6;color:#fff}'
-    +'.pbs-btn-pri{background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;box-shadow:0 4px 14px rgba(139,92,246,.3)}'
-    +'.pbs-btn-pri:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 20px rgba(139,92,246,.4)}'
-    +'@media(max-width:640px){.pbs-title{font-size:20px}.pbs-grid-4{grid-template-columns:repeat(2,1fr)}.pbs-grid-3{grid-template-columns:repeat(2,1fr)}.pbs-styles{grid-template-columns:repeat(2,1fr)}.pbs-bar{flex-direction:column;padding:10px 16px}.pbs-btn{width:100%;text-align:center}.pbs-style-mock{height:68px}}';
+    if(document.getElementById('pbr-css'))return;
+    var s=document.createElement('style');s.id='pbr-css';
+    s.textContent='.pbr{max-width:860px;margin:0 auto;padding:20px 16px 100px}'
+    +'.pbr-head{text-align:center;margin-bottom:24px}.pbr-title{font-size:24px;font-weight:800;margin:12px 0 4px;background:linear-gradient(135deg,#8b5cf6,#3b82f6);-webkit-background-clip:text;-webkit-text-fill-color:transparent}'
+    +'.pbr-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:4px}'
+    +'.pbr-mode-card{background:var(--bg-card);border:2px solid var(--border);border-radius:16px;padding:20px 14px;text-align:center;cursor:pointer;transition:all .2s;position:relative}'
+    +'.pbr-mode-card:hover{border-color:var(--mc);transform:translateY(-3px);box-shadow:0 8px 24px rgba(0,0,0,.1)}'
+    +'.pbr-mode-card.sel{border-color:var(--mc);background:color-mix(in srgb,var(--mc) 8%,var(--bg-card));box-shadow:0 0 0 3px color-mix(in srgb,var(--mc) 18%,transparent)}'
+    +'.pbr-mode-ico{width:48px;height:48px;border-radius:14px;background:color-mix(in srgb,var(--mc) 14%,transparent);display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--mc);margin:0 auto 10px}'
+    +'.pbr-mode-title{font-size:14px;font-weight:700;color:var(--text);margin-bottom:4px}'
+    +'.pbr-mode-desc{font-size:12px;color:var(--text-secondary);line-height:1.4}'
+    +'.pbr-badge{position:absolute;top:-8px;right:10px;background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;font-size:10px;font-weight:700;padding:2px 10px;border-radius:10px}'
+    +'.pbr-sec-label{font-size:13px;font-weight:600;color:var(--text-secondary);margin:20px 0 10px;display:flex;align-items:center;gap:6px}'
+    +'.pbr-bp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}'
+    +'.pbr-bp-card{background:var(--bg-card);border:2px solid var(--border);border-radius:14px;padding:14px;text-align:left;cursor:pointer;transition:all .2s}'
+    +'.pbr-bp-card:hover{border-color:var(--bpc);transform:translateY(-2px)}'
+    +'.pbr-bp-card.sel{border-color:var(--bpc);background:color-mix(in srgb,var(--bpc) 7%,var(--bg-card));box-shadow:0 0 0 3px color-mix(in srgb,var(--bpc) 16%,transparent)}'
+    +'.pbr-bp-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}'
+    +'.pbr-bp-ico{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}'
+    +'.pbr-bp-name{font-size:13px;font-weight:700;color:var(--text)}.pbr-bp-count{font-size:11px;color:var(--text-secondary)}'
+    +'.pbr-bp-hl{font-size:12px;font-style:italic;color:var(--text-secondary);margin-bottom:4px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+    +'.pbr-bp-sub{font-size:11px;color:var(--text-muted,#9ca3af);margin-bottom:8px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+    +'.pbr-bp-secs{display:flex;flex-wrap:wrap;gap:3px}.pbr-sec-badge{font-size:9px;padding:1px 5px;border-radius:4px;background:var(--border);color:var(--text-secondary)}'
+    +'.pbr-style-label{font-size:11px;font-weight:600;color:var(--text-secondary);margin-bottom:6px;text-transform:uppercase;letter-spacing:.05em}'
+    +'.pbr-styles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}'
+    +'.pbr-sty{padding:5px 12px;border:1px solid var(--border);border-radius:20px;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:5px;background:var(--bg-card);color:var(--text-secondary);transition:all .15s}'
+    +'.pbr-sty:hover{border-color:#8b5cf6;color:#8b5cf6}.pbr-sty.sel{border-color:#8b5cf6;background:color-mix(in srgb,#8b5cf6 8%,var(--bg-card));color:#8b5cf6}'
+    +'.pbr-sty-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}'
+    +'.pbr-bar{position:fixed;bottom:0;left:0;right:0;background:var(--bg-card);border-top:1px solid var(--border);padding:12px 20px;z-index:50;box-shadow:0 -4px 16px rgba(0,0,0,.08)}'
+    +'.pbr-bar-btns{display:flex;justify-content:flex-end}'
+    +'.pbr-btn-pri{background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;border:none;border-radius:12px;padding:12px 28px;font-weight:700;font-size:14px;cursor:pointer;display:flex;align-items:center;gap:8px;transition:all .2s}'
+    +'.pbr-btn-pri:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 20px rgba(139,92,246,.35)}'
+    +'.pbr-btn-pri:disabled{opacity:.5;cursor:not-allowed}'
+    +'.pbr-cost{background:rgba(255,255,255,.2);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600}'
+    +'@media(max-width:640px){.pbr-modes{grid-template-columns:1fr}.pbr-bp-grid{grid-template-columns:repeat(2,1fr)}.pbr-bar{padding:10px 14px}}';
     document.head.appendChild(s);
 }
 
-window.PBStart = { pickType:pickType, pickGoal:pickGoal, pickStyle:pickStyle, pickBlueprint:pickBlueprint, startBuilder:startBuilder, startKI:startKI };
-window.openPageBuilder = function(pageId) { Router.navigate('/admin/page-builder/'+pageId); };
+window.PBStart = { pickMode:pickMode, pickBP:pickBP, pickStyle:pickStyle, go:go };
+window.openPageBuilder = function(id) { Router.navigate('/admin/page-builder/'+id); };
 })();
