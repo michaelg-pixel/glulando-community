@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — AiService v2.3 (Robust Fallback)
+ * glulando.de — AiService v2.4 (Model-String Fix)
+ * v2.4: FIX — claude-sonnet-4-5 statt ungültigem claude-sonnet-4 in getAvailableModels()
  * v2.3: FIX — Fallback bei ALLEN Fehlern, nicht nur Quota
  *       Jeder Provider wird versucht bevor aufgegeben wird
  * v2.2: getAgent() + getAvailableModels()
@@ -56,7 +57,7 @@ class AiService
         }
         if (!empty($keys->claude_api_key)) {
             $models[] = ['id' => 'claude-haiku-4-5-20251001', 'name' => 'Claude Haiku 4.5', 'provider' => 'anthropic'];
-            $models[] = ['id' => 'claude-sonnet-4', 'name' => 'Claude Sonnet 4', 'provider' => 'anthropic'];
+            $models[] = ['id' => 'claude-sonnet-4-5', 'name' => 'Claude Sonnet 4.5', 'provider' => 'anthropic'];
         }
         return $models;
     }
