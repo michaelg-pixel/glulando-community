@@ -1,19 +1,19 @@
 /**
- * glulando SPA — Admin Referral v1.1
- * Referral-Programm konfigurieren + Member-\u00dcbersicht
- * Belohnung bei Community-Beitritt (nicht Kauf)
+ * glulando SPA — Admin Referral v2.0
+ * v2.0: + Leaderboard Tab mit KI-Tipp
  */
 
 async function PageAdminReferral(_, el) {
     Layout.setTitle('Referral-Programm');
     el.innerHTML = `
     <div class="flex justify-between items-center mb-4">
-        <h1 class="page-title" style="margin:0">\u{1F517} Referral-Programm</h1>
+        <h1 class="page-title" style="margin:0">&#x1F517; Referral-Programm</h1>
     </div>
     <div id="ref-stats" class="kpi-grid mb-4">${'<div class="card kpi-card skeleton" style="height:80px"></div>'.repeat(4)}</div>
     <div class="tabs mb-4" id="ref-tabs">
-        <button class="tab active" data-tab="settings">\u2699\uFE0F Einstellungen</button>
-        <button class="tab" data-tab="members">\u{1F465} Werber</button>
+        <button class="tab active" data-tab="settings">&#x2699;&#xFE0F; Einstellungen</button>
+        <button class="tab" data-tab="members">&#x1F465; Werber</button>
+        <button class="tab" data-tab="leaderboard">&#x1F3C6; Leaderboard</button>
     </div>
     <div id="ref-content"><div class="skeleton" style="height:300px"></div></div>`;
 
@@ -26,16 +26,15 @@ async function PageAdminReferral(_, el) {
     document.getElementById('ref-stats').innerHTML = `
         <div class="card kpi-card"><div class="kpi-label">Aktive Werber</div><div class="kpi-value">${st.active ?? 0}</div></div>
         <div class="card kpi-card"><div class="kpi-label">Gesamt-Klicks</div><div class="kpi-value">${st.total_clicks ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">XP vergeben</div><div class="kpi-value">\u{1FA99} ${rs.credits_granted ?? 0}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Credit-Pool</div><div class="kpi-value">\u{1F48E} ${data.admin_credit_pool}</div></div>`;
-
-    let currentTab = 'settings';
+        <div class="card kpi-card"><div class="kpi-label">XP vergeben</div><div class="kpi-value">&#x1FA99; ${rs.credits_granted ?? 0}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Credit-Pool</div><div class="kpi-value">&#x1F48E; ${data.admin_credit_pool}</div></div>`;
 
     async function renderTab(tab) {
-        currentTab = tab;
+        document.querySelectorAll('#ref-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
         const area = document.getElementById('ref-content');
         if (tab === 'settings') renderSettings(area, s);
         else if (tab === 'members') await renderMembers(area);
+        else if (tab === 'leaderboard') await renderLeaderboard(area);
     }
 
     function renderSettings(area, s) {
@@ -45,14 +44,14 @@ async function PageAdminReferral(_, el) {
                 <label class="switch"><input type="checkbox" id="ref-enabled" ${s.enabled ? 'checked' : ''}><span class="slider"></span></label>
                 <span class="font-semibold">Referral-Programm aktivieren</span>
             </div>
-            <p class="text-sm text-muted mb-4">Wenn aktiv, k\u00f6nnen deine Mitglieder einen pers\u00f6nlichen Einladungslink teilen. Sobald ein geworbener User der Community beitritt, erh\u00e4lt der Werber eine Belohnung.</p>
+            <p class="text-sm text-muted mb-4">Wenn aktiv, k&ouml;nnen deine Mitglieder einen pers&ouml;nlichen Einladungslink teilen. Sobald ein geworbener User der Community beitritt, erh&auml;lt der Werber eine Belohnung.</p>
             <div class="form-row">
                 <div class="form-group"><label class="form-label">Credits pro Einladung</label>
                     <input class="form-input" id="ref-credits" type="number" min="0" max="1000" value="${s.reward_credits}">
                     <span class="text-xs text-muted">Werden aus deinem Pool abgezogen</span></div>
                 <div class="form-group"><label class="form-label">XP pro Einladung</label>
                     <input class="form-input" id="ref-xp" type="number" min="0" max="5000" value="${s.reward_xp}">
-                    <span class="text-xs text-muted">Gamification-Punkte f\u00fcr den Werber</span></div>
+                    <span class="text-xs text-muted">Gamification-Punkte f&uuml;r den Werber</span></div>
             </div>
             <div class="form-group"><label class="form-label">Max. Belohnungen pro Tag pro Werber</label>
                 <input class="form-input" id="ref-max" type="number" min="1" max="100" value="${s.max_rewards_per_day}" style="max-width:120px;"></div>
@@ -80,27 +79,61 @@ async function PageAdminReferral(_, el) {
         area.innerHTML = '<div class="skeleton" style="height:200px"></div>';
         const data = await API.get('/admin/referral/members');
         const members = data?.members || [];
-        if (!members.length) {
-            area.innerHTML = '<div class="empty-state"><div class="icon">\u{1F465}</div><h3>Noch keine Mitglieder</h3></div>';
-            return;
-        }
+        if (!members.length) { area.innerHTML = '<div class="empty-state"><div class="icon">&#x1F465;</div><h3>Noch keine Mitglieder</h3></div>'; return; }
         area.innerHTML = `<div class="card"><div class="table-wrap"><table>
             <thead><tr><th>Name</th><th>E-Mail</th><th>Code</th><th style="text-align:right;">Klicks</th><th style="text-align:right;">Einladungen</th><th style="text-align:right;">XP</th><th>Status</th></tr></thead>
             <tbody>${members.map(m => `<tr>
                 <td class="font-semibold">${H.esc(m.name || '-')}</td>
                 <td class="text-sm text-muted">${H.esc(m.email)}</td>
-                <td>${m.promo_code ? `<code style="font-size:12px;background:var(--bg-secondary);padding:2px 6px;border-radius:4px;">${H.esc(m.promo_code)}</code>` : '<span class="text-muted">\u2014</span>'}</td>
+                <td>${m.promo_code ? `<code style="font-size:12px;background:var(--bg-secondary);padding:2px 6px;border-radius:4px;">${H.esc(m.promo_code)}</code>` : '<span class="text-muted">&mdash;</span>'}</td>
                 <td style="text-align:right;">${m.total_clicks ?? 0}</td>
                 <td style="text-align:right;">${m.total_sales ?? 0}</td>
-                <td style="text-align:right;font-weight:700;">\u{1FA99} ${m.credits_earned ?? 0}</td>
+                <td style="text-align:right;font-weight:700;">&#x1FA99; ${m.credits_earned ?? 0}</td>
                 <td>${m.affiliate_id ? `<span class="badge badge-${m.aff_status === 'active' ? 'success' : 'neutral'}">${m.aff_status}</span>` : '<span class="text-muted text-sm">Kein Werber</span>'}</td>
             </tr>`).join('')}</tbody></table></div></div>`;
     }
 
+    async function renderLeaderboard(area) {
+        area.innerHTML = '<div class="skeleton" style="height:200px"></div>';
+        const data = await API.get('/admin/referral/leaderboard');
+        const leaders = data?.leaders || [];
+
+        const tipHtml = data?.ai_tip ? `
+        <div class="card mb-4" style="border-left:3px solid var(--primary);background:var(--bg-secondary);">
+            <div class="card-body" style="padding:14px 16px;">
+                <div class="flex items-start gap-2">
+                    <span style="font-size:20px;">&#x1F916;</span>
+                    <div><div class="text-xs text-muted mb-1">KI-Analyse</div><div class="text-sm">${H.esc(data.ai_tip)}</div></div>
+                </div>
+            </div>
+        </div>` : '';
+
+        if (!leaders.length) {
+            area.innerHTML = tipHtml + '<div class="empty-state"><div class="icon">&#x1F3C6;</div><h3>Noch keine Werber-Daten</h3><p class="text-muted">Aktiviere das Referral-Programm und informiere deine Member.</p></div>';
+            return;
+        }
+
+        const rows = leaders.map((l, i) => {
+            const medal = i === 0 ? '&#x1F947;' : i === 1 ? '&#x1F948;' : i === 2 ? '&#x1F949;' : `${i + 1}.`;
+            const rate = l.total_clicks > 0 ? Math.round(l.total_sales / l.total_clicks * 100) + '%' : '—';
+            return `<tr>
+                <td style="text-align:center;font-size:18px;">${medal}</td>
+                <td class="font-semibold">${H.esc(l.name || '-')}</td>
+                <td><code style="font-size:11px;background:var(--bg-secondary);padding:2px 5px;border-radius:4px;">${H.esc(l.promo_code)}</code></td>
+                <td style="text-align:right;">${l.total_clicks ?? 0}</td>
+                <td style="text-align:right;font-weight:700;color:var(--success);">${l.total_sales ?? 0}</td>
+                <td style="text-align:right;">${rate}</td>
+                <td style="text-align:right;font-weight:700;">&#x1FA99; ${l.credits_earned ?? 0}</td>
+            </tr>`;
+        }).join('');
+
+        area.innerHTML = tipHtml + `<div class="card"><div class="table-wrap"><table>
+            <thead><tr><th style="text-align:center;">#</th><th>Name</th><th>Code</th><th style="text-align:right;">Klicks</th><th style="text-align:right;">Einladungen</th><th style="text-align:right;">Conv.</th><th style="text-align:right;">XP</th></tr></thead>
+            <tbody>${rows}</tbody></table></div></div>`;
+    }
+
     document.getElementById('ref-tabs').addEventListener('click', (e) => {
         if (!e.target.classList.contains('tab')) return;
-        document.querySelectorAll('#ref-tabs .tab').forEach(t => t.classList.remove('active'));
-        e.target.classList.add('active');
         renderTab(e.target.dataset.tab);
     });
 
