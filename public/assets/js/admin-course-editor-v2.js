@@ -1,17 +1,35 @@
 /**
- * glulando — admin-course-editor-v2.js v1.6
- * - NEU v1.6: Vollautomatische Transkription — kein Klick noetig
- *   Beim Oeffnen des Editors + bei jeder neuen URL
- * - v1.4: KI-Transkription per Button
- * - v1.3: Zusammenfassung + Transkript pro Lektion
+ * glulando — admin-course-editor-v2.js v2.0
+ * v2.0: UMBAU — Laedt Module aus course_modules/course_videos via API
+ *       Drip-Content (drip_type, drip_days) pro Modul nativ im Editor
+ *       Vollautomatische Transkription
+ * v1.6: Vollautomatische Transkription
  */
 
 window._ce2State = null;
 window._ce2ShowPreview = null;
 const _ce2Transcribing = new Set();
 
-function openCourseEditor(courseId, courseData, onSave) {
-    const d = courseData || {};
+async function openCourseEditor(courseId, courseData, onSave) {
+    let d = courseData || {};
+
+    // Bei Bearbeitung: vollstaendige Daten inkl. Module vom Server laden
+    if (courseId && !d._fullyLoaded) {
+        try {
+            const token = localStorage.getItem('gl_token');
+            const resp = await fetch(`/api/v1/admin/courses/${courseId}`, {
+                headers: { 'Authorization': 'Bearer ' + token }
+            });
+            const json = await resp.json();
+            if (json.success || json.data) {
+                const data = json.data || json;
+                d = { ...d, ...data.course, modules: data.modules || d.modules || [], _fullyLoaded: true };
+            }
+        } catch (e) {
+            console.warn('Course load fallback:', e);
+        }
+    }
+
     const isEdit = !!courseId;
     const modules = d.modules || [];
     const videos = d.videos || (d.video_ids ? (typeof d.video_ids === 'string' ? JSON.parse(d.video_ids) : d.video_ids) : []);
@@ -23,11 +41,22 @@ function openCourseEditor(courseId, courseData, onSave) {
         price: d.price || '', payment_provider: d.payment_provider || 'none',
         stripe_price_id: d.stripe_price_id || '', digistore_product_id: d.digistore_product_id || '',
         modules: modules.length ? modules.map(m => ({
-            id: m.id, title: m.title, description: m.description || '', sort_order: m.sort_order || 0,
-            lessons: (m.lessons || []).map(l => ({ id: l.id, title: l.title, video_url: l.video_url || '', is_free_preview: !!l.is_free_preview, summary: l.summary || '', transcript: l.transcript || '' }))
+            id: m.id || null, title: m.title, description: m.description || '', sort_order: m.sort_order || 0,
+            drip_type: m.drip_type || 'immediate', drip_days: m.drip_days || 0,
+            lessons: (m.lessons || []).map(l => ({
+                id: l.id || null, title: l.title, video_url: l.video_url || '', is_free_preview: !!l.is_free_preview,
+                summary: l.summary || '', transcript: l.transcript || '', drip_days: l.drip_days || 0
+            }))
         })) : [{
-            title: 'Modul 1', description: '', sort_order: 0,
-            lessons: videos.map((v, i) => ({ title: typeof v === 'string' ? `Lektion ${i+1}` : (v.title || `Lektion ${i+1}`), video_url: typeof v === 'string' ? v : (v.video_url || ''), is_free_preview: typeof v === 'object' ? !!v.is_free_preview : false, summary: typeof v === 'object' ? (v.summary || '') : '', transcript: typeof v === 'object' ? (v.transcript || '') : '' }))
+            title: 'Modul 1', description: '', sort_order: 0, drip_type: 'immediate', drip_days: 0,
+            lessons: videos.map((v, i) => ({
+                title: typeof v === 'string' ? `Lektion ${i+1}` : (v.title || `Lektion ${i+1}`),
+                video_url: typeof v === 'string' ? v : (v.video_url || ''),
+                is_free_preview: typeof v === 'object' ? !!v.is_free_preview : false,
+                summary: typeof v === 'object' ? (v.summary || '') : '',
+                transcript: typeof v === 'object' ? (v.transcript || '') : '',
+                drip_days: 0
+            }))
         }]
     };
 
@@ -39,6 +68,7 @@ function openCourseEditor(courseId, courseData, onSave) {
         `<div class="tabs" id="ce2-tabs" style="margin-bottom:16px;">
             <button class="tab active" data-tab="info">📝 Kurs-Info</button>
             <button class="tab" data-tab="modules">📦 Module & Lektionen</button>
+            <button class="tab" data-tab="drip">⏰ Zeitsteuerung</button>
             <button class="tab" data-tab="payment">💳 Zahlung</button>
         </div>
         <div id="ce2-tab-content"></div>
@@ -55,6 +85,7 @@ function openCourseEditor(courseId, courseData, onSave) {
         const tc = document.getElementById('ce2-tab-content');
         if (tab === 'info') renderInfoTab(tc);
         else if (tab === 'modules') { renderModules(tc); autoTranscribeAll(); }
+        else if (tab === 'drip') renderDripTab(tc);
         else if (tab === 'payment') renderPaymentTab(tc);
     }
 
@@ -131,6 +162,80 @@ function openCourseEditor(courseId, courseData, onSave) {
         renderPF();
     }
 
+    /* ═══════════════════════════════════════════════
+     * DRIP-TAB — Zeitsteuerung pro Modul
+     * ═══════════════════════════════════════════════ */
+    function renderDripTab(tc) {
+        const dripLabels = {
+            'immediate': '▶️ Sofort freigeschaltet',
+            'days_after_enrollment': '📅 X Tage nach Anmeldung',
+            'days_after_previous': '⏩ X Tage nach vorigem Modul'
+        };
+
+        const hasDrip = state.modules.some(m => m.drip_type !== 'immediate');
+
+        tc.innerHTML = `
+            <div style="background:linear-gradient(135deg,#f59e0b22,#ef444422);border-radius:12px;padding:16px;border:1px solid #f59e0b44;margin-bottom:16px;">
+                <div style="font-size:14px;font-weight:600;color:#f59e0b;">⏰ Zeitgesteuerte Freischaltung (Drip Content)</div>
+                <div style="font-size:13px;color:var(--text-secondary);margin-top:4px;">
+                    Bestimme, wann Module fuer Mitglieder sichtbar werden. Ideal fuer Kurs-Launches und schrittweises Lernen.
+                </div>
+            </div>
+            ${!hasDrip ? `<div style="background:var(--bg-input);border-radius:10px;padding:16px;text-align:center;margin-bottom:16px;">
+                <div style="font-size:28px;margin-bottom:8px;">🔓</div>
+                <div style="font-size:14px;font-weight:600;color:var(--text);">Aktuell: Alles sofort verfuegbar</div>
+                <div style="font-size:13px;color:var(--text-secondary);margin-top:4px;">Aendere die Einstellungen unten, um Module zeitversetzt freizuschalten.</div>
+            </div>` : ''}
+            <div id="ce2-drip-list">
+                ${state.modules.map((m, mi) => `
+                    <div class="card mb-3" style="border-left:3px solid ${m.drip_type === 'immediate' ? '#10b981' : '#f59e0b'};">
+                        <div style="padding:12px 16px;">
+                            <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+                                <span style="font-weight:700;color:#8B5CF6;min-width:32px;">M${mi+1}</span>
+                                <span style="font-weight:600;font-size:14px;flex:1;">${H.esc(m.title)}</span>
+                                <span class="badge badge-neutral" style="font-size:11px;">${m.lessons.length} Lektionen</span>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                <label class="form-label" style="font-size:12px;margin:0;min-width:80px;">Freischaltung:</label>
+                                <select class="form-select drip-sel" data-mi="${mi}" style="width:auto;font-size:13px;padding:6px 10px;height:auto;">
+                                    <option value="immediate" ${m.drip_type==='immediate'?'selected':''}>▶️ Sofort</option>
+                                    <option value="days_after_enrollment" ${m.drip_type==='days_after_enrollment'?'selected':''}>📅 Tage nach Anmeldung</option>
+                                    <option value="days_after_previous" ${m.drip_type==='days_after_previous'?'selected':''}>⏩ Tage nach vorigem Modul</option>
+                                </select>
+                                <div class="drip-days-group" data-mi="${mi}" style="display:${m.drip_type==='immediate'?'none':'flex'};align-items:center;gap:6px;">
+                                    <input class="form-input drip-days" type="number" data-mi="${mi}" value="${m.drip_days}" min="0" max="365"
+                                        style="width:70px;font-size:13px;padding:6px 10px;height:auto;text-align:center;">
+                                    <span style="font-size:13px;color:var(--text-secondary);">Tage</span>
+                                </div>
+                            </div>
+                            ${m.drip_type !== 'immediate' ? `
+                            <div style="margin-top:8px;padding:8px 12px;background:var(--bg-input);border-radius:8px;font-size:12px;color:#f59e0b;">
+                                🔒 Wird ${m.drip_days} Tage ${m.drip_type === 'days_after_enrollment' ? 'nach Anmeldung' : 'nach vorigem Modul'} freigeschaltet
+                            </div>` : ''}
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+            <div style="margin-top:12px;padding:12px;background:var(--bg-input);border-radius:10px;font-size:12px;color:var(--text-secondary);">
+                💡 <strong>Tipp:</strong> Modul 1 sollte immer auf "Sofort" stehen. Setze ab Modul 2 z.B. "7 Tage nach Anmeldung" fuer woechentliche Freischaltung.
+            </div>`;
+
+        // Events binden
+        tc.querySelectorAll('.drip-sel').forEach(sel => sel.addEventListener('change', (e) => {
+            const mi = parseInt(e.target.dataset.mi);
+            state.modules[mi].drip_type = e.target.value;
+            if (e.target.value === 'immediate') state.modules[mi].drip_days = 0;
+            const daysGroup = tc.querySelector(`.drip-days-group[data-mi="${mi}"]`);
+            if (daysGroup) daysGroup.style.display = e.target.value === 'immediate' ? 'none' : 'flex';
+        }));
+        tc.querySelectorAll('.drip-days').forEach(inp => inp.addEventListener('input', (e) => {
+            state.modules[parseInt(e.target.dataset.mi)].drip_days = parseInt(e.target.value) || 0;
+        }));
+    }
+
+    /* ═══════════════════════════════════════════════
+     * MODULE & LEKTIONEN
+     * ═══════════════════════════════════════════════ */
     function renderModules(tc) {
         const total = state.modules.reduce((s, m) => s + m.lessons.length, 0);
         tc.innerHTML = `
@@ -140,17 +245,21 @@ function openCourseEditor(courseId, courseData, onSave) {
             </div>
             <div id="ce2-mod-list">${state.modules.map((m, mi) => renderModule(m, mi)).join('')}</div>`;
         document.getElementById('ce2-add-mod')?.addEventListener('click', () => {
-            state.modules.push({ title: `Modul ${state.modules.length+1}`, description: '', sort_order: state.modules.length, lessons: [] });
+            state.modules.push({ title: `Modul ${state.modules.length+1}`, description: '', sort_order: state.modules.length, drip_type: 'immediate', drip_days: 0, lessons: [] });
             renderModules(tc);
         });
         bindModuleEvents(tc);
     }
 
     function renderModule(m, mi) {
+        const dripBadge = m.drip_type !== 'immediate'
+            ? `<span style="font-size:10px;background:#f59e0b22;color:#f59e0b;padding:2px 6px;border-radius:4px;margin-left:4px;">🔒 ${m.drip_days}d</span>`
+            : '';
         return `<div class="card mb-3" style="border-left:3px solid #8B5CF6;">
             <div style="padding:12px 16px;background:var(--bg-secondary);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;">
                 <span style="font-weight:700;color:#8B5CF6;min-width:24px;">M${mi+1}</span>
                 <input class="form-input" value="${H.esc(m.title)}" data-mi="${mi}" data-field="mod-title" style="flex:1;font-weight:600;font-size:15px;">
+                ${dripBadge}
                 <button class="btn btn-ghost btn-sm mod-up" data-mi="${mi}" ${mi===0?'disabled style="opacity:.3"':''}>⬆</button>
                 <button class="btn btn-ghost btn-sm mod-down" data-mi="${mi}" ${mi===state.modules.length-1?'disabled style="opacity:.3"':''}>⬇</button>
                 <button class="btn btn-danger btn-sm mod-del" data-mi="${mi}">✕</button>
@@ -200,7 +309,6 @@ function openCourseEditor(courseId, courseData, onSave) {
     // ─── Vollautomatische Transkription ──────────────────────
 
     async function autoTranscribeAll() {
-        // Sammle alle Lektionen mit URL aber ohne Transkript
         const queue = [];
         state.modules.forEach((m, mi) => {
             m.lessons.forEach((l, li) => {
@@ -210,10 +318,7 @@ function openCourseEditor(courseId, courseData, onSave) {
             });
         });
         if (!queue.length) return;
-
         Toast.info(`🎙️ Auto-Transkription fuer ${queue.length} Lektion${queue.length > 1 ? 'en' : ''} gestartet...`);
-
-        // Sequentiell abarbeiten (nicht parallel — Whisper-Rate-Limit)
         for (const { mi, li } of queue) {
             await transcribeLesson(mi, li, true);
         }
@@ -222,20 +327,14 @@ function openCourseEditor(courseId, courseData, onSave) {
     async function transcribeLesson(mi, li, isAuto = false) {
         const lesson = state.modules[mi]?.lessons[li];
         if (!lesson?.video_url) { if (!isAuto) Toast.error('Bitte zuerst eine Video-URL eintragen.'); return; }
-
         const key = `${mi}-${li}`;
         if (_ce2Transcribing.has(key)) return;
         _ce2Transcribing.add(key);
-
-        // UI-Status aktualisieren
         const autoStatus = overlay.querySelector(`.les-auto-status[data-mi="${mi}"][data-li="${li}"]`);
         const btn = overlay.querySelector(`.les-transcribe[data-mi="${mi}"][data-li="${li}"]`);
-        const status = overlay.querySelector(`.les-transcribe-status[data-mi="${mi}"][data-li="${li}"]`);
         const textarea = overlay.querySelector(`.les-transcript-field[data-mi="${mi}"][data-li="${li}"]`);
-
         if (autoStatus) { autoStatus.style.color = 'var(--primary)'; autoStatus.innerHTML = '⏳ Transkription laeuft...'; }
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Laeuft...'; }
-
         try {
             const token = localStorage.getItem('gl_token');
             const resp = await fetch('/api/v1/admin/courses/transcribe', {
@@ -244,13 +343,11 @@ function openCourseEditor(courseId, courseData, onSave) {
                 body: JSON.stringify({ video_url: lesson.video_url })
             });
             const json = await resp.json();
-
             if (json.success) {
                 lesson.transcript = json.data.transcript;
                 if (textarea) textarea.value = json.data.transcript;
                 const chars = json.data.length;
                 if (autoStatus) { autoStatus.innerHTML = `✅ Transkript (${chars.toLocaleString()} Zeichen)`; autoStatus.style.color = 'var(--success)'; }
-                if (status) { status.style.display = 'block'; status.innerHTML = `✅ ${chars.toLocaleString()} Zeichen`; status.style.color = 'var(--success)'; }
                 const toggleBtn = overlay.querySelector(`.les-toggle-detail[data-mi="${mi}"][data-li="${li}"]`);
                 if (toggleBtn) { toggleBtn.textContent = '📝'; toggleBtn.style.color = 'var(--success)'; }
             } else {
@@ -260,7 +357,6 @@ function openCourseEditor(courseId, courseData, onSave) {
         } catch (e) {
             if (autoStatus) { autoStatus.innerHTML = '❌ Netzwerkfehler'; autoStatus.style.color = 'var(--danger)'; }
         }
-
         _ce2Transcribing.delete(key);
         if (btn) { btn.disabled = false; btn.innerHTML = '🎙️ Neu transkribieren'; }
     }
@@ -275,7 +371,6 @@ function openCourseEditor(courseId, courseData, onSave) {
         tc.querySelectorAll('[data-field="les-title"]').forEach(inp => inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].title = inp.value; }));
         tc.querySelectorAll('[data-field="les-url"]').forEach(inp => {
             inp.addEventListener('input', () => { state.modules[parseInt(inp.dataset.mi)].lessons[parseInt(inp.dataset.li)].video_url = inp.value; });
-            // Auto-transkribieren bei neuer URL nach blur
             inp.addEventListener('blur', () => {
                 const mi = parseInt(inp.dataset.mi), li = parseInt(inp.dataset.li);
                 const lesson = state.modules[mi]?.lessons[li];
@@ -295,13 +390,13 @@ function openCourseEditor(courseId, courseData, onSave) {
         }));
         tc.querySelectorAll('.les-transcribe').forEach(btn => btn.addEventListener('click', () => {
             const mi = parseInt(btn.dataset.mi), li = parseInt(btn.dataset.li);
-            state.modules[mi].lessons[li].transcript = ''; // Reset fuer Neu-Transkription
+            state.modules[mi].lessons[li].transcript = '';
             transcribeLesson(mi, li, false);
         }));
         tc.querySelectorAll('.mod-up').forEach(b => b.addEventListener('click', () => { const i=parseInt(b.dataset.mi); [state.modules[i-1],state.modules[i]]=[state.modules[i],state.modules[i-1]]; renderModules(tc); }));
         tc.querySelectorAll('.mod-down').forEach(b => b.addEventListener('click', () => { const i=parseInt(b.dataset.mi); [state.modules[i],state.modules[i+1]]=[state.modules[i+1],state.modules[i]]; renderModules(tc); }));
-        tc.querySelectorAll('.mod-del').forEach(b => b.addEventListener('click', () => { if(!confirm('Modul löschen?')) return; state.modules.splice(parseInt(b.dataset.mi),1); renderModules(tc); }));
-        tc.querySelectorAll('.add-lesson').forEach(b => b.addEventListener('click', () => { const mi=parseInt(b.dataset.mi); state.modules[mi].lessons.push({title:`Lektion ${state.modules[mi].lessons.length+1}`,video_url:'',is_free_preview:false,summary:'',transcript:''}); renderModules(tc); }));
+        tc.querySelectorAll('.mod-del').forEach(b => b.addEventListener('click', () => { if(!confirm('Modul loeschen?')) return; state.modules.splice(parseInt(b.dataset.mi),1); renderModules(tc); }));
+        tc.querySelectorAll('.add-lesson').forEach(b => b.addEventListener('click', () => { const mi=parseInt(b.dataset.mi); state.modules[mi].lessons.push({title:`Lektion ${state.modules[mi].lessons.length+1}`,video_url:'',is_free_preview:false,summary:'',transcript:'',drip_days:0}); renderModules(tc); }));
         tc.querySelectorAll('.les-up').forEach(b => b.addEventListener('click', () => { const mi=parseInt(b.dataset.mi),li=parseInt(b.dataset.li); const ls=state.modules[mi].lessons; [ls[li-1],ls[li]]=[ls[li],ls[li-1]]; renderModules(tc); }));
         tc.querySelectorAll('.les-down').forEach(b => b.addEventListener('click', () => { const mi=parseInt(b.dataset.mi),li=parseInt(b.dataset.li); const ls=state.modules[mi].lessons; [ls[li],ls[li+1]]=[ls[li+1],ls[li]]; renderModules(tc); }));
         tc.querySelectorAll('.les-del').forEach(b => b.addEventListener('click', () => { state.modules[parseInt(b.dataset.mi)].lessons.splice(parseInt(b.dataset.li),1); renderModules(tc); }));
@@ -342,6 +437,8 @@ function openCourseEditor(courseId, courseData, onSave) {
     document.getElementById('ce2-save').addEventListener('click', async () => {
         syncInfo();
         if (!state.title) { Toast.error('Bitte Titel eingeben!'); return; }
+
+        // video_ids JSON fuer Backward-Compat
         const allVideos = [];
         state.modules.forEach(m => m.lessons.forEach(l => {
             const entry = { title: l.title, video_url: l.video_url, is_free_preview: l.is_free_preview, module_title: m.title };
@@ -349,13 +446,27 @@ function openCourseEditor(courseId, courseData, onSave) {
             if (l.transcript) entry.transcript = l.transcript;
             allVideos.push(entry);
         }));
+
         const payload = {
             title: state.title, description: state.description, thumbnail_url: state.thumbnail_url,
             access_level: state.access_level, category: state.category, status: state.status,
-            gamification_points: state.gamification_points, modules: state.modules, video_ids: allVideos,
+            gamification_points: state.gamification_points,
+            // Module mit Drip-Settings → werden in course_modules + course_videos gespeichert
+            modules: state.modules.map((m, mi) => ({
+                title: m.title, description: m.description || '', sort_order: mi,
+                drip_type: m.drip_type || 'immediate', drip_days: m.drip_days || 0,
+                lessons: m.lessons.map((l, li) => ({
+                    title: l.title, video_url: l.video_url, is_free_preview: l.is_free_preview,
+                    summary: l.summary || '', transcript: l.transcript || '',
+                    sort_order: li, drip_days: l.drip_days || 0
+                }))
+            })),
+            // Backward-compat JSON
+            video_ids: allVideos,
             price: state.price || null, payment_provider: state.payment_provider,
             stripe_price_id: state.stripe_price_id || null, digistore_product_id: state.digistore_product_id || null,
         };
+
         const btn = document.getElementById('ce2-save');
         btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Speichern...';
         const res = isEdit ? await API.patch(`/admin/courses/${courseId}`, payload) : await API.post('/admin/courses', payload);
