@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v1.2
+ * glulando — Admin Generator & Wizard Routes v1.3
+ * v1.3: + /lp-builder/ki-blueprint (KI-Blueprint mit Gemini + RAG)
  * v1.2: + Content V2 Pipeline (6-Step-System mit RAG, Self-Review, Preview)
  * v1.1: + Course Coach (flexibler KI-Coach)
  */
@@ -15,6 +16,7 @@ use Glulando\Controllers\VslWizardExtController;
 use Glulando\Controllers\QuizWizardController;
 use Glulando\Controllers\LandingPageWizardController;
 use Glulando\Controllers\LandingPageBuilderController;
+use Glulando\Controllers\LandingPageKiController;
 use Glulando\Controllers\WebinarLandingGeneratorController;
 use Glulando\Controllers\TranscribeController;
 use Glulando\Controllers\ContentGeneratorV2Controller;
@@ -44,12 +46,12 @@ return function ($r) {
     $r->get('/generate/course-progress/{id}', [CourseGeneratorController::class, 'getProgress']);
     $r->get('/generate/tts-providers', [CourseGeneratorController::class, 'ttsProviders']);
 
-    // Course Coach (neuer flexibler KI-Coach)
+    // Course Coach
     $r->post('/course-coach/chat', [CourseCoachController::class, 'chat']);
     $r->post('/course-coach/start', [CourseCoachController::class, 'startPipeline']);
     $r->post('/course-coach/create-pages', [CourseCoachController::class, 'createSalesPages']);
 
-    // Course Wizard (legacy — bleibt fuer Rueckwaertskompatibilitaet)
+    // Course Wizard (legacy)
     $r->post('/course-wizard/chat', [CourseWizardController::class, 'chat']);
     $r->post('/course-wizard/start', [CourseWizardController::class, 'startPipeline']);
     $r->post('/course-wizard/create-pages', [CourseWizardController::class, 'createSalesPages']);
@@ -69,12 +71,13 @@ return function ($r) {
     $r->post('/landing-wizard/preview', [LandingPageWizardController::class, 'generatePreview']);
     $r->post('/landing-wizard/create', [LandingPageWizardController::class, 'create']);
 
-    // Visual Page Builder
+    // Visual Page Builder — STATISCHE Routen VOR {id} Wildcard!
+    $r->post('/lp-builder/ki-blueprint', [LandingPageKiController::class, 'generate']);
+    $r->post('/lp-builder/upload', [LandingPageBuilderController::class, 'upload']);
     $r->get('/lp-builder/{id}', [LandingPageBuilderController::class, 'load']);
     $r->post('/lp-builder/{id}/save', [LandingPageBuilderController::class, 'save']);
     $r->post('/lp-builder/{id}/publish', [LandingPageBuilderController::class, 'publish']);
     $r->post('/lp-builder/{id}/calculate-credits', [LandingPageBuilderController::class, 'calculateCredits']);
-    $r->post('/lp-builder/upload', [LandingPageBuilderController::class, 'upload']);
 
     // Quiz Wizard
     $r->post('/quiz-wizard/chat', [QuizWizardController::class, 'chat']);
