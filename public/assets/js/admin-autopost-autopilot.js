@@ -1,7 +1,6 @@
 /**
- * admin-autopost-autopilot.js v1.1
- * KI-Autopilot Toggle + Reasoning-Display fuer AutoPost-Seite.
- * Injiziert sich oberhalb der Kampagnen-Auswahl.
+ * admin-autopost-autopilot.js v1.2
+ * v1.2: "Inklusive"-Badge + Wert-Kommunikation (0 Credits)
  * v1.1: Admin-Branding var(--primary) + Umlaut-Fix
  */
 (function(){
@@ -19,16 +18,15 @@ async function inject(){
  if(!campBox||document.getElementById('ap-autopilot'))return;
  _loaded=true;
 
- /* Lade Autopilot-Status */
  var data=null;
  try{data=await API.post('/admin/community-autopost/autopilot/analyze');}catch(e){}
 
- /* Lese aktuellen Toggle-State aus DB via config */
  var cfg=null;
  try{var r=await API.get('/admin/community-autopost/config');cfg=r?.config||{};}catch(e){}
  var isOn=cfg?.autopost_autopilot==1;
 
- /* Build UI */
+ var freeBadge='<span style="display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:700;color:#16a34a;background:rgba(22,163,74,.1);border:1px solid rgba(22,163,74,.2);border-radius:20px;padding:2px 7px;vertical-align:middle;margin-left:6px">&#10004; Inklusive</span>';
+
  var wrap=document.createElement('div');
  wrap.id='ap-autopilot';
  wrap.innerHTML=
@@ -38,8 +36,8 @@ async function inject(){
      '<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0">'+
       '<span style="font-size:24px">&#129302;</span>'+
       '<div>'+
-       '<div style="font-weight:700;font-size:15px">KI-Autopilot</div>'+
-       '<div class="text-sm text-muted">KI analysiert deine Community und w&auml;hlt automatisch den besten Kampagnen-Modus</div>'+
+       '<div style="font-weight:700;font-size:15px">KI-Autopilot'+freeBadge+'</div>'+
+       '<div class="text-sm text-muted" style="margin-top:2px">KI analysiert deine Community-Daten und w&auml;hlt automatisch den besten Kampagnen-Modus &mdash; <strong>kostenlos</strong>, ohne Credits.</div>'+
       '</div>'+
      '</div>'+
      '<label style="position:relative;width:52px;height:28px;cursor:pointer;flex-shrink:0">'+
@@ -56,7 +54,6 @@ async function inject(){
 
  campBox.before(wrap);
 
- /* Toggle Events */
  var tog=document.getElementById('ap-auto-tog');
  tog?.addEventListener('change',async function(){
   var on=tog.checked;
@@ -79,14 +76,11 @@ async function inject(){
    if(info)info.style.display='none';
    if(!on)Toast.info('Autopilot deaktiviert \u2014 du w\u00e4hlst wieder manuell');
   }
-
   greyOutCamps(on);
  });
 
- /* Initial grey-out */
  greyOutCamps(isOn);
 
- /* Re-Analyze Button */
  document.getElementById('ap-auto-reanalyze')?.addEventListener('click',async function(){
   var btn=this;btn.disabled=true;btn.textContent='Analysiere...';
   var res=await API.post('/admin/community-autopost/autopilot/analyze');
@@ -118,7 +112,7 @@ function buildInfo(data,isOn){
  '</div>'+
  '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
   '<button class="btn btn-ghost btn-sm" id="ap-auto-reanalyze" style="font-size:12px">Jetzt neu analysieren</button>'+
-  '<span class="text-sm text-muted">'+updTxt+'</span>'+
+  '<span class="text-sm text-muted">'+updTxt+' &middot; Inklusive, 0 Credits</span>'+
  '</div>';
 }
 
@@ -138,7 +132,6 @@ function greyOutCamps(isOn){
  }
 }
 
-/* Route watcher */
 setInterval(function(){
  var p=location.pathname;
  if(p!==_lastP){_lastP=p;_loaded=false;}
