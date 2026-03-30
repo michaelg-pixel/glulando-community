@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Admin API-Integrationen v9
+ * glulando SPA — Admin API-Integrationen v10
+ * v10: Route verschoben nach /superadmin/integrations
  * v9: SuperAdmin-Guard — nur Superadmin hat Zugriff auf diese Seite
  * v8: Mobile-optimized card layouts with int-card-row/int-card-actions classes
  */
@@ -13,18 +14,6 @@ const TEST_COLOR = { untested: 'neutral', success: 'success', failed: 'danger' }
 
 async function PageAdminIntegrations(_, el) {
     Layout.setTitle('API-Integrationen');
-    const isSuperAdmin = State.user?.role === 'superadmin';
-
-    // Zugriff nur für SuperAdmin
-    if (!isSuperAdmin) {
-        el.innerHTML = `<div class="empty-state">
-            <div class="icon">🔒</div>
-            <h3>Kein Zugriff</h3>
-            <p class="text-muted">API-Integrationen sind nur für den SuperAdmin zugänglich.</p>
-            <a href="/admin/home" data-link class="btn btn-primary mt-3">Zurück zum Dashboard</a>
-        </div>`;
-        return;
-    }
 
     const tabs = [
         { key: 'active', label: 'Meine KI-Provider' },
@@ -157,7 +146,7 @@ function renderToolCards(tools, agentFilter) {
     });
 }
 
-// ═══ PAYMENT TAB (mit Produkt-Mappings + IPN-Log) ═══
+// ═══ PAYMENT TAB ═══
 async function renderPaymentTab(area) {
     const [stripeData, dsData] = await Promise.all([
         API.get('/admin/settings/api-keys'),
@@ -174,15 +163,13 @@ async function renderPaymentTab(area) {
 
     area.innerHTML = `
     <div class="grid-2" style="gap:20px;">
-        <!-- STRIPE -->
         <div class="card" style="border-left:3px solid #635BFF;">
             <div class="card-body">
                 <div class="flex items-center gap-3 mb-3 flex-wrap">
                     <span style="font-size:28px;">💳</span>
                     <div style="flex:1;min-width:120px;"><div class="font-semibold" style="font-size:16px;">Stripe</div>
                         <div class="text-sm text-muted">Zahlungsabwicklung & Abos</div></div>
-                    <span class="badge badge-${sk.stripe_secret_key ? 'success' : 'warning'}">
-                        ${sk.stripe_secret_key ? '✅ Konfiguriert' : '⚠️ Nicht eingerichtet'}</span>
+                    <span class="badge badge-${sk.stripe_secret_key ? 'success' : 'warning'}">${sk.stripe_secret_key ? '✅ Konfiguriert' : '⚠️ Nicht eingerichtet'}</span>
                 </div>
                 <label class="form-label">Secret Key</label>
                 <input class="form-input mb-2" id="pay-stripe-sk" type="password" value="${H.esc(mask(sk.stripe_secret_key))}" placeholder="sk_live_...">
@@ -205,15 +192,13 @@ async function renderPaymentTab(area) {
                 </div>
             </div>
         </div>
-        <!-- DIGISTORE24 -->
         <div class="card" style="border-left:3px solid #00B67A;">
             <div class="card-body">
                 <div class="flex items-center gap-3 mb-3 flex-wrap">
                     <span style="font-size:28px;">🛒</span>
                     <div style="flex:1;min-width:120px;"><div class="font-semibold" style="font-size:16px;">Digistore24</div>
                         <div class="text-sm text-muted">Verkauf & Affiliate-Tracking</div></div>
-                    <span class="badge badge-${ds.vendor_id ? 'success' : 'warning'}">
-                        ${ds.vendor_id ? '✅ Konfiguriert' : '⚠️ Nicht eingerichtet'}</span>
+                    <span class="badge badge-${ds.vendor_id ? 'success' : 'warning'}">${ds.vendor_id ? '✅ Konfiguriert' : '⚠️ Nicht eingerichtet'}</span>
                 </div>
                 <label class="form-label">Vendor ID</label>
                 <input class="form-input mb-2" id="pay-ds-vendor" value="${H.esc(ds.vendor_id || '')}" placeholder="Deine Vendor-ID">
@@ -237,8 +222,6 @@ async function renderPaymentTab(area) {
             </div>
         </div>
     </div>
-
-    <!-- PRODUKT-MAPPINGS (Digistore24) -->
     <div class="card mt-4">
         <div class="card-header flex justify-between items-center">
             <h3 style="margin:0;">📦 Produkt-Mappings</h3>
@@ -258,8 +241,6 @@ async function renderPaymentTab(area) {
             : '<div style="text-align:center;padding:32px;"><div style="font-size:32px;margin-bottom:8px;opacity:.4;">📦</div><p class="text-sm text-muted">Noch keine Produkte verknüpft.</p></div>'}
         </div>
     </div>
-
-    <!-- IPN-LOG -->
     <div class="card mt-4">
         <div class="card-header"><h3>📋 IPN-Log (letzte 10)</h3></div>
         <div class="card-body" style="padding:0;">
@@ -273,19 +254,15 @@ async function renderPaymentTab(area) {
             : '<div style="text-align:center;padding:32px;"><div style="font-size:32px;margin-bottom:8px;opacity:.4;">📋</div><p class="text-sm text-muted">Noch keine IPN-Events empfangen.</p></div>'}
         </div>
     </div>
-
     <div class="card mt-4" style="border-left:3px solid var(--primary);">
         <div class="card-body" style="padding:12px 16px;">
-            <div class="text-sm">💡 <strong>So funktioniert's:</strong> Stripe und Digistore24 senden bei jedem Kauf eine Benachrichtigung an deine Webhook-URL. Der Kauf wird getrackt und der Member bekommt automatisch Zugang.</div>
+            <div class="text-sm">💡 <strong>So funktioniert's:</strong> Stripe und Digistore24 senden bei jedem Kauf eine Benachrichtigung. Der Kauf wird getrackt und der Member bekommt automatisch Zugang.</div>
         </div>
     </div>`;
 
-    // Copy URL buttons
     area.querySelectorAll('.copy-url').forEach(b => {
         b.addEventListener('click', () => { navigator.clipboard?.writeText(b.dataset.url); Toast.success('URL kopiert!'); });
     });
-
-    // Stripe Save
     document.getElementById('pay-stripe-save').addEventListener('click', async () => {
         const payload = {};
         const skVal = document.getElementById('pay-stripe-sk').value;
@@ -301,8 +278,6 @@ async function renderPaymentTab(area) {
         Toast.success('Stripe gespeichert!');
         btn.disabled = false; btn.textContent = '💾 Speichern';
     });
-
-    // Digistore Save
     document.getElementById('pay-ds-save').addEventListener('click', async () => {
         const payload = {};
         const vendor = document.getElementById('pay-ds-vendor').value.trim();
@@ -318,28 +293,17 @@ async function renderPaymentTab(area) {
         Toast.success('Digistore24 gespeichert!');
         btn.disabled = false; btn.textContent = '💾 Speichern';
     });
-
-    // Add Product Mapping
     document.getElementById('add-product-btn').addEventListener('click', () => {
         const modal = document.createElement('div'); modal.className = 'modal-overlay';
         modal.innerHTML = `<div class="modal" style="max-width:480px;">
             <div class="modal-header"><h3>📦 Produkt-Mapping</h3><button class="btn btn-ghost btn-sm" id="close-pm">✕</button></div>
             <div class="modal-body">
-                <div class="form-group"><label class="form-label">Digistore24 Produkt-ID *</label>
-                    <input class="form-input" id="pm-pid" placeholder="z.B. 123456"></div>
-                <div class="form-group"><label class="form-label">Bezeichnung</label>
-                    <input class="form-input" id="pm-label" placeholder="z.B. Pro Monatsabo"></div>
+                <div class="form-group"><label class="form-label">Digistore24 Produkt-ID *</label><input class="form-input" id="pm-pid" placeholder="z.B. 123456"></div>
+                <div class="form-group"><label class="form-label">Bezeichnung</label><input class="form-input" id="pm-label" placeholder="z.B. Pro Monatsabo"></div>
                 <div class="form-group"><label class="form-label">Zugangslevel nach Kauf</label>
-                    <select class="form-select" id="pm-level">
-                        <option value="free">🆓 Free</option>
-                        <option value="member" selected>👤 Member</option>
-                        <option value="premium">⭐ Premium</option>
-                    </select></div>
+                    <select class="form-select" id="pm-level"><option value="free">🆓 Free</option><option value="member" selected>👤 Member</option><option value="premium">⭐ Premium</option></select></div>
             </div>
-            <div class="modal-footer">
-                <button class="btn btn-secondary" id="cancel-pm">Abbrechen</button>
-                <button class="btn btn-primary" id="submit-pm">Mapping speichern</button>
-            </div>
+            <div class="modal-footer"><button class="btn btn-secondary" id="cancel-pm">Abbrechen</button><button class="btn btn-primary" id="submit-pm">Mapping speichern</button></div>
         </div>`;
         document.body.appendChild(modal);
         const closeModal = () => document.body.removeChild(modal);
@@ -358,8 +322,6 @@ async function renderPaymentTab(area) {
             else { btn.disabled = false; btn.textContent = 'Mapping speichern'; }
         });
     });
-
-    // Delete Product Mapping
     area.querySelectorAll('.del-product').forEach(b => {
         b.addEventListener('click', async () => {
             if (!confirm('Produkt-Mapping entfernen?')) return;
@@ -521,4 +483,7 @@ function toggleActivateForm(providerId, providerName, area) {
     });
 }
 
-Router.add('/admin/integrations', PageAdminIntegrations, { auth: true, superadmin: true });
+// Route: /superadmin/integrations (nur SuperAdmin)
+Router.add('/superadmin/integrations', PageAdminIntegrations, { auth: true, superadmin: true });
+// Alte Route als Redirect für Bookmarks
+Router.add('/admin/integrations', (_, el) => Router.navigate('/superadmin/integrations', true), { auth: true, superadmin: true });
