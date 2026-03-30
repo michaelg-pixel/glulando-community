@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Community List Controller v1.9
+ * glulando — Community List Controller v2.0
+ * v2.0: + Payment-Felder in create() (join_price_eur, stripe_price_id, digistore_product_id, payment_type)
  * v1.9: + visibility (public/paid/secret) in create(), updateVisibility()
  * v1.8: + delete() — Soft-Delete mit Sicherheitsprüfungen
  * v1.7: member_count includes active fake members
@@ -33,9 +34,6 @@ class CommunityListController
         return 0;
     }
 
-    /**
-     * Derive is_discoverable + join_type from visibility enum
-     */
     private function visibilityFields(string $visibility): array
     {
         return match ($visibility) {
@@ -72,13 +70,13 @@ class CommunityListController
 
         try {
             if ($role === 'superadmin') {
-                $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility FROM webapps WHERE status = 'active' ORDER BY id ASC");
+                $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type FROM webapps WHERE status = 'active' ORDER BY id ASC");
             } elseif ($userId) {
-                $communities = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.primary_color, w.secondary_color, w.accent_color, w.status, w.visibility FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' ORDER BY w.id ASC", [$userId]);
+                $communities = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.primary_color, w.secondary_color, w.accent_color, w.status, w.visibility, w.join_price_eur, w.stripe_price_id, w.digistore_product_id, w.payment_type FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' ORDER BY w.id ASC", [$userId]);
                 if (empty($communities)) {
                     $tenantId = is_object($user) ? (int)($user->tenant_id ?? 0) : 0;
                     if ($tenantId) {
-                        $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility FROM webapps WHERE tenant_id = ? ORDER BY id ASC", [$tenantId]);
+                        $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type FROM webapps WHERE tenant_id = ? ORDER BY id ASC", [$tenantId]);
                         foreach ($communities as $c) { $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $c->id]); }
                     }
                 }
@@ -104,6 +102,9 @@ class CommunityListController
         }
     }
 
+    /**
+     * v2.0: + Payment-Felder (join_price_eur, stripe_price_id, digistore_product_id, payment_type)
+     */
     public function create(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -119,16 +120,43 @@ class CommunityListController
         $visibility = in_array($d['visibility'] ?? '', ['public','paid','secret']) ? $d['visibility'] : 'public';
         $vf = $this->visibilityFields($visibility);
 
+        // v2.0: Payment-Felder
+        $joinPrice = null;
+        $stripePriceId = null;
+        $digistoreProductId = null;
+        $paymentType = 'one_time';
+
+        if ($visibility === 'paid') {
+            $joinPrice = isset($d['join_price_eur']) ? round((float)$d['join_price_eur'], 2) : null;
+            $stripePriceId = !empty($d['stripe_price_id']) ? trim($d['stripe_price_id']) : null;
+            $digistoreProductId = !empty($d['digistore_product_id']) ? trim($d['digistore_product_id']) : null;
+            $paymentType = in_array($d['payment_type'] ?? '', ['one_time','recurring']) ? $d['payment_type'] : 'one_time';
+        }
+
         try {
             $tenantId = $this->db->insert("INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, created_at) VALUES (?, ?, ?, 'active', 'starter', NOW())", [$userId, $name, $subdomain]);
             $webappId = $this->db->insert(
-                "INSERT INTO webapps (tenant_id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, visibility, is_discoverable, join_type, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())",
-                [$tenantId, $name, trim($d['emoji'] ?? '') ?: null, $subdomain, $d['logo_url'] ?? null, $d['primary_color'] ?? '#0d9488', $d['secondary_color'] ?? '#64748b', $d['accent_color'] ?? '#f59e0b', $visibility, $vf['is_discoverable'], $vf['join_type']]
+                "INSERT INTO webapps (tenant_id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, visibility, is_discoverable, join_type, join_price_eur, stripe_price_id, digistore_product_id, payment_type, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())",
+                [$tenantId, $name, trim($d['emoji'] ?? '') ?: null, $subdomain, $d['logo_url'] ?? null, $d['primary_color'] ?? '#0d9488', $d['secondary_color'] ?? '#64748b', $d['accent_color'] ?? '#f59e0b', $visibility, $vf['is_discoverable'], $vf['join_type'], $joinPrice, $stripePriceId, $digistoreProductId, $paymentType]
             );
             $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $webappId]);
             $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
             $this->db->execute("UPDATE users SET active_webapp_id = ? WHERE id = ?", [$webappId, $userId]);
-            Response::success(['webapp_id' => $webappId, 'subdomain' => $subdomain . '.glulando.de', 'visibility' => $visibility], 'Community erstellt!', 201);
+
+            $responseData = [
+                'webapp_id' => $webappId,
+                'subdomain' => $subdomain . '.glulando.de',
+                'visibility' => $visibility,
+            ];
+            if ($visibility === 'paid') {
+                $responseData['payment'] = [
+                    'price_eur' => $joinPrice,
+                    'stripe_price_id' => $stripePriceId,
+                    'digistore_product_id' => $digistoreProductId,
+                    'payment_type' => $paymentType,
+                ];
+            }
+            Response::success($responseData, 'Community erstellt!', 201);
         } catch (\Throwable $e) { Response::error('Fehler: ' . $e->getMessage(), 500); }
     }
 
@@ -148,10 +176,23 @@ class CommunityListController
 
         $d = json_decode(file_get_contents('php://input'), true) ?: [];
         $visibility = in_array($d['visibility'] ?? '', ['public','paid','secret']) ? $d['visibility'] : null;
-        if (!$visibility) { Response::error('Ung\u00fcltige Visibility.', 422); return; }
+        if (!$visibility) { Response::error('Ungueltige Visibility.', 422); return; }
 
         $vf = $this->visibilityFields($visibility);
-        $this->db->execute("UPDATE webapps SET visibility = ?, is_discoverable = ?, join_type = ? WHERE id = ?", [$visibility, $vf['is_discoverable'], $vf['join_type'], $id]);
+
+        // v2.0: Payment-Felder auch beim Visibility-Update
+        $updates = "visibility = ?, is_discoverable = ?, join_type = ?";
+        $params_arr = [$visibility, $vf['is_discoverable'], $vf['join_type']];
+
+        if ($visibility === 'paid') {
+            if (isset($d['join_price_eur'])) { $updates .= ", join_price_eur = ?"; $params_arr[] = round((float)$d['join_price_eur'], 2); }
+            if (!empty($d['stripe_price_id'])) { $updates .= ", stripe_price_id = ?"; $params_arr[] = trim($d['stripe_price_id']); }
+            if (!empty($d['digistore_product_id'])) { $updates .= ", digistore_product_id = ?"; $params_arr[] = trim($d['digistore_product_id']); }
+            if (isset($d['payment_type'])) { $updates .= ", payment_type = ?"; $params_arr[] = in_array($d['payment_type'], ['one_time','recurring']) ? $d['payment_type'] : 'one_time'; }
+        }
+
+        $params_arr[] = $id;
+        $this->db->execute("UPDATE webapps SET {$updates} WHERE id = ?", $params_arr);
         Response::success(['visibility' => $visibility], 'Sichtbarkeit aktualisiert.');
     }
 
@@ -184,12 +225,12 @@ class CommunityListController
 
         $remaining = $this->db->queryOne("SELECT COUNT(*) as cnt FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active'", [$userId]);
         if ($role !== 'superadmin' && (int)($remaining->cnt ?? 0) <= 1) {
-            Response::error('Die letzte Community kann nicht gel\u00f6scht werden.', 422);
+            Response::error('Die letzte Community kann nicht geloescht werden.', 422);
             return;
         }
 
         try {
-            $this->db->execute("UPDATE webapps SET status = 'deleted', updated_at = NOW() WHERE id = ?", [$id]);
+            $this->db->execute("UPDATE webapps SET status = 'deleted' WHERE id = ?", [$id]);
             $u = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$userId]);
             if ((int)($u->active_webapp_id ?? 0) === $id) {
                 $other = $this->db->queryOne("SELECT w.id FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active' AND w.id != ? LIMIT 1", [$userId, $id]);
