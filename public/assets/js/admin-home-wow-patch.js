@@ -1,13 +1,12 @@
 /**
- * glulando — Admin Home WOW Patch v1.3
+ * glulando — Admin Home WOW Patch v1.4
+ * v1.4: Konfetti komplett entfernt
  * v1.3: FIX — Konfetti nur nach echtem User-Send, nie bei initialem Greeting
  * v1.2: CLEANUP — #ah-wave Dead Code entfernt (Element existiert nicht im DOM)
- *       setWaveState() -> setDotState() (nur .ah-dot Klassen, kein Canvas)
- * v1.1: patchGreeting entfernt
  * Fixes:
  *   1. Coach-Avatar / Initialen in .ah-dot einbauen
  *   2. Dot-States (thinking/speaking) bei Nachrichten
- *   3. BubbleSound + Konfetti in sendMsg-Pipeline
+ *   3. BubbleSound in sendMsg-Pipeline
  */
 (function(){
 
@@ -53,7 +52,6 @@ function patchDots(){
     });
 }
 
-/** v1.2: Nur .ah-dot Klassen — kein #ah-wave mehr */
 function setDotState(state){
     document.querySelectorAll('.ah-dot').forEach(function(d){
         d.classList.remove('ahw-thinking','ahw-speaking');
@@ -63,8 +61,6 @@ function setDotState(state){
 }
 
 var _msgObs = null;
-/** v1.3: Konfetti-Guard — nur nach echtem User-Send */
-var _userHasSent = false;
 
 function playSound(type){
     if(typeof BubbleSound !== 'undefined' && BubbleSound.play) BubbleSound.play(type);
@@ -80,7 +76,6 @@ function watchMessages(){
             m.addedNodes.forEach(function(node){
                 if(!node.classList) return;
                 if(node.classList.contains('ah-msg-u')){
-                    _userHasSent = true;
                     setDotState('thinking');
                     playSound('send');
                 }
@@ -91,15 +86,6 @@ function watchMessages(){
                     setDotState('speaking');
                     playSound('receive');
                     patchDots();
-                    /* v1.3: Konfetti nur wenn User vorher etwas gesendet hat */
-                    if(_userHasSent){
-                        var txt = (node.textContent || '').toLowerCase();
-                        var milestones = ['gratulation','herzlichen','gl\u00fcckwunsch','super gemacht',
-                            'abgeschlossen','meilenstein','du hast es geschafft','ausgezeichnet'];
-                        if(milestones.some(function(t){ return txt.indexOf(t) !== -1; })){
-                            if(typeof BubbleKonfetti !== 'undefined') BubbleKonfetti.fire(2500);
-                        }
-                    }
                     setTimeout(function(){ setDotState('idle'); }, 1800);
                 }
             });
@@ -114,13 +100,11 @@ function watchMessages(){
 function init(){
     if(location.pathname !== '/admin/home') return;
     injectCSS();
-    _userHasSent = false;
     setTimeout(function(){ patchDots(); watchMessages(); }, 380);
 }
 
 function teardown(){
     if(_msgObs){ _msgObs.disconnect(); _msgObs = null; }
-    _userHasSent = false;
 }
 
 new MutationObserver(function(muts){
@@ -136,5 +120,4 @@ setInterval(function(){
 }, 300);
 
 init();
-console.log('[HomeWOW] v1.3 — Konfetti-Guard: nur nach User-Send');
 })();
