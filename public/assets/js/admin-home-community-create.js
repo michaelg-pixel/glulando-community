@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Home Community Create Modal v1.2
+ * glulando — Admin Home Community Create Modal v1.3
+ * v1.3: + Visibility selection (public/paid/secret) in Step 1
  * v1.2: Bugfixes: try/catch API, Toast.error, Auto-Slug, Subdomain-Regex,
  *       Step-Bar Light Mode, Emoji-Selection Farbe
  * 3-Step Flow: Grundinfo → Branding → Fertig
@@ -16,21 +17,20 @@ var SCHEMES = [
     {name:'Royal Purple', c:['#8b5cf6','#4c1d95','#ef4444']}
 ];
 var EMOJIS = ['\uD83C\uDFCB\uFE0F','\uD83E\uDDE0','\uD83D\uDE80','\uD83E\uDDD8','\uD83D\uDCA1','\uD83D\uDCDA','\uD83C\uDFAF','\uD83D\uDC8E','\uD83D\uDD25','\uD83C\uDFA4','\uD83D\uDCAA','\uD83C\uDF1F','\uD83C\uDFA8','\uD83C\uDFC6','\u2764\uFE0F','\uD83C\uDF0D'];
+var VIS_OPTS = [
+    {key:'public', ico:'\uD83C\uDF0D', title:'\u00D6ffentlich',  desc:'Jeder kann beitreten und die Community entdecken.'},
+    {key:'paid',   ico:'\uD83D\uDCB0', title:'Kostenpflichtig',  desc:'Sichtbar, aber Beitritt kostet Geld.'},
+    {key:'secret', ico:'\uD83D\uDD12', title:'Geheim',           desc:'Unsichtbar f\u00fcr andere. Nur per Einladung.'}
+];
 
 function toSlug(str) {
-    return str.toLowerCase()
-        .replace(/[\s_]+/g,'-')
-        .replace(/[^a-z0-9-]/g,'')
-        .replace(/-+/g,'-')
-        .replace(/^-|-$/g,'')
-        .substring(0,40);
+    return str.toLowerCase().replace(/[\s_]+/g,'-').replace(/[^a-z0-9-]/g,'').replace(/-+/g,'-').replace(/^-|-$/g,'').substring(0,40);
 }
-
 function isValidSub(s) { return /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(s) || /^[a-z0-9]{3,40}$/.test(s); }
 
 window.__ahcOpenCreate = function(onDone) {
     if (document.getElementById('ahc-create-modal')) return;
-    var st = {step:1, emoji:'', name:'', sub:'', scheme:null, pri:'#0d9488', sec:'#64748b', acc:'#f59e0b', logoUrl:null};
+    var st = {step:1, emoji:'', name:'', sub:'', vis:'public', scheme:null, pri:'#0d9488', sec:'#64748b', acc:'#f59e0b', logoUrl:null};
 
     var ov = document.createElement('div');
     ov.id = 'ahc-create-modal'; ov.className = 'modal-overlay';
@@ -44,11 +44,9 @@ window.__ahcOpenCreate = function(onDone) {
             '<div class="modal-header"><h3>' + titles[st.step-1] + '</h3>' +
             '<button class="btn btn-ghost btn-sm" id="ahcc-close">&#10005;</button></div>' +
             stepBar() + '<div class="modal-body" style="padding:20px 24px;">';
-
         if (st.step === 1) inner += step1();
         else if (st.step === 2) inner += step2();
         else inner += step3();
-
         inner += '</div></div>';
         ov.innerHTML = inner;
         bindStep();
@@ -62,15 +60,13 @@ window.__ahcOpenCreate = function(onDone) {
                 var done = st.step > i+1, cur = st.step === i+1;
                 var barColor = (done||cur) ? '#22c55e' : inactiveColor;
                 var lblColor = cur ? '#22c55e' : (isDark ? 'rgba(255,255,255,0.4)' : '#94a3b8');
-                return '<div style="flex:1;text-align:center">' +
-                    '<div style="height:4px;border-radius:2px;background:' + barColor + ';margin-bottom:4px"></div>' +
+                return '<div style="flex:1;text-align:center"><div style="height:4px;border-radius:2px;background:' + barColor + ';margin-bottom:4px"></div>' +
                     '<span style="font-size:11px;color:' + lblColor + ';font-weight:' + (cur?'700':'400') + '">' + l + '</span></div>';
             }).join('') + '</div>';
     }
 
-    // ── Step 1: Grundinfo ──
     function step1() {
-        return '<div class="form-group"><label class="form-label">Community-Name</label>' +
+        var h = '<div class="form-group"><label class="form-label">Community-Name</label>' +
             '<input class="form-input" id="ahcc-name" value="' + H.esc(st.name) + '" placeholder="z.B. Yoga &amp; Breathwork" maxlength="100" autocomplete="off"></div>' +
             '<div class="form-group"><label class="form-label">Emoji / Icon</label>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap">' + EMOJIS.map(function(e){
@@ -79,14 +75,29 @@ window.__ahcOpenCreate = function(onDone) {
                     (sel ? 'outline:2px solid #22c55e;outline-offset:1px;' : '') + '">' + e + '</button>';
             }).join('') + '</div></div>' +
             '<div class="form-group"><label class="form-label">Subdomain</label>' +
-            '<div style="display:flex">' +
-            '<input class="form-input" id="ahcc-sub" value="' + H.esc(st.sub) + '" placeholder="yoga-breathwork" maxlength="40" style="border-radius:8px 0 0 8px;flex:1" autocomplete="off">' +
+            '<div style="display:flex"><input class="form-input" id="ahcc-sub" value="' + H.esc(st.sub) + '" placeholder="yoga-breathwork" maxlength="40" style="border-radius:8px 0 0 8px;flex:1" autocomplete="off">' +
             '<span style="padding:10px 12px;background:var(--bg-hover,#f1f5f9);border:1px solid var(--border,#e2e8f0);border-left:0;border-radius:0 8px 8px 0;font-size:13px;color:var(--text-muted,#94a3b8);white-space:nowrap">.glulando.de</span></div>' +
-            '<div id="ahcc-sub-hint" style="font-size:11px;color:#94a3b8;margin-top:4px">Nur Kleinbuchstaben, Zahlen und Bindestriche</div></div>' +
-            '<button class="btn btn-primary" id="ahcc-next1" style="width:100%;margin-top:8px">Weiter &rarr; Branding</button>';
+            '<div style="font-size:11px;color:#94a3b8;margin-top:4px">Nur Kleinbuchstaben, Zahlen und Bindestriche</div></div>';
+
+        /* ── Visibility Cards ── */
+        h += '<div class="form-group"><label class="form-label">Sichtbarkeit</label>' +
+            '<div style="display:flex;flex-direction:column;gap:8px">' +
+            VIS_OPTS.map(function(v){
+                var sel = st.vis === v.key;
+                var border = sel ? '2px solid #22c55e' : '1px solid var(--border,#e2e8f0)';
+                var bg = sel ? 'rgba(34,197,94,0.06)' : 'transparent';
+                return '<div class="ahcc-vis" data-v="' + v.key + '" style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;border:' + border + ';background:' + bg + ';cursor:pointer;transition:all .15s">' +
+                    '<span style="font-size:24px;flex-shrink:0">' + v.ico + '</span>' +
+                    '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px;color:var(--text,#1e293b)">' + v.title + '</div>' +
+                    '<div style="font-size:12px;color:var(--text-muted,#64748b);margin-top:2px">' + v.desc + '</div></div>' +
+                    (sel ? '<svg style="width:20px;height:20px;flex-shrink:0;color:#22c55e" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>' : '<div style="width:20px;height:20px;border-radius:50%;border:2px solid var(--border,#d1d5db);flex-shrink:0"></div>') +
+                    '</div>';
+            }).join('') + '</div></div>';
+
+        h += '<button class="btn btn-primary" id="ahcc-next1" style="width:100%;margin-top:8px">Weiter &rarr; Branding</button>';
+        return h;
     }
 
-    // ── Step 2: Branding ──
     function step2() {
         var h = '';
         h += '<div class="form-group"><label class="form-label">Logo / Community-Bild</label>' +
@@ -118,7 +129,8 @@ window.__ahcOpenCreate = function(onDone) {
             '<div style="border-radius:12px;overflow:hidden;border:1px solid var(--border,#e2e8f0)">' +
             '<div style="background:' + st.pri + ';padding:12px 16px;display:flex;align-items:center;gap:8px">' +
             (st.logoUrl ? '<img src="' + H.esc(st.logoUrl) + '" style="width:24px;height:24px;border-radius:6px;object-fit:cover">' : '<span style="font-size:16px">' + (st.emoji||'\uD83D\uDE80') + '</span>') +
-            '<span style="font-weight:700;font-size:14px;color:#fff">' + H.esc(st.name||'Community') + '</span></div>' +
+            '<span style="font-weight:700;font-size:14px;color:#fff">' + H.esc(st.name||'Community') + '</span>' +
+            visibilityBadge(st.vis) + '</div>' +
             '<div style="background:' + st.sec + ';padding:14px 16px">' +
             '<div style="background:rgba(255,255,255,.08);border-radius:8px;padding:12px;margin-bottom:8px">' +
             '<div style="font-weight:600;font-size:13px;color:#fff">Willkommen!</div>' +
@@ -132,36 +144,37 @@ window.__ahcOpenCreate = function(onDone) {
         return h;
     }
 
-    // ── Step 3: Fertig ──
     function step3() {
+        var visLabel = {public:'\u00D6ffentlich',paid:'Kostenpflichtig',secret:'Geheim'}[st.vis]||st.vis;
         return '<div style="text-align:center;padding:16px 0">' +
             '<div style="font-size:48px;margin-bottom:12px">&#x1F389;</div>' +
             '<div style="font-size:18px;font-weight:800;margin-bottom:6px">Community erstellt!</div>' +
             '<div style="font-size:14px;color:var(--text-muted,#64748b);margin-bottom:6px"><strong>' + H.esc(st.sub) + '.glulando.de</strong> ist live.</div>' +
-            '<div style="font-size:13px;color:var(--text-muted,#64748b);line-height:1.6;margin-bottom:16px">Die KI erkennt ab jetzt den Kontext dieser Community.</div>' +
+            '<div style="display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:600;background:rgba(34,197,94,0.1);color:#16a34a;margin-bottom:12px">' + visLabel + '</div>' +
+            '<div style="font-size:13px;color:var(--text-muted,#64748b);line-height:1.6;margin-bottom:16px">Die Sichtbarkeit kann sp\u00E4ter unter Einstellungen ge\u00E4ndert werden.<br>Die Subdomain bleibt dauerhaft bestehen.</div>' +
             '<button class="btn btn-primary" id="ahcc-done" style="width:100%">Los geht\'s &rarr;</button></div>';
     }
 
-    // ── Bindings ──
+    function visibilityBadge(vis) {
+        var m = {public:['#22c55e','\uD83C\uDF0D'],paid:['#f59e0b','\uD83D\uDCB0'],secret:['#ef4444','\uD83D\uDD12']};
+        var d = m[vis]||m.public;
+        return '<span style="margin-left:auto;font-size:11px;padding:2px 8px;border-radius:10px;background:' + d[0] + '22;color:' + d[0] + ';font-weight:600">' + d[1] + '</span>';
+    }
+
     function bindStep() {
         document.getElementById('ahcc-close')?.addEventListener('click', function(){ ov.remove(); });
 
         if (st.step === 1) {
-            /* Auto-Slug: Name → Subdomain */
             var nameInp = document.getElementById('ahcc-name');
             var subInp  = document.getElementById('ahcc-sub');
             nameInp?.addEventListener('input', function(){
-                if (!subInp._userEdited) {
-                    subInp.value = toSlug(nameInp.value);
-                }
+                if (!subInp._userEdited) subInp.value = toSlug(nameInp.value);
             });
             subInp?.addEventListener('input', function(){
                 subInp._userEdited = subInp.value.length > 0;
-                /* Nur erlaubte Zeichen zulassen */
                 var v = subInp.value.replace(/[^a-z0-9-]/g,'').replace(/-+/g,'-');
                 if (v !== subInp.value) subInp.value = v;
             });
-
             ov.querySelectorAll('.ahcc-em').forEach(function(b){
                 b.addEventListener('click', function(){
                     st.emoji = b.dataset.e;
@@ -170,7 +183,14 @@ window.__ahcOpenCreate = function(onDone) {
                     render();
                 });
             });
-
+            ov.querySelectorAll('.ahcc-vis').forEach(function(c){
+                c.addEventListener('click', function(){
+                    st.vis = c.dataset.v;
+                    st.name = document.getElementById('ahcc-name')?.value?.trim() || st.name;
+                    st.sub  = document.getElementById('ahcc-sub')?.value?.trim()  || st.sub;
+                    render();
+                });
+            });
             document.getElementById('ahcc-next1')?.addEventListener('click', function(){
                 st.name = document.getElementById('ahcc-name')?.value?.trim() || '';
                 st.sub  = (document.getElementById('ahcc-sub')?.value?.trim() || '').toLowerCase();
@@ -196,22 +216,17 @@ window.__ahcOpenCreate = function(onDone) {
                 } catch(e) { Toast.error('Upload-Fehler'); }
             });
             document.getElementById('ahcc-logo-box')?.addEventListener('click', function(){ document.getElementById('ahcc-logo-file')?.click(); });
-
             ov.querySelectorAll('.ahcc-scheme').forEach(function(b){ b.addEventListener('click', function(){
                 var i = parseInt(b.dataset.i); st.scheme = i;
                 st.pri = SCHEMES[i].c[0]; st.sec = SCHEMES[i].c[1]; st.acc = SCHEMES[i].c[2];
                 render();
             }); });
-
             ov.querySelectorAll('.ahcc-color').forEach(function(inp){ inp.addEventListener('input', function(){
                 st[inp.dataset.key] = inp.value;
                 var hex = document.getElementById('ahcc-hex-' + inp.dataset.key);
                 if (hex) hex.textContent = inp.value;
-                /* Live-Vorschau aktualisieren ohne re-render */
             }); });
-
             document.getElementById('ahcc-back2')?.addEventListener('click', function(){ st.step = 1; render(); });
-
             document.getElementById('ahcc-create')?.addEventListener('click', async function(){
                 var btn = document.getElementById('ahcc-create');
                 btn.disabled = true; btn.textContent = 'Wird erstellt...';
@@ -219,18 +234,11 @@ window.__ahcOpenCreate = function(onDone) {
                     var res = await API.post('/admin/communities', {
                         name: st.name, subdomain: st.sub, emoji: st.emoji,
                         primary_color: st.pri, secondary_color: st.sec, accent_color: st.acc,
-                        logo_url: st.logoUrl
+                        logo_url: st.logoUrl, visibility: st.vis
                     });
-                    if (res?.webapp_id || res?.id) {
-                        st.step = 3; render();
-                    } else {
-                        Toast.error(res?.message || 'Erstellen fehlgeschlagen');
-                        btn.disabled = false; btn.textContent = 'Community erstellen \u2713';
-                    }
-                } catch(e) {
-                    Toast.error(e?.message || 'Server-Fehler beim Erstellen');
-                    btn.disabled = false; btn.textContent = 'Community erstellen \u2713';
-                }
+                    if (res?.webapp_id || res?.id) { st.step = 3; render(); }
+                    else { Toast.error(res?.message || 'Erstellen fehlgeschlagen'); btn.disabled = false; btn.textContent = 'Community erstellen \u2713'; }
+                } catch(e) { Toast.error(e?.message || 'Server-Fehler'); btn.disabled = false; btn.textContent = 'Community erstellen \u2713'; }
             });
         }
 
