@@ -3,6 +3,7 @@
  * glulando.de — API Integration Controller
  * FIX 07.03.2026: Router v2.3 compat (array $params)
  * UPD 11.03.2026: OpenAI TTS, Google TTS, Cartesia provider tests
+ * FIX 30.03.2026: Fal.ai — korrekter Test-Endpoint + Auth-Header (Key statt Bearer)
  */
 
 namespace Glulando\Controllers;
@@ -266,7 +267,6 @@ class ApiIntegrationController
                     return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI');
 
                 case 'openai_tts':
-                    // OpenAI TTS uses same API key as OpenAI — test via models endpoint
                     return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI TTS');
 
                 case 'anthropic':
@@ -283,7 +283,6 @@ class ApiIntegrationController
                     return $this->testBearer('https://api.elevenlabs.io/v1/user', $apiKey, 'ElevenLabs', 'xi-api-key');
 
                 case 'google_tts':
-                    // Google Cloud TTS — test voices list endpoint with API key
                     $url = "https://texttospeech.googleapis.com/v1/voices?key={$apiKey}";
                     $ch = curl_init($url);
                     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
@@ -296,18 +295,34 @@ class ApiIntegrationController
                     return ['success' => false, 'message' => "HTTP {$code} — " . $this->extractError($response)];
 
                 case 'cartesia':
-                    // Cartesia — test voices list with X-API-Key header
                     $ch = curl_init('https://api.cartesia.ai/voices');
                     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
                         CURLOPT_HTTPHEADER => ['X-API-Key: ' . $apiKey, 'Cartesia-Version: 2024-06-10']]);
                     $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-                    if ($code >= 200 && $code < 300) {
-                        return ['success' => true, 'message' => 'Cartesia Sonic verbunden!'];
-                    }
-                    return ['success' => false, 'message' => "HTTP {$code} — " . $this->extractError($response)];
+                    return $code >= 200 && $code < 300
+                        ? ['success' => true, 'message' => 'Cartesia Sonic verbunden!']
+                        : ['success' => false, 'message' => "HTTP {$code} — " . $this->extractError($response)];
 
                 case 'fal':
-                    return $this->testBearer('https://queue.fal.run/fal-ai/flux/schnell', $apiKey, 'Fal.ai');
+                    // FIX 30.03.2026: Fal.ai Auth = "Key {apiKey}", Test-Endpoint = user info
+                    $ch = curl_init('https://fal.run/models');
+                    curl_setopt_array($ch, [
+                        CURLOPT_RETURNTRANSFER => true,
+                        CURLOPT_TIMEOUT => 10,
+                        CURLOPT_HTTPHEADER => ["Authorization: Key {$apiKey}"],
+                    ]);
+                    $response = curl_exec($ch);
+                    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    curl_close($ch);
+                    // Fal.ai liefert 200 oder 401/403 — alles < 500 und != 401/403 = OK
+                    if ($code === 401 || $code === 403) {
+                        return ['success' => false, 'message' => "Fal.ai: Key ungültig (HTTP {$code})."];
+                    }
+                    if ($code >= 200 && $code < 500) {
+                        return ['success' => true, 'message' => 'Fal.ai verbunden! Bildgenerierung verfügbar.'];
+                    }
+                    return ['success' => false, 'message' => "Fal.ai: HTTP {$code}"];
+
                 case 'replicate':
                     return $this->testBearer('https://api.replicate.com/v1/models', $apiKey, 'Replicate');
 
