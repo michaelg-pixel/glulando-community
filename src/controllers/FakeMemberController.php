@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v2.5
+ * glulando.de — Fake Community Members Controller v2.6
+ * v2.6: Realistischere writing_style-Generierung — Tippfehler, Slang, Imperfektionen
  * v2.5: FIX — toggle/update/destroy akzeptieren array $params (Router v2.3)
  * v2.4: KI-Bilder Toggle in Einstellungen (fake_members_ai_images)
  * v2.3: Wave onboarding, v2.2: DiceBear-only avatars
@@ -65,8 +66,68 @@ class FakeMemberController
     public function update(array $params): void
     { $id = (int)($params['id'] ?? 0); $wid = $this->wid(); $m = $this->db->queryOne("SELECT id, display_name FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]); if (!$m) { Response::error('Nicht gefunden.', 404); return; } $input = json_decode(file_get_contents('php://input'), true) ?: []; $sets = []; $vals = []; $nameChanged = false; $newName = $m->display_name; if (isset($input['display_name']) && trim($input['display_name']) !== '') { $newName = trim(mb_substr($input['display_name'], 0, 100)); $sets[] = 'display_name = ?'; $vals[] = $newName; $nameChanged = true; } if (array_key_exists('bio', $input)) { $sets[] = 'bio = ?'; $vals[] = trim(mb_substr($input['bio'] ?? '', 0, 500)); } if (array_key_exists('writing_style', $input)) { $sets[] = 'writing_style = ?'; $vals[] = trim(mb_substr($input['writing_style'] ?? '', 0, 500)); } if (isset($input['persona_type']) && in_array($input['persona_type'], ['motivator','questioner','expert','newbie','storyteller','challenger'])) { $sets[] = 'persona_type = ?'; $vals[] = $input['persona_type']; } if ($nameChanged || !empty($input['refresh_avatar'])) { $sets[] = 'avatar_url = ?'; $vals[] = $this->generateAvatar($newName, $this->guessGender($newName)); } if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; } $vals[] = $id; $this->db->execute("UPDATE fake_community_members SET " . implode(', ', $sets) . " WHERE id = ?", $vals); Response::success(null, 'Aktualisiert.'); }
 
+    /** v2.6: Realistischere writing_style mit Schreibgewohnheiten */
     public function generate(): void
-    { $wid = $this->wid(); $input = json_decode(file_get_contents('php://input'), true) ?: []; $count = min(10, max(1, (int)($input['count'] ?? 5))); $staggered = (bool)($input['staggered'] ?? true); $credits = new CreditService(); $costPer = $credits->getCost('fake_member_generate', $wid); if (!$credits->webappHasCredits($wid, $costPer * $count)) { Response::error("Nicht genug Credits.", 402); return; } $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]); $existing = $this->db->query("SELECT display_name FROM fake_community_members WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 200", [$wid]); $existingNames = array_map(fn($m) => $m->display_name, $existing ?: []); $sys = "Du generierst realistische deutsche Community-Mitglieder-Profile. Antworte NUR mit JSON-Array.\nCommunity-Themen: " . ($cfg->autopost_topics ?? 'allgemein') . "\nBereits vorhanden (NICHT wiederholen): " . implode(', ', array_slice($existingNames, 0, 50)) . "\nPersona-Typen: motivator, questioner, expert, newbie, storyteller, challenger\nGeneriere {$count} Profile. Jedes Profil:\n" . '{"name":"Vorname Nachname","persona":"typ","gender":"male|female","bio":"1-2 Saetze","writing_style":"Individueller Schreibstil","interests":"kommagetrennt","activity":"low|medium|high","time":"morning|afternoon|evening|mixed"}' . "\nWICHTIG: Jeder EINZIGARTIGER writing_style! Ca. 50/50 Geschlecht. Keine Duplikate!"; try { $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching'); $r = $ai->chat($sys, [['role' => 'user', 'content' => "Generiere {$count} Profile als JSON-Array."]], $model, $wid, 0.9); $text = trim($r['content'] ?? ''); if (preg_match('/\[.*\]/s', $text, $m)) $text = $m[0]; $profiles = json_decode($text, true); if (!is_array($profiles)) { Response::error('KI-Antwort nicht parsbar.', 500); return; } $waves = $staggered ? $this->buildWaveSchedule(count($profiles)) : array_fill(0, count($profiles), null); $created = []; $idx = 0; foreach ($profiles as $p) { if (empty($p['name']) || in_array($p['name'], $existingNames)) continue; $gender = in_array($p['gender'] ?? '', ['male','female']) ? $p['gender'] : $this->guessGender($p['name']); $avatarUrl = $this->generateAvatar($p['name'], $gender); $joinAfter = $waves[$idx] ?? null; $isActive = $joinAfter ? 0 : 1; $id = $this->db->insert("INSERT INTO fake_community_members (webapp_id, display_name, avatar_url, persona_type, bio, writing_style, interests, activity_level, preferred_time, is_active, join_after) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [$wid, $p['name'], $avatarUrl, in_array($p['persona'] ?? '', ['motivator','questioner','expert','newbie','storyteller','challenger']) ? $p['persona'] : 'motivator', $p['bio'] ?? '', $p['writing_style'] ?? '', $p['interests'] ?? '', in_array($p['activity'] ?? '', ['low','medium','high']) ? $p['activity'] : 'medium', in_array($p['time'] ?? '', ['morning','afternoon','evening','mixed']) ? $p['time'] : 'mixed', $isActive, $joinAfter]); try { $credits->deductWebapp($wid, 'fake_member_generate', "Fake Member: {$p['name']}"); } catch (\Throwable $e) {} $created[] = ['id' => $id, 'name' => $p['name'], 'persona' => $p['persona'] ?? 'motivator', 'active_now' => (bool)$isActive, 'join_after' => $joinAfter]; $existingNames[] = $p['name']; $idx++; } Response::success(['created' => $created, 'count' => count($created), 'active_now' => count(array_filter($created, fn($c) => $c['active_now'])), 'scheduled' => count(array_filter($created, fn($c) => !$c['active_now'])), 'credits_used' => count($created) * $costPer]); } catch (\Throwable $e) { error_log("[FakeMember] generate: " . $e->getMessage()); Response::error('Fehler bei der Generierung.', 500); } }
+    {
+        $wid = $this->wid();
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $count = min(10, max(1, (int)($input['count'] ?? 5)));
+        $staggered = (bool)($input['staggered'] ?? true);
+        $credits = new CreditService();
+        $costPer = $credits->getCost('fake_member_generate', $wid);
+        if (!$credits->webappHasCredits($wid, $costPer * $count)) { Response::error("Nicht genug Credits.", 402); return; }
+        $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone FROM community_ai_config WHERE webapp_id = ?", [$wid]);
+        $existing = $this->db->query("SELECT display_name FROM fake_community_members WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 200", [$wid]);
+        $existingNames = array_map(fn($m) => $m->display_name, $existing ?: []);
+
+        $sys = "Du generierst realistische deutsche Community-Mitglieder-Profile. Antworte NUR mit JSON-Array.\n"
+            . "Community-Themen: " . ($cfg->autopost_topics ?? 'allgemein') . "\n"
+            . "Bereits vorhanden (NICHT wiederholen): " . implode(', ', array_slice($existingNames, 0, 50)) . "\n"
+            . "Persona-Typen: motivator, questioner, expert, newbie, storyteller, challenger\n"
+            . "Generiere {$count} Profile. Jedes Profil:\n"
+            . '{"name":"Vorname Nachname","persona":"typ","gender":"male|female","bio":"1-2 Saetze wie ein echter Mensch es schreiben wuerde — nicht zu poliert","writing_style":"KONKRETE Schreibgewohnheit (Beispiele unten)","interests":"kommagetrennt","activity":"low|medium|high","time":"morning|afternoon|evening|mixed"}' . "\n\n"
+            . "WRITING_STYLE Beispiele (so soll es aussehen, nicht kopieren):\n"
+            . "- 'tippt schnell, macht oft Tippfehler, benutzt viel Slang (mega, krass, nice), keine Punkte am Satzende'\n"
+            . "- 'schreibt kurze abgehackte Saetze, oft ohne Verb, WhatsApp-Stil, selten Emojis'\n"
+            . "- 'ausfuehrlich aber locker, duzt alle, macht manchmal Pausen mit ...'\n"
+            . "- 'sehr direkt und knapp, manchmal fast unhoefl, bricht Saetze ab'\n"
+            . "- 'nutzt viele Emojis, schreibt spontan, manchmal Kleinschreibung'\n"
+            . "- 'sachlich mit kleinen Fehlern, wie jemand der schnell auf dem Handy antwortet'\n"
+            . "- 'erzaehlt gerne Geschichten, laengere Posts, aber nicht perfekt formuliert'\n\n"
+            . "WICHTIG: Jeder EINZIGARTIGER writing_style! Ca. 50/50 Geschlecht. Keine Duplikate. BIO klingt nach echtem Menschen, nicht nach LinkedIn.";
+
+        try {
+            $ai = new AiService();
+            $model = $ai->resolveModel($wid, 'coaching');
+            $r = $ai->chat($sys, [['role' => 'user', 'content' => "Generiere {$count} Profile als JSON-Array."]], $model, $wid, 0.9);
+            $text = trim($r['content'] ?? '');
+            if (preg_match('/\[.*\]/s', $text, $m)) $text = $m[0];
+            $profiles = json_decode($text, true);
+            if (!is_array($profiles)) { Response::error('KI-Antwort nicht parsbar.', 500); return; }
+            $waves = $staggered ? $this->buildWaveSchedule(count($profiles)) : array_fill(0, count($profiles), null);
+            $created = []; $idx = 0;
+            foreach ($profiles as $p) {
+                if (empty($p['name']) || in_array($p['name'], $existingNames)) continue;
+                $gender = in_array($p['gender'] ?? '', ['male','female']) ? $p['gender'] : $this->guessGender($p['name']);
+                $avatarUrl = $this->generateAvatar($p['name'], $gender);
+                $joinAfter = $waves[$idx] ?? null;
+                $isActive = $joinAfter ? 0 : 1;
+                $id = $this->db->insert("INSERT INTO fake_community_members (webapp_id, display_name, avatar_url, persona_type, bio, writing_style, interests, activity_level, preferred_time, is_active, join_after) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+                    $wid, $p['name'], $avatarUrl,
+                    in_array($p['persona'] ?? '', ['motivator','questioner','expert','newbie','storyteller','challenger']) ? $p['persona'] : 'motivator',
+                    $p['bio'] ?? '', $p['writing_style'] ?? '', $p['interests'] ?? '',
+                    in_array($p['activity'] ?? '', ['low','medium','high']) ? $p['activity'] : 'medium',
+                    in_array($p['time'] ?? '', ['morning','afternoon','evening','mixed']) ? $p['time'] : 'mixed',
+                    $isActive, $joinAfter
+                ]);
+                try { $credits->deductWebapp($wid, 'fake_member_generate', "Fake Member: {$p['name']}"); } catch (\Throwable $e) {}
+                $created[] = ['id' => $id, 'name' => $p['name'], 'persona' => $p['persona'] ?? 'motivator', 'active_now' => (bool)$isActive, 'join_after' => $joinAfter];
+                $existingNames[] = $p['name'];
+                $idx++;
+            }
+            Response::success(['created' => $created, 'count' => count($created), 'active_now' => count(array_filter($created, fn($c) => $c['active_now'])), 'scheduled' => count(array_filter($created, fn($c) => !$c['active_now'])), 'credits_used' => count($created) * $costPer]);
+        } catch (\Throwable $e) { error_log("[FakeMember] generate: " . $e->getMessage()); Response::error('Fehler bei der Generierung.', 500); }
+    }
 
     private function buildWaveSchedule(int $total): array
     { $schedule = []; $waves = [[30, 0, 0], [20, 12, 28], [20, 28, 52], [15, 52, 96], [15, 96, 168]]; $assigned = 0; foreach ($waves as $i => [$pct, $minH, $maxH]) { $count = ($i === count($waves) - 1) ? $total - $assigned : max(1, (int)round($total * $pct / 100)); $count = min($count, $total - $assigned); if ($count <= 0) break; for ($j = 0; $j < $count; $j++) { if ($minH === 0 && $maxH === 0) { $schedule[] = null; } else { $delayH = rand($minH, $maxH); $jitter = rand(0, 59); $schedule[] = date('Y-m-d H:i:s', time() + ($delayH * 3600) + ($jitter * 60)); } $assigned++; } } return $schedule; }
