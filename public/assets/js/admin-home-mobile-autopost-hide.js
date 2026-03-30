@@ -1,16 +1,10 @@
 /**
- * admin-home-mobile-autopost-hide.js v2.0
- * v2.0: Hide autopost widget on DESKTOP, show on mobile
- * v1.1: Was mobile-hide, now inverted per request
+ * admin-home-mobile-autopost-hide.js v2.1
+ * v2.1: Only hide #ask-autopost (BELOW chat) on desktop, keep #ap-home-widget (ABOVE chat) visible
  */
 (function(){
 if(document.getElementById('ahmah-css'))return;
 var s=document.createElement('style');s.id='ahmah-css';
-s.textContent=[
-'@media(min-width:769px){',
-' #ap-home-widget{display:none!important}',
-' #ask-autopost{display:none!important}',
-'}'
-].join('\n');
+s.textContent='@media(min-width:769px){#ask-autopost{display:none!important}}';
 document.head.appendChild(s);
 })();
