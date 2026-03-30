@@ -1,12 +1,13 @@
 /**
- * glulando.de — Visual Page Builder Entry Page v1.8
- * FIX v1.8: Fallback — wenn :id=new matched, Start-Wizard direkt aufrufen
- * FIX v1.7: Always update CSS href to bust cache
+ * glulando.de — Visual Page Builder Entry Page v1.9
+ * v1.9: Doppelten API-Call entfernt — core.js aktualisiert .b-title nach Laden
+ * v1.8: Fallback — wenn :id=new matched, Start-Wizard direkt aufrufen
+ * v1.7: Always update CSS href to bust cache
  */
 (function() {
     if (typeof Router === 'undefined') return;
 
-    Router.add('/admin/page-builder/:id', async function(params, el) {
+    Router.add('/admin/page-builder/:id', function(params, el) {
         var id = params.id;
 
         // Fallback: wenn Wildcard "new" fängt, Start-Wizard direkt aufrufen
@@ -62,15 +63,10 @@
             cleanup(); window.removeEventListener('popstate', onPop); Router._builderCleanup = null;
         }, { once: true });
 
-        var pageName = 'Neue Seite';
-        try {
-            var info = await API.get('/admin/lp-builder/' + id);
-            if (info && info.page && info.page.title) pageName = info.page.title;
-        } catch(e) {}
-
+        // v1.9: Kein separater API-Call – core.js load() aktualisiert .b-title nach dem Laden
         el.innerHTML = '<div class="builder-toolbar">'
             + '<button onclick="LPBuilder._exit()" title="Zurueck"><i class="fas fa-arrow-left"></i> <span>Zurueck</span></button>'
-            + '<span class="b-title">' + H.esc(pageName) + '</span>'
+            + '<span class="b-title" style="opacity:.5">&#8230;</span>'
             + '<span class="b-status" id="b-save-status"></span>'
             + '<div class="btn-group">'
             + '<button class="b-preview-btn active" data-mode="desktop" onclick="LPBuilder.setPreview(\'desktop\')"><i class="fas fa-desktop"></i></button>'
