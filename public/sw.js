@@ -1,84 +1,53 @@
 /**
- * glulando — Service Worker v2.0 fuer Web Push Notifications
- * Wird pro Subdomain ausgeliefert (Scope: /)
- * Supports: image, action buttons, badge, vibrate, tag, renotify, actionUrls
+ * glulando — Service Worker v1.1
+ * v1.1: Cache-First für Assets, Network-First für API, Push Support
  */
+const CACHE = 'gl-v1';
+const SHELL = ['/assets/css/app.css', '/assets/favicon.svg'];
 
-self.addEventListener('install', (e) => {
-    self.skipWaiting();
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
+  self.skipWaiting();
 });
 
-self.addEventListener('activate', (e) => {
-    e.waitUntil(self.clients.claim());
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(keys =>
+    Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
+  ));
+  self.clients.claim();
 });
 
-self.addEventListener('push', (e) => {
-    if (!e.data) return;
-
-    let data;
-    try {
-        data = e.data.json();
-    } catch (err) {
-        data = { title: 'Neue Nachricht', body: e.data.text() };
-    }
-
-    // URL + actionUrls aus verschachteltem data-Objekt oder Top-Level
-    const innerData = data.data || {};
-    const mainUrl = innerData.url || data.url || '/';
-    const actionUrls = innerData.actionUrls || data.actionUrls || {};
-
-    const options = {
-        body: data.body || '',
-        icon: data.icon || '/assets/img/icon-192.png',
-        badge: data.badge || '/assets/img/icon-72.png',
-        data: { url: mainUrl, actionUrls: actionUrls },
-        vibrate: [100, 50, 100],
-        requireInteraction: data.requireInteraction || false,
-        tag: data.tag || 'glulando-' + Date.now(),
-    };
-
-    if (data.image) {
-        options.image = data.image;
-    }
-
-    if (data.actions && Array.isArray(data.actions) && data.actions.length > 0) {
-        options.actions = data.actions.slice(0, 2).map((a) => ({
-            action: a.action || 'open',
-            title: a.title || 'Oeffnen',
-            icon: a.icon || undefined,
-        }));
-    }
-
-    if (data.renotify) {
-        options.renotify = true;
-    }
-
-    e.waitUntil(
-        self.registration.showNotification(data.title || 'glulando', options)
-    );
+self.addEventListener('fetch', e => {
+  const url = new URL(e.request.url);
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return;
+  if (url.pathname.startsWith('/assets/')) {
+    e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).then(res => {
+      if (res.ok) { const c = res.clone(); caches.open(CACHE).then(cache => cache.put(e.request, c)); }
+      return res;
+    })));
+    return;
+  }
+  if (e.request.mode === 'navigate') {
+    e.respondWith(fetch(e.request).catch(() => caches.match('/') || new Response('Offline', { status: 503 })));
+  }
 });
 
-self.addEventListener('notificationclick', (e) => {
-    e.notification.close();
+self.addEventListener('push', e => {
+  if (!e.data) return;
+  try {
+    const d = e.data.json();
+    e.waitUntil(self.registration.showNotification(d.title || 'glulando', {
+      body: d.body || '', icon: '/assets/icons/icon-192.png',
+      badge: '/assets/icons/icon-192.png', data: { url: d.url || '/dashboard' }
+    }));
+  } catch (_) {}
+});
 
-    const nd = e.notification.data || {};
-    let url = nd.url || '/';
-
-    // Action-Button geklickt -> spezifische URL
-    if (e.action && nd.actionUrls && nd.actionUrls[e.action]) {
-        url = nd.actionUrls[e.action];
-    }
-
-    e.waitUntil(
-        self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-            .then((clients) => {
-                for (const client of clients) {
-                    if (client.url.includes(self.location.origin) && 'focus' in client) {
-                        client.navigate(url);
-                        return client.focus();
-                    }
-                }
-                return self.clients.openWindow(url);
-            })
-    );
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = e.notification.data?.url || '/dashboard';
+  e.waitUntil(clients.matchAll({ type: 'window' }).then(cls => {
+    for (const c of cls) { if (c.url.includes(url) && 'focus' in c) return c.focus(); }
+    return clients.openWindow(url);
+  }));
 });
