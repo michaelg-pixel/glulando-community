@@ -1,5 +1,6 @@
 /**
- * glulando — SuperAdmin API-Provider Verwaltung v1.1
+ * glulando — SuperAdmin API-Provider Verwaltung v1.2
+ * v1.2: Link zu /admin/integrations entfernt (kein Cross-Area-Sprung mehr)
  * v1.1: "Neuer Provider" Save-Button ruft POST /superadmin/providers
  * Abhängig von: superadmin-core.js
  */
@@ -19,7 +20,7 @@ async function PageSAProviders(_, el) {
     <div class="card mb-4" style="border-left:4px solid #8B5CF6;">
         <div class="card-body text-sm">
             <strong>Plattform-Katalog:</strong> Hier verwaltest du alle API-Provider, die Kunden-Admins aktivieren koennen.
-            Fuer deine eigene WebApp nutze <a href="/admin/integrations" data-link>Admin → API-Integrationen</a>.
+            KI-Integrationen (API-Keys) verwaltest du unter <strong>Integrationen</strong> in der Sidebar.
         </div>
     </div>
     <div id="sa-providers"><div class="skeleton" style="height:400px"></div></div>`;
