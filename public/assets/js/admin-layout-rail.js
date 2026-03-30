@@ -1,5 +1,6 @@
 /**
- * admin-layout-rail.js v1.3
+ * admin-layout-rail.js v1.4
+ * v1.4: +VSL Eintrag nach Funnels
  * v1.3: FIX sidebar-backdrop blocks mobile clicks + scroll (pointer-events:none)
  * v1.2: FIX contentflow -> content, telephony -> settings
  * v1.1: +KI-Telefonie, 1:1 Coaching, Gruppen Coaching
@@ -26,6 +27,7 @@ var NAV=[
  {p:'/admin/content',i:'zap',l:'ContentFlow'},
  {p:'/admin/rag',i:'_brain',l:'Wissen'},
  {p:'/admin/funnels',i:'link',l:'Funnels'},
+ {p:'/admin/vsls',i:'video',l:'VSLs'},
  {p:'/admin/telephony',i:'_phone',l:'KI-Telefonie'},
  {p:'/admin/coaching',i:'_coach',l:'1:1 Coaching'},
  {p:'/admin/group-coaching',i:'_group',l:'Gruppen Coaching'},
