@@ -1,11 +1,9 @@
 <?php
 /**
- * glulando.de — Auth Controller v2.7
+ * glulando.de — Auth Controller v2.8
+ * v2.8: FIX — signupAdmin erstellt jetzt webapp_credits (5 Start-Credits)
  * v2.7: ReferralFraudService Hook bei Member-Registrierung
  * v2.6: bio-Feld in updateMe() + sanitizeUser()
- * v2.5: gender-Feld in updateMe() + sanitizeUser() + me()
- * v2.4: Referral-Tracking (gl_ref cookie)
- * v2.3: signupAdmin() AV-Verträge via ContractHelper
  */
 
 namespace Glulando\Controllers;
@@ -231,11 +229,19 @@ class AuthController
 
         $this->trackReferral($userId, $webappId);
 
+        // User-Credits (persönliches Guthaben)
         $signupCredits = 50;
         $setting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'signup_credits'");
         if ($setting) $signupCredits = (int) $setting->value;
         $this->db->insert("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, ?, 0, 0)", [$userId, $webappId, $signupCredits]);
         $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at) VALUES (?, ?, ?, 'signup_bonus', 'Admin Signup-Bonus', ?, NOW())", [$userId, $webappId, $signupCredits, $signupCredits]);
+
+        // v2.8: WebApp-Credits (für KI-Features auf Plattform-Ebene)
+        $webappStartCredits = 5;
+        $waSetting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'webapp_signup_credits'");
+        if ($waSetting) $webappStartCredits = (int) $waSetting->value;
+        $this->db->insert("INSERT INTO webapp_credits (webapp_id, balance, total_purchased, total_used) VALUES (?, ?, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + ?", [$webappId, $webappStartCredits, $webappStartCredits]);
+        $this->db->insert("INSERT INTO credit_transactions (webapp_id, user_id, amount, type, description, balance_after, created_at) VALUES (?, NULL, ?, 'signup_bonus', 'WebApp Willkommens-Credits', ?, NOW())", [$webappId, $webappStartCredits, $webappStartCredits]);
 
         $defaultFeatures = ['community_feed','video_courses','ai_agent','support_system','webinars','vsl','smart_booking','contentflow','smart_crm','gamification'];
         foreach ($defaultFeatures as $feature) $this->db->insert("INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled) VALUES (?, ?, 1)", [$webappId, $feature]);
@@ -248,7 +254,7 @@ class AuthController
         $accessToken = $this->auth->createAccessToken($user);
         $refreshToken = $this->auth->createRefreshToken($userId);
         $this->setRefreshCookie($refreshToken);
-        Response::success(['user' => $this->sanitizeUser($user), 'access_token' => $accessToken, 'refresh_token' => $refreshToken, 'subdomain' => $subdomain, 'webapp_id' => $webappId, 'credits' => $signupCredits], 'Community erfolgreich erstellt', 201);
+        Response::success(['user' => $this->sanitizeUser($user), 'access_token' => $accessToken, 'refresh_token' => $refreshToken, 'subdomain' => $subdomain, 'webapp_id' => $webappId, 'credits' => $signupCredits, 'webapp_credits' => $webappStartCredits], 'Community erfolgreich erstellt', 201);
     }
 
     public function me(array $params): void
@@ -268,6 +274,13 @@ class AuthController
         if ($webapp) {
             $flagRows = $this->db->query("SELECT feature, enabled FROM feature_flags WHERE webapp_id = ?", [$webapp->id]);
             foreach ($flagRows as $f) $flags[$f->feature] = (bool) $f->enabled;
+        }
+
+        // v2.8: webapp_credits für Admins mitliefern
+        $webappCredits = null;
+        if ($webapp && in_array($user->role, ['admin', 'superadmin'])) {
+            $wc = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webapp->id]);
+            $webappCredits = (int) ($wc->balance ?? 0);
         }
 
         $isMember = in_array($user->role, ['free', 'member']);
@@ -308,6 +321,7 @@ class AuthController
             'tenant'  => $tenant ? ['id'=>$tenant->id,'name'=>$tenant->name,'subdomain'=>$tenant->subdomain,'plan'=>$tenant->plan,'status'=>$tenant->status,'primary_color'=>$tenant->primary_color,'logo_url'=>$tenant->logo_url??null,'dark_mode'=>(bool)($tenant->dark_mode_default??false)] : null,
             'webapp'  => $webapp ? ['id'=>$webapp->id,'name'=>$webapp->name,'subdomain'=>$webapp->subdomain,'niche'=>$webapp->niche,'logo_url'=>$webapp->logo_url??null,'primary_color'=>$webapp->primary_color??null] : null,
             'credits' => ['balance'=>(int)($credits->balance??0),'total_purchased'=>(int)($credits->total_purchased??0),'total_used'=>(int)($credits->total_used??0)],
+            'webapp_credits' => $webappCredits,
             'intent'  => $intent ? ['type'=>$intent->intent,'niche'=>$intent->niche,'level'=>$intent->experience_level,'monthly_goal'=>$intent->monthly_goal_eur,'onboarding_done'=>(bool)$intent->onboarding_completed,'onboarding_step'=>(int)$intent->onboarding_step,'first_quick_win'=>$intent->first_quick_win_at?true:false] : null,
             'features'=> $features,
         ]);
@@ -356,13 +370,6 @@ class AuthController
         Response::success(['user' => $this->sanitizeUser($user)], 'Profil aktualisiert');
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // HELPERS
-    // ═══════════════════════════════════════════════════════════
-
-    /**
-     * v2.7: Referral-Tracking + ReferralFraudService für Member-Referral
-     */
     private function trackReferral(int $userId, int $webappId): void
     {
         $promoCode = $_COOKIE['gl_ref'] ?? null;
@@ -375,16 +382,12 @@ class AuthController
             $ip = $_SERVER['REMOTE_ADDR'] ?? '';
             $this->db->execute("UPDATE users SET referred_by_affiliate_id = ?, registration_ip = ? WHERE id = ?", [$affiliateId, $ip, $userId]);
             setcookie('gl_ref', '', time() - 3600, '/', '.glulando.de', true, true);
-
-            // v2.7: Member-Referral → Fraud-Check + pending_review (24h Verzögerung)
             if ($affWebappId) {
                 try {
                     $fraudService = new ReferralFraudService();
                     $result = $fraudService->processJoinReferral($userId, $affiliateId, $affWebappId);
                     error_log("[Referral] User #{$userId} via affiliate #{$affiliateId}: " . json_encode($result));
-                } catch (\Exception $e) {
-                    error_log("[Referral] Fraud check failed: " . $e->getMessage());
-                }
+                } catch (\Exception $e) { error_log("[Referral] Fraud check failed: " . $e->getMessage()); }
             }
         } catch (\Exception $e) { error_log("Referral tracking failed for user {$userId}: " . $e->getMessage()); }
     }
@@ -401,20 +404,12 @@ class AuthController
     private function sanitizeUser(object $user): array
     {
         return [
-            'id'                   => $user->id,
-            'name'                 => $user->name,
-            'first_name'           => $user->first_name ?? null,
-            'last_name'            => $user->last_name ?? null,
-            'email'                => $user->email,
-            'role'                 => $user->role,
-            'access_level'         => $user->access_level,
-            'status'               => $user->status ?? 'active',
-            'avatar_url'           => $user->avatar_url ?? null,
-            'gender'               => $user->gender ?? null,
-            'bio'                  => $user->bio ?? null,
-            'dark_mode'            => (bool) ($user->dark_mode ?? false),
-            'onboarding_completed' => (bool) ($user->onboarding_completed ?? false),
-            'created_at'           => $user->created_at,
+            'id' => $user->id, 'name' => $user->name, 'first_name' => $user->first_name ?? null,
+            'last_name' => $user->last_name ?? null, 'email' => $user->email, 'role' => $user->role,
+            'access_level' => $user->access_level, 'status' => $user->status ?? 'active',
+            'avatar_url' => $user->avatar_url ?? null, 'gender' => $user->gender ?? null,
+            'bio' => $user->bio ?? null, 'dark_mode' => (bool) ($user->dark_mode ?? false),
+            'onboarding_completed' => (bool) ($user->onboarding_completed ?? false), 'created_at' => $user->created_at,
         ];
     }
 
