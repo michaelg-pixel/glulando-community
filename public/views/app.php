@@ -13,7 +13,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260330-v153" onload="document.documentElement.style.opacity='1'">
     <link rel="stylesheet" href="/assets/css/member.css?v=20260330-v153">
     <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260330-v153">
     <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260330-v153">
@@ -36,7 +36,7 @@
     <link rel="stylesheet" href="/assets/css/course-reward-lock.css?v=20260330-v153">
     <style>
         /* FOUC-Schutz: Seite unsichtbar bis app.css geladen */
-        html { opacity: 0; }
+        html { opacity: 0; transition: opacity 0.12s ease; }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
         #app-loading { display: flex; align-items: center; justify-content: center; min-height: 100vh; min-height: 100dvh; flex-direction: column; gap: 16px; }
@@ -57,12 +57,9 @@
         .modal-content{background:var(--bg-card,#fff);border-radius:16px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto;box-shadow:0 25px 50px rgba(0,0,0,0.25);}
         body.dark .modal-content{background:#1E293B;}
         .flex-row-reverse{flex-direction:row-reverse;}
-        /* v150: Pin-Button global versteckt (altes Feature) */
         #ba-pin-btn{display:none!important;}
-        /* v148: Admin Home — Back-Button verstecken */
         body.ah-active #ba-back-btn,
         body.ah-active #ah-back-btn{display:none!important;visibility:hidden!important;width:0!important;height:0!important;overflow:hidden!important;position:absolute!important;left:-9999px!important;pointer-events:none!important;}
-        /* v148: Dashboard — Topbar+Sidebar komplett weg */
         body.gl-dash .topbar{display:none!important;}
         body.gl-dash .sidebar{display:none!important;}
         body.gl-dash .sidebar-backdrop{display:none!important;}
@@ -82,7 +79,6 @@
     })();
     </script>
     <script>
-    /* v150: Body-Klassen — null-safe, erst nach body verfuegbar */
     (function(){
         function sync(){
             if(!document.body) return;
