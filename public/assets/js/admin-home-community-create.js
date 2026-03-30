@@ -1,8 +1,7 @@
 /**
- * glulando — Admin Home Community Create Modal v1.3
+ * glulando — Admin Home Community Create Modal v1.4
+ * v1.4: + Payment-Felder bei Kostenpflichtig (Preis, Stripe/Digistore ID)
  * v1.3: + Visibility selection (public/paid/secret) in Step 1
- * v1.2: Bugfixes: try/catch API, Toast.error, Auto-Slug, Subdomain-Regex,
- *       Step-Bar Light Mode, Emoji-Selection Farbe
  * 3-Step Flow: Grundinfo → Branding → Fertig
  */
 (function() {
@@ -30,13 +29,22 @@ function isValidSub(s) { return /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(s) || /
 
 window.__ahcOpenCreate = function(onDone) {
     if (document.getElementById('ahc-create-modal')) return;
-    var st = {step:1, emoji:'', name:'', sub:'', vis:'public', scheme:null, pri:'#0d9488', sec:'#64748b', acc:'#f59e0b', logoUrl:null};
+    var st = {step:1, emoji:'', name:'', sub:'', vis:'public', scheme:null,
+        pri:'#0d9488', sec:'#64748b', acc:'#f59e0b', logoUrl:null,
+        price:'', stripePriceId:'', digistoreProductId:'', paymentType:'one_time'};
 
     var ov = document.createElement('div');
     ov.id = 'ahc-create-modal'; ov.className = 'modal-overlay';
     ov.addEventListener('click', function(e){ if(e.target===ov) ov.remove(); });
     document.body.appendChild(ov);
     render();
+
+    function savePaidFields(){
+        st.price = document.getElementById('ahcc-price')?.value || st.price;
+        st.stripePriceId = document.getElementById('ahcc-stripe-id')?.value?.trim() || st.stripePriceId;
+        st.digistoreProductId = document.getElementById('ahcc-ds-id')?.value?.trim() || st.digistoreProductId;
+        st.paymentType = document.getElementById('ahcc-pay-type')?.value || st.paymentType;
+    }
 
     function render() {
         var titles = ['Neue Community','Branding','Fertig'];
@@ -54,14 +62,12 @@ window.__ahcOpenCreate = function(onDone) {
 
     function stepBar() {
         var isDark = document.body.classList.contains('dark');
-        var inactiveColor = isDark ? 'rgba(255,255,255,0.15)' : '#e2e8f0';
+        var ic = isDark ? 'rgba(255,255,255,0.15)' : '#e2e8f0';
         return '<div style="display:flex;gap:4px;padding:12px 24px 0">' +
             ['Grundinfo','Branding','Fertig'].map(function(l,i){
                 var done = st.step > i+1, cur = st.step === i+1;
-                var barColor = (done||cur) ? '#22c55e' : inactiveColor;
-                var lblColor = cur ? '#22c55e' : (isDark ? 'rgba(255,255,255,0.4)' : '#94a3b8');
-                return '<div style="flex:1;text-align:center"><div style="height:4px;border-radius:2px;background:' + barColor + ';margin-bottom:4px"></div>' +
-                    '<span style="font-size:11px;color:' + lblColor + ';font-weight:' + (cur?'700':'400') + '">' + l + '</span></div>';
+                return '<div style="flex:1;text-align:center"><div style="height:4px;border-radius:2px;background:' + ((done||cur)?'#22c55e':ic) + ';margin-bottom:4px"></div>' +
+                    '<span style="font-size:11px;color:' + (cur?'#22c55e':(isDark?'rgba(255,255,255,0.4)':'#94a3b8')) + ';font-weight:' + (cur?'700':'400') + '">' + l + '</span></div>';
             }).join('') + '</div>';
     }
 
@@ -76,53 +82,69 @@ window.__ahcOpenCreate = function(onDone) {
             }).join('') + '</div></div>' +
             '<div class="form-group"><label class="form-label">Subdomain</label>' +
             '<div style="display:flex"><input class="form-input" id="ahcc-sub" value="' + H.esc(st.sub) + '" placeholder="yoga-breathwork" maxlength="40" style="border-radius:8px 0 0 8px;flex:1" autocomplete="off">' +
-            '<span style="padding:10px 12px;background:var(--bg-hover,#f1f5f9);border:1px solid var(--border,#e2e8f0);border-left:0;border-radius:0 8px 8px 0;font-size:13px;color:var(--text-muted,#94a3b8);white-space:nowrap">.glulando.de</span></div>' +
+            '<span style="padding:10px 12px;background:var(--bg-hover,#f1f5f9);border:1px solid var(--border,#e2e8f0);border-left:0;border-radius:0 8px 8px 0;font-size:13px;color:var(--text-muted);white-space:nowrap">.glulando.de</span></div>' +
             '<div style="font-size:11px;color:#94a3b8;margin-top:4px">Nur Kleinbuchstaben, Zahlen und Bindestriche</div></div>';
 
-        /* ── Visibility Cards ── */
         h += '<div class="form-group"><label class="form-label">Sichtbarkeit</label>' +
             '<div style="display:flex;flex-direction:column;gap:8px">' +
             VIS_OPTS.map(function(v){
                 var sel = st.vis === v.key;
                 var border = sel ? '2px solid #22c55e' : '1px solid var(--border,#e2e8f0)';
-                var bg = sel ? 'rgba(34,197,94,0.06)' : 'transparent';
-                return '<div class="ahcc-vis" data-v="' + v.key + '" style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;border:' + border + ';background:' + bg + ';cursor:pointer;transition:all .15s">' +
+                return '<div class="ahcc-vis" data-v="' + v.key + '" style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;border:' + border + ';background:' + (sel?'rgba(34,197,94,0.06)':'transparent') + ';cursor:pointer;transition:all .15s">' +
                     '<span style="font-size:24px;flex-shrink:0">' + v.ico + '</span>' +
                     '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px;color:var(--text,#1e293b)">' + v.title + '</div>' +
-                    '<div style="font-size:12px;color:var(--text-muted,#64748b);margin-top:2px">' + v.desc + '</div></div>' +
+                    '<div style="font-size:12px;color:var(--text-muted);margin-top:2px">' + v.desc + '</div></div>' +
                     (sel ? '<svg style="width:20px;height:20px;flex-shrink:0;color:#22c55e" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>' : '<div style="width:20px;height:20px;border-radius:50%;border:2px solid var(--border,#d1d5db);flex-shrink:0"></div>') +
                     '</div>';
             }).join('') + '</div></div>';
+
+        /* v1.4: Payment-Felder wenn paid */
+        if (st.vis === 'paid') {
+            h += '<div style="padding:14px;border-radius:12px;border:1px solid #f59e0b44;background:#f59e0b0a;margin-bottom:8px">' +
+                '<div style="font-weight:700;font-size:13px;margin-bottom:10px">\uD83D\uDCB3 Zahlungs-Einstellungen</div>' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+                '<div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Preis (\u20AC)</label>' +
+                '<input class="form-input" id="ahcc-price" type="number" min="1" step="0.01" placeholder="z.B. 29.00" value="' + H.esc(st.price) + '" style="font-size:13px"></div>' +
+                '<div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Zahlungsart</label>' +
+                '<select class="form-select" id="ahcc-pay-type" style="font-size:13px">' +
+                '<option value="one_time"' + (st.paymentType==='one_time'?' selected':'') + '>Einmalig</option>' +
+                '<option value="recurring"' + (st.paymentType==='recurring'?' selected':'') + '>Abo (monatl.)</option></select></div></div>' +
+                '<div style="margin-top:10px"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Stripe Price ID <span style="font-weight:400;color:var(--text-muted)">(optional)</span></label>' +
+                '<input class="form-input" id="ahcc-stripe-id" placeholder="price_..." value="' + H.esc(st.stripePriceId) + '" style="font-size:13px"></div>' +
+                '<div style="margin-top:8px"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Digistore24 Produkt-ID <span style="font-weight:400;color:var(--text-muted)">(optional)</span></label>' +
+                '<input class="form-input" id="ahcc-ds-id" placeholder="z.B. 123456" value="' + H.esc(st.digistoreProductId) + '" style="font-size:13px"></div>' +
+                '<div style="font-size:11px;color:var(--text-muted);margin-top:8px">\uD83D\uDD11 Stripe/Digistore24 Keys hinterlegst du unter ' +
+                '<a href="/admin/settings#payment" data-link style="color:#f59e0b;font-weight:600">Einstellungen \u2192 Payment</a></div></div>';
+        }
 
         h += '<button class="btn btn-primary" id="ahcc-next1" style="width:100%;margin-top:8px">Weiter &rarr; Branding</button>';
         return h;
     }
 
     function step2() {
-        var h = '';
-        h += '<div class="form-group"><label class="form-label">Logo / Community-Bild</label>' +
+        var h = '<div class="form-group"><label class="form-label">Logo / Community-Bild</label>' +
             '<div style="display:flex;gap:14px;align-items:center">' +
             '<div id="ahcc-logo-box" style="width:80px;height:80px;border-radius:16px;background:var(--bg-hover,#f1f5f9);border:2px dashed var(--border,#e2e8f0);display:flex;align-items:center;justify-content:center;cursor:pointer;overflow:hidden;flex-shrink:0">' +
             (st.logoUrl ? '<img src="' + H.esc(st.logoUrl) + '" style="width:100%;height:100%;object-fit:cover">' : '<span style="font-size:28px;opacity:.4">&#x1F4F7;</span>') + '</div>' +
             '<div><label class="btn btn-secondary btn-sm" style="cursor:pointer">&#x1F4C1; Bild hochladen<input type="file" accept="image/*" id="ahcc-logo-file" style="display:none"></label>' +
-            '<div style="font-size:11px;color:var(--text-muted,#94a3b8);margin-top:4px">PNG, JPG &middot; max 2 MB</div></div></div></div>';
+            '<div style="font-size:11px;color:var(--text-muted);margin-top:4px">PNG, JPG &middot; max 2 MB</div></div></div></div>';
 
-        h += '<div class="form-group"><label class="form-label">Farbschema-Vorlage</label>' +
+        h += '<div class="form-group"><label class="form-label">Farbschema</label>' +
             '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">' + SCHEMES.map(function(s,i){
                 var sel = st.scheme === i;
                 return '<div class="ahcc-scheme" data-i="' + i + '" style="padding:12px 8px;border-radius:10px;text-align:center;cursor:pointer;border:' + (sel?'2px solid '+s.c[0]:'1px solid var(--border,#e2e8f0)') + ';background:' + (sel?s.c[0]+'18':'transparent') + '">' +
                     '<div style="display:flex;justify-content:center;gap:4px;margin-bottom:5px">' +
                     s.c.map(function(c){ return '<div style="width:18px;height:18px;border-radius:9px;background:'+c+'"></div>'; }).join('') +
-                    '</div><div style="font-size:11px;color:' + (sel?s.c[0]:'var(--text-muted,#94a3b8)') + '">' + s.name + '</div></div>';
+                    '</div><div style="font-size:11px;color:' + (sel?s.c[0]:'var(--text-muted)') + '">' + s.name + '</div></div>';
             }).join('') + '</div></div>';
 
         h += '<div class="form-group"><label class="form-label">Farben manuell</label>' +
             '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">' +
             [['Prim\u00E4r','pri'],['Sekund\u00E4r','sec'],['Akzent','acc']].map(function(p){
-                return '<div><div style="font-size:11px;color:var(--text-muted,#94a3b8);margin-bottom:4px">' + p[0] + '</div>' +
+                return '<div><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px">' + p[0] + '</div>' +
                     '<div style="display:flex;align-items:center;gap:6px;background:var(--bg-hover,#f1f5f9);border-radius:8px;padding:6px 8px;border:1px solid var(--border,#e2e8f0)">' +
                     '<input type="color" class="ahcc-color" data-key="' + p[1] + '" value="' + st[p[1]] + '" style="width:24px;height:24px;border:none;border-radius:6px;cursor:pointer;padding:0">' +
-                    '<span style="font-size:12px;font-family:monospace;color:var(--text-muted,#64748b)" id="ahcc-hex-' + p[1] + '">' + st[p[1]] + '</span></div></div>';
+                    '<span style="font-size:12px;font-family:monospace;color:var(--text-muted)" id="ahcc-hex-' + p[1] + '">' + st[p[1]] + '</span></div></div>';
             }).join('') + '</div></div>';
 
         h += '<div class="form-group"><label class="form-label">Live-Vorschau</label>' +
@@ -146,13 +168,32 @@ window.__ahcOpenCreate = function(onDone) {
 
     function step3() {
         var visLabel = {public:'\u00D6ffentlich',paid:'Kostenpflichtig',secret:'Geheim'}[st.vis]||st.vis;
-        return '<div style="text-align:center;padding:16px 0">' +
+        var h = '<div style="text-align:center;padding:16px 0">' +
             '<div style="font-size:48px;margin-bottom:12px">&#x1F389;</div>' +
             '<div style="font-size:18px;font-weight:800;margin-bottom:6px">Community erstellt!</div>' +
-            '<div style="font-size:14px;color:var(--text-muted,#64748b);margin-bottom:6px"><strong>' + H.esc(st.sub) + '.glulando.de</strong> ist live.</div>' +
-            '<div style="display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:600;background:rgba(34,197,94,0.1);color:#16a34a;margin-bottom:12px">' + visLabel + '</div>' +
-            '<div style="font-size:13px;color:var(--text-muted,#64748b);line-height:1.6;margin-bottom:16px">Die Sichtbarkeit kann sp\u00E4ter unter Einstellungen ge\u00E4ndert werden.<br>Die Subdomain bleibt dauerhaft bestehen.</div>' +
+            '<div style="font-size:14px;color:var(--text-muted);margin-bottom:6px"><strong>' + H.esc(st.sub) + '.glulando.de</strong> ist live.</div>' +
+            '<div style="display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:600;background:rgba(34,197,94,0.1);color:#16a34a;margin-bottom:12px">' + visLabel + '</div>';
+
+        /* v1.4: Payment-Info anzeigen */
+        if (st.vis === 'paid') {
+            var parts = [];
+            if (st.price) parts.push(parseFloat(st.price).toFixed(2) + ' \u20AC ' + (st.paymentType==='recurring'?'/ Monat':'einmalig'));
+            if (st.stripePriceId) parts.push('Stripe: ' + st.stripePriceId);
+            if (st.digistoreProductId) parts.push('Digistore: ' + st.digistoreProductId);
+            if (parts.length) {
+                h += '<div style="text-align:left;padding:10px 14px;border-radius:10px;background:#f59e0b0a;border:1px solid #f59e0b33;margin-bottom:12px;font-size:12px;line-height:1.7">' +
+                    '<div style="font-weight:700;margin-bottom:4px">\uD83D\uDCB3 Payment konfiguriert</div>' +
+                    parts.map(function(p){ return '<div>\u2022 ' + H.esc(p) + '</div>'; }).join('') + '</div>';
+            } else {
+                h += '<div style="padding:10px 14px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;margin-bottom:12px;font-size:12px;color:#b91c1c">' +
+                    '\u26A0\uFE0F Noch kein Preis / Produkt-ID hinterlegt. ' +
+                    'Konfiguriere unter <a href="/admin/settings#payment" data-link style="color:#b91c1c;font-weight:600">Einstellungen \u2192 Payment</a>.</div>';
+            }
+        }
+
+        h += '<div style="font-size:13px;color:var(--text-muted);line-height:1.6;margin-bottom:16px">Sichtbarkeit + Payment-Einstellungen k\u00F6nnen sp\u00E4ter ge\u00E4ndert werden.</div>' +
             '<button class="btn btn-primary" id="ahcc-done" style="width:100%">Los geht\'s &rarr;</button></div>';
+        return h;
     }
 
     function visibilityBadge(vis) {
@@ -167,9 +208,7 @@ window.__ahcOpenCreate = function(onDone) {
         if (st.step === 1) {
             var nameInp = document.getElementById('ahcc-name');
             var subInp  = document.getElementById('ahcc-sub');
-            nameInp?.addEventListener('input', function(){
-                if (!subInp._userEdited) subInp.value = toSlug(nameInp.value);
-            });
+            nameInp?.addEventListener('input', function(){ if (!subInp._userEdited) subInp.value = toSlug(nameInp.value); });
             subInp?.addEventListener('input', function(){
                 subInp._userEdited = subInp.value.length > 0;
                 var v = subInp.value.replace(/[^a-z0-9-]/g,'').replace(/-+/g,'-');
@@ -178,25 +217,31 @@ window.__ahcOpenCreate = function(onDone) {
             ov.querySelectorAll('.ahcc-em').forEach(function(b){
                 b.addEventListener('click', function(){
                     st.emoji = b.dataset.e;
-                    st.name  = document.getElementById('ahcc-name')?.value?.trim() || st.name;
-                    st.sub   = document.getElementById('ahcc-sub')?.value?.trim()  || st.sub;
+                    st.name = document.getElementById('ahcc-name')?.value?.trim() || st.name;
+                    st.sub = document.getElementById('ahcc-sub')?.value?.trim() || st.sub;
+                    if (st.vis === 'paid') savePaidFields();
                     render();
                 });
             });
             ov.querySelectorAll('.ahcc-vis').forEach(function(c){
                 c.addEventListener('click', function(){
+                    if (st.vis === 'paid') savePaidFields();
                     st.vis = c.dataset.v;
                     st.name = document.getElementById('ahcc-name')?.value?.trim() || st.name;
-                    st.sub  = document.getElementById('ahcc-sub')?.value?.trim()  || st.sub;
+                    st.sub = document.getElementById('ahcc-sub')?.value?.trim() || st.sub;
                     render();
                 });
             });
             document.getElementById('ahcc-next1')?.addEventListener('click', function(){
                 st.name = document.getElementById('ahcc-name')?.value?.trim() || '';
-                st.sub  = (document.getElementById('ahcc-sub')?.value?.trim() || '').toLowerCase();
+                st.sub = (document.getElementById('ahcc-sub')?.value?.trim() || '').toLowerCase();
+                if (st.vis === 'paid') savePaidFields();
                 if (!st.name) { Toast.error('Community-Name eingeben'); return; }
                 if (!st.sub || st.sub.length < 3) { Toast.error('Subdomain mind. 3 Zeichen'); return; }
                 if (!isValidSub(st.sub)) { Toast.error('Nur a-z, 0-9 und Bindestriche erlaubt'); return; }
+                if (st.vis === 'paid' && !st.price && !st.stripePriceId && !st.digistoreProductId) {
+                    Toast.error('Bitte Preis oder Produkt-ID angeben'); return;
+                }
                 st.step = 2; render();
             });
         }
@@ -231,11 +276,18 @@ window.__ahcOpenCreate = function(onDone) {
                 var btn = document.getElementById('ahcc-create');
                 btn.disabled = true; btn.textContent = 'Wird erstellt...';
                 try {
-                    var res = await API.post('/admin/communities', {
+                    var payload = {
                         name: st.name, subdomain: st.sub, emoji: st.emoji,
                         primary_color: st.pri, secondary_color: st.sec, accent_color: st.acc,
                         logo_url: st.logoUrl, visibility: st.vis
-                    });
+                    };
+                    if (st.vis === 'paid') {
+                        if (st.price) payload.join_price_eur = parseFloat(st.price);
+                        if (st.stripePriceId) payload.stripe_price_id = st.stripePriceId;
+                        if (st.digistoreProductId) payload.digistore_product_id = st.digistoreProductId;
+                        payload.payment_type = st.paymentType;
+                    }
+                    var res = await API.post('/admin/communities', payload);
                     if (res?.webapp_id || res?.id) { st.step = 3; render(); }
                     else { Toast.error(res?.message || 'Erstellen fehlgeschlagen'); btn.disabled = false; btn.textContent = 'Community erstellen \u2713'; }
                 } catch(e) { Toast.error(e?.message || 'Server-Fehler'); btn.disabled = false; btn.textContent = 'Community erstellen \u2713'; }
