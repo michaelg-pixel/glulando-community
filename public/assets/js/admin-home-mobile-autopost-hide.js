@@ -1,15 +1,15 @@
 /**
- * admin-home-mobile-autopost-hide.js v1.1
- * v1.1: Only hide injected widget above chat, keep #ask-autopost below chat
- * Hides #ap-home-widget on mobile, gives chat more height.
+ * admin-home-mobile-autopost-hide.js v2.0
+ * v2.0: Hide autopost widget on DESKTOP, show on mobile
+ * v1.1: Was mobile-hide, now inverted per request
  */
 (function(){
 if(document.getElementById('ahmah-css'))return;
 var s=document.createElement('style');s.id='ahmah-css';
 s.textContent=[
-'@media(max-width:768px){',
+'@media(min-width:769px){',
 ' #ap-home-widget{display:none!important}',
-' #ah-msgs{max-height:420px!important;min-height:280px!important}',
+' #ask-autopost{display:none!important}',
 '}'
 ].join('\n');
 document.head.appendChild(s);
