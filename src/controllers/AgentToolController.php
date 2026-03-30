@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Agent Tool Controller v2
- * KI-Analyse, Tool-CRUD, Prompt-Preview + Overview.
+ * glulando.de — Agent Tool Controller v2.1
+ * v2.1: FIX — $GLOBALS['webapp_id'] statt $user->webapp_id (SuperAdmin hatte webapp_id=null)
+ * v2.0: KI-Analyse, Tool-CRUD, Prompt-Preview + Overview.
  */
 
 namespace Glulando\Controllers;
@@ -25,8 +26,7 @@ class AgentToolController
      */
     public function analyze(array $params): void
     {
-        $user = $GLOBALS['auth_user'];
-        $webappId = $user->webapp_id;
+        $webappId = $GLOBALS['webapp_id'];
         $integrationId = (int)($params['id'] ?? 0);
 
         if (!$integrationId) {
@@ -59,8 +59,7 @@ class AgentToolController
      */
     public function tools(array $params): void
     {
-        $user = $GLOBALS['auth_user'];
-        $webappId = $user->webapp_id;
+        $webappId = $GLOBALS['webapp_id'];
         $integrationId = (int)($params['id'] ?? 0);
 
         $tools = $this->db->query(
@@ -81,8 +80,7 @@ class AgentToolController
      */
     public function overview(): void
     {
-        $user = $GLOBALS['auth_user'];
-        $webappId = $user->webapp_id;
+        $webappId = $GLOBALS['webapp_id'];
 
         $rows = $this->db->query(
             "SELECT at.id, at.tool_name, at.tool_description, at.trigger_condition,
@@ -97,7 +95,6 @@ class AgentToolController
             [$webappId]
         );
 
-        // Frontend-Format
         $tools = [];
         $agentStats = [];
         $total = count($rows);
@@ -111,7 +108,6 @@ class AgentToolController
                     $agentStats[$t] = ($agentStats[$t] ?? 0) + 1;
                 }
             }
-
             $tools[] = [
                 'id'              => (int)$r->id,
                 'tool_name'       => $r->tool_name,
@@ -138,8 +134,7 @@ class AgentToolController
      */
     public function updateTool(array $params): void
     {
-        $user = $GLOBALS['auth_user'];
-        $webappId = $user->webapp_id;
+        $webappId = $GLOBALS['webapp_id'];
         $toolId = (int)($params['id'] ?? 0);
         $input = json_decode(file_get_contents('php://input'), true) ?? [];
 
@@ -187,8 +182,7 @@ class AgentToolController
      */
     public function deleteTool(array $params): void
     {
-        $user = $GLOBALS['auth_user'];
-        $webappId = $user->webapp_id;
+        $webappId = $GLOBALS['webapp_id'];
         $toolId = (int)($params['id'] ?? 0);
 
         $deleted = $this->db->execute(
@@ -204,8 +198,7 @@ class AgentToolController
      */
     public function promptPreview(array $params): void
     {
-        $user = $GLOBALS['auth_user'];
-        $webappId = $user->webapp_id;
+        $webappId = $GLOBALS['webapp_id'];
         $agentType = $params['agentType'] ?? 'coach';
 
         $allowed = ['coach', 'content', 'sales', 'support', 'navigator'];
