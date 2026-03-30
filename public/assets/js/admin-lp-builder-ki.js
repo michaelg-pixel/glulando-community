@@ -1,5 +1,6 @@
 /**
- * glulando.de — Page Builder KI Features v2.2
+ * glulando.de — Page Builder KI Features v2.3
+ * v2.3: Fix — Spinner bleibt nach Textänderung hängen (alte Bar vor Refresh entfernen)
  * v2.2: Fix — KI-Updates setzen content.html UND content.text (Renderer priorisiert html)
  * v2.1: Text-Updates refreshen sofort Settings-Panel + Canvas (showElement nach updateElement)
  * v2.0: Copilot entfernt — pickVariant Bug fix (Index statt JSON.stringify)
@@ -29,8 +30,14 @@ function buildContentUpdate(newText) {
     return { text: newText };
 }
 
+/* v2.3: Alte KI-Bar entfernen damit injectTextBar frisch erstellt */
+function removeTextBar() {
+    var b = document.querySelector('.lpki-text-bar'); if (b) b.remove();
+}
+
 /* v2.1: Refresh Settings-Panel + _curEl nach KI-Update */
 function refreshAfterKiUpdate() {
+    removeTextBar();
     var d = LPBuilder.getData();
     var el = d.sections[_curSi] && d.sections[_curSi].columns[_curCi] && d.sections[_curSi].columns[_curCi].elements[_curEi];
     if (!el) return;
@@ -112,34 +119,40 @@ async function improveText(action) {
             return;
         }
     } catch(e) { Toast.error('KI-Fehler'); }
-    var b = document.querySelector('.lpki-text-bar'); if (b) b.remove();
+    removeTextBar();
     setTimeout(injectTextBar, 60);
 }
 
 function showVariants(variants) {
     _variants = variants;
+    removeTextBar();
     var old = document.getElementById('lpki-modal'); if (old) old.remove();
     var m = document.createElement('div'); m.id = 'lpki-modal';
     var cards = variants.map(function(v, i) {
         return '<button class="lpki-variant" onclick="LPKI.pickVariant(' + i + ')">' + esc(v) + '</button>';
     }).join('');
-    m.innerHTML = '<div class="lpki-overlay" onclick="document.getElementById(\'lpki-modal\').remove()"></div>'
+    m.innerHTML = '<div class="lpki-overlay" onclick="LPKI.closeVariants()"></div>'
         + '<div class="lpki-box">'
         + '<div class="lpki-box-title"><i class="fas fa-wand-magic-sparkles"></i> Variante w\u00e4hlen</div>'
         + cards
-        + '<button class="lpki-cancel" onclick="document.getElementById(\'lpki-modal\').remove()">Abbrechen</button>'
+        + '<button class="lpki-cancel" onclick="LPKI.closeVariants()">Abbrechen</button>'
         + '</div>';
     document.body.appendChild(m);
 }
 
+function closeVariants() {
+    var m = document.getElementById('lpki-modal'); if (m) m.remove();
+    setTimeout(injectTextBar, 60);
+}
+
 function pickVariant(idx) {
     var text = _variants[idx];
+    var m = document.getElementById('lpki-modal'); if (m) m.remove();
     if (_curEl && text !== undefined) {
         LPBuilder.updateElement(_curSi, _curCi, _curEi, { content: buildContentUpdate(text) });
         refreshAfterKiUpdate();
         Toast.success('Variante \u00fcbernommen!');
     }
-    var m = document.getElementById('lpki-modal'); if (m) m.remove();
 }
 
 // ─── Feature 3: Conversion-Analyse ─────────────────────────────────────────
@@ -204,5 +217,5 @@ function injectStyles() {
     document.head.appendChild(s);
 }
 
-window.LPKI = { improveText: improveText, pickVariant: pickVariant };
+window.LPKI = { improveText: improveText, pickVariant: pickVariant, closeVariants: closeVariants };
 })();
