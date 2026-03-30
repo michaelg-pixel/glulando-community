@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Chat Controller v5.2
+ * glulando.de — Chat Controller v5.3
+ * v5.3: + Kurs-Transkript-Suche — KI durchsucht automatisch Kursinhalte
+ *        wenn der User nach Themen in Kursen fragt
  * v5.2: deleteMessage, korrekte Member-Credit-Info, Credit-Low Action-Hint
  * v5.1: no_save = no credit charge (fuer Nudges + interne Anfragen)
  */
@@ -16,6 +18,8 @@ use Glulando\Services\RagService;
 use Glulando\Services\MemberVslHandler;
 use Glulando\Services\ChatActionMiddleware;
 use Glulando\Services\IntentService;
+use Glulando\Services\BubbleIntentRouter;
+use Glulando\Services\CourseTranscriptSearchService;
 
 class ChatController
 {
@@ -135,6 +139,50 @@ class ChatController
             }
         }
 
+        /* ═══════════════════════════════════════════════════════
+         * v5.3: KURS-TRANSKRIPT-SUCHE
+         * Erkennt automatisch wenn der User nach Kursinhalten fragt
+         * und durchsucht die Transkripte aller Kurse.
+         * ═══════════════════════════════════════════════════════ */
+        $courseSearchUsed = false;
+        if (!empty($userMessage)) {
+            try {
+                $intentResult = BubbleIntentRouter::detect($userMessage);
+                if ($intentResult['intent'] === 'course_search') {
+                    $searchService = new CourseTranscriptSearchService();
+                    $searchResults = $searchService->search((int) $webapp->id, $userMessage, null, 5);
+
+                    if (!empty($searchResults)) {
+                        $courseSearchUsed = true;
+                        $searchBlock = "KURS-INHALTSSUCHE — Treffer fuer die Frage des Users:\n\n";
+                        foreach ($searchResults as $i => $r) {
+                            $searchBlock .= ($i + 1) . ". 📹 **{$r['module_title']}, {$r['lesson_title']}** (Kurs: {$r['course_title']})\n";
+                            $searchBlock .= "   Timestamp: **{$r['timestamp_display']}** ({$r['timestamp_seconds']} Sekunden)\n";
+                            $searchBlock .= "   Deep-Link: {$r['deep_link']}\n";
+                            $searchBlock .= "   Kontext: \"{$r['snippet']}\"\n\n";
+                        }
+                        $searchBlock .= "ANWEISUNG: Prasentiere die Treffer dem User in einer schoenen, uebersichtlichen Form.\n";
+                        $searchBlock .= "Format pro Treffer:\n";
+                        $searchBlock .= "📹 **Modul X — Lektion Y** · ab **MM:SS**\n";
+                        $searchBlock .= "> Kurzes Zitat aus dem Snippet\n";
+                        $searchBlock .= "[▶️ Video ab dieser Stelle ansehen](deep_link)\n\n";
+                        $searchBlock .= "Kommentiere die Ergebnisse kurz und hilf dem User, die relevanteste Stelle zu finden.\n";
+                        $searchBlock .= "Wenn nur ein Treffer: sei direkt. Wenn mehrere: empfiehl die beste Stelle zuerst.";
+
+                        $systemPrompt .= "\n\n---\n\n" . $searchBlock;
+                    } else {
+                        // Kein Treffer — KI soll dem User das sagen
+                        $systemPrompt .= "\n\n---\n\nKURS-INHALTSSUCHE: Der User fragt nach einem Thema in den Kursen. "
+                            . "Es wurden KEINE Treffer in den Transkripten gefunden. "
+                            . "Sage dem User freundlich, dass dieses Thema in den aktuellen Kursen nicht behandelt wird. "
+                            . "Biete an, selbst zum Thema zu helfen.";
+                    }
+                }
+            } catch (\Exception $e) {
+                error_log("ChatController CourseSearch Error: " . $e->getMessage());
+            }
+        }
+
         $history = $this->ai->getChatHistory($webapp->id, $user->sub, $agentKey, self::HISTORY_LIMIT);
         $aiUserMsg = $userMessage;
         if ($imageUrl) {
@@ -200,6 +248,7 @@ class ChatController
             'model'    => $aiResponse['model'],
             'tokens'   => $aiResponse['tokens_used'],
             'rag_used' => $ragUsed,
+            'course_search_used' => $courseSearchUsed,
             'credits'  => ['used' => $cost, 'balance' => $newBalance],
         ];
 
@@ -347,7 +396,6 @@ class ChatController
             } catch (\Throwable $e) {}
         }
 
-        /* v5.2: Korrekte Member-Credit-Info */
         $balance = $this->credits->getBalance($user->sub, $webapp->id);
         $chatCost = $this->credits->getCost('chat_message');
         $proCost = $this->credits->getCost('chat_message_pro');
