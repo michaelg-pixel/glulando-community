@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Community List Controller v1.8
+ * glulando — Community List Controller v1.9
+ * v1.9: + visibility (public/paid/secret) in create(), updateVisibility()
  * v1.8: + delete() — Soft-Delete mit Sicherheitsprüfungen
  * v1.7: member_count includes active fake members
  * v1.6: + switchContext()
@@ -32,6 +33,18 @@ class CommunityListController
         return 0;
     }
 
+    /**
+     * Derive is_discoverable + join_type from visibility enum
+     */
+    private function visibilityFields(string $visibility): array
+    {
+        return match ($visibility) {
+            'paid'   => ['is_discoverable' => 1, 'join_type' => 'paid'],
+            'secret' => ['is_discoverable' => 0, 'join_type' => 'invite'],
+            default  => ['is_discoverable' => 1, 'join_type' => 'free'],
+        };
+    }
+
     public function switchContext(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -59,13 +72,13 @@ class CommunityListController
 
         try {
             if ($role === 'superadmin') {
-                $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status FROM webapps WHERE status = 'active' ORDER BY id ASC");
+                $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility FROM webapps WHERE status = 'active' ORDER BY id ASC");
             } elseif ($userId) {
-                $communities = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.primary_color, w.secondary_color, w.accent_color, w.status FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' ORDER BY w.id ASC", [$userId]);
+                $communities = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.primary_color, w.secondary_color, w.accent_color, w.status, w.visibility FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' ORDER BY w.id ASC", [$userId]);
                 if (empty($communities)) {
                     $tenantId = is_object($user) ? (int)($user->tenant_id ?? 0) : 0;
                     if ($tenantId) {
-                        $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status FROM webapps WHERE tenant_id = ? ORDER BY id ASC", [$tenantId]);
+                        $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility FROM webapps WHERE tenant_id = ? ORDER BY id ASC", [$tenantId]);
                         foreach ($communities as $c) { $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $c->id]); }
                     }
                 }
@@ -102,14 +115,44 @@ class CommunityListController
         if (strlen($subdomain) < 3) { Response::error('Subdomain min. 3 Zeichen.', 422); return; }
         $exists = $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain]);
         if ($exists) { Response::error('Subdomain vergeben.', 409); return; }
+
+        $visibility = in_array($d['visibility'] ?? '', ['public','paid','secret']) ? $d['visibility'] : 'public';
+        $vf = $this->visibilityFields($visibility);
+
         try {
             $tenantId = $this->db->insert("INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, created_at) VALUES (?, ?, ?, 'active', 'starter', NOW())", [$userId, $name, $subdomain]);
-            $webappId = $this->db->insert("INSERT INTO webapps (tenant_id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())", [$tenantId, $name, trim($d['emoji'] ?? '') ?: null, $subdomain, $d['logo_url'] ?? null, $d['primary_color'] ?? '#0d9488', $d['secondary_color'] ?? '#64748b', $d['accent_color'] ?? '#f59e0b']);
+            $webappId = $this->db->insert(
+                "INSERT INTO webapps (tenant_id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, visibility, is_discoverable, join_type, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())",
+                [$tenantId, $name, trim($d['emoji'] ?? '') ?: null, $subdomain, $d['logo_url'] ?? null, $d['primary_color'] ?? '#0d9488', $d['secondary_color'] ?? '#64748b', $d['accent_color'] ?? '#f59e0b', $visibility, $vf['is_discoverable'], $vf['join_type']]
+            );
             $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $webappId]);
             $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
             $this->db->execute("UPDATE users SET active_webapp_id = ? WHERE id = ?", [$webappId, $userId]);
-            Response::success(['webapp_id' => $webappId, 'subdomain' => $subdomain . '.glulando.de'], 'Community erstellt!', 201);
+            Response::success(['webapp_id' => $webappId, 'subdomain' => $subdomain . '.glulando.de', 'visibility' => $visibility], 'Community erstellt!', 201);
         } catch (\Throwable $e) { Response::error('Fehler: ' . $e->getMessage(), 500); }
+    }
+
+    public function updateVisibility(array $params = []): void
+    {
+        $userId = $this->getUserId();
+        if (!$userId) { Response::error('Auth-Problem.', 401); return; }
+        $id = (int)($params['id'] ?? 0);
+        if (!$id) { Response::error('ID fehlt.', 422); return; }
+
+        $user = $GLOBALS['auth_user'] ?? null;
+        $role = is_object($user) ? ($user->role ?? '') : '';
+        if ($role !== 'superadmin') {
+            $access = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'", [$userId, $id]);
+            if (!$access) { Response::error('Kein Zugriff.', 403); return; }
+        }
+
+        $d = json_decode(file_get_contents('php://input'), true) ?: [];
+        $visibility = in_array($d['visibility'] ?? '', ['public','paid','secret']) ? $d['visibility'] : null;
+        if (!$visibility) { Response::error('Ung\u00fcltige Visibility.', 422); return; }
+
+        $vf = $this->visibilityFields($visibility);
+        $this->db->execute("UPDATE webapps SET visibility = ?, is_discoverable = ?, join_type = ? WHERE id = ?", [$visibility, $vf['is_discoverable'], $vf['join_type'], $id]);
+        Response::success(['visibility' => $visibility], 'Sichtbarkeit aktualisiert.');
     }
 
     public function detail(array $params = []): void
@@ -131,50 +174,29 @@ class CommunityListController
         $user = $GLOBALS['auth_user'] ?? null;
         $role = is_object($user) ? ($user->role ?? '') : '';
 
-        // Prüfen ob Community existiert
         $webapp = $this->db->queryOne("SELECT id, name, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$id]);
         if (!$webapp) { Response::error('Community nicht gefunden.', 404); return; }
 
-        // Zugriffsprüfung (nur Moderator oder SuperAdmin)
         if ($role !== 'superadmin') {
-            $access = $this->db->queryOne(
-                "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'",
-                [$userId, $id]
-            );
+            $access = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'", [$userId, $id]);
             if (!$access) { Response::error('Kein Zugriff.', 403); return; }
         }
 
-        // Sicherheit: mind. 1 Community muss verbleiben
-        $remaining = $this->db->queryOne(
-            "SELECT COUNT(*) as cnt FROM webapps w
-             JOIN user_community_memberships ucm ON ucm.webapp_id = w.id
-             WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active'",
-            [$userId]
-        );
+        $remaining = $this->db->queryOne("SELECT COUNT(*) as cnt FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active'", [$userId]);
         if ($role !== 'superadmin' && (int)($remaining->cnt ?? 0) <= 1) {
-            Response::error('Die letzte Community kann nicht gelöscht werden.', 422);
+            Response::error('Die letzte Community kann nicht gel\u00f6scht werden.', 422);
             return;
         }
 
         try {
-            // Soft-Delete: status = 'deleted'
             $this->db->execute("UPDATE webapps SET status = 'deleted', updated_at = NOW() WHERE id = ?", [$id]);
-
-            // Wenn aktive Community gelöscht → auf andere umschalten
             $u = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$userId]);
             if ((int)($u->active_webapp_id ?? 0) === $id) {
-                $other = $this->db->queryOne(
-                    "SELECT w.id FROM webapps w
-                     JOIN user_community_memberships ucm ON ucm.webapp_id = w.id
-                     WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active' AND w.id != ?
-                     LIMIT 1",
-                    [$userId, $id]
-                );
+                $other = $this->db->queryOne("SELECT w.id FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active' AND w.id != ? LIMIT 1", [$userId, $id]);
                 if ($other) {
                     $this->db->execute("UPDATE users SET active_webapp_id = ? WHERE id = ?", [$other->id, $userId]);
                 }
             }
-
             Response::success(['deleted_id' => $id], 'Community "' . $webapp->name . '" wurde entfernt.');
         } catch (\Throwable $e) {
             Response::error('Fehler: ' . $e->getMessage(), 500);
