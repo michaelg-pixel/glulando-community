@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Member Routes v6.3 (Auth Required)
+ * glulando — Member Routes v6.4 (Auth Required)
+ * v6.4: + POST /courses/search-content (Transkript-Suche)
  * v6.3: + lesson-chat persistence (GET/POST/DELETE)
- * v6.2: + GET /members/search
  */
 
 use Glulando\Controllers\AuthController;
@@ -23,6 +23,7 @@ use Glulando\Controllers\LikeController;
 use Glulando\Controllers\CreditController;
 use Glulando\Controllers\NotificationController;
 use Glulando\Controllers\CourseController;
+use Glulando\Controllers\CourseSearchController;
 use Glulando\Controllers\WebinarController;
 use Glulando\Controllers\VslController;
 use Glulando\Controllers\MemberVslController;
@@ -154,7 +155,6 @@ return function ($router) {
         $r->delete('/comments/{id}', [CommentController::class, 'delete']);
         $r->post('/community/improve-text', [CommunityAiController::class, 'improveText']);
         $r->post('/community/ai-reply/{commentId}', [CommunityAiController::class, 'replyToComment']);
-        // v6.3: Lesson-Chat Persistenz
         $r->get('/lesson-chat/{videoId}', [LessonChatController::class, 'history']);
         $r->post('/lesson-chat', [LessonChatController::class, 'store']);
         $r->delete('/lesson-chat/{videoId}', [LessonChatController::class, 'clear']);
@@ -188,6 +188,8 @@ return function ($router) {
         $r->get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
         $r->get('/courses', [CourseController::class, 'index']);
         $r->get('/courses/my/progress', [CourseController::class, 'myProgress']);
+        // v6.4: Transkript-Suche
+        $r->post('/courses/search-content', [CourseSearchController::class, 'searchContent']);
         $r->get('/courses/{id}', [CourseController::class, 'show']);
         $r->post('/courses/{id}/progress', [CourseController::class, 'saveProgress']);
         $r->post('/courses/{id}/complete', [CourseController::class, 'completeVideo']);
