@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Community List Controller v2.0
+ * glulando — Community List Controller v2.1
+ * v2.1: FIX — list() filtert jetzt auch für Admins nach status='active'
  * v2.0: + Payment-Felder in create() (join_price_eur, stripe_price_id, digistore_product_id, payment_type)
  * v1.9: + visibility (public/paid/secret) in create(), updateVisibility()
  * v1.8: + delete() — Soft-Delete mit Sicherheitsprüfungen
@@ -72,11 +73,13 @@ class CommunityListController
             if ($role === 'superadmin') {
                 $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type FROM webapps WHERE status = 'active' ORDER BY id ASC");
             } elseif ($userId) {
-                $communities = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.primary_color, w.secondary_color, w.accent_color, w.status, w.visibility, w.join_price_eur, w.stripe_price_id, w.digistore_product_id, w.payment_type FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' ORDER BY w.id ASC", [$userId]);
+                // v2.1 FIX: + AND w.status = 'active' — gelöschte Communities nicht mehr anzeigen
+                $communities = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.primary_color, w.secondary_color, w.accent_color, w.status, w.visibility, w.join_price_eur, w.stripe_price_id, w.digistore_product_id, w.payment_type FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active' ORDER BY w.id ASC", [$userId]);
                 if (empty($communities)) {
                     $tenantId = is_object($user) ? (int)($user->tenant_id ?? 0) : 0;
                     if ($tenantId) {
-                        $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type FROM webapps WHERE tenant_id = ? ORDER BY id ASC", [$tenantId]);
+                        // v2.1 FIX: + AND status = 'active' im Tenant-Fallback
+                        $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type FROM webapps WHERE tenant_id = ? AND status = 'active' ORDER BY id ASC", [$tenantId]);
                         foreach ($communities as $c) { $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $c->id]); }
                     }
                 }
@@ -120,7 +123,6 @@ class CommunityListController
         $visibility = in_array($d['visibility'] ?? '', ['public','paid','secret']) ? $d['visibility'] : 'public';
         $vf = $this->visibilityFields($visibility);
 
-        // v2.0: Payment-Felder
         $joinPrice = null;
         $stripePriceId = null;
         $digistoreProductId = null;
@@ -180,7 +182,6 @@ class CommunityListController
 
         $vf = $this->visibilityFields($visibility);
 
-        // v2.0: Payment-Felder auch beim Visibility-Update
         $updates = "visibility = ?, is_discoverable = ?, join_type = ?";
         $params_arr = [$visibility, $vf['is_discoverable'], $vf['join_type']];
 
