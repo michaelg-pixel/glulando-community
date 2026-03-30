@@ -1,6 +1,7 @@
 <?php
 /**
  * glulando.de — KundenAdmin Controller
+ * UPDATE 30.03.2026: Security — Mailjet keys nur fuer SuperAdmin aenderbar
  * UPDATE 30.03.2026: FIX testEmailSettings — ENV-Key-Fallback bei DB-Key 401
  * UPDATE 28.03.2026: BUG-1 purchase_30d + BUG-3 queryOne statt query
  * UPDATE 20.03.2026: Autoresponder + Quentn, CleverReach, Mailgun, rapidmail
@@ -46,10 +47,11 @@ class CustomerAdminController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * BUG-1 FIX: purchase_30d hinzugefuegt (echte Kaufmenge, nicht usage)
-     * BUG-3 FIX: queryOne() statt query()[0] fuer Single-Row-Queries
-     */
+    private function isSuperAdmin(): bool
+    {
+        return ($GLOBALS['auth_user']->role ?? '') === 'superadmin';
+    }
+
     public function dashboard(): void
     {
         $webappId = $GLOBALS['webapp_id'];
@@ -74,7 +76,6 @@ class CustomerAdminController
         $creditUsage30d = $this->db->queryOne("SELECT COALESCE(SUM(ABS(amount)), 0) as used FROM credit_transactions WHERE webapp_id = ? AND type = 'usage' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)", [$webappId]);
         $chatMessages24h = $this->db->queryOne("SELECT COUNT(*) as cnt FROM chat_messages WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)", [$webappId]);
 
-        // BUG-1 FIX: Echte Kauf-Credits fuer Umsatzberechnung
         $creditPurchase30d = $this->db->queryOne(
             "SELECT COALESCE(SUM(ABS(amount)), 0) as purchased
              FROM credit_transactions
@@ -206,6 +207,8 @@ class CustomerAdminController
     {
         $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
         $enc = EncryptionService::getInstance();
+        // Mailjet keys are platform-level — only SuperAdmin can change
+        if (!$this->isSuperAdmin()) { unset($data['mailjet_api_key'], $data['mailjet_api_secret']); }
         $allAllowed = array_merge(self::ENCRYPTED_FIELDS, self::PLAIN_FIELDS);
         $updates = []; $params = [];
         foreach ($data as $key => $value) {
@@ -347,16 +350,25 @@ class CustomerAdminController
         $config = $this->db->queryOne("SELECT email_provider, email_api_key, email_api_url, email_list_id, mailjet_api_key, mailjet_api_secret FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         $templates = $this->db->query("SELECT * FROM email_templates WHERE webapp_id = ? ORDER BY type ASC", [$webappId]);
         $tenant = $this->db->queryOne("SELECT name FROM tenants WHERE id = ?", [$GLOBALS['tenant_id']]);
-        // Check DB keys OR ENV keys
         $mjKeyDecrypted = $config ? $enc->decryptSafe($config->mailjet_api_key ?? '') : null;
         $envConfigured = !empty(getenv('MAILJET_API_KEY')) && !empty(getenv('MAILJET_API_SECRET'));
         Response::success(['email_settings' => ['sender_name' => $tenant->name ?? '', 'sender_email' => getenv('MAIL_FROM_EMAIL') ?: 'noreply@glulando.de', 'mailjet_configured' => !empty($mjKeyDecrypted) || $envConfigured, 'provider' => $config->email_provider ?? 'mailjet'], 'templates' => $templates]);
     }
 
+    /**
+     * SECURITY: Mailjet keys nur fuer SuperAdmin aenderbar.
+     * Admins duerfen nur sender_name aendern.
+     */
     public function updateEmailSettings(): void
     {
         $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
         $enc = EncryptionService::getInstance();
+
+        // Admins duerfen nur sender_name aendern — Mailjet-Keys sind Plattform-Level
+        if (!$this->isSuperAdmin()) {
+            unset($data['mailjet_api_key'], $data['mailjet_secret_key'], $data['sender_email']);
+        }
+
         if (!empty($data['sender_name'])) { $this->db->query("UPDATE tenants SET name = ? WHERE id = ?", [$data['sender_name'], $GLOBALS['tenant_id']]); }
         $this->db->query("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
         $updates = []; $params = [];
@@ -366,16 +378,11 @@ class CustomerAdminController
         Response::success(['message' => 'E-Mail-Einstellungen gespeichert.']);
     }
 
-    /**
-     * FIX 30.03.2026: ENV-Fallback bei DB-Key-401
-     * Prioritaet: DB-Keys → ENV-Keys → Fehler
-     */
     public function testEmailSettings(): void
     {
         $webappId = $GLOBALS['webapp_id']; $authUser = $GLOBALS['auth_user'] ?? null;
         $enc = EncryptionService::getInstance();
 
-        // Resolve Mailjet credentials: DB first, then ENV fallback
         $mjKey = ''; $mjSecret = ''; $source = '';
         $config = $this->db->queryOne("SELECT mailjet_api_key, mailjet_api_secret FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         if ($config) {
@@ -388,7 +395,7 @@ class CustomerAdminController
             $mjSecret = getenv('MAILJET_API_SECRET') ?: '';
             $source = 'env';
         }
-        if (empty($mjKey) || empty($mjSecret)) { Response::error('Mailjet nicht konfiguriert (weder DB noch .env).', 422); return; }
+        if (empty($mjKey) || empty($mjSecret)) { Response::error('Mailjet nicht konfiguriert.', 422); return; }
 
         $user = $this->db->queryOne("SELECT email, first_name, name FROM users WHERE id = ?", [$authUser->sub ?? 0]);
         $toEmail = $user->email ?? ''; $toName = $user->first_name ?? $user->name ?? 'Admin';
@@ -396,7 +403,6 @@ class CustomerAdminController
 
         $result = $this->doMailjetSend($mjKey, $mjSecret, $toEmail, $toName);
 
-        // DB keys failed → try ENV fallback
         if (!$result['ok'] && $source === 'db') {
             $envKey = getenv('MAILJET_API_KEY') ?: '';
             $envSecret = getenv('MAILJET_API_SECRET') ?: '';
@@ -407,14 +413,13 @@ class CustomerAdminController
         }
 
         if ($result['ok']) {
-            $hint = $source === 'env_fallback' ? ' (Plattform-Keys genutzt — gespeicherte Keys ungueltig, bitte neu eingeben)' : '';
+            $hint = $source === 'env_fallback' ? ' (Plattform-Keys genutzt)' : '';
             Response::success(['success' => true, 'message' => "Test-Mail an {$toEmail} gesendet!{$hint}"]);
         } else {
             Response::error("E-Mail-Versand fehlgeschlagen: {$result['error']}", 500);
         }
     }
 
-    /** Mailjet v3.1 Send — returns ['ok' => bool, 'error' => string] */
     private function doMailjetSend(string $key, string $secret, string $toEmail, string $toName): array
     {
         $payload = json_encode(['Messages' => [['From' => ['Email' => getenv('MAIL_FROM_EMAIL') ?: 'noreply@glulando.de', 'Name' => getenv('MAIL_FROM_NAME') ?: 'glulando'], 'To' => [['Email' => $toEmail, 'Name' => $toName]], 'Subject' => 'Test-Mail von glulando', 'HTMLPart' => '<h3>E-Mail-Zustellung funktioniert!</h3><p>Diese Test-Mail wurde erfolgreich ueber Mailjet versendet.</p><p style="color:#6B7280;font-size:13px;">glulando.de - ' . date('d.m.Y H:i') . '</p>']]]);
