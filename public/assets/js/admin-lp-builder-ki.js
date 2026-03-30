@@ -1,5 +1,6 @@
 /**
- * glulando.de — Page Builder KI Features v2.0
+ * glulando.de — Page Builder KI Features v2.1
+ * v2.1: Text-Updates refreshen sofort Settings-Panel + Canvas (showElement nach updateElement)
  * v2.0: Copilot entfernt — pickVariant Bug fix (Index statt JSON.stringify)
  * v1.0: Section befüllen, Text verbessern, Conversion-Analyse, Copilot
  */
@@ -10,7 +11,7 @@ var _ready = setInterval(function() {
 }, 300);
 
 var _curEl = null, _curSi = 0, _curCi = 0, _curEi = 0;
-var _variants = []; // v2.0: Varianten global speichern — kein JSON.stringify im onclick
+var _variants = [];
 
 function initKI() {
     var orig = LPBuilder.render;
@@ -19,14 +20,23 @@ function initKI() {
     setInterval(function() { if (window.LPBuilderSettings && !LPBuilderSettings._kiHooked) hookSettings(); }, 400);
 }
 
-// ─── Feature 1: Section befüllen ────────────────────────────────────────────
+/* v2.1: Refresh Settings-Panel + _curEl nach KI-Update */
+function refreshAfterKiUpdate() {
+    var d = LPBuilder.getData();
+    var el = d.sections[_curSi] && d.sections[_curSi].columns[_curCi] && d.sections[_curSi].columns[_curCi].elements[_curEi];
+    if (!el) return;
+    _curEl = el;
+    if (window.LPBuilderSettings) LPBuilderSettings.showElement(el, _curSi, _curCi, _curEi);
+}
+
+// ─── Feature 1: Section bef\u00fcllen ────────────────────────────────────────────
 function injectSecBtns() {
     document.querySelectorAll('.b-section').forEach(function(sec) {
         var bar = sec.querySelector('.b-sec-actions');
         if (!bar || bar.querySelector('.b-ki-sec')) return;
         var si = +sec.dataset.idx;
         var btn = document.createElement('button');
-        btn.className = 'b-ki-sec'; btn.title = 'Mit KI befüllen';
+        btn.className = 'b-ki-sec'; btn.title = 'Mit KI bef\u00fcllen';
         btn.innerHTML = '<i class="fas fa-wand-magic-sparkles"></i>';
         btn.onclick = function(e) { e.stopPropagation(); fillSection(si, btn); };
         bar.insertBefore(btn, bar.firstChild);
@@ -46,9 +56,9 @@ async function fillSection(si, btn) {
         });
         if (r && r.section && r.section.columns) {
             d.sections[si] = Object.assign({}, d.sections[si], { columns: r.section.columns });
-            LPBuilder.setData(d); Toast.success('Section befüllt!');
+            LPBuilder.setData(d); Toast.success('Section bef\u00fcllt!');
         }
-    } catch(e) { Toast.error('KI-Fehler beim Befüllen'); }
+    } catch(e) { Toast.error('KI-Fehler beim Bef\u00fcllen'); }
     if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-wand-magic-sparkles"></i>'; }
 }
 
@@ -85,20 +95,19 @@ async function improveText(action) {
     var btns = document.querySelector('.lpki-btns'); if (btns) btns.innerHTML = '<i class="fas fa-spinner fa-spin" style="color:#8b5cf6"></i>';
     try {
         var r = await API.post('/admin/lp-builder/ki-improve-text', { text: text, action: action });
-        if (action === 'variants' && r.variants) { showVariants(r.variants); }
-        else if (r.text) {
+        if (action === 'variants' && r.variants) { showVariants(r.variants); return; }
+        if (r.text) {
             LPBuilder.updateElement(_curSi, _curCi, _curEi, { content: { text: r.text } });
+            refreshAfterKiUpdate();
             Toast.success('Text aktualisiert!');
+            return;
         }
     } catch(e) { Toast.error('KI-Fehler'); }
-    // Bar neu aufbauen nach Antwort
-    setTimeout(function() {
-        var b = document.querySelector('.lpki-btns');
-        if (b && !b.querySelector('button')) injectTextBar();
-    }, 100);
+    // Fallback: Bar neu aufbauen falls kein success
+    var b = document.querySelector('.lpki-text-bar'); if (b) b.remove();
+    setTimeout(injectTextBar, 60);
 }
 
-// v2.0: Varianten per Index referenzieren — kein JSON.stringify im onclick
 function showVariants(variants) {
     _variants = variants;
     var old = document.getElementById('lpki-modal'); if (old) old.remove();
@@ -115,11 +124,11 @@ function showVariants(variants) {
     document.body.appendChild(m);
 }
 
-// v2.0: empfängt Index — kein Parsing-Problem mit Sonderzeichen
 function pickVariant(idx) {
     var text = _variants[idx];
     if (_curEl && text !== undefined) {
         LPBuilder.updateElement(_curSi, _curCi, _curEi, { content: { text: text } });
+        refreshAfterKiUpdate();
         Toast.success('Variante \u00fcbernommen!');
     }
     var m = document.getElementById('lpki-modal'); if (m) m.remove();
@@ -158,8 +167,8 @@ function getAnalysisPanel() {
 
 function renderAnalysis(a, panel) {
     var c = a.score >= 75 ? '#16a34a' : a.score >= 50 ? '#d97706' : '#dc2626';
-    var sev = { high: '🔴', medium: '🟡', low: '🟢' };
-    var h = '<div class="lpki-score"><span style="font-size:48px;font-weight:800;color:' + c + '">' + (a.score || '–') + '</span><span style="font-size:13px;color:#9ca3af;margin-left:4px">/ 100</span></div>'
+    var sev = { high: '\ud83d\udd34', medium: '\ud83d\udfe1', low: '\ud83d\udfe2' };
+    var h = '<div class="lpki-score"><span style="font-size:48px;font-weight:800;color:' + c + '">' + (a.score || '\u2013') + '</span><span style="font-size:13px;color:#9ca3af;margin-left:4px">/ 100</span></div>'
         + '<p class="lpki-summary">' + (a.summary || '') + '</p>';
     if (a.strengths && a.strengths.length) { h += '<div class="lpki-cat">St\u00e4rken</div>'; a.strengths.forEach(function(s) { h += '<div class="lpki-item lpki-good">\u2713 ' + s + '</div>'; }); }
     if (a.issues && a.issues.length) { h += '<div class="lpki-cat">Verbesserungen</div>'; a.issues.forEach(function(i) { h += '<div class="lpki-item lpki-issue"><span>' + (sev[i.severity] || '\u26aa') + '</span><div><strong>' + i.title + '</strong><p>' + i.fix + '</p></div></div>'; }); }
