@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Hub Controller v1.6
+ * glulando — Hub Controller v1.7
+ * v1.7: secret community isolation — members in secret communities
+ *       only see that one community, discover is empty for them
  * v1.6: member_count includes active fake members
  * v1.5: channels() accepts ?webapp_id= for multi-community filtering
  */
@@ -39,6 +41,17 @@ class HubController
             }
         }
         return (int)($GLOBALS['webapp_id'] ?? 0);
+    }
+
+    /**
+     * Check if user is currently in a secret community
+     */
+    private function isInSecretCommunity(int $userId): bool
+    {
+        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+        if (!$wid) return false;
+        $wa = $this->db->queryOne("SELECT visibility FROM webapps WHERE id = ?", [$wid]);
+        return ($wa && ($wa->visibility ?? 'public') === 'secret');
     }
 
     public function channels(array $params = []): void
@@ -109,25 +122,43 @@ class HubController
     }
 
     /**
-     * v1.6: member_count = real members + active fake members
+     * v1.7: If member is in a secret community, only return that one
      */
     public function communities(array $params = []): void
     {
         $userId = $this->getUserId();
         if (!$userId) { Response::error('Nicht autorisiert', 401); return; }
 
-        $coms = $this->db->query(
-            "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
-                    w.primary_color, w.niche, w.description, w.cover_image_url,
-                    ucm.role as membership_role, ucm.pinned, ucm.muted, ucm.joined_at, ucm.last_seen_at,
-                    w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members fcm WHERE fcm.webapp_id = w.id AND fcm.is_active = 1), 0) as member_count,
-                    0 as online_count
-             FROM user_community_memberships ucm
-             JOIN webapps w ON w.id = ucm.webapp_id
-             WHERE ucm.user_id = ? AND w.status = 'active'
-             ORDER BY ucm.pinned DESC, ucm.joined_at DESC",
-            [$userId]
-        );
+        $isSecret = $this->isInSecretCommunity($userId);
+        $currentWid = (int)($GLOBALS['webapp_id'] ?? 0);
+
+        if ($isSecret && $currentWid) {
+            // Secret mode: only show the current community
+            $coms = $this->db->query(
+                "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
+                        w.primary_color, w.niche, w.description, w.cover_image_url,
+                        ucm.role as membership_role, ucm.pinned, ucm.muted, ucm.joined_at, ucm.last_seen_at,
+                        w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members fcm WHERE fcm.webapp_id = w.id AND fcm.is_active = 1), 0) as member_count,
+                        0 as online_count
+                 FROM user_community_memberships ucm
+                 JOIN webapps w ON w.id = ucm.webapp_id
+                 WHERE ucm.user_id = ? AND w.id = ? AND w.status = 'active'",
+                [$userId, $currentWid]
+            );
+        } else {
+            $coms = $this->db->query(
+                "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
+                        w.primary_color, w.niche, w.description, w.cover_image_url,
+                        ucm.role as membership_role, ucm.pinned, ucm.muted, ucm.joined_at, ucm.last_seen_at,
+                        w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members fcm WHERE fcm.webapp_id = w.id AND fcm.is_active = 1), 0) as member_count,
+                        0 as online_count
+                 FROM user_community_memberships ucm
+                 JOIN webapps w ON w.id = ucm.webapp_id
+                 WHERE ucm.user_id = ? AND w.status = 'active'
+                 ORDER BY ucm.pinned DESC, ucm.joined_at DESC",
+                [$userId]
+            );
+        }
 
         if (!$coms) $coms = [];
 
@@ -140,15 +171,22 @@ class HubController
             $c->unread_count = (int)($u->cnt ?? 0);
         }
 
-        Response::success(['communities' => $coms]);
+        Response::success(['communities' => $coms, 'is_secret' => $isSecret]);
     }
 
     /**
-     * v1.6: member_count = real members + active fake members
+     * v1.7: Never show secret communities in discover, empty if user is in secret community
      */
     public function discover(array $params = []): void
     {
         $userId = $this->getUserId();
+
+        // If user is in a secret community, return empty discover
+        if ($this->isInSecretCommunity($userId)) {
+            Response::success(['communities' => []]);
+            return;
+        }
+
         $coms = $this->db->query(
             "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
                     w.primary_color, w.description, w.niche, w.cover_image_url,
@@ -156,6 +194,7 @@ class HubController
              FROM webapps w
              WHERE w.status = 'active'
                AND w.is_discoverable = 1
+               AND w.visibility != 'secret'
                AND w.id NOT IN (SELECT ucm.webapp_id FROM user_community_memberships ucm WHERE ucm.user_id = ?)
              ORDER BY w.members_count DESC
              LIMIT 20",
@@ -169,8 +208,13 @@ class HubController
         $userId = $this->getUserId();
         $wid = (int)($params['webappId'] ?? 0);
         if (!$wid) { Response::error('webapp_id erforderlich.', 422); return; }
-        $wa = $this->db->queryOne("SELECT id, name FROM webapps WHERE id = ? AND status = 'active'", [$wid]);
+        $wa = $this->db->queryOne("SELECT id, name, visibility FROM webapps WHERE id = ? AND status = 'active'", [$wid]);
         if (!$wa) { Response::error('Community nicht gefunden.', 404); return; }
+        // Block joining secret communities via discover
+        if (($wa->visibility ?? 'public') === 'secret') {
+            Response::error('Diese Community ist nur per Einladung erreichbar.', 403);
+            return;
+        }
         $ex = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$userId, $wid]);
         if ($ex) { Response::error('Bereits beigetreten.', 409); return; }
         $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$userId, $wid]);
