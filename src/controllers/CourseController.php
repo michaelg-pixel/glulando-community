@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Controller v6.0
+ * glulando.de — Course Controller v6.1
+ * v6.1: transcript + summary in course_videos lesen/schreiben
  * v6.0: UMBAU auf course_modules + course_videos Tabellen
  *        Drip-Content (drip_type, drip_days) pro Modul
  *        Backward-compat: video_ids JSON wird parallel gepflegt
@@ -77,7 +78,6 @@ class CourseController
         foreach ($courses as $c) {
             $cid = (int) $c->id;
 
-            // Module + Videos aus relationalen Tabellen laden
             $moduleCount = (int) ($this->db->queryOne(
                 "SELECT COUNT(*) as cnt FROM course_modules WHERE course_id = ?", [$cid]
             )->cnt ?? 0);
@@ -85,7 +85,6 @@ class CourseController
                 "SELECT COUNT(*) as cnt FROM course_videos WHERE course_id = ?", [$cid]
             )->cnt ?? 0);
 
-            // Fallback auf video_ids JSON wenn keine relationalen Daten
             if ($videoCount === 0) {
                 $videoIds = json_decode($c->video_ids ?? '[]', true) ?: [];
                 $videoCount = count($videoIds);
@@ -176,11 +175,9 @@ class CourseController
 
         // ─── Module + Videos aus relationalen Tabellen laden ───
         $modules = $this->loadModulesRelational($courseId);
-        $videos = [];
         $allLessons = [];
 
         if (!empty($modules)) {
-            // Relationale Daten vorhanden
             foreach ($modules as $mod) {
                 foreach ($mod['lessons'] as $l) {
                     $allLessons[] = $l;
@@ -216,16 +213,14 @@ class CourseController
             );
         }
 
-        // Drip-Status pro Modul berechnen
         foreach ($modules as &$mod) {
             $mod['is_locked'] = false;
             $mod['unlock_info'] = null;
             if (!$isAdmin && $mod['drip_type'] !== 'immediate' && $mod['drip_days'] > 0) {
-                $mod['is_locked'] = true; // Default: gesperrt
+                $mod['is_locked'] = true;
                 if ($enrollment) {
                     $enrollDate = new \DateTime($enrollment->created_at);
                     $now = new \DateTime();
-
                     if ($mod['drip_type'] === 'days_after_enrollment') {
                         $unlockDate = clone $enrollDate;
                         $unlockDate->modify("+{$mod['drip_days']} days");
@@ -235,7 +230,6 @@ class CourseController
                             $mod['unlock_info'] = 'Verfuegbar ab ' . $unlockDate->format('d.m.Y');
                         }
                     } elseif ($mod['drip_type'] === 'days_after_previous') {
-                        // Vereinfacht: Tage nach Enrollment + kumulierte drip_days vorheriger Module
                         $mod['unlock_info'] = "Verfuegbar {$mod['drip_days']} Tage nach dem vorherigen Modul";
                     }
                 } else {
@@ -245,7 +239,6 @@ class CourseController
         }
         unset($mod);
 
-        // Progress laden
         $progressRows = $this->db->query(
             "SELECT video_id, progress_seconds, completed, completed_at FROM course_progress WHERE user_id = ? AND course_id = ?",
             [$user->sub, $courseId]
@@ -259,27 +252,22 @@ class CourseController
             ];
         }
 
-        // Videos-Array fuer Compat
         $flatVideos = [];
         foreach ($allLessons as $i => $l) {
             $vid = $l['video_id'] ?? ('v' . $i);
             $progress = $progressMap[$vid] ?? ['seconds' => 0, 'completed' => false, 'completed_at' => null];
             $flatVideos[] = [
-                'id' => $vid,
-                'title' => $l['title'],
-                'url' => $l['video_url'],
-                'video_url' => $l['video_url'],
+                'id' => $vid, 'title' => $l['title'],
+                'url' => $l['video_url'], 'video_url' => $l['video_url'],
                 'position' => $i + 1,
                 'is_free_preview' => (bool) ($l['is_free_preview'] ?? false),
-                'summary' => $l['summary'] ?? '',
-                'transcript' => $l['transcript'] ?? '',
+                'summary' => $l['summary'] ?? '', 'transcript' => $l['transcript'] ?? '',
                 'progress' => $progress,
             ];
         }
 
         $completedCount = count(array_filter($flatVideos, fn($v) => $v['progress']['completed']));
 
-        // Background-Transkription triggern falls noetig
         $needsTranscribe = false;
         foreach ($allLessons as $l) {
             if (!empty($l['video_url']) && empty($l['transcript'])) { $needsTranscribe = true; break; }
@@ -298,16 +286,14 @@ class CourseController
                 'stripe_price_id' => $course->stripe_price_id ?? null,
                 'digistore_product_id' => $course->digistore_product_id ?? null,
             ],
-            'modules' => $modules,
-            'videos' => $flatVideos,
-            'total_videos' => count($flatVideos),
-            'completed' => $completedCount,
+            'modules' => $modules, 'videos' => $flatVideos,
+            'total_videos' => count($flatVideos), 'completed' => $completedCount,
             'progress_pct' => count($flatVideos) > 0 ? round(($completedCount / count($flatVideos)) * 100) : 0,
         ]);
     }
 
     /* ═══════════════════════════════════════════════
-     * CREATE — Neuen Kurs mit Modulen erstellen
+     * CREATE
      * ═══════════════════════════════════════════════ */
     public function create(array $params): void
     {
@@ -336,16 +322,14 @@ class CourseController
             ]
         );
 
-        // Module + Videos in relationale Tabellen speichern
         $this->saveModulesRelational((int) $courseId, $input['modules'] ?? []);
-
         CourseRewardSync::sync($webapp->id, (int) $courseId, $points, $title, $input['thumbnail_url'] ?? null);
         Response::success(['id' => $courseId, 'title' => $title], 'Kurs erstellt.', 201);
         $this->triggerBackgroundTranscribe((int) $courseId);
     }
 
     /* ═══════════════════════════════════════════════
-     * UPDATE — Kurs + Module aktualisieren
+     * UPDATE
      * ═══════════════════════════════════════════════ */
     public function update(array $params): void
     {
@@ -371,7 +355,6 @@ class CourseController
             $this->db->execute("UPDATE courses SET " . implode(', ', $fields) . " WHERE id = ?", $values);
         }
 
-        // Module + Videos in relationale Tabellen synchronisieren
         if (isset($input['modules']) && is_array($input['modules'])) {
             $this->saveModulesRelational($courseId, $input['modules']);
         }
@@ -389,15 +372,10 @@ class CourseController
      * RELATIONAL MODULE SAVE / LOAD
      * ═══════════════════════════════════════════════ */
 
-    /**
-     * Module + Videos in course_modules / course_videos speichern
-     * Strategie: Delete + Re-Insert (einfach + sicher)
-     */
     private function saveModulesRelational(int $courseId, array $modules): void
     {
         if (empty($modules)) return;
 
-        // Alte Eintraege loeschen
         $this->db->execute("DELETE FROM course_videos WHERE course_id = ?", [$courseId]);
         $this->db->execute("DELETE FROM course_modules WHERE course_id = ?", [$courseId]);
 
@@ -407,7 +385,6 @@ class CourseController
             $dripType = $mod['drip_type'] ?? 'immediate';
             $dripDays = (int) ($mod['drip_days'] ?? 0);
 
-            // Validiere drip_type
             if (!in_array($dripType, ['immediate', 'days_after_enrollment', 'days_after_previous', 'fixed_date'])) {
                 $dripType = 'immediate';
             }
@@ -424,19 +401,17 @@ class CourseController
                 $videoUrl = $lesson['video_url'] ?? '';
                 $isFree = !empty($lesson['is_free_preview']) ? 1 : 0;
                 $lesDripDays = (int) ($lesson['drip_days'] ?? 0);
+                $transcript = $lesson['transcript'] ?? null;
+                $summary = $lesson['summary'] ?? null;
 
                 $this->db->insert(
-                    "INSERT INTO course_videos (course_id, module_id, title, video_url, sort_order, is_free_preview, drip_days) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    [$courseId, (int) $moduleId, $lesTitle, $videoUrl, $li, $isFree, $lesDripDays]
+                    "INSERT INTO course_videos (course_id, module_id, title, video_url, sort_order, is_free_preview, drip_days, transcript, summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [$courseId, (int) $moduleId, $lesTitle, $videoUrl, $li, $isFree, $lesDripDays, $transcript, $summary]
                 );
             }
         }
     }
 
-    /**
-     * Module + Videos aus relationalen Tabellen laden
-     * @return array Module mit verschachtelten Lessons
-     */
     private function loadModulesRelational(int $courseId): array
     {
         $dbModules = $this->db->query(
@@ -451,7 +426,6 @@ class CourseController
             [$courseId]
         );
 
-        // Videos nach module_id gruppieren
         $videosByModule = [];
         foreach ($dbVideos as $v) {
             $mid = (int) $v->module_id;
@@ -465,14 +439,14 @@ class CourseController
             foreach (($videosByModule[$mid] ?? []) as $v) {
                 $lessons[] = [
                     'id' => (int) $v->id,
-                    'video_id' => 'cv' . $v->id, // Prefix damit unique
+                    'video_id' => 'cv' . $v->id,
                     'title' => $v->title,
                     'description' => $v->description ?? '',
                     'video_url' => $v->video_url ?? '',
                     'thumbnail_url' => $v->thumbnail_url ?? '',
                     'is_free_preview' => (bool) ($v->is_free_preview ?? false),
-                    'summary' => '', // TODO: aus Transkript-Tabelle wenn noetig
-                    'transcript' => '',
+                    'summary' => $v->summary ?? '',
+                    'transcript' => $v->transcript ?? '',
                     'sort_order' => (int) ($v->sort_order ?? 0),
                     'drip_days' => (int) ($v->drip_days ?? 0),
                     'duration_seconds' => (int) ($v->duration_seconds ?? 0),
@@ -521,7 +495,6 @@ class CourseController
         if ($existing) $this->db->execute("UPDATE course_progress SET completed = 1, completed_at = NOW() WHERE id = ?", [$existing->id]);
         else $this->db->insert("INSERT INTO course_progress (user_id, course_id, video_id, progress_seconds, completed, completed_at) VALUES (?, ?, ?, 0, 1, NOW())", [$user->sub, $courseId, $videoId]);
 
-        // Gesamtfortschritt berechnen (aus relationaler Tabelle oder JSON)
         $totalVideos = (int) ($this->db->queryOne("SELECT COUNT(*) as cnt FROM course_videos WHERE course_id = ?", [$courseId])->cnt ?? 0);
         if ($totalVideos === 0) {
             $course = $this->db->queryOne("SELECT video_ids FROM courses WHERE id = ?", [$courseId]);
@@ -548,7 +521,6 @@ class CourseController
              ORDER BY MAX(cp.completed_at) DESC", [$user->sub, $webapp->id]
         );
         $items = array_map(function ($c) {
-            // Relationale Videos zaehlen, Fallback JSON
             $relCount = (int) ($this->db->queryOne("SELECT COUNT(*) as cnt FROM course_videos WHERE course_id = ?", [$c->id])->cnt ?? 0);
             $totalVideos = $relCount > 0 ? $relCount : count(json_decode($c->video_ids ?? '[]', true) ?: []);
             $completed = (int) $c->completed_videos;
