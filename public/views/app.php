@@ -13,28 +13,30 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/bubble-panel-light.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/chat-v3-ui.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/sidebar-autopin.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/mobile-bottom-fix.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/mobile-responsive-patch.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/admin-home-communities.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/member-dashboard-mobile.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/branding-contrast.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/member-rewards.css?v=20260329-v152">
-    <link rel="stylesheet" href="/assets/css/course-reward-lock.css?v=20260329-v152">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/bubble-panel-light.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/chat-v3-ui.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/sidebar-autopin.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/mobile-bottom-fix.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/mobile-responsive-patch.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/admin-home-communities.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/member-dashboard-mobile.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/branding-contrast.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/member-rewards.css?v=20260330-v153">
+    <link rel="stylesheet" href="/assets/css/course-reward-lock.css?v=20260330-v153">
     <style>
+        /* FOUC-Schutz: Seite unsichtbar bis app.css geladen */
+        html { opacity: 0; }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
         #app-loading { display: flex; align-items: center; justify-content: center; min-height: 100vh; min-height: 100dvh; flex-direction: column; gap: 16px; }
@@ -75,6 +77,8 @@
         var pref = localStorage.getItem('gl_dark');
         if (pref === '0') { document.documentElement.classList.remove('dark'); }
         else { document.documentElement.classList.add('dark'); document.addEventListener('DOMContentLoaded', function(){ document.body.classList.add('dark'); }); if (pref === null) localStorage.setItem('gl_dark', '1'); }
+        /* Fallback: Wenn CSS nach 3s nicht geladen, trotzdem anzeigen */
+        setTimeout(function(){ document.documentElement.style.opacity = '1'; }, 3000);
     })();
     </script>
     <script>
