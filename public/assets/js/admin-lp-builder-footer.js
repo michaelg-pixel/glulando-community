@@ -1,6 +1,6 @@
 /**
- * glulando.de — Page Builder Footer Editor v1.8
- * v1.8: renderHtml() ohne Arg zeigt Footer nur wenn explizit konfiguriert (kein Auto-Create)
+ * glulando.de — Page Builder Footer Editor v2.0
+ * v2.0: renderHtml() zeigt IMMER Default-Footer (Legal-Links) — auch ohne explizite Konfiguration
  * v1.7: Upload uses /admin/upload/image (proven working endpoint), key='file'
  * v1.6: Array→Object fix for social/about
  */
@@ -58,7 +58,6 @@
     function update(key, val) { flushSocialDOM(); var fc = getFooterConfig(); fc[key] = val; save(fc); showPanel(); }
     function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-    /** Upload via proven /admin/upload/image endpoint (key='file', purpose='footer') */
     async function uploadImage(file) {
         var fd = new FormData();
         fd.append('file', file);
@@ -92,12 +91,11 @@
     }
 
     function renderHtml(cfg) {
-        // v1.8: Kein Argument = Canvas-Render: nur zeigen wenn Footer EXPLIZIT konfiguriert wurde
-        // Verhindert Auto-Erscheinen des Footers bei jedem neuen Template
+        /* v2.0 FIX: IMMER Default-Footer zeigen wenn kein cfg vorhanden.
+           Vorher: return '' → Footer fehlte in Vorschau bei Templates/neuen Seiten */
         if (!cfg) {
-            var d = LPBuilder.getData();
-            cfg = d.globalStyles && d.globalStyles.footer;
-            if (!cfg) return ''; // noch nicht konfiguriert → nichts anzeigen
+            var d = (typeof LPBuilder !== 'undefined') ? LPBuilder.getData() : {};
+            cfg = (d.globalStyles && d.globalStyles.footer) || getDefaults();
         }
         if (!cfg.social || Array.isArray(cfg.social)) cfg.social = {};
         if (!cfg.about || Array.isArray(cfg.about)) cfg.about = {};
