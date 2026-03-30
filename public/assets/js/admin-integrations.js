@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Admin API-Integrationen v8
+ * glulando SPA — Admin API-Integrationen v9
+ * v9: SuperAdmin-Guard — nur Superadmin hat Zugriff auf diese Seite
  * v8: Mobile-optimized card layouts with int-card-row/int-card-actions classes
  */
 
@@ -14,18 +15,27 @@ async function PageAdminIntegrations(_, el) {
     Layout.setTitle('API-Integrationen');
     const isSuperAdmin = State.user?.role === 'superadmin';
 
-    const tabs = [];
-    if (isSuperAdmin) {
-        tabs.push({ key: 'active', label: 'Meine KI-Provider' });
-        tabs.push({ key: 'catalog', label: 'KI-Katalog' });
-        tabs.push({ key: 'tools', label: '🤖 Agent-Tools' });
+    // Zugriff nur für SuperAdmin
+    if (!isSuperAdmin) {
+        el.innerHTML = `<div class="empty-state">
+            <div class="icon">🔒</div>
+            <h3>Kein Zugriff</h3>
+            <p class="text-muted">API-Integrationen sind nur für den SuperAdmin zugänglich.</p>
+            <a href="/admin/home" data-link class="btn btn-primary mt-3">Zurück zum Dashboard</a>
+        </div>`;
+        return;
     }
-    tabs.push({ key: 'payment', label: '💳 Payment' });
 
-    const defaultTab = isSuperAdmin ? 'active' : 'payment';
+    const tabs = [
+        { key: 'active', label: 'Meine KI-Provider' },
+        { key: 'catalog', label: 'KI-Katalog' },
+        { key: 'tools', label: '🤖 Agent-Tools' },
+        { key: 'payment', label: '💳 Payment' },
+    ];
+
+    const hash = location.hash.replace('#', '') || 'active';
     const validTabs = tabs.map(t => t.key);
-    const hash = location.hash.replace('#', '') || defaultTab;
-    const startTab = validTabs.includes(hash) ? hash : defaultTab;
+    const startTab = validTabs.includes(hash) ? hash : 'active';
 
     el.innerHTML = `
     <h1 class="page-title">🔌 Integrationen</h1>
@@ -511,4 +521,4 @@ function toggleActivateForm(providerId, providerName, area) {
     });
 }
 
-Router.add('/admin/integrations', PageAdminIntegrations, { auth: true, admin: true });
+Router.add('/admin/integrations', PageAdminIntegrations, { auth: true, superadmin: true });
