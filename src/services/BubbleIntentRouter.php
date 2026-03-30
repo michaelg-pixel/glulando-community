@@ -1,20 +1,9 @@
 <?php
 /**
- * glulando.de — Bubble Intent Router v1.0
+ * glulando — Bubble Intent Router v1.1
+ * v1.1: + course_search Intent — "wird im Kurs etwas über X gesagt?"
+ *
  * Erkennt User-Intention aus Nachrichten und routet zur Aktion.
- *
- * Intents:
- *   navigate   — User will irgendwo hin ("zeig mir Kurse", "geh zum Feed")
- *   quiz       — User will Quiz ("teste mein Wissen", "Quiz")
- *   summarize  — User will Zusammenfassung ("fasse zusammen", "was war wichtig")
- *   help       — User braucht Hilfe ("wie funktioniert", "ich verstehe nicht")
- *   create     — User will etwas erstellen ("erstelle Post", "schreib Email")
- *   recommend  — User will Empfehlung ("was empfiehlst du", "welcher Kurs")
- *   streak     — User fragt nach Streak ("mein Streak", "wie viele Tage")
- *   credits    — User fragt nach Credits ("Credits", "Guthaben")
- *
- * Returnt action_hint fuer den System-Prompt (nicht als harter Router,
- * sondern als Guidance fuer die KI — die KI entscheidet final).
  */
 
 namespace Glulando\Services;
@@ -32,6 +21,22 @@ class BubbleIntentRouter
                 'chat' => '/chat', 'nachrichten' => '/chat-rooms',
                 'einstellungen' => '/settings', 'profil' => '/settings',
                 'support' => '/support', 'hilfe' => '/support',
+            ],
+        ],
+        'course_search' => [
+            'patterns' => [
+                'wird im kurs', 'gibt es im kurs', 'kommt im kurs',
+                'wird in dem kurs', 'gibt es in dem kurs',
+                'wird im video', 'gibt es ein video',
+                'wo wird', 'in welcher lektion', 'in welchem modul',
+                'in welchem video', 'wo erklaerst', 'wo erklärst',
+                'wo geht es um', 'wo sprichst du ueber', 'wo sprichst du über',
+                'etwas zum thema', 'etwas ueber', 'etwas über',
+                'an welcher stelle', 'in welcher minute',
+                'wann kommt', 'wird das thema', 'wird über',
+                'wird ueber', 'video zu', 'lektion zu',
+                'finde die stelle', 'suche im kurs', 'such im kurs',
+                'durchsuche', 'kursinhalt', 'transkript',
             ],
         ],
         'quiz' => [
@@ -75,9 +80,21 @@ class BubbleIntentRouter
             }
         }
 
+        // Kurs-Suche: spezielle Behandlung — Suchbegriff extrahieren
+        foreach (self::INTENTS['course_search']['patterns'] as $p) {
+            if (mb_strpos($lower, $p) !== false) {
+                return [
+                    'intent' => 'course_search',
+                    'route' => null,
+                    'hint' => self::getHint('course_search'),
+                    'search_query' => $message, // Originalnachricht fuer KI-Extraktion
+                ];
+            }
+        }
+
         // Andere Intents
         foreach (self::INTENTS as $intent => $config) {
-            if ($intent === 'navigate') continue;
+            if ($intent === 'navigate' || $intent === 'course_search') continue;
             foreach ($config['patterns'] as $p) {
                 if (mb_strpos($lower, $p) !== false) {
                     return [
@@ -105,6 +122,11 @@ class BubbleIntentRouter
     private static function getHint(string $intent): string
     {
         return match ($intent) {
+            'course_search' => "INTENT: Kurs-Inhaltssuche. Der User fragt ob/wo ein bestimmtes Thema im Kurs behandelt wird. "
+                . "Rufe die Funktion search_course_content auf mit dem Suchbegriff. "
+                . "Zeige die Ergebnisse als klickbare Video-Links mit Timestamp an. "
+                . "Format: 📹 **Modul X, Lektion Y** — \"Titel\" ab **Minute MM:SS** [▶️ Ansehen](/courses/ID?video=VID&t=SECONDS) "
+                . "Zitiere eine kurze Passage aus dem Snippet als Kontext.",
             'quiz' => "INTENT: Quiz. Der User will sein Wissen testen. Stelle 1 Frage aus dem Kurs-Content (Multiple Choice mit A/B/C/D).",
             'summarize' => "INTENT: Zusammenfassung. Fasse die letzte Lektion oder das aktuelle Thema in 3-5 Saetzen zusammen.",
             'create' => "INTENT: Content erstellen. Der User will etwas generieren. Frage nach Details wenn noetig, dann erstelle.",
