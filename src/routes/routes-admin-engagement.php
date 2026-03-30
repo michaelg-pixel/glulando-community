@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v2.5
+ * glulando — Admin Engagement Routes v2.6
+ * + v2.6: Referral Leaderboard + KI-Tipp Route
  * + v2.5: Behavioral AI Engine (rules CRUD, stats, seed)
  * + v2.4: Referral-Programm (Admin settings + Member overview)
  */
@@ -43,6 +44,7 @@ return function ($r) {
     $r->get('/referral/settings', [ReferralController::class, 'adminGetSettings']);
     $r->patch('/referral/settings', [ReferralController::class, 'adminUpdateSettings']);
     $r->get('/referral/members', [ReferralController::class, 'adminMembers']);
+    $r->get('/referral/leaderboard', [ReferralController::class, 'adminLeaderboard']);
 
     // Coaching Agent Config
     $r->get('/coaching/agent-config', [CoachingAgentController::class, 'getConfig']);
