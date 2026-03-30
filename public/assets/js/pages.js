@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Extended Pages v2.1
+ * glulando SPA — Extended Pages v2.2
+ * v2.2: Fix test-email handler — show server message + loading state
  * v2.1: Removed PageAdminBooking (replaced by admin-booking.js SmartBooking v2.0)
  * v2.0: Bio-Feld in /profile (Textarea + Zeichenzaehler)
  * Booking public, Webinare, Admin Settings, Profile
@@ -112,7 +113,7 @@ async function PageAdminSettings(_, el) {
     el.innerHTML = `
     <div class="flex items-center justify-between mb-4">
         <h1 class="page-title" style="margin:0">Einstellungen</h1>
-        <a href="/admin" data-link class="btn btn-ghost btn-sm">← Admin-Panel</a>
+        <a href="/admin" data-link class="btn btn-ghost btn-sm">&larr; Admin-Panel</a>
     </div>
     <div id="settings-area"><div class="skeleton" style="height:400px"></div></div>`;
 
@@ -125,16 +126,16 @@ async function PageAdminSettings(_, el) {
     document.getElementById('settings-area').innerHTML = `
     <div class="card mb-4" style="border-left:3px solid var(--primary);background:var(--bg-secondary);border-radius:8px;">
         <div class="card-body" style="padding:12px 16px;">
-            <div class="text-sm">🔑 <strong>API-Keys & Zahlungsanbieter</strong> findest du jetzt unter
+            <div class="text-sm">&#128273; <strong>API-Keys &amp; Zahlungsanbieter</strong> findest du jetzt unter
                 <a href="/admin/integrations" data-link style="font-weight:600;">Integrationen</a>
-                — dort mit Katalog, Test-Funktion und Produkt-Mappings.</div>
+                &mdash; dort mit Katalog, Test-Funktion und Produkt-Mappings.</div>
         </div>
     </div>
     <div class="tabs" id="settings-tabs" style="flex-wrap:wrap;">
-        <button class="tab ${defaultTab === 'general' ? 'active' : ''}" data-tab="general">🏠 Allgemein</button>
-        <button class="tab ${defaultTab === 'ai' ? 'active' : ''}" data-tab="ai">🤖 KI-Agent</button>
-        <button class="tab ${defaultTab === 'email' ? 'active' : ''}" data-tab="email">✉️ E-Mail</button>
-        <button class="tab ${defaultTab === 'booking' ? 'active' : ''}" data-tab="booking">📅 Booking</button>
+        <button class="tab ${defaultTab === 'general' ? 'active' : ''}" data-tab="general">&#127968; Allgemein</button>
+        <button class="tab ${defaultTab === 'ai' ? 'active' : ''}" data-tab="ai">&#129302; KI-Agent</button>
+        <button class="tab ${defaultTab === 'email' ? 'active' : ''}" data-tab="email">&#9993;&#65039; E-Mail</button>
+        <button class="tab ${defaultTab === 'booking' ? 'active' : ''}" data-tab="booking">&#128197; Booking</button>
     </div>
     <div id="tab-content"></div>`;
 
@@ -146,7 +147,7 @@ async function PageAdminSettings(_, el) {
                 tc.innerHTML = `<div class="card"><div class="card-body">
                     <div class="form-group"><label class="form-label">WebApp Name</label><input class="form-input" id="s-name" value="${H.esc(g.name || '')}"></div>
                     <div class="form-group"><label class="form-label">Beschreibung</label><textarea class="form-textarea" id="s-desc" rows="3">${H.esc(g.description || '')}</textarea></div>
-                    <div class="form-group"><label class="form-label">Primärfarbe</label><input class="form-input" type="color" id="s-color" value="${g.primary_color || '#1E40AF'}" style="height:44px;"></div>
+                    <div class="form-group"><label class="form-label">Prim&auml;rfarbe</label><input class="form-input" type="color" id="s-color" value="${g.primary_color || '#1E40AF'}" style="height:44px;"></div>
                     <div class="form-group"><label class="form-label">Willkommensnachricht</label><textarea class="form-textarea" id="s-welcome" rows="2">${H.esc(g.welcome_message || '')}</textarea></div>
                     <button class="btn btn-primary" id="save-general">Speichern</button>
                 </div></div>`;
@@ -157,13 +158,13 @@ async function PageAdminSettings(_, el) {
                 break;
             case 'ai':
                 const aiS = ai?.ai_settings || ai || {};
-                tc.innerHTML = `<div class="card mb-4"><div class="card-header" style="background:linear-gradient(135deg,#1E40AF,#3B82F6);color:#fff;border-radius:12px 12px 0 0;"><h3 style="color:#fff;">🤖 KI-Agent Konfiguration</h3></div><div class="card-body">
+                tc.innerHTML = `<div class="card mb-4"><div class="card-header" style="background:linear-gradient(135deg,#1E40AF,#3B82F6);color:#fff;border-radius:12px 12px 0 0;"><h3 style="color:#fff;">&#129302; KI-Agent Konfiguration</h3></div><div class="card-body">
                     <div class="form-group"><label class="form-label">Agent-Name</label><input class="form-input" id="s-agent-name" value="${H.esc(aiS.agent_name || 'KI Business Coach')}"></div>
-                    <div class="form-group"><label class="form-label">Standard KI-Provider</label><select class="form-select" id="s-provider"><option value="gemini" ${aiS.provider_coaching === 'gemini' ? 'selected' : ''}>⚡ Gemini Flash</option><option value="claude" ${aiS.provider_coaching === 'claude' ? 'selected' : ''}>🧠 Claude Sonnet</option><option value="openai" ${aiS.provider_coaching === 'openai' ? 'selected' : ''}>GPT-4o</option></select></div>
-                    <div class="form-group"><label class="form-label">Coach-Persönlichkeit</label><textarea class="form-textarea" id="s-persona" rows="4">${H.esc(aiS.agent_persona || '')}</textarea></div>
+                    <div class="form-group"><label class="form-label">Standard KI-Provider</label><select class="form-select" id="s-provider"><option value="gemini" ${aiS.provider_coaching === 'gemini' ? 'selected' : ''}>&#9889; Gemini Flash</option><option value="claude" ${aiS.provider_coaching === 'claude' ? 'selected' : ''}>&#129504; Claude Sonnet</option><option value="openai" ${aiS.provider_coaching === 'openai' ? 'selected' : ''}>GPT-4o</option></select></div>
+                    <div class="form-group"><label class="form-label">Coach-Pers&ouml;nlichkeit</label><textarea class="form-textarea" id="s-persona" rows="4">${H.esc(aiS.agent_persona || '')}</textarea></div>
                     <div class="form-group"><label class="form-label">Basis-Prompt</label><textarea class="form-textarea" id="s-baseprompt" rows="5">${H.esc(aiS.base_prompt || '')}</textarea></div>
-                    <div class="form-group"><label class="form-label">Tägliches Nachrichten-Limit</label><input class="form-input" type="number" id="s-limit" value="${aiS.daily_message_limit || 50}" min="1" max="1000"></div>
-                    <button class="btn btn-primary" id="save-ai">🤖 KI-Agent speichern</button>
+                    <div class="form-group"><label class="form-label">T&auml;gliches Nachrichten-Limit</label><input class="form-input" type="number" id="s-limit" value="${aiS.daily_message_limit || 50}" min="1" max="1000"></div>
+                    <button class="btn btn-primary" id="save-ai">&#129302; KI-Agent speichern</button>
                 </div></div>`;
                 document.getElementById('save-ai')?.addEventListener('click', async () => {
                     await API.patch('/admin/settings/ai', { agent_name: document.getElementById('s-agent-name').value, provider_coaching: document.getElementById('s-provider').value, agent_persona: document.getElementById('s-persona').value, base_prompt: document.getElementById('s-baseprompt').value, daily_message_limit: parseInt(document.getElementById('s-limit').value) || 50 });
@@ -174,23 +175,31 @@ async function PageAdminSettings(_, el) {
                 const em = email?.email_settings || email || {};
                 tc.innerHTML = `<div class="card"><div class="card-body">
                     <div class="form-group"><label class="form-label">Absender-Name</label><input class="form-input" id="s-sender" value="${H.esc(em.sender_name || '')}"></div>
-                    <div class="form-group"><label class="form-label">Absender-E-Mail</label><input class="form-input" id="s-sender-email" value="${H.esc(em.sender_email || '')}"></div>
-                    <div class="form-group"><label class="form-label">Mailjet API Key</label><input class="form-input" id="s-mj-key" type="password" value="${em.mailjet_configured ? '••••••••' : ''}" placeholder="Mailjet API Key"></div>
-                    <div class="form-group"><label class="form-label">Mailjet Secret</label><input class="form-input" id="s-mj-secret" type="password" value="${em.mailjet_configured ? '••••••••' : ''}" placeholder="Mailjet Secret Key"></div>
-                    <div class="flex gap-2"><button class="btn btn-primary" id="save-email">Speichern</button><button class="btn btn-secondary" id="test-email">Test-Mail senden</button></div>
+                    <div class="form-group"><label class="form-label">Absender-E-Mail</label><input class="form-input" id="s-sender-email" value="${H.esc(em.sender_email || '')}" placeholder="noreply@glulando.de"></div>
+                    <div class="form-group"><label class="form-label">Mailjet API Key</label><input class="form-input" id="s-mj-key" type="password" value="${em.mailjet_configured ? '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022' : ''}" placeholder="Mailjet API Key"></div>
+                    <div class="form-group"><label class="form-label">Mailjet Secret</label><input class="form-input" id="s-mj-secret" type="password" value="${em.mailjet_configured ? '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022' : ''}" placeholder="Mailjet Secret Key"></div>
+                    <div class="flex gap-2 flex-wrap"><button class="btn btn-primary" id="save-email">Speichern</button><button class="btn btn-secondary" id="test-email">&#129514; Test-Mail senden</button></div>
                 </div></div>`;
                 document.getElementById('save-email')?.addEventListener('click', async () => {
                     const payload = { sender_name: document.getElementById('s-sender').value, sender_email: document.getElementById('s-sender-email').value };
                     const mk = document.getElementById('s-mj-key').value, ms = document.getElementById('s-mj-secret').value;
-                    if (mk && !mk.startsWith('•')) payload.mailjet_api_key = mk;
-                    if (ms && !ms.startsWith('•')) payload.mailjet_secret_key = ms;
+                    if (mk && !mk.startsWith('\u2022')) payload.mailjet_api_key = mk;
+                    if (ms && !ms.startsWith('\u2022')) payload.mailjet_secret_key = ms;
                     await API.patch('/admin/settings/email', payload);
                     Toast.success('E-Mail-Einstellungen gespeichert!');
                 });
-                document.getElementById('test-email')?.addEventListener('click', async () => { Toast.info('Sende Test-Mail...'); const res = await API.post('/admin/settings/email/test'); if (res?.success) Toast.success('Test-Mail gesendet!'); else Toast.error('Test fehlgeschlagen'); });
+                document.getElementById('test-email')?.addEventListener('click', async () => {
+                    const btn = document.getElementById('test-email');
+                    btn.disabled = true; btn.textContent = 'Sende...';
+                    Toast.info('Sende Test-Mail...');
+                    const res = await API.post('/admin/settings/email/test');
+                    btn.disabled = false; btn.innerHTML = '&#129514; Test-Mail senden';
+                    if (res?.success) Toast.success(res.message || 'Test-Mail gesendet!');
+                    else Toast.error(res?.message || res?.error || 'Test fehlgeschlagen');
+                });
                 break;
             case 'booking':
-                tc.innerHTML = `<div style="text-align:center;padding:32px"><p style="margin-bottom:16px;color:var(--text-muted)">Buchungsslots werden jetzt unter SmartBooking verwaltet.</p><a href="/admin/booking" data-link class="btn btn-primary">📅 SmartBooking &ouml;ffnen</a></div>`;
+                tc.innerHTML = `<div style="text-align:center;padding:32px"><p style="margin-bottom:16px;color:var(--text-muted)">Buchungsslots werden jetzt unter SmartBooking verwaltet.</p><a href="/admin/booking" data-link class="btn btn-primary">&#128197; SmartBooking &ouml;ffnen</a></div>`;
                 break;
         }
     }
@@ -212,13 +221,13 @@ async function PageProfile(_, el) {
     const u = State.user;
     const hasAvatar = !!(u?.avatar_url && u.avatar_url.length > 4);
     const bioVal = u?.bio || '';
-    el.innerHTML = `<h1 class="page-title">👤 Mein Profil</h1><div class="card"><div class="card-body">
+    el.innerHTML = `<h1 class="page-title">&#128100; Mein Profil</h1><div class="card"><div class="card-body">
         <div style="display:flex;align-items:center;gap:20px;padding-bottom:20px;margin-bottom:20px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
             <div style="position:relative;flex-shrink:0;">
                 <div id="pp-av-wrap" style="width:80px;height:80px;border-radius:50%;overflow:hidden;background:var(--primary,#3b82f6);display:flex;align-items:center;justify-content:center;border:3px solid var(--border);">
                     ${hasAvatar ? `<img id="pp-av-img" src="${H.esc(u.avatar_url)}" style="width:100%;height:100%;object-fit:cover;">` : `<span id="pp-av-img" style="font-size:28px;font-weight:700;color:#fff;">${H.initials(u)}</span>`}
                 </div>
-                <label for="pp-av-file" style="position:absolute;bottom:0;right:0;width:26px;height:26px;border-radius:50%;background:var(--primary,#3b82f6);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:12px;border:2px solid #fff;">✏️</label>
+                <label for="pp-av-file" style="position:absolute;bottom:0;right:0;width:26px;height:26px;border-radius:50%;background:var(--primary,#3b82f6);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:12px;border:2px solid #fff;">&#9999;&#65039;</label>
                 <input type="file" id="pp-av-file" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none;">
             </div>
             <div style="flex:1;min-width:150px;">
@@ -226,10 +235,10 @@ async function PageProfile(_, el) {
                 <div style="font-size:13px;color:var(--text-muted);margin-bottom:6px;">${H.esc(u?.email || '')}</div>
                 <span class="badge ${u?.role === 'superadmin' ? 'badge-warning' : u?.role === 'admin' ? 'badge-info' : 'badge-neutral'}">${u?.role || 'member'}</span>
                 <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                    <label for="pp-av-file" class="btn btn-primary btn-sm" style="cursor:pointer;">📷 Foto hochladen</label>
+                    <label for="pp-av-file" class="btn btn-primary btn-sm" style="cursor:pointer;">&#128247; Foto hochladen</label>
                     <button id="pp-av-rm" class="btn btn-ghost btn-sm" style="${hasAvatar ? '' : 'display:none'}">Entfernen</button>
                 </div>
-                <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">JPG, PNG, WebP · Max 2 MB</div>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">JPG, PNG, WebP &middot; Max 2 MB</div>
             </div>
         </div>
         <div class="form-row">
@@ -238,21 +247,21 @@ async function PageProfile(_, el) {
         </div>
         <div class="form-group"><label class="form-label">E-Mail</label><input class="form-input" type="email" value="${H.esc(u?.email || '')}" disabled></div>
         <div class="form-group"><label class="form-label">Bio</label>
-            <textarea class="form-textarea" id="p-bio" maxlength="500" rows="3" placeholder="Erzähle etwas über dich..." style="resize:vertical;">${H.esc(bioVal)}</textarea>
+            <textarea class="form-textarea" id="p-bio" maxlength="500" rows="3" placeholder="Erz&auml;hle etwas &uuml;ber dich..." style="resize:vertical;">${H.esc(bioVal)}</textarea>
             <div style="text-align:right;font-size:12px;color:var(--text-muted);margin-top:4px;"><span id="p-bio-cnt">${bioVal.length}</span>/500</div></div>
-        <button class="btn btn-primary" id="save-profile">💾 Speichern</button>
+        <button class="btn btn-primary" id="save-profile">&#128190; Speichern</button>
     </div></div>
     <div class="card mt-4"><div class="card-body">
-        <h3 style="margin:0 0 16px;font-size:16px;">🔒 Passwort ändern</h3>
-        <div class="form-group"><label class="form-label">Aktuelles Passwort</label><input class="form-input" type="password" id="p-pw-old" placeholder="········"></div>
+        <h3 style="margin:0 0 16px;font-size:16px;">&#128274; Passwort &auml;ndern</h3>
+        <div class="form-group"><label class="form-label">Aktuelles Passwort</label><input class="form-input" type="password" id="p-pw-old" placeholder="&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;"></div>
         <div class="form-group"><label class="form-label">Neues Passwort</label><input class="form-input" type="password" id="p-pw" placeholder="Mind. 8 Zeichen"></div>
-        <button class="btn btn-secondary" id="save-pw">🔑 Passwort ändern</button>
+        <button class="btn btn-secondary" id="save-pw">&#128273; Passwort &auml;ndern</button>
     </div></div>
     <div class="card mt-4" id="telephony-consent-panel"></div>
     <div class="card mt-4"><div class="card-header"><h3>Datenschutz (DSGVO)</h3></div><div class="card-body">
         <div class="flex gap-3">
-            <button class="btn btn-secondary" id="export-data">📥 Meine Daten exportieren</button>
-            <button class="btn btn-danger" id="delete-data">🗑️ Datenlöschung beantragen</button>
+            <button class="btn btn-secondary" id="export-data">&#128229; Meine Daten exportieren</button>
+            <button class="btn btn-danger" id="delete-data">&#128465;&#65039; Datenl&ouml;schung beantragen</button>
         </div>
     </div></div>`;
 
@@ -282,10 +291,10 @@ async function PageProfile(_, el) {
         if (!oldPw) { Toast.error('Bitte aktuelles Passwort eingeben'); return; }
         if (!newPw || newPw.length < 8) { Toast.error('Neues Passwort: mind. 8 Zeichen'); return; }
         const res = await API.patch('/users/me', { current_password: oldPw, new_password: newPw });
-        if (res) { document.getElementById('p-pw-old').value = ''; document.getElementById('p-pw').value = ''; Toast.success('Passwort geändert!'); }
+        if (res) { document.getElementById('p-pw-old').value = ''; document.getElementById('p-pw').value = ''; Toast.success('Passwort ge&auml;ndert!'); }
     });
     document.getElementById('export-data')?.addEventListener('click', async () => { const data = await API.get('/privacy/my-data'); if (data) { const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'meine-daten-export.json'; a.click(); Toast.success('Daten exportiert!'); } });
-    document.getElementById('delete-data')?.addEventListener('click', async () => { if (!confirm('Bist du sicher? Dies beantragt die Löschung ALLER deiner Daten.')) return; const res = await API.post('/privacy/delete-request'); if (res) Toast.info('Löschanfrage eingereicht.'); });
+    document.getElementById('delete-data')?.addEventListener('click', async () => { if (!confirm('Bist du sicher? Dies beantragt die L\u00f6schung ALLER deiner Daten.')) return; const res = await API.post('/privacy/delete-request'); if (res) Toast.info('L\u00f6schanfrage eingereicht.'); });
     if (typeof MemberTelephonyConsent !== 'undefined') { try { const check = await API.get('/member/telephony/consents'); if (check && !check.error) MemberTelephonyConsent.init('telephony-consent-panel'); else document.getElementById('telephony-consent-panel')?.remove(); } catch { document.getElementById('telephony-consent-panel')?.remove(); } } else document.getElementById('telephony-consent-panel')?.remove();
 }
 
