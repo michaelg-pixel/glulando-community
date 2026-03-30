@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando — Public Routes v5.6
- * v5.6: + FunnelCheckoutController (POST /funnel/{funnelId}/step/{stepId}/checkout)
- * v5.5: + Funnel Automation Cron + Webhook Opt-in
- * v5.4: + A/B Split-Test public hit + conversion tracking
+ * glulando — Public Routes v5.7
+ * v5.7: + /join Vorschauseite (JoinController)
+ * v5.6: + FunnelCheckoutController
  */
 
 use Glulando\Controllers\AuthController;
@@ -25,8 +24,12 @@ use Glulando\Controllers\FunnelStepStatsController;
 use Glulando\Controllers\FunnelSplitTestController;
 use Glulando\Controllers\FunnelAutomationController;
 use Glulando\Controllers\FunnelCheckoutController;
+use Glulando\Controllers\JoinController;
 
 return function ($router) {
+
+    // Join Page — öffentliche Vorschauseite
+    $router->get('/join', [JoinController::class, 'show']);
 
     // Auth
     $router->post('/api/v1/auth/register', [AuthController::class, 'register']);
@@ -53,15 +56,9 @@ return function ($router) {
 
     // Funnel Step Tracking
     $router->post('/api/v1/funnel-step-track', [FunnelStepStatsController::class, 'trackPublic']);
-
-    // A/B Split-Test public tracking
     $router->post('/api/v1/funnel-split-hit', [FunnelSplitTestController::class, 'recordHit']);
     $router->post('/api/v1/funnel-split-convert', [FunnelSplitTestController::class, 'recordConversion']);
-
-    // Funnel Checkout (public — Besucher kauft ueber Funnel)
     $router->post('/api/v1/funnel/{funnelId}/step/{stepId}/checkout', [FunnelCheckoutController::class, 'createCheckout']);
-
-    // Funnel Automation — Cron + Webhook
     $router->post('/api/v1/cron/funnel-automation', [FunnelAutomationController::class, 'cronProcess']);
     $router->post('/api/v1/cron/funnel-emails', [FunnelAutomationController::class, 'cronEmails']);
     $router->post('/api/v1/webhooks/funnel-optin', [FunnelAutomationController::class, 'webhookOptin']);
@@ -71,12 +68,8 @@ return function ($router) {
     $router->post('/api/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
     $router->post('/api/v1/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
     $router->post('/api/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
-
-    // Webhooks — B2C
     $router->post('/api/v1/webhooks/digistore24/member', [MemberDigistoreController::class, 'memberWebhook']);
     $router->post('/webhooks/digistore24', [MemberDigistoreController::class, 'memberWebhook']);
-
-    // Webhooks — Telephony
     $router->post('/api/v1/webhooks/retell', [TelephonyController::class, 'webhook']);
     $router->post('/api/v1/webhooks/vapi', [TelephonyController::class, 'webhook']);
     $router->post('/api/v1/webhooks/bland', [TelephonyController::class, 'webhook']);
@@ -111,12 +104,12 @@ return function ($router) {
     $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
 
     // Health
-    $router->get('/api/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.0.0','time'=>date('c')]); });
-    $router->get('/api/v1/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.0.0','time'=>date('c')]); });
+    $router->get('/api/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.2.0','time'=>date('c')]); });
+    $router->get('/api/v1/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.2.0','time'=>date('c')]); });
     $router->get('/api/v1/platform/info', function () {
         $db=\Glulando\Core\Database::getInstance();
         $s=$db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i=[];foreach($s as $r){$i[$r->key]=$r->value;}
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'4.0.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'4.2.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
     });
 };
