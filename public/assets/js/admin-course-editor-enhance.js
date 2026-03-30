@@ -1,11 +1,9 @@
 /**
- * admin-course-editor-enhance.js v1.1
- * Erweitert den Kurs-Editor um:
- * - Video-Upload Button pro Lektion (Bunny/Local)
- * - Auto-Transkription nach Upload (v1.1 FIX)
- * - Drip Content pro Modul (Freischaltung nach X Tagen)
- * - Inline-Vorschau vor Veroeffentlichung
- * - Bessere Mobile-UX
+ * admin-course-editor-enhance.js v1.2
+ * v1.2: Drip-Patch entfernt — nativ in Editor v2.0
+ *       Nur noch: Video-Upload + Vorschau + Mobile-UX
+ * v1.1: Auto-Transkription nach Upload
+ * v1.0: Video-Upload, Drip Content, Vorschau
  * Laedt NACH admin-course-editor-v2.js
  */
 (function() {
@@ -13,12 +11,6 @@
     if (!_origOpen) return;
 
     window.openCourseEditor = function(courseId, courseData, onSave) {
-        if (courseData?.modules) {
-            courseData.modules.forEach(m => {
-                m.drip_days = m.drip_days || 0;
-                m.drip_type = m.drip_type || 'immediate';
-            });
-        }
         _origOpen(courseId, courseData, onSave);
         setTimeout(() => patchModuleTab(), 200);
         setTimeout(() => patchFooter(courseId), 250);
@@ -67,7 +59,6 @@
                 <button class="btn btn-ghost btn-sm modal-close">✕</button>
             </div>
             <div class="modal-body" style="padding:0;">
-                <!-- Hero -->
                 <div style="background:linear-gradient(135deg,#8b5cf6,#3b82f6);padding:24px 20px;color:#fff;">
                     ${s.thumbnail_url ? `<img src="${H.esc(s.thumbnail_url)}" style="width:100%;max-height:160px;object-fit:cover;border-radius:10px;margin-bottom:12px;">` : ''}
                     <div style="font-size:20px;font-weight:700;">${H.esc(s.title || 'Ohne Titel')}</div>
@@ -79,7 +70,6 @@
                         ${s.gamification_points ? `<span>🏆 ${s.gamification_points} Punkte</span>` : ''}
                     </div>
                 </div>
-                <!-- Module -->
                 <div style="padding:16px 20px;">
                     ${s.modules.map((m, mi) => `
                         <div style="margin-bottom:16px;">
@@ -99,22 +89,17 @@
                             ${!m.lessons.length ? '<div style="font-size:12px;color:var(--text-secondary);padding:8px 12px;">Noch keine Lektionen</div>' : ''}
                         </div>
                     `).join('')}
-                    <!-- Payment Info -->
                     ${s.payment_provider !== 'none' ? `
                     <div style="margin-top:12px;padding:12px;background:var(--bg-secondary);border-radius:10px;border:1px solid var(--border);">
                         <div style="font-size:12px;font-weight:600;color:var(--text);">💳 Zahlung</div>
                         <div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">
                             ${s.payment_provider === 'stripe' ? '💳 Stripe' : '🛒 Digistore24'}
                             ${s.price ? ` · ${s.price} €` : ''}
-                            ${s.digistore_product_id ? ` · Produkt-ID: ${H.esc(s.digistore_product_id)}` : ''}
-                            ${s.stripe_price_id ? ` · Price-ID: ${H.esc(s.stripe_price_id)}` : ''}
                         </div>
                     </div>` : ''}
                 </div>
             </div>
-            <div class="modal-footer">
-                <button class="btn btn-secondary modal-close">Schliessen</button>
-            </div>
+            <div class="modal-footer"><button class="btn btn-secondary modal-close">Schliessen</button></div>
         </div>`;
         document.body.appendChild(overlay);
         const close = () => overlay.remove();
@@ -129,7 +114,7 @@
         const state = window._ce2State;
         if (!state) return;
 
-        // 1) Upload-Buttons
+        // Upload-Buttons pro Lektion
         modList.querySelectorAll('[data-field="les-url"]').forEach(inp => {
             if (inp.parentNode.querySelector('.les-upload-btn')) return;
             const btn = document.createElement('label');
@@ -144,43 +129,7 @@
             inp.insertAdjacentElement('afterend', btn);
         });
 
-        // 2) Drip-Content
-        modList.querySelectorAll('.card.mb-3').forEach((card, mi) => {
-            if (card.querySelector('.drip-row')) return;
-            const header = card.querySelector('[style*="background:var(--bg-secondary)"]');
-            if (!header) return;
-            const mod = state.modules[mi];
-            if (!mod) return;
-            mod.drip_days = mod.drip_days || 0;
-            mod.drip_type = mod.drip_type || 'immediate';
-
-            const row = document.createElement('div');
-            row.className = 'drip-row';
-            row.style.cssText = 'padding:8px 16px;background:var(--bg-secondary);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
-            row.innerHTML = `
-                <span style="font-size:12px;color:var(--text-secondary);white-space:nowrap;">⏰ Freischaltung:</span>
-                <select class="form-select drip-type-sel" data-mi="${mi}" style="width:auto;font-size:12px;padding:4px 8px;height:auto;">
-                    <option value="immediate" ${mod.drip_type === 'immediate' ? 'selected' : ''}>Sofort</option>
-                    <option value="days_after_enrollment" ${mod.drip_type === 'days_after_enrollment' ? 'selected' : ''}>Tage nach Anmeldung</option>
-                    <option value="days_after_previous" ${mod.drip_type === 'days_after_previous' ? 'selected' : ''}>Tage nach vorigem Modul</option>
-                </select>
-                <div class="drip-days-wrap" style="display:${mod.drip_type === 'immediate' ? 'none' : 'flex'};align-items:center;gap:4px;">
-                    <input class="form-input drip-days-inp" type="number" data-mi="${mi}" value="${mod.drip_days}" min="0" max="365" 
-                        style="width:60px;font-size:12px;padding:4px 8px;height:auto;text-align:center;">
-                    <span style="font-size:12px;color:var(--text-secondary);">Tage</span>
-                </div>`;
-            header.insertAdjacentElement('afterend', row);
-            row.querySelector('.drip-type-sel').addEventListener('change', (e) => {
-                mod.drip_type = e.target.value;
-                row.querySelector('.drip-days-wrap').style.display = e.target.value === 'immediate' ? 'none' : 'flex';
-                if (e.target.value === 'immediate') mod.drip_days = 0;
-            });
-            row.querySelector('.drip-days-inp').addEventListener('input', (e) => {
-                mod.drip_days = parseInt(e.target.value) || 0;
-            });
-        });
-
-        // 3) Mobile
+        // Mobile
         modList.querySelectorAll('[data-field="les-url"]').forEach(inp => inp.style.minWidth = '80px');
         modList.querySelectorAll('[data-field="les-title"]').forEach(inp => inp.style.minWidth = '80px');
     }
@@ -213,9 +162,6 @@
                 const storage = json.data.storage === 'bunny' ? '☁️ Bunny' : '💾 Lokal';
                 const sizeMB = (json.data.size / 1024 / 1024).toFixed(1);
                 Toast.success(`Video hochgeladen (${sizeMB} MB, ${storage})`);
-
-                // v1.1 FIX: Auto-Transkription nach Upload triggern
-                // blur-Event auf URL-Input ausloesen damit admin-course-editor-v2 die Transkription startet
                 urlInput.dispatchEvent(new Event('input', { bubbles: true }));
                 urlInput.dispatchEvent(new Event('blur', { bubbles: true }));
             } else {
