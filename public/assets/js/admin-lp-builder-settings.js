@@ -1,5 +1,7 @@
 /**
- * glulando.de — Visual Page Builder Settings v2.5
+ * glulando.de — Visual Page Builder Settings v2.6
+ * v2.6 — FIX: markDirty() in updateAndRefresh, updateSec, List/FAQ/Preset-Funktionen
+ *          FIX: updateFaqItem hatte weder render() noch markDirty() → FAQ-Änderungen verloren
  * v2.5 — FAQ v2: 5 variants, box_bg, accent_color, first_open
  */
 window.LPBuilderSettings = (function() {
@@ -28,7 +30,7 @@ window.LPBuilderSettings = (function() {
         if (!el) return;
         if (target === 'content') { el.content = Object.assign({}, el.content || {}); el.content[key] = value; }
         else if (target === 'styles') { el.styles = Object.assign({}, el.styles || {}); el.styles[key] = value; }
-        LPBuilder.render();
+        LPBuilder.render(); LPBuilder.markDirty();
         showElement(el, current.si, current.ci, current.ei);
     }
 
@@ -252,7 +254,7 @@ window.LPBuilderSettings = (function() {
         var presets = [{borderRadius:'50px',padding:'14px 36px',fontSize:'18px'},{borderRadius:'4px',padding:'14px 32px',fontSize:'18px'},{borderRadius:'16px',padding:'16px 40px',fontSize:'20px'},{borderRadius:'8px',padding:'8px 20px',fontSize:'14px'},{borderRadius:'16px',padding:'18px 48px',fontSize:'22px'},{borderRadius:'12px',padding:'12px 28px',fontSize:'16px',bgColor:'transparent',color:'#8b5cf6'}];
         if (!presets[idx] || current.type !== 'element') return;
         var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei];
-        Object.assign(el.styles, presets[idx]); LPBuilder.render(); showElement(el, current.si, current.ci, current.ei);
+        Object.assign(el.styles, presets[idx]); LPBuilder.render(); LPBuilder.markDirty(); showElement(el, current.si, current.ci, current.ei);
     }
     function rangeField(label, value, min, max, key) {
         return '<div class="b-set-group"><label>' + label + ': <strong id="range-val-' + key + '">' + value + '</strong></label>'
@@ -296,13 +298,15 @@ window.LPBuilderSettings = (function() {
         var updates = {}; updates[target] = {}; updates[target][key] = value;
         LPBuilder.updateElement(current.si, current.ci, current.ei, updates);
     }
-    function updateSec(key, value) { if (current.type !== 'section') return; var d = LPBuilder.getData(); d.sections[current.si][key] = value; LPBuilder.render(); }
-    function updateListItem(idx, value, field) { if (current.type !== 'element') return; var d = LPBuilder.getData(); (d.sections[current.si].columns[current.ci].elements[current.ei].content[field || 'items'] || [])[idx] = value; LPBuilder.render(); }
-    function addListItem(field) { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; el.content[field || 'items'] = el.content[field || 'items'] || []; el.content[field || 'items'].push('Neuer Eintrag'); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); }
-    function removeListItem(idx, field) { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; (el.content[field || 'items'] || []).splice(idx, 1); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); }
-    function updateFaqItem(idx, key, value) { if (current.type !== 'element') return; var d = LPBuilder.getData(); d.sections[current.si].columns[current.ci].elements[current.ei].content.items[idx][key] = value; }
-    function addFaqItem() { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; el.content.items = el.content.items || []; el.content.items.push({ q: 'Neue Frage?', a: 'Antwort' }); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); }
-    function removeFaqItem(idx) { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; el.content.items.splice(idx, 1); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); }
+    // FIX v2.6: alle direkten Datenänderungen markDirty() hinzugefügt
+    function updateSec(key, value) { if (current.type !== 'section') return; var d = LPBuilder.getData(); d.sections[current.si][key] = value; LPBuilder.render(); LPBuilder.markDirty(); }
+    function updateListItem(idx, value, field) { if (current.type !== 'element') return; var d = LPBuilder.getData(); (d.sections[current.si].columns[current.ci].elements[current.ei].content[field || 'items'] || [])[idx] = value; LPBuilder.render(); LPBuilder.markDirty(); }
+    function addListItem(field) { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; el.content[field || 'items'] = el.content[field || 'items'] || []; el.content[field || 'items'].push('Neuer Eintrag'); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); LPBuilder.markDirty(); }
+    function removeListItem(idx, field) { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; (el.content[field || 'items'] || []).splice(idx, 1); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); LPBuilder.markDirty(); }
+    // FIX v2.6: updateFaqItem hatte weder render() noch markDirty() → FAQ-Änderungen waren sofort verloren
+    function updateFaqItem(idx, key, value) { if (current.type !== 'element') return; var d = LPBuilder.getData(); d.sections[current.si].columns[current.ci].elements[current.ei].content.items[idx][key] = value; LPBuilder.render(); LPBuilder.markDirty(); }
+    function addFaqItem() { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; el.content.items = el.content.items || []; el.content.items.push({ q: 'Neue Frage?', a: 'Antwort' }); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); LPBuilder.markDirty(); }
+    function removeFaqItem(idx) { if (current.type !== 'element') return; var d = LPBuilder.getData(); var el = d.sections[current.si].columns[current.ci].elements[current.ei]; el.content.items.splice(idx, 1); showElement(el, current.si, current.ci, current.ei); LPBuilder.render(); LPBuilder.markDirty(); }
 
     async function uploadImage(input) {
         var file = input.files[0]; if (!file) return;
