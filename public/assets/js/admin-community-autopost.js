@@ -1,5 +1,6 @@
 /**
- * admin-community-autopost.js v2.1
+ * admin-community-autopost.js v2.2
+ * v2.2: "Jetzt testen" Button auf Admin-Branding var(--primary)
  * v2.1: Direct call to _loadFakeMembers at end of page render
  * v2.0: Time distribution + Campaign types + Post-Typen
  */
@@ -36,7 +37,7 @@ Router.add('/admin/community-autopost', async function(_,el){
  var campHtml=Object.entries(CAMPS).map(function(e){var k=e[0],v=e[1];return '<div class="ap-camp" data-camp="'+k+'" style="padding:10px 14px;border:2px solid '+(k===camp?'var(--primary)':'var(--border)')+';border-radius:10px;cursor:pointer;transition:.2s;background:'+(k===camp?'rgba(var(--primary-rgb,26,158,122),.06)':'transparent')+'"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:20px">'+v.i+'</span><div><div style="font-weight:600;font-size:13px">'+v.l+'</div><div class="text-sm text-muted">'+v.d+'</div></div></div></div>';}).join('');
 
  el.innerHTML=
-  '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px"><h1 class="page-title" style="margin:0">Community AutoPost</h1><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" id="ap-preview">Vorschau</button><button class="btn btn-sm" id="ap-test" style="background:#f59e0b;color:#fff;border-color:#f59e0b">Jetzt testen</button><button class="btn btn-primary btn-sm" id="ap-generate">Posts generieren</button></div></div>'+
+  '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px"><h1 class="page-title" style="margin:0">Community AutoPost</h1><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" id="ap-preview">Vorschau</button><button class="btn btn-sm" id="ap-test" style="background:rgba(var(--primary-rgb,26,158,122),.12);color:var(--primary);border:1px solid var(--primary)">Jetzt testen</button><button class="btn btn-primary btn-sm" id="ap-generate">Posts generieren</button></div></div>'+
   (c.challenge_active?'<div style="padding:12px 16px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);border-radius:10px;margin-bottom:16px;font-size:13px"><strong>&#127942; Aktive Challenge</strong> &mdash; Deadline: '+H.esc(c.challenge_deadline?.substring(0,16)||'')+'</div>':'')+
   '<div class="card mb-4"><div class="card-header"><h3>Kampagnen-Modus</h3></div><div class="card-body"><input type="hidden" id="ap-camp-val" value="'+camp+'"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px">'+campHtml+'</div></div></div>'+
   '<div class="card mb-4"><div class="card-header"><h3>Zeitplan</h3></div><div class="card-body">'+
