@@ -1,5 +1,6 @@
 /**
- * glulando.de — Page Builder KI Features v2.1
+ * glulando.de — Page Builder KI Features v2.2
+ * v2.2: Fix — KI-Updates setzen content.html UND content.text (Renderer priorisiert html)
  * v2.1: Text-Updates refreshen sofort Settings-Panel + Canvas (showElement nach updateElement)
  * v2.0: Copilot entfernt — pickVariant Bug fix (Index statt JSON.stringify)
  * v1.0: Section befüllen, Text verbessern, Conversion-Analyse, Copilot
@@ -20,6 +21,14 @@ function initKI() {
     setInterval(function() { if (window.LPBuilderSettings && !LPBuilderSettings._kiHooked) hookSettings(); }, 400);
 }
 
+/* v2.2: Build content update mit html + text je nach Element-Typ */
+function buildContentUpdate(newText) {
+    if (!_curEl) return { text: newText };
+    if (_curEl.type === 'headline') return { text: newText, html: newText };
+    if (_curEl.type === 'text') return { text: newText, html: '<p>' + newText + '</p>' };
+    return { text: newText };
+}
+
 /* v2.1: Refresh Settings-Panel + _curEl nach KI-Update */
 function refreshAfterKiUpdate() {
     var d = LPBuilder.getData();
@@ -29,7 +38,7 @@ function refreshAfterKiUpdate() {
     if (window.LPBuilderSettings) LPBuilderSettings.showElement(el, _curSi, _curCi, _curEi);
 }
 
-// ─── Feature 1: Section bef\u00fcllen ────────────────────────────────────────────
+// ─── Feature 1: Section befüllen ────────────────────────────────────────────
 function injectSecBtns() {
     document.querySelectorAll('.b-section').forEach(function(sec) {
         var bar = sec.querySelector('.b-sec-actions');
@@ -97,13 +106,12 @@ async function improveText(action) {
         var r = await API.post('/admin/lp-builder/ki-improve-text', { text: text, action: action });
         if (action === 'variants' && r.variants) { showVariants(r.variants); return; }
         if (r.text) {
-            LPBuilder.updateElement(_curSi, _curCi, _curEi, { content: { text: r.text } });
+            LPBuilder.updateElement(_curSi, _curCi, _curEi, { content: buildContentUpdate(r.text) });
             refreshAfterKiUpdate();
             Toast.success('Text aktualisiert!');
             return;
         }
     } catch(e) { Toast.error('KI-Fehler'); }
-    // Fallback: Bar neu aufbauen falls kein success
     var b = document.querySelector('.lpki-text-bar'); if (b) b.remove();
     setTimeout(injectTextBar, 60);
 }
@@ -127,7 +135,7 @@ function showVariants(variants) {
 function pickVariant(idx) {
     var text = _variants[idx];
     if (_curEl && text !== undefined) {
-        LPBuilder.updateElement(_curSi, _curCi, _curEi, { content: { text: text } });
+        LPBuilder.updateElement(_curSi, _curCi, _curEi, { content: buildContentUpdate(text) });
         refreshAfterKiUpdate();
         Toast.success('Variante \u00fcbernommen!');
     }
