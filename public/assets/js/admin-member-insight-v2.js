@@ -1,7 +1,7 @@
 /**
- * admin-member-insight-v2.js v2.0
- * v2.0: KOMPLETT-REDESIGN — saubere UX, klare Struktur, weniger Verwirrung
- *       Stats oben, KI-Profil Mitte, 3 klare Aktionen unten
+ * admin-member-insight-v2.js v2.1
+ * v2.1: KI-Autopilot im Fokus — zeigt was die KI bereits gesendet hat
+ *       Manuelle Aktionen nur als kleiner Link unten
  */
 (function(){
 
@@ -43,12 +43,29 @@ body:not(.dark) .miv2-tg-g{background:rgba(34,197,94,.1);color:#16a34a}
 body:not(.dark) .miv2-tg-r{background:rgba(239,68,68,.08);color:#dc2626}
 .dark .miv2-tg-g{background:rgba(34,197,94,.15);color:#4ade80}
 .dark .miv2-tg-r{background:rgba(239,68,68,.12);color:#fca5a5}
-.miv2-acts{display:flex;gap:8px;padding-top:14px;border-top:1px solid rgba(128,128,128,.15);flex-wrap:wrap}
-.miv2-ab{flex:1;min-width:100px;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 14px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;border:none;transition:all .15s}
-body:not(.dark) .miv2-ab{background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}
-.dark .miv2-ab{background:rgba(255,255,255,.07);color:#e2e8f0;border:1px solid rgba(255,255,255,.1)}
-.miv2-ab:hover{transform:translateY(-1px);opacity:.85}
-.miv2-ab-p{background:linear-gradient(135deg,#6366f1,#8b5cf6)!important;color:#fff!important;border:none!important}
+.miv2-auto{border-radius:10px;padding:14px 16px}
+body:not(.dark) .miv2-auto{background:#f0fdf4;border:1px solid #bbf7d0}
+.dark .miv2-auto{background:rgba(34,197,94,.06);border:1px solid rgba(34,197,94,.18)}
+.miv2-auto-hd{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.miv2-auto-hd b{font-size:13px}
+.miv2-auto-hd span{font-size:14px}
+.miv2-al{padding:6px 0;border-bottom:1px solid rgba(128,128,128,.1);display:flex;gap:8px;align-items:flex-start;font-size:12px}
+.miv2-al:last-child{border-bottom:none}
+.miv2-al-icon{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0}
+body:not(.dark) .miv2-al-icon{background:rgba(99,102,241,.08)}
+.dark .miv2-al-icon{background:rgba(99,102,241,.15)}
+.miv2-al-title{font-weight:600;font-size:12px}
+.miv2-al-body{font-size:11px;opacity:.6;margin-top:1px}
+.miv2-al-date{font-size:10px;opacity:.4;margin-left:auto;white-space:nowrap;align-self:center}
+.miv2-manual{text-align:center;padding-top:12px;border-top:1px solid rgba(128,128,128,.1)}
+.miv2-manual-link{font-size:12px;color:#6366f1;cursor:pointer;border:none;background:none;text-decoration:underline;opacity:.7}
+.miv2-manual-link:hover{opacity:1}
+.miv2-manual-btns{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.miv2-mb{flex:1;min-width:80px;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;border:none;text-align:center;transition:all .15s}
+body:not(.dark) .miv2-mb{background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}
+.dark .miv2-mb{background:rgba(255,255,255,.07);color:#e2e8f0;border:1px solid rgba(255,255,255,.1)}
+.miv2-mb:hover{transform:translateY(-1px);opacity:.85}
+.miv2-mb-p{background:linear-gradient(135deg,#6366f1,#8b5cf6)!important;color:#fff!important;border:none!important}
 .miv2-bars{display:flex;align-items:flex-end;gap:6px;height:48px}
 .miv2-bc{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px}
 .miv2-bar{width:100%;border-radius:3px 3px 0 0;min-height:3px;transition:height .4s}
@@ -58,7 +75,7 @@ body:not(.dark) .miv2-ab{background:#f1f5f9;color:#475569;border:1px solid #e2e8
 .miv2-pb{height:6px;border-radius:3px;overflow:hidden}
 body:not(.dark) .miv2-pb{background:#e2e8f0}.dark .miv2-pb{background:rgba(255,255,255,.08)}
 .miv2-pf{height:100%;border-radius:3px;transition:width .5s}
-.miv2-push-area{border-radius:10px;padding:12px 14px;margin-top:12px}
+.miv2-push-area{border-radius:10px;padding:12px 14px;margin-top:10px}
 body:not(.dark) .miv2-push-area{background:#f8fafc;border:1px solid #e2e8f0}
 .dark .miv2-push-area{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1)}
 .miv2-pi{width:100%;padding:7px 10px;border-radius:6px;font-size:13px;box-sizing:border-box;outline:none;margin-top:4px}
@@ -70,14 +87,14 @@ body:not(.dark) .miv2-pi{background:#fff;border:1px solid #e2e8f0;color:#1e293b}
 .miv2-skel{border-radius:8px;animation:miv2p 1.2s infinite}
 body:not(.dark) .miv2-skel{background:#f1f5f9}.dark .miv2-skel{background:rgba(255,255,255,.06)}
 @keyframes miv2p{0%,100%{opacity:1}50%{opacity:.4}}
-@media(max-width:520px){.miv2-grid{grid-template-columns:repeat(2,1fr)}.miv2-sv{font-size:17px}.miv2-acts{flex-direction:column}.miv2-ab{min-width:auto}}
+@media(max-width:520px){.miv2-grid{grid-template-columns:repeat(2,1fr)}.miv2-sv{font-size:17px}.miv2-manual-btns{flex-direction:column}.miv2-mb{min-width:auto}}
 `;
 
 function injectCSS(){if(!document.getElementById('miv2-css')){const s=document.createElement('style');s.id='miv2-css';s.textContent=CSS;document.head.appendChild(s)}}
 function esc(s){const d=document.createElement('div');d.textContent=s||'';return d.innerHTML}
 function daysSince(d){return d?Math.floor((Date.now()-new Date(d))/864e5):999}
+function fmtDate(d){if(!d)return '';try{var dt=new Date(d);return dt.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}catch(e){return ''}}
 
-// Insight-Buttons in Members-Tabelle injizieren
 function injectBtns(root){
 (root||document).querySelectorAll('.member-detail-btn:not([data-miv2])').forEach(function(btn){
 btn.dataset.miv2='1';var id=btn.dataset.id;if(!id)return;
@@ -110,37 +127,28 @@ render(d,ov,mid);
 }
 
 function render(d,ov,mid){
-var m=d.member,beh=d.behavior,ai=d.analysis||{};
+var m=d.member,beh=d.behavior,ai=d.analysis||{},auto=d.auto_actions||[];
 var t=beh.totals||{},name=m.first_name||m.name||m.email;
 var ds=daysSince(m.last_login_at);
 var score=Math.min(100,
-    Math.min((t.total_posts||0)*5,30)+
-    Math.min((t.total_chats||0)*2,20)+
-    Math.min((t.total_comments||0)*3,15)+
-    Math.min((t.webinars||0)*10,20)+
+    Math.min((t.total_posts||0)*5,30)+Math.min((t.total_chats||0)*2,20)+
+    Math.min((t.total_comments||0)*3,15)+Math.min((t.webinars||0)*10,20)+
     Math.min((beh.videos_14d||0)*3,15));
 var bc=score>=70?'g':score>=35?'y':'r';
 var bl=score>=70?'Aktiv':score>=35?'Moderat':'Inaktiv';
 
-// Header
 ov.querySelector('.miv2-hd').innerHTML=
     '<div><h3 class="miv2-nm">'+esc(name)+'</h3><p class="miv2-em">'+esc(m.email)+'</p></div>'+
     '<div style="display:flex;align-items:center;gap:8px"><span class="miv2-badge miv2-b'+bc+'">'+bl+'</span><button class="miv2-x">&#10005;</button></div>';
 ov.querySelector('.miv2-x').onclick=function(){ov.remove()};
 
-// Body
 var bd=ov.querySelector('.miv2-bd');
 var html='';
 
 // Stats
-html+='<div class="miv2-grid">'+
-    st(score+'%','Engagement')+
-    st((t.total_posts||0)+(t.total_comments||0),'Beitr\u00e4ge')+
-    st(t.total_chats||0,'KI-Chats')+
-    st(ds<999?ds+'d':'\u2013','Letzter Login')+
-'</div>';
+html+='<div class="miv2-grid">'+st(score+'%','Engagement')+st((t.total_posts||0)+(t.total_comments||0),'Beitr\u00e4ge')+st(t.total_chats||0,'KI-Chats')+st(ds<999?ds+'d':'\u2013','Letzter Login')+'</div>';
 
-// Aktivitaets-Chart
+// Chart
 html+=renderChart(beh.act_weekly||[]);
 
 // Kurse
@@ -150,7 +158,6 @@ html+=renderCourses(beh.courses||[]);
 if(ai&&ai.profile){
     html+='<div class="miv2-sec"><p class="miv2-sh">KI-Einsch\u00e4tzung</p>';
     html+='<div class="miv2-ai"><b>&#129302; '+esc(name)+'</b><p style="margin-top:6px">'+esc(ai.profile)+'</p>';
-    // Tags: Staerken + Risiken kompakt
     var tags='';
     (ai.strengths||[]).forEach(function(s){tags+='<span class="miv2-tg miv2-tg-g">&#10003; '+esc(s)+'</span>'});
     (ai.risks||[]).forEach(function(s){tags+='<span class="miv2-tg miv2-tg-r">&#9888; '+esc(s)+'</span>'});
@@ -158,15 +165,47 @@ if(ai&&ai.profile){
     html+='</div></div>';
 }
 
-// Aktionen — klar und einfach
-html+='<div class="miv2-acts" id="miv2-acts">'+
-    '<button class="miv2-ab miv2-ab-p" data-act="push">&#128276; Push senden</button>'+
-    '<button class="miv2-ab" data-act="mail">&#9993; E-Mail</button>'+
-    '<button class="miv2-ab" data-act="login">&#128273; Einloggen als</button>'+
-'</div>';
+// KI-Autopilot — was wurde automatisch gesendet
+html+=renderAutopilot(auto);
+
+// Manuell eingreifen — klein, unten
+html+='<div class="miv2-manual" id="miv2-manual">'+
+    '<button class="miv2-manual-link" id="miv2-manual-toggle">Manuell eingreifen</button>'+
+    '<div class="miv2-manual-btns" id="miv2-manual-btns" style="display:none">'+
+    '<button class="miv2-mb miv2-mb-p" data-act="push">&#128276; Push</button>'+
+    '<button class="miv2-mb" data-act="mail">&#9993; E-Mail</button>'+
+    '<button class="miv2-mb" data-act="login">&#128273; Einloggen als</button>'+
+    '</div></div>';
 
 bd.innerHTML=html;
+
+// Toggle manuell
+document.getElementById('miv2-manual-toggle')?.addEventListener('click',function(){
+    var btns=document.getElementById('miv2-manual-btns');
+    btns.style.display=btns.style.display==='none'?'flex':'none';
+    this.textContent=btns.style.display==='none'?'Manuell eingreifen':'Ausblenden';
+});
+
 bindActions(bd,mid,name,ov);
+}
+
+function renderAutopilot(auto){
+var icons={push:'\uD83D\uDD14',chat:'\uD83D\uDCAC',email:'\u2709\uFE0F'};
+if(!auto||!auto.length){
+    return '<div class="miv2-sec"><p class="miv2-sh">&#9889; KI-Autopilot</p>'+
+    '<div class="miv2-auto"><div class="miv2-auto-hd"><span>&#9889;</span><b>Automatisch aktiv</b></div>'+
+    '<p style="font-size:12px;opacity:.6;margin:0">Die KI \u00fcberwacht dieses Mitglied und sendet bei Bedarf automatisch Push, Chat oder E-Mail. Bisher keine Aktionen n\u00f6tig.</p>'+
+    '</div></div>';
+}
+var items=auto.map(function(a){
+    return '<div class="miv2-al">'+
+    '<div class="miv2-al-icon">'+(icons[a.action_type]||'\uD83D\uDCE8')+'</div>'+
+    '<div style="flex:1;min-width:0"><div class="miv2-al-title">'+esc(a.title)+'</div>'+
+    (a.body?'<div class="miv2-al-body">'+esc(a.body).substring(0,80)+'</div>':'')+
+    '</div><div class="miv2-al-date">'+fmtDate(a.created_at)+'</div></div>';
+}).join('');
+return '<div class="miv2-sec"><p class="miv2-sh">&#9889; KI-Autopilot</p>'+
+'<div class="miv2-auto"><div class="miv2-auto-hd"><span>&#9889;</span><b>'+auto.length+' automatische Aktionen</b></div>'+items+'</div></div>';
 }
 
 function st(v,l){return '<div class="miv2-st"><div class="miv2-sv">'+esc(String(v))+'</div><div class="miv2-sl">'+esc(l)+'</div></div>'}
@@ -188,7 +227,7 @@ return '<div class="miv2-sec"><p class="miv2-sh">Kurs-Fortschritt</p>'+h+'</div>
 }
 
 function bindActions(bd,mid,name,ov){
-bd.querySelectorAll('.miv2-ab').forEach(function(btn){btn.addEventListener('click',function(){
+bd.querySelectorAll('.miv2-mb').forEach(function(btn){btn.addEventListener('click',function(){
 var a=btn.dataset.act;
 if(a==='push')startPush(mid,bd);
 else if(a==='mail'){
@@ -206,29 +245,24 @@ async function startPush(mid,bd){
 if(document.getElementById('miv2-push'))return;
 var wrap=document.createElement('div');wrap.id='miv2-push';wrap.className='miv2-push-area';
 wrap.innerHTML='<p style="font-size:12px;font-weight:600;margin:0">&#9889; KI generiert Vorschlag...</p>';
-document.getElementById('miv2-acts')?.after(wrap);
+document.getElementById('miv2-manual')?.after(wrap);
 var s;
-try{s=await API.post('/admin/members/'+mid+'/ai-push',{send:false})}catch(e){wrap.innerHTML='<p style="color:#f87171;font-size:12px;margin:0">Fehler bei KI-Generierung.</p>';return}
+try{s=await API.post('/admin/members/'+mid+'/ai-push',{send:false})}catch(e){wrap.innerHTML='<p style="color:#f87171;font-size:12px;margin:0">Fehler.</p>';return}
 wrap.innerHTML=
     '<p class="miv2-pl">Titel</p><input class="miv2-pi" id="miv2-pt" maxlength="50" value="'+esc(s.title||'')+'">'+
     '<p class="miv2-pl">Nachricht</p><input class="miv2-pi" id="miv2-pb2" maxlength="100" value="'+esc(s.body||'')+'">'+
     '<div style="display:flex;gap:8px;margin-top:10px">'+
-    '<button class="miv2-ab miv2-ab-p" id="miv2-ps" style="flex:1">&#128640; Jetzt senden</button>'+
-    '<button class="miv2-ab" id="miv2-pc">Abbrechen</button></div>';
+    '<button class="miv2-mb miv2-mb-p" id="miv2-ps" style="flex:1">&#128640; Senden</button>'+
+    '<button class="miv2-mb" id="miv2-pc">Abbrechen</button></div>';
 document.getElementById('miv2-pc').onclick=function(){wrap.remove()};
 document.getElementById('miv2-ps').onclick=async function(){
     var ti=(document.getElementById('miv2-pt').value||'').trim();
     var bo=(document.getElementById('miv2-pb2').value||'').trim();
     if(!ti||!bo){Toast.error('Titel und Text erforderlich.');return}
     this.disabled=true;this.textContent='Sende...';
-    try{
-        await API.post('/admin/members/'+mid+'/ai-push',{send:true,title:ti,body:bo,url:s.url||'/community'});
-        wrap.innerHTML='<p style="color:#22c55e;font-weight:600;font-size:13px;margin:0;text-align:center;padding:10px 0">&#10003; Push erfolgreich gesendet!</p>';
-        Toast.success('Push gesendet!');
-    }catch(e){
-        Toast.error('Fehler. Hat das Mitglied Push aktiviert?');
-        this.disabled=false;this.innerHTML='&#128640; Jetzt senden';
-    }
+    try{await API.post('/admin/members/'+mid+'/ai-push',{send:true,title:ti,body:bo,url:s.url||'/community'});
+    wrap.innerHTML='<p style="color:#22c55e;font-weight:600;font-size:13px;margin:0;text-align:center;padding:10px 0">&#10003; Push gesendet!</p>';
+    Toast.success('Push gesendet!')}catch(e){Toast.error('Fehler.');this.disabled=false;this.innerHTML='&#128640; Senden'}
 };
 }
 
