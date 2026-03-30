@@ -1,5 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Core v2.9
+ * glulando.de — Visual Page Builder Core v3.0
+ * v3.0: Defensive Array-Checks in render() + renderPreviewHtml() — verhindert Crash bei fehlerhaften section.columns
  * v2.9: load() aktualisiert .b-title nach Laden (doppelter API-Call in page.js entfernt)
  * v2.8: expose markDirty for footer/plugin saves
  * v2.7: Footer preview on stage + in preview HTML
@@ -64,11 +65,14 @@ window.LPBuilder = (function() {
             + '<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:"' + font + '",system-ui,sans-serif;color:' + text + ';background:' + bg + ';line-height:1.6}'
             + 'img{max-width:100%;height:auto}a{color:inherit}details summary{cursor:pointer}</style></head><body>';
         data.sections.forEach(function(sec) {
-            var sBg = sec.bg || bg; var sPad = sec.padding || '60px 0';
+            var sBg = sec.bg || bg;
+            // v3.0: Defensiv — padding kann durch Bug ein Array sein
+            var sPad = typeof sec.padding === 'string' ? sec.padding : '60px 0';
             var bgImg = sec.bgImage ? 'background-image:url(\'' + sec.bgImage + '\');background-size:cover;background-position:center;' : '';
             h += '<section style="background:' + sBg + ';padding:' + sPad + ';' + bgImg + '">';
             h += '<div style="max-width:1200px;margin:0 auto;padding:0 24px">';
-            var cols = sec.columns || [];
+            // v3.0: Defensiv — columns muss ein Array sein
+            var cols = Array.isArray(sec.columns) ? sec.columns : [];
             if (cols.length > 1) {
                 h += '<div style="display:grid;grid-template-columns:' + cols.map(function(c) { return widthToFr(c.width); }).join(' ') + ';gap:24px;align-items:start">';
                 cols.forEach(function(col) { h += '<div>'; (col.elements || []).forEach(function(el) { h += renderElHtml(el, primary); }); h += '</div>'; });
@@ -192,9 +196,13 @@ window.LPBuilder = (function() {
         }
         data.sections.forEach(function(sec, si) {
             var secEl = document.createElement('div'); secEl.className = 'b-section'; secEl.dataset.idx = si;
-            if (sec.bg) secEl.style.background = sec.bg; if (sec.padding) secEl.style.padding = sec.padding;
+            if (sec.bg) secEl.style.background = sec.bg;
+            // v3.0: Defensiv — padding nur setzen wenn es ein String ist
+            if (typeof sec.padding === 'string') secEl.style.padding = sec.padding;
             secEl.innerHTML = '<div class="b-sec-bar"><span class="b-sec-drag" title="Verschieben"><i class="fas fa-grip-vertical"></i></span><span class="b-sec-label">Section ' + (si+1) + '</span><div class="b-sec-actions"><button onclick="LPBuilder.editSection(' + si + ')" title="Einstellungen"><i class="fas fa-cog"></i></button><button onclick="LPBuilder.changeLayout(' + si + ')" title="Layout"><i class="fas fa-columns"></i></button><button onclick="LPBuilder.addSection(' + (si+1) + ')" title="Section danach"><i class="fas fa-plus"></i></button><button onclick="LPBuilder.removeSection(' + si + ')" title="L\u00f6schen"><i class="fas fa-trash"></i></button></div></div>';
-            var grid = document.createElement('div'); grid.className = 'b-columns'; var cols = sec.columns || [];
+            var grid = document.createElement('div'); grid.className = 'b-columns';
+            // v3.0: Defensiv — columns muss ein Array sein (Schutz vor fehlerhaftem sec()-Aufruf)
+            var cols = Array.isArray(sec.columns) ? sec.columns : [];
             if (cols.length > 1) { grid.style.gridTemplateColumns = cols.map(function(c) { return widthToFr(c.width); }).join(' '); }
             cols.forEach(function(col, ci) {
                 var colEl = document.createElement('div'); colEl.className = 'b-column'; colEl.dataset.sec = si; colEl.dataset.col = ci;
