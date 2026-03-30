@@ -1,5 +1,6 @@
 /**
- * glulando.de — Visual Page Builder Core v2.8
+ * glulando.de — Visual Page Builder Core v2.9
+ * v2.9: load() aktualisiert .b-title nach Laden (doppelter API-Call in page.js entfernt)
  * v2.8: expose markDirty for footer/plugin saves
  * v2.7: Footer preview on stage + in preview HTML
  */
@@ -146,6 +147,8 @@ window.LPBuilder = (function() {
             if (r && r.success !== false) {
                 data = r.pageData || { sections: [], globalStyles: {} };
                 if (r.page && r.page.slug) pageSlug = r.page.slug;
+                // v2.9: Titel-Span nach Laden aktualisieren (kein separater API-Call in page.js nötig)
+                if (r.page && r.page.title) { var tEl = document.querySelector('.b-title'); if (tEl) tEl.textContent = r.page.title; }
                 pushHistory(); render();
             } else { render(); }
         } catch (e) { Toast.error('Laden fehlgeschlagen'); render(); }
@@ -260,10 +263,7 @@ window.LPBuilder = (function() {
     function selectElement(si, ci, ei) {
         var el = data.sections[si] && data.sections[si].columns[ci] && data.sections[si].columns[ci].elements[ei]; if (!el) return;
         var alreadySelected = (selectedEl === el.id);
-        if (!alreadySelected) {
-            selectedEl = el.id;
-            render();
-        }
+        if (!alreadySelected) { selectedEl = el.id; render(); }
         if (window.LPBuilderSettings && LPBuilderSettings.showElement) LPBuilderSettings.showElement(el, si, ci, ei);
         if (window.innerWidth < 768) { var s = document.getElementById('builder-settings'); if (s) s.classList.add('open'); }
     }
