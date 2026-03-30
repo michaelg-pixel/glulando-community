@@ -1,7 +1,8 @@
 /**
- * admin-autopost-autopilot.js v1.0
+ * admin-autopost-autopilot.js v1.1
  * KI-Autopilot Toggle + Reasoning-Display fuer AutoPost-Seite.
  * Injiziert sich oberhalb der Kampagnen-Auswahl.
+ * v1.1: Admin-Branding var(--primary) + Umlaut-Fix
  */
 (function(){
 'use strict';
@@ -31,19 +32,19 @@ async function inject(){
  var wrap=document.createElement('div');
  wrap.id='ap-autopilot';
  wrap.innerHTML=
-  '<div class="card mb-4" style="border:2px solid '+(isOn?'#00a884':'var(--border)')+';transition:border-color .3s">'+
+  '<div class="card mb-4" style="border:2px solid '+(isOn?'var(--primary)':'var(--border)')+';transition:border-color .3s">'+
    '<div class="card-body" style="padding:16px 20px">'+
     '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px">'+
      '<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0">'+
       '<span style="font-size:24px">&#129302;</span>'+
       '<div>'+
        '<div style="font-weight:700;font-size:15px">KI-Autopilot</div>'+
-       '<div class="text-sm text-muted">KI analysiert deine Community und waehlt automatisch den besten Kampagnen-Modus</div>'+
+       '<div class="text-sm text-muted">KI analysiert deine Community und w&auml;hlt automatisch den besten Kampagnen-Modus</div>'+
       '</div>'+
      '</div>'+
      '<label style="position:relative;width:52px;height:28px;cursor:pointer;flex-shrink:0">'+
       '<input type="checkbox" id="ap-auto-tog" style="opacity:0;width:0;height:0"'+(isOn?' checked':'')+'>'+
-      '<span id="ap-auto-bg" style="position:absolute;inset:0;background:'+(isOn?'#00a884':'#ccc')+';border-radius:14px;transition:.3s"></span>'+
+      '<span id="ap-auto-bg" style="position:absolute;inset:0;background:'+(isOn?'var(--primary)':'#ccc')+';border-radius:14px;transition:.3s"></span>'+
       '<span id="ap-auto-dot" style="position:absolute;top:3px;left:'+(isOn?'26px':'3px')+';width:22px;height:22px;background:#fff;border-radius:50%;transition:.3s;box-shadow:0 1px 3px rgba(0,0,0,.2)"></span>'+
      '</label>'+
     '</div>'+
@@ -63,24 +64,22 @@ async function inject(){
   var dot=document.getElementById('ap-auto-dot');
   var info=document.getElementById('ap-auto-info');
   var card=wrap.querySelector('.card');
-  if(bg)bg.style.background=on?'#00a884':'#ccc';
+  if(bg)bg.style.background=on?'var(--primary)':'#ccc';
   if(dot)dot.style.left=on?'26px':'3px';
-  if(card)card.style.borderColor=on?'#00a884':'var(--border)';
+  if(card)card.style.borderColor=on?'var(--primary)':'var(--border)';
 
   var res=await API.post('/admin/community-autopost/autopilot/toggle',{enabled:on});
   if(on&&res){
    if(info){info.innerHTML=buildInfo(res,true);info.style.display='';}
-   /* Update campaign selection in main form */
    var campVal=document.getElementById('ap-camp-val');
    if(campVal&&res.campaign)campVal.value=res.campaign;
    highlightCamp(res.campaign);
-   Toast.success('KI-Autopilot aktiviert — '+res.campaign_label);
+   Toast.success('KI-Autopilot aktiviert \u2014 '+res.campaign_label);
   }else{
    if(info)info.style.display='none';
-   if(!on)Toast.info('Autopilot deaktiviert — du waehlst wieder manuell');
+   if(!on)Toast.info('Autopilot deaktiviert \u2014 du w\u00e4hlst wieder manuell');
   }
 
-  /* Grey out campaign cards when autopilot is on */
   greyOutCamps(on);
  });
 
@@ -108,10 +107,10 @@ function buildInfo(data,isOn){
  var reasons=(data.reasons||[]).map(function(r){return '<div style="display:flex;gap:6px;align-items:flex-start;font-size:13px;line-height:1.5"><span style="flex-shrink:0">&#128161;</span><span>'+H.esc(r)+'</span></div>';}).join('');
  var sig=data.signals||{};
  var updTxt=data.signals?.last_switch?'Letzte Analyse: '+H.ago(sig.last_switch):'Gerade analysiert';
- return '<div style="background:rgba(0,168,132,.06);border:1px solid rgba(0,168,132,.15);border-radius:10px;padding:12px 14px;margin-bottom:10px">'+
-  '<div style="font-weight:700;font-size:14px;color:#00a884;margin-bottom:6px">&#10004; Aktive Kampagne: '+(data.campaign_label||data.campaign||'?')+'</div>'+
+ return '<div style="background:rgba(var(--primary-rgb,0,168,132),.06);border:1px solid rgba(var(--primary-rgb,0,168,132),.15);border-radius:10px;padding:12px 14px;margin-bottom:10px">'+
+  '<div style="font-weight:700;font-size:14px;color:var(--primary);margin-bottom:6px">&#10004; Aktive Kampagne: '+(data.campaign_label||data.campaign||'?')+'</div>'+
   reasons+
-  '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid rgba(0,168,132,.1)">'+
+  '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid rgba(var(--primary-rgb,0,168,132),.1)">'+
    '<div style="text-align:center;flex:1;min-width:60px"><div style="font-size:16px;font-weight:700">'+(sig.members_total||0)+'</div><div style="font-size:10px;color:#64748b">Members</div></div>'+
    '<div style="text-align:center;flex:1;min-width:60px"><div style="font-size:16px;font-weight:700">'+(sig.new_members_7d||0)+'</div><div style="font-size:10px;color:#64748b">Neu (7T)</div></div>'+
    '<div style="text-align:center;flex:1;min-width:60px"><div style="font-size:16px;font-weight:700;color:'+(sig.eng_trend_pct>0?'#22c55e':sig.eng_trend_pct<-10?'#ef4444':'#64748b')+'">'+(sig.eng_trend_pct>0?'+':'')+sig.eng_trend_pct+'%</div><div style="font-size:10px;color:#64748b">Trend</div></div>'+
