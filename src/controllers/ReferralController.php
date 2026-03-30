@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando — ReferralController v1
- * Admin: Referral-Programm konfigurieren
- * Member: eigenen Referral-Link sehen + Stats
+ * glulando — ReferralController v2.0
+ * v2.0: + aiText() KI-Einladungstext-Generator + adminLeaderboard() mit KI-Tipp
  */
 
 namespace Glulando\Controllers;
@@ -32,7 +31,6 @@ class ReferralController
         $rs = $this->db->query("SELECT * FROM referral_settings WHERE webapp_id = ?", [$webappId]);
         $settings = $rs[0] ?? null;
 
-        // Stats
         $stats = $this->db->query(
             "SELECT COUNT(*) as total_affiliates,
                     SUM(CASE WHEN a.status = 'active' THEN 1 ELSE 0 END) as active,
@@ -47,7 +45,6 @@ class ReferralController
              FROM affiliate_rewards WHERE webapp_id = ?", [$webappId]
         );
 
-        // Admin credit pool balance
         $pool = $this->db->query("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webappId]);
 
         Response::success([
@@ -91,11 +88,10 @@ class ReferralController
                 [$webappId, $enabled, $credits, $xp, $minPurchase, $maxPerDay, $text]
             );
         }
-
         Response::success(['message' => 'Referral-Einstellungen gespeichert.']);
     }
 
-    /** GET /admin/referral/members — alle Members mit Referral-Status */
+    /** GET /admin/referral/members */
     public function adminMembers(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
@@ -112,15 +108,48 @@ class ReferralController
              ORDER BY a.credits_earned DESC, u.created_at DESC LIMIT 100",
             [$webappId, $tid]
         );
-
         Response::success(['members' => $members]);
     }
 
+    /** GET /admin/referral/leaderboard — Top-Werber + KI-Tipp */
+    public function adminLeaderboard(array $params = []): void
+    {
+        $webappId = $GLOBALS['webapp_id'] ?? null;
+        if (!$webappId) { Response::error('WebApp-Kontext fehlt.', 400); return; }
+
+        $leaders = $this->db->query(
+            "SELECT a.promo_code, a.total_clicks, a.total_sales, a.credits_earned, a.status,
+                    u.name, u.email, u.id as user_id
+             FROM affiliates a JOIN users u ON u.id = a.user_id
+             WHERE a.webapp_id = ? AND a.status = 'active'
+             ORDER BY a.total_sales DESC, a.credits_earned DESC LIMIT 10",
+            [$webappId]
+        );
+
+        // Einfacher KI-Tipp basierend auf Statistiken
+        $totalSales = array_sum(array_map(fn($l) => (int)$l->total_sales, $leaders));
+        $totalClicks = array_sum(array_map(fn($l) => (int)$l->total_clicks, $leaders));
+        $convRate = $totalClicks > 0 ? round($totalSales / $totalClicks * 100, 1) : 0;
+
+        if (empty($leaders)) {
+            $tip = 'Noch keine Werber aktiv. Informiere deine Member im Feed über das Programm.';
+        } elseif ($totalSales === 0) {
+            $tip = 'Klicks vorhanden, aber keine Conversions. Prüfe ob der Referral-Link korrekt zur Registrierung führt.';
+        } elseif ($convRate < 5) {
+            $tip = "Conversion-Rate: {$convRate}%. Tipp: Erhöhe die XP-Belohnung oder ergänze einen Bonus-Kurs als Incentive.";
+        } else {
+            $top = $leaders[0]->name ?? 'Dein Top-Werber';
+            $tip = "Starke Performance! {$top} führt das Ranking an. Belohne Top-Werber mit einem exklusiven Badge oder Bonus-Credits.";
+        }
+
+        Response::success(['leaders' => $leaders, 'ai_tip' => $tip, 'conv_rate' => $convRate]);
+    }
+
     // ═══════════════════════════════════════════════════════════
-    // MEMBER: Eigener Referral-Link + Stats
+    // MEMBER: Eigener Referral-Link + Stats + KI-Text
     // ═══════════════════════════════════════════════════════════
 
-    /** GET /referral/my — Member sieht seinen Referral-Link + Stats */
+    /** GET /referral/my */
     public function memberDashboard(array $params = []): void
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
@@ -129,16 +158,13 @@ class ReferralController
         $webappId = $GLOBALS['webapp_id'] ?? null;
         if (!$webappId) { Response::error('WebApp-Kontext fehlt.', 400); return; }
 
-        // Check if referral program is enabled
         $rs = $this->db->query("SELECT * FROM referral_settings WHERE webapp_id = ? AND enabled = 1", [$webappId]);
         if (empty($rs)) { Response::success(['enabled' => false, 'message' => 'Das Referral-Programm ist noch nicht aktiviert.']); return; }
         $settings = $rs[0];
 
-        // Get or create affiliate entry for this member
         $affiliate = $this->db->query("SELECT * FROM affiliates WHERE user_id = ? AND webapp_id = ?", [$userId, $webappId]);
 
         if (empty($affiliate)) {
-            // Auto-create affiliate entry for member
             $user = $this->db->query("SELECT first_name, last_name FROM users WHERE id = ?", [$userId]);
             $baseName = strtolower(preg_replace('/[^a-z0-9]/', '', ($user[0]->first_name ?? '') . ($user[0]->last_name ?? '')));
             $promoCode = ($baseName ?: 'ref') . rand(100, 999);
@@ -156,11 +182,10 @@ class ReferralController
         }
 
         $a = $affiliate[0];
-        $webapp = $this->db->query("SELECT subdomain FROM webapps WHERE id = ?", [$webappId]);
+        $webapp = $this->db->query("SELECT subdomain, name FROM webapps WHERE id = ?", [$webappId]);
         $subdomain = $webapp[0]->subdomain ?? 'glulando';
         $referralLink = "https://{$subdomain}.glulando.de/ref/{$a->promo_code}";
 
-        // Recent rewards
         $rewards = $this->db->query(
             "SELECT ar.credits_granted, ar.status, ar.created_at, u.name as referred_name
              FROM affiliate_rewards ar LEFT JOIN users u ON u.id = ar.referred_user_id
@@ -181,5 +206,49 @@ class ReferralController
             'welcome_text' => $settings->welcome_text,
             'recent_rewards' => $rewards,
         ]);
+    }
+
+    /** POST /referral/ai-text — KI generiert personalisierte Einladungstexte */
+    public function aiText(array $params = []): void
+    {
+        $authUser = $GLOBALS['auth_user'] ?? null;
+        if (!$authUser) { Response::error('Nicht autorisiert', 401); return; }
+        $userId = $authUser->sub;
+        $webappId = $GLOBALS['webapp_id'] ?? null;
+        if (!$webappId) { Response::error('WebApp-Kontext fehlt.', 400); return; }
+
+        $rs = $this->db->query("SELECT enabled FROM referral_settings WHERE webapp_id = ? AND enabled = 1", [$webappId]);
+        if (empty($rs)) { Response::error('Referral nicht aktiv.', 403); return; }
+
+        $aff = $this->db->query("SELECT promo_code FROM affiliates WHERE user_id = ? AND webapp_id = ?", [$userId, $webappId]);
+        if (empty($aff)) { Response::error('Kein Referral-Link.', 404); return; }
+
+        $webapp = $this->db->query("SELECT subdomain, name FROM webapps WHERE id = ?", [$webappId]);
+        $subdomain = $webapp[0]->subdomain ?? 'glulando';
+        $communityName = $webapp[0]->name ?? 'die Community';
+        $referralLink = "https://{$subdomain}.glulando.de/ref/{$aff[0]->promo_code}";
+
+        $u = $this->db->query("SELECT first_name, name FROM users WHERE id = ?", [$userId]);
+        $memberName = $u[0]->first_name ?: explode(' ', $u[0]->name ?? 'du')[0];
+
+        $fallback = [
+            ['kanal' => 'WhatsApp', 'text' => "Hey! Ich bin gerade in {$communityName} und wollte dich einladen. Schau mal rein: {$referralLink}"],
+            ['kanal' => 'Instagram', 'text' => "\u{1F680} Gerade total begeistert von {$communityName}! Willst du auch dabei sein? {$referralLink}"],
+            ['kanal' => 'Allgemein', 'text' => "Ich empfehle {$communityName} \u2013 wirklich wertvoll! Mein Link: {$referralLink}"],
+        ];
+
+        try {
+            $ai = new \Glulando\Services\AiService();
+            $model = $ai->resolveModel($webappId, 'coaching');
+            $sys = 'Du bist Marketing-Experte. Erstelle 3 Einladungstexte. Antworte NUR als JSON-Array ohne Backticks: [{"kanal":"WhatsApp","text":"..."},{"kanal":"Instagram","text":"..."},{"kanal":"Allgemein","text":"..."}]';
+            $prompt = "Name: {$memberName}\nCommunity: {$communityName}\nLink: {$referralLink}\n\nWhatsApp: persoenlich, max 3 Saetze, Link am Ende. Instagram: 2-3 Emojis, motivierend. Allgemein: professionell, 2 Saetze.";
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => $prompt]], $model, $webappId, 0.9, 400);
+            $raw = preg_replace('/```json\s*|```\s*/i', '', trim($result['content'] ?? ''));
+            $texts = json_decode($raw, true);
+            if (empty($texts) || !is_array($texts)) throw new \Exception('JSON leer');
+            Response::success(['texts' => $texts, 'link' => $referralLink]);
+        } catch (\Throwable $e) {
+            Response::success(['texts' => $fallback, 'link' => $referralLink]);
+        }
     }
 }
