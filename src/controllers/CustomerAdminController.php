@@ -1,6 +1,7 @@
 <?php
 /**
  * glulando.de — KundenAdmin Controller
+ * UPDATE 30.03.2026: FIX testEmailSettings — ENV-Key-Fallback bei DB-Key 401
  * UPDATE 28.03.2026: BUG-1 purchase_30d + BUG-3 queryOne statt query
  * UPDATE 20.03.2026: Autoresponder + Quentn, CleverReach, Mailgun, rapidmail
  * UPDATE 18.03.2026: Fix digistore_product_id column mismatch in product mappings
@@ -346,8 +347,10 @@ class CustomerAdminController
         $config = $this->db->queryOne("SELECT email_provider, email_api_key, email_api_url, email_list_id, mailjet_api_key, mailjet_api_secret FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         $templates = $this->db->query("SELECT * FROM email_templates WHERE webapp_id = ? ORDER BY type ASC", [$webappId]);
         $tenant = $this->db->queryOne("SELECT name FROM tenants WHERE id = ?", [$GLOBALS['tenant_id']]);
+        // Check DB keys OR ENV keys
         $mjKeyDecrypted = $config ? $enc->decryptSafe($config->mailjet_api_key ?? '') : null;
-        Response::success(['email_settings' => ['sender_name' => $tenant->name ?? '', 'sender_email' => '', 'mailjet_configured' => !empty($mjKeyDecrypted), 'provider' => $config->email_provider ?? 'mailjet'], 'templates' => $templates]);
+        $envConfigured = !empty(getenv('MAILJET_API_KEY')) && !empty(getenv('MAILJET_API_SECRET'));
+        Response::success(['email_settings' => ['sender_name' => $tenant->name ?? '', 'sender_email' => getenv('MAIL_FROM_EMAIL') ?: 'noreply@glulando.de', 'mailjet_configured' => !empty($mjKeyDecrypted) || $envConfigured, 'provider' => $config->email_provider ?? 'mailjet'], 'templates' => $templates]);
     }
 
     public function updateEmailSettings(): void
@@ -363,23 +366,66 @@ class CustomerAdminController
         Response::success(['message' => 'E-Mail-Einstellungen gespeichert.']);
     }
 
+    /**
+     * FIX 30.03.2026: ENV-Fallback bei DB-Key-401
+     * Prioritaet: DB-Keys → ENV-Keys → Fehler
+     */
     public function testEmailSettings(): void
     {
         $webappId = $GLOBALS['webapp_id']; $authUser = $GLOBALS['auth_user'] ?? null;
         $enc = EncryptionService::getInstance();
+
+        // Resolve Mailjet credentials: DB first, then ENV fallback
+        $mjKey = ''; $mjSecret = ''; $source = '';
         $config = $this->db->queryOne("SELECT mailjet_api_key, mailjet_api_secret FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
-        if (!$config) { Response::error('Mailjet ist nicht konfiguriert.', 422); return; }
-        $mjKey = $enc->decryptSafe($config->mailjet_api_key ?? ''); $mjSecret = $enc->decryptSafe($config->mailjet_api_secret ?? '');
-        if (empty($mjKey) || empty($mjSecret)) { Response::error('Mailjet API-Key oder Secret fehlt.', 422); return; }
+        if ($config) {
+            $dbKey = $enc->decryptSafe($config->mailjet_api_key ?? '');
+            $dbSecret = $enc->decryptSafe($config->mailjet_api_secret ?? '');
+            if (!empty($dbKey) && !empty($dbSecret)) { $mjKey = $dbKey; $mjSecret = $dbSecret; $source = 'db'; }
+        }
+        if (empty($mjKey) || empty($mjSecret)) {
+            $mjKey = getenv('MAILJET_API_KEY') ?: '';
+            $mjSecret = getenv('MAILJET_API_SECRET') ?: '';
+            $source = 'env';
+        }
+        if (empty($mjKey) || empty($mjSecret)) { Response::error('Mailjet nicht konfiguriert (weder DB noch .env).', 422); return; }
+
         $user = $this->db->queryOne("SELECT email, first_name, name FROM users WHERE id = ?", [$authUser->sub ?? 0]);
         $toEmail = $user->email ?? ''; $toName = $user->first_name ?? $user->name ?? 'Admin';
         if (empty($toEmail)) { Response::error('Keine E-Mail-Adresse gefunden.', 422); return; }
-        $payload = json_encode(['Messages' => [['From' => ['Email' => 'noreply@glulando.de', 'Name' => 'glulando'], 'To' => [['Email' => $toEmail, 'Name' => $toName]], 'Subject' => 'Test-Mail von glulando', 'HTMLPart' => '<h3>E-Mail-Zustellung funktioniert!</h3><p>Diese Test-Mail wurde erfolgreich ueber Mailjet versendet.</p><p style="color:#6B7280;font-size:13px;">glulando.de - ' . date('d.m.Y H:i') . '</p>']]]);
+
+        $result = $this->doMailjetSend($mjKey, $mjSecret, $toEmail, $toName);
+
+        // DB keys failed → try ENV fallback
+        if (!$result['ok'] && $source === 'db') {
+            $envKey = getenv('MAILJET_API_KEY') ?: '';
+            $envSecret = getenv('MAILJET_API_SECRET') ?: '';
+            if (!empty($envKey) && !empty($envSecret)) {
+                $result = $this->doMailjetSend($envKey, $envSecret, $toEmail, $toName);
+                if ($result['ok']) $source = 'env_fallback';
+            }
+        }
+
+        if ($result['ok']) {
+            $hint = $source === 'env_fallback' ? ' (Plattform-Keys genutzt — gespeicherte Keys ungueltig, bitte neu eingeben)' : '';
+            Response::success(['success' => true, 'message' => "Test-Mail an {$toEmail} gesendet!{$hint}"]);
+        } else {
+            Response::error("E-Mail-Versand fehlgeschlagen: {$result['error']}", 500);
+        }
+    }
+
+    /** Mailjet v3.1 Send — returns ['ok' => bool, 'error' => string] */
+    private function doMailjetSend(string $key, string $secret, string $toEmail, string $toName): array
+    {
+        $payload = json_encode(['Messages' => [['From' => ['Email' => getenv('MAIL_FROM_EMAIL') ?: 'noreply@glulando.de', 'Name' => getenv('MAIL_FROM_NAME') ?: 'glulando'], 'To' => [['Email' => $toEmail, 'Name' => $toName]], 'Subject' => 'Test-Mail von glulando', 'HTMLPart' => '<h3>E-Mail-Zustellung funktioniert!</h3><p>Diese Test-Mail wurde erfolgreich ueber Mailjet versendet.</p><p style="color:#6B7280;font-size:13px;">glulando.de - ' . date('d.m.Y H:i') . '</p>']]]);
         $ch = curl_init('https://api.mailjet.com/v3.1/send');
-        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $payload, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_USERPWD => "{$mjKey}:{$mjSecret}", CURLOPT_HTTPHEADER => ['Content-Type: application/json']]);
-        $response = curl_exec($ch); $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-        if ($httpCode >= 200 && $httpCode < 300) { Response::success(['success' => true, 'message' => "Test-Mail an {$toEmail} gesendet!"]); }
-        else { $result = json_decode($response, true); $errorMsg = $result['Messages'][0]['Errors'][0]['ErrorMessage'] ?? "HTTP {$httpCode}"; Response::error("E-Mail-Versand fehlgeschlagen: {$errorMsg}", 500); }
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $payload, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_USERPWD => "{$key}:{$secret}", CURLOPT_HTTPHEADER => ['Content-Type: application/json']]);
+        $response = curl_exec($ch); $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE); $curlErr = curl_error($ch); curl_close($ch);
+        if ($curlErr) return ['ok' => false, 'error' => "cURL: {$curlErr}"];
+        if ($httpCode >= 200 && $httpCode < 300) return ['ok' => true, 'error' => ''];
+        $r = json_decode($response, true);
+        $msg = $r['ErrorMessage'] ?? $r['Messages'][0]['Errors'][0]['ErrorMessage'] ?? "HTTP {$httpCode}";
+        return ['ok' => false, 'error' => $msg];
     }
 
     public function updateEmailTemplate(array $params = []): void
