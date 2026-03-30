@@ -1,7 +1,6 @@
 /**
- * glulando SPA — Member Rewards Page v1.2
- * v1.2: Button-Text fix, Light-Mode Kontrast, UX polish
- * 5 Tabs: Rewards | Verdienen | Verlauf | Ranking | Badges
+ * glulando SPA — Member Rewards Page v1.3
+ * v1.3: Fix Emoji-Icons (H.esc doppeltes Escaping entfernt bei icon-Feldern)
  */
 
 async function PageMemberRewards(_, el) {
@@ -130,8 +129,9 @@ async function PageMemberRewards(_, el) {
             const items = rules.filter(r => r.category === key);
             if (!items.length) continue;
             html += `<div class="rw-cat-label">${label}</div>`;
+            // icon: kein H.esc() – Emojis aus DB wuerden sonst doppelt escaped
             html += items.map(r => `<div class="rw-earn-row">
-                <span class="rw-earn-icon">${H.esc(r.icon)}</span>
+                <span class="rw-earn-icon">${r.icon || ''}</span>
                 <span class="rw-earn-label">${H.esc(r.label)}</span>
                 <span class="rw-earn-pts">+${r.points}</span>
             </div>`).join('');
@@ -139,7 +139,7 @@ async function PageMemberRewards(_, el) {
         if (streaks.length) {
             html += '<div class="rw-cat-label">\uD83D\uDD25 Streak-Boni</div>';
             html += streaks.map(s => `<div class="rw-earn-row ${streakDays >= s.days ? 'rw-streak-done' : ''}">
-                <span class="rw-earn-icon">${s.badge}</span>
+                <span class="rw-earn-icon">${s.badge || ''}</span>
                 <div style="flex:1"><div class="rw-earn-label">${H.esc(s.label)}</div>
                     <div class="text-xs text-muted">${s.days} Tage am St\u00fcck</div></div>
                 <span class="rw-earn-pts" style="color:var(--warning)">+${s.bonus}</span>
@@ -188,9 +188,10 @@ async function PageMemberRewards(_, el) {
         const badges = data?.achievements || [];
         if (!badges.length) { area.innerHTML = '<div class="empty-state"><div class="icon">\uD83C\uDFC6</div><h3>Noch keine Badges</h3><p class="text-muted">Sammle Punkte, um Badges freizuschalten!</p></div>'; return; }
         const done = badges.length;
+        // icon: kein H.esc() – Emojis aus DB wuerden sonst doppelt escaped (&#128278; -> &amp;#128278;)
         area.innerHTML = `<div class="rw-hint">${done} Badge${done !== 1 ? 's' : ''} freigeschaltet</div>
             <div class="rw-badge-grid">${badges.map(b => `<div class="rw-badge">
-                <div class="rw-badge-icon">${H.esc(b.icon)}</div>
+                <div class="rw-badge-icon">${b.icon || '\uD83C\uDFC6'}</div>
                 <div class="rw-badge-title">${H.esc(b.title)}</div>
                 <div class="rw-badge-date">\u2705 Erreicht</div>
             </div>`).join('')}</div>`;
