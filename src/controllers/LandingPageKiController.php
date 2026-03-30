@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando.de — Landing Page KI Controller v2.4
+ * glulando.de — Landing Page KI Controller v2.5
+ * v2.5: FIX — Unicode-Escapes durch echte UTF-8-Zeichen ersetzt
  * v2.4: Credit-Abzug pro generiertem Bild (lp_ki_image = 2 Credits)
  * v2.3: + Automatische Bildgenerierung via ImageService (Fal.ai / DALL-E)
- * v2.2: FIX — 'desc' reserved keyword → 'doc_desc' als Alias
- * v2.1: Credit-Abzug bei allen KI-Aktionen (webapp_credits)
  */
 namespace Glulando\Controllers;
 
@@ -30,19 +29,18 @@ class LandingPageKiController
         if (!$this->credits->webappHasCredits($wid, $this->credits->getCost($featureKey, $wid))) {
             $bal  = $this->credits->getWebappBalance($wid);
             $need = $this->credits->getCost($featureKey, $wid);
-            Response::error("Nicht genug Credits. Ben\u00f6tigt: {$need}, Vorhanden: {$bal}. Bitte Credits aufladen.", 402);
+            Response::error("Nicht genug Credits. Benötigt: {$need}, Vorhanden: {$bal}. Bitte Credits aufladen.", 402);
             exit;
         }
         $this->credits->deductWebapp($wid, $featureKey, $description);
     }
 
-    /** Soft-Check: Credits für Bild abziehen, false wenn nicht genug */
     private function tryChargeImage(int $wid): bool
     {
         $cost = $this->credits->getCost('lp_ki_image', $wid);
         if (!$this->credits->webappHasCredits($wid, $cost)) return false;
         try {
-            $this->credits->deductWebapp($wid, 'lp_ki_image', 'KI Bild f\u00fcr Landing Page generiert');
+            $this->credits->deductWebapp($wid, 'lp_ki_image', 'KI Bild für Landing Page generiert');
             return true;
         } catch (\Throwable $e) { return false; }
     }
@@ -70,7 +68,7 @@ class LandingPageKiController
     {
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $in = json_decode(file_get_contents('php://input'), true) ?: [];
-        $this->chargeCredits($wid, 'lp_ki_fill', 'KI Section bef\u00fcllt');
+        $this->chargeCredits($wid, 'lp_ki_fill', 'KI Section befüllt');
         $secType = $in['sectionType'] ?? 'hero'; $colors = $in['colors'] ?? [];
         $pri = $colors['primary'] ?? '#8b5cf6'; $bg = $colors['bg'] ?? '#ffffff'; $txt = $colors['text'] ?? '#1f2937';
         $alt = in_array($bg, ['#ffffff','#fffbeb','#f0fdf4','#faf5ff']) ? '#f8fafc' : $bg;
@@ -90,10 +88,10 @@ class LandingPageKiController
         $this->chargeCredits($wid, 'lp_ki_improve', 'KI Text verbessert');
         $ai = new AiService(); $model = $ai->resolveModel($wid, 'content');
         $prompts = [
-            'shorter'  => "K\u00fcrze diesen Text auf max. 70%. Nur den Text:\n\n{$text}",
-            'stronger' => "Mache diesen Text conversion-st\u00e4rker. Nur den Text:\n\n{$text}",
+            'shorter'  => "Kürze diesen Text auf max. 70%. Nur den Text:\n\n{$text}",
+            'stronger' => "Mache diesen Text conversion-stärker. Nur den Text:\n\n{$text}",
             'variants' => "3 starke Varianten. NUR JSON-Array: [\"V1\",\"V2\",\"V3\"]\n\nOriginal: {$text}",
-            'improve'  => "Verbessere f\u00fcr maximale Conversion.\n\nText: {$text}",
+            'improve'  => "Verbessere für maximale Conversion.\n\nText: {$text}",
         ];
         try {
             $r = $ai->chat('Du bist ein Conversion-Texter. Antworte nur mit dem Text.',[['role'=>'user','content'=>$prompts[$action]??$prompts['improve']]],$model,$wid,0.8,600);
@@ -120,7 +118,7 @@ class LandingPageKiController
         try {
             $r = $ai->chat('Du bist ein Landing Page Conversion-Experte.',[['role'=>'user','content'=>$prompt]],$model,$wid,0.5,1000);
             $raw = preg_replace('/^```json|^```|```$/m','',trim($r['content']??''));
-            $analysis = json_decode(trim($raw), true) ?: ['score'=>70,'summary'=>'Analyse nicht verf\u00fcgbar','strengths'=>[],'issues'=>[],'missing_sections'=>[]];
+            $analysis = json_decode(trim($raw), true) ?: ['score'=>70,'summary'=>'Analyse nicht verfügbar','strengths'=>[],'issues'=>[],'missing_sections'=>[]];
             Response::success(['analysis'=>$analysis]);
         } catch (\Throwable $e) { Response::error('KI-Fehler', 500); }
     }
@@ -135,25 +133,24 @@ class LandingPageKiController
         $ctx = $this->getAdminContext($wid);
         $summary = $this->buildPageSummary($pageData);
         $ai = new AiService(); $model = $ai->resolveModel($wid, 'content');
-        $sys = "Du bist ein Page Builder Assistent. Admin-Kontext: {$ctx}\nAktuelle Seite:\n{$summary}\n\nHilf konkret. Wenn m\u00f6glich antworte mit einer JSON-Aktion:\n{\"action\":\"update_element\",\"si\":0,\"ci\":0,\"ei\":0,\"content\":{\"text\":\"Neuer Text\"}}\nOder ohne Aktion wenn du nur Rat gibst.";
+        $sys = "Du bist ein Page Builder Assistent. Admin-Kontext: {$ctx}\nAktuelle Seite:\n{$summary}\n\nHilf konkret. Wenn möglich antworte mit einer JSON-Aktion:\n{\"action\":\"update_element\",\"si\":0,\"ci\":0,\"ei\":0,\"content\":{\"text\":\"Neuer Text\"}}\nOder ohne Aktion wenn du nur Rat gibst.";
         try {
             $r = $ai->chat($sys,[['role'=>'user','content'=>$message]],$model,$wid,0.8,800);
             $reply = trim($r['content'] ?? 'Keine Antwort');
             $action = null;
             if (str_contains($reply, '"action"')) {
-                try { $decoded = json_decode($reply, true); if (is_array($decoded) && isset($decoded['action'])) { $action = $decoded; $reply = '\u00c4nderung wird ausgef\u00fchrt...'; } } catch (\Throwable $ignore) {}
+                try { $decoded = json_decode($reply, true); if (is_array($decoded) && isset($decoded['action'])) { $action = $decoded; $reply = 'Änderung wird ausgeführt...'; } } catch (\Throwable $ignore) {}
             }
             Response::success(['reply'=>$reply,'action'=>$action]);
         } catch (\Throwable $e) { Response::error('KI-Fehler', 500); }
     }
 
-    // ─── Bild-Injection mit Credit-Abzug ────────────────────────────────────
+    // ─── Bild-Injection ─────────────────────────────────────────────────────
     private function injectImages(array $sections, string $ctx, int $wid): array
     {
         $imgService = new ImageService();
         $imgTypes = ['hero', 'about', 'portfolio', 'products'];
         $generated = 0;
-
         foreach ($sections as &$sec) {
             if ($generated >= 2) break;
             foreach ($sec['columns'] ?? [] as &$col) {
@@ -161,8 +158,7 @@ class LandingPageKiController
                     if (($el['type'] ?? '') !== 'image' || !empty($el['content']['src'])) continue;
                     $secType = $this->detectSectionType($sec);
                     if (!in_array($secType, $imgTypes)) continue;
-                    if (!$this->tryChargeImage($wid)) break 3; // Keine Credits mehr
-
+                    if (!$this->tryChargeImage($wid)) break 3;
                     $prompt = $imgService->buildPromptForSection($secType, $ctx);
                     $url = $imgService->generate($wid, $prompt);
                     if ($url) { $el['content']['src'] = $url; $generated++; }
@@ -176,13 +172,11 @@ class LandingPageKiController
     {
         $imgTypes = ['hero', 'about', 'portfolio', 'products'];
         if (!in_array($secType, $imgTypes)) return $section;
-
         $imgService = new ImageService();
         foreach ($section['columns'] ?? [] as &$col) {
             foreach ($col['elements'] ?? [] as &$el) {
                 if (($el['type'] ?? '') !== 'image' || !empty($el['content']['src'])) continue;
                 if (!$this->tryChargeImage($wid)) break 2;
-
                 $prompt = $imgService->buildPromptForSection($secType, $ctx);
                 $url = $imgService->generate($wid, $prompt);
                 if ($url) $el['content']['src'] = $url;
@@ -238,9 +232,9 @@ class LandingPageKiController
     private function generateSectionContent(string $ctx, string $secType, int $wid): array
     {
         $ai = new AiService(); $model = $ai->resolveModel($wid,'content');
-        $p = ["hero"=>"Headline, Subheadline, CTA f\u00fcr: {$ctx}. JSON: {\"headline\":\"...\",\"subheadline\":\"...\",\"cta\":\"...\"}","benefits"=>"4 Vorteile f\u00fcr: {$ctx}. JSON: {\"benefits\":[\"...\",\"...\",\"...\",\"...\"]}","faq"=>"5 Fragen+Antworten f\u00fcr: {$ctx}. JSON: {\"faq\":[{\"q\":\"?\",\"a\":\".\"}]}","testimonials"=>"1 Testimonial f\u00fcr: {$ctx}. JSON: {\"quote\":\"...\",\"author\":\"...\"}","price_box"=>"Paket f\u00fcr: {$ctx}. JSON: {\"price_title\":\"...\",\"price\":\"\u20ac97\",\"price_features\":[\"...\"]}","cta"=>"CTA f\u00fcr: {$ctx}. JSON: {\"cta\":\"...\",\"subheadline\":\"...\"}","problem"=>"Problem f\u00fcr: {$ctx}. JSON: {\"headline\":\"...\",\"problem\":\"...\"}"];
+        $p = ['hero'=>"Headline, Subheadline, CTA für: {$ctx}. JSON: {\"headline\":\"...\",\"subheadline\":\"...\",\"cta\":\"...\"}",'benefits'=>"4 Vorteile für: {$ctx}. JSON: {\"benefits\":[\"...\",\"...\",\"...\",\"...\"]}",'faq'=>"5 Fragen+Antworten für: {$ctx}. JSON: {\"faq\":[{\"q\":\"?\",\"a\":\".\"}]}",'testimonials'=>"1 Testimonial für: {$ctx}. JSON: {\"quote\":\"...\",\"author\":\"...\"}",'price_box'=>"Paket für: {$ctx}. JSON: {\"price_title\":\"...\",\"price\":\"€97\",\"price_features\":[\"...\"]}",'cta'=>"CTA für: {$ctx}. JSON: {\"cta\":\"...\",\"subheadline\":\"...\"}",'problem'=>"Problem für: {$ctx}. JSON: {\"headline\":\"...\",\"problem\":\"...\"}"];
         try {
-            $r = $ai->chat('Antworte AUSSCHLIESSLICH als valides JSON ohne Markdown.',[['role'=>'user','content'=>$p[$secType]??"Content f\u00fcr '{$secType}': {$ctx}"]],$model,$wid,0.7,600);
+            $r = $ai->chat('Antworte AUSSCHLIESSLICH als valides JSON ohne Markdown.',[['role'=>'user','content'=>$p[$secType]??"Content für '{$secType}': {$ctx}"]],$model,$wid,0.7,600);
             $raw = preg_replace('/^```json|^```|```$/m','',trim($r['content']??''));
             $data = json_decode(trim($raw),true);
             if (is_array($data)) return $data;
@@ -251,7 +245,7 @@ class LandingPageKiController
     private function generateContent(string $ctx, string $bp, string $goal, int $wid): array
     {
         $ai = new AiService(); $model = $ai->resolveModel($wid,'content');
-        $user = "Texte f\u00fcr {$bp}-Landing Page (Ziel: {$goal}).\nKontext: {$ctx}\n\nJSON:\n{\"headline\":\"H1\",\"subheadline\":\"Sub\",\"problem\":\"...\",\"benefits\":[\"...\"],\"cta\":\"...\",\"testimonial_quote\":\"...\",\"testimonial_author\":\"Name\",\"faq\":[{\"q\":\"?\",\"a\":\".\"}],\"price\":\"\u20ac97\",\"price_title\":\"Paket\",\"price_features\":[\"...\"]}";
+        $user = "Texte für {$bp}-Landing Page (Ziel: {$goal}).\nKontext: {$ctx}\n\nJSON:\n{\"headline\":\"H1\",\"subheadline\":\"Sub\",\"problem\":\"...\",\"benefits\":[\"...\"],\"cta\":\"...\",\"testimonial_quote\":\"...\",\"testimonial_author\":\"Name\",\"faq\":[{\"q\":\"?\",\"a\":\".\"}],\"price\":\"€97\",\"price_title\":\"Paket\",\"price_features\":[\"...\"]}";
         try {
             $r = $ai->chat('Conversion-Copywriter. Nur JSON ohne Markdown.',[['role'=>'user','content'=>$user]],$model,$wid,0.7,1500);
             $raw = preg_replace('/^```json|^```|```$/m','',trim($r['content']??''));
@@ -276,25 +270,25 @@ class LandingPageKiController
         $h2 = fn($t) => $this->el('headline',['text'=>$t,'tag'=>'h2'],['fontSize'=>'30px','fontWeight'=>'700','textAlign'=>'center','color'=>$txt,'margin'=>'0 0 24px']);
         $tx = fn($t) => $this->el('text',['text'=>$t],['fontSize'=>'16px','textAlign'=>'center','color'=>$txt.'aa','maxWidth'=>'640px','margin'=>'12px auto']);
         $btn = fn($t,$b2=null,$c2='#fff') => $this->el('button',['text'=>$t,'url'=>'#'],['bgColor'=>$b2??$pri,'color'=>$c2,'padding'=>'16px 36px','borderRadius'=>'12px','fontSize'=>'17px']);
-        $hl=$c['headline']??'Deine \u00dcberschrift'; $sub=$c['subheadline']??'Beschreibe dein Angebot.'; $cta=$c['cta']??'Jetzt starten';
+        $hl=$c['headline']??'Deine Überschrift'; $sub=$c['subheadline']??'Beschreibe dein Angebot.'; $cta=$c['cta']??'Jetzt starten';
         $benefits=$c['benefits']??['Vorteil 1','Vorteil 2','Vorteil 3'];
         $faq=$c['faq']??[['q'=>'Frage?','a'=>'Antwort.']];
         return match($n) {
             'hero'         => $this->sec($bg,[$this->col('1/2',[$this->el('headline',['text'=>$hl,'tag'=>'h1'],['fontSize'=>'42px','fontWeight'=>'800','color'=>$txt,'lineHeight'=>'1.15']),$tx($sub),$btn($cta)]),$this->col('1/2',[$this->el('image',['src'=>'','alt'=>'Hero Bild','borderRadius'=>'16px'],['maxWidth'=>'100%'])])],'80px 0'),
             'problem'      => $this->sec($alt,[$this->col('1',[$h2($c['headline']??'Das Problem'),$tx($c['problem']??'Beschreibe das Problem.')])]),
-            'benefits'     => $this->sec($alt,[$this->col('1',[$h2('Das bekommst du'),$this->el('list',['items'=>$benefits,'icon'=>"\u2713"],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
+            'benefits'     => $this->sec($alt,[$this->col('1',[$h2('Das bekommst du'),$this->el('list',['items'=>$benefits,'icon'=>'✓'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
             'testimonials' => $this->sec($bg,[$this->col('1',[$h2('Das sagen unsere Kunden'),$this->el('testimonial',['quote'=>$c['testimonial_quote']??'Super!','author'=>$c['testimonial_author']??'Max M.','rating'=>5],['maxWidth'=>'620px','margin'=>'0 auto'])])]),
-            'price_box'    => $this->sec($alt,[$this->col('1',[$this->el('price_box',['title'=>$c['price_title']??'Paket','price'=>$c['price']??'\u20ac97','features'=>$c['price_features']??['Feature 1','Feature 2'],'buttonText'=>$cta,'buttonUrl'=>'#'],['maxWidth'=>'420px','margin'=>'0 auto'])])]),
-            'faq'          => $this->sec($bg,[$this->col('1',[$h2('H\u00e4ufige Fragen'),$this->el('faq',['items'=>array_map(fn($f)=>['q'=>$f['q']??'?','a'=>$f['a']??'.'],$faq)],['maxWidth'=>'700px','margin'=>'0 auto'])])]),
+            'price_box'    => $this->sec($alt,[$this->col('1',[$this->el('price_box',['title'=>$c['price_title']??'Paket','price'=>$c['price']??'€97','features'=>$c['price_features']??['Feature 1','Feature 2'],'buttonText'=>$cta,'buttonUrl'=>'#'],['maxWidth'=>'420px','margin'=>'0 auto'])])]),
+            'faq'          => $this->sec($bg,[$this->col('1',[$h2('Häufige Fragen'),$this->el('faq',['items'=>array_map(fn($f)=>['q'=>$f['q']??'?','a'=>$f['a']??'.'],$faq)],['maxWidth'=>'700px','margin'=>'0 auto'])])]),
             'cta'          => $this->sec($pri,[$this->col('1',[$this->el('headline',['text'=>'Bereit loszulegen?','tag'=>'h2'],['fontSize'=>'32px','fontWeight'=>'800','textAlign'=>'center','color'=>'#ffffff','margin'=>'0 0 24px']),$btn($cta,$pri,'#ffffff')])]),
-            'guarantee'    => $this->sec($bg,[$this->col('1',[$this->el('icon',['icon'=>"\ud83d\udee1\ufe0f"],['fontSize'=>'48px','textAlign'=>'center']),$h2('100% Garantie'),$tx('14 Tage risikofrei.')])],'48px 0'),
-            'about'        => $this->sec($bg,[$this->col('1/2',[$this->el('image',['src'=>'','alt'=>'\u00dcber mich','borderRadius'=>'16px'],['maxWidth'=>'100%'])]),$this->col('1/2',[$h2('\u00dcber mich'),$tx('Stell dich vor.')])]),
-            'booking'      => $this->sec($alt,[$this->col('1',[$h2('Termin buchen'),$btn('Kostenloses Erstgespr\u00e4ch')])]),
-            'chapters'     => $this->sec($alt,[$this->col('1',[$h2('Kurs-Inhalte'),$this->el('list',['items'=>['Modul 1','Modul 2','Modul 3','Modul 4'],'icon'=>"\ud83d\udcd6"],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
+            'guarantee'    => $this->sec($bg,[$this->col('1',[$this->el('icon',['icon'=>'🛡️'],['fontSize'=>'48px','textAlign'=>'center']),$h2('100% Garantie'),$tx('14 Tage risikofrei.')])],'48px 0'),
+            'about'        => $this->sec($bg,[$this->col('1/2',[$this->el('image',['src'=>'','alt'=>'Über mich','borderRadius'=>'16px'],['maxWidth'=>'100%'])]),$this->col('1/2',[$h2('Über mich'),$tx('Stell dich vor.')])]),
+            'booking'      => $this->sec($alt,[$this->col('1',[$h2('Termin buchen'),$btn('Kostenloses Erstgespräch')])]),
+            'chapters'     => $this->sec($alt,[$this->col('1',[$h2('Kurs-Inhalte'),$this->el('list',['items'=>['Modul 1','Modul 2','Modul 3','Modul 4'],'icon'=>'📖'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
             'countdown'    => $this->sec($alt,[$this->col('1',[$this->el('countdown',['label'=>'Angebot endet in:','mode'=>'evergreen','duration_hours'=>48,'duration_minutes'=>0],[])])],'48px 0'),
-            'services'     => $this->sec($alt,[$this->col('1',[$h2('Unsere Leistungen'),$this->el('list',['items'=>['Leistung 1','Leistung 2','Leistung 3'],'icon'=>"\u26a1"],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
+            'services'     => $this->sec($alt,[$this->col('1',[$h2('Unsere Leistungen'),$this->el('list',['items'=>['Leistung 1','Leistung 2','Leistung 3'],'icon'=>'⚡'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
             'cases'        => $this->sec($bg,[$this->col('1',[$h2('Erfolgsgeschichten'),$this->el('testimonial',['quote'=>'Messbare Ergebnisse.','author'=>'Firma GmbH','rating'=>5],['maxWidth'=>'620px','margin'=>'0 auto'])])]),
-            'products'     => $this->sec($alt,[$this->col('1',[$h2('Unsere Produkte'),$this->el('list',['items'=>['Produkt 1','Produkt 2','Produkt 3'],'icon'=>"\ud83d\udecd\ufe0f"],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
+            'products'     => $this->sec($alt,[$this->col('1',[$h2('Unsere Produkte'),$this->el('list',['items'=>['Produkt 1','Produkt 2','Produkt 3'],'icon'=>'🛍️'],['fontSize'=>'16px','maxWidth'=>'620px','margin'=>'0 auto'])])]),
             'portfolio'    => $this->sec($bg,[$this->col('1',[$h2('Meine Arbeiten'),$this->el('image',['src'=>'','alt'=>'Portfolio','borderRadius'=>'12px'],['maxWidth'=>'800px','margin'=>'0 auto'])])]),
             'contact'      => $this->sec($alt,[$this->col('1',[$h2('Kontakt'),$btn('Jetzt Kontakt aufnehmen')])]),
             'video','webinar_embed' => $this->sec($bg,[$this->col('1',[$h2('Sieh selbst'),$this->el('video',['embedUrl'=>''],['maxWidth'=>'800px','margin'=>'0 auto'])])]),
@@ -305,6 +299,6 @@ class LandingPageKiController
     private function defaultContent(string $bp): array
     {
         $t = ['fitness'=>'Deine Fitness-Transformation','business'=>'Skaliere dein Business','webinar'=>'Sichere deinen Platz'];
-        return ['headline'=>$t[$bp]??'Deine \u00dcberschrift','subheadline'=>'Professionelles Coaching.','problem'=>'Beschreibe das Problem.','benefits'=>['Vorteil 1','Vorteil 2','Vorteil 3'],'cta'=>'Jetzt starten','testimonial_quote'=>'Empfehlenswert!','testimonial_author'=>'Max M.','faq'=>[['q'=>'F\u00fcr wen?','a'=>'F\u00fcr alle.']],'price'=>'\u20ac97','price_title'=>'Paket','price_features'=>['Feature 1','Feature 2']];
+        return ['headline'=>$t[$bp]??'Deine Überschrift','subheadline'=>'Professionelles Coaching.','problem'=>'Beschreibe das Problem.','benefits'=>['Vorteil 1','Vorteil 2','Vorteil 3'],'cta'=>'Jetzt starten','testimonial_quote'=>'Empfehlenswert!','testimonial_author'=>'Max M.','faq'=>[['q'=>'Für wen?','a'=>'Für alle.']],'price'=>'€97','price_title'=>'Paket','price_features'=>['Feature 1','Feature 2']];
     }
 }
