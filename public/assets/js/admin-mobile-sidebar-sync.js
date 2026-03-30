@@ -1,5 +1,6 @@
 /**
- * admin-mobile-sidebar-sync.js v2.1
+ * admin-mobile-sidebar-sync.js v2.2
+ * v2.2: +VSL Eintrag nach Funnels
  * v2.1: +CRM in NAV
  * v2.0: Robust rewrite — injects own nav AFTER original sidebar-nav,
  *       hides original via CSS. Polling ensures persistence.
@@ -23,6 +24,7 @@ var NAV=[
  {p:'/admin/content',i:'zap',l:'ContentFlow'},
  {p:'/admin/rag',i:'_brain',l:'Wissen (RAG)'},
  {p:'/admin/funnels',i:'link',l:'Funnels'},
+ {p:'/admin/vsls',i:'video',l:'VSLs'},
  {p:'/admin/crm',i:'target',l:'SmartCRM'},
  {p:'/admin/telephony',i:'_phone',l:'KI-Telefonie'},
  {p:'/admin/coaching',i:'_coach',l:'1:1 Coaching'},
