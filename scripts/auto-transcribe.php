@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando — Auto-Transcribe CLI Script v2.0
- * v2.0: Unterstuetzt BEIDE video_ids Formate:
- *   - Objekt-Array [{video_url, title, ...}] (manuell erstellte Kurse)
- *   - Integer-Array [1, 2, 3] (KI-Pipeline, referenziert course_videos)
+ * glulando — Auto-Transcribe CLI Script v2.1
+ * v2.1: Schreibt Transkripte auch in course_videos.transcript (relationale Tabelle)
+ * v2.0: Unterstuetzt BEIDE video_ids Formate
  *
  * Usage: php scripts/auto-transcribe.php <course_id>
  */
@@ -35,16 +34,14 @@ if (!$course) { echo "Kurs $courseId nicht gefunden.\n"; exit(1); }
 $videos = json_decode($course->video_ids ?? '[]', true) ?: [];
 $webappId = (int) $course->webapp_id;
 
-// Format erkennen: Integer-Array (KI-Pipeline) oder Objekt-Array (manuell)
 $isIntegerFormat = !empty($videos) && !is_array($videos[0]) && is_numeric($videos[0]);
 
 if ($isIntegerFormat) {
     echo "Format: Integer-IDs (KI-Pipeline) — lade aus course_videos...\n";
     $videoRows = $db->query(
-        "SELECT id, title, video_url, description FROM course_videos WHERE course_id = ? ORDER BY sort_order ASC",
+        "SELECT id, title, video_url, description, transcript FROM course_videos WHERE course_id = ? ORDER BY sort_order ASC",
         [$courseId]
     );
-    // Zu Objekt-Format konvertieren
     $videos = [];
     foreach ($videoRows as $row) {
         $videos[] = [
@@ -53,11 +50,21 @@ if ($isIntegerFormat) {
             'title' => $row->title ?? 'Unbekannt',
             'video_url' => $row->video_url ?? '',
             'description' => $row->description ?? '',
+            'transcript' => $row->transcript ?? '',
         ];
     }
 }
 
-// OpenAI Key holen
+// Auch relationale Videos ohne Transkript pruefen
+$relVideos = $db->query(
+    "SELECT id, video_url, transcript FROM course_videos WHERE course_id = ? AND video_url != '' AND (transcript IS NULL OR transcript = '') ORDER BY sort_order ASC",
+    [$courseId]
+);
+$relNeedsTranscript = [];
+foreach ($relVideos as $rv) {
+    $relNeedsTranscript[(int) $rv->id] = $rv->video_url;
+}
+
 $apiKey = null;
 $row = $db->queryOne(
     "SELECT wai.api_key_enc FROM webapp_api_integrations wai
@@ -75,7 +82,7 @@ if ($row && !empty($row->api_key_enc)) {
 if (!$apiKey) $apiKey = getenv('OPENAI_API_KEY') ?: null;
 if (!$apiKey) { echo "Kein OpenAI API-Key gefunden.\n"; exit(1); }
 
-echo "Kurs $courseId: " . count($videos) . " Videos, Key: " . substr($apiKey, 0, 8) . "...\n";
+echo "Kurs $courseId: " . count($videos) . " Videos (JSON), " . count($relNeedsTranscript) . " ohne Transkript (relational), Key: " . substr($apiKey, 0, 8) . "...\n";
 
 $changed = false;
 foreach ($videos as $i => &$v) {
@@ -86,18 +93,55 @@ foreach ($videos as $i => &$v) {
         continue;
     }
 
-    echo "  [$i] Transkribiere: {$v['title']} ...\n";
+    $transcript = transcribeVideo($url, $v['title'] ?? "Video $i", $apiKey, $i);
+    if ($transcript) {
+        $v['transcript'] = $transcript;
+        $changed = true;
+
+        // Auch in course_videos.transcript schreiben
+        $dbId = $v['db_id'] ?? null;
+        if ($dbId) {
+            $db->execute("UPDATE course_videos SET transcript = ? WHERE id = ?", [$transcript, $dbId]);
+            unset($relNeedsTranscript[$dbId]);
+            echo "    + course_videos.transcript gespeichert (ID $dbId)\n";
+        }
+    }
+}
+unset($v);
+
+// Relationale Videos die nicht im JSON waren
+foreach ($relNeedsTranscript as $cvId => $videoUrl) {
+    echo "  [rel:$cvId] Transkribiere: $videoUrl ...\n";
+    $transcript = transcribeVideo($videoUrl, "cv$cvId", $apiKey, "r$cvId");
+    if ($transcript) {
+        $db->execute("UPDATE course_videos SET transcript = ? WHERE id = ?", [$transcript, $cvId]);
+        echo "    + course_videos.transcript gespeichert (ID $cvId)\n";
+    }
+}
+
+if ($changed) {
+    $db->execute("UPDATE courses SET video_ids = ? WHERE id = ?", [json_encode($videos), $courseId]);
+    echo "courses.video_ids aktualisiert.\n";
+} else {
+    echo "Keine JSON-Aenderungen.\n";
+}
+
+echo "Fertig.\n";
+
+function transcribeVideo(string $url, string $title, string $apiKey, $idx): ?string
+{
+    echo "  [$idx] Transkribiere: $title ...\n";
 
     $tmp = sys_get_temp_dir() . '/gl_cli_' . uniqid() . '.mp3';
     $cmd = '/usr/local/bin/yt-dlp --no-warnings -q -x --audio-format mp3 --audio-quality 5 --max-filesize 25M -o ' . escapeshellarg($tmp) . ' ' . escapeshellarg($url) . ' 2>&1';
     $out = shell_exec($cmd);
 
     if (!file_exists($tmp) && file_exists($tmp . '.mp3')) rename($tmp . '.mp3', $tmp);
-    if (!file_exists($tmp)) { echo "    FEHLER: Audio nicht extrahiert. $out\n"; continue; }
+    if (!file_exists($tmp)) { echo "    FEHLER: Audio nicht extrahiert. $out\n"; return null; }
 
     $size = filesize($tmp);
     echo "    Audio: $size bytes\n";
-    if ($size > 25 * 1024 * 1024) { unlink($tmp); echo "    FEHLER: Zu gross\n"; continue; }
+    if ($size > 25 * 1024 * 1024) { unlink($tmp); echo "    FEHLER: Zu gross\n"; return null; }
 
     $ch = curl_init('https://api.openai.com/v1/audio/transcriptions');
     curl_setopt_array($ch, [
@@ -117,27 +161,11 @@ foreach ($videos as $i => &$v) {
     curl_close($ch);
     unlink($tmp);
 
-    if ($code >= 400) { echo "    FEHLER: Whisper HTTP $code — $body\n"; continue; }
+    if ($code >= 400) { echo "    FEHLER: Whisper HTTP $code — $body\n"; return null; }
 
     $transcript = trim($body);
-    if (empty($transcript)) { echo "    FEHLER: Leeres Transkript\n"; continue; }
+    if (empty($transcript)) { echo "    FEHLER: Leeres Transkript\n"; return null; }
 
-    $v['transcript'] = $transcript;
-    $changed = true;
     echo "    OK: " . mb_strlen($transcript) . " Zeichen\n";
-}
-unset($v);
-
-if ($changed) {
-    if ($isIntegerFormat) {
-        // Bei Integer-Format: Transkripte in video_ids als Objekte speichern
-        // UND in courses.video_ids das Format auf Objekt-Array umstellen
-        $db->execute("UPDATE courses SET video_ids = ? WHERE id = ?", [json_encode($videos), $courseId]);
-        echo "DB aktualisiert (Format konvertiert zu Objekt-Array).\n";
-    } else {
-        $db->execute("UPDATE courses SET video_ids = ? WHERE id = ?", [json_encode($videos), $courseId]);
-        echo "DB aktualisiert.\n";
-    }
-} else {
-    echo "Keine Aenderungen.\n";
+    return $transcript;
 }
