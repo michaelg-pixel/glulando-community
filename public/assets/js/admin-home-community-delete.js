@@ -1,8 +1,6 @@
 /**
- * glulando — Admin Home Community Delete v1.1
- * v1.1: Fix — patcht .ask-com in #ask-com-list (Desktop Sidebar)
- *       statt .ahc-item in #ah-community-panel (war falsch)
- *       + Mobile Bottom-Sheet (.ahcm-item)
+ * glulando — Admin Home Community Delete v1.2
+ * v1.2: Fix — API.del() statt API.delete() (korrekte Methode in app.js)
  */
 (function(){
 'use strict';
@@ -38,11 +36,9 @@ function confirmDelete(name, onConfirm) {
 /* ── API-Delete + Reload ── */
 async function deleteCommunity(id, name) {
     try {
-        await API.delete('/admin/communities/' + id);
+        await API.del('/admin/communities/' + id);
         if (typeof Toast !== 'undefined') Toast.success('"' + name + '" entfernt.');
-        /* Panel neu laden */
         if (typeof window.__ahcReload === 'function') window.__ahcReload();
-        /* Sidebar neu rendern */
         await reloadSidebar();
     } catch(e) {
         if (typeof Toast !== 'undefined') Toast.error(e?.message || 'Fehler beim Entfernen');
@@ -69,7 +65,6 @@ async function reloadSidebar() {
                 if(com && typeof window.__ahcSwitch==='function') window.__ahcSwitch(com);
             });
         });
-        /* Trash erneut patchen */
         patchSidebarItems();
     } catch(e){}
 }
@@ -88,7 +83,6 @@ function patchSidebarItems() {
                 || item.querySelector('div > div')?.textContent?.trim()
                 || 'Community';
 
-        /* Item relativ positionieren für absolute Trash-Btn */
         item.style.position = 'relative';
 
         var btn = document.createElement('button');
@@ -111,10 +105,8 @@ function patchSidebarItems() {
         });
 
         item.appendChild(btn);
-
         item.addEventListener('mouseenter', function(){ btn.style.opacity='1'; });
         item.addEventListener('mouseleave', function(){ btn.style.opacity='0'; });
-        /* Mobile: immer sichtbar */
         if (window.innerWidth <= 768) btn.style.opacity = '1';
     });
 }
