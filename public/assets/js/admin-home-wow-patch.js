@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Home WOW Patch v1.2
+ * glulando — Admin Home WOW Patch v1.3
+ * v1.3: FIX — Konfetti nur nach echtem User-Send, nie bei initialem Greeting
  * v1.2: CLEANUP — #ah-wave Dead Code entfernt (Element existiert nicht im DOM)
  *       setWaveState() -> setDotState() (nur .ah-dot Klassen, kein Canvas)
  * v1.1: patchGreeting entfernt
@@ -62,6 +63,8 @@ function setDotState(state){
 }
 
 var _msgObs = null;
+/** v1.3: Konfetti-Guard — nur nach echtem User-Send */
+var _userHasSent = false;
 
 function playSound(type){
     if(typeof BubbleSound !== 'undefined' && BubbleSound.play) BubbleSound.play(type);
@@ -77,6 +80,7 @@ function watchMessages(){
             m.addedNodes.forEach(function(node){
                 if(!node.classList) return;
                 if(node.classList.contains('ah-msg-u')){
+                    _userHasSent = true;
                     setDotState('thinking');
                     playSound('send');
                 }
@@ -87,11 +91,14 @@ function watchMessages(){
                     setDotState('speaking');
                     playSound('receive');
                     patchDots();
-                    var txt = (node.textContent || '').toLowerCase();
-                    var milestones = ['gratulation','herzlichen','gl\u00fcckwunsch','super gemacht',
-                        'abgeschlossen','meilenstein','du hast es geschafft','ausgezeichnet'];
-                    if(milestones.some(function(t){ return txt.indexOf(t) !== -1; })){
-                        if(typeof BubbleKonfetti !== 'undefined') BubbleKonfetti.fire(2500);
+                    /* v1.3: Konfetti nur wenn User vorher etwas gesendet hat */
+                    if(_userHasSent){
+                        var txt = (node.textContent || '').toLowerCase();
+                        var milestones = ['gratulation','herzlichen','gl\u00fcckwunsch','super gemacht',
+                            'abgeschlossen','meilenstein','du hast es geschafft','ausgezeichnet'];
+                        if(milestones.some(function(t){ return txt.indexOf(t) !== -1; })){
+                            if(typeof BubbleKonfetti !== 'undefined') BubbleKonfetti.fire(2500);
+                        }
                     }
                     setTimeout(function(){ setDotState('idle'); }, 1800);
                 }
@@ -107,11 +114,13 @@ function watchMessages(){
 function init(){
     if(location.pathname !== '/admin/home') return;
     injectCSS();
+    _userHasSent = false;
     setTimeout(function(){ patchDots(); watchMessages(); }, 380);
 }
 
 function teardown(){
     if(_msgObs){ _msgObs.disconnect(); _msgObs = null; }
+    _userHasSent = false;
 }
 
 new MutationObserver(function(muts){
@@ -127,5 +136,5 @@ setInterval(function(){
 }, 300);
 
 init();
-console.log('[HomeWOW] v1.2 — Avatar + DotState + Sound (ah-wave removed)');
+console.log('[HomeWOW] v1.3 — Konfetti-Guard: nur nach User-Send');
 })();
