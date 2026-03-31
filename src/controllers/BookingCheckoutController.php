@@ -1,12 +1,11 @@
 <?php
 /**
- * glulando.de — Booking Checkout Controller v1.1
- * Stripe Checkout für kostenpflichtige Booking-Slots.
+ * glulando.de — Booking Checkout Controller v2.0
+ * v2.0: + Digistore24 Checkout (neben Stripe)
+ * v1.1: Stripe Checkout + Session-Bridge
  *
- * Flow:
- * 1. POST /api/v1/booking/{slug}/checkout -> Stripe Session erstellen
- * 2. Kunde bezahlt auf Stripe -> Redirect zu success_url
- * 3. Stripe Webhook -> Buchung + Session + Account erstellen
+ * Flow Stripe:  POST checkout → Stripe Redirect → Webhook → confirmPaidBooking()
+ * Flow DS24:    POST checkout → DS24 Redirect → IPN Webhook → confirmPaidBooking()
  */
 
 namespace Glulando\Controllers;
@@ -26,19 +25,17 @@ class BookingCheckoutController
 
     /**
      * POST /api/v1/booking/{slug}/checkout
+     * Erkennt automatisch ob Stripe oder Digistore24
      */
     public function createCheckout(array $params = []): void
     {
         $slug = $params['slug'] ?? '';
         $slot = $this->db->queryOne(
-            "SELECT * FROM booking_slots WHERE booking_page_slug = ? AND active = 1",
-            [$slug]
+            "SELECT * FROM booking_slots WHERE booking_page_slug = ? AND active = 1", [$slug]
         );
         if (!$slot) { Response::error('Slot nicht gefunden', 404); return; }
-
         if ($slot->is_free || (float)$slot->price_eur <= 0) {
-            Response::error('Slot ist kostenlos - direkt buchen.', 422);
-            return;
+            Response::error('Slot ist kostenlos - direkt buchen.', 422); return;
         }
 
         $data = json_decode(file_get_contents('php://input'), true);
@@ -46,30 +43,46 @@ class BookingCheckoutController
         $email = strtolower(trim($data['email'] ?? ''));
         $date  = $data['date'] ?? '';
         $time  = $data['time'] ?? '';
-        $phone = $data['phone'] ?? null;
-        $topic = $data['topic'] ?? null;
 
         if (!$name || !$email || !$date || !$time) {
-            Response::error('Name, E-Mail, Datum und Zeit erforderlich.', 422);
-            return;
-        }
-
-        $stripe = new StripeService((int)$slot->webapp_id);
-        if (!$stripe->isConfigured()) {
-            Response::error('Stripe ist nicht konfiguriert. Bitte Admin kontaktieren.', 422);
-            return;
+            Response::error('Name, E-Mail, Datum und Zeit erforderlich.', 422); return;
         }
 
         $duration = (int)$slot->duration_minutes;
         $timeEnd = date('H:i', strtotime($time) + $duration * 60);
 
+        // Booking als pending_payment anlegen
         $bookingId = $this->db->insert(
             "INSERT INTO bookings (slot_id, webapp_id, booker_name, booker_email, booker_phone,
                 topic, booked_date, booked_time_start, booked_time_end, status)
              VALUES (?,?,?,?,?,?,?,?,?,?)",
-            [$slot->id, $slot->webapp_id, $name, $email, $phone, $topic,
+            [$slot->id, $slot->webapp_id, $name, $email,
+             $data['phone'] ?? null, $data['topic'] ?? null,
              $date, $time, $timeEnd, 'pending_payment']
         );
+
+        $provider = $slot->payment_provider ?? 'stripe';
+
+        if ($provider === 'digistore24') {
+            $this->createDigistoreCheckout($slot, $bookingId, $name, $email, $date, $time);
+            return;
+        }
+
+        // Default: Stripe
+        $this->createStripeCheckout($slot, $bookingId, $slug, $date, $time);
+    }
+
+    // ═══════════════════════════════════════════════════
+    // STRIPE CHECKOUT
+    // ═══════════════════════════════════════════════════
+
+    private function createStripeCheckout(object $slot, int $bookingId, string $slug, string $date, string $time): void
+    {
+        $stripe = new StripeService((int)$slot->webapp_id);
+        if (!$stripe->isConfigured()) {
+            $this->db->execute("DELETE FROM bookings WHERE id = ? AND status = 'pending_payment'", [$bookingId]);
+            Response::error('Stripe ist nicht konfiguriert.', 422); return;
+        }
 
         $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
         $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
@@ -87,26 +100,55 @@ class BookingCheckoutController
                 "{$baseUrl}/booking/{$slug}?cancelled=1"
             );
 
-            $this->db->execute(
-                "UPDATE bookings SET meeting_link = ? WHERE id = ?",
-                [$session['session_id'], $bookingId]
-            );
+            $this->db->execute("UPDATE bookings SET meeting_link = ? WHERE id = ?", [$session['session_id'], $bookingId]);
 
             Response::success([
                 'checkout_url' => $session['checkout_url'],
                 'session_id' => $session['session_id'],
                 'booking_id' => $bookingId,
+                'provider' => 'stripe',
             ]);
         } catch (\Throwable $e) {
             $this->db->execute("DELETE FROM bookings WHERE id = ? AND status = 'pending_payment'", [$bookingId]);
-            error_log("BookingCheckout: Stripe Fehler: " . $e->getMessage());
-            Response::error('Checkout konnte nicht erstellt werden: ' . $e->getMessage(), 500);
+            Response::error('Stripe Checkout fehlgeschlagen: ' . $e->getMessage(), 500);
         }
     }
 
-    /**
-     * Wird vom Stripe Webhook aufgerufen (via BillingController).
-     */
+    // ═══════════════════════════════════════════════════
+    // DIGISTORE24 CHECKOUT
+    // ═══════════════════════════════════════════════════
+
+    private function createDigistoreCheckout(object $slot, int $bookingId, string $name, string $email, string $date, string $time): void
+    {
+        $dsProductId = $slot->digistore_product_id ?? '';
+        if (empty($dsProductId)) {
+            $this->db->execute("DELETE FROM bookings WHERE id = ? AND status = 'pending_payment'", [$bookingId]);
+            Response::error('Digistore24 Produkt-ID fehlt im Booking-Slot.', 422); return;
+        }
+
+        $dateFmt = date('d.m.Y', strtotime($date));
+
+        // custom-Feld: booking_{id} — wird im IPN Webhook ausgelesen
+        $dsParams = http_build_query(array_filter([
+            'custom' => "booking_{$bookingId}",
+            'email'  => $email,
+            'first_name' => explode(' ', $name, 2)[0] ?? '',
+            'last_name'  => explode(' ', $name, 2)[1] ?? '',
+        ]));
+
+        $checkoutUrl = "https://www.digistore24.com/product/{$dsProductId}?{$dsParams}";
+
+        Response::success([
+            'checkout_url' => $checkoutUrl,
+            'booking_id' => $bookingId,
+            'provider' => 'digistore24',
+        ]);
+    }
+
+    // ═══════════════════════════════════════════════════
+    // BOOKING BESTÄTIGEN (von Webhook aufgerufen)
+    // ═══════════════════════════════════════════════════
+
     public static function confirmPaidBooking(int $bookingId): void
     {
         $db = Database::getInstance();
@@ -129,7 +171,6 @@ class BookingCheckoutController
         );
 
         $memberUserId = $member ? (int)$member->id : null;
-        $tempPassword = null;
 
         if (!$memberUserId) {
             $tempPassword = bin2hex(random_bytes(4));
@@ -143,6 +184,7 @@ class BookingCheckoutController
             $db->execute("UPDATE bookings SET booker_user_id = ? WHERE id = ?", [$memberUserId, $bookingId]);
         }
 
+        // Coaching-Session erstellen
         try {
             $dateFmt = date('d.m.Y', strtotime($booking->booked_date));
             $sessionTitle = ($booking->slot_title ?? 'Coaching') . ' - ' . $dateFmt . ' ' . $booking->booked_time_start;
@@ -155,7 +197,7 @@ class BookingCheckoutController
 
             $db->insert(
                 "INSERT INTO coaching_messages (session_id, sender_id, content, message_type, created_at) VALUES (?, ?, ?, 'system', NOW())",
-                [$sessionId, $booking->admin_user_id, "Bezahlt und geplant fuer {$dateFmt} um {$booking->booked_time_start} Uhr"]
+                [$sessionId, $booking->admin_user_id, "Bezahlt und geplant f\u00fcr {$dateFmt} um {$booking->booked_time_start} Uhr"]
             );
 
             $agentCfg = $db->queryOne("SELECT greeting_message FROM coaching_agent_config WHERE webapp_id = ? AND agent_enabled = 1", [$booking->webapp_id]);
@@ -169,6 +211,7 @@ class BookingCheckoutController
             error_log("BookingCheckout: Session-Bridge Fehler: " . $e->getMessage());
         }
 
+        // Bestätigungsmail
         try {
             $mail = new \Glulando\Services\MailService();
             $dateFmt = date('d.m.Y', strtotime($booking->booked_date));
