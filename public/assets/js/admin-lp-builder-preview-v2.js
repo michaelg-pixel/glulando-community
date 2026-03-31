@@ -1,5 +1,6 @@
 /**
- * glulando.de — Preview V2 Core v3.2
+ * glulando.de — Preview V2 Core v3.3
+ * v3.3 — fix: h1-h4 default text-align:center (matching editor behavior)
  * v3.2 — fix: footer immer in Vorschau — renderHtml() ohne Arg → getFooterConfig() initialisiert immer korrekt
  * v3.1 — email_optin + star_rating inline in rEl() (kein externes window-Global nötig)
  * v3.0 — Refactored: heavy renderers → preview-renderers.js
@@ -27,7 +28,6 @@ function btnFx(s){var st='';if(s.btnBgMode==='gradient')st+='background:linear-g
 
 function btnText(c){var t=esc(c.text||'Button');if(c.emojiPrefix)t=esc(c.emojiPrefix)+' '+t;if(c.emojiSuffix)t=t+' '+esc(c.emojiSuffix);if(c.btnCountdown)t+=' <span data-btn-cd="'+(parseInt(c.btnCountdownMin)||15)+'" data-cd-expiry="'+(c.btnCountdownExpiry||'disable')+'" style="font-variant-numeric:tabular-nums"></span>';if(c.btnIcon){var icon='<i class="fas '+esc(c.btnIcon)+'" style="font-size:inherit"></i>';var g='<span style="display:inline-flex;align-items:center;gap:8px">';t=c.btnIconPos==='left'?g+icon+t+'</span>':g+t+icon+'</span>';}return t;}
 
-// Expose helpers for renderer plugins
 LPBuilder._pvH = { esc: esc, normVid: normVid, imgFx: imgFx, btnFx: btnFx, btnText: btnText };
 
 LPBuilder.openPreview = function() {
@@ -52,6 +52,7 @@ LPBuilder.openPreview = function() {
         + '<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:"'+font+'",system-ui,sans-serif;color:'+txt+';background:'+bg+';line-height:1.7;display:flex;flex-direction:column;min-height:100vh}'
         + 'img{max-width:100%;height:auto}a{color:inherit;text-decoration:none}details summary{cursor:pointer}'
         + '.si{max-width:1100px;margin:0 auto;padding:0 24px}.ew{margin-bottom:20px}.ew:last-child{margin-bottom:0}'
+        + 'h1,h2,h3,h4{text-align:center}'
         + '[data-hover="zoom"]:hover{transform:scale(1.05)}[data-hover="bright"]:hover{filter:brightness(115%)!important}[data-hover="grayscale"]:hover{filter:grayscale(0)!important}[data-hover="shadow"]:hover{box-shadow:0 12px 40px rgba(0,0,0,.3)!important}[data-hover="lift"]:hover{transform:translateY(-6px);box-shadow:0 12px 30px rgba(0,0,0,.15)!important}'
         + '@keyframes lp-btn-bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}@keyframes lp-btn-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}@keyframes lp-btn-glow{0%,100%{box-shadow:0 0 5px rgba(139,92,246,.4)}50%{box-shadow:0 0 25px rgba(139,92,246,.8),0 0 50px rgba(139,92,246,.3)}}@keyframes lp-btn-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}@keyframes lp-btn-wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-2deg)}75%{transform:rotate(2deg)}}'
         + '@keyframes lp-btn-ring{0%{transform:scale(1);opacity:.6}100%{transform:scale(1.5);opacity:0}}'
@@ -75,8 +76,6 @@ LPBuilder.openPreview = function() {
         html+='</div></section>';
     });
     html+='</main>';
-    /* v3.2 FIX: renderHtml() ohne Arg → ruft getFooterConfig() intern → initialisiert Defaults + normalisiert about/social.
-       Vorher: if (fc) renderHtml(fc) → footer fehlte wenn fc=null oder about=[] (Array statt Object) */
     if (window.LPBuilderFooter) { html += LPBuilderFooter.renderHtml(); }
     html+='<script>document.querySelectorAll("[data-btn-cd]").forEach(function(sp){var m=parseInt(sp.dataset.btnCd)||15,ex=sp.dataset.cdExpiry||"disable",k="lp_cd_"+m,xk=k+"_expired";if(sessionStorage.getItem(xk)&&ex!=="restart"){if(ex==="hide"){sp.style.display="none"}else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}return}var e=parseInt(sessionStorage.getItem(k)||"0");if(!e||e<Date.now()){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e))}(function t(){var r=Math.max(0,e-Date.now());if(r>0){var mm=Math.floor(r/60000),ss=Math.floor(r%60000/1000);sp.textContent="\\u2014 "+String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");setTimeout(t,1000)}else{if(ex==="restart"){e=Date.now()+m*60000;sessionStorage.setItem(k,String(e));setTimeout(t,100)}else{sessionStorage.setItem(xk,"1");if(ex==="hide"){sp.style.display="none"}else{sp.textContent="";var b=sp.closest("a");if(b){b.style.opacity="0.5";b.style.pointerEvents="none";b.style.animation="none"}}}}})()});<\/script>';
     html+='<script>document.querySelectorAll("[data-cd-el]").forEach(function(w){var dur=parseInt(w.dataset.cdDur)||900,ea=w.dataset.cdAction||"text",et=w.dataset.cdExptext||"Abgelaufen",ru=w.dataset.cdRedirect||"",eh=w.dataset.cdHtml||"",fd=w.dataset.cdFixed||"",sd=w.dataset.cdDays==="1";var end;if(fd){end=new Date(fd).getTime()}else{var k="gl_pv_"+w.id;var s=sessionStorage.getItem(k);if(!s){s=Date.now()+dur*1000;sessionStorage.setItem(k,s)}end=parseInt(s)}var ds=w.querySelectorAll(".gl-cd-d");function u(){var r=Math.max(0,Math.floor((end-Date.now())/1000));var dd=Math.floor(r/86400),hh,mm,ss;if(sd){hh=Math.floor((r%86400)/3600);mm=Math.floor((r%3600)/60);ss=r%60;if(ds[0])ds[0].textContent=String(dd).padStart(2,"0");if(ds[1])ds[1].textContent=String(hh).padStart(2,"0");if(ds[2])ds[2].textContent=String(mm).padStart(2,"0");if(ds[3])ds[3].textContent=String(ss).padStart(2,"0")}else{hh=Math.floor(r/3600);mm=Math.floor((r%3600)/60);ss=r%60;if(ds[0])ds[0].textContent=String(hh).padStart(2,"0");if(ds[1])ds[1].textContent=String(mm).padStart(2,"0");if(ds[2])ds[2].textContent=String(ss).padStart(2,"0")}if(r<=0){clearInterval(iv);if(ea==="hide")w.style.display="none";else if(ea==="redirect"&&ru)window.location.href=ru;else if(ea==="text")w.innerHTML="<div style=\\"padding:16px;text-align:center;font-weight:700;font-size:18px;opacity:.7\\">"+et+"</div>";else if(ea==="optin"||ea==="html"){try{w.outerHTML=decodeURIComponent(eh)}catch(e){w.innerHTML=et}}}}var iv=setInterval(u,1000);u()});<\/script>';
@@ -90,7 +89,7 @@ LPBuilder.openPreview = function() {
 function rEl(e,p){
     var t=e.type||'',c=e.content||{},s=e.styles||{},st=css(s);
     switch(t){
-    case 'headline':return '<'+(c.tag||'h2')+' style="'+st+'">'+(c.html||esc(c.text||''))+('</'+(c.tag||'h2')+'>');
+    case 'headline':var hA=s.textAlign||'center';return '<'+(c.tag||'h2')+' style="'+st+';text-align:'+hA+'">'+(c.html||esc(c.text||''))+('</'+(c.tag||'h2')+'>');
     case 'text':return '<div style="'+st+'">'+(c.html||esc(c.text||''))+'</div>';
     case 'image':var src=c.src||c.url||'';if(!src)return '';var mw=s.maxWidth||'100%',ih=s.height||'',fit=s.objectFit||'cover',align=s.textAlign||'center';var jc=align==='left'?'flex-start':align==='right'?'flex-end':'center';var ist='max-width:'+mw+';width:100%;display:block;border-radius:'+(c.borderRadius||'8px');if(ih&&ih!=='auto')ist+=';height:'+ih+';object-fit:'+fit;ist+=';'+imgFx(c,s);var hv=(s.hoverEffect&&s.hoverEffect!=='none')?' data-hover="'+s.hoverEffect+'"':'';var imgTag='<img src="'+esc(src)+'" alt="'+esc(c.alt||'')+'" style="'+ist+'"'+hv+'>';if(c.linkUrl)imgTag='<a href="'+esc(c.linkUrl)+'" target="'+(c.linkTarget||'_self')+'">'+imgTag+'</a>';return '<div style="display:flex;justify-content:'+jc+'">'+imgTag+'</div>';
     case 'button':var bBg=s.bgColor||p,bAlign=s.textAlign||'center';var bW=s.btnWidth==='100%'?'display:block;width:100%':'display:inline-block';var bOut=(bBg==='transparent')?';border:2px solid '+(s.color||p):'';var bFxSt=btnFx(s);var bAt='';if(s.btnHover&&s.btnHover!=='none')bAt+=' data-btn-hover="'+s.btnHover+'"';if(s.btnPulseRing)bAt+=' data-btn-pulse="1"';var bTxt=btnText(c);var badge=c.badgeText?'<span style="position:absolute;top:-10px;right:-10px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:20px;white-space:nowrap;box-shadow:0 2px 8px rgba(239,68,68,.4);animation:lp-btn-pulse 2s infinite">'+esc(c.badgeText)+'</span>':'';var sub=c.subtext?'<div style="font-size:13px;color:#94a3b8;margin-top:6px;text-align:'+bAlign+'">'+esc(c.subtext)+'</div>':'';return '<div style="text-align:'+bAlign+'"><a href="'+esc(c.url||'#')+'" style="'+bW+';background:'+bBg+';color:'+(s.color||'#fff')+';padding:'+(s.padding||'14px 32px')+';border-radius:'+(s.borderRadius||'12px')+';font-size:'+(s.fontSize||'18px')+';font-weight:700;text-decoration:none;text-align:center;position:relative'+bOut+';'+bFxSt+'"'+bAt+'>'+bTxt+badge+'</a>'+sub+'</div>';
@@ -106,7 +105,6 @@ function rEl(e,p){
     case 'html':return c.html||'';
     case 'popup_button':if(window.__lpPopupBtnRender)return window.__lpPopupBtnRender(c,s,p);return '<div style="text-align:center"><span style="background:'+p+';color:#fff;padding:14px 32px;border-radius:12px;font-weight:700;cursor:pointer">'+esc(c.text||'Button')+'</span></div>';
     case 'trust_badges':if(window.__lpTrustBadgesRender)return window.__lpTrustBadgesRender(c);return '<div style="text-align:center;color:#9ca3af">[trust badges]</div>';
-    /* v3.1: email_optin inline — kein externes Render-Global nötig */
     case 'email_optin':
         return '<div style="background:#f8fafc;border-radius:16px;padding:24px;text-align:center">'
             +'<div style="font-size:20px;font-weight:700;margin-bottom:4px">'+esc(c.headline||'Jetzt eintragen!')+'</div>'
@@ -116,7 +114,6 @@ function rEl(e,p){
             +'<input type="email" placeholder="'+esc(c.placeholder||'Deine E-Mail')+'" style="flex:1;padding:10px 14px;border:1px solid #e2e8f0;border-radius:8px;font-size:14px">'
             +'<span style="background:'+(c.btn_color||'#8b5cf6')+';color:#fff;padding:10px 20px;border-radius:8px;font-weight:600;font-size:14px;white-space:nowrap;cursor:pointer">'+esc(c.btn_text||'Absenden')+'</span>'
             +'</div></div>';
-    /* v3.1: star_rating inline — kein __lpStarRatingRender global nötig */
     case 'star_rating':
         var _sRating=parseFloat(c.rating)||4.9;
         var _sFull=Math.floor(_sRating),_sHalf=(_sRating%1>=0.5)?1:0;
