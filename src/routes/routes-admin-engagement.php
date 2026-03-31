@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v2.7
+ * glulando — Admin Engagement Routes v2.8
+ * + v2.8: Voice Clone Upload (POST /coaching/clone-voice)
  * + v2.7: Group Coaching Ext (Coach-Nachrichten, KI-AutoPilot)
  * + v2.6: Referral Leaderboard + KI-Tipp Route
- * + v2.5: Behavioral AI Engine (rules CRUD, stats, seed)
  */
 
 use Glulando\Controllers\CoachingController;
@@ -47,9 +47,10 @@ return function ($r) {
     $r->get('/referral/members', [ReferralController::class, 'adminMembers']);
     $r->get('/referral/leaderboard', [ReferralController::class, 'adminLeaderboard']);
 
-    // Coaching Agent Config
+    // Coaching Agent Config + Voice Clone
     $r->get('/coaching/agent-config', [CoachingAgentController::class, 'getConfig']);
     $r->post('/coaching/agent-config', [CoachingAgentController::class, 'saveConfig']);
+    $r->post('/coaching/clone-voice', [CoachingAgentController::class, 'cloneVoice']);
 
     // 1:1 Coaching Sessions
     $r->get('/coaching/sessions', [CoachingController::class, 'adminSessions']);
