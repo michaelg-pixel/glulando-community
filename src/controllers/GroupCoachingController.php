@@ -1,13 +1,9 @@
 <?php
 /**
- * glulando.de — GroupCoachingController v2.0
+ * glulando.de — GroupCoachingController v2.1
  * 
- * v2 Features:
- * - Credit-Tier (basic/smart/premium) mit 85% Marge auf Voice
- * - Warteliste bei vollem Raum
- * - Pre-Questions (Vorregistrierung)
- * - Reminder-Kaskade + No-Show Follow-Up
- * - Smart Timing + Interesse-Score
+ * v2.1: Boolean-Felder werden zu int gecastet (MySQL tinyint Kompatibilität)
+ * v2.0: Credit-Tier, Warteliste, Pre-Questions, Reminder-Kaskade, No-Show Follow-Up
  */
 
 namespace Glulando\Controllers;
@@ -21,9 +17,26 @@ class GroupCoachingController
 {
     private Database $db;
 
+    /** Felder die als tinyint(1) in der DB liegen */
+    private const BOOL_FIELDS = [
+        'ai_enabled','rag_enabled','voice_enabled','voice_auto_play',
+        'context_loading_enabled','allow_direct_messages',
+        'waitlist_enabled','pre_questions_enabled','reminder_enabled','noshow_followup_enabled'
+    ];
+
     public function __construct()
     {
         $this->db = Database::getInstance();
+    }
+
+    /** Castet Boolean-Felder zu 0/1 für MySQL tinyint */
+    private function castBools(array &$d): void
+    {
+        foreach (self::BOOL_FIELDS as $f) {
+            if (array_key_exists($f, $d)) {
+                $d[$f] = (int)(bool)$d[$f];
+            }
+        }
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -52,9 +65,7 @@ class GroupCoachingController
             [$webapp->id]
         );
 
-        // Credit-Balance für UI
         $credits = (new CreditService())->getWebappBalance($webapp->id);
-
         Response::success(['rooms' => $rooms, 'credit_balance' => $credits]);
     }
 
@@ -63,6 +74,7 @@ class GroupCoachingController
         $user   = $this->auth();
         $webapp = $this->webapp($user);
         $d      = $this->input();
+        $this->castBools($d);
 
         if (empty($d['title'])) Response::error('Titel ist erforderlich', 422);
 
@@ -75,7 +87,6 @@ class GroupCoachingController
             $voiceId = $cfg->elevenlabs_voice_id ?? null;
         }
 
-        // Credit-Tier validieren + Credits prüfen
         $tier = $d['credit_tier'] ?? 'basic';
         if (!in_array($tier, ['basic', 'smart', 'premium'])) $tier = 'basic';
 
@@ -99,22 +110,21 @@ class GroupCoachingController
              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [
                 $webapp->id, $d['title'], $d['description'] ?? null, $d['thumbnail_url'] ?? null,
-                $d['scheduled_at'] ?? null, $d['duration_minutes'] ?? 60,
-                $d['max_participants'] ?? 10, $d['access_level'] ?? 'member',
-                $d['ai_enabled'] ?? true, $d['ai_provider'] ?? 'gemini',
+                $d['scheduled_at'] ?? null, (int)($d['duration_minutes'] ?? 60),
+                (int)($d['max_participants'] ?? 10), $d['access_level'] ?? 'member',
+                $d['ai_enabled'] ?? 1, $d['ai_provider'] ?? 'gemini',
                 $d['ai_model'] ?? 'gemini-2.0-flash', $d['ai_system_prompt'] ?? null,
-                $d['rag_enabled'] ?? true, $d['voice_enabled'] ?? true,
-                $d['voice_provider'] ?? 'elevenlabs', $voiceId, $d['voice_auto_play'] ?? false,
-                $d['context_loading_enabled'] ?? true, $d['context_max_memories'] ?? 10,
-                $d['moderation_mode'] ?? 'open', $d['allow_direct_messages'] ?? false,
-                $d['waitlist_enabled'] ?? true, $d['pre_questions_enabled'] ?? true,
-                $d['reminder_enabled'] ?? true, $d['noshow_followup_enabled'] ?? true,
+                $d['rag_enabled'] ?? 1, $d['voice_enabled'] ?? 1,
+                $d['voice_provider'] ?? 'elevenlabs', $voiceId, $d['voice_auto_play'] ?? 0,
+                $d['context_loading_enabled'] ?? 1, (int)($d['context_max_memories'] ?? 10),
+                $d['moderation_mode'] ?? 'open', $d['allow_direct_messages'] ?? 0,
+                $d['waitlist_enabled'] ?? 1, $d['pre_questions_enabled'] ?? 1,
+                $d['reminder_enabled'] ?? 1, $d['noshow_followup_enabled'] ?? 1,
                 $tier,
                 !empty($d['scheduled_at']) ? 'scheduled' : 'draft', $user->sub
             ]
         );
 
-        // Notifications planen wenn Termin gesetzt
         $notifStats = null;
         if (!empty($d['scheduled_at']) && $tier !== 'basic') {
             $notifStats = (new CoachingNotificationService())->onSessionCreated($roomId);
@@ -132,6 +142,7 @@ class GroupCoachingController
         $user   = $this->auth();
         $webapp = $this->webapp($user);
         $d      = $this->input();
+        $this->castBools($d);
         $roomId = (int)($params['id'] ?? 0);
 
         $room = $this->db->queryOne(
@@ -256,7 +267,7 @@ class GroupCoachingController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // ADMIN: Moderation (unchanged)
+    // ADMIN: Moderation
     // ═══════════════════════════════════════════════════════════
 
     public function adminParticipants(array $params): void
@@ -324,7 +335,6 @@ class GroupCoachingController
                  FROM group_coaching_rooms r WHERE r.id = ?",
                 [$userId, $roomId]
             );
-            // Warteliste nachrücken
             (new CoachingNotificationService())->promoteFromWaitlist($roomId);
         }
 
@@ -441,7 +451,6 @@ class GroupCoachingController
                 [$roomId]
             );
             if ($cnt->c >= $room->max_participants) {
-                // Feature 8: Warteliste
                 if ($room->waitlist_enabled) {
                     $ns = new CoachingNotificationService();
                     $result = $ns->addToWaitlist($roomId, $user->sub);
@@ -496,13 +505,10 @@ class GroupCoachingController
             [$roomId, $user->sub]
         );
 
-        // Warteliste nachrücken
         (new CoachingNotificationService())->promoteFromWaitlist($roomId);
-
         Response::success(null, 'Raum verlassen');
     }
 
-    // Feature 5: Pre-Questions (Member)
     public function submitPreQuestion(array $params): void
     {
         $user   = $this->auth();
@@ -533,7 +539,6 @@ class GroupCoachingController
         Response::success(null, 'Upvote');
     }
 
-    // Member: Waitlist Join
     public function joinWaitlist(array $params): void
     {
         $user   = $this->auth();
@@ -668,7 +673,7 @@ class GroupCoachingController
                 [$userMsg->user_id, $room->webapp_id, $room->context_max_memories]
             );
             if ($memories) {
-                $labels = ['goal'=>'Ziel','niche'=>'Nische','struggle'=>'Herausforderung','preference'=>'Praeferenz','achievement'=>'Erfolg','context'=>'Kontext','blocker'=>'Blocker'];
+                $labels = ['goal'=>'Ziel','niche'=>'Nische','struggle'=>'Herausforderung','preference'=>'Präferenz','achievement'=>'Erfolg','context'=>'Kontext','blocker'=>'Blocker'];
                 foreach ($memories as $m) {
                     $l = $labels[$m->memory_type] ?? $m->memory_type;
                     $userContext .= "- {$l}: {$m->content}\n";
@@ -697,8 +702,8 @@ class GroupCoachingController
         $sys .= "Session: \"{$room->title}\"\nTeilnehmer: " . implode(', ', $partNames) . "\n";
         $sys .= "Aktuelle Frage von: {$userName}\n\n";
         if ($room->ai_system_prompt) $sys .= "--- Coach-Kontext ---\n{$room->ai_system_prompt}\n\n";
-        if ($userContext) $sys .= "--- Was du ueber {$userName} weisst ---\n{$userContext}\n\n";
-        $sys .= "Antworte praegnant (max 200 Woerter), motivierend und umsetzungsorientiert.\n";
+        if ($userContext) $sys .= "--- Was du über {$userName} weißt ---\n{$userContext}\n\n";
+        $sys .= "Antworte prägnant (max 200 Wörter), motivierend und umsetzungsorientiert.\n";
         $sys .= "Adressiere {$userName} direkt, bedenke dass alle mitlesen.\n";
 
         $chatMsgs = [];
