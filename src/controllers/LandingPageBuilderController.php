@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v2.7
+ * glulando.de — Visual Page Builder Controller v2.8
+ * v2.8: Fix headline text-align default center (matching editor behavior)
  * v2.7: Footer config injection in rendered HTML for legal-footer.js
  * v2.6: FAQ v2 — 5 variants, box_bg, accent_color, first_open
  */
@@ -93,6 +94,7 @@ class LandingPageBuilderController
         $html = "<link rel=\"stylesheet\" href=\"https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css\">\n"
             . "<link href=\"https://fonts.googleapis.com/css2?family=".urlencode($font).":wght@400;600;700;800&display=swap\" rel=\"stylesheet\">\n"
             . "<style>:root{--primary:{$pri};--bg:{$bg};--text:{$txt};--font:{$font}}*{box-sizing:border-box;margin:0;padding:0}body{font-family:var(--font),system-ui,sans-serif;color:var(--text);background:var(--bg);line-height:1.6}img{max-width:100%;height:auto}a{color:inherit;text-decoration:none}"
+            . "h1,h2,h3,h4{text-align:center}"
             . "details summary{list-style:none}details summary::-webkit-details-marker{display:none}"
             . "[data-hover=\"zoom\"]:hover{transform:scale(1.05)}[data-hover=\"bright\"]:hover{filter:brightness(115%)!important}[data-hover=\"grayscale\"]:hover{filter:grayscale(0)!important}[data-hover=\"shadow\"]:hover{box-shadow:0 12px 40px rgba(0,0,0,.3)!important}[data-hover=\"lift\"]:hover{transform:translateY(-6px);box-shadow:0 12px 30px rgba(0,0,0,.15)!important}"
             . "@keyframes lp-btn-bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}@keyframes lp-btn-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}@keyframes lp-btn-glow{0%,100%{box-shadow:0 0 5px rgba(139,92,246,.4)}50%{box-shadow:0 0 25px rgba(139,92,246,.8),0 0 50px rgba(139,92,246,.3)}}@keyframes lp-btn-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}@keyframes lp-btn-wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-2deg)}75%{transform:rotate(2deg)}}"
@@ -110,7 +112,6 @@ class LandingPageBuilderController
         }
         if ($btnR->needsCountdownJs) $html .= ButtonFxRenderer::countdownScript() . "\n";
         if ($btnR->needsStickyJs) $html .= ButtonFxRenderer::stickyScript() . "\n";
-        // v2.7: Footer config injection for legal-footer.js
         $footer = $gs['footer'] ?? null;
         if ($footer) { $fJson = json_encode($footer, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); $html .= "<script>window.__GL_FOOTER_CONFIG__={$fJson};</script>\n"; }
         return $html;
@@ -120,7 +121,7 @@ class LandingPageBuilderController
     {
         $t=$el['type']??'';$c=$el['content']??[];$s=$el['styles']??[];$e=fn(string $v):string=>htmlspecialchars($v,ENT_QUOTES);
         switch($t){
-            case 'headline':$tag=$c['tag']??'h2';return "<{$tag} style=\"".$this->sCss($s)."\">".($c['html']??$e($c['text']??''))."</{$tag}>\n";
+            case 'headline':$tag=$c['tag']??'h2';$hA=$s['textAlign']??'center';return "<{$tag} style=\"".$this->sCss($s).";text-align:{$hA}\">".($c['html']??$e($c['text']??''))."</{$tag}>\n";
             case 'text':return "<div style=\"".$this->sCss($s)."\">".($c['html']??$e($c['text']??''))."</div>\n";
             case 'image':$src=$e($c['src']??$c['url']??'');if(!$src)return '';$mw=$s['maxWidth']??'100%';$h=$s['height']??'';$fit=$s['objectFit']??'cover';$al=$s['textAlign']??'center';$jc=match($al){'left'=>'flex-start','right'=>'flex-end',default=>'center'};$ist="max-width:{$mw};width:100%;display:block;border-radius:".($c['borderRadius']??'8px');if($h&&$h!=='auto')$ist.=";height:{$h};object-fit:{$fit}";$ist.=';'.$this->imgFx($s);$ha=(!empty($s['hoverEffect'])&&$s['hoverEffect']!=='none')?' data-hover="'.$e($s['hoverEffect']).'"':'';$img="<img src=\"{$src}\" alt=\"".$e($c['alt']??'')."\" style=\"{$ist}\" loading=\"lazy\"{$ha}>";if(!empty($c['linkUrl']))$img="<a href=\"".$e($c['linkUrl'])."\" target=\"".$e($c['linkTarget']??'_self')."\">{$img}</a>";return "<div style=\"display:flex;justify-content:{$jc}\">{$img}</div>\n";
             case 'button': return $btnR->render($c, $s, $p);
