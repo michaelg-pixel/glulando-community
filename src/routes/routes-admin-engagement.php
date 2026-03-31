@@ -1,14 +1,15 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v2.6
+ * glulando — Admin Engagement Routes v2.7
+ * + v2.7: Group Coaching Ext (Coach-Nachrichten, KI-AutoPilot)
  * + v2.6: Referral Leaderboard + KI-Tipp Route
  * + v2.5: Behavioral AI Engine (rules CRUD, stats, seed)
- * + v2.4: Referral-Programm (Admin settings + Member overview)
  */
 
 use Glulando\Controllers\CoachingController;
 use Glulando\Controllers\CoachingAgentController;
 use Glulando\Controllers\GroupCoachingController;
+use Glulando\Controllers\GroupCoachingExtController;
 use Glulando\Controllers\CoachingCheckoutController;
 use Glulando\Controllers\SupportController;
 use Glulando\Controllers\BookingController;
@@ -58,7 +59,7 @@ return function ($r) {
     $r->post('/coaching/sessions/{id}/messages', [CoachingController::class, 'adminSendMessage']);
     $r->post('/coaching/sessions/{id}/end', [CoachingController::class, 'adminEndSession']);
 
-    // Group Coaching
+    // Group Coaching — Core
     $r->get('/group-coaching', [GroupCoachingController::class, 'adminListRooms']);
     $r->post('/group-coaching', [GroupCoachingController::class, 'adminCreateRoom']);
     $r->get('/group-coaching/credit-preview', [GroupCoachingController::class, 'adminCreditPreview']);
@@ -71,6 +72,12 @@ return function ($r) {
     $r->get('/group-coaching/{id}/pre-questions', [GroupCoachingController::class, 'adminPreQuestions']);
     $r->post('/group-coaching/{id}/generate-agenda', [GroupCoachingController::class, 'adminGenerateAgenda']);
     $r->get('/group-coaching/{id}/bookings', [CoachingCheckoutController::class, 'adminListBookings']);
+
+    // Group Coaching — Coach-Nachrichten + KI-AutoPilot
+    $r->post('/group-coaching/{id}/coach-message', [GroupCoachingExtController::class, 'adminSendMessage']);
+    $r->post('/group-coaching/{id}/auto-welcome', [GroupCoachingExtController::class, 'adminAutoWelcome']);
+    $r->post('/group-coaching/{id}/auto-progress', [GroupCoachingExtController::class, 'adminAutoProgress']);
+    $r->post('/group-coaching/{id}/auto-wrapup', [GroupCoachingExtController::class, 'adminAutoWrapUp']);
 
     // Support
     $r->get('/support/tickets', [SupportController::class, 'adminTickets']);
