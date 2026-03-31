@@ -1,8 +1,8 @@
 /**
  * PageAdminGroupCoaching.js
  * 
- * Admin-Verwaltung fuer Gruppen-Coaching-Raeume
- * Features: Raeume erstellen, Live-Moderation, Teilnehmer-Verwaltung, Hand-Raise Queue
+ * Admin-Verwaltung für Gruppen-Coaching-Räume
+ * Features: Räume erstellen, Live-Moderation, Teilnehmer-Verwaltung, Hand-Raise Queue
  * 
  * Route: /admin/group-coaching
  */
@@ -50,13 +50,13 @@ function PageAdminGroupCoaching(_, el) {
         }
 
         if (otherRooms.length > 0) {
-            html += '<h2 class="mb-2 mt-4">Alle Raeume</h2><div class="admin-gc__grid">';
+            html += '<h2 class="mb-2 mt-4">Alle R&auml;ume</h2><div class="admin-gc__grid">';
             otherRooms.forEach(function(r) { html += renderRoomCard(r); });
             html += '</div>';
         }
 
         if (rooms.length === 0) {
-            html += '<div class="empty-state"><div class="icon">👥</div><h3>Noch keine Coaching-Raeume erstellt</h3>' +
+            html += '<div class="empty-state"><div class="icon">👥</div><h3>Noch keine Coaching-R&auml;ume erstellt</h3>' +
                 '<p class="text-muted">Erstelle deinen ersten Gruppen-Coaching-Raum und lade deine Community zur Live-Session ein.</p></div>';
         }
 
@@ -133,9 +133,9 @@ function PageAdminGroupCoaching(_, el) {
         html += '<button class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button></div>';
         html += '<div class="modal-body">';
 
-        html += '<div class="form-group"><label>Titel *</label><input class="form-input" type="text" id="gc-title" value="' + escHtml(r.title || '') + '" placeholder="z.B. Woechentliches Business-Coaching"></div>';
+        html += '<div class="form-group"><label>Titel *</label><input class="form-input" type="text" id="gc-title" value="' + escHtml(r.title || '') + '" placeholder="z.B. W&ouml;chentliches Business-Coaching"></div>';
         html += '<div class="form-group"><label>Beschreibung</label><textarea class="form-textarea" id="gc-description" rows="2">' + escHtml(r.description || '') + '</textarea></div>';
-        html += '<div class="flex gap-3"><div class="form-group" style="flex:1"><label>Geplant fuer</label><input class="form-input" type="datetime-local" id="gc-scheduled" value="' + (r.scheduled_at ? r.scheduled_at.slice(0, 16) : '') + '"></div>';
+        html += '<div class="flex gap-3"><div class="form-group" style="flex:1"><label>Geplant f&uuml;r</label><input class="form-input" type="datetime-local" id="gc-scheduled" value="' + (r.scheduled_at ? r.scheduled_at.slice(0, 16) : '') + '"></div>';
         html += '<div class="form-group" style="flex:1"><label>Dauer (Min.)</label><input class="form-input" type="number" id="gc-duration" value="' + (r.duration_minutes || 60) + '" min="15"></div></div>';
         html += '<div class="flex gap-3"><div class="form-group" style="flex:1"><label>Max. Teilnehmer (0 = ∞)</label><input class="form-input" type="number" id="gc-max-participants" value="' + (r.max_participants || 10) + '" min="0"></div>';
         html += '<div class="form-group" style="flex:1"><label>Zugang</label><select class="form-input" id="gc-access-level"><option value="free"' + (r.access_level === 'free' ? ' selected' : '') + '>Kostenlos</option><option value="member"' + (r.access_level === 'member' || !r.access_level ? ' selected' : '') + '>Member</option><option value="premium"' + (r.access_level === 'premium' ? ' selected' : '') + '>Premium</option></select></div></div>';
@@ -153,8 +153,8 @@ function PageAdminGroupCoaching(_, el) {
         html += '<div class="form-group" style="flex:1"><label>Voice ID</label><input class="form-input" type="text" id="gc-voice-id" value="' + escHtml(r.voice_id || '') + '"></div></div>';
         html += '<div class="form-group"><label><input type="checkbox" id="gc-voice-autoplay"' + (r.voice_auto_play ? ' checked' : '') + '> Auto-Play</label></div>';
 
-        html += '<hr style="margin:16px 0;border-color:var(--border,#E5E7EB)"><h3 style="margin-bottom:8px">User-Kontext & Moderation</h3>';
-        html += '<div class="form-group"><label><input type="checkbox" id="gc-context-enabled"' + (r.context_loading_enabled !== false ? ' checked' : '') + '> Persoenlichen Kontext laden</label></div>';
+        html += '<hr style="margin:16px 0;border-color:var(--border,#E5E7EB)"><h3 style="margin-bottom:8px">User-Kontext &amp; Moderation</h3>';
+        html += '<div class="form-group"><label><input type="checkbox" id="gc-context-enabled"' + (r.context_loading_enabled !== false ? ' checked' : '') + '> Pers&ouml;nlichen Kontext laden</label></div>';
         html += '<div class="flex gap-3"><div class="form-group" style="flex:1"><label>Max. Memories</label><input class="form-input" type="number" id="gc-context-max" value="' + (r.context_max_memories || 10) + '" min="1" max="30"></div>';
         html += '<div class="form-group" style="flex:1"><label>Modus</label><select class="form-input" id="gc-moderation-mode"><option value="open"' + (r.moderation_mode === 'open' || !r.moderation_mode ? ' selected' : '') + '>Offen</option><option value="hand_raise"' + (r.moderation_mode === 'hand_raise' ? ' selected' : '') + '>Hand heben</option><option value="moderated"' + (r.moderation_mode === 'moderated' ? ' selected' : '') + '>Moderiert</option></select></div></div>';
 
@@ -230,7 +230,7 @@ function PageAdminGroupCoaching(_, el) {
 
     function renderModerationView(participantList, handRaises) {
         var html = '<div class="flex items-center gap-3 mb-4">';
-        html += '<button class="btn btn-ghost btn-sm" onclick="exitModeration()">← Zurueck</button>';
+        html += '<button class="btn btn-ghost btn-sm" onclick="exitModeration()">&larr; Zur&uuml;ck</button>';
         html += '<h1 class="page-title" style="margin:0">Live: ' + escHtml(activeRoom.title) + '</h1>';
         html += '<span class="badge badge-success">● LIVE</span></div>';
 
