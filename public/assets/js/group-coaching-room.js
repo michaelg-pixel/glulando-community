@@ -24,7 +24,7 @@ async function PageGroupCoachingList(_, el) {
 
         if (!rooms.length) {
             el.innerHTML = '<div class="empty-state"><div class="icon">👥</div>' +
-                '<h3>Keine Live-Sessions verfuegbar</h3>' +
+                '<h3>Keine Live-Sessions verf&uuml;gbar</h3>' +
                 '<p class="text-muted">Aktuell sind keine Gruppen-Coaching-Sessions geplant oder aktiv.</p></div>';
             return;
         }
@@ -93,7 +93,7 @@ function PageGroupCoachingRoom(params) {
     async function joinRoom() {
         try {
             const res = await API.post('/group-coaching/' + roomId + '/join');
-            if (!res || !res.room) throw new Error('Raum nicht verfuegbar');
+            if (!res || !res.room) throw new Error('Raum nicht verf\u00fcgbar');
             room = res.room;
             messages = res.messages || [];
             participants = res.participants || [];
@@ -101,9 +101,9 @@ function PageGroupCoachingRoom(params) {
             renderRoom();
             startPolling();
         } catch (err) {
-            container.innerHTML = '<div class="gc-room__error"><h2>Raum nicht verfuegbar</h2>' +
+            container.innerHTML = '<div class="gc-room__error"><h2>Raum nicht verf&uuml;gbar</h2>' +
                 '<p>' + escHtml(err.message || 'Der Coaching-Raum konnte nicht geladen werden.') + '</p>' +
-                '<button class="btn btn--primary" onclick="Router.navigate(\'/group-coaching\')">Zurueck zur Uebersicht</button></div>';
+                '<button class="btn btn--primary" onclick="Router.navigate(\'/group-coaching\')">Zur&uuml;ck zur &Uuml;bersicht</button></div>';
         }
     }
 
@@ -113,7 +113,7 @@ function PageGroupCoachingRoom(params) {
         container.innerHTML = '<div class="gc-room" id="gc-room">' +
             '<div class="gc-room__header">' +
                 '<div class="gc-room__header-left">' +
-                    '<button class="btn btn--ghost btn--sm" onclick="leaveAndGoBack()">&larr; Zurueck</button>' +
+                    '<button class="btn btn--ghost btn--sm" onclick="leaveAndGoBack()">&larr; Zur&uuml;ck</button>' +
                     '<div class="gc-room__title"><h2>' + escHtml(room.title) + '</h2>' +
                     '<span class="gc-badge gc-badge--live">&#9679; LIVE</span>' +
                     '<span class="gc-badge gc-badge--mode">' + modeLabel + '</span>' +
@@ -160,7 +160,7 @@ function PageGroupCoachingRoom(params) {
             var h = '<div class="gc-msg gc-msg--ai"><div class="gc-msg__avatar">AI</div><div class="gc-msg__body">';
             h += '<div class="gc-msg__name">KI-Coach</div>';
             h += '<div class="gc-msg__text">' + formatAiText(msg.content) + '</div>';
-            if (msg.voice_url) h += '<div class="gc-voice-player"><button class="btn btn--sm btn--ghost gc-voice-btn" onclick="toggleVoice(\'' + msg.voice_url + '\', ' + msg.id + ')">🔊 Anhoeren</button><audio id="gc-audio-' + msg.id + '" src="' + msg.voice_url + '" preload="none"></audio></div>';
+            if (msg.voice_url) h += '<div class="gc-voice-player"><button class="btn btn--sm btn--ghost gc-voice-btn" onclick="toggleVoice(\'' + msg.voice_url + '\', ' + msg.id + ')">🔊 Anh&ouml;ren</button><audio id="gc-audio-' + msg.id + '" src="' + msg.voice_url + '" preload="none"></audio></div>';
             if (msg.rag_confidence) h += '<div class="gc-msg__meta">📚 Wissensbasis: ' + Math.round(msg.rag_confidence * 100) + '% Relevanz</div>';
             h += '</div></div>';
             return h;
@@ -231,7 +231,7 @@ function PageGroupCoachingRoom(params) {
             await API.post('/group-coaching/' + roomId + '/hand-raise', { question_preview: preview || null });
             isHandRaised = true;
             document.getElementById('gc-input-area').innerHTML = renderInputArea();
-            if (typeof Toast !== 'undefined') Toast.info('Hand gehoben — warte auf Freigabe');
+            if (typeof Toast !== 'undefined') Toast.info('Hand gehoben \u2014 warte auf Freigabe');
         } catch (err) { if (typeof Toast !== 'undefined') Toast.error(err.message || 'Fehler'); }
     };
 
