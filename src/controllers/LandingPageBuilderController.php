@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Visual Page Builder Controller v2.8
+ * glulando.de — Visual Page Builder Controller v2.9
+ * v2.9: webinar_embed + webinar_optin via PageElementRendererV2Patched
  * v2.8: Fix headline text-align default center (matching editor behavior)
  * v2.7: Footer config injection in rendered HTML for legal-footer.js
  * v2.6: FAQ v2 — 5 variants, box_bg, accent_color, first_open
@@ -12,6 +13,7 @@ use Glulando\Core\Response;
 use Glulando\Services\CreditService;
 use Glulando\Services\PageCreditCalculator;
 use Glulando\Services\PageElementRendererV2;
+use Glulando\Services\PageElementRendererV2Patched;
 use Glulando\Services\ButtonFxRenderer;
 use Glulando\Services\CountdownRenderer;
 use Glulando\Services\CounterRendererV2;
@@ -136,7 +138,7 @@ class LandingPageBuilderController
             case 'html':return ($c['html']??'')."\n";
             case 'price_box':$h="<div style=\"background:#fff;border:2px solid #e2e8f0;border-radius:16px;padding:32px;text-align:center\"><h3>".htmlspecialchars($c['title']??'')."</h3><div style=\"font-size:36px;font-weight:800;color:{$p};margin:8px 0 16px\">".htmlspecialchars($c['price']??'')."</div><ul style=\"list-style:none;padding:0;margin-bottom:24px\">";foreach($c['features']??[] as $f)$h.="<li style=\"padding:6px 0;border-bottom:1px solid #f3f4f6\">\xe2\x9c\x93 ".htmlspecialchars(is_array($f)?($f['text']??''):$f)."</li>";return $h."</ul><a href=\"".htmlspecialchars($c['buttonUrl']??'#')."\" style=\"display:inline-block;background:{$p};color:#fff;padding:12px 28px;border-radius:10px;font-weight:700;text-decoration:none\">".htmlspecialchars($c['buttonText']??'Kaufen')."</a></div>\n";
             case 'icon': return $this->rIconV2($c, $s, $p);
-            default:return PageElementRendererV2::render($el, $p) ?? '';
+            default:return PageElementRendererV2Patched::render($el, $p) ?? '';
         }
     }
 
