@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Webinar Controller v3.5
+ * glulando.de — Webinar Controller v3.6
+ * v3.6 — 2026-04-01: Auto Community Post bei create() + Push-Reminder bei register()
  * v3.5 — 2026-03-14: CRM Lead auto-create bei register() — SmartCRM Integration
  * v3.4 — 2026-03-13: WebinarEmailService Trigger in register() + setStatus()
  */
@@ -11,6 +12,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\WebinarEmailService;
 use Glulando\Services\AutoresponderService;
+use Glulando\Services\WebinarAutoPostService;
 
 class WebinarController
 {
@@ -102,9 +104,25 @@ class WebinarController
         $w = $this->db->queryOne("SELECT id, title, slug FROM webinars WHERE id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
         if (!$w) { Response::error('Webinar nicht gefunden.', 404); }
 
+        $input = $this->getJsonInput();
+
         $this->db->insert("INSERT IGNORE INTO webinar_registrations (webinar_id, user_id, webapp_id, registered_at, confirmed) VALUES (?, ?, ?, NOW(), 1)", [$webinarId, $user->sub, $webapp->id]);
         $this->db->insert("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'webinar', ?, ?, ?, 0, NOW())",
             [$user->sub, $webapp->id, "Angemeldet: {$w->title}", "Du bist fuer das Webinar angemeldet.", "/webinars/{$w->id}"]);
+
+        // ═══ Push-Reminder schedulen (24h, 1h, 5min vorher) ═══
+        try {
+            $autoPost = new WebinarAutoPostService();
+            $autoPost->schedulePushReminders(
+                (int) $webapp->id,
+                (int) $user->sub,
+                $webinarId,
+                $input['selected_date'] ?? null,
+                $input['selected_time'] ?? null
+            );
+        } catch (\Throwable $e) {
+            error_log("WebinarController::register push-reminder error: " . $e->getMessage());
+        }
 
         // Autoresponder-Tag fuer eingeloggte Member
         $memberEmail = null;
@@ -121,9 +139,7 @@ class WebinarController
             error_log("WebinarController::register AR error: " . $e->getMessage());
         }
 
-        // ═══════════════════════════════════════════════
-        // SmartCRM Integration — Lead automatisch anlegen
-        // ═══════════════════════════════════════════════
+        // ═══ SmartCRM Integration — Lead automatisch anlegen ═══
         try {
             if ($memberEmail && $memberEmail->email) {
                 $existing = $this->db->queryOne(
@@ -146,20 +162,17 @@ class WebinarController
                             "Webinar-Registrierung: {$w->title}"
                         ]
                     );
-                    // Activity loggen
                     $this->db->insert(
                         "INSERT INTO crm_activities (lead_id, webapp_id, user_id, activity_type, subject, content, completed, created_at)
                          VALUES (?, ?, ?, 'note', ?, ?, 1, NOW())",
                         [$leadId, $webapp->id, $user->sub, 'Webinar-Anmeldung', "Automatisch erstellt: Anmeldung zu \"{$w->title}\""]
                     );
                 } else {
-                    // Lead existiert → Activity hinzufügen + Tag updaten
                     $this->db->insert(
                         "INSERT INTO crm_activities (lead_id, webapp_id, user_id, activity_type, subject, content, completed, created_at)
                          VALUES (?, ?, ?, 'note', ?, ?, 1, NOW())",
                         [$existing->id, $webapp->id, $user->sub, 'Weitere Webinar-Anmeldung', "Anmeldung zu \"{$w->title}\""]
                     );
-                    // Tags updaten
                     $oldTags = $this->db->queryOne("SELECT tags FROM crm_leads WHERE id = ?", [$existing->id]);
                     $tags = json_decode($oldTags->tags ?? '[]', true) ?: [];
                     if (!in_array('webinar', $tags)) $tags[] = 'webinar';
@@ -222,6 +235,23 @@ class WebinarController
                 $input['thank_you_config'] ?? null,
             ]
         );
+
+        // ═══ Auto Community Post ═══
+        try {
+            $autoPost = new WebinarAutoPostService();
+            $autoPost->createCommunityPost(
+                (int) $webapp->id,
+                (int) $user->sub,
+                (int) $id,
+                $title,
+                $input['description'] ?? null,
+                $input['scheduled_at'] ?? null,
+                $input['thumbnail_url'] ?? null
+            );
+        } catch (\Throwable $e) {
+            error_log("WebinarController::create auto-post error: " . $e->getMessage());
+        }
+
         Response::success(['id' => $id, 'title' => $title], 'Webinar erstellt.', 201);
     }
 
@@ -302,6 +332,15 @@ class WebinarController
         $webinarId = (int) ($params['id'] ?? 0);
         $w = $this->db->queryOne("SELECT id FROM webinars WHERE id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
         if (!$w) { Response::error('Webinar nicht gefunden.', 404); }
+
+        // ═══ Geplante Push-Reminder stornieren ═══
+        try {
+            $autoPost = new WebinarAutoPostService();
+            $autoPost->cancelReminders($webinarId);
+        } catch (\Throwable $e) {
+            error_log("WebinarController::delete cancel-reminders error: " . $e->getMessage());
+        }
+
         $this->db->execute("DELETE FROM webinar_fake_chats WHERE webinar_id = ?", [$webinarId]);
         $this->db->execute("DELETE FROM webinar_registrations WHERE webinar_id = ?", [$webinarId]);
         $this->db->execute("DELETE FROM webinars WHERE id = ?", [$webinarId]);
