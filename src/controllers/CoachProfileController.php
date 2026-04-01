@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Coach Profile Controller v1.0
- * Admin: GET + PATCH Coach-Profil
- * Public: GET Coach-Profil (fuer Member-Ansicht)
+ * glulando.de — Coach Profile Controller v1.1
+ * v1.1: Bugfix — array $params in Methoden, json_decode Fallback
+ * v1.0: Initial
  */
 
 namespace Glulando\Controllers;
@@ -22,7 +22,7 @@ class CoachProfileController
     /**
      * GET /api/v1/coach-profile — Oeffentlich (Member sehen das)
      */
-    public function showPublic(): void
+    public function showPublic(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
         if (!$webappId) {
@@ -48,7 +48,6 @@ class CoachProfileController
             return;
         }
 
-        // Fallbacks: Coach-Felder > User-Felder
         $displayName = $w->coach_display_name ?: trim(($w->first_name ?? '') . ' ' . ($w->last_name ?? '')) ?: 'Coach';
         $avatar = $w->coach_avatar_url ?: $w->user_avatar ?: null;
         $bio = $w->coach_bio ?: $w->user_bio ?: null;
@@ -59,8 +58,8 @@ class CoachProfileController
                 'avatar_url'    => $avatar,
                 'headline'      => $w->coach_headline,
                 'bio'           => $bio,
-                'credentials'   => json_decode($w->coach_credentials ?: '[]', true),
-                'social_links'  => json_decode($w->coach_social_links ?: '{}', true),
+                'credentials'   => json_decode($w->coach_credentials ?: '[]', true) ?? [],
+                'social_links'  => json_decode($w->coach_social_links ?: '{}', true) ?? [],
             ],
             'community' => [
                 'name'           => $w->name,
@@ -72,9 +71,9 @@ class CoachProfileController
     }
 
     /**
-     * GET /api/v1/admin/coach-profile — Admin liest eigenes Coach-Profil
+     * GET /api/v1/admin/coach-profile
      */
-    public function get(): void
+    public function get(array $params = []): void
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
         if (!$authUser) { Response::error('Nicht autorisiert', 401); return; }
@@ -97,16 +96,16 @@ class CoachProfileController
             'coach_avatar_url'      => $w->coach_avatar_url,
             'coach_headline'        => $w->coach_headline,
             'coach_bio'             => $w->coach_bio,
-            'coach_credentials'     => json_decode($w->coach_credentials ?: '[]', true),
-            'coach_social_links'    => json_decode($w->coach_social_links ?: '{}', true),
+            'coach_credentials'     => json_decode($w->coach_credentials ?: '[]', true) ?? [],
+            'coach_social_links'    => json_decode($w->coach_social_links ?: '{}', true) ?? [],
             'coach_profile_visible' => (bool) $w->coach_profile_visible,
         ]);
     }
 
     /**
-     * PATCH /api/v1/admin/coach-profile — Admin aktualisiert Coach-Profil
+     * PATCH /api/v1/admin/coach-profile
      */
-    public function update(): void
+    public function update(array $params = []): void
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
         if (!$authUser) { Response::error('Nicht autorisiert', 401); return; }
