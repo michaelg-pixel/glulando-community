@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Reel Generator Service v1.0
- * Pipeline: KI-Skript → TTS Voice-Over → FFmpeg Slide-Video → MP4 (9:16)
+ * glulando.de — Reel Generator Service v2.0
+ * Pipeline: KI-Skript → fal.ai Slide-Bilder → TTS Voice-Over → FFmpeg → MP4 (9:16)
+ * v2.0: fal.ai Bild-Generierung fuer Slide-Hintergruende
  * Formate: Instagram Reel, TikTok, YouTube Short, Story
  */
 
@@ -29,94 +30,122 @@ class ReelGeneratorService
         if (!is_dir(self::REEL_DIR)) @mkdir(self::REEL_DIR, 0755, true);
     }
 
-    /**
-     * Komplette Pipeline: Skript generieren → TTS → Slides → MP4
-     */
+    /** Komplette Pipeline: Skript → Bilder → TTS → FFmpeg → MP4 */
     public function generate(array $input): array
     {
         $topic    = trim($input['topic'] ?? '');
-        $format   = $input['format'] ?? 'reel';       // reel|story|short
-        $duration = (int)($input['duration'] ?? 30);   // 15|30|60
-        $style    = $input['style'] ?? 'educational';  // educational|motivational|sales|storytelling
+        $format   = $input['format'] ?? 'reel';
+        $duration = (int)($input['duration'] ?? 30);
+        $style    = $input['style'] ?? 'educational';
         $language = $input['language'] ?? 'de';
-
         if (empty($topic)) return ['success' => false, 'error' => 'Thema fehlt.'];
 
         // Step 1: KI-Skript
         $script = $this->generateScript($topic, $format, $duration, $style, $language);
         if (!$script) return ['success' => false, 'error' => 'Skript-Generierung fehlgeschlagen.'];
 
-        // Step 2: TTS Voice-Over
+        // Step 2: fal.ai Slide-Bilder (Fallback: Farb-Slides)
+        $slideImages = $this->generateSlideImages($topic, $script['slides'] ?? [], $style);
+
+        // Step 3: TTS Voice-Over
         $tts = TtsService::createBestAvailable($this->webappId);
-        if (!$tts) return ['success' => false, 'error' => 'Kein TTS-Provider verf\u00fcgbar. Bitte OpenAI/Google/ElevenLabs API-Key einrichten.'];
+        if (!$tts) return ['success' => false, 'error' => 'Kein TTS-Provider. Bitte API-Key einrichten.'];
 
         $voiceText = $this->buildVoiceText($script);
         $audioFile = self::REEL_DIR . '/' . uniqid('reel_audio_') . '.mp3';
         $audioResult = $tts->synthesize($voiceText, $audioFile);
-        if (!$audioResult['success']) return ['success' => false, 'error' => 'TTS fehlgeschlagen: ' . ($audioResult['error'] ?? '')];
-
+        if (!$audioResult['success']) {
+            $this->cleanupFiles($slideImages);
+            return ['success' => false, 'error' => 'TTS fehlgeschlagen: ' . ($audioResult['error'] ?? '')];
+        }
         $audioDuration = $audioResult['duration_seconds'] ?: $duration;
 
-        // Step 3: Slide-Videos generieren + zusammenfuegen
-        $videoFile = $this->assembleVideo($script, $audioFile, $audioDuration, $input);
-        if (!$videoFile) {
-            @unlink($audioFile);
-            return ['success' => false, 'error' => 'Video-Rendering fehlgeschlagen.'];
-        }
-
-        // Cleanup Audio
+        // Step 4: Video zusammenbauen
+        $videoFile = $this->assembleVideo($script, $audioFile, $audioDuration, $input, $slideImages);
         @unlink($audioFile);
+        $this->cleanupFiles($slideImages);
 
-        // Oeffentliche URL
-        $filename = basename($videoFile);
-        $publicUrl = '/storage/reels/' . $filename;
+        if (!$videoFile) return ['success' => false, 'error' => 'Video-Rendering fehlgeschlagen.'];
 
         return [
-            'success'    => true,
-            'video_url'  => $publicUrl,
-            'video_file' => $videoFile,
-            'script'     => $script,
-            'format'     => $format,
-            'duration'   => $this->getVideoDuration($videoFile),
-            'tts_provider' => $tts->getProviderName(),
+            'success' => true, 'video_url' => '/storage/reels/' . basename($videoFile),
+            'video_file' => $videoFile, 'script' => $script, 'format' => $format,
+            'duration' => $this->getVideoDuration($videoFile), 'tts_provider' => $tts->getProviderName(),
+            'has_ai_images' => !empty(array_filter($slideImages)),
         ];
     }
 
-    /**
-     * KI: Skript als JSON generieren
-     */
-    private function generateScript(string $topic, string $format, int $duration, string $style, string $lang): ?array
+    /** fal.ai: Bild pro Slide generieren */
+    private function generateSlideImages(string $topic, array $slides, string $style): array
     {
-        $slideCount = match(true) {
-            $duration <= 15 => 3,
-            $duration <= 30 => 5,
-            default         => 7,
+        $fal = $this->getFalService();
+        if (!$fal) return array_fill(0, count($slides), null); // kein fal.ai → null-Array
+
+        $styleHint = match($style) {
+            'motivational' => 'inspiring, uplifting, warm colors, cinematic lighting',
+            'sales'        => 'professional, premium, luxurious feel, corporate',
+            'storytelling' => 'narrative, atmospheric, moody, dramatic lighting',
+            default        => 'clean, modern, professional, educational',
         };
 
-        $formatLabel = match($format) {
-            'story' => 'Instagram Story',
-            'short' => 'YouTube Short',
-            default => 'Instagram Reel / TikTok',
-        };
+        $images = [];
+        foreach ($slides as $i => $slide) {
+            $slideText = $slide['text'] ?? '';
+            $prompt = "Vertical background image (9:16 portrait) for a social media reel about: \"{$topic}\". "
+                . "This slide says: \"{$slideText}\". "
+                . "Style: {$styleHint}. "
+                . "NO text, NO letters, NO words in the image. "
+                . "Abstract or lifestyle, slightly dark/moody so white text overlay is readable. "
+                . "Subtle blur, professional quality.";
+
+            $result = $fal->generateImage($prompt, [
+                'model' => 'fal-ai/flux/schnell',
+                'size'  => 'portrait_16_9',
+                'count' => 1,
+            ]);
+
+            $localFile = null;
+            if ($result['success'] && !empty($result['data']['images'][0]['url'])) {
+                $localFile = $this->downloadImage($result['data']['images'][0]['url'], $i);
+            }
+            $images[] = $localFile;
+        }
+        return $images;
+    }
+
+    /** Bild von URL herunterladen */
+    private function downloadImage(string $url, int $idx): ?string
+    {
+        $localPath = self::REEL_DIR . '/' . uniqid("slide_img_{$idx}_") . '.png';
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_FOLLOWLOCATION => true]);
+        $data = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($code === 200 && $data && strlen($data) > 1000) {
+            file_put_contents($localPath, $data);
+            // Auf 1080x1920 skalieren
+            exec("ffmpeg -y -i " . escapeshellarg($localPath) . " -vf 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920' "
+                . escapeshellarg($localPath . '.scaled.png') . " 2>&1");
+            if (file_exists($localPath . '.scaled.png')) {
+                rename($localPath . '.scaled.png', $localPath);
+            }
+            return $localPath;
+        }
+        return null;
+    }
+
+    /** KI: Skript als JSON */
+    private function generateScript(string $topic, string $format, int $duration, string $style, string $lang): ?array
+    {
+        $slideCount = match(true) { $duration <= 15 => 3, $duration <= 30 => 5, default => 7 };
+        $formatLabel = match($format) { 'story' => 'Instagram Story', 'short' => 'YouTube Short', default => 'Instagram Reel / TikTok' };
 
         $system = "Du bist ein Social-Media-Experte. Erstelle virale {$formatLabel}-Skripte. "
             . ($lang === 'de' ? 'Antworte auf Deutsch.' : 'Respond in English.')
-            . " WICHTIG: Antworte NUR mit validem JSON — kein Markdown, keine Backticks.";
+            . " WICHTIG: NUR valides JSON.";
 
-        $prompt = "Erstelle ein {$formatLabel}-Skript zum Thema: \"{$topic}\"
-Dauer: ca. {$duration} Sekunden, Stil: {$style}
-Genau {$slideCount} Slides. Jeder Slide hat einen kurzen, praegnanten Text (max 12 Woerter).
-Der erste Slide ist der Hook — muss sofort Aufmerksamkeit greifen.
-Der letzte Slide ist der CTA.
-
-Antworte NUR mit JSON:
-{\"hook\":\"...\",\"slides\":[{\"text\":\"...\",\"speaker_text\":\"...\"}],\"caption\":\"...\",\"hashtags\":[\"#...\"],\"cta\":\"...\"}
-
-hook = kurzer Hook-Text fuer Slide 1
-slides = Array mit genau {$slideCount} Objekten. text = Slide-Overlay (kurz!), speaker_text = was gesprochen wird (1-2 Saetze)
-caption = fertige Post-Caption
-hashtags = 10-15 relevante Hashtags
-cta = Call-to-Action Text";
+        $prompt = "Erstelle ein {$formatLabel}-Skript: \"{$topic}\"\nDauer: ~{$duration}s, Stil: {$style}, genau {$slideCount} Slides.\nErster Slide = Hook, letzter = CTA. Max 12 Woerter pro Slide-Text.\n\nJSON: {\"hook\":\"...\",\"slides\":[{\"text\":\"...\",\"speaker_text\":\"...\"}],\"caption\":\"...\",\"hashtags\":[\"#...\"],\"cta\":\"...\"}";
 
         $keys = AiKeyResolver::resolve($this->webappId);
         $result = $this->callAI($keys, $system, $prompt);
@@ -125,159 +154,134 @@ cta = Call-to-Action Text";
         $clean = preg_replace('/^```(?:json)?\s*/m', '', preg_replace('/\s*```$/m', '', trim($result)));
         $parsed = json_decode($clean, true);
         if (!$parsed && preg_match('/\{[\s\S]*\}/m', $clean, $m)) $parsed = json_decode($m[0], true);
-
         return (isset($parsed['slides']) && is_array($parsed['slides'])) ? $parsed : null;
     }
 
-    /**
-     * Voice-Text aus Skript bauen
-     */
     private function buildVoiceText(array $script): string
     {
         $parts = [];
-        foreach ($script['slides'] ?? [] as $slide) {
-            $parts[] = $slide['speaker_text'] ?? $slide['text'] ?? '';
-        }
+        foreach ($script['slides'] ?? [] as $s) { $parts[] = $s['speaker_text'] ?? $s['text'] ?? ''; }
         return implode('. ', array_filter($parts));
     }
 
-    /**
-     * FFmpeg: Slides + Audio → MP4 (9:16)
-     */
-    private function assembleVideo(array $script, string $audioFile, int $audioDuration, array $input): ?string
+    /** FFmpeg: Slides + Audio → MP4 */
+    private function assembleVideo(array $script, string $audioFile, int $audioDuration, array $input, array $slideImages): ?string
     {
         $slides = $script['slides'] ?? [];
         if (empty($slides)) return null;
 
         $slideDuration = max(2, (int)floor($audioDuration / count($slides)));
-        $bgColor1 = $input['bg_color'] ?? '#0F172A';
-        $accentColor = $input['accent_color'] ?? '#667EEA';
+        $bgColor = $input['bg_color'] ?? '#0F172A';
+        $accent  = $input['accent_color'] ?? '#667EEA';
         $outFile = self::REEL_DIR . '/' . uniqid('reel_') . '.mp4';
 
-        // Slide-Segmente erzeugen
         $segmentFiles = [];
         foreach ($slides as $i => $slide) {
-            $text = $slide['text'] ?? '';
-            $isHook = ($i === 0);
-            $isCta  = ($i === count($slides) - 1);
-            $segFile = $this->renderSlideSegment($text, $slideDuration, $bgColor1, $accentColor, $isHook, $isCta, $i);
+            $bgImage = $slideImages[$i] ?? null;
+            $segFile = $this->renderSlideSegment(
+                $slide['text'] ?? '', $slideDuration, $bgColor, $accent,
+                $i === 0, $i === count($slides) - 1, $i, $bgImage
+            );
             if ($segFile) $segmentFiles[] = $segFile;
         }
-
         if (empty($segmentFiles)) return null;
 
-        // Segmente zusammenfuegen
+        // Concat
         $concatFile = self::REEL_DIR . '/' . uniqid('concat_') . '.txt';
-        $lines = array_map(fn($f) => "file '" . addslashes($f) . "'", $segmentFiles);
-        file_put_contents($concatFile, implode("\n", $lines));
+        file_put_contents($concatFile, implode("\n", array_map(fn($f) => "file '" . addslashes($f) . "'", $segmentFiles)));
 
         $silentVideo = self::REEL_DIR . '/' . uniqid('silent_') . '.mp4';
-        exec("ffmpeg -y -f concat -safe 0 -i " . escapeshellarg($concatFile)
-            . " -c:v libx264 -preset fast -pix_fmt yuv420p " . escapeshellarg($silentVideo) . " 2>&1", $out, $code);
+        exec("ffmpeg -y -f concat -safe 0 -i " . escapeshellarg($concatFile) . " -c:v libx264 -preset fast -pix_fmt yuv420p " . escapeshellarg($silentVideo) . " 2>&1");
 
-        // Audio drauflegen
+        // Audio merge
         if (file_exists($silentVideo) && file_exists($audioFile)) {
             exec("ffmpeg -y -i " . escapeshellarg($silentVideo) . " -i " . escapeshellarg($audioFile)
-                . " -c:v copy -c:a aac -b:a 128k -shortest -movflags +faststart "
-                . escapeshellarg($outFile) . " 2>&1", $out2, $code2);
+                . " -c:v copy -c:a aac -b:a 128k -shortest -movflags +faststart " . escapeshellarg($outFile) . " 2>&1");
         }
 
-        // Cleanup temp files
-        @unlink($concatFile);
-        @unlink($silentVideo);
+        @unlink($concatFile); @unlink($silentVideo);
         foreach ($segmentFiles as $f) @unlink($f);
-
         return file_exists($outFile) ? $outFile : null;
     }
 
-    /**
-     * Einzelnes Slide-Segment als stummes Video rendern
-     */
-    private function renderSlideSegment(string $text, int $duration, string $bg, string $accent, bool $isHook, bool $isCta, int $idx): ?string
+    /** Slide-Segment rendern: mit Bild-Hintergrund oder Farb-Fallback */
+    private function renderSlideSegment(string $text, int $duration, string $bg, string $accent, bool $isHook, bool $isCta, int $idx, ?string $bgImage = null): ?string
     {
         $outFile = self::REEL_DIR . '/' . uniqid("seg_{$idx}_") . '.mp4';
         $safeText = $this->esc($text);
         $fontSize = $isHook ? 56 : ($isCta ? 48 : 44);
-        $w = self::WIDTH;
-        $h = self::HEIGHT;
-
-        // Zeilenumbruch bei langen Texten (max ~20 Zeichen pro Zeile)
+        $w = self::WIDTH; $h = self::HEIGHT;
         $wrapped = wordwrap($safeText, 22, '\n', true);
 
-        $filters = "color=c={$bg}:s={$w}x{$h}:d={$duration},format=yuv420p";
+        if ($bgImage && file_exists($bgImage)) {
+            // Bild-Hintergrund mit dunklem Overlay fuer Lesbarkeit
+            $inputSrc = "-loop 1 -i " . escapeshellarg($bgImage);
+            $filters = "scale={$w}:{$h}:force_original_aspect_ratio=increase,crop={$w}:{$h},format=yuv420p";
+            $filters .= ",drawbox=x=0:y=0:w={$w}:h={$h}:color=black@0.45:t=fill"; // dark overlay
+        } else {
+            // Farb-Fallback
+            $inputSrc = "-f lavfi -i \"color=c={$bg}:s={$w}x{$h}:d={$duration},format=yuv420p\"";
+            $filters = "null"; // no-op, Farbe ist schon im Input
+        }
 
         // Akzent-Linie oben
         $filters .= ",drawbox=x=0:y=0:w={$w}:h=6:color={$accent}:t=fill";
 
         // Slide-Nummer unten
-        $numText = $this->esc(($idx + 1) . '');
-        $filters .= ",drawtext=fontfile=" . self::FONT_REG
-            . ":text='{$numText}':fontcolor=white@0.3:fontsize=24"
-            . ":x=(w-text_w)/2:y=h-60";
+        $filters .= ",drawtext=fontfile=" . self::FONT_REG . ":text='" . $this->esc(($idx + 1) . '') . "':fontcolor=white@0.3:fontsize=24:x=(w-text_w)/2:y=h-60";
 
-        // Haupttext zentriert
-        $filters .= ",drawtext=fontfile=" . self::FONT
-            . ":text='{$wrapped}':fontcolor=white:fontsize={$fontSize}"
-            . ":x=(w-text_w)/2:y=(h-text_h)/2"
-            . ":line_spacing=16";
+        // Text-Shadow + Haupttext
+        $filters .= ",drawtext=fontfile=" . self::FONT . ":text='{$wrapped}':fontcolor=black@0.5:fontsize={$fontSize}:x=(w-text_w)/2+3:y=(h-text_h)/2+3:line_spacing=16";
+        $filters .= ",drawtext=fontfile=" . self::FONT . ":text='{$wrapped}':fontcolor=white:fontsize={$fontSize}:x=(w-text_w)/2:y=(h-text_h)/2:line_spacing=16";
 
-        $cmd = sprintf(
-            'ffmpeg -y -f lavfi -i "%s" -t %d -c:v libx264 -preset fast -pix_fmt yuv420p %s 2>&1',
-            $filters, $duration, escapeshellarg($outFile)
-        );
-
+        $cmd = "ffmpeg -y {$inputSrc} -vf \"{$filters}\" -t {$duration} -c:v libx264 -preset fast -pix_fmt yuv420p " . escapeshellarg($outFile) . " 2>&1";
         exec($cmd, $output, $exitCode);
         return ($exitCode === 0 && file_exists($outFile)) ? $outFile : null;
     }
 
+    private function getFalService(): ?FalAiService
+    {
+        $keys = AiKeyResolver::resolve($this->webappId);
+        $falKey = $keys->fal_api_key ?? null;
+        return ($falKey && strlen($falKey) > 10) ? new FalAiService($falKey) : null;
+    }
+
     private function callAI(object $keys, string $system, string $prompt): ?string
     {
-        // Gemini bevorzugt (schnell + guenstig)
         if (!empty($keys->gemini_api_key)) {
             $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$keys->gemini_api_key}";
-            $payload = ['system_instruction' => ['parts' => [['text' => $system]]], 'contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]], 'generationConfig' => ['temperature' => 0.8, 'maxOutputTokens' => 2048, 'responseMimeType' => 'application/json']];
-            $r = $this->http($url, $payload);
-            $text = $r['candidates'][0]['content']['parts'][0]['text'] ?? null;
-            if ($text) return $text;
+            $r = $this->http($url, ['system_instruction' => ['parts' => [['text' => $system]]], 'contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]], 'generationConfig' => ['temperature' => 0.8, 'maxOutputTokens' => 2048, 'responseMimeType' => 'application/json']]);
+            if ($t = ($r['candidates'][0]['content']['parts'][0]['text'] ?? null)) return $t;
         }
-        // OpenAI fallback
         if (!empty($keys->openai_api_key)) {
-            $r = $this->http('https://api.openai.com/v1/chat/completions',
-                ['model' => 'gpt-4o-mini', 'max_tokens' => 2048, 'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $prompt]], 'response_format' => ['type' => 'json_object']],
-                ['Authorization: Bearer ' . $keys->openai_api_key]);
-            $text = $r['choices'][0]['message']['content'] ?? null;
-            if ($text) return $text;
+            $r = $this->http('https://api.openai.com/v1/chat/completions', ['model' => 'gpt-4o-mini', 'max_tokens' => 2048, 'messages' => [['role' => 'system', 'content' => $system], ['role' => 'user', 'content' => $prompt]], 'response_format' => ['type' => 'json_object']], ['Authorization: Bearer ' . $keys->openai_api_key]);
+            return $r['choices'][0]['message']['content'] ?? null;
         }
         return null;
     }
 
-    private function http(string $url, array $payload, array $extra = []): array
+    private function http(string $url, array $p, array $h = []): array
     {
         $ch = curl_init($url);
-        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($payload),
-            CURLOPT_HTTPHEADER => array_merge(['Content-Type: application/json'], $extra),
-            CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60]);
-        $body = curl_exec($ch); curl_close($ch);
-        return json_decode($body ?: '{}', true) ?: [];
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($p), CURLOPT_HTTPHEADER => array_merge(['Content-Type: application/json'], $h), CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60]);
+        $b = curl_exec($ch); curl_close($ch);
+        return json_decode($b ?: '{}', true) ?: [];
     }
 
-    private function esc(string $t): string
+    private function esc(string $t): string { return str_replace(["'", ":", "\\", "%", '"'], ["'\\\\''", "\\\\:", "\\\\\\\\", "%%", '\\"'], $t); }
+
+    private function getVideoDuration(string $f): int
     {
-        return str_replace(["'", ":", "\\", "%", '"'], ["'\\\\''", "\\\\:", "\\\\\\\\", "%%", '\\"'], $t);
+        $o = shell_exec("ffprobe -v error -show_entries format=duration -of csv=p=0 " . escapeshellarg($f) . " 2>/dev/null");
+        return (int)round((float)trim($o ?: '0'));
     }
 
-    private function getVideoDuration(string $file): int
-    {
-        $out = shell_exec("ffprobe -v error -show_entries format=duration -of csv=p=0 " . escapeshellarg($file) . " 2>/dev/null");
-        return (int)round((float)trim($out ?: '0'));
-    }
+    private function cleanupFiles(array $files): void { foreach ($files as $f) { if ($f && file_exists($f)) @unlink($f); } }
 
     public static function cleanup(): int
     {
-        $count = 0; $cutoff = time() - 86400;
-        foreach (glob(self::REEL_DIR . '/{reel_,seg_,reel_audio_,concat_,silent_}*', GLOB_BRACE) as $f) {
-            if (filemtime($f) < $cutoff) { @unlink($f); $count++; }
-        }
-        return $count;
+        $c = 0; $cut = time() - 86400;
+        foreach (glob(self::REEL_DIR . '/{reel_,seg_,reel_audio_,concat_,silent_,slide_img_}*', GLOB_BRACE) as $f) { if (filemtime($f) < $cut) { @unlink($f); $c++; } }
+        return $c;
     }
 }
