@@ -1,5 +1,6 @@
 /**
- * admin-mobile-sidebar-sync.js v2.2
+ * admin-mobile-sidebar-sync.js v2.3
+ * v2.3: +Webinare Eintrag nach Kurse
  * v2.2: +VSL Eintrag nach Funnels
  * v2.1: +CRM in NAV
  * v2.0: Robust rewrite — injects own nav AFTER original sidebar-nav,
@@ -13,10 +14,12 @@ var SVG_BRAIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 var SVG_PHONE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>';
 var SVG_COACH='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
 var SVG_GROUP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
+var SVG_WEBINAR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><circle cx="12" cy="10" r="2"/><path d="M8 10a4 4 0 018 0" opacity=".5"/></svg>';
 
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
  {p:'/admin/courses',i:'book',l:'Kurse'},
+ {p:'/admin/webinars',i:'_webinar',l:'Webinare'},
  {p:'/admin/landing-pages',i:'globe',l:'Landing Pages'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
  {p:'/admin/members',i:'users',l:'Members'},
@@ -42,6 +45,7 @@ function ico(k){
  if(k==='_phone')return SVG_PHONE;
  if(k==='_coach')return SVG_COACH;
  if(k==='_group')return SVG_GROUP;
+ if(k==='_webinar')return SVG_WEBINAR;
  if(typeof Icons!=='undefined'&&Icons[k])return Icons[k];
  return '';
 }
