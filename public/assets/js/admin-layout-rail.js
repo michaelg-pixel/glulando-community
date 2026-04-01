@@ -1,10 +1,8 @@
 /**
- * admin-layout-rail.js v1.5
+ * admin-layout-rail.js v1.6
+ * v1.6: +Tools nach VSLs, +Coach-Profil nach Branding
  * v1.5: +Webinare Eintrag nach Kurse
  * v1.4: +VSL Eintrag nach Funnels
- * v1.3: FIX sidebar-backdrop blocks mobile clicks + scroll (pointer-events:none)
- * v1.2: FIX contentflow -> content, telephony -> settings
- * v1.1: +KI-Telefonie, 1:1 Coaching, Gruppen Coaching
  * Icon Rail sidebar on ALL /admin routes
  * Forces light mode, hides default sidebar on desktop
  * Mobile: keeps existing sidebar (hamburger)
@@ -18,6 +16,8 @@ var SVG_PHONE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 var SVG_COACH='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
 var SVG_GROUP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
 var SVG_WEBINAR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><circle cx="12" cy="10" r="2"/><path d="M8 10a4 4 0 018 0" opacity=".5"/></svg>';
+var SVG_TOOLS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>';
+var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>';
 
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
@@ -25,12 +25,14 @@ var NAV=[
  {p:'/admin/webinars',i:'_webinar',l:'Webinare'},
  {p:'/admin/landing-pages',i:'globe',l:'Landing Pages'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
+ {p:'/admin/coach-profile',i:'_trophy',l:'Coach-Profil'},
  {p:'/admin/members',i:'users',l:'Members'},
  {p:'/admin/analytics',i:'chart',l:'Analytics'},
  {p:'/admin/content',i:'zap',l:'ContentFlow'},
  {p:'/admin/rag',i:'_brain',l:'Wissen'},
  {p:'/admin/funnels',i:'link',l:'Funnels'},
  {p:'/admin/vsls',i:'video',l:'VSLs'},
+ {p:'/admin/tools',i:'_tools',l:'Tools'},
  {p:'/admin/telephony',i:'_phone',l:'KI-Telefonie'},
  {p:'/admin/coaching',i:'_coach',l:'1:1 Coaching'},
  {p:'/admin/group-coaching',i:'_group',l:'Gruppen Coaching'},
@@ -47,6 +49,8 @@ function ico(k){
  if(k==='_coach')return SVG_COACH;
  if(k==='_group')return SVG_GROUP;
  if(k==='_webinar')return SVG_WEBINAR;
+ if(k==='_tools')return SVG_TOOLS;
+ if(k==='_trophy')return SVG_TROPHY;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
 function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/');}
@@ -90,14 +94,12 @@ function injectCSS(){
   'body.admin-light .btn{color:#334155}',
   'body.admin-light #logout-btn{color:#64748b}',
   'body.admin-light #logout-btn .icon svg{stroke:#64748b}',
-  '/* Light mode for cards, tables, inputs */',
   'body.admin-light .card{background:#fff!important;border-color:#e2e8f0!important;color:#1e293b!important}',
   'body.admin-light .form-input,body.admin-light .form-select,body.admin-light .form-textarea{background:#fff!important;border-color:#e2e8f0!important;color:#1e293b!important}',
   'body.admin-light .kpi-card{background:#fff!important}',
   'body.admin-light .modal{background:#fff!important;color:#1e293b!important}',
   'body.admin-light .empty-state{color:#64748b!important}',
   'body.admin-light .auth-page{background:#f0f2f5!important}',
-  '/* Hide old community panel + widget band */',
   'body.admin-light #ah-community-panel{display:none!important}',
   'body.admin-light #bw-grid-wrap{display:none!important}',
   'body.admin-light .bw-drawer{display:none!important}',
@@ -164,7 +166,6 @@ var poll=setInterval(function(){
  if(hook()){clearInterval(poll);if(isA())setTimeout(injectRail,50);}
 },80);
 
-/* ═══ Telephony redirect: /admin/telephony -> /admin/settings (telephony tab) ═══ */
 var _tw=setInterval(function(){
  if(typeof Router==='undefined')return;clearInterval(_tw);
  Router.add('/admin/telephony',function(){
