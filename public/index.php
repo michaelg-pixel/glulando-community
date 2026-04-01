@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Application Entry Point v2.0
+ * glulando.de — Application Entry Point v2.1
+ * v2.1: FIX cross-tenant webinar SSR — webapp_id filter added
  * v2.0: + SEO-optimierte Standalone-Seiten fuer /p/{slug} (kein SPA-Overhead)
  *       + SSR-Dispatch fuer /w/{slug} und /join
  *       + Performance: Cache-Header fuer statische Assets
@@ -155,9 +156,10 @@ if (preg_match('#^/w/([a-z0-9][a-z0-9\-]*)(/.*)?$#i', $requestPath, $wMatch)) {
         $slug = $wMatch[1];
         $sub = trim($wMatch[2] ?? '', '/');
         $db = \Glulando\Core\Database::getInstance();
+        $wid = $GLOBALS['webapp_id'] ?? 0;
         $webinar = $db->queryOne(
-            "SELECT w.*, wa.subdomain FROM webinars w JOIN webapps wa ON wa.id = w.webapp_id WHERE w.slug = ? AND w.status != 'ended' LIMIT 1",
-            [$slug]
+            "SELECT w.*, wa.subdomain FROM webinars w JOIN webapps wa ON wa.id = w.webapp_id WHERE w.slug = ? AND w.webapp_id = ? AND w.status != 'ended' LIMIT 1",
+            [$slug, $wid]
         );
         if ($webinar) {
             $ctrl = new \Glulando\Controllers\WebinarLandingController();
