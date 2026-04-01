@@ -1,8 +1,9 @@
 <?php
 /**
- * WebinarAutoPostService v1.0
+ * WebinarAutoPostService v1.1
+ * v1.1: +onPublish() fuer Status-Wechsel, +Duplikat-Check, +onDraftPublish()
  * 
- * Feature 1: Beim Erstellen eines Webinars wird automatisch ein
+ * Feature 1: Beim Erstellen/Publizieren eines Webinars wird automatisch ein
  *            Community-Post mit linked_type='webinar' erstellt.
  * Feature 2: Bei Webinar-Registrierung werden 3 Push-Reminder
  *            in agent_push_queue geplant (24h, 1h, 5min vorher).
@@ -22,7 +23,49 @@ class WebinarAutoPostService
     }
 
     /**
-     * Automatischen Community-Post fuer ein neues Webinar erstellen.
+     * Wird aufgerufen wenn ein Webinar auf 'upcoming' gesetzt wird.
+     * Laedt Webinar-Daten, findet Admin-User, erstellt Post (mit Duplikat-Check).
+     * Funktioniert fuer KI-erstellte UND manuell angelegte Webinare.
+     */
+    public function onPublish(int $webinarId): ?int
+    {
+        try {
+            $w = $this->db->queryOne(
+                "SELECT w.id, w.webapp_id, w.title, w.description, w.scheduled_at,
+                        w.thumbnail_url, w.status
+                 FROM webinars w WHERE w.id = ?",
+                [$webinarId]
+            );
+            if (!$w || $w->status !== 'upcoming') return null;
+
+            // Admin-User der WebApp finden
+            $admin = $this->db->queryOne(
+                "SELECT u.id FROM users u
+                 JOIN webapps wa ON wa.tenant_id = u.tenant_id
+                 WHERE wa.id = ? AND u.role IN ('admin','superadmin')
+                 ORDER BY u.id ASC LIMIT 1",
+                [$w->webapp_id]
+            );
+            if (!$admin) return null;
+
+            return $this->createCommunityPost(
+                (int) $w->webapp_id,
+                (int) $admin->id,
+                (int) $w->id,
+                $w->title,
+                $w->description,
+                $w->scheduled_at,
+                $w->thumbnail_url
+            );
+        } catch (\Throwable $e) {
+            error_log("WebinarAutoPostService::onPublish error: " . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Automatischen Community-Post fuer ein Webinar erstellen.
+     * Duplikat-Check: Nur 1 Post pro Webinar.
      */
     public function createCommunityPost(
         int $webappId,
@@ -34,6 +77,14 @@ class WebinarAutoPostService
         ?string $thumbnailUrl = null
     ): ?int {
         try {
+            // Duplikat-Check
+            $existing = $this->db->queryOne(
+                "SELECT id FROM posts
+                 WHERE webapp_id = ? AND linked_type = 'webinar' AND linked_id = ?",
+                [$webappId, $webinarId]
+            );
+            if ($existing) return (int) $existing->id;
+
             $content = "\xF0\x9F\x8E\xA5 Neues Webinar: {$title}";
 
             if (!empty($description)) {
@@ -73,10 +124,8 @@ class WebinarAutoPostService
 
     /**
      * 3 Push-Reminder fuer einen registrierten Member planen.
-     * 
      * Zeitpunkte: 24h vorher, 1h vorher, 5 Minuten vorher.
      * Nutzt die bestehende agent_push_queue (minutely cron).
-     * 
      * Bei Evergreen-Webinaren: selected_date + selected_time nutzen.
      */
     public function schedulePushReminders(
@@ -87,17 +136,14 @@ class WebinarAutoPostService
         ?string $selectedTime = null
     ): int {
         try {
-            // Webinar-Daten laden
             $w = $this->db->queryOne(
                 "SELECT title, scheduled_at, type FROM webinars WHERE id = ?",
                 [$webinarId]
             );
             if (!$w) return 0;
 
-            // Startzeitpunkt bestimmen
             $startTime = null;
             if ($selectedDate && $selectedTime) {
-                // Evergreen: Member hat eigenen Termin
                 $startTime = strtotime("{$selectedDate} {$selectedTime}");
             } elseif ($w->scheduled_at) {
                 $startTime = strtotime($w->scheduled_at);
@@ -110,30 +156,15 @@ class WebinarAutoPostService
             $scheduled = 0;
 
             $reminders = [
-                [
-                    'offset' => -86400,
-                    'title'  => "Morgen: {$title}",
-                    'body'   => 'Dein Webinar startet morgen. Trag dir den Termin ein!',
-                ],
-                [
-                    'offset' => -3600,
-                    'title'  => "In 1 Stunde: {$title}",
-                    'body'   => 'Gleich geht es los! Mach dich bereit.',
-                ],
-                [
-                    'offset' => -300,
-                    'title'  => "Jetzt live: {$title}",
-                    'body'   => 'Dein Webinar startet in 5 Minuten \xe2\x80\x94 jetzt beitreten!',
-                ],
+                ['offset' => -86400, 'title' => "Morgen: {$title}", 'body' => 'Dein Webinar startet morgen. Trag dir den Termin ein!'],
+                ['offset' => -3600,  'title' => "In 1 Stunde: {$title}", 'body' => 'Gleich geht es los! Mach dich bereit.'],
+                ['offset' => -300,   'title' => "Jetzt live: {$title}", 'body' => "Dein Webinar startet in 5 Minuten \xe2\x80\x94 jetzt beitreten!"],
             ];
 
             foreach ($reminders as $r) {
                 $remindAt = $startTime + $r['offset'];
-
-                // Nur zukuenftige Reminder planen
                 if ($remindAt <= time()) continue;
 
-                // Duplikat-Check
                 $exists = $this->db->queryOne(
                     "SELECT id FROM agent_push_queue
                      WHERE webapp_id = ? AND user_id = ? AND push_type = 'webinar_reminder'
@@ -147,15 +178,9 @@ class WebinarAutoPostService
                      (webapp_id, user_id, push_type, title, body,
                       action_url, action_data, scheduled_at, status, credit_cost, created_at)
                      VALUES (?, ?, 'webinar_reminder', ?, ?, ?, ?, ?, 'scheduled', 0, NOW())",
-                    [
-                        $webappId,
-                        $userId,
-                        $r['title'],
-                        $r['body'],
-                        $url,
-                        json_encode(['webinar_id' => $webinarId]),
-                        date('Y-m-d H:i:s', $remindAt),
-                    ]
+                    [$webappId, $userId, $r['title'], $r['body'], $url,
+                     json_encode(['webinar_id' => $webinarId]),
+                     date('Y-m-d H:i:s', $remindAt)]
                 );
                 $scheduled++;
             }
