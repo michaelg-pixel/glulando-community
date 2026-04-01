@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — VSL Controller v2.2
+ * glulando.de — VSL Controller v2.3
+ * v2.3: Bugfix — return nach Response::error() in allen Methoden
  * v2.2: + Auto-Post in Community bei Veroeffentlichung
- *        + cta_provider Feld (digistore24/stripe/custom)
- * v2.1: + showPublic() fuer oeffentlichen VSL-Viewer
  */
 
 namespace Glulando\Controllers;
@@ -62,6 +61,7 @@ class VslController
 
         if (!$v) {
             Response::error('VSL nicht gefunden oder nicht veroeffentlicht.', 404);
+            return;
         }
 
         Response::success($this->formatVslResponse($v));
@@ -113,6 +113,7 @@ class VslController
         $title = trim($input['title'] ?? '');
         if (empty($title)) {
             Response::error('Titel ist erforderlich.', 422);
+            return;
         }
 
         $id = $this->db->insert(
@@ -145,7 +146,10 @@ class VslController
         $vslId = (int) ($params['id'] ?? 0);
 
         $v = $this->db->queryOne("SELECT id FROM vsls WHERE id = ? AND webapp_id = ?", [$vslId, $webapp->id]);
-        if (!$v) { Response::error('VSL nicht gefunden.', 404); }
+        if (!$v) {
+            Response::error('VSL nicht gefunden.', 404);
+            return;
+        }
 
         $allowed = ['title', 'video_url', 'headline', 'subheadline',
                      'cta_enabled', 'cta_timestamp', 'cta_text', 'cta_url', 'cta_provider',
@@ -160,7 +164,10 @@ class VslController
                 $values[] = $input[$f];
             }
         }
-        if (empty($fields)) { Response::error('Keine Aenderungen.', 422); }
+        if (empty($fields)) {
+            Response::error('Keine Aenderungen.', 422);
+            return;
+        }
 
         $values[] = $vslId;
         $this->db->execute("UPDATE vsls SET " . implode(', ', $fields) . " WHERE id = ?", $values);
@@ -174,7 +181,10 @@ class VslController
         $vslId = (int) ($params['id'] ?? 0);
 
         $v = $this->db->queryOne("SELECT id FROM vsls WHERE id = ? AND webapp_id = ?", [$vslId, $webapp->id]);
-        if (!$v) { Response::error('VSL nicht gefunden.', 404); }
+        if (!$v) {
+            Response::error('VSL nicht gefunden.', 404);
+            return;
+        }
 
         $this->db->execute("DELETE FROM vsls WHERE id = ?", [$vslId]);
         Response::success(null, 'VSL geloescht.');
@@ -191,14 +201,16 @@ class VslController
             "SELECT * FROM vsls WHERE id = ? AND webapp_id = ?",
             [$vslId, $webapp->id]
         );
-        if (!$v) { Response::error('VSL nicht gefunden.', 404); }
+        if (!$v) {
+            Response::error('VSL nicht gefunden.', 404);
+            return;
+        }
 
         $oldStatus = $v->status;
         $newStatus = ($input['status'] ?? '') === 'published' ? 'published' : 'draft';
         $this->db->execute("UPDATE vsls SET status = ? WHERE id = ?", [$newStatus, $vslId]);
 
         $posted = false;
-        // Auto-Post in Community wenn neu veroeffentlicht
         if ($newStatus === 'published' && $oldStatus !== 'published') {
             $posted = $this->autoPostToCommunity($webapp->id, $user->sub, $v);
         }
@@ -213,7 +225,6 @@ class VslController
 
     private function autoPostToCommunity(int $webappId, int $userId, object $vsl): bool
     {
-        // Pruefe ob bereits ein Post fuer diese VSL existiert
         $existing = $this->db->queryOne(
             "SELECT id FROM posts WHERE webapp_id = ? AND linked_type = 'vsl' AND linked_id = ?",
             [$webappId, $vsl->id]
