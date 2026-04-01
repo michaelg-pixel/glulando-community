@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando — Public Routes v5.8
- * v5.8: + GET /api/v1/vsl-public/{id} (oeffentlicher VSL-Viewer)
- * v5.7: + /join Vorschauseite (JoinController)
- * v5.6: + FunnelCheckoutController
+ * glulando — Public Routes v5.9
+ * v5.9: + GET /api/v1/coach-profile (oeffentliches Coach-Profil)
+ * v5.8: + GET /api/v1/vsl-public/{id}
  */
 
 use Glulando\Controllers\AuthController;
@@ -26,11 +25,11 @@ use Glulando\Controllers\FunnelSplitTestController;
 use Glulando\Controllers\FunnelAutomationController;
 use Glulando\Controllers\FunnelCheckoutController;
 use Glulando\Controllers\VslController;
+use Glulando\Controllers\CoachProfileController;
 use Glulando\Controllers\JoinController;
 
 return function ($router) {
 
-    // Join Page — öffentliche Vorschauseite
     $router->get('/join', [JoinController::class, 'show']);
 
     // Auth
@@ -43,7 +42,6 @@ return function ($router) {
     $router->post('/api/v1/auth/signup-admin', [AuthController::class, 'signupAdmin']);
     $router->get('/api/v1/auth/check-subdomain', [AuthController::class, 'checkSubdomain']);
 
-    // Public Login-Branding
     $router->get('/api/v1/webapp/login-branding', function () {
         $wid = $GLOBALS['webapp_id'] ?? null;
         if (!$wid) { \Glulando\Core\Response::success(['name' => 'glulando', 'has_branding' => false]); return; }
@@ -53,11 +51,11 @@ return function ($router) {
         \Glulando\Core\Response::success(['has_branding'=>true,'name'=>$b->name?:'Community','logo_url'=>$b->logo_url,'login_bg_url'=>$b->login_bg_url,'primary_color'=>$b->primary_color?:'#1E40AF','favicon_url'=>$b->favicon_url]);
     });
 
-    // Guest Access
     $router->post('/api/v1/auth/guest', [GuestController::class, 'enter']);
 
-    // VSL Public Viewer (kein Auth)
+    // Public Content
     $router->get('/api/v1/vsl-public/{id}', [VslController::class, 'showPublic']);
+    $router->get('/api/v1/coach-profile', [CoachProfileController::class, 'showPublic']);
 
     // Funnel Step Tracking
     $router->post('/api/v1/funnel-step-track', [FunnelStepStatsController::class, 'trackPublic']);
@@ -68,7 +66,7 @@ return function ($router) {
     $router->post('/api/v1/cron/funnel-emails', [FunnelAutomationController::class, 'cronEmails']);
     $router->post('/api/v1/webhooks/funnel-optin', [FunnelAutomationController::class, 'webhookOptin']);
 
-    // Webhooks — B2B
+    // Webhooks
     $router->post('/api/v1/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
     $router->post('/api/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
     $router->post('/api/v1/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
@@ -82,17 +80,14 @@ return function ($router) {
     $router->get('/ref/{code}', [AffiliateController::class, 'trackClick']);
     $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
 
-    // Legal
     $router->get('/api/v1/legal/{type}', [ComplianceController::class, 'legalPage']);
     $router->post('/api/v1/cookie-consent', [ComplianceController::class, 'cookieConsent']);
     $router->get('/api/v1/email/confirm/{token}', [ComplianceController::class, 'confirmOptIn']);
     $router->get('/api/v1/launch/health', [ComplianceController::class, 'healthCheck']);
 
-    // Landing Pages public
     $router->get('/api/v1/p/{slug}', [LandingPageController::class, 'showPublic']);
     $router->post('/api/v1/p/{slug}/optin', [LandingPageController::class, 'optinSubmit']);
 
-    // Webinar Funnel
     $router->get('/w/{slug}/live', [WebinarFunnelController::class, 'live']);
     $router->get('/w/{slug}/replay', [WebinarFunnelController::class, 'replay']);
     $router->get('/w/{slug}/danke', [WebinarFunnelController::class, 'danke']);
@@ -101,14 +96,12 @@ return function ($router) {
     $router->get('/api/v1/webinar-reg/confirm/{token}', [WebinarLandingController::class, 'confirm']);
     $router->post('/api/v1/webinar-chat/{id}', [WebinarChatController::class, 'chat']);
 
-    // SmartBooking
     $router->get('/api/v1/booking/{slug}/available', [BookingController::class, 'bookingAvailable']);
     $router->post('/api/v1/booking/{slug}/book', [BookingController::class, 'bookingBook']);
     $router->post('/api/v1/booking/{slug}/checkout', [BookingCheckoutController::class, 'createCheckout']);
     $router->get('/api/v1/booking/verify-payment', [BookingPaymentController::class, 'verifyPayment']);
     $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
 
-    // Health
     $router->get('/api/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.2.0','time'=>date('c')]); });
     $router->get('/api/v1/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.2.0','time'=>date('c')]); });
     $router->get('/api/v1/platform/info', function () {
