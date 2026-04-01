@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v6.7
+ * glulando.de — Route Loader v6.8
+ * v6.8: + routes-tool-data.php (persistente Tool-User-Daten API)
  * v6.7: + routes-smart-ai.php (Lernpfad, Content-Rating, Funnel-Optimizer)
- * v6.6: + routes-business-builder.php (Full KI Business Builder)
  */
 
 return function (\Glulando\Core\Router $router) {
@@ -27,6 +27,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-ki-editor.php')($router);
     (require $dir . '/routes-business-builder.php')($router);
     (require $dir . '/routes-smart-ai.php')($router);
+    (require $dir . '/routes-tool-data.php')($router);
     (require $dir . '/routes-admin.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-tools.php')($router);
