@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando — Smart AI Routes v1.4
- * v1.4: + Meeting-URL (Zoom/GMeet/Teams) Endpoints
- * v1.3: + Coaching Pitch
+ * glulando — Smart AI Routes v1.5
+ * v1.5: + Room-Duplikation + Evergreen-Video
  */
 
 use Glulando\Controllers\SmartAiController;
@@ -22,9 +21,11 @@ return function ($router) {
         $r->delete('/group-coaching/{id}/register', [SmartAiController::class, 'gcUnregister']);
         $r->get('/group-coaching/{id}/rsvp-status', [SmartAiController::class, 'gcRsvpStatus']);
 
-        // Coaching: Meeting (Zoom/GMeet/Teams) — statische Routes VOR {id}
+        // Coaching: Meeting + Video + Evergreen
         $r->patch('/group-coaching/{id}/meeting', [CoachingPitchController::class, 'updateMeeting']);
         $r->get('/group-coaching/{id}/meeting', [CoachingPitchController::class, 'getMeeting']);
+        $r->post('/group-coaching/{id}/duplicate', [CoachingPitchController::class, 'duplicateRoom']);
+        $r->patch('/group-coaching/{id}/evergreen', [CoachingPitchController::class, 'setEvergreen']);
 
         // Coaching: Pitch + Kurs-Fragen
         $r->post('/group-coaching/{id}/pitch', [CoachingPitchController::class, 'triggerPitch']);
@@ -32,11 +33,9 @@ return function ($router) {
         $r->post('/group-coaching/{id}/course-question', [CoachingPitchController::class, 'courseQuestion']);
         $r->patch('/group-coaching/{id}/auto-pitch', [CoachingPitchController::class, 'toggleAutoPitch']);
 
-        // Admin: Content-Rating
+        // Admin: Content-Rating + Funnel-Optimizer
         $r->post('/rate-content', [SmartAiController::class, 'rateContent']);
         $r->post('/rate-content/batch', [SmartAiController::class, 'rateContentBatch']);
-
-        // Admin: Funnel-Optimizer
         $r->post('/funnel-optimize/{id}', [SmartAiController::class, 'funnelOptimize']);
         $r->post('/funnel-optimize/apply', [SmartAiController::class, 'funnelApplyFix']);
         $r->get('/funnel-report', [SmartAiController::class, 'funnelReport']);
