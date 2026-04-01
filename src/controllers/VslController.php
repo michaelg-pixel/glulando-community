@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — VSL Controller v2
- * UPDATE 01.03.2026 #10: Admin index gibt ALLE Felder zurück
+ * glulando.de — VSL Controller v2.1
+ * v2.1: + showPublic() fuer oeffentlichen VSL-Viewer (kein Auth noetig)
+ * v2.0: Admin index gibt ALLE Felder zurueck
  */
 
 namespace Glulando\Controllers;
@@ -18,7 +19,63 @@ class VslController
         $this->db = Database::getInstance();
     }
 
-    // ─── User/Public ────────────────────────────────────────
+    // ─── Public (kein Auth) ─────────────────────────────────
+
+    /**
+     * GET /api/v1/vsl-public/{id} — Oeffentlicher VSL-Viewer
+     * Nutzt webapp_id aus TenantMiddleware ($GLOBALS)
+     */
+    public function showPublic(array $params): void
+    {
+        $webappId = $GLOBALS['webapp_id'] ?? null;
+        $vslId = (int) ($params['id'] ?? 0);
+
+        if (!$webappId || !$vslId) {
+            Response::error('VSL nicht gefunden.', 404);
+            return;
+        }
+
+        $v = $this->db->queryOne(
+            "SELECT * FROM vsls WHERE id = ? AND webapp_id = ? AND status = 'published'",
+            [$vslId, $webappId]
+        );
+
+        if (!$v) {
+            Response::error('VSL nicht gefunden oder nicht veroeffentlicht.', 404);
+            return;
+        }
+
+        // View-Count erhoehen (fire-and-forget)
+        $this->db->execute("UPDATE vsls SET view_count = COALESCE(view_count, 0) + 1 WHERE id = ?", [$vslId]);
+
+        Response::success([
+            'vsl' => [
+                'id'               => $v->id,
+                'title'            => $v->title,
+                'video_url'        => $v->video_url,
+                'headline'         => $v->headline,
+                'subheadline'      => $v->subheadline,
+                'background_color' => $v->background_color ?? '#000000',
+                'text_color'       => $v->text_color ?? '#FFFFFF',
+            ],
+            'cta' => [
+                'enabled'   => (bool) $v->cta_enabled,
+                'timestamp' => (int) $v->cta_timestamp,
+                'text'      => $v->cta_text,
+                'url'       => $v->cta_url,
+            ],
+            'countdown' => [
+                'enabled' => (bool) $v->countdown_enabled,
+                'minutes' => (int) $v->countdown_minutes,
+            ],
+            'exit_popup' => [
+                'enabled' => (bool) $v->exit_popup_enabled,
+                'text'    => $v->exit_popup_text,
+            ],
+        ]);
+    }
+
+    // ─── User/Auth ──────────────────────────────────────────
 
     public function show(array $params): void
     {
@@ -32,7 +89,7 @@ class VslController
         );
 
         if (!$v) {
-            Response::error('VSL nicht gefunden oder nicht veröffentlicht.', 404);
+            Response::error('VSL nicht gefunden oder nicht veroeffentlicht.', 404);
         }
 
         Response::success([
@@ -64,9 +121,6 @@ class VslController
 
     // ─── Admin-Endpunkte ────────────────────────────────────
 
-    /**
-     * GET /api/v1/admin/vsls — ALLE Felder für Admin-Editor
-     */
     public function index(array $params): void
     {
         $user = $this->getAuthUser();
@@ -155,7 +209,7 @@ class VslController
                 $values[] = $input[$f];
             }
         }
-        if (empty($fields)) { Response::error('Keine Änderungen.', 422); }
+        if (empty($fields)) { Response::error('Keine Aenderungen.', 422); }
 
         $values[] = $vslId;
         $this->db->execute("UPDATE vsls SET " . implode(', ', $fields) . " WHERE id = ?", $values);
@@ -172,7 +226,7 @@ class VslController
         if (!$v) { Response::error('VSL nicht gefunden.', 404); }
 
         $this->db->execute("DELETE FROM vsls WHERE id = ?", [$vslId]);
-        Response::success(null, 'VSL gelöscht.');
+        Response::success(null, 'VSL geloescht.');
     }
 
     public function togglePublish(array $params): void
@@ -187,7 +241,7 @@ class VslController
 
         $newStatus = ($input['status'] ?? '') === 'published' ? 'published' : 'draft';
         $this->db->execute("UPDATE vsls SET status = ? WHERE id = ?", [$newStatus, $vslId]);
-        Response::success(['status' => $newStatus], $newStatus === 'published' ? 'VSL veröffentlicht.' : 'VSL zurückgezogen.');
+        Response::success(['status' => $newStatus], $newStatus === 'published' ? 'VSL veroeffentlicht.' : 'VSL zurueckgezogen.');
     }
 
     // ─── Helpers ────────────────────────────────────────────
