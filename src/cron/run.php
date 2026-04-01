@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Cron Runner v3.8
- * v3.8: + ReferralFraudService (hourly) — pending Member-Referrals prüfen
+ * glulando.de — Cron Runner v3.9
+ * v3.9: + GC-Reminders (minutely) + AccountabilityPartner (hourly 8-10h)
+ * v3.8: + ReferralFraudService (hourly)
  * v3.7: + ContentMetricsCollector (daily) + PerformanceLearningService (weekly)
  * v3.6: FakeMember activity → minutely (natural timestamps), maintenance → hourly
  */
@@ -37,7 +38,8 @@ if ($mode === 'minutely') {
     runSmartPushQueue();
     runHabitReminders();
     runScheduledMessages();
-    runFakeMemberActivity(); // v3.6: moved here for natural timestamps
+    runFakeMemberActivity();
+    runGcReminders(); // v3.9: Group-Coaching Push-Reminder (1h + 5min vorher)
 }
 
 if ($mode === 'hourly') {
@@ -80,8 +82,9 @@ if ($mode === 'hourly') {
     runContentNotifications();
     runWebinarReminders();
     runCommunityAutoPost();
-    runFakeMemberMaintenance(); // v3.6: retire/fading only
-    runReferralFraudCheck(); // v3.8: pending Member-Referrals nach 24h prüfen
+    runFakeMemberMaintenance();
+    runReferralFraudCheck();
+    runAccountabilityPartner(); // v3.9: Taegliche KI-Motivation (nur 8-10 Uhr)
 }
 
 if ($mode === 'daily') {
@@ -93,7 +96,7 @@ if ($mode === 'daily') {
     cleanupTelephonyData($db);
     runFunnelAnalysis();
     runContentRecommendations();
-    runContentMetricsCollector(); // v3.7: Echte Nutzungsmetriken sammeln
+    runContentMetricsCollector();
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
@@ -113,18 +116,51 @@ if ($mode === 'daily') {
     runScheduledMessagesCleanup();
     $fmClean = $db->execute("DELETE FROM fake_member_activities WHERE created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
     if ($fmClean) echo "  FakeMember Cleanup: {$fmClean} alte Eintraege\n";
+    // v3.9: Alte GC-Reminders aufraeumen
+    $gcClean = $db->execute("DELETE FROM group_coaching_reminders WHERE status IN ('sent','failed') AND created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
+    if ($gcClean) echo "  GC-Reminder Cleanup: {$gcClean} alte Eintraege\n";
 }
 
 if ($mode === 'weekly') {
     syncStripePayoutFees($db);
     runWeeklyReports();
-    runPerformanceLearning(); // v3.7: Gewinner-Muster in Qdrant indexieren
+    runPerformanceLearning();
 }
 echo "  Fertig.\n";
 
 // ═══ Funktionen ═══
 
-/** v3.8: Prüft pending Member-Referrals nach 24h + Aktivitäts-Check */
+/** v3.9: Group-Coaching Push-Reminders (faellige Erinnerungen senden) */
+function runGcReminders(): void
+{
+    try {
+        $svc = new \Glulando\Services\GroupCoachingLiveService();
+        $stats = $svc->processReminders();
+        if ($stats['sent'] > 0 || $stats['failed'] > 0) {
+            echo "  GC-Reminder: {$stats['sent']} sent, {$stats['failed']} failed\n";
+        }
+    } catch (\Throwable $e) {
+        echo "  GC-Reminder Error: " . $e->getMessage() . "\n";
+    }
+}
+
+/** v3.9: Taegliche Accountability-Nachrichten (nur morgens 8-10 Uhr) */
+function runAccountabilityPartner(): void
+{
+    $hour = (int)date('G');
+    if ($hour < 8 || $hour > 10) return; // Nur morgens senden
+    try {
+        $svc = new \Glulando\Services\AccountabilityPartnerService();
+        $stats = $svc->runDaily();
+        if ($stats['sent'] > 0) {
+            echo "  Accountability: {$stats['sent']} sent, {$stats['skipped']} skipped\n";
+        }
+    } catch (\Throwable $e) {
+        echo "  Accountability Error: " . $e->getMessage() . "\n";
+    }
+}
+
+/** v3.8: Prueft pending Member-Referrals nach 24h + Aktivitaets-Check */
 function runReferralFraudCheck(): void
 {
     try {
@@ -138,7 +174,6 @@ function runReferralFraudCheck(): void
     }
 }
 
-/** v3.7: Sammelt echte Nutzungsmetriken fuer alle Content-Typen */
 function runContentMetricsCollector(): void
 {
     try {
@@ -150,7 +185,6 @@ function runContentMetricsCollector(): void
     }
 }
 
-/** v3.7: Lernt aus Ergebnissen und indexiert Gewinner-Muster in Qdrant */
 function runPerformanceLearning(): void
 {
     try {
@@ -170,7 +204,6 @@ function runCommunityAutoPost(): void
     } catch (\Throwable $e) { echo "  AutoPost Error: " . $e->getMessage() . "\n"; }
 }
 
-/** v3.6: Minutely — posts/comments/reactions with natural timestamps */
 function runFakeMemberActivity(): void
 {
     try {
@@ -188,7 +221,6 @@ function runFakeMemberActivity(): void
     } catch (\Throwable $e) { echo "  FM Error: " . $e->getMessage() . "\n"; }
 }
 
-/** v3.6: Hourly — retire/fading maintenance only */
 function runFakeMemberMaintenance(): void
 {
     try {
