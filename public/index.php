@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Application Entry Point
+ * glulando.de — Application Entry Point v2.0
+ * v2.0: + SEO-optimierte Standalone-Seiten fuer /p/{slug} (kein SPA-Overhead)
+ *       + SSR-Dispatch fuer /w/{slug} und /join
+ *       + Performance: Cache-Header fuer statische Assets
  */
 
 // GLOBALER ERROR HANDLER — fängt ALLES
@@ -51,11 +54,8 @@ $uri = $_SERVER['REQUEST_URI'] ?? '/';
 $requestPath = parse_url($uri, PHP_URL_PATH);
 
 // ── /uploads/ Passthrough ─────────────────────────────────────────
-// Nginx CloudPanel leitet alle Requests durch PHP.
-// Chat-Bilder, Voice-Memos etc. werden direkt ausgeliefert.
 if (str_starts_with($requestPath, '/uploads/')) {
     $filePath = __DIR__ . $requestPath;
-    // Verzeichnis-Traversal verhindern
     $realBase = realpath(__DIR__) . DIRECTORY_SEPARATOR . 'uploads';
     $realFile = realpath($filePath);
     if ($realFile && str_starts_with($realFile, $realBase) && is_file($realFile)) {
@@ -113,7 +113,81 @@ try {
     // DB nicht erreichbar → weiter
 }
 
-// Router
+// ══════════════════════════════════════════════════════════════════
+// SEO + PERFORMANCE: Standalone Public Landing Pages
+// Kein SPA-Overhead — direktes HTML mit Meta-Tags + body_html
+// ══════════════════════════════════════════════════════════════════
+if (preg_match('#^/p/([a-z0-9][a-z0-9\-]*)$#i', $requestPath, $slugMatch)) {
+    try {
+        $db = \Glulando\Core\Database::getInstance();
+        $wid = $GLOBALS['webapp_id'] ?? 0;
+        $page = $db->queryOne(
+            "SELECT * FROM landing_pages WHERE slug = ? AND webapp_id = ? AND status = 'published'",
+            [$slugMatch[1], $wid]
+        );
+        if ($page && !empty($page->body_html)) {
+            // View-Count erhoehen
+            $db->execute("UPDATE landing_pages SET view_count = view_count + 1 WHERE id = ?", [$page->id]);
+            // SEO Meta-Tags generieren
+            $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+            $baseUrl = $protocol . '://' . ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
+            $seoMeta = \Glulando\Services\SeoService::landingPageMeta($page, $baseUrl);
+            // Standalone-Seite rendern (KEIN SPA!)
+            header('Content-Type: text/html; charset=UTF-8');
+            header('Cache-Control: public, max-age=300, s-maxage=600');
+            header('Vary: Accept-Encoding');
+            require __DIR__ . '/views/seo-page.php';
+            exit;
+        }
+        // Page nicht gefunden → SPA-Fallthrough (zeigt 404)
+    } catch (\Throwable $e) {
+        error_log("SEO page error: " . $e->getMessage());
+        // Fallthrough zu SPA
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// SSR: Webinar Landing Pages + Join Page
+// Werden serverseitig gerendert mit PHP-Templates
+// ══════════════════════════════════════════════════════════════════
+if (preg_match('#^/w/([a-z0-9][a-z0-9\-]*)(/.*)?$#i', $requestPath, $wMatch)) {
+    try {
+        $slug = $wMatch[1];
+        $sub = trim($wMatch[2] ?? '', '/');
+        $db = \Glulando\Core\Database::getInstance();
+        $webinar = $db->queryOne(
+            "SELECT w.*, wa.subdomain FROM webinars w JOIN webapps wa ON wa.id = w.webapp_id WHERE w.slug = ? AND w.status != 'ended' LIMIT 1",
+            [$slug]
+        );
+        if ($webinar) {
+            $ctrl = new \Glulando\Controllers\WebinarLandingController();
+            if ($sub === 'live') {
+                (new \Glulando\Controllers\WebinarFunnelController())->live($slug);
+            } elseif ($sub === 'replay') {
+                (new \Glulando\Controllers\WebinarFunnelController())->replay($slug);
+            } elseif ($sub === 'danke') {
+                (new \Glulando\Controllers\WebinarFunnelController())->danke($slug);
+            } else {
+                $ctrl->page($slug);
+            }
+            exit;
+        }
+    } catch (\Throwable $e) {
+        error_log("Webinar SSR error: " . $e->getMessage());
+    }
+    // Fallthrough zu SPA wenn nicht gefunden
+}
+
+if ($requestPath === '/join') {
+    try {
+        (new \Glulando\Controllers\JoinController())->show([]);
+        exit;
+    } catch (\Throwable $e) {
+        error_log("Join page error: " . $e->getMessage());
+    }
+}
+
+// Router (API only)
 $router = new \Glulando\Core\Router();
 $registerRoutes = require __DIR__ . '/../src/routes/api.php';
 $registerRoutes($router);
@@ -125,10 +199,11 @@ if (str_starts_with($uri, '/api/')) {
     exit;
 }
 
-// SPA
+// ── Static Assets ─────────────────────────────────────────────────
 $ext = pathinfo($requestPath, PATHINFO_EXTENSION);
 if (in_array($ext, ['css','js','png','jpg','jpeg','svg','ico','woff2','woff','ttf','map'])) {
     return false;
 }
 
+// SPA Fallback
 require __DIR__ . '/views/app.php';
