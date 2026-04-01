@@ -1,13 +1,10 @@
 /**
- * admin-mobile-sidebar-sync.js v2.5
+ * admin-mobile-sidebar-sync.js v2.6
+ * v2.6: Kompaktere Nav-Items — alle 20 Punkte auf einen Screen sichtbar,
+ *       kein verschwendeter Leerraum mehr. Scroll-Hint nur wenn noetig.
  * v2.5: + Scroll-Hinweis Pfeil am unteren Rand (verschwindet beim Scrollen)
  * v2.4: FIX mobile sidebar scroll — sidebar is now flex column with 100dvh,
  *       #ams-nav gets min-height:0 + safe-area padding for full scroll
- * v2.3: +Webinare Eintrag nach Kurse
- * v2.2: +VSL Eintrag nach Funnels
- * v2.1: +CRM in NAV
- * v2.0: Robust rewrite — injects own nav AFTER original sidebar-nav,
- *       hides original via CSS. Polling ensures persistence.
  */
 (function(){
 'use strict';
@@ -68,42 +65,43 @@ function injectCSS(){
   '  overflow:hidden!important}',
   ' body.admin-light .sidebar-logo{',
   '  border-bottom-color:#e2e8f0!important;color:#1e293b!important;',
-  '  flex-shrink:0!important}',
+  '  flex-shrink:0!important;padding:10px 16px!important}',
   ' body.admin-light .sidebar-logo span{color:#1E40AF!important}',
   ' body.admin-light .sidebar-close{background:#f1f5f9!important;color:#64748b!important}',
   ' body.admin-light .sidebar-footer{',
-  '  border-top-color:#e2e8f0!important;flex-shrink:0!important}',
+  '  border-top-color:#e2e8f0!important;flex-shrink:0!important;',
+  '  padding:8px 16px!important}',
   ' body.admin-light .sidebar-footer *{color:#1e293b!important}',
   ' body.admin-light .sidebar-footer .badge{color:#fff!important}',
   ' body.admin-light .sidebar-nav{display:none!important}',
   ' .ams-wrap{position:relative;flex:1 1 0%!important;min-height:0!important;overflow:hidden}',
   ' #ams-nav{',
   '  height:100%;overflow-y:auto!important;overflow-x:hidden!important;',
-  '  padding:8px 0;padding-bottom:env(safe-area-inset-bottom,20px);',
+  '  padding:4px 0;padding-bottom:env(safe-area-inset-bottom,12px);',
   '  -webkit-overflow-scrolling:touch;overscroll-behavior:contain}',
   ' #ams-scroll-hint{',
-  '  position:absolute;bottom:0;left:0;right:0;height:44px;',
+  '  position:absolute;bottom:0;left:0;right:0;height:36px;',
   '  display:flex;align-items:center;justify-content:center;',
   '  background:linear-gradient(transparent,rgba(255,255,255,.95) 40%);',
   '  pointer-events:none;transition:opacity .3s;z-index:2}',
   ' #ams-scroll-hint.hidden{opacity:0}',
   ' #ams-scroll-hint svg{',
-  '  width:20px;height:20px;color:#94a3b8;',
+  '  width:16px;height:16px;color:#94a3b8;',
   '  animation:amsArrowBounce 1.8s ease-in-out infinite}',
   ' @keyframes amsArrowBounce{',
   '  0%,100%{transform:translateY(0)}',
-  '  50%{transform:translateY(5px)}}',
-  ' .ams-i{display:flex;align-items:center;gap:12px;padding:11px 20px;',
-  '  color:#475569;font-size:14px;font-weight:500;cursor:pointer;',
-  '  border-left:3px solid transparent;transition:all .15s;min-height:44px}',
+  '  50%{transform:translateY(4px)}}',
+  ' .ams-i{display:flex;align-items:center;gap:10px;padding:7px 16px;',
+  '  color:#475569;font-size:13.5px;font-weight:500;cursor:pointer;',
+  '  border-left:3px solid transparent;transition:all .15s;min-height:36px}',
   ' .ams-i:active{background:#f1f5f9}',
   ' .ams-i.on{background:rgba(0,168,132,.06);color:#00a884;',
   '  border-left-color:#00a884;font-weight:600}',
-  ' .ams-i .icon{width:18px;height:18px;opacity:.6;flex-shrink:0}',
-  ' .ams-i svg{width:18px;height:18px}',
+  ' .ams-i .icon{width:17px;height:17px;opacity:.6;flex-shrink:0}',
+  ' .ams-i svg{width:17px;height:17px}',
   ' .ams-i.on .icon{opacity:1}',
   ' .ams-i.on svg{opacity:1}',
-  ' .ams-i:last-child{margin-bottom:16px}',
+  ' .ams-i:last-child{margin-bottom:8px}',
   '}'
  ].join('\n');
  document.head.appendChild(s);
@@ -120,7 +118,6 @@ function buildNav(){
 
  injectCSS();
 
- // Wrapper fuer relative Positionierung des Scroll-Hints
  var wrap=document.createElement('div');
  wrap.className='ams-wrap';
 
@@ -144,7 +141,6 @@ function buildNav(){
   el.appendChild(a);
  });
 
- // Scroll-Hint Pfeil
  var hint=document.createElement('div');
  hint.id='ams-scroll-hint';
  hint.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
@@ -156,13 +152,11 @@ function buildNav(){
  if(sn)sn.after(wrap);
  else sidebar.insertBefore(wrap,sidebar.querySelector('.sidebar-footer'));
 
- // Scroll-Listener: Pfeil ausblenden wenn unten angekommen
  function checkScroll(){
   var remaining=el.scrollHeight-el.scrollTop-el.clientHeight;
   hint.classList.toggle('hidden',remaining<30);
  }
  el.addEventListener('scroll',checkScroll,{passive:true});
- // Initial Check nach kurzem Delay (DOM muss gerendert sein)
  setTimeout(checkScroll,200);
 }
 
