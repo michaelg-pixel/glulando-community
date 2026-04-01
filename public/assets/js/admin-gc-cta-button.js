@@ -1,10 +1,32 @@
 /**
- * admin-gc-cta-button.js
- * CTA-Button Konfiguration im Group-Coaching Formular.
- * Zeitgesteuert: Button erscheint nach X Minuten in der Session.
+ * admin-gc-cta-button.js v1.1
+ * v1.1: FIX loadCtaData uses cached rooms (no missing GET endpoint),
+ *       FIX fetch monkey-patch always restores, remove dead code
+ * v1.0: CTA-Button Konfiguration im Group-Coaching Formular.
  * Laden NACH admin-group-coaching.js + admin-group-coaching-v2.js
  */
 (function() {
+
+    // ★ Cache: Room-Daten aus List-Response abfangen
+    var _roomCache = {};
+    var _realFetch = window.fetch;
+    window.fetch = async function(...args) {
+        var response = await _realFetch.apply(this, args);
+        try {
+            var url = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
+            // Admin-List-Response cachen fuer CTA-Daten
+            if (url.includes('/admin/group-coaching') && !url.includes('/status')
+                && !url.includes('/participants') && !url.includes('/hand-raises')
+                && !url.includes('/pre-questions') && !url.includes('/credit-preview')
+                && (!args[1] || args[1].method === 'GET' || !args[1].method)) {
+                var clone = response.clone();
+                var data = await clone.json();
+                var rooms = data?.data?.rooms || data?.rooms || [];
+                rooms.forEach(function(r) { if (r.id) _roomCache[r.id] = r; });
+            }
+        } catch(e) { /* silent */ }
+        return response;
+    };
 
     // ★ Hook: showCreateForm / showEditForm erweitern
     var _origCreate = window.showCreateForm;
@@ -17,22 +39,13 @@
 
     window.showEditForm = function(roomId) {
         _origEdit(roomId);
-        setTimeout(function() {
-            // Room-Daten aus globalem rooms-Array holen
-            var room = null;
-            try {
-                var cards = document.querySelectorAll('.card');
-                // Fallback: Daten per API nachladen
-            } catch(e) {}
-            injectCtaSection(roomId);
-        }, 80);
+        setTimeout(function() { injectCtaSection(roomId); }, 80);
     };
 
     function injectCtaSection(roomId) {
         var body = document.querySelector('.modal-body');
         if (!body || body.querySelector('#gc-cta-section')) return;
 
-        // Vor dem letzten HR (User-Kontext Section) einfuegen
         var hrs = body.querySelectorAll('hr');
         var insertBefore = hrs.length >= 3 ? hrs[hrs.length - 1] : null;
 
@@ -46,7 +59,6 @@
             body.appendChild(section);
         }
 
-        // Toggle-Logik
         var toggle = document.getElementById('gc-cta-enabled');
         var opts   = document.getElementById('gc-cta-options');
         if (toggle && opts) {
@@ -55,11 +67,27 @@
             });
         }
 
-        // Live-Preview
         setupCtaPreview();
 
-        // Falls Edit: Daten aus DB laden
-        if (roomId) loadCtaData(roomId);
+        // FIX v1.1: Daten aus Cache lesen statt API-Call
+        if (roomId && _roomCache[roomId]) {
+            populateCtaFields(_roomCache[roomId]);
+        }
+    }
+
+    function populateCtaFields(room) {
+        if (!room) return;
+        if (parseInt(room.cta_enabled)) {
+            document.getElementById('gc-cta-enabled').checked = true;
+            document.getElementById('gc-cta-options').style.display = 'block';
+        }
+        if (room.cta_text)  document.getElementById('gc-cta-text').value  = room.cta_text;
+        if (room.cta_url)   document.getElementById('gc-cta-url').value   = room.cta_url;
+        if (room.cta_delay_minutes != null) document.getElementById('gc-cta-delay').value = room.cta_delay_minutes;
+        if (room.cta_duration_minutes != null) document.getElementById('gc-cta-duration').value = room.cta_duration_minutes;
+        if (room.cta_style) document.getElementById('gc-cta-style').value = room.cta_style;
+        if (room.cta_bg_color) document.getElementById('gc-cta-color').value = room.cta_bg_color;
+        updatePreview();
     }
 
     function buildCtaHtml() {
@@ -68,15 +96,11 @@
             + '<p class="text-sm text-muted mb-3">Zeigt einen Kauf-Button nach einer bestimmten Zeit in der Session.</p>'
             + '<div class="form-group"><label><input type="checkbox" id="gc-cta-enabled"> CTA-Button aktivieren</label></div>'
             + '<div id="gc-cta-options" style="display:none">'
-
-            // Button-Text + URL
             + '<div class="flex gap-3">'
             + '<div class="form-group" style="flex:1"><label>Button-Text</label>'
             + '<input class="form-input" type="text" id="gc-cta-text" value="Jetzt buchen \u2192" placeholder="z.B. Jetzt buchen"></div>'
             + '<div class="form-group" style="flex:1"><label>Checkout-URL *</label>'
             + '<input class="form-input" type="url" id="gc-cta-url" placeholder="https://..."></div></div>'
-
-            // Timing
             + '<div class="flex gap-3">'
             + '<div class="form-group" style="flex:1"><label>Einblenden nach (Min.)</label>'
             + '<input class="form-input" type="number" id="gc-cta-delay" value="10" min="0" max="180">'
@@ -84,8 +108,6 @@
             + '<div class="form-group" style="flex:1"><label>Sichtbar f\u00fcr (Min.)</label>'
             + '<input class="form-input" type="number" id="gc-cta-duration" value="0" min="0" max="180">'
             + '<span class="text-sm text-muted">0 = bis Session-Ende</span></div></div>'
-
-            // Style + Farbe
             + '<div class="flex gap-3">'
             + '<div class="form-group" style="flex:1"><label>Darstellung</label>'
             + '<select class="form-input" id="gc-cta-style">'
@@ -97,12 +119,9 @@
             + '<input type="color" id="gc-cta-color" value="#EF4444" style="width:40px;height:34px;padding:2px;border:1px solid var(--border);border-radius:6px;cursor:pointer">'
             + '<div id="gc-cta-color-presets" style="display:flex;gap:4px"></div>'
             + '</div></div></div>'
-
-            // Live-Preview
             + '<div class="form-group"><label>Vorschau</label>'
             + '<div id="gc-cta-preview" style="background:var(--bg-secondary,#F9FAFB);border-radius:12px;padding:16px;text-align:center"></div></div>'
-
-            + '</div>'; // #gc-cta-options
+            + '</div>';
     }
 
     function setupCtaPreview() {
@@ -118,8 +137,6 @@
                 presets.appendChild(dot);
             });
         }
-
-        // Events fuer Live-Preview
         ['gc-cta-text','gc-cta-url','gc-cta-delay','gc-cta-color','gc-cta-style'].forEach(function(id) {
             var el = document.getElementById(id);
             if (el) el.addEventListener('input', updatePreview);
@@ -130,17 +147,12 @@
     function updatePreview() {
         var prev = document.getElementById('gc-cta-preview');
         if (!prev) return;
-
         var text  = (document.getElementById('gc-cta-text').value || 'Jetzt buchen').trim();
         var color = document.getElementById('gc-cta-color').value || '#EF4444';
         var delay = document.getElementById('gc-cta-delay').value || '10';
         var style = document.getElementById('gc-cta-style').value;
-
-        // Kontrastfarbe berechnen
         var txtCol = luminance(color) > 0.4 ? '#111' : '#FFF';
-
         var info = style === 'sticky_bottom' ? 'Sticky unten' : style === 'overlay' ? '\u00dcberlagernd' : 'Im Chat';
-
         prev.innerHTML = '<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">'
             + '\u23f1 Erscheint nach ' + delay + ' Min. \u00b7 ' + info + '</div>'
             + '<button style="background:' + color + ';color:' + txtCol
@@ -160,52 +172,38 @@
         return 0.2126*r + 0.7152*g + 0.0722*b;
     }
 
-    // ★ Daten laden bei Edit
-    async function loadCtaData(roomId) {
-        try {
-            var res = await API.get('/admin/group-coaching/' + roomId);
-            var room = res.room || res;
-            if (!room) return;
-
-            if (room.cta_enabled) {
-                document.getElementById('gc-cta-enabled').checked = true;
-                document.getElementById('gc-cta-options').style.display = 'block';
-            }
-            if (room.cta_text)  document.getElementById('gc-cta-text').value  = room.cta_text;
-            if (room.cta_url)   document.getElementById('gc-cta-url').value   = room.cta_url;
-            if (room.cta_delay_minutes != null) document.getElementById('gc-cta-delay').value = room.cta_delay_minutes;
-            if (room.cta_duration_minutes != null) document.getElementById('gc-cta-duration').value = room.cta_duration_minutes;
-            if (room.cta_style) document.getElementById('gc-cta-style').value = room.cta_style;
-            if (room.cta_bg_color) document.getElementById('gc-cta-color').value = room.cta_bg_color;
-            updatePreview();
-        } catch(e) { /* silent — Room-Daten kommen ggf. schon aus Liste */ }
-    }
-
     // ★ saveRoom erweitern: CTA-Daten mitsenden
+    // FIX v1.1: Kein fetch monkey-patch mehr, stattdessen direkt Daten injizieren
     var _origSave = window.saveRoom;
     window.saveRoom = async function(existingId) {
-        // CTA-Felder in das naechste save injizieren
         var ctaEnabled = document.getElementById('gc-cta-enabled');
-        if (ctaEnabled) {
-            var _apiFetch = window.fetch;
-            window.fetch = function(url, opts) {
-                if (typeof url === 'string' && url.includes('/admin/group-coaching') && opts?.body) {
-                    try {
-                        var d = JSON.parse(opts.body);
-                        d.cta_enabled          = ctaEnabled.checked ? 1 : 0;
-                        d.cta_text             = (document.getElementById('gc-cta-text')?.value || '').trim();
-                        d.cta_url              = (document.getElementById('gc-cta-url')?.value || '').trim();
-                        d.cta_delay_minutes    = parseInt(document.getElementById('gc-cta-delay')?.value) || 0;
-                        d.cta_duration_minutes = parseInt(document.getElementById('gc-cta-duration')?.value) || 0;
-                        d.cta_style            = document.getElementById('gc-cta-style')?.value || 'sticky_bottom';
-                        d.cta_bg_color         = document.getElementById('gc-cta-color')?.value || '#EF4444';
-                        opts.body = JSON.stringify(d);
-                    } catch(e) {}
-                    window.fetch = _apiFetch; // Restore nach einmaligem Aufruf
+        if (!ctaEnabled) return _origSave(existingId);
+
+        // Daten direkt ins API-Objekt injizieren via API.patch/post Interceptor
+        var _apiPatch = typeof API !== 'undefined' ? API.patch : null;
+        var _apiPost  = typeof API !== 'undefined' ? API.post : null;
+
+        function injectCta(origFn) {
+            return function(url, data) {
+                if (url && url.includes('/admin/group-coaching') && data && typeof data === 'object') {
+                    data.cta_enabled          = ctaEnabled.checked ? 1 : 0;
+                    data.cta_text             = (document.getElementById('gc-cta-text')?.value || '').trim();
+                    data.cta_url              = (document.getElementById('gc-cta-url')?.value || '').trim();
+                    data.cta_delay_minutes    = parseInt(document.getElementById('gc-cta-delay')?.value) || 0;
+                    data.cta_duration_minutes = parseInt(document.getElementById('gc-cta-duration')?.value) || 0;
+                    data.cta_style            = document.getElementById('gc-cta-style')?.value || 'sticky_bottom';
+                    data.cta_bg_color         = document.getElementById('gc-cta-color')?.value || '#EF4444';
                 }
-                return _apiFetch.call(this, url, opts);
+                // Immer sofort restore
+                if (_apiPatch) API.patch = _apiPatch;
+                if (_apiPost) API.post = _apiPost;
+                return origFn.call(API, url, data);
             };
         }
+
+        if (_apiPatch) API.patch = injectCta(_apiPatch);
+        if (_apiPost)  API.post  = injectCta(_apiPost);
+
         return _origSave(existingId);
     };
 
