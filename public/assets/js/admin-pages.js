@@ -1,6 +1,6 @@
 /**
- * glulando SPA — Admin Extended Pages v5.7
- * v5.7: Removed duplicate PageAdminAnalytics (now in admin-analytics.js)
+ * glulando SPA — Admin Extended Pages v5.8
+ * v5.8: VSL + Webinar buttons small pills like Landing Pages
  */
 
 // ═══════════════════════════════════════════════════
@@ -70,17 +70,11 @@ async function PageAdminCourses(_, el) {
 async function PageAdminWebinars(_, el) {
     Layout.setTitle('Webinare verwalten');
     el.innerHTML = `
-    <div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:12px;">
-        <h1 class="page-title" style="margin:0">🎥 Webinare verwalten</h1>
-        <div style="display:flex;gap:12px;">
-            <button id="wb-btn-ki" class="course-create-card course-create-card--green">
-                <span class="course-create-card__icon">🤖</span>
-                <span class="course-create-card__label">Webinar erstellen<br><strong>mit KI</strong></span>
-            </button>
-            <button id="wb-btn-manual" class="course-create-card course-create-card--blue">
-                <span class="course-create-card__icon">✏️</span>
-                <span class="course-create-card__label">Webinar erstellen<br><strong>ohne KI</strong></span>
-            </button>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px">
+        <h1 class="page-title" style="margin:0;font-size:20px">🎥 Webinare verwalten</h1>
+        <div style="display:flex;gap:8px">
+            <button id="wb-btn-ki" style="display:flex;align-items:center;gap:6px;padding:10px 16px;background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">🤖 Mit KI</button>
+            <button id="wb-btn-manual" style="display:flex;align-items:center;gap:6px;padding:10px 16px;background:#EFF6FF;color:#3B82F6;border:1px solid #BFDBFE;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">✏️ Manuell</button>
         </div>
     </div>
     <div id="admin-webinars"><div class="skeleton" style="height:300px"></div></div>`;
@@ -133,17 +127,11 @@ async function PageAdminWebinars(_, el) {
 async function PageAdminVSLs(_, el) {
     Layout.setTitle('VSL-Verwaltung');
     el.innerHTML = `
-    <div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:12px;">
-        <h1 class="page-title" style="margin:0">🎬 Video Sales Letters</h1>
-        <div style="display:flex;gap:12px;">
-            <button id="vsl-btn-ki" class="course-create-card course-create-card--green">
-                <span class="course-create-card__icon">🤖</span>
-                <span class="course-create-card__label">VSL erstellen<br><strong>mit KI</strong></span>
-            </button>
-            <button id="vsl-btn-manual" class="course-create-card course-create-card--blue">
-                <span class="course-create-card__icon">✏️</span>
-                <span class="course-create-card__label">VSL erstellen<br><strong>ohne KI</strong></span>
-            </button>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px">
+        <h1 class="page-title" style="margin:0;font-size:20px">🎬 Video Sales Letters</h1>
+        <div style="display:flex;gap:8px">
+            <button id="vsl-btn-ki" style="display:flex;align-items:center;gap:6px;padding:10px 16px;background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">🤖 Mit KI</button>
+            <button id="vsl-btn-manual" style="display:flex;align-items:center;gap:6px;padding:10px 16px;background:#EFF6FF;color:#3B82F6;border:1px solid #BFDBFE;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">✏️ Manuell</button>
         </div>
     </div>
     <div id="admin-vsls"><div class="skeleton" style="height:300px"></div></div>`;
@@ -280,7 +268,6 @@ async function PageAdminLegal(_, el) {
 
 // ═══════════════════════════════════════════════════
 // ROUTES
-// Analytics route is in admin-analytics.js (dedicated file with Canvas charts)
 // ═══════════════════════════════════════════════════
 Router.add('/admin/courses', PageAdminCourses, { auth: true, admin: true });
 Router.add('/admin/webinars', PageAdminWebinars, { auth: true, admin: true });
