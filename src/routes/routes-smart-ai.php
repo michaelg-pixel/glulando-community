@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando — Smart AI Routes v1.0
- * Lernpfad (Member), Content-Rating (Admin), Funnel-Optimizer (Admin)
+ * glulando — Smart AI Routes v1.1
+ * v1.1: + Group Coaching RSVP + Reminder-Status
  */
 
 use Glulando\Controllers\SmartAiController;
@@ -11,6 +11,11 @@ return function ($r) {
     $r->get('/learning-path', [SmartAiController::class, 'learningPath']);
     $r->post('/learning-path/full', [SmartAiController::class, 'fullLearningPath']);
     $r->get('/progress-overview', [SmartAiController::class, 'progressOverview']);
+
+    // ═══ Member: Group Coaching RSVP ═══
+    $r->post('/group-coaching/{id}/register', [SmartAiController::class, 'gcRegister']);
+    $r->delete('/group-coaching/{id}/register', [SmartAiController::class, 'gcUnregister']);
+    $r->get('/group-coaching/{id}/rsvp-status', [SmartAiController::class, 'gcRsvpStatus']);
 
     // ═══ Admin: Content-Rating ═══
     $r->post('/rate-content', [SmartAiController::class, 'rateContent']);
