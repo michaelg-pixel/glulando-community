@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Public Routes v5.7
+ * glulando — Public Routes v5.8
+ * v5.8: + GET /api/v1/vsl-public/{id} (oeffentlicher VSL-Viewer)
  * v5.7: + /join Vorschauseite (JoinController)
  * v5.6: + FunnelCheckoutController
  */
@@ -24,6 +25,7 @@ use Glulando\Controllers\FunnelStepStatsController;
 use Glulando\Controllers\FunnelSplitTestController;
 use Glulando\Controllers\FunnelAutomationController;
 use Glulando\Controllers\FunnelCheckoutController;
+use Glulando\Controllers\VslController;
 use Glulando\Controllers\JoinController;
 
 return function ($router) {
@@ -53,6 +55,9 @@ return function ($router) {
 
     // Guest Access
     $router->post('/api/v1/auth/guest', [GuestController::class, 'enter']);
+
+    // VSL Public Viewer (kein Auth)
+    $router->get('/api/v1/vsl-public/{id}', [VslController::class, 'showPublic']);
 
     // Funnel Step Tracking
     $router->post('/api/v1/funnel-step-track', [FunnelStepStatsController::class, 'trackPublic']);
