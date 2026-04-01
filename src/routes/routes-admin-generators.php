@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v1.5
+ * glulando — Admin Generator & Wizard Routes v1.6
+ * v1.6: + Reel Preview Route (2-Schritt-Flow)
  * v1.5: + Reel/Story/Short Generator Routes
- * v1.4: + ki-fill-section, ki-improve-text, ki-analyze, ki-copilot
- * v1.3: + /lp-builder/ki-blueprint (KI-Blueprint mit Gemini + RAG)
- * v1.2: + Content V2 Pipeline
  */
 
 use Glulando\Controllers\ContentGeneratorController;
@@ -24,7 +22,8 @@ use Glulando\Controllers\ContentGeneratorV2Controller;
 use Glulando\Controllers\ReelGeneratorController;
 
 return function ($r) {
-    // ═══ Reel / Story / Short Generator ═══
+    // ═══ Reel / Story / Short Generator (2-Schritt-Flow) ═══
+    $r->post('/generate/reel-preview', [ReelGeneratorController::class, 'preview']);
     $r->post('/generate/reel', [ReelGeneratorController::class, 'generate']);
     $r->post('/generate/reel-script', [ReelGeneratorController::class, 'scriptOnly']);
     $r->get('/reels', [ReelGeneratorController::class, 'list']);
@@ -79,7 +78,7 @@ return function ($r) {
     $r->post('/landing-wizard/preview', [LandingPageWizardController::class, 'generatePreview']);
     $r->post('/landing-wizard/create', [LandingPageWizardController::class, 'create']);
 
-    // Visual Page Builder — STATISCHE Routen VOR {id} Wildcard!
+    // Visual Page Builder
     $r->post('/lp-builder/ki-blueprint',    [LandingPageKiController::class, 'generate']);
     $r->post('/lp-builder/ki-fill-section', [LandingPageKiController::class, 'fillSection']);
     $r->post('/lp-builder/ki-improve-text', [LandingPageKiController::class, 'improveText']);
