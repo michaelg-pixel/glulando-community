@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v6.6
+ * glulando.de — Route Loader v6.7
+ * v6.7: + routes-smart-ai.php (Lernpfad, Content-Rating, Funnel-Optimizer)
  * v6.6: + routes-business-builder.php (Full KI Business Builder)
- * v6.5: + routes-gamification-earn.php (Earn Rules, Profile, Leaderboard)
- * v6.4: + routes-community-challenges.php (Challenge Countdown)
- * v6.3: + routes-member-credits-ext.php
  */
 
 return function (\Glulando\Core\Router $router) {
@@ -28,6 +26,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-agent-executor.php')($router);
     (require $dir . '/routes-ki-editor.php')($router);
     (require $dir . '/routes-business-builder.php')($router);
+    (require $dir . '/routes-smart-ai.php')($router);
     (require $dir . '/routes-admin.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-tools.php')($router);
