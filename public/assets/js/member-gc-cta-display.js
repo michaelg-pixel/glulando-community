@@ -1,7 +1,7 @@
 /**
- * member-gc-cta-display.js
- * Zeigt den zeitgesteuerten CTA-Button im Coaching-Room fuer Members.
- * Liest CTA-Config aus dem Room-Objekt und blendet nach Delay ein.
+ * member-gc-cta-display.js v1.1
+ * v1.1: FIX cta_enabled check (string "0" is truthy in JS, use parseInt)
+ * v1.0: Zeigt den zeitgesteuerten CTA-Button im Coaching-Room fuer Members.
  */
 (function() {
 
@@ -20,7 +20,8 @@
                 var clone = response.clone();
                 var data = await clone.json();
                 var room = data?.data?.room || data?.room;
-                if (room && room.cta_enabled && room.cta_url) {
+                // FIX: parseInt weil DB-Wert als String "0"/"1" kommen kann
+                if (room && parseInt(room.cta_enabled) === 1 && room.cta_url) {
                     scheduleCtaButton(room);
                 }
             }
@@ -36,7 +37,6 @@
         ctaTimer = setTimeout(function() {
             showCtaButton(room);
 
-            // Auto-Hide wenn Duration gesetzt
             var dur = parseInt(room.cta_duration_minutes) || 0;
             if (dur > 0) {
                 ctaHideTimer = setTimeout(hideCtaButton, dur * 60 * 1000);
@@ -69,7 +69,6 @@
                 + 'box-shadow:0 20px 60px rgba(0,0,0,.3);animation:gcCtaFadeIn .3s ease-out;'
                 + 'max-width:90vw;';
         } else {
-            // inline — wird in den Chat injiziert
             ctaEl.style.cssText = 'margin:12px auto;text-align:center;padding:16px;'
                 + 'background:var(--bg-secondary,#F3F4F6);border-radius:12px;';
         }
@@ -99,7 +98,6 @@
             }
         }
 
-        // Animation-Styles
         if (!document.getElementById('gc-cta-styles')) {
             var css = document.createElement('style');
             css.id = 'gc-cta-styles';
@@ -144,7 +142,6 @@
 
     function escH(s) { return s ? s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;') : ''; }
 
-    // Cleanup bei Route-Wechsel
     if (typeof Router !== 'undefined' && Router.afterEach) {
         Router.afterEach(function(to) {
             if (!to || !to.includes('group-coaching')) clearTimers();
