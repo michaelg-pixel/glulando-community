@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v1.7
- * v1.7: + Story-Slides + Story→Reel Routes
- * v1.6: + Reel Preview Route (2-Schritt-Flow)
+ * glulando — Admin Generator & Wizard Routes v1.8
+ * v1.8: + Content Toolkit (Carousel, QuoteCard, Thumbnail, Batch, Repurpose, Hooks)
+ * v1.7: + Story-Slides + Story→Reel
  */
 
 use Glulando\Controllers\ContentGeneratorController;
@@ -21,18 +21,28 @@ use Glulando\Controllers\TranscribeController;
 use Glulando\Controllers\ContentGeneratorV2Controller;
 use Glulando\Controllers\ReelGeneratorController;
 use Glulando\Controllers\StoryGeneratorController;
+use Glulando\Controllers\ContentToolkitController;
 
 return function ($r) {
-    // ═══ Reel / Short Generator (2-Schritt-Flow) ═══
+    // ═══ Reel / Short Generator ═══
     $r->post('/generate/reel-preview', [ReelGeneratorController::class, 'preview']);
     $r->post('/generate/reel', [ReelGeneratorController::class, 'generate']);
     $r->post('/generate/reel-script', [ReelGeneratorController::class, 'scriptOnly']);
     $r->get('/reels', [ReelGeneratorController::class, 'list']);
     $r->get('/reels/{id}/download', [ReelGeneratorController::class, 'download']);
 
-    // ═══ Story Generator (Slides + Story→Reel) ═══
+    // ═══ Story Generator ═══
     $r->post('/generate/story-slides', [StoryGeneratorController::class, 'generateSlides']);
     $r->post('/generate/story-to-reel', [StoryGeneratorController::class, 'toReel']);
+
+    // ═══ Content Toolkit ═══
+    $r->post('/generate/carousel', [ContentToolkitController::class, 'carousel']);
+    $r->post('/generate/quote-card', [ContentToolkitController::class, 'quoteCard']);
+    $r->post('/generate/thumbnail', [ContentToolkitController::class, 'thumbnail']);
+    $r->post('/generate/batch-week', [ContentToolkitController::class, 'batchWeek']);
+    $r->post('/generate/repurpose', [ContentToolkitController::class, 'repurpose']);
+    $r->post('/generate/trending-hooks', [ContentToolkitController::class, 'trendingHooks']);
+    $r->post('/generate/hook-variants', [ContentToolkitController::class, 'hookVariants']);
 
     // ═══ Content V2 Pipeline ═══
     $r->post('/content-v2/course/structure', [ContentGeneratorV2Controller::class, 'courseStructure']);
@@ -58,32 +68,26 @@ return function ($r) {
     $r->get('/generate/course-progress/{id}', [CourseGeneratorController::class, 'getProgress']);
     $r->get('/generate/tts-providers', [CourseGeneratorController::class, 'ttsProviders']);
 
-    // Course Coach
+    // Course Coach + Wizard
     $r->post('/course-coach/chat', [CourseCoachController::class, 'chat']);
     $r->post('/course-coach/start', [CourseCoachController::class, 'startPipeline']);
     $r->post('/course-coach/create-pages', [CourseCoachController::class, 'createSalesPages']);
-
-    // Course Wizard (legacy)
     $r->post('/course-wizard/chat', [CourseWizardController::class, 'chat']);
     $r->post('/course-wizard/start', [CourseWizardController::class, 'startPipeline']);
     $r->post('/course-wizard/create-pages', [CourseWizardController::class, 'createSalesPages']);
 
-    // Webinar Wizard
+    // Webinar + VSL Wizard
     $r->post('/webinar-wizard/chat', [WebinarWizardController::class, 'chat']);
     $r->post('/webinar-wizard/create', [WebinarWizardController::class, 'create']);
-
-    // VSL Wizard
     $r->post('/vsl-wizard/chat', [VslWizardController::class, 'chat']);
     $r->post('/vsl-wizard/create', [VslWizardController::class, 'create']);
     $r->post('/vsl-wizard/voice-preview', [VslWizardExtController::class, 'voicePreview']);
     $r->post('/vsl-wizard/create-salespage', [VslWizardExtController::class, 'createSalespage']);
 
-    // Landing Page Wizard
+    // Landing Page Wizard + Builder
     $r->post('/landing-wizard/chat', [LandingPageWizardController::class, 'chat']);
     $r->post('/landing-wizard/preview', [LandingPageWizardController::class, 'generatePreview']);
     $r->post('/landing-wizard/create', [LandingPageWizardController::class, 'create']);
-
-    // Visual Page Builder
     $r->post('/lp-builder/ki-blueprint',    [LandingPageKiController::class, 'generate']);
     $r->post('/lp-builder/ki-fill-section', [LandingPageKiController::class, 'fillSection']);
     $r->post('/lp-builder/ki-improve-text', [LandingPageKiController::class, 'improveText']);
@@ -95,10 +99,8 @@ return function ($r) {
     $r->post('/lp-builder/{id}/publish',    [LandingPageBuilderController::class, 'publish']);
     $r->post('/lp-builder/{id}/calculate-credits', [LandingPageBuilderController::class, 'calculateCredits']);
 
-    // Quiz Wizard
+    // Quiz + Transcription
     $r->post('/quiz-wizard/chat', [QuizWizardController::class, 'chat']);
     $r->post('/quiz-wizard/create', [QuizWizardController::class, 'create']);
-
-    // Transcription
     $r->post('/courses/transcribe', [TranscribeController::class, 'transcribe']);
 };
