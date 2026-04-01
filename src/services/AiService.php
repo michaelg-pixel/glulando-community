@@ -1,11 +1,9 @@
 <?php
 /**
- * glulando.de — AiService v2.4 (Model-String Fix)
- * v2.4: FIX — claude-sonnet-4-5 statt ungültigem claude-sonnet-4 in getAvailableModels()
- * v2.3: FIX — Fallback bei ALLEN Fehlern, nicht nur Quota
- *       Jeder Provider wird versucht bevor aufgegeben wird
- * v2.2: getAgent() + getAvailableModels()
- * v2.1: Automatischer Fallback bei Quota/Rate-Limit-Fehlern
+ * glulando.de — AiService v2.5 (Gemini 2.5 Migration)
+ * v2.5: Migration gemini-2.0-flash → gemini-2.5-flash-lite (2.0 deprecated 01.06.2026)
+ *       + gemini-2.5-flash als Standard-Option
+ * v2.4: FIX — claude-sonnet-4-5 Model-String
  */
 
 namespace Glulando\Services;
@@ -25,9 +23,28 @@ class AiService
     {
         $s = $this->getWebappAiSettings($wid);
         $col = 'model_' . $purpose;
-        if ($s && !empty($s->$col)) return $s->$col;
-        if ($s && !empty($s->model_coaching)) return $s->model_coaching;
-        return 'gemini-2.0-flash';
+        if ($s && !empty($s->$col)) {
+            // Auto-Migration: deprecated Models ersetzen
+            return self::migrateModelString($s->$col);
+        }
+        if ($s && !empty($s->model_coaching)) {
+            return self::migrateModelString($s->model_coaching);
+        }
+        return 'gemini-2.5-flash-lite';
+    }
+
+    /**
+     * Deprecated Model-Strings automatisch auf aktuelle migrieren.
+     */
+    public static function migrateModelString(string $model): string
+    {
+        $deprecated = [
+            'gemini-2.0-flash'      => 'gemini-2.5-flash-lite',
+            'gemini-2.0-flash-lite' => 'gemini-2.5-flash-lite',
+            'gemini-1.5-flash'      => 'gemini-2.5-flash-lite',
+            'gemini-1.5-pro'        => 'gemini-2.5-pro-preview-05-06',
+        ];
+        return $deprecated[$model] ?? $model;
     }
 
     public function getWebappAiSettings(int $wid): ?object
@@ -48,7 +65,8 @@ class AiService
         $keys = AiKeyResolver::resolve($wid);
         $models = [];
         if (!empty($keys->gemini_api_key)) {
-            $models[] = ['id' => 'gemini-2.0-flash', 'name' => 'Gemini 2.0 Flash', 'provider' => 'gemini'];
+            $models[] = ['id' => 'gemini-2.5-flash-lite', 'name' => 'Gemini 2.5 Flash-Lite (g\u00fcnstigst)', 'provider' => 'gemini'];
+            $models[] = ['id' => 'gemini-2.5-flash', 'name' => 'Gemini 2.5 Flash', 'provider' => 'gemini'];
             $models[] = ['id' => 'gemini-2.5-pro-preview-05-06', 'name' => 'Gemini 2.5 Pro', 'provider' => 'gemini'];
         }
         if (!empty($keys->openai_api_key)) {
@@ -62,10 +80,10 @@ class AiService
         return $models;
     }
 
-    /* ── Chat mit robustem Fallback ──────────────────────────── */
-
     public function chat(string $systemPrompt, array $messages, string $model, int $wid, float $temp = 0.7, int $maxTokens = 1500): array
     {
+        // Auto-Migration bei jedem Call
+        $model = self::migrateModelString($model);
         $keys = AiKeyResolver::resolve($wid);
         $chain = $this->buildProviderChain($model, $keys);
 
@@ -79,7 +97,6 @@ class AiService
                 return $this->callProvider($provider['type'], $systemPrompt, $messages, $provider['model'], $provider['key'], $temp, $maxTokens);
             } catch (\Throwable $e) {
                 $lastError = $e->getMessage();
-                /* v2.3: IMMER naechsten Provider versuchen, nicht nur bei Quota */
                 error_log("[AiService] {$provider['type']}/{$provider['model']} failed: {$lastError}");
                 continue;
             }
@@ -109,7 +126,7 @@ class AiService
             $chain[] = ['type' => 'claude', 'model' => 'claude-haiku-4-5-20251001', 'key' => $keys->claude_api_key];
         }
         if (!in_array('gemini', $usedTypes) && !empty($keys->gemini_api_key)) {
-            $chain[] = ['type' => 'gemini', 'model' => 'gemini-2.0-flash', 'key' => $keys->gemini_api_key];
+            $chain[] = ['type' => 'gemini', 'model' => 'gemini-2.5-flash-lite', 'key' => $keys->gemini_api_key];
         }
 
         return $chain;
