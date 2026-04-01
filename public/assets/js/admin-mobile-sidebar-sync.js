@@ -1,5 +1,7 @@
 /**
- * admin-mobile-sidebar-sync.js v2.3
+ * admin-mobile-sidebar-sync.js v2.4
+ * v2.4: FIX mobile sidebar scroll — sidebar is now flex column with 100dvh,
+ *       #ams-nav gets min-height:0 + safe-area padding for full scroll
  * v2.3: +Webinare Eintrag nach Kurse
  * v2.2: +VSL Eintrag nach Funnels
  * v2.1: +CRM in NAV
@@ -57,15 +59,27 @@ function injectCSS(){
  var s=document.createElement('style');s.id='ams-css';
  s.textContent=[
   '@media(max-width:768px){',
-  ' body.admin-light .sidebar{background:#fff!important;color:#1e293b!important}',
-  ' body.admin-light .sidebar-logo{border-bottom-color:#e2e8f0!important;color:#1e293b!important}',
+  ' body.admin-light .sidebar{',
+  '  background:#fff!important;color:#1e293b!important;',
+  '  display:flex!important;flex-direction:column!important;',
+  '  height:100vh!important;height:100dvh!important;',
+  '  max-height:100vh!important;max-height:100dvh!important;',
+  '  overflow:hidden!important}',
+  ' body.admin-light .sidebar-logo{',
+  '  border-bottom-color:#e2e8f0!important;color:#1e293b!important;',
+  '  flex-shrink:0!important}',
   ' body.admin-light .sidebar-logo span{color:#1E40AF!important}',
   ' body.admin-light .sidebar-close{background:#f1f5f9!important;color:#64748b!important}',
-  ' body.admin-light .sidebar-footer{border-top-color:#e2e8f0!important}',
+  ' body.admin-light .sidebar-footer{',
+  '  border-top-color:#e2e8f0!important;flex-shrink:0!important}',
   ' body.admin-light .sidebar-footer *{color:#1e293b!important}',
   ' body.admin-light .sidebar-footer .badge{color:#fff!important}',
   ' body.admin-light .sidebar-nav{display:none!important}',
-  ' #ams-nav{flex:1;overflow-y:auto;padding:8px 0;-webkit-overflow-scrolling:touch}',
+  ' #ams-nav{',
+  '  flex:1 1 0%!important;min-height:0!important;',
+  '  overflow-y:auto!important;overflow-x:hidden!important;',
+  '  padding:8px 0;padding-bottom:env(safe-area-inset-bottom,20px);',
+  '  -webkit-overflow-scrolling:touch;overscroll-behavior:contain}',
   ' .ams-i{display:flex;align-items:center;gap:12px;padding:11px 20px;',
   '  color:#475569;font-size:14px;font-weight:500;cursor:pointer;',
   '  border-left:3px solid transparent;transition:all .15s;min-height:44px}',
@@ -76,6 +90,7 @@ function injectCSS(){
   ' .ams-i svg{width:18px;height:18px}',
   ' .ams-i.on .icon{opacity:1}',
   ' .ams-i.on svg{opacity:1}',
+  ' .ams-i:last-child{margin-bottom:16px}',
   '}'
  ].join('\n');
  document.head.appendChild(s);
