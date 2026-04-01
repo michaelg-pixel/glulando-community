@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v1.4
+ * glulando — Admin Generator & Wizard Routes v1.5
+ * v1.5: + Reel/Story/Short Generator Routes
  * v1.4: + ki-fill-section, ki-improve-text, ki-analyze, ki-copilot
  * v1.3: + /lp-builder/ki-blueprint (KI-Blueprint mit Gemini + RAG)
  * v1.2: + Content V2 Pipeline
@@ -20,8 +21,15 @@ use Glulando\Controllers\LandingPageKiController;
 use Glulando\Controllers\WebinarLandingGeneratorController;
 use Glulando\Controllers\TranscribeController;
 use Glulando\Controllers\ContentGeneratorV2Controller;
+use Glulando\Controllers\ReelGeneratorController;
 
 return function ($r) {
+    // ═══ Reel / Story / Short Generator ═══
+    $r->post('/generate/reel', [ReelGeneratorController::class, 'generate']);
+    $r->post('/generate/reel-script', [ReelGeneratorController::class, 'scriptOnly']);
+    $r->get('/reels', [ReelGeneratorController::class, 'list']);
+    $r->get('/reels/{id}/download', [ReelGeneratorController::class, 'download']);
+
     // ═══ Content V2 Pipeline ═══
     $r->post('/content-v2/course/structure', [ContentGeneratorV2Controller::class, 'courseStructure']);
     $r->post('/content-v2/course/lesson', [ContentGeneratorV2Controller::class, 'courseLesson']);
