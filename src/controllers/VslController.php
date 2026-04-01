@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — VSL Controller v2.1
- * v2.1: + showPublic() fuer oeffentlichen VSL-Viewer (kein Auth noetig)
- * v2.0: Admin index gibt ALLE Felder zurueck
+ * glulando.de — VSL Controller v2.2
+ * v2.2: + Auto-Post in Community bei Veroeffentlichung
+ *        + cta_provider Feld (digistore24/stripe/custom)
+ * v2.1: + showPublic() fuer oeffentlichen VSL-Viewer
  */
 
 namespace Glulando\Controllers;
@@ -21,10 +22,6 @@ class VslController
 
     // ─── Public (kein Auth) ─────────────────────────────────
 
-    /**
-     * GET /api/v1/vsl-public/{id} — Oeffentlicher VSL-Viewer
-     * Nutzt webapp_id aus TenantMiddleware ($GLOBALS)
-     */
     public function showPublic(array $params): void
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
@@ -45,34 +42,9 @@ class VslController
             return;
         }
 
-        // View-Count erhoehen (fire-and-forget)
         $this->db->execute("UPDATE vsls SET view_count = COALESCE(view_count, 0) + 1 WHERE id = ?", [$vslId]);
 
-        Response::success([
-            'vsl' => [
-                'id'               => $v->id,
-                'title'            => $v->title,
-                'video_url'        => $v->video_url,
-                'headline'         => $v->headline,
-                'subheadline'      => $v->subheadline,
-                'background_color' => $v->background_color ?? '#000000',
-                'text_color'       => $v->text_color ?? '#FFFFFF',
-            ],
-            'cta' => [
-                'enabled'   => (bool) $v->cta_enabled,
-                'timestamp' => (int) $v->cta_timestamp,
-                'text'      => $v->cta_text,
-                'url'       => $v->cta_url,
-            ],
-            'countdown' => [
-                'enabled' => (bool) $v->countdown_enabled,
-                'minutes' => (int) $v->countdown_minutes,
-            ],
-            'exit_popup' => [
-                'enabled' => (bool) $v->exit_popup_enabled,
-                'text'    => $v->exit_popup_text,
-            ],
-        ]);
+        Response::success($this->formatVslResponse($v));
     }
 
     // ─── User/Auth ──────────────────────────────────────────
@@ -92,31 +64,7 @@ class VslController
             Response::error('VSL nicht gefunden oder nicht veroeffentlicht.', 404);
         }
 
-        Response::success([
-            'vsl' => [
-                'id'          => $v->id,
-                'title'       => $v->title,
-                'video_url'   => $v->video_url,
-                'headline'    => $v->headline,
-                'subheadline' => $v->subheadline,
-                'background_color' => $v->background_color,
-                'text_color'       => $v->text_color,
-            ],
-            'cta' => [
-                'enabled'   => (bool) $v->cta_enabled,
-                'timestamp' => (int) $v->cta_timestamp,
-                'text'      => $v->cta_text,
-                'url'       => $v->cta_url,
-            ],
-            'countdown' => [
-                'enabled' => (bool) $v->countdown_enabled,
-                'minutes' => (int) $v->countdown_minutes,
-            ],
-            'exit_popup' => [
-                'enabled' => (bool) $v->exit_popup_enabled,
-                'text'    => $v->exit_popup_text,
-            ],
-        ]);
+        Response::success($this->formatVslResponse($v));
     }
 
     // ─── Admin-Endpunkte ────────────────────────────────────
@@ -141,6 +89,7 @@ class VslController
             'cta_timestamp'     => (int) ($v->cta_timestamp ?? 0),
             'cta_text'          => $v->cta_text,
             'cta_url'           => $v->cta_url,
+            'cta_provider'      => $v->cta_provider ?? 'custom',
             'countdown_enabled' => (bool) ($v->countdown_enabled ?? false),
             'countdown_minutes' => (int) ($v->countdown_minutes ?? 0),
             'exit_popup_enabled'=> (bool) ($v->exit_popup_enabled ?? false),
@@ -148,6 +97,7 @@ class VslController
             'background_color'  => $v->background_color ?? '#000000',
             'text_color'        => $v->text_color ?? '#FFFFFF',
             'status'            => $v->status,
+            'view_count'        => (int) ($v->view_count ?? 0),
             'created_at'        => $v->created_at,
         ], $vsls);
 
@@ -166,17 +116,18 @@ class VslController
         }
 
         $id = $this->db->insert(
-            "INSERT INTO vsls (webapp_id, title, video_url, headline, subheadline,
-             cta_enabled, cta_timestamp, cta_text, cta_url,
+            "INSERT INTO vsls (webapp_id, user_id, title, video_url, headline, subheadline,
+             cta_enabled, cta_timestamp, cta_text, cta_url, cta_provider,
              countdown_enabled, countdown_minutes,
              exit_popup_enabled, exit_popup_text,
              background_color, text_color, status, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', NOW())",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', NOW())",
             [
-                $webapp->id, $title,
+                $webapp->id, $user->sub, $title,
                 $input['video_url'] ?? null, $input['headline'] ?? null, $input['subheadline'] ?? null,
                 $input['cta_enabled'] ?? 1, $input['cta_timestamp'] ?? 0,
                 $input['cta_text'] ?? null, $input['cta_url'] ?? null,
+                $input['cta_provider'] ?? 'custom',
                 $input['countdown_enabled'] ?? 0, $input['countdown_minutes'] ?? 0,
                 $input['exit_popup_enabled'] ?? 0, $input['exit_popup_text'] ?? null,
                 $input['background_color'] ?? '#000000', $input['text_color'] ?? '#FFFFFF',
@@ -197,7 +148,7 @@ class VslController
         if (!$v) { Response::error('VSL nicht gefunden.', 404); }
 
         $allowed = ['title', 'video_url', 'headline', 'subheadline',
-                     'cta_enabled', 'cta_timestamp', 'cta_text', 'cta_url',
+                     'cta_enabled', 'cta_timestamp', 'cta_text', 'cta_url', 'cta_provider',
                      'countdown_enabled', 'countdown_minutes',
                      'exit_popup_enabled', 'exit_popup_text',
                      'background_color', 'text_color', 'status'];
@@ -236,12 +187,83 @@ class VslController
         $input = $this->getJsonInput();
         $vslId = (int) ($params['id'] ?? 0);
 
-        $v = $this->db->queryOne("SELECT id FROM vsls WHERE id = ? AND webapp_id = ?", [$vslId, $webapp->id]);
+        $v = $this->db->queryOne(
+            "SELECT * FROM vsls WHERE id = ? AND webapp_id = ?",
+            [$vslId, $webapp->id]
+        );
         if (!$v) { Response::error('VSL nicht gefunden.', 404); }
 
+        $oldStatus = $v->status;
         $newStatus = ($input['status'] ?? '') === 'published' ? 'published' : 'draft';
         $this->db->execute("UPDATE vsls SET status = ? WHERE id = ?", [$newStatus, $vslId]);
-        Response::success(['status' => $newStatus], $newStatus === 'published' ? 'VSL veroeffentlicht.' : 'VSL zurueckgezogen.');
+
+        $posted = false;
+        // Auto-Post in Community wenn neu veroeffentlicht
+        if ($newStatus === 'published' && $oldStatus !== 'published') {
+            $posted = $this->autoPostToCommunity($webapp->id, $user->sub, $v);
+        }
+
+        Response::success([
+            'status' => $newStatus,
+            'community_posted' => $posted,
+        ], $newStatus === 'published' ? 'VSL veroeffentlicht!' : 'VSL zurueckgezogen.');
+    }
+
+    // ─── Auto-Post in Community ─────────────────────────────
+
+    private function autoPostToCommunity(int $webappId, int $userId, object $vsl): bool
+    {
+        // Pruefe ob bereits ein Post fuer diese VSL existiert
+        $existing = $this->db->queryOne(
+            "SELECT id FROM posts WHERE webapp_id = ? AND linked_type = 'vsl' AND linked_id = ?",
+            [$webappId, $vsl->id]
+        );
+        if ($existing) return false;
+
+        $title = $vsl->headline ?: $vsl->title;
+        $sub = $vsl->subheadline ? "\n" . $vsl->subheadline : '';
+        $content = "\xF0\x9F\x8E\xAC Neues Video: {$title}{$sub}\n\n"
+                 . "\xE2\x96\xB6\xEF\xB8\x8F Jetzt ansehen \xE2\x86\x92 /vsl/{$vsl->id}";
+
+        $this->db->insert(
+            "INSERT INTO posts (webapp_id, user_id, content, media_type, linked_type, linked_id, created_at, last_activity_at)
+             VALUES (?, ?, ?, 'none', 'vsl', ?, NOW(), NOW())",
+            [$webappId, $userId, $content, $vsl->id]
+        );
+
+        return true;
+    }
+
+    // ─── Response Format ────────────────────────────────────
+
+    private function formatVslResponse(object $v): array
+    {
+        return [
+            'vsl' => [
+                'id'               => $v->id,
+                'title'            => $v->title,
+                'video_url'        => $v->video_url,
+                'headline'         => $v->headline,
+                'subheadline'      => $v->subheadline,
+                'background_color' => $v->background_color ?? '#000000',
+                'text_color'       => $v->text_color ?? '#FFFFFF',
+            ],
+            'cta' => [
+                'enabled'   => (bool) $v->cta_enabled,
+                'timestamp' => (int) $v->cta_timestamp,
+                'text'      => $v->cta_text,
+                'url'       => $v->cta_url,
+                'provider'  => $v->cta_provider ?? 'custom',
+            ],
+            'countdown' => [
+                'enabled' => (bool) $v->countdown_enabled,
+                'minutes' => (int) $v->countdown_minutes,
+            ],
+            'exit_popup' => [
+                'enabled' => (bool) $v->exit_popup_enabled,
+                'text'    => $v->exit_popup_text,
+            ],
+        ];
     }
 
     // ─── Helpers ────────────────────────────────────────────
