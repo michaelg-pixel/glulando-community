@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v1.9
- * v1.9: + Branding Presets (list, save, activate, overwrite, delete)
- * v1.8: + KI-Autopilot Tasks (list, approve, approveAll, reject, history)
+ * glulando — Admin Core Routes v2.0
+ * v2.0: + Coach Profile (GET + PATCH)
+ * v1.9: + Branding Presets
  */
 
 use Glulando\Controllers\AdminController;
@@ -22,6 +22,7 @@ use Glulando\Controllers\SidebarLabelController;
 use Glulando\Controllers\BubbleConfigController;
 use Glulando\Controllers\AdminIntelligenceController;
 use Glulando\Controllers\KiAutoTaskController;
+use Glulando\Controllers\CoachProfileController;
 
 return function ($r) {
     $r->get('/intelligence', [AdminIntelligenceController::class, 'analyze']);
@@ -83,6 +84,10 @@ return function ($r) {
     $r->get('/settings/autoresponder', [CustomerAdminController::class, 'getAutoresponderSettings']);
     $r->patch('/settings/autoresponder', [CustomerAdminController::class, 'updateAutoresponderSettings']);
     $r->post('/settings/autoresponder/test', [CustomerAdminController::class, 'testAutoresponder']);
+
+    // Coach Profile
+    $r->get('/coach-profile', [CoachProfileController::class, 'get']);
+    $r->patch('/coach-profile', [CoachProfileController::class, 'update']);
 
     $r->get('/bubble/settings', [BubbleConfigController::class, 'getSettings']);
     $r->patch('/bubble/settings', [BubbleConfigController::class, 'updateSettings']);
