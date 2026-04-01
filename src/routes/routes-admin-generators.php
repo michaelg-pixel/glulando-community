@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v1.6
+ * glulando — Admin Generator & Wizard Routes v1.7
+ * v1.7: + Story-Slides + Story→Reel Routes
  * v1.6: + Reel Preview Route (2-Schritt-Flow)
- * v1.5: + Reel/Story/Short Generator Routes
  */
 
 use Glulando\Controllers\ContentGeneratorController;
@@ -20,14 +20,19 @@ use Glulando\Controllers\WebinarLandingGeneratorController;
 use Glulando\Controllers\TranscribeController;
 use Glulando\Controllers\ContentGeneratorV2Controller;
 use Glulando\Controllers\ReelGeneratorController;
+use Glulando\Controllers\StoryGeneratorController;
 
 return function ($r) {
-    // ═══ Reel / Story / Short Generator (2-Schritt-Flow) ═══
+    // ═══ Reel / Short Generator (2-Schritt-Flow) ═══
     $r->post('/generate/reel-preview', [ReelGeneratorController::class, 'preview']);
     $r->post('/generate/reel', [ReelGeneratorController::class, 'generate']);
     $r->post('/generate/reel-script', [ReelGeneratorController::class, 'scriptOnly']);
     $r->get('/reels', [ReelGeneratorController::class, 'list']);
     $r->get('/reels/{id}/download', [ReelGeneratorController::class, 'download']);
+
+    // ═══ Story Generator (Slides + Story→Reel) ═══
+    $r->post('/generate/story-slides', [StoryGeneratorController::class, 'generateSlides']);
+    $r->post('/generate/story-to-reel', [StoryGeneratorController::class, 'toReel']);
 
     // ═══ Content V2 Pipeline ═══
     $r->post('/content-v2/course/structure', [ContentGeneratorV2Controller::class, 'courseStructure']);
