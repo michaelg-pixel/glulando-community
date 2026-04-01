@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Smart AI Routes v1.3
- * v1.3: + Coaching Pitch (auto-pitch, course-question, preview, toggle)
- * v1.2: FIX — Routes in /api/v1 Group mit AuthMiddleware
+ * glulando — Smart AI Routes v1.4
+ * v1.4: + Meeting-URL (Zoom/GMeet/Teams) Endpoints
+ * v1.3: + Coaching Pitch
  */
 
 use Glulando\Controllers\SmartAiController;
@@ -22,7 +22,11 @@ return function ($router) {
         $r->delete('/group-coaching/{id}/register', [SmartAiController::class, 'gcUnregister']);
         $r->get('/group-coaching/{id}/rsvp-status', [SmartAiController::class, 'gcRsvpStatus']);
 
-        // Member + Admin: Coaching Pitch
+        // Coaching: Meeting (Zoom/GMeet/Teams) — statische Routes VOR {id}
+        $r->patch('/group-coaching/{id}/meeting', [CoachingPitchController::class, 'updateMeeting']);
+        $r->get('/group-coaching/{id}/meeting', [CoachingPitchController::class, 'getMeeting']);
+
+        // Coaching: Pitch + Kurs-Fragen
         $r->post('/group-coaching/{id}/pitch', [CoachingPitchController::class, 'triggerPitch']);
         $r->get('/group-coaching/{id}/pitch-preview', [CoachingPitchController::class, 'pitchPreview']);
         $r->post('/group-coaching/{id}/course-question', [CoachingPitchController::class, 'courseQuestion']);
