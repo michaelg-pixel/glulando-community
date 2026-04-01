@@ -1,12 +1,13 @@
 <?php
 /**
- * glulando.de — Reel Generator Controller v1.1
- * v1.1: Dynamische Credits (3 ohne Bilder, 5 mit fal.ai Bildern)
+ * glulando.de — Reel Generator Controller v2.0
+ * v2.0: 2-Schritt-Flow: Vorschau (1 Cr) → Video rendern (3-4 Cr)
  *
- * POST /api/v1/admin/generate/reel         — Reel generieren (KI + TTS + FFmpeg)
- * POST /api/v1/admin/generate/reel-script   — Nur Skript generieren (ohne Video)
- * GET  /api/v1/admin/reels                  — Generierte Reels auflisten
- * GET  /api/v1/admin/reels/{id}/download    — Reel herunterladen
+ * POST /api/v1/admin/generate/reel-preview  — Skript + 1 Vorschau-Bild (1 Cr)
+ * POST /api/v1/admin/generate/reel          — Video rendern (akzeptiert bestehendes Skript)
+ * POST /api/v1/admin/generate/reel-script   — Nur Skript ohne Bild (1 Cr)
+ * GET  /api/v1/admin/reels                  — Liste
+ * GET  /api/v1/admin/reels/{id}/download    — Download
  */
 
 namespace Glulando\Controllers;
@@ -20,61 +21,70 @@ class ReelGeneratorController
 {
     private Database $db;
 
-    public function __construct()
+    public function __construct() { $this->db = Database::getInstance(); }
+
+    /** POST /generate/reel-preview — Skript + 1 Vorschau-Bild (1 Credit) */
+    public function preview(): void
     {
-        $this->db = Database::getInstance();
+        $user = $this->auth(); $webapp = $this->getWebApp($user);
+        $input = $this->input();
+        $topic = trim($input['topic'] ?? '');
+        if (empty($topic)) { Response::error('Thema fehlt.', 422); return; }
+
+        $this->checkCredits($webapp->id, 1);
+
+        $svc = new ReelGeneratorService($webapp->id, (int)$user->sub);
+        $result = $svc->generatePreview($input);
+
+        if (!$result['success']) { Response::error($result['error'], 500); return; }
+
+        $this->deductCredits($webapp->id, 1, 'reel_preview');
+
+        Response::success([
+            'script'        => $result['script'],
+            'preview_image' => $result['preview_image'],
+            'has_fal'       => $result['has_fal'],
+            'credits_used'  => 1,
+        ], 'Vorschau generiert!');
     }
 
-    /** POST /api/v1/admin/generate/reel */
+    /** POST /generate/reel — Video rendern (akzeptiert vorhandenes Skript) */
     public function generate(): void
     {
-        $user = $this->auth();
-        $webapp = $this->getWebApp($user);
+        $user = $this->auth(); $webapp = $this->getWebApp($user);
         $input = $this->input();
-
-        // Max Credits pruefen (5 wenn fal.ai Bilder, 3 ohne)
-        $maxCredits = 5;
-        $balance = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webapp->id]);
-        if (!$balance || (int)$balance->balance < 3) {
-            Response::error('Nicht genug Credits. Min. 3 ben\u00f6tigt.', 402);
-            return;
-        }
+        $this->checkCredits($webapp->id, 3);
 
         $svc = new ReelGeneratorService($webapp->id, (int)$user->sub);
         $result = $svc->generate($input);
 
         if (!$result['success']) {
             $this->logReel($webapp->id, $user->sub, $input, null, 'failed', $result['error']);
-            Response::error($result['error'], 500);
-            return;
+            Response::error($result['error'], 500); return;
         }
 
-        // Dynamische Credits: 5 mit KI-Bildern, 3 ohne
-        $credits = !empty($result['has_ai_images']) ? 5 : 3;
-        $this->deductCredits($webapp->id, $credits, 'reel_generation');
+        $credits = !empty($result['has_ai_images']) ? 4 : 3;
+        $this->deductCredits($webapp->id, $credits, 'reel_render');
         $reelId = $this->logReel($webapp->id, $user->sub, $input, $result, 'completed', null, $credits);
 
         Response::success([
-            'reel_id'        => $reelId,
-            'video_url'      => $result['video_url'],
-            'script'         => $result['script'],
-            'format'         => $result['format'],
-            'duration'       => $result['duration'],
-            'credits_used'   => $credits,
-            'has_ai_images'  => !empty($result['has_ai_images']),
-            'tts_provider'   => $result['tts_provider'] ?? '',
+            'reel_id' => $reelId, 'video_url' => $result['video_url'],
+            'script' => $result['script'], 'format' => $result['format'],
+            'duration' => $result['duration'], 'credits_used' => $credits,
+            'has_ai_images' => !empty($result['has_ai_images']),
+            'tts_provider' => $result['tts_provider'] ?? '',
         ], 'Reel generiert!');
     }
 
-    /** POST /api/v1/admin/generate/reel-script — Nur Skript (1 Credit) */
+    /** POST /generate/reel-script — Nur Skript (1 Credit) */
     public function scriptOnly(): void
     {
-        $user = $this->auth();
-        $webapp = $this->getWebApp($user);
+        $user = $this->auth(); $webapp = $this->getWebApp($user);
         $input = $this->input();
         $topic = trim($input['topic'] ?? '');
         if (empty($topic)) { Response::error('Thema fehlt.', 422); return; }
 
+        $this->checkCredits($webapp->id, 1);
         $keys = AiKeyResolver::resolve($webapp->id);
         $format = $input['format'] ?? 'reel';
         $duration = (int)($input['duration'] ?? 30);
@@ -88,16 +98,14 @@ class ReelGeneratorController
         $result = $this->callAI($keys, $system, $prompt);
         if (!$result) { Response::error('KI-Generierung fehlgeschlagen.', 500); return; }
 
-        $clean = preg_replace('/^```(?:json)?\s*/m', '', preg_replace('/\s*```$/m', '', trim($result)));
-        $parsed = json_decode($clean, true);
-        if (!$parsed && preg_match('/\{[\s\S]*\}/m', $clean, $m)) $parsed = json_decode($m[0], true);
+        $parsed = $this->parseJSON($result);
         if (!$parsed) { Response::error('JSON-Parsing fehlgeschlagen.', 500); return; }
 
         $this->deductCredits($webapp->id, 1, 'reel_script');
         Response::success(['script' => $parsed, 'credits_used' => 1], 'Skript generiert!');
     }
 
-    /** GET /api/v1/admin/reels */
+    /** GET /reels */
     public function list(): void
     {
         $user = $this->auth(); $webapp = $this->getWebApp($user);
@@ -105,12 +113,12 @@ class ReelGeneratorController
         Response::success(['reels' => $reels]);
     }
 
-    /** GET /api/v1/admin/reels/{id}/download */
+    /** GET /reels/{id}/download */
     public function download(array $params): void
     {
         $user = $this->auth(); $webapp = $this->getWebApp($user);
         $id = (int)($params['id'] ?? 0);
-        $reel = $this->db->queryOne("SELECT video_url, video_file FROM reel_generations WHERE id = ? AND webapp_id = ?", [$id, $webapp->id]);
+        $reel = $this->db->queryOne("SELECT video_file FROM reel_generations WHERE id = ? AND webapp_id = ?", [$id, $webapp->id]);
         if (!$reel || empty($reel->video_file) || !file_exists($reel->video_file)) { Response::error('Reel nicht gefunden.', 404); return; }
         header('Content-Type: video/mp4');
         header('Content-Disposition: attachment; filename="reel_' . $id . '.mp4"');
@@ -120,13 +128,16 @@ class ReelGeneratorController
 
     // ═══════════════════════════════════════════════════════════
 
+    private function checkCredits(int $wid, int $min): void
+    {
+        $bal = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$wid]);
+        if (!$bal || (int)$bal->balance < $min) { Response::error("Nicht genug Credits. Ben\u00f6tigt: {$min}", 402); exit; }
+    }
+
     private function logReel(int $wid, int $uid, array $input, ?array $result, string $status, ?string $error = null, int $credits = 0): int
     {
-        return $this->db->insert(
-            "INSERT INTO reel_generations (webapp_id, user_id, format, input_data, result_data, video_url, video_file, status, credits_used, error_message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
-            [$wid, $uid, $input['format'] ?? 'reel', json_encode($input), $result ? json_encode($result['script'] ?? []) : null,
-             $result['video_url'] ?? null, $result['video_file'] ?? null, $status, $credits, $error]
-        );
+        return $this->db->insert("INSERT INTO reel_generations (webapp_id, user_id, format, input_data, result_data, video_url, video_file, status, credits_used, error_message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+            [$wid, $uid, $input['format'] ?? 'reel', json_encode($input), $result ? json_encode($result['script'] ?? []) : null, $result['video_url'] ?? null, $result['video_file'] ?? null, $status, $credits, $error]);
     }
 
     private function deductCredits(int $wid, int $amount, string $key): void
@@ -138,6 +149,14 @@ class ReelGeneratorController
                 $this->db->insert("INSERT INTO credit_transactions (webapp_id, amount, type, feature_key, balance_after, created_at) VALUES (?, ?, 'debit', ?, ?, NOW())", [$wid, -$amount, $key, (int)$bal->balance - $amount]);
             }
         } catch (\Exception $e) {}
+    }
+
+    private function parseJSON(string $raw): ?array
+    {
+        $clean = preg_replace('/^```(?:json)?\s*/m', '', preg_replace('/\s*```$/m', '', trim($raw)));
+        $p = json_decode($clean, true);
+        if (!$p && preg_match('/\{[\s\S]*\}/m', $clean, $m)) $p = json_decode($m[0], true);
+        return $p;
     }
 
     private function callAI(object $keys, string $system, string $prompt): ?string
