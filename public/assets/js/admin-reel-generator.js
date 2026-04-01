@@ -1,7 +1,7 @@
 /**
- * glulando.de — Admin Reel Generator v1.0
- * Dialog zum Erstellen von Reels/Stories/Shorts mit KI + TTS + FFmpeg
- * Integriert sich in ContentFlow
+ * glulando.de — Admin Reel Generator v2.0
+ * Dialog zum Erstellen von Reels/Stories/Shorts mit KI + TTS + fal.ai + FFmpeg
+ * v2.0: fal.ai KI-Bilder als Slide-Hintergruende, dynamische Credits
  */
 
 window.ReelGenerator = {
@@ -17,7 +17,7 @@ window.ReelGenerator = {
             </div>
             <div class="modal-body" style="padding:16px;">
                 <div style="background:linear-gradient(135deg,#EC489822,#8B5CF622);border-radius:12px;padding:14px;border:1px solid #EC489844;margin-bottom:16px;">
-                    <div style="font-size:13px;color:#94a3b8;">KI erstellt Skript + Voice-Over + Video. Ergebnis: MP4 zum Download.</div>
+                    <div style="font-size:13px;color:#94a3b8;">KI erstellt Skript + Voice-Over + KI-Bilder + Video. Ergebnis: MP4 zum Download.</div>
                 </div>
                 <div class="form-group">
                     <label class="form-label">Thema / Idee *</label>
@@ -44,16 +44,19 @@ window.ReelGenerator = {
                 <div class="form-group">
                     <label class="form-label">Stil</label>
                     <select class="form-select" id="rg-style">
-                        <option value="educational">Lehrreich</option>
-                        <option value="motivational">Motivierend</option>
-                        <option value="sales">Verkauf / CTA</option>
-                        <option value="storytelling">Storytelling</option>
+                        <option value="educational">\uD83D\uDCDA Lehrreich</option>
+                        <option value="motivational">\uD83D\uDD25 Motivierend</option>
+                        <option value="sales">\uD83D\uDCB0 Verkauf / CTA</option>
+                        <option value="storytelling">\uD83D\uDCD6 Storytelling</option>
                     </select>
                 </div>
                 <div style="border-top:1px solid var(--border);padding-top:14px;margin-top:8px;">
+                    <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
+                        \uD83D\uDDBC\uFE0F <strong>KI-Bilder:</strong> Wenn fal.ai API-Key vorhanden, werden automatisch KI-generierte Hintergrundbilder erstellt (5 Cr). Ohne fal.ai: Text-Slides (3 Cr).
+                    </div>
                     <div class="flex gap-2">
                         <button class="btn btn-secondary btn-sm flex-1" id="rg-script-only">\uD83D\uDCDD Nur Skript (1 Cr)</button>
-                        <button class="btn btn-primary flex-1" id="rg-generate">\uD83C\uDFAC Video generieren (3 Cr)</button>
+                        <button class="btn btn-primary flex-1" id="rg-generate">\uD83C\uDFAC Video generieren (3-5 Cr)</button>
                     </div>
                 </div>
                 <div id="rg-progress" style="display:none;margin-top:16px;">
@@ -85,16 +88,13 @@ window.ReelGenerator = {
     async _generateScript(ov) {
         const topic = document.getElementById('rg-topic').value.trim();
         if (!topic) { Toast.error('Bitte Thema eingeben'); return; }
-
         const btn = document.getElementById('rg-script-only');
-        btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Generiere...';
-
+        btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
         const res = await API.post('/generate/reel-script', {
             topic, format: document.getElementById('rg-format').value,
             duration: parseInt(document.getElementById('rg-duration').value),
             style: document.getElementById('rg-style').value
         });
-
         btn.disabled = false; btn.innerHTML = '\uD83D\uDCDD Nur Skript (1 Cr)';
         if (!res?.script) { Toast.error('Fehler bei der Generierung'); return; }
         this._showScript(res.script);
@@ -103,32 +103,26 @@ window.ReelGenerator = {
     async _generateVideo(ov) {
         const topic = document.getElementById('rg-topic').value.trim();
         if (!topic) { Toast.error('Bitte Thema eingeben'); return; }
-
         const btn = document.getElementById('rg-generate');
         const scriptBtn = document.getElementById('rg-script-only');
         btn.disabled = true; scriptBtn.disabled = true;
         btn.innerHTML = '<span class="spinner-sm"></span>';
-
         const prog = document.getElementById('rg-progress');
         const bar = document.getElementById('rg-progress-bar');
         const txt = document.getElementById('rg-progress-text');
         prog.style.display = 'block';
 
-        // Fortschritts-Animation
         const steps = [
-            [10, 'KI generiert Skript...'],
-            [30, 'Voice-Over wird erstellt...'],
-            [60, 'Slides werden gerendert...'],
-            [80, 'Video wird zusammengef\u00fcgt...'],
+            [8, '\uD83E\uDDE0 KI generiert Skript...'],
+            [25, '\uD83D\uDDBC\uFE0F KI-Bilder werden erstellt...'],
+            [50, '\uD83C\uDF99\uFE0F Voice-Over wird generiert...'],
+            [70, '\uD83C\uDFAC Slides werden gerendert...'],
+            [85, '\uD83D\uDD27 Video wird zusammengef\u00fcgt...'],
         ];
         let stepIdx = 0;
         const timer = setInterval(() => {
-            if (stepIdx < steps.length) {
-                bar.style.width = steps[stepIdx][0] + '%';
-                txt.textContent = steps[stepIdx][1];
-                stepIdx++;
-            }
-        }, 4000);
+            if (stepIdx < steps.length) { bar.style.width = steps[stepIdx][0] + '%'; txt.textContent = steps[stepIdx][1]; stepIdx++; }
+        }, 5000);
 
         const res = await API.post('/generate/reel', {
             topic, format: document.getElementById('rg-format').value,
@@ -140,12 +134,12 @@ window.ReelGenerator = {
         bar.style.width = '100%';
         txt.textContent = res?.video_url ? '\u2705 Fertig!' : '\u274C Fehler';
         btn.disabled = false; scriptBtn.disabled = false;
-        btn.innerHTML = '\uD83C\uDFAC Video generieren (3 Cr)';
+        btn.innerHTML = '\uD83C\uDFAC Video generieren (3-5 Cr)';
 
         if (!res?.video_url) { Toast.error(res?.message || 'Video-Generierung fehlgeschlagen'); return; }
-
         this._showResult(res);
-        Toast.success('Reel generiert! ' + res.credits_used + ' Credits');
+        const imgInfo = res.has_ai_images ? ' (mit KI-Bildern)' : ' (Text-Slides)';
+        Toast.success('Reel generiert! ' + res.credits_used + ' Credits' + imgInfo);
         if (window._acfRefresh) window._acfRefresh();
     },
 
@@ -154,6 +148,9 @@ window.ReelGenerator = {
         const script = res.script || {};
         const caption = script.caption || '';
         const hashtags = (script.hashtags || []).join(' ');
+        const imgBadge = res.has_ai_images
+            ? '<span style="background:#8B5CF622;color:#8B5CF6;padding:2px 8px;border-radius:6px;font-size:11px;">\uD83D\uDDBC\uFE0F KI-Bilder</span>'
+            : '<span style="background:#64748b22;color:#64748b;padding:2px 8px;border-radius:6px;font-size:11px;">Text-Slides</span>';
 
         el.style.display = 'block';
         el.innerHTML = `
@@ -166,8 +163,9 @@ window.ReelGenerator = {
                 </div>
                 ${caption ? `<div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px;">${this._esc(caption)}</div>` : ''}
                 ${hashtags ? `<div style="font-size:12px;color:var(--text-muted);word-break:break-all;">${this._esc(hashtags)}</div>` : ''}
-                <div style="font-size:11px;color:var(--text-muted);margin-top:8px;">
-                    ${res.duration || '?'}s \u00B7 ${res.format} \u00B7 TTS: ${res.tts_provider || '?'} \u00B7 ${res.credits_used} Credits
+                <div style="font-size:11px;color:var(--text-muted);margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    ${imgBadge}
+                    <span>${res.duration || '?'}s</span> \u00B7 <span>${res.format}</span> \u00B7 <span>TTS: ${res.tts_provider || '?'}</span> \u00B7 <span>${res.credits_used} Cr</span>
                 </div>
             </div>
         </div>`;
