@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Webinar Controller v3.6
+ * glulando.de — Webinar Controller v3.7
+ * v3.7 — 2026-04-01: Auto-Post bei setStatus(upcoming) + update(status=upcoming) — KI + manuell
  * v3.6 — 2026-04-01: Auto Community Post bei create() + Push-Reminder bei register()
  * v3.5 — 2026-03-14: CRM Lead auto-create bei register() — SmartCRM Integration
  * v3.4 — 2026-03-13: WebinarEmailService Trigger in register() + setStatus()
@@ -114,17 +115,14 @@ class WebinarController
         try {
             $autoPost = new WebinarAutoPostService();
             $autoPost->schedulePushReminders(
-                (int) $webapp->id,
-                (int) $user->sub,
-                $webinarId,
-                $input['selected_date'] ?? null,
-                $input['selected_time'] ?? null
+                (int) $webapp->id, (int) $user->sub, $webinarId,
+                $input['selected_date'] ?? null, $input['selected_time'] ?? null
             );
         } catch (\Throwable $e) {
             error_log("WebinarController::register push-reminder error: " . $e->getMessage());
         }
 
-        // Autoresponder-Tag fuer eingeloggte Member
+        // Autoresponder-Tag
         $memberEmail = null;
         try {
             $memberEmail = $this->db->queryOne("SELECT email, name, first_name, last_name, phone FROM users WHERE id = ?", [$user->sub]);
@@ -139,40 +137,21 @@ class WebinarController
             error_log("WebinarController::register AR error: " . $e->getMessage());
         }
 
-        // ═══ SmartCRM Integration — Lead automatisch anlegen ═══
+        // ═══ SmartCRM Integration ═══
         try {
             if ($memberEmail && $memberEmail->email) {
-                $existing = $this->db->queryOne(
-                    "SELECT id FROM crm_leads WHERE webapp_id = ? AND email = ?",
-                    [$webapp->id, $memberEmail->email]
-                );
+                $existing = $this->db->queryOne("SELECT id FROM crm_leads WHERE webapp_id = ? AND email = ?", [$webapp->id, $memberEmail->email]);
                 if (!$existing) {
                     $nameParts = explode(' ', $memberEmail->name ?? '', 2);
                     $firstName = $memberEmail->first_name ?? ($nameParts[0] ?? '');
                     $lastName = $memberEmail->last_name ?? ($nameParts[1] ?? '');
                     $leadId = $this->db->insert(
-                        "INSERT INTO crm_leads (webapp_id, user_id, first_name, last_name, email, phone, source, stage, score, value_eur, tags, notes, created_at, updated_at)
-                         VALUES (?, ?, ?, ?, ?, ?, 'webinar', 'new', 30, 0, ?, ?, NOW(), NOW())",
-                        [
-                            $webapp->id, $user->sub,
-                            $firstName, $lastName,
-                            $memberEmail->email,
-                            $memberEmail->phone ?? '',
-                            json_encode(['webinar', $w->slug ?? 'webinar']),
-                            "Webinar-Registrierung: {$w->title}"
-                        ]
+                        "INSERT INTO crm_leads (webapp_id, user_id, first_name, last_name, email, phone, source, stage, score, value_eur, tags, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'webinar', 'new', 30, 0, ?, ?, NOW(), NOW())",
+                        [$webapp->id, $user->sub, $firstName, $lastName, $memberEmail->email, $memberEmail->phone ?? '', json_encode(['webinar', $w->slug ?? 'webinar']), "Webinar-Registrierung: {$w->title}"]
                     );
-                    $this->db->insert(
-                        "INSERT INTO crm_activities (lead_id, webapp_id, user_id, activity_type, subject, content, completed, created_at)
-                         VALUES (?, ?, ?, 'note', ?, ?, 1, NOW())",
-                        [$leadId, $webapp->id, $user->sub, 'Webinar-Anmeldung', "Automatisch erstellt: Anmeldung zu \"{$w->title}\""]
-                    );
+                    $this->db->insert("INSERT INTO crm_activities (lead_id, webapp_id, user_id, activity_type, subject, content, completed, created_at) VALUES (?, ?, ?, 'note', ?, ?, 1, NOW())", [$leadId, $webapp->id, $user->sub, 'Webinar-Anmeldung', "Automatisch erstellt: Anmeldung zu \"{$w->title}\""]);
                 } else {
-                    $this->db->insert(
-                        "INSERT INTO crm_activities (lead_id, webapp_id, user_id, activity_type, subject, content, completed, created_at)
-                         VALUES (?, ?, ?, 'note', ?, ?, 1, NOW())",
-                        [$existing->id, $webapp->id, $user->sub, 'Weitere Webinar-Anmeldung', "Anmeldung zu \"{$w->title}\""]
-                    );
+                    $this->db->insert("INSERT INTO crm_activities (lead_id, webapp_id, user_id, activity_type, subject, content, completed, created_at) VALUES (?, ?, ?, 'note', ?, ?, 1, NOW())", [$existing->id, $webapp->id, $user->sub, 'Weitere Webinar-Anmeldung', "Anmeldung zu \"{$w->title}\""]);
                     $oldTags = $this->db->queryOne("SELECT tags FROM crm_leads WHERE id = ?", [$existing->id]);
                     $tags = json_decode($oldTags->tags ?? '[]', true) ?: [];
                     if (!in_array('webinar', $tags)) $tags[] = 'webinar';
@@ -218,38 +197,30 @@ class WebinarController
                 $input['description'] ?? '', $input['thumbnail_url'] ?? null, $input['video_url'] ?? null,
                 $input['scheduled_at'] ?? null, $input['duration_minutes'] ?? 60,
                 $input['status'] ?? 'upcoming', 'evergreen',
-                $input['chat_enabled'] ?? 1, $input['fake_viewer_count'] ?? 0,
-                $input['fake_viewer_growth'] ?? 0.1,
+                $input['chat_enabled'] ?? 1, $input['fake_viewer_count'] ?? 0, $input['fake_viewer_growth'] ?? 0.1,
                 $input['cta_timestamp'] ?? 0, $input['cta_text'] ?? null, $input['cta_button_text'] ?? 'Jetzt kaufen', $input['cta_url'] ?? null,
                 $input['offer_timestamp'] ?? 0, $input['offer_title'] ?? null, $input['offer_price'] ?? null, $input['offer_url'] ?? null,
                 $input['exit_popup_enabled'] ?? 0, $input['exit_popup_text'] ?? null,
                 $input['replay_available'] ?? 1, $input['registration_required'] ?? 0,
                 $input['scarcity_text'] ?? null, $input['scarcity_at_second'] ?? null,
-                $input['seats_total'] ?? null, $input['seats_display'] ?? null,
-                $input['countdown_expires_at'] ?? null,
-                $scheduleJson,
-                $input['slug'] ?? null,
-                $input['landing_template'] ?? 'classic',
-                $input['landing_config'] ?? null,
-                $input['autoresponder_config'] ?? null,
-                $input['thank_you_config'] ?? null,
+                $input['seats_total'] ?? null, $input['seats_display'] ?? null, $input['countdown_expires_at'] ?? null,
+                $scheduleJson, $input['slug'] ?? null, $input['landing_template'] ?? 'classic',
+                $input['landing_config'] ?? null, $input['autoresponder_config'] ?? null, $input['thank_you_config'] ?? null,
             ]
         );
 
-        // ═══ Auto Community Post ═══
-        try {
-            $autoPost = new WebinarAutoPostService();
-            $autoPost->createCommunityPost(
-                (int) $webapp->id,
-                (int) $user->sub,
-                (int) $id,
-                $title,
-                $input['description'] ?? null,
-                $input['scheduled_at'] ?? null,
-                $input['thumbnail_url'] ?? null
-            );
-        } catch (\Throwable $e) {
-            error_log("WebinarController::create auto-post error: " . $e->getMessage());
+        // ═══ Auto Community Post (nur wenn nicht draft) ═══
+        $status = $input['status'] ?? 'upcoming';
+        if ($status === 'upcoming') {
+            try {
+                $autoPost = new WebinarAutoPostService();
+                $autoPost->createCommunityPost(
+                    (int) $webapp->id, (int) $user->sub, (int) $id, $title,
+                    $input['description'] ?? null, $input['scheduled_at'] ?? null, $input['thumbnail_url'] ?? null
+                );
+            } catch (\Throwable $e) {
+                error_log("WebinarController::create auto-post error: " . $e->getMessage());
+            }
         }
 
         Response::success(['id' => $id, 'title' => $title], 'Webinar erstellt.', 201);
@@ -290,6 +261,13 @@ class WebinarController
 
         $values[] = $webinarId;
         $this->db->execute("UPDATE webinars SET " . implode(', ', $fields) . " WHERE id = ?", $values);
+
+        // ═══ v3.7: Auto Community Post bei Status-Wechsel zu upcoming ═══
+        if (($input['status'] ?? '') === 'upcoming') {
+            try { (new WebinarAutoPostService())->onPublish($webinarId); }
+            catch (\Throwable $e) { error_log("WebinarController::update auto-post error: " . $e->getMessage()); }
+        }
+
         Response::success(null, 'Webinar aktualisiert.');
     }
 
@@ -305,23 +283,14 @@ class WebinarController
 
         $chats = $input['chats'] ?? [];
         if (empty($chats)) { Response::success(null, 'Keine Chat-Nachrichten.'); return; }
-
         $this->db->execute("DELETE FROM webinar_fake_chats WHERE webinar_id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
-
         $count = 0;
         foreach ($chats as $chat) {
-            $name = trim($chat['name'] ?? '');
-            $message = trim($chat['message'] ?? '');
-            $showAt = (int) ($chat['show_at_second'] ?? 0);
+            $name = trim($chat['name'] ?? ''); $message = trim($chat['message'] ?? ''); $showAt = (int) ($chat['show_at_second'] ?? 0);
             if (empty($name) || empty($message)) continue;
-
-            $this->db->insert(
-                "INSERT INTO webinar_fake_chats (webinar_id, webapp_id, name, message, show_at_second) VALUES (?, ?, ?, ?, ?)",
-                [$webinarId, $webapp->id, $name, $message, $showAt]
-            );
+            $this->db->insert("INSERT INTO webinar_fake_chats (webinar_id, webapp_id, name, message, show_at_second) VALUES (?, ?, ?, ?, ?)", [$webinarId, $webapp->id, $name, $message, $showAt]);
             $count++;
         }
-
         Response::success(['count' => $count, 'webinar_id' => $webinarId], "{$count} Chat-Nachrichten gespeichert.");
     }
 
@@ -333,13 +302,8 @@ class WebinarController
         $w = $this->db->queryOne("SELECT id FROM webinars WHERE id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
         if (!$w) { Response::error('Webinar nicht gefunden.', 404); }
 
-        // ═══ Geplante Push-Reminder stornieren ═══
-        try {
-            $autoPost = new WebinarAutoPostService();
-            $autoPost->cancelReminders($webinarId);
-        } catch (\Throwable $e) {
-            error_log("WebinarController::delete cancel-reminders error: " . $e->getMessage());
-        }
+        try { (new WebinarAutoPostService())->cancelReminders($webinarId); }
+        catch (\Throwable $e) { error_log("WebinarController::delete cancel error: " . $e->getMessage()); }
 
         $this->db->execute("DELETE FROM webinar_fake_chats WHERE webinar_id = ?", [$webinarId]);
         $this->db->execute("DELETE FROM webinar_registrations WHERE webinar_id = ?", [$webinarId]);
@@ -359,6 +323,12 @@ class WebinarController
         if (!in_array($status, ['upcoming', 'live', 'ended'])) { Response::error('Status muss upcoming, live oder ended sein.', 422); }
         $this->db->execute("UPDATE webinars SET status = ? WHERE id = ?", [$status, $webinarId]);
 
+        // ═══ v3.7: Auto Community Post bei Publish (KI-Draft → upcoming) ═══
+        if ($status === 'upcoming') {
+            try { (new WebinarAutoPostService())->onPublish($webinarId); }
+            catch (\Throwable $e) { error_log("WebinarController::setStatus auto-post error: " . $e->getMessage()); }
+        }
+
         if ($status === 'ended') {
             try {
                 $svc = new WebinarEmailService();
@@ -375,10 +345,7 @@ class WebinarController
     private function formatWebinar(object $w): array
     {
         $schedule = null;
-        if (!empty($w->evergreen_schedule)) {
-            $decoded = json_decode($w->evergreen_schedule, true);
-            $schedule = $decoded ?: null;
-        }
+        if (!empty($w->evergreen_schedule)) { $decoded = json_decode($w->evergreen_schedule, true); $schedule = $decoded ?: null; }
         return [
             'id' => $w->id, 'title' => $w->title, 'description' => $w->description,
             'thumbnail_url' => $w->thumbnail_url, 'video_url' => $w->video_url,
