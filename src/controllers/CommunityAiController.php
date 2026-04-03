@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Community AI Controller v2.1
+ * glulando.de — Community AI Controller v2.2
+ * v2.2: + Kurs-Empfehlungen in Auto-Replies via CourseRecommendationContext
  * v2.1: @mention Stil — direkte Ansprache mit @vorname
  * v2.0: Natuerlichere Kommentare — Varianz-System, Zeichenlimit
  */
@@ -15,6 +16,7 @@ use Glulando\Services\CreditService;
 use Glulando\Services\SpaceCreditHelper;
 use Glulando\Services\MemberContextService;
 use Glulando\Services\SpaceAiConfigService;
+use Glulando\Services\CourseRecommendationContext;
 
 class CommunityAiController
 {
@@ -22,7 +24,6 @@ class CommunityAiController
 
     private const MAX_REPLY_CHARS = 280;
 
-    /** v2.1: + direkte_ansprache */
     private const REPLY_STYLES = [
         'zustimmung'        => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
         'gegenfrage'        => 'Stelle eine kurze Gegenfrage die zum Nachdenken anregt. Nur die Frage.',
@@ -31,6 +32,7 @@ class CommunityAiController
         'emoji_react'       => 'Reagiere sehr kurz (5-15 Woerter). Wie WhatsApp.',
         'inhaltlich'        => 'Geh auf einen Punkt ein und ergaenze etwas Neues. Max 2 Saetze.',
         'direkte_ansprache' => 'Sprich den Autor direkt mit @AUTHOR_NAME an und bezieh dich auf seinen Kommentar. Wie "@max guter Punkt!" oder "@lisa probier mal X". Immer mit @ anfangen.',
+        'kurs_empfehlung'   => 'Wenn thematisch passend, empfiehl einen der verfuegbaren Kurse. Kurz + natuerlich, z.B. "@AUTHOR_NAME schau mal in unseren Kurs XYZ rein, da geht es genau darum". Nur wenn wirklich relevant!',
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -161,7 +163,7 @@ class CommunityAiController
     }
 
     /**
-     * v2.1: @mention + Varianz-Stile
+     * v2.2: + Kurs-Empfehlungen im System-Prompt
      */
     public static function buildAiReply(int $webappId, int $postId, string $postContent, string $commentContent, string $authorName, int $commentUserId = 0): ?string
     {
@@ -174,7 +176,6 @@ class CommunityAiController
             $coachName = $admin->first_name ?: $admin->name ?: 'Coach';
         }
 
-        // v2.1: Stil waehlen + @mention einsetzen
         $firstName = $authorName ? explode(' ', trim($authorName))[0] : '';
         $chosenStyle = self::pickStyle($firstName);
 
@@ -192,6 +193,11 @@ class CommunityAiController
             } catch (\Throwable $e) {}
         }
 
+        // v2.2: Kurs- + Produkt-Empfehlungen
+        if ($cfg->recommend_products ?? true) {
+            try { $sys .= CourseRecommendationContext::getFullProductContext($webappId); } catch (\Throwable $e) {}
+        }
+
         $sys .= "\n\nDEINE AUFGABE: {$chosenStyle}";
         $sys .= "\n\nSTRIKTE REGELN:";
         $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen.";
@@ -201,7 +207,7 @@ class CommunityAiController
             $sys .= "\n\nBEISPIELE:";
             $sys .= "\n- \"@{$firstName} das kenn ich, bei mir war das genauso!\"";
             $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische meinst du genau?\"";
-            $sys .= "\n- \"@{$firstName} probier mal Buffer dafuer \xF0\x9F\x91\x8D\"";
+            $sys .= "\n- \"@{$firstName} schau dir unseren Kurs 'XYZ' an, da erklaer ich das genau \xF0\x9F\x91\x8D\"";
             $sys .= "\n- \"100% \xF0\x9F\x94\xA5\"";
         }
 
@@ -221,7 +227,7 @@ class CommunityAiController
     }
 
     /**
-     * v2.1: Admin-Kommentar mit @mention auf Post-Autor
+     * v2.2: + Kurs-Empfehlungen statt nur Produktkatalog
      */
     private function buildAiComment(object $post, int $webappId, int $postId): ?string
     {
@@ -246,9 +252,10 @@ class CommunityAiController
                 if (!empty($chunks)) $sys .= "\n\nWissen (nur wenn relevant):\n" . $rag->buildContextBlock($chunks);
             } catch (\Throwable $e) {}
         }
+
+        // v2.2: Kurse + Produkte kombiniert
         if ($cfg->recommend_products ?? true) {
-            $products = $this->db->query("SELECT name, price_display FROM product_catalog WHERE webapp_id = ? AND active = 1 LIMIT 5", [$webappId]);
-            if (!empty($products)) $sys .= "\n\nProdukte (nur wenn passend):\n" . implode(", ", array_map(fn($p)=>"{$p->name} ({$p->price_display})", $products));
+            try { $sys .= CourseRecommendationContext::getFullProductContext($webappId); } catch (\Throwable $e) {}
         }
 
         $sys .= "\n\nDEINE AUFGABE: {$chosenStyle}";
@@ -259,8 +266,8 @@ class CommunityAiController
         if ($postAuthorFirst) {
             $sys .= "\n\nBEISPIELE:";
             $sys .= "\n- \"@{$postAuthorFirst} mega Beitrag, das sehe ich genauso!\"";
-            $sys .= "\n- \"Spannende Frage! Kurz: ...\"";
-            $sys .= "\n- \"@{$postAuthorFirst} probier mal X \xF0\x9F\x91\x8D\"";
+            $sys .= "\n- \"Spannende Frage! Schau mal in unseren Kurs 'XYZ' rein \xF0\x9F\x91\x8D\"";
+            $sys .= "\n- \"@{$postAuthorFirst} probier mal X\"";
         }
 
         try {
@@ -272,15 +279,12 @@ class CommunityAiController
         } catch (\Throwable $e) { error_log("CommunityAI: " . $e->getMessage()); return null; }
     }
 
-    /**
-     * v2.1: Stil waehlen + AUTHOR_NAME Placeholder ersetzen
-     */
     private static function pickStyle(string $firstName): string
     {
         $styleKeys = array_keys(self::REPLY_STYLES);
         $key = $styleKeys[array_rand($styleKeys)];
         $style = self::REPLY_STYLES[$key];
-        if ($key === 'direkte_ansprache' && empty($firstName)) {
+        if (($key === 'direkte_ansprache' || $key === 'kurs_empfehlung') && empty($firstName)) {
             $style = self::REPLY_STYLES['inhaltlich'];
         } elseif ($firstName) {
             $style = str_replace('AUTHOR_NAME', $firstName, $style);
